@@ -36,15 +36,20 @@ function removeUploadFile(idx) {
 function renderUploadList() {
   const list = $('#uploadList');
   const btn = $('#btnUpload');
+  const summary = $('#uploadSummary');
 
   if (AppState.files.length === 0) {
     list.innerHTML = '';
+    summary.hidden = true;
     btn.disabled = true;
     return;
   }
 
   // 上传是连接后的操作，UI 状态与前置守卫保持一致
   btn.disabled = !AppState.connected || AppState.isUploading;
+  const totalSize = AppState.files.reduce((total, file) => total + file.size, 0);
+  summary.hidden = false;
+  summary.textContent = `已选 ${AppState.files.length} 个文件 · ${formatSize(totalSize)}${AppState.connected ? '' : ' · 请先测试 SSH 连接'}`;
   list.innerHTML = AppState.files.map((f, i) => `
     <div class="upload-item">
       <span>📄</span>

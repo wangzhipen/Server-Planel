@@ -238,3 +238,14 @@ function connectShell() {
 }
 
 function disconnectShell() { const session = TerminalTabs.active(); if (session) { session.term?.writeln('\r\n\x1b[33m已手动断开\x1b[0m\r\n'); TerminalTabs.close(session.id); } }
+
+function initTerminalQuickCommands() {
+  const container = $('#terminalQuickCommands');
+  container.innerHTML = APP_CONFIG.terminal.quickCommands.map(command => `<button class="terminal-command" data-command="${escapeHtml(command)}">${escapeHtml(command)}</button>`).join('');
+  container.querySelectorAll('.terminal-command').forEach(button => button.addEventListener('click', () => {
+    const session = TerminalTabs.active();
+    if (!session?.ws || session.ws.readyState !== WebSocket.OPEN) return showToast('请先连接一个终端会话', 'info');
+    session.ws.send(JSON.stringify({ type: 'input', data: `${button.dataset.command}\r` }));
+    session.term.focus();
+  }));
+}

@@ -33,4 +33,5 @@ const AppState = {
   // 文件列表
   fileList: [],
   fileListDir: '',
+  visibleLogs: [],
 };

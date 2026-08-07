@@ -8,6 +8,7 @@ async function loadFileList(dir = '') {
     const data = await http.get(url);
     AppState.fileList = data.files || [];
     AppState.fileListDir = data.dir || dir;
+    renderFilePath(AppState.fileListDir);
     renderFileBrowser(AppState.fileList);
   } catch (e) {
     renderFileBrowser([]);
@@ -55,6 +56,16 @@ function renderFileBrowser(files) {
     });
   });
 }
+
+function renderFilePath(dir) {
+  const pathEl = $('#filePath');
+  if (!pathEl) return;
+  const parts = sanitizeDirPath(dir).split('/').filter(Boolean);
+  pathEl.innerHTML = `<button class="file-path-link" data-dir="">上传根目录</button>${parts.map((part, index) => ` <span>/</span> <button class="file-path-link" data-dir="${escapeHtml(parts.slice(0, index + 1).join('/'))}">${escapeHtml(part)}</button>`).join('')}`;
+  pathEl.querySelectorAll('.file-path-link').forEach(button => button.addEventListener('click', () => loadFileList(button.dataset.dir)));
+}
+
+function initFileManager() { $('#btnRefreshFiles').addEventListener('click', () => loadFileList(AppState.fileListDir)); }
 
 async function downloadFile(path, filename) {
   try {

@@ -185,6 +185,7 @@ body {
 
 /* ==================== Upload List ==================== */
 .upload-list { max-height: 200px; overflow-y: auto; margin-bottom: 16px; }
+.upload-summary { margin: -6px 0 14px; padding: 9px 12px; border-left: 3px solid var(--primary); background: var(--bg-input); color: var(--text-secondary); font-size: 12px; }
 .upload-item {
   display: flex; align-items: center; padding: 8px 12px;
   background: var(--bg-input); border-radius: 8px; margin-bottom: 6px;
@@ -210,6 +211,7 @@ body {
 }
 .terminal-header h2 { margin: 0; }
 .terminal-actions { display: flex; gap: 8px; }
+.terminal-quick-commands { display: flex; gap: 6px; overflow-x: auto; padding: 8px 16px; background: #15161e; border-bottom: 1px solid #334155; }.terminal-command { flex: 0 0 auto; padding: 5px 9px; border: 1px solid #334155; border-radius: 5px; background: #24283b; color: #a9b1d6; font-family: 'Fira Code', monospace; font-size: 11px; cursor: pointer; }.terminal-command:hover { border-color: #7aa2f7; color: #c0caf5; }
 .terminal-tabs { display: flex; gap: 4px; overflow-x: auto; padding: 8px 16px 0; background: #15161e; }
 .terminal-tab { display: inline-flex; align-items: center; gap: 10px; max-width: 190px; padding: 7px 10px; border: 1px solid #334155; border-bottom: none; border-radius: 6px 6px 0 0; background: #24283b; color: #a9b1d6; cursor: pointer; font-size: 12px; }
 .terminal-tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.terminal-tab b { color: #f7768e; font-size: 15px; line-height: 1; }.terminal-tab.active { background: #1a1b26; color: #c0caf5; border-color: #6366f1; }
@@ -225,6 +227,7 @@ body {
 
 /* ==================== File Browser ==================== */
 .file-browser { min-height: 200px; }
+.file-path-link { padding: 0; border: 0; background: transparent; color: var(--primary); font: inherit; cursor: pointer; }.file-path-link:hover { text-decoration: underline; }
 .file-item-row {
   display: flex; align-items: center; padding: 10px 14px;
   border-radius: 8px; margin-bottom: 4px; font-size: 13px;
@@ -307,6 +310,7 @@ body {
 .network-banner { position: fixed; top: 0; left: 0; right: 0; z-index: 90000; padding: 10px; text-align: center; color: #fff; }.network-banner.offline { background: var(--error); }.network-banner.recovered { background: var(--success); }
 .is-offline .btn, .is-offline input, .is-offline .drop-zone { pointer-events: none; opacity: .55; }
 .panel-heading { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; margin-bottom: 20px; }.panel-heading h2 { margin-bottom: 5px; }.panel-subtitle { color: var(--text-secondary); font-size: 12px; }
+.inline-actions { display: flex; gap: 8px; }
 .monitor-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }.monitor-card { min-height: 112px; padding: 18px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-input); }.monitor-card span { display: block; font-size: 13px; color: var(--text-secondary); margin-bottom: 10px; }.monitor-card strong { display: block; min-height: 24px; font-size: 18px; overflow-wrap: anywhere; }.metric-track { height: 5px; margin-top: 14px; overflow: hidden; border-radius: 3px; background: var(--bg-card); }.metric-track i { display: block; height: 100%; border-radius: inherit; background: var(--primary); transition: width var(--transition); }.monitor-skeleton-value { width: 65%; margin-top: 24px; }
 .log-filters { display: flex; gap: 8px; margin-bottom: 14px; }.log-filters select { padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-input); color: var(--text); }.log-table { width: 100%; border-collapse: collapse; font-size: 12px; table-layout: fixed; }.log-table th { color: var(--text-secondary); font-weight: 500; }.log-table th, .log-table td { padding: 10px 9px; border-bottom: 1px solid var(--border); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.log-table tr:hover td { background: var(--bg-input); }.log-table th:nth-child(1) { width: 145px; }.log-table th:nth-child(2) { width: 90px; }.log-table th:nth-child(5) { width: 62px; }.log-type { color: var(--primary); }.log-result { display: inline-flex; padding: 3px 7px; border-radius: 4px; font-size: 11px; }.log-result.success { color: var(--success); background: rgba(34,197,94,.1); }.log-result.failed { color: var(--error); background: rgba(239,68,68,.1); }
 .app-footer { max-width: 920px; margin: 12px auto; color: var(--text-secondary); text-align: right; font-size: 12px; }

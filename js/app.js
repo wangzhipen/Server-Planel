@@ -81,6 +81,8 @@ document.addEventListener('DOMContentLoaded', () => {
   initNetwork();
   initMonitor();
   initLogger();
+  initFileManager();
+  initTerminalQuickCommands();
   initHotkeys();
   validateConfig();
   $('#panelVersion').textContent = APP_CONFIG.version;
