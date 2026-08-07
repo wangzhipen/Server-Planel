@@ -12,6 +12,11 @@ module.exports = function createFileRouter({ safePath }) {
     if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) return res.status(404).json({ success: false, message: '文件不存在' });
     res.download(file, path.basename(file));
   });
+  router.get('/files/preview', (req, res) => {
+    const file = resolveFile(req.query.path);
+    if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) return res.status(404).json({ success: false, message: '文件不存在' });
+    res.sendFile(file);
+  });
   router.delete('/files', (req, res) => {
     const file = resolveFile(req.body?.path);
     if (!fs.existsSync(file)) return res.status(404).json({ success: false, message: '文件不存在' });

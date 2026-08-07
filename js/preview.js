@@ -53,30 +53,23 @@ function showPreviewModal(filename, type, dir = '') {
 
   // 加载内容
   const safeDir = sanitizeDirPath(dir);
-  const fileUrl = getApiUrl('/uploads/' + [safeDir, filename].filter(Boolean).map(encodeURIComponent).join('/'));
+  const path = [safeDir, filename].filter(Boolean).join('/');
+  const fileUrl = getApiUrl(`/api/files/preview?path=${encodeURIComponent(path)}`);
   const body = $('#previewBody');
+  loadPreviewContent(type, fileUrl, filename, body);
+}
 
-  switch (type) {
-    case 'image':
-      body.innerHTML = `<img src="${fileUrl}" alt="${escapeHtml(filename)}" style="max-width:100%;max-height:70vh;border-radius:8px;">`;
-      break;
-    case 'video':
-      body.innerHTML = `<video controls autoplay style="max-width:100%;max-height:70vh;border-radius:8px;"><source src="${fileUrl}"></video>`;
-      break;
-    case 'audio':
-      body.innerHTML = `<audio controls autoplay style="width:100%;"><source src="${fileUrl}"></audio>`;
-      break;
-    case 'text':
-      fetch(fileUrl)
-        .then(r => r.text())
-        .then(text => {
-          body.innerHTML = `<pre class="preview-text">${escapeHtml(text.substring(0, 50000))}</pre>`;
-        })
-        .catch(() => {
-          body.innerHTML = '<p class="empty-hint">加载失败</p>';
-        });
-      break;
-  }
+async function loadPreviewContent(type, fileUrl, filename, body) {
+  try {
+    const response = await fetch(fileUrl, { headers: { Authorization: `Bearer ${AppState.token}` } });
+    if (!response.ok) throw new Error('预览加载失败');
+    if (type === 'text') { body.innerHTML = `<pre class="preview-text">${escapeHtml((await response.text()).substring(0, 50000))}</pre>`; return; }
+    const objectUrl = URL.createObjectURL(await response.blob());
+    body.dataset.objectUrl = objectUrl;
+    if (type === 'image') body.innerHTML = `<img src="${objectUrl}" alt="${escapeHtml(filename)}" style="max-width:100%;max-height:70vh;border-radius:8px;">`;
+    if (type === 'video') body.innerHTML = `<video controls autoplay style="max-width:100%;max-height:70vh;border-radius:8px;"><source src="${objectUrl}"></video>`;
+    if (type === 'audio') body.innerHTML = `<audio controls autoplay style="width:100%;"><source src="${objectUrl}"></audio>`;
+  } catch (error) { body.innerHTML = `<p class="empty-hint">${escapeHtml(error.message)}</p>`; }
 }
 
 function closePreview() {
@@ -90,6 +83,8 @@ function closePreview() {
     const audio = overlay.querySelector('audio');
     if (video) video.pause();
     if (audio) audio.pause();
+    const objectUrl = overlay.querySelector('#previewBody')?.dataset.objectUrl;
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
     overlay.remove();
   }
 }

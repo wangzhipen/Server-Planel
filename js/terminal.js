@@ -73,7 +73,7 @@ function startHeartbeat() {
       term.writeln('\r\n\x1b[31m⚠ 连接超时，正在断开...\x1b[0m\r\n');
       shellWs.close();
       stopHeartbeat();
-      resetShellButtons();
+      legacyResetShellButtons();
       return;
     }
 
@@ -89,7 +89,7 @@ function stopHeartbeat() {
   }
 }
 
-function connectShell(reconnecting = false) {
+function legacyConnectShell(reconnecting = false) {
   const cfg = AppState.sshConfig;
   if (!cfg.host || !cfg.username) {
     showToast('请先在「连接」页面配置并测试服务器', 'error');
@@ -141,7 +141,7 @@ function connectShell(reconnecting = false) {
         case 'closed':
           term.writeln('\r\n\x1b[33m⚠ ' + (msg.message || '连接已关闭') + '\x1b[0m\r\n');
           stopHeartbeat();
-          resetShellButtons();
+          legacyResetShellButtons();
           break;
       }
     } catch (e) {
@@ -154,13 +154,13 @@ function connectShell(reconnecting = false) {
     term.writeln('\r\n\x1b[31m✗ WebSocket 连接失败\x1b[0m\r\n');
     showToast('WebSocket 连接失败', 'error');
     stopHeartbeat();
-    resetShellButtons();
+    legacyResetShellButtons();
   };
 
   shellWs.onclose = () => {
     term.writeln('\r\n\x1b[33m连接已关闭\x1b[0m\r\n');
     stopHeartbeat();
-    resetShellButtons();
+    legacyResetShellButtons();
     scheduleReconnect();
   };
 }
@@ -176,7 +176,7 @@ function scheduleReconnect() {
   setTimeout(() => { AppState.wsReconnecting = false; if (!manualDisconnect) connectShell(true); }, delay);
 }
 
-function disconnectShell() {
+function legacyDisconnectShell() {
   manualDisconnect = true;
   stopHeartbeat();
   if (shellWs) {
@@ -184,10 +184,10 @@ function disconnectShell() {
     shellWs = null;
   }
   if (term) term.writeln('\r\n\x1b[33m已手动断开\x1b[0m\r\n');
-  resetShellButtons();
+    legacyResetShellButtons();
 }
 
-function resetShellButtons() {
+function legacyResetShellButtons() {
   $('#btnConnectShell').disabled = false;
   $('#btnDisconnectShell').disabled = true;
 }
@@ -205,6 +205,7 @@ function openSessionTerminal(session) {
   const pane = document.createElement('div');
   pane.className = 'terminal-session-pane'; pane.dataset.terminalPane = session.id;
   $('#terminalContainer').appendChild(pane);
+  TerminalTabs.render();
   session.term = new Terminal({ cursorBlink: true, fontSize: 14, fontFamily: "'Fira Code', 'Cascadia Code', 'JetBrains Mono', monospace", theme: { background: '#1a1b26', foreground: '#a9b1d6', cursor: '#c0caf5', selectionBackground: '#33467c' }, scrollback: 5000 });
   session.fitAddon = new FitAddon.FitAddon(); session.term.loadAddon(session.fitAddon); session.term.open(pane); session.fitAddon.fit();
   session.term.onData(data => { if (session.ws?.readyState === WebSocket.OPEN) session.ws.send(JSON.stringify({ type: 'input', data })); });
@@ -214,12 +215,20 @@ function openSessionTerminal(session) {
 
 function startSessionHeartbeat(session) { if (session.heartbeat) clearInterval(session.heartbeat); session.lastPong = Date.now(); session.heartbeat = setInterval(() => { if (!session.ws || session.ws.readyState !== WebSocket.OPEN) return; if (Date.now() - session.lastPong > HEARTBEAT_TIMEOUT) { session.term.writeln('\r\n\x1b[31m⚠ 连接超时\x1b[0m\r\n'); session.ws.close(); return; } session.ws.send(JSON.stringify({ type: 'ping' })); }, HEARTBEAT_INTERVAL); }
 function scheduleSessionReconnect(session) { if (session.manual || session.reconnectTimer || session.reconnectAttempts >= 5) { if (!session.manual && session.reconnectAttempts >= 5) showToast('会话自动重连失败，请手动新建连接', 'error'); return; } session.reconnectAttempts += 1; const delay = Math.min(1000 * 2 ** (session.reconnectAttempts - 1), 30000); session.term.writeln(`\r\n\x1b[33m⏳ 正在重连 (${session.reconnectAttempts}/5)...\x1b[0m\r\n`); session.reconnectTimer = setTimeout(() => { session.reconnectTimer = null; connectSession(session); }, delay); }
-function connectSession(session) {
-  session.ws = new WebSocket(getWsUrl());
+async function connectSession(session) {
+  let ticket;
+  try { ticket = (await http.post('/api/ws-ticket', {})).ticket; } catch (error) { session.failed = true; session.manual = true; showToast(error.message, 'error'); TerminalTabs.close(session.id); return; }
+  session.ws = new WebSocket(getWsUrl(ticket));
   session.ws.onopen = () => session.ws.send(JSON.stringify({ type: 'init', ...session.cfg }));
   session.ws.onmessage = event => { try { const message = JSON.parse(event.data); if (message.type === 'output') session.term.write(message.data); if (message.type === 'pong') session.lastPong = Date.now(); if (message.type === 'connected') { session.reconnectAttempts = 0; session.term.writeln(`\x1b[32m✓ ${message.message}\x1b[0m\r\n`); startSessionHeartbeat(session); updateTerminalButtons(); } if (message.type === 'error') { session.term.writeln(`\r\n\x1b[31m✗ ${message.message}\x1b[0m\r\n`); showToast(message.message, 'error'); } if (message.type === 'closed') session.term.writeln(`\r\n\x1b[33m⚠ ${message.message || '连接已关闭'}\x1b[0m\r\n`); } catch { session.term.write(event.data); } };
-  session.ws.onerror = () => session.term.writeln('\r\n\x1b[31m✗ WebSocket 连接失败\x1b[0m\r\n');
-  session.ws.onclose = () => { if (session.heartbeat) { clearInterval(session.heartbeat); session.heartbeat = null; } updateTerminalButtons(); scheduleSessionReconnect(session); };
+  session.ws.onerror = () => {
+    session.failed = true;
+    session.manual = true;
+    session.term.writeln('\r\n\x1b[31m✗ WebSocket 连接失败，已释放会话\x1b[0m\r\n');
+    showToast('SSH 连接失败，会话已释放', 'error');
+    setTimeout(() => { if (TerminalTabs.sessions.includes(session)) TerminalTabs.close(session.id); }, 250);
+  };
+  session.ws.onclose = () => { if (session.heartbeat) { clearInterval(session.heartbeat); session.heartbeat = null; } updateTerminalButtons(); if (!session.failed) scheduleSessionReconnect(session); };
 }
 
 function connectShell() {

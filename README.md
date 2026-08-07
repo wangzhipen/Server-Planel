@@ -15,7 +15,7 @@ npm start
 
 浏览器访问 `http://localhost:3000`。上传文件保存在项目根目录的 `uploads/`。
 
-所有 `/api/*` 路由（`/api/health` 与登录接口除外）都需要登录 Token。SSH 密码可用面板主密码经 Web Crypto AES-GCM 加密保存，主密码和解密密钥不会持久化。
+所有 `/api/*` 路由（`/api/health` 与登录接口除外）都需要登录 Token。Web Shell 使用一次性、60 秒有效的 WebSocket ticket，不会把 JWT 放入连接 URL。SSH 密码可用面板主密码经 Web Crypto AES-GCM 加密保存，主密码和解密密钥不会持久化。
 
 ## 功能
 
@@ -42,4 +42,5 @@ npm start
 ```powershell
 node --check server/server.js
 Get-ChildItem ..\\js\\*.js | ForEach-Object { node --check $_.FullName }
+npm test
 ```

@@ -3,7 +3,7 @@ const TerminalTabs = {
   sessions: [], activeId: null,
   create(cfg) {
     if (this.sessions.length >= APP_CONFIG.terminal.maxSessions) throw new Error(`最多同时打开 ${APP_CONFIG.terminal.maxSessions} 个会话`);
-    const session = { id: uid(), cfg: { ...cfg }, term: null, fitAddon: null, ws: null, heartbeat: null, lastPong: 0, reconnectAttempts: 0, reconnectTimer: null, manual: false };
+    const session = { id: uid(), cfg: { ...cfg }, term: null, fitAddon: null, ws: null, heartbeat: null, lastPong: 0, reconnectAttempts: 0, reconnectTimer: null, manual: false, failed: false };
     this.sessions.push(session); this.activeId = session.id; this.render(); return session;
   },
   active() { return this.sessions.find(item => item.id === this.activeId) || null; },

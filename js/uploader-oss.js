@@ -48,22 +48,26 @@ async function uploadToOSS(file, targetDir) {
   const date = new Date().toUTCString();
   const contentType = file.type || 'application/octet-stream';
 
-  // 构建签名（简化版，生产环境建议后端签名）
+  // 构建符合 OSS PostObject 规范的策略和 HMAC-SHA1 签名
   const policy = btoa(JSON.stringify({
     expiration: new Date(Date.now() + 3600000).toISOString(),
     conditions: [
       { bucket },
       ['starts-with', '$key', uploadPrefix],
+      { 'x-oss-security-token': sts.securityToken },
+      { success_action_status: '200' },
     ],
   }));
+  const signature = await signOSSPostPolicy(policy, sts.accessKeySecret);
 
   // 使用 PostObject 方式上传
   const formData = new FormData();
   formData.append('key', objectKey);
   formData.append('OSSAccessKeyId', sts.accessKeyId);
   formData.append('policy', policy);
-  formData.append('signature', ''); // 实际需后端计算签名
+  formData.append('signature', signature);
   formData.append('x-oss-security-token', sts.securityToken);
+  formData.append('success_action_status', '200');
   formData.append('Content-Type', contentType);
   formData.append('file', file);
 
@@ -135,4 +139,10 @@ async function startOSSUpload() {
   AppState.files = [];
   renderUploadList();
   setTimeout(() => { progressEl.style.display = 'none'; }, 2000);
+}
+
+async function signOSSPostPolicy(policy, accessKeySecret) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(accessKeySecret), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+  const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(policy));
+  return btoa(String.fromCharCode(...new Uint8Array(signature)));
 }

@@ -27,11 +27,10 @@ function getApiUrl(path) {
 }
 
 /** 获取 WebSocket URL */
-function getWsUrl() {
+function getWsUrl(ticket) {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const host = CONFIG.apiBase ? new URL(CONFIG.apiBase).host : location.host;
-  const token = AppState.token ? `?token=${encodeURIComponent(AppState.token)}` : '';
-  return `${proto}//${host}${CONFIG.wsPath}${token}`;
+  return `${proto}//${host}${CONFIG.wsPath}?ticket=${encodeURIComponent(ticket)}`;
 }
 
 /** 获取文件扩展名（小写） */

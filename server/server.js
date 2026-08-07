@@ -11,13 +11,15 @@ const { WebSocketServer } = require('ws');
 const { Client: SSHClient } = require('ssh2');
 const cors = require('cors');
 const { mkdirp } = require('mkdirp');
-const { authMiddleware, verifyToken } = require('./middleware/auth');
+const { authMiddleware, issueWsTicket, consumeWsTicket } = require('./middleware/auth');
 const authRoutes = require('./routes/auth');
 const { connectionRateLimit, uploadRateLimit } = require('./middleware/rateLimit');
 const { auditLogger, writeAudit, writeAuditEntry, readLogs } = require('./middleware/logger');
 const { v4: uuidv4 } = require('uuid');
 const createFileRouter = require('./routes/files');
 const createUploadRouter = require('./routes/upload');
+const activeTerminalSessions = new Map();
+const MAX_TERMINAL_SESSIONS_PER_USER = 5;
 
 const app = express();
 const server = http.createServer(app);
@@ -65,6 +67,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api', authMiddleware, auditLogger);
 app.use('/api', createFileRouter({ safePath }));
 app.use('/api', createUploadRouter({ uploadDir: UPLOAD_DIR, safePath }));
+app.post('/api/ws-ticket', (req, res) => res.json({ success: true, ticket: issueWsTicket(req.user) }));
 
 // ==================== 2. SSH 连接测试 ====================
 app.post('/api/test-connection', connectionRateLimit, (req, res) => {
@@ -217,8 +220,16 @@ const wss = new WebSocketServer({ server, path: '/ws/terminal' });
 
 wss.on('connection', (ws, request) => {
   try {
-    const token = new URL(request.url, 'http://localhost').searchParams.get('token');
-    verifyToken(token);
+    const ticket = new URL(request.url, 'http://localhost').searchParams.get('ticket');
+    const identity = consumeWsTicket(ticket);
+    const key = identity.username || request.socket.remoteAddress || 'unknown';
+    const active = activeTerminalSessions.get(key) || 0;
+    if (active >= MAX_TERMINAL_SESSIONS_PER_USER) {
+      ws.close(1008, 'Too many terminal sessions');
+      return;
+    }
+    activeTerminalSessions.set(key, active + 1);
+    ws._sessionKey = key;
   } catch {
     ws.close(1008, 'Unauthorized');
     return;
@@ -295,6 +306,7 @@ wss.on('connection', (ws, request) => {
           console.error('[Terminal] SSH 错误:', err.message);
           if (ws.readyState === 1) {
             ws.send(JSON.stringify({ type: 'error', message: `SSH: ${err.message}` }));
+            ws.close(1011, 'SSH connection failed');
           }
         });
 
@@ -336,6 +348,8 @@ wss.on('connection', (ws, request) => {
     clearInterval(heartbeat);
     if (sshStream) sshStream.close();
     if (sshConn) sshConn.end();
+    const active = Math.max(0, (activeTerminalSessions.get(ws._sessionKey) || 1) - 1);
+    if (active) activeTerminalSessions.set(ws._sessionKey, active); else activeTerminalSessions.delete(ws._sessionKey);
   });
 
   ws.on('error', (err) => {
