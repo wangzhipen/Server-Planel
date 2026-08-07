@@ -19,6 +19,8 @@ npm start
 
 所有 `/api/*` 路由（`/api/health` 与登录接口除外）都需要登录 Token。Web Shell 使用一次性、60 秒有效的 WebSocket ticket，不会把 JWT 放入连接 URL。SSH 密码可用面板主密码经 Web Crypto AES-GCM 加密保存，主密码和解密密钥不会持久化。
 
+登录后可在“设置”中修改面板登录密码。部署时设置 `PANEL_AUTH_FILE`（例如 `/etc/server-panel/auth.json`），新密码会以 scrypt 哈希形式保存在该文件，并优先于初始环境变量密码生效。
+
 ## 功能
 
 - SSH 连接测试与本地配置保存

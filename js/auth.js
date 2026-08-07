@@ -29,3 +29,15 @@ function initAuth() {
     } catch (error) { showToast(error.message, 'error'); }
   });
 }
+
+function changePanelPassword() {
+  showModal({ title: '验证当前密码', message: '输入当前面板登录密码。', type: 'input', inputType: 'password', onConfirm: currentPassword => {
+    if (!currentPassword) return showToast('请输入当前密码', 'error');
+    showModal({ title: '设置新登录密码', message: '新密码至少 12 个字符。', type: 'input', inputType: 'password', onConfirm: async newPassword => {
+      try {
+        await http.post('/api/auth/change-password', { currentPassword, newPassword });
+        showToast('登录密码已更新，请在下次登录时使用新密码', 'success');
+      } catch (error) { showToast(error.message, 'error'); }
+    } });
+  } });
+}

@@ -66,6 +66,7 @@ function bindEvents() {
   $('#btnConnectShell').addEventListener('click', connectShell);
   $('#btnDisconnectShell').addEventListener('click', disconnectShell);
   $('#btnSaveSettings').addEventListener('click', saveSettings);
+  $('#btnChangePanelPassword').addEventListener('click', changePanelPassword);
 }
 
 // === 初始化 ===
