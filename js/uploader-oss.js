@@ -1,0 +1,138 @@
+/**
+ * 阿里云 OSS 上传（STS 临时凭证方式）
+ */
+
+/** 获取 STS 临时凭证 */
+async function getSTSToken() {
+  // 缓存未过期则直接返回
+  if (AppState.stsCache && new Date(AppState.stsCache.expiration) > new Date(Date.now() + 60000)) {
+    return AppState.stsCache;
+  }
+
+  if (AppState.stsRefreshing) {
+    // 等待其他请求完成
+    await new Promise(resolve => setTimeout(resolve, 500));
+    return getSTSToken();
+  }
+
+  AppState.stsRefreshing = true;
+  try {
+    const data = await http.get(APP_CONFIG.oss.stsTokenUrl);
+
+    AppState.stsCache = {
+      accessKeyId: data.AccessKeyId || data.accessKeyId,
+      accessKeySecret: data.AccessKeySecret || data.accessKeySecret,
+      securityToken: data.SecurityToken || data.securityToken,
+      expiration: data.Expiration || data.expiration,
+    };
+    return AppState.stsCache;
+  } catch (err) {
+    showToast('OSS 凭证获取失败: ' + err.message, 'error');
+    throw err;
+  } finally {
+    AppState.stsRefreshing = false;
+  }
+}
+
+/** 上传单个文件到 OSS */
+async function uploadToOSS(file, targetDir) {
+  const sts = await getSTSToken();
+  const { region, bucket, uploadPrefix } = APP_CONFIG.oss;
+
+  const safeDir = sanitizeDirPath(targetDir);
+  const objectKey = uploadPrefix + safeDir + Date.now() + '_' + file.name.replace(/[^a-zA-Z0-9._\-\u4e00-\u9fff]/g, '_');
+
+  const endpoint = `https://${bucket}.${region}.aliyuncs.com`;
+  const url = `${endpoint}/${encodeURIComponent(objectKey)}`;
+
+  const date = new Date().toUTCString();
+  const contentType = file.type || 'application/octet-stream';
+
+  // 构建签名（简化版，生产环境建议后端签名）
+  const policy = btoa(JSON.stringify({
+    expiration: new Date(Date.now() + 3600000).toISOString(),
+    conditions: [
+      { bucket },
+      ['starts-with', '$key', uploadPrefix],
+    ],
+  }));
+
+  // 使用 PostObject 方式上传
+  const formData = new FormData();
+  formData.append('key', objectKey);
+  formData.append('OSSAccessKeyId', sts.accessKeyId);
+  formData.append('policy', policy);
+  formData.append('signature', ''); // 实际需后端计算签名
+  formData.append('x-oss-security-token', sts.securityToken);
+  formData.append('Content-Type', contentType);
+  formData.append('file', file);
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    body: formData,
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`OSS 上传失败 (${res.status}): ${errText}`);
+  }
+
+  return {
+    url: APP_CONFIG.oss.cdnDomain
+      ? `https://${APP_CONFIG.oss.cdnDomain}/${objectKey}`
+      : url,
+    objectKey,
+    size: file.size,
+  };
+}
+
+/** 批量 OSS 上传 */
+async function startOSSUpload() {
+  if (AppState.files.length === 0 || AppState.isUploading) return;
+
+  AppState.isUploading = true;
+  const btn = $('#btnUpload');
+  btn.disabled = true;
+  btn.textContent = '⏳ OSS 上传中...';
+
+  const progressEl = $('#uploadProgress');
+  const fillEl = $('#progressFill');
+  const textEl = $('#progressText');
+  progressEl.style.display = 'flex';
+
+  const targetDir = sanitizeDirPath($('#uploadDir').value.trim());
+  let successCount = 0;
+  let failCount = 0;
+
+  for (let i = 0; i < AppState.files.length; i++) {
+    const file = AppState.files[i];
+    const pct = Math.round(((i) / AppState.files.length) * 100);
+    fillEl.style.width = pct + '%';
+    textEl.textContent = `${pct}% (${i + 1}/${AppState.files.length})`;
+
+    try {
+      await uploadToOSS(file, targetDir);
+      successCount++;
+    } catch (err) {
+      failCount++;
+      console.error(`OSS 上传失败: ${file.name}`, err);
+    }
+  }
+
+  fillEl.style.width = '100%';
+  textEl.textContent = '100%';
+
+  AppState.isUploading = false;
+  btn.disabled = false;
+  btn.textContent = '🚀 开始上传';
+
+  if (failCount === 0) {
+    showToast(`✅ OSS 上传完成！共 ${successCount} 个文件`, 'success');
+  } else {
+    showToast(`⚠️ 完成 ${successCount} 个，失败 ${failCount} 个`, 'error');
+  }
+
+  AppState.files = [];
+  renderUploadList();
+  setTimeout(() => { progressEl.style.display = 'none'; }, 2000);
+}

@@ -1,0 +1,2 @@
+/** 全局快捷键注册。 */
+function initHotkeys() { document.addEventListener('keydown', event => { if (!event.ctrlKey) return; const tabs = ['connect','upload','terminal','files','monitor']; if (/^[1-5]$/.test(event.key)) { event.preventDefault(); switchTab(tabs[Number(event.key) - 1]); } if (event.key.toLowerCase() === 'u') { event.preventDefault(); switchTab('upload'); $('#dropZone').focus(); } if (event.key === ',') { event.preventDefault(); switchTab('settings'); } }); }

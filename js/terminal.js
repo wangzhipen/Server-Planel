@@ -1,0 +1,193 @@
+/**
+ * Web Shell - xterm.js + WebSocket + 心跳
+ */
+
+let term = null;
+let fitAddon = null;
+let shellWs = null;
+let heartbeatTimer = null;
+let lastPong = 0;
+let manualDisconnect = false;
+
+const HEARTBEAT_INTERVAL = 25000;  // 25秒发一次心跳
+const HEARTBEAT_TIMEOUT = 60000;   // 60秒无响应判定断开
+
+function initTerminal() {
+  if (term) return;
+
+  term = new Terminal({
+    cursorBlink: true,
+    fontSize: 14,
+    fontFamily: "'Fira Code', 'Cascadia Code', 'JetBrains Mono', monospace",
+    theme: {
+      background: '#1a1b26',
+      foreground: '#a9b1d6',
+      cursor: '#c0caf5',
+      selectionBackground: '#33467c',
+      black: '#15161e',
+      red: '#f7768e',
+      green: '#9ece6a',
+      yellow: '#e0af68',
+      blue: '#7aa2f7',
+      magenta: '#bb9af7',
+      cyan: '#7dcfff',
+      white: '#a9b1d6',
+    },
+    scrollback: 5000,
+  });
+
+  fitAddon = new FitAddon.FitAddon();
+  term.loadAddon(fitAddon);
+  term.open($('#terminalEl'));
+  fitAddon.fit();
+
+  // 用户输入 → 发送到服务器
+  term.onData((data) => {
+    if (shellWs && shellWs.readyState === WebSocket.OPEN) {
+      shellWs.send(JSON.stringify({ type: 'input', data }));
+    }
+  });
+
+  // 终端大小变化
+  term.onResize(({ cols, rows }) => {
+    if (shellWs && shellWs.readyState === WebSocket.OPEN) {
+      shellWs.send(JSON.stringify({ type: 'resize', cols, rows }));
+    }
+  });
+
+  window.addEventListener('resize', debounce(() => { if (fitAddon) fitAddon.fit(); }, 200));
+}
+
+function startHeartbeat() {
+  stopHeartbeat();
+  lastPong = Date.now();
+
+  heartbeatTimer = setInterval(() => {
+    if (!shellWs || shellWs.readyState !== WebSocket.OPEN) {
+      stopHeartbeat();
+      return;
+    }
+
+    // 检查是否超时
+    if (Date.now() - lastPong > HEARTBEAT_TIMEOUT) {
+      term.writeln('\r\n\x1b[31m⚠ 连接超时，正在断开...\x1b[0m\r\n');
+      shellWs.close();
+      stopHeartbeat();
+      resetShellButtons();
+      return;
+    }
+
+    // 发送 ping
+    shellWs.send(JSON.stringify({ type: 'ping' }));
+  }, HEARTBEAT_INTERVAL);
+}
+
+function stopHeartbeat() {
+  if (heartbeatTimer) {
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
+  }
+}
+
+function connectShell(reconnecting = false) {
+  const cfg = AppState.sshConfig;
+  if (!cfg.host || !cfg.username) {
+    showToast('请先在「连接」页面配置并测试服务器', 'error');
+    return;
+  }
+
+  // 显示终端
+  $('#terminalPlaceholder').style.display = 'none';
+  $('#terminalEl').style.display = 'block';
+  initTerminal();
+  if (!reconnecting) { AppState.wsReconnectAttempts = 0; manualDisconnect = false; term.clear(); }
+  term.writeln('\x1b[33m⏳ 正在' + (reconnecting ? `重连 (${AppState.wsReconnectAttempts}/5)` : '连接') + ' ' + cfg.username + '@' + cfg.host + ':' + cfg.port + '...\x1b[0m\r\n');
+
+  const wsUrl = getWsUrl();
+  shellWs = new WebSocket(wsUrl);
+
+  shellWs.onopen = () => {
+    shellWs.send(JSON.stringify({
+      type: 'init',
+      host: cfg.host,
+      port: cfg.port,
+      username: cfg.username,
+      password: cfg.password,
+    }));
+  };
+
+  shellWs.onmessage = (event) => {
+    try {
+      const msg = JSON.parse(event.data);
+      switch (msg.type) {
+        case 'output':
+          term.write(msg.data);
+          break;
+        case 'connected':
+          term.writeln('\x1b[32m✓ ' + msg.message + '\x1b[0m\r\n');
+          $('#btnConnectShell').disabled = true;
+          $('#btnDisconnectShell').disabled = false;
+          startHeartbeat();
+          AppState.wsReconnectAttempts = 0;
+          AppState.wsReconnecting = false;
+          break;
+        case 'pong':
+          lastPong = Date.now();
+          break;
+        case 'error':
+          term.writeln('\r\n\x1b[31m✗ ' + msg.message + '\x1b[0m\r\n');
+          showToast(msg.message, 'error');
+          break;
+        case 'closed':
+          term.writeln('\r\n\x1b[33m⚠ ' + (msg.message || '连接已关闭') + '\x1b[0m\r\n');
+          stopHeartbeat();
+          resetShellButtons();
+          break;
+      }
+    } catch (e) {
+      // 非 JSON 数据直接输出
+      term.write(event.data);
+    }
+  };
+
+  shellWs.onerror = () => {
+    term.writeln('\r\n\x1b[31m✗ WebSocket 连接失败\x1b[0m\r\n');
+    showToast('WebSocket 连接失败', 'error');
+    stopHeartbeat();
+    resetShellButtons();
+  };
+
+  shellWs.onclose = () => {
+    term.writeln('\r\n\x1b[33m连接已关闭\x1b[0m\r\n');
+    stopHeartbeat();
+    resetShellButtons();
+    scheduleReconnect();
+  };
+}
+
+function scheduleReconnect() {
+  if (manualDisconnect || AppState.wsReconnecting || AppState.wsReconnectAttempts >= 5) {
+    if (!manualDisconnect && AppState.wsReconnectAttempts >= 5) showToast('自动重连失败，请手动连接', 'error');
+    return;
+  }
+  AppState.wsReconnecting = true;
+  AppState.wsReconnectAttempts += 1;
+  const delay = Math.min(1000 * 2 ** (AppState.wsReconnectAttempts - 1), 30000);
+  setTimeout(() => { AppState.wsReconnecting = false; if (!manualDisconnect) connectShell(true); }, delay);
+}
+
+function disconnectShell() {
+  manualDisconnect = true;
+  stopHeartbeat();
+  if (shellWs) {
+    shellWs.close();
+    shellWs = null;
+  }
+  if (term) term.writeln('\r\n\x1b[33m已手动断开\x1b[0m\r\n');
+  resetShellButtons();
+}
+
+function resetShellButtons() {
+  $('#btnConnectShell').disabled = false;
+  $('#btnDisconnectShell').disabled = true;
+}

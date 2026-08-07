@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>服务器管理面板</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <!-- xterm.js -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css">
+  <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.js"></script>
+</head>
+<body>
+  <div class="app">
+    <!-- ===== 顶栏 ===== -->
+    <header class="topbar">
+      <h1>🖥️ 服务器管理面板</h1>
+      <div class="topbar-right">
+        <span class="conn-indicator" id="connIndicator">
+          <span class="dot"></span> 未连接
+        </span>
+        <button class="theme-toggle" id="themeToggle">🌙</button>
+      </div>
+    </header>
+
+    <!-- ===== Tab 导航 ===== -->
+    <nav class="tabs">
+      <button class="tab active" data-tab="connect">🔌 连接</button>
+      <button class="tab" data-tab="upload">📤 上传</button>
+      <button class="tab" data-tab="terminal">💻 终端</button>
+      <button class="tab" data-tab="files">📁 文件</button>
+      <button class="tab" data-tab="monitor">📊 监控</button>
+      <button class="tab" data-tab="logs">📜 日志</button>
+      <button class="tab" data-tab="settings">⚙️ 设置</button>
+    </nav>
+
+    <!-- ===== TAB 1: 连接 ===== -->
+    <section class="panel active" id="panel-connect">
+      <div class="card">
+        <h2>🔌 服务器连接配置</h2>
+        <div class="form-grid">
+          <div class="form-field">
+            <label>主机地址 *</label>
+            <input type="text" id="sshHost" placeholder="192.168.1.100 或 example.com">
+          </div>
+          <div class="form-field">
+            <label>端口</label>
+            <input type="number" id="sshPort" placeholder="22" value="22">
+          </div>
+          <div class="form-field">
+            <label>用户名 *</label>
+            <input type="text" id="sshUser" placeholder="root">
+          </div>
+          <div class="form-field">
+            <label>密码</label>
+            <input type="password" id="sshPass" placeholder="••••••••">
+          </div>
+        </div>
+        <div class="conn-actions">
+          <button class="btn btn-primary" id="btnTestConn">🔍 测试连接</button>
+          <button class="btn btn-secondary" id="btnSaveConn">💾 保存配置</button>
+          <button class="btn btn-secondary" id="btnUnlockSSH">🔐 解锁密码</button>
+        </div>
+        <div class="conn-result" id="connResult" style="display:none"></div>
+      </div>
+    </section>
+
+    <!-- ===== TAB 2: 上传 ===== -->
+    <section class="panel" id="panel-upload">
+      <div class="card">
+        <h2>📤 上传文件</h2>
+
+        <!-- 上传模式切换 -->
+        <div class="upload-mode-row">
+          <span class="mode-label">上传目标：</span>
+          <button class="mode-btn active" data-mode="server">🖥️ 服务器</button>
+          <button class="mode-btn" data-mode="oss">☁️ OSS</button>
+        </div>
+
+        <!-- 目标目录 -->
+        <div class="upload-dir-row">
+          <label>目标目录：</label>
+          <input type="text" id="uploadDir" placeholder="如 videos/2026/（留空为根目录）">
+        </div>
+
+        <!-- 预设目录 -->
+        <div class="dir-presets" id="dirPresets"></div>
+
+        <!-- 目录历史 -->
+        <div class="dir-history" id="dirHistory"></div>
+
+        <!-- 拖拽区 -->
+        <div class="drop-zone" id="dropZone">
+          <div class="dz-icon">📂</div>
+          <p><b>点击选择</b> 或拖拽文件到此处</p>
+          <p class="dz-hint">支持任意文件类型 · 单文件最大 5GB · 最多 50 个</p>
+          <input type="file" id="fileInput" multiple hidden>
+        </div>
+
+        <!-- 文件列表 -->
+        <div class="upload-list" id="uploadList"></div>
+
+        <!-- 上传按钮 -->
+        <div class="upload-actions">
+          <button class="btn btn-primary btn-lg" id="btnUpload" disabled>🚀 开始上传</button>
+          <button class="btn btn-secondary" id="btnClearFiles">🗑️ 清空列表</button>
+        </div>
+
+        <!-- 进度条 -->
+        <div class="upload-progress" id="uploadProgress" style="display:none">
+          <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+          <span class="progress-text" id="progressText">0%</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== TAB 3: 终端 ===== -->
+    <section class="panel" id="panel-terminal">
+      <div class="card terminal-card">
+        <div class="terminal-header">
+          <h2>💻 Web Shell</h2>
+          <div class="terminal-actions">
+            <button class="btn btn-sm btn-primary" id="btnConnectShell">▶ 连接</button>
+            <button class="btn btn-sm btn-danger" id="btnDisconnectShell" disabled>⏹ 断开</button>
+          </div>
+        </div>
+        <div class="terminal-container" id="terminalContainer">
+          <div class="terminal-placeholder" id="terminalPlaceholder">
+            <p>点击「连接」按钮打开服务器终端</p>
+            <p class="sub">请先在「连接」标签页配置服务器信息</p>
+          </div>
+          <div id="terminalEl" style="display:none"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== TAB 4: 文件管理 ===== -->
+    <section class="panel" id="panel-files">
+      <div class="card">
+        <h2>📁 已上传文件</h2>
+        <div class="file-browser" id="fileBrowser">
+          <p class="empty-hint">📭 暂无文件</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-monitor"><div class="card"><h2>📊 服务器监控</h2><div class="monitor-grid" id="monitorGrid"></div></div></section>
+    <section class="panel" id="panel-logs"><div class="card"><h2>📜 操作审计日志</h2><div class="log-filters"><input id="logType" placeholder="操作类型"><button class="btn btn-secondary" id="btnLoadLogs">筛选</button></div><div id="logTable"></div></div></section>
+    <section class="panel" id="panel-settings"><div class="card"><h2>⚙️ 设置</h2><div class="form-grid"><div class="form-field"><label>默认上传目录</label><input id="settingDefaultDir"></div><div class="form-field"><label>终端字号（12-20）</label><input type="number" id="settingTerminalFont" min="12" max="20"></div><div class="form-field"><label>Toast 时长（毫秒）</label><input type="number" id="settingToastDuration"></div><div class="form-field"><label>监控刷新间隔（毫秒）</label><input type="number" id="settingMonitorInterval"></div></div><button class="btn btn-primary" id="btnSaveSettings">保存设置</button></div></section>
+  </div>
+
+  <div class="network-banner" id="networkBanner" hidden></div>
+  <div class="auth-overlay" id="authOverlay">
+    <form class="auth-card" id="authForm"><h2>登录面板</h2><label>用户名<input id="authUser" required autocomplete="username"></label><label>密码<input id="authPassword" type="password" required autocomplete="current-password"></label><button class="btn btn-primary" type="submit">登录</button></form>
+  </div>
+
+  <!-- Toast 容器 -->
+  <div class="toast-container" id="toastContainer"></div>
+  <footer class="app-footer">版本 <span id="panelVersion"></span></footer>
+
+  <!-- ===== JS 加载（顺序重要） ===== -->
+  <script src="js/config.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/event-bus.js"></script>
+  <script src="js/http.js"></script>
+  <script src="js/error-handler.js"></script>
+  <script src="js/toast.js"></script>
+  <script src="js/modal.js"></script>
+  <script src="js/theme.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/crypto.js"></script>
+  <script src="js/network.js"></script>
+  <script src="js/connection.js"></script>
+  <script src="js/uploader.js"></script>
+  <script src="js/uploader-oss.js"></script>
+  <script src="js/terminal.js"></script>
+  <script src="js/terminal-tabs.js"></script>
+  <script src="js/directory.js"></script>
+  <script src="js/file-manager.js"></script>
+  <script src="js/preview.js"></script>
+  <script src="js/monitor.js"></script>
+  <script src="js/logger.js"></script>
+  <script src="js/hotkeys.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

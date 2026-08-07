@@ -1,0 +1,177 @@
+/**
+ * 服务器文件上传
+ */
+
+function handleFiles(fileList) {
+  const maxFiles = APP_CONFIG.limits.maxFiles;
+  const maxSize = APP_CONFIG.limits.maxFileSize;
+
+  for (const file of fileList) {
+    if (AppState.files.length >= maxFiles) {
+      showToast(`最多 ${maxFiles} 个文件`, 'error');
+      break;
+    }
+    if (file.size > maxSize) {
+      showToast(`${file.name} 超过大小限制`, 'error');
+      continue;
+    }
+    // 扩展名检查（如果配置了白名单）
+    if (APP_CONFIG.limits.allowedExtensions.length > 0) {
+      const ext = getFileExt(file.name);
+      if (!APP_CONFIG.limits.allowedExtensions.includes(ext)) {
+        showToast(`${file.name} 类型不允许`, 'error');
+        continue;
+      }
+    }
+    AppState.files.push(file);
+  }
+  renderUploadList();
+}
+
+function removeUploadFile(idx) {
+  AppState.files.splice(idx, 1);
+  renderUploadList();
+}
+
+function renderUploadList() {
+  const list = $('#uploadList');
+  const btn = $('#btnUpload');
+
+  if (AppState.files.length === 0) {
+    list.innerHTML = '';
+    btn.disabled = true;
+    return;
+  }
+
+  // 上传是连接后的操作，UI 状态与前置守卫保持一致
+  btn.disabled = !AppState.connected || AppState.isUploading;
+  list.innerHTML = AppState.files.map((f, i) => `
+    <div class="upload-item">
+      <span>📄</span>
+      <span class="name">${escapeHtml(f.name)}</span>
+      <span class="size">${formatSize(f.size)}</span>
+      <span class="remove" onclick="removeUploadFile(${i})">✕</span>
+    </div>
+  `).join('');
+}
+
+async function startServerUpload() {
+  if (!AppState.connected) {
+    showToast('请先在「连接」页面测试连接', 'error');
+    return;
+  }
+  if (AppState.files.length === 0 || AppState.isUploading) return;
+
+  AppState.isUploading = true;
+  const btn = $('#btnUpload');
+  btn.disabled = true;
+  btn.textContent = '⏳ 上传中...';
+
+  const progressEl = $('#uploadProgress');
+  const fillEl = $('#progressFill');
+  const textEl = $('#progressText');
+  progressEl.style.display = 'flex';
+  fillEl.style.width = '0%';
+  textEl.textContent = '0%';
+
+  const formData = new FormData();
+  const targetDir = sanitizeDirPath($('#uploadDir').value.trim());
+  if (targetDir) addDirToHistory(targetDir);
+  if (AppState.files.some(file => file.size > APP_CONFIG.limits.chunkThreshold)) {
+    try {
+      for (let index = 0; index < AppState.files.length; index++) await uploadLargeFile(AppState.files[index], targetDir, index, AppState.files.length);
+      showToast('分片上传完成', 'success');
+      AppState.files = [];
+      renderUploadList();
+      EventBus.emit('upload:complete');
+    } catch (error) { showToast(error.message, 'error'); }
+    finally { AppState.isUploading = false; btn.textContent = '🚀 开始上传'; updateUploadAvailability(); setTimeout(() => { progressEl.style.display = 'none'; }, 2000); }
+    return;
+  }
+  if (targetDir) formData.append('targetDir', targetDir);
+
+  AppState.files.forEach(f => formData.append('files', f));
+
+  try {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', getApiUrl('/api/upload'));
+    if (AppState.token) xhr.setRequestHeader('Authorization', `Bearer ${AppState.token}`);
+
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) {
+        const pct = Math.round((e.loaded / e.total) * 100);
+        fillEl.style.width = pct + '%';
+        textEl.textContent = pct + '%';
+      }
+    };
+
+    xhr.onload = () => {
+      AppState.isUploading = false;
+      btn.disabled = false;
+      btn.textContent = '🚀 开始上传';
+
+      if (xhr.status === 200) {
+        const data = JSON.parse(xhr.responseText);
+        showToast(`✅ 上传成功！共 ${data.count} 个文件`, 'success');
+        AppState.files = [];
+        renderUploadList();
+        fillEl.style.width = '100%';
+        textEl.textContent = '100%';
+        setTimeout(() => { progressEl.style.display = 'none'; }, 2000);
+        loadFileList();
+        EventBus.emit('upload:complete');
+      } else {
+        showToast('上传失败: ' + xhr.statusText, 'error');
+        progressEl.style.display = 'none';
+      }
+    };
+
+    xhr.onerror = () => {
+      AppState.isUploading = false;
+      btn.disabled = false;
+      btn.textContent = '🚀 开始上传';
+      progressEl.style.display = 'none';
+      showToast('网络错误，上传失败', 'error');
+    };
+
+    xhr.send(formData);
+  } catch (err) {
+    AppState.isUploading = false;
+    btn.disabled = false;
+    btn.textContent = '🚀 开始上传';
+    progressEl.style.display = 'none';
+    showToast('上传异常: ' + err.message, 'error');
+  }
+}
+
+async function uploadLargeFile(file, targetDir, fileIndex, fileCount) {
+  const chunkSize = APP_CONFIG.limits.chunkSize;
+  const totalChunks = Math.ceil(file.size / chunkSize);
+  const key = `panel_upload_${file.name}_${file.size}_${file.lastModified}`;
+  let uploadId = sessionStorage.getItem(key);
+  if (!uploadId) {
+    const data = await http.post('/api/upload/init', { name: file.name, totalChunks, targetDir });
+    uploadId = data.uploadId;
+    sessionStorage.setItem(key, uploadId);
+  }
+  let uploaded = new Set();
+  try { uploaded = new Set((await http.get(`/api/upload/status/${uploadId}`)).uploaded); } catch { sessionStorage.removeItem(key); return uploadLargeFile(file, targetDir, fileIndex, fileCount); }
+  for (let index = 0; index < totalChunks; index++) {
+    if (!uploaded.has(index)) {
+      const form = new FormData();
+      form.append('uploadId', uploadId); form.append('index', index); form.append('chunk', file.slice(index * chunkSize, Math.min(file.size, (index + 1) * chunkSize)), file.name);
+      await http.request('/api/upload/chunk', { method: 'POST', body: form }, 0, 0);
+    }
+    const done = index + 1;
+    const percent = Math.round(((fileIndex + done / totalChunks) / fileCount) * 100);
+    $('#progressFill').style.width = `${percent}%`;
+    $('#progressText').textContent = `已上传 ${done}/${totalChunks} 分片 (${percent}%)`;
+  }
+  await http.post('/api/upload/merge', { uploadId });
+  sessionStorage.removeItem(key);
+}
+
+function updateUploadAvailability() {
+  const btn = $('#btnUpload');
+  if (btn) btn.disabled = AppState.files.length === 0 || !AppState.connected || AppState.isUploading;
+}

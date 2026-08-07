@@ -1,0 +1,2 @@
+/** 终端会话标签基础管理，最多保留配置数量的并行会话。 */
+const TerminalTabs = { sessions: [], activeId: null, create() { if (this.sessions.length >= APP_CONFIG.terminal.maxSessions) throw new Error('终端会话数量已达上限'); const id = uid(); this.sessions.push({ id }); this.activeId = id; return id; }, close(id) { this.sessions = this.sessions.filter(item => item.id !== id); if (this.activeId === id) this.activeId = this.sessions[0]?.id || null; } };

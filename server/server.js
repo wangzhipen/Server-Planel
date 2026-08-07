@@ -1,0 +1,415 @@
+/**
+ * 服务器面板后端
+ * 功能：连接测试 / 文件上传 / STS Token / Web Shell (SSH) / 文件管理
+ */
+const express = require('express');
+const multer = require('multer');
+const path = require('path');
+const fs = require('fs');
+const http = require('http');
+const { WebSocketServer } = require('ws');
+const { Client: SSHClient } = require('ssh2');
+const cors = require('cors');
+const { mkdirp } = require('mkdirp');
+const { authMiddleware, verifyToken } = require('./middleware/auth');
+const authRoutes = require('./routes/auth');
+const { connectionRateLimit, uploadRateLimit } = require('./middleware/rateLimit');
+const { auditLogger, writeAudit, writeAuditEntry, readLogs } = require('./middleware/logger');
+const { v4: uuidv4 } = require('uuid');
+const createFileRouter = require('./routes/files');
+const createUploadRouter = require('./routes/upload');
+
+const app = express();
+const server = http.createServer(app);
+const PORT = process.env.PORT || 3000;
+
+// 上传目录
+const UPLOAD_DIR = path.join(__dirname, '..', 'uploads');
+mkdirp.sync(UPLOAD_DIR);
+
+app.use(cors());
+app.use(express.json());
+app.use(express.static(path.join(__dirname, '..')));
+
+// ==================== 工具函数 ====================
+
+/** 安全路径校验：确保不会逃出 UPLOAD_DIR */
+function safePath(subDir) {
+  const cleaned = (subDir || '')
+    .replace(/\\/g, '/')
+    .replace(/\.\./g, '')
+    .replace(/[^a-zA-Z0-9_\-./\u4e00-\u9fff]/g, '');
+
+  const fullPath = path.resolve(UPLOAD_DIR, cleaned);
+
+  // 确保解析后的路径仍在 UPLOAD_DIR 内
+  const root = path.resolve(UPLOAD_DIR);
+  const relative = path.relative(root, fullPath);
+  if (relative.startsWith('..') || path.isAbsolute(relative)) {
+    return UPLOAD_DIR;
+  }
+  return fullPath;
+}
+
+// ==================== 1. 健康检查 ====================
+app.get('/api/health', (req, res) => {
+  res.json({
+    status: 'ok',
+    time: new Date().toISOString(),
+    uptime: process.uptime(),
+    version: '2.1.0',
+  });
+});
+
+app.use('/api/auth', authRoutes);
+app.use('/api', authMiddleware, auditLogger);
+app.use('/api', createFileRouter({ safePath }));
+app.use('/api', createUploadRouter({ uploadDir: UPLOAD_DIR, safePath }));
+
+// ==================== 2. SSH 连接测试 ====================
+app.post('/api/test-connection', connectionRateLimit, (req, res) => {
+  const { host, port, username, password, privateKey } = req.body;
+
+  if (!host || !username) {
+    return res.status(400).json({ success: false, message: '缺少主机或用户名' });
+  }
+
+  const conn = new SSHClient();
+  let responded = false;
+
+  const timeout = setTimeout(() => {
+    if (!responded) {
+      responded = true;
+      conn.end();
+      res.status(408).json({ success: false, message: '连接超时（10秒）' });
+    }
+  }, 10000);
+
+  conn.on('ready', () => {
+    clearTimeout(timeout);
+    if (!responded) {
+      responded = true;
+      conn.end();
+      res.json({ success: true, message: `SSH 连接成功 → ${username}@${host}:${port || 22}` });
+    }
+  });
+
+  conn.on('error', (err) => {
+    clearTimeout(timeout);
+    if (!responded) {
+      responded = true;
+      res.status(500).json({ success: false, message: `连接失败: ${err.message}` });
+    }
+  });
+
+  const connectConfig = {
+    host,
+    port: port || 22,
+    username,
+    readyTimeout: 10000,
+  };
+  if (password) connectConfig.password = password;
+  if (privateKey) connectConfig.privateKey = privateKey;
+
+  conn.connect(connectConfig);
+});
+
+// ==================== 3. 文件上传 ====================
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const subDir = req.body.targetDir || '';
+    const fullDir = safePath(subDir);
+    mkdirp.sync(fullDir);
+    cb(null, fullDir);
+  },
+  filename: (req, file, cb) => {
+    const ts = Date.now();
+    const safeName = file.originalname.replace(/[^a-zA-Z0-9._\-\u4e00-\u9fff]/g, '_');
+    cb(null, `${ts}_${safeName}`);
+  },
+});
+
+const upload = multer({
+  storage,
+  limits: { fileSize: 5 * 1024 * 1024 * 1024 }, // 5GB
+});
+
+app.post('/api/upload', uploadRateLimit, upload.array('files', 50), (req, res) => {
+  if (!req.files || req.files.length === 0) {
+    return res.status(400).json({ success: false, message: '没有收到文件' });
+  }
+
+  const targetDir = sanitizeUploadDir(req.body.targetDir || '');
+  const results = req.files.map(f => ({
+    originalName: f.originalname,
+    savedName: f.filename,
+    size: f.size,
+    path: f.path,
+    url: `/uploads/${[targetDir, f.filename].filter(Boolean).join('/')}`,
+  }));
+
+  res.json({ success: true, files: results, count: results.length });
+});
+
+// ==================== 4. STS Token（OSS 临时凭证） ====================
+app.get('/api/sts-token', (req, res) => {
+  /**
+   * ⚠️ 生产环境请替换为真实的 STS 调用
+   * 需要安装: npm install @alicloud/sts-sdk @alicloud/pop-core
+   * 或使用阿里云 SDK 获取 AssumeRole 临时凭证
+   *
+   * 示例（需配置环境变量）：
+   * const China = require('@alicloud/pop-core');
+   * const client = new China({
+   *   accessKeyId: process.env.ALIYUN_AK,
+   *   accessKeySecret: process.env.ALIYUN_SK,
+   *   endpoint: 'https://sts.aliyuncs.com',
+   *   apiVersion: '2015-04-01',
+   * });
+   * const result = await client.request('AssumeRole', {
+   *   RoleArn: process.env.ROLE_ARN,
+   *   RoleSessionName: 'upload-session',
+   *   DurationSeconds: 3600,
+   * });
+   */
+
+  if (!process.env.ALIYUN_AK || !process.env.ALIYUN_SK || !process.env.ALIYUN_STS_TOKEN) {
+    return res.status(503).json({ success: false, message: 'OSS STS 未配置，请设置 ALIYUN_AK、ALIYUN_SK、ALIYUN_STS_TOKEN' });
+  }
+  res.json({
+    accessKeyId: process.env.ALIYUN_AK,
+    accessKeySecret: process.env.ALIYUN_SK,
+    securityToken: process.env.ALIYUN_STS_TOKEN,
+    expiration: new Date(Date.now() + 3600000).toISOString(),
+    message: '请配置真实的 STS 凭证获取逻辑',
+  });
+});
+
+app.get('/api/logs', (req, res) => {
+  res.json({ success: true, logs: readLogs(req.query.type) });
+});
+
+app.post('/api/server-stats', (req, res) => {
+  const { host, port, username, password } = req.body || {};
+  if (!host || !username) return res.status(400).json({ success: false, message: '请先配置 SSH 连接' });
+  const conn = new SSHClient();
+  let finished = false;
+  const finish = (status, payload) => { if (!finished) { finished = true; clearTimeout(timeout); conn.end(); res.status(status).json(payload); } };
+  const timeout = setTimeout(() => finish(408, { success: false, message: '监控连接超时' }), 10000);
+  conn.on('ready', () => conn.exec("top -bn1 | grep 'Cpu(s)'; free -m | grep Mem; df -h / | tail -1; uptime -p; ps aux | wc -l", (error, stream) => {
+    if (error) return finish(500, { success: false, message: error.message });
+    let output = '';
+    stream.on('data', chunk => { output += chunk; });
+    stream.on('close', () => { const lines = output.trim().split('\n'); finish(200, { success: true, cpu: lines[0] || '-', memory: lines[1] || '-', disk: lines[2] || '-', uptime: lines[3] || '-', processes: lines[4] || '-' }); });
+  }));
+  conn.on('error', error => finish(500, { success: false, message: error.message }));
+  conn.connect({ host, port: Number(port) || 22, username, password, readyTimeout: 10000 });
+});
+
+// ==================== 5. Web Shell (WebSocket + SSH) ====================
+const wss = new WebSocketServer({ server, path: '/ws/terminal' });
+
+wss.on('connection', (ws, request) => {
+  try {
+    const token = new URL(request.url, 'http://localhost').searchParams.get('token');
+    verifyToken(token);
+  } catch {
+    ws.close(1008, 'Unauthorized');
+    return;
+  }
+  console.log('[Terminal] 新连接');
+
+  let sshConn = null;
+  let sshStream = null;
+  let alive = true;
+
+  // 心跳检测
+  const heartbeat = setInterval(() => {
+    if (!alive) {
+      console.log('[Terminal] 心跳超时，关闭连接');
+      ws.terminate();
+      return;
+    }
+    alive = false;
+    // 服务端不主动 ping，依赖客户端 ping
+  }, 60000);
+
+  ws.on('message', (data) => {
+    alive = true;
+
+    try {
+      const msg = JSON.parse(data.toString());
+
+      // 心跳响应
+      if (msg.type === 'ping') {
+        ws.send(JSON.stringify({ type: 'pong' }));
+        return;
+      }
+
+      // 初始化 SSH
+      if (msg.type === 'init') {
+        const { host, port, username, password, privateKey } = msg;
+
+        sshConn = new SSHClient();
+
+        sshConn.on('ready', () => {
+          writeAuditEntry(request.socket.remoteAddress, 'WS /terminal', `${username}@${host}:${port || 22}`, 'success');
+          ws.send(JSON.stringify({ type: 'connected', message: 'SSH 已连接' }));
+
+          sshConn.shell({ term: 'xterm-256color', cols: 120, rows: 30 }, (err, stream) => {
+            if (err) {
+              ws.send(JSON.stringify({ type: 'error', message: err.message }));
+              return;
+            }
+            sshStream = stream;
+
+            stream.on('data', (chunk) => {
+              if (ws.readyState === 1) {
+                ws.send(JSON.stringify({ type: 'output', data: chunk.toString() }));
+              }
+            });
+
+            stream.stderr.on('data', (chunk) => {
+              if (ws.readyState === 1) {
+                ws.send(JSON.stringify({ type: 'output', data: chunk.toString() }));
+              }
+            });
+
+            stream.on('close', () => {
+              if (ws.readyState === 1) {
+                ws.send(JSON.stringify({ type: 'closed', message: 'Shell 会话结束' }));
+              }
+              if (sshConn) sshConn.end();
+            });
+          });
+        });
+
+        sshConn.on('error', (err) => {
+          writeAuditEntry(request.socket.remoteAddress, 'WS /terminal', `${username}@${host}:${port || 22}`, 'failed');
+          console.error('[Terminal] SSH 错误:', err.message);
+          if (ws.readyState === 1) {
+            ws.send(JSON.stringify({ type: 'error', message: `SSH: ${err.message}` }));
+          }
+        });
+
+        sshConn.on('close', () => {
+          if (ws.readyState === 1) {
+            ws.send(JSON.stringify({ type: 'closed', message: 'SSH 连接已断开' }));
+          }
+        });
+
+        const config = {
+          host: host || '127.0.0.1',
+          port: port || 22,
+          username: username || 'root',
+          readyTimeout: 15000,
+        };
+        if (password) config.password = password;
+        if (privateKey) config.privateKey = privateKey;
+
+        sshConn.connect(config);
+      }
+
+      // 用户输入
+      if (msg.type === 'input' && sshStream) {
+        sshStream.write(msg.data);
+      }
+
+      // 调整窗口大小
+      if (msg.type === 'resize' && sshStream) {
+        sshStream.setWindow(msg.rows || 30, msg.cols || 120, 0, 0);
+      }
+
+    } catch (err) {
+      console.error('[Terminal] 解析错误:', err);
+    }
+  });
+
+  ws.on('close', () => {
+    console.log('[Terminal] 连接关闭');
+    clearInterval(heartbeat);
+    if (sshStream) sshStream.close();
+    if (sshConn) sshConn.end();
+  });
+
+  ws.on('error', (err) => {
+    console.error('[Terminal] WS 错误:', err.message);
+    clearInterval(heartbeat);
+  });
+});
+
+// ==================== 6. 文件列表 ====================
+app.get('/api/files', (req, res) => {
+  const dir = sanitizeUploadDir(req.query.dir || '');
+  const fullDir = safePath(dir);
+
+  if (!fs.existsSync(fullDir)) {
+    return res.json({ files: [], dir });
+  }
+
+  let names;
+  try {
+    names = fs.readdirSync(fullDir);
+  } catch (error) {
+    return res.status(500).json({ files: [], dir, message: '读取目录失败' });
+  }
+  const files = names.map(name => {
+    try {
+      const stat = fs.statSync(path.join(fullDir, name));
+      return {
+        name,
+        size: stat.size,
+        isDir: stat.isDirectory(),
+        modified: stat.mtime.toISOString(),
+      };
+    } catch {
+      return { name, size: 0, isDir: false, modified: null };
+    }
+  });
+
+  // 目录排前面，按修改时间倒序
+  files.sort((a, b) => {
+    if (a.isDir && !b.isDir) return -1;
+    if (!a.isDir && b.isDir) return 1;
+    return new Date(b.modified) - new Date(a.modified);
+  });
+
+  res.json({ files, dir });
+});
+
+// 静态文件
+app.use('/uploads', express.static(UPLOAD_DIR));
+
+app.use((error, req, res, next) => {
+  console.error('[API]', error.message);
+  if (res.headersSent) return next(error);
+  const status = error.code === 'LIMIT_FILE_SIZE' ? 413 : 500;
+  res.status(status).json({ success: false, message: status === 413 ? '文件超过大小限制' : '服务器错误', code: error.code || 'INTERNAL_ERROR' });
+});
+
+// ==================== 启动 ====================
+server.listen(PORT, () => {
+  console.log(`
+╔══════════════════════════════════════════════════════╗
+║   🚀 服务器面板已启动                                ║
+║   📡 前端:     http://localhost:${PORT}                  ║
+║   🔌 Shell:    ws://localhost:${PORT}/ws/terminal        ║
+║   📁 上传目录: ${UPLOAD_DIR}  ║
+║   ⏰ 启动时间: ${new Date().toLocaleString('zh-CN')}              ║
+╚══════════════════════════════════════════════════════╝
+  `);
+});
+
+// 优雅退出
+process.on('SIGINT', () => {
+  console.log('\n正在关闭服务...');
+  wss.clients.forEach(client => client.close());
+  server.close(() => {
+    console.log('服务已关闭');
+    process.exit(0);
+  });
+});
+
+function sanitizeUploadDir(dir) {
+  return (dir || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').replace(/\.\./g, '');
+}

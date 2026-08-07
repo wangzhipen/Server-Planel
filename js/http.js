@@ -1,0 +1,30 @@
+/** 统一 HTTP 请求层：鉴权、超时、错误转换和网络重试。 */
+const http = {
+  async request(url, options = {}, timeout = 30000, retries = 2) {
+    const headers = new Headers(options.headers || {});
+    if (AppState.token) headers.set('Authorization', `Bearer ${AppState.token}`);
+    const controller = new AbortController();
+    const timer = timeout > 0 ? setTimeout(() => controller.abort(), timeout) : null;
+    try {
+      const response = await fetch(getApiUrl(url), { ...options, headers, signal: controller.signal });
+      if (response.status === 401) {
+        clearAuthState();
+        throw new Error('登录已失效，请重新登录');
+      }
+      if (response.status === 429) throw new Error('操作过于频繁');
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || `请求失败 (${response.status})`);
+      return payload;
+    } catch (error) {
+      if ((error.name === 'AbortError' || error instanceof TypeError) && retries > 0 && AppState.isOnline) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        return this.request(url, options, timeout, retries - 1);
+      }
+      throw error;
+    } finally { if (timer) clearTimeout(timer); }
+  },
+  get(url) { return this.request(url); },
+  post(url, body) { return this.request(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); },
+  patch(url, body) { return this.request(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); },
+  delete(url, body) { return this.request(url, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); },
+};

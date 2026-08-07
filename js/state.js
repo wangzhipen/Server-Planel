@@ -1,0 +1,36 @@
+/**
+ * 全局应用状态
+ */
+const AppState = {
+  token: sessionStorage.getItem('panel_auth_token') || '',
+  isAuthenticated: false,
+  masterKey: null,
+  isOnline: navigator.onLine,
+  // 连接状态
+  connected: false,
+  sshConfig: { host: '', port: 22, username: '', password: '' },
+
+  // 上传相关
+  files: [],              // 待上传文件列表
+  isUploading: false,
+  uploadMode: 'server',   // 'server' | 'oss'
+
+  // 目录相关
+  targetDir: '',
+  dirHistory: [],
+
+  // OSS 相关
+  stsCache: null,         // { accessKeyId, accessKeySecret, securityToken, expiration }
+  stsRefreshing: false,
+  activeUploads: new Map(),  // 正在进行的上传任务
+
+  // WebSocket / Terminal
+  ws: null,
+  terminal: null,
+  wsReconnectAttempts: 0,
+  wsReconnecting: false,
+
+  // 文件列表
+  fileList: [],
+  fileListDir: '',
+};
