@@ -144,8 +144,8 @@
       </div>
     </section>
 
-    <section class="panel" id="panel-monitor"><div class="card"><h2>📊 服务器监控</h2><div class="monitor-grid" id="monitorGrid"></div></div></section>
-    <section class="panel" id="panel-logs"><div class="card"><h2>📜 操作审计日志</h2><div class="log-filters"><input id="logType" placeholder="操作类型"><button class="btn btn-secondary" id="btnLoadLogs">筛选</button></div><div id="logTable"></div></div></section>
+    <section class="panel" id="panel-monitor"><div class="card"><div class="panel-heading"><div><h2>📊 服务器监控</h2><p class="panel-subtitle" id="monitorStatus">等待连接</p></div><button class="btn btn-secondary btn-sm" id="btnRefreshMonitor">↻ 刷新</button></div><div class="monitor-grid" id="monitorGrid"></div></div></section>
+    <section class="panel" id="panel-logs"><div class="card"><div class="panel-heading"><div><h2>📜 操作审计日志</h2><p class="panel-subtitle" id="logSummary">暂无数据</p></div><button class="btn btn-secondary btn-sm" id="btnLoadLogs">↻ 刷新</button></div><div class="log-filters"><input id="logType" placeholder="筛选操作类型"><select id="logResult"><option value="">全部结果</option><option value="success">成功</option><option value="failed">失败</option></select></div><div id="logTable"></div></div></section>
     <section class="panel" id="panel-settings"><div class="card"><h2>⚙️ 设置</h2><div class="form-grid"><div class="form-field"><label>默认上传目录</label><input id="settingDefaultDir"></div><div class="form-field"><label>终端字号（12-20）</label><input type="number" id="settingTerminalFont" min="12" max="20"></div><div class="form-field"><label>Toast 时长（毫秒）</label><input type="number" id="settingToastDuration"></div><div class="form-field"><label>监控刷新间隔（毫秒）</label><input type="number" id="settingMonitorInterval"></div></div><button class="btn btn-primary" id="btnSaveSettings">保存设置</button></div></section>
   </div>
 

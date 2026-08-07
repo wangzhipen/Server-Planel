@@ -186,7 +186,7 @@ app.get('/api/sts-token', (req, res) => {
 });
 
 app.get('/api/logs', (req, res) => {
-  res.json({ success: true, logs: readLogs(req.query.type) });
+  res.json({ success: true, logs: readLogs(req.query.type, req.query.result, req.query.limit) });
 });
 
 app.post('/api/server-stats', (req, res) => {
@@ -200,7 +200,13 @@ app.post('/api/server-stats', (req, res) => {
     if (error) return finish(500, { success: false, message: error.message });
     let output = '';
     stream.on('data', chunk => { output += chunk; });
-    stream.on('close', () => { const lines = output.trim().split('\n'); finish(200, { success: true, cpu: lines[0] || '-', memory: lines[1] || '-', disk: lines[2] || '-', uptime: lines[3] || '-', processes: lines[4] || '-' }); });
+    stream.on('close', () => {
+      const lines = output.trim().split('\n');
+      const cpuMatch = (lines[0] || '').match(/([\d.]+)\s*us.*?([\d.]+)\s*sy.*?([\d.]+)\s*id/i);
+      const memory = (lines[1] || '').trim().split(/\s+/); const memoryPercent = memory.length >= 3 ? ((Number(memory[2]) / Number(memory[1])) * 100) : null;
+      const diskMatch = (lines[2] || '').match(/(\d+)%/);
+      finish(200, { success: true, cpu: lines[0] || '-', memory: lines[1] || '-', disk: lines[2] || '-', uptime: lines[3] || '-', processes: lines[4] || '-', cpuPercent: cpuMatch ? (100 - Number(cpuMatch[3])).toFixed(1) : null, memoryPercent: Number.isFinite(memoryPercent) ? memoryPercent.toFixed(1) : null, diskPercent: diskMatch ? Number(diskMatch[1]) : null });
+    });
   }));
   conn.on('error', error => finish(500, { success: false, message: error.message }));
   conn.connect({ host, port: Number(port) || 22, username, password, readyTimeout: 10000 });

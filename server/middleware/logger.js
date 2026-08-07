@@ -13,5 +13,5 @@ function writeAuditEntry(ip, type, target, result) {
   fs.appendFile(path.join(LOG_DIR, `${day}.log`), JSON.stringify(entry) + '\n', () => {});
 }
 function auditLogger(req, res, next) { res.on('finish', () => { if (req.method !== 'GET' || req.path === '/api/logs') writeAudit(req, `${req.method} ${req.path}`, req.body?.targetDir || req.query?.path || '', res.statusCode < 400 ? 'success' : 'failed'); }); next(); }
-function readLogs(type) { const file = path.join(LOG_DIR, `${new Date().toISOString().slice(0, 10)}.log`); if (!fs.existsSync(file)) return []; return fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)).filter(item => !type || item.type.includes(type)).reverse(); }
+function readLogs(type, result, limit = 500) { const file = path.join(LOG_DIR, `${new Date().toISOString().slice(0, 10)}.log`); if (!fs.existsSync(file)) return []; return fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)).filter(item => (!type || item.type.includes(type)) && (!result || item.result === result)).reverse().slice(0, Math.min(Number(limit) || 500, 1000)); }
 module.exports = { auditLogger, writeAudit, writeAuditEntry, readLogs, LOG_DIR };
