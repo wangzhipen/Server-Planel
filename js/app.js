@@ -8,7 +8,7 @@ function switchTab(tabName) {
   EventBus.emit('tab:changed', tabName);
 
   if (tabName === 'files') loadFileList();
-  if (tabName === 'terminal' && term && fitAddon) fitAddon.fit();
+  if (tabName === 'terminal') TerminalTabs.active()?.fitAddon?.fit();
 }
 
 function handleUploadClick() {

@@ -191,3 +191,41 @@ function resetShellButtons() {
   $('#btnConnectShell').disabled = false;
   $('#btnDisconnectShell').disabled = true;
 }
+
+/* 多会话实现：每个会话拥有独立 xterm、WebSocket、心跳和重连计时器。 */
+function updateTerminalButtons() {
+  const session = TerminalTabs.active();
+  const connected = Boolean(session?.ws && session.ws.readyState === WebSocket.OPEN);
+  $('#btnConnectShell').disabled = TerminalTabs.sessions.length >= APP_CONFIG.terminal.maxSessions;
+  $('#btnDisconnectShell').disabled = !session;
+  $('#terminalPlaceholder').style.display = session ? 'none' : 'flex';
+}
+
+function openSessionTerminal(session) {
+  const pane = document.createElement('div');
+  pane.className = 'terminal-session-pane'; pane.dataset.terminalPane = session.id;
+  $('#terminalContainer').appendChild(pane);
+  session.term = new Terminal({ cursorBlink: true, fontSize: 14, fontFamily: "'Fira Code', 'Cascadia Code', 'JetBrains Mono', monospace", theme: { background: '#1a1b26', foreground: '#a9b1d6', cursor: '#c0caf5', selectionBackground: '#33467c' }, scrollback: 5000 });
+  session.fitAddon = new FitAddon.FitAddon(); session.term.loadAddon(session.fitAddon); session.term.open(pane); session.fitAddon.fit();
+  session.term.onData(data => { if (session.ws?.readyState === WebSocket.OPEN) session.ws.send(JSON.stringify({ type: 'input', data })); });
+  session.term.onResize(({ cols, rows }) => { if (session.ws?.readyState === WebSocket.OPEN) session.ws.send(JSON.stringify({ type: 'resize', cols, rows })); });
+  return pane;
+}
+
+function startSessionHeartbeat(session) { if (session.heartbeat) clearInterval(session.heartbeat); session.lastPong = Date.now(); session.heartbeat = setInterval(() => { if (!session.ws || session.ws.readyState !== WebSocket.OPEN) return; if (Date.now() - session.lastPong > HEARTBEAT_TIMEOUT) { session.term.writeln('\r\n\x1b[31m⚠ 连接超时\x1b[0m\r\n'); session.ws.close(); return; } session.ws.send(JSON.stringify({ type: 'ping' })); }, HEARTBEAT_INTERVAL); }
+function scheduleSessionReconnect(session) { if (session.manual || session.reconnectTimer || session.reconnectAttempts >= 5) { if (!session.manual && session.reconnectAttempts >= 5) showToast('会话自动重连失败，请手动新建连接', 'error'); return; } session.reconnectAttempts += 1; const delay = Math.min(1000 * 2 ** (session.reconnectAttempts - 1), 30000); session.term.writeln(`\r\n\x1b[33m⏳ 正在重连 (${session.reconnectAttempts}/5)...\x1b[0m\r\n`); session.reconnectTimer = setTimeout(() => { session.reconnectTimer = null; connectSession(session); }, delay); }
+function connectSession(session) {
+  session.ws = new WebSocket(getWsUrl());
+  session.ws.onopen = () => session.ws.send(JSON.stringify({ type: 'init', ...session.cfg }));
+  session.ws.onmessage = event => { try { const message = JSON.parse(event.data); if (message.type === 'output') session.term.write(message.data); if (message.type === 'pong') session.lastPong = Date.now(); if (message.type === 'connected') { session.reconnectAttempts = 0; session.term.writeln(`\x1b[32m✓ ${message.message}\x1b[0m\r\n`); startSessionHeartbeat(session); updateTerminalButtons(); } if (message.type === 'error') { session.term.writeln(`\r\n\x1b[31m✗ ${message.message}\x1b[0m\r\n`); showToast(message.message, 'error'); } if (message.type === 'closed') session.term.writeln(`\r\n\x1b[33m⚠ ${message.message || '连接已关闭'}\x1b[0m\r\n`); } catch { session.term.write(event.data); } };
+  session.ws.onerror = () => session.term.writeln('\r\n\x1b[31m✗ WebSocket 连接失败\x1b[0m\r\n');
+  session.ws.onclose = () => { if (session.heartbeat) { clearInterval(session.heartbeat); session.heartbeat = null; } updateTerminalButtons(); scheduleSessionReconnect(session); };
+}
+
+function connectShell() {
+  const cfg = AppState.sshConfig;
+  if (!cfg.host || !cfg.username) return showToast('请先在「连接」页面配置并测试服务器', 'error');
+  try { const session = TerminalTabs.create(cfg); openSessionTerminal(session); session.term.writeln(`\x1b[33m⏳ 正在连接 ${cfg.username}@${cfg.host}:${cfg.port}...\x1b[0m\r\n`); connectSession(session); updateTerminalButtons(); } catch (error) { showToast(error.message, 'error'); }
+}
+
+function disconnectShell() { const session = TerminalTabs.active(); if (session) { session.term?.writeln('\r\n\x1b[33m已手动断开\x1b[0m\r\n'); TerminalTabs.close(session.id); } }
