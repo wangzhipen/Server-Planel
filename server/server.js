@@ -7,6 +7,7 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
+const https = require('https');
 const { WebSocketServer } = require('ws');
 const { Client: SSHClient } = require('ssh2');
 const cors = require('cors');
@@ -22,8 +23,19 @@ const activeTerminalSessions = new Map();
 const MAX_TERMINAL_SESSIONS_PER_USER = 5;
 
 const app = express();
-const server = http.createServer(app);
 const PORT = process.env.PORT || 3000;
+const HTTPS_PORT = process.env.HTTPS_PORT || 3443;
+const TLS_KEY_PATH = process.env.TLS_KEY_PATH;
+const TLS_CERT_PATH = process.env.TLS_CERT_PATH;
+const TLS_ENABLED = Boolean(TLS_KEY_PATH && TLS_CERT_PATH && fs.existsSync(TLS_KEY_PATH) && fs.existsSync(TLS_CERT_PATH));
+const server = TLS_ENABLED
+  ? https.createServer({ key: fs.readFileSync(TLS_KEY_PATH), cert: fs.readFileSync(TLS_CERT_PATH) }, app)
+  : http.createServer(app);
+const redirectServer = TLS_ENABLED ? http.createServer((req, res) => {
+  const host = (req.headers.host || 'localhost').replace(/:\d+$/, '');
+  res.writeHead(308, { Location: `https://${host}:${HTTPS_PORT}${req.url}` });
+  res.end();
+}) : null;
 
 // 上传目录
 const UPLOAD_DIR = path.join(__dirname, '..', 'uploads');
@@ -408,17 +420,19 @@ app.use((error, req, res, next) => {
 });
 
 // ==================== 启动 ====================
-server.listen(PORT, () => {
+server.listen(TLS_ENABLED ? HTTPS_PORT : PORT, () => {
   console.log(`
 ╔══════════════════════════════════════════════════════╗
 ║   🚀 服务器面板已启动                                ║
-║   📡 前端:     http://localhost:${PORT}                  ║
-║   🔌 Shell:    ws://localhost:${PORT}/ws/terminal        ║
+║   📡 前端:     ${TLS_ENABLED ? `https://localhost:${HTTPS_PORT}` : `http://localhost:${PORT}`}                  ║
+║   🔌 Shell:    ${TLS_ENABLED ? 'wss' : 'ws'}://localhost:${TLS_ENABLED ? HTTPS_PORT : PORT}/ws/terminal        ║
 ║   📁 上传目录: ${UPLOAD_DIR}  ║
 ║   ⏰ 启动时间: ${new Date().toLocaleString('zh-CN')}              ║
 ╚══════════════════════════════════════════════════════╝
   `);
 });
+
+if (redirectServer) redirectServer.listen(PORT, () => console.log(`[TLS] HTTP ${PORT} 已跳转至 HTTPS ${HTTPS_PORT}`));
 
 // 优雅退出
 process.on('SIGINT', () => {

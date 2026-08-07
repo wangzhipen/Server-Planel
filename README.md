@@ -15,6 +15,8 @@ npm start
 
 浏览器访问 `http://localhost:3000`。上传文件保存在项目根目录的 `uploads/`。
 
+远程部署时，SSH 密码加密依赖浏览器 Web Crypto API，必须通过 HTTPS 访问。配置 `TLS_KEY_PATH`、`TLS_CERT_PATH` 和 `HTTPS_PORT` 后，HTTP 端口会自动跳转至 HTTPS。
+
 所有 `/api/*` 路由（`/api/health` 与登录接口除外）都需要登录 Token。Web Shell 使用一次性、60 秒有效的 WebSocket ticket，不会把 JWT 放入连接 URL。SSH 密码可用面板主密码经 Web Crypto AES-GCM 加密保存，主密码和解密密钥不会持久化。
 
 ## 功能
