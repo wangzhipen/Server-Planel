@@ -40,6 +40,7 @@ function bindEvents() {
   $('#btnTestConn').addEventListener('click', testConnection);
   $('#btnSaveConn').addEventListener('click', saveSSHConfig);
   $('#btnUnlockSSH').addEventListener('click', unlockSSHPassword);
+  ['sshHost', 'sshPort', 'sshUser', 'sshPass'].forEach(id => $(`#${id}`).addEventListener('input', invalidateSSHConnection));
 
   // === Upload Mode ===
   $$('.mode-btn').forEach(btn => {

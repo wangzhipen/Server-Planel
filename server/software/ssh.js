@@ -1,6 +1,13 @@
 'use strict';
 
 const { Client: SSHClient } = require('ssh2');
+const { constants } = require('node:os');
+
+function normalizeExitStatus(code, signal) {
+  if (Number.isInteger(code)) return code;
+  if (signal) return 128 + (constants.signals[signal] || 1);
+  return 1;
+}
 
 function normalizeSshConfig(input = {}) {
   const host = String(input.host || '').trim();
@@ -57,7 +64,7 @@ function runSshCommand(sshInput, command, options = {}) {
           if (stderr.length < maxCaptureBytes) stderr += text.slice(0, maxCaptureBytes - stderr.length);
           if (typeof options.onStderr === 'function') options.onStderr(text);
         });
-        channel.on('close', (code, signal) => finish(null, { code: Number.isInteger(code) ? code : 0, signal: signal || null, stdout, stderr }));
+        channel.on('close', (code, signal) => finish(null, { code: normalizeExitStatus(code, signal), signal: signal || null, stdout, stderr }));
         channel.on('error', finish);
       });
     });
@@ -66,4 +73,4 @@ function runSshCommand(sshInput, command, options = {}) {
   });
 }
 
-module.exports = { normalizeSshConfig, runSshCommand };
+module.exports = { normalizeSshConfig, normalizeExitStatus, runSshCommand };

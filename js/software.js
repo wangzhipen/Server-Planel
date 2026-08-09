@@ -63,7 +63,7 @@ function selectSoftware(id) {
 }
 
 function getSoftwareInstallPayload() {
-  if (!AppState.connected) throw new Error('请先在连接页测试 SSH 连接');
+  if (!isCurrentSSHConnectionVerified()) throw new Error('SSH 配置已变化，请重新测试连接');
   if (!softwareState.selectedId) throw new Error('请先选择要安装的软件');
   const targetDir = $('#softwareTargetDir').value.trim().replace(/\/+$/, '') || '/';
   if (!targetDir.startsWith('/') || /[\r\n;&|`$<>]/.test(targetDir) || targetDir.includes('..')) throw new Error('请输入安全的 Linux 绝对路径');
@@ -172,7 +172,7 @@ async function startSoftwareInstall() {
       } else if (message.type === 'error') {
         terminalEvent = true;
         setSoftwareProgress('安装未完成', '失败', 100);
-        appendSoftwareOutput(`\n❌ ${message.message}\n`, 'stderr');
+        appendSoftwareOutput(`\n❌ [${message.stage || 'unknown'}${message.exitCode === null || message.exitCode === undefined ? '' : `/${message.exitCode}`}] ${message.message}\n`, 'stderr');
         showToast(message.message, 'error');
         ws.close(1011, 'install failed');
       }

@@ -4,31 +4,31 @@ const SOFTWARE_CATALOG = [
   {
     id: 'php', name: 'PHP', icon: '🐘', category: '运行环境',
     description: '常用 Web 开发运行环境，包含 CLI、FPM 与数据库扩展。',
-    defaultVersion: 'system', versions: ['system', '8.4', '8.3', '8.2', '8.1', '7.4'],
+    defaultVersion: 'system', versions: ['system', '8.5', '8.4', '8.3', '8.2', '7.4'],
     service: 'php-fpm', website: 'https://www.php.net/',
   },
   {
     id: 'java', name: 'OpenJDK', icon: '☕', category: '运行环境',
     description: 'OpenJDK 长期支持版本，适用于 Java 服务端应用。',
-    defaultVersion: 'system', versions: ['system', '23', '21', '17', '11', '8'],
+    defaultVersion: 'system', versions: ['system', '25', '24', '21', '17', '11', '8'],
     website: 'https://openjdk.org/',
   },
   {
     id: 'python', name: 'Python', icon: '🐍', category: '运行环境',
     description: 'Python 解释器、pip 与虚拟环境支持。',
-    defaultVersion: 'system', versions: ['system', '3.13', '3.12', '3.11', '3.10', '3.9'],
+    defaultVersion: 'system', versions: ['system', '3.14', '3.13', '3.12', '3.11', '3.10'],
     website: 'https://www.python.org/',
   },
   {
     id: 'nodejs', name: 'Node.js', icon: '⬢', category: '运行环境',
     description: 'Node.js JavaScript 运行时与 npm。',
-    defaultVersion: 'system', versions: ['system', '23', '22', '20', '18', '16'],
+    defaultVersion: 'system', versions: ['system', '26', '24', '22', '20', '18'],
     website: 'https://nodejs.org/',
   },
   {
     id: 'nginx', name: 'Nginx', icon: '🌐', category: 'Web 服务',
     description: '高性能 Web 服务器与反向代理。',
-    defaultVersion: 'system', versions: ['system', '1.28', '1.26', '1.24', '1.22'],
+    defaultVersion: 'system', versions: ['system', '1.31', '1.30', '1.28', '1.26', '1.24'],
     service: 'nginx', website: 'https://nginx.org/',
   },
   {
@@ -40,25 +40,25 @@ const SOFTWARE_CATALOG = [
   {
     id: 'mysql', name: 'MySQL', icon: '🐬', category: '数据库',
     description: '主流开源关系型数据库。',
-    defaultVersion: 'system', versions: ['system', '9.0', '8.4', '8.0', '5.7'],
+    defaultVersion: 'system', versions: ['system', '9.7', '9.6', '9.5', '8.4', '8.0', '5.7'],
     service: 'mysql', website: 'https://www.mysql.com/',
   },
   {
     id: 'postgresql', name: 'PostgreSQL', icon: '🐘', category: '数据库',
     description: '功能完整的开源对象关系型数据库。',
-    defaultVersion: 'system', versions: ['system', '17', '16', '15', '14', '13'],
+    defaultVersion: 'system', versions: ['system', '18', '17', '16', '15', '14'],
     service: 'postgresql', website: 'https://www.postgresql.org/',
   },
   {
     id: 'mongodb', name: 'MongoDB', icon: '🍃', category: '数据库',
     description: '面向文档的分布式数据库。',
-    defaultVersion: 'system', versions: ['system', '8.0', '7.0', '6.0', '5.0'],
+    defaultVersion: 'system', versions: ['system', '8.3', '8.2', '8.0', '7.0', '6.0'],
     service: 'mongod', website: 'https://www.mongodb.com/',
   },
   {
     id: 'redis', name: 'Redis', icon: '🔴', category: '缓存',
     description: '高性能内存数据存储、缓存与消息代理。',
-    defaultVersion: 'system', versions: ['system', '8.0', '7.4', '7.2', '6.2'],
+    defaultVersion: 'system', versions: ['system', '8.8', '8.6', '8.4', '8.2', '8.0', '7.4', '7.2', '6.2'],
     service: 'redis', website: 'https://redis.io/',
   },
   {
@@ -70,13 +70,13 @@ const SOFTWARE_CATALOG = [
   {
     id: 'rabbitmq', name: 'RabbitMQ', icon: '🐇', category: '消息与中间件',
     description: '支持 AMQP 的开源消息队列。',
-    defaultVersion: 'system', versions: ['system', '4.1', '4.0', '3.13', '3.12'],
+    defaultVersion: 'system', versions: ['system', '4.3', '4.2', '4.1', '4.0', '3.13'],
     service: 'rabbitmq-server', website: 'https://www.rabbitmq.com/',
   },
   {
     id: 'kafka', name: 'Apache Kafka', icon: '📨', category: '消息与中间件',
     description: '分布式事件流平台。',
-    defaultVersion: 'system', versions: ['system', '4.0', '3.9', '3.8', '3.7'],
+    defaultVersion: 'system', versions: ['system', '4.3', '4.2', '4.1', '4.0', '3.9'],
     website: 'https://kafka.apache.org/',
   },
   {
@@ -88,7 +88,7 @@ const SOFTWARE_CATALOG = [
   {
     id: 'elasticsearch', name: 'Elasticsearch', icon: '🔎', category: '搜索与分析',
     description: '分布式搜索与分析引擎。',
-    defaultVersion: 'system', versions: ['system', '9.0', '8.17', '8.15', '7.17'],
+    defaultVersion: 'system', versions: ['system', '9.5', '9.4', '9.0', '8.17', '7.17'],
     service: 'elasticsearch', website: 'https://www.elastic.co/elasticsearch',
   },
   {

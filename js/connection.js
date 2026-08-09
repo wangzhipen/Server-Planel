@@ -99,6 +99,20 @@ function updateConnIndicator(connected) {
   }
 }
 
+function isCurrentSSHConnectionVerified() {
+  if (!AppState.connected) return false;
+  const current = getSSHConfig();
+  return ['host', 'port', 'username', 'password'].every(key => current[key] === AppState.sshConfig[key]);
+}
+
+function invalidateSSHConnection() {
+  if (!AppState.connected || isCurrentSSHConnectionVerified()) return;
+  AppState.connected = false;
+  updateConnIndicator(false);
+  EventBus.emit('connection:changed', false);
+  updateUploadAvailability();
+}
+
 function unlockSSHPassword() {
   showModal({ title: '解锁 SSH 密码', message: '输入面板主密码以恢复本次会话的 SSH 密码。', type: 'input', onConfirm: async password => {
     try {

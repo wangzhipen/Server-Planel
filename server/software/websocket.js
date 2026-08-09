@@ -1,27 +1,30 @@
 'use strict';
 
 const { WebSocketServer, WebSocket } = require('ws');
-const { PLATFORM_PROBE_COMMAND, validateInstallRequest, parsePlatformProbe } = require('./installer');
 const { runSshCommand } = require('./ssh');
-const { resolveRemoteInstallPlan } = require('./remote-plan');
+const { preflightSoftware, stageError } = require('./preflight');
 
 const MAX_INSTALLS_PER_USER = 2;
 
-function attachSoftwareInstaller({ server, consumeWsTicket, writeAuditEntry }) {
+function attachSoftwareInstaller({ consumeWsTicket, writeAuditEntry }) {
   const activeInstalls = new Map();
   const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
 
   wss.on('connection', (ws, request) => {
     let identity;
+    let reserved = false;
     try {
       const ticket = new URL(request.url, 'http://localhost').searchParams.get('ticket');
       identity = consumeWsTicket(ticket);
       const key = identity.username || request.socket.remoteAddress || 'unknown';
-      if ((activeInstalls.get(key) || 0) >= MAX_INSTALLS_PER_USER) {
+      const active = activeInstalls.get(key) || 0;
+      if (active >= MAX_INSTALLS_PER_USER) {
         ws.close(1008, 'Too many software installs');
         return;
       }
       ws._installKey = key;
+      activeInstalls.set(key, active + 1);
+      reserved = true;
     } catch {
       ws.close(1008, 'Unauthorized');
       return;
@@ -35,7 +38,8 @@ function attachSoftwareInstaller({ server, consumeWsTicket, writeAuditEntry }) {
     const release = () => {
       if (finished) return;
       finished = true;
-      if (!started) return;
+      if (!reserved) return;
+      reserved = false;
       const remaining = Math.max(0, (activeInstalls.get(ws._installKey) || 1) - 1);
       if (remaining) activeInstalls.set(ws._installKey, remaining); else activeInstalls.delete(ws._installKey);
     };
@@ -47,18 +51,17 @@ function attachSoftwareInstaller({ server, consumeWsTicket, writeAuditEntry }) {
       if (message.type !== 'init' || started) return;
 
       started = true;
-      activeInstalls.set(ws._installKey, (activeInstalls.get(ws._installKey) || 0) + 1);
       let requestData;
+      let currentStage = 'validation';
       try {
-        requestData = validateInstallRequest(message);
-        send({ type: 'status', stage: 'connecting', message: '正在连接 SSH 服务器…' });
-        const probe = await runSshCommand(message, PLATFORM_PROBE_COMMAND, { timeoutMs: 30000 });
-        if (probe.code !== 0) throw new Error(probe.stderr.trim() || '服务器环境探测失败');
-        const platform = parsePlatformProbe(probe.stdout);
-        send({ type: 'status', stage: 'resolving', message: '正在解析目标仓库中的二进制版本…' });
-        const plan = await resolveRemoteInstallPlan(message, requestData, platform);
-        send({ type: 'platform', platform });
+        const preflight = await preflightSoftware(message, {
+          onStage: (stage, statusMessage) => { currentStage = stage; send({ type: 'status', stage, message: statusMessage }); },
+          onPlatform: platform => send({ type: 'platform', platform }),
+        });
+        requestData = preflight.request;
+        const { plan } = preflight;
         send({ type: 'plan', plan: { ...plan, script: undefined } });
+        currentStage = 'installing';
         send({ type: 'status', stage: 'installing', message: `开始安装 ${requestData.softwareId} ${requestData.version}` });
         writeAuditEntry(request.socket.remoteAddress, 'WS /software-install', `${requestData.softwareId}@${requestData.version}`, 'started');
 
@@ -69,13 +72,13 @@ function attachSoftwareInstaller({ server, consumeWsTicket, writeAuditEntry }) {
           onStdout: data => send({ type: 'output', stream: 'stdout', data }),
           onStderr: data => send({ type: 'output', stream: 'stderr', data }),
         });
-        if (install.code !== 0) throw new Error(`安装命令退出，状态码 ${install.code}`);
+        if (install.code !== 0) throw stageError(new Error(`安装命令退出，状态码 ${install.code}`), 'installing', install.code);
         writeAuditEntry(request.socket.remoteAddress, 'WS /software-install', `${requestData.softwareId}@${requestData.version}`, 'success');
         send({ type: 'complete', success: true, message: '安装与版本验证完成', plan: { ...plan, script: undefined } });
       } catch (error) {
         const target = requestData ? `${requestData.softwareId}@${requestData.version}` : 'invalid-request';
         writeAuditEntry(request.socket.remoteAddress, 'WS /software-install', target, 'failed');
-        send({ type: 'error', message: error.message });
+        send({ type: 'error', message: error.message, stage: error.stage || currentStage, exitCode: error.exitCode ?? null });
       } finally {
         release();
       }

@@ -52,14 +52,6 @@ const SERVICE_NAMES = {
   memcached: 'memcached', rabbitmq: 'rabbitmq-server', elasticsearch: 'elasticsearch', docker: 'docker',
 };
 
-const VERSION_COMMANDS = {
-  php: 'php --version', java: 'java -version', python: 'python3 --version', nodejs: 'node --version',
-  nginx: 'nginx -v', tomcat: 'command -v catalina.sh >/dev/null 2>&1 && catalina.sh version || true',
-  mysql: 'mysql --version', postgresql: 'psql --version', mongodb: 'mongod --version', redis: 'redis-server --version',
-  memcached: 'memcached -h | head -1', rabbitmq: 'rabbitmqctl version', kafka: 'kafka-server-start.sh --version',
-  zookeeper: 'zkServer.sh version', elasticsearch: 'elasticsearch --version', docker: 'docker --version',
-};
-
 function validateInstallRequest(input = {}) {
   const software = getSoftware(String(input.softwareId || ''));
   if (!software) throw new Error('不支持的软件');
@@ -147,7 +139,6 @@ function buildInstallPlan(requestInput, platform, repositoryVersion = null) {
   const serviceCommand = serviceName && platform.initSystem === 'systemd'
     ? `${beforeServiceCommand}\nprintf '%s\\n' '[4/5] 启用并启动服务 ${serviceName}'\nsystemctl enable --now ${shellQuote(serviceName)}\nsystemctl --no-pager --full status ${shellQuote(serviceName)} | head -30`
     : '';
-  const versionCommand = VERSION_COMMANDS[request.softwareId] || 'true';
   const verifyPackageCommand = packageVerifyCommand(platform.packageManager, packageName);
   const script = `#!/bin/sh
 set -eu
@@ -161,7 +152,6 @@ printf '%s\\n' '[3/5] 安装 ${request.softwareId} ${request.version} 的发行�
 ${installCommand}${serviceCommand}
 printf '%s\\n' '[5/5] 验证安装结果'
 ${verifyPackageCommand}
-( ${versionCommand} ) 2>&1 | head -20 || true
 {
   printf 'software=%s\\n' ${shellQuote(request.softwareId)}
   printf 'requested_version=%s\\n' ${shellQuote(request.version)}

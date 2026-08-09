@@ -422,7 +422,7 @@ app.use((error, req, res, next) => {
   res.status(status).json({ success: false, message: status === 413 ? '文件超过大小限制' : '服务器错误', code: error.code || 'INTERNAL_ERROR' });
 });
 
-const softwareInstallerWss = attachSoftwareInstaller({ server, consumeWsTicket, writeAuditEntry });
+const softwareInstallerWss = attachSoftwareInstaller({ consumeWsTicket, writeAuditEntry });
 
 server.on('upgrade', (request, socket, head) => {
   let pathname;
