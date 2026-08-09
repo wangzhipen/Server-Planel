@@ -100,6 +100,12 @@ body {
   font-size: 14px; outline: none; transition: var(--transition);
 }
 .form-field input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(99,102,241,0.15); }
+.form-field select {
+  width: 100%; padding: 10px 14px; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--bg-input); color: var(--text);
+  font-size: 14px; outline: none; transition: var(--transition);
+}
+.form-field select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(99,102,241,0.15); }
 
 /* ==================== Buttons ==================== */
 .btn {
@@ -241,6 +247,39 @@ body {
 .file-preview-btn { padding: 4px 8px !important; font-size: 12px !important; }
 .empty-hint { text-align: center; color: var(--text-secondary); padding: 40px; }
 
+/* ==================== Software Installer ==================== */
+.software-connection-status, .software-badge { padding: 5px 10px; border-radius: 20px; background: var(--bg-input); color: var(--text-secondary); font-size: 11px; white-space: nowrap; border: 1px solid var(--border); }
+.software-connection-status.connected { color: var(--success); border-color: rgba(34,197,94,.35); background: rgba(34,197,94,.08); }
+.software-badge { color: var(--primary); border-color: rgba(99,102,241,.35); background: rgba(99,102,241,.08); }
+.software-toolbar { display: grid; grid-template-columns: 1fr 180px; gap: 10px; margin-bottom: 16px; }
+.software-toolbar input, .software-toolbar select { width: 100%; padding: 10px 13px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-input); color: var(--text); outline: none; }
+.software-toolbar input:focus, .software-toolbar select:focus { border-color: var(--primary); }
+.software-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-height: 120px; }
+.software-loading { grid-column: 1 / -1; padding: 20px; }
+.software-card { width: 100%; min-height: 126px; display: flex; gap: 13px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-input); color: var(--text); text-align: left; cursor: pointer; transition: var(--transition); }
+.software-card:hover { border-color: var(--primary); transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+.software-card.selected { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(99,102,241,.15); background: rgba(99,102,241,.08); }
+.software-icon { width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center; border-radius: 10px; background: var(--bg-card); font-size: 23px; }
+.software-card-content { min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+.software-card-title { display: flex; align-items: center; gap: 8px; }
+.software-card-title strong { font-size: 15px; }
+.software-card-title small { padding: 2px 6px; border-radius: 4px; color: var(--primary); background: rgba(99,102,241,.1); font-size: 10px; }
+.software-card-description { color: var(--text-secondary); font-size: 12px; line-height: 1.45; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.software-card-versions { margin-top: auto; color: var(--text-secondary); opacity: .8; font-size: 10px; }
+.software-install-card { scroll-margin-top: 16px; }
+.software-directory-hint { margin: -10px 0 16px; color: var(--text-secondary); font-size: 11px; line-height: 1.5; }
+.software-actions { display: flex; gap: 10px; }
+.software-platform { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 18px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-input); }
+.software-platform span { min-width: 0; }
+.software-platform small, .software-platform strong { display: block; }
+.software-platform small { margin-bottom: 5px; color: var(--text-secondary); font-size: 10px; }
+.software-platform strong { overflow: hidden; color: var(--text); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.software-platform-path { grid-column: 1 / -1; }
+.software-progress { margin-top: 18px; }
+.software-progress-header { display: flex; justify-content: space-between; margin-bottom: 9px; font-size: 12px; }
+.software-progress-header span { color: var(--primary); }
+.software-output { height: 260px; margin-top: 12px; padding: 14px; overflow: auto; border: 1px solid #334155; border-radius: 8px; background: #111827; color: #cbd5e1; font: 12px/1.55 'Fira Code', Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
+
 /* ==================== Preview Modal ==================== */
 .preview-overlay {
   position: fixed; inset: 0; background: rgba(0,0,0,0.7);
@@ -317,3 +356,4 @@ body {
 .app-footer { max-width: 920px; margin: 12px auto; color: var(--text-secondary); text-align: right; font-size: 12px; }
 .skeleton { animation: shimmer 1.3s infinite; background: linear-gradient(90deg, var(--bg-input) 25%, var(--border) 50%, var(--bg-input) 75%); background-size: 200% 100%; }.skeleton-line { height: 16px; margin: 10px 0; border-radius: 4px; } @keyframes shimmer { to { background-position: -200% 0; } }
 @media (max-width: 640px) { .panel-heading { align-items: center; }.monitor-grid { grid-template-columns: 1fr 1fr; }.monitor-card { min-height: 96px; padding: 14px; }.log-filters { flex-direction: column; }.log-table { display: block; overflow-x: auto; }.tabs { overflow-x: auto; flex-wrap: nowrap; }.tab { flex: 0 0 auto; } }
+@media (max-width: 640px) { .software-toolbar { grid-template-columns: 1fr; }.software-grid { grid-template-columns: 1fr; }.software-platform { grid-template-columns: 1fr 1fr; }.software-actions { flex-direction: column; }.software-output { height: 220px; } }

@@ -9,6 +9,7 @@ function switchTab(tabName) {
 
   if (tabName === 'files') loadFileList();
   if (tabName === 'terminal') TerminalTabs.active()?.fitAddon?.fit();
+  if (tabName === 'software') loadSoftwareCatalog();
 }
 
 function handleUploadClick() {
@@ -84,6 +85,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initLogger();
   initFileManager();
   initTerminalQuickCommands();
+  initSoftwareManager();
   initHotkeys();
   validateConfig();
   $('#panelVersion').textContent = APP_CONFIG.version;

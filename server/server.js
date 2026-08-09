@@ -19,6 +19,8 @@ const { auditLogger, writeAudit, writeAuditEntry, readLogs } = require('./middle
 const { v4: uuidv4 } = require('uuid');
 const createFileRouter = require('./routes/files');
 const createUploadRouter = require('./routes/upload');
+const createSoftwareRouter = require('./routes/software');
+const { attachSoftwareInstaller } = require('./software/websocket');
 const activeTerminalSessions = new Map();
 const MAX_TERMINAL_SESSIONS_PER_USER = 5;
 
@@ -71,7 +73,7 @@ app.get('/api/health', (req, res) => {
     status: 'ok',
     time: new Date().toISOString(),
     uptime: process.uptime(),
-    version: '2.1.0',
+    version: '2.2.0',
   });
 });
 
@@ -79,6 +81,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api', authMiddleware, auditLogger);
 app.use('/api', createFileRouter({ safePath }));
 app.use('/api', createUploadRouter({ uploadDir: UPLOAD_DIR, safePath }));
+app.use('/api', createSoftwareRouter());
 app.post('/api/ws-ticket', (req, res) => res.json({ success: true, ticket: issueWsTicket(req.user) }));
 
 // ==================== 2. SSH 连接测试 ====================
@@ -228,7 +231,7 @@ app.post('/api/server-stats', (req, res) => {
 });
 
 // ==================== 5. Web Shell (WebSocket + SSH) ====================
-const wss = new WebSocketServer({ server, path: '/ws/terminal' });
+const wss = new WebSocketServer({ noServer: true });
 
 wss.on('connection', (ws, request) => {
   try {
@@ -419,6 +422,16 @@ app.use((error, req, res, next) => {
   res.status(status).json({ success: false, message: status === 413 ? '文件超过大小限制' : '服务器错误', code: error.code || 'INTERNAL_ERROR' });
 });
 
+const softwareInstallerWss = attachSoftwareInstaller({ server, consumeWsTicket, writeAuditEntry });
+
+server.on('upgrade', (request, socket, head) => {
+  let pathname;
+  try { pathname = new URL(request.url, 'http://localhost').pathname; } catch { socket.destroy(); return; }
+  const target = pathname === '/ws/terminal' ? wss : pathname === '/ws/software-install' ? softwareInstallerWss : null;
+  if (!target) { socket.destroy(); return; }
+  target.handleUpgrade(request, socket, head, ws => target.emit('connection', ws, request));
+});
+
 // ==================== 启动 ====================
 server.listen(TLS_ENABLED ? HTTPS_PORT : PORT, () => {
   console.log(`
@@ -426,6 +439,7 @@ server.listen(TLS_ENABLED ? HTTPS_PORT : PORT, () => {
 ║   🚀 服务器面板已启动                                ║
 ║   📡 前端:     ${TLS_ENABLED ? `https://localhost:${HTTPS_PORT}` : `http://localhost:${PORT}`}                  ║
 ║   🔌 Shell:    ${TLS_ENABLED ? 'wss' : 'ws'}://localhost:${TLS_ENABLED ? HTTPS_PORT : PORT}/ws/terminal        ║
+║   📦 安装流:   ${TLS_ENABLED ? 'wss' : 'ws'}://localhost:${TLS_ENABLED ? HTTPS_PORT : PORT}/ws/software-install ║
 ║   📁 上传目录: ${UPLOAD_DIR}  ║
 ║   ⏰ 启动时间: ${new Date().toLocaleString('zh-CN')}              ║
 ╚══════════════════════════════════════════════════════╝
@@ -438,6 +452,7 @@ if (redirectServer) redirectServer.listen(PORT, () => console.log(`[TLS] HTTP ${
 process.on('SIGINT', () => {
   console.log('\n正在关闭服务...');
   wss.clients.forEach(client => client.close());
+  softwareInstallerWss.clients.forEach(client => client.close());
   server.close(() => {
     console.log('服务已关闭');
     process.exit(0);

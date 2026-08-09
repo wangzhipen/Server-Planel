@@ -1,6 +1,6 @@
 # 服务器管理面板
 
-原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `2.1.0`，包含 JWT 鉴权、审计日志、限流、分片续传和文件管理操作。
+原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `2.2.0`，包含 JWT 鉴权、审计日志、限流、分片续传、文件管理和 Linux 软件一键安装。
 
 ## 启动
 
@@ -33,6 +33,29 @@ npm start
 - 操作审计日志（类型/结果筛选与成功率摘要）、网络状态提醒、文件删除/重命名/下载、服务器监控（资源占用进度与自动刷新）和设置面板
 - 上传队列摘要、终端常用命令栏、文件路径导航、监控刷新倒计时，以及日志 CSV 导出与筛选重置
 - 超过 100MB 的服务器上传自动采用 5MB 分片，并在会话内支持恢复
+- 软件下载：连接 SSH 后自动识别 Linux 发行版、CPU 架构、包管理器与 init 系统
+- 软件下载：提供 PHP、OpenJDK、Python、Node.js、Nginx、Tomcat、MySQL、PostgreSQL、MongoDB、Redis、Memcached、RabbitMQ、Kafka、ZooKeeper、Elasticsearch 和 Docker 的版本目录
+- 软件下载：支持发行版推荐版以及常见新旧版本；明确版本会先查询目标服务器仓库并锁定二进制包，版本不可用时在安装前阻止
+- 软件下载：可指定 Linux 绝对工作目录，目录不存在时自动创建，安装过程通过鉴权 WebSocket 实时输出
+
+## 软件下载
+
+1. 在“连接”页填写 SSH 配置并点击“测试连接”。
+2. 打开“软件下载”，选择组件、版本和安装工作目录。
+3. 可先点击“环境预检”，或直接点击“一键安装”（安装流仍会自动执行完整预检）。
+4. 页面实时显示系统识别、仓库解析、依赖安装、服务启动和版本验证输出。
+
+默认的“发行版推荐版”由服务器自身软件仓库选择稳定二进制版本。选择明确版本时，只会使用目标仓库实际提供且版本匹配的二进制包，不会静默降级为其他版本。系统软件的可执行文件与服务文件仍由 `apt`、`dnf`、`yum`、`zypper`、`apk` 或 `pacman` 安装到发行版标准位置；自定义目录用于保存该组件的 `install-info.txt` 安装记录和运行日志目录。
+
+当前安装任务要求 SSH 用户为 `root`，并支持 `amd64` 与 `arm64`。预检发现不支持的包管理器、架构、软件包或明确版本时会停止，不会执行安装命令。安装脚本不使用远程 `curl | sh`，也不进行源码编译。
+
+接口：
+
+- `GET /api/software/catalog`：软件与版本目录
+- `POST /api/software/preflight`：SSH 环境、仓库版本和安装计划预检
+- `/ws/software-install`：使用一次性 WebSocket ticket 的流式安装通道
+
+详细兼容策略与扩展说明见 [`docs/software-installer.md`](docs/software-installer.md)。
 
 ## OSS 配置
 
@@ -49,3 +72,11 @@ node --check server/server.js
 Get-ChildItem ..\\js\\*.js | ForEach-Object { node --check $_.FullName }
 npm test
 ```
+
+### 已执行的 2.2.0 集成验证
+
+- CentOS 7 / x86_64 / yum 环境识别通过
+- Redis 发行版推荐版依赖解析、二进制安装、systemd 启用和版本输出通过
+- Redis 重复安装幂等验证通过
+- Redis 明确选择仓库不存在的 7.4 版本时，预检正确阻止安装
+- 远端 `redis-cli PING` 返回 `PONG`，服务状态为 `active`

@@ -7,12 +7,13 @@
 const CONFIG = {
   apiBase: '',          // 留空表示同源，如 http://localhost:3000
   wsPath: '/ws/terminal',
+  softwareWsPath: '/ws/software-install',
   maxFileSize: 5 * 1024 * 1024 * 1024,   // 5GB
   maxFiles: 50,
 };
 
 const APP_CONFIG = {
-  version: '2.1.0',
+  version: '2.2.0',
   auth: { tokenExpiry: 2 * 60 * 60 * 1000, storageKey: 'panel_auth_token' },
   debug: { showErrorToast: true },
   // ========== OSS 配置 ==========

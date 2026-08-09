@@ -28,6 +28,7 @@
       <button class="tab active" data-tab="connect">🔌 连接</button>
       <button class="tab" data-tab="upload">📤 上传</button>
       <button class="tab" data-tab="terminal">💻 终端</button>
+      <button class="tab" data-tab="software">📦 软件下载</button>
       <button class="tab" data-tab="files">📁 文件</button>
       <button class="tab" data-tab="monitor">📊 监控</button>
       <button class="tab" data-tab="logs">📜 日志</button>
@@ -137,7 +138,58 @@
       </div>
     </section>
 
-    <!-- ===== TAB 4: 文件管理 ===== -->
+    <!-- ===== TAB 4: 软件下载 ===== -->
+    <section class="panel" id="panel-software">
+      <div class="card">
+        <div class="panel-heading">
+          <div>
+            <h2>📦 软件下载</h2>
+            <p class="panel-subtitle">识别 Linux 环境、解析二进制依赖，并实时输出一键安装过程</p>
+          </div>
+          <span class="software-connection-status" id="softwareConnectionStatus">请先测试 SSH 连接</span>
+        </div>
+        <div class="software-toolbar">
+          <input id="softwareSearch" type="search" placeholder="搜索 PHP、Nginx、数据库或中间件">
+          <select id="softwareCategory"><option value="">全部分类</option></select>
+        </div>
+        <div class="software-grid" id="softwareCatalog">
+          <div class="software-loading"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div>
+        </div>
+      </div>
+
+      <div class="card software-install-card" id="softwareInstallCard">
+        <div class="panel-heading">
+          <div>
+            <h2 id="softwareSelectedTitle">选择一个软件</h2>
+            <p class="panel-subtitle" id="softwareSelectedDescription">从上方目录选择要安装的开源组件</p>
+          </div>
+          <span class="software-badge">官方/发行版二进制</span>
+        </div>
+        <div class="form-grid software-form-grid">
+          <div class="form-field">
+            <label for="softwareVersion">版本</label>
+            <select id="softwareVersion" disabled><option value="">请先选择软件</option></select>
+          </div>
+          <div class="form-field">
+            <label for="softwareTargetDir">安装工作目录</label>
+            <input id="softwareTargetDir" value="/opt/server-panel/software" placeholder="/opt/server-panel/software">
+          </div>
+        </div>
+        <p class="software-directory-hint">目录不存在时自动创建；二进制由目标服务器的包管理器安装，选择目录保存安装记录与运行日志。</p>
+        <div class="software-actions">
+          <button class="btn btn-secondary" id="btnSoftwarePreflight" disabled>🔍 环境预检</button>
+          <button class="btn btn-primary" id="btnSoftwareInstall" disabled>🚀 一键安装</button>
+        </div>
+        <div class="software-platform" id="softwarePlatform" hidden></div>
+        <div class="software-progress" id="softwareProgress" hidden>
+          <div class="software-progress-header"><strong id="softwareProgressTitle">准备安装</strong><span id="softwareProgressState">等待</span></div>
+          <div class="progress-bar"><div class="progress-fill" id="softwareProgressFill"></div></div>
+          <pre class="software-output" id="softwareOutput" aria-live="polite"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== TAB 5: 文件管理 ===== -->
     <section class="panel" id="panel-files">
       <div class="card">
         <div class="panel-heading"><div><h2>📁 已上传文件</h2><p class="panel-subtitle" id="filePath">上传根目录</p></div><button class="btn btn-secondary btn-sm" id="btnRefreshFiles">↻ 刷新</button></div>
@@ -179,6 +231,7 @@
   <script src="js/uploader-oss.js"></script>
   <script src="js/terminal.js"></script>
   <script src="js/terminal-tabs.js"></script>
+  <script src="js/software.js"></script>
   <script src="js/directory.js"></script>
   <script src="js/file-manager.js"></script>
   <script src="js/preview.js"></script>

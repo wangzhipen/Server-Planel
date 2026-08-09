@@ -1,0 +1,255 @@
+'use strict';
+
+const path = require('path').posix;
+const { getSoftware } = require('./catalog');
+
+const PACKAGE_NAMES = {
+  apt: {
+    php: request => request.version === 'system' ? 'php-fpm' : `php${request.version}-fpm`,
+    java: request => request.version === 'system' ? 'default-jdk' : `openjdk-${request.version}-jdk`,
+    python: request => request.version === 'system' ? 'python3' : `python${request.version}`,
+    nodejs: 'nodejs', nginx: 'nginx', tomcat: request => request.version === 'system' ? 'tomcat10' : `tomcat${request.version.split('.')[0]}`,
+    mysql: 'mysql-server', postgresql: request => request.version === 'system' ? 'postgresql' : `postgresql-${request.version.split('.')[0]}`,
+    mongodb: 'mongodb-org', redis: 'redis-server', memcached: 'memcached',
+    rabbitmq: 'rabbitmq-server', kafka: 'kafka', zookeeper: 'zookeeperd',
+    elasticsearch: 'elasticsearch', docker: 'docker.io',
+  },
+  dnf: {
+    php: 'php', java: request => request.version === 'system' ? 'java-latest-openjdk-devel' : request.version === '8' ? 'java-1.8.0-openjdk-devel' : `java-${request.version}-openjdk-devel`,
+    python: request => request.version === 'system' ? 'python3' : `python${request.version}`, nodejs: 'nodejs', nginx: 'nginx', tomcat: 'tomcat',
+    mysql: 'mysql-server', postgresql: 'postgresql-server', mongodb: 'mongodb-org', redis: 'redis',
+    memcached: 'memcached', rabbitmq: 'rabbitmq-server', kafka: 'kafka', zookeeper: 'zookeeper',
+    elasticsearch: 'elasticsearch', docker: 'docker',
+  },
+  yum: {},
+  zypper: {
+    php: 'php8', java: request => request.version === 'system' ? 'java-openjdk' : `java-${request.version}-openjdk-devel`, python: 'python3', nodejs: 'nodejs',
+    nginx: 'nginx', tomcat: 'tomcat', mysql: 'mysql', postgresql: 'postgresql-server', mongodb: 'mongodb',
+    redis: 'redis', memcached: 'memcached', rabbitmq: 'rabbitmq-server', kafka: 'kafka', zookeeper: 'zookeeper',
+    elasticsearch: 'elasticsearch', docker: 'docker',
+  },
+  apk: {
+    php: 'php83', java: request => request.version === 'system' ? 'openjdk21' : `openjdk${request.version}`, python: 'python3', nodejs: 'nodejs', nginx: 'nginx',
+    tomcat: 'tomcat10', mysql: 'mysql', postgresql: 'postgresql', mongodb: 'mongodb', redis: 'redis',
+    memcached: 'memcached', rabbitmq: 'rabbitmq-server', kafka: 'kafka', zookeeper: 'zookeeper',
+    elasticsearch: 'elasticsearch', docker: 'docker',
+  },
+  pacman: {
+    php: 'php', java: request => request.version === 'system' ? 'jdk-openjdk' : `jdk${request.version}-openjdk`, python: 'python', nodejs: 'nodejs', nginx: 'nginx',
+    tomcat: 'tomcat10', mysql: 'mysql', postgresql: 'postgresql', mongodb: 'mongodb', redis: 'redis',
+    memcached: 'memcached', rabbitmq: 'rabbitmq', kafka: 'kafka', zookeeper: 'zookeeper',
+    elasticsearch: 'elasticsearch', docker: 'docker',
+  },
+};
+PACKAGE_NAMES.yum = PACKAGE_NAMES.dnf;
+
+const SERVICE_NAMES = {
+  php: (request, packageManager) => packageManager === 'apt' ? request.version === 'system' ? 'php-fpm' : `php${request.version}-fpm` : packageManager === 'apk' ? 'php-fpm83' : 'php-fpm',
+  nginx: 'nginx',
+  tomcat: (request, packageManager) => ['apt', 'apk', 'pacman'].includes(packageManager) ? `tomcat${request.version === 'system' ? '10' : request.version.split('.')[0]}` : 'tomcat',
+  mysql: { apt: 'mysql', dnf: 'mysqld', yum: 'mysqld', zypper: 'mysql', apk: 'mariadb', pacman: 'mysqld' },
+  postgresql: 'postgresql', mongodb: 'mongod', redis: { apt: 'redis-server', dnf: 'redis', yum: 'redis', zypper: 'redis', apk: 'redis', pacman: 'redis' },
+  memcached: 'memcached', rabbitmq: 'rabbitmq-server', elasticsearch: 'elasticsearch', docker: 'docker',
+};
+
+const VERSION_COMMANDS = {
+  php: 'php --version', java: 'java -version', python: 'python3 --version', nodejs: 'node --version',
+  nginx: 'nginx -v', tomcat: 'command -v catalina.sh >/dev/null 2>&1 && catalina.sh version || true',
+  mysql: 'mysql --version', postgresql: 'psql --version', mongodb: 'mongod --version', redis: 'redis-server --version',
+  memcached: 'memcached -h | head -1', rabbitmq: 'rabbitmqctl version', kafka: 'kafka-server-start.sh --version',
+  zookeeper: 'zkServer.sh version', elasticsearch: 'elasticsearch --version', docker: 'docker --version',
+};
+
+function validateInstallRequest(input = {}) {
+  const software = getSoftware(String(input.softwareId || ''));
+  if (!software) throw new Error('不支持的软件');
+  const version = String(input.version || '');
+  if (!software.versions.includes(version)) throw new Error('不支持的版本');
+  let targetDir = String(input.targetDir || '').trim();
+  if (!targetDir.startsWith('/')) throw new Error('安装目录必须是 Linux 绝对路径');
+  if (targetDir.length > 180 || !/^\/[\p{L}\p{N}._/@+-]+$/u.test(targetDir) || /(^|\/)\.\.?(\/|$)/.test(targetDir)) {
+    throw new Error('安装目录包含非法字符');
+  }
+  targetDir = targetDir.replace(/\/+$/, '') || '/';
+  return { softwareId: software.id, version, targetDir };
+}
+
+function parseKeyValues(output) {
+  const values = {};
+  for (const line of String(output || '').split(/\r?\n/)) {
+    const match = line.match(/^([A-Z_]+)=(.*)$/);
+    if (match) values[match[1]] = match[2].replace(/^['"]|['"]$/g, '');
+  }
+  return values;
+}
+
+function parsePlatformProbe(output) {
+  const values = parseKeyValues(output);
+  const arch = ({ x86_64: 'amd64', amd64: 'amd64', aarch64: 'arm64', arm64: 'arm64' })[values.__ARCH__] || values.__ARCH__ || 'unknown';
+  return {
+    os: (values.ID || 'unknown').toLowerCase(),
+    version: values.VERSION_ID || 'unknown',
+    family: (values.ID_LIKE || values.ID || 'unknown').toLowerCase(),
+    arch,
+    packageManager: values.__PKG__ || 'unknown',
+    initSystem: values.__INIT__ || 'unknown',
+  };
+}
+
+function shellQuote(value) {
+  return `'${String(value).replace(/'/g, `'"'"'`)}'`;
+}
+
+function resolveValue(mapping, request, packageManager) {
+  const value = mapping[request.softwareId];
+  if (!value) return null;
+  if (typeof value === 'function') return value(request, packageManager);
+  if (typeof value === 'object') return value[packageManager] || null;
+  return value;
+}
+
+function packageInstallCommand(packageManager, packageName, repositoryVersion) {
+  const versionedPackage = repositoryVersion && packageManager !== 'pacman'
+    ? `${packageName}${['apt', 'zypper', 'apk'].includes(packageManager) ? '=' : '-'}${repositoryVersion}`
+    : packageName;
+  const quotedPackage = shellQuote(versionedPackage);
+  switch (packageManager) {
+    case 'apt': return `apt-get update\nDEBIAN_FRONTEND=noninteractive apt-get install -y ${quotedPackage}`;
+    case 'dnf': return `dnf install -y ${quotedPackage}`;
+    case 'yum': return `yum install -y ${quotedPackage}`;
+    case 'zypper': return `zypper --non-interactive refresh\nzypper --non-interactive install ${quotedPackage}`;
+    case 'apk': return `apk add --no-cache ${quotedPackage}`;
+    case 'pacman': return `pacman -Sy --noconfirm ${quotedPackage}`;
+    default: throw new Error(`不支持的包管理器: ${packageManager}`);
+  }
+}
+
+function packageVerifyCommand(packageManager, packageName) {
+  const quotedPackage = shellQuote(packageName);
+  if (packageManager === 'apt') return `dpkg-query -W -f='Package: \${Package}\\nVersion: \${Version}\\n' ${quotedPackage}`;
+  if (packageManager === 'apk') return `apk info -v ${quotedPackage}`;
+  if (packageManager === 'pacman') return `pacman -Q ${quotedPackage}`;
+  return `rpm -q ${quotedPackage}`;
+}
+
+function buildInstallPlan(requestInput, platform, repositoryVersion = null) {
+  const request = validateInstallRequest(requestInput);
+  if (!PACKAGE_NAMES[platform.packageManager]) throw new Error(`当前 Linux 包管理器暂不支持: ${platform.packageManager}`);
+  if (!['amd64', 'arm64'].includes(platform.arch)) throw new Error(`当前 CPU 架构暂不支持: ${platform.arch}`);
+  const packageName = resolveValue(PACKAGE_NAMES[platform.packageManager], request, platform.packageManager);
+  if (!packageName) throw new Error(`${request.softwareId} 暂不支持 ${platform.packageManager} 二进制安装`);
+  const workspace = path.join(request.targetDir, request.softwareId, request.version);
+  const serviceName = resolveValue(SERVICE_NAMES, request, platform.packageManager);
+  const installCommand = packageInstallCommand(platform.packageManager, packageName, repositoryVersion);
+  const beforeServiceCommand = request.softwareId === 'postgresql' && ['dnf', 'yum'].includes(platform.packageManager)
+    ? `\nif [ ! -s /var/lib/pgsql/data/PG_VERSION ]; then postgresql-setup initdb; fi`
+    : '';
+  const serviceCommand = serviceName && platform.initSystem === 'systemd'
+    ? `${beforeServiceCommand}\nprintf '%s\\n' '[4/5] 启用并启动服务 ${serviceName}'\nsystemctl enable --now ${shellQuote(serviceName)}\nsystemctl --no-pager --full status ${shellQuote(serviceName)} | head -30`
+    : '';
+  const versionCommand = VERSION_COMMANDS[request.softwareId] || 'true';
+  const verifyPackageCommand = packageVerifyCommand(platform.packageManager, packageName);
+  const script = `#!/bin/sh
+set -eu
+export LC_ALL=C
+WORKSPACE=${shellQuote(workspace)}
+printf '%s\\n' '[1/5] 校验安装权限与目录'
+if [ "$(id -u)" -ne 0 ]; then printf '%s\\n' '安装二进制包需要 root 权限' >&2; exit 21; fi
+install -d -m 0755 "$WORKSPACE" "$WORKSPACE/logs"
+printf '%s\\n' '[2/5] 使用 ${platform.packageManager} 解析依赖'
+printf '%s\\n' '[3/5] 安装 ${request.softwareId} ${request.version} 的发行版二进制包'
+${installCommand}${serviceCommand}
+printf '%s\\n' '[5/5] 验证安装结果'
+${verifyPackageCommand}
+( ${versionCommand} ) 2>&1 | head -20 || true
+{
+  printf 'software=%s\\n' ${shellQuote(request.softwareId)}
+  printf 'requested_version=%s\\n' ${shellQuote(request.version)}
+  printf 'package=%s\\n' ${shellQuote(packageName)}
+  printf 'platform=%s\\n' ${shellQuote(`${platform.os} ${platform.version} ${platform.arch}`)}
+  printf 'installed_at=%s\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+} > "$WORKSPACE/install-info.txt"
+printf '%s\\n' 'INSTALL_SUCCESS'
+`;
+  return {
+    softwareId: request.softwareId,
+    version: request.version,
+    targetDir: request.targetDir,
+    workspace,
+    packageManager: platform.packageManager,
+    packageName,
+    repositoryVersion,
+    serviceName,
+    strategy: 'native-package',
+    script,
+  };
+}
+
+function buildRepositoryVersionCommand(plan) {
+  const packageName = shellQuote(plan.packageName);
+  switch (plan.packageManager) {
+    case 'apt': return `apt-cache madison ${packageName} 2>/dev/null || true`;
+    case 'dnf': return `dnf --showduplicates list ${packageName} 2>/dev/null || true`;
+    case 'yum': return `yum --showduplicates list ${packageName} 2>/dev/null || true`;
+    case 'zypper': return `zypper --non-interactive search -s ${packageName} 2>/dev/null || true`;
+    case 'apk': return `apk policy ${packageName} 2>/dev/null || true`;
+    case 'pacman': return `pacman -Si ${packageName} 2>/dev/null || true`;
+    default: throw new Error(`不支持的包管理器: ${plan.packageManager}`);
+  }
+}
+
+function repositoryVersions(plan, output) {
+  const lines = String(output || '').split(/\r?\n/);
+  if (plan.packageManager === 'apt') {
+    return lines.map(line => line.split('|')[1]?.trim()).filter(Boolean);
+  }
+  if (plan.packageManager === 'dnf' || plan.packageManager === 'yum') {
+    return lines.map(line => {
+      const fields = line.trim().split(/\s+/);
+      return fields[0]?.startsWith(`${plan.packageName}.`) || fields[0] === plan.packageName ? fields[1] : null;
+    }).filter(Boolean);
+  }
+  if (plan.packageManager === 'zypper') {
+    return lines.map(line => {
+      const fields = line.split('|').map(value => value.trim());
+      return fields.find(value => /^\d+(?::|\.)/.test(value));
+    }).filter(Boolean);
+  }
+  return lines.flatMap(line => line.match(/\d+(?::\d+)?(?:\.\d+)+(?:[-+:.~_a-zA-Z0-9]*)?/g) || []);
+}
+
+function resolveRepositoryVersion(plan, output) {
+  const versions = repositoryVersions(plan, output);
+  if (!versions.length) throw new Error(`${plan.packageName} 在目标服务器仓库中没有可用的二进制包`);
+  if (plan.version === 'system') return null;
+  const candidate = versions.find(version => {
+    const normalized = version.replace(/^\d+:/, '');
+    return normalized === plan.version || normalized.startsWith(`${plan.version}.`) || normalized.startsWith(`${plan.version}-`);
+  });
+  if (!candidate) throw new Error(`${plan.packageName} ${plan.version} 在目标服务器仓库中不可用，请选择发行版推荐版或其他版本`);
+  return candidate;
+}
+
+const PLATFORM_PROBE_COMMAND = `
+if [ -r /etc/os-release ]; then cat /etc/os-release; else printf 'ID=unknown\\nVERSION_ID=unknown\\n'; fi
+printf '__ARCH__=%s\\n' "$(uname -m)"
+if command -v apt-get >/dev/null 2>&1; then pkg=apt
+elif command -v dnf >/dev/null 2>&1; then pkg=dnf
+elif command -v yum >/dev/null 2>&1; then pkg=yum
+elif command -v zypper >/dev/null 2>&1; then pkg=zypper
+elif command -v apk >/dev/null 2>&1; then pkg=apk
+elif command -v pacman >/dev/null 2>&1; then pkg=pacman
+else pkg=unknown; fi
+printf '__PKG__=%s\\n' "$pkg"
+if command -v systemctl >/dev/null 2>&1; then init=systemd; elif command -v rc-service >/dev/null 2>&1; then init=openrc; else init=unknown; fi
+printf '__INIT__=%s\\n' "$init"
+`;
+
+module.exports = {
+  PLATFORM_PROBE_COMMAND,
+  validateInstallRequest,
+  parsePlatformProbe,
+  buildInstallPlan,
+  buildRepositoryVersionCommand,
+  resolveRepositoryVersion,
+};
