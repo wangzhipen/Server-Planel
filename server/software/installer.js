@@ -29,7 +29,7 @@ const PACKAGE_NAMES = {
     elasticsearch: 'elasticsearch', docker: 'docker',
   },
   apk: {
-    php: 'php83', java: request => request.version === 'system' ? 'openjdk21' : `openjdk${request.version}`, python: 'python3', nodejs: 'nodejs', nginx: 'nginx',
+    php: 'php83-fpm', java: request => request.version === 'system' ? 'openjdk21' : `openjdk${request.version}`, python: 'python3', nodejs: 'nodejs', nginx: 'nginx',
     tomcat: 'tomcat10', mysql: 'mysql', postgresql: 'postgresql', mongodb: 'mongodb', redis: 'redis',
     memcached: 'memcached', rabbitmq: 'rabbitmq-server', kafka: 'kafka', zookeeper: 'zookeeper',
     elasticsearch: 'elasticsearch', docker: 'docker',
@@ -100,18 +100,21 @@ function resolveValue(mapping, request, packageManager) {
   return value;
 }
 
-function packageInstallCommand(packageManager, packageName, repositoryVersion) {
+function packageInstallCommand(packageManager, packageName, repositoryVersion, workspace) {
   const versionedPackage = repositoryVersion && packageManager !== 'pacman'
     ? `${packageName}${['apt', 'zypper', 'apk'].includes(packageManager) ? '=' : '-'}${repositoryVersion}`
     : packageName;
   const quotedPackage = shellQuote(versionedPackage);
+  const cacheDir = path.join(workspace, 'packages');
+  const quotedCacheDir = shellQuote(cacheDir);
+  const createCacheDir = `install -d -m 0755 ${quotedCacheDir}`;
   switch (packageManager) {
-    case 'apt': return `apt-get update\nDEBIAN_FRONTEND=noninteractive apt-get install -y ${quotedPackage}`;
-    case 'dnf': return `dnf install -y ${quotedPackage}`;
-    case 'yum': return `yum install -y ${quotedPackage}`;
-    case 'zypper': return `zypper --non-interactive refresh\nzypper --non-interactive install ${quotedPackage}`;
-    case 'apk': return `apk add --no-cache ${quotedPackage}`;
-    case 'pacman': return `pacman -Sy --noconfirm ${quotedPackage}`;
+    case 'apt': return `${createCacheDir} ${shellQuote(path.join(cacheDir, 'partial'))}\napt-get update\nDEBIAN_FRONTEND=noninteractive apt-get install -y -o Dir::Cache::archives=${quotedCacheDir} ${quotedPackage}`;
+    case 'dnf': return `${createCacheDir}\ndnf --setopt=cachedir=${quotedCacheDir} --setopt=keepcache=True install -y ${quotedPackage}`;
+    case 'yum': return `${createCacheDir}\nyum --setopt=cachedir=${quotedCacheDir} --setopt=keepcache=1 install -y ${quotedPackage}`;
+    case 'zypper': return `${createCacheDir}\n: > ${shellQuote(path.join(cacheDir, '.keep_packages'))}\n: > ${shellQuote(path.join(cacheDir, '.no_auto_prune'))}\nzypper --pkg-cache-dir ${quotedCacheDir} --non-interactive refresh\nzypper --pkg-cache-dir ${quotedCacheDir} --non-interactive install ${quotedPackage}`;
+    case 'apk': return `${createCacheDir}\nif apk add --help 2>&1 | grep -q -- '--cache-predownload'; then\n  apk add --cache-dir ${quotedCacheDir} --cache-predownload ${quotedPackage}\nelse\n  apk fetch --recursive --output ${quotedCacheDir} ${quotedPackage}\n  apk add --cache-dir ${quotedCacheDir} ${quotedPackage}\nfi`;
+    case 'pacman': return `${createCacheDir}\npacman -Syu --noconfirm --cachedir ${quotedCacheDir} ${quotedPackage}`;
     default: throw new Error(`不支持的包管理器: ${packageManager}`);
   }
 }
@@ -132,13 +135,18 @@ function buildInstallPlan(requestInput, platform, repositoryVersion = null) {
   if (!packageName) throw new Error(`${request.softwareId} 暂不支持 ${platform.packageManager} 二进制安装`);
   const workspace = path.join(request.targetDir, request.softwareId, request.version);
   const serviceName = resolveValue(SERVICE_NAMES, request, platform.packageManager);
-  const installCommand = packageInstallCommand(platform.packageManager, packageName, repositoryVersion);
+  const installCommand = packageInstallCommand(platform.packageManager, packageName, repositoryVersion, workspace);
   const beforeServiceCommand = request.softwareId === 'postgresql' && ['dnf', 'yum'].includes(platform.packageManager)
     ? `\nif [ ! -s /var/lib/pgsql/data/PG_VERSION ]; then postgresql-setup initdb; fi`
-    : '';
-  const serviceCommand = serviceName && platform.initSystem === 'systemd'
+    : request.softwareId === 'mysql' && platform.packageManager === 'apk' && platform.initSystem === 'openrc'
+      ? `\nif [ ! -d /var/lib/mysql/mysql ]; then rc-service ${shellQuote('mariadb')} setup; fi`
+      : '';
+  const systemdServiceCommand = serviceName && platform.initSystem === 'systemd'
     ? `${beforeServiceCommand}\nprintf '%s\\n' '[4/5] 启用并启动服务 ${serviceName}'\nsystemctl enable --now ${shellQuote(serviceName)}\nsystemctl --no-pager --full status ${shellQuote(serviceName)} | head -30`
     : '';
+  const serviceCommand = serviceName && platform.initSystem === 'openrc'
+    ? `${beforeServiceCommand}\nprintf '%s\\n' '[4/5] 启用并启动服务 ${serviceName}'\nrc-update add ${shellQuote(serviceName)} default\nrc-service ${shellQuote(serviceName)} start\nrc-service ${shellQuote(serviceName)} status`
+    : systemdServiceCommand;
   const verifyPackageCommand = packageVerifyCommand(platform.packageManager, packageName);
   const script = `#!/bin/sh
 set -eu
@@ -212,6 +220,9 @@ function resolveRepositoryVersion(plan, output) {
   const versions = repositoryVersions(plan, output);
   if (!versions.length) throw new Error(`${plan.packageName} 在目标服务器仓库中没有可用的二进制包`);
   if (plan.version === 'system') return null;
+  if (plan.packageManager === 'pacman') {
+    throw new Error('pacman 同步仓库不能可靠锁定明确版本，请选择发行版推荐版');
+  }
   const candidate = versions.find(version => {
     const normalized = version.replace(/^\d+:/, '');
     return normalized === plan.version || normalized.startsWith(`${plan.version}.`) || normalized.startsWith(`${plan.version}-`);

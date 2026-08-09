@@ -41,17 +41,19 @@ npm start
 ## 软件下载
 
 1. 在“连接”页填写 SSH 配置并点击“测试连接”。
-2. 打开“软件下载”，选择组件、版本和安装工作目录。
-3. 可先点击“环境预检”，或直接点击“一键安装”（安装流仍会自动执行完整预检）。
-4. 页面实时显示系统识别、仓库解析、依赖安装、服务启动和版本验证输出。
+2. 打开“软件下载”并选择组件；系统会扫描目标服务器仓库，自动禁用当前不可安装的版本。
+3. 选择可用版本和安装工作目录。
+4. 可先点击“环境预检”，或直接点击“一键安装”（安装流仍会自动执行完整预检）。
+5. 页面实时显示系统识别、仓库解析、依赖安装、服务启动和版本验证输出。
 
-默认的“发行版推荐版”由服务器自身软件仓库选择稳定二进制版本。选择明确版本时，只会使用目标仓库实际提供且版本匹配的二进制包，不会静默降级为其他版本。系统软件的可执行文件与服务文件仍由 `apt`、`dnf`、`yum`、`zypper`、`apk` 或 `pacman` 安装到发行版标准位置；自定义目录用于保存该组件的 `install-info.txt` 安装记录和运行日志目录。
+默认的“发行版推荐版”由服务器自身软件仓库选择稳定二进制版本。选择明确版本时，只会使用目标仓库实际提供且版本匹配的二进制包，不会静默降级为其他版本。系统软件的可执行文件与服务文件仍由 `apt`、`dnf`、`yum`、`zypper`、`apk` 或 `pacman` 安装到发行版标准位置；下载缓存会定向到自定义目录下的 `packages/`，并在同一工作目录保存 `install-info.txt` 安装记录和运行日志目录。
 
-当前安装任务要求 SSH 用户为 `root`，并支持 `amd64` 与 `arm64`。预检发现不支持的包管理器、架构、软件包或明确版本时会停止，不会执行安装命令。安装脚本不使用远程 `curl | sh`，也不进行源码编译。
+当前安装任务要求 SSH 用户为 `root`，并支持 `amd64` 与 `arm64`。预检发现不支持的包管理器、架构、软件包或明确版本时会停止，不会执行安装命令；Pacman 同步仓库无法可靠锁定历史版本，因此只开放“发行版推荐版”。安装脚本不使用远程 `curl | sh`，也不进行源码编译。
 
 接口：
 
 - `GET /api/software/catalog`：软件与版本目录
+- `POST /api/software/compatibility`：一次 SSH 探测当前组件在目标仓库中的可用版本
 - `POST /api/software/preflight`：SSH 环境、仓库版本和安装计划预检
 - `/ws/software-install`：使用一次性 WebSocket ticket 的流式安装通道
 
@@ -63,14 +65,15 @@ npm start
 
 ## 安全与日志
 
-接口按 IP 限流：登录每分钟 10 次、SSH 测试 5 次、上传 20 次。审计日志保存在 `server/logs/YYYY-MM-DD.log`，格式为 JSON Lines。不要将 `PANEL_AUTH_PASSWORD`、`PANEL_JWT_SECRET` 或云端密钥写入代码或提交到仓库。
+接口按 IP 限流：登录每分钟 10 次、SSH 测试 5 次、上传 20 次、软件兼容性/预检合计 20 次；同一面板用户最多并发 2 个 SSH 探测请求。审计日志保存在 `server/logs/YYYY-MM-DD.log`，格式为 JSON Lines。不要将 `PANEL_AUTH_PASSWORD`、`PANEL_JWT_SECRET` 或云端密钥写入代码或提交到仓库。
 
 ## 验证
 
 ```powershell
 node --check server/server.js
-Get-ChildItem ..\\js\\*.js | ForEach-Object { node --check $_.FullName }
-npm test
+Get-ChildItem .\\js\\*.js | ForEach-Object { node --check $_.FullName }
+Set-Location server
+npm.cmd test
 ```
 
 ### 已执行的 2.2.0 集成验证
@@ -79,4 +82,7 @@ npm test
 - Redis 发行版推荐版依赖解析、二进制安装、systemd 启用和版本输出通过
 - Redis 重复安装幂等验证通过
 - Redis 明确选择仓库不存在的 7.4 版本时，预检正确阻止安装
+- Redis 兼容性接口在 CentOS 7 实时返回推荐版可用，并将仓库不存在的新旧分支标记为不可用
 - 远端 `redis-cli PING` 返回 `PONG`，服务状态为 `active`
+- Memcached 发行版推荐版通过面板鉴权 API 和安装 WebSocket 完成真实安装，服务状态为 `active`
+- Memcached RPM 与仓库元数据写入所选工作目录的 `packages/`，`install-info.txt` 生成通过

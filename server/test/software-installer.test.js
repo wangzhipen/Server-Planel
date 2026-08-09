@@ -45,6 +45,8 @@ test('install plan uses distro binary packages and preserves the selected worksp
   assert.equal(plan.packageName, 'redis-server');
   assert.equal(plan.workspace, '/opt/server-panel/redis/7.4');
   assert.match(plan.script, /apt-get install/);
+  assert.match(plan.script, /Dir::Cache::archives/);
+  assert.match(plan.script, /\/opt\/server-panel\/redis\/7\.4\/packages/);
   assert.match(plan.script, /redis-server/);
   assert.doesNotMatch(plan.script, /rm\s+-rf|curl[^\n]*\|\s*(sh|bash)/);
 });
@@ -85,4 +87,74 @@ test('service packages and names follow the selected distro version', () => {
   assert.equal(php.packageName, 'php8.3-fpm');
   assert.equal(php.serviceName, 'php8.3-fpm');
   assert.equal(tomcat.serviceName, 'tomcat10');
+});
+
+test('OpenRC services are registered and started after package installation', () => {
+  const redis = buildInstallPlan(
+    validateInstallRequest({ softwareId: 'redis', version: 'system', targetDir: '/opt/apps' }),
+    { os: 'alpine', version: '3.22', family: 'alpine', arch: 'arm64', packageManager: 'apk', initSystem: 'openrc' },
+  );
+
+  assert.match(redis.script, /rc-update add 'redis' default/);
+  assert.match(redis.script, /rc-service 'redis' start/);
+  assert.match(redis.script, /--cache-dir/);
+  assert.match(redis.script, /--cache-predownload/);
+  assert.match(redis.script, /apk fetch --recursive/);
+
+  const php = buildInstallPlan(
+    validateInstallRequest({ softwareId: 'php', version: 'system', targetDir: '/opt/apps' }),
+    { os: 'alpine', version: '3.22', family: 'alpine', arch: 'arm64', packageManager: 'apk', initSystem: 'openrc' },
+  );
+  assert.equal(php.packageName, 'php83-fpm');
+  assert.equal(php.serviceName, 'php-fpm83');
+  assert.match(php.script, /apk info -v 'php83-fpm'/);
+
+  const mysql = buildInstallPlan(
+    validateInstallRequest({ softwareId: 'mysql', version: 'system', targetDir: '/opt/apps' }),
+    { os: 'alpine', version: '3.22', family: 'alpine', arch: 'arm64', packageManager: 'apk', initSystem: 'openrc' },
+  );
+  assert.equal(mysql.serviceName, 'mariadb');
+  assert.match(mysql.script, /rc-service 'mariadb' setup/);
+  assert.match(mysql.script, /rc-service 'mariadb' start/);
+});
+
+test('pacman rejects explicit versions that its sync repository cannot lock', () => {
+  const request = validateInstallRequest({ softwareId: 'redis', version: '7.4', targetDir: '/opt/apps' });
+  const plan = buildInstallPlan(request, {
+    os: 'arch', version: 'rolling', family: 'arch', arch: 'amd64', packageManager: 'pacman', initSystem: 'systemd',
+  });
+  assert.throws(() => resolveRepositoryVersion(plan, 'Version : 7.4.2-1'), /pacman.*明确版本/);
+});
+
+test('every supported package manager writes downloads into the selected workspace', () => {
+  const expectedCacheOption = {
+    apt: 'Dir::Cache::archives',
+    dnf: '--setopt=cachedir=',
+    yum: '--setopt=cachedir=',
+    zypper: '--pkg-cache-dir',
+    apk: '--cache-dir',
+    pacman: '--cachedir',
+  };
+
+  for (const [packageManager, cacheOption] of Object.entries(expectedCacheOption)) {
+    const plan = buildInstallPlan(
+      validateInstallRequest({ softwareId: 'redis', version: 'system', targetDir: '/srv/downloads' }),
+      { os: 'test', version: '1', family: 'test', arch: 'amd64', packageManager, initSystem: 'unknown' },
+    );
+    assert.match(plan.script, /\/srv\/downloads\/redis\/system\/packages/);
+    assert.ok(plan.script.includes(cacheOption), `${packageManager} should set ${cacheOption}`);
+  }
+
+  const zypper = buildInstallPlan(
+    validateInstallRequest({ softwareId: 'redis', version: 'system', targetDir: '/srv/downloads' }),
+    { os: 'opensuse', version: '16', family: 'suse', arch: 'amd64', packageManager: 'zypper', initSystem: 'systemd' },
+  );
+  assert.match(zypper.script, /\.keep_packages/);
+
+  const pacman = buildInstallPlan(
+    validateInstallRequest({ softwareId: 'redis', version: 'system', targetDir: '/srv/downloads' }),
+    { os: 'arch', version: 'rolling', family: 'arch', arch: 'amd64', packageManager: 'pacman', initSystem: 'systemd' },
+  );
+  assert.match(pacman.script, /pacman -Syu --noconfirm/);
+  assert.doesNotMatch(pacman.script, /pacman -Sy --noconfirm/);
 });

@@ -7,6 +7,9 @@ const softwareState = {
   ws: null,
   heartbeat: null,
   platform: null,
+  compatibilityId: '',
+  compatibilityRequest: 0,
+  compatibilityLoading: false,
 };
 
 function softwareVersionLabel(version) {
@@ -57,9 +60,57 @@ function selectSoftware(id) {
   $('#softwareSelectedDescription').textContent = software.description;
   $('#softwareVersion').disabled = false;
   $('#softwareVersion').innerHTML = software.versions.map(version => `<option value="${escapeHtml(version)}"${version === software.defaultVersion ? ' selected' : ''}>${escapeHtml(softwareVersionLabel(version))}${version === software.defaultVersion ? '（推荐）' : ''}</option>`).join('');
+  softwareState.compatibilityId = '';
   $('#softwarePlatform').hidden = true;
   updateSoftwareAvailability();
   renderSoftwareCatalog();
+  if (isCurrentSSHConnectionVerified()) refreshSoftwareCompatibility();
+}
+
+async function refreshSoftwareCompatibility() {
+  if (!softwareState.selectedId || !isCurrentSSHConnectionVerified()) return;
+  const software = softwareState.catalog.find(item => item.id === softwareState.selectedId);
+  if (!software) return;
+  const requestId = ++softwareState.compatibilityRequest;
+  softwareState.compatibilityLoading = true;
+  softwareState.compatibilityId = '';
+  $('#softwareVersion').disabled = true;
+  $('#softwareConnectionStatus').textContent = '正在检测目标服务器仓库…';
+  updateSoftwareAvailability();
+
+  try {
+    const data = await http.post('/api/software/compatibility', {
+      ...getSSHConfig(),
+      softwareId: software.id,
+      targetDir: $('#softwareTargetDir').value.trim(),
+    });
+    if (requestId !== softwareState.compatibilityRequest || software.id !== softwareState.selectedId) return;
+    const compatibility = new Map(data.versions.map(item => [item.version, item]));
+    let availableCount = 0;
+    [...$('#softwareVersion').options].forEach(option => {
+      const result = compatibility.get(option.value);
+      option.disabled = !result?.available;
+      option.title = result?.available ? `仓库包：${result.packageName}` : (result?.reason || '目标服务器仓库不可用');
+      option.textContent = `${softwareVersionLabel(option.value)}${option.value === software.defaultVersion ? '（推荐）' : ''}${result?.available ? '' : '（当前服务器不可用）'}`;
+      if (result?.available) availableCount += 1;
+    });
+    const selected = $('#softwareVersion').selectedOptions[0];
+    if (!selected || selected.disabled) {
+      const firstAvailable = [...$('#softwareVersion').options].find(option => !option.disabled);
+      if (firstAvailable) $('#softwareVersion').value = firstAvailable.value;
+    }
+    softwareState.platform = data.platform;
+    softwareState.compatibilityId = software.id;
+    if (!availableCount) showToast(`${software.name} 在当前服务器仓库中没有可安装版本`, 'error');
+  } catch (error) {
+    if (requestId === softwareState.compatibilityRequest) showToast(`仓库兼容性检测失败：${error.message}`, 'error');
+  } finally {
+    if (requestId === softwareState.compatibilityRequest) {
+      softwareState.compatibilityLoading = false;
+      $('#softwareVersion').disabled = false;
+      updateSoftwareAvailability();
+    }
+  }
 }
 
 function getSoftwareInstallPayload() {
@@ -76,12 +127,16 @@ function getSoftwareInstallPayload() {
 }
 
 function updateSoftwareAvailability() {
-  const ready = AppState.connected && Boolean(softwareState.selectedId) && !softwareState.installing;
+  const ready = isCurrentSSHConnectionVerified() && Boolean(softwareState.selectedId) && !softwareState.installing;
+  const selectedVersion = $('#softwareVersion').selectedOptions[0];
+  const installReady = ready && softwareState.compatibilityId === softwareState.selectedId && !softwareState.compatibilityLoading && selectedVersion && !selectedVersion.disabled;
   $('#btnSoftwarePreflight').disabled = !ready;
-  $('#btnSoftwareInstall').disabled = !ready;
+  $('#btnSoftwareInstall').disabled = !installReady;
   const status = $('#softwareConnectionStatus');
-  status.classList.toggle('connected', AppState.connected);
-  status.textContent = AppState.connected ? `已连接 ${AppState.sshConfig.host}` : '请先测试 SSH 连接';
+  status.classList.toggle('connected', isCurrentSSHConnectionVerified());
+  status.textContent = softwareState.compatibilityLoading
+    ? '正在检测目标服务器仓库…'
+    : isCurrentSSHConnectionVerified() ? `已连接 ${AppState.sshConfig.host}` : '请先测试 SSH 连接';
 }
 
 function renderSoftwarePlatform(platform, plan) {
@@ -205,7 +260,12 @@ function initSoftwareManager() {
   $('#softwareTargetDir').addEventListener('input', () => { $('#softwarePlatform').hidden = true; });
   $('#btnSoftwarePreflight').addEventListener('click', preflightSoftwareInstall);
   $('#btnSoftwareInstall').addEventListener('click', startSoftwareInstall);
-  EventBus.on('connection:changed', updateSoftwareAvailability);
+  EventBus.on('connection:changed', () => {
+    softwareState.compatibilityId = '';
+    softwareState.compatibilityRequest += 1;
+    updateSoftwareAvailability();
+    if (isCurrentSSHConnectionVerified() && softwareState.selectedId) refreshSoftwareCompatibility();
+  });
   EventBus.on('auth:changed', authenticated => { if (authenticated) loadSoftwareCatalog(); });
   updateSoftwareAvailability();
 }
