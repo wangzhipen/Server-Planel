@@ -9,9 +9,19 @@ const MonitorState = {
   history: new Map(),
   setConfig(id, config) { this.selectedHostId = id || ''; this.config = config || null; populateMonitorHosts(); },
   async currentConfig() {
-    if (this.config) return this.config;
     if (this.selectedHostId) this.config = await HostStore.config(this.selectedHostId);
-    return this.config || AppState.sshConfig;
+    const hasCredential = cfg => Boolean(cfg?.password || cfg?.privateKey);
+    if (this.config && hasCredential(this.config)) return this.config;
+    const fallback = AppState.sshConfig || {};
+    if (hasCredential(fallback)) return fallback;
+    const saved = HostStore.list().find(host => host.host === fallback.host && Number(host.port) === Number(fallback.port || 22) && host.username === fallback.username);
+    if (saved) {
+      this.selectedHostId = saved.id;
+      this.config = await HostStore.config(saved.id);
+      populateMonitorHosts();
+      return this.config;
+    }
+    return this.config || fallback;
   },
   key() { return this.selectedHostId || this.config?.host || AppState.sshConfig.host || 'current'; },
   samples() { const key = this.key(); if (!this.history.has(key)) this.history.set(key, []); return this.history.get(key); },
@@ -80,7 +90,8 @@ async function loadMonitor() {
   monitorLoading = true; renderMonitorLoading(); $('#monitorStatus').textContent = '正在更新…';
   try {
     const cfg = await MonitorState.currentConfig();
-    if (!cfg?.host || !cfg?.username) throw new Error('请先测试或选择一个主机');
+    if (!cfg?.host || !cfg?.username) throw new Error('请先测试连接或选择一个主机');
+    if (!cfg.password && !cfg.privateKey) throw new Error('SSH 凭据未验证，请先测试连接或从主机列表打开');
     const data = await http.post('/api/server-stats', cfg);
     renderMonitorCards(data); appendMonitorSample(data);
     $('#monitorStatus').textContent = `更新于 ${new Date(data.sampledAt || Date.now()).toLocaleTimeString()} · ${Math.round(APP_CONFIG.monitor.refreshInterval / 1000)} 秒后自动刷新`;

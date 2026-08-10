@@ -78,7 +78,7 @@ app.get('/api/health', (req, res) => {
     status: 'ok',
     time: new Date().toISOString(),
     uptime: process.uptime(),
-    version: '2.3.2',
+    version: '2.3.3',
   });
 });
 
@@ -208,7 +208,7 @@ app.get('/api/logs', (req, res) => {
 });
 
 app.post('/api/server-stats', monitorRateLimit, monitorConcurrencyLimit, (req, res) => {
-  const { host, port, username, password } = req.body || {};
+  const { host, port, username, password, privateKey } = req.body || {};
   if (!host || !username) return res.status(400).json({ success: false, message: '请先配置 SSH 连接' });
   const conn = new SSHClient();
   let finished = false;
@@ -222,7 +222,10 @@ app.post('/api/server-stats', monitorRateLimit, monitorConcurrencyLimit, (req, r
     stream.on('close', (code, signal) => { if (code !== 0 && !output) return finish(502, { success: false, message: `监控命令失败${signal ? ` (${signal})` : ''}` }); finish(200, { success: true, sampledAt: new Date().toISOString(), ...parseMonitorOutput(output) }); });
   }));
   conn.on('error', error => finish(500, { success: false, message: error.message }));
-  conn.connect({ host, port: Number(port) || 22, username, password, readyTimeout: 15000 });
+  const connectConfig = { host, port: Number(port) || 22, username, readyTimeout: 15000 };
+  if (password) connectConfig.password = password;
+  if (privateKey) connectConfig.privateKey = privateKey;
+  conn.connect(connectConfig);
 });
 
 // ==================== 5. Web Shell (WebSocket + SSH) ====================
