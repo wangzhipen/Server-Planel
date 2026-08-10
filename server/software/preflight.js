@@ -17,7 +17,7 @@ async function preflightSoftware(input, hooks = {}) {
   if (typeof hooks.onStage === 'function') hooks.onStage('connecting', '正在连接 SSH 并识别服务器环境…');
 
   let probe;
-  try { probe = await runSshCommand(input, PLATFORM_PROBE_COMMAND, { timeoutMs: 45000 }); }
+  try { probe = await runSshCommand(input, PLATFORM_PROBE_COMMAND, { timeoutMs: 20000 }); }
   catch (error) { throw stageError(error, 'probe'); }
   if (probe.code !== 0) throw stageError(new Error(probe.stderr.trim() || '服务器环境探测失败'), 'probe', probe.code);
 

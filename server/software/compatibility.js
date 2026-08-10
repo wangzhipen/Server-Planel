@@ -26,7 +26,7 @@ async function inspectSoftwareCompatibility(input, runCommand = runSshCommand) {
   if (!software) throw new Error('不支持的软件');
   validateInstallRequest({ softwareId: software.id, version: software.defaultVersion, targetDir: input.targetDir });
 
-  const probe = await runCommand(input, PLATFORM_PROBE_COMMAND, { timeoutMs: 45000 });
+  const probe = await runCommand(input, PLATFORM_PROBE_COMMAND, { timeoutMs: 20000 });
   if (probe.code !== 0) throw new Error(probe.stderr.trim() || '服务器环境探测失败');
   const platform = parsePlatformProbe(probe.stdout);
 
@@ -48,15 +48,22 @@ async function inspectSoftwareCompatibility(input, runCommand = runSshCommand) {
       command,
       `printf '%s\\n' '__PANEL_QUERY_${index}_END__'`,
     ].join('\n')).join('\n');
-    const query = await runCommand(input, combinedCommand, { timeoutMs: 120000 });
-    if (query.code !== 0) throw new Error(query.stderr.trim() || '读取软件仓库版本失败');
+    const query = await runCommand(input, combinedCommand, { timeoutMs: 20000 });
+    if (query.code !== 0 || !String(query.stdout || '').trim()) {
+      return {
+        softwareId: software.id,
+        platform,
+        fallback: true,
+        fallbackReason: '目标仓库没有可解析的版本信息，将使用发行版镜像中的最新二进制包',
+        versions: versions.map(item => item.error
+          ? { version: item.version, available: false, reason: item.error.message }
+          : { version: item.version, available: true, fallback: true, packageName: item.plan.packageName, repositoryVersion: null }),
+      };
+    }
     commands.forEach((command, index) => outputByCommand.set(command, extractQueryOutput(query.stdout, index)));
   }
 
-  return {
-    softwareId: software.id,
-    platform,
-    versions: versions.map(item => {
+  const resolvedVersions = versions.map(item => {
       if (item.error) return { version: item.version, available: false, reason: item.error.message };
       try {
         const repositoryVersion = resolveRepositoryVersion(item.plan, outputByCommand.get(item.command));
@@ -64,8 +71,19 @@ async function inspectSoftwareCompatibility(input, runCommand = runSshCommand) {
       } catch (error) {
         return { version: item.version, available: false, packageName: item.plan.packageName, reason: error.message };
       }
-    }),
-  };
+    });
+  if (!resolvedVersions.some(item => item.available)) {
+    return {
+      softwareId: software.id,
+      platform,
+      fallback: true,
+      fallbackReason: '目标仓库没有可用版本，将使用发行版镜像中的最新二进制包',
+      versions: resolvedVersions.map(item => item.packageName
+        ? { version: item.version, available: true, fallback: true, packageName: item.packageName, repositoryVersion: null }
+        : item),
+    };
+  }
+  return { softwareId: software.id, platform, versions: resolvedVersions };
 }
 
 module.exports = { inspectSoftwareCompatibility, extractQueryOutput };

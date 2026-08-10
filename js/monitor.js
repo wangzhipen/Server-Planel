@@ -39,8 +39,16 @@ function populateMonitorHosts() {
 
 function appendMonitorSample(data) {
   const samples = MonitorState.samples();
+  const previous = samples[samples.length - 1];
   samples.push({ time: data.sampledAt || new Date().toISOString(), cpu: Number(data.cpuPercent), memory: Number(data.memoryPercent), disk: Number(data.diskPercent) });
   if (samples.length > 30) samples.splice(0, samples.length - 30);
+  if (previous) ['cpu', 'memory', 'disk'].forEach(key => {
+    const trend = document.querySelector(`[data-trend="${key}"]`);
+    if (!trend || !Number.isFinite(samples.at(-1)[key]) || !Number.isFinite(previous[key])) return;
+    const delta = samples.at(-1)[key] - previous[key];
+    trend.className = `metric-trend ${delta > 0.1 ? 'up' : delta < -0.1 ? 'down' : 'flat'}`;
+    trend.textContent = delta > 0.1 ? '▲ 上升' : delta < -0.1 ? '▼ 下降' : '— 稳定';
+  });
   renderMonitorChart(samples);
 }
 
@@ -82,7 +90,14 @@ function renderMonitorCards(data) {
     ['CPU 使用率', data.cpuPercent, '%', 'cpu'], ['内存使用率', data.memoryPercent, '%', 'memory'], ['磁盘使用率', data.diskPercent, '%', 'disk'],
     ['系统负载', data.load1, '', 'text'], ['运行时间', data.uptime, '', 'text'], ['进程数', data.processes, '', 'text'],
   ];
-  $('#monitorGrid').innerHTML = cards.map(([label, value, unit, type]) => { const numeric = Number(value); const percent = Number.isFinite(numeric) && unit === '%' ? Math.max(0, Math.min(100, numeric)) : 0; return `<div class="monitor-card"><span>${escapeHtml(label)}</span><strong>${escapeHtml(String(value ?? '-'))}${unit}</strong>${type !== 'text' ? `<div class="metric-track"><i style="width:${percent}%"></i></div>` : ''}</div>`; }).join('');
+  $('#monitorGrid').innerHTML = cards.map(([label, value, unit, type]) => {
+    const numeric = Number(value);
+    const percent = Number.isFinite(numeric) && unit === '%' ? Math.max(0, Math.min(100, numeric)) : 0;
+    if (type === 'text') return `<div class="monitor-card monitor-card-text"><span>${escapeHtml(label)}</span><strong>${escapeHtml(String(value ?? '-'))}${unit}</strong></div>`;
+    const circumference = 2 * Math.PI * 34;
+    const offset = circumference * (1 - percent / 100);
+    return `<div class="monitor-card monitor-card-gauge ${type}"><div class="monitor-card-gauge-head"><span>${escapeHtml(label)}</span><b class="metric-trend" data-trend="${type}">实时</b></div><div class="metric-gauge"><svg viewBox="0 0 80 80" aria-hidden="true"><circle class="metric-gauge-track" cx="40" cy="40" r="34"></circle><circle class="metric-gauge-value" cx="40" cy="40" r="34" stroke-dasharray="${circumference.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}"></circle></svg><strong>${escapeHtml(String(value ?? '-'))}${unit}</strong></div></div>`;
+  }).join('');
 }
 
 async function loadMonitor() {

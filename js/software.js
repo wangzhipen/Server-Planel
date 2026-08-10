@@ -91,7 +91,7 @@ async function refreshSoftwareCompatibility() {
       const result = compatibility.get(option.value);
       option.disabled = !result?.available;
       option.title = result?.available ? `仓库包：${result.packageName}` : (result?.reason || '目标服务器仓库不可用');
-      option.textContent = `${softwareVersionLabel(option.value)}${option.value === software.defaultVersion ? '（推荐）' : ''}${result?.available ? '' : '（当前服务器不可用）'}`;
+      option.textContent = `${softwareVersionLabel(option.value)}${option.value === software.defaultVersion ? '（推荐）' : ''}${result?.fallback ? '（官方镜像最新包）' : result?.available ? '' : '（当前服务器不可用）'}`;
       if (result?.available) availableCount += 1;
     });
     const selected = $('#softwareVersion').selectedOptions[0];
@@ -101,6 +101,7 @@ async function refreshSoftwareCompatibility() {
     }
     softwareState.platform = data.platform;
     softwareState.compatibilityId = software.id;
+    if (data.fallback) showToast('目标仓库版本索引不可用，将改用官方发行版镜像中的最新二进制包', 'info');
     if (!availableCount) showToast(`${software.name} 在当前服务器仓库中没有可安装版本`, 'error');
   } catch (error) {
     if (requestId === softwareState.compatibilityRequest) showToast(`仓库兼容性检测失败：${error.message}`, 'error');
@@ -147,7 +148,8 @@ function renderSoftwarePlatform(platform, plan) {
     <span><small>架构</small><strong>${escapeHtml(platform.arch)}</strong></span>
     <span><small>包管理器</small><strong>${escapeHtml(platform.packageManager)}</strong></span>
     <span><small>安装包</small><strong>${escapeHtml(plan.packageName)}</strong></span>
-    <span class="software-platform-path"><small>工作目录</small><strong>${escapeHtml(plan.workspace)}</strong></span>`;
+    <span class="software-platform-path"><small>工作目录</small><strong>${escapeHtml(plan.workspace)}</strong></span>
+    ${plan.fallback ? `<span class="software-platform-fallback"><small>版本解析</small><strong>官方镜像最新二进制包</strong></span>` : ''}`;
 }
 
 async function preflightSoftwareInstall() {
