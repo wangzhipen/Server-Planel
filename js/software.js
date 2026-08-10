@@ -221,7 +221,7 @@ async function startSoftwareOperation(operation = 'install') {
         setSoftwareProgress('服务器环境识别完成', `${message.platform.os} ${message.platform.version}`, 25);
       } else if (message.type === 'plan') {
         renderSoftwarePlatform(softwareState.platform || {}, message.plan);
-        appendSoftwareOutput(`${operation === 'uninstall' ? '卸载包' : '安装包'}：${message.plan.packageName}\n工作目录：${message.plan.workspace}\n`);
+        appendSoftwareOutput(`${operation === 'uninstall' ? '卸载包' : '安装包'}：${message.plan.packageName}\n${message.plan.installedVersion ? `已安装版本：${message.plan.installedVersion}\n` : ''}工作目录：${message.plan.workspace}\n`);
       } else if (message.type === 'output') {
         setSoftwareProgress(operation === 'uninstall' ? '正在卸载二进制包' : '正在执行二进制安装', operation === 'uninstall' ? '卸载中' : '安装中', 70);
         appendSoftwareOutput(message.data, message.stream);
@@ -239,11 +239,11 @@ async function startSoftwareOperation(operation = 'install') {
         ws.close(1011, 'install failed');
       }
     };
-    ws.onerror = () => { if (!terminalEvent) showToast('安装流连接异常', 'error'); };
+    ws.onerror = () => { if (!terminalEvent) showToast(operation === 'uninstall' ? '卸载流连接异常' : '安装流连接异常', 'error'); };
     ws.onclose = () => {
       if (!terminalEvent) {
         setSoftwareProgress(operation === 'uninstall' ? '卸载连接已中断' : '安装连接已中断', '中断', 100);
-        appendSoftwareOutput('\n❌ 安装连接意外中断\n', 'stderr');
+        appendSoftwareOutput(`\n❌ ${operation === 'uninstall' ? '卸载' : '安装'}连接意外中断\n`, 'stderr');
       }
       clearInterval(softwareState.heartbeat);
       softwareState.heartbeat = null;

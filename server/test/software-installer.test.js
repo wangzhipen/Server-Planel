@@ -6,6 +6,8 @@ const {
   parsePlatformProbe,
   buildInstallPlan,
   buildUninstallPlan,
+  packageProbeCommand,
+  installedVersionMatches,
   buildRepositoryVersionCommand,
   resolveRepositoryVersion,
 } = require('../software/installer');
@@ -170,5 +172,17 @@ test('uninstall plan stops the service and removes only the selected binary pack
   assert.match(plan.script, /systemctl disable --now 'redis'/);
   assert.match(plan.script, /yum remove -y 'redis'/);
   assert.match(plan.script, /UNINSTALL_SUCCESS/);
+  assert.match(plan.script, /service is still active/);
+  assert.match(plan.script, /package is not installed/);
+  assert.doesNotMatch(plan.script, /disable --now 'redis'.*\|\| true/);
   assert.doesNotMatch(plan.script, /rm\s+-rf/);
+});
+
+test('uninstall preflight probes the installed package and rejects version drift', () => {
+  assert.match(packageProbeCommand('apt', 'redis-server'), /dpkg-query/);
+  assert.match(packageProbeCommand('yum', 'redis'), /rpm -q/);
+  assert.equal(installedVersionMatches('7.4', '7.4.2-1.el9'), true);
+  assert.equal(installedVersionMatches('7.4', '7.2.9-1.el9'), false);
+  assert.equal(installedVersionMatches('8', '1.8.0.442'), true);
+  assert.equal(installedVersionMatches('system', 'anything'), true);
 });

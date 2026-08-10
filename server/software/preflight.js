@@ -1,6 +1,13 @@
 'use strict';
 
-const { PLATFORM_PROBE_COMMAND, validateInstallRequest, parsePlatformProbe, buildUninstallPlan } = require('./installer');
+const {
+  PLATFORM_PROBE_COMMAND,
+  validateInstallRequest,
+  parsePlatformProbe,
+  buildUninstallPlan,
+  packageProbeCommand,
+  installedVersionMatches,
+} = require('./installer');
 const { runSshCommand } = require('./ssh');
 const { resolveRemoteInstallPlan } = require('./remote-plan');
 
@@ -14,7 +21,7 @@ function stageError(error, stage, exitCode = null) {
 async function preflightSoftware(input, hooks = {}) {
   let request;
   try { request = validateInstallRequest(input); } catch (error) { throw stageError(error, 'validation'); }
-  if (typeof hooks.onStage === 'function') hooks.onStage('connecting', '正在连接 SSH 并识别服务器环境…');
+  if (typeof hooks.onStage === 'function') hooks.onStage('connecting', '正在连接 SSH 并识别服务器环境');
 
   let probe;
   try { probe = await runSshCommand(input, PLATFORM_PROBE_COMMAND, { timeoutMs: 20000 }); }
@@ -23,12 +30,27 @@ async function preflightSoftware(input, hooks = {}) {
 
   const platform = parsePlatformProbe(probe.stdout);
   if (typeof hooks.onPlatform === 'function') hooks.onPlatform(platform);
-  if (typeof hooks.onStage === 'function') hooks.onStage('resolving', '正在解析目标仓库中的二进制版本…');
+  if (typeof hooks.onStage === 'function') {
+    hooks.onStage('resolving', input.operation === 'uninstall'
+      ? '正在生成卸载计划并检查已安装版本'
+      : '正在解析目标仓库中的二进制版本');
+  }
 
   try {
     const plan = input.operation === 'uninstall'
       ? buildUninstallPlan(request, platform)
       : await resolveRemoteInstallPlan(input, request, platform);
+    if (input.operation === 'uninstall') {
+      const packageProbe = await runSshCommand(input, packageProbeCommand(plan.packageManager, plan.packageName), { timeoutMs: 10000 });
+      if (packageProbe.code !== 0) {
+        throw stageError(new Error(`目标服务器未安装 ${plan.packageName}，未执行卸载`), 'uninstall-preflight', packageProbe.code);
+      }
+      const installedVersion = String(packageProbe.stdout || '').trim();
+      if (!installedVersionMatches(request.version, installedVersion)) {
+        throw stageError(new Error(`已安装版本 ${installedVersion} 与请求版本 ${request.version} 不匹配，未执行卸载`), 'uninstall-preflight', 31);
+      }
+      plan.installedVersion = installedVersion;
+    }
     return { request, platform, plan };
   } catch (error) {
     throw stageError(error, error.stage || 'repository', error.exitCode);

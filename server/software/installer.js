@@ -135,6 +135,39 @@ function packageInstalledCommand(packageManager, packageName) {
   return `rpm -q ${quotedPackage} >/dev/null 2>&1`;
 }
 
+function packageVersionCommand(packageManager, packageName) {
+  const quotedPackage = shellQuote(packageName);
+  if (packageManager === 'apt') return `dpkg-query -W -f='\${Version}' ${quotedPackage}`;
+  if (packageManager === 'apk') return `apk info -v ${quotedPackage}`;
+  if (packageManager === 'pacman') return `pacman -Q ${quotedPackage}`;
+  return `rpm -q --qf '%{VERSION}-%{RELEASE}' ${quotedPackage}`;
+}
+
+function packageProbeCommand(packageManager, packageName) {
+  const installedCheck = packageInstalledCommand(packageManager, packageName);
+  const versionCommand = packageVersionCommand(packageManager, packageName);
+  return `if ! ${installedCheck}; then printf '%s\\n' 'PACKAGE_NOT_INSTALLED' >&2; exit 30; fi\n${versionCommand}`;
+}
+
+function installedVersionMatches(requestedVersion, installedVersion) {
+  if (requestedVersion === 'system') return true;
+  const normalized = String(installedVersion || '').replace(/^\d+:/, '').replace(/^[^0-9]*/, '');
+  if (requestedVersion === '8') return /^(?:8(?:[.\-]|$)|1\.8(?:[.\-]|$))/.test(normalized);
+  return normalized.startsWith(requestedVersion);
+}
+
+function serviceStopCommand(serviceName, initSystem) {
+  if (!serviceName || initSystem === 'unknown') return ':';
+  const quotedService = shellQuote(serviceName);
+  if (initSystem === 'systemd') {
+    return `if systemctl cat ${quotedService} >/dev/null 2>&1; then\n  systemctl disable --now ${quotedService}\n  if systemctl is-active --quiet ${quotedService}; then printf '%s\\n' 'service is still active' >&2; exit 32; fi\nelse\n  printf '%s\\n' 'service unit not found; continuing'\nfi`;
+  }
+  if (initSystem === 'openrc') {
+    return `if rc-service ${quotedService} status >/dev/null 2>&1; then rc-service ${quotedService} stop; fi\nrc-update del ${quotedService} default >/dev/null 2>&1 || true\nif rc-service ${quotedService} status >/dev/null 2>&1; then printf '%s\\n' 'service is still active' >&2; exit 32; fi`;
+  }
+  return ':';
+}
+
 function packageRemoveCommand(packageManager, packageName) {
   const quotedPackage = shellQuote(packageName);
   switch (packageManager) {
@@ -214,11 +247,7 @@ function buildUninstallPlan(requestInput, platform) {
   const serviceName = resolveValue(SERVICE_NAMES, request, platform.packageManager);
   const installedCheck = packageInstalledCommand(platform.packageManager, packageName);
   const removeCommand = packageRemoveCommand(platform.packageManager, packageName);
-  const stopService = serviceName && platform.initSystem === 'systemd'
-    ? `systemctl disable --now ${shellQuote(serviceName)} >/dev/null 2>&1 || true`
-    : serviceName && platform.initSystem === 'openrc'
-      ? `rc-service ${shellQuote(serviceName)} stop >/dev/null 2>&1 || true\nrc-update del ${shellQuote(serviceName)} default >/dev/null 2>&1 || true`
-      : ':';
+  const stopService = serviceStopCommand(serviceName, platform.initSystem);
   const script = `#!/bin/sh
 set -eu
 export LC_ALL=C
@@ -252,7 +281,8 @@ printf '%s\\n' 'UNINSTALL_SUCCESS'
     'install -d -m 0755 "$WORKSPACE" "$WORKSPACE/logs"',
     `printf '%s\\n' '[2/4] stopping service ${serviceName || 'none'}'`, stopService,
     `printf '%s\\n' '[3/4] removing binary package ${packageName}'`,
-    `if ${installedCheck}; then`, `  ${removeCommand}`, 'else', "  printf '%s\\n' 'package is not installed'", 'fi',
+    `if ! ${installedCheck}; then printf '%s\\n' 'package is not installed' >&2; exit 30; fi`,
+    removeCommand,
     "printf '%s\\n' '[4/4] verifying uninstall'", `if ${installedCheck}; then printf '%s\\n' 'package is still installed' >&2; exit 31; fi`,
     '{', `  printf 'software=%s\\n' ${shellQuote(request.softwareId)}`, `  printf 'requested_version=%s\\n' ${shellQuote(request.version)}`, `  printf 'package=%s\\n' ${shellQuote(packageName)}`, "  printf 'operation=uninstall\\n'", '  printf \'removed_at=%s\\n\' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"', '} > "$WORKSPACE/uninstall-info.txt"',
     "printf '%s\\n' 'UNINSTALL_SUCCESS'",
@@ -329,6 +359,8 @@ module.exports = {
   parsePlatformProbe,
   buildInstallPlan,
   buildUninstallPlan,
+  packageProbeCommand,
+  installedVersionMatches,
   buildRepositoryVersionCommand,
   resolveRepositoryVersion,
 };
