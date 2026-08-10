@@ -1,6 +1,6 @@
 # 服务器管理面板
 
-原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `2.10.8`，包含 JWT 鉴权、审计日志、限流、分片续传、文件管理、主机列表、多主机 WebShell、圆环/指数监控图表和 Linux 软件一键安装/删除。
+原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `2.10.9`，包含 JWT 鉴权、审计日志、限流、分片续传、文件管理、主机列表、多主机 WebShell、圆环/指数监控图表和 Linux 软件一键安装/删除。
 
 ## 启动
 
@@ -95,7 +95,7 @@ Set-Location server
 npm.cmd test
 ```
 
-### 已执行的 2.10.8 集成验证
+### 已执行的 2.10.9 集成验证
 
 - CentOS 7 / x86_64 / yum 环境识别通过
 - Redis 发行版推荐版依赖解析、二进制安装、systemd 启用和版本输出通过

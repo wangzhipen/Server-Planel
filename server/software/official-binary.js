@@ -324,7 +324,7 @@ function mysqlDescriptor(request, platform) {
   if (!release) return null;
   const arch = platform.arch === 'amd64' ? 'x86_64' : 'aarch64';
   const file = 'mysql-' + release.version + '-linux-glibc' + release.glibc + '-' + arch + '.' + release.ext;
-  const url = 'https://dev.mysql.com/get/Downloads/MySQL-' + version + '/' + file;
+  const url = 'https://cdn.mysql.com/Downloads/MySQL-' + version + '/' + file;
   const workspace = path.join(request.targetDir, request.softwareId, request.version);
   const packages = path.join(workspace, 'packages');
   const archive = path.join(packages, file);
