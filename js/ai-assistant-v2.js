@@ -61,10 +61,10 @@ async function aiV2Send() {
   if (!content && !image) return; if (!settings.apiKey) { showToast('请先在设置中填写 AI API Key', 'info'); switchTab('settings'); return; }
   if (image && !aiV2Provider(settings.provider).vision) { showToast('当前服务商预设不支持图片识别', 'error'); return; }
   AppState.aiMessages.push({ role: 'user', content: content || '请识别这张图片。', imageName: image?.name || '' }); AppState.aiMessages.push({ role: 'assistant', content: '', streaming: true, reasoning: false }); input.value = ''; aiV2ClearImage(); aiV2RenderMessages();
-  const reply = AppState.aiMessages[AppState.aiMessages.length - 1]; const send = $('#btnSendAi'); send.disabled = true; send.textContent = '生成中';
+  const reply = AppState.aiMessages[AppState.aiMessages.length - 1]; const send = $('#btnSendAi'); send.disabled = true; send.textContent = '✦ 生成中';
   try { await aiV2Stream({ ...settings, messages: AppState.aiMessages.filter(item => item.role === 'user' || !item.streaming), image: image?.dataUrl || '', context: buildAiContext() }, delta => { reply.content += delta; aiV2RenderMessages(); }, () => { reply.reasoning = true; aiV2RenderMessages(); }); if (!reply.content) reply.content = '模型没有返回可显示内容。'; }
   catch (error) { reply.content = `请求失败：${error.message}`; }
-  finally { reply.streaming = false; reply.reasoning = false; send.disabled = false; send.textContent = '发送'; aiV2RenderMessages(); input.focus(); }
+  finally { reply.streaming = false; reply.reasoning = false; send.disabled = false; send.textContent = '➤ 发送'; aiV2RenderMessages(); input.focus(); }
 }
 function initAiAssistantV2() {
   AppState.aiSettings = aiV2Settings(); AppState.aiMessages = [{ role: 'assistant', content: '你好，我会结合当前面板状态协助你处理连接、终端、文件、监控和日志。' }];
