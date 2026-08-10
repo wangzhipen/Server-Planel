@@ -6,13 +6,41 @@ const path = require('path');
 const { v4: uuidv4 } = require('uuid');
 const { mkdirpSync } = require('mkdirp');
 const { uploadRateLimit } = require('../middleware/rateLimit');
+const { uploadFilesToRemote } = require('../remote-upload');
 
 module.exports = function createUploadRouter({ uploadDir, safePath }) {
   const tempRoot = path.join(uploadDir, '.chunks');
   mkdirpSync(tempRoot);
   const router = express.Router();
   router.use(uploadRateLimit);
+  const remoteTempRoot = path.join(uploadDir, '.remote-upload-temp');
+  mkdirpSync(remoteTempRoot);
+  const remoteUpload = multer({
+    storage: multer.diskStorage({
+      destination: (_req, _file, cb) => { mkdirpSync(remoteTempRoot); cb(null, remoteTempRoot); },
+      filename: (_req, file, cb) => cb(null, `${uuidv4()}_${path.basename(file.originalname).replace(/[^a-zA-Z0-9._\-\u4e00-\u9fff]/g, '_')}`),
+    }),
+    limits: { fileSize: 5 * 1024 * 1024 * 1024 },
+  });
   const chunkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 + 1024 } });
+  router.post('/upload/remote', remoteUpload.array('files', 50), async (req, res) => {
+    const files = req.files || [];
+    if (!files.length) return res.status(400).json({ success: false, message: '没有接收到文件' });
+    try {
+      const remoteFiles = await uploadFilesToRemote({
+        host: req.body.host,
+        port: req.body.port,
+        username: req.body.username,
+        password: req.body.password,
+        privateKey: req.body.privateKey,
+      }, files, req.body.targetDir);
+      res.json({ success: true, files: remoteFiles, count: remoteFiles.length, targetDir: req.body.targetDir });
+    } catch (error) {
+      res.status(502).json({ success: false, message: `远程上传失败：${error.message}` });
+    } finally {
+      files.forEach(file => fs.unlink(file.path, () => {}));
+    }
+  });
   router.post('/upload/init', (req, res) => {
     const { name, totalChunks, targetDir = '' } = req.body || {};
     if (!name || !Number.isInteger(totalChunks) || totalChunks < 1) return res.status(400).json({ success: false, message: '分片参数无效' });

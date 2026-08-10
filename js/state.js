@@ -15,7 +15,7 @@ const AppState = {
   // 上传相关
   files: [],              // 待上传文件列表
   isUploading: false,
-  uploadMode: 'server',   // 'server' | 'oss'
+  uploadMode: 'server',   // 'server' | 'remote' | 'oss'
 
   // 目录相关
   targetDir: '',

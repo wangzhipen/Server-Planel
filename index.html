@@ -66,7 +66,7 @@
           <button class="btn btn-secondary" id="btnSaveConn">💾 保存到主机列表</button>
           <button class="btn btn-secondary" id="btnUnlockSSH">🔐 解锁密码</button>
         </div>
-        <p class="connection-note">连接测试用于验证 SSH 主机；“服务器上传”文件会保存到当前面板服务器的 uploads 目录，不会自动写入 SSH 远程主机。</p>
+        <p class="connection-note">连接测试用于验证 SSH 主机；“面板服务器”模式保存到本机 uploads，“当前 SSH 主机”模式会通过 SFTP 写入你指定的远程绝对目录。</p>
         <div class="conn-result" id="connResult" style="display:none"></div>
       </div>
       <div class="card host-list-card">
@@ -83,14 +83,15 @@
         <!-- 上传模式切换 -->
         <div class="upload-mode-row">
           <span class="mode-label">上传目标：</span>
-          <button class="mode-btn active" data-mode="server">🖥️ 服务器</button>
+          <button class="mode-btn active" data-mode="server">🖥️ 面板服务器</button>
+          <button class="mode-btn" data-mode="remote">🔗 当前 SSH 主机</button>
           <button class="mode-btn" data-mode="oss">☁️ OSS</button>
         </div>
 
         <!-- 目标目录 -->
         <div class="upload-dir-row">
           <label>目标目录：</label>
-          <input type="text" id="uploadDir" placeholder="如 videos/2026/（留空为根目录）">
+          <input type="text" id="uploadDir" placeholder="如 videos/2026/（面板模式可留空）">
         </div>
         <p class="upload-location-hint" id="uploadLocationHint">实际保存位置：面板服务器 /uploads/（根目录）</p>
 

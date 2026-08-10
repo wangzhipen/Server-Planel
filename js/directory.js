@@ -97,6 +97,14 @@ function renderDirHistory() {
 function updateUploadLocationHint() {
   const hint = $('#uploadLocationHint');
   if (!hint) return;
-  const dir = sanitizeDirPath($('#uploadDir')?.value.trim() || AppState.targetDir || '');
-  hint.textContent = `实际保存位置：面板服务器 /uploads/${dir ? `${dir}/` : ''}（文件管理中打开此目录查看）`;
+  const rawDir = $('#uploadDir')?.value.trim() || AppState.targetDir || '';
+  const dir = AppState.uploadMode === 'remote' ? rawDir.replace(/\\/g, '/').replace(/\/{2,}/g, '/') : sanitizeDirPath(rawDir);
+  if (AppState.uploadMode === 'remote') {
+    const host = AppState.sshConfig?.host || '当前 SSH 主机';
+    hint.textContent = `实际保存位置：${host} ${dir || '（请输入远程绝对目录）'}（通过 SFTP 上传）`;
+  } else if (AppState.uploadMode === 'oss') {
+    hint.textContent = `实际保存位置：OSS /${dir || '根目录'}（以 OSS 配置为准）`;
+  } else {
+    hint.textContent = `实际保存位置：面板服务器 /uploads/${dir ? `${dir}/` : ''}（文件管理中打开此目录查看）`;
+  }
 }

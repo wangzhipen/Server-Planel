@@ -150,6 +150,46 @@ async function startServerUpload() {
   }
 }
 
+async function startRemoteUpload() {
+  if (!isCurrentSSHConnectionVerified()) {
+    showToast('请先测试当前 SSH 主机连接', 'error');
+    return;
+  }
+  const targetDir = $('#uploadDir').value.trim().replace(/\\/g, '/').replace(/\/{2,}/g, '/');
+  if (!targetDir.startsWith('/')) {
+    showToast('远程上传目录必须填写绝对路径，例如 /var/www/app', 'error');
+    return;
+  }
+  if (AppState.files.length === 0 || AppState.isUploading) return;
+  AppState.isUploading = true;
+  const btn = $('#btnUpload'); const progressEl = $('#uploadProgress'); const fillEl = $('#progressFill'); const textEl = $('#progressText');
+  btn.disabled = true; progressEl.style.display = 'flex'; fillEl.style.width = '0%'; textEl.textContent = '0%';
+  const cfg = AppState.sshConfig;
+  const formData = new FormData();
+  formData.append('host', cfg.host); formData.append('port', String(cfg.port || 22)); formData.append('username', cfg.username); formData.append('password', cfg.password || ''); formData.append('privateKey', cfg.privateKey || ''); formData.append('targetDir', targetDir);
+  AppState.files.forEach(file => formData.append('files', file));
+  try {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', getApiUrl('/api/upload/remote'));
+    if (AppState.token) xhr.setRequestHeader('Authorization', `Bearer ${AppState.token}`);
+    xhr.upload.onprogress = event => { if (event.lengthComputable) { const percent = Math.round(event.loaded / event.total * 100); fillEl.style.width = `${percent}%`; textEl.textContent = `${percent}%`; } };
+    xhr.onload = () => {
+      AppState.isUploading = false; btn.disabled = false;
+      if (xhr.status === 200) {
+        const data = JSON.parse(xhr.responseText);
+        showToast(`远程上传完成：${cfg.host}:${targetDir}`, 'success');
+        AppState.files = []; renderUploadList(); fillEl.style.width = '100%'; textEl.textContent = '100%'; EventBus.emit('upload:complete');
+        setTimeout(() => { progressEl.style.display = 'none'; }, 2000);
+      } else {
+        let message = xhr.statusText; try { message = JSON.parse(xhr.responseText).message || message; } catch { /* ignore */ }
+        showToast(message, 'error'); progressEl.style.display = 'none';
+      }
+    };
+    xhr.onerror = () => { AppState.isUploading = false; btn.disabled = false; progressEl.style.display = 'none'; showToast('远程上传网络错误', 'error'); };
+    xhr.send(formData);
+  } catch (error) { AppState.isUploading = false; btn.disabled = false; progressEl.style.display = 'none'; showToast(`远程上传失败：${error.message}`, 'error'); }
+}
+
 async function uploadLargeFile(file, targetDir, fileIndex, fileCount) {
   const chunkSize = APP_CONFIG.limits.chunkSize;
   const totalChunks = Math.ceil(file.size / chunkSize);

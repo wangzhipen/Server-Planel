@@ -15,6 +15,8 @@ function switchTab(tabName) {
 function handleUploadClick() {
   if (AppState.uploadMode === 'oss') {
     startOSSUpload();
+  } else if (AppState.uploadMode === 'remote') {
+    startRemoteUpload();
   } else {
     startServerUpload();
   }
@@ -25,7 +27,10 @@ function switchUploadMode(mode) {
   $$('.mode-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.mode === mode);
   });
-  const label = mode === 'oss' ? 'OSS 云存储' : '服务器本地';
+  const label = mode === 'oss' ? 'OSS 云存储' : mode === 'remote' ? '当前 SSH 主机' : '面板服务器本地';
+  const input = $('#uploadDir');
+  if (input) input.placeholder = mode === 'remote' ? '请输入远程绝对目录，如 /var/www/app' : '如 videos/2026/（面板模式可留空）';
+  if (typeof updateUploadLocationHint === 'function') updateUploadLocationHint();
   showToast(`上传模式: ${label}`, 'info');
 }
 
