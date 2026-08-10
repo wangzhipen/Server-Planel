@@ -8,6 +8,7 @@ const {
   buildUninstallPlan,
   packageProbeCommand,
   installedVersionMatches,
+  normalizeInstalledVersion,
   buildRepositoryVersionCommand,
   resolveRepositoryVersion,
 } = require('../software/installer');
@@ -185,4 +186,6 @@ test('uninstall preflight probes the installed package and rejects version drift
   assert.equal(installedVersionMatches('7.4', '7.2.9-1.el9'), false);
   assert.equal(installedVersionMatches('8', '1.8.0.442'), true);
   assert.equal(installedVersionMatches('system', 'anything'), true);
+  assert.equal(normalizeInstalledVersion('pacman', 'redis', 'redis 7.2.4-1'), '7.2.4-1');
+  assert.equal(normalizeInstalledVersion('apk', 'redis', 'redis-7.2.5-r0'), '7.2.5-r0');
 });

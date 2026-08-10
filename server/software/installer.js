@@ -156,6 +156,13 @@ function installedVersionMatches(requestedVersion, installedVersion) {
   return normalized.startsWith(requestedVersion);
 }
 
+function normalizeInstalledVersion(packageManager, packageName, output) {
+  const raw = String(output || '').trim();
+  if (packageManager === 'pacman') return raw.split(/\s+/).pop() || raw;
+  if (packageManager === 'apk') return raw.replace(new RegExp(`^${String(packageName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-`), '');
+  return raw;
+}
+
 function serviceStopCommand(serviceName, initSystem) {
   if (!serviceName || initSystem === 'unknown') return ':';
   const quotedService = shellQuote(serviceName);
@@ -361,6 +368,7 @@ module.exports = {
   buildUninstallPlan,
   packageProbeCommand,
   installedVersionMatches,
+  normalizeInstalledVersion,
   buildRepositoryVersionCommand,
   resolveRepositoryVersion,
 };

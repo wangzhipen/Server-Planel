@@ -7,6 +7,7 @@ const {
   buildUninstallPlan,
   packageProbeCommand,
   installedVersionMatches,
+  normalizeInstalledVersion,
 } = require('./installer');
 const { runSshCommand } = require('./ssh');
 const { resolveRemoteInstallPlan } = require('./remote-plan');
@@ -45,7 +46,7 @@ async function preflightSoftware(input, hooks = {}) {
       if (packageProbe.code !== 0) {
         throw stageError(new Error(`目标服务器未安装 ${plan.packageName}，未执行卸载`), 'uninstall-preflight', packageProbe.code);
       }
-      const installedVersion = String(packageProbe.stdout || '').trim();
+      const installedVersion = normalizeInstalledVersion(plan.packageManager, plan.packageName, packageProbe.stdout);
       if (!installedVersionMatches(request.version, installedVersion)) {
         throw stageError(new Error(`已安装版本 ${installedVersion} 与请求版本 ${request.version} 不匹配，未执行卸载`), 'uninstall-preflight', 31);
       }
