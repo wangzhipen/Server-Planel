@@ -1,6 +1,6 @@
 # 服务器管理面板
 
-原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `2.10.12`，包含 JWT 鉴权、审计日志、限流、分片续传、文件管理、主机列表、多主机 WebShell、圆环/指数监控图表和 Linux 软件一键安装/删除。
+原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `2.10.14`，包含 JWT 鉴权、审计日志、限流、分片续传、文件管理、主机列表、多主机 WebShell、圆环/指数监控图表和 Linux 软件一键安装/删除。
 
 ## 启动
 
@@ -37,7 +37,9 @@ AI 工作台以流式方式显示模型输出，并提供深度思考状态标�
 AI 设置字段和对话操作沿用面板既有的语义图标体系，包含服务商、模型、接口、密钥、深度思考、图片、清空和发送状态。
 
 流式代理同时兼容 SSE 与部分兼容平台返回的普通 JSON 响应；根域名接口在 `chat/completions` 返回 404、405 或返回网关 HTML 控制台时会自动尝试 `v1/chat/completions`，便于接入第三方兼容平台。
+已验证的云智元网关会直接优先使用 `/v1/chat/completions`，避免每次对其 Web 控制台进行无效探测。
 代理还会标准化 CRLF SSE、NDJSON（一行一个 JSON）以及 `delta.content`、`message.content`、`choices[].text` 等常见返回形式；浏览器端使用同一解析器逐段渲染内容。
+云智元网关在未开启“深度思考”时会自动传递 `enable_thinking: false`，避免隐藏推理先占用输出预算和等待时间；显式开启后仍保留服务商的思考模式。
 
 ## 功能
 

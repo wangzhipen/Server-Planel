@@ -12,6 +12,8 @@ function endpointsFor(baseUrl) {
   const normalized = url.toString().replace(/\/$/, '');
   const rootPath = url.pathname.replace(/\/$/, '');
   if (rootPath && rootPath !== '/') return [`${normalized}/chat/completions`];
+  // YunZhiyuan serves its web console at the root /chat/completions path.
+  if (url.hostname === 'api.yunzhiyuan.net') return [`${normalized}/v1/chat/completions`, `${normalized}/chat/completions`];
   return [`${normalized}/chat/completions`, `${normalized}/v1/chat/completions`];
 }
 function safeMessages(messages) {
@@ -25,7 +27,9 @@ function safeImage(value) {
   if (Buffer.byteLength(match[2], 'base64') > MAX_IMAGE_BYTES) throw new Error('图片不能超过 3MB');
   return value;
 }
-function providerOptions(provider, reasoning) {
+function providerOptions(provider, reasoning, baseUrl) {
+  // This gateway otherwise emits hidden reasoning tokens before user-visible content.
+  if (!reasoning && new URL(String(baseUrl || '')).hostname === 'api.yunzhiyuan.net') return { enable_thinking: false };
   if (!reasoning) return {};
   if (provider === 'qwen') return { enable_thinking: true };
   if (provider === 'glm') return { thinking: { type: 'enabled' } };
@@ -93,8 +97,8 @@ module.exports = function createAiStreamRouter() {
     const prompt = ['你是服务器管理面板内的 AI 助手。根据给定状态提供简洁、可执行的中文建议。', '你不能执行命令、删除文件、修改配置或调用面板功能；高风险建议必须要求用户确认。', reasoning ? '请进行充分分析，但不要输出内部推理过程；仅展示结论、依据和建议。' : '', `系统上下文：${JSON.stringify(context || {}).slice(0, 6000)}`].join('\n');
     const upstreamMessages = [{ role: 'system', content: prompt }, ...normalized];
     if (picture) { const last = upstreamMessages.map(item => item.role).lastIndexOf('user'); if (last >= 0) upstreamMessages[last] = { ...upstreamMessages[last], content: [{ type: 'text', text: upstreamMessages[last].content }, { type: 'image_url', image_url: { url: picture } }] }; }
-    try { await streamResponse(endpoints, apiKey.trim(), { model: model.trim(), stream: true, messages: upstreamMessages, temperature: 0.3, max_tokens: 1400, ...providerOptions(String(provider), Boolean(reasoning)) }, res); }
+    try { await streamResponse(endpoints, apiKey.trim(), { model: model.trim(), stream: true, messages: upstreamMessages, temperature: 0.3, max_tokens: 1400, ...providerOptions(String(provider), Boolean(reasoning), baseUrl) }, res); }
     catch (error) { if (!res.headersSent) res.status(502).json({ success: false, message: error.message || '模型服务不可用' }); else res.end(); }
   };
 };
-module.exports._test = { endpointsFor, extractProviderPart, shouldTryNextEndpoint, writeJsonAsStream };
+module.exports._test = { endpointsFor, extractProviderPart, providerOptions, shouldTryNextEndpoint, writeJsonAsStream };
