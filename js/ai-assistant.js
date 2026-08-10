@@ -12,12 +12,13 @@ function getAiSettings() {
 
 function saveAiSettings() {
   const settings = { baseUrl: $('#settingAiBaseUrl').value.trim().replace(/\/$/, ''), model: $('#settingAiModel').value.trim(), apiKey: $('#settingAiApiKey').value.trim() };
-  if (!settings.baseUrl || !settings.model) return showToast('请填写模型接口和模型名称', 'error');
-  try { new URL(settings.baseUrl); } catch { return showToast('模型接口地址无效', 'error'); }
+  if (!settings.baseUrl || !settings.model) { showToast('请填写模型接口和模型名称', 'error'); return false; }
+  try { new URL(settings.baseUrl); } catch { showToast('模型接口地址无效', 'error'); return false; }
   localStorage.setItem(AI_SETTINGS_KEY, JSON.stringify({ baseUrl: settings.baseUrl, model: settings.model }));
   if (settings.apiKey) sessionStorage.setItem(AI_KEY_STORAGE, settings.apiKey); else sessionStorage.removeItem(AI_KEY_STORAGE);
   AppState.aiSettings = settings;
   showToast(settings.apiKey ? 'AI 设置已保存，本次会话可直接使用' : 'AI 设置已保存，请填写 API Key 后对话', 'success');
+  return true;
 }
 
 function buildAiContext() {

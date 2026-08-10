@@ -120,8 +120,8 @@ function saveSettings() {
   TerminalTabs.sessions.forEach(session => { if (session.term) { session.term.options.fontSize = settings.terminalFontSize; session.fitAddon?.fit(); } });
   $('#uploadDir').value = settings.defaultDir;
   if (typeof updateUploadLocationHint === 'function') updateUploadLocationHint();
-  saveAiSettings();
-  showToast('设置已保存', 'success');
+  const aiSaved = saveAiSettings();
+  if (aiSaved) showToast('设置已保存', 'success');
 }
 
 // 全局函数暴露（供 onclick 使用）
