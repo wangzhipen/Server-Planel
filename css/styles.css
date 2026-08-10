@@ -313,12 +313,18 @@ body {
 .chart-line { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }.chart-line.cpu { stroke: #f97316; }.chart-line.memory { stroke: #6366f1; }.chart-line.disk { stroke: #22c55e; }
 .monitor-chart-legend { display: flex; gap: 15px; margin-top: 4px; color: var(--text-secondary); font-size: 11px; }.monitor-chart-legend span { display: inline-flex; align-items: center; gap: 5px; }.chart-dot { width: 7px; height: 7px; display: inline-block; border-radius: 50%; }.chart-dot.cpu { background: #f97316; }.chart-dot.memory { background: #6366f1; }.chart-dot.disk { background: #22c55e; }
 .monitor-trend-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
-.monitor-trend-card { min-width: 0; padding: 14px 14px 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-input); }
+.monitor-trend-card { position: relative; min-width: 0; padding: 14px 14px 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-input); }
 .monitor-trend-card .monitor-chart-heading { margin-bottom: 4px; }
 .monitor-trend-card .monitor-chart-heading strong { font-size: 13px; }
 .monitor-trend-chart { min-height: 165px; }
 .chart-line.network-rx { stroke: #0ea5e9; }.chart-line.network-tx { stroke: #14b8a6; }
 .chart-dot.network-rx { background: #0ea5e9; }.chart-dot.network-tx { background: #14b8a6; }
+.monitor-chart-hitarea { fill: transparent; cursor: crosshair; outline: none; }
+.monitor-chart-hitarea:focus-visible { stroke: var(--primary); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart-crosshair { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 3 3; opacity: .75; }
+.chart-hover-dot { stroke: var(--bg-input); stroke-width: 2; }.chart-hover-dot.cpu { fill: #f97316; }.chart-hover-dot.memory { fill: #6366f1; }.chart-hover-dot.disk { fill: #22c55e; }.chart-hover-dot.network-rx { fill: #0ea5e9; }.chart-hover-dot.network-tx { fill: #14b8a6; }
+.monitor-chart-tooltip { position: absolute; z-index: 2; min-width: 150px; max-width: calc(100% - 16px); padding: 8px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-card); color: var(--text); box-shadow: 0 8px 22px rgba(15,23,42,.16); font-size: 11px; line-height: 1.55; white-space: pre-line; pointer-events: none; }
+.monitor-chart-tooltip[hidden] { display: none; }
 
 /* ==================== Preview Modal ==================== */
 .preview-overlay {

@@ -120,18 +120,18 @@ function renderMonitorChart(samples = []) {
     return step * magnitude;
   };
   const exponentialPath = (key, y, yMax) => {
-    const points = samples.filter(sample => Number.isFinite(sample[key]));
-    const x = index => left + (points.length <= 1 ? plotWidth / 2 : (index / (points.length - 1)) * plotWidth);
+    const points = samples.map((sample, index) => ({ sample, index })).filter(point => Number.isFinite(point.sample[key]));
+    const x = index => left + (samples.length <= 1 ? plotWidth / 2 : (index / (samples.length - 1)) * plotWidth);
     if (!points.length) return '';
     const clamp = value => Math.max(0, Math.min(yMax, value));
-    if (points.length === 1) { const px = x(0).toFixed(1); const py = y(clamp(points[0][key])).toFixed(1); return `M ${px} ${py}`; }
-    let path = `M ${x(0).toFixed(1)} ${y(clamp(points[0][key])).toFixed(1)}`;
+    if (points.length === 1) { const px = x(points[0].index).toFixed(1); const py = y(clamp(points[0].sample[key])).toFixed(1); return `M ${px} ${py}`; }
+    let path = `M ${x(points[0].index).toFixed(1)} ${y(clamp(points[0].sample[key])).toFixed(1)}`;
     for (let index = 0; index < points.length - 1; index += 1) {
-      const start = clamp(points[index][key]); const end = clamp(points[index + 1][key]);
+      const start = clamp(points[index].sample[key]); const end = clamp(points[index + 1].sample[key]);
       const startY = y(start); const endY = y(end); const delta = end - start;
       const y1 = startY + (endY - startY) * exponentialEase(1 / 3, delta);
       const y2 = startY + (endY - startY) * exponentialEase(2 / 3, delta);
-      const x0 = x(index); const x3 = x(index + 1); const dx = (x3 - x0) / 3;
+      const x0 = x(points[index].index); const x3 = x(points[index + 1].index); const dx = (x3 - x0) / 3;
       path += ` C ${(x0 + dx).toFixed(1)} ${y1.toFixed(1)}, ${(x3 - dx).toFixed(1)} ${y2.toFixed(1)}, ${x3.toFixed(1)} ${endY.toFixed(1)}`;
     }
     return path;
@@ -146,10 +146,65 @@ function renderMonitorChart(samples = []) {
     const gridValues = chart.max ? [0, 25, 50, 75, 100] : [0, yMax * .25, yMax * .5, yMax * .75, yMax];
     const grid = gridValues.map(value => `<line class="chart-grid-line" x1="${left}" y1="${y(value).toFixed(1)}" x2="${width - right}" y2="${y(value).toFixed(1)}"></line><text class="chart-axis-label" x="4" y="${(y(value) + 4).toFixed(1)}">${escapeHtml(chart.axis(value))}</text>`).join('');
     const paths = chart.series.map(series => `<path class="chart-line ${series.className}" d="${exponentialPath(series.key, y, yMax)}"></path>`).join('');
-    svg.innerHTML = `${grid}${paths}`;
+    const hoverDots = chart.series.map(series => `<circle class="chart-hover-dot ${series.className}" data-hover-series="${series.key}" cx="0" cy="0" r="4" hidden></circle>`).join('');
+    svg.innerHTML = `${grid}${paths}<g class="chart-hover-layer" hidden><line class="chart-crosshair" x1="0" y1="${top}" x2="0" y2="${height - bottom}"></line>${hoverDots}</g><rect class="monitor-chart-hitarea" x="${left}" y="${top}" width="${plotWidth}" height="${plotHeight}" tabindex="0" role="application" aria-label="移动鼠标查看采样详情"></rect>`;
+    svg.__monitorChartModel = { samples, chart, width, height, left, top, plotWidth, plotHeight, y };
+    bindMonitorChartTooltip(svg);
     const status = $(`#${chart.status}`);
     if (status) status.textContent = valid.length ? `${valid.length} 个采样点 · 最近 ${new Date(valid[valid.length - 1].time).toLocaleTimeString()}` : '等待采样';
   });
+}
+
+function bindMonitorChartTooltip(svg) {
+  if (svg.__monitorTooltipBound) return;
+  svg.__monitorTooltipBound = true;
+  const hide = () => {
+    const tooltip = $(`#${svg.id}Tooltip`);
+    const layer = svg.querySelector('.chart-hover-layer');
+    if (tooltip) tooltip.hidden = true;
+    if (layer) layer.hidden = true;
+  };
+  const show = event => {
+    const model = svg.__monitorChartModel;
+    if (!model?.samples.length) return hide();
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const pointerX = Math.max(model.left, Math.min(model.left + model.plotWidth, ((event.clientX - rect.left) / rect.width) * model.width));
+    const index = model.samples.length <= 1 ? 0 : Math.round(((pointerX - model.left) / model.plotWidth) * (model.samples.length - 1));
+    const sample = model.samples[Math.max(0, Math.min(model.samples.length - 1, index))];
+    const x = model.left + (model.samples.length <= 1 ? model.plotWidth / 2 : (index / (model.samples.length - 1)) * model.plotWidth);
+    const layer = svg.querySelector('.chart-hover-layer');
+    if (layer) {
+      layer.hidden = false;
+      const line = layer.querySelector('.chart-crosshair');
+      if (line) line.setAttribute('x1', x.toFixed(1));
+      if (line) line.setAttribute('x2', x.toFixed(1));
+      model.chart.series.forEach(series => {
+        const dot = layer.querySelector(`[data-hover-series="${series.key}"]`);
+        const value = Number(sample[series.key]);
+        if (!dot) return;
+        if (!Number.isFinite(value)) { dot.hidden = true; return; }
+        dot.hidden = false; dot.setAttribute('cx', x.toFixed(1)); dot.setAttribute('cy', model.y(value).toFixed(1));
+      });
+    }
+    const tooltip = $(`#${svg.id}Tooltip`);
+    if (!tooltip) return;
+    const time = new Date(sample.time).toLocaleTimeString();
+    const formatValue = (series, value) => Number.isFinite(value) ? (series.key.includes('Rate') ? formatNetworkRate(value) : `${value.toFixed(1)}%`) : '--';
+    tooltip.textContent = `${time}\n${model.chart.series.map(series => `${series.label} ${formatValue(series, Number(sample[series.key]))}`).join('  ')}`;
+    tooltip.hidden = false;
+    const card = svg.closest('.monitor-trend-card');
+    if (!card) return;
+    const cardRect = card.getBoundingClientRect();
+    const xInCard = (x / model.width) * rect.width + (rect.left - cardRect.left);
+    const tooltipWidth = tooltip.offsetWidth || 190;
+    tooltip.style.left = `${Math.max(8, Math.min(cardRect.width - tooltipWidth - 8, xInCard - tooltipWidth / 2))}px`;
+    tooltip.style.top = `${Math.max(8, rect.top - cardRect.top + 8)}px`;
+  };
+  svg.addEventListener('pointermove', show);
+  svg.addEventListener('pointerdown', show);
+  svg.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') hide(); });
+  svg.addEventListener('blur', hide);
 }
 
 function formatNetworkRate(value) {
