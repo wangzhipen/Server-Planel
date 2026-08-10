@@ -176,10 +176,12 @@ async function startRemoteUpload() {
     xhr.onload = () => {
       AppState.isUploading = false; btn.disabled = false;
       if (xhr.status === 200) {
-        const data = JSON.parse(xhr.responseText);
-        showToast(`远程上传完成：${cfg.host}:${targetDir}`, 'success');
-        AppState.files = []; renderUploadList(); fillEl.style.width = '100%'; textEl.textContent = '100%'; EventBus.emit('upload:complete');
-        setTimeout(() => { progressEl.style.display = 'none'; }, 2000);
+        try {
+          JSON.parse(xhr.responseText);
+          showToast(`远程上传完成：${cfg.host}:${targetDir}`, 'success');
+          AppState.files = []; renderUploadList(); fillEl.style.width = '100%'; textEl.textContent = '100%'; EventBus.emit('upload:complete');
+          setTimeout(() => { progressEl.style.display = 'none'; }, 2000);
+        } catch { progressEl.style.display = 'none'; showToast('远程上传响应格式无效', 'error'); }
       } else {
         let message = xhr.statusText; try { message = JSON.parse(xhr.responseText).message || message; } catch { /* ignore */ }
         showToast(message, 'error'); progressEl.style.display = 'none';

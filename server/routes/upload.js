@@ -20,10 +20,14 @@ module.exports = function createUploadRouter({ uploadDir, safePath }) {
       destination: (_req, _file, cb) => { mkdirpSync(remoteTempRoot); cb(null, remoteTempRoot); },
       filename: (_req, file, cb) => cb(null, `${uuidv4()}_${path.basename(file.originalname).replace(/[^a-zA-Z0-9._\-\u4e00-\u9fff]/g, '_')}`),
     }),
-    limits: { fileSize: 5 * 1024 * 1024 * 1024 },
+    limits: { fileSize: 5 * 1024 * 1024 * 1024, files: 10, parts: 20 },
   });
   const chunkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 + 1024 } });
-  router.post('/upload/remote', remoteUpload.array('files', 50), async (req, res) => {
+  const remoteUploadMiddleware = (req, res, next) => remoteUpload.array('files', 10)(req, res, error => {
+    if (error) (req.files || []).forEach(file => fs.unlink(file.path, () => {}));
+    next(error);
+  });
+  router.post('/upload/remote', remoteUploadMiddleware, async (req, res) => {
     const files = req.files || [];
     if (!files.length) return res.status(400).json({ success: false, message: '没有接收到文件' });
     try {
@@ -41,6 +45,14 @@ module.exports = function createUploadRouter({ uploadDir, safePath }) {
       files.forEach(file => fs.unlink(file.path, () => {}));
     }
   });
+  setInterval(() => {
+    if (!fs.existsSync(remoteTempRoot)) return;
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    fs.readdirSync(remoteTempRoot).forEach(name => {
+      const file = path.join(remoteTempRoot, name);
+      try { if (fs.statSync(file).mtimeMs < cutoff) fs.unlinkSync(file); } catch { /* ignore stale cleanup races */ }
+    });
+  }, 60 * 60 * 1000).unref();
   router.post('/upload/init', (req, res) => {
     const { name, totalChunks, targetDir = '' } = req.body || {};
     if (!name || !Number.isInteger(totalChunks) || totalChunks < 1) return res.status(400).json({ success: false, message: '分片参数无效' });
