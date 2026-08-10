@@ -86,4 +86,27 @@ test('compatibility probes official Node.js binaries by version and architecture
   assert.equal(system.source, 'official-binary');
   assert.equal(node24.sourceLabel, 'nodejs.org 官方二进制');
   assert.equal(node24.available, true);
+  assert.match(commands[2], /mktemp -d/);
+  assert.match(commands[2], /PANEL_PROBE_PID_0=\$!/);
+});
+
+test('compatibility groups yum metadata queries so version scans do not time out', async () => {
+  const commands = [];
+  const result = await inspectSoftwareCompatibility({
+    host: 'server.example', username: 'root', password: 'secret', softwareId: 'python', targetDir: '/opt/apps',
+  }, async (_input, command) => {
+    commands.push(command);
+    if (commands.length === 1) return { code: 0, stderr: '', stdout: 'ID=centos\nVERSION_ID="7"\nID_LIKE="rhel fedora"\n__ARCH__=x86_64\n__PKG__=yum\n__INIT__=systemd\n' };
+    return {
+      code: 0,
+      stderr: '',
+      stdout: '__PANEL_QUERY_0_BEGIN__\npython3.x86_64 3.6.8-21.el7_9\n__PANEL_QUERY_0_END__\n',
+    };
+  });
+
+  assert.equal(commands.length, 2);
+  assert.match(commands[1], /python3\.14/);
+  assert.match(commands[1], /python3\.10/);
+  assert.equal(result.versions.find(item => item.version === 'system').available, true);
+  assert.equal(result.versions.find(item => item.version === '3.14').available, false);
 });

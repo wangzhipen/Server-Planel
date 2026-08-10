@@ -387,15 +387,16 @@ printf '%s\\n' 'UNINSTALL_SUCCESS'
   return { operation: 'uninstall', softwareId: request.softwareId, version: request.version, targetDir: request.targetDir, workspace, packageManager: platform.packageManager, packageName, serviceName, strategy: 'native-package-remove', script: safeUninstallScript };
 }
 
-function buildRepositoryVersionCommand(plan) {
-  const packageName = shellQuote(plan.packageName);
+function buildRepositoryVersionCommand(plan, packageNames = null) {
+  const names = Array.isArray(packageNames) && packageNames.length ? packageNames : [plan.packageName];
+  const packageArgs = names.map(shellQuote).join(' ');
   switch (plan.packageManager) {
-    case 'apt': return `apt-cache madison ${packageName} 2>/dev/null || true`;
-    case 'dnf': return `dnf --showduplicates list ${packageName} 2>/dev/null || true`;
-    case 'yum': return `yum --showduplicates list ${packageName} 2>/dev/null || true`;
-    case 'zypper': return `zypper --non-interactive search -s ${packageName} 2>/dev/null || true`;
-    case 'apk': return `apk policy ${packageName} 2>/dev/null || true`;
-    case 'pacman': return `pacman -Si ${packageName} 2>/dev/null || true`;
+    case 'apt': return `apt-cache madison ${packageArgs} 2>/dev/null || true`;
+    case 'dnf': return `dnf --showduplicates list ${packageArgs} 2>/dev/null || true`;
+    case 'yum': return `yum --showduplicates list ${packageArgs} 2>/dev/null || true`;
+    case 'zypper': return `zypper --non-interactive search -s ${packageArgs} 2>/dev/null || true`;
+    case 'apk': return `apk policy ${packageArgs} 2>/dev/null || true`;
+    case 'pacman': return `pacman -Si ${packageArgs} 2>/dev/null || true`;
     default: throw new Error(`不支持的包管理器: ${plan.packageManager}`);
   }
 }
@@ -403,7 +404,10 @@ function buildRepositoryVersionCommand(plan) {
 function repositoryVersions(plan, output) {
   const lines = String(output || '').split(/\r?\n/);
   if (plan.packageManager === 'apt') {
-    return lines.map(line => line.split('|')[1]?.trim()).filter(Boolean);
+    return lines.map(line => {
+      const fields = line.split('|').map(value => value.trim());
+      return fields[0] === plan.packageName ? fields[1] : null;
+    }).filter(Boolean);
   }
   if (plan.packageManager === 'dnf' || plan.packageManager === 'yum') {
     return lines.map(line => {

@@ -25,11 +25,26 @@ function extractQueryOutput(output, index) {
 }
 
 function buildOfficialProbeCommand(candidates) {
-  return candidates.map((candidate, index) => [
-    `printf '%s\\n' '__PANEL_OFFICIAL_${index}_BEGIN__'`,
-    `if ( ${candidate.descriptor.probe.replace(/\n/g, '\n  ')}\n); then printf '%s\\n' OFFICIAL_READY; fi`,
-    `printf '%s\\n' '__PANEL_OFFICIAL_${index}_END__'`,
-  ].join('\n')).join('\n');
+  if (!candidates.length) return '';
+  const lines = [
+    'if ! PANEL_PROBE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/panel-official.XXXXXX"); then exit 44; fi',
+    'trap \'find "$PANEL_PROBE_DIR" -xdev -type f -delete 2>/dev/null; rmdir "$PANEL_PROBE_DIR" 2>/dev/null || true\' EXIT',
+  ];
+  candidates.forEach((candidate, index) => {
+    lines.push(
+      `( ${candidate.descriptor.probe.replace(/\n/g, '\n  ')}\n) > "$PANEL_PROBE_DIR/${index}.out" 2>&1 &`,
+      `PANEL_PROBE_PID_${index}=$!`,
+    );
+  });
+  candidates.forEach((_candidate, index) => lines.push(`wait "$PANEL_PROBE_PID_${index}" || true`));
+  candidates.forEach((_candidate, index) => {
+    lines.push(
+      `printf '%s\\n' '__PANEL_OFFICIAL_${index}_BEGIN__'`,
+      `cat "$PANEL_PROBE_DIR/${index}.out" 2>/dev/null || true`,
+      `printf '%s\\n' '__PANEL_OFFICIAL_${index}_END__'`,
+    );
+  });
+  return lines.join('\n');
 }
 
 function extractOfficialProbeOutput(output, index) {
@@ -56,7 +71,23 @@ async function inspectSoftwareCompatibility(input, runCommand = runSshCommand) {
       return { version, plan, command: buildRepositoryVersionCommand(plan) };
     } catch (error) { return { version, error }; }
   });
-  const commands = [...new Set(versions.filter(item => item.command).map(item => item.command))];
+  const queryGroups = new Map();
+  versions.filter(item => item.command).forEach(item => {
+    const key = ['dnf', 'yum'].includes(item.plan.packageManager)
+      ? `${item.plan.packageManager}:${software.id}`
+      : item.command;
+    if (!queryGroups.has(key)) queryGroups.set(key, []);
+    queryGroups.get(key).push(item);
+  });
+  const commands = [];
+  queryGroups.forEach(items => {
+    const first = items[0];
+    const queryCommand = ['dnf', 'yum'].includes(first.plan.packageManager)
+      ? buildRepositoryVersionCommand(first.plan, [...new Set(items.map(item => item.plan.packageName))])
+      : first.command;
+    items.forEach(item => { item.queryCommand = queryCommand; });
+    if (!commands.includes(queryCommand)) commands.push(queryCommand);
+  });
   const outputByCommand = new Map();
   if (commands.length) {
     const combinedCommand = commands.map((command, index) => [
@@ -69,7 +100,7 @@ async function inspectSoftwareCompatibility(input, runCommand = runSshCommand) {
   const resolvedVersions = versions.map(item => {
     if (item.error) return { version: item.version, available: false, reason: item.error.message };
     try {
-      const repositoryVersion = resolveRepositoryVersion(item.plan, outputByCommand.get(item.command));
+      const repositoryVersion = resolveRepositoryVersion(item.plan, outputByCommand.get(item.queryCommand || item.command));
       return { version: item.version, available: true, packageName: item.plan.packageName, repositoryVersion };
     } catch (error) { return { version: item.version, available: false, packageName: item.plan.packageName, reason: error.message }; }
   });
