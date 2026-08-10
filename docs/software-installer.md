@@ -41,6 +41,8 @@
 
 ## 目录与二进制位置
 
+主流发行版回归覆盖 Ubuntu/Debian（apt）、RHEL/CentOS/Alma/Rocky/Amazon Linux（dnf/yum）、openSUSE（zypper）、Alpine（apk）和 Arch（pacman）。当发行版仓库没有包时，Apache Kafka、Apache ZooKeeper、Elasticsearch 与既有运行时一样仅使用已登记的 HTTPS 官方归档；Apache 归档先探测版本索引，Kafka/ZooKeeper 下载校验 SHA512，所有回退都要求 amd64/arm64 架构匹配并验证解包后的运行时文件。
+
 用户选择的是软件安装工作目录，结构为：
 
 ```text

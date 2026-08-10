@@ -82,18 +82,21 @@ const SOFTWARE_CATALOG = [
     description: '分布式事件流平台。',
     defaultVersion: 'system', versions: ['system', '4.3', '4.2', '4.1', '4.0', '3.9'],
     website: 'https://kafka.apache.org/',
+    officialFallback: { provider: 'Apache Kafka', type: 'binary', architectures: ['amd64', 'arm64'], excludes: ['alpine'] },
   },
   {
     id: 'zookeeper', name: 'Apache ZooKeeper', icon: '🦒', category: '消息与中间件',
     description: '分布式协调与配置服务。',
     defaultVersion: 'system', versions: ['system', '3.9', '3.8', '3.7'],
     website: 'https://zookeeper.apache.org/',
+    officialFallback: { provider: 'Apache ZooKeeper', type: 'binary', architectures: ['amd64', 'arm64'], excludes: ['alpine'] },
   },
   {
     id: 'elasticsearch', name: 'Elasticsearch', icon: '🔎', category: '搜索与分析',
     description: '分布式搜索与分析引擎。',
     defaultVersion: 'system', versions: ['system', '9.5', '9.4', '9.0', '8.17', '7.17'],
     service: 'elasticsearch', website: 'https://www.elastic.co/elasticsearch',
+    officialFallback: { provider: 'Elastic', type: 'binary', architectures: ['amd64', 'arm64'], excludes: ['alpine'] },
   },
   {
     id: 'docker', name: 'Docker Engine', icon: '🐳', category: '基础工具',

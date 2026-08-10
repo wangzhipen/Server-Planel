@@ -7,6 +7,9 @@ const SYSTEM_VERSIONS = {
   java: '21',
   tomcat: '10.1',
   docker: '28',
+  kafka: '4.3',
+  zookeeper: '3.9',
+  elasticsearch: '9.5',
 };
 
 function shellQuote(value) {
@@ -209,7 +212,104 @@ function dockerDescriptor(request, platform) {
   };
 }
 
-const BUILDERS = { nodejs: nodeDescriptor, java: javaDescriptor, tomcat: tomcatDescriptor, docker: dockerDescriptor };
+function apacheKafkaDescriptor(request, platform) {
+  if (!nonAlpine(platform)) return null;
+  const version = requestedVersion(request);
+  if (!/^\d+\.\d+$/.test(String(version))) return null;
+  const base = 'https://downloads.apache.org/kafka';
+  const workspace = path.join(request.targetDir, request.softwareId, request.version);
+  const packages = path.join(workspace, 'packages');
+  const index = path.join(packages, 'kafka-index.html');
+  const archive = path.join(packages, 'kafka-' + version + '.tgz');
+  const sums = path.join(packages, 'kafka-' + version + '.sha512');
+  const shared = [
+    'set -eu',
+    fetchHelpers(),
+    'install -d -m 0755 ' + shellQuote(packages),
+    'fetch_text ' + shellQuote(base + '/') + ' ' + shellQuote(index),
+    'KAFKA_VERSION=$(grep -oE ' + shellQuote('href="' + version.replace('.', '\\.') + '\\.[0-9]+/"') + ' ' + shellQuote(index) + ' | sed -E ' + shellQuote('s/.*href="([^"]+)".*/\\1/') + ' | tr -d "/" | sort -V | tail -1)',
+    'if [ -z "$KAFKA_VERSION" ]; then printf "%s\\n" "Apache Kafka 瀹樻柟浠撳簱娌℃湁鍖归厤鐗堟湰" >&2; exit 45; fi',
+    'KAFKA_FILE="kafka_2.13-$KAFKA_VERSION.tgz"',
+    'KAFKA_BASE=' + shellQuote(base),
+    'KAFKA_URL="$KAFKA_BASE/$KAFKA_VERSION/$KAFKA_FILE"',
+  ];
+  const probe = shared.concat(['printf "%s\\n" OFFICIAL_READY']).join('\n');
+  const install = shared.concat([
+    'fetch_url "$KAFKA_URL" ' + shellQuote(archive),
+    'fetch_url "$KAFKA_URL.sha512" ' + shellQuote(sums),
+    'KAFKA_HASH=$(awk \'{print $1; exit}\' ' + shellQuote(sums) + ')',
+    'test -n "$KAFKA_HASH"',
+    'printf "%s  %s\\n" "$KAFKA_HASH" ' + shellQuote(archive) + ' | sha512sum -c -',
+    'install -d -m 0755 ' + shellQuote(path.join(workspace, 'unpack')) + ' ' + shellQuote(path.join(workspace, 'runtime')),
+    'tar -xzf ' + shellQuote(archive) + ' -C ' + shellQuote(path.join(workspace, 'unpack')),
+    'KAFKA_ROOT=$(find ' + shellQuote(path.join(workspace, 'unpack')) + ' -mindepth 1 -maxdepth 1 -type d | head -1)',
+    'test -n "$KAFKA_ROOT"',
+    'cp -a "$KAFKA_ROOT"/. ' + shellQuote(path.join(workspace, 'runtime')) + '/',
+    'test -x ' + shellQuote(path.join(workspace, 'runtime', 'bin', 'kafka-server-start.sh')),
+  ]).join('\n');
+  return { packageName: 'Apache Kafka ' + version + ' official binary', sourceLabel: 'Apache Kafka official binary', probe, install, verify: 'test -x ' + shellQuote(path.join(workspace, 'runtime', 'bin', 'kafka-server-start.sh')), runtimePath: path.join(workspace, 'runtime') };
+}
+
+function apacheZooKeeperDescriptor(request, platform) {
+  if (!nonAlpine(platform)) return null;
+  const version = requestedVersion(request);
+  if (!/^\d+\.\d+$/.test(String(version))) return null;
+  const major = version.split('.')[0];
+  const base = 'https://dlcdn.apache.org/zookeeper';
+  const workspace = path.join(request.targetDir, request.softwareId, request.version);
+  const packages = path.join(workspace, 'packages');
+  const index = path.join(packages, 'zookeeper-index.html');
+  const archive = path.join(packages, 'zookeeper-' + version + '.tar.gz');
+  const sums = path.join(packages, 'zookeeper-' + version + '.sha512');
+  const shared = [
+    'set -eu', fetchHelpers(), 'install -d -m 0755 ' + shellQuote(packages),
+    'fetch_text ' + shellQuote(base + '/') + ' ' + shellQuote(index),
+    'ZK_VERSION=$(grep -oE ' + shellQuote('href="zookeeper-' + version.replace('.', '\\.') + '\\.[0-9]+/"') + ' ' + shellQuote(index) + ' | sed -E ' + shellQuote('s/.*href="([^"]+)".*/\\1/') + ' | tr -d "/" | sort -V | tail -1)',
+    'if [ -z "$ZK_VERSION" ]; then printf "%s\\n" "Apache ZooKeeper 瀹樻柟浠撳簱娌℃湁鍖归厤鐗堟湰" >&2; exit 45; fi',
+    'ZK_FILE="apache-zookeeper-$ZK_VERSION-bin.tar.gz"',
+    'ZK_BASE=' + shellQuote(base + '/zookeeper-' + major),
+    'ZK_URL="$ZK_BASE/$ZK_FILE"',
+  ];
+  const probe = shared.concat(['printf "%s\\n" OFFICIAL_READY']).join('\n');
+  const install = shared.concat([
+    'fetch_url "$ZK_URL" ' + shellQuote(archive),
+    'fetch_url "$ZK_URL.sha512" ' + shellQuote(sums),
+    'ZK_HASH=$(awk \'{print $1; exit}\' ' + shellQuote(sums) + ')',
+    'test -n "$ZK_HASH"',
+    'printf "%s  %s\\n" "$ZK_HASH" ' + shellQuote(archive) + ' | sha512sum -c -',
+    'install -d -m 0755 ' + shellQuote(path.join(workspace, 'unpack')) + ' ' + shellQuote(path.join(workspace, 'runtime')),
+    'tar -xzf ' + shellQuote(archive) + ' -C ' + shellQuote(path.join(workspace, 'unpack')),
+    'ZK_ROOT=$(find ' + shellQuote(path.join(workspace, 'unpack')) + ' -mindepth 1 -maxdepth 1 -type d | head -1)',
+    'test -n "$ZK_ROOT"',
+    'cp -a "$ZK_ROOT"/. ' + shellQuote(path.join(workspace, 'runtime')) + '/',
+    'test -x ' + shellQuote(path.join(workspace, 'runtime', 'bin', 'zkServer.sh')),
+  ]).join('\n');
+  return { packageName: 'Apache ZooKeeper ' + version + ' official binary', sourceLabel: 'Apache ZooKeeper official binary', probe, install, verify: 'test -x ' + shellQuote(path.join(workspace, 'runtime', 'bin', 'zkServer.sh')), runtimePath: path.join(workspace, 'runtime') };
+}
+
+function elasticsearchDescriptor(request, platform) {
+  if (!nonAlpine(platform)) return null;
+  const version = requestedVersion(request);
+  if (!/^\d+(\.\d+){1,2}$/.test(String(version))) return null;
+  const fullVersion = String(version).split('.').length === 2 ? version + '.0' : version;
+  const arch = platform.arch === 'amd64' ? 'x86_64' : 'aarch64';
+  const url = 'https://artifacts.elastic.co/downloads/elasticsearch/elasticsearch-' + fullVersion + '-linux-' + arch + '.tar.gz';
+  const workspace = path.join(request.targetDir, request.softwareId, request.version);
+  const packages = path.join(workspace, 'packages');
+  const archive = path.join(packages, 'elasticsearch-' + fullVersion + '.tar.gz');
+  const probe = ['set -eu', fetchHelpers(), 'probe_url ' + shellQuote(url), 'printf "%s\\n" OFFICIAL_READY'].join('\n');
+  const install = [
+    fetchHelpers(), 'install -d -m 0755 ' + shellQuote(packages) + ' ' + shellQuote(path.join(workspace, 'unpack')) + ' ' + shellQuote(path.join(workspace, 'runtime')),
+    'fetch_url ' + shellQuote(url) + ' ' + shellQuote(archive),
+    'tar -xzf ' + shellQuote(archive) + ' -C ' + shellQuote(path.join(workspace, 'unpack')),
+    'ES_ROOT=$(find ' + shellQuote(path.join(workspace, 'unpack')) + ' -mindepth 1 -maxdepth 1 -type d | head -1)', 'test -n "$ES_ROOT"',
+    'cp -a "$ES_ROOT"/. ' + shellQuote(path.join(workspace, 'runtime')) + '/',
+    'test -x ' + shellQuote(path.join(workspace, 'runtime', 'bin', 'elasticsearch')),
+  ].join('\n');
+  return { packageName: 'Elasticsearch ' + version + ' official binary', sourceLabel: 'Elastic official binary', probe, install, verify: 'test -x ' + shellQuote(path.join(workspace, 'runtime', 'bin', 'elasticsearch')), runtimePath: path.join(workspace, 'runtime') };
+}
+
+const BUILDERS = { nodejs: nodeDescriptor, java: javaDescriptor, tomcat: tomcatDescriptor, docker: dockerDescriptor, kafka: apacheKafkaDescriptor, zookeeper: apacheZooKeeperDescriptor, elasticsearch: elasticsearchDescriptor };
 
 function getOfficialBinaryFallback(request, platform) {
   const builder = BUILDERS[request?.softwareId];

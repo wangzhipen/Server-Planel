@@ -134,3 +134,23 @@ test('compatibility resolves the native recommendation across mainstream package
     assert.equal(result.versions.find(item => item.version === 'system').available, true, profile.os);
   }
 });
+
+test('compatibility enables Apache and Elastic official archives only after index probes', async () => {
+  for (const [softwareId, marker] of [['kafka', 'downloads.apache.org/kafka'], ['zookeeper', 'dlcdn.apache.org/zookeeper'], ['elasticsearch', 'artifacts.elastic.co/downloads/elasticsearch']]) {
+    const commands = [];
+    const result = await inspectSoftwareCompatibility({
+      host: 'server.example', username: 'root', password: 'secret', softwareId, targetDir: '/opt/apps',
+    }, async (_input, command) => {
+      commands.push(command);
+      if (commands.length === 1) return { code: 0, stderr: '', stdout: 'ID=centos\nVERSION_ID="9"\nID_LIKE="rhel fedora"\n__ARCH__=x86_64\n__PKG__=yum\n__INIT__=systemd\n' };
+      if (command.includes('__PANEL_OFFICIAL_')) {
+        const markers = [...command.matchAll(/__PANEL_OFFICIAL_(\d+)_BEGIN__/g)].map(match => match[1]);
+        assert.match(command, new RegExp(marker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+        return { code: 0, stderr: '', stdout: markers.map(index => `__PANEL_OFFICIAL_${index}_BEGIN__\nOFFICIAL_READY\n__PANEL_OFFICIAL_${index}_END__`).join('\n') };
+      }
+      return { code: 0, stderr: '', stdout: '__PANEL_QUERY_0_BEGIN__\nNo matching Packages to list\n__PANEL_QUERY_0_END__\n' };
+    });
+    assert.equal(result.fallback, true, softwareId);
+    assert.ok(result.versions.some(item => item.available && item.source === 'official-binary'), softwareId);
+  }
+});

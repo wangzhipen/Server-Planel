@@ -25,7 +25,7 @@ test('software catalog returns defensive copies and rejects unknown software', (
 
 test('software catalog records only verified official fallback families', () => {
   const catalog = listSoftware();
-  for (const id of ['java', 'nodejs', 'tomcat', 'docker']) {
+  for (const id of ['java', 'nodejs', 'tomcat', 'docker', 'kafka', 'zookeeper', 'elasticsearch']) {
     const fallback = catalog.find(item => item.id === id).officialFallback;
     assert.deepEqual(fallback.architectures, ['amd64', 'arm64']);
     assert.equal(fallback.type === 'binary' || fallback.type === 'static-binary', true);

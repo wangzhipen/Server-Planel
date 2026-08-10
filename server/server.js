@@ -121,7 +121,7 @@ app.get('/api/health', (req, res) => {
     status: 'ok',
     time: new Date().toISOString(),
     uptime: process.uptime(),
-    version: '2.10.6',
+    version: '2.10.7',
   });
 });
 

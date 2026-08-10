@@ -1,6 +1,6 @@
 # 服务器管理面板
 
-原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `2.10.6`，包含 JWT 鉴权、审计日志、限流、分片续传、文件管理、主机列表、多主机 WebShell、圆环/指数监控图表和 Linux 软件一键安装/删除。
+原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `2.10.7`，包含 JWT 鉴权、审计日志、限流、分片续传、文件管理、主机列表、多主机 WebShell、圆环/指数监控图表和 Linux 软件一键安装/删除。
 
 ## 启动
 
@@ -95,7 +95,7 @@ Set-Location server
 npm.cmd test
 ```
 
-### 已执行的 2.10.6 集成验证
+### 已执行的 2.10.7 集成验证
 
 - CentOS 7 / x86_64 / yum 环境识别通过
 - Redis 发行版推荐版依赖解析、二进制安装、systemd 启用和版本输出通过
@@ -106,3 +106,5 @@ npm.cmd test
 - 远端 `redis-cli PING` 返回 `PONG`，服务状态为 `active`
 - Memcached 发行版推荐版通过面板鉴权 API 和安装 WebSocket 完成真实安装，服务状态为 `active`
 - Memcached RPM 与仓库元数据写入所选工作目录的 `packages/`，`install-info.txt` 生成通过
+
+本次兼容性回归还覆盖 apt、dnf、yum、zypper、apk、pacman 六类主流 Linux 包管理器；官网二进制白名单新增 Apache Kafka、Apache ZooKeeper 和 Elasticsearch。官网归档仅在目标系统/架构索引探测成功后启用，Kafka 与 ZooKeeper 安装时校验 SHA512，探测失败会明确阻止安装而不会执行未知脚本。

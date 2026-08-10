@@ -114,6 +114,18 @@ test('supported runtimes use an architecture-checked official binary fallback', 
   );
   assert.match(dockerPlan.script, /runtime\/dockerd/);
   assert.match(dockerPlan.script, /docker-28\\\./);
+
+  for (const [softwareId, version, marker] of [
+    ['kafka', '4.3', /downloads\.apache\.org\/kafka/],
+    ['zookeeper', '3.9', /dlcdn\.apache\.org\/zookeeper/],
+    ['elasticsearch', '9.5', /artifacts\.elastic\.co\/downloads\/elasticsearch/],
+  ]) {
+    const fallbackPlan = buildInstallPlan(validateInstallRequest({ softwareId, version, targetDir: '/opt/apps' }), platform, null, { source: 'official-binary' });
+    assert.equal(fallbackPlan.strategy, 'official-binary');
+    assert.match(fallbackPlan.script, marker);
+    assert.match(fallbackPlan.script, /runtime/);
+    assert.doesNotMatch(fallbackPlan.script, /rm\s+-rf/);
+  }
 });
 
 test('official binary uninstall only removes the selected runtime and cache', () => {
