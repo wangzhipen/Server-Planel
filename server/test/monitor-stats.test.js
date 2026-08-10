@@ -22,3 +22,11 @@ test('monitor parser extracts chartable CPU, memory, disk and load samples', () 
   assert.equal(stats.networkRxBytes, 1000);
   assert.equal(stats.networkTxBytes, 2000);
 });
+
+test('monitor parser accepts BusyBox top CPU labels', () => {
+  const sample = ['__CPU__', 'CPU: 12% usr 3% sys 0% nic 85% idle 0% io 0% irq 0% sirq', '__MEM__', 'Mem: 1000 250 750 0 0 0 0', '__DISK__', '/dev/vda1 100 25 75 25% /'].join('\n');
+  const stats = parseMonitorOutput(sample);
+  assert.equal(stats.cpuPercent, '15.0');
+  assert.equal(stats.memoryPercent, '25.0');
+  assert.equal(stats.diskPercent, 25);
+});

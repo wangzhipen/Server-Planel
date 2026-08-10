@@ -14,7 +14,7 @@ const cors = require('cors');
 const { mkdirp } = require('mkdirp');
 const { authMiddleware, issueWsTicket, consumeWsTicket } = require('./middleware/auth');
 const authRoutes = require('./routes/auth');
-const { connectionRateLimit, uploadRateLimit } = require('./middleware/rateLimit');
+const { connectionRateLimit, uploadRateLimit, createRateLimit, createConcurrencyLimit } = require('./middleware/rateLimit');
 const { auditLogger, writeAudit, writeAuditEntry, readLogs } = require('./middleware/logger');
 const { v4: uuidv4 } = require('uuid');
 const createFileRouter = require('./routes/files');
@@ -24,6 +24,10 @@ const { attachSoftwareInstaller } = require('./software/websocket');
 const { MONITOR_COMMAND, parseMonitorOutput } = require('./monitor-stats');
 const activeTerminalSessions = new Map();
 const MAX_TERMINAL_SESSIONS_PER_USER = 5;
+const monitorRateLimit = createRateLimit(120);
+const monitorConcurrencyLimit = createConcurrencyLimit(4);
+const batchConnectionRateLimit = createRateLimit(5);
+const batchConnectionConcurrencyLimit = createConcurrencyLimit(2);
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -74,7 +78,7 @@ app.get('/api/health', (req, res) => {
     status: 'ok',
     time: new Date().toISOString(),
     uptime: process.uptime(),
-    version: '2.3.0',
+    version: '2.3.1',
   });
 });
 
@@ -86,51 +90,46 @@ app.use('/api', createSoftwareRouter());
 app.post('/api/ws-ticket', (req, res) => res.json({ success: true, ticket: issueWsTicket(req.user) }));
 
 // ==================== 2. SSH 连接测试 ====================
-app.post('/api/test-connection', connectionRateLimit, (req, res) => {
-  const { host, port, username, password, privateKey } = req.body;
-
-  if (!host || !username) {
-    return res.status(400).json({ success: false, message: '缺少主机或用户名' });
-  }
-
-  const conn = new SSHClient();
-  let responded = false;
-
-  const timeout = setTimeout(() => {
-    if (!responded) {
-      responded = true;
-      conn.end();
-      res.status(408).json({ success: false, message: '连接超时（10秒）' });
-    }
-  }, 10000);
-
-  conn.on('ready', () => {
-    clearTimeout(timeout);
-    if (!responded) {
-      responded = true;
-      conn.end();
-      res.json({ success: true, message: `SSH 连接成功 → ${username}@${host}:${port || 22}` });
-    }
+function testSSHConnection({ host, port, username, password, privateKey }) {
+  return new Promise((resolve) => {
+    if (!host || !username) return resolve({ success: false, message: '缺少主机或用户名' });
+    const conn = new SSHClient();
+    let settled = false;
+    const finish = result => { if (settled) return; settled = true; clearTimeout(timeout); conn.end(); resolve(result); };
+    const timeout = setTimeout(() => finish({ success: false, message: '连接超时（10秒）' }), 10000);
+    conn.on('ready', () => finish({ success: true, message: `SSH 连接成功 → ${username}@${host}:${port || 22}` }));
+    conn.on('error', err => finish({ success: false, message: `连接失败: ${err.message}` }));
+    try {
+      const connectConfig = { host, port: port || 22, username, readyTimeout: 10000 };
+      if (password) connectConfig.password = password;
+      if (privateKey) connectConfig.privateKey = privateKey;
+      conn.connect(connectConfig);
+    } catch (error) { finish({ success: false, message: `连接失败: ${error.message}` }); }
   });
+}
 
-  conn.on('error', (err) => {
-    clearTimeout(timeout);
-    if (!responded) {
-      responded = true;
-      res.status(500).json({ success: false, message: `连接失败: ${err.message}` });
+app.post('/api/test-connection', connectionRateLimit, async (req, res) => {
+  const { host, port, username, password, privateKey } = req.body || {};
+  if (!host || !username) return res.status(400).json({ success: false, message: '缺少主机或用户名' });
+  const result = await testSSHConnection({ host, port, username, password, privateKey });
+  res.status(result.success ? 200 : 500).json(result);
+});
+
+app.post('/api/test-connections', batchConnectionRateLimit, batchConnectionConcurrencyLimit, async (req, res) => {
+  const hosts = Array.isArray(req.body?.hosts) ? req.body.hosts.slice(0, 50) : [];
+  if (!hosts.length) return res.status(400).json({ success: false, message: '至少提供一个主机配置' });
+  const results = [];
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < hosts.length) {
+      const index = cursor++;
+      const target = hosts[index] || {};
+      const result = await testSSHConnection(target);
+      results[index] = { id: target.id || '', host: target.host || '', port: target.port || 22, username: target.username || '', ...result };
     }
-  });
-
-  const connectConfig = {
-    host,
-    port: port || 22,
-    username,
-    readyTimeout: 10000,
   };
-  if (password) connectConfig.password = password;
-  if (privateKey) connectConfig.privateKey = privateKey;
-
-  conn.connect(connectConfig);
+  await Promise.all(Array.from({ length: Math.min(4, hosts.length) }, worker));
+  res.json({ success: true, results });
 });
 
 // ==================== 3. 文件上传 ====================
@@ -208,7 +207,7 @@ app.get('/api/logs', (req, res) => {
   res.json({ success: true, logs: readLogs(req.query.type, req.query.result, req.query.limit) });
 });
 
-app.post('/api/server-stats', (req, res) => {
+app.post('/api/server-stats', monitorRateLimit, monitorConcurrencyLimit, (req, res) => {
   const { host, port, username, password } = req.body || {};
   if (!host || !username) return res.status(400).json({ success: false, message: '请先配置 SSH 连接' });
   const conn = new SSHClient();
@@ -219,6 +218,7 @@ app.post('/api/server-stats', (req, res) => {
     if (error) return finish(500, { success: false, message: error.message });
     let output = '';
     stream.on('data', chunk => { output += chunk; });
+    stream.on('error', error => finish(502, { success: false, message: `监控命令失败: ${error.message}` }));
     stream.on('close', (code, signal) => { if (code !== 0 && !output) return finish(502, { success: false, message: `监控命令失败${signal ? ` (${signal})` : ''}` }); finish(200, { success: true, sampledAt: new Date().toISOString(), ...parseMonitorOutput(output) }); });
   }));
   conn.on('error', error => finish(500, { success: false, message: error.message }));

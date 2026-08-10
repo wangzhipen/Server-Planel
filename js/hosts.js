@@ -90,8 +90,21 @@ async function testSavedHost(id, options = {}) {
 async function testAllSavedHosts() {
   const hosts = HostStore.list();
   if (!hosts.length) return showToast('暂无保存主机', 'info');
-  const results = await Promise.allSettled(hosts.map(host => testSavedHost(host.id, { silent: true })));
-  const passed = results.filter(result => result.status === 'fulfilled').length;
+  let results = [];
+  try {
+    const configs = await Promise.all(hosts.map(host => HostStore.config(host.id)));
+    const data = await http.post('/api/test-connections', { hosts: configs });
+    results = data.results || [];
+    results.forEach(result => {
+      if (result.success) HostStore.markConnected(result.id);
+      const status = [...document.querySelectorAll('[data-host-status]')].find(element => element.dataset.hostStatus === result.id);
+      if (status) { status.className = `host-status ${result.success ? 'success' : 'error'}`; status.textContent = result.success ? `连接成功 · ${new Date().toLocaleTimeString()}` : `测试失败：${result.message}`; }
+    });
+  } catch (error) {
+    showToast(`批量测试失败：${error.message}`, 'error');
+    return;
+  }
+  const passed = results.filter(result => result.success).length;
   showToast(`主机测试完成：${passed}/${hosts.length} 连接成功`, passed ? 'success' : 'error');
   renderHostList();
 }

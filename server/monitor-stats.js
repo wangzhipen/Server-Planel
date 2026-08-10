@@ -21,7 +21,7 @@ function section(output, marker) {
 
 function parseMonitorOutput(output) {
   const cpuLine = section(output, '__CPU__')[0] || '';
-  const cpuMatch = cpuLine.match(/([\d.]+)\s*us.*?([\d.]+)\s*sy.*?([\d.]+)\s*id/i);
+  const cpuMatch = cpuLine.match(/([\d.]+)\s*%?\s*(?:us|usr).*?([\d.]+)\s*%?\s*(?:sy|sys).*?([\d.]+)\s*%?\s*(?:id|idle)/i);
   const cpuPercent = cpuMatch ? (100 - Number(cpuMatch[3])).toFixed(1) : null;
   const memory = (section(output, '__MEM__')[0] || '').split(/\s+/);
   const memoryTotal = Number(memory[1]);

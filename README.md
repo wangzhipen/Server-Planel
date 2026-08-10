@@ -1,6 +1,6 @@
 # 服务器管理面板
 
-原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `2.3.0`，包含 JWT 鉴权、审计日志、限流、分片续传、文件管理、主机列表、多主机 WebShell、实时监控图表和 Linux 软件一键安装。
+原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `2.3.1`，包含 JWT 鉴权、审计日志、限流、分片续传、文件管理、主机列表、多主机 WebShell、实时监控图表和 Linux 软件一键安装。
 
 ## 启动
 
@@ -62,6 +62,7 @@ npm start
 接口：
 
 - `GET /api/software/catalog`：软件与版本目录
+- `POST /api/test-connections`：在受保护的批量任务中并发测试最多 50 台已保存主机
 - `POST /api/software/compatibility`：一次 SSH 探测当前组件在目标仓库中的可用版本
 - `POST /api/software/preflight`：SSH 环境、仓库版本和安装计划预检
 - `/ws/software-install`：使用一次性 WebSocket ticket 的流式安装通道
@@ -85,7 +86,7 @@ Set-Location server
 npm.cmd test
 ```
 
-### 已执行的 2.3.0 集成验证
+### 已执行的 2.3.1 集成验证
 
 - CentOS 7 / x86_64 / yum 环境识别通过
 - Redis 发行版推荐版依赖解析、二进制安装、systemd 启用和版本输出通过

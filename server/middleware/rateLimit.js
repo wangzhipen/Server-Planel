@@ -25,6 +25,7 @@ function createConcurrencyLimit(max, keyFromRequest = req => req.user?.username 
 }
 
 module.exports = {
+  createRateLimit,
   loginRateLimit: createRateLimit(10),
   connectionRateLimit: createRateLimit(5),
   uploadRateLimit: createRateLimit(20),
