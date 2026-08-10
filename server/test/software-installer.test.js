@@ -5,6 +5,7 @@ const {
   validateInstallRequest,
   parsePlatformProbe,
   buildInstallPlan,
+  buildOfficialUninstallPlan,
   buildUninstallPlan,
   packageProbeCommand,
   installedVersionMatches,
@@ -84,9 +85,47 @@ test('Nginx can fall back to the official signed binary repository on dnf/yum', 
   const plan = buildInstallPlan(request, platform, null, { source: 'nginx-official' });
   assert.equal(plan.strategy, 'official-binary');
   assert.equal(plan.packageName, 'nginx');
-  assert.match(plan.script, /nginx\.org\/packages\/stable\/rhel/);
+  assert.match(plan.script, /nginx\.org\/packages\/rhel/);
   assert.match(plan.script, /dnf --setopt=reposdir=/);
   assert.match(plan.script, /rpm --import/);
+});
+
+test('supported runtimes use an architecture-checked official binary fallback', () => {
+  const request = validateInstallRequest({ softwareId: 'nodejs', version: '24', targetDir: '/opt/apps' });
+  const platform = { os: 'ubuntu', version: '24.04', family: 'debian', arch: 'amd64', packageManager: 'apt', initSystem: 'systemd' };
+  assert.equal(canUseOfficialBinaryFallback(request, platform), true);
+  assert.equal(canUseOfficialBinaryFallback(request, { ...platform, os: 'alpine', family: 'alpine', packageManager: 'apk' }), false);
+  assert.equal(canUseOfficialBinaryFallback(request, { ...platform, os: 'unknown', family: 'unknown' }), false);
+  const plan = buildInstallPlan(request, platform, null, { source: 'official-binary' });
+  assert.equal(plan.strategy, 'official-binary');
+  assert.equal(plan.serviceName, null);
+  assert.match(plan.packageName, /nodejs\.org Node\.js 24/);
+  assert.match(plan.script, /nodejs\.org\/dist\/latest-v24\.x/);
+  assert.match(plan.script, /sha256sum -c/);
+  assert.match(plan.script, /source=%s/);
+  assert.match(plan.script, /'official-binary'/);
+  assert.doesNotMatch(plan.script, /rm\s+-rf/);
+
+  const dockerPlan = buildInstallPlan(
+    validateInstallRequest({ softwareId: 'docker', version: '28', targetDir: '/opt/apps' }),
+    platform,
+    null,
+    { source: 'official-binary' },
+  );
+  assert.match(dockerPlan.script, /runtime\/dockerd/);
+  assert.match(dockerPlan.script, /docker-28\\\./);
+});
+
+test('official binary uninstall only removes the selected runtime and cache', () => {
+  const plan = buildOfficialUninstallPlan(
+    { softwareId: 'nodejs', version: '24', targetDir: '/opt/apps' },
+    { os: 'ubuntu', version: '24.04', family: 'debian', arch: 'amd64', packageManager: 'apt', initSystem: 'systemd' },
+  );
+  assert.equal(plan.strategy, 'official-binary-remove');
+  assert.match(plan.script, /source=official-binary/);
+  assert.match(plan.script, /find '\/opt\/apps\/nodejs\/24\/runtime' -xdev/);
+  assert.match(plan.script, /UNINSTALL_SUCCESS/);
+  assert.doesNotMatch(plan.script, /rm\s+-rf/);
 });
 
 test('service packages and names follow the selected distro version', () => {
