@@ -64,7 +64,28 @@ function appendMonitorSample(data) {
   const samples = MonitorState.samples();
   const previous = samples[samples.length - 1];
   const numericOrNull = value => { const number = Number(value); return Number.isFinite(number) ? number : null; };
-  samples.push({ time: data.sampledAt || new Date().toISOString(), cpu: numericOrNull(data.cpuPercent), memory: numericOrNull(data.memoryPercent), disk: numericOrNull(data.diskPercent) });
+  const time = data.sampledAt || new Date().toISOString();
+  const currentTimestamp = Date.parse(time);
+  const previousTimestamp = previous ? Date.parse(previous.time) : NaN;
+  const intervalSeconds = Number.isFinite(currentTimestamp) && Number.isFinite(previousTimestamp)
+    ? Math.max(1, (currentTimestamp - previousTimestamp) / 1000) : null;
+  const networkRxBytes = numericOrNull(data.networkRxBytes);
+  const networkTxBytes = numericOrNull(data.networkTxBytes);
+  const rate = (current, before) => {
+    if (!Number.isFinite(intervalSeconds) || !Number.isFinite(current) || !Number.isFinite(before)) return null;
+    const delta = current - before;
+    return delta >= 0 ? delta / intervalSeconds : null;
+  };
+  samples.push({
+    time,
+    cpu: numericOrNull(data.cpuPercent),
+    memory: numericOrNull(data.memoryPercent),
+    disk: numericOrNull(data.diskPercent),
+    networkRxBytes,
+    networkTxBytes,
+    networkRxRate: rate(networkRxBytes, previous?.networkRxBytes),
+    networkTxRate: rate(networkTxBytes, previous?.networkTxBytes),
+  });
   if (samples.length > 30) samples.splice(0, samples.length - 30);
   if (previous) ['cpu', 'memory', 'disk'].forEach(key => {
     const trend = document.querySelector(`[data-trend="${key}"]`);
@@ -77,26 +98,36 @@ function appendMonitorSample(data) {
 }
 
 function renderMonitorChart(samples = []) {
-  const svg = $('#monitorChart');
-  if (!svg) return;
-  const width = 720; const height = 230; const left = 38; const right = 12; const top = 18; const bottom = 28;
+  const charts = [
+    { id: 'monitorTrendCpu', status: 'monitorTrendCpuStatus', series: [{ key: 'cpu', className: 'cpu', label: 'CPU' }], max: 100, axis: value => `${value}%` },
+    { id: 'monitorTrendMemory', status: 'monitorTrendMemoryStatus', series: [{ key: 'memory', className: 'memory', label: '内存' }], max: 100, axis: value => `${value}%` },
+    { id: 'monitorTrendDisk', status: 'monitorTrendDiskStatus', series: [{ key: 'disk', className: 'disk', label: '磁盘' }], max: 100, axis: value => `${value}%` },
+    { id: 'monitorTrendNetwork', status: 'monitorTrendNetworkStatus', series: [{ key: 'networkRxRate', className: 'network-rx', label: '入站' }, { key: 'networkTxRate', className: 'network-tx', label: '出站' }], axis: formatNetworkRate },
+  ];
+  const width = 720; const height = 205; const left = 48; const right = 12; const top = 14; const bottom = 28;
   const plotWidth = width - left - right; const plotHeight = height - top - bottom;
-  const valid = samples.filter(sample => [sample.cpu, sample.memory, sample.disk].some(Number.isFinite));
-  const y = value => top + (1 - Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0)) / 100) * plotHeight;
   const exponentialEase = (t, delta) => {
     const strength = 3.2;
     if (Math.abs(delta) < 0.001) return t;
     if (delta > 0) return (Math.exp(strength * t) - 1) / (Math.exp(strength) - 1);
     return 1 - ((Math.exp(strength * (1 - t)) - 1) / (Math.exp(strength) - 1));
   };
-  const exponentialPath = key => {
+  const niceMax = value => {
+    if (!Number.isFinite(value) || value <= 0) return 1;
+    const magnitude = 10 ** Math.floor(Math.log10(value));
+    const normalized = value / magnitude;
+    const step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
+    return step * magnitude;
+  };
+  const exponentialPath = (key, y, yMax) => {
     const points = samples.filter(sample => Number.isFinite(sample[key]));
     const x = index => left + (points.length <= 1 ? plotWidth / 2 : (index / (points.length - 1)) * plotWidth);
     if (!points.length) return '';
-    if (points.length === 1) { const px = x(0).toFixed(1); const py = y(points[0][key]).toFixed(1); return `M ${px} ${py}`; }
-    let path = `M ${x(0).toFixed(1)} ${y(points[0][key]).toFixed(1)}`;
+    const clamp = value => Math.max(0, Math.min(yMax, value));
+    if (points.length === 1) { const px = x(0).toFixed(1); const py = y(clamp(points[0][key])).toFixed(1); return `M ${px} ${py}`; }
+    let path = `M ${x(0).toFixed(1)} ${y(clamp(points[0][key])).toFixed(1)}`;
     for (let index = 0; index < points.length - 1; index += 1) {
-      const start = points[index][key]; const end = points[index + 1][key];
+      const start = clamp(points[index][key]); const end = clamp(points[index + 1][key]);
       const startY = y(start); const endY = y(end); const delta = end - start;
       const y1 = startY + (endY - startY) * exponentialEase(1 / 3, delta);
       const y2 = startY + (endY - startY) * exponentialEase(2 / 3, delta);
@@ -105,9 +136,28 @@ function renderMonitorChart(samples = []) {
     }
     return path;
   };
-  const grid = [0, 25, 50, 75, 100].map(value => `<line class="chart-grid-line" x1="${left}" y1="${y(value)}" x2="${width - right}" y2="${y(value)}"></line><text class="chart-axis-label" x="4" y="${y(value) + 4}">${value}%</text>`).join('');
-  svg.innerHTML = `${grid}<path class="chart-line cpu" d="${exponentialPath('cpu')}"></path><path class="chart-line memory" d="${exponentialPath('memory')}"></path><path class="chart-line disk" d="${exponentialPath('disk')}"></path>`;
-  $('#monitorChartStatus').textContent = valid.length ? `${valid.length} 个采样点 · 最近 ${new Date(valid[valid.length - 1].time).toLocaleTimeString()}` : '等待采样';
+  charts.forEach(chart => {
+    const svg = $(`#${chart.id}`);
+    if (!svg) return;
+    const valid = samples.filter(sample => chart.series.some(series => Number.isFinite(sample[series.key])));
+    const values = chart.series.flatMap(series => samples.map(sample => sample[series.key])).filter(Number.isFinite);
+    const yMax = chart.max || niceMax(Math.max(...values, 0));
+    const y = value => top + (1 - Math.max(0, Math.min(yMax, Number.isFinite(value) ? value : 0)) / yMax) * plotHeight;
+    const gridValues = chart.max ? [0, 25, 50, 75, 100] : [0, yMax * .25, yMax * .5, yMax * .75, yMax];
+    const grid = gridValues.map(value => `<line class="chart-grid-line" x1="${left}" y1="${y(value).toFixed(1)}" x2="${width - right}" y2="${y(value).toFixed(1)}"></line><text class="chart-axis-label" x="4" y="${(y(value) + 4).toFixed(1)}">${escapeHtml(chart.axis(value))}</text>`).join('');
+    const paths = chart.series.map(series => `<path class="chart-line ${series.className}" d="${exponentialPath(series.key, y, yMax)}"></path>`).join('');
+    svg.innerHTML = `${grid}${paths}`;
+    const status = $(`#${chart.status}`);
+    if (status) status.textContent = valid.length ? `${valid.length} 个采样点 · 最近 ${new Date(valid[valid.length - 1].time).toLocaleTimeString()}` : '等待采样';
+  });
+}
+
+function formatNetworkRate(value) {
+  if (!Number.isFinite(value)) return '暂无';
+  const units = ['B/s', 'KB/s', 'MB/s', 'GB/s'];
+  let amount = Math.max(0, value); let unit = 0;
+  while (amount >= 1024 && unit < units.length - 1) { amount /= 1024; unit += 1; }
+  return `${amount >= 10 || unit === 0 ? amount.toFixed(0) : amount.toFixed(1)} ${units[unit]}`;
 }
 
 function monitorGaugePercent(type, value) {

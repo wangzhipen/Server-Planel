@@ -312,6 +312,13 @@ body {
 .chart-grid-line { stroke: var(--border); stroke-width: 1; stroke-dasharray: 3 4; }.chart-axis-label { fill: var(--text-secondary); font-size: 10px; }
 .chart-line { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }.chart-line.cpu { stroke: #f97316; }.chart-line.memory { stroke: #6366f1; }.chart-line.disk { stroke: #22c55e; }
 .monitor-chart-legend { display: flex; gap: 15px; margin-top: 4px; color: var(--text-secondary); font-size: 11px; }.monitor-chart-legend span { display: inline-flex; align-items: center; gap: 5px; }.chart-dot { width: 7px; height: 7px; display: inline-block; border-radius: 50%; }.chart-dot.cpu { background: #f97316; }.chart-dot.memory { background: #6366f1; }.chart-dot.disk { background: #22c55e; }
+.monitor-trend-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.monitor-trend-card { min-width: 0; padding: 14px 14px 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-input); }
+.monitor-trend-card .monitor-chart-heading { margin-bottom: 4px; }
+.monitor-trend-card .monitor-chart-heading strong { font-size: 13px; }
+.monitor-trend-chart { min-height: 165px; }
+.chart-line.network-rx { stroke: #0ea5e9; }.chart-line.network-tx { stroke: #14b8a6; }
+.chart-dot.network-rx { background: #0ea5e9; }.chart-dot.network-tx { background: #14b8a6; }
 
 /* ==================== Preview Modal ==================== */
 .preview-overlay {
@@ -400,6 +407,7 @@ body {
 @media (max-width: 760px) { .host-list-item, .host-list-meta { align-items: flex-start; flex-direction: column; }.host-list-item { gap: 10px; }.host-list-meta { width: 100%; gap: 8px; }.host-list-actions { width: 100%; }.host-list-actions .btn { flex: 1; }.monitor-host-select { max-width: 140px; } }
 @media (max-width: 640px) { .panel-heading { align-items: center; }.monitor-grid { grid-template-columns: 1fr 1fr; }.monitor-card { min-height: 96px; padding: 14px; }.log-filters { flex-direction: column; }.log-table { display: block; overflow-x: auto; }.tabs { overflow-x: auto; flex-wrap: nowrap; }.tab { flex: 0 0 auto; } }
 @media (max-width: 640px) { .software-toolbar { grid-template-columns: 1fr; }.software-grid { grid-template-columns: 1fr; }.software-platform { grid-template-columns: 1fr 1fr; }.software-actions { flex-direction: column; }.software-output { height: 220px; } }
+@media (max-width: 640px) { .monitor-trend-grid { grid-template-columns: 1fr; } }
 
 /* Secondary metrics use the same circular visual language; terminal panes stay symmetric after host-list navigation. */
 .monitor-card-gauge.load .metric-gauge-value { stroke: #f59e0b; }

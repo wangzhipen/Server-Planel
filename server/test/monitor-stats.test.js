@@ -11,7 +11,7 @@ test('monitor parser extracts chartable CPU, memory, disk and load samples', () 
     '__UPTIME__', 'up 3 days, 2 hours, 10 minutes',
     '__PROCESSES__', '127',
     '__LOAD__', '1.23 0.87 0.64 2/300 12345',
-    '__NETWORK__', 'eth0: 1000 0 0 0 0 0 0 0 2000 0 0 0 0 0 0 0',
+    '__NETWORK__', 'lo: 9000 0 0 0 0 0 0 0 9000 0 0 0 0 0 0 0', 'eth0: 1000 0 0 0 0 0 0 0 2000 0 0 0 0 0 0 0',
   ].join('\n');
   const stats = parseMonitorOutput(sample);
   assert.equal(stats.cpuPercent, '12.0');
@@ -21,6 +21,12 @@ test('monitor parser extracts chartable CPU, memory, disk and load samples', () 
   assert.equal(stats.load1, '1.23');
   assert.equal(stats.networkRxBytes, 1000);
   assert.equal(stats.networkTxBytes, 2000);
+});
+
+test('monitor parser omits network counters when no physical interface is available', () => {
+  const stats = parseMonitorOutput(['__NETWORK__', 'lo: 9000 0 0 0 0 0 0 0 9000 0 0 0 0 0 0 0'].join('\n'));
+  assert.equal(stats.networkRxBytes, null);
+  assert.equal(stats.networkTxBytes, null);
 });
 
 test('monitor parser accepts BusyBox top CPU labels', () => {

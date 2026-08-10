@@ -29,10 +29,14 @@ function parseMonitorOutput(output) {
   const memoryPercent = Number.isFinite(memoryTotal) && memoryTotal > 0 ? ((memoryUsed / memoryTotal) * 100).toFixed(1) : null;
   const diskMatch = (section(output, '__DISK__')[0] || '').match(/(\d+)%/);
   const load = (section(output, '__LOAD__')[0] || '').split(/\s+/);
-  let networkRxBytes = 0; let networkTxBytes = 0;
+  let networkRxBytes = 0; let networkTxBytes = 0; let networkSeen = false;
   section(output, '__NETWORK__').forEach(line => {
-    const fields = line.split(':')[1]?.trim().split(/\s+/).map(Number) || [];
-    if (fields.length >= 9) { networkRxBytes += fields[0] || 0; networkTxBytes += fields[8] || 0; }
+    const separator = line.indexOf(':');
+    if (separator < 0 || line.slice(0, separator).trim() === 'lo') return;
+    const fields = line.slice(separator + 1).trim().split(/\s+/).map(Number);
+    if (fields.length < 9 || !Number.isFinite(fields[0]) || !Number.isFinite(fields[8])) return;
+    networkSeen = true;
+    networkRxBytes += fields[0]; networkTxBytes += fields[8];
   });
   return {
     cpuPercent,
@@ -45,8 +49,8 @@ function parseMonitorOutput(output) {
     load1: load[0] || null,
     load5: load[1] || null,
     load15: load[2] || null,
-    networkRxBytes,
-    networkTxBytes,
+    networkRxBytes: networkSeen ? networkRxBytes : null,
+    networkTxBytes: networkSeen ? networkTxBytes : null,
   };
 }
 
