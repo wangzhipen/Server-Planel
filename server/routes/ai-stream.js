@@ -31,6 +31,12 @@ function providerOptions(provider, reasoning) {
   if (provider === 'glm') return { thinking: { type: 'enabled' } };
   return {};
 }
+function shouldTryNextEndpoint(statusCode, contentType, index, endpointCount) {
+  if (index + 1 >= endpointCount) return false;
+  if (statusCode === 404 || statusCode === 405) return true;
+  // Several gateway roots respond with their HTML console at 200 instead of an API error.
+  return (statusCode || 0) >= 200 && (statusCode || 0) < 300 && /text\/html/i.test(String(contentType || ''));
+}
 function extractProviderPart(payload) {
   const choice = payload.choices?.[0] || {}; const message = choice.message || choice.delta || {};
   const reasoning = message.reasoning_content || message.reasoning || payload.reasoning_content || payload.reasoning || '';
@@ -62,7 +68,7 @@ function streamResponse(endpoints, apiKey, payload, res, index = 0) {
   return new Promise((resolve, reject) => {
     const body = JSON.stringify(payload);
     const request = https.request(endpoints[index], { method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), Accept: 'text/event-stream' }, timeout: 70000 }, upstream => {
-      if (upstream.statusCode === 404 && index + 1 < endpoints.length) { upstream.resume(); streamResponse(endpoints, apiKey, payload, res, index + 1).then(resolve, reject); return; }
+      if (shouldTryNextEndpoint(upstream.statusCode, upstream.headers['content-type'], index, endpoints.length)) { upstream.resume(); streamResponse(endpoints, apiKey, payload, res, index + 1).then(resolve, reject); return; }
       if ((upstream.statusCode || 502) < 200 || (upstream.statusCode || 502) >= 300) {
         let raw = ''; upstream.setEncoding('utf8'); upstream.on('data', chunk => { raw += chunk; }); upstream.on('end', () => { try { const body = JSON.parse(raw); reject(new Error(body.error?.message || body.message || body.msg || `模型服务请求失败 (HTTP ${upstream.statusCode})`)); } catch { reject(new Error(`模型服务请求失败 (HTTP ${upstream.statusCode})：${raw.slice(0, 180).replace(/\s+/g, ' ') || '上游未返回详情'}`)); } }); return;
       }
@@ -91,4 +97,4 @@ module.exports = function createAiStreamRouter() {
     catch (error) { if (!res.headersSent) res.status(502).json({ success: false, message: error.message || '模型服务不可用' }); else res.end(); }
   };
 };
-module.exports._test = { endpointsFor, extractProviderPart, writeJsonAsStream };
+module.exports._test = { endpointsFor, extractProviderPart, shouldTryNextEndpoint, writeJsonAsStream };

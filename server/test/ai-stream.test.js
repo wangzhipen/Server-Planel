@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const createAiStreamRouter = require('../routes/ai-stream');
-const { endpointsFor, extractProviderPart, writeJsonAsStream } = createAiStreamRouter._test;
+const { endpointsFor, extractProviderPart, shouldTryNextEndpoint, writeJsonAsStream } = createAiStreamRouter._test;
 
 function responseCollector() {
   let output = '';
@@ -12,6 +12,12 @@ function responseCollector() {
 test('AI endpoint candidates include /v1 for a provider root URL', () => {
   assert.deepEqual(endpointsFor('https://api.example.com'), ['https://api.example.com/chat/completions', 'https://api.example.com/v1/chat/completions']);
   assert.deepEqual(endpointsFor('https://api.example.com/v1'), ['https://api.example.com/v1/chat/completions']);
+});
+
+test('AI stream falls back when a provider root returns an HTML console at HTTP 200', () => {
+  assert.equal(shouldTryNextEndpoint(200, 'text/html; charset=utf-8', 0, 2), true);
+  assert.equal(shouldTryNextEndpoint(200, 'application/json', 0, 2), false);
+  assert.equal(shouldTryNextEndpoint(200, 'text/html', 1, 2), false);
 });
 
 test('AI stream compatibility extracts OpenAI delta, message and text content', () => {
