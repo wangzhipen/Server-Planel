@@ -99,17 +99,22 @@ function monitorGaugePercent(type, value) {
 
 function parseUptimeDuration(value) {
   const text = String(value || '').toLowerCase();
-  const days = Number(text.match(/(\d+)\s+days?/)?.[1] || 0);
-  let hours = Number(text.match(/(\d+)\s+hours?/)?.[1] || 0);
-  let minutes = Number(text.match(/(\d+)\s+minutes?/)?.[1] || 0);
+  const weeksMatch = text.match(/(\d+)\s+weeks?/);
+  const daysMatch = text.match(/(\d+)\s+days?/);
+  const hoursMatch = text.match(/(\d+)\s+hours?/);
+  const minutesMatch = text.match(/(\d+)\s+minutes?/);
+  const days = Number(daysMatch?.[1] || 0) + Number(weeksMatch?.[1] || 0) * 7;
+  let hours = Number(hoursMatch?.[1] || 0);
+  let minutes = Number(minutesMatch?.[1] || 0);
   const clock = text.match(/\bup\s+(?:\d+\s+days?,?\s+)?(\d{1,2}):(\d{2})\b/);
   if (clock) { hours += Number(clock[1]); minutes += Number(clock[2]); }
-  return { days, hours, minutes };
+  return { days, hours, minutes, matched: Boolean(weeksMatch || daysMatch || hoursMatch || minutesMatch || clock) };
 }
 
 function formatUptimeZh(value) {
   if (!value || value === '-') return '未知';
-  const { days, hours, minutes } = parseUptimeDuration(value);
+  const { days, hours, minutes, matched } = parseUptimeDuration(value);
+  if (!matched) return '未知';
   const parts = [];
   if (days) parts.push(`${days}天`);
   if (hours) parts.push(`${hours}小时`);
