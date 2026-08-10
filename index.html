@@ -157,6 +157,11 @@
             <h2>📦 软件下载</h2>
             <p class="panel-subtitle">识别 Linux 环境、解析二进制依赖，并实时输出一键安装过程</p>
           </div>
+          <div class="software-top-actions">
+            <button class="btn btn-secondary btn-sm" id="btnSoftwarePreflight" disabled>🔍 环境预检</button>
+            <button class="btn btn-primary btn-sm" id="btnSoftwareInstall" disabled>🚀 一键安装</button>
+            <button class="btn btn-danger btn-sm" id="btnSoftwareRemove" disabled>🗑️ 一键删除</button>
+          </div>
           <span class="software-connection-status" id="softwareConnectionStatus">请先测试 SSH 连接</span>
         </div>
         <div class="software-toolbar">
@@ -166,9 +171,10 @@
         <div class="software-grid" id="softwareCatalog">
           <div class="software-loading"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div>
         </div>
+        <div class="software-pagination" id="softwarePagination" hidden></div>
       </div>
 
-      <div class="card software-install-card" id="softwareInstallCard">
+      <div class="card software-install-card" id="softwareInstallCard" hidden>
         <div class="panel-heading">
           <div>
             <h2 id="softwareSelectedTitle">选择一个软件</h2>
@@ -187,11 +193,6 @@
           </div>
         </div>
         <p class="software-directory-hint">目录不存在时自动创建；二进制由目标服务器的包管理器安装，选择目录保存安装包缓存、安装记录与运行日志。</p>
-        <div class="software-actions">
-          <button class="btn btn-secondary" id="btnSoftwarePreflight" disabled>🔍 环境预检</button>
-          <button class="btn btn-primary" id="btnSoftwareInstall" disabled>🚀 一键安装</button>
-          <button class="btn btn-danger" id="btnSoftwareRemove" disabled>🗑️ 一键删除</button>
-        </div>
         <div class="software-platform" id="softwarePlatform" hidden></div>
         <div class="software-progress" id="softwareProgress" hidden>
           <div class="software-progress-header"><strong id="softwareProgressTitle">准备安装</strong><span id="softwareProgressState">等待</span></div>

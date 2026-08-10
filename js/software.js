@@ -10,6 +10,10 @@ const softwareState = {
   compatibilityId: '',
   compatibilityRequest: 0,
   compatibilityLoading: false,
+  page: 1,
+  pageSize: 6,
+  totalPages: 1,
+  detailsOpen: false,
 };
 
 function softwareVersionLabel(version) {
@@ -40,7 +44,11 @@ function renderSoftwareCatalog() {
     const text = `${item.name} ${item.id} ${item.description} ${item.category}`.toLowerCase();
     return (!keyword || text.includes(keyword)) && (!category || item.category === category);
   });
-  $('#softwareCatalog').innerHTML = visible.length ? visible.map(item => `
+  softwareState.totalPages = Math.max(1, Math.ceil(visible.length / softwareState.pageSize));
+  softwareState.page = Math.min(softwareState.page, softwareState.totalPages);
+  const start = (softwareState.page - 1) * softwareState.pageSize;
+  const pageItems = visible.slice(start, start + softwareState.pageSize);
+  $('#softwareCatalog').innerHTML = pageItems.length ? pageItems.map(item => `
     <button class="software-card${item.id === softwareState.selectedId ? ' selected' : ''}" data-software-id="${escapeHtml(item.id)}" type="button" aria-pressed="${item.id === softwareState.selectedId}">
       <span class="software-icon">${item.icon}</span>
       <span class="software-card-content">
@@ -50,6 +58,25 @@ function renderSoftwareCatalog() {
       </span>
     </button>`).join('') : '<p class="empty-hint">没有匹配的软件</p>';
   $$('.software-card').forEach(card => card.addEventListener('click', () => selectSoftware(card.dataset.softwareId)));
+  renderSoftwarePagination(visible.length);
+}
+
+function renderSoftwarePagination(total) {
+  const container = $('#softwarePagination');
+  if (!container) return;
+  container.hidden = total <= softwareState.pageSize;
+  if (container.hidden) { container.innerHTML = ''; return; }
+  container.innerHTML = `<button class="btn btn-secondary btn-sm" id="btnSoftwarePrev" ${softwareState.page <= 1 ? 'disabled' : ''}>上一页</button><span>第 ${softwareState.page} / ${softwareState.totalPages} 页 · 共 ${total} 个软件</span><button class="btn btn-secondary btn-sm" id="btnSoftwareNext" ${softwareState.page >= softwareState.totalPages ? 'disabled' : ''}>下一页</button>`;
+  $('#btnSoftwarePrev').addEventListener('click', () => { softwareState.page -= 1; renderSoftwareCatalog(); });
+  $('#btnSoftwareNext').addEventListener('click', () => { softwareState.page += 1; renderSoftwareCatalog(); });
+}
+
+function showSoftwareDetails() {
+  const card = $('#softwareInstallCard');
+  if (!card || softwareState.detailsOpen) return;
+  softwareState.detailsOpen = true;
+  card.hidden = false;
+  $('#panel-software').classList.add('software-details-open');
 }
 
 function selectSoftware(id) {
@@ -281,13 +308,13 @@ function confirmSoftwareRemove() {
 }
 
 function initSoftwareManager() {
-  $('#softwareSearch').addEventListener('input', debounce(renderSoftwareCatalog, 150));
-  $('#softwareCategory').addEventListener('change', renderSoftwareCatalog);
+  $('#softwareSearch').addEventListener('input', debounce(() => { softwareState.page = 1; renderSoftwareCatalog(); }, 150));
+  $('#softwareCategory').addEventListener('change', () => { softwareState.page = 1; renderSoftwareCatalog(); });
   $('#softwareVersion').addEventListener('change', () => { $('#softwarePlatform').hidden = true; });
   $('#softwareTargetDir').addEventListener('input', () => { $('#softwarePlatform').hidden = true; });
-  $('#btnSoftwarePreflight').addEventListener('click', preflightSoftwareInstall);
-  $('#btnSoftwareInstall').addEventListener('click', startSoftwareInstall);
-  $('#btnSoftwareRemove').addEventListener('click', confirmSoftwareRemove);
+  $('#btnSoftwarePreflight').addEventListener('click', () => { showSoftwareDetails(); preflightSoftwareInstall(); });
+  $('#btnSoftwareInstall').addEventListener('click', () => { showSoftwareDetails(); startSoftwareInstall(); });
+  $('#btnSoftwareRemove').addEventListener('click', () => { showSoftwareDetails(); confirmSoftwareRemove(); });
   EventBus.on('connection:changed', () => {
     softwareState.compatibilityId = '';
     softwareState.compatibilityRequest += 1;
