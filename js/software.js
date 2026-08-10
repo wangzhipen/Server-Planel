@@ -131,6 +131,12 @@ function getSoftwareOperationPayload(operation = 'install') {
 function getSoftwareInstallPayload() { return getSoftwareOperationPayload('install'); }
 function getSoftwareRemovePayload() { return getSoftwareOperationPayload('uninstall'); }
 
+function getCurrentSoftwareHostName() {
+  const current = AppState.sshConfig || {};
+  const saved = HostStore.list().find(host => host.id === AppState.activeHostId || (host.host === current.host && Number(host.port) === Number(current.port || 22) && host.username === current.username));
+  return saved?.name || $('#sshHostName')?.value.trim() || '当前主机';
+}
+
 function updateSoftwareAvailability() {
   const ready = isCurrentSSHConnectionVerified() && Boolean(softwareState.selectedId) && !softwareState.installing;
   const selectedVersion = $('#softwareVersion').selectedOptions[0];
@@ -142,7 +148,7 @@ function updateSoftwareAvailability() {
   status.classList.toggle('connected', isCurrentSSHConnectionVerified());
   status.textContent = softwareState.compatibilityLoading
     ? '正在检测目标服务器仓库…'
-    : isCurrentSSHConnectionVerified() ? `已连接 ${AppState.sshConfig.host}` : '请先测试 SSH 连接';
+    : isCurrentSSHConnectionVerified() ? `已连接 ${getCurrentSoftwareHostName()}` : '请先测试 SSH 连接';
 }
 
 function renderSoftwarePlatform(platform, plan) {
