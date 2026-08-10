@@ -207,7 +207,7 @@ function openSessionTerminal(session) {
   $('#terminalContainer').appendChild(pane);
   TerminalTabs.render();
   session.term = new Terminal({ cursorBlink: true, fontSize: 14, fontFamily: "'Fira Code', 'Cascadia Code', 'JetBrains Mono', monospace", theme: { background: '#1a1b26', foreground: '#a9b1d6', cursor: '#c0caf5', selectionBackground: '#33467c' }, scrollback: 5000 });
-  session.fitAddon = new FitAddon.FitAddon(); session.term.loadAddon(session.fitAddon); session.term.open(pane); session.fitAddon.fit();
+  session.fitAddon = new FitAddon.FitAddon(); session.term.loadAddon(session.fitAddon); session.term.open(pane); requestAnimationFrame(() => session.fitAddon.fit());
   session.term.onData(data => { if (session.ws?.readyState === WebSocket.OPEN) session.ws.send(JSON.stringify({ type: 'input', data })); });
   session.term.onResize(({ cols, rows }) => { if (session.ws?.readyState === WebSocket.OPEN) session.ws.send(JSON.stringify({ type: 'resize', cols, rows })); });
   return pane;

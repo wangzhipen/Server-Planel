@@ -385,3 +385,15 @@ body {
 @media (max-width: 760px) { .host-list-item, .host-list-meta { align-items: flex-start; flex-direction: column; }.host-list-item { gap: 10px; }.host-list-meta { width: 100%; gap: 8px; }.host-list-actions { width: 100%; }.host-list-actions .btn { flex: 1; }.monitor-host-select { max-width: 140px; } }
 @media (max-width: 640px) { .panel-heading { align-items: center; }.monitor-grid { grid-template-columns: 1fr 1fr; }.monitor-card { min-height: 96px; padding: 14px; }.log-filters { flex-direction: column; }.log-table { display: block; overflow-x: auto; }.tabs { overflow-x: auto; flex-wrap: nowrap; }.tab { flex: 0 0 auto; } }
 @media (max-width: 640px) { .software-toolbar { grid-template-columns: 1fr; }.software-grid { grid-template-columns: 1fr; }.software-platform { grid-template-columns: 1fr 1fr; }.software-actions { flex-direction: column; }.software-output { height: 220px; } }
+
+/* Secondary metrics use the same circular visual language; terminal panes stay symmetric after host-list navigation. */
+.monitor-card-gauge.load .metric-gauge-value { stroke: #f59e0b; }
+.monitor-card-gauge.uptime .metric-gauge-value { stroke: #a855f7; }
+.monitor-card-gauge.processes .metric-gauge-value { stroke: #14b8a6; }
+.metric-gauge strong { max-width: 92px; text-align: center; overflow-wrap: anywhere; }
+.monitor-card-gauge.load .metric-gauge strong, .monitor-card-gauge.processes .metric-gauge strong { font-size: 18px; }
+.monitor-card-gauge.uptime .metric-gauge strong { font-size: 11px; line-height: 1.25; }
+.terminal-container { width: 100%; min-width: 0; overflow: hidden; }
+.terminal-session-pane { width: 100%; height: 100%; min-width: 0; overflow: hidden; }
+.terminal-session-pane .xterm { width: 100%; height: 100%; }
+.terminal-session-pane .xterm-viewport { width: 100% !important; overflow-y: auto !important; }

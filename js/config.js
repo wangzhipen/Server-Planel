@@ -13,7 +13,7 @@ const CONFIG = {
 };
 
 const APP_CONFIG = {
-  version: '2.3.7',
+  version: '2.3.8',
   auth: { tokenExpiry: 2 * 60 * 60 * 1000, storageKey: 'panel_auth_token' },
   debug: { showErrorToast: true },
   // ========== OSS 配置 ==========

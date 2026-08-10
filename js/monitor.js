@@ -85,18 +85,32 @@ function renderMonitorChart(samples = []) {
   $('#monitorChartStatus').textContent = valid.length ? `${valid.length} 个采样点 · 最近 ${new Date(valid[valid.length - 1].time).toLocaleTimeString()}` : '等待采样';
 }
 
+function monitorGaugePercent(type, value) {
+  const numeric = Number(value);
+  if (type === 'cpu' || type === 'memory' || type === 'disk') return Number.isFinite(numeric) ? Math.max(0, Math.min(100, numeric)) : 0;
+  if (type === 'load') return Number.isFinite(numeric) ? Math.max(0, Math.min(100, numeric * 25)) : 0;
+  if (type === 'processes') return Number.isFinite(numeric) ? Math.max(0, Math.min(100, (numeric / 300) * 100)) : 0;
+  if (type === 'uptime') {
+    const text = String(value || '');
+    const days = Number(text.match(/(\d+)\s+days?/)?.[1] || 0);
+    const hours = Number(text.match(/(\d+)\s+hours?/)?.[1] || 0);
+    const minutes = Number(text.match(/(\d+)\s+minutes?/)?.[1] || 0);
+    return ((days * 1440 + hours * 60 + minutes) % 1440) / 14.4;
+  }
+  return 0;
+}
+
 function renderMonitorCards(data) {
   const cards = [
     ['CPU 使用率', data.cpuPercent, '%', 'cpu'], ['内存使用率', data.memoryPercent, '%', 'memory'], ['磁盘使用率', data.diskPercent, '%', 'disk'],
-    ['系统负载', data.load1, '', 'text'], ['运行时间', data.uptime, '', 'text'], ['进程数', data.processes, '', 'text'],
+    ['系统负载', data.load1, '', 'load'], ['运行时间', data.uptime, '', 'uptime'], ['进程数', data.processes, '', 'processes'],
   ];
+  const circumference = 2 * Math.PI * 34;
   $('#monitorGrid').innerHTML = cards.map(([label, value, unit, type]) => {
-    const numeric = Number(value);
-    const percent = Number.isFinite(numeric) && unit === '%' ? Math.max(0, Math.min(100, numeric)) : 0;
-    if (type === 'text') return `<div class="monitor-card monitor-card-text"><span>${escapeHtml(label)}</span><strong>${escapeHtml(String(value ?? '-'))}${unit}</strong></div>`;
-    const circumference = 2 * Math.PI * 34;
+    const percent = monitorGaugePercent(type, value);
     const offset = circumference * (1 - percent / 100);
-    return `<div class="monitor-card monitor-card-gauge ${type}"><div class="monitor-card-gauge-head"><span>${escapeHtml(label)}</span><b class="metric-trend" data-trend="${type}">实时</b></div><div class="metric-gauge"><svg viewBox="0 0 80 80" aria-hidden="true"><circle class="metric-gauge-track" cx="40" cy="40" r="34"></circle><circle class="metric-gauge-value" cx="40" cy="40" r="34" stroke-dasharray="${circumference.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}"></circle></svg><strong>${escapeHtml(String(value ?? '-'))}${unit}</strong></div></div>`;
+    const badge = type === 'uptime' ? '累计' : type === 'processes' ? '数量' : '实时';
+    return `<div class="monitor-card monitor-card-gauge ${type}"><div class="monitor-card-gauge-head"><span>${escapeHtml(label)}</span><b class="metric-trend ${type === 'load' || type === 'processes' ? 'flat' : ''}" data-trend="${type}">${badge}</b></div><div class="metric-gauge"><svg viewBox="0 0 80 80" aria-hidden="true"><circle class="metric-gauge-track" cx="40" cy="40" r="34"></circle><circle class="metric-gauge-value" cx="40" cy="40" r="34" stroke-dasharray="${circumference.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}"></circle></svg><strong>${escapeHtml(String(value ?? '-'))}${unit}</strong></div></div>`;
   }).join('');
 }
 

@@ -110,7 +110,7 @@ async function testAllSavedHosts() {
 }
 
 async function openSavedHostShell(id) {
-  try { const cfg = await testSavedHost(id, { silent: true }); switchTab('terminal'); connectShell(cfg); } catch { /* 状态已由测试卡片显示 */ }
+  try { const cfg = await testSavedHost(id, { silent: true }); switchTab('terminal'); requestAnimationFrame(() => connectShell(cfg)); } catch { /* 状态已由测试卡片显示 */ }
 }
 
 async function openSavedHostMonitor(id) {

@@ -8,7 +8,7 @@ function switchTab(tabName) {
   EventBus.emit('tab:changed', tabName);
 
   if (tabName === 'files') loadFileList();
-  if (tabName === 'terminal') TerminalTabs.active()?.fitAddon?.fit();
+  if (tabName === 'terminal') requestAnimationFrame(() => TerminalTabs.active()?.fitAddon?.fit());
   if (tabName === 'software') loadSoftwareCatalog();
 }
 
