@@ -350,14 +350,13 @@ wss.on('connection', (ws, request) => {
 
         sshConn.on('ready', () => {
           writeAuditEntry(request.socket.remoteAddress, 'WS /terminal', `${targetUser}@${targetHost}:${targetPort}`, 'success');
-          ws.send(JSON.stringify({ type: 'connected', message: 'SSH 已连接' }));
-
           sshConn.shell({ term: 'xterm-256color', cols: 120, rows: 30 }, (err, stream) => {
             if (err) {
               ws.send(JSON.stringify({ type: 'error', message: err.message }));
               return;
             }
             sshStream = stream;
+            if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'connected', message: 'SSH 已连接' }));
 
             stream.on('data', (chunk) => {
               if (ws.readyState === 1) {
