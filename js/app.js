@@ -92,6 +92,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initLogger();
   initFileManager();
   initTerminalQuickCommands();
+  initTerminalActions();
   initSoftwareManager();
   initHotkeys();
   validateConfig();
@@ -115,7 +116,7 @@ function saveSettings() {
   localStorage.setItem('panel_settings', JSON.stringify(settings));
   APP_CONFIG.ui.toastDuration = settings.toastDuration;
   APP_CONFIG.monitor.refreshInterval = settings.monitorInterval;
-  if (term) term.options.fontSize = settings.terminalFontSize;
+  TerminalTabs.sessions.forEach(session => { if (session.term) { session.term.options.fontSize = settings.terminalFontSize; session.fitAddon?.fit(); } });
   $('#uploadDir').value = settings.defaultDir;
   if (typeof updateUploadLocationHint === 'function') updateUploadLocationHint();
   showToast('设置已保存', 'success');

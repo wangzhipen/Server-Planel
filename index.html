@@ -135,12 +135,17 @@
     <section class="panel" id="panel-terminal">
       <div class="card terminal-card">
         <div class="terminal-header">
-          <h2>💻 Web Shell</h2>
+          <div class="terminal-title"><h2>💻 Web Shell</h2><span class="terminal-status" id="terminalStatus">未连接</span></div>
           <div class="terminal-actions">
             <button class="btn btn-sm btn-primary" id="btnConnectShell">＋ 新建会话</button>
             <button class="btn btn-sm btn-danger" id="btnDisconnectShell" disabled>⏹ 断开</button>
+            <button class="btn btn-sm btn-secondary" id="btnClearTerminal" disabled title="清空当前终端输出">⌫ 清屏</button>
+            <button class="btn btn-sm btn-secondary" id="btnCopyTerminal" disabled title="复制当前选中的终端内容">▣ 复制</button>
+            <button class="btn btn-sm btn-secondary" id="btnReconnectShell" disabled title="重新连接当前会话">↻ 重连</button>
+            <button class="btn btn-sm btn-secondary" id="btnFullscreenTerminal" title="切换终端全屏">⛶ 全屏</button>
           </div>
         </div>
+        <div class="terminal-context" id="terminalContext">选择一个会话开始使用</div>
         <div class="terminal-quick-commands" id="terminalQuickCommands"></div>
         <div class="terminal-tabs" id="terminalTabs"></div>
         <div class="terminal-container" id="terminalContainer">

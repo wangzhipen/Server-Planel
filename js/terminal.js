@@ -198,18 +198,32 @@ function updateTerminalButtons() {
   const connected = Boolean(session?.ws && session.ws.readyState === WebSocket.OPEN);
   $('#btnConnectShell').disabled = TerminalTabs.sessions.length >= APP_CONFIG.terminal.maxSessions;
   $('#btnDisconnectShell').disabled = !session;
+  $('#btnClearTerminal').disabled = !session;
+  $('#btnCopyTerminal').disabled = !session?.term?.hasSelection();
+  $('#btnReconnectShell').disabled = !session || session.status === 'connecting' || session.status === 'reconnecting';
   $('#terminalPlaceholder').style.display = session ? 'none' : 'flex';
+  const status = $('#terminalStatus');
+  const context = $('#terminalContext');
+  if (status) { status.className = `terminal-status ${session?.status || ''}`; status.textContent = session?.status === 'connected' ? '已连接' : session?.status === 'reconnecting' ? `重连中 (${session.reconnectAttempts}/5)` : session?.status === 'error' ? '连接失败' : session ? '连接中' : '未连接'; }
+  if (context) context.textContent = session ? `${session.cfg.username}@${session.cfg.host}:${session.cfg.port || 22} · ${connected ? '交互已就绪' : '等待连接'}` : '选择一个会话开始使用';
+  TerminalTabs.render();
 }
+
+function clearActiveTerminal() { const session = TerminalTabs.active(); if (session?.term) { session.term.clear(); session.term.focus(); } }
+async function copyActiveTerminal() { const session = TerminalTabs.active(); if (!session?.term?.hasSelection()) return showToast('请先选择终端输出', 'info'); try { await navigator.clipboard.writeText(session.term.getSelection()); session.term.clearSelection(); showToast('终端内容已复制', 'success'); } catch { showToast('复制失败，请检查浏览器权限', 'error'); } }
+function reconnectActiveTerminal() { const session = TerminalTabs.active(); if (!session) return; session.manual = true; session.failed = false; session.status = 'reconnecting'; if (session.reconnectTimer) clearTimeout(session.reconnectTimer); if (session.heartbeat) clearInterval(session.heartbeat); if (session.ws) { session.ws.onclose = null; session.ws.close(); session.ws = null; } session.reconnectAttempts = 0; session.manual = false; session.term?.writeln('\r\n\x1b[33m↻ 正在重新连接...\x1b[0m\r\n'); updateTerminalButtons(); connectSession(session); }
+function toggleTerminalFullscreen() { const card = document.querySelector('.terminal-card'); if (!card) return; if (document.fullscreenElement) document.exitFullscreen?.(); else card.requestFullscreen?.(); }
 
 function openSessionTerminal(session) {
   const pane = document.createElement('div');
   pane.className = 'terminal-session-pane'; pane.dataset.terminalPane = session.id;
   $('#terminalContainer').appendChild(pane);
   TerminalTabs.render();
-  session.term = new Terminal({ cursorBlink: true, fontSize: 14, fontFamily: "'Fira Code', 'Cascadia Code', 'JetBrains Mono', monospace", theme: { background: '#1a1b26', foreground: '#a9b1d6', cursor: '#c0caf5', selectionBackground: '#33467c' }, scrollback: 5000 });
+  session.term = new Terminal({ cursorBlink: true, fontSize: Number($('#settingTerminalFont')?.value) || 14, fontFamily: "'Fira Code', 'Cascadia Code', 'JetBrains Mono', monospace", theme: { background: '#1a1b26', foreground: '#a9b1d6', cursor: '#c0caf5', selectionBackground: '#33467c' }, scrollback: 5000 });
   session.fitAddon = new FitAddon.FitAddon(); session.term.loadAddon(session.fitAddon); session.term.open(pane); requestAnimationFrame(() => session.fitAddon.fit());
   session.term.onData(data => { if (session.ws?.readyState === WebSocket.OPEN) session.ws.send(JSON.stringify({ type: 'input', data })); });
   session.term.onResize(({ cols, rows }) => { if (session.ws?.readyState === WebSocket.OPEN) session.ws.send(JSON.stringify({ type: 'resize', cols, rows })); });
+  session.term.onSelectionChange(updateTerminalButtons);
   return pane;
 }
 
@@ -248,4 +262,24 @@ function initTerminalQuickCommands() {
     session.ws.send(JSON.stringify({ type: 'input', data: `${button.dataset.command}\r` }));
     session.term.focus();
   }));
+}
+
+function initTerminalActions() {
+  $('#btnClearTerminal').addEventListener('click', clearActiveTerminal);
+  $('#btnCopyTerminal').addEventListener('click', copyActiveTerminal);
+  $('#btnReconnectShell').addEventListener('click', reconnectActiveTerminal);
+  $('#btnFullscreenTerminal').addEventListener('click', toggleTerminalFullscreen);
+  document.addEventListener('selectionchange', updateTerminalButtons);
+}
+
+// The multi-session lifecycle is centralized here so all terminal actions share the same status model.
+async function connectSession(session) {
+  session.status = session.reconnectAttempts ? 'reconnecting' : 'connecting'; session.failed = false; updateTerminalButtons();
+  let ticket;
+  try { ticket = (await http.post('/api/ws-ticket', {})).ticket; } catch (error) { session.status = 'error'; session.failed = true; session.manual = true; showToast(error.message, 'error'); TerminalTabs.close(session.id); return; }
+  session.ws = new WebSocket(getWsUrl(ticket));
+  session.ws.onopen = () => session.ws.send(JSON.stringify({ type: 'init', ...session.cfg }));
+  session.ws.onmessage = event => { try { const message = JSON.parse(event.data); if (message.type === 'output') session.term.write(message.data); if (message.type === 'pong') session.lastPong = Date.now(); if (message.type === 'connected') { session.status = 'connected'; session.reconnectAttempts = 0; session.term.writeln(`\x1b[32m✅ ${message.message}\x1b[0m\r\n`); startSessionHeartbeat(session); updateTerminalButtons(); } if (message.type === 'error') { session.status = 'error'; session.term.writeln(`\r\n\x1b[31m❌ ${message.message}\x1b[0m\r\n`); showToast(message.message, 'error'); updateTerminalButtons(); } if (message.type === 'closed') { session.status = 'error'; session.term.writeln(`\r\n\x1b[33m⚠ ${message.message || '连接已关闭'}\x1b[0m\r\n`); updateTerminalButtons(); } } catch { session.term.write(event.data); } };
+  session.ws.onerror = () => { session.status = 'error'; session.failed = true; session.manual = true; session.term.writeln('\r\n\x1b[31m❌ WebSocket 连接失败，会话已释放\x1b[0m\r\n'); showToast('SSH 连接失败，会话已释放', 'error'); updateTerminalButtons(); setTimeout(() => { if (TerminalTabs.sessions.includes(session)) TerminalTabs.close(session.id); }, 250); };
+  session.ws.onclose = () => { if (session.heartbeat) { clearInterval(session.heartbeat); session.heartbeat = null; } if (!session.failed) { session.status = 'reconnecting'; updateTerminalButtons(); scheduleSessionReconnect(session); } };
 }
