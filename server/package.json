@@ -1,6 +1,6 @@
 {
   "name": "server-panel",
-  "version": "2.3.9",
+  "version": "2.4.0",
   "description": "服务器管理面板 - 连接测试/文件上传/OSS/WebShell",
   "scripts": {
     "start": "node server.js",

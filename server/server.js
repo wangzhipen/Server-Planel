@@ -78,7 +78,7 @@ app.get('/api/health', (req, res) => {
     status: 'ok',
     time: new Date().toISOString(),
     uptime: process.uptime(),
-    version: '2.3.9',
+    version: '2.4.0',
   });
 });
 
@@ -204,7 +204,8 @@ app.get('/api/sts-token', (req, res) => {
 });
 
 app.get('/api/logs', (req, res) => {
-  res.json({ success: true, logs: readLogs(req.query.type, req.query.result, req.query.limit) });
+  const pageSize = req.query.pageSize || req.query.limit || 20;
+  res.json({ success: true, ...readLogs(req.query.type, req.query.result, req.query.page, pageSize) });
 });
 
 app.post('/api/server-stats', monitorRateLimit, monitorConcurrencyLimit, (req, res) => {
