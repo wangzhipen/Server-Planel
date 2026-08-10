@@ -91,13 +91,30 @@ function monitorGaugePercent(type, value) {
   if (type === 'load') return Number.isFinite(numeric) ? Math.max(0, Math.min(100, numeric * 25)) : 0;
   if (type === 'processes') return Number.isFinite(numeric) ? Math.max(0, Math.min(100, (numeric / 300) * 100)) : 0;
   if (type === 'uptime') {
-    const text = String(value || '');
-    const days = Number(text.match(/(\d+)\s+days?/)?.[1] || 0);
-    const hours = Number(text.match(/(\d+)\s+hours?/)?.[1] || 0);
-    const minutes = Number(text.match(/(\d+)\s+minutes?/)?.[1] || 0);
+    const { days, hours, minutes } = parseUptimeDuration(value);
     return ((days * 1440 + hours * 60 + minutes) % 1440) / 14.4;
   }
   return 0;
+}
+
+function parseUptimeDuration(value) {
+  const text = String(value || '').toLowerCase();
+  const days = Number(text.match(/(\d+)\s+days?/)?.[1] || 0);
+  let hours = Number(text.match(/(\d+)\s+hours?/)?.[1] || 0);
+  let minutes = Number(text.match(/(\d+)\s+minutes?/)?.[1] || 0);
+  const clock = text.match(/\bup\s+(?:\d+\s+days?,?\s+)?(\d{1,2}):(\d{2})\b/);
+  if (clock) { hours += Number(clock[1]); minutes += Number(clock[2]); }
+  return { days, hours, minutes };
+}
+
+function formatUptimeZh(value) {
+  if (!value || value === '-') return '未知';
+  const { days, hours, minutes } = parseUptimeDuration(value);
+  const parts = [];
+  if (days) parts.push(`${days}天`);
+  if (hours) parts.push(`${hours}小时`);
+  if (minutes || !parts.length) parts.push(`${minutes}分钟`);
+  return parts.join('');
 }
 
 function renderMonitorCards(data) {
@@ -110,7 +127,8 @@ function renderMonitorCards(data) {
     const percent = monitorGaugePercent(type, value);
     const offset = circumference * (1 - percent / 100);
     const badge = type === 'uptime' ? '累计' : type === 'processes' ? '数量' : '实时';
-    return `<div class="monitor-card monitor-card-gauge ${type}"><div class="monitor-card-gauge-head"><span>${escapeHtml(label)}</span><b class="metric-trend ${type === 'load' || type === 'processes' ? 'flat' : ''}" data-trend="${type}">${badge}</b></div><div class="metric-gauge"><svg viewBox="0 0 80 80" aria-hidden="true"><circle class="metric-gauge-track" cx="40" cy="40" r="34"></circle><circle class="metric-gauge-value" cx="40" cy="40" r="34" stroke-dasharray="${circumference.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}"></circle></svg><strong>${escapeHtml(String(value ?? '-'))}${unit}</strong></div></div>`;
+    const displayValue = type === 'uptime' ? formatUptimeZh(value) : `${String(value ?? '-')}${unit}`;
+    return `<div class="monitor-card monitor-card-gauge ${type}"><div class="monitor-card-gauge-head"><span>${escapeHtml(label)}</span><b class="metric-trend ${type === 'load' || type === 'processes' ? 'flat' : ''}" data-trend="${type}">${badge}</b></div><div class="metric-gauge"><svg viewBox="0 0 80 80" aria-hidden="true"><circle class="metric-gauge-track" cx="40" cy="40" r="34"></circle><circle class="metric-gauge-value" cx="40" cy="40" r="34" stroke-dasharray="${circumference.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}"></circle></svg><strong>${escapeHtml(displayValue)}</strong></div></div>`;
   }).join('');
 }
 
