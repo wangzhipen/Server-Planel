@@ -61,9 +61,10 @@ function attachSoftwareInstaller({ consumeWsTicket, writeAuditEntry }) {
         requestData = preflight.request;
         const { plan } = preflight;
         send({ type: 'plan', plan: { ...plan, script: undefined } });
-        currentStage = 'installing';
-        send({ type: 'status', stage: 'installing', message: `开始安装 ${requestData.softwareId} ${requestData.version}` });
-        writeAuditEntry(request.socket.remoteAddress, 'WS /software-install', `${requestData.softwareId}@${requestData.version}`, 'started');
+        const operation = message.operation === 'uninstall' ? 'uninstall' : 'install';
+        currentStage = operation === 'uninstall' ? 'uninstalling' : 'installing';
+        send({ type: 'status', stage: currentStage, message: operation === 'uninstall' ? `开始卸载 ${requestData.softwareId} ${requestData.version}` : `开始安装 ${requestData.softwareId} ${requestData.version}` });
+        writeAuditEntry(request.socket.remoteAddress, 'WS /software-install', `${operation}:${requestData.softwareId}@${requestData.version}`, 'started');
 
         const install = await runSshCommand(message, plan.script, {
           timeoutMs: 45 * 60 * 1000,
@@ -72,11 +73,11 @@ function attachSoftwareInstaller({ consumeWsTicket, writeAuditEntry }) {
           onStdout: data => send({ type: 'output', stream: 'stdout', data }),
           onStderr: data => send({ type: 'output', stream: 'stderr', data }),
         });
-        if (install.code !== 0) throw stageError(new Error(`安装命令退出，状态码 ${install.code}`), 'installing', install.code);
-        writeAuditEntry(request.socket.remoteAddress, 'WS /software-install', `${requestData.softwareId}@${requestData.version}`, 'success');
-        send({ type: 'complete', success: true, message: '安装与版本验证完成', plan: { ...plan, script: undefined } });
+        if (install.code !== 0) throw stageError(new Error(`${operation === 'uninstall' ? '卸载' : '安装'}命令退出，状态码 ${install.code}`), currentStage, install.code);
+        writeAuditEntry(request.socket.remoteAddress, 'WS /software-install', `${operation}:${requestData.softwareId}@${requestData.version}`, 'success');
+        send({ type: 'complete', success: true, message: operation === 'uninstall' ? '软件卸载与服务清理完成' : '安装与版本验证完成', plan: { ...plan, script: undefined } });
       } catch (error) {
-        const target = requestData ? `${requestData.softwareId}@${requestData.version}` : 'invalid-request';
+        const target = requestData ? `${message.operation === 'uninstall' ? 'uninstall:' : ''}${requestData.softwareId}@${requestData.version}` : 'invalid-request';
         writeAuditEntry(request.socket.remoteAddress, 'WS /software-install', target, 'failed');
         send({ type: 'error', message: error.message, stage: error.stage || currentStage, exitCode: error.exitCode ?? null });
       } finally {

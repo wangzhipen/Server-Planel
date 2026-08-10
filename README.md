@@ -1,6 +1,6 @@
 # 服务器管理面板
 
-原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `2.3.4`，包含 JWT 鉴权、审计日志、限流、分片续传、文件管理、主机列表、多主机 WebShell、圆环/指数监控图表和 Linux 软件一键安装。
+原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `2.3.5`，包含 JWT 鉴权、审计日志、限流、分片续传、文件管理、主机列表、多主机 WebShell、圆环/指数监控图表和 Linux 软件一键安装/删除。
 
 ## 启动
 
@@ -39,6 +39,7 @@ npm start
 - 软件下载：提供 PHP、OpenJDK、Python、Node.js、Nginx、Tomcat、MySQL、PostgreSQL、MongoDB、Redis、Memcached、RabbitMQ、Kafka、ZooKeeper、Elasticsearch 和 Docker 的版本目录
 - 软件下载：支持发行版推荐版以及常见新旧版本；优先查询目标服务器仓库并锁定二进制包，仓库索引缺失时回退到发行版官方镜像的最新二进制包，并在安装计划中明确提示
 - 软件下载：可指定 Linux 绝对工作目录，目录不存在时自动创建，安装过程通过鉴权 WebSocket 实时输出
+- 软件下载：已安装组件可点击“一键删除”，先停止服务再由发行版包管理器卸载二进制包，保留工作目录和审计日志
 - 监控页按主机维护最近 30 个采样点，以 CPU、内存和磁盘指数平滑曲线实时展示资源变化
 
 ## 主机列表与实时监控
@@ -86,7 +87,7 @@ Set-Location server
 npm.cmd test
 ```
 
-### 已执行的 2.3.4 集成验证
+### 已执行的 2.3.5 集成验证
 
 - CentOS 7 / x86_64 / yum 环境识别通过
 - Redis 发行版推荐版依赖解析、二进制安装、systemd 启用和版本输出通过

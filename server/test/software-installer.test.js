@@ -5,6 +5,7 @@ const {
   validateInstallRequest,
   parsePlatformProbe,
   buildInstallPlan,
+  buildUninstallPlan,
   buildRepositoryVersionCommand,
   resolveRepositoryVersion,
 } = require('../software/installer');
@@ -157,4 +158,17 @@ test('every supported package manager writes downloads into the selected workspa
   );
   assert.match(pacman.script, /pacman -Syu --noconfirm/);
   assert.doesNotMatch(pacman.script, /pacman -Sy --noconfirm/);
+});
+
+test('uninstall plan stops the service and removes only the selected binary package', () => {
+  const plan = buildUninstallPlan(
+    { softwareId: 'redis', version: '7.4', targetDir: '/opt/apps' },
+    { os: 'centos', version: '7', family: 'rhel fedora', arch: 'amd64', packageManager: 'yum', initSystem: 'systemd' },
+  );
+  assert.equal(plan.operation, 'uninstall');
+  assert.equal(plan.packageName, 'redis');
+  assert.match(plan.script, /systemctl disable --now 'redis'/);
+  assert.match(plan.script, /yum remove -y 'redis'/);
+  assert.match(plan.script, /UNINSTALL_SUCCESS/);
+  assert.doesNotMatch(plan.script, /rm\s+-rf/);
 });

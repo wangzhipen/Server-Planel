@@ -114,18 +114,22 @@ async function refreshSoftwareCompatibility() {
   }
 }
 
-function getSoftwareInstallPayload() {
+function getSoftwareOperationPayload(operation = 'install') {
   if (!isCurrentSSHConnectionVerified()) throw new Error('SSH 配置已变化，请重新测试连接');
   if (!softwareState.selectedId) throw new Error('请先选择要安装的软件');
   const targetDir = $('#softwareTargetDir').value.trim().replace(/\/+$/, '') || '/';
   if (!targetDir.startsWith('/') || /[\r\n;&|`$<>]/.test(targetDir) || targetDir.includes('..')) throw new Error('请输入安全的 Linux 绝对路径');
   return {
     ...getSSHConfig(),
+    operation,
     softwareId: softwareState.selectedId,
     version: $('#softwareVersion').value,
     targetDir,
   };
 }
+
+function getSoftwareInstallPayload() { return getSoftwareOperationPayload('install'); }
+function getSoftwareRemovePayload() { return getSoftwareOperationPayload('uninstall'); }
 
 function updateSoftwareAvailability() {
   const ready = isCurrentSSHConnectionVerified() && Boolean(softwareState.selectedId) && !softwareState.installing;
@@ -133,6 +137,7 @@ function updateSoftwareAvailability() {
   const installReady = ready && softwareState.compatibilityId === softwareState.selectedId && !softwareState.compatibilityLoading && selectedVersion && !selectedVersion.disabled;
   $('#btnSoftwarePreflight').disabled = !ready;
   $('#btnSoftwareInstall').disabled = !installReady;
+  $('#btnSoftwareRemove').disabled = !ready;
   const status = $('#softwareConnectionStatus');
   status.classList.toggle('connected', isCurrentSSHConnectionVerified());
   status.textContent = softwareState.compatibilityLoading
@@ -185,14 +190,14 @@ function setSoftwareProgress(title, state, percent) {
   $('#softwareProgressFill').style.width = `${percent}%`;
 }
 
-async function startSoftwareInstall() {
+async function startSoftwareOperation(operation = 'install') {
   let payload;
-  try { payload = getSoftwareInstallPayload(); } catch (error) { showToast(error.message, 'error'); return; }
+  try { payload = operation === 'uninstall' ? getSoftwareRemovePayload() : getSoftwareInstallPayload(); } catch (error) { showToast(error.message, 'error'); return; }
   softwareState.installing = true;
   updateSoftwareAvailability();
   $('#softwareProgress').hidden = false;
   $('#softwareOutput').textContent = '';
-  setSoftwareProgress('准备安装', '获取安全连接票据', 5);
+  setSoftwareProgress(operation === 'uninstall' ? '准备卸载' : '准备安装', '获取安全连接票据', 5);
 
   try {
     const ticketData = await http.post('/api/ws-ticket', {});
@@ -201,34 +206,34 @@ async function startSoftwareInstall() {
     let terminalEvent = false;
 
     ws.onopen = () => {
-      appendSoftwareOutput(`连接安装服务：${payload.softwareId} ${payload.version}\n`);
+      appendSoftwareOutput(`${operation === 'uninstall' ? '连接卸载服务' : '连接安装服务'}：${payload.softwareId} ${payload.version}\n`);
       ws.send(JSON.stringify({ type: 'init', ...payload }));
       softwareState.heartbeat = setInterval(() => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping' })); }, 25000);
     };
     ws.onmessage = event => {
       const message = JSON.parse(event.data);
       if (message.type === 'status') {
-        const installing = message.stage === 'installing';
-        setSoftwareProgress(message.message, installing ? '安装中' : '环境探测', installing ? 35 : 15);
+        const installing = message.stage === 'installing' || message.stage === 'uninstalling';
+        setSoftwareProgress(message.message, installing ? (operation === 'uninstall' ? '卸载中' : '安装中') : '环境探测', installing ? 35 : 15);
         appendSoftwareOutput(`${message.message}\n`);
       } else if (message.type === 'platform') {
         softwareState.platform = message.platform;
         setSoftwareProgress('服务器环境识别完成', `${message.platform.os} ${message.platform.version}`, 25);
       } else if (message.type === 'plan') {
         renderSoftwarePlatform(softwareState.platform || {}, message.plan);
-        appendSoftwareOutput(`安装包：${message.plan.packageName}\n工作目录：${message.plan.workspace}\n`);
+        appendSoftwareOutput(`${operation === 'uninstall' ? '卸载包' : '安装包'}：${message.plan.packageName}\n工作目录：${message.plan.workspace}\n`);
       } else if (message.type === 'output') {
-        setSoftwareProgress('正在执行二进制安装', '安装中', 70);
+        setSoftwareProgress(operation === 'uninstall' ? '正在卸载二进制包' : '正在执行二进制安装', operation === 'uninstall' ? '卸载中' : '安装中', 70);
         appendSoftwareOutput(message.data, message.stream);
       } else if (message.type === 'complete') {
         terminalEvent = true;
-        setSoftwareProgress('安装完成', '成功', 100);
+        setSoftwareProgress(operation === 'uninstall' ? '卸载完成' : '安装完成', '成功', 100);
         appendSoftwareOutput(`\n✅ ${message.message}\n`);
-        showToast('软件安装成功', 'success');
+        showToast(operation === 'uninstall' ? '软件删除成功' : '软件安装成功', 'success');
         ws.close(1000, 'complete');
       } else if (message.type === 'error') {
         terminalEvent = true;
-        setSoftwareProgress('安装未完成', '失败', 100);
+        setSoftwareProgress(operation === 'uninstall' ? '软件删除未完成' : '软件安装未完成', '失败', 100);
         appendSoftwareOutput(`\n❌ [${message.stage || 'unknown'}${message.exitCode === null || message.exitCode === undefined ? '' : `/${message.exitCode}`}] ${message.message}\n`, 'stderr');
         showToast(message.message, 'error');
         ws.close(1011, 'install failed');
@@ -237,7 +242,7 @@ async function startSoftwareInstall() {
     ws.onerror = () => { if (!terminalEvent) showToast('安装流连接异常', 'error'); };
     ws.onclose = () => {
       if (!terminalEvent) {
-        setSoftwareProgress('安装连接已中断', '中断', 100);
+        setSoftwareProgress(operation === 'uninstall' ? '卸载连接已中断' : '安装连接已中断', '中断', 100);
         appendSoftwareOutput('\n❌ 安装连接意外中断\n', 'stderr');
       }
       clearInterval(softwareState.heartbeat);
@@ -249,10 +254,24 @@ async function startSoftwareInstall() {
   } catch (error) {
     softwareState.installing = false;
     updateSoftwareAvailability();
-    setSoftwareProgress('无法启动安装', '失败', 100);
+    setSoftwareProgress(operation === 'uninstall' ? '无法启动卸载' : '无法启动安装', '失败', 100);
     appendSoftwareOutput(`❌ ${error.message}\n`, 'stderr');
     showToast(error.message, 'error');
   }
+}
+
+function startSoftwareInstall() { return startSoftwareOperation('install'); }
+
+function confirmSoftwareRemove() {
+  const software = softwareState.catalog.find(item => item.id === softwareState.selectedId);
+  const version = $('#softwareVersion').value;
+  if (!software) return showToast('请先选择要删除的软件', 'error');
+  showModal({
+    title: '确认删除软件',
+    message: `将停止并卸载 ${software.name} ${version} 的二进制包，安装工作目录和日志会保留。确定继续吗？`,
+    type: 'danger',
+    onConfirm: () => startSoftwareOperation('uninstall'),
+  });
 }
 
 function initSoftwareManager() {
@@ -262,6 +281,7 @@ function initSoftwareManager() {
   $('#softwareTargetDir').addEventListener('input', () => { $('#softwarePlatform').hidden = true; });
   $('#btnSoftwarePreflight').addEventListener('click', preflightSoftwareInstall);
   $('#btnSoftwareInstall').addEventListener('click', startSoftwareInstall);
+  $('#btnSoftwareRemove').addEventListener('click', confirmSoftwareRemove);
   EventBus.on('connection:changed', () => {
     softwareState.compatibilityId = '';
     softwareState.compatibilityRequest += 1;

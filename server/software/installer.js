@@ -127,6 +127,27 @@ function packageVerifyCommand(packageManager, packageName) {
   return `rpm -q ${quotedPackage}`;
 }
 
+function packageInstalledCommand(packageManager, packageName) {
+  const quotedPackage = shellQuote(packageName);
+  if (packageManager === 'apt') return `dpkg-query -W -f='\${Status}' ${quotedPackage} 2>/dev/null | grep -q 'install ok installed'`;
+  if (packageManager === 'apk') return `apk info -e ${quotedPackage} >/dev/null 2>&1`;
+  if (packageManager === 'pacman') return `pacman -Q ${quotedPackage} >/dev/null 2>&1`;
+  return `rpm -q ${quotedPackage} >/dev/null 2>&1`;
+}
+
+function packageRemoveCommand(packageManager, packageName) {
+  const quotedPackage = shellQuote(packageName);
+  switch (packageManager) {
+    case 'apt': return `DEBIAN_FRONTEND=noninteractive apt-get remove -y ${quotedPackage}`;
+    case 'dnf': return `dnf remove -y ${quotedPackage}`;
+    case 'yum': return `yum remove -y ${quotedPackage}`;
+    case 'zypper': return `zypper --non-interactive remove -y ${quotedPackage}`;
+    case 'apk': return `apk del ${quotedPackage}`;
+    case 'pacman': return `pacman -R --noconfirm ${quotedPackage}`;
+    default: throw new Error(`涓嶆敮鎸佺殑鍖呯鐞嗗櫒: ${packageManager}`);
+  }
+}
+
 function buildInstallPlan(requestInput, platform, repositoryVersion = null) {
   const request = validateInstallRequest(requestInput);
   if (!PACKAGE_NAMES[platform.packageManager]) throw new Error(`当前 Linux 包管理器暂不支持: ${platform.packageManager}`);
@@ -181,6 +202,62 @@ printf '%s\\n' 'INSTALL_SUCCESS'
     strategy: 'native-package',
     script,
   };
+}
+
+function buildUninstallPlan(requestInput, platform) {
+  const request = validateInstallRequest(requestInput);
+  if (!PACKAGE_NAMES[platform.packageManager]) throw new Error(`褰撳墠 Linux 鍖呯鐞嗗櫒鏆備笉鏀寔: ${platform.packageManager}`);
+  if (!['amd64', 'arm64'].includes(platform.arch)) throw new Error(`褰撳墠 CPU 鏋舵瀯鏆備笉鏀寔: ${platform.arch}`);
+  const packageName = resolveValue(PACKAGE_NAMES[platform.packageManager], request, platform.packageManager);
+  if (!packageName) throw new Error(`${request.softwareId} 鏆備笉鏀寔 ${platform.packageManager} 鍗歌浇`);
+  const workspace = path.join(request.targetDir, request.softwareId, request.version);
+  const serviceName = resolveValue(SERVICE_NAMES, request, platform.packageManager);
+  const installedCheck = packageInstalledCommand(platform.packageManager, packageName);
+  const removeCommand = packageRemoveCommand(platform.packageManager, packageName);
+  const stopService = serviceName && platform.initSystem === 'systemd'
+    ? `systemctl disable --now ${shellQuote(serviceName)} >/dev/null 2>&1 || true`
+    : serviceName && platform.initSystem === 'openrc'
+      ? `rc-service ${shellQuote(serviceName)} stop >/dev/null 2>&1 || true\nrc-update del ${shellQuote(serviceName)} default >/dev/null 2>&1 || true`
+      : ':';
+  const script = `#!/bin/sh
+set -eu
+export LC_ALL=C
+WORKSPACE=${shellQuote(workspace)}
+printf '%s\\n' '[1/4] 鏍￠獙鍗歌浇鏉冮檺'
+if [ "$(id -u)" -ne 0 ]; then printf '%s\\n' '鍗歌浇浜岃繘鍒跺寘闇€瑕?root 鏉冮檺' >&2; exit 21; fi
+install -d -m 0755 "$WORKSPACE" "$WORKSPACE/logs"
+printf '%s\\n' '[2/4] 鍋滄骞朵笅绾挎湇鍔?${serviceName || '无'}'
+${stopService}
+printf '%s\\n' '[3/4] 鍗歌浇浜岃繘鍒跺寘 ${packageName}'
+if ${installedCheck}; then
+  ${removeCommand}
+else
+  printf '%s\\n' '鍖呭凡涓嶅瓨鍦ㄦ垨宸插嵏杞?'
+fi
+printf '%s\\n' '[4/4] 楠岃瘉鍗歌浇缁撴灉'
+if ${installedCheck}; then printf '%s\\n' '鍗歌浇鍚庡寘浠嶅瓨鍦? >&2; exit 31; fi
+{
+  printf 'software=%s\\n' ${shellQuote(request.softwareId)}
+  printf 'requested_version=%s\\n' ${shellQuote(request.version)}
+  printf 'package=%s\\n' ${shellQuote(packageName)}
+  printf 'operation=uninstall\\n'
+  printf 'removed_at=%s\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+} > "$WORKSPACE/uninstall-info.txt"
+printf '%s\\n' 'UNINSTALL_SUCCESS'
+`;
+  const safeUninstallScript = [
+    '#!/bin/sh', 'set -eu', 'export LC_ALL=C', `WORKSPACE=${shellQuote(workspace)}`,
+    "printf '%s\\n' '[1/4] checking uninstall permission'",
+    "if [ \"$(id -u)\" -ne 0 ]; then printf '%s\\n' 'root permission is required' >&2; exit 21; fi",
+    'install -d -m 0755 "$WORKSPACE" "$WORKSPACE/logs"',
+    `printf '%s\\n' '[2/4] stopping service ${serviceName || 'none'}'`, stopService,
+    `printf '%s\\n' '[3/4] removing binary package ${packageName}'`,
+    `if ${installedCheck}; then`, `  ${removeCommand}`, 'else', "  printf '%s\\n' 'package is not installed'", 'fi',
+    "printf '%s\\n' '[4/4] verifying uninstall'", `if ${installedCheck}; then printf '%s\\n' 'package is still installed' >&2; exit 31; fi`,
+    '{', `  printf 'software=%s\\n' ${shellQuote(request.softwareId)}`, `  printf 'requested_version=%s\\n' ${shellQuote(request.version)}`, `  printf 'package=%s\\n' ${shellQuote(packageName)}`, "  printf 'operation=uninstall\\n'", '  printf \'removed_at=%s\\n\' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"', '} > "$WORKSPACE/uninstall-info.txt"',
+    "printf '%s\\n' 'UNINSTALL_SUCCESS'",
+  ].join('\n');
+  return { operation: 'uninstall', softwareId: request.softwareId, version: request.version, targetDir: request.targetDir, workspace, packageManager: platform.packageManager, packageName, serviceName, strategy: 'native-package-remove', script: safeUninstallScript };
 }
 
 function buildRepositoryVersionCommand(plan) {
@@ -251,6 +328,7 @@ module.exports = {
   validateInstallRequest,
   parsePlatformProbe,
   buildInstallPlan,
+  buildUninstallPlan,
   buildRepositoryVersionCommand,
   resolveRepositoryVersion,
 };

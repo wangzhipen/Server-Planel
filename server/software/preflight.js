@@ -1,6 +1,6 @@
 'use strict';
 
-const { PLATFORM_PROBE_COMMAND, validateInstallRequest, parsePlatformProbe } = require('./installer');
+const { PLATFORM_PROBE_COMMAND, validateInstallRequest, parsePlatformProbe, buildUninstallPlan } = require('./installer');
 const { runSshCommand } = require('./ssh');
 const { resolveRemoteInstallPlan } = require('./remote-plan');
 
@@ -26,7 +26,9 @@ async function preflightSoftware(input, hooks = {}) {
   if (typeof hooks.onStage === 'function') hooks.onStage('resolving', '正在解析目标仓库中的二进制版本…');
 
   try {
-    const plan = await resolveRemoteInstallPlan(input, request, platform);
+    const plan = input.operation === 'uninstall'
+      ? buildUninstallPlan(request, platform)
+      : await resolveRemoteInstallPlan(input, request, platform);
     return { request, platform, plan };
   } catch (error) {
     throw stageError(error, error.stage || 'repository', error.exitCode);
