@@ -79,6 +79,15 @@ function showSoftwareDetails() {
   $('#panel-software').classList.add('software-details-open');
 }
 
+function requireSoftwareDetails(action) {
+  if (!softwareState.detailsOpen) {
+    showSoftwareDetails();
+    showToast('请先确认版本和安装目录，再次点击操作按钮执行', 'info');
+    return;
+  }
+  action();
+}
+
 function selectSoftware(id) {
   const software = softwareState.catalog.find(item => item.id === id);
   if (!software || softwareState.installing) return;
@@ -312,9 +321,9 @@ function initSoftwareManager() {
   $('#softwareCategory').addEventListener('change', () => { softwareState.page = 1; renderSoftwareCatalog(); });
   $('#softwareVersion').addEventListener('change', () => { $('#softwarePlatform').hidden = true; });
   $('#softwareTargetDir').addEventListener('input', () => { $('#softwarePlatform').hidden = true; });
-  $('#btnSoftwarePreflight').addEventListener('click', () => { showSoftwareDetails(); preflightSoftwareInstall(); });
-  $('#btnSoftwareInstall').addEventListener('click', () => { showSoftwareDetails(); startSoftwareInstall(); });
-  $('#btnSoftwareRemove').addEventListener('click', () => { showSoftwareDetails(); confirmSoftwareRemove(); });
+  $('#btnSoftwarePreflight').addEventListener('click', () => requireSoftwareDetails(preflightSoftwareInstall));
+  $('#btnSoftwareInstall').addEventListener('click', () => requireSoftwareDetails(startSoftwareInstall));
+  $('#btnSoftwareRemove').addEventListener('click', () => requireSoftwareDetails(confirmSoftwareRemove));
   EventBus.on('connection:changed', () => {
     softwareState.compatibilityId = '';
     softwareState.compatibilityRequest += 1;
