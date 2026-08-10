@@ -41,4 +41,5 @@ const AppState = {
   visibleLogs: [],
   aiSettings: null,
   aiMessages: [],
+  aiImage: null,
 };

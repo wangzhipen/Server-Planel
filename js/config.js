@@ -67,6 +67,16 @@ const APP_CONFIG = {
     maxSessions: 5,
     quickCommands: ['pwd', 'ls -la', 'df -h', 'free -m', 'uptime'],
   },
+  ai: {
+    maxImageSize: 3 * 1024 * 1024,
+    providers: [
+      { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com', models: ['deepseek-chat', 'deepseek-reasoner'], vision: false, docs: 'https://api-docs.deepseek.com/zh-cn/' },
+      { id: 'glm', label: '智谱 GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', models: ['glm-4.5', 'glm-4.5v'], vision: true, docs: 'https://docs.bigmodel.cn/cn/guide/start/quick-start' },
+      { id: 'kimi', label: 'Kimi', baseUrl: 'https://api.moonshot.cn/v1', models: ['moonshot-v1-8k', 'moonshot-v1-8k-vision-preview'], vision: true, docs: 'https://platform.moonshot.cn/docs/guide/start-using-kimi-api' },
+      { id: 'qwen', label: '通义千问 Qwen', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', models: ['qwen-plus', 'qwen-vl-plus'], vision: true, docs: 'https://help.aliyun.com/zh/model-studio/developer-reference/compatibility-of-openai-with-dashscope' },
+      { id: 'custom', label: '自定义兼容接口', baseUrl: '', models: [], vision: true, docs: '' },
+    ],
+  },
   monitor: { refreshInterval: 10000 },
 };
 

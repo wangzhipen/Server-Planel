@@ -58,7 +58,7 @@ mkdirp.sync(UPLOAD_DIR);
 
 const allowedOrigins = String(process.env.CORS_ORIGIN || '').split(',').map(value => value.trim()).filter(Boolean);
 app.use(cors(allowedOrigins.length ? { origin: allowedOrigins } : { origin: false }));
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '6mb' }));
 const cspConnectOrigins = allowedOrigins.map(origin => {
   try { return new URL(origin).origin; } catch { return ''; }
 }).filter(Boolean).join(' ');
