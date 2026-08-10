@@ -42,9 +42,28 @@ function renderMonitorChart(samples = []) {
   const valid = samples.filter(sample => [sample.cpu, sample.memory, sample.disk].some(Number.isFinite));
   const x = index => left + (valid.length <= 1 ? plotWidth / 2 : (index / (valid.length - 1)) * plotWidth);
   const y = value => top + (1 - Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0)) / 100) * plotHeight;
-  const polyline = (key, className) => valid.map((sample, index) => `${x(index).toFixed(1)},${y(sample[key]).toFixed(1)}`).join(' ');
+  const exponentialEase = (t, delta) => {
+    const strength = 3.2;
+    if (Math.abs(delta) < 0.001) return t;
+    if (delta > 0) return (Math.exp(strength * t) - 1) / (Math.exp(strength) - 1);
+    return 1 - ((Math.exp(strength * (1 - t)) - 1) / (Math.exp(strength) - 1));
+  };
+  const exponentialPath = key => {
+    if (!valid.length) return '';
+    if (valid.length === 1) { const px = x(0).toFixed(1); const py = y(valid[0][key]).toFixed(1); return `M ${px} ${py}`; }
+    let path = `M ${x(0).toFixed(1)} ${y(valid[0][key]).toFixed(1)}`;
+    for (let index = 0; index < valid.length - 1; index += 1) {
+      const start = valid[index][key]; const end = valid[index + 1][key];
+      const startY = y(start); const endY = y(end); const delta = end - start;
+      const y1 = startY + (endY - startY) * exponentialEase(1 / 3, delta);
+      const y2 = startY + (endY - startY) * exponentialEase(2 / 3, delta);
+      const x0 = x(index); const x3 = x(index + 1); const dx = (x3 - x0) / 3;
+      path += ` C ${(x0 + dx).toFixed(1)} ${y1.toFixed(1)}, ${(x3 - dx).toFixed(1)} ${y2.toFixed(1)}, ${x3.toFixed(1)} ${endY.toFixed(1)}`;
+    }
+    return path;
+  };
   const grid = [0, 25, 50, 75, 100].map(value => `<line class="chart-grid-line" x1="${left}" y1="${y(value)}" x2="${width - right}" y2="${y(value)}"></line><text class="chart-axis-label" x="4" y="${y(value) + 4}">${value}%</text>`).join('');
-  svg.innerHTML = `${grid}<polyline class="chart-line cpu" points="${polyline('cpu', 'cpu')}"></polyline><polyline class="chart-line memory" points="${polyline('memory', 'memory')}"></polyline><polyline class="chart-line disk" points="${polyline('disk', 'disk')}"></polyline>`;
+  svg.innerHTML = `${grid}<path class="chart-line cpu" d="${exponentialPath('cpu')}"></path><path class="chart-line memory" d="${exponentialPath('memory')}"></path><path class="chart-line disk" d="${exponentialPath('disk')}"></path>`;
   $('#monitorChartStatus').textContent = valid.length ? `${valid.length} 个采样点 · 最近 ${new Date(valid[valid.length - 1].time).toLocaleTimeString()}` : '等待采样';
 }
 
