@@ -4,6 +4,7 @@ const {
   PLATFORM_PROBE_COMMAND,
   validateInstallRequest,
   parsePlatformProbe,
+  buildOfficialUninstallPlan,
   buildUninstallPlan,
   packageProbeCommand,
   installedVersionMatches,
@@ -11,6 +12,7 @@ const {
 } = require('./installer');
 const { runSshCommand } = require('./ssh');
 const { resolveRemoteInstallPlan } = require('./remote-plan');
+const { officialBinaryMarkerCommand } = require('./official-binary');
 
 function stageError(error, stage, exitCode = null) {
   const normalized = error instanceof Error ? error : new Error(String(error));
@@ -38,10 +40,18 @@ async function preflightSoftware(input, hooks = {}) {
   }
 
   try {
-    const plan = input.operation === 'uninstall'
-      ? buildUninstallPlan(request, platform)
-      : await resolveRemoteInstallPlan(input, request, platform, { signal: hooks.signal });
+    let plan;
     if (input.operation === 'uninstall') {
+      const officialPlan = buildOfficialUninstallPlan(request, platform);
+      const marker = officialPlan
+        ? await runSshCommand(input, officialBinaryMarkerCommand(officialPlan.workspace), { timeoutMs: 10000, signal: hooks.signal })
+        : null;
+      plan = marker?.code === 0 ? officialPlan : buildUninstallPlan(request, platform);
+    } else {
+      plan = await resolveRemoteInstallPlan(input, request, platform, { signal: hooks.signal });
+    }
+    if (input.operation === 'uninstall') {
+      if (plan.strategy === 'official-binary-remove') return { request, platform, plan: { ...plan, installedVersion: request.version } };
       const packageProbe = await runSshCommand(input, packageProbeCommand(plan.packageManager, plan.packageName), { timeoutMs: 10000, signal: hooks.signal });
       if (packageProbe.code !== 0) {
         throw stageError(new Error(`目标服务器未安装 ${plan.packageName}，未执行卸载`), 'uninstall-preflight', packageProbe.code);

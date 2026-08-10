@@ -12,6 +12,7 @@ const SOFTWARE_CATALOG = [
     description: 'OpenJDK 长期支持版本，适用于 Java 服务端应用。',
     defaultVersion: 'system', versions: ['system', '25', '24', '21', '17', '11', '8'],
     website: 'https://openjdk.org/',
+    officialFallback: { provider: 'Eclipse Adoptium', type: 'binary', architectures: ['amd64', 'arm64'], excludes: ['alpine'] },
   },
   {
     id: 'python', name: 'Python', icon: '🐍', category: '运行环境',
@@ -24,18 +25,21 @@ const SOFTWARE_CATALOG = [
     description: 'Node.js JavaScript 运行时与 npm。',
     defaultVersion: 'system', versions: ['system', '26', '24', '22', '20', '18'],
     website: 'https://nodejs.org/',
+    officialFallback: { provider: 'nodejs.org', type: 'binary', architectures: ['amd64', 'arm64'], excludes: ['alpine'] },
   },
   {
     id: 'nginx', name: 'Nginx', icon: '🌐', category: 'Web 服务',
     description: '高性能 Web 服务器与反向代理。',
     defaultVersion: 'system', versions: ['system', '1.31', '1.30', '1.28', '1.26', '1.24'],
     service: 'nginx', website: 'https://nginx.org/',
+    officialFallback: { provider: 'nginx.org', type: 'signed-repository', architectures: ['amd64', 'arm64'], packageManagers: ['dnf', 'yum'] },
   },
   {
     id: 'tomcat', name: 'Apache Tomcat', icon: '🐈', category: 'Web 服务',
     description: 'Jakarta Servlet、JSP 与 WebSocket 容器。',
     defaultVersion: 'system', versions: ['system', '11.0', '10.1', '9.0', '8.5'],
     service: 'tomcat', website: 'https://tomcat.apache.org/',
+    officialFallback: { provider: 'Apache', type: 'binary', architectures: ['amd64', 'arm64'], excludes: ['alpine'] },
   },
   {
     id: 'mysql', name: 'MySQL', icon: '🐬', category: '数据库',
@@ -96,6 +100,7 @@ const SOFTWARE_CATALOG = [
     description: '容器运行时与构建工具。',
     defaultVersion: 'system', versions: ['system', '28', '27', '26', '25', '24'],
     service: 'docker', website: 'https://www.docker.com/',
+    officialFallback: { provider: 'Docker', type: 'static-binary', architectures: ['amd64', 'arm64'], excludes: ['alpine'] },
   },
 ];
 

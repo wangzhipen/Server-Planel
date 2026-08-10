@@ -22,3 +22,15 @@ test('software catalog returns defensive copies and rejects unknown software', (
   assert.equal(listSoftware()[0].versions.includes('mutated'), false);
   assert.equal(getSoftware('does-not-exist'), null);
 });
+
+test('software catalog records only verified official fallback families', () => {
+  const catalog = listSoftware();
+  for (const id of ['java', 'nodejs', 'tomcat', 'docker']) {
+    const fallback = catalog.find(item => item.id === id).officialFallback;
+    assert.deepEqual(fallback.architectures, ['amd64', 'arm64']);
+    assert.equal(fallback.type === 'binary' || fallback.type === 'static-binary', true);
+    assert.deepEqual(fallback.excludes, ['alpine']);
+  }
+  assert.equal(catalog.find(item => item.id === 'nginx').officialFallback.type, 'signed-repository');
+  assert.equal(catalog.find(item => item.id === 'redis').officialFallback, undefined);
+});

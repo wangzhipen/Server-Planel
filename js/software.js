@@ -82,7 +82,7 @@ function renderSoftwareCatalog() {
       <span class="software-card-content">
         <span class="software-card-title"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.category)}</small></span>
         <span class="software-card-description">${escapeHtml(item.description)}</span>
-        <span class="software-card-versions">${item.versions.length} 个可选版本 · 推荐 ${escapeHtml(softwareVersionLabel(item.defaultVersion))}</span>
+        <span class="software-card-versions">${item.versions.length} 个可选版本 · 推荐 ${escapeHtml(softwareVersionLabel(item.defaultVersion))}${item.officialFallback ? ` · 仓库无包可探测 ${escapeHtml(item.officialFallback.provider)} 官方源` : ''}</span>
       </span>
     </button>`).join('') : '<p class="empty-hint">没有匹配的软件</p>';
   $$('.software-card').forEach(card => card.addEventListener('click', () => selectSoftware(card.dataset.softwareId)));
@@ -155,8 +155,9 @@ async function refreshSoftwareCompatibility() {
     [...$('#softwareVersion').options].forEach(option => {
       const result = compatibility.get(option.value);
       option.disabled = !result?.available;
-      option.title = result?.available ? `仓库包：${result.packageName}` : (result?.reason || '目标服务器仓库不可用');
-      option.textContent = `${softwareVersionLabel(option.value)}${option.value === software.defaultVersion ? '（推荐）' : ''}${result?.available ? '' : '（当前服务器不可用）'}`;
+      const sourceLabel = result?.sourceLabel || (result?.source === 'official-binary' ? '官网二进制' : result?.source === 'nginx-official' ? 'nginx.org 官方仓库' : '发行版仓库');
+      option.title = result?.available ? `${sourceLabel}：${result.packageName}` : (result?.reason || '目标服务器仓库不可用');
+      option.textContent = `${softwareVersionLabel(option.value)}${option.value === software.defaultVersion ? '（推荐）' : ''}${result?.available && result.source && result.source !== 'native-package' ? `（${sourceLabel}）` : result?.available ? '' : '（当前服务器不可用）'}`;
       if (result?.available) availableCount += 1;
     });
     const selected = $('#softwareVersion').selectedOptions[0];

@@ -2,6 +2,7 @@
 
 const path = require('path').posix;
 const { getSoftware } = require('./catalog');
+const { getOfficialBinaryFallback, officialBinaryMarkerCommand } = require('./official-binary');
 
 const PACKAGE_NAMES = {
   apt: {
@@ -120,10 +121,11 @@ function packageInstallCommand(packageManager, packageName, repositoryVersion, w
 }
 
 function canUseOfficialBinaryFallback(request, platform) {
-  return request?.softwareId === 'nginx'
+  const supportedPackageManager = ['apt', 'dnf', 'yum', 'zypper', 'apk', 'pacman'].includes(platform?.packageManager);
+  return (request?.softwareId === 'nginx'
     && request?.version === 'system'
     && ['dnf', 'yum'].includes(platform?.packageManager)
-    && ['amd64', 'arm64'].includes(platform?.arch);
+    && ['amd64', 'arm64'].includes(platform?.arch)) || (supportedPackageManager && Boolean(getOfficialBinaryFallback(request, platform)));
 }
 
 function nginxOfficialInstallCommand(packageManager, workspace, platform) {
@@ -137,8 +139,8 @@ function nginxOfficialInstallCommand(packageManager, workspace, platform) {
   const packageManagerCommand = packageManager === 'yum' ? 'yum' : 'dnf';
   return `install -d -m 0755 ${quotedCacheDir}
 NGINX_REPO_URL=''
-for NGINX_EL in 9 8 7; do
-  NGINX_CANDIDATE="https://nginx.org/packages/stable/rhel/$NGINX_EL/${arch}/"
+for NGINX_EL in 10 9 8 7; do
+  NGINX_CANDIDATE="https://nginx.org/packages/rhel/$NGINX_EL/${arch}/"
   if command -v curl >/dev/null 2>&1 && curl --fail --silent --show-error --location --max-time 12 "$NGINX_CANDIDATE/repodata/repomd.xml" -o /dev/null; then NGINX_REPO_URL="$NGINX_CANDIDATE"; break; fi
   if command -v wget >/dev/null 2>&1 && wget -q --timeout=12 -O /dev/null "$NGINX_CANDIDATE/repodata/repomd.xml"; then NGINX_REPO_URL="$NGINX_CANDIDATE"; break; fi
 done
@@ -155,6 +157,21 @@ gpgkey=file://${keyFile}
 module_hotfixes=true
 PANEL_NGINX_REPO
 ${packageManagerCommand} --setopt=reposdir=${quotedCacheDir} --setopt=cachedir=${quotedCacheDir} --setopt=keepcache=True --disablerepo='*' --enablerepo=nginx-official install -y nginx`;
+}
+
+function nginxOfficialProbeCommand(platform) {
+  const arch = platform?.arch === 'arm64' ? 'aarch64' : platform?.arch === 'amd64' ? 'x86_64' : null;
+  if (!arch) return null;
+  return [
+    'set -eu',
+    'for NGINX_EL in 10 9 8 7; do',
+    `  NGINX_CANDIDATE="https://nginx.org/packages/rhel/$NGINX_EL/${arch}/repodata/repomd.xml"`,
+    '  if command -v curl >/dev/null 2>&1 && curl --fail --silent --show-error --location --max-time 12 "$NGINX_CANDIDATE" -o /dev/null; then printf \'%s\\n\' OFFICIAL_READY; exit 0; fi',
+    '  if command -v wget >/dev/null 2>&1 && wget -q --timeout=12 -O /dev/null "$NGINX_CANDIDATE"; then printf \'%s\\n\' OFFICIAL_READY; exit 0; fi',
+    'done',
+    "printf '%s\\n' 'nginx.org 官方签名仓库不可访问' >&2",
+    'exit 43',
+  ].join('\n');
 }
 
 function packageVerifyCommand(packageManager, packageName) {
@@ -230,13 +247,17 @@ function buildInstallPlan(requestInput, platform, repositoryVersion = null, opti
   const request = validateInstallRequest(requestInput);
   if (!PACKAGE_NAMES[platform.packageManager]) throw new Error(`当前 Linux 包管理器暂不支持: ${platform.packageManager}`);
   if (!['amd64', 'arm64'].includes(platform.arch)) throw new Error(`当前 CPU 架构暂不支持: ${platform.arch}`);
-  const packageName = resolveValue(PACKAGE_NAMES[platform.packageManager], request, platform.packageManager);
+  const source = options.source || 'native-package';
+  const official = source === 'official-binary' ? getOfficialBinaryFallback(request, platform) : null;
+  if (source === 'official-binary' && !official) throw new Error(`${request.softwareId} 当前系统没有可用的官方二进制回退源`);
+  const packageName = official?.packageName || resolveValue(PACKAGE_NAMES[platform.packageManager], request, platform.packageManager);
   if (!packageName) throw new Error(`${request.softwareId} 暂不支持 ${platform.packageManager} 二进制安装`);
   const workspace = path.join(request.targetDir, request.softwareId, request.version);
-  const serviceName = resolveValue(SERVICE_NAMES, request, platform.packageManager);
-  const source = options.source || 'native-package';
+  const serviceName = official ? null : resolveValue(SERVICE_NAMES, request, platform.packageManager);
   const installCommand = source === 'nginx-official'
     ? nginxOfficialInstallCommand(platform.packageManager, workspace, platform)
+    : source === 'official-binary'
+      ? official.install
     : packageInstallCommand(platform.packageManager, packageName, repositoryVersion, workspace);
   const beforeServiceCommand = request.softwareId === 'postgresql' && ['dnf', 'yum'].includes(platform.packageManager)
     ? `\nif [ ! -s /var/lib/pgsql/data/PG_VERSION ]; then postgresql-setup initdb; fi`
@@ -249,7 +270,7 @@ function buildInstallPlan(requestInput, platform, repositoryVersion = null, opti
   const serviceCommand = serviceName && platform.initSystem === 'openrc'
     ? `${beforeServiceCommand}\nprintf '%s\\n' '[4/5] 启用并启动服务 ${serviceName}'\nrc-update add ${shellQuote(serviceName)} default\nrc-service ${shellQuote(serviceName)} start\nrc-service ${shellQuote(serviceName)} status`
     : systemdServiceCommand;
-  const verifyPackageCommand = packageVerifyCommand(platform.packageManager, packageName);
+  const verifyPackageCommand = official ? official.verify : packageVerifyCommand(platform.packageManager, packageName);
   const script = `#!/bin/sh
 set -eu
 export LC_ALL=C
@@ -257,8 +278,8 @@ WORKSPACE=${shellQuote(workspace)}
 printf '%s\\n' '[1/5] 校验安装权限与目录'
 if [ "$(id -u)" -ne 0 ]; then printf '%s\\n' '安装二进制包需要 root 权限' >&2; exit 21; fi
 install -d -m 0755 "$WORKSPACE" "$WORKSPACE/logs"
-printf '%s\\n' '[2/5] 使用 ${platform.packageManager} 解析依赖'
-printf '%s\\n' '[3/5] 安装 ${request.softwareId} ${request.version} 的发行版二进制包'
+printf '%s\\n' '${official ? '[2/5] 校验官网二进制源与架构' : `[2/5] 使用 ${platform.packageManager} 解析依赖`}'
+printf '%s\\n' '${official ? `[3/5] 下载并安装 ${official.sourceLabel} ${request.softwareId} ${request.version}` : `[3/5] 安装 ${request.softwareId} ${request.version} 的发行版二进制包`}'
 ${installCommand}${serviceCommand}
 printf '%s\\n' '[5/5] 验证安装结果'
 ${verifyPackageCommand}
@@ -266,6 +287,7 @@ ${verifyPackageCommand}
   printf 'software=%s\\n' ${shellQuote(request.softwareId)}
   printf 'requested_version=%s\\n' ${shellQuote(request.version)}
   printf 'package=%s\\n' ${shellQuote(packageName)}
+  printf 'source=%s\\n' ${shellQuote(official ? 'official-binary' : source)}
   printf 'platform=%s\\n' ${shellQuote(`${platform.os} ${platform.version} ${platform.arch}`)}
   printf 'installed_at=%s\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 } > "$WORKSPACE/install-info.txt"
@@ -280,10 +302,36 @@ printf '%s\\n' 'INSTALL_SUCCESS'
     packageName,
     repositoryVersion,
     serviceName,
-    strategy: source === 'nginx-official' ? 'official-binary' : 'native-package',
-    fallbackReason: source === 'nginx-official' ? '目标发行版仓库没有 Nginx，安装时使用 nginx.org 官方签名二进制仓库' : undefined,
+    source,
+    sourceLabel: source === 'nginx-official' ? 'nginx.org 官方签名仓库' : official?.sourceLabel || '发行版仓库',
+    strategy: source === 'nginx-official' || source === 'official-binary' ? 'official-binary' : 'native-package',
+    fallbackReason: source === 'nginx-official' ? '目标发行版仓库没有 Nginx，安装时使用 nginx.org 官方签名二进制仓库' : official?.sourceLabel,
     script,
   };
+}
+
+function buildOfficialUninstallPlan(requestInput, platform) {
+  const request = validateInstallRequest(requestInput);
+  const official = getOfficialBinaryFallback(request, platform);
+  if (!official) return null;
+  const workspace = path.join(request.targetDir, request.softwareId, request.version);
+  const runtime = shellQuote(official.runtimePath);
+  const packages = shellQuote(path.join(workspace, 'packages'));
+  const unpack = shellQuote(path.join(workspace, 'unpack'));
+  const removeTree = tree => `if [ -d ${tree} ]; then find ${tree} -xdev -type f -delete; find ${tree} -xdev -type l -delete; find ${tree} -xdev -depth -type d -empty -delete; fi`;
+  const script = [
+    '#!/bin/sh', 'set -eu', 'export LC_ALL=C', `WORKSPACE=${shellQuote(workspace)}`,
+    `printf '%s\\n' '[1/4] 检查官方二进制卸载权限'`,
+    `if [ "$(id -u)" -ne 0 ]; then printf '%s\\n' '卸载官方二进制需要 root 权限' >&2; exit 21; fi`,
+    `if ! ${officialBinaryMarkerCommand(workspace)}; then printf '%s\\n' '未找到官方二进制安装记录，未执行卸载' >&2; exit 30; fi`,
+    `printf '%s\\n' '[2/4] 清理 ${request.softwareId} 官方运行目录'`, removeTree(runtime),
+    `printf '%s\\n' '[3/4] 清理官方二进制缓存'`, removeTree(packages), removeTree(unpack),
+    `printf '%s\\n' '[4/4] 验证卸载结果'`,
+    `if [ -e ${runtime} ]; then printf '%s\\n' '官方二进制运行目录仍存在' >&2; exit 31; fi`,
+    '{', `  printf 'software=%s\\n' ${shellQuote(request.softwareId)}`, `  printf 'requested_version=%s\\n' ${shellQuote(request.version)}`, `  printf 'source=official-binary\\n'`, "  printf 'operation=uninstall\\n'", `  printf 'removed_at=%s\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"`, `} > "$WORKSPACE/uninstall-info.txt"`,
+    `printf '%s\\n' 'UNINSTALL_SUCCESS'`,
+  ].join('\n');
+  return { operation: 'uninstall', softwareId: request.softwareId, version: request.version, targetDir: request.targetDir, workspace, packageManager: platform.packageManager, packageName: official.packageName, serviceName: null, strategy: 'official-binary-remove', script };
 }
 
 function buildUninstallPlan(requestInput, platform) {
@@ -407,6 +455,7 @@ module.exports = {
   validateInstallRequest,
   parsePlatformProbe,
   buildInstallPlan,
+  buildOfficialUninstallPlan,
   buildUninstallPlan,
   packageProbeCommand,
   installedVersionMatches,
@@ -414,4 +463,5 @@ module.exports = {
   buildRepositoryVersionCommand,
   resolveRepositoryVersion,
   canUseOfficialBinaryFallback,
+  nginxOfficialProbeCommand,
 };
