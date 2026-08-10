@@ -39,4 +39,6 @@ const AppState = {
   fileList: [],
   fileListDir: '',
   visibleLogs: [],
+  aiSettings: null,
+  aiMessages: [],
 };
