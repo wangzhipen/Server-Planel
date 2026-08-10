@@ -46,6 +46,23 @@ function aiV2RenderMessages() {
   const box = $('#aiMessages'); box.scrollTop = box.scrollHeight;
 }
 function aiV2Open(open) { $('#aiAssistant').classList.toggle('open', open); $('#aiLauncher').classList.toggle('active', open); if (open) { aiV2RenderMessages(); $('#aiInput').focus(); } }
+function aiV2ExtractStreamPart(item) {
+  const choice = item?.choices?.[0] || {};
+  const delta = choice.delta || {};
+  const message = choice.message || {};
+  const reasoning = delta.reasoning_content || delta.reasoning || message.reasoning_content || message.reasoning || item?.reasoning_content || item?.reasoning || '';
+  const content = delta.content || message.content || choice.text || item?.content || item?.text || '';
+  return { reasoning: typeof reasoning === 'string' ? reasoning : '', content: typeof content === 'string' ? content : '' };
+}
+function aiV2ProcessStreamRecord(record, onDelta, onThinking) {
+  const data = String(record || '').trim().replace(/^data:\s*/m, '');
+  if (!data || data === '[DONE]') return;
+  try {
+    const part = aiV2ExtractStreamPart(JSON.parse(data));
+    if (part.reasoning) onThinking(part.reasoning);
+    if (part.content) onDelta(part.content);
+  } catch { /* Upstream keepalive and incomplete records do not contain user-visible output. */ }
+}
 async function aiV2Stream(payload, onDelta, onThinking) {
   const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 70000);
   try {
@@ -53,8 +70,41 @@ async function aiV2Stream(payload, onDelta, onThinking) {
     if (response.status === 401) { clearAuthState(); throw new Error('登录已失效，请重新登录'); }
     if (!response.ok || !response.body) { const body = await response.json().catch(() => ({})); throw new Error(body.message || `请求失败 (${response.status})`); }
     const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = '';
-    while (true) { const { value, done } = await reader.read(); if (done) break; buffer += decoder.decode(value, { stream: true }); const entries = buffer.split(/\r?\n\r?\n/); buffer = entries.pop(); for (const entry of entries) { const data = entry.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).join(''); if (!data || data === '[DONE]') continue; try { const item = JSON.parse(data); const delta = item.choices?.[0]?.delta || {}; const message = item.choices?.[0]?.message || {}; if (delta.reasoning_content || delta.reasoning || message.reasoning_content) onThinking(); if (delta.content || message.content) onDelta(delta.content || message.content); } catch { /* ignore provider keepalive */ } } }
+    const consume = force => {
+      const records = buffer.split(/\r?\n\r?\n/);
+      buffer = force ? '' : records.pop();
+      records.forEach(record => aiV2ProcessStreamRecord(record, onDelta, onThinking));
+      if (force && buffer.trim()) aiV2ProcessStreamRecord(buffer, onDelta, onThinking);
+    };
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      consume(false);
+      // Some OpenAI-compatible gateways emit one JSON object per line rather than SSE events.
+      if (/^(?:data:\s*)?\{/.test(buffer.trim()) && buffer.includes('\n')) {
+        const lines = buffer.split(/\r?\n/); buffer = lines.pop();
+        lines.forEach(line => aiV2ProcessStreamRecord(line, onDelta, onThinking));
+      }
+    }
+    buffer += decoder.decode(); consume(true);
   } finally { clearTimeout(timer); }
+}
+function aiV2CurrentFormSettings() {
+  return { provider: $('#settingAiProvider').value, baseUrl: $('#settingAiBaseUrl').value.trim().replace(/\/$/, ''), model: $('#settingAiModel').value.trim(), reasoning: $('#settingAiReasoning').checked, apiKey: $('#settingAiApiKey').value.trim() };
+}
+async function testAiConnection() {
+  const settings = aiV2CurrentFormSettings();
+  if (!settings.apiKey || !settings.baseUrl || !settings.model) return showToast('请先填写模型接口、模型名称和 API Key', 'error');
+  try { if (new URL(settings.baseUrl).protocol !== 'https:') throw new Error('模型接口必须是 HTTPS 地址'); } catch (error) { return showToast(error.message || '模型接口地址无效', 'error'); }
+  const button = $('#btnTestAiConnection'); const original = button.textContent; let received = '';
+  button.disabled = true; button.textContent = '⏳ 测试中';
+  try {
+    await aiV2Stream({ ...settings, messages: [{ role: 'user', content: 'Please reply with exactly OK.' }], context: { mode: 'connection-test' } }, part => { received += part; }, () => {});
+    if (!received.trim()) throw new Error('模型响应成功，但未包含可显示文本；请检查所选模型是否支持 Chat Completions。');
+    showToast(`模型连接成功：${received.trim().slice(0, 48)}`, 'success');
+  } catch (error) { showToast(`模型连接失败：${error.message}`, 'error'); }
+  finally { button.disabled = false; button.textContent = original; }
 }
 async function aiV2Send() {
   const input = $('#aiInput'); const content = input.value.trim(); const settings = AppState.aiSettings || aiV2Settings(); const image = AppState.aiImage;
@@ -70,7 +120,7 @@ function initAiAssistantV2() {
   AppState.aiSettings = aiV2Settings(); AppState.aiMessages = [{ role: 'assistant', content: '你好，我会结合当前面板状态协助你处理连接、终端、文件、监控和日志。' }];
   $('#settingAiProvider').innerHTML = APP_CONFIG.ai.providers.map(provider => `<option value="${escapeHtml(provider.id)}">${escapeHtml(provider.label)}</option>`).join(''); $('#settingAiProvider').value = AppState.aiSettings.provider;
   aiV2RenderPresets(AppState.aiSettings.provider, AppState.aiSettings.model); $('#settingAiBaseUrl').value = AppState.aiSettings.baseUrl; $('#settingAiModel').value = AppState.aiSettings.model; $('#settingAiApiKey').value = AppState.aiSettings.apiKey; $('#settingAiReasoning').checked = AppState.aiSettings.reasoning;
-  $('#settingAiProvider').addEventListener('change', event => aiV2ApplyProvider(event.target.value)); $('#settingAiModelPreset').addEventListener('change', event => { $('#settingAiModel').value = event.target.value; });
+  $('#settingAiProvider').addEventListener('change', event => aiV2ApplyProvider(event.target.value)); $('#settingAiModelPreset').addEventListener('change', event => { $('#settingAiModel').value = event.target.value; }); $('#btnTestAiConnection').addEventListener('click', testAiConnection);
   $('#aiLauncher').addEventListener('click', () => aiV2Open(!$('#aiAssistant').classList.contains('open'))); $('#btnCloseAi').addEventListener('click', () => aiV2Open(false)); $('#btnSendAi').addEventListener('click', aiV2Send);
   $('#btnAiReasoning').addEventListener('click', () => { AppState.aiSettings.reasoning = !AppState.aiSettings.reasoning; $('#settingAiReasoning').checked = AppState.aiSettings.reasoning; aiV2UpdateProviderStatus(); }); $('#settingAiReasoning').addEventListener('change', event => { AppState.aiSettings.reasoning = event.target.checked; aiV2UpdateProviderStatus(); });
   $('#aiImageInput').addEventListener('change', event => aiV2ReadImage(event.target.files[0])); $('#btnRemoveAiImage').addEventListener('click', aiV2ClearImage); $('#btnClearAi').addEventListener('click', () => { AppState.aiMessages = [{ role: 'assistant', content: '对话已清空。需要我协助什么？' }]; aiV2ClearImage(); aiV2RenderMessages(); });

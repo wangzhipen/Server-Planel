@@ -1,0 +1,29 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const createAiStreamRouter = require('../routes/ai-stream');
+const { endpointsFor, extractProviderPart, writeJsonAsStream } = createAiStreamRouter._test;
+
+function responseCollector() {
+  let output = '';
+  return { write: value => { output += value; }, end: () => {}, get output() { return output; } };
+}
+
+test('AI endpoint candidates include /v1 for a provider root URL', () => {
+  assert.deepEqual(endpointsFor('https://api.example.com'), ['https://api.example.com/chat/completions', 'https://api.example.com/v1/chat/completions']);
+  assert.deepEqual(endpointsFor('https://api.example.com/v1'), ['https://api.example.com/v1/chat/completions']);
+});
+
+test('AI stream compatibility extracts OpenAI delta, message and text content', () => {
+  assert.deepEqual(extractProviderPart({ choices: [{ delta: { content: 'A', reasoning_content: 'r' } }] }), { content: 'A', reasoning: 'r' });
+  assert.deepEqual(extractProviderPart({ choices: [{ message: { content: 'B' } }] }), { content: 'B', reasoning: '' });
+  assert.deepEqual(extractProviderPart({ choices: [{ text: 'C' }] }), { content: 'C', reasoning: '' });
+});
+
+test('AI stream compatibility normalizes NDJSON responses', () => {
+  const res = responseCollector();
+  writeJsonAsStream('{"choices":[{"message":{"content":"hello"}}]}\n{"choices":[{"message":{"content":" world"}}]}', res);
+  assert.match(res.output, /hello/);
+  assert.match(res.output, /world/);
+  assert.match(res.output, /data: \[DONE\]/);
+});

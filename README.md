@@ -1,6 +1,6 @@
 # 服务器管理面板
 
-原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `2.10.10`，包含 JWT 鉴权、审计日志、限流、分片续传、文件管理、主机列表、多主机 WebShell、圆环/指数监控图表和 Linux 软件一键安装/删除。
+原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `2.10.11`，包含 JWT 鉴权、审计日志、限流、分片续传、文件管理、主机列表、多主机 WebShell、圆环/指数监控图表和 Linux 软件一键安装/删除。
 
 ## 启动
 
@@ -32,10 +32,12 @@ AI 助手可在“设置”中配置 OpenAI 兼容的 HTTPS 接口、模型名�
 AI 设置内置 DeepSeek、智谱 GLM、Kimi 与通义千问 Qwen 的官方兼容接口预设，也支持自定义兼容接口。视觉模型可上传 PNG/JPEG/WebP/GIF 图片（单张最多 3MB），深度思考会启用更审慎的回答策略及对应兼容参数；图片只在本次模型请求中传递，不会保存到面板服务器。
 
 AI 工作台以流式方式显示模型输出，并提供深度思考状态标识。当前预设模型为 `deepseek-v4-pro`、`deepseek-v4-flash`、`glm-5`、`qwen3.6-plus` 与 `kimi-2.7`；模型名称仍可手动修改，以适配服务商控制台实际开通的版本。
+设置页的“测试模型”会用当前表单中的接口、模型和会话密钥发送一条最小请求，不写入对话历史；失败信息会保留上游 HTTP 状态和可安全展示的响应摘要，便于定位第三方兼容平台的路径或模型配置问题。
 
 AI 设置字段和对话操作沿用面板既有的语义图标体系，包含服务商、模型、接口、密钥、深度思考、图片、清空和发送状态。
 
 流式代理同时兼容 SSE 与部分兼容平台返回的普通 JSON 响应；根域名接口在 `chat/completions` 返回 404 时会自动尝试 `v1/chat/completions`，便于接入第三方兼容平台。
+代理还会标准化 CRLF SSE、NDJSON（一行一个 JSON）以及 `delta.content`、`message.content`、`choices[].text` 等常见返回形式；浏览器端使用同一解析器逐段渲染内容。
 
 ## 功能
 

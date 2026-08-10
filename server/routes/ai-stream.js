@@ -31,13 +31,31 @@ function providerOptions(provider, reasoning) {
   if (provider === 'glm') return { thinking: { type: 'enabled' } };
   return {};
 }
-function writeJsonAsStream(raw, res) {
-  let payload = {}; try { payload = JSON.parse(raw); } catch { throw new Error('模型返回的响应格式无效'); }
+function extractProviderPart(payload) {
   const choice = payload.choices?.[0] || {}; const message = choice.message || choice.delta || {};
-  const reasoning = message.reasoning_content || message.reasoning || '';
-  const content = typeof message.content === 'string' ? message.content : choice.text || '';
+  const reasoning = message.reasoning_content || message.reasoning || payload.reasoning_content || payload.reasoning || '';
+  const content = typeof message.content === 'string' ? message.content : choice.text || payload.content || payload.text || '';
+  return { reasoning: typeof reasoning === 'string' ? reasoning : '', content: typeof content === 'string' ? content : '' };
+}
+function writeProviderPart(payload, res) {
+  const { reasoning, content } = extractProviderPart(payload || {});
   if (reasoning) res.write(`data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: reasoning } }] })}\n\n`);
   if (content) res.write(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`);
+  return Boolean(reasoning || content);
+}
+function writeJsonAsStream(raw, res) {
+  const lines = String(raw || '').trim().split(/\r?\n/).filter(Boolean);
+  let emitted = false;
+  for (const line of lines) {
+    const candidate = line.replace(/^data:\s*/, '').trim();
+    if (!candidate || candidate === '[DONE]') continue;
+    try { emitted = writeProviderPart(JSON.parse(candidate), res) || emitted; } catch { /* Try the complete body below. */ }
+  }
+  if (!emitted) {
+    let payload = {}; try { payload = JSON.parse(raw); } catch { throw new Error('模型返回的响应格式无效，预期为 JSON、NDJSON 或 SSE'); }
+    emitted = writeProviderPart(payload, res);
+  }
+  if (!emitted) throw new Error('模型响应不包含可显示的文本字段');
   res.write('data: [DONE]\n\n'); res.end();
 }
 function streamResponse(endpoints, apiKey, payload, res, index = 0) {
@@ -46,7 +64,7 @@ function streamResponse(endpoints, apiKey, payload, res, index = 0) {
     const request = https.request(endpoints[index], { method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), Accept: 'text/event-stream' }, timeout: 70000 }, upstream => {
       if (upstream.statusCode === 404 && index + 1 < endpoints.length) { upstream.resume(); streamResponse(endpoints, apiKey, payload, res, index + 1).then(resolve, reject); return; }
       if ((upstream.statusCode || 502) < 200 || (upstream.statusCode || 502) >= 300) {
-        let raw = ''; upstream.setEncoding('utf8'); upstream.on('data', chunk => { raw += chunk; }); upstream.on('end', () => { try { const body = JSON.parse(raw); reject(new Error(body.error?.message || body.message || body.msg || `模型服务请求失败 (${upstream.statusCode})`)); } catch { reject(new Error(`模型服务请求失败 (${upstream.statusCode})`)); } }); return;
+        let raw = ''; upstream.setEncoding('utf8'); upstream.on('data', chunk => { raw += chunk; }); upstream.on('end', () => { try { const body = JSON.parse(raw); reject(new Error(body.error?.message || body.message || body.msg || `模型服务请求失败 (HTTP ${upstream.statusCode})`)); } catch { reject(new Error(`模型服务请求失败 (HTTP ${upstream.statusCode})：${raw.slice(0, 180).replace(/\s+/g, ' ') || '上游未返回详情'}`)); } }); return;
       }
       res.status(200); res.setHeader('Content-Type', 'text/event-stream; charset=utf-8'); res.setHeader('Cache-Control', 'no-cache, no-transform'); res.setHeader('Connection', 'keep-alive'); res.flushHeaders?.();
       const type = String(upstream.headers['content-type'] || '');
@@ -73,3 +91,4 @@ module.exports = function createAiStreamRouter() {
     catch (error) { if (!res.headersSent) res.status(502).json({ success: false, message: error.message || '模型服务不可用' }); else res.end(); }
   };
 };
+module.exports._test = { endpointsFor, extractProviderPart, writeJsonAsStream };
