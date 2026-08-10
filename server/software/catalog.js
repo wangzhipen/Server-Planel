@@ -46,6 +46,7 @@ const SOFTWARE_CATALOG = [
     description: '主流开源关系型数据库。',
     defaultVersion: 'system', versions: ['system', '9.7', '9.6', '9.5', '8.4', '8.0', '5.7'],
     service: 'mysql', website: 'https://www.mysql.com/',
+    officialFallback: { provider: 'MySQL Community', type: 'binary', architectures: ['amd64', 'arm64'], excludes: ['alpine'], requires: ['glibc>=2.28'] },
   },
   {
     id: 'postgresql', name: 'PostgreSQL', icon: '🐘', category: '数据库',

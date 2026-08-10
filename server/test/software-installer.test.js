@@ -119,6 +119,7 @@ test('supported runtimes use an architecture-checked official binary fallback', 
     ['kafka', '4.3', /downloads\.apache\.org\/kafka/],
     ['zookeeper', '3.9', /dlcdn\.apache\.org\/zookeeper/],
     ['elasticsearch', '9.5', /artifacts\.elastic\.co\/downloads\/elasticsearch/],
+    ['mysql', '8.4', /dev\.mysql\.com\/get\/Downloads\/MySQL-8\.4/],
   ]) {
     const fallbackPlan = buildInstallPlan(validateInstallRequest({ softwareId, version, targetDir: '/opt/apps' }), platform, null, { source: 'official-binary' });
     assert.equal(fallbackPlan.strategy, 'official-binary');

@@ -10,6 +10,7 @@ const SYSTEM_VERSIONS = {
   kafka: '4.3',
   zookeeper: '3.9',
   elasticsearch: '9.5',
+  mysql: '8.4',
 };
 
 function shellQuote(value) {
@@ -309,7 +310,42 @@ function elasticsearchDescriptor(request, platform) {
   return { packageName: 'Elasticsearch ' + version + ' official binary', sourceLabel: 'Elastic official binary', probe, install, verify: 'test -x ' + shellQuote(path.join(workspace, 'runtime', 'bin', 'elasticsearch')), runtimePath: path.join(workspace, 'runtime') };
 }
 
-const BUILDERS = { nodejs: nodeDescriptor, java: javaDescriptor, tomcat: tomcatDescriptor, docker: dockerDescriptor, kafka: apacheKafkaDescriptor, zookeeper: apacheZooKeeperDescriptor, elasticsearch: elasticsearchDescriptor };
+const MYSQL_RELEASES = {
+  '9.0': { version: '9.0.1', glibc: '2.28', ext: 'tar.xz' },
+  '8.4': { version: '8.4.10', glibc: '2.28', ext: 'tar.xz' },
+  '8.0': { version: '8.0.43', glibc: '2.28', ext: 'tar.xz' },
+  '5.7': { version: '5.7.44', glibc: '2.12', ext: 'tar.gz' },
+};
+
+function mysqlDescriptor(request, platform) {
+  if (!nonAlpine(platform)) return null;
+  const version = requestedVersion(request);
+  const release = MYSQL_RELEASES[String(version)];
+  if (!release) return null;
+  const arch = platform.arch === 'amd64' ? 'x86_64' : 'aarch64';
+  const file = 'mysql-' + release.version + '-linux-glibc' + release.glibc + '-' + arch + '.' + release.ext;
+  const url = 'https://dev.mysql.com/get/Downloads/MySQL-' + version + '/' + file;
+  const workspace = path.join(request.targetDir, request.softwareId, request.version);
+  const packages = path.join(workspace, 'packages');
+  const archive = path.join(packages, file);
+  const sums = path.join(packages, file + '.md5');
+  const glibcCheck = release.glibc === '2.28'
+    ? 'GLIBC_VERSION=$(getconf GNU_LIBC_VERSION 2>/dev/null | awk \'{print $2}\')\nif ! printf "%s\\n" "$GLIBC_VERSION" | awk -F. \'NF >= 2 && ($1 > 2 || ($1 == 2 && $2 >= 28)) {print 1}\' | grep -q 1; then printf "%s\\n" "MySQL generic binary requires glibc 2.28 or newer" >&2; exit 46; fi'
+    : '';
+  const probe = ['set -eu', fetchHelpers(), glibcCheck, 'probe_url ' + shellQuote(url), 'printf "%s\\n" OFFICIAL_READY'].filter(Boolean).join('\n');
+  const install = [
+    fetchHelpers(), glibcCheck, 'install -d -m 0755 ' + shellQuote(packages) + ' ' + shellQuote(path.join(workspace, 'unpack')) + ' ' + shellQuote(path.join(workspace, 'runtime')),
+    'fetch_url ' + shellQuote(url) + ' ' + shellQuote(archive), 'fetch_url ' + shellQuote(url + '.md5') + ' ' + shellQuote(sums),
+    'MYSQL_HASH=$(awk \'{print $1; exit}\' ' + shellQuote(sums) + ')', 'test -n "$MYSQL_HASH"',
+    'printf "%s  %s\\n" "$MYSQL_HASH" ' + shellQuote(archive) + ' | md5sum -c -',
+    'tar -x' + (release.ext === 'tar.gz' ? 'z' : 'J') + 'f ' + shellQuote(archive) + ' -C ' + shellQuote(path.join(workspace, 'unpack')),
+    'MYSQL_ROOT=$(find ' + shellQuote(path.join(workspace, 'unpack')) + ' -mindepth 1 -maxdepth 1 -type d | head -1)', 'test -n "$MYSQL_ROOT"',
+    'cp -a "$MYSQL_ROOT"/. ' + shellQuote(path.join(workspace, 'runtime')) + '/', 'test -x ' + shellQuote(path.join(workspace, 'runtime', 'bin', 'mysqld')),
+  ].filter(Boolean).join('\n');
+  return { packageName: 'MySQL ' + release.version + ' official generic binary', sourceLabel: 'MySQL official generic binary', probe, install, verify: 'test -x ' + shellQuote(path.join(workspace, 'runtime', 'bin', 'mysqld')), runtimePath: path.join(workspace, 'runtime') };
+}
+
+const BUILDERS = { nodejs: nodeDescriptor, java: javaDescriptor, tomcat: tomcatDescriptor, docker: dockerDescriptor, kafka: apacheKafkaDescriptor, zookeeper: apacheZooKeeperDescriptor, elasticsearch: elasticsearchDescriptor, mysql: mysqlDescriptor };
 
 function getOfficialBinaryFallback(request, platform) {
   const builder = BUILDERS[request?.softwareId];
