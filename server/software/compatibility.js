@@ -8,6 +8,7 @@ const {
   buildInstallPlan,
   buildRepositoryVersionCommand,
   resolveRepositoryVersion,
+  canUseOfficialBinaryFallback,
 } = require('./installer');
 const { runSshCommand } = require('./ssh');
 
@@ -44,12 +45,17 @@ async function inspectSoftwareCompatibility(input, runCommand = runSshCommand) {
     ].join('\n')).join('\n');
     const query = await runCommand(input, combinedCommand, { timeoutMs: 20000 });
     if (query.code !== 0 || !String(query.stdout || '').trim()) {
+      const officialFallback = canUseOfficialBinaryFallback({ softwareId: software.id, version: 'system' }, platform);
       return {
         softwareId: software.id,
         platform,
-        fallback: false,
-        fallbackReason: '目标服务器仓库没有可解析的版本信息，未执行不可靠的版本安装',
-        versions: versions.map(item => item.error ? { version: item.version, available: false, reason: item.error.message } : { version: item.version, available: false, packageName: item.plan.packageName, reason: '仓库索引不可用' }),
+        fallback: officialFallback,
+        fallbackReason: officialFallback ? '系统仓库没有 Nginx，将使用 nginx.org 官方签名二进制仓库' : '目标服务器仓库没有可解析的版本信息，未执行不可靠的版本安装',
+        versions: versions.map(item => item.error
+          ? { version: item.version, available: false, reason: item.error.message }
+          : item.version === 'system' && officialFallback
+            ? { version: item.version, available: true, packageName: item.plan.packageName, source: 'nginx-official' }
+            : { version: item.version, available: false, packageName: item.plan.packageName, reason: '仓库索引不可用' }),
       };
     }
     commands.forEach((command, index) => outputByCommand.set(command, extractQueryOutput(query.stdout, index)));
@@ -62,6 +68,18 @@ async function inspectSoftwareCompatibility(input, runCommand = runSshCommand) {
     } catch (error) { return { version: item.version, available: false, packageName: item.plan.packageName, reason: error.message }; }
   });
   if (!resolvedVersions.some(item => item.available)) {
+    const officialFallback = canUseOfficialBinaryFallback({ softwareId: software.id, version: 'system' }, platform);
+    if (officialFallback) {
+      return {
+        softwareId: software.id,
+        platform,
+        fallback: true,
+        fallbackReason: '系统仓库没有 Nginx，将使用 nginx.org 官方签名二进制仓库',
+        versions: resolvedVersions.map(item => item.version === 'system'
+          ? { version: item.version, available: true, packageName: item.packageName, source: 'nginx-official' }
+          : item),
+      };
+    }
     return { softwareId: software.id, platform, fallback: false, fallbackReason: '目标服务器仓库没有可用版本，未执行不可靠的版本安装', versions: resolvedVersions };
   }
   return { softwareId: software.id, platform, versions: resolvedVersions };

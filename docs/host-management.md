@@ -22,6 +22,8 @@
 
 页面刷新后如果连接表单只恢复了主机地址而没有恢复密码，监控会优先匹配同地址的已保存主机并解密凭据；没有已保存凭据时会提示重新测试连接，不会发起无密码 SSH 请求。
 
+生产环境启用主机密钥校验后，新主机会在指纹未加入 `SSH_HOST_KEY_FINGERPRINTS` 时显示 `Host denied (verification failed)`。应先通过可信渠道核对该主机的 SHA-256 指纹，再按 `host:port=SHA256:...` 追加到服务端白名单；不会通过关闭校验来绕过安全检查。
+
 ## 兼容性说明
 
 监控命令兼容常见 Linux 发行版（CentOS/RHEL、Debian/Ubuntu、Alpine 等）提供的 `top`、`free`、`df`、`uptime`、`ps` 和 `/proc`。缺失单项命令时接口仍返回其余指标，前端将缺失值显示为 `--`，不会阻塞其它主机的采样。

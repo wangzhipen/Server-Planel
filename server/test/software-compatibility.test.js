@@ -37,7 +37,7 @@ test('compatibility scan disables versions absent from the target repository', a
 test('compatibility refuses installation when repository metadata is unavailable', async () => {
   const commands = [];
   const result = await inspectSoftwareCompatibility({
-    host: 'server.example', username: 'root', password: 'secret', softwareId: 'nginx', targetDir: '/opt/apps',
+    host: 'server.example', username: 'root', password: 'secret', softwareId: 'redis', targetDir: '/opt/apps',
   }, async (_input, command) => {
     commands.push(command);
     if (commands.length === 1) return { code: 0, stderr: '', stdout: 'ID=centos\nVERSION_ID="7"\nID_LIKE="rhel fedora"\n__ARCH__=x86_64\n__PKG__=yum\n__INIT__=systemd\n' };
@@ -47,4 +47,18 @@ test('compatibility refuses installation when repository metadata is unavailable
   assert.equal(typeof result.fallbackReason, 'string');
   assert.ok(result.versions.every(item => item.available === false));
   assert.equal(commands.length, 2);
+});
+
+test('compatibility uses the official signed Nginx binary fallback when dnf has no package', async () => {
+  const result = await inspectSoftwareCompatibility({
+    host: 'server.example', username: 'root', password: 'secret', softwareId: 'nginx', targetDir: '/opt/apps',
+  }, async (_input, command) => {
+    if (command.includes('cat /etc/os-release')) return { code: 0, stderr: '', stdout: 'ID=alinux\nVERSION_ID="4"\nID_LIKE="rhel fedora"\n__ARCH__=x86_64\n__PKG__=dnf\n__INIT__=systemd\n' };
+    return { code: 0, stderr: '', stdout: '__PANEL_QUERY_0_BEGIN__\nNo matching Packages to list\n__PANEL_QUERY_0_END__\n' };
+  });
+  const system = result.versions.find(item => item.version === 'system');
+  assert.equal(result.fallback, true);
+  assert.equal(system.available, true);
+  assert.equal(system.packageName, 'nginx');
+  assert.equal(system.source, 'nginx-official');
 });

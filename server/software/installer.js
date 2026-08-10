@@ -119,6 +119,44 @@ function packageInstallCommand(packageManager, packageName, repositoryVersion, w
   }
 }
 
+function canUseOfficialBinaryFallback(request, platform) {
+  return request?.softwareId === 'nginx'
+    && request?.version === 'system'
+    && ['dnf', 'yum'].includes(platform?.packageManager)
+    && ['amd64', 'arm64'].includes(platform?.arch);
+}
+
+function nginxOfficialInstallCommand(packageManager, workspace, platform) {
+  const cacheDir = path.join(workspace, 'packages');
+  const repoFile = path.join(cacheDir, 'nginx-official.repo');
+  const keyFile = path.join(cacheDir, 'nginx_signing.key');
+  const arch = platform.arch === 'arm64' ? 'aarch64' : 'x86_64';
+  const quotedCacheDir = shellQuote(cacheDir);
+  const quotedRepoFile = shellQuote(repoFile);
+  const quotedKeyFile = shellQuote(keyFile);
+  const packageManagerCommand = packageManager === 'yum' ? 'yum' : 'dnf';
+  return `install -d -m 0755 ${quotedCacheDir}
+NGINX_REPO_URL=''
+for NGINX_EL in 9 8 7; do
+  NGINX_CANDIDATE="https://nginx.org/packages/stable/rhel/$NGINX_EL/${arch}/"
+  if command -v curl >/dev/null 2>&1 && curl --fail --silent --show-error --location --max-time 12 "$NGINX_CANDIDATE/repodata/repomd.xml" -o /dev/null; then NGINX_REPO_URL="$NGINX_CANDIDATE"; break; fi
+  if command -v wget >/dev/null 2>&1 && wget -q --timeout=12 -O /dev/null "$NGINX_CANDIDATE/repodata/repomd.xml"; then NGINX_REPO_URL="$NGINX_CANDIDATE"; break; fi
+done
+if [ -z "$NGINX_REPO_URL" ]; then printf '%s\\n' 'nginx.org 官方二进制仓库不可访问' >&2; exit 43; fi
+if command -v curl >/dev/null 2>&1; then curl --fail --silent --show-error --location --max-time 20 https://nginx.org/keys/nginx_signing.key -o ${quotedKeyFile}; elif command -v wget >/dev/null 2>&1; then wget -q --timeout=20 -O ${quotedKeyFile} https://nginx.org/keys/nginx_signing.key; else printf '%s\\n' '缺少 curl 或 wget，无法下载 nginx 官方签名密钥' >&2; exit 44; fi
+rpm --import ${quotedKeyFile}
+cat > ${quotedRepoFile} <<'PANEL_NGINX_REPO'
+[nginx-official]
+name=nginx official stable binary packages
+baseurl=$NGINX_REPO_URL
+enabled=1
+gpgcheck=1
+gpgkey=file://${keyFile}
+module_hotfixes=true
+PANEL_NGINX_REPO
+${packageManagerCommand} --setopt=reposdir=${quotedCacheDir} --setopt=cachedir=${quotedCacheDir} --setopt=keepcache=True --disablerepo='*' --enablerepo=nginx-official install -y nginx`;
+}
+
 function packageVerifyCommand(packageManager, packageName) {
   const quotedPackage = shellQuote(packageName);
   if (packageManager === 'apt') return `dpkg-query -W -f='Package: \${Package}\\nVersion: \${Version}\\n' ${quotedPackage}`;
@@ -188,7 +226,7 @@ function packageRemoveCommand(packageManager, packageName) {
   }
 }
 
-function buildInstallPlan(requestInput, platform, repositoryVersion = null) {
+function buildInstallPlan(requestInput, platform, repositoryVersion = null, options = {}) {
   const request = validateInstallRequest(requestInput);
   if (!PACKAGE_NAMES[platform.packageManager]) throw new Error(`当前 Linux 包管理器暂不支持: ${platform.packageManager}`);
   if (!['amd64', 'arm64'].includes(platform.arch)) throw new Error(`当前 CPU 架构暂不支持: ${platform.arch}`);
@@ -196,7 +234,10 @@ function buildInstallPlan(requestInput, platform, repositoryVersion = null) {
   if (!packageName) throw new Error(`${request.softwareId} 暂不支持 ${platform.packageManager} 二进制安装`);
   const workspace = path.join(request.targetDir, request.softwareId, request.version);
   const serviceName = resolveValue(SERVICE_NAMES, request, platform.packageManager);
-  const installCommand = packageInstallCommand(platform.packageManager, packageName, repositoryVersion, workspace);
+  const source = options.source || 'native-package';
+  const installCommand = source === 'nginx-official'
+    ? nginxOfficialInstallCommand(platform.packageManager, workspace, platform)
+    : packageInstallCommand(platform.packageManager, packageName, repositoryVersion, workspace);
   const beforeServiceCommand = request.softwareId === 'postgresql' && ['dnf', 'yum'].includes(platform.packageManager)
     ? `\nif [ ! -s /var/lib/pgsql/data/PG_VERSION ]; then postgresql-setup initdb; fi`
     : request.softwareId === 'mysql' && platform.packageManager === 'apk' && platform.initSystem === 'openrc'
@@ -239,7 +280,8 @@ printf '%s\\n' 'INSTALL_SUCCESS'
     packageName,
     repositoryVersion,
     serviceName,
-    strategy: 'native-package',
+    strategy: source === 'nginx-official' ? 'official-binary' : 'native-package',
+    fallbackReason: source === 'nginx-official' ? '目标发行版仓库没有 Nginx，安装时使用 nginx.org 官方签名二进制仓库' : undefined,
     script,
   };
 }
@@ -371,4 +413,5 @@ module.exports = {
   normalizeInstalledVersion,
   buildRepositoryVersionCommand,
   resolveRepositoryVersion,
+  canUseOfficialBinaryFallback,
 };

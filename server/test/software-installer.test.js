@@ -11,6 +11,7 @@ const {
   normalizeInstalledVersion,
   buildRepositoryVersionCommand,
   resolveRepositoryVersion,
+  canUseOfficialBinaryFallback,
 } = require('../software/installer');
 
 test('installer validates catalog selections and safe absolute target directories', () => {
@@ -74,6 +75,18 @@ test('system version still requires an available binary package', () => {
 
   assert.equal(resolveRepositoryVersion(plan, 'redis.x86_64 3.2.12-2.el7 epel'), null);
   assert.throws(() => resolveRepositoryVersion(plan, ''), /没有可用的二进制包/);
+});
+
+test('Nginx can fall back to the official signed binary repository on dnf/yum', () => {
+  const request = validateInstallRequest({ softwareId: 'nginx', version: 'system', targetDir: '/opt/apps' });
+  const platform = { os: 'alinux', version: '4', family: 'rhel fedora', arch: 'amd64', packageManager: 'dnf', initSystem: 'systemd' };
+  assert.equal(canUseOfficialBinaryFallback(request, platform), true);
+  const plan = buildInstallPlan(request, platform, null, { source: 'nginx-official' });
+  assert.equal(plan.strategy, 'official-binary');
+  assert.equal(plan.packageName, 'nginx');
+  assert.match(plan.script, /nginx\.org\/packages\/stable\/rhel/);
+  assert.match(plan.script, /dnf --setopt=reposdir=/);
+  assert.match(plan.script, /rpm --import/);
 });
 
 test('service packages and names follow the selected distro version', () => {

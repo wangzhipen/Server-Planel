@@ -282,6 +282,7 @@ body {
 .software-pagination[hidden] { display: none; }
 .software-pagination .btn:disabled { opacity: .45; cursor: not-allowed; }
 .software-platform { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 18px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-input); }
+.software-platform[hidden] { display: none; }
 .software-platform span { min-width: 0; }
 .software-platform small, .software-platform strong { display: block; }
 .software-platform small { margin-bottom: 5px; color: var(--text-secondary); font-size: 10px; }
