@@ -37,6 +37,8 @@
 
 兼容性和预检接口共享每 IP 每分钟 20 次的限流，并且同一面板用户最多同时执行 2 个 SSH 探测；安装 WebSocket 仍独立执行每用户最多 2 个任务的并发控制。
 
+兼容性回归覆盖 Ubuntu/Debian 的 apt、RHEL/CentOS/Alma/Rocky/Amazon Linux 的 dnf/yum、openSUSE 的 zypper、Alpine 的 apk 和 Arch 的 pacman。实际可用版本仍以目标机仓库元数据为准；没有仓库包的组件只有在已登记官网端点、系统发行版和 CPU 架构均匹配时才会启用二进制回退。
+
 ## 目录与二进制位置
 
 用户选择的是软件安装工作目录，结构为：
