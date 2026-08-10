@@ -25,6 +25,7 @@ async function saveSSHConfig() {
     try {
       if (masterPassword) await setMasterPassword(masterPassword);
       const saved = await HostStore.save({ ...cfg, name, id: existing?.id });
+      HostStore.markConnected(saved.id);
       AppState.activeHostId = saved.id;
       AppState.hosts = HostStore.list();
       renderHostList();

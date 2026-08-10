@@ -16,6 +16,9 @@ const softwareState = {
   detailsOpen: false,
   generation: 0,
   operationToken: null,
+  hostLoading: false,
+  pendingHostId: '',
+  hostRequest: 0,
 };
 
 function resetSoftwareUserState() {
@@ -27,6 +30,9 @@ function resetSoftwareUserState() {
   softwareState.compatibilityRequest += 1;
   softwareState.detailsOpen = false;
   softwareState.operationToken = null;
+  softwareState.hostLoading = false;
+  softwareState.pendingHostId = '';
+  softwareState.hostRequest += 1;
   const version = $('#softwareVersion');
   if (version) { version.disabled = true; version.innerHTML = '<option value="">请先选择软件</option>'; }
   const platform = $('#softwarePlatform');
@@ -133,7 +139,8 @@ async function refreshSoftwareCompatibility() {
   softwareState.compatibilityLoading = true;
   softwareState.compatibilityId = '';
   $('#softwareVersion').disabled = true;
-  $('#softwareConnectionStatus').textContent = '正在检测目标服务器仓库…';
+  const hostSelector = $('#softwareConnectionStatus');
+  if (hostSelector) { hostSelector.title = '正在检测目标服务器仓库…'; hostSelector.setAttribute('aria-busy', 'true'); }
   updateSoftwareAvailability();
 
   try {
@@ -189,6 +196,73 @@ function getSoftwareOperationPayload(operation = 'install') {
 function getSoftwareInstallPayload() { return getSoftwareOperationPayload('install'); }
 function getSoftwareRemovePayload() { return getSoftwareOperationPayload('uninstall'); }
 
+function softwareHostEntries() {
+  if (!AppState.isAuthenticated) return [];
+  const hosts = HostStore.list().map(host => ({ ...host, tested: Boolean(host.lastConnectedAt) }));
+  const current = AppState.sshConfig || {};
+  const matchesCurrent = host => host.host === current.host && Number(host.port) === Number(current.port || 22) && host.username === current.username;
+  if (isCurrentSSHConnectionVerified() && !hosts.some(matchesCurrent)) {
+    hosts.unshift({ id: '__current__', name: $('#sshHostName')?.value.trim() || `${current.username}@${current.host}`, host: current.host, port: current.port || 22, username: current.username, tested: true });
+  }
+  return hosts;
+}
+
+function currentSoftwareHostId(entries = softwareHostEntries()) {
+  const current = AppState.sshConfig || {};
+  const active = entries.find(host => host.id === AppState.activeHostId);
+  if (active) return active.id;
+  return entries.find(host => host.host === current.host && Number(host.port) === Number(current.port || 22) && host.username === current.username)?.id || '';
+}
+
+function renderSoftwareHostSelector() {
+  const select = $('#softwareConnectionStatus');
+  if (!select) return;
+  const entries = softwareHostEntries();
+  const currentId = currentSoftwareHostId(entries);
+  const selectedId = softwareState.hostLoading && softwareState.pendingHostId ? softwareState.pendingHostId : currentId;
+  if (!entries.length) {
+    select.innerHTML = '<option value="">请先测试 SSH 连接</option>';
+    select.value = '';
+  } else {
+    select.innerHTML = entries.map(host => {
+      const suffix = host.tested ? '已测试' : '未测试';
+      const label = `${host.name || host.host} · ${host.username}@${host.host}:${host.port}（${suffix}）`;
+      return `<option value="${escapeHtml(host.id)}">${escapeHtml(label)}</option>`;
+    }).join('');
+    select.value = entries.some(host => host.id === selectedId) ? selectedId : entries[0].id;
+  }
+  const verified = isCurrentSSHConnectionVerified();
+  select.disabled = softwareState.hostLoading || softwareState.compatibilityLoading || !entries.length;
+  select.classList.toggle('connected', verified);
+  select.title = softwareState.hostLoading ? '正在切换服务器…' : softwareState.compatibilityLoading ? '正在检测目标服务器仓库…' : verified ? `当前服务器：${getCurrentSoftwareHostName()}` : '请选择并测试服务器连接';
+  select.setAttribute('aria-busy', String(softwareState.hostLoading || softwareState.compatibilityLoading));
+}
+
+async function switchSoftwareHost(id) {
+  if (!id || softwareState.hostLoading || softwareState.installing) return;
+  if (id === '__current__') { renderSoftwareHostSelector(); return; }
+  if (id === currentSoftwareHostId() && isCurrentSSHConnectionVerified()) return;
+  const requestId = (softwareState.hostRequest || 0) + 1;
+  softwareState.hostRequest = requestId;
+  softwareState.hostLoading = true;
+  softwareState.pendingHostId = id;
+  renderSoftwareHostSelector();
+  try {
+    await testSavedHost(id, { silent: true });
+    if (requestId !== softwareState.hostRequest) return;
+    const host = HostStore.list().find(item => item.id === id);
+    showToast(`已切换到 ${host?.name || '目标服务器'}`, 'success');
+  } catch (error) {
+    if (requestId === softwareState.hostRequest) showToast(`切换服务器失败：${error.message}`, 'error');
+  } finally {
+    if (requestId !== softwareState.hostRequest) return;
+    softwareState.hostLoading = false;
+    softwareState.pendingHostId = '';
+    renderSoftwareHostSelector();
+    updateSoftwareAvailability();
+  }
+}
+
 function getCurrentSoftwareHostName() {
   const current = AppState.sshConfig || {};
   const saved = HostStore.list().find(host => host.id === AppState.activeHostId || (host.host === current.host && Number(host.port) === Number(current.port || 22) && host.username === current.username));
@@ -196,17 +270,16 @@ function getCurrentSoftwareHostName() {
 }
 
 function updateSoftwareAvailability() {
-  const ready = isCurrentSSHConnectionVerified() && Boolean(softwareState.selectedId) && !softwareState.installing;
+  const verified = isCurrentSSHConnectionVerified();
+  const ready = verified && Boolean(softwareState.selectedId) && !softwareState.installing && !softwareState.hostLoading;
   const selectedVersion = $('#softwareVersion').selectedOptions[0];
   const installReady = ready && softwareState.compatibilityId === softwareState.selectedId && !softwareState.compatibilityLoading && selectedVersion && !selectedVersion.disabled;
   $('#btnSoftwarePreflight').disabled = !ready;
   $('#btnSoftwareInstall').disabled = !installReady;
   $('#btnSoftwareRemove').disabled = !ready;
   const status = $('#softwareConnectionStatus');
-  status.classList.toggle('connected', isCurrentSSHConnectionVerified());
-  status.textContent = softwareState.compatibilityLoading
-    ? '正在检测目标服务器仓库…'
-    : isCurrentSSHConnectionVerified() ? `已连接 ${getCurrentSoftwareHostName()}` : '请先测试 SSH 连接';
+  renderSoftwareHostSelector();
+  if (status) status.setAttribute('aria-label', verified ? `选择当前服务器，当前为 ${getCurrentSoftwareHostName()}` : '选择当前服务器');
 }
 
 function renderSoftwarePlatform(platform, plan) {
@@ -381,12 +454,16 @@ function initSoftwareManager() {
   $('#btnSoftwarePreflight').addEventListener('click', () => requireSoftwareDetails(preflightSoftwareInstall));
   $('#btnSoftwareInstall').addEventListener('click', () => requireSoftwareDetails(startSoftwareInstall));
   $('#btnSoftwareRemove').addEventListener('click', () => requireSoftwareDetails(confirmSoftwareRemove));
+  $('#softwareConnectionStatus').addEventListener('change', event => switchSoftwareHost(event.target.value));
   EventBus.on('connection:changed', () => {
     softwareState.compatibilityId = '';
     softwareState.compatibilityRequest += 1;
     updateSoftwareAvailability();
     if (isCurrentSSHConnectionVerified() && softwareState.selectedId) refreshSoftwareCompatibility();
   });
-  EventBus.on('auth:changed', authenticated => { if (authenticated) loadSoftwareCatalog(); });
+  EventBus.on('auth:changed', authenticated => {
+    if (authenticated) { renderSoftwareHostSelector(); loadSoftwareCatalog(); }
+    else { softwareState.hostLoading = false; softwareState.pendingHostId = ''; renderSoftwareHostSelector(); updateSoftwareAvailability(); }
+  });
   updateSoftwareAvailability();
 }

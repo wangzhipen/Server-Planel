@@ -166,7 +166,7 @@
             <button class="btn btn-primary btn-sm" id="btnSoftwareInstall" disabled>🚀 一键安装</button>
             <button class="btn btn-danger btn-sm" id="btnSoftwareRemove" disabled>🗑️ 一键删除</button>
           </div>
-          <span class="software-connection-status" id="softwareConnectionStatus">请先测试 SSH 连接</span>
+          <select class="software-connection-status software-host-select" id="softwareConnectionStatus" aria-label="选择软件下载目标服务器"><option value="">请先测试 SSH 连接</option></select>
         </div>
         <div class="software-toolbar">
           <input id="softwareSearch" type="search" placeholder="搜索 PHP、Nginx、数据库或中间件">
