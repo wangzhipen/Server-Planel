@@ -80,6 +80,11 @@ async function testSavedHost(id, options = {}) {
     AppState.activeHostId = id;
     AppState.connected = true;
     AppState.sshConfig = { ...cfg };
+    $('#sshHost').value = cfg.host;
+    $('#sshPort').value = cfg.port;
+    $('#sshUser').value = cfg.username;
+    $('#sshPass').value = cfg.password || '';
+    $('#sshHostName').value = cfg.name || '';
     updateConnIndicator(true);
     updateUploadAvailability();
     EventBus.emit('connection:changed', true);
