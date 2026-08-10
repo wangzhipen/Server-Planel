@@ -43,6 +43,8 @@
 
 主流发行版回归覆盖 Ubuntu/Debian（apt）、RHEL/CentOS/Alma/Rocky/Amazon Linux（dnf/yum）、openSUSE（zypper）、Alpine（apk）和 Arch（pacman）。当发行版仓库没有包时，Apache Kafka、Apache ZooKeeper、Elasticsearch、MySQL Community Generic Linux 与既有运行时一样仅使用已登记的 HTTPS 官方归档；Apache 归档先探测版本索引，Kafka/ZooKeeper 下载校验 SHA512，MySQL 先检查 glibc 2.28+ 并校验 MD5，所有回退都要求 amd64/arm64 架构匹配并验证解包后的运行时文件。
 
+官网归档属于大文件传输，下载函数的单次超时为 900 秒并保留失败重试；兼容性探测仍使用短超时，不会因为下载容错策略拖慢版本检测。
+
 用户选择的是软件安装工作目录，结构为：
 
 ```text

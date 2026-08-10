@@ -28,8 +28,8 @@ function linuxArch(platform) {
 function fetchHelpers() {
   return [
     'fetch_url() {',
-    '  if command -v curl >/dev/null 2>&1; then curl --fail --silent --show-error --location --retry 2 --connect-timeout 8 --max-time 180 "$1" -o "$2";',
-    '  elif command -v wget >/dev/null 2>&1; then wget --quiet --timeout=20 --tries=3 -O "$2" "$1";',
+    '  if command -v curl >/dev/null 2>&1; then curl --fail --silent --show-error --location --retry 2 --connect-timeout 8 --max-time 900 "$1" -o "$2";',
+    '  elif command -v wget >/dev/null 2>&1; then wget --quiet --timeout=900 --tries=3 -O "$2" "$1";',
     '  else printf "%s\\n" "缺少 curl 或 wget，无法下载官方二进制包" >&2; return 44; fi',
     '}',
     'fetch_text() { fetch_url "$1" "$2"; }',
