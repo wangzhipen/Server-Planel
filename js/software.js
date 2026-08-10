@@ -15,6 +15,7 @@ const softwareState = {
   totalPages: 1,
   detailsOpen: false,
   generation: 0,
+  operationToken: null,
 };
 
 function resetSoftwareUserState() {
@@ -25,6 +26,7 @@ function resetSoftwareUserState() {
   softwareState.compatibilityLoading = false;
   softwareState.compatibilityRequest += 1;
   softwareState.detailsOpen = false;
+  softwareState.operationToken = null;
   const version = $('#softwareVersion');
   if (version) { version.disabled = true; version.innerHTML = '<option value="">请先选择软件</option>'; }
   const platform = $('#softwarePlatform');
@@ -252,9 +254,23 @@ function setSoftwareProgress(title, state, percent) {
   $('#softwareProgressFill').style.width = `${percent}%`;
 }
 
+function finishSoftwareOperation(token, ws = null) {
+  if (token && softwareState.operationToken !== token) return false;
+  if (ws && softwareState.ws && softwareState.ws !== ws) return false;
+  if (softwareState.heartbeat) clearInterval(softwareState.heartbeat);
+  softwareState.heartbeat = null;
+  if (!ws || softwareState.ws === ws) softwareState.ws = null;
+  softwareState.operationToken = null;
+  softwareState.installing = false;
+  updateSoftwareAvailability();
+  return true;
+}
+
 async function startSoftwareOperation(operation = 'install') {
   let payload;
   try { payload = operation === 'uninstall' ? getSoftwareRemovePayload() : getSoftwareInstallPayload(); } catch (error) { showToast(error.message, 'error'); return; }
+  const operationToken = {};
+  softwareState.operationToken = operationToken;
   softwareState.installing = true;
   const generation = softwareState.generation;
   updateSoftwareAvailability();
@@ -263,20 +279,34 @@ async function startSoftwareOperation(operation = 'install') {
   setSoftwareProgress(operation === 'uninstall' ? '准备卸载' : '准备安装', '获取安全连接票据', 5);
 
   try {
-    if (!AppState.isAuthenticated || generation !== softwareState.generation) return;
+    if (!AppState.isAuthenticated || generation !== softwareState.generation) {
+      finishSoftwareOperation(operationToken);
+      return;
+    }
     const ticketData = await http.post('/api/ws-ticket', {});
-    if (!AppState.isAuthenticated || generation !== softwareState.generation) return;
+    if (!AppState.isAuthenticated || generation !== softwareState.generation || softwareState.operationToken !== operationToken) {
+      finishSoftwareOperation(operationToken);
+      return;
+    }
     const ws = new WebSocket(getWsUrl(ticketData.ticket, CONFIG.softwareWsPath));
     softwareState.ws = ws;
     let terminalEvent = false;
+    let heartbeat = null;
+    const cleanup = () => {
+      if (heartbeat) clearInterval(heartbeat);
+      heartbeat = null;
+      finishSoftwareOperation(operationToken, ws);
+    };
 
     ws.onopen = () => {
-      if (!AppState.isAuthenticated || generation !== softwareState.generation || softwareState.ws !== ws) { ws.close(1000, '登录态已失效'); return; }
+      if (!AppState.isAuthenticated || generation !== softwareState.generation || softwareState.operationToken !== operationToken || softwareState.ws !== ws) { cleanup(); ws.close(1000, '登录态已失效'); return; }
       appendSoftwareOutput(`${operation === 'uninstall' ? '连接卸载服务' : '连接安装服务'}：${payload.softwareId} ${payload.version}\n`);
       ws.send(JSON.stringify({ type: 'init', ...payload }));
-      softwareState.heartbeat = setInterval(() => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping' })); }, 25000);
+      heartbeat = setInterval(() => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping' })); }, 25000);
+      softwareState.heartbeat = heartbeat;
     };
     ws.onmessage = event => {
+      if (softwareState.operationToken !== operationToken || softwareState.ws !== ws || generation !== softwareState.generation) return;
       let message;
       try { message = JSON.parse(event.data); } catch { appendSoftwareOutput('收到无效的安装服务消息\n', 'stderr'); return; }
       if (message.type === 'status') {
@@ -297,30 +327,32 @@ async function startSoftwareOperation(operation = 'install') {
         setSoftwareProgress(operation === 'uninstall' ? '卸载完成' : '安装完成', '成功', 100);
         appendSoftwareOutput(`\n✅ ${message.message}\n`);
         showToast(operation === 'uninstall' ? '软件删除成功' : '软件安装成功', 'success');
+        cleanup();
         ws.close(1000, 'complete');
       } else if (message.type === 'error') {
         terminalEvent = true;
         setSoftwareProgress(operation === 'uninstall' ? '软件删除未完成' : '软件安装未完成', '失败', 100);
         appendSoftwareOutput(`\n❌ [${message.stage || 'unknown'}${message.exitCode === null || message.exitCode === undefined ? '' : `/${message.exitCode}`}] ${message.message}\n`, 'stderr');
         showToast(message.message, 'error');
+        cleanup();
         ws.close(1011, 'install failed');
       }
     };
-    ws.onerror = () => { if (!terminalEvent) showToast(operation === 'uninstall' ? '卸载流连接异常' : '安装流连接异常', 'error'); };
+    ws.onerror = () => {
+      if (softwareState.operationToken !== operationToken || softwareState.ws !== ws) return;
+      if (!terminalEvent) showToast(operation === 'uninstall' ? '卸载流连接异常' : '安装流连接异常', 'error');
+      cleanup();
+    };
     ws.onclose = () => {
+      if (softwareState.operationToken !== operationToken || softwareState.ws !== ws) return;
       if (!terminalEvent) {
         setSoftwareProgress(operation === 'uninstall' ? '卸载连接已中断' : '安装连接已中断', '中断', 100);
         appendSoftwareOutput(`\n❌ ${operation === 'uninstall' ? '卸载' : '安装'}连接意外中断\n`, 'stderr');
       }
-      clearInterval(softwareState.heartbeat);
-      softwareState.heartbeat = null;
-      softwareState.ws = null;
-      softwareState.installing = false;
-      updateSoftwareAvailability();
+      cleanup();
     };
   } catch (error) {
-    softwareState.installing = false;
-    updateSoftwareAvailability();
+    finishSoftwareOperation(operationToken);
     setSoftwareProgress(operation === 'uninstall' ? '无法启动卸载' : '无法启动安装', '失败', 100);
     appendSoftwareOutput(`❌ ${error.message}\n`, 'stderr');
     showToast(error.message, 'error');

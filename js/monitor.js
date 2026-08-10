@@ -158,16 +158,37 @@ function renderMonitorChart(samples = []) {
 function bindMonitorChartTooltip(svg) {
   if (svg.__monitorTooltipBound) return;
   svg.__monitorTooltipBound = true;
+  let pendingEvent = null;
+  let frame = 0;
+  const requestFrame = callback => typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
+    ? window.requestAnimationFrame(callback) : setTimeout(callback, 0);
+  const cancelFrame = handle => {
+    if (!handle) return;
+    if (typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') window.cancelAnimationFrame(handle);
+    else clearTimeout(handle);
+  };
   const hide = () => {
+    pendingEvent = null;
+    cancelFrame(frame);
+    frame = 0;
     const tooltip = $(`#${svg.id}Tooltip`);
     const layer = svg.querySelector('.chart-hover-layer');
     if (tooltip) tooltip.hidden = true;
     if (layer) layer.hidden = true;
   };
-  const show = event => {
+  const render = event => {
     const model = svg.__monitorChartModel;
     if (!model?.samples.length) return hide();
-    const rect = svg.getBoundingClientRect();
+    const geometry = svg.__monitorChartGeometry || (() => {
+      const rect = svg.getBoundingClientRect();
+      const card = svg.closest('.monitor-trend-card');
+      const cardRect = card ? card.getBoundingClientRect() : null;
+      const tooltip = $(`#${svg.id}Tooltip`);
+      const value = { rect, cardRect, tooltipWidth: tooltip?.offsetWidth || 190 };
+      svg.__monitorChartGeometry = value;
+      return value;
+    })();
+    const { rect } = geometry;
     if (!rect.width || !rect.height) return;
     const pointerX = Math.max(model.left, Math.min(model.left + model.plotWidth, ((event.clientX - rect.left) / rect.width) * model.width));
     const index = model.samples.length <= 1 ? 0 : Math.round(((pointerX - model.left) / model.plotWidth) * (model.samples.length - 1));
@@ -193,18 +214,28 @@ function bindMonitorChartTooltip(svg) {
     const formatValue = (series, value) => Number.isFinite(value) ? (series.key.includes('Rate') ? formatNetworkRate(value) : `${value.toFixed(1)}%`) : '--';
     tooltip.textContent = `${time}\n${model.chart.series.map(series => `${series.label} ${formatValue(series, Number(sample[series.key]))}`).join('  ')}`;
     tooltip.hidden = false;
-    const card = svg.closest('.monitor-trend-card');
-    if (!card) return;
-    const cardRect = card.getBoundingClientRect();
+    const { cardRect } = geometry;
+    if (!cardRect) return;
     const xInCard = (x / model.width) * rect.width + (rect.left - cardRect.left);
-    const tooltipWidth = tooltip.offsetWidth || 190;
+    const tooltipWidth = geometry.tooltipWidth;
     tooltip.style.left = `${Math.max(8, Math.min(cardRect.width - tooltipWidth - 8, xInCard - tooltipWidth / 2))}px`;
     tooltip.style.top = `${Math.max(8, rect.top - cardRect.top + 8)}px`;
   };
-  svg.addEventListener('pointermove', show);
-  svg.addEventListener('pointerdown', show);
+  const schedule = event => {
+    pendingEvent = event;
+    if (frame) return;
+    frame = requestFrame(() => {
+      frame = 0;
+      const nextEvent = pendingEvent;
+      pendingEvent = null;
+      if (nextEvent) render(nextEvent);
+    });
+  };
+  svg.addEventListener('pointermove', schedule);
+  svg.addEventListener('pointerdown', schedule);
   svg.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') hide(); });
   svg.addEventListener('blur', hide);
+  if (typeof window !== 'undefined') window.addEventListener('resize', () => { delete svg.__monitorChartGeometry; });
 }
 
 function formatNetworkRate(value) {
