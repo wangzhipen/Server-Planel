@@ -22,6 +22,7 @@ const createFileRouter = require('./routes/files');
 const createUploadRouter = require('./routes/upload');
 const createSoftwareRouter = require('./routes/software');
 const createAiRouter = require('./routes/ai');
+const createAiStreamRouter = require('./routes/ai-stream');
 const { attachSoftwareInstaller } = require('./software/websocket');
 const { MONITOR_COMMAND, parseMonitorOutput } = require('./monitor-stats');
 const { normalizeSshConfig } = require('./software/ssh');
@@ -131,7 +132,7 @@ app.use('/api', authMiddleware, auditLogger);
 app.use('/api', createFileRouter({ safePath, uploadDir: UPLOAD_DIR }));
 app.use('/api', createUploadRouter({ uploadDir: UPLOAD_DIR, safePath, getVerifiedConnection }));
 app.use('/api', createSoftwareRouter());
-app.post('/api/ai/chat', createAiRouter());
+app.post('/api/ai/chat', createAiStreamRouter());
 app.post('/api/ws-ticket', (req, res) => res.json({ success: true, ticket: issueWsTicket(req.user) }));
 
 // ==================== 2. SSH 连接测试 ====================

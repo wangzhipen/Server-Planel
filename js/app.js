@@ -95,7 +95,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initTerminalActions();
   initSoftwareManager();
   initHotkeys();
-  initAiAssistant();
+  initAiAssistantV2();
   validateConfig();
   $('#panelVersion').textContent = APP_CONFIG.version;
   loadSettings();
@@ -120,7 +120,7 @@ function saveSettings() {
   TerminalTabs.sessions.forEach(session => { if (session.term) { session.term.options.fontSize = settings.terminalFontSize; session.fitAddon?.fit(); } });
   $('#uploadDir').value = settings.defaultDir;
   if (typeof updateUploadLocationHint === 'function') updateUploadLocationHint();
-  const aiSaved = saveAiSettings();
+  const aiSaved = saveAiSettingsV2();
   if (aiSaved) showToast('设置已保存', 'success');
 }
 
