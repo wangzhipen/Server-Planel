@@ -25,6 +25,8 @@ async function getSTSToken() {
       securityToken: data.SecurityToken || data.securityToken,
       expiration: data.Expiration || data.expiration,
     };
+    if (data.region) APP_CONFIG.oss.region = data.region;
+    if (data.bucket) APP_CONFIG.oss.bucket = data.bucket;
     return AppState.stsCache;
   } catch (err) {
     showToast('OSS 凭证获取失败: ' + err.message, 'error');
@@ -35,12 +37,15 @@ async function getSTSToken() {
 }
 
 /** 上传单个文件到 OSS */
-async function uploadToOSS(file, targetDir) {
+async function uploadToOSS(file, targetDir, signal) {
   const sts = await getSTSToken();
   const { region, bucket, uploadPrefix } = APP_CONFIG.oss;
+  if (!bucket || bucket === 'your-bucket-name' || !region) throw new Error('OSS bucket/region 尚未配置');
 
   const safeDir = sanitizeDirPath(targetDir);
-  const objectKey = uploadPrefix + safeDir + Date.now() + '_' + file.name.replace(/[^a-zA-Z0-9._\-\u4e00-\u9fff]/g, '_');
+  const prefix = String(uploadPrefix || '').replace(/^\/+|\/+$/g, '');
+  const objectDir = [prefix, safeDir].filter(Boolean).join('/');
+  const objectKey = `${objectDir ? `${objectDir}/` : ''}${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._\-\u4e00-\u9fff]/g, '_')}`;
 
   const endpoint = `https://${bucket}.${region}.aliyuncs.com`;
   const url = `${endpoint}/${encodeURIComponent(objectKey)}`;
@@ -74,6 +79,7 @@ async function uploadToOSS(file, targetDir) {
   const res = await fetch(endpoint, {
     method: 'POST',
     body: formData,
+    signal,
   });
 
   if (!res.ok) {
@@ -95,6 +101,10 @@ async function startOSSUpload() {
   if (AppState.files.length === 0 || AppState.isUploading) return;
 
   AppState.isUploading = true;
+  const generation = AppState.authGeneration;
+  const controller = new AbortController();
+  const requestId = uid();
+  AppState.activeUploads.set(requestId, controller);
   const btn = $('#btnUpload');
   btn.disabled = true;
   btn.textContent = '⏳ OSS 上传中...';
@@ -109,13 +119,14 @@ async function startOSSUpload() {
   let failCount = 0;
 
   for (let i = 0; i < AppState.files.length; i++) {
+    if (generation !== AppState.authGeneration || !AppState.isAuthenticated) break;
     const file = AppState.files[i];
     const pct = Math.round(((i) / AppState.files.length) * 100);
     fillEl.style.width = pct + '%';
     textEl.textContent = `${pct}% (${i + 1}/${AppState.files.length})`;
 
     try {
-      await uploadToOSS(file, targetDir);
+      await uploadToOSS(file, targetDir, controller.signal);
       successCount++;
     } catch (err) {
       failCount++;
@@ -123,6 +134,8 @@ async function startOSSUpload() {
     }
   }
 
+  AppState.activeUploads.delete(requestId);
+  if (generation !== AppState.authGeneration) return;
   fillEl.style.width = '100%';
   textEl.textContent = '100%';
 

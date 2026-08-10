@@ -45,7 +45,7 @@ function bindEvents() {
   $('#btnTestConn').addEventListener('click', testConnection);
   $('#btnSaveConn').addEventListener('click', saveSSHConfig);
   $('#btnUnlockSSH').addEventListener('click', unlockSSHPassword);
-  ['sshHost', 'sshPort', 'sshUser', 'sshPass'].forEach(id => $(`#${id}`).addEventListener('input', invalidateSSHConnection));
+  ['sshHost', 'sshPort', 'sshUser', 'sshPass', 'sshPrivateKey'].forEach(id => $(`#${id}`).addEventListener('input', invalidateSSHConnection));
 
   // === Upload Mode ===
   $$('.mode-btn').forEach(btn => {
@@ -100,7 +100,8 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 function loadSettings() {
-  const saved = JSON.parse(localStorage.getItem('panel_settings') || '{}');
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('panel_settings') || '{}') || {}; } catch { localStorage.removeItem('panel_settings'); }
   $('#settingDefaultDir').value = saved.defaultDir || '';
   $('#settingTerminalFont').value = saved.terminalFontSize || 14;
   $('#settingToastDuration').value = saved.toastDuration || APP_CONFIG.ui.toastDuration;

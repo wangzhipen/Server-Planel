@@ -3,11 +3,15 @@
  */
 
 function getSSHConfig() {
+  const host = $('#sshHost').value.trim();
+  const port = parseInt($('#sshPort').value) || 22;
+  const username = $('#sshUser').value.trim();
+  const active = AppState.sshConfig || {};
+  const privateKey = $('#sshPrivateKey')?.value || (active.host === host && Number(active.port || 22) === port && active.username === username ? (active.privateKey || '') : '');
   return {
-    host: $('#sshHost').value.trim(),
-    port: parseInt($('#sshPort').value) || 22,
-    username: $('#sshUser').value.trim(),
+    host, port, username,
     password: $('#sshPass').value,
+    privateKey,
   };
 }
 
@@ -27,7 +31,7 @@ async function saveSSHConfig() {
       showToast('主机已保存到主机列表', 'success');
     } catch (error) { showToast(error.message, 'error'); }
   };
-  if (!cfg.password || AppState.masterKey) return persist('');
+  if ((!cfg.password && !cfg.privateKey) || AppState.masterKey) return persist('');
   showModal({ title: '设置面板主密码', message: '主密码仅保留在当前浏览器会话内，用于加密保存主机 SSH 密码。', type: 'input', inputType: 'password', onConfirm: persist });
 }
 
@@ -36,15 +40,15 @@ function loadSSHConfig() {
     const raw = localStorage.getItem('ssh_config');
     if (!raw) return;
     const cfg = JSON.parse(raw);
-    if (cfg.password) {
-      localStorage.setItem('ssh_config', JSON.stringify({ host: cfg.host || '', port: cfg.port || 22, username: cfg.username || '', encryptedPassword: '' }));
-      delete cfg.password;
-    }
+    let migrated = false;
+    if (cfg.password) { delete cfg.password; migrated = true; }
+    if (cfg.privateKey) { delete cfg.privateKey; migrated = true; }
+    if (migrated) localStorage.setItem('ssh_config', JSON.stringify({ host: cfg.host || '', port: cfg.port || 22, username: cfg.username || '', encryptedPassword: '', encryptedPrivateKey: '' }));
     if (cfg.host) $('#sshHost').value = cfg.host;
     if (cfg.port) $('#sshPort').value = cfg.port;
     if (cfg.username) $('#sshUser').value = cfg.username;
     if (cfg.name) $('#sshHostName').value = cfg.name;
-    AppState.sshConfig = { host: cfg.host || '', port: cfg.port || 22, username: cfg.username || '', password: '' };
+    AppState.sshConfig = { host: cfg.host || '', port: cfg.port || 22, username: cfg.username || '', password: '', privateKey: '' };
   } catch (e) {
     console.warn('读取SSH配置失败', e);
   }
@@ -71,6 +75,7 @@ async function testConnection() {
       resultEl.textContent = '✅ ' + data.message;
       AppState.connected = true;
       AppState.sshConfig = cfg;
+      AppState.connectionTicket = data.connectionTicket || '';
       const savedHost = HostStore.list().find(item => item.host === cfg.host && item.port === cfg.port && item.username === cfg.username);
       AppState.activeHostId = savedHost?.id || '';
       if (savedHost) { HostStore.markConnected(savedHost.id); renderHostList(); }
@@ -82,6 +87,7 @@ async function testConnection() {
       resultEl.className = 'conn-result error';
       resultEl.textContent = '❌ ' + data.message;
       AppState.connected = false;
+      AppState.connectionTicket = '';
       updateConnIndicator(false);
       EventBus.emit('connection:changed', false);
       updateUploadAvailability();
@@ -91,6 +97,7 @@ async function testConnection() {
     resultEl.className = 'conn-result error';
     resultEl.textContent = '❌ 请求失败: ' + err.message;
     AppState.connected = false;
+    AppState.connectionTicket = '';
     updateConnIndicator(false);
     EventBus.emit('connection:changed', false);
     updateUploadAvailability();
@@ -112,12 +119,13 @@ function updateConnIndicator(connected) {
 function isCurrentSSHConnectionVerified() {
   if (!AppState.connected) return false;
   const current = getSSHConfig();
-  return ['host', 'port', 'username', 'password'].every(key => current[key] === AppState.sshConfig[key]);
+  return ['host', 'port', 'username', 'password', 'privateKey'].every(key => current[key] === (AppState.sshConfig[key] || ''));
 }
 
 function invalidateSSHConnection() {
   if (!AppState.connected || isCurrentSSHConnectionVerified()) return;
   AppState.connected = false;
+  AppState.connectionTicket = '';
   updateConnIndicator(false);
   EventBus.emit('connection:changed', false);
   updateUploadAvailability();

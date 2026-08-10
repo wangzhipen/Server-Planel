@@ -1,6 +1,6 @@
 # 服务器管理面板
 
-原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `2.8.0`，包含 JWT 鉴权、审计日志、限流、分片续传、文件管理、主机列表、多主机 WebShell、圆环/指数监控图表和 Linux 软件一键安装/删除。
+原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `2.9.1`，包含 JWT 鉴权、审计日志、限流、分片续传、文件管理、主机列表、多主机 WebShell、圆环/指数监控图表和 Linux 软件一键安装/删除。
 
 ## 启动
 
@@ -13,9 +13,11 @@ $env:PANEL_JWT_SECRET='use-a-long-random-secret'
 npm start
 ```
 
+若前后端分离部署，请把前端 `CONFIG.apiBase` 对应的源加入 `CORS_ORIGIN`（逗号分隔）；服务端会同步将这些源加入 CSP `connect-src`。
+
 浏览器访问 `http://localhost:3000`。服务器上传文件保存在面板项目根目录的 `uploads/`；SSH 连接测试只验证目标主机，不会把普通上传自动写入远程 SSH 主机。
 
-远程部署时，SSH 密码加密依赖浏览器 Web Crypto API，必须通过 HTTPS 访问。配置 `TLS_KEY_PATH`、`TLS_CERT_PATH` 和 `HTTPS_PORT` 后，HTTP 端口会自动跳转至 HTTPS。
+远程部署时，SSH 密码加密依赖浏览器 Web Crypto API，必须通过 HTTPS 访问。生产环境应设置 `REQUIRE_TLS=true`，并配置 `TLS_KEY_PATH`、`TLS_CERT_PATH` 和 `HTTPS_PORT`；证书缺失时服务会拒绝启动。SSH 连接建议设置 `REQUIRE_SSH_HOST_KEY=true` 与 `SSH_HOST_KEY_FINGERPRINTS=host:port=SHA256:...`。
 
 所有 `/api/*` 路由（`/api/health` 与登录接口除外）都需要登录 Token。Web Shell 使用一次性、60 秒有效的 WebSocket ticket，不会把 JWT 放入连接 URL。SSH 密码可用面板主密码经 Web Crypto AES-GCM 加密保存，主密码和解密密钥不会持久化。
 
@@ -37,7 +39,7 @@ npm start
 - 超过 100MB 的服务器上传自动采用 5MB 分片，并在会话内支持恢复
 - 软件下载：连接 SSH 后自动识别 Linux 发行版、CPU 架构、包管理器与 init 系统
 - 软件下载：提供 PHP、OpenJDK、Python、Node.js、Nginx、Tomcat、MySQL、PostgreSQL、MongoDB、Redis、Memcached、RabbitMQ、Kafka、ZooKeeper、Elasticsearch 和 Docker 的版本目录
-- 软件下载：支持发行版推荐版以及常见新旧版本；优先查询目标服务器仓库并锁定二进制包，仓库索引缺失时回退到发行版官方镜像的最新二进制包，并在安装计划中明确提示
+- 软件下载：支持发行版推荐版以及常见新旧版本；优先查询目标服务器仓库并锁定二进制包，仓库索引缺失或无匹配版本时明确阻止安装，避免错误版本静默替代
 - 软件下载：可指定 Linux 绝对工作目录，目录不存在时自动创建，安装过程通过鉴权 WebSocket 实时输出
 - 软件下载：已安装组件可点击“一键删除”，先停止服务再由发行版包管理器卸载二进制包，保留工作目录和审计日志
 - 监控页按主机维护最近 30 个采样点，以六项圆环指标和 CPU、内存、磁盘指数平滑曲线实时展示资源变化
@@ -58,7 +60,7 @@ npm start
 4. 可先点击“环境预检”，或直接点击“一键安装”（安装流仍会自动执行完整预检）。
 5. 页面实时显示系统识别、仓库解析、依赖安装、服务启动和版本验证输出。
 
-默认的“发行版推荐版”由服务器自身软件仓库选择稳定二进制版本。仓库索引正常时，明确版本会锁定目标仓库实际提供的匹配包；索引缺失或无匹配版本时，系统会切换到发行版官方镜像中的最新二进制包，并在预检结果中提示本次解析策略。系统软件的可执行文件与服务文件仍由 `apt`、`dnf`、`yum`、`zypper`、`apk` 或 `pacman` 安装到发行版标准位置；下载缓存会定向到自定义目录下的 `packages/`，并在同一工作目录保存 `install-info.txt` 安装记录和运行日志目录。
+默认的“发行版推荐版”由服务器自身软件仓库选择稳定二进制版本。明确版本会锁定目标仓库实际提供的匹配包；索引缺失或无匹配版本时，系统会阻止安装并在预检结果中说明原因。系统软件的可执行文件与服务文件仍由 `apt`、`dnf`、`yum`、`zypper`、`apk` 或 `pacman` 安装到发行版标准位置；下载缓存会定向到自定义目录下的 `packages/`，并在同一工作目录保存 `install-info.txt` 安装记录和运行日志目录。
 
 当前安装任务要求 SSH 用户为 `root`，并支持 `amd64` 与 `arm64`。预检发现不支持的包管理器、架构或软件包时会停止，不会执行安装命令；Pacman 同步仓库无法可靠锁定历史版本，因此只开放“发行版推荐版”。安装脚本不使用远程 `curl | sh`，也不进行源码编译。
 
@@ -71,10 +73,11 @@ npm start
 - `/ws/software-install`：使用一次性 WebSocket ticket 的流式安装通道
 
 详细兼容策略与扩展说明见 [`docs/software-installer.md`](docs/software-installer.md)。
+安全边界、连接票据、上传配额和 STS 配置见 [`docs/security-hardening.md`](docs/security-hardening.md)。
 
 ## OSS 配置
 
-生产环境请将真实 STS 服务接入 `GET /api/sts-token`。当前未配置时接口会返回 `503`，不会发放伪凭证。
+生产环境请将真实短期 STS 服务接入 `GET /api/sts-token`。接口只接受 `ALIYUN_STS_ACCESS_KEY_ID`、`ALIYUN_STS_ACCESS_KEY_SECRET`、`ALIYUN_STS_SECURITY_TOKEN`、`ALIYUN_STS_EXPIRES_AT` 及 bucket/region 配置，不会把长期 `ALIYUN_SK` 返回浏览器；未配置时返回 `503`。
 
 ## 安全与日志
 
@@ -89,7 +92,7 @@ Set-Location server
 npm.cmd test
 ```
 
-### 已执行的 2.8.0 集成验证
+### 已执行的 2.9.1 集成验证
 
 - CentOS 7 / x86_64 / yum 环境识别通过
 - Redis 发行版推荐版依赖解析、二进制安装、systemd 启用和版本输出通过

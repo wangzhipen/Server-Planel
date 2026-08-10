@@ -14,7 +14,27 @@ const softwareState = {
   pageSize: 6,
   totalPages: 1,
   detailsOpen: false,
+  generation: 0,
 };
+
+function resetSoftwareUserState() {
+  softwareState.generation += 1;
+  softwareState.selectedId = '';
+  softwareState.platform = null;
+  softwareState.compatibilityId = '';
+  softwareState.compatibilityLoading = false;
+  softwareState.compatibilityRequest += 1;
+  softwareState.detailsOpen = false;
+  const version = $('#softwareVersion');
+  if (version) { version.disabled = true; version.innerHTML = '<option value="">请先选择软件</option>'; }
+  const platform = $('#softwarePlatform');
+  if (platform) { platform.hidden = true; platform.textContent = ''; }
+  const progress = $('#softwareProgress');
+  if (progress) progress.hidden = true;
+  const output = $('#softwareOutput');
+  if (output) output.textContent = '';
+  if (typeof updateSoftwareAvailability === 'function') updateSoftwareAvailability();
+}
 
 function softwareVersionLabel(version) {
   return version === 'system' ? '发行版推荐版' : version;
@@ -127,7 +147,7 @@ async function refreshSoftwareCompatibility() {
       const result = compatibility.get(option.value);
       option.disabled = !result?.available;
       option.title = result?.available ? `仓库包：${result.packageName}` : (result?.reason || '目标服务器仓库不可用');
-      option.textContent = `${softwareVersionLabel(option.value)}${option.value === software.defaultVersion ? '（推荐）' : ''}${result?.fallback ? '（官方镜像最新包）' : result?.available ? '' : '（当前服务器不可用）'}`;
+      option.textContent = `${softwareVersionLabel(option.value)}${option.value === software.defaultVersion ? '（推荐）' : ''}${result?.available ? '' : '（当前服务器不可用）'}`;
       if (result?.available) availableCount += 1;
     });
     const selected = $('#softwareVersion').selectedOptions[0];
@@ -137,7 +157,7 @@ async function refreshSoftwareCompatibility() {
     }
     softwareState.platform = data.platform;
     softwareState.compatibilityId = software.id;
-    if (data.fallback) showToast('目标仓库版本索引不可用，将改用官方发行版镜像中的最新二进制包', 'info');
+    if (data.fallbackReason) showToast(data.fallbackReason, 'info');
     if (!availableCount) showToast(`${software.name} 在当前服务器仓库中没有可安装版本`, 'error');
   } catch (error) {
     if (requestId === softwareState.compatibilityRequest) showToast(`仓库兼容性检测失败：${error.message}`, 'error');
@@ -196,7 +216,7 @@ function renderSoftwarePlatform(platform, plan) {
     <span><small>包管理器</small><strong>${escapeHtml(platform.packageManager)}</strong></span>
     <span><small>安装包</small><strong>${escapeHtml(plan.packageName)}</strong></span>
     <span class="software-platform-path"><small>工作目录</small><strong>${escapeHtml(plan.workspace)}</strong></span>
-    ${plan.fallback ? `<span class="software-platform-fallback"><small>版本解析</small><strong>官方镜像最新二进制包</strong></span>` : ''}`;
+    ${plan.fallbackReason ? `<span class="software-platform-fallback"><small>版本解析</small><strong>${escapeHtml(plan.fallbackReason)}</strong></span>` : ''}`;
 }
 
 async function preflightSoftwareInstall() {
@@ -236,24 +256,29 @@ async function startSoftwareOperation(operation = 'install') {
   let payload;
   try { payload = operation === 'uninstall' ? getSoftwareRemovePayload() : getSoftwareInstallPayload(); } catch (error) { showToast(error.message, 'error'); return; }
   softwareState.installing = true;
+  const generation = softwareState.generation;
   updateSoftwareAvailability();
   $('#softwareProgress').hidden = false;
   $('#softwareOutput').textContent = '';
   setSoftwareProgress(operation === 'uninstall' ? '准备卸载' : '准备安装', '获取安全连接票据', 5);
 
   try {
+    if (!AppState.isAuthenticated || generation !== softwareState.generation) return;
     const ticketData = await http.post('/api/ws-ticket', {});
+    if (!AppState.isAuthenticated || generation !== softwareState.generation) return;
     const ws = new WebSocket(getWsUrl(ticketData.ticket, CONFIG.softwareWsPath));
     softwareState.ws = ws;
     let terminalEvent = false;
 
     ws.onopen = () => {
+      if (!AppState.isAuthenticated || generation !== softwareState.generation || softwareState.ws !== ws) { ws.close(1000, '登录态已失效'); return; }
       appendSoftwareOutput(`${operation === 'uninstall' ? '连接卸载服务' : '连接安装服务'}：${payload.softwareId} ${payload.version}\n`);
       ws.send(JSON.stringify({ type: 'init', ...payload }));
       softwareState.heartbeat = setInterval(() => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping' })); }, 25000);
     };
     ws.onmessage = event => {
-      const message = JSON.parse(event.data);
+      let message;
+      try { message = JSON.parse(event.data); } catch { appendSoftwareOutput('收到无效的安装服务消息\n', 'stderr'); return; }
       if (message.type === 'status') {
         const installing = message.stage === 'installing' || message.stage === 'uninstalling';
         setSoftwareProgress(message.message, installing ? (operation === 'uninstall' ? '卸载中' : '安装中') : '环境探测', installing ? 35 : 15);

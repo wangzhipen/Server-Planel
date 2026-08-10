@@ -32,7 +32,7 @@ function showPreviewModal(filename, type, dir = '') {
     <div class="preview-modal">
       <div class="preview-header">
         <span class="preview-title">👁 ${escapeHtml(filename)}</span>
-        <button class="preview-close" onclick="closePreview()">✕</button>
+        <button type="button" class="preview-close" aria-label="关闭预览">✕</button>
       </div>
       <div class="preview-body" id="previewBody">
         <p class="empty-hint">加载中...</p>
@@ -40,6 +40,7 @@ function showPreviewModal(filename, type, dir = '') {
     </div>
   `;
   document.body.appendChild(overlay);
+  overlay.querySelector('.preview-close').addEventListener('click', closePreview);
 
   // 点击遮罩关闭
   overlay.addEventListener('click', (e) => {

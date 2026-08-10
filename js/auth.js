@@ -2,23 +2,58 @@
 async function loginPanel(username, password) {
   const data = await http.post('/api/auth/login', { username, password });
   AppState.token = data.token;
+  AppState.username = data.username || username;
+  if (typeof HostStore !== 'undefined') HostStore.migrateLegacy();
   AppState.isAuthenticated = true;
   sessionStorage.setItem(APP_CONFIG.auth.storageKey, data.token);
   $('#authOverlay').classList.remove('active');
   EventBus.emit('auth:changed', true);
+  if (typeof renderHostList === 'function') renderHostList();
   return data;
 }
 
 function clearAuthState() {
+  AppState.authGeneration += 1;
+  if (typeof TerminalTabs !== 'undefined') TerminalTabs.sessions.slice().forEach(session => TerminalTabs.close(session.id));
+  if (typeof softwareState !== 'undefined') {
+    if (softwareState.heartbeat) clearInterval(softwareState.heartbeat);
+    if (softwareState.ws && softwareState.ws.readyState !== WebSocket.CLOSED && softwareState.ws.readyState !== WebSocket.CLOSING) softwareState.ws.close(1000, '登录态已失效');
+    softwareState.ws = null;
+    softwareState.heartbeat = null;
+    softwareState.installing = false;
+  }
+  if (typeof stopMonitorPolling === 'function') stopMonitorPolling();
+  if (typeof resetMonitorUserState === 'function') resetMonitorUserState();
+  if (typeof resetSoftwareUserState === 'function') resetSoftwareUserState();
   AppState.token = '';
+  AppState.username = '';
   AppState.isAuthenticated = false;
+  AppState.connected = false;
+  AppState.connectionTicket = '';
+  AppState.stsCache = null;
+  AppState.masterKey = null;
+  AppState.activeHostId = '';
+  AppState.sshConfig = { host: '', port: 22, username: '', password: '', privateKey: '' };
+  AppState.files = [];
+  if (AppState.activeUploads?.forEach) AppState.activeUploads.forEach(request => { try { request.abort?.(); } catch { /* ignore */ } });
+  if (AppState.activeUploads?.clear) AppState.activeUploads.clear();
+  ['sshHost', 'sshUser', 'sshPass', 'sshPrivateKey', 'sshHostName'].forEach(id => { const field = document.getElementById(id); if (field) field.value = ''; });
   sessionStorage.removeItem(APP_CONFIG.auth.storageKey);
   const overlay = $('#authOverlay');
   if (overlay) overlay.classList.add('active');
+  if (typeof renderHostList === 'function') renderHostList();
+  EventBus.emit('auth:changed', false);
 }
 
 function initAuth() {
   AppState.token = sessionStorage.getItem(APP_CONFIG.auth.storageKey) || '';
+  try {
+    const payload = AppState.token.split('.')[1];
+    const encoded = payload ? payload.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(payload.length / 4) * 4, '=') : '';
+    AppState.username = encoded ? JSON.parse(atob(encoded)).username || '' : '';
+  } catch { AppState.username = ''; }
+  if (AppState.username && typeof HostStore !== 'undefined') HostStore.migrateLegacy();
+  if (AppState.username && typeof renderHostList === 'function') renderHostList();
   AppState.isAuthenticated = Boolean(AppState.token);
   if (!AppState.isAuthenticated) $('#authOverlay').classList.add('active');
   $('#authForm').addEventListener('submit', async event => {

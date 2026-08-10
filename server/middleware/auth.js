@@ -1,5 +1,6 @@
 /** JWT 鉴权中间件。 */
 const jwt = require('jsonwebtoken');
+if (process.env.NODE_ENV === 'production' && !process.env.PANEL_JWT_SECRET) throw new Error('生产环境必须配置 PANEL_JWT_SECRET');
 const secret = process.env.PANEL_JWT_SECRET || require('crypto').randomBytes(32).toString('hex');
 const wsTickets = new Map();
 function authMiddleware(req, res, next) {

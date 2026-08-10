@@ -13,13 +13,13 @@ const CONFIG = {
 };
 
 const APP_CONFIG = {
-  version: '2.8.0',
+  version: '2.9.1',
   auth: { tokenExpiry: 2 * 60 * 60 * 1000, storageKey: 'panel_auth_token' },
   debug: { showErrorToast: true },
   // ========== OSS 配置 ==========
   oss: {
     region: 'oss-cn-hangzhou',           // 你的 OSS 区域
-    bucket: 'your-bucket-name',          // 你的 Bucket 名称
+    bucket: '',                          // 由服务端短期 STS 响应填充
     stsTokenUrl: '/api/sts-token',       // 获取 STS 临时凭证的接口
     uploadPrefix: 'uploads/',            // OSS 上传路径前缀
     cdnDomain: '',                       // CDN 域名（可选）

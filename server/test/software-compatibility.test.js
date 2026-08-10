@@ -34,7 +34,7 @@ test('compatibility scan disables versions absent from the target repository', a
   assert.equal(result.versions.find(item => item.version === '8.8').available, false);
 });
 
-test('compatibility falls back to the distribution mirror when repository metadata is unavailable', async () => {
+test('compatibility refuses installation when repository metadata is unavailable', async () => {
   const commands = [];
   const result = await inspectSoftwareCompatibility({
     host: 'server.example', username: 'root', password: 'secret', softwareId: 'nginx', targetDir: '/opt/apps',
@@ -43,8 +43,8 @@ test('compatibility falls back to the distribution mirror when repository metada
     if (commands.length === 1) return { code: 0, stderr: '', stdout: 'ID=centos\nVERSION_ID="7"\nID_LIKE="rhel fedora"\n__ARCH__=x86_64\n__PKG__=yum\n__INIT__=systemd\n' };
     return { code: 1, stderr: 'metadata unavailable', stdout: '' };
   });
-  assert.equal(result.fallback, true);
+  assert.equal(result.fallback, false);
   assert.equal(typeof result.fallbackReason, 'string');
-  assert.ok(result.versions.some(item => item.available && item.fallback));
+  assert.ok(result.versions.every(item => item.available === false));
   assert.equal(commands.length, 2);
 });

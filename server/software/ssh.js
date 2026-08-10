@@ -2,6 +2,7 @@
 
 const { Client: SSHClient } = require('ssh2');
 const { constants } = require('node:os');
+const { createHostVerifier } = require('../ssh-host-verifier');
 
 function normalizeExitStatus(code, signal) {
   if (Number.isInteger(code)) return code;
@@ -22,7 +23,7 @@ function normalizeSshConfig(input = {}) {
   if (!password && !privateKey) throw new Error('缺少 SSH 认证信息');
   if (password.length > 4096 || privateKey.length > 65536) throw new Error('SSH 认证信息过长');
 
-  const config = { host, port, username, readyTimeout: 30000 };
+  const config = { host, port, username, readyTimeout: 30000, hostVerifier: createHostVerifier(host, port) };
   if (password) config.password = password;
   if (privateKey) config.privateKey = privateKey;
   return config;
@@ -43,11 +44,17 @@ function runSshCommand(sshInput, command, options = {}) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (options.signal) options.signal.removeEventListener('abort', abort);
       if (stream && error) stream.close();
       conn.end();
       if (error) reject(error); else resolve(result);
     };
     const timer = setTimeout(() => finish(new Error('SSH 命令执行超时')), timeoutMs);
+    const abort = () => finish(new Error('SSH 命令已取消'));
+    if (options.signal) {
+      if (options.signal.aborted) return abort();
+      options.signal.addEventListener('abort', abort, { once: true });
+    }
 
     conn.on('ready', () => {
       if (typeof options.onReady === 'function') options.onReady();

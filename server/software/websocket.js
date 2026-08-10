@@ -32,6 +32,7 @@ function attachSoftwareInstaller({ consumeWsTicket, writeAuditEntry }) {
 
     let started = false;
     let finished = false;
+    const abortController = new AbortController();
     const send = payload => {
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
     };
@@ -55,6 +56,7 @@ function attachSoftwareInstaller({ consumeWsTicket, writeAuditEntry }) {
       let currentStage = 'validation';
       try {
         const preflight = await preflightSoftware(message, {
+          signal: abortController.signal,
           onStage: (stage, statusMessage) => { currentStage = stage; send({ type: 'status', stage, message: statusMessage }); },
           onPlatform: platform => send({ type: 'platform', platform }),
         });
@@ -70,6 +72,7 @@ function attachSoftwareInstaller({ consumeWsTicket, writeAuditEntry }) {
           timeoutMs: 45 * 60 * 1000,
           maxCaptureBytes: 256 * 1024,
           pty: true,
+          signal: abortController.signal,
           onStdout: data => send({ type: 'output', stream: 'stdout', data }),
           onStderr: data => send({ type: 'output', stream: 'stderr', data }),
         });
@@ -85,8 +88,8 @@ function attachSoftwareInstaller({ consumeWsTicket, writeAuditEntry }) {
       }
     });
 
-    ws.on('close', release);
-    ws.on('error', release);
+    ws.on('close', () => { abortController.abort(); release(); });
+    ws.on('error', () => { abortController.abort(); release(); });
   });
 
   return wss;

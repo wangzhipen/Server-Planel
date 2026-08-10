@@ -3,12 +3,15 @@
  */
 const AppState = {
   token: sessionStorage.getItem('panel_auth_token') || '',
+  username: '',
+  authGeneration: 0,
   isAuthenticated: false,
   masterKey: null,
   isOnline: navigator.onLine,
   // 连接状态
   connected: false,
-  sshConfig: { host: '', port: 22, username: '', password: '' },
+  sshConfig: { host: '', port: 22, username: '', password: '', privateKey: '' },
+  connectionTicket: '',
   hosts: [],
   activeHostId: '',
 

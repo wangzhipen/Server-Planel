@@ -55,9 +55,12 @@ function renderUploadList() {
       <span>📄</span>
       <span class="name">${escapeHtml(f.name)}</span>
       <span class="size">${formatSize(f.size)}</span>
-      <span class="remove" onclick="removeUploadFile(${i})">✕</span>
+      <button type="button" class="remove" data-remove-index="${i}" aria-label="移除文件">✕</button>
     </div>
   `).join('');
+  list.querySelectorAll('[data-remove-index]').forEach(button => {
+    button.addEventListener('click', () => removeUploadFile(Number(button.dataset.removeIndex)));
+  });
 }
 
 async function startServerUpload() {
@@ -68,6 +71,7 @@ async function startServerUpload() {
   if (AppState.files.length === 0 || AppState.isUploading) return;
 
   AppState.isUploading = true;
+  const generation = AppState.authGeneration;
   const btn = $('#btnUpload');
   btn.disabled = true;
   btn.textContent = '⏳ 上传中...';
@@ -84,7 +88,7 @@ async function startServerUpload() {
   if (targetDir) addDirToHistory(targetDir);
   if (AppState.files.some(file => file.size > APP_CONFIG.limits.chunkThreshold)) {
     try {
-      for (let index = 0; index < AppState.files.length; index++) await uploadLargeFile(AppState.files[index], targetDir, index, AppState.files.length);
+      for (let index = 0; index < AppState.files.length; index++) await uploadLargeFile(AppState.files[index], targetDir, index, AppState.files.length, generation);
       showToast(`分片上传完成，文件已保存到 /uploads/${targetDir ? `${targetDir}/` : ''}`, 'success');
       AppState.files = [];
       renderUploadList();
@@ -100,6 +104,9 @@ async function startServerUpload() {
 
   try {
     const xhr = new XMLHttpRequest();
+    const requestId = uid();
+    AppState.activeUploads.set(requestId, xhr);
+    const cleanupRequest = () => AppState.activeUploads.delete(requestId);
     xhr.open('POST', getApiUrl('/api/upload'));
     if (AppState.token) xhr.setRequestHeader('Authorization', `Bearer ${AppState.token}`);
 
@@ -112,12 +119,16 @@ async function startServerUpload() {
     };
 
     xhr.onload = () => {
+      cleanupRequest();
+      if (generation !== AppState.authGeneration) return;
       AppState.isUploading = false;
       btn.disabled = false;
       btn.textContent = '🚀 开始上传';
 
       if (xhr.status === 200) {
-        const data = JSON.parse(xhr.responseText);
+        let data;
+        try { data = JSON.parse(xhr.responseText); } catch { showToast('服务器返回了无效的上传响应', 'error'); progressEl.style.display = 'none'; return; }
+        if (!data.success) { showToast(data.message || '上传失败', 'error'); progressEl.style.display = 'none'; return; }
         showToast(`✅ 上传成功！文件已保存到 /uploads/${targetDir ? `${targetDir}/` : ''}`, 'success');
         AppState.files = [];
         renderUploadList();
@@ -133,6 +144,8 @@ async function startServerUpload() {
     };
 
     xhr.onerror = () => {
+      cleanupRequest();
+      if (generation !== AppState.authGeneration) return;
       AppState.isUploading = false;
       btn.disabled = false;
       btn.textContent = '🚀 开始上传';
@@ -162,18 +175,25 @@ async function startRemoteUpload() {
   }
   if (AppState.files.length === 0 || AppState.isUploading) return;
   AppState.isUploading = true;
+  const generation = AppState.authGeneration;
   const btn = $('#btnUpload'); const progressEl = $('#uploadProgress'); const fillEl = $('#progressFill'); const textEl = $('#progressText');
   btn.disabled = true; progressEl.style.display = 'flex'; fillEl.style.width = '0%'; textEl.textContent = '0%';
   const cfg = AppState.sshConfig;
   const formData = new FormData();
-  formData.append('host', cfg.host); formData.append('port', String(cfg.port || 22)); formData.append('username', cfg.username); formData.append('password', cfg.password || ''); formData.append('privateKey', cfg.privateKey || ''); formData.append('targetDir', targetDir);
+  formData.append('connectionTicket', AppState.connectionTicket || ''); formData.append('host', cfg.host); formData.append('username', cfg.username); formData.append('targetDir', targetDir);
   AppState.files.forEach(file => formData.append('files', file));
   try {
     const xhr = new XMLHttpRequest();
+    const requestId = uid();
+    AppState.activeUploads.set(requestId, xhr);
+    const cleanupRequest = () => AppState.activeUploads.delete(requestId);
     xhr.open('POST', getApiUrl('/api/upload/remote'));
     if (AppState.token) xhr.setRequestHeader('Authorization', `Bearer ${AppState.token}`);
+    if (AppState.connectionTicket) xhr.setRequestHeader('X-Connection-Ticket', AppState.connectionTicket);
     xhr.upload.onprogress = event => { if (event.lengthComputable) { const percent = Math.round(event.loaded / event.total * 100); fillEl.style.width = `${percent}%`; textEl.textContent = `${percent}%`; } };
     xhr.onload = () => {
+      cleanupRequest();
+      if (generation !== AppState.authGeneration) return;
       AppState.isUploading = false; btn.disabled = false;
       if (xhr.status === 200) {
         try {
@@ -187,24 +207,27 @@ async function startRemoteUpload() {
         showToast(message, 'error'); progressEl.style.display = 'none';
       }
     };
-    xhr.onerror = () => { AppState.isUploading = false; btn.disabled = false; progressEl.style.display = 'none'; showToast('远程上传网络错误', 'error'); };
+    xhr.onerror = () => { cleanupRequest(); if (generation !== AppState.authGeneration) return; AppState.isUploading = false; btn.disabled = false; progressEl.style.display = 'none'; showToast('远程上传网络错误', 'error'); };
     xhr.send(formData);
   } catch (error) { AppState.isUploading = false; btn.disabled = false; progressEl.style.display = 'none'; showToast(`远程上传失败：${error.message}`, 'error'); }
 }
 
-async function uploadLargeFile(file, targetDir, fileIndex, fileCount) {
+async function uploadLargeFile(file, targetDir, fileIndex, fileCount, generation = AppState.authGeneration) {
+  if (generation !== AppState.authGeneration || !AppState.isAuthenticated) throw new Error('登录态已失效');
   const chunkSize = APP_CONFIG.limits.chunkSize;
   const totalChunks = Math.ceil(file.size / chunkSize);
-  const key = `panel_upload_${file.name}_${file.size}_${file.lastModified}`;
+  const normalizedTargetDir = String(targetDir || '').replace(/\\/g, '/').replace(/\/{2,}/g, '/');
+  const key = `panel_upload_${encodeURIComponent(file.name)}_${file.size}_${file.lastModified}_${encodeURIComponent(normalizedTargetDir)}`;
   let uploadId = sessionStorage.getItem(key);
   if (!uploadId) {
-    const data = await http.post('/api/upload/init', { name: file.name, totalChunks, targetDir });
+    const data = await http.post('/api/upload/init', { name: file.name, totalChunks, totalSize: file.size, targetDir });
     uploadId = data.uploadId;
     sessionStorage.setItem(key, uploadId);
   }
   let uploaded = new Set();
-  try { uploaded = new Set((await http.get(`/api/upload/status/${uploadId}`)).uploaded); } catch { sessionStorage.removeItem(key); return uploadLargeFile(file, targetDir, fileIndex, fileCount); }
+  try { uploaded = new Set((await http.get(`/api/upload/status/${uploadId}`)).uploaded); } catch { sessionStorage.removeItem(key); return uploadLargeFile(file, targetDir, fileIndex, fileCount, generation); }
   for (let index = 0; index < totalChunks; index++) {
+    if (generation !== AppState.authGeneration || !AppState.isAuthenticated) throw new Error('登录态已失效');
     if (!uploaded.has(index)) {
       const form = new FormData();
       form.append('uploadId', uploadId); form.append('index', index); form.append('chunk', file.slice(index * chunkSize, Math.min(file.size, (index + 1) * chunkSize)), file.name);
@@ -215,6 +238,7 @@ async function uploadLargeFile(file, targetDir, fileIndex, fileCount) {
     $('#progressFill').style.width = `${percent}%`;
     $('#progressText').textContent = `已上传 ${done}/${totalChunks} 分片 (${percent}%)`;
   }
+  if (generation !== AppState.authGeneration || !AppState.isAuthenticated) throw new Error('登录态已失效');
   await http.post('/api/upload/merge', { uploadId });
   sessionStorage.removeItem(key);
 }

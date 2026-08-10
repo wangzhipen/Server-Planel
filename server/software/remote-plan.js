@@ -3,20 +3,15 @@
 const { buildInstallPlan, buildRepositoryVersionCommand, resolveRepositoryVersion } = require('./installer');
 const { runSshCommand } = require('./ssh');
 
-async function resolveRemoteInstallPlan(sshInput, request, platform) {
+async function resolveRemoteInstallPlan(sshInput, request, platform, options = {}) {
   const preliminary = buildInstallPlan(request, platform);
-  const versionResult = await runSshCommand(sshInput, buildRepositoryVersionCommand(preliminary), { timeoutMs: 15000 });
-  const fallbackPlan = reason => {
-    const fallback = buildInstallPlan(request, platform, null);
-    fallback.strategy = 'native-package-fallback';
-    fallback.fallback = true;
-    fallback.fallbackReason = reason || '目标仓库没有可解析的版本信息，将使用发行版镜像中的最新二进制包';
-    return fallback;
-  };
-  if (versionResult.code !== 0 || !String(versionResult.stdout || '').trim()) return fallbackPlan('目标仓库索引不可用，将使用发行版镜像中的最新二进制包');
+  const versionResult = await runSshCommand(sshInput, buildRepositoryVersionCommand(preliminary), { timeoutMs: 15000, signal: options.signal });
+  if (versionResult.code !== 0 || !String(versionResult.stdout || '').trim()) {
+    throw new Error('目标服务器软件仓库不可用，已阻止安装。请先修复仓库或配置官方二进制源');
+  }
   let repositoryVersion;
   try { repositoryVersion = resolveRepositoryVersion(preliminary, versionResult.stdout); }
-  catch (error) { return fallbackPlan(`目标仓库没有匹配版本，将使用发行版镜像中的最新二进制包（${error.message}）`); }
+  catch (error) { throw new Error(`目标服务器没有匹配的二进制版本：${error.message}`); }
   return buildInstallPlan(request, platform, repositoryVersion);
 }
 

@@ -4,9 +4,13 @@ const assert = require('node:assert/strict');
 const { normalizeSshConfig, normalizeExitStatus } = require('../software/ssh');
 
 test('software SSH boundary accepts normal connection data without persisting it', () => {
-  assert.deepEqual(normalizeSshConfig({ host: '192.168.1.10', port: '22', username: 'root', password: 'secret' }), {
-    host: '192.168.1.10', port: 22, username: 'root', password: 'secret', readyTimeout: 30000,
-  });
+  const config = normalizeSshConfig({ host: '192.168.1.10', port: '22', username: 'root', password: 'secret' });
+  assert.equal(config.host, '192.168.1.10');
+  assert.equal(config.port, 22);
+  assert.equal(config.username, 'root');
+  assert.equal(config.password, 'secret');
+  assert.equal(config.readyTimeout, 30000);
+  assert.equal(typeof config.hostVerifier, 'function');
 });
 
 test('software SSH boundary rejects malformed hosts, ports and missing credentials', () => {

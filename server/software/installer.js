@@ -49,7 +49,7 @@ const SERVICE_NAMES = {
   tomcat: (request, packageManager) => ['apt', 'apk', 'pacman'].includes(packageManager) ? `tomcat${request.version === 'system' ? '10' : request.version.split('.')[0]}` : 'tomcat',
   mysql: { apt: 'mysql', dnf: 'mysqld', yum: 'mysqld', zypper: 'mysql', apk: 'mariadb', pacman: 'mysqld' },
   postgresql: 'postgresql', mongodb: 'mongod', redis: { apt: 'redis-server', dnf: 'redis', yum: 'redis', zypper: 'redis', apk: 'redis', pacman: 'redis' },
-  memcached: 'memcached', rabbitmq: 'rabbitmq-server', elasticsearch: 'elasticsearch', docker: 'docker',
+  memcached: 'memcached', rabbitmq: 'rabbitmq-server', kafka: 'kafka', zookeeper: 'zookeeper', elasticsearch: 'elasticsearch', docker: 'docker',
 };
 
 function validateInstallRequest(input = {}) {

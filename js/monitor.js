@@ -1,12 +1,20 @@
 /** 服务器实时监控面板：多主机轮询与 SVG 趋势图。 */
 let monitorTimer = null;
 let monitorCountdownTimer = null;
+
+function stopMonitorPolling() {
+  if (monitorTimer) clearInterval(monitorTimer);
+  if (monitorCountdownTimer) clearInterval(monitorCountdownTimer);
+  monitorTimer = null;
+  monitorCountdownTimer = null;
+}
 let monitorLoading = false;
 
 const MonitorState = {
   selectedHostId: '',
   config: null,
   history: new Map(),
+  generation: 0,
   setConfig(id, config) { this.selectedHostId = id || ''; this.config = config || null; populateMonitorHosts(); },
   async currentConfig() {
     if (this.selectedHostId) this.config = await HostStore.config(this.selectedHostId);
@@ -27,6 +35,21 @@ const MonitorState = {
   samples() { const key = this.key(); if (!this.history.has(key)) this.history.set(key, []); return this.history.get(key); },
 };
 
+function resetMonitorUserState() {
+  MonitorState.generation += 1;
+  MonitorState.selectedHostId = '';
+  MonitorState.config = null;
+  MonitorState.history.clear();
+  monitorLoading = false;
+  stopMonitorPolling();
+  const grid = $('#monitorGrid');
+  if (grid) grid.textContent = '';
+  const status = $('#monitorStatus');
+  if (status) status.textContent = '请先登录';
+  renderMonitorChart([]);
+  populateMonitorHosts();
+}
+
 function renderMonitorLoading() { $('#monitorGrid').innerHTML = Array.from({ length: 6 }, () => '<div class="monitor-card"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line monitor-skeleton-value"></div></div>').join(''); }
 
 function populateMonitorHosts() {
@@ -40,7 +63,8 @@ function populateMonitorHosts() {
 function appendMonitorSample(data) {
   const samples = MonitorState.samples();
   const previous = samples[samples.length - 1];
-  samples.push({ time: data.sampledAt || new Date().toISOString(), cpu: Number(data.cpuPercent), memory: Number(data.memoryPercent), disk: Number(data.diskPercent) });
+  const numericOrNull = value => { const number = Number(value); return Number.isFinite(number) ? number : null; };
+  samples.push({ time: data.sampledAt || new Date().toISOString(), cpu: numericOrNull(data.cpuPercent), memory: numericOrNull(data.memoryPercent), disk: numericOrNull(data.diskPercent) });
   if (samples.length > 30) samples.splice(0, samples.length - 30);
   if (previous) ['cpu', 'memory', 'disk'].forEach(key => {
     const trend = document.querySelector(`[data-trend="${key}"]`);
@@ -58,7 +82,6 @@ function renderMonitorChart(samples = []) {
   const width = 720; const height = 230; const left = 38; const right = 12; const top = 18; const bottom = 28;
   const plotWidth = width - left - right; const plotHeight = height - top - bottom;
   const valid = samples.filter(sample => [sample.cpu, sample.memory, sample.disk].some(Number.isFinite));
-  const x = index => left + (valid.length <= 1 ? plotWidth / 2 : (index / (valid.length - 1)) * plotWidth);
   const y = value => top + (1 - Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0)) / 100) * plotHeight;
   const exponentialEase = (t, delta) => {
     const strength = 3.2;
@@ -67,11 +90,13 @@ function renderMonitorChart(samples = []) {
     return 1 - ((Math.exp(strength * (1 - t)) - 1) / (Math.exp(strength) - 1));
   };
   const exponentialPath = key => {
-    if (!valid.length) return '';
-    if (valid.length === 1) { const px = x(0).toFixed(1); const py = y(valid[0][key]).toFixed(1); return `M ${px} ${py}`; }
-    let path = `M ${x(0).toFixed(1)} ${y(valid[0][key]).toFixed(1)}`;
-    for (let index = 0; index < valid.length - 1; index += 1) {
-      const start = valid[index][key]; const end = valid[index + 1][key];
+    const points = samples.filter(sample => Number.isFinite(sample[key]));
+    const x = index => left + (points.length <= 1 ? plotWidth / 2 : (index / (points.length - 1)) * plotWidth);
+    if (!points.length) return '';
+    if (points.length === 1) { const px = x(0).toFixed(1); const py = y(points[0][key]).toFixed(1); return `M ${px} ${py}`; }
+    let path = `M ${x(0).toFixed(1)} ${y(points[0][key]).toFixed(1)}`;
+    for (let index = 0; index < points.length - 1; index += 1) {
+      const start = points[index][key]; const end = points[index + 1][key];
       const startY = y(start); const endY = y(end); const delta = end - start;
       const y1 = startY + (endY - startY) * exponentialEase(1 / 3, delta);
       const y2 = startY + (endY - startY) * exponentialEase(2 / 3, delta);
@@ -139,12 +164,15 @@ function renderMonitorCards(data) {
 
 async function loadMonitor() {
   if (monitorLoading || !AppState.isAuthenticated) return;
+  const generation = MonitorState.generation;
   monitorLoading = true; renderMonitorLoading(); $('#monitorStatus').textContent = '正在更新…';
   try {
     const cfg = await MonitorState.currentConfig();
+    if (generation !== MonitorState.generation || !AppState.isAuthenticated) return;
     if (!cfg?.host || !cfg?.username) throw new Error('请先测试连接或选择一个主机');
     if (!cfg.password && !cfg.privateKey) throw new Error('SSH 凭据未验证，请先测试连接或从主机列表打开');
     const data = await http.post('/api/server-stats', cfg);
+    if (generation !== MonitorState.generation || !AppState.isAuthenticated) return;
     renderMonitorCards(data); appendMonitorSample(data);
     $('#monitorStatus').textContent = `更新于 ${new Date(data.sampledAt || Date.now()).toLocaleTimeString()} · ${Math.round(APP_CONFIG.monitor.refreshInterval / 1000)} 秒后自动刷新`;
   } catch (error) { $('#monitorStatus').textContent = '更新失败'; showToast(error.message, 'error'); }
@@ -156,5 +184,5 @@ function initMonitor() {
   $('#monitorHostSelect').addEventListener('change', async event => { MonitorState.setConfig(event.target.value, null); if (event.target.value) { try { MonitorState.config = await HostStore.config(event.target.value); } catch (error) { showToast(error.message, 'error'); } } loadMonitor(); });
   populateMonitorHosts(); renderMonitorChart();
   EventBus.on('connection:changed', () => { if (!MonitorState.selectedHostId) { MonitorState.config = AppState.sshConfig; loadMonitor(); } populateMonitorHosts(); });
-  EventBus.on('tab:changed', tab => { clearInterval(monitorTimer); clearInterval(monitorCountdownTimer); if (tab === 'monitor') { let seconds = Math.round(APP_CONFIG.monitor.refreshInterval / 1000); loadMonitor(); monitorTimer = setInterval(() => { seconds = Math.round(APP_CONFIG.monitor.refreshInterval / 1000); loadMonitor(); }, APP_CONFIG.monitor.refreshInterval); monitorCountdownTimer = setInterval(() => { if (!monitorLoading && seconds > 0) { seconds--; $('#monitorStatus').textContent = `更新于 ${new Date().toLocaleTimeString()} · ${seconds} 秒后自动刷新`; } }, 1000); } });
+  EventBus.on('tab:changed', tab => { stopMonitorPolling(); if (tab === 'monitor') { let seconds = Math.round(APP_CONFIG.monitor.refreshInterval / 1000); loadMonitor(); monitorTimer = setInterval(() => { seconds = Math.round(APP_CONFIG.monitor.refreshInterval / 1000); loadMonitor(); }, APP_CONFIG.monitor.refreshInterval); monitorCountdownTimer = setInterval(() => { if (!monitorLoading && seconds > 0) { seconds--; $('#monitorStatus').textContent = `更新于 ${new Date().toLocaleTimeString()} · ${seconds} 秒后自动刷新`; } }, 1000); } });
 }

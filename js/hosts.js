@@ -1,11 +1,25 @@
 /** 主机列表：元数据持久化，SSH 密码使用当前面板主密码加密。 */
 const HOSTS_STORAGE_KEY = 'panel_saved_hosts';
+function hostStorageKey() {
+  const username = String(AppState.username || 'anonymous').replace(/[^a-zA-Z0-9._-]/g, '_');
+  return `${HOSTS_STORAGE_KEY}:${username}`;
+}
 
 const HostStore = {
-  readRaw() {
-    try { const value = JSON.parse(localStorage.getItem(HOSTS_STORAGE_KEY) || '[]'); return Array.isArray(value) ? value : []; } catch { return []; }
+  migrateLegacy() {
+    if (!AppState.username) return;
+    try {
+      const scopedKey = hostStorageKey();
+      if (localStorage.getItem(scopedKey) || !localStorage.getItem(HOSTS_STORAGE_KEY)) return;
+      const legacy = JSON.parse(localStorage.getItem(HOSTS_STORAGE_KEY) || '[]');
+      if (Array.isArray(legacy)) localStorage.setItem(scopedKey, JSON.stringify(legacy));
+      localStorage.removeItem(HOSTS_STORAGE_KEY);
+    } catch { /* ignore corrupt legacy data */ }
   },
-  writeRaw(hosts) { localStorage.setItem(HOSTS_STORAGE_KEY, JSON.stringify(hosts)); },
+  readRaw() {
+    try { const value = JSON.parse(localStorage.getItem(hostStorageKey()) || '[]'); return Array.isArray(value) ? value : []; } catch { return []; }
+  },
+  writeRaw(hosts) { localStorage.setItem(hostStorageKey(), JSON.stringify(hosts)); },
   list() {
     return HostModel.sortHosts(this.readRaw()).map(item => {
       const { password, encryptedPassword, encryptedPrivateKey, privateKey, ...safe } = item;
@@ -63,8 +77,8 @@ function renderHostList() {
 async function loadSavedHost(id) {
   try {
     const cfg = await HostStore.config(id);
-    $('#sshHost').value = cfg.host; $('#sshPort').value = cfg.port; $('#sshUser').value = cfg.username; $('#sshPass').value = cfg.password; $('#sshHostName').value = cfg.name || '';
-    AppState.activeHostId = id; AppState.connected = false; AppState.sshConfig = { host: '', port: 22, username: '', password: '' };
+    $('#sshHost').value = cfg.host; $('#sshPort').value = cfg.port; $('#sshUser').value = cfg.username; $('#sshPass').value = cfg.password; $('#sshPrivateKey').value = cfg.privateKey || ''; $('#sshHostName').value = cfg.name || '';
+    AppState.activeHostId = id; AppState.connected = false; AppState.connectionTicket = ''; AppState.sshConfig = { host: '', port: 22, username: '', password: '', privateKey: '' };
     updateConnIndicator(false); updateUploadAvailability(); switchTab('connect'); showToast(`已载入 ${cfg.name || cfg.host}，请重新测试连接`, 'info');
   } catch (error) { showToast(error.message, 'error'); }
 }
@@ -80,10 +94,12 @@ async function testSavedHost(id, options = {}) {
     AppState.activeHostId = id;
     AppState.connected = true;
     AppState.sshConfig = { ...cfg };
+    AppState.connectionTicket = data.connectionTicket || '';
     $('#sshHost').value = cfg.host;
     $('#sshPort').value = cfg.port;
     $('#sshUser').value = cfg.username;
     $('#sshPass').value = cfg.password || '';
+    $('#sshPrivateKey').value = cfg.privateKey || '';
     $('#sshHostName').value = cfg.name || '';
     updateConnIndicator(true);
     updateUploadAvailability();

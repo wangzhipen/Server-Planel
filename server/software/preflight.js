@@ -25,7 +25,7 @@ async function preflightSoftware(input, hooks = {}) {
   if (typeof hooks.onStage === 'function') hooks.onStage('connecting', '正在连接 SSH 并识别服务器环境');
 
   let probe;
-  try { probe = await runSshCommand(input, PLATFORM_PROBE_COMMAND, { timeoutMs: 20000 }); }
+  try { probe = await runSshCommand(input, PLATFORM_PROBE_COMMAND, { timeoutMs: 20000, signal: hooks.signal }); }
   catch (error) { throw stageError(error, 'probe'); }
   if (probe.code !== 0) throw stageError(new Error(probe.stderr.trim() || '服务器环境探测失败'), 'probe', probe.code);
 
@@ -40,9 +40,9 @@ async function preflightSoftware(input, hooks = {}) {
   try {
     const plan = input.operation === 'uninstall'
       ? buildUninstallPlan(request, platform)
-      : await resolveRemoteInstallPlan(input, request, platform);
+      : await resolveRemoteInstallPlan(input, request, platform, { signal: hooks.signal });
     if (input.operation === 'uninstall') {
-      const packageProbe = await runSshCommand(input, packageProbeCommand(plan.packageManager, plan.packageName), { timeoutMs: 10000 });
+      const packageProbe = await runSshCommand(input, packageProbeCommand(plan.packageManager, plan.packageName), { timeoutMs: 10000, signal: hooks.signal });
       if (packageProbe.code !== 0) {
         throw stageError(new Error(`目标服务器未安装 ${plan.packageName}，未执行卸载`), 'uninstall-preflight', packageProbe.code);
       }

@@ -3,6 +3,7 @@
 const path = require('path');
 const { Client: SSHClient } = require('ssh2');
 const { normalizeSshConfig } = require('./software/ssh');
+const { createHostVerifier } = require('./ssh-host-verifier');
 
 function normalizeRemoteDirectory(value) {
   const raw = String(value || '').trim();
@@ -33,12 +34,23 @@ function connectSftp(input) {
     const timer = setTimeout(() => finish(new Error('SSH 上传连接超时')), 30000);
     conn.on('ready', () => conn.sftp((error, sftp) => error ? finish(error) : finish(null, sftp)));
     conn.on('error', finish);
+    config.hostVerifier = createHostVerifier(config.host, config.port);
     conn.connect(config);
   });
 }
 
 function sftpCall(sftp, method, ...args) {
-  return new Promise((resolve, reject) => sftp[method](...args, (error, value) => error ? reject(error) : resolve(value)));
+  const timeoutMs = method === 'fastPut' ? 30 * 60 * 1000 : 30000;
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => { settled = true; reject(new Error(`SFTP ${method} 操作超时`)); }, timeoutMs);
+    sftp[method](...args, (error, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      error ? reject(error) : resolve(value);
+    });
+  });
 }
 
 async function ensureRemoteDirectory(sftp, directory) {
