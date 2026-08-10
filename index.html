@@ -53,16 +53,24 @@
             <input type="text" id="sshUser" placeholder="root">
           </div>
           <div class="form-field">
+            <label>自定义主机名</label>
+            <input type="text" id="sshHostName" placeholder="例如：生产 Web 服务器">
+          </div>
+          <div class="form-field">
             <label>密码</label>
             <input type="password" id="sshPass" placeholder="••••••••">
           </div>
         </div>
         <div class="conn-actions">
           <button class="btn btn-primary" id="btnTestConn">🔍 测试连接</button>
-          <button class="btn btn-secondary" id="btnSaveConn">💾 保存配置</button>
+          <button class="btn btn-secondary" id="btnSaveConn">💾 保存到主机列表</button>
           <button class="btn btn-secondary" id="btnUnlockSSH">🔐 解锁密码</button>
         </div>
         <div class="conn-result" id="connResult" style="display:none"></div>
+      </div>
+      <div class="card host-list-card">
+        <div class="panel-heading"><div><h2>🗂️ 主机列表</h2><p class="panel-subtitle">保存测试成功的主机，可独立测试、打开 WebShell 或查看监控</p></div><button class="btn btn-secondary btn-sm" id="btnTestAllHosts">⚡ 全部测试</button></div>
+        <div id="hostList"></div>
       </div>
     </section>
 
@@ -199,7 +207,7 @@
       </div>
     </section>
 
-    <section class="panel" id="panel-monitor"><div class="card"><div class="panel-heading"><div><h2>📊 服务器监控</h2><p class="panel-subtitle" id="monitorStatus">等待连接</p></div><button class="btn btn-secondary btn-sm" id="btnRefreshMonitor">↻ 刷新</button></div><div class="monitor-grid" id="monitorGrid"></div></div></section>
+    <section class="panel" id="panel-monitor"><div class="card"><div class="panel-heading"><div><h2>📊 服务器监控</h2><p class="panel-subtitle" id="monitorStatus">等待连接</p></div><div class="inline-actions"><select id="monitorHostSelect" class="monitor-host-select"><option value="">当前连接</option></select><button class="btn btn-secondary btn-sm" id="btnRefreshMonitor">↻ 刷新</button></div></div><div class="monitor-grid" id="monitorGrid"></div><div class="monitor-chart-card"><div class="monitor-chart-heading"><strong>实时资源趋势</strong><small id="monitorChartStatus">等待采样</small></div><svg id="monitorChart" class="monitor-chart" viewBox="0 0 720 230" role="img" aria-label="CPU、内存和磁盘使用率实时趋势"></svg><div class="monitor-chart-legend"><span><i class="chart-dot cpu"></i>CPU</span><span><i class="chart-dot memory"></i>内存</span><span><i class="chart-dot disk"></i>磁盘</span></div></div></div></section>
     <section class="panel" id="panel-logs"><div class="card"><div class="panel-heading"><div><h2>📜 操作审计日志</h2><p class="panel-subtitle" id="logSummary">暂无数据</p></div><div class="inline-actions"><button class="btn btn-secondary btn-sm" id="btnExportLogs">⇩ 导出</button><button class="btn btn-secondary btn-sm" id="btnLoadLogs">↻ 刷新</button></div></div><div class="log-filters"><input id="logType" placeholder="筛选操作类型"><select id="logResult"><option value="">全部结果</option><option value="success">成功</option><option value="failed">失败</option></select><button class="btn btn-secondary btn-sm" id="btnResetLogFilters">重置</button></div><div id="logTable"></div></div></section>
     <section class="panel" id="panel-settings"><div class="card"><h2>⚙️ 设置</h2><div class="form-grid"><div class="form-field"><label>默认上传目录</label><input id="settingDefaultDir"></div><div class="form-field"><label>终端字号（12-20）</label><input type="number" id="settingTerminalFont" min="12" max="20"></div><div class="form-field"><label>Toast 时长（毫秒）</label><input type="number" id="settingToastDuration"></div><div class="form-field"><label>监控刷新间隔（毫秒）</label><input type="number" id="settingMonitorInterval"></div></div><div class="settings-actions"><button class="btn btn-primary" id="btnSaveSettings">保存设置</button><button class="btn btn-secondary" id="btnChangePanelPassword">🔐 修改登录密码</button></div></div></section>
   </div>
@@ -225,6 +233,8 @@
   <script src="js/theme.js"></script>
   <script src="js/auth.js"></script>
   <script src="js/crypto.js"></script>
+  <script src="js/host-model.js"></script>
+  <script src="js/hosts.js"></script>
   <script src="js/network.js"></script>
   <script src="js/connection.js"></script>
   <script src="js/uploader.js"></script>

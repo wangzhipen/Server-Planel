@@ -1,26 +1,78 @@
-/** 服务器实时监控面板。 */
+/** 服务器实时监控面板：多主机轮询与 SVG 趋势图。 */
 let monitorTimer = null;
 let monitorCountdownTimer = null;
 let monitorLoading = false;
-function renderMonitorLoading() { $('#monitorGrid').innerHTML = Array.from({ length: 5 }, () => '<div class="monitor-card"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line monitor-skeleton-value"></div></div>').join(''); }
+
+const MonitorState = {
+  selectedHostId: '',
+  config: null,
+  history: new Map(),
+  setConfig(id, config) { this.selectedHostId = id || ''; this.config = config || null; populateMonitorHosts(); },
+  async currentConfig() {
+    if (this.config) return this.config;
+    if (this.selectedHostId) this.config = await HostStore.config(this.selectedHostId);
+    return this.config || AppState.sshConfig;
+  },
+  key() { return this.selectedHostId || this.config?.host || AppState.sshConfig.host || 'current'; },
+  samples() { const key = this.key(); if (!this.history.has(key)) this.history.set(key, []); return this.history.get(key); },
+};
+
+function renderMonitorLoading() { $('#monitorGrid').innerHTML = Array.from({ length: 6 }, () => '<div class="monitor-card"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line monitor-skeleton-value"></div></div>').join(''); }
+
+function populateMonitorHosts() {
+  const select = $('#monitorHostSelect');
+  if (!select) return;
+  const current = MonitorState.selectedHostId;
+  select.innerHTML = '<option value="">当前连接</option>' + HostStore.list().map(host => `<option value="${escapeHtml(host.id)}">${escapeHtml(host.name)}</option>`).join('');
+  select.value = current;
+}
+
+function appendMonitorSample(data) {
+  const samples = MonitorState.samples();
+  samples.push({ time: data.sampledAt || new Date().toISOString(), cpu: Number(data.cpuPercent), memory: Number(data.memoryPercent), disk: Number(data.diskPercent) });
+  if (samples.length > 30) samples.splice(0, samples.length - 30);
+  renderMonitorChart(samples);
+}
+
+function renderMonitorChart(samples = []) {
+  const svg = $('#monitorChart');
+  if (!svg) return;
+  const width = 720; const height = 230; const left = 38; const right = 12; const top = 18; const bottom = 28;
+  const plotWidth = width - left - right; const plotHeight = height - top - bottom;
+  const valid = samples.filter(sample => [sample.cpu, sample.memory, sample.disk].some(Number.isFinite));
+  const x = index => left + (valid.length <= 1 ? plotWidth / 2 : (index / (valid.length - 1)) * plotWidth);
+  const y = value => top + (1 - Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0)) / 100) * plotHeight;
+  const polyline = (key, className) => valid.map((sample, index) => `${x(index).toFixed(1)},${y(sample[key]).toFixed(1)}`).join(' ');
+  const grid = [0, 25, 50, 75, 100].map(value => `<line class="chart-grid-line" x1="${left}" y1="${y(value)}" x2="${width - right}" y2="${y(value)}"></line><text class="chart-axis-label" x="4" y="${y(value) + 4}">${value}%</text>`).join('');
+  svg.innerHTML = `${grid}<polyline class="chart-line cpu" points="${polyline('cpu', 'cpu')}"></polyline><polyline class="chart-line memory" points="${polyline('memory', 'memory')}"></polyline><polyline class="chart-line disk" points="${polyline('disk', 'disk')}"></polyline>`;
+  $('#monitorChartStatus').textContent = valid.length ? `${valid.length} 个采样点 · 最近 ${new Date(valid[valid.length - 1].time).toLocaleTimeString()}` : '等待采样';
+}
+
+function renderMonitorCards(data) {
+  const cards = [
+    ['CPU 使用率', data.cpuPercent, '%', 'cpu'], ['内存使用率', data.memoryPercent, '%', 'memory'], ['磁盘使用率', data.diskPercent, '%', 'disk'],
+    ['系统负载', data.load1, '', 'text'], ['运行时间', data.uptime, '', 'text'], ['进程数', data.processes, '', 'text'],
+  ];
+  $('#monitorGrid').innerHTML = cards.map(([label, value, unit, type]) => { const numeric = Number(value); const percent = Number.isFinite(numeric) && unit === '%' ? Math.max(0, Math.min(100, numeric)) : 0; return `<div class="monitor-card"><span>${escapeHtml(label)}</span><strong>${escapeHtml(String(value ?? '-'))}${unit}</strong>${type !== 'text' ? `<div class="metric-track"><i style="width:${percent}%"></i></div>` : ''}</div>`; }).join('');
+}
+
 async function loadMonitor() {
   if (monitorLoading || !AppState.isAuthenticated) return;
-  monitorLoading = true;
-  renderMonitorLoading();
-  $('#monitorStatus').textContent = '正在更新...';
+  monitorLoading = true; renderMonitorLoading(); $('#monitorStatus').textContent = '正在更新…';
   try {
-    const cfg = AppState.sshConfig;
+    const cfg = await MonitorState.currentConfig();
+    if (!cfg?.host || !cfg?.username) throw new Error('请先测试或选择一个主机');
     const data = await http.post('/api/server-stats', cfg);
-    const cards = [
-      ['CPU 使用率', data.cpuPercent, '%', 'cpu'],
-      ['内存使用率', data.memoryPercent, '%', 'memory'],
-      ['磁盘使用率', data.diskPercent, '%', 'disk'],
-      ['运行时间', data.uptime, '', 'text'],
-      ['进程数', data.processes, '', 'text'],
-    ];
-    $('#monitorGrid').innerHTML = cards.map(([label, value, unit, type]) => { const numeric = Number(value); const percent = Number.isFinite(numeric) && unit === '%' ? Math.max(0, Math.min(100, numeric)) : 0; return `<div class="monitor-card"><span>${escapeHtml(label)}</span><strong>${escapeHtml(String(value ?? '-'))}${unit}</strong>${type !== 'text' ? `<div class="metric-track"><i style="width:${percent}%"></i></div>` : ''}</div>`; }).join('');
-    $('#monitorStatus').textContent = `更新于 ${new Date().toLocaleTimeString()} · ${Math.round(APP_CONFIG.monitor.refreshInterval / 1000)} 秒后自动刷新`;
+    renderMonitorCards(data); appendMonitorSample(data);
+    $('#monitorStatus').textContent = `更新于 ${new Date(data.sampledAt || Date.now()).toLocaleTimeString()} · ${Math.round(APP_CONFIG.monitor.refreshInterval / 1000)} 秒后自动刷新`;
   } catch (error) { $('#monitorStatus').textContent = '更新失败'; showToast(error.message, 'error'); }
   finally { monitorLoading = false; }
 }
-function initMonitor() { $('#btnRefreshMonitor').addEventListener('click', loadMonitor); EventBus.on('tab:changed', tab => { clearInterval(monitorTimer); clearInterval(monitorCountdownTimer); if (tab === 'monitor') { let seconds = Math.round(APP_CONFIG.monitor.refreshInterval / 1000); loadMonitor(); monitorTimer = setInterval(() => { seconds = Math.round(APP_CONFIG.monitor.refreshInterval / 1000); loadMonitor(); }, APP_CONFIG.monitor.refreshInterval); monitorCountdownTimer = setInterval(() => { if (!monitorLoading && seconds > 0) { seconds--; $('#monitorStatus').textContent = `更新于 ${new Date().toLocaleTimeString()} · ${seconds} 秒后自动刷新`; } }, 1000); } }); }
+
+function initMonitor() {
+  $('#btnRefreshMonitor').addEventListener('click', loadMonitor);
+  $('#monitorHostSelect').addEventListener('change', async event => { MonitorState.setConfig(event.target.value, null); if (event.target.value) { try { MonitorState.config = await HostStore.config(event.target.value); } catch (error) { showToast(error.message, 'error'); } } loadMonitor(); });
+  populateMonitorHosts(); renderMonitorChart();
+  EventBus.on('connection:changed', () => { if (!MonitorState.selectedHostId) { MonitorState.config = AppState.sshConfig; loadMonitor(); } populateMonitorHosts(); });
+  EventBus.on('tab:changed', tab => { clearInterval(monitorTimer); clearInterval(monitorCountdownTimer); if (tab === 'monitor') { let seconds = Math.round(APP_CONFIG.monitor.refreshInterval / 1000); loadMonitor(); monitorTimer = setInterval(() => { seconds = Math.round(APP_CONFIG.monitor.refreshInterval / 1000); loadMonitor(); }, APP_CONFIG.monitor.refreshInterval); monitorCountdownTimer = setInterval(() => { if (!monitorLoading && seconds > 0) { seconds--; $('#monitorStatus').textContent = `更新于 ${new Date().toLocaleTimeString()} · ${seconds} 秒后自动刷新`; } }, 1000); } });
+}

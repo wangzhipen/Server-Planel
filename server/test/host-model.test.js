@@ -1,0 +1,28 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { normalizeHost, upsertHost, removeHost, sortHosts } = require('../../js/host-model');
+
+test('saved hosts keep a safe custom name and normalized SSH fields', () => {
+  const host = normalizeHost({ host: ' 192.168.1.10 ', port: '2200', username: ' root ', password: 'secret', name: ' 生产 Web 01 ' });
+  assert.deepEqual(host, {
+    id: host.id,
+    name: '生产 Web 01',
+    host: '192.168.1.10',
+    port: 2200,
+    username: 'root',
+    password: 'secret',
+  });
+  assert.throws(() => normalizeHost({ host: 'host; reboot', username: 'root' }), /主机地址/);
+  assert.throws(() => normalizeHost({ host: 'server.local', username: 'root', name: '<script>' }), /主机名/);
+});
+
+test('saved host list updates by id, sorts recent connections, and removes by id', () => {
+  const first = normalizeHost({ id: 'a', host: 'a.example', username: 'root', name: 'A', lastConnectedAt: '2026-08-09T00:00:00.000Z' });
+  const second = normalizeHost({ id: 'b', host: 'b.example', username: 'root', name: 'B', lastConnectedAt: '2026-08-10T00:00:00.000Z' });
+  const updated = upsertHost([first], { ...second, id: 'a' });
+  assert.equal(updated.length, 1);
+  assert.equal(updated[0].name, 'B');
+  assert.deepEqual(sortHosts([first, second]).map(item => item.id), ['b', 'a']);
+  assert.deepEqual(removeHost(updated, 'a'), []);
+});

@@ -13,16 +13,22 @@ function getSSHConfig() {
 
 async function saveSSHConfig() {
   const cfg = getSSHConfig();
+  if (!cfg.host || !cfg.username) return showToast('请先填写主机地址和用户名', 'error');
+  if (!isCurrentSSHConnectionVerified()) return showToast('请先测试连接成功，再保存到主机列表', 'error');
+  const name = $('#sshHostName').value.trim() || `${cfg.username}@${cfg.host}`;
+  const existing = HostStore.list().find(item => item.id === AppState.activeHostId || (item.host === cfg.host && item.port === cfg.port && item.username === cfg.username));
   const persist = async masterPassword => {
     try {
-      await setMasterPassword(masterPassword);
-      const encryptedPassword = await encryptField(cfg.password);
-      localStorage.setItem('ssh_config', JSON.stringify({ host: cfg.host, port: cfg.port, username: cfg.username, encryptedPassword }));
-      showToast('配置已加密保存', 'success');
+      if (masterPassword) await setMasterPassword(masterPassword);
+      const saved = await HostStore.save({ ...cfg, name, id: existing?.id });
+      AppState.activeHostId = saved.id;
+      AppState.hosts = HostStore.list();
+      renderHostList();
+      showToast('主机已保存到主机列表', 'success');
     } catch (error) { showToast(error.message, 'error'); }
   };
-  if (!cfg.password) { localStorage.setItem('ssh_config', JSON.stringify({ host: cfg.host, port: cfg.port, username: cfg.username, encryptedPassword: '' })); showToast('配置已保存（未保存密码）', 'info'); return; }
-  showModal({ title: '设置面板主密码', message: '主密码仅保留在当前浏览器会话内，用于加密 SSH 密码。', type: 'input', onConfirm: persist });
+  if (!cfg.password || AppState.masterKey) return persist('');
+  showModal({ title: '设置面板主密码', message: '主密码仅保留在当前浏览器会话内，用于加密保存主机 SSH 密码。', type: 'input', inputType: 'password', onConfirm: persist });
 }
 
 function loadSSHConfig() {
@@ -37,6 +43,7 @@ function loadSSHConfig() {
     if (cfg.host) $('#sshHost').value = cfg.host;
     if (cfg.port) $('#sshPort').value = cfg.port;
     if (cfg.username) $('#sshUser').value = cfg.username;
+    if (cfg.name) $('#sshHostName').value = cfg.name;
     AppState.sshConfig = { host: cfg.host || '', port: cfg.port || 22, username: cfg.username || '', password: '' };
   } catch (e) {
     console.warn('读取SSH配置失败', e);
@@ -64,6 +71,9 @@ async function testConnection() {
       resultEl.textContent = '✅ ' + data.message;
       AppState.connected = true;
       AppState.sshConfig = cfg;
+      const savedHost = HostStore.list().find(item => item.host === cfg.host && item.port === cfg.port && item.username === cfg.username);
+      AppState.activeHostId = savedHost?.id || '';
+      if (savedHost) { HostStore.markConnected(savedHost.id); renderHostList(); }
       EventBus.emit('connection:changed', true);
       updateConnIndicator(true);
       updateUploadAvailability();

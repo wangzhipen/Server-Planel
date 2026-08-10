@@ -9,6 +9,8 @@ const AppState = {
   // 连接状态
   connected: false,
   sshConfig: { host: '', port: 22, username: '', password: '' },
+  hosts: [],
+  activeHostId: '',
 
   // 上传相关
   files: [],              // 待上传文件列表

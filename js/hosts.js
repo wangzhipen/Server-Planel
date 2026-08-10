@@ -1,0 +1,107 @@
+/** 主机列表：元数据持久化，SSH 密码使用当前面板主密码加密。 */
+const HOSTS_STORAGE_KEY = 'panel_saved_hosts';
+
+const HostStore = {
+  readRaw() {
+    try { const value = JSON.parse(localStorage.getItem(HOSTS_STORAGE_KEY) || '[]'); return Array.isArray(value) ? value : []; } catch { return []; }
+  },
+  writeRaw(hosts) { localStorage.setItem(HOSTS_STORAGE_KEY, JSON.stringify(hosts)); },
+  list() {
+    return HostModel.sortHosts(this.readRaw()).map(item => {
+      const { password, encryptedPassword, encryptedPrivateKey, privateKey, ...safe } = item;
+      return { ...safe, password: '' };
+    });
+  },
+  async save(input) {
+    const host = HostModel.normalizeHost(input);
+    const existing = this.readRaw().find(item => item.id === host.id || (item.host === host.host && Number(item.port) === host.port && item.username === host.username));
+    const id = existing?.id || host.id;
+    const encryptedPassword = host.password ? await encryptField(host.password) : (existing?.encryptedPassword || '');
+    const encryptedPrivateKey = host.privateKey ? await encryptField(host.privateKey) : (existing?.encryptedPrivateKey || '');
+    const stored = { id, name: host.name, host: host.host, port: host.port, username: host.username, encryptedPassword, encryptedPrivateKey, createdAt: existing?.createdAt || new Date().toISOString(), lastConnectedAt: existing?.lastConnectedAt || '' };
+    const hosts = this.readRaw();
+    const index = hosts.findIndex(item => item.id === id);
+    if (index >= 0) hosts[index] = { ...hosts[index], ...stored };
+    else hosts.push(stored);
+    this.writeRaw(hosts.slice(-50));
+    return { ...host, id, password: '' };
+  },
+  async config(id) {
+    const stored = this.readRaw().find(item => item.id === id);
+    if (!stored) throw new Error('主机不存在或已移除');
+    const password = await decryptField(stored.encryptedPassword || '');
+    const result = { id: stored.id, name: stored.name, host: stored.host, port: stored.port, username: stored.username, password };
+    if (stored.encryptedPrivateKey) result.privateKey = await decryptField(stored.encryptedPrivateKey);
+    return result;
+  },
+  markConnected(id) {
+    const hosts = this.readRaw();
+    const item = hosts.find(host => host.id === id);
+    if (!item) return;
+    item.lastConnectedAt = new Date().toISOString();
+    this.writeRaw(hosts);
+  },
+  remove(id) { this.writeRaw(HostModel.removeHost(this.readRaw(), id)); },
+};
+
+function renderHostList() {
+  const container = $('#hostList');
+  if (!container) return;
+  const hosts = HostStore.list();
+  container.innerHTML = hosts.length ? hosts.map(host => `
+    <article class="host-list-item" data-host-id="${escapeHtml(host.id)}">
+      <div class="host-list-main"><span class="host-list-icon">🖥️</span><div><strong>${escapeHtml(host.name)}</strong><small>${escapeHtml(`${host.username}@${host.host}:${host.port}`)}</small></div></div>
+      <div class="host-list-meta"><span class="host-status" data-host-status="${escapeHtml(host.id)}">${host.lastConnectedAt ? `最近连接 ${escapeHtml(formatTime(host.lastConnectedAt))}` : '尚未测试'}</span><div class="host-list-actions"><button class="btn btn-secondary btn-sm" data-host-load="${escapeHtml(host.id)}">载入</button><button class="btn btn-secondary btn-sm" data-host-test="${escapeHtml(host.id)}">测试</button><button class="btn btn-secondary btn-sm" data-host-shell="${escapeHtml(host.id)}">WebShell</button><button class="btn btn-secondary btn-sm" data-host-monitor="${escapeHtml(host.id)}">监控</button></div></div>
+    </article>`).join('') : '<p class="host-list-empty">暂无保存主机。测试连接成功后，可在上方保存。</p>';
+  container.querySelectorAll('[data-host-test]').forEach(button => button.addEventListener('click', () => testSavedHost(button.dataset.hostTest)));
+  container.querySelectorAll('[data-host-load]').forEach(button => button.addEventListener('click', () => loadSavedHost(button.dataset.hostLoad)));
+  container.querySelectorAll('[data-host-shell]').forEach(button => button.addEventListener('click', () => openSavedHostShell(button.dataset.hostShell)));
+  container.querySelectorAll('[data-host-monitor]').forEach(button => button.addEventListener('click', () => openSavedHostMonitor(button.dataset.hostMonitor)));
+  if (typeof populateMonitorHosts === 'function') populateMonitorHosts();
+}
+
+async function loadSavedHost(id) {
+  try {
+    const cfg = await HostStore.config(id);
+    $('#sshHost').value = cfg.host; $('#sshPort').value = cfg.port; $('#sshUser').value = cfg.username; $('#sshPass').value = cfg.password; $('#sshHostName').value = cfg.name || '';
+    AppState.activeHostId = id; AppState.connected = false; AppState.sshConfig = { host: '', port: 22, username: '', password: '' };
+    updateConnIndicator(false); updateUploadAvailability(); switchTab('connect'); showToast(`已载入 ${cfg.name || cfg.host}，请重新测试连接`, 'info');
+  } catch (error) { showToast(error.message, 'error'); }
+}
+
+async function testSavedHost(id, options = {}) {
+  const status = [...document.querySelectorAll('[data-host-status]')].find(element => element.dataset.hostStatus === id);
+  try {
+    const cfg = await HostStore.config(id);
+    if (status) { status.className = 'host-status testing'; status.textContent = '正在测试…'; }
+    const data = await http.post('/api/test-connection', cfg);
+    if (!data.success) throw new Error(data.message);
+    HostStore.markConnected(id);
+    if (status) { status.className = 'host-status success'; status.textContent = `连接成功 · ${new Date().toLocaleTimeString()}`; }
+    if (!options.silent) showToast(`${HostStore.list().find(host => host.id === id)?.name || '主机'} 连接成功`, 'success');
+    return cfg;
+  } catch (error) {
+    if (status) { status.className = 'host-status error'; status.textContent = `测试失败：${error.message}`; }
+    if (!options.silent) showToast(`主机测试失败：${error.message}`, 'error');
+    throw error;
+  }
+}
+
+async function testAllSavedHosts() {
+  const hosts = HostStore.list();
+  if (!hosts.length) return showToast('暂无保存主机', 'info');
+  const results = await Promise.allSettled(hosts.map(host => testSavedHost(host.id, { silent: true })));
+  const passed = results.filter(result => result.status === 'fulfilled').length;
+  showToast(`主机测试完成：${passed}/${hosts.length} 连接成功`, passed ? 'success' : 'error');
+  renderHostList();
+}
+
+async function openSavedHostShell(id) {
+  try { const cfg = await testSavedHost(id, { silent: true }); switchTab('terminal'); connectShell(cfg); } catch { /* 状态已由测试卡片显示 */ }
+}
+
+async function openSavedHostMonitor(id) {
+  try { const cfg = await testSavedHost(id, { silent: true }); MonitorState.setConfig(id, cfg); switchTab('monitor'); loadMonitor(); } catch { /* 状态已由测试卡片显示 */ }
+}
+
+function initHostList() { renderHostList(); $('#btnTestAllHosts')?.addEventListener('click', testAllSavedHosts); }

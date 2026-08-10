@@ -1,0 +1,53 @@
+'use strict';
+
+const MONITOR_COMMAND = `
+printf '%s\\n' '__CPU__'; top -bn1 | grep -E 'Cpu\\(s\\)|%Cpu' | head -1
+printf '%s\\n' '__MEM__'; free -m | grep -E '^Mem:'
+printf '%s\\n' '__DISK__'; df -P -k / | tail -1
+printf '%s\\n' '__UPTIME__'; uptime -p 2>/dev/null || uptime
+printf '%s\\n' '__PROCESSES__'; ps aux | wc -l
+printf '%s\\n' '__LOAD__'; cat /proc/loadavg 2>/dev/null || printf '0 0 0\\n'
+printf '%s\\n' '__NETWORK__'; cat /proc/net/dev 2>/dev/null || true
+`;
+
+function section(output, marker) {
+  const lines = String(output || '').replace(/\r/g, '').split('\n');
+  const start = lines.indexOf(marker);
+  if (start < 0) return [];
+  const result = [];
+  for (let i = start + 1; i < lines.length && !lines[i].startsWith('__'); i += 1) if (lines[i].trim()) result.push(lines[i].trim());
+  return result;
+}
+
+function parseMonitorOutput(output) {
+  const cpuLine = section(output, '__CPU__')[0] || '';
+  const cpuMatch = cpuLine.match(/([\d.]+)\s*us.*?([\d.]+)\s*sy.*?([\d.]+)\s*id/i);
+  const cpuPercent = cpuMatch ? (100 - Number(cpuMatch[3])).toFixed(1) : null;
+  const memory = (section(output, '__MEM__')[0] || '').split(/\s+/);
+  const memoryTotal = Number(memory[1]);
+  const memoryUsed = Number(memory[2]);
+  const memoryPercent = Number.isFinite(memoryTotal) && memoryTotal > 0 ? ((memoryUsed / memoryTotal) * 100).toFixed(1) : null;
+  const diskMatch = (section(output, '__DISK__')[0] || '').match(/(\d+)%/);
+  const load = (section(output, '__LOAD__')[0] || '').split(/\s+/);
+  let networkRxBytes = 0; let networkTxBytes = 0;
+  section(output, '__NETWORK__').forEach(line => {
+    const fields = line.split(':')[1]?.trim().split(/\s+/).map(Number) || [];
+    if (fields.length >= 9) { networkRxBytes += fields[0] || 0; networkTxBytes += fields[8] || 0; }
+  });
+  return {
+    cpuPercent,
+    memoryPercent,
+    memoryUsedMb: Number.isFinite(memoryUsed) ? memoryUsed : null,
+    memoryTotalMb: Number.isFinite(memoryTotal) ? memoryTotal : null,
+    diskPercent: diskMatch ? Number(diskMatch[1]) : null,
+    uptime: section(output, '__UPTIME__')[0] || '-',
+    processes: section(output, '__PROCESSES__')[0] || '-',
+    load1: load[0] || null,
+    load5: load[1] || null,
+    load15: load[2] || null,
+    networkRxBytes,
+    networkTxBytes,
+  };
+}
+
+module.exports = { MONITOR_COMMAND, parseMonitorOutput };

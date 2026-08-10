@@ -21,6 +21,7 @@ const createFileRouter = require('./routes/files');
 const createUploadRouter = require('./routes/upload');
 const createSoftwareRouter = require('./routes/software');
 const { attachSoftwareInstaller } = require('./software/websocket');
+const { MONITOR_COMMAND, parseMonitorOutput } = require('./monitor-stats');
 const activeTerminalSessions = new Map();
 const MAX_TERMINAL_SESSIONS_PER_USER = 5;
 
@@ -73,7 +74,7 @@ app.get('/api/health', (req, res) => {
     status: 'ok',
     time: new Date().toISOString(),
     uptime: process.uptime(),
-    version: '2.2.0',
+    version: '2.3.0',
   });
 });
 
@@ -213,21 +214,15 @@ app.post('/api/server-stats', (req, res) => {
   const conn = new SSHClient();
   let finished = false;
   const finish = (status, payload) => { if (!finished) { finished = true; clearTimeout(timeout); conn.end(); res.status(status).json(payload); } };
-  const timeout = setTimeout(() => finish(408, { success: false, message: '监控连接超时' }), 10000);
-  conn.on('ready', () => conn.exec("top -bn1 | grep 'Cpu(s)'; free -m | grep Mem; df -h / | tail -1; uptime -p; ps aux | wc -l", (error, stream) => {
+  const timeout = setTimeout(() => finish(408, { success: false, message: '监控连接超时' }), 15000);
+  conn.on('ready', () => conn.exec(MONITOR_COMMAND, (error, stream) => {
     if (error) return finish(500, { success: false, message: error.message });
     let output = '';
     stream.on('data', chunk => { output += chunk; });
-    stream.on('close', () => {
-      const lines = output.trim().split('\n');
-      const cpuMatch = (lines[0] || '').match(/([\d.]+)\s*us.*?([\d.]+)\s*sy.*?([\d.]+)\s*id/i);
-      const memory = (lines[1] || '').trim().split(/\s+/); const memoryPercent = memory.length >= 3 ? ((Number(memory[2]) / Number(memory[1])) * 100) : null;
-      const diskMatch = (lines[2] || '').match(/(\d+)%/);
-      finish(200, { success: true, cpu: lines[0] || '-', memory: lines[1] || '-', disk: lines[2] || '-', uptime: lines[3] || '-', processes: lines[4] || '-', cpuPercent: cpuMatch ? (100 - Number(cpuMatch[3])).toFixed(1) : null, memoryPercent: Number.isFinite(memoryPercent) ? memoryPercent.toFixed(1) : null, diskPercent: diskMatch ? Number(diskMatch[1]) : null });
-    });
+    stream.on('close', (code, signal) => { if (code !== 0 && !output) return finish(502, { success: false, message: `监控命令失败${signal ? ` (${signal})` : ''}` }); finish(200, { success: true, sampledAt: new Date().toISOString(), ...parseMonitorOutput(output) }); });
   }));
   conn.on('error', error => finish(500, { success: false, message: error.message }));
-  conn.connect({ host, port: Number(port) || 22, username, password, readyTimeout: 10000 });
+  conn.connect({ host, port: Number(port) || 22, username, password, readyTimeout: 15000 });
 });
 
 // ==================== 5. Web Shell (WebSocket + SSH) ====================

@@ -231,10 +231,10 @@ async function connectSession(session) {
   session.ws.onclose = () => { if (session.heartbeat) { clearInterval(session.heartbeat); session.heartbeat = null; } updateTerminalButtons(); if (!session.failed) scheduleSessionReconnect(session); };
 }
 
-function connectShell() {
-  const cfg = AppState.sshConfig;
+function connectShell(cfg = AppState.sshConfig) {
   if (!cfg.host || !cfg.username) return showToast('请先在「连接」页面配置并测试服务器', 'error');
-  try { const session = TerminalTabs.create(cfg); openSessionTerminal(session); session.term.writeln(`\x1b[33m⏳ 正在连接 ${cfg.username}@${cfg.host}:${cfg.port}...\x1b[0m\r\n`); connectSession(session); updateTerminalButtons(); } catch (error) { showToast(error.message, 'error'); }
+  const sessionCfg = cfg === AppState.sshConfig ? { ...cfg, name: $('#sshHostName')?.value.trim() || '' } : cfg;
+  try { const session = TerminalTabs.create(sessionCfg); openSessionTerminal(session); session.term.writeln(`\x1b[33m⏳ 正在连接 ${sessionCfg.username}@${sessionCfg.host}:${sessionCfg.port}...\x1b[0m\r\n`); connectSession(session); updateTerminalButtons(); } catch (error) { showToast(error.message, 'error'); }
 }
 
 function disconnectShell() { const session = TerminalTabs.active(); if (session) { session.term?.writeln('\r\n\x1b[33m已手动断开\x1b[0m\r\n'); TerminalTabs.close(session.id); } }

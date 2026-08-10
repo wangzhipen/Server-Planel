@@ -75,6 +75,7 @@ function bindEvents() {
 document.addEventListener('DOMContentLoaded', () => {
   initTheme();
   loadSSHConfig();
+  initHostList();
   bindEvents();
   renderUploadList();
   initDirectoryManager();
