@@ -1,6 +1,6 @@
 # 服务器管理面板
 
-原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `2.10.15`，包含 JWT 鉴权、审计日志、限流、分片续传、文件管理、主机列表、多主机 WebShell、圆环/指数监控图表和 Linux 软件一键安装/删除。
+原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `2.10.16`，包含 JWT 鉴权、审计日志、限流、分片续传、文件管理、主机列表、多主机 WebShell、圆环/指数监控图表和 Linux 软件一键安装/删除。
 
 ## 启动
 
@@ -39,6 +39,7 @@ AI 设置字段和对话操作沿用面板既有的语义图标体系，包含�
 
 流式代理同时兼容 SSE 与部分兼容平台返回的普通 JSON 响应；根域名接口在 `chat/completions` 返回 404、405 或返回网关 HTML 控制台时会自动尝试 `v1/chat/completions`，便于接入第三方兼容平台。
 兼容端点会在首次成功后于服务进程内缓存 30 分钟；后续对话直接走已验证路径，适用于不同的 OpenAI 兼容中转站，不依赖写死的域名规则。
+代理会复用上游 HTTPS 连接，并收紧对话历史与系统上下文预算，减少重复 TLS 建连和长会话输入带来的首字延迟；外部模型的排队和推理时间仍由所选服务商决定。
 代理还会标准化 CRLF SSE、NDJSON（一行一个 JSON）以及 `delta.content`、`message.content`、`choices[].text` 等常见返回形式；浏览器端使用同一解析器逐段渲染内容。
 DeepSeek 服务商在未开启“深度思考”时会传递 `enable_thinking: false`，避免隐藏推理先占用输出预算和等待时间；自定义服务商不注入该特定参数。
 

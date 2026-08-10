@@ -8,6 +8,7 @@ const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 const ENDPOINT_CACHE_TTL = 30 * 60 * 1000;
 const MAX_ENDPOINT_CACHE_ENTRIES = 100;
 const endpointCache = new Map();
+const upstreamAgent = new https.Agent({ keepAlive: true, maxSockets: 64, timeout: 70 * 1000 });
 
 function endpointsFor(baseUrl) {
   const url = new URL(String(baseUrl || ''));
@@ -82,7 +83,7 @@ function writeJsonAsStream(raw, res) {
 function streamResponse(endpoints, apiKey, payload, res, index = 0) {
   return new Promise((resolve, reject) => {
     const body = JSON.stringify(payload);
-    const request = https.request(endpoints[index], { method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), Accept: 'text/event-stream' }, timeout: 70000 }, upstream => {
+    const request = https.request(endpoints[index], { agent: upstreamAgent, method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), Accept: 'text/event-stream' }, timeout: 70000 }, upstream => {
       if (shouldTryNextEndpoint(upstream.statusCode, upstream.headers['content-type'], index, endpoints.length)) { upstream.resume(); streamResponse(endpoints, apiKey, payload, res, index + 1).then(resolve, reject); return; }
       if ((upstream.statusCode || 502) < 200 || (upstream.statusCode || 502) >= 300) {
         let raw = ''; upstream.setEncoding('utf8'); upstream.on('data', chunk => { raw += chunk; }); upstream.on('end', () => { try { const body = JSON.parse(raw); reject(new Error(body.error?.message || body.message || body.msg || `模型服务请求失败 (HTTP ${upstream.statusCode})`)); } catch { reject(new Error(`模型服务请求失败 (HTTP ${upstream.statusCode})：${raw.slice(0, 180).replace(/\s+/g, ' ') || '上游未返回详情'}`)); } }); return;
