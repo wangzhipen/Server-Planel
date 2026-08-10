@@ -77,6 +77,12 @@ async function testSavedHost(id, options = {}) {
     const data = await http.post('/api/test-connection', cfg);
     if (!data.success) throw new Error(data.message);
     HostStore.markConnected(id);
+    AppState.activeHostId = id;
+    AppState.connected = true;
+    AppState.sshConfig = { ...cfg };
+    updateConnIndicator(true);
+    updateUploadAvailability();
+    EventBus.emit('connection:changed', true);
     if (status) { status.className = 'host-status success'; status.textContent = `连接成功 · ${new Date().toLocaleTimeString()}`; }
     if (!options.silent) showToast(`${HostStore.list().find(host => host.id === id)?.name || '主机'} 连接成功`, 'success');
     return cfg;

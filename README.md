@@ -1,6 +1,6 @@
 # 服务器管理面板
 
-原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `2.4.0`，包含 JWT 鉴权、审计日志、限流、分片续传、文件管理、主机列表、多主机 WebShell、圆环/指数监控图表和 Linux 软件一键安装/删除。
+原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `2.5.0`，包含 JWT 鉴权、审计日志、限流、分片续传、文件管理、主机列表、多主机 WebShell、圆环/指数监控图表和 Linux 软件一键安装/删除。
 
 ## 启动
 
@@ -13,7 +13,7 @@ $env:PANEL_JWT_SECRET='use-a-long-random-secret'
 npm start
 ```
 
-浏览器访问 `http://localhost:3000`。上传文件保存在项目根目录的 `uploads/`。
+浏览器访问 `http://localhost:3000`。服务器上传文件保存在面板项目根目录的 `uploads/`；SSH 连接测试只验证目标主机，不会把普通上传自动写入远程 SSH 主机。
 
 远程部署时，SSH 密码加密依赖浏览器 Web Crypto API，必须通过 HTTPS 访问。配置 `TLS_KEY_PATH`、`TLS_CERT_PATH` 和 `HTTPS_PORT` 后，HTTP 端口会自动跳转至 HTTPS。
 
@@ -89,7 +89,7 @@ Set-Location server
 npm.cmd test
 ```
 
-### 已执行的 2.4.0 集成验证
+### 已执行的 2.5.0 集成验证
 
 - CentOS 7 / x86_64 / yum 环境识别通过
 - Redis 发行版推荐版依赖解析、二进制安装、systemd 启用和版本输出通过

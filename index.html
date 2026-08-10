@@ -66,6 +66,7 @@
           <button class="btn btn-secondary" id="btnSaveConn">💾 保存到主机列表</button>
           <button class="btn btn-secondary" id="btnUnlockSSH">🔐 解锁密码</button>
         </div>
+        <p class="connection-note">连接测试用于验证 SSH 主机；“服务器上传”文件会保存到当前面板服务器的 uploads 目录，不会自动写入 SSH 远程主机。</p>
         <div class="conn-result" id="connResult" style="display:none"></div>
       </div>
       <div class="card host-list-card">
@@ -91,6 +92,7 @@
           <label>目标目录：</label>
           <input type="text" id="uploadDir" placeholder="如 videos/2026/（留空为根目录）">
         </div>
+        <p class="upload-location-hint" id="uploadLocationHint">实际保存位置：面板服务器 /uploads/（根目录）</p>
 
         <!-- 预设目录 -->
         <div class="dir-presets" id="dirPresets"></div>

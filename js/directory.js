@@ -12,10 +12,12 @@ function initDirectoryManager() {
 
   // 加载历史
   loadDirHistory();
+  updateUploadLocationHint();
 
   // 输入变化时更新状态
   input.addEventListener('input', debounce(() => {
     AppState.targetDir = sanitizeDirPath(input.value.trim());
+    updateUploadLocationHint();
   }, 300));
 
   // 回车添加到历史
@@ -41,6 +43,7 @@ function renderDirPresets() {
     btn.addEventListener('click', () => {
       $('#uploadDir').value = btn.dataset.dir;
       AppState.targetDir = btn.dataset.dir;
+      updateUploadLocationHint();
       showToast(`目录切换为: ${btn.dataset.dir || '根目录'}`, 'info');
     });
   });
@@ -86,6 +89,14 @@ function renderDirHistory() {
     el.addEventListener('click', () => {
       $('#uploadDir').value = el.dataset.dir;
       AppState.targetDir = el.dataset.dir;
+      updateUploadLocationHint();
     });
   });
+}
+
+function updateUploadLocationHint() {
+  const hint = $('#uploadLocationHint');
+  if (!hint) return;
+  const dir = sanitizeDirPath($('#uploadDir')?.value.trim() || AppState.targetDir || '');
+  hint.textContent = `实际保存位置：面板服务器 /uploads/${dir ? `${dir}/` : ''}（文件管理中打开此目录查看）`;
 }

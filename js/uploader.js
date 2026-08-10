@@ -85,9 +85,10 @@ async function startServerUpload() {
   if (AppState.files.some(file => file.size > APP_CONFIG.limits.chunkThreshold)) {
     try {
       for (let index = 0; index < AppState.files.length; index++) await uploadLargeFile(AppState.files[index], targetDir, index, AppState.files.length);
-      showToast('分片上传完成', 'success');
+      showToast(`分片上传完成，文件已保存到 /uploads/${targetDir ? `${targetDir}/` : ''}`, 'success');
       AppState.files = [];
       renderUploadList();
+      loadFileList(targetDir);
       EventBus.emit('upload:complete');
     } catch (error) { showToast(error.message, 'error'); }
     finally { AppState.isUploading = false; btn.textContent = '🚀 开始上传'; updateUploadAvailability(); setTimeout(() => { progressEl.style.display = 'none'; }, 2000); }
@@ -117,13 +118,13 @@ async function startServerUpload() {
 
       if (xhr.status === 200) {
         const data = JSON.parse(xhr.responseText);
-        showToast(`✅ 上传成功！共 ${data.count} 个文件`, 'success');
+        showToast(`✅ 上传成功！文件已保存到 /uploads/${targetDir ? `${targetDir}/` : ''}`, 'success');
         AppState.files = [];
         renderUploadList();
         fillEl.style.width = '100%';
         textEl.textContent = '100%';
         setTimeout(() => { progressEl.style.display = 'none'; }, 2000);
-        loadFileList();
+        loadFileList(targetDir);
         EventBus.emit('upload:complete');
       } else {
         showToast('上传失败: ' + xhr.statusText, 'error');

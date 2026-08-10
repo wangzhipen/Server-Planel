@@ -101,6 +101,7 @@ function loadSettings() {
   $('#settingToastDuration').value = saved.toastDuration || APP_CONFIG.ui.toastDuration;
   $('#settingMonitorInterval').value = saved.monitorInterval || APP_CONFIG.monitor.refreshInterval;
   if (saved.defaultDir) $('#uploadDir').value = saved.defaultDir;
+  if (typeof updateUploadLocationHint === 'function') updateUploadLocationHint();
 }
 
 function saveSettings() {
@@ -110,6 +111,7 @@ function saveSettings() {
   APP_CONFIG.monitor.refreshInterval = settings.monitorInterval;
   if (term) term.options.fontSize = settings.terminalFontSize;
   $('#uploadDir').value = settings.defaultDir;
+  if (typeof updateUploadLocationHint === 'function') updateUploadLocationHint();
   showToast('设置已保存', 'success');
 }
 
