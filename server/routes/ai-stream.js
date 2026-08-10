@@ -5,6 +5,9 @@ const https = require('https');
 const { URL } = require('url');
 
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
+const ENDPOINT_CACHE_TTL = 30 * 60 * 1000;
+const MAX_ENDPOINT_CACHE_ENTRIES = 100;
+const endpointCache = new Map();
 
 function endpointsFor(baseUrl) {
   const url = new URL(String(baseUrl || ''));
@@ -12,13 +15,22 @@ function endpointsFor(baseUrl) {
   const normalized = url.toString().replace(/\/$/, '');
   const rootPath = url.pathname.replace(/\/$/, '');
   if (rootPath && rootPath !== '/') return [`${normalized}/chat/completions`];
-  // YunZhiyuan serves its web console at the root /chat/completions path.
-  if (url.hostname === 'api.yunzhiyuan.net') return [`${normalized}/v1/chat/completions`, `${normalized}/chat/completions`];
   return [`${normalized}/chat/completions`, `${normalized}/v1/chat/completions`];
+}
+function endpointCacheKey(baseUrl) { return new URL(String(baseUrl || '')).toString().replace(/\/$/, ''); }
+function prioritizeEndpoints(baseUrl, endpoints) {
+  const cached = endpointCache.get(endpointCacheKey(baseUrl));
+  if (!cached || cached.expiresAt <= Date.now() || !endpoints.includes(cached.endpoint)) { if (cached) endpointCache.delete(endpointCacheKey(baseUrl)); return endpoints; }
+  return [cached.endpoint, ...endpoints.filter(endpoint => endpoint !== cached.endpoint)];
+}
+function rememberEndpoint(baseUrl, endpoint) {
+  const key = endpointCacheKey(baseUrl);
+  if (!endpointCache.has(key) && endpointCache.size >= MAX_ENDPOINT_CACHE_ENTRIES) endpointCache.delete(endpointCache.keys().next().value);
+  endpointCache.set(key, { endpoint, expiresAt: Date.now() + ENDPOINT_CACHE_TTL });
 }
 function safeMessages(messages) {
   if (!Array.isArray(messages)) return [];
-  return messages.slice(-12).map(item => ({ role: item?.role === 'assistant' ? 'assistant' : 'user', content: String(item?.content || '').slice(0, 4000) })).filter(item => item.content);
+  return messages.slice(-8).map(item => ({ role: item?.role === 'assistant' ? 'assistant' : 'user', content: String(item?.content || '').slice(0, 2000) })).filter(item => item.content);
 }
 function safeImage(value) {
   if (!value) return '';
@@ -27,9 +39,8 @@ function safeImage(value) {
   if (Buffer.byteLength(match[2], 'base64') > MAX_IMAGE_BYTES) throw new Error('图片不能超过 3MB');
   return value;
 }
-function providerOptions(provider, reasoning, baseUrl) {
-  // This gateway otherwise emits hidden reasoning tokens before user-visible content.
-  if (!reasoning && new URL(String(baseUrl || '')).hostname === 'api.yunzhiyuan.net') return { enable_thinking: false };
+function providerOptions(provider, reasoning) {
+  if (!reasoning && provider === 'deepseek') return { enable_thinking: false };
   if (!reasoning) return {};
   if (provider === 'qwen') return { enable_thinking: true };
   if (provider === 'glm') return { thinking: { type: 'enabled' } };
@@ -78,8 +89,8 @@ function streamResponse(endpoints, apiKey, payload, res, index = 0) {
       }
       res.status(200); res.setHeader('Content-Type', 'text/event-stream; charset=utf-8'); res.setHeader('Cache-Control', 'no-cache, no-transform'); res.setHeader('Connection', 'keep-alive'); res.flushHeaders?.();
       const type = String(upstream.headers['content-type'] || '');
-      if (!type.includes('text/event-stream')) { let raw = ''; upstream.setEncoding('utf8'); upstream.on('data', chunk => { raw += chunk; }); upstream.on('end', () => { try { writeJsonAsStream(raw, res); resolve(); } catch (error) { reject(error); } }); return; }
-      upstream.on('data', chunk => res.write(chunk)); upstream.on('end', () => { res.end(); resolve(); }); upstream.on('error', reject);
+      if (!type.includes('text/event-stream')) { let raw = ''; upstream.setEncoding('utf8'); upstream.on('data', chunk => { raw += chunk; }); upstream.on('end', () => { try { writeJsonAsStream(raw, res); resolve(endpoints[index]); } catch (error) { reject(error); } }); return; }
+      upstream.on('data', chunk => res.write(chunk)); upstream.on('end', () => { res.end(); resolve(endpoints[index]); }); upstream.on('error', reject);
     });
     request.on('timeout', () => request.destroy(new Error('模型请求超时'))); request.on('error', reject); request.write(body); request.end();
   });
@@ -93,12 +104,12 @@ module.exports = function createAiStreamRouter() {
     if (typeof model !== 'string' || !model.trim() || model.length > 160) return res.status(400).json({ success: false, message: '模型名称无效' });
     const normalized = safeMessages(messages); if (!normalized.length) return res.status(400).json({ success: false, message: '请输入问题' });
     let endpoints; let picture;
-    try { endpoints = endpointsFor(baseUrl); picture = safeImage(image); } catch (error) { return res.status(400).json({ success: false, message: error.message }); }
-    const prompt = ['你是服务器管理面板内的 AI 助手。根据给定状态提供简洁、可执行的中文建议。', '你不能执行命令、删除文件、修改配置或调用面板功能；高风险建议必须要求用户确认。', reasoning ? '请进行充分分析，但不要输出内部推理过程；仅展示结论、依据和建议。' : '', `系统上下文：${JSON.stringify(context || {}).slice(0, 6000)}`].join('\n');
+    try { endpoints = prioritizeEndpoints(baseUrl, endpointsFor(baseUrl)); picture = safeImage(image); } catch (error) { return res.status(400).json({ success: false, message: error.message }); }
+    const prompt = ['You are a server management panel assistant. Reply in concise Chinese with actionable steps.', 'Do not claim to execute commands, delete files, modify configuration, or invoke panel functions. Ask for confirmation before high-risk actions.', reasoning ? 'Analyze carefully without exposing internal reasoning. Return conclusions, evidence, and next steps.' : '', `Context: ${JSON.stringify(context || {}).slice(0, 1600)}`].filter(Boolean).join('\n');
     const upstreamMessages = [{ role: 'system', content: prompt }, ...normalized];
     if (picture) { const last = upstreamMessages.map(item => item.role).lastIndexOf('user'); if (last >= 0) upstreamMessages[last] = { ...upstreamMessages[last], content: [{ type: 'text', text: upstreamMessages[last].content }, { type: 'image_url', image_url: { url: picture } }] }; }
-    try { await streamResponse(endpoints, apiKey.trim(), { model: model.trim(), stream: true, messages: upstreamMessages, temperature: 0.3, max_tokens: 1400, ...providerOptions(String(provider), Boolean(reasoning), baseUrl) }, res); }
+    try { const endpoint = await streamResponse(endpoints, apiKey.trim(), { model: model.trim(), stream: true, messages: upstreamMessages, temperature: 0.2, max_tokens: reasoning ? 1400 : 900, ...providerOptions(String(provider), Boolean(reasoning)) }, res); rememberEndpoint(baseUrl, endpoint); }
     catch (error) { if (!res.headersSent) res.status(502).json({ success: false, message: error.message || '模型服务不可用' }); else res.end(); }
   };
 };
-module.exports._test = { endpointsFor, extractProviderPart, providerOptions, shouldTryNextEndpoint, writeJsonAsStream };
+module.exports._test = { endpointsFor, endpointCache, endpointCacheKey, extractProviderPart, prioritizeEndpoints, providerOptions, rememberEndpoint, shouldTryNextEndpoint, writeJsonAsStream };

@@ -5,6 +5,7 @@ const AI_V2_SETTINGS_KEY = 'panel_ai_settings';
 const AI_V2_KEY_STORAGE = 'panel_ai_api_key';
 
 function aiV2Provider(id) { return APP_CONFIG.ai.providers.find(item => item.id === id) || APP_CONFIG.ai.providers[0]; }
+function aiV2PersistSettings(settings) { localStorage.setItem(AI_V2_SETTINGS_KEY, JSON.stringify({ provider: settings.provider, baseUrl: settings.baseUrl, model: settings.model, reasoning: Boolean(settings.reasoning) })); }
 function aiV2Settings() {
   let saved = {}; try { saved = JSON.parse(localStorage.getItem(AI_V2_SETTINGS_KEY) || '{}') || {}; } catch { saved = {}; }
   const provider = aiV2Provider(saved.provider || 'deepseek');
@@ -14,6 +15,18 @@ function aiV2UpdateProviderStatus() {
   const settings = AppState.aiSettings || aiV2Settings(); const provider = aiV2Provider(settings.provider);
   $('#aiProviderStatus').textContent = `${provider.label} / ${settings.model}${settings.reasoning ? ' / 深度思考' : ''}`;
   $('#btnAiReasoning').classList.toggle('active', Boolean(settings.reasoning));
+}
+function aiV2RenderQuickModels() {
+  const settings = AppState.aiSettings || aiV2Settings(); const select = $('#aiQuickModel'); const provider = aiV2Provider(settings.provider);
+  const models = Array.from(new Set([settings.model, ...provider.models].filter(Boolean)));
+  select.innerHTML = models.map(model => `<option value="${escapeHtml(model)}">${escapeHtml(model)}</option>`).join('');
+  select.value = settings.model;
+}
+function aiV2SelectQuickModel(model) {
+  const settings = AppState.aiSettings || aiV2Settings(); if (!model || model === settings.model) return;
+  settings.model = model; AppState.aiSettings = settings; $('#settingAiModel').value = model;
+  if (Array.from($('#settingAiModelPreset').options).some(option => option.value === model)) $('#settingAiModelPreset').value = model;
+  aiV2PersistSettings(settings); aiV2UpdateProviderStatus(); showToast(`当前模型：${model}`, 'info');
 }
 function aiV2RenderPresets(id, selected = '') {
   const provider = aiV2Provider(id); const preset = $('#settingAiModelPreset');
@@ -30,9 +43,9 @@ function saveAiSettingsV2() {
   const settings = { provider: $('#settingAiProvider').value, baseUrl: $('#settingAiBaseUrl').value.trim().replace(/\/$/, ''), model: $('#settingAiModel').value.trim(), reasoning: $('#settingAiReasoning').checked, apiKey: $('#settingAiApiKey').value.trim() };
   if (!settings.baseUrl || !settings.model) { showToast('请填写模型接口和模型名称', 'error'); return false; }
   try { if (new URL(settings.baseUrl).protocol !== 'https:') throw new Error('https'); } catch { showToast('模型接口必须是 HTTPS 地址', 'error'); return false; }
-  localStorage.setItem(AI_V2_SETTINGS_KEY, JSON.stringify({ provider: settings.provider, baseUrl: settings.baseUrl, model: settings.model, reasoning: settings.reasoning }));
+  aiV2PersistSettings(settings);
   if (settings.apiKey) sessionStorage.setItem(AI_V2_KEY_STORAGE, settings.apiKey); else sessionStorage.removeItem(AI_V2_KEY_STORAGE);
-  AppState.aiSettings = settings; aiV2UpdateProviderStatus(); showToast('AI 设置已保存', 'success'); return true;
+  AppState.aiSettings = settings; aiV2UpdateProviderStatus(); aiV2RenderQuickModels(); showToast('AI 设置已保存', 'success'); return true;
 }
 function aiV2ClearImage() { AppState.aiImage = null; $('#aiAttachment').hidden = true; $('#aiImageInput').value = ''; $('#aiImagePreview').removeAttribute('src'); }
 function aiV2ReadImage(file) {
@@ -119,8 +132,8 @@ async function aiV2Send() {
 function initAiAssistantV2() {
   AppState.aiSettings = aiV2Settings(); AppState.aiMessages = [{ role: 'assistant', content: '你好，我会结合当前面板状态协助你处理连接、终端、文件、监控和日志。' }];
   $('#settingAiProvider').innerHTML = APP_CONFIG.ai.providers.map(provider => `<option value="${escapeHtml(provider.id)}">${escapeHtml(provider.label)}</option>`).join(''); $('#settingAiProvider').value = AppState.aiSettings.provider;
-  aiV2RenderPresets(AppState.aiSettings.provider, AppState.aiSettings.model); $('#settingAiBaseUrl').value = AppState.aiSettings.baseUrl; $('#settingAiModel').value = AppState.aiSettings.model; $('#settingAiApiKey').value = AppState.aiSettings.apiKey; $('#settingAiReasoning').checked = AppState.aiSettings.reasoning;
-  $('#settingAiProvider').addEventListener('change', event => aiV2ApplyProvider(event.target.value)); $('#settingAiModelPreset').addEventListener('change', event => { $('#settingAiModel').value = event.target.value; }); $('#btnTestAiConnection').addEventListener('click', testAiConnection);
+  aiV2RenderPresets(AppState.aiSettings.provider, AppState.aiSettings.model); $('#settingAiBaseUrl').value = AppState.aiSettings.baseUrl; $('#settingAiModel').value = AppState.aiSettings.model; $('#settingAiApiKey').value = AppState.aiSettings.apiKey; $('#settingAiReasoning').checked = AppState.aiSettings.reasoning; aiV2RenderQuickModels();
+  $('#settingAiProvider').addEventListener('change', event => aiV2ApplyProvider(event.target.value)); $('#settingAiModelPreset').addEventListener('change', event => { $('#settingAiModel').value = event.target.value; }); $('#aiQuickModel').addEventListener('change', event => aiV2SelectQuickModel(event.target.value)); $('#btnTestAiConnection').addEventListener('click', testAiConnection);
   $('#aiLauncher').addEventListener('click', () => aiV2Open(!$('#aiAssistant').classList.contains('open'))); $('#btnCloseAi').addEventListener('click', () => aiV2Open(false)); $('#btnSendAi').addEventListener('click', aiV2Send);
   $('#btnAiReasoning').addEventListener('click', () => { AppState.aiSettings.reasoning = !AppState.aiSettings.reasoning; $('#settingAiReasoning').checked = AppState.aiSettings.reasoning; aiV2UpdateProviderStatus(); }); $('#settingAiReasoning').addEventListener('change', event => { AppState.aiSettings.reasoning = event.target.checked; aiV2UpdateProviderStatus(); });
   $('#aiImageInput').addEventListener('change', event => aiV2ReadImage(event.target.files[0])); $('#btnRemoveAiImage').addEventListener('click', aiV2ClearImage); $('#btnClearAi').addEventListener('click', () => { AppState.aiMessages = [{ role: 'assistant', content: '对话已清空。需要我协助什么？' }]; aiV2ClearImage(); aiV2RenderMessages(); });
