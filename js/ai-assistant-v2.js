@@ -56,7 +56,7 @@ function aiV2RenderProviderOptions(selected) {
 }
 function aiV2RenderCustomProviders() {
   const list = $('#aiCustomProviderList'); const providers = aiV2CustomProviders();
-  list.innerHTML = providers.length ? providers.map(provider => { const visionCount = provider.models.filter(model => aiV2ModelSupportsVision(provider, model)).length; const capability = visionCount === provider.models.length ? '支持图片识别' : visionCount ? '部分模型支持图片识别' : '文本模型'; return `<article class="ai-custom-provider" data-provider-id="${escapeHtml(provider.id)}"><div class="ai-custom-provider-main"><strong>◈ ${escapeHtml(provider.label)}</strong><span>${escapeHtml(provider.baseUrl)}</span><small>${capability}</small></div><div class="ai-custom-models">${provider.models.map(model => `<div class="ai-custom-model"><span>${escapeHtml(model)}${aiV2ModelSupportsVision(provider, model) ? ' · 视觉' : ''}</span><div><span class="ai-custom-test-status" data-test-provider="${escapeHtml(provider.id)}" data-test-model="${escapeHtml(model)}">待测试</span><button class="btn btn-secondary btn-sm" type="button" data-test-custom-provider="${escapeHtml(provider.id)}" data-test-custom-model="${escapeHtml(model)}">◌ 测试</button></div></div>`).join('')}</div></article>`; }).join('') : '<p class="ai-custom-empty">尚未添加自定义服务商。添加后会自动出现在服务商和模型选择器中。</p>';
+  list.innerHTML = providers.length ? providers.map(provider => { const visionCount = provider.models.filter(model => aiV2ModelSupportsVision(provider, model)).length; const capability = visionCount === provider.models.length ? '支持图片识别' : visionCount ? '部分模型支持图片识别' : '文本模型'; return `<article class="ai-custom-provider" data-provider-id="${escapeHtml(provider.id)}"><div class="ai-custom-provider-main"><strong>${escapeHtml(provider.label)}</strong><span>${escapeHtml(provider.baseUrl)}</span><small>${capability}</small></div><div class="ai-custom-models">${provider.models.map(model => `<div class="ai-custom-model"><span>${escapeHtml(model)}${aiV2ModelSupportsVision(provider, model) ? ' · 视觉' : ''}</span><div><span class="ai-custom-test-status" data-test-provider="${escapeHtml(provider.id)}" data-test-model="${escapeHtml(model)}">待测试</span><button class="btn btn-secondary btn-sm" type="button" data-test-custom-provider="${escapeHtml(provider.id)}" data-test-custom-model="${escapeHtml(model)}">测试</button></div></div>`).join('')}</div></article>`; }).join('') : '<p class="ai-custom-empty">尚未添加自定义服务商。添加后会自动出现在服务商和模型选择器中。</p>';
 }
 function aiV2MountCustomProviderForm() {
   const divider = $('.ai-custom-divider'); const actions = $('#btnTestAiConnection').closest('.settings-actions');
@@ -67,7 +67,7 @@ function aiV2MountCustomProviderForm() {
   actions.after(area);
   const select = $('#settingAiProvider'); const picker = document.createElement('div'); picker.className = 'ai-provider-picker'; select.before(picker); picker.append(select);
   const button = document.createElement('button');
-  button.className = 'btn btn-secondary btn-sm ai-provider-add'; button.id = 'btnToggleAiCustomProvider'; button.type = 'button'; button.title = '添加自定义服务商'; button.setAttribute('aria-label', '添加自定义服务商'); button.textContent = '✚';
+  button.className = 'btn btn-secondary btn-sm ai-provider-add'; button.id = 'btnToggleAiCustomProvider'; button.type = 'button'; button.title = '添加自定义服务商'; button.setAttribute('aria-label', '添加自定义服务商'); button.textContent = '+';
   picker.append(button); button.addEventListener('click', () => { area.hidden = !area.hidden; button.classList.toggle('active', !area.hidden); if (!area.hidden) $('#settingAiCustomProviderName').focus(); });
 }
 function aiV2ProviderProfiles() { try { const profiles = JSON.parse(localStorage.getItem(AI_V2_PROVIDER_SETTINGS_KEY) || '{}'); return profiles && typeof profiles === 'object' && !Array.isArray(profiles) ? profiles : {}; } catch { return {}; } }
@@ -96,7 +96,7 @@ function aiV2UpdateProviderStatus() {
 function aiV2RenderQuickModels() {
   const settings = AppState.aiSettings || aiV2Settings(); const select = $('#aiQuickModel'); const provider = aiV2Provider(settings.provider);
   const models = Array.from(new Set([settings.model, ...provider.models].filter(Boolean)));
-  select.innerHTML = models.map(model => `<option value="${escapeHtml(model)}">${aiV2ModelSupportsVision(provider, model) ? '▧ ' : ''}${escapeHtml(model)}</option>`).join('');
+  select.innerHTML = models.map(model => `<option value="${escapeHtml(model)}">${aiV2ModelSupportsVision(provider, model) ? '视觉 · ' : ''}${escapeHtml(model)}</option>`).join('');
   select.value = settings.model;
 }
 function aiV2SelectQuickModel(model) {
@@ -147,7 +147,7 @@ function aiV2ReplyPlaceholder(message) {
   return '正在生成回复…';
 }
 function aiV2RenderMessages() {
-  $('#aiMessages').innerHTML = AppState.aiMessages.map(message => `<article class="ai-message ${message.role} ${message.streaming ? 'streaming' : ''}">${message.thinking ? `<div class="ai-thinking-card"><span class="ai-thinking-icon">✦</span><div><strong>${message.streaming ? '深度思考中' : '思考过程已完成'}</strong><small>模型正在整理结论与可执行建议</small></div><b>›</b></div>` : ''}<div class="ai-message-meta">${message.role === 'assistant' ? '✦ AI 助手' : '我'}${message.reasoning ? '<span class="ai-thinking-state">✦ 深度思考中</span>' : ''}</div><div class="ai-message-content">${message.imageName ? `<span class="ai-image-note">▧ ${escapeHtml(message.imageName)}</span>` : ''}${escapeHtml(message.content || aiV2ReplyPlaceholder(message)).replace(/\n/g, '<br>')}</div></article>`).join('');
+  $('#aiMessages').innerHTML = AppState.aiMessages.map(message => `<article class="ai-message ${message.role} ${message.streaming ? 'streaming' : ''}">${message.thinking ? `<div class="ai-thinking-card"><span class="ai-thinking-icon">AI</span><div><strong>${message.streaming ? '深度思考中' : '思考过程已完成'}</strong><small>模型正在整理结论与可执行建议</small></div><b>›</b></div>` : ''}<div class="ai-message-meta">${message.role === 'assistant' ? 'AI 助手' : '我'}${message.reasoning ? '<span class="ai-thinking-state">深度思考中</span>' : ''}</div><div class="ai-message-content">${message.imageName ? `<span class="ai-image-note">图片：${escapeHtml(message.imageName)}</span>` : ''}${escapeHtml(message.content || aiV2ReplyPlaceholder(message)).replace(/\n/g, '<br>')}</div></article>`).join('');
   const box = $('#aiMessages'); box.scrollTop = box.scrollHeight;
 }
 function aiV2Open(open) { $('#aiAssistant').classList.toggle('open', open); $('#aiLauncher').classList.toggle('active', open); if (open) { aiV2RenderMessages(); $('#aiInput').focus(); } }
@@ -274,7 +274,7 @@ async function aiV2TestSettings(settings, button, providerId = '') {
   if (!settings.apiKey || !settings.baseUrl || !settings.model) throw new Error('请先填写模型接口、模型名称和 API Key');
   if (!aiV2ValidateBaseUrl(settings.baseUrl)) throw new Error('模型接口必须是 HTTPS 地址');
   const original = button?.textContent; let received = '';
-  if (button) { button.disabled = true; button.textContent = '◌ 测试中'; }
+  if (button) { button.disabled = true; button.textContent = '测试中'; }
   if (providerId) aiV2SetCustomTestStatus(providerId, settings.model, 'testing', '测试中');
   try {
     await aiV2Stream({ ...settings, messages: [{ role: 'user', content: 'Please reply with exactly OK.' }], context: { mode: 'connection-test' } }, part => { received += part; }, () => {});
@@ -303,7 +303,7 @@ async function testAiConnectionLegacy() {
   if (!settings.apiKey || !settings.baseUrl || !settings.model) return showToast('请先填写模型接口、模型名称和 API Key', 'error');
   try { if (new URL(settings.baseUrl).protocol !== 'https:') throw new Error('模型接口必须是 HTTPS 地址'); } catch (error) { return showToast(error.message || '模型接口地址无效', 'error'); }
   const button = $('#btnTestAiConnection'); const original = button.textContent; let received = '';
-  button.disabled = true; button.textContent = '⏳ 测试中';
+  button.disabled = true; button.textContent = '测试中';
   try {
     await aiV2Stream({ ...settings, messages: [{ role: 'user', content: 'Please reply with exactly OK.' }], context: { mode: 'connection-test' } }, part => { received += part; }, () => {});
     if (!received.trim()) throw new Error('模型响应成功，但未包含可显示文本；请检查所选模型是否支持 Chat Completions。');

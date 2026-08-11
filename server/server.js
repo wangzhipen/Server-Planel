@@ -17,6 +17,7 @@ const { authMiddleware, issueWsTicket, consumeWsTicket } = require('./middleware
 const authRoutes = require('./routes/auth');
 const { connectionRateLimit, uploadRateLimit, createRateLimit, createConcurrencyLimit } = require('./middleware/rateLimit');
 const { auditLogger, writeAudit, writeAuditEntry, readLogs } = require('./middleware/logger');
+const { buildAdminOverview } = require('./admin-overview');
 const { v4: uuidv4 } = require('uuid');
 const createFileRouter = require('./routes/files');
 const createUploadRouter = require('./routes/upload');
@@ -120,12 +121,14 @@ function safePath(subDir) {
 }
 
 // ==================== 1. 健康检查 ====================
+const PANEL_VERSION = '2.10.24';
+
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
     time: new Date().toISOString(),
     uptime: process.uptime(),
-    version: '2.10.23',
+    version: PANEL_VERSION,
   });
 });
 
@@ -263,6 +266,20 @@ app.get('/api/sts-token', (req, res) => {
 app.get('/api/logs', (req, res) => {
   const pageSize = req.query.pageSize || req.query.limit || 20;
   res.json({ success: true, ...readLogs(req.query.type, req.query.result, req.query.page, pageSize) });
+});
+
+app.get('/api/admin/overview', (req, res) => {
+  const audit = readLogs('', '', 1, 1);
+  res.json({
+    success: true,
+    ...buildAdminOverview({
+      username: req.user.username,
+      version: PANEL_VERSION,
+      uptimeSeconds: process.uptime(),
+      passwordChangeEnabled: Boolean(process.env.PANEL_AUTH_FILE),
+      audit,
+    }),
+  });
 });
 
 app.post('/api/server-stats', monitorRateLimit, monitorConcurrencyLimit, (req, res) => {

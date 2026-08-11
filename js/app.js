@@ -10,6 +10,7 @@ function switchTab(tabName) {
   if (tabName === 'files') loadFileList();
   if (tabName === 'terminal') requestAnimationFrame(() => TerminalTabs.active()?.fitAddon?.fit());
   if (tabName === 'software') loadSoftwareCatalog();
+  if (tabName === 'admin') loadAdminConsole?.();
 }
 
 function handleUploadClick() {
@@ -91,6 +92,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initMonitor();
   initLogger();
   initOpsOverview();
+  initAdminConsole();
   initFileManager();
   initTerminalQuickCommands();
   initTerminalActions();

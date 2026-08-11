@@ -14,7 +14,7 @@
   <div class="app">
     <!-- ===== 顶栏 ===== -->
     <header class="topbar">
-      <h1>🖥️ 服务器管理面板</h1>
+      <h1 class="app-brand"><span class="app-brand-icon" aria-hidden="true">🖥️</span><span>服务器管理面板</span></h1>
       <div class="topbar-right">
         <span class="conn-indicator" id="connIndicator">
           <span class="dot"></span> 未连接
@@ -24,15 +24,16 @@
     </header>
 
     <!-- ===== Tab 导航 ===== -->
-    <nav class="tabs">
-      <button class="tab active" data-tab="connect">🔌 连接</button>
-      <button class="tab" data-tab="upload">📤 上传</button>
-      <button class="tab" data-tab="terminal">💻 终端</button>
-      <button class="tab" data-tab="software">📦 软件下载</button>
-      <button class="tab" data-tab="files">📁 文件</button>
-      <button class="tab" data-tab="monitor">📊 监控</button>
-      <button class="tab" data-tab="logs">📜 日志</button>
-      <button class="tab" data-tab="settings">⚙️ 设置</button>
+    <nav class="tabs" aria-label="面板导航">
+      <button class="tab active" data-tab="connect"><span class="tab-icon" aria-hidden="true">🔌</span><span>连接</span></button>
+      <button class="tab" data-tab="upload"><span class="tab-icon" aria-hidden="true">📤</span><span>上传</span></button>
+      <button class="tab" data-tab="terminal"><span class="tab-icon" aria-hidden="true">💻</span><span>终端</span></button>
+      <button class="tab" data-tab="software"><span class="tab-icon" aria-hidden="true">📦</span><span>软件下载</span></button>
+      <button class="tab" data-tab="files"><span class="tab-icon" aria-hidden="true">📁</span><span>文件</span></button>
+      <button class="tab" data-tab="monitor"><span class="tab-icon" aria-hidden="true">📊</span><span>监控</span></button>
+      <button class="tab" data-tab="logs"><span class="tab-icon" aria-hidden="true">📜</span><span>日志</span></button>
+      <button class="tab" data-tab="settings"><span class="tab-icon" aria-hidden="true">⚙️</span><span>设置</span></button>
+      <button class="tab" data-tab="admin"><span class="tab-icon" aria-hidden="true">🛡️</span><span>后台</span></button>
     </nav>
 
     <!-- ===== TAB 1: 连接 ===== -->
@@ -226,22 +227,44 @@
     <section class="panel" id="panel-monitor"><div class="card"><div class="panel-heading"><div><h2>📊 服务器监控</h2><p class="panel-subtitle" id="monitorStatus">等待连接</p></div><div class="inline-actions"><select id="monitorHostSelect" class="monitor-host-select"><option value="">当前连接</option></select><button class="btn btn-secondary btn-sm" id="btnRefreshMonitor">↻ 刷新</button></div></div><div class="monitor-grid" id="monitorGrid"></div><div class="monitor-trend-grid" aria-label="实时监控趋势"><div class="monitor-trend-card"><div class="monitor-chart-heading"><strong>CPU 使用率</strong><small id="monitorTrendCpuStatus">等待采样</small></div><svg id="monitorTrendCpu" class="monitor-chart monitor-trend-chart" viewBox="0 0 720 205" role="img" aria-label="CPU 使用率实时趋势"></svg><div id="monitorTrendCpuTooltip" class="monitor-chart-tooltip" role="status" hidden></div><div class="monitor-chart-legend"><span><i class="chart-dot cpu"></i>CPU</span></div></div><div class="monitor-trend-card"><div class="monitor-chart-heading"><strong>内存使用率</strong><small id="monitorTrendMemoryStatus">等待采样</small></div><svg id="monitorTrendMemory" class="monitor-chart monitor-trend-chart" viewBox="0 0 720 205" role="img" aria-label="内存使用率实时趋势"></svg><div id="monitorTrendMemoryTooltip" class="monitor-chart-tooltip" role="status" hidden></div><div class="monitor-chart-legend"><span><i class="chart-dot memory"></i>内存</span></div></div><div class="monitor-trend-card"><div class="monitor-chart-heading"><strong>磁盘使用率</strong><small id="monitorTrendDiskStatus">等待采样</small></div><svg id="monitorTrendDisk" class="monitor-chart monitor-trend-chart" viewBox="0 0 720 205" role="img" aria-label="磁盘使用率实时趋势"></svg><div id="monitorTrendDiskTooltip" class="monitor-chart-tooltip" role="status" hidden></div><div class="monitor-chart-legend"><span><i class="chart-dot disk"></i>磁盘</span></div></div><div class="monitor-trend-card"><div class="monitor-chart-heading"><strong>网络吞吐</strong><small id="monitorTrendNetworkStatus">等待采样</small></div><svg id="monitorTrendNetwork" class="monitor-chart monitor-trend-chart" viewBox="0 0 720 205" role="img" aria-label="网络入站和出站吞吐实时趋势"></svg><div id="monitorTrendNetworkTooltip" class="monitor-chart-tooltip" role="status" hidden></div><div class="monitor-chart-legend"><span><i class="chart-dot network-rx"></i>入站</span><span><i class="chart-dot network-tx"></i>出站</span></div></div></div></div></section>
     <section class="panel" id="panel-logs"><div class="card"><div class="panel-heading"><div><h2>📜 操作审计日志</h2><p class="panel-subtitle" id="logSummary">暂无数据</p></div><div class="inline-actions"><button class="btn btn-secondary btn-sm" id="btnExportLogs">⇩ 导出本页</button><button class="btn btn-secondary btn-sm" id="btnLoadLogs">↻ 刷新</button></div></div><div class="log-filters"><input id="logType" placeholder="筛选操作类型"><select id="logResult"><option value="">全部结果</option><option value="success">成功</option><option value="failed">失败</option></select><button class="btn btn-secondary btn-sm" id="btnResetLogFilters">重置</button></div><div id="logTable"></div><div id="logPagination" class="log-pagination" hidden><button class="btn btn-secondary btn-sm" id="btnLogPrev" disabled>上一页</button><span id="logPageInfo">第 1 / 1 页</span><button class="btn btn-secondary btn-sm" id="btnLogNext" disabled>下一页</button></div></div></section>
     <section class="panel" id="panel-settings"><div class="card"><h2>⚙️ 设置</h2><div class="form-grid"><div class="form-field"><label>默认上传目录</label><input id="settingDefaultDir"></div><div class="form-field"><label>终端字号（12-20）</label><input type="number" id="settingTerminalFont" min="12" max="20"></div><div class="form-field"><label>Toast 时长（毫秒）</label><input type="number" id="settingToastDuration"></div><div class="form-field"><label>监控刷新间隔（毫秒）</label><input type="number" id="settingMonitorInterval"></div></div><div class="settings-divider"><h3>✦ AI 助手</h3><p>选择官方兼容接口后填写 API Key；密钥仅保留在当前浏览器会话。测试模型会发送一条最小请求，不写入对话。</p></div><div class="form-grid"><div class="form-field"><label>◈ 服务商</label><select id="settingAiProvider"></select></div><div class="form-field"><label>◌ 预设模型</label><select id="settingAiModelPreset"></select></div><div class="form-field form-field-wide"><label>🔗 模型接口</label><input id="settingAiBaseUrl" placeholder="https://api.deepseek.com 或 https://example.com/v1"></div><div class="form-field"><label>◉ 模型名称</label><input id="settingAiModel" placeholder="deepseek-v4-pro"></div><div class="form-field"><label>✦ 能力</label><div class="ai-setting-toggles"><label><input type="checkbox" id="settingAiReasoning"> 深度思考</label><span id="aiVisionHint">图片识别由视觉模型支持</span></div></div><div class="form-field form-field-wide"><label>🔐 API Key</label><input type="password" id="settingAiApiKey" autocomplete="off" placeholder="按所选服务商控制台创建"></div></div><div class="settings-actions"><button class="btn btn-primary" id="btnSaveSettings">💾 保存设置</button><button class="btn btn-secondary" id="btnTestAiConnection">⚡ 测试模型</button><button class="btn btn-secondary" id="btnChangePanelPassword">🔐 修改登录密码</button></div><div class="settings-divider ai-custom-divider"><h3>◈ 自定义服务商与模型</h3><p>添加兼容 OpenAI Chat Completions 的服务商与模型。服务商名称、接口和模型名称仅保存为本机配置，API Key 仍只保留在本次浏览器会话。</p></div><div class="form-grid ai-custom-form"><div class="form-field"><label>◈ 服务商名称</label><input id="settingAiCustomProviderName" maxlength="48" placeholder="例如：公司模型网关"></div><div class="form-field"><label>🔗 HTTPS 接口地址</label><input id="settingAiCustomBaseUrl" placeholder="https://gateway.example.com/v1"></div><div class="form-field"><label>◉ 模型名称</label><input id="settingAiCustomModel" maxlength="96" placeholder="例如：custom-chat-pro"></div><div class="form-field"><label>◉ 模型能力</label><div class="ai-setting-toggles"><label><input type="checkbox" id="settingAiCustomVision"> 支持图片识别</label><span>可在助手中上传图片</span></div></div></div><div class="settings-actions"><button class="btn btn-primary" id="btnAddAiCustomProvider">✚ 添加服务商与模型</button><button class="btn btn-secondary" id="btnTestAiCustomProvider">◌ 测试当前配置</button></div><div class="ai-custom-list" id="aiCustomProviderList" aria-live="polite"></div></div></section>
+    <section class="panel" id="panel-admin">
+      <div class="card admin-console">
+        <div class="panel-heading admin-console-heading">
+          <div><h2><span class="section-icon" aria-hidden="true">🛡️</span>管理后台</h2><p class="panel-subtitle">管理当前登录账户、面板运行状态与最近操作审计</p></div>
+          <div class="inline-actions"><button class="btn btn-secondary btn-sm" id="btnRefreshAdmin">↻ 刷新</button><button class="btn btn-danger btn-sm" id="btnAdminLogout">退出登录</button></div>
+        </div>
+        <div class="admin-console-grid" id="adminOverview" aria-live="polite">
+          <div class="admin-loading"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div>
+        </div>
+        <div class="admin-console-actions">
+          <button class="btn btn-primary" id="btnAdminPassword">🔐 修改登录密码</button>
+          <button class="btn btn-secondary" id="btnAdminLogs">📜 查看操作审计</button>
+          <button class="btn btn-secondary" id="btnAdminSettings">⚙️ 打开面板设置</button>
+        </div>
+      </div>
+    </section>
   </div>
 
   <div class="network-banner" id="networkBanner" hidden></div>
   <div class="auth-overlay" id="authOverlay">
-    <form class="auth-card" id="authForm"><h2>登录面板</h2><label>用户名<input id="authUser" required autocomplete="username"></label><label>密码<input id="authPassword" type="password" required autocomplete="current-password"></label><button class="btn btn-primary" type="submit">登录</button></form>
+    <form class="auth-card" id="authForm">
+      <div class="auth-brand"><span class="auth-brand-icon" aria-hidden="true">🖥️</span><div><h2>服务器管理面板</h2><p>安全登录后继续管理主机与服务</p></div></div>
+      <label><span>用户名</span><input id="authUser" required autocomplete="username" placeholder="请输入登录用户名"></label>
+      <label><span>密码</span><input id="authPassword" type="password" required autocomplete="current-password" placeholder="请输入登录密码"></label>
+      <button class="btn btn-primary auth-submit" type="submit"><span aria-hidden="true">→</span> 登录面板</button>
+      <p class="auth-note">登录状态仅保留在当前浏览器会话中。</p>
+    </form>
   </div>
 
   <!-- Toast 容器 -->
   <div class="toast-container" id="toastContainer"></div>
   <footer class="app-footer">版本 <span id="panelVersion"></span></footer>
-  <button class="ai-launcher" id="aiLauncher" title="打开 AI 助手">✦<span>AI 助手</span></button>
+  <button class="ai-launcher" id="aiLauncher" title="打开 AI 助手"><span class="ai-launcher-icon" aria-hidden="true">AI</span><span>AI 助手</span></button>
   <aside class="ai-assistant" id="aiAssistant" aria-label="AI 助手">
-    <header class="ai-workbench-header"><div><strong><span class="ai-brand-mark" aria-hidden="true">✦</span>AI 助手</strong><small id="aiProviderStatus">未配置模型</small></div><div class="ai-header-actions"><button class="btn btn-secondary btn-sm ai-icon-action" id="btnAiReasoning" title="开启或关闭深度思考" aria-label="深度思考"><span class="ai-action-icon">✦</span><span>深度思考</span></button><button class="btn btn-secondary btn-sm ai-icon-only" id="btnCloseAi" title="关闭助手" aria-label="关闭助手">×</button></div></header>
-    <div class="ai-suggestions" id="aiSuggestions"><button data-ai-prompt="分析当前面板状态，并给出下一步建议。"><span>◇</span>状态分析</button><button data-ai-prompt="如何安全检查当前服务器资源使用情况？"><span>▥</span>监控建议</button><button data-ai-prompt="解释当前页面能够完成哪些操作。"><span>⚙</span>功能说明</button></div>
+    <header class="ai-workbench-header"><div class="ai-workbench-title"><strong><span class="ai-brand-mark" aria-hidden="true">AI</span>AI 助手</strong><small id="aiProviderStatus">未配置模型</small></div><div class="ai-header-actions"><button class="btn btn-secondary btn-sm ai-icon-action" id="btnAiReasoning" title="开启或关闭深度思考" aria-label="深度思考"><span class="ai-action-icon" aria-hidden="true">思</span><span>深度思考</span></button><button class="btn btn-secondary btn-sm ai-icon-only" id="btnCloseAi" title="关闭助手" aria-label="关闭助手">×</button></div></header>
+    <div class="ai-suggestions" id="aiSuggestions"><button data-ai-prompt="分析当前面板状态，并给出下一步建议。"><span class="ai-suggestion-icon" aria-hidden="true">状</span>状态分析</button><button data-ai-prompt="如何安全检查当前服务器资源使用情况？"><span class="ai-suggestion-icon" aria-hidden="true">监</span>监控建议</button><button data-ai-prompt="解释当前页面能够完成哪些操作。"><span class="ai-suggestion-icon" aria-hidden="true">说</span>功能说明</button></div>
     <div class="ai-messages" id="aiMessages"></div>
-    <div class="ai-composer"><div class="ai-attachment" id="aiAttachment" hidden><img id="aiImagePreview" alt="待识别图片"><span id="aiImageName"></span><button id="btnRemoveAiImage" title="移除图片" aria-label="移除图片">×</button></div><textarea id="aiInput" rows="3" placeholder="输入问题，Enter 发送，Shift+Enter 换行"></textarea><div class="ai-composer-actions"><label class="btn btn-secondary btn-sm ai-model-select" title="选择当前服务商的模型"><span class="ai-action-icon">◈</span><select id="aiQuickModel" aria-label="选择模型"></select></label><label class="btn btn-secondary btn-sm ai-icon-action ai-attach-button" title="上传待识别图片"><input type="file" id="aiImageInput" accept="image/png,image/jpeg,image/webp,image/gif" hidden><span class="ai-action-icon">▣</span><span>图片</span></label><button class="btn btn-secondary btn-sm ai-icon-action" id="btnClearAi" title="清空对话"><span class="ai-action-icon">⌫</span><span>清空</span></button><button class="btn btn-primary btn-sm ai-icon-action" id="btnSendAi"><span class="ai-action-icon">➤</span><span>发送</span></button></div></div>
+    <div class="ai-composer"><div class="ai-attachment" id="aiAttachment" hidden><img id="aiImagePreview" alt="待识别图片"><span id="aiImageName"></span><button id="btnRemoveAiImage" title="移除图片" aria-label="移除图片">×</button></div><textarea id="aiInput" rows="3" placeholder="输入问题，Enter 发送，Shift+Enter 换行"></textarea><div class="ai-composer-actions"><label class="btn btn-secondary btn-sm ai-model-select" title="选择当前服务商的模型"><span class="ai-action-icon" aria-hidden="true">模</span><select id="aiQuickModel" aria-label="选择模型"></select></label><label class="btn btn-secondary btn-sm ai-icon-action ai-attach-button" title="上传待识别图片"><input type="file" id="aiImageInput" accept="image/png,image/jpeg,image/webp,image/gif" hidden><span class="ai-action-icon" aria-hidden="true">图</span><span>图片</span></label><button class="btn btn-secondary btn-sm ai-icon-action" id="btnClearAi" title="清空对话"><span class="ai-action-icon" aria-hidden="true">清</span><span>清空</span></button><button class="btn btn-primary btn-sm ai-icon-action" id="btnSendAi"><span class="ai-action-icon" aria-hidden="true">发</span><span>发送</span></button></div></div>
   </aside>
 
   <!-- ===== JS 加载（顺序重要） ===== -->
@@ -271,6 +294,7 @@
   <script src="js/monitor.js"></script>
   <script src="js/logger.js"></script>
   <script src="js/ops-overview.js"></script>
+  <script src="js/admin-console.js"></script>
   <script src="js/hotkeys.js"></script>
   <script src="js/ai-assistant.js"></script>
   <script src="js/ai-assistant-v2.js"></script>
