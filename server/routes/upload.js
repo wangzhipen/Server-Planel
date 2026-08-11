@@ -9,6 +9,7 @@ const { mkdirpSync } = require('mkdirp');
 const { uploadRateLimit } = require('../middleware/rateLimit');
 const { uploadFilesToRemote } = require('../remote-upload');
 const AggregateDiskStorage = require('../aggregate-disk-storage');
+const { safeUploadFileName, validateUploadContentType } = require('../upload-policy');
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024 * 1024;
 const MAX_REQUEST_BYTES = 10 * 1024 * 1024 * 1024;
@@ -30,7 +31,10 @@ module.exports = function createUploadRouter({ uploadDir, safePath, getVerifiedC
     storage: new AggregateDiskStorage({
       maxBytes: MAX_REQUEST_BYTES,
       destination: (_req, _file, cb) => { mkdirpSync(remoteTempRoot); cb(null, remoteTempRoot); },
-      filename: (_req, file, cb) => cb(null, `${randomUUID()}_${path.basename(file.originalname).replace(/[^a-zA-Z0-9._\-\u4e00-\u9fff]/g, '_')}`),
+      filename: (_req, file, cb) => {
+        try { validateUploadContentType(file.mimetype); cb(null, `${randomUUID()}_${safeUploadFileName(file.originalname)}`); }
+        catch (error) { cb(error); }
+      },
     }),
     limits: { fileSize: MAX_FILE_BYTES, files: 10, parts: 20 },
   });
@@ -41,9 +45,9 @@ module.exports = function createUploadRouter({ uploadDir, safePath, getVerifiedC
   });
   const remoteTicketGuard = (req, res, next) => {
     const ticket = String(req.get('X-Connection-Ticket') || '');
-    if (!ticket) return res.status(403).json({ success: false, message: '缺少 SSH 连接票据' });
+    if (!ticket) return res.status(403).json({ success: false, message: '缺少主机连接票据' });
     try {
-      getVerifiedConnection(req.user, ticket);
+      getVerifiedConnection(req.user, ticket, {}, 'ssh');
       req.connectionTicket = ticket;
       next();
     } catch (error) {
@@ -60,7 +64,7 @@ module.exports = function createUploadRouter({ uploadDir, safePath, getVerifiedC
       return res.status(413).json({ success: false, message: '单次远程上传总大小不能超过 10GB' });
     }
     try {
-      const connection = getVerifiedConnection(req.user, req.body.connectionTicket || req.connectionTicket, { host: req.body.host, username: req.body.username });
+      const connection = getVerifiedConnection(req.user, req.body.connectionTicket || req.connectionTicket, { host: req.body.host, username: req.body.username }, 'ssh');
       const remoteFiles = await uploadFilesToRemote(connection, files, validateTargetDir(req.body.targetDir));
       res.json({ success: true, files: remoteFiles, count: remoteFiles.length, targetDir: req.body.targetDir });
     } catch (error) {
@@ -80,7 +84,9 @@ module.exports = function createUploadRouter({ uploadDir, safePath, getVerifiedC
     const uploadId = randomUUID();
     const dir = path.join(tempRoot, uploadId);
     mkdirpSync(dir);
-    fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ owner: req.user?.username || '', name: path.basename(name), totalChunks, totalSize: size, targetDir: normalizedTargetDir }));
+    let safeName;
+    try { safeName = safeUploadFileName(name); } catch (error) { return res.status(400).json({ success: false, message: error.message }); }
+    fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ owner: req.user?.username || '', name: safeName, totalChunks, totalSize: size, targetDir: normalizedTargetDir }));
     res.json({ success: true, uploadId });
   });
 

@@ -10,7 +10,7 @@ const AppState = {
   isOnline: navigator.onLine,
   // 连接状态
   connected: false,
-  sshConfig: { host: '', port: 22, username: '', password: '', privateKey: '' },
+  sshConfig: { host: '', port: 22, desktopPort: 3389, username: '', platform: 'linux', password: '', privateKey: '' },
   connectionTicket: '',
   hosts: [],
   activeHostId: '',

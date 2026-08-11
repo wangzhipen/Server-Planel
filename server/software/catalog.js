@@ -2,6 +2,11 @@
 
 const SOFTWARE_CATALOG = [
   {
+    id: 'apache', name: 'Apache HTTP Server', icon: '🌐', category: 'Web 服务',
+    description: '成熟稳定的开源 Web 服务器，适用于 LAMP/LAPP 架构。',
+    defaultVersion: 'system', versions: ['system', '2.4'], service: 'httpd', website: 'https://httpd.apache.org/',
+  },
+  {
     id: 'php', name: 'PHP', icon: '🐘', category: '运行环境',
     description: '常用 Web 开发运行环境，包含 CLI、FPM 与数据库扩展。',
     defaultVersion: 'system', versions: ['system', '8.5', '8.4', '8.3', '8.2', '7.4'],

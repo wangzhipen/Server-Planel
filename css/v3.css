@@ -39,6 +39,10 @@
 .file-kind, .file-permission, .file-owner { font-variant-numeric: tabular-nums; }
 .file-workspace-note { display: flex; align-items: center; gap: 7px; margin: 10px 0 14px; color: var(--text-secondary); font-size: 12px; }
 
+.software-bundle-toolbar { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(120px, .45fr) auto auto; gap: 10px; margin: 12px 0; }
+.software-bundle-plan { display: grid; gap: 5px; margin-bottom: 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--control-radius); background: var(--bg-input); color: var(--text-secondary); font-size: 12px; line-height: 1.55; }
+.software-bundle-plan strong { color: var(--text-primary); font-size: 13px; }
+
 .ops-overview { overflow: hidden; border-radius: 12px; }
 .ops-overview__bar { background: var(--surface-elevated); }
 .ops-status { border-radius: 999px; }
@@ -69,6 +73,8 @@
   .terminal-header { align-items: stretch; }
   .terminal-actions { justify-content: flex-start; }
   .admin-readiness-grid { grid-template-columns: 1fr; }
+  .software-bundle-toolbar { grid-template-columns: 1fr 1fr; }
+  .software-bundle-toolbar .btn { width: 100%; }
 }
 
 @media (max-width: 560px) {

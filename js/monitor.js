@@ -65,7 +65,7 @@ function populateMonitorHosts() {
 function appendMonitorSample(data) {
   const samples = MonitorState.samples();
   const previous = samples[samples.length - 1];
-  const numericOrNull = value => { const number = Number(value); return Number.isFinite(number) ? number : null; };
+  const numericOrNull = value => { if (value === null || value === undefined || value === '') return null; const number = Number(value); return Number.isFinite(number) ? number : null; };
   const time = data.sampledAt || new Date().toISOString();
   const currentTimestamp = Date.parse(time);
   const previousTimestamp = previous ? Date.parse(previous.time) : NaN;
@@ -85,8 +85,8 @@ function appendMonitorSample(data) {
     disk: numericOrNull(data.diskPercent),
     networkRxBytes,
     networkTxBytes,
-    networkRxRate: rate(networkRxBytes, previous?.networkRxBytes),
-    networkTxRate: rate(networkTxBytes, previous?.networkTxBytes),
+    networkRxRate: numericOrNull(data.networkRxRate) ?? rate(networkRxBytes, previous?.networkRxBytes),
+    networkTxRate: numericOrNull(data.networkTxRate) ?? rate(networkTxBytes, previous?.networkTxBytes),
   };
   samples.push(sample);
   if (samples.length > 30) samples.splice(0, samples.length - 30);

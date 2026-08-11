@@ -1,8 +1,8 @@
 # 服务器管理面板
 
-原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `3.0.0`，统一使用语义化 SVG 图标与生产运维交互，并包含 JWT 鉴权、生产就绪检查、审计日志、限流、分片续传、受保护文件工作区、主机列表、多主机 WebShell、圆环/指数监控图表和 Linux 软件一键安装/删除。
+原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `3.0.1`，统一使用语义化 SVG 图标与生产运维交互，并包含管理员专用 JWT 鉴权、生产就绪检查、审计日志、限流、分片续传、受保护文件工作区、Linux/Windows 主机列表、多主机 WebShell、圆环/指数监控图表和 Linux 软件一键安装/删除。
 
-3.0 组件与生产能力审计见 [`docs/v3-production-audit.md`](docs/v3-production-audit.md)，Docker Compose、systemd、Nginx、HTTPS 与回滚步骤见 [`docs/production-deployment.md`](docs/production-deployment.md)。生产环境不会通过关闭 TLS 或 SSH 主机指纹校验来绕过检查；管理后台会直接展示阻塞项和建议项。
+3.0 组件与生产能力审计见 [`docs/v3-production-audit.md`](docs/v3-production-audit.md)，3.0.1 增量和外部组件边界见 [`docs/v3.0.1-production-features.md`](docs/v3.0.1-production-features.md)，Docker Compose、systemd、Nginx、HTTPS 与回滚步骤见 [`docs/production-deployment.md`](docs/production-deployment.md)。生产环境不会通过关闭 TLS 或 SSH 主机指纹校验来绕过检查；管理后台会直接展示阻塞项和建议项。
 
 ## 启动
 
@@ -58,12 +58,12 @@ DeepSeek 服务商在未开启“深度思考”时会传递 `enable_thinking: f
 ## 功能
 
 - SSH 连接测试与本地配置保存
-- 主机列表：连接测试成功后可使用自定义主机名保存，支持批量测试、载入、WebShell 和监控
+- 主机列表：连接测试成功后可使用自定义主机名保存，区分 Linux/Windows；Linux 验证 SSH，Windows 可独立探测 RDP 目标而不依赖 OpenSSH，并支持批量测试、载入、WebShell、监控和受控远程桌面入口
 - 连接成功后启用面板服务器文件上传（XHR 进度），也可切换“当前 SSH 主机”通过 SFTP 上传到指定远程绝对目录
 - OSS 上传模式（需要后端提供 STS 临时凭证）
 - xterm.js Web Shell，包含 25 秒客户端心跳和 60 秒超时
 - Web Shell 支持最多 5 个并行 SSH 会话，标签切换不主动断开连接，单会话独立重连
-- WebShell 支持从主机列表打开多个主机连接，并在标签中显示主机名
+- WebShell 支持从主机列表打开多个主机连接，在标签中显示主机名，并可导出当前终端可见缓冲区日志
 - 文件目录浏览，以及图片、视频、音频和文本预览
 - 暗色/亮色主题与目录历史记录
 - 操作审计日志（类型/结果筛选、成功率摘要、分页与当前页 CSV 导出）、网络状态提醒、文件删除/重命名/下载、服务器监控（资源占用进度与自动刷新）和设置面板
@@ -71,14 +71,16 @@ DeepSeek 服务商在未开启“深度思考”时会传递 `enable_thinking: f
 - 上传队列摘要、终端常用命令栏、文件路径导航、监控刷新倒计时，以及日志 CSV 导出与筛选重置
 - 超过 100MB 的服务器上传自动采用 5MB 分片，并在会话内支持恢复
 - 软件下载：连接 SSH 后自动识别 Linux 发行版、CPU 架构、包管理器与 init 系统
-- 软件下载：提供 PHP、OpenJDK、Python、Node.js、Nginx、Tomcat、MySQL、PostgreSQL、MongoDB、Redis、Memcached、RabbitMQ、Kafka、ZooKeeper、Elasticsearch 和 Docker 的版本目录
+- 软件下载：提供 PHP、OpenJDK、Python、Node.js、Nginx、Apache、Tomcat、MySQL、PostgreSQL、MongoDB、Redis、Memcached、RabbitMQ、Kafka、ZooKeeper、Elasticsearch 和 Docker 的版本目录
+- 软件下载：新增 LNMP、LAMP、LAPP、LNTP、LATP 组合方案，可选择发行版稳定版或常用长期支持版本矩阵；逐组件执行发行版/架构预检、安装和可用性验证，失败时停止后续步骤且不自动删除已有软件
+- 云原生：提供固定版本 K3s 单节点方案，校验 root、systemd、CPU/内存，下载对应 tag 的官方安装器并等待节点进入 Ready；多节点控制面部署不在本次范围内
 - 软件下载：支持发行版推荐版以及常见新旧版本；优先查询目标服务器仓库并锁定二进制包，仓库无包时按当前发行版、架构和官网索引探测 Node.js、OpenJDK、Tomcat、Docker 官方二进制，RHEL 系 Nginx 使用 nginx.org 签名仓库回退，其余没有可验证来源时阻止安装
 - 软件下载：可指定 Linux 绝对工作目录，目录不存在时自动创建，安装过程通过鉴权 WebSocket 实时输出
 - 软件下载：已安装组件可点击“一键删除”，发行版包先停止服务再由包管理器卸载，官网独立二进制按安装记录清理运行目录与缓存，均保留工作目录和审计日志
 - 软件下载：安装或删除失败、连接中断和登录态变化都会自动释放操作锁，下一次环境预检、安装或删除无需刷新页面即可继续
 - 软件下载：顶部“当前服务器”选择器展示已保存主机，可在多台已测试主机之间切换；切换时自动重新测试 SSH 并刷新目标仓库兼容性
 - 软件下载：RHEL 系发行版仓库缺少 Nginx 时，发行版推荐版会经过 nginx.org 官方签名仓库回退安装；Node.js、OpenJDK、Tomcat、Docker 的回退会把官网二进制缓存、解包和运行文件放入所选工作目录，并记录实际来源
-- 监控页按主机维护最近 30 个采样点，以六项圆环指标和 CPU、内存、磁盘、网络四张独立指数平滑曲线实时展示资源变化；网络图同时展示入站与出站速率，悬停曲线可查看采样时间和详细数值
+- 监控页按主机维护最近 30 个采样点，以六项圆环指标和 CPU、内存、磁盘、网络四张独立指数平滑曲线实时展示资源变化；网络图同时展示入站与出站速率，悬停曲线可查看采样时间和详细数值。生产环境可接入 Prometheus + node_exporter/windows_exporter，未配置时回退 SSH 实时采样
 - 审计日志统一显示标准 IPv4 地址，WebShell 从主机列表打开时会在可见布局完成后自适应终端尺寸
 - 软件下载页连接状态优先显示主机列表中的自定义主机名，不再直接展示 IP 地址
 

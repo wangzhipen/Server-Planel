@@ -18,10 +18,14 @@ test('3.0 serves terminal assets locally and loads the semantic icon layer first
 });
 
 test('WebShell and file workspace actions have explicit accessible labels', () => {
-  for (const label of ['新建会话', '断开', '清屏', '复制', '重连', '全屏']) {
+  for (const label of ['新建会话', '断开', '清屏', '复制', '日志', '重连', '全屏']) {
     assert.match(index, new RegExp(`>${label}<`));
   }
   assert.match(index, /文件工作区/);
   assert.match(index, /分片缓存和远程上传临时目录由系统自动管理/);
   assert.match(index, /生产就绪检查/);
+  assert.match(index, /id="btnSoftwareBundlePlan"[^>]*data-ui-icon|id="btnSoftwareBundlePlan"[^>]*>[\s\S]*data-ui-icon="log"/);
+  assert.match(index, /id="btnSoftwareBundleDeploy"[^>]*>[\s\S]*data-ui-icon="bolt"/);
+  assert.match(index, /data-mode="server"[\s\S]*data-ui-icon="server"/);
+  assert.match(index, /Windows 主机在远程桌面启用时验证 RDP/);
 });

@@ -14,6 +14,10 @@ const secureEnvironment = {
   SSH_HOST_KEY_FINGERPRINTS: 'server.example.com:22=SHA256:trusted',
   PANEL_UPLOAD_DIR: '/var/lib/server-panel/uploads',
   PANEL_LOG_DIR: '/var/log/server-panel',
+  REMOTE_DESKTOP_ENABLED: 'true',
+  REMOTE_DESKTOP_URL: 'https://guacamole.example.com/guacamole',
+  GUACAMOLE_JSON_SECRET: '00112233445566778899aabbccddeeff',
+  PROMETHEUS_URL: 'https://prometheus.example.com',
 };
 
 test('production readiness reports safe deploy checks without returning secrets', () => {

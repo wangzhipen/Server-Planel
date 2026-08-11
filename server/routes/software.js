@@ -5,6 +5,7 @@ const { listSoftware } = require('../software/catalog');
 const { preflightSoftware } = require('../software/preflight');
 const { inspectSoftwareCompatibility } = require('../software/compatibility');
 const { softwareProbeRateLimit, softwareProbeConcurrencyLimit } = require('../middleware/rateLimit');
+const { listBundles, buildBundlePlan } = require('../software/bundles');
 
 function publicPlan(plan) {
   const { script, ...safePlan } = plan;
@@ -16,6 +17,13 @@ function createSoftwareRouter() {
 
   router.get('/software/catalog', (req, res) => {
     res.json({ success: true, updatedAt: '2026-08-09', catalog: listSoftware() });
+  });
+
+  router.get('/software/bundles', (_req, res) => res.json({ success: true, bundles: listBundles() }));
+
+  router.post('/software/bundles/plan', (req, res) => {
+    try { res.json({ success: true, plan: buildBundlePlan(req.body) }); }
+    catch (error) { res.status(400).json({ success: false, message: error.message }); }
   });
 
   router.post('/software/preflight', softwareProbeRateLimit, softwareProbeConcurrencyLimit, async (req, res) => {

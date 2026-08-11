@@ -46,7 +46,7 @@ function renderUploadList() {
   }
 
   // 上传是连接后的操作，UI 状态与前置守卫保持一致
-  btn.disabled = !AppState.connected || AppState.isUploading;
+  btn.disabled = !canUseSelectedUploadMode() || AppState.isUploading;
   const totalSize = AppState.files.reduce((total, file) => total + file.size, 0);
   summary.hidden = false;
   summary.textContent = `已选 ${AppState.files.length} 个文件 · ${formatSize(totalSize)}${AppState.connected ? '' : ' · 请先测试 SSH 连接'}`;
@@ -164,6 +164,10 @@ async function startServerUpload() {
 }
 
 async function startRemoteUpload() {
+  if (String(AppState.sshConfig?.platform || 'linux').toLowerCase() === 'windows') {
+    showToast('Windows 连接当前只验证 RDP。使用远程 SFTP 前，请为该主机单独启用并验证 OpenSSH 管理通道。', 'error');
+    return;
+  }
   if (!isCurrentSSHConnectionVerified()) {
     showToast('请先测试当前 SSH 主机连接', 'error');
     return;
@@ -243,7 +247,13 @@ async function uploadLargeFile(file, targetDir, fileIndex, fileCount, generation
   sessionStorage.removeItem(key);
 }
 
+function canUseSelectedUploadMode() {
+  if (!AppState.connected) return false;
+  if (AppState.uploadMode !== 'remote') return true;
+  return String(AppState.sshConfig?.platform || 'linux').toLowerCase() !== 'windows';
+}
+
 function updateUploadAvailability() {
   const btn = $('#btnUpload');
-  if (btn) btn.disabled = AppState.files.length === 0 || !AppState.connected || AppState.isUploading;
+  if (btn) btn.disabled = AppState.files.length === 0 || !canUseSelectedUploadMode() || AppState.isUploading;
 }

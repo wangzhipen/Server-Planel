@@ -23,6 +23,12 @@ function handleUploadClick() {
   }
 }
 
+function updatePlatformFields() {
+  const windows = $('#sshPlatform')?.value === 'windows';
+  const field = $('#sshDesktopPortField');
+  if (field) field.hidden = !windows;
+}
+
 function switchUploadMode(mode) {
   AppState.uploadMode = mode;
   $$('.mode-btn').forEach(btn => {
@@ -31,6 +37,7 @@ function switchUploadMode(mode) {
   const label = mode === 'oss' ? 'OSS 云存储' : mode === 'remote' ? '当前 SSH 主机' : '面板服务器本地';
   const input = $('#uploadDir');
   if (input) input.placeholder = mode === 'remote' ? '请输入远程绝对目录，如 /var/www/app' : '如 videos/2026/（面板模式可留空）';
+  updateUploadAvailability();
   if (typeof updateUploadLocationHint === 'function') updateUploadLocationHint();
   showToast(`上传模式: ${label}`, 'info');
 }
@@ -46,7 +53,8 @@ function bindEvents() {
   $('#btnTestConn').addEventListener('click', testConnection);
   $('#btnSaveConn').addEventListener('click', saveSSHConfig);
   $('#btnUnlockSSH').addEventListener('click', unlockSSHPassword);
-  ['sshHost', 'sshPort', 'sshUser', 'sshPass', 'sshPrivateKey'].forEach(id => $(`#${id}`).addEventListener('input', invalidateSSHConnection));
+  ['sshHost', 'sshPort', 'sshDesktopPort', 'sshUser', 'sshPass', 'sshPrivateKey', 'sshPlatform'].forEach(id => $(`#${id}`).addEventListener('input', invalidateSSHConnection));
+  $('#sshPlatform').addEventListener('change', () => { updatePlatformFields(); invalidateSSHConnection(); });
 
   // === Upload Mode ===
   $$('.mode-btn').forEach(btn => {
@@ -84,6 +92,7 @@ document.addEventListener('DOMContentLoaded', () => {
   loadSSHConfig();
   initHostList();
   bindEvents();
+  updatePlatformFields();
   renderUploadList();
   initDirectoryManager();
   updateUploadAvailability();

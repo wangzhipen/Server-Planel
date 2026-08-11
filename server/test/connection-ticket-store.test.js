@@ -1,0 +1,25 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createConnectionTicketStore } = require('../connection-ticket-store');
+
+function normalize(input) {
+  if (!input.host || !input.username || (!input.password && !input.privateKey)) throw new Error('连接配置无效');
+  return { host: input.host, port: Number(input.port || 22), username: input.username, password: input.password || '', privateKey: input.privateKey || '' };
+}
+
+test('RDP reachability tickets cannot authorize SSH or SFTP operations', () => {
+  const store = createConnectionTicketStore(normalize);
+  const ticket = store.issue({ username: 'admin' }, { host: 'win.example', username: 'Administrator', password: 'secret', platform: 'windows', desktopPort: 3390 }, 'rdp');
+  assert.equal(store.get({ username: 'admin' }, ticket, { host: 'win.example', desktopPort: 3390 }, 'rdp').desktopPort, 3390);
+  assert.throws(() => store.get({ username: 'admin' }, ticket, { host: 'win.example' }, 'ssh'), /尚未验证 SSH/);
+});
+
+test('SSH tickets remain bound to the tested user and target', () => {
+  const store = createConnectionTicketStore(normalize);
+  const ticket = store.issue({ username: 'admin' }, { host: 'linux.example', username: 'root', password: 'secret' }, 'ssh');
+  assert.equal(store.get({ username: 'admin' }, ticket, { host: 'linux.example', username: 'root' }, 'ssh').host, 'linux.example');
+  assert.throws(() => store.get({ username: 'other' }, ticket, {}, 'ssh'), /不属于当前用户/);
+  assert.throws(() => store.get({ username: 'admin' }, ticket, { host: 'other.example' }, 'ssh'), /目标主机/);
+});

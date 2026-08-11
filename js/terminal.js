@@ -13,6 +13,7 @@ function updateTerminalButtons() {
   $('#btnDisconnectShell').disabled = !session;
   $('#btnClearTerminal').disabled = !session;
   $('#btnCopyTerminal').disabled = !session?.term?.hasSelection();
+  $('#btnExportTerminal').disabled = !session?.term;
   $('#btnReconnectShell').disabled = !session || session.status === 'connecting' || session.status === 'reconnecting';
   $('#terminalPlaceholder').style.display = session ? 'none' : 'flex';
   const status = $('#terminalStatus');
@@ -24,6 +25,20 @@ function updateTerminalButtons() {
 
 function clearActiveTerminal() { const session = TerminalTabs.active(); if (session?.term) { session.term.clear(); session.term.focus(); } }
 async function copyActiveTerminal() { const session = TerminalTabs.active(); if (!session?.term?.hasSelection()) return showToast('请先选择终端输出', 'info'); try { await navigator.clipboard.writeText(session.term.getSelection()); session.term.clearSelection(); showToast('终端内容已复制', 'success'); } catch { showToast('复制失败，请检查浏览器权限', 'error'); } }
+function exportActiveTerminal() {
+  const session = TerminalTabs.active();
+  if (!session?.term) return showToast('当前没有可导出的终端会话', 'info');
+  const buffer = session.term.buffer.active;
+  const lines = [];
+  for (let index = 0; index < buffer.length; index += 1) lines.push(buffer.getLine(index)?.translateToString(true) || '');
+  const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+  const link = document.createElement('a');
+  const safeHost = String(session.cfg.name || session.cfg.host || 'terminal').replace(/[^a-zA-Z0-9._-]/g, '_');
+  link.href = URL.createObjectURL(blob);
+  link.download = `${safeHost}-${new Date().toISOString().replace(/[:.]/g, '-')}.log`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 0);
+}
 function reconnectActiveTerminal() { const session = TerminalTabs.active(); if (!session) return; session.manual = true; session.failed = false; session.status = 'reconnecting'; if (session.reconnectTimer) clearTimeout(session.reconnectTimer); if (session.heartbeat) clearInterval(session.heartbeat); if (session.ws) { session.ws.onopen = null; session.ws.onmessage = null; session.ws.onerror = null; session.ws.onclose = null; session.ws.close(); session.ws = null; } session.reconnectAttempts = 0; session.manual = false; session.term?.writeln('\r\n\x1b[33m↻ 正在重新连接...\x1b[0m\r\n'); updateTerminalButtons(); connectSession(session); }
 function toggleTerminalFullscreen() { const card = document.querySelector('.terminal-card'); if (!card) return; if (document.fullscreenElement) document.exitFullscreen?.(); else card.requestFullscreen?.(); }
 
@@ -44,7 +59,10 @@ function startSessionHeartbeat(session) { if (session.heartbeat) clearInterval(s
 function scheduleSessionReconnect(session) { if (session.manual || session.reconnectTimer || session.reconnectAttempts >= 5) { if (!session.manual && session.reconnectAttempts >= 5) showToast('会话自动重连失败，请手动新建连接', 'error'); return; } session.reconnectAttempts += 1; const delay = Math.min(1000 * 2 ** (session.reconnectAttempts - 1), 30000); session.term.writeln(`\r\n\x1b[33m⏳ 正在重连 (${session.reconnectAttempts}/5)...\x1b[0m\r\n`); session.reconnectTimer = setTimeout(() => { session.reconnectTimer = null; connectSession(session); }, delay); }
 function connectShell(cfg = AppState.sshConfig) {
   if (!cfg.host || !cfg.username) return showToast('请先在「连接」页面配置并测试服务器', 'error');
-  const sessionCfg = cfg === AppState.sshConfig ? { ...cfg, name: $('#sshHostName')?.value.trim() || '' } : cfg;
+  if (String(cfg.platform || 'linux').toLowerCase() === 'windows') return showToast('Windows WebShell 需要单独启用并验证 OpenSSH 管理通道；当前连接验证的是 RDP。', 'error');
+  if (!AppState.connectionTicket) return showToast('SSH 连接票据不存在，请重新测试主机连接', 'error');
+  const baseCfg = cfg === AppState.sshConfig ? { ...cfg, name: $('#sshHostName')?.value.trim() || '' } : { ...cfg };
+  const sessionCfg = { ...baseCfg, connectionTicket: AppState.connectionTicket };
   try { const session = TerminalTabs.create(sessionCfg); openSessionTerminal(session); session.term.writeln(`\x1b[33m⏳ 正在连接 ${sessionCfg.username}@${sessionCfg.host}:${sessionCfg.port}...\x1b[0m\r\n`); connectSession(session); updateTerminalButtons(); } catch (error) { showToast(error.message, 'error'); }
 }
 
@@ -64,6 +82,7 @@ function initTerminalQuickCommands() {
 function initTerminalActions() {
   $('#btnClearTerminal').addEventListener('click', clearActiveTerminal);
   $('#btnCopyTerminal').addEventListener('click', copyActiveTerminal);
+  $('#btnExportTerminal').addEventListener('click', exportActiveTerminal);
   $('#btnReconnectShell').addEventListener('click', reconnectActiveTerminal);
   $('#btnFullscreenTerminal').addEventListener('click', toggleTerminalFullscreen);
   document.addEventListener('selectionchange', updateTerminalButtons);

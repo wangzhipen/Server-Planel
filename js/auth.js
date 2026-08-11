@@ -33,7 +33,7 @@ function clearAuthState() {
   AppState.stsCache = null;
   AppState.masterKey = null;
   AppState.activeHostId = '';
-  AppState.sshConfig = { host: '', port: 22, username: '', password: '', privateKey: '' };
+  AppState.sshConfig = { host: '', port: 22, username: '', platform: 'linux', password: '', privateKey: '' };
   AppState.files = [];
   sessionStorage.removeItem('panel_ai_api_keys');
   sessionStorage.removeItem('panel_ai_api_key');
@@ -41,6 +41,8 @@ function clearAuthState() {
   if (AppState.activeUploads?.forEach) AppState.activeUploads.forEach(request => { try { request.abort?.(); } catch { /* ignore */ } });
   if (AppState.activeUploads?.clear) AppState.activeUploads.clear();
   ['sshHost', 'sshUser', 'sshPass', 'sshPrivateKey', 'sshHostName'].forEach(id => { const field = document.getElementById(id); if (field) field.value = ''; });
+  const platform = document.getElementById('sshPlatform');
+  if (platform) platform.value = 'linux';
   sessionStorage.removeItem(APP_CONFIG.auth.storageKey);
   const overlay = $('#authOverlay');
   if (overlay) overlay.classList.add('active');

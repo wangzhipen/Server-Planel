@@ -6,7 +6,7 @@ const express = require('express');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const crypto = require('crypto');
+const { createConnectionTicketStore } = require('./connection-ticket-store');
 const http = require('http');
 const https = require('https');
 const { WebSocketServer } = require('ws');
@@ -25,9 +25,12 @@ const createSoftwareRouter = require('./routes/software');
 const createAiRouter = require('./routes/ai');
 const createAiStreamRouter = require('./routes/ai-stream');
 const { attachSoftwareInstaller } = require('./software/websocket');
-const { MONITOR_COMMAND, parseMonitorOutput } = require('./monitor-stats');
+const { monitorCommandForPlatform, parseMonitorOutput } = require('./monitor-stats');
 const { normalizeSshConfig } = require('./software/ssh');
+const { readRemoteDesktopConfig, buildRemoteDesktopLaunch, probeRemoteDesktopTarget } = require('./remote-desktop');
 const AggregateDiskStorage = require('./aggregate-disk-storage');
+const { safeUploadFileName, validateUploadContentType } = require('./upload-policy');
+const { readPrometheusConfig, collectPrometheusStats } = require('./prometheus-monitor');
 const activeTerminalSessions = new Map();
 const MAX_TERMINAL_SESSIONS_PER_USER = 5;
 const monitorRateLimit = createRateLimit(120);
@@ -96,28 +99,11 @@ app.use('/js', express.static(path.join(PROJECT_ROOT, 'js'), { dotfiles: 'deny' 
 app.use('/vendor/xterm', express.static(path.join(__dirname, 'node_modules', '@xterm', 'xterm'), { dotfiles: 'deny', immutable: true, maxAge: '7d' }));
 app.use('/vendor/xterm-addon-fit', express.static(path.join(__dirname, 'node_modules', '@xterm', 'addon-fit'), { dotfiles: 'deny', immutable: true, maxAge: '7d' }));
 
-const verifiedConnectionTickets = new Map();
 const CONNECTION_TICKET_TTL = 15 * 60 * 1000;
-
-// 连接票据只在内存中保存短期凭据，避免远程上传信任前端提交的任意 SSH 主机。
-function issueConnectionTicket(user, input) {
-  const config = normalizeSshConfig(input);
-  const ticket = crypto.randomBytes(24).toString('base64url');
-  verifiedConnectionTickets.set(ticket, { username: user?.username || '', config, expiresAt: Date.now() + CONNECTION_TICKET_TTL });
-  return ticket;
-}
-function getVerifiedConnection(user, ticket, requested = {}) {
-  const entry = verifiedConnectionTickets.get(String(ticket || ''));
-  if (!entry || entry.expiresAt < Date.now()) {
-    if (entry) verifiedConnectionTickets.delete(String(ticket || ''));
-    throw new Error('SSH 连接票据已过期，请重新测试连接');
-  }
-  if (entry.username !== (user?.username || '')) throw new Error('SSH 连接票据不属于当前用户');
-  if (requested.host && String(requested.host) !== entry.config.host) throw new Error('远程上传主机与已验证主机不一致');
-  if (requested.username && String(requested.username) !== entry.config.username) throw new Error('远程上传用户与已验证主机不一致');
-  return entry.config;
-}
-setInterval(() => { const now = Date.now(); verifiedConnectionTickets.forEach((entry, ticket) => { if (entry.expiresAt < now) verifiedConnectionTickets.delete(ticket); }); }, 60 * 1000).unref();
+const connectionTickets = createConnectionTicketStore(normalizeSshConfig, { ttlMs: CONNECTION_TICKET_TTL });
+const issueConnectionTicket = (user, input, capability) => connectionTickets.issue(user, input, capability);
+const getVerifiedConnection = (user, ticket, requested, capability) => connectionTickets.get(user, ticket, requested, capability);
+setInterval(() => connectionTickets.prune(), 60 * 1000).unref();
 
 // ==================== 工具函数 ====================
 
@@ -140,7 +126,7 @@ function safePath(subDir) {
 }
 
 // ==================== 1. 健康检查 ====================
-const PANEL_VERSION = '3.0.0';
+const PANEL_VERSION = '3.0.1';
 
 app.get('/api/health', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -166,7 +152,7 @@ app.post('/api/ai/chat', aiRateLimit, aiConcurrencyLimit, createAiStreamRouter()
 app.post('/api/ws-ticket', (req, res) => res.json({ success: true, ticket: issueWsTicket(req.user) }));
 
 // ==================== 2. SSH 连接测试 ====================
-function testSSHConnection({ host, port, username, password, privateKey }) {
+function testSSHConnection({ host, port, username, password, privateKey, platform }) {
   return new Promise((resolve) => {
     let normalized;
     try { normalized = normalizeSshConfig({ host, port, username, password, privateKey }); }
@@ -185,12 +171,19 @@ function testSSHConnection({ host, port, username, password, privateKey }) {
 }
 
 app.post('/api/test-connection', connectionRateLimit, async (req, res) => {
-  const { host, port, username, password, privateKey } = req.body || {};
+  const { host, port, desktopPort, username, password, privateKey, platform } = req.body || {};
   if (!host || !username) return res.status(400).json({ success: false, message: '缺少主机或用户名' });
-  const input = { host, port, username, password, privateKey };
-  const result = await testSSHConnection(input);
+  const input = { host, port, desktopPort, username, password, privateKey, platform };
+  let result;
+  if (String(platform || '').toLowerCase() === 'windows') {
+    try {
+      const desktop = readRemoteDesktopConfig(process.env);
+      if (!desktop.enabled) throw new Error('Windows 主机测试需要启用远程桌面网关');
+      result = await probeRemoteDesktopTarget({ host, port: desktopPort || 3389, protocol: 'rdp' });
+    } catch (error) { result = { success: false, message: error.message }; }
+  } else result = await testSSHConnection(input);
   if (result.success) {
-    try { result.connectionTicket = issueConnectionTicket(req.user, input); }
+    try { result.connectionTicket = issueConnectionTicket(req.user, input, String(platform || '').toLowerCase() === 'windows' ? 'rdp' : 'ssh'); }
     catch (error) { return res.status(400).json({ success: false, message: error.message }); }
   }
   res.status(result.success ? 200 : 500).json(result);
@@ -205,10 +198,17 @@ app.post('/api/test-connections', batchConnectionRateLimit, batchConnectionConcu
     while (cursor < hosts.length) {
       const index = cursor++;
       const target = hosts[index] || {};
-      const result = await testSSHConnection(target);
+      let result;
+      if (String(target.platform || '').toLowerCase() === 'windows') {
+        try {
+          const desktop = readRemoteDesktopConfig(process.env);
+          if (!desktop.enabled) throw new Error('Windows 主机测试需要启用远程桌面网关');
+          result = await probeRemoteDesktopTarget({ host: target.host, port: target.desktopPort || 3389, protocol: 'rdp' });
+        } catch (error) { result = { success: false, message: error.message }; }
+      } else result = await testSSHConnection(target);
       const item = { id: target.id || '', host: target.host || '', port: target.port || 22, username: target.username || '', ...result };
       if (result.success) {
-        try { item.connectionTicket = issueConnectionTicket(req.user, target); }
+        try { item.connectionTicket = issueConnectionTicket(req.user, target, String(target.platform || '').toLowerCase() === 'windows' ? 'rdp' : 'ssh'); }
         catch (error) { item.success = false; item.message = error.message; }
       }
       results[index] = item;
@@ -229,9 +229,10 @@ const storage = new AggregateDiskStorage({
     cb(null, fullDir);
   },
   filename: (req, file, cb) => {
-    const ts = Date.now();
-    const safeName = file.originalname.replace(/[^a-zA-Z0-9._\-\u4e00-\u9fff]/g, '_');
-    cb(null, `${ts}_${safeName}`);
+    try {
+      validateUploadContentType(file.mimetype);
+      cb(null, `${Date.now()}_${safeUploadFileName(file.originalname)}`);
+    } catch (error) { cb(error); }
   },
 });
 
@@ -308,8 +309,47 @@ app.get('/api/admin/overview', (req, res) => {
   });
 });
 
-app.post('/api/server-stats', monitorRateLimit, monitorConcurrencyLimit, (req, res) => {
-  const { host, port, username, password, privateKey } = req.body || {};
+app.get('/api/remote-desktop/config', (_req, res) => {
+  try {
+    const config = readRemoteDesktopConfig(process.env);
+    res.json({ success: true, enabled: config.enabled, provider: config.provider, protocol: config.protocol });
+  } catch (error) { res.status(503).json({ success: false, message: error.message }); }
+});
+
+app.post('/api/remote-desktop/launch', (req, res) => {
+  try {
+    const config = readRemoteDesktopConfig(process.env);
+    const requestedProtocol = String(req.body?.protocol || config.protocol).toLowerCase();
+    const requiredCapability = requestedProtocol === 'rdp' ? 'rdp' : 'ssh';
+    const requestedTarget = { host: req.body?.host, username: req.body?.username };
+    if (requiredCapability === 'rdp') requestedTarget.desktopPort = req.body?.desktopPort;
+    const verified = getVerifiedConnection(req.user, req.body?.connectionTicket, requestedTarget, requiredCapability);
+    const url = buildRemoteDesktopLaunch(config, {
+      host: verified.host,
+      username: verified.username,
+      password: verified.password,
+      protocol: requestedProtocol,
+      port: requiredCapability === 'rdp' ? verified.desktopPort : verified.port,
+    }, req.user);
+    writeAudit(req, 'POST /api/remote-desktop/launch', `${verified.username}@${verified.host}`, 'success');
+    res.json({ success: true, url, provider: config.provider, protocol: req.body?.protocol || config.protocol });
+  } catch (error) {
+    writeAudit(req, 'POST /api/remote-desktop/launch', req.body?.host || '-', 'failed');
+    res.status(400).json({ success: false, message: error.message });
+  }
+});
+
+app.post('/api/server-stats', monitorRateLimit, monitorConcurrencyLimit, async (req, res) => {
+  const { host, port, username, password, privateKey, platform } = req.body || {};
+  let prometheusConfig;
+  try { prometheusConfig = readPrometheusConfig(process.env); }
+  catch (error) { return res.status(503).json({ success: false, message: error.message }); }
+  if (prometheusConfig.enabled) {
+    try { return res.json(await collectPrometheusStats(host, prometheusConfig, undefined, platform)); }
+    catch (error) {
+      if (!prometheusConfig.fallbackToSsh) return res.status(502).json({ success: false, message: `Prometheus 采集失败: ${error.message}` });
+    }
+  }
   let normalized;
   try { normalized = normalizeSshConfig({ host, port, username, password, privateKey }); }
   catch (error) { return res.status(400).json({ success: false, message: error.message }); }
@@ -317,7 +357,8 @@ app.post('/api/server-stats', monitorRateLimit, monitorConcurrencyLimit, (req, r
   let finished = false;
   const finish = (status, payload) => { if (!finished) { finished = true; clearTimeout(timeout); conn.end(); res.status(status).json(payload); } };
   const timeout = setTimeout(() => finish(408, { success: false, message: '监控连接超时' }), 15000);
-  conn.on('ready', () => conn.exec(MONITOR_COMMAND, (error, stream) => {
+  const monitorCommand = monitorCommandForPlatform(platform);
+  conn.on('ready', () => conn.exec(monitorCommand, (error, stream) => {
     if (error) return finish(500, { success: false, message: error.message });
     let output = '';
     stream.on('data', chunk => { output += chunk; });
@@ -332,9 +373,11 @@ app.post('/api/server-stats', monitorRateLimit, monitorConcurrencyLimit, (req, r
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
 
 wss.on('connection', (ws, request) => {
+  let sessionIdentity;
   try {
     const ticket = new URL(request.url, 'http://localhost').searchParams.get('ticket');
     const identity = consumeWsTicket(ticket);
+    sessionIdentity = identity;
     const key = identity.username || request.socket.remoteAddress || 'unknown';
     const active = activeTerminalSessions.get(key) || 0;
     if (active >= MAX_TERMINAL_SESSIONS_PER_USER) {
@@ -381,10 +424,10 @@ wss.on('connection', (ws, request) => {
       if (msg.type === 'init') {
         if (initialized) { ws.send(JSON.stringify({ type: 'error', message: '此 WebShell 会话已初始化' })); return; }
         initialized = true;
-        const { host, port, username, password, privateKey } = msg;
+        const { host, username, connectionTicket } = msg;
         let config;
         try {
-          config = normalizeSshConfig({ host, port, username, password, privateKey });
+          config = getVerifiedConnection(sessionIdentity, connectionTicket, { host, username }, 'ssh');
         } catch (error) {
           if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'error', message: error.message }));
           ws.close(1008, 'Invalid SSH configuration');

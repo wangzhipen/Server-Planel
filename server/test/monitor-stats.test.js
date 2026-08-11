@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { parseMonitorOutput } = require('../monitor-stats');
+const { parseMonitorOutput, monitorCommandForPlatform } = require('../monitor-stats');
 
 test('monitor parser extracts chartable CPU, memory, disk and load samples', () => {
   const sample = [
@@ -35,4 +35,15 @@ test('monitor parser accepts BusyBox top CPU labels', () => {
   assert.equal(stats.cpuPercent, '15.0');
   assert.equal(stats.memoryPercent, '25.0');
   assert.equal(stats.diskPercent, 25);
+});
+
+test('monitor parser supports Windows Server samples over PowerShell SSH', () => {
+  const sample = ['__PLATFORM__:windows', '__CPU__', '17', '__MEM__', '16777216 4194304', '__DISK__', '1000000000 250000000', '__UPTIME__', '7200', '__PROCESSES__', '128', '__LOAD__', '__NETWORK__', '1000 2000', '3000 4000'].join('\n');
+  const stats = parseMonitorOutput(sample);
+  assert.equal(stats.cpuPercent, '17.0');
+  assert.equal(stats.memoryPercent, '75.0');
+  assert.equal(stats.diskPercent, 75);
+  assert.equal(stats.networkRxBytes, 4000);
+  assert.equal(stats.networkTxBytes, 6000);
+  assert.match(monitorCommandForPlatform('windows'), /Get-CimInstance/);
 });

@@ -19,6 +19,7 @@ const softwareState = {
   hostLoading: false,
   pendingHostId: '',
   hostRequest: 0,
+  bundles: [],
 };
 
 function resetSoftwareUserState() {
@@ -54,6 +55,7 @@ async function loadSoftwareCatalog() {
   try {
     const data = await http.get('/api/software/catalog');
     softwareState.catalog = data.catalog || [];
+    await loadSoftwareBundles();
     const categories = [...new Set(softwareState.catalog.map(item => item.category))];
     $('#softwareCategory').innerHTML = '<option value="">全部分类</option>'
       + categories.map(category => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`).join('');
@@ -62,6 +64,116 @@ async function loadSoftwareCatalog() {
     $('#softwareCatalog').innerHTML = `<p class="empty-hint">目录加载失败：${escapeHtml(error.message)}</p>`;
   } finally {
     softwareState.loading = false;
+  }
+}
+
+async function loadSoftwareBundles() {
+  if (softwareState.bundles.length) return;
+  const data = await http.get('/api/software/bundles');
+  softwareState.bundles = data.bundles || [];
+  const select = $('#softwareBundleSelect');
+  if (!select) return;
+  select.innerHTML = '<option value="">架构方案（可选）</option>' + softwareState.bundles.map(bundle => `<option value="${escapeHtml(bundle.id)}">${escapeHtml(bundle.name)} · ${escapeHtml(bundle.category)}</option>`).join('');
+}
+
+function updateSoftwareBundleSelection() {
+  const bundle = softwareState.bundles.find(item => item.id === $('#softwareBundleSelect')?.value);
+  const versions = $('#softwareBundleVersion');
+  const button = $('#btnSoftwareBundlePlan');
+  const deploy = $('#btnSoftwareBundleDeploy');
+  if (!bundle) {
+    versions.disabled = true;
+    versions.innerHTML = '<option value="">请先选择方案</option>';
+    button.disabled = true;
+    deploy.disabled = true;
+    $('#softwareBundlePlan').hidden = true;
+    return;
+  }
+  versions.disabled = false;
+  versions.innerHTML = bundle.versions.map(version => `<option value="${escapeHtml(version)}">${escapeHtml(version)}</option>`).join('');
+  button.disabled = false;
+  const deployable = bundle.installMode === 'sequential' || bundle.id === 'k3s-single';
+  deploy.disabled = !deployable || !isCurrentSSHConnectionVerified() || softwareState.installing;
+  deploy.title = bundle.id === 'k3s-single' ? '使用固定版本 K3s 官方安装器部署并等待节点 Ready' : deployable ? '按顺序执行组件预检、安装和验证' : '该方案需要专用部署器，当前先查看部署清单';
+}
+
+async function showSoftwareBundlePlan() {
+  const bundleId = $('#softwareBundleSelect').value;
+  if (!bundleId) return;
+  const targetDir = $('#softwareTargetDir').value.trim() || '/opt/server-panel/software';
+  try {
+    const data = await http.post('/api/software/bundles/plan', { bundleId, version: $('#softwareBundleVersion').value, targetDir });
+    const plan = data.plan;
+    const container = $('#softwareBundlePlan');
+    container.hidden = false;
+    container.innerHTML = `<strong>${escapeHtml(plan.name)} ${escapeHtml(plan.version)}</strong><span>部署方式：${escapeHtml(plan.installMode)}</span><span>组件：${plan.steps.length ? plan.steps.map(step => `${escapeHtml(step.softwareId)} ${escapeHtml(step.version)}`).join(' → ') : '官方安装器'}</span><span>验收：${plan.healthChecks.map(check => escapeHtml(check)).join('；')}</span>${plan.requires.length ? `<span>前置条件：${plan.requires.map(item => escapeHtml(item)).join('；')}</span>` : ''}`;
+  } catch (error) { showToast(`部署清单生成失败：${error.message}`, 'error'); }
+}
+
+function confirmSoftwareBundleDeployment() {
+  const bundle = softwareState.bundles.find(item => item.id === $('#softwareBundleSelect').value);
+  if (!bundle) return showToast('请先选择架构方案', 'error');
+  if (bundle.installMode !== 'sequential' && bundle.id !== 'k3s-single') return showToast('该方案需要专用部署器，请先查看前置条件和部署清单', 'info');
+  if (!isCurrentSSHConnectionVerified()) return showToast('请先测试目标 SSH 主机连接', 'error');
+  if (getSSHConfig().platform === 'windows') return showToast('架构方案仅支持 Linux 主机', 'error');
+  showModal({
+    title: `确认部署 ${bundle.name}`,
+    message: bundle.id === 'k3s-single' ? `将使用固定版本 ${$('#softwareBundleVersion').value} 的 K3s 官方安装器部署单节点 Kubernetes，并等待节点进入 Ready。` : `将按顺序安装 ${bundle.components.join('、')}，每个组件都会执行环境预检和安装后验证；失败时停止后续步骤且不自动删除已存在的软件。`,
+    type: 'confirm',
+    onConfirm: startSoftwareBundleDeployment,
+  });
+}
+
+async function startSoftwareBundleDeployment() {
+  showSoftwareDetails();
+  const selectedBundle = softwareState.bundles.find(item => item.id === $('#softwareBundleSelect').value);
+  if (selectedBundle) {
+    $('#softwareSelectedTitle').textContent = `部署 ${selectedBundle.name}`;
+    $('#softwareSelectedDescription').textContent = '组合部署会逐项预检、安装并执行可用性验收，失败时停止后续步骤。';
+  }
+  const bundleId = $('#softwareBundleSelect').value;
+  const operationToken = {};
+  softwareState.operationToken = operationToken;
+  softwareState.installing = true;
+  updateSoftwareAvailability();
+  updateSoftwareBundleSelection();
+  $('#softwareProgress').hidden = false;
+  $('#softwareOutput').textContent = '';
+  setSoftwareProgress('准备架构部署', '获取安全连接票据', 5);
+  const generation = softwareState.generation;
+  try {
+    const ticketData = await http.post('/api/ws-ticket', {});
+    if (!AppState.isAuthenticated || generation !== softwareState.generation || softwareState.operationToken !== operationToken) return finishSoftwareOperation(operationToken);
+    const ws = new WebSocket(getWsUrl(ticketData.ticket, CONFIG.softwareWsPath));
+    softwareState.ws = ws;
+    let completed = false;
+    const cleanup = () => { finishSoftwareOperation(operationToken, ws); updateSoftwareBundleSelection(); };
+    ws.onopen = () => {
+      if (!AppState.isAuthenticated || softwareState.ws !== ws || softwareState.operationToken !== operationToken) { cleanup(); ws.close(); return; }
+      ws.send(JSON.stringify({ type: 'init', ...getSSHConfig(), bundleId, version: $('#softwareBundleVersion').value, targetDir: $('#softwareTargetDir').value.trim() || '/opt/server-panel/software' }));
+    };
+    ws.onmessage = event => {
+      if (softwareState.ws !== ws || softwareState.operationToken !== operationToken) return;
+      let message;
+      try { message = JSON.parse(event.data); } catch { return; }
+      if (message.type === 'status') { setSoftwareProgress(message.message, '部署中', 35); appendSoftwareOutput(`${message.message}\n`); }
+      else if (message.type === 'platform') { softwareState.platform = message.platform; appendSoftwareOutput(`目标系统：${message.platform.os} ${message.platform.version} ${message.platform.arch}\n`); }
+      else if (message.type === 'bundle-step') {
+        const done = message.completed?.length || 0;
+        setSoftwareProgress(message.event === 'complete' ? `${message.software.name} 已验证` : `正在部署 ${message.software.name}`, `${done} 个组件完成`, Math.min(90, 20 + done * 22));
+        appendSoftwareOutput(`${message.event === 'complete' ? '✅' : '▶'} ${message.software.name}\n`);
+      } else if (message.type === 'bundle-plan') appendSoftwareOutput(`安装源：${message.plan.sourceLabel || message.plan.packageName}\n`);
+      else if (message.type === 'output') appendSoftwareOutput(message.data, message.stream);
+      else if (message.type === 'complete') { completed = true; setSoftwareProgress('架构部署完成', '成功', 100); appendSoftwareOutput(`\n✅ ${message.message}\n`); showToast(message.message, 'success'); cleanup(); ws.close(1000, 'complete'); }
+      else if (message.type === 'error') { completed = true; setSoftwareProgress('架构部署未完成', '失败', 100); appendSoftwareOutput(`\n❌ ${message.message}\n`, 'stderr'); showToast(message.message, 'error'); cleanup(); ws.close(1011, 'failed'); }
+    };
+    ws.onerror = () => { if (!completed) showToast('架构部署连接异常', 'error'); cleanup(); };
+    ws.onclose = () => { if (!completed && softwareState.ws === ws) appendSoftwareOutput('\n❌ 架构部署连接意外中断\n', 'stderr'); cleanup(); };
+  } catch (error) {
+    finishSoftwareOperation(operationToken);
+    updateSoftwareBundleSelection();
+    setSoftwareProgress('无法启动架构部署', '失败', 100);
+    showToast(error.message, 'error');
   }
 }
 
@@ -133,6 +245,7 @@ function selectSoftware(id) {
 
 async function refreshSoftwareCompatibility() {
   if (!softwareState.selectedId || !isCurrentSSHConnectionVerified()) return;
+  if (getSSHConfig().platform === 'windows') { showToast('Windows 主机不执行 Linux 软件仓库检测', 'info'); return; }
   const software = softwareState.catalog.find(item => item.id === softwareState.selectedId);
   if (!software) return;
   const requestId = ++softwareState.compatibilityRequest;
@@ -182,6 +295,7 @@ async function refreshSoftwareCompatibility() {
 
 function getSoftwareOperationPayload(operation = 'install') {
   if (!isCurrentSSHConnectionVerified()) throw new Error('SSH 配置已变化，请重新测试连接');
+  if (getSSHConfig().platform === 'windows') throw new Error('当前软件安装器仅支持 Linux 主机；Windows 请使用远程桌面或专用软件管理工具');
   if (!softwareState.selectedId) throw new Error('请先选择要安装的软件');
   const targetDir = $('#softwareTargetDir').value.trim().replace(/\/+$/, '') || '/';
   if (!targetDir.startsWith('/') || /[\r\n;&|`$<>]/.test(targetDir) || targetDir.includes('..')) throw new Error('请输入安全的 Linux 绝对路径');
@@ -281,6 +395,7 @@ function updateSoftwareAvailability() {
   const status = $('#softwareConnectionStatus');
   renderSoftwareHostSelector();
   if (status) status.setAttribute('aria-label', verified ? `选择当前服务器，当前为 ${getCurrentSoftwareHostName()}` : '选择当前服务器');
+  if (softwareState.bundles.length && $('#softwareBundleSelect')) updateSoftwareBundleSelection();
 }
 
 function renderSoftwarePlatform(platform, plan) {
@@ -456,6 +571,9 @@ function initSoftwareManager() {
   $('#btnSoftwareInstall').addEventListener('click', () => requireSoftwareDetails(startSoftwareInstall));
   $('#btnSoftwareRemove').addEventListener('click', () => requireSoftwareDetails(confirmSoftwareRemove));
   $('#softwareConnectionStatus').addEventListener('change', event => switchSoftwareHost(event.target.value));
+  $('#softwareBundleSelect')?.addEventListener('change', updateSoftwareBundleSelection);
+  $('#btnSoftwareBundlePlan')?.addEventListener('click', showSoftwareBundlePlan);
+  $('#btnSoftwareBundleDeploy')?.addEventListener('click', confirmSoftwareBundleDeployment);
   EventBus.on('connection:changed', () => {
     softwareState.compatibilityId = '';
     softwareState.compatibilityRequest += 1;

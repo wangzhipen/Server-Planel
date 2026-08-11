@@ -50,6 +50,10 @@
             <label>端口</label>
             <input type="number" id="sshPort" placeholder="22" value="22">
           </div>
+          <div class="form-field" id="sshDesktopPortField" hidden>
+            <label>RDP 端口</label>
+            <input type="number" id="sshDesktopPort" placeholder="3389" value="3389" min="1" max="65535">
+          </div>
           <div class="form-field">
             <label>用户名 *</label>
             <input type="text" id="sshUser" placeholder="root">
@@ -57,6 +61,10 @@
           <div class="form-field">
             <label>自定义主机名</label>
             <input type="text" id="sshHostName" placeholder="例如：生产 Web 服务器">
+          </div>
+          <div class="form-field">
+            <label>操作系统</label>
+            <select id="sshPlatform"><option value="linux">Linux / Unix</option><option value="windows">Windows Server</option></select>
           </div>
           <div class="form-field">
             <label>密码</label>
@@ -72,7 +80,7 @@
           <button class="btn btn-secondary icon-label" id="btnSaveConn"><span data-ui-icon="save" aria-hidden="true"></span><span>保存到主机列表</span></button>
           <button class="btn btn-secondary icon-label" id="btnUnlockSSH"><span data-ui-icon="lock" aria-hidden="true"></span><span>解锁密码</span></button>
         </div>
-        <p class="connection-note">连接测试用于验证 SSH 主机；“面板服务器”模式保存到本机 uploads，“当前 SSH 主机”模式会通过 SFTP 写入你指定的远程绝对目录。</p>
+        <p class="connection-note">Linux 主机测试验证 SSH；Windows 主机在远程桌面启用时验证 RDP。面板上传保存到本机 uploads；远程 SFTP 与 WebShell 仅用于已验证 SSH 管理通道。</p>
         <div class="conn-result" id="connResult" style="display:none"></div>
       </div>
       <section class="ops-overview" id="opsOverview" aria-label="当前主机运维概览"></section>
@@ -90,9 +98,9 @@
         <!-- 上传模式切换 -->
         <div class="upload-mode-row">
           <span class="mode-label">上传目标：</span>
-          <button class="mode-btn active" data-mode="server">🖥️ 面板服务器</button>
-          <button class="mode-btn" data-mode="remote">🔗 当前 SSH 主机</button>
-          <button class="mode-btn" data-mode="oss">☁️ OSS</button>
+          <button class="mode-btn active icon-label" data-mode="server"><span data-ui-icon="server" aria-hidden="true"></span><span>面板服务器</span></button>
+          <button class="mode-btn icon-label" data-mode="remote"><span data-ui-icon="link" aria-hidden="true"></span><span>当前 SSH 主机</span></button>
+          <button class="mode-btn icon-label" data-mode="oss"><span data-ui-icon="cloud" aria-hidden="true"></span><span>OSS</span></button>
         </div>
 
         <!-- 目标目录 -->
@@ -144,6 +152,7 @@
             <button class="btn btn-sm btn-danger terminal-action" id="btnDisconnectShell" disabled title="断开当前会话"><span data-ui-icon="stop" aria-hidden="true"></span><span>断开</span></button>
             <button class="btn btn-sm btn-secondary terminal-action" id="btnClearTerminal" disabled title="清空当前终端输出"><span data-ui-icon="clear" aria-hidden="true"></span><span>清屏</span></button>
             <button class="btn btn-sm btn-secondary terminal-action" id="btnCopyTerminal" disabled title="复制当前选中的终端内容"><span data-ui-icon="copy" aria-hidden="true"></span><span>复制</span></button>
+            <button class="btn btn-sm btn-secondary terminal-action" id="btnExportTerminal" disabled title="下载当前终端会话输出"><span data-ui-icon="download" aria-hidden="true"></span><span>日志</span></button>
             <button class="btn btn-sm btn-secondary terminal-action" id="btnReconnectShell" disabled title="重新连接当前会话"><span data-ui-icon="refresh" aria-hidden="true"></span><span>重连</span></button>
             <button class="btn btn-sm btn-secondary terminal-action" id="btnFullscreenTerminal" title="切换终端全屏"><span data-ui-icon="fullscreen" aria-hidden="true"></span><span>全屏</span></button>
           </div>
@@ -181,6 +190,13 @@
           <input id="softwareSearch" type="search" placeholder="搜索 PHP、Nginx、数据库或中间件">
           <select id="softwareCategory"><option value="">全部分类</option></select>
         </div>
+        <div class="software-bundle-toolbar" aria-label="架构方案">
+          <select id="softwareBundleSelect" aria-label="选择架构方案"><option value="">架构方案（可选）</option></select>
+          <select id="softwareBundleVersion" aria-label="选择架构版本" disabled><option value="">请先选择方案</option></select>
+          <button class="btn btn-secondary btn-sm icon-label" id="btnSoftwareBundlePlan" disabled><span data-ui-icon="log" aria-hidden="true"></span><span>查看部署清单</span></button>
+          <button class="btn btn-primary btn-sm icon-label" id="btnSoftwareBundleDeploy" disabled><span data-ui-icon="bolt" aria-hidden="true"></span><span>一键部署</span></button>
+        </div>
+        <div class="software-bundle-plan" id="softwareBundlePlan" hidden aria-live="polite"></div>
         <div class="software-grid" id="softwareCatalog">
           <div class="software-loading"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div>
         </div>

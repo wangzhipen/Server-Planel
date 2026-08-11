@@ -3,9 +3,11 @@
 const path = require('path').posix;
 const { getSoftware } = require('./catalog');
 const { getOfficialBinaryFallback, officialBinaryMarkerCommand } = require('./official-binary');
+const { normalizeTargetDir } = require('./validation');
 
 const PACKAGE_NAMES = {
   apt: {
+    apache: 'apache2',
     php: request => request.version === 'system' ? 'php-fpm' : `php${request.version}-fpm`,
     java: request => request.version === 'system' ? 'default-jdk' : `openjdk-${request.version}-jdk`,
     python: request => request.version === 'system' ? 'python3' : `python${request.version}`,
@@ -16,6 +18,7 @@ const PACKAGE_NAMES = {
     elasticsearch: 'elasticsearch', docker: 'docker.io',
   },
   dnf: {
+    apache: 'httpd',
     php: 'php', java: request => request.version === 'system' ? 'java-latest-openjdk-devel' : request.version === '8' ? 'java-1.8.0-openjdk-devel' : `java-${request.version}-openjdk-devel`,
     python: request => request.version === 'system' ? 'python3' : `python${request.version}`, nodejs: 'nodejs', nginx: 'nginx', tomcat: 'tomcat',
     mysql: 'mysql-server', postgresql: 'postgresql-server', mongodb: 'mongodb-org', redis: 'redis',
@@ -24,18 +27,21 @@ const PACKAGE_NAMES = {
   },
   yum: {},
   zypper: {
+    apache: 'apache2',
     php: 'php8', java: request => request.version === 'system' ? 'java-openjdk' : `java-${request.version}-openjdk-devel`, python: 'python3', nodejs: 'nodejs',
     nginx: 'nginx', tomcat: 'tomcat', mysql: 'mysql', postgresql: 'postgresql-server', mongodb: 'mongodb',
     redis: 'redis', memcached: 'memcached', rabbitmq: 'rabbitmq-server', kafka: 'kafka', zookeeper: 'zookeeper',
     elasticsearch: 'elasticsearch', docker: 'docker',
   },
   apk: {
+    apache: 'apache2',
     php: 'php83-fpm', java: request => request.version === 'system' ? 'openjdk21' : `openjdk${request.version}`, python: 'python3', nodejs: 'nodejs', nginx: 'nginx',
     tomcat: 'tomcat10', mysql: 'mysql', postgresql: 'postgresql', mongodb: 'mongodb', redis: 'redis',
     memcached: 'memcached', rabbitmq: 'rabbitmq-server', kafka: 'kafka', zookeeper: 'zookeeper',
     elasticsearch: 'elasticsearch', docker: 'docker',
   },
   pacman: {
+    apache: 'apache',
     php: 'php', java: request => request.version === 'system' ? 'jdk-openjdk' : `jdk${request.version}-openjdk`, python: 'python', nodejs: 'nodejs', nginx: 'nginx',
     tomcat: 'tomcat10', mysql: 'mysql', postgresql: 'postgresql', mongodb: 'mongodb', redis: 'redis',
     memcached: 'memcached', rabbitmq: 'rabbitmq', kafka: 'kafka', zookeeper: 'zookeeper',
@@ -45,6 +51,7 @@ const PACKAGE_NAMES = {
 PACKAGE_NAMES.yum = PACKAGE_NAMES.dnf;
 
 const SERVICE_NAMES = {
+  apache: { apt: 'apache2', dnf: 'httpd', yum: 'httpd', zypper: 'apache2', apk: 'apache2', pacman: 'httpd' },
   php: (request, packageManager) => packageManager === 'apt' ? request.version === 'system' ? 'php-fpm' : `php${request.version}-fpm` : packageManager === 'apk' ? 'php-fpm83' : 'php-fpm',
   nginx: 'nginx',
   tomcat: (request, packageManager) => ['apt', 'apk', 'pacman'].includes(packageManager) ? `tomcat${request.version === 'system' ? '10' : request.version.split('.')[0]}` : 'tomcat',
@@ -58,12 +65,9 @@ function validateInstallRequest(input = {}) {
   if (!software) throw new Error('不支持的软件');
   const version = String(input.version || '');
   if (!software.versions.includes(version)) throw new Error('不支持的版本');
-  let targetDir = String(input.targetDir || '').trim();
-  if (!targetDir.startsWith('/')) throw new Error('安装目录必须是 Linux 绝对路径');
-  if (targetDir.length > 180 || !/^\/[\p{L}\p{N}._/@+-]+$/u.test(targetDir) || /(^|\/)\.\.?(\/|$)/.test(targetDir)) {
-    throw new Error('安装目录包含非法字符');
-  }
-  targetDir = targetDir.replace(/\/+$/, '') || '/';
+  const rawTargetDir = String(input.targetDir || '').trim();
+  if (!rawTargetDir.startsWith('/')) throw new Error('安装目录必须是 Linux 绝对路径');
+  const targetDir = normalizeTargetDir(rawTargetDir);
   return { softwareId: software.id, version, targetDir };
 }
 
@@ -302,6 +306,8 @@ printf '%s\\n' 'INSTALL_SUCCESS'
     packageName,
     repositoryVersion,
     serviceName,
+    initSystem: platform.initSystem,
+    runtimePath: official?.runtimePath || null,
     source,
     sourceLabel: source === 'nginx-official' ? 'nginx.org 官方签名仓库' : official?.sourceLabel || '发行版仓库',
     strategy: source === 'nginx-official' || source === 'official-binary' ? 'official-binary' : 'native-package',

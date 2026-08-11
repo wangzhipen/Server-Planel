@@ -10,6 +10,8 @@ function getSSHConfig() {
   const privateKey = $('#sshPrivateKey')?.value || (active.host === host && Number(active.port || 22) === port && active.username === username ? (active.privateKey || '') : '');
   return {
     host, port, username,
+    platform: $('#sshPlatform')?.value || active.platform || 'linux',
+    desktopPort: parseInt($('#sshDesktopPort')?.value, 10) || active.desktopPort || 3389,
     password: $('#sshPass').value,
     privateKey,
   };
@@ -44,12 +46,15 @@ function loadSSHConfig() {
     let migrated = false;
     if (cfg.password) { delete cfg.password; migrated = true; }
     if (cfg.privateKey) { delete cfg.privateKey; migrated = true; }
-    if (migrated) localStorage.setItem('ssh_config', JSON.stringify({ host: cfg.host || '', port: cfg.port || 22, username: cfg.username || '', encryptedPassword: '', encryptedPrivateKey: '' }));
+    if (migrated) localStorage.setItem('ssh_config', JSON.stringify({ host: cfg.host || '', port: cfg.port || 22, desktopPort: cfg.desktopPort || 3389, username: cfg.username || '', platform: cfg.platform || 'linux', encryptedPassword: '', encryptedPrivateKey: '' }));
     if (cfg.host) $('#sshHost').value = cfg.host;
     if (cfg.port) $('#sshPort').value = cfg.port;
     if (cfg.username) $('#sshUser').value = cfg.username;
+    if (cfg.platform) $('#sshPlatform').value = cfg.platform;
+    if (cfg.desktopPort) $('#sshDesktopPort').value = cfg.desktopPort;
     if (cfg.name) $('#sshHostName').value = cfg.name;
-    AppState.sshConfig = { host: cfg.host || '', port: cfg.port || 22, username: cfg.username || '', password: '', privateKey: '' };
+    AppState.sshConfig = { host: cfg.host || '', port: cfg.port || 22, desktopPort: cfg.desktopPort || 3389, username: cfg.username || '', platform: cfg.platform || 'linux', password: '', privateKey: '' };
+    updatePlatformFields();
   } catch (e) {
     console.warn('读取SSH配置失败', e);
   }
@@ -121,7 +126,7 @@ function updateConnIndicator(connected) {
 function isCurrentSSHConnectionVerified() {
   if (!AppState.connected) return false;
   const current = getSSHConfig();
-  return ['host', 'port', 'username', 'password', 'privateKey'].every(key => current[key] === (AppState.sshConfig[key] || ''));
+  return ['host', 'port', 'desktopPort', 'username', 'platform', 'password', 'privateKey'].every(key => current[key] === (AppState.sshConfig[key] || (key === 'platform' ? 'linux' : key === 'desktopPort' ? 3389 : '')));
 }
 
 function invalidateSSHConnection() {

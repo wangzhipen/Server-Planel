@@ -10,9 +10,14 @@ test('saved hosts keep a safe custom name and normalized SSH fields', () => {
     name: '生产 Web 01',
     host: '192.168.1.10',
     port: 2200,
+    desktopPort: 3389,
     username: 'root',
+    platform: 'linux',
     password: 'secret',
   });
+  const windows = normalizeHost({ host: 'win.example', username: 'Administrator', password: 'secret', platform: 'windows', desktopPort: 3390 });
+  assert.equal(windows.platform, 'windows');
+  assert.equal(windows.desktopPort, 3390);
   assert.throws(() => normalizeHost({ host: 'host; reboot', username: 'root' }), /主机地址/);
   assert.throws(() => normalizeHost({ host: 'server.local', username: 'root', name: '<script>' }), /主机名/);
 });

@@ -23,7 +23,7 @@ function hashPassword(password, salt = crypto.randomBytes(16).toString('base64')
 async function verifyPassword(username, password) {
   const stored = readStoredCredentials();
   if (stored) {
-    if (username !== stored.username || !stored.salt || !stored.hash) return false;
+    if (username !== stored.username || (stored.role && stored.role !== 'admin') || !stored.salt || !stored.hash) return false;
     const derived = await hashPassword(password, stored.salt);
     const actual = Buffer.from(derived.hash, 'base64');
     const expected = Buffer.from(stored.hash, 'base64');
@@ -49,7 +49,13 @@ router.post('/login', loginRateLimit, async (req, res) => {
     return res.status(401).json({ success: false, message: '用户名或密码错误' });
   }
   writeAudit(req, 'POST /api/auth/login', username, 'success');
-  res.json({ success: true, token: signToken(username) });
+  try {
+    const token = signToken(username, 'admin');
+    res.json({ success: true, token, username, role: 'admin' });
+  } catch (error) {
+    writeAudit(req, 'POST /api/auth/login', username, 'failed');
+    res.status(403).json({ success: false, message: error.message });
+  }
 });
 
 router.post('/change-password', authMiddleware, async (req, res) => {
@@ -61,7 +67,7 @@ router.post('/change-password', authMiddleware, async (req, res) => {
   }
   if (!AUTH_FILE) return res.status(503).json({ success: false, message: '服务端未配置 PANEL_AUTH_FILE，暂不支持修改密码' });
   try {
-    const credentials = { username: req.user.username, ...(await hashPassword(newPassword)), updatedAt: new Date().toISOString() };
+    const credentials = { username: req.user.username, role: 'admin', ...(await hashPassword(newPassword)), updatedAt: new Date().toISOString() };
     fs.mkdirSync(path.dirname(AUTH_FILE), { recursive: true });
     const temp = `${AUTH_FILE}.tmp`;
     fs.writeFileSync(temp, JSON.stringify(credentials), { mode: 0o600 });

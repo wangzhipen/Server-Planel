@@ -3,6 +3,7 @@
 const { WebSocketServer, WebSocket } = require('ws');
 const { runSshCommand } = require('./ssh');
 const { preflightSoftware, stageError } = require('./preflight');
+const { installSoftwareBundle } = require('./bundle-install');
 
 const MAX_INSTALLS_PER_USER = 2;
 
@@ -55,6 +56,21 @@ function attachSoftwareInstaller({ consumeWsTicket, writeAuditEntry }) {
       let requestData;
       let currentStage = 'validation';
       try {
+        if (message.bundleId) {
+          currentStage = 'bundle-install';
+          writeAuditEntry(request.socket.remoteAddress, 'WS /software-install', `bundle:${message.bundleId}@${message.version || 'default'}`, 'started');
+          const result = await installSoftwareBundle(message, {
+            signal: abortController.signal,
+            onStage: (stage, statusMessage) => { currentStage = stage; send({ type: 'status', stage, message: statusMessage }); },
+            onPlatform: platform => send({ type: 'platform', platform }),
+            onPlan: payload => send({ type: 'bundle-plan', ...payload }),
+            onStep: payload => send({ ...payload, type: 'bundle-step', event: payload.type }),
+            onOutput: (stream, data) => send({ type: 'output', stream, data }),
+          });
+          writeAuditEntry(request.socket.remoteAddress, 'WS /software-install', `bundle:${message.bundleId}@${message.version || 'default'}`, 'success');
+          send({ type: 'complete', success: true, message: `${result.bundlePlan.name} 部署与组件验证完成`, completed: result.completed });
+          return;
+        }
         const preflight = await preflightSoftware(message, {
           signal: abortController.signal,
           onStage: (stage, statusMessage) => { currentStage = stage; send({ type: 'status', stage, message: statusMessage }); },
@@ -80,7 +96,7 @@ function attachSoftwareInstaller({ consumeWsTicket, writeAuditEntry }) {
         writeAuditEntry(request.socket.remoteAddress, 'WS /software-install', `${operation}:${requestData.softwareId}@${requestData.version}`, 'success');
         send({ type: 'complete', success: true, message: operation === 'uninstall' ? '软件卸载与服务清理完成' : '安装与版本验证完成', plan: { ...plan, script: undefined } });
       } catch (error) {
-        const target = requestData ? `${message.operation === 'uninstall' ? 'uninstall:' : ''}${requestData.softwareId}@${requestData.version}` : 'invalid-request';
+        const target = message.bundleId ? `bundle:${message.bundleId}@${message.version || 'default'}` : requestData ? `${message.operation === 'uninstall' ? 'uninstall:' : ''}${requestData.softwareId}@${requestData.version}` : 'invalid-request';
         writeAuditEntry(request.socket.remoteAddress, 'WS /software-install', target, 'failed');
         send({ type: 'error', message: error.message, stage: error.stage || currentStage, exitCode: error.exitCode ?? null });
       } finally {
