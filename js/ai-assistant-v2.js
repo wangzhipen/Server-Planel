@@ -37,6 +37,11 @@ function aiV2CustomProviders() {
 }
 function aiV2AllProviders() { return [...APP_CONFIG.ai.providers, ...aiV2CustomProviders()]; }
 function aiV2Provider(id) { return aiV2AllProviders().find(item => item.id === id) || APP_CONFIG.ai.providers[0]; }
+function aiV2ModelSupportsVision(provider, model) {
+  if (provider?.vision) return true;
+  return Array.isArray(provider?.visionModels) && provider.visionModels.includes(String(model || '').trim());
+}
+function aiV2VisionLabel(provider, model) { return aiV2ModelSupportsVision(provider, model) ? '视觉模型，可上传图片' : '文本模型，不支持图片识别'; }
 function aiV2PersistCustomProviders(providers) { localStorage.setItem(AI_V2_CUSTOM_PROVIDERS_KEY, JSON.stringify(providers.map(provider => ({ id: provider.id, label: provider.label, baseUrl: provider.baseUrl, models: provider.models, vision: Boolean(provider.vision) })))); }
 function aiV2RenderProviderOptions(selected) {
   const select = $('#settingAiProvider'); const providers = aiV2AllProviders();
@@ -77,26 +82,28 @@ function aiV2Settings() {
 }
 function aiV2UpdateProviderStatus() {
   const settings = AppState.aiSettings || aiV2Settings(); const provider = aiV2Provider(settings.provider);
-  $('#aiProviderStatus').textContent = `${provider.label} / ${settings.model}${settings.reasoning ? ' / 深度思考' : ''}`;
+  $('#aiProviderStatus').textContent = `${provider.label} / ${settings.model}${aiV2ModelSupportsVision(provider, settings.model) ? ' / 视觉' : ''}${settings.reasoning ? ' / 深度思考' : ''}`;
   $('#btnAiReasoning').classList.toggle('active', Boolean(settings.reasoning));
+  const attachment = $('#aiImageInput').closest('label'); const supportsVision = aiV2ModelSupportsVision(provider, settings.model);
+  attachment.classList.toggle('is-unavailable', !supportsVision); attachment.title = supportsVision ? '上传待识别图片' : '当前模型不支持图片识别';
 }
 function aiV2RenderQuickModels() {
   const settings = AppState.aiSettings || aiV2Settings(); const select = $('#aiQuickModel'); const provider = aiV2Provider(settings.provider);
   const models = Array.from(new Set([settings.model, ...provider.models].filter(Boolean)));
-  select.innerHTML = models.map(model => `<option value="${escapeHtml(model)}">${escapeHtml(model)}</option>`).join('');
+  select.innerHTML = models.map(model => `<option value="${escapeHtml(model)}">${aiV2ModelSupportsVision(provider, model) ? '▧ ' : ''}${escapeHtml(model)}</option>`).join('');
   select.value = settings.model;
 }
 function aiV2SelectQuickModel(model) {
   const settings = AppState.aiSettings || aiV2Settings(); if (!model || model === settings.model) return;
   settings.model = model; AppState.aiSettings = settings; $('#settingAiModel').value = model;
   if (Array.from($('#settingAiModelPreset').options).some(option => option.value === model)) $('#settingAiModelPreset').value = model;
-  aiV2PersistSettings(settings); aiV2UpdateProviderStatus(); showToast(`当前模型：${model}`, 'info');
+  aiV2PersistSettings(settings); aiV2RenderPresets(settings.provider, model); aiV2UpdateProviderStatus(); showToast(`当前模型：${model}`, 'info');
 }
 function aiV2RenderPresets(id, selected = '') {
   const provider = aiV2Provider(id); const preset = $('#settingAiModelPreset');
   preset.innerHTML = provider.models.map(model => `<option value="${escapeHtml(model)}">${escapeHtml(model)}</option>`).join('') || '<option value="">手动填写</option>';
   if (provider.models.includes(selected)) preset.value = selected;
-  $('#aiVisionHint').textContent = provider.vision ? '可调用图片识别模型' : '当前预设为文本模型';
+  $('#aiVisionHint').textContent = aiV2VisionLabel(provider, selected || provider.models[0]);
 }
 function aiV2RememberActiveProvider() {
   const active = AppState.aiSettings?.provider;
@@ -118,7 +125,7 @@ function saveAiSettingsV2() {
   try { if (new URL(settings.baseUrl).protocol !== 'https:') throw new Error('https'); } catch { showToast('模型接口必须是 HTTPS 地址', 'error'); return false; }
   aiV2PersistSettings(settings);
   aiV2SetApiKey(settings.provider, settings.apiKey);
-  AppState.aiSettings = settings; aiV2UpdateProviderStatus(); aiV2RenderQuickModels(); showToast('AI 设置已保存', 'success'); return true;
+  AppState.aiSettings = settings; aiV2RenderPresets(settings.provider, settings.model); aiV2UpdateProviderStatus(); aiV2RenderQuickModels(); showToast('AI 设置已保存', 'success'); return true;
 }
 function aiV2ClearImage() { AppState.aiImage = null; $('#aiAttachment').hidden = true; $('#aiImageInput').value = ''; $('#aiImagePreview').removeAttribute('src'); }
 function aiV2ReadImage(file) {
@@ -258,7 +265,7 @@ async function testAiConnectionLegacy() {
 async function aiV2Send() {
   const input = $('#aiInput'); const content = input.value.trim(); const settings = AppState.aiSettings || aiV2Settings(); const image = AppState.aiImage;
   if (!content && !image) return; if (!settings.apiKey) { showToast('请先在设置中填写 AI API Key', 'info'); switchTab('settings'); return; }
-  if (image && !aiV2Provider(settings.provider).vision) { showToast('当前服务商预设不支持图片识别', 'error'); return; }
+  if (image && !aiV2ModelSupportsVision(aiV2Provider(settings.provider), settings.model)) { showToast(`当前模型 ${settings.model} 不支持图片识别，请切换视觉模型`, 'error'); return; }
   AppState.aiMessages.push({ role: 'user', content: content || '请识别这张图片。', imageName: image?.name || '' }); AppState.aiMessages.push({ role: 'assistant', content: '', streaming: true, reasoning: false, phase: AppState.aiUpstreamReady ? 'streaming' : 'connecting' }); input.value = ''; aiV2ClearImage(); aiV2RenderMessages();
   const reply = AppState.aiMessages[AppState.aiMessages.length - 1]; const send = $('#btnSendAi'); send.disabled = true; send.classList.add('is-busy'); send.innerHTML = '<span class="ai-action-icon">◌</span><span>生成</span>';
   try { await aiV2Stream({ ...settings, messages: AppState.aiMessages.filter(item => item.role === 'user' || !item.streaming), image: image?.dataUrl || '', context: buildAiContext() }, delta => { reply.phase = 'streaming'; reply.content += delta; aiV2RenderMessages(); }, () => { reply.phase = 'thinking'; reply.reasoning = true; reply.thinking = true; aiV2RenderMessages(); }, () => { AppState.aiUpstreamReady = true; reply.phase = 'streaming'; aiV2RenderMessages(); }); if (!reply.content) reply.content = '模型没有返回可显示内容。'; }
@@ -271,7 +278,7 @@ function initAiAssistantV2() {
   aiV2RenderProviderOptions(AppState.aiSettings.provider); aiV2RenderCustomProviders();
   aiV2RenderPresets(AppState.aiSettings.provider, AppState.aiSettings.model); $('#settingAiBaseUrl').value = AppState.aiSettings.baseUrl; $('#settingAiModel').value = AppState.aiSettings.model; $('#settingAiApiKey').value = AppState.aiSettings.apiKey; $('#settingAiReasoning').checked = AppState.aiSettings.reasoning; aiV2RenderQuickModels();
   const reasoningButton = $('#btnAiReasoning'); reasoningButton.querySelector('.ai-action-icon').textContent = '✦'; reasoningButton.querySelector('span:last-child').textContent = '思考'; $('#btnClearAi .ai-action-icon').textContent = '↺'; $('#aiImageInput').closest('label').querySelector('.ai-action-icon').textContent = '▧';
-  $('#settingAiProvider').addEventListener('change', event => aiV2ApplyProvider(event.target.value)); $('#settingAiModelPreset').addEventListener('change', event => { $('#settingAiModel').value = event.target.value; }); $('#aiQuickModel').addEventListener('change', event => aiV2SelectQuickModel(event.target.value)); $('#btnTestAiConnection').addEventListener('click', testAiConnection); $('#btnAddAiCustomProvider').addEventListener('click', aiV2AddCustomProvider); $('#btnTestAiCustomProvider').addEventListener('click', testAiCustomProvider); $('#aiCustomProviderList').addEventListener('click', event => { const button = event.target.closest('[data-test-custom-provider]'); if (button) testAiSavedCustomProvider(button.dataset.testCustomProvider, button.dataset.testCustomModel, button); });
+  $('#settingAiProvider').addEventListener('change', event => aiV2ApplyProvider(event.target.value)); $('#settingAiModelPreset').addEventListener('change', event => { $('#settingAiModel').value = event.target.value; AppState.aiSettings.model = event.target.value; aiV2RenderPresets(AppState.aiSettings.provider, event.target.value); aiV2UpdateProviderStatus(); }); $('#aiQuickModel').addEventListener('change', event => aiV2SelectQuickModel(event.target.value)); $('#btnTestAiConnection').addEventListener('click', testAiConnection); $('#btnAddAiCustomProvider').addEventListener('click', aiV2AddCustomProvider); $('#btnTestAiCustomProvider').addEventListener('click', testAiCustomProvider); $('#aiCustomProviderList').addEventListener('click', event => { const button = event.target.closest('[data-test-custom-provider]'); if (button) testAiSavedCustomProvider(button.dataset.testCustomProvider, button.dataset.testCustomModel, button); });
   $('#aiLauncher').addEventListener('click', () => aiV2Open(!$('#aiAssistant').classList.contains('open'))); $('#btnCloseAi').addEventListener('click', () => aiV2Open(false)); $('#btnSendAi').addEventListener('click', aiV2Send);
   $('#btnAiReasoning').addEventListener('click', () => { AppState.aiSettings.reasoning = !AppState.aiSettings.reasoning; $('#settingAiReasoning').checked = AppState.aiSettings.reasoning; aiV2UpdateProviderStatus(); }); $('#settingAiReasoning').addEventListener('change', event => { AppState.aiSettings.reasoning = event.target.checked; aiV2UpdateProviderStatus(); });
   $('#aiImageInput').addEventListener('change', event => aiV2ReadImage(event.target.files[0])); $('#btnRemoveAiImage').addEventListener('click', aiV2ClearImage); $('#btnClearAi').addEventListener('click', () => { AppState.aiMessages = [{ role: 'assistant', content: '对话已清空。需要我协助什么？' }]; aiV2ClearImage(); aiV2RenderMessages(); });

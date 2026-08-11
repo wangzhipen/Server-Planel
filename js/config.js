@@ -13,7 +13,7 @@ const CONFIG = {
 };
 
 const APP_CONFIG = {
-  version: '2.10.20',
+  version: '2.10.21',
   auth: { tokenExpiry: 2 * 60 * 60 * 1000, storageKey: 'panel_auth_token' },
   debug: { showErrorToast: true },
   // ========== OSS 配置 ==========
@@ -70,7 +70,7 @@ const APP_CONFIG = {
   ai: {
     maxImageSize: 3 * 1024 * 1024,
     providers: [
-      { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com', models: ['deepseek-v4-pro', 'deepseek-v4-flash'], vision: false, docs: 'https://api-docs.deepseek.com/zh-cn/' },
+      { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com', models: ['deepseek-v4-pro', 'deepseek-v4-flash'], vision: false, visionModels: ['deepseek-v4-pro'], docs: 'https://api-docs.deepseek.com/zh-cn/' },
       { id: 'glm', label: '智谱 GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', models: ['glm-5'], vision: true, docs: 'https://docs.bigmodel.cn/cn/guide/start/quick-start' },
       { id: 'kimi', label: 'Kimi', baseUrl: 'https://api.moonshot.cn/v1', models: ['kimi-2.7'], vision: true, docs: 'https://platform.moonshot.cn/docs/guide/start-using-kimi-api' },
       { id: 'qwen', label: '通义千问 Qwen', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', models: ['qwen3.6-plus'], vision: true, docs: 'https://help.aliyun.com/zh/model-studio/developer-reference/compatibility-of-openai-with-dashscope' },
