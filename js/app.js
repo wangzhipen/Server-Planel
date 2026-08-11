@@ -78,6 +78,7 @@ function bindEvents() {
 
 // === 初始化 ===
 document.addEventListener('DOMContentLoaded', () => {
+  initIcons();
   initTheme();
   loadSSHConfig();
   initHostList();

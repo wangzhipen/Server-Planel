@@ -64,7 +64,7 @@ function renderHostList() {
   const hosts = HostStore.list();
   container.innerHTML = hosts.length ? hosts.map(host => `
     <article class="host-list-item" data-host-id="${escapeHtml(host.id)}">
-      <div class="host-list-main"><span class="host-list-icon">🖥️</span><div><strong>${escapeHtml(host.name)}</strong><small>${escapeHtml(`${host.username}@${host.host}:${host.port}`)}</small></div></div>
+      <div class="host-list-main"><span class="host-list-icon"><i data-lucide="server" aria-hidden="true"></i></span><div><strong>${escapeHtml(host.name)}</strong><small>${escapeHtml(`${host.username}@${host.host}:${host.port}`)}</small></div></div>
       <div class="host-list-meta"><span class="host-status" data-host-status="${escapeHtml(host.id)}">${host.lastConnectedAt ? `最近连接 ${escapeHtml(formatTime(host.lastConnectedAt))}` : '尚未测试'}</span><div class="host-list-actions"><button class="btn btn-secondary btn-sm" data-host-load="${escapeHtml(host.id)}">载入</button><button class="btn btn-secondary btn-sm" data-host-test="${escapeHtml(host.id)}">测试</button><button class="btn btn-secondary btn-sm" data-host-shell="${escapeHtml(host.id)}">WebShell</button><button class="btn btn-secondary btn-sm" data-host-monitor="${escapeHtml(host.id)}">监控</button></div></div>
     </article>`).join('') : '<p class="host-list-empty">暂无保存主机。测试连接成功后，可在上方保存。</p>';
   container.querySelectorAll('[data-host-test]').forEach(button => button.addEventListener('click', () => testSavedHost(button.dataset.hostTest)));
