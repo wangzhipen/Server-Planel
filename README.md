@@ -1,8 +1,12 @@
 # 服务器管理面板
 
-原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `2.10.16`，包含 JWT 鉴权、审计日志、限流、分片续传、文件管理、主机列表、多主机 WebShell、圆环/指数监控图表和 Linux 软件一键安装/删除。
+原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `2.10.17`，包含 JWT 鉴权、审计日志、限流、分片续传、文件管理、主机列表、多主机 WebShell、圆环/指数监控图表和 Linux 软件一键安装/删除。
 
 ## 启动
+
+## 自定义 AI 服务商
+
+在设置页的“自定义服务商与模型”区域，填写服务商名称、HTTPS 接口地址、模型名称和图片能力，点击“添加服务商与模型”后，条目会自动汇总到服务商下拉、模型预设和 AI 浮窗模型选择器。每个已保存条目都可单独测试，并显示测试中、连接成功或连接失败状态。服务商元数据仅保存于浏览器本地；API Key 始终只保留在 sessionStorage，不会写入本地配置、服务端或代码仓库。
 
 ```powershell
 cd server
