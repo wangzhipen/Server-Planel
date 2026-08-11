@@ -17,7 +17,11 @@ const MonitorState = {
   generation: 0,
   setConfig(id, config) { this.selectedHostId = id || ''; this.config = config || null; populateMonitorHosts(); },
   async currentConfig() {
-    if (this.selectedHostId) this.config = await HostStore.config(this.selectedHostId);
+    if (this.selectedHostId) {
+      const metadata = HostStore.list().find(host => host.id === this.selectedHostId);
+      if (metadata?.monitorBackend === 'prometheus') { this.config = metadata; return this.config; }
+      this.config = await HostStore.config(this.selectedHostId);
+    }
     const hasCredential = cfg => Boolean(cfg?.password || cfg?.privateKey);
     if (this.config && hasCredential(this.config)) return this.config;
     const fallback = AppState.sshConfig || {};
@@ -312,8 +316,8 @@ async function loadMonitor() {
   try {
     const cfg = await MonitorState.currentConfig();
     if (generation !== MonitorState.generation || !AppState.isAuthenticated) return;
-    if (!cfg?.host || !cfg?.username) throw new Error('请先测试连接或选择一个主机');
-    if (!cfg.password && !cfg.privateKey) throw new Error('SSH 凭据未验证，请先测试连接或从主机列表打开');
+    if (!cfg?.host) throw new Error('请先测试连接或选择一个主机');
+    if (cfg.monitorBackend !== 'prometheus' && (!cfg.username || (!cfg.password && !cfg.privateKey))) throw new Error('SSH 凭据未验证，请先测试连接或从主机列表打开');
     const data = await http.post('/api/server-stats', cfg);
     if (generation !== MonitorState.generation || !AppState.isAuthenticated) return;
     renderMonitorCards(data); const sample = appendMonitorSample(data); EventBus.emit('monitor:updated', { data, sample, source: { host: cfg.host, port: Number(cfg.port || 22), username: cfg.username, hostId: MonitorState.selectedHostId } });

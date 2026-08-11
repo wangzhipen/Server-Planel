@@ -53,7 +53,7 @@ function bindEvents() {
   $('#btnTestConn').addEventListener('click', testConnection);
   $('#btnSaveConn').addEventListener('click', saveSSHConfig);
   $('#btnUnlockSSH').addEventListener('click', unlockSSHPassword);
-  ['sshHost', 'sshPort', 'sshDesktopPort', 'sshUser', 'sshPass', 'sshPrivateKey', 'sshPlatform'].forEach(id => $(`#${id}`).addEventListener('input', invalidateSSHConnection));
+  ['sshHost', 'sshPort', 'sshDesktopPort', 'sshUser', 'sshPass', 'sshPrivateKey', 'sshPlatform', 'sshEnvironment', 'sshMonitorBackend'].forEach(id => $(`#${id}`).addEventListener('input', invalidateSSHConnection));
   $('#sshPlatform').addEventListener('change', () => { updatePlatformFields(); invalidateSSHConnection(); });
 
   // === Upload Mode ===

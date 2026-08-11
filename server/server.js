@@ -35,7 +35,7 @@ const activeTerminalSessions = new Map();
 const MAX_TERMINAL_SESSIONS_PER_USER = 5;
 const monitorRateLimit = createRateLimit(120);
 const monitorConcurrencyLimit = createConcurrencyLimit(4);
-const batchConnectionRateLimit = createRateLimit(5);
+const batchConnectionRateLimit = createRateLimit(10);
 const batchConnectionConcurrencyLimit = createConcurrencyLimit(2);
 const aiRateLimit = createRateLimit(20);
 const aiConcurrencyLimit = createConcurrencyLimit(2);
@@ -101,7 +101,7 @@ app.use('/vendor/xterm-addon-fit', express.static(path.join(__dirname, 'node_mod
 
 const CONNECTION_TICKET_TTL = 15 * 60 * 1000;
 const connectionTickets = createConnectionTicketStore(normalizeSshConfig, { ttlMs: CONNECTION_TICKET_TTL });
-const issueConnectionTicket = (user, input, capability) => connectionTickets.issue(user, input, capability);
+const issueConnectionTicket = (user, input, capability) => connectionTickets.issueWithMetadata(user, input, capability);
 const getVerifiedConnection = (user, ticket, requested, capability) => connectionTickets.get(user, ticket, requested, capability);
 setInterval(() => connectionTickets.prune(), 60 * 1000).unref();
 
@@ -126,7 +126,7 @@ function safePath(subDir) {
 }
 
 // ==================== 1. 健康检查 ====================
-const PANEL_VERSION = '3.0.1';
+const PANEL_VERSION = '3.0.2';
 
 app.get('/api/health', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -183,7 +183,11 @@ app.post('/api/test-connection', connectionRateLimit, async (req, res) => {
     } catch (error) { result = { success: false, message: error.message }; }
   } else result = await testSSHConnection(input);
   if (result.success) {
-    try { result.connectionTicket = issueConnectionTicket(req.user, input, String(platform || '').toLowerCase() === 'windows' ? 'rdp' : 'ssh'); }
+    try {
+      const issued = issueConnectionTicket(req.user, input, String(platform || '').toLowerCase() === 'windows' ? 'rdp' : 'ssh');
+      result.connectionTicket = issued.ticket;
+      result.connectionTicketExpiresAt = issued.expiresAt;
+    }
     catch (error) { return res.status(400).json({ success: false, message: error.message }); }
   }
   res.status(result.success ? 200 : 500).json(result);
@@ -208,7 +212,11 @@ app.post('/api/test-connections', batchConnectionRateLimit, batchConnectionConcu
       } else result = await testSSHConnection(target);
       const item = { id: target.id || '', host: target.host || '', port: target.port || 22, username: target.username || '', ...result };
       if (result.success) {
-        try { item.connectionTicket = issueConnectionTicket(req.user, target, String(target.platform || '').toLowerCase() === 'windows' ? 'rdp' : 'ssh'); }
+        try {
+          const issued = issueConnectionTicket(req.user, target, String(target.platform || '').toLowerCase() === 'windows' ? 'rdp' : 'ssh');
+          item.connectionTicket = issued.ticket;
+          item.connectionTicketExpiresAt = issued.expiresAt;
+        }
         catch (error) { item.success = false; item.message = error.message; }
       }
       results[index] = item;
@@ -340,16 +348,18 @@ app.post('/api/remote-desktop/launch', (req, res) => {
 });
 
 app.post('/api/server-stats', monitorRateLimit, monitorConcurrencyLimit, async (req, res) => {
-  const { host, port, username, password, privateKey, platform } = req.body || {};
+  const { host, port, username, password, privateKey, platform, monitorBackend = 'auto' } = req.body || {};
+  if (!['auto', 'prometheus', 'ssh'].includes(String(monitorBackend))) return res.status(400).json({ success: false, message: '监控后端无效' });
   let prometheusConfig;
   try { prometheusConfig = readPrometheusConfig(process.env); }
   catch (error) { return res.status(503).json({ success: false, message: error.message }); }
-  if (prometheusConfig.enabled) {
+  if (monitorBackend !== 'ssh' && prometheusConfig.enabled) {
     try { return res.json(await collectPrometheusStats(host, prometheusConfig, undefined, platform)); }
     catch (error) {
-      if (!prometheusConfig.fallbackToSsh) return res.status(502).json({ success: false, message: `Prometheus 采集失败: ${error.message}` });
+      if (monitorBackend === 'prometheus' || !prometheusConfig.fallbackToSsh) return res.status(502).json({ success: false, message: `Prometheus 采集失败: ${error.message}` });
     }
   }
+  if (monitorBackend === 'prometheus' && !prometheusConfig.enabled) return res.status(503).json({ success: false, message: 'Prometheus 监控未配置' });
   let normalized;
   try { normalized = normalizeSshConfig({ host, port, username, password, privateKey }); }
   catch (error) { return res.status(400).json({ success: false, message: error.message }); }

@@ -30,10 +30,11 @@ function clearAuthState() {
   if (typeof resetSoftwareUserState === 'function') resetSoftwareUserState();
   AppState.connected = false;
   AppState.connectionTicket = '';
+  AppState.connectionTicketExpiresAt = 0;
   AppState.stsCache = null;
   AppState.masterKey = null;
   AppState.activeHostId = '';
-  AppState.sshConfig = { host: '', port: 22, username: '', platform: 'linux', password: '', privateKey: '' };
+  AppState.sshConfig = { host: '', port: 22, username: '', platform: 'linux', environment: 'physical', monitorBackend: 'auto', password: '', privateKey: '' };
   AppState.files = [];
   sessionStorage.removeItem('panel_ai_api_keys');
   sessionStorage.removeItem('panel_ai_api_key');
@@ -43,6 +44,10 @@ function clearAuthState() {
   ['sshHost', 'sshUser', 'sshPass', 'sshPrivateKey', 'sshHostName'].forEach(id => { const field = document.getElementById(id); if (field) field.value = ''; });
   const platform = document.getElementById('sshPlatform');
   if (platform) platform.value = 'linux';
+  const environment = document.getElementById('sshEnvironment');
+  if (environment) environment.value = 'physical';
+  const monitorBackend = document.getElementById('sshMonitorBackend');
+  if (monitorBackend) monitorBackend.value = 'auto';
   sessionStorage.removeItem(APP_CONFIG.auth.storageKey);
   const overlay = $('#authOverlay');
   if (overlay) overlay.classList.add('active');

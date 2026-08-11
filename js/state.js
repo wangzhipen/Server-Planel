@@ -10,8 +10,9 @@ const AppState = {
   isOnline: navigator.onLine,
   // 连接状态
   connected: false,
-  sshConfig: { host: '', port: 22, desktopPort: 3389, username: '', platform: 'linux', password: '', privateKey: '' },
+  sshConfig: { host: '', port: 22, desktopPort: 3389, username: '', platform: 'linux', environment: 'physical', monitorBackend: 'auto', password: '', privateKey: '' },
   connectionTicket: '',
+  connectionTicketExpiresAt: 0,
   hosts: [],
   activeHostId: '',
 
@@ -44,3 +45,7 @@ const AppState = {
   aiImage: null,
   aiUpstreamReady: false,
 };
+
+function isConnectionTicketFresh(bufferMs = 30000) {
+  return Boolean(AppState.connected && AppState.connectionTicket && Number(AppState.connectionTicketExpiresAt) > Date.now() + bufferMs);
+}

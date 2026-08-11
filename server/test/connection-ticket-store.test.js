@@ -23,3 +23,11 @@ test('SSH tickets remain bound to the tested user and target', () => {
   assert.throws(() => store.get({ username: 'other' }, ticket, {}, 'ssh'), /不属于当前用户/);
   assert.throws(() => store.get({ username: 'admin' }, ticket, { host: 'other.example' }, 'ssh'), /目标主机/);
 });
+
+test('connection tickets expose an expiry for safe client-side reuse', () => {
+  const store = createConnectionTicketStore(normalize, { ttlMs: 60000 });
+  const issued = store.issueWithMetadata({ username: 'admin' }, { host: 'linux.example', username: 'root', password: 'secret' }, 'ssh');
+  assert.equal(typeof issued.ticket, 'string');
+  assert.ok(issued.expiresAt > Date.now() + 50000);
+  assert.equal(store.get({ username: 'admin' }, issued.ticket, { host: 'linux.example' }, 'ssh').host, 'linux.example');
+});

@@ -172,6 +172,10 @@ async function startRemoteUpload() {
     showToast('请先测试当前 SSH 主机连接', 'error');
     return;
   }
+  if (!isConnectionTicketFresh()) {
+    if (!AppState.activeHostId) return showToast('SSH 连接票据已失效，请重新测试主机连接', 'error');
+    try { await ensureSavedHostConnection(AppState.activeHostId); } catch (error) { return showToast(error.message, 'error'); }
+  }
   const targetDir = $('#uploadDir').value.trim().replace(/\\/g, '/').replace(/\/{2,}/g, '/');
   if (!targetDir.startsWith('/')) {
     showToast('远程上传目录必须填写绝对路径，例如 /var/www/app', 'error');
@@ -250,7 +254,7 @@ async function uploadLargeFile(file, targetDir, fileIndex, fileCount, generation
 function canUseSelectedUploadMode() {
   if (!AppState.connected) return false;
   if (AppState.uploadMode !== 'remote') return true;
-  return String(AppState.sshConfig?.platform || 'linux').toLowerCase() !== 'windows';
+  return String(AppState.sshConfig?.platform || 'linux').toLowerCase() !== 'windows' && isConnectionTicketFresh();
 }
 
 function updateUploadAvailability() {

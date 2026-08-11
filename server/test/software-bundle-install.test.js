@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { installSoftwareBundle, buildK3sSingleNodeScript, buildBundleHealthScript } = require('../software/bundle-install');
+const { installSoftwareBundle, preflightSoftwareBundle, buildK3sSingleNodeScript, buildBundleHealthScript } = require('../software/bundle-install');
 
 test('one-click LNMP deployment runs preflight, install and verification in order', async () => {
   const calls = [];
@@ -13,6 +13,18 @@ test('one-click LNMP deployment runs preflight, install and verification in orde
   assert.deepEqual(calls.slice(0, 6), ['preflight:nginx:system', 'install nginx', 'preflight:php:system', 'install php', 'preflight:mysql:system', 'install mysql']);
   assert.match(calls[6], /nginx -t/);
   assert.match(calls[6], /mysqladmin ping/);
+});
+
+test('bundle preflight checks every selected module version without installing it', async () => {
+  const seen = [];
+  const result = await preflightSoftwareBundle({ bundleId: 'lnmp', version: 'custom', componentVersions: { nginx: '1.26', php: '8.3', mysql: '8.4' }, targetDir: '/opt/apps' }, {
+    preflight: async input => {
+      seen.push(`${input.softwareId}:${input.version}`);
+      return { platform: { os: 'ubuntu', version: '24.04', arch: 'amd64' }, plan: { packageName: input.softwareId, sourceLabel: '发行版仓库' } };
+    },
+  });
+  assert.deepEqual(seen, ['nginx:1.26', 'php:8.3', 'mysql:8.4']);
+  assert.equal(result.steps.length, 3);
 });
 
 test('bundle deployment fails when the declared post-install health checks fail', async () => {
@@ -47,6 +59,7 @@ test('K3s single-node deployer pins the official version and verifies node readi
   assert.match(script, /INSTALL_K3S_VERSION="\$VERSION"/);
   assert.match(script, /raw\.githubusercontent\.com\/k3s-io\/k3s\/v1\.36\.1%2Bk3s1\/install\.sh/);
   assert.match(script, /kubectl get nodes/);
+  assert.match(script, /\/proc\/swaps/);
   assert.match(script, /46177d4c99440b4c0311b67233823a8e8a2fc09693f6c89af1a7161e152fbfad/);
   assert.match(script, /K3s 官方安装器完整性校验失败/);
   assert.doesNotMatch(script, /curl[^\n]*\|\s*sh/);

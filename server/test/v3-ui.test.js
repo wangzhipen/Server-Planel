@@ -8,6 +8,10 @@ const assert = require('node:assert/strict');
 const root = path.join(__dirname, '..', '..');
 const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const icons = fs.readFileSync(path.join(root, 'js', 'icons.js'), 'utf8');
+const software = fs.readFileSync(path.join(root, 'js', 'software.js'), 'utf8');
+const terminal = fs.readFileSync(path.join(root, 'js', 'terminal.js'), 'utf8');
+const uploader = fs.readFileSync(path.join(root, 'js', 'uploader.js'), 'utf8');
+const monitor = fs.readFileSync(path.join(root, 'js', 'monitor.js'), 'utf8');
 
 test('3.0 serves terminal assets locally and loads the semantic icon layer first', () => {
   assert.match(index, /\/vendor\/xterm\/css\/xterm\.css/);
@@ -15,6 +19,19 @@ test('3.0 serves terminal assets locally and loads the semantic icon layer first
   assert.doesNotMatch(index, /cdn\.jsdelivr\.net/);
   assert.ok(index.indexOf('js/icons.js') < index.indexOf('js/config.js'));
   assert.match(icons, /function uiIcon\(name/);
+});
+
+test('architecture stacks behave as products with module versions and VMware monitoring fields', () => {
+  assert.match(index, /id="softwareBundleModules"/);
+  assert.match(index, /id="btnSoftwareBundlePreflight"/);
+  assert.match(software, /data-product-kind="\$\{item\.productKind\}"/);
+  assert.match(software, /componentVersions: selectedBundleComponentVersions\(\)/);
+  assert.match(index, /value="vmware">VMware 虚拟机/);
+  assert.match(index, /value="prometheus">Prometheus exporter/);
+  assert.match(terminal, /isConnectionTicketFresh\(\)/);
+  assert.match(uploader, /isConnectionTicketFresh\(\)/);
+  assert.match(monitor, /monitorBackend !== 'prometheus'/);
+  assert.match(software, /versions\.value === 'custom'/);
 });
 
 test('WebShell and file workspace actions have explicit accessible labels', () => {

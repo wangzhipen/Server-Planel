@@ -13,7 +13,7 @@ function createConnectionTicketStore(normalizeConfig, options = {}) {
   const entries = new Map();
   const ttlMs = Number(options.ttlMs) || 15 * 60 * 1000;
 
-  function issue(user, input, capability) {
+  function issueWithMetadata(user, input, capability) {
     const normalizedCapability = normalizeCapability(capability);
     const base = normalizeConfig(input);
     const desktopPort = Number(input?.desktopPort || 3389);
@@ -24,9 +24,12 @@ function createConnectionTicketStore(normalizeConfig, options = {}) {
       desktopPort: normalizedCapability === 'rdp' ? desktopPort : undefined,
     };
     const ticket = crypto.randomBytes(24).toString('base64url');
-    entries.set(ticket, { username: user?.username || '', capability: normalizedCapability, config, expiresAt: Date.now() + ttlMs });
-    return ticket;
+    const expiresAt = Date.now() + ttlMs;
+    entries.set(ticket, { username: user?.username || '', capability: normalizedCapability, config, expiresAt });
+    return { ticket, expiresAt };
   }
+
+  function issue(user, input, capability) { return issueWithMetadata(user, input, capability).ticket; }
 
   function get(user, ticket, requested = {}, requiredCapability = 'ssh') {
     const key = String(ticket || '');
@@ -48,7 +51,7 @@ function createConnectionTicketStore(normalizeConfig, options = {}) {
     entries.forEach((entry, ticket) => { if (entry.expiresAt < now) entries.delete(ticket); });
   }
 
-  return { issue, get, prune };
+  return { issue, issueWithMetadata, get, prune };
 }
 
 module.exports = { createConnectionTicketStore };

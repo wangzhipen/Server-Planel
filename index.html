@@ -67,6 +67,14 @@
             <select id="sshPlatform"><option value="linux">Linux / Unix</option><option value="windows">Windows Server</option></select>
           </div>
           <div class="form-field">
+            <label>主机环境</label>
+            <select id="sshEnvironment"><option value="physical">物理机 / 普通主机</option><option value="vmware">VMware 虚拟机</option><option value="cloud">云服务器虚拟机</option></select>
+          </div>
+          <div class="form-field">
+            <label>监控后端</label>
+            <select id="sshMonitorBackend"><option value="auto">自动（Prometheus 优先）</option><option value="prometheus">Prometheus exporter</option><option value="ssh">SSH 实时采样</option></select>
+          </div>
+          <div class="form-field">
             <label>密码</label>
             <input type="password" id="sshPass" placeholder="••••••••">
           </div>
@@ -80,7 +88,7 @@
           <button class="btn btn-secondary icon-label" id="btnSaveConn"><span data-ui-icon="save" aria-hidden="true"></span><span>保存到主机列表</span></button>
           <button class="btn btn-secondary icon-label" id="btnUnlockSSH"><span data-ui-icon="lock" aria-hidden="true"></span><span>解锁密码</span></button>
         </div>
-        <p class="connection-note">Linux 主机测试验证 SSH；Windows 主机在远程桌面启用时验证 RDP。面板上传保存到本机 uploads；远程 SFTP 与 WebShell 仅用于已验证 SSH 管理通道。</p>
+        <p class="connection-note">Linux 主机测试验证 SSH；Windows 主机在远程桌面启用时验证 RDP。VMware/云虚拟机使用客体 IP 或 DNS 连接，并可复用 Prometheus exporter 监控；远程 SFTP 与 WebShell 仅用于已验证 SSH 管理通道。</p>
         <div class="conn-result" id="connResult" style="display:none"></div>
       </div>
       <section class="ops-overview" id="opsOverview" aria-label="当前主机运维概览"></section>
@@ -190,13 +198,6 @@
           <input id="softwareSearch" type="search" placeholder="搜索 PHP、Nginx、数据库或中间件">
           <select id="softwareCategory"><option value="">全部分类</option></select>
         </div>
-        <div class="software-bundle-toolbar" aria-label="架构方案">
-          <select id="softwareBundleSelect" aria-label="选择架构方案"><option value="">架构方案（可选）</option></select>
-          <select id="softwareBundleVersion" aria-label="选择架构版本" disabled><option value="">请先选择方案</option></select>
-          <button class="btn btn-secondary btn-sm icon-label" id="btnSoftwareBundlePlan" disabled><span data-ui-icon="log" aria-hidden="true"></span><span>查看部署清单</span></button>
-          <button class="btn btn-primary btn-sm icon-label" id="btnSoftwareBundleDeploy" disabled><span data-ui-icon="bolt" aria-hidden="true"></span><span>一键部署</span></button>
-        </div>
-        <div class="software-bundle-plan" id="softwareBundlePlan" hidden aria-live="polite"></div>
         <div class="software-grid" id="softwareCatalog">
           <div class="software-loading"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div>
         </div>
@@ -211,8 +212,24 @@
           </div>
           <span class="software-badge">官方/发行版二进制</span>
         </div>
+        <div class="software-bundle-config" id="softwareBundleConfig" hidden>
+          <div class="form-grid software-form-grid">
+            <div class="form-field">
+              <label for="softwareBundleVersion">部署配置</label>
+              <select id="softwareBundleVersion" aria-label="选择部署配置"><option value="">请选择部署配置</option></select>
+            </div>
+          </div>
+          <div class="software-bundle-modules" id="softwareBundleModules" aria-label="模块版本配置"></div>
+          <input id="softwareBundleSelect" type="hidden" value="">
+          <div class="software-bundle-actions">
+            <button class="btn btn-secondary btn-sm icon-label" id="btnSoftwareBundlePreflight" disabled><span data-ui-icon="search" aria-hidden="true"></span><span>模块预检查</span></button>
+            <button class="btn btn-secondary btn-sm icon-label" id="btnSoftwareBundlePlan" disabled><span data-ui-icon="log" aria-hidden="true"></span><span>查看部署清单</span></button>
+            <button class="btn btn-primary btn-sm icon-label" id="btnSoftwareBundleDeploy" disabled><span data-ui-icon="bolt" aria-hidden="true"></span><span>一键部署</span></button>
+          </div>
+          <div class="software-bundle-plan" id="softwareBundlePlan" hidden aria-live="polite"></div>
+        </div>
         <div class="form-grid software-form-grid">
-          <div class="form-field">
+          <div class="form-field" id="softwareSingleVersionField">
             <label for="softwareVersion">版本</label>
             <select id="softwareVersion" disabled><option value="">请先选择软件</option></select>
           </div>
@@ -301,6 +318,7 @@
   <script src="js/auth.js"></script>
   <script src="js/crypto.js"></script>
   <script src="js/host-model.js"></script>
+  <script src="js/host-action-guard.js"></script>
   <script src="js/hosts.js"></script>
   <script src="js/network.js"></script>
   <script src="js/connection.js"></script>

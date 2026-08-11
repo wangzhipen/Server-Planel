@@ -13,6 +13,8 @@ test('saved hosts keep a safe custom name and normalized SSH fields', () => {
     desktopPort: 3389,
     username: 'root',
     platform: 'linux',
+    environment: 'physical',
+    monitorBackend: 'auto',
     password: 'secret',
   });
   const windows = normalizeHost({ host: 'win.example', username: 'Administrator', password: 'secret', platform: 'windows', desktopPort: 3390 });
@@ -20,6 +22,9 @@ test('saved hosts keep a safe custom name and normalized SSH fields', () => {
   assert.equal(windows.desktopPort, 3390);
   assert.throws(() => normalizeHost({ host: 'host; reboot', username: 'root' }), /主机地址/);
   assert.throws(() => normalizeHost({ host: 'server.local', username: 'root', name: '<script>' }), /主机名/);
+  const vmware = normalizeHost({ host: 'vm01.example', username: 'root', password: 'secret', environment: 'vmware', monitorBackend: 'prometheus' });
+  assert.equal(vmware.environment, 'vmware');
+  assert.equal(vmware.monitorBackend, 'prometheus');
 });
 
 test('saved host list updates by id, sorts recent connections, and removes by id', () => {

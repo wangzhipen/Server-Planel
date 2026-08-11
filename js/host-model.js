@@ -19,9 +19,11 @@
     const name = String(input.name || `${username}@${host}`).trim();
     if (!name || name.length > 80 || !NAME_RE.test(name)) throw new Error('主机名包含非法字符');
     const platform = ['linux', 'windows'].includes(String(input.platform || '').toLowerCase()) ? String(input.platform).toLowerCase() : 'linux';
+    const environment = ['physical', 'vmware', 'cloud'].includes(String(input.environment || '').toLowerCase()) ? String(input.environment).toLowerCase() : 'physical';
+    const monitorBackend = ['auto', 'prometheus', 'ssh'].includes(String(input.monitorBackend || '').toLowerCase()) ? String(input.monitorBackend).toLowerCase() : 'auto';
     const desktopPort = Number(input.desktopPort || 3389);
     if (!Number.isInteger(desktopPort) || desktopPort < 1 || desktopPort > 65535) throw new Error('RDP 端口无效');
-    const result = { id: String(input.id || makeId()), name, host, port, desktopPort, username, platform, password: typeof input.password === 'string' ? input.password : '' };
+    const result = { id: String(input.id || makeId()), name, host, port, desktopPort, username, platform, environment, monitorBackend, password: typeof input.password === 'string' ? input.password : '' };
     if (typeof input.privateKey === 'string' && input.privateKey) result.privateKey = input.privateKey;
     if (input.lastConnectedAt) result.lastConnectedAt = String(input.lastConnectedAt);
     if (input.createdAt) result.createdAt = String(input.createdAt);

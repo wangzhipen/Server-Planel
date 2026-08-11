@@ -16,8 +16,17 @@ const http = {
         clearAuthState();
         throw new Error('登录已失效，请重新登录');
       }
-      if (response.status === 429) throw new Error('操作过于频繁');
       const payload = await response.json().catch(() => ({}));
+      if (response.status === 429) {
+        const retryHeader = Number(response.headers.get('Retry-After'));
+        const retryAfter = Number.isFinite(retryHeader) && retryHeader > 0 ? Math.ceil(retryHeader) : 0;
+        const error = new Error(retryAfter
+          ? `${payload.message || '操作过于频繁'}，请在 ${retryAfter} 秒后重试`
+          : (payload.message || '操作过于频繁，请等待当前任务完成'));
+        error.code = payload.code || 'RATE_LIMITED';
+        error.retryAfter = retryAfter;
+        throw error;
+      }
       if (!response.ok) throw new Error(payload.message || `请求失败 (${response.status})`);
       return payload;
     } catch (error) {

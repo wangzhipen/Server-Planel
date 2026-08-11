@@ -20,11 +20,13 @@ const softwareState = {
   pendingHostId: '',
   hostRequest: 0,
   bundles: [],
+  selectedBundleId: '',
 };
 
 function resetSoftwareUserState() {
   softwareState.generation += 1;
   softwareState.selectedId = '';
+  softwareState.selectedBundleId = '';
   softwareState.platform = null;
   softwareState.compatibilityId = '';
   softwareState.compatibilityLoading = false;
@@ -42,6 +44,8 @@ function resetSoftwareUserState() {
   if (progress) progress.hidden = true;
   const output = $('#softwareOutput');
   if (output) output.textContent = '';
+  const bundleConfig = $('#softwareBundleConfig');
+  if (bundleConfig) bundleConfig.hidden = true;
   if (typeof updateSoftwareAvailability === 'function') updateSoftwareAvailability();
 }
 
@@ -56,7 +60,7 @@ async function loadSoftwareCatalog() {
     const data = await http.get('/api/software/catalog');
     softwareState.catalog = data.catalog || [];
     await loadSoftwareBundles();
-    const categories = [...new Set(softwareState.catalog.map(item => item.category))];
+    const categories = [...new Set([...softwareState.bundles, ...softwareState.catalog].map(item => item.category))];
     $('#softwareCategory').innerHTML = '<option value="">全部分类</option>'
       + categories.map(category => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`).join('');
     renderSoftwareCatalog();
@@ -71,13 +75,15 @@ async function loadSoftwareBundles() {
   if (softwareState.bundles.length) return;
   const data = await http.get('/api/software/bundles');
   softwareState.bundles = data.bundles || [];
-  const select = $('#softwareBundleSelect');
-  if (!select) return;
-  select.innerHTML = '<option value="">架构方案（可选）</option>' + softwareState.bundles.map(bundle => `<option value="${escapeHtml(bundle.id)}">${escapeHtml(bundle.name)} · ${escapeHtml(bundle.category)}</option>`).join('');
+}
+
+function selectedSoftwareBundle() { return softwareState.bundles.find(item => item.id === softwareState.selectedBundleId); }
+function selectedBundleComponentVersions() {
+  return Object.fromEntries([...document.querySelectorAll('[data-bundle-component]')].map(select => [select.dataset.bundleComponent, select.value]));
 }
 
 function updateSoftwareBundleSelection() {
-  const bundle = softwareState.bundles.find(item => item.id === $('#softwareBundleSelect')?.value);
+  const bundle = selectedSoftwareBundle();
   const versions = $('#softwareBundleVersion');
   const button = $('#btnSoftwareBundlePlan');
   const deploy = $('#btnSoftwareBundleDeploy');
@@ -90,19 +96,29 @@ function updateSoftwareBundleSelection() {
     return;
   }
   versions.disabled = false;
-  versions.innerHTML = bundle.versions.map(version => `<option value="${escapeHtml(version)}">${escapeHtml(version)}</option>`).join('');
+  if (![...versions.options].some(option => option.value === bundle.versions[0])) versions.innerHTML = bundle.versions.map(version => `<option value="${escapeHtml(version)}">${escapeHtml(version === 'stable' ? '发行版稳定版' : version === 'common-lts' ? '常用长期支持版' : version === 'custom' ? '自定义模块版本' : version)}</option>`).join('');
+  const profile = bundle.profiles?.[versions.value] || bundle.profiles?.stable || [];
+  $('#softwareBundleModules').innerHTML = bundle.components.length ? bundle.components.map((softwareId, index) => {
+    const software = softwareState.catalog.find(item => item.id === softwareId);
+    const current = versions.value === 'custom'
+      ? (document.querySelector(`[data-bundle-component="${softwareId}"]`)?.value || bundle.profiles?.stable?.[index] || software?.defaultVersion || 'system')
+      : (profile[index] || software?.defaultVersion || 'system');
+    return `<label class="software-bundle-module"><span>${escapeHtml(software?.name || softwareId)}</span><select data-bundle-component="${escapeHtml(softwareId)}">${(software?.versions || ['system']).map(item => `<option value="${escapeHtml(item)}"${item === current ? ' selected' : ''}>${escapeHtml(softwareVersionLabel(item))}</option>`).join('')}</select></label>`;
+  }).join('') : '<p class="software-directory-hint">K8s 单节点使用经完整性校验的固定版本 K3s 官方安装器。</p>';
+  document.querySelectorAll('[data-bundle-component]').forEach(select => select.addEventListener('change', () => { versions.value = 'custom'; $('#softwareBundlePlan').hidden = true; }));
   button.disabled = false;
   const deployable = bundle.installMode === 'sequential' || bundle.id === 'k3s-single';
   deploy.disabled = !deployable || !isCurrentSSHConnectionVerified() || softwareState.installing;
+  $('#btnSoftwareBundlePreflight').disabled = !isCurrentSSHConnectionVerified() || softwareState.installing;
   deploy.title = bundle.id === 'k3s-single' ? '使用固定版本 K3s 官方安装器部署并等待节点 Ready' : deployable ? '按顺序执行组件预检、安装和验证' : '该方案需要专用部署器，当前先查看部署清单';
 }
 
 async function showSoftwareBundlePlan() {
-  const bundleId = $('#softwareBundleSelect').value;
+  const bundleId = softwareState.selectedBundleId;
   if (!bundleId) return;
   const targetDir = $('#softwareTargetDir').value.trim() || '/opt/server-panel/software';
   try {
-    const data = await http.post('/api/software/bundles/plan', { bundleId, version: $('#softwareBundleVersion').value, targetDir });
+    const data = await http.post('/api/software/bundles/plan', { bundleId, version: $('#softwareBundleVersion').value, componentVersions: selectedBundleComponentVersions(), targetDir });
     const plan = data.plan;
     const container = $('#softwareBundlePlan');
     container.hidden = false;
@@ -111,7 +127,7 @@ async function showSoftwareBundlePlan() {
 }
 
 function confirmSoftwareBundleDeployment() {
-  const bundle = softwareState.bundles.find(item => item.id === $('#softwareBundleSelect').value);
+  const bundle = selectedSoftwareBundle();
   if (!bundle) return showToast('请先选择架构方案', 'error');
   if (bundle.installMode !== 'sequential' && bundle.id !== 'k3s-single') return showToast('该方案需要专用部署器，请先查看前置条件和部署清单', 'info');
   if (!isCurrentSSHConnectionVerified()) return showToast('请先测试目标 SSH 主机连接', 'error');
@@ -126,12 +142,12 @@ function confirmSoftwareBundleDeployment() {
 
 async function startSoftwareBundleDeployment() {
   showSoftwareDetails();
-  const selectedBundle = softwareState.bundles.find(item => item.id === $('#softwareBundleSelect').value);
+  const selectedBundle = selectedSoftwareBundle();
   if (selectedBundle) {
     $('#softwareSelectedTitle').textContent = `部署 ${selectedBundle.name}`;
     $('#softwareSelectedDescription').textContent = '组合部署会逐项预检、安装并执行可用性验收，失败时停止后续步骤。';
   }
-  const bundleId = $('#softwareBundleSelect').value;
+  const bundleId = softwareState.selectedBundleId;
   const operationToken = {};
   softwareState.operationToken = operationToken;
   softwareState.installing = true;
@@ -150,7 +166,7 @@ async function startSoftwareBundleDeployment() {
     const cleanup = () => { finishSoftwareOperation(operationToken, ws); updateSoftwareBundleSelection(); };
     ws.onopen = () => {
       if (!AppState.isAuthenticated || softwareState.ws !== ws || softwareState.operationToken !== operationToken) { cleanup(); ws.close(); return; }
-      ws.send(JSON.stringify({ type: 'init', ...getSSHConfig(), bundleId, version: $('#softwareBundleVersion').value, targetDir: $('#softwareTargetDir').value.trim() || '/opt/server-panel/software' }));
+      ws.send(JSON.stringify({ type: 'init', ...getSSHConfig(), bundleId, version: $('#softwareBundleVersion').value, componentVersions: selectedBundleComponentVersions(), targetDir: $('#softwareTargetDir').value.trim() || '/opt/server-panel/software' }));
     };
     ws.onmessage = event => {
       if (softwareState.ws !== ws || softwareState.operationToken !== operationToken) return;
@@ -180,24 +196,31 @@ async function startSoftwareBundleDeployment() {
 function renderSoftwareCatalog() {
   const keyword = $('#softwareSearch').value.trim().toLowerCase();
   const category = $('#softwareCategory').value;
-  const visible = softwareState.catalog.filter(item => {
-    const text = `${item.name} ${item.id} ${item.description} ${item.category}`.toLowerCase();
+  const products = [
+    ...softwareState.bundles.map(item => ({ ...item, productKind: 'bundle', icon: uiIcon(item.id === 'k3s-single' ? 'cloud' : 'layers') })),
+    ...softwareState.catalog.map(item => ({ ...item, productKind: 'software' })),
+  ];
+  const visible = products.filter(item => {
+    const text = `${item.name} ${item.id} ${item.description} ${item.category} ${item.searchTerms || ''}`.toLowerCase();
     return (!keyword || text.includes(keyword)) && (!category || item.category === category);
   });
   softwareState.totalPages = Math.max(1, Math.ceil(visible.length / softwareState.pageSize));
   softwareState.page = Math.min(softwareState.page, softwareState.totalPages);
   const start = (softwareState.page - 1) * softwareState.pageSize;
   const pageItems = visible.slice(start, start + softwareState.pageSize);
-  $('#softwareCatalog').innerHTML = pageItems.length ? pageItems.map(item => `
-    <button class="software-card${item.id === softwareState.selectedId ? ' selected' : ''}" data-software-id="${escapeHtml(item.id)}" type="button" aria-pressed="${item.id === softwareState.selectedId}">
+  $('#softwareCatalog').innerHTML = pageItems.length ? pageItems.map(item => {
+    const selected = item.productKind === 'bundle' ? item.id === softwareState.selectedBundleId : item.id === softwareState.selectedId;
+    return `
+    <button class="software-card${selected ? ' selected' : ''}" data-product-kind="${item.productKind}" data-software-id="${escapeHtml(item.id)}" type="button" aria-pressed="${selected}">
       <span class="software-icon">${item.icon}</span>
       <span class="software-card-content">
         <span class="software-card-title"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.category)}</small></span>
         <span class="software-card-description">${escapeHtml(item.description)}</span>
-        <span class="software-card-versions">${item.versions.length} 个可选版本 · 推荐 ${escapeHtml(softwareVersionLabel(item.defaultVersion))}${item.officialFallback ? ` · 仓库无包可探测 ${escapeHtml(item.officialFallback.provider)} 官方源` : ''}</span>
+        <span class="software-card-versions">${item.productKind === 'bundle' ? `${item.components.length || 1} 个部署模块 · ${item.versions.length} 套版本配置 · 支持预检与验收` : `${item.versions.length} 个可选版本 · 推荐 ${escapeHtml(softwareVersionLabel(item.defaultVersion))}${item.officialFallback ? ` · 仓库无包可探测 ${escapeHtml(item.officialFallback.provider)} 官方源` : ''}`}</span>
       </span>
-    </button>`).join('') : '<p class="empty-hint">没有匹配的软件</p>';
-  $$('.software-card').forEach(card => card.addEventListener('click', () => selectSoftware(card.dataset.softwareId)));
+    </button>`;
+  }).join('') : '<p class="empty-hint">没有匹配的软件</p>';
+  $$('.software-card').forEach(card => card.addEventListener('click', () => card.dataset.productKind === 'bundle' ? selectSoftwareBundle(card.dataset.softwareId) : selectSoftware(card.dataset.softwareId)));
   renderSoftwarePagination(visible.length);
 }
 
@@ -232,6 +255,10 @@ function selectSoftware(id) {
   const software = softwareState.catalog.find(item => item.id === id);
   if (!software || softwareState.installing) return;
   softwareState.selectedId = id;
+  softwareState.selectedBundleId = '';
+  $('#softwareBundleSelect').value = '';
+  $('#softwareBundleConfig').hidden = true;
+  $('#softwareSingleVersionField').hidden = false;
   $('#softwareSelectedTitle').textContent = `${software.icon} 安装 ${software.name}`;
   $('#softwareSelectedDescription').textContent = software.description;
   $('#softwareVersion').disabled = false;
@@ -241,6 +268,24 @@ function selectSoftware(id) {
   updateSoftwareAvailability();
   renderSoftwareCatalog();
   if (isCurrentSSHConnectionVerified()) refreshSoftwareCompatibility();
+}
+
+function selectSoftwareBundle(id) {
+  const bundle = softwareState.bundles.find(item => item.id === id);
+  if (!bundle || softwareState.installing) return;
+  softwareState.selectedId = '';
+  softwareState.selectedBundleId = id;
+  $('#softwareBundleSelect').value = id;
+  $('#softwareSelectedTitle').textContent = `部署 ${bundle.name}`;
+  $('#softwareSelectedDescription').textContent = bundle.description;
+  $('#softwareBundleConfig').hidden = false;
+  $('#softwareSingleVersionField').hidden = true;
+  $('#softwarePlatform').hidden = true;
+  softwareState.compatibilityId = '';
+  showSoftwareDetails();
+  updateSoftwareBundleSelection();
+  updateSoftwareAvailability();
+  renderSoftwareCatalog();
 }
 
 async function refreshSoftwareCompatibility() {
@@ -392,10 +437,34 @@ function updateSoftwareAvailability() {
   $('#btnSoftwarePreflight').disabled = !ready;
   $('#btnSoftwareInstall').disabled = !installReady;
   $('#btnSoftwareRemove').disabled = !ready;
+  if (softwareState.selectedBundleId) {
+    $('#btnSoftwarePreflight').disabled = true;
+    $('#btnSoftwareInstall').disabled = true;
+    $('#btnSoftwareRemove').disabled = true;
+  }
   const status = $('#softwareConnectionStatus');
   renderSoftwareHostSelector();
   if (status) status.setAttribute('aria-label', verified ? `选择当前服务器，当前为 ${getCurrentSoftwareHostName()}` : '选择当前服务器');
   if (softwareState.bundles.length && $('#softwareBundleSelect')) updateSoftwareBundleSelection();
+}
+
+async function preflightSoftwareBundle() {
+  const bundle = selectedSoftwareBundle();
+  if (!bundle) return;
+  const button = $('#btnSoftwareBundlePreflight');
+  button.disabled = true;
+  setIconButton(button, 'clock', '正在预检…');
+  try {
+    const data = await http.post('/api/software/bundles/preflight', {
+      ...getSSHConfig(), bundleId: bundle.id, version: $('#softwareBundleVersion').value,
+      componentVersions: selectedBundleComponentVersions(), targetDir: $('#softwareTargetDir').value.trim() || '/opt/server-panel/software',
+    });
+    const container = $('#softwareBundlePlan');
+    container.hidden = false;
+    container.innerHTML = `<strong>${escapeHtml(bundle.name)} 预检查通过</strong><span>系统：${escapeHtml(`${data.platform.os} ${data.platform.version} ${data.platform.arch}`)}</span><span>模块：${data.steps.length ? data.steps.map(step => `${escapeHtml(step.softwareId)} ${escapeHtml(step.version)} · ${escapeHtml(step.sourceLabel || step.packageName || '已解析')}`).join('；') : 'K8s 单节点前置条件与官方安装源已验证'}</span>`;
+    showToast(`${bundle.name} 模块预检查通过`, 'success');
+  } catch (error) { showToast(`${bundle.name} 预检查失败：${error.message}`, 'error'); }
+  finally { setIconButton(button, 'search', '模块预检查'); updateSoftwareAvailability(); }
 }
 
 function renderSoftwarePlatform(platform, plan) {
@@ -566,12 +635,13 @@ function initSoftwareManager() {
   $('#softwareSearch').addEventListener('input', debounce(() => { softwareState.page = 1; renderSoftwareCatalog(); }, 150));
   $('#softwareCategory').addEventListener('change', () => { softwareState.page = 1; renderSoftwareCatalog(); });
   $('#softwareVersion').addEventListener('change', () => { $('#softwarePlatform').hidden = true; });
+  $('#softwareBundleVersion')?.addEventListener('change', () => { $('#softwareBundlePlan').hidden = true; updateSoftwareBundleSelection(); });
   $('#softwareTargetDir').addEventListener('input', () => { $('#softwarePlatform').hidden = true; });
   $('#btnSoftwarePreflight').addEventListener('click', () => requireSoftwareDetails(preflightSoftwareInstall));
   $('#btnSoftwareInstall').addEventListener('click', () => requireSoftwareDetails(startSoftwareInstall));
   $('#btnSoftwareRemove').addEventListener('click', () => requireSoftwareDetails(confirmSoftwareRemove));
   $('#softwareConnectionStatus').addEventListener('change', event => switchSoftwareHost(event.target.value));
-  $('#softwareBundleSelect')?.addEventListener('change', updateSoftwareBundleSelection);
+  $('#btnSoftwareBundlePreflight')?.addEventListener('click', preflightSoftwareBundle);
   $('#btnSoftwareBundlePlan')?.addEventListener('click', showSoftwareBundlePlan);
   $('#btnSoftwareBundleDeploy')?.addEventListener('click', confirmSoftwareBundleDeployment);
   EventBus.on('connection:changed', () => {

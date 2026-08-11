@@ -11,6 +11,8 @@ function getSSHConfig() {
   return {
     host, port, username,
     platform: $('#sshPlatform')?.value || active.platform || 'linux',
+    environment: $('#sshEnvironment')?.value || active.environment || 'physical',
+    monitorBackend: $('#sshMonitorBackend')?.value || active.monitorBackend || 'auto',
     desktopPort: parseInt($('#sshDesktopPort')?.value, 10) || active.desktopPort || 3389,
     password: $('#sshPass').value,
     privateKey,
@@ -46,14 +48,16 @@ function loadSSHConfig() {
     let migrated = false;
     if (cfg.password) { delete cfg.password; migrated = true; }
     if (cfg.privateKey) { delete cfg.privateKey; migrated = true; }
-    if (migrated) localStorage.setItem('ssh_config', JSON.stringify({ host: cfg.host || '', port: cfg.port || 22, desktopPort: cfg.desktopPort || 3389, username: cfg.username || '', platform: cfg.platform || 'linux', encryptedPassword: '', encryptedPrivateKey: '' }));
+    if (migrated) localStorage.setItem('ssh_config', JSON.stringify({ host: cfg.host || '', port: cfg.port || 22, desktopPort: cfg.desktopPort || 3389, username: cfg.username || '', platform: cfg.platform || 'linux', environment: cfg.environment || 'physical', monitorBackend: cfg.monitorBackend || 'auto', encryptedPassword: '', encryptedPrivateKey: '' }));
     if (cfg.host) $('#sshHost').value = cfg.host;
     if (cfg.port) $('#sshPort').value = cfg.port;
     if (cfg.username) $('#sshUser').value = cfg.username;
     if (cfg.platform) $('#sshPlatform').value = cfg.platform;
+    if (cfg.environment) $('#sshEnvironment').value = cfg.environment;
+    if (cfg.monitorBackend) $('#sshMonitorBackend').value = cfg.monitorBackend;
     if (cfg.desktopPort) $('#sshDesktopPort').value = cfg.desktopPort;
     if (cfg.name) $('#sshHostName').value = cfg.name;
-    AppState.sshConfig = { host: cfg.host || '', port: cfg.port || 22, desktopPort: cfg.desktopPort || 3389, username: cfg.username || '', platform: cfg.platform || 'linux', password: '', privateKey: '' };
+    AppState.sshConfig = { host: cfg.host || '', port: cfg.port || 22, desktopPort: cfg.desktopPort || 3389, username: cfg.username || '', platform: cfg.platform || 'linux', environment: cfg.environment || 'physical', monitorBackend: cfg.monitorBackend || 'auto', password: '', privateKey: '' };
     updatePlatformFields();
   } catch (e) {
     console.warn('读取SSH配置失败', e);
@@ -82,6 +86,7 @@ async function testConnection() {
       AppState.connected = true;
       AppState.sshConfig = cfg;
       AppState.connectionTicket = data.connectionTicket || '';
+      AppState.connectionTicketExpiresAt = Number(data.connectionTicketExpiresAt) || 0;
       const savedHost = HostStore.list().find(item => item.host === cfg.host && item.port === cfg.port && item.username === cfg.username);
       AppState.activeHostId = savedHost?.id || '';
       if (savedHost) { HostStore.markConnected(savedHost.id); renderHostList(); }
@@ -95,6 +100,7 @@ async function testConnection() {
       resultEl.textContent = '❌ ' + data.message;
       AppState.connected = false;
       AppState.connectionTicket = '';
+      AppState.connectionTicketExpiresAt = 0;
       updateConnIndicator(false);
       EventBus.emit('connection:changed', false);
       updateUploadAvailability();
@@ -105,6 +111,7 @@ async function testConnection() {
     resultEl.textContent = '❌ 请求失败: ' + err.message;
     AppState.connected = false;
     AppState.connectionTicket = '';
+    AppState.connectionTicketExpiresAt = 0;
     updateConnIndicator(false);
     EventBus.emit('connection:changed', false);
     updateUploadAvailability();
@@ -126,13 +133,14 @@ function updateConnIndicator(connected) {
 function isCurrentSSHConnectionVerified() {
   if (!AppState.connected) return false;
   const current = getSSHConfig();
-  return ['host', 'port', 'desktopPort', 'username', 'platform', 'password', 'privateKey'].every(key => current[key] === (AppState.sshConfig[key] || (key === 'platform' ? 'linux' : key === 'desktopPort' ? 3389 : '')));
+  return ['host', 'port', 'desktopPort', 'username', 'platform', 'environment', 'monitorBackend', 'password', 'privateKey'].every(key => current[key] === (AppState.sshConfig[key] || (key === 'platform' ? 'linux' : key === 'environment' ? 'physical' : key === 'monitorBackend' ? 'auto' : key === 'desktopPort' ? 3389 : '')));
 }
 
 function invalidateSSHConnection() {
   if (!AppState.connected || isCurrentSSHConnectionVerified()) return;
   AppState.connected = false;
   AppState.connectionTicket = '';
+  AppState.connectionTicketExpiresAt = 0;
   updateConnIndicator(false);
   EventBus.emit('connection:changed', false);
   updateUploadAvailability();

@@ -57,10 +57,13 @@ function openSessionTerminal(session) {
 
 function startSessionHeartbeat(session) { if (session.heartbeat) clearInterval(session.heartbeat); session.lastPong = Date.now(); session.heartbeat = setInterval(() => { if (!session.ws || session.ws.readyState !== WebSocket.OPEN) return; if (Date.now() - session.lastPong > HEARTBEAT_TIMEOUT) { session.term.writeln('\r\n\x1b[31m⚠ 连接超时\x1b[0m\r\n'); session.ws.close(); return; } session.ws.send(JSON.stringify({ type: 'ping' })); }, HEARTBEAT_INTERVAL); }
 function scheduleSessionReconnect(session) { if (session.manual || session.reconnectTimer || session.reconnectAttempts >= 5) { if (!session.manual && session.reconnectAttempts >= 5) showToast('会话自动重连失败，请手动新建连接', 'error'); return; } session.reconnectAttempts += 1; const delay = Math.min(1000 * 2 ** (session.reconnectAttempts - 1), 30000); session.term.writeln(`\r\n\x1b[33m⏳ 正在重连 (${session.reconnectAttempts}/5)...\x1b[0m\r\n`); session.reconnectTimer = setTimeout(() => { session.reconnectTimer = null; connectSession(session); }, delay); }
-function connectShell(cfg = AppState.sshConfig) {
+async function connectShell(cfg = AppState.sshConfig) {
   if (!cfg.host || !cfg.username) return showToast('请先在「连接」页面配置并测试服务器', 'error');
   if (String(cfg.platform || 'linux').toLowerCase() === 'windows') return showToast('Windows WebShell 需要单独启用并验证 OpenSSH 管理通道；当前连接验证的是 RDP。', 'error');
-  if (!AppState.connectionTicket) return showToast('SSH 连接票据不存在，请重新测试主机连接', 'error');
+  if (!isConnectionTicketFresh()) {
+    if (!AppState.activeHostId) return showToast('SSH 连接票据已失效，请重新测试主机连接', 'error');
+    try { cfg = await ensureSavedHostConnection(AppState.activeHostId); } catch (error) { return showToast(error.message, 'error'); }
+  }
   const baseCfg = cfg === AppState.sshConfig ? { ...cfg, name: $('#sshHostName')?.value.trim() || '' } : { ...cfg };
   const sessionCfg = { ...baseCfg, connectionTicket: AppState.connectionTicket };
   try { const session = TerminalTabs.create(sessionCfg); openSessionTerminal(session); session.term.writeln(`\x1b[33m⏳ 正在连接 ${sessionCfg.username}@${sessionCfg.host}:${sessionCfg.port}...\x1b[0m\r\n`); connectSession(session); updateTerminalButtons(); } catch (error) { showToast(error.message, 'error'); }
@@ -91,6 +94,15 @@ function initTerminalActions() {
 // The multi-session lifecycle is centralized here so all terminal actions share the same status model.
 async function connectSession(session) {
   session.status = session.reconnectAttempts ? 'reconnecting' : 'connecting'; session.failed = false; updateTerminalButtons();
+  if (!isConnectionTicketFresh()) {
+    if (!AppState.activeHostId) { session.status = 'error'; session.failed = true; session.manual = true; showToast('SSH 连接票据已失效，请重新测试主机连接', 'error'); updateTerminalButtons(); return; }
+    try {
+      const refreshed = await ensureSavedHostConnection(AppState.activeHostId);
+      if (refreshed.host !== session.cfg.host || refreshed.username !== session.cfg.username) throw new Error('当前已验证主机与终端会话不一致');
+      session.cfg.connectionTicket = AppState.connectionTicket;
+    } catch (error) { session.status = 'error'; session.failed = true; session.manual = true; showToast(error.message, 'error'); updateTerminalButtons(); return; }
+  }
+  if (AppState.sshConfig.host === session.cfg.host && AppState.sshConfig.username === session.cfg.username) session.cfg.connectionTicket = AppState.connectionTicket;
   let ticket;
   try { ticket = (await http.post('/api/ws-ticket', {})).ticket; } catch (error) { session.status = 'error'; session.failed = true; session.manual = true; showToast(error.message, 'error'); TerminalTabs.close(session.id); return; }
   if (!AppState.isAuthenticated || session.manual || !TerminalTabs.sessions.includes(session)) return;

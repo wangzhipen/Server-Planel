@@ -4,6 +4,7 @@ const { buildBundlePlan } = require('./bundles');
 const { getSoftware } = require('./catalog');
 const { preflightSoftware } = require('./preflight');
 const { runSshCommand } = require('./ssh');
+const { PLATFORM_PROBE_COMMAND, parsePlatformProbe } = require('./installer');
 
 function shellQuote(value) { return `'${String(value).replace(/'/g, `'"'"'`)}'`; }
 
@@ -55,6 +56,7 @@ command -v systemctl >/dev/null 2>&1 || { printf '%s\n' 'K3s 单节点部署需�
 CPU_COUNT=$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf 0)
 MEM_KB=$(awk '/MemTotal/ {print $2; exit}' /proc/meminfo 2>/dev/null || printf 0)
 if [ "$CPU_COUNT" -lt 2 ] || [ "$MEM_KB" -lt 1900000 ]; then printf '%s\n' 'K3s 单节点至少需要 2 CPU 和 2GB 内存' >&2; exit 23; fi
+if [ -r /proc/swaps ] && [ "$(awk 'END {print NR}' /proc/swaps)" -gt 1 ]; then printf '%s\n' 'K3s 部署前必须禁用 swap' >&2; exit 24; fi
 install -d -m 0755 "$WORKSPACE"
 printf '%s\n' '[2/5] 下载固定版本的 K3s 官方安装器'
 if command -v curl >/dev/null 2>&1; then curl --fail --silent --show-error --location --retry 2 --connect-timeout 8 --max-time 120 ${shellQuote(installerUrl)} -o "$INSTALLER";
@@ -85,6 +87,42 @@ printf '%s\n' '[5/5] 记录安装与验收结果'
 } > "$WORKSPACE/install-info.txt"
 printf '%s\n' 'INSTALL_SUCCESS'
 `;
+}
+
+function buildK3sPreflightScript(bundlePlan) {
+  const installerUrl = `https://raw.githubusercontent.com/k3s-io/k3s/${encodeURIComponent(bundlePlan.version)}/install.sh`;
+  return `set -eu
+[ "$(id -u)" -eq 0 ] || { printf '%s\n' 'K3s 部署需要 root 权限' >&2; exit 21; }
+command -v systemctl >/dev/null 2>&1 || { printf '%s\n' 'K3s 单节点部署需要 systemd' >&2; exit 22; }
+[ "$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf 0)" -ge 2 ] || { printf '%s\n' 'K3s 单节点至少需要 2 CPU' >&2; exit 23; }
+[ "$(awk '/MemTotal/ {print $2; exit}' /proc/meminfo 2>/dev/null || printf 0)" -ge 1900000 ] || { printf '%s\n' 'K3s 单节点至少需要 2GB 内存' >&2; exit 23; }
+[ ! -r /proc/swaps ] || [ "$(awk 'END {print NR}' /proc/swaps)" -le 1 ] || { printf '%s\n' 'K3s 部署前必须禁用 swap' >&2; exit 24; }
+if command -v curl >/dev/null 2>&1; then curl --fail --silent --location --range 0-0 --connect-timeout 8 --max-time 20 ${shellQuote(installerUrl)} >/dev/null;
+elif command -v wget >/dev/null 2>&1; then wget --quiet --spider --timeout=20 ${shellQuote(installerUrl)};
+else printf '%s\n' '缺少 curl 或 wget' >&2; exit 44; fi
+printf '%s\n' 'K3S_PREFLIGHT_OK'
+`;
+}
+
+async function preflightSoftwareBundle(input, hooks = {}) {
+  const bundlePlan = buildBundlePlan(input);
+  const runCommand = hooks.runCommand || runSshCommand;
+  const preflight = hooks.preflight || preflightSoftware;
+  if (bundlePlan.bundleId === 'k3s-single') {
+    const platformProbe = await runCommand(input, PLATFORM_PROBE_COMMAND, { timeoutMs: 20000, maxCaptureBytes: 64 * 1024, signal: hooks.signal });
+    if (platformProbe.code !== 0) throw new Error(platformProbe.stderr.trim() || '目标系统识别失败');
+    const result = await runCommand(input, buildK3sPreflightScript(bundlePlan), { timeoutMs: 30000, maxCaptureBytes: 64 * 1024, signal: hooks.signal });
+    if (result.code !== 0) throw new Error(result.stderr.trim() || 'K8s 单节点前置条件检查失败');
+    return { bundlePlan, platform: parsePlatformProbe(platformProbe.stdout), steps: [] };
+  }
+  const steps = [];
+  let platform = null;
+  for (const step of bundlePlan.steps) {
+    const resolved = await preflight({ ...input, softwareId: step.softwareId, version: step.version, targetDir: bundlePlan.targetDir }, { signal: hooks.signal });
+    platform ||= resolved.platform;
+    steps.push({ softwareId: step.softwareId, version: step.version, packageName: resolved.plan.packageName, sourceLabel: resolved.plan.sourceLabel || resolved.plan.fallbackReason || '发行版仓库' });
+  }
+  return { bundlePlan, platform, steps };
 }
 
 async function installSoftwareBundle(input, hooks = {}) {
@@ -150,4 +188,4 @@ async function installSoftwareBundle(input, hooks = {}) {
   return { bundlePlan, completed };
 }
 
-module.exports = { installSoftwareBundle, buildK3sSingleNodeScript, buildBundleHealthScript };
+module.exports = { installSoftwareBundle, preflightSoftwareBundle, buildK3sSingleNodeScript, buildK3sPreflightScript, buildBundleHealthScript };
