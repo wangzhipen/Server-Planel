@@ -12,7 +12,7 @@ function loadClientSettings() {
     localStorage: { getItem: key => localValues.get(key) || null, setItem: (key, value) => localValues.set(key, String(value)), removeItem: key => localValues.delete(key) },
   };
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'js', 'ai-assistant-v2.js'), 'utf8');
-  vm.runInNewContext(`${source}\nglobalThis.__test = { aiV2GetApiKey, aiV2SetApiKey, aiV2ValidateBaseUrl, aiV2PersistProviderProfile, aiV2Profile };`, context);
+  vm.runInNewContext(`${source}\nglobalThis.__test = { aiV2GetApiKey, aiV2SetApiKey, aiV2ValidateBaseUrl, aiV2PersistProviderProfile, aiV2Profile, aiV2ReplyPlaceholder };`, context);
   return context.__test;
 }
 
@@ -33,4 +33,11 @@ test('AI provider profiles retain the selected built-in model independently', ()
   client.aiV2PersistProviderProfile({ provider: 'glm', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-5', reasoning: true });
   assert.equal(JSON.stringify(client.aiV2Profile({ id: 'deepseek' })), JSON.stringify({ baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', reasoning: false }));
   assert.equal(JSON.stringify(client.aiV2Profile({ id: 'glm' })), JSON.stringify({ baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-5', reasoning: true }));
+});
+
+test('AI stream status stops showing connection text after the first connection', () => {
+  const client = loadClientSettings();
+  assert.equal(client.aiV2ReplyPlaceholder({ streaming: true, phase: 'connecting' }), '正在建立首次模型连接…');
+  assert.equal(client.aiV2ReplyPlaceholder({ streaming: true, phase: 'streaming' }), '正在生成回复…');
+  assert.equal(client.aiV2ReplyPlaceholder({ streaming: true, phase: 'thinking' }), '正在分析问题…');
 });

@@ -127,8 +127,14 @@ function aiV2ReadImage(file) {
   if (file.size > APP_CONFIG.ai.maxImageSize) return showToast('图片不能超过 3MB', 'error');
   const reader = new FileReader(); reader.onload = () => { AppState.aiImage = { name: file.name, dataUrl: reader.result }; $('#aiImagePreview').src = reader.result; $('#aiImageName').textContent = file.name; $('#aiAttachment').hidden = false; }; reader.onerror = () => showToast('图片读取失败', 'error'); reader.readAsDataURL(file);
 }
+function aiV2ReplyPlaceholder(message) {
+  if (!message.streaming) return '';
+  if (message.phase === 'connecting') return '正在建立首次模型连接…';
+  if (message.phase === 'thinking') return '正在分析问题…';
+  return '正在生成回复…';
+}
 function aiV2RenderMessages() {
-  $('#aiMessages').innerHTML = AppState.aiMessages.map(message => `<article class="ai-message ${message.role} ${message.streaming ? 'streaming' : ''}">${message.thinking ? `<div class="ai-thinking-card"><span class="ai-thinking-icon">◌</span><div><strong>${message.streaming ? '深度思考中' : '思考过程已完成'}</strong><small>来源：reasoningContent · 仅显示状态</small></div><b>›</b></div>` : ''}<div class="ai-message-meta">${message.role === 'assistant' ? '✦ AI 助手' : '我'}${message.reasoning ? '<span class="ai-thinking-state">◌ 深度思考中</span>' : ''}</div><div class="ai-message-content">${message.imageName ? `<span class="ai-image-note">🖼 ${escapeHtml(message.imageName)}</span>` : ''}${escapeHtml(message.content || (message.streaming ? '正在连接模型...' : '')).replace(/\n/g, '<br>')}</div></article>`).join('');
+  $('#aiMessages').innerHTML = AppState.aiMessages.map(message => `<article class="ai-message ${message.role} ${message.streaming ? 'streaming' : ''}">${message.thinking ? `<div class="ai-thinking-card"><span class="ai-thinking-icon">✦</span><div><strong>${message.streaming ? '深度思考中' : '思考过程已完成'}</strong><small>模型正在整理结论与可执行建议</small></div><b>›</b></div>` : ''}<div class="ai-message-meta">${message.role === 'assistant' ? '✦ AI 助手' : '我'}${message.reasoning ? '<span class="ai-thinking-state">✦ 深度思考中</span>' : ''}</div><div class="ai-message-content">${message.imageName ? `<span class="ai-image-note">▧ ${escapeHtml(message.imageName)}</span>` : ''}${escapeHtml(message.content || aiV2ReplyPlaceholder(message)).replace(/\n/g, '<br>')}</div></article>`).join('');
   const box = $('#aiMessages'); box.scrollTop = box.scrollHeight;
 }
 function aiV2Open(open) { $('#aiAssistant').classList.toggle('open', open); $('#aiLauncher').classList.toggle('active', open); if (open) { aiV2RenderMessages(); $('#aiInput').focus(); } }
@@ -149,12 +155,13 @@ function aiV2ProcessStreamRecord(record, onDelta, onThinking) {
     if (part.content) onDelta(part.content);
   } catch { /* Upstream keepalive and incomplete records do not contain user-visible output. */ }
 }
-async function aiV2Stream(payload, onDelta, onThinking) {
+async function aiV2Stream(payload, onDelta, onThinking, onConnected = () => {}) {
   const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 70000);
   try {
     const response = await fetch(getApiUrl('/api/ai/chat'), { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AppState.token}` }, body: JSON.stringify({ ...payload, stream: true }), signal: controller.signal });
     if (response.status === 401) { clearAuthState(); throw new Error('登录已失效，请重新登录'); }
     if (!response.ok || !response.body) { const body = await response.json().catch(() => ({})); throw new Error(body.message || `请求失败 (${response.status})`); }
+    onConnected();
     const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = '';
     const consume = force => {
       const records = buffer.split(/\r?\n\r?\n/);
@@ -252,17 +259,18 @@ async function aiV2Send() {
   const input = $('#aiInput'); const content = input.value.trim(); const settings = AppState.aiSettings || aiV2Settings(); const image = AppState.aiImage;
   if (!content && !image) return; if (!settings.apiKey) { showToast('请先在设置中填写 AI API Key', 'info'); switchTab('settings'); return; }
   if (image && !aiV2Provider(settings.provider).vision) { showToast('当前服务商预设不支持图片识别', 'error'); return; }
-  AppState.aiMessages.push({ role: 'user', content: content || '请识别这张图片。', imageName: image?.name || '' }); AppState.aiMessages.push({ role: 'assistant', content: '', streaming: true, reasoning: false }); input.value = ''; aiV2ClearImage(); aiV2RenderMessages();
-  const reply = AppState.aiMessages[AppState.aiMessages.length - 1]; const send = $('#btnSendAi'); send.disabled = true; send.textContent = '✦ 生成中';
-  try { await aiV2Stream({ ...settings, messages: AppState.aiMessages.filter(item => item.role === 'user' || !item.streaming), image: image?.dataUrl || '', context: buildAiContext() }, delta => { reply.content += delta; aiV2RenderMessages(); }, () => { reply.reasoning = true; reply.thinking = true; aiV2RenderMessages(); }); if (!reply.content) reply.content = '模型没有返回可显示内容。'; }
+  AppState.aiMessages.push({ role: 'user', content: content || '请识别这张图片。', imageName: image?.name || '' }); AppState.aiMessages.push({ role: 'assistant', content: '', streaming: true, reasoning: false, phase: AppState.aiUpstreamReady ? 'streaming' : 'connecting' }); input.value = ''; aiV2ClearImage(); aiV2RenderMessages();
+  const reply = AppState.aiMessages[AppState.aiMessages.length - 1]; const send = $('#btnSendAi'); send.disabled = true; send.classList.add('is-busy'); send.innerHTML = '<span class="ai-action-icon">◌</span><span>生成</span>';
+  try { await aiV2Stream({ ...settings, messages: AppState.aiMessages.filter(item => item.role === 'user' || !item.streaming), image: image?.dataUrl || '', context: buildAiContext() }, delta => { reply.phase = 'streaming'; reply.content += delta; aiV2RenderMessages(); }, () => { reply.phase = 'thinking'; reply.reasoning = true; reply.thinking = true; aiV2RenderMessages(); }, () => { AppState.aiUpstreamReady = true; reply.phase = 'streaming'; aiV2RenderMessages(); }); if (!reply.content) reply.content = '模型没有返回可显示内容。'; }
   catch (error) { reply.content = `请求失败：${error.message}`; }
-  finally { reply.streaming = false; reply.reasoning = false; send.disabled = false; send.textContent = '➤ 发送'; aiV2RenderMessages(); input.focus(); }
+  finally { reply.streaming = false; reply.reasoning = false; send.disabled = false; send.classList.remove('is-busy'); send.innerHTML = '<span class="ai-action-icon">➤</span><span>发送</span>'; aiV2RenderMessages(); input.focus(); }
 }
 function initAiAssistantV2() {
   aiV2MountCustomProviderForm();
-  AppState.aiSettings = aiV2Settings(); AppState.aiMessages = [{ role: 'assistant', content: '你好，我会结合当前面板状态协助你处理连接、终端、文件、监控和日志。' }];
+  AppState.aiUpstreamReady = false; AppState.aiSettings = aiV2Settings(); AppState.aiMessages = [{ role: 'assistant', content: '你好，我会结合当前面板状态协助你处理连接、终端、文件、监控和日志。' }];
   aiV2RenderProviderOptions(AppState.aiSettings.provider); aiV2RenderCustomProviders();
   aiV2RenderPresets(AppState.aiSettings.provider, AppState.aiSettings.model); $('#settingAiBaseUrl').value = AppState.aiSettings.baseUrl; $('#settingAiModel').value = AppState.aiSettings.model; $('#settingAiApiKey').value = AppState.aiSettings.apiKey; $('#settingAiReasoning').checked = AppState.aiSettings.reasoning; aiV2RenderQuickModels();
+  const reasoningButton = $('#btnAiReasoning'); reasoningButton.querySelector('.ai-action-icon').textContent = '✦'; reasoningButton.querySelector('span:last-child').textContent = '思考'; $('#btnClearAi .ai-action-icon').textContent = '↺'; $('#aiImageInput').closest('label').querySelector('.ai-action-icon').textContent = '▧';
   $('#settingAiProvider').addEventListener('change', event => aiV2ApplyProvider(event.target.value)); $('#settingAiModelPreset').addEventListener('change', event => { $('#settingAiModel').value = event.target.value; }); $('#aiQuickModel').addEventListener('change', event => aiV2SelectQuickModel(event.target.value)); $('#btnTestAiConnection').addEventListener('click', testAiConnection); $('#btnAddAiCustomProvider').addEventListener('click', aiV2AddCustomProvider); $('#btnTestAiCustomProvider').addEventListener('click', testAiCustomProvider); $('#aiCustomProviderList').addEventListener('click', event => { const button = event.target.closest('[data-test-custom-provider]'); if (button) testAiSavedCustomProvider(button.dataset.testCustomProvider, button.dataset.testCustomModel, button); });
   $('#aiLauncher').addEventListener('click', () => aiV2Open(!$('#aiAssistant').classList.contains('open'))); $('#btnCloseAi').addEventListener('click', () => aiV2Open(false)); $('#btnSendAi').addEventListener('click', aiV2Send);
   $('#btnAiReasoning').addEventListener('click', () => { AppState.aiSettings.reasoning = !AppState.aiSettings.reasoning; $('#settingAiReasoning').checked = AppState.aiSettings.reasoning; aiV2UpdateProviderStatus(); }); $('#settingAiReasoning').addEventListener('change', event => { AppState.aiSettings.reasoning = event.target.checked; aiV2UpdateProviderStatus(); });
