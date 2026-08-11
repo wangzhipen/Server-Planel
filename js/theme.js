@@ -36,7 +36,5 @@ function toggleTheme() {
 
 function updateThemeIcon(theme) {
   const btn = $('#themeToggle');
-  if (!btn) return;
-  btn.innerHTML = `<i data-lucide="${theme === 'dark' ? 'sun' : 'moon'}" aria-hidden="true"></i>`;
-  renderIcons(btn);
+  if (btn) btn.textContent = theme === 'dark' ? '☀️' : '🌙';
 }

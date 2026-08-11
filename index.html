@@ -7,7 +7,6 @@
   <link rel="stylesheet" href="css/styles.css">
   <!-- xterm.js -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css" integrity="sha384-LJcOxlx9IMbNXDqJ2axpfEQKkAYbFjJfhXexLfiRJhjDU81mzgkiQq8rkV0j6dVh" crossorigin="anonymous">
-  <script src="https://cdn.jsdelivr.net/npm/lucide@0.468.0/dist/umd/lucide.min.js" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.js" integrity="sha384-/nfmYPUzWMS6v2atn8hbljz7NE0EI1iGx34lJaNzyVjWGDzMv+ciUZUeJpKA3Glc" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.js" integrity="sha384-AQLWHRKAgdTxkolJcLOELg4E9rE89CPE2xMy3tIRFn08NcGKPTsELdvKomqji+DL" crossorigin="anonymous"></script>
 </head>
@@ -15,31 +14,31 @@
   <div class="app">
     <!-- ===== 顶栏 ===== -->
     <header class="topbar">
-      <h1><i data-lucide="server" aria-hidden="true"></i>服务器管理面板</h1>
+      <h1>🖥️ 服务器管理面板</h1>
       <div class="topbar-right">
         <span class="conn-indicator" id="connIndicator">
           <span class="dot"></span> 未连接
         </span>
-        <button class="theme-toggle" id="themeToggle" title="切换主题" aria-label="切换主题"><i data-lucide="moon" aria-hidden="true"></i></button>
+        <button class="theme-toggle" id="themeToggle">🌙</button>
       </div>
     </header>
 
     <!-- ===== Tab 导航 ===== -->
     <nav class="tabs">
-      <button class="tab active" data-tab="connect"><i data-lucide="plug-zap" aria-hidden="true"></i><span>连接</span></button>
-      <button class="tab" data-tab="upload"><i data-lucide="upload" aria-hidden="true"></i><span>上传</span></button>
-      <button class="tab" data-tab="terminal"><i data-lucide="square-terminal" aria-hidden="true"></i><span>终端</span></button>
-      <button class="tab" data-tab="software"><i data-lucide="package" aria-hidden="true"></i><span>软件下载</span></button>
-      <button class="tab" data-tab="files"><i data-lucide="folder-open" aria-hidden="true"></i><span>文件</span></button>
-      <button class="tab" data-tab="monitor"><i data-lucide="chart-no-axes-combined" aria-hidden="true"></i><span>监控</span></button>
-      <button class="tab" data-tab="logs"><i data-lucide="scroll-text" aria-hidden="true"></i><span>日志</span></button>
-      <button class="tab" data-tab="settings"><i data-lucide="settings-2" aria-hidden="true"></i><span>设置</span></button>
+      <button class="tab active" data-tab="connect">🔌 连接</button>
+      <button class="tab" data-tab="upload">📤 上传</button>
+      <button class="tab" data-tab="terminal">💻 终端</button>
+      <button class="tab" data-tab="software">📦 软件下载</button>
+      <button class="tab" data-tab="files">📁 文件</button>
+      <button class="tab" data-tab="monitor">📊 监控</button>
+      <button class="tab" data-tab="logs">📜 日志</button>
+      <button class="tab" data-tab="settings">⚙️ 设置</button>
     </nav>
 
     <!-- ===== TAB 1: 连接 ===== -->
     <section class="panel active" id="panel-connect">
       <div class="card">
-        <h2><i data-lucide="plug-zap" aria-hidden="true"></i>服务器连接配置</h2>
+        <h2>🔌 服务器连接配置</h2>
         <div class="form-grid">
           <div class="form-field">
             <label>主机地址 *</label>
@@ -67,16 +66,16 @@
           </div>
         </div>
         <div class="conn-actions">
-          <button class="btn btn-primary" id="btnTestConn"><i data-lucide="circle-check" aria-hidden="true"></i>测试连接</button>
-          <button class="btn btn-secondary" id="btnSaveConn"><i data-lucide="save" aria-hidden="true"></i>保存到主机列表</button>
-          <button class="btn btn-secondary" id="btnUnlockSSH"><i data-lucide="lock-keyhole" aria-hidden="true"></i>解锁密码</button>
+          <button class="btn btn-primary" id="btnTestConn">🔍 测试连接</button>
+          <button class="btn btn-secondary" id="btnSaveConn">💾 保存到主机列表</button>
+          <button class="btn btn-secondary" id="btnUnlockSSH">🔐 解锁密码</button>
         </div>
         <p class="connection-note">连接测试用于验证 SSH 主机；“面板服务器”模式保存到本机 uploads，“当前 SSH 主机”模式会通过 SFTP 写入你指定的远程绝对目录。</p>
         <div class="conn-result" id="connResult" style="display:none"></div>
       </div>
       <section class="ops-overview" id="opsOverview" aria-label="当前主机运维概览"></section>
       <div class="card host-list-card">
-        <div class="panel-heading"><div><h2><i data-lucide="servers" aria-hidden="true"></i>主机列表</h2><p class="panel-subtitle">保存测试成功的主机，可独立测试、打开 WebShell 或查看监控</p></div><button class="btn btn-secondary btn-sm" id="btnTestAllHosts"><i data-lucide="activity" aria-hidden="true"></i>全部测试</button></div>
+        <div class="panel-heading"><div><h2>🗂️ 主机列表</h2><p class="panel-subtitle">保存测试成功的主机，可独立测试、打开 WebShell 或查看监控</p></div><button class="btn btn-secondary btn-sm" id="btnTestAllHosts">⚡ 全部测试</button></div>
         <div id="hostList"></div>
       </div>
     </section>
@@ -84,14 +83,14 @@
     <!-- ===== TAB 2: 上传 ===== -->
     <section class="panel" id="panel-upload">
       <div class="card">
-        <h2><i data-lucide="upload" aria-hidden="true"></i>上传文件</h2>
+        <h2>📤 上传文件</h2>
 
         <!-- 上传模式切换 -->
         <div class="upload-mode-row">
           <span class="mode-label">上传目标：</span>
-          <button class="mode-btn active" data-mode="server"><i data-lucide="server" aria-hidden="true"></i>面板服务器</button>
-          <button class="mode-btn" data-mode="remote"><i data-lucide="network" aria-hidden="true"></i>当前 SSH 主机</button>
-          <button class="mode-btn" data-mode="oss"><i data-lucide="cloud" aria-hidden="true"></i>OSS</button>
+          <button class="mode-btn active" data-mode="server">🖥️ 面板服务器</button>
+          <button class="mode-btn" data-mode="remote">🔗 当前 SSH 主机</button>
+          <button class="mode-btn" data-mode="oss">☁️ OSS</button>
         </div>
 
         <!-- 目标目录 -->
@@ -122,7 +121,7 @@
         <!-- 上传按钮 -->
         <div class="upload-actions">
           <button class="btn btn-primary btn-lg" id="btnUpload" disabled>🚀 开始上传</button>
-          <button class="btn btn-secondary" id="btnClearFiles"><i data-lucide="trash-2" aria-hidden="true"></i>清空列表</button>
+          <button class="btn btn-secondary" id="btnClearFiles">🗑️ 清空列表</button>
         </div>
 
         <!-- 进度条 -->
@@ -137,14 +136,14 @@
     <section class="panel" id="panel-terminal">
       <div class="card terminal-card">
         <div class="terminal-header">
-          <div class="terminal-title"><h2><i data-lucide="square-terminal" aria-hidden="true"></i>Web Shell</h2><span class="terminal-status" id="terminalStatus">未连接</span></div>
+          <div class="terminal-title"><h2>💻 Web Shell</h2><span class="terminal-status" id="terminalStatus">未连接</span></div>
           <div class="terminal-actions">
-            <button class="btn btn-sm btn-primary" id="btnConnectShell"><i data-lucide="plus" aria-hidden="true"></i>新建会话</button>
-            <button class="btn btn-sm btn-danger terminal-icon-action" id="btnDisconnectShell" disabled title="断开当前会话" aria-label="断开当前会话"><i data-lucide="power" aria-hidden="true"></i></button>
-            <button class="btn btn-sm btn-secondary terminal-icon-action" id="btnClearTerminal" disabled title="清空当前终端输出" aria-label="清空当前终端输出"><i data-lucide="eraser" aria-hidden="true"></i></button>
-            <button class="btn btn-sm btn-secondary terminal-icon-action" id="btnCopyTerminal" disabled title="复制当前选中的终端内容" aria-label="复制当前选中的终端内容"><i data-lucide="copy" aria-hidden="true"></i></button>
-            <button class="btn btn-sm btn-secondary terminal-icon-action" id="btnReconnectShell" disabled title="重新连接当前会话" aria-label="重新连接当前会话"><i data-lucide="rotate-cw" aria-hidden="true"></i></button>
-            <button class="btn btn-sm btn-secondary terminal-icon-action" id="btnFullscreenTerminal" title="切换终端全屏" aria-label="切换终端全屏"><i data-lucide="maximize-2" aria-hidden="true"></i></button>
+            <button class="btn btn-sm btn-primary" id="btnConnectShell">＋ 新建会话</button>
+            <button class="btn btn-sm btn-danger terminal-icon-action" id="btnDisconnectShell" disabled title="断开当前会话" aria-label="断开当前会话">⏹</button>
+            <button class="btn btn-sm btn-secondary terminal-icon-action" id="btnClearTerminal" disabled title="清空当前终端输出" aria-label="清空当前终端输出">⌫</button>
+            <button class="btn btn-sm btn-secondary terminal-icon-action" id="btnCopyTerminal" disabled title="复制当前选中的终端内容" aria-label="复制当前选中的终端内容">▣</button>
+            <button class="btn btn-sm btn-secondary terminal-icon-action" id="btnReconnectShell" disabled title="重新连接当前会话" aria-label="重新连接当前会话">↻</button>
+            <button class="btn btn-sm btn-secondary terminal-icon-action" id="btnFullscreenTerminal" title="切换终端全屏" aria-label="切换终端全屏">⛶</button>
           </div>
         </div>
         <div class="terminal-context" id="terminalContext">选择一个会话开始使用</div>
@@ -165,7 +164,7 @@
       <div class="card">
         <div class="panel-heading">
           <div>
-            <h2><i data-lucide="package-down" aria-hidden="true"></i>软件下载</h2>
+            <h2>📦 软件下载</h2>
             <p class="panel-subtitle">识别 Linux 环境、解析二进制依赖，并实时输出一键安装过程</p>
           </div>
           <div class="software-top-actions">
@@ -216,7 +215,7 @@
     <!-- ===== TAB 5: 文件管理 ===== -->
     <section class="panel" id="panel-files">
       <div class="card">
-        <div class="panel-heading"><div><h2><i data-lucide="folder-open" aria-hidden="true"></i>已上传文件</h2><p class="panel-subtitle" id="filePath">上传根目录</p></div><button class="btn btn-secondary btn-sm" id="btnRefreshFiles"><i data-lucide="refresh-cw" aria-hidden="true"></i>刷新</button></div>
+        <div class="panel-heading"><div><h2>📁 已上传文件</h2><p class="panel-subtitle" id="filePath">上传根目录</p></div><button class="btn btn-secondary btn-sm" id="btnRefreshFiles">↻ 刷新</button></div>
         <div class="file-toolbar"><input id="fileSearch" type="search" placeholder="搜索当前目录" aria-label="搜索当前目录"><select id="fileSort" aria-label="文件排序"><option value="modified-desc">最近修改</option><option value="name-asc">名称 A-Z</option><option value="size-desc">文件大小</option></select><div id="fileSelectionActions" class="file-selection-actions" hidden><span id="fileSelectionCount">已选 0 项</span><button class="btn btn-secondary btn-sm" id="btnDownloadSelected">⇩ 下载</button><button class="btn btn-danger btn-sm" id="btnDeleteSelected">删除</button></div></div>
         <div class="file-browser" id="fileBrowser">
           <p class="empty-hint">📭 暂无文件</p>
@@ -237,10 +236,10 @@
   <!-- Toast 容器 -->
   <div class="toast-container" id="toastContainer"></div>
   <footer class="app-footer">版本 <span id="panelVersion"></span></footer>
-  <button class="ai-launcher" id="aiLauncher" title="打开 AI 助手"><i data-lucide="bot" aria-hidden="true"></i><span>AI 助手</span></button>
+  <button class="ai-launcher" id="aiLauncher" title="打开 AI 助手">✦<span>AI 助手</span></button>
   <aside class="ai-assistant" id="aiAssistant" aria-label="AI 助手">
-    <header class="ai-workbench-header"><div><strong><span class="ai-brand-mark" aria-hidden="true"><i data-lucide="bot" aria-hidden="true"></i></span>AI 助手</strong><small id="aiProviderStatus">未配置模型</small></div><div class="ai-header-actions"><button class="btn btn-secondary btn-sm ai-icon-action" id="btnAiReasoning" title="开启或关闭深度思考" aria-label="深度思考"><span class="ai-action-icon"><i data-lucide="brain-circuit" aria-hidden="true"></i></span><span>深度思考</span></button><button class="btn btn-secondary btn-sm ai-icon-only" id="btnCloseAi" title="关闭助手" aria-label="关闭助手"><i data-lucide="x" aria-hidden="true"></i></button></div></header>
-    <div class="ai-suggestions" id="aiSuggestions"><button data-ai-prompt="分析当前面板状态，并给出下一步建议。"><i data-lucide="scan-search" aria-hidden="true"></i>状态分析</button><button data-ai-prompt="如何安全检查当前服务器资源使用情况？"><i data-lucide="chart-no-axes-combined" aria-hidden="true"></i>监控建议</button><button data-ai-prompt="解释当前页面能够完成哪些操作。"><i data-lucide="settings-2" aria-hidden="true"></i>功能说明</button></div>
+    <header class="ai-workbench-header"><div><strong><span class="ai-brand-mark" aria-hidden="true">✦</span>AI 助手</strong><small id="aiProviderStatus">未配置模型</small></div><div class="ai-header-actions"><button class="btn btn-secondary btn-sm ai-icon-action" id="btnAiReasoning" title="开启或关闭深度思考" aria-label="深度思考"><span class="ai-action-icon">✦</span><span>深度思考</span></button><button class="btn btn-secondary btn-sm ai-icon-only" id="btnCloseAi" title="关闭助手" aria-label="关闭助手">×</button></div></header>
+    <div class="ai-suggestions" id="aiSuggestions"><button data-ai-prompt="分析当前面板状态，并给出下一步建议。"><span>◇</span>状态分析</button><button data-ai-prompt="如何安全检查当前服务器资源使用情况？"><span>▥</span>监控建议</button><button data-ai-prompt="解释当前页面能够完成哪些操作。"><span>⚙</span>功能说明</button></div>
     <div class="ai-messages" id="aiMessages"></div>
     <div class="ai-composer"><div class="ai-attachment" id="aiAttachment" hidden><img id="aiImagePreview" alt="待识别图片"><span id="aiImageName"></span><button id="btnRemoveAiImage" title="移除图片" aria-label="移除图片">×</button></div><textarea id="aiInput" rows="3" placeholder="输入问题，Enter 发送，Shift+Enter 换行"></textarea><div class="ai-composer-actions"><label class="btn btn-secondary btn-sm ai-model-select" title="选择当前服务商的模型"><span class="ai-action-icon">◈</span><select id="aiQuickModel" aria-label="选择模型"></select></label><label class="btn btn-secondary btn-sm ai-icon-action ai-attach-button" title="上传待识别图片"><input type="file" id="aiImageInput" accept="image/png,image/jpeg,image/webp,image/gif" hidden><span class="ai-action-icon">▣</span><span>图片</span></label><button class="btn btn-secondary btn-sm ai-icon-action" id="btnClearAi" title="清空对话"><span class="ai-action-icon">⌫</span><span>清空</span></button><button class="btn btn-primary btn-sm ai-icon-action" id="btnSendAi"><span class="ai-action-icon">➤</span><span>发送</span></button></div></div>
   </aside>
@@ -249,7 +248,6 @@
   <script src="js/config.js"></script>
   <script src="js/state.js"></script>
   <script src="js/utils.js"></script>
-  <script src="js/icons.js"></script>
   <script src="js/event-bus.js"></script>
   <script src="js/http.js"></script>
   <script src="js/error-handler.js"></script>
