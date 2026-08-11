@@ -14,6 +14,9 @@ async function loginPanel(username, password) {
 
 function clearAuthState() {
   AppState.authGeneration += 1;
+  AppState.token = '';
+  AppState.username = '';
+  AppState.isAuthenticated = false;
   if (typeof TerminalTabs !== 'undefined') TerminalTabs.sessions.slice().forEach(session => TerminalTabs.close(session.id));
   if (typeof softwareState !== 'undefined') {
     if (softwareState.heartbeat) clearInterval(softwareState.heartbeat);
@@ -25,9 +28,6 @@ function clearAuthState() {
   if (typeof stopMonitorPolling === 'function') stopMonitorPolling();
   if (typeof resetMonitorUserState === 'function') resetMonitorUserState();
   if (typeof resetSoftwareUserState === 'function') resetSoftwareUserState();
-  AppState.token = '';
-  AppState.username = '';
-  AppState.isAuthenticated = false;
   AppState.connected = false;
   AppState.connectionTicket = '';
   AppState.stsCache = null;
@@ -35,6 +35,9 @@ function clearAuthState() {
   AppState.activeHostId = '';
   AppState.sshConfig = { host: '', port: 22, username: '', password: '', privateKey: '' };
   AppState.files = [];
+  sessionStorage.removeItem('panel_ai_api_keys');
+  sessionStorage.removeItem('panel_ai_api_key');
+  if (typeof resetAiUserState === 'function') resetAiUserState();
   if (AppState.activeUploads?.forEach) AppState.activeUploads.forEach(request => { try { request.abort?.(); } catch { /* ignore */ } });
   if (AppState.activeUploads?.clear) AppState.activeUploads.clear();
   ['sshHost', 'sshUser', 'sshPass', 'sshPrivateKey', 'sshHostName'].forEach(id => { const field = document.getElementById(id); if (field) field.value = ''; });

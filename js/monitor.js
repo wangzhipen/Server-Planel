@@ -35,7 +35,7 @@ const MonitorState = {
   samples() { const key = this.key(); if (!this.history.has(key)) this.history.set(key, []); return this.history.get(key); },
 };
 
-function resetMonitorUserState() {
+function resetMonitorConnectionState(statusText = '请先测试连接') {
   MonitorState.generation += 1;
   MonitorState.selectedHostId = '';
   MonitorState.config = null;
@@ -45,10 +45,12 @@ function resetMonitorUserState() {
   const grid = $('#monitorGrid');
   if (grid) grid.textContent = '';
   const status = $('#monitorStatus');
-  if (status) status.textContent = '请先登录';
+  if (status) status.textContent = statusText;
   renderMonitorChart([]);
   populateMonitorHosts();
 }
+
+function resetMonitorUserState() { resetMonitorConnectionState('请先登录'); }
 
 function renderMonitorLoading() { $('#monitorGrid').innerHTML = Array.from({ length: 6 }, () => '<div class="monitor-card"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line monitor-skeleton-value"></div></div>').join(''); }
 
@@ -76,7 +78,7 @@ function appendMonitorSample(data) {
     const delta = current - before;
     return delta >= 0 ? delta / intervalSeconds : null;
   };
-  samples.push({
+  const sample = {
     time,
     cpu: numericOrNull(data.cpuPercent),
     memory: numericOrNull(data.memoryPercent),
@@ -85,7 +87,8 @@ function appendMonitorSample(data) {
     networkTxBytes,
     networkRxRate: rate(networkRxBytes, previous?.networkRxBytes),
     networkTxRate: rate(networkTxBytes, previous?.networkTxBytes),
-  });
+  };
+  samples.push(sample);
   if (samples.length > 30) samples.splice(0, samples.length - 30);
   if (previous) ['cpu', 'memory', 'disk'].forEach(key => {
     const trend = document.querySelector(`[data-trend="${key}"]`);
@@ -95,6 +98,7 @@ function appendMonitorSample(data) {
     trend.textContent = delta > 0.1 ? '▲ 上升' : delta < -0.1 ? '▼ 下降' : '— 稳定';
   });
   renderMonitorChart(samples);
+  return sample;
 }
 
 function renderMonitorChart(samples = []) {
@@ -312,7 +316,7 @@ async function loadMonitor() {
     if (!cfg.password && !cfg.privateKey) throw new Error('SSH 凭据未验证，请先测试连接或从主机列表打开');
     const data = await http.post('/api/server-stats', cfg);
     if (generation !== MonitorState.generation || !AppState.isAuthenticated) return;
-    renderMonitorCards(data); appendMonitorSample(data); EventBus.emit('monitor:updated', { data, source: { host: cfg.host, port: Number(cfg.port || 22), username: cfg.username, hostId: MonitorState.selectedHostId } });
+    renderMonitorCards(data); const sample = appendMonitorSample(data); EventBus.emit('monitor:updated', { data, sample, source: { host: cfg.host, port: Number(cfg.port || 22), username: cfg.username, hostId: MonitorState.selectedHostId } });
     $('#monitorStatus').textContent = `更新于 ${new Date(data.sampledAt || Date.now()).toLocaleTimeString()} · ${Math.round(APP_CONFIG.monitor.refreshInterval / 1000)} 秒后自动刷新`;
   } catch (error) { $('#monitorStatus').textContent = '更新失败'; showToast(error.message, 'error'); }
   finally { monitorLoading = false; }
@@ -323,6 +327,6 @@ function initMonitor() {
   $('#btnRefreshMonitor').addEventListener('click', loadMonitor);
   $('#monitorHostSelect').addEventListener('change', async event => { MonitorState.setConfig(event.target.value, null); if (event.target.value) { try { MonitorState.config = await HostStore.config(event.target.value); } catch (error) { showToast(error.message, 'error'); } } loadMonitor(); });
   populateMonitorHosts(); renderMonitorChart();
-  EventBus.on('connection:changed', () => { if (!MonitorState.selectedHostId) { MonitorState.config = AppState.sshConfig; loadMonitor(); } populateMonitorHosts(); });
+  EventBus.on('connection:changed', connected => { if (!connected) { resetMonitorConnectionState(); return; } if (!MonitorState.selectedHostId) MonitorState.config = AppState.sshConfig; populateMonitorHosts(); loadMonitor(); });
   EventBus.on('tab:changed', tab => { stopMonitorPolling(); if (tab === 'monitor') { let seconds = Math.round(APP_CONFIG.monitor.refreshInterval / 1000); loadMonitor(); monitorTimer = setInterval(() => { seconds = Math.round(APP_CONFIG.monitor.refreshInterval / 1000); loadMonitor(); }, APP_CONFIG.monitor.refreshInterval); monitorCountdownTimer = setInterval(() => { if (!monitorLoading && seconds > 0) { seconds--; $('#monitorStatus').textContent = `更新于 ${new Date().toLocaleTimeString()} · ${seconds} 秒后自动刷新`; } }, 1000); } });
 }

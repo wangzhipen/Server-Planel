@@ -42,4 +42,5 @@ const AppState = {
   aiSettings: null,
   aiMessages: [],
   aiImage: null,
+  aiUpstreamReady: false,
 };

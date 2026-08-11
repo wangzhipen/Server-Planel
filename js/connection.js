@@ -80,6 +80,7 @@ async function testConnection() {
       const savedHost = HostStore.list().find(item => item.host === cfg.host && item.port === cfg.port && item.username === cfg.username);
       AppState.activeHostId = savedHost?.id || '';
       if (savedHost) { HostStore.markConnected(savedHost.id); renderHostList(); }
+      if (typeof MonitorState !== 'undefined') MonitorState.setConfig(savedHost?.id || '', cfg);
       EventBus.emit('connection:changed', true);
       updateConnIndicator(true);
       updateUploadAvailability();

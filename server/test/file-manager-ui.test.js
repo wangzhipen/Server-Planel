@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 function loadFileManager() {
   const context = { AppState: { fileListDir: '' }, getFileExt: name => String(name).split('.').pop().toLowerCase(), sanitizeDirPath: value => String(value || '').replace(/^\/+|\/+$/g, '') };
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'js', 'file-manager.js'), 'utf8');
-  vm.runInNewContext(`${source}\nglobalThis.__test = { FileManagerState, fileManagerVisibleFiles, getFileKind, syncFileManagerDirectory };`, context);
+  vm.runInNewContext(`${source}\nglobalThis.__test = { FileManagerState, fileManagerVisibleFiles, getFileKind, syncFileManagerDirectory, filePathForDir };`, context);
   return context.__test;
 }
 
@@ -33,4 +33,10 @@ test('file manager clears selections when the directory changes', () => {
   client.FileManagerState.selected.add('app.log');
   client.syncFileManagerDirectory('archives');
   assert.equal(client.FileManagerState.selected.size, 0);
+});
+
+test('file manager keeps action paths bound to the source directory', () => {
+  const client = loadFileManager();
+  assert.equal(client.filePathForDir('release/v1', { name: 'app.tar.gz' }), 'release/v1/app.tar.gz');
+  assert.equal(client.filePathForDir('', { name: 'app.tar.gz' }), 'app.tar.gz');
 });

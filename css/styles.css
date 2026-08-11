@@ -1,7 +1,7 @@
 /* ==================== 变量 ==================== */
 :root {
-  --primary: #2563eb;
-  --primary-hover: #1d4ed8;
+  --primary: #6366f1;
+  --primary-hover: #4f46e5;
   --bg: #0f172a;
   --bg-card: #1e293b;
   --bg-input: #334155;
@@ -11,7 +11,7 @@
   --success: #22c55e;
   --error: #ef4444;
   --warning: #f59e0b;
-  --radius: 8px;
+  --radius: 12px;
   --shadow: 0 10px 40px rgba(0,0,0,0.3);
   --transition: all 0.25s ease;
 }
@@ -237,6 +237,8 @@ body {
 
 /* ==================== File Browser ==================== */
 .file-browser { min-height: 200px; }
+.ops-status.waiting { border-color: var(--primary); color: var(--primary); }
+.ops-status.waiting b { background: var(--primary); color: var(--bg-card); }
 .ops-overview { margin: 0 0 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); overflow: hidden; }.ops-overview__bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border); }.ops-overview__identity, .ops-overview__actions { display: flex; align-items: center; gap: 9px; min-width: 0; }.ops-overview__identity strong { font: 600 14px ui-monospace, SFMono-Regular, Consolas, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.ops-overview__identity > span:last-child, .ops-overview__time { color: var(--text-secondary); font-size: 12px; white-space: nowrap; }.ops-status { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border: 1px solid var(--border); border-radius: 4px; color: var(--text-secondary); font-size: 11px; font-weight: 600; white-space: nowrap; }.ops-status b { display: inline-grid; width: 12px; height: 12px; place-items: center; border-radius: 50%; font-size: 9px; }.ops-status.healthy { border-color: var(--success); color: var(--success); }.ops-status.healthy b { background: var(--success); color: var(--bg-card); }.ops-status.warning { border-color: var(--warning); color: var(--warning); }.ops-status.warning b { background: var(--warning); color: var(--bg-card); }.ops-status.critical { border-color: var(--error); color: var(--error); }.ops-status.critical b { background: var(--error); color: var(--bg-card); }.ops-overview__metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }.ops-metric { min-width: 0; padding: 12px 16px; border-right: 1px solid var(--border); }.ops-metric:last-child { border-right: 0; }.ops-metric span, .ops-metric small, .ops-metric strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.ops-metric span, .ops-metric small { color: var(--text-secondary); font-size: 11px; }.ops-metric strong { margin: 4px 0; color: var(--text); font-size: 16px; }.ops-metric.warning strong, .ops-metric.warning small { color: var(--warning); }.ops-metric.critical strong, .ops-metric.critical small { color: var(--error); }
 .terminal-icon-action { width: 32px; height: 30px; justify-content: center; padding: 0; font-size: 14px; }.terminal-header { position: sticky; top: 0; z-index: 3; background: var(--bg-card); }.terminal-context { display: flex; align-items: center; min-height: 34px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }.terminal-container { min-height: 360px; height: min(58vh, 620px); }.terminal-tabs { scrollbar-width: thin; }.terminal-tab:focus-visible, .terminal-icon-action:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .terminal-context { gap: 14px; }.terminal-context > span { white-space: nowrap; }.terminal-context b { color: var(--text); font-weight: 600; }.terminal-context-state { margin-left: auto; color: var(--warning); }.terminal-context-state.connected { color: var(--success); }.terminal-context-state.error { color: var(--error); }.terminal-tab-group { display: flex; align-items: stretch; flex: 0 0 auto; border: 1px solid var(--border); border-bottom: 0; border-radius: 6px 6px 0 0; background: var(--bg-input); overflow: hidden; }.terminal-tab-group.active { border-color: var(--primary); background: #1a1b26; }.terminal-tab { border: 0; border-radius: 0; }.terminal-tab small { color: var(--text-secondary); font-size: 10px; }.terminal-tab.active small { color: var(--text); }.terminal-tab-close { width: 27px; border: 0; border-left: 1px solid var(--border); background: transparent; color: var(--error); cursor: pointer; font: 16px/1 inherit; }.terminal-tab-close:hover, .terminal-tab-close:focus-visible { background: color-mix(in srgb, var(--error) 16%, transparent); outline: none; }

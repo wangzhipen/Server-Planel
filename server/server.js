@@ -125,7 +125,7 @@ app.get('/api/health', (req, res) => {
     status: 'ok',
     time: new Date().toISOString(),
     uptime: process.uptime(),
-    version: '2.10.22',
+    version: '2.10.23',
   });
 });
 
@@ -357,7 +357,9 @@ wss.on('connection', (ws, request) => {
           writeAuditEntry(request.socket.remoteAddress, 'WS /terminal', `${targetUser}@${targetHost}:${targetPort}`, 'success');
           sshConn.shell({ term: 'xterm-256color', cols: 120, rows: 30 }, (err, stream) => {
             if (err) {
-              ws.send(JSON.stringify({ type: 'error', message: err.message }));
+              if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'error', message: err.message }));
+              if (sshConn) sshConn.end();
+              if (ws.readyState === 1) ws.close(1011, 'SSH shell failed');
               return;
             }
             sshStream = stream;
@@ -378,6 +380,7 @@ wss.on('connection', (ws, request) => {
             stream.on('close', () => {
               if (ws.readyState === 1) {
                 ws.send(JSON.stringify({ type: 'closed', message: 'Shell 会话结束' }));
+                ws.close(1000, 'SSH shell closed');
               }
               if (sshConn) sshConn.end();
             });

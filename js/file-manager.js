@@ -44,7 +44,8 @@ function fileManagerVisibleFiles(files) {
   });
 }
 
-function filePath(file) { return [AppState.fileListDir, file.name].filter(Boolean).join('/'); }
+function filePathForDir(dir, file) { return [sanitizeDirPath(dir || ''), file.name].filter(Boolean).join('/'); }
+function filePath(file) { return filePathForDir(AppState.fileListDir, file); }
 
 function updateFileSelectionActions(files) {
   const selected = files.filter(file => FileManagerState.selected.has(file.name));
@@ -76,12 +77,29 @@ function renderFileBrowser(files) {
 
 function handleFileAction(action, file) {
   if (!file) return;
+  const sourceDir = AppState.fileListDir;
+  const sourcePath = filePathForDir(sourceDir, file);
   if (action === 'open-dir') return loadFileList(filePath(file));
-  if (action === 'preview') return openPreview(file.name, AppState.fileListDir);
-  if (action === 'download') return downloadFile(filePath(file), file.name);
-  if (action === 'rename') return showModal({ title: '重命名文件', message: `修改“${file.name}”的名称。`, type: 'input', inputValue: file.name, onConfirm: async name => { await http.patch('/api/files/rename', { path: filePath(file), name }); loadFileList(AppState.fileListDir); } });
-  if (action === 'move') return showModal({ title: '移动文件', message: `输入“${file.name}”的目标目录。移动后原路径将失效。`, type: 'input', inputValue: AppState.fileListDir, onConfirm: targetDir => showModal({ title: '确认移动', message: `确认将“${file.name}”移动到“${targetDir || '上传根目录'}”？`, type: 'danger', onConfirm: async () => { await http.patch('/api/files/move', { path: filePath(file), targetDir: sanitizeDirPath(targetDir) }); loadFileList(AppState.fileListDir); } }) });
-  if (action === 'delete') return showModal({ title: '删除文件', message: `即将永久删除“${file.name}”。此操作无法撤销。`, type: 'danger', onConfirm: async () => { await http.delete('/api/files', { path: filePath(file) }); FileManagerState.selected.delete(file.name); showToast('已删除 1 项', 'success'); loadFileList(AppState.fileListDir); } });
+  if (action === 'preview') return openPreview(file.name, sourceDir);
+  if (action === 'download') return downloadFile(sourcePath, file.name);
+  if (action === 'rename') return showModal({ title: '重命名文件', message: `修改“${file.name}”的名称。`, type: 'input', inputValue: file.name, onConfirm: async name => { await http.patch('/api/files/rename', { path: sourcePath, name }); await loadFileList(AppState.fileListDir); } });
+  if (action === 'move') return showModal({ title: '移动文件', message: `输入“${file.name}”的目标目录。移动后原路径将失效。`, type: 'input', inputValue: sourceDir, onConfirm: targetDir => showModal({ title: '确认移动', message: `确认将“${file.name}”移动到“${targetDir || '上传根目录'}”？`, type: 'danger', onConfirm: async () => { await http.patch('/api/files/move', { path: sourcePath, targetDir: sanitizeDirPath(targetDir) }); await loadFileList(AppState.fileListDir); } }) });
+  if (action === 'delete') return showModal({ title: '删除文件', message: `即将永久删除“${file.name}”。此操作无法撤销。`, type: 'danger', onConfirm: async () => { await http.delete('/api/files', { path: sourcePath }); FileManagerState.selected.delete(file.name); showToast('已删除 1 项', 'success'); await loadFileList(AppState.fileListDir); } });
+}
+
+async function runBatchFileOperation(files, operation, successLabel, sourceDir = AppState.fileListDir) {
+  const successes = []; const failures = [];
+  for (const file of files) {
+    try { await operation(file, filePathForDir(sourceDir, file)); successes.push(file); }
+    catch (error) { failures.push({ file, error }); }
+  }
+  FileManagerState.selected = new Set(failures.map(item => item.file.name));
+  await loadFileList(AppState.fileListDir);
+  if (failures.length) {
+    const detail = failures.slice(0, 2).map(item => `${item.file.name}：${item.error?.message || '失败'}`).join('；');
+    showToast(`${successLabel} ${successes.length} 项，失败 ${failures.length} 项${detail ? `（${detail}）` : ''}`, 'error');
+  } else showToast(`${successLabel} ${successes.length} 项`, 'success');
+  return { successes, failures };
 }
 
 function renderFilePath(dir) {
@@ -97,7 +115,8 @@ function initFileManager() {
   $('#fileSearch').addEventListener('input', event => { FileManagerState.search = event.target.value; renderFileBrowser(AppState.fileList); });
   $('#fileSort').addEventListener('change', event => { FileManagerState.sort = event.target.value; renderFileBrowser(AppState.fileList); });
   $('#btnDownloadSelected').addEventListener('click', () => AppState.fileList.filter(file => FileManagerState.selected.has(file.name) && !file.isDir).forEach(file => downloadFile(filePath(file), file.name)));
-  $('#btnDeleteSelected').addEventListener('click', () => { const selected = AppState.fileList.filter(file => FileManagerState.selected.has(file.name)); if (!selected.length) return; showModal({ title: '批量删除文件', message: `即将永久删除 ${selected.length} 项：${selected.slice(0, 3).map(file => file.name).join('、')}${selected.length > 3 ? ' 等' : ''}。此操作无法撤销。`, type: 'danger', onConfirm: async () => { for (const file of selected) await http.delete('/api/files', { path: filePath(file) }); FileManagerState.selected.clear(); showToast(`已删除 ${selected.length} 项`, 'success'); loadFileList(AppState.fileListDir); } }); });
+  $('#btnMoveSelected').addEventListener('click', () => { const selected = AppState.fileList.filter(file => FileManagerState.selected.has(file.name)); if (!selected.length) return; const sourceDir = AppState.fileListDir; showModal({ title: '批量移动文件', message: `输入 ${selected.length} 项的目标目录。`, type: 'input', inputValue: sourceDir, onConfirm: targetDir => { const safeTargetDir = sanitizeDirPath(targetDir); showModal({ title: '确认批量移动', message: `确认将 ${selected.length} 项移动到“${safeTargetDir || '上传根目录'}”？`, type: 'danger', onConfirm: () => runBatchFileOperation(selected, async (file, sourcePath) => http.patch('/api/files/move', { path: sourcePath, targetDir: safeTargetDir }), '已移动', sourceDir) }); } }); });
+  $('#btnDeleteSelected').addEventListener('click', () => { const selected = AppState.fileList.filter(file => FileManagerState.selected.has(file.name)); if (!selected.length) return; const sourceDir = AppState.fileListDir; showModal({ title: '批量删除文件', message: `即将永久删除 ${selected.length} 项：${selected.slice(0, 3).map(file => file.name).join('、')}${selected.length > 3 ? ' 等' : ''}。此操作无法撤销。`, type: 'danger', onConfirm: () => runBatchFileOperation(selected, (file, sourcePath) => http.delete('/api/files', { path: sourcePath }), '已删除', sourceDir) }); });
 }
 
 async function downloadFile(path, filename) {

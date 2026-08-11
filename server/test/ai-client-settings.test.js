@@ -4,15 +4,24 @@ const vm = require('vm');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-function loadClientSettings() {
+function loadClientSettings(initialLocal = {}, fetchImpl = null) {
   const values = new Map(); const localValues = new Map();
+  Object.entries(initialLocal).forEach(([key, value]) => localValues.set(key, String(value)));
   const context = {
     URL,
+    AppState: { authGeneration: 0, isAuthenticated: true, token: 'test-token' },
+    getApiUrl: value => value,
+    fetch: fetchImpl || (() => { throw new Error('fetch not configured'); }),
+    AbortController,
+    TextDecoder,
+    TextEncoder,
+    setTimeout,
+    clearTimeout,
     sessionStorage: { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, String(value)), removeItem: key => values.delete(key) },
     localStorage: { getItem: key => localValues.get(key) || null, setItem: (key, value) => localValues.set(key, String(value)), removeItem: key => localValues.delete(key) },
   };
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'js', 'ai-assistant-v2.js'), 'utf8');
-  vm.runInNewContext(`${source}\nglobalThis.__test = { aiV2GetApiKey, aiV2SetApiKey, aiV2ValidateBaseUrl, aiV2PersistProviderProfile, aiV2Profile, aiV2ReplyPlaceholder, aiV2ModelSupportsVision };`, context);
+  vm.runInNewContext(`${source}\nglobalThis.__test = { aiV2GetApiKey, aiV2SetApiKey, aiV2ValidateBaseUrl, aiV2PersistProviderProfile, aiV2Profile, aiV2ReplyPlaceholder, aiV2ModelSupportsVision, aiV2HasVisibleResponse, aiV2CustomProviders, aiV2Stream };`, context);
   return context.__test;
 }
 
@@ -42,10 +51,43 @@ test('AI stream status stops showing connection text after the first connection'
   assert.equal(client.aiV2ReplyPlaceholder({ streaming: true, phase: 'thinking' }), '正在分析问题…');
 });
 
+test('AI upstream readiness requires visible model content', () => {
+  const client = loadClientSettings();
+  assert.equal(client.aiV2HasVisibleResponse('   '), false);
+  assert.equal(client.aiV2HasVisibleResponse('OK'), true);
+});
+
+test('AI stream marks the upstream ready only after visible content arrives', async () => {
+  const chunks = [new TextEncoder().encode('data: {"choices":[{"delta":{"content":"OK"}}]}\n\n')];
+  const client = loadClientSettings({}, async () => ({ status: 200, ok: true, body: { getReader: () => ({ read: async () => chunks.length ? { value: chunks.shift(), done: false } : { value: undefined, done: true } }) } }));
+  let connected = 0; let received = '';
+  await client.aiV2Stream({}, value => { received += value; }, () => {}, () => { connected += 1; });
+  assert.equal(received, 'OK');
+  assert.equal(connected, 1);
+
+  const emptyClient = loadClientSettings({}, async () => ({ status: 200, ok: true, body: { getReader: () => ({ read: async () => ({ value: undefined, done: true }) }) } }));
+  let emptyConnected = 0;
+  await emptyClient.aiV2Stream({}, () => {}, () => {}, () => { emptyConnected += 1; });
+  assert.equal(emptyConnected, 0);
+});
+
 test('AI vision capability is resolved by model before provider default', () => {
   const client = loadClientSettings();
   const provider = { id: 'deepseek', vision: false, visionModels: ['deepseek-v4-pro'] };
   assert.equal(client.aiV2ModelSupportsVision(provider, 'deepseek-v4-pro'), true);
   assert.equal(client.aiV2ModelSupportsVision(provider, 'deepseek-v4-flash'), false);
   assert.equal(client.aiV2ModelSupportsVision({ vision: true }, 'other-model'), true);
+});
+
+test('custom AI providers keep vision capability per model', () => {
+  const client = loadClientSettings({ panel_ai_custom_providers: JSON.stringify([{ id: 'custom-a', label: 'Gateway', baseUrl: 'https://gateway.example.test/v1', models: ['text', 'vision'], visionModels: ['vision'] }]) });
+  const provider = client.aiV2CustomProviders()[0];
+  assert.equal(client.aiV2ModelSupportsVision(provider, 'text'), false);
+  assert.equal(client.aiV2ModelSupportsVision(provider, 'vision'), true);
+});
+
+test('legacy custom providers keep their existing vision capability', () => {
+  const client = loadClientSettings({ panel_ai_custom_providers: JSON.stringify([{ id: 'legacy', label: 'Legacy', baseUrl: 'https://legacy.example.test/v1', models: ['legacy-vision'], vision: true }]) });
+  const provider = client.aiV2CustomProviders()[0];
+  assert.equal(client.aiV2ModelSupportsVision(provider, 'legacy-vision'), true);
 });

@@ -79,7 +79,7 @@ async function loadSavedHost(id) {
     const cfg = await HostStore.config(id);
     $('#sshHost').value = cfg.host; $('#sshPort').value = cfg.port; $('#sshUser').value = cfg.username; $('#sshPass').value = cfg.password; $('#sshPrivateKey').value = cfg.privateKey || ''; $('#sshHostName').value = cfg.name || '';
     AppState.activeHostId = id; AppState.connected = false; AppState.connectionTicket = ''; AppState.sshConfig = { host: '', port: 22, username: '', password: '', privateKey: '' };
-    updateConnIndicator(false); updateUploadAvailability(); switchTab('connect'); showToast(`已载入 ${cfg.name || cfg.host}，请重新测试连接`, 'info');
+    updateConnIndicator(false); updateUploadAvailability(); EventBus.emit('connection:changed', false); switchTab('connect'); showToast(`已载入 ${cfg.name || cfg.host}，请重新测试连接`, 'info');
   } catch (error) { showToast(error.message, 'error'); }
 }
 
@@ -101,6 +101,7 @@ async function testSavedHost(id, options = {}) {
     $('#sshPass').value = cfg.password || '';
     $('#sshPrivateKey').value = cfg.privateKey || '';
     $('#sshHostName').value = cfg.name || '';
+    if (typeof MonitorState !== 'undefined') MonitorState.setConfig(id, cfg);
     updateConnIndicator(true);
     updateUploadAvailability();
     EventBus.emit('connection:changed', true);
