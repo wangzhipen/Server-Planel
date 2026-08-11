@@ -1,0 +1,41 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { evaluateProductionReadiness, assertProductionConfiguration } = require('../production-readiness');
+
+const secureEnvironment = {
+  NODE_ENV: 'production',
+  PANEL_JWT_SECRET: 'a'.repeat(48),
+  PANEL_AUTH_USER: 'admin',
+  PANEL_AUTH_PASSWORD: 'a-strong-password',
+  PANEL_AUTH_FILE: '/etc/server-panel/auth.json',
+  REQUIRE_SSH_HOST_KEY: 'true',
+  SSH_HOST_KEY_FINGERPRINTS: 'server.example.com:22=SHA256:trusted',
+  PANEL_UPLOAD_DIR: '/var/lib/server-panel/uploads',
+  PANEL_LOG_DIR: '/var/log/server-panel',
+};
+
+test('production readiness reports safe deploy checks without returning secrets', () => {
+  const result = evaluateProductionReadiness({ env: secureEnvironment, tlsEnabled: true, storageWritable: true });
+  assert.equal(result.status, 'ready');
+  assert.equal(result.blockers, 0);
+  assert.equal(result.checks.every(item => ['pass', 'warning', 'fail'].includes(item.status)), true);
+  assert.equal(JSON.stringify(result).includes(secureEnvironment.PANEL_JWT_SECRET), false);
+  assert.equal(JSON.stringify(result).includes(secureEnvironment.PANEL_AUTH_PASSWORD), false);
+});
+
+test('strict production configuration rejects weak transport and host verification', () => {
+  const env = { ...secureEnvironment, PANEL_JWT_SECRET: 'short', REQUIRE_SSH_HOST_KEY: 'false', SSH_HOST_KEY_FINGERPRINTS: '' };
+  const result = evaluateProductionReadiness({ env, tlsEnabled: false, storageWritable: true });
+  assert.equal(result.status, 'blocked');
+  assert.ok(result.blockers >= 3);
+  assert.throws(() => assertProductionConfiguration(result), /生产配置未通过/);
+});
+
+test('trusted reverse proxy TLS is accepted only with an explicit proxy seam', () => {
+  const env = { ...secureEnvironment, TLS_TERMINATED_BY_PROXY: 'true', TRUST_PROXY: 'loopback' };
+  const result = evaluateProductionReadiness({ env, tlsEnabled: false, storageWritable: true });
+  assert.equal(result.checks.find(item => item.id === 'transport').status, 'pass');
+  assert.doesNotThrow(() => assertProductionConfiguration(result));
+});

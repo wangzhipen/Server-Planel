@@ -17,10 +17,11 @@ function opsHostIdentity(config) {
 
 function opsRiskLevel(monitor) {
   const values = [monitor?.cpuPercent, monitor?.memoryPercent, monitor?.diskPercent].map(value => value === null || value === undefined || value === '' ? NaN : Number(value)).filter(Number.isFinite);
-  if (values.some(value => value >= 90)) return { className: 'critical', icon: '!', label: '高风险' };
-  if (values.some(value => value >= 80) || OpsOverviewState.logs.failed > 0) return { className: 'warning', icon: '!', label: '需关注' };
-  if (!values.length) return { className: AppState.connected ? 'waiting' : 'offline', icon: AppState.connected ? '…' : '-', label: AppState.connected ? '等待采样' : '未连接' };
-  return { className: AppState.connected ? 'healthy' : 'offline', icon: AppState.connected ? 'OK' : '-', label: AppState.connected ? '运行正常' : '未连接' };
+  const auditFailureRate = OpsOverviewState.logs.total ? OpsOverviewState.logs.failed / OpsOverviewState.logs.total : 0;
+  if (values.some(value => value >= 90) || auditFailureRate >= .25) return { className: 'critical', iconName: 'alert', label: '高风险' };
+  if (values.some(value => value >= 80) || auditFailureRate >= .05) return { className: 'warning', iconName: 'alert', label: '需关注' };
+  if (!values.length) return { className: AppState.connected ? 'waiting' : 'offline', iconName: AppState.connected ? 'clock' : 'close', label: AppState.connected ? '等待采样' : '未连接' };
+  return { className: AppState.connected ? 'healthy' : 'offline', iconName: AppState.connected ? 'check' : 'close', label: AppState.connected ? '运行正常' : '未连接' };
 }
 
 function opsNetworkText(monitor) {
@@ -31,10 +32,16 @@ function opsNetworkText(monitor) {
   return `${Number.isFinite(rx) ? formatNetworkRate(rx) : '--'} / ${Number.isFinite(tx) ? formatNetworkRate(tx) : '--'}`;
 }
 
-function opsMetric(label, value, unit, state) {
+function opsMetricState(value, refreshedAt) {
+  const numeric = value === null || value === undefined || value === '' ? NaN : Number(value);
+  if (!Number.isFinite(numeric)) return '等待采样';
+  return refreshedAt ? '实时采样' : '已获取指标';
+}
+
+function opsMetric(label, value, unit, refreshedAt) {
   const numeric = value === null || value === undefined || value === '' ? NaN : Number(value);
   const risk = Number.isFinite(numeric) && numeric >= 90 ? ' critical' : Number.isFinite(numeric) && numeric >= 80 ? ' warning' : '';
-  return `<div class="ops-metric${risk}"><span>${label}</span><strong>${Number.isFinite(numeric) ? `${numeric.toFixed(1)}${unit}` : '--'}</strong><small>${risk ? '阈值告警' : state}</small></div>`;
+  return `<div class="ops-metric${risk}"><span>${label}</span><strong>${Number.isFinite(numeric) ? `${numeric.toFixed(1)}${unit}` : '--'}</strong><small>${risk ? '阈值告警' : opsMetricState(value, refreshedAt)}</small></div>`;
 }
 
 function renderOpsOverview() {
@@ -46,11 +53,11 @@ function renderOpsOverview() {
   const risk = opsRiskLevel(monitor);
   const network = opsNetworkText(monitor);
   const identity = config.host ? `${config.username || 'unknown'}@${config.host}:${config.port || 22}` : '请选择并测试一台主机';
-  container.innerHTML = `<div class="ops-overview__bar"><div class="ops-overview__identity"><span class="ops-status ${risk.className}" aria-label="${risk.label}"><b>${risk.icon}</b>${risk.label}</span><strong>${escapeHtml(config.host || '未选择主机')}</strong><span>${escapeHtml(identity)}</span></div><div class="ops-overview__actions"><span class="ops-overview__time">${OpsOverviewState.refreshedAt ? `更新于 ${formatTime(OpsOverviewState.refreshedAt)}` : '等待首次采样'}</span><button class="btn btn-secondary btn-sm" id="btnRefreshOverview" title="刷新当前主机监控与审计摘要">↻ 刷新</button></div></div><div class="ops-overview__metrics">${opsMetric('CPU', monitor?.cpuPercent, '%', '暂无采样')}${opsMetric('内存', monitor?.memoryPercent, '%', '暂无采样')}${opsMetric('磁盘', monitor?.diskPercent, '%', '暂无采样')}<div class="ops-metric"><span>网络</span><strong>${escapeHtml(network)}</strong><small>入站 / 出站</small></div><div class="ops-metric ${OpsOverviewState.logs.failed ? 'warning' : ''}"><span>审计告警</span><strong>${OpsOverviewState.logs.failed}</strong><small>${OpsOverviewState.logs.total ? `最近查询 ${OpsOverviewState.logs.total} 条` : '暂无日志'}</small></div></div>`;
+  container.innerHTML = `<div class="ops-overview__bar"><div class="ops-overview__identity"><span class="ops-status ${risk.className}" aria-label="${risk.label}"><b>${uiIcon(risk.iconName)}</b>${risk.label}</span><strong>${escapeHtml(config.name || config.host || '未选择主机')}</strong><span>${escapeHtml(identity)}</span></div><div class="ops-overview__actions"><span class="ops-overview__time">${OpsOverviewState.refreshedAt ? `更新于 ${formatTime(OpsOverviewState.refreshedAt)}` : '等待首次采样'}</span><button class="btn btn-secondary btn-sm icon-label" id="btnRefreshOverview" title="刷新当前主机监控与审计摘要">${uiIcon('refresh')}<span>刷新</span></button></div></div><div class="ops-overview__metrics">${opsMetric('CPU', monitor?.cpuPercent, '%', OpsOverviewState.refreshedAt)}${opsMetric('内存', monitor?.memoryPercent, '%', OpsOverviewState.refreshedAt)}${opsMetric('磁盘', monitor?.diskPercent, '%', OpsOverviewState.refreshedAt)}<div class="ops-metric"><span>网络</span><strong>${escapeHtml(network)}</strong><small>${network === '等待采样' ? '等待第二个网络采样点' : '入站 / 出站'}</small></div><div class="ops-metric ${OpsOverviewState.logs.failed ? 'warning' : ''}"><span>审计失败</span><strong>${OpsOverviewState.logs.failed}</strong><small>${OpsOverviewState.logs.total ? `最近 ${OpsOverviewState.logs.total} 条记录` : '暂无日志'}</small></div></div>`;
   $('#btnRefreshOverview')?.addEventListener('click', async () => {
-    const button = $('#btnRefreshOverview'); button.disabled = true; button.textContent = '刷新中';
+    const button = $('#btnRefreshOverview'); button.disabled = true; setIconButton(button, 'clock', '刷新中');
     try { if (AppState.connected) await loadMonitor(); await loadLogs({ resetPage: true }); }
-    finally { button.disabled = false; button.textContent = '↻ 刷新'; }
+    finally { button.disabled = false; button.innerHTML = `${uiIcon('refresh')}<span>刷新</span>`; }
   });
 }
 

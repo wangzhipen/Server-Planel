@@ -74,7 +74,7 @@ async function startServerUpload() {
   const generation = AppState.authGeneration;
   const btn = $('#btnUpload');
   btn.disabled = true;
-  btn.textContent = '⏳ 上传中...';
+  setIconButton(btn, 'clock', '上传中...');
 
   const progressEl = $('#uploadProgress');
   const fillEl = $('#progressFill');
@@ -95,7 +95,7 @@ async function startServerUpload() {
       loadFileList(targetDir);
       EventBus.emit('upload:complete');
     } catch (error) { showToast(error.message, 'error'); }
-    finally { AppState.isUploading = false; btn.textContent = '🚀 开始上传'; updateUploadAvailability(); setTimeout(() => { progressEl.style.display = 'none'; }, 2000); }
+    finally { AppState.isUploading = false; setIconButton(btn, 'upload', '开始上传'); updateUploadAvailability(); setTimeout(() => { progressEl.style.display = 'none'; }, 2000); }
     return;
   }
   if (targetDir) formData.append('targetDir', targetDir);
@@ -123,7 +123,7 @@ async function startServerUpload() {
       if (generation !== AppState.authGeneration) return;
       AppState.isUploading = false;
       btn.disabled = false;
-      btn.textContent = '🚀 开始上传';
+      setIconButton(btn, 'upload', '开始上传');
 
       if (xhr.status === 200) {
         let data;
@@ -148,7 +148,7 @@ async function startServerUpload() {
       if (generation !== AppState.authGeneration) return;
       AppState.isUploading = false;
       btn.disabled = false;
-      btn.textContent = '🚀 开始上传';
+      setIconButton(btn, 'upload', '开始上传');
       progressEl.style.display = 'none';
       showToast('网络错误，上传失败', 'error');
     };
@@ -157,7 +157,7 @@ async function startServerUpload() {
   } catch (err) {
     AppState.isUploading = false;
     btn.disabled = false;
-    btn.textContent = '🚀 开始上传';
+    setIconButton(btn, 'upload', '开始上传');
     progressEl.style.display = 'none';
     showToast('上传异常: ' + err.message, 'error');
   }

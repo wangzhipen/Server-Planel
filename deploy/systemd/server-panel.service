@@ -1,0 +1,37 @@
+[Unit]
+Description=Server Panel 3.0
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=server-panel
+Group=server-panel
+WorkingDirectory=/opt/server-panel/current/server
+ExecStart=/usr/bin/node /opt/server-panel/current/server/server.js
+Environment=NODE_ENV=production
+Environment=BIND_HOST=127.0.0.1
+Environment=PORT=3000
+Environment=TLS_TERMINATED_BY_PROXY=true
+Environment=TRUST_PROXY=loopback
+Environment=PANEL_UPLOAD_DIR=/var/lib/server-panel/uploads
+Environment=PANEL_LOG_DIR=/var/log/server-panel
+EnvironmentFile=/etc/server-panel.env
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/var/lib/server-panel /var/log/server-panel /etc/server-panel
+
+[Install]
+WantedBy=multi-user.target

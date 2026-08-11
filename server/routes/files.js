@@ -4,17 +4,34 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const { mkdirpSync } = require('mkdirp');
+const { isInternalUploadPath, listUploadDirectory } = require('../file-browser');
 
 module.exports = function createFileRouter({ safePath, uploadDir }) {
   const router = express.Router();
   const root = path.resolve(uploadDir);
   const resolveFile = value => {
     const raw = String(value || '').replace(/\\/g, '/').replace(/^\/+/, '');
-    if (!raw || raw === '.' || raw.includes('\0') || raw.split('/').includes('..')) return null;
+    if (!raw || raw === '.' || raw.includes('\0') || raw.split('/').includes('..') || isInternalUploadPath(raw)) return null;
     const file = safePath(raw);
+    if (fs.existsSync(file)) {
+      try {
+        if (fs.lstatSync(file).isSymbolicLink()) return null;
+        const relativeRealPath = path.relative(fs.realpathSync(root), fs.realpathSync(file));
+        if (relativeRealPath.startsWith('..') || path.isAbsolute(relativeRealPath)) return null;
+      } catch { return null; }
+    }
     return path.resolve(file) === root ? null : file;
   };
   const existsFile = file => file && fs.existsSync(file) && !fs.statSync(file).isDirectory();
+
+  router.get('/files', (req, res) => {
+    const dir = String(req.query.dir || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if (dir.includes('\0') || dir.split('/').includes('..') || isInternalUploadPath(dir)) return res.status(400).json({ success: false, message: '目录路径无效' });
+    const fullDir = safePath(dir);
+    if (!fs.existsSync(fullDir)) return res.json({ files: [], dir });
+    try { return res.json({ files: listUploadDirectory(fullDir, dir), dir }); }
+    catch { return res.status(500).json({ success: false, files: [], dir, message: '读取目录失败' }); }
+  });
 
   router.get('/files/download', (req, res) => {
     const file = resolveFile(req.query.path);
@@ -58,7 +75,7 @@ module.exports = function createFileRouter({ safePath, uploadDir }) {
   router.patch('/files/move', (req, res) => {
     const source = resolveFile(req.body?.path);
     const targetDirRaw = String(req.body?.targetDir || '').replace(/\\/g, '/').replace(/^\/+/, '');
-    if (targetDirRaw.includes('\0') || targetDirRaw.split('/').includes('..')) return res.status(400).json({ success: false, message: '目标目录路径无效' });
+    if (targetDirRaw.includes('\0') || targetDirRaw.split('/').includes('..') || isInternalUploadPath(targetDirRaw)) return res.status(400).json({ success: false, message: '目标目录路径无效' });
     const targetDir = targetDirRaw ? safePath(targetDirRaw) : root;
     if (!source) return res.status(400).json({ success: false, message: '文件路径无效' });
     if (!fs.existsSync(source)) return res.status(404).json({ success: false, message: '文件不存在' });

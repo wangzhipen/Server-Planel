@@ -27,3 +27,15 @@ test('admin overview normalizes invalid numeric input without exposing environme
   assert.deepEqual(overview.audit, { total: 0, successCount: 0, failedCount: 0 });
   assert.deepEqual(Object.keys(overview).sort(), ['account', 'audit', 'panel']);
 });
+
+test('admin overview includes only normalized production readiness fields', () => {
+  const overview = buildAdminOverview({
+    username: 'admin',
+    readiness: { status: 'ready', blockers: 0, warnings: 1, secret: 'hidden', checks: [{ id: 'tls', label: 'HTTPS', status: 'pass', message: '已启用', rawValue: 'hidden' }] },
+  });
+  assert.deepEqual(overview.readiness, {
+    status: 'ready', blockers: 0, warnings: 1,
+    checks: [{ id: 'tls', label: 'HTTPS', status: 'pass', message: '已启用' }],
+  });
+  assert.equal(JSON.stringify(overview).includes('hidden'), false);
+});

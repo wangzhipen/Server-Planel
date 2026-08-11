@@ -32,15 +32,31 @@ function adminMetric(label, value, note, tone = '') {
   return `<article class="admin-metric ${tone}"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong><small>${escapeHtml(note)}</small></article>`;
 }
 
+function renderAdminReadiness(readiness) {
+  const container = $('#adminReadiness');
+  if (!container) return;
+  if (!AppState.isAuthenticated) { container.innerHTML = ''; container.hidden = true; return; }
+  container.hidden = false;
+  if (!readiness) { container.innerHTML = '<div class="admin-empty"><strong>正在检查生产配置</strong><span>正在读取服务端安全和持久化状态。</span></div>'; return; }
+  const labels = { ready: '可部署', attention: '建议优化', blocked: '存在阻塞' };
+  const checks = (readiness.checks || []).map(item => {
+    const iconName = item.status === 'pass' ? 'check' : item.status === 'warning' ? 'alert' : 'close';
+    return `<article class="readiness-check ${escapeHtml(item.status)}">${uiIcon(iconName)}<div><strong>${escapeHtml(item.label)}</strong><small>${escapeHtml(item.message)}</small></div></article>`;
+  }).join('');
+  container.innerHTML = `<div class="admin-readiness-heading"><h3>${uiIcon('shield')}生产就绪检查</h3><span class="readiness-badge ${escapeHtml(readiness.status)}">${escapeHtml(labels[readiness.status] || '需要检查')}</span></div><div class="admin-readiness-grid">${checks}</div>`;
+}
+
 function renderAdminConsole(data = AdminConsoleState.data) {
   const container = $('#adminOverview');
   if (!container) return;
   if (!AppState.isAuthenticated) {
     container.innerHTML = '<div class="admin-empty"><strong>登录后可查看管理后台</strong><span>账户、安全状态和最近操作摘要会显示在这里。</span></div>';
+    renderAdminReadiness(null);
     return;
   }
   if (!data) {
     container.innerHTML = '<div class="admin-loading"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div>';
+    renderAdminReadiness(null);
     return;
   }
   const hostCount = typeof HostStore !== 'undefined' ? HostStore.list().length : 0;
@@ -56,6 +72,7 @@ function renderAdminConsole(data = AdminConsoleState.data) {
     adminMetric('审计记录', String(Number(data.audit?.total) || 0), `成功 ${Number(data.audit?.successCount) || 0} · 失败 ${failed}`, failed ? 'warning' : ''),
     adminMetric('面板运行', adminFormatDuration(data.panel?.uptimeSeconds), `版本 ${data.panel?.version || '-'}`),
   ].join('');
+  renderAdminReadiness(data.readiness);
   const time = $('#adminRefreshTime');
   if (time) time.textContent = `服务端更新于 ${formatTime(data.panel?.serverTime)}`;
 }

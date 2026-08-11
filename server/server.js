@@ -18,7 +18,7 @@ const authRoutes = require('./routes/auth');
 const { connectionRateLimit, uploadRateLimit, createRateLimit, createConcurrencyLimit } = require('./middleware/rateLimit');
 const { auditLogger, writeAudit, writeAuditEntry, readLogs } = require('./middleware/logger');
 const { buildAdminOverview } = require('./admin-overview');
-const { v4: uuidv4 } = require('uuid');
+const { evaluateProductionReadiness, assertProductionConfiguration } = require('./production-readiness');
 const createFileRouter = require('./routes/files');
 const createUploadRouter = require('./routes/upload');
 const createSoftwareRouter = require('./routes/software');
@@ -41,10 +41,17 @@ const app = express();
 const PROJECT_ROOT = path.join(__dirname, '..');
 const PORT = process.env.PORT || 3000;
 const HTTPS_PORT = process.env.HTTPS_PORT || 3443;
+const BIND_HOST = process.env.BIND_HOST || '0.0.0.0';
+const TRUST_PROXY = String(process.env.TRUST_PROXY || '').trim();
+const TLS_TERMINATED_BY_PROXY = process.env.TLS_TERMINATED_BY_PROXY === 'true';
+if (TRUST_PROXY) {
+  const trustedProxy = /^\d+$/.test(TRUST_PROXY) ? Number(TRUST_PROXY) : TRUST_PROXY;
+  app.set('trust proxy', trustedProxy);
+}
 const TLS_KEY_PATH = process.env.TLS_KEY_PATH;
 const TLS_CERT_PATH = process.env.TLS_CERT_PATH;
 const TLS_ENABLED = Boolean(TLS_KEY_PATH && TLS_CERT_PATH && fs.existsSync(TLS_KEY_PATH) && fs.existsSync(TLS_CERT_PATH));
-if ((process.env.REQUIRE_TLS === 'true' || process.env.NODE_ENV === 'production') && !TLS_ENABLED) {
+if ((process.env.REQUIRE_TLS === 'true' || process.env.NODE_ENV === 'production') && !TLS_ENABLED && !(TLS_TERMINATED_BY_PROXY && TRUST_PROXY)) {
   throw new Error('REQUIRE_TLS=true but TLS_KEY_PATH/TLS_CERT_PATH are not valid');
 }
 const server = TLS_ENABLED
@@ -57,25 +64,37 @@ const redirectServer = TLS_ENABLED ? http.createServer((req, res) => {
 }) : null;
 
 // 上传目录
-const UPLOAD_DIR = path.join(__dirname, '..', 'uploads');
+const UPLOAD_DIR = path.resolve(process.env.PANEL_UPLOAD_DIR || path.join(__dirname, '..', 'uploads'));
 mkdirp.sync(UPLOAD_DIR);
+let uploadDirectoryWritable = true;
+try { fs.accessSync(UPLOAD_DIR, fs.constants.R_OK | fs.constants.W_OK); } catch { uploadDirectoryWritable = false; }
+const productionReadiness = evaluateProductionReadiness({ env: process.env, tlsEnabled: TLS_ENABLED, storageWritable: uploadDirectoryWritable });
+if (process.env.NODE_ENV === 'production') assertProductionConfiguration(productionReadiness);
 
 const allowedOrigins = String(process.env.CORS_ORIGIN || '').split(',').map(value => value.trim()).filter(Boolean);
 app.use(cors(allowedOrigins.length ? { origin: allowedOrigins } : { origin: false }));
 app.use(express.json({ limit: '6mb' }));
+if (TLS_TERMINATED_BY_PROXY) {
+  app.use((req, res, next) => req.secure ? next() : res.status(426).json({ success: false, message: '生产环境仅允许 HTTPS 访问' }));
+}
 const cspConnectOrigins = allowedOrigins.map(origin => {
   try { return new URL(origin).origin; } catch { return ''; }
 }).filter(Boolean).join(' ');
 app.use((_req, res, next) => {
-  res.setHeader('Content-Security-Policy', `default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; connect-src 'self' ws: wss: ${cspConnectOrigins}; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'`);
+  res.setHeader('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss: ${cspConnectOrigins}; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  if (TLS_ENABLED || _req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   next();
 });
 app.get('/', (_req, res) => res.sendFile(path.join(PROJECT_ROOT, 'index.html')));
 app.get('/index.html', (_req, res) => res.sendFile(path.join(PROJECT_ROOT, 'index.html')));
 app.use('/css', express.static(path.join(PROJECT_ROOT, 'css'), { dotfiles: 'deny' }));
 app.use('/js', express.static(path.join(PROJECT_ROOT, 'js'), { dotfiles: 'deny' }));
+app.use('/vendor/xterm', express.static(path.join(__dirname, 'node_modules', '@xterm', 'xterm'), { dotfiles: 'deny', immutable: true, maxAge: '7d' }));
+app.use('/vendor/xterm-addon-fit', express.static(path.join(__dirname, 'node_modules', '@xterm', 'addon-fit'), { dotfiles: 'deny', immutable: true, maxAge: '7d' }));
 
 const verifiedConnectionTickets = new Map();
 const CONNECTION_TICKET_TTL = 15 * 60 * 1000;
@@ -121,15 +140,21 @@ function safePath(subDir) {
 }
 
 // ==================== 1. 健康检查 ====================
-const PANEL_VERSION = '2.10.24';
+const PANEL_VERSION = '3.0.0';
 
 app.get('/api/health', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   res.json({
     status: 'ok',
     time: new Date().toISOString(),
     uptime: process.uptime(),
     version: PANEL_VERSION,
   });
+});
+
+app.get('/api/ready', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(productionReadiness.blockers ? 503 : 200).json({ status: productionReadiness.blockers ? 'blocked' : 'ready', version: PANEL_VERSION, time: new Date().toISOString() });
 });
 
 app.use('/api/auth', authRoutes);
@@ -278,6 +303,7 @@ app.get('/api/admin/overview', (req, res) => {
       uptimeSeconds: process.uptime(),
       passwordChangeEnabled: Boolean(process.env.PANEL_AUTH_FILE),
       audit,
+      readiness: productionReadiness,
     }),
   });
 });
@@ -455,45 +481,6 @@ wss.on('connection', (ws, request) => {
   });
 });
 
-// ==================== 6. 文件列表 ====================
-app.get('/api/files', (req, res) => {
-  const dir = sanitizeUploadDir(req.query.dir || '');
-  const fullDir = safePath(dir);
-
-  if (!fs.existsSync(fullDir)) {
-    return res.json({ files: [], dir });
-  }
-
-  let names;
-  try {
-    names = fs.readdirSync(fullDir);
-  } catch (error) {
-    return res.status(500).json({ files: [], dir, message: '读取目录失败' });
-  }
-  const files = names.map(name => {
-    try {
-      const stat = fs.statSync(path.join(fullDir, name));
-      return {
-        name,
-        size: stat.size,
-        isDir: stat.isDirectory(),
-        modified: stat.mtime.toISOString(),
-      };
-    } catch {
-      return { name, size: 0, isDir: false, modified: null };
-    }
-  });
-
-  // 目录排前面，按修改时间倒序
-  files.sort((a, b) => {
-    if (a.isDir && !b.isDir) return -1;
-    if (!a.isDir && b.isDir) return 1;
-    return new Date(b.modified) - new Date(a.modified);
-  });
-
-  res.json({ files, dir });
-});
-
 // 静态文件
 app.use((error, req, res, next) => {
   console.error('[API]', error.message);
@@ -513,7 +500,7 @@ server.on('upgrade', (request, socket, head) => {
 });
 
 // ==================== 启动 ====================
-server.listen(TLS_ENABLED ? HTTPS_PORT : PORT, () => {
+server.listen(TLS_ENABLED ? HTTPS_PORT : PORT, BIND_HOST, () => {
   console.log(`
 ╔══════════════════════════════════════════════════════╗
 ║   🚀 服务器面板已启动                                ║
@@ -526,18 +513,27 @@ server.listen(TLS_ENABLED ? HTTPS_PORT : PORT, () => {
   `);
 });
 
-if (redirectServer) redirectServer.listen(PORT, () => console.log(`[TLS] HTTP ${PORT} 已跳转至 HTTPS ${HTTPS_PORT}`));
+if (redirectServer) redirectServer.listen(PORT, BIND_HOST, () => console.log(`[TLS] HTTP ${PORT} 已跳转至 HTTPS ${HTTPS_PORT}`));
 
 // 优雅退出
-process.on('SIGINT', () => {
-  console.log('\n正在关闭服务...');
+let shuttingDown = false;
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`\n收到 ${signal}，正在关闭服务...`);
   wss.clients.forEach(client => client.close());
   softwareInstallerWss.clients.forEach(client => client.close());
+  redirectServer?.close();
+  const forceTimer = setTimeout(() => process.exit(1), 10000);
+  forceTimer.unref();
   server.close(() => {
+    clearTimeout(forceTimer);
     console.log('服务已关闭');
     process.exit(0);
   });
-});
+}
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
 
 function sanitizeUploadDir(dir) {
   return (dir || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').replace(/\.\./g, '');

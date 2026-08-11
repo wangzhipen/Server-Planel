@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { mkdirpSync } = require('mkdirp');
 
-const LOG_DIR = path.join(__dirname, '..', 'logs');
+const LOG_DIR = path.resolve(process.env.PANEL_LOG_DIR || path.join(__dirname, '..', 'logs'));
 mkdirpSync(LOG_DIR);
 
 function normalizeClientIp(value) {

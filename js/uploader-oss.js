@@ -107,7 +107,7 @@ async function startOSSUpload() {
   AppState.activeUploads.set(requestId, controller);
   const btn = $('#btnUpload');
   btn.disabled = true;
-  btn.textContent = '⏳ OSS 上传中...';
+  setIconButton(btn, 'clock', 'OSS 上传中...');
 
   const progressEl = $('#uploadProgress');
   const fillEl = $('#progressFill');
@@ -141,7 +141,7 @@ async function startOSSUpload() {
 
   AppState.isUploading = false;
   btn.disabled = false;
-  btn.textContent = '🚀 开始上传';
+  setIconButton(btn, 'upload', '开始上传');
 
   if (failCount === 0) {
     showToast(`✅ OSS 上传完成！共 ${successCount} 个文件`, 'success');

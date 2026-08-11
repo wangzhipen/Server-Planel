@@ -79,6 +79,7 @@ function bindEvents() {
 
 // === 初始化 ===
 document.addEventListener('DOMContentLoaded', () => {
+  hydrateUiIcons();
   initTheme();
   loadSSHConfig();
   initHostList();

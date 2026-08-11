@@ -5,8 +5,8 @@ function asNonNegativeInteger(value) {
   return Number.isFinite(number) && number >= 0 ? Math.floor(number) : 0;
 }
 
-function buildAdminOverview({ username, version, uptimeSeconds, audit = {}, passwordChangeEnabled = false, now = new Date() }) {
-  return {
+function buildAdminOverview({ username, version, uptimeSeconds, audit = {}, readiness, passwordChangeEnabled = false, now = new Date() }) {
+  const overview = {
     account: {
       username: String(username || ''),
       passwordChangeEnabled: Boolean(passwordChangeEnabled),
@@ -22,6 +22,20 @@ function buildAdminOverview({ username, version, uptimeSeconds, audit = {}, pass
       failedCount: asNonNegativeInteger(audit.failedCount),
     },
   };
+  if (readiness) {
+    overview.readiness = {
+      status: ['ready', 'attention', 'blocked'].includes(readiness.status) ? readiness.status : 'blocked',
+      blockers: asNonNegativeInteger(readiness.blockers),
+      warnings: asNonNegativeInteger(readiness.warnings),
+      checks: (Array.isArray(readiness.checks) ? readiness.checks : []).map(item => ({
+        id: String(item.id || ''),
+        label: String(item.label || ''),
+        status: ['pass', 'warning', 'fail'].includes(item.status) ? item.status : 'fail',
+        message: String(item.message || ''),
+      })),
+    };
+  }
+  return overview;
 }
 
 module.exports = { buildAdminOverview };

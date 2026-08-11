@@ -300,7 +300,7 @@ async function preflightSoftwareInstall() {
   try { payload = getSoftwareInstallPayload(); } catch (error) { showToast(error.message, 'error'); return; }
   const button = $('#btnSoftwarePreflight');
   button.disabled = true;
-  button.textContent = '⏳ 正在检测…';
+  setIconButton(button, 'clock', '正在检测…');
   try {
     const data = await http.post('/api/software/preflight', payload);
     renderSoftwarePlatform(data.platform, data.plan);
@@ -309,7 +309,7 @@ async function preflightSoftwareInstall() {
     $('#softwarePlatform').hidden = true;
     showToast(`预检失败：${error.message}`, 'error');
   } finally {
-    button.textContent = '🔍 环境预检';
+    setIconButton(button, 'search', '环境预检');
     updateSoftwareAvailability();
   }
 }

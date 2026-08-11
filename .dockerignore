@@ -1,0 +1,9 @@
+.git
+.gitignore
+.ui-review-diff.txt
+server/node_modules
+server/logs
+uploads
+deploy/certs
+.env.production
+*.log

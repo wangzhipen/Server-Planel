@@ -15,7 +15,7 @@ function loadOpsOverview() {
     EventBus: { on() {} },
   };
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'js', 'ops-overview.js'), 'utf8');
-  vm.runInNewContext(`${source}\nglobalThis.__test = { opsNetworkText, opsRiskLevel };`, context);
+  vm.runInNewContext(`${source}\nglobalThis.__test = { opsNetworkText, opsRiskLevel, opsMetricState };`, context);
   return { client: context.__test, context };
 }
 
@@ -32,4 +32,10 @@ test('operations overview does not report healthy before the first sample', () =
   assert.equal(client.opsRiskLevel({ cpuPercent: null, memoryPercent: null, diskPercent: null }).label, '等待采样');
   context.AppState.connected = false;
   assert.equal(client.opsRiskLevel(null).label, '未连接');
+});
+
+test('operations overview labels present metrics as sampled instead of missing', () => {
+  const { client } = loadOpsOverview();
+  assert.equal(client.opsMetricState(2.4, '2026-08-11T08:00:00.000Z'), '实时采样');
+  assert.equal(client.opsMetricState(null, '2026-08-11T08:00:00.000Z'), '等待采样');
 });

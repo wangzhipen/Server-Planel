@@ -1,0 +1,79 @@
+/* Server Panel 3.0 design layer: semantic icons, clearer hierarchy, production states. */
+:root {
+  --control-height: 38px;
+  --control-radius: 9px;
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--primary) 20%, transparent);
+  --surface-elevated: color-mix(in srgb, var(--bg-card) 96%, var(--primary) 4%);
+}
+
+.ui-icon { width: 1em; height: 1em; flex: 0 0 auto; color: currentColor; vertical-align: -.12em; }
+.ui-icon-slot { display: inline-grid; width: 22px; height: 22px; flex: 0 0 22px; place-items: center; color: currentColor; }
+.ui-icon-slot .ui-icon { width: 18px; height: 18px; }
+.app-brand-icon .ui-icon, .auth-brand-icon .ui-icon { width: 21px; height: 21px; }
+.tab-icon { font-size: 0; }
+.tab-icon .ui-icon { width: 16px; height: 16px; }
+.section-icon .ui-icon { width: 15px; height: 15px; }
+
+.btn { min-height: var(--control-height); border-radius: var(--control-radius); }
+.btn .ui-icon { width: 16px; height: 16px; }
+.btn:focus-visible, .tab:focus-visible, .file-path-link:focus-visible, .terminal-command:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.icon-label { display: inline-flex; align-items: center; gap: 7px; }
+
+.terminal-header { gap: 14px; padding: 18px 22px; }
+.terminal-title h2 { display: inline-flex; align-items: center; gap: 9px; }
+.terminal-actions { flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
+.terminal-action { display: inline-flex; align-items: center; gap: 6px; width: auto; min-width: 0; padding-inline: 10px; }
+.terminal-action.btn-danger { border-color: color-mix(in srgb, var(--error) 48%, var(--border)); }
+.terminal-action[disabled] { opacity: .45; }
+.terminal-placeholder { background: radial-gradient(circle at 50% 38%, rgba(99,102,241,.07), transparent 38%); }
+.terminal-placeholder strong { display: block; margin-bottom: 6px; color: #c0caf5; font-size: 15px; }
+.terminal-placeholder .ui-icon { width: 32px; height: 32px; margin-bottom: 14px; color: #68729a; }
+
+.file-browser { overflow-x: auto; }
+.file-table { min-width: 920px; }
+.file-name-cell .ui-icon { width: 17px; height: 17px; color: var(--text-secondary); }
+.file-actions { gap: 6px; }
+.file-action { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 6px 8px; }
+.file-action .ui-icon { width: 14px; height: 14px; }
+.file-action-danger { color: var(--error); }
+.file-kind, .file-permission, .file-owner { font-variant-numeric: tabular-nums; }
+.file-workspace-note { display: flex; align-items: center; gap: 7px; margin: 10px 0 14px; color: var(--text-secondary); font-size: 12px; }
+
+.ops-overview { overflow: hidden; border-radius: 12px; }
+.ops-overview__bar { background: var(--surface-elevated); }
+.ops-status { border-radius: 999px; }
+.ops-metric { position: relative; min-height: 102px; }
+.ops-metric::after { position: absolute; right: 14px; bottom: 12px; width: 28px; height: 3px; border-radius: 3px; background: var(--border); content: ''; }
+.ops-metric.warning::after { background: var(--warning); }
+.ops-metric.critical::after { background: var(--error); }
+.ops-metric strong { font-variant-numeric: tabular-nums; }
+
+.admin-readiness { margin-top: 18px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-input); }
+.admin-readiness-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.admin-readiness-heading h3 { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 15px; }
+.readiness-badge { padding: 4px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-secondary); font-size: 11px; }
+.readiness-badge.ready { border-color: color-mix(in srgb, var(--success) 45%, var(--border)); color: var(--success); }
+.readiness-badge.attention { border-color: color-mix(in srgb, var(--warning) 45%, var(--border)); color: var(--warning); }
+.readiness-badge.blocked { border-color: color-mix(in srgb, var(--error) 45%, var(--border)); color: var(--error); }
+.admin-readiness-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.readiness-check { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); }
+.readiness-check .ui-icon { margin-top: 1px; }
+.readiness-check.pass .ui-icon { color: var(--success); }
+.readiness-check.warning .ui-icon { color: var(--warning); }
+.readiness-check.fail .ui-icon { color: var(--error); }
+.readiness-check strong, .readiness-check small { display: block; }
+.readiness-check strong { font-size: 12px; }
+.readiness-check small { margin-top: 3px; color: var(--text-secondary); font-size: 11px; line-height: 1.45; }
+
+@media (max-width: 860px) {
+  .terminal-header { align-items: stretch; }
+  .terminal-actions { justify-content: flex-start; }
+  .admin-readiness-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 560px) {
+  .terminal-action span:last-child { display: none; }
+  .terminal-action { width: 36px; justify-content: center; padding-inline: 0; }
+  .terminal-action#btnConnectShell { width: auto; padding-inline: 10px; }
+  .terminal-action#btnConnectShell span:last-child { display: inline; }
+}

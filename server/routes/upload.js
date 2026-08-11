@@ -4,7 +4,7 @@ const express = require('express');
 const multer = require('multer');
 const fs = require('fs');
 const path = require('path');
-const { v4: uuidv4 } = require('uuid');
+const { randomUUID } = require('crypto');
 const { mkdirpSync } = require('mkdirp');
 const { uploadRateLimit } = require('../middleware/rateLimit');
 const { uploadFilesToRemote } = require('../remote-upload');
@@ -30,7 +30,7 @@ module.exports = function createUploadRouter({ uploadDir, safePath, getVerifiedC
     storage: new AggregateDiskStorage({
       maxBytes: MAX_REQUEST_BYTES,
       destination: (_req, _file, cb) => { mkdirpSync(remoteTempRoot); cb(null, remoteTempRoot); },
-      filename: (_req, file, cb) => cb(null, `${uuidv4()}_${path.basename(file.originalname).replace(/[^a-zA-Z0-9._\-\u4e00-\u9fff]/g, '_')}`),
+      filename: (_req, file, cb) => cb(null, `${randomUUID()}_${path.basename(file.originalname).replace(/[^a-zA-Z0-9._\-\u4e00-\u9fff]/g, '_')}`),
     }),
     limits: { fileSize: MAX_FILE_BYTES, files: 10, parts: 20 },
   });
@@ -77,7 +77,7 @@ module.exports = function createUploadRouter({ uploadDir, safePath, getVerifiedC
     if (!name || !Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > MAX_CHUNKS || !Number.isInteger(size) || size < 1 || size > MAX_FILE_BYTES) return res.status(400).json({ success: false, message: '分片参数无效' });
     let normalizedTargetDir;
     try { normalizedTargetDir = validateTargetDir(targetDir); } catch (error) { return res.status(400).json({ success: false, message: error.message }); }
-    const uploadId = uuidv4();
+    const uploadId = randomUUID();
     const dir = path.join(tempRoot, uploadId);
     mkdirpSync(dir);
     fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ owner: req.user?.username || '', name: path.basename(name), totalChunks, totalSize: size, targetDir: normalizedTargetDir }));
