@@ -3,6 +3,7 @@
  */
 const AI_V2_SETTINGS_KEY = 'panel_ai_settings';
 const AI_V2_KEY_STORAGE = 'panel_ai_api_key';
+const AI_V2_KEYS_STORAGE = 'panel_ai_api_keys';
 const AI_V2_CUSTOM_PROVIDERS_KEY = 'panel_ai_custom_providers';
 
 function aiV2Slug(value) {
@@ -14,7 +15,16 @@ function aiV2CustomProviderId(label, baseUrl) {
   for (const char of source) hash = ((hash * 31) + char.codePointAt(0)) | 0;
   return `custom-${aiV2Slug(label) || 'provider'}-${(hash >>> 0).toString(36)}`;
 }
-function aiV2ValidateBaseUrl(baseUrl) { try { const url = new URL(String(baseUrl || '').trim()); return url.protocol === 'https:' && !url.username && !url.password ? url.toString().replace(/\/$/, '') : ''; } catch { return ''; } }
+function aiV2ValidateBaseUrl(baseUrl) { try { const url = new URL(String(baseUrl || '').trim()); return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash ? url.toString().replace(/\/$/, '') : ''; } catch { return ''; } }
+function aiV2ApiKeys() { try { const keys = JSON.parse(sessionStorage.getItem(AI_V2_KEYS_STORAGE) || '{}'); return keys && typeof keys === 'object' && !Array.isArray(keys) ? keys : {}; } catch { return {}; } }
+function aiV2GetApiKey(providerId) { return aiV2ApiKeys()[providerId] || ''; }
+function aiV2SetApiKey(providerId, value) {
+  const keys = aiV2ApiKeys(); const key = String(value || '').trim();
+  if (key) keys[providerId] = key; else delete keys[providerId];
+  if (Object.keys(keys).length) sessionStorage.setItem(AI_V2_KEYS_STORAGE, JSON.stringify(keys)); else sessionStorage.removeItem(AI_V2_KEYS_STORAGE);
+  sessionStorage.removeItem(AI_V2_KEY_STORAGE);
+}
+function aiV2MigrateLegacyKey(providerId) { const legacy = sessionStorage.getItem(AI_V2_KEY_STORAGE); if (legacy && !aiV2GetApiKey(providerId)) aiV2SetApiKey(providerId, legacy); }
 function aiV2CustomProviders() {
   let items = []; try { items = JSON.parse(localStorage.getItem(AI_V2_CUSTOM_PROVIDERS_KEY) || '[]'); } catch { items = []; }
   if (!Array.isArray(items)) return [];
@@ -40,7 +50,8 @@ function aiV2PersistSettings(settings) { localStorage.setItem(AI_V2_SETTINGS_KEY
 function aiV2Settings() {
   let saved = {}; try { saved = JSON.parse(localStorage.getItem(AI_V2_SETTINGS_KEY) || '{}') || {}; } catch { saved = {}; }
   const provider = aiV2Provider(saved.provider || 'deepseek');
-  return { provider: provider.id, baseUrl: saved.baseUrl || provider.baseUrl, model: saved.model || provider.models[0], reasoning: Boolean(saved.reasoning), apiKey: sessionStorage.getItem(AI_V2_KEY_STORAGE) || '' };
+  aiV2MigrateLegacyKey(provider.id);
+  return { provider: provider.id, baseUrl: saved.baseUrl || provider.baseUrl, model: saved.model || provider.models[0], reasoning: Boolean(saved.reasoning), apiKey: aiV2GetApiKey(provider.id) };
 }
 function aiV2UpdateProviderStatus() {
   const settings = AppState.aiSettings || aiV2Settings(); const provider = aiV2Provider(settings.provider);
@@ -67,15 +78,16 @@ function aiV2RenderPresets(id, selected = '') {
 }
 function aiV2ApplyProvider(id, keepModel = false) {
   const provider = aiV2Provider(id); aiV2RenderPresets(id, keepModel ? $('#settingAiModel').value : '');
-  if (provider.id !== 'custom') $('#settingAiBaseUrl').value = provider.baseUrl;
+  $('#settingAiBaseUrl').value = provider.baseUrl;
   if (!keepModel) $('#settingAiModel').value = provider.models[0] || '';
+  $('#settingAiApiKey').value = aiV2GetApiKey(provider.id);
 }
 function saveAiSettingsV2() {
-  const settings = { provider: $('#settingAiProvider').value, baseUrl: $('#settingAiBaseUrl').value.trim().replace(/\/$/, ''), model: $('#settingAiModel').value.trim(), reasoning: $('#settingAiReasoning').checked, apiKey: $('#settingAiApiKey').value.trim() };
+  const settings = { provider: $('#settingAiProvider').value, baseUrl: aiV2ValidateBaseUrl($('#settingAiBaseUrl').value), model: $('#settingAiModel').value.trim(), reasoning: $('#settingAiReasoning').checked, apiKey: $('#settingAiApiKey').value.trim() };
   if (!settings.baseUrl || !settings.model) { showToast('请填写模型接口和模型名称', 'error'); return false; }
   try { if (new URL(settings.baseUrl).protocol !== 'https:') throw new Error('https'); } catch { showToast('模型接口必须是 HTTPS 地址', 'error'); return false; }
   aiV2PersistSettings(settings);
-  if (settings.apiKey) sessionStorage.setItem(AI_V2_KEY_STORAGE, settings.apiKey); else sessionStorage.removeItem(AI_V2_KEY_STORAGE);
+  aiV2SetApiKey(settings.provider, settings.apiKey);
   AppState.aiSettings = settings; aiV2UpdateProviderStatus(); aiV2RenderQuickModels(); showToast('AI 设置已保存', 'success'); return true;
 }
 function aiV2ClearImage() { AppState.aiImage = null; $('#aiAttachment').hidden = true; $('#aiImageInput').value = ''; $('#aiImagePreview').removeAttribute('src'); }
@@ -151,6 +163,7 @@ function aiV2SetCustomTestStatus(providerId, model, state, text) {
 }
 function aiV2AddCustomProvider() {
   const custom = aiV2CurrentCustomForm();
+  const typedApiKey = $('#settingAiApiKey').value.trim();
   if (!custom.label || !custom.baseUrl || !custom.model) { showToast('请填写服务商名称、HTTPS 接口地址和模型名称', 'error'); return; }
   const providers = aiV2CustomProviders(); const id = aiV2CustomProviderId(custom.label, custom.baseUrl);
   const existing = providers.find(provider => provider.id === id);
@@ -158,9 +171,9 @@ function aiV2AddCustomProvider() {
     existing.baseUrl = custom.baseUrl; existing.vision = custom.vision;
     if (!existing.models.includes(custom.model)) existing.models.push(custom.model);
   } else providers.push({ id, label: custom.label, baseUrl: custom.baseUrl, models: [custom.model], vision: custom.vision, custom: true });
-  aiV2PersistCustomProviders(providers); aiV2RenderProviderOptions(id); aiV2ApplyProvider(id); aiV2RenderCustomProviders();
-  const settings = aiV2CurrentFormSettings(); settings.provider = id; settings.baseUrl = custom.baseUrl; settings.model = custom.model;
-  if (settings.apiKey) sessionStorage.setItem(AI_V2_KEY_STORAGE, settings.apiKey);
+  aiV2PersistCustomProviders(providers); aiV2RenderProviderOptions(id); aiV2ApplyProvider(id); aiV2RenderPresets(id, custom.model); $('#settingAiModel').value = custom.model; $('#settingAiModelPreset').value = custom.model; aiV2RenderCustomProviders();
+  const settings = aiV2CurrentFormSettings(); settings.provider = id; settings.baseUrl = custom.baseUrl; settings.model = custom.model; settings.apiKey = typedApiKey || aiV2GetApiKey(id);
+  aiV2SetApiKey(id, settings.apiKey);
   AppState.aiSettings = settings; aiV2PersistSettings(settings); aiV2RenderQuickModels(); aiV2UpdateProviderStatus();
   showToast(existing ? '自定义模型已添加到现有服务商' : '自定义服务商和模型已添加', 'success');
 }
@@ -184,10 +197,15 @@ async function testAiCustomProvider() {
 }
 async function testAiSavedCustomProvider(providerId, model, button) {
   const provider = aiV2CustomProviders().find(item => item.id === providerId); if (!provider) return;
-  const settings = { provider: provider.id, baseUrl: provider.baseUrl, model, reasoning: false, apiKey: $('#settingAiApiKey').value.trim() || sessionStorage.getItem(AI_V2_KEY_STORAGE) || '' };
+  const settings = { provider: provider.id, baseUrl: provider.baseUrl, model, reasoning: false, apiKey: $('#settingAiApiKey').value.trim() || aiV2GetApiKey(provider.id) };
   try { const result = await aiV2TestSettings(settings, button, providerId); showToast(`${provider.label} 连接成功：${result.slice(0, 48)}`, 'success'); } catch (error) { showToast(`${provider.label} 连接失败：${error.message}`, 'error'); }
 }
 async function testAiConnection() {
+  const settings = aiV2CurrentFormSettings();
+  try { const result = await aiV2TestSettings(settings, $('#btnTestAiConnection')); showToast(`模型连接成功：${result.slice(0, 48)}`, 'success'); }
+  catch (error) { showToast(`模型连接失败：${error.message}`, 'error'); }
+}
+async function testAiConnectionLegacy() {
   const settings = aiV2CurrentFormSettings();
   if (!settings.apiKey || !settings.baseUrl || !settings.model) return showToast('请先填写模型接口、模型名称和 API Key', 'error');
   try { if (new URL(settings.baseUrl).protocol !== 'https:') throw new Error('模型接口必须是 HTTPS 地址'); } catch (error) { return showToast(error.message || '模型接口地址无效', 'error'); }

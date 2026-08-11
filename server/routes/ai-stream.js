@@ -3,6 +3,8 @@
  */
 const https = require('https');
 const { URL } = require('url');
+const dns = require('dns').promises;
+const net = require('net');
 
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 const ENDPOINT_CACHE_TTL = 30 * 60 * 1000;
@@ -10,15 +12,50 @@ const MAX_ENDPOINT_CACHE_ENTRIES = 100;
 const endpointCache = new Map();
 const upstreamAgent = new https.Agent({ keepAlive: true, maxSockets: 64, timeout: 70 * 1000 });
 
+function isPrivateAddress(address) {
+  const family = net.isIP(String(address || ''));
+  if (family === 4) {
+    const parts = String(address).split('.').map(Number);
+    return parts[0] === 0 || parts[0] === 10 || parts[0] === 127 || (parts[0] === 169 && parts[1] === 254) || (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) || (parts[0] === 192 && parts[1] === 168) || (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127);
+  }
+  if (family === 6) {
+    const value = String(address).toLowerCase();
+    return value === '::' || value === '::1' || value.startsWith('fe80:') || value.startsWith('fc') || value.startsWith('fd') || value.startsWith('::ffff:127.') || value.startsWith('::ffff:10.') || value.startsWith('::ffff:192.168.') || /^::ffff:172\.(1[6-9]|2\d|3[01])\./.test(value);
+  }
+  return false;
+}
+function allowedPrivateHost(hostname) {
+  if (process.env.AI_ALLOW_PRIVATE_ENDPOINTS === 'true') return true;
+  return String(process.env.AI_ALLOWED_ENDPOINT_HOSTS || '').split(',').map(item => item.trim().toLowerCase()).filter(Boolean).includes(String(hostname || '').toLowerCase());
+}
+function normalizeAiBaseUrl(baseUrl) {
+  const url = new URL(String(baseUrl || '').trim());
+  if (url.protocol !== 'https:') throw new Error('AI endpoint must use HTTPS');
+  if (url.username || url.password || url.search || url.hash) throw new Error('AI endpoint cannot contain credentials, query parameters, or fragments');
+  const hostname = url.hostname.replace(/^\[|\]$/g, '');
+  if (net.isIP(hostname) && isPrivateAddress(hostname) && !allowedPrivateHost(hostname)) throw new Error('AI endpoint cannot target a private or loopback address');
+  url.pathname = url.pathname.replace(/\/+$/, '') || '/';
+  return url;
+}
+async function verifiedLookup(baseUrl) {
+  const url = normalizeAiBaseUrl(baseUrl);
+  const hostname = url.hostname.replace(/^\[|\]$/g, '');
+  if (allowedPrivateHost(hostname)) return undefined;
+  if (net.isIP(hostname)) return (_hostname, _options, callback) => callback(null, hostname, net.isIP(hostname));
+  const addresses = await dns.lookup(hostname, { all: true, verbatim: true });
+  if (!addresses.length || addresses.some(entry => isPrivateAddress(entry.address))) throw new Error('AI endpoint cannot resolve to a private or loopback address');
+  const address = addresses[0];
+  return (_hostname, _options, callback) => callback(null, address.address, address.family);
+}
 function endpointsFor(baseUrl) {
-  const url = new URL(String(baseUrl || ''));
+  const url = normalizeAiBaseUrl(baseUrl);
   if (url.protocol !== 'https:') throw new Error('模型接口必须使用 HTTPS 地址');
   const normalized = url.toString().replace(/\/$/, '');
   const rootPath = url.pathname.replace(/\/$/, '');
   if (rootPath && rootPath !== '/') return [`${normalized}/chat/completions`];
   return [`${normalized}/chat/completions`, `${normalized}/v1/chat/completions`];
 }
-function endpointCacheKey(baseUrl) { return new URL(String(baseUrl || '')).toString().replace(/\/$/, ''); }
+function endpointCacheKey(baseUrl) { return normalizeAiBaseUrl(baseUrl).toString().replace(/\/$/, ''); }
 function prioritizeEndpoints(baseUrl, endpoints) {
   const cached = endpointCache.get(endpointCacheKey(baseUrl));
   if (!cached || cached.expiresAt <= Date.now() || !endpoints.includes(cached.endpoint)) { if (cached) endpointCache.delete(endpointCacheKey(baseUrl)); return endpoints; }
@@ -80,11 +117,11 @@ function writeJsonAsStream(raw, res) {
   if (!emitted) throw new Error('模型响应不包含可显示的文本字段');
   res.write('data: [DONE]\n\n'); res.end();
 }
-function streamResponse(endpoints, apiKey, payload, res, index = 0) {
+function streamResponse(endpoints, apiKey, payload, res, lookup, index = 0) {
   return new Promise((resolve, reject) => {
     const body = JSON.stringify(payload);
-    const request = https.request(endpoints[index], { agent: upstreamAgent, method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), Accept: 'text/event-stream' }, timeout: 70000 }, upstream => {
-      if (shouldTryNextEndpoint(upstream.statusCode, upstream.headers['content-type'], index, endpoints.length)) { upstream.resume(); streamResponse(endpoints, apiKey, payload, res, index + 1).then(resolve, reject); return; }
+    const request = https.request(endpoints[index], { agent: upstreamAgent, lookup, method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), Accept: 'text/event-stream' }, timeout: 70000 }, upstream => {
+      if (shouldTryNextEndpoint(upstream.statusCode, upstream.headers['content-type'], index, endpoints.length)) { upstream.resume(); streamResponse(endpoints, apiKey, payload, res, lookup, index + 1).then(resolve, reject); return; }
       if ((upstream.statusCode || 502) < 200 || (upstream.statusCode || 502) >= 300) {
         let raw = ''; upstream.setEncoding('utf8'); upstream.on('data', chunk => { raw += chunk; }); upstream.on('end', () => { try { const body = JSON.parse(raw); reject(new Error(body.error?.message || body.message || body.msg || `模型服务请求失败 (HTTP ${upstream.statusCode})`)); } catch { reject(new Error(`模型服务请求失败 (HTTP ${upstream.statusCode})：${raw.slice(0, 180).replace(/\s+/g, ' ') || '上游未返回详情'}`)); } }); return;
       }
@@ -104,13 +141,13 @@ module.exports = function createAiStreamRouter() {
     if (typeof apiKey !== 'string' || apiKey.trim().length < 8) return res.status(400).json({ success: false, message: '请在设置中填写有效的 API Key' });
     if (typeof model !== 'string' || !model.trim() || model.length > 160) return res.status(400).json({ success: false, message: '模型名称无效' });
     const normalized = safeMessages(messages); if (!normalized.length) return res.status(400).json({ success: false, message: '请输入问题' });
-    let endpoints; let picture;
-    try { endpoints = prioritizeEndpoints(baseUrl, endpointsFor(baseUrl)); picture = safeImage(image); } catch (error) { return res.status(400).json({ success: false, message: error.message }); }
+    let endpoints; let picture; let lookup;
+    try { endpoints = prioritizeEndpoints(baseUrl, endpointsFor(baseUrl)); lookup = await verifiedLookup(baseUrl); picture = safeImage(image); } catch (error) { return res.status(400).json({ success: false, message: error.message }); }
     const prompt = ['You are a server management panel assistant. Reply in concise Chinese with actionable steps.', 'Do not claim to execute commands, delete files, modify configuration, or invoke panel functions. Ask for confirmation before high-risk actions.', reasoning ? 'Analyze carefully without exposing internal reasoning. Return conclusions, evidence, and next steps.' : '', `Context: ${JSON.stringify(context || {}).slice(0, 1600)}`].filter(Boolean).join('\n');
     const upstreamMessages = [{ role: 'system', content: prompt }, ...normalized];
     if (picture) { const last = upstreamMessages.map(item => item.role).lastIndexOf('user'); if (last >= 0) upstreamMessages[last] = { ...upstreamMessages[last], content: [{ type: 'text', text: upstreamMessages[last].content }, { type: 'image_url', image_url: { url: picture } }] }; }
-    try { const endpoint = await streamResponse(endpoints, apiKey.trim(), { model: model.trim(), stream: true, messages: upstreamMessages, temperature: 0.2, max_tokens: reasoning ? 1400 : 900, ...providerOptions(String(provider), Boolean(reasoning)) }, res); rememberEndpoint(baseUrl, endpoint); }
+    try { const endpoint = await streamResponse(endpoints, apiKey.trim(), { model: model.trim(), stream: true, messages: upstreamMessages, temperature: 0.2, max_tokens: reasoning ? 1400 : 900, ...providerOptions(String(provider), Boolean(reasoning)) }, res, lookup); rememberEndpoint(baseUrl, endpoint); }
     catch (error) { if (!res.headersSent) res.status(502).json({ success: false, message: error.message || '模型服务不可用' }); else res.end(); }
   };
 };
-module.exports._test = { endpointsFor, endpointCache, endpointCacheKey, extractProviderPart, prioritizeEndpoints, providerOptions, rememberEndpoint, shouldTryNextEndpoint, writeJsonAsStream };
+module.exports._test = { endpointsFor, endpointCache, endpointCacheKey, extractProviderPart, isPrivateAddress, normalizeAiBaseUrl, prioritizeEndpoints, providerOptions, rememberEndpoint, shouldTryNextEndpoint, writeJsonAsStream };

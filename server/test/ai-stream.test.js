@@ -15,6 +15,17 @@ test('AI endpoint candidates include /v1 for a provider root URL', () => {
   assert.deepEqual(endpointsFor('https://api.yunzhiyuan.net'), ['https://api.yunzhiyuan.net/chat/completions', 'https://api.yunzhiyuan.net/v1/chat/completions']);
 });
 
+test('AI endpoints reject credentials, query strings, fragments and private addresses', () => {
+  for (const baseUrl of [
+    'https://operator:secret@gateway.example.test/v1',
+    'https://gateway.example.test/v1?token=secret',
+    'https://gateway.example.test/v1#fragment',
+    'https://127.0.0.1/v1',
+    'https://10.0.0.1/v1',
+    'https://[::1]/v1',
+  ]) assert.throws(() => endpointsFor(baseUrl));
+});
+
 test('AI endpoint cache reuses the previously successful compatible route', () => {
   const baseUrl = 'https://gateway.example.test'; const endpoints = endpointsFor(baseUrl);
   endpointCache.clear(); rememberEndpoint(baseUrl, endpoints[1]);

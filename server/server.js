@@ -33,6 +33,8 @@ const monitorRateLimit = createRateLimit(120);
 const monitorConcurrencyLimit = createConcurrencyLimit(4);
 const batchConnectionRateLimit = createRateLimit(5);
 const batchConnectionConcurrencyLimit = createConcurrencyLimit(2);
+const aiRateLimit = createRateLimit(20);
+const aiConcurrencyLimit = createConcurrencyLimit(2);
 
 const app = express();
 const PROJECT_ROOT = path.join(__dirname, '..');
@@ -123,7 +125,7 @@ app.get('/api/health', (req, res) => {
     status: 'ok',
     time: new Date().toISOString(),
     uptime: process.uptime(),
-    version: '2.10.17',
+    version: '2.10.18',
   });
 });
 
@@ -132,7 +134,7 @@ app.use('/api', authMiddleware, auditLogger);
 app.use('/api', createFileRouter({ safePath, uploadDir: UPLOAD_DIR }));
 app.use('/api', createUploadRouter({ uploadDir: UPLOAD_DIR, safePath, getVerifiedConnection }));
 app.use('/api', createSoftwareRouter());
-app.post('/api/ai/chat', createAiStreamRouter());
+app.post('/api/ai/chat', aiRateLimit, aiConcurrencyLimit, createAiStreamRouter());
 app.post('/api/ws-ticket', (req, res) => res.json({ success: true, ticket: issueWsTicket(req.user) }));
 
 // ==================== 2. SSH 连接测试 ====================
