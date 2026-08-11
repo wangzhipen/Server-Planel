@@ -90,6 +90,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initNetwork();
   initMonitor();
   initLogger();
+  initOpsOverview();
   initFileManager();
   initTerminalQuickCommands();
   initTerminalActions();

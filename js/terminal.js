@@ -205,7 +205,7 @@ function updateTerminalButtons() {
   const status = $('#terminalStatus');
   const context = $('#terminalContext');
   if (status) { status.className = `terminal-status ${session?.status || ''}`; status.textContent = session?.status === 'connected' ? '已连接' : session?.status === 'reconnecting' ? `重连中 (${session.reconnectAttempts}/5)` : session?.status === 'error' ? '连接失败' : session ? '连接中' : '未连接'; }
-  if (context) context.textContent = session ? `${session.cfg.username}@${session.cfg.host}:${session.cfg.port || 22} · ${connected ? '交互已就绪' : '等待连接'}` : '选择一个会话开始使用';
+  if (context) context.innerHTML = session ? `<span>主机 <b>${escapeHtml(session.cfg.host)}</b></span><span>用户 <b>${escapeHtml(session.cfg.username)}</b></span><span>会话 <b>${escapeHtml(session.cfg.name || session.cfg.host)}</b></span><span class="terminal-context-state ${connected ? 'connected' : session.status || ''}">${connected ? '已就绪' : session.status === 'error' ? '连接失败' : '等待连接'}</span>` : '选择一个会话开始使用';
   TerminalTabs.render();
 }
 

@@ -73,6 +73,7 @@
         <p class="connection-note">连接测试用于验证 SSH 主机；“面板服务器”模式保存到本机 uploads，“当前 SSH 主机”模式会通过 SFTP 写入你指定的远程绝对目录。</p>
         <div class="conn-result" id="connResult" style="display:none"></div>
       </div>
+      <section class="ops-overview" id="opsOverview" aria-label="当前主机运维概览"></section>
       <div class="card host-list-card">
         <div class="panel-heading"><div><h2>🗂️ 主机列表</h2><p class="panel-subtitle">保存测试成功的主机，可独立测试、打开 WebShell 或查看监控</p></div><button class="btn btn-secondary btn-sm" id="btnTestAllHosts">⚡ 全部测试</button></div>
         <div id="hostList"></div>
@@ -138,11 +139,11 @@
           <div class="terminal-title"><h2>💻 Web Shell</h2><span class="terminal-status" id="terminalStatus">未连接</span></div>
           <div class="terminal-actions">
             <button class="btn btn-sm btn-primary" id="btnConnectShell">＋ 新建会话</button>
-            <button class="btn btn-sm btn-danger" id="btnDisconnectShell" disabled>⏹ 断开</button>
-            <button class="btn btn-sm btn-secondary" id="btnClearTerminal" disabled title="清空当前终端输出">⌫ 清屏</button>
-            <button class="btn btn-sm btn-secondary" id="btnCopyTerminal" disabled title="复制当前选中的终端内容">▣ 复制</button>
-            <button class="btn btn-sm btn-secondary" id="btnReconnectShell" disabled title="重新连接当前会话">↻ 重连</button>
-            <button class="btn btn-sm btn-secondary" id="btnFullscreenTerminal" title="切换终端全屏">⛶ 全屏</button>
+            <button class="btn btn-sm btn-danger terminal-icon-action" id="btnDisconnectShell" disabled title="断开当前会话" aria-label="断开当前会话">⏹</button>
+            <button class="btn btn-sm btn-secondary terminal-icon-action" id="btnClearTerminal" disabled title="清空当前终端输出" aria-label="清空当前终端输出">⌫</button>
+            <button class="btn btn-sm btn-secondary terminal-icon-action" id="btnCopyTerminal" disabled title="复制当前选中的终端内容" aria-label="复制当前选中的终端内容">▣</button>
+            <button class="btn btn-sm btn-secondary terminal-icon-action" id="btnReconnectShell" disabled title="重新连接当前会话" aria-label="重新连接当前会话">↻</button>
+            <button class="btn btn-sm btn-secondary terminal-icon-action" id="btnFullscreenTerminal" title="切换终端全屏" aria-label="切换终端全屏">⛶</button>
           </div>
         </div>
         <div class="terminal-context" id="terminalContext">选择一个会话开始使用</div>
@@ -215,6 +216,7 @@
     <section class="panel" id="panel-files">
       <div class="card">
         <div class="panel-heading"><div><h2>📁 已上传文件</h2><p class="panel-subtitle" id="filePath">上传根目录</p></div><button class="btn btn-secondary btn-sm" id="btnRefreshFiles">↻ 刷新</button></div>
+        <div class="file-toolbar"><input id="fileSearch" type="search" placeholder="搜索当前目录" aria-label="搜索当前目录"><select id="fileSort" aria-label="文件排序"><option value="modified-desc">最近修改</option><option value="name-asc">名称 A-Z</option><option value="size-desc">文件大小</option></select><div id="fileSelectionActions" class="file-selection-actions" hidden><span id="fileSelectionCount">已选 0 项</span><button class="btn btn-secondary btn-sm" id="btnDownloadSelected">⇩ 下载</button><button class="btn btn-danger btn-sm" id="btnDeleteSelected">删除</button></div></div>
         <div class="file-browser" id="fileBrowser">
           <p class="empty-hint">📭 暂无文件</p>
         </div>
@@ -268,6 +270,7 @@
   <script src="js/preview.js"></script>
   <script src="js/monitor.js"></script>
   <script src="js/logger.js"></script>
+  <script src="js/ops-overview.js"></script>
   <script src="js/hotkeys.js"></script>
   <script src="js/ai-assistant.js"></script>
   <script src="js/ai-assistant-v2.js"></script>

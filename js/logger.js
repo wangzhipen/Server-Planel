@@ -31,6 +31,7 @@ async function loadLogs(options = {}) {
     logState.successCount = Number(data.successCount) || 0;
     logState.failedCount = Number(data.failedCount) || 0;
     AppState.visibleLogs = rows;
+    EventBus.emit('logs:updated', { total: logState.total, failed: logState.failedCount });
     $('#logSummary').textContent = `共 ${logState.total} 条 · 成功 ${logState.successCount} · 失败 ${logState.failedCount}`;
     $('#logTable').innerHTML = rows.length ? `<table class="log-table"><thead><tr><th>时间</th><th>IP</th><th>操作</th><th>目标</th><th>结果</th></tr></thead><tbody>${rows.map(row => `<tr><td>${escapeHtml(formatTime(row.time))}</td><td>${escapeHtml(row.ip)}</td><td><span class="log-type">${escapeHtml(row.type)}</span></td><td title="${escapeHtml(row.target)}">${escapeHtml(row.target || '-')}</td><td><span class="log-result ${row.result === 'success' ? 'success' : 'failed'}">${row.result === 'success' ? '成功' : '失败'}</span></td></tr>`).join('')}</tbody></table>` : '<p class="empty-hint">暂无匹配日志</p>';
     renderLogPagination();

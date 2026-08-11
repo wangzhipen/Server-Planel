@@ -284,6 +284,9 @@ function formatUptimeZh(value) {
 }
 
 function renderMonitorCards(data) {
+  const alerts = [['CPU', data.cpuPercent], ['内存', data.memoryPercent], ['磁盘', data.diskPercent]].filter(([, value]) => Number(value) >= 80);
+  const summary = $('#monitorAlertSummary');
+  if (summary) { summary.className = `monitor-alert-summary ${alerts.some(([, value]) => Number(value) >= 90) ? 'critical' : alerts.length ? 'warning' : 'healthy'}`; summary.textContent = alerts.length ? `${alerts.map(([label, value]) => `${label} ${Number(value).toFixed(1)}%`).join('，')}，请优先检查峰值和相关进程。` : '资源指标处于正常阈值内；可通过趋势图定位短时波动。'; }
   const cards = [
     ['CPU 使用率', data.cpuPercent, '%', 'cpu'], ['内存使用率', data.memoryPercent, '%', 'memory'], ['磁盘使用率', data.diskPercent, '%', 'disk'],
     ['系统负载', data.load1, '', 'load'], ['运行时间', data.uptime, '', 'uptime'], ['进程数', data.processes, '', 'processes'],
@@ -309,13 +312,14 @@ async function loadMonitor() {
     if (!cfg.password && !cfg.privateKey) throw new Error('SSH 凭据未验证，请先测试连接或从主机列表打开');
     const data = await http.post('/api/server-stats', cfg);
     if (generation !== MonitorState.generation || !AppState.isAuthenticated) return;
-    renderMonitorCards(data); appendMonitorSample(data);
+    renderMonitorCards(data); appendMonitorSample(data); EventBus.emit('monitor:updated', { data, source: { host: cfg.host, port: Number(cfg.port || 22), username: cfg.username, hostId: MonitorState.selectedHostId } });
     $('#monitorStatus').textContent = `更新于 ${new Date(data.sampledAt || Date.now()).toLocaleTimeString()} · ${Math.round(APP_CONFIG.monitor.refreshInterval / 1000)} 秒后自动刷新`;
   } catch (error) { $('#monitorStatus').textContent = '更新失败'; showToast(error.message, 'error'); }
   finally { monitorLoading = false; }
 }
 
 function initMonitor() {
+  if (!$('#monitorAlertSummary')) { const summary = document.createElement('div'); summary.id = 'monitorAlertSummary'; summary.className = 'monitor-alert-summary'; summary.textContent = '等待监控采样'; $('#monitorGrid').before(summary); }
   $('#btnRefreshMonitor').addEventListener('click', loadMonitor);
   $('#monitorHostSelect').addEventListener('change', async event => { MonitorState.setConfig(event.target.value, null); if (event.target.value) { try { MonitorState.config = await HostStore.config(event.target.value); } catch (error) { showToast(error.message, 'error'); } } loadMonitor(); });
   populateMonitorHosts(); renderMonitorChart();
