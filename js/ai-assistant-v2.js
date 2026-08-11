@@ -5,6 +5,7 @@ const AI_V2_SETTINGS_KEY = 'panel_ai_settings';
 const AI_V2_KEY_STORAGE = 'panel_ai_api_key';
 const AI_V2_KEYS_STORAGE = 'panel_ai_api_keys';
 const AI_V2_CUSTOM_PROVIDERS_KEY = 'panel_ai_custom_providers';
+const AI_V2_PROVIDER_SETTINGS_KEY = 'panel_ai_provider_settings';
 
 function aiV2Slug(value) {
   const text = String(value || '').trim(); const ascii = text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 36);
@@ -46,12 +47,33 @@ function aiV2RenderCustomProviders() {
   const list = $('#aiCustomProviderList'); const providers = aiV2CustomProviders();
   list.innerHTML = providers.length ? providers.map(provider => `<article class="ai-custom-provider" data-provider-id="${escapeHtml(provider.id)}"><div class="ai-custom-provider-main"><strong>◈ ${escapeHtml(provider.label)}</strong><span>${escapeHtml(provider.baseUrl)}</span><small>${provider.vision ? '支持图片识别' : '文本模型'}</small></div><div class="ai-custom-models">${provider.models.map(model => `<div class="ai-custom-model"><span>${escapeHtml(model)}</span><div><span class="ai-custom-test-status" data-test-provider="${escapeHtml(provider.id)}" data-test-model="${escapeHtml(model)}">待测试</span><button class="btn btn-secondary btn-sm" type="button" data-test-custom-provider="${escapeHtml(provider.id)}" data-test-custom-model="${escapeHtml(model)}">◌ 测试</button></div></div>`).join('')}</div></article>`).join('') : '<p class="ai-custom-empty">尚未添加自定义服务商。添加后会自动出现在服务商和模型选择器中。</p>';
 }
-function aiV2PersistSettings(settings) { localStorage.setItem(AI_V2_SETTINGS_KEY, JSON.stringify({ provider: settings.provider, baseUrl: settings.baseUrl, model: settings.model, reasoning: Boolean(settings.reasoning) })); }
+function aiV2MountCustomProviderForm() {
+  const divider = $('.ai-custom-divider'); const actions = $('#btnTestAiConnection').closest('.settings-actions');
+  if (!divider || !actions || $('#aiCustomProviderArea')) return;
+  const area = document.createElement('section'); area.className = 'ai-inline-custom'; area.id = 'aiCustomProviderArea'; area.hidden = true;
+  let node = divider;
+  for (let index = 0; node && index < 4; index += 1) { const next = node.nextElementSibling; area.append(node); node = next; }
+  actions.after(area);
+  const select = $('#settingAiProvider'); const picker = document.createElement('div'); picker.className = 'ai-provider-picker'; select.before(picker); picker.append(select);
+  const button = document.createElement('button');
+  button.className = 'btn btn-secondary btn-sm ai-provider-add'; button.id = 'btnToggleAiCustomProvider'; button.type = 'button'; button.title = '添加自定义服务商'; button.setAttribute('aria-label', '添加自定义服务商'); button.textContent = '✚';
+  picker.append(button); button.addEventListener('click', () => { area.hidden = !area.hidden; button.classList.toggle('active', !area.hidden); if (!area.hidden) $('#settingAiCustomProviderName').focus(); });
+}
+function aiV2ProviderProfiles() { try { const profiles = JSON.parse(localStorage.getItem(AI_V2_PROVIDER_SETTINGS_KEY) || '{}'); return profiles && typeof profiles === 'object' && !Array.isArray(profiles) ? profiles : {}; } catch { return {}; } }
+function aiV2PersistProviderProfile(settings) {
+  const baseUrl = aiV2ValidateBaseUrl(settings?.baseUrl); const model = String(settings?.model || '').trim();
+  if (!settings?.provider || !baseUrl || !model) return;
+  const profiles = aiV2ProviderProfiles(); profiles[settings.provider] = { baseUrl, model, reasoning: Boolean(settings.reasoning) };
+  localStorage.setItem(AI_V2_PROVIDER_SETTINGS_KEY, JSON.stringify(profiles));
+}
+function aiV2Profile(provider) { return aiV2ProviderProfiles()[provider.id] || {}; }
+function aiV2PersistSettings(settings) { aiV2PersistProviderProfile(settings); localStorage.setItem(AI_V2_SETTINGS_KEY, JSON.stringify({ provider: settings.provider, baseUrl: settings.baseUrl, model: settings.model, reasoning: Boolean(settings.reasoning) })); }
 function aiV2Settings() {
   let saved = {}; try { saved = JSON.parse(localStorage.getItem(AI_V2_SETTINGS_KEY) || '{}') || {}; } catch { saved = {}; }
   const provider = aiV2Provider(saved.provider || 'deepseek');
+  const profile = aiV2Profile(provider);
   aiV2MigrateLegacyKey(provider.id);
-  return { provider: provider.id, baseUrl: saved.baseUrl || provider.baseUrl, model: saved.model || provider.models[0], reasoning: Boolean(saved.reasoning), apiKey: aiV2GetApiKey(provider.id) };
+  return { provider: provider.id, baseUrl: profile.baseUrl || saved.baseUrl || provider.baseUrl, model: profile.model || saved.model || provider.models[0], reasoning: profile.model ? Boolean(profile.reasoning) : Boolean(saved.reasoning), apiKey: aiV2GetApiKey(provider.id) };
 }
 function aiV2UpdateProviderStatus() {
   const settings = AppState.aiSettings || aiV2Settings(); const provider = aiV2Provider(settings.provider);
@@ -76,11 +98,19 @@ function aiV2RenderPresets(id, selected = '') {
   if (provider.models.includes(selected)) preset.value = selected;
   $('#aiVisionHint').textContent = provider.vision ? '可调用图片识别模型' : '当前预设为文本模型';
 }
+function aiV2RememberActiveProvider() {
+  const active = AppState.aiSettings?.provider;
+  if (!active) return;
+  aiV2PersistProviderProfile({ provider: active, baseUrl: $('#settingAiBaseUrl').value, model: $('#settingAiModel').value, reasoning: $('#settingAiReasoning').checked });
+}
 function aiV2ApplyProvider(id, keepModel = false) {
-  const provider = aiV2Provider(id); aiV2RenderPresets(id, keepModel ? $('#settingAiModel').value : '');
-  $('#settingAiBaseUrl').value = provider.baseUrl;
-  if (!keepModel) $('#settingAiModel').value = provider.models[0] || '';
-  $('#settingAiApiKey').value = aiV2GetApiKey(provider.id);
+  aiV2RememberActiveProvider();
+  const provider = aiV2Provider(id); const profile = aiV2Profile(provider);
+  const model = keepModel ? $('#settingAiModel').value : (profile.model || provider.models[0] || '');
+  aiV2RenderPresets(id, model); $('#settingAiBaseUrl').value = profile.baseUrl || provider.baseUrl;
+  $('#settingAiModel').value = model; $('#settingAiReasoning').checked = Boolean(profile.reasoning);
+  const settings = { provider: provider.id, baseUrl: $('#settingAiBaseUrl').value, model, reasoning: $('#settingAiReasoning').checked, apiKey: aiV2GetApiKey(provider.id) };
+  AppState.aiSettings = settings; $('#settingAiApiKey').value = settings.apiKey; aiV2RenderQuickModels(); aiV2UpdateProviderStatus();
 }
 function saveAiSettingsV2() {
   const settings = { provider: $('#settingAiProvider').value, baseUrl: aiV2ValidateBaseUrl($('#settingAiBaseUrl').value), model: $('#settingAiModel').value.trim(), reasoning: $('#settingAiReasoning').checked, apiKey: $('#settingAiApiKey').value.trim() };
@@ -229,6 +259,7 @@ async function aiV2Send() {
   finally { reply.streaming = false; reply.reasoning = false; send.disabled = false; send.textContent = '➤ 发送'; aiV2RenderMessages(); input.focus(); }
 }
 function initAiAssistantV2() {
+  aiV2MountCustomProviderForm();
   AppState.aiSettings = aiV2Settings(); AppState.aiMessages = [{ role: 'assistant', content: '你好，我会结合当前面板状态协助你处理连接、终端、文件、监控和日志。' }];
   aiV2RenderProviderOptions(AppState.aiSettings.provider); aiV2RenderCustomProviders();
   aiV2RenderPresets(AppState.aiSettings.provider, AppState.aiSettings.model); $('#settingAiBaseUrl').value = AppState.aiSettings.baseUrl; $('#settingAiModel').value = AppState.aiSettings.model; $('#settingAiApiKey').value = AppState.aiSettings.apiKey; $('#settingAiReasoning').checked = AppState.aiSettings.reasoning; aiV2RenderQuickModels();
