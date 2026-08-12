@@ -17,6 +17,7 @@
     <header class="topbar">
       <h1 class="app-brand"><span class="app-brand-icon" data-ui-icon="server" aria-hidden="true"></span><span>服务器管理面板</span></h1>
       <div class="topbar-right">
+        <label class="global-host-context"><span class="sr-only">当前服务器</span><span data-ui-icon="server" aria-hidden="true"></span><select id="globalHostSelector" aria-label="选择当前服务器"><option value="">选择服务器</option></select></label>
         <span class="conn-indicator" id="connIndicator">
           <span class="dot"></span> 未连接
         </span>
@@ -324,6 +325,8 @@
   <script src="js/state.js"></script>
   <script src="js/utils.js"></script>
   <script src="js/event-bus.js"></script>
+  <script src="js/core/module-registry.js"></script>
+  <script src="js/core/ui-components.js"></script>
   <script src="js/http.js"></script>
   <script src="js/error-handler.js"></script>
   <script src="js/toast.js"></script>
@@ -334,6 +337,8 @@
   <script src="js/host-model.js"></script>
   <script src="js/host-action-guard.js"></script>
   <script src="js/hosts.js"></script>
+  <script src="js/core/host-context.js"></script>
+  <script src="js/core/host-selector.js"></script>
   <script src="js/network.js"></script>
   <script src="js/connection.js"></script>
   <script src="js/uploader.js"></script>
@@ -353,6 +358,8 @@
   <script src="js/admin-console.js"></script>
   <script src="js/hotkeys.js"></script>
   <script src="js/ai-assistant-v2.js"></script>
+  <script src="js/core/panel-router.js"></script>
+  <script src="js/core/panel-modules.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

@@ -686,6 +686,7 @@ function initSoftwareManager() {
     updateSoftwareAvailability();
     if (isCurrentSSHConnectionVerified() && softwareState.selectedId) refreshSoftwareCompatibility();
   });
+  EventBus.on('host:changed', payload => { if (!payload?.hostId) return; renderSoftwareHostSelector(); updateSoftwareAvailability(); });
   EventBus.on('auth:changed', authenticated => {
     if (authenticated) { renderSoftwareHostSelector(); loadSoftwareCatalog(); loadSoftwareTasks().then(startSoftwareTaskPolling).catch(() => {}); }
     else { softwareState.hostLoading = false; softwareState.pendingHostId = ''; renderSoftwareHostSelector(); updateSoftwareAvailability(); }

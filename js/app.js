@@ -2,7 +2,7 @@
  * 主入口 - 事件绑定 & 初始化
  */
 
-function switchTab(tabName) {
+function legacySwitchTab(tabName) {
   const publicTabs = new Set(['connect']);
   if (!AppState.isAuthenticated && !publicTabs.has(tabName)) { $('#authOverlay')?.classList.add('active'); showToast('请先登录后继续操作', 'info'); return false; }
   $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tabName));
@@ -15,6 +15,13 @@ function switchTab(tabName) {
   if (tabName === 'operations') { populateHostOperationsHosts?.(); loadHostOperations?.(); }
   if (tabName === 'admin') loadAdminConsole?.();
   return true;
+}
+
+function switchTab(tabName) {
+  if (typeof PanelRouter !== 'undefined' && typeof PanelModuleRegistry !== 'undefined' && PanelModuleRegistry.byRoute(tabName)) {
+    return PanelRouter.navigate(tabName, { hostId: HostContext?.getCurrentHostId?.() || AppState.activeHostId });
+  }
+  return legacySwitchTab(tabName);
 }
 
 function handleUploadClick() {
@@ -95,6 +102,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initTheme();
   loadSSHConfig();
   initHostList();
+  initPanelFramework?.();
   bindEvents();
   updatePlatformFields();
   renderUploadList();
@@ -119,6 +127,8 @@ document.addEventListener('DOMContentLoaded', () => {
   validateConfig();
   $('#panelVersion').textContent = APP_CONFIG.version;
   loadSettings();
+  const initialPanelState = PanelRouter?.readHash?.();
+  if (initialPanelState?.route && PanelModuleRegistry?.byRoute(initialPanelState.route)) PanelRouter.navigate(initialPanelState.route, { hostId: initialPanelState.hostId });
   EventBus.on('auth:changed', authenticated => { if (authenticated) { loadSettings(); aiV2RefreshConversations?.(); } });
 });
 

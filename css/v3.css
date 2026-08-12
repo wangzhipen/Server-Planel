@@ -52,6 +52,17 @@
 .ops-metric.critical::after { background: var(--error); }
 .ops-metric strong { font-variant-numeric: tabular-nums; }
 
+/* V2.0 shared shell primitives. */
+.global-host-context { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-secondary); }
+.global-host-context .ui-icon { width: 15px; height: 15px; color: var(--primary); }
+.global-host-context select { max-width: 190px; min-height: 30px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-input); color: var(--text); font: inherit; font-size: 12px; }
+.global-host-context select:disabled { opacity: .6; cursor: not-allowed; }
+.panel-status-badge, .panel-loading-state, .panel-empty-state, .panel-error-state { display: inline-flex; align-items: center; gap: 7px; }
+.panel-status-badge { min-height: 22px; padding: 2px 7px; border: 1px solid var(--border); border-radius: 5px; color: var(--text-secondary); font-size: 11px; }
+.panel-status-badge.good { border-color: var(--success); color: var(--success); }.panel-status-badge.bad { border-color: var(--error); color: var(--error); }.panel-status-badge.pending { border-color: var(--warning); color: var(--warning); }
+.panel-status-badge .ui-icon, .panel-loading-state .ui-icon, .panel-empty-state .ui-icon, .panel-error-state .ui-icon { width: 14px; height: 14px; }
+.panel-loading-state, .panel-empty-state, .panel-error-state { justify-content: center; width: 100%; min-height: 100px; color: var(--text-secondary); font-size: 12px; }
+.panel-empty-state { flex-direction: column; }.panel-empty-state strong, .panel-error-state strong { color: var(--text); font-weight: 500; }.panel-error-state { color: var(--error); }
 /* V1.9 Host Operations: dense, Host-scoped, and deliberately action restrained. */
 .host-operations { min-width: 0; }
 .host-operations-state { margin: 0 0 12px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-input); color: var(--text-secondary); font-size: 12px; }
@@ -88,6 +99,7 @@
 
 @media (max-width: 920px) { .host-operations-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }.host-operations-grid { grid-template-columns: 1fr; gap: 0; } }
 @media (max-width: 640px) { .host-operations .panel-heading, .host-operations-section-head { align-items: stretch; flex-direction: column; }.host-operations .inline-actions, .host-operations-toolbar { width: 100%; }.host-operations .inline-actions > *, .host-operations-toolbar input { flex: 1; width: auto; }.host-operations-toolbar .btn { flex: 0 0 auto; }.host-operations-overview { grid-template-columns: 1fr; }.host-operations-table { min-width: 610px; }.host-operation-metric { min-height: 64px; } }
+@media (max-width: 640px) { .global-host-context { flex: 1 1 100%; order: 3; }.global-host-context select { max-width: none; width: 100%; } }
 
 .admin-readiness { margin-top: 18px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-input); }
 .admin-readiness-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }

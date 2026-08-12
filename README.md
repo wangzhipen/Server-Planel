@@ -157,3 +157,7 @@ npm.cmd test
 ### V1.8 WebShell connection reliability
 
 Per-tab lifecycle state, fresh-ticket reconnect (1s/2s/5s, three attempts), offline-aware recovery, SSH keepalive, bounded PTY resize and metadata-only SSH session history are included.
+
+### V2.0 Modular server operations panel
+
+V2.0 introduces a lightweight internal panel framework for individuals and small teams. `PanelRouter`, `PanelModuleRegistry`, `HostContext`, the shared Header Host selector and shared UI state helpers provide a stable extension seam while retaining the existing backend, SQLite schema, credentials, tickets and WebSocket contracts. See [`docs/v2.0-modular-panel.md`](docs/v2.0-modular-panel.md).
