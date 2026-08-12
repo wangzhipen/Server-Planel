@@ -36,6 +36,7 @@ async function withAssetApi(run, options = {}) {
     issueConnectionTicket: (_user, _connection, _capability, metadata) => ({ ticket: `ticket-${metadata.purpose}`, expiresAt: Date.now() + 60000 }),
     resolveHostConnection: id => ({ hostId: id, host: '192.0.2.10', port: 22, username: 'root', password: 'secret' }),
     isHostActive: options.isHostActive || (() => false),
+    hasActiveSoftwareTask: options.hasActiveSoftwareTask || (async () => false),
   }));
   const server = http.createServer(app);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -128,12 +129,23 @@ test('host deletion rejects an active terminal session', async () => {
   }, { isHostActive: id => id === activeHostId });
 });
 
+test('host deletion rejects an active software deployment task', async () => {
+  let activeHostId = '';
+  await withAssetApi(async ({ request }) => {
+    const created = await request('/hosts', { method: 'POST', body: JSON.stringify({ name: 'deploy-01', address: '192.0.2.11', credential: { name: 'deploy', type: 'ssh-password', username: 'root', password: 'secret' } }) });
+    activeHostId = created.body.host.id;
+    const removed = await request(`/hosts/${activeHostId}`, { method: 'DELETE' });
+    assert.equal(removed.status, 409);
+    assert.equal(removed.body.code, 'HOST_IN_USE');
+  }, { hasActiveSoftwareTask: async (id, tx) => id === activeHostId && Boolean(tx) });
+});
+
 test('panel settings use SQLite persistence and reject sensitive fields', async () => {
   await withAssetApi(async ({ request, settings }) => {
     const defaults = await request('/settings/panel');
     assert.equal(defaults.status, 200);
     assert.deepEqual(defaults.body.settings, {
-      defaultDir: '', terminalFontSize: 14, toastDuration: 3500, monitorInterval: 10000, monitorSampleIntervalSeconds: 60, monitorRetentionDays: 7, monitorMaxConcurrency: 5, alertHistoryRetentionDays: 90, notificationHistoryRetentionDays: 30,
+      defaultDir: '', terminalFontSize: 14, toastDuration: 3500, monitorInterval: 10000, monitorSampleIntervalSeconds: 60, monitorRetentionDays: 7, monitorMaxConcurrency: 5, alertHistoryRetentionDays: 90, notificationHistoryRetentionDays: 30, softwareTaskMaxConcurrency: 2, softwareTaskTimeoutSeconds: 1800, softwareTaskRetentionDays: 90, softwareTaskLogRetentionDays: 30,
     });
 
     const saved = await request('/settings/panel', {
@@ -144,7 +156,7 @@ test('panel settings use SQLite persistence and reject sensitive fields', async 
     });
     assert.equal(saved.status, 200);
     assert.deepEqual(saved.body.settings, {
-      defaultDir: '/srv/apps', terminalFontSize: 20, toastDuration: 1000, monitorInterval: 300000, monitorSampleIntervalSeconds: 30, monitorRetentionDays: 90, monitorMaxConcurrency: 20, alertHistoryRetentionDays: 90, notificationHistoryRetentionDays: 30,
+      defaultDir: '/srv/apps', terminalFontSize: 20, toastDuration: 1000, monitorInterval: 300000, monitorSampleIntervalSeconds: 30, monitorRetentionDays: 90, monitorMaxConcurrency: 20, alertHistoryRetentionDays: 90, notificationHistoryRetentionDays: 30, softwareTaskMaxConcurrency: 2, softwareTaskTimeoutSeconds: 1800, softwareTaskRetentionDays: 90, softwareTaskLogRetentionDays: 30,
     });
     assert.equal((await settings.get('ui.defaultDir')).value, '/srv/apps');
 

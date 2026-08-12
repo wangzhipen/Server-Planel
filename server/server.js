@@ -22,6 +22,7 @@ const { evaluateProductionReadiness, assertProductionConfiguration } = require('
 const createFileRouter = require('./routes/files');
 const createUploadRouter = require('./routes/upload');
 const createSoftwareRouter = require('./routes/software');
+const createSoftwareTaskRouter = require('./routes/software-tasks');
 const createAiRouter = require('./routes/ai');
 const createAiStreamRouter = require('./routes/ai-stream');
 const { attachSoftwareInstaller } = require('./software/websocket');
@@ -38,12 +39,14 @@ const { createMigrationMappingRepository } = require('./repositories/migration-m
 const { createSettingsRepository } = require('./repositories/settings-repository');
 const { createMonitoringRepository } = require('./repositories/monitoring-repository');
 const { createAlertingRepository } = require('./repositories/alerting-repository');
+const { createSoftwareTaskRepository } = require('./repositories/software-task-repository');
 const { initDatabase, closeDatabase } = require('./db/database');
 const { createHostConnectionResolver } = require('./services/host-connection');
 const { MonitoringCollector } = require('./services/monitoring-collector');
 const { MonitoringScheduler } = require('./services/monitoring-scheduler');
 const { AlertEvaluationService } = require('./services/alert-evaluation');
 const { NotificationWorker } = require('./services/notification-worker');
+const { SoftwareTaskWorker } = require('./services/software-task-worker');
 const { sendWebhook } = require('./services/webhook-client');
 const { createAlertRouter } = require('./routes/alerts');
 const { createMonitoringRouter } = require('./routes/monitoring');
@@ -103,6 +106,8 @@ let monitoringRepository = null;
 let monitoringScheduler = null;
 let alertingRepository = null;
 let notificationWorker = null;
+let softwareTaskRepository = null;
+let softwareTaskWorker = null;
 function markDatabaseUnavailable(error) {
   databaseReady = false;
   databaseError = error;
@@ -634,13 +639,16 @@ async function initializePersistence() {
     settingsRepository = createSettingsRepository(database);
     monitoringRepository = createMonitoringRepository(database);
     alertingRepository = createAlertingRepository(database);
+    softwareTaskRepository = createSoftwareTaskRepository(database);
     resolveHostConnection = createHostConnectionResolver(hostRepository, credentialRepository);
-    persistenceRouter.use(createAssetRouter({ hosts: hostRepository, credentials: credentialRepository, store: assetStore, mappings: migrationMappingRepository, settings: settingsRepository, writeAuditEntry, testConnection: testManagedConnection, issueConnectionTicket, resolveHostConnection, isHostActive: hostId => (activeTerminalHostSessions.get(String(hostId)) || 0) > 0, onDatabaseUnavailable: markDatabaseUnavailable, onMonitoringSettingsChanged: () => monitoringScheduler?.restart() }));
+    persistenceRouter.use(createAssetRouter({ hosts: hostRepository, credentials: credentialRepository, store: assetStore, mappings: migrationMappingRepository, settings: settingsRepository, writeAuditEntry, testConnection: testManagedConnection, issueConnectionTicket, resolveHostConnection, isHostActive: hostId => (activeTerminalHostSessions.get(String(hostId)) || 0) > 0, hasActiveSoftwareTask: hostId => softwareTaskRepository.hasActiveForHost(hostId), onDatabaseUnavailable: markDatabaseUnavailable, onMonitoringSettingsChanged: () => monitoringScheduler?.restart() }));
     persistenceRouter.use(createMonitoringRouter({ hosts: hostRepository, monitoring: monitoringRepository, collector: new MonitoringCollector(), resolveHostConnection, writeAuditEntry }));
     persistenceRouter.use(createAlertRouter({ alerts: alertingRepository, hosts: hostRepository, writeAuditEntry }));
     const alertEvaluator = new AlertEvaluationService({ alerts: alertingRepository, channels: alertingRepository });
-    monitoringScheduler = new MonitoringScheduler({ hosts: hostRepository, resolveHostConnection, collector: new MonitoringCollector(), monitoring: monitoringRepository, settings: settingsRepository, alertEvaluator, alerting: alertingRepository });
+    monitoringScheduler = new MonitoringScheduler({ hosts: hostRepository, resolveHostConnection, collector: new MonitoringCollector(), monitoring: monitoringRepository, settings: settingsRepository, alertEvaluator, alerting: alertingRepository, softwareTasks: softwareTaskRepository });
     notificationWorker = new NotificationWorker({ alerts: alertingRepository, channels: alertingRepository, deliver: sendWebhook });
+    softwareTaskWorker = new SoftwareTaskWorker({ tasks: softwareTaskRepository, hosts: hostRepository, resolveHostConnection, settings: settingsRepository });
+    persistenceRouter.use(createSoftwareTaskRouter({ tasks: softwareTaskRepository, hosts: hostRepository, settings: settingsRepository, worker: softwareTaskWorker, writeAuditEntry, store: assetStore }));
     databaseReady = true;
   } catch (error) {
     databaseError = error;
@@ -652,6 +660,7 @@ async function startServer() {
   await initializePersistence();
   if (monitoringScheduler) await monitoringScheduler.start();
   if (notificationWorker) await notificationWorker.start();
+  if (softwareTaskWorker) await softwareTaskWorker.start();
   server.listen(TLS_ENABLED ? HTTPS_PORT : PORT, BIND_HOST, () => {
   console.log(`
 ╔══════════════════════════════════════════════════════╗
@@ -680,8 +689,10 @@ async function shutdown(signal) {
   shuttingDown = true;
   monitoringScheduler?.stop();
   notificationWorker?.stop();
+  softwareTaskWorker?.stop();
   await monitoringScheduler?.waitForIdle();
   await notificationWorker?.waitForIdle();
+  await softwareTaskWorker?.waitForIdle();
   console.log(`\n收到 ${signal}，正在关闭服务...`);
   wss.clients.forEach(client => client.close());
   softwareInstallerWss.clients.forEach(client => client.close());

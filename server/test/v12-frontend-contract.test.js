@@ -21,10 +21,10 @@ test('normal Host consumers send host identity and tickets without credential fi
   assert.match(monitor, /http\.post\('\/api\/server-stats', \{ hostId, connectionTicket \}\)/);
   assert.match(uploader, /setRequestHeader\('X-Host-Id', cfg\.hostId \|\| AppState\.activeHostId\)/);
   assert.match(uploader, /setRequestHeader\('X-Connection-Ticket', AppState\.connectionTicket\)/);
-  assert.match(software, /JSON\.stringify\(\{ type: 'init', \.\.\.payload, connectionTicket \}\)/);
+  assert.match(software, /http\.post\('\/api\/software\/tasks', \{ hostId: payload\.hostId, operation: payload\.operation, software: payload\.softwareId/);
   assert.match(hosts, /http\.post\('\/api\/remote-desktop\/launch', \{ connectionTicket: await HostStore\.issueTicket\(id, 'remote-desktop'\), hostId:/);
   assert.doesNotMatch(monitor, /http\.post\('\/api\/server-stats',[\s\S]{0,160}(password|privateKey)/);
-  assert.doesNotMatch(software, /ws\.send\(JSON\.stringify\([\s\S]{0,220}(password|privateKey)/);
+  assert.doesNotMatch(software, /http\.post\('\/api\/software\/tasks',[\s\S]{0,320}(password|privateKey|connectionTicket)/);
   assert.doesNotMatch(hosts, /http\.post\('\/api\/remote-desktop\/launch',[\s\S]{0,220}(password|privateKey)/);
 });
 

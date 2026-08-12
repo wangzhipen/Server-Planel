@@ -21,6 +21,12 @@ const softwareState = {
   hostRequest: 0,
   bundles: [],
   selectedBundleId: '',
+  tasks: [],
+  selectedTaskId: '',
+  taskPoller: null,
+  taskLogSequence: 0,
+  taskListRequest: 0,
+  taskDetailRequest: 0,
 };
 
 async function postSoftwareWithTicket(url, body) {
@@ -47,6 +53,13 @@ function resetSoftwareUserState() {
   softwareState.hostLoading = false;
   softwareState.pendingHostId = '';
   softwareState.hostRequest += 1;
+  if (softwareState.taskPoller) clearInterval(softwareState.taskPoller);
+  softwareState.taskPoller = null;
+  softwareState.tasks = [];
+  softwareState.selectedTaskId = '';
+  softwareState.taskLogSequence = 0;
+  softwareState.taskListRequest += 1;
+  softwareState.taskDetailRequest += 1;
   const version = $('#softwareVersion');
   if (version) { version.disabled = true; version.innerHTML = '<option value="">请先选择软件</option>'; }
   const platform = $('#softwarePlatform');
@@ -55,6 +68,12 @@ function resetSoftwareUserState() {
   if (progress) progress.hidden = true;
   const output = $('#softwareOutput');
   if (output) output.textContent = '';
+  const taskList = $('#softwareTaskList');
+  if (taskList) taskList.innerHTML = '<p class="empty-hint">登录后可查看软件部署任务。</p>';
+  const taskDetail = $('#softwareTaskDetail');
+  if (taskDetail) taskDetail.hidden = true;
+  const taskOutput = $('#softwareTaskOutput');
+  if (taskOutput) taskOutput.textContent = '';
   const bundleConfig = $('#softwareBundleConfig');
   if (bundleConfig) bundleConfig.hidden = true;
   if (typeof updateSoftwareAvailability === 'function') updateSoftwareAvailability();
@@ -536,94 +555,94 @@ function finishSoftwareOperation(token, ws = null) {
   return true;
 }
 
+function taskStatusLabel(status) { return ({ pending: '排队中', running: '执行中', success: '已完成', failed: '失败', cancelled: '已取消' })[status] || status; }
+function taskIsActive(task) { return task && ['pending', 'running'].includes(task.status); }
+function formatTaskTime(value) { return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '-'; }
+function renderSoftwareTasks() {
+  const list = $('#softwareTaskList'); if (!list) return;
+  const tasks = softwareState.tasks || [];
+  list.innerHTML = tasks.length ? tasks.map(task => `<button type="button" class="software-task-row${task.id === softwareState.selectedTaskId ? ' selected' : ''}" data-task-id="${escapeHtml(task.id)}"><span class="software-task-status ${escapeHtml(task.status)}">${escapeHtml(taskStatusLabel(task.status))}</span><span class="software-task-main"><strong>${escapeHtml(task.hostName)} · ${escapeHtml(task.software)} ${escapeHtml(task.version)}</strong><small>${escapeHtml(task.operation === 'uninstall' ? '卸载' : '安装')} · ${escapeHtml(task.phase)} · ${escapeHtml(formatTaskTime(task.createdAt))}</small></span></button>`).join('') : '<p class="empty-hint">暂无软件部署任务。选择软件后创建任务，刷新页面后仍可继续查看进度。</p>';
+  $$('#softwareTaskList [data-task-id]').forEach(item => item.addEventListener('click', () => selectSoftwareTask(item.dataset.taskId)));
+}
+
+function renderSelectedTask(task, logs = []) {
+  const detail = $('#softwareTaskDetail'); if (!detail) return;
+  if (!task) { detail.hidden = true; return; }
+  detail.hidden = false;
+  $('#softwareTaskTitle').textContent = `${task.hostName} · ${task.software} ${task.version}`;
+  $('#softwareTaskMeta').textContent = `${task.operation === 'uninstall' ? '卸载' : '安装'} · ${taskStatusLabel(task.status)} · ${task.phase} · 创建于 ${formatTaskTime(task.createdAt)}`;
+  $('#softwareTaskCancel').hidden = !taskIsActive(task);
+  $('#softwareTaskCancel').disabled = task.status !== 'pending' && task.status !== 'running';
+  const output = $('#softwareTaskOutput');
+  if (logs.length) output.textContent += logs.map(log => `${log.stream === 'stderr' ? '[stderr] ' : ''}${log.message}`).join('');
+  output.scrollTop = output.scrollHeight;
+}
+
+async function loadSoftwareTasks({ preserveSelection = true } = {}) {
+  const status = $('#softwareTaskStatus')?.value || '';
+  const request = ++softwareState.taskListRequest;
+  const data = await http.get(`/api/software/tasks?limit=50${status ? `&status=${encodeURIComponent(status)}` : ''}`);
+  if (request !== softwareState.taskListRequest) return false;
+  softwareState.tasks = data.tasks || [];
+  const previousSelectionExists = softwareState.tasks.some(task => task.id === softwareState.selectedTaskId);
+  if (!preserveSelection || !previousSelectionExists) {
+    softwareState.selectedTaskId = softwareState.tasks[0]?.id || '';
+    softwareState.taskLogSequence = 0;
+  }
+  renderSoftwareTasks();
+  if (softwareState.selectedTaskId) await selectSoftwareTask(softwareState.selectedTaskId, { append: preserveSelection && previousSelectionExists });
+  else renderSelectedTask(null);
+  return true;
+}
+
+async function selectSoftwareTask(id, { append = false } = {}) {
+  const taskId = String(id || ''); if (!taskId) return;
+  const request = ++softwareState.taskDetailRequest;
+  softwareState.selectedTaskId = taskId;
+  const afterSequence = append ? softwareState.taskLogSequence : 0;
+  if (!append) { softwareState.taskLogSequence = 0; $('#softwareTaskOutput').textContent = ''; }
+  renderSoftwareTasks();
+  const detail = await http.get(`/api/software/tasks/${encodeURIComponent(taskId)}`);
+  if (request !== softwareState.taskDetailRequest || taskId !== softwareState.selectedTaskId) return false;
+  const logs = await http.get(`/api/software/tasks/${encodeURIComponent(taskId)}/logs?afterSequence=${afterSequence}&limit=200`);
+  if (request !== softwareState.taskDetailRequest || taskId !== softwareState.selectedTaskId) return false;
+  softwareState.taskLogSequence = logs.nextSequence || softwareState.taskLogSequence;
+  renderSelectedTask(detail.task, logs.logs || []);
+  return true;
+}
+
+function startSoftwareTaskPolling() {
+  if (softwareState.taskPoller) return;
+  softwareState.taskPoller = setInterval(() => {
+    if (!AppState.isAuthenticated || !softwareState.selectedTaskId) return;
+    loadSoftwareTasks().catch(error => console.warn('[SOFTWARE_TASK_POLL_FAILED]', error.message));
+  }, 2000);
+}
+
+async function cancelSelectedSoftwareTask() {
+  const task = softwareState.tasks.find(item => item.id === softwareState.selectedTaskId); if (!task) return;
+  showModal({ title: '取消部署任务', message: `将尝试中断 ${task.hostName} 上 ${task.software} 的${task.operation === 'uninstall' ? '卸载' : '安装'}。远程服务器已产生的变更不会自动回滚。`, type: 'danger', onConfirm: async () => {
+    try { await http.post(`/api/software/tasks/${encodeURIComponent(task.id)}/cancel`, {}); showToast('已请求取消部署任务', 'info'); await loadSoftwareTasks(); } catch (error) { showToast(error.message, 'error'); }
+  } });
+}
+
 async function startSoftwareOperation(operation = 'install') {
   let payload;
   try { payload = operation === 'uninstall' ? getSoftwareRemovePayload() : getSoftwareInstallPayload(); } catch (error) { showToast(error.message, 'error'); return; }
-  const operationToken = {};
-  softwareState.operationToken = operationToken;
-  softwareState.installing = true;
-  const generation = softwareState.generation;
-  updateSoftwareAvailability();
   $('#softwareProgress').hidden = false;
   $('#softwareOutput').textContent = '';
-  setSoftwareProgress(operation === 'uninstall' ? '准备卸载' : '准备安装', '获取安全连接票据', 5);
+  setSoftwareProgress(operation === 'uninstall' ? '创建卸载任务' : '创建安装任务', '正在提交', 5);
 
   try {
-    if (!AppState.isAuthenticated || generation !== softwareState.generation) {
-      finishSoftwareOperation(operationToken);
-      return;
-    }
-    const connectionTicket = await HostStore.issueTicket(AppState.activeHostId, 'software');
-    const ticketData = await http.post('/api/ws-ticket', {});
-    if (!AppState.isAuthenticated || generation !== softwareState.generation || softwareState.operationToken !== operationToken) {
-      finishSoftwareOperation(operationToken);
-      return;
-    }
-    const ws = new WebSocket(getWsUrl(ticketData.ticket, CONFIG.softwareWsPath));
-    softwareState.ws = ws;
-    let terminalEvent = false;
-    let heartbeat = null;
-    const cleanup = () => {
-      if (heartbeat) clearInterval(heartbeat);
-      heartbeat = null;
-      finishSoftwareOperation(operationToken, ws);
-    };
-
-    ws.onopen = () => {
-      if (!AppState.isAuthenticated || generation !== softwareState.generation || softwareState.operationToken !== operationToken || softwareState.ws !== ws) { cleanup(); ws.close(1000, '登录态已失效'); return; }
-      appendSoftwareOutput(`${operation === 'uninstall' ? '连接卸载服务' : '连接安装服务'}：${payload.softwareId} ${payload.version}\n`);
-      ws.send(JSON.stringify({ type: 'init', ...payload, connectionTicket }));
-      heartbeat = setInterval(() => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping' })); }, 25000);
-      softwareState.heartbeat = heartbeat;
-    };
-    ws.onmessage = event => {
-      if (softwareState.operationToken !== operationToken || softwareState.ws !== ws || generation !== softwareState.generation) return;
-      let message;
-      try { message = JSON.parse(event.data); } catch { appendSoftwareOutput('收到无效的安装服务消息\n', 'stderr'); return; }
-      if (message.type === 'status') {
-        const installing = message.stage === 'installing' || message.stage === 'uninstalling';
-        setSoftwareProgress(message.message, installing ? (operation === 'uninstall' ? '卸载中' : '安装中') : '环境探测', installing ? 35 : 15);
-        appendSoftwareOutput(`${message.message}\n`);
-      } else if (message.type === 'platform') {
-        softwareState.platform = message.platform;
-        setSoftwareProgress('服务器环境识别完成', `${message.platform.os} ${message.platform.version}`, 25);
-      } else if (message.type === 'plan') {
-        renderSoftwarePlatform(softwareState.platform || {}, message.plan);
-        appendSoftwareOutput(`${operation === 'uninstall' ? '卸载包' : '安装包'}：${message.plan.packageName}\n${message.plan.installedVersion ? `已安装版本：${message.plan.installedVersion}\n` : ''}工作目录：${message.plan.workspace}\n`);
-      } else if (message.type === 'output') {
-        setSoftwareProgress(operation === 'uninstall' ? '正在卸载二进制包' : '正在执行二进制安装', operation === 'uninstall' ? '卸载中' : '安装中', 70);
-        appendSoftwareOutput(message.data, message.stream);
-      } else if (message.type === 'complete') {
-        terminalEvent = true;
-        setSoftwareProgress(operation === 'uninstall' ? '卸载完成' : '安装完成', '成功', 100);
-        appendSoftwareOutput(`\n✅ ${message.message}\n`);
-        showToast(operation === 'uninstall' ? '软件删除成功' : '软件安装成功', 'success');
-        cleanup();
-        ws.close(1000, 'complete');
-      } else if (message.type === 'error') {
-        terminalEvent = true;
-        setSoftwareProgress(operation === 'uninstall' ? '软件删除未完成' : '软件安装未完成', '失败', 100);
-        appendSoftwareOutput(`\n❌ [${message.stage || 'unknown'}${message.exitCode === null || message.exitCode === undefined ? '' : `/${message.exitCode}`}] ${message.message}\n`, 'stderr');
-        showToast(message.message, 'error');
-        cleanup();
-        ws.close(1011, 'install failed');
-      }
-    };
-    ws.onerror = () => {
-      if (softwareState.operationToken !== operationToken || softwareState.ws !== ws) return;
-      if (!terminalEvent) showToast(operation === 'uninstall' ? '卸载流连接异常' : '安装流连接异常', 'error');
-      cleanup();
-    };
-    ws.onclose = () => {
-      if (softwareState.operationToken !== operationToken || softwareState.ws !== ws) return;
-      if (!terminalEvent) {
-        setSoftwareProgress(operation === 'uninstall' ? '卸载连接已中断' : '安装连接已中断', '中断', 100);
-        appendSoftwareOutput(`\n❌ ${operation === 'uninstall' ? '卸载' : '安装'}连接意外中断\n`, 'stderr');
-      }
-      cleanup();
-    };
+    const data = await http.post('/api/software/tasks', { hostId: payload.hostId, operation: payload.operation, software: payload.softwareId, version: payload.version, options: { targetDir: payload.targetDir } });
+    softwareState.selectedTaskId = data.task.id;
+    softwareState.taskLogSequence = 0;
+    setSoftwareProgress(operation === 'uninstall' ? '卸载任务已提交' : '安装任务已提交', '排队中', 15);
+    appendSoftwareOutput(`任务 ${data.task.id} 已创建，部署在服务端持续执行。\n`);
+    showToast(operation === 'uninstall' ? '卸载任务已创建' : '安装任务已创建', 'success');
+    await loadSoftwareTasks();
+    startSoftwareTaskPolling();
   } catch (error) {
-    finishSoftwareOperation(operationToken);
     setSoftwareProgress(operation === 'uninstall' ? '无法启动卸载' : '无法启动安装', '失败', 100);
     appendSoftwareOutput(`❌ ${error.message}\n`, 'stderr');
     showToast(error.message, 'error');
@@ -648,6 +667,10 @@ function initSoftwareManager() {
   $('#softwareSearch').addEventListener('input', debounce(() => { softwareState.page = 1; renderSoftwareCatalog(); }, 150));
   $('#softwareCategory').addEventListener('change', () => { softwareState.page = 1; renderSoftwareCatalog(); });
   $('#softwareVersion').addEventListener('change', () => { $('#softwarePlatform').hidden = true; });
+  $('#btnRefreshSoftwareTasks')?.addEventListener('click', () => loadSoftwareTasks({ preserveSelection: true }).catch(error => showToast(`任务加载失败：${error.message}`, 'error')));
+  $('#softwareTaskStatus')?.addEventListener('change', () => loadSoftwareTasks({ preserveSelection: false }).catch(error => showToast(`任务加载失败：${error.message}`, 'error')));
+  $('#softwareTaskCancel')?.addEventListener('click', cancelSelectedSoftwareTask);
+  loadSoftwareTasks().then(startSoftwareTaskPolling).catch(() => {});
   $('#softwareBundleVersion')?.addEventListener('change', () => { $('#softwareBundlePlan').hidden = true; updateSoftwareBundleSelection(); });
   $('#softwareTargetDir').addEventListener('input', () => { $('#softwarePlatform').hidden = true; });
   $('#btnSoftwarePreflight').addEventListener('click', () => requireSoftwareDetails(preflightSoftwareInstall));
@@ -664,7 +687,7 @@ function initSoftwareManager() {
     if (isCurrentSSHConnectionVerified() && softwareState.selectedId) refreshSoftwareCompatibility();
   });
   EventBus.on('auth:changed', authenticated => {
-    if (authenticated) { renderSoftwareHostSelector(); loadSoftwareCatalog(); }
+    if (authenticated) { renderSoftwareHostSelector(); loadSoftwareCatalog(); loadSoftwareTasks().then(startSoftwareTaskPolling).catch(() => {}); }
     else { softwareState.hostLoading = false; softwareState.pendingHostId = ''; renderSoftwareHostSelector(); updateSoftwareAvailability(); }
   });
   updateSoftwareAvailability();

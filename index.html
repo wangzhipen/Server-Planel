@@ -245,6 +245,11 @@
           <div class="progress-bar"><div class="progress-fill" id="softwareProgressFill"></div></div>
           <pre class="software-output" id="softwareOutput" aria-live="polite"></pre>
         </div>
+        <section class="software-task-center" aria-label="软件部署任务中心">
+          <div class="software-task-heading"><div><h3><span data-ui-icon="layers" aria-hidden="true"></span>部署任务</h3><p>任务由服务端持续执行，刷新页面或关闭浏览器后仍可查看日志。</p></div><div class="inline-actions"><select id="softwareTaskStatus" aria-label="筛选部署任务"><option value="">全部状态</option><option value="pending">排队中</option><option value="running">执行中</option><option value="success">已完成</option><option value="failed">失败</option><option value="cancelled">已取消</option></select><button class="btn btn-secondary btn-sm icon-label" id="btnRefreshSoftwareTasks" type="button"><span data-ui-icon="refresh" aria-hidden="true"></span><span>刷新</span></button></div></div>
+          <div id="softwareTaskList" class="software-task-list"><p class="empty-hint">正在加载部署任务...</p></div>
+          <div id="softwareTaskDetail" class="software-task-detail" hidden><div class="software-task-detail-head"><div><strong id="softwareTaskTitle"></strong><small id="softwareTaskMeta"></small></div><button class="btn btn-danger btn-sm icon-label" id="softwareTaskCancel" type="button"><span data-ui-icon="close" aria-hidden="true"></span><span>取消任务</span></button></div><pre id="softwareTaskOutput" class="software-output" aria-live="polite"></pre></div>
+        </section>
       </div>
     </section>
 

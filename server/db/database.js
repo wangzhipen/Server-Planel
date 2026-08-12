@@ -279,6 +279,61 @@ async function applySchema(database) {
     `);
     await tx.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [3, 'v1.4b-alerting-schema', now()]);
   });
+  const softwareTasksApplied = await database.get('SELECT version FROM schema_migrations WHERE version = ?', [4]);
+  if (!softwareTasksApplied) await database.transaction(async tx => {
+    await tx.exec(`
+      CREATE TABLE software_tasks (
+        id TEXT PRIMARY KEY,
+        host_id TEXT,
+        host_name_snapshot TEXT NOT NULL,
+        host_address_snapshot TEXT NOT NULL,
+        operation TEXT NOT NULL CHECK (operation IN ('install', 'uninstall')),
+        software TEXT NOT NULL,
+        version TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('pending', 'running', 'success', 'failed', 'cancelled')),
+        phase TEXT NOT NULL,
+        progress INTEGER NOT NULL DEFAULT 0 CHECK (progress >= 0 AND progress <= 100),
+        created_by_user_id TEXT,
+        created_by_username TEXT,
+        created_at TEXT NOT NULL,
+        queued_at TEXT NOT NULL,
+        started_at TEXT,
+        finished_at TEXT,
+        exit_code INTEGER,
+        error_code TEXT,
+        error_message TEXT,
+        cancel_requested INTEGER NOT NULL DEFAULT 0 CHECK (cancel_requested IN (0, 1)),
+        attempt INTEGER NOT NULL DEFAULT 0,
+        options_json TEXT NOT NULL DEFAULT '{}',
+        timeout_seconds INTEGER NOT NULL,
+        worker_heartbeat_at TEXT
+      );
+      CREATE TABLE software_task_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        message TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (task_id) REFERENCES software_tasks(id) ON DELETE CASCADE
+      );
+      CREATE TABLE software_task_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id TEXT NOT NULL,
+        sequence INTEGER NOT NULL,
+        stream TEXT NOT NULL CHECK (stream IN ('stdout', 'stderr', 'system')),
+        message TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (task_id) REFERENCES software_tasks(id) ON DELETE CASCADE,
+        UNIQUE (task_id, sequence)
+      );
+      CREATE INDEX idx_software_tasks_status_created ON software_tasks(status, created_at);
+      CREATE INDEX idx_software_tasks_host_status ON software_tasks(host_id, status);
+      CREATE INDEX idx_software_tasks_created ON software_tasks(created_at);
+      CREATE INDEX idx_software_task_logs_task_sequence ON software_task_logs(task_id, sequence);
+      CREATE INDEX idx_software_task_events_task_created ON software_task_events(task_id, created_at);
+    `);
+    await tx.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [4, 'v1.5-software-task-schema', now()]);
+  });
 }
 
 function backupLegacyFile(file) {

@@ -9,9 +9,9 @@ function inRange(value, fallback, minimum, maximum) {
 }
 
 class MonitoringScheduler {
-  constructor({ hosts, resolveHostConnection, collector, monitoring, settings, alertEvaluator = null, alerting = null, setInterval: createInterval = setInterval, clearInterval: clear = clearInterval, now = Date.now }) {
+  constructor({ hosts, resolveHostConnection, collector, monitoring, settings, alertEvaluator = null, alerting = null, softwareTasks = null, setInterval: createInterval = setInterval, clearInterval: clear = clearInterval, now = Date.now }) {
     this.hosts = hosts; this.resolveHostConnection = resolveHostConnection; this.collector = collector; this.monitoring = monitoring; this.settings = settings;
-    this.alertEvaluator = alertEvaluator; this.alerting = alerting; this.createInterval = createInterval; this.clearInterval = clear; this.now = now; this.timer = null; this.failedHosts = new Set(); this.lastCleanupAt = 0; this.activeRun = null;
+    this.alertEvaluator = alertEvaluator; this.alerting = alerting; this.softwareTasks = softwareTasks; this.createInterval = createInterval; this.clearInterval = clear; this.now = now; this.timer = null; this.failedHosts = new Set(); this.lastCleanupAt = 0; this.activeRun = null;
   }
   isRunning() { return this.timer !== null; }
   async readSettings() {
@@ -19,7 +19,7 @@ class MonitoringScheduler {
       const row = await this.settings.get(key);
       return inRange(row?.value, fallback, min, max);
     };
-    return { sampleIntervalSeconds: await read('monitor.sampleIntervalSeconds', 60, 30, 3600), retentionDays: await read('monitor.retentionDays', 7, 1, 90), maxConcurrency: await read('monitor.maxConcurrency', 5, 1, 20), alertRetentionDays: await read('alert.historyRetentionDays', 90, 1, 365), notificationRetentionDays: await read('alert.notificationRetentionDays', 30, 1, 365) };
+    return { sampleIntervalSeconds: await read('monitor.sampleIntervalSeconds', 60, 30, 3600), retentionDays: await read('monitor.retentionDays', 7, 1, 90), maxConcurrency: await read('monitor.maxConcurrency', 5, 1, 20), alertRetentionDays: await read('alert.historyRetentionDays', 90, 1, 365), notificationRetentionDays: await read('alert.notificationRetentionDays', 30, 1, 365), softwareTaskRetentionDays: await read('software.taskRetentionDays', 90, 1, 365), softwareTaskLogRetentionDays: await read('software.taskLogRetentionDays', 30, 1, 365) };
   }
   async start() {
     if (this.isRunning()) return false;
@@ -70,6 +70,7 @@ class MonitoringScheduler {
     if (now - this.lastCleanupAt >= DAY_MS) {
       await this.monitoring.removeOlderThan(new Date(now - config.retentionDays * DAY_MS).toISOString());
       await this.alerting?.removeOlderThan({ alertsBefore: new Date(now - config.alertRetentionDays * DAY_MS).toISOString(), deliveriesBefore: new Date(now - config.notificationRetentionDays * DAY_MS).toISOString() });
+      await this.softwareTasks?.removeOlderThan({ tasksBefore: new Date(now - config.softwareTaskRetentionDays * DAY_MS).toISOString(), logsBefore: new Date(now - config.softwareTaskLogRetentionDays * DAY_MS).toISOString() });
       this.lastCleanupAt = now;
     }
   }
