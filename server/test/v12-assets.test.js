@@ -11,20 +11,26 @@ const { credentialKey } = require('../services/credential-crypto');
 const { createAssetRepository } = require('../repositories/asset-repository');
 const { createCredentialRepository } = require('../repositories/credential-repository');
 const { createHostRepository } = require('../repositories/host-repository');
+const { createMigrationMappingRepository } = require('../repositories/migration-mapping-repository');
+const { createSettingsRepository } = require('../repositories/settings-repository');
+const { initDatabase, closeDatabase } = require('../db/database');
 const createAssetRouter = require('../routes/assets');
 
 const key = Buffer.alloc(32, 7).toString('base64');
 async function withAssetApi(run, options = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-v12-api-'));
-  const store = createAssetRepository({ dataDir: dir });
-  const credentials = createCredentialRepository(store, { PANEL_CREDENTIAL_ENCRYPTION_KEY: key });
-  const hosts = createHostRepository(store);
+  const database = await initDatabase({ dataDir: dir, dbPath: path.join(dir, 'panel.db'), legacyAssetPath: path.join(dir, 'host-assets.json'), application: false });
+  const store = createAssetRepository(database);
+  const credentials = createCredentialRepository(database, { PANEL_CREDENTIAL_ENCRYPTION_KEY: key });
+  const hosts = createHostRepository(database);
+  const mappings = createMigrationMappingRepository(database);
+  const settings = createSettingsRepository(database);
   const app = express();
   const auditEntries = [];
   app.use(express.json());
   app.use((req, _res, next) => { req.user = { username: 'admin' }; next(); });
   app.use('/api', createAssetRouter({
-    hosts, credentials, store,
+    hosts, credentials, store, mappings, settings,
     writeAuditEntry: (...args) => auditEntries.push(args),
     testConnection: async () => ({ success: true, message: 'connected' }),
     issueConnectionTicket: (_user, _connection, _capability, metadata) => ({ ticket: `ticket-${metadata.purpose}`, expiresAt: Date.now() + 60000 }),
@@ -38,8 +44,8 @@ async function withAssetApi(run, options = {}) {
     const response = await fetch(`${base}${url}`, { ...init, headers: { 'content-type': 'application/json', ...(init.headers || {}) } });
     return { status: response.status, body: await response.json() };
   };
-  try { return await run({ request, store, hosts, credentials, auditEntries }); }
-  finally { await new Promise(resolve => server.close(resolve)); }
+  try { return await run({ request, store, hosts, credentials, settings, auditEntries, database }); }
+  finally { await new Promise(resolve => server.close(resolve)); await closeDatabase(database); }
 }
 test('credential encryption authenticates and uses a fresh IV', () => {
   const env = { PANEL_CREDENTIAL_ENCRYPTION_KEY: key };
@@ -57,30 +63,30 @@ test('credential encryption rejects empty and invalid key material', () => {
 
 test('asset repositories expose metadata and protect credential references', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-v12-'));
-  const store = createAssetRepository({ dataDir: dir });
-  const credentials = createCredentialRepository(store, { PANEL_CREDENTIAL_ENCRYPTION_KEY: key });
-  const hosts = createHostRepository(store);
-  const credential = await credentials.create({ name: 'ops', type: 'ssh-password', username: 'root', password: 'p@ss' });
-  assert.equal(credential.hasPassword, true); assert.equal(Object.hasOwn(credential, 'encryptedPassword'), false);
-  const host = await hosts.create({ name: 'web-01', address: '192.0.2.10', credentialId: credential.id });
-  await assert.rejects(() => credentials.remove(credential.id), error => error.code === 'CREDENTIAL_IN_USE' && error.usageCount === 1);
-  assert.equal(hosts.get(host.id).credentialId, credential.id);
-  const persisted = JSON.parse(fs.readFileSync(store.file, 'utf8'));
-  assert.equal(persisted.credentials[0].encryptedPassword.algorithm, 'aes-256-gcm');
-  assert.equal(JSON.stringify(credentials.list()).includes('ciphertext'), false);
+  const database = await initDatabase({ dataDir: dir, dbPath: path.join(dir, 'panel.db'), legacyAssetPath: path.join(dir, 'host-assets.json'), application: false });
+  try {
+    const credentials = createCredentialRepository(database, { PANEL_CREDENTIAL_ENCRYPTION_KEY: key });
+    const hosts = createHostRepository(database);
+    const credential = await credentials.create({ name: 'ops', type: 'ssh-password', username: 'root', password: 'p@ss' });
+    assert.equal(credential.hasPassword, true); assert.equal(Object.hasOwn(credential, 'encryptedPassword'), false);
+    const host = await hosts.create({ name: 'web-01', address: '192.0.2.10', credentialId: credential.id });
+    await assert.rejects(() => credentials.remove(credential.id), error => error.code === 'CREDENTIAL_IN_USE' && error.usageCount === 1);
+    assert.equal((await hosts.get(host.id)).credentialId, credential.id);
+    const persisted = await database.get('SELECT encrypted_password AS encryptedPassword FROM credentials WHERE id = ?', [credential.id]);
+    assert.equal(JSON.parse(persisted.encryptedPassword).algorithm, 'aes-256-gcm');
+    assert.equal(JSON.stringify(await credentials.list()).includes('ciphertext'), false);
+  } finally { await closeDatabase(database); }
 });
 
 test('atomic asset creation serializes concurrent writes without losing records', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-v12-'));
-  const store = createAssetRepository({ dataDir: dir });
-  const credentials = createCredentialRepository(store, { PANEL_CREDENTIAL_ENCRYPTION_KEY: key });
-  const hosts = createHostRepository(store);
-  await Promise.all(['a', 'b'].map(name => store.mutate(data => {
-    const credential = credentials.createInData(data, { name, type: 'ssh-password', username: 'root', password: name });
-    return hosts.createInData(data, { name, address: `${name}.example`, credentialId: credential.id });
-  })));
-  assert.equal(hosts.list().length, 2);
-  assert.equal(credentials.list().length, 2);
+  const database = await initDatabase({ dataDir: dir, dbPath: path.join(dir, 'panel.db'), legacyAssetPath: path.join(dir, 'host-assets.json'), application: false });
+  try {
+    const store = createAssetRepository(database); const credentials = createCredentialRepository(database, { PANEL_CREDENTIAL_ENCRYPTION_KEY: key }); const hosts = createHostRepository(database);
+    await Promise.all(['a', 'b'].map(name => store.transaction(async tx => { const credential = await credentials.create({ name, type: 'ssh-password', username: 'root', password: name }, tx); return hosts.create({ name, address: `${name}.example`, credentialId: credential.id }, tx); })));
+    assert.equal((await hosts.list()).length, 2);
+    assert.equal((await credentials.list()).length, 2);
+  } finally { await closeDatabase(database); }
 });
 
 test('asset API migration is idempotent and public responses never expose credential blobs', async () => {
@@ -122,19 +128,46 @@ test('host deletion rejects an active terminal session', async () => {
   }, { isHostActive: id => id === activeHostId });
 });
 
+test('panel settings use SQLite persistence and reject sensitive fields', async () => {
+  await withAssetApi(async ({ request, settings }) => {
+    const defaults = await request('/settings/panel');
+    assert.equal(defaults.status, 200);
+    assert.deepEqual(defaults.body.settings, {
+      defaultDir: '', terminalFontSize: 14, toastDuration: 3500, monitorInterval: 10000,
+    });
+
+    const saved = await request('/settings/panel', {
+      method: 'PUT',
+      body: JSON.stringify({
+        defaultDir: '/srv/apps', terminalFontSize: 40, toastDuration: 500, monitorInterval: 999999,
+      }),
+    });
+    assert.equal(saved.status, 200);
+    assert.deepEqual(saved.body.settings, {
+      defaultDir: '/srv/apps', terminalFontSize: 20, toastDuration: 1000, monitorInterval: 300000,
+    });
+    assert.equal((await settings.get('ui.defaultDir')).value, '/srv/apps');
+
+    const rejected = await request('/settings/panel', {
+      method: 'PUT', body: JSON.stringify({ apiKey: 'not-allowed' }),
+    });
+    assert.equal(rejected.status, 400);
+    assert.equal(rejected.body.success, false);
+  });
+});
+
 test('software, upload and remote desktop tickets are issued as one-time capabilities', async () => {
   const issued = [];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-v12-ticket-'));
-  const store = createAssetRepository({ dataDir: dir });
-  const credentials = createCredentialRepository(store, { PANEL_CREDENTIAL_ENCRYPTION_KEY: key });
-  const hosts = createHostRepository(store);
+  const database = await initDatabase({ dataDir: dir, dbPath: path.join(dir, 'panel.db'), legacyAssetPath: path.join(dir, 'host-assets.json'), application: false });
+  const store = createAssetRepository(database); const credentials = createCredentialRepository(database, { PANEL_CREDENTIAL_ENCRYPTION_KEY: key }); const hosts = createHostRepository(database); const mappings = createMigrationMappingRepository(database);
   const credential = await credentials.create({ name: 'ops', type: 'ssh-password', username: 'root', password: 'secret' });
   const host = await hosts.create({ name: 'web-01', address: '192.0.2.10', credentialId: credential.id });
-  const router = createAssetRouter({ hosts, credentials, store, writeAuditEntry: () => {}, testConnection: async () => ({ success: true }), resolveHostConnection: () => ({ host: '192.0.2.10', username: 'root', password: 'secret' }), issueConnectionTicket: (_user, _connection, _capability, metadata) => { issued.push(metadata); return { ticket: 'ticket', expiresAt: Date.now() + 60000 }; } });
+  const router = createAssetRouter({ hosts, credentials, store, mappings, writeAuditEntry: () => {}, testConnection: async () => ({ success: true }), resolveHostConnection: async () => ({ host: '192.0.2.10', username: 'root', password: 'secret' }), issueConnectionTicket: (_user, _connection, _capability, metadata) => { issued.push(metadata); return { ticket: 'ticket', expiresAt: Date.now() + 60000 }; } });
   const app = express(); app.use(express.json()); app.use((req, _res, next) => { req.user = { username: 'admin' }; next(); }); app.use('/api', router);
   const server = http.createServer(app); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
     for (const purpose of ['software', 'upload', 'remote-desktop']) await fetch(`http://127.0.0.1:${server.address().port}/api/hosts/${host.id}/tickets`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ purpose }) });
-  } finally { await new Promise(resolve => server.close(resolve)); }
+  } finally { await new Promise(resolve => server.close(resolve)); await closeDatabase(database); }
   assert.deepEqual(issued.map(item => [item.purpose, item.oneTime]), [['software', true], ['upload', true], ['remote-desktop', true]]);
 });

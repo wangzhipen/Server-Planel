@@ -3,10 +3,10 @@
 /** Resolves encrypted Credential data only for short-lived server connection use. */
 const { decryptCredentialSecret } = require('./credential-crypto');
 function createHostConnectionResolver(hosts, credentials, env = process.env) {
-  return function resolveHostConnection(hostId, purpose = 'terminal') {
-    const host = hosts.get(String(hostId || ''));
+  return async function resolveHostConnection(hostId, purpose = 'terminal') {
+    const host = await hosts.get(String(hostId || ''));
     if (!host || !host.enabled) throw new Error('Host does not exist or is disabled');
-    const credential = credentials.getInternal(host.credentialId);
+    const credential = await credentials.getInternal(host.credentialId);
     if (!credential) throw new Error('Host credential does not exist');
     const password = decryptCredentialSecret(credential.encryptedPassword, env);
     const privateKey = decryptCredentialSecret(credential.encryptedPrivateKey, env);

@@ -14,6 +14,7 @@ services:
       PANEL_UPLOAD_DIR: /var/lib/server-panel/uploads
       PANEL_LOG_DIR: /var/log/server-panel
       PANEL_DATA_DIR: /var/lib/server-panel/data
+      PANEL_DB_PATH: /var/lib/server-panel/data/panel.db
       PANEL_CREDENTIAL_ENCRYPTION_KEY: ${PANEL_CREDENTIAL_ENCRYPTION_KEY}
     expose:
       - "3000"

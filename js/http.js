@@ -52,6 +52,7 @@ const http = {
   blob(url, options = {}, timeout = 0) { return this.request(url, { ...options, responseType: 'blob' }, timeout, 0); },
   text(url, options = {}, timeout = 30000) { return this.request(url, { ...options, responseType: 'text' }, timeout); },
   post(url, body) { return this.request(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); },
+  put(url, body) { return this.request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); },
   patch(url, body) { return this.request(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); },
   delete(url, body) { return this.request(url, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); },
 };

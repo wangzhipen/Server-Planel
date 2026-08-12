@@ -34,6 +34,9 @@ const { readPrometheusConfig, collectPrometheusStats } = require('./prometheus-m
 const { createAssetRepository } = require('./repositories/asset-repository');
 const { createHostRepository } = require('./repositories/host-repository');
 const { createCredentialRepository } = require('./repositories/credential-repository');
+const { createMigrationMappingRepository } = require('./repositories/migration-mapping-repository');
+const { createSettingsRepository } = require('./repositories/settings-repository');
+const { initDatabase, closeDatabase } = require('./db/database');
 const { createHostConnectionResolver } = require('./services/host-connection');
 const { isCredentialStorageAvailable } = require('./services/credential-crypto');
 const createAssetRouter = require('./routes/assets');
@@ -78,7 +81,27 @@ const UPLOAD_DIR = path.resolve(process.env.PANEL_UPLOAD_DIR || path.join(__dirn
 mkdirp.sync(UPLOAD_DIR);
 let uploadDirectoryWritable = true;
 try { fs.accessSync(UPLOAD_DIR, fs.constants.R_OK | fs.constants.W_OK); } catch { uploadDirectoryWritable = false; }
-const productionReadiness = evaluateProductionReadiness({ env: process.env, tlsEnabled: TLS_ENABLED, storageWritable: uploadDirectoryWritable });
+let databaseReady = false;
+let databaseError = null;
+let database = null;
+let assetStore = null;
+let hostRepository = null;
+let credentialRepository = null;
+let migrationMappingRepository = null;
+let settingsRepository = null;
+let resolveHostConnection = null;
+function markDatabaseUnavailable(error) {
+  databaseReady = false;
+  databaseError = error;
+  console.error('[DATABASE_RUNTIME_UNAVAILABLE]', JSON.stringify({ code: error?.code || 'DATABASE_UNAVAILABLE', operation: error?.operation || 'runtime' }));
+}
+async function probeDatabase() {
+  if (!databaseReady || !database) return false;
+  try { await database.get('SELECT 1 AS ready'); return true; }
+  catch (error) { markDatabaseUnavailable(error); return false; }
+}
+const getProductionReadiness = () => evaluateProductionReadiness({ env: process.env, tlsEnabled: TLS_ENABLED, storageWritable: uploadDirectoryWritable, databaseReady });
+const productionReadiness = getProductionReadiness();
 if (!isCredentialStorageAvailable()) console.warn('PANEL_CREDENTIAL_ENCRYPTION_KEY is required for Host Credential storage.');
 if (process.env.NODE_ENV === 'production') assertProductionConfiguration(productionReadiness);
 
@@ -112,10 +135,11 @@ const connectionTickets = createConnectionTicketStore(normalizeSshConfig, { ttlM
 const issueConnectionTicket = (user, input, capability, metadata) => connectionTickets.issueWithMetadata(user, input, capability, metadata);
 const getVerifiedConnection = (user, ticket, requested, capability) => connectionTickets.get(user, ticket, requested, capability);
 setInterval(() => connectionTickets.prune(), 60 * 1000).unref();
-const assetStore = createAssetRepository();
-const hostRepository = createHostRepository(assetStore);
-const credentialRepository = createCredentialRepository(assetStore);
-const resolveHostConnection = createHostConnectionResolver(hostRepository, credentialRepository);
+const persistenceMiddleware = (req, res, next) => {
+  if (databaseReady) return next();
+  return res.status(503).json({ success: false, message: '配置数据暂不可用，请检查 SQLite 数据库', code: 'PERSISTENCE_FAILED' });
+};
+const persistenceRouter = express.Router();
 
 // ==================== 工具函数 ====================
 
@@ -150,14 +174,16 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-app.get('/api/ready', (_req, res) => {
+app.get('/api/ready', async (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  res.status(productionReadiness.blockers ? 503 : 200).json({ status: productionReadiness.status, credentialStorage: productionReadiness.credentialStorage, version: PANEL_VERSION, time: new Date().toISOString() });
+  await probeDatabase();
+  const readiness = getProductionReadiness();
+  res.status(readiness.blockers ? 503 : 200).json({ status: readiness.status, credentialStorage: readiness.credentialStorage, database: { ready: databaseReady, code: databaseError?.code || undefined }, version: PANEL_VERSION, time: new Date().toISOString() });
 });
 
 app.use('/api/auth', authRoutes);
 app.use('/api', authMiddleware, auditLogger);
-app.use('/api', createAssetRouter({ hosts: hostRepository, credentials: credentialRepository, store: assetStore, writeAuditEntry, testConnection: testManagedConnection, issueConnectionTicket, resolveHostConnection, isHostActive: hostId => (activeTerminalHostSessions.get(String(hostId)) || 0) > 0 }));
+app.use('/api', persistenceMiddleware, persistenceRouter);
 app.use('/api', createFileRouter({ safePath, uploadDir: UPLOAD_DIR }));
 app.use('/api', createUploadRouter({ uploadDir: UPLOAD_DIR, safePath, getVerifiedConnection }));
 app.use('/api', createSoftwareRouter({ getVerifiedConnection }));
@@ -196,9 +222,9 @@ app.post('/api/test-connection', connectionRateLimit, async (req, res) => {
   const hostId = String(req.body?.hostId || '');
   if (!hostId) return res.status(400).json({ success: false, message: '必须使用已保存的主机进行连接测试', code: 'HOST_ID_REQUIRED' });
   try {
-    const host = hostRepository.get(hostId);
+    const host = await hostRepository.get(hostId);
     if (!host) return res.status(404).json({ success: false, message: 'Host does not exist', code: 'HOST_NOT_FOUND' });
-    const input = resolveHostConnection(hostId, 'connection-test');
+    const input = await resolveHostConnection(hostId, 'connection-test');
     const result = await testManagedConnection(input);
     if (!result.success) return res.status(502).json(result);
     const issued = issueConnectionTicket(req.user, input, host.os === 'windows' ? 'rdp' : 'ssh', { hostId, purpose: 'terminal' });
@@ -215,11 +241,11 @@ app.post('/api/test-connections', batchConnectionRateLimit, batchConnectionConcu
     while (cursor < hostIds.length) {
       const index = cursor++;
       const hostId = hostIds[index];
-      const host = hostRepository.get(hostId);
+      const host = await hostRepository.get(hostId);
       if (!host) { results[index] = { hostId, success: false, message: 'Host does not exist' }; continue; }
       let item;
       try {
-        const connection = resolveHostConnection(hostId, 'connection-test');
+        const connection = await resolveHostConnection(hostId, 'connection-test');
         const result = await testManagedConnection(connection);
         item = { hostId, name: host.name, ...result };
         if (result.success) {
@@ -321,7 +347,7 @@ app.get('/api/admin/overview', (req, res) => {
       uptimeSeconds: process.uptime(),
       passwordChangeEnabled: Boolean(process.env.PANEL_AUTH_FILE),
       audit,
-      readiness: productionReadiness,
+      readiness: getProductionReadiness(),
     }),
   });
 });
@@ -584,7 +610,26 @@ server.on('upgrade', (request, socket, head) => {
 });
 
 // ==================== 启动 ====================
-server.listen(TLS_ENABLED ? HTTPS_PORT : PORT, BIND_HOST, () => {
+async function initializePersistence() {
+  try {
+    database = await initDatabase();
+    assetStore = createAssetRepository(database);
+    hostRepository = createHostRepository(database);
+    credentialRepository = createCredentialRepository(database);
+    migrationMappingRepository = createMigrationMappingRepository(database);
+    settingsRepository = createSettingsRepository(database);
+    resolveHostConnection = createHostConnectionResolver(hostRepository, credentialRepository);
+    persistenceRouter.use(createAssetRouter({ hosts: hostRepository, credentials: credentialRepository, store: assetStore, mappings: migrationMappingRepository, settings: settingsRepository, writeAuditEntry, testConnection: testManagedConnection, issueConnectionTicket, resolveHostConnection, isHostActive: hostId => (activeTerminalHostSessions.get(String(hostId)) || 0) > 0, onDatabaseUnavailable: markDatabaseUnavailable }));
+    databaseReady = true;
+  } catch (error) {
+    databaseError = error;
+    console.error('[DATABASE_INIT_FAILED]', JSON.stringify({ code: error.code || 'DATABASE_INIT_FAILED', operation: error.operation || 'init' }));
+  }
+}
+
+async function startServer() {
+  await initializePersistence();
+  server.listen(TLS_ENABLED ? HTTPS_PORT : PORT, BIND_HOST, () => {
   console.log(`
 ╔══════════════════════════════════════════════════════╗
 ║   🚀 服务器面板已启动                                ║
@@ -595,9 +640,15 @@ server.listen(TLS_ENABLED ? HTTPS_PORT : PORT, BIND_HOST, () => {
 ║   ⏰ 启动时间: ${new Date().toLocaleString('zh-CN')}              ║
 ╚══════════════════════════════════════════════════════╝
   `);
-});
+  });
 
-if (redirectServer) redirectServer.listen(PORT, BIND_HOST, () => console.log(`[TLS] HTTP ${PORT} 已跳转至 HTTPS ${HTTPS_PORT}`));
+  if (redirectServer) redirectServer.listen(PORT, BIND_HOST, () => console.log(`[TLS] HTTP ${PORT} 已跳转至 HTTPS ${HTTPS_PORT}`));
+}
+
+startServer().catch(error => {
+  console.error('[SERVER_START_FAILED]', JSON.stringify({ code: error.code || 'SERVER_START_FAILED' }));
+  process.exitCode = 1;
+});
 
 // 优雅退出
 let shuttingDown = false;
@@ -611,9 +662,11 @@ function shutdown(signal) {
   const forceTimer = setTimeout(() => process.exit(1), 10000);
   forceTimer.unref();
   server.close(() => {
-    clearTimeout(forceTimer);
-    console.log('服务已关闭');
-    process.exit(0);
+    Promise.resolve(closeDatabase(database)).catch(error => console.error('[DATABASE_CLOSE_FAILED]', JSON.stringify({ code: error.code || 'DATABASE_CLOSE_FAILED' }))).finally(() => {
+      clearTimeout(forceTimer);
+      console.log('服务已关闭');
+      process.exit(0);
+    });
   });
 }
 process.on('SIGINT', () => shutdown('SIGINT'));

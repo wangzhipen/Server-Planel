@@ -115,27 +115,34 @@ document.addEventListener('DOMContentLoaded', () => {
   validateConfig();
   $('#panelVersion').textContent = APP_CONFIG.version;
   loadSettings();
+  EventBus.on('auth:changed', authenticated => { if (authenticated) loadSettings(); });
 });
 
-function loadSettings() {
-  let saved = {};
-  try { saved = JSON.parse(localStorage.getItem('panel_settings') || '{}') || {}; } catch { localStorage.removeItem('panel_settings'); }
+function applyPanelSettings(saved = {}) {
   $('#settingDefaultDir').value = saved.defaultDir || '';
   $('#settingTerminalFont').value = saved.terminalFontSize || 14;
   $('#settingToastDuration').value = saved.toastDuration || APP_CONFIG.ui.toastDuration;
   $('#settingMonitorInterval').value = saved.monitorInterval || APP_CONFIG.monitor.refreshInterval;
   if (saved.defaultDir) $('#uploadDir').value = saved.defaultDir;
+  APP_CONFIG.ui.toastDuration = Number(saved.toastDuration) || APP_CONFIG.ui.toastDuration;
+  APP_CONFIG.monitor.refreshInterval = Number(saved.monitorInterval) || APP_CONFIG.monitor.refreshInterval;
   if (typeof updateUploadLocationHint === 'function') updateUploadLocationHint();
 }
 
-function saveSettings() {
+async function loadSettings() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('panel_settings') || '{}') || {}; } catch { localStorage.removeItem('panel_settings'); }
+  applyPanelSettings(saved);
+  if (!AppState.isAuthenticated) return;
+  try { const data = await http.get('/api/settings/panel'); if (data.settings) { saved = { ...saved, ...data.settings }; localStorage.setItem('panel_settings', JSON.stringify(saved)); applyPanelSettings(saved); } } catch (error) { console.warn('[SETTINGS_LOAD_FAILED]', error.message); }
+}
+
+async function saveSettings() {
   const settings = { defaultDir: sanitizeDirPath($('#settingDefaultDir').value), terminalFontSize: Math.max(12, Math.min(20, Number($('#settingTerminalFont').value) || 14)), toastDuration: Math.max(1000, Number($('#settingToastDuration').value) || 3500), monitorInterval: Math.max(5000, Number($('#settingMonitorInterval').value) || 10000) };
   localStorage.setItem('panel_settings', JSON.stringify(settings));
-  APP_CONFIG.ui.toastDuration = settings.toastDuration;
-  APP_CONFIG.monitor.refreshInterval = settings.monitorInterval;
+  applyPanelSettings(settings);
   TerminalTabs.sessions.forEach(session => { if (session.term) { session.term.options.fontSize = settings.terminalFontSize; session.fitAddon?.fit(); } });
-  $('#uploadDir').value = settings.defaultDir;
-  if (typeof updateUploadLocationHint === 'function') updateUploadLocationHint();
+  try { if (AppState.isAuthenticated) await http.put('/api/settings/panel', settings); } catch (error) { showToast(`设置仅保存在当前浏览器：${error.message}`, 'info'); }
   const aiSaved = saveAiSettingsV2();
   if (aiSaved) showToast('设置已保存', 'success');
 }

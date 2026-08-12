@@ -1,0 +1,204 @@
+'use strict';
+
+/** Application-lifecycle SQLite connection, schema migrations, and V1.2 asset import. */
+const fs = require('fs');
+const path = require('path');
+const sqlite3 = require('sqlite3');
+
+let applicationDatabase = null;
+
+function now() { return new Date().toISOString(); }
+function resolvePaths(options = {}) {
+  const dataDir = path.resolve(options.dataDir || process.env.PANEL_DATA_DIR || path.join(__dirname, '..', 'data'));
+  const dbPath = path.resolve(options.dbPath || process.env.PANEL_DB_PATH || path.join(dataDir, 'panel.db'));
+  const legacyAssetPath = path.resolve(options.legacyAssetPath || path.join(dataDir, 'host-assets.json'));
+  if (path.extname(dbPath).toLowerCase() !== '.db') throw new Error('PANEL_DB_PATH must point to a .db file');
+  const relativeDbPath = path.relative(dataDir, dbPath);
+  if (relativeDbPath.startsWith('..') || path.isAbsolute(relativeDbPath)) throw new Error('PANEL_DB_PATH must remain inside PANEL_DATA_DIR');
+  return { dataDir, dbPath, legacyAssetPath };
+}
+
+function databaseError(error, operation) {
+  const wrapped = new Error('Database persistence is unavailable');
+  wrapped.code = 'DATABASE_UNAVAILABLE';
+  wrapped.cause = error;
+  wrapped.operation = operation;
+  return wrapped;
+}
+
+function wrapDatabase(native, paths) {
+  let operationQueue = Promise.resolve();
+  const call = (method, sql, params = []) => new Promise((resolve, reject) => {
+    native[method](sql, params, function callback(error, value) {
+      if (error) return reject(databaseError(error, method));
+      return resolve(method === 'run' ? { lastID: this.lastID, changes: this.changes } : value);
+    });
+  });
+  const exec = sql => new Promise((resolve, reject) => native.exec(sql, error => error ? reject(databaseError(error, 'exec')) : resolve()));
+  const enqueue = work => {
+    const action = operationQueue.then(work);
+    operationQueue = action.catch(() => {});
+    return action;
+  };
+  const direct = {
+    run: (sql, params) => call('run', sql, params),
+    get: (sql, params) => call('get', sql, params),
+    all: (sql, params) => call('all', sql, params),
+    exec,
+  };
+  const api = {
+    paths,
+    run(sql, params) { return enqueue(() => direct.run(sql, params)); },
+    get(sql, params) { return enqueue(() => direct.get(sql, params)); },
+    all(sql, params) { return enqueue(() => direct.all(sql, params)); },
+    exec(sql) { return enqueue(() => direct.exec(sql)); },
+    async transaction(work) {
+      return enqueue(async () => {
+        await direct.exec('BEGIN IMMEDIATE');
+        try { const result = await work(direct); await direct.exec('COMMIT'); return result; }
+        catch (error) { try { await direct.exec('ROLLBACK'); } catch (rollbackError) { console.error('[DATABASE_ROLLBACK_FAILED]', JSON.stringify({ code: rollbackError.code, operation: rollbackError.operation })); } throw error; }
+      });
+    },
+    close() { return enqueue(() => new Promise((resolve, reject) => native.close(error => error ? reject(databaseError(error, 'close')) : resolve()))); },
+  };
+  return api;
+}
+
+function openDatabase(paths) {
+  return new Promise((resolve, reject) => {
+    const native = new sqlite3.Database(paths.dbPath, sqlite3.OPEN_READWRITE | sqlite3.OPEN_CREATE, error => {
+      if (error) return reject(databaseError(error, 'open'));
+      return resolve(wrapDatabase(native, paths));
+    });
+  });
+}
+
+async function applySchema(database) {
+  await database.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+  await database.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS data_migrations (
+      name TEXT PRIMARY KEY,
+      applied_at TEXT NOT NULL
+    );
+  `);
+  const applied = await database.get('SELECT version FROM schema_migrations WHERE version = ?', [1]);
+  if (applied) return;
+  await database.transaction(async tx => {
+    await tx.exec(`
+      CREATE TABLE credentials (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        type TEXT NOT NULL,
+        username TEXT NOT NULL,
+        encrypted_password TEXT,
+        encrypted_private_key TEXT,
+        encryption_version INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE hosts (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        address TEXT NOT NULL,
+        ssh_port INTEGER NOT NULL,
+        rdp_port INTEGER NOT NULL,
+        os TEXT NOT NULL,
+        environment TEXT NOT NULL,
+        monitor_type TEXT NOT NULL,
+        credential_id TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        migration_source_id TEXT,
+        FOREIGN KEY (credential_id) REFERENCES credentials(id) ON DELETE RESTRICT
+      );
+      CREATE TABLE settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE migration_mappings (
+        source_type TEXT NOT NULL,
+        source_id TEXT NOT NULL,
+        target_type TEXT NOT NULL,
+        target_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (source_type, source_id)
+      );
+      CREATE INDEX idx_hosts_name ON hosts(name);
+      CREATE INDEX idx_hosts_address ON hosts(address);
+      CREATE INDEX idx_hosts_credential_id ON hosts(credential_id);
+      CREATE INDEX idx_credentials_name ON credentials(name);
+      CREATE INDEX idx_migration_mappings_source ON migration_mappings(source_type, source_id);
+    `);
+    await tx.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [1, 'v1.3-core-schema', now()]);
+  });
+}
+
+function backupLegacyFile(file) {
+  const backup = `${file}.bak-v1.3`;
+  if (!fs.existsSync(backup)) fs.copyFileSync(file, backup, fs.constants.COPYFILE_EXCL);
+  return backup;
+}
+
+function parseLegacyAssets(file) {
+  let parsed;
+  try { parsed = JSON.parse(fs.readFileSync(file, 'utf8')); }
+  catch (error) { throw new Error('Legacy Host asset data is unreadable'); }
+  if (!parsed || !Array.isArray(parsed.hosts) || !Array.isArray(parsed.credentials)) throw new Error('Legacy Host asset data is invalid');
+  return parsed;
+}
+
+async function migrateLegacyAssets(database, legacyAssetPath) {
+  const completed = await database.get('SELECT name FROM data_migrations WHERE name = ?', ['v1.2-json-to-sqlite']);
+  if (completed) return { migrated: false, reason: 'already-complete' };
+  if (!fs.existsSync(legacyAssetPath)) {
+    await database.run('INSERT INTO data_migrations (name, applied_at) VALUES (?, ?)', ['v1.2-json-to-sqlite', now()]);
+    return { migrated: false, reason: 'no-legacy-data' };
+  }
+  backupLegacyFile(legacyAssetPath);
+  const legacy = parseLegacyAssets(legacyAssetPath);
+  await database.transaction(async tx => {
+    for (const credential of legacy.credentials) {
+      if (!credential?.id || !credential?.name || !credential?.username || (!credential.encryptedPassword && !credential.encryptedPrivateKey)) throw new Error('Legacy Credential data is invalid');
+      await tx.run(`INSERT INTO credentials (id, name, type, username, encrypted_password, encrypted_private_key, encryption_version, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, [credential.id, credential.name, credential.type || 'ssh', credential.username, credential.encryptedPassword ? JSON.stringify(credential.encryptedPassword) : null, credential.encryptedPrivateKey ? JSON.stringify(credential.encryptedPrivateKey) : null, credential.encryptionVersion || 1, credential.createdAt || now(), credential.updatedAt || credential.createdAt || now()]);
+    }
+    for (const host of legacy.hosts) {
+      if (!host?.id || !host?.name || !host?.address || !host?.credentialId) throw new Error('Legacy Host data is invalid');
+      await tx.run(`INSERT INTO hosts (id, name, address, ssh_port, rdp_port, os, environment, monitor_type, credential_id, enabled, created_at, updated_at, migration_source_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [host.id, host.name, host.address, host.sshPort || 22, host.rdpPort || 3389, host.os || 'linux', host.environment || 'physical', host.monitorType || 'auto', host.credentialId, host.enabled === false ? 0 : 1, host.createdAt || now(), host.updatedAt || host.createdAt || now(), host.migrationSourceId || null]);
+      if (host.migrationSourceId) await tx.run('INSERT INTO migration_mappings (source_type, source_id, target_type, target_id, created_at) VALUES (?, ?, ?, ?, ?)', ['legacy_browser_host', host.migrationSourceId, 'host', host.id, host.createdAt || now()]);
+    }
+    await tx.run('INSERT INTO data_migrations (name, applied_at) VALUES (?, ?)', ['v1.2-json-to-sqlite', now()]);
+  });
+  return { migrated: true, backup: `${legacyAssetPath}.bak-v1.3` };
+}
+
+async function initDatabase(options = {}) {
+  const paths = resolvePaths(options);
+  fs.mkdirSync(paths.dataDir, { recursive: true, mode: 0o700 });
+  const database = await openDatabase(paths);
+  try { await applySchema(database); await migrateLegacyAssets(database, paths.legacyAssetPath); }
+  catch (error) { await database.close().catch(() => {}); throw error; }
+  if (options.application !== false) applicationDatabase = database;
+  return database;
+}
+
+function getDatabase() {
+  if (!applicationDatabase) throw new Error('Database is not initialized');
+  return applicationDatabase;
+}
+
+async function closeDatabase(database = applicationDatabase) {
+  if (!database) return;
+  await database.close();
+  if (database === applicationDatabase) applicationDatabase = null;
+}
+
+module.exports = { initDatabase, getDatabase, closeDatabase, resolvePaths, migrateLegacyAssets };

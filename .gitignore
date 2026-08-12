@@ -5,6 +5,9 @@ uploads/*
 server/.env
 server/data/
 .data/
+/data/*.db
+/data/*.db-wal
+/data/*.db-shm
 .env.production
 deploy/certs/
 .ui-review-diff.txt
