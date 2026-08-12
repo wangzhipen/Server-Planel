@@ -149,3 +149,7 @@ npm.cmd test
 - Memcached RPM 与仓库元数据写入所选工作目录的 `packages/`，`install-info.txt` 生成通过
 
 本次兼容性回归还覆盖 apt、dnf、yum、zypper、apk、pacman 六类主流 Linux 包管理器；官网二进制白名单新增 Apache Kafka、Apache ZooKeeper、Elasticsearch 和满足 glibc 2.28+ 的 MySQL Community Generic Linux。官网归档仅在目标系统/架构索引探测成功后启用，Kafka 与 ZooKeeper 安装时校验 SHA512，MySQL 校验 MD5，探测失败会明确阻止安装而不会执行未知脚本。
+
+### V1.8 WebShell connection reliability
+
+Per-tab lifecycle state, fresh-ticket reconnect (1s/2s/5s, three attempts), offline-aware recovery, SSH keepalive, bounded PTY resize and metadata-only SSH session history are included.

@@ -452,6 +452,42 @@ async function applySchema(database) {
     `);
     await tx.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [6, 'v1.7-ai-operations-assistant-schema', now()]);
   });
+  const sshSessionsApplied = await database.get('SELECT version FROM schema_migrations WHERE version = ?', [7]);
+  if (!sshSessionsApplied) await database.transaction(async tx => {
+    await tx.exec(`
+      CREATE TABLE ssh_sessions (
+        id TEXT PRIMARY KEY,
+        user_id TEXT,
+        username TEXT NOT NULL,
+        host_id TEXT NOT NULL,
+        host_name TEXT NOT NULL DEFAULT '',
+        host_address TEXT NOT NULL DEFAULT '',
+        host_os TEXT NOT NULL DEFAULT '',
+        host_environment TEXT NOT NULL DEFAULT '',
+        host_monitor_type TEXT NOT NULL DEFAULT '',
+        ssh_port INTEGER,
+        connected_at TEXT NOT NULL,
+        disconnected_at TEXT,
+        duration_seconds INTEGER,
+        result TEXT NOT NULL CHECK (result IN ('success', 'failed', 'disconnected')),
+        disconnect_reason TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_ssh_sessions_connected ON ssh_sessions(connected_at DESC);
+      CREATE INDEX idx_ssh_sessions_host_connected ON ssh_sessions(host_id, connected_at DESC);
+      CREATE INDEX idx_ssh_sessions_user_connected ON ssh_sessions(username, connected_at DESC);
+      CREATE INDEX idx_ssh_sessions_closed ON ssh_sessions(disconnected_at);
+    `);
+    await tx.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [7, 'v1.8-ssh-session-history-schema', now()]);
+  });
+  const sshSessionOwnersApplied = await database.get('SELECT version FROM schema_migrations WHERE version = ?', [8]);
+  if (!sshSessionOwnersApplied) await database.transaction(async tx => {
+    await tx.exec(`
+      ALTER TABLE ssh_sessions ADD COLUMN panel_username TEXT NOT NULL DEFAULT '';
+      CREATE INDEX idx_ssh_sessions_panel_user_connected ON ssh_sessions(panel_username, connected_at DESC);
+    `);
+    await tx.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [8, 'v1.8-ssh-session-owner-schema', now()]);
+  });
 }
 
 function backupLegacyFile(file) {

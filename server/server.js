@@ -49,6 +49,7 @@ const { createSoftwareTaskRepository } = require('./repositories/software-task-r
 const { createTransferRepository } = require('./repositories/transfer-repository');
 const { createAiConversationRepository } = require('./repositories/ai-conversation-repository');
 const { createAiUsageRepository } = require('./repositories/ai-usage-repository');
+const { createSshSessionRepository } = require('./repositories/ssh-session-repository');
 const { initDatabase, closeDatabase } = require('./db/database');
 const { createHostConnectionResolver } = require('./services/host-connection');
 const { MonitoringCollector } = require('./services/monitoring-collector');
@@ -124,6 +125,7 @@ let transferRepository = null;
 let transferCoordinator = null;
 let aiConversationRepository = null;
 let aiUsageRepository = null;
+let sshSessionRepository = null;
 let aiContextService = null;
 const aiProviderRegistry = createAIProviderRegistry();
 function markDatabaseUnavailable(error) {
@@ -219,6 +221,10 @@ app.get('/api/ready', async (_req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api', authMiddleware, auditLogger);
+app.get('/api/ssh/sessions', persistenceMiddleware, async (req, res) => {
+  try { const result = await sshSessionRepository.list({ page: req.query.page, pageSize: req.query.pageSize, hostId: req.query.hostId, panelUsername: req.user.username }); res.json({ success: true, ...result }); }
+  catch (error) { res.status(500).json({ success: false, message: error.message, code: error.code || 'SESSION_HISTORY_FAILED' }); }
+});
 app.use('/api', persistenceMiddleware, persistenceRouter);
 app.use('/api', createFileRouter({ safePath, uploadDir: UPLOAD_DIR }));
 app.use('/api', createUploadRouter({ uploadDir: UPLOAD_DIR, safePath, getVerifiedConnection, getTransfers: () => transferRepository, getTransferCoordinator: () => transferCoordinator }));
@@ -503,6 +509,17 @@ wss.on('connection', (ws, request) => {
   let alive = true;
   let initialized = false;
 
+  const queueSessionHistory = callback => {
+    if (!ws._sessionHistoryQueue) return;
+    ws._sessionHistoryQueue = ws._sessionHistoryQueue.then(created => {
+      if (!created) return false;
+      return Promise.resolve(callback()).then(() => true).catch(error => {
+        console.warn('[SSH_SESSION_HISTORY_WRITE_FAILED]', error.message);
+        return true;
+      });
+    });
+  };
+
   // 心跳检测
   const heartbeat = setInterval(() => {
     if (!alive) {
@@ -530,8 +547,16 @@ wss.on('connection', (ws, request) => {
       ws._hostId = '';
     }
     sshStream = null; sshConn = null;
+    if (ws._sessionHistoryId) {
+      const sessionId = ws._sessionHistoryId;
+      const failed = /^Invalid|^SSH connection failed|^SSH shell failed|^SSH connection closed/i.test(reason);
+      const connectedAt = ws._sessionConnectedAt || Date.now();
+      queueSessionHistory(() => sshSessionRepository.finish(sessionId, { result: failed ? 'failed' : 'disconnected', durationSeconds: Math.floor((Date.now() - connectedAt) / 1000), disconnectReason: reason }));
+      ws._sessionHistoryId = '';
+    }
     if (reason !== 'closed' && ws.readyState === 1) ws.close(1011, reason);
   };
+  ws._cleanupTerminalSession = cleanupSession;
 
   ws.on('message', (data) => {
     alive = true;
@@ -549,9 +574,11 @@ wss.on('connection', (ws, request) => {
       if (msg.type === 'init') {
         if (initialized) { ws.send(JSON.stringify({ type: 'error', message: '此 WebShell 会话已初始化' })); return; }
         initialized = true;
-        const { host, username, hostId, connectionTicket } = msg;
+        const { hostId, connectionTicket } = msg;
         let config;
         try {
+          if (!sshSessionRepository) throw new Error('WebShell session history is unavailable');
+          if (!hostId) throw new Error('WebShell requires a saved Host');
           config = getVerifiedConnection(sessionIdentity, connectionTicket, { hostId, purpose: 'terminal' }, 'ssh');
           if (config.hostId) { ws._hostId = config.hostId; activeTerminalHostSessions.set(config.hostId, (activeTerminalHostSessions.get(config.hostId) || 0) + 1); }
         } catch (error) {
@@ -562,10 +589,18 @@ wss.on('connection', (ws, request) => {
         const targetHost = config.host;
         const targetPort = config.port;
         const targetUser = config.username;
+        ws._sessionHistoryId = crypto.randomUUID();
+        ws._sessionHistoryQueue = sshSessionRepository.create({ id: ws._sessionHistoryId, userId: sessionIdentity.username, panelUsername: sessionIdentity.username, username: targetUser, hostId: config.hostId, hostSnapshot: { name: config.name || '', address: targetHost, os: config.platform || 'linux', environment: config.environment || '', monitorType: config.monitorBackend || '', sshPort: targetPort } }).then(() => true).catch(error => {
+          console.warn('[SSH_SESSION_HISTORY_CREATE_FAILED]', error.message);
+          return false;
+        });
 
         sshConn = new SSHClient();
 
         sshConn.on('ready', () => {
+          ws._sessionConnectedAt = Date.now();
+          const sessionId = ws._sessionHistoryId;
+          if (sessionId) queueSessionHistory(() => sshSessionRepository.markConnected(sessionId));
           writeAuditEntry(request.socket.remoteAddress, 'WS /terminal', `${targetUser}@${targetHost}:${targetPort}`, 'success');
           sshConn.shell({ term: 'xterm-256color', cols: 120, rows: 30 }, (err, stream) => {
             if (err) {
@@ -602,19 +637,18 @@ wss.on('connection', (ws, request) => {
         sshConn.on('error', (err) => {
           writeAuditEntry(request.socket.remoteAddress, 'WS /terminal', `${targetUser}@${targetHost}:${targetPort}`, 'failed');
           console.error('[Terminal] SSH 错误:', err.message);
-          if (ws.readyState === 1) {
-            ws.send(JSON.stringify({ type: 'error', message: `SSH: ${err.message}` }));
-            cleanupSession('SSH connection failed');
-          }
+          if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'error', message: `SSH: ${err.message}` }));
+          cleanupSession('SSH connection failed');
         });
 
         sshConn.on('close', () => {
           if (ws.readyState === 1) {
             ws.send(JSON.stringify({ type: 'closed', message: 'SSH 连接已断开' }));
           }
+          cleanupSession('SSH connection closed');
         });
 
-        sshConn.connect(config);
+        sshConn.connect({ ...config, keepaliveInterval: 15000, keepaliveCountMax: 3 });
       }
 
       // 用户输入
@@ -626,7 +660,7 @@ wss.on('connection', (ws, request) => {
       // 调整窗口大小
       if (msg.type === 'resize' && sshStream) {
         const rows = Number(msg.rows); const cols = Number(msg.cols);
-        if (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < 1 || rows > 500 || cols < 1 || cols > 500) return;
+        if (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < 5 || rows > 300 || cols < 20 || cols > 500) return;
         sshStream.setWindow(rows, cols, 0, 0);
       }
 
@@ -679,6 +713,9 @@ async function initializePersistence() {
     transferRepository = createTransferRepository(database);
     aiConversationRepository = createAiConversationRepository(database);
     aiUsageRepository = createAiUsageRepository(database);
+    sshSessionRepository = createSshSessionRepository(database, { retentionDays: Number(process.env.SSH_SESSION_RETENTION_DAYS) || 90 });
+    await sshSessionRepository.prune();
+    setInterval(() => sshSessionRepository?.prune().catch(error => console.warn('[SSH_SESSION_HISTORY_PRUNE_FAILED]', error.message)), 24 * 60 * 60 * 1000).unref();
     aiContextService = createAIContextService({ hosts: hostRepository, monitoring: monitoringRepository, alerts: alertingRepository, softwareTasks: softwareTaskRepository, transfers: transferRepository });
     resolveHostConnection = createHostConnectionResolver(hostRepository, credentialRepository);
     persistenceRouter.use(createAssetRouter({ hosts: hostRepository, credentials: credentialRepository, store: assetStore, mappings: migrationMappingRepository, settings: settingsRepository, writeAuditEntry, testConnection: testManagedConnection, issueConnectionTicket, resolveHostConnection, isHostActive: hostId => (activeTerminalHostSessions.get(String(hostId)) || 0) > 0, hasActiveSoftwareTask: hostId => softwareTaskRepository.hasActiveForHost(hostId), onDatabaseUnavailable: markDatabaseUnavailable, onMonitoringSettingsChanged: () => monitoringScheduler?.restart() }));
@@ -743,8 +780,19 @@ async function shutdown(signal) {
   await notificationWorker?.waitForIdle();
   await softwareTaskWorker?.waitForIdle();
   console.log(`\n收到 ${signal}，正在关闭服务...`);
-  wss.clients.forEach(client => client.close());
+  const terminalSessionWrites = [];
+  wss.clients.forEach(client => {
+    client._cleanupTerminalSession?.('server_shutdown');
+    client.close();
+    if (client._sessionHistoryQueue) terminalSessionWrites.push(client._sessionHistoryQueue);
+  });
   softwareInstallerWss.clients.forEach(client => client.close());
+  if (terminalSessionWrites.length) {
+    await Promise.race([
+      Promise.allSettled(terminalSessionWrites),
+      new Promise(resolve => setTimeout(resolve, 5000)),
+    ]);
+  }
   redirectServer?.close();
   const forceTimer = setTimeout(() => process.exit(1), 10000);
   forceTimer.unref();
