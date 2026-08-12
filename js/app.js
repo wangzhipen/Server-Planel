@@ -12,6 +12,7 @@ function switchTab(tabName) {
   if (tabName === 'files') loadFileList();
   if (tabName === 'terminal') requestAnimationFrame(() => TerminalTabs.active()?.fitAddon?.fit());
   if (tabName === 'software') loadSoftwareCatalog();
+  if (tabName === 'operations') { populateHostOperationsHosts?.(); loadHostOperations?.(); }
   if (tabName === 'admin') loadAdminConsole?.();
   return true;
 }
@@ -106,6 +107,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initAlerts();
   initLogger();
   initOpsOverview();
+  initHostOperations();
   initAdminConsole();
   initFileManager();
   initTerminalQuickCommands();

@@ -10,6 +10,17 @@ function normalizeExitStatus(code, signal) {
   return 1;
 }
 
+function appendBoundedText(current, text, maxBytes) {
+  const currentBytes = Buffer.byteLength(current);
+  const remaining = Math.max(0, maxBytes - currentBytes);
+  if (!remaining) return current;
+  const bytes = Buffer.from(String(text || ''));
+  if (bytes.length <= remaining) return current + bytes.toString('utf8');
+  let end = remaining;
+  while (end > 0 && (bytes[end] & 0xc0) === 0x80) end -= 1;
+  return current + bytes.subarray(0, end).toString('utf8');
+}
+
 function normalizeSshConfig(input = {}) {
   const host = String(input.host || '').trim();
   const username = String(input.username || '').trim();
@@ -33,6 +44,8 @@ function runSshCommand(sshInput, command, options = {}) {
   const config = normalizeSshConfig(sshInput);
   const timeoutMs = Number(options.timeoutMs) || 30000;
   const maxCaptureBytes = Number(options.maxCaptureBytes) || 1024 * 1024;
+  const maxStdoutBytes = Number(options.maxStdoutBytes) || maxCaptureBytes;
+  const maxStderrBytes = Number(options.maxStderrBytes) || maxCaptureBytes;
   const conn = new SSHClient();
 
   return new Promise((resolve, reject) => {
@@ -63,12 +76,12 @@ function runSshCommand(sshInput, command, options = {}) {
         stream = channel;
         channel.on('data', chunk => {
           const text = chunk.toString();
-          if (stdout.length < maxCaptureBytes) stdout += text.slice(0, maxCaptureBytes - stdout.length);
+          stdout = appendBoundedText(stdout, text, maxStdoutBytes);
           if (typeof options.onStdout === 'function') options.onStdout(text);
         });
         channel.stderr.on('data', chunk => {
           const text = chunk.toString();
-          if (stderr.length < maxCaptureBytes) stderr += text.slice(0, maxCaptureBytes - stderr.length);
+          stderr = appendBoundedText(stderr, text, maxStderrBytes);
           if (typeof options.onStderr === 'function') options.onStderr(text);
         });
         channel.on('close', (code, signal) => finish(null, { code: normalizeExitStatus(code, signal), signal: signal || null, stdout, stderr }));
@@ -80,4 +93,4 @@ function runSshCommand(sshInput, command, options = {}) {
   });
 }
 
-module.exports = { normalizeSshConfig, normalizeExitStatus, runSshCommand };
+module.exports = { normalizeSshConfig, normalizeExitStatus, appendBoundedText, runSshCommand };

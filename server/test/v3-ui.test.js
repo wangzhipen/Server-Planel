@@ -46,3 +46,17 @@ test('WebShell and file workspace actions have explicit accessible labels', () =
   assert.match(index, /data-mode="server"[\s\S]*data-ui-icon="server"/);
   assert.match(index, /Windows 主机在远程桌面启用时验证 RDP/);
 });
+
+test('V1.9 Host Operations UI stays Host-ID scoped and uses the shared safe interaction seams', () => {
+  const operations = fs.readFileSync(path.join(root, 'js', 'host-operations.js'), 'utf8');
+  assert.match(index, /data-tab="operations"/);
+  assert.match(index, /id="hostOperationsOverview"/);
+  assert.match(index, /id="hostOperationsServices"/);
+  assert.match(index, /id="hostOperationsProcesses"/);
+  assert.match(index, /id="hostOperationsPorts"/);
+  assert.match(index, /script src="js\/host-operations\.js"/);
+  assert.match(operations, /http\.get\(hostOperationsUrl\('\/operations\/overview'\)\)/);
+  assert.match(operations, /showModal\(\{/);
+  assert.doesNotMatch(operations, /fetch\(/);
+  assert.doesNotMatch(operations, /password|privateKey|connectionTicket/);
+});

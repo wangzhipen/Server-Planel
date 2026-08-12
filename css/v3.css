@@ -52,6 +52,43 @@
 .ops-metric.critical::after { background: var(--error); }
 .ops-metric strong { font-variant-numeric: tabular-nums; }
 
+/* V1.9 Host Operations: dense, Host-scoped, and deliberately action restrained. */
+.host-operations { min-width: 0; }
+.host-operations-state { margin: 0 0 12px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-input); color: var(--text-secondary); font-size: 12px; }
+.host-operations-state.error { border-color: color-mix(in srgb, var(--error) 48%, var(--border)); color: var(--error); }
+.host-operations-section { min-width: 0; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+.host-operations-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.host-operations-section-head h3 { display: inline-flex; align-items: center; gap: 7px; margin: 0; font-size: 14px; }
+.host-operations-section-head h3 .ui-icon { width: 16px; height: 16px; color: var(--text-secondary); }
+.host-operations-toolbar { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.host-operations-toolbar input, .host-operations-toolbar select, #hostOperationsHost { min-width: 0; min-height: 32px; padding: 6px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-input); color: var(--text); font: inherit; font-size: 12px; }
+.host-operations-toolbar input { width: 180px; }
+.host-operations-toolbar select { width: 94px; }
+.host-operations-toolbar .btn { min-height: 32px; }
+.host-operations-overview { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--border); border-left: 1px solid var(--border); }
+.host-operation-metric { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 8px; min-height: 76px; padding: 12px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--bg-input); }
+.host-operation-metric-icon { display: grid; width: 26px; height: 26px; place-items: center; border: 1px solid var(--border); border-radius: 6px; color: var(--text-secondary); }
+.host-operation-metric-icon .ui-icon { width: 14px; height: 14px; }
+.host-operation-metric small, .host-operation-metric strong { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.host-operation-metric small { color: var(--text-secondary); font-size: 11px; }
+.host-operation-metric strong { margin-top: 5px; color: var(--text); font-size: 12px; font-weight: 600; }
+.host-operations-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+.host-operations-grid .host-operations-section { min-width: 0; }
+.host-operations-table-wrap { overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
+.host-operations-table { width: 100%; min-width: 660px; border-collapse: collapse; font-size: 12px; }
+.host-operations-table th, .host-operations-table td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+.host-operations-table th { position: sticky; top: 0; z-index: 1; background: var(--bg-input); color: var(--text-secondary); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.host-operations-table tr:last-child td { border-bottom: 0; }
+.host-operations-table td { max-width: 260px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.host-operations-table td strong { color: var(--text); font-weight: 600; }
+.host-operation-protected { display: inline-flex; margin-left: 6px; color: var(--warning); font-size: 10px; }
+.host-operation-badge { display: inline-flex; align-items: center; gap: 4px; min-height: 22px; padding: 2px 6px; border: 1px solid var(--border); border-radius: 4px; color: var(--text-secondary); font-size: 10px; white-space: nowrap; }
+.host-operation-badge .ui-icon { width: 12px; height: 12px; }.host-operation-badge.good { border-color: color-mix(in srgb, var(--success) 45%, var(--border)); color: var(--success); }.host-operation-badge.bad { border-color: color-mix(in srgb, var(--error) 45%, var(--border)); color: var(--error); }.host-operation-badge.pending { border-color: color-mix(in srgb, var(--warning) 45%, var(--border)); color: var(--warning); }
+.host-operation-actions { display: flex; justify-content: flex-end; gap: 5px; }.host-operation-button { display: inline-grid; width: 30px; min-height: 30px; padding: 0; place-items: center; }.host-operation-button .ui-icon { width: 14px; height: 14px; }.host-operation-danger { color: var(--error); }.host-operation-button:disabled { opacity: .38; cursor: not-allowed; }
+
+@media (max-width: 920px) { .host-operations-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }.host-operations-grid { grid-template-columns: 1fr; gap: 0; } }
+@media (max-width: 640px) { .host-operations .panel-heading, .host-operations-section-head { align-items: stretch; flex-direction: column; }.host-operations .inline-actions, .host-operations-toolbar { width: 100%; }.host-operations .inline-actions > *, .host-operations-toolbar input { flex: 1; width: auto; }.host-operations-toolbar .btn { flex: 0 0 auto; }.host-operations-overview { grid-template-columns: 1fr; }.host-operations-table { min-width: 610px; }.host-operation-metric { min-height: 64px; } }
+
 .admin-readiness { margin-top: 18px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-input); }
 .admin-readiness-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .admin-readiness-heading h3 { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 15px; }

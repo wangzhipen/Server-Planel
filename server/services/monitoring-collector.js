@@ -47,7 +47,7 @@ class MonitoringCollector {
     return this.normalize({ sampledAt: this.now(), ...parseMonitorOutput(result.stdout) }, connection, connection.platform === 'windows' ? 'ssh-windows' : 'ssh');
   }
   async processes(connection, { sort = 'cpu', limit = 10 } = {}) {
-    const safeLimit = Math.max(1, Math.min(50, Number(limit) || 10)); const key = sort === 'memory' ? 'memory' : 'cpu';
+    const safeLimit = Math.max(1, Math.min(500, Number(limit) || 10)); const key = sort === 'memory' ? 'memory' : 'cpu';
     const command = connection.platform === 'windows'
       ? `$p=Get-Process | Sort-Object ${key === 'cpu' ? 'CPU' : 'WorkingSet64'} -Descending | Select-Object -First ${safeLimit} Id,ProcessName,CPU,WorkingSet64; $p | ConvertTo-Json -Compress`
       : `ps -eo pid=,user=,comm=,%cpu=,%mem=,rss= --sort=-${key === 'cpu' ? 'pcpu' : 'pmem'} | head -n ${safeLimit}`;

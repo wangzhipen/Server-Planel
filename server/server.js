@@ -63,6 +63,8 @@ const { createAIProviderRegistry } = require('./services/ai-provider-registry');
 const { sendWebhook } = require('./services/webhook-client');
 const { createAlertRouter } = require('./routes/alerts');
 const { createMonitoringRouter } = require('./routes/monitoring');
+const createHostOperationsRouter = require('./routes/host-operations');
+const { HostOperationsService } = require('./services/host-operations-service');
 const { isCredentialStorageAvailable } = require('./services/credential-crypto');
 const createAssetRouter = require('./routes/assets');
 const activeTerminalSessions = new Map();
@@ -720,6 +722,12 @@ async function initializePersistence() {
     resolveHostConnection = createHostConnectionResolver(hostRepository, credentialRepository);
     persistenceRouter.use(createAssetRouter({ hosts: hostRepository, credentials: credentialRepository, store: assetStore, mappings: migrationMappingRepository, settings: settingsRepository, writeAuditEntry, testConnection: testManagedConnection, issueConnectionTicket, resolveHostConnection, isHostActive: hostId => (activeTerminalHostSessions.get(String(hostId)) || 0) > 0, hasActiveSoftwareTask: hostId => softwareTaskRepository.hasActiveForHost(hostId), onDatabaseUnavailable: markDatabaseUnavailable, onMonitoringSettingsChanged: () => monitoringScheduler?.restart() }));
     persistenceRouter.use(createMonitoringRouter({ hosts: hostRepository, monitoring: monitoringRepository, collector: new MonitoringCollector(), resolveHostConnection, writeAuditEntry }));
+    persistenceRouter.use(createHostOperationsRouter({
+      hosts: hostRepository,
+      resolveHostConnection,
+      operations: new HostOperationsService({ processCollector: new MonitoringCollector() }),
+      writeAuditEntry,
+    }));
     persistenceRouter.use(createAlertRouter({ alerts: alertingRepository, hosts: hostRepository, writeAuditEntry }));
     const alertEvaluator = new AlertEvaluationService({ alerts: alertingRepository, channels: alertingRepository });
     monitoringScheduler = new MonitoringScheduler({ hosts: hostRepository, resolveHostConnection, collector: new MonitoringCollector(), monitoring: monitoringRepository, settings: settingsRepository, alertEvaluator, alerting: alertingRepository, softwareTasks: softwareTaskRepository });

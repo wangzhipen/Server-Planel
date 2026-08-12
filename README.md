@@ -1,5 +1,9 @@
 # 服务器管理面板
 
+## V1.9 主机操作与系统服务中心
+
+已保存并启用的主机可在“操作”页查看系统概览、服务、进程和端口；服务动作和进程终止均受 Host ID、参数白名单、关键目标保护、二次确认与审计记录约束。该页面不是通用远程命令入口，完整边界见 [V1.9 文档](docs/v1.9-host-operations.md)。
+
 V1.4B alert rules and Webhook notification behavior is documented in [`docs/v1.4b-alerting.md`](docs/v1.4b-alerting.md).
 
 V1.5 durable software deployment task behavior is documented in [`docs/v1.5-software-task-center.md`](docs/v1.5-software-task-center.md).
