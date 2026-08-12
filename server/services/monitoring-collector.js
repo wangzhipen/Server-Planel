@@ -5,7 +5,11 @@ const { runSshCommand } = require('../software/ssh');
 const { monitorCommandForPlatform, parseMonitorOutput } = require('../monitor-stats');
 const { readPrometheusConfig, collectPrometheusStats } = require('../prometheus-monitor');
 
-function numberOrNull(value) { const number = Number(value); return Number.isFinite(number) ? number : null; }
+function numberOrNull(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
 function processCount(value) { const number = Number(value); return Number.isFinite(number) && number >= 0 ? Math.floor(number) : null; }
 
 class MonitoringCollector {

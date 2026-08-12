@@ -32,4 +32,9 @@ function decryptCredentialSecret(payload, env = process.env) {
   return Buffer.concat([decipher.update(Buffer.from(payload.ciphertext, 'base64')), decipher.final()]).toString('utf8');
 }
 
-module.exports = { credentialKey, isCredentialStorageAvailable, encryptCredentialSecret, decryptCredentialSecret };
+/** Encrypts a panel-owned integration secret without giving it SSH credential semantics. */
+function encryptApplicationSecret(value, env = process.env) { return encryptCredentialSecret(value, env); }
+/** Decrypts a panel-owned integration secret. */
+function decryptApplicationSecret(payload, env = process.env) { return decryptCredentialSecret(payload, env); }
+
+module.exports = { credentialKey, isCredentialStorageAvailable, encryptCredentialSecret, decryptCredentialSecret, encryptApplicationSecret, decryptApplicationSecret };

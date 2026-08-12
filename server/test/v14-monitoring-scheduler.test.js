@@ -65,3 +65,20 @@ test('scheduler skips overlapping cycles and waits for the active collection bef
   assert.equal(calls, 1);
   assert.equal(idle, true);
 });
+
+test('daily maintenance keeps active alerts and uses separate alert and delivery retention', async () => {
+  const calls = [];
+  const now = Date.parse('2026-08-12T00:00:00.000Z');
+  const scheduler = new MonitoringScheduler({
+    hosts: { list: async () => [] }, resolveHostConnection: async () => ({}), collector: { collect: async () => sample },
+    monitoring: { removeOlderThan: async cutoff => calls.push(['monitor', cutoff]) },
+    alerting: { removeOlderThan: async values => calls.push(['alerts', values]) },
+    settings: { get: async key => ({ value: key === 'alert.historyRetentionDays' ? '90' : key === 'alert.notificationRetentionDays' ? '30' : key === 'monitor.retentionDays' ? '7' : '60' }) },
+    now: () => now,
+  });
+  await scheduler.runOnce();
+  assert.equal(calls[0][0], 'monitor');
+  assert.equal(calls[1][0], 'alerts');
+  assert.equal(calls[1][1].alertsBefore, new Date(now - 90 * 24 * 60 * 60 * 1000).toISOString());
+  assert.equal(calls[1][1].deliveriesBefore, new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString());
+});

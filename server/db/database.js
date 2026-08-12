@@ -190,6 +190,95 @@ async function applySchema(database) {
     `);
     await tx.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [2, 'v1.4-monitoring-schema', now()]);
   });
+  const alertingApplied = await database.get('SELECT version FROM schema_migrations WHERE version = ?', [3]);
+  if (!alertingApplied) await database.transaction(async tx => {
+    await tx.exec(`
+      CREATE TABLE notification_channels (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        type TEXT NOT NULL CHECK (type = 'webhook'),
+        url TEXT NOT NULL,
+        encrypted_secret TEXT,
+        enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE alert_rules (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        host_id TEXT NOT NULL,
+        metric TEXT NOT NULL,
+        operator TEXT NOT NULL,
+        threshold REAL NOT NULL,
+        severity TEXT NOT NULL CHECK (severity IN ('warning', 'critical')),
+        duration_seconds INTEGER NOT NULL,
+        recovery_duration_seconds INTEGER NOT NULL DEFAULT 0,
+        cooldown_seconds INTEGER NOT NULL DEFAULT 0,
+        channel_id TEXT,
+        enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE CASCADE,
+        FOREIGN KEY (channel_id) REFERENCES notification_channels(id) ON DELETE SET NULL
+      );
+      CREATE TABLE alert_instances (
+        id TEXT PRIMARY KEY,
+        rule_id TEXT NOT NULL,
+        host_id TEXT NOT NULL,
+        mount_point TEXT NOT NULL DEFAULT '',
+        state TEXT NOT NULL CHECK (state IN ('pending', 'firing', 'resolved')),
+        host_name_snapshot TEXT NOT NULL,
+        host_address_snapshot TEXT NOT NULL,
+        rule_name_snapshot TEXT NOT NULL,
+        metric TEXT NOT NULL,
+        operator TEXT NOT NULL,
+        threshold REAL NOT NULL,
+        severity TEXT NOT NULL,
+        first_observed_at TEXT NOT NULL,
+        fired_at TEXT,
+        last_observed_at TEXT NOT NULL,
+        normal_observed_at TEXT,
+        resolved_at TEXT,
+        resolved_reason TEXT,
+        current_value REAL,
+        peak_value REAL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE alert_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        alert_instance_id TEXT NOT NULL,
+        event_type TEXT NOT NULL CHECK (event_type IN ('pending', 'firing', 'resolved')),
+        message TEXT NOT NULL,
+        occurred_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (alert_instance_id) REFERENCES alert_instances(id) ON DELETE CASCADE
+      );
+      CREATE TABLE notification_deliveries (
+        id TEXT PRIMARY KEY,
+        channel_id TEXT,
+        channel_name_snapshot TEXT NOT NULL,
+        alert_instance_id TEXT,
+        event_type TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('pending', 'sending', 'success', 'failed', 'dead')),
+        attempt_count INTEGER NOT NULL DEFAULT 0,
+        next_attempt_at TEXT,
+        last_attempt_at TEXT,
+        response_status INTEGER,
+        error_code TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_alert_rules_host_enabled ON alert_rules(host_id, enabled);
+      CREATE INDEX idx_alert_instances_state_host ON alert_instances(state, host_id);
+      CREATE INDEX idx_alert_instances_rule_state ON alert_instances(rule_id, state);
+      CREATE UNIQUE INDEX idx_alert_active_instance ON alert_instances(rule_id, host_id, mount_point) WHERE state IN ('pending', 'firing');
+      CREATE INDEX idx_alert_events_instance_occurred ON alert_events(alert_instance_id, occurred_at);
+      CREATE INDEX idx_notification_deliveries_status_next ON notification_deliveries(status, next_attempt_at);
+    `);
+    await tx.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [3, 'v1.4b-alerting-schema', now()]);
+  });
 }
 
 function backupLegacyFile(file) {

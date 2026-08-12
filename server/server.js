@@ -37,10 +37,15 @@ const { createCredentialRepository } = require('./repositories/credential-reposi
 const { createMigrationMappingRepository } = require('./repositories/migration-mapping-repository');
 const { createSettingsRepository } = require('./repositories/settings-repository');
 const { createMonitoringRepository } = require('./repositories/monitoring-repository');
+const { createAlertingRepository } = require('./repositories/alerting-repository');
 const { initDatabase, closeDatabase } = require('./db/database');
 const { createHostConnectionResolver } = require('./services/host-connection');
 const { MonitoringCollector } = require('./services/monitoring-collector');
 const { MonitoringScheduler } = require('./services/monitoring-scheduler');
+const { AlertEvaluationService } = require('./services/alert-evaluation');
+const { NotificationWorker } = require('./services/notification-worker');
+const { sendWebhook } = require('./services/webhook-client');
+const { createAlertRouter } = require('./routes/alerts');
 const { createMonitoringRouter } = require('./routes/monitoring');
 const { isCredentialStorageAvailable } = require('./services/credential-crypto');
 const createAssetRouter = require('./routes/assets');
@@ -96,6 +101,8 @@ let settingsRepository = null;
 let resolveHostConnection = null;
 let monitoringRepository = null;
 let monitoringScheduler = null;
+let alertingRepository = null;
+let notificationWorker = null;
 function markDatabaseUnavailable(error) {
   databaseReady = false;
   databaseError = error;
@@ -626,10 +633,14 @@ async function initializePersistence() {
     migrationMappingRepository = createMigrationMappingRepository(database);
     settingsRepository = createSettingsRepository(database);
     monitoringRepository = createMonitoringRepository(database);
+    alertingRepository = createAlertingRepository(database);
     resolveHostConnection = createHostConnectionResolver(hostRepository, credentialRepository);
     persistenceRouter.use(createAssetRouter({ hosts: hostRepository, credentials: credentialRepository, store: assetStore, mappings: migrationMappingRepository, settings: settingsRepository, writeAuditEntry, testConnection: testManagedConnection, issueConnectionTicket, resolveHostConnection, isHostActive: hostId => (activeTerminalHostSessions.get(String(hostId)) || 0) > 0, onDatabaseUnavailable: markDatabaseUnavailable, onMonitoringSettingsChanged: () => monitoringScheduler?.restart() }));
     persistenceRouter.use(createMonitoringRouter({ hosts: hostRepository, monitoring: monitoringRepository, collector: new MonitoringCollector(), resolveHostConnection, writeAuditEntry }));
-    monitoringScheduler = new MonitoringScheduler({ hosts: hostRepository, resolveHostConnection, collector: new MonitoringCollector(), monitoring: monitoringRepository, settings: settingsRepository });
+    persistenceRouter.use(createAlertRouter({ alerts: alertingRepository, hosts: hostRepository, writeAuditEntry }));
+    const alertEvaluator = new AlertEvaluationService({ alerts: alertingRepository, channels: alertingRepository });
+    monitoringScheduler = new MonitoringScheduler({ hosts: hostRepository, resolveHostConnection, collector: new MonitoringCollector(), monitoring: monitoringRepository, settings: settingsRepository, alertEvaluator, alerting: alertingRepository });
+    notificationWorker = new NotificationWorker({ alerts: alertingRepository, channels: alertingRepository, deliver: sendWebhook });
     databaseReady = true;
   } catch (error) {
     databaseError = error;
@@ -640,6 +651,7 @@ async function initializePersistence() {
 async function startServer() {
   await initializePersistence();
   if (monitoringScheduler) await monitoringScheduler.start();
+  if (notificationWorker) await notificationWorker.start();
   server.listen(TLS_ENABLED ? HTTPS_PORT : PORT, BIND_HOST, () => {
   console.log(`
 ╔══════════════════════════════════════════════════════╗
@@ -667,7 +679,9 @@ async function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
   monitoringScheduler?.stop();
+  notificationWorker?.stop();
   await monitoringScheduler?.waitForIdle();
+  await notificationWorker?.waitForIdle();
   console.log(`\n收到 ${signal}，正在关闭服务...`);
   wss.clients.forEach(client => client.close());
   softwareInstallerWss.clients.forEach(client => client.close());
