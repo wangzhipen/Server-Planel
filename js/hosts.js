@@ -150,7 +150,7 @@ function testSavedHost(id, options = {}) {
 function deleteSavedHost(id) {
   const host = HostStore.list().find(item => item.id === id);
   if (!host) return;
-  showModal({ title: '删除主机', message: `即将删除主机“${host.name}”及其资产引用。正在使用的终端会话会阻止此操作，凭据不会自动删除。`, type: 'danger', onConfirm: async () => {
+  showModal({ title: '删除主机', message: `即将删除主机“${host.name}”及其资产引用，并同步删除该主机的监控历史、磁盘样本和监控事件。正在使用的终端会话会阻止此操作，凭据不会自动删除。`, type: 'danger', onConfirm: async () => {
     try {
       await HostStore.remove(id);
       if (AppState.activeHostId === id) { AppState.activeHostId = ''; AppState.connected = false; AppState.connectionTicket = ''; AppState.connectionTicketExpiresAt = 0; updateConnIndicator(false); EventBus.emit('connection:changed', false); }

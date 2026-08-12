@@ -86,12 +86,16 @@ async function collectPrometheusStats(host, config = readPrometheusConfig(), que
     cpuPercent: formatPercent(values.cpuPercent), memoryPercent: formatPercent(values.memoryPercent), diskPercent: Number.isFinite(values.diskPercent) ? Number(formatPercent(values.diskPercent)) : null,
     memoryUsedMb: Number.isFinite(values.memoryUsedBytes) ? values.memoryUsedBytes / 1024 / 1024 : null,
     memoryTotalMb: Number.isFinite(values.memoryTotalBytes) ? values.memoryTotalBytes / 1024 / 1024 : null,
+    memoryUsedBytes: Number.isFinite(values.memoryUsedBytes) ? Math.max(0, Math.round(values.memoryUsedBytes)) : null,
+    memoryTotalBytes: Number.isFinite(values.memoryTotalBytes) ? Math.max(0, Math.round(values.memoryTotalBytes)) : null,
     uptime: Number.isFinite(values.uptimeSeconds) ? `up ${Math.floor(values.uptimeSeconds)} seconds` : '-',
+    uptimeSeconds: Number.isFinite(values.uptimeSeconds) ? Math.max(0, Math.floor(values.uptimeSeconds)) : null,
     // node_exporter exposes running processes, not the panel's total process
     // count contract. Keep this value unknown instead of presenting a lie.
     processes: windows && Number.isFinite(values.processes) ? String(Math.round(values.processes)) : '-',
     load1: Number.isFinite(values.load1) ? String(values.load1) : null, load5: Number.isFinite(values.load5) ? String(values.load5) : null, load15: Number.isFinite(values.load15) ? String(values.load15) : null,
     networkRxRate: values.networkRxRate, networkTxRate: values.networkTxRate, networkRxBytes: null, networkTxBytes: null,
+    disks: [],
   };
 }
 

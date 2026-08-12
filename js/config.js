@@ -77,7 +77,7 @@ const APP_CONFIG = {
       { id: 'custom', label: '自定义兼容接口', baseUrl: '', models: [], vision: true, docs: '' },
     ],
   },
-  monitor: { refreshInterval: 10000 },
+  monitor: { refreshInterval: 10000, sampleIntervalSeconds: 60, retentionDays: 7, maxConcurrency: 5 },
 };
 
 function validateConfig() {

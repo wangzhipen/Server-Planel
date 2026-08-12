@@ -15,7 +15,8 @@ const MonitorState = {
   config: null,
   history: new Map(),
   generation: 0,
-  setConfig(id, config) { this.selectedHostId = id || ''; this.config = config || null; populateMonitorHosts(); },
+  range: 'realtime',
+  setConfig(id, config) { this.generation += 1; this.selectedHostId = id || ''; this.config = config || null; populateMonitorHosts(); },
   async currentConfig() {
     if (this.selectedHostId) {
       const metadata = HostStore.list().find(host => host.id === this.selectedHostId);
@@ -39,6 +40,95 @@ const MonitorState = {
   samples() { const key = this.key(); if (!this.history.has(key)) this.history.set(key, []); return this.history.get(key); },
 };
 
+function monitorHostId() { return MonitorState.selectedHostId || MonitorState.config?.hostId || AppState.activeHostId || ''; }
+
+function setMonitorRange(range) {
+  MonitorState.range = range;
+  $$('.monitor-range').forEach(button => button.classList.toggle('active', button.dataset.monitorRange === range));
+  loadMonitor();
+}
+
+function setMonitorHistoryState(message = '', type = '') {
+  const state = $('#monitorHistoryState');
+  if (!state) return;
+  state.hidden = !message;
+  state.className = `monitor-history-state ${type}`.trim();
+  state.textContent = message;
+}
+
+function monitorSummaryValue(metric, formatter) {
+  if (!metric || !Number.isFinite(metric.current)) return '-';
+  return formatter(metric.current);
+}
+
+function renderMonitorSummary(summary) {
+  const grid = $('#monitorSummaryGrid');
+  if (!grid) return;
+  const metrics = [
+    ['CPU', summary.cpu, value => `${value.toFixed(1)}%`], ['内存', summary.memory, value => `${value.toFixed(1)}%`],
+    ['入站', summary.networkRx, formatNetworkRate], ['出站', summary.networkTx, formatNetworkRate],
+  ];
+  grid.hidden = !metrics.some(([, metric]) => Number.isFinite(metric?.current));
+  grid.innerHTML = metrics.map(([label, metric, format]) => `<div class="monitor-summary-item"><span>${escapeHtml(label)}</span><strong>${escapeHtml(monitorSummaryValue(metric, format))}</strong><small>均值 ${escapeHtml(Number.isFinite(metric?.avg) ? format(metric.avg) : '-')} · 峰值 ${escapeHtml(Number.isFinite(metric?.max) ? format(metric.max) : '-')}</small></div>`).join('');
+}
+
+function renderAnalysisList(selector, rows, renderRow, emptyText) {
+  const target = $(selector);
+  if (!target) return;
+  target.innerHTML = rows?.length ? rows.map(renderRow).join('') : `<p class="monitor-analysis-empty">${escapeHtml(emptyText)}</p>`;
+}
+
+function renderMonitorAnalysis({ disks = [], cpu = [], memory = [], events = [] } = {}) {
+  const analysis = $('#monitorAnalysis');
+  if (analysis) analysis.hidden = false;
+  renderAnalysisList('#monitorDiskRanking', disks, disk => `<div class="monitor-analysis-row"><strong title="${escapeHtml(disk.mountPoint)}">${escapeHtml(disk.mountPoint)}</strong><span>${escapeHtml(formatSize(Number(disk.usedBytes) || 0))} / ${escapeHtml(formatSize(Number(disk.totalBytes) || 0))} · ${escapeHtml(Number.isFinite(Number(disk.usagePercent)) ? `${Number(disk.usagePercent).toFixed(1)}%` : '-')}</span></div>`, '暂无磁盘历史数据');
+  const processRow = item => `<div class="monitor-analysis-row"><strong title="${escapeHtml(item.name)}">${escapeHtml(item.name)} <span>${escapeHtml(item.user || '')}</span></strong><span>${escapeHtml(Number.isFinite(Number(item.cpuPercent)) ? `${Number(item.cpuPercent).toFixed(1)}% CPU` : Number.isFinite(Number(item.cpuSeconds)) ? `累计 CPU ${Number(item.cpuSeconds).toFixed(1)}s` : formatSize(Number(item.memoryBytes) || 0))}</span></div>`;
+  renderAnalysisList('#monitorCpuProcesses', cpu, processRow, '按需刷新后显示 CPU Top');
+  renderAnalysisList('#monitorMemoryProcesses', memory, item => `<div class="monitor-analysis-row"><strong title="${escapeHtml(item.name)}">${escapeHtml(item.name)} <span>${escapeHtml(item.user || '')}</span></strong><span>${escapeHtml(formatSize(Number(item.memoryBytes) || 0))}</span></div>`, '按需刷新后显示内存 Top');
+  renderAnalysisList('#monitorEvents', events, event => `<div class="monitor-analysis-row monitor-event-row ${escapeHtml(event.severity || '')}"><span>${escapeHtml(formatTime(event.occurredAt))}</span><strong>${escapeHtml(event.message)}</strong><span>${escapeHtml(event.eventType === 'collection_recovered' ? '已恢复' : '采集失败')}</span></div>`, '暂无监控异常事件');
+}
+
+async function loadMonitorAnalysis(hostId) {
+  if (!hostId) return;
+  try {
+    const [diskData, cpuData, memoryData, eventData] = await Promise.all([
+      http.get(`/api/hosts/${encodeURIComponent(hostId)}/monitor/disks`),
+      http.get(`/api/hosts/${encodeURIComponent(hostId)}/monitor/processes?sort=cpu&limit=10`),
+      http.get(`/api/hosts/${encodeURIComponent(hostId)}/monitor/processes?sort=memory&limit=10`),
+      http.get(`/api/hosts/${encodeURIComponent(hostId)}/monitor/events`),
+    ]);
+    renderMonitorAnalysis({ disks: diskData.disks || [], cpu: cpuData.processes || [], memory: memoryData.processes || [], events: eventData.events || [] });
+  } catch (error) {
+    renderMonitorAnalysis();
+    showToast(error.message || '资源分析加载失败', 'error');
+  }
+}
+
+async function loadMonitorHistory() {
+  const generation = MonitorState.generation;
+  const hostId = monitorHostId();
+  if (!hostId) {
+    setMonitorHistoryState('当前连接尚未保存为主机，历史数据仅对已保存主机可用。', '');
+    renderMonitorSummary({}); renderMonitorChart([]); $('#monitorAnalysis').hidden = true;
+    return;
+  }
+  setMonitorHistoryState('正在加载历史监控数据…');
+  try {
+    const [historyData, summaryData] = await Promise.all([
+      http.get(`/api/hosts/${encodeURIComponent(hostId)}/monitor/history?range=${encodeURIComponent(MonitorState.range)}`),
+      http.get(`/api/hosts/${encodeURIComponent(hostId)}/monitor/summary?range=${encodeURIComponent(MonitorState.range)}`),
+    ]);
+    if (generation !== MonitorState.generation || hostId !== monitorHostId()) return;
+    const points = (historyData.points || []).map(point => ({ time: point.timestamp, cpu: Number(point.cpu?.avg), memory: Number(point.memory?.avg), disk: null, networkRxRate: Number(point.networkRx?.avg), networkTxRate: Number(point.networkTx?.avg) }));
+    renderMonitorSummary(summaryData.summary || {}); renderMonitorChart(points);
+    setMonitorHistoryState(points.length ? `${historyData.range} 共 ${points.length} 个聚合点，数据由服务端历史库提供。` : '暂无历史监控数据，后台采样完成后将在此显示。');
+    await loadMonitorAnalysis(hostId);
+  } catch (error) {
+    renderMonitorSummary({}); renderMonitorChart([]); $('#monitorAnalysis').hidden = true;
+    setMonitorHistoryState(error.message || '历史监控数据加载失败', 'error');
+  }
+}
+
 function resetMonitorConnectionState(statusText = '请先测试连接') {
   MonitorState.generation += 1;
   MonitorState.selectedHostId = '';
@@ -51,6 +141,7 @@ function resetMonitorConnectionState(statusText = '请先测试连接') {
   const status = $('#monitorStatus');
   if (status) status.textContent = statusText;
   renderMonitorChart([]);
+  renderMonitorSummary({}); setMonitorHistoryState(''); $('#monitorAnalysis')?.setAttribute('hidden', '');
   populateMonitorHosts();
 }
 
@@ -311,18 +402,20 @@ function renderMonitorCards(data) {
 
 async function loadMonitor() {
   if (monitorLoading || !AppState.isAuthenticated) return;
+  if (MonitorState.range !== 'realtime') { await loadMonitorHistory(); return; }
   const generation = MonitorState.generation;
   monitorLoading = true; renderMonitorLoading(); $('#monitorStatus').textContent = '正在更新…';
   try {
     const cfg = await MonitorState.currentConfig();
     if (generation !== MonitorState.generation || !AppState.isAuthenticated) return;
     if (!cfg?.host) throw new Error('请先测试连接或选择一个主机');
+    if (cfg.monitorBackend === 'none') { $('#monitorStatus').textContent = '该主机未启用监控'; setMonitorHistoryState('该主机未启用监控。请在主机配置中选择 SSH、Prometheus 或自动采样。'); $('#monitorAnalysis').hidden = true; return; }
     if (!cfg.hostId && cfg.monitorBackend !== 'prometheus' && (!cfg.username || (!cfg.password && !cfg.privateKey))) throw new Error('SSH 凭据未验证，请先测试连接或从主机列表打开');
     const hostId = cfg.hostId || MonitorState.selectedHostId;
     const connectionTicket = hostId ? await HostStore.issueTicket(hostId, 'monitor') : AppState.connectionTicket;
     const data = await http.post('/api/server-stats', { hostId, connectionTicket });
     if (generation !== MonitorState.generation || !AppState.isAuthenticated) return;
-    renderMonitorCards(data); const sample = appendMonitorSample(data); EventBus.emit('monitor:updated', { data, sample, source: { host: cfg.host, port: Number(cfg.port || 22), username: cfg.username, hostId: MonitorState.selectedHostId } });
+    renderMonitorCards(data); const sample = appendMonitorSample(data); renderMonitorSummary({}); setMonitorHistoryState(''); $('#monitorAnalysis').hidden = true; EventBus.emit('monitor:updated', { data, sample, source: { host: cfg.host, port: Number(cfg.port || 22), username: cfg.username, hostId: MonitorState.selectedHostId } });
     $('#monitorStatus').textContent = `更新于 ${new Date(data.sampledAt || Date.now()).toLocaleTimeString()} · ${Math.round(APP_CONFIG.monitor.refreshInterval / 1000)} 秒后自动刷新`;
   } catch (error) { $('#monitorStatus').textContent = '更新失败'; showToast(error.message, 'error'); }
   finally { monitorLoading = false; }
@@ -331,6 +424,8 @@ async function loadMonitor() {
 function initMonitor() {
   if (!$('#monitorAlertSummary')) { const summary = document.createElement('div'); summary.id = 'monitorAlertSummary'; summary.className = 'monitor-alert-summary'; summary.textContent = '等待监控采样'; $('#monitorGrid').before(summary); }
   $('#btnRefreshMonitor').addEventListener('click', loadMonitor);
+  $('#btnRefreshMonitorAnalysis')?.addEventListener('click', () => loadMonitorAnalysis(monitorHostId()));
+  $$('.monitor-range').forEach(button => button.addEventListener('click', () => setMonitorRange(button.dataset.monitorRange)));
   $('#monitorHostSelect').addEventListener('change', async event => { MonitorState.setConfig(event.target.value, null); if (event.target.value) { try { MonitorState.config = await HostStore.config(event.target.value); } catch (error) { showToast(error.message, 'error'); } } loadMonitor(); });
   populateMonitorHosts(); renderMonitorChart();
   EventBus.on('connection:changed', connected => { if (!connected) { resetMonitorConnectionState(); return; } if (!MonitorState.selectedHostId) MonitorState.config = AppState.sshConfig; populateMonitorHosts(); loadMonitor(); });

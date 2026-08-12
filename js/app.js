@@ -118,14 +118,35 @@ document.addEventListener('DOMContentLoaded', () => {
   EventBus.on('auth:changed', authenticated => { if (authenticated) loadSettings(); });
 });
 
+function ensureMonitoringSettingFields() {
+  if ($('#settingMonitorSampleInterval')) return;
+  const reference = $('#settingMonitorInterval')?.closest('.form-field');
+  if (!reference) return;
+  const fields = [
+    ['settingMonitorSampleInterval', '后台采样间隔（秒）', 30, 3600], ['settingMonitorRetention', '监控数据保留（天）', 1, 90], ['settingMonitorConcurrency', '后台采样并发数', 1, 20],
+  ];
+  fields.forEach(([id, label, min, max]) => {
+    const field = document.createElement('div'); field.className = 'form-field';
+    field.innerHTML = `<label for="${id}">${escapeHtml(label)}</label><input type="number" id="${id}" min="${min}" max="${max}">`;
+    reference.parentElement.appendChild(field);
+  });
+}
+
 function applyPanelSettings(saved = {}) {
+  ensureMonitoringSettingFields();
   $('#settingDefaultDir').value = saved.defaultDir || '';
   $('#settingTerminalFont').value = saved.terminalFontSize || 14;
   $('#settingToastDuration').value = saved.toastDuration || APP_CONFIG.ui.toastDuration;
   $('#settingMonitorInterval').value = saved.monitorInterval || APP_CONFIG.monitor.refreshInterval;
+  $('#settingMonitorSampleInterval').value = saved.monitorSampleIntervalSeconds || APP_CONFIG.monitor.sampleIntervalSeconds;
+  $('#settingMonitorRetention').value = saved.monitorRetentionDays || APP_CONFIG.monitor.retentionDays;
+  $('#settingMonitorConcurrency').value = saved.monitorMaxConcurrency || APP_CONFIG.monitor.maxConcurrency;
   if (saved.defaultDir) $('#uploadDir').value = saved.defaultDir;
   APP_CONFIG.ui.toastDuration = Number(saved.toastDuration) || APP_CONFIG.ui.toastDuration;
   APP_CONFIG.monitor.refreshInterval = Number(saved.monitorInterval) || APP_CONFIG.monitor.refreshInterval;
+  APP_CONFIG.monitor.sampleIntervalSeconds = Number(saved.monitorSampleIntervalSeconds) || APP_CONFIG.monitor.sampleIntervalSeconds;
+  APP_CONFIG.monitor.retentionDays = Number(saved.monitorRetentionDays) || APP_CONFIG.monitor.retentionDays;
+  APP_CONFIG.monitor.maxConcurrency = Number(saved.monitorMaxConcurrency) || APP_CONFIG.monitor.maxConcurrency;
   if (typeof updateUploadLocationHint === 'function') updateUploadLocationHint();
 }
 
@@ -138,7 +159,7 @@ async function loadSettings() {
 }
 
 async function saveSettings() {
-  const settings = { defaultDir: sanitizeDirPath($('#settingDefaultDir').value), terminalFontSize: Math.max(12, Math.min(20, Number($('#settingTerminalFont').value) || 14)), toastDuration: Math.max(1000, Number($('#settingToastDuration').value) || 3500), monitorInterval: Math.max(5000, Number($('#settingMonitorInterval').value) || 10000) };
+  const settings = { defaultDir: sanitizeDirPath($('#settingDefaultDir').value), terminalFontSize: Math.max(12, Math.min(20, Number($('#settingTerminalFont').value) || 14)), toastDuration: Math.max(1000, Number($('#settingToastDuration').value) || 3500), monitorInterval: Math.max(5000, Number($('#settingMonitorInterval').value) || 10000), monitorSampleIntervalSeconds: Math.max(30, Math.min(3600, Number($('#settingMonitorSampleInterval').value) || 60)), monitorRetentionDays: Math.max(1, Math.min(90, Number($('#settingMonitorRetention').value) || 7)), monitorMaxConcurrency: Math.max(1, Math.min(20, Number($('#settingMonitorConcurrency').value) || 5)) };
   localStorage.setItem('panel_settings', JSON.stringify(settings));
   applyPanelSettings(settings);
   TerminalTabs.sessions.forEach(session => { if (session.term) { session.term.options.fontSize = settings.terminalFontSize; session.fitAddon?.fit(); } });

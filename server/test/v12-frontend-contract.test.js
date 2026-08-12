@@ -45,6 +45,7 @@ test('host management exposes guarded deletion through the shared modal componen
   const hosts = read('hosts.js');
   assert.match(hosts, /data-host-delete=/);
   assert.match(hosts, /showModal\(\{ title: '删除主机',[\s\S]*type: 'danger'/);
+  assert.match(hosts, /同步删除该主机的监控历史、磁盘样本和监控事件/);
   assert.match(hosts, /await HostStore\.remove\(id\)/);
 });
 

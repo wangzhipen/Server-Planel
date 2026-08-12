@@ -2,7 +2,7 @@
 
 原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `3.0.2`，统一使用语义化 SVG 图标与生产运维交互，并包含管理员专用 JWT 鉴权、生产就绪检查、审计日志、限流、分片续传、受保护文件工作区、Linux/Windows 主机列表、多主机 WebShell、圆环/指数监控图表和 Linux 软件一键安装/删除。
 
-3.0 组件与生产能力审计见 [`docs/v3-production-audit.md`](docs/v3-production-audit.md)，3.0.1 增量和外部组件边界见 [`docs/v3.0.1-production-features.md`](docs/v3.0.1-production-features.md)，3.0.2 连接稳定性修复见 [`docs/v3.0.2-connection-stability.md`](docs/v3.0.2-connection-stability.md)，V1.3 SQLite 配置持久化与升级说明见 [`docs/v1.3-sqlite-persistence.md`](docs/v1.3-sqlite-persistence.md)，Docker Compose、systemd、Nginx、HTTPS 与回滚步骤见 [`docs/production-deployment.md`](docs/production-deployment.md)。生产环境不会通过关闭 TLS 或 SSH 主机指纹校验来绕过检查；管理后台会直接展示阻塞项和建议项。
+3.0 组件与生产能力审计见 [`docs/v3-production-audit.md`](docs/v3-production-audit.md)，3.0.1 增量和外部组件边界见 [`docs/v3.0.1-production-features.md`](docs/v3.0.1-production-features.md)，3.0.2 连接稳定性修复见 [`docs/v3.0.2-connection-stability.md`](docs/v3.0.2-connection-stability.md)，V1.3 SQLite 配置持久化与升级说明见 [`docs/v1.3-sqlite-persistence.md`](docs/v1.3-sqlite-persistence.md)，V1.4 历史监控与资源分析见 [`docs/v1.4-monitoring-history.md`](docs/v1.4-monitoring-history.md)，Docker Compose、systemd、Nginx、HTTPS 与回滚步骤见 [`docs/production-deployment.md`](docs/production-deployment.md)。生产环境不会通过关闭 TLS 或 SSH 主机指纹校验来绕过检查；管理后台会直接展示阻塞项和建议项。
 
 ## 启动
 

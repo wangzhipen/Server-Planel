@@ -36,6 +36,32 @@ test('fresh SQLite database enables durable core schema and required indexes', a
   } finally { await closeDatabase(database); }
 });
 
+test('V1.3 core database upgrades to the V1.4 monitoring schema without changing existing assets', async () => {
+  const paths = testPaths('v14-upgrade');
+  const database = await openDatabase(paths);
+  try {
+    const credentials = createCredentialRepository(database, { PANEL_CREDENTIAL_ENCRYPTION_KEY: key });
+    const hosts = createHostRepository(database);
+    const settings = createSettingsRepository(database);
+    const mappings = createMigrationMappingRepository(database);
+    const credential = await credentials.create({ id: 'v13-credential', name: 'ops', type: 'ssh-password', username: 'root', password: 'test-secret' });
+    await hosts.create({ id: 'v13-host', name: 'app-01', address: '192.0.2.61', credentialId: credential.id });
+    await settings.set('ui.defaultDir', '/srv/apps');
+    await mappings.create({ sourceType: 'legacy_browser_host', sourceId: 'v13-source', targetType: 'host', targetId: 'v13-host' });
+    await database.run('DELETE FROM schema_migrations WHERE version = ?', [2]);
+    await database.exec('DROP TABLE monitor_events; DROP TABLE monitor_disk_samples; DROP TABLE monitor_samples;');
+  } finally { await closeDatabase(database); }
+  const upgraded = await openDatabase(paths);
+  try {
+    assert.deepEqual(await upgraded.get('SELECT version, name FROM schema_migrations WHERE version = ?', [2]), { version: 2, name: 'v1.4-monitoring-schema' });
+    assert.equal((await upgraded.get('SELECT name FROM hosts WHERE id = ?', ['v13-host'])).name, 'app-01');
+    assert.equal((await upgraded.get('SELECT username FROM credentials WHERE id = ?', ['v13-credential'])).username, 'root');
+    assert.equal((await upgraded.get('SELECT value FROM settings WHERE key = ?', ['ui.defaultDir'])).value, '/srv/apps');
+    assert.equal((await upgraded.get('SELECT target_id AS targetId FROM migration_mappings WHERE source_id = ?', ['v13-source'])).targetId, 'v13-host');
+    assert.equal((await upgraded.get("SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name IN ('monitor_samples', 'monitor_disk_samples', 'monitor_events')")).count, 3);
+  } finally { await closeDatabase(upgraded); }
+});
+
 test('V1.2 JSON assets migrate once with stable IDs, backup, and no credential plaintext', async () => {
   const paths = testPaths('legacy');
   const encryptedPassword = { version: 1, algorithm: 'aes-256-gcm', iv: 'aXY=', ciphertext: 'ciphertext-payload', tag: 'dGFn' };

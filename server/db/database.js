@@ -86,9 +86,8 @@ async function applySchema(database) {
       applied_at TEXT NOT NULL
     );
   `);
-  const applied = await database.get('SELECT version FROM schema_migrations WHERE version = ?', [1]);
-  if (applied) return;
-  await database.transaction(async tx => {
+  const coreApplied = await database.get('SELECT version FROM schema_migrations WHERE version = ?', [1]);
+  if (!coreApplied) await database.transaction(async tx => {
     await tx.exec(`
       CREATE TABLE credentials (
         id TEXT PRIMARY KEY,
@@ -137,6 +136,59 @@ async function applySchema(database) {
       CREATE INDEX idx_migration_mappings_source ON migration_mappings(source_type, source_id);
     `);
     await tx.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [1, 'v1.3-core-schema', now()]);
+  });
+  const monitoringApplied = await database.get('SELECT version FROM schema_migrations WHERE version = ?', [2]);
+  if (!monitoringApplied) await database.transaction(async tx => {
+    await tx.exec(`
+      CREATE TABLE monitor_samples (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        host_id TEXT NOT NULL,
+        collected_at TEXT NOT NULL,
+        cpu_percent REAL,
+        memory_used_bytes INTEGER,
+        memory_total_bytes INTEGER,
+        memory_percent REAL,
+        load_1 REAL,
+        load_5 REAL,
+        load_15 REAL,
+        network_rx_bytes_per_sec REAL,
+        network_tx_bytes_per_sec REAL,
+        process_count INTEGER,
+        uptime_seconds INTEGER,
+        collector_type TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE CASCADE
+      );
+      CREATE TABLE monitor_disk_samples (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        host_id TEXT NOT NULL,
+        collected_at TEXT NOT NULL,
+        mount_point TEXT NOT NULL,
+        filesystem TEXT,
+        total_bytes INTEGER,
+        used_bytes INTEGER,
+        free_bytes INTEGER,
+        usage_percent REAL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE CASCADE
+      );
+      CREATE TABLE monitor_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        host_id TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        severity TEXT NOT NULL,
+        message TEXT NOT NULL,
+        occurred_at TEXT NOT NULL,
+        details TEXT,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE CASCADE
+      );
+      CREATE INDEX idx_monitor_samples_host_collected ON monitor_samples(host_id, collected_at);
+      CREATE INDEX idx_monitor_disk_samples_host_collected ON monitor_disk_samples(host_id, collected_at);
+      CREATE INDEX idx_monitor_disk_samples_host_mount_collected ON monitor_disk_samples(host_id, mount_point, collected_at);
+      CREATE INDEX idx_monitor_events_host_occurred ON monitor_events(host_id, occurred_at);
+    `);
+    await tx.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [2, 'v1.4-monitoring-schema', now()]);
   });
 }
 

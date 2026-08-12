@@ -133,18 +133,18 @@ test('panel settings use SQLite persistence and reject sensitive fields', async 
     const defaults = await request('/settings/panel');
     assert.equal(defaults.status, 200);
     assert.deepEqual(defaults.body.settings, {
-      defaultDir: '', terminalFontSize: 14, toastDuration: 3500, monitorInterval: 10000,
+      defaultDir: '', terminalFontSize: 14, toastDuration: 3500, monitorInterval: 10000, monitorSampleIntervalSeconds: 60, monitorRetentionDays: 7, monitorMaxConcurrency: 5,
     });
 
     const saved = await request('/settings/panel', {
       method: 'PUT',
       body: JSON.stringify({
-        defaultDir: '/srv/apps', terminalFontSize: 40, toastDuration: 500, monitorInterval: 999999,
+        defaultDir: '/srv/apps', terminalFontSize: 40, toastDuration: 500, monitorInterval: 999999, monitorSampleIntervalSeconds: 2, monitorRetentionDays: 999, monitorMaxConcurrency: 99,
       }),
     });
     assert.equal(saved.status, 200);
     assert.deepEqual(saved.body.settings, {
-      defaultDir: '/srv/apps', terminalFontSize: 20, toastDuration: 1000, monitorInterval: 300000,
+      defaultDir: '/srv/apps', terminalFontSize: 20, toastDuration: 1000, monitorInterval: 300000, monitorSampleIntervalSeconds: 30, monitorRetentionDays: 90, monitorMaxConcurrency: 20,
     });
     assert.equal((await settings.get('ui.defaultDir')).value, '/srv/apps');
 

@@ -36,8 +36,12 @@ const { createHostRepository } = require('./repositories/host-repository');
 const { createCredentialRepository } = require('./repositories/credential-repository');
 const { createMigrationMappingRepository } = require('./repositories/migration-mapping-repository');
 const { createSettingsRepository } = require('./repositories/settings-repository');
+const { createMonitoringRepository } = require('./repositories/monitoring-repository');
 const { initDatabase, closeDatabase } = require('./db/database');
 const { createHostConnectionResolver } = require('./services/host-connection');
+const { MonitoringCollector } = require('./services/monitoring-collector');
+const { MonitoringScheduler } = require('./services/monitoring-scheduler');
+const { createMonitoringRouter } = require('./routes/monitoring');
 const { isCredentialStorageAvailable } = require('./services/credential-crypto');
 const createAssetRouter = require('./routes/assets');
 const activeTerminalSessions = new Map();
@@ -90,6 +94,8 @@ let credentialRepository = null;
 let migrationMappingRepository = null;
 let settingsRepository = null;
 let resolveHostConnection = null;
+let monitoringRepository = null;
+let monitoringScheduler = null;
 function markDatabaseUnavailable(error) {
   databaseReady = false;
   databaseError = error;
@@ -393,6 +399,7 @@ app.post('/api/server-stats', monitorRateLimit, monitorConcurrencyLimit, async (
   catch (error) { return res.status(403).json({ success: false, message: error.message }); }
   platform = verified.platform || platform;
   monitorBackend = verified.monitorBackend || monitorBackend;
+  if (monitorBackend === 'none') return res.status(409).json({ success: false, code: 'MONITOR_NOT_ENABLED', message: '该主机未启用监控' });
   const targetHost = verified.host;
   if (monitorBackend !== 'ssh' && prometheusConfig.enabled) {
     try { return res.json(await collectPrometheusStats(targetHost, prometheusConfig, undefined, platform)); }
@@ -618,8 +625,11 @@ async function initializePersistence() {
     credentialRepository = createCredentialRepository(database);
     migrationMappingRepository = createMigrationMappingRepository(database);
     settingsRepository = createSettingsRepository(database);
+    monitoringRepository = createMonitoringRepository(database);
     resolveHostConnection = createHostConnectionResolver(hostRepository, credentialRepository);
-    persistenceRouter.use(createAssetRouter({ hosts: hostRepository, credentials: credentialRepository, store: assetStore, mappings: migrationMappingRepository, settings: settingsRepository, writeAuditEntry, testConnection: testManagedConnection, issueConnectionTicket, resolveHostConnection, isHostActive: hostId => (activeTerminalHostSessions.get(String(hostId)) || 0) > 0, onDatabaseUnavailable: markDatabaseUnavailable }));
+    persistenceRouter.use(createAssetRouter({ hosts: hostRepository, credentials: credentialRepository, store: assetStore, mappings: migrationMappingRepository, settings: settingsRepository, writeAuditEntry, testConnection: testManagedConnection, issueConnectionTicket, resolveHostConnection, isHostActive: hostId => (activeTerminalHostSessions.get(String(hostId)) || 0) > 0, onDatabaseUnavailable: markDatabaseUnavailable, onMonitoringSettingsChanged: () => monitoringScheduler?.restart() }));
+    persistenceRouter.use(createMonitoringRouter({ hosts: hostRepository, monitoring: monitoringRepository, collector: new MonitoringCollector(), resolveHostConnection, writeAuditEntry }));
+    monitoringScheduler = new MonitoringScheduler({ hosts: hostRepository, resolveHostConnection, collector: new MonitoringCollector(), monitoring: monitoringRepository, settings: settingsRepository });
     databaseReady = true;
   } catch (error) {
     databaseError = error;
@@ -629,6 +639,7 @@ async function initializePersistence() {
 
 async function startServer() {
   await initializePersistence();
+  if (monitoringScheduler) await monitoringScheduler.start();
   server.listen(TLS_ENABLED ? HTTPS_PORT : PORT, BIND_HOST, () => {
   console.log(`
 ╔══════════════════════════════════════════════════════╗
@@ -652,9 +663,11 @@ startServer().catch(error => {
 
 // 优雅退出
 let shuttingDown = false;
-function shutdown(signal) {
+async function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
+  monitoringScheduler?.stop();
+  await monitoringScheduler?.waitForIdle();
   console.log(`\n收到 ${signal}，正在关闭服务...`);
   wss.clients.forEach(client => client.close());
   softwareInstallerWss.clients.forEach(client => client.close());
@@ -669,8 +682,8 @@ function shutdown(signal) {
     });
   });
 }
-process.on('SIGINT', () => shutdown('SIGINT'));
-process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => { shutdown('SIGINT').catch(error => console.error('[SHUTDOWN_FAILED]', error)); });
+process.on('SIGTERM', () => { shutdown('SIGTERM').catch(error => console.error('[SHUTDOWN_FAILED]', error)); });
 
 function sanitizeUploadDir(dir) {
   return (dir || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').replace(/\.\./g, '');
