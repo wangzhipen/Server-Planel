@@ -1,25 +1,45 @@
-/** Built-in panel module metadata and compatibility mounts for existing pages. */
+/** Built-in panel registrations and lifecycle adapters for existing feature pages. */
 (function (root) {
-  const noop = () => {};
-  const refresh = {
-    connect: noop,
-    upload: noop,
-    terminal: () => root.requestAnimationFrame?.(() => root.TerminalTabs?.active?.()?.fitAddon?.fit()),
-    files: () => root.loadFileList?.(),
-    software: () => root.loadSoftwareCatalog?.(),
-    monitor: noop,
-    operations: () => { root.populateHostOperationsHosts?.(); root.loadHostOperations?.(); },
-    logs: noop,
-    settings: noop,
-    admin: noop,
+  const call = (name, ...args) => typeof root[name] === 'function' ? root[name](...args) : undefined;
+  const adapters = {
+    connect: { mount: () => call('renderHostList') },
+    upload: { mount: () => { call('updateUploadAvailability'); return typeof TransferCenter !== 'undefined' ? TransferCenter.load() : undefined; }, unmount: () => typeof TransferCenter !== 'undefined' ? TransferCenter.deactivate() : undefined },
+    terminal: { mount: () => root.requestAnimationFrame?.(() => root.TerminalTabs?.active?.()?.fitAddon?.fit()) },
+    software: { mount: () => { call('loadSoftwareCatalog'); call('activateSoftwareTaskPolling'); }, unmount: () => call('deactivateSoftwareTaskPolling') },
+    files: { mount: () => call('loadFileList', typeof AppState !== 'undefined' ? AppState.fileListDir || '' : '') },
+    monitor: { mount: () => call('activateMonitorPolling'), unmount: () => call('deactivateMonitorPolling') },
+    operations: { mount: () => { call('populateHostOperationsHosts'); return call('loadHostOperations'); } },
+    logs: { mount: () => call('loadLogs') },
+    settings: { mount: () => call('loadSettings') },
+    admin: { mount: () => call('loadAdminConsole') },
+    alerts: { mount: () => call('loadAlerting') },
+    tasks: { mount: () => call('loadSoftwareTasks') },
+    transfers: { mount: () => typeof TransferCenter !== 'undefined' ? TransferCenter.activate() : undefined, unmount: () => typeof TransferCenter !== 'undefined' ? TransferCenter.deactivate() : undefined },
+    ai: { mount: () => { call('aiV2Open', true); call('aiV2UpdateContextSummary'); }, unmount: () => call('aiV2Open', false) },
   };
-  const titles = { connect: '服务器', upload: '上传', terminal: '终端', software: '软件', files: '文件', monitor: '监控', operations: '服务', logs: '日志', settings: '设置', admin: '后台' };
-  const icons = { connect: 'server', upload: 'upload', terminal: 'terminal', software: 'package', files: 'folder', monitor: 'chart', operations: 'activity', logs: 'log', settings: 'settings', admin: 'shield' };
-  const hostScoped = new Set(['upload', 'terminal', 'files', 'monitor', 'operations', 'software']);
+  const definitions = [
+    ['connect', '服务器', 'server', 'servers', false, 'servers'],
+    ['terminal', '终端', 'terminal', 'operations', true, 'terminal'],
+    ['monitor', '监控', 'chart', 'operations', true, 'monitor'],
+    ['files', '文件', 'folder', 'operations', true, 'files'],
+    ['upload', '上传', 'upload', 'tasks', true, 'upload'],
+    ['software', '软件', 'package', 'applications', true, 'software'],
+    ['operations', '主机操作', 'activity', 'operations', true, 'operations'],
+    ['tasks', '软件任务', 'layers', 'tasks', false, 'software'],
+    ['transfers', '传输中心', 'layers', 'tasks', false, 'admin'],
+    ['alerts', '告警', 'alert', 'operations', false, 'monitor'],
+    ['logs', '审计日志', 'log', 'administration', false, 'logs'],
+    ['ai', 'AI 助手', 'bolt', 'administration', false, 'settings'],
+    ['settings', '设置', 'settings', 'administration', false, 'settings'],
+    ['admin', '后台', 'shield', 'administration', false, 'admin'],
+  ];
   function registerBuiltIns() {
     if (root.__panelModulesRegistered) return;
     root.__panelModulesRegistered = true;
-    Object.keys(titles).forEach((route, order) => root.registerPanelModule({ id: route, title: titles[route], icon: icons[route], route, order, hostScoped: hostScoped.has(route), mount: () => refresh[route]?.(), unmount: noop }));
+    definitions.forEach(([id, title, icon, navGroup, hostScoped, panelRoute], order) => {
+      const adapter = adapters[id] || {};
+      root.registerPanelModule({ id, title, icon, route: id, panelId: `panel-${panelRoute}`, navGroup, order, hostScoped, showInNavigation: ['tasks', 'transfers', 'alerts', 'ai'].includes(id) === false, mount: adapter.mount || (() => {}), unmount: adapter.unmount || (() => {}) });
+    });
   }
-  root.initPanelFramework = function () { registerBuiltIns(); root.HostContext?.init?.(); root.PanelRouter?.init?.(); root.PanelHostSelector?.init?.(); };
+  root.initPanelFramework = function () { registerBuiltIns(); root.HostContext?.init?.(); root.PanelRouter?.init?.(); root.PanelHostSelector?.init?.(); root.PanelNavigation?.init?.(); };
 })(typeof window !== 'undefined' ? window : globalThis);

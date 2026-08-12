@@ -618,6 +618,8 @@ function startSoftwareTaskPolling() {
     loadSoftwareTasks().catch(error => console.warn('[SOFTWARE_TASK_POLL_FAILED]', error.message));
   }, 2000);
 }
+function activateSoftwareTaskPolling() { loadSoftwareTasks().then(startSoftwareTaskPolling).catch(error => console.warn('[SOFTWARE_TASK_LOAD_FAILED]', error.message)); }
+function deactivateSoftwareTaskPolling() { if (softwareState.taskPoller) clearInterval(softwareState.taskPoller); softwareState.taskPoller = null; softwareState.taskListRequest += 1; softwareState.taskDetailRequest += 1; }
 
 async function cancelSelectedSoftwareTask() {
   const task = softwareState.tasks.find(item => item.id === softwareState.selectedTaskId); if (!task) return;
@@ -670,7 +672,6 @@ function initSoftwareManager() {
   $('#btnRefreshSoftwareTasks')?.addEventListener('click', () => loadSoftwareTasks({ preserveSelection: true }).catch(error => showToast(`任务加载失败：${error.message}`, 'error')));
   $('#softwareTaskStatus')?.addEventListener('change', () => loadSoftwareTasks({ preserveSelection: false }).catch(error => showToast(`任务加载失败：${error.message}`, 'error')));
   $('#softwareTaskCancel')?.addEventListener('click', cancelSelectedSoftwareTask);
-  loadSoftwareTasks().then(startSoftwareTaskPolling).catch(() => {});
   $('#softwareBundleVersion')?.addEventListener('change', () => { $('#softwareBundlePlan').hidden = true; updateSoftwareBundleSelection(); });
   $('#softwareTargetDir').addEventListener('input', () => { $('#softwarePlatform').hidden = true; });
   $('#btnSoftwarePreflight').addEventListener('click', () => requireSoftwareDetails(preflightSoftwareInstall));
@@ -688,8 +689,8 @@ function initSoftwareManager() {
   });
   EventBus.on('host:changed', payload => { if (!payload?.hostId) return; renderSoftwareHostSelector(); updateSoftwareAvailability(); });
   EventBus.on('auth:changed', authenticated => {
-    if (authenticated) { renderSoftwareHostSelector(); loadSoftwareCatalog(); loadSoftwareTasks().then(startSoftwareTaskPolling).catch(() => {}); }
-    else { softwareState.hostLoading = false; softwareState.pendingHostId = ''; renderSoftwareHostSelector(); updateSoftwareAvailability(); }
+    if (authenticated) { renderSoftwareHostSelector(); loadSoftwareCatalog(); }
+    else { deactivateSoftwareTaskPolling(); softwareState.hostLoading = false; softwareState.pendingHostId = ''; renderSoftwareHostSelector(); updateSoftwareAvailability(); }
   });
   updateSoftwareAvailability();
 }

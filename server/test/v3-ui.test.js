@@ -49,7 +49,8 @@ test('WebShell and file workspace actions have explicit accessible labels', () =
 
 test('V1.9 Host Operations UI stays Host-ID scoped and uses the shared safe interaction seams', () => {
   const operations = fs.readFileSync(path.join(root, 'js', 'host-operations.js'), 'utf8');
-  assert.match(index, /data-tab="operations"/);
+  const modules = fs.readFileSync(path.join(root, 'js', 'core', 'panel-modules.js'), 'utf8');
+  assert.match(modules, /\['operations', '主机操作'/);
   assert.match(index, /id="hostOperationsOverview"/);
   assert.match(index, /id="hostOperationsServices"/);
   assert.match(index, /id="hostOperationsProcesses"/);

@@ -25,19 +25,8 @@
       </div>
     </header>
 
-    <!-- ===== Tab 导航 ===== -->
-    <nav class="tabs" aria-label="面板导航">
-      <button class="tab active" data-tab="connect"><span class="tab-icon" data-ui-icon="plug" aria-hidden="true"></span><span>连接</span></button>
-      <button class="tab" data-tab="upload"><span class="tab-icon" data-ui-icon="upload" aria-hidden="true"></span><span>上传</span></button>
-      <button class="tab" data-tab="terminal"><span class="tab-icon" data-ui-icon="terminal" aria-hidden="true"></span><span>终端</span></button>
-      <button class="tab" data-tab="software"><span class="tab-icon" data-ui-icon="package" aria-hidden="true"></span><span>软件下载</span></button>
-      <button class="tab" data-tab="files"><span class="tab-icon" data-ui-icon="folder" aria-hidden="true"></span><span>文件</span></button>
-      <button class="tab" data-tab="monitor"><span class="tab-icon" data-ui-icon="chart" aria-hidden="true"></span><span>监控</span></button>
-      <button class="tab" data-tab="operations"><span class="tab-icon" data-ui-icon="activity" aria-hidden="true"></span><span>操作</span></button>
-      <button class="tab" data-tab="logs"><span class="tab-icon" data-ui-icon="log" aria-hidden="true"></span><span>日志</span></button>
-      <button class="tab" data-tab="settings"><span class="tab-icon" data-ui-icon="settings" aria-hidden="true"></span><span>设置</span></button>
-      <button class="tab" data-tab="admin"><span class="tab-icon" data-ui-icon="shield" aria-hidden="true"></span><span>后台</span></button>
-    </nav>
+    <!-- Registry-owned navigation. Feature pages remain gradual migrations of existing panels. -->
+    <nav class="tabs" id="panelNavigation" aria-label="面板导航"></nav>
 
     <!-- ===== TAB 1: 连接 ===== -->
     <section class="panel active" id="panel-connect">
@@ -360,6 +349,7 @@
   <script src="js/ai-assistant-v2.js"></script>
   <script src="js/core/panel-router.js"></script>
   <script src="js/core/panel-modules.js"></script>
+  <script src="js/core/panel-navigation.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

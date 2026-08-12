@@ -8,7 +8,17 @@
     const route = String(input.route || id).trim();
     if (!/^[a-z0-9-]+$/.test(id) || !/^[a-z0-9-]+$/.test(route)) throw new Error('Invalid panel module id or route');
     if (typeof input.mount !== 'function' || typeof input.unmount !== 'function') throw new Error(`Panel module ${id} requires mount and unmount`);
-    return Object.freeze({ order: 0, hostScoped: false, showInNavigation: true, icon: '', ...input, id, route });
+    return Object.freeze({
+      order: 0,
+      hostScoped: false,
+      showInNavigation: true,
+      navGroup: 'operations',
+      icon: '',
+      panelId: `panel-${route}`,
+      ...input,
+      id,
+      route,
+    });
   }
 
   const api = {
@@ -22,6 +32,7 @@
     get(id) { return modules.get(String(id || '')) || null; },
     byRoute(route) { return [...modules.values()].find(item => item.route === String(route || '')) || null; },
     list() { return [...modules.values()].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id)); },
+    navigation() { return api.list().filter(module => module.showInNavigation); },
     clearForTests() { modules.clear(); },
   };
 

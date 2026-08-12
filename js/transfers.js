@@ -25,7 +25,14 @@ const TransferCenter = (() => {
   async function create(input) { const data = await http.post('/api/transfers', input); await load(); return data.task; }
   async function cancelTask(id) { try { await http.post(`/api/transfers/${encodeURIComponent(id)}/cancel`, {}); showToast('已请求取消传输', 'info'); await load(); } catch (error) { showToast(error.message, 'error'); } }
   async function resumeTask(id) { try { await http.post(`/api/transfers/${encodeURIComponent(id)}/resume`, {}); showToast('传输已恢复', 'success'); await load(); } catch (error) { showToast(error.message, 'error'); } }
-  function init() { $('#btnRefreshTransfers')?.addEventListener('click', load); $('#transferTaskStatus')?.addEventListener('change', load); EventBus.on('tab:changed', tab => { if (tab === 'upload') load(); }); EventBus.on('upload:complete', load); poller = setInterval(() => { if (AppState.isAuthenticated && AppState.transfers.some(task => activeStatuses.has(task.status))) load(); }, 2000); AppState.transferPoller = poller; }
-  function reset() { AppState.transferRequest += 1; AppState.transfers = []; AppState.selectedTransferId = ''; if (poller) clearInterval(poller); poller = null; AppState.transferPoller = null; const node = $('#transferTaskList'); if (node) node.innerHTML = '<p class="empty-hint">登录后可查看传输任务。</p>'; renderDetail(null); }
-  return { init, load, select, create, reset };
+  function activate() {
+    load();
+    if (poller) return;
+    poller = setInterval(() => { if (AppState.isAuthenticated && AppState.transfers.some(task => activeStatuses.has(task.status))) load(); }, 2000);
+    AppState.transferPoller = poller;
+  }
+  function deactivate() { if (poller) clearInterval(poller); poller = null; AppState.transferPoller = null; }
+  function init() { $('#btnRefreshTransfers')?.addEventListener('click', load); $('#transferTaskStatus')?.addEventListener('change', load); EventBus.on('upload:complete', () => { if (PanelRouter?.current?.()?.route === 'upload') load(); }); }
+  function reset() { AppState.transferRequest += 1; AppState.transfers = []; AppState.selectedTransferId = ''; deactivate(); const node = $('#transferTaskList'); if (node) node.innerHTML = '<p class="empty-hint">登录后可查看传输任务。</p>'; renderDetail(null); }
+  return { init, activate, deactivate, load, select, create, reset };
 })();

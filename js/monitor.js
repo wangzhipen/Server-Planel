@@ -8,6 +8,22 @@ function stopMonitorPolling() {
   monitorTimer = null;
   monitorCountdownTimer = null;
 }
+function activateMonitorPolling() {
+  stopMonitorPolling();
+  let seconds = Math.round(APP_CONFIG.monitor.refreshInterval / 1000);
+  loadMonitor();
+  monitorTimer = setInterval(() => {
+    seconds = Math.round(APP_CONFIG.monitor.refreshInterval / 1000);
+    loadMonitor();
+  }, APP_CONFIG.monitor.refreshInterval);
+  monitorCountdownTimer = setInterval(() => {
+    if (!monitorLoading && seconds > 0) {
+      seconds -= 1;
+      $('#monitorStatus').textContent = `更新于 ${new Date().toLocaleTimeString()} · ${seconds} 秒后自动刷新`;
+    }
+  }, 1000);
+}
+function deactivateMonitorPolling() { stopMonitorPolling(); MonitorState.generation += 1; }
 let monitorLoading = false;
 
 const MonitorState = {
@@ -426,9 +442,8 @@ function initMonitor() {
   $('#btnRefreshMonitor').addEventListener('click', loadMonitor);
   $('#btnRefreshMonitorAnalysis')?.addEventListener('click', () => loadMonitorAnalysis(monitorHostId()));
   $$('.monitor-range').forEach(button => button.addEventListener('click', () => setMonitorRange(button.dataset.monitorRange)));
-  $('#monitorHostSelect').addEventListener('change', async event => { MonitorState.setConfig(event.target.value, null); if (event.target.value) { try { MonitorState.config = await HostStore.config(event.target.value); } catch (error) { showToast(error.message, 'error'); } } loadMonitor(); });
+  $('#monitorHostSelect').addEventListener('change', event => { try { HostContext.setCurrentHost(event.target.value, 'monitor-selector'); } catch (error) { showToast(error.message, 'error'); } });
   populateMonitorHosts(); renderMonitorChart();
   EventBus.on('connection:changed', connected => { if (!connected) { resetMonitorConnectionState(); return; } if (!MonitorState.selectedHostId) MonitorState.config = AppState.sshConfig; populateMonitorHosts(); loadMonitor(); });
-  EventBus.on('host:changed', async payload => { if (!payload?.hostId || payload.hostId === MonitorState.selectedHostId) return; MonitorState.setConfig(payload.hostId, null); try { MonitorState.config = await HostStore.config(payload.hostId); } catch (error) { showToast(error.message, 'error'); return; } if ($('.tab.active')?.dataset.tab === 'monitor') loadMonitor(); });
-  EventBus.on('tab:changed', tab => { stopMonitorPolling(); if (tab === 'monitor') { let seconds = Math.round(APP_CONFIG.monitor.refreshInterval / 1000); loadMonitor(); monitorTimer = setInterval(() => { seconds = Math.round(APP_CONFIG.monitor.refreshInterval / 1000); loadMonitor(); }, APP_CONFIG.monitor.refreshInterval); monitorCountdownTimer = setInterval(() => { if (!monitorLoading && seconds > 0) { seconds--; $('#monitorStatus').textContent = `更新于 ${new Date().toLocaleTimeString()} · ${seconds} 秒后自动刷新`; } }, 1000); } });
+  EventBus.on('host:changed', async payload => { if (!payload?.hostId || payload.hostId === MonitorState.selectedHostId) return; MonitorState.setConfig(payload.hostId, null); try { MonitorState.config = await HostStore.config(payload.hostId); } catch (error) { showToast(error.message, 'error'); return; } if (PanelRouter?.current?.()?.route === 'monitor') loadMonitor(); });
 }

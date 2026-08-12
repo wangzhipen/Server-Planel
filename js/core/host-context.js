@@ -18,10 +18,11 @@
     init() {
       if (initialized) return api;
       initialized = true;
-      currentHostId = String(root.AppState?.activeHostId || '');
+      currentHostId = String(typeof AppState !== 'undefined' ? AppState.activeHostId || '' : '');
       if (typeof EventBus !== 'undefined') {
         EventBus.on('auth:changed', authenticated => { if (!authenticated) api.clear('logout'); });
-        EventBus.on('connection:changed', () => { const next = String(root.AppState?.activeHostId || ''); if (next !== currentHostId) api.setCurrentHost(next, 'connection'); });
+        EventBus.on('connection:changed', () => { const next = String(typeof AppState !== 'undefined' ? AppState.activeHostId || '' : ''); if (next !== currentHostId) api.setCurrentHost(next, 'connection'); });
+        EventBus.on('hosts:changed', () => api.refresh());
       }
       return api;
     },
@@ -32,11 +33,21 @@
       if (nextId && !getHost(nextId)) throw new Error('服务器不存在或已删除');
       const changed = currentHostId !== nextId;
       currentHostId = nextId;
-      if (root.AppState) root.AppState.activeHostId = nextId;
+      if (typeof AppState !== 'undefined') AppState.activeHostId = nextId;
       if (changed || reason === 'refresh') notify(getHost(nextId), reason);
       return getHost(nextId);
     },
     clear(reason = 'clear') { return api.setCurrentHost('', reason); },
+    refresh() {
+      if (currentHostId && !getHost(currentHostId)) {
+        currentHostId = '';
+        if (typeof AppState !== 'undefined') AppState.activeHostId = '';
+        notify(null, 'removed');
+      } else if (currentHostId) {
+        notify(getHost(currentHostId), 'refresh');
+      }
+      return api.getCurrentHost();
+    },
     subscribe(listener) { if (typeof listener !== 'function') return () => {}; listeners.add(listener); return () => listeners.delete(listener); },
   };
 
