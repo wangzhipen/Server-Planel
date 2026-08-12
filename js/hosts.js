@@ -7,6 +7,35 @@ function hostStorageKey() {
 }
 
 const HostStore = {
+  serverHosts: null,
+  connectedAt: new Map(),
+  async refreshServer() {
+    if (!AppState.isAuthenticated) return [];
+    const data = await http.get('/api/hosts');
+    this.serverHosts = Array.isArray(data.hosts) ? data.hosts : [];
+    return this.serverHosts;
+  },
+  async issueTicket(id, purpose) {
+    const data = await http.post(`/api/hosts/${encodeURIComponent(id)}/tickets`, { purpose });
+    return data.ticket;
+  },
+  migratedKey() { return `panel_migrated_host_ids:${String(AppState.username || 'anonymous')}`; },
+  migratedIds() { try { return new Set(JSON.parse(localStorage.getItem(this.migratedKey()) || '[]')); } catch { return new Set(); } },
+  markMigrated(id) { const ids = this.migratedIds(); ids.add(id); localStorage.setItem(this.migratedKey(), JSON.stringify([...ids])); },
+  async migrateLegacyHost(id) {
+    if (!AppState.masterKey) throw new Error('请先解锁旧版服务器凭据，再执行迁移');
+    const stored = this.readRaw().find(item => item.id === id);
+    if (!stored) throw new Error('未找到旧版服务器配置');
+    const config = await this.config(id);
+    const data = await http.post('/api/migrations/browser-hosts', {
+      legacyHostId: stored.id,
+      host: { name: stored.name, address: stored.host, sshPort: stored.port, rdpPort: stored.desktopPort || 3389, os: stored.platform || 'linux', environment: stored.environment || 'physical', monitorType: stored.monitorBackend || 'auto' },
+      credential: { name: `${stored.name || stored.host} credential`, type: stored.platform === 'windows' ? 'rdp-password' : (config.privateKey ? 'ssh-key' : 'ssh-password'), username: stored.username, password: config.password || '', privateKey: config.privateKey || '' },
+    });
+    this.markMigrated(stored.id);
+    await this.refreshServer();
+    return data;
+  },
   migrateLegacy() {
     if (!AppState.username) return;
     try {
@@ -14,7 +43,6 @@ const HostStore = {
       if (localStorage.getItem(scopedKey) || !localStorage.getItem(HOSTS_STORAGE_KEY)) return;
       const legacy = JSON.parse(localStorage.getItem(HOSTS_STORAGE_KEY) || '[]');
       if (Array.isArray(legacy)) localStorage.setItem(scopedKey, JSON.stringify(legacy));
-      localStorage.removeItem(HOSTS_STORAGE_KEY);
     } catch { /* ignore corrupt legacy data */ }
   },
   readRaw() {
@@ -22,13 +50,27 @@ const HostStore = {
   },
   writeRaw(hosts) { localStorage.setItem(hostStorageKey(), JSON.stringify(hosts)); },
   list() {
-    return HostModel.sortHosts(this.readRaw()).map(item => {
+    const source = Array.isArray(this.serverHosts) ? this.serverHosts.map(item => ({ ...item, host: item.address, port: item.sshPort, desktopPort: item.rdpPort, username: item.credential?.username || '', platform: item.os, monitorBackend: item.monitorType, lastConnectedAt: this.connectedAt.get(item.id) || '' })) : this.readRaw();
+    return HostModel.sortHosts(source).map(item => {
       const { password, encryptedPassword, encryptedPrivateKey, privateKey, ...safe } = item;
       return { ...safe, password: '' };
     });
   },
   async save(input) {
     const host = HostModel.normalizeHost(input);
+    if (Array.isArray(this.serverHosts)) {
+      const existing = this.serverHosts.find(item => item.id === host.id || (item.address === host.host && Number(item.sshPort) === host.port && item.credential?.username === host.username));
+      const hostPayload = { name: host.name, address: host.host, sshPort: host.port, rdpPort: host.desktopPort || 3389, os: host.platform || 'linux', environment: host.environment || 'physical', monitorType: host.monitorBackend || 'auto' };
+      if (existing) {
+        if (host.password || host.privateKey) await http.patch(`/api/credentials/${encodeURIComponent(existing.credentialId)}`, { username: host.username, ...(host.password ? { password: host.password } : {}), ...(host.privateKey ? { privateKey: host.privateKey } : {}) });
+        await http.patch(`/api/hosts/${encodeURIComponent(existing.id)}`, hostPayload);
+      } else {
+        await http.post('/api/hosts', { ...hostPayload, credential: { name: `${host.name} credential`, type: host.platform === 'windows' ? 'rdp-password' : (host.privateKey ? 'ssh-key' : 'ssh-password'), username: host.username, password: host.password || '', privateKey: host.privateKey || '' } });
+      }
+      await this.refreshServer();
+      const saved = this.serverHosts.find(item => item.id === existing?.id || (item.address === host.host && Number(item.sshPort) === host.port && item.credential?.username === host.username));
+      return { ...host, id: saved?.id || host.id, hostId: saved?.id || host.id, password: '' };
+    }
     const existing = this.readRaw().find(item => item.id === host.id || (item.host === host.host && Number(item.port) === host.port && item.username === host.username));
     const id = existing?.id || host.id;
     const encryptedPassword = host.password ? await encryptField(host.password) : (existing?.encryptedPassword || '');
@@ -42,6 +84,8 @@ const HostStore = {
     return { ...host, id, password: '' };
   },
   async config(id) {
+    const serverHost = this.serverHosts?.find(item => item.id === id);
+    if (serverHost) return { id: serverHost.id, name: serverHost.name, host: serverHost.address, port: serverHost.sshPort, desktopPort: serverHost.rdpPort, username: serverHost.credential?.username || '', platform: serverHost.os, environment: serverHost.environment, monitorBackend: serverHost.monitorType, hostId: serverHost.id, password: '', privateKey: '' };
     const stored = this.readRaw().find(item => item.id === id);
     if (!stored) throw new Error('主机不存在或已移除');
     const password = await decryptField(stored.encryptedPassword || '');
@@ -50,29 +94,43 @@ const HostStore = {
     return result;
   },
   markConnected(id) {
+    if (Array.isArray(this.serverHosts)) { this.connectedAt.set(id, new Date().toISOString()); return; }
     const hosts = this.readRaw();
     const item = hosts.find(host => host.id === id);
     if (!item) return;
     item.lastConnectedAt = new Date().toISOString();
     this.writeRaw(hosts);
   },
-  remove(id) { this.writeRaw(HostModel.removeHost(this.readRaw(), id)); },
+  async remove(id) { if (Array.isArray(this.serverHosts)) { await http.delete(`/api/hosts/${encodeURIComponent(id)}`); await this.refreshServer(); return; } this.writeRaw(HostModel.removeHost(this.readRaw(), id)); },
 };
 
 function renderHostList() {
   const container = $('#hostList');
   if (!container) return;
   const hosts = HostStore.list();
+  const legacyAvailable = HostStore.readRaw().filter(host => !HostStore.migratedIds().has(host.id)).length;
   container.innerHTML = hosts.length ? hosts.map(host => `
     <article class="host-list-item" data-host-id="${escapeHtml(host.id)}">
       <div class="host-list-main"><span class="host-list-icon">${uiIcon('server')}</span><div><strong>${escapeHtml(host.name)}</strong><small>${escapeHtml(`${host.username}@${host.host}:${host.port}`)} · ${host.platform === 'windows' ? 'Windows' : 'Linux'} · ${host.environment === 'vmware' ? 'VMware VM' : host.environment === 'cloud' ? '云虚拟机' : '普通主机'} · ${host.monitorBackend === 'prometheus' ? 'Prometheus' : host.monitorBackend === 'ssh' ? 'SSH 采样' : '监控自动'}</small></div></div>
-      <div class="host-list-meta"><span class="host-status" data-host-status="${escapeHtml(host.id)}">${host.lastConnectedAt ? `最近连接 ${escapeHtml(formatTime(host.lastConnectedAt))}` : '尚未测试'}</span><div class="host-list-actions"><button class="btn btn-secondary btn-sm icon-label" data-host-load="${escapeHtml(host.id)}">${uiIcon('home')}<span>载入</span></button><button class="btn btn-secondary btn-sm icon-label" data-host-test="${escapeHtml(host.id)}">${uiIcon('search')}<span>测试</span></button><button class="btn btn-secondary btn-sm icon-label" data-host-shell="${escapeHtml(host.id)}" ${host.platform === 'windows' ? 'disabled title="Windows WebShell 需要单独验证 OpenSSH 管理通道"' : ''}>${uiIcon('terminal')}<span>WebShell</span></button><button class="btn btn-secondary btn-sm icon-label" data-host-monitor="${escapeHtml(host.id)}">${uiIcon('chart')}<span>监控</span></button><button class="btn btn-secondary btn-sm icon-label" data-host-desktop="${escapeHtml(host.id)}">${uiIcon('server')}<span>远程桌面</span></button></div></div>
+      <div class="host-list-meta"><span class="host-status" data-host-status="${escapeHtml(host.id)}">${host.lastConnectedAt ? `最近连接 ${escapeHtml(formatTime(host.lastConnectedAt))}` : '尚未测试'}</span><div class="host-list-actions"><button class="btn btn-secondary btn-sm icon-label" data-host-load="${escapeHtml(host.id)}">${uiIcon('home')}<span>载入</span></button><button class="btn btn-secondary btn-sm icon-label" data-host-test="${escapeHtml(host.id)}">${uiIcon('search')}<span>测试</span></button><button class="btn btn-secondary btn-sm icon-label" data-host-shell="${escapeHtml(host.id)}" ${host.platform === 'windows' ? 'disabled title="Windows WebShell 需要单独验证 OpenSSH 管理通道"' : ''}>${uiIcon('terminal')}<span>WebShell</span></button><button class="btn btn-secondary btn-sm icon-label" data-host-monitor="${escapeHtml(host.id)}">${uiIcon('chart')}<span>监控</span></button><button class="btn btn-secondary btn-sm icon-label" data-host-desktop="${escapeHtml(host.id)}">${uiIcon('server')}<span>远程桌面</span></button><button class="btn btn-secondary btn-sm icon-label file-action-danger" data-host-delete="${escapeHtml(host.id)}" title="删除主机">${uiIcon('trash')}<span>删除</span></button></div></div>
     </article>`).join('') : '<p class="host-list-empty">暂无保存主机。测试连接成功后，可在上方保存。</p>';
+  if (legacyAvailable) {
+    const notice = document.createElement('div');
+    notice.className = 'host-migration-notice';
+    notice.innerHTML = `<span>${uiIcon('shield')}</span><span>检测到 ${legacyAvailable} 个旧版服务器配置，解锁旧版凭据后可迁移到服务端资产库。</span><button class="btn btn-secondary btn-sm" type="button">迁移</button>`;
+    notice.querySelector('button').addEventListener('click', async () => {
+      const pending = HostStore.readRaw().filter(host => !HostStore.migratedIds().has(host.id));
+      try { for (const host of pending) await HostStore.migrateLegacyHost(host.id); renderHostList(); showToast(`已迁移 ${pending.length} 个旧版服务器配置`, 'success'); }
+      catch (error) { showToast(error.message, 'error'); }
+    });
+    container.prepend(notice);
+  }
   container.querySelectorAll('[data-host-test]').forEach(button => button.addEventListener('click', () => { testSavedHost(button.dataset.hostTest).catch(() => {}); }));
   container.querySelectorAll('[data-host-load]').forEach(button => button.addEventListener('click', () => loadSavedHost(button.dataset.hostLoad)));
   container.querySelectorAll('[data-host-shell]').forEach(button => button.addEventListener('click', () => openSavedHostShell(button.dataset.hostShell)));
   container.querySelectorAll('[data-host-monitor]').forEach(button => button.addEventListener('click', () => openSavedHostMonitor(button.dataset.hostMonitor)));
   container.querySelectorAll('[data-host-desktop]').forEach(button => button.addEventListener('click', () => openSavedHostDesktop(button.dataset.hostDesktop)));
+  container.querySelectorAll('[data-host-delete]').forEach(button => button.addEventListener('click', () => deleteSavedHost(button.dataset.hostDelete)));
   if (typeof populateMonitorHosts === 'function') populateMonitorHosts();
 }
 
@@ -89,6 +147,19 @@ function testSavedHost(id, options = {}) {
   return HostConnectionGuard.run(id, () => executeSavedHostTest(id, options));
 }
 
+function deleteSavedHost(id) {
+  const host = HostStore.list().find(item => item.id === id);
+  if (!host) return;
+  showModal({ title: '删除主机', message: `即将删除主机“${host.name}”及其资产引用。正在使用的终端会话会阻止此操作，凭据不会自动删除。`, type: 'danger', onConfirm: async () => {
+    try {
+      await HostStore.remove(id);
+      if (AppState.activeHostId === id) { AppState.activeHostId = ''; AppState.connected = false; AppState.connectionTicket = ''; AppState.connectionTicketExpiresAt = 0; updateConnIndicator(false); EventBus.emit('connection:changed', false); }
+      renderHostList();
+      showToast(`主机“${host.name}”已删除`, 'success');
+    } catch (error) { showToast(error.message, 'error'); }
+  } });
+}
+
 async function executeSavedHostTest(id, options = {}) {
   const status = [...document.querySelectorAll('[data-host-status]')].find(element => element.dataset.hostStatus === id);
   const button = [...document.querySelectorAll('[data-host-test]')].find(element => element.dataset.hostTest === id);
@@ -96,7 +167,7 @@ async function executeSavedHostTest(id, options = {}) {
   try {
     const cfg = await HostStore.config(id);
     if (status) { status.className = 'host-status testing'; status.textContent = '正在测试…'; }
-    const data = await http.post('/api/test-connection', cfg);
+    const data = await http.post(`/api/hosts/${encodeURIComponent(cfg.hostId || id)}/test`, {});
     if (!data.success) throw new Error(data.message);
     HostStore.markConnected(id);
     AppState.activeHostId = id;
@@ -141,9 +212,8 @@ async function testAllSavedHosts() {
   if (!hosts.length) return showToast('暂无保存主机', 'info');
   let results = [];
   try {
-    const configs = await Promise.all(hosts.map(host => HostStore.config(host.id)));
-    const data = await http.post('/api/test-connections', { hosts: configs });
-    results = data.results || [];
+    const data = await http.post('/api/test-connections', { hostIds: hosts.map(host => host.id) });
+    results = (data.results || []).map(item => ({ ...item, id: item.hostId }));
     results.forEach(result => {
       if (result.success) HostStore.markConnected(result.id);
       const status = [...document.querySelectorAll('[data-host-status]')].find(element => element.dataset.hostStatus === result.id);
@@ -169,7 +239,7 @@ async function openSavedHostShell(id) {
 }
 
 async function openSavedHostMonitor(id) {
-  try { const cfg = await ensureSavedHostConnection(id); MonitorState.setConfig(id, cfg); switchTab('monitor'); loadMonitor(); } catch { /* 状态已由测试卡片显示 */ }
+  try { const cfg = await ensureSavedHostConnection(id); AppState.connectionTicket = await HostStore.issueTicket(id, 'monitor'); MonitorState.setConfig(id, cfg); switchTab('monitor'); loadMonitor(); } catch { /* 状态已由测试卡片显示 */ }
 }
 
 async function openSavedHostDesktop(id) {
@@ -177,10 +247,18 @@ async function openSavedHostDesktop(id) {
     const cfg = await ensureSavedHostConnection(id);
     const protocol = cfg.platform === 'windows' ? 'rdp' : 'ssh';
     const desktopPort = cfg.platform === 'windows' ? (cfg.desktopPort || 3389) : 22;
-    const data = await http.post('/api/remote-desktop/launch', { connectionTicket: AppState.connectionTicket, host: cfg.host, username: cfg.username, protocol, desktopPort });
+    const data = await http.post('/api/remote-desktop/launch', { connectionTicket: await HostStore.issueTicket(id, 'remote-desktop'), hostId: cfg.hostId || id, protocol, desktopPort });
     if (!data.url) throw new Error('远程桌面网关未返回地址');
     window.open(data.url, '_blank', 'noopener,noreferrer');
   } catch (error) { showToast(`远程桌面打开失败：${error.message}`, 'error'); }
 }
 
-function initHostList() { renderHostList(); $('#btnTestAllHosts')?.addEventListener('click', testAllSavedHosts); }
+async function initHostList() {
+  try { await HostStore.refreshServer(); } catch { /* server asset API may be unavailable before authentication */ }
+  renderHostList();
+  $('#btnTestAllHosts')?.addEventListener('click', testAllSavedHosts);
+  EventBus.on('auth:changed', async authenticated => {
+    if (!authenticated) { HostStore.serverHosts = null; HostStore.connectedAt.clear(); renderHostList(); return; }
+    try { await HostStore.refreshServer(); renderHostList(); } catch (error) { showToast(error.message, 'error'); }
+  });
+}

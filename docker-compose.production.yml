@@ -13,6 +13,8 @@ services:
       TRUST_PROXY: "1"
       PANEL_UPLOAD_DIR: /var/lib/server-panel/uploads
       PANEL_LOG_DIR: /var/log/server-panel
+      PANEL_DATA_DIR: /var/lib/server-panel/data
+      PANEL_CREDENTIAL_ENCRYPTION_KEY: ${PANEL_CREDENTIAL_ENCRYPTION_KEY}
     expose:
       - "3000"
     read_only: true
@@ -22,6 +24,7 @@ services:
       - panel-uploads:/var/lib/server-panel/uploads
       - panel-logs:/var/log/server-panel
       - panel-auth:/etc/server-panel
+      - panel-data:/var/lib/server-panel/data
     healthcheck:
       test: ["CMD", "node", "-e", "require('http').get({host:'127.0.0.1',port:3000,path:'/api/ready',headers:{'x-forwarded-proto':'https'}},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
       interval: 30s
@@ -46,3 +49,4 @@ volumes:
   panel-uploads:
   panel-logs:
   panel-auth:
+  panel-data:

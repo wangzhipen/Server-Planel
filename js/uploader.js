@@ -194,6 +194,9 @@ async function startRemoteUpload() {
     if (!AppState.activeHostId) return showToast('SSH 连接票据已失效，请重新测试主机连接', 'error');
     try { await ensureSavedHostConnection(AppState.activeHostId); } catch (error) { return showToast(error.message, 'error'); }
   }
+  if (AppState.activeHostId) {
+    try { AppState.connectionTicket = await HostStore.issueTicket(AppState.activeHostId, 'upload'); } catch (error) { return showToast(error.message, 'error'); }
+  }
   const targetDir = $('#uploadDir').value.trim().replace(/\\/g, '/').replace(/\/{2,}/g, '/');
   if (!targetDir.startsWith('/')) {
     showToast('远程上传目录必须填写绝对路径，例如 /var/www/app', 'error');
@@ -206,7 +209,7 @@ async function startRemoteUpload() {
   btn.disabled = true; progressEl.style.display = 'flex'; fillEl.style.width = '0%'; textEl.textContent = '0%';
   const cfg = AppState.sshConfig;
   const formData = new FormData();
-  formData.append('connectionTicket', AppState.connectionTicket || ''); formData.append('host', cfg.host); formData.append('username', cfg.username); formData.append('targetDir', targetDir);
+  formData.append('connectionTicket', AppState.connectionTicket || ''); formData.append('hostId', cfg.hostId || AppState.activeHostId); formData.append('targetDir', targetDir);
   AppState.files.forEach(file => formData.append('files', file));
   try {
     const xhr = new XMLHttpRequest();
@@ -216,6 +219,7 @@ async function startRemoteUpload() {
     xhr.open('POST', getApiUrl('/api/upload/remote'));
     if (AppState.token) xhr.setRequestHeader('Authorization', `Bearer ${AppState.token}`);
     if (AppState.connectionTicket) xhr.setRequestHeader('X-Connection-Ticket', AppState.connectionTicket);
+    xhr.setRequestHeader('X-Host-Id', cfg.hostId || AppState.activeHostId);
     xhr.upload.onprogress = event => { if (event.lengthComputable) { const percent = Math.round(event.loaded / event.total * 100); fillEl.style.width = `${percent}%`; textEl.textContent = `${percent}%`; } };
     xhr.onload = () => {
       cleanupRequest();

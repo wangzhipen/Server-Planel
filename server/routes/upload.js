@@ -46,10 +46,12 @@ module.exports = function createUploadRouter({ uploadDir, safePath, getVerifiedC
   });
   const remoteTicketGuard = (req, res, next) => {
     const ticket = String(req.get('X-Connection-Ticket') || '');
+    const hostId = String(req.get('X-Host-Id') || '');
     if (!ticket) return res.status(403).json({ success: false, message: '缺少主机连接票据' });
+    if (!hostId) return res.status(400).json({ success: false, message: '缺少目标主机 ID' });
     try {
-      getVerifiedConnection(req.user, ticket, {}, 'ssh');
-      req.connectionTicket = ticket;
+      req.remoteConnection = getVerifiedConnection(req.user, ticket, { hostId, purpose: 'upload' }, 'ssh');
+      req.remoteHostId = hostId;
       next();
     } catch (error) {
       res.status(403).json({ success: false, message: error.message });
@@ -65,8 +67,8 @@ module.exports = function createUploadRouter({ uploadDir, safePath, getVerifiedC
       return res.status(413).json({ success: false, message: '单次远程上传总大小不能超过 10GB' });
     }
     try {
-      const connection = getVerifiedConnection(req.user, req.body.connectionTicket || req.connectionTicket, { host: req.body.host, username: req.body.username }, 'ssh');
-      const remoteFiles = await uploadFilesToRemote(connection, files, validateTargetDir(req.body.targetDir));
+      if (req.body.hostId && String(req.body.hostId) !== req.remoteHostId) throw new Error('Ticket host binding mismatch');
+      const remoteFiles = await uploadFilesToRemote(req.remoteConnection, files, validateTargetDir(req.body.targetDir));
       res.json({ success: true, files: remoteFiles, count: remoteFiles.length, targetDir: req.body.targetDir });
     } catch (error) {
       const status = /票据|主机|用户/.test(error.message) ? 403 : 502;

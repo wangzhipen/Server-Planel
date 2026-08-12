@@ -36,6 +36,7 @@ async function saveSSHConfig() {
       showToast('主机已保存到主机列表', 'success');
     } catch (error) { showToast(error.message, 'error'); }
   };
+  if (Array.isArray(HostStore.serverHosts)) return persist('');
   if ((!cfg.password && !cfg.privateKey) || AppState.masterKey) return persist('');
   showModal({ title: '设置面板主密码', message: '主密码仅保留在当前浏览器会话内，用于加密保存主机 SSH 密码。', type: 'input', inputType: 'password', onConfirm: persist });
 }
@@ -78,19 +79,25 @@ async function testConnection() {
   resultEl.textContent = '⏳ 正在测试连接...';
 
   try {
-    const data = await http.post('/api/test-connection', cfg);
+    const name = $('#sshHostName').value.trim() || `${cfg.username}@${cfg.host}`;
+    const existing = HostStore.list().find(item => item.id === AppState.activeHostId || (item.host === cfg.host && item.port === cfg.port && item.username === cfg.username));
+    const saved = await HostStore.save({ ...cfg, name, id: existing?.id });
+    const data = await http.post(`/api/hosts/${encodeURIComponent(saved.id)}/test`, {});
 
     if (data.success) {
+      const serverConfig = await HostStore.config(saved.id);
+      $('#sshPass').value = '';
+      $('#sshPrivateKey').value = '';
       resultEl.className = 'conn-result success';
       resultEl.textContent = '✅ ' + data.message;
       AppState.connected = true;
-      AppState.sshConfig = cfg;
+      AppState.sshConfig = serverConfig;
       AppState.connectionTicket = data.connectionTicket || '';
       AppState.connectionTicketExpiresAt = Number(data.connectionTicketExpiresAt) || 0;
-      const savedHost = HostStore.list().find(item => item.host === cfg.host && item.port === cfg.port && item.username === cfg.username);
-      AppState.activeHostId = savedHost?.id || '';
-      if (savedHost) { HostStore.markConnected(savedHost.id); renderHostList(); }
-      if (typeof MonitorState !== 'undefined') MonitorState.setConfig(savedHost?.id || '', cfg);
+      AppState.activeHostId = saved.id;
+      HostStore.markConnected(saved.id);
+      renderHostList();
+      if (typeof MonitorState !== 'undefined') MonitorState.setConfig(saved.id, serverConfig);
       EventBus.emit('connection:changed', true);
       updateConnIndicator(true);
       updateUploadAvailability();

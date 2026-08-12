@@ -23,6 +23,17 @@ const softwareState = {
   selectedBundleId: '',
 };
 
+async function postSoftwareWithTicket(url, body) {
+  const hostId = body?.hostId || AppState.activeHostId;
+  if (!hostId) throw new Error('请先选择目标主机');
+  const connectionTicket = await HostStore.issueTicket(hostId, 'software');
+  return http.request(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Connection-Ticket': connectionTicket },
+    body: JSON.stringify({ ...body, hostId }),
+  });
+}
+
 function resetSoftwareUserState() {
   softwareState.generation += 1;
   softwareState.selectedId = '';
@@ -158,6 +169,7 @@ async function startSoftwareBundleDeployment() {
   setSoftwareProgress('准备架构部署', '获取安全连接票据', 5);
   const generation = softwareState.generation;
   try {
+    const connectionTicket = await HostStore.issueTicket(AppState.activeHostId, 'software');
     const ticketData = await http.post('/api/ws-ticket', {});
     if (!AppState.isAuthenticated || generation !== softwareState.generation || softwareState.operationToken !== operationToken) return finishSoftwareOperation(operationToken);
     const ws = new WebSocket(getWsUrl(ticketData.ticket, CONFIG.softwareWsPath));
@@ -166,7 +178,7 @@ async function startSoftwareBundleDeployment() {
     const cleanup = () => { finishSoftwareOperation(operationToken, ws); updateSoftwareBundleSelection(); };
     ws.onopen = () => {
       if (!AppState.isAuthenticated || softwareState.ws !== ws || softwareState.operationToken !== operationToken) { cleanup(); ws.close(); return; }
-      ws.send(JSON.stringify({ type: 'init', ...getSSHConfig(), bundleId, version: $('#softwareBundleVersion').value, componentVersions: selectedBundleComponentVersions(), targetDir: $('#softwareTargetDir').value.trim() || '/opt/server-panel/software' }));
+      ws.send(JSON.stringify({ type: 'init', hostId: AppState.activeHostId, connectionTicket, bundleId, version: $('#softwareBundleVersion').value, componentVersions: selectedBundleComponentVersions(), targetDir: $('#softwareTargetDir').value.trim() || '/opt/server-panel/software' }));
     };
     ws.onmessage = event => {
       if (softwareState.ws !== ws || softwareState.operationToken !== operationToken) return;
@@ -302,8 +314,8 @@ async function refreshSoftwareCompatibility() {
   updateSoftwareAvailability();
 
   try {
-    const data = await http.post('/api/software/compatibility', {
-      ...getSSHConfig(),
+    const data = await postSoftwareWithTicket('/api/software/compatibility', {
+      hostId: AppState.activeHostId,
       softwareId: software.id,
       targetDir: $('#softwareTargetDir').value.trim(),
     });
@@ -345,7 +357,7 @@ function getSoftwareOperationPayload(operation = 'install') {
   const targetDir = $('#softwareTargetDir').value.trim().replace(/\/+$/, '') || '/';
   if (!targetDir.startsWith('/') || /[\r\n;&|`$<>]/.test(targetDir) || targetDir.includes('..')) throw new Error('请输入安全的 Linux 绝对路径');
   return {
-    ...getSSHConfig(),
+    hostId: AppState.activeHostId,
     operation,
     softwareId: softwareState.selectedId,
     version: $('#softwareVersion').value,
@@ -455,8 +467,8 @@ async function preflightSoftwareBundle() {
   button.disabled = true;
   setIconButton(button, 'clock', '正在预检…');
   try {
-    const data = await http.post('/api/software/bundles/preflight', {
-      ...getSSHConfig(), bundleId: bundle.id, version: $('#softwareBundleVersion').value,
+    const data = await postSoftwareWithTicket('/api/software/bundles/preflight', {
+      hostId: AppState.activeHostId, bundleId: bundle.id, version: $('#softwareBundleVersion').value,
       componentVersions: selectedBundleComponentVersions(), targetDir: $('#softwareTargetDir').value.trim() || '/opt/server-panel/software',
     });
     const container = $('#softwareBundlePlan');
@@ -486,7 +498,7 @@ async function preflightSoftwareInstall() {
   button.disabled = true;
   setIconButton(button, 'clock', '正在检测…');
   try {
-    const data = await http.post('/api/software/preflight', payload);
+    const data = await postSoftwareWithTicket('/api/software/preflight', payload);
     renderSoftwarePlatform(data.platform, data.plan);
     showToast('环境预检通过', 'success');
   } catch (error) {
@@ -541,6 +553,7 @@ async function startSoftwareOperation(operation = 'install') {
       finishSoftwareOperation(operationToken);
       return;
     }
+    const connectionTicket = await HostStore.issueTicket(AppState.activeHostId, 'software');
     const ticketData = await http.post('/api/ws-ticket', {});
     if (!AppState.isAuthenticated || generation !== softwareState.generation || softwareState.operationToken !== operationToken) {
       finishSoftwareOperation(operationToken);
@@ -559,7 +572,7 @@ async function startSoftwareOperation(operation = 'install') {
     ws.onopen = () => {
       if (!AppState.isAuthenticated || generation !== softwareState.generation || softwareState.operationToken !== operationToken || softwareState.ws !== ws) { cleanup(); ws.close(1000, '登录态已失效'); return; }
       appendSoftwareOutput(`${operation === 'uninstall' ? '连接卸载服务' : '连接安装服务'}：${payload.softwareId} ${payload.version}\n`);
-      ws.send(JSON.stringify({ type: 'init', ...payload }));
+      ws.send(JSON.stringify({ type: 'init', ...payload, connectionTicket }));
       heartbeat = setInterval(() => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping' })); }, 25000);
       softwareState.heartbeat = heartbeat;
     };

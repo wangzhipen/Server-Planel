@@ -317,8 +317,10 @@ async function loadMonitor() {
     const cfg = await MonitorState.currentConfig();
     if (generation !== MonitorState.generation || !AppState.isAuthenticated) return;
     if (!cfg?.host) throw new Error('请先测试连接或选择一个主机');
-    if (cfg.monitorBackend !== 'prometheus' && (!cfg.username || (!cfg.password && !cfg.privateKey))) throw new Error('SSH 凭据未验证，请先测试连接或从主机列表打开');
-    const data = await http.post('/api/server-stats', { host: cfg.host, platform: cfg.platform, monitorBackend: cfg.monitorBackend, connectionTicket: AppState.connectionTicket });
+    if (!cfg.hostId && cfg.monitorBackend !== 'prometheus' && (!cfg.username || (!cfg.password && !cfg.privateKey))) throw new Error('SSH 凭据未验证，请先测试连接或从主机列表打开');
+    const hostId = cfg.hostId || MonitorState.selectedHostId;
+    const connectionTicket = hostId ? await HostStore.issueTicket(hostId, 'monitor') : AppState.connectionTicket;
+    const data = await http.post('/api/server-stats', { hostId, connectionTicket });
     if (generation !== MonitorState.generation || !AppState.isAuthenticated) return;
     renderMonitorCards(data); const sample = appendMonitorSample(data); EventBus.emit('monitor:updated', { data, sample, source: { host: cfg.host, port: Number(cfg.port || 22), username: cfg.username, hostId: MonitorState.selectedHostId } });
     $('#monitorStatus').textContent = `更新于 ${new Date(data.sampledAt || Date.now()).toLocaleTimeString()} · ${Math.round(APP_CONFIG.monitor.refreshInterval / 1000)} 秒后自动刷新`;

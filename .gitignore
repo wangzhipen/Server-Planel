@@ -3,6 +3,8 @@ uploads/*
 !uploads/.gitkeep
 *.log
 server/.env
+server/data/
+.data/
 .env.production
 deploy/certs/
 .ui-review-diff.txt

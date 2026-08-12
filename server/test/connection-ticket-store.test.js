@@ -31,3 +31,12 @@ test('connection tickets expose an expiry for safe client-side reuse', () => {
   assert.ok(issued.expiresAt > Date.now() + 50000);
   assert.equal(store.get({ username: 'admin' }, issued.ticket, { host: 'linux.example' }, 'ssh').host, 'linux.example');
 });
+
+test('connection tickets bind host purpose and one-time replay policy', () => {
+  const store = createConnectionTicketStore(normalize);
+  const issued = store.issueWithMetadata({ username: 'admin' }, { host: 'linux.example', username: 'root', password: 'secret' }, 'ssh', { hostId: 'host-1', purpose: 'upload', oneTime: true });
+  assert.throws(() => store.get({ username: 'admin' }, issued.ticket, { hostId: 'host-2', purpose: 'upload' }, 'ssh'), /host binding/);
+  assert.throws(() => store.get({ username: 'admin' }, issued.ticket, { hostId: 'host-1', purpose: 'monitor' }, 'ssh'), /purpose/);
+  assert.equal(store.get({ username: 'admin' }, issued.ticket, { hostId: 'host-1', purpose: 'upload' }, 'ssh').hostId, 'host-1');
+  assert.throws(() => store.get({ username: 'admin' }, issued.ticket, { hostId: 'host-1', purpose: 'upload' }, 'ssh'), /expired/);
+});

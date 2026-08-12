@@ -7,7 +7,7 @@ const { installSoftwareBundle } = require('./bundle-install');
 
 const MAX_INSTALLS_PER_USER = 2;
 
-function attachSoftwareInstaller({ consumeWsTicket, writeAuditEntry }) {
+function attachSoftwareInstaller({ consumeWsTicket, writeAuditEntry, getVerifiedConnection }) {
   const activeInstalls = new Map();
   const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
 
@@ -56,10 +56,13 @@ function attachSoftwareInstaller({ consumeWsTicket, writeAuditEntry }) {
       let requestData;
       let currentStage = 'validation';
       try {
+        if (!message.hostId || !message.connectionTicket || typeof getVerifiedConnection !== 'function') throw new Error('Host connection ticket is required');
+        const connection = getVerifiedConnection(identity, message.connectionTicket, { hostId: message.hostId, purpose: 'software' }, 'ssh');
+        const requestMessage = { ...message, ...connection };
         if (message.bundleId) {
           currentStage = 'bundle-install';
           writeAuditEntry(request.socket.remoteAddress, 'WS /software-install', `bundle:${message.bundleId}@${message.version || 'default'}`, 'started');
-          const result = await installSoftwareBundle(message, {
+          const result = await installSoftwareBundle(requestMessage, {
             signal: abortController.signal,
             onStage: (stage, statusMessage) => { currentStage = stage; send({ type: 'status', stage, message: statusMessage }); },
             onPlatform: platform => send({ type: 'platform', platform }),
@@ -71,7 +74,7 @@ function attachSoftwareInstaller({ consumeWsTicket, writeAuditEntry }) {
           send({ type: 'complete', success: true, message: `${result.bundlePlan.name} 部署与组件验证完成`, completed: result.completed });
           return;
         }
-        const preflight = await preflightSoftware(message, {
+        const preflight = await preflightSoftware(requestMessage, {
           signal: abortController.signal,
           onStage: (stage, statusMessage) => { currentStage = stage; send({ type: 'status', stage, message: statusMessage }); },
           onPlatform: platform => send({ type: 'platform', platform }),
@@ -84,7 +87,7 @@ function attachSoftwareInstaller({ consumeWsTicket, writeAuditEntry }) {
         send({ type: 'status', stage: currentStage, message: operation === 'uninstall' ? `开始卸载 ${requestData.softwareId} ${requestData.version}` : `开始安装 ${requestData.softwareId} ${requestData.version}` });
         writeAuditEntry(request.socket.remoteAddress, 'WS /software-install', `${operation}:${requestData.softwareId}@${requestData.version}`, 'started');
 
-        const install = await runSshCommand(message, plan.script, {
+        const install = await runSshCommand(requestMessage, plan.script, {
           timeoutMs: 45 * 60 * 1000,
           maxCaptureBytes: 256 * 1024,
           pty: true,

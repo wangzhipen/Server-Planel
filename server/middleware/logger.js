@@ -54,7 +54,7 @@ function writeAuditEntry(ip, type, target, result, details = {}) {
 
 function auditLogger(req, res, next) {
   res.on('finish', () => {
-    if (req.method !== 'GET' || req.path === '/api/logs') writeAudit(req, `${req.method} ${req.path}`, req.body?.targetDir || req.body?.path || req.query?.path || '', res.statusCode < 400 ? 'success' : 'failed', { statusCode: res.statusCode, reason: res.statusCode >= 400 ? `HTTP_${res.statusCode}` : '' });
+    if (!req.auditRecorded && (req.method !== 'GET' || req.path === '/api/logs')) writeAudit(req, `${req.method} ${req.path}`, req.body?.targetDir || req.body?.path || req.query?.path || '', res.statusCode < 400 ? 'success' : 'failed', { statusCode: res.statusCode, reason: res.statusCode >= 400 ? `HTTP_${res.statusCode}` : '' });
   });
   next();
 }
