@@ -111,6 +111,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initTerminalQuickCommands();
   initTerminalActions();
   initSoftwareManager();
+  TransferCenter.init();
   initHotkeys();
   initAiAssistantV2();
   validateConfig();
@@ -124,7 +125,7 @@ function ensureMonitoringSettingFields() {
   const reference = $('#settingMonitorInterval')?.closest('.form-field');
   if (!reference) return;
   const fields = [
-    ['settingMonitorSampleInterval', '后台采样间隔（秒）', 30, 3600], ['settingMonitorRetention', '监控数据保留（天）', 1, 90], ['settingMonitorConcurrency', '后台采样并发数', 1, 20], ['settingAlertHistoryRetention', '告警历史保留（天）', 1, 365], ['settingNotificationHistoryRetention', '通知历史保留（天）', 1, 365], ['settingSoftwareTaskConcurrency', '软件任务并发数', 1, 10], ['settingSoftwareTaskTimeout', '软件任务超时（秒）', 60, 7200], ['settingSoftwareTaskRetention', '软件任务保留（天）', 1, 365], ['settingSoftwareTaskLogRetention', '软件任务日志保留（天）', 1, 365],
+    ['settingMonitorSampleInterval', '后台采样间隔（秒）', 30, 3600], ['settingMonitorRetention', '监控数据保留（天）', 1, 90], ['settingMonitorConcurrency', '后台采样并发数', 1, 20], ['settingAlertHistoryRetention', '告警历史保留（天）', 1, 365], ['settingNotificationHistoryRetention', '通知历史保留（天）', 1, 365], ['settingSoftwareTaskConcurrency', '软件任务并发数', 1, 10], ['settingSoftwareTaskTimeout', '软件任务超时（秒）', 60, 7200], ['settingSoftwareTaskRetention', '软件任务保留（天）', 1, 365], ['settingSoftwareTaskLogRetention', '软件任务日志保留（天）', 1, 365], ['settingTransferConcurrency', '文件传输总并发数', 1, 10], ['settingTransferHostConcurrency', '单主机传输并发数', 1, 5], ['settingTransferHistoryRetention', '传输历史保留（天）', 1, 365], ['settingTransferTempRetention', '临时文件保留（小时）', 1, 168], ['settingTransferProgressPersist', '传输进度写入间隔（毫秒）', 250, 5000],
   ];
   fields.forEach(([id, label, min, max]) => {
     const field = document.createElement('div'); field.className = 'form-field';
@@ -148,6 +149,11 @@ function applyPanelSettings(saved = {}) {
   $('#settingSoftwareTaskTimeout').value = saved.softwareTaskTimeoutSeconds || 1800;
   $('#settingSoftwareTaskRetention').value = saved.softwareTaskRetentionDays || 90;
   $('#settingSoftwareTaskLogRetention').value = saved.softwareTaskLogRetentionDays || 30;
+  $('#settingTransferConcurrency').value = saved.transferMaxConcurrency || 4;
+  $('#settingTransferHostConcurrency').value = saved.transferHostMaxConcurrency || 2;
+  $('#settingTransferHistoryRetention').value = saved.transferHistoryRetentionDays || 30;
+  $('#settingTransferTempRetention').value = saved.transferTempRetentionHours || 24;
+  $('#settingTransferProgressPersist').value = saved.transferProgressPersistIntervalMs || 500;
   if (saved.defaultDir) $('#uploadDir').value = saved.defaultDir;
   APP_CONFIG.ui.toastDuration = Number(saved.toastDuration) || APP_CONFIG.ui.toastDuration;
   APP_CONFIG.monitor.refreshInterval = Number(saved.monitorInterval) || APP_CONFIG.monitor.refreshInterval;
@@ -166,7 +172,7 @@ async function loadSettings() {
 }
 
 async function saveSettings() {
-  const settings = { defaultDir: sanitizeDirPath($('#settingDefaultDir').value), terminalFontSize: Math.max(12, Math.min(20, Number($('#settingTerminalFont').value) || 14)), toastDuration: Math.max(1000, Number($('#settingToastDuration').value) || 3500), monitorInterval: Math.max(5000, Number($('#settingMonitorInterval').value) || 10000), monitorSampleIntervalSeconds: Math.max(30, Math.min(3600, Number($('#settingMonitorSampleInterval').value) || 60)), monitorRetentionDays: Math.max(1, Math.min(90, Number($('#settingMonitorRetention').value) || 7)), monitorMaxConcurrency: Math.max(1, Math.min(20, Number($('#settingMonitorConcurrency').value) || 5)), alertHistoryRetentionDays: Math.max(1, Math.min(365, Number($('#settingAlertHistoryRetention').value) || 90)), notificationHistoryRetentionDays: Math.max(1, Math.min(365, Number($('#settingNotificationHistoryRetention').value) || 30)), softwareTaskMaxConcurrency: Math.max(1, Math.min(10, Number($('#settingSoftwareTaskConcurrency').value) || 2)), softwareTaskTimeoutSeconds: Math.max(60, Math.min(7200, Number($('#settingSoftwareTaskTimeout').value) || 1800)), softwareTaskRetentionDays: Math.max(1, Math.min(365, Number($('#settingSoftwareTaskRetention').value) || 90)), softwareTaskLogRetentionDays: Math.max(1, Math.min(365, Number($('#settingSoftwareTaskLogRetention').value) || 30)) };
+  const settings = { defaultDir: sanitizeDirPath($('#settingDefaultDir').value), terminalFontSize: Math.max(12, Math.min(20, Number($('#settingTerminalFont').value) || 14)), toastDuration: Math.max(1000, Number($('#settingToastDuration').value) || 3500), monitorInterval: Math.max(5000, Number($('#settingMonitorInterval').value) || 10000), monitorSampleIntervalSeconds: Math.max(30, Math.min(3600, Number($('#settingMonitorSampleInterval').value) || 60)), monitorRetentionDays: Math.max(1, Math.min(90, Number($('#settingMonitorRetention').value) || 7)), monitorMaxConcurrency: Math.max(1, Math.min(20, Number($('#settingMonitorConcurrency').value) || 5)), alertHistoryRetentionDays: Math.max(1, Math.min(365, Number($('#settingAlertHistoryRetention').value) || 90)), notificationHistoryRetentionDays: Math.max(1, Math.min(365, Number($('#settingNotificationHistoryRetention').value) || 30)), softwareTaskMaxConcurrency: Math.max(1, Math.min(10, Number($('#settingSoftwareTaskConcurrency').value) || 2)), softwareTaskTimeoutSeconds: Math.max(60, Math.min(7200, Number($('#settingSoftwareTaskTimeout').value) || 1800)), softwareTaskRetentionDays: Math.max(1, Math.min(365, Number($('#settingSoftwareTaskRetention').value) || 90)), softwareTaskLogRetentionDays: Math.max(1, Math.min(365, Number($('#settingSoftwareTaskLogRetention').value) || 30)), transferMaxConcurrency: Math.max(1, Math.min(10, Number($('#settingTransferConcurrency').value) || 4)), transferHostMaxConcurrency: Math.max(1, Math.min(5, Number($('#settingTransferHostConcurrency').value) || 2)), transferHistoryRetentionDays: Math.max(1, Math.min(365, Number($('#settingTransferHistoryRetention').value) || 30)), transferTempRetentionHours: Math.max(1, Math.min(168, Number($('#settingTransferTempRetention').value) || 24)), transferProgressPersistIntervalMs: Math.max(250, Math.min(5000, Number($('#settingTransferProgressPersist').value) || 500)) };
   localStorage.setItem('panel_settings', JSON.stringify(settings));
   applyPanelSettings(settings);
   TerminalTabs.sessions.forEach(session => { if (session.term) { session.term.options.fontSize = settings.terminalFontSize; session.fitAddon?.fit(); } });

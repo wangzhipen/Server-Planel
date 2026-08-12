@@ -334,6 +334,73 @@ async function applySchema(database) {
     `);
     await tx.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [4, 'v1.5-software-task-schema', now()]);
   });
+  const transferTasksApplied = await database.get('SELECT version FROM schema_migrations WHERE version = ?', [5]);
+  if (!transferTasksApplied) await database.transaction(async tx => {
+    await tx.exec(`
+      CREATE TABLE transfer_tasks (
+        id TEXT PRIMARY KEY,
+        type TEXT NOT NULL CHECK (type IN ('local_upload', 'sftp_upload', 'oss_upload')),
+        direction TEXT NOT NULL CHECK (direction = 'upload'),
+        host_id TEXT,
+        source_type TEXT NOT NULL,
+        source_name TEXT,
+        source_path TEXT,
+        destination_type TEXT NOT NULL,
+        destination_path TEXT,
+        file_name TEXT NOT NULL,
+        total_bytes INTEGER NOT NULL CHECK (total_bytes >= 0),
+        transferred_bytes INTEGER NOT NULL DEFAULT 0 CHECK (transferred_bytes >= 0),
+        status TEXT NOT NULL CHECK (status IN ('pending', 'running', 'interrupted', 'success', 'failed', 'cancelled')),
+        phase TEXT NOT NULL,
+        progress_percent REAL NOT NULL DEFAULT 0,
+        speed_bytes_per_sec REAL,
+        eta_seconds INTEGER,
+        checksum_algorithm TEXT,
+        checksum_expected TEXT,
+        checksum_actual TEXT,
+        resume_supported INTEGER NOT NULL DEFAULT 0 CHECK (resume_supported IN (0, 1)),
+        created_by_user_id TEXT,
+        created_by_username TEXT,
+        created_at TEXT NOT NULL,
+        started_at TEXT,
+        updated_at TEXT NOT NULL,
+        finished_at TEXT,
+        error_code TEXT,
+        error_message TEXT,
+        cancel_requested INTEGER NOT NULL DEFAULT 0 CHECK (cancel_requested IN (0, 1)),
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE SET NULL
+      );
+      CREATE TABLE transfer_chunks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id TEXT NOT NULL,
+        chunk_index INTEGER NOT NULL,
+        offset_bytes INTEGER NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('pending', 'uploaded', 'verified', 'failed')),
+        checksum TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (task_id) REFERENCES transfer_tasks(id) ON DELETE CASCADE,
+        UNIQUE (task_id, chunk_index)
+      );
+      CREATE TABLE transfer_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        message TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (task_id) REFERENCES transfer_tasks(id) ON DELETE CASCADE
+      );
+      CREATE INDEX idx_transfer_tasks_status_created ON transfer_tasks(status, created_at);
+      CREATE INDEX idx_transfer_tasks_type_status ON transfer_tasks(type, status);
+      CREATE INDEX idx_transfer_tasks_host_status ON transfer_tasks(host_id, status);
+      CREATE INDEX idx_transfer_tasks_created ON transfer_tasks(created_at);
+      CREATE INDEX idx_transfer_chunks_task_index ON transfer_chunks(task_id, chunk_index);
+      CREATE INDEX idx_transfer_events_task_created ON transfer_events(task_id, created_at);
+    `);
+    await tx.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [5, 'v1.6-transfer-center-schema', now()]);
+  });
 }
 
 function backupLegacyFile(file) {

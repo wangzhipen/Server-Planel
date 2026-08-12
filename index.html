@@ -283,6 +283,11 @@
           <button class="btn btn-secondary icon-label" id="btnAdminLogs"><span data-ui-icon="log" aria-hidden="true"></span><span>查看操作审计</span></button>
           <button class="btn btn-secondary icon-label" id="btnAdminSettings"><span data-ui-icon="settings" aria-hidden="true"></span><span>打开面板设置</span></button>
         </div>
+        <section class="transfer-center" aria-label="文件传输中心">
+          <div class="transfer-heading"><div><h3><span data-ui-icon="layers" aria-hidden="true"></span>传输中心</h3><p>服务端保存传输状态。OSS 为浏览器直传，关闭浏览器后不能由服务端继续上传。</p></div><div class="inline-actions"><select id="transferTaskStatus" aria-label="筛选传输状态"><option value="">全部状态</option><option value="pending">等待</option><option value="running">传输中</option><option value="interrupted">已中断</option><option value="success">完成</option><option value="failed">失败</option><option value="cancelled">已取消</option></select><button type="button" class="btn btn-secondary btn-sm icon-label" id="btnRefreshTransfers"><span data-ui-icon="refresh" aria-hidden="true"></span><span>刷新</span></button></div></div>
+          <div class="transfer-task-list" id="transferTaskList"><p class="empty-hint">登录后可查看传输任务。</p></div>
+          <div class="transfer-task-detail" id="transferTaskDetail" hidden></div>
+        </section>
       </div>
     </section>
   </div>
@@ -329,6 +334,7 @@
   <script src="js/connection.js"></script>
   <script src="js/uploader.js"></script>
   <script src="js/uploader-oss.js"></script>
+  <script src="js/transfers.js"></script>
   <script src="js/terminal.js"></script>
   <script src="js/terminal-tabs.js"></script>
   <script src="js/software.js"></script>

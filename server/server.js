@@ -6,6 +6,7 @@ const express = require('express');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const { createConnectionTicketStore } = require('./connection-ticket-store');
 const http = require('http');
 const https = require('https');
@@ -23,6 +24,7 @@ const createFileRouter = require('./routes/files');
 const createUploadRouter = require('./routes/upload');
 const createSoftwareRouter = require('./routes/software');
 const createSoftwareTaskRouter = require('./routes/software-tasks');
+const createTransferRouter = require('./routes/transfers');
 const createAiRouter = require('./routes/ai');
 const createAiStreamRouter = require('./routes/ai-stream');
 const { attachSoftwareInstaller } = require('./software/websocket');
@@ -40,6 +42,7 @@ const { createSettingsRepository } = require('./repositories/settings-repository
 const { createMonitoringRepository } = require('./repositories/monitoring-repository');
 const { createAlertingRepository } = require('./repositories/alerting-repository');
 const { createSoftwareTaskRepository } = require('./repositories/software-task-repository');
+const { createTransferRepository } = require('./repositories/transfer-repository');
 const { initDatabase, closeDatabase } = require('./db/database');
 const { createHostConnectionResolver } = require('./services/host-connection');
 const { MonitoringCollector } = require('./services/monitoring-collector');
@@ -47,6 +50,7 @@ const { MonitoringScheduler } = require('./services/monitoring-scheduler');
 const { AlertEvaluationService } = require('./services/alert-evaluation');
 const { NotificationWorker } = require('./services/notification-worker');
 const { SoftwareTaskWorker } = require('./services/software-task-worker');
+const { TransferCoordinator } = require('./services/transfer-coordinator');
 const { sendWebhook } = require('./services/webhook-client');
 const { createAlertRouter } = require('./routes/alerts');
 const { createMonitoringRouter } = require('./routes/monitoring');
@@ -108,6 +112,8 @@ let alertingRepository = null;
 let notificationWorker = null;
 let softwareTaskRepository = null;
 let softwareTaskWorker = null;
+let transferRepository = null;
+let transferCoordinator = null;
 function markDatabaseUnavailable(error) {
   databaseReady = false;
   databaseError = error;
@@ -196,14 +202,14 @@ app.get('/api/ready', async (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   await probeDatabase();
   const readiness = getProductionReadiness();
-  res.status(readiness.blockers ? 503 : 200).json({ status: readiness.status, credentialStorage: readiness.credentialStorage, database: { ready: databaseReady, code: databaseError?.code || undefined }, version: PANEL_VERSION, time: new Date().toISOString() });
+  res.status(readiness.blockers ? 503 : 200).json({ status: readiness.status, credentialStorage: readiness.credentialStorage, database: { ready: databaseReady, code: databaseError?.code || undefined }, transferStorage: { ready: uploadDirectoryWritable }, version: PANEL_VERSION, time: new Date().toISOString() });
 });
 
 app.use('/api/auth', authRoutes);
 app.use('/api', authMiddleware, auditLogger);
 app.use('/api', persistenceMiddleware, persistenceRouter);
 app.use('/api', createFileRouter({ safePath, uploadDir: UPLOAD_DIR }));
-app.use('/api', createUploadRouter({ uploadDir: UPLOAD_DIR, safePath, getVerifiedConnection }));
+app.use('/api', createUploadRouter({ uploadDir: UPLOAD_DIR, safePath, getVerifiedConnection, getTransfers: () => transferRepository, getTransferCoordinator: () => transferCoordinator }));
 app.use('/api', createSoftwareRouter({ getVerifiedConnection }));
 app.post('/api/ai/chat', aiRateLimit, aiConcurrencyLimit, createAiStreamRouter());
 app.post('/api/ws-ticket', (req, res) => res.json({ success: true, ticket: issueWsTicket(req.user) }));
@@ -306,7 +312,14 @@ const localUploadMiddleware = (req, res, next) => upload.array('files', 50)(req,
   next(error);
 });
 
-app.post('/api/upload', uploadRateLimit, localUploadMiddleware, (req, res) => {
+function hashFile(file) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256'); const input = fs.createReadStream(file);
+    input.on('error', reject); input.on('data', chunk => hash.update(chunk)); input.on('end', () => resolve(hash.digest('hex')));
+  });
+}
+
+app.post('/api/upload', uploadRateLimit, localUploadMiddleware, async (req, res) => {
   const totalBytes = (req.files || []).reduce((sum, file) => sum + file.size, 0);
   if (totalBytes > 10 * 1024 * 1024 * 1024) {
     (req.files || []).forEach(file => fs.unlink(file.path, () => {}));
@@ -317,15 +330,26 @@ app.post('/api/upload', uploadRateLimit, localUploadMiddleware, (req, res) => {
   }
 
   const targetDir = sanitizeUploadDir(req.body.targetDir || '');
-  const results = req.files.map(f => ({
-    originalName: f.originalname,
-    savedName: f.filename,
-    size: f.size,
-    path: f.path,
-    url: `/uploads/${[targetDir, f.filename].filter(Boolean).join('/')}`,
-  }));
-
-  res.json({ success: true, files: results, count: results.length });
+  let transferTaskIds = [];
+  try { transferTaskIds = JSON.parse(String(req.body.transferTaskIds || '[]')); } catch { return res.status(400).json({ success: false, message: 'Transfer task IDs are invalid', code: 'TRANSFER_TASK_IDS_INVALID' }); }
+  if (transferTaskIds.length && transferTaskIds.length !== req.files.length) return res.status(400).json({ success: false, message: 'Transfer task count does not match uploaded files', code: 'TRANSFER_TASK_IDS_INVALID' });
+  try {
+    const results = await Promise.all(req.files.map(async (file, index) => {
+      const taskId = String(transferTaskIds[index] || ''); const checksum = await hashFile(file.path);
+      if (taskId && transferRepository) {
+        const task = await transferRepository.get(taskId);
+        if (!task || task.type !== 'local_upload' || task.totalBytes !== file.size || task.fileName !== file.originalname) throw Object.assign(new Error('Transfer task does not match uploaded file'), { code: 'TRANSFER_TASK_MISMATCH' });
+        await transferRepository.start(task.id, 'verifying');
+        await transferRepository.updateProgress(task.id, { transferredBytes: file.size, phase: 'verifying' });
+        await transferRepository.finish(task.id, { status: 'success', transferredBytes: file.size, checksumActual: checksum });
+      }
+      return { originalName: file.originalname, savedName: file.filename, size: file.size, path: file.path, url: `/uploads/${[targetDir, file.filename].filter(Boolean).join('/')}`, transferTaskId: taskId || undefined, checksumAlgorithm: 'sha256', checksumActual: checksum };
+    }));
+    res.json({ success: true, files: results, count: results.length });
+  } catch (error) {
+    for (const taskId of transferTaskIds) if (transferRepository && taskId) await transferRepository.finish(taskId, { status: 'failed', errorCode: error.code || 'TRANSFER_LOCAL_UPLOAD_FAILED', errorMessage: error.message }).catch(() => {});
+    res.status(error.code === 'TRANSFER_TASK_MISMATCH' ? 409 : 500).json({ success: false, message: error.message, code: error.code || 'TRANSFER_LOCAL_UPLOAD_FAILED' });
+  }
 });
 
 // ==================== 4. STS Token（OSS 临时凭证） ====================
@@ -640,6 +664,7 @@ async function initializePersistence() {
     monitoringRepository = createMonitoringRepository(database);
     alertingRepository = createAlertingRepository(database);
     softwareTaskRepository = createSoftwareTaskRepository(database);
+    transferRepository = createTransferRepository(database);
     resolveHostConnection = createHostConnectionResolver(hostRepository, credentialRepository);
     persistenceRouter.use(createAssetRouter({ hosts: hostRepository, credentials: credentialRepository, store: assetStore, mappings: migrationMappingRepository, settings: settingsRepository, writeAuditEntry, testConnection: testManagedConnection, issueConnectionTicket, resolveHostConnection, isHostActive: hostId => (activeTerminalHostSessions.get(String(hostId)) || 0) > 0, hasActiveSoftwareTask: hostId => softwareTaskRepository.hasActiveForHost(hostId), onDatabaseUnavailable: markDatabaseUnavailable, onMonitoringSettingsChanged: () => monitoringScheduler?.restart() }));
     persistenceRouter.use(createMonitoringRouter({ hosts: hostRepository, monitoring: monitoringRepository, collector: new MonitoringCollector(), resolveHostConnection, writeAuditEntry }));
@@ -649,6 +674,10 @@ async function initializePersistence() {
     notificationWorker = new NotificationWorker({ alerts: alertingRepository, channels: alertingRepository, deliver: sendWebhook });
     softwareTaskWorker = new SoftwareTaskWorker({ tasks: softwareTaskRepository, hosts: hostRepository, resolveHostConnection, settings: settingsRepository });
     persistenceRouter.use(createSoftwareTaskRouter({ tasks: softwareTaskRepository, hosts: hostRepository, settings: settingsRepository, worker: softwareTaskWorker, writeAuditEntry, store: assetStore }));
+    transferRepository.settings = settingsRepository;
+    transferCoordinator = new TransferCoordinator({ transfers: transferRepository, settings: settingsRepository, resolveHostConnection });
+    await transferRepository.recoverInterrupted();
+    persistenceRouter.use(createTransferRouter({ transfers: transferRepository, hosts: hostRepository, writeAuditEntry, getCoordinator: () => transferCoordinator }));
     databaseReady = true;
   } catch (error) {
     databaseError = error;
@@ -690,6 +719,7 @@ async function shutdown(signal) {
   monitoringScheduler?.stop();
   notificationWorker?.stop();
   softwareTaskWorker?.stop();
+  for (const taskId of transferCoordinator?.active.keys?.() || []) transferCoordinator.cancel(taskId);
   await monitoringScheduler?.waitForIdle();
   await notificationWorker?.waitForIdle();
   await softwareTaskWorker?.waitForIdle();

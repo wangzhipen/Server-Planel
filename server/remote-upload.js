@@ -78,4 +78,4 @@ async function uploadFilesToRemote(input, files, targetDir) {
   } finally { conn.end(); }
 }
 
-module.exports = { normalizeRemoteDirectory, safeRemoteFileName, ensureRemoteDirectory, uploadFilesToRemote };
+module.exports = { normalizeRemoteDirectory, safeRemoteFileName, ensureRemoteDirectory, uploadFilesToRemote, connectSftp, sftpCall };

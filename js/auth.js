@@ -28,6 +28,7 @@ function clearAuthState() {
   if (typeof stopMonitorPolling === 'function') stopMonitorPolling();
   if (typeof resetMonitorUserState === 'function') resetMonitorUserState();
   if (typeof resetSoftwareUserState === 'function') resetSoftwareUserState();
+  if (typeof TransferCenter !== 'undefined') TransferCenter.reset();
   AppState.connected = false;
   AppState.connectionTicket = '';
   AppState.connectionTicketExpiresAt = 0;

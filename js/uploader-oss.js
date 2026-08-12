@@ -37,7 +37,7 @@ async function getSTSToken() {
 }
 
 /** 上传单个文件到 OSS */
-async function uploadToOSS(file, targetDir, signal) {
+async function uploadToOSS(file, targetDir, signal, onProgress) {
   const sts = await getSTSToken();
   const { region, bucket, uploadPrefix } = APP_CONFIG.oss;
   if (!bucket || bucket === 'your-bucket-name' || !region) throw new Error('OSS bucket/region 尚未配置');
@@ -76,10 +76,8 @@ async function uploadToOSS(file, targetDir, signal) {
   formData.append('Content-Type', contentType);
   formData.append('file', file);
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    body: formData,
-    signal,
+  const res = await new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest(); xhr.open('POST', endpoint); xhr.onload = () => resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, text: async () => xhr.responseText }); xhr.onerror = () => reject(new Error('OSS browser upload failed')); xhr.onabort = () => reject(Object.assign(new Error('OSS upload cancelled'), { name: 'AbortError' })); xhr.upload.onprogress = event => { if (event.lengthComputable) onProgress?.(event.loaded); }; signal?.addEventListener('abort', () => xhr.abort(), { once: true }); xhr.send(formData);
   });
 
   if (!res.ok) {
@@ -125,10 +123,14 @@ async function startOSSUpload() {
     fillEl.style.width = pct + '%';
     textEl.textContent = `${pct}% (${i + 1}/${AppState.files.length})`;
 
+    let task;
     try {
-      await uploadToOSS(file, targetDir, controller.signal);
+      task = await TransferCenter.create({ type: 'oss_upload', sourceName: file.name, fileName: file.name, destinationPath: targetDir, totalBytes: file.size });
+      await uploadToOSS(file, targetDir, controller.signal, loaded => http.patch(`/api/transfers/${encodeURIComponent(task.id)}/progress`, { transferredBytes: loaded, phase: 'uploading' }).catch(() => {}));
+      await http.post(`/api/transfers/${encodeURIComponent(task.id)}/complete`, { status: 'success', transferredBytes: file.size });
       successCount++;
     } catch (err) {
+      if (task) await http.post(`/api/transfers/${encodeURIComponent(task.id)}/complete`, { status: err.name === 'AbortError' ? 'cancelled' : 'failed', errorCode: err.name === 'AbortError' ? 'TRANSFER_CANCELLED' : 'TRANSFER_OSS_FAILED', errorMessage: err.message }).catch(() => {});
       failCount++;
       console.error(`OSS 上传失败: ${file.name}`, err);
     }

@@ -19,10 +19,12 @@ test('monitor API consumes a connection ticket instead of request credentials', 
   assert.doesNotMatch(source, /const \{ host, port, username, password, privateKey, platform, monitorBackend/);
 });
 
-test('chunk merge and cleanup use asynchronous removal', () => {
+test('chunk merge retains temporary files until an operator authorizes cleanup', () => {
   const source = fs.readFileSync(path.join(root, 'server', 'routes', 'upload.js'), 'utf8');
-  assert.match(source, /fs\.promises\.rm\(/);
-  assert.doesNotMatch(source, /fs\.rmSync\(dir/);
+  assert.match(source, /CHUNK_UPLOAD_RETAINED/);
+  assert.match(source, /REMOTE_UPLOAD_RETAINED/);
+  assert.doesNotMatch(source, /fs\.(promises\.)?rm\(/);
+  assert.doesNotMatch(source, /fs\.(promises\.)?unlink\(/);
 });
 
 test('V1.1B loads only the V2 AI assistant and routes file payloads through HTTP helpers', () => {

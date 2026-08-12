@@ -117,6 +117,11 @@ async function startServerUpload() {
     return;
   }
   if (targetDir) formData.append('targetDir', targetDir);
+  let transferTasks = [];
+  try {
+    transferTasks = await Promise.all(AppState.files.map(file => TransferCenter.create({ type: 'local_upload', sourceName: file.name, fileName: file.name, destinationPath: targetDir, totalBytes: file.size })));
+    formData.append('transferTaskIds', JSON.stringify(transferTasks.map(task => task.id)));
+  } catch (error) { AppState.isUploading = false; setIconButton(btn, 'upload', '开始上传'); updateUploadAvailability(); showToast(`无法创建传输任务：${error.message}`, 'error'); return; }
 
   AppState.files.forEach(f => formData.append('files', f));
 
@@ -157,6 +162,7 @@ async function startServerUpload() {
         EventBus.emit('upload:complete');
       } else {
         showToast('上传失败: ' + xhr.statusText, 'error');
+        transferTasks.forEach(task => http.post(`/api/transfers/${encodeURIComponent(task.id)}/complete`, { status: 'failed', errorCode: 'TRANSFER_BROWSER_ABORTED', errorMessage: xhr.statusText }).catch(() => {}));
         progressEl.style.display = 'none';
       }
     };
@@ -168,6 +174,7 @@ async function startServerUpload() {
       btn.disabled = false;
       setIconButton(btn, 'upload', '开始上传');
       progressEl.style.display = 'none';
+      transferTasks.forEach(task => http.post(`/api/transfers/${encodeURIComponent(task.id)}/complete`, { status: 'failed', errorCode: 'TRANSFER_BROWSER_NETWORK_ERROR', errorMessage: 'Browser upload request failed' }).catch(() => {}));
       showToast('网络错误，上传失败', 'error');
     };
 
@@ -225,10 +232,10 @@ async function startRemoteUpload() {
       cleanupRequest();
       if (generation !== AppState.authGeneration) return;
       AppState.isUploading = false; btn.disabled = false;
-      if (xhr.status === 200) {
+      if (xhr.status === 200 || xhr.status === 202) {
         try {
           JSON.parse(xhr.responseText);
-          showToast(`远程上传完成：${cfg.host}:${targetDir}`, 'success');
+          showToast(xhr.status === 202 ? `远程传输任务已创建：${cfg.host}:${targetDir}` : `远程上传完成：${cfg.host}:${targetDir}`, 'success');
           AppState.files = []; renderUploadList(); fillEl.style.width = '100%'; textEl.textContent = '100%'; EventBus.emit('upload:complete');
           setTimeout(() => { progressEl.style.display = 'none'; }, 2000);
         } catch { progressEl.style.display = 'none'; showToast('远程上传响应格式无效', 'error'); }
@@ -249,13 +256,20 @@ async function uploadLargeFile(file, targetDir, fileIndex, fileCount, generation
   const normalizedTargetDir = String(targetDir || '').replace(/\\/g, '/').replace(/\/{2,}/g, '/');
   const key = `panel_upload_${encodeURIComponent(file.name)}_${file.size}_${file.lastModified}_${encodeURIComponent(normalizedTargetDir)}`;
   let uploadId = sessionStorage.getItem(key);
+  let transferTaskId = sessionStorage.getItem(`${key}_task`);
   if (!uploadId) {
-    const data = await http.post('/api/upload/init', { name: file.name, totalChunks, totalSize: file.size, targetDir });
+    const data = await http.post('/api/upload/init', { name: file.name, totalChunks, totalSize: file.size, targetDir, transferTaskId });
     uploadId = data.uploadId;
+    transferTaskId = data.transferTaskId || transferTaskId;
     sessionStorage.setItem(key, uploadId);
+    if (transferTaskId) sessionStorage.setItem(`${key}_task`, transferTaskId);
   }
   let uploaded = new Set();
-  try { uploaded = new Set((await http.get(`/api/upload/status/${uploadId}`)).uploaded); } catch { sessionStorage.removeItem(key); return uploadLargeFile(file, targetDir, fileIndex, fileCount, generation); }
+  try {
+    const status = await http.get(`/api/upload/status/${uploadId}`); uploaded = new Set(status.uploaded);
+    transferTaskId = status.transferTaskId || transferTaskId;
+    if (transferTaskId) { const task = await http.get(`/api/transfers/${encodeURIComponent(transferTaskId)}`); if (task.task?.status === 'interrupted') await http.post(`/api/transfers/${encodeURIComponent(transferTaskId)}/resume`, {}); }
+  } catch { sessionStorage.removeItem(key); sessionStorage.removeItem(`${key}_task`); return uploadLargeFile(file, targetDir, fileIndex, fileCount, generation); }
   for (let index = 0; index < totalChunks; index++) {
     if (generation !== AppState.authGeneration || !AppState.isAuthenticated) throw new Error('登录态已失效');
     if (!uploaded.has(index)) {
@@ -270,7 +284,7 @@ async function uploadLargeFile(file, targetDir, fileIndex, fileCount, generation
   }
   if (generation !== AppState.authGeneration || !AppState.isAuthenticated) throw new Error('登录态已失效');
   await http.post('/api/upload/merge', { uploadId });
-  sessionStorage.removeItem(key);
+  sessionStorage.removeItem(key); sessionStorage.removeItem(`${key}_task`);
 }
 
 function canUseSelectedUploadMode() {

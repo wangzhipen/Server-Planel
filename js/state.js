@@ -29,6 +29,10 @@ const AppState = {
   // OSS 相关
   stsCache: null,         // { accessKeyId, accessKeySecret, securityToken, expiration }
   stsRefreshing: false,
+  transfers: [],
+  selectedTransferId: '',
+  transferPoller: null,
+  transferRequest: 0,
   activeUploads: new Map(),  // 正在进行的上传任务
 
   // WebSocket / Terminal
