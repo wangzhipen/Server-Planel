@@ -117,7 +117,7 @@ document.addEventListener('DOMContentLoaded', () => {
   validateConfig();
   $('#panelVersion').textContent = APP_CONFIG.version;
   loadSettings();
-  EventBus.on('auth:changed', authenticated => { if (authenticated) loadSettings(); });
+  EventBus.on('auth:changed', authenticated => { if (authenticated) { loadSettings(); aiV2RefreshConversations?.(); } });
 });
 
 function ensureMonitoringSettingFields() {

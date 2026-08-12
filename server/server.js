@@ -27,6 +27,10 @@ const createSoftwareTaskRouter = require('./routes/software-tasks');
 const createTransferRouter = require('./routes/transfers');
 const createAiRouter = require('./routes/ai');
 const createAiStreamRouter = require('./routes/ai-stream');
+const createAiContextRouter = require('./routes/ai-context');
+const createAiConversationRouter = require('./routes/ai-conversations');
+const createAiProviderRouter = require('./routes/ai-providers');
+const createAiUsageRouter = require('./routes/ai-usage');
 const { attachSoftwareInstaller } = require('./software/websocket');
 const { monitorCommandForPlatform, parseMonitorOutput } = require('./monitor-stats');
 const { normalizeSshConfig } = require('./software/ssh');
@@ -43,6 +47,8 @@ const { createMonitoringRepository } = require('./repositories/monitoring-reposi
 const { createAlertingRepository } = require('./repositories/alerting-repository');
 const { createSoftwareTaskRepository } = require('./repositories/software-task-repository');
 const { createTransferRepository } = require('./repositories/transfer-repository');
+const { createAiConversationRepository } = require('./repositories/ai-conversation-repository');
+const { createAiUsageRepository } = require('./repositories/ai-usage-repository');
 const { initDatabase, closeDatabase } = require('./db/database');
 const { createHostConnectionResolver } = require('./services/host-connection');
 const { MonitoringCollector } = require('./services/monitoring-collector');
@@ -51,6 +57,8 @@ const { AlertEvaluationService } = require('./services/alert-evaluation');
 const { NotificationWorker } = require('./services/notification-worker');
 const { SoftwareTaskWorker } = require('./services/software-task-worker');
 const { TransferCoordinator } = require('./services/transfer-coordinator');
+const { createAIContextService } = require('./services/ai-context-service');
+const { createAIProviderRegistry } = require('./services/ai-provider-registry');
 const { sendWebhook } = require('./services/webhook-client');
 const { createAlertRouter } = require('./routes/alerts');
 const { createMonitoringRouter } = require('./routes/monitoring');
@@ -114,6 +122,10 @@ let softwareTaskRepository = null;
 let softwareTaskWorker = null;
 let transferRepository = null;
 let transferCoordinator = null;
+let aiConversationRepository = null;
+let aiUsageRepository = null;
+let aiContextService = null;
+const aiProviderRegistry = createAIProviderRegistry();
 function markDatabaseUnavailable(error) {
   databaseReady = false;
   databaseError = error;
@@ -211,7 +223,7 @@ app.use('/api', persistenceMiddleware, persistenceRouter);
 app.use('/api', createFileRouter({ safePath, uploadDir: UPLOAD_DIR }));
 app.use('/api', createUploadRouter({ uploadDir: UPLOAD_DIR, safePath, getVerifiedConnection, getTransfers: () => transferRepository, getTransferCoordinator: () => transferCoordinator }));
 app.use('/api', createSoftwareRouter({ getVerifiedConnection }));
-app.post('/api/ai/chat', aiRateLimit, aiConcurrencyLimit, createAiStreamRouter());
+app.post('/api/ai/chat', aiRateLimit, aiConcurrencyLimit, createAiStreamRouter({ getContextService: () => aiContextService, getConversations: () => aiConversationRepository, getUsage: () => aiUsageRepository }));
 app.post('/api/ws-ticket', (req, res) => res.json({ success: true, ticket: issueWsTicket(req.user) }));
 
 // ==================== 2. SSH 连接测试 ====================
@@ -665,6 +677,9 @@ async function initializePersistence() {
     alertingRepository = createAlertingRepository(database);
     softwareTaskRepository = createSoftwareTaskRepository(database);
     transferRepository = createTransferRepository(database);
+    aiConversationRepository = createAiConversationRepository(database);
+    aiUsageRepository = createAiUsageRepository(database);
+    aiContextService = createAIContextService({ hosts: hostRepository, monitoring: monitoringRepository, alerts: alertingRepository, softwareTasks: softwareTaskRepository, transfers: transferRepository });
     resolveHostConnection = createHostConnectionResolver(hostRepository, credentialRepository);
     persistenceRouter.use(createAssetRouter({ hosts: hostRepository, credentials: credentialRepository, store: assetStore, mappings: migrationMappingRepository, settings: settingsRepository, writeAuditEntry, testConnection: testManagedConnection, issueConnectionTicket, resolveHostConnection, isHostActive: hostId => (activeTerminalHostSessions.get(String(hostId)) || 0) > 0, hasActiveSoftwareTask: hostId => softwareTaskRepository.hasActiveForHost(hostId), onDatabaseUnavailable: markDatabaseUnavailable, onMonitoringSettingsChanged: () => monitoringScheduler?.restart() }));
     persistenceRouter.use(createMonitoringRouter({ hosts: hostRepository, monitoring: monitoringRepository, collector: new MonitoringCollector(), resolveHostConnection, writeAuditEntry }));
@@ -678,6 +693,10 @@ async function initializePersistence() {
     transferCoordinator = new TransferCoordinator({ transfers: transferRepository, settings: settingsRepository, resolveHostConnection });
     await transferRepository.recoverInterrupted();
     persistenceRouter.use(createTransferRouter({ transfers: transferRepository, hosts: hostRepository, writeAuditEntry, getCoordinator: () => transferCoordinator }));
+    persistenceRouter.use(createAiContextRouter({ contextService: aiContextService, writeAuditEntry }));
+    persistenceRouter.use(createAiConversationRouter({ conversations: aiConversationRepository, writeAuditEntry }));
+    persistenceRouter.use(createAiProviderRouter({ registry: aiProviderRegistry, writeAuditEntry }));
+    persistenceRouter.use(createAiUsageRouter({ usage: aiUsageRepository }));
     databaseReady = true;
   } catch (error) {
     databaseError = error;

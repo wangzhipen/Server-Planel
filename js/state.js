@@ -49,6 +49,9 @@ const AppState = {
   aiMessages: [],
   aiImage: null,
   aiUpstreamReady: false,
+  aiConversationId: '',
+  aiConversations: [],
+  aiContextRequest: null,
 };
 
 function isConnectionTicketFresh(bufferMs = 30000) {

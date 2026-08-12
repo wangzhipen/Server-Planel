@@ -401,6 +401,57 @@ async function applySchema(database) {
     `);
     await tx.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [5, 'v1.6-transfer-center-schema', now()]);
   });
+  const aiApplied = await database.get('SELECT version FROM schema_migrations WHERE version = ?', [6]);
+  if (!aiApplied) await database.transaction(async tx => {
+    await tx.exec(`
+      CREATE TABLE ai_conversations (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        created_by_user_id TEXT NOT NULL,
+        created_by_username TEXT NOT NULL,
+        default_host_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (default_host_id) REFERENCES hosts(id) ON DELETE SET NULL
+      );
+      CREATE TABLE ai_messages (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+        content TEXT NOT NULL,
+        model TEXT,
+        provider_name TEXT,
+        host_id TEXT,
+        context_type TEXT,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (conversation_id) REFERENCES ai_conversations(id) ON DELETE CASCADE,
+        FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE SET NULL
+      );
+      CREATE TABLE ai_usage_records (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT,
+        message_id TEXT,
+        provider TEXT,
+        model TEXT,
+        prompt_tokens INTEGER,
+        completion_tokens INTEGER,
+        total_tokens INTEGER,
+        latency_ms INTEGER,
+        streaming INTEGER NOT NULL DEFAULT 0 CHECK (streaming IN (0, 1)),
+        vision INTEGER NOT NULL DEFAULT 0 CHECK (vision IN (0, 1)),
+        success INTEGER NOT NULL DEFAULT 0 CHECK (success IN (0, 1)),
+        error_code TEXT,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (conversation_id) REFERENCES ai_conversations(id) ON DELETE CASCADE,
+        FOREIGN KEY (message_id) REFERENCES ai_messages(id) ON DELETE SET NULL
+      );
+      CREATE INDEX idx_ai_conversations_user_updated ON ai_conversations(created_by_user_id, updated_at DESC);
+      CREATE INDEX idx_ai_messages_conversation_created ON ai_messages(conversation_id, created_at, id);
+      CREATE INDEX idx_ai_usage_created ON ai_usage_records(created_at);
+      CREATE INDEX idx_ai_usage_conversation ON ai_usage_records(conversation_id, created_at);
+    `);
+    await tx.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [6, 'v1.7-ai-operations-assistant-schema', now()]);
+  });
 }
 
 function backupLegacyFile(file) {

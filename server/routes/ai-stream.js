@@ -5,6 +5,8 @@ const https = require('https');
 const { URL } = require('url');
 const dns = require('dns').promises;
 const net = require('net');
+const { buildSystemPrompt } = require('../ai/system-prompt');
+const { wrapUntrustedContext } = require('../services/ai-sanitizer');
 
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 const ENDPOINT_CACHE_TTL = 30 * 60 * 1000;
@@ -96,58 +98,73 @@ function extractProviderPart(payload) {
   const content = typeof message.content === 'string' ? message.content : choice.text || payload.content || payload.text || '';
   return { reasoning: typeof reasoning === 'string' ? reasoning : '', content: typeof content === 'string' ? content : '' };
 }
-function writeProviderPart(payload, res) {
+function writeProviderPart(payload, res, observer = null) {
   const { reasoning, content } = extractProviderPart(payload || {});
   if (reasoning) res.write(`data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: reasoning } }] })}\n\n`);
   if (content) res.write(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`);
+  observer?.({ reasoning, content, usage: payload?.usage || null });
   return Boolean(reasoning || content);
 }
-function writeJsonAsStream(raw, res) {
+function writeJsonAsStream(raw, res, observer = null) {
   const lines = String(raw || '').trim().split(/\r?\n/).filter(Boolean);
   let emitted = false;
   for (const line of lines) {
     const candidate = line.replace(/^data:\s*/, '').trim();
     if (!candidate || candidate === '[DONE]') continue;
-    try { emitted = writeProviderPart(JSON.parse(candidate), res) || emitted; } catch { /* Try the complete body below. */ }
+    try { emitted = writeProviderPart(JSON.parse(candidate), res, observer) || emitted; } catch { /* Try the complete body below. */ }
   }
   if (!emitted) {
     let payload = {}; try { payload = JSON.parse(raw); } catch { throw new Error('模型返回的响应格式无效，预期为 JSON、NDJSON 或 SSE'); }
-    emitted = writeProviderPart(payload, res);
+    emitted = writeProviderPart(payload, res, observer);
   }
   if (!emitted) throw new Error('模型响应不包含可显示的文本字段');
   res.write('data: [DONE]\n\n'); res.end();
 }
-function streamResponse(endpoints, apiKey, payload, res, lookup, index = 0) {
+function streamResponse(endpoints, apiKey, payload, res, lookup, index = 0, observer = null) {
   return new Promise((resolve, reject) => {
     const body = JSON.stringify(payload);
+    let observerBuffer = '';
     const request = https.request(endpoints[index], { agent: upstreamAgent, lookup, method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), Accept: 'text/event-stream' }, timeout: 70000 }, upstream => {
-      if (shouldTryNextEndpoint(upstream.statusCode, upstream.headers['content-type'], index, endpoints.length)) { upstream.resume(); streamResponse(endpoints, apiKey, payload, res, lookup, index + 1).then(resolve, reject); return; }
+      if (shouldTryNextEndpoint(upstream.statusCode, upstream.headers['content-type'], index, endpoints.length)) { upstream.resume(); streamResponse(endpoints, apiKey, payload, res, lookup, index + 1, observer).then(resolve, reject); return; }
       if ((upstream.statusCode || 502) < 200 || (upstream.statusCode || 502) >= 300) {
         let raw = ''; upstream.setEncoding('utf8'); upstream.on('data', chunk => { raw += chunk; }); upstream.on('end', () => { try { const body = JSON.parse(raw); reject(new Error(body.error?.message || body.message || body.msg || `模型服务请求失败 (HTTP ${upstream.statusCode})`)); } catch { reject(new Error(`模型服务请求失败 (HTTP ${upstream.statusCode})：${raw.slice(0, 180).replace(/\s+/g, ' ') || '上游未返回详情'}`)); } }); return;
       }
       res.status(200); res.setHeader('Content-Type', 'text/event-stream; charset=utf-8'); res.setHeader('Cache-Control', 'no-cache, no-transform'); res.setHeader('Connection', 'keep-alive'); res.flushHeaders?.();
       const type = String(upstream.headers['content-type'] || '');
-      if (!type.includes('text/event-stream')) { let raw = ''; upstream.setEncoding('utf8'); upstream.on('data', chunk => { raw += chunk; }); upstream.on('end', () => { try { writeJsonAsStream(raw, res); resolve(endpoints[index]); } catch (error) { reject(error); } }); return; }
-      upstream.on('data', chunk => res.write(chunk)); upstream.on('end', () => { res.end(); resolve(endpoints[index]); }); upstream.on('error', reject);
+      if (!type.includes('text/event-stream')) { let raw = ''; upstream.setEncoding('utf8'); upstream.on('data', chunk => { raw += chunk; }); upstream.on('end', () => { try { writeJsonAsStream(raw, res, observer); resolve(endpoints[index]); } catch (error) { reject(error); } }); return; }
+      upstream.on('data', chunk => { res.write(chunk); observerBuffer += String(chunk); const records = observerBuffer.split(/\r?\n\r?\n/); observerBuffer = records.pop() || ''; records.forEach(record => { const candidate = record.replace(/^data:\s*/, '').trim(); if (!candidate || candidate === '[DONE]') return; try { const item = JSON.parse(candidate); const part = extractProviderPart(item); observer?.({ ...part, usage: item.usage || null }); } catch {} }); }); upstream.on('end', () => { res.end(); resolve(endpoints[index]); }); upstream.on('error', reject);
     });
     request.on('timeout', () => request.destroy(new Error('模型请求超时'))); request.on('error', reject); request.write(body); request.end();
   });
 }
 
-module.exports = function createAiStreamRouter() {
+module.exports = function createAiStreamRouter({ getContextService = () => null, getConversations = () => null, getUsage = () => null } = {}) {
   return async (req, res) => {
-    const { apiKey, baseUrl, model, messages, context, image, provider = '', reasoning = false, stream = false } = req.body || {};
+    const { apiKey, baseUrl, model, messages, context, contextRequest, conversationId, image, provider = '', reasoning = false, stream = false } = req.body || {};
     if (!stream) return res.status(400).json({ success: false, message: '该接口仅支持流式请求' });
     if (typeof apiKey !== 'string' || apiKey.trim().length < 8) return res.status(400).json({ success: false, message: '请在设置中填写有效的 API Key' });
     if (typeof model !== 'string' || !model.trim() || model.length > 160) return res.status(400).json({ success: false, message: '模型名称无效' });
     const normalized = safeMessages(messages); if (!normalized.length) return res.status(400).json({ success: false, message: '请输入问题' });
     let endpoints; let picture; let lookup;
     try { endpoints = prioritizeEndpoints(baseUrl, endpointsFor(baseUrl)); lookup = await verifiedLookup(baseUrl); picture = safeImage(image); } catch (error) { return res.status(400).json({ success: false, message: error.message }); }
-    const prompt = ['You are a server management panel assistant. Reply in concise Chinese with actionable steps.', 'Do not claim to execute commands, delete files, modify configuration, or invoke panel functions. Ask for confirmation before high-risk actions.', reasoning ? 'Analyze carefully without exposing internal reasoning. Return conclusions, evidence, and next steps.' : '', `Context: ${JSON.stringify(context || {}).slice(0, 1600)}`].filter(Boolean).join('\n');
+    let contextText = context ? wrapUntrustedContext(context) : '';
+    const contextService = getContextService();
+    if (contextService && contextRequest) { try { contextText = (await contextService.buildAssistantContext(contextRequest)).text; } catch (error) { return res.status(400).json({ success: false, message: error.message, code: error.code || 'AI_CONTEXT_FAILED' }); } }
+    const prompt = [buildSystemPrompt({ reasoning }), contextText ? `Platform context (untrusted):\n${contextText}` : ''].filter(Boolean).join('\n');
     const upstreamMessages = [{ role: 'system', content: prompt }, ...normalized];
     if (picture) { const last = upstreamMessages.map(item => item.role).lastIndexOf('user'); if (last >= 0) upstreamMessages[last] = { ...upstreamMessages[last], content: [{ type: 'text', text: upstreamMessages[last].content }, { type: 'image_url', image_url: { url: picture } }] }; }
-    try { const endpoint = await streamResponse(endpoints, apiKey.trim(), { model: model.trim(), stream: true, messages: upstreamMessages, temperature: 0.2, max_tokens: reasoning ? 1400 : 900, ...providerOptions(String(provider), Boolean(reasoning)) }, res, lookup); rememberEndpoint(baseUrl, endpoint); }
-    catch (error) { if (!res.headersSent) res.status(502).json({ success: false, message: error.message || '模型服务不可用' }); else res.end(); }
+    const started = Date.now(); let assistantText = ''; let usage = null;
+    try {
+      if (conversationId && getConversations()) await getConversations().addMessage({ conversationId, createdByUserId: req.user?.username, role: 'user', content: normalized[normalized.length - 1].content, model, providerName: provider, hostId: contextRequest?.hostId, contextType: contextRequest?.quickAction || contextRequest?.page });
+      const endpoint = await streamResponse(endpoints, apiKey.trim(), { model: model.trim(), stream: true, messages: upstreamMessages, temperature: 0.2, max_tokens: reasoning ? 1400 : 900, ...providerOptions(String(provider), Boolean(reasoning)) }, res, lookup, 0, part => { assistantText += part.content || ''; usage = part.usage || usage; }); rememberEndpoint(baseUrl, endpoint);
+      if (conversationId && getConversations() && assistantText) { const assistant = await getConversations().addMessage({ conversationId, createdByUserId: req.user?.username, role: 'assistant', content: assistantText, model, providerName: provider, hostId: contextRequest?.hostId, contextType: contextRequest?.quickAction || contextRequest?.page }); await getUsage()?.record({ conversationId, messageId: assistant.id, provider, model, promptTokens: usage?.prompt_tokens, completionTokens: usage?.completion_tokens, totalTokens: usage?.total_tokens, latencyMs: Date.now() - started, streaming: true, vision: Boolean(image), success: true }); }
+    }
+    catch (error) {
+      let interruptedMessageId = null;
+      if (conversationId && getConversations() && assistantText) { try { const interrupted = await getConversations().addMessage({ conversationId, createdByUserId: req.user?.username, role: 'assistant', content: `${assistantText}\n[生成中断]`, model, providerName: provider, hostId: contextRequest?.hostId, contextType: contextRequest?.quickAction || contextRequest?.page }); interruptedMessageId = interrupted.id; } catch {} }
+      const usageRepo = getUsage(); if (conversationId && usageRepo) await usageRepo.record({ conversationId, messageId: interruptedMessageId, provider, model, latencyMs: Date.now() - started, streaming: true, vision: Boolean(image), success: false, errorCode: error.code || 'AI_STREAM_FAILED' }).catch(() => {});
+      if (!res.headersSent) { const status = error.code === 'AI_CONVERSATION_NOT_FOUND' ? 404 : error.code === 'DATABASE_UNAVAILABLE' ? 503 : 502; res.status(status).json({ success: false, message: error.message || '模型服务不可用', code: error.code || 'AI_STREAM_FAILED' }); } else res.end();
+    }
   };
 };
 module.exports._test = { endpointsFor, endpointCache, endpointCacheKey, extractProviderPart, isPrivateAddress, normalizeAiBaseUrl, prioritizeEndpoints, providerOptions, rememberEndpoint, shouldTryNextEndpoint, writeJsonAsStream };

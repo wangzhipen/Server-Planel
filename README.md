@@ -4,7 +4,7 @@ V1.4B alert rules and Webhook notification behavior is documented in [`docs/v1.4
 
 V1.5 durable software deployment task behavior is documented in [`docs/v1.5-software-task-center.md`](docs/v1.5-software-task-center.md).
 
-V1.6 durable file transfer behavior is documented in [`docs/v1.6-transfer-center.md`](docs/v1.6-transfer-center.md).
+V1.6 durable file transfer behavior is documented in [`docs/v1.6-transfer-center.md`](docs/v1.6-transfer-center.md). V1.7 AI operations assistant behavior is documented in [`docs/v1.7-ai-operations-assistant.md`](docs/v1.7-ai-operations-assistant.md).
 
 原生 HTML/CSS/JavaScript 单页服务器管理面板，后端使用 Express、ssh2、WebSocket 和 multer。当前版本为 `3.0.2`，统一使用语义化 SVG 图标与生产运维交互，并包含管理员专用 JWT 鉴权、生产就绪检查、审计日志、限流、分片续传、受保护文件工作区、Linux/Windows 主机列表、多主机 WebShell、圆环/指数监控图表和 Linux 软件一键安装/删除。
 

@@ -408,6 +408,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 @keyframes slideIn { from { opacity: 0; transform: translateX(30px); } to { opacity: 1; transform: translateX(0); } }
 
 /* ==================== Responsive ==================== */
+/* V1.7 AI workbench context and conversation controls */
+.ai-context-bar { display:flex; align-items:center; gap:7px; padding:7px 12px; border-bottom:1px solid var(--border); color:var(--text-secondary); font-size:11px; background:var(--bg-input); }
+.ai-context-bar > span:nth-child(2) { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ai-context-bar .btn { min-height:26px; padding:3px 7px; font-size:11px; }
+.ai-workbench-tools { display:flex; align-items:center; gap:6px; padding:7px 12px; border-bottom:1px solid var(--border); }
+.ai-workbench-tools select { min-width:0; flex:1; height:30px; border:1px solid var(--border); border-radius:5px; background:var(--bg-input); color:var(--text); font:inherit; font-size:11px; }
+.ai-workbench-tools .btn { min-height:30px; padding:4px 7px; }
+.ai-usage-summary { color:var(--text-secondary); font-size:10px; white-space:nowrap; }
 @media (max-width: 640px) {
   body { padding: 12px; }
   .form-grid { grid-template-columns: 1fr; }
