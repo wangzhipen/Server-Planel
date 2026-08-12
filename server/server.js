@@ -348,20 +348,24 @@ app.post('/api/remote-desktop/launch', (req, res) => {
 });
 
 app.post('/api/server-stats', monitorRateLimit, monitorConcurrencyLimit, async (req, res) => {
-  const { host, port, username, password, privateKey, platform, monitorBackend = 'auto' } = req.body || {};
+  const { host, platform, monitorBackend = 'auto', connectionTicket } = req.body || {};
   if (!['auto', 'prometheus', 'ssh'].includes(String(monitorBackend))) return res.status(400).json({ success: false, message: '监控后端无效' });
   let prometheusConfig;
   try { prometheusConfig = readPrometheusConfig(process.env); }
   catch (error) { return res.status(503).json({ success: false, message: error.message }); }
+  let verified;
+  try { verified = getVerifiedConnection(req.user, connectionTicket, { host }, 'ssh'); }
+  catch (error) { return res.status(403).json({ success: false, message: error.message }); }
+  const targetHost = verified.host;
   if (monitorBackend !== 'ssh' && prometheusConfig.enabled) {
-    try { return res.json(await collectPrometheusStats(host, prometheusConfig, undefined, platform)); }
+    try { return res.json(await collectPrometheusStats(targetHost, prometheusConfig, undefined, platform)); }
     catch (error) {
       if (monitorBackend === 'prometheus' || !prometheusConfig.fallbackToSsh) return res.status(502).json({ success: false, message: `Prometheus 采集失败: ${error.message}` });
     }
   }
   if (monitorBackend === 'prometheus' && !prometheusConfig.enabled) return res.status(503).json({ success: false, message: 'Prometheus 监控未配置' });
   let normalized;
-  try { normalized = normalizeSshConfig({ host, port, username, password, privateKey }); }
+  try { normalized = normalizeSshConfig(verified); }
   catch (error) { return res.status(400).json({ success: false, message: error.message }); }
   const conn = new SSHClient();
   let finished = false;
@@ -411,12 +415,26 @@ wss.on('connection', (ws, request) => {
   const heartbeat = setInterval(() => {
     if (!alive) {
       console.log('[Terminal] 心跳超时，关闭连接');
+      cleanupSession('heartbeat timeout');
       ws.terminate();
       return;
     }
     alive = false;
     // 服务端不主动 ping，依赖客户端 ping
   }, 60000);
+  let cleanedUp = false;
+  const cleanupSession = (reason = 'closed') => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    clearInterval(heartbeat);
+    try { sshStream?.destroy?.(); sshStream?.close?.(); } catch (error) { console.warn('[Terminal] stream cleanup failed', error.message); }
+    try { sshConn?.end?.(); sshConn?.destroy?.(); } catch (error) { console.warn('[Terminal] SSH cleanup failed', error.message); }
+    const sessionKey = ws._sessionKey;
+    const active = Math.max(0, (activeTerminalSessions.get(sessionKey) || 1) - 1);
+    if (active) activeTerminalSessions.set(sessionKey, active); else activeTerminalSessions.delete(sessionKey);
+    sshStream = null; sshConn = null;
+    if (reason !== 'closed' && ws.readyState === 1) ws.close(1011, reason);
+  };
 
   ws.on('message', (data) => {
     alive = true;
@@ -440,7 +458,7 @@ wss.on('connection', (ws, request) => {
           config = getVerifiedConnection(sessionIdentity, connectionTicket, { host, username }, 'ssh');
         } catch (error) {
           if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'error', message: error.message }));
-          ws.close(1008, 'Invalid SSH configuration');
+          cleanupSession('Invalid SSH configuration');
           return;
         }
         const targetHost = config.host;
@@ -454,7 +472,7 @@ wss.on('connection', (ws, request) => {
           sshConn.shell({ term: 'xterm-256color', cols: 120, rows: 30 }, (err, stream) => {
             if (err) {
               if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'error', message: err.message }));
-              if (sshConn) sshConn.end();
+              cleanupSession('SSH shell failed');
               if (ws.readyState === 1) ws.close(1011, 'SSH shell failed');
               return;
             }
@@ -478,7 +496,7 @@ wss.on('connection', (ws, request) => {
                 ws.send(JSON.stringify({ type: 'closed', message: 'Shell 会话结束' }));
                 ws.close(1000, 'SSH shell closed');
               }
-              if (sshConn) sshConn.end();
+              cleanupSession('SSH shell closed');
             });
           });
         });
@@ -488,7 +506,7 @@ wss.on('connection', (ws, request) => {
           console.error('[Terminal] SSH 错误:', err.message);
           if (ws.readyState === 1) {
             ws.send(JSON.stringify({ type: 'error', message: `SSH: ${err.message}` }));
-            ws.close(1011, 'SSH connection failed');
+            cleanupSession('SSH connection failed');
           }
         });
 
@@ -521,16 +539,12 @@ wss.on('connection', (ws, request) => {
 
   ws.on('close', () => {
     console.log('[Terminal] 连接关闭');
-    clearInterval(heartbeat);
-    if (sshStream) sshStream.close();
-    if (sshConn) sshConn.end();
-    const active = Math.max(0, (activeTerminalSessions.get(ws._sessionKey) || 1) - 1);
-    if (active) activeTerminalSessions.set(ws._sessionKey, active); else activeTerminalSessions.delete(ws._sessionKey);
+    cleanupSession('closed');
   });
 
   ws.on('error', (err) => {
     console.error('[Terminal] WS 错误:', err.message);
-    clearInterval(heartbeat);
+    cleanupSession('WebSocket error');
   });
 });
 

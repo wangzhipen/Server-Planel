@@ -58,7 +58,8 @@ module.exports = function createFileRouter({ safePath, uploadDir }) {
     const file = resolveFile(req.body?.path);
     if (!file) return res.status(400).json({ success: false, message: '文件路径无效' });
     if (!fs.existsSync(file)) return res.status(404).json({ success: false, message: '文件不存在' });
-    fs.rmSync(file, { recursive: true, force: false });
+    if (fs.lstatSync(file).isDirectory()) return res.status(409).json({ success: false, message: '目录删除需要专用操作' });
+    fs.rmSync(file, { force: false });
     res.json({ success: true });
   });
 

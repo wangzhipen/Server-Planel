@@ -8,6 +8,7 @@ const AppState = {
   isAuthenticated: false,
   masterKey: null,
   isOnline: navigator.onLine,
+  networkState: 'offline',
   // 连接状态
   connected: false,
   sshConfig: { host: '', port: 22, desktopPort: 3389, username: '', platform: 'linux', environment: 'physical', monitorBackend: 'auto', password: '', privateKey: '' },

@@ -58,6 +58,10 @@ router.post('/login', loginRateLimit, async (req, res) => {
   }
 });
 
+router.get('/me', authMiddleware, (req, res) => {
+  res.json({ success: true, authenticated: true, username: req.user.username, role: req.user.role });
+});
+
 router.post('/change-password', authMiddleware, async (req, res) => {
   const { currentPassword = '', newPassword = '' } = req.body || {};
   if (newPassword.length < 12) return res.status(400).json({ success: false, message: '新密码至少需要 12 个字符' });

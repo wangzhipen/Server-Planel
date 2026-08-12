@@ -1,6 +1,11 @@
 /** 统一 HTTP 请求层：鉴权、超时、错误转换和网络重试。 */
 const http = {
-  async request(url, options = {}, timeout = 30000, retries = 2) {
+  async request(url, options = {}, timeout = 30000, retries) {
+    const method = String(options.method || 'GET').toUpperCase();
+    const retrySafe = options.retrySafe === true || ['GET', 'HEAD', 'OPTIONS'].includes(method);
+    const requestOptions = { ...options };
+    delete requestOptions.retrySafe;
+    const remainingRetries = retries === undefined ? (retrySafe ? 2 : 0) : Math.max(0, Number(retries) || 0);
     const headers = new Headers(options.headers || {});
     if (AppState.token) headers.set('Authorization', `Bearer ${AppState.token}`);
     const requestGeneration = AppState.authGeneration;
@@ -10,12 +15,14 @@ const http = {
     AppState.activeUploads?.set(requestId, controller);
     const timer = timeout > 0 ? setTimeout(() => controller.abort(), timeout) : null;
     try {
-      const response = await fetch(getApiUrl(url), { ...options, headers, signal: controller.signal });
+      const response = await fetch(getApiUrl(url), { ...requestOptions, headers, signal: controller.signal });
       if (wasAuthenticated && requestGeneration !== AppState.authGeneration) throw new Error('登录态已失效');
       if (response.status === 401) {
         clearAuthState();
         throw new Error('登录已失效，请重新登录');
       }
+      if (requestOptions.responseType === 'blob') return await response.blob();
+      if (requestOptions.responseType === 'text') return await response.text();
       const payload = await response.json().catch(() => ({}));
       if (response.status === 429) {
         const retryHeader = Number(response.headers.get('Retry-After'));
@@ -31,9 +38,9 @@ const http = {
       return payload;
     } catch (error) {
       if (wasAuthenticated && requestGeneration !== AppState.authGeneration) throw error;
-      if ((error.name === 'AbortError' || error instanceof TypeError) && retries > 0 && AppState.isOnline) {
+      if (retrySafe && (error.name === 'AbortError' || error instanceof TypeError) && remainingRetries > 0 && AppState.isOnline) {
         await new Promise(resolve => setTimeout(resolve, 1000));
-        return this.request(url, options, timeout, retries - 1);
+        return this.request(url, requestOptions, timeout, remainingRetries - 1);
       }
       throw error;
     } finally {
@@ -42,6 +49,8 @@ const http = {
     }
   },
   get(url) { return this.request(url); },
+  blob(url, options = {}, timeout = 0) { return this.request(url, { ...options, responseType: 'blob' }, timeout, 0); },
+  text(url, options = {}, timeout = 30000) { return this.request(url, { ...options, responseType: 'text' }, timeout); },
   post(url, body) { return this.request(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); },
   patch(url, body) { return this.request(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); },
   delete(url, body) { return this.request(url, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); },

@@ -1,3 +1,20 @@
+const UploadState = Object.freeze({ IDLE: 'idle', VALIDATING: 'validating', UPLOADING: 'uploading', MERGING: 'merging', SUCCESS: 'success', ERROR: 'error', CANCELLED: 'cancelled' });
+let currentUploadState = UploadState.IDLE;
+
+function setUploadState(state, options = {}) {
+  currentUploadState = state;
+  const btn = $('#btnUpload'); const progress = $('#uploadProgress');
+  const busy = [UploadState.VALIDATING, UploadState.UPLOADING, UploadState.MERGING].includes(state);
+  AppState.isUploading = busy;
+  if (btn) { btn.disabled = busy || AppState.files.length === 0 || !canUseSelectedUploadMode(); setIconButton(btn, busy ? 'clock' : 'upload', busy ? (options.label || '上传中...') : '开始上传'); }
+  if (progress && options.hideProgress) progress.style.display = 'none';
+}
+
+function finishUploadState(state, options = {}) {
+  setUploadState(state, options);
+  if (state !== UploadState.SUCCESS) updateUploadAvailability();
+}
+
 /**
  * 服务器文件上传
  */
@@ -70,8 +87,9 @@ async function startServerUpload() {
   }
   if (AppState.files.length === 0 || AppState.isUploading) return;
 
-  AppState.isUploading = true;
+  setUploadState(UploadState.VALIDATING, { label: '正在校验...' });
   const generation = AppState.authGeneration;
+  setUploadState(UploadState.UPLOADING, { label: '上传中...' });
   const btn = $('#btnUpload');
   btn.disabled = true;
   setIconButton(btn, 'clock', '上传中...');

@@ -14,6 +14,7 @@ const { safeUploadFileName, validateUploadContentType } = require('../upload-pol
 const MAX_FILE_BYTES = 5 * 1024 * 1024 * 1024;
 const MAX_REQUEST_BYTES = 10 * 1024 * 1024 * 1024;
 const MAX_CHUNKS = 2048;
+const cleanupSchedulers = new Map();
 function validateTargetDir(value) {
   const raw = String(value || '');
   if (raw.includes('\0') || raw.replace(/\\/g, '/').split('/').includes('..')) throw new Error('上传目录路径无效');
@@ -98,6 +99,8 @@ module.exports = function createUploadRouter({ uploadDir, safePath, getVerifiedC
     try { meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')); } catch { return res.status(400).json({ success: false, message: '上传任务元数据损坏' }); }
     if (meta.owner !== (req.user?.username || '')) return res.status(403).json({ success: false, message: '上传任务不属于当前用户' });
     if (index < 0 || index >= meta.totalChunks) return res.status(400).json({ success: false, message: '分片索引超出范围' });
+    const expectedSize = index === meta.totalChunks - 1 ? meta.totalSize - (meta.totalChunks - 1) * 5 * 1024 * 1024 : 5 * 1024 * 1024;
+    if (expectedSize <= 0 || req.file.size !== expectedSize) return res.status(400).json({ success: false, message: '分片大小不匹配上传任务' });
     const existingPart = path.join(dir, `${index}.part`);
     const currentTotal = fs.readdirSync(dir).filter(name => /^\d+\.part$/.test(name)).reduce((sum, name) => sum + (name === `${index}.part` ? 0 : fs.statSync(path.join(dir, name)).size), 0);
     if (currentTotal + req.file.size > meta.totalSize) return res.status(413).json({ success: false, message: '分片大小超过文件声明限制' });
@@ -132,8 +135,10 @@ module.exports = function createUploadRouter({ uploadDir, safePath, getVerifiedC
       if (index === parts.length) {
         return output.end(() => {
           if (total !== meta.totalSize || total > MAX_FILE_BYTES) return fail(new Error('文件大小校验失败'));
-          fs.rmSync(dir, { recursive: true, force: true });
           res.json({ success: true, path: path.relative(uploadDir, destination).replace(/\\/g, '/') });
+          fs.promises.rm(dir, { recursive: true, force: true }).catch(error => {
+            console.error('[UPLOAD_CLEANUP_FAILED]', JSON.stringify({ uploadId: id, error: error.message, code: error.code }));
+          });
         });
       }
       const part = parts[index++];
@@ -144,15 +149,32 @@ module.exports = function createUploadRouter({ uploadDir, safePath, getVerifiedC
     append();
   });
 
-  setInterval(() => {
+  const cleanupExpired = async () => {
     const cutoff = Date.now() - 24 * 60 * 60 * 1000;
     for (const root of [remoteTempRoot, tempRoot]) {
       if (!fs.existsSync(root)) continue;
       for (const name of fs.readdirSync(root)) {
         const entry = path.join(root, name);
-        try { if (fs.statSync(entry).mtimeMs < cutoff) fs.rmSync(entry, { recursive: true, force: true }); } catch { /* cleanup race */ }
+        try {
+          if (fs.statSync(entry).mtimeMs < cutoff) await fs.promises.rm(entry, { recursive: true, force: true });
+        } catch (error) {
+          if (error.code !== 'ENOENT') console.error('[UPLOAD_CLEANUP_FAILED]', JSON.stringify({ path: entry, error: error.message, code: error.code }));
+        }
       }
     }
-  }, 60 * 60 * 1000).unref();
+  };
+  let scheduler = cleanupSchedulers.get(tempRoot);
+  if (!scheduler) {
+    const cleanupTimer = setInterval(() => { cleanupExpired().catch(error => console.error('[UPLOAD_CLEANUP_FAILED]', error.message)); }, 60 * 60 * 1000);
+    cleanupTimer.unref();
+    scheduler = { cleanupTimer, refs: 0 };
+    cleanupSchedulers.set(tempRoot, scheduler);
+  }
+  scheduler.refs += 1;
+  router.stopCleanup = () => {
+    if (!scheduler || scheduler.stopped) return;
+    scheduler.refs -= 1;
+    if (scheduler.refs <= 0) { scheduler.stopped = true; clearInterval(scheduler.cleanupTimer); cleanupSchedulers.delete(tempRoot); }
+  };
   return router;
 };

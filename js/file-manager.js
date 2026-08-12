@@ -19,6 +19,15 @@ async function loadFileList(dir = '') {
   }
 }
 
+function createFileSelectionSet(values = []) {
+  const selected = new Set(values);
+  const normalize = value => String(value || '').includes('/') ? String(value) : [FileManagerState.directory, value].filter(Boolean).join('/');
+  const add = selected.add.bind(selected); const has = selected.has.bind(selected); const remove = selected.delete.bind(selected);
+  selected.add = value => add(normalize(value));
+  selected.has = value => has(normalize(value));
+  selected.delete = value => remove(normalize(value));
+  return selected;
+}
 const FileManagerState = { search: '', sort: 'modified-desc', selected: new Set(), directory: '', error: '' };
 
 function syncFileManagerDirectory(dir) {
@@ -47,9 +56,10 @@ function fileManagerVisibleFiles(files) {
 
 function filePathForDir(dir, file) { return [sanitizeDirPath(dir || ''), file.name].filter(Boolean).join('/'); }
 function filePath(file) { return filePathForDir(AppState.fileListDir, file); }
+function fileSelectionKey(file, dir = AppState.fileListDir) { return filePathForDir(dir, file); }
 
 function updateFileSelectionActions(files) {
-  const selected = files.filter(file => FileManagerState.selected.has(file.name));
+  const selected = files.filter(file => FileManagerState.selected.has(fileSelectionKey(file)));
   const actions = $('#fileSelectionActions');
   if (!actions) return;
   actions.hidden = selected.length === 0;
@@ -59,7 +69,7 @@ function updateFileSelectionActions(files) {
 function renderFileBrowser(files) {
   const el = $('#fileBrowser');
   if (!el) return;
-  FileManagerState.selected = new Set([...FileManagerState.selected].filter(name => files.some(file => file.name === name)));
+  FileManagerState.selected = createFileSelectionSet([...FileManagerState.selected].filter(key => files.some(file => fileSelectionKey(file) === key)));
   const visible = fileManagerVisibleFiles(files || []);
   if (!visible.length) {
     const hasSearch = Boolean(FileManagerState.search);
@@ -77,10 +87,11 @@ function renderFileBrowser(files) {
     const actions = file.isLink
       ? '<span class="file-action-unavailable">受保护</span>'
       : `${file.isDir ? '' : fileActionButton('download', file, 'download', '下载')}${fileActionButton('rename', file, 'edit', '重命名')}${fileActionButton('move', file, 'move', '移动')}${fileActionButton('delete', file, 'trash', '删除', true)}`;
-    return `<tr><td><input type="checkbox" data-file-select="${escapeHtml(file.name)}" ${FileManagerState.selected.has(file.name) ? 'checked' : ''} aria-label="选择 ${escapeHtml(file.name)}"></td><td class="file-name-cell">${uiIcon(iconName)} ${name}</td><td class="file-kind">${escapeHtml(getFileKind(file))}</td><td>${file.isDir ? '--' : formatSize(file.size)}</td><td>${escapeHtml(formatTime(file.modified))}</td><td class="file-permission">${escapeHtml(file.permissions || '--')}</td><td class="file-owner">${escapeHtml(file.owner || '--')}</td><td><div class="file-actions">${actions}</div></td></tr>`;
+    const selectionKey = fileSelectionKey(file);
+    return `<tr><td><input type="checkbox" data-file-select="${escapeHtml(selectionKey)}" ${FileManagerState.selected.has(selectionKey) ? 'checked' : ''} aria-label="选择 ${escapeHtml(file.name)}"></td><td class="file-name-cell">${uiIcon(iconName)} ${name}</td><td class="file-kind">${escapeHtml(getFileKind(file))}</td><td>${file.isDir ? '--' : formatSize(file.size)}</td><td>${escapeHtml(formatTime(file.modified))}</td><td class="file-permission">${escapeHtml(file.permissions || '--')}</td><td class="file-owner">${escapeHtml(file.owner || '--')}</td><td><div class="file-actions">${actions}</div></td></tr>`;
   }).join('');
   el.innerHTML = `<table class="file-table"><thead><tr><th><input type="checkbox" id="fileSelectAll" aria-label="选择当前列表"></th><th>名称</th><th>类型</th><th>大小</th><th>修改时间</th><th>权限</th><th>UID:GID</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table>`;
-  $('#fileSelectAll').addEventListener('change', event => { visible.forEach(file => event.target.checked ? FileManagerState.selected.add(file.name) : FileManagerState.selected.delete(file.name)); renderFileBrowser(files); });
+  $('#fileSelectAll').addEventListener('change', event => { visible.forEach(file => event.target.checked ? FileManagerState.selected.add(fileSelectionKey(file)) : FileManagerState.selected.delete(fileSelectionKey(file))); renderFileBrowser(files); });
   el.querySelectorAll('[data-file-select]').forEach(input => input.addEventListener('change', event => { event.target.checked ? FileManagerState.selected.add(event.target.dataset.fileSelect) : FileManagerState.selected.delete(event.target.dataset.fileSelect); updateFileSelectionActions(files); }));
   el.querySelectorAll('[data-action]').forEach(button => button.addEventListener('click', () => handleFileAction(button.dataset.action, files.find(file => file.name === button.dataset.name))));
   updateFileSelectionActions(files);
@@ -129,16 +140,15 @@ function initFileManager() {
   $('#btnRefreshFiles').addEventListener('click', () => loadFileList(AppState.fileListDir));
   $('#fileSearch').addEventListener('input', event => { FileManagerState.search = event.target.value; renderFileBrowser(AppState.fileList); });
   $('#fileSort').addEventListener('change', event => { FileManagerState.sort = event.target.value; renderFileBrowser(AppState.fileList); });
-  $('#btnDownloadSelected').addEventListener('click', () => AppState.fileList.filter(file => FileManagerState.selected.has(file.name) && !file.isDir).forEach(file => downloadFile(filePath(file), file.name)));
+  $('#btnDownloadSelected').addEventListener('click', () => AppState.fileList.filter(file => FileManagerState.selected.has(fileSelectionKey(file)) && !file.isDir).forEach(file => downloadFile(filePath(file), file.name)));
   $('#btnMoveSelected').addEventListener('click', () => { const selected = AppState.fileList.filter(file => FileManagerState.selected.has(file.name)); if (!selected.length) return; const sourceDir = AppState.fileListDir; showModal({ title: '批量移动文件', message: `输入 ${selected.length} 项的目标目录。`, type: 'input', inputValue: sourceDir, onConfirm: targetDir => { const safeTargetDir = sanitizeDirPath(targetDir); showModal({ title: '确认批量移动', message: `确认将 ${selected.length} 项移动到“${safeTargetDir || '上传根目录'}”？`, type: 'danger', onConfirm: () => runBatchFileOperation(selected, async (file, sourcePath) => http.patch('/api/files/move', { path: sourcePath, targetDir: safeTargetDir }), '已移动', sourceDir) }); } }); });
   $('#btnDeleteSelected').addEventListener('click', () => { const selected = AppState.fileList.filter(file => FileManagerState.selected.has(file.name)); if (!selected.length) return; const sourceDir = AppState.fileListDir; showModal({ title: '批量删除文件', message: `即将永久删除 ${selected.length} 项：${selected.slice(0, 3).map(file => file.name).join('、')}${selected.length > 3 ? ' 等' : ''}。此操作无法撤销。`, type: 'danger', onConfirm: () => runBatchFileOperation(selected, (file, sourcePath) => http.delete('/api/files', { path: sourcePath }), '已删除', sourceDir) }); });
 }
 
 async function downloadFile(path, filename) {
   try {
-    const response = await fetch(getApiUrl(`/api/files/download?path=${encodeURIComponent(path)}`), { headers: { Authorization: `Bearer ${AppState.token}` } });
-    if (!response.ok) throw new Error('下载失败');
-    const link = document.createElement('a'); link.href = URL.createObjectURL(await response.blob()); link.download = filename; link.click(); URL.revokeObjectURL(link.href);
+    const blob = await http.blob(`/api/files/download?path=${encodeURIComponent(path)}`);
+    const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = filename; link.click(); URL.revokeObjectURL(link.href);
   } catch (error) { showToast(error.message, 'error'); }
 }
 

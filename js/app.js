@@ -3,6 +3,8 @@
  */
 
 function switchTab(tabName) {
+  const publicTabs = new Set(['connect']);
+  if (!AppState.isAuthenticated && !publicTabs.has(tabName)) { $('#authOverlay')?.classList.add('active'); showToast('请先登录后继续操作', 'info'); return false; }
   $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tabName));
   $$('.panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + tabName));
   EventBus.emit('tab:changed', tabName);
@@ -11,6 +13,7 @@ function switchTab(tabName) {
   if (tabName === 'terminal') requestAnimationFrame(() => TerminalTabs.active()?.fitAddon?.fit());
   if (tabName === 'software') loadSoftwareCatalog();
   if (tabName === 'admin') loadAdminConsole?.();
+  return true;
 }
 
 function handleUploadClick() {

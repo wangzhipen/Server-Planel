@@ -62,10 +62,8 @@ function showPreviewModal(filename, type, dir = '') {
 
 async function loadPreviewContent(type, fileUrl, filename, body) {
   try {
-    const response = await fetch(fileUrl, { headers: { Authorization: `Bearer ${AppState.token}` } });
-    if (!response.ok) throw new Error('预览加载失败');
-    if (type === 'text') { body.innerHTML = `<pre class="preview-text">${escapeHtml((await response.text()).substring(0, 50000))}</pre>`; return; }
-    const objectUrl = URL.createObjectURL(await response.blob());
+    if (type === 'text') { body.innerHTML = `<pre class="preview-text">${escapeHtml((await http.text(fileUrl)).substring(0, 50000))}</pre>`; return; }
+    const objectUrl = URL.createObjectURL(await http.blob(fileUrl));
     body.dataset.objectUrl = objectUrl;
     if (type === 'image') body.innerHTML = `<img src="${objectUrl}" alt="${escapeHtml(filename)}" style="max-width:100%;max-height:70vh;border-radius:8px;">`;
     if (type === 'video') body.innerHTML = `<video controls autoplay style="max-width:100%;max-height:70vh;border-radius:8px;"><source src="${objectUrl}"></video>`;
