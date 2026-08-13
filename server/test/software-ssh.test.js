@@ -13,6 +13,11 @@ test('software SSH boundary accepts normal connection data without persisting it
   assert.equal(typeof config.hostVerifier, 'function');
 });
 
+test('SSH boundary accepts bracketed IPv6 and passes the address without URL brackets', () => {
+  const config = normalizeSshConfig({ host: '[2001:db8::10]', port: 22, username: 'root', password: 'secret' });
+  assert.equal(config.host, '2001:db8::10');
+});
+
 test('software SSH boundary rejects malformed hosts, ports and missing credentials', () => {
   assert.throws(() => normalizeSshConfig({ host: 'host; reboot', port: 22, username: 'root', password: 'x' }), /主机地址/);
   assert.throws(() => normalizeSshConfig({ host: 'server.local', port: 70000, username: 'root', password: 'x' }), /端口/);

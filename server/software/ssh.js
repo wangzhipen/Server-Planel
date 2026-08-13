@@ -22,7 +22,7 @@ function appendBoundedText(current, text, maxBytes) {
 }
 
 function normalizeSshConfig(input = {}) {
-  const host = String(input.host || '').trim();
+  const host = String(input.host || '').trim().replace(/^\[|\]$/g, '');
   const username = String(input.username || '').trim();
   const port = Number(input.port || 22);
   const password = typeof input.password === 'string' ? input.password : '';
