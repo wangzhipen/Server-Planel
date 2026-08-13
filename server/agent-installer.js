@@ -32,7 +32,7 @@ import json, os, platform, socket
 print(json.dumps({
     'agentId': os.environ['PANEL_AGENT_ID'],
     'registrationToken': os.environ['PANEL_AGENT_REGISTRATION_TOKEN'],
-    'version': '3.0.3',
+    'version': '3.0.4',
     'identity': {'hostname': socket.gethostname(), 'os': platform.system(), 'architecture': platform.machine()},
 }, separators=(',', ':')))
 PY
@@ -103,7 +103,7 @@ def metrics():
 
 config = env_file('/opt/server-panel-agent/agent.env')
 payload = {
-    'version': '3.0.3',
+    'version': '3.0.4',
     'identity': {'hostname': socket.gethostname(), 'os': platform.platform(), 'architecture': platform.machine()},
     'metrics': metrics(),
 }

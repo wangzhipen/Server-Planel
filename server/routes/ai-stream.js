@@ -52,19 +52,28 @@ function normalizeLookupAddress(entry) {
   if (!detectedFamily) return null;
   return { address: normalized, family: Number(family) || detectedFamily };
 }
+function createPinnedLookup(addresses) {
+  const verified = addresses.map(normalizeLookupAddress).filter(Boolean);
+  return (_hostname, options, callback) => {
+    if (options?.all) return callback(null, verified.map(entry => ({ ...entry })));
+    const family = Number(options?.family) || 0;
+    const selected = verified.find(entry => !family || entry.family === family) || verified[0];
+    if (!selected) return callback(Object.assign(new Error('模型服务域名未解析到有效 IP'), { code: 'AI_PROVIDER_DNS_FAILED' }));
+    return callback(null, selected.address, selected.family);
+  };
+}
 async function verifiedLookup(baseUrl) {
   const url = normalizeAiBaseUrl(baseUrl);
   const hostname = url.hostname.replace(/^\[|\]$/g, '');
   if (allowedPrivateHost(hostname)) return undefined;
-  if (net.isIP(hostname)) return (_hostname, _options, callback) => callback(null, hostname, net.isIP(hostname));
+  if (net.isIP(hostname)) return createPinnedLookup([{ address: hostname, family: net.isIP(hostname) }]);
   let resolved;
   try { resolved = await dns.lookup(hostname, { all: true, verbatim: true }); }
   catch (cause) { throw aiProviderError('AI_PROVIDER_DNS_FAILED', `无法解析模型服务域名：${hostname}`, cause); }
   const addresses = (Array.isArray(resolved) ? resolved : [resolved]).map(normalizeLookupAddress).filter(Boolean);
   if (!addresses.length) throw aiProviderError('AI_PROVIDER_DNS_FAILED', `模型服务域名未解析到有效 IP：${hostname}`);
   if (addresses.some(entry => isPrivateAddress(entry.address))) throw aiProviderError('AI_PROVIDER_SSRF_BLOCKED', '模型服务解析到内网或本机地址，已被安全策略阻止');
-  const address = addresses[0];
-  return (_hostname, _options, callback) => callback(null, address.address, address.family);
+  return createPinnedLookup(addresses);
 }
 function endpointsFor(baseUrl) {
   const url = normalizeAiBaseUrl(baseUrl);
@@ -72,7 +81,7 @@ function endpointsFor(baseUrl) {
   const normalized = url.toString().replace(/\/$/, '');
   const rootPath = url.pathname.replace(/\/$/, '');
   if (rootPath && rootPath !== '/') return [`${normalized}/chat/completions`];
-  return [`${normalized}/chat/completions`, `${normalized}/v1/chat/completions`];
+  return [`${normalized}/v1/chat/completions`, `${normalized}/chat/completions`];
 }
 function endpointCacheKey(baseUrl) { return normalizeAiBaseUrl(baseUrl).toString().replace(/\/$/, ''); }
 function prioritizeEndpoints(baseUrl, endpoints) {
@@ -194,4 +203,4 @@ module.exports = function createAiStreamRouter({ getContextService = () => null,
     }
   };
 };
-module.exports._test = { endpointsFor, endpointCache, endpointCacheKey, extractProviderPart, isPrivateAddress, normalizeAiBaseUrl, normalizeLookupAddress, prioritizeEndpoints, providerOptions, rememberEndpoint, shouldTryNextEndpoint, verifiedLookup, writeJsonAsStream };
+module.exports._test = { createPinnedLookup, endpointsFor, endpointCache, endpointCacheKey, extractProviderPart, isPrivateAddress, normalizeAiBaseUrl, normalizeLookupAddress, prioritizeEndpoints, providerOptions, rememberEndpoint, shouldTryNextEndpoint, verifiedLookup, writeJsonAsStream };

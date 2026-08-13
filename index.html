@@ -169,6 +169,10 @@
             </div>
             <div class="agent-status-grid">
               <span
+                ><small>Host ID</small
+                ><strong id="agentHostIdValue">--</strong></span
+              >
+              <span
                 ><small>Agent 状态</small
                 ><strong id="agentConnectionStatus">等待创建</strong></span
               >
@@ -192,6 +196,13 @@
                 ><small>监控数据</small
                 ><strong id="agentMetricsStatus">等待采样</strong></span
               >
+            </div>
+            <div class="agent-metric-grid" aria-label="Agent 实时指标">
+              <span><small>CPU</small><strong id="agentMetricCpu">等待采样</strong></span>
+              <span><small>内存</small><strong id="agentMetricMemory">等待采样</strong></span>
+              <span><small>磁盘</small><strong id="agentMetricDisk">等待采样</strong></span>
+              <span><small>网络</small><strong id="agentMetricNetwork">等待采样</strong></span>
+              <span><small>运行时间</small><strong id="agentMetricUptime">等待采样</strong></span>
             </div>
             <div
               class="agent-connection-info__token"
@@ -248,7 +259,7 @@
               ><span>解锁密码</span>
             </button>
           </div>
-          <p class="connection-note">
+          <p class="connection-note" id="connectionModeHint">
             Linux 主机测试验证 SSH；Windows 主机在远程桌面启用时验证
             RDP。VMware/云虚拟机使用客体 IP 或 DNS 连接，并可复用 Prometheus
             exporter 监控；远程 SFTP 与 WebShell 仅用于已验证 SSH 管理通道。

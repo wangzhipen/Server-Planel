@@ -22,6 +22,19 @@ test('Agent onboarding is a first-class outbound workflow rather than an SSH tes
   assert.doesNotMatch(connection, /Agent: \$\{data\.message\}/);
 });
 
+test('Agent onboarding keeps the server-issued command and exposes live registration state', () => {
+  const index = read('index.html');
+  const connection = read('js/connection.js');
+  const hosts = read('js/hosts.js');
+  assert.match(index, /id="agentHostIdValue"/);
+  assert.match(index, /id="agentMetricCpu"/);
+  assert.match(index, /id="connectionModeHint"/);
+  assert.match(connection, /registration\.installCommand/);
+  assert.doesNotMatch(connection, /const panelUrl = location\.origin/);
+  assert.match(connection, /AgentStatusPolling/);
+  assert.match(hosts, /agentRegistration/);
+});
+
 test('monitoring UI exposes alerts without notification channel controls', () => {
   const index = read('index.html');
   const alerts = read('js/alerts.js');

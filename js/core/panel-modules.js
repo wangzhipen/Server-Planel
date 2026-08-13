@@ -2,7 +2,7 @@
 (function (root) {
   const call = (name, ...args) => typeof root[name] === 'function' ? root[name](...args) : undefined;
   const adapters = {
-    connect: { mount: () => call('renderHostList') },
+    connect: { mount: () => { call('renderHostList'); const host = root.HostContext?.getCurrentHost?.(); if (host?.connectionMode === 'agent') root.AgentStatusPolling?.start?.(host.id); }, unmount: () => root.AgentStatusPolling?.stop?.() },
     upload: { mount: () => { call('updateUploadAvailability'); return typeof TransferCenter !== 'undefined' ? TransferCenter.load() : undefined; }, unmount: () => typeof TransferCenter !== 'undefined' ? TransferCenter.deactivate() : undefined },
     terminal: { mount: () => root.requestAnimationFrame?.(() => root.TerminalTabs?.active?.()?.fitAddon?.fit()) },
     software: { mount: () => { call('loadSoftwareCatalog'); call('activateSoftwareTaskPolling'); }, unmount: () => call('deactivateSoftwareTaskPolling') },

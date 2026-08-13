@@ -26,6 +26,7 @@ function clearAuthState() {
     softwareState.installing = false;
   }
   if (typeof stopMonitorPolling === 'function') stopMonitorPolling();
+  if (typeof AgentStatusPolling !== 'undefined') AgentStatusPolling.stop();
   if (typeof resetMonitorUserState === 'function') resetMonitorUserState();
   if (typeof resetSoftwareUserState === 'function') resetSoftwareUserState();
   if (typeof TransferCenter !== 'undefined') TransferCenter.reset();

@@ -18,7 +18,9 @@ function publicAgent(row, now = Date.now()) {
   if (!row) return null;
   const lastHeartbeat = row.last_heartbeat_at || null;
   const online = Boolean(lastHeartbeat) && now - Date.parse(lastHeartbeat) <= AGENT_OFFLINE_AFTER_MS;
-  return { agentId: row.agent_id, hostId: row.host_id, agentVersion: row.version || '', lastHeartbeat, connectionStatus: online ? 'online' : 'offline', identity: safeIdentity(row.identity_json) };
+  const agentRegistered = Boolean(row.registration_used_at);
+  const registrationPending = Boolean(row.registration_hash && !row.registration_used_at && Date.parse(row.registration_expires_at || '') > now);
+  return { agentId: row.agent_id, hostId: row.host_id, agentVersion: row.version || '', lastHeartbeat, connectionStatus: online ? 'online' : 'offline', identity: safeIdentity(row.identity_json), agentRegistered, registrationPending, registrationExpiresAt: registrationPending ? row.registration_expires_at : null };
 }
 
 function safeIdentity(raw) {

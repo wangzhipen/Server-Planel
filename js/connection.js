@@ -21,14 +21,51 @@ function getSSHConfig() {
 
 function currentConnectionMode() { return document.querySelector('[data-connection-mode].active')?.dataset.connectionMode || 'direct'; }
 
+const AgentStatusPolling = {
+  timer: null, hostId: '', generation: 0,
+  stop() { this.generation += 1; if (this.timer) clearTimeout(this.timer); this.timer = null; this.hostId = ''; },
+  start(hostId) {
+    const nextHostId = String(hostId || '');
+    if (!nextHostId) return this.stop();
+    if (this.hostId === nextHostId) return;
+    this.stop(); this.hostId = nextHostId; const generation = this.generation;
+    const poll = async () => {
+      if (generation !== this.generation || !AppState.isAuthenticated || currentConnectionMode() !== 'agent' || PanelRouter?.current?.()?.route !== 'connect') return;
+      if (document.hidden) { this.timer = setTimeout(poll, 15000); return; }
+      try {
+        const data = await http.get(`/api/hosts/${encodeURIComponent(this.hostId)}/agent/status`);
+        if (generation !== this.generation || this.hostId !== String(data.hostId || '')) return;
+        const current = HostStore.list().find(item => item.id === this.hostId) || {};
+        renderAgentStatus({ ...current, ...(data.agent || {}), latestMetrics: data.metrics || null, latestDisks: data.disks || [] });
+        if (data.agent?.connectionStatus === 'online') { AppState.connected = true; updateConnIndicator(true); }
+      } catch (error) { if (error?.status !== 401) console.warn('[AGENT_STATUS_POLL_FAILED]', error.message); }
+      if (generation === this.generation) this.timer = setTimeout(poll, 5000);
+    };
+    poll();
+  },
+};
+window.AgentStatusPolling = AgentStatusPolling;
+
+function clearAgentRegistrationSecret() {
+  const token = $('#agentRegistrationToken'); const command = $('#agentInstallCommandBox');
+  if (token) { token.hidden = true; const code = token.querySelector('code'); if (code) code.textContent = ''; }
+  if (command) command.hidden = true;
+  if ($('#agentInstallCommand')) $('#agentInstallCommand').textContent = '';
+}
+
 function updateConnectionMode(mode = currentConnectionMode()) {
   const connectionMode = mode === 'agent' ? 'agent' : 'direct';
+  clearAgentRegistrationSecret();
   AppState.connectionMode = connectionMode;
   document.querySelectorAll('[data-connection-mode]').forEach(button => button.classList.toggle('active', button.dataset.connectionMode === connectionMode));
   document.querySelectorAll('.direct-connection-field').forEach(field => field.toggleAttribute('hidden', connectionMode === 'agent'));
   $('#sshDesktopPortField')?.toggleAttribute('hidden', connectionMode === 'agent' || $('#sshPlatform')?.value !== 'windows');
   $('#agentConnectionInfo')?.toggleAttribute('hidden', connectionMode !== 'agent');
   $('#btnUnlockSSH')?.toggleAttribute('hidden', connectionMode === 'agent');
+  const hint = $('#connectionModeHint');
+  if (hint) hint.textContent = connectionMode === 'agent'
+    ? 'Agent 由目标服务器主动通过 HTTPS 连接面板，适用于异地、NAT、内网及无公网 IP 的服务器。保存主机后复制安装命令到目标 Linux 主机执行即可。'
+    : 'Linux 主机测试验证 SSH；Windows 主机在远程桌面启用时验证 RDP。VMware/云虚拟机使用客体 IP 或 DNS 连接；远程 SFTP 与 WebShell 仅用于已验证 SSH 管理通道。';
   const testLabel = $('#btnTestConn span:last-child');
   const saveLabel = $('#btnSaveConn span:last-child');
   if (testLabel) testLabel.textContent = connectionMode === 'agent' ? '检查 Agent 状态' : '测试连接';
@@ -37,31 +74,50 @@ function updateConnectionMode(mode = currentConnectionMode()) {
     $('#sshUser').value = 'agent'; $('#sshPass').value = ''; $('#sshPrivateKey').value = '';
     $('#agentConnectionStatus').textContent = 'Agent 将从目标主机主动连接面板';
     $('#agentConnectionDetail').textContent = '保存后生成一次性注册令牌；Agent 在线后，监控会自动写入当前主机。';
-  }
+  } else AgentStatusPolling.stop();
 }
 
 function renderAgentRegistration(registration) {
   if (!registration?.registrationToken) return;
   const box = $('#agentRegistrationToken'); if (!box) return;
   box.hidden = false; box.querySelector('code').textContent = registration.registrationToken;
+  $('#agentHostIdValue').textContent = registration.hostId || AppState.activeHostId || '--';
   $('#agentConnectionStatus').textContent = '等待 Agent 注册';
-  $('#agentIdValue').textContent = registration.agentId;
+  $('#agentIdValue').textContent = '尚未注册';
   $('#agentConnectionDetail').textContent = `注册令牌将在 ${new Date(registration.registrationExpiresAt).toLocaleString()} 失效，仅可使用一次。`;
-  const panelUrl = location.origin;
-  const command = `curl -fsSL ${panelUrl}/api/agents/install.sh | sudo bash -s -- --server ${panelUrl} --agent-id ${registration.agentId} --token ${registration.registrationToken}`;
-  $('#agentInstallCommand').textContent = command;
+  $('#agentInstallCommand').textContent = registration.installCommand || '';
   $('#agentInstallCommandBox').hidden = false;
   $('#btnIssueAgentToken').hidden = false;
+  AgentStatusPolling.start(registration.hostId || AppState.activeHostId);
 }
+
+function agentPercent(value) { const number = Number(value); return Number.isFinite(number) ? `${number.toFixed(1)}%` : '等待采样'; }
+function agentBytes(value) { const number = Number(value); if (!Number.isFinite(number)) return '等待采样'; if (number < 1024) return `${number.toFixed(0)} B/s`; if (number < 1024 ** 2) return `${(number / 1024).toFixed(1)} KB/s`; return `${(number / 1024 ** 2).toFixed(1)} MB/s`; }
+function agentUptime(value) { const seconds = Number(value); if (!Number.isFinite(seconds)) return '等待采样'; const days = Math.floor(seconds / 86400); const hours = Math.floor((seconds % 86400) / 3600); return days ? `${days}天 ${hours}小时` : `${hours}小时`; }
 
 function renderAgentStatus(host = {}) {
   const identity = host.agentIdentity || host.identity || {};
-  $('#agentIdValue').textContent = host.agentId || '--';
+  const registered = Boolean(host.agentRegistered || host.lastHeartbeat);
+  if (registered) clearAgentRegistrationSecret();
+  $('#agentHostIdValue').textContent = host.id || host.hostId || AppState.activeHostId || '--';
+  $('#agentIdValue').textContent = registered ? (host.agentId || '--') : '尚未注册';
   $('#agentVersion').textContent = host.agentVersion || '--';
   $('#agentLastHeartbeat').textContent = host.lastHeartbeat ? formatTime(host.lastHeartbeat) : '--';
   $('#agentIdentity').textContent = [identity.hostname, identity.ipAddress].filter(Boolean).join(' / ') || host.host || '--';
-  $('#agentMetricsStatus').textContent = host.lastHeartbeat ? '已接收实时数据' : '等待采样';
-  $('#agentConnectionStatus').textContent = host.connectionStatus === 'online' ? '在线' : host.agentId ? '待注册或离线' : '等待创建';
+  const metrics = host.latestMetrics || null; const disk = host.latestDisks?.[0] || null;
+  $('#agentMetricsStatus').textContent = metrics ? '正常' : '等待 Agent 首次上报';
+  $('#agentConnectionStatus').textContent = host.connectionStatus === 'online' ? '在线' : registered ? '离线' : host.id || host.hostId || host.agentId ? '等待注册' : '等待创建';
+  $('#agentMetricCpu').textContent = agentPercent(metrics?.cpuPercent);
+  $('#agentMetricMemory').textContent = agentPercent(metrics?.memoryPercent);
+  $('#agentMetricDisk').textContent = agentPercent(disk?.usagePercent);
+  $('#agentMetricNetwork').textContent = metrics ? `入 ${agentBytes(metrics.networkRxBytesPerSec)} / 出 ${agentBytes(metrics.networkTxBytesPerSec)}` : '等待采样';
+  $('#agentMetricUptime').textContent = agentUptime(metrics?.uptimeSeconds);
+  const tokenBox = $('#agentRegistrationToken'); const commandBox = $('#agentInstallCommandBox');
+  if (!registered && host.registrationPending && tokenBox?.hidden !== false) {
+    $('#agentConnectionDetail').textContent = '注册令牌已生成但不再显示。如果尚未完成 Agent 注册，请重新生成接入令牌。';
+    $('#btnIssueAgentToken').hidden = false; if (commandBox) commandBox.hidden = true;
+  }
+  if (host.id || host.hostId) AgentStatusPolling.start(host.id || host.hostId);
 }
 
 async function copyAgentRegistrationToken() {
@@ -100,6 +156,7 @@ async function saveSSHConfig() {
       if (cfg.connectionMode === 'agent') {
         const current = HostStore.list().find(item => item.id === saved.id) || saved;
         renderAgentStatus(current);
+        if (saved.agentRegistration) renderAgentRegistration(saved.agentRegistration);
         showToast('Agent 主机已保存，请在目标主机执行安装命令', 'success');
       } else showToast('主机已保存到主机列表', 'success');
     } catch (error) { showToast(error.message, 'error'); }
@@ -155,7 +212,7 @@ async function testConnection() {
       resultEl.className = 'conn-result success';
       resultEl.textContent = data.message || 'Agent 在线，监控正常';
       await HostStore.refreshServer(); renderAgentStatus(HostStore.list().find(item => item.id === existingAgent.id) || existingAgent);
-      AppState.activeHostId = existingAgent.id; AppState.connected = true; AppState.connectionTicket = ''; AppState.connectionTicketExpiresAt = 0;
+      AppState.activeHostId = existingAgent.id; AppState.connected = true; AppState.connectionTicket = ''; AppState.connectionTicketExpiresAt = 0; AgentStatusPolling.start(existingAgent.id);
       updateConnIndicator(true); EventBus.emit('connection:changed', true); renderHostList(); return;
     }
     const name = $('#sshHostName').value.trim() || `${cfg.username}@${cfg.host}`;

@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const createAiStreamRouter = require('../routes/ai-stream');
-const { endpointCache, endpointsFor, extractProviderPart, prioritizeEndpoints, providerOptions, rememberEndpoint, shouldTryNextEndpoint, writeJsonAsStream } = createAiStreamRouter._test;
+const { createPinnedLookup, endpointCache, endpointsFor, extractProviderPart, prioritizeEndpoints, providerOptions, rememberEndpoint, shouldTryNextEndpoint, writeJsonAsStream } = createAiStreamRouter._test;
 
 function responseCollector() {
   let output = '';
@@ -10,9 +10,9 @@ function responseCollector() {
 }
 
 test('AI endpoint candidates include /v1 for a provider root URL', () => {
-  assert.deepEqual(endpointsFor('https://api.example.com'), ['https://api.example.com/chat/completions', 'https://api.example.com/v1/chat/completions']);
+  assert.deepEqual(endpointsFor('https://api.example.com'), ['https://api.example.com/v1/chat/completions', 'https://api.example.com/chat/completions']);
   assert.deepEqual(endpointsFor('https://api.example.com/v1'), ['https://api.example.com/v1/chat/completions']);
-  assert.deepEqual(endpointsFor('https://api.yunzhiyuan.net'), ['https://api.yunzhiyuan.net/chat/completions', 'https://api.yunzhiyuan.net/v1/chat/completions']);
+  assert.deepEqual(endpointsFor('https://api.yunzhiyuan.net'), ['https://api.yunzhiyuan.net/v1/chat/completions', 'https://api.yunzhiyuan.net/chat/completions']);
 });
 
 test('AI endpoints reject credentials, query strings, fragments and private addresses', () => {
@@ -24,6 +24,14 @@ test('AI endpoints reject credentials, query strings, fragments and private addr
     'https://10.0.0.1/v1',
     'https://[::1]/v1',
   ]) assert.throws(() => endpointsFor(baseUrl));
+});
+
+test('AI verified lookup implements both single-address and all-address Node contracts', async () => {
+  const lookup = createPinnedLookup([{ address: '104.21.77.43', family: 4 }, { address: '2606:4700:3030::6815:4d2b', family: 6 }]);
+  const single = await new Promise((resolve, reject) => lookup('api.example.com', { family: 0 }, (error, address, family) => error ? reject(error) : resolve({ address, family })));
+  const all = await new Promise((resolve, reject) => lookup('api.example.com', { all: true }, (error, addresses) => error ? reject(error) : resolve(addresses)));
+  assert.deepEqual(single, { address: '104.21.77.43', family: 4 });
+  assert.deepEqual(all, [{ address: '104.21.77.43', family: 4 }, { address: '2606:4700:3030::6815:4d2b', family: 6 }]);
 });
 
 test('AI endpoint cache reuses the previously successful compatible route', () => {
