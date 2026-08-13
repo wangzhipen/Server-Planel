@@ -109,6 +109,7 @@ test('Agent runtime owns one metric heartbeat while the legacy timer stays disab
   assert.match(runtime, /def heartbeat_loop\(\)/);
   assert.match(installer, /disable --now server-panel-agent\.timer/);
   assert.match(installer, /PrivateTmp=false/);
+  assert.match(installer, /systemctl enable server-panel-agent\.service\s+systemctl restart server-panel-agent\.service/);
 });
 
 test('Agent monitoring keeps a realtime view backed by the latest heartbeat sample', () => {

@@ -171,7 +171,8 @@ WantedBy=timers.target
 UNIT
 systemctl daemon-reload
 systemctl disable --now server-panel-agent.timer 2>/dev/null || true
-systemctl enable --now server-panel-agent.service
+systemctl enable server-panel-agent.service
+systemctl restart server-panel-agent.service
 echo "Agent 已安装并完成首次心跳。"
 `;
 }
