@@ -130,3 +130,11 @@ test('Windows Hosts cannot be saved with the Linux-only Agent runtime', () => {
   assert.match(connection, /Agent runtime 仅支持 Linux/);
   assert.match(assets, /Windows Agent runtime is not available/);
 });
+
+test('Agent runtime download normalizes Windows line endings for Linux shebang execution', () => {
+  const agentsRoute = fs.readFileSync(path.join(__dirname, '..', 'routes', 'agents.js'), 'utf8');
+  assert.match(agentsRoute, /\.replace\(\/\\r\\n\/g, '\\n'\)/);
+  const runtime = fs.readFileSync(path.join(__dirname, '..', 'agent-runtime.py'), 'utf8').replace(/\r\n/g, '\n');
+  assert.equal(runtime.startsWith('#!/usr/bin/env python3\n'), true);
+  assert.equal(runtime.includes('\r\n'), false);
+});

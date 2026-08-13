@@ -28,7 +28,7 @@ function createAgentRouter({ agents, hosts, monitoring, writeAuditEntry = () => 
   router.get('/agents/runtime.py', (_req, res) => {
     res.type('text/x-python; charset=utf-8');
     res.set('Cache-Control', 'no-store');
-    res.send(fs.readFileSync(path.join(__dirname, '..', 'agent-runtime.py'), 'utf8'));
+    res.send(fs.readFileSync(path.join(__dirname, '..', 'agent-runtime.py'), 'utf8').replace(/\r\n/g, '\n'));
   });
   router.post('/agents/register', async (req, res) => {
     const agentId = String(req.body?.agentId || '').slice(0, 128);
