@@ -16,6 +16,8 @@ function getSSHConfig() {
     desktopPort: parseInt($('#sshDesktopPort')?.value, 10) || active.desktopPort || 3389,
     password: $('#sshPass').value,
     privateKey,
+    remoteUsername: $('#agentRemoteUser')?.value.trim() || '',
+    remotePassword: $('#agentRemotePassword')?.value || '',
   };
 }
 
@@ -42,7 +44,7 @@ const AgentStatusPolling = {
         if (generation !== this.generation || this.hostId !== String(data.hostId || '')) return;
         const current = HostStore.list().find(item => item.id === this.hostId) || {};
         renderAgentStatus({ ...current, ...(data.agent || {}), latestMetrics: data.metrics || null, latestDisks: data.disks || [] });
-        if (data.agent?.connectionStatus === 'online') { AppState.connected = true; updateConnIndicator(true); }
+        if (data.agent?.connectionStatus === 'online' && data.agent?.channelOnline) { AppState.connected = true; updateConnIndicator(true); }
       } catch (error) { if (error?.status !== 401) console.warn('[AGENT_STATUS_POLL_FAILED]', error.message); }
       if (generation === this.generation) this.timer = setTimeout(poll, 5000);
     };
@@ -60,6 +62,12 @@ function clearAgentRegistrationSecret() {
 
 function updateConnectionMode(mode = currentConnectionMode()) {
   const connectionMode = mode === 'agent' ? 'agent' : 'direct';
+  if (connectionMode === 'agent' && $('#sshPlatform')?.value === 'windows') {
+    AppState.connectionMode = 'direct';
+    document.querySelectorAll('[data-connection-mode]').forEach(button => button.classList.toggle('active', button.dataset.connectionMode === 'direct'));
+    showToast('当前 Agent runtime 仅支持 Linux；Windows 主机请使用直接连接并配置 OpenSSH/RDP', 'info');
+    return updateConnectionMode('direct');
+  }
   ConnectionTestState.cancel();
   const result = $('#connResult');
   if (result) { result.style.display = 'none'; result.className = 'conn-result'; result.textContent = ''; }
@@ -83,6 +91,8 @@ function updateConnectionMode(mode = currentConnectionMode()) {
     $('#sshUser').value = 'agent'; $('#sshPass').value = ''; $('#sshPrivateKey').value = '';
     $('#agentConnectionStatus').textContent = 'Agent 将从目标主机主动连接面板';
     $('#agentConnectionDetail').textContent = '保存后生成一次性注册令牌；Agent 在线后，监控会自动写入当前主机。';
+    const active = HostStore?.list?.().find(item => item.id === AppState.activeHostId);
+    if ($('#agentRemoteUser') && active?.remoteCredential?.username) $('#agentRemoteUser').value = active.remoteCredential.username;
   } else AgentStatusPolling.stop();
 }
 
@@ -125,7 +135,7 @@ function renderAgentStatus(host = {}) {
   $('#agentIdentity').textContent = [identity.hostname, identity.ipAddress].filter(Boolean).join(' / ') || host.host || '--';
   const metrics = host.latestMetrics || null; const disk = host.latestDisks?.[0] || null;
   $('#agentMetricsStatus').textContent = metrics ? '正常' : '等待 Agent 首次上报';
-  $('#agentConnectionStatus').textContent = host.connectionStatus === 'online' ? '在线' : registered ? '离线' : host.id || host.hostId || host.agentId ? '等待注册' : '等待创建';
+  $('#agentConnectionStatus').textContent = host.channelOnline ? '在线 · 运维通道就绪' : host.connectionStatus === 'online' ? '监控在线 · 运维通道待升级' : registered ? '离线' : host.id || host.hostId || host.agentId ? '等待注册' : '等待创建';
   $('#agentMetricCpu').textContent = agentPercent(metrics?.cpuPercent);
   $('#agentMetricMemory').textContent = agentPercent(metrics?.memoryPercent);
   $('#agentMetricDisk').textContent = agentPercent(disk?.usagePercent);

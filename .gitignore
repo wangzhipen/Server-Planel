@@ -10,4 +10,6 @@ server/data/
 /data/*.db-shm
 .env.production
 deploy/certs/
+__pycache__/
+*.pyc
 .ui-review-diff.txt

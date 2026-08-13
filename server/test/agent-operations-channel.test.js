@@ -1,0 +1,132 @@
+'use strict';
+
+/** Regression coverage for the authenticated Agent operations channel and UI entry point. */
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const net = require('net');
+const path = require('path');
+const test = require('node:test');
+const { EventEmitter } = require('events');
+const { createAgentChannelRegistry } = require('../services/agent-channel');
+const { createAgentTcpRelay } = require('../services/agent-tcp-relay');
+const { createAgentFileTransfer } = require('../services/agent-file-transfer');
+
+test('Agent TCP relay opens only an allowlisted loopback target after a client connects', async () => {
+  const channels = createAgentChannelRegistry();
+  const ws = new EventEmitter(); ws.readyState = 1; ws.sent = []; ws.send = value => ws.sent.push(JSON.parse(value)); ws.close = () => {};
+  channels.attach('agent-1', ws);
+  const relay = createAgentTcpRelay({ channels, ttlMs: 5000 });
+  const endpoint = await relay.open('agent-1', 3389);
+  assert.equal(ws.sent.some(message => message.type === 'tcp.open'), false);
+  const client = net.createConnection({ host: endpoint.host, port: endpoint.port });
+  await new Promise((resolve, reject) => { client.once('connect', resolve); client.once('error', reject); });
+  assert.deepEqual(ws.sent.find(message => message.type === 'tcp.open'), { type: 'tcp.open', sessionId: endpoint.sessionId, port: 3389 });
+  client.write('hello');
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(ws.sent.some(message => message.type === 'tcp.data' && Buffer.from(message.data, 'base64').toString() === 'hello'), true);
+  relay.route('agent-1', { type: 'tcp.data', sessionId: endpoint.sessionId, data: Buffer.from('world').toString('base64') });
+  const reply = await new Promise(resolve => client.once('data', chunk => resolve(chunk.toString())));
+  assert.equal(reply, 'world');
+  client.destroy(); endpoint.close();
+  await assert.rejects(relay.open('agent-1', 8080), /不受支持/);
+});
+
+test('Agent relay closes every listener when its channel disconnects', async () => {
+  const channels = createAgentChannelRegistry();
+  const ws = new EventEmitter(); ws.readyState = 1; ws.send = () => {}; ws.close = () => {};
+  channels.attach('agent-1', ws);
+  const relay = createAgentTcpRelay({ channels, ttlMs: 5000 });
+  const endpoint = await relay.open('agent-1', 3389);
+  relay.detach('agent-1');
+  await new Promise(resolve => setTimeout(resolve, 20));
+  await assert.rejects(new Promise((resolve, reject) => {
+    const client = net.createConnection({ host: endpoint.host, port: endpoint.port }, resolve);
+    client.once('error', reject);
+  }));
+});
+
+test('AI assistant launcher is circular, draggable, persisted, and viewport bounded', () => {
+  const root = path.join(__dirname, '..', '..');
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'css', 'styles.css'), 'utf8');
+  const client = fs.readFileSync(path.join(root, 'js', 'ai-assistant-v2.js'), 'utf8');
+  assert.match(html, /id="aiLauncher"[^>]*可拖动/);
+  assert.match(css, /\.ai-launcher \{[^}]*width: 52px;[^}]*height: 52px;[^}]*border-radius: 50%/);
+  assert.match(css, /touch-action: none/);
+  assert.match(client, /pointerdown/); assert.match(client, /pointermove/); assert.match(client, /pointercancel/);
+  assert.match(client, /Math\.hypot\(dx, dy\) < 6/);
+  assert.match(client, /panel_ai_launcher_position/);
+  assert.match(client, /window\.innerWidth - launcher\.offsetWidth/);
+  assert.match(client, /orientationchange/);
+});
+
+test('Agent file upload streams bounded chunks and waits for acknowledgements', async () => {
+  const channels = createAgentChannelRegistry();
+  const ws = new EventEmitter(); ws.readyState = 1; ws.close = () => {};
+  channels.attach('agent-1', ws);
+  const transfer = createAgentFileTransfer({ channels, timeoutMs: 1000, chunkSize: 32 });
+  const sent = [];
+  ws.send = raw => {
+    const message = JSON.parse(raw); sent.push(message);
+    queueMicrotask(() => {
+      if (message.type === 'file.open') transfer.route('agent-1', { type: 'file.opened', transferId: message.transferId });
+      if (message.type === 'file.data') transfer.route('agent-1', { type: 'file.ack', transferId: message.transferId, sequence: message.sequence });
+      if (message.type === 'file.close') transfer.route('agent-1', { type: 'file.completed', transferId: message.transferId, path: `/var/tmp/${message.transferId}.js` });
+    });
+  };
+  const result = await transfer.upload('agent-1', [{ path: __filename, originalname: '../agent test.js', size: fs.statSync(__filename).size }], '/var/tmp/panel');
+  assert.equal(result.length, 1); assert.match(result[0].savedName, /agent_test\.js$/);
+  const chunks = sent.filter(message => message.type === 'file.data');
+  assert.ok(chunks.length > 1); assert.ok(chunks.every(message => Buffer.from(message.data, 'base64').length <= 32));
+  assert.deepEqual(chunks.map(message => message.sequence), chunks.map((_message, index) => index));
+  assert.equal(sent.some(message => message.directory === '/var/tmp/panel'), true);
+  await assert.rejects(transfer.upload('agent-1', [{ path: __filename, originalname: 'x', size: 1 }], '/proc/panel'), /特殊目录/);
+});
+
+test('Agent upload client does not require a Direct SSH ticket', () => {
+  const root = path.join(__dirname, '..', '..');
+  const uploader = fs.readFileSync(path.join(root, 'js', 'uploader.js'), 'utf8');
+  const runtime = fs.readFileSync(path.join(root, 'server', 'agent-runtime.py'), 'utf8');
+  assert.match(uploader, /const agentMode = AppState\.sshConfig\?\.connectionMode === 'agent'/);
+  assert.match(uploader, /if \(!agentMode && AppState\.activeHostId\)/);
+  assert.match(uploader, /if \(AppState\.sshConfig\?\.connectionMode === 'agent'\) return Boolean/);
+  assert.match(runtime, /kind == 'file\.open'/); assert.match(runtime, /kind == 'file\.data'/); assert.match(runtime, /kind == 'file\.close'/);
+  assert.match(runtime, /os\.rename\(upload\['temporary'\], upload\['destination'\]\)/);
+  assert.doesNotMatch(runtime, /os\.remove|os\.unlink/);
+});
+
+test('Agent operations channel rejects disabled and non-Agent Hosts', () => {
+  const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  assert.match(server, /const host = await hostRepository\?\.get\(identity\.hostId\)/);
+  assert.match(server, /!host\.enabled \|\| host\.connectionMode !== 'agent'/);
+  assert.match(server, /AGENT_HOST_UNAVAILABLE/);
+});
+
+test('Agent runtime keeps metric heartbeat separate from the WSS event loop', () => {
+  const runtime = fs.readFileSync(path.join(__dirname, '..', 'agent-runtime.py'), 'utf8');
+  assert.match(runtime, /installer-managed agent\.py owns the authenticated metric heartbeat/);
+  assert.doesNotMatch(runtime, /heartbeat_loop\(/);
+});
+
+test('Agent monitoring keeps a realtime view backed by the latest heartbeat sample', () => {
+  const monitor = fs.readFileSync(path.join(__dirname, '..', '..', 'js', 'monitor.js'), 'utf8');
+  assert.match(monitor, /currentHost\?\.connectionMode === 'agent'/);
+  assert.match(monitor, /agent\/status/);
+  assert.match(monitor, /Agent 尚未上报监控样本/);
+});
+
+test('Agent installer emits current runtime metadata and closed shell cleanup', () => {
+  const { buildAgentInstallScript } = require('../agent-installer');
+  const script = buildAgentInstallScript();
+  assert.match(script, /'version': '3\.0\.6'/);
+  assert.match(script, /echo "Agent [^\n]+"/);
+  const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  assert.match(server, /session\._cleanupTerminalSession\?\.\(`Agent Shell/);
+});
+
+test('Windows Hosts cannot be saved with the Linux-only Agent runtime', () => {
+  const connection = fs.readFileSync(path.join(__dirname, '..', '..', 'js', 'connection.js'), 'utf8');
+  const assets = fs.readFileSync(path.join(__dirname, '..', 'routes', 'assets.js'), 'utf8');
+  assert.match(connection, /Agent runtime 仅支持 Linux/);
+  assert.match(assets, /Windows Agent runtime is not available/);
+});

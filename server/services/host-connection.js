@@ -8,7 +8,7 @@ function createHostConnectionResolver(hosts, credentials, env = process.env) {
     if (!host || !host.enabled) throw new Error('Host does not exist or is disabled');
     if (host.connectionMode === 'agent') {
       const error = new Error('Agent 接入暂不支持 WebShell、SFTP、软件任务或主机操作');
-      error.code = 'AGENT_DIRECT_OPERATION_UNSUPPORTED';
+      error.code = 'AGENT_CHANNEL_REQUIRED';
       error.status = 409;
       throw error;
     }

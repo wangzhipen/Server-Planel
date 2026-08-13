@@ -44,8 +44,9 @@ async function connectSession(session) {
   updateTerminalButtons();
   if (!AppState.isOnline || session.manual || !TerminalTabs.sessions.includes(session)) return;
   try {
-    if (session.cfg.hostId) session.cfg.connectionTicket = await HostStore.issueTicket(session.cfg.hostId, 'terminal');
-    else if (!isConnectionTicketFresh()) throw new Error('Connection ticket expired');
+    if (session.cfg.hostId) {
+      if (session.cfg.connectionMode !== 'agent') session.cfg.connectionTicket = await HostStore.issueTicket(session.cfg.hostId, 'terminal');
+    } else if (!isConnectionTicketFresh()) throw new Error('Connection ticket expired');
     const ticket = (await http.post('/api/ws-ticket', {})).ticket;
     if (!AppState.isAuthenticated || session.manual || !TerminalTabs.sessions.includes(session) || session.connectionGeneration !== generation) return;
     const socket = new WebSocket(getWsUrl(ticket));

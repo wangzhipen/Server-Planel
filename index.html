@@ -204,6 +204,17 @@
               <span><small>网络</small><strong id="agentMetricNetwork">等待采样</strong></span>
               <span><small>运行时间</small><strong id="agentMetricUptime">等待采样</strong></span>
             </div>
+            <div class="agent-remote-credential" aria-label="Agent 远程访问凭据">
+              <div class="form-field">
+                <label for="agentRemoteUser">远程桌面用户</label>
+                <input id="agentRemoteUser" autocomplete="username" placeholder="Administrator / VNC 用户" />
+              </div>
+              <div class="form-field">
+                <label for="agentRemotePassword">远程桌面密码</label>
+                <input type="password" id="agentRemotePassword" autocomplete="new-password" placeholder="留空则保持已保存密码" />
+              </div>
+              <p>凭据仅在面板服务端加密保存，用于短期远程桌面会话，不会发送给 Agent 或写入浏览器存储。</p>
+            </div>
             <div
               class="agent-connection-info__token"
               id="agentRegistrationToken"
@@ -1725,9 +1736,8 @@
     <!-- Toast 容器 -->
     <div class="toast-container" id="toastContainer"></div>
     <footer class="app-footer">版本 <span id="panelVersion"></span></footer>
-    <button class="ai-launcher" id="aiLauncher" title="打开 AI 助手">
+    <button class="ai-launcher" id="aiLauncher" title="打开 AI 助手；可拖动" aria-label="打开 AI 助手；可拖动">
       <span class="ai-launcher-icon" aria-hidden="true">AI</span
-      ><span>AI 助手</span>
     </button>
     <aside class="ai-assistant" id="aiAssistant" aria-label="AI 助手">
       <header class="ai-workbench-header">

@@ -50,7 +50,7 @@ import json, os, platform, socket
 print(json.dumps({
     'agentId': os.environ['PANEL_AGENT_ID'],
     'registrationToken': os.environ['PANEL_AGENT_REGISTRATION_TOKEN'],
-    'version': '3.0.4',
+    'version': '3.0.6',
     'identity': {'hostname': socket.gethostname(), 'os': platform.system(), 'architecture': platform.machine()},
 }, separators=(',', ':')))
 PY
@@ -122,7 +122,7 @@ def metrics():
 
 config = env_file('/opt/server-panel-agent/agent.env')
 payload = {
-    'version': '3.0.4',
+    'version': '3.0.6',
     'identity': {'hostname': socket.gethostname(), 'os': platform.platform(), 'architecture': platform.machine()},
     'metrics': metrics(),
 }
@@ -136,6 +136,9 @@ with urllib.request.urlopen(request, timeout=30, context=tls_context) as respons
     if response.status != 200: raise RuntimeError('heartbeat rejected')
 PY
 chmod 700 "$INSTALL_DIR/agent.py"
+curl --fail --silent --show-error --connect-timeout 15 --max-time 45 \
+  "\${CURL_TLS[@]}" "$SERVER/api/agents/runtime.py" -o "$INSTALL_DIR/agent-runtime.py"
+chmod 700 "$INSTALL_DIR/agent-runtime.py"
 cat > /etc/systemd/system/server-panel-agent.service <<'UNIT'
 [Unit]
 Description=Server Panel outbound monitoring agent
@@ -143,12 +146,14 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-Type=oneshot
-ExecStart=/opt/server-panel-agent/agent.py
+Type=simple
+ExecStart=/opt/server-panel-agent/agent-runtime.py
+Restart=always
+RestartSec=3
 User=root
 NoNewPrivileges=true
 PrivateTmp=true
-ProtectSystem=strict
+ProtectSystem=full
 ReadWritePaths=/opt/server-panel-agent
 UNIT
 cat > /etc/systemd/system/server-panel-agent.timer <<'UNIT'
@@ -165,8 +170,8 @@ Persistent=true
 WantedBy=timers.target
 UNIT
 systemctl daemon-reload
-systemctl enable --now server-panel-agent.timer
-systemctl start server-panel-agent.service
+systemctl disable --now server-panel-agent.timer 2>/dev/null || true
+systemctl enable --now server-panel-agent.service
 echo "Agent 已安装并完成首次心跳。"
 `;
 }

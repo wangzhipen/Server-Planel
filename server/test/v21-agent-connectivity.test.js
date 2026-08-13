@@ -67,7 +67,7 @@ test('Agent registration token is one-time and heartbeat stores normalized metri
     assert.equal((await monitoring.latest(created.body.host.id)).collectorType, 'agent');
     const status = await request(`/hosts/${created.body.host.id}/agent/status`);
     assert.equal(status.status, 200); assert.equal(status.body.agent.connectionStatus, 'online'); assert.equal(status.body.metrics.cpuPercent, 27); assert.equal(status.body.disks[0].usagePercent, 40);
-    const tested = await request(`/hosts/${created.body.host.id}/test`, { method: 'POST', body: '{}' }); assert.equal(tested.status, 200); assert.equal(tested.body.agentOnline, true); assert.equal(Object.hasOwn(tested.body, 'connectionTicket'), false);
+    const tested = await request(`/hosts/${created.body.host.id}/test`, { method: 'POST', body: '{}' }); assert.equal(tested.status, 503); assert.equal(tested.body.agentOnline, true); assert.equal(tested.body.channelOnline, false); assert.equal(Object.hasOwn(tested.body, 'connectionTicket'), false);
     const auditText = JSON.stringify(audits);
     assert.match(auditText, /agent\.register/);
     assert.match(auditText, /agent\.heartbeat/);

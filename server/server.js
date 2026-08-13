@@ -66,9 +66,12 @@ const { createAlertRouter } = require('./routes/alerts');
 const { createMonitoringRouter } = require('./routes/monitoring');
 const createHostOperationsRouter = require('./routes/host-operations');
 const { HostOperationsService } = require('./services/host-operations-service');
-const { isCredentialStorageAvailable } = require('./services/credential-crypto');
+const { isCredentialStorageAvailable, decryptCredentialSecret } = require('./services/credential-crypto');
 const createAssetRouter = require('./routes/assets');
 const createAgentRouter = require('./routes/agents');
+const { createAgentChannelRegistry } = require('./services/agent-channel');
+const { createAgentTcpRelay } = require('./services/agent-tcp-relay');
+const { createAgentFileTransfer } = require('./services/agent-file-transfer');
 const activeTerminalSessions = new Map();
 const activeTerminalHostSessions = new Map();
 const MAX_TERMINAL_SESSIONS_PER_USER = 5;
@@ -79,6 +82,14 @@ const batchConnectionConcurrencyLimit = createConcurrencyLimit(2);
 const aiRateLimit = createRateLimit(20);
 const aiConcurrencyLimit = createConcurrencyLimit(2);
 const agentRateLimit = createRateLimit(240);
+const agentChannels = createAgentChannelRegistry();
+const agentShellSessions = new Map();
+const agentTcpRelay = createAgentTcpRelay({
+  channels: agentChannels,
+  bindHost: process.env.AGENT_RELAY_BIND_HOST || '127.0.0.1',
+  advertiseHost: process.env.AGENT_RELAY_ADVERTISE_HOST || process.env.AGENT_RELAY_BIND_HOST || '127.0.0.1',
+});
+const agentFileTransfer = createAgentFileTransfer({ channels: agentChannels });
 
 const app = express();
 const PROJECT_ROOT = path.join(__dirname, '..');
@@ -214,7 +225,7 @@ function safePath(subDir) {
 }
 
 // ==================== 1. 健康检查 ====================
-const PANEL_VERSION = '3.0.4';
+const PANEL_VERSION = '3.0.6';
 
 app.get('/api/health', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -246,7 +257,7 @@ app.get('/api/ssh/sessions', persistenceMiddleware, async (req, res) => {
 });
 app.use('/api', persistenceMiddleware, persistenceRouter);
 app.use('/api', createFileRouter({ safePath, uploadDir: UPLOAD_DIR }));
-app.use('/api', createUploadRouter({ uploadDir: UPLOAD_DIR, safePath, getVerifiedConnection, getTransfers: () => transferRepository, getTransferCoordinator: () => transferCoordinator }));
+app.use('/api', createUploadRouter({ uploadDir: UPLOAD_DIR, safePath, getVerifiedConnection, getHost: hostId => hostRepository?.get(hostId), getAgent: hostId => agentRepository?.publicForHost(hostId), agentChannels, agentFileTransfer, getTransfers: () => transferRepository, getTransferCoordinator: () => transferCoordinator }));
 app.use('/api', createSoftwareRouter({ getVerifiedConnection }));
 app.post('/api/ai/chat', aiRateLimit, aiConcurrencyLimit, createAiStreamRouter({ getContextService: () => aiContextService, getConversations: () => aiConversationRepository, getUsage: () => aiUsageRepository }));
 app.post('/api/ws-ticket', (req, res) => res.json({ success: true, ticket: issueWsTicket(req.user) }));
@@ -457,10 +468,25 @@ app.get('/api/remote-desktop/config', (_req, res) => {
   } catch (error) { res.status(503).json({ success: false, message: error.message }); }
 });
 
-app.post('/api/remote-desktop/launch', (req, res) => {
+app.post('/api/remote-desktop/launch', async (req, res) => {
   try {
     const config = readRemoteDesktopConfig(process.env);
     const requestedProtocol = String(req.body?.protocol || config.protocol).toLowerCase();
+    const hostId = String(req.body?.hostId || '');
+    const savedHost = hostId ? await hostRepository?.get(hostId) : null;
+    if (savedHost?.connectionMode === 'agent') {
+      const agent = await agentRepository?.publicForHost(savedHost.id);
+      if (!agent || !agentChannels.online(agent.agentId)) throw new Error('Agent 运维通道离线');
+      const credential = await credentialRepository?.getInternal(savedHost.credentialId);
+      const password = decryptCredentialSecret(credential?.encryptedPassword, process.env);
+      if (!credential || !password) throw new Error('请先为 Agent 主机配置远程桌面用户名和密码');
+      const protocol = savedHost.os === 'windows' ? 'rdp' : 'vnc';
+      const targetPort = protocol === 'rdp' ? savedHost.rdpPort : 5900;
+      const relay = await agentTcpRelay.open(agent.agentId, targetPort);
+      const url = buildRemoteDesktopLaunch(config, { host: relay.host, username: credential.username, password, protocol, port: relay.port }, req.user);
+      writeAudit(req, 'POST /api/remote-desktop/launch', savedHost.id, 'success');
+      return res.json({ success: true, url, provider: config.provider, protocol, relayExpiresInMs: 120000 });
+    }
     const requiredCapability = requestedProtocol === 'rdp' ? 'rdp' : 'ssh';
     const requestedTarget = { hostId: req.body?.hostId, purpose: 'remote-desktop' };
     if (requiredCapability === 'rdp') requestedTarget.desktopPort = req.body?.desktopPort;
@@ -521,6 +547,70 @@ app.post('/api/server-stats', monitorRateLimit, monitorConcurrencyLimit, async (
 
 // ==================== 5. Web Shell (WebSocket + SSH) ====================
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+const agentWss = new WebSocketServer({ noServer: true, maxPayload: 128 * 1024 });
+
+agentWss.on('connection', async (ws, request) => {
+  const params = new URL(request.url, 'http://localhost').searchParams;
+  const agentId = String(params.get('agentId') || '');
+  const token = String(request.headers.authorization || '').replace(/^Agent\s+/i, '').trim();
+  try {
+    if (!agentRepository) throw new Error('Agent service is unavailable');
+    const identity = await agentRepository.authenticate(agentId, token);
+    const host = await hostRepository?.get(identity.hostId);
+    if (!host || !host.enabled || host.connectionMode !== 'agent') throw Object.assign(new Error('Agent Host is unavailable'), { code: 'AGENT_HOST_UNAVAILABLE' });
+    ws._agentId = agentId;
+    ws._agentHostId = identity.hostId;
+    agentChannels.attach(agentId, ws);
+    ws._agentAlive = true;
+    const channelHeartbeat = setInterval(() => {
+      if (!ws._agentAlive) return ws.terminate();
+      ws._agentAlive = false;
+      if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'agent.ping' }));
+    }, 30000);
+    channelHeartbeat.unref?.();
+    ws.send(JSON.stringify({ type: 'agent.connected', hostId: identity.hostId, agentId }));
+    ws.on('message', async data => {
+      let message;
+      try { message = JSON.parse(data.toString()); } catch { return; }
+      if (!message || typeof message !== 'object') return;
+      if (message.type === 'agent.pong') { ws._agentAlive = true; return; }
+      if (message.type === 'heartbeat') {
+        try {
+          const status = await agentRepository.heartbeat(agentId, { version: message.version, identity: message.identity });
+          if (message.metrics && monitoringRepository) await monitoringRepository.insertSample(identity.hostId, { ...message.metrics, collectorType: 'agent', collectedAt: new Date().toISOString() });
+          ws.send(JSON.stringify({ type: 'heartbeat.ack', lastHeartbeat: status.lastHeartbeat }));
+        } catch (error) { ws.send(JSON.stringify({ type: 'agent.error', message: error.message })); }
+        return;
+      }
+      // The panel owns browser sessions; Agent messages are routed by session ID.
+      const session = agentShellSessions.get(String(message.sessionId || ''));
+      if (session && session.readyState === 1 && session._agentId === agentId) {
+        const type = message.type === 'shell.output' ? 'output' : message.type === 'shell.opened' ? 'connected' : message.type === 'shell.closed' ? 'closed' : message.type === 'shell.error' ? 'error' : '';
+        if (type) {
+          session.send(JSON.stringify({ type, data: message.data || '', message: message.message || (type === 'connected' ? 'Agent WebShell 已连接' : '') }));
+          if (type === 'closed' || type === 'error') session._cleanupTerminalSession?.(`Agent Shell ${type}`);
+        }
+      }
+      agentTcpRelay.route(agentId, message);
+      agentFileTransfer.route(agentId, message);
+    });
+    const closeAgentSessions = () => {
+      clearInterval(channelHeartbeat);
+      if (agentChannels.get(agentId) !== ws) return;
+      agentFileTransfer.detach(agentId);
+      agentTcpRelay.detach(agentId);
+      agentChannels.detach(agentId, ws);
+      for (const [sessionId, browser] of agentShellSessions) {
+        if (browser._agentId !== agentId) continue;
+        agentShellSessions.delete(sessionId);
+        browser._agentSessionId = '';
+        if (browser.readyState === 1) browser.send(JSON.stringify({ type: 'closed', message: 'Agent 运维通道已断开' }));
+      }
+    };
+    ws.on('close', closeAgentSessions);
+    ws.on('error', closeAgentSessions);
+  } catch (error) { ws.close(1008, error.code || 'Agent unauthorized'); }
+});
 
 wss.on('connection', (ws, request) => {
   let sessionIdentity;
@@ -584,6 +674,11 @@ wss.on('connection', (ws, request) => {
       if (hostSessions) activeTerminalHostSessions.set(ws._hostId, hostSessions); else activeTerminalHostSessions.delete(ws._hostId);
       ws._hostId = '';
     }
+    if (ws._agentSessionId) {
+      agentChannels.send(ws._agentId, { type: 'shell.close', sessionId: ws._agentSessionId });
+      agentShellSessions.delete(ws._agentSessionId);
+      ws._agentSessionId = '';
+    }
     sshStream = null; sshConn = null;
     if (ws._sessionHistoryId) {
       const sessionId = ws._sessionHistoryId;
@@ -596,7 +691,7 @@ wss.on('connection', (ws, request) => {
   };
   ws._cleanupTerminalSession = cleanupSession;
 
-  ws.on('message', (data) => {
+  ws.on('message', async (data) => {
     alive = true;
 
     try {
@@ -617,6 +712,24 @@ wss.on('connection', (ws, request) => {
         try {
           if (!sshSessionRepository) throw new Error('WebShell session history is unavailable');
           if (!hostId) throw new Error('WebShell requires a saved Host');
+          const savedHost = await hostRepository?.get(String(hostId));
+          if (savedHost?.connectionMode === 'agent') {
+            const agent = await agentRepository?.publicForHost(savedHost.id);
+            if (!agent || !agentChannels.online(agent.agentId)) throw new Error('Agent 运维通道离线，请确认目标机 Agent 服务正在运行');
+            const sessionId = crypto.randomUUID();
+            ws._hostId = savedHost.id; ws._agentId = agent.agentId; ws._agentSessionId = sessionId;
+            activeTerminalHostSessions.set(savedHost.id, (activeTerminalHostSessions.get(savedHost.id) || 0) + 1);
+            agentShellSessions.set(sessionId, ws);
+            ws._sessionHistoryId = crypto.randomUUID();
+            ws._sessionConnectedAt = Date.now();
+            ws._sessionHistoryQueue = sshSessionRepository.create({ id: ws._sessionHistoryId, userId: sessionIdentity.username, panelUsername: sessionIdentity.username, username: 'agent', hostId: savedHost.id, hostSnapshot: { name: savedHost.name || '', address: savedHost.address, os: savedHost.os || 'linux', environment: savedHost.environment || '', monitorType: 'agent', sshPort: 0 } }).then(() => sshSessionRepository.markConnected(ws._sessionHistoryId)).then(() => true).catch(error => {
+              console.warn('[SSH_SESSION_HISTORY_CREATE_FAILED]', error.message);
+              return false;
+            });
+            writeAuditEntry(request.socket.remoteAddress, 'WS /terminal', savedHost.id, 'success', { module: 'terminal', action: 'agent.shell.open', hostId: savedHost.id, username: sessionIdentity.username });
+            if (!agentChannels.send(agent.agentId, { type: 'shell.open', sessionId, cols: 120, rows: 30 })) throw new Error('Agent 运维通道不可用');
+            return;
+          }
           config = getVerifiedConnection(sessionIdentity, connectionTicket, { hostId, purpose: 'terminal' }, 'ssh');
           if (config.hostId) { ws._hostId = config.hostId; activeTerminalHostSessions.set(config.hostId, (activeTerminalHostSessions.get(config.hostId) || 0) + 1); }
         } catch (error) {
@@ -690,13 +803,20 @@ wss.on('connection', (ws, request) => {
       }
 
       // 用户输入
-      if (msg.type === 'input' && sshStream) {
+      if (msg.type === 'input' && ws._agentSessionId) {
+        if (typeof msg.data !== 'string' || msg.data.length > 16384) return;
+        agentChannels.send(ws._agentId, { type: 'shell.input', sessionId: ws._agentSessionId, data: msg.data });
+      } else if (msg.type === 'input' && sshStream) {
         if (typeof msg.data !== 'string' || msg.data.length > 16384) return;
         sshStream.write(msg.data);
       }
 
       // 调整窗口大小
-      if (msg.type === 'resize' && sshStream) {
+      if (msg.type === 'resize' && ws._agentSessionId) {
+        const rows = Number(msg.rows); const cols = Number(msg.cols);
+        if (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < 5 || rows > 300 || cols < 20 || cols > 500) return;
+        agentChannels.send(ws._agentId, { type: 'shell.resize', sessionId: ws._agentSessionId, cols, rows });
+      } else if (msg.type === 'resize' && sshStream) {
         const rows = Number(msg.rows); const cols = Number(msg.cols);
         if (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < 5 || rows > 300 || cols < 20 || cols > 500) return;
         sshStream.setWindow(rows, cols, 0, 0);
@@ -731,7 +851,7 @@ const softwareInstallerWss = attachSoftwareInstaller({ consumeWsTicket, writeAud
 server.on('upgrade', (request, socket, head) => {
   let pathname;
   try { pathname = new URL(request.url, 'http://localhost').pathname; } catch { socket.destroy(); return; }
-  const target = pathname === '/ws/terminal' ? wss : pathname === '/ws/software-install' ? softwareInstallerWss : null;
+  const target = pathname === '/ws/terminal' ? wss : pathname === '/ws/agent' ? agentWss : pathname === '/ws/software-install' ? softwareInstallerWss : null;
   if (!target) { socket.destroy(); return; }
   target.handleUpgrade(request, socket, head, ws => target.emit('connection', ws, request));
 });
@@ -758,7 +878,7 @@ async function initializePersistence() {
     aiContextService = createAIContextService({ hosts: hostRepository, monitoring: monitoringRepository, alerts: alertingRepository, softwareTasks: softwareTaskRepository, transfers: transferRepository });
     resolveHostConnection = createHostConnectionResolver(hostRepository, credentialRepository);
     agentRouter = createAgentRouter({ agents: agentRepository, hosts: hostRepository, monitoring: monitoringRepository, writeAuditEntry });
-    persistenceRouter.use(createAssetRouter({ hosts: hostRepository, credentials: credentialRepository, agents: agentRepository, monitoring: monitoringRepository, panelPublicUrl: process.env.PANEL_PUBLIC_URL, agentTlsSpkiSha256: AGENT_TLS_SPKI_SHA256, store: assetStore, mappings: migrationMappingRepository, settings: settingsRepository, writeAuditEntry, testConnection: testManagedConnection, draftTestConnection: testSSHConnection, issueConnectionTicket, resolveHostConnection, isHostActive: hostId => (activeTerminalHostSessions.get(String(hostId)) || 0) > 0, hasActiveSoftwareTask: hostId => softwareTaskRepository.hasActiveForHost(hostId), onDatabaseUnavailable: markDatabaseUnavailable, onMonitoringSettingsChanged: () => monitoringScheduler?.restart() }));
+    persistenceRouter.use(createAssetRouter({ hosts: hostRepository, credentials: credentialRepository, agents: agentRepository, agentChannels, monitoring: monitoringRepository, panelPublicUrl: process.env.PANEL_PUBLIC_URL, agentTlsSpkiSha256: AGENT_TLS_SPKI_SHA256, store: assetStore, mappings: migrationMappingRepository, settings: settingsRepository, writeAuditEntry, testConnection: testManagedConnection, draftTestConnection: testSSHConnection, issueConnectionTicket, resolveHostConnection, isHostActive: hostId => (activeTerminalHostSessions.get(String(hostId)) || 0) > 0, hasActiveSoftwareTask: hostId => softwareTaskRepository.hasActiveForHost(hostId), onDatabaseUnavailable: markDatabaseUnavailable, onMonitoringSettingsChanged: () => monitoringScheduler?.restart() }));
     persistenceRouter.use(createMonitoringRouter({ hosts: hostRepository, monitoring: monitoringRepository, collector: new MonitoringCollector(), resolveHostConnection, writeAuditEntry }));
     persistenceRouter.use(createHostOperationsRouter({
       hosts: hostRepository,
@@ -833,6 +953,7 @@ async function shutdown(signal) {
     if (client._sessionHistoryQueue) terminalSessionWrites.push(client._sessionHistoryQueue);
   });
   softwareInstallerWss.clients.forEach(client => client.close());
+  agentWss.clients.forEach(client => client.close());
   if (terminalSessionWrites.length) {
     await Promise.race([
       Promise.allSettled(terminalSessionWrites),

@@ -2,6 +2,8 @@
 
 /** One-time Agent registration and authenticated heartbeat/metric ingestion API. */
 const express = require('express');
+const fs = require('fs');
+const path = require('path');
 const { buildAgentInstallScript } = require('../agent-installer');
 
 function agentToken(req) { return String(req.get('Authorization') || '').replace(/^Agent\s+/i, '').trim(); }
@@ -22,6 +24,11 @@ function createAgentRouter({ agents, hosts, monitoring, writeAuditEntry = () => 
     res.type('text/x-shellscript; charset=utf-8');
     res.set('Cache-Control', 'no-store');
     res.send(buildAgentInstallScript());
+  });
+  router.get('/agents/runtime.py', (_req, res) => {
+    res.type('text/x-python; charset=utf-8');
+    res.set('Cache-Control', 'no-store');
+    res.send(fs.readFileSync(path.join(__dirname, '..', 'agent-runtime.py'), 'utf8'));
   });
   router.post('/agents/register', async (req, res) => {
     const agentId = String(req.body?.agentId || '').slice(0, 128);

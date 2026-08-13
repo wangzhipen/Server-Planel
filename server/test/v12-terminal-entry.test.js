@@ -44,3 +44,8 @@ test('connectShell creates a Host-bound session without reading an undeclared se
   assert.equal(sessions[0].cfg.hostId, 'host-1');
   assert.equal(sessions[0].cfg.connectionTicket, '');
 });
+
+test('Agent Host WebShell opens without requesting a Direct connection ticket', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'js', 'terminal.js'), 'utf8');
+  assert.match(source, /if \(session\.cfg\.hostId\) \{[\s\S]*connectionMode !== 'agent'[\s\S]*issueTicket\(session\.cfg\.hostId, 'terminal'\)[\s\S]*\} else if \(!isConnectionTicketFresh\(\)\)/);
+});

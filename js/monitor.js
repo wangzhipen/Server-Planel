@@ -457,11 +457,18 @@ async function loadMonitor() {
   if (monitorLoading || !AppState.isAuthenticated) return;
   const currentHost = HostStore.list().find(host => host.id === monitorHostId());
   if (currentHost?.connectionMode === 'agent') {
-    if (MonitorState.range === 'realtime') {
-      MonitorState.range = '1h';
-      $$('.monitor-range').forEach(button => button.classList.toggle('active', button.dataset.monitorRange === MonitorState.range));
-    }
-    await loadMonitorHistory();
+    if (MonitorState.range !== 'realtime') { await loadMonitorHistory(); return; }
+    const generation = MonitorState.generation;
+    monitorLoading = true; renderMonitorLoading(); $('#monitorStatus').textContent = '正在读取 Agent 最新心跳…';
+    try {
+      const status = await http.get(`/api/hosts/${encodeURIComponent(currentHost.id)}/agent/status`);
+      if (generation !== MonitorState.generation || !AppState.isAuthenticated) return;
+      if (!status?.metrics) { setMonitorHistoryState('Agent 尚未上报监控样本，请确认 Agent 服务已运行。'); $('#monitorStatus').textContent = '等待 Agent 首次心跳'; return; }
+      renderMonitorCards(status.metrics); const sample = appendMonitorSample(status.metrics); renderMonitorSummary({}); setMonitorHistoryState(''); $('#monitorAnalysis').hidden = true;
+      EventBus.emit('monitor:updated', { data: status.metrics, sample, source: { host: currentHost.host, hostId: currentHost.id, collectorType: 'agent' } });
+      $('#monitorStatus').textContent = `Agent 已更新 ${new Date(status.metrics.sampledAt || status.metrics.collectedAt || Date.now()).toLocaleTimeString()} · ${Math.round(APP_CONFIG.monitor.refreshInterval / 1000)} 秒后刷新`;
+    } catch (error) { $('#monitorStatus').textContent = 'Agent 监控更新失败'; showToast(error.message, 'error'); }
+    finally { monitorLoading = false; }
     return;
   }
   if (MonitorState.range !== 'realtime') { await loadMonitorHistory(); return; }

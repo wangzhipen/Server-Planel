@@ -189,19 +189,20 @@ async function startServerUpload() {
 }
 
 async function startRemoteUpload() {
-  if (String(AppState.sshConfig?.platform || 'linux').toLowerCase() === 'windows') {
+  const agentMode = AppState.sshConfig?.connectionMode === 'agent';
+  if (!agentMode && String(AppState.sshConfig?.platform || 'linux').toLowerCase() === 'windows') {
     showToast('Windows 连接当前只验证 RDP。使用远程 SFTP 前，请为该主机单独启用并验证 OpenSSH 管理通道。', 'error');
     return;
   }
-  if (!isCurrentSSHConnectionVerified()) {
+  if (!agentMode && !isCurrentSSHConnectionVerified()) {
     showToast('请先测试当前 SSH 主机连接', 'error');
     return;
   }
-  if (!isConnectionTicketFresh()) {
+  if (!agentMode && !isConnectionTicketFresh()) {
     if (!AppState.activeHostId) return showToast('SSH 连接票据已失效，请重新测试主机连接', 'error');
     try { await ensureSavedHostConnection(AppState.activeHostId); } catch (error) { return showToast(error.message, 'error'); }
   }
-  if (AppState.activeHostId) {
+  if (!agentMode && AppState.activeHostId) {
     try { AppState.connectionTicket = await HostStore.issueTicket(AppState.activeHostId, 'upload'); } catch (error) { return showToast(error.message, 'error'); }
   }
   const targetDir = $('#uploadDir').value.trim().replace(/\\/g, '/').replace(/\/{2,}/g, '/');
@@ -290,6 +291,7 @@ async function uploadLargeFile(file, targetDir, fileIndex, fileCount, generation
 function canUseSelectedUploadMode() {
   if (!AppState.connected) return false;
   if (AppState.uploadMode !== 'remote') return true;
+  if (AppState.sshConfig?.connectionMode === 'agent') return Boolean(AppState.activeHostId && AppState.connected);
   return String(AppState.sshConfig?.platform || 'linux').toLowerCase() !== 'windows' && isConnectionTicketFresh();
 }
 

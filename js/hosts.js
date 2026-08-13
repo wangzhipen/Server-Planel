@@ -68,7 +68,7 @@ const HostStore = {
   },
   writeRaw(hosts) { localStorage.setItem(hostStorageKey(), JSON.stringify(hosts)); },
   list() {
-    const source = Array.isArray(this.serverHosts) ? this.serverHosts.map(item => ({ ...item, host: item.address, port: item.sshPort, desktopPort: item.rdpPort, username: item.credential?.username || (item.connectionMode === 'agent' ? 'agent' : ''), platform: item.os, monitorBackend: item.monitorType, connectionMode: item.connectionMode || 'direct', agentId: item.agentId, agentVersion: item.agentVersion, agentIdentity: item.identity || {}, agentRegistered: item.agentRegistered, registrationPending: item.registrationPending, registrationExpiresAt: item.registrationExpiresAt, lastHeartbeat: item.lastHeartbeat, connectionStatus: item.connectionStatus, lastConnectedAt: this.connectedAt.get(item.id) || '' })) : (AppState.isAuthenticated ? [] : this.readRaw());
+    const source = Array.isArray(this.serverHosts) ? this.serverHosts.map(item => ({ ...item, host: item.address, port: item.sshPort, desktopPort: item.rdpPort, username: item.credential?.username || (item.connectionMode === 'agent' ? 'agent' : ''), platform: item.os, monitorBackend: item.monitorType, connectionMode: item.connectionMode || 'direct', agentId: item.agentId, agentVersion: item.agentVersion, agentIdentity: item.identity || {}, agentRegistered: item.agentRegistered, registrationPending: item.registrationPending, registrationExpiresAt: item.registrationExpiresAt, lastHeartbeat: item.lastHeartbeat, connectionStatus: item.connectionStatus, channelOnline: Boolean(item.channelOnline), lastConnectedAt: this.connectedAt.get(item.id) || '' })) : (AppState.isAuthenticated ? [] : this.readRaw());
     return HostModel.sortHosts(source).map(item => {
       const { password, encryptedPassword, encryptedPrivateKey, privateKey, ...safe } = item;
       return { ...safe, password: '' };
@@ -78,7 +78,7 @@ const HostStore = {
     const host = HostModel.normalizeHost(input);
     if (Array.isArray(this.serverHosts)) {
       const existing = HostModel.findEditableHost(this.list(), host.id, host);
-      const hostPayload = { name: host.name, address: host.host, sshPort: host.port, rdpPort: host.desktopPort || 3389, os: host.platform || 'linux', environment: host.environment || 'physical', monitorType: host.monitorBackend || 'auto', connectionMode: host.connectionMode || 'direct' };
+      const hostPayload = { name: host.name, address: host.host, sshPort: host.port, rdpPort: host.desktopPort || 3389, os: host.platform || 'linux', environment: host.environment || 'physical', monitorType: host.monitorBackend || 'auto', connectionMode: host.connectionMode || 'direct', ...(host.connectionMode === 'agent' && host.remoteUsername ? { remoteCredential: { username: host.remoteUsername, ...(host.remotePassword ? { password: host.remotePassword } : {}) } } : {}) };
       let createdHostId = '';
       let agentRegistration = null;
       if (existing) {
@@ -108,7 +108,7 @@ const HostStore = {
   },
   async config(id) {
     const serverHost = this.serverHosts?.find(item => item.id === id);
-    if (serverHost) return { id: serverHost.id, name: serverHost.name, host: serverHost.address, port: serverHost.sshPort, desktopPort: serverHost.rdpPort, username: serverHost.credential?.username || (serverHost.connectionMode === 'agent' ? 'agent' : ''), platform: serverHost.os, environment: serverHost.environment, monitorBackend: serverHost.monitorType, connectionMode: serverHost.connectionMode || 'direct', agentId: serverHost.agentId, agentVersion: serverHost.agentVersion, agentIdentity: serverHost.identity || {}, agentRegistered: serverHost.agentRegistered, registrationPending: serverHost.registrationPending, registrationExpiresAt: serverHost.registrationExpiresAt, lastHeartbeat: serverHost.lastHeartbeat, connectionStatus: serverHost.connectionStatus, hostId: serverHost.id, password: '', privateKey: '' };
+    if (serverHost) return { id: serverHost.id, name: serverHost.name, host: serverHost.address, port: serverHost.sshPort, desktopPort: serverHost.rdpPort, username: serverHost.credential?.username || (serverHost.connectionMode === 'agent' ? 'agent' : ''), platform: serverHost.os, environment: serverHost.environment, monitorBackend: serverHost.monitorType, connectionMode: serverHost.connectionMode || 'direct', remoteCredential: serverHost.remoteCredential || null, agentId: serverHost.agentId, agentVersion: serverHost.agentVersion, agentIdentity: serverHost.identity || {}, agentRegistered: serverHost.agentRegistered, registrationPending: serverHost.registrationPending, registrationExpiresAt: serverHost.registrationExpiresAt, lastHeartbeat: serverHost.lastHeartbeat, connectionStatus: serverHost.connectionStatus, channelOnline: Boolean(serverHost.channelOnline), hostId: serverHost.id, password: '', privateKey: '' };
     const stored = this.readRaw().find(item => item.id === id);
     if (!stored) throw new Error('主机不存在或已移除');
     const password = await decryptField(stored.encryptedPassword || '');
@@ -146,7 +146,11 @@ function renderHostList() {
     const icon = row.querySelector('.host-list-icon'); if (icon) icon.innerHTML = uiIcon('bolt');
     const status = row.querySelector('[data-host-status]');
     if (status) { status.className = `host-status ${host.connectionStatus === 'online' ? 'success' : 'error'}`; status.textContent = host.connectionStatus === 'online' ? `Agent 在线 · ${host.lastHeartbeat ? formatTime(host.lastHeartbeat) : '刚刚'}` : 'Agent 待注册或离线'; }
-    ['[data-host-shell]', '[data-host-desktop]'].forEach(selector => { const button = row.querySelector(selector); if (button) { button.disabled = true; button.title = 'Agent 接入暂不支持此直接连接功能'; } });
+    const shellButton = row.querySelector('[data-host-shell]');
+    if (shellButton) { shellButton.disabled = !host.channelOnline; shellButton.title = host.channelOnline ? '通过 Agent 运维通道打开 WebShell' : 'Agent 运维通道离线，请重新执行安装命令升级 Agent'; }
+    const desktopButton = row.querySelector('[data-host-desktop]');
+    const desktopReady = host.channelOnline && host.remoteCredential?.hasPassword;
+    if (desktopButton) { desktopButton.disabled = !desktopReady; desktopButton.title = desktopReady ? '通过 Agent 安全中继打开远程桌面' : host.channelOnline ? '请载入主机并配置远程桌面用户名和密码' : 'Agent 运维通道离线'; }
   });
   if (legacyAvailable) {
     const notice = document.createElement('div');
@@ -172,7 +176,7 @@ async function loadSavedHost(id) {
   try {
     const cfg = await HostStore.config(id);
     HostContext?.setCurrentHost(id, 'load');
-    $('#sshHost').value = cfg.host; $('#sshPort').value = cfg.port; $('#sshDesktopPort').value = cfg.desktopPort || 3389; $('#sshUser').value = cfg.username; $('#sshPlatform').value = cfg.platform || 'linux'; $('#sshEnvironment').value = cfg.environment || 'physical'; $('#sshMonitorBackend').value = cfg.monitorBackend || 'auto'; $('#sshPass').value = cfg.password; $('#sshPrivateKey').value = cfg.privateKey || ''; $('#sshHostName').value = cfg.name || ''; updateConnectionMode(cfg.connectionMode || 'direct'); updatePlatformFields(); if (cfg.connectionMode === 'agent') window.renderAgentStatus?.(cfg);
+    $('#sshHost').value = cfg.host; $('#sshPort').value = cfg.port; $('#sshDesktopPort').value = cfg.desktopPort || 3389; $('#sshUser').value = cfg.username; $('#sshPlatform').value = cfg.platform || 'linux'; $('#sshEnvironment').value = cfg.environment || 'physical'; $('#sshMonitorBackend').value = cfg.monitorBackend || 'auto'; $('#sshPass').value = cfg.password; $('#sshPrivateKey').value = cfg.privateKey || ''; $('#sshHostName').value = cfg.name || ''; if ($('#agentRemoteUser')) $('#agentRemoteUser').value = cfg.remoteCredential?.username || ''; if ($('#agentRemotePassword')) $('#agentRemotePassword').value = ''; updateConnectionMode(cfg.connectionMode || 'direct'); updatePlatformFields(); if (cfg.connectionMode === 'agent') window.renderAgentStatus?.(cfg);
     AppState.connected = false; AppState.connectionTicket = ''; AppState.connectionTicketExpiresAt = 0; AppState.sshConfig = { host: '', port: 22, desktopPort: 3389, username: '', platform: 'linux', environment: 'physical', monitorBackend: 'auto', password: '', privateKey: '' };
     updateConnIndicator(false); updateUploadAvailability(); EventBus.emit('connection:changed', false); switchTab('connect'); showToast(`已载入 ${cfg.name || cfg.host}，请重新测试连接`, 'info');
   } catch (error) { showToast(error.message, 'error'); }
@@ -269,7 +273,7 @@ async function testAllSavedHosts() {
 async function openSavedHostShell(id) {
   try {
     const stored = HostStore.list().find(host => host.id === id);
-    if (stored?.platform === 'windows') throw new Error('Windows WebShell 需要单独启用并验证 OpenSSH 管理通道；当前主机连接验证的是 RDP。');
+    if (stored?.platform === 'windows' && stored.connectionMode !== 'agent') throw new Error('Windows Direct WebShell 需要单独启用并验证 OpenSSH 管理通道；Agent 主机使用内置运维通道。');
     const cfg = await ensureSavedHostConnection(id);
     switchTab('terminal');
     requestAnimationFrame(() => connectShell(cfg));
@@ -286,9 +290,10 @@ async function openSavedHostDesktop(id) {
   if (!popup) return showToast('远程桌面窗口被浏览器拦截，请允许此站点打开新窗口后重试', 'error');
   try {
     const cfg = await ensureSavedHostConnection(id);
-    const protocol = cfg.platform === 'windows' ? 'rdp' : 'ssh';
+    const protocol = cfg.platform === 'windows' ? 'rdp' : (cfg.connectionMode === 'agent' ? 'vnc' : 'ssh');
     const desktopPort = cfg.platform === 'windows' ? (cfg.desktopPort || 3389) : 22;
-    const data = await http.post('/api/remote-desktop/launch', { connectionTicket: await HostStore.issueTicket(id, 'remote-desktop'), hostId: cfg.hostId || id, protocol, desktopPort });
+    const connectionTicket = cfg.connectionMode === 'agent' ? '' : await HostStore.issueTicket(id, 'remote-desktop');
+    const data = await http.post('/api/remote-desktop/launch', { connectionTicket, hostId: cfg.hostId || id, protocol, desktopPort });
     if (!data.url) throw new Error('远程桌面网关未返回地址');
     popup.location.replace(data.url);
   } catch (error) {

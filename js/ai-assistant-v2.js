@@ -150,7 +150,46 @@ function aiV2RenderMessages() {
   $('#aiMessages').innerHTML = AppState.aiMessages.map(message => `<article class="ai-message ${message.role} ${message.streaming ? 'streaming' : ''}">${message.thinking ? `<div class="ai-thinking-card"><span class="ai-thinking-icon">AI</span><div><strong>${message.streaming ? '深度思考中' : '思考过程已完成'}</strong><small>模型正在整理结论与可执行建议</small></div><b>›</b></div>` : ''}<div class="ai-message-meta">${message.role === 'assistant' ? 'AI 助手' : '我'}${message.reasoning ? '<span class="ai-thinking-state">深度思考中</span>' : ''}</div><div class="ai-message-content">${message.imageName ? `<span class="ai-image-note">图片：${escapeHtml(message.imageName)}</span>` : ''}${escapeHtml(message.content || aiV2ReplyPlaceholder(message)).replace(/\n/g, '<br>')}</div></article>`).join('');
   const box = $('#aiMessages'); box.scrollTop = box.scrollHeight;
 }
-function aiV2Open(open) { $('#aiAssistant').classList.toggle('open', open); $('#aiLauncher').classList.toggle('active', open); if (open) { aiV2RenderMessages(); $('#aiInput').focus(); } }
+const AI_LAUNCHER_POSITION_KEY = 'panel_ai_launcher_position';
+const AiLauncherDrag = { pointerId: null, startX: 0, startY: 0, originX: 0, originY: 0, moved: false, suppressClick: false };
+function aiV2ClampLauncherPosition(x, y) {
+  const launcher = $('#aiLauncher'); const margin = window.innerWidth <= 640 ? 10 : 12;
+  return { x: Math.max(margin, Math.min(window.innerWidth - launcher.offsetWidth - margin, x)), y: Math.max(margin, Math.min(window.innerHeight - launcher.offsetHeight - margin, y)) };
+}
+function aiV2PositionAssistant() {
+  const launcher = $('#aiLauncher'); const assistant = $('#aiAssistant'); if (!launcher || !assistant) return;
+  const button = launcher.getBoundingClientRect(); const gap = 10; const margin = 10;
+  const bounds = assistant.getBoundingClientRect(); const width = bounds.width; const height = bounds.height;
+  const openLeft = button.left + button.width / 2 > window.innerWidth / 2;
+  const openUp = button.top + button.height / 2 > window.innerHeight / 2;
+  const left = openLeft ? button.right - width : button.left;
+  const top = openUp ? button.top - height - gap : button.bottom + gap;
+  assistant.style.left = `${Math.max(margin, Math.min(window.innerWidth - width - margin, left))}px`;
+  assistant.style.top = `${Math.max(margin, Math.min(window.innerHeight - height - margin, top))}px`;
+  assistant.style.right = 'auto'; assistant.style.bottom = 'auto';
+}
+function aiV2SetLauncherPosition(x, y, persist = false) {
+  const launcher = $('#aiLauncher'); const point = aiV2ClampLauncherPosition(x, y);
+  launcher.style.left = `${point.x}px`; launcher.style.top = `${point.y}px`; launcher.style.right = 'auto'; launcher.style.bottom = 'auto';
+  if (persist) { try { localStorage.setItem(AI_LAUNCHER_POSITION_KEY, JSON.stringify(point)); } catch {} }
+  if ($('#aiAssistant').classList.contains('open')) aiV2PositionAssistant();
+}
+function aiV2RestoreLauncherPosition() {
+  const launcher = $('#aiLauncher'); let point = null;
+  try { point = JSON.parse(localStorage.getItem(AI_LAUNCHER_POSITION_KEY) || 'null'); } catch {}
+  if (Number.isFinite(point?.x) && Number.isFinite(point?.y)) aiV2SetLauncherPosition(point.x, point.y);
+  else { const rect = launcher.getBoundingClientRect(); aiV2SetLauncherPosition(rect.left, rect.top); }
+}
+function aiV2BindLauncherDrag() {
+  const launcher = $('#aiLauncher');
+  launcher.addEventListener('pointerdown', event => { if (event.button !== 0) return; const rect = launcher.getBoundingClientRect(); Object.assign(AiLauncherDrag, { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, originX: rect.left, originY: rect.top, moved: false, suppressClick: false }); launcher.setPointerCapture(event.pointerId); launcher.classList.add('dragging'); });
+  launcher.addEventListener('pointermove', event => { if (AiLauncherDrag.pointerId !== event.pointerId) return; const dx = event.clientX - AiLauncherDrag.startX; const dy = event.clientY - AiLauncherDrag.startY; if (!AiLauncherDrag.moved && Math.hypot(dx, dy) < 6) return; AiLauncherDrag.moved = true; AiLauncherDrag.suppressClick = true; aiV2SetLauncherPosition(AiLauncherDrag.originX + dx, AiLauncherDrag.originY + dy); });
+  const finish = event => { if (AiLauncherDrag.pointerId !== event.pointerId) return; if (launcher.hasPointerCapture(event.pointerId)) launcher.releasePointerCapture(event.pointerId); launcher.classList.remove('dragging'); AiLauncherDrag.pointerId = null; if (AiLauncherDrag.moved) { const rect = launcher.getBoundingClientRect(); aiV2SetLauncherPosition(rect.left, rect.top, true); } };
+  launcher.addEventListener('pointerup', finish); launcher.addEventListener('pointercancel', finish);
+  const clamp = () => { const rect = launcher.getBoundingClientRect(); aiV2SetLauncherPosition(rect.left, rect.top, true); };
+  window.addEventListener('resize', clamp); window.addEventListener('orientationchange', clamp);
+}
+function aiV2Open(open) { $('#aiAssistant').classList.toggle('open', open); $('#aiLauncher').classList.toggle('active', open); if (open) { aiV2PositionAssistant(); aiV2RenderMessages(); $('#aiInput').focus(); } }
 function aiV2ExtractStreamPart(item) {
   const choice = item?.choices?.[0] || {};
   const delta = choice.delta || {};
@@ -338,7 +377,8 @@ function initAiAssistantV2() {
   aiV2RenderPresets(AppState.aiSettings.provider, AppState.aiSettings.model); $('#settingAiBaseUrl').value = AppState.aiSettings.baseUrl; $('#settingAiModel').value = AppState.aiSettings.model; $('#settingAiApiKey').value = AppState.aiSettings.apiKey; $('#settingAiReasoning').checked = AppState.aiSettings.reasoning; aiV2RenderQuickModels();
   const reasoningButton = $('#btnAiReasoning'); reasoningButton.querySelector('.ai-action-icon').textContent = '✦'; reasoningButton.querySelector('span:last-child').textContent = '思考'; $('#btnClearAi .ai-action-icon').textContent = '↺'; $('#aiImageInput').closest('label').querySelector('.ai-action-icon').textContent = '▧';
   $('#settingAiProvider').addEventListener('change', event => aiV2ApplyProvider(event.target.value)); $('#settingAiModelPreset').addEventListener('change', event => { $('#settingAiModel').value = event.target.value; AppState.aiSettings.model = event.target.value; aiV2RenderPresets(AppState.aiSettings.provider, event.target.value); aiV2UpdateProviderStatus(); }); $('#aiQuickModel').addEventListener('change', event => aiV2SelectQuickModel(event.target.value)); $('#btnTestAiConnection').addEventListener('click', testAiConnection); $('#btnAddAiCustomProvider').addEventListener('click', aiV2AddCustomProvider); $('#btnTestAiCustomProvider').addEventListener('click', testAiCustomProvider); $('#aiCustomProviderList').addEventListener('click', event => { const button = event.target.closest('[data-test-custom-provider]'); if (button) testAiSavedCustomProvider(button.dataset.testCustomProvider, button.dataset.testCustomModel, button); });
-  $('#aiLauncher').addEventListener('click', () => { aiV2Open(!$('#aiAssistant').classList.contains('open')); aiV2UpdateContextSummary(); aiV2RefreshConversations(); }); $('#btnCloseAi').addEventListener('click', () => aiV2Open(false)); $('#btnSendAi').addEventListener('click', aiV2Send);
+  aiV2RestoreLauncherPosition(); aiV2BindLauncherDrag();
+  $('#aiLauncher').addEventListener('click', event => { if (AiLauncherDrag.suppressClick) { AiLauncherDrag.suppressClick = false; event.preventDefault(); return; } aiV2Open(!$('#aiAssistant').classList.contains('open')); aiV2UpdateContextSummary(); aiV2RefreshConversations(); }); $('#btnCloseAi').addEventListener('click', () => aiV2Open(false)); $('#btnSendAi').addEventListener('click', aiV2Send);
   $('#btnAiNewConversation')?.addEventListener('click', aiV2CreateConversation); $('#btnAiRenameConversation')?.addEventListener('click', aiV2RenameConversation); $('#btnAiDeleteConversation')?.addEventListener('click', aiV2DeleteConversation); $('#aiConversationSelect')?.addEventListener('change', event => aiV2SelectConversation(event.target.value)); $('#btnAiContextPreview')?.addEventListener('click', aiV2PreviewContext);
   $('#btnAiReasoning').addEventListener('click', () => { AppState.aiSettings.reasoning = !AppState.aiSettings.reasoning; $('#settingAiReasoning').checked = AppState.aiSettings.reasoning; aiV2UpdateProviderStatus(); }); $('#settingAiReasoning').addEventListener('change', event => { AppState.aiSettings.reasoning = event.target.checked; aiV2UpdateProviderStatus(); });
   $('#aiImageInput').addEventListener('change', event => aiV2ReadImage(event.target.files[0])); $('#btnRemoveAiImage').addEventListener('click', aiV2ClearImage); $('#btnClearAi').addEventListener('click', () => { AppState.aiMessages = [{ role: 'assistant', content: '对话已清空。需要我协助什么？' }]; aiV2ClearImage(); aiV2RenderMessages(); });

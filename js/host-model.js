@@ -25,6 +25,7 @@
     const desktopPort = Number(input.desktopPort || 3389);
     if (!Number.isInteger(desktopPort) || desktopPort < 1 || desktopPort > 65535) throw new Error('RDP 端口无效');
     const result = { id: String(input.id || makeId()), name, host, port, desktopPort, username, platform, environment, monitorBackend, connectionMode, password: typeof input.password === 'string' ? input.password : '' };
+    if (connectionMode === 'agent') { result.remoteUsername = String(input.remoteUsername || '').trim(); result.remotePassword = typeof input.remotePassword === 'string' ? input.remotePassword : ''; }
     if (typeof input.privateKey === 'string' && input.privateKey) result.privateKey = input.privateKey;
     if (input.lastConnectedAt) result.lastConnectedAt = String(input.lastConnectedAt);
     if (input.createdAt) result.createdAt = String(input.createdAt);

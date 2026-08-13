@@ -20,7 +20,7 @@ function validateTargetDir(value) {
   return raw;
 }
 
-module.exports = function createUploadRouter({ uploadDir, safePath, getVerifiedConnection, getTransfers = () => null, getTransferCoordinator = () => null }) {
+module.exports = function createUploadRouter({ uploadDir, safePath, getVerifiedConnection, getHost = async () => null, getAgent = async () => null, agentChannels = null, agentFileTransfer = null, getTransfers = () => null, getTransferCoordinator = () => null }) {
   const tempRoot = path.join(uploadDir, '.chunks');
   const remoteTempRoot = path.join(uploadDir, '.remote-upload-temp');
   mkdirpSync(tempRoot); mkdirpSync(remoteTempRoot);
@@ -40,12 +40,18 @@ module.exports = function createUploadRouter({ uploadDir, safePath, getVerifiedC
   });
   const chunkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 + 1024 } });
   const remoteUploadMiddleware = (req, res, next) => remoteUpload.array('files', 10)(req, res, next);
-  const remoteTicketGuard = (req, res, next) => {
+  const remoteTicketGuard = async (req, res, next) => {
     const ticket = String(req.get('X-Connection-Ticket') || '');
     const hostId = String(req.get('X-Host-Id') || '');
-    if (!ticket) return res.status(403).json({ success: false, message: '缺少主机连接票据' });
     if (!hostId) return res.status(400).json({ success: false, message: '缺少目标主机 ID' });
     try {
+      const host = await getHost(hostId);
+      if (host?.connectionMode === 'agent') {
+        const agent = await getAgent(hostId);
+        if (!agent || !agentChannels?.online(agent.agentId) || !agentFileTransfer) return res.status(503).json({ success: false, message: 'Agent 运维通道离线' });
+        req.remoteAgent = agent; req.remoteHostId = hostId; return next();
+      }
+      if (!ticket) return res.status(403).json({ success: false, message: '缺少主机连接票据' });
       req.remoteConnection = getVerifiedConnection(req.user, ticket, { hostId, purpose: 'upload' }, 'ssh');
       req.remoteHostId = hostId;
       next();
@@ -63,6 +69,10 @@ module.exports = function createUploadRouter({ uploadDir, safePath, getVerifiedC
     try {
       if (req.body.hostId && String(req.body.hostId) !== req.remoteHostId) throw new Error('Ticket host binding mismatch');
       const transfers = getTransfers(); const coordinator = getTransferCoordinator(); const targetDir = validateTargetDir(req.body.targetDir);
+      if (req.remoteAgent) {
+        const remoteFiles = await agentFileTransfer.upload(req.remoteAgent.agentId, files, targetDir);
+        return res.json({ success: true, files: remoteFiles, count: remoteFiles.length, targetDir, transport: 'agent' });
+      }
       if (!transfers || !coordinator) { const remoteFiles = await uploadFilesToRemote(req.remoteConnection, files, targetDir); return res.json({ success: true, files: remoteFiles, count: remoteFiles.length, targetDir }); }
       const tasks = [];
       for (const file of files) {
