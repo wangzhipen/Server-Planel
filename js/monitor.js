@@ -10,6 +10,7 @@ function stopMonitorPolling() {
 }
 function activateMonitorPolling() {
   stopMonitorPolling();
+  if (MonitorState.view !== 'realtime') return;
   let seconds = Math.round(APP_CONFIG.monitor.refreshInterval / 1000);
   loadMonitor();
   monitorTimer = setInterval(() => {
@@ -32,6 +33,7 @@ const MonitorState = {
   history: new Map(),
   generation: 0,
   range: 'realtime',
+  view: 'realtime',
   setConfig(id, config) { this.generation += 1; this.selectedHostId = id || ''; this.config = config || null; populateMonitorHosts(); },
   async currentConfig() {
     if (this.selectedHostId) {
@@ -58,6 +60,7 @@ const MonitorState = {
 
 function activateMonitorWorkspace(view = 'realtime') {
   const next = ['realtime', 'history', 'alerts'].includes(view) ? view : 'realtime';
+  MonitorState.view = next;
   $$('.monitor-workspace-tabs [data-monitor-view]').forEach(button => button.classList.toggle('active', button.dataset.monitorView === next));
   const metrics = $('#monitorMetricsWorkspace');
   const alerts = $('#alertingWorkspace');

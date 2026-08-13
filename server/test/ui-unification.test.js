@@ -51,6 +51,7 @@ test('monitoring is grouped into realtime, history and alert views', () => {
   for (const view of ['realtime', 'history', 'alerts']) assert.match(html, new RegExp(`data-monitor-view="${view}"`));
   assert.match(read('js/monitor.js'), /function activateMonitorWorkspace/);
   assert.match(read('js/monitor.js'), /stopMonitorPolling\(\)/);
+  assert.match(read('js/monitor.js'), /MonitorState\.view !== 'realtime'/);
 });
 
 test('technical errors are mapped to friendly user messages', () => {
