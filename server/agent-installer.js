@@ -40,7 +40,9 @@ if [ -n "$TLS_SPKI_SHA256" ]; then
   test -s "$AGENT_CA" || { echo "无法获取面板 TLS 证书" >&2; exit 3; }
   ACTUAL_SPKI="sha256//$(openssl x509 -in "$AGENT_CA" -pubkey -noout | openssl pkey -pubin -outform DER 2>/dev/null | openssl dgst -sha256 -binary | openssl base64 -A)"
   test "$ACTUAL_SPKI" = "$TLS_SPKI_SHA256" || { echo "面板 TLS 公钥指纹不匹配，已停止安装" >&2; exit 3; }
-  CURL_TLS=(--cacert "$AGENT_CA" --pinnedpubkey "$TLS_SPKI_SHA256")
+  # The SPKI value was verified above with OpenSSL. Keep curl compatible with
+  # older enterprise distributions that do not implement --pinnedpubkey.
+  CURL_TLS=(--cacert "$AGENT_CA")
 fi
 export PANEL_AGENT_ID="$AGENT_ID" PANEL_AGENT_REGISTRATION_TOKEN="$REGISTRATION_TOKEN"
 REGISTER_PAYLOAD=$(python3 - <<'PY'

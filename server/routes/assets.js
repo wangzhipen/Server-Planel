@@ -19,9 +19,12 @@ function normalizeAgentTlsPin(value) {
 function presentRegistration(registration, hostId, panelPublicUrl, agentTlsSpkiSha256 = '') {
   const publicUrl = normalizePanelPublicUrl(panelPublicUrl);
   const tlsPin = normalizeAgentTlsPin(agentTlsSpkiSha256);
-  const bootstrapTls = tlsPin ? ` --insecure --pinnedpubkey ${shellQuote(tlsPin)}` : '';
   const installerTls = tlsPin ? ` --tls-spki-sha256 ${shellQuote(tlsPin)}` : '';
-  const installCommand = `curl -fsSL${bootstrapTls} ${shellQuote(`${publicUrl}/api/agents/install.sh`)} | sudo bash -s -- --server ${shellQuote(publicUrl)} --agent-id ${shellQuote(registration.agentId)} --token ${shellQuote(registration.registrationToken)}${installerTls}`;
+  const installerUrl = `${publicUrl}/api/agents/install.sh`;
+  const bootstrap = tlsPin
+    ? `set -e; host=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.urlparse(sys.argv[1]).hostname or "")' ${shellQuote(publicUrl)}); port=$(python3 -c 'import sys,urllib.parse; u=urllib.parse.urlparse(sys.argv[1]); print(u.port or 443)' ${shellQuote(publicUrl)}); actual="sha256//$(openssl s_client -connect "$host:$port" -servername "$host" </dev/null 2>/dev/null | openssl x509 -pubkey -noout | openssl pkey -pubin -outform DER 2>/dev/null | openssl dgst -sha256 -binary | openssl base64 -A)"; test "$actual" = ${shellQuote(tlsPin)} || { echo '面板 TLS 公钥指纹不匹配，已停止安装' >&2; exit 3; }; curl -fkSL ${shellQuote(installerUrl)} | sudo bash -s -- --server ${shellQuote(publicUrl)} --agent-id ${shellQuote(registration.agentId)} --token ${shellQuote(registration.registrationToken)}${installerTls}`
+    : `curl -fsSL ${shellQuote(installerUrl)} | sudo bash -s -- --server ${shellQuote(publicUrl)} --agent-id ${shellQuote(registration.agentId)} --token ${shellQuote(registration.registrationToken)}`;
+  const installCommand = `bash -o pipefail -c ${shellQuote(bootstrap)}`;
   return { ...registration, hostId: String(hostId), installCommand };
 }
 

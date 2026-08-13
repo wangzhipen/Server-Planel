@@ -97,7 +97,8 @@ test('Linux Agent installer is HTTPS-only and performs registration before durab
   assert.match(installer, /--data-binary "\$REGISTER_PAYLOAD"/);
   assert.match(installer, /\/heartbeat/);
   assert.match(installer, /--tls-spki-sha256/);
-  assert.match(installer, /--pinnedpubkey/);
+  assert.doesNotMatch(installer, /CURL_TLS=\(--cacert "\$AGENT_CA" --pinnedpubkey/);
+  assert.match(installer, /CURL_TLS=\(--cacert "\$AGENT_CA"\)/);
   assert.match(installer, /cafile=config\.get\('AGENT_CA'\)/);
   assert.doesNotMatch(installer, /ssl\._create_unverified_context/);
   assert.match(installer, /chmod 600 "\$INSTALL_DIR\/agent\.env"/);

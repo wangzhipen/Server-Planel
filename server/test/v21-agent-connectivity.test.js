@@ -47,9 +47,11 @@ test('Agent registration token is one-time and heartbeat stores normalized metri
     const created = await request('/hosts', { method: 'POST', body: JSON.stringify({ name: 'branch-vm', address: '10.0.0.9', os: 'linux', environment: 'vmware', connectionMode: 'agent', monitorType: 'auto' }) });
     assert.equal(created.status, 201); assert.equal(created.body.host.connectionMode, 'agent'); assert.ok(created.body.agentRegistration.agentId); assert.ok(created.body.agentRegistration.registrationToken);
     assert.equal(created.body.agentRegistration.hostId, created.body.host.id);
-    assert.match(created.body.agentRegistration.installCommand, /^curl -fsSL .*'https:\/\/panel\.example\.com\/api\/agents\/install\.sh'/);
-    assert.match(created.body.agentRegistration.installCommand, /--insecure --pinnedpubkey 'sha256\/\/AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE='/);
-    assert.match(created.body.agentRegistration.installCommand, /--tls-spki-sha256 'sha256\/\/AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE='/);
+    assert.match(created.body.agentRegistration.installCommand, /^bash -o pipefail -c /);
+    assert.match(created.body.agentRegistration.installCommand, /openssl s_client/);
+    assert.match(created.body.agentRegistration.installCommand, /curl -fkSL/);
+    assert.doesNotMatch(created.body.agentRegistration.installCommand, /curl[^|]+--pinnedpubkey/);
+    assert.match(created.body.agentRegistration.installCommand, /--tls-spki-sha256 .*sha256\/\/AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=/);
     assert.match(created.body.agentRegistration.installCommand, new RegExp(created.body.agentRegistration.registrationToken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     const pending = await request(`/hosts/${created.body.host.id}`);
     assert.equal(pending.body.host.agentRegistered, false);
