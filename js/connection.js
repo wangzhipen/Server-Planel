@@ -97,6 +97,16 @@ function renderAgentRegistration(registration) {
   AgentStatusPolling.start(registration.hostId || AppState.activeHostId);
 }
 
+async function ensureAgentRegistration(hostId, registration = null) {
+  const resolved = registration?.registrationToken && registration?.installCommand
+    ? registration
+    : await http.post(`/api/hosts/${encodeURIComponent(hostId)}/agent/registration-token`, {});
+  if (!resolved?.registrationToken || !resolved?.installCommand) throw new Error('Agent 接入命令生成失败，请重新生成一次性 Token');
+  renderAgentRegistration(resolved);
+  $('#agentInstallCommandBox')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  return resolved;
+}
+
 function agentPercent(value) { const number = Number(value); return Number.isFinite(number) ? `${number.toFixed(1)}%` : '等待采样'; }
 function agentBytes(value) { const number = Number(value); if (!Number.isFinite(number)) return '等待采样'; if (number < 1024) return `${number.toFixed(0)} B/s`; if (number < 1024 ** 2) return `${(number / 1024).toFixed(1)} KB/s`; return `${(number / 1024 ** 2).toFixed(1)} MB/s`; }
 function agentUptime(value) { const seconds = Number(value); if (!Number.isFinite(seconds)) return '等待采样'; const days = Math.floor(seconds / 86400); const hours = Math.floor((seconds % 86400) / 3600); return days ? `${days}天 ${hours}小时` : `${hours}小时`; }
@@ -163,8 +173,8 @@ async function saveSSHConfig() {
       if (cfg.connectionMode === 'agent') {
         const current = HostStore.list().find(item => item.id === saved.id) || saved;
         renderAgentStatus(current);
-        if (saved.agentRegistration) renderAgentRegistration(saved.agentRegistration);
-        showToast('Agent 主机已保存，复制安装命令到目标服务器执行', 'success');
+        await ensureAgentRegistration(saved.id, saved.agentRegistration);
+        showToast('Agent 接入命令已生成，请复制到目标服务器执行', 'success');
       } else showToast('主机已保存到主机列表', 'success');
       return saved;
     } catch (error) { showToast(error.message, 'error'); }

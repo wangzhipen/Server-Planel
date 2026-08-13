@@ -33,10 +33,18 @@ test('Agent onboarding keeps the server-issued command and exposes live registra
   assert.doesNotMatch(connection, /const panelUrl = location\.origin/);
   assert.match(connection, /AgentStatusPolling/);
   assert.match(hosts, /agentRegistration/);
-  assert.match(connection, /Agent 主机已保存，复制安装命令到目标服务器执行/);
+  assert.match(connection, /Agent 接入命令已生成，请复制到目标服务器执行/);
   assert.match(connection, /finally[\s\S]*testButton\.disabled = false/);
   assert.match(connection, /ConnectionTestState/);
   assert.match(connection, /if \(!ConnectionTestState\.current\(generation\)\) return/);
+});
+
+test('Agent save always resolves and reveals an install command before reporting success', () => {
+  const connection = read('js/connection.js');
+  assert.match(connection, /async function ensureAgentRegistration/);
+  assert.match(connection, /await ensureAgentRegistration\(saved\.id, saved\.agentRegistration\)/);
+  assert.match(connection, /scrollIntoView/);
+  assert.match(connection, /Agent 接入命令已生成/);
 });
 
 test('monitoring UI exposes alerts without notification channel controls', () => {
