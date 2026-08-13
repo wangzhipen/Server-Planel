@@ -94,6 +94,13 @@ if (TRUST_PROXY) {
 const TLS_KEY_PATH = process.env.TLS_KEY_PATH;
 const TLS_CERT_PATH = process.env.TLS_CERT_PATH;
 const TLS_ENABLED = Boolean(TLS_KEY_PATH && TLS_CERT_PATH && fs.existsSync(TLS_KEY_PATH) && fs.existsSync(TLS_CERT_PATH));
+function tlsSpkiSha256(certPath) {
+  if (!certPath || !fs.existsSync(certPath)) return '';
+  const certificate = new crypto.X509Certificate(fs.readFileSync(certPath));
+  const digest = crypto.createHash('sha256').update(certificate.publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
+  return `sha256//${digest}`;
+}
+const AGENT_TLS_SPKI_SHA256 = String(process.env.AGENT_TLS_SPKI_SHA256 || '').trim() || (TLS_ENABLED ? tlsSpkiSha256(TLS_CERT_PATH) : '');
 if ((process.env.REQUIRE_TLS === 'true' || process.env.NODE_ENV === 'production') && !TLS_ENABLED && !(TLS_TERMINATED_BY_PROXY && TRUST_PROXY)) {
   throw new Error('REQUIRE_TLS=true but TLS_KEY_PATH/TLS_CERT_PATH are not valid');
 }
@@ -751,7 +758,7 @@ async function initializePersistence() {
     aiContextService = createAIContextService({ hosts: hostRepository, monitoring: monitoringRepository, alerts: alertingRepository, softwareTasks: softwareTaskRepository, transfers: transferRepository });
     resolveHostConnection = createHostConnectionResolver(hostRepository, credentialRepository);
     agentRouter = createAgentRouter({ agents: agentRepository, hosts: hostRepository, monitoring: monitoringRepository, writeAuditEntry });
-    persistenceRouter.use(createAssetRouter({ hosts: hostRepository, credentials: credentialRepository, agents: agentRepository, monitoring: monitoringRepository, panelPublicUrl: process.env.PANEL_PUBLIC_URL, store: assetStore, mappings: migrationMappingRepository, settings: settingsRepository, writeAuditEntry, testConnection: testManagedConnection, draftTestConnection: testSSHConnection, issueConnectionTicket, resolveHostConnection, isHostActive: hostId => (activeTerminalHostSessions.get(String(hostId)) || 0) > 0, hasActiveSoftwareTask: hostId => softwareTaskRepository.hasActiveForHost(hostId), onDatabaseUnavailable: markDatabaseUnavailable, onMonitoringSettingsChanged: () => monitoringScheduler?.restart() }));
+    persistenceRouter.use(createAssetRouter({ hosts: hostRepository, credentials: credentialRepository, agents: agentRepository, monitoring: monitoringRepository, panelPublicUrl: process.env.PANEL_PUBLIC_URL, agentTlsSpkiSha256: AGENT_TLS_SPKI_SHA256, store: assetStore, mappings: migrationMappingRepository, settings: settingsRepository, writeAuditEntry, testConnection: testManagedConnection, draftTestConnection: testSSHConnection, issueConnectionTicket, resolveHostConnection, isHostActive: hostId => (activeTerminalHostSessions.get(String(hostId)) || 0) > 0, hasActiveSoftwareTask: hostId => softwareTaskRepository.hasActiveForHost(hostId), onDatabaseUnavailable: markDatabaseUnavailable, onMonitoringSettingsChanged: () => monitoringScheduler?.restart() }));
     persistenceRouter.use(createMonitoringRouter({ hosts: hostRepository, monitoring: monitoringRepository, collector: new MonitoringCollector(), resolveHostConnection, writeAuditEntry }));
     persistenceRouter.use(createHostOperationsRouter({
       hosts: hostRepository,

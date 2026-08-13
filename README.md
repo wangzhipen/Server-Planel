@@ -161,3 +161,7 @@ Per-tab lifecycle state, fresh-ticket reconnect (1s/2s/5s, three attempts), offl
 ### V2.0 Modular server operations panel
 
 V2.0 introduces a lightweight internal panel framework for individuals and small teams. `PanelRouter`, `PanelModuleRegistry`, `HostContext`, the shared Header Host selector and shared UI state helpers provide a stable extension seam while retaining the existing backend, SQLite schema, credentials, tickets and WebSocket contracts. See [`docs/v2.0-modular-panel.md`](docs/v2.0-modular-panel.md).
+
+### 3.0.4 production acceptance
+
+The production deployment and verification record is available at [`docs/v3.0.4-production-acceptance.md`](docs/v3.0.4-production-acceptance.md).

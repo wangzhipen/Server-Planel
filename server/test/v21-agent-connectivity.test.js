@@ -26,7 +26,7 @@ async function withApi(run) {
   const hosts = createHostRepository(database); const credentials = createCredentialRepository(database, { PANEL_CREDENTIAL_ENCRYPTION_KEY: key }); const agents = createAgentRepository(database); const monitoring = createMonitoringRepository(database);
   const audits = [];
   const app = express(); app.use(express.json()); app.use((req, _res, next) => { req.user = { username: 'admin' }; next(); });
-  app.use('/api', createAssetRouter({ hosts, credentials, agents, monitoring, panelPublicUrl: 'https://panel.example.com', store: createAssetRepository(database), mappings: createMigrationMappingRepository(database), settings: createSettingsRepository(database), writeAuditEntry: (...entry) => audits.push(entry), testConnection: async () => ({ success: true, message: 'saved connected' }), draftTestConnection: async input => ({ success: true, message: `draft ${input.host}`, latencyMs: 12 }), issueConnectionTicket: () => ({ ticket: 'ticket', expiresAt: Date.now() + 60_000 }), resolveHostConnection: async id => ({ hostId: id, host: '192.0.2.10', username: 'root', password: 'secret' }) }));
+  app.use('/api', createAssetRouter({ hosts, credentials, agents, monitoring, panelPublicUrl: 'https://panel.example.com', agentTlsSpkiSha256: 'sha256//AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=', store: createAssetRepository(database), mappings: createMigrationMappingRepository(database), settings: createSettingsRepository(database), writeAuditEntry: (...entry) => audits.push(entry), testConnection: async () => ({ success: true, message: 'saved connected' }), draftTestConnection: async input => ({ success: true, message: `draft ${input.host}`, latencyMs: 12 }), issueConnectionTicket: () => ({ ticket: 'ticket', expiresAt: Date.now() + 60_000 }), resolveHostConnection: async id => ({ hostId: id, host: '192.0.2.10', username: 'root', password: 'secret' }) }));
   app.use('/api', createAgentRouter({ agents, hosts, monitoring, writeAuditEntry: (...entry) => audits.push(entry) }));
   const server = http.createServer(app); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); const base = `http://127.0.0.1:${server.address().port}/api`;
   const request = async (url, init = {}) => { const response = await fetch(`${base}${url}`, { ...init, headers: { 'content-type': 'application/json', ...(init.headers || {}) } }); return { status: response.status, body: await response.json() }; };
@@ -47,7 +47,9 @@ test('Agent registration token is one-time and heartbeat stores normalized metri
     const created = await request('/hosts', { method: 'POST', body: JSON.stringify({ name: 'branch-vm', address: '10.0.0.9', os: 'linux', environment: 'vmware', connectionMode: 'agent', monitorType: 'auto' }) });
     assert.equal(created.status, 201); assert.equal(created.body.host.connectionMode, 'agent'); assert.ok(created.body.agentRegistration.agentId); assert.ok(created.body.agentRegistration.registrationToken);
     assert.equal(created.body.agentRegistration.hostId, created.body.host.id);
-    assert.match(created.body.agentRegistration.installCommand, /^curl -fsSL 'https:\/\/panel\.example\.com\/api\/agents\/install\.sh'/);
+    assert.match(created.body.agentRegistration.installCommand, /^curl -fsSL .*'https:\/\/panel\.example\.com\/api\/agents\/install\.sh'/);
+    assert.match(created.body.agentRegistration.installCommand, /--insecure --pinnedpubkey 'sha256\/\/AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE='/);
+    assert.match(created.body.agentRegistration.installCommand, /--tls-spki-sha256 'sha256\/\/AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE='/);
     assert.match(created.body.agentRegistration.installCommand, new RegExp(created.body.agentRegistration.registrationToken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     const pending = await request(`/hosts/${created.body.host.id}`);
     assert.equal(pending.body.host.agentRegistered, false);
