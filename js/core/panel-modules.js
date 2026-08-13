@@ -33,12 +33,13 @@
     ['settings', '设置', 'settings', 'administration', false, 'settings'],
     ['admin', '后台', 'shield', 'administration', false, 'admin'],
   ];
+  const primaryNavigation = ['connect', 'terminal', 'monitor', 'files', 'upload', 'software', 'operations', 'logs', 'settings'];
   function registerBuiltIns() {
     if (root.__panelModulesRegistered) return;
     root.__panelModulesRegistered = true;
     definitions.forEach(([id, title, icon, navGroup, hostScoped, panelRoute], order) => {
       const adapter = adapters[id] || {};
-      root.registerPanelModule({ id, title, icon, route: id, panelId: `panel-${panelRoute}`, navGroup, order, hostScoped, showInNavigation: ['tasks', 'transfers', 'alerts', 'ai'].includes(id) === false, mount: adapter.mount || (() => {}), unmount: adapter.unmount || (() => {}) });
+      root.registerPanelModule({ id, title, icon, route: id, panelId: `panel-${panelRoute}`, navGroup, order, hostScoped, showInNavigation: primaryNavigation.includes(id), mount: adapter.mount || (() => {}), unmount: adapter.unmount || (() => {}) });
     });
   }
   root.initPanelFramework = function () { registerBuiltIns(); root.HostContext?.init?.(); root.PanelRouter?.init?.(); root.PanelHostSelector?.init?.(); root.PanelNavigation?.init?.(); };

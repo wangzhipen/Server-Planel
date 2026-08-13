@@ -536,10 +536,12 @@
               class="software-connection-status software-host-select"
               id="softwareConnectionStatus"
               aria-label="选择软件下载目标服务器"
+              hidden
             >
               <option value="">请先测试 SSH 连接</option>
             </select>
           </div>
+          <div class="ui-host-context" data-host-context-display="software" aria-live="polite"></div>
           <div class="software-toolbar">
             <input
               id="softwareSearch"
@@ -783,7 +785,7 @@
               <p class="panel-subtitle" id="monitorStatus">等待连接</p>
             </div>
             <div class="inline-actions">
-              <select id="monitorHostSelect" class="monitor-host-select">
+              <select id="monitorHostSelect" class="monitor-host-select" hidden>
                 <option value="">当前连接</option></select
               ><button
                 class="btn btn-secondary btn-sm icon-label"
@@ -794,6 +796,13 @@
               </button>
             </div>
           </div>
+          <div class="ui-host-context" data-host-context-display="monitor" aria-live="polite"></div>
+          <nav class="ui-subtabs monitor-workspace-tabs" aria-label="监控视图">
+            <button class="active" type="button" data-monitor-view="realtime">实时监控</button>
+            <button type="button" data-monitor-view="history">历史</button>
+            <button type="button" data-monitor-view="alerts">告警</button>
+          </nav>
+          <div id="monitorMetricsWorkspace">
           <div
             class="monitor-range-bar"
             id="monitorRangeBar"
@@ -981,10 +990,12 @@
               <div id="monitorEvents" class="monitor-analysis-list"></div>
             </div>
           </section>
+          </div>
           <section
             class="alerting-workspace"
             id="alertingWorkspace"
             aria-label="监控告警中心"
+            hidden
           >
             <div class="alerting-heading">
               <div>
@@ -1192,7 +1203,7 @@
               </p>
             </div>
             <div class="inline-actions">
-              <select id="hostOperationsHost" aria-label="选择主机">
+              <select id="hostOperationsHost" aria-label="选择主机" hidden>
                 <option value="">选择主机</option></select
               ><button
                 class="btn btn-secondary btn-sm icon-label"
@@ -1205,6 +1216,7 @@
               </button>
             </div>
           </div>
+          <div class="ui-host-context" data-host-context-display="operations" aria-live="polite"></div>
           <div
             id="hostOperationsState"
             class="host-operations-state"
@@ -1415,8 +1427,18 @@
         </div>
       </section>
       <section class="panel" id="panel-settings">
-        <div class="card">
-          <h2>⚙️ 设置</h2>
+        <div class="card settings-workspace">
+          <div class="ui-page-head">
+            <div><h2><span class="section-icon" data-ui-icon="settings" aria-hidden="true"></span>设置</h2><p class="panel-subtitle">管理面板偏好、主机凭据、AI 服务与登录安全</p></div>
+            <span class="ui-save-state" id="settingsSaveState">未修改</span>
+          </div>
+          <nav class="ui-subtabs settings-tabs" role="tablist" aria-label="设置分类">
+            <button type="button" class="active" role="tab" aria-selected="true" data-settings-tab="general">通用</button>
+            <button type="button" role="tab" aria-selected="false" data-settings-tab="credentials">凭据</button>
+            <button type="button" role="tab" aria-selected="false" data-settings-tab="ai">AI</button>
+            <button type="button" role="tab" aria-selected="false" data-settings-tab="security">安全</button>
+          </nav>
+          <div class="settings-pane active" data-settings-pane="general">
           <div class="form-grid">
             <div class="form-field">
               <label>默认上传目录</label><input id="settingDefaultDir" />
@@ -1439,6 +1461,15 @@
               ><input type="number" id="settingMonitorInterval" />
             </div>
           </div>
+          <div class="settings-actions">
+            <button class="btn btn-primary icon-label" id="btnSaveSettings"><span data-ui-icon="check" aria-hidden="true"></span><span>保存设置</span></button>
+          </div>
+          </div>
+          <div class="settings-pane" data-settings-pane="credentials">
+            <div class="ui-state ui-state-info"><span data-ui-icon="shield" aria-hidden="true"></span><div><strong>主机凭据由服务端加密保存</strong><p>请在“服务器”页面新增或编辑 Direct 主机凭据；Agent 主机不需要 SSH 密码或私钥。</p></div></div>
+            <button class="btn btn-secondary icon-label" type="button" data-settings-route="connect"><span data-ui-icon="server" aria-hidden="true"></span><span>打开服务器管理</span></button>
+          </div>
+          <div class="settings-pane" data-settings-pane="ai">
           <div class="settings-divider">
             <h3>✦ AI 助手</h3>
             <p>
@@ -1486,13 +1517,7 @@
             </div>
           </div>
           <div class="settings-actions">
-            <button class="btn btn-primary" id="btnSaveSettings">
-              💾 保存设置</button
-            ><button class="btn btn-secondary" id="btnTestAiConnection">
-              ⚡ 测试模型</button
-            ><button class="btn btn-secondary" id="btnChangePanelPassword">
-              🔐 修改登录密码
-            </button>
+            <button class="btn btn-secondary icon-label" id="btnTestAiConnection"><span data-ui-icon="bolt" aria-hidden="true"></span><span>测试连接</span></button>
           </div>
           <div class="settings-divider ai-custom-divider">
             <h3>◈ 自定义服务商与模型</h3>
@@ -1548,6 +1573,14 @@
             id="aiCustomProviderList"
             aria-live="polite"
           ></div>
+          </div>
+          <div class="settings-pane" data-settings-pane="security">
+            <div class="ui-state ui-state-info"><span data-ui-icon="lock" aria-hidden="true"></span><div><strong>管理员账户安全</strong><p>修改登录密码或查看运行状态与生产就绪检查。系统仅允许管理员登录。</p></div></div>
+            <div class="settings-actions">
+              <button class="btn btn-primary icon-label" id="btnChangePanelPassword"><span data-ui-icon="lock" aria-hidden="true"></span><span>修改登录密码</span></button>
+              <button class="btn btn-secondary icon-label" type="button" data-settings-route="admin"><span data-ui-icon="shield" aria-hidden="true"></span><span>管理后台</span></button>
+            </div>
+          </div>
         </div>
       </section>
       <section class="panel" id="panel-admin">

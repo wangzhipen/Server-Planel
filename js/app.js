@@ -16,6 +16,14 @@ function handleUploadClick() {
   }
 }
 
+function activateSettingsTab(tab = 'general') {
+  const selected = ['general', 'credentials', 'ai', 'security'].includes(tab) ? tab : 'general';
+  document.querySelectorAll('[data-settings-tab]').forEach(button => { const active = button.dataset.settingsTab === selected; button.classList.toggle('active', active); button.setAttribute('aria-selected', String(active)); });
+  document.querySelectorAll('[data-settings-pane]').forEach(pane => pane.classList.toggle('active', pane.dataset.settingsPane === selected));
+}
+
+function updateSettingsSaveState(label, tone = '') { const node = $('#settingsSaveState'); if (!node) return; node.textContent = label; node.className = `ui-save-state ${tone}`.trim(); }
+
 function updatePlatformFields() {
   if (typeof currentConnectionMode === 'function' && currentConnectionMode() === 'agent') return;
   const windows = $('#sshPlatform')?.value === 'windows';
@@ -78,6 +86,9 @@ function bindEvents() {
   $('#btnDisconnectShell').addEventListener('click', disconnectShell);
   $('#btnSaveSettings').addEventListener('click', saveSettings);
   $('#btnChangePanelPassword').addEventListener('click', changePanelPassword);
+  document.querySelectorAll('[data-settings-tab]').forEach(button => button.addEventListener('click', () => activateSettingsTab(button.dataset.settingsTab)));
+  document.querySelectorAll('[data-settings-route]').forEach(button => button.addEventListener('click', () => switchTab(button.dataset.settingsRoute)));
+  $('#panel-settings')?.addEventListener('input', event => { if (event.target.matches('input, select, textarea')) updateSettingsSaveState('有修改', 'dirty'); });
 }
 
 // === 初始化 ===
@@ -109,6 +120,7 @@ document.addEventListener('DOMContentLoaded', () => {
   TransferCenter.init();
   initHotkeys();
   initAiAssistantV2();
+  activateSettingsTab();
   validateConfig();
   $('#panelVersion').textContent = APP_CONFIG.version;
   loadSettings();
@@ -170,13 +182,14 @@ async function loadSettings() {
 }
 
 async function saveSettings() {
+  updateSettingsSaveState('保存中', 'saving');
   const settings = { defaultDir: sanitizeDirPath($('#settingDefaultDir').value), terminalFontSize: Math.max(12, Math.min(20, Number($('#settingTerminalFont').value) || 14)), toastDuration: Math.max(1000, Number($('#settingToastDuration').value) || 3500), monitorInterval: Math.max(5000, Number($('#settingMonitorInterval').value) || 10000), monitorSampleIntervalSeconds: Math.max(30, Math.min(3600, Number($('#settingMonitorSampleInterval').value) || 60)), monitorRetentionDays: Math.max(1, Math.min(90, Number($('#settingMonitorRetention').value) || 7)), monitorMaxConcurrency: Math.max(1, Math.min(20, Number($('#settingMonitorConcurrency').value) || 5)), alertHistoryRetentionDays: Math.max(1, Math.min(365, Number($('#settingAlertHistoryRetention').value) || 90)), notificationHistoryRetentionDays: Math.max(1, Math.min(365, Number($('#settingNotificationHistoryRetention').value) || 30)), softwareTaskMaxConcurrency: Math.max(1, Math.min(10, Number($('#settingSoftwareTaskConcurrency').value) || 2)), softwareTaskTimeoutSeconds: Math.max(60, Math.min(7200, Number($('#settingSoftwareTaskTimeout').value) || 1800)), softwareTaskRetentionDays: Math.max(1, Math.min(365, Number($('#settingSoftwareTaskRetention').value) || 90)), softwareTaskLogRetentionDays: Math.max(1, Math.min(365, Number($('#settingSoftwareTaskLogRetention').value) || 30)), transferMaxConcurrency: Math.max(1, Math.min(10, Number($('#settingTransferConcurrency').value) || 4)), transferHostMaxConcurrency: Math.max(1, Math.min(5, Number($('#settingTransferHostConcurrency').value) || 2)), transferHistoryRetentionDays: Math.max(1, Math.min(365, Number($('#settingTransferHistoryRetention').value) || 30)), transferTempRetentionHours: Math.max(1, Math.min(168, Number($('#settingTransferTempRetention').value) || 24)), transferProgressPersistIntervalMs: Math.max(250, Math.min(5000, Number($('#settingTransferProgressPersist').value) || 500)) };
   localStorage.setItem('panel_settings', JSON.stringify(settings));
   applyPanelSettings(settings);
   TerminalTabs.sessions.forEach(session => { if (session.term) { session.term.options.fontSize = settings.terminalFontSize; session.fitAddon?.fit(); } });
-  try { if (AppState.isAuthenticated) await http.put('/api/settings/panel', settings); } catch (error) { showToast(`设置仅保存在当前浏览器：${error.message}`, 'info'); }
+  try { if (AppState.isAuthenticated) await http.put('/api/settings/panel', settings); } catch (error) { updateSettingsSaveState('保存失败', 'error'); showToast(`设置仅保存在当前浏览器：${error.message}`, 'info'); return; }
   const aiSaved = saveAiSettingsV2();
-  if (aiSaved) showToast('设置已保存', 'success');
+  if (aiSaved) { updateSettingsSaveState('保存成功', 'success'); showToast('设置已保存', 'success'); }
 }
 
 // 全局函数暴露（供 onclick 使用）

@@ -56,6 +56,28 @@ const MonitorState = {
   samples() { const key = this.key(); if (!this.history.has(key)) this.history.set(key, []); return this.history.get(key); },
 };
 
+function activateMonitorWorkspace(view = 'realtime') {
+  const next = ['realtime', 'history', 'alerts'].includes(view) ? view : 'realtime';
+  $$('.monitor-workspace-tabs [data-monitor-view]').forEach(button => button.classList.toggle('active', button.dataset.monitorView === next));
+  const metrics = $('#monitorMetricsWorkspace');
+  const alerts = $('#alertingWorkspace');
+  if (metrics) metrics.hidden = next === 'alerts';
+  if (alerts) alerts.hidden = next !== 'alerts';
+  if (next === 'alerts') {
+    stopMonitorPolling();
+    if (typeof loadAlerting === 'function') loadAlerting();
+    return;
+  }
+  if (next === 'history') {
+    stopMonitorPolling();
+    setMonitorRange(MonitorState.range === 'realtime' ? '1h' : MonitorState.range);
+    return;
+  }
+  MonitorState.range = 'realtime';
+  $$('.monitor-range').forEach(button => button.classList.toggle('active', button.dataset.monitorRange === 'realtime'));
+  if (PanelRouter?.current?.()?.route === 'monitor') activateMonitorPolling();
+}
+
 function monitorHostId() { return MonitorState.selectedHostId || MonitorState.config?.hostId || AppState.activeHostId || ''; }
 
 function setMonitorRange(range) {
@@ -463,6 +485,7 @@ function initMonitor() {
   $('#btnRefreshMonitor').addEventListener('click', loadMonitor);
   $('#btnRefreshMonitorAnalysis')?.addEventListener('click', () => loadMonitorAnalysis(monitorHostId()));
   $$('.monitor-range').forEach(button => button.addEventListener('click', () => setMonitorRange(button.dataset.monitorRange)));
+  $$('.monitor-workspace-tabs [data-monitor-view]').forEach(button => button.addEventListener('click', () => activateMonitorWorkspace(button.dataset.monitorView)));
   $('#monitorHostSelect').addEventListener('change', event => { try { HostContext.setCurrentHost(event.target.value, 'monitor-selector'); } catch (error) { showToast(error.message, 'error'); } });
   populateMonitorHosts(); renderMonitorChart();
   EventBus.on('connection:changed', connected => { if (!connected) { resetMonitorConnectionState(); return; } if (!MonitorState.selectedHostId) MonitorState.config = AppState.sshConfig; populateMonitorHosts(); loadMonitor(); });
