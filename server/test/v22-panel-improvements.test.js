@@ -47,6 +47,16 @@ test('Agent save always resolves and reveals an install command before reporting
   assert.match(connection, /Agent 接入命令已生成/);
 });
 
+test('remote desktop preserves the browser user gesture while awaiting its launch ticket', () => {
+  const hosts = read('js/hosts.js');
+  const styles = read('css/styles.css');
+  assert.match(hosts, /const popup = window\.open\('about:blank', '_blank', 'noopener,noreferrer'\)/);
+  assert.match(hosts, /popup\.location\.replace\(data\.url\)/);
+  assert.match(hosts, /popup\.close\(\)/);
+  assert.match(styles, /\.agent-install-command code, \.agent-connection-info__token code \{[^}]*white-space: pre-wrap/);
+  assert.match(styles, /overflow-wrap: anywhere/);
+});
+
 test('monitoring UI exposes alerts without notification channel controls', () => {
   const index = read('index.html');
   const alerts = read('js/alerts.js');

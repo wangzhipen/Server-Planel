@@ -601,7 +601,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .agent-metric-grid strong { overflow-wrap: anywhere; }
 .agent-install-command, .agent-connection-info__token { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-input); }
 .agent-install-command[hidden], .agent-connection-info__token[hidden] { display: none; }
-.agent-install-command code, .agent-connection-info__token code { flex: 1; min-width: 0; overflow: auto; white-space: nowrap; }
+.agent-install-command code, .agent-connection-info__token code { flex: 1; min-width: 0; max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; line-height: 1.55; }
 .host-operations-tabs { display: flex; gap: 6px; margin: 18px 0; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-input); }
 .host-operations-tabs button { flex: 1; min-height: 38px; padding: 8px 14px; border: 0; border-radius: calc(var(--radius) - 4px); background: transparent; color: var(--text-secondary); cursor: pointer; font-weight: 600; }
 .host-operations-tabs button.active { color: #fff; background: var(--primary); }

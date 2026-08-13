@@ -261,14 +261,20 @@ async function openSavedHostMonitor(id) {
 }
 
 async function openSavedHostDesktop(id) {
+  // Open during the user gesture; browsers may block a window opened only after async ticket requests.
+  const popup = window.open('about:blank', '_blank', 'noopener,noreferrer');
+  if (!popup) return showToast('远程桌面窗口被浏览器拦截，请允许此站点打开新窗口后重试', 'error');
   try {
     const cfg = await ensureSavedHostConnection(id);
     const protocol = cfg.platform === 'windows' ? 'rdp' : 'ssh';
     const desktopPort = cfg.platform === 'windows' ? (cfg.desktopPort || 3389) : 22;
     const data = await http.post('/api/remote-desktop/launch', { connectionTicket: await HostStore.issueTicket(id, 'remote-desktop'), hostId: cfg.hostId || id, protocol, desktopPort });
     if (!data.url) throw new Error('远程桌面网关未返回地址');
-    window.open(data.url, '_blank', 'noopener,noreferrer');
-  } catch (error) { showToast(`远程桌面打开失败：${error.message}`, 'error'); }
+    popup.location.replace(data.url);
+  } catch (error) {
+    popup.close();
+    showToast(`远程桌面打开失败：${error.message}`, 'error');
+  }
 }
 
 async function initHostList() {
