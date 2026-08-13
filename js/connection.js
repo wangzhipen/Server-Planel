@@ -19,7 +19,10 @@ function getSSHConfig() {
   };
 }
 
-function currentConnectionMode() { return document.querySelector('[data-connection-mode].active')?.dataset.connectionMode || 'direct'; }
+function currentConnectionMode() {
+  if (AppState.connectionMode === 'agent' || AppState.connectionMode === 'direct') return AppState.connectionMode;
+  return document.querySelector('[data-connection-mode].active')?.dataset.connectionMode || 'direct';
+}
 
 const ConnectionTestState = { generation: 0, begin() { this.generation += 1; return this.generation; }, cancel() { this.generation += 1; }, current(value) { return value === this.generation; } };
 
