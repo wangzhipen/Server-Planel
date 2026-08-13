@@ -1,0 +1,154 @@
+'use strict';
+
+/**
+ * Self-contained Linux Agent bootstrap. The registration token is consumed once;
+ * only the Agent credential is persisted with root-only permissions.
+ */
+function buildAgentInstallScript() {
+  return `#!/usr/bin/env bash
+set -euo pipefail
+SERVER=""; AGENT_ID=""; REGISTRATION_TOKEN=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --server) SERVER="$2"; shift 2 ;;
+    --agent-id) AGENT_ID="$2"; shift 2 ;;
+    --token) REGISTRATION_TOKEN="$2"; shift 2 ;;
+    *) echo "未知参数: $1" >&2; exit 2 ;;
+  esac
+done
+if [ -z "$SERVER" ] || [ -z "$AGENT_ID" ] || [ -z "$REGISTRATION_TOKEN" ]; then
+  echo "缺少 --server、--agent-id 或 --token" >&2; exit 2
+fi
+case "$SERVER" in https://*) ;; *) echo "面板地址必须使用 HTTPS" >&2; exit 2 ;; esac
+command -v curl >/dev/null || { echo "需要 curl" >&2; exit 3; }
+command -v python3 >/dev/null || { echo "需要 python3" >&2; exit 3; }
+command -v systemctl >/dev/null || { echo "当前系统不支持 systemd" >&2; exit 3; }
+umask 077
+INSTALL_DIR=/opt/server-panel-agent
+mkdir -p "$INSTALL_DIR"
+export PANEL_AGENT_ID="$AGENT_ID" PANEL_AGENT_REGISTRATION_TOKEN="$REGISTRATION_TOKEN"
+REGISTER_PAYLOAD=$(python3 - <<'PY'
+import json, os, platform, socket
+print(json.dumps({
+    'agentId': os.environ['PANEL_AGENT_ID'],
+    'registrationToken': os.environ['PANEL_AGENT_REGISTRATION_TOKEN'],
+    'version': '3.0.3',
+    'identity': {'hostname': socket.gethostname(), 'os': platform.system(), 'architecture': platform.machine()},
+}, separators=(',', ':')))
+PY
+)
+REGISTER_RESPONSE=$(curl --fail --silent --show-error --connect-timeout 15 --max-time 45 \
+  -H 'Content-Type: application/json' \
+  --data-binary "$REGISTER_PAYLOAD" \
+  "$SERVER/api/agents/register")
+AGENT_TOKEN=$(printf '%s' "$REGISTER_RESPONSE" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("agentToken", ""))')
+test -n "$AGENT_TOKEN" || { echo "Agent 注册失败" >&2; exit 4; }
+printf 'SERVER=%q\nAGENT_ID=%q\nAGENT_TOKEN=%q\n' "$SERVER" "$AGENT_ID" "$AGENT_TOKEN" > "$INSTALL_DIR/agent.env"
+chmod 600 "$INSTALL_DIR/agent.env"
+cat > "$INSTALL_DIR/agent.py" <<'PY'
+#!/usr/bin/env python3
+import json, os, platform, shutil, socket, time, urllib.request
+
+def env_file(path):
+    result = {}
+    for line in open(path, encoding='utf-8'):
+        key, _, value = line.strip().partition('=')
+        result[key] = value.strip("'")
+    return result
+
+def metrics():
+    memory = {}
+    try:
+        for line in open('/proc/meminfo', encoding='utf-8'):
+            key, value = line.split(':', 1); memory[key] = int(value.strip().split()[0]) * 1024
+    except Exception: pass
+    total = memory.get('MemTotal', 0); available = memory.get('MemAvailable', 0)
+    disk = shutil.disk_usage('/')
+    load = os.getloadavg() if hasattr(os, 'getloadavg') else (None, None, None)
+    def cpu_counters():
+        values = [int(value) for value in open('/proc/stat', encoding='utf-8').readline().split()[1:]]
+        return sum(values), values[3] + (values[4] if len(values) > 4 else 0)
+    def network_counters():
+        rx = tx = 0
+        for line in open('/proc/net/dev', encoding='utf-8').read().splitlines()[2:]:
+            name, values = line.split(':', 1); fields = values.split()
+            if name.strip() != 'lo': rx += int(fields[0]); tx += int(fields[8])
+        return rx, tx
+    try:
+        cpu_before = cpu_counters(); net_before = network_counters(); started = time.monotonic(); time.sleep(0.2)
+        cpu_after = cpu_counters(); net_after = network_counters(); elapsed = max(time.monotonic() - started, 0.001)
+        total_delta = cpu_after[0] - cpu_before[0]; idle_delta = cpu_after[1] - cpu_before[1]
+        cpu_percent = round((total_delta - idle_delta) * 100 / total_delta, 2) if total_delta > 0 else None
+        network_rx_rate = round((net_after[0] - net_before[0]) / elapsed, 2)
+        network_tx_rate = round((net_after[1] - net_before[1]) / elapsed, 2)
+    except Exception:
+        cpu_percent = network_rx_rate = network_tx_rate = None
+    try: process_count = sum(1 for name in os.listdir('/proc') if name.isdigit())
+    except Exception: process_count = None
+    return {
+        'cpuPercent': cpu_percent,
+        'memoryTotalBytes': total or None,
+        'memoryUsedBytes': (total - available) if total else None,
+        'memoryPercent': round((total - available) * 100 / total, 2) if total else None,
+        'diskTotalBytes': disk.total,
+        'diskUsedBytes': disk.used,
+        'diskPercent': round(disk.used * 100 / disk.total, 2) if disk.total else None,
+        'disks': [{'mountPoint': '/', 'filesystem': 'root', 'usedBytes': disk.used, 'totalBytes': disk.total, 'freeBytes': disk.free, 'usagePercent': round(disk.used * 100 / disk.total, 2) if disk.total else None}],
+        'load1': load[0], 'load5': load[1], 'load15': load[2],
+        'networkRxBytesPerSec': network_rx_rate,
+        'networkTxBytesPerSec': network_tx_rate,
+        'processCount': process_count,
+        'uptimeSeconds': int(float(open('/proc/uptime').read().split()[0])) if os.path.exists('/proc/uptime') else None,
+    }
+
+config = env_file('/opt/server-panel-agent/agent.env')
+payload = {
+    'version': '3.0.3',
+    'identity': {'hostname': socket.gethostname(), 'os': platform.platform(), 'architecture': platform.machine()},
+    'metrics': metrics(),
+}
+request = urllib.request.Request(
+    config['SERVER'] + '/api/agents/' + config['AGENT_ID'] + '/heartbeat',
+    data=json.dumps(payload).encode(), method='POST',
+    headers={'Authorization': 'Agent ' + config['AGENT_TOKEN'], 'Content-Type': 'application/json'},
+)
+with urllib.request.urlopen(request, timeout=30) as response:
+    if response.status != 200: raise RuntimeError('heartbeat rejected')
+PY
+chmod 700 "$INSTALL_DIR/agent.py"
+cat > /etc/systemd/system/server-panel-agent.service <<'UNIT'
+[Unit]
+Description=Server Panel outbound monitoring agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/server-panel-agent/agent.py
+User=root
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/server-panel-agent
+UNIT
+cat > /etc/systemd/system/server-panel-agent.timer <<'UNIT'
+[Unit]
+Description=Run Server Panel Agent heartbeat
+
+[Timer]
+OnBootSec=10s
+OnUnitActiveSec=30s
+AccuracySec=2s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now server-panel-agent.timer
+systemctl start server-panel-agent.service
+echo "Agent 已安装并完成首次心跳。"
+`;
+}
+
+module.exports = { buildAgentInstallScript };

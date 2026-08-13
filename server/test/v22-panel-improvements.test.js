@@ -1,0 +1,64 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+const root = path.join(__dirname, '..', '..');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+
+test('Agent onboarding is a first-class outbound workflow rather than an SSH test form', () => {
+  const index = read('index.html');
+  const connection = read('js/connection.js');
+  const agents = read('server/routes/agents.js');
+  assert.match(index, /id="agentInstallCommand"/);
+  assert.match(index, /id="btnIssueAgentToken"/);
+  assert.match(index, /Agent 接入方法/);
+  assert.match(connection, /保存并生成接入命令/);
+  assert.match(connection, /agentVersion/);
+  assert.match(connection, /lastHeartbeat/);
+  assert.match(agents, /agents\/install\.sh/);
+  assert.doesNotMatch(connection, /Agent: \$\{data\.message\}/);
+});
+
+test('monitoring UI exposes alerts without notification channel controls', () => {
+  const index = read('index.html');
+  const alerts = read('js/alerts.js');
+  assert.match(index, /告警监控/);
+  assert.doesNotMatch(index, /Webhook 渠道|alertChannelForm|alertRuleChannel/);
+  assert.doesNotMatch(alerts, /\/api\/notifications\/channels|renderChannels|testAlertChannel/);
+});
+
+test('Host Operations renders one active tab with bounded pagination', () => {
+  const index = read('index.html');
+  const operations = read('js/host-operations.js');
+  for (const tab of ['overview', 'services', 'processes', 'ports']) assert.match(index, new RegExp(`data-host-operations-tab="${tab}"`));
+  assert.match(index, /id="hostOperationsServicePageSize"/);
+  assert.match(index, /id="hostOperationsProcessPageSize"/);
+  assert.match(index, /id="hostOperationsPortPageSize"/);
+  assert.match(operations, /activeTab: 'overview'/);
+  assert.match(operations, /pageSize/);
+  assert.doesNotMatch(operations, /section = 'all'/);
+});
+
+test('AI DNS verification validates resolved addresses without requiring a literal IP', () => {
+  const stream = read('server/routes/ai-stream.js');
+  assert.match(stream, /normalizeLookupAddress/);
+  assert.match(stream, /AI_PROVIDER_DNS_FAILED/);
+  assert.match(stream, /AI_PROVIDER_AUTH_FAILED/);
+  assert.match(stream, /AI_PROVIDER_MODEL_NOT_FOUND/);
+});
+
+test('Linux Agent installer is HTTPS-only and performs registration before durable heartbeat', () => {
+  const installer = read('server/agent-installer.js');
+  const agents = read('server/routes/agents.js');
+  assert.match(agents, /agents\/install\.sh/);
+  assert.match(installer, /case "\$SERVER" in https:\/\/*/);
+  assert.match(installer, /\/api\/agents\/register/);
+  assert.match(installer, /json\.dumps/);
+  assert.match(installer, /--data-binary "\$REGISTER_PAYLOAD"/);
+  assert.match(installer, /\/heartbeat/);
+  assert.match(installer, /chmod 600 "\$INSTALL_DIR\/agent\.env"/);
+  assert.doesNotMatch(installer, /REGISTRATION_TOKEN.*agent\.env/);
+});

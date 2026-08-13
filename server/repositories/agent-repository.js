@@ -24,7 +24,7 @@ function publicAgent(row, now = Date.now()) {
 function safeIdentity(raw) {
   try {
     const value = JSON.parse(raw || '{}');
-    return { hostname: String(value.hostname || '').slice(0, 255), os: String(value.os || '').slice(0, 128), architecture: String(value.architecture || '').slice(0, 128) };
+    return { hostname: String(value.hostname || '').slice(0, 255), ipAddress: String(value.ipAddress || '').slice(0, 128), os: String(value.os || '').slice(0, 128), architecture: String(value.architecture || '').slice(0, 128) };
   } catch { return {}; }
 }
 

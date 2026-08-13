@@ -158,6 +158,21 @@ test('service packages and names follow the selected distro version', () => {
   assert.equal(tomcat.serviceName, 'tomcat10');
 });
 
+test('CentOS 7 system MySQL resolves to the supported MariaDB binary package', () => {
+  const platform = {
+    os: 'centos', version: '7', family: 'rhel fedora', arch: 'amd64', packageManager: 'yum', initSystem: 'systemd',
+  };
+  const request = validateInstallRequest({ softwareId: 'mysql', version: 'system', targetDir: '/opt/apps' });
+  const install = buildInstallPlan(request, platform);
+  const uninstall = buildUninstallPlan(request, platform);
+
+  assert.equal(install.packageName, 'mariadb-server');
+  assert.equal(install.serviceName, 'mariadb');
+  assert.match(install.script, /yum .*install -y 'mariadb-server'/);
+  assert.equal(uninstall.packageName, 'mariadb-server');
+  assert.equal(uninstall.serviceName, 'mariadb');
+});
+
 test('OpenRC services are registered and started after package installation', () => {
   const redis = buildInstallPlan(
     validateInstallRequest({ softwareId: 'redis', version: 'system', targetDir: '/opt/apps' }),

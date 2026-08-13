@@ -51,7 +51,7 @@ const HostStore = {
   },
   writeRaw(hosts) { localStorage.setItem(hostStorageKey(), JSON.stringify(hosts)); },
   list() {
-    const source = Array.isArray(this.serverHosts) ? this.serverHosts.map(item => ({ ...item, host: item.address, port: item.sshPort, desktopPort: item.rdpPort, username: item.credential?.username || (item.connectionMode === 'agent' ? 'agent' : ''), platform: item.os, monitorBackend: item.monitorType, connectionMode: item.connectionMode || 'direct', agentId: item.agentId, lastHeartbeat: item.lastHeartbeat, connectionStatus: item.connectionStatus, lastConnectedAt: this.connectedAt.get(item.id) || '' })) : this.readRaw();
+    const source = Array.isArray(this.serverHosts) ? this.serverHosts.map(item => ({ ...item, host: item.address, port: item.sshPort, desktopPort: item.rdpPort, username: item.credential?.username || (item.connectionMode === 'agent' ? 'agent' : ''), platform: item.os, monitorBackend: item.monitorType, connectionMode: item.connectionMode || 'direct', agentId: item.agentId, agentVersion: item.agentVersion, agentIdentity: item.identity || {}, lastHeartbeat: item.lastHeartbeat, connectionStatus: item.connectionStatus, lastConnectedAt: this.connectedAt.get(item.id) || '' })) : this.readRaw();
     return HostModel.sortHosts(source).map(item => {
       const { password, encryptedPassword, encryptedPrivateKey, privateKey, ...safe } = item;
       return { ...safe, password: '' };
@@ -89,7 +89,7 @@ const HostStore = {
   },
   async config(id) {
     const serverHost = this.serverHosts?.find(item => item.id === id);
-    if (serverHost) return { id: serverHost.id, name: serverHost.name, host: serverHost.address, port: serverHost.sshPort, desktopPort: serverHost.rdpPort, username: serverHost.credential?.username || (serverHost.connectionMode === 'agent' ? 'agent' : ''), platform: serverHost.os, environment: serverHost.environment, monitorBackend: serverHost.monitorType, connectionMode: serverHost.connectionMode || 'direct', agentId: serverHost.agentId, lastHeartbeat: serverHost.lastHeartbeat, connectionStatus: serverHost.connectionStatus, hostId: serverHost.id, password: '', privateKey: '' };
+    if (serverHost) return { id: serverHost.id, name: serverHost.name, host: serverHost.address, port: serverHost.sshPort, desktopPort: serverHost.rdpPort, username: serverHost.credential?.username || (serverHost.connectionMode === 'agent' ? 'agent' : ''), platform: serverHost.os, environment: serverHost.environment, monitorBackend: serverHost.monitorType, connectionMode: serverHost.connectionMode || 'direct', agentId: serverHost.agentId, agentVersion: serverHost.agentVersion, agentIdentity: serverHost.identity || {}, lastHeartbeat: serverHost.lastHeartbeat, connectionStatus: serverHost.connectionStatus, hostId: serverHost.id, password: '', privateKey: '' };
     const stored = this.readRaw().find(item => item.id === id);
     if (!stored) throw new Error('主机不存在或已移除');
     const password = await decryptField(stored.encryptedPassword || '');
@@ -149,7 +149,7 @@ function renderHostList() {
 async function loadSavedHost(id) {
   try {
     const cfg = await HostStore.config(id);
-    $('#sshHost').value = cfg.host; $('#sshPort').value = cfg.port; $('#sshDesktopPort').value = cfg.desktopPort || 3389; $('#sshUser').value = cfg.username; $('#sshPlatform').value = cfg.platform || 'linux'; $('#sshEnvironment').value = cfg.environment || 'physical'; $('#sshMonitorBackend').value = cfg.monitorBackend || 'auto'; $('#sshPass').value = cfg.password; $('#sshPrivateKey').value = cfg.privateKey || ''; $('#sshHostName').value = cfg.name || ''; updateConnectionMode(cfg.connectionMode || 'direct'); updatePlatformFields();
+    $('#sshHost').value = cfg.host; $('#sshPort').value = cfg.port; $('#sshDesktopPort').value = cfg.desktopPort || 3389; $('#sshUser').value = cfg.username; $('#sshPlatform').value = cfg.platform || 'linux'; $('#sshEnvironment').value = cfg.environment || 'physical'; $('#sshMonitorBackend').value = cfg.monitorBackend || 'auto'; $('#sshPass').value = cfg.password; $('#sshPrivateKey').value = cfg.privateKey || ''; $('#sshHostName').value = cfg.name || ''; updateConnectionMode(cfg.connectionMode || 'direct'); updatePlatformFields(); if (cfg.connectionMode === 'agent') window.renderAgentStatus?.(cfg);
     AppState.activeHostId = id; AppState.connected = false; AppState.connectionTicket = ''; AppState.connectionTicketExpiresAt = 0; AppState.sshConfig = { host: '', port: 22, desktopPort: 3389, username: '', platform: 'linux', environment: 'physical', monitorBackend: 'auto', password: '', privateKey: '' };
     updateConnIndicator(false); updateUploadAvailability(); EventBus.emit('connection:changed', false); switchTab('connect'); showToast(`已载入 ${cfg.name || cfg.host}，请重新测试连接`, 'info');
   } catch (error) { showToast(error.message, 'error'); }

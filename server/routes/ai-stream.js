@@ -39,13 +39,30 @@ function normalizeAiBaseUrl(baseUrl) {
   url.pathname = url.pathname.replace(/\/+$/, '') || '/';
   return url;
 }
+function aiProviderError(code, message, cause) {
+  const error = new Error(message, cause ? { cause } : undefined);
+  error.code = code;
+  return error;
+}
+function normalizeLookupAddress(entry) {
+  const address = typeof entry === 'string' ? entry : entry?.address;
+  const family = typeof entry === 'object' && entry ? entry.family : net.isIP(String(address || ''));
+  const normalized = String(address || '').trim();
+  const detectedFamily = net.isIP(normalized);
+  if (!detectedFamily) return null;
+  return { address: normalized, family: Number(family) || detectedFamily };
+}
 async function verifiedLookup(baseUrl) {
   const url = normalizeAiBaseUrl(baseUrl);
   const hostname = url.hostname.replace(/^\[|\]$/g, '');
   if (allowedPrivateHost(hostname)) return undefined;
   if (net.isIP(hostname)) return (_hostname, _options, callback) => callback(null, hostname, net.isIP(hostname));
-  const addresses = await dns.lookup(hostname, { all: true, verbatim: true });
-  if (!addresses.length || addresses.some(entry => isPrivateAddress(entry.address))) throw new Error('AI endpoint cannot resolve to a private or loopback address');
+  let resolved;
+  try { resolved = await dns.lookup(hostname, { all: true, verbatim: true }); }
+  catch (cause) { throw aiProviderError('AI_PROVIDER_DNS_FAILED', `无法解析模型服务域名：${hostname}`, cause); }
+  const addresses = (Array.isArray(resolved) ? resolved : [resolved]).map(normalizeLookupAddress).filter(Boolean);
+  if (!addresses.length) throw aiProviderError('AI_PROVIDER_DNS_FAILED', `模型服务域名未解析到有效 IP：${hostname}`);
+  if (addresses.some(entry => isPrivateAddress(entry.address))) throw aiProviderError('AI_PROVIDER_SSRF_BLOCKED', '模型服务解析到内网或本机地址，已被安全策略阻止');
   const address = addresses[0];
   return (_hostname, _options, callback) => callback(null, address.address, address.family);
 }
@@ -127,14 +144,24 @@ function streamResponse(endpoints, apiKey, payload, res, lookup, index = 0, obse
     const request = https.request(endpoints[index], { agent: upstreamAgent, lookup, method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), Accept: 'text/event-stream' }, timeout: 70000 }, upstream => {
       if (shouldTryNextEndpoint(upstream.statusCode, upstream.headers['content-type'], index, endpoints.length)) { upstream.resume(); streamResponse(endpoints, apiKey, payload, res, lookup, index + 1, observer).then(resolve, reject); return; }
       if ((upstream.statusCode || 502) < 200 || (upstream.statusCode || 502) >= 300) {
-        let raw = ''; upstream.setEncoding('utf8'); upstream.on('data', chunk => { raw += chunk; }); upstream.on('end', () => { try { const body = JSON.parse(raw); reject(new Error(body.error?.message || body.message || body.msg || `模型服务请求失败 (HTTP ${upstream.statusCode})`)); } catch { reject(new Error(`模型服务请求失败 (HTTP ${upstream.statusCode})：${raw.slice(0, 180).replace(/\s+/g, ' ') || '上游未返回详情'}`)); } }); return;
+        let raw = ''; upstream.setEncoding('utf8'); upstream.on('data', chunk => { if (raw.length < 8192) raw += chunk; }); upstream.on('end', () => {
+          const status = Number(upstream.statusCode) || 502;
+          let detail = ''; try { const parsed = JSON.parse(raw); detail = String(parsed.error?.message || parsed.message || parsed.msg || ''); } catch { detail = raw.slice(0, 180).replace(/\s+/g, ' '); }
+          if (status === 401 || status === 403) return reject(aiProviderError('AI_PROVIDER_AUTH_FAILED', `API Key 鉴权失败 (HTTP ${status})`));
+          if (status === 404 && /model|模型/i.test(detail)) return reject(aiProviderError('AI_PROVIDER_MODEL_NOT_FOUND', `模型不存在或当前账号无权访问：${payload.model}`));
+          if (status >= 500) return reject(aiProviderError('AI_PROVIDER_UPSTREAM_FAILED', `模型服务暂时不可用 (HTTP ${status})${detail ? `：${detail}` : ''}`));
+          return reject(aiProviderError('AI_PROVIDER_REQUEST_FAILED', `模型服务拒绝请求 (HTTP ${status})${detail ? `：${detail}` : ''}`));
+        }); return;
       }
       res.status(200); res.setHeader('Content-Type', 'text/event-stream; charset=utf-8'); res.setHeader('Cache-Control', 'no-cache, no-transform'); res.setHeader('Connection', 'keep-alive'); res.flushHeaders?.();
       const type = String(upstream.headers['content-type'] || '');
       if (!type.includes('text/event-stream')) { let raw = ''; upstream.setEncoding('utf8'); upstream.on('data', chunk => { raw += chunk; }); upstream.on('end', () => { try { writeJsonAsStream(raw, res, observer); resolve(endpoints[index]); } catch (error) { reject(error); } }); return; }
       upstream.on('data', chunk => { res.write(chunk); observerBuffer += String(chunk); const records = observerBuffer.split(/\r?\n\r?\n/); observerBuffer = records.pop() || ''; records.forEach(record => { const candidate = record.replace(/^data:\s*/, '').trim(); if (!candidate || candidate === '[DONE]') return; try { const item = JSON.parse(candidate); const part = extractProviderPart(item); observer?.({ ...part, usage: item.usage || null }); } catch {} }); }); upstream.on('end', () => { res.end(); resolve(endpoints[index]); }); upstream.on('error', reject);
     });
-    request.on('timeout', () => request.destroy(new Error('模型请求超时'))); request.on('error', reject); request.write(body); request.end();
+    request.on('timeout', () => request.destroy(aiProviderError('AI_PROVIDER_TIMEOUT', '模型服务连接超时，请稍后重试'))); request.on('error', error => {
+      if (!error.code || !String(error.code).startsWith('AI_PROVIDER_')) error.code = 'AI_PROVIDER_NETWORK_FAILED';
+      reject(error);
+    }); request.write(body); request.end();
   });
 }
 
@@ -167,4 +194,4 @@ module.exports = function createAiStreamRouter({ getContextService = () => null,
     }
   };
 };
-module.exports._test = { endpointsFor, endpointCache, endpointCacheKey, extractProviderPart, isPrivateAddress, normalizeAiBaseUrl, prioritizeEndpoints, providerOptions, rememberEndpoint, shouldTryNextEndpoint, writeJsonAsStream };
+module.exports._test = { endpointsFor, endpointCache, endpointCacheKey, extractProviderPart, isPrivateAddress, normalizeAiBaseUrl, normalizeLookupAddress, prioritizeEndpoints, providerOptions, rememberEndpoint, shouldTryNextEndpoint, verifiedLookup, writeJsonAsStream };

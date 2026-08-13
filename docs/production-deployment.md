@@ -15,7 +15,7 @@
 2. 准备 `.env.production`，其中 `CORS_ORIGIN` 使用面板真实 HTTPS 地址。
 3. 执行 `docker compose -f docker-compose.production.yml config` 检查配置。
 4. 执行 `docker compose -f docker-compose.production.yml up -d --build`。
-5. 访问 `/api/ready`，应返回 HTTP 200 和版本 `3.0.2`。
+5. 访问 `/api/ready`，应返回 HTTP 200 和版本 `3.0.3`。
 
 容器以非 root 用户运行，根文件系统只读；上传、日志和认证信息分别存放在持久卷中。Nginx 负责 TLS、登录限流、大文件流式代理和 WebSocket 升级。
 
@@ -31,7 +31,7 @@ systemd 模板启用了只读系统目录、私有临时目录、禁止提权、
 
 ## 验收清单
 
-- `/api/health` 和 `/api/ready` 均返回 HTTP 200，版本为 `3.0.2`。
+- `/api/health` 和 `/api/ready` 均返回 HTTP 200，版本为 `3.0.3`。
 - 使用 `PANEL_ADMIN_USERS` 明确管理员白名单；确认不存在注册入口，非管理员角色 Token 被拒绝。
 - 管理后台“生产就绪检查”没有阻塞项。
 - 使用错误密码触发登录限流，正确登录后可打开后台。

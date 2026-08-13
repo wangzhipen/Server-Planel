@@ -46,6 +46,8 @@ function bindEvents() {
   $('#btnUnlockSSH').addEventListener('click', unlockSSHPassword);
   document.querySelectorAll('[data-connection-mode]').forEach(button => button.addEventListener('click', () => { updateConnectionMode(button.dataset.connectionMode); invalidateSSHConnection(); }));
   $('#btnCopyAgentToken')?.addEventListener('click', copyAgentRegistrationToken);
+  $('#btnCopyAgentCommand')?.addEventListener('click', copyAgentInstallCommand);
+  $('#btnIssueAgentToken')?.addEventListener('click', issueAgentRegistrationToken);
   ['sshHost', 'sshPort', 'sshDesktopPort', 'sshUser', 'sshPass', 'sshPrivateKey', 'sshPlatform', 'sshEnvironment', 'sshMonitorBackend'].forEach(id => $(`#${id}`).addEventListener('input', invalidateSSHConnection));
   $('#sshPlatform').addEventListener('change', () => { updatePlatformFields(); invalidateSSHConnection(); });
 

@@ -105,6 +105,24 @@ function resolveValue(mapping, request, packageManager) {
   return value;
 }
 
+function usesEnterpriseLinux7MariaDb(request, platform = {}) {
+  if (request.softwareId !== 'mysql' || request.version !== 'system') return false;
+  if (!['dnf', 'yum'].includes(platform.packageManager)) return false;
+  const major = Number.parseInt(String(platform.version || '').split('.')[0], 10);
+  const family = `${platform.os || ''} ${platform.family || ''}`.toLowerCase();
+  return Number.isFinite(major) && major <= 7 && /(?:centos|rhel|redhat|fedora|oracle|amzn)/.test(family);
+}
+
+function resolvePlatformPackageName(request, platform) {
+  if (usesEnterpriseLinux7MariaDb(request, platform)) return 'mariadb-server';
+  return resolveValue(PACKAGE_NAMES[platform.packageManager], request, platform.packageManager);
+}
+
+function resolvePlatformServiceName(request, platform) {
+  if (usesEnterpriseLinux7MariaDb(request, platform)) return 'mariadb';
+  return resolveValue(SERVICE_NAMES, request, platform.packageManager);
+}
+
 function packageInstallCommand(packageManager, packageName, repositoryVersion, workspace) {
   const versionedPackage = repositoryVersion && packageManager !== 'pacman'
     ? `${packageName}${['apt', 'zypper', 'apk'].includes(packageManager) ? '=' : '-'}${repositoryVersion}`
@@ -254,10 +272,10 @@ function buildInstallPlan(requestInput, platform, repositoryVersion = null, opti
   const source = options.source || 'native-package';
   const official = source === 'official-binary' ? getOfficialBinaryFallback(request, platform) : null;
   if (source === 'official-binary' && !official) throw new Error(`${request.softwareId} 当前系统没有可用的官方二进制回退源`);
-  const packageName = official?.packageName || resolveValue(PACKAGE_NAMES[platform.packageManager], request, platform.packageManager);
+  const packageName = official?.packageName || resolvePlatformPackageName(request, platform);
   if (!packageName) throw new Error(`${request.softwareId} 暂不支持 ${platform.packageManager} 二进制安装`);
   const workspace = path.join(request.targetDir, request.softwareId, request.version);
-  const serviceName = official ? null : resolveValue(SERVICE_NAMES, request, platform.packageManager);
+  const serviceName = official ? null : resolvePlatformServiceName(request, platform);
   const installCommand = source === 'nginx-official'
     ? nginxOfficialInstallCommand(platform.packageManager, workspace, platform)
     : source === 'official-binary'
@@ -344,10 +362,10 @@ function buildUninstallPlan(requestInput, platform) {
   const request = validateInstallRequest(requestInput);
   if (!PACKAGE_NAMES[platform.packageManager]) throw new Error(`褰撳墠 Linux 鍖呯鐞嗗櫒鏆備笉鏀寔: ${platform.packageManager}`);
   if (!['amd64', 'arm64'].includes(platform.arch)) throw new Error(`褰撳墠 CPU 鏋舵瀯鏆備笉鏀寔: ${platform.arch}`);
-  const packageName = resolveValue(PACKAGE_NAMES[platform.packageManager], request, platform.packageManager);
+  const packageName = resolvePlatformPackageName(request, platform);
   if (!packageName) throw new Error(`${request.softwareId} 鏆備笉鏀寔 ${platform.packageManager} 鍗歌浇`);
   const workspace = path.join(request.targetDir, request.softwareId, request.version);
-  const serviceName = resolveValue(SERVICE_NAMES, request, platform.packageManager);
+  const serviceName = resolvePlatformServiceName(request, platform);
   const installedCheck = packageInstalledCommand(platform.packageManager, packageName);
   const removeCommand = packageRemoveCommand(platform.packageManager, packageName);
   const stopService = serviceStopCommand(serviceName, platform.initSystem);

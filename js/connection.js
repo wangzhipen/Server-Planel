@@ -25,10 +25,14 @@ function updateConnectionMode(mode = currentConnectionMode()) {
   const connectionMode = mode === 'agent' ? 'agent' : 'direct';
   AppState.connectionMode = connectionMode;
   document.querySelectorAll('[data-connection-mode]').forEach(button => button.classList.toggle('active', button.dataset.connectionMode === connectionMode));
-  ['sshUser', 'sshPass', 'sshPrivateKey'].forEach(id => $(`#${id}`)?.closest('.form-field')?.toggleAttribute('hidden', connectionMode === 'agent'));
+  document.querySelectorAll('.direct-connection-field').forEach(field => field.toggleAttribute('hidden', connectionMode === 'agent'));
   $('#sshDesktopPortField')?.toggleAttribute('hidden', connectionMode === 'agent' || $('#sshPlatform')?.value !== 'windows');
   $('#agentConnectionInfo')?.toggleAttribute('hidden', connectionMode !== 'agent');
   $('#btnUnlockSSH')?.toggleAttribute('hidden', connectionMode === 'agent');
+  const testLabel = $('#btnTestConn span:last-child');
+  const saveLabel = $('#btnSaveConn span:last-child');
+  if (testLabel) testLabel.textContent = connectionMode === 'agent' ? '检查 Agent 状态' : '测试连接';
+  if (saveLabel) saveLabel.textContent = connectionMode === 'agent' ? '保存并生成接入命令' : '保存到主机列表';
   if (connectionMode === 'agent') {
     $('#sshUser').value = 'agent'; $('#sshPass').value = ''; $('#sshPrivateKey').value = '';
     $('#agentConnectionStatus').textContent = 'Agent 将从目标主机主动连接面板';
@@ -40,8 +44,24 @@ function renderAgentRegistration(registration) {
   if (!registration?.registrationToken) return;
   const box = $('#agentRegistrationToken'); if (!box) return;
   box.hidden = false; box.querySelector('code').textContent = registration.registrationToken;
-  $('#agentConnectionStatus').textContent = `Agent ID: ${registration.agentId}`;
+  $('#agentConnectionStatus').textContent = '等待 Agent 注册';
+  $('#agentIdValue').textContent = registration.agentId;
   $('#agentConnectionDetail').textContent = `注册令牌将在 ${new Date(registration.registrationExpiresAt).toLocaleString()} 失效，仅可使用一次。`;
+  const panelUrl = location.origin;
+  const command = `curl -fsSL ${panelUrl}/api/agents/install.sh | sudo bash -s -- --server ${panelUrl} --agent-id ${registration.agentId} --token ${registration.registrationToken}`;
+  $('#agentInstallCommand').textContent = command;
+  $('#agentInstallCommandBox').hidden = false;
+  $('#btnIssueAgentToken').hidden = false;
+}
+
+function renderAgentStatus(host = {}) {
+  const identity = host.agentIdentity || host.identity || {};
+  $('#agentIdValue').textContent = host.agentId || '--';
+  $('#agentVersion').textContent = host.agentVersion || '--';
+  $('#agentLastHeartbeat').textContent = host.lastHeartbeat ? formatTime(host.lastHeartbeat) : '--';
+  $('#agentIdentity').textContent = [identity.hostname, identity.ipAddress].filter(Boolean).join(' / ') || host.host || '--';
+  $('#agentMetricsStatus').textContent = host.lastHeartbeat ? '已接收实时数据' : '等待采样';
+  $('#agentConnectionStatus').textContent = host.connectionStatus === 'online' ? '在线' : host.agentId ? '待注册或离线' : '等待创建';
 }
 
 async function copyAgentRegistrationToken() {
@@ -49,7 +69,19 @@ async function copyAgentRegistrationToken() {
   if (!value) return showToast('请先保存 Agent 主机以生成注册令牌', 'info');
   try { await navigator.clipboard.writeText(value); showToast('已复制一次性注册令牌', 'success'); } catch { showToast('浏览器无法复制令牌，请手动复制', 'error'); }
 }
+async function copyAgentInstallCommand() {
+  const value = $('#agentInstallCommand')?.textContent || '';
+  if (!value) return showToast('请先保存 Agent 主机以生成安装命令', 'info');
+  try { await navigator.clipboard.writeText(value); showToast('已复制 Agent 安装命令', 'success'); } catch { showToast('浏览器无法复制，请手动复制', 'error'); }
+}
+async function issueAgentRegistrationToken() {
+  const hostId = AppState.activeHostId;
+  if (!hostId) return showToast('请先保存 Agent 主机', 'info');
+  try { renderAgentRegistration(await http.post(`/api/hosts/${encodeURIComponent(hostId)}/agent/registration-token`, {})); showToast('已生成新的一次性 Token', 'success'); }
+  catch (error) { showToast(error.message, 'error'); }
+}
 window.renderAgentRegistration = renderAgentRegistration;
+window.renderAgentStatus = renderAgentStatus;
 
 async function saveSSHConfig() {
   const cfg = getSSHConfig();
@@ -65,7 +97,11 @@ async function saveSSHConfig() {
       AppState.activeHostId = saved.id;
       AppState.hosts = HostStore.list();
       renderHostList();
-      showToast('主机已保存到主机列表', 'success');
+      if (cfg.connectionMode === 'agent') {
+        const current = HostStore.list().find(item => item.id === saved.id) || saved;
+        renderAgentStatus(current);
+        showToast('Agent 主机已保存，请在目标主机执行安装命令', 'success');
+      } else showToast('主机已保存到主机列表', 'success');
     } catch (error) { showToast(error.message, 'error'); }
   };
   if (Array.isArray(HostStore.serverHosts)) return persist('');
@@ -117,7 +153,8 @@ async function testConnection() {
       const data = await http.post(`/api/hosts/${encodeURIComponent(existingAgent.id)}/test`, {});
       if (!data.success) throw new Error(data.message);
       resultEl.className = 'conn-result success';
-      resultEl.textContent = `Agent: ${data.message}`;
+      resultEl.textContent = data.message || 'Agent 在线，监控正常';
+      await HostStore.refreshServer(); renderAgentStatus(HostStore.list().find(item => item.id === existingAgent.id) || existingAgent);
       AppState.activeHostId = existingAgent.id; AppState.connected = true; AppState.connectionTicket = ''; AppState.connectionTicketExpiresAt = 0;
       updateConnIndicator(true); EventBus.emit('connection:changed', true); renderHostList(); return;
     }

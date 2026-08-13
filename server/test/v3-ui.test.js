@@ -44,7 +44,7 @@ test('WebShell and file workspace actions have explicit accessible labels', () =
   assert.match(index, /id="btnSoftwareBundlePlan"[^>]*data-ui-icon|id="btnSoftwareBundlePlan"[^>]*>[\s\S]*data-ui-icon="log"/);
   assert.match(index, /id="btnSoftwareBundleDeploy"[^>]*>[\s\S]*data-ui-icon="bolt"/);
   assert.match(index, /data-mode="server"[\s\S]*data-ui-icon="server"/);
-  assert.match(index, /Windows 主机在远程桌面启用时验证 RDP/);
+  assert.match(index.replace(/\s+/g, ' '), /Windows 主机在远程桌面启用时验证 RDP/);
 });
 
 test('V1.9 Host Operations UI stays Host-ID scoped and uses the shared safe interaction seams', () => {

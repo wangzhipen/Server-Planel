@@ -1,364 +1,1847 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>服务器管理面板</title>
-  <link rel="stylesheet" href="css/styles.css">
-  <link rel="stylesheet" href="css/v3.css">
-  <!-- xterm.js -->
-  <link rel="stylesheet" href="/vendor/xterm/css/xterm.css">
-  <script src="/vendor/xterm/lib/xterm.js"></script>
-  <script src="/vendor/xterm-addon-fit/lib/addon-fit.js"></script>
-</head>
-<body>
-  <div class="app">
-    <!-- ===== 顶栏 ===== -->
-    <header class="topbar">
-      <h1 class="app-brand"><span class="app-brand-icon" data-ui-icon="server" aria-hidden="true"></span><span>服务器管理面板</span></h1>
-      <div class="topbar-right">
-        <label class="global-host-context"><span class="sr-only">当前服务器</span><span data-ui-icon="server" aria-hidden="true"></span><select id="globalHostSelector" aria-label="选择当前服务器"><option value="">选择服务器</option></select></label>
-        <span class="conn-indicator" id="connIndicator">
-          <span class="dot"></span> 未连接
-        </span>
-        <button class="theme-toggle" id="themeToggle" aria-label="切换深色或浅色主题">◐</button>
-      </div>
-    </header>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>服务器管理面板</title>
+    <link rel="stylesheet" href="css/styles.css" />
+    <link rel="stylesheet" href="css/v3.css" />
+    <!-- xterm.js -->
+    <link rel="stylesheet" href="/vendor/xterm/css/xterm.css" />
+    <script src="/vendor/xterm/lib/xterm.js"></script>
+    <script src="/vendor/xterm-addon-fit/lib/addon-fit.js"></script>
+  </head>
+  <body>
+    <div class="app">
+      <!-- ===== 顶栏 ===== -->
+      <header class="topbar">
+        <h1 class="app-brand">
+          <span
+            class="app-brand-icon"
+            data-ui-icon="server"
+            aria-hidden="true"
+          ></span
+          ><span>服务器管理面板</span>
+        </h1>
+        <div class="topbar-right">
+          <label class="global-host-context"
+            ><span class="sr-only">当前服务器</span
+            ><span data-ui-icon="server" aria-hidden="true"></span
+            ><select id="globalHostSelector" aria-label="选择当前服务器">
+              <option value="">选择服务器</option>
+            </select></label
+          >
+          <span class="conn-indicator" id="connIndicator">
+            <span class="dot"></span> 未连接
+          </span>
+          <button
+            class="theme-toggle"
+            id="themeToggle"
+            aria-label="切换深色或浅色主题"
+          >
+            ◐
+          </button>
+        </div>
+      </header>
 
-    <!-- Registry-owned navigation. Feature pages remain gradual migrations of existing panels. -->
-    <nav class="tabs" id="panelNavigation" aria-label="面板导航"></nav>
+      <!-- Registry-owned navigation. Feature pages remain gradual migrations of existing panels. -->
+      <nav class="tabs" id="panelNavigation" aria-label="面板导航"></nav>
 
-    <!-- ===== TAB 1: 连接 ===== -->
-    <section class="panel active" id="panel-connect">
-      <div class="card">
-        <h2><span class="section-icon" data-ui-icon="plug" aria-hidden="true"></span>服务器连接配置</h2>
-        <div class="connection-mode" role="group" aria-label="连接方式">
-          <span class="connection-mode__label"><span data-ui-icon="link" aria-hidden="true"></span>连接方式</span>
-          <button class="connection-mode__option active" type="button" data-connection-mode="direct"><span data-ui-icon="server" aria-hidden="true"></span>直接连接</button>
-          <button class="connection-mode__option" type="button" data-connection-mode="agent"><span data-ui-icon="bolt" aria-hidden="true"></span>Agent 接入</button>
-        </div>
-        <div class="form-grid">
-          <div class="form-field">
-            <label>主机地址 *</label>
-            <input type="text" id="sshHost" placeholder="192.168.1.100 或 example.com">
+      <!-- ===== TAB 1: 连接 ===== -->
+      <section class="panel active" id="panel-connect">
+        <div class="card">
+          <h2>
+            <span
+              class="section-icon"
+              data-ui-icon="plug"
+              aria-hidden="true"
+            ></span
+            >服务器连接配置
+          </h2>
+          <div class="connection-mode" role="group" aria-label="连接方式">
+            <span class="connection-mode__label"
+              ><span data-ui-icon="link" aria-hidden="true"></span
+              >连接方式</span
+            >
+            <button
+              class="connection-mode__option active"
+              type="button"
+              data-connection-mode="direct"
+            >
+              <span data-ui-icon="server" aria-hidden="true"></span>直接连接
+            </button>
+            <button
+              class="connection-mode__option"
+              type="button"
+              data-connection-mode="agent"
+            >
+              <span data-ui-icon="bolt" aria-hidden="true"></span>Agent 接入
+            </button>
           </div>
-          <div class="form-field">
-            <label>端口</label>
-            <input type="number" id="sshPort" placeholder="22" value="22">
-          </div>
-          <div class="form-field" id="sshDesktopPortField" hidden>
-            <label>RDP 端口</label>
-            <input type="number" id="sshDesktopPort" placeholder="3389" value="3389" min="1" max="65535">
-          </div>
-          <div class="form-field">
-            <label>用户名 *</label>
-            <input type="text" id="sshUser" placeholder="root">
-          </div>
-          <div class="form-field">
-            <label>自定义主机名</label>
-            <input type="text" id="sshHostName" placeholder="例如：生产 Web 服务器">
-          </div>
-          <div class="form-field">
-            <label>操作系统</label>
-            <select id="sshPlatform"><option value="linux">Linux / Unix</option><option value="windows">Windows Server</option></select>
-          </div>
-          <div class="form-field">
-            <label>主机环境</label>
-            <select id="sshEnvironment"><option value="physical">物理机 / 普通主机</option><option value="vmware">VMware 虚拟机</option><option value="cloud">云服务器虚拟机</option></select>
-          </div>
-          <div class="form-field">
-            <label>监控后端</label>
-            <select id="sshMonitorBackend"><option value="auto">自动（Prometheus 优先）</option><option value="prometheus">Prometheus exporter</option><option value="ssh">SSH 实时采样</option><option value="none">未启用监控</option></select>
-          </div>
-          <div class="form-field">
-            <label>密码</label>
-            <input type="password" id="sshPass" placeholder="••••••••">
-          </div>
-          <div class="form-field form-field-wide">
-            <label>SSH 私钥（可选）</label>
-            <textarea id="sshPrivateKey" rows="4" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
-          </div>
-        </div>
-        <div class="agent-connection-info" id="agentConnectionInfo" hidden aria-live="polite">
-          <div class="agent-connection-info__status"><span data-ui-icon="bolt" aria-hidden="true"></span><div><strong id="agentConnectionStatus">等待保存并生成注册信息</strong><small id="agentConnectionDetail">Agent 主动通过 HTTPS 连接面板，无需开放 SSH 公网端口。</small></div></div>
-          <div class="agent-connection-info__token" id="agentRegistrationToken" hidden><code></code><button type="button" class="btn btn-secondary btn-sm icon-label" id="btnCopyAgentToken" title="复制一次性注册令牌"><span data-ui-icon="copy" aria-hidden="true"></span><span>复制</span></button></div>
-        </div>
-        <div class="conn-actions">
-          <button class="btn btn-primary icon-label" id="btnTestConn"><span data-ui-icon="search" aria-hidden="true"></span><span>测试连接</span></button>
-          <button class="btn btn-secondary icon-label" id="btnSaveConn"><span data-ui-icon="save" aria-hidden="true"></span><span>保存到主机列表</span></button>
-          <button class="btn btn-secondary icon-label" id="btnUnlockSSH"><span data-ui-icon="lock" aria-hidden="true"></span><span>解锁密码</span></button>
-        </div>
-        <p class="connection-note">Linux 主机测试验证 SSH；Windows 主机在远程桌面启用时验证 RDP。VMware/云虚拟机使用客体 IP 或 DNS 连接，并可复用 Prometheus exporter 监控；远程 SFTP 与 WebShell 仅用于已验证 SSH 管理通道。</p>
-        <div class="conn-result" id="connResult" style="display:none"></div>
-      </div>
-      <section class="ops-overview" id="opsOverview" aria-label="当前主机运维概览"></section>
-      <div class="card host-list-card">
-        <div class="panel-heading"><div><h2><span class="section-icon" data-ui-icon="server" aria-hidden="true"></span>主机列表</h2><p class="panel-subtitle">保存测试成功的主机，可独立测试、打开 WebShell 或查看监控</p></div><button class="btn btn-secondary btn-sm icon-label" id="btnTestAllHosts"><span data-ui-icon="bolt" aria-hidden="true"></span><span>全部测试</span></button></div>
-        <div id="hostList"></div>
-      </div>
-    </section>
-
-    <!-- ===== TAB 2: 上传 ===== -->
-    <section class="panel" id="panel-upload">
-      <div class="card">
-        <h2><span class="section-icon" data-ui-icon="upload" aria-hidden="true"></span>上传文件</h2>
-
-        <!-- 上传模式切换 -->
-        <div class="upload-mode-row">
-          <span class="mode-label">上传目标：</span>
-          <button class="mode-btn active icon-label" data-mode="server"><span data-ui-icon="server" aria-hidden="true"></span><span>面板服务器</span></button>
-          <button class="mode-btn icon-label" data-mode="remote"><span data-ui-icon="link" aria-hidden="true"></span><span>当前 SSH 主机</span></button>
-          <button class="mode-btn icon-label" data-mode="oss"><span data-ui-icon="cloud" aria-hidden="true"></span><span>OSS</span></button>
-        </div>
-
-        <!-- 目标目录 -->
-        <div class="upload-dir-row">
-          <label>目标目录：</label>
-          <input type="text" id="uploadDir" placeholder="如 videos/2026/（面板模式可留空）">
-        </div>
-        <p class="upload-location-hint" id="uploadLocationHint">实际保存位置：面板服务器 /uploads/（根目录）</p>
-
-        <!-- 预设目录 -->
-        <div class="dir-presets" id="dirPresets"></div>
-
-        <!-- 目录历史 -->
-        <div class="dir-history" id="dirHistory"></div>
-
-        <!-- 拖拽区 -->
-        <div class="drop-zone" id="dropZone">
-          <div class="dz-icon">📂</div>
-          <p><b>点击选择</b> 或拖拽文件到此处</p>
-          <p class="dz-hint">支持任意文件类型 · 单文件最大 5GB · 最多 50 个</p>
-          <input type="file" id="fileInput" multiple hidden>
-        </div>
-
-        <!-- 文件列表 -->
-        <div class="upload-list" id="uploadList"></div>
-        <div class="upload-summary" id="uploadSummary" hidden></div>
-
-        <!-- 上传按钮 -->
-        <div class="upload-actions">
-          <button class="btn btn-primary btn-lg icon-label" id="btnUpload" disabled><span data-ui-icon="upload" aria-hidden="true"></span><span>开始上传</span></button>
-          <button class="btn btn-secondary icon-label" id="btnClearFiles"><span data-ui-icon="trash" aria-hidden="true"></span><span>清空列表</span></button>
-        </div>
-
-        <!-- 进度条 -->
-        <div class="upload-progress" id="uploadProgress" style="display:none">
-          <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
-          <span class="progress-text" id="progressText">0%</span>
-        </div>
-      </div>
-    </section>
-
-    <!-- ===== TAB 3: 终端 ===== -->
-    <section class="panel" id="panel-terminal">
-      <div class="card terminal-card">
-        <div class="terminal-header">
-          <div class="terminal-title"><h2><span data-ui-icon="terminal" aria-hidden="true"></span>Web Shell</h2><span class="terminal-status" id="terminalStatus">未连接</span></div>
-          <div class="terminal-actions">
-            <button class="btn btn-sm btn-primary terminal-action" id="btnConnectShell"><span data-ui-icon="plus" aria-hidden="true"></span><span>新建会话</span></button>
-            <button class="btn btn-sm btn-danger terminal-action" id="btnDisconnectShell" disabled title="断开当前会话"><span data-ui-icon="stop" aria-hidden="true"></span><span>断开</span></button>
-            <button class="btn btn-sm btn-secondary terminal-action" id="btnClearTerminal" disabled title="清空当前终端输出"><span data-ui-icon="clear" aria-hidden="true"></span><span>清屏</span></button>
-            <button class="btn btn-sm btn-secondary terminal-action" id="btnCopyTerminal" disabled title="复制当前选中的终端内容"><span data-ui-icon="copy" aria-hidden="true"></span><span>复制</span></button>
-            <button class="btn btn-sm btn-secondary terminal-action" id="btnExportTerminal" disabled title="下载当前终端会话输出"><span data-ui-icon="download" aria-hidden="true"></span><span>日志</span></button>
-            <button class="btn btn-sm btn-secondary terminal-action" id="btnReconnectShell" disabled title="重新连接当前会话"><span data-ui-icon="refresh" aria-hidden="true"></span><span>重连</span></button>
-            <button class="btn btn-sm btn-secondary terminal-action" id="btnFullscreenTerminal" title="切换终端全屏"><span data-ui-icon="fullscreen" aria-hidden="true"></span><span>全屏</span></button>
-          </div>
-        </div>
-        <div class="terminal-context" id="terminalContext">选择一个会话开始使用</div>
-        <div class="terminal-quick-commands" id="terminalQuickCommands"></div>
-        <div class="terminal-tabs" id="terminalTabs"></div>
-        <div class="terminal-container" id="terminalContainer">
-          <div class="terminal-placeholder" id="terminalPlaceholder">
-            <span class="terminal-placeholder-icon" data-ui-icon="terminal" aria-hidden="true"></span>
-            <p><strong>尚未打开终端会话</strong>点击“新建会话”，或从主机列表选择 WebShell。</p>
-            <p class="sub">需要先完成 SSH 连接测试；每个主机使用独立会话标签。</p>
-          </div>
-          <div id="terminalEl" style="display:none"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ===== TAB 4: 软件下载 ===== -->
-    <section class="panel" id="panel-software">
-      <div class="card">
-        <div class="panel-heading">
-          <div>
-            <h2><span class="section-icon" data-ui-icon="package" aria-hidden="true"></span>软件下载</h2>
-            <p class="panel-subtitle">识别 Linux 环境、解析二进制依赖，并实时输出一键安装过程</p>
-          </div>
-          <div class="software-top-actions">
-            <button class="btn btn-secondary btn-sm icon-label" id="btnSoftwarePreflight" disabled><span data-ui-icon="search" aria-hidden="true"></span><span>环境预检</span></button>
-            <button class="btn btn-primary btn-sm icon-label" id="btnSoftwareInstall" disabled><span data-ui-icon="package" aria-hidden="true"></span><span>一键安装</span></button>
-            <button class="btn btn-danger btn-sm icon-label" id="btnSoftwareRemove" disabled><span data-ui-icon="trash" aria-hidden="true"></span><span>一键删除</span></button>
-          </div>
-          <select class="software-connection-status software-host-select" id="softwareConnectionStatus" aria-label="选择软件下载目标服务器"><option value="">请先测试 SSH 连接</option></select>
-        </div>
-        <div class="software-toolbar">
-          <input id="softwareSearch" type="search" placeholder="搜索 PHP、Nginx、数据库或中间件">
-          <select id="softwareCategory"><option value="">全部分类</option></select>
-        </div>
-        <div class="software-grid" id="softwareCatalog">
-          <div class="software-loading"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div>
-        </div>
-        <div class="software-pagination" id="softwarePagination" hidden></div>
-      </div>
-
-      <div class="card software-install-card" id="softwareInstallCard" hidden>
-        <div class="panel-heading">
-          <div>
-            <h2 id="softwareSelectedTitle">选择一个软件</h2>
-            <p class="panel-subtitle" id="softwareSelectedDescription">从上方目录选择要安装的开源组件</p>
-          </div>
-          <span class="software-badge">官方/发行版二进制</span>
-        </div>
-        <div class="software-bundle-config" id="softwareBundleConfig" hidden>
-          <div class="form-grid software-form-grid">
+          <div class="form-grid">
             <div class="form-field">
-              <label for="softwareBundleVersion">部署配置</label>
-              <select id="softwareBundleVersion" aria-label="选择部署配置"><option value="">请选择部署配置</option></select>
+              <label>主机地址 *</label>
+              <input
+                type="text"
+                id="sshHost"
+                placeholder="192.168.1.100 或 example.com"
+              />
+            </div>
+            <div class="form-field direct-connection-field">
+              <label>端口</label>
+              <input type="number" id="sshPort" placeholder="22" value="22" />
+            </div>
+            <div class="form-field" id="sshDesktopPortField" hidden>
+              <label>RDP 端口</label>
+              <input
+                type="number"
+                id="sshDesktopPort"
+                placeholder="3389"
+                value="3389"
+                min="1"
+                max="65535"
+              />
+            </div>
+            <div class="form-field direct-connection-field">
+              <label>用户名 *</label>
+              <input type="text" id="sshUser" placeholder="root" />
+            </div>
+            <div class="form-field">
+              <label>自定义主机名</label>
+              <input
+                type="text"
+                id="sshHostName"
+                placeholder="例如：生产 Web 服务器"
+              />
+            </div>
+            <div class="form-field">
+              <label>操作系统</label>
+              <select id="sshPlatform">
+                <option value="linux">Linux / Unix</option>
+                <option value="windows">Windows Server</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label>主机环境</label>
+              <select id="sshEnvironment">
+                <option value="physical">物理机 / 普通主机</option>
+                <option value="vmware">VMware 虚拟机</option>
+                <option value="cloud">云服务器虚拟机</option>
+              </select>
+            </div>
+            <div class="form-field direct-connection-field">
+              <label>监控后端</label>
+              <select id="sshMonitorBackend">
+                <option value="auto">自动（Prometheus 优先）</option>
+                <option value="prometheus">Prometheus exporter</option>
+                <option value="ssh">SSH 实时采样</option>
+                <option value="none">未启用监控</option>
+              </select>
+            </div>
+            <div class="form-field direct-connection-field">
+              <label>密码</label>
+              <input type="password" id="sshPass" placeholder="••••••••" />
+            </div>
+            <div class="form-field form-field-wide direct-connection-field">
+              <label>SSH 私钥（可选）</label>
+              <textarea
+                id="sshPrivateKey"
+                rows="4"
+                placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
+              ></textarea>
             </div>
           </div>
-          <div class="software-bundle-modules" id="softwareBundleModules" aria-label="模块版本配置"></div>
-          <input id="softwareBundleSelect" type="hidden" value="">
-          <div class="software-bundle-actions">
-            <button class="btn btn-secondary btn-sm icon-label" id="btnSoftwareBundlePreflight" disabled><span data-ui-icon="search" aria-hidden="true"></span><span>模块预检查</span></button>
-            <button class="btn btn-secondary btn-sm icon-label" id="btnSoftwareBundlePlan" disabled><span data-ui-icon="log" aria-hidden="true"></span><span>查看部署清单</span></button>
-            <button class="btn btn-primary btn-sm icon-label" id="btnSoftwareBundleDeploy" disabled><span data-ui-icon="bolt" aria-hidden="true"></span><span>一键部署</span></button>
+          <div
+            class="agent-connection-info"
+            id="agentConnectionInfo"
+            hidden
+            aria-live="polite"
+          >
+            <div class="agent-connection-info__status">
+              <span data-ui-icon="bolt" aria-hidden="true"></span>
+              <div>
+                <strong>Agent 接入方法</strong
+                ><small id="agentConnectionDetail"
+                  >目标主机主动通过 HTTPS 连接面板，无需开放 SSH
+                  公网端口。</small
+                >
+              </div>
+            </div>
+            <div class="agent-status-grid">
+              <span
+                ><small>Agent 状态</small
+                ><strong id="agentConnectionStatus">等待创建</strong></span
+              >
+              <span
+                ><small>Agent ID</small
+                ><strong id="agentIdValue">--</strong></span
+              >
+              <span
+                ><small>最后心跳</small
+                ><strong id="agentLastHeartbeat">--</strong></span
+              >
+              <span
+                ><small>Agent 版本</small
+                ><strong id="agentVersion">--</strong></span
+              >
+              <span
+                ><small>Hostname / IP</small
+                ><strong id="agentIdentity">--</strong></span
+              >
+              <span
+                ><small>监控数据</small
+                ><strong id="agentMetricsStatus">等待采样</strong></span
+              >
+            </div>
+            <div
+              class="agent-connection-info__token"
+              id="agentRegistrationToken"
+              hidden
+            >
+              <small>一次性注册 Token</small><code></code
+              ><button
+                type="button"
+                class="btn btn-secondary btn-sm icon-label"
+                id="btnCopyAgentToken"
+                title="复制一次性注册令牌"
+              >
+                <span data-ui-icon="copy" aria-hidden="true"></span
+                ><span>复制</span>
+              </button>
+            </div>
+            <div
+              class="agent-install-command"
+              id="agentInstallCommandBox"
+              hidden
+            >
+              <small>Linux 安装命令</small><code id="agentInstallCommand"></code
+              ><button
+                type="button"
+                class="btn btn-secondary btn-sm icon-label"
+                id="btnCopyAgentCommand"
+              >
+                <span data-ui-icon="copy" aria-hidden="true"></span
+                ><span>复制命令</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm icon-label"
+              id="btnIssueAgentToken"
+              hidden
+            >
+              <span data-ui-icon="refresh" aria-hidden="true"></span
+              ><span>重新生成一次性 Token</span>
+            </button>
           </div>
-          <div class="software-bundle-plan" id="softwareBundlePlan" hidden aria-live="polite"></div>
-        </div>
-        <div class="form-grid software-form-grid">
-          <div class="form-field" id="softwareSingleVersionField">
-            <label for="softwareVersion">版本</label>
-            <select id="softwareVersion" disabled><option value="">请先选择软件</option></select>
+          <div class="conn-actions">
+            <button class="btn btn-primary icon-label" id="btnTestConn">
+              <span data-ui-icon="search" aria-hidden="true"></span
+              ><span>测试连接</span>
+            </button>
+            <button class="btn btn-secondary icon-label" id="btnSaveConn">
+              <span data-ui-icon="save" aria-hidden="true"></span
+              ><span>保存到主机列表</span>
+            </button>
+            <button class="btn btn-secondary icon-label" id="btnUnlockSSH">
+              <span data-ui-icon="lock" aria-hidden="true"></span
+              ><span>解锁密码</span>
+            </button>
           </div>
-          <div class="form-field">
-            <label for="softwareTargetDir">安装工作目录</label>
-            <input id="softwareTargetDir" value="/opt/server-panel/software" placeholder="/opt/server-panel/software">
+          <p class="connection-note">
+            Linux 主机测试验证 SSH；Windows 主机在远程桌面启用时验证
+            RDP。VMware/云虚拟机使用客体 IP 或 DNS 连接，并可复用 Prometheus
+            exporter 监控；远程 SFTP 与 WebShell 仅用于已验证 SSH 管理通道。
+          </p>
+          <div class="conn-result" id="connResult" style="display: none"></div>
+        </div>
+        <section
+          class="ops-overview"
+          id="opsOverview"
+          aria-label="当前主机运维概览"
+        ></section>
+        <div class="card host-list-card">
+          <div class="panel-heading">
+            <div>
+              <h2>
+                <span
+                  class="section-icon"
+                  data-ui-icon="server"
+                  aria-hidden="true"
+                ></span
+                >主机列表
+              </h2>
+              <p class="panel-subtitle">
+                保存测试成功的主机，可独立测试、打开 WebShell 或查看监控
+              </p>
+            </div>
+            <button
+              class="btn btn-secondary btn-sm icon-label"
+              id="btnTestAllHosts"
+            >
+              <span data-ui-icon="bolt" aria-hidden="true"></span
+              ><span>全部测试</span>
+            </button>
+          </div>
+          <div id="hostList"></div>
+        </div>
+      </section>
+
+      <!-- ===== TAB 2: 上传 ===== -->
+      <section class="panel" id="panel-upload">
+        <div class="card">
+          <h2>
+            <span
+              class="section-icon"
+              data-ui-icon="upload"
+              aria-hidden="true"
+            ></span
+            >上传文件
+          </h2>
+
+          <!-- 上传模式切换 -->
+          <div class="upload-mode-row">
+            <span class="mode-label">上传目标：</span>
+            <button class="mode-btn active icon-label" data-mode="server">
+              <span data-ui-icon="server" aria-hidden="true"></span
+              ><span>面板服务器</span>
+            </button>
+            <button class="mode-btn icon-label" data-mode="remote">
+              <span data-ui-icon="link" aria-hidden="true"></span
+              ><span>当前 SSH 主机</span>
+            </button>
+            <button class="mode-btn icon-label" data-mode="oss">
+              <span data-ui-icon="cloud" aria-hidden="true"></span
+              ><span>OSS</span>
+            </button>
+          </div>
+
+          <!-- 目标目录 -->
+          <div class="upload-dir-row">
+            <label>目标目录：</label>
+            <input
+              type="text"
+              id="uploadDir"
+              placeholder="如 videos/2026/（面板模式可留空）"
+            />
+          </div>
+          <p class="upload-location-hint" id="uploadLocationHint">
+            实际保存位置：面板服务器 /uploads/（根目录）
+          </p>
+
+          <!-- 预设目录 -->
+          <div class="dir-presets" id="dirPresets"></div>
+
+          <!-- 目录历史 -->
+          <div class="dir-history" id="dirHistory"></div>
+
+          <!-- 拖拽区 -->
+          <div class="drop-zone" id="dropZone">
+            <div class="dz-icon">📂</div>
+            <p><b>点击选择</b> 或拖拽文件到此处</p>
+            <p class="dz-hint">
+              支持任意文件类型 · 单文件最大 5GB · 最多 50 个
+            </p>
+            <input type="file" id="fileInput" multiple hidden />
+          </div>
+
+          <!-- 文件列表 -->
+          <div class="upload-list" id="uploadList"></div>
+          <div class="upload-summary" id="uploadSummary" hidden></div>
+
+          <!-- 上传按钮 -->
+          <div class="upload-actions">
+            <button
+              class="btn btn-primary btn-lg icon-label"
+              id="btnUpload"
+              disabled
+            >
+              <span data-ui-icon="upload" aria-hidden="true"></span
+              ><span>开始上传</span>
+            </button>
+            <button class="btn btn-secondary icon-label" id="btnClearFiles">
+              <span data-ui-icon="trash" aria-hidden="true"></span
+              ><span>清空列表</span>
+            </button>
+          </div>
+
+          <!-- 进度条 -->
+          <div
+            class="upload-progress"
+            id="uploadProgress"
+            style="display: none"
+          >
+            <div class="progress-bar">
+              <div class="progress-fill" id="progressFill"></div>
+            </div>
+            <span class="progress-text" id="progressText">0%</span>
           </div>
         </div>
-        <p class="software-directory-hint">目录不存在时自动创建；二进制由目标服务器的包管理器安装，选择目录保存安装包缓存、安装记录与运行日志。</p>
-        <div class="software-platform" id="softwarePlatform" hidden></div>
-        <div class="software-progress" id="softwareProgress" hidden>
-          <div class="software-progress-header"><strong id="softwareProgressTitle">准备安装</strong><span id="softwareProgressState">等待</span></div>
-          <div class="progress-bar"><div class="progress-fill" id="softwareProgressFill"></div></div>
-          <pre class="software-output" id="softwareOutput" aria-live="polite"></pre>
+      </section>
+
+      <!-- ===== TAB 3: 终端 ===== -->
+      <section class="panel" id="panel-terminal">
+        <div class="card terminal-card">
+          <div class="terminal-header">
+            <div class="terminal-title">
+              <h2>
+                <span data-ui-icon="terminal" aria-hidden="true"></span>Web
+                Shell
+              </h2>
+              <span class="terminal-status" id="terminalStatus">未连接</span>
+            </div>
+            <div class="terminal-actions">
+              <button
+                class="btn btn-sm btn-primary terminal-action"
+                id="btnConnectShell"
+              >
+                <span data-ui-icon="plus" aria-hidden="true"></span
+                ><span>新建会话</span>
+              </button>
+              <button
+                class="btn btn-sm btn-danger terminal-action"
+                id="btnDisconnectShell"
+                disabled
+                title="断开当前会话"
+              >
+                <span data-ui-icon="stop" aria-hidden="true"></span
+                ><span>断开</span>
+              </button>
+              <button
+                class="btn btn-sm btn-secondary terminal-action"
+                id="btnClearTerminal"
+                disabled
+                title="清空当前终端输出"
+              >
+                <span data-ui-icon="clear" aria-hidden="true"></span
+                ><span>清屏</span>
+              </button>
+              <button
+                class="btn btn-sm btn-secondary terminal-action"
+                id="btnCopyTerminal"
+                disabled
+                title="复制当前选中的终端内容"
+              >
+                <span data-ui-icon="copy" aria-hidden="true"></span
+                ><span>复制</span>
+              </button>
+              <button
+                class="btn btn-sm btn-secondary terminal-action"
+                id="btnExportTerminal"
+                disabled
+                title="下载当前终端会话输出"
+              >
+                <span data-ui-icon="download" aria-hidden="true"></span
+                ><span>日志</span>
+              </button>
+              <button
+                class="btn btn-sm btn-secondary terminal-action"
+                id="btnReconnectShell"
+                disabled
+                title="重新连接当前会话"
+              >
+                <span data-ui-icon="refresh" aria-hidden="true"></span
+                ><span>重连</span>
+              </button>
+              <button
+                class="btn btn-sm btn-secondary terminal-action"
+                id="btnFullscreenTerminal"
+                title="切换终端全屏"
+              >
+                <span data-ui-icon="fullscreen" aria-hidden="true"></span
+                ><span>全屏</span>
+              </button>
+            </div>
+          </div>
+          <div class="terminal-context" id="terminalContext">
+            选择一个会话开始使用
+          </div>
+          <div class="terminal-quick-commands" id="terminalQuickCommands"></div>
+          <div class="terminal-tabs" id="terminalTabs"></div>
+          <div class="terminal-container" id="terminalContainer">
+            <div class="terminal-placeholder" id="terminalPlaceholder">
+              <span
+                class="terminal-placeholder-icon"
+                data-ui-icon="terminal"
+                aria-hidden="true"
+              ></span>
+              <p>
+                <strong>尚未打开终端会话</strong
+                >点击“新建会话”，或从主机列表选择 WebShell。
+              </p>
+              <p class="sub">
+                需要先完成 SSH 连接测试；每个主机使用独立会话标签。
+              </p>
+            </div>
+            <div id="terminalEl" style="display: none"></div>
+          </div>
         </div>
-        <section class="software-task-center" aria-label="软件部署任务中心">
-          <div class="software-task-heading"><div><h3><span data-ui-icon="layers" aria-hidden="true"></span>部署任务</h3><p>任务由服务端持续执行，刷新页面或关闭浏览器后仍可查看日志。</p></div><div class="inline-actions"><select id="softwareTaskStatus" aria-label="筛选部署任务"><option value="">全部状态</option><option value="pending">排队中</option><option value="running">执行中</option><option value="success">已完成</option><option value="failed">失败</option><option value="cancelled">已取消</option></select><button class="btn btn-secondary btn-sm icon-label" id="btnRefreshSoftwareTasks" type="button"><span data-ui-icon="refresh" aria-hidden="true"></span><span>刷新</span></button></div></div>
-          <div id="softwareTaskList" class="software-task-list"><p class="empty-hint">正在加载部署任务...</p></div>
-          <div id="softwareTaskDetail" class="software-task-detail" hidden><div class="software-task-detail-head"><div><strong id="softwareTaskTitle"></strong><small id="softwareTaskMeta"></small></div><button class="btn btn-danger btn-sm icon-label" id="softwareTaskCancel" type="button"><span data-ui-icon="close" aria-hidden="true"></span><span>取消任务</span></button></div><pre id="softwareTaskOutput" class="software-output" aria-live="polite"></pre></div>
-        </section>
+      </section>
+
+      <!-- ===== TAB 4: 软件下载 ===== -->
+      <section class="panel" id="panel-software">
+        <div class="card">
+          <div class="panel-heading">
+            <div>
+              <h2>
+                <span
+                  class="section-icon"
+                  data-ui-icon="package"
+                  aria-hidden="true"
+                ></span
+                >软件下载
+              </h2>
+              <p class="panel-subtitle">
+                识别 Linux 环境、解析二进制依赖，并实时输出一键安装过程
+              </p>
+            </div>
+            <div class="software-top-actions">
+              <button
+                class="btn btn-secondary btn-sm icon-label"
+                id="btnSoftwarePreflight"
+                disabled
+              >
+                <span data-ui-icon="search" aria-hidden="true"></span
+                ><span>环境预检</span>
+              </button>
+              <button
+                class="btn btn-primary btn-sm icon-label"
+                id="btnSoftwareInstall"
+                disabled
+              >
+                <span data-ui-icon="package" aria-hidden="true"></span
+                ><span>一键安装</span>
+              </button>
+              <button
+                class="btn btn-danger btn-sm icon-label"
+                id="btnSoftwareRemove"
+                disabled
+              >
+                <span data-ui-icon="trash" aria-hidden="true"></span
+                ><span>一键删除</span>
+              </button>
+            </div>
+            <select
+              class="software-connection-status software-host-select"
+              id="softwareConnectionStatus"
+              aria-label="选择软件下载目标服务器"
+            >
+              <option value="">请先测试 SSH 连接</option>
+            </select>
+          </div>
+          <div class="software-toolbar">
+            <input
+              id="softwareSearch"
+              type="search"
+              placeholder="搜索 PHP、Nginx、数据库或中间件"
+            />
+            <select id="softwareCategory">
+              <option value="">全部分类</option>
+            </select>
+          </div>
+          <div class="software-grid" id="softwareCatalog">
+            <div class="software-loading">
+              <span class="skeleton skeleton-line"></span
+              ><span class="skeleton skeleton-line"></span>
+            </div>
+          </div>
+          <div class="software-pagination" id="softwarePagination" hidden></div>
+        </div>
+
+        <div class="card software-install-card" id="softwareInstallCard" hidden>
+          <div class="panel-heading">
+            <div>
+              <h2 id="softwareSelectedTitle">选择一个软件</h2>
+              <p class="panel-subtitle" id="softwareSelectedDescription">
+                从上方目录选择要安装的开源组件
+              </p>
+            </div>
+            <span class="software-badge">官方/发行版二进制</span>
+          </div>
+          <div class="software-bundle-config" id="softwareBundleConfig" hidden>
+            <div class="form-grid software-form-grid">
+              <div class="form-field">
+                <label for="softwareBundleVersion">部署配置</label>
+                <select id="softwareBundleVersion" aria-label="选择部署配置">
+                  <option value="">请选择部署配置</option>
+                </select>
+              </div>
+            </div>
+            <div
+              class="software-bundle-modules"
+              id="softwareBundleModules"
+              aria-label="模块版本配置"
+            ></div>
+            <input id="softwareBundleSelect" type="hidden" value="" />
+            <div class="software-bundle-actions">
+              <button
+                class="btn btn-secondary btn-sm icon-label"
+                id="btnSoftwareBundlePreflight"
+                disabled
+              >
+                <span data-ui-icon="search" aria-hidden="true"></span
+                ><span>模块预检查</span>
+              </button>
+              <button
+                class="btn btn-secondary btn-sm icon-label"
+                id="btnSoftwareBundlePlan"
+                disabled
+              >
+                <span data-ui-icon="log" aria-hidden="true"></span
+                ><span>查看部署清单</span>
+              </button>
+              <button
+                class="btn btn-primary btn-sm icon-label"
+                id="btnSoftwareBundleDeploy"
+                disabled
+              >
+                <span data-ui-icon="bolt" aria-hidden="true"></span
+                ><span>一键部署</span>
+              </button>
+            </div>
+            <div
+              class="software-bundle-plan"
+              id="softwareBundlePlan"
+              hidden
+              aria-live="polite"
+            ></div>
+          </div>
+          <div class="form-grid software-form-grid">
+            <div class="form-field" id="softwareSingleVersionField">
+              <label for="softwareVersion">版本</label>
+              <select id="softwareVersion" disabled>
+                <option value="">请先选择软件</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="softwareTargetDir">安装工作目录</label>
+              <input
+                id="softwareTargetDir"
+                value="/opt/server-panel/software"
+                placeholder="/opt/server-panel/software"
+              />
+            </div>
+          </div>
+          <p class="software-directory-hint">
+            目录不存在时自动创建；二进制由目标服务器的包管理器安装，选择目录保存安装包缓存、安装记录与运行日志。
+          </p>
+          <div class="software-platform" id="softwarePlatform" hidden></div>
+          <div class="software-progress" id="softwareProgress" hidden>
+            <div class="software-progress-header">
+              <strong id="softwareProgressTitle">准备安装</strong
+              ><span id="softwareProgressState">等待</span>
+            </div>
+            <div class="progress-bar">
+              <div class="progress-fill" id="softwareProgressFill"></div>
+            </div>
+            <pre
+              class="software-output"
+              id="softwareOutput"
+              aria-live="polite"
+            ></pre>
+          </div>
+          <section class="software-task-center" aria-label="软件部署任务中心">
+            <div class="software-task-heading">
+              <div>
+                <h3>
+                  <span data-ui-icon="layers" aria-hidden="true"></span>部署任务
+                </h3>
+                <p>
+                  任务由服务端持续执行，刷新页面或关闭浏览器后仍可查看日志。
+                </p>
+              </div>
+              <div class="inline-actions">
+                <select id="softwareTaskStatus" aria-label="筛选部署任务">
+                  <option value="">全部状态</option>
+                  <option value="pending">排队中</option>
+                  <option value="running">执行中</option>
+                  <option value="success">已完成</option>
+                  <option value="failed">失败</option>
+                  <option value="cancelled">已取消</option></select
+                ><button
+                  class="btn btn-secondary btn-sm icon-label"
+                  id="btnRefreshSoftwareTasks"
+                  type="button"
+                >
+                  <span data-ui-icon="refresh" aria-hidden="true"></span
+                  ><span>刷新</span>
+                </button>
+              </div>
+            </div>
+            <div id="softwareTaskList" class="software-task-list">
+              <p class="empty-hint">正在加载部署任务...</p>
+            </div>
+            <div id="softwareTaskDetail" class="software-task-detail" hidden>
+              <div class="software-task-detail-head">
+                <div>
+                  <strong id="softwareTaskTitle"></strong
+                  ><small id="softwareTaskMeta"></small>
+                </div>
+                <button
+                  class="btn btn-danger btn-sm icon-label"
+                  id="softwareTaskCancel"
+                  type="button"
+                >
+                  <span data-ui-icon="close" aria-hidden="true"></span
+                  ><span>取消任务</span>
+                </button>
+              </div>
+              <pre
+                id="softwareTaskOutput"
+                class="software-output"
+                aria-live="polite"
+              ></pre>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- ===== TAB 5: 文件管理 ===== -->
+      <section class="panel" id="panel-files">
+        <div class="card">
+          <div class="panel-heading">
+            <div>
+              <h2>
+                <span
+                  class="section-icon"
+                  data-ui-icon="folder"
+                  aria-hidden="true"
+                ></span
+                >文件工作区
+              </h2>
+              <p class="panel-subtitle" id="filePath">上传根目录</p>
+            </div>
+            <button
+              class="btn btn-secondary btn-sm icon-label"
+              id="btnRefreshFiles"
+            >
+              <span data-ui-icon="refresh" aria-hidden="true"></span
+              ><span>刷新</span>
+            </button>
+          </div>
+          <p class="file-workspace-note">
+            <span data-ui-icon="shield" aria-hidden="true"></span
+            >仅显示用户文件；分片缓存和远程上传临时目录由系统自动管理。
+          </p>
+          <div class="file-toolbar">
+            <input
+              id="fileSearch"
+              type="search"
+              placeholder="搜索当前目录"
+              aria-label="搜索当前目录"
+            /><select id="fileSort" aria-label="文件排序">
+              <option value="modified-desc">最近修改</option>
+              <option value="name-asc">名称 A-Z</option>
+              <option value="size-desc">文件大小</option>
+            </select>
+            <div
+              id="fileSelectionActions"
+              class="file-selection-actions"
+              hidden
+            >
+              <span id="fileSelectionCount">已选 0 项</span
+              ><button
+                class="btn btn-secondary btn-sm"
+                id="btnDownloadSelected"
+              >
+                ⇩ 下载</button
+              ><button class="btn btn-secondary btn-sm" id="btnMoveSelected">
+                移动</button
+              ><button class="btn btn-danger btn-sm" id="btnDeleteSelected">
+                删除
+              </button>
+            </div>
+          </div>
+          <div class="file-browser" id="fileBrowser">
+            <p class="empty-hint">📭 暂无文件</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" id="panel-monitor">
+        <div class="card">
+          <div class="panel-heading">
+            <div>
+              <h2>📊 服务器监控</h2>
+              <p class="panel-subtitle" id="monitorStatus">等待连接</p>
+            </div>
+            <div class="inline-actions">
+              <select id="monitorHostSelect" class="monitor-host-select">
+                <option value="">当前连接</option></select
+              ><button
+                class="btn btn-secondary btn-sm icon-label"
+                id="btnRefreshMonitor"
+              >
+                <span data-ui-icon="refresh" aria-hidden="true"></span
+                ><span>刷新</span>
+              </button>
+            </div>
+          </div>
+          <div
+            class="monitor-range-bar"
+            id="monitorRangeBar"
+            role="group"
+            aria-label="监控时间范围"
+          >
+            <button
+              class="monitor-range active"
+              data-monitor-range="realtime"
+              type="button"
+            >
+              实时</button
+            ><button
+              class="monitor-range"
+              data-monitor-range="1h"
+              type="button"
+            >
+              1 小时</button
+            ><button
+              class="monitor-range"
+              data-monitor-range="6h"
+              type="button"
+            >
+              6 小时</button
+            ><button
+              class="monitor-range"
+              data-monitor-range="24h"
+              type="button"
+            >
+              24 小时</button
+            ><button
+              class="monitor-range"
+              data-monitor-range="7d"
+              type="button"
+            >
+              7 天
+            </button>
+          </div>
+          <div
+            id="monitorHistoryState"
+            class="monitor-history-state"
+            hidden
+          ></div>
+          <div
+            class="monitor-summary-grid"
+            id="monitorSummaryGrid"
+            hidden
+          ></div>
+          <div class="monitor-grid" id="monitorGrid"></div>
+          <div class="monitor-trend-grid" aria-label="监控趋势">
+            <div class="monitor-trend-card">
+              <div class="monitor-chart-heading">
+                <strong>CPU 使用率</strong
+                ><small id="monitorTrendCpuStatus">等待采样</small>
+              </div>
+              <svg
+                id="monitorTrendCpu"
+                class="monitor-chart monitor-trend-chart"
+                viewBox="0 0 720 205"
+                role="img"
+                aria-label="CPU 使用率趋势"
+              ></svg>
+              <div
+                id="monitorTrendCpuTooltip"
+                class="monitor-chart-tooltip"
+                role="status"
+                hidden
+              ></div>
+              <div class="monitor-chart-legend">
+                <span><i class="chart-dot cpu"></i>CPU</span>
+              </div>
+            </div>
+            <div class="monitor-trend-card">
+              <div class="monitor-chart-heading">
+                <strong>内存使用率</strong
+                ><small id="monitorTrendMemoryStatus">等待采样</small>
+              </div>
+              <svg
+                id="monitorTrendMemory"
+                class="monitor-chart monitor-trend-chart"
+                viewBox="0 0 720 205"
+                role="img"
+                aria-label="内存使用率趋势"
+              ></svg>
+              <div
+                id="monitorTrendMemoryTooltip"
+                class="monitor-chart-tooltip"
+                role="status"
+                hidden
+              ></div>
+              <div class="monitor-chart-legend">
+                <span><i class="chart-dot memory"></i>内存</span>
+              </div>
+            </div>
+            <div class="monitor-trend-card">
+              <div class="monitor-chart-heading">
+                <strong>磁盘使用率</strong
+                ><small id="monitorTrendDiskStatus">等待采样</small>
+              </div>
+              <svg
+                id="monitorTrendDisk"
+                class="monitor-chart monitor-trend-chart"
+                viewBox="0 0 720 205"
+                role="img"
+                aria-label="磁盘使用率趋势"
+              ></svg>
+              <div
+                id="monitorTrendDiskTooltip"
+                class="monitor-chart-tooltip"
+                role="status"
+                hidden
+              ></div>
+              <div class="monitor-chart-legend">
+                <span><i class="chart-dot disk"></i>磁盘</span>
+              </div>
+            </div>
+            <div class="monitor-trend-card">
+              <div class="monitor-chart-heading">
+                <strong>网络吞吐</strong
+                ><small id="monitorTrendNetworkStatus">等待采样</small>
+              </div>
+              <svg
+                id="monitorTrendNetwork"
+                class="monitor-chart monitor-trend-chart"
+                viewBox="0 0 720 205"
+                role="img"
+                aria-label="网络入站和出站吞吐趋势"
+              ></svg>
+              <div
+                id="monitorTrendNetworkTooltip"
+                class="monitor-chart-tooltip"
+                role="status"
+                hidden
+              ></div>
+              <div class="monitor-chart-legend">
+                <span><i class="chart-dot network-rx"></i>入站</span
+                ><span><i class="chart-dot network-tx"></i>出站</span>
+              </div>
+            </div>
+          </div>
+          <section class="monitor-analysis" id="monitorAnalysis" hidden>
+            <div class="monitor-analysis-head">
+              <h3>
+                <span
+                  class="section-icon"
+                  data-ui-icon="chart"
+                  aria-hidden="true"
+                ></span
+                >资源分析
+              </h3>
+              <button
+                class="btn btn-secondary btn-sm icon-label"
+                id="btnRefreshMonitorAnalysis"
+                type="button"
+              >
+                <span data-ui-icon="refresh" aria-hidden="true"></span
+                ><span>刷新分析</span>
+              </button>
+            </div>
+            <div class="monitor-analysis-grid">
+              <div>
+                <h4>磁盘使用排行</h4>
+                <div
+                  id="monitorDiskRanking"
+                  class="monitor-analysis-list"
+                ></div>
+              </div>
+              <div>
+                <h4>CPU Top</h4>
+                <div
+                  id="monitorCpuProcesses"
+                  class="monitor-analysis-list"
+                ></div>
+              </div>
+              <div>
+                <h4>内存 Top</h4>
+                <div
+                  id="monitorMemoryProcesses"
+                  class="monitor-analysis-list"
+                ></div>
+              </div>
+            </div>
+            <div class="monitor-events">
+              <h4>最近监控事件</h4>
+              <div id="monitorEvents" class="monitor-analysis-list"></div>
+            </div>
+          </section>
+          <section
+            class="alerting-workspace"
+            id="alertingWorkspace"
+            aria-label="监控告警中心"
+          >
+            <div class="alerting-heading">
+              <div>
+                <h3>
+                  <span
+                    class="section-icon"
+                    data-ui-icon="alert"
+                    aria-hidden="true"
+                  ></span
+                  >告警监控
+                </h3>
+                <p id="alertingStatus" class="panel-subtitle">
+                  登录后加载当前主机的实时告警与规则。
+                </p>
+              </div>
+              <button
+                class="btn btn-secondary btn-sm icon-label"
+                id="btnRefreshAlerts"
+                type="button"
+              >
+                <span data-ui-icon="refresh" aria-hidden="true"></span
+                ><span>刷新</span>
+              </button>
+            </div>
+            <div
+              class="alerting-summary"
+              id="alertingSummary"
+              aria-live="polite"
+            ></div>
+            <div class="alerting-grid">
+              <section class="alerting-section alerting-section-wide">
+                <div class="alerting-section-head">
+                  <h4>当前告警</h4>
+                  <span id="activeAlertCount" class="alerting-count">0</span>
+                </div>
+                <div id="activeAlertList" class="alerting-list">
+                  <p class="alerting-empty">暂无活动告警。</p>
+                </div>
+              </section>
+              <section class="alerting-section">
+                <div class="alerting-section-head">
+                  <h4>告警历史</h4>
+                  <div class="alerting-inline-fields">
+                    <select id="alertHistoryState" aria-label="按状态筛选">
+                      <option value="">全部状态</option>
+                      <option value="resolved">已恢复</option>
+                      <option value="firing">触发中</option>
+                      <option value="pending">等待中</option></select
+                    ><select id="alertHistorySeverity" aria-label="按级别筛选">
+                      <option value="">全部级别</option>
+                      <option value="critical">严重</option>
+                      <option value="warning">警告</option>
+                    </select>
+                  </div>
+                </div>
+                <div id="alertHistoryList" class="alerting-list">
+                  <p class="alerting-empty">暂无告警历史。</p>
+                </div>
+              </section>
+              <section class="alerting-section">
+                <div class="alerting-section-head">
+                  <h4>告警规则</h4>
+                  <button
+                    class="btn btn-secondary btn-sm icon-label"
+                    id="btnResetAlertRule"
+                    type="button"
+                  >
+                    <span data-ui-icon="plus" aria-hidden="true"></span
+                    ><span>新规则</span>
+                  </button>
+                </div>
+                <form id="alertRuleForm" class="alerting-form">
+                  <input id="alertRuleId" type="hidden" />
+                  <div class="form-field">
+                    <label for="alertRuleName">规则名称</label
+                    ><input
+                      id="alertRuleName"
+                      maxlength="120"
+                      required
+                      placeholder="例如：生产 CPU 高"
+                    />
+                  </div>
+                  <div class="form-field">
+                    <label for="alertRuleHost">主机</label
+                    ><select id="alertRuleHost" required></select>
+                  </div>
+                  <div class="alerting-two-columns">
+                    <div class="form-field">
+                      <label for="alertRuleMetric">指标</label
+                      ><select id="alertRuleMetric">
+                        <option value="cpu_percent">CPU 使用率</option>
+                        <option value="memory_percent">内存使用率</option>
+                        <option value="disk_percent">磁盘使用率</option>
+                        <option value="load_1">1 分钟负载</option>
+                        <option value="collection_failed">采集失败</option>
+                      </select>
+                    </div>
+                    <div class="form-field">
+                      <label for="alertRuleSeverity">级别</label
+                      ><select id="alertRuleSeverity">
+                        <option value="warning">警告</option>
+                        <option value="critical">严重</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="alerting-two-columns">
+                    <div class="form-field">
+                      <label for="alertRuleOperator">条件</label
+                      ><select id="alertRuleOperator">
+                        <option value=">">大于</option>
+                        <option value=">=">大于等于</option>
+                        <option value="<">小于</option>
+                        <option value="<=">小于等于</option>
+                        <option value="==">等于</option>
+                      </select>
+                    </div>
+                    <div class="form-field">
+                      <label for="alertRuleThreshold">阈值</label
+                      ><input
+                        id="alertRuleThreshold"
+                        type="number"
+                        min="0"
+                        step="0.1"
+                        required
+                        value="90"
+                      />
+                    </div>
+                    <div class="form-field">
+                      <label for="alertRuleDuration">持续分钟</label
+                      ><input
+                        id="alertRuleDuration"
+                        type="number"
+                        min="0"
+                        max="1440"
+                        step="1"
+                        value="5"
+                      />
+                    </div>
+                  </div>
+                  <div class="alerting-three-columns">
+                    <div class="form-field">
+                      <label for="alertRuleRecovery">恢复分钟</label
+                      ><input
+                        id="alertRuleRecovery"
+                        type="number"
+                        min="0"
+                        max="1440"
+                        step="1"
+                        value="0"
+                      />
+                    </div>
+                    <div class="form-field">
+                      <label for="alertRuleCooldown">冷却分钟</label
+                      ><input
+                        id="alertRuleCooldown"
+                        type="number"
+                        min="0"
+                        max="1440"
+                        step="1"
+                        value="0"
+                      />
+                    </div>
+                  </div>
+                  <div class="alerting-form-actions">
+                    <label class="alerting-switch"
+                      ><input
+                        id="alertRuleEnabled"
+                        type="checkbox"
+                        checked
+                      /><span>启用规则</span></label
+                    ><button
+                      class="btn btn-primary btn-sm icon-label"
+                      type="submit"
+                    >
+                      <span data-ui-icon="save" aria-hidden="true"></span
+                      ><span>保存规则</span>
+                    </button>
+                  </div>
+                </form>
+                <div
+                  id="alertRuleList"
+                  class="alerting-list alerting-rule-list"
+                >
+                  <p class="alerting-empty">暂无告警规则。</p>
+                </div>
+              </section>
+            </div>
+          </section>
+        </div>
+      </section>
+      <section class="panel" id="panel-operations">
+        <div class="card host-operations" aria-label="主机操作与系统服务">
+          <div class="panel-heading">
+            <div>
+              <h2>
+                <span
+                  class="section-icon"
+                  data-ui-icon="activity"
+                  aria-hidden="true"
+                ></span
+                >主机操作
+              </h2>
+              <p class="panel-subtitle" id="hostOperationsStatus">
+                请选择已启用主机
+              </p>
+            </div>
+            <div class="inline-actions">
+              <select id="hostOperationsHost" aria-label="选择主机">
+                <option value="">选择主机</option></select
+              ><button
+                class="btn btn-secondary btn-sm icon-label"
+                id="btnRefreshHostOperations"
+                type="button"
+                title="刷新主机操作数据"
+              >
+                <span data-ui-icon="refresh" aria-hidden="true"></span
+                ><span>刷新</span>
+              </button>
+            </div>
+          </div>
+          <div
+            id="hostOperationsState"
+            class="host-operations-state"
+            aria-live="polite"
+          ></div>
+          <nav class="host-operations-tabs" role="tablist" aria-label="主机操作分类">
+            <button class="active" type="button" role="tab" data-host-operations-tab="overview">系统概览</button>
+            <button type="button" role="tab" data-host-operations-tab="services">服务</button>
+            <button type="button" role="tab" data-host-operations-tab="processes">进程</button>
+            <button type="button" role="tab" data-host-operations-tab="ports">端口</button>
+          </nav>
+          <section
+            class="host-operations-section host-operations-pane active"
+            data-host-operations-pane="overview"
+            aria-labelledby="operationsOverviewTitle"
+          >
+            <div class="host-operations-section-head">
+              <h3 id="operationsOverviewTitle">
+                <span data-ui-icon="server" aria-hidden="true"></span>系统概览
+              </h3>
+            </div>
+            <div id="hostOperationsOverview" class="host-operations-overview">
+              <p class="empty-hint">选择主机后加载系统信息。</p>
+            </div>
+          </section>
+          <section
+            class="host-operations-section host-operations-pane"
+            data-host-operations-pane="services"
+            aria-labelledby="operationsServicesTitle"
+          >
+            <div class="host-operations-section-head">
+              <h3 id="operationsServicesTitle">
+                <span data-ui-icon="settings" aria-hidden="true"></span>系统服务
+              </h3>
+              <div class="host-operations-toolbar">
+                <input
+                  id="hostOperationsServiceSearch"
+                  type="search"
+                  placeholder="搜索服务名称"
+                  aria-label="搜索服务名称"
+                /><select id="hostOperationsServiceStatus" aria-label="服务状态"><option value="">全部状态</option><option value="active">运行中</option><option value="inactive">已停止</option><option value="failed">异常</option></select><button
+                  class="btn btn-secondary btn-sm icon-label"
+                  id="btnRefreshHostServices"
+                  type="button"
+                  title="刷新服务列表"
+                >
+                  <span data-ui-icon="refresh" aria-hidden="true"></span
+                  ><span>刷新</span>
+                </button>
+              </div>
+            </div>
+            <div class="host-operations-table-wrap">
+              <table class="host-operations-table">
+                <thead>
+                  <tr>
+                    <th>服务</th>
+                    <th>状态</th>
+                    <th>子状态</th>
+                    <th>说明</th>
+                    <th><span class="sr-only">操作</span></th>
+                  </tr>
+                </thead>
+                <tbody id="hostOperationsServices">
+                  <tr>
+                    <td colspan="5" class="empty-hint">选择主机后加载服务。</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="host-operations-pagination"><select id="hostOperationsServicePageSize" aria-label="服务每页条数"><option>20</option><option>50</option><option>100</option></select><button class="btn btn-secondary btn-sm" type="button" data-host-operations-page="services-prev">上一页</button><span id="hostOperationsServicePageInfo">第 1 / 1 页</span><button class="btn btn-secondary btn-sm" type="button" data-host-operations-page="services-next">下一页</button></div>
+          </section>
+            <section
+              class="host-operations-section host-operations-pane"
+              data-host-operations-pane="processes"
+              aria-labelledby="operationsProcessesTitle"
+            >
+              <div class="host-operations-section-head">
+                <h3 id="operationsProcessesTitle">
+                  <span data-ui-icon="activity" aria-hidden="true"></span>进程
+                </h3>
+                <div class="host-operations-toolbar">
+                  <select id="hostOperationsProcessSort" aria-label="进程排序">
+                    <option value="cpu">CPU</option>
+                    <option value="memory">内存</option></select
+                  ><input
+                    id="hostOperationsProcessSearch"
+                    type="search"
+                    placeholder="搜索进程"
+                    aria-label="搜索进程"
+                  /><button
+                    class="btn btn-secondary btn-sm icon-label"
+                    id="btnRefreshHostProcesses"
+                    type="button"
+                    title="刷新进程列表"
+                  >
+                    <span data-ui-icon="refresh" aria-hidden="true"></span
+                    ><span>刷新</span>
+                  </button>
+                </div>
+              </div>
+              <div class="host-operations-table-wrap">
+                <table class="host-operations-table">
+                  <thead>
+                    <tr>
+                      <th>PID</th>
+                      <th>进程</th>
+                      <th>用户</th>
+                      <th>CPU</th>
+                      <th>内存</th>
+                      <th><span class="sr-only">操作</span></th>
+                    </tr>
+                  </thead>
+                  <tbody id="hostOperationsProcesses">
+                    <tr>
+                      <td colspan="6" class="empty-hint">
+                        选择主机后加载进程。
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="host-operations-pagination"><select id="hostOperationsProcessPageSize" aria-label="进程每页条数"><option>20</option><option>50</option><option>100</option></select><button class="btn btn-secondary btn-sm" type="button" data-host-operations-page="processes-prev">上一页</button><span id="hostOperationsProcessPageInfo">第 1 / 1 页</span><button class="btn btn-secondary btn-sm" type="button" data-host-operations-page="processes-next">下一页</button></div>
+            </section>
+            <section
+              class="host-operations-section host-operations-pane"
+              data-host-operations-pane="ports"
+              aria-labelledby="operationsPortsTitle"
+            >
+              <div class="host-operations-section-head">
+                <h3 id="operationsPortsTitle">
+                  <span data-ui-icon="network" aria-hidden="true"></span
+                  >端口与连接
+                </h3>
+                <div class="host-operations-toolbar">
+                  <select id="hostOperationsPortView" aria-label="端口视图">
+                    <option value="listen">监听端口</option>
+                    <option value="connections">网络连接</option></select
+                  ><input id="hostOperationsPortSearch" type="search" placeholder="搜索端口或进程" aria-label="搜索端口或进程" /><button
+                    class="btn btn-secondary btn-sm icon-label"
+                    id="btnRefreshHostPorts"
+                    type="button"
+                    title="刷新端口列表"
+                  >
+                    <span data-ui-icon="refresh" aria-hidden="true"></span
+                    ><span>刷新</span>
+                  </button>
+                </div>
+              </div>
+              <div class="host-operations-table-wrap">
+                <table class="host-operations-table">
+                  <thead>
+                    <tr>
+                      <th>协议</th>
+                      <th>状态</th>
+                      <th>本地地址</th>
+                      <th>远端地址</th>
+                      <th>进程</th>
+                    </tr>
+                  </thead>
+                  <tbody id="hostOperationsPorts">
+                    <tr>
+                      <td colspan="5" class="empty-hint">
+                        选择主机后加载端口。
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="host-operations-pagination"><select id="hostOperationsPortPageSize" aria-label="端口每页条数"><option>20</option><option>50</option><option>100</option></select><button class="btn btn-secondary btn-sm" type="button" data-host-operations-page="ports-prev">上一页</button><span id="hostOperationsPortPageInfo">第 1 / 1 页</span><button class="btn btn-secondary btn-sm" type="button" data-host-operations-page="ports-next">下一页</button></div>
+            </section>
+        </div>
+      </section>
+      <section class="panel" id="panel-logs">
+        <div class="card">
+          <div class="panel-heading">
+            <div>
+              <h2>📜 操作审计日志</h2>
+              <p class="panel-subtitle" id="logSummary">暂无数据</p>
+            </div>
+            <div class="inline-actions">
+              <button class="btn btn-secondary btn-sm" id="btnExportLogs">
+                ⇩ 导出本页</button
+              ><button class="btn btn-secondary btn-sm" id="btnLoadLogs">
+                ↻ 刷新
+              </button>
+            </div>
+          </div>
+          <div class="log-filters">
+            <input id="logType" placeholder="筛选操作类型" /><select
+              id="logResult"
+            >
+              <option value="">全部结果</option>
+              <option value="success">成功</option>
+              <option value="failed">失败</option></select
+            ><button class="btn btn-secondary btn-sm" id="btnResetLogFilters">
+              重置
+            </button>
+          </div>
+          <div id="logTable"></div>
+          <div id="logPagination" class="log-pagination" hidden>
+            <button class="btn btn-secondary btn-sm" id="btnLogPrev" disabled>
+              上一页</button
+            ><span id="logPageInfo">第 1 / 1 页</span
+            ><button class="btn btn-secondary btn-sm" id="btnLogNext" disabled>
+              下一页
+            </button>
+          </div>
+        </div>
+      </section>
+      <section class="panel" id="panel-settings">
+        <div class="card">
+          <h2>⚙️ 设置</h2>
+          <div class="form-grid">
+            <div class="form-field">
+              <label>默认上传目录</label><input id="settingDefaultDir" />
+            </div>
+            <div class="form-field">
+              <label>终端字号（12-20）</label
+              ><input
+                type="number"
+                id="settingTerminalFont"
+                min="12"
+                max="20"
+              />
+            </div>
+            <div class="form-field">
+              <label>Toast 时长（毫秒）</label
+              ><input type="number" id="settingToastDuration" />
+            </div>
+            <div class="form-field">
+              <label>监控刷新间隔（毫秒）</label
+              ><input type="number" id="settingMonitorInterval" />
+            </div>
+          </div>
+          <div class="settings-divider">
+            <h3>✦ AI 助手</h3>
+            <p>
+              选择官方兼容接口后填写 API
+              Key；密钥仅保留在当前浏览器会话。测试模型会发送一条最小请求，不写入对话。
+            </p>
+          </div>
+          <div class="form-grid">
+            <div class="form-field">
+              <label>◈ 服务商</label
+              ><select id="settingAiProvider"></select>
+            </div>
+            <div class="form-field">
+              <label>◌ 预设模型</label
+              ><select id="settingAiModelPreset"></select>
+            </div>
+            <div class="form-field form-field-wide">
+              <label>🔗 模型接口</label
+              ><input
+                id="settingAiBaseUrl"
+                placeholder="https://api.deepseek.com 或 https://example.com/v1"
+              />
+            </div>
+            <div class="form-field">
+              <label>◉ 模型名称</label
+              ><input id="settingAiModel" placeholder="deepseek-v4-pro" />
+            </div>
+            <div class="form-field">
+              <label>✦ 能力</label>
+              <div class="ai-setting-toggles">
+                <label
+                  ><input type="checkbox" id="settingAiReasoning" />
+                  深度思考</label
+                ><span id="aiVisionHint">图片识别由视觉模型支持</span>
+              </div>
+            </div>
+            <div class="form-field form-field-wide">
+              <label>🔐 API Key</label
+              ><input
+                type="password"
+                id="settingAiApiKey"
+                autocomplete="off"
+                placeholder="按所选服务商控制台创建"
+              />
+            </div>
+          </div>
+          <div class="settings-actions">
+            <button class="btn btn-primary" id="btnSaveSettings">
+              💾 保存设置</button
+            ><button class="btn btn-secondary" id="btnTestAiConnection">
+              ⚡ 测试模型</button
+            ><button class="btn btn-secondary" id="btnChangePanelPassword">
+              🔐 修改登录密码
+            </button>
+          </div>
+          <div class="settings-divider ai-custom-divider">
+            <h3>◈ 自定义服务商与模型</h3>
+            <p>
+              添加兼容 OpenAI Chat Completions
+              的服务商与模型。服务商名称、接口和模型名称仅保存为本机配置，API
+              Key 仍只保留在本次浏览器会话。
+            </p>
+          </div>
+          <div class="form-grid ai-custom-form">
+            <div class="form-field">
+              <label>◈ 服务商名称</label
+              ><input
+                id="settingAiCustomProviderName"
+                maxlength="48"
+                placeholder="例如：公司模型网关"
+              />
+            </div>
+            <div class="form-field">
+              <label>🔗 HTTPS 接口地址</label
+              ><input
+                id="settingAiCustomBaseUrl"
+                placeholder="https://gateway.example.com/v1"
+              />
+            </div>
+            <div class="form-field">
+              <label>◉ 模型名称</label
+              ><input
+                id="settingAiCustomModel"
+                maxlength="96"
+                placeholder="例如：custom-chat-pro"
+              />
+            </div>
+            <div class="form-field">
+              <label>◉ 模型能力</label>
+              <div class="ai-setting-toggles">
+                <label
+                  ><input type="checkbox" id="settingAiCustomVision" />
+                  支持图片识别</label
+                ><span>可在助手中上传图片</span>
+              </div>
+            </div>
+          </div>
+          <div class="settings-actions">
+            <button class="btn btn-primary" id="btnAddAiCustomProvider">
+              ✚ 添加服务商与模型</button
+            ><button class="btn btn-secondary" id="btnTestAiCustomProvider">
+              ◌ 测试当前配置
+            </button>
+          </div>
+          <div
+            class="ai-custom-list"
+            id="aiCustomProviderList"
+            aria-live="polite"
+          ></div>
+        </div>
+      </section>
+      <section class="panel" id="panel-admin">
+        <div class="card admin-console">
+          <div class="panel-heading admin-console-heading">
+            <div>
+              <h2>
+                <span
+                  class="section-icon"
+                  data-ui-icon="shield"
+                  aria-hidden="true"
+                ></span
+                >管理后台
+              </h2>
+              <p class="panel-subtitle">
+                管理当前登录账户、面板运行状态与生产就绪检查
+              </p>
+            </div>
+            <div class="inline-actions">
+              <button
+                class="btn btn-secondary btn-sm icon-label"
+                id="btnRefreshAdmin"
+              >
+                <span data-ui-icon="refresh" aria-hidden="true"></span
+                ><span>刷新</span></button
+              ><button
+                class="btn btn-danger btn-sm icon-label"
+                id="btnAdminLogout"
+              >
+                <span data-ui-icon="lock" aria-hidden="true"></span
+                ><span>退出登录</span>
+              </button>
+            </div>
+          </div>
+          <div class="admin-console-grid" id="adminOverview" aria-live="polite">
+            <div class="admin-loading">
+              <span class="skeleton skeleton-line"></span
+              ><span class="skeleton skeleton-line"></span
+              ><span class="skeleton skeleton-line"></span>
+            </div>
+          </div>
+          <section
+            class="admin-readiness"
+            id="adminReadiness"
+            aria-live="polite"
+          ></section>
+          <div class="admin-console-actions">
+            <button class="btn btn-primary icon-label" id="btnAdminPassword">
+              <span data-ui-icon="lock" aria-hidden="true"></span
+              ><span>修改登录密码</span>
+            </button>
+            <button class="btn btn-secondary icon-label" id="btnAdminLogs">
+              <span data-ui-icon="log" aria-hidden="true"></span
+              ><span>查看操作审计</span>
+            </button>
+            <button class="btn btn-secondary icon-label" id="btnAdminSettings">
+              <span data-ui-icon="settings" aria-hidden="true"></span
+              ><span>打开面板设置</span>
+            </button>
+          </div>
+          <section class="transfer-center" aria-label="文件传输中心">
+            <div class="transfer-heading">
+              <div>
+                <h3>
+                  <span data-ui-icon="layers" aria-hidden="true"></span>传输中心
+                </h3>
+                <p>
+                  服务端保存传输状态。OSS
+                  为浏览器直传，关闭浏览器后不能由服务端继续上传。
+                </p>
+              </div>
+              <div class="inline-actions">
+                <select id="transferTaskStatus" aria-label="筛选传输状态">
+                  <option value="">全部状态</option>
+                  <option value="pending">等待</option>
+                  <option value="running">传输中</option>
+                  <option value="interrupted">已中断</option>
+                  <option value="success">完成</option>
+                  <option value="failed">失败</option>
+                  <option value="cancelled">已取消</option></select
+                ><button
+                  type="button"
+                  class="btn btn-secondary btn-sm icon-label"
+                  id="btnRefreshTransfers"
+                >
+                  <span data-ui-icon="refresh" aria-hidden="true"></span
+                  ><span>刷新</span>
+                </button>
+              </div>
+            </div>
+            <div class="transfer-task-list" id="transferTaskList">
+              <p class="empty-hint">登录后可查看传输任务。</p>
+            </div>
+            <div
+              class="transfer-task-detail"
+              id="transferTaskDetail"
+              hidden
+            ></div>
+          </section>
+        </div>
+      </section>
+    </div>
+
+    <div class="network-banner" id="networkBanner" hidden></div>
+    <div class="auth-overlay" id="authOverlay">
+      <form class="auth-card" id="authForm">
+        <div class="auth-brand">
+          <span
+            class="auth-brand-icon"
+            data-ui-icon="server"
+            aria-hidden="true"
+          ></span>
+          <div>
+            <h2>服务器管理面板</h2>
+            <p>安全登录后继续管理主机与服务</p>
+          </div>
+        </div>
+        <label
+          ><span>用户名</span
+          ><input
+            id="authUser"
+            required
+            autocomplete="username"
+            placeholder="请输入登录用户名"
+        /></label>
+        <label
+          ><span>密码</span
+          ><input
+            id="authPassword"
+            type="password"
+            required
+            autocomplete="current-password"
+            placeholder="请输入登录密码"
+        /></label>
+        <button class="btn btn-primary auth-submit" type="submit">
+          <span aria-hidden="true">→</span> 登录面板
+        </button>
+        <p class="auth-note">登录状态仅保留在当前浏览器会话中。</p>
+      </form>
+    </div>
+
+    <!-- Toast 容器 -->
+    <div class="toast-container" id="toastContainer"></div>
+    <footer class="app-footer">版本 <span id="panelVersion"></span></footer>
+    <button class="ai-launcher" id="aiLauncher" title="打开 AI 助手">
+      <span class="ai-launcher-icon" aria-hidden="true">AI</span
+      ><span>AI 助手</span>
+    </button>
+    <aside class="ai-assistant" id="aiAssistant" aria-label="AI 助手">
+      <header class="ai-workbench-header">
+        <div class="ai-workbench-title">
+          <strong
+            ><span class="ai-brand-mark" aria-hidden="true">AI</span>AI
+            助手</strong
+          ><small id="aiProviderStatus">未配置模型</small>
+        </div>
+        <div class="ai-header-actions">
+          <button
+            class="btn btn-secondary btn-sm ai-icon-action"
+            id="btnAiReasoning"
+            title="开启或关闭深度思考"
+            aria-label="深度思考"
+          >
+            <span class="ai-action-icon" aria-hidden="true">思</span
+            ><span>深度思考</span></button
+          ><button
+            class="btn btn-secondary btn-sm ai-icon-only"
+            id="btnCloseAi"
+            title="关闭助手"
+            aria-label="关闭助手"
+          >
+            ×
+          </button>
+        </div>
+      </header>
+      <div class="ai-suggestions" id="aiSuggestions">
+        <button data-ai-prompt="分析当前面板状态，并给出下一步建议。">
+          <span class="ai-suggestion-icon" aria-hidden="true">状</span
+          >状态分析</button
+        ><button data-ai-prompt="如何安全检查当前服务器资源使用情况？">
+          <span class="ai-suggestion-icon" aria-hidden="true">监</span
+          >监控建议</button
+        ><button data-ai-prompt="解释当前页面能够完成哪些操作。">
+          <span class="ai-suggestion-icon" aria-hidden="true">说</span>功能说明
+        </button>
       </div>
-    </section>
-
-    <!-- ===== TAB 5: 文件管理 ===== -->
-    <section class="panel" id="panel-files">
-      <div class="card">
-        <div class="panel-heading"><div><h2><span class="section-icon" data-ui-icon="folder" aria-hidden="true"></span>文件工作区</h2><p class="panel-subtitle" id="filePath">上传根目录</p></div><button class="btn btn-secondary btn-sm icon-label" id="btnRefreshFiles"><span data-ui-icon="refresh" aria-hidden="true"></span><span>刷新</span></button></div>
-        <p class="file-workspace-note"><span data-ui-icon="shield" aria-hidden="true"></span>仅显示用户文件；分片缓存和远程上传临时目录由系统自动管理。</p>
-        <div class="file-toolbar"><input id="fileSearch" type="search" placeholder="搜索当前目录" aria-label="搜索当前目录"><select id="fileSort" aria-label="文件排序"><option value="modified-desc">最近修改</option><option value="name-asc">名称 A-Z</option><option value="size-desc">文件大小</option></select><div id="fileSelectionActions" class="file-selection-actions" hidden><span id="fileSelectionCount">已选 0 项</span><button class="btn btn-secondary btn-sm" id="btnDownloadSelected">⇩ 下载</button><button class="btn btn-secondary btn-sm" id="btnMoveSelected">移动</button><button class="btn btn-danger btn-sm" id="btnDeleteSelected">删除</button></div></div>
-        <div class="file-browser" id="fileBrowser">
-          <p class="empty-hint">📭 暂无文件</p>
+      <div class="ai-context-bar">
+        <span data-ui-icon="server" aria-hidden="true"></span
+        ><span id="aiContextSummary">当前页面上下文</span
+        ><button
+          class="btn btn-secondary btn-sm"
+          id="btnAiContextPreview"
+          type="button"
+          title="查看本次将提供给模型的上下文"
+        >
+          上下文
+        </button>
+      </div>
+      <div class="ai-workbench-tools">
+        <button
+          class="btn btn-secondary btn-sm"
+          id="btnAiNewConversation"
+          type="button"
+        >
+          <span data-ui-icon="plus" aria-hidden="true"></span>新建</button
+        ><select id="aiConversationSelect" aria-label="选择 AI 对话">
+          <option value="">临时对话</option></select
+        ><button
+          class="btn btn-secondary btn-sm"
+          id="btnAiRenameConversation"
+          type="button"
+          title="重命名当前对话"
+        >
+          <span data-ui-icon="edit" aria-hidden="true"></span></button
+        ><button
+          class="btn btn-secondary btn-sm"
+          id="btnAiDeleteConversation"
+          type="button"
+          title="删除当前对话"
+        >
+          <span data-ui-icon="trash" aria-hidden="true"></span></button
+        ><span id="aiUsageSummary" class="ai-usage-summary">今日 0 次</span>
+      </div>
+      <div class="ai-messages" id="aiMessages"></div>
+      <div class="ai-composer">
+        <div class="ai-attachment" id="aiAttachment" hidden>
+          <img id="aiImagePreview" alt="待识别图片" /><span
+            id="aiImageName"
+          ></span
+          ><button id="btnRemoveAiImage" title="移除图片" aria-label="移除图片">
+            ×
+          </button>
+        </div>
+        <textarea
+          id="aiInput"
+          rows="3"
+          placeholder="输入问题，Enter 发送，Shift+Enter 换行"
+        ></textarea>
+        <div class="ai-composer-actions">
+          <label
+            class="btn btn-secondary btn-sm ai-model-select"
+            title="选择当前服务商的模型"
+            ><span class="ai-action-icon" aria-hidden="true">模</span
+            ><select id="aiQuickModel" aria-label="选择模型"></select></label
+          ><label
+            class="btn btn-secondary btn-sm ai-icon-action ai-attach-button"
+            title="上传待识别图片"
+            ><input
+              type="file"
+              id="aiImageInput"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              hidden
+            /><span class="ai-action-icon" aria-hidden="true">图</span
+            ><span>图片</span></label
+          ><button
+            class="btn btn-secondary btn-sm ai-icon-action"
+            id="btnClearAi"
+            title="清空对话"
+          >
+            <span class="ai-action-icon" aria-hidden="true">清</span
+            ><span>清空</span></button
+          ><button class="btn btn-primary btn-sm ai-icon-action" id="btnSendAi">
+            <span class="ai-action-icon" aria-hidden="true">发</span
+            ><span>发送</span>
+          </button>
         </div>
       </div>
-    </section>
+    </aside>
 
-    <section class="panel" id="panel-monitor"><div class="card"><div class="panel-heading"><div><h2>📊 服务器监控</h2><p class="panel-subtitle" id="monitorStatus">等待连接</p></div><div class="inline-actions"><select id="monitorHostSelect" class="monitor-host-select"><option value="">当前连接</option></select><button class="btn btn-secondary btn-sm icon-label" id="btnRefreshMonitor"><span data-ui-icon="refresh" aria-hidden="true"></span><span>刷新</span></button></div></div><div class="monitor-range-bar" id="monitorRangeBar" role="group" aria-label="监控时间范围"><button class="monitor-range active" data-monitor-range="realtime" type="button">实时</button><button class="monitor-range" data-monitor-range="1h" type="button">1 小时</button><button class="monitor-range" data-monitor-range="6h" type="button">6 小时</button><button class="monitor-range" data-monitor-range="24h" type="button">24 小时</button><button class="monitor-range" data-monitor-range="7d" type="button">7 天</button></div><div id="monitorHistoryState" class="monitor-history-state" hidden></div><div class="monitor-summary-grid" id="monitorSummaryGrid" hidden></div><div class="monitor-grid" id="monitorGrid"></div><div class="monitor-trend-grid" aria-label="监控趋势"><div class="monitor-trend-card"><div class="monitor-chart-heading"><strong>CPU 使用率</strong><small id="monitorTrendCpuStatus">等待采样</small></div><svg id="monitorTrendCpu" class="monitor-chart monitor-trend-chart" viewBox="0 0 720 205" role="img" aria-label="CPU 使用率趋势"></svg><div id="monitorTrendCpuTooltip" class="monitor-chart-tooltip" role="status" hidden></div><div class="monitor-chart-legend"><span><i class="chart-dot cpu"></i>CPU</span></div></div><div class="monitor-trend-card"><div class="monitor-chart-heading"><strong>内存使用率</strong><small id="monitorTrendMemoryStatus">等待采样</small></div><svg id="monitorTrendMemory" class="monitor-chart monitor-trend-chart" viewBox="0 0 720 205" role="img" aria-label="内存使用率趋势"></svg><div id="monitorTrendMemoryTooltip" class="monitor-chart-tooltip" role="status" hidden></div><div class="monitor-chart-legend"><span><i class="chart-dot memory"></i>内存</span></div></div><div class="monitor-trend-card"><div class="monitor-chart-heading"><strong>磁盘使用率</strong><small id="monitorTrendDiskStatus">等待采样</small></div><svg id="monitorTrendDisk" class="monitor-chart monitor-trend-chart" viewBox="0 0 720 205" role="img" aria-label="磁盘使用率趋势"></svg><div id="monitorTrendDiskTooltip" class="monitor-chart-tooltip" role="status" hidden></div><div class="monitor-chart-legend"><span><i class="chart-dot disk"></i>磁盘</span></div></div><div class="monitor-trend-card"><div class="monitor-chart-heading"><strong>网络吞吐</strong><small id="monitorTrendNetworkStatus">等待采样</small></div><svg id="monitorTrendNetwork" class="monitor-chart monitor-trend-chart" viewBox="0 0 720 205" role="img" aria-label="网络入站和出站吞吐趋势"></svg><div id="monitorTrendNetworkTooltip" class="monitor-chart-tooltip" role="status" hidden></div><div class="monitor-chart-legend"><span><i class="chart-dot network-rx"></i>入站</span><span><i class="chart-dot network-tx"></i>出站</span></div></div></div><section class="monitor-analysis" id="monitorAnalysis" hidden><div class="monitor-analysis-head"><h3><span class="section-icon" data-ui-icon="chart" aria-hidden="true"></span>资源分析</h3><button class="btn btn-secondary btn-sm icon-label" id="btnRefreshMonitorAnalysis" type="button"><span data-ui-icon="refresh" aria-hidden="true"></span><span>刷新分析</span></button></div><div class="monitor-analysis-grid"><div><h4>磁盘使用排行</h4><div id="monitorDiskRanking" class="monitor-analysis-list"></div></div><div><h4>CPU Top</h4><div id="monitorCpuProcesses" class="monitor-analysis-list"></div></div><div><h4>内存 Top</h4><div id="monitorMemoryProcesses" class="monitor-analysis-list"></div></div></div><div class="monitor-events"><h4>最近监控事件</h4><div id="monitorEvents" class="monitor-analysis-list"></div></div></section><section class="alerting-workspace" id="alertingWorkspace" aria-label="告警规则与通知中心"><div class="alerting-heading"><div><h3><span class="section-icon" data-ui-icon="alert" aria-hidden="true"></span>告警与通知</h3><p id="alertingStatus" class="panel-subtitle">登录后加载当前主机的实时告警与规则。</p></div><button class="btn btn-secondary btn-sm icon-label" id="btnRefreshAlerts" type="button"><span data-ui-icon="refresh" aria-hidden="true"></span><span>刷新</span></button></div><div class="alerting-summary" id="alertingSummary" aria-live="polite"></div><div class="alerting-grid"><section class="alerting-section alerting-section-wide"><div class="alerting-section-head"><h4>当前告警</h4><span id="activeAlertCount" class="alerting-count">0</span></div><div id="activeAlertList" class="alerting-list"><p class="alerting-empty">暂无活动告警。</p></div></section><section class="alerting-section"><div class="alerting-section-head"><h4>告警历史</h4><div class="alerting-inline-fields"><select id="alertHistoryState" aria-label="按状态筛选"><option value="">全部状态</option><option value="resolved">已恢复</option><option value="firing">触发中</option><option value="pending">等待中</option></select><select id="alertHistorySeverity" aria-label="按级别筛选"><option value="">全部级别</option><option value="critical">严重</option><option value="warning">警告</option></select></div></div><div id="alertHistoryList" class="alerting-list"><p class="alerting-empty">暂无告警历史。</p></div></section><section class="alerting-section"><div class="alerting-section-head"><h4>告警规则</h4><button class="btn btn-secondary btn-sm icon-label" id="btnResetAlertRule" type="button"><span data-ui-icon="plus" aria-hidden="true"></span><span>新规则</span></button></div><form id="alertRuleForm" class="alerting-form"><input id="alertRuleId" type="hidden"><div class="form-field"><label for="alertRuleName">规则名称</label><input id="alertRuleName" maxlength="120" required placeholder="例如：生产 CPU 高"></div><div class="form-field"><label for="alertRuleHost">主机</label><select id="alertRuleHost" required></select></div><div class="alerting-two-columns"><div class="form-field"><label for="alertRuleMetric">指标</label><select id="alertRuleMetric"><option value="cpu_percent">CPU 使用率</option><option value="memory_percent">内存使用率</option><option value="disk_percent">磁盘使用率</option><option value="load_1">1 分钟负载</option><option value="collection_failed">采集失败</option></select></div><div class="form-field"><label for="alertRuleSeverity">级别</label><select id="alertRuleSeverity"><option value="warning">警告</option><option value="critical">严重</option></select></div></div><div class="alerting-three-columns"><div class="form-field"><label for="alertRuleOperator">条件</label><select id="alertRuleOperator"><option value=">">大于</option><option value=">=">大于等于</option><option value="<">小于</option><option value="<=">小于等于</option><option value="==">等于</option></select></div><div class="form-field"><label for="alertRuleThreshold">阈值</label><input id="alertRuleThreshold" type="number" min="0" step="0.1" required value="90"></div><div class="form-field"><label for="alertRuleDuration">持续分钟</label><input id="alertRuleDuration" type="number" min="0" max="1440" step="1" value="5"></div></div><div class="alerting-three-columns"><div class="form-field"><label for="alertRuleRecovery">恢复分钟</label><input id="alertRuleRecovery" type="number" min="0" max="1440" step="1" value="0"></div><div class="form-field"><label for="alertRuleCooldown">冷却分钟</label><input id="alertRuleCooldown" type="number" min="0" max="1440" step="1" value="0"></div><div class="form-field"><label for="alertRuleChannel">通知渠道</label><select id="alertRuleChannel"><option value="">不发送通知</option></select></div></div><div class="alerting-form-actions"><label class="alerting-switch"><input id="alertRuleEnabled" type="checkbox" checked><span>启用规则</span></label><button class="btn btn-primary btn-sm icon-label" type="submit"><span data-ui-icon="save" aria-hidden="true"></span><span>保存规则</span></button></div></form><div id="alertRuleList" class="alerting-list alerting-rule-list"><p class="alerting-empty">暂无告警规则。</p></div></section><section class="alerting-section"><div class="alerting-section-head"><h4>Webhook 渠道</h4><button class="btn btn-secondary btn-sm icon-label" id="btnResetAlertChannel" type="button"><span data-ui-icon="plus" aria-hidden="true"></span><span>新渠道</span></button></div><form id="alertChannelForm" class="alerting-form"><input id="alertChannelId" type="hidden"><div class="form-field"><label for="alertChannelName">渠道名称</label><input id="alertChannelName" maxlength="120" required placeholder="例如：值班 Webhook"></div><div class="form-field"><label for="alertChannelUrl">Webhook URL</label><input id="alertChannelUrl" type="url" maxlength="2048" required placeholder="https://hooks.example.com/alerts"></div><div class="form-field"><label for="alertChannelSecret">签名 Secret</label><input id="alertChannelSecret" type="password" autocomplete="new-password" placeholder="留空则保留当前 Secret"></div><div class="alerting-form-actions"><label class="alerting-switch"><input id="alertChannelEnabled" type="checkbox" checked><span>启用渠道</span></label><div class="inline-actions"><button class="btn btn-secondary btn-sm icon-label" id="btnTestAlertChannel" type="button"><span data-ui-icon="bolt" aria-hidden="true"></span><span>测试</span></button><button class="btn btn-primary btn-sm icon-label" type="submit"><span data-ui-icon="save" aria-hidden="true"></span><span>保存渠道</span></button></div></div></form><div id="alertChannelList" class="alerting-list"><p class="alerting-empty">暂无 Webhook 渠道。</p></div></section></div></section></div></section>
-    <section class="panel" id="panel-operations"><div class="card host-operations" aria-label="主机操作与系统服务"><div class="panel-heading"><div><h2><span class="section-icon" data-ui-icon="activity" aria-hidden="true"></span>主机操作</h2><p class="panel-subtitle" id="hostOperationsStatus">请选择已启用主机</p></div><div class="inline-actions"><select id="hostOperationsHost" aria-label="选择主机"><option value="">选择主机</option></select><button class="btn btn-secondary btn-sm icon-label" id="btnRefreshHostOperations" type="button" title="刷新主机操作数据"><span data-ui-icon="refresh" aria-hidden="true"></span><span>刷新</span></button></div></div><div id="hostOperationsState" class="host-operations-state" aria-live="polite"></div><section class="host-operations-section" aria-labelledby="operationsOverviewTitle"><div class="host-operations-section-head"><h3 id="operationsOverviewTitle"><span data-ui-icon="server" aria-hidden="true"></span>系统概览</h3></div><div id="hostOperationsOverview" class="host-operations-overview"><p class="empty-hint">选择主机后加载系统信息。</p></div></section><section class="host-operations-section" aria-labelledby="operationsServicesTitle"><div class="host-operations-section-head"><h3 id="operationsServicesTitle"><span data-ui-icon="settings" aria-hidden="true"></span>系统服务</h3><div class="host-operations-toolbar"><input id="hostOperationsServiceSearch" type="search" placeholder="搜索服务名称" aria-label="搜索服务名称"><button class="btn btn-secondary btn-sm icon-label" id="btnRefreshHostServices" type="button" title="刷新服务列表"><span data-ui-icon="refresh" aria-hidden="true"></span><span>刷新</span></button></div></div><div class="host-operations-table-wrap"><table class="host-operations-table"><thead><tr><th>服务</th><th>状态</th><th>子状态</th><th>说明</th><th><span class="sr-only">操作</span></th></tr></thead><tbody id="hostOperationsServices"><tr><td colspan="5" class="empty-hint">选择主机后加载服务。</td></tr></tbody></table></div></section><section class="host-operations-grid"><section class="host-operations-section" aria-labelledby="operationsProcessesTitle"><div class="host-operations-section-head"><h3 id="operationsProcessesTitle"><span data-ui-icon="activity" aria-hidden="true"></span>进程</h3><div class="host-operations-toolbar"><select id="hostOperationsProcessSort" aria-label="进程排序"><option value="cpu">CPU</option><option value="memory">内存</option></select><input id="hostOperationsProcessSearch" type="search" placeholder="搜索进程" aria-label="搜索进程"><button class="btn btn-secondary btn-sm icon-label" id="btnRefreshHostProcesses" type="button" title="刷新进程列表"><span data-ui-icon="refresh" aria-hidden="true"></span><span>刷新</span></button></div></div><div class="host-operations-table-wrap"><table class="host-operations-table"><thead><tr><th>PID</th><th>进程</th><th>用户</th><th>CPU</th><th>内存</th><th><span class="sr-only">操作</span></th></tr></thead><tbody id="hostOperationsProcesses"><tr><td colspan="6" class="empty-hint">选择主机后加载进程。</td></tr></tbody></table></div></section><section class="host-operations-section" aria-labelledby="operationsPortsTitle"><div class="host-operations-section-head"><h3 id="operationsPortsTitle"><span data-ui-icon="network" aria-hidden="true"></span>端口与连接</h3><div class="host-operations-toolbar"><select id="hostOperationsPortView" aria-label="端口视图"><option value="listen">监听端口</option><option value="connections">网络连接</option></select><button class="btn btn-secondary btn-sm icon-label" id="btnRefreshHostPorts" type="button" title="刷新端口列表"><span data-ui-icon="refresh" aria-hidden="true"></span><span>刷新</span></button></div></div><div class="host-operations-table-wrap"><table class="host-operations-table"><thead><tr><th>协议</th><th>状态</th><th>本地地址</th><th>远端地址</th><th>进程</th></tr></thead><tbody id="hostOperationsPorts"><tr><td colspan="5" class="empty-hint">选择主机后加载端口。</td></tr></tbody></table></div></section></section></div></section>
-    <section class="panel" id="panel-logs"><div class="card"><div class="panel-heading"><div><h2>📜 操作审计日志</h2><p class="panel-subtitle" id="logSummary">暂无数据</p></div><div class="inline-actions"><button class="btn btn-secondary btn-sm" id="btnExportLogs">⇩ 导出本页</button><button class="btn btn-secondary btn-sm" id="btnLoadLogs">↻ 刷新</button></div></div><div class="log-filters"><input id="logType" placeholder="筛选操作类型"><select id="logResult"><option value="">全部结果</option><option value="success">成功</option><option value="failed">失败</option></select><button class="btn btn-secondary btn-sm" id="btnResetLogFilters">重置</button></div><div id="logTable"></div><div id="logPagination" class="log-pagination" hidden><button class="btn btn-secondary btn-sm" id="btnLogPrev" disabled>上一页</button><span id="logPageInfo">第 1 / 1 页</span><button class="btn btn-secondary btn-sm" id="btnLogNext" disabled>下一页</button></div></div></section>
-    <section class="panel" id="panel-settings"><div class="card"><h2>⚙️ 设置</h2><div class="form-grid"><div class="form-field"><label>默认上传目录</label><input id="settingDefaultDir"></div><div class="form-field"><label>终端字号（12-20）</label><input type="number" id="settingTerminalFont" min="12" max="20"></div><div class="form-field"><label>Toast 时长（毫秒）</label><input type="number" id="settingToastDuration"></div><div class="form-field"><label>监控刷新间隔（毫秒）</label><input type="number" id="settingMonitorInterval"></div></div><div class="settings-divider"><h3>✦ AI 助手</h3><p>选择官方兼容接口后填写 API Key；密钥仅保留在当前浏览器会话。测试模型会发送一条最小请求，不写入对话。</p></div><div class="form-grid"><div class="form-field"><label>◈ 服务商</label><select id="settingAiProvider"></select></div><div class="form-field"><label>◌ 预设模型</label><select id="settingAiModelPreset"></select></div><div class="form-field form-field-wide"><label>🔗 模型接口</label><input id="settingAiBaseUrl" placeholder="https://api.deepseek.com 或 https://example.com/v1"></div><div class="form-field"><label>◉ 模型名称</label><input id="settingAiModel" placeholder="deepseek-v4-pro"></div><div class="form-field"><label>✦ 能力</label><div class="ai-setting-toggles"><label><input type="checkbox" id="settingAiReasoning"> 深度思考</label><span id="aiVisionHint">图片识别由视觉模型支持</span></div></div><div class="form-field form-field-wide"><label>🔐 API Key</label><input type="password" id="settingAiApiKey" autocomplete="off" placeholder="按所选服务商控制台创建"></div></div><div class="settings-actions"><button class="btn btn-primary" id="btnSaveSettings">💾 保存设置</button><button class="btn btn-secondary" id="btnTestAiConnection">⚡ 测试模型</button><button class="btn btn-secondary" id="btnChangePanelPassword">🔐 修改登录密码</button></div><div class="settings-divider ai-custom-divider"><h3>◈ 自定义服务商与模型</h3><p>添加兼容 OpenAI Chat Completions 的服务商与模型。服务商名称、接口和模型名称仅保存为本机配置，API Key 仍只保留在本次浏览器会话。</p></div><div class="form-grid ai-custom-form"><div class="form-field"><label>◈ 服务商名称</label><input id="settingAiCustomProviderName" maxlength="48" placeholder="例如：公司模型网关"></div><div class="form-field"><label>🔗 HTTPS 接口地址</label><input id="settingAiCustomBaseUrl" placeholder="https://gateway.example.com/v1"></div><div class="form-field"><label>◉ 模型名称</label><input id="settingAiCustomModel" maxlength="96" placeholder="例如：custom-chat-pro"></div><div class="form-field"><label>◉ 模型能力</label><div class="ai-setting-toggles"><label><input type="checkbox" id="settingAiCustomVision"> 支持图片识别</label><span>可在助手中上传图片</span></div></div></div><div class="settings-actions"><button class="btn btn-primary" id="btnAddAiCustomProvider">✚ 添加服务商与模型</button><button class="btn btn-secondary" id="btnTestAiCustomProvider">◌ 测试当前配置</button></div><div class="ai-custom-list" id="aiCustomProviderList" aria-live="polite"></div></div></section>
-    <section class="panel" id="panel-admin">
-      <div class="card admin-console">
-        <div class="panel-heading admin-console-heading">
-          <div><h2><span class="section-icon" data-ui-icon="shield" aria-hidden="true"></span>管理后台</h2><p class="panel-subtitle">管理当前登录账户、面板运行状态与生产就绪检查</p></div>
-          <div class="inline-actions"><button class="btn btn-secondary btn-sm icon-label" id="btnRefreshAdmin"><span data-ui-icon="refresh" aria-hidden="true"></span><span>刷新</span></button><button class="btn btn-danger btn-sm icon-label" id="btnAdminLogout"><span data-ui-icon="lock" aria-hidden="true"></span><span>退出登录</span></button></div>
-        </div>
-        <div class="admin-console-grid" id="adminOverview" aria-live="polite">
-          <div class="admin-loading"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div>
-        </div>
-        <section class="admin-readiness" id="adminReadiness" aria-live="polite"></section>
-        <div class="admin-console-actions">
-          <button class="btn btn-primary icon-label" id="btnAdminPassword"><span data-ui-icon="lock" aria-hidden="true"></span><span>修改登录密码</span></button>
-          <button class="btn btn-secondary icon-label" id="btnAdminLogs"><span data-ui-icon="log" aria-hidden="true"></span><span>查看操作审计</span></button>
-          <button class="btn btn-secondary icon-label" id="btnAdminSettings"><span data-ui-icon="settings" aria-hidden="true"></span><span>打开面板设置</span></button>
-        </div>
-        <section class="transfer-center" aria-label="文件传输中心">
-          <div class="transfer-heading"><div><h3><span data-ui-icon="layers" aria-hidden="true"></span>传输中心</h3><p>服务端保存传输状态。OSS 为浏览器直传，关闭浏览器后不能由服务端继续上传。</p></div><div class="inline-actions"><select id="transferTaskStatus" aria-label="筛选传输状态"><option value="">全部状态</option><option value="pending">等待</option><option value="running">传输中</option><option value="interrupted">已中断</option><option value="success">完成</option><option value="failed">失败</option><option value="cancelled">已取消</option></select><button type="button" class="btn btn-secondary btn-sm icon-label" id="btnRefreshTransfers"><span data-ui-icon="refresh" aria-hidden="true"></span><span>刷新</span></button></div></div>
-          <div class="transfer-task-list" id="transferTaskList"><p class="empty-hint">登录后可查看传输任务。</p></div>
-          <div class="transfer-task-detail" id="transferTaskDetail" hidden></div>
-        </section>
-      </div>
-    </section>
-  </div>
-
-  <div class="network-banner" id="networkBanner" hidden></div>
-  <div class="auth-overlay" id="authOverlay">
-    <form class="auth-card" id="authForm">
-      <div class="auth-brand"><span class="auth-brand-icon" data-ui-icon="server" aria-hidden="true"></span><div><h2>服务器管理面板</h2><p>安全登录后继续管理主机与服务</p></div></div>
-      <label><span>用户名</span><input id="authUser" required autocomplete="username" placeholder="请输入登录用户名"></label>
-      <label><span>密码</span><input id="authPassword" type="password" required autocomplete="current-password" placeholder="请输入登录密码"></label>
-      <button class="btn btn-primary auth-submit" type="submit"><span aria-hidden="true">→</span> 登录面板</button>
-      <p class="auth-note">登录状态仅保留在当前浏览器会话中。</p>
-    </form>
-  </div>
-
-  <!-- Toast 容器 -->
-  <div class="toast-container" id="toastContainer"></div>
-  <footer class="app-footer">版本 <span id="panelVersion"></span></footer>
-  <button class="ai-launcher" id="aiLauncher" title="打开 AI 助手"><span class="ai-launcher-icon" aria-hidden="true">AI</span><span>AI 助手</span></button>
-  <aside class="ai-assistant" id="aiAssistant" aria-label="AI 助手">
-    <header class="ai-workbench-header"><div class="ai-workbench-title"><strong><span class="ai-brand-mark" aria-hidden="true">AI</span>AI 助手</strong><small id="aiProviderStatus">未配置模型</small></div><div class="ai-header-actions"><button class="btn btn-secondary btn-sm ai-icon-action" id="btnAiReasoning" title="开启或关闭深度思考" aria-label="深度思考"><span class="ai-action-icon" aria-hidden="true">思</span><span>深度思考</span></button><button class="btn btn-secondary btn-sm ai-icon-only" id="btnCloseAi" title="关闭助手" aria-label="关闭助手">×</button></div></header>
-    <div class="ai-suggestions" id="aiSuggestions"><button data-ai-prompt="分析当前面板状态，并给出下一步建议。"><span class="ai-suggestion-icon" aria-hidden="true">状</span>状态分析</button><button data-ai-prompt="如何安全检查当前服务器资源使用情况？"><span class="ai-suggestion-icon" aria-hidden="true">监</span>监控建议</button><button data-ai-prompt="解释当前页面能够完成哪些操作。"><span class="ai-suggestion-icon" aria-hidden="true">说</span>功能说明</button></div>
-    <div class="ai-context-bar"><span data-ui-icon="server" aria-hidden="true"></span><span id="aiContextSummary">当前页面上下文</span><button class="btn btn-secondary btn-sm" id="btnAiContextPreview" type="button" title="查看本次将提供给模型的上下文">上下文</button></div>
-    <div class="ai-workbench-tools"><button class="btn btn-secondary btn-sm" id="btnAiNewConversation" type="button"><span data-ui-icon="plus" aria-hidden="true"></span>新建</button><select id="aiConversationSelect" aria-label="选择 AI 对话"><option value="">临时对话</option></select><button class="btn btn-secondary btn-sm" id="btnAiRenameConversation" type="button" title="重命名当前对话"><span data-ui-icon="edit" aria-hidden="true"></span></button><button class="btn btn-secondary btn-sm" id="btnAiDeleteConversation" type="button" title="删除当前对话"><span data-ui-icon="trash" aria-hidden="true"></span></button><span id="aiUsageSummary" class="ai-usage-summary">今日 0 次</span></div>
-    <div class="ai-messages" id="aiMessages"></div>
-    <div class="ai-composer"><div class="ai-attachment" id="aiAttachment" hidden><img id="aiImagePreview" alt="待识别图片"><span id="aiImageName"></span><button id="btnRemoveAiImage" title="移除图片" aria-label="移除图片">×</button></div><textarea id="aiInput" rows="3" placeholder="输入问题，Enter 发送，Shift+Enter 换行"></textarea><div class="ai-composer-actions"><label class="btn btn-secondary btn-sm ai-model-select" title="选择当前服务商的模型"><span class="ai-action-icon" aria-hidden="true">模</span><select id="aiQuickModel" aria-label="选择模型"></select></label><label class="btn btn-secondary btn-sm ai-icon-action ai-attach-button" title="上传待识别图片"><input type="file" id="aiImageInput" accept="image/png,image/jpeg,image/webp,image/gif" hidden><span class="ai-action-icon" aria-hidden="true">图</span><span>图片</span></label><button class="btn btn-secondary btn-sm ai-icon-action" id="btnClearAi" title="清空对话"><span class="ai-action-icon" aria-hidden="true">清</span><span>清空</span></button><button class="btn btn-primary btn-sm ai-icon-action" id="btnSendAi"><span class="ai-action-icon" aria-hidden="true">发</span><span>发送</span></button></div></div>
-  </aside>
-
-  <!-- ===== JS 加载（顺序重要） ===== -->
-  <script src="js/icons.js"></script>
-  <script src="js/config.js"></script>
-  <script src="js/state.js"></script>
-  <script src="js/utils.js"></script>
-  <script src="js/event-bus.js"></script>
-  <script src="js/core/module-registry.js"></script>
-  <script src="js/core/ui-components.js"></script>
-  <script src="js/http.js"></script>
-  <script src="js/error-handler.js"></script>
-  <script src="js/toast.js"></script>
-  <script src="js/modal.js"></script>
-  <script src="js/theme.js"></script>
-  <script src="js/auth.js"></script>
-  <script src="js/crypto.js"></script>
-  <script src="js/host-model.js"></script>
-  <script src="js/host-action-guard.js"></script>
-  <script src="js/hosts.js"></script>
-  <script src="js/core/host-context.js"></script>
-  <script src="js/core/host-selector.js"></script>
-  <script src="js/network.js"></script>
-  <script src="js/connection.js"></script>
-  <script src="js/uploader.js"></script>
-  <script src="js/uploader-oss.js"></script>
-  <script src="js/transfers.js"></script>
-  <script src="js/terminal.js"></script>
-  <script src="js/terminal-tabs.js"></script>
-  <script src="js/software.js"></script>
-  <script src="js/directory.js"></script>
-  <script src="js/file-manager.js"></script>
-  <script src="js/preview.js"></script>
-  <script src="js/monitor.js"></script>
-  <script src="js/alerts.js"></script>
-  <script src="js/logger.js"></script>
-  <script src="js/ops-overview.js"></script>
-  <script src="js/host-operations.js"></script>
-  <script src="js/admin-console.js"></script>
-  <script src="js/hotkeys.js"></script>
-  <script src="js/ai-assistant-v2.js"></script>
-  <script src="js/core/panel-router.js"></script>
-  <script src="js/core/panel-modules.js"></script>
-  <script src="js/core/panel-navigation.js"></script>
-  <script src="js/app.js"></script>
-</body>
+    <!-- ===== JS 加载（顺序重要） ===== -->
+    <script src="js/icons.js"></script>
+    <script src="js/config.js"></script>
+    <script src="js/state.js"></script>
+    <script src="js/utils.js"></script>
+    <script src="js/event-bus.js"></script>
+    <script src="js/core/module-registry.js"></script>
+    <script src="js/core/ui-components.js"></script>
+    <script src="js/http.js"></script>
+    <script src="js/error-handler.js"></script>
+    <script src="js/toast.js"></script>
+    <script src="js/modal.js"></script>
+    <script src="js/theme.js"></script>
+    <script src="js/auth.js"></script>
+    <script src="js/crypto.js"></script>
+    <script src="js/host-model.js"></script>
+    <script src="js/host-action-guard.js"></script>
+    <script src="js/hosts.js"></script>
+    <script src="js/core/host-context.js"></script>
+    <script src="js/core/host-selector.js"></script>
+    <script src="js/network.js"></script>
+    <script src="js/connection.js"></script>
+    <script src="js/uploader.js"></script>
+    <script src="js/uploader-oss.js"></script>
+    <script src="js/transfers.js"></script>
+    <script src="js/terminal.js"></script>
+    <script src="js/terminal-tabs.js"></script>
+    <script src="js/software.js"></script>
+    <script src="js/directory.js"></script>
+    <script src="js/file-manager.js"></script>
+    <script src="js/preview.js"></script>
+    <script src="js/monitor.js"></script>
+    <script src="js/alerts.js"></script>
+    <script src="js/logger.js"></script>
+    <script src="js/ops-overview.js"></script>
+    <script src="js/host-operations.js"></script>
+    <script src="js/admin-console.js"></script>
+    <script src="js/hotkeys.js"></script>
+    <script src="js/ai-assistant-v2.js"></script>
+    <script src="js/core/panel-router.js"></script>
+    <script src="js/core/panel-modules.js"></script>
+    <script src="js/core/panel-navigation.js"></script>
+    <script src="js/app.js"></script>
+  </body>
 </html>
