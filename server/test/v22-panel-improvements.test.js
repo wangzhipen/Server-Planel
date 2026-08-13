@@ -63,6 +63,15 @@ test('AI DNS verification validates resolved addresses without requiring a liter
   assert.match(stream, /AI_PROVIDER_MODEL_NOT_FOUND/);
 });
 
+test('V2 AI requests use the server context request without depending on the unloaded legacy assistant', () => {
+  const index = read('index.html');
+  const assistant = read('js/ai-assistant-v2.js');
+  assert.match(index, /js\/ai-assistant-v2\.js/);
+  assert.doesNotMatch(index, /js\/ai-assistant\.js/);
+  assert.match(assistant, /contextRequest: aiV2ContextRequest\(\)/);
+  assert.doesNotMatch(assistant, /buildAiContext\(/);
+});
+
 test('Linux Agent installer is HTTPS-only and performs registration before durable heartbeat', () => {
   const installer = read('server/agent-installer.js');
   const agents = read('server/routes/agents.js');
