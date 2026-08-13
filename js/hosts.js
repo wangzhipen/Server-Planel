@@ -13,6 +13,7 @@ const HostStore = {
     if (!AppState.isAuthenticated) return [];
     const data = await http.get('/api/hosts');
     this.serverHosts = Array.isArray(data.hosts) ? data.hosts : [];
+    EventBus.emit('hosts:changed', this.serverHosts);
     return this.serverHosts;
   },
   async issueTicket(id, purpose) {

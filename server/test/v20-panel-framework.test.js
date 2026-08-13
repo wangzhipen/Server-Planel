@@ -15,6 +15,14 @@ function loadRegistry() {
   return context.globalThis.PanelModuleRegistry;
 }
 
+function loadBuiltInModules() {
+  const context = { console, globalThis: {}, window: undefined };
+  vm.runInNewContext(read('js/core/module-registry.js'), context);
+  vm.runInNewContext(read('js/core/panel-modules.js'), context);
+  context.globalThis.initPanelFramework();
+  return context.globalThis.PanelModuleRegistry.list();
+}
+
 test('V2.0 module registry protects duplicate ids and routes', () => {
   const registry = loadRegistry();
   const module = { id: 'docker', route: 'docker', mount() {}, unmount() {} };
@@ -45,6 +53,19 @@ test('V2.0 module definitions use lifecycle adapters and keep shared legacy pane
   assert.match(modules, /\['transfers'.*'admin'\]/);
   assert.match(modules, /\['alerts'.*'monitor'\]/);
   assert.match(modules, /\['ai'.*'settings'\]/);
+});
+
+test('V2.0 built-in routes always activate an existing panel container', () => {
+  const index = read('index.html');
+  const panelIds = new Set([...index.matchAll(/id="(panel-[a-z0-9-]+)"/g)].map(match => match[1]));
+  const modules = loadBuiltInModules();
+  for (const module of modules) assert.ok(panelIds.has(module.panelId), `${module.route} references missing ${module.panelId}`);
+  assert.equal(modules.find(module => module.route === 'connect').panelId, 'panel-connect');
+});
+
+test('HostStore refresh notifies shared HostContext consumers after loading server hosts', () => {
+  const hosts = read('js/hosts.js');
+  assert.match(hosts, /this\.serverHosts = Array\.isArray\(data\.hosts\) \? data\.hosts : \[\];\s*EventBus\.emit\('hosts:changed', this\.serverHosts\)/);
 });
 
 test('V2.0 browser-core files do not assume lexical globals are window properties', () => {

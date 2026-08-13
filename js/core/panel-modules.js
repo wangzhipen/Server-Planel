@@ -18,7 +18,7 @@
     ai: { mount: () => { call('aiV2Open', true); call('aiV2UpdateContextSummary'); }, unmount: () => call('aiV2Open', false) },
   };
   const definitions = [
-    ['connect', '服务器', 'server', 'servers', false, 'servers'],
+    ['connect', '服务器', 'server', 'servers', false, 'connect'],
     ['terminal', '终端', 'terminal', 'operations', true, 'terminal'],
     ['monitor', '监控', 'chart', 'operations', true, 'monitor'],
     ['files', '文件', 'folder', 'operations', true, 'files'],
