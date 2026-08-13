@@ -240,8 +240,13 @@ class AgentRuntime:
 
 def main():
     config = read_config(); delay = 1
-    # The installer-managed agent.py owns the authenticated metric heartbeat.
-    # Keeping it outside this WSS event loop avoids duplicate samples.
+    # The legacy timer is disabled by the installer; this is the single metric heartbeat.
+    def heartbeat_loop():
+        while True:
+            try: subprocess.run([INSTALL_DIR + '/agent.py'], check=False, timeout=45)
+            except Exception as error: print('Agent heartbeat failed:', str(error), flush=True)
+            time.sleep(30)
+    threading.Thread(target=heartbeat_loop, daemon=True).start()
     while True:
         ws = None; runtime = None
         try:

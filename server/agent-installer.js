@@ -152,7 +152,7 @@ Restart=always
 RestartSec=3
 User=root
 NoNewPrivileges=true
-PrivateTmp=true
+PrivateTmp=false
 ProtectSystem=full
 ReadWritePaths=/opt/server-panel-agent
 UNIT

@@ -102,10 +102,13 @@ test('Agent operations channel rejects disabled and non-Agent Hosts', () => {
   assert.match(server, /AGENT_HOST_UNAVAILABLE/);
 });
 
-test('Agent runtime keeps metric heartbeat separate from the WSS event loop', () => {
+test('Agent runtime owns one metric heartbeat while the legacy timer stays disabled', () => {
   const runtime = fs.readFileSync(path.join(__dirname, '..', 'agent-runtime.py'), 'utf8');
-  assert.match(runtime, /installer-managed agent\.py owns the authenticated metric heartbeat/);
-  assert.doesNotMatch(runtime, /heartbeat_loop\(/);
+  const installer = fs.readFileSync(path.join(__dirname, '..', 'agent-installer.js'), 'utf8');
+  assert.match(runtime, /this is the single metric heartbeat/);
+  assert.match(runtime, /def heartbeat_loop\(\)/);
+  assert.match(installer, /disable --now server-panel-agent\.timer/);
+  assert.match(installer, /PrivateTmp=false/);
 });
 
 test('Agent monitoring keeps a realtime view backed by the latest heartbeat sample', () => {
