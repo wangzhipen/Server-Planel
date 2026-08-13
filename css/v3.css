@@ -56,7 +56,23 @@ body { padding: 0 var(--page-gutter) 24px; font-size: var(--text-body); }
 .monitor-grid { gap: 12px; }.monitor-card { min-height: 148px; padding: 16px; }.monitor-trend-grid { gap: 12px; }.monitor-trend-card { padding: 14px; }
 #panel-software.active { gap: 16px; grid-template-columns: minmax(0, 1.7fr) minmax(310px, .8fr); }.software-install-card { top: 74px; }.software-top-row { align-items: flex-start; }.software-top-actions { gap: 7px; }
 .host-operations-table-wrap, .file-browser, .log-table { max-width: 100%; overflow-x: auto; }
-.ai-assistant { width: min(420px, calc(100vw - 32px)); }
+.ai-assistant {
+  position: fixed;
+  inset: auto auto auto auto;
+  width: min(420px, calc(100vw - 32px));
+  min-width: 0;
+  max-width: calc(100vw - 32px);
+  height: min(620px, calc(100dvh - 96px));
+  max-height: calc(100dvh - 20px);
+  margin: 0;
+  contain: layout paint;
+}
+.ai-assistant.open { display: grid; }
+.ai-launcher.active { opacity: 0; pointer-events: none; }
+.ai-assistant .ai-messages, .ai-assistant .ai-composer { min-width: 0; }
+.ai-assistant .ai-composer-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; }
+.ai-assistant .ai-model-select { width: auto; min-width: 0; max-width: none; }
+.ai-assistant .ai-model-select select { width: 100%; }
 
 @media (max-width: 1366px) {
   :root { --page-max: 1120px; --page-gutter: 16px; }
@@ -73,6 +89,18 @@ body { padding: 0 var(--page-gutter) 24px; font-size: var(--text-body); }
   .topbar { align-items: flex-start; flex-direction: column; }.topbar-right { width: 100%; }.global-host-context { flex: 1; }.global-host-context select { width: 100%; max-width: none; }
   .tabs { display: flex; overflow-x: auto; }.tab { flex: 0 0 104px; }
   #panel-software.active { grid-template-columns: 1fr; }.software-install-card { position: static; }
+}
+
+@media (max-width: 640px) {
+  .ai-assistant {
+    width: calc(100vw - 20px);
+    max-width: calc(100vw - 20px);
+    height: calc(100dvh - 84px);
+    max-height: calc(100dvh - 20px);
+  }
+  .ai-assistant .ai-composer-actions { grid-template-columns: minmax(0, 1fr) repeat(3, auto); }
+  .ai-assistant .ai-composer-actions .btn { min-width: 38px; }
+  .ai-assistant .ai-composer-actions .btn > span:last-child { display: none; }
 }
 
 .ui-icon { width: 1em; height: 1em; flex: 0 0 auto; color: currentColor; vertical-align: -.12em; }

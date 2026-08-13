@@ -225,7 +225,7 @@ function safePath(subDir) {
 }
 
 // ==================== 1. 健康检查 ====================
-const PANEL_VERSION = '3.0.6';
+const PANEL_VERSION = '3.0.7';
 
 app.get('/api/health', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');

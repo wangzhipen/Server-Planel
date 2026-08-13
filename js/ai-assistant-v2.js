@@ -168,6 +168,7 @@ function aiV2PositionAssistant() {
   assistant.style.top = `${Math.max(margin, Math.min(window.innerHeight - height - margin, top))}px`;
   assistant.style.right = 'auto'; assistant.style.bottom = 'auto';
 }
+
 function aiV2SetLauncherPosition(x, y, persist = false) {
   const launcher = $('#aiLauncher'); const point = aiV2ClampLauncherPosition(x, y);
   launcher.style.left = `${point.x}px`; launcher.style.top = `${point.y}px`; launcher.style.right = 'auto'; launcher.style.bottom = 'auto';

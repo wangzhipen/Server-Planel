@@ -58,6 +58,12 @@ test('AI assistant launcher is circular, draggable, persisted, and viewport boun
   assert.match(client, /panel_ai_launcher_position/);
   assert.match(client, /window\.innerWidth - launcher\.offsetWidth/);
   assert.match(client, /orientationchange/);
+  const design = fs.readFileSync(path.join(root, 'css', 'v3.css'), 'utf8');
+  assert.match(design, /\.ai-assistant \{[\s\S]*?position: fixed;[\s\S]*?width: min\(420px,[\s\S]*?height: min\(620px,/);
+  assert.match(design, /\.ai-assistant \.ai-composer-actions \{ display: grid; grid-template-columns: minmax\(0, 1fr\) auto auto auto; \}/);
+  assert.match(design, /\.ai-launcher\.active \{ opacity: 0; pointer-events: none; \}/);
+  assert.match(html, /css\/styles\.css\?v=3\.0\.7/);
+  assert.match(html, /js\/ai-assistant-v2\.js\?v=3\.0\.7/);
 });
 
 test('Agent file upload streams bounded chunks and waits for acknowledgements', async () => {
