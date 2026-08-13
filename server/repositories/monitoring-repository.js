@@ -38,7 +38,7 @@ function normalizeSample(input = {}) {
   const memoryTotalBytes = finite(input.memoryTotalBytes, { min: 0, integer: true });
   if (memoryUsedBytes !== null && memoryTotalBytes !== null && memoryUsedBytes > memoryTotalBytes) throw new Error('Monitoring sample is invalid');
   const collectorType = String(input.collectorType || '').trim().toLowerCase();
-  if (!['ssh', 'prometheus', 'prometheus-windows', 'ssh-windows'].includes(collectorType)) throw new Error('Monitoring sample is invalid');
+  if (!['ssh', 'prometheus', 'prometheus-windows', 'ssh-windows', 'agent'].includes(collectorType)) throw new Error('Monitoring sample is invalid');
   return {
     collectedAt: validTimestamp(input.collectedAt), collectorType,
     cpuPercent: finite(input.cpuPercent, { min: 0, max: 100 }),

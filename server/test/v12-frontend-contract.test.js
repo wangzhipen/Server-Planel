@@ -28,17 +28,49 @@ test('normal Host consumers send host identity and tickets without credential fi
   assert.doesNotMatch(hosts, /http\.post\('\/api\/remote-desktop\/launch',[\s\S]{0,220}(password|privateKey)/);
 });
 
-test('connection testing and software REST calls use canonical Host IDs', () => {
+test('draft connection testing avoids requiring a Host ID while saved Host flows remain canonical', () => {
   const connection = read('connection.js');
   const software = read('software.js');
   const hosts = read('hosts.js');
   assert.match(connection, /HostStore\.save\(/);
-  assert.match(connection, /\/api\/hosts\/\$\{encodeURIComponent\(saved\.id\)\}\/test/);
+  assert.match(connection, /\/api\/hosts\/test-connection/);
+  assert.match(connection, /const data = existing[\s\S]*\/api\/hosts\/\$\{encodeURIComponent\(existing\.id\)\}\/test/);
   assert.doesNotMatch(connection, /http\.post\('\/api\/test-connection', cfg\)/);
+  assert.match(hosts, /\/api\/hosts\/\$\{encodeURIComponent\(cfg\.hostId \|\| id\)\}\/test/);
   for (const route of ['compatibility', 'preflight']) assert.match(software, new RegExp(`/api/software/${route}`));
   assert.match(software, /hostId: AppState\.activeHostId/);
   assert.match(software, /'X-Connection-Ticket': connectionTicket/);
   assert.match(hosts, /http\.post\('\/api\/test-connections', \{ hostIds:/);
+});
+
+test('Host configuration exposes direct and Agent connectivity modes', () => {
+  const connection = read('connection.js');
+  const hosts = read('hosts.js');
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  assert.match(connection, /data-connection-mode/);
+  assert.match(connection, /connectionMode === 'agent'/);
+  assert.match(hosts, /agentRegistration/);
+  assert.match(html, /data-connection-mode="direct"/);
+  assert.match(html, /data-connection-mode="agent"/);
+  assert.match(html, /agentConnectionInfo/);
+});
+
+test('Agent monitoring uses persisted samples and does not request SSH process data', () => {
+  const monitor = read('monitor.js');
+  assert.match(monitor, /connectionMode === 'agent'/);
+  assert.match(monitor, /loadMonitorHistory\(\)/);
+  assert.match(monitor, /暂不提供进程排行/);
+});
+
+test('Agent Host saves use the server-issued Host ID even without an SSH credential', () => {
+  const hosts = read('hosts.js');
+  assert.match(hosts, /createdHostId = result\.host\?\.id/);
+  assert.match(hosts, /item\.id === createdHostId/);
+});
+
+test('application state keeps the selected Host connectivity mode explicit', () => {
+  const state = read('state.js');
+  assert.match(state, /connectionMode: 'direct'/);
 });
 
 test('host management exposes guarded deletion through the shared modal component', () => {

@@ -32,6 +32,11 @@
     <section class="panel active" id="panel-connect">
       <div class="card">
         <h2><span class="section-icon" data-ui-icon="plug" aria-hidden="true"></span>服务器连接配置</h2>
+        <div class="connection-mode" role="group" aria-label="连接方式">
+          <span class="connection-mode__label"><span data-ui-icon="link" aria-hidden="true"></span>连接方式</span>
+          <button class="connection-mode__option active" type="button" data-connection-mode="direct"><span data-ui-icon="server" aria-hidden="true"></span>直接连接</button>
+          <button class="connection-mode__option" type="button" data-connection-mode="agent"><span data-ui-icon="bolt" aria-hidden="true"></span>Agent 接入</button>
+        </div>
         <div class="form-grid">
           <div class="form-field">
             <label>主机地址 *</label>
@@ -73,6 +78,10 @@
             <label>SSH 私钥（可选）</label>
             <textarea id="sshPrivateKey" rows="4" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
           </div>
+        </div>
+        <div class="agent-connection-info" id="agentConnectionInfo" hidden aria-live="polite">
+          <div class="agent-connection-info__status"><span data-ui-icon="bolt" aria-hidden="true"></span><div><strong id="agentConnectionStatus">等待保存并生成注册信息</strong><small id="agentConnectionDetail">Agent 主动通过 HTTPS 连接面板，无需开放 SSH 公网端口。</small></div></div>
+          <div class="agent-connection-info__token" id="agentRegistrationToken" hidden><code></code><button type="button" class="btn btn-secondary btn-sm icon-label" id="btnCopyAgentToken" title="复制一次性注册令牌"><span data-ui-icon="copy" aria-hidden="true"></span><span>复制</span></button></div>
         </div>
         <div class="conn-actions">
           <button class="btn btn-primary icon-label" id="btnTestConn"><span data-ui-icon="search" aria-hidden="true"></span><span>测试连接</span></button>

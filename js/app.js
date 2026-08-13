@@ -17,6 +17,7 @@ function handleUploadClick() {
 }
 
 function updatePlatformFields() {
+  if (typeof currentConnectionMode === 'function' && currentConnectionMode() === 'agent') return;
   const windows = $('#sshPlatform')?.value === 'windows';
   const field = $('#sshDesktopPortField');
   if (field) field.hidden = !windows;
@@ -43,6 +44,8 @@ function bindEvents() {
   $('#btnTestConn').addEventListener('click', testConnection);
   $('#btnSaveConn').addEventListener('click', saveSSHConfig);
   $('#btnUnlockSSH').addEventListener('click', unlockSSHPassword);
+  document.querySelectorAll('[data-connection-mode]').forEach(button => button.addEventListener('click', () => { updateConnectionMode(button.dataset.connectionMode); invalidateSSHConnection(); }));
+  $('#btnCopyAgentToken')?.addEventListener('click', copyAgentRegistrationToken);
   ['sshHost', 'sshPort', 'sshDesktopPort', 'sshUser', 'sshPass', 'sshPrivateKey', 'sshPlatform', 'sshEnvironment', 'sshMonitorBackend'].forEach(id => $(`#${id}`).addEventListener('input', invalidateSSHConnection));
   $('#sshPlatform').addEventListener('change', () => { updatePlatformFields(); invalidateSSHConnection(); });
 
@@ -84,6 +87,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initPanelFramework?.();
   bindEvents();
   updatePlatformFields();
+  updateConnectionMode();
   renderUploadList();
   initDirectoryManager();
   updateUploadAvailability();

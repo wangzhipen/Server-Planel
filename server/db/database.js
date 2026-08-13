@@ -488,6 +488,30 @@ async function applySchema(database) {
     `);
     await tx.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [8, 'v1.8-ssh-session-owner-schema', now()]);
   });
+  const agentConnectivityApplied = await database.get('SELECT version FROM schema_migrations WHERE version = ?', [9]);
+  if (!agentConnectivityApplied) await database.transaction(async tx => {
+    await tx.exec(`
+      ALTER TABLE hosts ADD COLUMN connection_mode TEXT NOT NULL DEFAULT 'direct' CHECK (connection_mode IN ('direct', 'agent'));
+      CREATE TABLE agents (
+        agent_id TEXT PRIMARY KEY,
+        host_id TEXT NOT NULL UNIQUE,
+        credential_hash TEXT NOT NULL,
+        registration_hash TEXT,
+        registration_expires_at TEXT,
+        registration_used_at TEXT,
+        version TEXT NOT NULL DEFAULT '',
+        last_heartbeat_at TEXT,
+        connection_status TEXT NOT NULL DEFAULT 'offline' CHECK (connection_status IN ('online', 'offline')),
+        identity_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE CASCADE
+      );
+      CREATE INDEX idx_agents_host ON agents(host_id);
+      CREATE INDEX idx_agents_heartbeat ON agents(last_heartbeat_at);
+    `);
+    await tx.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [9, 'v2.1-agent-connectivity-schema', now()]);
+  });
 }
 
 function backupLegacyFile(file) {

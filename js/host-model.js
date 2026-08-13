@@ -11,7 +11,8 @@
 
   function normalizeHost(input = {}) {
     const host = String(input.host || '').trim();
-    const username = String(input.username || '').trim();
+    const connectionMode = ['direct', 'agent'].includes(String(input.connectionMode || '').toLowerCase()) ? String(input.connectionMode).toLowerCase() : 'direct';
+    const username = String(input.username || (connectionMode === 'agent' ? 'agent' : '')).trim();
     const port = Number(input.port || 22);
     if (!host || host.length > 253 || !HOST_RE.test(host)) throw new Error('主机地址格式无效');
     if (!username || username.length > 64 || !/^[a-zA-Z0-9._-]+$/.test(username)) throw new Error('SSH 用户名格式无效');
@@ -23,7 +24,7 @@
     const monitorBackend = ['auto', 'prometheus', 'ssh'].includes(String(input.monitorBackend || '').toLowerCase()) ? String(input.monitorBackend).toLowerCase() : 'auto';
     const desktopPort = Number(input.desktopPort || 3389);
     if (!Number.isInteger(desktopPort) || desktopPort < 1 || desktopPort > 65535) throw new Error('RDP 端口无效');
-    const result = { id: String(input.id || makeId()), name, host, port, desktopPort, username, platform, environment, monitorBackend, password: typeof input.password === 'string' ? input.password : '' };
+    const result = { id: String(input.id || makeId()), name, host, port, desktopPort, username, platform, environment, monitorBackend, connectionMode, password: typeof input.password === 'string' ? input.password : '' };
     if (typeof input.privateKey === 'string' && input.privateKey) result.privateKey = input.privateKey;
     if (input.lastConnectedAt) result.lastConnectedAt = String(input.lastConnectedAt);
     if (input.createdAt) result.createdAt = String(input.createdAt);

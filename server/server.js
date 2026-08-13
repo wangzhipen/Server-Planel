@@ -50,6 +50,7 @@ const { createTransferRepository } = require('./repositories/transfer-repository
 const { createAiConversationRepository } = require('./repositories/ai-conversation-repository');
 const { createAiUsageRepository } = require('./repositories/ai-usage-repository');
 const { createSshSessionRepository } = require('./repositories/ssh-session-repository');
+const { createAgentRepository } = require('./repositories/agent-repository');
 const { initDatabase, closeDatabase } = require('./db/database');
 const { createHostConnectionResolver } = require('./services/host-connection');
 const { MonitoringCollector } = require('./services/monitoring-collector');
@@ -67,6 +68,7 @@ const createHostOperationsRouter = require('./routes/host-operations');
 const { HostOperationsService } = require('./services/host-operations-service');
 const { isCredentialStorageAvailable } = require('./services/credential-crypto');
 const createAssetRouter = require('./routes/assets');
+const createAgentRouter = require('./routes/agents');
 const activeTerminalSessions = new Map();
 const activeTerminalHostSessions = new Map();
 const MAX_TERMINAL_SESSIONS_PER_USER = 5;
@@ -76,6 +78,7 @@ const batchConnectionRateLimit = createRateLimit(10);
 const batchConnectionConcurrencyLimit = createConcurrencyLimit(2);
 const aiRateLimit = createRateLimit(20);
 const aiConcurrencyLimit = createConcurrencyLimit(2);
+const agentRateLimit = createRateLimit(240);
 
 const app = express();
 const PROJECT_ROOT = path.join(__dirname, '..');
@@ -129,6 +132,8 @@ let aiConversationRepository = null;
 let aiUsageRepository = null;
 let sshSessionRepository = null;
 let aiContextService = null;
+let agentRepository = null;
+let agentRouter = express.Router();
 const aiProviderRegistry = createAIProviderRegistry();
 function markDatabaseUnavailable(error) {
   databaseReady = false;
@@ -222,6 +227,11 @@ app.get('/api/ready', async (_req, res) => {
 });
 
 app.use('/api/auth', authRoutes);
+app.use('/api', (req, res, next) => {
+  if (!req.path.startsWith('/agents/')) return next();
+  if (!databaseReady) return res.status(503).json({ success: false, message: 'Agent service is unavailable', code: 'PERSISTENCE_FAILED' });
+  return agentRateLimit(req, res, error => error ? next(error) : agentRouter(req, res, next));
+});
 app.use('/api', authMiddleware, auditLogger);
 app.get('/api/ssh/sessions', persistenceMiddleware, async (req, res) => {
   try { const result = await sshSessionRepository.list({ page: req.query.page, pageSize: req.query.pageSize, hostId: req.query.hostId, panelUsername: req.user.username }); res.json({ success: true, ...result }); }
@@ -240,12 +250,31 @@ function testSSHConnection({ host, port, username, password, privateKey, platfor
     let normalized;
     try { normalized = normalizeSshConfig({ host, port, username, password, privateKey }); }
     catch (error) { return resolve({ success: false, message: error.message }); }
-    const conn = new SSHClient();
+    const conn = new SSHClient(); const startedAt = Date.now();
     let settled = false;
-    const finish = result => { if (settled) return; settled = true; clearTimeout(timeout); conn.end(); resolve(result); };
-    const timeout = setTimeout(() => finish({ success: false, message: '连接超时（10秒）' }), 10000);
-    conn.on('ready', () => finish({ success: true, message: `SSH 连接成功 → ${normalized.username}@${normalized.host}:${normalized.port}` }));
-    conn.on('error', err => finish({ success: false, message: `连接失败: ${err.message}` }));
+    const privateAddressHint = () => {
+      const value = String(normalized.host || '').replace(/^\[|\]$/g, '');
+      const privateIpv4 = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(value);
+      return privateIpv4 ? ' 目标为私网地址，当前面板服务器可能无法直接访问。可使用公网 IP、端口映射、VPN 或 Agent 接入。' : '';
+    };
+    const finish = result => { if (settled) return; settled = true; clearTimeout(timeout); conn.end(); resolve({ ...result, latencyMs: Date.now() - startedAt }); };
+    const timeout = setTimeout(() => finish({ success: false, message: `连接超时（10秒）${privateAddressHint()}` }), 10000);
+    conn.on('ready', () => {
+      // The probe is fixed and bounded: it verifies a usable remote shell without accepting user commands.
+      const probeCommand = String(platform || '').toLowerCase() === 'windows' ? 'ver' : 'uname -s';
+      conn.exec(probeCommand, (error, stream) => {
+        if (error) return finish({ success: false, message: `SSH 基础环境探测失败: ${error.message}` });
+        let output = '';
+        stream.on('data', chunk => { if (Buffer.byteLength(output) < 256) output += String(chunk).slice(0, 256); });
+        stream.stderr?.on('data', chunk => { if (Buffer.byteLength(output) < 256) output += String(chunk).slice(0, 256); });
+        stream.on('close', (code, signal) => {
+          if (Number.isInteger(code) && code !== 0) return finish({ success: false, message: 'SSH 基础环境探测失败' });
+          finish({ success: true, message: `SSH 连接成功 → ${normalized.username}@${normalized.host}:${normalized.port}`, detectedOs: output.trim().slice(0, 128) || undefined });
+        });
+        stream.on('error', streamError => finish({ success: false, message: `SSH 基础环境探测失败: ${streamError.message}` }));
+      });
+    });
+    conn.on('error', err => finish({ success: false, message: `连接失败: ${err.message}${/ENETUNREACH|EHOSTUNREACH|ETIMEDOUT|ECONNREFUSED/i.test(String(err.code || err.message)) ? privateAddressHint() : ''}` }));
     try {
       const connectConfig = { ...normalized, readyTimeout: 10000 };
       conn.connect(connectConfig);
@@ -716,11 +745,13 @@ async function initializePersistence() {
     aiConversationRepository = createAiConversationRepository(database);
     aiUsageRepository = createAiUsageRepository(database);
     sshSessionRepository = createSshSessionRepository(database, { retentionDays: Number(process.env.SSH_SESSION_RETENTION_DAYS) || 90 });
+    agentRepository = createAgentRepository(database);
     await sshSessionRepository.prune();
     setInterval(() => sshSessionRepository?.prune().catch(error => console.warn('[SSH_SESSION_HISTORY_PRUNE_FAILED]', error.message)), 24 * 60 * 60 * 1000).unref();
     aiContextService = createAIContextService({ hosts: hostRepository, monitoring: monitoringRepository, alerts: alertingRepository, softwareTasks: softwareTaskRepository, transfers: transferRepository });
     resolveHostConnection = createHostConnectionResolver(hostRepository, credentialRepository);
-    persistenceRouter.use(createAssetRouter({ hosts: hostRepository, credentials: credentialRepository, store: assetStore, mappings: migrationMappingRepository, settings: settingsRepository, writeAuditEntry, testConnection: testManagedConnection, issueConnectionTicket, resolveHostConnection, isHostActive: hostId => (activeTerminalHostSessions.get(String(hostId)) || 0) > 0, hasActiveSoftwareTask: hostId => softwareTaskRepository.hasActiveForHost(hostId), onDatabaseUnavailable: markDatabaseUnavailable, onMonitoringSettingsChanged: () => monitoringScheduler?.restart() }));
+    agentRouter = createAgentRouter({ agents: agentRepository, hosts: hostRepository, monitoring: monitoringRepository, writeAuditEntry });
+    persistenceRouter.use(createAssetRouter({ hosts: hostRepository, credentials: credentialRepository, agents: agentRepository, store: assetStore, mappings: migrationMappingRepository, settings: settingsRepository, writeAuditEntry, testConnection: testManagedConnection, draftTestConnection: testSSHConnection, issueConnectionTicket, resolveHostConnection, isHostActive: hostId => (activeTerminalHostSessions.get(String(hostId)) || 0) > 0, hasActiveSoftwareTask: hostId => softwareTaskRepository.hasActiveForHost(hostId), onDatabaseUnavailable: markDatabaseUnavailable, onMonitoringSettingsChanged: () => monitoringScheduler?.restart() }));
     persistenceRouter.use(createMonitoringRouter({ hosts: hostRepository, monitoring: monitoringRepository, collector: new MonitoringCollector(), resolveHostConnection, writeAuditEntry }));
     persistenceRouter.use(createHostOperationsRouter({
       hosts: hostRepository,

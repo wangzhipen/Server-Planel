@@ -15,6 +15,7 @@ test('saved hosts keep a safe custom name and normalized SSH fields', () => {
     platform: 'linux',
     environment: 'physical',
     monitorBackend: 'auto',
+    connectionMode: 'direct',
     password: 'secret',
   });
   const windows = normalizeHost({ host: 'win.example', username: 'Administrator', password: 'secret', platform: 'windows', desktopPort: 3390 });

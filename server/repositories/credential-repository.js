@@ -7,10 +7,10 @@ function publicCredential(item) { return { id: item.id, name: item.name, type: i
 function rowToInternal(row) { return row ? { id: row.id, name: row.name, type: row.type, username: row.username, encryptedPassword: row.encrypted_password ? JSON.parse(row.encrypted_password) : null, encryptedPrivateKey: row.encrypted_private_key ? JSON.parse(row.encrypted_private_key) : null, encryptionVersion: row.encryption_version, createdAt: row.created_at, updatedAt: row.updated_at } : null; }
 function normalize(input = {}, existing = {}, env) {
   const username = String(input.username ?? existing.username ?? '').trim(); const name = String(input.name ?? existing.name ?? username).trim(); const type = String(input.type ?? existing.type ?? 'ssh').trim().toLowerCase();
-  if (!username || !name || name.length > 120 || !['ssh', 'rdp', 'ssh-password', 'ssh-key', 'rdp-password'].includes(type)) throw new Error('Credential metadata is invalid');
+  if (!username || !name || name.length > 120 || !['ssh', 'rdp', 'ssh-password', 'ssh-key', 'rdp-password', 'agent'].includes(type)) throw new Error('Credential metadata is invalid');
   const password = Object.prototype.hasOwnProperty.call(input, 'password') ? String(input.password || '') : undefined; const privateKey = Object.prototype.hasOwnProperty.call(input, 'privateKey') ? String(input.privateKey || '') : undefined;
   const encryptedPassword = input.clearPassword ? null : password === undefined ? existing.encryptedPassword || null : encryptCredentialSecret(password, env); const encryptedPrivateKey = input.clearPrivateKey ? null : privateKey === undefined ? existing.encryptedPrivateKey || null : encryptCredentialSecret(privateKey, env);
-  if (!encryptedPassword && !encryptedPrivateKey) throw new Error('Credential requires a password or private key');
+  if (!encryptedPassword && !encryptedPrivateKey && type !== 'agent') throw new Error('Credential requires a password or private key');
   return { id: existing.id || input.id || crypto.randomUUID(), name, type, username, encryptedPassword, encryptedPrivateKey, encryptionVersion: 1, createdAt: existing.createdAt || input.createdAt || new Date().toISOString(), updatedAt: input.updatedAt || new Date().toISOString() };
 }
 function createCredentialRepository(database, env = process.env) {

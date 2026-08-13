@@ -64,7 +64,7 @@ class MonitoringScheduler {
   async runCollectionCycle() {
     const config = await this.readSettings();
     const allHosts = await this.hosts.list();
-    const hosts = allHosts.filter(host => host.enabled && host.monitorType !== 'none');
+    const hosts = allHosts.filter(host => host.enabled && host.monitorType !== 'none' && host.connectionMode !== 'agent');
     await this.runBounded(hosts, config.maxConcurrency);
     const now = this.now();
     if (now - this.lastCleanupAt >= DAY_MS) {

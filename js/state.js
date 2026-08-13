@@ -11,6 +11,7 @@ const AppState = {
   networkState: 'offline',
   // 连接状态
   connected: false,
+  connectionMode: 'direct',
   sshConfig: { host: '', port: 22, desktopPort: 3389, username: '', platform: 'linux', environment: 'physical', monitorBackend: 'auto', password: '', privateKey: '' },
   connectionTicket: '',
   connectionTicketExpiresAt: 0,

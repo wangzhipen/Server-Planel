@@ -106,14 +106,26 @@ function renderMonitorAnalysis({ disks = [], cpu = [], memory = [], events = [] 
 
 async function loadMonitorAnalysis(hostId) {
   if (!hostId) return;
+  const host = HostStore.list().find(item => item.id === hostId);
   try {
-    const [diskData, cpuData, memoryData, eventData] = await Promise.all([
+    const requests = [
       http.get(`/api/hosts/${encodeURIComponent(hostId)}/monitor/disks`),
-      http.get(`/api/hosts/${encodeURIComponent(hostId)}/monitor/processes?sort=cpu&limit=10`),
-      http.get(`/api/hosts/${encodeURIComponent(hostId)}/monitor/processes?sort=memory&limit=10`),
       http.get(`/api/hosts/${encodeURIComponent(hostId)}/monitor/events`),
-    ]);
+    ];
+    if (host?.connectionMode !== 'agent') {
+      requests.splice(1, 0, http.get(`/api/hosts/${encodeURIComponent(hostId)}/monitor/processes?sort=cpu&limit=10`), http.get(`/api/hosts/${encodeURIComponent(hostId)}/monitor/processes?sort=memory&limit=10`));
+    }
+    const [diskData, ...rest] = await Promise.all(requests);
+    const eventData = rest.at(-1) || {};
+    const cpuData = host?.connectionMode === 'agent' ? { processes: [] } : rest[0];
+    const memoryData = host?.connectionMode === 'agent' ? { processes: [] } : rest[1];
     renderMonitorAnalysis({ disks: diskData.disks || [], cpu: cpuData.processes || [], memory: memoryData.processes || [], events: eventData.events || [] });
+    if (host?.connectionMode === 'agent') {
+      const unavailable = 'Agent 当前仅上报主机指标，暂不提供进程排行';
+      const cpu = $('#monitorCpuProcesses'); const memory = $('#monitorMemoryProcesses');
+      if (cpu) cpu.innerHTML = `<p class="monitor-analysis-empty">${unavailable}</p>`;
+      if (memory) memory.innerHTML = `<p class="monitor-analysis-empty">${unavailable}</p>`;
+    }
   } catch (error) {
     renderMonitorAnalysis();
     showToast(error.message || '资源分析加载失败', 'error');
@@ -418,6 +430,15 @@ function renderMonitorCards(data) {
 
 async function loadMonitor() {
   if (monitorLoading || !AppState.isAuthenticated) return;
+  const currentHost = HostStore.list().find(host => host.id === monitorHostId());
+  if (currentHost?.connectionMode === 'agent') {
+    if (MonitorState.range === 'realtime') {
+      MonitorState.range = '1h';
+      $$('.monitor-range').forEach(button => button.classList.toggle('active', button.dataset.monitorRange === MonitorState.range));
+    }
+    await loadMonitorHistory();
+    return;
+  }
   if (MonitorState.range !== 'realtime') { await loadMonitorHistory(); return; }
   const generation = MonitorState.generation;
   monitorLoading = true; renderMonitorLoading(); $('#monitorStatus').textContent = '正在更新…';
