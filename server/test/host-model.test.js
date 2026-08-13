@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { normalizeHost, upsertHost, removeHost, sortHosts } = require('../../js/host-model');
+const { normalizeHost, upsertHost, removeHost, sortHosts, findEditableHost } = require('../../js/host-model');
 
 test('saved hosts keep a safe custom name and normalized SSH fields', () => {
   const host = normalizeHost({ host: ' 192.168.1.10 ', port: '2200', username: ' root ', password: 'secret', name: ' 生产 Web 01 ' });
@@ -36,4 +36,12 @@ test('saved host list updates by id, sorts recent connections, and removes by id
   assert.equal(updated[0].name, 'B');
   assert.deepEqual(sortHosts([first, second]).map(item => item.id), ['b', 'a']);
   assert.deepEqual(removeHost(updated, 'a'), []);
+});
+
+test('switching Agent and Direct modes never reuses a Host from the other connection mode', () => {
+  const agent = normalizeHost({ id: 'agent-1', host: '192.168.64.125', connectionMode: 'agent', name: 'VM Agent' });
+  const direct = normalizeHost({ id: 'direct-1', host: '192.168.64.125', connectionMode: 'direct', username: 'root', name: 'VM SSH' });
+  assert.equal(findEditableHost([agent, direct], 'agent-1', { host: '192.168.64.125', connectionMode: 'direct', username: 'root', port: 22 }).id, 'direct-1');
+  assert.equal(findEditableHost([agent], 'agent-1', { host: '192.168.64.125', connectionMode: 'direct', username: 'root', port: 22 }), null);
+  assert.equal(findEditableHost([agent], '', { host: '192.168.64.125', connectionMode: 'agent' }).id, 'agent-1');
 });

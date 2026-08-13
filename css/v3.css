@@ -42,6 +42,18 @@
 .software-bundle-toolbar { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(120px, .45fr) auto auto; gap: 10px; margin: 12px 0; }
 .software-bundle-plan { display: grid; gap: 5px; margin-bottom: 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--control-radius); background: var(--bg-input); color: var(--text-secondary); font-size: 12px; line-height: 1.55; }
 .software-bundle-plan strong { color: var(--text-primary); font-size: 13px; }
+.software-workspace-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 14px 0; padding: 4px; border: 1px solid var(--border); border-radius: var(--control-radius); background: var(--bg-input); }
+.software-workspace-tab { min-height: 34px; padding: 6px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 12px; cursor: pointer; }
+.software-workspace-tab.active { background: var(--primary); color: #fff; font-weight: 600; }
+.software-workspace-pane { display: none; }
+.software-workspace-pane.active { display: block; }
+.software-task-center.software-workspace-pane { margin-top: 0; padding-top: 0; border-top: 0; }
+.software-install-card .software-form-grid, .software-install-card .software-bundle-modules { grid-template-columns: 1fr; }
+.software-install-card .software-bundle-config { margin-bottom: 12px; padding: 12px; }
+.software-install-card .software-bundle-actions { display: grid; grid-template-columns: 1fr 1fr; }
+.software-install-card .software-bundle-actions .btn { width: 100%; }
+.software-install-card #btnSoftwareBundleDeploy { grid-column: 1 / -1; }
+.software-install-card .software-directory-hint { margin-top: 0; padding: 9px 10px; border-left: 3px solid var(--border); background: var(--bg-input); }
 
 .ops-overview { overflow: hidden; border-radius: 12px; }
 .ops-overview__bar { background: var(--surface-elevated); }

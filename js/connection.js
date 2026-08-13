@@ -21,6 +21,8 @@ function getSSHConfig() {
 
 function currentConnectionMode() { return document.querySelector('[data-connection-mode].active')?.dataset.connectionMode || 'direct'; }
 
+const ConnectionTestState = { generation: 0, begin() { this.generation += 1; return this.generation; }, cancel() { this.generation += 1; }, current(value) { return value === this.generation; } };
+
 const AgentStatusPolling = {
   timer: null, hostId: '', generation: 0,
   stop() { this.generation += 1; if (this.timer) clearTimeout(this.timer); this.timer = null; this.hostId = ''; },
@@ -55,6 +57,10 @@ function clearAgentRegistrationSecret() {
 
 function updateConnectionMode(mode = currentConnectionMode()) {
   const connectionMode = mode === 'agent' ? 'agent' : 'direct';
+  ConnectionTestState.cancel();
+  const result = $('#connResult');
+  if (result) { result.style.display = 'none'; result.className = 'conn-result'; result.textContent = ''; }
+  if ($('#btnTestConn')) $('#btnTestConn').disabled = false;
   clearAgentRegistrationSecret();
   AppState.connectionMode = connectionMode;
   document.querySelectorAll('[data-connection-mode]').forEach(button => button.classList.toggle('active', button.dataset.connectionMode === connectionMode));
@@ -144,21 +150,23 @@ async function saveSSHConfig() {
   if (!cfg.host || (cfg.connectionMode === 'direct' && !cfg.username)) return showToast('请先填写主机地址和用户名', 'error');
   if (cfg.connectionMode === 'direct' && !isCurrentSSHConnectionVerified()) return showToast('请先测试连接成功，再保存到主机列表', 'error');
   const name = $('#sshHostName').value.trim() || `${cfg.username}@${cfg.host}`;
-  const existing = HostStore.list().find(item => item.id === AppState.activeHostId || (item.host === cfg.host && item.port === cfg.port && item.username === cfg.username));
+  const existing = HostModel.findEditableHost(HostStore.list(), AppState.activeHostId, cfg);
   const persist = async masterPassword => {
     try {
       if (masterPassword) await setMasterPassword(masterPassword);
       const saved = await HostStore.save({ ...cfg, name, id: existing?.id });
       HostStore.markConnected(saved.id);
       AppState.activeHostId = saved.id;
+      HostContext?.setCurrentHost(saved.id, 'save');
       AppState.hosts = HostStore.list();
       renderHostList();
       if (cfg.connectionMode === 'agent') {
         const current = HostStore.list().find(item => item.id === saved.id) || saved;
         renderAgentStatus(current);
         if (saved.agentRegistration) renderAgentRegistration(saved.agentRegistration);
-        showToast('Agent 主机已保存，请在目标主机执行安装命令', 'success');
+        showToast('Agent 主机已保存，复制安装命令到目标服务器执行', 'success');
       } else showToast('主机已保存到主机列表', 'success');
+      return saved;
     } catch (error) { showToast(error.message, 'error'); }
   };
   if (Array.isArray(HostStore.serverHosts)) return persist('');
@@ -193,6 +201,8 @@ function loadSSHConfig() {
 async function testConnection() {
   const cfg = getSSHConfig();
   const resultEl = $('#connResult');
+  const testButton = $('#btnTestConn');
+  const generation = ConnectionTestState.begin();
 
   if (!cfg.host || (cfg.connectionMode === 'direct' && !cfg.username)) {
     showToast('请填写主机地址和用户名', 'error');
@@ -202,24 +212,34 @@ async function testConnection() {
   resultEl.style.display = 'block';
   resultEl.className = 'conn-result testing';
   resultEl.textContent = '⏳ 正在测试连接...';
+  testButton.disabled = true;
 
   try {
     if (cfg.connectionMode === 'agent') {
-      const existingAgent = HostStore.list().find(item => item.id === AppState.activeHostId && item.connectionMode === 'agent');
-      if (!existingAgent) { await saveSSHConfig(); return; }
+      const existingAgent = HostModel.findEditableHost(HostStore.list(), AppState.activeHostId, cfg);
+      if (!existingAgent) {
+        const saved = await saveSSHConfig();
+        if (!saved) throw new Error('Agent 主机保存失败，请重试');
+        resultEl.className = 'conn-result success';
+        resultEl.textContent = 'Agent 主机已创建，请复制安装命令到内网服务器执行。Agent 注册并上报心跳后将自动显示在线。';
+        return;
+      }
       const data = await http.post(`/api/hosts/${encodeURIComponent(existingAgent.id)}/test`, {});
+      if (!ConnectionTestState.current(generation)) return;
       if (!data.success) throw new Error(data.message);
       resultEl.className = 'conn-result success';
       resultEl.textContent = data.message || 'Agent 在线，监控正常';
       await HostStore.refreshServer(); renderAgentStatus(HostStore.list().find(item => item.id === existingAgent.id) || existingAgent);
+      if (!ConnectionTestState.current(generation)) return;
       AppState.activeHostId = existingAgent.id; AppState.connected = true; AppState.connectionTicket = ''; AppState.connectionTicketExpiresAt = 0; AgentStatusPolling.start(existingAgent.id);
       updateConnIndicator(true); EventBus.emit('connection:changed', true); renderHostList(); return;
     }
     const name = $('#sshHostName').value.trim() || `${cfg.username}@${cfg.host}`;
-    const existing = HostStore.list().find(item => item.id === AppState.activeHostId || (item.host === cfg.host && item.port === cfg.port && item.username === cfg.username));
+    const existing = HostModel.findEditableHost(HostStore.list(), AppState.activeHostId, cfg);
     const data = existing
       ? await http.post(`/api/hosts/${encodeURIComponent(existing.id)}/test`, {})
       : await http.post('/api/hosts/test-connection', { address: cfg.host, port: cfg.port, username: cfg.username, password: cfg.password, privateKey: cfg.privateKey, os: cfg.platform });
+    if (!ConnectionTestState.current(generation)) return;
 
     if (data.success) {
       resultEl.className = 'conn-result success';
@@ -245,6 +265,7 @@ async function testConnection() {
       showToast('连接失败', 'error');
     }
   } catch (err) {
+    if (!ConnectionTestState.current(generation)) return;
     resultEl.className = 'conn-result error';
     resultEl.textContent = '❌ 请求失败: ' + err.message;
     AppState.connected = false;
@@ -254,6 +275,8 @@ async function testConnection() {
     EventBus.emit('connection:changed', false);
     updateUploadAvailability();
     showToast('网络错误', 'error');
+  } finally {
+    if (ConnectionTestState.current(generation)) testButton.disabled = false;
   }
 }
 

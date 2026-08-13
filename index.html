@@ -569,6 +569,11 @@
             </div>
             <span class="software-badge">官方/发行版二进制</span>
           </div>
+          <nav class="software-workspace-tabs" role="tablist" aria-label="软件部署工作区">
+            <button type="button" class="software-workspace-tab active" role="tab" aria-selected="true" data-software-workspace-tab="configuration">部署配置</button>
+            <button type="button" class="software-workspace-tab" role="tab" aria-selected="false" data-software-workspace-tab="tasks">部署任务</button>
+          </nav>
+          <div class="software-workspace-pane active" data-software-workspace-pane="configuration">
           <div class="software-bundle-config" id="softwareBundleConfig" hidden>
             <div class="form-grid software-form-grid">
               <div class="form-field">
@@ -651,7 +656,8 @@
               aria-live="polite"
             ></pre>
           </div>
-          <section class="software-task-center" aria-label="软件部署任务中心">
+          </div>
+          <section class="software-task-center software-workspace-pane" data-software-workspace-pane="tasks" aria-label="软件部署任务中心">
             <div class="software-task-heading">
               <div>
                 <h3>

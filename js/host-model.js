@@ -43,5 +43,16 @@
   function removeHost(hosts, id) { return (Array.isArray(hosts) ? hosts : []).filter(item => item.id !== id); }
   function sortHosts(hosts) { return [...(Array.isArray(hosts) ? hosts : [])].sort((a, b) => String(b.lastConnectedAt || b.createdAt || '').localeCompare(String(a.lastConnectedAt || a.createdAt || ''))); }
 
-  return { normalizeHost, upsertHost, removeHost, sortHosts };
+  function findEditableHost(hosts, activeId, input = {}) {
+    const mode = String(input.connectionMode || 'direct').toLowerCase() === 'agent' ? 'agent' : 'direct';
+    const list = Array.isArray(hosts) ? hosts : [];
+    const active = list.find(item => String(item.id) === String(activeId || '') && String(item.connectionMode || 'direct') === mode);
+    if (active) return active;
+    return list.find(item => String(item.connectionMode || 'direct') === mode
+      && String(item.host || item.address || '') === String(input.host || input.address || '')
+      && (mode === 'agent' || (Number(item.port || item.sshPort || 22) === Number(input.port || input.sshPort || 22)
+        && String(item.username || item.credential?.username || '') === String(input.username || '')))) || null;
+  }
+
+  return { normalizeHost, upsertHost, removeHost, sortHosts, findEditableHost };
 });

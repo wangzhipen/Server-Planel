@@ -33,6 +33,10 @@ test('Agent onboarding keeps the server-issued command and exposes live registra
   assert.doesNotMatch(connection, /const panelUrl = location\.origin/);
   assert.match(connection, /AgentStatusPolling/);
   assert.match(hosts, /agentRegistration/);
+  assert.match(connection, /Agent 主机已保存，复制安装命令到目标服务器执行/);
+  assert.match(connection, /finally[\s\S]*testButton\.disabled = false/);
+  assert.match(connection, /ConnectionTestState/);
+  assert.match(connection, /if \(!ConnectionTestState\.current\(generation\)\) return/);
 });
 
 test('monitoring UI exposes alerts without notification channel controls', () => {
@@ -53,6 +57,17 @@ test('Host Operations renders one active tab with bounded pagination', () => {
   assert.match(operations, /activeTab: 'overview'/);
   assert.match(operations, /pageSize/);
   assert.doesNotMatch(operations, /section = 'all'/);
+  assert.match(operations, /loadAgentHostOperationsOverview/);
+});
+
+test('software deployment sidebar separates configuration from durable tasks', () => {
+  const index = read('index.html');
+  const software = read('js/software.js');
+  assert.match(index, /data-software-workspace-tab="configuration"/);
+  assert.match(index, /data-software-workspace-tab="tasks"/);
+  assert.match(index, /data-software-workspace-pane="configuration"/);
+  assert.match(index, /data-software-workspace-pane="tasks"/);
+  assert.match(software, /activateSoftwareWorkspaceTab/);
 });
 
 test('AI DNS verification validates resolved addresses without requiring a literal IP', () => {

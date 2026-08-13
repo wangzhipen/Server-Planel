@@ -79,6 +79,17 @@ function resetSoftwareUserState() {
   if (typeof updateSoftwareAvailability === 'function') updateSoftwareAvailability();
 }
 
+function activateSoftwareWorkspaceTab(tab = 'configuration') {
+  const selected = tab === 'tasks' ? 'tasks' : 'configuration';
+  document.querySelectorAll('[data-software-workspace-tab]').forEach(button => {
+    const active = button.dataset.softwareWorkspaceTab === selected;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-selected', String(active));
+  });
+  document.querySelectorAll('[data-software-workspace-pane]').forEach(pane => pane.classList.toggle('active', pane.dataset.softwareWorkspacePane === selected));
+  if (selected === 'tasks') loadSoftwareTasks({ preserveSelection: true }).catch(error => showToast(`任务加载失败：${error.message}`, 'error'));
+}
+
 function softwareVersionLabel(version) {
   return version === 'system' ? '发行版推荐版' : version;
 }
@@ -666,6 +677,7 @@ function confirmSoftwareRemove() {
 }
 
 function initSoftwareManager() {
+  document.querySelectorAll('[data-software-workspace-tab]').forEach(button => button.addEventListener('click', () => activateSoftwareWorkspaceTab(button.dataset.softwareWorkspaceTab)));
   $('#softwareSearch').addEventListener('input', debounce(() => { softwareState.page = 1; renderSoftwareCatalog(); }, 150));
   $('#softwareCategory').addEventListener('change', () => { softwareState.page = 1; renderSoftwareCatalog(); });
   $('#softwareVersion').addEventListener('change', () => { $('#softwarePlatform').hidden = true; });

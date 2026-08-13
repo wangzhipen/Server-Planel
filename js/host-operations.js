@@ -33,6 +33,24 @@ function renderHostOperationsOverview(overview) {
   target.innerHTML = metrics.map(([icon, label, value]) => `<div class="host-operation-metric"><span class="host-operation-metric-icon">${uiIcon(icon)}</span><div><small>${escapeHtml(label)}</small><strong title="${hostOperationsEscape(value)}">${hostOperationsEscape(value)}</strong></div></div>`).join('');
 }
 
+async function loadAgentHostOperationsOverview(host, generation) {
+  const data = await http.get(`/api/hosts/${encodeURIComponent(host.id)}/agent/status`);
+  if (generation !== HostOperationsState.generation || host.id !== hostOperationsHostId()) return;
+  const identity = data.agent?.identity || {};
+  const metrics = data.metrics || {};
+  renderHostOperationsOverview({
+    hostname: identity.hostname || host.name || host.host,
+    os: identity.os || (host.platform === 'windows' ? 'Windows' : 'Linux / Unix'),
+    kernel: data.agent?.connectionStatus === 'online' ? 'Agent 在线采集' : 'Agent 离线',
+    architecture: identity.architecture || '-',
+    cpu: { model: Number.isFinite(Number(metrics.cpuPercent)) ? `使用率 ${Number(metrics.cpuPercent).toFixed(1)}%` : '等待采样', cores: null },
+    memory: { availableBytes: Number.isFinite(Number(metrics.memoryTotalBytes)) && Number.isFinite(Number(metrics.memoryUsedBytes)) ? Number(metrics.memoryTotalBytes) - Number(metrics.memoryUsedBytes) : null },
+    uptimeSeconds: Number.isFinite(Number(metrics.uptimeSeconds)) ? Number(metrics.uptimeSeconds) : null,
+  });
+  hostOperationsStatus(data.agent?.connectionStatus === 'online' ? 'Agent 数据已刷新' : 'Agent 当前离线');
+  hostOperationsStateText(data.agent?.connectionStatus === 'online' ? 'Agent 模式当前提供系统概览与监控；服务、进程和端口操作需要 Direct SSH 管理通道。' : 'Agent 已注册但当前离线，请检查目标主机服务与网络。', data.agent?.connectionStatus === 'online' ? '' : 'error');
+}
+
 function hostOperationsPage(rows, type) {
   const pageSize = HostOperationsState.pageSize[type]; const pages = Math.max(1, Math.ceil(rows.length / pageSize));
   HostOperationsState.page[type] = Math.min(Math.max(1, HostOperationsState.page[type]), pages);
@@ -69,6 +87,13 @@ async function loadHostOperations({ section = HostOperationsState.activeTab } = 
   const hostId = hostOperationsHostId(); const generation = ++HostOperationsState.generation;
   if (!hostId) { hostOperationsStatus('请选择已启用主机'); hostOperationsStateText('请选择主机后查看操作信息。', 'empty'); renderHostOperationsOverview({}); hostOperationsEmpty('#hostOperationsServices', 5, '请选择主机。'); hostOperationsEmpty('#hostOperationsProcesses', 6, '请选择主机。'); hostOperationsEmpty('#hostOperationsPorts', 5, '请选择主机。'); return; }
   hostOperationsStatus('正在加载主机操作数据...'); hostOperationsStateText('');
+  const selectedHost = HostStore.list().find(host => host.id === hostId);
+  if (selectedHost?.connectionMode === 'agent') {
+    if (section !== 'overview') { hostOperationsStatus('Agent 模式只读'); hostOperationsStateText('Agent 模式当前提供系统概览与监控；服务、进程和端口操作需要 Direct SSH 管理通道。', 'empty'); return; }
+    try { await loadAgentHostOperationsOverview(selectedHost, generation); }
+    catch (error) { if (generation === HostOperationsState.generation) { hostOperationsStatus('Agent 数据加载失败'); hostOperationsStateText(error.message || 'Agent 数据加载失败。', 'error'); } }
+    return;
+  }
   const jobs = [];
   if (section === 'overview') jobs.push(http.get(hostOperationsUrl('/operations/overview')).then(data => ['overview', data.overview]));
   if (section === 'services') jobs.push(http.get(hostOperationsUrl('/services')).then(data => ['services', data.services]));

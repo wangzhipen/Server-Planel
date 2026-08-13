@@ -60,7 +60,7 @@ const HostStore = {
   async save(input) {
     const host = HostModel.normalizeHost(input);
     if (Array.isArray(this.serverHosts)) {
-      const existing = this.serverHosts.find(item => item.id === host.id || (item.address === host.host && Number(item.sshPort) === host.port && item.credential?.username === host.username));
+      const existing = HostModel.findEditableHost(this.list(), host.id, host);
       const hostPayload = { name: host.name, address: host.host, sshPort: host.port, rdpPort: host.desktopPort || 3389, os: host.platform || 'linux', environment: host.environment || 'physical', monitorType: host.monitorBackend || 'auto', connectionMode: host.connectionMode || 'direct' };
       let createdHostId = '';
       let agentRegistration = null;
@@ -151,7 +151,7 @@ function renderHostList() {
 async function loadSavedHost(id) {
   try {
     const cfg = await HostStore.config(id);
-    AppState.activeHostId = id;
+    HostContext?.setCurrentHost(id, 'load');
     $('#sshHost').value = cfg.host; $('#sshPort').value = cfg.port; $('#sshDesktopPort').value = cfg.desktopPort || 3389; $('#sshUser').value = cfg.username; $('#sshPlatform').value = cfg.platform || 'linux'; $('#sshEnvironment').value = cfg.environment || 'physical'; $('#sshMonitorBackend').value = cfg.monitorBackend || 'auto'; $('#sshPass').value = cfg.password; $('#sshPrivateKey').value = cfg.privateKey || ''; $('#sshHostName').value = cfg.name || ''; updateConnectionMode(cfg.connectionMode || 'direct'); updatePlatformFields(); if (cfg.connectionMode === 'agent') window.renderAgentStatus?.(cfg);
     AppState.connected = false; AppState.connectionTicket = ''; AppState.connectionTicketExpiresAt = 0; AppState.sshConfig = { host: '', port: 22, desktopPort: 3389, username: '', platform: 'linux', environment: 'physical', monitorBackend: 'auto', password: '', privateKey: '' };
     updateConnIndicator(false); updateUploadAvailability(); EventBus.emit('connection:changed', false); switchTab('connect'); showToast(`已载入 ${cfg.name || cfg.host}，请重新测试连接`, 'info');
