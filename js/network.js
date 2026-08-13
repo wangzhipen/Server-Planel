@@ -5,8 +5,12 @@ function setNetworkState(next) {
   if (AppState.networkState === next) return;
   AppState.networkState = next;
   const usable = next === NetworkState.AUTHENTICATED;
+  // Authentication is intentionally separate from backend reachability.  A
+  // login form must remain interactive while the backend is online but the
+  // visitor has not authenticated yet (or their token has expired).
+  const disablePanelActions = next === NetworkState.OFFLINE || next === NetworkState.BACKEND_NOT_READY;
   AppState.isOnline = next !== NetworkState.OFFLINE;
-  document.body.classList.toggle('is-offline', !usable);
+  document.body.classList.toggle('is-offline', disablePanelActions);
   const banner = $('#networkBanner');
   const labels = { [NetworkState.OFFLINE]: '服务连接失败', [NetworkState.BACKEND_NOT_READY]: '服务暂未就绪', [NetworkState.AUTH_EXPIRED]: '登录状态已失效，请重新登录', [NetworkState.AUTHENTICATED]: '网络已恢复' };
   if (banner && labels[next]) { banner.textContent = labels[next]; banner.className = `network-banner ${usable ? 'recovered' : 'offline'}`; banner.hidden = false; if (usable) setTimeout(() => { if (AppState.networkState === next) banner.hidden = true; }, 2000); }

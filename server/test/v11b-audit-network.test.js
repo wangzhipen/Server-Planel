@@ -26,6 +26,9 @@ test('network state model separates health, readiness and authentication', () =>
   assert.match(source, /\/api\/health/);
   assert.match(source, /\/api\/ready/);
   assert.match(source, /\/api\/auth\/me/);
+  assert.match(source, /const disablePanelActions = next === NetworkState\.OFFLINE \|\| next === NetworkState\.BACKEND_NOT_READY/);
+  assert.match(source, /document\.body\.classList\.toggle\('is-offline', disablePanelActions\)/);
+  assert.doesNotMatch(source, /document\.body\.classList\.toggle\('is-offline', !usable\)/);
 });
 
 test('upload module exposes a single state transition entry point', () => {
