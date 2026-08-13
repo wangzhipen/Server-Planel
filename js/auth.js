@@ -3,10 +3,14 @@ async function loginPanel(username, password) {
   const data = await http.post('/api/auth/login', { username, password });
   AppState.token = data.token;
   AppState.username = data.username || username;
-  if (typeof HostStore !== 'undefined') HostStore.migrateLegacy();
   AppState.isAuthenticated = true;
   sessionStorage.setItem(APP_CONFIG.auth.storageKey, data.token);
   $('#authOverlay').classList.remove('active');
+  // Load authoritative server assets before rendering actionable host buttons.
+  if (typeof HostStore !== 'undefined') {
+    HostStore.migrateLegacy();
+    try { await HostStore.refreshServer(); } catch (error) { console.warn('[HOSTS_REFRESH_AFTER_LOGIN]', error.message); }
+  }
   EventBus.emit('auth:changed', true);
   if (typeof renderHostList === 'function') renderHostList();
   return data;
@@ -64,10 +68,18 @@ function initAuth() {
     const encoded = payload ? payload.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(payload.length / 4) * 4, '=') : '';
     AppState.username = encoded ? JSON.parse(atob(encoded)).username || '' : '';
   } catch { AppState.username = ''; }
-  if (AppState.username && typeof HostStore !== 'undefined') HostStore.migrateLegacy();
-  if (AppState.username && typeof renderHostList === 'function') renderHostList();
   AppState.isAuthenticated = Boolean(AppState.token);
+  if (typeof updateConnIndicator === 'function') updateConnIndicator(AppState.connected);
   if (!AppState.isAuthenticated) $('#authOverlay').classList.add('active');
+  if (AppState.isAuthenticated) {
+    // A restored JWT must hydrate the server host store as well; otherwise the
+    // UI falls back to legacy localStorage entries with invalid server IDs.
+    HostStore?.migrateLegacy?.();
+    HostStore?.refreshServer?.().then(() => renderHostList?.()).catch(error => {
+      console.warn('[HOSTS_REFRESH_AFTER_RESTORE]', error.message);
+      renderHostList?.();
+    });
+  }
   $('#authForm').addEventListener('submit', async event => {
     event.preventDefault();
     try {

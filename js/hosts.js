@@ -8,13 +8,30 @@ function hostStorageKey() {
 
 const HostStore = {
   serverHosts: null,
+  refreshError: null,
+  refreshPromise: null,
   connectedAt: new Map(),
   async refreshServer() {
     if (!AppState.isAuthenticated) return [];
-    const data = await http.get('/api/hosts');
-    this.serverHosts = Array.isArray(data.hosts) ? data.hosts : [];
-    EventBus.emit('hosts:changed', this.serverHosts);
-    return this.serverHosts;
+    if (this.refreshPromise) return this.refreshPromise;
+    this.refreshPromise = (async () => {
+      try {
+        const data = await http.get('/api/hosts');
+        this.serverHosts = Array.isArray(data.hosts) ? data.hosts : [];
+        EventBus.emit('hosts:changed', this.serverHosts);
+        this.refreshError = null;
+        return this.serverHosts;
+      } catch (error) {
+        // Never expose stale browser-only hosts as actionable server assets.
+        this.serverHosts = [];
+        this.refreshError = error;
+        EventBus.emit('hosts:changed', this.serverHosts);
+        throw error;
+      } finally {
+        this.refreshPromise = null;
+      }
+    })();
+    return this.refreshPromise;
   },
   async issueTicket(id, purpose) {
     const data = await http.post(`/api/hosts/${encodeURIComponent(id)}/tickets`, { purpose });
@@ -51,7 +68,7 @@ const HostStore = {
   },
   writeRaw(hosts) { localStorage.setItem(hostStorageKey(), JSON.stringify(hosts)); },
   list() {
-    const source = Array.isArray(this.serverHosts) ? this.serverHosts.map(item => ({ ...item, host: item.address, port: item.sshPort, desktopPort: item.rdpPort, username: item.credential?.username || (item.connectionMode === 'agent' ? 'agent' : ''), platform: item.os, monitorBackend: item.monitorType, connectionMode: item.connectionMode || 'direct', agentId: item.agentId, agentVersion: item.agentVersion, agentIdentity: item.identity || {}, agentRegistered: item.agentRegistered, registrationPending: item.registrationPending, registrationExpiresAt: item.registrationExpiresAt, lastHeartbeat: item.lastHeartbeat, connectionStatus: item.connectionStatus, lastConnectedAt: this.connectedAt.get(item.id) || '' })) : this.readRaw();
+    const source = Array.isArray(this.serverHosts) ? this.serverHosts.map(item => ({ ...item, host: item.address, port: item.sshPort, desktopPort: item.rdpPort, username: item.credential?.username || (item.connectionMode === 'agent' ? 'agent' : ''), platform: item.os, monitorBackend: item.monitorType, connectionMode: item.connectionMode || 'direct', agentId: item.agentId, agentVersion: item.agentVersion, agentIdentity: item.identity || {}, agentRegistered: item.agentRegistered, registrationPending: item.registrationPending, registrationExpiresAt: item.registrationExpiresAt, lastHeartbeat: item.lastHeartbeat, connectionStatus: item.connectionStatus, lastConnectedAt: this.connectedAt.get(item.id) || '' })) : (AppState.isAuthenticated ? [] : this.readRaw());
     return HostModel.sortHosts(source).map(item => {
       const { password, encryptedPassword, encryptedPrivateKey, privateKey, ...safe } = item;
       return { ...safe, password: '' };
@@ -115,11 +132,14 @@ function renderHostList() {
   if (!container) return;
   const hosts = HostStore.list();
   const legacyAvailable = HostStore.readRaw().filter(host => !HostStore.migratedIds().has(host.id)).length;
+  const emptyState = AppState.isAuthenticated && HostStore.refreshError
+    ? `<p class="host-list-empty host-list-empty-error">主机列表加载失败：${escapeHtml(HostStore.refreshError.message || '请稍后重试')}。请刷新页面或重新登录后重试。</p>`
+    : '<p class="host-list-empty">暂无保存主机。测试连接成功后，可在上方保存。</p>';
   container.innerHTML = hosts.length ? hosts.map(host => `
     <article class="host-list-item" data-host-id="${escapeHtml(host.id)}">
       <div class="host-list-main"><span class="host-list-icon">${uiIcon('server')}</span><div><strong>${escapeHtml(host.name)}</strong><small>${escapeHtml(`${host.username}@${host.host}:${host.port}`)} · ${host.platform === 'windows' ? 'Windows' : 'Linux'} · ${host.environment === 'vmware' ? 'VMware VM' : host.environment === 'cloud' ? '云虚拟机' : '普通主机'} · ${host.monitorBackend === 'prometheus' ? 'Prometheus' : host.monitorBackend === 'ssh' ? 'SSH 采样' : '监控自动'}</small></div></div>
       <div class="host-list-meta"><span class="host-status" data-host-status="${escapeHtml(host.id)}">${host.lastConnectedAt ? `最近连接 ${escapeHtml(formatTime(host.lastConnectedAt))}` : '尚未测试'}</span><div class="host-list-actions"><button class="btn btn-secondary btn-sm icon-label" data-host-load="${escapeHtml(host.id)}">${uiIcon('home')}<span>载入</span></button><button class="btn btn-secondary btn-sm icon-label" data-host-test="${escapeHtml(host.id)}">${uiIcon('search')}<span>测试</span></button><button class="btn btn-secondary btn-sm icon-label" data-host-shell="${escapeHtml(host.id)}" ${host.platform === 'windows' ? 'disabled title="Windows WebShell 需要单独验证 OpenSSH 管理通道"' : ''}>${uiIcon('terminal')}<span>WebShell</span></button><button class="btn btn-secondary btn-sm icon-label" data-host-monitor="${escapeHtml(host.id)}">${uiIcon('chart')}<span>监控</span></button><button class="btn btn-secondary btn-sm icon-label" data-host-desktop="${escapeHtml(host.id)}">${uiIcon('server')}<span>远程桌面</span></button><button class="btn btn-secondary btn-sm icon-label file-action-danger" data-host-delete="${escapeHtml(host.id)}" title="删除主机">${uiIcon('trash')}<span>删除</span></button></div></div>
-    </article>`).join('') : '<p class="host-list-empty">暂无保存主机。测试连接成功后，可在上方保存。</p>';
+    </article>`).join('') : emptyState;
   hosts.filter(host => host.connectionMode === 'agent').forEach(host => {
     const row = container.querySelector(`[data-host-id="${CSS.escape(host.id)}"]`);
     if (!row) return;
@@ -278,11 +298,11 @@ async function openSavedHostDesktop(id) {
 }
 
 async function initHostList() {
-  try { await HostStore.refreshServer(); } catch { /* server asset API may be unavailable before authentication */ }
+  try { await HostStore.refreshServer(); } catch { /* auth restoration retries the server asset sync */ }
   renderHostList();
   $('#btnTestAllHosts')?.addEventListener('click', testAllSavedHosts);
   EventBus.on('auth:changed', async authenticated => {
-    if (!authenticated) { HostStore.serverHosts = null; HostStore.connectedAt.clear(); renderHostList(); return; }
+    if (!authenticated) { HostStore.serverHosts = null; HostStore.refreshError = null; HostStore.connectedAt.clear(); renderHostList(); return; }
     try { await HostStore.refreshServer(); renderHostList(); } catch (error) { showToast(error.message, 'error'); }
   });
 }

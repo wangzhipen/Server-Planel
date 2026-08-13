@@ -297,10 +297,11 @@ function updateConnIndicator(connected) {
   const el = $('#connIndicator');
   if (connected) {
     el.className = 'conn-indicator connected';
-    el.innerHTML = '<span class="dot"></span> 已连接';
+    el.innerHTML = '<span class="dot"></span> 已登录 · 已连接主机';
   } else {
-    el.className = 'conn-indicator';
-    el.innerHTML = '<span class="dot"></span> 未连接';
+    const authenticated = Boolean(AppState.isAuthenticated);
+    el.className = `conn-indicator ${authenticated ? 'authenticated' : ''}`.trim();
+    el.innerHTML = `<span class="dot"></span> ${authenticated ? '已登录 · 未连接主机' : '未登录'}`;
   }
 }
 

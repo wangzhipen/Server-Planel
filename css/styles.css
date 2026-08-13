@@ -54,6 +54,7 @@ body {
   background: #9ca3af; transition: var(--transition);
 }
 .conn-indicator.connected .dot { background: var(--success); box-shadow: 0 0 6px var(--success); }
+.conn-indicator.authenticated .dot { background: var(--warning); box-shadow: 0 0 6px var(--warning); }
 .conn-indicator.error .dot { background: var(--error); }
 .theme-toggle {
   width: 36px; height: 36px; border-radius: 50%;
