@@ -64,6 +64,10 @@ test('AI assistant launcher is circular, draggable, persisted, and viewport boun
   assert.match(design, /\.ai-launcher\.active \{ opacity: 0; pointer-events: none; \}/);
   assert.match(html, /css\/styles\.css\?v=3\.0\.7/);
   assert.match(html, /js\/ai-assistant-v2\.js\?v=3\.0\.7/);
+  const assistantMarkup = html.slice(html.indexOf('id="aiLauncher"'), html.indexOf('<!-- ===== JS'));
+  assert.doesNotMatch(assistantMarkup, /<\/span\s*\n/);
+  assert.match(assistantMarkup, /id="aiLauncher"[\s\S]*?<\/button>\s*<aside class="ai-assistant"/);
+  assert.match(assistantMarkup, /<aside class="ai-assistant"[\s\S]*?id="btnSendAi"[\s\S]*?<\/aside>/);
 });
 
 test('Agent file upload streams bounded chunks and waits for acknowledgements', async () => {

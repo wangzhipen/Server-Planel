@@ -67,7 +67,7 @@ body { padding: 0 var(--page-gutter) 24px; font-size: var(--text-body); }
   margin: 0;
   contain: layout paint;
 }
-.ai-assistant.open { display: grid; }
+.ai-assistant.open { display: grid; grid-template-rows: auto auto auto auto minmax(0, 1fr) auto; }
 .ai-launcher.active { opacity: 0; pointer-events: none; }
 .ai-assistant .ai-messages, .ai-assistant .ai-composer { min-width: 0; }
 .ai-assistant .ai-composer-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; }
