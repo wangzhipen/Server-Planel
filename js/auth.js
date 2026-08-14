@@ -68,6 +68,7 @@ function clearAuthState() {
   AppState.activeHostId = '';
   AppState.sshConfig = { host: '', port: 22, username: '', platform: 'linux', environment: 'physical', monitorBackend: 'auto', password: '', privateKey: '' };
   AppState.files = [];
+  globalThis.AISecretStore?.clear?.();
   sessionStorage.removeItem('panel_ai_api_keys');
   sessionStorage.removeItem('panel_ai_api_key');
   if (typeof resetAiUserState === 'function') resetAiUserState();

@@ -10,6 +10,7 @@ function loadClientSettings(initialLocal = {}, fetchImpl = null) {
   const context = {
     URL,
     AppState: { authGeneration: 0, isAuthenticated: true, token: 'test-token' },
+    APP_CONFIG: { ai: { providers: [{ id: 'yunzhiyuan', label: 'YUNZHIYUAN', baseUrl: 'https://api.yunzhiyuan.net', models: ['deepseek-v4-pro'] }] } },
     getApiUrl: value => value,
     fetch: fetchImpl || (() => { throw new Error('fetch not configured'); }),
     AbortController,
@@ -20,9 +21,13 @@ function loadClientSettings(initialLocal = {}, fetchImpl = null) {
     sessionStorage: { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, String(value)), removeItem: key => values.delete(key) },
     localStorage: { getItem: key => localValues.get(key) || null, setItem: (key, value) => localValues.set(key, String(value)), removeItem: key => localValues.delete(key) },
   };
+  context.__fields = {};
+  context.$ = selector => context.__fields[selector];
+  const secretSource = fs.readFileSync(path.join(__dirname, '..', '..', 'js', 'ai-secret-store.js'), 'utf8');
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'js', 'ai-assistant-v2.js'), 'utf8');
-  vm.runInNewContext(`${source}\nglobalThis.__test = { aiV2GetApiKey, aiV2SetApiKey, aiV2ValidateBaseUrl, aiV2PersistProviderProfile, aiV2Profile, aiV2ReplyPlaceholder, aiV2ModelSupportsVision, aiV2HasVisibleResponse, aiV2CustomProviders, aiV2Stream };`, context);
-  return context.__test;
+  context.EventBus = { emit() {}, on() {} };
+  vm.runInNewContext(`${secretSource}\n${source}\nglobalThis.__test = { AISecretStore, aiV2GetApiKey, aiV2SetApiKey, aiV2ValidateBaseUrl, aiV2PersistProviderProfile, aiV2Profile, aiV2ReplyPlaceholder, aiV2ModelSupportsVision, aiV2HasVisibleResponse, aiV2CustomProviders, aiV2Stream, aiV2CurrentFormSettings, aiV2Settings };`, context);
+  return { ...context.__test, setFields: fields => { context.__fields = fields; } };
 }
 
 test('AI provider settings reject persistent URL credentials and isolate session keys', () => {
@@ -34,6 +39,33 @@ test('AI provider settings reject persistent URL credentials and isolate session
   client.aiV2SetApiKey('provider-b', 'key-b');
   assert.equal(client.aiV2GetApiKey('provider-a'), 'key-a');
   assert.equal(client.aiV2GetApiKey('provider-b'), 'key-b');
+});
+
+test('AI secrets use provider-scoped session keys and clear on logout', () => {
+  const client = loadClientSettings();
+  client.AISecretStore.set('yunzhiyuan', 'key-a');
+  client.AISecretStore.set('glm', 'key-b');
+  assert.equal(client.aiV2GetApiKey('yunzhiyuan'), 'key-a');
+  assert.equal(client.aiV2GetApiKey('glm'), 'key-b');
+  assert.equal(client.aiV2GetApiKey('kimi'), '');
+  client.AISecretStore.clear();
+  assert.equal(client.AISecretStore.has('yunzhiyuan'), false);
+  assert.equal(client.AISecretStore.has('glm'), false);
+});
+
+test('provider test and chat settings resolve the same current provider secret', () => {
+  const client = loadClientSettings();
+  client.setFields({
+    '#settingAiProvider': { value: 'yunzhiyuan' },
+    '#settingAiBaseUrl': { value: 'https://api.yunzhiyuan.net' },
+    '#settingAiModel': { value: 'deepseek-v4-pro' },
+    '#settingAiReasoning': { checked: false },
+  });
+  client.AISecretStore.set('yunzhiyuan', 'session-key');
+  const providerTest = client.aiV2CurrentFormSettings();
+  const chat = client.aiV2Settings();
+  assert.equal(providerTest.apiKey, 'session-key');
+  assert.equal(chat.apiKey, providerTest.apiKey);
 });
 
 test('AI provider profiles retain the selected built-in model independently', () => {
