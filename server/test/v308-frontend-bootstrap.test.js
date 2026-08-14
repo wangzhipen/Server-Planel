@@ -85,6 +85,35 @@ test('HostStore ignores an old user request after authentication generation chan
 test('application startup awaits authentication before authenticated feature initialization', () => {
   const source = read('js/app.js');
   assert.match(source, /await initAuth\(\);\s*if \(AppState\.isAuthenticated\) await initAuthenticatedApplication\(\)/);
+  assert.match(source, /EventBus\.on\('auth:changed', \(\) => updateConnIndicator\(AppState\.connected\)\)/);
+});
+
+test('shared Host selector reads lexical browser globals and follows HostContext', () => {
+  const listeners = {};
+  const target = {
+    value: '', disabled: true, innerHTML: '',
+    addEventListener() {},
+  };
+  const context = {
+    HostStore: { list: () => [{ id: 'host-b', name: 'Agent B', host: '10.0.0.8', connectionMode: 'agent', connectionStatus: 'online' }] },
+    AppState: { isAuthenticated: true, activeHostId: 'host-b' },
+    EventBus: { on: (name, fn) => { listeners[name] = fn; } },
+    globalThis: {
+      $: () => target,
+      escapeHtml: value => String(value),
+      HostContext: { getCurrentHostId: () => 'host-b' },
+      document: { querySelectorAll: () => [] },
+    },
+    window: undefined,
+  };
+  context.globalThis.AppState = undefined;
+  vm.createContext(context);
+  vm.runInContext(read('js/core/host-selector.js'), context);
+  context.globalThis.PanelHostSelector.init();
+  assert.equal(target.disabled, false);
+  assert.match(target.innerHTML, /Agent B/);
+  assert.equal(target.value, 'host-b');
+  assert.deepEqual(Object.keys(listeners).sort(), ['auth:changed', 'connection:changed', 'host:changed']);
 });
 
 test('failed identity bootstrap clears the provisional login token', async () => {

@@ -12,7 +12,9 @@ const CONFIG = {
   maxFiles: 50,
 };
 
-const APP_VERSION = typeof window !== 'undefined' && window.APP_VERSION ? window.APP_VERSION : 'dev';
+const APP_VERSION = typeof document !== 'undefined'
+  ? (document.querySelector('meta[name="panel-app-version"]')?.content || 'dev')
+  : 'dev';
 const ASSET_VERSION = APP_VERSION;
 
 const APP_CONFIG = {

@@ -47,6 +47,7 @@ function switchUploadMode(mode) {
 function bindEvents() {
   // === Theme ===
   $('#themeToggle').addEventListener('click', toggleTheme);
+  EventBus.on('auth:changed', () => updateConnIndicator(AppState.connected));
 
   // === Connection ===
   $('#btnTestConn').addEventListener('click', testConnection);
