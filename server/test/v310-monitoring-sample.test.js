@@ -4,6 +4,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { normalizeMonitoringSample } = require('../services/monitoring-sample');
+const { safeMetrics } = require('../repositories/agent-repository');
 
 test('MonitoringSample normalizes SSH, Agent and Windows fields to one schema', () => {
   const sample = normalizeMonitoringSample({ hostId: 'host-1', collectorType: 'agent', sampledAt: '2026-08-14T00:00:00Z', hostname: 'win-1', os: 'Windows', osVersion: '11', cpuPercent: 35, memoryTotalBytes: 1000, memoryUsedBytes: 400, disks: [{ drive: 'C:', total: 100, used: 20, free: 80, usage: 20 }], networks: [{ name: 'Ethernet', addresses: ['192.0.2.10'], rxBytesPerSec: 10, txBytesPerSec: 20 }], processTop: [{ Id: 4, ProcessName: 'System', WorkingSet64: 1024 }] });
@@ -23,4 +24,17 @@ test('unsupported metrics remain null instead of becoming zero or undefined', ()
   assert.equal(sample.memory.total, null);
   assert.equal(sample.disks[0].usage, null);
   assert.equal(sample.cpu.perCore.length, 0);
+});
+
+test('Agent repository retains canonical resource metrics from heartbeat payloads', () => {
+  const sample = safeMetrics({
+    hostname: 'agent-host', cpuPercent: 12.5, memoryPercent: 45,
+    disks: [{ mountPoint: '/', totalBytes: 1000, usedBytes: 400, freeBytes: 600, usagePercent: 40 }],
+    networks: [{ interface: 'eth0', rxBytesPerSec: 100, txBytesPerSec: 50 }],
+    processTop: [{ pid: 10, name: 'node', cpuPercent: 3, memoryBytes: 2048 }],
+  });
+  assert.equal(sample.cpu.usage, 12.5);
+  assert.equal(sample.disks[0].mount, '/');
+  assert.equal(sample.networks[0].interface, 'eth0');
+  assert.equal(sample.processes[0].name, 'node');
 });

@@ -2,6 +2,7 @@
 
 /** Durable Agent registration, heartbeat identity, and credential-hash repository. */
 const crypto = require('crypto');
+const { normalizeMonitoringSample } = require('../services/monitoring-sample');
 
 const AGENT_OFFLINE_AFTER_MS = 90 * 1000;
 const hashToken = token => crypto.createHash('sha256').update(String(token || '')).digest('hex');
@@ -32,12 +33,9 @@ function safeIdentity(raw) {
 function safeMetrics(raw) {
   try {
     const value = typeof raw === 'string' ? JSON.parse(raw || '{}') : raw || {};
-    const processTop = Array.isArray(value.processTop) ? value.processTop.slice(0, 50).map(item => ({
-      pid: Math.max(1, Math.trunc(Number(item.pid) || 0)), user: String(item.user || '').slice(0, 64), name: String(item.name || '').slice(0, 255),
-      cpuPercent: Math.max(0, Math.min(100, Number(item.cpuPercent) || 0)), memoryPercent: Math.max(0, Math.min(100, Number(item.memoryPercent) || 0)), memoryBytes: Math.max(0, Math.trunc(Number(item.memoryBytes) || 0)),
-    })).filter(item => item.pid && item.name) : [];
-    return { processTop };
-  } catch { return { processTop: [] }; }
+    const sample = normalizeMonitoringSample(value, { source: 'agent' });
+    return { ...sample, processTop: sample.processes };
+  } catch { const sample = normalizeMonitoringSample({}, { source: 'agent' }); return { ...sample, processTop: sample.processes }; }
 }
 
 function createAgentRepository(database, { now = Date.now } = {}) {
@@ -93,4 +91,4 @@ function createAgentRepository(database, { now = Date.now } = {}) {
   return { createPending, issueRegistrationToken, register, authenticate, heartbeat, publicForHost, getByHost, publicAgent, hashToken, AGENT_OFFLINE_AFTER_MS };
 }
 
-module.exports = { createAgentRepository, AGENT_OFFLINE_AFTER_MS };
+module.exports = { createAgentRepository, AGENT_OFFLINE_AFTER_MS, safeMetrics };

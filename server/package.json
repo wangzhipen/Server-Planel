@@ -1,6 +1,6 @@
 {
   "name": "server-panel",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "服务器管理面板 3.0 - 生产就绪的 SSH、文件、监控与软件运维工作台",
   "scripts": {
     "start": "node server.js",
