@@ -2,6 +2,7 @@
 
 /** Authenticated host-scoped history and resource analysis API for V1.4 monitoring. */
 const express = require('express');
+const { normalizeMonitoringSample } = require('../services/monitoring-sample');
 
 const RANGE_SECONDS = { '1h': 3600, '6h': 21600, '24h': 86400, '7d': 604800 };
 const BUCKET_SECONDS = { '1h': 60, '6h': 300, '24h': 600, '7d': 3600 };
@@ -11,6 +12,12 @@ function resolveRange(value, now = Date.now()) {
   const range = String(value || '1h');
   if (!Object.hasOwn(RANGE_SECONDS, range)) { const error = new Error('监控历史时间范围无效'); error.code = 'MONITOR_HISTORY_INVALID_RANGE'; throw error; }
   return { range, from: new Date(now - RANGE_SECONDS[range] * 1000).toISOString(), to: new Date(now).toISOString(), bucketSeconds: BUCKET_SECONDS[range] };
+}
+
+function resolveCurrentSample(host, agent, persistedSample) {
+  return host?.connectionMode === 'agent' && agent?.metrics
+    ? normalizeMonitoringSample(agent.metrics, { hostId: host.id, source: 'agent' })
+    : persistedSample;
 }
 
 function createMonitoringRouter({ hosts, agents = null, monitoring, collector, resolveHostConnection, writeAuditEntry = () => {}, now = Date.now }) {
@@ -26,7 +33,8 @@ function createMonitoringRouter({ hosts, agents = null, monitoring, collector, r
   router.get('/hosts/:hostId/monitor/current', async (req, res) => {
     try {
       const host = await readHost(req, res); if (!host) return;
-      const [sample, agent] = await Promise.all([monitoring.latest(host.id), host.connectionMode === 'agent' ? agents?.publicForHost(host.id) : null]);
+      const [persistedSample, agent] = await Promise.all([monitoring.latest(host.id), host.connectionMode === 'agent' ? agents?.publicForHost(host.id) : null]);
+      const sample = resolveCurrentSample(host, agent, persistedSample);
       const online = host.connectionMode !== 'agent' || agent?.connectionStatus === 'online';
       audit(req, 'monitor.current.read', sample ? 'success' : 'empty', host.id);
       return res.json({ success: true, hostId: host.id, sample, source: sample?.source || sample?.collectorType || null, realtime: Boolean(sample && online), agent: agent ? { agentId: agent.agentId, connectionStatus: agent.connectionStatus, lastHeartbeat: agent.lastHeartbeat, agentVersion: agent.agentVersion } : null });
@@ -65,4 +73,4 @@ function createMonitoringRouter({ hosts, agents = null, monitoring, collector, r
   return router;
 }
 
-module.exports = { createMonitoringRouter, resolveRange, RANGE_SECONDS, BUCKET_SECONDS };
+module.exports = { createMonitoringRouter, resolveRange, resolveCurrentSample, RANGE_SECONDS, BUCKET_SECONDS };

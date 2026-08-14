@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { normalizeMonitoringSample } = require('../services/monitoring-sample');
 const { safeMetrics } = require('../repositories/agent-repository');
+const { resolveCurrentSample } = require('../routes/monitoring');
 
 test('MonitoringSample normalizes SSH, Agent and Windows fields to one schema', () => {
   const sample = normalizeMonitoringSample({ hostId: 'host-1', collectorType: 'agent', sampledAt: '2026-08-14T00:00:00Z', hostname: 'win-1', os: 'Windows', osVersion: '11', cpuPercent: 35, memoryTotalBytes: 1000, memoryUsedBytes: 400, disks: [{ drive: 'C:', total: 100, used: 20, free: 80, usage: 20 }], networks: [{ name: 'Ethernet', addresses: ['192.0.2.10'], rxBytesPerSec: 10, txBytesPerSec: 20 }], processTop: [{ Id: 4, ProcessName: 'System', WorkingSet64: 1024 }] });
@@ -37,4 +38,14 @@ test('Agent repository retains canonical resource metrics from heartbeat payload
   assert.equal(sample.disks[0].mount, '/');
   assert.equal(sample.networks[0].interface, 'eth0');
   assert.equal(sample.processes[0].name, 'node');
+});
+
+test('Agent current monitoring uses the latest canonical heartbeat sample', () => {
+  const current = resolveCurrentSample(
+    { id: 'host-agent', connectionMode: 'agent' },
+    { metrics: safeMetrics({ cpuPercent: 9, disks: [{ mountPoint: '/', totalBytes: 100, usedBytes: 20, freeBytes: 80, usagePercent: 20 }] }) },
+    { cpu: { usage: 99 }, disks: [] },
+  );
+  assert.equal(current.cpu.usage, 9);
+  assert.equal(current.disks[0].mount, '/');
 });
