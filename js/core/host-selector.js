@@ -21,6 +21,6 @@
     target.disabled = !state()?.isAuthenticated || !hosts.length;
     renderReadonly(hosts.find(host => host.id === target.value) || null);
   }
-  const api = { init() { if (initialized) return api; initialized = true; select()?.addEventListener('change', event => { try { root.HostContext?.setCurrentHost(event.target.value, 'header'); } catch (error) { root.showToast?.(error.message, 'error'); render(); } }); events()?.on('auth:changed', render); events()?.on('connection:changed', render); events()?.on('host:changed', render); render(); return api; }, refresh: render };
+  const api = { init() { if (initialized) return api; initialized = true; select()?.addEventListener('change', event => { try { root.HostContext?.setCurrentHost(event.target.value, 'header'); } catch (error) { root.showToast?.(error.message, 'error'); render(); } }); events()?.on('auth:changed', render); events()?.on('connection:changed', render); events()?.on('hosts:changed', render); events()?.on('host:changed', render); render(); return api; }, refresh: render };
   root.PanelHostSelector = api;
 })(typeof window !== 'undefined' ? window : globalThis);

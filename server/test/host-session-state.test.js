@@ -17,7 +17,8 @@ test('authenticated host store never falls back to legacy browser hosts', () => 
 });
 
 test('JWT restore and login hydrate authoritative server hosts before rendering', () => {
-  assert.match(authSource, /await HostStore\.refreshServer\(\)/);
-  assert.match(authSource, /globalThis\.HostStore\?\.refreshServer\?\.\(\)/);
+  assert.match(authSource, /return typeof HostStore !== 'undefined' \? HostStore : globalThis\.HostStore/);
+  assert.match(authSource, /await hostStore\.refreshServer\(\)/);
+  assert.match(authSource, /await hostStore\?\.refreshServer\?\.\(\)/);
   assert.match(connectionSource, /已登录 · 未连接主机/);
 });

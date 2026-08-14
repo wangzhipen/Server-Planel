@@ -113,7 +113,33 @@ test('shared Host selector reads lexical browser globals and follows HostContext
   assert.equal(target.disabled, false);
   assert.match(target.innerHTML, /Agent B/);
   assert.equal(target.value, 'host-b');
-  assert.deepEqual(Object.keys(listeners).sort(), ['auth:changed', 'connection:changed', 'host:changed']);
+  assert.deepEqual(Object.keys(listeners).sort(), ['auth:changed', 'connection:changed', 'host:changed', 'hosts:changed']);
+});
+
+test('restored JWT hydrates lexical HostStore before revealing the application', async () => {
+  const calls = [];
+  const overlay = { classList: { add() {}, remove: () => calls.push('reveal') } };
+  const authForm = { addEventListener() {} };
+  const context = {
+    console,
+    AppState: { token: '', username: '', currentUser: null, authStatus: 'unauthenticated', isAuthenticated: false, connected: false },
+    APP_CONFIG: { auth: { storageKey: 'token' } },
+    sessionStorage: { getItem: () => 'restored-jwt', removeItem() {} },
+    http: { get: async () => { calls.push('me'); return { id: 'user-1', username: 'admin', role: 'admin' }; } },
+    hostStoreMock: { migrateLegacy: () => calls.push('migrate'), refreshServer: async () => calls.push('hosts') },
+    HostContext: { setLoading: () => calls.push('loading'), bootstrap: () => calls.push('context') },
+    EventBus: { emit: () => calls.push('event') },
+    $: selector => selector === '#authForm' ? authForm : overlay,
+    updateConnIndicator() {},
+    renderHostList: () => calls.push('render'),
+    globalThis: {},
+  };
+  vm.createContext(context);
+  vm.runInContext(`const HostStore = hostStoreMock;\n${read('js/auth.js')}`, context);
+  assert.equal(await context.initAuth(), true);
+  assert.ok(calls.indexOf('me') < calls.indexOf('hosts'));
+  assert.ok(calls.indexOf('hosts') < calls.indexOf('context'));
+  assert.ok(calls.indexOf('context') < calls.indexOf('reveal'));
 });
 
 test('failed identity bootstrap clears the provisional login token', async () => {

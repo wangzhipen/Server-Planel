@@ -1,4 +1,12 @@
 /** 登录态管理，Token 仅保存在 sessionStorage。 */
+function getAuthHostStore() {
+  return typeof HostStore !== 'undefined' ? HostStore : globalThis.HostStore;
+}
+
+function getAuthHostContext() {
+  return typeof HostContext !== 'undefined' ? HostContext : globalThis.HostContext;
+}
+
 async function loginPanel(username, password) {
   AppState.authStatus = 'unknown';
   try {
@@ -11,11 +19,13 @@ async function loginPanel(username, password) {
     AppState.isAuthenticated = true;
     AppState.authStatus = 'authenticated';
     $('#authOverlay').classList.remove('active');
-    if (typeof HostStore !== 'undefined') {
-      HostStore.migrateLegacy();
-      globalThis.HostContext?.setLoading?.(true);
-      await HostStore.refreshServer();
-      globalThis.HostContext?.bootstrap?.();
+    const hostStore = getAuthHostStore();
+    const hostContext = getAuthHostContext();
+    if (hostStore) {
+      hostStore.migrateLegacy();
+      hostContext?.setLoading?.(true);
+      await hostStore.refreshServer();
+      hostContext?.bootstrap?.();
     }
     EventBus.emit('auth:changed', true);
     if (typeof renderHostList === 'function') renderHostList();
@@ -35,8 +45,8 @@ function clearAuthState() {
   AppState.currentUser = null;
   AppState.authStatus = 'unauthenticated';
   AppState.isAuthenticated = false;
-  if (typeof HostStore !== 'undefined') HostStore.reset?.();
-  if (typeof HostContext !== 'undefined') HostContext.clear?.('logout');
+  getAuthHostStore()?.reset?.();
+  getAuthHostContext()?.clear?.('logout');
   if (typeof TerminalTabs !== 'undefined') TerminalTabs.sessions.slice().forEach(session => TerminalTabs.close(session.id));
   if (typeof softwareState !== 'undefined') {
     if (softwareState.heartbeat) clearInterval(softwareState.heartbeat);
@@ -102,10 +112,12 @@ async function initAuth() {
     AppState.username = AppState.currentUser.username;
     AppState.isAuthenticated = true;
     AppState.authStatus = 'authenticated';
-    globalThis.HostStore?.migrateLegacy?.();
-    globalThis.HostContext?.setLoading?.(true);
-    await globalThis.HostStore?.refreshServer?.();
-    globalThis.HostContext?.bootstrap?.();
+    const hostStore = getAuthHostStore();
+    const hostContext = getAuthHostContext();
+    hostStore?.migrateLegacy?.();
+    hostContext?.setLoading?.(true);
+    await hostStore?.refreshServer?.();
+    hostContext?.bootstrap?.();
     $('#authOverlay').classList.remove('active');
     EventBus.emit('auth:changed', true);
     renderHostList?.();
