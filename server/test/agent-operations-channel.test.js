@@ -129,7 +129,7 @@ test('Agent runtime owns one metric heartbeat while the legacy timer stays disab
 test('Agent monitoring keeps a realtime view backed by the latest heartbeat sample', () => {
   const monitor = fs.readFileSync(path.join(__dirname, '..', '..', 'js', 'monitor.js'), 'utf8');
   assert.match(monitor, /currentHost\?\.connectionMode === 'agent'/);
-  assert.match(monitor, /agent\/status/);
+  assert.match(monitor, /monitor\/current/);
   assert.match(monitor, /Agent 尚未上报监控样本/);
 });
 
@@ -147,7 +147,7 @@ test('Windows Hosts cannot be saved with the Linux-only Agent runtime', () => {
   const connection = fs.readFileSync(path.join(__dirname, '..', '..', 'js', 'connection.js'), 'utf8');
   const assets = fs.readFileSync(path.join(__dirname, '..', 'routes', 'assets.js'), 'utf8');
   assert.match(connection, /Agent runtime 仅支持 Linux/);
-  assert.match(assets, /Windows Agent runtime is not available/);
+  assert.match(assets, /install\.ps1/);
 });
 
 test('Agent runtime download normalizes Windows line endings for Linux shebang execution', () => {

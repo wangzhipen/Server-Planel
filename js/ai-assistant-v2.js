@@ -81,6 +81,8 @@ function aiV2Profile(provider) { return aiV2ProviderProfiles()[provider.id] || {
 function aiV2PersistSettings(settings) { aiV2PersistProviderProfile(settings); localStorage.setItem(AI_V2_SETTINGS_KEY, JSON.stringify({ provider: settings.provider, baseUrl: settings.baseUrl, model: settings.model, reasoning: Boolean(settings.reasoning) })); }
 function aiV2Settings() {
   let saved = {}; try { saved = JSON.parse(localStorage.getItem(AI_V2_SETTINGS_KEY) || '{}') || {}; } catch { saved = {}; }
+  const remote = globalThis.AIConfigStore?.get?.() || {};
+  saved = { ...saved, provider: remote.providerId || saved.provider, baseUrl: remote.baseUrl || saved.baseUrl, model: remote.model || saved.model, capabilities: remote.capabilities || saved.capabilities };
   const provider = aiV2Provider(saved.provider || 'deepseek');
   const profile = aiV2Profile(provider);
   aiV2MigrateLegacyKey(provider.id);
@@ -131,6 +133,7 @@ function saveAiSettingsV2() {
   try { if (new URL(settings.baseUrl).protocol !== 'https:') throw new Error('https'); } catch { showToast('模型接口必须是 HTTPS 地址', 'error'); return false; }
   aiV2PersistSettings(settings);
   aiV2SetApiKey(settings.provider, settings.apiKey);
+  AIConfigStore?.save?.({ providerId: settings.provider, providerName: aiV2Provider(settings.provider).label, baseUrl: settings.baseUrl, model: settings.model, capabilities: { vision: aiV2ModelSupportsVision(aiV2Provider(settings.provider), settings.model), reasoning: settings.reasoning, streaming: true } }).catch(error => showToast(`AI config save failed: ${error.message}`, 'error'));
   AppState.aiSettings = settings; aiV2RenderPresets(settings.provider, settings.model); aiV2UpdateProviderStatus(); aiV2RenderQuickModels(); showToast('AI 设置已保存', 'success'); return true;
 }
 function aiV2ClearImage() { AppState.aiImage = null; $('#aiAttachment').hidden = true; $('#aiImageInput').value = ''; $('#aiImagePreview').removeAttribute('src'); }

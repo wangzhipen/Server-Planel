@@ -1,0 +1,26 @@
+'use strict';
+
+/** V3.1 canonical MonitoringSample public contract. */
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { normalizeMonitoringSample } = require('../services/monitoring-sample');
+
+test('MonitoringSample normalizes SSH, Agent and Windows fields to one schema', () => {
+  const sample = normalizeMonitoringSample({ hostId: 'host-1', collectorType: 'agent', sampledAt: '2026-08-14T00:00:00Z', hostname: 'win-1', os: 'Windows', osVersion: '11', cpuPercent: 35, memoryTotalBytes: 1000, memoryUsedBytes: 400, disks: [{ drive: 'C:', total: 100, used: 20, free: 80, usage: 20 }], networks: [{ name: 'Ethernet', addresses: ['192.0.2.10'], rxBytesPerSec: 10, txBytesPerSec: 20 }], processTop: [{ Id: 4, ProcessName: 'System', WorkingSet64: 1024 }] });
+  assert.equal(sample.source, 'agent');
+  assert.equal(sample.system.hostname, 'win-1');
+  assert.equal(sample.cpu.usage, 35);
+  assert.equal(sample.memory.usage, null);
+  assert.equal(sample.disks[0].mount, 'C:');
+  assert.equal(sample.networks[0].interface, 'Ethernet');
+  assert.equal(sample.processes[0].pid, 4);
+  assert.equal(sample.networks.some(item => item.interface === 'lo'), false);
+});
+
+test('unsupported metrics remain null instead of becoming zero or undefined', () => {
+  const sample = normalizeMonitoringSample({ source: 'agent', disks: [{ mount: 'D:' }] });
+  assert.equal(sample.cpu.usage, null);
+  assert.equal(sample.memory.total, null);
+  assert.equal(sample.disks[0].usage, null);
+  assert.equal(sample.cpu.perCore.length, 0);
+});

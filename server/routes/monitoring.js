@@ -23,6 +23,15 @@ function createMonitoringRouter({ hosts, agents = null, monitoring, collector, r
     if (host.monitorType === 'none') { apiError(req, res, 409, 'MONITOR_NOT_ENABLED', '该主机未启用监控'); return null; }
     return host;
   };
+  router.get('/hosts/:hostId/monitor/current', async (req, res) => {
+    try {
+      const host = await readHost(req, res); if (!host) return;
+      const [sample, agent] = await Promise.all([monitoring.latest(host.id), host.connectionMode === 'agent' ? agents?.publicForHost(host.id) : null]);
+      const online = host.connectionMode !== 'agent' || agent?.connectionStatus === 'online';
+      audit(req, 'monitor.current.read', sample ? 'success' : 'empty', host.id);
+      return res.json({ success: true, hostId: host.id, sample, source: sample?.source || sample?.collectorType || null, realtime: Boolean(sample && online), agent: agent ? { agentId: agent.agentId, connectionStatus: agent.connectionStatus, lastHeartbeat: agent.lastHeartbeat, agentVersion: agent.agentVersion } : null });
+    } catch (error) { audit(req, 'monitor.current.read', 'failed', req.params.hostId); return apiError(req, res, 500, 'MONITOR_CURRENT_UNAVAILABLE', error.message || '当前监控数据不可用'); }
+  });
   router.get('/hosts/:hostId/monitor/history', async (req, res) => {
     try { const host = await readHost(req, res); if (!host) return; const range = resolveRange(req.query.range, now()); const points = await monitoring.history(host.id, range); audit(req, 'monitor.history.read', 'success', host.id); res.json({ success: true, hostId: host.id, range: range.range, points }); }
     catch (error) { audit(req, 'monitor.history.read', 'failed', req.params.hostId); apiError(req, res, error.code === 'MONITOR_HISTORY_INVALID_RANGE' ? 400 : 500, error.code || 'MONITOR_HISTORY_UNAVAILABLE', error.message || '监控历史不可用'); }

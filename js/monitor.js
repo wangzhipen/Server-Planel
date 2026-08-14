@@ -208,7 +208,32 @@ function populateMonitorHosts() {
   select.value = current;
 }
 
+function monitorSampleView(data = {}) {
+  const cpu = data.cpu || {};
+  const memory = data.memory || {};
+  const disks = Array.isArray(data.disks) ? data.disks : [];
+  const networks = Array.isArray(data.networks) ? data.networks : [];
+  const diskPercent = data.diskPercent ?? (disks.length ? Math.max(...disks.map(item => Number(item.usagePercent ?? item.usage)).filter(Number.isFinite)) : null);
+  return { ...data,
+    cpuPercent: data.cpuPercent ?? cpu.usage,
+    memoryPercent: data.memoryPercent ?? memory.usage,
+    memoryUsedBytes: data.memoryUsedBytes ?? memory.used,
+    memoryTotalBytes: data.memoryTotalBytes ?? memory.total,
+    diskPercent,
+    load1: data.load1 ?? data.load?.load1,
+    load5: data.load5 ?? data.load?.load5,
+    load15: data.load15 ?? data.load?.load15,
+    uptimeSeconds: data.uptimeSeconds ?? data.system?.uptime,
+    processCount: data.processCount ?? data.system?.processCount ?? (Array.isArray(data.processes) ? data.processes.length : null),
+    processes: data.processes ?? data.processTop,
+    sampledAt: data.sampledAt ?? data.timestamp ?? data.collectedAt,
+    networkRxBytesPerSec: data.networkRxBytesPerSec ?? networks.reduce((sum, item) => sum + (Number(item.rxBytesPerSec) || 0), 0),
+    networkTxBytesPerSec: data.networkTxBytesPerSec ?? networks.reduce((sum, item) => sum + (Number(item.txBytesPerSec) || 0), 0),
+  };
+}
+
 function appendMonitorSample(data) {
+  data = monitorSampleView(data);
   const samples = MonitorState.samples();
   const previous = samples[samples.length - 1];
   const numericOrNull = value => { if (value === null || value === undefined || value === '') return null; const number = Number(value); return Number.isFinite(number) ? number : null; };
@@ -434,6 +459,7 @@ function formatUptimeZh(value) {
 }
 
 function renderMonitorCards(data) {
+  data = monitorSampleView(data);
   const alerts = [['CPU', data.cpuPercent], ['内存', data.memoryPercent], ['磁盘', data.diskPercent]].filter(([, value]) => Number(value) >= 80);
   const summary = $('#monitorAlertSummary');
   if (summary) { summary.className = `monitor-alert-summary ${alerts.some(([, value]) => Number(value) >= 90) ? 'critical' : alerts.length ? 'warning' : 'healthy'}`; summary.textContent = alerts.length ? `${alerts.map(([label, value]) => `${label} ${Number(value).toFixed(1)}%`).join('，')}，请优先检查峰值和相关进程。` : '资源指标处于正常阈值内；可通过趋势图定位短时波动。'; }
@@ -459,12 +485,12 @@ async function loadMonitor() {
     const generation = MonitorState.generation;
     monitorLoading = true; renderMonitorLoading(); $('#monitorStatus').textContent = '正在读取 Agent 最新心跳…';
     try {
-      const status = await http.get(`/api/hosts/${encodeURIComponent(currentHost.id)}/agent/status`);
+      const status = await http.get(`/api/hosts/${encodeURIComponent(currentHost.id)}/monitor/current`);
       if (generation !== MonitorState.generation || !AppState.isAuthenticated) return;
       if (!status?.metrics) { setMonitorHistoryState('Agent 尚未上报监控样本，请确认 Agent 服务已运行。'); $('#monitorStatus').textContent = '等待 Agent 首次心跳'; return; }
-      renderMonitorCards(status.metrics); const sample = appendMonitorSample(status.metrics); renderMonitorSummary({}); setMonitorHistoryState(''); $('#monitorAnalysis').hidden = true;
-      EventBus.emit('monitor:updated', { data: status.metrics, sample, source: { host: currentHost.host, hostId: currentHost.id, collectorType: 'agent' } });
-      $('#monitorStatus').textContent = `Agent 已更新 ${new Date(status.metrics.sampledAt || status.metrics.collectedAt || Date.now()).toLocaleTimeString()} · ${Math.round(APP_CONFIG.monitor.refreshInterval / 1000)} 秒后刷新`;
+      renderMonitorCards(status.sample || status.metrics); const sample = appendMonitorSample(status.sample || status.metrics); renderMonitorSummary({}); setMonitorHistoryState(status.realtime === false ? 'Agent 离线，显示最后样本' : ''); $('#monitorAnalysis').hidden = true;
+      EventBus.emit('monitor:updated', { data: status.sample || status.metrics, sample, source: { host: currentHost.host, hostId: currentHost.id, collectorType: status.source || 'agent' } });
+      $('#monitorStatus').textContent = `${status.realtime === false ? 'Agent 离线，最后样本 ' : 'Agent 已更新 '}${new Date((status.sample || status.metrics)?.timestamp || (status.sample || status.metrics)?.sampledAt || Date.now()).toLocaleTimeString()} · ${Math.round(APP_CONFIG.monitor.refreshInterval / 1000)} 秒后刷新`;
     } catch (error) { $('#monitorStatus').textContent = 'Agent 监控更新失败'; showToast(error.message, 'error'); }
     finally { monitorLoading = false; }
     return;

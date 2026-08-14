@@ -109,6 +109,7 @@ async function initAuthenticatedApplication() {
     initTerminalActions();
     initSoftwareManager();
     TransferCenter.init();
+    await AIConfigStore.load();
     AIAssistantWidget.init();
     activateSettingsTab();
   }

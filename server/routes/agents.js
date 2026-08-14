@@ -4,7 +4,7 @@
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
-const { buildAgentInstallScript } = require('../agent-installer');
+const { buildAgentInstallScript, buildWindowsAgentInstallScript } = require('../agent-installer');
 
 function agentToken(req) { return String(req.get('Authorization') || '').replace(/^Agent\s+/i, '').trim(); }
 function failure(res, status, code, message) { return res.status(status).json({ success: false, code, message }); }
@@ -24,6 +24,11 @@ function createAgentRouter({ agents, hosts, monitoring, writeAuditEntry = () => 
     res.type('text/x-shellscript; charset=utf-8');
     res.set('Cache-Control', 'no-store');
     res.send(buildAgentInstallScript());
+  });
+  router.get('/agents/install.ps1', (_req, res) => {
+    res.type('text/plain; charset=utf-8');
+    res.set('Cache-Control', 'no-store');
+    res.send(buildWindowsAgentInstallScript());
   });
   router.get('/agents/runtime.py', (_req, res) => {
     res.type('text/x-python; charset=utf-8');

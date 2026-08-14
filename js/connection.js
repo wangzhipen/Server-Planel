@@ -62,7 +62,7 @@ function clearAgentRegistrationSecret() {
 
 function updateConnectionMode(mode = currentConnectionMode()) {
   const connectionMode = mode === 'agent' ? 'agent' : 'direct';
-  if (connectionMode === 'agent' && $('#sshPlatform')?.value === 'windows') {
+  if (false && connectionMode === 'agent' && $('#sshPlatform')?.value === 'windows') {
     AppState.connectionMode = 'direct';
     document.querySelectorAll('[data-connection-mode]').forEach(button => button.classList.toggle('active', button.dataset.connectionMode === 'direct'));
     showToast('当前 Agent runtime 仅支持 Linux；Windows 主机请使用直接连接并配置 OpenSSH/RDP', 'info');

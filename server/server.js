@@ -75,6 +75,7 @@ const { createAgentChannelRegistry } = require('./services/agent-channel');
 const { createAgentTcpRelay } = require('./services/agent-tcp-relay');
 const { createAgentFileTransfer } = require('./services/agent-file-transfer');
 const { createAgentSessionManager } = require('./services/agent-session-manager');
+const { normalizeMonitoringSample } = require('./services/monitoring-sample');
 const { createUserAccessService } = require('./services/user-access-service');
 const { createHostAccessResolver, createHostAccessMiddleware } = require('./services/host-access-resolver');
 const { assertTransferTaskOwner } = require('./services/transfer-access');
@@ -540,7 +541,7 @@ app.post('/api/server-stats', monitorRateLimit, monitorConcurrencyLimit, async (
   if (monitorBackend === 'none') return res.status(409).json({ success: false, code: 'MONITOR_NOT_ENABLED', message: '该主机未启用监控' });
   const targetHost = verified.host;
   if (monitorBackend !== 'ssh' && prometheusConfig.enabled) {
-    try { return res.json(await collectPrometheusStats(targetHost, prometheusConfig, undefined, platform)); }
+    try { return res.json(normalizeMonitoringSample(await collectPrometheusStats(targetHost, prometheusConfig, undefined, platform), { hostId, source: platform === 'windows' ? 'prometheus-windows' : 'prometheus' })); }
     catch (error) {
       if (monitorBackend === 'prometheus' || !prometheusConfig.fallbackToSsh) return res.status(502).json({ success: false, message: `Prometheus 采集失败: ${error.message}` });
     }
@@ -559,7 +560,7 @@ app.post('/api/server-stats', monitorRateLimit, monitorConcurrencyLimit, async (
     let output = '';
     stream.on('data', chunk => { output += chunk; });
     stream.on('error', error => finish(502, { success: false, message: `监控命令失败: ${error.message}` }));
-    stream.on('close', (code, signal) => { if (code !== 0 && !output) return finish(502, { success: false, message: `监控命令失败${signal ? ` (${signal})` : ''}` }); finish(200, { success: true, sampledAt: new Date().toISOString(), ...parseMonitorOutput(output) }); });
+    stream.on('close', (code, signal) => { if (code !== 0 && !output) return finish(502, { success: false, message: `监控命令失败${signal ? ` (${signal})` : ''}` }); finish(200, normalizeMonitoringSample({ ...parseMonitorOutput(output), sampledAt: new Date().toISOString() }, { hostId, source: platform === 'windows' ? 'ssh-windows' : 'ssh' })); });
   }));
   conn.on('error', error => finish(500, { success: false, message: error.message }));
   conn.connect({ ...normalized, readyTimeout: 15000 });
@@ -925,7 +926,7 @@ async function initializePersistence() {
     persistenceRouter.use(createTransferRouter({ transfers: transferRepository, hosts: hostRepository, writeAuditEntry, getCoordinator: () => transferCoordinator, hostAccessResolver }));
     persistenceRouter.use(createAiContextRouter({ contextService: aiContextService, hostAccessResolver, writeAuditEntry }));
     persistenceRouter.use(createAiConversationRouter({ conversations: aiConversationRepository, writeAuditEntry }));
-    persistenceRouter.use(createAiProviderRouter({ registry: aiProviderRegistry, writeAuditEntry }));
+    persistenceRouter.use(createAiProviderRouter({ registry: aiProviderRegistry, settings: settingsRepository, store: assetStore, writeAuditEntry }));
     persistenceRouter.use(createAiUsageRouter({ usage: aiUsageRepository }));
     databaseReady = true;
   } catch (error) {

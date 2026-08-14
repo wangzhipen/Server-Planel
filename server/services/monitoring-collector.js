@@ -4,6 +4,7 @@
 const { runSshCommand } = require('../software/ssh');
 const { monitorCommandForPlatform, parseMonitorOutput } = require('../monitor-stats');
 const { readPrometheusConfig, collectPrometheusStats } = require('../prometheus-monitor');
+const { normalizeMonitoringSample } = require('./monitoring-sample');
 
 function numberOrNull(value) {
   if (value === null || value === undefined || value === '') return null;
@@ -29,12 +30,8 @@ class MonitoringCollector {
   }
   normalize(raw, connection, collectorType) {
     const mbToBytes = value => numberOrNull(value) === null ? null : Math.round(numberOrNull(value) * 1024 * 1024);
-    return {
-      collectedAt: raw.sampledAt || this.now(), collectorType, cpuPercent: numberOrNull(raw.cpuPercent),
-      memoryUsedBytes: numberOrNull(raw.memoryUsedBytes) ?? mbToBytes(raw.memoryUsedMb), memoryTotalBytes: numberOrNull(raw.memoryTotalBytes) ?? mbToBytes(raw.memoryTotalMb), memoryPercent: numberOrNull(raw.memoryPercent),
-      load1: numberOrNull(raw.load1), load5: numberOrNull(raw.load5), load15: numberOrNull(raw.load15), ...this.withNetworkRates(connection.hostId, raw),
-      processCount: processCount(raw.processes), uptimeSeconds: processCount(raw.uptimeSeconds), disks: Array.isArray(raw.disks) ? raw.disks : [],
-    };
+    const rates = this.withNetworkRates(connection.hostId, raw);
+    return normalizeMonitoringSample({ ...raw, sampledAt: raw.sampledAt || this.now(), memoryUsedBytes: numberOrNull(raw.memoryUsedBytes) ?? mbToBytes(raw.memoryUsedMb), memoryTotalBytes: numberOrNull(raw.memoryTotalBytes) ?? mbToBytes(raw.memoryTotalMb), processCount: processCount(raw.processes), uptimeSeconds: processCount(raw.uptimeSeconds), networkRxBytesPerSec: rates.networkRxBytesPerSec, networkTxBytesPerSec: rates.networkTxBytesPerSec }, { hostId: connection.hostId, source: collectorType, now: this.now });
   }
   async collect(connection, host = {}) {
     const config = this.prometheusConfig(); const usePrometheus = host.monitorType !== 'ssh' && config.enabled;

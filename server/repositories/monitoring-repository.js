@@ -1,6 +1,7 @@
 'use strict';
 
 /** SQLite repository for normalized historical monitoring samples and events. */
+const { normalizeMonitoringSample } = require('../services/monitoring-sample');
 const MAX_DISKS_PER_SAMPLE = 64;
 
 function finite(value, { min = -Infinity, max = Infinity, nullable = true, integer = false } = {}) {
@@ -53,11 +54,11 @@ function normalizeSample(input = {}) {
 
 function mappedSample(row) {
   if (!row) return null;
-  return {
+  return normalizeMonitoringSample({
     collectedAt: row.collected_at, cpuPercent: row.cpu_percent, memoryUsedBytes: row.memory_used_bytes, memoryTotalBytes: row.memory_total_bytes, memoryPercent: row.memory_percent,
     load1: row.load_1, load5: row.load_5, load15: row.load_15, networkRxBytesPerSec: row.network_rx_bytes_per_sec, networkTxBytesPerSec: row.network_tx_bytes_per_sec,
     processCount: row.process_count, uptimeSeconds: row.uptime_seconds, collectorType: row.collector_type,
-  };
+  }, { hostId: row.host_id, source: row.collector_type });
 }
 
 function createMonitoringRepository(database) {

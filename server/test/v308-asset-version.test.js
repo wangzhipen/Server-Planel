@@ -12,7 +12,7 @@ const version = require('../package.json').version;
 test('package version is the only release value used by health and Agent metadata', () => {
   const server = fs.readFileSync(path.join(root, 'server', 'server.js'), 'utf8');
   const installer = require('../agent-installer').buildAgentInstallScript();
-  assert.equal(version, '3.0.8');
+  assert.equal(version, '3.1.0');
   assert.match(server, /const \{ version: PANEL_VERSION \} = require\('\.\/package\.json'\)/);
   assert.equal(installer.includes(`'version': '${version}'`), true);
 });

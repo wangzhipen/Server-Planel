@@ -188,4 +188,47 @@ echo "Agent 已安装并完成首次心跳。"
 `;
 }
 
-module.exports = { buildAgentInstallScript };
+function buildWindowsAgentInstallScript() {
+  return `param(
+  [Parameter(Mandatory=$true)][string]$Server,
+  [Parameter(Mandatory=$true)][string]$AgentId,
+  [Parameter(Mandatory=$true)][string]$Token,
+  [string]$TlsSpkiSha256 = ''
+)
+$ErrorActionPreference = 'Stop'
+if ($Server -notmatch '^https://') { throw 'Server must use HTTPS' }
+$InstallDir = Join-Path $env:ProgramFiles 'ServerPanelAgent'
+New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+$env:PANEL_AGENT_SERVER = $Server; $env:PANEL_AGENT_ID = $AgentId; $env:PANEL_AGENT_TOKEN = $Token
+if ($TlsSpkiSha256) { Set-Content -LiteralPath (Join-Path $InstallDir 'tls-pin.txt') -Value $TlsSpkiSha256 -Encoding ascii }
+$runtime = @'
+param()
+$ErrorActionPreference = 'Stop'
+$dir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$config = Get-Content (Join-Path $dir 'agent.json') | ConvertFrom-Json
+function Invoke-PanelJson([string]$Path, [object]$Body) {
+  $json = $Body | ConvertTo-Json -Depth 8 -Compress
+  Invoke-RestMethod -Method Post -Uri ($config.server + $Path) -Headers @{ Authorization = 'Agent ' + $config.token } -ContentType 'application/json' -Body $json
+}
+function Get-Metrics {
+  $os = Get-CimInstance Win32_OperatingSystem
+  $cpu = (Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average
+  $disks = @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | ForEach-Object { [ordered]@{ name=$_.DeviceID; filesystem=$_.FileSystem; mount=$_.DeviceID; total=$_.Size; used=($_.Size - $_.FreeSpace); free=$_.FreeSpace; usage=if ($_.Size) { [math]::Round((($_.Size-$_.FreeSpace)*100)/$_.Size,2) } else { $null } } })
+  $net = @(Get-NetAdapterStatistics -ErrorAction SilentlyContinue | Where-Object Name -NotLike 'Loopback*' | ForEach-Object { [ordered]@{ interface=$_.Name; rxBytes=$_.ReceivedBytes; txBytes=$_.SentBytes } })
+  $processes = @(Get-Process | Sort-Object CPU -Descending | Select-Object -First 50 | ForEach-Object { [ordered]@{ pid=$_.Id; name=$_.ProcessName; cpuSeconds=$_.CPU; memoryBytes=$_.WorkingSet64 } })
+  return [ordered]@{ timestamp=(Get-Date).ToUniversalTime().ToString('o'); hostname=$env:COMPUTERNAME; os='Windows'; osVersion=$os.Caption; architecture=$env:PROCESSOR_ARCHITECTURE; uptimeSeconds=[int]((Get-Date)-$os.LastBootUpTime).TotalSeconds; cpuPercent=$cpu; logicalCores=(Get-CimInstance Win32_Processor | Measure-Object -Property NumberOfLogicalProcessors -Sum).Sum; memoryTotalBytes=([int64]$os.TotalVisibleMemorySize*1024); memoryUsedBytes=([int64]($os.TotalVisibleMemorySize-$os.FreePhysicalMemory)*1024); disks=$disks; networks=$net; processTop=$processes; processCount=$processes.Count; tcpConnections=@(Get-NetTCPConnection -ErrorAction SilentlyContinue).Count }
+}
+while ($true) { try { Invoke-PanelJson ('/api/agents/' + $config.agentId + '/heartbeat') ([ordered]@{ version=$config.version; identity=[ordered]@{ hostname=$env:COMPUTERNAME; os='Windows'; architecture=$env:PROCESSOR_ARCHITECTURE }; metrics=(Get-Metrics) }) | Out-Null } catch { } Start-Sleep -Seconds 30 }
+'@
+Set-Content -LiteralPath (Join-Path $InstallDir 'agent-runtime.ps1') -Value $runtime -Encoding utf8
+$config = [ordered]@{ server=$Server; agentId=$AgentId; token=$Token; version='${PANEL_AGENT_VERSION}' } | ConvertTo-Json -Compress
+Set-Content -LiteralPath (Join-Path $InstallDir 'agent.json') -Value $config -Encoding utf8
+$serviceArgs = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + (Join-Path $InstallDir 'agent-runtime.ps1') + '"'
+if (Get-Service -Name 'ServerPanelAgent' -ErrorAction SilentlyContinue) { Stop-Service -Name 'ServerPanelAgent' -Force -ErrorAction SilentlyContinue; sc.exe delete ServerPanelAgent | Out-Null }
+New-Service -Name 'ServerPanelAgent' -BinaryPathName ('powershell.exe ' + $serviceArgs) -DisplayName 'Server Panel Agent' -Description 'Outbound monitoring and management Agent' -StartupType Automatic | Out-Null
+Start-Service -Name 'ServerPanelAgent'
+Write-Output 'Windows Agent installed and heartbeat started.'
+`;
+}
+
+module.exports = { buildAgentInstallScript, buildWindowsAgentInstallScript };
