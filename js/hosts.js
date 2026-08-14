@@ -10,28 +10,42 @@ const HostStore = {
   serverHosts: null,
   refreshError: null,
   refreshPromise: null,
+  refreshSequence: 0,
   connectedAt: new Map(),
+  reset() {
+    this.refreshSequence += 1;
+    this.serverHosts = [];
+    this.refreshError = null;
+    this.refreshPromise = null;
+    this.connectedAt.clear();
+    EventBus.emit('hosts:changed', []);
+  },
   async refreshServer() {
     if (!AppState.isAuthenticated) return [];
     if (this.refreshPromise) return this.refreshPromise;
-    this.refreshPromise = (async () => {
+    const sequence = ++this.refreshSequence;
+    const authGeneration = AppState.authGeneration;
+    const promise = (async () => {
       try {
         const data = await http.get('/api/hosts');
+        if (sequence !== this.refreshSequence || authGeneration !== AppState.authGeneration || !AppState.isAuthenticated) return [];
         this.serverHosts = Array.isArray(data.hosts) ? data.hosts : [];
         EventBus.emit('hosts:changed', this.serverHosts);
         this.refreshError = null;
         return this.serverHosts;
       } catch (error) {
+        if (sequence !== this.refreshSequence || authGeneration !== AppState.authGeneration) throw error;
         // Never expose stale browser-only hosts as actionable server assets.
         this.serverHosts = [];
         this.refreshError = error;
         EventBus.emit('hosts:changed', this.serverHosts);
         throw error;
       } finally {
-        this.refreshPromise = null;
+        if (this.refreshPromise === promise) this.refreshPromise = null;
       }
     })();
-    return this.refreshPromise;
+    this.refreshPromise = promise;
+    return promise;
   },
   async issueTicket(id, purpose) {
     const data = await http.post(`/api/hosts/${encodeURIComponent(id)}/tickets`, { purpose });
@@ -134,7 +148,7 @@ function renderHostList() {
   const legacyAvailable = HostStore.readRaw().filter(host => !HostStore.migratedIds().has(host.id)).length;
   const emptyState = AppState.isAuthenticated && HostStore.refreshError
     ? `<p class="host-list-empty host-list-empty-error">主机列表加载失败：${escapeHtml(HostStore.refreshError.message || '请稍后重试')}。请刷新页面或重新登录后重试。</p>`
-    : '<p class="host-list-empty">暂无保存主机。测试连接成功后，可在上方保存。</p>';
+    : `<p class="host-list-empty">${AppState.isAuthenticated ? '当前账号尚未分配服务器' : '暂无保存主机。登录后可管理服务器。'}</p>`;
   container.innerHTML = hosts.length ? hosts.map(host => `
     <article class="host-list-item" data-host-id="${escapeHtml(host.id)}">
       <div class="host-list-main"><span class="host-list-icon">${uiIcon('server')}</span><div><strong>${escapeHtml(host.name)}</strong><small>${escapeHtml(`${host.username}@${host.host}:${host.port}`)} · ${host.platform === 'windows' ? 'Windows' : 'Linux'} · ${host.environment === 'vmware' ? 'VMware VM' : host.environment === 'cloud' ? '云虚拟机' : '普通主机'} · ${host.monitorBackend === 'prometheus' ? 'Prometheus' : host.monitorBackend === 'ssh' ? 'SSH 采样' : '监控自动'}</small></div></div>

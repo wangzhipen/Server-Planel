@@ -512,6 +512,37 @@ async function applySchema(database) {
     `);
     await tx.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [9, 'v2.1-agent-connectivity-schema', now()]);
   });
+  const userAccessApplied = await database.get('SELECT version FROM schema_migrations WHERE version = ?', [10]);
+  if (!userAccessApplied) await database.transaction(async tx => {
+    await tx.exec(`
+      CREATE TABLE users (
+        id TEXT PRIMARY KEY,
+        username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        role TEXT NOT NULL CHECK (role IN ('admin', 'member')),
+        password_salt TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE user_host_access (
+        user_id TEXT NOT NULL,
+        host_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, host_id),
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE CASCADE
+      );
+      CREATE INDEX idx_users_username ON users(username);
+      CREATE INDEX idx_user_host_access_host ON user_host_access(host_id, user_id);
+    `);
+    await tx.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [10, 'v3.0.8-user-host-access-schema', now()]);
+  });
+  const agentMetricsApplied = await database.get('SELECT version FROM schema_migrations WHERE version = ?', [11]);
+  if (!agentMetricsApplied) await database.transaction(async tx => {
+    await tx.exec("ALTER TABLE agents ADD COLUMN metrics_json TEXT NOT NULL DEFAULT '{}';");
+    await tx.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [11, 'v3.0.8-agent-process-snapshot', now()]);
+  });
 }
 
 function backupLegacyFile(file) {

@@ -4,8 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>服务器管理面板</title>
-    <link rel="stylesheet" href="css/styles.css?v=3.0.7" />
-    <link rel="stylesheet" href="css/v3.css?v=3.0.7" />
+    <script>window.APP_VERSION = '__ASSET_VERSION__';</script>
+    <link rel="stylesheet" href="css/styles.css?v=__ASSET_VERSION__" />
+    <link rel="stylesheet" href="css/v3.css?v=__ASSET_VERSION__" />
     <!-- xterm.js -->
     <link rel="stylesheet" href="/vendor/xterm/css/xterm.css" />
     <script src="/vendor/xterm/lib/xterm.js"></script>
@@ -1740,7 +1741,7 @@
       <span class="ai-launcher-icon" aria-hidden="true">AI</span>
     </button>
     <aside class="ai-assistant" id="aiAssistant" aria-label="AI 助手">
-      <header class="ai-workbench-header">
+      <header class="ai-workbench-header" title="按住标题栏拖动 AI 助手" data-ai-drag-handle="true">
         <div class="ai-workbench-title">
           <strong><span class="ai-brand-mark" aria-hidden="true">AI</span>AI 助手</strong>
           <small id="aiProviderStatus">未配置模型</small>
@@ -1831,10 +1832,10 @@
     <script src="js/host-operations.js"></script>
     <script src="js/admin-console.js"></script>
     <script src="js/hotkeys.js"></script>
-    <script src="js/ai-assistant-v2.js?v=3.0.7"></script>
+    <script src="js/ai-assistant-v2.js?v=__ASSET_VERSION__"></script>
     <script src="js/core/panel-router.js"></script>
     <script src="js/core/panel-modules.js"></script>
     <script src="js/core/panel-navigation.js"></script>
-    <script src="js/app.js"></script>
+    <script src="js/app.js?v=__ASSET_VERSION__"></script>
   </body>
 </html>

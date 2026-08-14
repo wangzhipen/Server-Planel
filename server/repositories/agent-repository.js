@@ -20,7 +20,7 @@ function publicAgent(row, now = Date.now()) {
   const online = Boolean(lastHeartbeat) && now - Date.parse(lastHeartbeat) <= AGENT_OFFLINE_AFTER_MS;
   const agentRegistered = Boolean(row.registration_used_at);
   const registrationPending = Boolean(row.registration_hash && !row.registration_used_at && Date.parse(row.registration_expires_at || '') > now);
-  return { agentId: row.agent_id, hostId: row.host_id, agentVersion: row.version || '', lastHeartbeat, connectionStatus: online ? 'online' : 'offline', identity: safeIdentity(row.identity_json), agentRegistered, registrationPending, registrationExpiresAt: registrationPending ? row.registration_expires_at : null };
+  return { agentId: row.agent_id, hostId: row.host_id, agentVersion: row.version || '', lastHeartbeat, connectionStatus: online ? 'online' : 'offline', identity: safeIdentity(row.identity_json), metrics: safeMetrics(row.metrics_json), agentRegistered, registrationPending, registrationExpiresAt: registrationPending ? row.registration_expires_at : null };
 }
 
 function safeIdentity(raw) {
@@ -29,9 +29,19 @@ function safeIdentity(raw) {
     return { hostname: String(value.hostname || '').slice(0, 255), ipAddress: String(value.ipAddress || '').slice(0, 128), os: String(value.os || '').slice(0, 128), architecture: String(value.architecture || '').slice(0, 128) };
   } catch { return {}; }
 }
+function safeMetrics(raw) {
+  try {
+    const value = typeof raw === 'string' ? JSON.parse(raw || '{}') : raw || {};
+    const processTop = Array.isArray(value.processTop) ? value.processTop.slice(0, 50).map(item => ({
+      pid: Math.max(1, Math.trunc(Number(item.pid) || 0)), user: String(item.user || '').slice(0, 64), name: String(item.name || '').slice(0, 255),
+      cpuPercent: Math.max(0, Math.min(100, Number(item.cpuPercent) || 0)), memoryPercent: Math.max(0, Math.min(100, Number(item.memoryPercent) || 0)), memoryBytes: Math.max(0, Math.trunc(Number(item.memoryBytes) || 0)),
+    })).filter(item => item.pid && item.name) : [];
+    return { processTop };
+  } catch { return { processTop: [] }; }
+}
 
 function createAgentRepository(database, { now = Date.now } = {}) {
-  const select = 'SELECT agent_id, host_id, credential_hash, registration_hash, registration_expires_at, registration_used_at, version, last_heartbeat_at, connection_status, identity_json, created_at, updated_at FROM agents';
+  const select = 'SELECT agent_id, host_id, credential_hash, registration_hash, registration_expires_at, registration_used_at, version, last_heartbeat_at, connection_status, identity_json, metrics_json, created_at, updated_at FROM agents';
   const get = async (agentId, source = database) => source.get(`${select} WHERE agent_id = ?`, [String(agentId || '')]);
   const getByHost = async (hostId, source = database) => getByHostRow(String(hostId || ''), source);
   const getByHostRow = async (hostId, source) => source.get(`${select} WHERE host_id = ?`, [hostId]);
@@ -72,10 +82,10 @@ function createAgentRepository(database, { now = Date.now } = {}) {
     return publicAgent(row, now());
   }
 
-  async function heartbeat(agentId, { version = '', identity = {} } = {}) {
+  async function heartbeat(agentId, { version = '', identity = {}, metrics = null } = {}) {
     const row = await get(agentId); if (!row) throw new Error('Agent does not exist');
     const timestamp = nowIso();
-    await database.run('UPDATE agents SET version = ?, last_heartbeat_at = ?, connection_status = ?, identity_json = ?, updated_at = ? WHERE agent_id = ?', [String(version || row.version || '').slice(0, 128), timestamp, 'online', JSON.stringify(safeIdentity(JSON.stringify(identity))), timestamp, row.agent_id]);
+    await database.run('UPDATE agents SET version = ?, last_heartbeat_at = ?, connection_status = ?, identity_json = ?, metrics_json = ?, updated_at = ? WHERE agent_id = ?', [String(version || row.version || '').slice(0, 128), timestamp, 'online', JSON.stringify(safeIdentity(JSON.stringify(identity))), metrics ? JSON.stringify(safeMetrics(metrics)) : row.metrics_json || '{}', timestamp, row.agent_id]);
     return publicAgent(await get(agentId), now());
   }
 

@@ -174,13 +174,17 @@ function streamResponse(endpoints, apiKey, payload, res, lookup, index = 0, obse
   });
 }
 
-module.exports = function createAiStreamRouter({ getContextService = () => null, getConversations = () => null, getUsage = () => null } = {}) {
+module.exports = function createAiStreamRouter({ getContextService = () => null, getConversations = () => null, getUsage = () => null, getHostAccessResolver = () => null } = {}) {
   return async (req, res) => {
     const { apiKey, baseUrl, model, messages, context, contextRequest, conversationId, image, provider = '', reasoning = false, stream = false } = req.body || {};
     if (!stream) return res.status(400).json({ success: false, message: '该接口仅支持流式请求' });
     if (typeof apiKey !== 'string' || apiKey.trim().length < 8) return res.status(400).json({ success: false, message: '请在设置中填写有效的 API Key' });
     if (typeof model !== 'string' || !model.trim() || model.length > 160) return res.status(400).json({ success: false, message: '模型名称无效' });
     const normalized = safeMessages(messages); if (!normalized.length) return res.status(400).json({ success: false, message: '请输入问题' });
+    if (contextRequest?.hostId) {
+      try { await getHostAccessResolver()?.assertAccess(req.user, String(contextRequest.hostId)); }
+      catch (error) { return res.status(error.status || 403).json({ success: false, message: error.message || '当前账号无权访问该服务器', code: error.code || 'HOST_ACCESS_DENIED' }); }
+    }
     let endpoints; let picture; let lookup;
     try { endpoints = prioritizeEndpoints(baseUrl, endpointsFor(baseUrl)); lookup = await verifiedLookup(baseUrl); picture = safeImage(image); } catch (error) { return res.status(400).json({ success: false, message: error.message }); }
     let contextText = context ? wrapUntrustedContext(context) : '';

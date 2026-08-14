@@ -56,11 +56,12 @@ test('Host configuration exposes direct and Agent connectivity modes', () => {
   assert.match(html, /agentConnectionInfo/);
 });
 
-test('Agent monitoring uses persisted samples and does not request SSH process data', () => {
+test('Agent monitoring uses persisted samples and the Agent process snapshot API', () => {
   const monitor = read('monitor.js');
   assert.match(monitor, /connectionMode === 'agent'/);
   assert.match(monitor, /loadMonitorHistory\(\)/);
-  assert.match(monitor, /暂不提供进程排行/);
+  assert.match(monitor, /monitor\/processes\?sort=cpu&limit=10/);
+  assert.match(monitor, /Agent 尚未上报进程快照/);
 });
 
 test('Agent Host saves use the server-issued Host ID even without an SSH credential', () => {

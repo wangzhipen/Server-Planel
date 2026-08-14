@@ -15,7 +15,7 @@
     alerts: { mount: () => call('loadAlerting') },
     tasks: { mount: () => call('loadSoftwareTasks') },
     transfers: { mount: () => typeof TransferCenter !== 'undefined' ? TransferCenter.activate() : undefined, unmount: () => typeof TransferCenter !== 'undefined' ? TransferCenter.deactivate() : undefined },
-    ai: { mount: () => { call('aiV2Open', true); call('aiV2UpdateContextSummary'); }, unmount: () => call('aiV2Open', false) },
+    ai: { mount: () => { root.AIAssistantWidget?.open?.(); root.AIAssistantWidget?.refreshContext?.(); }, unmount: () => root.AIAssistantWidget?.close?.() },
   };
   const definitions = [
     ['connect', '服务器', 'server', 'servers', false, 'connect'],

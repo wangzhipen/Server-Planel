@@ -174,7 +174,7 @@ class AgentRuntime:
             destination = posixpath.join(directory, name)
             temporary = posixpath.join(directory, '.' + name + '.panel-upload-' + transfer_id + '.part')
             handle = open(temporary, 'xb')
-            self.uploads[transfer_id] = {'handle': handle, 'temporary': temporary, 'destination': destination, 'expected': size, 'written': 0, 'sequence': 0}
+            self.uploads[transfer_id] = {'handle': handle, 'temporary': temporary, 'destination': destination, 'expected': size, 'written': 0, 'sequence': 0, 'checksum': hashlib.sha256()}
             self.emit({'type': 'file.opened', 'transferId': transfer_id})
         except (OSError, ValueError) as error:
             self.emit({'type': 'file.error', 'transferId': transfer_id, 'message': str(error)})
@@ -187,7 +187,7 @@ class AgentRuntime:
             if sequence != upload['sequence']: raise ValueError('Upload chunk sequence is invalid')
             data = base64.b64decode(message.get('data', ''), validate=True)
             if len(data) > 64 * 1024 or upload['written'] + len(data) > upload['expected']: raise ValueError('Upload chunk size is invalid')
-            upload['handle'].write(data); upload['written'] += len(data); upload['sequence'] += 1
+            upload['handle'].write(data); upload['checksum'].update(data); upload['written'] += len(data); upload['sequence'] += 1
             self.emit({'type': 'file.ack', 'transferId': transfer_id, 'sequence': sequence})
         except (OSError, ValueError) as error:
             self.abort_file(transfer_id); self.emit({'type': 'file.error', 'transferId': transfer_id, 'message': str(error)})
@@ -198,10 +198,12 @@ class AgentRuntime:
         try:
             declared = int(message.get('size', -1))
             if declared != upload['expected'] or upload['written'] != upload['expected']: raise ValueError('Upload size does not match')
+            checksum = upload['checksum'].hexdigest()
+            if str(message.get('checksum', '')).lower() != checksum: raise ValueError('Upload SHA-256 checksum does not match')
             upload['handle'].flush(); os.fsync(upload['handle'].fileno()); upload['handle'].close()
             if os.path.exists(upload['destination']): raise ValueError('Upload destination already exists')
             os.rename(upload['temporary'], upload['destination'])
-            self.emit({'type': 'file.completed', 'transferId': transfer_id, 'path': upload['destination']})
+            self.emit({'type': 'file.completed', 'transferId': transfer_id, 'path': upload['destination'], 'checksum': checksum})
         except (OSError, ValueError) as error:
             try: upload['handle'].close()
             except OSError: pass

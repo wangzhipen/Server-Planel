@@ -60,7 +60,15 @@ function createAlertingRepository(database) {
       return { ...rule, createdAt: now, updatedAt: now };
     });
   }
-  const listRules = async (hostId = '') => (await database.all(`${ruleSelect}${hostId ? ' WHERE host_id = ?' : ''} ORDER BY created_at DESC`, hostId ? [String(hostId)] : [])).map(ruleFromRow);
+  const listRules = async (hostId = '', hostIds = null) => {
+    if (hostId) return (await database.all(`${ruleSelect} WHERE host_id = ? ORDER BY created_at DESC`, [String(hostId)])).map(ruleFromRow);
+    if (Array.isArray(hostIds)) {
+      const allowed = [...new Set(hostIds.map(String).filter(Boolean))];
+      if (!allowed.length) return [];
+      return (await database.all(`${ruleSelect} WHERE host_id IN (${allowed.map(() => '?').join(', ')}) ORDER BY created_at DESC`, allowed)).map(ruleFromRow);
+    }
+    return (await database.all(`${ruleSelect} ORDER BY created_at DESC`)).map(ruleFromRow);
+  };
   const getRule = async id => ruleFromRow(await database.get(`${ruleSelect} WHERE id = ?`, [String(id)]));
   async function resolveActiveForRule(ruleId, reason) {
     const rows = await database.all(`${instanceSelect} WHERE rule_id = ? AND state IN ('pending', 'firing')`, [String(ruleId)]);
@@ -111,6 +119,7 @@ function createAlertingRepository(database) {
   async function appendEvent(instanceId, eventType, message, occurredAt = timestamp(), source = database) { await source.run('INSERT INTO alert_events (alert_instance_id, event_type, message, occurred_at, created_at) VALUES (?, ?, ?, ?, ?)', [String(instanceId), eventType, String(message).slice(0, 512), timestamp(occurredAt), timestamp()]); }
   async function listInstances(filters = {}) {
     const where = []; const values = []; for (const [column, value] of [['state', filters.state], ['severity', filters.severity], ['host_id', filters.hostId], ['rule_id', filters.ruleId]]) if (value) { where.push(`${column} = ?`); values.push(String(value)); }
+    if (!filters.hostId && Array.isArray(filters.hostIds)) { const allowed = [...new Set(filters.hostIds.map(String).filter(Boolean))]; where.push(allowed.length ? `host_id IN (${allowed.map(() => '?').join(', ')})` : '1 = 0'); values.push(...allowed); }
     if (filters.from) { where.push('created_at >= ?'); values.push(timestamp(filters.from)); } if (filters.to) { where.push('created_at <= ?'); values.push(timestamp(filters.to)); }
     const pageSize = boundedInteger(filters.pageSize, 30, 1, 100); const page = boundedInteger(filters.page, 1, 1, 100000); const count = await database.get(`SELECT COUNT(*) AS count FROM alert_instances${where.length ? ` WHERE ${where.join(' AND ')}` : ''}`, values); const rows = await database.all(`${instanceSelect}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY CASE severity WHEN 'critical' THEN 0 ELSE 1 END, COALESCE(fired_at, first_observed_at) DESC LIMIT ? OFFSET ?`, [...values, pageSize, (page - 1) * pageSize]); return { alerts: rows.map(instanceFromRow), page, pageSize, total: count.count, totalPages: Math.ceil(count.count / pageSize) };
   }

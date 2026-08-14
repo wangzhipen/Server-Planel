@@ -4,11 +4,12 @@
 const crypto = require('crypto');
 const net = require('net');
 
-function createAgentTcpRelay({ channels, bindHost = '127.0.0.1', advertiseHost = bindHost, ttlMs = 120000 } = {}) {
+function createAgentTcpRelay({ channels, sessions = null, bindHost = '127.0.0.1', advertiseHost = bindHost, ttlMs = 120000 } = {}) {
   const relays = new Map();
   function close(sessionId) {
     const relay = relays.get(sessionId); if (!relay) return;
     relays.delete(sessionId); clearTimeout(relay.timer);
+    sessions?.close(sessionId);
     channels.send(relay.agentId, { type: 'tcp.close', sessionId });
     try { relay.socket?.destroy(); } catch {}
     try { relay.server.close(); } catch {}
@@ -16,6 +17,7 @@ function createAgentTcpRelay({ channels, bindHost = '127.0.0.1', advertiseHost =
   function route(agentId, message) {
     const relay = relays.get(String(message.sessionId || ''));
     if (!relay || relay.agentId !== agentId) return false;
+    try { sessions?.assert({ sessionId: message.sessionId, agentId, hostId: relay.hostId, userId: relay.userId, purpose: relay.purpose }); } catch { return false; }
     if (message.type === 'tcp.data' && relay.socket) {
       try { relay.socket.write(Buffer.from(String(message.data || ''), 'base64')); } catch { close(message.sessionId); }
     } else if (message.type === 'tcp.closed' || message.type === 'tcp.error') close(message.sessionId);
@@ -24,8 +26,10 @@ function createAgentTcpRelay({ channels, bindHost = '127.0.0.1', advertiseHost =
   function detach(agentId) {
     for (const [sessionId, relay] of relays) if (relay.agentId === String(agentId || '')) close(sessionId);
   }
-  function open(agentId, targetPort) {
+  function open(context, targetPort) {
     return new Promise((resolve, reject) => {
+      const binding = typeof context === 'object' ? context : { agentId: context };
+      const agentId = String(binding.agentId || '');
       if (!channels.online(agentId)) return reject(new Error('Agent 运维通道离线'));
       const port = Number(targetPort);
       if (![22, 3389, 5900].includes(port)) return reject(new Error('Agent TCP 目标端口不受支持'));
@@ -41,7 +45,9 @@ function createAgentTcpRelay({ channels, bindHost = '127.0.0.1', advertiseHost =
       server.once('error', reject);
       server.listen(0, bindHost, () => {
         const timer = setTimeout(() => close(sessionId), ttlMs); timer.unref?.();
-        relays.set(sessionId, { agentId, server, socket: null, timer });
+        const purpose = binding.purpose || (port === 3389 ? 'rdp' : port === 5900 ? 'vnc' : 'tcp');
+        relays.set(sessionId, { agentId, hostId: String(binding.hostId || ''), userId: String(binding.userId || ''), purpose, server, socket: null, timer });
+        if (sessions) sessions.create({ sessionId, agentId, hostId: binding.hostId, userId: binding.userId, purpose });
         resolve({ host: advertiseHost, port: server.address().port, sessionId, close: () => close(sessionId) });
       });
     });

@@ -44,7 +44,7 @@ function createAgentRouter({ agents, hosts, monitoring, writeAuditEntry = () => 
       const agent = await agents.authenticate(agentId, agentToken(req));
       const host = await hosts.get(agent.hostId);
       if (!host || !host.enabled || host.connectionMode !== 'agent') { audit(req, 'agent.heartbeat', 'failed', agentId, { reason: 'AGENT_HOST_UNAVAILABLE' }); return failure(res, 409, 'AGENT_HOST_UNAVAILABLE', 'Agent Host is unavailable'); }
-      const status = await agents.heartbeat(agentId, { version: req.body?.version, identity: identity(req.body?.identity, req.ip) });
+      const status = await agents.heartbeat(agentId, { version: req.body?.version, identity: identity(req.body?.identity, req.ip), metrics: req.body?.metrics });
       if (req.body?.metrics) await monitoring.insertSample(host.id, metricSample(req.body.metrics));
       audit(req, 'agent.heartbeat', 'success', agentId, { hostId: host.id, metricsAccepted: Boolean(req.body?.metrics) });
       res.json({ success: true, agent: status, metricsAccepted: Boolean(req.body?.metrics) });

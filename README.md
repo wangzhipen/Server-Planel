@@ -1,5 +1,9 @@
 # 服务器管理面板
 
+## 当前版本：3.0.8
+
+V3.0.8 认证一致性、Host 隔离、Agent 会话和 AI 助手闭环说明见 [`docs/v3.0.8-auth-agent-ai-closure.md`](docs/v3.0.8-auth-agent-ai-closure.md)。
+
 ## V1.9 主机操作与系统服务中心
 
 已保存并启用的主机可在“操作”页查看系统概览、服务、进程和端口；服务动作和进程终止均受 Host ID、参数白名单、关键目标保护、二次确认与审计记录约束。该页面不是通用远程命令入口，完整边界见 [V1.9 文档](docs/v1.9-host-operations.md)。

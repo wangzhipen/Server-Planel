@@ -1,26 +1,42 @@
 /** 登录态管理，Token 仅保存在 sessionStorage。 */
 async function loginPanel(username, password) {
-  const data = await http.post('/api/auth/login', { username, password });
-  AppState.token = data.token;
-  AppState.username = data.username || username;
-  AppState.isAuthenticated = true;
-  sessionStorage.setItem(APP_CONFIG.auth.storageKey, data.token);
-  $('#authOverlay').classList.remove('active');
-  // Load authoritative server assets before rendering actionable host buttons.
-  if (typeof HostStore !== 'undefined') {
-    HostStore.migrateLegacy();
-    try { await HostStore.refreshServer(); } catch (error) { console.warn('[HOSTS_REFRESH_AFTER_LOGIN]', error.message); }
+  AppState.authStatus = 'unknown';
+  try {
+    const data = await http.post('/api/auth/login', { username, password });
+    AppState.token = data.token;
+    sessionStorage.setItem(APP_CONFIG.auth.storageKey, data.token);
+    const identity = await http.get('/api/auth/me');
+    AppState.currentUser = { id: identity.id || '', username: identity.username || data.username || username, role: identity.role || data.role || 'member' };
+    AppState.username = AppState.currentUser.username;
+    AppState.isAuthenticated = true;
+    AppState.authStatus = 'authenticated';
+    $('#authOverlay').classList.remove('active');
+    if (typeof HostStore !== 'undefined') {
+      HostStore.migrateLegacy();
+      globalThis.HostContext?.setLoading?.(true);
+      await HostStore.refreshServer();
+      globalThis.HostContext?.bootstrap?.();
+    }
+    EventBus.emit('auth:changed', true);
+    if (typeof renderHostList === 'function') renderHostList();
+    if (typeof initAuthenticatedApplication === 'function') await initAuthenticatedApplication();
+    return data;
+  } catch (error) {
+    clearAuthState();
+    throw error;
   }
-  EventBus.emit('auth:changed', true);
-  if (typeof renderHostList === 'function') renderHostList();
-  return data;
 }
 
 function clearAuthState() {
+  if (AppState.authStatus === 'unauthenticated' && !AppState.token) return false;
   AppState.authGeneration += 1;
   AppState.token = '';
   AppState.username = '';
+  AppState.currentUser = null;
+  AppState.authStatus = 'unauthenticated';
   AppState.isAuthenticated = false;
+  if (typeof HostStore !== 'undefined') HostStore.reset?.();
+  if (typeof HostContext !== 'undefined') HostContext.clear?.('logout');
   if (typeof TerminalTabs !== 'undefined') TerminalTabs.sessions.slice().forEach(session => TerminalTabs.close(session.id));
   if (typeof softwareState !== 'undefined') {
     if (softwareState.heartbeat) clearInterval(softwareState.heartbeat);
@@ -59,27 +75,15 @@ function clearAuthState() {
   if (overlay) overlay.classList.add('active');
   if (typeof renderHostList === 'function') renderHostList();
   EventBus.emit('auth:changed', false);
+  globalThis.PanelRouter?.navigate?.('connect', { force: true });
+  return true;
 }
 
-function initAuth() {
+async function initAuth() {
   AppState.token = sessionStorage.getItem(APP_CONFIG.auth.storageKey) || '';
-  try {
-    const payload = AppState.token.split('.')[1];
-    const encoded = payload ? payload.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(payload.length / 4) * 4, '=') : '';
-    AppState.username = encoded ? JSON.parse(atob(encoded)).username || '' : '';
-  } catch { AppState.username = ''; }
-  AppState.isAuthenticated = Boolean(AppState.token);
+  AppState.authStatus = 'unknown';
+  AppState.isAuthenticated = false;
   if (typeof updateConnIndicator === 'function') updateConnIndicator(AppState.connected);
-  if (!AppState.isAuthenticated) $('#authOverlay').classList.add('active');
-  if (AppState.isAuthenticated) {
-    // A restored JWT must hydrate the server host store as well; otherwise the
-    // UI falls back to legacy localStorage entries with invalid server IDs.
-    HostStore?.migrateLegacy?.();
-    HostStore?.refreshServer?.().then(() => renderHostList?.()).catch(error => {
-      console.warn('[HOSTS_REFRESH_AFTER_RESTORE]', error.message);
-      renderHostList?.();
-    });
-  }
   $('#authForm').addEventListener('submit', async event => {
     event.preventDefault();
     try {
@@ -87,6 +91,30 @@ function initAuth() {
       showToast('登录成功', 'success');
     } catch (error) { showToast(error.message, 'error'); }
   });
+  if (!AppState.token) {
+    AppState.authStatus = 'unauthenticated';
+    $('#authOverlay').classList.add('active');
+    return false;
+  }
+  try {
+    const identity = await http.get('/api/auth/me');
+    AppState.currentUser = { id: identity.id || '', username: identity.username || '', role: identity.role || 'member' };
+    AppState.username = AppState.currentUser.username;
+    AppState.isAuthenticated = true;
+    AppState.authStatus = 'authenticated';
+    globalThis.HostStore?.migrateLegacy?.();
+    globalThis.HostContext?.setLoading?.(true);
+    await globalThis.HostStore?.refreshServer?.();
+    globalThis.HostContext?.bootstrap?.();
+    $('#authOverlay').classList.remove('active');
+    EventBus.emit('auth:changed', true);
+    renderHostList?.();
+    return true;
+  } catch (error) {
+    console.warn('[AUTH_BOOTSTRAP_FAILED]', error.message);
+    clearAuthState();
+    return false;
+  }
 }
 
 function changePanelPassword() {

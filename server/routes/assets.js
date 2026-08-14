@@ -28,10 +28,11 @@ function presentRegistration(registration, hostId, panelPublicUrl, agentTlsSpkiS
   return { ...registration, hostId: String(hostId), installCommand };
 }
 
-function createAssetRouter({ hosts, credentials, agents = null, agentChannels = null, monitoring = null, panelPublicUrl = '', agentTlsSpkiSha256 = '', store, mappings, settings, writeAuditEntry, testConnection, draftTestConnection = testConnection, issueConnectionTicket, resolveHostConnection, isHostActive = () => false, hasActiveSoftwareTask = async () => false, onDatabaseUnavailable = () => {}, onMonitoringSettingsChanged = async () => {} }) {
+function createAssetRouter({ hosts, credentials, hostAccessResolver = null, agents = null, agentChannels = null, monitoring = null, panelPublicUrl = '', agentTlsSpkiSha256 = '', store, mappings, settings, writeAuditEntry, testConnection, draftTestConnection = testConnection, issueConnectionTicket, resolveHostConnection, isHostActive = () => false, hasActiveSoftwareTask = async () => false, onDatabaseUnavailable = () => {}, onMonitoringSettingsChanged = async () => {} }) {
   const router = express.Router();
   const publicError = (res, error) => {
     if (error.code === 'CREDENTIAL_IN_USE') return res.status(409).json({ success: false, message: error.message, code: error.code, usageCount: error.usageCount });
+    if (error.code === 'HOST_ACCESS_DENIED' || error.code === 'ADMIN_REQUIRED') return res.status(403).json({ success: false, message: error.message, code: error.code });
     const unavailable = error.code === 'DATABASE_UNAVAILABLE';
     if (unavailable) onDatabaseUnavailable(error);
     const code = unavailable ? 'PERSISTENCE_FAILED' : error.code || 'ASSET_ERROR';
@@ -41,6 +42,8 @@ function createAssetRouter({ hosts, credentials, agents = null, agentChannels = 
   };
   const audit = (req, action, result, details = {}) => { req.auditRecorded = true; writeAuditEntry(req.ip, `API ${req.method} ${req.path}`, details.hostId || details.credentialId || '-', result, { username: req.user?.username, userId: req.user?.username, method: req.method, path: req.path, module: 'assets', action, hostId: details.hostId, details: { credentialId: details.credentialId } }); };
   const settingKeys = ['ui.defaultDir', 'ui.terminalFontSize', 'ui.toastDuration', 'monitor.refreshInterval', 'monitor.sampleIntervalSeconds', 'monitor.retentionDays', 'monitor.maxConcurrency', 'alert.historyRetentionDays', 'alert.notificationRetentionDays', 'software.taskMaxConcurrency', 'software.taskTimeoutSeconds', 'software.taskRetentionDays', 'software.taskLogRetentionDays', 'transfer.maxConcurrency', 'transfer.hostMaxConcurrency', 'transfer.historyRetentionDays', 'transfer.tempRetentionHours', 'transfer.progressPersistIntervalMs'];
+  const requireAdmin = req => { if (req.user?.role !== 'admin') throw Object.assign(new Error('仅管理员可执行此操作'), { code: 'ADMIN_REQUIRED' }); };
+  const assertHostAccess = (req, hostId) => hostAccessResolver ? hostAccessResolver.assertAccess(req.user, hostId) : hosts.get(hostId);
   function normalizePanelSettings(input = {}) {
     if (/password|private.?key|secret|token|api.?key|jwt/i.test(JSON.stringify(input))) throw new Error('Sensitive values are not valid panel settings');
     return { 'ui.defaultDir': String(input.defaultDir || '').slice(0, 1024), 'ui.terminalFontSize': String(Math.max(12, Math.min(20, Number(input.terminalFontSize) || 14))), 'ui.toastDuration': String(Math.max(1000, Math.min(60000, Number(input.toastDuration) || 3500))), 'monitor.refreshInterval': String(Math.max(5000, Math.min(300000, Number(input.monitorInterval) || 10000))), 'monitor.sampleIntervalSeconds': String(Math.max(30, Math.min(3600, Number(input.monitorSampleIntervalSeconds) || 60))), 'monitor.retentionDays': String(Math.max(1, Math.min(90, Number(input.monitorRetentionDays) || 7))), 'monitor.maxConcurrency': String(Math.max(1, Math.min(20, Number(input.monitorMaxConcurrency) || 5))), 'alert.historyRetentionDays': String(Math.max(1, Math.min(365, Number(input.alertHistoryRetentionDays) || 90))), 'alert.notificationRetentionDays': String(Math.max(1, Math.min(365, Number(input.notificationHistoryRetentionDays) || 30))), 'software.taskMaxConcurrency': String(Math.max(1, Math.min(10, Number(input.softwareTaskMaxConcurrency) || 2))), 'software.taskTimeoutSeconds': String(Math.max(60, Math.min(7200, Number(input.softwareTaskTimeoutSeconds) || 1800))), 'software.taskRetentionDays': String(Math.max(1, Math.min(365, Number(input.softwareTaskRetentionDays) || 90))), 'software.taskLogRetentionDays': String(Math.max(1, Math.min(365, Number(input.softwareTaskLogRetentionDays) || 30))), 'transfer.maxConcurrency': String(Math.max(1, Math.min(10, Number(input.transferMaxConcurrency) || 4))), 'transfer.hostMaxConcurrency': String(Math.max(1, Math.min(5, Number(input.transferHostMaxConcurrency) || 2))), 'transfer.historyRetentionDays': String(Math.max(1, Math.min(365, Number(input.transferHistoryRetentionDays) || 30))), 'transfer.tempRetentionHours': String(Math.max(1, Math.min(168, Number(input.transferTempRetentionHours) || 24))), 'transfer.progressPersistIntervalMs': String(Math.max(250, Math.min(5000, Number(input.transferProgressPersistIntervalMs) || 500))) };
@@ -51,9 +54,19 @@ function createAssetRouter({ hosts, credentials, agents = null, agentChannels = 
     const publicCredential = credential ? { id: credential.id, name: credential.name, type: credential.type, username: credential.username, hasPassword: credential.hasPassword, hasPrivateKey: credential.hasPrivateKey } : null;
     return { ...host, credential: host.connectionMode === 'agent' ? null : publicCredential, remoteCredential: host.connectionMode === 'agent' ? publicCredential : null, ...(agent || {}), ...(agent ? { channelOnline: Boolean(agentChannels?.online(agent.agentId)) } : {}) };
   }
-  router.get('/hosts', async (req, res) => { try { const rows = await hosts.list(); audit(req, 'host.list', 'success'); res.json({ success: true, hosts: await Promise.all(rows.map(publicHost)) }); } catch (error) { audit(req, 'host.list', 'failed'); return publicError(res, error); } });
-  router.get('/hosts/:id', async (req, res) => { try { const host = await hosts.get(req.params.id); if (!host) { audit(req, 'host.read', 'failed', { hostId: req.params.id }); return res.status(404).json({ success: false, message: 'Host does not exist' }); } audit(req, 'host.read', 'success', { hostId: host.id, credentialId: host.credentialId }); res.json({ success: true, host: await publicHost(host) }); } catch (error) { audit(req, 'host.read', 'failed', { hostId: req.params.id }); return publicError(res, error); } });
-  router.post('/hosts', async (req, res) => { try {
+  router.use((req, res, next) => {
+    if (req.user?.role === 'admin') return next();
+    const path = String(req.path || ''); const method = req.method;
+    const adminOnly = path === '/hosts/test-connection'
+      || (path === '/hosts' && method === 'POST')
+      || (/^\/hosts\/[^/]+$/.test(path) && ['PATCH', 'DELETE'].includes(method))
+      || /^\/hosts\/[^/]+\/agent\/registration-token$/.test(path)
+      || /^\/(credentials|settings|migrations)(\/|$)/.test(path);
+    return adminOnly ? res.status(403).json({ success: false, message: '仅管理员可执行此操作', code: 'ADMIN_REQUIRED' }) : next();
+  });
+  router.get('/hosts', async (req, res) => { try { const rows = hostAccessResolver ? await hostAccessResolver.listAccessible(req.user) : await hosts.list(); audit(req, 'host.list', 'success'); res.json({ success: true, hosts: await Promise.all(rows.map(publicHost)) }); } catch (error) { audit(req, 'host.list', 'failed'); return publicError(res, error); } });
+  router.get('/hosts/:id', async (req, res) => { try { const host = await assertHostAccess(req, req.params.id); if (!host) { audit(req, 'host.read', 'failed', { hostId: req.params.id }); return res.status(404).json({ success: false, message: 'Host does not exist' }); } audit(req, 'host.read', 'success', { hostId: host.id, credentialId: host.credentialId }); res.json({ success: true, host: await publicHost(host) }); } catch (error) { audit(req, 'host.read', 'failed', { hostId: req.params.id }); return publicError(res, error); } });
+  router.post('/hosts', async (req, res) => { try { requireAdmin(req);
     const input = req.body || {}; const connectionMode = String(input.connectionMode || 'direct').toLowerCase(); let host; let credentialId = input.credentialId; let registration = null;
     if (connectionMode === 'agent') {
       if (!agents) throw new Error('Agent connectivity is unavailable');

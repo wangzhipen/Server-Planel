@@ -7,6 +7,7 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const { version: PANEL_VERSION } = require('./package.json');
 const { createConnectionTicketStore } = require('./connection-ticket-store');
 const http = require('http');
 const https = require('https');
@@ -15,7 +16,7 @@ const { Client: SSHClient } = require('ssh2');
 const cors = require('cors');
 const { mkdirp } = require('mkdirp');
 const { authMiddleware, issueWsTicket, consumeWsTicket } = require('./middleware/auth');
-const authRoutes = require('./routes/auth');
+const createAuthRouter = require('./routes/auth');
 const { connectionRateLimit, uploadRateLimit, createRateLimit, createConcurrencyLimit } = require('./middleware/rateLimit');
 const { auditLogger, writeAudit, writeAuditEntry, readLogs } = require('./middleware/logger');
 const { buildAdminOverview } = require('./admin-overview');
@@ -51,6 +52,7 @@ const { createAiConversationRepository } = require('./repositories/ai-conversati
 const { createAiUsageRepository } = require('./repositories/ai-usage-repository');
 const { createSshSessionRepository } = require('./repositories/ssh-session-repository');
 const { createAgentRepository } = require('./repositories/agent-repository');
+const { createUserRepository } = require('./repositories/user-repository');
 const { initDatabase, closeDatabase } = require('./db/database');
 const { createHostConnectionResolver } = require('./services/host-connection');
 const { MonitoringCollector } = require('./services/monitoring-collector');
@@ -72,6 +74,10 @@ const createAgentRouter = require('./routes/agents');
 const { createAgentChannelRegistry } = require('./services/agent-channel');
 const { createAgentTcpRelay } = require('./services/agent-tcp-relay');
 const { createAgentFileTransfer } = require('./services/agent-file-transfer');
+const { createAgentSessionManager } = require('./services/agent-session-manager');
+const { createUserAccessService } = require('./services/user-access-service');
+const { createHostAccessResolver, createHostAccessMiddleware } = require('./services/host-access-resolver');
+const { assertTransferTaskOwner } = require('./services/transfer-access');
 const activeTerminalSessions = new Map();
 const activeTerminalHostSessions = new Map();
 const MAX_TERMINAL_SESSIONS_PER_USER = 5;
@@ -83,16 +89,22 @@ const aiRateLimit = createRateLimit(20);
 const aiConcurrencyLimit = createConcurrencyLimit(2);
 const agentRateLimit = createRateLimit(240);
 const agentChannels = createAgentChannelRegistry();
-const agentShellSessions = new Map();
+const agentSessionManager = createAgentSessionManager();
 const agentTcpRelay = createAgentTcpRelay({
   channels: agentChannels,
+  sessions: agentSessionManager,
   bindHost: process.env.AGENT_RELAY_BIND_HOST || '127.0.0.1',
   advertiseHost: process.env.AGENT_RELAY_ADVERTISE_HOST || process.env.AGENT_RELAY_BIND_HOST || '127.0.0.1',
 });
-const agentFileTransfer = createAgentFileTransfer({ channels: agentChannels });
+const agentFileTransfer = createAgentFileTransfer({ channels: agentChannels, sessions: agentSessionManager });
 
 const app = express();
 const PROJECT_ROOT = path.join(__dirname, '..');
+const ASSET_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$/.test(PANEL_VERSION) ? PANEL_VERSION : 'dev';
+const sendApplicationShell = (_req, res) => {
+  const template = fs.readFileSync(path.join(PROJECT_ROOT, 'index.html'), 'utf8');
+  res.type('html').set('Cache-Control', 'no-store').send(template.replaceAll('__ASSET_VERSION__', ASSET_VERSION));
+};
 const PORT = process.env.PORT || 3000;
 const HTTPS_PORT = process.env.HTTPS_PORT || 3443;
 const BIND_HOST = process.env.BIND_HOST || '0.0.0.0';
@@ -151,6 +163,9 @@ let aiUsageRepository = null;
 let sshSessionRepository = null;
 let aiContextService = null;
 let agentRepository = null;
+let userRepository = null;
+let userAccessService = null;
+let hostAccessResolver = null;
 let agentRouter = express.Router();
 const aiProviderRegistry = createAIProviderRegistry();
 function markDatabaseUnavailable(error) {
@@ -186,8 +201,8 @@ app.use((_req, res, next) => {
   if (TLS_ENABLED || _req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   next();
 });
-app.get('/', (_req, res) => res.sendFile(path.join(PROJECT_ROOT, 'index.html')));
-app.get('/index.html', (_req, res) => res.sendFile(path.join(PROJECT_ROOT, 'index.html')));
+app.get('/', sendApplicationShell);
+app.get('/index.html', sendApplicationShell);
 app.use('/css', express.static(path.join(PROJECT_ROOT, 'css'), { dotfiles: 'deny' }));
 app.use('/js', express.static(path.join(PROJECT_ROOT, 'js'), { dotfiles: 'deny' }));
 app.use('/vendor/xterm', express.static(path.join(__dirname, 'node_modules', '@xterm', 'xterm'), { dotfiles: 'deny', immutable: true, maxAge: '7d' }));
@@ -225,8 +240,6 @@ function safePath(subDir) {
 }
 
 // ==================== 1. 健康检查 ====================
-const PANEL_VERSION = '3.0.7';
-
 app.get('/api/health', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json({
@@ -244,13 +257,14 @@ app.get('/api/ready', async (_req, res) => {
   res.status(readiness.blockers ? 503 : 200).json({ status: readiness.status, credentialStorage: readiness.credentialStorage, database: { ready: databaseReady, code: databaseError?.code || undefined }, transferStorage: { ready: uploadDirectoryWritable }, version: PANEL_VERSION, time: new Date().toISOString() });
 });
 
-app.use('/api/auth', authRoutes);
+app.use('/api/auth', createAuthRouter({ getUserAccessService: () => userAccessService }));
 app.use('/api', (req, res, next) => {
   if (!req.path.startsWith('/agents/')) return next();
   if (!databaseReady) return res.status(503).json({ success: false, message: 'Agent service is unavailable', code: 'PERSISTENCE_FAILED' });
   return agentRateLimit(req, res, error => error ? next(error) : agentRouter(req, res, next));
 });
 app.use('/api', authMiddleware, auditLogger);
+app.use('/api', createHostAccessMiddleware(() => hostAccessResolver));
 app.get('/api/ssh/sessions', persistenceMiddleware, async (req, res) => {
   try { const result = await sshSessionRepository.list({ page: req.query.page, pageSize: req.query.pageSize, hostId: req.query.hostId, panelUsername: req.user.username }); res.json({ success: true, ...result }); }
   catch (error) { res.status(500).json({ success: false, message: error.message, code: error.code || 'SESSION_HISTORY_FAILED' }); }
@@ -259,7 +273,7 @@ app.use('/api', persistenceMiddleware, persistenceRouter);
 app.use('/api', createFileRouter({ safePath, uploadDir: UPLOAD_DIR }));
 app.use('/api', createUploadRouter({ uploadDir: UPLOAD_DIR, safePath, getVerifiedConnection, getHost: hostId => hostRepository?.get(hostId), getAgent: hostId => agentRepository?.publicForHost(hostId), agentChannels, agentFileTransfer, getTransfers: () => transferRepository, getTransferCoordinator: () => transferCoordinator }));
 app.use('/api', createSoftwareRouter({ getVerifiedConnection }));
-app.post('/api/ai/chat', aiRateLimit, aiConcurrencyLimit, createAiStreamRouter({ getContextService: () => aiContextService, getConversations: () => aiConversationRepository, getUsage: () => aiUsageRepository }));
+app.post('/api/ai/chat', aiRateLimit, aiConcurrencyLimit, createAiStreamRouter({ getContextService: () => aiContextService, getConversations: () => aiConversationRepository, getUsage: () => aiUsageRepository, getHostAccessResolver: () => hostAccessResolver }));
 app.post('/api/ws-ticket', (req, res) => res.json({ success: true, ticket: issueWsTicket(req.user) }));
 
 // ==================== 2. SSH 连接测试 ====================
@@ -406,6 +420,7 @@ app.post('/api/upload', uploadRateLimit, localUploadMiddleware, async (req, res)
       if (taskId && transferRepository) {
         const task = await transferRepository.get(taskId);
         if (!task || task.type !== 'local_upload' || task.totalBytes !== file.size || task.fileName !== file.originalname) throw Object.assign(new Error('Transfer task does not match uploaded file'), { code: 'TRANSFER_TASK_MISMATCH' });
+        assertTransferTaskOwner(req.user, task);
         await transferRepository.start(task.id, 'verifying');
         await transferRepository.updateProgress(task.id, { transferredBytes: file.size, phase: 'verifying' });
         await transferRepository.finish(task.id, { status: 'success', transferredBytes: file.size, checksumActual: checksum });
@@ -414,8 +429,11 @@ app.post('/api/upload', uploadRateLimit, localUploadMiddleware, async (req, res)
     }));
     res.json({ success: true, files: results, count: results.length });
   } catch (error) {
-    for (const taskId of transferTaskIds) if (transferRepository && taskId) await transferRepository.finish(taskId, { status: 'failed', errorCode: error.code || 'TRANSFER_LOCAL_UPLOAD_FAILED', errorMessage: error.message }).catch(() => {});
-    res.status(error.code === 'TRANSFER_TASK_MISMATCH' ? 409 : 500).json({ success: false, message: error.message, code: error.code || 'TRANSFER_LOCAL_UPLOAD_FAILED' });
+    for (const taskId of transferTaskIds) if (transferRepository && taskId) {
+      const task = await transferRepository.get(taskId).catch(() => null);
+      if (task) { try { assertTransferTaskOwner(req.user, task); await transferRepository.finish(taskId, { status: 'failed', errorCode: error.code || 'TRANSFER_LOCAL_UPLOAD_FAILED', errorMessage: error.message }); } catch {} }
+    }
+    res.status(error.code === 'HOST_ACCESS_DENIED' ? 403 : error.code === 'TRANSFER_TASK_MISMATCH' ? 409 : 500).json({ success: false, message: error.message, code: error.code || 'TRANSFER_LOCAL_UPLOAD_FAILED' });
   }
 });
 
@@ -441,12 +459,14 @@ app.get('/api/sts-token', (req, res) => {
   });
 });
 
-app.get('/api/logs', (req, res) => {
+function requireAdminRoute(req, res, next) { return req.user?.role === 'admin' ? next() : res.status(403).json({ success: false, message: '仅管理员可访问', code: 'ADMIN_REQUIRED' }); }
+
+app.get('/api/logs', requireAdminRoute, (req, res) => {
   const pageSize = req.query.pageSize || req.query.limit || 20;
   res.json({ success: true, ...readLogs(req.query.type, req.query.result, req.query.page, pageSize) });
 });
 
-app.get('/api/admin/overview', (req, res) => {
+app.get('/api/admin/overview', requireAdminRoute, (req, res) => {
   const audit = readLogs('', '', 1, 1);
   res.json({
     success: true,
@@ -482,7 +502,7 @@ app.post('/api/remote-desktop/launch', async (req, res) => {
       if (!credential || !password) throw new Error('请先为 Agent 主机配置远程桌面用户名和密码');
       const protocol = savedHost.os === 'windows' ? 'rdp' : 'vnc';
       const targetPort = protocol === 'rdp' ? savedHost.rdpPort : 5900;
-      const relay = await agentTcpRelay.open(agent.agentId, targetPort);
+      const relay = await agentTcpRelay.open({ agentId: agent.agentId, hostId: savedHost.id, userId: req.user?.id || req.user?.username, purpose: protocol }, targetPort);
       const url = buildRemoteDesktopLaunch(config, { host: relay.host, username: credential.username, password, protocol, port: relay.port }, req.user);
       writeAudit(req, 'POST /api/remote-desktop/launch', savedHost.id, 'success');
       return res.json({ success: true, url, provider: config.provider, protocol, relayExpiresInMs: 120000 });
@@ -576,15 +596,17 @@ agentWss.on('connection', async (ws, request) => {
       if (message.type === 'agent.pong') { ws._agentAlive = true; return; }
       if (message.type === 'heartbeat') {
         try {
-          const status = await agentRepository.heartbeat(agentId, { version: message.version, identity: message.identity });
+          const status = await agentRepository.heartbeat(agentId, { version: message.version, identity: message.identity, metrics: message.metrics });
           if (message.metrics && monitoringRepository) await monitoringRepository.insertSample(identity.hostId, { ...message.metrics, collectorType: 'agent', collectedAt: new Date().toISOString() });
           ws.send(JSON.stringify({ type: 'heartbeat.ack', lastHeartbeat: status.lastHeartbeat }));
         } catch (error) { ws.send(JSON.stringify({ type: 'agent.error', message: error.message })); }
         return;
       }
       // The panel owns browser sessions; Agent messages are routed by session ID.
-      const session = agentShellSessions.get(String(message.sessionId || ''));
-      if (session && session.readyState === 1 && session._agentId === agentId) {
+      let agentSession = null;
+      try { agentSession = agentSessionManager.assert({ sessionId: message.sessionId, agentId, hostId: identity.hostId, purpose: 'shell' }); } catch { agentSession = null; }
+      const session = agentSession?.resource;
+      if (session && session.readyState === 1) {
         const type = message.type === 'shell.output' ? 'output' : message.type === 'shell.opened' ? 'connected' : message.type === 'shell.closed' ? 'closed' : message.type === 'shell.error' ? 'error' : '';
         if (type) {
           session.send(JSON.stringify({ type, data: message.data || '', message: message.message || (type === 'connected' ? 'Agent WebShell 已连接' : '') }));
@@ -600,9 +622,10 @@ agentWss.on('connection', async (ws, request) => {
       agentFileTransfer.detach(agentId);
       agentTcpRelay.detach(agentId);
       agentChannels.detach(agentId, ws);
-      for (const [sessionId, browser] of agentShellSessions) {
-        if (browser._agentId !== agentId) continue;
-        agentShellSessions.delete(sessionId);
+      for (const session of agentSessionManager.detachAgent(agentId)) {
+        if (session.purpose !== 'shell') continue;
+        const browser = session.resource;
+        if (!browser) continue;
         browser._agentSessionId = '';
         if (browser.readyState === 1) browser.send(JSON.stringify({ type: 'closed', message: 'Agent 运维通道已断开' }));
       }
@@ -676,7 +699,7 @@ wss.on('connection', (ws, request) => {
     }
     if (ws._agentSessionId) {
       agentChannels.send(ws._agentId, { type: 'shell.close', sessionId: ws._agentSessionId });
-      agentShellSessions.delete(ws._agentSessionId);
+      agentSessionManager.close(ws._agentSessionId);
       ws._agentSessionId = '';
     }
     sshStream = null; sshConn = null;
@@ -712,6 +735,7 @@ wss.on('connection', (ws, request) => {
         try {
           if (!sshSessionRepository) throw new Error('WebShell session history is unavailable');
           if (!hostId) throw new Error('WebShell requires a saved Host');
+          await hostAccessResolver?.assertAccess(sessionIdentity, String(hostId));
           const savedHost = await hostRepository?.get(String(hostId));
           if (savedHost?.connectionMode === 'agent') {
             const agent = await agentRepository?.publicForHost(savedHost.id);
@@ -719,7 +743,7 @@ wss.on('connection', (ws, request) => {
             const sessionId = crypto.randomUUID();
             ws._hostId = savedHost.id; ws._agentId = agent.agentId; ws._agentSessionId = sessionId;
             activeTerminalHostSessions.set(savedHost.id, (activeTerminalHostSessions.get(savedHost.id) || 0) + 1);
-            agentShellSessions.set(sessionId, ws);
+            agentSessionManager.create({ sessionId, agentId: agent.agentId, hostId: savedHost.id, userId: sessionIdentity.id || sessionIdentity.username, purpose: 'shell', resource: ws });
             ws._sessionHistoryId = crypto.randomUUID();
             ws._sessionConnectedAt = Date.now();
             ws._sessionHistoryQueue = sshSessionRepository.create({ id: ws._sessionHistoryId, userId: sessionIdentity.username, panelUsername: sessionIdentity.username, username: 'agent', hostId: savedHost.id, hostSnapshot: { name: savedHost.name || '', address: savedHost.address, os: savedHost.os || 'linux', environment: savedHost.environment || '', monitorType: 'agent', sshPort: 0 } }).then(() => sshSessionRepository.markConnected(ws._sessionHistoryId)).then(() => true).catch(error => {
@@ -873,30 +897,33 @@ async function initializePersistence() {
     aiUsageRepository = createAiUsageRepository(database);
     sshSessionRepository = createSshSessionRepository(database, { retentionDays: Number(process.env.SSH_SESSION_RETENTION_DAYS) || 90 });
     agentRepository = createAgentRepository(database);
+    userRepository = createUserRepository(database);
+    userAccessService = createUserAccessService({ users: userRepository });
+    hostAccessResolver = createHostAccessResolver({ hosts: hostRepository, access: userAccessService });
     await sshSessionRepository.prune();
     setInterval(() => sshSessionRepository?.prune().catch(error => console.warn('[SSH_SESSION_HISTORY_PRUNE_FAILED]', error.message)), 24 * 60 * 60 * 1000).unref();
     aiContextService = createAIContextService({ hosts: hostRepository, monitoring: monitoringRepository, alerts: alertingRepository, softwareTasks: softwareTaskRepository, transfers: transferRepository });
     resolveHostConnection = createHostConnectionResolver(hostRepository, credentialRepository);
     agentRouter = createAgentRouter({ agents: agentRepository, hosts: hostRepository, monitoring: monitoringRepository, writeAuditEntry });
-    persistenceRouter.use(createAssetRouter({ hosts: hostRepository, credentials: credentialRepository, agents: agentRepository, agentChannels, monitoring: monitoringRepository, panelPublicUrl: process.env.PANEL_PUBLIC_URL, agentTlsSpkiSha256: AGENT_TLS_SPKI_SHA256, store: assetStore, mappings: migrationMappingRepository, settings: settingsRepository, writeAuditEntry, testConnection: testManagedConnection, draftTestConnection: testSSHConnection, issueConnectionTicket, resolveHostConnection, isHostActive: hostId => (activeTerminalHostSessions.get(String(hostId)) || 0) > 0, hasActiveSoftwareTask: hostId => softwareTaskRepository.hasActiveForHost(hostId), onDatabaseUnavailable: markDatabaseUnavailable, onMonitoringSettingsChanged: () => monitoringScheduler?.restart() }));
-    persistenceRouter.use(createMonitoringRouter({ hosts: hostRepository, monitoring: monitoringRepository, collector: new MonitoringCollector(), resolveHostConnection, writeAuditEntry }));
+    persistenceRouter.use(createAssetRouter({ hosts: hostRepository, credentials: credentialRepository, hostAccessResolver, agents: agentRepository, agentChannels, monitoring: monitoringRepository, panelPublicUrl: process.env.PANEL_PUBLIC_URL, agentTlsSpkiSha256: AGENT_TLS_SPKI_SHA256, store: assetStore, mappings: migrationMappingRepository, settings: settingsRepository, writeAuditEntry, testConnection: testManagedConnection, draftTestConnection: testSSHConnection, issueConnectionTicket, resolveHostConnection, isHostActive: hostId => (activeTerminalHostSessions.get(String(hostId)) || 0) > 0, hasActiveSoftwareTask: hostId => softwareTaskRepository.hasActiveForHost(hostId), onDatabaseUnavailable: markDatabaseUnavailable, onMonitoringSettingsChanged: () => monitoringScheduler?.restart() }));
+    persistenceRouter.use(createMonitoringRouter({ hosts: hostRepository, agents: agentRepository, monitoring: monitoringRepository, collector: new MonitoringCollector(), resolveHostConnection, writeAuditEntry }));
     persistenceRouter.use(createHostOperationsRouter({
       hosts: hostRepository,
       resolveHostConnection,
       operations: new HostOperationsService({ processCollector: new MonitoringCollector() }),
       writeAuditEntry,
     }));
-    persistenceRouter.use(createAlertRouter({ alerts: alertingRepository, hosts: hostRepository, writeAuditEntry }));
+    persistenceRouter.use(createAlertRouter({ alerts: alertingRepository, hosts: hostRepository, hostAccessResolver, writeAuditEntry }));
     const alertEvaluator = new AlertEvaluationService({ alerts: alertingRepository, channels: alertingRepository });
     monitoringScheduler = new MonitoringScheduler({ hosts: hostRepository, resolveHostConnection, collector: new MonitoringCollector(), monitoring: monitoringRepository, settings: settingsRepository, alertEvaluator, alerting: alertingRepository, softwareTasks: softwareTaskRepository });
     notificationWorker = new NotificationWorker({ alerts: alertingRepository, channels: alertingRepository, deliver: sendWebhook });
     softwareTaskWorker = new SoftwareTaskWorker({ tasks: softwareTaskRepository, hosts: hostRepository, resolveHostConnection, settings: settingsRepository });
-    persistenceRouter.use(createSoftwareTaskRouter({ tasks: softwareTaskRepository, hosts: hostRepository, settings: settingsRepository, worker: softwareTaskWorker, writeAuditEntry, store: assetStore }));
+    persistenceRouter.use(createSoftwareTaskRouter({ tasks: softwareTaskRepository, hosts: hostRepository, settings: settingsRepository, worker: softwareTaskWorker, writeAuditEntry, store: assetStore, hostAccessResolver }));
     transferRepository.settings = settingsRepository;
     transferCoordinator = new TransferCoordinator({ transfers: transferRepository, settings: settingsRepository, resolveHostConnection });
     await transferRepository.recoverInterrupted();
-    persistenceRouter.use(createTransferRouter({ transfers: transferRepository, hosts: hostRepository, writeAuditEntry, getCoordinator: () => transferCoordinator }));
-    persistenceRouter.use(createAiContextRouter({ contextService: aiContextService, writeAuditEntry }));
+    persistenceRouter.use(createTransferRouter({ transfers: transferRepository, hosts: hostRepository, writeAuditEntry, getCoordinator: () => transferCoordinator, hostAccessResolver }));
+    persistenceRouter.use(createAiContextRouter({ contextService: aiContextService, hostAccessResolver, writeAuditEntry }));
     persistenceRouter.use(createAiConversationRouter({ conversations: aiConversationRepository, writeAuditEntry }));
     persistenceRouter.use(createAiProviderRouter({ registry: aiProviderRegistry, writeAuditEntry }));
     persistenceRouter.use(createAiUsageRouter({ usage: aiUsageRepository }));

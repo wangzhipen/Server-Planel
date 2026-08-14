@@ -56,13 +56,18 @@ function createSoftwareTaskRepository(database, { now = () => new Date(), id = r
     return source ? persist(source) : database.transaction(persist);
   }
 
-  async function list({ status = '', hostId = '', limit = 50, offset = 0 } = {}) {
+  async function list({ status = '', hostId = '', hostIds = null, limit = 50, offset = 0 } = {}) {
     const allowed = ['', 'pending', 'running', 'success', 'failed', 'cancelled'];
     if (!allowed.includes(String(status))) throw new Error('Software task status filter is invalid');
     const safeLimit = Math.max(1, Math.min(100, Number(limit) || 50)); const safeOffset = Math.max(0, Number(offset) || 0);
     const filters = []; const params = [];
     if (status) { filters.push('status = ?'); params.push(status); }
     if (hostId) { filters.push('host_id = ?'); params.push(String(hostId)); }
+    else if (Array.isArray(hostIds)) {
+      const allowed = [...new Set(hostIds.map(String).filter(Boolean))];
+      filters.push(allowed.length ? `host_id IN (${allowed.map(() => '?').join(', ')})` : '1 = 0');
+      params.push(...allowed);
+    }
     const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
     const total = await database.get(`SELECT COUNT(*) AS count FROM software_tasks ${where}`, params);
     const rows = await database.all(`SELECT * FROM software_tasks ${where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, [...params, safeLimit, safeOffset]);

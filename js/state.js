@@ -4,7 +4,9 @@
 const AppState = {
   token: sessionStorage.getItem('panel_auth_token') || '',
   username: '',
+  currentUser: null,
   authGeneration: 0,
+  authStatus: 'unknown',
   isAuthenticated: false,
   masterKey: null,
   isOnline: navigator.onLine,

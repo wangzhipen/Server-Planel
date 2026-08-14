@@ -137,16 +137,14 @@ async function loadMonitorAnalysis(hostId) {
       http.get(`/api/hosts/${encodeURIComponent(hostId)}/monitor/disks`),
       http.get(`/api/hosts/${encodeURIComponent(hostId)}/monitor/events`),
     ];
-    if (host?.connectionMode !== 'agent') {
-      requests.splice(1, 0, http.get(`/api/hosts/${encodeURIComponent(hostId)}/monitor/processes?sort=cpu&limit=10`), http.get(`/api/hosts/${encodeURIComponent(hostId)}/monitor/processes?sort=memory&limit=10`));
-    }
+    requests.splice(1, 0, http.get(`/api/hosts/${encodeURIComponent(hostId)}/monitor/processes?sort=cpu&limit=10`), http.get(`/api/hosts/${encodeURIComponent(hostId)}/monitor/processes?sort=memory&limit=10`));
     const [diskData, ...rest] = await Promise.all(requests);
     const eventData = rest.at(-1) || {};
-    const cpuData = host?.connectionMode === 'agent' ? { processes: [] } : rest[0];
-    const memoryData = host?.connectionMode === 'agent' ? { processes: [] } : rest[1];
+    const cpuData = rest[0];
+    const memoryData = rest[1];
     renderMonitorAnalysis({ disks: diskData.disks || [], cpu: cpuData.processes || [], memory: memoryData.processes || [], events: eventData.events || [] });
-    if (host?.connectionMode === 'agent') {
-      const unavailable = 'Agent 当前仅上报主机指标，暂不提供进程排行';
+    if (host?.connectionMode === 'agent' && !cpuData.available && !memoryData.available) {
+      const unavailable = 'Agent 尚未上报进程快照，请升级或重启 Agent 后重试';
       const cpu = $('#monitorCpuProcesses'); const memory = $('#monitorMemoryProcesses');
       if (cpu) cpu.innerHTML = `<p class="monitor-analysis-empty">${unavailable}</p>`;
       if (memory) memory.innerHTML = `<p class="monitor-analysis-empty">${unavailable}</p>`;

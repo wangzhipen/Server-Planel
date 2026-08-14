@@ -1,5 +1,7 @@
 'use strict';
 
+const { version: PANEL_AGENT_VERSION } = require('./package.json');
+
 /**
  * Self-contained Linux Agent bootstrap. The registration token is consumed once;
  * only the Agent credential is persisted with root-only permissions.
@@ -50,7 +52,7 @@ import json, os, platform, socket
 print(json.dumps({
     'agentId': os.environ['PANEL_AGENT_ID'],
     'registrationToken': os.environ['PANEL_AGENT_REGISTRATION_TOKEN'],
-    'version': '3.0.6',
+    'version': '${PANEL_AGENT_VERSION}',
     'identity': {'hostname': socket.gethostname(), 'os': platform.system(), 'architecture': platform.machine()},
 }, separators=(',', ':')))
 PY
@@ -66,7 +68,7 @@ printf 'SERVER=%q\nAGENT_ID=%q\nAGENT_TOKEN=%q\nAGENT_CA=%q\n' "$SERVER" "$AGENT
 chmod 600 "$INSTALL_DIR/agent.env"
 cat > "$INSTALL_DIR/agent.py" <<'PY'
 #!/usr/bin/env python3
-import json, os, platform, shutil, socket, ssl, time, urllib.request
+import json, os, platform, shutil, socket, ssl, subprocess, time, urllib.request
 
 def env_file(path):
     result = {}
@@ -104,6 +106,14 @@ def metrics():
         cpu_percent = network_rx_rate = network_tx_rate = None
     try: process_count = sum(1 for name in os.listdir('/proc') if name.isdigit())
     except Exception: process_count = None
+    process_top = []
+    try:
+        output = subprocess.run(['ps', '-eo', 'pid=,user=,comm=,%cpu=,%mem=,rss=', '--sort=-%cpu'], check=True, capture_output=True, text=True, timeout=5).stdout
+        for line in output.splitlines()[:50]:
+            fields = line.split(None, 5)
+            if len(fields) != 6: continue
+            process_top.append({'pid': int(fields[0]), 'user': fields[1], 'name': fields[2], 'cpuPercent': float(fields[3]), 'memoryPercent': float(fields[4]), 'memoryBytes': int(fields[5]) * 1024})
+    except Exception: pass
     return {
         'cpuPercent': cpu_percent,
         'memoryTotalBytes': total or None,
@@ -117,12 +127,13 @@ def metrics():
         'networkRxBytesPerSec': network_rx_rate,
         'networkTxBytesPerSec': network_tx_rate,
         'processCount': process_count,
+        'processTop': process_top,
         'uptimeSeconds': int(float(open('/proc/uptime').read().split()[0])) if os.path.exists('/proc/uptime') else None,
     }
 
 config = env_file('/opt/server-panel-agent/agent.env')
 payload = {
-    'version': '3.0.6',
+    'version': '${PANEL_AGENT_VERSION}',
     'identity': {'hostname': socket.gethostname(), 'os': platform.platform(), 'architecture': platform.machine()},
     'metrics': metrics(),
 }

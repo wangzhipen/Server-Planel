@@ -70,7 +70,7 @@ module.exports = function createUploadRouter({ uploadDir, safePath, getVerifiedC
       if (req.body.hostId && String(req.body.hostId) !== req.remoteHostId) throw new Error('Ticket host binding mismatch');
       const transfers = getTransfers(); const coordinator = getTransferCoordinator(); const targetDir = validateTargetDir(req.body.targetDir);
       if (req.remoteAgent) {
-        const remoteFiles = await agentFileTransfer.upload(req.remoteAgent.agentId, files, targetDir);
+        const remoteFiles = await agentFileTransfer.upload({ agentId: req.remoteAgent.agentId, hostId: req.remoteHostId, userId: req.user?.id || req.user?.username }, files, targetDir);
         return res.json({ success: true, files: remoteFiles, count: remoteFiles.length, targetDir, transport: 'agent' });
       }
       if (!transfers || !coordinator) { const remoteFiles = await uploadFilesToRemote(req.remoteConnection, files, targetDir); return res.json({ success: true, files: remoteFiles, count: remoteFiles.length, targetDir }); }

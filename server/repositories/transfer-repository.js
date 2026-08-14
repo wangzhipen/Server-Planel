@@ -62,12 +62,19 @@ function createTransferRepository(database, { now = () => new Date(), id = rando
     };
     return source ? persist(source) : database.transaction(persist);
   }
-  async function list({ status = '', type = '', hostId = '', limit = 50, offset = 0 } = {}) {
+  async function list({ status = '', type = '', hostId = '', hostIds = null, createdByUserId = '', limit = 50, offset = 0 } = {}) {
     if (status && !STATUSES.has(String(status))) throw new Error('Transfer status filter is invalid');
     if (type && !TYPES.has(String(type))) throw new Error('Transfer type filter is invalid');
     const safeLimit = Math.max(1, Math.min(100, Math.floor(number(limit, 50)))); const safeOffset = Math.max(0, Math.floor(number(offset, 0)));
     const filters = []; const params = [];
     if (status) { filters.push('status = ?'); params.push(status); } if (type) { filters.push('type = ?'); params.push(type); } if (hostId) { filters.push('host_id = ?'); params.push(String(hostId)); }
+    else if (Array.isArray(hostIds)) {
+      const allowed = [...new Set(hostIds.map(String).filter(Boolean))];
+      const clauses = allowed.length ? [`host_id IN (${allowed.map(() => '?').join(', ')})`] : [];
+      params.push(...allowed);
+      if (createdByUserId) { clauses.push("((host_id IS NULL OR host_id = '') AND created_by_user_id = ?)"); params.push(String(createdByUserId)); }
+      filters.push(clauses.length ? `(${clauses.join(' OR ')})` : '1 = 0');
+    }
     const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
     const total = await database.get(`SELECT COUNT(*) AS count FROM transfer_tasks ${where}`, params);
     const rows = await database.all(`SELECT * FROM transfer_tasks ${where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, [...params, safeLimit, safeOffset]);

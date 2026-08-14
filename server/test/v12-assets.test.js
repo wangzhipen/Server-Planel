@@ -28,7 +28,7 @@ async function withAssetApi(run, options = {}) {
   const app = express();
   const auditEntries = [];
   app.use(express.json());
-  app.use((req, _res, next) => { req.user = { username: 'admin' }; next(); });
+  app.use((req, _res, next) => { req.user = { id: 'admin', username: 'admin', role: 'admin' }; next(); });
   app.use('/api', createAssetRouter({
     hosts, credentials, store, mappings, settings,
     writeAuditEntry: (...args) => auditEntries.push(args),
@@ -176,7 +176,7 @@ test('software, upload and remote desktop tickets are issued as one-time capabil
   const credential = await credentials.create({ name: 'ops', type: 'ssh-password', username: 'root', password: 'secret' });
   const host = await hosts.create({ name: 'web-01', address: '192.0.2.10', credentialId: credential.id });
   const router = createAssetRouter({ hosts, credentials, store, mappings, writeAuditEntry: () => {}, testConnection: async () => ({ success: true }), resolveHostConnection: async () => ({ host: '192.0.2.10', username: 'root', password: 'secret' }), issueConnectionTicket: (_user, _connection, _capability, metadata) => { issued.push(metadata); return { ticket: 'ticket', expiresAt: Date.now() + 60000 }; } });
-  const app = express(); app.use(express.json()); app.use((req, _res, next) => { req.user = { username: 'admin' }; next(); }); app.use('/api', router);
+  const app = express(); app.use(express.json()); app.use((req, _res, next) => { req.user = { id: 'admin', username: 'admin', role: 'admin' }; next(); }); app.use('/api', router);
   const server = http.createServer(app); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
     for (const purpose of ['software', 'upload', 'remote-desktop']) await fetch(`http://127.0.0.1:${server.address().port}/api/hosts/${host.id}/tickets`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ purpose }) });

@@ -13,7 +13,7 @@ function resolveRange(value, now = Date.now()) {
   return { range, from: new Date(now - RANGE_SECONDS[range] * 1000).toISOString(), to: new Date(now).toISOString(), bucketSeconds: BUCKET_SECONDS[range] };
 }
 
-function createMonitoringRouter({ hosts, monitoring, collector, resolveHostConnection, writeAuditEntry = () => {}, now = Date.now }) {
+function createMonitoringRouter({ hosts, agents = null, monitoring, collector, resolveHostConnection, writeAuditEntry = () => {}, now = Date.now }) {
   const router = express.Router();
   const audit = (req, action, result, hostId) => writeAuditEntry(req.ip, `API ${req.method} ${req.path}`, hostId || '-', result, { username: req.user?.username, userId: req.user?.username, method: req.method, path: req.path, module: 'monitoring', action, hostId });
   const readHost = async (req, res) => {
@@ -42,7 +42,15 @@ function createMonitoringRouter({ hosts, monitoring, collector, resolveHostConne
   router.get('/hosts/:hostId/monitor/processes', async (req, res) => {
     const sort = String(req.query.sort || 'cpu'); const limit = Number(req.query.limit || 10);
     if (!['cpu', 'memory'].includes(sort) || !Number.isInteger(limit) || limit < 1 || limit > 50) return apiError(req, res, 400, 'MONITOR_PROCESS_INVALID_QUERY', '进程分析参数无效');
-    try { const host = await readHost(req, res); if (!host) return; const connection = await resolveHostConnection(host.id, 'monitor'); const processes = await collector.processes(connection, { sort, limit }); audit(req, 'monitor.processes.read', 'success', host.id); res.json({ success: true, hostId: host.id, sort, processes }); }
+    try {
+      const host = await readHost(req, res); if (!host) return;
+      if (host.connectionMode === 'agent') {
+        const agent = await agents?.publicForHost(host.id); const rows = agent?.metrics?.processTop || [];
+        const processes = [...rows].sort((left, right) => sort === 'memory' ? right.memoryBytes - left.memoryBytes : right.cpuPercent - left.cpuPercent).slice(0, limit);
+        audit(req, 'monitor.processes.read', 'success', host.id); return res.json({ success: true, hostId: host.id, sort, source: 'agent', available: Boolean(rows.length), sampledAt: agent?.lastHeartbeat || null, processes });
+      }
+      const connection = await resolveHostConnection(host.id, 'monitor'); const processes = await collector.processes(connection, { sort, limit }); audit(req, 'monitor.processes.read', 'success', host.id); res.json({ success: true, hostId: host.id, sort, source: 'ssh', available: true, processes });
+    }
     catch (error) { audit(req, 'monitor.processes.read', 'failed', req.params.hostId); apiError(req, res, 502, 'MONITOR_COLLECTION_FAILED', '进程监控采集失败'); }
   });
   return router;

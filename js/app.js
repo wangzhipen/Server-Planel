@@ -91,8 +91,35 @@ function bindEvents() {
   $('#panel-settings')?.addEventListener('input', event => { if (event.target.matches('input, select, textarea')) updateSettingsSaveState('有修改', 'dirty'); });
 }
 
+let authenticatedApplicationInitialized = false;
+
+async function initAuthenticatedApplication() {
+  if (!AppState.isAuthenticated || AppState.authStatus !== 'authenticated') return false;
+  if (!authenticatedApplicationInitialized) {
+    authenticatedApplicationInitialized = true;
+    initMonitor();
+    initAlerts();
+    initLogger();
+    initOpsOverview();
+    initHostOperations();
+    initAdminConsole();
+    initFileManager();
+    initTerminalQuickCommands();
+    initTerminalActions();
+    initSoftwareManager();
+    TransferCenter.init();
+    AIAssistantWidget.init();
+    activateSettingsTab();
+  }
+  await loadSettings();
+  const initialPanelState = PanelRouter?.readHash?.();
+  const route = initialPanelState?.route && PanelModuleRegistry?.byRoute(initialPanelState.route) ? initialPanelState.route : 'connect';
+  await PanelRouter.navigate(route, { hostId: HostContext?.getCurrentHostId?.() || '', force: true });
+  return true;
+}
+
 // === 初始化 ===
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   hydrateUiIcons();
   initTheme();
   loadSSHConfig();
@@ -105,28 +132,13 @@ document.addEventListener('DOMContentLoaded', () => {
   initDirectoryManager();
   updateUploadAvailability();
   initErrorHandler();
-  initAuth();
   initNetwork();
-  initMonitor();
-  initAlerts();
-  initLogger();
-  initOpsOverview();
-  initHostOperations();
-  initAdminConsole();
-  initFileManager();
-  initTerminalQuickCommands();
-  initTerminalActions();
-  initSoftwareManager();
-  TransferCenter.init();
   initHotkeys();
-  initAiAssistantV2();
-  activateSettingsTab();
   validateConfig();
   $('#panelVersion').textContent = APP_CONFIG.version;
-  loadSettings();
-  const initialPanelState = PanelRouter?.readHash?.();
-  if (initialPanelState?.route && PanelModuleRegistry?.byRoute(initialPanelState.route)) PanelRouter.navigate(initialPanelState.route, { hostId: initialPanelState.hostId });
-  else PanelRouter?.navigate('connect');
+  await initAuth();
+  if (AppState.isAuthenticated) await initAuthenticatedApplication();
+  else await PanelRouter.navigate('connect', { force: true });
   EventBus.on('auth:changed', authenticated => { if (authenticated) { loadSettings(); aiV2RefreshConversations?.(); } });
 });
 

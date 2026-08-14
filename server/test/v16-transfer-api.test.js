@@ -8,7 +8,7 @@ const createTransferRouter = require('../routes/transfers');
 
 async function withApi(run) {
   const audits = []; const created = [];
-  const app = express(); app.use(express.json()); app.use((_req, _res, next) => { _req.user = { username: 'admin' }; next(); });
+  const app = express(); app.use(express.json()); app.use((_req, _res, next) => { _req.user = { id: 'admin', username: 'admin', role: 'admin' }; next(); });
   const tasks = { create: async input => { created.push(input); return { id: 'transfer-1', status: 'pending', ...input }; }, list: async () => ({ tasks: [], total: 0, limit: 50, offset: 0 }), get: async id => id === 'transfer-1' ? { id, type: 'local_upload', status: 'interrupted', resumeSupported: true } : null, events: async () => [], chunks: async () => [], requestCancel: async () => ({ task: { id: 'transfer-1', status: 'cancelled' }, running: false }), start: async id => ({ id, status: 'running' }), requeue: async id => ({ id, type: 'sftp_upload', status: 'pending', resumeSupported: true }), updateProgress: async () => ({}) };
   app.use('/api', createTransferRouter({ transfers: tasks, hosts: { get: async id => id === 'host-1' ? { id, enabled: true, os: 'linux' } : null }, writeAuditEntry: (...args) => audits.push(args) }));
   const server = await new Promise(resolve => { const item = app.listen(0, '127.0.0.1', () => resolve(item)); });
@@ -36,7 +36,7 @@ test('transfer API exposes detail, cancellation, and true resume states', async 
 
 test('SFTP resume queues the task before requesting coordinator execution', async () => {
   const calls = [];
-  const app = express(); app.use(express.json()); app.use((req, _res, next) => { req.user = { username: 'admin' }; next(); });
+  const app = express(); app.use(express.json()); app.use((req, _res, next) => { req.user = { id: 'admin', username: 'admin', role: 'admin' }; next(); });
   const tasks = { get: async () => ({ id: 'sftp-1', type: 'sftp_upload', status: 'interrupted', resumeSupported: true }), requeue: async () => { calls.push('requeue'); return { id: 'sftp-1', type: 'sftp_upload', status: 'pending' }; } };
   app.use('/api', createTransferRouter({ transfers: tasks, hosts: {}, writeAuditEntry: () => {}, getCoordinator: () => ({ runSftp: id => calls.push(`run:${id}`) }) }));
   const server = await new Promise(resolve => { const item = app.listen(0, '127.0.0.1', () => resolve(item)); });
@@ -47,7 +47,7 @@ test('SFTP resume queues the task before requesting coordinator execution', asyn
 });
 
 test('browser progress and completion cannot control SFTP transfer tasks', async () => {
-  const app = express(); app.use(express.json()); app.use((req, _res, next) => { req.user = { username: 'admin' }; next(); });
+  const app = express(); app.use(express.json()); app.use((req, _res, next) => { req.user = { id: 'admin', username: 'admin', role: 'admin' }; next(); });
   const tasks = { get: async () => ({ id: 'sftp-1', type: 'sftp_upload', status: 'running', resumeSupported: true }) };
   app.use('/api', createTransferRouter({ transfers: tasks, hosts: {}, writeAuditEntry: () => {} }));
   const server = await new Promise(resolve => { const item = app.listen(0, '127.0.0.1', () => resolve(item)); });

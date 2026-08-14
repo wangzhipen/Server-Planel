@@ -32,7 +32,7 @@ test('V1.1B loads only the V2 AI assistant and routes file payloads through HTTP
   const files = fs.readFileSync(path.join(root, 'js', 'file-manager.js'), 'utf8');
   const preview = fs.readFileSync(path.join(root, 'js', 'preview.js'), 'utf8');
   assert.doesNotMatch(index, /<script src="js\/ai-assistant\.js"><\/script>/);
-  assert.match(index, /<script src="js\/ai-assistant-v2\.js"><\/script>/);
+  assert.match(index, /<script src="js\/ai-assistant-v2\.js(?:\?v=__ASSET_VERSION__)?"><\/script>/);
   assert.match(files, /http\.blob\(/);
   assert.match(preview, /http\.(blob|text)\(/);
 });

@@ -62,8 +62,10 @@ test('AI assistant launcher is circular, draggable, persisted, and viewport boun
   assert.match(design, /\.ai-assistant \{[\s\S]*?position: fixed;[\s\S]*?width: min\(420px,[\s\S]*?height: min\(620px,/);
   assert.match(design, /\.ai-assistant \.ai-composer-actions \{ display: grid; grid-template-columns: minmax\(0, 1fr\) auto auto auto; \}/);
   assert.match(design, /\.ai-launcher\.active \{ opacity: 0; pointer-events: none; \}/);
-  assert.match(html, /css\/styles\.css\?v=3\.0\.7/);
-  assert.match(html, /js\/ai-assistant-v2\.js\?v=3\.0\.7/);
+  assert.match(html, /css\/styles\.css\?v=__ASSET_VERSION__/);
+  assert.match(html, /js\/ai-assistant-v2\.js\?v=__ASSET_VERSION__/);
+  assert.match(client, /const AIAssistantWidget = Object\.freeze/);
+  assert.doesNotMatch(client, /querySelector\('\.ai-action-icon'\)/);
   const assistantMarkup = html.slice(html.indexOf('id="aiLauncher"'), html.indexOf('<!-- ===== JS'));
   assert.doesNotMatch(assistantMarkup, /<\/span\s*\n/);
   assert.match(assistantMarkup, /id="aiLauncher"[\s\S]*?<\/button>\s*<aside class="ai-assistant"/);
@@ -81,7 +83,7 @@ test('Agent file upload streams bounded chunks and waits for acknowledgements', 
     queueMicrotask(() => {
       if (message.type === 'file.open') transfer.route('agent-1', { type: 'file.opened', transferId: message.transferId });
       if (message.type === 'file.data') transfer.route('agent-1', { type: 'file.ack', transferId: message.transferId, sequence: message.sequence });
-      if (message.type === 'file.close') transfer.route('agent-1', { type: 'file.completed', transferId: message.transferId, path: `/var/tmp/${message.transferId}.js` });
+      if (message.type === 'file.close') transfer.route('agent-1', { type: 'file.completed', transferId: message.transferId, path: `/var/tmp/${message.transferId}.js`, checksum: message.checksum });
     });
   };
   const result = await transfer.upload('agent-1', [{ path: __filename, originalname: '../agent test.js', size: fs.statSync(__filename).size }], '/var/tmp/panel');
@@ -90,6 +92,8 @@ test('Agent file upload streams bounded chunks and waits for acknowledgements', 
   assert.ok(chunks.length > 1); assert.ok(chunks.every(message => Buffer.from(message.data, 'base64').length <= 32));
   assert.deepEqual(chunks.map(message => message.sequence), chunks.map((_message, index) => index));
   assert.equal(sent.some(message => message.directory === '/var/tmp/panel'), true);
+  assert.match(sent.find(message => message.type === 'file.close').checksum, /^[a-f0-9]{64}$/);
+  assert.equal(result[0].checksumAlgorithm, 'sha256');
   await assert.rejects(transfer.upload('agent-1', [{ path: __filename, originalname: 'x', size: 1 }], '/proc/panel'), /特殊目录/);
 });
 
@@ -131,8 +135,9 @@ test('Agent monitoring keeps a realtime view backed by the latest heartbeat samp
 
 test('Agent installer emits current runtime metadata and closed shell cleanup', () => {
   const { buildAgentInstallScript } = require('../agent-installer');
+  const { version } = require('../package.json');
   const script = buildAgentInstallScript();
-  assert.match(script, /'version': '3\.0\.6'/);
+  assert.equal(script.includes(`'version': '${version}'`), true);
   assert.match(script, /echo "Agent [^\n]+"/);
   const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
   assert.match(server, /session\._cleanupTerminalSession\?\.\(`Agent Shell/);

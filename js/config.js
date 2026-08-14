@@ -12,8 +12,11 @@ const CONFIG = {
   maxFiles: 50,
 };
 
+const APP_VERSION = typeof window !== 'undefined' && window.APP_VERSION ? window.APP_VERSION : 'dev';
+const ASSET_VERSION = APP_VERSION;
+
 const APP_CONFIG = {
-  version: '3.0.7',
+  version: APP_VERSION,
   auth: { tokenExpiry: 2 * 60 * 60 * 1000, storageKey: 'panel_auth_token' },
   debug: { showErrorToast: true },
   // ========== OSS 配置 ==========

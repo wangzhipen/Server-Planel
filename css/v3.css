@@ -8,6 +8,7 @@
   --card-shadow: 0 8px 28px rgba(15, 23, 42, .055);
   --control-height: 38px;
   --control-radius: 9px;
+  --ai-assistant-radius: 20px;
   --table-row-height: 46px;
   --title-page: 20px;
   --title-section: 16px;
@@ -66,7 +67,11 @@ body { padding: 0 var(--page-gutter) 24px; font-size: var(--text-body); }
   max-height: calc(100dvh - 20px);
   margin: 0;
   contain: layout paint;
+  border-radius: var(--ai-assistant-radius);
 }
+.ai-assistant .ai-workbench-header { cursor: move; user-select: none; touch-action: none; }
+.ai-assistant.dragging { cursor: grabbing; animation: none; transition: none; }
+.ai-assistant.dragging .ai-workbench-header { cursor: grabbing; }
 .ai-assistant.open { display: grid; grid-template-rows: auto auto auto auto minmax(0, 1fr) auto; }
 .ai-launcher.active { opacity: 0; pointer-events: none; }
 .ai-assistant .ai-messages, .ai-assistant .ai-composer { min-width: 0; }
