@@ -6,6 +6,8 @@ const test = require('node:test');
 const { normalizeMonitoringSample } = require('../services/monitoring-sample');
 const { safeMetrics } = require('../repositories/agent-repository');
 const { resolveCurrentSample } = require('../routes/monitoring');
+const fs = require('node:fs');
+const path = require('node:path');
 
 test('MonitoringSample normalizes SSH, Agent and Windows fields to one schema', () => {
   const sample = normalizeMonitoringSample({ hostId: 'host-1', collectorType: 'agent', sampledAt: '2026-08-14T00:00:00Z', hostname: 'win-1', os: 'Windows', osVersion: '11', cpuPercent: 35, memoryTotalBytes: 1000, memoryUsedBytes: 400, disks: [{ drive: 'C:', total: 100, used: 20, free: 80, usage: 20 }], networks: [{ name: 'Ethernet', addresses: ['192.0.2.10'], rxBytesPerSec: 10, txBytesPerSec: 20 }], processTop: [{ Id: 4, ProcessName: 'System', WorkingSet64: 1024 }] });
@@ -48,4 +50,18 @@ test('Agent current monitoring uses the latest canonical heartbeat sample', () =
   );
   assert.equal(current.cpu.usage, 9);
   assert.equal(current.disks[0].mount, '/');
+});
+
+test('Linux Agent collector remains compatible with Python 3.6 and publishes resource detail', () => {
+  const installer = fs.readFileSync(path.join(__dirname, '..', 'agent-installer.js'), 'utf8');
+  assert.doesNotMatch(installer, /capture_output=True|\btext=True/);
+  assert.match(installer, /'networks': networks/);
+  assert.match(installer, /'cpuUser': cpu_user/);
+  assert.match(installer, /'readBytesPerSec': disk_rates\[2\]/);
+  assert.match(installer, /'swapTotalBytes': swap_total/);
+});
+
+test('Agent WSS clears the connection timeout after a successful handshake', () => {
+  const runtime = fs.readFileSync(path.join(__dirname, '..', 'agent-runtime.py'), 'utf8');
+  assert.match(runtime, /self\.sock\.settimeout\(None\)/);
 });

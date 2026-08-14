@@ -54,6 +54,9 @@ class WebSocket:
             raise RuntimeError('Agent WebSocket authentication failed')
         expected = base64.b64encode(hashlib.sha1((key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode()).digest())
         if expected.lower() not in response.lower(): raise RuntimeError('WebSocket handshake validation failed')
+        # The connect timeout must not become an idle read timeout for the
+        # persistent control channel. Server ping/pong owns liveness checks.
+        self.sock.settimeout(None)
         self.lock = threading.Lock()
 
     def send(self, message, opcode=1):

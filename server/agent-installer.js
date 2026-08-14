@@ -68,7 +68,7 @@ printf 'SERVER=%q\nAGENT_ID=%q\nAGENT_TOKEN=%q\nAGENT_CA=%q\n' "$SERVER" "$AGENT
 chmod 600 "$INSTALL_DIR/agent.env"
 cat > "$INSTALL_DIR/agent.py" <<'PY'
 #!/usr/bin/env python3
-import json, os, platform, shutil, socket, ssl, subprocess, time, urllib.request
+import json, os, platform, re, shutil, socket, ssl, subprocess, time, urllib.request
 
 def env_file(path):
     result = {}
@@ -84,31 +84,51 @@ def metrics():
             key, value = line.split(':', 1); memory[key] = int(value.strip().split()[0]) * 1024
     except Exception: pass
     total = memory.get('MemTotal', 0); available = memory.get('MemAvailable', 0)
+    swap_total = memory.get('SwapTotal', 0); swap_free = memory.get('SwapFree', 0)
     disk = shutil.disk_usage('/')
     load = os.getloadavg() if hasattr(os, 'getloadavg') else (None, None, None)
     def cpu_counters():
         values = [int(value) for value in open('/proc/stat', encoding='utf-8').readline().split()[1:]]
-        return sum(values), values[3] + (values[4] if len(values) > 4 else 0)
+        return values
     def network_counters():
-        rx = tx = 0
+        counters = {}
         for line in open('/proc/net/dev', encoding='utf-8').read().splitlines()[2:]:
             name, values = line.split(':', 1); fields = values.split()
-            if name.strip() != 'lo': rx += int(fields[0]); tx += int(fields[8])
-        return rx, tx
+            name = name.strip()
+            if name != 'lo': counters[name] = tuple(int(fields[index]) for index in (0, 1, 2, 3, 8, 9, 10, 11))
+        return counters
+    def disk_counters():
+        reads = writes = read_sectors = write_sectors = 0
+        for line in open('/proc/diskstats', encoding='utf-8'):
+            fields = line.split()
+            if len(fields) < 14 or not re.match(r'^(sd[a-z]+|vd[a-z]+|xvd[a-z]+|nvme\\d+n\\d+)$', fields[2]): continue
+            reads += int(fields[3]); read_sectors += int(fields[5]); writes += int(fields[7]); write_sectors += int(fields[9])
+        return reads, writes, read_sectors * 512, write_sectors * 512
     try:
-        cpu_before = cpu_counters(); net_before = network_counters(); started = time.monotonic(); time.sleep(0.2)
-        cpu_after = cpu_counters(); net_after = network_counters(); elapsed = max(time.monotonic() - started, 0.001)
-        total_delta = cpu_after[0] - cpu_before[0]; idle_delta = cpu_after[1] - cpu_before[1]
+        cpu_before = cpu_counters(); net_before = network_counters(); disk_before = disk_counters(); started = time.monotonic(); time.sleep(0.2)
+        cpu_after = cpu_counters(); net_after = network_counters(); disk_after = disk_counters(); elapsed = max(time.monotonic() - started, 0.001)
+        cpu_delta = [after - before for before, after in zip(cpu_before, cpu_after)]
+        total_delta = sum(cpu_delta); idle_delta = cpu_delta[3] + (cpu_delta[4] if len(cpu_delta) > 4 else 0)
         cpu_percent = round((total_delta - idle_delta) * 100 / total_delta, 2) if total_delta > 0 else None
-        network_rx_rate = round((net_after[0] - net_before[0]) / elapsed, 2)
-        network_tx_rate = round((net_after[1] - net_before[1]) / elapsed, 2)
+        cpu_user = round((cpu_delta[0] + (cpu_delta[1] if len(cpu_delta) > 1 else 0)) * 100 / total_delta, 2) if total_delta > 0 else None
+        cpu_system = round((cpu_delta[2] + (cpu_delta[5] if len(cpu_delta) > 5 else 0) + (cpu_delta[6] if len(cpu_delta) > 6 else 0)) * 100 / total_delta, 2) if total_delta > 0 else None
+        cpu_idle = round(idle_delta * 100 / total_delta, 2) if total_delta > 0 else None
+        cpu_iowait = round(cpu_delta[4] * 100 / total_delta, 2) if total_delta > 0 and len(cpu_delta) > 4 else None
+        networks = []
+        for name, after in net_after.items():
+            before = net_before.get(name, after)
+            networks.append({'interface': name, 'rxBytes': after[0], 'txBytes': after[4], 'rxBytesPerSec': round((after[0] - before[0]) / elapsed, 2), 'txBytesPerSec': round((after[4] - before[4]) / elapsed, 2), 'packetsRx': after[1], 'packetsTx': after[5], 'errors': after[2] + after[6], 'drops': after[3] + after[7]})
+        network_rx_rate = sum(item['rxBytesPerSec'] for item in networks)
+        network_tx_rate = sum(item['txBytesPerSec'] for item in networks)
+        disk_rates = tuple(round((after - before) / elapsed, 2) for before, after in zip(disk_before, disk_after))
     except Exception:
-        cpu_percent = network_rx_rate = network_tx_rate = None
+        cpu_percent = cpu_user = cpu_system = cpu_idle = cpu_iowait = network_rx_rate = network_tx_rate = None
+        networks = []; disk_rates = (None, None, None, None)
     try: process_count = sum(1 for name in os.listdir('/proc') if name.isdigit())
     except Exception: process_count = None
     process_top = []
     try:
-        output = subprocess.run(['ps', '-eo', 'pid=,user=,comm=,%cpu=,%mem=,rss=', '--sort=-%cpu'], check=True, capture_output=True, text=True, timeout=5).stdout
+        output = subprocess.run(['ps', '-eo', 'pid=,user=,comm=,%cpu=,%mem=,rss=', '--sort=-%cpu'], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=5).stdout
         for line in output.splitlines()[:50]:
             fields = line.split(None, 5)
             if len(fields) != 6: continue
@@ -116,16 +136,21 @@ def metrics():
     except Exception: pass
     return {
         'cpuPercent': cpu_percent,
+        'cpuUser': cpu_user, 'cpuSystem': cpu_system, 'cpuIdle': cpu_idle, 'cpuIowait': cpu_iowait,
         'memoryTotalBytes': total or None,
         'memoryUsedBytes': (total - available) if total else None,
         'memoryPercent': round((total - available) * 100 / total, 2) if total else None,
+        'memoryAvailableBytes': available or None,
+        'swapTotalBytes': swap_total or None,
+        'swapUsedBytes': (swap_total - swap_free) if swap_total else None,
         'diskTotalBytes': disk.total,
         'diskUsedBytes': disk.used,
         'diskPercent': round(disk.used * 100 / disk.total, 2) if disk.total else None,
-        'disks': [{'mountPoint': '/', 'filesystem': 'root', 'usedBytes': disk.used, 'totalBytes': disk.total, 'freeBytes': disk.free, 'usagePercent': round(disk.used * 100 / disk.total, 2) if disk.total else None}],
+        'disks': [{'mountPoint': '/', 'filesystem': 'root', 'usedBytes': disk.used, 'totalBytes': disk.total, 'freeBytes': disk.free, 'usagePercent': round(disk.used * 100 / disk.total, 2) if disk.total else None, 'readOps': disk_rates[0], 'writeOps': disk_rates[1], 'readBytesPerSec': disk_rates[2], 'writeBytesPerSec': disk_rates[3]}],
         'load1': load[0], 'load5': load[1], 'load15': load[2],
         'networkRxBytesPerSec': network_rx_rate,
         'networkTxBytesPerSec': network_tx_rate,
+        'networks': networks,
         'processCount': process_count,
         'processTop': process_top,
         'uptimeSeconds': int(float(open('/proc/uptime').read().split()[0])) if os.path.exists('/proc/uptime') else None,
