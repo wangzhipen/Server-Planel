@@ -59,17 +59,16 @@ func TestEnrollmentCreatesAndDeduplicatesHostByMachineIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	request.RegistrationToken = secondToken
-	second, _, err := repository.RegisterEnrollment(context.Background(), request, "198.51.100.9")
-	if err != nil || second.HostID != first.HostID {
-		t.Fatalf("dedupe=%#v %v", second, err)
+	if _, _, err = repository.RegisterEnrollment(context.Background(), request, "198.51.100.9"); !errors.Is(err, ErrRegistration) {
+		t.Fatalf("existing machine must not be replaced: %v", err)
 	}
 	var count int
 	var observed string
-	if err = database.QueryRow("SELECT COUNT(*), MAX(address) FROM hosts").Scan(&count, &observed); err != nil || count != 1 || observed != "198.51.100.9" {
+	if err = database.QueryRow("SELECT COUNT(*), MAX(address) FROM hosts").Scan(&count, &observed); err != nil || count != 1 || observed != "198.51.100.8" {
 		t.Fatalf("hosts count=%d address=%s err=%v", count, observed, err)
 	}
 	var assetObserved, reported string
-	if err = database.QueryRow("SELECT observed_remote_ip,reported_ips_json FROM agent_assets WHERE machine_id='machine-123'").Scan(&assetObserved, &reported); err != nil || assetObserved != "198.51.100.9" || !strings.Contains(reported, "10.0.0.15") {
+	if err = database.QueryRow("SELECT observed_remote_ip,reported_ips_json FROM agent_assets WHERE machine_id='machine-123'").Scan(&assetObserved, &reported); err != nil || assetObserved != "198.51.100.8" || !strings.Contains(reported, "10.0.0.15") {
 		t.Fatalf("asset observed=%s reported=%s err=%v", assetObserved, reported, err)
 	}
 }

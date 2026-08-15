@@ -99,8 +99,9 @@ func (r *Repository) RegisterEnrollment(ctx context.Context, request protocol.Re
 		}
 		var identity protocol.Identity
 		if raw.Valid && json.Unmarshal([]byte(raw.String), &identity) == nil && identity.MachineID == request.Identity.MachineID {
-			agentID, hostID = id, hid
-			break
+			// A new enrollment capability may add a machine but may never replace
+			// control of an existing Agent Host based on self-reported identity.
+			return protocol.RegisterResponse{}, hosts.Host{}, ErrRegistration
 		}
 	}
 	rows.Close()

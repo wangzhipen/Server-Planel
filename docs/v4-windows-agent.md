@@ -1,6 +1,6 @@
 # V4 Windows Agent
 
-`deploy/agent/install-windows.ps1` is the supported development installer baseline. It requires an elevated PowerShell session solely because Windows Service installation requires administrator rights. It does not alter ExecutionPolicy, Defender, or SmartScreen; it uses HTTPS and verifies the downloaded executable SHA-256 before registration.
+`deploy/agent/install-windows.ps1` is the supported development installer baseline. It requires an elevated PowerShell session solely because Windows Service installation requires administrator rights. It does not alter ExecutionPolicy, Defender, or SmartScreen; it uses HTTPS and verifies the downloaded executable SHA-256 before registration. The one-time enrollment token is entered with `Read-Host -AsSecureString`, not passed on the command line.
 
 The installer provisions `ServerPanelV4Agent` as LocalSystem, stores configuration under `C:\ProgramData\ServerPanel\Agent`, applies SYSTEM/Administrators ACLs, and will refuse to overwrite an existing Agent or Service. A future upgrade/uninstall procedure must be explicit and operator-confirmed.
 
