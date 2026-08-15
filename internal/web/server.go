@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"html/template"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -59,6 +60,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/login", s.login)
 	s.mux.HandleFunc("/logout", s.logout)
 	s.mux.HandleFunc("/api/v4/hosts/", s.monitorAPIPhase21)
+	s.mux.HandleFunc("/api/v4/agent/enrollment-token", s.agentEnrollmentToken)
 	s.mux.HandleFunc("/agent/v4/register", s.agentRegister)
 	s.mux.HandleFunc("/agent/v4/heartbeat", s.agentHeartbeat)
 	s.mux.HandleFunc("/agent/v4/metrics", s.agentMetrics)
@@ -182,6 +184,36 @@ func (s *Server) agentRegistrationToken(writer http.ResponseWriter, request *htt
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "agentId": id, "hostId": host.ID, "registrationToken": token, "expiresInSeconds": 900})
 }
+
+// agentEnrollmentToken issues a one-time capability without requiring a pre-created Host.
+func (s *Server) agentEnrollmentToken(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost || s.services.Agents == nil {
+		writer.WriteHeader(http.StatusNotFound)
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	if user.Role != "admin" {
+		writeAPIError(writer, http.StatusForbidden, "admin access required")
+		return
+	}
+	token, enrollment, err := s.services.Agents.IssueEnrollment(request.Context(), user.ID, 15*time.Minute)
+	if err != nil {
+		writeAPIError(writer, http.StatusInternalServerError, "could not issue enrollment token")
+		return
+	}
+	writer.Header().Set("Cache-Control", "no-store")
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "registrationToken": token, "expiresAt": enrollment.ExpiresAt})
+}
 func decodeAgentRequest(writer http.ResponseWriter, request *http.Request, destination any) bool {
 	request.Body = http.MaxBytesReader(writer, request.Body, 1<<20)
 	if request.Header.Get("Content-Type") != "" && !strings.Contains(request.Header.Get("Content-Type"), "application/json") {
@@ -201,6 +233,20 @@ func validEnvelope(value protocol.Envelope) bool {
 	_, err := time.Parse(time.RFC3339Nano, value.Timestamp)
 	return err == nil
 }
+func validEnrollmentEnvelope(value protocol.Envelope) bool {
+	if value.ProtocolVersion != protocol.Version || value.AgentID == "" || value.AgentVersion == "" || value.HostID != "" || value.Timestamp == "" {
+		return false
+	}
+	_, err := time.Parse(time.RFC3339Nano, value.Timestamp)
+	return err == nil
+}
+func observedRemoteAddress(request *http.Request) string {
+	host, _, err := net.SplitHostPort(request.RemoteAddr)
+	if err == nil {
+		return host
+	}
+	return strings.TrimSpace(request.RemoteAddr)
+}
 func agentCredential(request *http.Request) string {
 	value := request.Header.Get("Authorization")
 	if !strings.HasPrefix(value, "Agent ") {
@@ -214,8 +260,19 @@ func (s *Server) agentRegister(writer http.ResponseWriter, request *http.Request
 		return
 	}
 	var payload protocol.RegisterRequest
-	if !decodeAgentRequest(writer, request, &payload) || !validEnvelope(payload.Envelope) {
+	if !decodeAgentRequest(writer, request, &payload) || (!validEnvelope(payload.Envelope) && !validEnrollmentEnvelope(payload.Envelope)) {
 		writeAPIError(writer, http.StatusBadRequest, "invalid registration envelope")
+		return
+	}
+	if payload.HostID == "" {
+		result, host, err := s.services.Agents.RegisterEnrollment(request.Context(), payload, observedRemoteAddress(request))
+		if err != nil {
+			writeAPIError(writer, http.StatusUnauthorized, "agent enrollment rejected")
+			return
+		}
+		writer.Header().Set("Cache-Control", "no-store")
+		writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "agentId": result.AgentID, "hostId": result.HostID, "credential": result.Credential, "host": map[string]any{"name": host.Name, "address": host.Address, "connectionMode": "agent"}})
 		return
 	}
 	host, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: "agent", Role: "admin"}, payload.HostID)

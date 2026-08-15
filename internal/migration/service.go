@@ -69,6 +69,28 @@ CREATE INDEX IF NOT EXISTS monitoring_samples_host_captured_at ON monitoring_sam
 	}
 	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS agents (agent_id TEXT PRIMARY KEY, host_id TEXT NOT NULL UNIQUE, credential_hash TEXT, registration_hash TEXT, registration_expires_at TEXT, registration_used_at TEXT, version TEXT NOT NULL DEFAULT '', last_heartbeat_at TEXT, status TEXT NOT NULL DEFAULT 'waiting_registration', identity_json TEXT, latest_sample_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, FOREIGN KEY (host_id) REFERENCES hosts(id));
 CREATE INDEX IF NOT EXISTS agents_last_heartbeat ON agents(last_heartbeat_at);`)
+	if err != nil {
+		return err
+	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS agent_enrollments (
+token_hash TEXT PRIMARY KEY,
+expires_at TEXT NOT NULL,
+used_at TEXT,
+created_by TEXT NOT NULL,
+created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS agent_enrollments_expiry ON agent_enrollments(expires_at);`)
+	if err != nil {
+		return err
+	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS agent_assets (
+agent_id TEXT PRIMARY KEY,
+machine_id TEXT NOT NULL UNIQUE,
+reported_ips_json TEXT NOT NULL DEFAULT '[]',
+observed_remote_ip TEXT NOT NULL DEFAULT '',
+updated_at TEXT NOT NULL,
+FOREIGN KEY (agent_id) REFERENCES agents(agent_id)
+);`)
 	return err
 }
 func (s *Service) MigrateV3(ctx context.Context, sourcePath string) (Result, error) {

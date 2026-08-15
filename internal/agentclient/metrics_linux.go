@@ -39,7 +39,44 @@ func Identity() (protocol.Identity, error) {
 	if fields := strings.Fields(kernel); len(fields) > 2 {
 		kernel = fields[2]
 	}
-	return protocol.Identity{Hostname: host, OS: release["NAME"], OSVersion: release["VERSION_ID"], Kernel: kernel, Architecture: runtime.GOARCH}, nil
+	machineID, err := readMachineID()
+	if err != nil {
+		return protocol.Identity{}, err
+	}
+	return protocol.Identity{Hostname: host, MachineID: machineID, OS: release["NAME"], OSVersion: release["VERSION_ID"], Kernel: kernel, Architecture: runtime.GOARCH, IPs: networkAddresses()}, nil
+}
+
+func networkAddresses() []protocol.NetworkAddress {
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	addresses := []protocol.NetworkAddress{}
+	for _, item := range interfaces {
+		if item.Flags&net.FlagLoopback != 0 || item.Flags&net.FlagUp == 0 {
+			continue
+		}
+		values, err := item.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, value := range values {
+			if ip, _, err := net.ParseCIDR(value.String()); err == nil && !ip.IsLoopback() {
+				addresses = append(addresses, protocol.NetworkAddress{Interface: item.Name, Address: ip.String()})
+			}
+		}
+	}
+	return addresses
+}
+
+func readMachineID() (string, error) {
+	for _, path := range []string{"/etc/machine-id", "/var/lib/dbus/machine-id"} {
+		body, err := os.ReadFile(path)
+		if err == nil && strings.TrimSpace(string(body)) != "" {
+			return strings.TrimSpace(string(body)), nil
+		}
+	}
+	return "", errors.New("machine identity is unavailable")
 }
 func (c *LinuxCollector) Collect(now time.Time) (monitoring.Sample, error) {
 	if runtime.GOOS != "linux" {

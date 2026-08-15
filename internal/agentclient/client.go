@@ -4,6 +4,7 @@ package agentclient
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -78,6 +79,13 @@ func Register(ctx context.Context, c Config, token string, identity protocol.Ide
 	if strings.TrimSpace(token) == "" {
 		return Config{}, errors.New("registration token is required")
 	}
+	if c.AgentID == "" {
+		bytes := make([]byte, 18)
+		if _, err := rand.Read(bytes); err != nil {
+			return Config{}, err
+		}
+		c.AgentID = base64.RawURLEncoding.EncodeToString(bytes)
+	}
 	client, err := NewHTTPClient(c)
 	if err != nil {
 		return Config{}, err
@@ -92,9 +100,10 @@ func Register(ctx context.Context, c Config, token string, identity protocol.Ide
 	if err = request(ctx, client, c.PanelURL, "/agent/v4/register", "", payload, &response); err != nil {
 		return Config{}, err
 	}
-	if !response.Success || response.AgentID != c.AgentID || response.HostID != c.HostID || response.Credential == "" {
+	if !response.Success || response.AgentID == "" || response.HostID == "" || response.Credential == "" {
 		return Config{}, errors.New("registration response is invalid")
 	}
+	c.AgentID, c.HostID = response.AgentID, response.HostID
 	c.Credential = response.Credential
 	return c, nil
 }

@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -34,8 +35,134 @@ type Repository struct {
 	now      func() time.Time
 }
 
+// Enrollment is a short-lived, single-use capability for zero-config Agent onboarding.
+// Only its hash is persisted; the plaintext is returned once to the administrator.
+type Enrollment struct{ ExpiresAt time.Time }
+
 func NewRepository(database *sql.DB) *Repository {
 	return &Repository{database: database, now: time.Now}
+}
+
+func (r *Repository) IssueEnrollment(ctx context.Context, createdBy string, ttl time.Duration) (string, Enrollment, error) {
+	if strings.TrimSpace(createdBy) == "" {
+		return "", Enrollment{}, errors.New("enrollment owner is required")
+	}
+	if ttl <= 0 {
+		ttl = 15 * time.Minute
+	}
+	token, err := secret()
+	if err != nil {
+		return "", Enrollment{}, err
+	}
+	now := r.now().UTC()
+	expiry := now.Add(ttl)
+	_, err = r.database.ExecContext(ctx, "INSERT INTO agent_enrollments (token_hash,expires_at,created_by,created_at) VALUES (?,?,?,?)", hash(token), expiry.Format(time.RFC3339Nano), createdBy, now.Format(time.RFC3339Nano))
+	if err != nil {
+		return "", Enrollment{}, err
+	}
+	return token, Enrollment{ExpiresAt: expiry}, nil
+}
+
+// RegisterEnrollment atomically consumes an enrollment token and creates (or reuses)
+// a Host identified by the Agent machine identity. The observed address comes from
+// the Panel request, never from Agent-supplied metadata.
+func (r *Repository) RegisterEnrollment(ctx context.Context, request protocol.RegisterRequest, observedAddress string) (protocol.RegisterResponse, hosts.Host, error) {
+	if !validEnrollmentEnvelope(request.Envelope) || request.RegistrationToken == "" || request.Identity.MachineID == "" {
+		return protocol.RegisterResponse{}, hosts.Host{}, ErrRegistration
+	}
+	tx, err := r.database.BeginTx(ctx, nil)
+	if err != nil {
+		return protocol.RegisterResponse{}, hosts.Host{}, err
+	}
+	defer tx.Rollback()
+	var expiry string
+	var used sql.NullString
+	if err = tx.QueryRowContext(ctx, "SELECT expires_at,used_at FROM agent_enrollments WHERE token_hash=?", hash(request.RegistrationToken)).Scan(&expiry, &used); err != nil {
+		return protocol.RegisterResponse{}, hosts.Host{}, ErrRegistration
+	}
+	expires, parseErr := time.Parse(time.RFC3339Nano, expiry)
+	if parseErr != nil || used.Valid || expires.Before(r.now()) {
+		return protocol.RegisterResponse{}, hosts.Host{}, ErrRegistration
+	}
+	// Reuse an existing Agent/Host when the stable machine identity is seen again.
+	var hostID, agentID string
+	rows, queryErr := tx.QueryContext(ctx, "SELECT agent_id,host_id,identity_json FROM agents")
+	if queryErr != nil {
+		return protocol.RegisterResponse{}, hosts.Host{}, queryErr
+	}
+	for rows.Next() {
+		var id, hid string
+		var raw sql.NullString
+		if err = rows.Scan(&id, &hid, &raw); err != nil {
+			rows.Close()
+			return protocol.RegisterResponse{}, hosts.Host{}, err
+		}
+		var identity protocol.Identity
+		if raw.Valid && json.Unmarshal([]byte(raw.String), &identity) == nil && identity.MachineID == request.Identity.MachineID {
+			agentID, hostID = id, hid
+			break
+		}
+	}
+	rows.Close()
+	now := r.now().UTC()
+	address := strings.TrimSpace(observedAddress)
+	if address == "" {
+		address = "unknown"
+	}
+	if hostID == "" {
+		hostID, err = secret()
+		if err != nil {
+			return protocol.RegisterResponse{}, hosts.Host{}, err
+		}
+		agentID, err = secret()
+		if err != nil {
+			return protocol.RegisterResponse{}, hosts.Host{}, err
+		}
+		name := request.Identity.Hostname
+		if strings.TrimSpace(name) == "" {
+			name = "Agent " + hostID[:8]
+		}
+		osName := request.Identity.OS
+		if osName == "" {
+			osName = "unknown"
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO hosts (id,name,address,ssh_port,rdp_port,os,environment,monitor_type,connection_mode,credential_id,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, hostID, name, address, 22, 3389, osName, "agent", "agent", "agent", nil, 1, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
+		if err != nil {
+			return protocol.RegisterResponse{}, hosts.Host{}, err
+		}
+	}
+	credential, err := secret()
+	if err != nil {
+		return protocol.RegisterResponse{}, hosts.Host{}, err
+	}
+	identity, _ := json.Marshal(request.Identity)
+	if hostID != "" {
+		_, err = tx.ExecContext(ctx, "UPDATE hosts SET address=?,os=?,updated_at=? WHERE id=?", address, request.Identity.OS, now.Format(time.RFC3339Nano), hostID)
+		if err != nil {
+			return protocol.RegisterResponse{}, hosts.Host{}, err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO agents (agent_id,host_id,credential_hash,version,last_heartbeat_at,status,identity_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(host_id) DO UPDATE SET agent_id=excluded.agent_id,credential_hash=excluded.credential_hash,version=excluded.version,last_heartbeat_at=excluded.last_heartbeat_at,status='online',identity_json=excluded.identity_json,updated_at=excluded.updated_at`, agentID, hostID, hash(credential), request.AgentVersion, now.Format(time.RFC3339Nano), "online", identity, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
+		if err != nil {
+			return protocol.RegisterResponse{}, hosts.Host{}, err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO agent_assets (agent_id,machine_id,reported_ips_json,observed_remote_ip,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(machine_id) DO UPDATE SET agent_id=excluded.agent_id,reported_ips_json=excluded.reported_ips_json,observed_remote_ip=excluded.observed_remote_ip,updated_at=excluded.updated_at`, agentID, request.Identity.MachineID, reportedIPs(request.Identity), address, now.Format(time.RFC3339Nano))
+		if err != nil {
+			return protocol.RegisterResponse{}, hosts.Host{}, err
+		}
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE agent_enrollments SET used_at=? WHERE token_hash=?", now.Format(time.RFC3339Nano), hash(request.RegistrationToken))
+	if err != nil {
+		return protocol.RegisterResponse{}, hosts.Host{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return protocol.RegisterResponse{}, hosts.Host{}, err
+	}
+	return protocol.RegisterResponse{AgentID: agentID, HostID: hostID, Credential: credential}, hosts.Host{ID: hostID, Name: request.Identity.Hostname, Address: address, ConnectionMode: "agent", SSHPort: 22, Enabled: true}, nil
+}
+
+func reportedIPs(identity protocol.Identity) string {
+	values, _ := json.Marshal(identity.IPs)
+	return string(values)
 }
 func hash(value string) string {
 	sum := sha256.Sum256([]byte(value))
@@ -147,6 +274,14 @@ func (r *Repository) SaveMetrics(ctx context.Context, request protocol.MetricsRe
 }
 func validEnvelope(value protocol.Envelope) bool {
 	if value.ProtocolVersion != protocol.Version || value.AgentID == "" || value.HostID == "" || value.AgentVersion == "" {
+		return false
+	}
+	_, err := time.Parse(time.RFC3339Nano, value.Timestamp)
+	return err == nil
+}
+
+func validEnrollmentEnvelope(value protocol.Envelope) bool {
+	if value.ProtocolVersion != protocol.Version || value.AgentID == "" || value.HostID != "" || value.AgentVersion == "" || value.Timestamp == "" {
 		return false
 	}
 	_, err := time.Parse(time.RFC3339Nano, value.Timestamp)

@@ -4,8 +4,10 @@ set -eu
 
 BIN_SOURCE=${1:-./server-panel-v4-agent}
 PANEL_URL=${PANEL_URL:?Set PANEL_URL to the HTTPS panel URL}
-HOST_ID=${HOST_ID:?Set HOST_ID to the Panel Agent Host ID}
-AGENT_ID=${AGENT_ID:?Set AGENT_ID to the Panel-issued Agent ID}
+# HOST_ID and AGENT_ID are optional for zero-config enrollment. When omitted the
+# Panel creates/reuses the Host from the Agent machine identity during registration.
+HOST_ID=${HOST_ID:-}
+AGENT_ID=${AGENT_ID:-}
 PANEL_CA_FILE=${PANEL_CA_FILE:-}
 INSTALL_DIR=/etc/server-panel-v4-agent
 BIN_PATH=/usr/local/bin/server-panel-v4-agent
@@ -44,11 +46,11 @@ stty -echo
 IFS= read -r REGISTRATION_TOKEN
 stty echo
 printf '\n' >&2
-if [ -n "$PANEL_CA_FILE" ]; then
-  printf '%s\n' "$REGISTRATION_TOKEN" | "$BIN_PATH" register --panel-url "$PANEL_URL" --host-id "$HOST_ID" --agent-id "$AGENT_ID" --config "$INSTALL_DIR/config.json" --ca-file "$PANEL_CA_FILE" --token-stdin
-else
-  printf '%s\n' "$REGISTRATION_TOKEN" | "$BIN_PATH" register --panel-url "$PANEL_URL" --host-id "$HOST_ID" --agent-id "$AGENT_ID" --config "$INSTALL_DIR/config.json" --token-stdin
-fi
+set -- register --panel-url "$PANEL_URL" --config "$INSTALL_DIR/config.json" --token-stdin
+if [ -n "$HOST_ID" ]; then set -- "$@" --host-id "$HOST_ID"; fi
+if [ -n "$AGENT_ID" ]; then set -- "$@" --agent-id "$AGENT_ID"; fi
+if [ -n "$PANEL_CA_FILE" ]; then set -- "$@" --ca-file "$PANEL_CA_FILE"; fi
+printf '%s\n' "$REGISTRATION_TOKEN" | "$BIN_PATH" "$@"
 unset REGISTRATION_TOKEN
 chown "$SERVICE_USER:$SERVICE_USER" "$INSTALL_DIR/config.json"
 chmod 600 "$INSTALL_DIR/config.json"

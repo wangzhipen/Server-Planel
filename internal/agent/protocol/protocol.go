@@ -6,11 +6,17 @@ import "encoding/json"
 const Version = "v4"
 
 type Identity struct {
-	Hostname     string `json:"hostname"`
-	OS           string `json:"os"`
-	OSVersion    string `json:"osVersion"`
-	Kernel       string `json:"kernel"`
-	Architecture string `json:"architecture"`
+	Hostname     string           `json:"hostname"`
+	MachineID    string           `json:"machineId,omitempty"`
+	OS           string           `json:"os"`
+	OSVersion    string           `json:"osVersion"`
+	Kernel       string           `json:"kernel"`
+	Architecture string           `json:"architecture"`
+	IPs          []NetworkAddress `json:"ips,omitempty"`
+}
+type NetworkAddress struct {
+	Interface string `json:"interface"`
+	Address   string `json:"address"`
 }
 type Envelope struct {
 	ProtocolVersion string `json:"protocolVersion"`

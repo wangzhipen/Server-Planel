@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,14 +20,58 @@ func newTestRepository(t *testing.T) (*Repository, *sql.DB, *time.Time) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err = database.Exec("PRAGMA foreign_keys = ON"); err != nil {
+		t.Fatal(err)
+	}
 	_, err = database.Exec(`CREATE TABLE agents (agent_id TEXT PRIMARY KEY,host_id TEXT NOT NULL UNIQUE,credential_hash TEXT,registration_hash TEXT,registration_expires_at TEXT,registration_used_at TEXT,version TEXT NOT NULL DEFAULT '',last_heartbeat_at TEXT,status TEXT NOT NULL DEFAULT 'waiting_registration',identity_json TEXT,latest_sample_json TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)`)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = database.Exec(`CREATE TABLE hosts (id TEXT PRIMARY KEY,name TEXT NOT NULL,address TEXT NOT NULL,ssh_port INTEGER NOT NULL,rdp_port INTEGER NOT NULL,os TEXT NOT NULL,environment TEXT NOT NULL,monitor_type TEXT NOT NULL,connection_mode TEXT NOT NULL,credential_id TEXT,enabled INTEGER NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
+		CREATE TABLE agent_enrollments (token_hash TEXT PRIMARY KEY,expires_at TEXT NOT NULL,used_at TEXT,created_by TEXT NOT NULL,created_at TEXT NOT NULL);
+		CREATE TABLE agent_assets (agent_id TEXT PRIMARY KEY,machine_id TEXT NOT NULL UNIQUE,reported_ips_json TEXT NOT NULL,observed_remote_ip TEXT NOT NULL,updated_at TEXT NOT NULL,FOREIGN KEY (agent_id) REFERENCES agents(agent_id))`); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 8, 15, 0, 0, 0, 0, time.UTC)
 	repository := NewRepository(database)
 	repository.now = func() time.Time { return now }
 	return repository, database, &now
+}
+
+func TestEnrollmentCreatesAndDeduplicatesHostByMachineIdentity(t *testing.T) {
+	repository, database, _ := newTestRepository(t)
+	defer database.Close()
+	identity := protocol.Identity{Hostname: "windows-lab", MachineID: "machine-123", OS: "Windows 11", IPs: []protocol.NetworkAddress{{Interface: "Ethernet", Address: "10.0.0.15"}}}
+	token, _, err := repository.IssueEnrollment(context.Background(), "admin", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := protocol.RegisterRequest{Envelope: protocol.Envelope{ProtocolVersion: protocol.Version, AgentVersion: "1.0", AgentID: "local-agent", Timestamp: "2026-08-15T00:00:00Z"}, RegistrationToken: token, Identity: identity}
+	first, host, err := repository.RegisterEnrollment(context.Background(), request, "198.51.100.8")
+	if err != nil || first.HostID == "" || host.Address != "198.51.100.8" {
+		t.Fatalf("first enrollment=%#v %#v %v", first, host, err)
+	}
+	if _, _, err = repository.RegisterEnrollment(context.Background(), request, "198.51.100.9"); !errors.Is(err, ErrRegistration) {
+		t.Fatalf("replayed enrollment=%v", err)
+	}
+	secondToken, _, err := repository.IssueEnrollment(context.Background(), "admin", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.RegistrationToken = secondToken
+	second, _, err := repository.RegisterEnrollment(context.Background(), request, "198.51.100.9")
+	if err != nil || second.HostID != first.HostID {
+		t.Fatalf("dedupe=%#v %v", second, err)
+	}
+	var count int
+	var observed string
+	if err = database.QueryRow("SELECT COUNT(*), MAX(address) FROM hosts").Scan(&count, &observed); err != nil || count != 1 || observed != "198.51.100.9" {
+		t.Fatalf("hosts count=%d address=%s err=%v", count, observed, err)
+	}
+	var assetObserved, reported string
+	if err = database.QueryRow("SELECT observed_remote_ip,reported_ips_json FROM agent_assets WHERE machine_id='machine-123'").Scan(&assetObserved, &reported); err != nil || assetObserved != "198.51.100.9" || !strings.Contains(reported, "10.0.0.15") {
+		t.Fatalf("asset observed=%s reported=%s err=%v", assetObserved, reported, err)
+	}
 }
 func agentHost() hosts.Host {
 	return hosts.Host{ID: "agent-host", ConnectionMode: "agent", Enabled: true}

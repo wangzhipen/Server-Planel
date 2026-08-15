@@ -18,3 +18,8 @@ V4 is developed in `rewrite/v4-go` and is not a production replacement until eve
 | AI/RDP/VNC | available | planned Phase 5 | missing |
 
 No production cutover is permitted while this table has core `partial` or `missing` rows.
+# Phase 3B/3C status (2026-08-15)
+
+- Zero-config Agent enrollment: implemented for Linux/Windows protocol registration, automatic Host creation, machine identity deduplication, and server-observed address updates.
+- Windows collection and service installer: core source and cross-build implemented; disk I/O and network counter parity plus real Windows hardware acceptance remain pending.
+- Agent PowerShell/files/transfers and browser RDP: not implemented. They remain blocked on the authenticated bidirectional Agent session/tunnel and must not use public WinRM/RDP fallbacks.
