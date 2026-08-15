@@ -5,6 +5,16 @@ import "encoding/json"
 
 const Version = "v4"
 
+const (
+	TransferOpen     = "transfer_open"
+	TransferChunk    = "transfer_chunk"
+	TransferAck      = "transfer_ack"
+	TransferCancel   = "transfer_cancel"
+	TransferResume   = "transfer_resume"
+	TransferComplete = "transfer_complete"
+	TransferError    = "transfer_error"
+)
+
 type Identity struct {
 	Hostname      string           `json:"hostname"`
 	MachineID     string           `json:"machineId,omitempty"`
@@ -30,16 +40,24 @@ type RemoteDesktop struct {
 // FileRequest is a capability-scoped file operation carried only inside an
 // authenticated purpose=file or purpose=transfer tunnel session.
 type FileRequest struct {
-	Action string `json:"action"`
-	Path   string `json:"path,omitempty"`
-	Target string `json:"target,omitempty"`
+	Action   string          `json:"action"`
+	Path     string          `json:"path,omitempty"`
+	Target   string          `json:"target,omitempty"`
+	Offset   int64           `json:"offset,omitempty"`
+	Length   int64           `json:"length,omitempty"`
+	Size     int64           `json:"size,omitempty"`
+	Checksum string          `json:"checksum,omitempty"`
+	Sequence uint64          `json:"sequence,omitempty"`
+	Final    bool            `json:"final,omitempty"`
+	Data     json.RawMessage `json:"data,omitempty"`
 }
 
 type FileEntry struct {
-	Name      string `json:"name,omitempty"`
-	Path      string `json:"path,omitempty"`
-	Directory bool   `json:"directory"`
-	Size      int64  `json:"size"`
+	Name       string `json:"name,omitempty"`
+	Path       string `json:"path,omitempty"`
+	Directory  bool   `json:"directory"`
+	Size       int64  `json:"size"`
+	ModifiedAt string `json:"modifiedAt,omitempty"`
 }
 type Envelope struct {
 	ProtocolVersion string `json:"protocolVersion"`

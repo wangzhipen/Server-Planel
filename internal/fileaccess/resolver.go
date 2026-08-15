@@ -25,6 +25,26 @@ func (p Policy) Resolve(value string) (string, error) {
 		if !filepath.IsAbs(candidate) {
 			candidate = filepath.Join(root, candidate)
 		}
+		// Resolve existing symlinks before the containment check. For a new
+		// upload target, resolve its nearest existing parent so a symlinked
+		// directory cannot redirect writes outside the configured root.
+		original := candidate
+		checked := candidate
+		for {
+			resolved, resolveErr := filepath.EvalSymlinks(checked)
+			if resolveErr == nil {
+				relative, relativeErr := filepath.Rel(checked, original)
+				if relativeErr == nil {
+					candidate = filepath.Clean(filepath.Join(resolved, relative))
+				}
+				break
+			}
+			parent := filepath.Dir(checked)
+			if parent == checked {
+				break
+			}
+			checked = parent
+		}
 		rel, err := filepath.Rel(root, candidate)
 		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && filepath.VolumeName(root) == filepath.VolumeName(candidate) {
 			return candidate, nil

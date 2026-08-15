@@ -21,6 +21,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"github.com/dapenginfo/server-panel-v4/internal/terminal"
+	"github.com/dapenginfo/server-panel-v4/internal/transfer"
 	"github.com/dapenginfo/server-panel-v4/internal/web"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -67,9 +68,11 @@ func main() {
 	agents := agent.NewRepository(migrations.Database())
 	agentSessions := agentsession.New(hostResolver, agents)
 	agentTunnel := agenttunnel.New(agents, agentSessions)
+	transferService := transfer.NewWithStore(nil, transfer.NewRepository(migrations.Database()))
+	transferCoordinator := transfer.NewCoordinator(transferService, agentSessions, agentTunnel)
 	monitorService := monitoring.NewService(&monitoring.RoutingCollector{Hosts: hostResolver, Direct: monitorCollector, Agent: &monitoring.AgentCollector{Hosts: hostResolver, Agents: agents}}, monitoring.NewSQLiteHistoryRepository(migrations.Database()))
 	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter()}
-	services := web.Services{Auth: authService, Credentials: credentialResolver, Hosts: hostResolver, StaticDir: staticDir, SecureCookies: secureCookies(), Monitor: monitorService, Terminal: terminalHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions}
+	services := web.Services{Auth: authService, Credentials: credentialResolver, Hosts: hostResolver, StaticDir: staticDir, SecureCookies: secureCookies(), Monitor: monitorService, Terminal: terminalHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	server := &http.Server{Addr: address, Handler: web.NewServer(services), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
 	certificate, privateKey, err := tlsFiles()

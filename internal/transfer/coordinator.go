@@ -1,0 +1,93 @@
+package transfer
+
+import (
+	"context"
+	"errors"
+	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
+	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"sync"
+)
+
+type sessionOpener interface {
+	Open(context.Context, hosts.User, string, agentsession.Purpose) (agentsession.Session, error)
+	Close(string)
+}
+type channelOpener interface {
+	Open(agentsession.Session) (*agenttunnel.Channel, error)
+	Close(string)
+}
+type Coordinator struct {
+	service  *Service
+	sessions sessionOpener
+	tunnel   channelOpener
+	mu       sync.Mutex
+	cancels  map[string]context.CancelFunc
+}
+
+func NewCoordinator(service *Service, sessions sessionOpener, tunnel channelOpener) *Coordinator {
+	return &Coordinator{service: service, sessions: sessions, tunnel: tunnel, cancels: map[string]context.CancelFunc{}}
+}
+func (c *Coordinator) Cancel(id string) {
+	c.mu.Lock()
+	if stop := c.cancels[id]; stop != nil {
+		stop()
+	}
+	c.mu.Unlock()
+}
+func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) error {
+	t, err := c.service.Get(parent, id)
+	if err != nil {
+		return err
+	}
+	if t.UserID != user.ID {
+		return errors.New("transfer access denied")
+	}
+	ctx, stop := context.WithCancel(parent)
+	c.mu.Lock()
+	c.cancels[id] = stop
+	c.mu.Unlock()
+	defer func() { stop(); c.mu.Lock(); delete(c.cancels, id); c.mu.Unlock() }()
+	sourceSession, err := c.sessions.Open(ctx, user, t.SourceHostID, agentsession.Transfer)
+	if err != nil {
+		_ = c.mark(ctx, t, Interrupted)
+		return err
+	}
+	defer c.sessions.Close(sourceSession.ID)
+	destinationSession, err := c.sessions.Open(ctx, user, t.DestinationHostID, agentsession.Transfer)
+	if err != nil {
+		_ = c.mark(ctx, t, Interrupted)
+		return err
+	}
+	defer c.sessions.Close(destinationSession.ID)
+	source, err := c.tunnel.Open(sourceSession)
+	if err != nil {
+		_ = c.mark(ctx, t, Interrupted)
+		return err
+	}
+	defer c.tunnel.Close(sourceSession.ID)
+	destination, err := c.tunnel.Open(destinationSession)
+	if err != nil {
+		_ = c.mark(ctx, t, Interrupted)
+		return err
+	}
+	defer c.tunnel.Close(destinationSession.ID)
+	_, _ = c.service.Update(id, Running, t.Transferred, "")
+	if err = agenttunnel.RelayFileResume(ctx, source, destination, t.SourcePath, t.DestinationPath, t.Size, t.Checksum, t.Transferred, ctx.Done()); err != nil {
+		status := Interrupted
+		if ctx.Err() != nil {
+			status = Cancelled
+		}
+		_ = c.mark(ctx, t, status)
+		return err
+	}
+	if t.Size > 0 {
+		t.Transferred = t.Size
+	}
+	_, err = c.service.Finalize(id, t.Checksum)
+	return err
+}
+func (c *Coordinator) mark(ctx context.Context, t Task, status Status) error {
+	_, err := c.service.Update(t.ID, status, t.Transferred, "")
+	return err
+}

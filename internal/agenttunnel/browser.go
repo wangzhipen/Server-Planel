@@ -87,10 +87,7 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 			return
 		}
 		_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
-		var message struct {
-			Type string `json:"type"`
-			Data string `json:"data"`
-		}
+		var message struct { Type string `json:"type"`; Data string `json:"data"`; Request json.RawMessage `json:"request"` }
 		if json.Unmarshal(body, &message) != nil {
 			continue
 		}
@@ -99,6 +96,9 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 			if err := channel.Send(protocol.TunnelFrame{Type: "input", SessionID: session.ID, Payload: MarshalPayload(message.Data)}); err != nil {
 				return
 			}
+		case "file":
+			if (session.Purpose != agentsession.File && session.Purpose != agentsession.Transfer) || len(message.Request) == 0 { return }
+			if err := channel.Send(protocol.TunnelFrame{Type:"data", SessionID:session.ID, Payload:message.Request}); err != nil { return }
 		case "ping":
 			if write(map[string]string{"type": "pong"}) != nil {
 				return

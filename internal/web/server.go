@@ -21,21 +21,24 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	"github.com/dapenginfo/server-panel-v4/internal/transfer"
 )
 
 const sessionCookie = "panel_v4_session"
 
 type Services struct {
-	Auth          *auth.Service
-	Credentials   *credentials.Resolver
-	Hosts         *hosts.AccessResolver
-	StaticDir     string
-	SecureCookies bool
-	Monitor       monitoringCollector
-	Terminal      http.Handler
-	Agents        *agent.Repository
-	AgentTunnel   *agenttunnel.Manager
-	AgentSessions *agentsession.Manager
+	Auth                *auth.Service
+	Credentials         *credentials.Resolver
+	Hosts               *hosts.AccessResolver
+	StaticDir           string
+	SecureCookies       bool
+	Monitor             monitoringCollector
+	Terminal            http.Handler
+	Agents              *agent.Repository
+	AgentTunnel         *agenttunnel.Manager
+	AgentSessions       *agentsession.Manager
+	Transfers           *transfer.Service
+	TransferCoordinator *transfer.Coordinator
 }
 
 type monitoringCollector interface {
@@ -64,6 +67,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/login", s.login)
 	s.mux.HandleFunc("/logout", s.logout)
 	s.mux.HandleFunc("/api/v4/hosts/", s.monitorAPIPhase21)
+	s.mux.HandleFunc("/api/v4/transfers", s.transferAPI)
+	s.mux.HandleFunc("/api/v4/transfers/", s.transferAPI)
+	// Keep the established V3 UI contract while the V4 API is adopted.
+	s.mux.HandleFunc("/api/transfers", s.transferAPI)
+	s.mux.HandleFunc("/api/transfers/", s.transferAPI)
 	s.mux.HandleFunc("/api/v4/agent/enrollment-token", s.agentEnrollmentToken)
 	s.mux.HandleFunc("/agent/v4/register", s.agentRegister)
 	s.mux.HandleFunc("/agent/v4/heartbeat", s.agentHeartbeat)
@@ -89,6 +97,176 @@ func (s *Server) health(writer http.ResponseWriter, request *http.Request) {
 	}
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(writer).Encode(map[string]any{"status": "ok", "version": "v4", "time": time.Now().UTC().Format(time.RFC3339Nano)})
+}
+
+func (s *Server) transferAPI(writer http.ResponseWriter, request *http.Request) {
+	if s.services.Transfers == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "transfer unavailable")
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	if request.Method == http.MethodPost && (strings.HasSuffix(request.URL.Path, "/start") || strings.HasSuffix(request.URL.Path, "/resume") || strings.HasSuffix(request.URL.Path, "/cancel")) {
+		parts := strings.Split(strings.Trim(request.URL.Path, "/"), "/")
+		if len(parts) < 4 {
+			writeAPIError(writer, http.StatusBadRequest, "transfer id required")
+			return
+		}
+		id, action := transferPathID(request.URL.Path), parts[len(parts)-1]
+		if id == "" {
+			writeAPIError(writer, http.StatusBadRequest, "transfer id required")
+			return
+		}
+		task, readErr := s.services.Transfers.Get(request.Context(), id)
+		if readErr != nil || task.UserID != user.ID {
+			writeAPIError(writer, http.StatusNotFound, "transfer not found")
+			return
+		}
+		if action == "cancel" {
+			if s.services.TransferCoordinator != nil {
+				s.services.TransferCoordinator.Cancel(id)
+			}
+			updated, updateErr := s.services.Transfers.Update(id, transfer.Cancelled, task.Transferred, "")
+			if updateErr != nil {
+				writeAPIError(writer, http.StatusConflict, "transfer cannot be cancelled")
+				return
+			}
+			_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "task": updated})
+			return
+		}
+		if s.services.TransferCoordinator == nil {
+			writeAPIError(writer, http.StatusServiceUnavailable, "transfer coordinator unavailable")
+			return
+		}
+		go s.services.TransferCoordinator.Run(context.Background(), hosts.User{ID: user.ID, Role: user.Role}, id)
+		updated, _ := s.services.Transfers.Update(id, transfer.Running, task.Transferred, "")
+		_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "task": updated})
+		return
+	}
+	if request.Method == http.MethodPatch && strings.HasSuffix(request.URL.Path, "/progress") {
+		id := transferPathID(request.URL.Path)
+		task, readErr := s.services.Transfers.Get(request.Context(), id)
+		if readErr != nil || task.UserID != user.ID {
+			writeAPIError(writer, http.StatusNotFound, "transfer not found")
+			return
+		}
+		var payload struct {
+			Transferred int64  `json:"transferredBytes"`
+			Checksum    string `json:"checksum"`
+		}
+		if !decodeAgentRequest(writer, request, &payload) {
+			return
+		}
+		updated, updateErr := s.services.Transfers.Progress(id, payload.Transferred)
+		if updateErr != nil {
+			writeAPIError(writer, http.StatusConflict, updateErr.Error())
+			return
+		}
+		_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "task": updated})
+		return
+	}
+	if request.Method == http.MethodPost && strings.HasSuffix(request.URL.Path, "/complete") {
+		id := transferPathID(request.URL.Path)
+		task, readErr := s.services.Transfers.Get(request.Context(), id)
+		if readErr != nil || task.UserID != user.ID {
+			writeAPIError(writer, http.StatusNotFound, "transfer not found")
+			return
+		}
+		var payload struct {
+			Status      string `json:"status"`
+			Transferred int64  `json:"transferredBytes"`
+			Checksum    string `json:"checksum"`
+		}
+		if !decodeAgentRequest(writer, request, &payload) {
+			return
+		}
+		if payload.Transferred >= 0 && payload.Transferred != task.Transferred {
+			_, _ = s.services.Transfers.Progress(id, payload.Transferred)
+		}
+		var updated transfer.Task
+		var updateErr error
+		if strings.EqualFold(payload.Status, string(transfer.Success)) {
+			updated, updateErr = s.services.Transfers.Finalize(id, payload.Checksum)
+		} else if strings.EqualFold(payload.Status, string(transfer.Cancelled)) {
+			updated, updateErr = s.services.Transfers.Cancel(id)
+		} else {
+			updated, updateErr = s.services.Transfers.Fail(id)
+		}
+		if updateErr != nil {
+			writeAPIError(writer, http.StatusConflict, updateErr.Error())
+			return
+		}
+		_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "task": updated})
+		return
+	}
+	if request.Method == http.MethodPost {
+		var task transfer.Task
+		if !decodeAgentRequest(writer, request, &task) {
+			return
+		}
+		task.UserID = user.ID
+		if task.SourceHostID != "" {
+			if _, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, task.SourceHostID); err != nil {
+				writeAPIError(writer, http.StatusForbidden, "source host access denied")
+				return
+			}
+		}
+		if task.DestinationHostID != "" {
+			if _, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, task.DestinationHostID); err != nil {
+				writeAPIError(writer, http.StatusForbidden, "destination host access denied")
+				return
+			}
+		}
+		created, err := s.services.Transfers.Create(request.Context(), task)
+		if err != nil {
+			writeAPIError(writer, http.StatusForbidden, "host access denied")
+			return
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "task": created})
+		return
+	}
+	if request.Method == http.MethodGet {
+		id := transferPathID(request.URL.Path)
+		if id == "" {
+			items, listErr := s.services.Transfers.List(request.Context(), user.ID, transfer.Status(request.URL.Query().Get("status")))
+			if listErr != nil {
+				writeAPIError(writer, http.StatusInternalServerError, "transfer list failed")
+				return
+			}
+			writer.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "tasks": items})
+			return
+		}
+		task, err := s.services.Transfers.Get(request.Context(), id)
+		if err != nil || task.UserID != user.ID {
+			writeAPIError(writer, http.StatusNotFound, "transfer not found")
+			return
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "task": task})
+		return
+	}
+	writer.WriteHeader(http.StatusMethodNotAllowed)
+}
+
+func transferPathID(path string) string {
+	trimmed := strings.Trim(path, "/")
+	parts := strings.Split(trimmed, "/")
+	for i, part := range parts {
+		if part == "transfers" && i+1 < len(parts) {
+			return parts[i+1]
+		}
+	}
+	return ""
 }
 
 type monitoringHistorian interface {

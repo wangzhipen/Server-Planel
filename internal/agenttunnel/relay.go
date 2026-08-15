@@ -1,0 +1,135 @@
+package agenttunnel
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"strings"
+)
+
+var ErrRelayInterrupted = errors.New("agent transfer relay interrupted")
+
+// Relay forwards only session-bound frames through a bounded receive loop.
+// It never buffers a complete file in Panel memory and returns the first
+// source/destination failure so callers cannot mark a partial copy successful.
+func Relay(ctx context.Context, source, destination *Channel, cancel <-chan struct{}) error {
+	if source == nil || destination == nil {
+		return ErrRelayInterrupted
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-cancel:
+			return ErrRelayInterrupted
+		default:
+		}
+		frame, err := source.Receive(ctx)
+		if err != nil {
+			return err
+		}
+		if frame.Type == "error" || frame.Type == "closed" {
+			return ErrRelayInterrupted
+		}
+		if err := destination.Send(protocol.TunnelFrame{Type: frame.Type, SessionID: destination.value.session.ID, Purpose: frame.Purpose, Sequence: frame.Sequence, Payload: frame.Payload, Error: frame.Error}); err != nil {
+			return err
+		}
+	}
+}
+
+// RelayFile copies one source file to one destination Agent without storing
+// the file in Panel memory. The source and destination Channels must already
+// be authorized for the same transfer task by the caller.
+func RelayFile(ctx context.Context, source, destination *Channel, sourcePath, destinationPath string, size int64, checksum string, cancel <-chan struct{}) error {
+	return RelayFileResume(ctx, source, destination, sourcePath, destinationPath, size, checksum, 0, cancel)
+}
+
+// RelayFileResume resumes a transfer from a verified byte offset. The Panel
+// only relays bounded chunks; neither the source nor destination is replaced
+// with an arbitrary socket target.
+func RelayFileResume(ctx context.Context, source, destination *Channel, sourcePath, destinationPath string, size int64, checksum string, offset int64, cancel <-chan struct{}) error {
+	if source == nil || destination == nil || sourcePath == "" || destinationPath == "" {
+		return ErrRelayInterrupted
+	}
+	if offset < 0 || (size > 0 && offset > size) {
+		return ErrRelayInterrupted
+	}
+	if err := destination.Send(protocol.TunnelFrame{Type: "data", SessionID: destination.value.session.ID, Payload: protocolPayload(protocol.FileRequest{Action: "upload.begin", Path: destinationPath, Size: size, Offset: offset})}); err != nil {
+		return err
+	}
+	if err := awaitAck(ctx, destination); err != nil {
+		return err
+	}
+	if err := source.Send(protocol.TunnelFrame{Type: "data", SessionID: source.value.session.ID, Payload: protocolPayload(protocol.FileRequest{Action: "download", Path: sourcePath, Offset: offset, Length: 64 * 1024})}); err != nil {
+		return err
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-cancel:
+			return ErrRelayInterrupted
+		default:
+		}
+		frame, err := source.Receive(ctx)
+		if err != nil {
+			return err
+		}
+		if frame.Type == "error" || frame.Type == "closed" {
+			return ErrRelayInterrupted
+		}
+		if frame.Type != "data" {
+			continue
+		}
+		var chunk protocol.FileRequest
+		if json.Unmarshal(frame.Payload, &chunk) != nil {
+			return ErrRelayInterrupted
+		}
+		if chunk.Action == "download.finalize" {
+			payload := protocolPayload(protocol.FileRequest{Action: "upload.finalize", Checksum: checksum, Size: size})
+			if err := destination.Send(protocol.TunnelFrame{Type: "data", SessionID: destination.value.session.ID, Payload: payload}); err != nil {
+				return err
+			}
+			ackChecksum, err := awaitAckChecksum(ctx, destination)
+			if err != nil {
+				return err
+			}
+			if checksum != "" && ackChecksum != "" && !strings.EqualFold(checksum, ackChecksum) {
+				return ErrRelayInterrupted
+			}
+			return nil
+		}
+		if chunk.Action != "download.chunk" {
+			return ErrRelayInterrupted
+		}
+		chunk.Action = "upload.chunk"
+		if err := destination.Send(protocol.TunnelFrame{Type: "data", SessionID: destination.value.session.ID, Sequence: chunk.Sequence, Payload: protocolPayload(chunk)}); err != nil {
+			return err
+		}
+		if err := awaitAck(ctx, destination); err != nil {
+			return err
+		}
+	}
+}
+
+func awaitAck(ctx context.Context, destination *Channel) error {
+	_, err := awaitAckChecksum(ctx, destination)
+	return err
+}
+func awaitAckChecksum(ctx context.Context, destination *Channel) (string, error) {
+	frame, err := destination.Receive(ctx)
+	if err != nil || frame.Type == "error" || frame.Type == "closed" {
+		return "", ErrRelayInterrupted
+	}
+	var result struct {
+		Error    string `json:"error"`
+		Checksum string `json:"checksum"`
+	}
+	if json.Unmarshal(frame.Payload, &result) == nil && result.Error != "" {
+		return "", ErrRelayInterrupted
+	}
+	return result.Checksum, nil
+}
+
+func protocolPayload(value any) json.RawMessage { raw, _ := json.Marshal(value); return raw }

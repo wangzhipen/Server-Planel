@@ -91,6 +91,15 @@ observed_remote_ip TEXT NOT NULL DEFAULT '',
 updated_at TEXT NOT NULL,
 FOREIGN KEY (agent_id) REFERENCES agents(agent_id)
 );`)
+	if err != nil {
+		return err
+	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS transfer_tasks (
+id TEXT PRIMARY KEY, user_id TEXT NOT NULL, source_type TEXT NOT NULL, source_host_id TEXT,
+source_path TEXT NOT NULL, destination_type TEXT NOT NULL, destination_host_id TEXT,
+destination_path TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, transferred INTEGER NOT NULL DEFAULT 0,
+checksum TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS transfer_tasks_user_updated ON transfer_tasks(user_id, updated_at);`)
 	return err
 }
 func (s *Service) MigrateV3(ctx context.Context, sourcePath string) (Result, error) {

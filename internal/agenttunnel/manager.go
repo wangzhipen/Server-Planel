@@ -129,12 +129,12 @@ func (m *Manager) remove(value *peer) {
 	if m.peers[value.agentID] == value {
 		delete(m.peers, value.agentID)
 	}
-	m.mu.Unlock()
-	value.close()
-	m.closeAgentChannels(value.agentID)
 	if m.sessions != nil {
 		m.sessions.CloseAgent(value.agentID)
 	}
+	m.mu.Unlock()
+	value.close()
+	m.closeAgentChannels(value.agentID)
 }
 func (m *Manager) closeAgentChannels(agentID string) {
 	m.mu.Lock()

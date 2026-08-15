@@ -2,12 +2,19 @@ package agentclient
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"hash"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
@@ -19,21 +26,28 @@ type Operations struct {
 	mu           sync.Mutex
 	sessions     map[string]processSession
 	fileSessions map[string]struct{}
+	uploads      map[string]*uploadSession
 	files        fileaccess.Policy
 }
 type processSession struct {
 	cancel context.CancelFunc
 	input  io.WriteCloser
 }
+type uploadSession struct {
+	path string
+	file *os.File
+	hash hash.Hash
+	size int64
+}
 
 func NewOperations(policy fileaccess.Policy) *Operations {
-	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, files: policy}
+	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, uploads: map[string]*uploadSession{}, files: policy}
 }
 
 func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
 	switch frame.Type {
 	case "open":
-		if frame.Purpose == "file" {
+		if frame.Purpose == "file" || frame.Purpose == "transfer" {
 			o.mu.Lock()
 			o.fileSessions[frame.SessionID] = struct{}{}
 			o.mu.Unlock()
@@ -65,20 +79,26 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file session is unavailable"})
 		return
 	}
-	path, err := o.files.Resolve(request.Path)
-	if err != nil {
-		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file path is denied"})
-		return
+	path := ""
+	if request.Action != "drives" && request.Action != "upload.chunk" && request.Action != "upload.finalize" {
+		var resolveErr error
+		path, resolveErr = o.files.Resolve(request.Path)
+		if resolveErr != nil {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file path is denied"})
+			return
+		}
 	}
 	var result any
 	switch request.Action {
+	case "drives":
+		result = o.drives()
 	case "stat":
 		info, readErr := os.Stat(path)
 		if readErr != nil {
 			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file stat failed"})
 			return
 		}
-		result = protocol.FileEntry{Name: info.Name(), Path: path, Directory: info.IsDir(), Size: info.Size()}
+		result = protocol.FileEntry{Name: info.Name(), Path: path, Directory: info.IsDir(), Size: info.Size(), ModifiedAt: info.ModTime().UTC().Format(time.RFC3339Nano)}
 	case "list":
 		entries, readErr := os.ReadDir(path)
 		if readErr != nil {
@@ -92,11 +112,15 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 			if info != nil {
 				size = info.Size()
 			}
-			values = append(values, protocol.FileEntry{Name: entry.Name(), Path: entry.Name(), Directory: entry.IsDir(), Size: size})
+			modified := ""
+			if info != nil {
+				modified = info.ModTime().UTC().Format(time.RFC3339Nano)
+			}
+			values = append(values, protocol.FileEntry{Name: entry.Name(), Path: filepath.Join(path, entry.Name()), Directory: entry.IsDir(), Size: size, ModifiedAt: modified})
 		}
 		result = values
 	case "mkdir":
-		if err := os.Mkdir(path, 0700); err != nil {
+		if err := os.MkdirAll(path, 0700); err != nil {
 			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "mkdir failed"})
 			return
 		}
@@ -107,12 +131,193 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 			return
 		}
 		result = map[string]bool{"success": true}
+	case "rename", "move":
+		target, targetErr := o.files.Resolve(request.Target)
+		if targetErr != nil {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "target path is denied"})
+			return
+		}
+		if err := os.Rename(path, target); err != nil {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "move failed"})
+			return
+		}
+		result = map[string]string{"path": target}
+	case "upload.begin":
+		result = o.uploadBegin(frame.SessionID, path, request)
+	case "upload.chunk":
+		result = o.uploadChunk(frame.SessionID, request)
+	case "upload.finalize":
+		result = o.uploadFinalize(frame.SessionID, request)
+	case "download":
+		o.download(frame.SessionID, path, request, send)
+		return
 	default:
 		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file operation is unsupported"})
 		return
 	}
 	_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Payload: protocolPayload(result)})
 }
+
+func (o *Operations) drives() []string {
+	roots := append([]string(nil), o.files.AllowedRoots...)
+	return roots
+}
+
+func (o *Operations) uploadBegin(id, path string, request protocol.FileRequest) any {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if old := o.uploads[id]; old != nil {
+		_ = old.file.Close()
+		delete(o.uploads, id)
+	}
+	flags := os.O_CREATE | os.O_WRONLY
+	if request.Offset > 0 {
+		flags = os.O_CREATE | os.O_RDWR
+	}
+	if request.Offset == 0 {
+		flags |= os.O_TRUNC
+	}
+	f, err := os.OpenFile(path, flags, 0600)
+	if err != nil {
+		return map[string]string{"error": "upload begin failed"}
+	}
+	h := sha256.New()
+	if request.Offset > 0 {
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			_ = f.Close()
+			return map[string]string{"error": "upload resume failed"}
+		}
+		prefix := make([]byte, 64*1024)
+		var left = request.Offset
+		for left > 0 {
+			n := int64(len(prefix))
+			if n > left {
+				n = left
+			}
+			got, readErr := f.Read(prefix[:n])
+			if readErr != nil && readErr != io.EOF {
+				_ = f.Close()
+				return map[string]string{"error": "upload resume failed"}
+			}
+			_, _ = h.Write(prefix[:got])
+			left -= int64(got)
+			if got == 0 {
+				break
+			}
+		}
+		if left != 0 {
+			_ = f.Close()
+			return map[string]string{"error": "upload offset is invalid"}
+		}
+	}
+	if _, err := f.Seek(request.Offset, io.SeekStart); err != nil {
+		_ = f.Close()
+		return map[string]string{"error": "upload seek failed"}
+	}
+	o.uploads[id] = &uploadSession{path: path, file: f, hash: h, size: request.Size}
+	return map[string]any{"success": true, "path": path, "size": request.Size, "offset": request.Offset}
+}
+
+func (o *Operations) uploadChunk(id string, request protocol.FileRequest) any {
+	var data []byte
+	if len(request.Data) > 0 && json.Unmarshal(request.Data, &data) != nil {
+		return map[string]string{"error": "upload chunk is invalid"}
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	u := o.uploads[id]
+	if u == nil {
+		return map[string]string{"error": "upload session unavailable"}
+	}
+	if request.Offset < 0 {
+		return map[string]string{"error": "upload offset is invalid"}
+	}
+	if _, err := u.file.Seek(request.Offset, io.SeekStart); err != nil {
+		return map[string]string{"error": "upload seek failed"}
+	}
+	if _, err := u.file.Write(data); err != nil {
+		return map[string]string{"error": "upload write failed"}
+	}
+	u.hash.Write(data)
+	return map[string]any{"success": true, "sequence": request.Sequence, "offset": request.Offset, "size": len(data)}
+}
+
+func (o *Operations) uploadFinalize(id string, request protocol.FileRequest) any {
+	o.mu.Lock()
+	u := o.uploads[id]
+	if u != nil {
+		delete(o.uploads, id)
+	}
+	o.mu.Unlock()
+	if u == nil {
+		return map[string]string{"error": "upload session unavailable"}
+	}
+	_ = u.file.Sync()
+	_ = u.file.Close()
+	info, err := os.Stat(u.path)
+	if err != nil {
+		return map[string]string{"error": "upload finalize failed"}
+	}
+	checksum := ""
+	if file, openErr := os.Open(u.path); openErr == nil {
+		digest := sha256.New()
+		_, _ = io.Copy(digest, file)
+		_ = file.Close()
+		checksum = hex.EncodeToString(digest.Sum(nil))
+	}
+	if request.Checksum != "" && !strings.EqualFold(strings.TrimSpace(request.Checksum), checksum) {
+		return map[string]string{"error": "upload checksum mismatch"}
+	}
+	if u.size > 0 && info.Size() != u.size {
+		return map[string]string{"error": "upload size mismatch"}
+	}
+	return map[string]any{"success": true, "path": u.path, "size": info.Size(), "checksum": checksum}
+}
+
+func (o *Operations) download(id, path string, request protocol.FileRequest, send func(protocol.TunnelFrame) error) {
+	f, err := os.Open(path)
+	if err != nil {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: id, Error: "download open failed"})
+		return
+	}
+	defer f.Close()
+	if request.Offset < 0 {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: id, Error: "download offset is invalid"})
+		return
+	}
+	if _, err = f.Seek(request.Offset, io.SeekStart); err != nil {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: id, Error: "download seek failed"})
+		return
+	}
+	length := request.Length
+	if length <= 0 || length > 64*1024 {
+		length = 64 * 1024
+	}
+	buf := make([]byte, length)
+	sequence := request.Sequence
+	offset := request.Offset
+	for {
+		n, readErr := f.Read(buf)
+		if n > 0 {
+			payload := protocol.FileRequest{Action: "download.chunk", Sequence: sequence, Offset: offset, Data: mustJSON(buf[:n])}
+			if send(protocol.TunnelFrame{Type: "data", SessionID: id, Sequence: sequence, Payload: protocolPayload(payload)}) != nil {
+				return
+			}
+			sequence++
+			offset += int64(n)
+		}
+		if errors.Is(readErr, io.EOF) {
+			_ = send(protocol.TunnelFrame{Type: "data", SessionID: id, Payload: protocolPayload(map[string]any{"action": "download.finalize", "sequence": sequence})})
+			return
+		}
+		if readErr != nil {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: id, Error: "download read failed"})
+			return
+		}
+	}
+}
+
+func mustJSON(value []byte) json.RawMessage { raw, _ := json.Marshal(value); return raw }
 
 func (o *Operations) open(parent context.Context, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
 	if frame.SessionID == "" || (frame.Purpose != "shell" && frame.Purpose != "powershell") {
@@ -210,14 +415,19 @@ func (o *Operations) finish(id string, send func(protocol.TunnelFrame) error, _ 
 func (o *Operations) close(id string) {
 	o.mu.Lock()
 	session := o.sessions[id]
+	upload := o.uploads[id]
 	delete(o.sessions, id)
 	delete(o.fileSessions, id)
+	delete(o.uploads, id)
 	o.mu.Unlock()
 	if session.input != nil {
 		_ = session.input.Close()
 	}
 	if session.cancel != nil {
 		session.cancel()
+	}
+	if upload != nil {
+		_ = upload.file.Close()
 	}
 }
 func protocolPayload(value any) json.RawMessage { raw, _ := json.Marshal(value); return raw }
