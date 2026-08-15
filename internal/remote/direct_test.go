@@ -62,3 +62,15 @@ func TestResolveDirectConnectionRejectsUnauthorizedAndAgentHosts(t *testing.T) {
 		t.Fatalf("agent host error = %v", err)
 	}
 }
+
+func TestResolveDirectConnectionRejectsMissingCredential(t *testing.T) {
+	credentialResolver, err := credentials.NewResolver(credentials.NewMemoryRepository(), base64.StdEncoding.EncodeToString(make([]byte, 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolver := NewDirectResolver(hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "host-1", Address: "192.0.2.10", SSHPort: 22, ConnectionMode: "direct", Enabled: true}), nil), credentialResolver)
+	_, err = resolver.Resolve(context.Background(), hosts.User{ID: "admin-1", Role: "admin"}, "host-1")
+	if !errors.Is(err, ErrCredentialMissing) {
+		t.Fatalf("error = %v, want ErrCredentialMissing", err)
+	}
+}

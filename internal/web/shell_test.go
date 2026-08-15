@@ -1,6 +1,8 @@
 package web
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,7 +13,19 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 )
+
+type fakeMonitoringCollector struct {
+	sample monitoring.Sample
+	user   hosts.User
+	hostID string
+}
+
+func (f *fakeMonitoringCollector) Collect(_ context.Context, user hosts.User, hostID string) (monitoring.Sample, error) {
+	f.user, f.hostID = user, hostID
+	return f.sample, nil
+}
 
 func TestLoginSetsStrictHttpOnlySessionCookie(t *testing.T) {
 	services := NewTestServices()
@@ -79,6 +93,65 @@ func TestShellRedirectsUnauthenticatedUsersAndRendersSelectedHost(t *testing.T) 
 	server.ServeHTTP(response, request)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "演示主机") {
 		t.Fatalf("shell response = %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestMonitoringCurrentRequiresSessionAndReturnsServerSample(t *testing.T) {
+	services := NewTestServices()
+	collector := &fakeMonitoringCollector{sample: monitoring.Sample{Hostname: "vm-01", ProcessCount: 7}}
+	services.Monitor = collector
+	server := NewServer(services)
+	unauthenticated := httptest.NewRequest(http.MethodGet, "/api/v4/hosts/host-1/monitor/current", nil)
+	unauthenticatedResponse := httptest.NewRecorder()
+	server.ServeHTTP(unauthenticatedResponse, unauthenticated)
+	if unauthenticatedResponse.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated monitor response = %d", unauthenticatedResponse.Code)
+	}
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/api/v4/hosts/host-1/monitor/current", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "vm-01") || collector.user.ID != "admin-1" || collector.hostID != "host-1" {
+		t.Fatalf("monitor response = %d %s, collector = %#v", response.Code, response.Body.String(), collector)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || body["success"] != true {
+		t.Fatalf("monitor JSON = %#v, %v", body, err)
+	}
+}
+
+func TestMonitorPageRendersTheSameServerSample(t *testing.T) {
+	services := NewTestServices()
+	services.Monitor = &fakeMonitoringCollector{sample: monitoring.Sample{Hostname: "vm-01", ProcessCount: 7, CPU: monitoring.CPUSample{Usage: 12.5}, Memory: monitoring.MemorySample{Usage: 50}}}
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/monitor?host=host-1", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	NewServer(services).ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "12.5%") || !strings.Contains(response.Body.String(), ">7<") {
+		t.Fatalf("monitor page response = %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestTerminalPageLoadsThinXtermRuntimeForSelectedHost(t *testing.T) {
+	services := NewTestServices()
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/terminal?host=host-1", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	NewServer(services).ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "/static/js/terminal-runtime-clean.js") || !strings.Contains(response.Body.String(), "data-host-id=\"host-1\"") {
+		t.Fatalf("terminal page response = %d %s", response.Code, response.Body.String())
 	}
 }
 

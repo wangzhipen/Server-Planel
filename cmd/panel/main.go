@@ -7,13 +7,19 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/migration"
+	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	"github.com/dapenginfo/server-panel-v4/internal/terminal"
 	"github.com/dapenginfo/server-panel-v4/internal/web"
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
 )
 
 func main() {
@@ -40,11 +46,37 @@ func main() {
 	if err != nil {
 		log.Fatalf("configure credential resolver: %v", err)
 	}
-	services := web.Services{Auth: auth.NewService(auth.NewSQLiteStore(migrations.Database()), 2*time.Hour), Credentials: credentialResolver, Hosts: hosts.NewSQLiteAccessResolver(migrations.Database()), StaticDir: staticDir, SecureCookies: secureCookies()}
+	authService := auth.NewService(auth.NewSQLiteStore(migrations.Database()), 2*time.Hour)
+	hostResolver := hosts.NewSQLiteAccessResolver(migrations.Database())
+	directResolver := remote.NewDirectResolver(hostResolver, credentialResolver)
+	sshClient := remote.NewSSHClient(remote.SSHClientOptions{})
+	var hostKeyCallback ssh.HostKeyCallback
+	if knownHostsPath := os.Getenv("PANEL_V4_KNOWN_HOSTS"); knownHostsPath != "" {
+		hostKeyCallback, err = knownhosts.New(knownHostsPath)
+		if err != nil {
+			log.Fatalf("configure SSH known hosts: %v", err)
+		}
+	} else if fingerprints := parseHostKeyFingerprints(os.Getenv("PANEL_V4_SSH_HOST_KEY_FINGERPRINTS")); len(fingerprints) > 0 {
+		hostKeyCallback = remote.NewFingerprintHostKeyCallback(fingerprints)
+	}
+	monitorCollector := monitoring.NewDirectCollector(directResolver, sshClient, hostKeyCallback)
+	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter()}
+	services := web.Services{Auth: authService, Credentials: credentialResolver, Hosts: hostResolver, StaticDir: staticDir, SecureCookies: secureCookies(), Monitor: monitorCollector, Terminal: terminalHandler}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
-	server := &http.Server{Addr: address, Handler: web.NewServer(services), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	server := &http.Server{Addr: address, Handler: web.NewServer(services), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
 	log.Printf("V4 Phase 1 panel listening on %s", address)
 	log.Fatal(server.ListenAndServe())
+}
+
+func parseHostKeyFingerprints(raw string) map[string]string {
+	entries := map[string]string{}
+	for _, item := range strings.FieldsFunc(raw, func(r rune) bool { return r == ';' || r == ',' || r == '\n' }) {
+		parts := strings.SplitN(item, "=", 2)
+		if len(parts) == 2 && strings.TrimSpace(parts[0]) != "" && strings.TrimSpace(parts[1]) != "" {
+			entries[strings.TrimSpace(parts[0])] = strings.TrimSpace(parts[1])
+		}
+	}
+	return entries
 }
 func secureCookies() bool {
 	if os.Getenv("PANEL_V4_INSECURE_COOKIES") != "1" {

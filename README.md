@@ -16,6 +16,18 @@ go run ./cmd/panel
 
 V4 creates a consistent SQLite snapshot under its own `data/migration-snapshots/` directory before import, then opens that snapshot read-only. The V3 source database and its directory are not modified. This phase imports only users, credentials, Hosts and Host access.
 
+## Phase 2 Direct SSH
+
+Direct SSH and WebShell require an explicit host-key allowlist. Do not configure an insecure callback.
+
+```powershell
+$env:PANEL_V4_KNOWN_HOSTS = 'D:\secure\known_hosts'
+# Or use verified SHA-256 fingerprints, separated by commas, semicolons, or newlines.
+$env:PANEL_V4_SSH_HOST_KEY_FINGERPRINTS = 'server.example.com:22=SHA256:verified-fingerprint'
+```
+
+When neither variable is configured, Direct WebShell and Direct Monitoring remain unavailable instead of accepting an unverified SSH host key.
+
 ## Scope
 
-The Go server owns authentication, session state, host selection and host authorization. The current routes are server-rendered shell routes; Direct SSH, Agent, transfers, monitoring and AI remain deferred until their respective phases. See [feature parity](docs/v4-feature-parity.md) and [UI parity](docs/v4-ui-parity.md) before considering any cutover.
+The Go server owns authentication, session state, host selection, Host authorization, Direct SSH and current Linux monitoring. WebShell uses WSS to server-owned SSH PTY sessions. Agent, transfers, monitoring history and AI remain deferred until their respective phases. See [feature parity](docs/v4-feature-parity.md) and [UI parity](docs/v4-ui-parity.md) before considering any cutover.

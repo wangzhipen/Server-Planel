@@ -40,7 +40,7 @@ func (r *DirectResolver) Resolve(ctx context.Context, user hosts.User, hostID st
 	}
 	host, err := r.hosts.AuthorizeHost(user, hostID)
 	if err != nil {
-		return Connection{}, err
+		return Connection{}, fmt.Errorf("%w: %w", ErrUnauthorized, err)
 	}
 	if host.ConnectionMode == "agent" {
 		return Connection{}, ErrAgentChannelRequired
@@ -52,7 +52,7 @@ func (r *DirectResolver) Resolve(ctx context.Context, user hosts.User, hostID st
 		return Connection{}, fmt.Errorf("direct SSH port is invalid")
 	}
 	if host.CredentialID == "" {
-		return Connection{}, errors.New("direct SSH credential is not configured")
+		return Connection{}, ErrCredentialMissing
 	}
 	secret, err := r.credentials.Resolve(host.CredentialID)
 	if err != nil {
