@@ -19,9 +19,17 @@ import (
 const sessionCookie = "panel_v4_session"
 
 type Handler struct {
-	Auth        *auth.Service
-	Service     *Service
-	Connections *remoteConnectionCounter
+	Auth              *auth.Service
+	Service           *Service
+	Connections       *remoteConnectionCounter
+	HeartbeatInterval time.Duration
+}
+
+func (h *Handler) heartbeatInterval() time.Duration {
+	if h != nil && h.HeartbeatInterval > 0 {
+		return h.HeartbeatInterval
+	}
+	return 25 * time.Second
 }
 
 type remoteConnectionCounter struct {
@@ -70,9 +78,14 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		http.Error(writer, "authentication is required", http.StatusUnauthorized)
 		return
 	}
-	hostID := request.URL.Query().Get("hostId")
-	if hostID == "" {
-		http.Error(writer, "host identifier is required", http.StatusBadRequest)
+	session, err := h.Auth.Session(request.Context(), cookie.Value)
+	if err != nil {
+		http.Error(writer, "authentication is required", http.StatusUnauthorized)
+		return
+	}
+	hostID := session.SelectedHostID
+	if hostID == "" || (request.URL.Query().Get("hostId") != "" && request.URL.Query().Get("hostId") != hostID) {
+		http.Error(writer, "the selected host is required", http.StatusConflict)
 		return
 	}
 	columns, rows := terminalSize(request.URL.Query())
@@ -109,7 +122,7 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	stopHeartbeat := make(chan struct{})
 	defer close(stopHeartbeat)
 	go func() {
-		ticker := time.NewTicker(25 * time.Second)
+		ticker := time.NewTicker(h.heartbeatInterval())
 		defer ticker.Stop()
 		for {
 			select {

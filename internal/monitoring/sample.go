@@ -21,6 +21,7 @@ type Sample struct {
 	Swap          SwapSample      `json:"swap"`
 	Load          LoadSample      `json:"load"`
 	Disk          []DiskSample    `json:"disk"`
+	DiskIO        []DiskIOSample  `json:"diskIO"`
 	Network       []NetworkSample `json:"network"`
 	ProcessTop    []ProcessSample `json:"processTop"`
 }
@@ -63,6 +64,13 @@ type NetworkSample struct {
 	ReceiveRateBytes  float64 `json:"receiveRateBytes"`
 	TransmitRateBytes float64 `json:"transmitRateBytes"`
 }
+type DiskIOSample struct {
+	Device         string  `json:"device"`
+	ReadBytes      int64   `json:"readBytes"`
+	WriteBytes     int64   `json:"writeBytes"`
+	ReadRateBytes  float64 `json:"readRateBytes"`
+	WriteRateBytes float64 `json:"writeRateBytes"`
+}
 type ProcessSample struct {
 	PID    int     `json:"pid"`
 	User   string  `json:"user"`
@@ -76,7 +84,7 @@ func Normalize(raw string, capturedAt time.Time) (Sample, error) {
 	if strings.TrimSpace(sections["__V4_HOST__"]) == "" {
 		return Sample{}, errors.New("collector output has no hostname")
 	}
-	sample := Sample{CapturedAt: capturedAt.UTC(), Hostname: firstLine(sections["__V4_HOST__"]), Disk: []DiskSample{}, Network: []NetworkSample{}, ProcessTop: []ProcessSample{}}
+	sample := Sample{CapturedAt: capturedAt.UTC(), Hostname: firstLine(sections["__V4_HOST__"]), Disk: []DiskSample{}, DiskIO: []DiskIOSample{}, Network: []NetworkSample{}, ProcessTop: []ProcessSample{}}
 	unam := strings.Fields(firstLine(sections["__V4_UNAME__"]))
 	if len(unam) > 0 {
 		sample.OS = unam[0]
@@ -116,6 +124,7 @@ func Normalize(raw string, capturedAt time.Time) (Sample, error) {
 	sample.CPU.Usage = clamp(100 - sample.CPU.Idle)
 	parseMemory(&sample, sections["__V4_MEM__"])
 	parseDisk(&sample, sections["__V4_DISK__"])
+	parseDiskIO(&sample, sections["__V4_DISK_IO__"])
 	parseNetwork(&sample, sections["__V4_NET__"])
 	parseProcessTop(&sample, sections["__V4_TOP__"])
 	return sample, nil
@@ -206,6 +215,15 @@ func parseDisk(sample *Sample, raw string) {
 		}
 		usage := strings.TrimSuffix(fields[4], "%")
 		sample.Disk = append(sample.Disk, DiskSample{Filesystem: fields[0], TotalBytes: parseBytes(fields[1], "kB"), UsedBytes: parseBytes(fields[2], "kB"), FreeBytes: parseBytes(fields[3], "kB"), Usage: parseFloat(usage), Mount: strings.Join(fields[5:], " ")})
+	}
+}
+func parseDiskIO(sample *Sample, raw string) {
+	for _, line := range strings.Split(raw, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 11 || strings.HasPrefix(fields[2], "loop") || strings.HasPrefix(fields[2], "ram") {
+			continue
+		}
+		sample.DiskIO = append(sample.DiskIO, DiskIOSample{Device: fields[2], ReadBytes: parseInt64(fields[5]) * 512, WriteBytes: parseInt64(fields[9]) * 512})
 	}
 }
 func parseNetwork(sample *Sample, raw string) {

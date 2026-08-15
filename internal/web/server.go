@@ -42,7 +42,7 @@ type Server struct {
 }
 
 func NewServer(services Services) *Server {
-	server := &Server{services: services, mux: http.NewServeMux(), shell: template.Must(template.New("shell").Parse(shellTemplate)), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplateClean)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean))}
+	server := &Server{services: services, mux: http.NewServeMux(), shell: template.Must(template.New("shell").Parse(shellTemplatePhase21)), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean))}
 	server.routes()
 	return server
 }
@@ -54,12 +54,145 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/", s.home)
 	s.mux.HandleFunc("/login", s.login)
 	s.mux.HandleFunc("/logout", s.logout)
-	s.mux.HandleFunc("/api/v4/hosts/", s.monitorCurrent)
+	s.mux.HandleFunc("/api/v4/hosts/", s.monitorAPIPhase21)
 	if s.services.Terminal != nil {
 		s.mux.Handle("/ws/v4/terminal", s.services.Terminal)
 	}
 	for _, path := range []string{"/servers", "/terminal", "/monitor", "/files", "/transfers", "/software", "/host-operations", "/audit", "/settings"} {
-		s.mux.HandleFunc(path, s.page)
+		s.mux.HandleFunc(path, s.pagePhase21)
+	}
+}
+
+type monitoringHistorian interface {
+	History(context.Context, string, string) ([]monitoring.HistoryPoint, error)
+}
+
+func (s *Server) monitorAPIPhase21(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
+		writer.WriteHeader(http.StatusNotFound)
+		return
+	}
+	const prefix = "/api/v4/hosts/"
+	remainder := strings.TrimPrefix(request.URL.Path, prefix)
+	endpoint := ""
+	switch {
+	case strings.HasSuffix(remainder, "/monitor/current"):
+		endpoint, remainder = "current", strings.TrimSuffix(remainder, "/monitor/current")
+	case strings.HasSuffix(remainder, "/monitor/history"):
+		endpoint, remainder = "history", strings.TrimSuffix(remainder, "/monitor/history")
+	default:
+		writer.WriteHeader(http.StatusNotFound)
+		return
+	}
+	hostID := strings.TrimSuffix(remainder, "/")
+	if hostID == "" || strings.Contains(hostID, "/") {
+		writeAPIError(writer, http.StatusBadRequest, "invalid host")
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	hostUser := hosts.User{ID: user.ID, Role: user.Role}
+	if _, err := s.services.Hosts.AuthorizeHost(hostUser, hostID); err != nil {
+		writeAPIError(writer, http.StatusForbidden, "host access denied")
+		return
+	}
+	if s.services.Monitor == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "monitoring unavailable")
+		return
+	}
+	if endpoint == "history" {
+		history, ok := s.services.Monitor.(monitoringHistorian)
+		if !ok {
+			writeAPIError(writer, http.StatusServiceUnavailable, "monitoring history unavailable")
+			return
+		}
+		points, err := history.History(request.Context(), hostID, request.URL.Query().Get("range"))
+		if err != nil {
+			writeAPIError(writer, http.StatusBadGateway, "monitoring history unavailable")
+			return
+		}
+		writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "range": monitoring.ParseHistoryRange(request.URL.Query().Get("range")).Name, "points": points})
+		return
+	}
+	sample, err := s.services.Monitor.Collect(request.Context(), hostUser, hostID)
+	if err != nil {
+		status, message := monitorErrorStatus(err)
+		writeAPIError(writer, status, message)
+		return
+	}
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "sample": sample})
+}
+
+func monitorErrorStatus(err error) (int, string) {
+	if errors.Is(err, hosts.ErrDenied) {
+		return http.StatusForbidden, "host access denied"
+	}
+	if errors.Is(err, remote.ErrAgentChannelRequired) {
+		return http.StatusConflict, "host requires agent channel"
+	}
+	if errors.Is(err, remote.ErrTimeout) {
+		return http.StatusGatewayTimeout, "monitoring timed out"
+	}
+	return http.StatusBadGateway, "monitoring unavailable"
+}
+
+func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) {
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		http.Redirect(writer, request, "/login", http.StatusFound)
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		http.Redirect(writer, request, "/login", http.StatusFound)
+		return
+	}
+	session, err := s.services.Auth.Session(request.Context(), cookie.Value)
+	if err != nil {
+		http.Redirect(writer, request, "/login", http.StatusFound)
+		return
+	}
+	visible, err := s.services.Hosts.AccessibleHosts(hosts.User{ID: user.ID, Role: user.Role})
+	if err != nil {
+		http.Error(writer, "host list is unavailable", http.StatusInternalServerError)
+		return
+	}
+	selection := hosts.ResolveSelected(visible, request.URL.Query().Get("host"), session.SelectedHostID)
+	if selection.PersistID != "" || (selection.Host == nil && session.SelectedHostID != "") {
+		if err := s.services.Auth.SetSelectedHost(request.Context(), cookie.Value, selection.PersistID); err != nil {
+			http.Error(writer, "unable to save the selected host", http.StatusInternalServerError)
+			return
+		}
+	}
+	var currentSample *monitoring.Sample
+	monitorError := ""
+	if request.URL.Path == "/monitor" && selection.Host != nil && s.services.Monitor != nil {
+		sample, collectErr := s.services.Monitor.Collect(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, selection.Host.ID)
+		if collectErr != nil {
+			monitorError = "当前监控暂不可用"
+		} else {
+			currentSample = &sample
+		}
+	}
+	view := s.shell
+	if request.URL.Path == "/monitor" {
+		view = s.monitorShell
+	} else if request.URL.Path == "/terminal" {
+		view = s.terminalShell
+	}
+	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := view.Execute(writer, map[string]any{"User": user, "Hosts": visible, "Selected": selection.Host, "SelectionNotice": selection.Notice, "Page": request.URL.Path, "Now": time.Now().Format("2006-01-02 15:04"), "Monitor": currentSample, "MonitorError": monitorError}); err != nil {
+		http.Error(writer, "page rendering failed", http.StatusInternalServerError)
 	}
 }
 

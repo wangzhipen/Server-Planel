@@ -59,6 +59,11 @@ CREATE TABLE IF NOT EXISTS credentials (id TEXT PRIMARY KEY, name TEXT NOT NULL,
 CREATE TABLE IF NOT EXISTS hosts (id TEXT PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL, ssh_port INTEGER NOT NULL, rdp_port INTEGER NOT NULL, os TEXT NOT NULL, environment TEXT NOT NULL, monitor_type TEXT NOT NULL, connection_mode TEXT NOT NULL, credential_id TEXT, enabled INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, migration_source_id TEXT);
 CREATE TABLE IF NOT EXISTS user_host_access (user_id TEXT NOT NULL, host_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (user_id, host_id), FOREIGN KEY (user_id) REFERENCES users(id), FOREIGN KEY (host_id) REFERENCES hosts(id));
 CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, selected_host_id TEXT, expires_at TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY (user_id) REFERENCES users(id));`)
+	if err != nil {
+		return err
+	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS monitoring_samples (host_id TEXT NOT NULL, captured_at INTEGER NOT NULL, cpu_usage REAL NOT NULL, memory_usage REAL NOT NULL, disk_usage REAL NOT NULL, disk_io_read REAL NOT NULL, disk_io_write REAL NOT NULL, network_receive REAL NOT NULL, network_transmit REAL NOT NULL, load_one REAL NOT NULL, process_count INTEGER NOT NULL, PRIMARY KEY (host_id, captured_at));
+CREATE INDEX IF NOT EXISTS monitoring_samples_host_captured_at ON monitoring_samples(host_id, captured_at);`)
 	return err
 }
 func (s *Service) MigrateV3(ctx context.Context, sourcePath string) (Result, error) {

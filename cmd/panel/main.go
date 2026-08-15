@@ -60,8 +60,9 @@ func main() {
 		hostKeyCallback = remote.NewFingerprintHostKeyCallback(fingerprints)
 	}
 	monitorCollector := monitoring.NewDirectCollector(directResolver, sshClient, hostKeyCallback)
+	monitorService := monitoring.NewService(monitorCollector, monitoring.NewSQLiteHistoryRepository(migrations.Database()))
 	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter()}
-	services := web.Services{Auth: authService, Credentials: credentialResolver, Hosts: hostResolver, StaticDir: staticDir, SecureCookies: secureCookies(), Monitor: monitorCollector, Terminal: terminalHandler}
+	services := web.Services{Auth: authService, Credentials: credentialResolver, Hosts: hostResolver, StaticDir: staticDir, SecureCookies: secureCookies(), Monitor: monitorService, Terminal: terminalHandler}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	server := &http.Server{Addr: address, Handler: web.NewServer(services), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
 	log.Printf("V4 Phase 1 panel listening on %s", address)

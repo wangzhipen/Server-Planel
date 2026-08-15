@@ -1,0 +1,165 @@
+package monitoring
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+)
+
+// Collector is the normalized current-sample boundary shared by Direct and future Agent collectors.
+type Collector interface {
+	Collect(context.Context, hosts.User, string) (Sample, error)
+}
+
+type HistoryRange struct {
+	Name     string
+	Duration time.Duration
+	Bucket   time.Duration
+}
+
+type HistoryPoint struct {
+	CapturedAt      time.Time `json:"capturedAt"`
+	CPU             Metric    `json:"cpu"`
+	Memory          Metric    `json:"memory"`
+	DiskUsage       Metric    `json:"diskUsage"`
+	DiskIORead      Metric    `json:"diskIORead"`
+	DiskIOWrite     Metric    `json:"diskIOWrite"`
+	NetworkReceive  Metric    `json:"networkReceive"`
+	NetworkTransmit Metric    `json:"networkTransmit"`
+	Load            Metric    `json:"load"`
+	ProcessCount    Metric    `json:"processCount"`
+}
+
+type Metric struct {
+	Average float64 `json:"avg"`
+	Minimum float64 `json:"min"`
+	Maximum float64 `json:"max"`
+}
+
+type HistoryRepository interface {
+	Save(context.Context, string, Sample) error
+	History(context.Context, string, HistoryRange, time.Time) ([]HistoryPoint, error)
+}
+
+// Service makes Current and History consume exactly one normalized MonitoringSample model.
+type Service struct {
+	Collector Collector
+	HistoryDB HistoryRepository
+	Now       func() time.Time
+}
+
+func NewService(collector Collector, history HistoryRepository) *Service {
+	return &Service{Collector: collector, HistoryDB: history, Now: time.Now}
+}
+
+// Collect keeps the existing web collector seam while delegating to the transactional Current path.
+func (s *Service) Collect(ctx context.Context, user hosts.User, hostID string) (Sample, error) {
+	return s.Current(ctx, user, hostID)
+}
+
+func (s *Service) Current(ctx context.Context, user hosts.User, hostID string) (Sample, error) {
+	if s == nil || s.Collector == nil {
+		return Sample{}, errors.New("monitoring service is not configured")
+	}
+	sample, err := s.Collector.Collect(ctx, user, hostID)
+	if err != nil {
+		return Sample{}, err
+	}
+	if s.HistoryDB != nil {
+		if err := s.HistoryDB.Save(ctx, hostID, sample); err != nil {
+			return Sample{}, fmt.Errorf("persist monitoring sample: %w", err)
+		}
+	}
+	return sample, nil
+}
+
+func (s *Service) History(ctx context.Context, hostID, rawRange string) ([]HistoryPoint, error) {
+	if s == nil || s.HistoryDB == nil {
+		return nil, errors.New("monitoring history is not configured")
+	}
+	now := time.Now()
+	if s.Now != nil {
+		now = s.Now()
+	}
+	return s.HistoryDB.History(ctx, hostID, ParseHistoryRange(rawRange), now)
+}
+
+func ParseHistoryRange(value string) HistoryRange {
+	switch value {
+	case "6h":
+		return HistoryRange{Name: value, Duration: 6 * time.Hour, Bucket: 15 * time.Minute}
+	case "24h":
+		return HistoryRange{Name: value, Duration: 24 * time.Hour, Bucket: time.Hour}
+	case "7d":
+		return HistoryRange{Name: value, Duration: 7 * 24 * time.Hour, Bucket: 6 * time.Hour}
+	default:
+		return HistoryRange{Name: "1h", Duration: time.Hour, Bucket: 5 * time.Minute}
+	}
+}
+
+type SQLiteHistoryRepository struct{ database *sql.DB }
+
+const historyRetention = 7 * 24 * time.Hour
+
+func NewSQLiteHistoryRepository(database *sql.DB) *SQLiteHistoryRepository {
+	return &SQLiteHistoryRepository{database: database}
+}
+
+func (r *SQLiteHistoryRepository) Save(ctx context.Context, hostID string, sample Sample) error {
+	if r == nil || r.database == nil {
+		return errors.New("monitoring history database is not configured")
+	}
+	diskUsage, diskRead, diskWrite, networkReceive, networkTransmit := summaryValues(sample)
+	_, err := r.database.ExecContext(ctx, `INSERT INTO monitoring_samples (host_id,captured_at,cpu_usage,memory_usage,disk_usage,disk_io_read,disk_io_write,network_receive,network_transmit,load_one,process_count) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(host_id,captured_at) DO UPDATE SET cpu_usage=excluded.cpu_usage,memory_usage=excluded.memory_usage,disk_usage=excluded.disk_usage,disk_io_read=excluded.disk_io_read,disk_io_write=excluded.disk_io_write,network_receive=excluded.network_receive,network_transmit=excluded.network_transmit,load_one=excluded.load_one,process_count=excluded.process_count`, hostID, sample.CapturedAt.UTC().Unix(), sample.CPU.Usage, sample.Memory.Usage, diskUsage, diskRead, diskWrite, networkReceive, networkTransmit, sample.Load.One, sample.ProcessCount)
+	if err != nil {
+		return err
+	}
+	_, err = r.database.ExecContext(ctx, "DELETE FROM monitoring_samples WHERE captured_at < ?", sample.CapturedAt.UTC().Add(-historyRetention).Unix())
+	return err
+}
+
+func (r *SQLiteHistoryRepository) History(ctx context.Context, hostID string, rangeValue HistoryRange, now time.Time) ([]HistoryPoint, error) {
+	if r == nil || r.database == nil {
+		return nil, errors.New("monitoring history database is not configured")
+	}
+	bucket := int64(rangeValue.Bucket.Seconds())
+	from := now.Add(-rangeValue.Duration).UTC().Unix()
+	rows, err := r.database.QueryContext(ctx, `SELECT (captured_at / ?) * ? AS bucket, AVG(cpu_usage), MIN(cpu_usage), MAX(cpu_usage), AVG(memory_usage), MIN(memory_usage), MAX(memory_usage), AVG(disk_usage), MIN(disk_usage), MAX(disk_usage), AVG(disk_io_read), MIN(disk_io_read), MAX(disk_io_read), AVG(disk_io_write), MIN(disk_io_write), MAX(disk_io_write), AVG(network_receive), MIN(network_receive), MAX(network_receive), AVG(network_transmit), MIN(network_transmit), MAX(network_transmit), AVG(load_one), MIN(load_one), MAX(load_one), AVG(process_count), MIN(process_count), MAX(process_count) FROM monitoring_samples WHERE host_id=? AND captured_at>=? GROUP BY bucket ORDER BY bucket`, bucket, bucket, hostID, from)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	points := []HistoryPoint{}
+	for rows.Next() {
+		var point HistoryPoint
+		var captured int64
+		if err := rows.Scan(&captured, &point.CPU.Average, &point.CPU.Minimum, &point.CPU.Maximum, &point.Memory.Average, &point.Memory.Minimum, &point.Memory.Maximum, &point.DiskUsage.Average, &point.DiskUsage.Minimum, &point.DiskUsage.Maximum, &point.DiskIORead.Average, &point.DiskIORead.Minimum, &point.DiskIORead.Maximum, &point.DiskIOWrite.Average, &point.DiskIOWrite.Minimum, &point.DiskIOWrite.Maximum, &point.NetworkReceive.Average, &point.NetworkReceive.Minimum, &point.NetworkReceive.Maximum, &point.NetworkTransmit.Average, &point.NetworkTransmit.Minimum, &point.NetworkTransmit.Maximum, &point.Load.Average, &point.Load.Minimum, &point.Load.Maximum, &point.ProcessCount.Average, &point.ProcessCount.Minimum, &point.ProcessCount.Maximum); err != nil {
+			return nil, err
+		}
+		point.CapturedAt = time.Unix(captured, 0).UTC()
+		points = append(points, point)
+	}
+	return points, rows.Err()
+}
+
+func summaryValues(sample Sample) (float64, float64, float64, float64, float64) {
+	var diskUsage, diskRead, diskWrite, receive, transmit float64
+	for _, disk := range sample.Disk {
+		if disk.Usage > diskUsage {
+			diskUsage = disk.Usage
+		}
+	}
+	for _, item := range sample.DiskIO {
+		diskRead += item.ReadRateBytes
+		diskWrite += item.WriteRateBytes
+	}
+	for _, item := range sample.Network {
+		receive += item.ReceiveRateBytes
+		transmit += item.TransmitRateBytes
+	}
+	return diskUsage, diskRead, diskWrite, receive, transmit
+}

@@ -50,7 +50,10 @@ func TestRealWebShellWSSRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := &Handler{Auth: authService, Service: &Service{Direct: remote.NewDirectResolver(access, credentialResolver), SSH: remote.NewSSHClient(remote.SSHClientOptions{ConnectTimeout: 5 * time.Second, HandshakeTimeout: 5 * time.Second}), HostKey: remote.NewFingerprintHostKeyCallback(map[string]string{host + ":" + strconv.Itoa(port): fingerprint})}, Connections: NewConnectionCounter()}
+	if err = authService.SetSelectedHost(context.Background(), session.Token, "host-1"); err != nil {
+		t.Fatal(err)
+	}
+	handler := &Handler{Auth: authService, Service: &Service{Direct: remote.NewDirectResolver(access, credentialResolver), SSH: remote.NewSSHClient(remote.SSHClientOptions{ConnectTimeout: 5 * time.Second, HandshakeTimeout: 5 * time.Second}), HostKey: remote.NewFingerprintHostKeyCallback(map[string]string{host + ":" + strconv.Itoa(port): fingerprint})}, Connections: NewConnectionCounter(), HeartbeatInterval: 25 * time.Millisecond}
 	server := httptest.NewTLSServer(handler)
 	defer server.Close()
 	wsURL, err := url.Parse(server.URL)
@@ -62,27 +65,85 @@ func TestRealWebShellWSSRoundTrip(t *testing.T) {
 	wsURL.RawQuery = "hostId=host-1&cols=120&rows=40"
 	header := http.Header{}
 	header.Add("Cookie", sessionCookie+"="+session.Token)
-	ws, response, err := (&websocket.Dialer{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}).Dial(wsURL.String(), header)
-	if err != nil {
-		if response != nil {
-			t.Fatalf("WebShell WSS connection failed: status=%d", response.StatusCode)
+	dial := func() *websocket.Conn {
+		ws, response, dialErr := (&websocket.Dialer{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}).Dial(wsURL.String(), header)
+		if dialErr != nil {
+			if response != nil {
+				t.Fatalf("WebShell WSS connection failed: status=%d", response.StatusCode)
+			}
+			t.Fatalf("WebShell WSS connection failed: %v", dialErr)
 		}
-		t.Fatalf("WebShell WSS connection failed: %v", err)
+		return ws
 	}
+	ws := dial()
 	defer ws.Close()
-	if err = ws.WriteJSON(map[string]any{"type": "input", "data": "printf 'V4-WS-CHECK\\n'\n"}); err != nil {
+	if err = ws.WriteJSON(map[string]any{"type": "input", "data": "printf 'V4-WS-CHECK \\344\\270\\255\\346\\226\\207\\n'\n"}); err != nil {
 		t.Fatal(err)
 	}
-	_ = ws.SetReadDeadline(time.Now().Add(10 * time.Second))
+	awaitOutput(t, ws, "V4-WS-CHECK")
+	if err = ws.WriteJSON(map[string]any{"type": "resize", "cols": 100, "rows": 32}); err != nil {
+		t.Fatal(err)
+	}
+	if err = ws.WriteJSON(map[string]any{"type": "input", "data": "sleep 10\n"}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(250 * time.Millisecond)
+	if err = ws.WriteJSON(map[string]any{"type": "input", "data": "\u0003printf 'V4-CTRL-C\\n'\n"}); err != nil {
+		t.Fatal(err)
+	}
+	awaitOutput(t, ws, "V4-CTRL-C")
+	second := dial()
+	if err = second.WriteJSON(map[string]any{"type": "input", "data": "printf 'V4-SECOND-SESSION\\n'\n"}); err != nil {
+		t.Fatal(err)
+	}
+	awaitOutput(t, second, "V4-SECOND-SESSION")
+	if err = second.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = ws.Close(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		handler.Connections.mu.Lock()
+		count := len(handler.Connections.clients)
+		handler.Connections.mu.Unlock()
+		if count == 0 {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	handler.Connections.mu.Lock()
+	count := len(handler.Connections.clients)
+	handler.Connections.mu.Unlock()
+	if count != 0 {
+		t.Fatalf("closed browser sessions leaked: %d", count)
+	}
+	ws = dial()
+	if err = ws.WriteJSON(map[string]any{"type": "input", "data": "printf 'V4-RECONNECTED\\n'\n"}); err != nil {
+		t.Fatal(err)
+	}
+	awaitOutput(t, ws, "V4-RECONNECTED")
+	// The production default is verified separately; a short test interval proves the live Ping/Pong path.
+	time.Sleep(100 * time.Millisecond)
+	if err = ws.WriteJSON(map[string]any{"type": "input", "data": "printf 'V4-HEARTBEAT\\n'\n"}); err != nil {
+		t.Fatal(err)
+	}
+	awaitOutput(t, ws, "V4-HEARTBEAT")
+}
+
+func awaitOutput(t *testing.T, ws *websocket.Conn, marker string) {
+	t.Helper()
+	_ = ws.SetReadDeadline(time.Now().Add(12 * time.Second))
 	for {
 		_, payload, readErr := ws.ReadMessage()
 		if readErr != nil {
-			t.Fatal("WebShell did not return PTY output")
+			t.Fatalf("WebShell did not return PTY output for %s", marker)
 		}
 		var message struct {
 			Data string `json:"data"`
 		}
-		if json.Unmarshal(payload, &message) == nil && strings.Contains(message.Data, "V4-WS-CHECK") {
+		if json.Unmarshal(payload, &message) == nil && strings.Contains(message.Data, marker) {
 			return
 		}
 	}

@@ -22,6 +22,10 @@ type fakeMonitoringCollector struct {
 	hostID string
 }
 
+func (f *fakeMonitoringCollector) History(context.Context, string, string) ([]monitoring.HistoryPoint, error) {
+	return []monitoring.HistoryPoint{{CPU: monitoring.Metric{Average: 12}}}, nil
+}
+
 func (f *fakeMonitoringCollector) Collect(_ context.Context, user hosts.User, hostID string) (monitoring.Sample, error) {
 	f.user, f.hostID = user, hostID
 	return f.sample, nil
@@ -121,6 +125,82 @@ func TestMonitoringCurrentRequiresSessionAndReturnsServerSample(t *testing.T) {
 	var body map[string]any
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || body["success"] != true {
 		t.Fatalf("monitor JSON = %#v, %v", body, err)
+	}
+}
+
+func TestMonitoringHistoryRequiresAuthorizedHost(t *testing.T) {
+	services := NewTestServices()
+	services.Monitor = &fakeMonitoringCollector{}
+	server := NewServer(services)
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/api/v4/hosts/host-1/monitor/history?range=6h", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"range":"6h"`) {
+		t.Fatalf("history response = %d %s", response.Code, response.Body.String())
+	}
+	denied := httptest.NewRequest(http.MethodGet, "/api/v4/hosts/no-access/monitor/history", nil)
+	denied.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	deniedResponse := httptest.NewRecorder()
+	server.ServeHTTP(deniedResponse, denied)
+	if deniedResponse.Code != http.StatusForbidden {
+		t.Fatalf("denied history = %d", deniedResponse.Code)
+	}
+}
+
+func TestMonitoringAPIAppliesMemberHostAccess(t *testing.T) {
+	store := auth.NewMemoryStore()
+	store.AddUser(auth.User{ID: "member", Username: "member", Role: "member", Password: "password", Enabled: true})
+	services := Services{Auth: auth.NewService(store, time.Hour), Hosts: hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "allowed", Enabled: true}, hosts.Host{ID: "denied", Enabled: true}), map[string][]string{"member": {"allowed"}}), StaticDir: filepath.Join("web", "static"), Monitor: &fakeMonitoringCollector{sample: monitoring.Sample{Hostname: "allowed"}}}
+	session, _, err := services.Auth.Login(context.Background(), "member", "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(services)
+	for hostID, want := range map[string]int{"allowed": http.StatusOK, "denied": http.StatusForbidden} {
+		request := httptest.NewRequest(http.MethodGet, "/api/v4/hosts/"+hostID+"/monitor/current", nil)
+		request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, request)
+		if response.Code != want {
+			t.Fatalf("member host %s = %d, want %d", hostID, response.Code, want)
+		}
+	}
+}
+
+func TestSelectedHostPrefersAuthorizedURLAndClearsStaleSession(t *testing.T) {
+	services := NewTestServices()
+	server := NewServer(services)
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := &http.Cookie{Name: sessionCookie, Value: session.Token}
+	request := httptest.NewRequest(http.MethodGet, "/servers?host=host-1", nil)
+	request.AddCookie(cookie)
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("URL selected host = %d", response.Code)
+	}
+	persisted, err := services.Auth.Session(context.Background(), session.Token)
+	if err != nil || persisted.SelectedHostID != "host-1" {
+		t.Fatalf("stored host = %#v, %v", persisted, err)
+	}
+	request = httptest.NewRequest(http.MethodGet, "/servers?host=forbidden", nil)
+	request.AddCookie(cookie)
+	response = httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "不存在") {
+		t.Fatalf("stale host page = %d %s", response.Code, response.Body.String())
+	}
+	persisted, err = services.Auth.Session(context.Background(), session.Token)
+	if err != nil || persisted.SelectedHostID != "" {
+		t.Fatalf("stale session = %#v, %v", persisted, err)
 	}
 }
 

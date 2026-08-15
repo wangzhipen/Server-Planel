@@ -23,6 +23,7 @@ type DirectCollector struct {
 type networkSnapshot struct {
 	capturedAt time.Time
 	interfaces map[string]NetworkSample
+	disks      map[string]DiskIOSample
 }
 
 func NewDirectCollector(resolver *remote.DirectResolver, client *remote.SSHClient, hostKey ssh.HostKeyCallback) *DirectCollector {
@@ -54,11 +55,11 @@ func (c *DirectCollector) Collect(ctx context.Context, user hosts.User, hostID s
 	if err != nil {
 		return Sample{}, err
 	}
-	c.applyNetworkRates(hostID, &sample)
+	c.applyRates(hostID, &sample)
 	return sample, nil
 }
 
-func (c *DirectCollector) applyNetworkRates(hostID string, sample *Sample) {
+func (c *DirectCollector) applyRates(hostID string, sample *Sample) {
 	if sample == nil {
 		return
 	}
@@ -76,13 +77,23 @@ func (c *DirectCollector) applyNetworkRates(hostID string, sample *Sample) {
 					sample.Network[index].TransmitRateBytes = nonNegativeRate(sample.Network[index].TransmitBytes-earlier.TransmitBytes, seconds)
 				}
 			}
+			for index := range sample.DiskIO {
+				if earlier, exists := previous.disks[sample.DiskIO[index].Device]; exists {
+					sample.DiskIO[index].ReadRateBytes = nonNegativeRate(sample.DiskIO[index].ReadBytes-earlier.ReadBytes, seconds)
+					sample.DiskIO[index].WriteRateBytes = nonNegativeRate(sample.DiskIO[index].WriteBytes-earlier.WriteBytes, seconds)
+				}
+			}
 		}
 	}
 	interfaces := make(map[string]NetworkSample, len(sample.Network))
 	for _, item := range sample.Network {
 		interfaces[item.Interface] = item
 	}
-	c.previous[hostID] = networkSnapshot{capturedAt: sample.CapturedAt, interfaces: interfaces}
+	disks := make(map[string]DiskIOSample, len(sample.DiskIO))
+	for _, item := range sample.DiskIO {
+		disks[item.Device] = item
+	}
+	c.previous[hostID] = networkSnapshot{capturedAt: sample.CapturedAt, interfaces: interfaces, disks: disks}
 }
 
 func nonNegativeRate(delta int64, seconds float64) float64 {
@@ -93,4 +104,4 @@ func nonNegativeRate(delta int64, seconds float64) float64 {
 }
 
 // collectorCommand is fixed server-owned code; no user input is interpolated.
-const collectorCommand = `LC_ALL=C; printf '__V4_HOST__\n'; hostname; printf '__V4_UNAME__\n'; uname -srm; printf '__V4_UPTIME__\n'; awk '{print $1}' /proc/uptime; printf '__V4_PROCESSES__\n'; ps -e --no-headers 2>/dev/null | wc -l; printf '__V4_CORES__\n'; nproc 2>/dev/null || getconf _NPROCESSORS_ONLN; printf '__V4_LOAD__\n'; awk '{print $1, $2, $3}' /proc/loadavg; printf '__V4_CPU__\n'; vmstat 1 2 2>/dev/null | tail -1 | awk '{print $14, $15, $16, $17}'; printf '__V4_MEM__\n'; awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree):/ {print}' /proc/meminfo; printf '__V4_DISK__\n'; df -P -k -x tmpfs -x devtmpfs 2>/dev/null; printf '__V4_NET__\n'; cat /proc/net/dev; printf '__V4_TOP__\n'; ps -eo pid,user,comm,%cpu,%mem --sort=-%cpu 2>/dev/null | head -n 6`
+const collectorCommand = `LC_ALL=C; printf '__V4_HOST__\n'; hostname; printf '__V4_UNAME__\n'; uname -srm; printf '__V4_UPTIME__\n'; awk '{print $1}' /proc/uptime; printf '__V4_PROCESSES__\n'; ps -e --no-headers 2>/dev/null | wc -l; printf '__V4_CORES__\n'; nproc 2>/dev/null || getconf _NPROCESSORS_ONLN; printf '__V4_LOAD__\n'; awk '{print $1, $2, $3}' /proc/loadavg; printf '__V4_CPU__\n'; vmstat 1 2 2>/dev/null | tail -1 | awk '{print $14, $15, $16, $17}'; printf '__V4_MEM__\n'; awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree):/ {print}' /proc/meminfo; printf '__V4_DISK__\n'; df -P -k -x tmpfs -x devtmpfs 2>/dev/null; printf '__V4_DISK_IO__\n'; cat /proc/diskstats 2>/dev/null; printf '__V4_NET__\n'; cat /proc/net/dev; printf '__V4_TOP__\n'; ps -eo pid,user,comm,%cpu,%mem --sort=-%cpu 2>/dev/null | head -n 6`
