@@ -1,0 +1,215 @@
+// Package terminal owns the authenticated WebShell transport and SSH PTY lifecycle.
+package terminal
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	"github.com/gorilla/websocket"
+)
+
+const sessionCookie = "panel_v4_session"
+
+type Handler struct {
+	Auth              *auth.Service
+	Service           *Service
+	Connections       *remoteConnectionCounter
+	HeartbeatInterval time.Duration
+}
+
+func (h *Handler) heartbeatInterval() time.Duration {
+	if h != nil && h.HeartbeatInterval > 0 {
+		return h.HeartbeatInterval
+	}
+	return 25 * time.Second
+}
+
+type remoteConnectionCounter struct {
+	mu      sync.Mutex
+	clients map[string]int
+}
+
+func NewConnectionCounter() *remoteConnectionCounter {
+	return &remoteConnectionCounter{clients: map[string]int{}}
+}
+
+func (c *remoteConnectionCounter) add(userID string) func() {
+	if c == nil {
+		return func() {}
+	}
+	c.mu.Lock()
+	c.clients[userID]++
+	c.mu.Unlock()
+	return func() {
+		c.mu.Lock()
+		if c.clients[userID] <= 1 {
+			delete(c.clients, userID)
+		} else {
+			c.clients[userID]--
+		}
+		c.mu.Unlock()
+	}
+}
+
+func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	if h == nil || h.Auth == nil || h.Service == nil {
+		http.Error(writer, "WebShell is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		http.Error(writer, "authentication is required", http.StatusUnauthorized)
+		return
+	}
+	user, err := h.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		http.Error(writer, "authentication is required", http.StatusUnauthorized)
+		return
+	}
+	session, err := h.Auth.Session(request.Context(), cookie.Value)
+	if err != nil {
+		http.Error(writer, "authentication is required", http.StatusUnauthorized)
+		return
+	}
+	hostID := session.SelectedHostID
+	if hostID == "" || (request.URL.Query().Get("hostId") != "" && request.URL.Query().Get("hostId") != hostID) {
+		http.Error(writer, "the selected host is required", http.StatusConflict)
+		return
+	}
+	columns, rows := terminalSize(request.URL.Query())
+	liveSession, err := h.Service.Open(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, hostID, columns, rows)
+	if err != nil {
+		status := http.StatusBadGateway
+		message := "SSH connection failed"
+		if errors.Is(err, remote.ErrUnauthorized) {
+			status, message = http.StatusForbidden, "access to this host is denied"
+		} else if errors.Is(err, remote.ErrAgentChannelRequired) {
+			status, message = http.StatusConflict, "this host requires an Agent channel"
+		} else if errors.Is(err, remote.ErrTimeout) {
+			status = http.StatusGatewayTimeout
+		}
+		http.Error(writer, message, status)
+		return
+	}
+	defer liveSession.Close()
+	terminal := liveSession.Terminal
+
+	upgrader := websocket.Upgrader{ReadBufferSize: 4096, WriteBufferSize: 4096, CheckOrigin: sameOrigin}
+	ws, err := upgrader.Upgrade(writer, request, nil)
+	if err != nil {
+		return
+	}
+	defer ws.Close()
+	decrement := h.Connections.add(user.ID)
+	defer decrement()
+	ws.SetReadLimit(64 * 1024)
+	_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
+	ws.SetPongHandler(func(string) error { return ws.SetReadDeadline(time.Now().Add(90 * time.Second)) })
+
+	var writeMu sync.Mutex
+	stopHeartbeat := make(chan struct{})
+	defer close(stopHeartbeat)
+	go func() {
+		ticker := time.NewTicker(h.heartbeatInterval())
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stopHeartbeat:
+				return
+			case <-ticker.C:
+				writeMu.Lock()
+				_ = ws.SetWriteDeadline(time.Now().Add(15 * time.Second))
+				err := ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(15*time.Second))
+				writeMu.Unlock()
+				if err != nil {
+					return
+				}
+			}
+		}
+	}()
+	writeOutput := func(data []byte) error {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		_ = ws.SetWriteDeadline(time.Now().Add(15 * time.Second))
+		return ws.WriteJSON(map[string]string{"type": "output", "data": string(data)})
+	}
+	outputDone := make(chan struct{})
+	go func() {
+		defer close(outputDone)
+		buffer := make([]byte, 32*1024)
+		for {
+			n, readErr := terminal.Output().Read(buffer)
+			if n > 0 && writeOutput(buffer[:n]) != nil {
+				return
+			}
+			if readErr != nil {
+				return
+			}
+		}
+	}()
+	for {
+		messageType, payload, readErr := ws.ReadMessage()
+		if readErr != nil || messageType != websocket.TextMessage {
+			break
+		}
+		_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
+		var message struct {
+			Type string `json:"type"`
+			Data string `json:"data"`
+			Cols int    `json:"cols"`
+			Rows int    `json:"rows"`
+		}
+		if json.Unmarshal(payload, &message) != nil {
+			continue
+		}
+		switch message.Type {
+		case "input":
+			_, _ = terminal.Input().Write([]byte(message.Data))
+		case "resize":
+			_ = terminal.Resize(message.Cols, message.Rows)
+		case "ping":
+			writeMu.Lock()
+			_ = ws.SetWriteDeadline(time.Now().Add(15 * time.Second))
+			_ = ws.WriteJSON(map[string]string{"type": "pong"})
+			writeMu.Unlock()
+		}
+	}
+	_ = terminal.Close()
+	_ = ws.Close()
+	select {
+	case <-outputDone:
+	case <-time.After(16 * time.Second):
+	}
+}
+
+func terminalSize(values url.Values) (int, int) {
+	columns, rows := 120, 40
+	if parsed, err := strconv.Atoi(values.Get("cols")); err == nil && parsed >= 1 && parsed <= 500 {
+		columns = parsed
+	}
+	if parsed, err := strconv.Atoi(values.Get("rows")); err == nil && parsed >= 1 && parsed <= 500 {
+		rows = parsed
+	}
+	return columns, rows
+}
+
+func sameOrigin(request *http.Request) bool {
+	origin := request.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	parsed, err := url.Parse(origin)
+	return err == nil && parsed.Host == request.Host
+}

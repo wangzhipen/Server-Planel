@@ -1,0 +1,261 @@
+// Package agenttunnel owns authenticated outbound WebSocket connections from Agents.
+package agenttunnel
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent"
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
+	"github.com/gorilla/websocket"
+)
+
+var (
+	ErrOffline = errors.New("agent tunnel is unavailable")
+	ErrFrame   = errors.New("agent tunnel frame is invalid")
+	ErrSession = errors.New("agent tunnel session is unavailable")
+)
+
+type agentAuthenticator interface {
+	Authenticate(context.Context, string, string, string) (agent.Record, error)
+}
+type sessionCloser interface{ CloseAgent(string) }
+
+// Manager keeps one outbound connection per authenticated Agent identity.
+// Any replacement atomically closes the old peer before accepting traffic.
+type Manager struct {
+	agents   agentAuthenticator
+	sessions sessionCloser
+	mu       sync.RWMutex
+	peers    map[string]*peer
+	channels map[string]*channel
+	upgrader websocket.Upgrader
+}
+
+type peer struct {
+	agentID string
+	hostID  string
+	ws      *websocket.Conn
+	writeMu sync.Mutex
+	done    chan struct{}
+}
+type channel struct {
+	session  agentsession.Session
+	incoming chan protocol.TunnelFrame
+	done     chan struct{}
+}
+
+// Channel is a purpose-bound Panel-to-Agent conversation. It cannot select a
+// target host or Agent beyond the session that created it.
+type Channel struct {
+	manager *Manager
+	value   *channel
+}
+
+func New(agents agentAuthenticator, sessions sessionCloser) *Manager {
+	return &Manager{agents: agents, sessions: sessions, peers: map[string]*peer{}, channels: map[string]*channel{}, upgrader: websocket.Upgrader{ReadBufferSize: 4096, WriteBufferSize: 4096, CheckOrigin: agentOrigin}}
+}
+
+func agentOrigin(request *http.Request) bool {
+	// Agents are non-browser clients. A browser Origin is never valid here.
+	return request.Header.Get("Origin") == ""
+}
+
+func (m *Manager) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet || m == nil || m.agents == nil {
+		writer.WriteHeader(http.StatusNotFound)
+		return
+	}
+	agentID, hostID := request.URL.Query().Get("agentId"), request.URL.Query().Get("hostId")
+	credential := agentCredential(request)
+	record, err := m.agents.Authenticate(request.Context(), agentID, credential, hostID)
+	if err != nil || record.AgentID != agentID || record.HostID != hostID {
+		http.Error(writer, "agent credential rejected", http.StatusUnauthorized)
+		return
+	}
+	ws, err := m.upgrader.Upgrade(writer, request, nil)
+	if err != nil {
+		return
+	}
+	peer := &peer{agentID: agentID, hostID: hostID, ws: ws, done: make(chan struct{})}
+	m.replace(peer)
+	defer m.remove(peer)
+	defer ws.Close()
+	ws.SetReadLimit(1 << 20)
+	_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
+	ws.SetPongHandler(func(string) error { return ws.SetReadDeadline(time.Now().Add(90 * time.Second)) })
+	for {
+		var frame protocol.TunnelFrame
+		if err := ws.ReadJSON(&frame); err != nil {
+			return
+		}
+		if !validInbound(frame) {
+			_ = peer.write(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "invalid tunnel frame"})
+			continue
+		}
+		if frame.Type == "ping" {
+			_ = peer.write(protocol.TunnelFrame{Type: "pong"})
+			continue
+		}
+		if !m.dispatch(peer.agentID, frame) {
+			_ = peer.write(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "no active panel session"})
+		}
+	}
+}
+
+func validInbound(frame protocol.TunnelFrame) bool {
+	if frame.Type == "ping" {
+		return frame.SessionID == "" && len(frame.Payload) == 0
+	}
+	return frame.SessionID != "" && frame.Type != "" && len(frame.Payload) <= 1<<20
+}
+
+func (m *Manager) replace(next *peer) {
+	m.mu.Lock()
+	previous := m.peers[next.agentID]
+	m.peers[next.agentID] = next
+	m.mu.Unlock()
+	if previous != nil {
+		previous.close()
+	}
+}
+func (m *Manager) remove(value *peer) {
+	m.mu.Lock()
+	if m.peers[value.agentID] == value {
+		delete(m.peers, value.agentID)
+	}
+	m.mu.Unlock()
+	value.close()
+	m.closeAgentChannels(value.agentID)
+	if m.sessions != nil {
+		m.sessions.CloseAgent(value.agentID)
+	}
+}
+func (m *Manager) closeAgentChannels(agentID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, item := range m.channels {
+		if item.session.AgentID == agentID {
+			delete(m.channels, id)
+			close(item.done)
+		}
+	}
+}
+func (m *Manager) Online(agentID string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	_, ok := m.peers[agentID]
+	return ok
+}
+func (p *peer) close() {
+	select {
+	case <-p.done:
+	default:
+		close(p.done)
+		_ = p.ws.Close()
+	}
+}
+func (p *peer) write(frame protocol.TunnelFrame) error {
+	p.writeMu.Lock()
+	defer p.writeMu.Unlock()
+	_ = p.ws.SetWriteDeadline(time.Now().Add(15 * time.Second))
+	return p.ws.WriteJSON(frame)
+}
+func (m *Manager) dispatch(agentID string, frame protocol.TunnelFrame) bool {
+	m.mu.RLock()
+	item, ok := m.channels[frame.SessionID]
+	m.mu.RUnlock()
+	if !ok || item.session.AgentID != agentID {
+		return false
+	}
+	select {
+	case <-item.done:
+		return false
+	default:
+	}
+	select {
+	case item.incoming <- frame:
+		return true
+	default:
+		return false
+	}
+}
+
+// Open binds a pre-authorized Agent session to the currently connected Agent.
+func (m *Manager) Open(session agentsession.Session) (*Channel, error) {
+	m.mu.Lock()
+	peer := m.peers[session.AgentID]
+	if peer == nil {
+		m.mu.Unlock()
+		return nil, ErrOffline
+	}
+	if _, exists := m.channels[session.ID]; exists {
+		m.mu.Unlock()
+		return nil, ErrSession
+	}
+	item := &channel{session: session, incoming: make(chan protocol.TunnelFrame, 32), done: make(chan struct{})}
+	m.channels[session.ID] = item
+	m.mu.Unlock()
+	if err := peer.write(protocol.TunnelFrame{Type: "open", SessionID: session.ID, Purpose: string(session.Purpose)}); err != nil {
+		m.Close(session.ID)
+		return nil, err
+	}
+	return &Channel{manager: m, value: item}, nil
+}
+func (c *Channel) Receive(ctx context.Context) (protocol.TunnelFrame, error) {
+	if c == nil || c.value == nil {
+		return protocol.TunnelFrame{}, ErrSession
+	}
+	select {
+	case <-ctx.Done():
+		return protocol.TunnelFrame{}, ctx.Err()
+	case <-c.value.done:
+		return protocol.TunnelFrame{}, ErrSession
+	case frame := <-c.value.incoming:
+		return frame, nil
+	}
+}
+func (c *Channel) Send(frame protocol.TunnelFrame) error {
+	if c == nil || c.value == nil || frame.SessionID != c.value.session.ID {
+		return ErrSession
+	}
+	c.manager.mu.RLock()
+	peer := c.manager.peers[c.value.session.AgentID]
+	c.manager.mu.RUnlock()
+	if peer == nil {
+		return ErrOffline
+	}
+	return peer.write(frame)
+}
+func (m *Manager) Close(sessionID string) {
+	m.mu.Lock()
+	item := m.channels[sessionID]
+	if item != nil {
+		delete(m.channels, sessionID)
+		close(item.done)
+	}
+	var peer *peer
+	if item != nil {
+		peer = m.peers[item.session.AgentID]
+	}
+	m.mu.Unlock()
+	if item != nil && peer != nil {
+		_ = peer.write(protocol.TunnelFrame{Type: "close", SessionID: sessionID})
+	}
+}
+func agentCredential(request *http.Request) string {
+	const prefix = "Agent "
+	value := request.Header.Get("Authorization")
+	if len(value) < len(prefix) || value[:len(prefix)] != prefix {
+		return ""
+	}
+	return value[len(prefix):]
+}
+
+// MarshalPayload keeps callers from constructing subtly invalid raw payloads.
+func MarshalPayload(value any) json.RawMessage { raw, _ := json.Marshal(value); return raw }

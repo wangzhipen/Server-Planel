@@ -1,0 +1,592 @@
+// Package web renders V4 pages from server-owned authentication and Host state.
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"html/template"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent"
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
+	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
+	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/credentials"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
+)
+
+const sessionCookie = "panel_v4_session"
+
+type Services struct {
+	Auth          *auth.Service
+	Credentials   *credentials.Resolver
+	Hosts         *hosts.AccessResolver
+	StaticDir     string
+	SecureCookies bool
+	Monitor       monitoringCollector
+	Terminal      http.Handler
+	Agents        *agent.Repository
+	AgentTunnel   *agenttunnel.Manager
+	AgentSessions *agentsession.Manager
+}
+
+type monitoringCollector interface {
+	Collect(context.Context, hosts.User, string) (monitoring.Sample, error)
+}
+type Server struct {
+	services      Services
+	mux           *http.ServeMux
+	shell         *template.Template
+	monitorShell  *template.Template
+	terminalShell *template.Template
+}
+
+func NewServer(services Services) *Server {
+	server := &Server{services: services, mux: http.NewServeMux(), shell: template.Must(template.New("shell").Parse(shellTemplatePhase21)), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean))}
+	server.routes()
+	return server
+}
+func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
+	s.mux.ServeHTTP(writer, request)
+}
+func (s *Server) routes() {
+	s.mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir(s.services.StaticDir))))
+	s.mux.HandleFunc("/", s.home)
+	s.mux.HandleFunc("/health", s.health)
+	s.mux.HandleFunc("/login", s.login)
+	s.mux.HandleFunc("/logout", s.logout)
+	s.mux.HandleFunc("/api/v4/hosts/", s.monitorAPIPhase21)
+	s.mux.HandleFunc("/api/v4/agent/enrollment-token", s.agentEnrollmentToken)
+	s.mux.HandleFunc("/agent/v4/register", s.agentRegister)
+	s.mux.HandleFunc("/agent/v4/heartbeat", s.agentHeartbeat)
+	s.mux.HandleFunc("/agent/v4/metrics", s.agentMetrics)
+	if s.services.AgentTunnel != nil {
+		s.mux.Handle("/agent/v4/tunnel", s.services.AgentTunnel)
+	}
+	if s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
+		s.mux.Handle("/ws/v4/agent", &agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel})
+	}
+	if s.services.Terminal != nil {
+		s.mux.Handle("/ws/v4/terminal", s.services.Terminal)
+	}
+	for _, path := range []string{"/servers", "/terminal", "/monitor", "/files", "/transfers", "/software", "/host-operations", "/audit", "/settings"} {
+		s.mux.HandleFunc(path, s.pagePhase21)
+	}
+}
+
+func (s *Server) health(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(writer).Encode(map[string]any{"status": "ok", "version": "v4", "time": time.Now().UTC().Format(time.RFC3339Nano)})
+}
+
+type monitoringHistorian interface {
+	History(context.Context, string, string) ([]monitoring.HistoryPoint, error)
+}
+
+func (s *Server) monitorAPIPhase21(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet && request.Method != http.MethodPost {
+		writer.WriteHeader(http.StatusNotFound)
+		return
+	}
+	const prefix = "/api/v4/hosts/"
+	remainder := strings.TrimPrefix(request.URL.Path, prefix)
+	endpoint := ""
+	switch {
+	case strings.HasSuffix(remainder, "/agent/registration-token"):
+		s.agentRegistrationToken(writer, request, strings.TrimSuffix(remainder, "/agent/registration-token"))
+		return
+	case strings.HasSuffix(remainder, "/monitor/current"):
+		endpoint, remainder = "current", strings.TrimSuffix(remainder, "/monitor/current")
+	case strings.HasSuffix(remainder, "/monitor/history"):
+		endpoint, remainder = "history", strings.TrimSuffix(remainder, "/monitor/history")
+	default:
+		writer.WriteHeader(http.StatusNotFound)
+		return
+	}
+	hostID := strings.TrimSuffix(remainder, "/")
+	if hostID == "" || strings.Contains(hostID, "/") {
+		writeAPIError(writer, http.StatusBadRequest, "invalid host")
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	hostUser := hosts.User{ID: user.ID, Role: user.Role}
+	if _, err := s.services.Hosts.AuthorizeHost(hostUser, hostID); err != nil {
+		writeAPIError(writer, http.StatusForbidden, "host access denied")
+		return
+	}
+	if s.services.Monitor == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "monitoring unavailable")
+		return
+	}
+	if endpoint == "history" {
+		history, ok := s.services.Monitor.(monitoringHistorian)
+		if !ok {
+			writeAPIError(writer, http.StatusServiceUnavailable, "monitoring history unavailable")
+			return
+		}
+		points, err := history.History(request.Context(), hostID, request.URL.Query().Get("range"))
+		if err != nil {
+			writeAPIError(writer, http.StatusBadGateway, "monitoring history unavailable")
+			return
+		}
+		writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "range": monitoring.ParseHistoryRange(request.URL.Query().Get("range")).Name, "points": points})
+		return
+	}
+	sample, err := s.services.Monitor.Collect(request.Context(), hostUser, hostID)
+	if err != nil {
+		status, message := monitorErrorStatus(err)
+		writeAPIError(writer, status, message)
+		return
+	}
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "sample": sample})
+}
+
+func (s *Server) agentRegistrationToken(writer http.ResponseWriter, request *http.Request, hostID string) {
+	if request.Method != http.MethodPost || strings.Trim(hostID, "/") == "" {
+		writer.WriteHeader(http.StatusNotFound)
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil || user.Role != "admin" {
+		writeAPIError(writer, http.StatusForbidden, "admin access required")
+		return
+	}
+	host, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, strings.Trim(hostID, "/"))
+	if err != nil || s.services.Agents == nil {
+		writeAPIError(writer, http.StatusBadRequest, "agent host is unavailable")
+		return
+	}
+	record, id, token, err := s.services.Agents.Issue(request.Context(), host, 15*time.Minute)
+	if err != nil {
+		writeAPIError(writer, http.StatusBadGateway, "could not issue registration token")
+		return
+	}
+	_ = record
+	writer.Header().Set("Cache-Control", "no-store")
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "agentId": id, "hostId": host.ID, "registrationToken": token, "expiresInSeconds": 900})
+}
+
+// agentEnrollmentToken issues a one-time capability without requiring a pre-created Host.
+func (s *Server) agentEnrollmentToken(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost || s.services.Agents == nil {
+		writer.WriteHeader(http.StatusNotFound)
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	if user.Role != "admin" {
+		writeAPIError(writer, http.StatusForbidden, "admin access required")
+		return
+	}
+	token, enrollment, err := s.services.Agents.IssueEnrollment(request.Context(), user.ID, 15*time.Minute)
+	if err != nil {
+		writeAPIError(writer, http.StatusInternalServerError, "could not issue enrollment token")
+		return
+	}
+	writer.Header().Set("Cache-Control", "no-store")
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "registrationToken": token, "expiresAt": enrollment.ExpiresAt})
+}
+func decodeAgentRequest(writer http.ResponseWriter, request *http.Request, destination any) bool {
+	request.Body = http.MaxBytesReader(writer, request.Body, 1<<20)
+	if request.Header.Get("Content-Type") != "" && !strings.Contains(request.Header.Get("Content-Type"), "application/json") {
+		writeAPIError(writer, http.StatusUnsupportedMediaType, "JSON is required")
+		return false
+	}
+	if json.NewDecoder(request.Body).Decode(destination) != nil {
+		writeAPIError(writer, http.StatusBadRequest, "invalid agent payload")
+		return false
+	}
+	return true
+}
+func validEnvelope(value protocol.Envelope) bool {
+	if value.ProtocolVersion != protocol.Version || value.AgentID == "" || value.HostID == "" || value.AgentVersion == "" || value.Timestamp == "" {
+		return false
+	}
+	_, err := time.Parse(time.RFC3339Nano, value.Timestamp)
+	return err == nil
+}
+func validEnrollmentEnvelope(value protocol.Envelope) bool {
+	if value.ProtocolVersion != protocol.Version || value.AgentID == "" || value.AgentVersion == "" || value.HostID != "" || value.Timestamp == "" {
+		return false
+	}
+	_, err := time.Parse(time.RFC3339Nano, value.Timestamp)
+	return err == nil
+}
+func observedRemoteAddress(request *http.Request) string {
+	host, _, err := net.SplitHostPort(request.RemoteAddr)
+	if err == nil {
+		return host
+	}
+	return strings.TrimSpace(request.RemoteAddr)
+}
+func agentCredential(request *http.Request) string {
+	value := request.Header.Get("Authorization")
+	if !strings.HasPrefix(value, "Agent ") {
+		return ""
+	}
+	return strings.TrimSpace(strings.TrimPrefix(value, "Agent "))
+}
+func (s *Server) agentRegister(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost || s.services.Agents == nil {
+		writer.WriteHeader(http.StatusNotFound)
+		return
+	}
+	var payload protocol.RegisterRequest
+	if !decodeAgentRequest(writer, request, &payload) || (!validEnvelope(payload.Envelope) && !validEnrollmentEnvelope(payload.Envelope)) {
+		writeAPIError(writer, http.StatusBadRequest, "invalid registration envelope")
+		return
+	}
+	if payload.HostID == "" {
+		result, host, err := s.services.Agents.RegisterEnrollment(request.Context(), payload, observedRemoteAddress(request))
+		if err != nil {
+			writeAPIError(writer, http.StatusUnauthorized, "agent enrollment rejected")
+			return
+		}
+		writer.Header().Set("Cache-Control", "no-store")
+		writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "agentId": result.AgentID, "hostId": result.HostID, "credential": result.Credential, "host": map[string]any{"name": host.Name, "address": host.Address, "connectionMode": "agent"}})
+		return
+	}
+	host, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: "agent", Role: "admin"}, payload.HostID)
+	if err != nil {
+		writeAPIError(writer, http.StatusForbidden, "agent host is unavailable")
+		return
+	}
+	result, err := s.services.Agents.Register(request.Context(), payload, host)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "agent registration rejected")
+		return
+	}
+	writer.Header().Set("Cache-Control", "no-store")
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "agentId": result.AgentID, "hostId": result.HostID, "credential": result.Credential})
+}
+func (s *Server) authenticatedAgent(request *http.Request, envelope protocol.Envelope) (hosts.Host, bool) {
+	if !validEnvelope(envelope) || s.services.Agents == nil {
+		return hosts.Host{}, false
+	}
+	record, err := s.services.Agents.Authenticate(request.Context(), envelope.AgentID, agentCredential(request), envelope.HostID)
+	if err != nil || record.HostID != envelope.HostID {
+		return hosts.Host{}, false
+	}
+	host, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: "agent", Role: "admin"}, envelope.HostID)
+	if err != nil || host.ConnectionMode != "agent" || !host.Enabled {
+		return hosts.Host{}, false
+	}
+	return host, true
+}
+func (s *Server) agentHeartbeat(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var payload protocol.HeartbeatRequest
+	if !decodeAgentRequest(writer, request, &payload) || !validEnvelope(payload.Envelope) {
+		writeAPIError(writer, http.StatusBadRequest, "invalid heartbeat envelope")
+		return
+	}
+	if _, ok := s.authenticatedAgent(request, payload.Envelope); !ok {
+		writeAPIError(writer, http.StatusUnauthorized, "agent credential rejected")
+		return
+	}
+	record, err := s.services.Agents.Heartbeat(request.Context(), payload)
+	if err != nil {
+		writeAPIError(writer, http.StatusBadGateway, "heartbeat failed")
+		return
+	}
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "status": record.Status})
+}
+func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var payload protocol.MetricsRequest
+	if !decodeAgentRequest(writer, request, &payload) || !validEnvelope(payload.Envelope) {
+		writeAPIError(writer, http.StatusBadRequest, "invalid metrics envelope")
+		return
+	}
+	if _, ok := s.authenticatedAgent(request, payload.Envelope); !ok {
+		writeAPIError(writer, http.StatusUnauthorized, "agent credential rejected")
+		return
+	}
+	record, err := s.services.Agents.SaveMetrics(request.Context(), payload)
+	if err != nil {
+		writeAPIError(writer, http.StatusBadGateway, "metrics failed")
+		return
+	}
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "status": record.Status})
+}
+
+func monitorErrorStatus(err error) (int, string) {
+	if errors.Is(err, hosts.ErrDenied) {
+		return http.StatusForbidden, "host access denied"
+	}
+	if errors.Is(err, remote.ErrAgentChannelRequired) {
+		return http.StatusConflict, "host requires agent channel"
+	}
+	if errors.Is(err, remote.ErrTimeout) {
+		return http.StatusGatewayTimeout, "monitoring timed out"
+	}
+	return http.StatusBadGateway, "monitoring unavailable"
+}
+
+func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) {
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		http.Redirect(writer, request, "/login", http.StatusFound)
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		http.Redirect(writer, request, "/login", http.StatusFound)
+		return
+	}
+	session, err := s.services.Auth.Session(request.Context(), cookie.Value)
+	if err != nil {
+		http.Redirect(writer, request, "/login", http.StatusFound)
+		return
+	}
+	visible, err := s.services.Hosts.AccessibleHosts(hosts.User{ID: user.ID, Role: user.Role})
+	if err != nil {
+		http.Error(writer, "host list is unavailable", http.StatusInternalServerError)
+		return
+	}
+	selection := hosts.ResolveSelected(visible, request.URL.Query().Get("host"), session.SelectedHostID)
+	if selection.PersistID != "" || (selection.Host == nil && session.SelectedHostID != "") {
+		if err := s.services.Auth.SetSelectedHost(request.Context(), cookie.Value, selection.PersistID); err != nil {
+			http.Error(writer, "unable to save the selected host", http.StatusInternalServerError)
+			return
+		}
+	}
+	var currentSample *monitoring.Sample
+	monitorError := ""
+	if request.URL.Path == "/monitor" && selection.Host != nil && s.services.Monitor != nil {
+		sample, collectErr := s.services.Monitor.Collect(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, selection.Host.ID)
+		if collectErr != nil {
+			monitorError = "当前监控暂不可用"
+		} else {
+			currentSample = &sample
+		}
+	}
+	view := s.shell
+	if request.URL.Path == "/monitor" {
+		view = s.monitorShell
+	} else if request.URL.Path == "/terminal" {
+		view = s.terminalShell
+	}
+	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := view.Execute(writer, map[string]any{"User": user, "Hosts": visible, "Selected": selection.Host, "SelectionNotice": selection.Notice, "Page": request.URL.Path, "Now": time.Now().Format("2006-01-02 15:04"), "Monitor": currentSample, "MonitorError": monitorError}); err != nil {
+		http.Error(writer, "page rendering failed", http.StatusInternalServerError)
+	}
+}
+
+func (s *Server) monitorCurrent(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
+		writer.WriteHeader(http.StatusNotFound)
+		return
+	}
+	const prefix = "/api/v4/hosts/"
+	remainder := strings.TrimPrefix(request.URL.Path, prefix)
+	if !strings.HasSuffix(remainder, "/monitor/current") {
+		writer.WriteHeader(http.StatusNotFound)
+		return
+	}
+	hostID := strings.TrimSuffix(remainder, "/monitor/current")
+	hostID = strings.TrimSuffix(hostID, "/")
+	if hostID == "" || strings.Contains(hostID, "/") {
+		writeAPIError(writer, http.StatusBadRequest, "invalid host")
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	if s.services.Monitor == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "monitoring unavailable")
+		return
+	}
+	sample, err := s.services.Monitor.Collect(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, hostID)
+	if err != nil {
+		status := http.StatusBadGateway
+		message := "monitoring unavailable"
+		if errors.Is(err, hosts.ErrDenied) {
+			status, message = http.StatusForbidden, "host access denied"
+		} else if errors.Is(err, remote.ErrAgentChannelRequired) {
+			status, message = http.StatusConflict, "host requires agent channel"
+		} else if errors.Is(err, remote.ErrTimeout) {
+			status, message = http.StatusGatewayTimeout, "monitoring timed out"
+		}
+		writeAPIError(writer, status, message)
+		return
+	}
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "sample": sample})
+}
+
+func writeAPIError(writer http.ResponseWriter, status int, message string) {
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	writer.WriteHeader(status)
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": false, "message": message})
+}
+func (s *Server) home(writer http.ResponseWriter, request *http.Request) {
+	http.Redirect(writer, request, "/servers", http.StatusFound)
+}
+func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
+	if request.Method == http.MethodGet {
+		renderLogin(writer, "")
+		return
+	}
+	if request.Method != http.MethodPost {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	request.Body = http.MaxBytesReader(writer, request.Body, 8<<10)
+	if err := request.ParseForm(); err != nil {
+		http.Error(writer, "登录请求无效", http.StatusBadRequest)
+		return
+	}
+	session, _, err := s.services.Auth.Login(request.Context(), request.FormValue("username"), request.FormValue("password"))
+	if err != nil {
+		renderLogin(writer, "用户名或密码错误")
+		return
+	}
+	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: session.Token, Path: "/", HttpOnly: true, Secure: s.services.SecureCookies, SameSite: http.SameSiteStrictMode, Expires: session.ExpiresAt})
+	http.Redirect(writer, request, "/servers", http.StatusFound)
+}
+func (s *Server) logout(writer http.ResponseWriter, request *http.Request) {
+	if cookie, err := request.Cookie(sessionCookie); err == nil {
+		if err := s.services.Auth.Logout(request.Context(), cookie.Value); err != nil {
+			http.Error(writer, "退出登录失败，请重试", http.StatusInternalServerError)
+			return
+		}
+	}
+	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: s.services.SecureCookies, MaxAge: -1, SameSite: http.SameSiteStrictMode})
+	http.Redirect(writer, request, "/login", http.StatusFound)
+}
+func ValidateStaticDir(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return errors.New("static directory is not a directory")
+	}
+	return nil
+}
+func (s *Server) page(writer http.ResponseWriter, request *http.Request) {
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		http.Redirect(writer, request, "/login", http.StatusFound)
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		http.Redirect(writer, request, "/login", http.StatusFound)
+		return
+	}
+	session, err := s.services.Auth.Session(request.Context(), cookie.Value)
+	if err != nil {
+		http.Redirect(writer, request, "/login", http.StatusFound)
+		return
+	}
+	hostID := request.URL.Query().Get("host")
+	if hostID == "" {
+		hostID = session.SelectedHostID
+	}
+	if hostID != "" {
+		if _, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, hostID); err != nil {
+			http.Error(writer, "当前账号无权访问该服务器", http.StatusForbidden)
+			return
+		}
+		if request.URL.Query().Get("host") != "" {
+			if err := s.services.Auth.SetSelectedHost(request.Context(), cookie.Value, hostID); err != nil {
+				http.Error(writer, "保存当前服务器失败，请重试", http.StatusInternalServerError)
+				return
+			}
+		}
+	}
+	visible, err := s.services.Hosts.AccessibleHosts(hosts.User{ID: user.ID, Role: user.Role})
+	if err != nil {
+		http.Error(writer, "服务器列表暂不可用", http.StatusInternalServerError)
+		return
+	}
+	var selected *hosts.Host
+	for index := range visible {
+		if visible[index].ID == hostID {
+			selected = &visible[index]
+			break
+		}
+	}
+	var currentSample *monitoring.Sample
+	monitorError := ""
+	if request.URL.Path == "/monitor" && selected != nil && s.services.Monitor != nil {
+		sample, collectErr := s.services.Monitor.Collect(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, selected.ID)
+		if collectErr != nil {
+			monitorError = "当前监控暂不可用"
+		} else {
+			currentSample = &sample
+		}
+	}
+	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+	view := s.shell
+	if request.URL.Path == "/monitor" {
+		view = s.monitorShell
+	} else if request.URL.Path == "/terminal" {
+		view = s.terminalShell
+	}
+	if err := view.Execute(writer, map[string]any{"User": user, "Hosts": visible, "Selected": selected, "Page": request.URL.Path, "Now": time.Now().Format("2006-01-02 15:04"), "Monitor": currentSample, "MonitorError": monitorError}); err != nil {
+		http.Error(writer, "页面渲染失败，请重试", http.StatusInternalServerError)
+	}
+}
+func renderLogin(writer http.ResponseWriter, message string) {
+	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_ = template.Must(template.New("login").Parse(loginTemplate)).Execute(writer, map[string]string{"Message": message})
+}
+
+const loginTemplate = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>服务器管理面板</title><style>body{margin:0;background:#f5f7fb;color:#17233d;font:14px system-ui}.auth{max-width:360px;margin:12vh auto;background:#fff;border:1px solid #e3e8f3;border-radius:8px;padding:28px}.auth input{box-sizing:border-box;width:100%;margin:8px 0;padding:10px;border:1px solid #cfd8e8;border-radius:6px}.auth button{width:100%;padding:10px;border:0;border-radius:6px;background:#635bdf;color:#fff}.error{color:#d63545}</style></head><body><form class="auth" method="post" action="/login"><h1>服务器管理面板</h1>{{if .Message}}<p class="error">{{.Message}}</p>{{end}}<input name="username" autocomplete="username" placeholder="用户名"><input name="password" type="password" autocomplete="current-password" placeholder="密码"><button>登录</button></form></body></html>`
+const shellTemplate = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/static/css/styles.css"><title>服务器管理面板</title><style>:root{--primary:#635bdf;--ink:#17233d;--muted:#6d7b95;--line:#e1e7f1;--surface:#fff;--page:#f5f7fb}*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:14px system-ui}.top{height:62px;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:20px;padding:0 28px}.brand{font-weight:700}.user{margin-left:auto;color:var(--muted)}.layout{display:grid;grid-template-columns:190px 1fr;min-height:calc(100vh - 62px)}nav{padding:18px 12px;background:var(--surface);border-right:1px solid var(--line)}nav a{display:block;padding:10px 12px;margin:3px 0;border-radius:6px;color:var(--muted);text-decoration:none}nav a.active{background:var(--primary);color:#fff}main{padding:24px}.card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:18px;margin-bottom:16px}.host{display:flex;gap:10px;align-items:center}.badge{font-size:12px;padding:3px 7px;border-radius:4px;background:#e8f7ed;color:#22763b}.muted{color:var(--muted)}select{padding:8px;border:1px solid var(--line);border-radius:6px;background:#fff}</style></head><body><header class="top"><strong class="brand">服务器管理面板</strong><form method="get" action="{{.Page}}"><select name="host" onchange="this.form.submit()"><option value="">选择服务器</option>{{range .Hosts}}<option value="{{.ID}}" {{if $.Selected}}{{if eq $.Selected.ID .ID}}selected{{end}}{{end}}>{{.Name}}</option>{{end}}</select></form><span class="user">{{.User.Username}} · {{.User.Role}}</span><a href="/logout">退出</a></header><div class="layout"><nav><a class="{{if eq $.Page "/servers"}}active{{end}}" href="/servers">服务器</a><a class="{{if eq $.Page "/terminal"}}active{{end}}" href="/terminal">终端</a><a class="{{if eq $.Page "/monitor"}}active{{end}}" href="/monitor">监控</a><a class="{{if eq $.Page "/files"}}active{{end}}" href="/files">文件</a><a class="{{if eq $.Page "/settings"}}active{{end}}" href="/settings">设置</a></nav><main><section class="card"><h1>{{if eq .Page "/servers"}}服务器{{else}}{{.Page}}{{end}}</h1>{{if .Selected}}<div class="host"><strong>{{.Selected.Name}}</strong><span>{{.Selected.Address}}</span><span class="badge">{{.Selected.ConnectionMode}}</span></div>{{else}}<p class="muted">请选择一台已授权服务器后继续操作。</p>{{end}}</section><section class="card"><p class="muted">V4 Phase 1 服务端渲染 Shell。当前时间：{{.Now}}</p></section></main></div></body></html>`

@@ -1,0 +1,284 @@
+// Package monitoring normalizes collector output into one server-owned sample model.
+package monitoring
+
+import (
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Sample struct {
+	Source           string          `json:"source"`
+	ConnectionStatus string          `json:"connectionStatus,omitempty"`
+	CapturedAt       time.Time       `json:"capturedAt"`
+	Hostname         string          `json:"hostname"`
+	OS               string          `json:"os"`
+	OSVersion        string          `json:"osVersion,omitempty"`
+	Kernel           string          `json:"kernel"`
+	Architecture     string          `json:"architecture"`
+	UptimeSeconds    float64         `json:"uptimeSeconds"`
+	BootTime         time.Time       `json:"bootTime,omitempty"`
+	ProcessCount     int             `json:"processCount"`
+	TCPConnections   int             `json:"tcpConnections"`
+	CPU              CPUSample       `json:"cpu"`
+	Memory           MemorySample    `json:"memory"`
+	Swap             SwapSample      `json:"swap"`
+	Load             LoadSample      `json:"load"`
+	Disk             []DiskSample    `json:"disk"`
+	DiskIO           []DiskIOSample  `json:"diskIO"`
+	Network          []NetworkSample `json:"network"`
+	ProcessTop       []ProcessSample `json:"processTop"`
+}
+
+type CPUSample struct {
+	Usage  float64 `json:"usage"`
+	User   float64 `json:"user"`
+	System float64 `json:"system"`
+	Idle   float64 `json:"idle"`
+	IOWait float64 `json:"iowait"`
+	Cores  int     `json:"cores"`
+}
+type MemorySample struct {
+	TotalBytes     int64   `json:"totalBytes"`
+	UsedBytes      int64   `json:"usedBytes"`
+	AvailableBytes int64   `json:"availableBytes"`
+	Usage          float64 `json:"usage"`
+}
+type SwapSample struct {
+	TotalBytes int64 `json:"totalBytes"`
+	UsedBytes  int64 `json:"usedBytes"`
+}
+type LoadSample struct {
+	One     float64 `json:"one"`
+	Five    float64 `json:"five"`
+	Fifteen float64 `json:"fifteen"`
+}
+type DiskSample struct {
+	Filesystem string  `json:"filesystem"`
+	Mount      string  `json:"mount"`
+	TotalBytes int64   `json:"totalBytes"`
+	UsedBytes  int64   `json:"usedBytes"`
+	FreeBytes  int64   `json:"freeBytes"`
+	Usage      float64 `json:"usage"`
+}
+type NetworkSample struct {
+	Interface         string   `json:"interface"`
+	Addresses         []string `json:"addresses,omitempty"`
+	ReceiveBytes      int64    `json:"receiveBytes"`
+	TransmitBytes     int64    `json:"transmitBytes"`
+	ReceivePackets    int64    `json:"receivePackets"`
+	TransmitPackets   int64    `json:"transmitPackets"`
+	ReceiveErrors     int64    `json:"receiveErrors"`
+	TransmitErrors    int64    `json:"transmitErrors"`
+	ReceiveDrops      int64    `json:"receiveDrops"`
+	TransmitDrops     int64    `json:"transmitDrops"`
+	ReceiveRateBytes  float64  `json:"receiveRateBytes"`
+	TransmitRateBytes float64  `json:"transmitRateBytes"`
+}
+type DiskIOSample struct {
+	Device         string  `json:"device"`
+	ReadBytes      int64   `json:"readBytes"`
+	WriteBytes     int64   `json:"writeBytes"`
+	ReadRateBytes  float64 `json:"readRateBytes"`
+	WriteRateBytes float64 `json:"writeRateBytes"`
+}
+type ProcessSample struct {
+	PID    int     `json:"pid"`
+	User   string  `json:"user"`
+	Name   string  `json:"name"`
+	CPU    float64 `json:"cpu"`
+	Memory float64 `json:"memory"`
+}
+
+func Normalize(raw string, capturedAt time.Time) (Sample, error) {
+	sections := splitSections(raw)
+	if strings.TrimSpace(sections["__V4_HOST__"]) == "" {
+		return Sample{}, errors.New("collector output has no hostname")
+	}
+	sample := Sample{CapturedAt: capturedAt.UTC(), Hostname: firstLine(sections["__V4_HOST__"]), Disk: []DiskSample{}, DiskIO: []DiskIOSample{}, Network: []NetworkSample{}, ProcessTop: []ProcessSample{}}
+	unam := strings.Fields(firstLine(sections["__V4_UNAME__"]))
+	if len(unam) > 0 {
+		sample.OS = unam[0]
+	}
+	if len(unam) > 1 {
+		sample.Kernel = unam[1]
+	}
+	if len(unam) > 2 {
+		sample.Architecture = strings.Join(unam[2:], " ")
+	}
+	sample.UptimeSeconds = parseFloat(firstLine(sections["__V4_UPTIME__"]))
+	if sample.UptimeSeconds > 0 {
+		sample.BootTime = capturedAt.UTC().Add(-time.Duration(sample.UptimeSeconds * float64(time.Second)))
+	}
+	sample.ProcessCount = parseInt(firstLine(sections["__V4_PROCESSES__"]))
+	sample.TCPConnections = parseInt(firstLine(sections["__V4_TCP__"]))
+	sample.CPU.Cores = parseInt(firstLine(sections["__V4_CORES__"]))
+	load := strings.Fields(firstLine(sections["__V4_LOAD__"]))
+	if len(load) > 0 {
+		sample.Load.One = parseFloat(load[0])
+	}
+	if len(load) > 1 {
+		sample.Load.Five = parseFloat(load[1])
+	}
+	if len(load) > 2 {
+		sample.Load.Fifteen = parseFloat(load[2])
+	}
+	cpu := strings.Fields(firstLine(sections["__V4_CPU__"]))
+	if len(cpu) > 0 {
+		sample.CPU.User = parseFloat(cpu[0])
+	}
+	if len(cpu) > 1 {
+		sample.CPU.System = parseFloat(cpu[1])
+	}
+	if len(cpu) > 2 {
+		sample.CPU.Idle = parseFloat(cpu[2])
+	}
+	if len(cpu) > 3 {
+		sample.CPU.IOWait = parseFloat(cpu[3])
+	}
+	sample.CPU.Usage = clamp(100 - sample.CPU.Idle)
+	parseMemory(&sample, sections["__V4_MEM__"])
+	parseDisk(&sample, sections["__V4_DISK__"])
+	parseDiskIO(&sample, sections["__V4_DISK_IO__"])
+	parseNetwork(&sample, sections["__V4_NET__"])
+	parseAddresses(&sample, sections["__V4_ADDR__"])
+	parseProcessTop(&sample, sections["__V4_TOP__"])
+	return sample, nil
+}
+
+func splitSections(raw string) map[string]string {
+	sections := map[string]string{}
+	current := ""
+	var body strings.Builder
+	flush := func() {
+		if current != "" {
+			sections[current] = strings.TrimSpace(body.String())
+		}
+		body.Reset()
+	}
+	for _, line := range strings.Split(raw, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "__V4_") && strings.HasSuffix(trimmed, "__") {
+			flush()
+			current = trimmed
+			continue
+		}
+		if current != "" {
+			body.WriteString(line)
+			body.WriteByte('\n')
+		}
+	}
+	flush()
+	return sections
+}
+func firstLine(value string) string {
+	if index := strings.IndexByte(value, '\n'); index >= 0 {
+		return strings.TrimSpace(value[:index])
+	}
+	return strings.TrimSpace(value)
+}
+func parseFloat(value string) float64 {
+	parsed, _ := strconv.ParseFloat(strings.TrimSpace(value), 64)
+	return parsed
+}
+func parseInt(value string) int { parsed, _ := strconv.Atoi(strings.TrimSpace(value)); return parsed }
+func parseBytes(value, unit string) int64 {
+	parsed, _ := strconv.ParseInt(value, 10, 64)
+	if unit == "kB" {
+		return parsed * 1024
+	}
+	return parsed
+}
+func clamp(value float64) float64 {
+	if value < 0 {
+		return 0
+	}
+	if value > 100 {
+		return 100
+	}
+	return value
+}
+
+func parseMemory(sample *Sample, raw string) {
+	values := map[string]int64{}
+	for _, line := range strings.Split(raw, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		values[strings.TrimSuffix(fields[0], ":")] = parseBytes(fields[1], fieldOr(fields, 2, ""))
+	}
+	sample.Memory.TotalBytes = values["MemTotal"]
+	sample.Memory.AvailableBytes = values["MemAvailable"]
+	sample.Memory.UsedBytes = sample.Memory.TotalBytes - sample.Memory.AvailableBytes
+	if sample.Memory.TotalBytes > 0 {
+		sample.Memory.Usage = clamp(float64(sample.Memory.UsedBytes) * 100 / float64(sample.Memory.TotalBytes))
+	}
+	sample.Swap.TotalBytes = values["SwapTotal"]
+	sample.Swap.UsedBytes = sample.Swap.TotalBytes - values["SwapFree"]
+}
+func fieldOr(fields []string, index int, fallback string) string {
+	if len(fields) > index {
+		return fields[index]
+	}
+	return fallback
+}
+func parseDisk(sample *Sample, raw string) {
+	for _, line := range strings.Split(raw, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 6 || fields[0] == "Filesystem" {
+			continue
+		}
+		usage := strings.TrimSuffix(fields[4], "%")
+		sample.Disk = append(sample.Disk, DiskSample{Filesystem: fields[0], TotalBytes: parseBytes(fields[1], "kB"), UsedBytes: parseBytes(fields[2], "kB"), FreeBytes: parseBytes(fields[3], "kB"), Usage: parseFloat(usage), Mount: strings.Join(fields[5:], " ")})
+	}
+}
+func parseDiskIO(sample *Sample, raw string) {
+	for _, line := range strings.Split(raw, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 11 || strings.HasPrefix(fields[2], "loop") || strings.HasPrefix(fields[2], "ram") {
+			continue
+		}
+		sample.DiskIO = append(sample.DiskIO, DiskIOSample{Device: fields[2], ReadBytes: parseInt64(fields[5]) * 512, WriteBytes: parseInt64(fields[9]) * 512})
+	}
+}
+func parseNetwork(sample *Sample, raw string) {
+	for _, line := range strings.Split(raw, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "Inter-") || strings.HasPrefix(line, "face") || !strings.Contains(line, ":") {
+			continue
+		}
+		parts := strings.SplitN(line, ":", 2)
+		fields := strings.Fields(parts[1])
+		if len(fields) < 16 {
+			continue
+		}
+		sample.Network = append(sample.Network, NetworkSample{Interface: strings.TrimSpace(parts[0]), ReceiveBytes: parseInt64(fields[0]), TransmitBytes: parseInt64(fields[8]), ReceivePackets: parseInt64(fields[1]), ReceiveErrors: parseInt64(fields[2]), ReceiveDrops: parseInt64(fields[3]), TransmitPackets: parseInt64(fields[9]), TransmitErrors: parseInt64(fields[10]), TransmitDrops: parseInt64(fields[11])})
+	}
+}
+func parseAddresses(sample *Sample, raw string) {
+	byInterface := map[string]*NetworkSample{}
+	for index := range sample.Network {
+		byInterface[sample.Network[index].Interface] = &sample.Network[index]
+	}
+	for _, line := range strings.Split(raw, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 4 || (fields[2] != "inet" && fields[2] != "inet6") {
+			continue
+		}
+		if network := byInterface[fields[1]]; network != nil {
+			network.Addresses = append(network.Addresses, fields[3])
+		}
+	}
+}
+func parseInt64(value string) int64 { parsed, _ := strconv.ParseInt(value, 10, 64); return parsed }
+func parseProcessTop(sample *Sample, raw string) {
+	for _, line := range strings.Split(raw, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 5 {
+			continue
+		}
+		sample.ProcessTop = append(sample.ProcessTop, ProcessSample{PID: parseInt(fields[0]), User: fields[1], Name: fields[2], CPU: parseFloat(fields[3]), Memory: parseFloat(fields[4])})
+	}
+}

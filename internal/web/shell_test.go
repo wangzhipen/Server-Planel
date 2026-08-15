@@ -1,0 +1,324 @@
+package web
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent"
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
+	_ "modernc.org/sqlite"
+)
+
+type fakeMonitoringCollector struct {
+	sample monitoring.Sample
+	user   hosts.User
+	hostID string
+}
+
+func (f *fakeMonitoringCollector) History(context.Context, string, string) ([]monitoring.HistoryPoint, error) {
+	return []monitoring.HistoryPoint{{CPU: monitoring.Metric{Average: 12}}}, nil
+}
+
+func (f *fakeMonitoringCollector) Collect(_ context.Context, user hosts.User, hostID string) (monitoring.Sample, error) {
+	f.user, f.hostID = user, hostID
+	return f.sample, nil
+}
+
+func TestLoginSetsStrictHttpOnlySessionCookie(t *testing.T) {
+	services := NewTestServices()
+	services.SecureCookies = true
+	server := NewServer(services)
+
+	form := url.Values{"username": {"admin"}, "password": {"correct-password"}}
+	request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+
+	if response.Code != http.StatusFound || response.Header().Get("Location") != "/servers" {
+		t.Fatalf("login response = %d %q", response.Code, response.Header().Get("Location"))
+	}
+	cookies := response.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("login cookies = %#v", cookies)
+	}
+	cookie := cookies[0]
+	if cookie.Name != sessionCookie || !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteStrictMode || cookie.Value == "" {
+		t.Fatalf("session cookie does not meet security contract: %#v", cookie)
+	}
+}
+
+func TestHealthIsUnauthenticatedAndIdentifiesV4(t *testing.T) {
+	response := httptest.NewRecorder()
+	NewServer(NewTestServices()).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"version":"v4"`) {
+		t.Fatalf("health response = %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestLoginRejectsOversizedFormBody(t *testing.T) {
+	server := NewServer(NewTestServices())
+	request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader("username=admin&password="+strings.Repeat("x", 9<<10)))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("oversized login response = %d", response.Code)
+	}
+}
+
+func TestValidateStaticDirRequiresDirectory(t *testing.T) {
+	directory := t.TempDir()
+	if err := ValidateStaticDir(directory); err != nil {
+		t.Fatalf("directory should be valid: %v", err)
+	}
+	if err := ValidateStaticDir(filepath.Join(directory, "missing")); err == nil {
+		t.Fatal("missing static directory must fail validation")
+	}
+}
+
+func TestShellRedirectsUnauthenticatedUsersAndRendersSelectedHost(t *testing.T) {
+	services := NewTestServices()
+	server := NewServer(services)
+	request := httptest.NewRequest(http.MethodGet, "/servers", nil)
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusFound || response.Header().Get("Location") != "/login" {
+		t.Fatalf("unauthenticated response = %d %q", response.Code, response.Header().Get("Location"))
+	}
+
+	session, _, err := services.Auth.Login(request.Context(), "admin", "correct-password")
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	cookie := &http.Cookie{Name: sessionCookie, Value: session.Token}
+	request = httptest.NewRequest(http.MethodGet, "/servers?host=host-1", nil)
+	request.AddCookie(cookie)
+	response = httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "演示主机") {
+		t.Fatalf("shell response = %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestMonitoringCurrentRequiresSessionAndReturnsServerSample(t *testing.T) {
+	services := NewTestServices()
+	collector := &fakeMonitoringCollector{sample: monitoring.Sample{Hostname: "vm-01", ProcessCount: 7}}
+	services.Monitor = collector
+	server := NewServer(services)
+	unauthenticated := httptest.NewRequest(http.MethodGet, "/api/v4/hosts/host-1/monitor/current", nil)
+	unauthenticatedResponse := httptest.NewRecorder()
+	server.ServeHTTP(unauthenticatedResponse, unauthenticated)
+	if unauthenticatedResponse.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated monitor response = %d", unauthenticatedResponse.Code)
+	}
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/api/v4/hosts/host-1/monitor/current", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "vm-01") || collector.user.ID != "admin-1" || collector.hostID != "host-1" {
+		t.Fatalf("monitor response = %d %s, collector = %#v", response.Code, response.Body.String(), collector)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || body["success"] != true {
+		t.Fatalf("monitor JSON = %#v, %v", body, err)
+	}
+}
+
+func TestMonitoringHistoryRequiresAuthorizedHost(t *testing.T) {
+	services := NewTestServices()
+	services.Monitor = &fakeMonitoringCollector{}
+	server := NewServer(services)
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/api/v4/hosts/host-1/monitor/history?range=6h", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"range":"6h"`) {
+		t.Fatalf("history response = %d %s", response.Code, response.Body.String())
+	}
+	denied := httptest.NewRequest(http.MethodGet, "/api/v4/hosts/no-access/monitor/history", nil)
+	denied.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	deniedResponse := httptest.NewRecorder()
+	server.ServeHTTP(deniedResponse, denied)
+	if deniedResponse.Code != http.StatusForbidden {
+		t.Fatalf("denied history = %d", deniedResponse.Code)
+	}
+}
+
+func TestMonitoringAPIAppliesMemberHostAccess(t *testing.T) {
+	store := auth.NewMemoryStore()
+	store.AddUser(auth.User{ID: "member", Username: "member", Role: "member", Password: "password", Enabled: true})
+	services := Services{Auth: auth.NewService(store, time.Hour), Hosts: hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "allowed", Enabled: true}, hosts.Host{ID: "denied", Enabled: true}), map[string][]string{"member": {"allowed"}}), StaticDir: filepath.Join("web", "static"), Monitor: &fakeMonitoringCollector{sample: monitoring.Sample{Hostname: "allowed"}}}
+	session, _, err := services.Auth.Login(context.Background(), "member", "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(services)
+	for hostID, want := range map[string]int{"allowed": http.StatusOK, "denied": http.StatusForbidden} {
+		request := httptest.NewRequest(http.MethodGet, "/api/v4/hosts/"+hostID+"/monitor/current", nil)
+		request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, request)
+		if response.Code != want {
+			t.Fatalf("member host %s = %d, want %d", hostID, response.Code, want)
+		}
+	}
+}
+
+func TestSelectedHostPrefersAuthorizedURLAndClearsStaleSession(t *testing.T) {
+	services := NewTestServices()
+	server := NewServer(services)
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := &http.Cookie{Name: sessionCookie, Value: session.Token}
+	request := httptest.NewRequest(http.MethodGet, "/servers?host=host-1", nil)
+	request.AddCookie(cookie)
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("URL selected host = %d", response.Code)
+	}
+	persisted, err := services.Auth.Session(context.Background(), session.Token)
+	if err != nil || persisted.SelectedHostID != "host-1" {
+		t.Fatalf("stored host = %#v, %v", persisted, err)
+	}
+	request = httptest.NewRequest(http.MethodGet, "/servers?host=forbidden", nil)
+	request.AddCookie(cookie)
+	response = httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "不存在") {
+		t.Fatalf("stale host page = %d %s", response.Code, response.Body.String())
+	}
+	persisted, err = services.Auth.Session(context.Background(), session.Token)
+	if err != nil || persisted.SelectedHostID != "" {
+		t.Fatalf("stale session = %#v, %v", persisted, err)
+	}
+}
+
+func TestMonitorPageRendersTheSameServerSample(t *testing.T) {
+	services := NewTestServices()
+	services.Monitor = &fakeMonitoringCollector{sample: monitoring.Sample{Hostname: "vm-01", ProcessCount: 7, CPU: monitoring.CPUSample{Usage: 12.5}, Memory: monitoring.MemorySample{Usage: 50}}}
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/monitor?host=host-1", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	NewServer(services).ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "12.5%") || !strings.Contains(response.Body.String(), ">7<") {
+		t.Fatalf("monitor page response = %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestTerminalPageLoadsThinXtermRuntimeForSelectedHost(t *testing.T) {
+	services := NewTestServices()
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/terminal?host=host-1", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	NewServer(services).ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "/static/js/terminal-runtime-clean.js") || !strings.Contains(response.Body.String(), "data-host-id=\"host-1\"") {
+		t.Fatalf("terminal page response = %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestAgentRegistrationAndAuthenticatedMetricsEndpoint(t *testing.T) {
+	database, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if _, err = database.Exec(`CREATE TABLE agents (agent_id TEXT PRIMARY KEY,host_id TEXT NOT NULL UNIQUE,credential_hash TEXT,registration_hash TEXT,registration_expires_at TEXT,registration_used_at TEXT,version TEXT NOT NULL DEFAULT '',last_heartbeat_at TEXT,status TEXT NOT NULL DEFAULT 'waiting_registration',identity_json TEXT,latest_sample_json TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	services := NewTestServices()
+	host := hosts.Host{ID: "agent-host", Name: "agent", ConnectionMode: "agent", Enabled: true}
+	services.Hosts = hosts.NewAccessResolver(hosts.NewMemoryRepository(host), nil)
+	services.Agents = agent.NewRepository(database)
+	server := NewServer(services)
+	unauthenticatedEnrollment := httptest.NewRequest(http.MethodPost, "/api/v4/agent/enrollment-token", nil)
+	unauthenticatedResponse := httptest.NewRecorder()
+	server.ServeHTTP(unauthenticatedResponse, unauthenticatedEnrollment)
+	if unauthenticatedResponse.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous enrollment endpoint=%d", unauthenticatedResponse.Code)
+	}
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	issue := httptest.NewRequest(http.MethodPost, "/api/v4/hosts/agent-host/agent/registration-token", nil)
+	issue.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	issued := httptest.NewRecorder()
+	server.ServeHTTP(issued, issue)
+	if issued.Code != http.StatusOK || strings.Contains(issued.Body.String(), "credential") {
+		t.Fatalf("issue response=%d %s", issued.Code, issued.Body.String())
+	}
+	var tokenResponse struct {
+		AgentID           string `json:"agentId"`
+		RegistrationToken string `json:"registrationToken"`
+	}
+	if err := json.Unmarshal(issued.Body.Bytes(), &tokenResponse); err != nil || tokenResponse.AgentID == "" || tokenResponse.RegistrationToken == "" {
+		t.Fatalf("decode issue: %#v %v", tokenResponse, err)
+	}
+	envelope := protocol.Envelope{ProtocolVersion: protocol.Version, AgentVersion: "1.0", AgentID: tokenResponse.AgentID, HostID: host.ID, Timestamp: time.Now().UTC().Format(time.RFC3339Nano)}
+	payload, _ := json.Marshal(protocol.RegisterRequest{Envelope: envelope, RegistrationToken: tokenResponse.RegistrationToken})
+	register := httptest.NewRequest(http.MethodPost, "/agent/v4/register", strings.NewReader(string(payload)))
+	register.Header.Set("Content-Type", "application/json")
+	registered := httptest.NewRecorder()
+	server.ServeHTTP(registered, register)
+	if registered.Code != http.StatusOK {
+		t.Fatalf("register response=%d %s", registered.Code, registered.Body.String())
+	}
+	var registrationResponse struct {
+		Credential string `json:"credential"`
+	}
+	_ = json.Unmarshal(registered.Body.Bytes(), &registrationResponse)
+	metricsPayload, _ := json.Marshal(protocol.MetricsRequest{Envelope: envelope, Sample: json.RawMessage(`{"capturedAt":"2026-08-15T00:00:00Z","hostname":"agent-host"}`)})
+	metrics := httptest.NewRequest(http.MethodPost, "/agent/v4/metrics", strings.NewReader(string(metricsPayload)))
+	metrics.Header.Set("Content-Type", "application/json")
+	metrics.Header.Set("Authorization", "Agent "+registrationResponse.Credential)
+	metricResponse := httptest.NewRecorder()
+	server.ServeHTTP(metricResponse, metrics)
+	if metricResponse.Code != http.StatusOK {
+		t.Fatalf("metrics response=%d %s", metricResponse.Code, metricResponse.Body.String())
+	}
+	wrongScheme := httptest.NewRequest(http.MethodPost, "/agent/v4/metrics", strings.NewReader(string(metricsPayload)))
+	wrongScheme.Header.Set("Content-Type", "application/json")
+	wrongScheme.Header.Set("Authorization", "Bearer "+registrationResponse.Credential)
+	rejected := httptest.NewRecorder()
+	server.ServeHTTP(rejected, wrongScheme)
+	if rejected.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong scheme=%d", rejected.Code)
+	}
+}
+
+func NewTestServices() Services {
+	store := auth.NewMemoryStore()
+	store.AddUser(auth.User{ID: "admin-1", Username: "admin", Role: "admin", Password: "correct-password", Enabled: true})
+	return Services{Auth: auth.NewService(store, time.Hour), Hosts: hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "host-1", Name: "演示主机", Address: "192.168.64.125", Enabled: true}), nil), StaticDir: filepath.Join("web", "static")}
+}

@@ -1,0 +1,80 @@
+// Package protocol defines the versioned HTTPS contract between the Go Agent and Panel.
+package protocol
+
+import "encoding/json"
+
+const Version = "v4"
+
+type Identity struct {
+	Hostname      string           `json:"hostname"`
+	MachineID     string           `json:"machineId,omitempty"`
+	OS            string           `json:"os"`
+	OSVersion     string           `json:"osVersion"`
+	Kernel        string           `json:"kernel"`
+	Architecture  string           `json:"architecture"`
+	IPs           []NetworkAddress `json:"ips,omitempty"`
+	RemoteDesktop RemoteDesktop    `json:"remoteDesktop,omitempty"`
+}
+type NetworkAddress struct {
+	Interface string `json:"interface"`
+	Address   string `json:"address"`
+}
+type RemoteDesktop struct {
+	Supported      bool   `json:"supported"`
+	Enabled        bool   `json:"enabled"`
+	ServiceRunning bool   `json:"serviceRunning"`
+	Listening      bool   `json:"listening"`
+	Reason         string `json:"reason,omitempty"`
+}
+
+// FileRequest is a capability-scoped file operation carried only inside an
+// authenticated purpose=file or purpose=transfer tunnel session.
+type FileRequest struct {
+	Action string `json:"action"`
+	Path   string `json:"path,omitempty"`
+	Target string `json:"target,omitempty"`
+}
+
+type FileEntry struct {
+	Name      string `json:"name,omitempty"`
+	Path      string `json:"path,omitempty"`
+	Directory bool   `json:"directory"`
+	Size      int64  `json:"size"`
+}
+type Envelope struct {
+	ProtocolVersion string `json:"protocolVersion"`
+	AgentVersion    string `json:"agentVersion"`
+	AgentID         string `json:"agentId"`
+	HostID          string `json:"hostId"`
+	Timestamp       string `json:"timestamp"`
+}
+type RegisterRequest struct {
+	Envelope          `json:"envelope"`
+	RegistrationToken string   `json:"registrationToken"`
+	Identity          Identity `json:"identity"`
+}
+type RegisterResponse struct {
+	AgentID    string `json:"agentId"`
+	HostID     string `json:"hostId"`
+	Credential string `json:"credential"`
+}
+type HeartbeatRequest struct {
+	Envelope `json:"envelope"`
+	Identity Identity `json:"identity"`
+}
+type MetricsRequest struct {
+	Envelope `json:"envelope"`
+	Sample   json.RawMessage `json:"sample"`
+}
+
+// TunnelFrame is the single authenticated transport envelope shared by Agent
+// shell, file, transfer, and remote-desktop operations. Targets are never
+// supplied by a browser: the Panel creates purpose-bound session IDs first.
+type TunnelFrame struct {
+	Type      string          `json:"type"`
+	SessionID string          `json:"sessionId,omitempty"`
+	Purpose   string          `json:"purpose,omitempty"`
+	Sequence  uint64          `json:"sequence,omitempty"`
+	Payload   json.RawMessage `json:"payload,omitempty"`
+	Error     string          `json:"error,omitempty"`
+}

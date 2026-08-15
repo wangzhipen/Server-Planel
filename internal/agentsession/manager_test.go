@@ -1,0 +1,54 @@
+package agentsession
+
+import (
+	"context"
+	"errors"
+	"github.com/dapenginfo/server-panel-v4/internal/agent"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"testing"
+	"time"
+)
+
+type testHosts struct {
+	host hosts.Host
+	err  error
+}
+
+func (h testHosts) AuthorizeHost(_ hosts.User, id string) (hosts.Host, error) {
+	if h.err != nil || id != h.host.ID {
+		return hosts.Host{}, errors.New("denied")
+	}
+	return h.host, nil
+}
+
+type testAgents struct {
+	record agent.Record
+	err    error
+}
+
+func (a testAgents) ByHost(context.Context, string) (agent.Record, error) { return a.record, a.err }
+func TestOpenAuthorizesAndIsolatesAgentSession(t *testing.T) {
+	m := New(testHosts{host: hosts.Host{ID: "h", ConnectionMode: "agent", Enabled: true}}, testAgents{record: agent.Record{AgentID: "a", Status: "online"}})
+	now := time.Date(2026, 8, 15, 0, 0, 0, 0, time.UTC)
+	m.now = func() time.Time { return now }
+	s, err := m.Open(context.Background(), hosts.User{ID: "u", Role: "member"}, "h", PowerShell)
+	if err != nil || s.AgentID != "a" {
+		t.Fatalf("open=%#v %v", s, err)
+	}
+	if _, err = m.Get("other", s.ID); !errors.Is(err, ErrDenied) {
+		t.Fatalf("cross-user=%v", err)
+	}
+	m.CloseAgent("a")
+	if _, err = m.Get("u", s.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("closed=%v", err)
+	}
+}
+func TestOpenRejectsOfflineAndInvalidPurpose(t *testing.T) {
+	m := New(testHosts{host: hosts.Host{ID: "h", ConnectionMode: "agent", Enabled: true}}, testAgents{record: agent.Record{AgentID: "a", Status: "offline"}})
+	if _, err := m.Open(context.Background(), hosts.User{ID: "u"}, "h", PowerShell); !errors.Is(err, ErrOffline) {
+		t.Fatalf("offline=%v", err)
+	}
+	if _, err := m.Open(context.Background(), hosts.User{ID: "u"}, "h", Purpose("x")); !errors.Is(err, ErrInvalidPurpose) {
+		t.Fatalf("purpose=%v", err)
+	}
+}
