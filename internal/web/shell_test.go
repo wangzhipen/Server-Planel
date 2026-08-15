@@ -59,6 +59,14 @@ func TestLoginSetsStrictHttpOnlySessionCookie(t *testing.T) {
 	}
 }
 
+func TestHealthIsUnauthenticatedAndIdentifiesV4(t *testing.T) {
+	response := httptest.NewRecorder()
+	NewServer(NewTestServices()).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"version":"v4"`) {
+		t.Fatalf("health response = %d %s", response.Code, response.Body.String())
+	}
+}
+
 func TestLoginRejectsOversizedFormBody(t *testing.T) {
 	server := NewServer(NewTestServices())
 	request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader("username=admin&password="+strings.Repeat("x", 9<<10)))

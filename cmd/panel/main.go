@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -67,8 +68,28 @@ func main() {
 	services := web.Services{Auth: authService, Credentials: credentialResolver, Hosts: hostResolver, StaticDir: staticDir, SecureCookies: secureCookies(), Monitor: monitorService, Terminal: terminalHandler, Agents: agents}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	server := &http.Server{Addr: address, Handler: web.NewServer(services), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
-	log.Printf("V4 Phase 1 panel listening on %s", address)
+	certificate, privateKey, err := tlsFiles()
+	if err != nil {
+		log.Fatalf("configure V4 TLS: %v", err)
+	}
+	if certificate != "" {
+		log.Printf("V4 panel HTTPS listening on %s", address)
+		log.Fatal(server.ListenAndServeTLS(certificate, privateKey))
+	}
+	log.Printf("V4 panel HTTP listening on %s", address)
 	log.Fatal(server.ListenAndServe())
+}
+
+func tlsFiles() (string, string, error) {
+	certificate := strings.TrimSpace(os.Getenv("PANEL_V4_TLS_CERT_FILE"))
+	privateKey := strings.TrimSpace(os.Getenv("PANEL_V4_TLS_KEY_FILE"))
+	if (certificate == "") != (privateKey == "") {
+		return "", "", fmt.Errorf("PANEL_V4_TLS_CERT_FILE and PANEL_V4_TLS_KEY_FILE must be configured together")
+	}
+	if certificate == "" && (os.Getenv("PANEL_V4_ENV") != "development" || os.Getenv("PANEL_V4_ALLOW_HTTP") != "1") {
+		return "", "", fmt.Errorf("TLS is required unless PANEL_V4_ENV=development and PANEL_V4_ALLOW_HTTP=1")
+	}
+	return certificate, privateKey, nil
 }
 
 func parseHostKeyFingerprints(raw string) map[string]string {

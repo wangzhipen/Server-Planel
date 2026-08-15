@@ -55,6 +55,7 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 func (s *Server) routes() {
 	s.mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir(s.services.StaticDir))))
 	s.mux.HandleFunc("/", s.home)
+	s.mux.HandleFunc("/health", s.health)
 	s.mux.HandleFunc("/login", s.login)
 	s.mux.HandleFunc("/logout", s.logout)
 	s.mux.HandleFunc("/api/v4/hosts/", s.monitorAPIPhase21)
@@ -67,6 +68,15 @@ func (s *Server) routes() {
 	for _, path := range []string{"/servers", "/terminal", "/monitor", "/files", "/transfers", "/software", "/host-operations", "/audit", "/settings"} {
 		s.mux.HandleFunc(path, s.pagePhase21)
 	}
+}
+
+func (s *Server) health(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(writer).Encode(map[string]any{"status": "ok", "version": "v4", "time": time.Now().UTC().Format(time.RFC3339Nano)})
 }
 
 type monitoringHistorian interface {

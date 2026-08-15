@@ -14,10 +14,13 @@ type Sample struct {
 	CapturedAt       time.Time       `json:"capturedAt"`
 	Hostname         string          `json:"hostname"`
 	OS               string          `json:"os"`
+	OSVersion        string          `json:"osVersion,omitempty"`
 	Kernel           string          `json:"kernel"`
 	Architecture     string          `json:"architecture"`
 	UptimeSeconds    float64         `json:"uptimeSeconds"`
+	BootTime         time.Time       `json:"bootTime,omitempty"`
 	ProcessCount     int             `json:"processCount"`
+	TCPConnections   int             `json:"tcpConnections"`
 	CPU              CPUSample       `json:"cpu"`
 	Memory           MemorySample    `json:"memory"`
 	Swap             SwapSample      `json:"swap"`
@@ -60,11 +63,18 @@ type DiskSample struct {
 	Usage      float64 `json:"usage"`
 }
 type NetworkSample struct {
-	Interface         string  `json:"interface"`
-	ReceiveBytes      int64   `json:"receiveBytes"`
-	TransmitBytes     int64   `json:"transmitBytes"`
-	ReceiveRateBytes  float64 `json:"receiveRateBytes"`
-	TransmitRateBytes float64 `json:"transmitRateBytes"`
+	Interface         string   `json:"interface"`
+	Addresses         []string `json:"addresses,omitempty"`
+	ReceiveBytes      int64    `json:"receiveBytes"`
+	TransmitBytes     int64    `json:"transmitBytes"`
+	ReceivePackets    int64    `json:"receivePackets"`
+	TransmitPackets   int64    `json:"transmitPackets"`
+	ReceiveErrors     int64    `json:"receiveErrors"`
+	TransmitErrors    int64    `json:"transmitErrors"`
+	ReceiveDrops      int64    `json:"receiveDrops"`
+	TransmitDrops     int64    `json:"transmitDrops"`
+	ReceiveRateBytes  float64  `json:"receiveRateBytes"`
+	TransmitRateBytes float64  `json:"transmitRateBytes"`
 }
 type DiskIOSample struct {
 	Device         string  `json:"device"`
@@ -98,7 +108,11 @@ func Normalize(raw string, capturedAt time.Time) (Sample, error) {
 		sample.Architecture = strings.Join(unam[2:], " ")
 	}
 	sample.UptimeSeconds = parseFloat(firstLine(sections["__V4_UPTIME__"]))
+	if sample.UptimeSeconds > 0 {
+		sample.BootTime = capturedAt.UTC().Add(-time.Duration(sample.UptimeSeconds * float64(time.Second)))
+	}
 	sample.ProcessCount = parseInt(firstLine(sections["__V4_PROCESSES__"]))
+	sample.TCPConnections = parseInt(firstLine(sections["__V4_TCP__"]))
 	sample.CPU.Cores = parseInt(firstLine(sections["__V4_CORES__"]))
 	load := strings.Fields(firstLine(sections["__V4_LOAD__"]))
 	if len(load) > 0 {
@@ -128,6 +142,7 @@ func Normalize(raw string, capturedAt time.Time) (Sample, error) {
 	parseDisk(&sample, sections["__V4_DISK__"])
 	parseDiskIO(&sample, sections["__V4_DISK_IO__"])
 	parseNetwork(&sample, sections["__V4_NET__"])
+	parseAddresses(&sample, sections["__V4_ADDR__"])
 	parseProcessTop(&sample, sections["__V4_TOP__"])
 	return sample, nil
 }
@@ -236,10 +251,25 @@ func parseNetwork(sample *Sample, raw string) {
 		}
 		parts := strings.SplitN(line, ":", 2)
 		fields := strings.Fields(parts[1])
-		if len(fields) < 9 {
+		if len(fields) < 16 {
 			continue
 		}
-		sample.Network = append(sample.Network, NetworkSample{Interface: strings.TrimSpace(parts[0]), ReceiveBytes: parseInt64(fields[0]), TransmitBytes: parseInt64(fields[8])})
+		sample.Network = append(sample.Network, NetworkSample{Interface: strings.TrimSpace(parts[0]), ReceiveBytes: parseInt64(fields[0]), TransmitBytes: parseInt64(fields[8]), ReceivePackets: parseInt64(fields[1]), ReceiveErrors: parseInt64(fields[2]), ReceiveDrops: parseInt64(fields[3]), TransmitPackets: parseInt64(fields[9]), TransmitErrors: parseInt64(fields[10]), TransmitDrops: parseInt64(fields[11])})
+	}
+}
+func parseAddresses(sample *Sample, raw string) {
+	byInterface := map[string]*NetworkSample{}
+	for index := range sample.Network {
+		byInterface[sample.Network[index].Interface] = &sample.Network[index]
+	}
+	for _, line := range strings.Split(raw, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 4 || (fields[2] != "inet" && fields[2] != "inet6") {
+			continue
+		}
+		if network := byInterface[fields[1]]; network != nil {
+			network.Addresses = append(network.Addresses, fields[3])
+		}
 	}
 }
 func parseInt64(value string) int64 { parsed, _ := strconv.ParseInt(value, 10, 64); return parsed }

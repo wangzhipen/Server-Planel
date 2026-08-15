@@ -41,7 +41,7 @@ func register(args []string) {
 	panel := flags.String("panel-url", "", "HTTPS Panel URL")
 	host := flags.String("host-id", "", "Panel Host ID")
 	agentID := flags.String("agent-id", "", "Panel-issued Agent ID")
-	configPath := flags.String("config", "/etc/server-panel-agent/config.json", "config path")
+	configPath := flags.String("config", "/etc/server-panel-v4-agent/config.json", "config path")
 	ca := flags.String("ca-file", "", "Panel CA bundle")
 	pin := flags.String("spki-pin", "", "base64 SHA-256 SPKI pin")
 	tokenStdin := flags.Bool("token-stdin", false, "read one-time token from stdin")
@@ -72,7 +72,7 @@ func register(args []string) {
 }
 func run(args []string) {
 	flags := flag.NewFlagSet("run", flag.ExitOnError)
-	configPath := flags.String("config", "/etc/server-panel-agent/config.json", "config path")
+	configPath := flags.String("config", "/etc/server-panel-v4-agent/config.json", "config path")
 	interval := flags.Duration("interval", 20*time.Second, "heartbeat and metrics interval")
 	flags.Parse(args)
 	if *interval < 15*time.Second || *interval > 60*time.Second {

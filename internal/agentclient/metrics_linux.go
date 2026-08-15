@@ -4,6 +4,7 @@ package agentclient
 import (
 	"bufio"
 	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"runtime"
@@ -48,7 +49,7 @@ func (c *LinuxCollector) Collect(now time.Time) (monitoring.Sample, error) {
 	if err != nil {
 		return monitoring.Sample{}, err
 	}
-	s := monitoring.Sample{Source: "agent", ConnectionStatus: "online", CapturedAt: now.UTC(), Hostname: identity.Hostname, OS: identity.OS, Kernel: identity.Kernel, Architecture: identity.Architecture, Disk: []monitoring.DiskSample{}, DiskIO: []monitoring.DiskIOSample{}, Network: []monitoring.NetworkSample{}, ProcessTop: []monitoring.ProcessSample{}}
+	s := monitoring.Sample{Source: "agent", ConnectionStatus: "online", CapturedAt: now.UTC(), Hostname: identity.Hostname, OS: identity.OS, OSVersion: identity.OSVersion, Kernel: identity.Kernel, Architecture: identity.Architecture, Disk: []monitoring.DiskSample{}, DiskIO: []monitoring.DiskIOSample{}, Network: []monitoring.NetworkSample{}, ProcessTop: []monitoring.ProcessSample{}}
 	cpu := parseCPU(readFile("/proc/stat"))
 	s.CPU.Cores = runtime.NumCPU()
 	if c.previousCPU.total > 0 && cpu.total > c.previousCPU.total {
@@ -72,6 +73,7 @@ func (c *LinuxCollector) Collect(now time.Time) (monitoring.Sample, error) {
 	up := strings.Fields(readFile("/proc/uptime"))
 	if len(up) > 0 {
 		s.UptimeSeconds, _ = strconv.ParseFloat(up[0], 64)
+		s.BootTime = now.Add(-time.Duration(s.UptimeSeconds * float64(time.Second))).UTC()
 	}
 	load := strings.Fields(readFile("/proc/loadavg"))
 	if len(load) > 2 {
@@ -83,6 +85,7 @@ func (c *LinuxCollector) Collect(now time.Time) (monitoring.Sample, error) {
 	s.DiskIO = c.disk(now)
 	s.Disk = c.disks()
 	s.ProcessCount = countProcesses()
+	s.TCPConnections = countTCPConnections()
 	s.ProcessTop = topProcesses()
 	c.at = now
 	return s, nil
@@ -102,6 +105,7 @@ func (c *LinuxCollector) network(now time.Time) []monitoring.NetworkSample {
 	if c.previousNetwork == nil {
 		c.previousNetwork = map[string]netCounters{}
 	}
+	addresses := interfaceAddresses()
 	seconds := now.Sub(c.at).Seconds()
 	for _, line := range strings.Split(readFile("/proc/net/dev"), "\n") {
 		p := strings.SplitN(line, ":", 2)
@@ -109,13 +113,13 @@ func (c *LinuxCollector) network(now time.Time) []monitoring.NetworkSample {
 			continue
 		}
 		f := strings.Fields(p[1])
-		if len(f) < 9 {
+		if len(f) < 16 {
 			continue
 		}
 		rx, _ := strconv.ParseInt(f[0], 10, 64)
 		tx, _ := strconv.ParseInt(f[8], 10, 64)
 		name := strings.TrimSpace(p[0])
-		item := monitoring.NetworkSample{Interface: name, ReceiveBytes: rx, TransmitBytes: tx}
+		item := monitoring.NetworkSample{Interface: name, Addresses: addresses[name], ReceiveBytes: rx, TransmitBytes: tx, ReceivePackets: parseInt64(f[1]), ReceiveErrors: parseInt64(f[2]), ReceiveDrops: parseInt64(f[3]), TransmitPackets: parseInt64(f[9]), TransmitErrors: parseInt64(f[10]), TransmitDrops: parseInt64(f[11])}
 		if old, ok := c.previousNetwork[name]; ok && seconds > 0 {
 			item.ReceiveRateBytes = float64(max64(rx-old.rx, 0)) / seconds
 			item.TransmitRateBytes = float64(max64(tx-old.tx, 0)) / seconds
@@ -179,6 +183,27 @@ func countProcesses() int {
 	}
 	return count
 }
+func countTCPConnections() int {
+	count := 0
+	for _, path := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
+		lines := strings.Split(strings.TrimSpace(readFile(path)), "\n")
+		if len(lines) > 1 {
+			count += len(lines) - 1
+		}
+	}
+	return count
+}
+func interfaceAddresses() map[string][]string {
+	result := map[string][]string{}
+	interfaces, _ := net.Interfaces()
+	for _, item := range interfaces {
+		addresses, _ := item.Addrs()
+		for _, address := range addresses {
+			result[item.Name] = append(result[item.Name], address.String())
+		}
+	}
+	return result
+}
 func topProcesses() []monitoring.ProcessSample {
 	b, err := exec.Command("ps", "-eo", "pid,user,comm,%cpu,%mem", "--sort=-%cpu").Output()
 	if err != nil {
@@ -215,6 +240,9 @@ func readKeyValues(path string) map[string]string {
 	for scan.Scan() {
 		line := scan.Text()
 		p := strings.SplitN(line, ":", 2)
+		if len(p) != 2 {
+			p = strings.SplitN(line, "=", 2)
+		}
 		if len(p) == 2 {
 			out[p[0]] = strings.Trim(strings.TrimSpace(p[1]), "\"")
 		}
@@ -228,6 +256,10 @@ func kilobytes(v string) int64 {
 	}
 	n, _ := strconv.ParseInt(f[0], 10, 64)
 	return n * 1024
+}
+func parseInt64(value string) int64 {
+	parsed, _ := strconv.ParseInt(value, 10, 64)
+	return parsed
 }
 func max64(v, min int64) int64 {
 	if v < min {
