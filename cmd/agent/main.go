@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agentclient"
+	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
 )
 
 const version = "0.1.0"
@@ -91,7 +92,7 @@ func run(args []string) {
 		log.Fatal(err)
 	}
 	collector := &agentclient.LinuxCollector{}
-	operations := agentclient.NewOperations()
+	operations := agentclient.NewOperations(fileaccess.Policy{AllowedRoots: config.AllowedRoots})
 	go func() {
 		err := agentclient.RunTunnel(context.Background(), config, operations.Handle)
 		if err != nil && !errors.Is(err, context.Canceled) {

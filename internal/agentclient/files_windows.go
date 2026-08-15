@@ -3,27 +3,17 @@
 package agentclient
 
 import (
-	"errors"
-	"path/filepath"
+	"os"
 	"strings"
+
+	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
 )
 
-var ErrFilePath = errors.New("file path is outside the Agent file root")
+var ErrFilePath = fileaccess.ErrDenied
 
-// CanonicalTestPath resolves only paths under the explicitly authorized test
-// root. The Panel never sends a drive target or arbitrary filesystem root.
+// CanonicalTestPath is retained for compatibility with the Windows Agent test
+// seam; actual roots come from per-Agent configuration, not source constants.
 func CanonicalTestPath(value string) (string, error) {
-	if strings.IndexByte(value, 0) >= 0 || strings.TrimSpace(value) == "" {
-		return "", ErrFilePath
-	}
-	root := filepath.Clean(`C:\ServerPanel-V4-Test`)
-	clean := filepath.Clean(value)
-	if !filepath.IsAbs(clean) {
-		clean = filepath.Join(root, clean)
-	}
-	rel, err := filepath.Rel(root, clean)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, `..\`) || filepath.VolumeName(clean) != filepath.VolumeName(root) {
-		return "", ErrFilePath
-	}
-	return clean, nil
+	roots := strings.FieldsFunc(os.Getenv("PANEL_AGENT_ALLOWED_ROOTS"), func(r rune) bool { return r == ';' })
+	return fileaccess.Policy{AllowedRoots: roots}.Resolve(value)
 }

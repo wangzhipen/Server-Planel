@@ -23,13 +23,14 @@ import (
 )
 
 type Config struct {
-	PanelURL     string `json:"panelUrl"`
-	AgentID      string `json:"agentId"`
-	HostID       string `json:"hostId"`
-	Credential   string `json:"credential"`
-	AgentVersion string `json:"agentVersion"`
-	CAFile       string `json:"caFile,omitempty"`
-	SPKIPin      string `json:"spkiPin,omitempty"`
+	PanelURL     string   `json:"panelUrl"`
+	AgentID      string   `json:"agentId"`
+	HostID       string   `json:"hostId"`
+	Credential   string   `json:"credential"`
+	AgentVersion string   `json:"agentVersion"`
+	CAFile       string   `json:"caFile,omitempty"`
+	SPKIPin      string   `json:"spkiPin,omitempty"`
+	AllowedRoots []string `json:"allowedRoots,omitempty"`
 }
 
 func (c Config) ValidateRegistered() error {

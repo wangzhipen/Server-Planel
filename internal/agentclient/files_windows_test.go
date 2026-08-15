@@ -5,6 +5,7 @@ package agentclient
 import "testing"
 
 func TestCanonicalTestPathRejectsTraversalAndAllowsUnicodeWithinRoot(t *testing.T) {
+	t.Setenv("PANEL_AGENT_ALLOWED_ROOTS", `C:\ServerPanel-V4-Test`)
 	for _, value := range []string{`..\Windows\win.ini`, `D:\outside.txt`, "a\x00b"} {
 		if _, err := CanonicalTestPath(value); err == nil {
 			t.Fatalf("%q was accepted", value)

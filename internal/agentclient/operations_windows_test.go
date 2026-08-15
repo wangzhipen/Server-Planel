@@ -10,10 +10,11 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
 )
 
 func TestWindowsPowerShellOperationUsesFixedExecutableAndStreamsOutput(t *testing.T) {
-	operations := NewOperations()
+	operations := NewOperations(fileaccess.Policy{})
 	frames := make(chan protocol.TunnelFrame, 32)
 	send := func(frame protocol.TunnelFrame) error { frames <- frame; return nil }
 	operations.Handle(context.Background(), protocol.TunnelFrame{Type: "open", SessionID: "powershell-test", Purpose: "powershell"}, send)
