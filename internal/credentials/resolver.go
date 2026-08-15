@@ -18,7 +18,7 @@ type Public struct {
 
 func (p Public) String() string { return p.Username }
 
-type Secret struct{ Password, PrivateKey string }
+type Secret struct{ Username, Password, PrivateKey string }
 type Record struct{ ID, Username, Password, PrivateKey string }
 type Repository interface {
 	Put(Record) error
@@ -74,7 +74,7 @@ func (r *Resolver) Resolve(id string) (Secret, error) {
 	if err != nil {
 		return Secret{}, err
 	}
-	return Secret{Password: password, PrivateKey: privateKey}, nil
+	return Secret{Username: row.Username, Password: password, PrivateKey: privateKey}, nil
 }
 func (r *Resolver) seal(value string) (string, error) {
 	if value == "" {

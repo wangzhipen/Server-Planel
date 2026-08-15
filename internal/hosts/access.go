@@ -10,6 +10,8 @@ var ErrDenied = errors.New("host access denied")
 
 type Host struct {
 	ID, Name, Address, ConnectionMode string
+	SSHPort                           int
+	CredentialID                      string
 	Enabled                           bool
 }
 type User struct{ ID, Role string }
@@ -112,7 +114,7 @@ type sqliteRepository struct{ database *sql.DB }
 
 func NewSQLiteRepository(database *sql.DB) Repository { return &sqliteRepository{database: database} }
 func (r *sqliteRepository) List() ([]Host, error) {
-	rows, err := r.database.Query("SELECT id,name,address,connection_mode,enabled FROM hosts ORDER BY name COLLATE NOCASE,id")
+	rows, err := r.database.Query("SELECT id,name,address,ssh_port,connection_mode,credential_id,enabled FROM hosts ORDER BY name COLLATE NOCASE,id")
 	if err != nil {
 		return nil, err
 	}
@@ -120,10 +122,12 @@ func (r *sqliteRepository) List() ([]Host, error) {
 	output := []Host{}
 	for rows.Next() {
 		var host Host
+		var credentialID sql.NullString
 		var enabled int
-		if err = rows.Scan(&host.ID, &host.Name, &host.Address, &host.ConnectionMode, &enabled); err != nil {
+		if err = rows.Scan(&host.ID, &host.Name, &host.Address, &host.SSHPort, &host.ConnectionMode, &credentialID, &enabled); err != nil {
 			return nil, err
 		}
+		host.CredentialID = credentialID.String
 		host.Enabled = enabled != 0
 		output = append(output, host)
 	}
@@ -131,11 +135,13 @@ func (r *sqliteRepository) List() ([]Host, error) {
 }
 func (r *sqliteRepository) Get(id string) (Host, error) {
 	var host Host
+	var credentialID sql.NullString
 	var enabled int
-	err := r.database.QueryRow("SELECT id,name,address,connection_mode,enabled FROM hosts WHERE id=?", id).Scan(&host.ID, &host.Name, &host.Address, &host.ConnectionMode, &enabled)
+	err := r.database.QueryRow("SELECT id,name,address,ssh_port,connection_mode,credential_id,enabled FROM hosts WHERE id=?", id).Scan(&host.ID, &host.Name, &host.Address, &host.SSHPort, &host.ConnectionMode, &credentialID, &enabled)
 	if err != nil {
 		return Host{}, err
 	}
+	host.CredentialID = credentialID.String
 	host.Enabled = enabled != 0
 	return host, nil
 }
