@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,9 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/agent"
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
+	_ "modernc.org/sqlite"
 )
 
 type fakeMonitoringCollector struct {
@@ -232,6 +236,70 @@ func TestTerminalPageLoadsThinXtermRuntimeForSelectedHost(t *testing.T) {
 	NewServer(services).ServeHTTP(response, request)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "/static/js/terminal-runtime-clean.js") || !strings.Contains(response.Body.String(), "data-host-id=\"host-1\"") {
 		t.Fatalf("terminal page response = %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestAgentRegistrationAndAuthenticatedMetricsEndpoint(t *testing.T) {
+	database, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if _, err = database.Exec(`CREATE TABLE agents (agent_id TEXT PRIMARY KEY,host_id TEXT NOT NULL UNIQUE,credential_hash TEXT,registration_hash TEXT,registration_expires_at TEXT,registration_used_at TEXT,version TEXT NOT NULL DEFAULT '',last_heartbeat_at TEXT,status TEXT NOT NULL DEFAULT 'waiting_registration',identity_json TEXT,latest_sample_json TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	services := NewTestServices()
+	host := hosts.Host{ID: "agent-host", Name: "agent", ConnectionMode: "agent", Enabled: true}
+	services.Hosts = hosts.NewAccessResolver(hosts.NewMemoryRepository(host), nil)
+	services.Agents = agent.NewRepository(database)
+	server := NewServer(services)
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	issue := httptest.NewRequest(http.MethodPost, "/api/v4/hosts/agent-host/agent/registration-token", nil)
+	issue.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	issued := httptest.NewRecorder()
+	server.ServeHTTP(issued, issue)
+	if issued.Code != http.StatusOK || strings.Contains(issued.Body.String(), "credential") {
+		t.Fatalf("issue response=%d %s", issued.Code, issued.Body.String())
+	}
+	var tokenResponse struct {
+		AgentID           string `json:"agentId"`
+		RegistrationToken string `json:"registrationToken"`
+	}
+	if err := json.Unmarshal(issued.Body.Bytes(), &tokenResponse); err != nil || tokenResponse.AgentID == "" || tokenResponse.RegistrationToken == "" {
+		t.Fatalf("decode issue: %#v %v", tokenResponse, err)
+	}
+	envelope := protocol.Envelope{ProtocolVersion: protocol.Version, AgentVersion: "1.0", AgentID: tokenResponse.AgentID, HostID: host.ID, Timestamp: time.Now().UTC().Format(time.RFC3339Nano)}
+	payload, _ := json.Marshal(protocol.RegisterRequest{Envelope: envelope, RegistrationToken: tokenResponse.RegistrationToken})
+	register := httptest.NewRequest(http.MethodPost, "/agent/v4/register", strings.NewReader(string(payload)))
+	register.Header.Set("Content-Type", "application/json")
+	registered := httptest.NewRecorder()
+	server.ServeHTTP(registered, register)
+	if registered.Code != http.StatusOK {
+		t.Fatalf("register response=%d %s", registered.Code, registered.Body.String())
+	}
+	var registrationResponse struct {
+		Credential string `json:"credential"`
+	}
+	_ = json.Unmarshal(registered.Body.Bytes(), &registrationResponse)
+	metricsPayload, _ := json.Marshal(protocol.MetricsRequest{Envelope: envelope, Sample: json.RawMessage(`{"capturedAt":"2026-08-15T00:00:00Z","hostname":"agent-host"}`)})
+	metrics := httptest.NewRequest(http.MethodPost, "/agent/v4/metrics", strings.NewReader(string(metricsPayload)))
+	metrics.Header.Set("Content-Type", "application/json")
+	metrics.Header.Set("Authorization", "Agent "+registrationResponse.Credential)
+	metricResponse := httptest.NewRecorder()
+	server.ServeHTTP(metricResponse, metrics)
+	if metricResponse.Code != http.StatusOK {
+		t.Fatalf("metrics response=%d %s", metricResponse.Code, metricResponse.Body.String())
+	}
+	wrongScheme := httptest.NewRequest(http.MethodPost, "/agent/v4/metrics", strings.NewReader(string(metricsPayload)))
+	wrongScheme.Header.Set("Content-Type", "application/json")
+	wrongScheme.Header.Set("Authorization", "Bearer "+registrationResponse.Credential)
+	rejected := httptest.NewRecorder()
+	server.ServeHTTP(rejected, wrongScheme)
+	if rejected.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong scheme=%d", rejected.Code)
 	}
 }
 

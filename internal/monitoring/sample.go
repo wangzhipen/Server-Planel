@@ -9,21 +9,23 @@ import (
 )
 
 type Sample struct {
-	CapturedAt    time.Time       `json:"capturedAt"`
-	Hostname      string          `json:"hostname"`
-	OS            string          `json:"os"`
-	Kernel        string          `json:"kernel"`
-	Architecture  string          `json:"architecture"`
-	UptimeSeconds float64         `json:"uptimeSeconds"`
-	ProcessCount  int             `json:"processCount"`
-	CPU           CPUSample       `json:"cpu"`
-	Memory        MemorySample    `json:"memory"`
-	Swap          SwapSample      `json:"swap"`
-	Load          LoadSample      `json:"load"`
-	Disk          []DiskSample    `json:"disk"`
-	DiskIO        []DiskIOSample  `json:"diskIO"`
-	Network       []NetworkSample `json:"network"`
-	ProcessTop    []ProcessSample `json:"processTop"`
+	Source           string          `json:"source"`
+	ConnectionStatus string          `json:"connectionStatus,omitempty"`
+	CapturedAt       time.Time       `json:"capturedAt"`
+	Hostname         string          `json:"hostname"`
+	OS               string          `json:"os"`
+	Kernel           string          `json:"kernel"`
+	Architecture     string          `json:"architecture"`
+	UptimeSeconds    float64         `json:"uptimeSeconds"`
+	ProcessCount     int             `json:"processCount"`
+	CPU              CPUSample       `json:"cpu"`
+	Memory           MemorySample    `json:"memory"`
+	Swap             SwapSample      `json:"swap"`
+	Load             LoadSample      `json:"load"`
+	Disk             []DiskSample    `json:"disk"`
+	DiskIO           []DiskIOSample  `json:"diskIO"`
+	Network          []NetworkSample `json:"network"`
+	ProcessTop       []ProcessSample `json:"processTop"`
 }
 
 type CPUSample struct {

@@ -1,0 +1,161 @@
+// server-panel-agent registers a Linux host and reports monitoring data through outbound HTTPS.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agentclient"
+)
+
+const version = "0.1.0"
+
+func main() {
+	if len(os.Args) < 2 {
+		usage()
+		os.Exit(2)
+	}
+	switch os.Args[1] {
+	case "register":
+		register(os.Args[2:])
+	case "run":
+		run(os.Args[2:])
+	case "version":
+		fmt.Println(version)
+	default:
+		usage()
+		os.Exit(2)
+	}
+}
+func usage() { fmt.Fprintln(os.Stderr, "usage: server-panel-agent register|run|version") }
+func register(args []string) {
+	flags := flag.NewFlagSet("register", flag.ExitOnError)
+	panel := flags.String("panel-url", "", "HTTPS Panel URL")
+	host := flags.String("host-id", "", "Panel Host ID")
+	agentID := flags.String("agent-id", "", "Panel-issued Agent ID")
+	configPath := flags.String("config", "/etc/server-panel-agent/config.json", "config path")
+	ca := flags.String("ca-file", "", "Panel CA bundle")
+	pin := flags.String("spki-pin", "", "base64 SHA-256 SPKI pin")
+	tokenStdin := flags.Bool("token-stdin", false, "read one-time token from stdin")
+	flags.Parse(args)
+	if *panel == "" || *host == "" || *agentID == "" {
+		log.Fatal("panel-url, host-id, and agent-id are required")
+	}
+	if !*tokenStdin {
+		log.Fatal("registration token must be supplied through standard input; use the installer or pipe a token into server-panel-agent register with --token-stdin")
+	}
+	tokenBytes, err := readSecret()
+	if err != nil {
+		log.Fatal(err)
+	}
+	identity, err := agentclient.Identity()
+	if err != nil {
+		log.Fatal(err)
+	}
+	config := agentclient.Config{PanelURL: *panel, HostID: *host, AgentID: *agentID, AgentVersion: version, CAFile: *ca, SPKIPin: *pin}
+	registered, err := agentclient.Register(context.Background(), config, string(tokenBytes), identity)
+	if err != nil {
+		log.Fatal("registration failed: ", err)
+	}
+	if err = saveConfig(*configPath, registered); err != nil {
+		log.Fatal("save credential: ", err)
+	}
+	log.Printf("registered agent %s for host %s", registered.AgentID, registered.HostID)
+}
+func run(args []string) {
+	flags := flag.NewFlagSet("run", flag.ExitOnError)
+	configPath := flags.String("config", "/etc/server-panel-agent/config.json", "config path")
+	interval := flags.Duration("interval", 20*time.Second, "heartbeat and metrics interval")
+	flags.Parse(args)
+	if *interval < 15*time.Second || *interval > 60*time.Second {
+		log.Fatal("interval must be between 15s and 60s")
+	}
+	config, err := loadConfig(*configPath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err = config.ValidateRegistered(); err != nil {
+		log.Fatal(err)
+	}
+	client, err := agentclient.NewHTTPClient(config)
+	if err != nil {
+		log.Fatal(err)
+	}
+	collector := &agentclient.LinuxCollector{}
+	report := func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		identity, err := agentclient.Identity()
+		if err == nil {
+			err = agentclient.Heartbeat(ctx, client, config, identity)
+		}
+		if err == nil {
+			var sample interface{}
+			sample, err = collector.Collect(time.Now())
+			if err == nil {
+				err = agentclient.Metrics(ctx, client, config, sample)
+			}
+		}
+		if err != nil {
+			log.Printf("agent report failed: %v", err)
+		}
+	}
+	report()
+	ticker := time.NewTicker(*interval)
+	defer ticker.Stop()
+	for range ticker.C {
+		report()
+	}
+}
+func saveConfig(path string, config agentclient.Config) error {
+	if strings.TrimSpace(config.Credential) == "" {
+		return errors.New("refusing to save an empty credential")
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	body, err := json.MarshalIndent(config, "", "  ")
+	if err != nil {
+		return err
+	}
+	temp := path + ".tmp"
+	if err = os.WriteFile(temp, body, 0600); err != nil {
+		return err
+	}
+	if err = os.Chmod(temp, 0600); err != nil {
+		return err
+	}
+	return os.Rename(temp, path)
+}
+func loadConfig(path string) (agentclient.Config, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return agentclient.Config{}, err
+	}
+	if info.Mode().Perm()&0077 != 0 {
+		return agentclient.Config{}, errors.New("agent config permissions must be 0600")
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		return agentclient.Config{}, err
+	}
+	var config agentclient.Config
+	err = json.Unmarshal(body, &config)
+	return config, err
+}
+func readSecret() ([]byte, error) {
+	var value string
+	if _, err := fmt.Fscan(os.Stdin, &value); err != nil {
+		return nil, err
+	}
+	return []byte(strings.TrimSpace(value)), nil
+}

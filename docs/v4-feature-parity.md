@@ -12,7 +12,7 @@ V4 is developed in `rewrite/v4-go` and is not a production replacement until eve
 | Direct SSH/WebShell | available | Phase 2.1 complete: authorized Direct SSH, strict host-key verification, WSS PTY, resize, interrupt, heartbeat, reconnect and server-side cleanup; browser multi-tab UI remains pending | partial |
 | Monitoring | available | Phase 2.1 complete: Direct Linux current sample, SQLite history (1h/6h/24h/7d), API, SSR real/history view, network/disk I/O rates and process top; Agent/Windows sources remain pending | partial |
 | Selected Host | browser state | Phase 2.1 complete: server session selection with authorized URL → session → first accessible Host precedence | complete |
-| Linux/Windows Agent | available | planned Phase 3 | missing |
+| Linux/Windows Agent | available | Phase 3A complete for Linux: HTTPS one-time registration, hashed credentials, heartbeats, liveness, Linux metrics and shared monitoring history; Agent Shell/Files and Windows remain pending | partial |
 | Files/Transfer | available | planned Phase 3 | missing |
 | Software/Operations/Alerts/Audit | available | planned Phase 4 | missing |
 | AI/RDP/VNC | available | planned Phase 5 | missing |

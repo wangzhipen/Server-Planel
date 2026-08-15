@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/agent"
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -28,6 +30,7 @@ type Services struct {
 	SecureCookies bool
 	Monitor       monitoringCollector
 	Terminal      http.Handler
+	Agents        *agent.Repository
 }
 
 type monitoringCollector interface {
@@ -55,6 +58,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/login", s.login)
 	s.mux.HandleFunc("/logout", s.logout)
 	s.mux.HandleFunc("/api/v4/hosts/", s.monitorAPIPhase21)
+	s.mux.HandleFunc("/agent/v4/register", s.agentRegister)
+	s.mux.HandleFunc("/agent/v4/heartbeat", s.agentHeartbeat)
+	s.mux.HandleFunc("/agent/v4/metrics", s.agentMetrics)
 	if s.services.Terminal != nil {
 		s.mux.Handle("/ws/v4/terminal", s.services.Terminal)
 	}
@@ -68,7 +74,7 @@ type monitoringHistorian interface {
 }
 
 func (s *Server) monitorAPIPhase21(writer http.ResponseWriter, request *http.Request) {
-	if request.Method != http.MethodGet {
+	if request.Method != http.MethodGet && request.Method != http.MethodPost {
 		writer.WriteHeader(http.StatusNotFound)
 		return
 	}
@@ -76,6 +82,9 @@ func (s *Server) monitorAPIPhase21(writer http.ResponseWriter, request *http.Req
 	remainder := strings.TrimPrefix(request.URL.Path, prefix)
 	endpoint := ""
 	switch {
+	case strings.HasSuffix(remainder, "/agent/registration-token"):
+		s.agentRegistrationToken(writer, request, strings.TrimSuffix(remainder, "/agent/registration-token"))
+		return
 	case strings.HasSuffix(remainder, "/monitor/current"):
 		endpoint, remainder = "current", strings.TrimSuffix(remainder, "/monitor/current")
 	case strings.HasSuffix(remainder, "/monitor/history"):
@@ -131,6 +140,143 @@ func (s *Server) monitorAPIPhase21(writer http.ResponseWriter, request *http.Req
 	}
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "sample": sample})
+}
+
+func (s *Server) agentRegistrationToken(writer http.ResponseWriter, request *http.Request, hostID string) {
+	if request.Method != http.MethodPost || strings.Trim(hostID, "/") == "" {
+		writer.WriteHeader(http.StatusNotFound)
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil || user.Role != "admin" {
+		writeAPIError(writer, http.StatusForbidden, "admin access required")
+		return
+	}
+	host, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, strings.Trim(hostID, "/"))
+	if err != nil || s.services.Agents == nil {
+		writeAPIError(writer, http.StatusBadRequest, "agent host is unavailable")
+		return
+	}
+	record, id, token, err := s.services.Agents.Issue(request.Context(), host, 15*time.Minute)
+	if err != nil {
+		writeAPIError(writer, http.StatusBadGateway, "could not issue registration token")
+		return
+	}
+	_ = record
+	writer.Header().Set("Cache-Control", "no-store")
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "agentId": id, "hostId": host.ID, "registrationToken": token, "expiresInSeconds": 900})
+}
+func decodeAgentRequest(writer http.ResponseWriter, request *http.Request, destination any) bool {
+	request.Body = http.MaxBytesReader(writer, request.Body, 1<<20)
+	if request.Header.Get("Content-Type") != "" && !strings.Contains(request.Header.Get("Content-Type"), "application/json") {
+		writeAPIError(writer, http.StatusUnsupportedMediaType, "JSON is required")
+		return false
+	}
+	if json.NewDecoder(request.Body).Decode(destination) != nil {
+		writeAPIError(writer, http.StatusBadRequest, "invalid agent payload")
+		return false
+	}
+	return true
+}
+func validEnvelope(value protocol.Envelope) bool {
+	if value.ProtocolVersion != protocol.Version || value.AgentID == "" || value.HostID == "" || value.AgentVersion == "" || value.Timestamp == "" {
+		return false
+	}
+	_, err := time.Parse(time.RFC3339Nano, value.Timestamp)
+	return err == nil
+}
+func agentCredential(request *http.Request) string {
+	value := request.Header.Get("Authorization")
+	if !strings.HasPrefix(value, "Agent ") {
+		return ""
+	}
+	return strings.TrimSpace(strings.TrimPrefix(value, "Agent "))
+}
+func (s *Server) agentRegister(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost || s.services.Agents == nil {
+		writer.WriteHeader(http.StatusNotFound)
+		return
+	}
+	var payload protocol.RegisterRequest
+	if !decodeAgentRequest(writer, request, &payload) || !validEnvelope(payload.Envelope) {
+		writeAPIError(writer, http.StatusBadRequest, "invalid registration envelope")
+		return
+	}
+	host, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: "agent", Role: "admin"}, payload.HostID)
+	if err != nil {
+		writeAPIError(writer, http.StatusForbidden, "agent host is unavailable")
+		return
+	}
+	result, err := s.services.Agents.Register(request.Context(), payload, host)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "agent registration rejected")
+		return
+	}
+	writer.Header().Set("Cache-Control", "no-store")
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "agentId": result.AgentID, "hostId": result.HostID, "credential": result.Credential})
+}
+func (s *Server) authenticatedAgent(request *http.Request, envelope protocol.Envelope) (hosts.Host, bool) {
+	if !validEnvelope(envelope) || s.services.Agents == nil {
+		return hosts.Host{}, false
+	}
+	record, err := s.services.Agents.Authenticate(request.Context(), envelope.AgentID, agentCredential(request), envelope.HostID)
+	if err != nil || record.HostID != envelope.HostID {
+		return hosts.Host{}, false
+	}
+	host, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: "agent", Role: "admin"}, envelope.HostID)
+	if err != nil || host.ConnectionMode != "agent" || !host.Enabled {
+		return hosts.Host{}, false
+	}
+	return host, true
+}
+func (s *Server) agentHeartbeat(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var payload protocol.HeartbeatRequest
+	if !decodeAgentRequest(writer, request, &payload) || !validEnvelope(payload.Envelope) {
+		writeAPIError(writer, http.StatusBadRequest, "invalid heartbeat envelope")
+		return
+	}
+	if _, ok := s.authenticatedAgent(request, payload.Envelope); !ok {
+		writeAPIError(writer, http.StatusUnauthorized, "agent credential rejected")
+		return
+	}
+	record, err := s.services.Agents.Heartbeat(request.Context(), payload)
+	if err != nil {
+		writeAPIError(writer, http.StatusBadGateway, "heartbeat failed")
+		return
+	}
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "status": record.Status})
+}
+func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var payload protocol.MetricsRequest
+	if !decodeAgentRequest(writer, request, &payload) || !validEnvelope(payload.Envelope) {
+		writeAPIError(writer, http.StatusBadRequest, "invalid metrics envelope")
+		return
+	}
+	if _, ok := s.authenticatedAgent(request, payload.Envelope); !ok {
+		writeAPIError(writer, http.StatusUnauthorized, "agent credential rejected")
+		return
+	}
+	record, err := s.services.Agents.SaveMetrics(request.Context(), payload)
+	if err != nil {
+		writeAPIError(writer, http.StatusBadGateway, "metrics failed")
+		return
+	}
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "status": record.Status})
 }
 
 func monitorErrorStatus(err error) (int, string) {

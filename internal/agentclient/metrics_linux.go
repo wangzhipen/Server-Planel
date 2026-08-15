@@ -1,0 +1,237 @@
+// Package agentclient provides Linux-only collection for the common monitoring.Sample payload.
+package agentclient
+
+import (
+	"bufio"
+	"errors"
+	"os"
+	"os/exec"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
+)
+
+type LinuxCollector struct {
+	previousCPU     cpuTimes
+	previousNetwork map[string]netCounters
+	previousDisk    map[string]diskCounters
+	at              time.Time
+}
+type cpuTimes struct{ user, system, idle, iowait, total uint64 }
+type netCounters struct{ rx, tx int64 }
+type diskCounters struct{ read, write int64 }
+
+func Identity() (protocol.Identity, error) {
+	if runtime.GOOS != "linux" {
+		return protocol.Identity{}, errors.New("Linux Agent can only run on Linux")
+	}
+	host, err := os.Hostname()
+	if err != nil {
+		return protocol.Identity{}, err
+	}
+	release := readKeyValues("/etc/os-release")
+	kernel := strings.TrimSpace(readFile("/proc/version"))
+	if fields := strings.Fields(kernel); len(fields) > 2 {
+		kernel = fields[2]
+	}
+	return protocol.Identity{Hostname: host, OS: release["NAME"], OSVersion: release["VERSION_ID"], Kernel: kernel, Architecture: runtime.GOARCH}, nil
+}
+func (c *LinuxCollector) Collect(now time.Time) (monitoring.Sample, error) {
+	if runtime.GOOS != "linux" {
+		return monitoring.Sample{}, errors.New("Linux metrics are unavailable on this operating system")
+	}
+	identity, err := Identity()
+	if err != nil {
+		return monitoring.Sample{}, err
+	}
+	s := monitoring.Sample{Source: "agent", ConnectionStatus: "online", CapturedAt: now.UTC(), Hostname: identity.Hostname, OS: identity.OS, Kernel: identity.Kernel, Architecture: identity.Architecture, Disk: []monitoring.DiskSample{}, DiskIO: []monitoring.DiskIOSample{}, Network: []monitoring.NetworkSample{}, ProcessTop: []monitoring.ProcessSample{}}
+	cpu := parseCPU(readFile("/proc/stat"))
+	s.CPU.Cores = runtime.NumCPU()
+	if c.previousCPU.total > 0 && cpu.total > c.previousCPU.total {
+		total := float64(cpu.total - c.previousCPU.total)
+		s.CPU.User = 100 * float64(cpu.user-c.previousCPU.user) / total
+		s.CPU.System = 100 * float64(cpu.system-c.previousCPU.system) / total
+		s.CPU.Idle = 100 * float64(cpu.idle-c.previousCPU.idle) / total
+		s.CPU.IOWait = 100 * float64(cpu.iowait-c.previousCPU.iowait) / total
+		s.CPU.Usage = 100 - s.CPU.Idle
+	}
+	c.previousCPU = cpu
+	mem := readKeyValues("/proc/meminfo")
+	s.Memory.TotalBytes = kilobytes(mem["MemTotal"])
+	s.Memory.AvailableBytes = kilobytes(mem["MemAvailable"])
+	s.Memory.UsedBytes = s.Memory.TotalBytes - s.Memory.AvailableBytes
+	if s.Memory.TotalBytes > 0 {
+		s.Memory.Usage = 100 * float64(s.Memory.UsedBytes) / float64(s.Memory.TotalBytes)
+	}
+	s.Swap.TotalBytes = kilobytes(mem["SwapTotal"])
+	s.Swap.UsedBytes = s.Swap.TotalBytes - kilobytes(mem["SwapFree"])
+	up := strings.Fields(readFile("/proc/uptime"))
+	if len(up) > 0 {
+		s.UptimeSeconds, _ = strconv.ParseFloat(up[0], 64)
+	}
+	load := strings.Fields(readFile("/proc/loadavg"))
+	if len(load) > 2 {
+		s.Load.One, _ = strconv.ParseFloat(load[0], 64)
+		s.Load.Five, _ = strconv.ParseFloat(load[1], 64)
+		s.Load.Fifteen, _ = strconv.ParseFloat(load[2], 64)
+	}
+	s.Network = c.network(now)
+	s.DiskIO = c.disk(now)
+	s.Disk = c.disks()
+	s.ProcessCount = countProcesses()
+	s.ProcessTop = topProcesses()
+	c.at = now
+	return s, nil
+}
+func parseCPU(raw string) cpuTimes {
+	for _, line := range strings.Split(raw, "\n") {
+		f := strings.Fields(line)
+		if len(f) >= 6 && f[0] == "cpu" {
+			n := func(i int) uint64 { v, _ := strconv.ParseUint(f[i], 10, 64); return v }
+			return cpuTimes{n(1), n(3), n(4), n(5), n(1) + n(2) + n(3) + n(4) + n(5) + n(6) + n(7) + n(8)}
+		}
+	}
+	return cpuTimes{}
+}
+func (c *LinuxCollector) network(now time.Time) []monitoring.NetworkSample {
+	out := []monitoring.NetworkSample{}
+	if c.previousNetwork == nil {
+		c.previousNetwork = map[string]netCounters{}
+	}
+	seconds := now.Sub(c.at).Seconds()
+	for _, line := range strings.Split(readFile("/proc/net/dev"), "\n") {
+		p := strings.SplitN(line, ":", 2)
+		if len(p) != 2 {
+			continue
+		}
+		f := strings.Fields(p[1])
+		if len(f) < 9 {
+			continue
+		}
+		rx, _ := strconv.ParseInt(f[0], 10, 64)
+		tx, _ := strconv.ParseInt(f[8], 10, 64)
+		name := strings.TrimSpace(p[0])
+		item := monitoring.NetworkSample{Interface: name, ReceiveBytes: rx, TransmitBytes: tx}
+		if old, ok := c.previousNetwork[name]; ok && seconds > 0 {
+			item.ReceiveRateBytes = float64(max64(rx-old.rx, 0)) / seconds
+			item.TransmitRateBytes = float64(max64(tx-old.tx, 0)) / seconds
+		}
+		c.previousNetwork[name] = netCounters{rx, tx}
+		out = append(out, item)
+	}
+	return out
+}
+func (c *LinuxCollector) disk(now time.Time) []monitoring.DiskIOSample {
+	out := []monitoring.DiskIOSample{}
+	if c.previousDisk == nil {
+		c.previousDisk = map[string]diskCounters{}
+	}
+	seconds := now.Sub(c.at).Seconds()
+	for _, line := range strings.Split(readFile("/proc/diskstats"), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 10 || strings.HasPrefix(f[2], "loop") {
+			continue
+		}
+		read, _ := strconv.ParseInt(f[5], 10, 64)
+		write, _ := strconv.ParseInt(f[9], 10, 64)
+		read *= 512
+		write *= 512
+		item := monitoring.DiskIOSample{Device: f[2], ReadBytes: read, WriteBytes: write}
+		if old, ok := c.previousDisk[f[2]]; ok && seconds > 0 {
+			item.ReadRateBytes = float64(max64(read-old.read, 0)) / seconds
+			item.WriteRateBytes = float64(max64(write-old.write, 0)) / seconds
+		}
+		c.previousDisk[f[2]] = diskCounters{read, write}
+		out = append(out, item)
+	}
+	return out
+}
+func (c *LinuxCollector) disks() []monitoring.DiskSample {
+	out := []monitoring.DiskSample{}
+	b, _ := exec.Command("df", "-P", "-B1", "-x", "tmpfs", "-x", "devtmpfs").Output()
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 6 || f[0] == "Filesystem" {
+			continue
+		}
+		total, _ := strconv.ParseInt(f[1], 10, 64)
+		used, _ := strconv.ParseInt(f[2], 10, 64)
+		free, _ := strconv.ParseInt(f[3], 10, 64)
+		usage, _ := strconv.ParseFloat(strings.TrimSuffix(f[4], "%"), 64)
+		out = append(out, monitoring.DiskSample{Filesystem: f[0], TotalBytes: total, UsedBytes: used, FreeBytes: free, Usage: usage, Mount: strings.Join(f[5:], " ")})
+	}
+	return out
+}
+func countProcesses() int {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return 0
+	}
+	count := 0
+	for _, entry := range entries {
+		if _, err := strconv.Atoi(entry.Name()); err == nil {
+			count++
+		}
+	}
+	return count
+}
+func topProcesses() []monitoring.ProcessSample {
+	b, err := exec.Command("ps", "-eo", "pid,user,comm,%cpu,%mem", "--sort=-%cpu").Output()
+	if err != nil {
+		return []monitoring.ProcessSample{}
+	}
+	out := []monitoring.ProcessSample{}
+	for i, line := range strings.Split(string(b), "\n") {
+		if i == 0 {
+			continue
+		}
+		f := strings.Fields(line)
+		if len(f) < 5 {
+			continue
+		}
+		pid, _ := strconv.Atoi(f[0])
+		cpu, _ := strconv.ParseFloat(f[3], 64)
+		mem, _ := strconv.ParseFloat(f[4], 64)
+		out = append(out, monitoring.ProcessSample{PID: pid, User: f[1], Name: f[2], CPU: cpu, Memory: mem})
+		if len(out) == 5 {
+			break
+		}
+	}
+	return out
+}
+func readFile(path string) string { b, _ := os.ReadFile(path); return string(b) }
+func readKeyValues(path string) map[string]string {
+	out := map[string]string{}
+	file, err := os.Open(path)
+	if err != nil {
+		return out
+	}
+	defer file.Close()
+	scan := bufio.NewScanner(file)
+	for scan.Scan() {
+		line := scan.Text()
+		p := strings.SplitN(line, ":", 2)
+		if len(p) == 2 {
+			out[p[0]] = strings.Trim(strings.TrimSpace(p[1]), "\"")
+		}
+	}
+	return out
+}
+func kilobytes(v string) int64 {
+	f := strings.Fields(v)
+	if len(f) == 0 {
+		return 0
+	}
+	n, _ := strconv.ParseInt(f[0], 10, 64)
+	return n * 1024
+}
+func max64(v, min int64) int64 {
+	if v < min {
+		return min
+	}
+	return v
+}

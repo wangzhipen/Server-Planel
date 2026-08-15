@@ -64,6 +64,11 @@ CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT N
 	}
 	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS monitoring_samples (host_id TEXT NOT NULL, captured_at INTEGER NOT NULL, cpu_usage REAL NOT NULL, memory_usage REAL NOT NULL, disk_usage REAL NOT NULL, disk_io_read REAL NOT NULL, disk_io_write REAL NOT NULL, network_receive REAL NOT NULL, network_transmit REAL NOT NULL, load_one REAL NOT NULL, process_count INTEGER NOT NULL, PRIMARY KEY (host_id, captured_at));
 CREATE INDEX IF NOT EXISTS monitoring_samples_host_captured_at ON monitoring_samples(host_id, captured_at);`)
+	if err != nil {
+		return err
+	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS agents (agent_id TEXT PRIMARY KEY, host_id TEXT NOT NULL UNIQUE, credential_hash TEXT, registration_hash TEXT, registration_expires_at TEXT, registration_used_at TEXT, version TEXT NOT NULL DEFAULT '', last_heartbeat_at TEXT, status TEXT NOT NULL DEFAULT 'waiting_registration', identity_json TEXT, latest_sample_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, FOREIGN KEY (host_id) REFERENCES hosts(id));
+CREATE INDEX IF NOT EXISTS agents_last_heartbeat ON agents(last_heartbeat_at);`)
 	return err
 }
 func (s *Service) MigrateV3(ctx context.Context, sourcePath string) (Result, error) {
