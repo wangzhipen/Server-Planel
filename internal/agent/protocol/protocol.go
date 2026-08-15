@@ -26,6 +26,21 @@ type RemoteDesktop struct {
 	Listening      bool   `json:"listening"`
 	Reason         string `json:"reason,omitempty"`
 }
+
+// FileRequest is a capability-scoped file operation carried only inside an
+// authenticated purpose=file or purpose=transfer tunnel session.
+type FileRequest struct {
+	Action string `json:"action"`
+	Path   string `json:"path,omitempty"`
+	Target string `json:"target,omitempty"`
+}
+
+type FileEntry struct {
+	Name      string `json:"name,omitempty"`
+	Path      string `json:"path,omitempty"`
+	Directory bool   `json:"directory"`
+	Size      int64  `json:"size"`
+}
 type Envelope struct {
 	ProtocolVersion string `json:"protocolVersion"`
 	AgentVersion    string `json:"agentVersion"`
