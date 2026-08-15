@@ -94,14 +94,15 @@ func run(args []string) {
 	collector := &agentclient.LinuxCollector{}
 	operations := agentclient.NewOperations(fileaccess.Policy{AllowedRoots: config.AllowedRoots})
 	provision := agentclient.ProvisionRemoteDesktop(context.Background())
-	go func() {
-		err := agentclient.RunTunnel(context.Background(), config, operations.Handle)
-		if err != nil && !errors.Is(err, context.Canceled) {
-			log.Printf("agent tunnel stopped: %v", err)
-		}
-	}()
+	tunnel := agentclient.NewTunnelSupervisor(config, operations.Handle)
+	tunnel.Start(context.Background())
+	defer tunnel.Stop()
+	lastTunnelStatus := tunnel.Status()
 	report := func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		// Windows CIM/PowerShell startup can take several seconds on Home
+		// editions; keep the report deadline above the combined identity and
+		// metrics collection time while still bounding a stuck collector.
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
 		if provision.State != "ready" {
 			provision = agentclient.ProvisionRemoteDesktop(ctx)
@@ -127,6 +128,13 @@ func run(args []string) {
 	ticker := time.NewTicker(*interval)
 	defer ticker.Stop()
 	for range ticker.C {
+		if status := tunnel.Status(); status != lastTunnelStatus {
+			log.Printf("agent tunnel status: %s", status)
+			if err := tunnel.LastError(); err != "" {
+				log.Printf("agent tunnel error: %s", err)
+			}
+			lastTunnelStatus = status
+		}
 		report()
 	}
 }

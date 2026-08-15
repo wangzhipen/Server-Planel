@@ -108,7 +108,7 @@ func (c *LinuxCollector) Collect(now time.Time) (monitoring.Sample, error) {
 		return monitoring.Sample{}, err
 	}
 	// A single CIM query keeps Windows metrics internally consistent at one sample time.
-	script := "$o=Get-CimInstance Win32_OperatingSystem;$c=Get-CimInstance Win32_Processor;$d=Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3';$p=Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 10 Id,ProcessName,WorkingSet64;[pscustomobject]@{Total=$o.TotalVisibleMemorySize;Free=$o.FreePhysicalMemory;Boot=$o.LastBootUpTime;Processes=(Get-Process).Count;Tcp=(Get-NetTCPConnection -ErrorAction SilentlyContinue).Count;Cores=($c | Measure-Object NumberOfLogicalProcessors -Sum).Sum;Cpu=(Get-Counter '\\Processor(_Total)\\% Processor Time').CounterSamples[0].CookedValue;Disks=$d;Top=$p}|ConvertTo-Json -Depth 4 -Compress"
+	script := "$o=Get-CimInstance Win32_OperatingSystem;$c=Get-CimInstance Win32_Processor;$d=Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3';$p=Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 10 Id,ProcessName,WorkingSet64;[pscustomobject]@{Total=$o.TotalVisibleMemorySize;Free=$o.FreePhysicalMemory;Boot=$o.LastBootUpTime;Processes=(Get-Process).Count;Tcp=(Get-NetTCPConnection -ErrorAction SilentlyContinue).Count;Cores=($c | Measure-Object NumberOfLogicalProcessors -Sum).Sum;Cpu=($c | Measure-Object LoadPercentage -Average).Average;Disks=$d;Top=$p}|ConvertTo-Json -Depth 4 -Compress"
 	body, err := powershell(script)
 	if err != nil {
 		return monitoring.Sample{}, err

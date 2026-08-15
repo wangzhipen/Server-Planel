@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -17,31 +18,122 @@ import (
 // opened by the Panel after user/host authorization.
 type TunnelHandler func(context.Context, protocol.TunnelFrame, func(protocol.TunnelFrame) error)
 
-func RunTunnel(ctx context.Context, config Config, handle TunnelHandler) error {
-	if err := config.ValidateRegistered(); err != nil {
+type TunnelStatus string
+
+const (
+	TunnelDisconnected       TunnelStatus = "disconnected"
+	TunnelConnecting         TunnelStatus = "connecting"
+	TunnelConnected          TunnelStatus = "connected"
+	TunnelBackoff            TunnelStatus = "backoff"
+	TunnelAuthenticationFail TunnelStatus = "authentication_failed"
+)
+
+// TunnelSupervisor owns the Agent tunnel lifecycle independently from
+// heartbeat/metrics reporting. It makes connection state observable and
+// ensures reconnects use the same bounded backoff in console and service mode.
+type TunnelSupervisor struct {
+	config    Config
+	handle    TunnelHandler
+	status    atomic.Value
+	lastError atomic.Value
+	cancel    context.CancelFunc
+	done      chan struct{}
+}
+
+func NewTunnelSupervisor(config Config, handle TunnelHandler) *TunnelSupervisor {
+	s := &TunnelSupervisor{config: config, handle: handle, done: make(chan struct{})}
+	s.status.Store(TunnelDisconnected)
+	s.lastError.Store("")
+	return s
+}
+
+func (s *TunnelSupervisor) Start(parent context.Context) {
+	if s == nil || s.cancel != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(parent)
+	s.cancel = cancel
+	go func() {
+		defer close(s.done)
+		if err := s.run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+			if s.Status() != TunnelAuthenticationFail {
+				s.status.Store(TunnelDisconnected)
+			}
+		}
+	}()
+}
+
+func (s *TunnelSupervisor) Stop() {
+	if s == nil || s.cancel == nil {
+		return
+	}
+	s.cancel()
+	<-s.done
+	s.status.Store(TunnelDisconnected)
+}
+
+func (s *TunnelSupervisor) Status() TunnelStatus {
+	if s == nil {
+		return TunnelDisconnected
+	}
+	value, _ := s.status.Load().(TunnelStatus)
+	return value
+}
+
+func (s *TunnelSupervisor) LastError() string {
+	if s == nil {
+		return ""
+	}
+	value, _ := s.lastError.Load().(string)
+	return value
+}
+
+func (s *TunnelSupervisor) run(ctx context.Context) error {
+	if err := s.config.ValidateRegistered(); err != nil {
+		s.status.Store(TunnelAuthenticationFail)
 		return err
 	}
 	delay := time.Second
 	for {
-		if err := runTunnelOnce(ctx, config, handle); err != nil && ctx.Err() == nil {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(delay):
-			}
-			if delay < 30*time.Second {
-				delay *= 2
-				if delay > 30*time.Second {
-					delay = 30 * time.Second
-				}
-			}
-			continue
+		s.status.Store(TunnelConnecting)
+		err := runTunnelOnce(ctx, s.config, s.handle, func() { s.status.Store(TunnelConnected) })
+		if err == nil || errors.Is(err, context.Canceled) {
+			return err
 		}
-		return ctx.Err()
+		s.lastError.Store(err.Error())
+		if isAuthenticationError(err) {
+			s.status.Store(TunnelAuthenticationFail)
+		} else {
+			s.status.Store(TunnelBackoff)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(delay):
+		}
+		if delay < 30*time.Second {
+			delay *= 2
+			if delay > 30*time.Second {
+				delay = 30 * time.Second
+			}
+		}
 	}
 }
 
-func runTunnelOnce(ctx context.Context, config Config, handle TunnelHandler) error {
+func isAuthenticationError(err error) bool {
+	value := strings.ToLower(err.Error())
+	return strings.Contains(value, "401") || strings.Contains(value, "unauthorized") || strings.Contains(value, "credential rejected")
+}
+
+func RunTunnel(ctx context.Context, config Config, handle TunnelHandler) error {
+	supervisor := NewTunnelSupervisor(config, handle)
+	supervisor.Start(ctx)
+	<-ctx.Done()
+	supervisor.Stop()
+	return ctx.Err()
+}
+
+func runTunnelOnce(ctx context.Context, config Config, handle TunnelHandler, onConnected func()) error {
 	tlsConfig, err := TLSConfig(config)
 	if err != nil {
 		return err
@@ -49,6 +141,9 @@ func runTunnelOnce(ctx context.Context, config Config, handle TunnelHandler) err
 	endpoint, err := tunnelURL(config)
 	if err != nil {
 		return err
+	}
+	if onConnected != nil {
+		onConnected()
 	}
 	header := make(map[string][]string)
 	header["Authorization"] = []string{"Agent " + config.Credential}
