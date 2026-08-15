@@ -1,0 +1,227 @@
+// Package migration imports V3 SQLite records into an isolated V4 database without mutating V3.
+package migration
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+const migrationName = "v3-core-to-v4"
+
+type Result struct {
+	Migrated                               bool
+	BackupPath                             string
+	Users, Credentials, Hosts, Assignments int
+}
+type Service struct {
+	database     *sql.DB
+	snapshotRoot string
+}
+
+func Open(path string) (*Service, error) {
+	if path == "" {
+		return nil, errors.New("v4 database path is required")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return nil, err
+	}
+	database, err := sql.Open("sqlite", filepath.ToSlash(path)+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		return nil, err
+	}
+	service := &Service{database: database, snapshotRoot: filepath.Join(filepath.Dir(path), "migration-snapshots")}
+	if err = service.applySchema(context.Background()); err != nil {
+		database.Close()
+		return nil, err
+	}
+	return service, nil
+}
+func (s *Service) Close() error { return s.database.Close() }
+
+// Database is exposed only to the composition root for V4 adapter wiring.
+func (s *Service) Database() *sql.DB { return s.database }
+func (s *Service) applySchema(ctx context.Context) error {
+	_, err := s.database.ExecContext(ctx, `PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS v4_schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS v4_data_migrations (name TEXT PRIMARY KEY, source_path TEXT NOT NULL, applied_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, role TEXT NOT NULL, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, enabled INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS credentials (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, username TEXT NOT NULL, encrypted_password TEXT, encrypted_private_key TEXT, encryption_version INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS hosts (id TEXT PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL, ssh_port INTEGER NOT NULL, rdp_port INTEGER NOT NULL, os TEXT NOT NULL, environment TEXT NOT NULL, monitor_type TEXT NOT NULL, connection_mode TEXT NOT NULL, credential_id TEXT, enabled INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, migration_source_id TEXT);
+CREATE TABLE IF NOT EXISTS user_host_access (user_id TEXT NOT NULL, host_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (user_id, host_id), FOREIGN KEY (user_id) REFERENCES users(id), FOREIGN KEY (host_id) REFERENCES hosts(id));
+CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, selected_host_id TEXT, expires_at TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY (user_id) REFERENCES users(id));`)
+	return err
+}
+func (s *Service) MigrateV3(ctx context.Context, sourcePath string) (Result, error) {
+	if sourcePath == "" {
+		return Result{}, errors.New("v3 database path is required")
+	}
+	if _, err := os.Stat(sourcePath); err != nil {
+		return Result{}, fmt.Errorf("v3 database: %w", err)
+	}
+	var migrated string
+	err := s.database.QueryRowContext(ctx, "SELECT name FROM v4_data_migrations WHERE name = ?", migrationName).Scan(&migrated)
+	if err == nil {
+		return Result{}, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return Result{}, err
+	}
+	snapshotPath, err := s.snapshotV3(ctx, sourcePath)
+	if err != nil {
+		return Result{}, err
+	}
+	source, err := openReadOnly(snapshotPath)
+	if err != nil {
+		return Result{}, err
+	}
+	defer source.Close()
+	tx, err := s.database.BeginTx(ctx, nil)
+	if err != nil {
+		return Result{}, err
+	}
+	result := Result{Migrated: true, BackupPath: snapshotPath}
+	if err := copyUsers(ctx, tx, source, &result); err != nil {
+		tx.Rollback()
+		return Result{}, err
+	}
+	if err := copyCredentials(ctx, tx, source, &result); err != nil {
+		tx.Rollback()
+		return Result{}, err
+	}
+	if err := copyHosts(ctx, tx, source, &result); err != nil {
+		tx.Rollback()
+		return Result{}, err
+	}
+	if err := copyAccess(ctx, tx, source, &result); err != nil {
+		tx.Rollback()
+		return Result{}, err
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO v4_data_migrations (name, source_path, applied_at) VALUES (?, ?, ?)", migrationName, filepath.Clean(sourcePath), time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		tx.Rollback()
+		return Result{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Result{}, err
+	}
+	return result, nil
+}
+func (s *Service) snapshotV3(ctx context.Context, sourcePath string) (string, error) {
+	cleanSource := filepath.Clean(sourcePath)
+	info, err := os.Stat(cleanSource)
+	if err != nil {
+		return "", err
+	}
+	if err = os.MkdirAll(s.snapshotRoot, 0700); err != nil {
+		return "", err
+	}
+	identity := fmt.Sprintf("%s:%d:%d", cleanSource, info.Size(), info.ModTime().UTC().UnixNano())
+	digest := sha256.Sum256([]byte(identity))
+	destination := filepath.Join(s.snapshotRoot, hex.EncodeToString(digest[:])+".db")
+	if _, err = os.Stat(destination); err == nil {
+		return destination, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	source, err := openReadOnly(cleanSource)
+	if err != nil {
+		return "", err
+	}
+	defer source.Close()
+	if _, err = source.ExecContext(ctx, "VACUUM INTO "+sqliteLiteral(destination)); err != nil {
+		return "", fmt.Errorf("create V3 migration snapshot: %w", err)
+	}
+	return destination, nil
+}
+func openReadOnly(path string) (*sql.DB, error) {
+	return sql.Open("sqlite", "file:"+filepath.ToSlash(filepath.Clean(path))+"?mode=ro")
+}
+func sqliteLiteral(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
+}
+func copyUsers(ctx context.Context, target *sql.Tx, source *sql.DB, result *Result) error {
+	rows, err := source.QueryContext(ctx, "SELECT id, username, role, password_salt, password_hash, enabled, created_at, updated_at FROM users")
+	if err != nil {
+		return fmt.Errorf("read V3 users: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, username, role, salt, hash, created, updated string
+		var enabled int
+		if err = rows.Scan(&id, &username, &role, &salt, &hash, &enabled, &created, &updated); err != nil {
+			return err
+		}
+		if _, err = target.ExecContext(ctx, "INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?, ?)", id, username, role, salt, hash, enabled, created, updated); err != nil {
+			return err
+		}
+		result.Users++
+	}
+	return rows.Err()
+}
+func copyCredentials(ctx context.Context, target *sql.Tx, source *sql.DB, result *Result) error {
+	rows, err := source.QueryContext(ctx, "SELECT id, name, type, username, encrypted_password, encrypted_private_key, encryption_version, created_at, updated_at FROM credentials")
+	if err != nil {
+		return fmt.Errorf("read V3 credentials: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, name, kind, username, created, updated string
+		var password, key sql.NullString
+		var version int
+		if err = rows.Scan(&id, &name, &kind, &username, &password, &key, &version, &created, &updated); err != nil {
+			return err
+		}
+		if _, err = target.ExecContext(ctx, "INSERT INTO credentials VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", id, name, kind, username, password, key, version, created, updated); err != nil {
+			return err
+		}
+		result.Credentials++
+	}
+	return rows.Err()
+}
+func copyHosts(ctx context.Context, target *sql.Tx, source *sql.DB, result *Result) error {
+	rows, err := source.QueryContext(ctx, "SELECT id, name, address, ssh_port, rdp_port, os, environment, monitor_type, connection_mode, credential_id, enabled, created_at, updated_at, migration_source_id FROM hosts")
+	if err != nil {
+		return fmt.Errorf("read V3 hosts: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, name, address, osName, environment, monitor, mode, created, updated string
+		var ssh, rdp, enabled int
+		var credential, migrationID sql.NullString
+		if err = rows.Scan(&id, &name, &address, &ssh, &rdp, &osName, &environment, &monitor, &mode, &credential, &enabled, &created, &updated, &migrationID); err != nil {
+			return err
+		}
+		if _, err = target.ExecContext(ctx, "INSERT INTO hosts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", id, name, address, ssh, rdp, osName, environment, monitor, mode, credential, enabled, created, updated, migrationID); err != nil {
+			return err
+		}
+		result.Hosts++
+	}
+	return rows.Err()
+}
+func copyAccess(ctx context.Context, target *sql.Tx, source *sql.DB, result *Result) error {
+	rows, err := source.QueryContext(ctx, "SELECT user_id, host_id, created_at FROM user_host_access")
+	if err != nil {
+		return fmt.Errorf("read V3 host access: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var user, host, created string
+		if err = rows.Scan(&user, &host, &created); err != nil {
+			return err
+		}
+		if _, err = target.ExecContext(ctx, "INSERT INTO user_host_access VALUES (?, ?, ?)", user, host, created); err != nil {
+			return err
+		}
+		result.Assignments++
+	}
+	return rows.Err()
+}

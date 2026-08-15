@@ -1,0 +1,146 @@
+// Package credentials owns encrypted-at-rest credential records and server-side resolution.
+package credentials
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+)
+
+type Public struct {
+	ID, Username               string
+	HasPassword, HasPrivateKey bool
+}
+
+func (p Public) String() string { return p.Username }
+
+type Secret struct{ Password, PrivateKey string }
+type Record struct{ ID, Username, Password, PrivateKey string }
+type Repository interface {
+	Put(Record) error
+	Get(string) (Record, error)
+}
+type Resolver struct {
+	repository Repository
+	aead       cipher.AEAD
+}
+
+func NewResolver(repository Repository, encodedKey string) (*Resolver, error) {
+	key, err := base64.StdEncoding.DecodeString(encodedKey)
+	if err != nil || len(key) != 32 {
+		return nil, errors.New("PANEL_CREDENTIAL_ENCRYPTION_KEY must be a base64 32-byte key")
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	return &Resolver{repository: repository, aead: aead}, nil
+}
+func (r *Resolver) Store(id, username, password, privateKey string) (Public, error) {
+	if id == "" || username == "" || (password == "" && privateKey == "") {
+		return Public{}, errors.New("credential metadata is invalid")
+	}
+	passwordBlob, err := r.seal(password)
+	if err != nil {
+		return Public{}, err
+	}
+	keyBlob, err := r.seal(privateKey)
+	if err != nil {
+		return Public{}, err
+	}
+	if err = r.repository.Put(Record{ID: id, Username: username, Password: passwordBlob, PrivateKey: keyBlob}); err != nil {
+		return Public{}, err
+	}
+	return Public{ID: id, Username: username, HasPassword: password != "", HasPrivateKey: privateKey != ""}, nil
+}
+func (r *Resolver) Resolve(id string) (Secret, error) {
+	row, err := r.repository.Get(id)
+	if err != nil {
+		return Secret{}, err
+	}
+	password, err := r.open(row.Password)
+	if err != nil {
+		return Secret{}, err
+	}
+	privateKey, err := r.open(row.PrivateKey)
+	if err != nil {
+		return Secret{}, err
+	}
+	return Secret{Password: password, PrivateKey: privateKey}, nil
+}
+func (r *Resolver) seal(value string) (string, error) {
+	if value == "" {
+		return "", nil
+	}
+	nonce := make([]byte, r.aead.NonceSize())
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(append(nonce, r.aead.Seal(nil, nonce, []byte(value), nil)...)), nil
+}
+func (r *Resolver) open(blob string) (string, error) {
+	if blob == "" {
+		return "", nil
+	}
+	if blob[0] == '{' {
+		return r.openV3(blob)
+	}
+	payload, err := base64.StdEncoding.DecodeString(blob)
+	if err != nil || len(payload) < r.aead.NonceSize() {
+		return "", errors.New("credential ciphertext is invalid")
+	}
+	raw, err := r.aead.Open(nil, payload[:r.aead.NonceSize()], payload[r.aead.NonceSize():], nil)
+	return string(raw), err
+}
+
+type v3Envelope struct {
+	Version    int    `json:"version"`
+	Algorithm  string `json:"algorithm"`
+	IV         string `json:"iv"`
+	Ciphertext string `json:"ciphertext"`
+	Tag        string `json:"tag"`
+}
+
+func (r *Resolver) openV3(blob string) (string, error) {
+	var envelope v3Envelope
+	if err := json.Unmarshal([]byte(blob), &envelope); err != nil || envelope.Version != 1 || envelope.Algorithm != "aes-256-gcm" {
+		return "", errors.New("credential ciphertext is invalid")
+	}
+	iv, err := base64.StdEncoding.DecodeString(envelope.IV)
+	if err != nil || len(iv) != r.aead.NonceSize() {
+		return "", errors.New("credential ciphertext is invalid")
+	}
+	ciphertext, err := base64.StdEncoding.DecodeString(envelope.Ciphertext)
+	if err != nil {
+		return "", errors.New("credential ciphertext is invalid")
+	}
+	tag, err := base64.StdEncoding.DecodeString(envelope.Tag)
+	if err != nil || len(tag) != r.aead.Overhead() {
+		return "", errors.New("credential ciphertext is invalid")
+	}
+	raw, err := r.aead.Open(nil, iv, append(ciphertext, tag...), nil)
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
+}
+
+type memoryRepository struct{ rows map[string]Record }
+
+func NewMemoryRepository() *memoryRepository     { return &memoryRepository{rows: map[string]Record{}} }
+func (r *memoryRepository) Put(row Record) error { r.rows[row.ID] = row; return nil }
+func (r *memoryRepository) Get(id string) (Record, error) {
+	row, ok := r.rows[id]
+	if !ok {
+		return Record{}, errors.New("credential does not exist")
+	}
+	return row, nil
+}

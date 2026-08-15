@@ -1,0 +1,148 @@
+// Package web renders V4 pages from server-owned authentication and Host state.
+package web
+
+import (
+	"errors"
+	"html/template"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/credentials"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+)
+
+const sessionCookie = "panel_v4_session"
+
+type Services struct {
+	Auth          *auth.Service
+	Credentials   *credentials.Resolver
+	Hosts         *hosts.AccessResolver
+	StaticDir     string
+	SecureCookies bool
+}
+type Server struct {
+	services Services
+	mux      *http.ServeMux
+	shell    *template.Template
+}
+
+func NewServer(services Services) *Server {
+	server := &Server{services: services, mux: http.NewServeMux(), shell: template.Must(template.New("shell").Parse(shellTemplate))}
+	server.routes()
+	return server
+}
+func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
+	s.mux.ServeHTTP(writer, request)
+}
+func (s *Server) routes() {
+	s.mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir(s.services.StaticDir))))
+	s.mux.HandleFunc("/", s.home)
+	s.mux.HandleFunc("/login", s.login)
+	s.mux.HandleFunc("/logout", s.logout)
+	for _, path := range []string{"/servers", "/terminal", "/monitor", "/files", "/transfers", "/software", "/host-operations", "/audit", "/settings"} {
+		s.mux.HandleFunc(path, s.page)
+	}
+}
+func (s *Server) home(writer http.ResponseWriter, request *http.Request) {
+	http.Redirect(writer, request, "/servers", http.StatusFound)
+}
+func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
+	if request.Method == http.MethodGet {
+		renderLogin(writer, "")
+		return
+	}
+	if request.Method != http.MethodPost {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	request.Body = http.MaxBytesReader(writer, request.Body, 8<<10)
+	if err := request.ParseForm(); err != nil {
+		http.Error(writer, "登录请求无效", http.StatusBadRequest)
+		return
+	}
+	session, _, err := s.services.Auth.Login(request.Context(), request.FormValue("username"), request.FormValue("password"))
+	if err != nil {
+		renderLogin(writer, "用户名或密码错误")
+		return
+	}
+	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: session.Token, Path: "/", HttpOnly: true, Secure: s.services.SecureCookies, SameSite: http.SameSiteStrictMode, Expires: session.ExpiresAt})
+	http.Redirect(writer, request, "/servers", http.StatusFound)
+}
+func (s *Server) logout(writer http.ResponseWriter, request *http.Request) {
+	if cookie, err := request.Cookie(sessionCookie); err == nil {
+		if err := s.services.Auth.Logout(request.Context(), cookie.Value); err != nil {
+			http.Error(writer, "退出登录失败，请重试", http.StatusInternalServerError)
+			return
+		}
+	}
+	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: s.services.SecureCookies, MaxAge: -1, SameSite: http.SameSiteStrictMode})
+	http.Redirect(writer, request, "/login", http.StatusFound)
+}
+func ValidateStaticDir(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return errors.New("static directory is not a directory")
+	}
+	return nil
+}
+func (s *Server) page(writer http.ResponseWriter, request *http.Request) {
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		http.Redirect(writer, request, "/login", http.StatusFound)
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		http.Redirect(writer, request, "/login", http.StatusFound)
+		return
+	}
+	session, err := s.services.Auth.Session(request.Context(), cookie.Value)
+	if err != nil {
+		http.Redirect(writer, request, "/login", http.StatusFound)
+		return
+	}
+	hostID := request.URL.Query().Get("host")
+	if hostID == "" {
+		hostID = session.SelectedHostID
+	}
+	if hostID != "" {
+		if _, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, hostID); err != nil {
+			http.Error(writer, "当前账号无权访问该服务器", http.StatusForbidden)
+			return
+		}
+		if request.URL.Query().Get("host") != "" {
+			if err := s.services.Auth.SetSelectedHost(request.Context(), cookie.Value, hostID); err != nil {
+				http.Error(writer, "保存当前服务器失败，请重试", http.StatusInternalServerError)
+				return
+			}
+		}
+	}
+	visible, err := s.services.Hosts.AccessibleHosts(hosts.User{ID: user.ID, Role: user.Role})
+	if err != nil {
+		http.Error(writer, "服务器列表暂不可用", http.StatusInternalServerError)
+		return
+	}
+	var selected *hosts.Host
+	for index := range visible {
+		if visible[index].ID == hostID {
+			selected = &visible[index]
+			break
+		}
+	}
+	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := s.shell.Execute(writer, map[string]any{"User": user, "Hosts": visible, "Selected": selected, "Page": request.URL.Path, "Now": time.Now().Format("2006-01-02 15:04")}); err != nil {
+		http.Error(writer, "页面渲染失败，请重试", http.StatusInternalServerError)
+	}
+}
+func renderLogin(writer http.ResponseWriter, message string) {
+	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_ = template.Must(template.New("login").Parse(loginTemplate)).Execute(writer, map[string]string{"Message": message})
+}
+
+const loginTemplate = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>服务器管理面板</title><style>body{margin:0;background:#f5f7fb;color:#17233d;font:14px system-ui}.auth{max-width:360px;margin:12vh auto;background:#fff;border:1px solid #e3e8f3;border-radius:8px;padding:28px}.auth input{box-sizing:border-box;width:100%;margin:8px 0;padding:10px;border:1px solid #cfd8e8;border-radius:6px}.auth button{width:100%;padding:10px;border:0;border-radius:6px;background:#635bdf;color:#fff}.error{color:#d63545}</style></head><body><form class="auth" method="post" action="/login"><h1>服务器管理面板</h1>{{if .Message}}<p class="error">{{.Message}}</p>{{end}}<input name="username" autocomplete="username" placeholder="用户名"><input name="password" type="password" autocomplete="current-password" placeholder="密码"><button>登录</button></form></body></html>`
+const shellTemplate = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/static/css/styles.css"><title>服务器管理面板</title><style>:root{--primary:#635bdf;--ink:#17233d;--muted:#6d7b95;--line:#e1e7f1;--surface:#fff;--page:#f5f7fb}*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:14px system-ui}.top{height:62px;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:20px;padding:0 28px}.brand{font-weight:700}.user{margin-left:auto;color:var(--muted)}.layout{display:grid;grid-template-columns:190px 1fr;min-height:calc(100vh - 62px)}nav{padding:18px 12px;background:var(--surface);border-right:1px solid var(--line)}nav a{display:block;padding:10px 12px;margin:3px 0;border-radius:6px;color:var(--muted);text-decoration:none}nav a.active{background:var(--primary);color:#fff}main{padding:24px}.card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:18px;margin-bottom:16px}.host{display:flex;gap:10px;align-items:center}.badge{font-size:12px;padding:3px 7px;border-radius:4px;background:#e8f7ed;color:#22763b}.muted{color:var(--muted)}select{padding:8px;border:1px solid var(--line);border-radius:6px;background:#fff}</style></head><body><header class="top"><strong class="brand">服务器管理面板</strong><form method="get" action="{{.Page}}"><select name="host" onchange="this.form.submit()"><option value="">选择服务器</option>{{range .Hosts}}<option value="{{.ID}}" {{if $.Selected}}{{if eq $.Selected.ID .ID}}selected{{end}}{{end}}>{{.Name}}</option>{{end}}</select></form><span class="user">{{.User.Username}} · {{.User.Role}}</span><a href="/logout">退出</a></header><div class="layout"><nav><a class="{{if eq $.Page "/servers"}}active{{end}}" href="/servers">服务器</a><a class="{{if eq $.Page "/terminal"}}active{{end}}" href="/terminal">终端</a><a class="{{if eq $.Page "/monitor"}}active{{end}}" href="/monitor">监控</a><a class="{{if eq $.Page "/files"}}active{{end}}" href="/files">文件</a><a class="{{if eq $.Page "/settings"}}active{{end}}" href="/settings">设置</a></nav><main><section class="card"><h1>{{if eq .Page "/servers"}}服务器{{else}}{{.Page}}{{end}}</h1>{{if .Selected}}<div class="host"><strong>{{.Selected.Name}}</strong><span>{{.Selected.Address}}</span><span class="badge">{{.Selected.ConnectionMode}}</span></div>{{else}}<p class="muted">请选择一台已授权服务器后继续操作。</p>{{end}}</section><section class="card"><p class="muted">V4 Phase 1 服务端渲染 Shell。当前时间：{{.Now}}</p></section></main></div></body></html>`

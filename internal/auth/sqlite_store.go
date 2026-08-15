@@ -1,0 +1,88 @@
+package auth
+
+import (
+	"context"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/base64"
+	"errors"
+	"time"
+
+	"golang.org/x/crypto/scrypt"
+)
+
+// NewSQLiteStore is the durable adapter for the V4 users and sessions tables.
+func NewSQLiteStore(database *sql.DB) Store { return &sqliteStore{database: database} }
+
+type sqliteStore struct{ database *sql.DB }
+
+func (s *sqliteStore) Authenticate(ctx context.Context, username, password string) (User, error) {
+	var user User
+	var salt, hash string
+	var enabled int
+	err := s.database.QueryRowContext(ctx, "SELECT id, username, role, password_salt, password_hash, enabled FROM users WHERE username = ? COLLATE NOCASE", username).Scan(&user.ID, &user.Username, &user.Role, &salt, &hash, &enabled)
+	if err != nil || enabled == 0 {
+		return User{}, ErrUnauthorized
+	}
+	saltBytes, err := base64.StdEncoding.DecodeString(salt)
+	if err != nil {
+		return User{}, ErrUnauthorized
+	}
+	derived, err := scrypt.Key([]byte(password), saltBytes, 16384, 8, 1, 64)
+	if err != nil {
+		return User{}, err
+	}
+	expected, err := base64.StdEncoding.DecodeString(hash)
+	if err != nil || subtle.ConstantTimeCompare(derived, expected) != 1 {
+		return User{}, ErrUnauthorized
+	}
+	user.Enabled = true
+	return user, nil
+}
+func (s *sqliteStore) User(ctx context.Context, id string) (User, error) {
+	var user User
+	var enabled int
+	err := s.database.QueryRowContext(ctx, "SELECT id, username, role, enabled FROM users WHERE id = ?", id).Scan(&user.ID, &user.Username, &user.Role, &enabled)
+	if err != nil {
+		return User{}, err
+	}
+	user.Enabled = enabled != 0
+	return user, nil
+}
+func (s *sqliteStore) CreateSession(ctx context.Context, session Session) error {
+	_, err := s.database.ExecContext(ctx, "INSERT INTO sessions (token_hash,user_id,selected_host_id,expires_at,created_at) VALUES (?, ?, ?, ?, ?)", session.Token, session.UserID, nilIfEmpty(session.SelectedHostID), session.ExpiresAt.UTC().Format(time.RFC3339Nano), time.Now().UTC().Format(time.RFC3339Nano))
+	return err
+}
+func (s *sqliteStore) Session(ctx context.Context, token string) (Session, error) {
+	var session Session
+	var selected sql.NullString
+	var expiry string
+	err := s.database.QueryRowContext(ctx, "SELECT token_hash,user_id,selected_host_id,expires_at FROM sessions WHERE token_hash = ?", token).Scan(&session.Token, &session.UserID, &selected, &expiry)
+	if err != nil {
+		return Session{}, err
+	}
+	session.SelectedHostID = selected.String
+	session.ExpiresAt, err = time.Parse(time.RFC3339Nano, expiry)
+	return session, err
+}
+func (s *sqliteStore) DeleteSession(ctx context.Context, token string) error {
+	_, err := s.database.ExecContext(ctx, "DELETE FROM sessions WHERE token_hash = ?", token)
+	return err
+}
+func (s *sqliteStore) SelectHost(ctx context.Context, token, hostID string) error {
+	result, err := s.database.ExecContext(ctx, "UPDATE sessions SET selected_host_id = ? WHERE token_hash = ?", nilIfEmpty(hostID), token)
+	if err != nil {
+		return err
+	}
+	n, _ := result.RowsAffected()
+	if n != 1 {
+		return errors.New("session does not exist")
+	}
+	return nil
+}
+func nilIfEmpty(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
+}

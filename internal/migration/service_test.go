@@ -1,0 +1,60 @@
+package migration
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	_ "modernc.org/sqlite"
+)
+
+func TestV3MigrationBacksUpSourceAndImportsCoreRecordsIdempotently(t *testing.T) {
+	directory := t.TempDir()
+	sourcePath := filepath.Join(directory, "panel.db")
+	targetPath := filepath.Join(directory, "v4-panel.db")
+	source, err := sql.Open("sqlite", sourcePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = source.Exec(`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT, role TEXT, password_salt TEXT, password_hash TEXT, enabled INTEGER, created_at TEXT, updated_at TEXT);
+CREATE TABLE credentials (id TEXT PRIMARY KEY, name TEXT, type TEXT, username TEXT, encrypted_password TEXT, encrypted_private_key TEXT, encryption_version INTEGER, created_at TEXT, updated_at TEXT);
+CREATE TABLE hosts (id TEXT PRIMARY KEY, name TEXT, address TEXT, ssh_port INTEGER, rdp_port INTEGER, os TEXT, environment TEXT, monitor_type TEXT, connection_mode TEXT, credential_id TEXT, enabled INTEGER, created_at TEXT, updated_at TEXT, migration_source_id TEXT);
+CREATE TABLE user_host_access (user_id TEXT, host_id TEXT, created_at TEXT);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = source.Exec(`INSERT INTO users VALUES ('u1','member','member','salt','hash',1,'2026-01-01','2026-01-01');
+INSERT INTO credentials VALUES ('c1','root ssh','ssh','root','{}',NULL,1,'2026-01-01','2026-01-01');
+INSERT INTO hosts VALUES ('h1','demo','192.168.64.125',22,3389,'linux','vmware','auto','direct','c1',1,'2026-01-01','2026-01-01',NULL);
+INSERT INTO user_host_access VALUES ('u1','h1','2026-01-01');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = source.Close()
+
+	service, err := Open(targetPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	result, err := service.MigrateV3(context.Background(), sourcePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Migrated || result.Users != 1 || result.Hosts != 1 || result.BackupPath == "" {
+		t.Fatalf("migration result = %#v", result)
+	}
+	if filepath.Dir(result.BackupPath) == filepath.Dir(sourcePath) {
+		t.Fatalf("migration snapshot must remain in the V4 workspace: %q", result.BackupPath)
+	}
+	if _, err = os.Stat(sourcePath + ".bak-v4"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("V3 source must not receive a migration backup: %v", err)
+	}
+	again, err := service.MigrateV3(context.Background(), sourcePath)
+	if err != nil || again.Migrated {
+		t.Fatalf("second migration = %#v, %v", again, err)
+	}
+}
