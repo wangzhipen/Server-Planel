@@ -68,11 +68,12 @@ func main() {
 	agents := agent.NewRepository(migrations.Database())
 	agentSessions := agentsession.New(hostResolver, agents)
 	agentTunnel := agenttunnel.New(agents, agentSessions)
+	remoteDesktop := remote.NewRemoteDesktopService(hostResolver, agents)
 	transferService := transfer.NewWithStore(nil, transfer.NewRepository(migrations.Database()))
 	transferCoordinator := transfer.NewCoordinator(transferService, agentSessions, agentTunnel)
 	monitorService := monitoring.NewService(&monitoring.RoutingCollector{Hosts: hostResolver, Direct: monitorCollector, Agent: &monitoring.AgentCollector{Hosts: hostResolver, Agents: agents}}, monitoring.NewSQLiteHistoryRepository(migrations.Database()))
 	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter()}
-	services := web.Services{Auth: authService, Credentials: credentialResolver, Hosts: hostResolver, StaticDir: staticDir, SecureCookies: secureCookies(), Monitor: monitorService, Terminal: terminalHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator}
+	services := web.Services{Auth: authService, Credentials: credentialResolver, Hosts: hostResolver, StaticDir: staticDir, SecureCookies: secureCookies(), Monitor: monitorService, Terminal: terminalHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	server := &http.Server{Addr: address, Handler: web.NewServer(services), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
 	certificate, privateKey, err := tlsFiles()

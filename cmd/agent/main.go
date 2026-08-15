@@ -93,6 +93,7 @@ func run(args []string) {
 	}
 	collector := &agentclient.LinuxCollector{}
 	operations := agentclient.NewOperations(fileaccess.Policy{AllowedRoots: config.AllowedRoots})
+	provision := agentclient.ProvisionRemoteDesktop(context.Background())
 	go func() {
 		err := agentclient.RunTunnel(context.Background(), config, operations.Handle)
 		if err != nil && !errors.Is(err, context.Canceled) {
@@ -102,7 +103,12 @@ func run(args []string) {
 	report := func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
+		if provision.State != "ready" {
+			provision = agentclient.ProvisionRemoteDesktop(ctx)
+		}
 		identity, err := agentclient.Identity()
+		identity.RemoteDesktop.ProvisionState = provision.State
+		identity.RemoteDesktop.ManagedByPanel = provision.ManagedByPanel
 		if err == nil {
 			err = agentclient.Heartbeat(ctx, client, config, identity)
 		}

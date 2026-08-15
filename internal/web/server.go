@@ -8,7 +8,9 @@ import (
 	"html/template"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -39,6 +41,7 @@ type Services struct {
 	AgentSessions       *agentsession.Manager
 	Transfers           *transfer.Service
 	TransferCoordinator *transfer.Coordinator
+	RemoteDesktop       *remote.RemoteDesktopService
 }
 
 type monitoringCollector interface {
@@ -69,10 +72,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v4/hosts/", s.monitorAPIPhase21)
 	s.mux.HandleFunc("/api/v4/transfers", s.transferAPI)
 	s.mux.HandleFunc("/api/v4/transfers/", s.transferAPI)
+	s.mux.HandleFunc("/api/v4/remote-desktop/", s.remoteDesktopAPI)
 	// Keep the established V3 UI contract while the V4 API is adopted.
 	s.mux.HandleFunc("/api/transfers", s.transferAPI)
 	s.mux.HandleFunc("/api/transfers/", s.transferAPI)
 	s.mux.HandleFunc("/api/v4/agent/enrollment-token", s.agentEnrollmentToken)
+	s.mux.HandleFunc("/api/v4/agent/windows/bootstrap.ps1", s.windowsBootstrapScript)
 	s.mux.HandleFunc("/agent/v4/register", s.agentRegister)
 	s.mux.HandleFunc("/agent/v4/heartbeat", s.agentHeartbeat)
 	s.mux.HandleFunc("/agent/v4/metrics", s.agentMetrics)
@@ -80,7 +85,7 @@ func (s *Server) routes() {
 		s.mux.Handle("/agent/v4/tunnel", s.services.AgentTunnel)
 	}
 	if s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
-		s.mux.Handle("/ws/v4/agent", &agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel})
+		s.mux.Handle("/ws/v4/agent", &agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, Agents: s.services.Agents})
 	}
 	if s.services.Terminal != nil {
 		s.mux.Handle("/ws/v4/terminal", s.services.Terminal)
@@ -88,6 +93,72 @@ func (s *Server) routes() {
 	for _, path := range []string{"/servers", "/terminal", "/monitor", "/files", "/transfers", "/software", "/host-operations", "/audit", "/settings"} {
 		s.mux.HandleFunc(path, s.pagePhase21)
 	}
+}
+
+func (s *Server) remoteDesktopAPI(writer http.ResponseWriter, request *http.Request) {
+	if s.services.RemoteDesktop == nil || s.services.Auth == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "remote desktop unavailable")
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	hostID := strings.TrimPrefix(request.URL.Path, "/api/v4/remote-desktop/")
+	hostID = strings.Trim(hostID, "/")
+	if strings.HasSuffix(hostID, "/capability") {
+		hostID = strings.TrimSuffix(hostID, "/capability")
+		if hostID == "capability" {
+			hostID = request.URL.Query().Get("hostId")
+		}
+		cap, capErr := s.services.RemoteDesktop.Capability(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, hostID)
+		if capErr != nil {
+			writeAPIError(writer, http.StatusForbidden, "remote desktop capability unavailable")
+			return
+		}
+		_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "capability": cap})
+		return
+	}
+	if request.Method != http.MethodPost {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var payload struct {
+		HostID   string                 `json:"hostId"`
+		Protocol remote.DesktopProtocol `json:"protocol"`
+	}
+	if !decodeAgentRequest(writer, request, &payload) {
+		return
+	}
+	if payload.HostID == "" {
+		payload.HostID = hostID
+	}
+	cap, capErr := s.services.RemoteDesktop.Capability(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, payload.HostID)
+	if capErr != nil {
+		writeAPIError(writer, http.StatusForbidden, "remote desktop capability unavailable")
+		return
+	}
+	selected := payload.Protocol
+	if selected == remote.ProtocolAuto {
+		selected = cap.PreferredProtocol
+	}
+	allowed := false
+	for _, item := range cap.AvailableProtocols {
+		if item == selected {
+			allowed = true
+		}
+	}
+	if !cap.Supported || !allowed {
+		writeAPIError(writer, http.StatusConflict, "remote desktop protocol unavailable")
+		return
+	}
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "protocol": selected, "capability": cap, "url": "/ws/v4/agent?hostId=" + url.QueryEscape(payload.HostID) + "&purpose=" + url.QueryEscape(string(selected))})
 }
 
 func (s *Server) health(writer http.ResponseWriter, request *http.Request) {
@@ -370,7 +441,7 @@ func (s *Server) agentRegistrationToken(writer http.ResponseWriter, request *htt
 	_ = record
 	writer.Header().Set("Cache-Control", "no-store")
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "agentId": id, "hostId": host.ID, "registrationToken": token, "expiresInSeconds": 900})
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "agentId": id, "hostId": host.ID, "registrationToken": token, "expiresInSeconds": 900, "installCommand": s.windowsInstallCommand(request, token)})
 }
 
 // agentEnrollmentToken issues a one-time capability without requiring a pre-created Host.
@@ -400,7 +471,34 @@ func (s *Server) agentEnrollmentToken(writer http.ResponseWriter, request *http.
 	}
 	writer.Header().Set("Cache-Control", "no-store")
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "registrationToken": token, "expiresAt": enrollment.ExpiresAt})
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "registrationToken": token, "expiresAt": enrollment.ExpiresAt, "installCommand": s.windowsInstallCommand(request, token)})
+}
+
+func (s *Server) windowsInstallCommand(request *http.Request, token string) string {
+	panelURL := "https://" + request.Host
+	if forwarded := strings.TrimSpace(request.Header.Get("X-Forwarded-Proto")); forwarded != "" {
+		panelURL = forwarded + "://" + request.Host
+	}
+	agentURI, agentSHA := strings.TrimSpace(os.Getenv("PANEL_V4_WINDOWS_AGENT_URI")), strings.TrimSpace(os.Getenv("PANEL_V4_WINDOWS_AGENT_SHA256"))
+	if agentURI == "" || agentSHA == "" {
+		return ""
+	}
+	return "$s=(Invoke-WebRequest -UseBasicParsing '" + panelURL + "/api/v4/agent/windows/bootstrap.ps1').Content; & ([scriptblock]::Create($s)) -PanelUrl '" + panelURL + "' -AgentUri '" + agentURI + "' -AgentSha256 '" + agentSHA + "' -RegistrationToken '" + token + "'"
+}
+
+func (s *Server) windowsBootstrapScript(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	body, err := os.ReadFile(filepath.Join("deploy", "agent", "install-windows.ps1"))
+	if err != nil {
+		writeAPIError(writer, http.StatusNotFound, "Windows bootstrap is unavailable")
+		return
+	}
+	writer.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	writer.Header().Set("Cache-Control", "no-store")
+	_, _ = writer.Write(body)
 }
 func decodeAgentRequest(writer http.ResponseWriter, request *http.Request, destination any) bool {
 	request.Body = http.MaxBytesReader(writer, request.Body, 1<<20)

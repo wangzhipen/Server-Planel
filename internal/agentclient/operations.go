@@ -8,6 +8,7 @@ import (
 	"errors"
 	"hash"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,6 +28,7 @@ type Operations struct {
 	sessions     map[string]processSession
 	fileSessions map[string]struct{}
 	uploads      map[string]*uploadSession
+	desktops     map[string]*desktopSession
 	files        fileaccess.Policy
 }
 type processSession struct {
@@ -39,9 +41,13 @@ type uploadSession struct {
 	hash hash.Hash
 	size int64
 }
+type desktopSession struct {
+	conn    net.Conn
+	purpose string
+}
 
 func NewOperations(policy fileaccess.Policy) *Operations {
-	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, uploads: map[string]*uploadSession{}, files: policy}
+	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, files: policy}
 }
 
 func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
@@ -54,16 +60,83 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 			_ = send(protocol.TunnelFrame{Type: "opened", SessionID: frame.SessionID})
 			return
 		}
+		if frame.Purpose == string(protocolPurposeRDP) || frame.Purpose == string(protocolPurposeVNC) {
+			o.desktopOpen(frame, send)
+			return
+		}
 		o.open(parent, frame, send)
 	case "input":
 		o.input(frame, send)
 	case "data":
+		if o.desktopData(frame, send) {
+			return
+		}
 		o.file(frame, send)
 	case "close":
 		o.close(frame.SessionID)
 	default:
 		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "unsupported agent operation frame"})
 	}
+}
+
+type desktopPurpose string
+
+const (
+	protocolPurposeRDP desktopPurpose = "rdp"
+	protocolPurposeVNC desktopPurpose = "vnc"
+)
+
+func (o *Operations) desktopOpen(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
+	port := "5900"
+	if frame.Purpose == string(protocolPurposeRDP) {
+		port = "3389"
+	}
+	conn, err := net.DialTimeout("tcp", "127.0.0.1:"+port, 5*time.Second)
+	if err != nil {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: frame.Purpose, Error: "desktop service is unavailable"})
+		return
+	}
+	o.mu.Lock()
+	if old := o.desktops[frame.SessionID]; old != nil {
+		_ = old.conn.Close()
+	}
+	o.desktops[frame.SessionID] = &desktopSession{conn: conn, purpose: frame.Purpose}
+	o.mu.Unlock()
+	if err := send(protocol.TunnelFrame{Type: "opened", SessionID: frame.SessionID, Purpose: frame.Purpose}); err != nil {
+		o.close(frame.SessionID)
+		return
+	}
+	go func() {
+		buf := make([]byte, 64*1024)
+		for {
+			n, readErr := conn.Read(buf)
+			if n > 0 {
+				if send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: append([]byte(nil), buf[:n]...)}) != nil {
+					break
+				}
+			}
+			if readErr != nil {
+				break
+			}
+		}
+		o.close(frame.SessionID)
+		_ = send(protocol.TunnelFrame{Type: "closed", SessionID: frame.SessionID, Purpose: frame.Purpose})
+	}()
+}
+func (o *Operations) desktopData(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) bool {
+	o.mu.Lock()
+	session := o.desktops[frame.SessionID]
+	o.mu.Unlock()
+	if session == nil {
+		return false
+	}
+	if len(frame.Payload) == 0 {
+		return true
+	}
+	if _, err := session.conn.Write(frame.Payload); err != nil {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: session.purpose, Error: "desktop write failed"})
+	}
+	return true
 }
 
 func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
@@ -416,9 +489,11 @@ func (o *Operations) close(id string) {
 	o.mu.Lock()
 	session := o.sessions[id]
 	upload := o.uploads[id]
+	desktop := o.desktops[id]
 	delete(o.sessions, id)
 	delete(o.fileSessions, id)
 	delete(o.uploads, id)
+	delete(o.desktops, id)
 	o.mu.Unlock()
 	if session.input != nil {
 		_ = session.input.Close()
@@ -428,6 +503,9 @@ func (o *Operations) close(id string) {
 	}
 	if upload != nil {
 		_ = upload.file.Close()
+	}
+	if desktop != nil {
+		_ = desktop.conn.Close()
 	}
 }
 func protocolPayload(value any) json.RawMessage { raw, _ := json.Marshal(value); return raw }

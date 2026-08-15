@@ -1,0 +1,64 @@
+//go:build windows
+
+package agentclient
+
+import (
+	"context"
+	"errors"
+	"net"
+	"os/exec"
+	"strings"
+	"time"
+)
+
+type ProvisionResult struct {
+	State          string
+	ManagedByPanel bool
+}
+type RemoteDesktopProvisioner struct{}
+
+func (RemoteDesktopProvisioner) Provision(ctx context.Context) ProvisionResult {
+	return ProvisionRemoteDesktop(ctx)
+}
+
+func ProvisionRemoteDesktop(ctx context.Context) ProvisionResult {
+	identity, err := Identity()
+	if err != nil {
+		return ProvisionResult{State: "failed"}
+	}
+	if !strings.Contains(strings.ToLower(identity.OS), "home") {
+		return ProvisionResult{State: "ready"}
+	}
+	if localPort("127.0.0.1:5900") {
+		return ProvisionResult{State: "ready", ManagedByPanel: true}
+	}
+	if _, err := exec.LookPath("winget.exe"); err != nil {
+		return ProvisionResult{State: "failed", ManagedByPanel: true}
+	}
+	installCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	if output, runErr := exec.CommandContext(installCtx, "winget.exe", "install", "--id", "GlavSoft.TightVNC", "--exact", "--source", "winget", "--silent", "--accept-source-agreements", "--accept-package-agreements").CombinedOutput(); runErr != nil {
+		_ = output
+		return ProvisionResult{State: "failed", ManagedByPanel: true}
+	}
+	if err := configureVNC(installCtx); err != nil || !localPort("127.0.0.1:5900") {
+		return ProvisionResult{State: "failed", ManagedByPanel: true}
+	}
+	return ProvisionResult{State: "ready", ManagedByPanel: true}
+}
+
+func localPort(address string) bool {
+	conn, err := net.DialTimeout("tcp", address, time.Second)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
+func configureVNC(ctx context.Context) error {
+	script := "$p='HKLM:\\SOFTWARE\\TightVNC\\Server'; if(!(Test-Path $p)){New-Item $p -Force|Out-Null}; New-ItemProperty $p LoopbackOnly -PropertyType DWord -Value 1 -Force|Out-Null; New-ItemProperty $p AllowLoopback -PropertyType DWord -Value 1 -Force|Out-Null; New-ItemProperty $p RfbPort -PropertyType DWord -Value 5900 -Force|Out-Null; New-ItemProperty $p UseVncAuthentication -PropertyType DWord -Value 1 -Force|Out-Null; if(!(Get-NetFirewallRule -DisplayName 'ServerPanel VNC public block' -ErrorAction SilentlyContinue)){New-NetFirewallRule -DisplayName 'ServerPanel VNC public block' -Direction Inbound -Action Block -Protocol TCP -LocalPort 5900 -Profile Any|Out-Null}; Restart-Service tvnserver -ErrorAction SilentlyContinue"
+	if output, err := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script).CombinedOutput(); err != nil {
+		return errors.New(string(output))
+	}
+	return nil
+}

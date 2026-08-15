@@ -40,11 +40,8 @@ func Identity() (protocol.Identity, error) {
 }
 
 func remoteDesktopCapability(edition string) protocol.RemoteDesktop {
-	capability := protocol.RemoteDesktop{Supported: !strings.Contains(strings.ToLower(edition), "home")}
-	if !capability.Supported {
-		capability.Reason = "This Windows edition does not support native RDP hosting."
-		return capability
-	}
+	capability := protocol.RemoteDesktop{}
+	home := strings.Contains(strings.ToLower(edition), "home")
 	status, err := powershell("(Get-Service -Name TermService -ErrorAction SilentlyContinue).Status")
 	capability.ServiceRunning = err == nil && strings.EqualFold(strings.TrimSpace(string(status)), "Running")
 	listener, err := net.DialTimeout("tcp", "127.0.0.1:3389", time.Second)
@@ -52,10 +49,35 @@ func remoteDesktopCapability(edition string) protocol.RemoteDesktop {
 		capability.Listening = true
 		_ = listener.Close()
 	}
+	vnc, vncErr := net.DialTimeout("tcp", "127.0.0.1:5900", time.Second)
+	if vncErr == nil {
+		capability.AvailableProtocols = append(capability.AvailableProtocols, "vnc")
+		_ = vnc.Close()
+	}
+	if capability.Listening {
+		capability.AvailableProtocols = append(capability.AvailableProtocols, "rdp")
+	}
+	if home && !capability.Listening && len(capability.AvailableProtocols) == 0 {
+		capability.Reason = "Windows Home requires a localhost VNC service."
+	}
+	if !home && capability.Listening {
+		capability.PreferredProtocol = "rdp"
+	} else if len(capability.AvailableProtocols) > 0 {
+		capability.PreferredProtocol = capability.AvailableProtocols[0]
+	}
+	capability.Supported = len(capability.AvailableProtocols) > 0
+	if !capability.Supported && capability.Reason == "" {
+		capability.Reason = "No supported local desktop service is listening."
+	}
+	if home {
+		capability.Enabled = len(capability.AvailableProtocols) > 0
+		capability.ServiceRunning = capability.Enabled
+	}
 	enabled, err := powershell("(Get-ItemPropertyValue -Path 'HKLM:\\System\\CurrentControlSet\\Control\\Terminal Server' -Name fDenyTSConnections)")
 	capability.Enabled = err == nil && strings.TrimSpace(string(enabled)) == "0"
-	if !capability.Enabled || !capability.ServiceRunning || !capability.Listening {
+	if !home && (!capability.Enabled || !capability.ServiceRunning || !capability.Listening) {
 		capability.Reason = "Remote Desktop is not enabled and listening locally."
+		capability.Supported = len(capability.AvailableProtocols) > 0
 	}
 	return capability
 }

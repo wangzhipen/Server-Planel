@@ -304,9 +304,19 @@ async function openSavedHostDesktop(id) {
   if (!popup) return showToast('远程桌面窗口被浏览器拦截，请允许此站点打开新窗口后重试', 'error');
   try {
     const cfg = await ensureSavedHostConnection(id);
-    const protocol = cfg.platform === 'windows' ? 'rdp' : (cfg.connectionMode === 'agent' ? 'vnc' : 'ssh');
-    const desktopPort = cfg.platform === 'windows' ? (cfg.desktopPort || 3389) : 22;
-    const connectionTicket = cfg.connectionMode === 'agent' ? '' : await HostStore.issueTicket(id, 'remote-desktop');
+		const protocol = cfg.platform === 'windows' ? 'auto' : (cfg.connectionMode === 'agent' ? 'auto' : 'ssh');
+		const desktopPort = cfg.platform === 'windows' ? (cfg.desktopPort || 3389) : 22;
+		if (cfg.connectionMode === 'agent') {
+			const data = await http.post('/api/v4/remote-desktop/connect', { hostId: cfg.hostId || id, protocol });
+			if (!data.url) throw new Error('远程桌面能力检测未返回地址');
+			const url = new URL('/static/remote-desktop.html', window.location.origin);
+			url.searchParams.set('hostId', cfg.hostId || id);
+			url.searchParams.set('protocol', data.protocol);
+			url.searchParams.set('ws', data.url);
+			popup.location.replace(url.toString());
+			return;
+		}
+		const connectionTicket = cfg.connectionMode === 'agent' ? '' : await HostStore.issueTicket(id, 'remote-desktop');
     const data = await http.post('/api/remote-desktop/launch', { connectionTicket, hostId: cfg.hostId || id, protocol, desktopPort });
     if (!data.url) throw new Error('远程桌面网关未返回地址');
     popup.location.replace(data.url);

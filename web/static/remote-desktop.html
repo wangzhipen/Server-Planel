@@ -1,0 +1,5 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Remote Desktop</title><style>html,body{margin:0;height:100%;background:#111;color:#eee;font:14px system-ui,sans-serif}header{height:42px;display:flex;align-items:center;gap:12px;padding:0 14px;background:#20242b}button{background:#3a4350;color:#fff;border:1px solid #566273;border-radius:4px;padding:6px 10px}#status{color:#b7c3d0}main{height:calc(100% - 42px);display:grid;place-items:center}canvas{max-width:100%;max-height:100%;background:#000;image-rendering:auto}</style></head>
+<body><header><strong>远程桌面</strong><span id="protocol"></span><span id="status">正在连接…</span><button id="fit">适应窗口</button><button id="full">全屏</button></header><main><canvas id="screen" width="1024" height="768"></canvas></main><script src="remote-desktop.js"></script></body>
+</html>

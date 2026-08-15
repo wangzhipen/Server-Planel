@@ -1,12 +1,15 @@
 package agenttunnel
 
 import (
+	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"sync"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
@@ -22,6 +25,9 @@ type BrowserHandler struct {
 	Auth     *auth.Service
 	Sessions *agentsession.Manager
 	Tunnel   *Manager
+	Agents   interface {
+		ByHost(context.Context, string) (agent.Record, error)
+	}
 }
 
 func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
@@ -41,6 +47,17 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 	}
 	hostID := request.URL.Query().Get("hostId")
 	purpose := agentsession.Purpose(request.URL.Query().Get("purpose"))
+	if purpose == agentsession.RDP || purpose == agentsession.VNC {
+		if h.Agents == nil {
+			http.Error(writer, "desktop capability unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		record, readErr := h.Agents.ByHost(request.Context(), hostID)
+		if readErr != nil || record.Status != "online" || !desktopPurposeAvailable(record.Identity.RemoteDesktop, purpose) {
+			http.Error(writer, "desktop protocol unavailable", http.StatusConflict)
+			return
+		}
+	}
 	session, err := h.Sessions.Open(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, hostID, purpose)
 	if err != nil {
 		http.Error(writer, browserError(err), browserStatus(err))
@@ -76,29 +93,62 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 			if readErr != nil {
 				return
 			}
+			if frame.Purpose == string(agentsession.RDP) || frame.Purpose == string(agentsession.VNC) {
+				if frame.Type == "data" {
+					if writeBinary(ws, &writeMu, frame.Payload) != nil {
+						return
+					}
+					continue
+				}
+			}
 			if write(frame) != nil {
 				return
 			}
 		}
 	}()
 	for {
-		_, body, readErr := ws.ReadMessage()
+		messageType, body, readErr := ws.ReadMessage()
 		if readErr != nil {
 			return
 		}
 		_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
-		var message struct { Type string `json:"type"`; Data string `json:"data"`; Request json.RawMessage `json:"request"` }
+		if messageType == websocket.BinaryMessage && (session.Purpose == agentsession.RDP || session.Purpose == agentsession.VNC) {
+			if err := channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Purpose: string(session.Purpose), Payload: append([]byte(nil), body...)}); err != nil {
+				return
+			}
+			continue
+		}
+		var message struct {
+			Type    string          `json:"type"`
+			Data    string          `json:"data"`
+			Request json.RawMessage `json:"request"`
+		}
 		if json.Unmarshal(body, &message) != nil {
 			continue
 		}
 		switch message.Type {
+		case "desktop":
+			if session.Purpose != agentsession.RDP && session.Purpose != agentsession.VNC {
+				return
+			}
+			payload, decodeErr := base64.StdEncoding.DecodeString(message.Data)
+			if decodeErr != nil {
+				return
+			}
+			if err := channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Purpose: string(session.Purpose), Payload: payload}); err != nil {
+				return
+			}
 		case "input":
 			if err := channel.Send(protocol.TunnelFrame{Type: "input", SessionID: session.ID, Payload: MarshalPayload(message.Data)}); err != nil {
 				return
 			}
 		case "file":
-			if (session.Purpose != agentsession.File && session.Purpose != agentsession.Transfer) || len(message.Request) == 0 { return }
-			if err := channel.Send(protocol.TunnelFrame{Type:"data", SessionID:session.ID, Payload:message.Request}); err != nil { return }
+			if (session.Purpose != agentsession.File && session.Purpose != agentsession.Transfer) || len(message.Request) == 0 {
+				return
+			}
+			if err := channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Payload: message.Request}); err != nil {
+				return
+			}
 		case "ping":
 			if write(map[string]string{"type": "pong"}) != nil {
 				return
@@ -107,6 +157,22 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 			return
 		}
 	}
+}
+
+func desktopPurposeAvailable(value protocol.RemoteDesktop, purpose agentsession.Purpose) bool {
+	for _, item := range value.AvailableProtocols {
+		if item == string(purpose) && value.Supported {
+			return true
+		}
+	}
+	return false
+}
+
+func writeBinary(ws *websocket.Conn, mu *sync.Mutex, payload []byte) error {
+	mu.Lock()
+	defer mu.Unlock()
+	_ = ws.SetWriteDeadline(time.Now().Add(15 * time.Second))
+	return ws.WriteMessage(websocket.BinaryMessage, payload)
 }
 
 func browserOrigin(request *http.Request) bool {

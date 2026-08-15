@@ -30,11 +30,15 @@ type NetworkAddress struct {
 	Address   string `json:"address"`
 }
 type RemoteDesktop struct {
-	Supported      bool   `json:"supported"`
-	Enabled        bool   `json:"enabled"`
-	ServiceRunning bool   `json:"serviceRunning"`
-	Listening      bool   `json:"listening"`
-	Reason         string `json:"reason,omitempty"`
+	Supported          bool     `json:"supported"`
+	Enabled            bool     `json:"enabled"`
+	ServiceRunning     bool     `json:"serviceRunning"`
+	Listening          bool     `json:"listening"`
+	PreferredProtocol  string   `json:"preferredProtocol,omitempty"`
+	AvailableProtocols []string `json:"availableProtocols,omitempty"`
+	ProvisionState     string   `json:"provisionState,omitempty"`
+	ManagedByPanel     bool     `json:"managedByPanel,omitempty"`
+	Reason             string   `json:"reason,omitempty"`
 }
 
 // FileRequest is a capability-scoped file operation carried only inside an

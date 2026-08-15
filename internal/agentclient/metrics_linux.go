@@ -43,7 +43,28 @@ func Identity() (protocol.Identity, error) {
 	if err != nil {
 		return protocol.Identity{}, err
 	}
-	return protocol.Identity{Hostname: host, MachineID: machineID, OS: release["NAME"], OSVersion: release["VERSION_ID"], Kernel: kernel, Architecture: runtime.GOARCH, IPs: networkAddresses()}, nil
+	return protocol.Identity{Hostname: host, MachineID: machineID, OS: release["NAME"], OSVersion: release["VERSION_ID"], Kernel: kernel, Architecture: runtime.GOARCH, IPs: networkAddresses(), RemoteDesktop: linuxDesktopCapability()}, nil
+}
+
+func linuxDesktopCapability() protocol.RemoteDesktop {
+	cap := protocol.RemoteDesktop{}
+	if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
+		cap.Reason = "Linux GUI session is unavailable"
+		return cap
+	}
+	conn, err := net.DialTimeout("tcp", "127.0.0.1:5900", time.Second)
+	if err == nil {
+		_ = conn.Close()
+		cap.Supported = true
+		cap.Enabled = true
+		cap.ServiceRunning = true
+		cap.Listening = true
+		cap.PreferredProtocol = "vnc"
+		cap.AvailableProtocols = []string{"vnc"}
+		return cap
+	}
+	cap.Reason = "No localhost VNC service is listening"
+	return cap
 }
 
 func networkAddresses() []protocol.NetworkAddress {

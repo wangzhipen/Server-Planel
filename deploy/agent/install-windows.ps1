@@ -1,49 +1,98 @@
 <#
-Installs the V4 Windows Agent as LocalSystem. Run this script from an elevated
-PowerShell prompt. It never changes ExecutionPolicy, Defender, or SmartScreen.
+One-command Windows Agent bootstrap. The only interactive action is the
+standard administrator UAC prompt when self-elevation is required. After that
+the Agent Service owns enrollment, monitoring, file operations, transfers and
+remote-desktop capability repair.
 #>
 param(
-    [Parameter(Mandatory = $true)][ValidatePattern('^https://')] [string]$PanelUrl,
-    [Parameter(Mandatory = $true)][ValidatePattern('^https://')] [string]$AgentUri,
-    [Parameter(Mandatory = $true)][ValidatePattern('^[a-fA-F0-9]{64}$')] [string]$AgentSha256,
+    [Parameter(Mandatory = $true)][ValidatePattern('^https://')][string]$PanelUrl,
+    [Parameter(Mandatory = $true)][ValidatePattern('^https://')][string]$AgentUri,
+    [Parameter(Mandatory = $true)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$AgentSha256,
+    [Parameter(Mandatory = $true)][string]$RegistrationToken,
     [string]$CaFile = '',
-    [string]$SpkiPin = ''
+    [string]$SpkiPin = '',
+    [switch]$SkipVncInstall
 )
 $ErrorActionPreference = 'Stop'
-if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    throw 'Installing the Windows service requires an elevated Administrator PowerShell session.'
+
+function Test-Administrator {
+    return ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
+if (-not (Test-Administrator)) {
+    $forward = @('-NoProfile','-ExecutionPolicy','Bypass','-File', $PSCommandPath, '-PanelUrl', $PanelUrl, '-AgentUri', $AgentUri, '-AgentSha256', $AgentSha256, '-RegistrationToken', $RegistrationToken)
+    if ($CaFile) { $forward += @('-CaFile', $CaFile) }
+    if ($SpkiPin) { $forward += @('-SpkiPin', $SpkiPin) }
+    if ($SkipVncInstall) { $forward += '-SkipVncInstall' }
+    Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $forward -Wait
+    exit $LASTEXITCODE
+}
+
 $installDir = Join-Path $env:ProgramFiles 'ServerPanel\Agent'
 $dataDir = Join-Path $env:ProgramData 'ServerPanel\Agent'
 $binary = Join-Path $installDir 'server-panel-v4-agent.exe'
 $config = Join-Path $dataDir 'config.json'
-if ((Test-Path -LiteralPath $binary) -or (Test-Path -LiteralPath $config) -or (Get-Service -Name 'ServerPanelV4Agent' -ErrorAction SilentlyContinue)) { throw 'An Agent installation already exists. Use the documented upgrade or uninstall procedure.' }
 New-Item -ItemType Directory -Force -Path $installDir, $dataDir | Out-Null
-$aclResult = & icacls $dataDir /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F'
-if ($LASTEXITCODE -ne 0) { throw 'Could not restrict the Agent data directory ACL.' }
-$installedCa = ''
-if ($CaFile) {
-    if (-not (Test-Path -LiteralPath $CaFile -PathType Leaf)) { throw 'CA file does not exist.' }
-    $installedCa = Join-Path $dataDir 'ca-cert.pem'
-    Copy-Item -LiteralPath $CaFile -Destination $installedCa
+& icacls $dataDir /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Could not restrict Agent config ACL.' }
+
+if (-not (Test-Path -LiteralPath $binary)) {
+    $temporary = Join-Path $env:TEMP ('server-panel-v4-agent-' + [guid]::NewGuid().ToString('N') + '.exe')
+    Invoke-WebRequest -UseBasicParsing -Uri $AgentUri -OutFile $temporary
+    $actualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $temporary).Hash
+    if ($actualHash -ne $AgentSha256.ToUpperInvariant()) { throw 'Agent download SHA-256 verification failed.' }
+    Move-Item -LiteralPath $temporary -Destination $binary
 }
-$temporary = Join-Path $env:TEMP 'server-panel-v4-agent.exe'
-Invoke-WebRequest -UseBasicParsing -Uri $AgentUri -OutFile $temporary
-$actualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $temporary).Hash
-if ($actualHash -ne $AgentSha256.ToUpperInvariant()) { throw 'Agent download SHA-256 verification failed.' }
-Move-Item -LiteralPath $temporary -Destination $binary
-$tokenSecret = Read-Host -Prompt 'One-time registration token' -AsSecureString
-$tokenPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($tokenSecret)
-try { $RegistrationToken = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($tokenPointer) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($tokenPointer) }
-$tokenSecret = $null
-$register = @('register', '--panel-url', $PanelUrl, '--config', $config, '--token-stdin')
-if ($installedCa) { $register += @('--ca-file', $installedCa) }
-if ($SpkiPin) { $register += @('--spki-pin', $SpkiPin) }
-$RegistrationToken | & $binary @register
-if ($LASTEXITCODE -ne 0) { throw 'Agent registration failed.' }
-$RegistrationToken = $null
-# Config includes the Agent credential, so only SYSTEM and Administrators retain access.
-& sc.exe create ServerPanelV4Agent binPath= ('"' + $binary + '" run --config "' + $config + '"') start= auto obj= LocalSystem | Out-Null
-& sc.exe description ServerPanelV4Agent 'Server Panel V4 outbound management agent' | Out-Null
-Start-Service ServerPanelV4Agent
-Write-Output 'ServerPanelV4Agent installed and started.'
+
+function Set-TightVncLoopback {
+    $path = 'HKLM:\SOFTWARE\TightVNC\Server'
+    if (-not (Test-Path -LiteralPath $path)) { New-Item -Path $path -Force | Out-Null }
+    $random = New-Object byte[] 8
+    $rng = New-Object Security.Cryptography.RNGCryptoServiceProvider
+    $rng.GetBytes($random); $rng.Dispose()
+    $plain = [Text.Encoding]::ASCII.GetBytes(([Convert]::ToBase64String($random)).Substring(0,8))
+    $key = [byte[]](0x17,0x52,0x6b,0x06,0x23,0x4e,0x58,0x07)
+    $des = [Security.Cryptography.DES]::Create(); $des.Mode = 'ECB'; $des.Padding = 'None'; $des.Key = $key
+    $encrypted = $des.CreateEncryptor().TransformFinalBlock($plain,0,8)
+    New-ItemProperty -Path $path -Name Password -PropertyType Binary -Value $encrypted -Force | Out-Null
+    New-ItemProperty -Path $path -Name UseVncAuthentication -PropertyType DWord -Value 1 -Force | Out-Null
+    New-ItemProperty -Path $path -Name LoopbackOnly -PropertyType DWord -Value 1 -Force | Out-Null
+    New-ItemProperty -Path $path -Name AllowLoopback -PropertyType DWord -Value 1 -Force | Out-Null
+    New-ItemProperty -Path $path -Name RfbPort -PropertyType DWord -Value 5900 -Force | Out-Null
+    New-ItemProperty -Path $path -Name AcceptRfbConnections -PropertyType DWord -Value 1 -Force | Out-Null
+    if (-not (Get-NetFirewallRule -DisplayName 'ServerPanel VNC public block' -ErrorAction SilentlyContinue)) {
+        New-NetFirewallRule -DisplayName 'ServerPanel VNC public block' -Direction Inbound -Action Block -Protocol TCP -LocalPort 5900 -Profile Any | Out-Null
+    }
+    Restart-Service -Name tvnserver -ErrorAction SilentlyContinue
+}
+
+$edition = (Get-CimInstance Win32_OperatingSystem).Caption
+$isHome = $edition -match '(?i)home'
+$vncListening = $null -ne (Get-NetTCPConnection -State Listen -LocalPort 5900 -ErrorAction SilentlyContinue)
+if ($isHome -and -not $vncListening -and -not $SkipVncInstall) {
+    winget install --id GlavSoft.TightVNC --exact --source winget --silent --accept-source-agreements --accept-package-agreements
+    if ($LASTEXITCODE -ne 0) { throw 'TightVNC silent installation failed.' }
+    Set-TightVncLoopback
+}
+
+if (-not (Test-Path -LiteralPath $config)) {
+    $installedCa = ''
+    if ($CaFile) { if (-not (Test-Path -LiteralPath $CaFile -PathType Leaf)) { throw 'CA file does not exist.' }; $installedCa = Join-Path $dataDir 'ca-cert.pem'; Copy-Item -LiteralPath $CaFile -Destination $installedCa }
+    $register = @('register','--panel-url',$PanelUrl,'--config',$config,'--token-stdin')
+    if ($installedCa) { $register += @('--ca-file',$installedCa) }
+    if ($SpkiPin) { $register += @('--spki-pin',$SpkiPin) }
+    $RegistrationToken | & $binary @register
+    if ($LASTEXITCODE -ne 0) { throw 'Agent enrollment failed.' }
+    $RegistrationToken = $null
+}
+
+$service = Get-Service -Name 'ServerPanelV4Agent' -ErrorAction SilentlyContinue
+if (-not $service) {
+    & sc.exe create ServerPanelV4Agent binPath= ('"' + $binary + '" run --config "' + $config + '"') start= auto obj= LocalSystem | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Failed to create ServerPanelV4Agent.' }
+    & sc.exe description ServerPanelV4Agent 'Server Panel V4 outbound management agent' | Out-Null
+}
+Set-Service -Name ServerPanelV4Agent -StartupType Automatic
+Start-Service -Name ServerPanelV4Agent
+$service = Get-Service -Name ServerPanelV4Agent
+if ($service.Status -ne 'Running' -or $service.StartType -ne 'Automatic') { throw 'ServerPanelV4Agent did not reach Running/Automatic.' }
+Write-Output ('ServerPanelV4Agent ready; edition=' + $edition + '; vnc=' + $isHome)
