@@ -6,17 +6,25 @@ import "encoding/json"
 const Version = "v4"
 
 type Identity struct {
-	Hostname     string           `json:"hostname"`
-	MachineID    string           `json:"machineId,omitempty"`
-	OS           string           `json:"os"`
-	OSVersion    string           `json:"osVersion"`
-	Kernel       string           `json:"kernel"`
-	Architecture string           `json:"architecture"`
-	IPs          []NetworkAddress `json:"ips,omitempty"`
+	Hostname      string           `json:"hostname"`
+	MachineID     string           `json:"machineId,omitempty"`
+	OS            string           `json:"os"`
+	OSVersion     string           `json:"osVersion"`
+	Kernel        string           `json:"kernel"`
+	Architecture  string           `json:"architecture"`
+	IPs           []NetworkAddress `json:"ips,omitempty"`
+	RemoteDesktop RemoteDesktop    `json:"remoteDesktop,omitempty"`
 }
 type NetworkAddress struct {
 	Interface string `json:"interface"`
 	Address   string `json:"address"`
+}
+type RemoteDesktop struct {
+	Supported      bool   `json:"supported"`
+	Enabled        bool   `json:"enabled"`
+	ServiceRunning bool   `json:"serviceRunning"`
+	Listening      bool   `json:"listening"`
+	Reason         string `json:"reason,omitempty"`
 }
 type Envelope struct {
 	ProtocolVersion string `json:"protocolVersion"`

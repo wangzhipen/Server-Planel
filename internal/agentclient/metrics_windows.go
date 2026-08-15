@@ -36,7 +36,28 @@ func Identity() (protocol.Identity, error) {
 	if err != nil {
 		return protocol.Identity{}, err
 	}
-	return protocol.Identity{Hostname: host, MachineID: strings.TrimSpace(string(machine)), OS: system.Caption, OSVersion: system.Version + " (" + system.BuildNumber + ")", Kernel: runtime.GOOS, Architecture: runtime.GOARCH, IPs: windowsAddresses()}, nil
+	return protocol.Identity{Hostname: host, MachineID: strings.TrimSpace(string(machine)), OS: system.Caption, OSVersion: system.Version + " (" + system.BuildNumber + ")", Kernel: runtime.GOOS, Architecture: runtime.GOARCH, IPs: windowsAddresses(), RemoteDesktop: remoteDesktopCapability(system.Caption)}, nil
+}
+
+func remoteDesktopCapability(edition string) protocol.RemoteDesktop {
+	capability := protocol.RemoteDesktop{Supported: !strings.Contains(strings.ToLower(edition), "home")}
+	if !capability.Supported {
+		capability.Reason = "This Windows edition does not support native RDP hosting."
+		return capability
+	}
+	status, err := powershell("(Get-Service -Name TermService -ErrorAction SilentlyContinue).Status")
+	capability.ServiceRunning = err == nil && strings.EqualFold(strings.TrimSpace(string(status)), "Running")
+	listener, err := net.DialTimeout("tcp", "127.0.0.1:3389", time.Second)
+	if err == nil {
+		capability.Listening = true
+		_ = listener.Close()
+	}
+	enabled, err := powershell("(Get-ItemPropertyValue -Path 'HKLM:\\System\\CurrentControlSet\\Control\\Terminal Server' -Name fDenyTSConnections)")
+	capability.Enabled = err == nil && strings.TrimSpace(string(enabled)) == "0"
+	if !capability.Enabled || !capability.ServiceRunning || !capability.Listening {
+		capability.Reason = "Remote Desktop is not enabled and listening locally."
+	}
+	return capability
 }
 
 func windowsAddresses() []protocol.NetworkAddress {
