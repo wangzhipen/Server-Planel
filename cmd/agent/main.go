@@ -91,6 +91,13 @@ func run(args []string) {
 		log.Fatal(err)
 	}
 	collector := &agentclient.LinuxCollector{}
+	operations := agentclient.NewOperations()
+	go func() {
+		err := agentclient.RunTunnel(context.Background(), config, operations.Handle)
+		if err != nil && !errors.Is(err, context.Canceled) {
+			log.Printf("agent tunnel stopped: %v", err)
+		}
+	}()
 	report := func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()

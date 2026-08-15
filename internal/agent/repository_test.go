@@ -72,6 +72,31 @@ func TestEnrollmentCreatesAndDeduplicatesHostByMachineIdentity(t *testing.T) {
 		t.Fatalf("asset observed=%s reported=%s err=%v", assetObserved, reported, err)
 	}
 }
+func TestZeroConfigEnrollmentExpiresAndCannotReplay(t *testing.T) {
+	repository, database, now := newTestRepository(t)
+	defer database.Close()
+	token, enrollment, err := repository.IssueEnrollment(context.Background(), "panelctl", 0)
+	if err != nil || enrollment.ExpiresAt.Sub(*now) != 15*time.Minute {
+		t.Fatalf("enrollment=%#v err=%v", enrollment, err)
+	}
+	request := protocol.RegisterRequest{Envelope: protocol.Envelope{ProtocolVersion: protocol.Version, AgentVersion: "1.0", AgentID: "console-agent", Timestamp: now.Format(time.RFC3339Nano)}, RegistrationToken: token, Identity: protocol.Identity{Hostname: "test", MachineID: "machine-cli"}}
+	if _, _, err = repository.RegisterEnrollment(context.Background(), request, "127.0.0.1"); err != nil {
+		t.Fatalf("first use=%v", err)
+	}
+	if _, _, err = repository.RegisterEnrollment(context.Background(), request, "127.0.0.1"); !errors.Is(err, ErrRegistration) {
+		t.Fatalf("replay=%v", err)
+	}
+	expiredToken, _, err := repository.IssueEnrollment(context.Background(), "panelctl", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(16 * time.Minute)
+	request.RegistrationToken = expiredToken
+	request.Identity.MachineID = "machine-expired"
+	if _, _, err = repository.RegisterEnrollment(context.Background(), request, "127.0.0.1"); !errors.Is(err, ErrRegistration) {
+		t.Fatalf("expired token=%v", err)
+	}
+}
 func agentHost() hosts.Host {
 	return hosts.Host{ID: "agent-host", ConnectionMode: "agent", Enabled: true}
 }

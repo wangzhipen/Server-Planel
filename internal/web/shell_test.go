@@ -261,6 +261,12 @@ func TestAgentRegistrationAndAuthenticatedMetricsEndpoint(t *testing.T) {
 	services.Hosts = hosts.NewAccessResolver(hosts.NewMemoryRepository(host), nil)
 	services.Agents = agent.NewRepository(database)
 	server := NewServer(services)
+	unauthenticatedEnrollment := httptest.NewRequest(http.MethodPost, "/api/v4/agent/enrollment-token", nil)
+	unauthenticatedResponse := httptest.NewRecorder()
+	server.ServeHTTP(unauthenticatedResponse, unauthenticatedEnrollment)
+	if unauthenticatedResponse.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous enrollment endpoint=%d", unauthenticatedResponse.Code)
+	}
 	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
 	if err != nil {
 		t.Fatal(err)

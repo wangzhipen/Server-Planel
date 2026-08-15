@@ -14,6 +14,8 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
+	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -32,6 +34,8 @@ type Services struct {
 	Monitor       monitoringCollector
 	Terminal      http.Handler
 	Agents        *agent.Repository
+	AgentTunnel   *agenttunnel.Manager
+	AgentSessions *agentsession.Manager
 }
 
 type monitoringCollector interface {
@@ -64,6 +68,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/agent/v4/register", s.agentRegister)
 	s.mux.HandleFunc("/agent/v4/heartbeat", s.agentHeartbeat)
 	s.mux.HandleFunc("/agent/v4/metrics", s.agentMetrics)
+	if s.services.AgentTunnel != nil {
+		s.mux.Handle("/agent/v4/tunnel", s.services.AgentTunnel)
+	}
+	if s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
+		s.mux.Handle("/ws/v4/agent", &agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel})
+	}
 	if s.services.Terminal != nil {
 		s.mux.Handle("/ws/v4/terminal", s.services.Terminal)
 	}

@@ -44,6 +44,16 @@ func (c Config) ValidateRegistered() error {
 }
 
 func NewHTTPClient(c Config) (*http.Client, error) {
+	tlsConfig, err := TLSConfig(c)
+	if err != nil {
+		return nil, err
+	}
+	return &http.Client{Transport: &http.Transport{TLSClientConfig: tlsConfig}, Timeout: 20 * time.Second}, nil
+}
+
+// TLSConfig is shared by Agent HTTPS reporting and outbound WSS tunnels so
+// certificate validation and optional SPKI pinning cannot drift.
+func TLSConfig(c Config) (*tls.Config, error) {
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
 	if c.CAFile != "" {
 		pem, err := os.ReadFile(c.CAFile)
@@ -72,7 +82,7 @@ func NewHTTPClient(c Config) (*http.Client, error) {
 			return nil
 		}
 	}
-	return &http.Client{Transport: &http.Transport{TLSClientConfig: tlsConfig}, Timeout: 20 * time.Second}, nil
+	return tlsConfig, nil
 }
 
 func Register(ctx context.Context, c Config, token string, identity protocol.Identity) (Config, error) {

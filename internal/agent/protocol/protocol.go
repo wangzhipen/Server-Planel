@@ -51,3 +51,15 @@ type MetricsRequest struct {
 	Envelope `json:"envelope"`
 	Sample   json.RawMessage `json:"sample"`
 }
+
+// TunnelFrame is the single authenticated transport envelope shared by Agent
+// shell, file, transfer, and remote-desktop operations. Targets are never
+// supplied by a browser: the Panel creates purpose-bound session IDs first.
+type TunnelFrame struct {
+	Type      string          `json:"type"`
+	SessionID string          `json:"sessionId,omitempty"`
+	Purpose   string          `json:"purpose,omitempty"`
+	Sequence  uint64          `json:"sequence,omitempty"`
+	Payload   json.RawMessage `json:"payload,omitempty"`
+	Error     string          `json:"error,omitempty"`
+}

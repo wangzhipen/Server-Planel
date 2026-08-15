@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/base64"
@@ -39,11 +40,43 @@ func (s *sqliteStore) Authenticate(ctx context.Context, username, password strin
 	user.Enabled = true
 	return user, nil
 }
+func (s *sqliteStore) CreateUser(ctx context.Context, user User) error {
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return err
+	}
+	hash, err := scrypt.Key([]byte(user.Password), salt, 16384, 8, 1, 64)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	result, err := s.database.ExecContext(ctx, "INSERT INTO users (id,username,role,password_salt,password_hash,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(username) DO NOTHING", user.ID, user.Username, user.Role, base64.StdEncoding.EncodeToString(salt), base64.StdEncoding.EncodeToString(hash), 1, now, now)
+	if err != nil {
+		return err
+	}
+	if created, _ := result.RowsAffected(); created != 1 {
+		return ErrUserExists
+	}
+	return nil
+}
 func (s *sqliteStore) User(ctx context.Context, id string) (User, error) {
 	var user User
 	var enabled int
 	err := s.database.QueryRowContext(ctx, "SELECT id, username, role, enabled FROM users WHERE id = ?", id).Scan(&user.ID, &user.Username, &user.Role, &enabled)
 	if err != nil {
+		return User{}, err
+	}
+	user.Enabled = enabled != 0
+	return user, nil
+}
+func (s *sqliteStore) UserByUsername(ctx context.Context, username string) (User, error) {
+	var user User
+	var enabled int
+	err := s.database.QueryRowContext(ctx, "SELECT id, username, role, enabled FROM users WHERE username = ? COLLATE NOCASE", username).Scan(&user.ID, &user.Username, &user.Role, &enabled)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return User{}, ErrUnauthorized
+		}
 		return User{}, err
 	}
 	user.Enabled = enabled != 0
