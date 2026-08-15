@@ -7,3 +7,5 @@ The installer provisions `ServerPanelV4Agent` as LocalSystem, stores configurati
 The Windows collector reports into the same `monitoring.Sample` contract as Linux: OS/build, CPU, memory, disks, process count, TCP connections, interface addresses, and top processes. Disk I/O and interface byte/rate counters remain a parity gap and must be completed before a Windows production acceptance claim. It is cross-compiled and static-tested. The installer is not Authenticode signed in this repository. A trusted production code-signing certificate is required to establish SmartScreen reputation; code cannot legitimately suppress that warning.
 
 Windows PowerShell, file transport, and RDP tunnel execution remain pending an authenticated long-lived Agent channel. They must not fall back to WinRM or a public RDP port.
+
+For Service acceptance after a Console Mode registration, use `deploy/agent/install-service-elevated.ps1`. It consumes an existing binary and config only, writes `C:\ServerPanel-V4-Test\service-acceptance.json`, and never accepts enrollment tokens or overwrites an existing service.
