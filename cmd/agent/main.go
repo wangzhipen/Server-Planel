@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -41,13 +42,13 @@ func register(args []string) {
 	panel := flags.String("panel-url", "", "HTTPS Panel URL")
 	host := flags.String("host-id", "", "Panel Host ID")
 	agentID := flags.String("agent-id", "", "Panel-issued Agent ID")
-	configPath := flags.String("config", "/etc/server-panel-v4-agent/config.json", "config path")
+	configPath := flags.String("config", defaultConfigPath(), "config path")
 	ca := flags.String("ca-file", "", "Panel CA bundle")
 	pin := flags.String("spki-pin", "", "base64 SHA-256 SPKI pin")
 	tokenStdin := flags.Bool("token-stdin", false, "read one-time token from stdin")
 	flags.Parse(args)
-	if *panel == "" || *host == "" || *agentID == "" {
-		log.Fatal("panel-url, host-id, and agent-id are required")
+	if *panel == "" {
+		log.Fatal("panel-url is required")
 	}
 	if !*tokenStdin {
 		log.Fatal("registration token must be supplied through standard input; use the installer or pipe a token into server-panel-agent register with --token-stdin")
@@ -72,7 +73,7 @@ func register(args []string) {
 }
 func run(args []string) {
 	flags := flag.NewFlagSet("run", flag.ExitOnError)
-	configPath := flags.String("config", "/etc/server-panel-v4-agent/config.json", "config path")
+	configPath := flags.String("config", defaultConfigPath(), "config path")
 	interval := flags.Duration("interval", 20*time.Second, "heartbeat and metrics interval")
 	flags.Parse(args)
 	if *interval < 15*time.Second || *interval > 60*time.Second {
@@ -141,7 +142,9 @@ func loadConfig(path string) (agentclient.Config, error) {
 	if err != nil {
 		return agentclient.Config{}, err
 	}
-	if info.Mode().Perm()&0077 != 0 {
+	// Windows ACLs are not represented by os.FileMode permission bits. The
+	// Windows installer applies SYSTEM/Administrators ACLs after registration.
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 {
 		return agentclient.Config{}, errors.New("agent config permissions must be 0600")
 	}
 	body, err := os.ReadFile(path)
@@ -158,4 +161,14 @@ func readSecret() ([]byte, error) {
 		return nil, err
 	}
 	return []byte(strings.TrimSpace(value)), nil
+}
+
+func defaultConfigPath() string {
+	if runtime.GOOS == "windows" {
+		if root := os.Getenv("ProgramData"); root != "" {
+			return filepath.Join(root, "ServerPanel", "Agent", "config.json")
+		}
+		return `C:\ProgramData\ServerPanel\Agent\config.json`
+	}
+	return "/etc/server-panel-v4-agent/config.json"
 }

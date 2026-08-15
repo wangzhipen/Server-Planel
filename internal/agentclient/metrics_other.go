@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build !linux && !windows
 
 // Package agentclient keeps the agent command buildable while Linux is the only supported runtime in Phase 3A.
 package agentclient
