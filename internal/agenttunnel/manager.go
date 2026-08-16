@@ -94,6 +94,7 @@ func (m *Manager) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		if err := ws.ReadJSON(&frame); err != nil {
 			return
 		}
+		_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
 		if !validInbound(frame) {
 			_ = peer.write(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "invalid tunnel frame"})
 			continue

@@ -2,9 +2,22 @@ package agentclient
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/gorilla/websocket"
 )
+
+func jsonPayload(value any) json.RawMessage {
+	payload, _ := json.Marshal(value)
+	return payload
+}
 
 func TestTunnelSupervisorRejectsInvalidConfig(t *testing.T) {
 	supervisor := NewTunnelSupervisor(Config{}, nil)
@@ -19,3 +32,40 @@ func TestTunnelSupervisorRejectsInvalidConfig(t *testing.T) {
 	supervisor.Stop()
 }
 
+func TestTunnelDispatchPreservesOpenBeforeFileRequest(t *testing.T) {
+	upgrader := websocket.Upgrader{}
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		connection, err := upgrader.Upgrade(writer, request, nil)
+		if err != nil {
+			return
+		}
+		defer connection.Close()
+		_ = connection.WriteJSON(protocol.TunnelFrame{Type: "open", SessionID: "file-1", Purpose: "file"})
+		_ = connection.WriteJSON(protocol.TunnelFrame{Type: "data", SessionID: "file-1", Payload: jsonPayload(protocol.FileRequest{Action: "list", Path: "."})})
+		<-request.Context().Done()
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var mu sync.Mutex
+	order := []string{}
+	handler := func(_ context.Context, frame protocol.TunnelFrame, _ func(protocol.TunnelFrame) error) {
+		if frame.Type == "open" {
+			time.Sleep(50 * time.Millisecond)
+		}
+		mu.Lock()
+		order = append(order, frame.Type)
+		count := len(order)
+		mu.Unlock()
+		if count == 2 {
+			cancel()
+		}
+	}
+	config := Config{PanelURL: server.URL, AgentID: "agent-1", HostID: "host-1", Credential: "credential", AgentVersion: "test", AllowInsecureHTTP: true}
+	_ = runTunnelOnce(ctx, config, handler, nil)
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Join(order, ",") != "open,data" {
+		t.Fatalf("frame order = %v", order)
+	}
+}

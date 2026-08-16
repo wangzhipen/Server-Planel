@@ -4,8 +4,8 @@
 package agentclient
 
 import (
+	"context"
 	"encoding/json"
-	"errors"
 	"net"
 	"os"
 	"os/exec"
@@ -15,6 +15,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
+	"golang.org/x/sys/windows/registry"
 )
 
 type LinuxCollector struct{}
@@ -24,29 +25,40 @@ func Identity() (protocol.Identity, error) {
 	if err != nil {
 		return protocol.Identity{}, err
 	}
-	output, err := powershell("(Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,BuildNumber | ConvertTo-Json -Compress)")
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows NT\CurrentVersion`, registry.QUERY_VALUE)
 	if err != nil {
 		return protocol.Identity{}, err
 	}
-	var system struct{ Caption, Version, BuildNumber string }
-	if json.Unmarshal(output, &system) != nil {
-		return protocol.Identity{}, errors.New("read Windows version")
+	caption, _, err := key.GetStringValue("ProductName")
+	if err != nil {
+		key.Close()
+		return protocol.Identity{}, err
 	}
-	machine, err := powershell("(Get-ItemPropertyValue -Path 'HKLM:\\SOFTWARE\\Microsoft\\Cryptography' -Name MachineGuid)")
+	version, _, _ := key.GetStringValue("DisplayVersion")
+	if version == "" {
+		version, _, _ = key.GetStringValue("ReleaseId")
+	}
+	build, _, _ := key.GetStringValue("CurrentBuildNumber")
+	key.Close()
+	machineKey, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Cryptography`, registry.QUERY_VALUE)
 	if err != nil {
 		return protocol.Identity{}, err
 	}
-	return protocol.Identity{Hostname: host, MachineID: strings.TrimSpace(string(machine)), OS: system.Caption, OSVersion: system.Version + " (" + system.BuildNumber + ")", Kernel: runtime.GOOS, Architecture: runtime.GOARCH, IPs: windowsAddresses(), RemoteDesktop: remoteDesktopCapability(system.Caption)}, nil
+	machine, _, err := machineKey.GetStringValue("MachineGuid")
+	machineKey.Close()
+	if err != nil {
+		return protocol.Identity{}, err
+	}
+	return protocol.Identity{Hostname: host, MachineID: strings.TrimSpace(machine), OS: caption, OSVersion: strings.TrimSpace(version + " (" + build + ")"), Kernel: runtime.GOOS, Architecture: runtime.GOARCH, IPs: windowsAddresses(), RemoteDesktop: remoteDesktopCapability(caption)}, nil
 }
 
 func remoteDesktopCapability(edition string) protocol.RemoteDesktop {
 	capability := protocol.RemoteDesktop{}
 	home := strings.Contains(strings.ToLower(edition), "home")
-	status, err := powershell("(Get-Service -Name TermService -ErrorAction SilentlyContinue).Status")
-	capability.ServiceRunning = err == nil && strings.EqualFold(strings.TrimSpace(string(status)), "Running")
 	listener, err := net.DialTimeout("tcp", "127.0.0.1:3389", time.Second)
 	if err == nil {
 		capability.Listening = true
+		capability.ServiceRunning = true
 		_ = listener.Close()
 	}
 	vnc, vncErr := net.DialTimeout("tcp", "127.0.0.1:5900", time.Second)
@@ -73,8 +85,14 @@ func remoteDesktopCapability(edition string) protocol.RemoteDesktop {
 		capability.Enabled = len(capability.AvailableProtocols) > 0
 		capability.ServiceRunning = capability.Enabled
 	}
-	enabled, err := powershell("(Get-ItemPropertyValue -Path 'HKLM:\\System\\CurrentControlSet\\Control\\Terminal Server' -Name fDenyTSConnections)")
-	capability.Enabled = err == nil && strings.TrimSpace(string(enabled)) == "0"
+	if !home {
+		terminalKey, openErr := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\Terminal Server`, registry.QUERY_VALUE)
+		if openErr == nil {
+			denied, _, readErr := terminalKey.GetIntegerValue("fDenyTSConnections")
+			terminalKey.Close()
+			capability.Enabled = readErr == nil && denied == 0
+		}
+	}
 	if !home && (!capability.Enabled || !capability.ServiceRunning || !capability.Listening) {
 		capability.Reason = "Remote Desktop is not enabled and listening locally."
 		capability.Supported = len(capability.AvailableProtocols) > 0
@@ -159,5 +177,7 @@ func (c *LinuxCollector) Collect(now time.Time) (monitoring.Sample, error) {
 }
 
 func powershell(script string) ([]byte, error) {
-	return exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script).Output()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script).Output()
 }

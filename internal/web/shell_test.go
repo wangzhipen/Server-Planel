@@ -207,7 +207,7 @@ func TestSelectedHostPrefersAuthorizedURLAndClearsStaleSession(t *testing.T) {
 	request.AddCookie(cookie)
 	response = httptest.NewRecorder()
 	server.ServeHTTP(response, request)
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "不存在") {
+	if response.Code != http.StatusForbidden {
 		t.Fatalf("stale host page = %d %s", response.Code, response.Body.String())
 	}
 	persisted, err = services.Auth.Session(context.Background(), session.Token)
@@ -245,6 +245,77 @@ func TestTerminalPageLoadsThinXtermRuntimeForSelectedHost(t *testing.T) {
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "/static/js/terminal-runtime-clean.js") || !strings.Contains(response.Body.String(), "data-host-id=\"host-1\"") {
 		t.Fatalf("terminal page response = %d %s", response.Code, response.Body.String())
 	}
+}
+
+func TestTerminalPageUsesBackendSelectedAgentShellTransport(t *testing.T) {
+	services := NewTestServices()
+	services.Hosts = hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "linux-agent", Name: "Linux Agent", Address: "192.0.2.10", ConnectionMode: "agent", Enabled: true}), nil)
+	services.Agents = testAgentRepository(t, "linux-agent", "Linux")
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/terminal?host=linux-agent", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	NewServer(services).ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `data-terminal-url="/ws/v4/agent?hostId=linux-agent&amp;purpose=shell"`) || !strings.Contains(response.Body.String(), `data-terminal-transport="agent"`) {
+		t.Fatalf("agent terminal page = %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestFilesPageLoadsAuthorizedAgentFileSession(t *testing.T) {
+	services := NewTestServices()
+	services.Hosts = hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "agent-host", Name: "Agent", Address: "192.0.2.11", ConnectionMode: "agent", Enabled: true}), nil)
+	services.Agents = testAgentRepository(t, "agent-host", "Linux")
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/files?host=agent-host", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	NewServer(services).ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `data-files-url="/ws/v4/agent?hostId=agent-host&amp;purpose=file"`) || !strings.Contains(response.Body.String(), `/static/js/files-runtime.js`) {
+		t.Fatalf("agent files page = %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestPageRejectsExplicitUnauthorizedHostSelection(t *testing.T) {
+	store := auth.NewMemoryStore()
+	store.AddUser(auth.User{ID: "member", Username: "member", Role: "member", Password: "password", Enabled: true})
+	services := Services{Auth: auth.NewService(store, time.Hour), Hosts: hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "windows", ConnectionMode: "agent", Enabled: true}, hosts.Host{ID: "linux", ConnectionMode: "agent", Enabled: true}), map[string][]string{"member": {"windows"}}), StaticDir: filepath.Join("web", "static")}
+	session, _, err := services.Auth.Login(context.Background(), "member", "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/servers?host=linux", "/terminal?host=linux", "/files?host=linux"} {
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+		response := httptest.NewRecorder()
+		NewServer(services).ServeHTTP(response, request)
+		if response.Code != http.StatusForbidden {
+			t.Fatalf("%s = %d, want 403", path, response.Code)
+		}
+	}
+}
+
+func testAgentRepository(t *testing.T, hostID, osName string) *agent.Repository {
+	t.Helper()
+	database, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	if _, err = database.Exec(`CREATE TABLE agents (agent_id TEXT PRIMARY KEY,host_id TEXT NOT NULL UNIQUE,credential_hash TEXT,registration_hash TEXT,registration_expires_at TEXT,registration_used_at TEXT,version TEXT NOT NULL DEFAULT '',last_heartbeat_at TEXT,status TEXT NOT NULL DEFAULT 'waiting_registration',identity_json TEXT,latest_sample_json TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	identity, _ := json.Marshal(protocol.Identity{OS: osName})
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err = database.Exec(`INSERT INTO agents (agent_id,host_id,version,last_heartbeat_at,status,identity_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)`, "agent-1", hostID, "test", now, "online", identity, now, now); err != nil {
+		t.Fatal(err)
+	}
+	return agent.NewRepository(database)
 }
 
 func TestAgentRegistrationAndAuthenticatedMetricsEndpoint(t *testing.T) {

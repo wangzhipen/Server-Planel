@@ -22,15 +22,15 @@ func (RemoteDesktopProvisioner) Provision(ctx context.Context) ProvisionResult {
 }
 
 func ProvisionRemoteDesktop(ctx context.Context) ProvisionResult {
+	if localPort("127.0.0.1:5900") {
+		return ProvisionResult{State: "ready", ManagedByPanel: true}
+	}
 	identity, err := Identity()
 	if err != nil {
 		return ProvisionResult{State: "failed"}
 	}
 	if !strings.Contains(strings.ToLower(identity.OS), "home") {
 		return ProvisionResult{State: "ready"}
-	}
-	if localPort("127.0.0.1:5900") {
-		return ProvisionResult{State: "ready", ManagedByPanel: true}
 	}
 	if _, err := exec.LookPath("winget.exe"); err != nil {
 		return ProvisionResult{State: "failed", ManagedByPanel: true}

@@ -204,7 +204,9 @@ func runTunnelOnce(ctx context.Context, config Config, handle TunnelHandler, onC
 			}
 			continue
 		}
-		go handle(ctx, frame, write)
+		// A tunnel is an ordered protocol stream. File open/begin/chunk/finalize
+		// frames share session-local state and must be dispatched in wire order.
+		handle(ctx, frame, write)
 	}
 }
 

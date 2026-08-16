@@ -5,6 +5,7 @@ package agentclient
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,9 @@ func TestWindowsPowerShellOperationUsesFixedExecutableAndStreamsOutput(t *testin
 		}
 	}
 opened:
+	// A service-hosted PowerShell must remain alive while the browser is idle
+	// between opening the session and sending its first command.
+	time.Sleep(750 * time.Millisecond)
 	payload, _ := json.Marshal("Write-Output V4-POWERSHELL-OK\r\n")
 	operations.Handle(context.Background(), protocol.TunnelFrame{Type: "input", SessionID: "powershell-test", Payload: payload}, send)
 	deadline = time.After(10 * time.Second)
@@ -45,5 +49,16 @@ opened:
 		case <-deadline:
 			t.Fatal("PowerShell did not stream command output")
 		}
+	}
+}
+
+func TestWindowsPowerShellUsesPersistentNonInteractiveProcess(t *testing.T) {
+	command, args := fixedShell("powershell")
+	if !filepath.IsAbs(command) || !strings.EqualFold(filepath.Base(command), "powershell.exe") {
+		t.Fatalf("command = %q, want an absolute path to powershell.exe", command)
+	}
+	joined := strings.Join(args, " ")
+	if !strings.Contains(joined, "-NoExit") {
+		t.Fatalf("PowerShell arguments %q do not keep the service session alive", joined)
 	}
 }

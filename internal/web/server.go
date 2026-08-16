@@ -53,10 +53,11 @@ type Server struct {
 	shell         *template.Template
 	monitorShell  *template.Template
 	terminalShell *template.Template
+	filesShell    *template.Template
 }
 
 func NewServer(services Services) *Server {
-	server := &Server{services: services, mux: http.NewServeMux(), shell: template.Must(template.New("shell").Parse(shellTemplatePhase21)), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean))}
+	server := &Server{services: services, mux: http.NewServeMux(), shell: template.Must(template.New("shell").Parse(shellTemplatePhase21)), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate))}
 	server.routes()
 	return server
 }
@@ -666,7 +667,13 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 		http.Error(writer, "host list is unavailable", http.StatusInternalServerError)
 		return
 	}
-	selection := hosts.ResolveSelected(visible, request.URL.Query().Get("host"), session.SelectedHostID)
+	requestedHost := request.URL.Query().Get("host")
+	selection := hosts.ResolveSelected(visible, requestedHost, session.SelectedHostID)
+	if requestedHost != "" && selection.Host == nil {
+		_ = s.services.Auth.SetSelectedHost(request.Context(), cookie.Value, "")
+		http.Error(writer, "host access denied", http.StatusForbidden)
+		return
+	}
 	if selection.PersistID != "" || (selection.Host == nil && session.SelectedHostID != "") {
 		if err := s.services.Auth.SetSelectedHost(request.Context(), cookie.Value, selection.PersistID); err != nil {
 			http.Error(writer, "unable to save the selected host", http.StatusInternalServerError)
@@ -684,13 +691,32 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 		}
 	}
 	view := s.shell
+	terminalURL, terminalTransport, filesURL := "", "", ""
+	if selection.Host != nil {
+		if selection.Host.ConnectionMode == "agent" {
+			filesURL = "/ws/v4/agent?hostId=" + url.QueryEscape(selection.Host.ID) + "&purpose=file"
+			purpose := "shell"
+			if s.services.Agents != nil {
+				if record, readErr := s.services.Agents.ByHost(request.Context(), selection.Host.ID); readErr == nil && strings.Contains(strings.ToLower(record.Identity.OS), "windows") {
+					purpose = "powershell"
+				}
+			}
+			terminalURL = "/ws/v4/agent?hostId=" + url.QueryEscape(selection.Host.ID) + "&purpose=" + purpose
+			terminalTransport = "agent"
+		} else if selection.Host.ConnectionMode == "direct" || selection.Host.ConnectionMode == "" {
+			terminalURL = "/ws/v4/terminal?hostId=" + url.QueryEscape(selection.Host.ID)
+			terminalTransport = "direct"
+		}
+	}
 	if request.URL.Path == "/monitor" {
 		view = s.monitorShell
 	} else if request.URL.Path == "/terminal" {
 		view = s.terminalShell
+	} else if request.URL.Path == "/files" {
+		view = s.filesShell
 	}
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := view.Execute(writer, map[string]any{"User": user, "Hosts": visible, "Selected": selection.Host, "SelectionNotice": selection.Notice, "Page": request.URL.Path, "Now": time.Now().Format("2006-01-02 15:04"), "Monitor": currentSample, "MonitorError": monitorError}); err != nil {
+	if err := view.Execute(writer, map[string]any{"User": user, "Hosts": visible, "Selected": selection.Host, "SelectionNotice": selection.Notice, "Page": request.URL.Path, "Now": time.Now().Format("2006-01-02 15:04"), "Monitor": currentSample, "MonitorError": monitorError, "TerminalURL": terminalURL, "TerminalTransport": terminalTransport, "FilesURL": filesURL}); err != nil {
 		http.Error(writer, "page rendering failed", http.StatusInternalServerError)
 	}
 }

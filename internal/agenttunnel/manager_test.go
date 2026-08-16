@@ -83,3 +83,41 @@ func TestTunnelAcceptsOnlyAuthenticatedAgentAndClosesSessionsOnDisconnect(t *tes
 		t.Fatalf("disconnect cleanup online=%t closed=%q", manager.Online("a"), sessions.closed)
 	}
 }
+
+func TestTunnelJSONHeartbeatRefreshesReadDeadline(t *testing.T) {
+	manager := New(testAgents{record: agent.Record{AgentID: "a", HostID: "h", Status: "online"}}, &testSessions{})
+	server := httptest.NewServer(manager)
+	defer server.Close()
+	endpoint := "ws" + strings.TrimPrefix(server.URL, "http") + "?agentId=a&hostId=h"
+	ws, _, err := websocket.DefaultDialer.Dial(endpoint, http.Header{"Authorization": []string{"Agent credential"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.Close()
+	var peer *peer
+	deadline := time.Now().Add(time.Second)
+	for peer == nil && time.Now().Before(deadline) {
+		manager.mu.RLock()
+		peer = manager.peers["a"]
+		manager.mu.RUnlock()
+		time.Sleep(time.Millisecond)
+	}
+	if peer == nil {
+		t.Fatal("peer is not online")
+	}
+	_ = peer.ws.SetReadDeadline(time.Now().Add(40 * time.Millisecond))
+	for range 5 {
+		if err = ws.WriteJSON(protocol.TunnelFrame{Type: "ping"}); err != nil {
+			t.Fatal(err)
+		}
+		var pong protocol.TunnelFrame
+		_ = ws.SetReadDeadline(time.Now().Add(time.Second))
+		if err = ws.ReadJSON(&pong); err != nil || pong.Type != "pong" {
+			t.Fatalf("pong=%#v err=%v", pong, err)
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !manager.Online("a") {
+		t.Fatal("valid JSON heartbeats must keep the Agent tunnel online")
+	}
+}

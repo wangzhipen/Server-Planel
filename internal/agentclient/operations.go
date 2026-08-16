@@ -74,6 +74,8 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 		o.file(frame, send)
 	case "close":
 		o.close(frame.SessionID)
+	case "error", "closed", "opened", "pong":
+		return
 	default:
 		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "unsupported agent operation frame"})
 	}
@@ -415,37 +417,40 @@ func (o *Operations) open(parent context.Context, frame protocol.TunnelFrame, se
 	cmd := exec.CommandContext(ctx, command, args...)
 	input, err := cmd.StdinPipe()
 	if err != nil {
-		o.finish(frame.SessionID, send, err)
+		o.failOpen(frame.SessionID, send)
 		return
 	}
 	output, err := cmd.StdoutPipe()
 	if err != nil {
-		o.finish(frame.SessionID, send, err)
+		o.failOpen(frame.SessionID, send)
 		return
 	}
 	errors, err := cmd.StderrPipe()
 	if err != nil {
-		o.finish(frame.SessionID, send, err)
+		o.failOpen(frame.SessionID, send)
 		return
 	}
 	if err = cmd.Start(); err != nil {
-		o.finish(frame.SessionID, send, err)
+		o.failOpen(frame.SessionID, send)
 		return
 	}
+	o.mu.Lock()
+	o.sessions[frame.SessionID] = processSession{cancel: cancel, input: input}
+	o.mu.Unlock()
 	_ = send(protocol.TunnelFrame{Type: "opened", SessionID: frame.SessionID})
 	go o.copyOutput(frame.SessionID, output, send)
 	go o.copyOutput(frame.SessionID, errors, send)
 	go func() { err := cmd.Wait(); _ = input.Close(); o.finish(frame.SessionID, send, err) }()
-	// The writer is retained as a session-local closure without exposing the
-	// process or executable selection to callers.
-	o.mu.Lock()
-	o.sessions[frame.SessionID] = processSession{cancel: cancel, input: input}
-	o.mu.Unlock()
 }
 
 func fixedShell(purpose string) (string, []string) {
 	if purpose == "powershell" {
-		return "powershell.exe", []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "-"}
+		systemRoot := os.Getenv("SystemRoot")
+		if systemRoot == "" {
+			systemRoot = `C:\Windows`
+		}
+		command := filepath.Join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+		return command, []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-NoExit", "-Command", "-"}
 	}
 	if runtime.GOOS == "windows" {
 		return "cmd.exe", []string{"/Q"}
@@ -484,6 +489,10 @@ func (o *Operations) copyOutput(id string, reader io.Reader, send func(protocol.
 func (o *Operations) finish(id string, send func(protocol.TunnelFrame) error, _ error) {
 	o.close(id)
 	_ = send(protocol.TunnelFrame{Type: "closed", SessionID: id})
+}
+func (o *Operations) failOpen(id string, send func(protocol.TunnelFrame) error) {
+	_ = send(protocol.TunnelFrame{Type: "error", SessionID: id, Error: "shell process could not be started"})
+	o.finish(id, send, nil)
 }
 func (o *Operations) close(id string) {
 	o.mu.Lock()
