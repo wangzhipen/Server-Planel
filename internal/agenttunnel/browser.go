@@ -95,7 +95,7 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 			}
 			if frame.Purpose == string(agentsession.RDP) || frame.Purpose == string(agentsession.VNC) {
 				if frame.Type == "data" {
-					if writeBinary(ws, &writeMu, frame.Payload) != nil {
+					if writeBinary(ws, &writeMu, frame.Binary) != nil {
 						return
 					}
 					continue
@@ -113,7 +113,7 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 		}
 		_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
 		if messageType == websocket.BinaryMessage && (session.Purpose == agentsession.RDP || session.Purpose == agentsession.VNC) {
-			if err := channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Purpose: string(session.Purpose), Payload: append([]byte(nil), body...)}); err != nil {
+			if err := channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Purpose: string(session.Purpose), Binary: append([]byte(nil), body...)}); err != nil {
 				return
 			}
 			continue
@@ -135,7 +135,7 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 			if decodeErr != nil {
 				return
 			}
-			if err := channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Purpose: string(session.Purpose), Payload: payload}); err != nil {
+			if err := channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Purpose: string(session.Purpose), Binary: payload}); err != nil {
 				return
 			}
 		case "input":

@@ -11,10 +11,13 @@ $ErrorActionPreference = 'Stop'
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run from an elevated Administrator PowerShell session.' }
 if (-not (Test-Path -LiteralPath $BinaryPath -PathType Leaf) -or -not (Test-Path -LiteralPath $ConfigPath -PathType Leaf)) { throw 'Registered Agent binary and config are required.' }
 if (Get-Service -Name 'ServerPanelV4Agent' -ErrorAction SilentlyContinue) { throw 'ServerPanelV4Agent already exists; no overwrite or deletion is performed.' }
-$configDirectory = Split-Path -Parent $ConfigPath
-& icacls $configDirectory /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
+$serviceConfigDirectory = Join-Path $env:ProgramData 'ServerPanel\Agent'
+$serviceConfigPath = Join-Path $serviceConfigDirectory 'config.json'
+New-Item -ItemType Directory -Force -Path $serviceConfigDirectory | Out-Null
+Copy-Item -LiteralPath $ConfigPath -Destination $serviceConfigPath -Force
+& icacls $serviceConfigDirectory /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Failed to restrict Agent config ACL.' }
-& sc.exe create ServerPanelV4Agent binPath= ('"' + $BinaryPath + '" run --config "' + $ConfigPath + '"') start= auto obj= LocalSystem | Out-Null
+& sc.exe create ServerPanelV4Agent binPath= ('"' + $BinaryPath + '" run --config "' + $serviceConfigPath + '"') start= auto obj= LocalSystem | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Failed to create ServerPanelV4Agent.' }
 Start-Service ServerPanelV4Agent
 $service = Get-Service ServerPanelV4Agent

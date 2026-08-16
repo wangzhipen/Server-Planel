@@ -111,7 +111,7 @@ func (o *Operations) desktopOpen(frame protocol.TunnelFrame, send func(protocol.
 		for {
 			n, readErr := conn.Read(buf)
 			if n > 0 {
-				if send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: append([]byte(nil), buf[:n]...)}) != nil {
+				if send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Binary: append([]byte(nil), buf[:n]...)}) != nil {
 					break
 				}
 			}
@@ -130,10 +130,10 @@ func (o *Operations) desktopData(frame protocol.TunnelFrame, send func(protocol.
 	if session == nil {
 		return false
 	}
-	if len(frame.Payload) == 0 {
+	if len(frame.Binary) == 0 {
 		return true
 	}
-	if _, err := session.conn.Write(frame.Payload); err != nil {
+	if _, err := session.conn.Write(frame.Binary); err != nil {
 		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: session.purpose, Error: "desktop write failed"})
 	}
 	return true

@@ -98,5 +98,6 @@ type TunnelFrame struct {
 	Purpose   string          `json:"purpose,omitempty"`
 	Sequence  uint64          `json:"sequence,omitempty"`
 	Payload   json.RawMessage `json:"payload,omitempty"`
+	Binary    []byte          `json:"binary,omitempty"`
 	Error     string          `json:"error,omitempty"`
 }

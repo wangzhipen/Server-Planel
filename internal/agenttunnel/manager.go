@@ -112,7 +112,7 @@ func validInbound(frame protocol.TunnelFrame) bool {
 	if frame.Type == "ping" {
 		return frame.SessionID == "" && len(frame.Payload) == 0
 	}
-	return frame.SessionID != "" && frame.Type != "" && len(frame.Payload) <= 1<<20
+	return frame.SessionID != "" && frame.Type != "" && len(frame.Payload) <= 1<<20 && len(frame.Binary) <= 1<<20
 }
 
 func (m *Manager) replace(next *peer) {

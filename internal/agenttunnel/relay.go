@@ -32,7 +32,7 @@ func Relay(ctx context.Context, source, destination *Channel, cancel <-chan stru
 		if frame.Type == "error" || frame.Type == "closed" {
 			return ErrRelayInterrupted
 		}
-		if err := destination.Send(protocol.TunnelFrame{Type: frame.Type, SessionID: destination.value.session.ID, Purpose: frame.Purpose, Sequence: frame.Sequence, Payload: frame.Payload, Error: frame.Error}); err != nil {
+		if err := destination.Send(protocol.TunnelFrame{Type: frame.Type, SessionID: destination.value.session.ID, Purpose: frame.Purpose, Sequence: frame.Sequence, Payload: frame.Payload, Binary: frame.Binary, Error: frame.Error}); err != nil {
 			return err
 		}
 	}

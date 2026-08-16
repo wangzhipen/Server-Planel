@@ -80,12 +80,25 @@ func run(args []string) {
 	if *interval < 15*time.Second || *interval > 60*time.Second {
 		log.Fatal("interval must be between 15s and 60s")
 	}
-	config, err := loadConfig(*configPath)
-	if err != nil {
+	if handled, err := runWindowsService(func(ctx context.Context) error {
+		return runAgent(ctx, *configPath, *interval)
+	}); handled {
+		if err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if err := runAgent(context.Background(), *configPath, *interval); err != nil {
 		log.Fatal(err)
 	}
+}
+func runAgent(ctx context.Context, configPath string, interval time.Duration) error {
+	config, err := loadConfig(configPath)
+	if err != nil {
+		return err
+	}
 	if err = config.ValidateRegistered(); err != nil {
-		log.Fatal(err)
+		return err
 	}
 	client, err := agentclient.NewHTTPClient(config)
 	if err != nil {
@@ -95,29 +108,29 @@ func run(args []string) {
 	operations := agentclient.NewOperations(fileaccess.Policy{AllowedRoots: config.AllowedRoots})
 	provision := agentclient.ProvisionRemoteDesktop(context.Background())
 	tunnel := agentclient.NewTunnelSupervisor(config, operations.Handle)
-	tunnel.Start(context.Background())
+	tunnel.Start(ctx)
 	defer tunnel.Stop()
 	lastTunnelStatus := tunnel.Status()
 	report := func() {
 		// Windows CIM/PowerShell startup can take several seconds on Home
 		// editions; keep the report deadline above the combined identity and
 		// metrics collection time while still bounding a stuck collector.
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		reportCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 		defer cancel()
 		if provision.State != "ready" {
-			provision = agentclient.ProvisionRemoteDesktop(ctx)
+			provision = agentclient.ProvisionRemoteDesktop(reportCtx)
 		}
 		identity, err := agentclient.Identity()
 		identity.RemoteDesktop.ProvisionState = provision.State
 		identity.RemoteDesktop.ManagedByPanel = provision.ManagedByPanel
 		if err == nil {
-			err = agentclient.Heartbeat(ctx, client, config, identity)
+			err = agentclient.Heartbeat(reportCtx, client, config, identity)
 		}
 		if err == nil {
 			var sample interface{}
 			sample, err = collector.Collect(time.Now())
 			if err == nil {
-				err = agentclient.Metrics(ctx, client, config, sample)
+				err = agentclient.Metrics(reportCtx, client, config, sample)
 			}
 		}
 		if err != nil {
@@ -125,17 +138,22 @@ func run(args []string) {
 		}
 	}
 	report()
-	ticker := time.NewTicker(*interval)
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
-	for range ticker.C {
-		if status := tunnel.Status(); status != lastTunnelStatus {
-			log.Printf("agent tunnel status: %s", status)
-			if err := tunnel.LastError(); err != "" {
-				log.Printf("agent tunnel error: %s", err)
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+			if status := tunnel.Status(); status != lastTunnelStatus {
+				log.Printf("agent tunnel status: %s", status)
+				if err := tunnel.LastError(); err != "" {
+					log.Printf("agent tunnel error: %s", err)
+				}
+				lastTunnelStatus = status
 			}
-			lastTunnelStatus = status
+			report()
 		}
-		report()
 	}
 }
 func saveConfig(path string, config agentclient.Config) error {
