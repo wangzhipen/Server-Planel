@@ -29,3 +29,13 @@ func TestTLSFilesFailClosedOutsideExplicitHTTPDevelopmentMode(t *testing.T) {
 		t.Fatal("TLS must be required outside explicit development HTTP mode")
 	}
 }
+
+func TestTLSFilesRejectDevelopmentHTTPWithoutExplicitOptIn(t *testing.T) {
+	t.Setenv("PANEL_V4_TLS_CERT_FILE", "")
+	t.Setenv("PANEL_V4_TLS_KEY_FILE", "")
+	t.Setenv("PANEL_V4_ENV", "development")
+	t.Setenv("PANEL_V4_ALLOW_HTTP", "")
+	if _, _, err := tlsFiles(); err == nil {
+		t.Fatal("development HTTP must require explicit opt-in")
+	}
+}

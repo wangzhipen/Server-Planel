@@ -73,18 +73,18 @@ func main() {
 	transferCoordinator := transfer.NewCoordinator(transferService, agentSessions, agentTunnel)
 	monitorService := monitoring.NewService(&monitoring.RoutingCollector{Hosts: hostResolver, Direct: monitorCollector, Agent: &monitoring.AgentCollector{Hosts: hostResolver, Agents: agents}}, monitoring.NewSQLiteHistoryRepository(migrations.Database()))
 	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter()}
-	services := web.Services{Auth: authService, Credentials: credentialResolver, Hosts: hostResolver, StaticDir: staticDir, SecureCookies: secureCookies(), Monitor: monitorService, Terminal: terminalHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop}
-	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
-	server := &http.Server{Addr: address, Handler: web.NewServer(services), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
 	certificate, privateKey, err := tlsFiles()
 	if err != nil {
 		log.Fatalf("configure V4 TLS: %v", err)
 	}
+	services := web.Services{Auth: authService, Credentials: credentialResolver, Hosts: hostResolver, StaticDir: staticDir, SecureCookies: certificate != "", Monitor: monitorService, Terminal: terminalHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop}
+	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
+	server := &http.Server{Addr: address, Handler: web.NewServer(services), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
 	if certificate != "" {
 		log.Printf("V4 panel HTTPS listening on %s", address)
 		log.Fatal(server.ListenAndServeTLS(certificate, privateKey))
 	}
-	log.Printf("V4 panel HTTP listening on %s", address)
+	log.Printf("Development HTTP transport enabled; TLS disabled for listener %s", address)
 	log.Fatal(server.ListenAndServe())
 }
 
@@ -109,16 +109,6 @@ func parseHostKeyFingerprints(raw string) map[string]string {
 		}
 	}
 	return entries
-}
-func secureCookies() bool {
-	if os.Getenv("PANEL_V4_INSECURE_COOKIES") != "1" {
-		return true
-	}
-	if os.Getenv("PANEL_V4_ENV") != "development" {
-		log.Fatal("PANEL_V4_INSECURE_COOKIES=1 is allowed only when PANEL_V4_ENV=development")
-	}
-	log.Print("development-only insecure session cookies enabled")
-	return false
 }
 func env(key, fallback string) string {
 	if value := os.Getenv(key); value != "" {

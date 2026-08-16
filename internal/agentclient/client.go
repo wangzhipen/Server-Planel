@@ -23,14 +23,15 @@ import (
 )
 
 type Config struct {
-	PanelURL     string   `json:"panelUrl"`
-	AgentID      string   `json:"agentId"`
-	HostID       string   `json:"hostId"`
-	Credential   string   `json:"credential"`
-	AgentVersion string   `json:"agentVersion"`
-	CAFile       string   `json:"caFile,omitempty"`
-	SPKIPin      string   `json:"spkiPin,omitempty"`
-	AllowedRoots []string `json:"allowedRoots,omitempty"`
+	PanelURL          string   `json:"panelUrl"`
+	AgentID           string   `json:"agentId"`
+	HostID            string   `json:"hostId"`
+	Credential        string   `json:"credential"`
+	AgentVersion      string   `json:"agentVersion"`
+	CAFile            string   `json:"caFile,omitempty"`
+	SPKIPin           string   `json:"spkiPin,omitempty"`
+	AllowInsecureHTTP bool     `json:"allowInsecureHTTP,omitempty"`
+	AllowedRoots      []string `json:"allowedRoots,omitempty"`
 }
 
 func (c Config) ValidateRegistered() error {
@@ -38,8 +39,11 @@ func (c Config) ValidateRegistered() error {
 		return errors.New("agent configuration is incomplete")
 	}
 	u, err := url.Parse(c.PanelURL)
-	if err != nil || u.Scheme != "https" || u.Host == "" {
-		return errors.New("panel URL must be HTTPS")
+	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+		return errors.New("panel URL must be HTTP or HTTPS")
+	}
+	if u.Scheme == "http" && !c.AllowInsecureHTTP {
+		return errors.New("HTTP panel URL requires allowInsecureHTTP")
 	}
 	return nil
 }

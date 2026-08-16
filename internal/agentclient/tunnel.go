@@ -210,10 +210,17 @@ func runTunnelOnce(ctx context.Context, config Config, handle TunnelHandler, onC
 
 func tunnelURL(config Config) (string, error) {
 	u, err := url.Parse(config.PanelURL)
-	if err != nil || u.Scheme != "https" || u.Host == "" {
-		return "", errors.New("panel URL must be HTTPS")
+	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+		return "", errors.New("panel URL must be HTTP or HTTPS")
 	}
-	u.Scheme = "wss"
+	if u.Scheme == "http" {
+		if !config.AllowInsecureHTTP {
+			return "", errors.New("HTTP panel URL requires allowInsecureHTTP")
+		}
+		u.Scheme = "ws"
+	} else {
+		u.Scheme = "wss"
+	}
 	u.Path = strings.TrimRight(u.Path, "/") + "/agent/v4/tunnel"
 	query := u.Query()
 	query.Set("agentId", config.AgentID)
