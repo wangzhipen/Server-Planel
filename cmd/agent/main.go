@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -106,10 +107,14 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 	}
 	collector := &agentclient.LinuxCollector{}
 	operations := agentclient.NewOperations(fileaccess.Policy{AllowedRoots: config.AllowedRoots})
-	provision := agentclient.ProvisionRemoteDesktop(context.Background())
 	tunnel := agentclient.NewTunnelSupervisor(config, operations.Handle)
 	tunnel.Start(ctx)
 	defer tunnel.Stop()
+	// Start the Agent tunnel before the optional Windows desktop provisioner.
+	// Provisioning invokes PowerShell and may be slow or unavailable in a
+	// non-interactive Service session; it must not prevent the core channel
+	// from accepting authorized sessions.
+	provision := agentclient.ProvisionResult{State: "pending"}
 	lastTunnelStatus := tunnel.Status()
 	report := func() {
 		// Windows CIM/PowerShell startup can take several seconds on Home
@@ -192,6 +197,9 @@ func loadConfig(path string) (agentclient.Config, error) {
 		return agentclient.Config{}, err
 	}
 	var config agentclient.Config
+	// Windows PowerShell 5 writes UTF-8 files with a BOM. Accept that common
+	// installer/service configuration form while keeping JSON parsing strict.
+	body = bytes.TrimPrefix(body, []byte{0xef, 0xbb, 0xbf})
 	err = json.Unmarshal(body, &config)
 	return config, err
 }
