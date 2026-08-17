@@ -29,12 +29,19 @@ type sessionCloser interface{ CloseAgent(string) }
 // Manager keeps one outbound connection per authenticated Agent identity.
 // Any replacement atomically closes the old peer before accepting traffic.
 type Manager struct {
-	agents   agentAuthenticator
-	sessions sessionCloser
-	mu       sync.RWMutex
-	peers    map[string]*peer
-	channels map[string]*channel
-	upgrader websocket.Upgrader
+	agents     agentAuthenticator
+	sessions   sessionCloser
+	mu         sync.RWMutex
+	peers      map[string]*peer
+	channels   map[string]*channel
+	disconnect func(string)
+	upgrader   websocket.Upgrader
+}
+
+func (m *Manager) SetDisconnectHandler(handler func(string)) {
+	m.mu.Lock()
+	m.disconnect = handler
+	m.mu.Unlock()
 }
 
 type peer struct {
@@ -133,7 +140,11 @@ func (m *Manager) remove(value *peer) {
 	if m.sessions != nil {
 		m.sessions.CloseAgent(value.agentID)
 	}
+	handler := m.disconnect
 	m.mu.Unlock()
+	if handler != nil {
+		handler(value.agentID)
+	}
 	value.close()
 	m.closeAgentChannels(value.agentID)
 }

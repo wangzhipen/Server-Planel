@@ -23,14 +23,17 @@ type Coordinator struct {
 	tunnel   channelOpener
 	mu       sync.Mutex
 	cancels  map[string]context.CancelFunc
+	reasons  map[string]Status
+	agents   map[string]map[string]struct{}
 }
 
 func NewCoordinator(service *Service, sessions sessionOpener, tunnel channelOpener) *Coordinator {
-	return &Coordinator{service: service, sessions: sessions, tunnel: tunnel, cancels: map[string]context.CancelFunc{}}
+	return &Coordinator{service: service, sessions: sessions, tunnel: tunnel, cancels: map[string]context.CancelFunc{}, reasons: map[string]Status{}, agents: map[string]map[string]struct{}{}}
 }
 func (c *Coordinator) Cancel(id string) {
 	c.mu.Lock()
 	if stop := c.cancels[id]; stop != nil {
+		c.reasons[id] = Cancelled
 		stop()
 	}
 	c.mu.Unlock()
@@ -47,7 +50,14 @@ func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) er
 	c.mu.Lock()
 	c.cancels[id] = stop
 	c.mu.Unlock()
-	defer func() { stop(); c.mu.Lock(); delete(c.cancels, id); c.mu.Unlock() }()
+	defer func() {
+		stop()
+		c.mu.Lock()
+		delete(c.cancels, id)
+		delete(c.reasons, id)
+		delete(c.agents, id)
+		c.mu.Unlock()
+	}()
 	sourceSession, err := c.sessions.Open(ctx, user, t.SourceHostID, agentsession.Transfer)
 	if err != nil {
 		_ = c.mark(ctx, t, Interrupted)
@@ -72,6 +82,9 @@ func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) er
 		return err
 	}
 	defer c.tunnel.Close(destinationSession.ID)
+	c.mu.Lock()
+	c.agents[id] = map[string]struct{}{sourceSession.AgentID: {}, destinationSession.AgentID: {}}
+	c.mu.Unlock()
 	if err = awaitOpened(ctx, source); err != nil {
 		_ = c.mark(ctx, t, Interrupted)
 		return err
@@ -83,9 +96,11 @@ func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) er
 	_, _ = c.service.Update(id, Running, t.Transferred, "")
 	if err = agenttunnel.RelayFileResume(ctx, source, destination, t.SourcePath, t.DestinationPath, t.Size, t.Checksum, t.Transferred, ctx.Done()); err != nil {
 		status := Interrupted
-		if ctx.Err() != nil {
-			status = Cancelled
+		c.mu.Lock()
+		if reason := c.reasons[id]; reason != "" {
+			status = reason
 		}
+		c.mu.Unlock()
 		_ = c.mark(ctx, t, status)
 		return err
 	}
@@ -94,6 +109,21 @@ func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) er
 	}
 	_, err = c.service.Finalize(id, t.Checksum)
 	return err
+}
+
+// InterruptAgent propagates an Agent tunnel disconnect to every active relay
+// using that Agent. Explicit user cancellation remains distinct.
+func (c *Coordinator) InterruptAgent(agentID string) {
+	c.mu.Lock()
+	for id, agents := range c.agents {
+		if _, ok := agents[agentID]; ok {
+			c.reasons[id] = Interrupted
+			if stop := c.cancels[id]; stop != nil {
+				stop()
+			}
+		}
+	}
+	c.mu.Unlock()
 }
 
 func awaitOpened(ctx context.Context, channel *agenttunnel.Channel) error {

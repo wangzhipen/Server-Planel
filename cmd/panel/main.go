@@ -71,6 +71,7 @@ func main() {
 	remoteDesktop := remote.NewRemoteDesktopService(hostResolver, agents)
 	transferService := transfer.NewWithStore(nil, transfer.NewRepository(migrations.Database()))
 	transferCoordinator := transfer.NewCoordinator(transferService, agentSessions, agentTunnel)
+	agentTunnel.SetDisconnectHandler(transferCoordinator.InterruptAgent)
 	monitorService := monitoring.NewService(&monitoring.RoutingCollector{Hosts: hostResolver, Direct: monitorCollector, Agent: &monitoring.AgentCollector{Hosts: hostResolver, Agents: agents}}, monitoring.NewSQLiteHistoryRepository(migrations.Database()))
 	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter()}
 	certificate, privateKey, err := tlsFiles()

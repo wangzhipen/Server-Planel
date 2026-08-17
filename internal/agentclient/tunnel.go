@@ -142,9 +142,6 @@ func runTunnelOnce(ctx context.Context, config Config, handle TunnelHandler, onC
 	if err != nil {
 		return err
 	}
-	if onConnected != nil {
-		onConnected()
-	}
 	header := make(map[string][]string)
 	header["Authorization"] = []string{"Agent " + config.Credential}
 	dialer := websocket.Dialer{TLSClientConfig: tlsConfig, HandshakeTimeout: 15 * time.Second}
@@ -154,6 +151,9 @@ func runTunnelOnce(ctx context.Context, config Config, handle TunnelHandler, onC
 	}
 	if err != nil {
 		return err
+	}
+	if onConnected != nil {
+		onConnected()
 	}
 	defer ws.Close()
 	ws.SetReadLimit(1 << 20)
