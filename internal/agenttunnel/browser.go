@@ -15,6 +15,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"github.com/gorilla/websocket"
 )
 
@@ -28,6 +29,10 @@ type BrowserHandler struct {
 	Tunnel   *Manager
 	Agents   interface {
 		ByHost(context.Context, string) (agent.Record, error)
+	}
+	Desktop interface {
+		Get(string, string) (remote.Session, error)
+		Close(string)
 	}
 	Audit audit.Recorder
 }
@@ -157,6 +162,17 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 	}
 	defer h.Sessions.Close(session.ID)
 	if purpose == agentsession.RDP || purpose == agentsession.VNC {
+		if h.Desktop == nil {
+			http.Error(writer, "desktop session unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		desktopID := request.URL.Query().Get("desktopSessionId")
+		desktop, desktopErr := h.Desktop.Get(user.ID, desktopID)
+		if desktopErr != nil || desktop.HostID != hostID || desktop.Protocol != remote.DesktopProtocol(purpose) {
+			http.Error(writer, "desktop session rejected", http.StatusForbidden)
+			return
+		}
+		defer h.Desktop.Close(desktopID)
 		if h.Agents == nil {
 			http.Error(writer, "desktop capability unavailable", http.StatusServiceUnavailable)
 			return

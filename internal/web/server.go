@@ -141,7 +141,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v4/settings/panel", s.settingsAPI)
 	s.mux.HandleFunc("/api/v4/ai/", s.aiAPI)
 	if s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
-		s.mux.Handle("/ws/v4/agent", &agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, Agents: s.services.Agents, Audit: s.services.Audit})
+		s.mux.Handle("/ws/v4/agent", &agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, Agents: s.services.Agents, Desktop: s.services.RemoteDesktop, Audit: s.services.Audit})
 	}
 	if s.services.Terminal != nil {
 		s.mux.Handle("/ws/v4/terminal", s.services.Terminal)
@@ -584,6 +584,22 @@ func (s *Server) remoteDesktopAPI(writer http.ResponseWriter, request *http.Requ
 	}
 	hostID := strings.TrimPrefix(request.URL.Path, "/api/v4/remote-desktop/")
 	hostID = strings.Trim(hostID, "/")
+	if strings.HasPrefix(hostID, "sessions/") {
+		if request.Method != http.MethodDelete {
+			writer.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		desktopID := strings.TrimPrefix(hostID, "sessions/")
+		session, sessionErr := s.services.RemoteDesktop.Get(user.ID, desktopID)
+		if sessionErr != nil {
+			writeAPIError(writer, http.StatusNotFound, "remote desktop session not found")
+			return
+		}
+		s.services.RemoteDesktop.Close(desktopID)
+		s.recordAudit(request.Context(), user, "remote_desktop.disconnect", session.HostID, string(session.Protocol), "success", "remote desktop session closed")
+		writer.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if strings.HasSuffix(hostID, "/capability") {
 		hostID = strings.TrimSuffix(hostID, "/capability")
 		if hostID == "capability" {
@@ -602,8 +618,9 @@ func (s *Server) remoteDesktopAPI(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 	var payload struct {
-		HostID   string                 `json:"hostId"`
-		Protocol remote.DesktopProtocol `json:"protocol"`
+		HostID     string                 `json:"hostId"`
+		Protocol   remote.DesktopProtocol `json:"protocol"`
+		Credential remote.Credential      `json:"credential"`
 	}
 	if !decodeAgentRequest(writer, request, &payload) {
 		return
@@ -616,22 +633,17 @@ func (s *Server) remoteDesktopAPI(writer http.ResponseWriter, request *http.Requ
 		writeAPIError(writer, http.StatusForbidden, "remote desktop capability unavailable")
 		return
 	}
-	selected := payload.Protocol
-	if selected == remote.ProtocolAuto {
-		selected = cap.PreferredProtocol
-	}
-	allowed := false
-	for _, item := range cap.AvailableProtocols {
-		if item == selected {
-			allowed = true
-		}
-	}
-	if !cap.Supported || !allowed {
+	if !cap.Supported {
 		writeAPIError(writer, http.StatusConflict, "remote desktop protocol unavailable")
 		return
 	}
-	s.recordAudit(request.Context(), user, "remote_desktop.connect", payload.HostID, string(selected), "success", "remote desktop session prepared")
-	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "protocol": selected, "capability": cap, "url": "/ws/v4/agent?hostId=" + url.QueryEscape(payload.HostID) + "&purpose=" + url.QueryEscape(string(selected))})
+	session, sessionErr := s.services.RemoteDesktop.ConnectAs(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, payload.HostID, payload.Protocol, payload.Credential)
+	if sessionErr != nil {
+		writeAPIError(writer, http.StatusConflict, "remote desktop protocol unavailable")
+		return
+	}
+	s.recordAudit(request.Context(), user, "remote_desktop.connect", payload.HostID, string(session.Protocol), "success", "remote desktop session prepared")
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "protocol": session.Protocol, "capability": cap, "url": "/ws/v4/agent?hostId=" + url.QueryEscape(payload.HostID) + "&purpose=" + url.QueryEscape(string(session.Protocol)) + "&desktopSessionId=" + url.QueryEscape(session.ID)})
 }
 
 func (s *Server) health(writer http.ResponseWriter, request *http.Request) {

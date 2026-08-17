@@ -3,6 +3,7 @@ package agenttunnel
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,10 +17,50 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"github.com/gorilla/websocket"
 )
 
 type browserAgents struct{}
+
+type browserDesktop struct {
+	mu       sync.Mutex
+	sessions map[string]remote.Session
+	closed   []string
+}
+
+func (d *browserDesktop) Get(userID, id string) (remote.Session, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	session, ok := d.sessions[id]
+	if !ok || session.UserID != userID {
+		return remote.Session{}, errors.New("desktop session unavailable")
+	}
+	return session, nil
+}
+
+func (d *browserDesktop) Close(id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.closed = append(d.closed, id)
+}
+
+func (d *browserDesktop) Closed(id string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, closed := range d.closed {
+		if closed == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *browserDesktop) ClosedCount() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.closed)
+}
 
 type browserAuditSink struct {
 	mu     sync.Mutex
@@ -269,6 +310,101 @@ func TestBrowserSessionAuditActionCoversAllPurposes(t *testing.T) {
 	}
 	if got := browserSessionAuditAction("unknown"); got != "" {
 		t.Fatalf("unknown purpose audit action = %q", got)
+	}
+}
+
+func TestBrowserDesktopSessionRejectsMissingForgedAndMismatchedSessions(t *testing.T) {
+	store := auth.NewMemoryStore()
+	store.AddUser(auth.User{ID: "operator", Username: "operator", Role: "member", Password: "password", Enabled: true})
+	authService := auth.NewService(store, time.Hour)
+	resolver := hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "host-1", ConnectionMode: "agent", Enabled: true}), map[string][]string{"operator": {"host-1"}})
+	agents := browserAgents{}
+	sessions := agentsession.New(resolver, agents)
+	desktop := &browserDesktop{sessions: map[string]remote.Session{
+		"valid-vnc":   {ID: "valid-vnc", UserID: "operator", HostID: "host-1", Protocol: remote.ProtocolVNC},
+		"wrong-host":  {ID: "wrong-host", UserID: "operator", HostID: "other", Protocol: remote.ProtocolVNC},
+		"wrong-proto": {ID: "wrong-proto", UserID: "operator", HostID: "host-1", Protocol: remote.ProtocolRDP},
+	}}
+	mux := http.NewServeMux()
+	mux.Handle("/browser", &BrowserHandler{Auth: authService, Sessions: sessions, Tunnel: New(agents, sessions), Agents: agents, Desktop: desktop})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	login, _, err := authService.Login(context.Background(), "operator", "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	headers := http.Header{"Cookie": []string{(&http.Cookie{Name: browserSessionCookie, Value: login.Token}).String()}}
+	base := "ws" + strings.TrimPrefix(server.URL, "http") + "/browser?hostId=host-1&purpose=vnc"
+	for _, query := range []string{"", "&desktopSessionId=forged", "&desktopSessionId=wrong-host", "&desktopSessionId=wrong-proto"} {
+		connection, response, dialErr := websocket.DefaultDialer.Dial(base+query, headers)
+		if connection != nil {
+			connection.Close()
+		}
+		if dialErr == nil || response == nil || response.StatusCode != http.StatusForbidden {
+			t.Fatalf("desktop query %q status=%v err=%v", query, response, dialErr)
+		}
+	}
+	if desktop.ClosedCount() != 0 {
+		t.Fatalf("rejected desktop sessions must not be closed: %#v", desktop.closed)
+	}
+}
+
+type desktopBrowserAgents struct{ browserAgents }
+
+func (desktopBrowserAgents) ByHost(_ context.Context, hostID string) (agent.Record, error) {
+	if hostID != "host-1" {
+		return agent.Record{}, agent.ErrHostUnavailable
+	}
+	return agent.Record{AgentID: "agent-1", HostID: hostID, Status: "online", Identity: protocol.Identity{RemoteDesktop: protocol.RemoteDesktop{Supported: true, AvailableProtocols: []string{"vnc"}}}}, nil
+}
+
+func TestBrowserDesktopSessionClosesWhenBrowserWebSocketCloses(t *testing.T) {
+	store := auth.NewMemoryStore()
+	store.AddUser(auth.User{ID: "operator", Username: "operator", Role: "member", Password: "password", Enabled: true})
+	authService := auth.NewService(store, time.Hour)
+	resolver := hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "host-1", ConnectionMode: "agent", Enabled: true}), map[string][]string{"operator": {"host-1"}})
+	agents := desktopBrowserAgents{}
+	sessions := agentsession.New(resolver, agents)
+	tunnel := New(agents, sessions)
+	desktop := &browserDesktop{sessions: map[string]remote.Session{"valid-vnc": {ID: "valid-vnc", UserID: "operator", HostID: "host-1", Protocol: remote.ProtocolVNC}}}
+	mux := http.NewServeMux()
+	mux.Handle("/agent", tunnel)
+	mux.Handle("/browser", &BrowserHandler{Auth: authService, Sessions: sessions, Tunnel: tunnel, Agents: agents, Desktop: desktop})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	base := "ws" + strings.TrimPrefix(server.URL, "http")
+	agentWS, _, err := websocket.DefaultDialer.Dial(base+"/agent?agentId=agent-1&hostId=host-1", http.Header{"Authorization": []string{"Agent credential"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer agentWS.Close()
+	go func() {
+		var open protocol.TunnelFrame
+		if agentWS.ReadJSON(&open) == nil {
+			_ = agentWS.WriteJSON(protocol.TunnelFrame{Type: "opened", SessionID: open.SessionID})
+		}
+	}()
+	login, _, err := authService.Login(context.Background(), "operator", "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	headers := http.Header{"Cookie": []string{(&http.Cookie{Name: browserSessionCookie, Value: login.Token}).String()}}
+	browserWS, _, err := websocket.DefaultDialer.Dial(base+"/browser?hostId=host-1&purpose=vnc&desktopSessionId=valid-vnc", headers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var opened protocol.TunnelFrame
+	if err = browserWS.ReadJSON(&opened); err != nil || opened.Type != "opened" {
+		browserWS.Close()
+		t.Fatalf("opened=%#v err=%v", opened, err)
+	}
+	_ = browserWS.Close()
+	deadline := time.Now().Add(2 * time.Second)
+	for !desktop.Closed("valid-vnc") && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !desktop.Closed("valid-vnc") {
+		t.Fatal("browser close did not release desktop session")
 	}
 }
 

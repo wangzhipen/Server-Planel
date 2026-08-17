@@ -20,7 +20,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Terminal / PowerShell | completed | terminal/agent tunnel tests | Linux shell and Windows PowerShell previously run | Source terminal controls parity |
 | Files | in progress | fileaccess/agent tests, Direct SFTP boundary tests, and Web tests | Linux/Windows Agent acceptance previously run | Direct Linux SFTP real acceptance |
 | Upload / Transfer | in progress | transfer service, Agent protocol, Direct SFTP boundary, and Web runtime tests | Cross-host 50 MiB+ previously run | Direct Linux SFTP live acceptance, resumable browser upload, and target-mode parity |
-| Remote Desktop | completed | remote service/Web tests | Windows Home VNC previously run | Re-run source-shell VNC acceptance |
+| Remote Desktop | VNC completed; RDP fail-closed | remote service/Web/WebSocket tests | Windows Home VNC previously run | Provide a dedicated RDP browser renderer before enabling RDP desktop |
 | Software | completed in Go; real deployment pending | `internal/software`, `/api/v4/software/*`, Web/Agent tests | not executed on live Windows/Linux this milestone | Add live package-manager/winget acceptance |
 | Host Operations | in progress | `internal/operations`, Agent fixed-command tests, Web auth tests | not executed through Go UI | Direct/Agent real operation acceptance and audit integration |
 | Alerts | completed in Go; live notifications pending | `internal/alerts`, `/api/v4/alerts/*`, Web/API tests | not executed on live estate this milestone | Add live threshold/offline and notification delivery acceptance |
@@ -52,7 +52,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Alerts | rules/threshold/pending/firing/resolved/history | `AlertService`, SQLite alert repository, `/api/v4/alerts/*` | server-side monitor evaluation | server-side Agent availability evaluation | server-side Agent availability evaluation | yes | not executed | complete (code) |
 | Audit | filters/export/pagination and activity events | `AuditService`, `/api/v4/audit`, terminal/Agent tunnel and transfer boundaries, `audit-runtime.js` | all | all | all | yes | partial | in progress |
 | AI | launcher/context/conversation/stream/usage | `AIService`, SQLite conversations/usage, `/api/v4/ai/*` | n/a | n/a | n/a | yes | not executed | in progress (core) |
-| Remote Desktop | capability/connect/disconnect/reconnect | RemoteDesktopService/noVNC | no | VNC | VNC/RDP | yes | yes | complete |
+| Remote Desktop | capability/connect/disconnect/reconnect | RemoteDesktopService/noVNC | no | VNC | VNC; RDP tunnel core | yes | VNC yes; RDP unavailable | VNC complete; RDP renderer blocked |
 | Settings | panel/monitor/alert/software settings save | `SettingsService`, SQLite allowlist, `/api/v4/settings/panel` | n/a | n/a | n/a | yes | not executed | complete (panel scope) |
 
 ## Completed
@@ -96,14 +96,22 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
   Go-owned and fail closed when the capability/executor is unavailable.
 - Alert transitions are evaluated by the Go service loop and monitoring
   boundary; browser refresh only reads persisted state.
+- Remote Desktop now binds each RDP/VNC WebSocket to a short-lived in-memory
+  session owned by the authenticated user and host. Browser close, tunnel
+  close, and an explicit authenticated cleanup endpoint release that session;
+  supplied credentials never enter URLs, audit events, logs, SQLite, or
+  browser storage. VNC uses the bundled noVNC renderer. The repository has no
+  RDP browser renderer, so the production runtime explicitly rejects RDP
+  before creating a tunnel instead of presenting a false successful desktop.
 
 ## Blocked / Environment
 
 - Browser cannot open the production HTTPS URL because its certificate is not
   trusted in the test browser. The live HTML remains readable through a
   read-only certificate-skipping fetch; no production bypass is added.
-- Windows Pro/Enterprise/Server RDP desktop remains unavailable unless a legal
-  test target is provided.
+- Windows Pro/Enterprise/Server RDP desktop requires both a legal test target
+  and a dedicated browser RDP renderer. The current production runtime rejects
+  RDP safely; it does not route RDP bytes to noVNC.
 
 ## Verification Log
 
@@ -147,3 +155,8 @@ regression, cross-host recovery, and final production-readiness audit.
   so `/api/v4/ai/providers` is reachable but returns no provider. Real AI
   streaming cannot be accepted until the previously supplied Provider base URL,
   model, and key are restored to the runtime configuration.
+- **Automated execution:** Remote Desktop API tests verify a user/host/protocol
+  bound in-memory session, credential-free response URL, explicit session
+  cleanup, forged-session rejection, and cleanup when the browser WebSocket
+  closes. The production runtime syntax check passes and rejects RDP before
+  attempting to construct a noVNC RFB connection.
