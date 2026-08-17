@@ -1129,6 +1129,10 @@ func monitorErrorStatus(err error) (int, string) {
 }
 
 func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) {
+	if request.URL.Path == "/ai" || request.URL.Path == "/agents" {
+		http.Redirect(writer, request, "/servers#/connect", http.StatusFound)
+		return
+	}
 	cookie, err := request.Cookie(sessionCookie)
 	if err != nil {
 		http.Redirect(writer, request, "/login", http.StatusFound)

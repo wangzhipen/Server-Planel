@@ -29,7 +29,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Agent management | completed (Go/UI wiring) | enrollment/heartbeat/tunnel/status tests | Linux/Windows Agent previously online | Repeat live recovery smoke |
 | Settings | completed (panel scope) | `internal/settings`, `/api/v4/settings/panel`, Web/API tests | not executed through Go UI | Credentials, AI, and security tabs remain separate migrations |
 | Restart/recovery | in progress | Agent/session tests | Panel/Agent restart previously run | Re-run after final Go modules |
-| Legacy runtime removal | in progress | static boundary tests | Go-only panel startup smoke | Remove formal dependency on Node business server |
+| Legacy runtime removal | in progress | static boundary and legacy-route redirect tests | Go-only panel startup smoke | Remove formal dependency on Node business server |
 
 ## Source UI Action Matrix
 
@@ -79,6 +79,9 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
   with server-side host/action/outcome filters and offset pagination. CSV export
   contains only the current Go-authorized result page. Remaining services still
   need complete audit-event parity and a real-browser verification.
+- The obsolete direct `/ai` and `/agents` shells now redirect to the formal
+  Connect page. The globally available AI assistant and Go-managed Agent
+  controls remain the only production entry points for those capabilities.
 - Building this matrix from actual source controls rather than assumptions.
 - Replacing remaining pending pages with Go handlers/services.
 - Real Linux package-manager and Windows `winget` deployment acceptance remains

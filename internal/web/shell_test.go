@@ -509,6 +509,23 @@ func TestPageRejectsExplicitUnauthorizedHostSelection(t *testing.T) {
 	}
 }
 
+func TestLegacyAssistantAndAgentRoutesRedirectToFormalConnect(t *testing.T) {
+	services := NewTestServices()
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/ai", "/agents"} {
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+		response := httptest.NewRecorder()
+		NewServer(services).ServeHTTP(response, request)
+		if response.Code != http.StatusFound || response.Header().Get("Location") != "/servers#/connect" {
+			t.Fatalf("%s = %d location=%q", path, response.Code, response.Header().Get("Location"))
+		}
+	}
+}
+
 func testAgentRepository(t *testing.T, hostID, osName string) *agent.Repository {
 	t.Helper()
 	database, err := sql.Open("sqlite", ":memory:")
