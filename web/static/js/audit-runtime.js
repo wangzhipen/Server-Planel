@@ -1,0 +1,32 @@
+(() => {
+  const root = document.querySelector('[data-v4-audit]');
+  if (!root) return;
+  const form = root.querySelector('[data-audit-filter]');
+  const list = root.querySelector('[data-audit-list]');
+  const status = root.querySelector('[data-audit-status]');
+  const previous = root.querySelector('[data-audit-previous]');
+  const next = root.querySelector('[data-audit-next]');
+  const limit = 50;
+  let offset = 0;
+  let events = [];
+  const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+  const query = () => { const values = new URLSearchParams(); const data = new FormData(form); for (const [key, value] of data) if (String(value).trim()) values.set(key, value); values.set('limit', String(limit)); values.set('offset', String(offset)); return values; };
+  const load = async () => {
+    status.textContent = '读取中';
+    const response = await fetch(`/api/v4/audit?${query()}`, { credentials: 'same-origin' });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.message || '审计日志不可用');
+    events = body.events || [];
+    list.innerHTML = events.map(item => `<tr><td>${escape(item.CreatedAt)}</td><td>${escape(item.Username)}</td><td>${escape(item.Action)}</td><td>${escape(item.HostID)}</td><td>${escape(item.Target)}</td><td>${escape(item.Outcome)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty-hint">暂无匹配的审计事件</td></tr>';
+    previous.disabled = offset === 0;
+    next.disabled = events.length < limit;
+    status.textContent = '已更新';
+  };
+  const csv = value => `"${String(value ?? '').replaceAll('"', '""')}"`;
+  form.addEventListener('submit', event => { event.preventDefault(); offset = 0; load().catch(error => { status.textContent = error.message; }); });
+  root.querySelector('[data-audit-reset]').addEventListener('click', () => { form.reset(); offset = 0; load().catch(error => { status.textContent = error.message; }); });
+  previous.addEventListener('click', () => { offset = Math.max(0, offset - limit); load().catch(error => { status.textContent = error.message; }); });
+  next.addEventListener('click', () => { offset += limit; load().catch(error => { status.textContent = error.message; }); });
+  root.querySelector('[data-audit-export]').addEventListener('click', () => { const rows = [['时间', '用户', '动作', '主机', '目标', '结果'], ...events.map(item => [item.CreatedAt, item.Username, item.Action, item.HostID, item.Target, item.Outcome])]; const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([rows.map(row => row.map(csv).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' })); link.download = 'audit-events.csv'; link.click(); window.setTimeout(() => URL.revokeObjectURL(link.href), 0); });
+  load().catch(error => { status.textContent = error.message; });
+})();

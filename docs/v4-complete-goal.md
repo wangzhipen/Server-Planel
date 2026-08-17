@@ -24,7 +24,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Software | completed in Go; real deployment pending | `internal/software`, `/api/v4/software/*`, Web/Agent tests | not executed on live Windows/Linux this milestone | Add live package-manager/winget acceptance |
 | Host Operations | in progress | `internal/operations`, Agent fixed-command tests, Web auth tests | not executed through Go UI | Direct/Agent real operation acceptance and audit integration |
 | Alerts | completed in Go; live notifications pending | `internal/alerts`, `/api/v4/alerts/*`, Web/API tests | not executed on live estate this milestone | Add live threshold/offline and notification delivery acceptance |
-| Audit | in progress | `internal/audit`, `/api/v4/audit`, Web isolation tests | not executed on live Windows/Linux estate | Add export/pagination UI wiring and audit events for remaining services |
+| Audit | in progress | `internal/audit`, `/api/v4/audit`, production Web/API isolation tests | not executed on live Windows/Linux estate | Add remaining service events and real-browser acceptance |
 | AI | in progress (Go core) | `internal/ai`, `/api/v4/ai/*`, Web/API tests | provider/browser/LLM not executed in this milestone | alerts/logs/command context and live provider acceptance |
 | Agent management | completed (Go/UI wiring) | enrollment/heartbeat/tunnel/status tests | Linux/Windows Agent previously online | Repeat live recovery smoke |
 | Settings | completed (panel scope) | `internal/settings`, `/api/v4/settings/panel`, Web/API tests | not executed through Go UI | Credentials, AI, and security tabs remain separate migrations |
@@ -50,7 +50,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Software | catalog/install/uninstall/deploy/task/log/cancel | `SoftwareService`, `/api/v4/software/catalog`, `/api/v4/software/bundles`, `/api/v4/software/tasks` | controlled SSH package manager | purpose-bound Agent software tunnel | purpose-bound Agent software tunnel | yes | not executed | complete (code) |
 | Operations | overview/services/processes/ports/actions | `OperationService`, `/api/v4/hosts/{id}/{area}` | planned | planned | planned | protocol | partial | in progress |
 | Alerts | rules/threshold/pending/firing/resolved/history | `AlertService`, SQLite alert repository, `/api/v4/alerts/*` | server-side monitor evaluation | server-side Agent availability evaluation | server-side Agent availability evaluation | yes | not executed | complete (code) |
-| Audit | filters/export/pagination | `AuditService`, `/api/v4/audit` | all | all | all | yes | partial | in progress |
+| Audit | filters/export/pagination | `AuditService`, `/api/v4/audit`, `audit-runtime.js` | all | all | all | yes | partial | in progress |
 | AI | launcher/context/conversation/stream/usage | `AIService`, SQLite conversations/usage, `/api/v4/ai/*` | n/a | n/a | n/a | yes | not executed | in progress (core) |
 | Remote Desktop | capability/connect/disconnect/reconnect | RemoteDesktopService/noVNC | no | VNC | VNC/RDP | yes | yes | complete |
 | Settings | panel/monitor/alert/software settings save | `SettingsService`, SQLite allowlist, `/api/v4/settings/panel` | n/a | n/a | n/a | yes | not executed | complete (panel scope) |
@@ -75,6 +75,10 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
   rejects out-of-order, oversize, and incomplete uploads. Direct SFTP upload,
   durable browser upload resume, browser-source hash comparison, Panel storage,
   and OSS configuration remain unimplemented and are not accepted.
+- Audit now renders its production page through the existing Go AuditService,
+  with server-side host/action/outcome filters and offset pagination. CSV export
+  contains only the current Go-authorized result page. Remaining services still
+  need complete audit-event parity and a real-browser verification.
 - Building this matrix from actual source controls rather than assumptions.
 - Replacing remaining pending pages with Go handlers/services.
 - Real Linux package-manager and Windows `winget` deployment acceptance remains

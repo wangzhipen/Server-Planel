@@ -30,7 +30,22 @@ func (s *webAuditStore) List(_ context.Context, filter audit.Filter) ([]audit.Ev
 		if filter.HostID != "" && event.HostID != filter.HostID {
 			continue
 		}
+		if filter.Action != "" && event.Action != filter.Action {
+			continue
+		}
+		if filter.Outcome != "" && event.Outcome != filter.Outcome {
+			continue
+		}
 		result = append(result, event)
+	}
+	if filter.Offset >= len(result) {
+		return []audit.Event{}, nil
+	}
+	if filter.Offset > 0 {
+		result = result[filter.Offset:]
+	}
+	if filter.Limit > 0 && len(result) > filter.Limit {
+		result = result[:filter.Limit]
 	}
 	return result, nil
 }
@@ -61,6 +76,13 @@ func TestAuditAPIScopesMembersAndListsEvents(t *testing.T) {
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "a1") || !strings.Contains(response.Body.String(), "a2") {
 		t.Fatalf("admin audit response = %d %s", response.Code, response.Body.String())
 	}
+	request = httptest.NewRequest(http.MethodGet, "/api/v4/audit?limit=1&offset=1", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: adminSession.Token})
+	response = httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "a1") || !strings.Contains(response.Body.String(), "a2") {
+		t.Fatalf("offset audit response = %d %s", response.Code, response.Body.String())
+	}
 	memberSession, _, err := services.Auth.Login(context.Background(), "member", "password")
 	if err != nil {
 		t.Fatal(err)
@@ -71,6 +93,28 @@ func TestAuditAPIScopesMembersAndListsEvents(t *testing.T) {
 	server.ServeHTTP(response, request)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "a2") || strings.Contains(response.Body.String(), "a1") {
 		t.Fatalf("member audit response = %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestAuditPageUsesProductionGoRuntime(t *testing.T) {
+	store := auth.NewMemoryStore()
+	store.AddUser(auth.User{ID: "admin", Username: "admin", Role: "admin", Password: "password", Enabled: true})
+	services := Services{
+		Auth:      auth.NewService(store, time.Hour),
+		Hosts:     hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "host-1", Name: "Host 1", Enabled: true}), nil),
+		Audit:     audit.NewService(&webAuditStore{}),
+		StaticDir: filepath.Join("web", "static"),
+	}
+	session, _, err := services.Auth.Login(context.Background(), "admin", "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/audit", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	NewServer(services).ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "data-v4-audit") || !strings.Contains(response.Body.String(), "/static/js/audit-runtime.js") || strings.Contains(response.Body.String(), "Go audit data source is pending") {
+		t.Fatalf("audit page = %d %s", response.Code, response.Body.String())
 	}
 }
 

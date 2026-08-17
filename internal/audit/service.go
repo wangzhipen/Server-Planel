@@ -22,7 +22,7 @@ type Event struct {
 
 type Filter struct {
 	UserID, HostID, Action, Outcome string
-	Limit                           int
+	Limit, Offset                   int
 }
 
 type Store interface {
@@ -56,6 +56,9 @@ func (s *Service) List(ctx context.Context, filter Filter) ([]Event, error) {
 	}
 	if filter.Limit <= 0 || filter.Limit > 500 {
 		filter.Limit = 100
+	}
+	if filter.Offset < 0 {
+		filter.Offset = 0
 	}
 	return s.store.List(ctx, filter)
 }
@@ -98,8 +101,8 @@ func (s *sqliteStore) List(ctx context.Context, filter Filter) ([]Event, error) 
 		query += " AND outcome=?"
 		args = append(args, filter.Outcome)
 	}
-	query += " ORDER BY created_at DESC LIMIT ?"
-	args = append(args, filter.Limit)
+	query += " ORDER BY created_at DESC LIMIT ? OFFSET ?"
+	args = append(args, filter.Limit, filter.Offset)
 	rows, err := s.database.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
