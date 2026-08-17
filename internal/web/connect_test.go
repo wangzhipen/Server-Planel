@@ -13,6 +13,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -26,7 +27,8 @@ func TestCredentialAPIStoresSecretsServerSideAndReturnsReferenceOnly(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	services := Services{Auth: auth.NewService(store, time.Hour), Credentials: resolver, Hosts: hosts.NewAccessResolver(hosts.NewMemoryRepository(), nil)}
+	auditStore := &webAuditStore{}
+	services := Services{Auth: auth.NewService(store, time.Hour), Credentials: resolver, Hosts: hosts.NewAccessResolver(hosts.NewMemoryRepository(), nil), Audit: audit.NewService(auditStore)}
 	session, _, err := services.Auth.Login(context.Background(), "admin", "password")
 	if err != nil {
 		t.Fatal(err)
@@ -48,6 +50,9 @@ func TestCredentialAPIStoresSecretsServerSideAndReturnsReferenceOnly(t *testing.
 	secret, err := resolver.Resolve(body.Credential.ID)
 	if err != nil || secret.Password != "secret" || secret.Username != "root" {
 		t.Fatalf("server-side secret=%#v err=%v", secret, err)
+	}
+	if len(auditStore.events) != 1 || auditStore.events[0].Action != "credential.create" || auditStore.events[0].Target != "managed-value" || auditStore.events[0].Message != "stored" {
+		t.Fatalf("credential audit=%#v", auditStore.events)
 	}
 }
 

@@ -371,7 +371,7 @@ func (s *Server) credentialAPI(writer http.ResponseWriter, request *http.Request
 		writeAPIError(writer, http.StatusBadRequest, "credential metadata is invalid")
 		return
 	}
-	s.recordAudit(request.Context(), user, "credential.create", "", public.ID, "success", "credential reference stored")
+	s.recordAudit(request.Context(), user, "credential.create", "", "managed-value", "success", "stored")
 	writeHostJSON(writer, http.StatusCreated, map[string]any{"success": true, "credential": public})
 }
 
