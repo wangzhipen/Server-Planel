@@ -12,6 +12,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/gorilla/websocket"
@@ -28,6 +29,104 @@ type BrowserHandler struct {
 	Agents   interface {
 		ByHost(context.Context, string) (agent.Record, error)
 	}
+	Audit audit.Recorder
+}
+
+func browserSessionAuditAction(purpose agentsession.Purpose) string {
+	switch purpose {
+	case agentsession.Shell:
+		return "terminal.agent.shell.session"
+	case agentsession.PowerShell:
+		return "terminal.agent.powershell.session"
+	case agentsession.File:
+		return "file.agent.session"
+	case agentsession.Transfer:
+		return "transfer.agent.session"
+	case agentsession.Operations:
+		return "host.operations.agent.session"
+	case agentsession.Software:
+		return "software.agent.session"
+	case agentsession.RDP, agentsession.VNC:
+		return "remote_desktop.session"
+	default:
+		return ""
+	}
+}
+
+type pendingFileAudit struct {
+	action           string
+	record           bool
+	awaitDownloadEnd bool
+}
+
+const maxPendingFileAudits = 64
+
+type fileAuditQueue struct {
+	mu      sync.Mutex
+	pending []pendingFileAudit
+}
+
+func (q *fileAuditQueue) Enqueue(value pendingFileAudit) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.pending) >= maxPendingFileAudits {
+		return false
+	}
+	q.pending = append(q.pending, value)
+	return true
+}
+
+func (q *fileAuditQueue) Receive(frame protocol.TunnelFrame) (pendingFileAudit, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.pending) == 0 {
+		return pendingFileAudit{}, false
+	}
+	pending := q.pending[0]
+	if pending.awaitDownloadEnd && frame.Type != "error" && !downloadFinalized(frame) {
+		return pendingFileAudit{}, false
+	}
+	q.pending = q.pending[1:]
+	return pending, true
+}
+
+func downloadFinalized(frame protocol.TunnelFrame) bool {
+	var result struct {
+		Action string `json:"action"`
+	}
+	return frame.Type == "data" && json.Unmarshal(frame.Payload, &result) == nil && result.Action == "download.finalize"
+}
+
+func browserFileAudit(purpose agentsession.Purpose, payload json.RawMessage) pendingFileAudit {
+	var request protocol.FileRequest
+	if json.Unmarshal(payload, &request) != nil {
+		return pendingFileAudit{action: "file.agent.operation", record: true}
+	}
+	prefix := "file.agent."
+	if purpose == agentsession.Transfer {
+		prefix = "transfer.agent."
+	}
+	switch request.Action {
+	case "drives", "stat", "list", "mkdir", "rename", "move", "delete", "upload.begin", "upload.finalize", "download":
+		return pendingFileAudit{action: prefix + request.Action, record: true, awaitDownloadEnd: request.Action == "download"}
+	case "upload.chunk":
+		return pendingFileAudit{}
+	default:
+		return pendingFileAudit{action: prefix + "operation", record: true}
+	}
+}
+
+func agentFileOutcome(frame protocol.TunnelFrame) string {
+	if frame.Type == "error" {
+		return "failed"
+	}
+	var result struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(frame.Payload, &result) == nil && result.Error != "" {
+		return "failed"
+	}
+	return "success"
 }
 
 func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
@@ -80,8 +179,14 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 		return
 	}
 	defer ws.Close()
+	sessionAction := browserSessionAuditAction(session.Purpose)
+	if sessionAction != "" {
+		audit.RecordBestEffort(request.Context(), h.Audit, audit.Event{UserID: user.ID, Username: user.Username, Role: user.Role, Action: sessionAction + ".open", HostID: hostID, Target: session.ID, Outcome: "success", Message: "agent session opened"})
+		defer audit.RecordBestEffort(request.Context(), h.Audit, audit.Event{UserID: user.ID, Username: user.Username, Role: user.Role, Action: sessionAction + ".close", HostID: hostID, Target: session.ID, Outcome: "success", Message: "agent session closed"})
+	}
 	ws.SetReadLimit(64 * 1024)
 	_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
+	fileAudits := &fileAuditQueue{}
 	var writeMu sync.Mutex
 	write := func(value any) error {
 		writeMu.Lock()
@@ -96,6 +201,16 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 			frame, readErr := channel.Receive(request.Context())
 			if readErr != nil {
 				return
+			}
+			if (session.Purpose == agentsession.File || session.Purpose == agentsession.Transfer) && (frame.Type == "data" || frame.Type == "error") {
+				if pending, ok := fileAudits.Receive(frame); ok && pending.record {
+					outcome := agentFileOutcome(frame)
+					message := "agent file operation completed"
+					if outcome == "failed" {
+						message = "agent file operation failed"
+					}
+					audit.RecordBestEffort(request.Context(), h.Audit, audit.Event{UserID: user.ID, Username: user.Username, Role: user.Role, Action: pending.action, HostID: hostID, Target: session.ID, Outcome: outcome, Message: message})
+				}
 			}
 			if frame.Purpose == string(agentsession.RDP) || frame.Purpose == string(agentsession.VNC) {
 				if frame.Type == "data" {
@@ -149,6 +264,12 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 		case "file":
 			if (session.Purpose != agentsession.File && session.Purpose != agentsession.Transfer) || len(message.Request) == 0 {
 				return
+			}
+			if !fileAudits.Enqueue(browserFileAudit(session.Purpose, message.Request)) {
+				if write(map[string]string{"type": "error", "error": "too many file requests"}) != nil {
+					return
+				}
+				continue
 			}
 			if err := channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Payload: message.Request}); err != nil {
 				return

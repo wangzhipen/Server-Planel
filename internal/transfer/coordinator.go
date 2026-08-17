@@ -18,14 +18,20 @@ type channelOpener interface {
 	Open(agentsession.Session) (*agenttunnel.Channel, error)
 	Close(string)
 }
+
+// CompletionHandler receives only a persisted terminal transfer outcome.
+// It is intentionally invoked outside the relay's data path.
+type CompletionHandler func(context.Context, hosts.User, Task)
+
 type Coordinator struct {
-	service  *Service
-	sessions sessionOpener
-	tunnel   channelOpener
-	mu       sync.Mutex
-	cancels  map[string]context.CancelFunc
-	reasons  map[string]Status
-	agents   map[string]map[string]struct{}
+	service    *Service
+	sessions   sessionOpener
+	tunnel     channelOpener
+	mu         sync.Mutex
+	cancels    map[string]context.CancelFunc
+	reasons    map[string]Status
+	agents     map[string]map[string]struct{}
+	OnComplete CompletionHandler
 }
 
 func NewCoordinator(service *Service, sessions sessionOpener, tunnel channelOpener) *Coordinator {
@@ -53,6 +59,7 @@ func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) er
 	c.mu.Unlock()
 	defer func() {
 		stop()
+		c.reportCompletion(user, id)
 		c.mu.Lock()
 		delete(c.cancels, id)
 		delete(c.reasons, id)
@@ -119,6 +126,17 @@ func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) er
 	}
 	_, err = c.service.Finalize(id, t.Checksum)
 	return err
+}
+
+func (c *Coordinator) reportCompletion(user hosts.User, id string) {
+	if c == nil || c.OnComplete == nil {
+		return
+	}
+	task, err := c.service.Get(context.Background(), id)
+	if err != nil || (task.Status != Success && task.Status != Failed && task.Status != Cancelled && task.Status != Interrupted) {
+		return
+	}
+	c.OnComplete(context.Background(), user, task)
 }
 
 // InterruptAgent propagates an Agent tunnel disconnect to every active relay

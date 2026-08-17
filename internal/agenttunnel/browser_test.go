@@ -6,18 +6,67 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/gorilla/websocket"
 )
 
 type browserAgents struct{}
+
+type browserAuditSink struct {
+	mu     sync.Mutex
+	events []browserAuditEvent
+}
+
+type browserAuditEvent struct{ action, target, message string }
+
+func (s *browserAuditSink) Record(_ context.Context, event audit.Event) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.events = append(s.events, browserAuditEvent{action: event.Action, target: event.Target, message: event.Message})
+	return nil
+}
+
+func (s *browserAuditSink) Has(action string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, event := range s.events {
+		if event.action == action {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *browserAuditSink) HasOutcome(action, outcome string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, event := range s.events {
+		if event.action == action && strings.Contains(event.message, outcome) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *browserAuditSink) Contains(value string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, event := range s.events {
+		if strings.Contains(event.target, value) || strings.Contains(event.message, value) {
+			return true
+		}
+	}
+	return false
+}
 
 func (browserAgents) Authenticate(_ context.Context, agentID, credential, hostID string) (agent.Record, error) {
 	if agentID != "agent-1" || hostID != "host-1" || credential != "credential" {
@@ -103,9 +152,10 @@ func TestBrowserFileRequestPreservesAuthorizedSessionAndProtocolFields(t *testin
 	agents := browserAgents{}
 	sessions := agentsession.New(resolver, agents)
 	tunnel := New(agents, sessions)
+	auditSink := &browserAuditSink{}
 	mux := http.NewServeMux()
 	mux.Handle("/agent", tunnel)
-	mux.Handle("/browser", &BrowserHandler{Auth: authService, Sessions: sessions, Tunnel: tunnel})
+	mux.Handle("/browser", &BrowserHandler{Auth: authService, Sessions: sessions, Tunnel: tunnel, Audit: auditSink})
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	base := "ws" + strings.TrimPrefix(server.URL, "http")
@@ -121,14 +171,20 @@ func TestBrowserFileRequestPreservesAuthorizedSessionAndProtocolFields(t *testin
 			return
 		}
 		_ = agentWS.WriteJSON(protocol.TunnelFrame{Type: "opened", SessionID: open.SessionID})
-		var data protocol.TunnelFrame
-		if agentWS.ReadJSON(&data) != nil {
-			return
+		for index := 0; index < 2; index++ {
+			var data protocol.TunnelFrame
+			if agentWS.ReadJSON(&data) != nil {
+				return
+			}
+			var request protocol.FileRequest
+			_ = json.Unmarshal(data.Payload, &request)
+			requestSeen <- request
+			if index == 0 {
+				_ = agentWS.WriteJSON(protocol.TunnelFrame{Type: "data", SessionID: data.SessionID, Payload: MarshalPayload([]protocol.FileEntry{{Name: "a.txt", Path: "/safe/a.txt"}})})
+			} else {
+				_ = agentWS.WriteJSON(protocol.TunnelFrame{Type: "error", SessionID: data.SessionID, Error: "file deletion failed"})
+			}
 		}
-		var request protocol.FileRequest
-		_ = json.Unmarshal(data.Payload, &request)
-		requestSeen <- request
-		_ = agentWS.WriteJSON(protocol.TunnelFrame{Type: "data", SessionID: data.SessionID, Payload: MarshalPayload([]protocol.FileEntry{{Name: "a.txt", Path: "/safe/a.txt"}})})
 	}()
 	login, _, err := authService.Login(context.Background(), "operator", "password")
 	if err != nil {
@@ -155,6 +211,31 @@ func TestBrowserFileRequestPreservesAuthorizedSessionAndProtocolFields(t *testin
 	case <-time.After(2 * time.Second):
 		t.Fatal("Agent did not receive file request")
 	}
+	deadline := time.Now().Add(2 * time.Second)
+	for (!auditSink.Has("file.agent.session.open") || !auditSink.HasOutcome("file.agent.list", "completed")) && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !auditSink.Has("file.agent.session.open") || !auditSink.HasOutcome("file.agent.list", "completed") || auditSink.Contains("/safe") {
+		t.Fatalf("file audit must be present and path-free: %#v", auditSink.events)
+	}
+	if err = browserWS.WriteJSON(map[string]any{"type": "file", "request": protocol.FileRequest{Action: "delete", Path: "/safe/a.txt"}}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case request := <-requestSeen:
+		if request.Action != "delete" {
+			t.Fatalf("second request=%#v", request)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Agent did not receive second file request")
+	}
+	deadline = time.Now().Add(2 * time.Second)
+	for !auditSink.HasOutcome("file.agent.delete", "failed") && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !auditSink.HasOutcome("file.agent.delete", "failed") {
+		t.Fatalf("failed file operation audit missing: %#v", auditSink.events)
+	}
 	denied, response, err := websocket.DefaultDialer.Dial(base+"/browser?hostId=host-2&purpose=file", headers)
 	if denied != nil {
 		denied.Close()
@@ -168,5 +249,48 @@ func TestBrowserFileRequestPreservesAuthorizedSessionAndProtocolFields(t *testin
 	}
 	if err == nil || desktopResponse == nil || desktopResponse.StatusCode != http.StatusForbidden {
 		t.Fatalf("denied desktop session status=%v err=%v", desktopResponse, err)
+	}
+}
+
+func TestBrowserSessionAuditActionCoversAllPurposes(t *testing.T) {
+	for purpose, want := range map[agentsession.Purpose]string{
+		agentsession.Shell:      "terminal.agent.shell.session",
+		agentsession.PowerShell: "terminal.agent.powershell.session",
+		agentsession.File:       "file.agent.session",
+		agentsession.Transfer:   "transfer.agent.session",
+		agentsession.Operations: "host.operations.agent.session",
+		agentsession.Software:   "software.agent.session",
+		agentsession.RDP:        "remote_desktop.session",
+		agentsession.VNC:        "remote_desktop.session",
+	} {
+		if got := browserSessionAuditAction(purpose); got != want {
+			t.Fatalf("purpose %q audit action = %q, want %q", purpose, got, want)
+		}
+	}
+	if got := browserSessionAuditAction("unknown"); got != "" {
+		t.Fatalf("unknown purpose audit action = %q", got)
+	}
+}
+
+func TestFileAuditQueueWaitsForDownloadTerminalFrameAndStaysBounded(t *testing.T) {
+	queue := &fileAuditQueue{}
+	download := pendingFileAudit{action: "file.agent.download", record: true, awaitDownloadEnd: true}
+	if !queue.Enqueue(download) {
+		t.Fatal("enqueue download")
+	}
+	chunk := protocol.TunnelFrame{Type: "data", Payload: MarshalPayload(protocol.FileRequest{Action: "download.chunk", Sequence: 1})}
+	if _, consumed := queue.Receive(chunk); consumed {
+		t.Fatal("download chunk must not complete the audit record")
+	}
+	if pending, consumed := queue.Receive(protocol.TunnelFrame{Type: "error", Error: "download read failed"}); !consumed || pending.action != download.action {
+		t.Fatalf("download failure completion = %#v consumed=%v", pending, consumed)
+	}
+	for index := 0; index < maxPendingFileAudits; index++ {
+		if !queue.Enqueue(pendingFileAudit{}) {
+			t.Fatalf("queue rejected item %d before its limit", index)
+		}
+	}
+	if queue.Enqueue(pendingFileAudit{}) {
+		t.Fatal("queue accepted an unbounded pending request")
 	}
 }

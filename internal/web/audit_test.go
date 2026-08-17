@@ -12,6 +12,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/transfer"
 )
 
 type webAuditStore struct{ events []audit.Event }
@@ -154,5 +155,45 @@ func TestHostMutationRecordsSecretFreeAuditEvent(t *testing.T) {
 	}
 	if len(auditStore.events) != 1 || auditStore.events[0].Action != "host.create" || auditStore.events[0].Outcome != "success" || strings.Contains(auditStore.events[0].Message, "password") {
 		t.Fatalf("host audit events = %#v", auditStore.events)
+	}
+}
+
+func TestTransferMutationsRecordSecretFreeAuditEvents(t *testing.T) {
+	store := auth.NewMemoryStore()
+	store.AddUser(auth.User{ID: "admin", Username: "admin", Role: "admin", Password: "password", Enabled: true})
+	auditStore := &webAuditStore{}
+	services := Services{
+		Auth:      auth.NewService(store, time.Hour),
+		Hosts:     hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "source", Enabled: true}, hosts.Host{ID: "destination", Enabled: true}), nil),
+		Transfers: transfer.New(nil),
+		Audit:     audit.NewService(auditStore),
+		StaticDir: filepath.Join("web", "static"),
+	}
+	session, _, err := services.Auth.Login(context.Background(), "admin", "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := httptest.NewRequest(http.MethodPost, "/api/v4/transfers", strings.NewReader(`{"sourceHostID":"source","destinationHostID":"destination","sourcePath":"/private/password.txt","destinationPath":"/tmp/result"}`))
+	create.Header.Set("Content-Type", "application/json")
+	create.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	server := NewServer(services)
+	server.ServeHTTP(response, create)
+	if response.Code != http.StatusOK || len(auditStore.events) != 1 || auditStore.events[0].Action != "transfer.create" {
+		t.Fatalf("transfer create=%d events=%#v", response.Code, auditStore.events)
+	}
+	if strings.Contains(auditStore.events[0].Target, "password") || strings.Contains(auditStore.events[0].Message, "password") {
+		t.Fatalf("transfer audit leaked a path: %#v", auditStore.events[0])
+	}
+	created, err := services.Transfers.List(context.Background(), "admin", "")
+	if err != nil || len(created) != 1 {
+		t.Fatalf("created transfers=%#v err=%v", created, err)
+	}
+	cancel := httptest.NewRequest(http.MethodPost, "/api/v4/transfers/"+created[0].ID+"/cancel", nil)
+	cancel.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response = httptest.NewRecorder()
+	server.ServeHTTP(response, cancel)
+	if response.Code != http.StatusOK || len(auditStore.events) != 2 || auditStore.events[1].Action != "transfer.cancel" {
+		t.Fatalf("transfer cancel=%d events=%#v", response.Code, auditStore.events)
 	}
 }

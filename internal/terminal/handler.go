@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
@@ -23,6 +24,7 @@ type Handler struct {
 	Service           *Service
 	Connections       *remoteConnectionCounter
 	HeartbeatInterval time.Duration
+	Audit             audit.Recorder
 }
 
 func (h *Handler) heartbeatInterval() time.Duration {
@@ -112,6 +114,8 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	defer ws.Close()
+	audit.RecordBestEffort(request.Context(), h.Audit, audit.Event{UserID: user.ID, Username: user.Username, Role: user.Role, Action: "terminal.direct.session.open", HostID: hostID, Target: "webshell", Outcome: "success", Message: "terminal session opened"})
+	defer audit.RecordBestEffort(request.Context(), h.Audit, audit.Event{UserID: user.ID, Username: user.Username, Role: user.Role, Action: "terminal.direct.session.close", HostID: hostID, Target: "webshell", Outcome: "success", Message: "terminal session closed"})
 	decrement := h.Connections.add(user.ID)
 	defer decrement()
 	ws.SetReadLimit(64 * 1024)

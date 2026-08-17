@@ -87,7 +87,17 @@ func main() {
 	if err := transferService.RecoverInterrupted(context.Background()); err != nil {
 		log.Fatalf("recover V4 transfers: %v", err)
 	}
+	auditService := audit.NewService(audit.NewSQLiteStore(migrations.Database()))
 	transferCoordinator := transfer.NewCoordinator(transferService, agentSessions, agentTunnel)
+	transferCoordinator.OnComplete = func(ctx context.Context, user hosts.User, task transfer.Task) {
+		outcome := "failed"
+		message := "transfer relay " + string(task.Status)
+		if task.Status == transfer.Success {
+			outcome = "success"
+			message = "transfer relay completed"
+		}
+		_ = auditService.Record(ctx, audit.Event{UserID: user.ID, Role: user.Role, Action: "transfer.relay.complete", HostID: task.SourceHostID, Target: task.ID, Outcome: outcome, Message: message})
+	}
 	agentTunnel.SetDisconnectHandler(transferCoordinator.InterruptAgent)
 	monitorService := monitoring.NewService(&monitoring.RoutingCollector{Hosts: hostResolver, Direct: monitorCollector, Agent: &monitoring.AgentCollector{Hosts: hostResolver, Agents: agents}}, monitoring.NewSQLiteHistoryRepository(migrations.Database()))
 	alertService := alerts.NewService(hostResolver, alerts.NewSQLiteRepository(migrations.Database()))
@@ -107,8 +117,7 @@ func main() {
 	monitorService.Alerts = alertService
 	alertService.Start(context.Background(), monitorService.Collector, time.Minute)
 	dashboardService := &dashboard.Service{Hosts: hostResolver, Agents: agents, Monitor: monitorService, Transfers: transferService, Desktop: remoteDesktop}
-	auditService := audit.NewService(audit.NewSQLiteStore(migrations.Database()))
-	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter()}
+	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter(), Audit: auditService}
 	certificate, privateKey, err := tlsFiles()
 	if err != nil {
 		log.Fatalf("configure V4 TLS: %v", err)

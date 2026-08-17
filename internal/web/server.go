@@ -140,7 +140,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v4/settings/panel", s.settingsAPI)
 	s.mux.HandleFunc("/api/v4/ai/", s.aiAPI)
 	if s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
-		s.mux.Handle("/ws/v4/agent", &agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, Agents: s.services.Agents})
+		s.mux.Handle("/ws/v4/agent", &agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, Agents: s.services.Agents, Audit: s.services.Audit})
 	}
 	if s.services.Terminal != nil {
 		s.mux.Handle("/ws/v4/terminal", s.services.Terminal)
@@ -626,6 +626,7 @@ func (s *Server) remoteDesktopAPI(writer http.ResponseWriter, request *http.Requ
 		writeAPIError(writer, http.StatusConflict, "remote desktop protocol unavailable")
 		return
 	}
+	s.recordAudit(request.Context(), user, "remote_desktop.connect", payload.HostID, string(selected), "success", "remote desktop session prepared")
 	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "protocol": selected, "capability": cap, "url": "/ws/v4/agent?hostId=" + url.QueryEscape(payload.HostID) + "&purpose=" + url.QueryEscape(string(selected))})
 }
 
@@ -675,9 +676,11 @@ func (s *Server) transferAPI(writer http.ResponseWriter, request *http.Request) 
 			}
 			updated, updateErr := s.services.Transfers.Update(id, transfer.Cancelled, task.Transferred, "")
 			if updateErr != nil {
+				s.recordAudit(request.Context(), user, "transfer.cancel", task.SourceHostID, id, "failed", "transfer cancellation failed")
 				writeAPIError(writer, http.StatusConflict, "transfer cannot be cancelled")
 				return
 			}
+			s.recordAudit(request.Context(), user, "transfer.cancel", updated.SourceHostID, updated.ID, "success", "transfer cancelled")
 			_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "task": updated})
 			return
 		}
@@ -693,9 +696,11 @@ func (s *Server) transferAPI(writer http.ResponseWriter, request *http.Request) 
 			updated, updateErr = s.services.Transfers.Start(id)
 		}
 		if updateErr != nil {
+			s.recordAudit(request.Context(), user, "transfer."+action, task.SourceHostID, id, "failed", "transfer could not be started")
 			writeAPIError(writer, http.StatusConflict, "transfer cannot be started")
 			return
 		}
+		s.recordAudit(request.Context(), user, "transfer."+action, updated.SourceHostID, updated.ID, "success", "transfer started")
 		go s.services.TransferCoordinator.Run(context.Background(), hosts.User{ID: user.ID, Role: user.Role}, id)
 		_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "task": updated})
 		return
@@ -750,9 +755,17 @@ func (s *Server) transferAPI(writer http.ResponseWriter, request *http.Request) 
 			updated, updateErr = s.services.Transfers.Fail(id)
 		}
 		if updateErr != nil {
+			s.recordAudit(request.Context(), user, "transfer.complete", task.SourceHostID, id, "failed", "transfer completion failed")
 			writeAPIError(writer, http.StatusConflict, updateErr.Error())
 			return
 		}
+		outcome := "success"
+		message := "transfer completed"
+		if updated.Status != transfer.Success {
+			outcome = "failed"
+			message = "transfer did not complete"
+		}
+		s.recordAudit(request.Context(), user, "transfer.complete", updated.SourceHostID, updated.ID, outcome, message)
 		_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "task": updated})
 		return
 	}
@@ -776,9 +789,11 @@ func (s *Server) transferAPI(writer http.ResponseWriter, request *http.Request) 
 		}
 		created, err := s.services.Transfers.Create(request.Context(), task)
 		if err != nil {
+			s.recordAudit(request.Context(), user, "transfer.create", task.SourceHostID, "", "failed", "transfer creation failed")
 			writeAPIError(writer, http.StatusForbidden, "host access denied")
 			return
 		}
+		s.recordAudit(request.Context(), user, "transfer.create", created.SourceHostID, created.ID, "success", "transfer created")
 		writer.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "task": created})
 		return

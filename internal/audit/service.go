@@ -30,6 +30,19 @@ type Store interface {
 	List(context.Context, Filter) ([]Event, error)
 }
 
+// Recorder is the narrow audit dependency used at transport boundaries.
+type Recorder interface {
+	Record(context.Context, Event) error
+}
+
+// RecordBestEffort keeps audit persistence from changing the outcome of a
+// successful user operation. The Event validation still lives in Service.
+func RecordBestEffort(ctx context.Context, recorder Recorder, event Event) {
+	if recorder != nil {
+		_ = recorder.Record(ctx, event)
+	}
+}
+
 type Service struct{ store Store }
 
 func NewService(store Store) *Service { return &Service{store: store} }
