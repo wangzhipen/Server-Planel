@@ -113,7 +113,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("configure V4 TLS: %v", err)
 	}
-	services := web.Services{Auth: authService, Credentials: credentialResolver, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, StaticDir: staticDir, LegacyRoot: legacyRoot, SecureCookies: certificate != "", Monitor: monitorService, Terminal: terminalHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService}
+	services := web.Services{Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, StaticDir: staticDir, LegacyRoot: legacyRoot, SecureCookies: certificate != "", Monitor: monitorService, Terminal: terminalHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	server := &http.Server{Addr: address, Handler: web.NewServer(services), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
 	if certificate != "" {

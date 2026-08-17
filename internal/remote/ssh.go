@@ -47,6 +47,17 @@ func NewSSHClient(options SSHClientOptions) *SSHClient {
 	return &SSHClient{options: options}
 }
 
+// Test performs a short-lived SSH handshake using credentials supplied for
+// this request. The material is never persisted or returned to callers.
+func (c *SSHClient) Test(ctx context.Context, address string, port int, username, password, privateKey string, hostKeyCallback ssh.HostKeyCallback) error {
+	connection := Connection{Address: strings.TrimSpace(address), Port: port, Username: strings.TrimSpace(username), password: password, privateKey: privateKey}
+	connected, err := c.Connect(ctx, connection, hostKeyCallback)
+	if err != nil {
+		return err
+	}
+	return connected.Close()
+}
+
 // NewFingerprintHostKeyCallback creates a strict callback from host[:port] to SHA256 fingerprint.
 // An empty allowlist rejects every key.
 func NewFingerprintHostKeyCallback(fingerprints map[string]string) ssh.HostKeyCallback {

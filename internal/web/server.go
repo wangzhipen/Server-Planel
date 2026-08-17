@@ -32,6 +32,8 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/dapenginfo/server-panel-v4/internal/transfer"
+	"github.com/google/uuid"
+	"golang.org/x/crypto/ssh"
 )
 
 const sessionCookie = "panel_v4_session"
@@ -39,6 +41,8 @@ const sessionCookie = "panel_v4_session"
 type Services struct {
 	Auth                *auth.Service
 	Credentials         *credentials.Resolver
+	SSH                 *remote.SSHClient
+	HostKey             ssh.HostKeyCallback
 	Hosts               *hosts.AccessResolver
 	HostManager         *hosts.Service
 	Dashboard           *dashboard.Service
@@ -109,6 +113,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/logout", s.logout)
 	s.mux.HandleFunc("/api/v4/hosts", s.hostAPI)
 	s.mux.HandleFunc("/api/v4/hosts/", s.hostAPI)
+	s.mux.HandleFunc("/api/v4/credentials", s.credentialAPI)
 	s.mux.HandleFunc("/api/v4/dashboard", s.dashboardAPI)
 	s.mux.HandleFunc("/api/v4/audit", s.auditAPI)
 	s.mux.HandleFunc("/api/v4/transfers", s.transferAPI)
@@ -215,8 +220,16 @@ func (s *Server) dashboardAPI(writer http.ResponseWriter, request *http.Request)
 // hostAPI keeps every host mutation on the Go control plane. It deliberately
 // accepts credential references only; secrets have their own encrypted service.
 func (s *Server) hostAPI(writer http.ResponseWriter, request *http.Request) {
+	if strings.HasSuffix(request.URL.Path, "/test-connection") {
+		s.testConnectionAPI(writer, request)
+		return
+	}
 	if strings.Contains(request.URL.Path, "/monitor/") || strings.HasSuffix(request.URL.Path, "/agent/registration-token") {
 		s.monitorAPIPhase21(writer, request)
+		return
+	}
+	if strings.HasSuffix(request.URL.Path, "/agent") {
+		s.agentStatusAPI(writer, request)
 		return
 	}
 	if strings.HasSuffix(request.URL.Path, "/operations") || strings.Contains(request.URL.Path, "/operations/") || strings.HasSuffix(request.URL.Path, "/services") || strings.HasSuffix(request.URL.Path, "/processes") || strings.HasSuffix(request.URL.Path, "/ports") {
@@ -271,6 +284,136 @@ func (s *Server) hostAPI(writer http.ResponseWriter, request *http.Request) {
 	default:
 		writer.WriteHeader(http.StatusMethodNotAllowed)
 	}
+}
+
+func (s *Server) testConnectionAPI(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost || s.services.SSH == nil || s.services.HostKey == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "direct connection test unavailable")
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	if user.Role != "admin" {
+		writeAPIError(writer, http.StatusForbidden, "admin access required")
+		return
+	}
+	var input struct {
+		Address    string `json:"address"`
+		Port       int    `json:"port"`
+		Username   string `json:"username"`
+		Password   string `json:"password"`
+		PrivateKey string `json:"privateKey"`
+	}
+	if !decodeAgentRequest(writer, request, &input) {
+		return
+	}
+	if strings.TrimSpace(input.Address) == "" || input.Port < 1 || input.Port > 65535 || strings.TrimSpace(input.Username) == "" || (input.Password == "" && input.PrivateKey == "") {
+		writeAPIError(writer, http.StatusBadRequest, "connection parameters are invalid")
+		return
+	}
+	if err := s.services.SSH.Test(request.Context(), input.Address, input.Port, input.Username, input.Password, input.PrivateKey, s.services.HostKey); err != nil {
+		writeAPIError(writer, http.StatusBadGateway, "direct connection failed")
+		return
+	}
+	s.recordAudit(request.Context(), user, "host.connection.test", "", input.Address, "success", "direct connection tested")
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true})
+}
+
+// credentialAPI is intentionally write-only from the browser's perspective:
+// secrets are encrypted by the server and only the public reference is
+// returned. Host records store the reference, never the credential material.
+func (s *Server) credentialAPI(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	if s.services.Credentials == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "credential service unavailable")
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	if user.Role != "admin" {
+		writeAPIError(writer, http.StatusForbidden, "admin access required")
+		return
+	}
+	var input struct {
+		ID         string `json:"id"`
+		Username   string `json:"username"`
+		Password   string `json:"password"`
+		PrivateKey string `json:"privateKey"`
+	}
+	if !decodeAgentRequest(writer, request, &input) {
+		return
+	}
+	input.ID = strings.TrimSpace(input.ID)
+	if input.ID == "" {
+		input.ID = "credential-" + uuid.NewString()
+	}
+	public, err := s.services.Credentials.Store(input.ID, strings.TrimSpace(input.Username), input.Password, input.PrivateKey)
+	if err != nil {
+		writeAPIError(writer, http.StatusBadRequest, "credential metadata is invalid")
+		return
+	}
+	s.recordAudit(request.Context(), user, "credential.create", "", public.ID, "success", "credential reference stored")
+	writeHostJSON(writer, http.StatusCreated, map[string]any{"success": true, "credential": public})
+}
+
+func (s *Server) agentStatusAPI(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet || s.services.Agents == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "agent service unavailable")
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	path := strings.Trim(strings.TrimPrefix(request.URL.Path, "/api/v4/hosts/"), "/")
+	if !strings.HasSuffix(path, "/agent") {
+		writeAPIError(writer, http.StatusBadRequest, "invalid agent path")
+		return
+	}
+	hostID := strings.TrimSuffix(path, "/agent")
+	if hostID == "" || strings.Contains(hostID, "/") {
+		writeAPIError(writer, http.StatusBadRequest, "invalid host")
+		return
+	}
+	if _, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, hostID); err != nil {
+		writeAPIError(writer, http.StatusForbidden, "host access denied")
+		return
+	}
+	record, err := s.services.Agents.ByHost(request.Context(), hostID)
+	if err != nil {
+		writeAPIError(writer, http.StatusNotFound, "agent not registered")
+		return
+	}
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "agent": map[string]any{
+		"agentId": record.AgentID, "hostId": record.HostID, "version": record.Version,
+		"status": record.Status, "lastHeartbeat": record.LastHeartbeat,
+		"identity": record.Identity, "latestSample": record.LatestSample,
+	}})
 }
 
 func (s *Server) operationAPI(writer http.ResponseWriter, request *http.Request) {

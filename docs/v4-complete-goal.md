@@ -14,7 +14,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | --- | --- | --- | --- | --- |
 | Auth, session, admin/member HostAccess | completed | `internal/auth`, `internal/hosts`, Web tests | Phase 3 admin/member checks | Add parity coverage for every new route |
 | Production UI shell and Hash-compatible navigation | completed | `internal/web/shell_test.go` | Browser smoke at local HTTP instance | Keep source-control parity coverage |
-| Server Connect / Direct / Agent | in progress | Host/Agent tests, Host API auth tests | Windows/Linux Agent records available | Connect form action wiring and credential-reference UX |
+| Server Connect / Direct / Agent | completed (Go/UI wiring) | Host/Agent/Web connect tests | Windows/Linux Agent records available | Repeat live Direct SSH smoke with configured host-key policy |
 | Dashboard aggregate | completed | `internal/dashboard`, Web API/page tests | not executed on live Windows/Linux estate | Browser refresh/streaming polish and real acceptance |
 | Monitoring current/history | completed | monitoring and Web tests | Linux/Windows Agent acceptance previously run | Wire all source chart/range controls |
 | Terminal / PowerShell | completed | terminal/agent tunnel tests | Linux shell and Windows PowerShell previously run | Source terminal controls parity |
@@ -26,7 +26,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Alerts | completed in Go; live notifications pending | `internal/alerts`, `/api/v4/alerts/*`, Web/API tests | not executed on live estate this milestone | Add live threshold/offline and notification delivery acceptance |
 | Audit | in progress | `internal/audit`, `/api/v4/audit`, Web isolation tests | not executed on live Windows/Linux estate | Add export/pagination UI wiring and audit events for remaining services |
 | AI | in progress (Go core) | `internal/ai`, `/api/v4/ai/*`, Web/API tests | provider/browser/LLM not executed in this milestone | alerts/logs/command context and live provider acceptance |
-| Agent management | in progress | enrollment/heartbeat/tunnel tests | Linux/Windows Agent previously online | Source controls and status/capability route |
+| Agent management | completed (Go/UI wiring) | enrollment/heartbeat/tunnel/status tests | Linux/Windows Agent previously online | Repeat live recovery smoke |
 | Settings | completed (panel scope) | `internal/settings`, `/api/v4/settings/panel`, Web/API tests | not executed through Go UI | Credentials, AI, and security tabs remain separate migrations |
 | Restart/recovery | in progress | Agent/session tests | Panel/Agent restart previously run | Re-run after final Go modules |
 | Legacy runtime removal | in progress | static boundary tests | Go-only panel startup smoke | Remove formal dependency on Node business server |
@@ -38,10 +38,10 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Auth | Login/logout/session | `AuthService`, `/login`, `/logout` | n/a | n/a | n/a | yes | yes | complete |
 | Dashboard | Host/Agent/metric/transfer aggregate | `DashboardService`, `/api/v4/dashboard` | yes | yes | yes | yes | partial | complete |
 | Connect | Host selector | `HostAccessResolver`, session selected Host | yes | yes | yes | yes | yes | complete |
-| Connect | Direct/Agent tabs | production shell runtime + Go Host model | yes | yes | yes | partial | yes | in progress |
-| Connect | Test/save/unlock credentials | Host/Credential services | planned | planned | planned | no | no | pending |
+| Connect | Direct/Agent tabs | `production-connect-runtime.js` + Go Host model | yes | yes | yes | yes | pending live smoke | complete (code) |
+| Connect | Test/save/unlock credentials | `/api/v4/credentials`, Host CRUD, monitor/Agent status | yes | yes | yes | yes | pending live smoke | complete (code) |
 | Connect | Enrollment token/install command | Agent enrollment API | no | yes | yes | yes | yes | complete |
-| Connect | Agent identity/heartbeat/capability | Agent repository and APIs | no | yes | yes | yes | yes | in progress |
+| Connect | Agent identity/heartbeat/capability | Agent repository and `/api/v4/hosts/:id/agent` | no | yes | yes | yes | pending live smoke | complete (code) |
 | Upload | target mode, directory, picker, clear | TransferService/FileService | yes | yes | yes | partial | partial | in progress |
 | Upload | progress/cancel/resume/checksum | TransferService | yes | yes | yes | yes | yes | complete |
 | Terminal | connect/stop/clear/copy/resize/fullscreen | TerminalService, `/ws/v4/terminal`, Agent tunnel | yes | yes | yes | yes | yes | complete |
@@ -68,9 +68,8 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 
 ## In Progress
 
-- Wiring source Connect and Upload actions to their remaining Go APIs. The
-  Go HostService and admin-only `/api/v4/hosts` CRUD boundary is now present;
-  the source form still needs a thin runtime for those actions.
+- Upload target-mode action still needs the final browser-to-host download and
+  panel-target behavior; cross-host transfer remains Go-owned.
 - Building this matrix from actual source controls rather than assumptions.
 - Replacing remaining pending pages with Go handlers/services.
 - Real Linux package-manager and Windows `winget` deployment acceptance remains
@@ -101,10 +100,9 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 
 ## Latest Commit
 
-`afca0ca feat(v4): add server settings service`
+`2a98090 feat(v4): migrate ai workbench core to go`
 
 ## Remaining
 
-Host Operations, Audit, AI context expansion, full source-panel
-parity, Connect/Upload action wiring, final real Windows/Linux regression,
-cross-host recovery, and final production-readiness audit.
+Host Operations, Audit, AI context expansion, Upload target-mode parity, final
+real Windows/Linux regression, cross-host recovery, and final production-readiness audit.
