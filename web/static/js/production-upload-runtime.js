@@ -5,11 +5,12 @@
   const list = document.querySelector('#uploadList');
   const upload = document.querySelector('#btnUpload');
   const clear = document.querySelector('#btnClearFiles');
+  const uploadRoot = document.querySelector('[data-v4-upload]');
   if (!picker || !list || !upload || !clear) return;
   let files = [];
   let socket;
   let pending;
-  let mode = 'server';
+  let mode = 'remote';
   const chunkBytes = 32 * 1024;
   const requestTimeout = 30_000;
   const selectedHost = () => document.querySelector('#globalHostSelector')?.value || '';
@@ -25,13 +26,17 @@
     document.querySelectorAll('[data-mode]').forEach(item => item.classList.toggle('active', item === button));
     setHint(mode === 'remote' ? '当前主机：上传通过 Go Agent Tunnel 发送。' : '该上传目标尚未配置；请选择当前主机。');
   }));
+  document.querySelectorAll('[data-mode]').forEach(item => item.classList.toggle('active', item.dataset.mode === mode));
+  setHint('当前主机：上传通过 Go 文件通道发送。');
   document.querySelector('#dropZone')?.addEventListener('click', event => { if (event.target !== picker) picker.click(); });
   document.querySelector('#dropZone')?.addEventListener('dragover', event => { event.preventDefault(); });
   document.querySelector('#dropZone')?.addEventListener('drop', event => { event.preventDefault(); files = [...(event.dataTransfer?.files || [])]; render(); });
   const connect = () => new Promise((resolve, reject) => {
     const hostID = selectedHost();
     if (!hostID) return reject(new Error('请先选择当前服务器'));
-    const endpoint = new URL(`/ws/v4/agent?hostId=${encodeURIComponent(hostID)}&purpose=file`, location.origin);
+    const transport = uploadRoot?.dataset.uploadUrl;
+    if (!transport) return reject(new Error('当前主机未配置 Go 文件传输'));
+    const endpoint = new URL(transport, location.origin);
     endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     socket = new WebSocket(endpoint);
     socket.onopen = () => resolve();

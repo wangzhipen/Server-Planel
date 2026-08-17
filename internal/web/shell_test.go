@@ -474,6 +474,22 @@ func TestDirectFilesPageOnlyExposesConfiguredSFTPTransport(t *testing.T) {
 	}
 }
 
+func TestTransferPageExposesGoOwnedUploadTransportForSelectedHost(t *testing.T) {
+	services := NewTestServices()
+	services.DirectFiles = testDirectFiles{Handler: http.NotFoundHandler()}
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/transfers?host=host-1", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	NewServer(services).ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `data-upload-url="/ws/v4/files?hostId=host-1"`) {
+		t.Fatalf("direct transfer upload transport = %d %s", response.Code, response.Body.String())
+	}
+}
+
 func TestTransferAndRemoteDesktopPagesLoadExistingRuntimes(t *testing.T) {
 	services := NewTestServices()
 	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
@@ -514,6 +530,13 @@ func TestUploadRuntimesUseAcknowledgedWebSocketChunks(t *testing.T) {
 		if !strings.Contains(source, "32 * 1024") || !strings.Contains(source, "upload.finalize") || !strings.Contains(source, "上传分块未确认") {
 			t.Fatalf("%s must send bounded acknowledged chunks", name)
 		}
+	}
+	uploadSource, err := os.ReadFile(filepath.Join("..", "..", "web", "static", "js", "production-upload-runtime.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(uploadSource), "let mode = 'remote'") || !strings.Contains(string(uploadSource), "uploadRoot?.dataset.uploadUrl") {
+		t.Fatal("production upload must default to the Go-owned selected-host transport")
 	}
 }
 
