@@ -14,7 +14,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | --- | --- | --- | --- | --- |
 | Auth, session, admin/member HostAccess | completed | `internal/auth`, `internal/hosts`, Web tests | Phase 3 admin/member checks | Add parity coverage for every new route |
 | Production UI shell and Hash-compatible navigation | completed | `internal/web/shell_test.go` | Browser smoke at local HTTP instance | Keep source-control parity coverage |
-| Server Connect / Direct / Agent | in progress | Host/Agent tests | Windows/Linux Agent records available | Go Host CRUD and action wiring |
+| Server Connect / Direct / Agent | in progress | Host/Agent tests, Host API auth tests | Windows/Linux Agent records available | Connect form action wiring and credential-reference UX |
 | Dashboard aggregate | pending | none | not executed | DashboardService and real aggregate API |
 | Monitoring current/history | completed | monitoring and Web tests | Linux/Windows Agent acceptance previously run | Wire all source chart/range controls |
 | Terminal / PowerShell | completed | terminal/agent tunnel tests | Linux shell and Windows PowerShell previously run | Source terminal controls parity |
@@ -67,7 +67,9 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 
 ## In Progress
 
-- Wiring source Connect and Upload actions to their remaining Go APIs.
+- Wiring source Connect and Upload actions to their remaining Go APIs. The
+  Go HostService and admin-only `/api/v4/hosts` CRUD boundary is now present;
+  the source form still needs a thin runtime for those actions.
 - Building this matrix from actual source controls rather than assumptions.
 - Replacing remaining pending pages with Go handlers/services.
 
@@ -83,6 +85,9 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 
 - Automated: `go test ./...`, `go vet ./...`, `go build ./...`,
   `CGO_ENABLED=1 go test -race ./...`, JS `node --check`, `git diff --check`.
+- Host management coverage verifies Direct credential-reference validation,
+  Agent defaults, admin-only mutation, member denial, and absence of secret
+  fields in API responses.
 - Browser: local Go panel login, production shell, nine navigation entries,
   Host workspace, theme, AI floating panel, and responsive widths.
 - Real-machine claims are carried forward only where the earlier Phase 3
@@ -95,5 +100,5 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 ## Remaining
 
 Software, Host Operations, Alerts, Audit, AI, Settings, full source-panel
-parity, complete Host CRUD, final real Windows/Linux regression, cross-host
-recovery, and final production-readiness audit.
+parity, Connect/Upload action wiring, final real Windows/Linux regression,
+cross-host recovery, and final production-readiness audit.

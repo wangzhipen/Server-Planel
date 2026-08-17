@@ -18,13 +18,17 @@ and AI launcher without an iframe or a second V4 dashboard.
 | 登录 | `/login` | AuthService and Session |
 | 服务器 | `/servers` | HostAccessResolver, HostService, AgentService |
 | 终端 | `/terminal` | TerminalService and Agent Tunnel |
-| 监控 | `/monitoring` | MonitoringService |
+| 仪表盘 / 主机概览 | `/dashboard`, `/hosts/{id}/overview` | Go-selected Host workspace |
+| 监控 | `/monitor`, `/hosts/{id}/monitoring` | MonitoringService |
 | 文件 | `/files` | FileService and SFTP/Agent Tunnel |
 | 上传 | `/transfers` | TransferService and bounded relay |
 | 软件 | `/software` | pending Go SoftwareService migration |
-| 主机操作 | `/operations` | pending Go OperationService migration |
+| 主机操作 | `/host-operations`, `/services`, `/processes`, `/ports` | pending Go OperationService migration |
 | 审计日志 | `/audit` | pending Go AuditService migration |
 | 设置 | `/settings` | pending Go SettingsService migration |
+| 告警 | `/alerts` | pending Go AlertService migration, integrated under 监控 |
+| Agent | `/agents` | Agent enrollment/status APIs, integrated under 服务器 |
+| AI | `/ai` and floating launcher | pending Go AIService migration |
 | 远程桌面 | `/hosts/{id}/remote-desktop` | RemoteDesktopService, noVNC, RDP/VNC Tunnel |
 
 ## Migration Status
@@ -34,12 +38,17 @@ and AI launcher without an iframe or a second V4 dashboard.
   used as Go business state.
 - `/servers` now renders the complete production Connect contract, including
   Direct/Agent tabs, source form IDs, agent status/metrics, enrollment token
-  controls, credential fields, host list, and remote desktop links.
+  controls, credential fields, host list, and remote desktop links. The
+  Go-owned `GET/POST /api/v4/hosts` and `GET/PATCH/DELETE /api/v4/hosts/{id}`
+  APIs are admin-only for mutations, require a credential reference for Direct
+  hosts, and never accept or return credential secrets.
 - `/transfers` now renders the production Upload panel and retains the existing
   Go TransferService transfer-center form for host-to-host jobs.
 - Thin browser runtimes are limited to shell icons, theme/navigation behavior,
   upload file selection/progress presentation, terminal/noVNC rendering, and
   WebSocket interaction. Business authorization and task state remain in Go.
+  The remote-desktop runtime holds a VNC password only for its active session
+  and clears it on disconnect or page unload.
 
 ## Verification
 
@@ -57,7 +66,8 @@ and AI launcher without an iframe or a second V4 dashboard.
 
 ## Remaining Backend Work
 
-Software, Host Operations, Alerts, Audit, AI, Settings, and complete source
-form CRUD still require Go services and route coverage. Existing Phase 3 Agent,
-Monitoring, Terminal, Files, Transfer, and Remote Desktop backends are kept
-unchanged and are integrated through the production shell.
+Software, Host Operations, Alerts, Audit, AI, Settings, browser-to-host upload
+action wiring, and complete source form CRUD still require Go services and
+route coverage. Existing Phase 3 Agent, Monitoring, Terminal, Files, Transfer,
+and Remote Desktop backends are kept unchanged and are integrated through the
+production shell.

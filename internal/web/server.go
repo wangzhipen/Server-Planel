@@ -32,6 +32,7 @@ type Services struct {
 	Auth                *auth.Service
 	Credentials         *credentials.Resolver
 	Hosts               *hosts.AccessResolver
+	HostManager         *hosts.Service
 	StaticDir           string
 	LegacyRoot          string
 	SecureCookies       bool
@@ -86,7 +87,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/health", s.health)
 	s.mux.HandleFunc("/login", s.login)
 	s.mux.HandleFunc("/logout", s.logout)
-	s.mux.HandleFunc("/api/v4/hosts/", s.monitorAPIPhase21)
+	s.mux.HandleFunc("/api/v4/hosts", s.hostAPI)
+	s.mux.HandleFunc("/api/v4/hosts/", s.hostAPI)
 	s.mux.HandleFunc("/api/v4/transfers", s.transferAPI)
 	s.mux.HandleFunc("/api/v4/transfers/", s.transferAPI)
 	s.mux.HandleFunc("/api/v4/remote-desktop/", s.remoteDesktopAPI)
@@ -111,6 +113,140 @@ func (s *Server) routes() {
 		s.mux.HandleFunc(path, s.pagePhase21)
 	}
 	s.mux.HandleFunc("/hosts/", s.hostWorkspace)
+}
+
+// hostAPI keeps every host mutation on the Go control plane. It deliberately
+// accepts credential references only; secrets have their own encrypted service.
+func (s *Server) hostAPI(writer http.ResponseWriter, request *http.Request) {
+	if strings.Contains(request.URL.Path, "/monitor/") || strings.HasSuffix(request.URL.Path, "/agent/registration-token") {
+		s.monitorAPIPhase21(writer, request)
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	path := strings.Trim(strings.TrimPrefix(request.URL.Path, "/api/v4/hosts"), "/")
+	if path == "" {
+		switch request.Method {
+		case http.MethodGet:
+			items, listErr := s.services.Hosts.AccessibleHosts(hosts.User{ID: user.ID, Role: user.Role})
+			if listErr != nil {
+				writeAPIError(writer, http.StatusInternalServerError, "host list unavailable")
+				return
+			}
+			writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "hosts": items})
+			return
+		case http.MethodPost:
+			s.createHost(writer, request, user)
+			return
+		default:
+			writer.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+	}
+	if strings.Contains(path, "/") {
+		writeAPIError(writer, http.StatusBadRequest, "invalid host")
+		return
+	}
+	switch request.Method {
+	case http.MethodGet:
+		host, authorizationErr := s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, path)
+		if authorizationErr != nil {
+			writeAPIError(writer, http.StatusForbidden, "host access denied")
+			return
+		}
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "host": host})
+	case http.MethodPatch:
+		s.updateHost(writer, request, user, path)
+	case http.MethodDelete:
+		s.deleteHost(writer, request, user, path)
+	default:
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+	}
+}
+
+func (s *Server) createHost(writer http.ResponseWriter, request *http.Request, user auth.User) {
+	if user.Role != "admin" {
+		writeAPIError(writer, http.StatusForbidden, "admin access required")
+		return
+	}
+	if s.services.HostManager == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "host management unavailable")
+		return
+	}
+	var host hosts.Host
+	if !decodeAgentRequest(writer, request, &host) {
+		return
+	}
+	created, err := s.services.HostManager.Create(request.Context(), host)
+	if err != nil {
+		writeHostServiceError(writer, err)
+		return
+	}
+	writeHostJSON(writer, http.StatusCreated, map[string]any{"success": true, "host": created})
+}
+
+func (s *Server) updateHost(writer http.ResponseWriter, request *http.Request, user auth.User, id string) {
+	if user.Role != "admin" {
+		writeAPIError(writer, http.StatusForbidden, "admin access required")
+		return
+	}
+	if s.services.HostManager == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "host management unavailable")
+		return
+	}
+	var host hosts.Host
+	if !decodeAgentRequest(writer, request, &host) {
+		return
+	}
+	updated, err := s.services.HostManager.Update(request.Context(), id, host)
+	if err != nil {
+		writeHostServiceError(writer, err)
+		return
+	}
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "host": updated})
+}
+
+func (s *Server) deleteHost(writer http.ResponseWriter, request *http.Request, user auth.User, id string) {
+	if user.Role != "admin" {
+		writeAPIError(writer, http.StatusForbidden, "admin access required")
+		return
+	}
+	if s.services.HostManager == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "host management unavailable")
+		return
+	}
+	if err := s.services.HostManager.Delete(request.Context(), id); err != nil {
+		writeHostServiceError(writer, err)
+		return
+	}
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true})
+}
+
+func writeHostServiceError(writer http.ResponseWriter, err error) {
+	if errors.Is(err, hosts.ErrInvalidHost) {
+		writeAPIError(writer, http.StatusBadRequest, "invalid host metadata")
+		return
+	}
+	if errors.Is(err, hosts.ErrDenied) {
+		writeAPIError(writer, http.StatusNotFound, "host not found")
+		return
+	}
+	writeAPIError(writer, http.StatusConflict, "host could not be saved")
+}
+
+func writeHostJSON(writer http.ResponseWriter, status int, body any) {
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	writer.Header().Set("Cache-Control", "no-store")
+	writer.WriteHeader(status)
+	_ = json.NewEncoder(writer).Encode(body)
 }
 
 func (s *Server) remoteDesktopAPI(writer http.ResponseWriter, request *http.Request) {

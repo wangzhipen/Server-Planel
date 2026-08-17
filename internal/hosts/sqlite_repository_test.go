@@ -13,8 +13,8 @@ func TestSQLiteRepositoryAllowsAgentHostWithoutCredential(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer database.Close()
-	if _, err = database.Exec(`CREATE TABLE hosts (id TEXT PRIMARY KEY, name TEXT, address TEXT, ssh_port INTEGER, connection_mode TEXT, credential_id TEXT, enabled INTEGER);
-		INSERT INTO hosts VALUES ('agent-1', 'Agent', '192.0.2.20', 22, 'agent', NULL, 1);`); err != nil {
+	if _, err = database.Exec(`CREATE TABLE hosts (id TEXT PRIMARY KEY, name TEXT, address TEXT, ssh_port INTEGER, rdp_port INTEGER, os TEXT, environment TEXT, monitor_type TEXT, connection_mode TEXT, credential_id TEXT, enabled INTEGER, created_at TEXT, updated_at TEXT);
+		INSERT INTO hosts VALUES ('agent-1', 'Agent', '192.0.2.20', 22, 3389, 'linux', 'vmware', 'auto', 'agent', NULL, 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');`); err != nil {
 		t.Fatal(err)
 	}
 	host, err := NewSQLiteRepository(database).Get("agent-1")

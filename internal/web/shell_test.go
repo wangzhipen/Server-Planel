@@ -237,6 +237,54 @@ func TestMonitoringAPIAppliesMemberHostAccess(t *testing.T) {
 	}
 }
 
+func TestHostAPIRestrictsMutationsToAdminsAndNeverReturnsSecrets(t *testing.T) {
+	store := auth.NewMemoryStore()
+	store.AddUser(auth.User{ID: "admin", Username: "admin", Role: "admin", Password: "password", Enabled: true})
+	store.AddUser(auth.User{ID: "member", Username: "member", Role: "member", Password: "password", Enabled: true})
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "windows", Name: "Windows", Address: "192.0.2.20", ConnectionMode: "agent", Enabled: true})
+	services := Services{Auth: auth.NewService(store, time.Hour), Hosts: hosts.NewAccessResolver(repository, map[string][]string{"member": {"windows"}}), HostManager: hosts.NewService(repository), StaticDir: filepath.Join("web", "static")}
+	server := NewServer(services)
+	adminSession, _, err := services.Auth.Login(context.Background(), "admin", "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := `{"ID":"linux-direct","Name":"Linux","Address":"192.0.2.10","ConnectionMode":"direct","CredentialID":"credential-ref","SSHPort":22,"RDPPort":3389,"OS":"linux","Environment":"vmware","MonitorType":"auto","Password":"must-not-be-accepted"}`
+	request := httptest.NewRequest(http.MethodPost, "/api/v4/hosts", strings.NewReader(payload))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: adminSession.Token})
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusCreated || strings.Contains(response.Body.String(), "must-not-be-accepted") || strings.Contains(response.Body.String(), "Password") {
+		t.Fatalf("create host response=%d %s", response.Code, response.Body.String())
+	}
+	get := httptest.NewRequest(http.MethodGet, "/api/v4/hosts/linux-direct", nil)
+	get.AddCookie(&http.Cookie{Name: sessionCookie, Value: adminSession.Token})
+	getResponse := httptest.NewRecorder()
+	server.ServeHTTP(getResponse, get)
+	if getResponse.Code != http.StatusOK || !strings.Contains(getResponse.Body.String(), "credential-ref") || strings.Contains(getResponse.Body.String(), "Password") {
+		t.Fatalf("get host response=%d %s", getResponse.Code, getResponse.Body.String())
+	}
+	memberSession, _, err := services.Auth.Login(context.Background(), "member", "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	memberCreate := httptest.NewRequest(http.MethodPost, "/api/v4/hosts", strings.NewReader(payload))
+	memberCreate.Header.Set("Content-Type", "application/json")
+	memberCreate.AddCookie(&http.Cookie{Name: sessionCookie, Value: memberSession.Token})
+	memberResponse := httptest.NewRecorder()
+	server.ServeHTTP(memberResponse, memberCreate)
+	if memberResponse.Code != http.StatusForbidden {
+		t.Fatalf("member create response=%d", memberResponse.Code)
+	}
+	memberGet := httptest.NewRequest(http.MethodGet, "/api/v4/hosts/linux-direct", nil)
+	memberGet.AddCookie(&http.Cookie{Name: sessionCookie, Value: memberSession.Token})
+	memberGetResponse := httptest.NewRecorder()
+	server.ServeHTTP(memberGetResponse, memberGet)
+	if memberGetResponse.Code != http.StatusForbidden {
+		t.Fatalf("member host response=%d", memberGetResponse.Code)
+	}
+}
+
 func TestSelectedHostPrefersAuthorizedURLAndClearsStaleSession(t *testing.T) {
 	services := NewTestServices()
 	server := NewServer(services)
@@ -474,5 +522,6 @@ func TestAgentRegistrationAndAuthenticatedMetricsEndpoint(t *testing.T) {
 func NewTestServices() Services {
 	store := auth.NewMemoryStore()
 	store.AddUser(auth.User{ID: "admin-1", Username: "admin", Role: "admin", Password: "correct-password", Enabled: true})
-	return Services{Auth: auth.NewService(store, time.Hour), Hosts: hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "host-1", Name: "演示主机", Address: "192.168.64.125", Enabled: true}), nil), StaticDir: filepath.Join("web", "static")}
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "host-1", Name: "演示主机", Address: "192.168.64.125", Enabled: true})
+	return Services{Auth: auth.NewService(store, time.Hour), Hosts: hosts.NewAccessResolver(repository, nil), HostManager: hosts.NewService(repository), StaticDir: filepath.Join("web", "static")}
 }

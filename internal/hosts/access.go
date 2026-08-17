@@ -2,17 +2,21 @@
 package hosts
 
 import (
+	"context"
 	"database/sql"
 	"errors"
+	"time"
 )
 
 var ErrDenied = errors.New("host access denied")
 
 type Host struct {
 	ID, Name, Address, ConnectionMode string
-	SSHPort                           int
+	OS, Environment, MonitorType      string
+	SSHPort, RDPPort                  int
 	CredentialID                      string
 	Enabled                           bool
+	CreatedAt, UpdatedAt              time.Time
 }
 type User struct{ ID, Role string }
 type Repository interface {
@@ -109,12 +113,33 @@ func (r *memoryRepository) Get(id string) (Host, error) {
 	}
 	return host, nil
 }
+func (r *memoryRepository) Create(_ context.Context, host Host) error {
+	if _, exists := r.hosts[host.ID]; exists {
+		return errors.New("host already exists")
+	}
+	r.hosts[host.ID] = host
+	return nil
+}
+func (r *memoryRepository) Update(_ context.Context, host Host) error {
+	if _, exists := r.hosts[host.ID]; !exists {
+		return ErrDenied
+	}
+	r.hosts[host.ID] = host
+	return nil
+}
+func (r *memoryRepository) Delete(_ context.Context, id string) error {
+	if _, exists := r.hosts[id]; !exists {
+		return ErrDenied
+	}
+	delete(r.hosts, id)
+	return nil
+}
 
 type sqliteRepository struct{ database *sql.DB }
 
 func NewSQLiteRepository(database *sql.DB) Repository { return &sqliteRepository{database: database} }
 func (r *sqliteRepository) List() ([]Host, error) {
-	rows, err := r.database.Query("SELECT id,name,address,ssh_port,connection_mode,credential_id,enabled FROM hosts ORDER BY name COLLATE NOCASE,id")
+	rows, err := r.database.Query("SELECT id,name,address,ssh_port,rdp_port,os,environment,monitor_type,connection_mode,credential_id,enabled,created_at,updated_at FROM hosts ORDER BY name COLLATE NOCASE,id")
 	if err != nil {
 		return nil, err
 	}
@@ -124,9 +149,12 @@ func (r *sqliteRepository) List() ([]Host, error) {
 		var host Host
 		var credentialID sql.NullString
 		var enabled int
-		if err = rows.Scan(&host.ID, &host.Name, &host.Address, &host.SSHPort, &host.ConnectionMode, &credentialID, &enabled); err != nil {
+		var createdAt, updatedAt string
+		if err = rows.Scan(&host.ID, &host.Name, &host.Address, &host.SSHPort, &host.RDPPort, &host.OS, &host.Environment, &host.MonitorType, &host.ConnectionMode, &credentialID, &enabled, &createdAt, &updatedAt); err != nil {
 			return nil, err
 		}
+		host.CreatedAt, _ = time.Parse(time.RFC3339Nano, createdAt)
+		host.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updatedAt)
 		host.CredentialID = credentialID.String
 		host.Enabled = enabled != 0
 		output = append(output, host)
@@ -137,14 +165,61 @@ func (r *sqliteRepository) Get(id string) (Host, error) {
 	var host Host
 	var credentialID sql.NullString
 	var enabled int
-	err := r.database.QueryRow("SELECT id,name,address,ssh_port,connection_mode,credential_id,enabled FROM hosts WHERE id=?", id).Scan(&host.ID, &host.Name, &host.Address, &host.SSHPort, &host.ConnectionMode, &credentialID, &enabled)
+	var createdAt, updatedAt string
+	err := r.database.QueryRow("SELECT id,name,address,ssh_port,rdp_port,os,environment,monitor_type,connection_mode,credential_id,enabled,created_at,updated_at FROM hosts WHERE id=?", id).Scan(&host.ID, &host.Name, &host.Address, &host.SSHPort, &host.RDPPort, &host.OS, &host.Environment, &host.MonitorType, &host.ConnectionMode, &credentialID, &enabled, &createdAt, &updatedAt)
 	if err != nil {
 		return Host{}, err
 	}
 	host.CredentialID = credentialID.String
 	host.Enabled = enabled != 0
+	host.CreatedAt, _ = time.Parse(time.RFC3339Nano, createdAt)
+	host.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updatedAt)
 	return host, nil
 }
+func (r *sqliteRepository) Create(ctx context.Context, host Host) error {
+	_, err := r.database.ExecContext(ctx, `INSERT INTO hosts (id,name,address,ssh_port,rdp_port,os,environment,monitor_type,connection_mode,credential_id,enabled,created_at,updated_at)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, host.ID, host.Name, host.Address, host.SSHPort, host.RDPPort, host.OS, host.Environment, host.MonitorType, host.ConnectionMode, nullIfEmpty(host.CredentialID), boolValue(host.Enabled), host.CreatedAt.Format(time.RFC3339Nano), host.UpdatedAt.Format(time.RFC3339Nano))
+	return err
+}
+func (r *sqliteRepository) Update(ctx context.Context, host Host) error {
+	result, err := r.database.ExecContext(ctx, `UPDATE hosts SET name=?,address=?,ssh_port=?,rdp_port=?,os=?,environment=?,monitor_type=?,connection_mode=?,credential_id=?,enabled=?,updated_at=? WHERE id=?`, host.Name, host.Address, host.SSHPort, host.RDPPort, host.OS, host.Environment, host.MonitorType, host.ConnectionMode, nullIfEmpty(host.CredentialID), boolValue(host.Enabled), host.UpdatedAt.Format(time.RFC3339Nano), host.ID)
+	if err != nil {
+		return err
+	}
+	if changed, _ := result.RowsAffected(); changed != 1 {
+		return ErrDenied
+	}
+	return nil
+}
+func (r *sqliteRepository) Delete(ctx context.Context, id string) error {
+	result, err := r.database.ExecContext(ctx, "DELETE FROM hosts WHERE id=?", id)
+	if err != nil {
+		return err
+	}
+	if changed, _ := result.RowsAffected(); changed != 1 {
+		return ErrDenied
+	}
+	return nil
+}
+func nullIfEmpty(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
+}
+func boolValue(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
+}
+
+// NewSQLiteService builds the host write service over the same durable store
+// used by the access resolver.
+func NewSQLiteService(database *sql.DB) *Service {
+	return NewService(&sqliteRepository{database: database})
+}
+
 func NewSQLiteAccessResolver(database *sql.DB) *AccessResolver {
 	return &AccessResolver{repository: NewSQLiteRepository(database), access: func(userID, hostID string) (bool, error) {
 		var value int
