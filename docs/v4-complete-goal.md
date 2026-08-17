@@ -114,7 +114,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 
 ## Latest Product-Code Commit
 
-`929e1b0 fix(v4): harden browser agent uploads`
+`eeb149a feat(v4): audit terminal transfer and desktop activity`
 
 ## Remaining
 
