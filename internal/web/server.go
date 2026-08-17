@@ -28,6 +28,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/dapenginfo/server-panel-v4/internal/transfer"
 )
@@ -55,6 +56,7 @@ type Services struct {
 	RemoteDesktop       *remote.RemoteDesktopService
 	Software            *software.Service
 	Alerts              *alerts.Service
+	Settings            *settings.Service
 }
 
 type monitoringCollector interface {
@@ -76,10 +78,11 @@ type Server struct {
 	operationsShell *template.Template
 	softwareShell   *template.Template
 	alertsShell     *template.Template
+	settingsShell   *template.Template
 }
 
 func NewServer(services Services) *Server {
-	server := &Server{services: services, mux: http.NewServeMux(), shell: template.Must(template.New("shell").Parse(shellTemplatePhase21)), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(productionLayout)), pendingPage: template.Must(template.New("legacy-pending").Parse(legacyPendingContent)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(productionDashboardContent)), operationsShell: template.Must(template.New("production-operations").Parse(productionOperationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent)), alertsShell: template.Must(template.New("production-alerts").Parse(productionAlertsContent))}
+	server := &Server{services: services, mux: http.NewServeMux(), shell: template.Must(template.New("shell").Parse(shellTemplatePhase21)), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(productionLayout)), pendingPage: template.Must(template.New("legacy-pending").Parse(legacyPendingContent)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(productionDashboardContent)), operationsShell: template.Must(template.New("production-operations").Parse(productionOperationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent)), alertsShell: template.Must(template.New("production-alerts").Parse(productionAlertsContent)), settingsShell: template.Must(template.New("production-settings").Parse(productionSettingsContent))}
 	server.routes()
 	return server
 }
@@ -127,6 +130,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v4/software/tasks/", s.softwareAPI)
 	s.mux.HandleFunc("/api/v4/alerts", s.alertAPI)
 	s.mux.HandleFunc("/api/v4/alerts/", s.alertAPI)
+	s.mux.HandleFunc("/api/v4/settings/panel", s.settingsAPI)
 	if s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
 		s.mux.Handle("/ws/v4/agent", &agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, Agents: s.services.Agents})
 	}
@@ -976,6 +980,10 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 		http.Redirect(writer, request, "/login", http.StatusFound)
 		return
 	}
+	if request.URL.Path == "/settings" && user.Role != "admin" {
+		http.Error(writer, "admin access required", http.StatusForbidden)
+		return
+	}
 	session, err := s.services.Auth.Session(request.Context(), cookie.Value)
 	if err != nil {
 		http.Redirect(writer, request, "/login", http.StatusFound)
@@ -1030,6 +1038,8 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 		view = s.softwareShell
 	} else if request.URL.Path == "/alerts" {
 		view = s.alertsShell
+	} else if request.URL.Path == "/settings" {
+		view = s.settingsShell
 	}
 	terminalURL, terminalTransport, filesURL := "", "", ""
 	if selection.Host != nil {
@@ -1058,7 +1068,7 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 		view = s.uploadShell
 	} else if request.URL.Path == "/remote-desktop" {
 		view = s.desktopShell
-	} else if request.URL.Path != "/servers" && request.URL.Path != "/dashboard" && request.URL.Path != "/monitor" && request.URL.Path != "/terminal" && request.URL.Path != "/files" && request.URL.Path != "/transfers" && request.URL.Path != "/remote-desktop" && request.URL.Path != "/software" && request.URL.Path != "/alerts" && request.URL.Path != "/host-operations" && request.URL.Path != "/services" && request.URL.Path != "/processes" && request.URL.Path != "/ports" {
+	} else if request.URL.Path != "/servers" && request.URL.Path != "/dashboard" && request.URL.Path != "/monitor" && request.URL.Path != "/terminal" && request.URL.Path != "/files" && request.URL.Path != "/transfers" && request.URL.Path != "/remote-desktop" && request.URL.Path != "/software" && request.URL.Path != "/alerts" && request.URL.Path != "/settings" && request.URL.Path != "/host-operations" && request.URL.Path != "/services" && request.URL.Path != "/processes" && request.URL.Path != "/ports" {
 		view = s.pendingPage
 	}
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")

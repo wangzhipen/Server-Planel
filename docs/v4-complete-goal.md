@@ -27,7 +27,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Audit | in progress | `internal/audit`, `/api/v4/audit`, Web isolation tests | not executed on live Windows/Linux estate | Add export/pagination UI wiring and audit events for remaining services |
 | AI | pending | legacy Node tests only | not executed through Go UI | Go provider/conversation/stream/usage services |
 | Agent management | in progress | enrollment/heartbeat/tunnel tests | Linux/Windows Agent previously online | Source controls and status/capability route |
-| Settings | pending | legacy Node tests only | not executed through Go UI | Go SettingsService and secure persistence |
+| Settings | completed (panel scope) | `internal/settings`, `/api/v4/settings/panel`, Web/API tests | not executed through Go UI | Credentials, AI, and security tabs remain separate migrations |
 | Restart/recovery | in progress | Agent/session tests | Panel/Agent restart previously run | Re-run after final Go modules |
 | Legacy runtime removal | in progress | static boundary tests | Go-only panel startup smoke | Remove formal dependency on Node business server |
 
@@ -53,7 +53,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Audit | filters/export/pagination | `AuditService`, `/api/v4/audit` | all | all | all | yes | partial | in progress |
 | AI | launcher/context/conversation/stream/usage | AIService | n/a | n/a | n/a | legacy only | no | pending |
 | Remote Desktop | capability/connect/disconnect/reconnect | RemoteDesktopService/noVNC | no | VNC | VNC/RDP | yes | yes | complete |
-| Settings | general/credentials/AI/security/save | SettingsService | n/a | n/a | n/a | no | no | pending |
+| Settings | panel/monitor/alert/software settings save | `SettingsService`, SQLite allowlist, `/api/v4/settings/panel` | n/a | n/a | n/a | yes | not executed | complete (panel scope) |
 
 ## Completed
 
@@ -101,10 +101,10 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 
 ## Latest Commit
 
-`a5b232d feat(v4): merge production server panel ui into go frontend`
+`afca0ca feat(v4): add server settings service`
 
 ## Remaining
 
-Host Operations, Audit, AI, Settings, full source-panel
+Host Operations, Audit, AI, full source-panel
 parity, Connect/Upload action wiring, final real Windows/Linux regression,
 cross-host recovery, and final production-readiness audit.

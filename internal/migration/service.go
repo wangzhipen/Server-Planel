@@ -223,6 +223,14 @@ CREATE TABLE IF NOT EXISTS alert_events (
 	FOREIGN KEY (alert_instance_id) REFERENCES alert_instances(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS alert_events_instance_occurred ON alert_events(alert_instance_id, occurred_at);`)
+	if err != nil {
+		return err
+	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS settings (
+	key TEXT PRIMARY KEY,
+	value TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);`)
 	return err
 }
 func (s *Service) MigrateV3(ctx context.Context, sourcePath string) (Result, error) {

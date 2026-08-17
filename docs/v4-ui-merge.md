@@ -25,7 +25,7 @@ and AI launcher without an iframe or a second V4 dashboard.
 | 软件 | `/software` | Go SoftwareService, allowlisted catalog, deployment task API and purpose-bound Agent/Direct executors |
 | 主机操作 | `/host-operations`, `/services`, `/processes`, `/ports` | Go OperationService and purpose-bound Agent/Direct execution |
 | 审计日志 | `/audit` | Go AuditService and role-scoped `/api/v4/audit` |
-| 设置 | `/settings` | pending Go SettingsService migration |
+| 设置 | `/settings` | Go SettingsService panel scope; sensitive credentials, AI, and security remain separate services |
 | 告警 | `/alerts` | Go AlertService rules, lifecycle history, HostAccess and server-side evaluation |
 | Agent | `/agents` | Agent enrollment/status APIs, integrated under 服务器 |
 | AI | `/ai` and floating launcher | pending Go AIService migration |
@@ -57,6 +57,10 @@ and AI launcher without an iframe or a second V4 dashboard.
   pending/firing/resolved transitions, cooldown, and persisted events use
   `/api/v4/alerts/*`; the server evaluation loop consumes normalized monitoring
   samples and authenticated Agent availability rather than a browser timer.
+- `/settings` now renders an admin-only panel configuration workspace. The Go
+  API persists an allowlisted set of UI, monitoring, alert, and software task
+  parameters in SQLite through one transaction; credentials, tokens, API keys,
+  and other secrets are neither accepted nor returned by this endpoint.
 - Thin browser runtimes are limited to shell icons, theme/navigation behavior,
   upload file selection/progress and Agent file streaming, terminal/noVNC rendering, and
   WebSocket interaction. Business authorization and task state remain in Go.
@@ -79,7 +83,7 @@ and AI launcher without an iframe or a second V4 dashboard.
 
 ## Remaining Backend Work
 
-AI, Settings, and complete source form CRUD still require Go services
+AI, sensitive Settings tabs, and complete source form CRUD still require Go services
 and route coverage. Existing Phase 3 Agent, Monitoring, Terminal,
 Files, Transfer, and Remote Desktop backends are kept unchanged and are
 integrated through the production shell.
