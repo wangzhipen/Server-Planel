@@ -1,0 +1,104 @@
+package web
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+)
+
+type webAuditStore struct{ events []audit.Event }
+
+func (s *webAuditStore) Record(_ context.Context, event audit.Event) error {
+	s.events = append(s.events, event)
+	return nil
+}
+
+func (s *webAuditStore) List(_ context.Context, filter audit.Filter) ([]audit.Event, error) {
+	result := make([]audit.Event, 0, len(s.events))
+	for _, event := range s.events {
+		if filter.UserID != "" && event.UserID != filter.UserID {
+			continue
+		}
+		if filter.HostID != "" && event.HostID != filter.HostID {
+			continue
+		}
+		result = append(result, event)
+	}
+	return result, nil
+}
+
+func TestAuditAPIScopesMembersAndListsEvents(t *testing.T) {
+	store := auth.NewMemoryStore()
+	store.AddUser(auth.User{ID: "admin", Username: "admin", Role: "admin", Password: "password", Enabled: true})
+	store.AddUser(auth.User{ID: "member", Username: "member", Role: "member", Password: "password", Enabled: true})
+	auditStore := &webAuditStore{events: []audit.Event{
+		{ID: "a1", UserID: "admin", Username: "admin", Role: "admin", Action: "host.update", HostID: "linux", Outcome: "success"},
+		{ID: "a2", UserID: "member", Username: "member", Role: "member", Action: "host.operation", HostID: "windows", Outcome: "failed"},
+	}}
+	services := Services{
+		Auth:      auth.NewService(store, time.Hour),
+		Hosts:     hosts.NewAccessResolver(hosts.NewMemoryRepository(), nil),
+		Audit:     audit.NewService(auditStore),
+		StaticDir: filepath.Join("web", "static"),
+	}
+	server := NewServer(services)
+	adminSession, _, err := services.Auth.Login(context.Background(), "admin", "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/api/v4/audit?limit=10", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: adminSession.Token})
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "a1") || !strings.Contains(response.Body.String(), "a2") {
+		t.Fatalf("admin audit response = %d %s", response.Code, response.Body.String())
+	}
+	memberSession, _, err := services.Auth.Login(context.Background(), "member", "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request = httptest.NewRequest(http.MethodGet, "/api/v4/audit?limit=10", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: memberSession.Token})
+	response = httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "a2") || strings.Contains(response.Body.String(), "a1") {
+		t.Fatalf("member audit response = %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestHostMutationRecordsSecretFreeAuditEvent(t *testing.T) {
+	store := auth.NewMemoryStore()
+	store.AddUser(auth.User{ID: "admin", Username: "admin", Role: "admin", Password: "password", Enabled: true})
+	repository := hosts.NewMemoryRepository()
+	auditStore := &webAuditStore{}
+	services := Services{
+		Auth:        auth.NewService(store, time.Hour),
+		Hosts:       hosts.NewAccessResolver(repository, nil),
+		HostManager: hosts.NewService(repository),
+		Audit:       audit.NewService(auditStore),
+		StaticDir:   filepath.Join("web", "static"),
+	}
+	session, _, err := services.Auth.Login(context.Background(), "admin", "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/v4/hosts", strings.NewReader(`{"id":"linux","name":"Linux","address":"192.0.2.10","connectionMode":"agent"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	NewServer(services).ServeHTTP(response, request)
+	if response.Code != http.StatusCreated {
+		t.Fatalf("host create response = %d %s", response.Code, response.Body.String())
+	}
+	if len(auditStore.events) != 1 || auditStore.events[0].Action != "host.create" || auditStore.events[0].Outcome != "success" || strings.Contains(auditStore.events[0].Message, "password") {
+		t.Fatalf("host audit events = %#v", auditStore.events)
+	}
+}

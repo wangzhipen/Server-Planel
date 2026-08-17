@@ -15,8 +15,10 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
+	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	_ "modernc.org/sqlite"
 )
 
@@ -282,6 +284,48 @@ func TestHostAPIRestrictsMutationsToAdminsAndNeverReturnsSecrets(t *testing.T) {
 	server.ServeHTTP(memberGetResponse, memberGet)
 	if memberGetResponse.Code != http.StatusForbidden {
 		t.Fatalf("member host response=%d", memberGetResponse.Code)
+	}
+}
+
+func TestDashboardAPIAndProductionPageUseGoAggregate(t *testing.T) {
+	services := NewTestServices()
+	services.Dashboard = &dashboard.Service{Hosts: services.Hosts, Monitor: &fakeMonitoringCollector{sample: monitoring.Sample{CPU: monitoring.CPUSample{Usage: 12}, Memory: monitoring.MemorySample{Usage: 30}}}, Now: func() time.Time { return time.Date(2026, 8, 17, 12, 0, 0, 0, time.UTC) }}
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/api/v4/dashboard", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	NewServer(services).ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"dashboard"`) || !strings.Contains(response.Body.String(), `"cpuUsage":12`) {
+		t.Fatalf("dashboard API = %d %s", response.Code, response.Body.String())
+	}
+	page := httptest.NewRequest(http.MethodGet, "/dashboard", nil)
+	page.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	pageResponse := httptest.NewRecorder()
+	NewServer(services).ServeHTTP(pageResponse, page)
+	if pageResponse.Code != http.StatusOK || !strings.Contains(pageResponse.Body.String(), "仪表盘") || strings.Contains(pageResponse.Body.String(), "Backend pending") {
+		t.Fatalf("dashboard page = %d %s", pageResponse.Code, pageResponse.Body.String())
+	}
+}
+
+func TestOperationAPIRejectsUnauthorizedHostBeforeExecution(t *testing.T) {
+	store := auth.NewMemoryStore()
+	store.AddUser(auth.User{ID: "member", Username: "member", Role: "member", Password: "password", Enabled: true})
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "allowed", Name: "Allowed", Address: "192.0.2.10", ConnectionMode: "agent", Enabled: true}, hosts.Host{ID: "denied", Name: "Denied", Address: "192.0.2.11", ConnectionMode: "agent", Enabled: true})
+	services := Services{Auth: auth.NewService(store, time.Hour), Hosts: hosts.NewAccessResolver(repository, map[string][]string{"member": {"allowed"}}), Operations: &hostoperations.Service{Hosts: hosts.NewAccessResolver(repository, map[string][]string{"member": {"allowed"}})}}
+	session, _, err := services.Auth.Login(context.Background(), "member", "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/v4/hosts/denied/operations", strings.NewReader(`{"area":"processes","action":"list"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	NewServer(services).ServeHTTP(response, request)
+	if response.Code != http.StatusForbidden {
+		t.Fatalf("unauthorized operation response = %d %s", response.Code, response.Body.String())
 	}
 }
 

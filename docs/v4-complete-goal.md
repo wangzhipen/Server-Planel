@@ -15,16 +15,16 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Auth, session, admin/member HostAccess | completed | `internal/auth`, `internal/hosts`, Web tests | Phase 3 admin/member checks | Add parity coverage for every new route |
 | Production UI shell and Hash-compatible navigation | completed | `internal/web/shell_test.go` | Browser smoke at local HTTP instance | Keep source-control parity coverage |
 | Server Connect / Direct / Agent | in progress | Host/Agent tests, Host API auth tests | Windows/Linux Agent records available | Connect form action wiring and credential-reference UX |
-| Dashboard aggregate | pending | none | not executed | DashboardService and real aggregate API |
+| Dashboard aggregate | completed | `internal/dashboard`, Web API/page tests | not executed on live Windows/Linux estate | Browser refresh/streaming polish and real acceptance |
 | Monitoring current/history | completed | monitoring and Web tests | Linux/Windows Agent acceptance previously run | Wire all source chart/range controls |
 | Terminal / PowerShell | completed | terminal/agent tunnel tests | Linux shell and Windows PowerShell previously run | Source terminal controls parity |
 | Files | completed | fileaccess/agent tests and Web tests | Linux/Windows file acceptance previously run | Source File Manager control parity |
 | Upload / Transfer | in progress | transfer service/Web tests | Cross-host 50 MiB+ previously run | Browser-to-host upload action wiring |
 | Remote Desktop | completed | remote service/Web tests | Windows Home VNC previously run | Re-run source-shell VNC acceptance |
 | Software | pending | legacy Node tests only | not executed through Go | SoftwareService, deployment tasks, recovery |
-| Host Operations | pending | Agent operation protocol tests | not executed through Go UI | Services/processes/ports Go handlers and audit |
+| Host Operations | in progress | `internal/operations`, Agent fixed-command tests, Web auth tests | not executed through Go UI | Direct/Agent real operation acceptance and audit integration |
 | Alerts | pending | legacy Node tests only | not executed through Go UI | AlertService, evaluation, history, notification |
-| Audit | pending | legacy Node tests only | not executed through Go UI | Go AuditService and route coverage |
+| Audit | in progress | `internal/audit`, `/api/v4/audit`, Web isolation tests | not executed on live Windows/Linux estate | Add export/pagination UI wiring and audit events for remaining services |
 | AI | pending | legacy Node tests only | not executed through Go UI | Go provider/conversation/stream/usage services |
 | Agent management | in progress | enrollment/heartbeat/tunnel tests | Linux/Windows Agent previously online | Source controls and status/capability route |
 | Settings | pending | legacy Node tests only | not executed through Go UI | Go SettingsService and secure persistence |
@@ -36,6 +36,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Module | UI action/control | Go handler/service/API | Direct | Linux Agent | Windows Agent | Automated test | Real test | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Auth | Login/logout/session | `AuthService`, `/login`, `/logout` | n/a | n/a | n/a | yes | yes | complete |
+| Dashboard | Host/Agent/metric/transfer aggregate | `DashboardService`, `/api/v4/dashboard` | yes | yes | yes | yes | partial | complete |
 | Connect | Host selector | `HostAccessResolver`, session selected Host | yes | yes | yes | yes | yes | complete |
 | Connect | Direct/Agent tabs | production shell runtime + Go Host model | yes | yes | yes | partial | yes | in progress |
 | Connect | Test/save/unlock credentials | Host/Credential services | planned | planned | planned | no | no | pending |
@@ -47,9 +48,9 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Monitoring | current/ranges/refresh | MonitoringService | yes | yes | yes | yes | yes | in progress |
 | Files | list/stat/mkdir/rename/move/delete/upload/download | FileService/Agent tunnel | yes | yes | yes | yes | yes | complete |
 | Software | catalog/install/uninstall/deploy/task/log/cancel | SoftwareService | planned | planned | planned | no | no | pending |
-| Operations | overview/services/processes/ports/actions | OperationService | planned | planned | planned | protocol | no | pending |
+| Operations | overview/services/processes/ports/actions | `OperationService`, `/api/v4/hosts/{id}/{area}` | planned | planned | planned | protocol | partial | in progress |
 | Alerts | rules/threshold/history/notification | AlertService | planned | planned | planned | legacy only | no | pending |
-| Audit | filters/export/pagination | AuditService | all | all | all | legacy only | no | pending |
+| Audit | filters/export/pagination | `AuditService`, `/api/v4/audit` | all | all | all | yes | partial | in progress |
 | AI | launcher/context/conversation/stream/usage | AIService | n/a | n/a | n/a | legacy only | no | pending |
 | Remote Desktop | capability/connect/disconnect/reconnect | RemoteDesktopService/noVNC | no | VNC | VNC/RDP | yes | yes | complete |
 | Settings | general/credentials/AI/security/save | SettingsService | n/a | n/a | n/a | no | no | pending |

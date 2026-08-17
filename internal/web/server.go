@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,10 +19,13 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
+	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
+	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"github.com/dapenginfo/server-panel-v4/internal/transfer"
 )
@@ -33,6 +37,9 @@ type Services struct {
 	Credentials         *credentials.Resolver
 	Hosts               *hosts.AccessResolver
 	HostManager         *hosts.Service
+	Dashboard           *dashboard.Service
+	Operations          *hostoperations.Service
+	Audit               *audit.Service
 	StaticDir           string
 	LegacyRoot          string
 	SecureCookies       bool
@@ -50,21 +57,23 @@ type monitoringCollector interface {
 	Collect(context.Context, hosts.User, string) (monitoring.Sample, error)
 }
 type Server struct {
-	services      Services
-	mux           *http.ServeMux
-	shell         *template.Template
-	monitorShell  *template.Template
-	terminalShell *template.Template
-	filesShell    *template.Template
-	desktopShell  *template.Template
-	legacyShell   *template.Template
-	pendingPage   *template.Template
-	serversPage   *template.Template
-	uploadShell   *template.Template
+	services        Services
+	mux             *http.ServeMux
+	shell           *template.Template
+	monitorShell    *template.Template
+	terminalShell   *template.Template
+	filesShell      *template.Template
+	desktopShell    *template.Template
+	legacyShell     *template.Template
+	pendingPage     *template.Template
+	serversPage     *template.Template
+	uploadShell     *template.Template
+	dashboardShell  *template.Template
+	operationsShell *template.Template
 }
 
 func NewServer(services Services) *Server {
-	server := &Server{services: services, mux: http.NewServeMux(), shell: template.Must(template.New("shell").Parse(shellTemplatePhase21)), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(productionLayout)), pendingPage: template.Must(template.New("legacy-pending").Parse(legacyPendingContent)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent))}
+	server := &Server{services: services, mux: http.NewServeMux(), shell: template.Must(template.New("shell").Parse(shellTemplatePhase21)), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(productionLayout)), pendingPage: template.Must(template.New("legacy-pending").Parse(legacyPendingContent)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(productionDashboardContent)), operationsShell: template.Must(template.New("production-operations").Parse(productionOperationsContent))}
 	server.routes()
 	return server
 }
@@ -89,6 +98,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/logout", s.logout)
 	s.mux.HandleFunc("/api/v4/hosts", s.hostAPI)
 	s.mux.HandleFunc("/api/v4/hosts/", s.hostAPI)
+	s.mux.HandleFunc("/api/v4/dashboard", s.dashboardAPI)
+	s.mux.HandleFunc("/api/v4/audit", s.auditAPI)
 	s.mux.HandleFunc("/api/v4/transfers", s.transferAPI)
 	s.mux.HandleFunc("/api/v4/transfers/", s.transferAPI)
 	s.mux.HandleFunc("/api/v4/remote-desktop/", s.remoteDesktopAPI)
@@ -115,11 +126,81 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/hosts/", s.hostWorkspace)
 }
 
+func (s *Server) auditAPI(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet || s.services.Audit == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "audit unavailable")
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	filter := audit.Filter{HostID: request.URL.Query().Get("hostId"), Action: request.URL.Query().Get("action"), Outcome: request.URL.Query().Get("outcome"), Limit: 100}
+	if raw := request.URL.Query().Get("limit"); raw != "" {
+		if parsed, parseErr := strconv.Atoi(raw); parseErr == nil {
+			filter.Limit = parsed
+		}
+	}
+	if user.Role != "admin" {
+		filter.UserID = user.ID
+	}
+	items, err := s.services.Audit.List(request.Context(), filter)
+	if err != nil {
+		writeAPIError(writer, http.StatusInternalServerError, "audit unavailable")
+		return
+	}
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "events": items})
+}
+
+func (s *Server) recordAudit(ctx context.Context, user auth.User, action, hostID, target, outcome, message string) {
+	if s.services.Audit == nil {
+		return
+	}
+	_ = s.services.Audit.Record(ctx, audit.Event{UserID: user.ID, Username: user.Username, Role: user.Role, Action: action, HostID: hostID, Target: target, Outcome: outcome, Message: message})
+}
+
+func (s *Server) dashboardAPI(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet || s.services.Dashboard == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "dashboard unavailable")
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	snapshot, err := s.services.Dashboard.Snapshot(request.Context(), hosts.User{ID: user.ID, Role: user.Role})
+	if err != nil {
+		if errors.Is(err, hosts.ErrDenied) {
+			writeAPIError(writer, http.StatusForbidden, "host access denied")
+			return
+		}
+		writeAPIError(writer, http.StatusBadGateway, "dashboard data unavailable")
+		return
+	}
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "dashboard": snapshot})
+}
+
 // hostAPI keeps every host mutation on the Go control plane. It deliberately
 // accepts credential references only; secrets have their own encrypted service.
 func (s *Server) hostAPI(writer http.ResponseWriter, request *http.Request) {
 	if strings.Contains(request.URL.Path, "/monitor/") || strings.HasSuffix(request.URL.Path, "/agent/registration-token") {
 		s.monitorAPIPhase21(writer, request)
+		return
+	}
+	if strings.HasSuffix(request.URL.Path, "/operations") || strings.Contains(request.URL.Path, "/operations/") || strings.HasSuffix(request.URL.Path, "/services") || strings.HasSuffix(request.URL.Path, "/processes") || strings.HasSuffix(request.URL.Path, "/ports") {
+		s.operationAPI(writer, request)
 		return
 	}
 	cookie, err := request.Cookie(sessionCookie)
@@ -172,6 +253,54 @@ func (s *Server) hostAPI(writer http.ResponseWriter, request *http.Request) {
 	}
 }
 
+func (s *Server) operationAPI(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost || s.services.Operations == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "host operations unavailable")
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	path := strings.Trim(strings.TrimPrefix(request.URL.Path, "/api/v4/hosts/"), "/")
+	parts := strings.Split(path, "/")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		writeAPIError(writer, http.StatusBadRequest, "invalid operation path")
+		return
+	}
+	var operation protocol.OperationRequest
+	if !decodeAgentRequest(writer, request, &operation) {
+		return
+	}
+	if operation.Area == "" {
+		operation.Area = parts[1]
+	}
+	result, err := s.services.Operations.Run(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, parts[0], operation)
+	if err != nil {
+		s.recordAudit(request.Context(), user, "host.operation."+operation.Area+"."+operation.Action, parts[0], operation.Name, "failed", "host operation failed")
+		status := http.StatusBadGateway
+		message := "host operation failed"
+		switch {
+		case errors.Is(err, hosts.ErrDenied):
+			status, message = http.StatusForbidden, "host access denied"
+		case errors.Is(err, hostoperations.ErrInvalidRequest), errors.Is(err, hostoperations.ErrConfirmation):
+			status, message = http.StatusBadRequest, err.Error()
+		case errors.Is(err, hostoperations.ErrUnavailable):
+			status, message = http.StatusServiceUnavailable, err.Error()
+		}
+		writeAPIError(writer, status, message)
+		return
+	}
+	s.recordAudit(request.Context(), user, "host.operation."+operation.Area+"."+operation.Action, parts[0], operation.Name, "success", "host operation completed")
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "result": result})
+}
+
 func (s *Server) createHost(writer http.ResponseWriter, request *http.Request, user auth.User) {
 	if user.Role != "admin" {
 		writeAPIError(writer, http.StatusForbidden, "admin access required")
@@ -187,9 +316,11 @@ func (s *Server) createHost(writer http.ResponseWriter, request *http.Request, u
 	}
 	created, err := s.services.HostManager.Create(request.Context(), host)
 	if err != nil {
+		s.recordAudit(request.Context(), user, "host.create", host.ID, host.Name, "failed", "host could not be created")
 		writeHostServiceError(writer, err)
 		return
 	}
+	s.recordAudit(request.Context(), user, "host.create", created.ID, created.Name, "success", "host created")
 	writeHostJSON(writer, http.StatusCreated, map[string]any{"success": true, "host": created})
 }
 
@@ -208,9 +339,11 @@ func (s *Server) updateHost(writer http.ResponseWriter, request *http.Request, u
 	}
 	updated, err := s.services.HostManager.Update(request.Context(), id, host)
 	if err != nil {
+		s.recordAudit(request.Context(), user, "host.update", id, host.Name, "failed", "host could not be updated")
 		writeHostServiceError(writer, err)
 		return
 	}
+	s.recordAudit(request.Context(), user, "host.update", updated.ID, updated.Name, "success", "host updated")
 	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "host": updated})
 }
 
@@ -224,9 +357,11 @@ func (s *Server) deleteHost(writer http.ResponseWriter, request *http.Request, u
 		return
 	}
 	if err := s.services.HostManager.Delete(request.Context(), id); err != nil {
+		s.recordAudit(request.Context(), user, "host.delete", id, "", "failed", "host could not be deleted")
 		writeHostServiceError(writer, err)
 		return
 	}
+	s.recordAudit(request.Context(), user, "host.delete", id, "", "success", "host deleted")
 	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true})
 }
 
@@ -845,6 +980,16 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 	}
 	var currentSample *monitoring.Sample
 	monitorError := ""
+	var dashboardSnapshot *dashboard.Snapshot
+	dashboardError := ""
+	if request.URL.Path == "/dashboard" && s.services.Dashboard != nil {
+		snapshot, dashboardErr := s.services.Dashboard.Snapshot(request.Context(), hosts.User{ID: user.ID, Role: user.Role})
+		if dashboardErr != nil {
+			dashboardError = "当前聚合数据暂不可用"
+		} else {
+			dashboardSnapshot = &snapshot
+		}
+	}
 	if request.URL.Path == "/monitor" && selection.Host != nil && s.services.Monitor != nil {
 		sample, collectErr := s.services.Monitor.Collect(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, selection.Host.ID)
 		if collectErr != nil {
@@ -856,6 +1001,10 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 	view := s.shell
 	if request.URL.Path == "/servers" {
 		view = s.serversPage
+	} else if request.URL.Path == "/dashboard" {
+		view = s.dashboardShell
+	} else if request.URL.Path == "/host-operations" || request.URL.Path == "/services" || request.URL.Path == "/processes" || request.URL.Path == "/ports" {
+		view = s.operationsShell
 	}
 	terminalURL, terminalTransport, filesURL := "", "", ""
 	if selection.Host != nil {
@@ -884,13 +1033,26 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 		view = s.uploadShell
 	} else if request.URL.Path == "/remote-desktop" {
 		view = s.desktopShell
-	} else if request.URL.Path != "/servers" && request.URL.Path != "/monitor" && request.URL.Path != "/terminal" && request.URL.Path != "/files" && request.URL.Path != "/transfers" && request.URL.Path != "/remote-desktop" {
+	} else if request.URL.Path != "/servers" && request.URL.Path != "/dashboard" && request.URL.Path != "/monitor" && request.URL.Path != "/terminal" && request.URL.Path != "/files" && request.URL.Path != "/transfers" && request.URL.Path != "/remote-desktop" && request.URL.Path != "/host-operations" && request.URL.Path != "/services" && request.URL.Path != "/processes" && request.URL.Path != "/ports" {
 		view = s.pendingPage
 	}
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
-	data := map[string]any{"User": user, "Hosts": visible, "Selected": selection.Host, "SelectionNotice": selection.Notice, "Page": request.URL.Path, "Now": time.Now().Format("2006-01-02 15:04"), "Monitor": currentSample, "MonitorError": monitorError, "TerminalURL": terminalURL, "TerminalTransport": terminalTransport, "FilesURL": filesURL, "Title": request.URL.Path, "Pending": legacyPendingFor(request.URL.Path), "Route": productionRoute(request.URL.Path), "Navigation": productionNavigation()}
+	data := map[string]any{"User": user, "Hosts": visible, "Selected": selection.Host, "SelectionNotice": selection.Notice, "Page": request.URL.Path, "Now": time.Now().Format("2006-01-02 15:04"), "Monitor": currentSample, "MonitorError": monitorError, "Dashboard": dashboardSnapshot, "DashboardError": dashboardError, "OperationArea": operationArea(request.URL.Path), "TerminalURL": terminalURL, "TerminalTransport": terminalTransport, "FilesURL": filesURL, "Title": request.URL.Path, "Pending": legacyPendingFor(request.URL.Path), "Route": productionRoute(request.URL.Path), "Navigation": productionNavigation()}
 	if err := s.renderUnifiedPage(writer, request.URL.Path, data, view); err != nil {
 		http.Error(writer, "page rendering failed", http.StatusInternalServerError)
+	}
+}
+
+func operationArea(path string) string {
+	switch path {
+	case "/services":
+		return "services"
+	case "/processes":
+		return "processes"
+	case "/ports":
+		return "ports"
+	default:
+		return "overview"
 	}
 }
 
@@ -989,14 +1151,21 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 	}
 	session, _, err := s.services.Auth.Login(request.Context(), request.FormValue("username"), request.FormValue("password"))
 	if err != nil {
+		s.recordAudit(request.Context(), auth.User{ID: "unknown", Username: request.FormValue("username"), Role: "unknown"}, "auth.login", "", "", "failed", "authentication failed")
 		renderLogin(writer, "用户名或密码错误")
 		return
+	}
+	if user, userErr := s.services.Auth.CurrentUser(request.Context(), session.Token); userErr == nil {
+		s.recordAudit(request.Context(), user, "auth.login", "", "", "success", "login succeeded")
 	}
 	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: session.Token, Path: "/", HttpOnly: true, Secure: s.services.SecureCookies, SameSite: http.SameSiteStrictMode, Expires: session.ExpiresAt})
 	http.Redirect(writer, request, "/servers", http.StatusFound)
 }
 func (s *Server) logout(writer http.ResponseWriter, request *http.Request) {
 	if cookie, err := request.Cookie(sessionCookie); err == nil {
+		if user, userErr := s.services.Auth.CurrentUser(request.Context(), cookie.Value); userErr == nil {
+			s.recordAudit(request.Context(), user, "auth.logout", "", "", "success", "logout succeeded")
+		}
 		if err := s.services.Auth.Logout(request.Context(), cookie.Value); err != nil {
 			http.Error(writer, "退出登录失败，请重试", http.StatusInternalServerError)
 			return

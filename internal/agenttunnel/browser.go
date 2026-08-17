@@ -149,6 +149,13 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 			if err := channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Payload: message.Request}); err != nil {
 				return
 			}
+		case "operation":
+			if session.Purpose != agentsession.Operations || len(message.Request) == 0 {
+				return
+			}
+			if err := channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Purpose: string(session.Purpose), Payload: message.Request}); err != nil {
+				return
+			}
 		case "ping":
 			if write(map[string]string{"type": "pong"}) != nil {
 				return

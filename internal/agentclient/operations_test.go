@@ -63,3 +63,15 @@ func TestOperationsIgnoreServerControlFrames(t *testing.T) {
 		}
 	}
 }
+
+func TestFixedOperationCommandRejectsArbitraryNamesAndRequiresConfirmation(t *testing.T) {
+	if _, _, err := fixedOperationCommand(protocol.OperationRequest{Area: "services", Action: "status", Name: "sshd;rm -rf /"}); err == nil {
+		t.Fatal("unsafe service name must be rejected")
+	}
+	if _, _, err := fixedOperationCommand(protocol.OperationRequest{Area: "processes", Action: "terminate", PID: 1}); err == nil {
+		t.Fatal("process termination must require confirmation")
+	}
+	if command, args, err := fixedOperationCommand(protocol.OperationRequest{Area: "ports", Action: "list"}); err != nil || command == "" || len(args) == 0 {
+		t.Fatalf("fixed port command = %q %#v, %v", command, args, err)
+	}
+}

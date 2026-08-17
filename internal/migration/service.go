@@ -100,6 +100,24 @@ source_path TEXT NOT NULL, destination_type TEXT NOT NULL, destination_host_id T
 destination_path TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, transferred INTEGER NOT NULL DEFAULT 0,
 checksum TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS transfer_tasks_user_updated ON transfer_tasks(user_id, updated_at);`)
+	if err != nil {
+		return err
+	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS audit_events (
+	id TEXT PRIMARY KEY,
+	user_id TEXT NOT NULL,
+	username TEXT NOT NULL,
+	role TEXT NOT NULL,
+	action TEXT NOT NULL,
+	host_id TEXT,
+	target TEXT NOT NULL DEFAULT '',
+	outcome TEXT NOT NULL CHECK (outcome IN ('success', 'failed')),
+	message TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS audit_events_created ON audit_events(created_at DESC);
+CREATE INDEX IF NOT EXISTS audit_events_user_created ON audit_events(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS audit_events_host_created ON audit_events(host_id, created_at DESC);`)
 	return err
 }
 func (s *Service) MigrateV3(ctx context.Context, sourcePath string) (Result, error) {

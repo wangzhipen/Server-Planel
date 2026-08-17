@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	_ "modernc.org/sqlite"
@@ -56,5 +57,27 @@ INSERT INTO user_host_access VALUES ('u1','h1','2026-01-01');`)
 	again, err := service.MigrateV3(context.Background(), sourcePath)
 	if err != nil || again.Migrated {
 		t.Fatalf("second migration = %#v, %v", again, err)
+	}
+}
+
+func TestSchemaIncludesSecretFreeAuditEvents(t *testing.T) {
+	service, err := Open(filepath.Join(t.TempDir(), "v4-panel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	var table string
+	if err := service.Database().QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name='audit_events'`).Scan(&table); err != nil {
+		t.Fatal(err)
+	}
+	if table != "audit_events" {
+		t.Fatalf("audit table = %q", table)
+	}
+	var outcomeSQL string
+	if err := service.Database().QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='audit_events'`).Scan(&outcomeSQL); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(outcomeSQL, "outcome IN ('success', 'failed')") {
+		t.Fatalf("audit outcome constraint missing: %s", outcomeSQL)
 	}
 }

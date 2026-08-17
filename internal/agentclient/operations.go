@@ -64,11 +64,19 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 			o.desktopOpen(frame, send)
 			return
 		}
+		if frame.Purpose == string(protocolPurposeOperations) {
+			o.operationOpen(frame, send)
+			return
+		}
 		o.open(parent, frame, send)
 	case "input":
 		o.input(frame, send)
 	case "data":
 		if o.desktopData(frame, send) {
+			return
+		}
+		if frame.Purpose == string(protocolPurposeOperations) {
+			o.operation(frame, send)
 			return
 		}
 		o.file(frame, send)
@@ -84,8 +92,9 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 type desktopPurpose string
 
 const (
-	protocolPurposeRDP desktopPurpose = "rdp"
-	protocolPurposeVNC desktopPurpose = "vnc"
+	protocolPurposeRDP        desktopPurpose = "rdp"
+	protocolPurposeVNC        desktopPurpose = "vnc"
+	protocolPurposeOperations desktopPurpose = "operations"
 )
 
 func (o *Operations) desktopOpen(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {

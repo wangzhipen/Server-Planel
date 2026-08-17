@@ -63,6 +63,25 @@ type FileEntry struct {
 	Size       int64  `json:"size"`
 	ModifiedAt string `json:"modifiedAt,omitempty"`
 }
+
+// OperationRequest is a closed command vocabulary for Host Operations. It is
+// intentionally structured so neither a browser nor a Panel handler can send
+// an arbitrary system command to an Agent.
+type OperationRequest struct {
+	Area    string `json:"area"`
+	Action  string `json:"action"`
+	Name    string `json:"name,omitempty"`
+	PID     int    `json:"pid,omitempty"`
+	Confirm bool   `json:"confirm,omitempty"`
+}
+
+type OperationResponse struct {
+	Success bool   `json:"success"`
+	Area    string `json:"area"`
+	Action  string `json:"action"`
+	Output  string `json:"output,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
 type Envelope struct {
 	ProtocolVersion string `json:"protocolVersion"`
 	AgentVersion    string `json:"agentVersion"`
