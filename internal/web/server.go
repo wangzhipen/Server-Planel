@@ -55,15 +55,15 @@ type Server struct {
 	monitorShell  *template.Template
 	terminalShell *template.Template
 	filesShell    *template.Template
-	transferShell *template.Template
 	desktopShell  *template.Template
 	legacyShell   *template.Template
 	pendingPage   *template.Template
 	serversPage   *template.Template
+	uploadShell   *template.Template
 }
 
 func NewServer(services Services) *Server {
-	server := &Server{services: services, mux: http.NewServeMux(), shell: template.Must(template.New("shell").Parse(shellTemplatePhase21)), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), transferShell: template.Must(template.New("transfers").Parse(transferTemplate)), desktopShell: template.Must(template.New("desktop").Parse(remoteDesktopTemplate)), legacyShell: template.Must(template.New("production-layout").Parse(productionLayout)), pendingPage: template.Must(template.New("legacy-pending").Parse(legacyPendingContent)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContent))}
+	server := &Server{services: services, mux: http.NewServeMux(), shell: template.Must(template.New("shell").Parse(shellTemplatePhase21)), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(productionLayout)), pendingPage: template.Must(template.New("legacy-pending").Parse(legacyPendingContent)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent))}
 	server.routes()
 	return server
 }
@@ -745,7 +745,7 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 	} else if request.URL.Path == "/files" {
 		view = s.filesShell
 	} else if request.URL.Path == "/transfers" {
-		view = s.transferShell
+		view = s.uploadShell
 	} else if request.URL.Path == "/remote-desktop" {
 		view = s.desktopShell
 	} else if request.URL.Path != "/servers" && request.URL.Path != "/monitor" && request.URL.Path != "/terminal" && request.URL.Path != "/files" && request.URL.Path != "/transfers" && request.URL.Path != "/remote-desktop" {

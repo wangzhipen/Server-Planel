@@ -341,7 +341,7 @@ func TestTransferAndRemoteDesktopPagesLoadExistingRuntimes(t *testing.T) {
 		t.Fatal(err)
 	}
 	for path, marker := range map[string]string{
-		"/transfers?host=host-1":      `/static/js/transfer-runtime.js`,
+		"/transfers?host=host-1":      `/static/js/production-upload-runtime.js`,
 		"/remote-desktop?host=host-1": `/static/js/desktop-runtime.js`,
 	} {
 		request := httptest.NewRequest(http.MethodGet, path, nil)
@@ -351,6 +351,16 @@ func TestTransferAndRemoteDesktopPagesLoadExistingRuntimes(t *testing.T) {
 		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), marker) {
 			t.Fatalf("%s = %d %s", path, response.Code, response.Body.String())
 		}
+		if strings.HasPrefix(path, "/remote-desktop") && (strings.Contains(response.Body.String(), "<iframe") || !strings.Contains(response.Body.String(), `data-desktop-screen`)) {
+			t.Fatalf("remote desktop must be embedded in the production shell: %s", response.Body.String())
+		}
+	}
+	request := httptest.NewRequest(http.MethodGet, "/transfers?host=host-1", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	NewServer(services).ServeHTTP(response, request)
+	if strings.Contains(response.Body.String(), `class="layout"`) || !strings.Contains(response.Body.String(), "上传文件") {
+		t.Fatalf("transfers page must use the production upload shell: %s", response.Body.String())
 	}
 }
 

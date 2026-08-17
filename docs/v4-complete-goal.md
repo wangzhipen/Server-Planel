@@ -1,0 +1,99 @@
+# Server Panel V4 Complete Go Goal
+
+Baseline: `a5b232d` on `main`.
+
+The production UI source of truth is `index.html` and its `css/` assets,
+matching `https://111.230.247.203/#/connect`. The Go panel owns all business
+state, authorization, Host selection, Agent identity, credentials, tasks,
+and sessions. Browser JavaScript is limited to UI interaction, theme,
+rendering, xterm/noVNC, file selection, progress, and streaming.
+
+## Status
+
+| Area | Status | Automated evidence | Real-machine evidence | Remaining |
+| --- | --- | --- | --- | --- |
+| Auth, session, admin/member HostAccess | completed | `internal/auth`, `internal/hosts`, Web tests | Phase 3 admin/member checks | Add parity coverage for every new route |
+| Production UI shell and Hash-compatible navigation | completed | `internal/web/shell_test.go` | Browser smoke at local HTTP instance | Keep source-control parity coverage |
+| Server Connect / Direct / Agent | in progress | Host/Agent tests | Windows/Linux Agent records available | Go Host CRUD and action wiring |
+| Dashboard aggregate | pending | none | not executed | DashboardService and real aggregate API |
+| Monitoring current/history | completed | monitoring and Web tests | Linux/Windows Agent acceptance previously run | Wire all source chart/range controls |
+| Terminal / PowerShell | completed | terminal/agent tunnel tests | Linux shell and Windows PowerShell previously run | Source terminal controls parity |
+| Files | completed | fileaccess/agent tests and Web tests | Linux/Windows file acceptance previously run | Source File Manager control parity |
+| Upload / Transfer | in progress | transfer service/Web tests | Cross-host 50 MiB+ previously run | Browser-to-host upload action wiring |
+| Remote Desktop | completed | remote service/Web tests | Windows Home VNC previously run | Re-run source-shell VNC acceptance |
+| Software | pending | legacy Node tests only | not executed through Go | SoftwareService, deployment tasks, recovery |
+| Host Operations | pending | Agent operation protocol tests | not executed through Go UI | Services/processes/ports Go handlers and audit |
+| Alerts | pending | legacy Node tests only | not executed through Go UI | AlertService, evaluation, history, notification |
+| Audit | pending | legacy Node tests only | not executed through Go UI | Go AuditService and route coverage |
+| AI | pending | legacy Node tests only | not executed through Go UI | Go provider/conversation/stream/usage services |
+| Agent management | in progress | enrollment/heartbeat/tunnel tests | Linux/Windows Agent previously online | Source controls and status/capability route |
+| Settings | pending | legacy Node tests only | not executed through Go UI | Go SettingsService and secure persistence |
+| Restart/recovery | in progress | Agent/session tests | Panel/Agent restart previously run | Re-run after final Go modules |
+| Legacy runtime removal | in progress | static boundary tests | Go-only panel startup smoke | Remove formal dependency on Node business server |
+
+## Source UI Action Matrix
+
+| Module | UI action/control | Go handler/service/API | Direct | Linux Agent | Windows Agent | Automated test | Real test | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Auth | Login/logout/session | `AuthService`, `/login`, `/logout` | n/a | n/a | n/a | yes | yes | complete |
+| Connect | Host selector | `HostAccessResolver`, session selected Host | yes | yes | yes | yes | yes | complete |
+| Connect | Direct/Agent tabs | production shell runtime + Go Host model | yes | yes | yes | partial | yes | in progress |
+| Connect | Test/save/unlock credentials | Host/Credential services | planned | planned | planned | no | no | pending |
+| Connect | Enrollment token/install command | Agent enrollment API | no | yes | yes | yes | yes | complete |
+| Connect | Agent identity/heartbeat/capability | Agent repository and APIs | no | yes | yes | yes | yes | in progress |
+| Upload | target mode, directory, picker, clear | TransferService/FileService | yes | yes | yes | partial | partial | in progress |
+| Upload | progress/cancel/resume/checksum | TransferService | yes | yes | yes | yes | yes | complete |
+| Terminal | connect/stop/clear/copy/resize/fullscreen | TerminalService, `/ws/v4/terminal`, Agent tunnel | yes | yes | yes | yes | yes | complete |
+| Monitoring | current/ranges/refresh | MonitoringService | yes | yes | yes | yes | yes | in progress |
+| Files | list/stat/mkdir/rename/move/delete/upload/download | FileService/Agent tunnel | yes | yes | yes | yes | yes | complete |
+| Software | catalog/install/uninstall/deploy/task/log/cancel | SoftwareService | planned | planned | planned | no | no | pending |
+| Operations | overview/services/processes/ports/actions | OperationService | planned | planned | planned | protocol | no | pending |
+| Alerts | rules/threshold/history/notification | AlertService | planned | planned | planned | legacy only | no | pending |
+| Audit | filters/export/pagination | AuditService | all | all | all | legacy only | no | pending |
+| AI | launcher/context/conversation/stream/usage | AIService | n/a | n/a | n/a | legacy only | no | pending |
+| Remote Desktop | capability/connect/disconnect/reconnect | RemoteDesktopService/noVNC | no | VNC | VNC/RDP | yes | yes | complete |
+| Settings | general/credentials/AI/security/save | SettingsService | n/a | n/a | n/a | no | no | pending |
+
+## Completed
+
+- Phase 3 backend and real acceptance baseline.
+- Production shell merge and CSS-only legacy asset boundary.
+- Source-faithful Connect and Upload panels, including original control IDs and
+  the production Agent state/credential controls.
+- Remote Desktop embedded in the production shell without an iframe; noVNC
+  remains a thin browser renderer over the Go-issued Agent Tunnel URL.
+- Go Auth, HostAccess, Monitoring, Terminal, Files, Transfer, Remote
+  Desktop, Agent enrollment/heartbeat/tunnel foundations.
+
+## In Progress
+
+- Wiring source Connect and Upload actions to their remaining Go APIs.
+- Building this matrix from actual source controls rather than assumptions.
+- Replacing remaining pending pages with Go handlers/services.
+
+## Blocked / Environment
+
+- Browser cannot open the production HTTPS URL because its certificate is not
+  trusted in the test browser. The live HTML remains readable through a
+  read-only certificate-skipping fetch; no production bypass is added.
+- Windows Pro/Enterprise/Server RDP desktop remains unavailable unless a legal
+  test target is provided.
+
+## Verification Log
+
+- Automated: `go test ./...`, `go vet ./...`, `go build ./...`,
+  `CGO_ENABLED=1 go test -race ./...`, JS `node --check`, `git diff --check`.
+- Browser: local Go panel login, production shell, nine navigation entries,
+  Host workspace, theme, AI floating panel, and responsive widths.
+- Real-machine claims are carried forward only where the earlier Phase 3
+  acceptance record exists; every new module must add fresh evidence here.
+
+## Latest Commit
+
+`a5b232d feat(v4): merge production server panel ui into go frontend`
+
+## Remaining
+
+Software, Host Operations, Alerts, Audit, AI, Settings, full source-panel
+parity, complete Host CRUD, final real Windows/Linux regression, cross-host
+recovery, and final production-readiness audit.
