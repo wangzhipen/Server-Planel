@@ -1,4 +1,4 @@
-import RFB from './vendor/novnc/core/rfb.js';
+import RFB from './vendor/novnc/core/rfb.js?v=phase3-final';
 
 const query = new URLSearchParams(location.search);
 const screen = document.querySelector('#screen');
@@ -22,7 +22,7 @@ function connect() {
   if (!path) return setStatus('远程桌面连接地址不可用');
   const socket = new URL(path, location.origin);
   socket.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  rfb = new RFB(screen, socket, { credentials: { password: password.value } });
+  rfb = new RFB(screen, socket.toString(), { credentials: { password: password.value } });
   password.value = '';
   rfb.scaleViewport = document.body.classList.contains('fit');
   rfb.resizeSession = false;

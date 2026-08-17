@@ -72,6 +72,14 @@ func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) er
 		return err
 	}
 	defer c.tunnel.Close(destinationSession.ID)
+	if err = awaitOpened(ctx, source); err != nil {
+		_ = c.mark(ctx, t, Interrupted)
+		return err
+	}
+	if err = awaitOpened(ctx, destination); err != nil {
+		_ = c.mark(ctx, t, Interrupted)
+		return err
+	}
 	_, _ = c.service.Update(id, Running, t.Transferred, "")
 	if err = agenttunnel.RelayFileResume(ctx, source, destination, t.SourcePath, t.DestinationPath, t.Size, t.Checksum, t.Transferred, ctx.Done()); err != nil {
 		status := Interrupted
@@ -86,6 +94,17 @@ func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) er
 	}
 	_, err = c.service.Finalize(id, t.Checksum)
 	return err
+}
+
+func awaitOpened(ctx context.Context, channel *agenttunnel.Channel) error {
+	if channel == nil {
+		return agenttunnel.ErrRelayInterrupted
+	}
+	frame, err := channel.Receive(ctx)
+	if err != nil || frame.Type != "opened" {
+		return agenttunnel.ErrRelayInterrupted
+	}
+	return nil
 }
 func (c *Coordinator) mark(ctx context.Context, t Task, status Status) error {
 	_, err := c.service.Update(t.ID, status, t.Transferred, "")
