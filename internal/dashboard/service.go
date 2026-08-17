@@ -56,6 +56,7 @@ type HostAggregate struct {
 	Total   int `json:"total"`
 	Online  int `json:"online"`
 	Offline int `json:"offline"`
+	Unknown int `json:"unknown"`
 	Direct  int `json:"direct"`
 	Agent   int `json:"agent"`
 	Windows int `json:"windows"`
@@ -140,13 +141,18 @@ func (s *Service) Snapshot(ctx context.Context, user hosts.User) (Snapshot, erro
 			}
 		} else {
 			result.Hosts.Direct++
-			result.Hosts.Online++
 			result.AgentStatus.Unavailable++
 			result.TunnelStatus.Unavailable++
-			detail.Status, detail.Tunnel = "online", "direct"
+			result.Hosts.Unknown++
+			detail.Status, detail.Tunnel = "unknown", "direct"
 		}
 		if s.Monitor != nil {
 			if sample, collectErr := s.Monitor.Collect(ctx, user, host.ID); collectErr == nil {
+				if host.ConnectionMode == "direct" {
+					result.Hosts.Unknown--
+					result.Hosts.Online++
+					detail.Status = "online"
+				}
 				result.Monitoring.HostsReporting++
 				result.Monitoring.CPUUsage += sample.CPU.Usage
 				result.Monitoring.MemoryUsage += sample.Memory.Usage

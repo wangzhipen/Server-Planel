@@ -329,6 +329,26 @@ func TestOperationAPIRejectsUnauthorizedHostBeforeExecution(t *testing.T) {
 	}
 }
 
+func TestOperationAPIRejectsBodyAreaThatDoesNotMatchRoute(t *testing.T) {
+	store := auth.NewMemoryStore()
+	store.AddUser(auth.User{ID: "admin", Username: "admin", Role: "admin", Password: "password", Enabled: true})
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "allowed", Name: "Allowed", Address: "192.0.2.10", ConnectionMode: "agent", Enabled: true})
+	access := hosts.NewAccessResolver(repository, nil)
+	services := Services{Auth: auth.NewService(store, time.Hour), Hosts: access, Operations: &hostoperations.Service{Hosts: access}}
+	session, _, err := services.Auth.Login(context.Background(), "admin", "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/v4/hosts/allowed/services", strings.NewReader(`{"area":"overview","action":"get"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	NewServer(services).ServeHTTP(response, request)
+	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "area") {
+		t.Fatalf("mismatched operation response = %d %s", response.Code, response.Body.String())
+	}
+}
+
 func TestSelectedHostPrefersAuthorizedURLAndClearsStaleSession(t *testing.T) {
 	services := NewTestServices()
 	server := NewServer(services)

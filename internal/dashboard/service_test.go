@@ -53,3 +53,15 @@ func TestSnapshotAggregatesOnlyAuthorizedHostsAndLiveSignals(t *testing.T) {
 		t.Fatalf("host details = %#v", snapshot.HostDetails)
 	}
 }
+
+func TestSnapshotDoesNotClaimDirectHostOnlineWithoutSignal(t *testing.T) {
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "linux", Name: "Linux", Address: "192.0.2.11", OS: "linux", ConnectionMode: "direct", Enabled: true})
+	service := &Service{Hosts: hosts.NewAccessResolver(repository, nil)}
+	snapshot, err := service.Snapshot(context.Background(), hosts.User{ID: "admin", Role: "admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Hosts.Online != 0 || snapshot.Hosts.Unknown != 1 || snapshot.HostDetails[0].Status != "unknown" {
+		t.Fatalf("direct host status = %#v", snapshot.Hosts)
+	}
+}

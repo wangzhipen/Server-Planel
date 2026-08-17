@@ -114,7 +114,10 @@ func (s *sqliteStore) List(ctx context.Context, filter Filter) ([]Event, error) 
 			return nil, err
 		}
 		event.HostID = hostID.String
-		event.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
+		event.CreatedAt, err = time.Parse(time.RFC3339Nano, created)
+		if err != nil {
+			return nil, err
+		}
 		result = append(result, event)
 	}
 	return result, rows.Err()

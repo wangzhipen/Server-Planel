@@ -280,6 +280,9 @@ func (s *Server) operationAPI(writer http.ResponseWriter, request *http.Request)
 	}
 	if operation.Area == "" {
 		operation.Area = parts[1]
+	} else if parts[1] != "operations" && strings.ToLower(strings.TrimSpace(operation.Area)) != strings.ToLower(parts[1]) {
+		writeAPIError(writer, http.StatusBadRequest, "operation area does not match route")
+		return
 	}
 	result, err := s.services.Operations.Run(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, parts[0], operation)
 	if err != nil {
