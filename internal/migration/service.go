@@ -166,6 +166,63 @@ CREATE TABLE IF NOT EXISTS software_task_logs (
 	FOREIGN KEY (task_id) REFERENCES software_tasks(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS software_task_logs_task_sequence ON software_task_logs(task_id, sequence);`)
+	if err != nil {
+		return err
+	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS alert_rules (
+	id TEXT PRIMARY KEY,
+	name TEXT NOT NULL,
+	host_id TEXT NOT NULL,
+	metric TEXT NOT NULL,
+	operator TEXT NOT NULL,
+	threshold REAL NOT NULL,
+	severity TEXT NOT NULL CHECK (severity IN ('warning','critical')),
+	duration_seconds INTEGER NOT NULL DEFAULT 0,
+	recovery_duration_seconds INTEGER NOT NULL DEFAULT 0,
+	cooldown_seconds INTEGER NOT NULL DEFAULT 0,
+	channel_id TEXT,
+	enabled INTEGER NOT NULL DEFAULT 1,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS alert_rules_host_enabled ON alert_rules(host_id, enabled);
+CREATE TABLE IF NOT EXISTS alert_instances (
+	id TEXT PRIMARY KEY,
+	rule_id TEXT NOT NULL,
+	host_id TEXT NOT NULL,
+	mount_point TEXT NOT NULL DEFAULT '',
+	state TEXT NOT NULL CHECK (state IN ('pending','firing','resolved')),
+	host_name_snapshot TEXT NOT NULL,
+	host_address_snapshot TEXT NOT NULL,
+	rule_name_snapshot TEXT NOT NULL,
+	metric TEXT NOT NULL,
+	operator TEXT NOT NULL,
+	threshold REAL NOT NULL,
+	severity TEXT NOT NULL,
+	first_observed_at TEXT NOT NULL,
+	fired_at TEXT,
+	last_observed_at TEXT NOT NULL,
+	normal_observed_at TEXT,
+	resolved_at TEXT,
+	resolved_reason TEXT,
+	current_value REAL NOT NULL DEFAULT 0,
+	peak_value REAL NOT NULL DEFAULT 0,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL,
+	FOREIGN KEY (rule_id) REFERENCES alert_rules(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS alert_instances_state_host ON alert_instances(state, host_id);
+CREATE UNIQUE INDEX IF NOT EXISTS alert_active_instance ON alert_instances(rule_id, host_id, mount_point) WHERE state IN ('pending','firing');
+CREATE TABLE IF NOT EXISTS alert_events (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	alert_instance_id TEXT NOT NULL,
+	event_type TEXT NOT NULL CHECK (event_type IN ('pending','firing','resolved')),
+	message TEXT NOT NULL,
+	occurred_at TEXT NOT NULL,
+	created_at TEXT NOT NULL,
+	FOREIGN KEY (alert_instance_id) REFERENCES alert_instances(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS alert_events_instance_occurred ON alert_events(alert_instance_id, occurred_at);`)
 	return err
 }
 func (s *Service) MigrateV3(ctx context.Context, sourcePath string) (Result, error) {

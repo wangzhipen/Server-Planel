@@ -26,7 +26,7 @@ and AI launcher without an iframe or a second V4 dashboard.
 | 主机操作 | `/host-operations`, `/services`, `/processes`, `/ports` | Go OperationService and purpose-bound Agent/Direct execution |
 | 审计日志 | `/audit` | Go AuditService and role-scoped `/api/v4/audit` |
 | 设置 | `/settings` | pending Go SettingsService migration |
-| 告警 | `/alerts` | pending Go AlertService migration, integrated under 监控 |
+| 告警 | `/alerts` | Go AlertService rules, lifecycle history, HostAccess and server-side evaluation |
 | Agent | `/agents` | Agent enrollment/status APIs, integrated under 服务器 |
 | AI | `/ai` and floating launcher | pending Go AIService migration |
 | 远程桌面 | `/hosts/{id}/remote-desktop` | RemoteDesktopService, noVNC, RDP/VNC Tunnel |
@@ -53,6 +53,10 @@ and AI launcher without an iframe or a second V4 dashboard.
   installer URL is accepted. Direct Linux uses the controlled package-manager
   executor, while Agent hosts use the `software` purpose tunnel and fixed
   package/`winget` identifiers.
+- `/alerts` now renders a Go-owned rules and history workspace. Rule changes,
+  pending/firing/resolved transitions, cooldown, and persisted events use
+  `/api/v4/alerts/*`; the server evaluation loop consumes normalized monitoring
+  samples and authenticated Agent availability rather than a browser timer.
 - Thin browser runtimes are limited to shell icons, theme/navigation behavior,
   upload file selection/progress and Agent file streaming, terminal/noVNC rendering, and
   WebSocket interaction. Business authorization and task state remain in Go.
@@ -75,7 +79,7 @@ and AI launcher without an iframe or a second V4 dashboard.
 
 ## Remaining Backend Work
 
-Alerts, AI, Settings, and complete source form CRUD still require Go services
+AI, Settings, and complete source form CRUD still require Go services
 and route coverage. Existing Phase 3 Agent, Monitoring, Terminal,
 Files, Transfer, and Remote Desktop backends are kept unchanged and are
 integrated through the production shell.

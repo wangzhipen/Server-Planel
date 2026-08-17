@@ -15,6 +15,13 @@ type Collector interface {
 	Collect(context.Context, hosts.User, string) (Sample, error)
 }
 
+// AlertSink is called after a successful normalized sample. Keeping this
+// interface in monitoring avoids a package cycle while ensuring alert
+// evaluation remains server-side rather than browser-timer driven.
+type AlertSink interface {
+	Evaluate(context.Context, hosts.User, string, Sample) error
+}
+
 type HistoryRange struct {
 	Name     string
 	Duration time.Duration
@@ -49,6 +56,7 @@ type HistoryRepository interface {
 type Service struct {
 	Collector Collector
 	HistoryDB HistoryRepository
+	Alerts    AlertSink
 	Now       func() time.Time
 }
 
@@ -72,6 +80,11 @@ func (s *Service) Current(ctx context.Context, user hosts.User, hostID string) (
 	if s.HistoryDB != nil {
 		if err := s.HistoryDB.Save(ctx, hostID, sample); err != nil {
 			return Sample{}, fmt.Errorf("persist monitoring sample: %w", err)
+		}
+	}
+	if s.Alerts != nil {
+		if err := s.Alerts.Evaluate(ctx, user, hostID, sample); err != nil {
+			return Sample{}, fmt.Errorf("evaluate alerts: %w", err)
 		}
 	}
 	return sample, nil

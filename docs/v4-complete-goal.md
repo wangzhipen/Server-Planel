@@ -23,7 +23,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Remote Desktop | completed | remote service/Web tests | Windows Home VNC previously run | Re-run source-shell VNC acceptance |
 | Software | completed in Go; real deployment pending | `internal/software`, `/api/v4/software/*`, Web/Agent tests | not executed on live Windows/Linux this milestone | Add live package-manager/winget acceptance |
 | Host Operations | in progress | `internal/operations`, Agent fixed-command tests, Web auth tests | not executed through Go UI | Direct/Agent real operation acceptance and audit integration |
-| Alerts | pending | legacy Node tests only | not executed through Go UI | AlertService, evaluation, history, notification |
+| Alerts | completed in Go; live notifications pending | `internal/alerts`, `/api/v4/alerts/*`, Web/API tests | not executed on live estate this milestone | Add live threshold/offline and notification delivery acceptance |
 | Audit | in progress | `internal/audit`, `/api/v4/audit`, Web isolation tests | not executed on live Windows/Linux estate | Add export/pagination UI wiring and audit events for remaining services |
 | AI | pending | legacy Node tests only | not executed through Go UI | Go provider/conversation/stream/usage services |
 | Agent management | in progress | enrollment/heartbeat/tunnel tests | Linux/Windows Agent previously online | Source controls and status/capability route |
@@ -49,7 +49,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Files | list/stat/mkdir/rename/move/delete/upload/download | FileService/Agent tunnel | yes | yes | yes | yes | yes | complete |
 | Software | catalog/install/uninstall/deploy/task/log/cancel | `SoftwareService`, `/api/v4/software/catalog`, `/api/v4/software/bundles`, `/api/v4/software/tasks` | controlled SSH package manager | purpose-bound Agent software tunnel | purpose-bound Agent software tunnel | yes | not executed | complete (code) |
 | Operations | overview/services/processes/ports/actions | `OperationService`, `/api/v4/hosts/{id}/{area}` | planned | planned | planned | protocol | partial | in progress |
-| Alerts | rules/threshold/history/notification | AlertService | planned | planned | planned | legacy only | no | pending |
+| Alerts | rules/threshold/pending/firing/resolved/history | `AlertService`, SQLite alert repository, `/api/v4/alerts/*` | server-side monitor evaluation | server-side Agent availability evaluation | server-side Agent availability evaluation | yes | not executed | complete (code) |
 | Audit | filters/export/pagination | `AuditService`, `/api/v4/audit` | all | all | all | yes | partial | in progress |
 | AI | launcher/context/conversation/stream/usage | AIService | n/a | n/a | n/a | legacy only | no | pending |
 | Remote Desktop | capability/connect/disconnect/reconnect | RemoteDesktopService/noVNC | no | VNC | VNC/RDP | yes | yes | complete |
@@ -76,6 +76,8 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 - Real Linux package-manager and Windows `winget` deployment acceptance remains
   to be run against the authorized hosts; the browser and Agent paths are now
   Go-owned and fail closed when the capability/executor is unavailable.
+- Alert transitions are evaluated by the Go service loop and monitoring
+  boundary; browser refresh only reads persisted state.
 
 ## Blocked / Environment
 
@@ -103,6 +105,6 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 
 ## Remaining
 
-Host Operations, Alerts, Audit, AI, Settings, full source-panel
+Host Operations, Audit, AI, Settings, full source-panel
 parity, Connect/Upload action wiring, final real Windows/Linux regression,
 cross-host recovery, and final production-readiness audit.

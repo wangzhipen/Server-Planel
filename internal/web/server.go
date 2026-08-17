@@ -19,6 +19,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
+	"github.com/dapenginfo/server-panel-v4/internal/alerts"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
@@ -53,6 +54,7 @@ type Services struct {
 	TransferCoordinator *transfer.Coordinator
 	RemoteDesktop       *remote.RemoteDesktopService
 	Software            *software.Service
+	Alerts              *alerts.Service
 }
 
 type monitoringCollector interface {
@@ -73,10 +75,11 @@ type Server struct {
 	dashboardShell  *template.Template
 	operationsShell *template.Template
 	softwareShell   *template.Template
+	alertsShell     *template.Template
 }
 
 func NewServer(services Services) *Server {
-	server := &Server{services: services, mux: http.NewServeMux(), shell: template.Must(template.New("shell").Parse(shellTemplatePhase21)), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(productionLayout)), pendingPage: template.Must(template.New("legacy-pending").Parse(legacyPendingContent)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(productionDashboardContent)), operationsShell: template.Must(template.New("production-operations").Parse(productionOperationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent))}
+	server := &Server{services: services, mux: http.NewServeMux(), shell: template.Must(template.New("shell").Parse(shellTemplatePhase21)), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(productionLayout)), pendingPage: template.Must(template.New("legacy-pending").Parse(legacyPendingContent)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(productionDashboardContent)), operationsShell: template.Must(template.New("production-operations").Parse(productionOperationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent)), alertsShell: template.Must(template.New("production-alerts").Parse(productionAlertsContent))}
 	server.routes()
 	return server
 }
@@ -122,6 +125,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v4/software/bundles/plan", s.softwareAPI)
 	s.mux.HandleFunc("/api/v4/software/tasks", s.softwareAPI)
 	s.mux.HandleFunc("/api/v4/software/tasks/", s.softwareAPI)
+	s.mux.HandleFunc("/api/v4/alerts", s.alertAPI)
+	s.mux.HandleFunc("/api/v4/alerts/", s.alertAPI)
 	if s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
 		s.mux.Handle("/ws/v4/agent", &agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, Agents: s.services.Agents})
 	}
@@ -918,6 +923,11 @@ func (s *Server) agentHeartbeat(writer http.ResponseWriter, request *http.Reques
 		writeAPIError(writer, http.StatusBadGateway, "heartbeat failed")
 		return
 	}
+	if s.services.Alerts != nil {
+		// A successful authenticated heartbeat is the authoritative recovery
+		// signal for Agent-offline rules; no browser timer is involved.
+		_ = s.services.Alerts.EvaluateAvailability(request.Context(), hosts.User{ID: "agent", Role: "admin"}, payload.HostID, "agent_offline", true)
+	}
 	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "status": record.Status})
 }
 func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request) {
@@ -1018,6 +1028,8 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 		view = s.operationsShell
 	} else if request.URL.Path == "/software" {
 		view = s.softwareShell
+	} else if request.URL.Path == "/alerts" {
+		view = s.alertsShell
 	}
 	terminalURL, terminalTransport, filesURL := "", "", ""
 	if selection.Host != nil {
@@ -1046,7 +1058,7 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 		view = s.uploadShell
 	} else if request.URL.Path == "/remote-desktop" {
 		view = s.desktopShell
-	} else if request.URL.Path != "/servers" && request.URL.Path != "/dashboard" && request.URL.Path != "/monitor" && request.URL.Path != "/terminal" && request.URL.Path != "/files" && request.URL.Path != "/transfers" && request.URL.Path != "/remote-desktop" && request.URL.Path != "/software" && request.URL.Path != "/host-operations" && request.URL.Path != "/services" && request.URL.Path != "/processes" && request.URL.Path != "/ports" {
+	} else if request.URL.Path != "/servers" && request.URL.Path != "/dashboard" && request.URL.Path != "/monitor" && request.URL.Path != "/terminal" && request.URL.Path != "/files" && request.URL.Path != "/transfers" && request.URL.Path != "/remote-desktop" && request.URL.Path != "/software" && request.URL.Path != "/alerts" && request.URL.Path != "/host-operations" && request.URL.Path != "/services" && request.URL.Path != "/processes" && request.URL.Path != "/ports" {
 		view = s.pendingPage
 	}
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")

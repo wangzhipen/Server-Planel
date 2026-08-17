@@ -80,4 +80,9 @@ func TestSchemaIncludesSecretFreeAuditEvents(t *testing.T) {
 	if !strings.Contains(outcomeSQL, "outcome IN ('success', 'failed')") {
 		t.Fatalf("audit outcome constraint missing: %s", outcomeSQL)
 	}
+	for _, name := range []string{"alert_rules", "alert_instances", "alert_events"} {
+		if err := service.Database().QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&table); err != nil || table != name {
+			t.Fatalf("alert table %q missing: %v", name, err)
+		}
+	}
 }
