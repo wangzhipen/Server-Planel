@@ -447,6 +447,33 @@ func TestFilesPageLoadsAuthorizedAgentFileSession(t *testing.T) {
 	}
 }
 
+type testDirectFiles struct{ http.Handler }
+
+func (testDirectFiles) Available(hostID string) bool { return hostID == "host-1" }
+
+func TestDirectFilesPageOnlyExposesConfiguredSFTPTransport(t *testing.T) {
+	services := NewTestServices()
+	services.DirectFiles = testDirectFiles{Handler: http.NotFoundHandler()}
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/files?host=host-1", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	NewServer(services).ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `data-files-url="/ws/v4/files?hostId=host-1"`) {
+		t.Fatalf("configured direct files page = %d %s", response.Code, response.Body.String())
+	}
+
+	services.DirectFiles = http.NotFoundHandler()
+	response = httptest.NewRecorder()
+	NewServer(services).ServeHTTP(response, request)
+	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), `data-files-url=`) {
+		t.Fatalf("unconfigured direct files page = %d %s", response.Code, response.Body.String())
+	}
+}
+
 func TestTransferAndRemoteDesktopPagesLoadExistingRuntimes(t *testing.T) {
 	services := NewTestServices()
 	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")

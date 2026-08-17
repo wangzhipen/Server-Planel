@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -185,6 +186,21 @@ func (c *SSHConnection) Close() error {
 	err := c.client.Close()
 	c.client = nil
 	return err
+}
+
+// OpenSFTP opens the standard SFTP subsystem over the already authenticated
+// SSH transport. Callers retain the existing strict host-key and credential
+// boundary established by Connect; neither material is exposed to the file
+// protocol.
+func (c *SSHConnection) OpenSFTP() (*sftp.Client, error) {
+	if c == nil || c.client == nil {
+		return nil, ErrSSHConnect
+	}
+	client, err := sftp.NewClient(c.client, sftp.UseConcurrentReads(true), sftp.UseConcurrentWrites(false))
+	if err != nil {
+		return nil, fmt.Errorf("%w: open SFTP subsystem: %v", ErrSSHConnect, err)
+	}
+	return client, nil
 }
 
 func (c *SSHConnection) OpenTerminal(columns, rows int) (*Terminal, error) {

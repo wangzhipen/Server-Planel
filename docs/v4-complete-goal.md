@@ -18,8 +18,8 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Dashboard aggregate | completed | `internal/dashboard`, Web API/page tests | not executed on live Windows/Linux estate | Browser refresh/streaming polish and real acceptance |
 | Monitoring current/history | completed | monitoring and Web tests | Linux/Windows Agent acceptance previously run | Wire all source chart/range controls |
 | Terminal / PowerShell | completed | terminal/agent tunnel tests | Linux shell and Windows PowerShell previously run | Source terminal controls parity |
-| Files | completed | fileaccess/agent tests and Web tests | Linux/Windows file acceptance previously run | Source File Manager control parity |
-| Upload / Transfer | in progress | transfer service, Agent protocol, and Web runtime tests | Cross-host 50 MiB+ previously run | Direct upload, resumable browser upload, and target-mode parity |
+| Files | in progress | fileaccess/agent tests, Direct SFTP boundary tests, and Web tests | Linux/Windows Agent acceptance previously run | Direct Linux SFTP real acceptance |
+| Upload / Transfer | in progress | transfer service, Agent protocol, Direct SFTP boundary, and Web runtime tests | Cross-host 50 MiB+ previously run | Direct Linux SFTP live acceptance, resumable browser upload, and target-mode parity |
 | Remote Desktop | completed | remote service/Web tests | Windows Home VNC previously run | Re-run source-shell VNC acceptance |
 | Software | completed in Go; real deployment pending | `internal/software`, `/api/v4/software/*`, Web/Agent tests | not executed on live Windows/Linux this milestone | Add live package-manager/winget acceptance |
 | Host Operations | in progress | `internal/operations`, Agent fixed-command tests, Web auth tests | not executed through Go UI | Direct/Agent real operation acceptance and audit integration |
@@ -42,11 +42,11 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Connect | Test/save/unlock credentials | `/api/v4/credentials`, Host CRUD, monitor/Agent status | yes | yes | yes | yes | pending live smoke | complete (code) |
 | Connect | Enrollment token/install command | Agent enrollment API | no | yes | yes | yes | yes | complete |
 | Connect | Agent identity/heartbeat/capability | Agent repository and `/api/v4/hosts/:id/agent` | no | yes | yes | yes | pending live smoke | complete (code) |
-| Upload | target mode, directory, picker, clear | TransferService/FileService | pending Direct SFTP wiring | Agent file tunnel | Agent file tunnel | partial | partial | in progress |
+| Upload | target mode, directory, picker, clear | TransferService/FileService | Direct SFTP with server roots | Agent file tunnel | Agent file tunnel | partial | pending Direct live smoke | in progress |
 | Upload | progress/cancel/resume/checksum | TransferService | yes | yes | yes | yes | yes | complete |
 | Terminal | connect/stop/clear/copy/resize/fullscreen | TerminalService, `/ws/v4/terminal`, Agent tunnel | yes | yes | yes | yes | yes | complete |
 | Monitoring | current/ranges/refresh | MonitoringService | yes | yes | yes | yes | yes | in progress |
-| Files | list/stat/mkdir/rename/move/delete/upload/download | FileService/Agent tunnel | yes | yes | yes | yes | yes | complete |
+| Files | list/stat/mkdir/rename/move/delete/upload/download | FileService/Agent tunnel and Direct SFTP WebSocket | configured roots | yes | yes | yes | pending Direct live smoke | in progress |
 | Software | catalog/install/uninstall/deploy/task/log/cancel | `SoftwareService`, `/api/v4/software/catalog`, `/api/v4/software/bundles`, `/api/v4/software/tasks` | controlled SSH package manager | purpose-bound Agent software tunnel | purpose-bound Agent software tunnel | yes | not executed | complete (code) |
 | Operations | overview/services/processes/ports/actions | `OperationService`, `/api/v4/hosts/{id}/{area}` | planned | planned | planned | protocol | partial | in progress |
 | Alerts | rules/threshold/pending/firing/resolved/history | `AlertService`, SQLite alert repository, `/api/v4/alerts/*` | server-side monitor evaluation | server-side Agent availability evaluation | server-side Agent availability evaluation | yes | not executed | complete (code) |
@@ -72,8 +72,13 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
   panel-target behavior; cross-host transfer remains Go-owned.
 - Agent browser upload now uses 32 KiB acknowledged chunks and only reports
   completion after Agent-side stream size/SHA-256 finalization. The Agent
-  rejects out-of-order, oversize, and incomplete uploads. Direct SFTP upload,
-  durable browser upload resume, browser-source hash comparison, Panel storage,
+  rejects out-of-order, oversize, and incomplete uploads. Direct hosts now use
+  the same browser file protocol over a Go-owned strict-host-key SFTP session
+  when `PANEL_V4_DIRECT_ALLOWED_ROOTS` maps that Host ID to remote roots (for
+  example `linux-host=/srv/panel|/var/www`). Existing remote symlinks are
+  resolved before containment checks, credentials remain only in
+  `DirectResolver`, and new uploads are staged without overwriting a target.
+  Durable browser upload resume, browser-source hash comparison, Panel storage,
   and OSS configuration remain unimplemented and are not accepted.
 - Audit now renders its production page through the existing Go AuditService,
   with server-side host/action/outcome filters and offset pagination. CSV export
@@ -118,5 +123,27 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 
 ## Remaining
 
-Host Operations, Audit, AI context expansion, Upload target-mode parity, final
-real Windows/Linux regression, cross-host recovery, and final production-readiness audit.
+Host Operations, Audit, AI context expansion, Direct SFTP live acceptance,
+durable browser upload resume/target-mode parity, final real Windows/Linux
+regression, cross-host recovery, and final production-readiness audit.
+
+## Latest Acceptance Evidence (2026-08-17)
+
+- **Real execution:** Rebuilt the current Go panel and replaced the stale
+  `8444` runtime while preserving the existing SQLite database, TLS material,
+  Agent IDs, Host IDs, and Agent credentials. Both the Windows Home and Linux
+  Agents reconnected without enrollment and report `online`.
+- **Real execution:** Current monitoring for both hosts reports `source=agent`.
+  The 1h, 6h, 24h, and 7d history endpoints return persisted aggregation
+  points for both hosts.
+- **Real execution:** Windows Home reports VNC as the only supported desktop
+  protocol; TightVNC is Automatic/Running and only listens on `127.0.0.1:5900`.
+  Linux correctly reports desktop unavailable because no GUI session is
+  available.
+- **Automated execution:** `go test ./...`, `go vet ./...`, `go build ./...`,
+  `CGO_ENABLED=1 go test -race ./...`, relevant JavaScript syntax checks, and
+  `git diff --check` passed after the Direct SFTP download framing repair.
+- **Environment blocked:** The active runtime has no configured AI Provider,
+  so `/api/v4/ai/providers` is reachable but returns no provider. Real AI
+  streaming cannot be accepted until the previously supplied Provider base URL,
+  model, and key are restored to the runtime configuration.

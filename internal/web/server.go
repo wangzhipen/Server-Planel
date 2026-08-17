@@ -52,6 +52,7 @@ type Services struct {
 	SecureCookies       bool
 	Monitor             monitoringCollector
 	Terminal            http.Handler
+	DirectFiles         http.Handler
 	Agents              *agent.Repository
 	AgentTunnel         *agenttunnel.Manager
 	AgentSessions       *agentsession.Manager
@@ -144,6 +145,9 @@ func (s *Server) routes() {
 	}
 	if s.services.Terminal != nil {
 		s.mux.Handle("/ws/v4/terminal", s.services.Terminal)
+	}
+	if s.services.DirectFiles != nil {
+		s.mux.Handle("/ws/v4/files", s.services.DirectFiles)
 	}
 	for _, path := range []string{"/dashboard", "/servers", "/terminal", "/monitor", "/files", "/transfers", "/remote-desktop", "/software", "/host-operations", "/services", "/processes", "/ports", "/alerts", "/audit", "/ai", "/agents", "/settings"} {
 		s.mux.HandleFunc(path, s.pagePhase21)
@@ -1236,6 +1240,9 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 		} else if selection.Host.ConnectionMode == "direct" || selection.Host.ConnectionMode == "" {
 			terminalURL = "/ws/v4/terminal?hostId=" + url.QueryEscape(selection.Host.ID)
 			terminalTransport = "direct"
+			if directFiles, ok := s.services.DirectFiles.(interface{ Available(string) bool }); ok && directFiles.Available(selection.Host.ID) {
+				filesURL = "/ws/v4/files?hostId=" + url.QueryEscape(selection.Host.ID)
+			}
 		}
 	}
 	if request.URL.Path == "/monitor" {

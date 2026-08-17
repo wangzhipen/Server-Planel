@@ -20,6 +20,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
+	"github.com/dapenginfo/server-panel-v4/internal/directfile"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/migration"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
@@ -118,11 +119,12 @@ func main() {
 	alertService.Start(context.Background(), monitorService.Collector, time.Minute)
 	dashboardService := &dashboard.Service{Hosts: hostResolver, Agents: agents, Monitor: monitorService, Transfers: transferService, Desktop: remoteDesktop}
 	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter(), Audit: auditService}
+	directFileHandler := &directfile.Handler{Auth: authService, Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Roots: parseDirectFileRoots(os.Getenv("PANEL_V4_DIRECT_ALLOWED_ROOTS")), Audit: auditService}
 	certificate, privateKey, err := tlsFiles()
 	if err != nil {
 		log.Fatalf("configure V4 TLS: %v", err)
 	}
-	services := web.Services{Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, StaticDir: staticDir, LegacyRoot: legacyRoot, SecureCookies: certificate != "", Monitor: monitorService, Terminal: terminalHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService}
+	services := web.Services{Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, StaticDir: staticDir, LegacyRoot: legacyRoot, SecureCookies: certificate != "", Monitor: monitorService, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	server := &http.Server{Addr: address, Handler: web.NewServer(services), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
 	if certificate != "" {
@@ -154,6 +156,25 @@ func parseHostKeyFingerprints(raw string) map[string]string {
 		}
 	}
 	return entries
+}
+
+// parseDirectFileRoots accepts `host-id=/srv/panel|/var/www;other=/tmp`.
+// It is intentionally server-only: Host metadata and browser requests never
+// decide which remote paths a Direct SFTP session may access.
+func parseDirectFileRoots(raw string) map[string][]string {
+	roots := map[string][]string{}
+	for _, entry := range strings.FieldsFunc(raw, func(value rune) bool { return value == ';' || value == '\n' || value == '\r' }) {
+		parts := strings.SplitN(entry, "=", 2)
+		if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" {
+			continue
+		}
+		for _, root := range strings.Split(parts[1], "|") {
+			if root = strings.TrimSpace(root); root != "" {
+				roots[strings.TrimSpace(parts[0])] = append(roots[strings.TrimSpace(parts[0])], root)
+			}
+		}
+	}
+	return roots
 }
 func env(key, fallback string) string {
 	if value := os.Getenv(key); value != "" {

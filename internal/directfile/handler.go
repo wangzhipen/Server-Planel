@@ -1,0 +1,556 @@
+// Package directfile exposes the deliberately bounded Direct-host SFTP file
+// protocol. Browser requests are bound to the authenticated selected Host and
+// every remote path is resolved below a server-configured root.
+package directfile
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	"github.com/gorilla/websocket"
+	"github.com/pkg/sftp"
+	"golang.org/x/crypto/ssh"
+)
+
+const (
+	sessionCookie   = "panel_v4_session"
+	maxChunkBytes   = 64 * 1024
+	maxMessageBytes = 192 * 1024
+)
+
+var (
+	errPathDenied = errors.New("file path is denied")
+	errFileAction = errors.New("file operation is unsupported")
+)
+
+// Handler keeps Direct SFTP separate from Agent tunnels while applying the
+// same HostAccess and server-side credential boundaries. Roots are supplied
+// from Panel configuration, never from a browser or host record.
+type Handler struct {
+	Auth    *auth.Service
+	Direct  *remote.DirectResolver
+	SSH     *remote.SSHClient
+	HostKey ssh.HostKeyCallback
+	Roots   map[string][]string
+	Audit   audit.Recorder
+}
+
+// Available reports whether this Direct host has at least one server-side
+// configured root. It is used only to select the UI transport; ServeHTTP
+// repeats the same check before accepting a WebSocket upgrade.
+func (h *Handler) Available(hostID string) bool {
+	return h != nil && len(normalizedRoots(h.Roots[hostID])) > 0
+}
+
+type browserMessage struct {
+	Type    string               `json:"type"`
+	Request protocol.FileRequest `json:"request"`
+}
+
+type upload struct {
+	final, temporary string
+	file             *sftp.File
+	hash             hashWriter
+	size, written    int64
+	nextSequence     uint64
+}
+
+type hashWriter interface {
+	Write([]byte) (int, error)
+	Sum([]byte) []byte
+}
+
+type session struct {
+	client *sftp.Client
+	roots  []string
+	upload *upload
+}
+
+func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet || h == nil || h.Auth == nil || h.Direct == nil || h.SSH == nil || h.HostKey == nil {
+		writer.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		http.Error(writer, "authentication is required", http.StatusUnauthorized)
+		return
+	}
+	user, err := h.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		http.Error(writer, "authentication is required", http.StatusUnauthorized)
+		return
+	}
+	authSession, err := h.Auth.Session(request.Context(), cookie.Value)
+	if err != nil {
+		http.Error(writer, "authentication is required", http.StatusUnauthorized)
+		return
+	}
+	hostID := authSession.SelectedHostID
+	if requested := request.URL.Query().Get("hostId"); hostID == "" || (requested != "" && requested != hostID) {
+		http.Error(writer, "the selected host is required", http.StatusConflict)
+		return
+	}
+	roots := normalizedRoots(h.Roots[hostID])
+	if len(roots) == 0 {
+		http.Error(writer, "direct file access is not configured", http.StatusConflict)
+		return
+	}
+	connection, err := h.Direct.Resolve(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, hostID)
+	if err != nil {
+		status := http.StatusBadGateway
+		if errors.Is(err, remote.ErrUnauthorized) || errors.Is(err, hosts.ErrDenied) {
+			status = http.StatusForbidden
+		}
+		http.Error(writer, "direct file access is unavailable", status)
+		return
+	}
+	sshConnection, err := h.SSH.Connect(request.Context(), connection, h.HostKey)
+	if err != nil {
+		http.Error(writer, "direct file access is unavailable", http.StatusBadGateway)
+		return
+	}
+	defer sshConnection.Close()
+	client, err := sshConnection.OpenSFTP()
+	if err != nil {
+		http.Error(writer, "direct SFTP is unavailable", http.StatusBadGateway)
+		return
+	}
+	defer client.Close()
+	realRoots, err := resolveRoots(client, roots)
+	if err != nil {
+		http.Error(writer, "direct file roots are unavailable", http.StatusConflict)
+		return
+	}
+
+	upgrader := websocket.Upgrader{ReadBufferSize: 4096, WriteBufferSize: 4096, CheckOrigin: sameOrigin}
+	ws, err := upgrader.Upgrade(writer, request, nil)
+	if err != nil {
+		return
+	}
+	defer ws.Close()
+	state := &session{client: client, roots: realRoots}
+	defer state.cleanup()
+	sessionID := randomID()
+	record(h.Audit, request.Context(), user, "file.direct.session.open", hostID, sessionID, "success", "direct SFTP session opened")
+	defer record(h.Audit, request.Context(), user, "file.direct.session.close", hostID, sessionID, "success", "direct SFTP session closed")
+
+	var writeMu sync.Mutex
+	write := func(value any) error {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		_ = ws.SetWriteDeadline(time.Now().Add(15 * time.Second))
+		return ws.WriteJSON(value)
+	}
+	if write(map[string]string{"type": "opened"}) != nil {
+		return
+	}
+	ws.SetReadLimit(maxMessageBytes)
+	_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
+	ws.SetPongHandler(func(string) error { return ws.SetReadDeadline(time.Now().Add(90 * time.Second)) })
+	for {
+		kind, body, readErr := ws.ReadMessage()
+		if readErr != nil || kind != websocket.TextMessage {
+			return
+		}
+		_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
+		var message browserMessage
+		if json.Unmarshal(body, &message) != nil {
+			_ = write(map[string]string{"type": "error", "error": "file request is invalid"})
+			continue
+		}
+		switch message.Type {
+		case "ping":
+			if write(map[string]string{"type": "pong"}) != nil {
+				return
+			}
+		case "close":
+			return
+		case "file":
+			action := directFileAction(message.Request.Action)
+			if err := state.handle(message.Request, write); err != nil {
+				record(h.Audit, request.Context(), user, action, hostID, sessionID, "failed", "direct file operation failed")
+				if write(map[string]string{"type": "error", "error": clientMessage(err)}) != nil {
+					return
+				}
+				continue
+			}
+			record(h.Audit, request.Context(), user, action, hostID, sessionID, "success", "direct file operation completed")
+		default:
+			_ = write(map[string]string{"type": "error", "error": "file message is unsupported"})
+		}
+	}
+}
+
+func (s *session) handle(request protocol.FileRequest, write func(any) error) error {
+	switch request.Action {
+	case "drives":
+		return write(map[string]any{"type": "data", "payload": append([]string(nil), s.roots...)})
+	case "stat":
+		value, err := s.resolve(request.Path, false)
+		if err != nil {
+			return err
+		}
+		info, err := s.client.Stat(value)
+		if err != nil {
+			return err
+		}
+		return write(map[string]any{"type": "data", "payload": entry(value, info)})
+	case "list":
+		value, err := s.resolve(request.Path, false)
+		if err != nil {
+			return err
+		}
+		items, err := s.client.ReadDir(value)
+		if err != nil {
+			return err
+		}
+		entries := make([]protocol.FileEntry, 0, len(items))
+		for _, item := range items {
+			entries = append(entries, entry(path.Join(value, item.Name()), item))
+		}
+		return write(map[string]any{"type": "data", "payload": entries})
+	case "mkdir":
+		value, err := s.resolve(request.Path, true)
+		if err != nil {
+			return err
+		}
+		if err := s.client.Mkdir(value); err != nil {
+			return err
+		}
+		return write(map[string]any{"type": "data", "payload": map[string]any{"success": true, "path": value}})
+	case "delete":
+		value, err := s.resolve(request.Path, false)
+		if err != nil || s.isRoot(value) {
+			return errPathDenied
+		}
+		info, err := s.client.Lstat(value)
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			err = s.client.RemoveDirectory(value)
+		} else {
+			err = s.client.Remove(value)
+		}
+		if err != nil {
+			return err
+		}
+		return write(map[string]any{"type": "data", "payload": map[string]bool{"success": true}})
+	case "rename", "move":
+		from, err := s.resolve(request.Path, false)
+		if err != nil || s.isRoot(from) {
+			return errPathDenied
+		}
+		to, err := s.resolve(request.Target, true)
+		if err != nil {
+			return err
+		}
+		if _, err := s.client.Lstat(to); err == nil {
+			return errors.New("target already exists")
+		}
+		if err := s.client.Rename(from, to); err != nil {
+			return err
+		}
+		return write(map[string]any{"type": "data", "payload": map[string]string{"path": to}})
+	case "upload.begin":
+		return s.beginUpload(request, write)
+	case "upload.chunk":
+		return s.writeUpload(request, write)
+	case "upload.finalize":
+		return s.finalizeUpload(request, write)
+	case "download":
+		return s.download(request, write)
+	default:
+		return errFileAction
+	}
+}
+
+func (s *session) beginUpload(request protocol.FileRequest, write func(any) error) error {
+	if request.Size < 0 || request.Offset != 0 || s.upload != nil {
+		return errors.New("upload parameters are invalid")
+	}
+	final, err := s.resolve(request.Path, true)
+	if err != nil {
+		return err
+	}
+	if _, err := s.client.Lstat(final); err == nil {
+		return errors.New("target already exists")
+	}
+	temporary, err := s.resolve(path.Join(path.Dir(final), "."+path.Base(final)+".v4-upload-"+randomID()), true)
+	if err != nil {
+		return err
+	}
+	file, err := s.client.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
+	if err != nil {
+		return err
+	}
+	s.upload = &upload{final: final, temporary: temporary, file: file, hash: sha256.New(), size: request.Size}
+	return write(map[string]any{"type": "data", "payload": map[string]any{"success": true, "action": "upload.begin", "path": final, "size": request.Size, "offset": 0}})
+}
+
+func (s *session) writeUpload(request protocol.FileRequest, write func(any) error) error {
+	upload := s.upload
+	if upload == nil || request.Offset != upload.written || request.Sequence != upload.nextSequence {
+		return errors.New("upload sequence is invalid")
+	}
+	var data []byte
+	if len(request.Data) == 0 || json.Unmarshal(request.Data, &data) != nil || len(data) > maxChunkBytes {
+		return errors.New("upload chunk is invalid")
+	}
+	if next := upload.written + int64(len(data)); next < upload.written || (upload.size > 0 && next > upload.size) {
+		return errors.New("upload size is invalid")
+	}
+	if _, err := upload.file.Write(data); err != nil {
+		return err
+	}
+	_, _ = upload.hash.Write(data)
+	upload.written += int64(len(data))
+	upload.nextSequence++
+	return write(map[string]any{"type": "data", "payload": map[string]any{"success": true, "action": "upload.chunk", "sequence": request.Sequence, "offset": request.Offset, "size": len(data)}})
+}
+
+func (s *session) finalizeUpload(request protocol.FileRequest, write func(any) error) error {
+	upload := s.upload
+	s.upload = nil
+	if upload == nil {
+		return errors.New("upload session is unavailable")
+	}
+	if err := upload.file.Close(); err != nil {
+		_ = s.client.Remove(upload.temporary)
+		return err
+	}
+	checksum := hex.EncodeToString(upload.hash.Sum(nil))
+	if (upload.size > 0 && upload.written != upload.size) || (request.Checksum != "" && !strings.EqualFold(strings.TrimSpace(request.Checksum), checksum)) {
+		_ = s.client.Remove(upload.temporary)
+		return errors.New("upload checksum or size is invalid")
+	}
+	if _, err := s.client.Lstat(upload.final); err == nil {
+		_ = s.client.Remove(upload.temporary)
+		return errors.New("target already exists")
+	}
+	if err := s.client.Rename(upload.temporary, upload.final); err != nil {
+		_ = s.client.Remove(upload.temporary)
+		return err
+	}
+	info, err := s.client.Stat(upload.final)
+	if err != nil {
+		return err
+	}
+	return write(map[string]any{"type": "data", "payload": map[string]any{"success": true, "action": "upload.finalize", "path": upload.final, "size": info.Size(), "checksum": checksum}})
+}
+
+func (s *session) download(request protocol.FileRequest, write func(any) error) error {
+	if request.Offset < 0 {
+		return errors.New("download offset is invalid")
+	}
+	value, err := s.resolve(request.Path, false)
+	if err != nil {
+		return err
+	}
+	file, err := s.client.Open(value)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	if _, err := file.Seek(request.Offset, io.SeekStart); err != nil {
+		return err
+	}
+	length := request.Length
+	if length <= 0 || length > maxChunkBytes {
+		length = maxChunkBytes
+	}
+	buffer := make([]byte, length)
+	offset, sequence := request.Offset, request.Sequence
+	for {
+		count, readErr := file.Read(buffer)
+		if count > 0 {
+			encoded, err := json.Marshal(buffer[:count])
+			if err != nil {
+				return err
+			}
+			payload := protocol.FileRequest{Action: "download.chunk", Offset: offset, Sequence: sequence, Data: encoded}
+			if err := write(map[string]any{"type": "data", "payload": payload}); err != nil {
+				return err
+			}
+			offset += int64(count)
+			sequence++
+		}
+		if errors.Is(readErr, io.EOF) {
+			return write(map[string]any{"type": "data", "payload": map[string]any{"action": "download.finalize", "sequence": sequence}})
+		}
+		if readErr != nil {
+			return readErr
+		}
+	}
+}
+
+func (s *session) resolve(raw string, allowMissing bool) (string, error) {
+	if raw == "" || strings.ContainsRune(raw, 0) {
+		return "", errPathDenied
+	}
+	cleaned := path.Clean(raw)
+	for _, root := range s.roots {
+		candidate := cleaned
+		if !remoteAbsolute(candidate) {
+			candidate = path.Join(root, candidate)
+		}
+		if !within(root, candidate) {
+			continue
+		}
+		resolved, err := resolvePath(s.client, candidate, allowMissing)
+		if err != nil || !within(root, resolved) {
+			continue
+		}
+		return resolved, nil
+	}
+	return "", errPathDenied
+}
+
+func resolvePath(client *sftp.Client, candidate string, allowMissing bool) (string, error) {
+	if real, err := client.RealPath(candidate); err == nil {
+		return path.Clean(real), nil
+	}
+	if !allowMissing {
+		return "", errPathDenied
+	}
+	missing := []string{}
+	probe := candidate
+	for range 128 {
+		real, err := client.RealPath(probe)
+		if err == nil {
+			for index := len(missing) - 1; index >= 0; index-- {
+				real = path.Join(real, missing[index])
+			}
+			return path.Clean(real), nil
+		}
+		parent := path.Dir(probe)
+		if parent == probe {
+			break
+		}
+		missing = append(missing, path.Base(probe))
+		probe = parent
+	}
+	return "", errPathDenied
+}
+
+func resolveRoots(client *sftp.Client, values []string) ([]string, error) {
+	roots := make([]string, 0, len(values))
+	for _, value := range values {
+		real, err := client.RealPath(value)
+		if err != nil {
+			return nil, err
+		}
+		info, err := client.Stat(real)
+		if err != nil || !info.IsDir() {
+			return nil, errors.New("configured root is unavailable")
+		}
+		roots = append(roots, path.Clean(real))
+	}
+	return roots, nil
+}
+
+func normalizedRoots(values []string) []string {
+	roots := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if remoteAbsolute(value) {
+			roots = append(roots, path.Clean(value))
+		}
+	}
+	return roots
+}
+
+func (s *session) isRoot(value string) bool {
+	for _, root := range s.roots {
+		if value == root {
+			return true
+		}
+	}
+	return false
+}
+
+func within(root, candidate string) bool {
+	root, candidate = path.Clean(root), path.Clean(candidate)
+	if root == "/" {
+		return remoteAbsolute(candidate)
+	}
+	return candidate == root || strings.HasPrefix(candidate, root+"/")
+}
+
+func remoteAbsolute(value string) bool {
+	if path.IsAbs(value) {
+		return true
+	}
+	return len(value) >= 3 && ((value[0] >= 'a' && value[0] <= 'z') || (value[0] >= 'A' && value[0] <= 'Z')) && value[1] == ':' && value[2] == '/'
+}
+
+func (s *session) cleanup() {
+	if s.upload == nil {
+		return
+	}
+	_ = s.upload.file.Close()
+	_ = s.client.Remove(s.upload.temporary)
+	s.upload = nil
+}
+
+func entry(fullPath string, info os.FileInfo) protocol.FileEntry {
+	return protocol.FileEntry{Name: path.Base(fullPath), Path: fullPath, Directory: info.IsDir(), Size: info.Size(), ModifiedAt: info.ModTime().UTC().Format(time.RFC3339Nano)}
+}
+
+func directFileAction(value string) string {
+	if value == "" {
+		return "file.direct.operation"
+	}
+	return "file.direct." + value
+}
+
+func clientMessage(err error) string {
+	switch {
+	case errors.Is(err, errPathDenied):
+		return "file path is denied"
+	case errors.Is(err, errFileAction):
+		return "file operation is unsupported"
+	default:
+		return "direct file operation failed"
+	}
+}
+
+func record(recorder audit.Recorder, ctx context.Context, user auth.User, action, hostID, target, outcome, message string) {
+	audit.RecordBestEffort(ctx, recorder, audit.Event{UserID: user.ID, Username: user.Username, Role: user.Role, Action: action, HostID: hostID, Target: target, Outcome: outcome, Message: message})
+}
+
+func randomID() string {
+	value := make([]byte, 12)
+	if _, err := rand.Read(value); err != nil {
+		return fmt.Sprintf("%d", time.Now().UnixNano())
+	}
+	return base64.RawURLEncoding.EncodeToString(value)
+}
+
+func sameOrigin(request *http.Request) bool {
+	origin := request.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	value, err := http.NewRequest(http.MethodGet, origin, nil)
+	return err == nil && value.URL.Host == request.Host
+}
