@@ -112,6 +112,59 @@ func TestShellRedirectsUnauthenticatedUsersAndRendersSelectedHost(t *testing.T) 
 	}
 }
 
+func TestLegacyLayoutIsTheSingleShellForV4AndPendingPages(t *testing.T) {
+	services := NewTestServices()
+	server := NewServer(services)
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/servers", "/monitor?host=host-1", "/software", "/alerts", "/hosts/host-1/monitoring"} {
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, request)
+		body := response.Body.String()
+		if response.Code != http.StatusOK || !strings.Contains(body, `id="panelNavigation"`) || !strings.Contains(body, `/legacy/css/v3.css`) || !strings.Contains(body, "Server Panel") {
+			t.Fatalf("unified shell %s = %d %s", path, response.Code, body)
+		}
+		if strings.Contains(body, `<header class="top">`) || !strings.Contains(body, `class="topbar"`) {
+			t.Fatalf("page %s rendered a second V4 shell", path)
+		}
+	}
+	if !strings.Contains(func() string {
+		request := httptest.NewRequest(http.MethodGet, "/software", nil)
+		request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, request)
+		return response.Body.String()
+	}(), "Backend pending") {
+		t.Fatal("pending Go modules must be explicit in the merged UI")
+	}
+}
+
+func TestLegacyVisualAssetsAreServedOutsideTheV4StaticTree(t *testing.T) {
+	services := NewTestServices()
+	services.LegacyRoot = filepath.Join("..", "..")
+	response := httptest.NewRecorder()
+	NewServer(services).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/legacy/css/v3.css", nil))
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "--card-radius") {
+		t.Fatalf("legacy CSS response = %d", response.Code)
+	}
+	response = httptest.NewRecorder()
+	NewServer(services).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/legacy/build/panel.exe", nil))
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("legacy asset mount must reject build artifacts, got %d", response.Code)
+	}
+	for _, path := range []string{"/legacy/js/app.js", "/legacy/images/logo.svg", "/legacy/icons/server.svg"} {
+		response = httptest.NewRecorder()
+		NewServer(services).ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusNotFound {
+			t.Fatalf("legacy asset mount must reject %s, got %d", path, response.Code)
+		}
+	}
+}
+
 func TestMonitoringCurrentRequiresSessionAndReturnsServerSample(t *testing.T) {
 	services := NewTestServices()
 	collector := &fakeMonitoringCollector{sample: monitoring.Sample{Hostname: "vm-01", ProcessCount: 7}}

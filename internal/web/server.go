@@ -33,6 +33,7 @@ type Services struct {
 	Credentials         *credentials.Resolver
 	Hosts               *hosts.AccessResolver
 	StaticDir           string
+	LegacyRoot          string
 	SecureCookies       bool
 	Monitor             monitoringCollector
 	Terminal            http.Handler
@@ -56,10 +57,13 @@ type Server struct {
 	filesShell    *template.Template
 	transferShell *template.Template
 	desktopShell  *template.Template
+	legacyShell   *template.Template
+	pendingPage   *template.Template
+	serversPage   *template.Template
 }
 
 func NewServer(services Services) *Server {
-	server := &Server{services: services, mux: http.NewServeMux(), shell: template.Must(template.New("shell").Parse(shellTemplatePhase21)), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), transferShell: template.Must(template.New("transfers").Parse(transferTemplate)), desktopShell: template.Must(template.New("desktop").Parse(remoteDesktopTemplate))}
+	server := &Server{services: services, mux: http.NewServeMux(), shell: template.Must(template.New("shell").Parse(shellTemplatePhase21)), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), transferShell: template.Must(template.New("transfers").Parse(transferTemplate)), desktopShell: template.Must(template.New("desktop").Parse(remoteDesktopTemplate)), legacyShell: template.Must(template.New("legacy-layout").Parse(legacyLayout)), pendingPage: template.Must(template.New("legacy-pending").Parse(legacyPendingContent)), serversPage: template.Must(template.New("legacy-servers").Parse(legacyServersContent))}
 	server.routes()
 	return server
 }
@@ -68,6 +72,16 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 }
 func (s *Server) routes() {
 	s.mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir(s.services.StaticDir))))
+	if strings.TrimSpace(s.services.LegacyRoot) != "" {
+		// The legacy shell only consumes its CSS. Keep the configurable root
+		// from becoming a static project-root or legacy business-code mount.
+		prefix := "/legacy/css/"
+		directory := filepath.Join(s.services.LegacyRoot, "css")
+		s.mux.Handle(prefix, http.StripPrefix(prefix, http.FileServer(http.Dir(directory))))
+	}
+	// Do not let other legacy-looking paths fall through to the application
+	// root handler. This also makes the static boundary explicit to callers.
+	s.mux.HandleFunc("/legacy/", http.NotFound)
 	s.mux.HandleFunc("/", s.home)
 	s.mux.HandleFunc("/health", s.health)
 	s.mux.HandleFunc("/login", s.login)
@@ -93,9 +107,10 @@ func (s *Server) routes() {
 	if s.services.Terminal != nil {
 		s.mux.Handle("/ws/v4/terminal", s.services.Terminal)
 	}
-	for _, path := range []string{"/servers", "/terminal", "/monitor", "/files", "/transfers", "/remote-desktop", "/software", "/host-operations", "/audit", "/settings"} {
+	for _, path := range []string{"/dashboard", "/servers", "/terminal", "/monitor", "/files", "/transfers", "/remote-desktop", "/software", "/host-operations", "/services", "/processes", "/ports", "/alerts", "/audit", "/ai", "/agents", "/settings"} {
 		s.mux.HandleFunc(path, s.pagePhase21)
 	}
+	s.mux.HandleFunc("/hosts/", s.hostWorkspace)
 }
 
 func (s *Server) remoteDesktopAPI(writer http.ResponseWriter, request *http.Request) {
@@ -703,6 +718,9 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 		}
 	}
 	view := s.shell
+	if request.URL.Path == "/servers" {
+		view = s.serversPage
+	}
 	terminalURL, terminalTransport, filesURL := "", "", ""
 	if selection.Host != nil {
 		if selection.Host.ConnectionMode == "agent" {
@@ -730,11 +748,36 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 		view = s.transferShell
 	} else if request.URL.Path == "/remote-desktop" {
 		view = s.desktopShell
+	} else if request.URL.Path != "/servers" && request.URL.Path != "/monitor" && request.URL.Path != "/terminal" && request.URL.Path != "/files" && request.URL.Path != "/transfers" && request.URL.Path != "/remote-desktop" {
+		view = s.pendingPage
 	}
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := view.Execute(writer, map[string]any{"User": user, "Hosts": visible, "Selected": selection.Host, "SelectionNotice": selection.Notice, "Page": request.URL.Path, "Now": time.Now().Format("2006-01-02 15:04"), "Monitor": currentSample, "MonitorError": monitorError, "TerminalURL": terminalURL, "TerminalTransport": terminalTransport, "FilesURL": filesURL}); err != nil {
+	data := map[string]any{"User": user, "Hosts": visible, "Selected": selection.Host, "SelectionNotice": selection.Notice, "Page": request.URL.Path, "Now": time.Now().Format("2006-01-02 15:04"), "Monitor": currentSample, "MonitorError": monitorError, "TerminalURL": terminalURL, "TerminalTransport": terminalTransport, "FilesURL": filesURL, "Title": request.URL.Path, "Pending": legacyPendingFor(request.URL.Path)}
+	if err := s.renderUnifiedPage(writer, request.URL.Path, data, view); err != nil {
 		http.Error(writer, "page rendering failed", http.StatusInternalServerError)
 	}
+}
+
+// hostWorkspace adapts the legacy host-detail URLs to the same Go-rendered
+// pages. The selected host remains session-owned; the URL is only a request
+// for a host and is checked by pagePhase21 through AccessibleHosts.
+func (s *Server) hostWorkspace(writer http.ResponseWriter, request *http.Request) {
+	parts := strings.Split(strings.Trim(strings.TrimPrefix(request.URL.Path, "/hosts/"), "/"), "/")
+	if len(parts) != 2 || parts[0] == "" {
+		http.NotFound(writer, request)
+		return
+	}
+	routes := map[string]string{"overview": "/dashboard", "monitoring": "/monitor", "terminal": "/terminal", "files": "/files", "transfers": "/transfers", "software": "/software", "operations": "/host-operations", "remote-desktop": "/remote-desktop"}
+	page, ok := routes[parts[1]]
+	if !ok {
+		http.NotFound(writer, request)
+		return
+	}
+	clone := request.Clone(request.Context())
+	clone.URL.Path = page
+	clone.URL.RawPath = ""
+	clone.URL.RawQuery = "host=" + url.QueryEscape(parts[0])
+	s.pagePhase21(writer, clone)
 }
 
 func (s *Server) monitorCurrent(writer http.ResponseWriter, request *http.Request) {
@@ -792,7 +835,7 @@ func writeAPIError(writer http.ResponseWriter, status int, message string) {
 	_ = json.NewEncoder(writer).Encode(map[string]any{"success": false, "message": message})
 }
 func (s *Server) home(writer http.ResponseWriter, request *http.Request) {
-	http.Redirect(writer, request, "/servers", http.StatusFound)
+	http.Redirect(writer, request, "/dashboard", http.StatusFound)
 }
 func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 	if request.Method == http.MethodGet {
@@ -906,5 +949,5 @@ func renderLogin(writer http.ResponseWriter, message string) {
 	_ = template.Must(template.New("login").Parse(loginTemplate)).Execute(writer, map[string]string{"Message": message})
 }
 
-const loginTemplate = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>服务器管理面板</title><style>body{margin:0;background:#f5f7fb;color:#17233d;font:14px system-ui}.auth{max-width:360px;margin:12vh auto;background:#fff;border:1px solid #e3e8f3;border-radius:8px;padding:28px}.auth input{box-sizing:border-box;width:100%;margin:8px 0;padding:10px;border:1px solid #cfd8e8;border-radius:6px}.auth button{width:100%;padding:10px;border:0;border-radius:6px;background:#635bdf;color:#fff}.error{color:#d63545}</style></head><body><form class="auth" method="post" action="/login"><h1>服务器管理面板</h1>{{if .Message}}<p class="error">{{.Message}}</p>{{end}}<input name="username" autocomplete="username" placeholder="用户名"><input name="password" type="password" autocomplete="current-password" placeholder="密码"><button>登录</button></form></body></html>`
+const loginTemplate = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/legacy/css/styles.css"><link rel="stylesheet" href="/legacy/css/v3.css"><title>Server Panel Login</title><style>.auth-page{min-height:100vh;display:grid;place-items:center;padding:24px}.auth-card{width:min(420px,100%);padding:32px}.auth-card .app-brand{margin-bottom:24px}.auth-card input{box-sizing:border-box;width:100%;margin:8px 0;padding:10px}.auth-card button{width:100%;margin-top:12px}.error{color:var(--error,#b93838)}</style></head><body><main class="auth-page"><form class="card auth-card" method="post" action="/login"><h1 class="app-brand">Server Panel</h1><p class="panel-subtitle">Unified Go control plane</p>{{if .Message}}<p class="error">{{.Message}}</p>{{end}}<label>Username<input name="username" autocomplete="username" placeholder="Username"></label><label>Password<input name="password" type="password" autocomplete="current-password" placeholder="Password"></label><button class="btn btn-primary" type="submit">Sign in</button></form></main></body></html>`
 const shellTemplate = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/static/css/styles.css"><title>服务器管理面板</title><style>:root{--primary:#635bdf;--ink:#17233d;--muted:#6d7b95;--line:#e1e7f1;--surface:#fff;--page:#f5f7fb}*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:14px system-ui}.top{height:62px;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:20px;padding:0 28px}.brand{font-weight:700}.user{margin-left:auto;color:var(--muted)}.layout{display:grid;grid-template-columns:190px 1fr;min-height:calc(100vh - 62px)}nav{padding:18px 12px;background:var(--surface);border-right:1px solid var(--line)}nav a{display:block;padding:10px 12px;margin:3px 0;border-radius:6px;color:var(--muted);text-decoration:none}nav a.active{background:var(--primary);color:#fff}main{padding:24px}.card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:18px;margin-bottom:16px}.host{display:flex;gap:10px;align-items:center}.badge{font-size:12px;padding:3px 7px;border-radius:4px;background:#e8f7ed;color:#22763b}.muted{color:var(--muted)}select{padding:8px;border:1px solid var(--line);border-radius:6px;background:#fff}</style></head><body><header class="top"><strong class="brand">服务器管理面板</strong><form method="get" action="{{.Page}}"><select name="host" onchange="this.form.submit()"><option value="">选择服务器</option>{{range .Hosts}}<option value="{{.ID}}" {{if $.Selected}}{{if eq $.Selected.ID .ID}}selected{{end}}{{end}}>{{.Name}}</option>{{end}}</select></form><span class="user">{{.User.Username}} · {{.User.Role}}</span><a href="/logout">退出</a></header><div class="layout"><nav><a class="{{if eq $.Page "/servers"}}active{{end}}" href="/servers">服务器</a><a class="{{if eq $.Page "/terminal"}}active{{end}}" href="/terminal">终端</a><a class="{{if eq $.Page "/monitor"}}active{{end}}" href="/monitor">监控</a><a class="{{if eq $.Page "/files"}}active{{end}}" href="/files">文件</a><a class="{{if eq $.Page "/settings"}}active{{end}}" href="/settings">设置</a></nav><main><section class="card"><h1>{{if eq .Page "/servers"}}服务器{{else}}{{.Page}}{{end}}</h1>{{if .Selected}}<div class="host"><strong>{{.Selected.Name}}</strong><span>{{.Selected.Address}}</span><span class="badge">{{.Selected.ConnectionMode}}</span></div>{{else}}<p class="muted">请选择一台已授权服务器后继续操作。</p>{{end}}</section><section class="card"><p class="muted">V4 Phase 1 服务端渲染 Shell。当前时间：{{.Now}}</p></section></main></div></body></html>`

@@ -30,6 +30,7 @@ import (
 func main() {
 	databasePath := env("PANEL_V4_DB_PATH", filepath.Join("data", "v4-panel.db"))
 	staticDir := env("PANEL_V4_STATIC_DIR", filepath.Join("web", "static"))
+	legacyRoot := env("PANEL_V4_LEGACY_UI_DIR", ".")
 	if err := web.ValidateStaticDir(staticDir); err != nil {
 		log.Fatalf("configure static assets: %v", err)
 	}
@@ -81,7 +82,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("configure V4 TLS: %v", err)
 	}
-	services := web.Services{Auth: authService, Credentials: credentialResolver, Hosts: hostResolver, StaticDir: staticDir, SecureCookies: certificate != "", Monitor: monitorService, Terminal: terminalHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop}
+	services := web.Services{Auth: authService, Credentials: credentialResolver, Hosts: hostResolver, StaticDir: staticDir, LegacyRoot: legacyRoot, SecureCookies: certificate != "", Monitor: monitorService, Terminal: terminalHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	server := &http.Server{Addr: address, Handler: web.NewServer(services), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
 	if certificate != "" {
