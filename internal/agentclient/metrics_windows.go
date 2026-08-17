@@ -53,49 +53,65 @@ func Identity() (protocol.Identity, error) {
 }
 
 func remoteDesktopCapability(edition string) protocol.RemoteDesktop {
-	capability := protocol.RemoteDesktop{}
 	home := strings.Contains(strings.ToLower(edition), "home")
-	listener, err := net.DialTimeout("tcp", "127.0.0.1:3389", time.Second)
-	if err == nil {
-		capability.Listening = true
-		capability.ServiceRunning = true
-		_ = listener.Close()
+	rdpListening := false
+	if !home {
+		listener, err := net.DialTimeout("tcp", "127.0.0.1:3389", time.Second)
+		if err == nil {
+			rdpListening = true
+			_ = listener.Close()
+		}
 	}
 	vnc, vncErr := net.DialTimeout("tcp", "127.0.0.1:5900", time.Second)
-	if vncErr == nil {
-		capability.AvailableProtocols = append(capability.AvailableProtocols, "vnc")
+	vncListening := vncErr == nil
+	if vncListening {
 		_ = vnc.Close()
 	}
-	if capability.Listening {
-		capability.AvailableProtocols = append(capability.AvailableProtocols, "rdp")
-	}
-	if home && !capability.Listening && len(capability.AvailableProtocols) == 0 {
-		capability.Reason = "Windows Home requires a localhost VNC service."
-	}
-	if !home && capability.Listening {
-		capability.PreferredProtocol = "rdp"
-	} else if len(capability.AvailableProtocols) > 0 {
-		capability.PreferredProtocol = capability.AvailableProtocols[0]
-	}
-	capability.Supported = len(capability.AvailableProtocols) > 0
-	if !capability.Supported && capability.Reason == "" {
-		capability.Reason = "No supported local desktop service is listening."
-	}
-	if home {
-		capability.Enabled = len(capability.AvailableProtocols) > 0
-		capability.ServiceRunning = capability.Enabled
-	}
+	rdpEnabled := false
 	if !home {
 		terminalKey, openErr := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\Terminal Server`, registry.QUERY_VALUE)
 		if openErr == nil {
 			denied, _, readErr := terminalKey.GetIntegerValue("fDenyTSConnections")
 			terminalKey.Close()
-			capability.Enabled = readErr == nil && denied == 0
+			rdpEnabled = readErr == nil && denied == 0
 		}
 	}
-	if !home && (!capability.Enabled || !capability.ServiceRunning || !capability.Listening) {
-		capability.Reason = "Remote Desktop is not enabled and listening locally."
-		capability.Supported = len(capability.AvailableProtocols) > 0
+	return desktopCapabilityFromLocalServices(home, rdpEnabled, rdpListening, vncListening)
+}
+
+// desktopCapabilityFromLocalServices keeps the protocol policy independent of
+// the operating-system probes so it cannot mistake a healthy VNC fallback for
+// an unavailable desktop service. Listening and ServiceRunning describe the
+// selected local desktop surface, not just the Windows RDP listener.
+func desktopCapabilityFromLocalServices(home, rdpEnabled, rdpListening, vncListening bool) protocol.RemoteDesktop {
+	capability := protocol.RemoteDesktop{Listening: rdpListening || vncListening}
+	if vncListening {
+		capability.AvailableProtocols = append(capability.AvailableProtocols, "vnc")
+	}
+	if rdpListening && !home {
+		capability.AvailableProtocols = append(capability.AvailableProtocols, "rdp")
+	}
+	capability.Supported = len(capability.AvailableProtocols) > 0
+	capability.ServiceRunning = capability.Listening
+	if home {
+		capability.Enabled = vncListening
+		if vncListening {
+			capability.PreferredProtocol = "vnc"
+		} else {
+			capability.Reason = "Windows Home requires a localhost VNC service."
+		}
+		return capability
+	}
+	capability.Enabled = rdpEnabled || vncListening
+	if rdpEnabled && rdpListening {
+		capability.PreferredProtocol = "rdp"
+	} else if vncListening {
+		capability.PreferredProtocol = "vnc"
+	} else if rdpListening {
+		capability.PreferredProtocol = "rdp"
+	}
+	if !capability.Supported {
+		capability.Reason = "No supported local desktop service is listening."
 	}
 	return capability
 }
