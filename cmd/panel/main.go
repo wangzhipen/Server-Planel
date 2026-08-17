@@ -14,6 +14,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
+	"github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
@@ -91,6 +92,18 @@ func main() {
 	monitorService := monitoring.NewService(&monitoring.RoutingCollector{Hosts: hostResolver, Direct: monitorCollector, Agent: &monitoring.AgentCollector{Hosts: hostResolver, Agents: agents}}, monitoring.NewSQLiteHistoryRepository(migrations.Database()))
 	alertService := alerts.NewService(hostResolver, alerts.NewSQLiteRepository(migrations.Database()))
 	settingsService := settings.NewService(settings.NewSQLiteStore(migrations.Database()))
+	aiService := ai.NewService(migrations.Database(), ai.Config{ProviderID: env("PANEL_AI_PROVIDER_ID", "default"), ProviderName: env("PANEL_AI_PROVIDER_NAME", "AI Provider"), BaseURL: env("PANEL_AI_BASE_URL", ""), Model: env("PANEL_AI_MODEL", ""), APIKey: env("PANEL_AI_API_KEY", ""), Reasoning: env("PANEL_AI_REASONING", "false") == "true", Context: func(ctx context.Context, userID, role, hostID, contextType string) (string, error) {
+		user := hosts.User{ID: userID, Role: role}
+		host, err := hostResolver.AuthorizeHost(user, hostID)
+		if err != nil {
+			return "", hosts.ErrDenied
+		}
+		sample, err := monitorService.Collect(ctx, user, host.ID)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("host=%s address=%s os=%s source=%s capturedAt=%s cpuUsage=%.1f memoryUsage=%.1f load1=%.2f uptimeSeconds=%.0f processCount=%d tcpConnections=%d diskCount=%d networkCount=%d context=%s", host.Name, host.Address, host.OS, sample.Source, sample.CapturedAt.UTC().Format(time.RFC3339), sample.CPU.Usage, sample.Memory.Usage, sample.Load.One, sample.UptimeSeconds, sample.ProcessCount, sample.TCPConnections, len(sample.Disk), len(sample.Network), contextType), nil
+	}})
 	monitorService.Alerts = alertService
 	alertService.Start(context.Background(), monitorService.Collector, time.Minute)
 	dashboardService := &dashboard.Service{Hosts: hostResolver, Agents: agents, Monitor: monitorService, Transfers: transferService, Desktop: remoteDesktop}
@@ -100,7 +113,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("configure V4 TLS: %v", err)
 	}
-	services := web.Services{Auth: authService, Credentials: credentialResolver, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, StaticDir: staticDir, LegacyRoot: legacyRoot, SecureCookies: certificate != "", Monitor: monitorService, Terminal: terminalHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService}
+	services := web.Services{Auth: authService, Credentials: credentialResolver, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, StaticDir: staticDir, LegacyRoot: legacyRoot, SecureCookies: certificate != "", Monitor: monitorService, Terminal: terminalHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	server := &http.Server{Addr: address, Handler: web.NewServer(services), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
 	if certificate != "" {

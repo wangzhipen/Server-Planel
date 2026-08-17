@@ -28,7 +28,7 @@ and AI launcher without an iframe or a second V4 dashboard.
 | 设置 | `/settings` | Go SettingsService panel scope; sensitive credentials, AI, and security remain separate services |
 | 告警 | `/alerts` | Go AlertService rules, lifecycle history, HostAccess and server-side evaluation |
 | Agent | `/agents` | Agent enrollment/status APIs, integrated under 服务器 |
-| AI | `/ai` and floating launcher | pending Go AIService migration |
+| AI | `/ai` and floating launcher | Go AIService provider/conversation/stream/usage APIs; context expansion pending |
 | 远程桌面 | `/hosts/{id}/remote-desktop` | RemoteDesktopService, noVNC, RDP/VNC Tunnel |
 
 ## Migration Status
@@ -61,6 +61,9 @@ and AI launcher without an iframe or a second V4 dashboard.
   API persists an allowlisted set of UI, monitoring, alert, and software task
   parameters in SQLite through one transaction; credentials, tokens, API keys,
   and other secrets are neither accepted nor returned by this endpoint.
+- The floating AI workbench now uses `/api/v4/ai/*`. Provider metadata never
+  includes the server-side API key; conversation and usage rows are user-scoped,
+  and host monitoring context is built by Go after HostAccess authorization.
 - Thin browser runtimes are limited to shell icons, theme/navigation behavior,
   upload file selection/progress and Agent file streaming, terminal/noVNC rendering, and
   WebSocket interaction. Business authorization and task state remain in Go.
@@ -83,7 +86,7 @@ and AI launcher without an iframe or a second V4 dashboard.
 
 ## Remaining Backend Work
 
-AI, sensitive Settings tabs, and complete source form CRUD still require Go services
+AI alert/log/command context, sensitive Settings tabs, and complete source form CRUD still require Go services
 and route coverage. Existing Phase 3 Agent, Monitoring, Terminal,
 Files, Transfer, and Remote Desktop backends are kept unchanged and are
 integrated through the production shell.

@@ -19,6 +19,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
+	"github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
@@ -57,6 +58,7 @@ type Services struct {
 	Software            *software.Service
 	Alerts              *alerts.Service
 	Settings            *settings.Service
+	AI                  *ai.Service
 }
 
 type monitoringCollector interface {
@@ -131,6 +133,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v4/alerts", s.alertAPI)
 	s.mux.HandleFunc("/api/v4/alerts/", s.alertAPI)
 	s.mux.HandleFunc("/api/v4/settings/panel", s.settingsAPI)
+	s.mux.HandleFunc("/api/v4/ai/", s.aiAPI)
 	if s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
 		s.mux.Handle("/ws/v4/agent", &agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, Agents: s.services.Agents})
 	}

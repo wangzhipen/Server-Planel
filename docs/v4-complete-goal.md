@@ -25,7 +25,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Host Operations | in progress | `internal/operations`, Agent fixed-command tests, Web auth tests | not executed through Go UI | Direct/Agent real operation acceptance and audit integration |
 | Alerts | completed in Go; live notifications pending | `internal/alerts`, `/api/v4/alerts/*`, Web/API tests | not executed on live estate this milestone | Add live threshold/offline and notification delivery acceptance |
 | Audit | in progress | `internal/audit`, `/api/v4/audit`, Web isolation tests | not executed on live Windows/Linux estate | Add export/pagination UI wiring and audit events for remaining services |
-| AI | pending | legacy Node tests only | not executed through Go UI | Go provider/conversation/stream/usage services |
+| AI | in progress (Go core) | `internal/ai`, `/api/v4/ai/*`, Web/API tests | provider/browser/LLM not executed in this milestone | alerts/logs/command context and live provider acceptance |
 | Agent management | in progress | enrollment/heartbeat/tunnel tests | Linux/Windows Agent previously online | Source controls and status/capability route |
 | Settings | completed (panel scope) | `internal/settings`, `/api/v4/settings/panel`, Web/API tests | not executed through Go UI | Credentials, AI, and security tabs remain separate migrations |
 | Restart/recovery | in progress | Agent/session tests | Panel/Agent restart previously run | Re-run after final Go modules |
@@ -51,7 +51,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Operations | overview/services/processes/ports/actions | `OperationService`, `/api/v4/hosts/{id}/{area}` | planned | planned | planned | protocol | partial | in progress |
 | Alerts | rules/threshold/pending/firing/resolved/history | `AlertService`, SQLite alert repository, `/api/v4/alerts/*` | server-side monitor evaluation | server-side Agent availability evaluation | server-side Agent availability evaluation | yes | not executed | complete (code) |
 | Audit | filters/export/pagination | `AuditService`, `/api/v4/audit` | all | all | all | yes | partial | in progress |
-| AI | launcher/context/conversation/stream/usage | AIService | n/a | n/a | n/a | legacy only | no | pending |
+| AI | launcher/context/conversation/stream/usage | `AIService`, SQLite conversations/usage, `/api/v4/ai/*` | n/a | n/a | n/a | yes | not executed | in progress (core) |
 | Remote Desktop | capability/connect/disconnect/reconnect | RemoteDesktopService/noVNC | no | VNC | VNC/RDP | yes | yes | complete |
 | Settings | panel/monitor/alert/software settings save | `SettingsService`, SQLite allowlist, `/api/v4/settings/panel` | n/a | n/a | n/a | yes | not executed | complete (panel scope) |
 
@@ -105,6 +105,6 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 
 ## Remaining
 
-Host Operations, Audit, AI, full source-panel
+Host Operations, Audit, AI context expansion, full source-panel
 parity, Connect/Upload action wiring, final real Windows/Linux regression,
 cross-host recovery, and final production-readiness audit.

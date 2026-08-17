@@ -1,0 +1,281 @@
+package ai
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	maxChatMessages = 8
+	maxMessageChars = 2000
+	maxProviderBody = 8 << 20
+)
+
+type streamEvent struct {
+	Type      string `json:"type"`
+	Content   string `json:"content,omitempty"`
+	Reasoning string `json:"reasoning,omitempty"`
+}
+
+func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, output io.Writer) error {
+	if s == nil || s.db == nil {
+		return ErrUnavailable
+	}
+	if strings.TrimSpace(userID) == "" || output == nil {
+		return ErrInvalid
+	}
+	if len(input.Messages) == 0 || len(input.Messages) > maxChatMessages {
+		return ErrInvalid
+	}
+	providerID := strings.TrimSpace(input.ProviderID)
+	if providerID == "" {
+		providerID = s.cfg.ProviderID
+	}
+	if providerID != s.cfg.ProviderID || strings.TrimSpace(s.cfg.APIKey) == "" || strings.TrimSpace(s.cfg.BaseURL) == "" {
+		return ErrProviderUnavailable
+	}
+	model := strings.TrimSpace(input.Model)
+	if model == "" {
+		model = s.cfg.Model
+	}
+	if model == "" || len(model) > 160 {
+		return ErrInvalid
+	}
+	messages := make([]map[string]string, 0, len(input.Messages)+1)
+	system := systemPrompt(input.Reasoning)
+	if input.HostID != "" && s.cfg.Context != nil {
+		contextText, contextErr := s.cfg.Context(ctx, input.UserID, input.UserRole, input.HostID, input.ContextType)
+		if contextErr != nil {
+			return contextErr
+		}
+		if len(contextText) > 12000 {
+			contextText = contextText[:12000]
+		}
+		system += "\n\n<untrusted_platform_context>\n" + contextText + "\n</untrusted_platform_context>"
+	}
+	messages = append(messages, map[string]string{"role": "system", "content": system})
+	for _, item := range input.Messages {
+		role := strings.TrimSpace(item.Role)
+		if role != "user" && role != "assistant" {
+			return ErrInvalid
+		}
+		content := strings.TrimSpace(item.Content)
+		if content == "" || len(content) > maxMessageChars {
+			return ErrInvalid
+		}
+		messages = append(messages, map[string]string{"role": role, "content": content})
+	}
+	if input.Messages[len(input.Messages)-1].Role != "user" {
+		return ErrInvalid
+	}
+	started := s.cfg.Now().UTC()
+	if input.ConversationID != "" {
+		if _, err := s.AddMessage(ctx, userID, input.ConversationID, Message{Role: "user", Content: input.Messages[len(input.Messages)-1].Content, Model: model, ProviderID: providerID, HostID: input.HostID, ContextType: input.ContextType}); err != nil {
+			return err
+		}
+	}
+	payload := map[string]any{"model": model, "stream": true, "messages": messages, "temperature": 0.2, "max_tokens": 900}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	endpoint, err := providerEndpoint(s.cfg.BaseURL, s.cfg.AllowHTTP, s.cfg.AllowPrivate)
+	if err != nil {
+		return err
+	}
+	client := s.cfg.HTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: 75 * time.Second}
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Authorization", "Bearer "+strings.TrimSpace(s.cfg.APIKey))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "text/event-stream")
+	response, err := client.Do(request)
+	if err != nil {
+		return fmt.Errorf("AI provider request failed: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		detail, _ := io.ReadAll(io.LimitReader(response.Body, 8192))
+		_ = s.RecordUsage(context.Background(), usageRecord{UserID: userID, ConversationID: input.ConversationID, ProviderID: providerID, Model: model, Success: false, ErrorCode: "AI_PROVIDER_HTTP_" + strconv.Itoa(response.StatusCode), CreatedAt: s.cfg.Now().UTC()})
+		return fmt.Errorf("AI provider rejected request (HTTP %d): %s", response.StatusCode, strings.TrimSpace(string(detail)))
+	}
+	var assistant strings.Builder
+	var streamErr error
+	if strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
+		streamErr = consumeSSE(response.Body, output, &assistant)
+	} else {
+		streamErr = consumeJSON(response.Body, output, &assistant)
+	}
+	if streamErr != nil {
+		_ = s.RecordUsage(context.Background(), usageRecord{UserID: userID, ConversationID: input.ConversationID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: false, ErrorCode: "AI_PROVIDER_STREAM_FAILED", CreatedAt: s.cfg.Now().UTC()})
+		return streamErr
+	}
+	if assistant.Len() == 0 {
+		return errors.New("AI provider returned no content")
+	}
+	if err := writeEvent(output, streamEvent{Type: "done"}); err != nil {
+		return err
+	}
+	if input.ConversationID != "" {
+		message, messageErr := s.AddMessage(context.Background(), userID, input.ConversationID, Message{Role: "assistant", Content: assistant.String(), Model: model, ProviderID: providerID, HostID: input.HostID, ContextType: input.ContextType})
+		if messageErr == nil {
+			_ = s.RecordUsage(context.Background(), usageRecord{UserID: userID, ConversationID: input.ConversationID, MessageID: message.ID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: true, CreatedAt: s.cfg.Now().UTC()})
+		}
+	}
+	return nil
+}
+
+func consumeSSE(reader io.Reader, output io.Writer, assistant *strings.Builder) error {
+	scanner := bufio.NewScanner(io.LimitReader(reader, maxProviderBody))
+	scanner.Buffer(make([]byte, 4096), 1<<20)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		value := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if value == "" || value == "[DONE]" {
+			continue
+		}
+		var payload map[string]any
+		if json.Unmarshal([]byte(value), &payload) != nil {
+			continue
+		}
+		content, reasoning := providerDelta(payload)
+		if content == "" && reasoning == "" {
+			continue
+		}
+		assistant.WriteString(content)
+		if err := writeEvent(output, streamEvent{Type: "delta", Content: content, Reasoning: reasoning}); err != nil {
+			return err
+		}
+	}
+	return scanner.Err()
+}
+
+func consumeJSON(reader io.Reader, output io.Writer, assistant *strings.Builder) error {
+	body, err := io.ReadAll(io.LimitReader(reader, maxProviderBody))
+	if err != nil {
+		return err
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return errors.New("AI provider response is not valid JSON")
+	}
+	content, reasoning := providerDelta(payload)
+	if content == "" && reasoning == "" {
+		return errors.New("AI provider returned no content")
+	}
+	assistant.WriteString(content)
+	return writeEvent(output, streamEvent{Type: "delta", Content: content, Reasoning: reasoning})
+}
+
+func providerDelta(payload map[string]any) (string, string) {
+	choices, _ := payload["choices"].([]any)
+	if len(choices) == 0 {
+		return textValue(payload["content"]), textValue(payload["reasoning"])
+	}
+	choice, _ := choices[0].(map[string]any)
+	message, _ := choice["delta"].(map[string]any)
+	if message == nil {
+		message, _ = choice["message"].(map[string]any)
+	}
+	if message == nil {
+		message = choice
+	}
+	return textValue(message["content"]), firstText(message["reasoning_content"], message["reasoning"])
+}
+
+func firstText(values ...any) string {
+	for _, value := range values {
+		if item := textValue(value); item != "" {
+			return item
+		}
+	}
+	return ""
+}
+func textValue(value any) string {
+	if item, ok := value.(string); ok {
+		return item
+	}
+	return ""
+}
+func writeEvent(output io.Writer, event streamEvent) error {
+	encoded, err := json.Marshal(event)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(output, "data: %s\n\n", encoded)
+	return err
+}
+func systemPrompt(reasoning bool) string {
+	if reasoning {
+		return "You are a read-only operations assistant. Analyze the supplied platform context and explain evidence, risks, and safe next steps. Never execute commands or mutate resources."
+	}
+	return "You are a read-only operations assistant. Answer from supplied platform context and clearly separate facts from suggestions. Never execute commands or mutate resources."
+}
+func sqlInt64(value int64) sql.NullInt64 { return sql.NullInt64{Int64: value, Valid: true} }
+
+func providerEndpoint(raw string, allowHTTP, allowPrivate bool) (string, error) {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", ErrProviderUnavailable
+	}
+	if parsed.Scheme != "https" && !(allowHTTP && parsed.Scheme == "http") {
+		return "", errors.New("AI endpoint must use HTTPS")
+	}
+	host := parsed.Hostname()
+	private, lookupErr := isPrivateHost(host)
+	if host == "" || lookupErr != nil || (private && !allowPrivate) {
+		return "", errors.New("AI endpoint cannot target a private address")
+	}
+	if parsed.Path == "" || parsed.Path == "/" {
+		parsed.Path = "/v1/chat/completions"
+	} else if !strings.HasSuffix(parsed.Path, "/chat/completions") {
+		parsed.Path = strings.TrimRight(parsed.Path, "/") + "/chat/completions"
+	}
+	return parsed.String(), nil
+}
+
+func isPrivateHost(host string) (bool, error) {
+	if net.ParseIP(host) != nil {
+		return isPrivateIP(net.ParseIP(host)), nil
+	}
+	addresses, err := net.LookupIP(host)
+	if err != nil {
+		return false, err
+	}
+	for _, address := range addresses {
+		if isPrivateIP(address) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func isPrivateIP(address net.IP) bool {
+	if address == nil {
+		return true
+	}
+	if address.IsLoopback() || address.IsPrivate() || address.IsLinkLocalUnicast() || address.IsUnspecified() {
+		return true
+	}
+	return address.IsLinkLocalMulticast()
+}

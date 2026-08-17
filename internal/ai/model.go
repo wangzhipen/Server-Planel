@@ -1,0 +1,66 @@
+package ai
+
+import "time"
+
+type Provider struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Model     string `json:"model"`
+	Reasoning bool   `json:"reasoning"`
+}
+
+type Conversation struct {
+	ID            string    `json:"id"`
+	Title         string    `json:"title"`
+	UserID        string    `json:"-"`
+	DefaultHostID string    `json:"defaultHostId,omitempty"`
+	CreatedAt     time.Time `json:"createdAt"`
+	UpdatedAt     time.Time `json:"updatedAt"`
+}
+
+type Message struct {
+	ID             string    `json:"id"`
+	ConversationID string    `json:"conversationId"`
+	Role           string    `json:"role"`
+	Content        string    `json:"content"`
+	Model          string    `json:"model,omitempty"`
+	ProviderID     string    `json:"providerId,omitempty"`
+	HostID         string    `json:"hostId,omitempty"`
+	ContextType    string    `json:"contextType,omitempty"`
+	CreatedAt      time.Time `json:"createdAt"`
+}
+
+type UsageSummary struct {
+	Requests    int     `json:"requests"`
+	Successes   int     `json:"successes"`
+	KnownTokens int64   `json:"knownTokens"`
+	AvgLatency  float64 `json:"avgLatencyMs"`
+}
+
+type ChatMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+type ChatRequest struct {
+	ProviderID     string        `json:"providerId"`
+	Model          string        `json:"model"`
+	ConversationID string        `json:"conversationId"`
+	Messages       []ChatMessage `json:"messages"`
+	HostID         string        `json:"hostId"`
+	ContextType    string        `json:"contextType"`
+	Reasoning      bool          `json:"reasoning"`
+	UserID         string        `json:"-"`
+	UserRole       string        `json:"-"`
+}
+
+var (
+	ErrUnavailable         = errorText("AI service unavailable")
+	ErrNotFound            = errorText("AI conversation not found")
+	ErrInvalid             = errorText("AI request is invalid")
+	ErrProviderUnavailable = errorText("AI provider is unavailable")
+)
+
+type errorText string
+
+func (e errorText) Error() string { return string(e) }

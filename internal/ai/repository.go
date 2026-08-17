@@ -1,0 +1,224 @@
+package ai
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+func ensureSchema(ctx context.Context, db *sql.DB) error {
+	_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS ai_conversations (
+		id TEXT PRIMARY KEY,
+		title TEXT NOT NULL,
+		user_id TEXT NOT NULL,
+		default_host_id TEXT NOT NULL DEFAULT '',
+		created_at TEXT NOT NULL,
+		updated_at TEXT NOT NULL
+	);
+	CREATE INDEX IF NOT EXISTS ai_conversations_user_updated ON ai_conversations(user_id, updated_at DESC);
+	CREATE TABLE IF NOT EXISTS ai_messages (
+		id TEXT PRIMARY KEY,
+		conversation_id TEXT NOT NULL,
+		role TEXT NOT NULL CHECK (role IN ('user','assistant')),
+		content TEXT NOT NULL,
+		model TEXT NOT NULL DEFAULT '',
+		provider_id TEXT NOT NULL DEFAULT '',
+		host_id TEXT NOT NULL DEFAULT '',
+		context_type TEXT NOT NULL DEFAULT '',
+		created_at TEXT NOT NULL,
+		FOREIGN KEY (conversation_id) REFERENCES ai_conversations(id) ON DELETE CASCADE
+	);
+	CREATE INDEX IF NOT EXISTS ai_messages_conversation_created ON ai_messages(conversation_id, created_at, id);
+	CREATE TABLE IF NOT EXISTS ai_usage_records (
+		id TEXT PRIMARY KEY,
+		conversation_id TEXT,
+		message_id TEXT,
+		provider_id TEXT NOT NULL DEFAULT '',
+		model TEXT NOT NULL DEFAULT '',
+		prompt_tokens INTEGER,
+		completion_tokens INTEGER,
+		total_tokens INTEGER,
+		latency_ms INTEGER,
+		streaming INTEGER NOT NULL DEFAULT 0,
+		success INTEGER NOT NULL DEFAULT 0,
+		error_code TEXT NOT NULL DEFAULT '',
+		user_id TEXT NOT NULL,
+		created_at TEXT NOT NULL
+	);
+	CREATE INDEX IF NOT EXISTS ai_usage_user_created ON ai_usage_records(user_id, created_at);`)
+	return err
+}
+
+func createConversation(ctx context.Context, db *sql.DB, item Conversation) error {
+	_, err := db.ExecContext(ctx, `INSERT INTO ai_conversations (id,title,user_id,default_host_id,created_at,updated_at) VALUES (?,?,?,?,?,?)`, item.ID, item.Title, item.UserID, item.DefaultHostID, formatTime(item.CreatedAt), formatTime(item.UpdatedAt))
+	return err
+}
+
+func readConversation(row *sql.Row) (Conversation, error) {
+	var item Conversation
+	var created, updated string
+	err := row.Scan(&item.ID, &item.Title, &item.UserID, &item.DefaultHostID, &created, &updated)
+	if err != nil {
+		return Conversation{}, err
+	}
+	item.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
+	item.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updated)
+	return item, nil
+}
+
+func getConversation(ctx context.Context, db *sql.DB, userID, id string) (Conversation, error) {
+	return readConversation(db.QueryRowContext(ctx, `SELECT id,title,user_id,default_host_id,created_at,updated_at FROM ai_conversations WHERE id=? AND user_id=?`, id, userID))
+}
+
+func listConversations(ctx context.Context, db *sql.DB, userID string, limit, offset int) ([]Conversation, int, error) {
+	if limit < 1 || limit > 100 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	var total int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM ai_conversations WHERE user_id=?`, userID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := db.QueryContext(ctx, `SELECT id,title,user_id,default_host_id,created_at,updated_at FROM ai_conversations WHERE user_id=? ORDER BY updated_at DESC,id DESC LIMIT ? OFFSET ?`, userID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	items := make([]Conversation, 0)
+	for rows.Next() {
+		var item Conversation
+		var created, updated string
+		if err := rows.Scan(&item.ID, &item.Title, &item.UserID, &item.DefaultHostID, &created, &updated); err != nil {
+			return nil, 0, err
+		}
+		item.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
+		item.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updated)
+		items = append(items, item)
+	}
+	return items, total, rows.Err()
+}
+
+func updateConversation(ctx context.Context, db *sql.DB, userID string, item Conversation) error {
+	result, err := db.ExecContext(ctx, `UPDATE ai_conversations SET title=?,default_host_id=?,updated_at=? WHERE id=? AND user_id=?`, item.Title, item.DefaultHostID, formatTime(item.UpdatedAt), item.ID, userID)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func deleteConversation(ctx context.Context, db *sql.DB, userID, id string) error {
+	result, err := db.ExecContext(ctx, `DELETE FROM ai_conversations WHERE id=? AND user_id=?`, id, userID)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func addMessage(ctx context.Context, db *sql.DB, userID, conversationID string, item Message) (Message, error) {
+	conversation, err := getConversation(ctx, db, userID, conversationID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Message{}, ErrNotFound
+	}
+	if err != nil {
+		return Message{}, err
+	}
+	_ = conversation
+	if item.ID == "" {
+		item.ID = uuid.NewString()
+	}
+	if item.CreatedAt.IsZero() {
+		item.CreatedAt = time.Now().UTC()
+	}
+	_, err = db.ExecContext(ctx, `INSERT INTO ai_messages (id,conversation_id,role,content,model,provider_id,host_id,context_type,created_at) VALUES (?,?,?,?,?,?,?,?,?)`, item.ID, conversationID, item.Role, item.Content, item.Model, item.ProviderID, item.HostID, item.ContextType, formatTime(item.CreatedAt))
+	if err != nil {
+		return Message{}, err
+	}
+	_, err = db.ExecContext(ctx, `UPDATE ai_conversations SET updated_at=? WHERE id=? AND user_id=?`, formatTime(item.CreatedAt), conversationID, userID)
+	if err != nil {
+		return Message{}, err
+	}
+	item.ConversationID = conversationID
+	return item, nil
+}
+
+func listMessages(ctx context.Context, db *sql.DB, userID, conversationID string, limit, offset int) ([]Message, error) {
+	if _, err := getConversation(ctx, db, userID, conversationID); errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	if limit < 1 || limit > 200 {
+		limit = 100
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	rows, err := db.QueryContext(ctx, `SELECT id,conversation_id,role,content,model,provider_id,host_id,context_type,created_at FROM ai_messages WHERE conversation_id=? ORDER BY created_at,id LIMIT ? OFFSET ?`, conversationID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]Message, 0)
+	for rows.Next() {
+		var item Message
+		var created string
+		if err := rows.Scan(&item.ID, &item.ConversationID, &item.Role, &item.Content, &item.Model, &item.ProviderID, &item.HostID, &item.ContextType, &created); err != nil {
+			return nil, err
+		}
+		item.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+type usageRecord struct {
+	UserID, ConversationID, MessageID, ProviderID, Model, ErrorCode string
+	PromptTokens, CompletionTokens, TotalTokens, LatencyMS          sql.NullInt64
+	Streaming, Success                                              bool
+	CreatedAt                                                       time.Time
+}
+
+func recordUsage(ctx context.Context, db *sql.DB, item usageRecord) error {
+	_, err := db.ExecContext(ctx, `INSERT INTO ai_usage_records (id,conversation_id,message_id,provider_id,model,prompt_tokens,completion_tokens,total_tokens,latency_ms,streaming,success,error_code,user_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, uuid.NewString(), nullable(item.ConversationID), nullable(item.MessageID), item.ProviderID, item.Model, item.PromptTokens, item.CompletionTokens, item.TotalTokens, item.LatencyMS, boolInt(item.Streaming), boolInt(item.Success), item.ErrorCode, item.UserID, formatTime(item.CreatedAt))
+	return err
+}
+
+func usageSummary(ctx context.Context, db *sql.DB, userID string, from time.Time) (UsageSummary, error) {
+	var item UsageSummary
+	err := db.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(SUM(CASE WHEN success=1 THEN 1 ELSE 0 END),0),COALESCE(SUM(CASE WHEN total_tokens IS NULL THEN 0 ELSE total_tokens END),0),COALESCE(AVG(CASE WHEN latency_ms IS NULL THEN NULL ELSE latency_ms END),0) FROM ai_usage_records WHERE user_id=? AND created_at>=?`, userID, formatTime(from)).Scan(&item.Requests, &item.Successes, &item.KnownTokens, &item.AvgLatency)
+	return item, err
+}
+
+func nullable(value string) any {
+	if strings.TrimSpace(value) == "" {
+		return nil
+	}
+	return value
+}
+func boolInt(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
+}
+func formatTime(value time.Time) string { return value.UTC().Format(time.RFC3339Nano) }

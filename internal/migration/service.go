@@ -231,6 +231,48 @@ CREATE INDEX IF NOT EXISTS alert_events_instance_occurred ON alert_events(alert_
 	value TEXT NOT NULL,
 	updated_at TEXT NOT NULL
 );`)
+	if err != nil {
+		return err
+	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS ai_conversations (
+	 id TEXT PRIMARY KEY,
+	 title TEXT NOT NULL,
+	 user_id TEXT NOT NULL,
+	 default_host_id TEXT NOT NULL DEFAULT '',
+	 created_at TEXT NOT NULL,
+	 updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ai_conversations_user_updated ON ai_conversations(user_id, updated_at DESC);
+CREATE TABLE IF NOT EXISTS ai_messages (
+	 id TEXT PRIMARY KEY,
+	 conversation_id TEXT NOT NULL,
+	 role TEXT NOT NULL CHECK (role IN ('user','assistant')),
+	 content TEXT NOT NULL,
+	 model TEXT NOT NULL DEFAULT '',
+	 provider_id TEXT NOT NULL DEFAULT '',
+	 host_id TEXT NOT NULL DEFAULT '',
+	 context_type TEXT NOT NULL DEFAULT '',
+	 created_at TEXT NOT NULL,
+	 FOREIGN KEY (conversation_id) REFERENCES ai_conversations(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS ai_messages_conversation_created ON ai_messages(conversation_id, created_at, id);
+CREATE TABLE IF NOT EXISTS ai_usage_records (
+	 id TEXT PRIMARY KEY,
+	 conversation_id TEXT,
+	 message_id TEXT,
+	 provider_id TEXT NOT NULL DEFAULT '',
+	 model TEXT NOT NULL DEFAULT '',
+	 prompt_tokens INTEGER,
+	 completion_tokens INTEGER,
+	 total_tokens INTEGER,
+	 latency_ms INTEGER,
+	 streaming INTEGER NOT NULL DEFAULT 0,
+	 success INTEGER NOT NULL DEFAULT 0,
+	 error_code TEXT NOT NULL DEFAULT '',
+	 user_id TEXT NOT NULL,
+	 created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ai_usage_user_created ON ai_usage_records(user_id, created_at);`)
 	return err
 }
 func (s *Service) MigrateV3(ctx context.Context, sourcePath string) (Result, error) {
