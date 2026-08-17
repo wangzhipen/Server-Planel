@@ -82,6 +82,23 @@ type OperationResponse struct {
 	Output  string `json:"output,omitempty"`
 	Error   string `json:"error,omitempty"`
 }
+
+// SoftwareRequest is a closed, catalog-derived deployment request. The Agent
+// validates the identifiers again; the Panel never sends a shell command.
+type SoftwareRequest struct {
+	Operation string `json:"operation"`
+	Software  string `json:"softwareId"`
+	Version   string `json:"version"`
+	TargetDir string `json:"targetDir,omitempty"`
+}
+
+type SoftwareResponse struct {
+	Success   bool   `json:"success"`
+	Operation string `json:"operation"`
+	Software  string `json:"softwareId"`
+	Output    string `json:"output,omitempty"`
+	Error     string `json:"error,omitempty"`
+}
 type Envelope struct {
 	ProtocolVersion string `json:"protocolVersion"`
 	AgentVersion    string `json:"agentVersion"`

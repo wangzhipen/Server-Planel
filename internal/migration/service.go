@@ -118,6 +118,54 @@ CREATE INDEX IF NOT EXISTS transfer_tasks_user_updated ON transfer_tasks(user_id
 CREATE INDEX IF NOT EXISTS audit_events_created ON audit_events(created_at DESC);
 CREATE INDEX IF NOT EXISTS audit_events_user_created ON audit_events(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS audit_events_host_created ON audit_events(host_id, created_at DESC);`)
+	if err != nil {
+		return err
+	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS software_tasks (
+	id TEXT PRIMARY KEY,
+	user_id TEXT NOT NULL,
+	host_id TEXT NOT NULL,
+	host_name TEXT NOT NULL,
+	host_address TEXT NOT NULL,
+	operation TEXT NOT NULL CHECK (operation IN ('install', 'uninstall')),
+	software TEXT NOT NULL,
+	version TEXT NOT NULL,
+	target_dir TEXT NOT NULL,
+	status TEXT NOT NULL CHECK (status IN ('pending', 'running', 'success', 'failed', 'cancelled')),
+	phase TEXT NOT NULL,
+	progress INTEGER NOT NULL DEFAULT 0,
+	attempt INTEGER NOT NULL DEFAULT 0,
+	cancel_requested INTEGER NOT NULL DEFAULT 0,
+	exit_code INTEGER,
+	error_code TEXT NOT NULL DEFAULT '',
+	error_message TEXT NOT NULL DEFAULT '',
+	message TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	started_at TEXT,
+	finished_at TEXT,
+	worker_heartbeat_at TEXT
+);
+CREATE INDEX IF NOT EXISTS software_tasks_user_created ON software_tasks(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS software_tasks_host_status ON software_tasks(host_id, status);
+CREATE TABLE IF NOT EXISTS software_task_events (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	task_id TEXT NOT NULL,
+	event_type TEXT NOT NULL,
+	message TEXT NOT NULL,
+	created_at TEXT NOT NULL,
+	FOREIGN KEY (task_id) REFERENCES software_tasks(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS software_task_events_task_created ON software_task_events(task_id, created_at, id);
+CREATE TABLE IF NOT EXISTS software_task_logs (
+	task_id TEXT NOT NULL,
+	sequence INTEGER NOT NULL,
+	stream TEXT NOT NULL,
+	message TEXT NOT NULL,
+	created_at TEXT NOT NULL,
+	PRIMARY KEY (task_id, sequence),
+	FOREIGN KEY (task_id) REFERENCES software_tasks(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS software_task_logs_task_sequence ON software_task_logs(task_id, sequence);`)
 	return err
 }
 func (s *Service) MigrateV3(ctx context.Context, sourcePath string) (Result, error) {

@@ -1,0 +1,164 @@
+package software
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/migration"
+)
+
+func TestCatalogAndBundlePlanAreAllowlisted(t *testing.T) {
+	if len(ListCatalog()) < 10 || len(ListBundles()) < 5 {
+		t.Fatalf("catalog is incomplete: software=%d bundles=%d", len(ListCatalog()), len(ListBundles()))
+	}
+	plan, err := BuildBundlePlan("lnmp", "common-lts", nil, "/opt/server-panel/software")
+	if err != nil || len(plan.Steps) != 3 || plan.Steps[0].Software != "nginx" || plan.Steps[0].Version != "1.24" {
+		t.Fatalf("bundle plan=%#v err=%v", plan, err)
+	}
+	if _, err := BuildBundlePlan("lnmp", "custom", map[string]string{"nginx": "'; rm -rf /"}, "/opt/server-panel/software"); !errors.Is(err, ErrInvalidVersion) {
+		t.Fatalf("unsafe component version err=%v", err)
+	}
+	if _, err := ValidateTargetDir("/tmp/../etc"); err != nil {
+		t.Fatalf("clean absolute target should be accepted: %v", err)
+	}
+	if _, err := ValidateTargetDir("relative/path"); !errors.Is(err, ErrInvalidTargetDir) {
+		t.Fatalf("relative target err=%v", err)
+	}
+}
+
+func TestTaskLifecycleAndRecovery(t *testing.T) {
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "software.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	store := NewSQLiteStore(migrations.Database())
+	now := time.Date(2026, 8, 17, 12, 0, 0, 0, time.UTC)
+	task, err := store.Create(context.Background(), Task{UserID: "u", HostID: "h", HostName: "Linux", HostAddress: "192.0.2.10", Operation: "install", Software: "nginx", Version: "system", TargetDir: "/opt/server-panel/software", CreatedAt: now})
+	if err != nil || task.Status != Pending {
+		t.Fatalf("created task=%#v err=%v", task, err)
+	}
+	running, err := store.MarkRunning(context.Background(), task.ID, now)
+	if err != nil || running.Status != Running || running.Attempt != 1 {
+		t.Fatalf("running task=%#v err=%v", running, err)
+	}
+	if _, err := store.UpdateProgress(context.Background(), task.ID, "executing", 45, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendLog(context.Background(), task.ID, "stdout", "safe output", now); err != nil {
+		t.Fatal(err)
+	}
+	logs, err := store.Logs(context.Background(), task.ID, 0, 10)
+	if err != nil || len(logs) != 1 || logs[0].Message != "safe output" {
+		t.Fatalf("logs=%#v err=%v", logs, err)
+	}
+	if _, err := store.Finish(context.Background(), task.ID, Success, "completed", "", "", "done", nil, now); err != nil {
+		t.Fatal(err)
+	}
+	finished, err := store.Get(context.Background(), task.ID)
+	if err != nil || !finished.Terminal() || finished.Progress != 100 {
+		t.Fatalf("finished=%#v err=%v", finished, err)
+	}
+
+	interrupted, err := store.Create(context.Background(), Task{UserID: "u", HostID: "h", HostName: "Linux", HostAddress: "192.0.2.10", Operation: "install", Software: "redis", Version: "system", TargetDir: "/opt/server-panel/software", CreatedAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.MarkRunning(context.Background(), interrupted.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	count, err := store.RecoverInterrupted(context.Background(), now.Add(time.Minute))
+	if err != nil || count != 1 {
+		t.Fatalf("recovered=%d err=%v", count, err)
+	}
+}
+
+func TestServiceEnforcesHostAccessAndDirectCommandVocabulary(t *testing.T) {
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "linux", Name: "Linux", Address: "192.0.2.10", OS: "linux", ConnectionMode: "direct", Enabled: true}, hosts.Host{ID: "windows", Name: "Windows", Address: "192.0.2.20", OS: "windows", ConnectionMode: "agent", Enabled: true})
+	access := hosts.NewAccessResolver(repository, map[string][]string{"member": {"linux"}})
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "service.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	service := NewService(access, NewSQLiteStore(migrations.Database()), nil)
+	task, err := service.Create(context.Background(), hosts.User{ID: "member", Role: "member"}, "linux", "install", "nginx", "system", "")
+	if err != nil || task.HostID != "linux" {
+		t.Fatalf("create=%#v err=%v", task, err)
+	}
+	if _, err := service.Create(context.Background(), hosts.User{ID: "member", Role: "member"}, "windows", "install", "nginx", "system", ""); !errors.Is(err, hosts.ErrDenied) {
+		t.Fatalf("unauthorized host err=%v", err)
+	}
+	if _, err := service.Create(context.Background(), hosts.User{ID: "member", Role: "member"}, "linux", "install", "nginx", "latest", ""); !errors.Is(err, ErrInvalidVersion) {
+		t.Fatalf("invalid version err=%v", err)
+	}
+	command, err := packageCommand("install", "nginx")
+	if err != nil || !strings.Contains(command, "apt-get") || strings.Contains(command, "rm -rf") {
+		t.Fatalf("package command=%q err=%v", command, err)
+	}
+	if _, err := packageCommand("install", "arbitrary-command"); !errors.Is(err, ErrUnsupportedSoftware) {
+		t.Fatalf("arbitrary package err=%v", err)
+	}
+}
+
+type blockingExecutor struct{}
+
+func (blockingExecutor) Execute(ctx context.Context, _ hosts.User, _ hosts.Host, _ Task, _ func(string, string) error) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestServiceMarksTimedOutDeployment(t *testing.T) {
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "linux", Name: "Linux", Address: "192.0.2.10", OS: "linux", ConnectionMode: "direct", Enabled: true})
+	access := hosts.NewAccessResolver(repository, nil)
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "timeout.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	service := NewService(access, NewSQLiteStore(migrations.Database()), blockingExecutor{})
+	service.Timeout = 20 * time.Millisecond
+	task, err := service.Create(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "linux", "install", "nginx", "system", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Start(context.Background(), hosts.User{ID: "admin", Role: "admin"}, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		current, readErr := service.Store.Get(context.Background(), task.ID)
+		if readErr == nil && current.Terminal() {
+			if current.Status != Failed || current.ErrorCode != "TASK_TIMEOUT" {
+				t.Fatalf("terminal task=%#v", current)
+			}
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	current, _ := service.Store.Get(context.Background(), task.ID)
+	t.Fatalf("deployment did not reach timeout: %#v", current)
+}
+
+func TestServiceRejectsExecutorUnsupportedCapabilitiesBeforePersisting(t *testing.T) {
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "windows", Name: "Windows", Address: "192.0.2.20", OS: "windows", ConnectionMode: "agent", Enabled: true})
+	access := hosts.NewAccessResolver(repository, nil)
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "capability.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	service := NewService(access, NewSQLiteStore(migrations.Database()), &RouterExecutor{Agent: &AgentExecutor{}})
+	user := hosts.User{ID: "admin", Role: "admin"}
+	if _, err := service.Create(context.Background(), user, "windows", "install", "apache", "system", ""); !errors.Is(err, ErrUnsupportedSoftware) {
+		t.Fatalf("unsupported Windows catalog item err=%v", err)
+	}
+	if _, err := service.Create(context.Background(), user, "windows", "install", "python", "system", "/tmp/custom"); !errors.Is(err, ErrUnsupportedTarget) {
+		t.Fatalf("unsupported target err=%v", err)
+	}
+}

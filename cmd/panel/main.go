@@ -23,6 +23,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/dapenginfo/server-panel-v4/internal/terminal"
 	"github.com/dapenginfo/server-panel-v4/internal/transfer"
 	"github.com/dapenginfo/server-panel-v4/internal/web"
@@ -75,6 +76,10 @@ func main() {
 	agentTunnel := agenttunnel.New(agents, agentSessions)
 	operationService := &hostoperations.Service{Hosts: hostResolver, Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Sessions: agentSessions, Tunnel: agentTunnel}
 	remoteDesktop := remote.NewRemoteDesktopService(hostResolver, agents)
+	softwareService := software.NewService(hostResolver, software.NewSQLiteStore(migrations.Database()), &software.RouterExecutor{Direct: &software.DirectExecutor{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}, Agent: &software.AgentExecutor{Sessions: agentSessions, Tunnel: agentTunnel}})
+	if _, err := softwareService.RecoverInterrupted(context.Background()); err != nil {
+		log.Fatalf("recover V4 software tasks: %v", err)
+	}
 	transferService := transfer.NewWithStore(nil, transfer.NewRepository(migrations.Database()))
 	if err := transferService.RecoverInterrupted(context.Background()); err != nil {
 		log.Fatalf("recover V4 transfers: %v", err)
@@ -89,7 +94,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("configure V4 TLS: %v", err)
 	}
-	services := web.Services{Auth: authService, Credentials: credentialResolver, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, StaticDir: staticDir, LegacyRoot: legacyRoot, SecureCookies: certificate != "", Monitor: monitorService, Terminal: terminalHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop}
+	services := web.Services{Auth: authService, Credentials: credentialResolver, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, StaticDir: staticDir, LegacyRoot: legacyRoot, SecureCookies: certificate != "", Monitor: monitorService, Terminal: terminalHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	server := &http.Server{Addr: address, Handler: web.NewServer(services), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
 	if certificate != "" {

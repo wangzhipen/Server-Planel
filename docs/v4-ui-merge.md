@@ -22,7 +22,7 @@ and AI launcher without an iframe or a second V4 dashboard.
 | 监控 | `/monitor`, `/hosts/{id}/monitoring` | MonitoringService |
 | 文件 | `/files` | FileService and SFTP/Agent Tunnel |
 | 上传 | `/transfers` | TransferService and bounded relay |
-| 软件 | `/software` | pending Go SoftwareService migration |
+| 软件 | `/software` | Go SoftwareService, allowlisted catalog, deployment task API and purpose-bound Agent/Direct executors |
 | 主机操作 | `/host-operations`, `/services`, `/processes`, `/ports` | Go OperationService and purpose-bound Agent/Direct execution |
 | 审计日志 | `/audit` | Go AuditService and role-scoped `/api/v4/audit` |
 | 设置 | `/settings` | pending Go SettingsService migration |
@@ -47,6 +47,12 @@ and AI launcher without an iframe or a second V4 dashboard.
   SSH host mode streams file chunks through the purpose-bound Agent file tunnel;
   panel-server and OSS targets remain visibly unavailable until their Go
   services exist.
+- `/software` now renders a production-style Go deployment workspace. Catalog,
+  bundle plans, task creation, start/cancel, status, logs, events, timeout and
+  restart recovery are served by `/api/v4/software/*`; no browser command or
+  installer URL is accepted. Direct Linux uses the controlled package-manager
+  executor, while Agent hosts use the `software` purpose tunnel and fixed
+  package/`winget` identifiers.
 - Thin browser runtimes are limited to shell icons, theme/navigation behavior,
   upload file selection/progress and Agent file streaming, terminal/noVNC rendering, and
   WebSocket interaction. Business authorization and task state remain in Go.
@@ -69,7 +75,7 @@ and AI launcher without an iframe or a second V4 dashboard.
 
 ## Remaining Backend Work
 
-Software, Alerts, AI, Settings, and complete source form CRUD still require Go
-services and route coverage. Existing Phase 3 Agent, Monitoring, Terminal,
+Alerts, AI, Settings, and complete source form CRUD still require Go services
+and route coverage. Existing Phase 3 Agent, Monitoring, Terminal,
 Files, Transfer, and Remote Desktop backends are kept unchanged and are
 integrated through the production shell.

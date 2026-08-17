@@ -21,7 +21,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Files | completed | fileaccess/agent tests and Web tests | Linux/Windows file acceptance previously run | Source File Manager control parity |
 | Upload / Transfer | in progress | transfer service/Web tests | Cross-host 50 MiB+ previously run | Browser-to-host upload action wiring |
 | Remote Desktop | completed | remote service/Web tests | Windows Home VNC previously run | Re-run source-shell VNC acceptance |
-| Software | pending | legacy Node tests only | not executed through Go | SoftwareService, deployment tasks, recovery |
+| Software | completed in Go; real deployment pending | `internal/software`, `/api/v4/software/*`, Web/Agent tests | not executed on live Windows/Linux this milestone | Add live package-manager/winget acceptance |
 | Host Operations | in progress | `internal/operations`, Agent fixed-command tests, Web auth tests | not executed through Go UI | Direct/Agent real operation acceptance and audit integration |
 | Alerts | pending | legacy Node tests only | not executed through Go UI | AlertService, evaluation, history, notification |
 | Audit | in progress | `internal/audit`, `/api/v4/audit`, Web isolation tests | not executed on live Windows/Linux estate | Add export/pagination UI wiring and audit events for remaining services |
@@ -47,7 +47,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Terminal | connect/stop/clear/copy/resize/fullscreen | TerminalService, `/ws/v4/terminal`, Agent tunnel | yes | yes | yes | yes | yes | complete |
 | Monitoring | current/ranges/refresh | MonitoringService | yes | yes | yes | yes | yes | in progress |
 | Files | list/stat/mkdir/rename/move/delete/upload/download | FileService/Agent tunnel | yes | yes | yes | yes | yes | complete |
-| Software | catalog/install/uninstall/deploy/task/log/cancel | SoftwareService | planned | planned | planned | no | no | pending |
+| Software | catalog/install/uninstall/deploy/task/log/cancel | `SoftwareService`, `/api/v4/software/catalog`, `/api/v4/software/bundles`, `/api/v4/software/tasks` | controlled SSH package manager | purpose-bound Agent software tunnel | purpose-bound Agent software tunnel | yes | not executed | complete (code) |
 | Operations | overview/services/processes/ports/actions | `OperationService`, `/api/v4/hosts/{id}/{area}` | planned | planned | planned | protocol | partial | in progress |
 | Alerts | rules/threshold/history/notification | AlertService | planned | planned | planned | legacy only | no | pending |
 | Audit | filters/export/pagination | `AuditService`, `/api/v4/audit` | all | all | all | yes | partial | in progress |
@@ -73,6 +73,9 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
   the source form still needs a thin runtime for those actions.
 - Building this matrix from actual source controls rather than assumptions.
 - Replacing remaining pending pages with Go handlers/services.
+- Real Linux package-manager and Windows `winget` deployment acceptance remains
+  to be run against the authorized hosts; the browser and Agent paths are now
+  Go-owned and fail closed when the capability/executor is unavailable.
 
 ## Blocked / Environment
 
@@ -100,6 +103,6 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 
 ## Remaining
 
-Software, Host Operations, Alerts, Audit, AI, Settings, full source-panel
+Host Operations, Alerts, Audit, AI, Settings, full source-panel
 parity, Connect/Upload action wiring, final real Windows/Linux regression,
 cross-host recovery, and final production-readiness audit.

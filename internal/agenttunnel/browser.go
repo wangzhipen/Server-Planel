@@ -47,6 +47,10 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 	}
 	hostID := request.URL.Query().Get("hostId")
 	purpose := agentsession.Purpose(request.URL.Query().Get("purpose"))
+	if purpose == agentsession.Software {
+		http.Error(writer, "software sessions are service-owned", http.StatusBadRequest)
+		return
+	}
 	session, err := h.Sessions.Open(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, hostID, purpose)
 	if err != nil {
 		http.Error(writer, browserError(err), browserStatus(err))

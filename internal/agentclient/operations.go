@@ -24,12 +24,13 @@ import (
 // Operations is the Agent-side implementation of fixed shell sessions. It
 // never accepts executable paths or network targets from Panel frames.
 type Operations struct {
-	mu           sync.Mutex
-	sessions     map[string]processSession
-	fileSessions map[string]struct{}
-	uploads      map[string]*uploadSession
-	desktops     map[string]*desktopSession
-	files        fileaccess.Policy
+	mu               sync.Mutex
+	sessions         map[string]processSession
+	fileSessions     map[string]struct{}
+	softwareSessions map[string]struct{}
+	uploads          map[string]*uploadSession
+	desktops         map[string]*desktopSession
+	files            fileaccess.Policy
 }
 type processSession struct {
 	cancel context.CancelFunc
@@ -47,7 +48,7 @@ type desktopSession struct {
 }
 
 func NewOperations(policy fileaccess.Policy) *Operations {
-	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, files: policy}
+	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, softwareSessions: map[string]struct{}{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, files: policy}
 }
 
 func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
@@ -58,6 +59,13 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 			o.fileSessions[frame.SessionID] = struct{}{}
 			o.mu.Unlock()
 			_ = send(protocol.TunnelFrame{Type: "opened", SessionID: frame.SessionID})
+			return
+		}
+		if frame.Purpose == "software" {
+			o.mu.Lock()
+			o.softwareSessions[frame.SessionID] = struct{}{}
+			o.mu.Unlock()
+			_ = send(protocol.TunnelFrame{Type: "opened", SessionID: frame.SessionID, Purpose: frame.Purpose})
 			return
 		}
 		if frame.Purpose == string(protocolPurposeRDP) || frame.Purpose == string(protocolPurposeVNC) {
@@ -77,6 +85,10 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 		}
 		if frame.Purpose == string(protocolPurposeOperations) {
 			o.operation(frame, send)
+			return
+		}
+		if frame.Purpose == "software" {
+			o.software(frame, send)
 			return
 		}
 		o.file(frame, send)
@@ -513,6 +525,7 @@ func (o *Operations) close(id string) {
 	desktop := o.desktops[id]
 	delete(o.sessions, id)
 	delete(o.fileSessions, id)
+	delete(o.softwareSessions, id)
 	delete(o.uploads, id)
 	delete(o.desktops, id)
 	o.mu.Unlock()

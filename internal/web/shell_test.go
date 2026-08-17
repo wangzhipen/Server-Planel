@@ -140,8 +140,8 @@ func TestLegacyLayoutIsTheSingleShellForV4AndPendingPages(t *testing.T) {
 		response := httptest.NewRecorder()
 		server.ServeHTTP(response, request)
 		return response.Body.String()
-	}(), "Backend pending") {
-		t.Fatal("pending Go modules must be explicit in the merged UI")
+	}(), "软件部署") {
+		t.Fatal("software page must render the Go deployment workspace")
 	}
 }
 
