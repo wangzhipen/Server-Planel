@@ -54,10 +54,12 @@ type Server struct {
 	monitorShell  *template.Template
 	terminalShell *template.Template
 	filesShell    *template.Template
+	transferShell *template.Template
+	desktopShell  *template.Template
 }
 
 func NewServer(services Services) *Server {
-	server := &Server{services: services, mux: http.NewServeMux(), shell: template.Must(template.New("shell").Parse(shellTemplatePhase21)), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate))}
+	server := &Server{services: services, mux: http.NewServeMux(), shell: template.Must(template.New("shell").Parse(shellTemplatePhase21)), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), transferShell: template.Must(template.New("transfers").Parse(transferTemplate)), desktopShell: template.Must(template.New("desktop").Parse(remoteDesktopTemplate))}
 	server.routes()
 	return server
 }
@@ -91,7 +93,7 @@ func (s *Server) routes() {
 	if s.services.Terminal != nil {
 		s.mux.Handle("/ws/v4/terminal", s.services.Terminal)
 	}
-	for _, path := range []string{"/servers", "/terminal", "/monitor", "/files", "/transfers", "/software", "/host-operations", "/audit", "/settings"} {
+	for _, path := range []string{"/servers", "/terminal", "/monitor", "/files", "/transfers", "/remote-desktop", "/software", "/host-operations", "/audit", "/settings"} {
 		s.mux.HandleFunc(path, s.pagePhase21)
 	}
 }
@@ -218,8 +220,18 @@ func (s *Server) transferAPI(writer http.ResponseWriter, request *http.Request) 
 			writeAPIError(writer, http.StatusServiceUnavailable, "transfer coordinator unavailable")
 			return
 		}
+		var updated transfer.Task
+		var updateErr error
+		if action == "resume" {
+			updated, updateErr = s.services.Transfers.Resume(id)
+		} else {
+			updated, updateErr = s.services.Transfers.Start(id)
+		}
+		if updateErr != nil {
+			writeAPIError(writer, http.StatusConflict, "transfer cannot be started")
+			return
+		}
 		go s.services.TransferCoordinator.Run(context.Background(), hosts.User{ID: user.ID, Role: user.Role}, id)
-		updated, _ := s.services.Transfers.Update(id, transfer.Running, task.Transferred, "")
 		_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "task": updated})
 		return
 	}
@@ -714,6 +726,10 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 		view = s.terminalShell
 	} else if request.URL.Path == "/files" {
 		view = s.filesShell
+	} else if request.URL.Path == "/transfers" {
+		view = s.transferShell
+	} else if request.URL.Path == "/remote-desktop" {
+		view = s.desktopShell
 	}
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := view.Execute(writer, map[string]any{"User": user, "Hosts": visible, "Selected": selection.Host, "SelectionNotice": selection.Notice, "Page": request.URL.Path, "Now": time.Now().Format("2006-01-02 15:04"), "Monitor": currentSample, "MonitorError": monitorError, "TerminalURL": terminalURL, "TerminalTransport": terminalTransport, "FilesURL": filesURL}); err != nil {

@@ -20,6 +20,9 @@ type Store interface {
 	Update(context.Context, Task) error
 	List(context.Context, string, Status) ([]Task, error)
 }
+type recoveryStore interface {
+	RecoverRunning(context.Context, time.Time) error
+}
 type Service struct {
 	mu    sync.Mutex
 	tasks map[string]Task
@@ -75,6 +78,25 @@ func (s *Service) List(ctx context.Context, userID string, status Status) ([]Tas
 		}
 	}
 	return items, nil
+}
+
+// RecoverInterrupted prevents a Panel restart from leaving orphaned relays in
+// running forever. Their last acknowledged offset remains resumable.
+func (s *Service) RecoverInterrupted(ctx context.Context) error {
+	now := s.now().UTC()
+	if store, ok := s.store.(recoveryStore); ok {
+		return store.RecoverRunning(ctx, now)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, task := range s.tasks {
+		if task.Status == Running {
+			task.Status = Interrupted
+			task.UpdatedAt = now
+			s.tasks[id] = task
+		}
+	}
+	return nil
 }
 func (s *Service) Update(id string, n Status, bytes int64, checksum string) (Task, error) {
 	s.mu.Lock()

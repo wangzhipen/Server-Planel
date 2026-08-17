@@ -8,6 +8,7 @@ const status = document.querySelector('#status');
 const protocol = document.querySelector('#protocol');
 let rfb = null;
 let awaitingCredentials = false;
+let sessionPassword = '';
 
 protocol.textContent = (query.get('protocol') || 'vnc').toUpperCase();
 
@@ -22,7 +23,8 @@ function connect() {
   if (!path) return setStatus('远程桌面连接地址不可用');
   const socket = new URL(path, location.origin);
   socket.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  rfb = new RFB(screen, socket.toString(), { credentials: { password: password.value } });
+  if (password.value) sessionPassword = password.value;
+  rfb = new RFB(screen, socket.toString(), { credentials: { password: sessionPassword } });
   password.value = '';
   rfb.scaleViewport = document.body.classList.contains('fit');
   rfb.resizeSession = false;
@@ -38,7 +40,8 @@ function connect() {
 }
 
 document.querySelector('#connect').addEventListener('click', () => {
-  if (rfb && awaitingCredentials) { rfb.sendCredentials({ password: password.value }); awaitingCredentials = false; }
+  if (password.value) sessionPassword = password.value;
+  if (rfb && awaitingCredentials) { rfb.sendCredentials({ password: sessionPassword }); awaitingCredentials = false; }
   else connect();
   password.value = '';
 });
@@ -48,5 +51,5 @@ document.querySelector('#fit').addEventListener('click', () => { document.body.c
 document.querySelector('#actual').addEventListener('click', () => { document.body.classList.remove('fit'); if (rfb) rfb.scaleViewport = false; });
 document.querySelector('#full').addEventListener('click', () => document.fullscreenElement ? document.exitFullscreen() : viewport.requestFullscreen());
 password.addEventListener('keydown', event => { if (event.key === 'Enter') document.querySelector('#connect').click(); });
-window.addEventListener('beforeunload', () => disconnect(''));
+window.addEventListener('beforeunload', () => { sessionPassword = ''; disconnect(''); });
 setStatus('请输入 VNC 密码后连接');

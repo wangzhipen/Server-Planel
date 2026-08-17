@@ -47,6 +47,12 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 	}
 	hostID := request.URL.Query().Get("hostId")
 	purpose := agentsession.Purpose(request.URL.Query().Get("purpose"))
+	session, err := h.Sessions.Open(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, hostID, purpose)
+	if err != nil {
+		http.Error(writer, browserError(err), browserStatus(err))
+		return
+	}
+	defer h.Sessions.Close(session.ID)
 	if purpose == agentsession.RDP || purpose == agentsession.VNC {
 		if h.Agents == nil {
 			http.Error(writer, "desktop capability unavailable", http.StatusServiceUnavailable)
@@ -58,12 +64,6 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 			return
 		}
 	}
-	session, err := h.Sessions.Open(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, hostID, purpose)
-	if err != nil {
-		http.Error(writer, browserError(err), browserStatus(err))
-		return
-	}
-	defer h.Sessions.Close(session.ID)
 	channel, err := h.Tunnel.Open(session)
 	if err != nil {
 		http.Error(writer, "agent tunnel is unavailable", http.StatusServiceUnavailable)

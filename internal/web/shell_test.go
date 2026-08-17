@@ -281,6 +281,26 @@ func TestFilesPageLoadsAuthorizedAgentFileSession(t *testing.T) {
 	}
 }
 
+func TestTransferAndRemoteDesktopPagesLoadExistingRuntimes(t *testing.T) {
+	services := NewTestServices()
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, marker := range map[string]string{
+		"/transfers?host=host-1":      `/static/js/transfer-runtime.js`,
+		"/remote-desktop?host=host-1": `/static/js/desktop-runtime.js`,
+	} {
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+		response := httptest.NewRecorder()
+		NewServer(services).ServeHTTP(response, request)
+		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), marker) {
+			t.Fatalf("%s = %d %s", path, response.Code, response.Body.String())
+		}
+	}
+}
+
 func TestPageRejectsExplicitUnauthorizedHostSelection(t *testing.T) {
 	store := auth.NewMemoryStore()
 	store.AddUser(auth.User{ID: "member", Username: "member", Role: "member", Password: "password", Enabled: true})
@@ -289,7 +309,7 @@ func TestPageRejectsExplicitUnauthorizedHostSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/servers?host=linux", "/terminal?host=linux", "/files?host=linux"} {
+	for _, path := range []string{"/servers?host=linux", "/terminal?host=linux", "/files?host=linux", "/transfers?host=linux", "/remote-desktop?host=linux"} {
 		request := httptest.NewRequest(http.MethodGet, path, nil)
 		request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
 		response := httptest.NewRecorder()

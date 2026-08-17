@@ -70,6 +70,9 @@ func main() {
 	agentTunnel := agenttunnel.New(agents, agentSessions)
 	remoteDesktop := remote.NewRemoteDesktopService(hostResolver, agents)
 	transferService := transfer.NewWithStore(nil, transfer.NewRepository(migrations.Database()))
+	if err := transferService.RecoverInterrupted(context.Background()); err != nil {
+		log.Fatalf("recover V4 transfers: %v", err)
+	}
 	transferCoordinator := transfer.NewCoordinator(transferService, agentSessions, agentTunnel)
 	agentTunnel.SetDisconnectHandler(transferCoordinator.InterruptAgent)
 	monitorService := monitoring.NewService(&monitoring.RoutingCollector{Hosts: hostResolver, Direct: monitorCollector, Agent: &monitoring.AgentCollector{Hosts: hostResolver, Agents: agents}}, monitoring.NewSQLiteHistoryRepository(migrations.Database()))

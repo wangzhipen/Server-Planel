@@ -6,6 +6,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"log"
 	"sync"
 )
 
@@ -60,25 +61,25 @@ func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) er
 	}()
 	sourceSession, err := c.sessions.Open(ctx, user, t.SourceHostID, agentsession.Transfer)
 	if err != nil {
-		_ = c.mark(ctx, t, Interrupted)
+		_ = c.mark(t.ID, Interrupted)
 		return err
 	}
 	defer c.sessions.Close(sourceSession.ID)
 	destinationSession, err := c.sessions.Open(ctx, user, t.DestinationHostID, agentsession.Transfer)
 	if err != nil {
-		_ = c.mark(ctx, t, Interrupted)
+		_ = c.mark(t.ID, Interrupted)
 		return err
 	}
 	defer c.sessions.Close(destinationSession.ID)
 	source, err := c.tunnel.Open(sourceSession)
 	if err != nil {
-		_ = c.mark(ctx, t, Interrupted)
+		_ = c.mark(t.ID, Interrupted)
 		return err
 	}
 	defer c.tunnel.Close(sourceSession.ID)
 	destination, err := c.tunnel.Open(destinationSession)
 	if err != nil {
-		_ = c.mark(ctx, t, Interrupted)
+		_ = c.mark(t.ID, Interrupted)
 		return err
 	}
 	defer c.tunnel.Close(destinationSession.ID)
@@ -86,26 +87,35 @@ func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) er
 	c.agents[id] = map[string]struct{}{sourceSession.AgentID: {}, destinationSession.AgentID: {}}
 	c.mu.Unlock()
 	if err = awaitOpened(ctx, source); err != nil {
-		_ = c.mark(ctx, t, Interrupted)
+		_ = c.mark(t.ID, Interrupted)
 		return err
 	}
 	if err = awaitOpened(ctx, destination); err != nil {
-		_ = c.mark(ctx, t, Interrupted)
+		_ = c.mark(t.ID, Interrupted)
 		return err
 	}
 	_, _ = c.service.Update(id, Running, t.Transferred, "")
-	if err = agenttunnel.RelayFileResume(ctx, source, destination, t.SourcePath, t.DestinationPath, t.Size, t.Checksum, t.Transferred, ctx.Done()); err != nil {
+	lastPersisted := t.Transferred
+	progress := func(transferred int64) error {
+		if transferred != t.Size && transferred-lastPersisted < 1024*1024 {
+			return nil
+		}
+		_, progressErr := c.service.Progress(id, transferred)
+		if progressErr == nil {
+			lastPersisted = transferred
+		}
+		return progressErr
+	}
+	if err = agenttunnel.RelayFileResumeProgress(ctx, source, destination, t.SourcePath, t.DestinationPath, t.Size, t.Checksum, t.Transferred, ctx.Done(), progress); err != nil {
 		status := Interrupted
 		c.mu.Lock()
 		if reason := c.reasons[id]; reason != "" {
 			status = reason
 		}
 		c.mu.Unlock()
-		_ = c.mark(ctx, t, status)
+		log.Printf("V4 transfer relay stopped: task=%s status=%s error=%v", id, status, err)
+		_ = c.mark(t.ID, status)
 		return err
-	}
-	if t.Size > 0 {
-		t.Transferred = t.Size
 	}
 	_, err = c.service.Finalize(id, t.Checksum)
 	return err
@@ -136,7 +146,7 @@ func awaitOpened(ctx context.Context, channel *agenttunnel.Channel) error {
 	}
 	return nil
 }
-func (c *Coordinator) mark(ctx context.Context, t Task, status Status) error {
-	_, err := c.service.Update(t.ID, status, t.Transferred, "")
+func (c *Coordinator) mark(id string, status Status) error {
+	_, err := c.service.Update(id, status, -1, "")
 	return err
 }

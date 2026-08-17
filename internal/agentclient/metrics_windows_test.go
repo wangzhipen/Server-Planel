@@ -22,7 +22,11 @@ func TestWindowsCollectorIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(strings.ToLower(identity.OS), "home") && (identity.RemoteDesktop.Supported || identity.RemoteDesktop.Reason == "") {
-		t.Fatalf("RDP capability = %#v", identity.RemoteDesktop)
+	if strings.Contains(strings.ToLower(identity.OS), "home") {
+		for _, protocol := range identity.RemoteDesktop.AvailableProtocols {
+			if protocol == "rdp" {
+				t.Fatalf("Windows Home exposed RDP capability: %#v", identity.RemoteDesktop)
+			}
+		}
 	}
 }

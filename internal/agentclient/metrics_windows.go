@@ -168,7 +168,7 @@ func (c *LinuxCollector) Collect(now time.Time) (monitoring.Sample, error) {
 		sample.Disk = append(sample.Disk, monitoring.DiskSample{Filesystem: disk.DeviceID, Mount: disk.DeviceID, TotalBytes: disk.Size, FreeBytes: disk.FreeSpace, UsedBytes: used, Usage: usage})
 	}
 	for _, item := range raw.Top {
-		sample.ProcessTop = append(sample.ProcessTop, monitoring.ProcessSample{PID: item.Id, Name: item.ProcessName, Memory: float64(item.WorkingSet64)})
+		sample.ProcessTop = append(sample.ProcessTop, monitoring.ProcessSample{PID: item.Id, Name: item.ProcessName, Memory: memoryPercent(item.WorkingSet64, total)})
 	}
 	for _, address := range identity.IPs {
 		sample.Network = append(sample.Network, monitoring.NetworkSample{Interface: address.Interface, Addresses: []string{address.Address}})
@@ -176,8 +176,15 @@ func (c *LinuxCollector) Collect(now time.Time) (monitoring.Sample, error) {
 	return sample, nil
 }
 
+func memoryPercent(used, total int64) float64 {
+	if used <= 0 || total <= 0 {
+		return 0
+	}
+	return float64(used) * 100 / float64(total)
+}
+
 func powershell(script string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script).Output()
+	return exec.CommandContext(ctx, powershellExecutable(), "-NoProfile", "-NonInteractive", "-Command", script).Output()
 }

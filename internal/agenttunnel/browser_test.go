@@ -162,4 +162,11 @@ func TestBrowserFileRequestPreservesAuthorizedSessionAndProtocolFields(t *testin
 	if err == nil || response == nil || response.StatusCode != http.StatusForbidden {
 		t.Fatalf("denied file session status=%v err=%v", response, err)
 	}
+	deniedDesktop, desktopResponse, err := websocket.DefaultDialer.Dial(base+"/browser?hostId=host-2&purpose=vnc", headers)
+	if deniedDesktop != nil {
+		deniedDesktop.Close()
+	}
+	if err == nil || desktopResponse == nil || desktopResponse.StatusCode != http.StatusForbidden {
+		t.Fatalf("denied desktop session status=%v err=%v", desktopResponse, err)
+	}
 }

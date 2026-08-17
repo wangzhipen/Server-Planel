@@ -126,31 +126,45 @@ func validInbound(frame protocol.TunnelFrame) bool {
 func (m *Manager) replace(next *peer) {
 	m.mu.Lock()
 	previous := m.peers[next.agentID]
+	if previous != nil {
+		m.closeAgentChannelsLocked(next.agentID)
+	}
 	m.peers[next.agentID] = next
+	handler := m.disconnect
 	m.mu.Unlock()
 	if previous != nil {
 		previous.close()
+		if m.sessions != nil {
+			m.sessions.CloseAgent(next.agentID)
+		}
+		if handler != nil {
+			handler(next.agentID)
+		}
 	}
 }
 func (m *Manager) remove(value *peer) {
 	m.mu.Lock()
-	if m.peers[value.agentID] == value {
+	current := m.peers[value.agentID] == value
+	if current {
 		delete(m.peers, value.agentID)
-	}
-	if m.sessions != nil {
-		m.sessions.CloseAgent(value.agentID)
+		m.closeAgentChannelsLocked(value.agentID)
 	}
 	handler := m.disconnect
 	m.mu.Unlock()
-	if handler != nil {
+	if current && m.sessions != nil {
+		m.sessions.CloseAgent(value.agentID)
+	}
+	if current && handler != nil {
 		handler(value.agentID)
 	}
 	value.close()
-	m.closeAgentChannels(value.agentID)
 }
 func (m *Manager) closeAgentChannels(agentID string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.closeAgentChannelsLocked(agentID)
+}
+func (m *Manager) closeAgentChannelsLocked(agentID string) {
 	for id, item := range m.channels {
 		if item.session.AgentID == agentID {
 			delete(m.channels, id)
@@ -193,7 +207,7 @@ func (m *Manager) dispatch(agentID string, frame protocol.TunnelFrame) bool {
 	select {
 	case item.incoming <- frame:
 		return true
-	default:
+	case <-item.done:
 		return false
 	}
 }

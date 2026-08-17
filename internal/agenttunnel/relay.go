@@ -49,6 +49,12 @@ func RelayFile(ctx context.Context, source, destination *Channel, sourcePath, de
 // only relays bounded chunks; neither the source nor destination is replaced
 // with an arbitrary socket target.
 func RelayFileResume(ctx context.Context, source, destination *Channel, sourcePath, destinationPath string, size int64, checksum string, offset int64, cancel <-chan struct{}) error {
+	return RelayFileResumeProgress(ctx, source, destination, sourcePath, destinationPath, size, checksum, offset, cancel, nil)
+}
+
+// RelayFileResumeProgress reports only bytes durably acknowledged by the
+// destination Agent. Callers can persist that offset for an exact resume.
+func RelayFileResumeProgress(ctx context.Context, source, destination *Channel, sourcePath, destinationPath string, size int64, checksum string, offset int64, cancel <-chan struct{}, progress func(int64) error) error {
 	if source == nil || destination == nil || sourcePath == "" || destinationPath == "" {
 		return ErrRelayInterrupted
 	}
@@ -64,6 +70,7 @@ func RelayFileResume(ctx context.Context, source, destination *Channel, sourcePa
 	if err := source.Send(protocol.TunnelFrame{Type: "data", SessionID: source.value.session.ID, Payload: protocolPayload(protocol.FileRequest{Action: "download", Path: sourcePath, Offset: offset, Length: 64 * 1024})}); err != nil {
 		return err
 	}
+	acknowledged := offset
 	for {
 		select {
 		case <-ctx.Done():
@@ -87,6 +94,9 @@ func RelayFileResume(ctx context.Context, source, destination *Channel, sourcePa
 			return ErrRelayInterrupted
 		}
 		if chunk.Action == "download.finalize" {
+			if size > 0 && acknowledged != size {
+				return ErrRelayInterrupted
+			}
 			payload := protocolPayload(protocol.FileRequest{Action: "upload.finalize", Checksum: checksum, Size: size})
 			if err := destination.Send(protocol.TunnelFrame{Type: "data", SessionID: destination.value.session.ID, Payload: payload}); err != nil {
 				return err
@@ -103,12 +113,26 @@ func RelayFileResume(ctx context.Context, source, destination *Channel, sourcePa
 		if chunk.Action != "download.chunk" {
 			return ErrRelayInterrupted
 		}
+		var data []byte
+		if json.Unmarshal(chunk.Data, &data) != nil || chunk.Offset != acknowledged {
+			return ErrRelayInterrupted
+		}
+		next := chunk.Offset + int64(len(data))
+		if next < acknowledged || (size > 0 && next > size) {
+			return ErrRelayInterrupted
+		}
 		chunk.Action = "upload.chunk"
 		if err := destination.Send(protocol.TunnelFrame{Type: "data", SessionID: destination.value.session.ID, Sequence: chunk.Sequence, Payload: protocolPayload(chunk)}); err != nil {
 			return err
 		}
 		if err := awaitAck(ctx, destination); err != nil {
 			return err
+		}
+		acknowledged = next
+		if progress != nil {
+			if err := progress(acknowledged); err != nil {
+				return err
+			}
 		}
 	}
 }

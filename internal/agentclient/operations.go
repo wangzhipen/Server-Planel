@@ -445,17 +445,20 @@ func (o *Operations) open(parent context.Context, frame protocol.TunnelFrame, se
 
 func fixedShell(purpose string) (string, []string) {
 	if purpose == "powershell" {
-		systemRoot := os.Getenv("SystemRoot")
-		if systemRoot == "" {
-			systemRoot = `C:\Windows`
-		}
-		command := filepath.Join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-		return command, []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-NoExit", "-Command", "-"}
+		return powershellExecutable(), []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-NoExit", "-Command", "-"}
 	}
 	if runtime.GOOS == "windows" {
 		return "cmd.exe", []string{"/Q"}
 	}
 	return "/bin/sh", []string{"-i"}
+}
+
+func powershellExecutable() string {
+	systemRoot := os.Getenv("SystemRoot")
+	if systemRoot == "" {
+		systemRoot = `C:\Windows`
+	}
+	return filepath.Join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 }
 func (o *Operations) input(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
 	var text string

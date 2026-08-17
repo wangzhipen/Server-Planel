@@ -14,6 +14,14 @@ type Repository struct {
 
 func NewRepository(db *sql.DB) *Repository { return &Repository{db: db, now: time.Now} }
 
+func (r *Repository) RecoverRunning(ctx context.Context, now time.Time) error {
+	if r == nil || r.db == nil {
+		return errors.New("transfer repository is unavailable")
+	}
+	_, err := r.db.ExecContext(ctx, `UPDATE transfer_tasks SET status=?,updated_at=? WHERE status=?`, Interrupted, now.UTC().Format(time.RFC3339Nano), Running)
+	return err
+}
+
 func (r *Repository) Create(ctx context.Context, task Task) (Task, error) {
 	if r == nil || r.db == nil {
 		return Task{}, errors.New("transfer repository is unavailable")

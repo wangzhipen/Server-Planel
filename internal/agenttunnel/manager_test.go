@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,9 +24,22 @@ func (t testAgents) Authenticate(_ context.Context, agentID, credential, hostID 
 	return t.record, nil
 }
 
-type testSessions struct{ closed string }
+type testSessions struct {
+	mu     sync.Mutex
+	closed string
+}
 
-func (t *testSessions) CloseAgent(id string) { t.closed = id }
+func (t *testSessions) CloseAgent(id string) {
+	t.mu.Lock()
+	t.closed = id
+	t.mu.Unlock()
+}
+
+func (t *testSessions) closedAgent() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.closed
+}
 
 func TestTunnelAcceptsOnlyAuthenticatedAgentAndClosesSessionsOnDisconnect(t *testing.T) {
 	sessions := &testSessions{}
@@ -43,6 +57,10 @@ func TestTunnelAcceptsOnlyAuthenticatedAgentAndClosesSessionsOnDisconnect(t *tes
 	ws, _, err := websocket.DefaultDialer.Dial(endpoint, http.Header{"Authorization": []string{"Agent credential"}})
 	if err != nil {
 		t.Fatalf("authorized dial: %v", err)
+	}
+	onlineDeadline := time.Now().Add(time.Second)
+	for !manager.Online("a") && time.Now().Before(onlineDeadline) {
+		time.Sleep(time.Millisecond)
 	}
 	if !manager.Online("a") {
 		t.Fatal("authenticated peer should be online")
@@ -79,8 +97,9 @@ func TestTunnelAcceptsOnlyAuthenticatedAgentAndClosesSessionsOnDisconnect(t *tes
 	for manager.Online("a") && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
-	if manager.Online("a") || sessions.closed != "a" {
-		t.Fatalf("disconnect cleanup online=%t closed=%q", manager.Online("a"), sessions.closed)
+	closedAgent := sessions.closedAgent()
+	if manager.Online("a") || closedAgent != "a" {
+		t.Fatalf("disconnect cleanup online=%t closed=%q", manager.Online("a"), closedAgent)
 	}
 }
 
@@ -119,5 +138,85 @@ func TestTunnelJSONHeartbeatRefreshesReadDeadline(t *testing.T) {
 	}
 	if !manager.Online("a") {
 		t.Fatal("valid JSON heartbeats must keep the Agent tunnel online")
+	}
+}
+
+func TestDispatchBackpressuresInsteadOfDroppingFrames(t *testing.T) {
+	manager := New(testAgents{}, &testSessions{})
+	item := &channel{session: agentsession.Session{ID: "transfer-1", AgentID: "agent-1"}, incoming: make(chan protocol.TunnelFrame, 1), done: make(chan struct{})}
+	manager.channels["transfer-1"] = item
+	item.incoming <- protocol.TunnelFrame{Type: "data", SessionID: "transfer-1", Sequence: 1}
+
+	done := make(chan bool, 1)
+	go func() {
+		done <- manager.dispatch("agent-1", protocol.TunnelFrame{Type: "data", SessionID: "transfer-1", Sequence: 2})
+	}()
+	select {
+	case <-done:
+		t.Fatal("dispatch returned while the bounded channel was full")
+	case <-time.After(20 * time.Millisecond):
+	}
+	<-item.incoming
+	select {
+	case ok := <-done:
+		if !ok {
+			t.Fatal("dispatch rejected a valid frame after backpressure released")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("dispatch did not resume after the relay consumed a frame")
+	}
+	if frame := <-item.incoming; frame.Sequence != 2 {
+		t.Fatalf("sequence = %d, want 2", frame.Sequence)
+	}
+}
+
+func TestStalePeerRemovalDoesNotCloseReplacementSessions(t *testing.T) {
+	manager := New(testAgents{record: agent.Record{AgentID: "a", HostID: "h", Status: "online"}}, &testSessions{})
+	server := httptest.NewServer(manager)
+	defer server.Close()
+	endpoint := "ws" + strings.TrimPrefix(server.URL, "http") + "?agentId=a&hostId=h"
+	headers := http.Header{"Authorization": []string{"Agent credential"}}
+	first, _, err := websocket.DefaultDialer.Dial(endpoint, headers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	manager.mu.RLock()
+	stale := manager.peers["a"]
+	manager.mu.RUnlock()
+	second, _, err := websocket.DefaultDialer.Dial(endpoint, headers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	deadline := time.Now().Add(time.Second)
+	for {
+		manager.mu.RLock()
+		current := manager.peers["a"]
+		manager.mu.RUnlock()
+		if current != nil && current != stale {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("replacement peer did not become active")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	channel, err := manager.Open(agentsession.Session{ID: "replacement-session", AgentID: "a", HostID: "h", Purpose: agentsession.Transfer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var open protocol.TunnelFrame
+	if err = second.ReadJSON(&open); err != nil || open.SessionID != "replacement-session" {
+		t.Fatalf("open=%#v err=%v", open, err)
+	}
+	manager.remove(stale)
+	if err = second.WriteJSON(protocol.TunnelFrame{Type: "data", SessionID: "replacement-session", Payload: MarshalPayload("ack")}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if frame, receiveErr := channel.Receive(ctx); receiveErr != nil || frame.SessionID != "replacement-session" {
+		t.Fatalf("frame=%#v err=%v", frame, receiveErr)
 	}
 }
