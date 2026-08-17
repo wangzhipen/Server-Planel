@@ -48,6 +48,30 @@ func TestOperationsFileLifecycleUsesBoundedProtocolAndCanonicalPaths(t *testing.
 	}
 }
 
+func TestOperationsFileUploadRejectsOutOfOrderAndOversizedChunks(t *testing.T) {
+	root := t.TempDir()
+	op := NewOperations(fileaccess.Policy{AllowedRoots: []string{root}})
+	frames := make(chan protocol.TunnelFrame, 8)
+	send := func(frame protocol.TunnelFrame) error { frames <- frame; return nil }
+	ctx := context.Background()
+	defer op.Handle(ctx, protocol.TunnelFrame{Type: "close", SessionID: "file-1"}, send)
+	op.Handle(ctx, protocol.TunnelFrame{Type: "open", SessionID: "file-1", Purpose: "file"}, send)
+	op.Handle(ctx, protocol.TunnelFrame{Type: "data", SessionID: "file-1", Payload: payload(protocol.FileRequest{Action: "upload.begin", Path: "copy.txt", Size: 4})}, send)
+	op.Handle(ctx, protocol.TunnelFrame{Type: "data", SessionID: "file-1", Payload: payload(protocol.FileRequest{Action: "upload.chunk", Offset: 1, Sequence: 0, Data: mustJSON([]byte("test"))})}, send)
+	<-frames // opened
+	<-frames // upload.begin acknowledgement
+	response := <-frames
+	var result map[string]string
+	if err := json.Unmarshal(response.Payload, &result); err != nil || result["error"] != "upload offset is invalid" {
+		t.Fatalf("out of order result=%s err=%v", response.Payload, err)
+	}
+	op.Handle(ctx, protocol.TunnelFrame{Type: "data", SessionID: "file-1", Payload: payload(protocol.FileRequest{Action: "upload.chunk", Offset: 0, Sequence: 0, Data: mustJSON(make([]byte, 64*1024+1))})}, send)
+	response = <-frames
+	if err := json.Unmarshal(response.Payload, &result); err != nil || result["error"] != "upload chunk exceeds protocol limit" {
+		t.Fatalf("oversized result=%s err=%v", response.Payload, err)
+	}
+}
+
 func payload(value any) json.RawMessage { raw, _ := json.Marshal(value); return raw }
 
 func TestOperationsIgnoreServerControlFrames(t *testing.T) {

@@ -10,6 +10,9 @@
   let roots = [];
   let currentPath = '';
   let pendingDownload = null;
+  let pendingUpload = null;
+  const uploadChunkBytes = 32 * 1024;
+  const uploadRequestTimeout = 30_000;
 
   const setStatus = (text, state = '') => { status.textContent = text; status.dataset.state = state; };
   const send = request => {
@@ -17,6 +20,14 @@
     socket.send(JSON.stringify({ type: 'file', request }));
     return true;
   };
+  const uploadRequest = request => new Promise((resolve, reject) => {
+    if (pendingUpload) { reject(new Error('上传请求仍在处理中')); return; }
+    const active = { resolve, reject, action: request.action, sequence: request.sequence, timer: undefined };
+    active.timer = window.setTimeout(() => { if (pendingUpload === active) { pendingUpload = null; reject(new Error('Agent 文件操作超时')); } }, uploadRequestTimeout);
+    pendingUpload = active;
+    if (!send(request)) { finishUploadRequest()?.reject(new Error('会话未连接')); }
+  });
+  const finishUploadRequest = () => { const active = pendingUpload; pendingUpload = null; if (active) window.clearTimeout(active.timer); return active; };
   const parentPath = value => {
     const normalized = value.replace(/[\\/]+$/, '');
     const separator = normalized.includes('\\') ? '\\' : '/';
@@ -38,19 +49,20 @@
     endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     socket = new WebSocket(endpoint);
     socket.onopen = () => setStatus('\u6b63\u5728\u521d\u59cb\u5316');
-    socket.onclose = () => setStatus('\u5df2\u65ad\u5f00', 'error');
+    socket.onclose = () => { finishUploadRequest()?.reject(new Error('会话已断开')); setStatus('\u5df2\u65ad\u5f00', 'error'); };
     socket.onerror = () => setStatus('\u8fde\u63a5\u5931\u8d25', 'error');
     socket.onmessage = event => {
       const message = JSON.parse(event.data);
       if (message.type === 'opened') { setStatus('\u5df2\u8fde\u63a5'); send({ action: 'drives' }); return; }
-      if (message.type === 'error') { setStatus(message.error || '\u64cd\u4f5c\u5931\u8d25', 'error'); return; }
+      if (message.type === 'error') { finishUploadRequest()?.reject(new Error(message.error || '\u64cd\u4f5c\u5931\u8d25')); setStatus(message.error || '\u64cd\u4f5c\u5931\u8d25', 'error'); return; }
       if (message.type !== 'data') return;
       const payload = message.payload;
       if (Array.isArray(payload) && payload.every(item => typeof item === 'string')) { roots = payload; if (roots[0]) openPath(roots[0]); return; }
       if (Array.isArray(payload)) { render(payload); setStatus('\u5df2\u8fde\u63a5'); return; }
       if (payload?.action === 'download.chunk' && pendingDownload) { const raw = atob(payload.data); const chunk = new Uint8Array(raw.length); for (let i=0;i<raw.length;i++) chunk[i]=raw.charCodeAt(i); pendingDownload.chunks.push(chunk); return; }
       if (payload?.action === 'download.finalize' && pendingDownload) { const link=document.createElement('a'); link.href=URL.createObjectURL(new Blob(pendingDownload.chunks)); link.download=pendingDownload.name; link.click(); URL.revokeObjectURL(link.href); pendingDownload=null; setStatus('\u4e0b\u8f7d\u5b8c\u6210'); return; }
-      if (payload?.error) { setStatus(payload.error, 'error'); return; }
+      if (payload?.error) { finishUploadRequest()?.reject(new Error(payload.error)); setStatus(payload.error, 'error'); return; }
+      if (pendingUpload && payload?.action === pendingUpload.action && (pendingUpload.sequence === undefined || payload.sequence === pendingUpload.sequence)) { finishUploadRequest()?.resolve(payload); return; }
       if (payload?.directory !== undefined) { setStatus(`${payload.name || payload.path} / ${payload.directory ? '\u76ee\u5f55' : formatSize(payload.size || 0)}`); return; }
       if (payload?.success || payload?.path) openPath(currentPath);
     };
@@ -61,9 +73,11 @@
   document.querySelector('[data-files-mkdir]').onclick = () => { const name=prompt('\u76ee\u5f55\u540d\u79f0'); if(name) send({action:'mkdir',path:joinPath(currentPath,name)}); };
   document.querySelector('[data-files-upload]').onclick = () => picker.click();
   picker.onchange = async () => {
-    const file=picker.files[0]; if(!file)return; const bytes=new Uint8Array(await file.arrayBuffer()); const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(v=>v.toString(16).padStart(2,'0')).join(''); const target=joinPath(currentPath,file.name); send({action:'upload.begin',path:target,size:file.size,offset:0});
-    for(let offset=0,sequence=0;offset<bytes.length;offset+=65536,sequence++){const part=bytes.slice(offset,offset+65536);let raw='';for(let i=0;i<part.length;i++)raw+=String.fromCharCode(part[i]);send({action:'upload.chunk',offset,sequence,data:btoa(raw)});progress.value=Math.round((offset+part.length)*100/bytes.length);await new Promise(resolve=>setTimeout(resolve,0));}
-    send({action:'upload.finalize',checksum:digest}); picker.value='';
+    const file=picker.files[0]; if(!file)return;
+    try { const target=joinPath(currentPath,file.name); const begun=await uploadRequest({action:'upload.begin',path:target,size:file.size,offset:0}); if(!begun.success)throw new Error('无法创建上传会话');
+      for(let offset=0,sequence=0;offset<file.size;offset+=uploadChunkBytes,sequence++){const part=new Uint8Array(await file.slice(offset,offset+uploadChunkBytes).arrayBuffer());let raw='';for(let i=0;i<part.length;i++)raw+=String.fromCharCode(part[i]);const acknowledged=await uploadRequest({action:'upload.chunk',offset,sequence,data:btoa(raw)});if(!acknowledged.success||acknowledged.sequence!==sequence)throw new Error('上传分块未确认');progress.value=Math.round((offset+part.length)*100/file.size);}
+      const finalized=await uploadRequest({action:'upload.finalize'});if(!finalized.success||!finalized.checksum)throw new Error('上传校验未通过');setStatus('\u4e0a\u4f20\u5b8c\u6210');openPath(currentPath);
+    } catch(error) { setStatus(error.message || '\u4e0a\u4f20\u5931\u8d25','error'); } finally { picker.value=''; }
   };
   list.onclick = event => {
     const open=event.target.closest('[data-file-open]'); if(open){if(open.dataset.directory==='true')openPath(open.dataset.fileOpen);else send({action:'stat',path:open.dataset.fileOpen});return;}

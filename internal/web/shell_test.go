@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -473,6 +474,19 @@ func TestTransferAndRemoteDesktopPagesLoadExistingRuntimes(t *testing.T) {
 	NewServer(services).ServeHTTP(response, request)
 	if strings.Contains(response.Body.String(), `class="layout"`) || !strings.Contains(response.Body.String(), "上传文件") {
 		t.Fatalf("transfers page must use the production upload shell: %s", response.Body.String())
+	}
+}
+
+func TestUploadRuntimesUseAcknowledgedWebSocketChunks(t *testing.T) {
+	for _, name := range []string{"production-upload-runtime.js", "files-runtime.js"} {
+		contents, err := os.ReadFile(filepath.Join("..", "..", "web", "static", "js", name))
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		source := string(contents)
+		if !strings.Contains(source, "32 * 1024") || !strings.Contains(source, "upload.finalize") || !strings.Contains(source, "上传分块未确认") {
+			t.Fatalf("%s must send bounded acknowledged chunks", name)
+		}
 	}
 }
 

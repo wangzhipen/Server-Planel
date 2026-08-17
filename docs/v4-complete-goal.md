@@ -19,7 +19,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Monitoring current/history | completed | monitoring and Web tests | Linux/Windows Agent acceptance previously run | Wire all source chart/range controls |
 | Terminal / PowerShell | completed | terminal/agent tunnel tests | Linux shell and Windows PowerShell previously run | Source terminal controls parity |
 | Files | completed | fileaccess/agent tests and Web tests | Linux/Windows file acceptance previously run | Source File Manager control parity |
-| Upload / Transfer | in progress | transfer service/Web tests | Cross-host 50 MiB+ previously run | Browser-to-host upload action wiring |
+| Upload / Transfer | in progress | transfer service, Agent protocol, and Web runtime tests | Cross-host 50 MiB+ previously run | Direct upload, resumable browser upload, and target-mode parity |
 | Remote Desktop | completed | remote service/Web tests | Windows Home VNC previously run | Re-run source-shell VNC acceptance |
 | Software | completed in Go; real deployment pending | `internal/software`, `/api/v4/software/*`, Web/Agent tests | not executed on live Windows/Linux this milestone | Add live package-manager/winget acceptance |
 | Host Operations | in progress | `internal/operations`, Agent fixed-command tests, Web auth tests | not executed through Go UI | Direct/Agent real operation acceptance and audit integration |
@@ -42,7 +42,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Connect | Test/save/unlock credentials | `/api/v4/credentials`, Host CRUD, monitor/Agent status | yes | yes | yes | yes | pending live smoke | complete (code) |
 | Connect | Enrollment token/install command | Agent enrollment API | no | yes | yes | yes | yes | complete |
 | Connect | Agent identity/heartbeat/capability | Agent repository and `/api/v4/hosts/:id/agent` | no | yes | yes | yes | pending live smoke | complete (code) |
-| Upload | target mode, directory, picker, clear | TransferService/FileService | yes | yes | yes | partial | partial | in progress |
+| Upload | target mode, directory, picker, clear | TransferService/FileService | pending Direct SFTP wiring | Agent file tunnel | Agent file tunnel | partial | partial | in progress |
 | Upload | progress/cancel/resume/checksum | TransferService | yes | yes | yes | yes | yes | complete |
 | Terminal | connect/stop/clear/copy/resize/fullscreen | TerminalService, `/ws/v4/terminal`, Agent tunnel | yes | yes | yes | yes | yes | complete |
 | Monitoring | current/ranges/refresh | MonitoringService | yes | yes | yes | yes | yes | in progress |
@@ -70,6 +70,11 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 
 - Upload target-mode action still needs the final browser-to-host download and
   panel-target behavior; cross-host transfer remains Go-owned.
+- Agent browser upload now uses 32 KiB acknowledged chunks and only reports
+  completion after Agent-side stream size/SHA-256 finalization. The Agent
+  rejects out-of-order, oversize, and incomplete uploads. Direct SFTP upload,
+  durable browser upload resume, browser-source hash comparison, Panel storage,
+  and OSS configuration remain unimplemented and are not accepted.
 - Building this matrix from actual source controls rather than assumptions.
 - Replacing remaining pending pages with Go handlers/services.
 - Real Linux package-manager and Windows `winget` deployment acceptance remains

@@ -37,10 +37,12 @@ type processSession struct {
 	input  io.WriteCloser
 }
 type uploadSession struct {
-	path string
-	file *os.File
-	hash hash.Hash
-	size int64
+	path         string
+	file         *os.File
+	hash         hash.Hash
+	size         int64
+	written      int64
+	nextSequence uint64
 }
 type desktopSession struct {
 	conn    net.Conn
@@ -310,8 +312,8 @@ func (o *Operations) uploadBegin(id, path string, request protocol.FileRequest) 
 		_ = f.Close()
 		return map[string]string{"error": "upload seek failed"}
 	}
-	o.uploads[id] = &uploadSession{path: path, file: f, hash: h, size: request.Size}
-	return map[string]any{"success": true, "path": path, "size": request.Size, "offset": request.Offset}
+	o.uploads[id] = &uploadSession{path: path, file: f, hash: h, size: request.Size, written: request.Offset}
+	return map[string]any{"success": true, "action": "upload.begin", "path": path, "size": request.Size, "offset": request.Offset}
 }
 
 func (o *Operations) uploadChunk(id string, request protocol.FileRequest) any {
@@ -325,17 +327,26 @@ func (o *Operations) uploadChunk(id string, request protocol.FileRequest) any {
 	if u == nil {
 		return map[string]string{"error": "upload session unavailable"}
 	}
-	if request.Offset < 0 {
+	if request.Offset != u.written {
 		return map[string]string{"error": "upload offset is invalid"}
 	}
-	if _, err := u.file.Seek(request.Offset, io.SeekStart); err != nil {
-		return map[string]string{"error": "upload seek failed"}
+	if request.Sequence != u.nextSequence {
+		return map[string]string{"error": "upload sequence is invalid"}
+	}
+	if len(data) > 64*1024 {
+		return map[string]string{"error": "upload chunk exceeds protocol limit"}
+	}
+	next := request.Offset + int64(len(data))
+	if next < request.Offset || (u.size > 0 && next > u.size) {
+		return map[string]string{"error": "upload size is invalid"}
 	}
 	if _, err := u.file.Write(data); err != nil {
 		return map[string]string{"error": "upload write failed"}
 	}
 	u.hash.Write(data)
-	return map[string]any{"success": true, "sequence": request.Sequence, "offset": request.Offset, "size": len(data)}
+	u.written = next
+	u.nextSequence++
+	return map[string]any{"success": true, "action": "upload.chunk", "sequence": request.Sequence, "offset": request.Offset, "size": len(data)}
 }
 
 func (o *Operations) uploadFinalize(id string, request protocol.FileRequest) any {
@@ -364,10 +375,10 @@ func (o *Operations) uploadFinalize(id string, request protocol.FileRequest) any
 	if request.Checksum != "" && !strings.EqualFold(strings.TrimSpace(request.Checksum), checksum) {
 		return map[string]string{"error": "upload checksum mismatch"}
 	}
-	if u.size > 0 && info.Size() != u.size {
+	if u.size > 0 && (u.written != u.size || info.Size() != u.size) {
 		return map[string]string{"error": "upload size mismatch"}
 	}
-	return map[string]any{"success": true, "path": u.path, "size": info.Size(), "checksum": checksum}
+	return map[string]any{"success": true, "action": "upload.finalize", "path": u.path, "size": info.Size(), "checksum": checksum}
 }
 
 func (o *Operations) download(id, path string, request protocol.FileRequest, send func(protocol.TunnelFrame) error) {
