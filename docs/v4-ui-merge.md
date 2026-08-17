@@ -23,8 +23,8 @@ and AI launcher without an iframe or a second V4 dashboard.
 | 文件 | `/files` | FileService and SFTP/Agent Tunnel |
 | 上传 | `/transfers` | TransferService and bounded relay |
 | 软件 | `/software` | pending Go SoftwareService migration |
-| 主机操作 | `/host-operations`, `/services`, `/processes`, `/ports` | pending Go OperationService migration |
-| 审计日志 | `/audit` | pending Go AuditService migration |
+| 主机操作 | `/host-operations`, `/services`, `/processes`, `/ports` | Go OperationService and purpose-bound Agent/Direct execution |
+| 审计日志 | `/audit` | Go AuditService and role-scoped `/api/v4/audit` |
 | 设置 | `/settings` | pending Go SettingsService migration |
 | 告警 | `/alerts` | pending Go AlertService migration, integrated under 监控 |
 | Agent | `/agents` | Agent enrollment/status APIs, integrated under 服务器 |
@@ -43,9 +43,12 @@ and AI launcher without an iframe or a second V4 dashboard.
   APIs are admin-only for mutations, require a credential reference for Direct
   hosts, and never accept or return credential secrets.
 - `/transfers` now renders the production Upload panel and retains the existing
-  Go TransferService transfer-center form for host-to-host jobs.
+  Go TransferService transfer-center form for host-to-host jobs. The current
+  SSH host mode streams file chunks through the purpose-bound Agent file tunnel;
+  panel-server and OSS targets remain visibly unavailable until their Go
+  services exist.
 - Thin browser runtimes are limited to shell icons, theme/navigation behavior,
-  upload file selection/progress presentation, terminal/noVNC rendering, and
+  upload file selection/progress and Agent file streaming, terminal/noVNC rendering, and
   WebSocket interaction. Business authorization and task state remain in Go.
   The remote-desktop runtime holds a VNC password only for its active session
   and clears it on disconnect or page unload.
@@ -66,8 +69,7 @@ and AI launcher without an iframe or a second V4 dashboard.
 
 ## Remaining Backend Work
 
-Software, Host Operations, Alerts, Audit, AI, Settings, browser-to-host upload
-action wiring, and complete source form CRUD still require Go services and
-route coverage. Existing Phase 3 Agent, Monitoring, Terminal, Files, Transfer,
-and Remote Desktop backends are kept unchanged and are integrated through the
-production shell.
+Software, Alerts, AI, Settings, and complete source form CRUD still require Go
+services and route coverage. Existing Phase 3 Agent, Monitoring, Terminal,
+Files, Transfer, and Remote Desktop backends are kept unchanged and are
+integrated through the production shell.
