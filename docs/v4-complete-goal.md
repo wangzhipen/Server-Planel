@@ -103,9 +103,9 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 - Real-machine claims are carried forward only where the earlier Phase 3
   acceptance record exists; every new module must add fresh evidence here.
 
-## Latest Commit
+## Latest Product-Code Commit
 
-`2a98090 feat(v4): migrate ai workbench core to go`
+`929e1b0 fix(v4): harden browser agent uploads`
 
 ## Remaining
 
