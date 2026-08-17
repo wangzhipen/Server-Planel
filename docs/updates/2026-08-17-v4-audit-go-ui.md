@@ -11,6 +11,10 @@ Date: 2026-08-17
   own events on the server.
 - The browser runtime provides filter controls, previous/next pagination, and
   CSV export of only the current authorized result page.
+- A supplied host filter is re-authorized by `HostAccessResolver`; members
+  receive `403` for an unassigned host even when it appears in historical data.
+- Pagination uses Go-provided `hasMore` metadata, and CSV cells with a
+  formula-leading value are exported as text rather than spreadsheet formulas.
 
 ## Verification
 

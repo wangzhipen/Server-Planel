@@ -54,7 +54,7 @@ func (s *Service) List(ctx context.Context, filter Filter) ([]Event, error) {
 	if s == nil || s.store == nil {
 		return nil, errors.New("audit service is not configured")
 	}
-	if filter.Limit <= 0 || filter.Limit > 500 {
+	if filter.Limit <= 0 || filter.Limit > 501 {
 		filter.Limit = 100
 	}
 	if filter.Offset < 0 {

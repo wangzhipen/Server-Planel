@@ -19,10 +19,10 @@
     events = body.events || [];
     list.innerHTML = events.map(item => `<tr><td>${escape(item.CreatedAt)}</td><td>${escape(item.Username)}</td><td>${escape(item.Action)}</td><td>${escape(item.HostID)}</td><td>${escape(item.Target)}</td><td>${escape(item.Outcome)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty-hint">暂无匹配的审计事件</td></tr>';
     previous.disabled = offset === 0;
-    next.disabled = events.length < limit;
+    next.disabled = !body.hasMore;
     status.textContent = '已更新';
   };
-  const csv = value => `"${String(value ?? '').replaceAll('"', '""')}"`;
+  const csv = value => { const text = String(value ?? ''); const safe = /^[\t\r ]*[=+\-@]/.test(text) ? `'${text}` : text; return `"${safe.replaceAll('"', '""')}"`; };
   form.addEventListener('submit', event => { event.preventDefault(); offset = 0; load().catch(error => { status.textContent = error.message; }); });
   root.querySelector('[data-audit-reset]').addEventListener('click', () => { form.reset(); offset = 0; load().catch(error => { status.textContent = error.message; }); });
   previous.addEventListener('click', () => { offset = Math.max(0, offset - limit); load().catch(error => { status.textContent = error.message; }); });

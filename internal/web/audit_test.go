@@ -60,7 +60,7 @@ func TestAuditAPIScopesMembersAndListsEvents(t *testing.T) {
 	}}
 	services := Services{
 		Auth:      auth.NewService(store, time.Hour),
-		Hosts:     hosts.NewAccessResolver(hosts.NewMemoryRepository(), nil),
+		Hosts:     hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "linux", Enabled: true}, hosts.Host{ID: "windows", Enabled: true}), map[string][]string{"member": {"windows"}}),
 		Audit:     audit.NewService(auditStore),
 		StaticDir: filepath.Join("web", "static"),
 	}
@@ -75,6 +75,9 @@ func TestAuditAPIScopesMembersAndListsEvents(t *testing.T) {
 	server.ServeHTTP(response, request)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "a1") || !strings.Contains(response.Body.String(), "a2") {
 		t.Fatalf("admin audit response = %d %s", response.Code, response.Body.String())
+	}
+	if !strings.Contains(response.Body.String(), `"hasMore":false`) {
+		t.Fatalf("audit response must include pagination metadata: %s", response.Body.String())
 	}
 	request = httptest.NewRequest(http.MethodGet, "/api/v4/audit?limit=1&offset=1", nil)
 	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: adminSession.Token})
@@ -93,6 +96,13 @@ func TestAuditAPIScopesMembersAndListsEvents(t *testing.T) {
 	server.ServeHTTP(response, request)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "a2") || strings.Contains(response.Body.String(), "a1") {
 		t.Fatalf("member audit response = %d %s", response.Code, response.Body.String())
+	}
+	request = httptest.NewRequest(http.MethodGet, "/api/v4/audit?hostId=linux", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: memberSession.Token})
+	response = httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusForbidden {
+		t.Fatalf("member unauthorized host audit response = %d %s", response.Code, response.Body.String())
 	}
 }
 

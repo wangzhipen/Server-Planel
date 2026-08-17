@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -167,10 +166,19 @@ func (s *Server) auditAPI(writer http.ResponseWriter, request *http.Request) {
 		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	filter := audit.Filter{HostID: request.URL.Query().Get("hostId"), Action: request.URL.Query().Get("action"), Outcome: request.URL.Query().Get("outcome"), Limit: 100, Offset: queryInt(request, "offset", 0)}
-	if raw := request.URL.Query().Get("limit"); raw != "" {
-		if parsed, parseErr := strconv.Atoi(raw); parseErr == nil {
-			filter.Limit = parsed
+	limit := queryInt(request, "limit", 100)
+	if limit < 1 || limit > 500 {
+		limit = 100
+	}
+	filter := audit.Filter{HostID: request.URL.Query().Get("hostId"), Action: request.URL.Query().Get("action"), Outcome: request.URL.Query().Get("outcome"), Limit: limit + 1, Offset: queryInt(request, "offset", 0)}
+	if filter.HostID != "" {
+		if s.services.Hosts == nil {
+			writeAPIError(writer, http.StatusServiceUnavailable, "host access unavailable")
+			return
+		}
+		if _, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, filter.HostID); err != nil {
+			writeAPIError(writer, http.StatusForbidden, "host access denied")
+			return
 		}
 	}
 	if user.Role != "admin" {
@@ -181,7 +189,11 @@ func (s *Server) auditAPI(writer http.ResponseWriter, request *http.Request) {
 		writeAPIError(writer, http.StatusInternalServerError, "audit unavailable")
 		return
 	}
-	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "events": items})
+	hasMore := len(items) > limit
+	if hasMore {
+		items = items[:limit]
+	}
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "events": items, "hasMore": hasMore})
 }
 
 func (s *Server) recordAudit(ctx context.Context, user auth.User, action, hostID, target, outcome, message string) {
