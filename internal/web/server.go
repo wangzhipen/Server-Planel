@@ -63,7 +63,7 @@ type Server struct {
 }
 
 func NewServer(services Services) *Server {
-	server := &Server{services: services, mux: http.NewServeMux(), shell: template.Must(template.New("shell").Parse(shellTemplatePhase21)), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), transferShell: template.Must(template.New("transfers").Parse(transferTemplate)), desktopShell: template.Must(template.New("desktop").Parse(remoteDesktopTemplate)), legacyShell: template.Must(template.New("legacy-layout").Parse(legacyLayout)), pendingPage: template.Must(template.New("legacy-pending").Parse(legacyPendingContent)), serversPage: template.Must(template.New("legacy-servers").Parse(legacyServersContent))}
+	server := &Server{services: services, mux: http.NewServeMux(), shell: template.Must(template.New("shell").Parse(shellTemplatePhase21)), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), transferShell: template.Must(template.New("transfers").Parse(transferTemplate)), desktopShell: template.Must(template.New("desktop").Parse(remoteDesktopTemplate)), legacyShell: template.Must(template.New("production-layout").Parse(productionLayout)), pendingPage: template.Must(template.New("legacy-pending").Parse(legacyPendingContent)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContent))}
 	server.routes()
 	return server
 }
@@ -752,7 +752,7 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 		view = s.pendingPage
 	}
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
-	data := map[string]any{"User": user, "Hosts": visible, "Selected": selection.Host, "SelectionNotice": selection.Notice, "Page": request.URL.Path, "Now": time.Now().Format("2006-01-02 15:04"), "Monitor": currentSample, "MonitorError": monitorError, "TerminalURL": terminalURL, "TerminalTransport": terminalTransport, "FilesURL": filesURL, "Title": request.URL.Path, "Pending": legacyPendingFor(request.URL.Path)}
+	data := map[string]any{"User": user, "Hosts": visible, "Selected": selection.Host, "SelectionNotice": selection.Notice, "Page": request.URL.Path, "Now": time.Now().Format("2006-01-02 15:04"), "Monitor": currentSample, "MonitorError": monitorError, "TerminalURL": terminalURL, "TerminalTransport": terminalTransport, "FilesURL": filesURL, "Title": request.URL.Path, "Pending": legacyPendingFor(request.URL.Path), "Route": productionRoute(request.URL.Path), "Navigation": productionNavigation()}
 	if err := s.renderUnifiedPage(writer, request.URL.Path, data, view); err != nil {
 		http.Error(writer, "page rendering failed", http.StatusInternalServerError)
 	}
@@ -835,7 +835,7 @@ func writeAPIError(writer http.ResponseWriter, status int, message string) {
 	_ = json.NewEncoder(writer).Encode(map[string]any{"success": false, "message": message})
 }
 func (s *Server) home(writer http.ResponseWriter, request *http.Request) {
-	http.Redirect(writer, request, "/dashboard", http.StatusFound)
+	http.Redirect(writer, request, "/servers", http.StatusFound)
 }
 func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 	if request.Method == http.MethodGet {
@@ -946,7 +946,7 @@ func (s *Server) page(writer http.ResponseWriter, request *http.Request) {
 }
 func renderLogin(writer http.ResponseWriter, message string) {
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = template.Must(template.New("login").Parse(loginTemplate)).Execute(writer, map[string]string{"Message": message})
+	_ = template.Must(template.New("login").Parse(productionLoginTemplate)).Execute(writer, map[string]string{"Message": message})
 }
 
 const loginTemplate = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/legacy/css/styles.css"><link rel="stylesheet" href="/legacy/css/v3.css"><title>Server Panel Login</title><style>.auth-page{min-height:100vh;display:grid;place-items:center;padding:24px}.auth-card{width:min(420px,100%);padding:32px}.auth-card .app-brand{margin-bottom:24px}.auth-card input{box-sizing:border-box;width:100%;margin:8px 0;padding:10px}.auth-card button{width:100%;margin-top:12px}.error{color:var(--error,#b93838)}</style></head><body><main class="auth-page"><form class="card auth-card" method="post" action="/login"><h1 class="app-brand">Server Panel</h1><p class="panel-subtitle">Unified Go control plane</p>{{if .Message}}<p class="error">{{.Message}}</p>{{end}}<label>Username<input name="username" autocomplete="username" placeholder="Username"></label><label>Password<input name="password" type="password" autocomplete="current-password" placeholder="Password"></label><button class="btn btn-primary" type="submit">Sign in</button></form></main></body></html>`

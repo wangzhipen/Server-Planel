@@ -48,8 +48,11 @@ func legacyPendingFor(path string) legacyPendingPage {
 func legacyParts(raw string) (template.HTML, template.HTML, template.HTML, error) {
 	mainStart := strings.Index(raw, "<main")
 	mainEnd := strings.Index(raw, "</main>")
-	if mainStart < 0 || mainEnd < mainStart {
-		return "", "", "", fmt.Errorf("rendered page has no main content")
+	if mainStart < 0 {
+		return template.HTML(raw), "", "", nil
+	}
+	if mainEnd < mainStart {
+		return "", "", "", fmt.Errorf("rendered page has an invalid main element")
 	}
 	mainEnd += len("</main>")
 	mainTagEnd := strings.Index(raw[mainStart:mainEnd], ">")
@@ -97,6 +100,6 @@ func (s *Server) renderUnifiedPage(writer http.ResponseWriter, page string, data
 		return err
 	}
 	data["Content"], data["Head"], data["Scripts"] = content, head, scripts
-	data["Page"] = page
+	data["Page"], data["Route"], data["Navigation"] = page, productionRoute(page), productionNavigation()
 	return s.legacyShell.Execute(writer, data)
 }
