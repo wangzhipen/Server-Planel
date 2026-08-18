@@ -140,6 +140,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v4/software/bundles/deploy", s.softwareAPI)
 	s.mux.HandleFunc("/api/v4/software/tasks", s.softwareAPI)
 	s.mux.HandleFunc("/api/v4/software/tasks/", s.softwareAPI)
+	// Keep every SoftwareService sub-resource inside the Go API namespace so a
+	// newly added endpoint cannot fall through to the page router.
+	s.mux.HandleFunc("/api/v4/software/", s.softwareAPI)
 	s.mux.HandleFunc("/api/v4/alerts", s.alertAPI)
 	s.mux.HandleFunc("/api/v4/alerts/", s.alertAPI)
 	s.mux.HandleFunc("/api/v4/settings/panel", s.settingsAPI)

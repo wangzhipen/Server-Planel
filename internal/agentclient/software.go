@@ -46,6 +46,9 @@ func (o *Operations) software(frame protocol.TunnelFrame, send func(protocol.Tun
 	cmd.Stdout, cmd.Stderr = &output, &output
 	err = cmd.Run()
 	response := protocol.SoftwareResponse{Success: err == nil, Operation: request.Operation, Software: request.Software, Output: output.String()}
+	if request.Operation == "inventory" && err == nil {
+		response.Installed, response.Version = parseSoftwareInventory(output.String())
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			response.Error = "software deployment timed out"
@@ -65,6 +68,9 @@ func softwareCommand(request protocol.SoftwareRequest) (string, []string, error)
 	if err := validateSoftwareRequest(request); err != nil {
 		return "", nil, err
 	}
+	if request.Operation == "inventory" {
+		return fixedSoftwareInventoryCommand(request)
+	}
 	if request.Operation == "preflight" {
 		return fixedSoftwarePackageCommand(request)
 	}
@@ -79,7 +85,7 @@ func fixedSoftwareCommand(request protocol.SoftwareRequest) (string, []string, e
 }
 
 func validateSoftwareRequest(request protocol.SoftwareRequest) error {
-	if request.Operation != "install" && request.Operation != "uninstall" && request.Operation != "preflight" || request.Version != "system" {
+	if request.Operation != "install" && request.Operation != "uninstall" && request.Operation != "preflight" && request.Operation != "inventory" || request.Version != "system" {
 		return errSoftwareInvalid
 	}
 	if target := strings.TrimSpace(request.TargetDir); target != "" && target != softwareDefaultTargetDir {
@@ -89,6 +95,39 @@ func validateSoftwareRequest(request protocol.SoftwareRequest) error {
 		return errSoftwareInvalid
 	}
 	return nil
+}
+
+func parseSoftwareInventory(output string) (bool, string) {
+	fields := strings.SplitN(strings.TrimSpace(output), "\t", 2)
+	if len(fields) == 0 || fields[0] != "installed" {
+		return false, ""
+	}
+	if len(fields) == 2 {
+		return true, strings.TrimSpace(fields[1])
+	}
+	return true, ""
+}
+
+func fixedSoftwareInventoryCommand(request protocol.SoftwareRequest) (string, []string, error) {
+	if err := validateSoftwareRequest(request); err != nil {
+		return "", nil, err
+	}
+	if runtime.GOOS == "windows" {
+		patterns := map[string]string{"java": "Java|Temurin|OpenJDK", "python": "Python", "nodejs": "Node.js", "nginx": "nginx", "mysql": "MySQL", "postgresql": "PostgreSQL", "redis": "Redis", "docker": "Docker Desktop"}
+		pattern := patterns[strings.TrimSpace(request.Software)]
+		if pattern == "" {
+			return "", nil, errSoftwareInvalid
+		}
+		script := "$items = Get-ItemProperty 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\Software\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue; $item = $items | Where-Object { $_.DisplayName -match '" + pattern + "' } | Select-Object -First 1; if ($item) { Write-Output ('installed`t' + [string]$item.DisplayVersion) } else { Write-Output 'absent`t' }"
+		return "powershell.exe", []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script}, nil
+	}
+	packages := map[string]string{"apache": "apache2", "php": "php", "java": "openjdk", "python": "python3", "nodejs": "nodejs", "nginx": "nginx", "tomcat": "tomcat", "mysql": "mysql-server", "postgresql": "postgresql", "mongodb": "mongodb", "redis": "redis-server", "memcached": "memcached", "rabbitmq": "rabbitmq-server", "kafka": "kafka", "zookeeper": "zookeeper", "elasticsearch": "elasticsearch", "docker": "docker.io"}
+	name := packages[strings.TrimSpace(request.Software)]
+	if name == "" {
+		return "", nil, errSoftwareInvalid
+	}
+	script := "if command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f='installed\\t${Version}\\n' -- " + name + " 2>/dev/null || printf 'absent\\t\\n'; elif command -v rpm >/dev/null 2>&1; then rpm -q --qf 'installed\\t%{VERSION}-%{RELEASE}\\n' -- " + name + " 2>/dev/null || printf 'absent\\t\\n'; elif command -v apk >/dev/null 2>&1; then if apk info -e -- " + name + " >/dev/null 2>&1; then printf 'installed\\t\\n'; else printf 'absent\\t\\n'; fi; else printf 'absent\\t\\n'; fi"
+	return "/bin/sh", []string{"-c", script}, nil
 }
 
 func fixedSoftwarePackageCommand(request protocol.SoftwareRequest) (string, []string, error) {

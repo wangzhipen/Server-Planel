@@ -5,6 +5,7 @@
   const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   const status = $('[data-software-status]');
   const message = $('[data-software-message]');
+  const installedStatus = $('[data-software-installed-status]');
   const packageSelect = $('#softwarePackage');
   const versionSelect = $('#softwareVersion');
   const bundleSelect = $('#softwareBundle');
@@ -46,9 +47,22 @@
     const body = await request('/api/v4/software/tasks');
     renderTasks(body.tasks || []);
   };
+  const renderInstalled = (items) => {
+    $('[data-software-installed]').innerHTML = items.map((item) => `<tr><td>${escape(item.Name)}</td><td>${item.Available ? (item.Installed ? '已安装' : '未安装') : '当前主机不支持'}</td><td>${escape(item.Version || '-')}</td><td>${escape(item.Source)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty-hint">未找到受控软件</td></tr>';
+  };
+  const loadInstalled = async () => {
+    const hostId = $('#softwareHost').value;
+    if (!hostId) { renderInstalled([]); installedStatus.textContent = '请选择主机'; return; }
+    installedStatus.textContent = '查询中';
+    const body = await request(`/api/v4/software/installed?hostId=${encodeURIComponent(hostId)}`);
+    renderInstalled(body.installed || []);
+    installedStatus.textContent = '已更新';
+  };
   packageSelect.addEventListener('change', renderVersions);
   bundleSelect.addEventListener('change', renderBundleVersions);
   $('[data-software-refresh]').addEventListener('click', () => loadTasks().catch((error) => { message.textContent = error.message; }));
+  $('[data-software-installed-refresh]').addEventListener('click', () => loadInstalled().catch((error) => { installedStatus.textContent = error.message; }));
+  $('#softwareHost').addEventListener('change', () => loadInstalled().catch((error) => { installedStatus.textContent = error.message; }));
   $('[data-software-preflight]').addEventListener('click', async () => {
     message.textContent = '正在执行预检';
     try {
@@ -93,6 +107,6 @@
     } catch (error) { message.textContent = error.message; }
   });
   $('[data-software-detail-close]').addEventListener('click', () => { $('[data-software-detail]').hidden = true; });
-  loadCatalog().then(loadTasks).catch((error) => { status.textContent = '不可用'; message.textContent = error.message; });
+  loadCatalog().then(async () => { await loadTasks(); await loadInstalled(); }).catch((error) => { status.textContent = '不可用'; message.textContent = error.message; });
   window.setInterval(() => loadTasks().catch(() => {}), 3000);
 })();

@@ -1,0 +1,77 @@
+package software
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/migration"
+)
+
+type inventoryTestExecutor struct {
+	items []Installation
+	host  hosts.Host
+}
+
+func (e *inventoryTestExecutor) Execute(context.Context, hosts.User, hosts.Host, Task, func(string, string) error) error {
+	return nil
+}
+
+func (e *inventoryTestExecutor) Inventory(_ context.Context, _ hosts.User, host hosts.Host) ([]Installation, error) {
+	e.host = host
+	return e.items, nil
+}
+
+func TestInstalledRequiresHostAccessAndUsesAuthorizedHost(t *testing.T) {
+	repository := hosts.NewMemoryRepository(
+		hosts.Host{ID: "allowed", Name: "Allowed", OS: "linux", ConnectionMode: "agent", Enabled: true},
+		hosts.Host{ID: "denied", Name: "Denied", OS: "linux", ConnectionMode: "agent", Enabled: true},
+	)
+	executor := &inventoryTestExecutor{items: []Installation{{ID: "nginx", Installed: true, Available: true}}}
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "inventory.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	service := NewService(hosts.NewAccessResolver(repository, map[string][]string{"member": {"allowed"}}), NewSQLiteStore(migrations.Database()), executor)
+	member := hosts.User{ID: "member", Role: "member"}
+
+	items, err := service.Installed(context.Background(), member, "allowed")
+	if err != nil || len(items) != 1 || executor.host.ID != "allowed" {
+		t.Fatalf("allowed inventory items=%#v host=%#v err=%v", items, executor.host, err)
+	}
+	if _, err = service.Installed(context.Background(), member, "denied"); !errors.Is(err, hosts.ErrDenied) {
+		t.Fatalf("denied inventory err=%v", err)
+	}
+}
+
+func TestDirectInventoryCommandIsCatalogDerived(t *testing.T) {
+	command, err := directInventoryCommand("nginx")
+	if err != nil || command == "" || !containsAll(command, "dpkg-query", "rpm", "apk", "-- nginx") {
+		t.Fatalf("catalog inventory command=%q err=%v", command, err)
+	}
+	if _, err = directInventoryCommand("nginx; whoami"); !errors.Is(err, ErrUnsupportedSoftware) {
+		t.Fatalf("unsafe package name err=%v", err)
+	}
+	if installed, version, parseErr := parseInventoryOutput("installed\t1.24.0\n"); parseErr != nil || !installed || version != "1.24.0" {
+		t.Fatalf("installed parse=%t %q err=%v", installed, version, parseErr)
+	}
+	if installed, version, parseErr := parseInventoryOutput("absent\t\n"); parseErr != nil || installed || version != "" {
+		t.Fatalf("absent parse=%t %q err=%v", installed, version, parseErr)
+	}
+	if _, _, parseErr := parseInventoryOutput("unexpected"); parseErr == nil {
+		t.Fatal("invalid inventory output was accepted")
+	}
+}
+
+func containsAll(value string, markers ...string) bool {
+	for _, marker := range markers {
+		if !strings.Contains(value, marker) {
+			return false
+		}
+	}
+	return true
+}

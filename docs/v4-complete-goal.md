@@ -79,6 +79,13 @@ configuration fields; it is not a new enrollment path.
 ## Completed
 
 - Phase 3 backend and real acceptance baseline.
+- Software page now queries a Go-owned installed-software inventory through
+  `/api/v4/software/installed`. Direct hosts use fixed catalog-derived package
+  queries over strict SSH; Agent hosts use the existing purpose-bound software
+  tunnel. The route is covered for member HostAccess denial and does not accept
+  browser-supplied package names or commands. This is **automated evidence**;
+  deployment to the current Windows/Linux Agents remains a separate real
+  acceptance step.
 - Production shell merge and CSS-only legacy asset boundary.
 - Source-faithful Connect and Upload panels, including original control IDs and
   the production Agent state/credential controls.

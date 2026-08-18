@@ -98,6 +98,8 @@ type SoftwareResponse struct {
 	Software  string `json:"softwareId"`
 	Output    string `json:"output,omitempty"`
 	Error     string `json:"error,omitempty"`
+	Installed bool   `json:"installed,omitempty"`
+	Version   string `json:"version,omitempty"`
 }
 type Envelope struct {
 	ProtocolVersion string `json:"protocolVersion"`

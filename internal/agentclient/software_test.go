@@ -53,6 +53,22 @@ func TestSoftwarePreflightUsesOnlyFixedCapabilityCheck(t *testing.T) {
 	}
 }
 
+func TestSoftwareInventoryUsesOnlyCatalogQueries(t *testing.T) {
+	command, args, err := softwareCommand(protocol.SoftwareRequest{Operation: "inventory", Software: "nginx", Version: "system"})
+	if err != nil || command == "" || len(args) == 0 {
+		t.Fatalf("inventory command=%q args=%q err=%v", command, args, err)
+	}
+	if _, _, err = softwareCommand(protocol.SoftwareRequest{Operation: "inventory", Software: "nginx; whoami", Version: "system"}); err == nil {
+		t.Fatal("unsafe inventory request was accepted")
+	}
+	if installed, version := parseSoftwareInventory("installed\t1.2.3\n"); !installed || version != "1.2.3" {
+		t.Fatalf("inventory parse=%t %q", installed, version)
+	}
+	if installed, version := parseSoftwareInventory("absent\t\n"); installed || version != "" {
+		t.Fatalf("absent inventory parse=%t %q", installed, version)
+	}
+}
+
 func TestSoftwareHelperArgsAreClosed(t *testing.T) {
 	for _, args := range [][]string{
 		{"install", "nginx; whoami", "system"},

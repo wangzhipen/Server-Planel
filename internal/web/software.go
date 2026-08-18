@@ -33,6 +33,21 @@ func (s *Server) softwareAPI(writer http.ResponseWriter, request *http.Request) 
 	path := strings.TrimPrefix(request.URL.Path, "/api/v4/software")
 	path = strings.Trim(path, "/")
 	switch path {
+	case "installed":
+		if request.Method != http.MethodGet {
+			softwareMethod(writer)
+			return
+		}
+		hostID := strings.TrimSpace(request.URL.Query().Get("hostId"))
+		items, inventoryErr := s.services.Software.Installed(request.Context(), toHostUser(user), hostID)
+		if inventoryErr != nil {
+			s.recordAudit(request.Context(), user, "software.inventory", hostID, "", "failed", "software inventory failed")
+			writeSoftwareError(writer, inventoryErr)
+			return
+		}
+		s.recordAudit(request.Context(), user, "software.inventory", hostID, "", "success", "software inventory completed")
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "installed": items})
+		return
 	case "bundles/deploy":
 		if request.Method != http.MethodPost {
 			softwareMethod(writer)
