@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -108,18 +109,22 @@ func TestSQLiteProgressUpdateWaitsForConcurrentWriter(t *testing.T) {
 	if _, err := writer.ExecContext(ctx, "INSERT INTO settings (key,value,updated_at) VALUES ('transfer-lock','value','2026-08-18T00:00:00Z')"); err != nil {
 		t.Fatal(err)
 	}
-	started := make(chan struct{})
 	result := make(chan error, 1)
 	go func() {
-		close(started)
 		_, progressErr := service.Progress(task.ID, 1)
 		result <- progressErr
 	}()
-	<-started
+	deadline := time.Now().Add(time.Second)
+	for migrations.Database().Stats().InUse < 2 && time.Now().Before(deadline) {
+		runtime.Gosched()
+	}
+	if migrations.Database().Stats().InUse < 2 {
+		t.Fatal("concurrent progress writer did not acquire a database connection")
+	}
 	select {
 	case err := <-result:
 		t.Fatalf("progress completed while the lock was held: %v", err)
-	case <-time.After(100 * time.Millisecond):
+	default:
 	}
 	if _, err := writer.ExecContext(ctx, "COMMIT"); err != nil {
 		t.Fatal(err)

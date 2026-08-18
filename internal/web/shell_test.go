@@ -540,6 +540,22 @@ func TestUploadRuntimesUseAcknowledgedWebSocketChunks(t *testing.T) {
 	}
 }
 
+func TestProductionUploadDoesNotExposeUnconfiguredTargets(t *testing.T) {
+	services := NewTestServices()
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/transfers?host=host-1", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	NewServer(services).ServeHTTP(response, request)
+	body := response.Body.String()
+	if response.Code != http.StatusOK || strings.Contains(body, `data-mode="server"`) || strings.Contains(body, `data-mode="oss"`) || !strings.Contains(body, "上传目标：当前主机") {
+		t.Fatalf("upload page exposes an unavailable target: %d %s", response.Code, body)
+	}
+}
+
 func TestPageRejectsExplicitUnauthorizedHostSelection(t *testing.T) {
 	store := auth.NewMemoryStore()
 	store.AddUser(auth.User{ID: "member", Username: "member", Role: "member", Password: "password", Enabled: true})

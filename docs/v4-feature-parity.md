@@ -1,4 +1,8 @@
-# V4 Feature Parity
+# V4 Feature Parity (historical snapshot)
+
+This document records the earlier migration matrix and is not the current
+acceptance source. Current status and remaining environment blockers are
+tracked in `docs/v4-complete-goal.md` and the dated `docs/updates/` records.
 
 V4 is developed in `rewrite/v4-go` and is not a production replacement until every core capability reaches parity.
 
@@ -17,7 +21,8 @@ V4 is developed in `rewrite/v4-go` and is not a production replacement until eve
 | Software/Operations/Alerts/Audit | available | planned Phase 4 | missing |
 | AI/RDP/VNC | available | planned Phase 5 | missing |
 
-No production cutover is permitted while this table has core `partial` or `missing` rows.
+The migration rule above applied to the pre-cutover snapshot. It must not be
+used to infer current runtime status after the Go production cutover.
 # Phase 3B/3C status (2026-08-15)
 
 - Zero-config Agent enrollment: implemented for Linux/Windows protocol registration, automatic Host creation, machine identity deduplication, and server-observed address updates.

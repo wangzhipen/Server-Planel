@@ -68,8 +68,9 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 
 ## In Progress
 
-- Upload target-mode action still needs the final browser-to-host download and
-  panel-target behavior; cross-host transfer remains Go-owned.
+- Browser-to-host download and cross-host transfer remain Go-owned. Panel
+  storage and OSS target modes are intentionally absent from the formal page
+  until corresponding Go services exist.
 - Agent browser upload now uses 32 KiB acknowledged chunks and only reports
   completion after Agent-side stream size/SHA-256 finalization. The Agent
   rejects out-of-order, oversize, and incomplete uploads. Direct hosts now use
@@ -80,9 +81,9 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
   `DirectResolver`, and new uploads are staged without overwriting a target.
   Durable browser upload resume, browser-source hash comparison, Panel storage,
   and OSS configuration remain unimplemented and are not accepted.
-- The production Upload page now receives its transport URL from the Go page
-  handler rather than constructing an Agent URL in browser state. It defaults
-  to the selected Host's Go-owned file transport, so configured Direct hosts
+- The production Upload page receives its transport URL from the Go page
+  handler rather than constructing an Agent URL in browser state. It exposes
+  only the selected Host's Go-owned file transport: configured Direct hosts
   use `/ws/v4/files` and Agent hosts use their purpose-bound Agent tunnel.
 - Audit now renders its production page through the existing Go AuditService,
   with server-side host/action/outcome filters and offset pagination. CSV export

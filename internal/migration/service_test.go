@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -143,18 +144,22 @@ func TestOpenWaitsForAConcurrentSQLiteWriter(t *testing.T) {
 	if _, err := writer.ExecContext(ctx, "INSERT INTO settings (key,value,updated_at) VALUES ('first','value','2026-08-18T00:00:00Z')"); err != nil {
 		t.Fatal(err)
 	}
-	started := make(chan struct{})
 	result := make(chan error, 1)
 	go func() {
-		close(started)
 		_, writeErr := service.Database().ExecContext(ctx, "INSERT INTO settings (key,value,updated_at) VALUES ('second','value','2026-08-18T00:00:00Z')")
 		result <- writeErr
 	}()
-	<-started
+	deadline := time.Now().Add(time.Second)
+	for service.Database().Stats().InUse < 2 && time.Now().Before(deadline) {
+		runtime.Gosched()
+	}
+	if service.Database().Stats().InUse < 2 {
+		t.Fatal("concurrent writer did not acquire a database connection")
+	}
 	select {
 	case err := <-result:
 		t.Fatalf("concurrent write completed while the lock was held: %v", err)
-	case <-time.After(100 * time.Millisecond):
+	default:
 	}
 	if _, err := writer.ExecContext(ctx, "COMMIT"); err != nil {
 		t.Fatal(err)
