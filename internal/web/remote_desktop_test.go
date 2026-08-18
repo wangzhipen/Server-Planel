@@ -93,7 +93,7 @@ func TestRemoteDesktopProductionRuntimeUsesCredentialFieldsAndRejectsRDPWithoutR
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, marker := range []string{"data-desktop-rdp-username", "data-desktop-rdp-password", "data-desktop-rdp-domain", "data-desktop-advanced"} {
+	for _, marker := range []string{"data-v4-desktop", "data-host-id=\"{{.Selected.ID}}\"", "data-desktop-rdp-username", "data-desktop-rdp-password", "data-desktop-rdp-domain", "data-desktop-advanced"} {
 		if !strings.Contains(string(template), marker) {
 			t.Fatalf("remote desktop template missing %q", marker)
 		}
