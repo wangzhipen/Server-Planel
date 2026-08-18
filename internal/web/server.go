@@ -133,8 +133,10 @@ func (s *Server) routes() {
 		s.mux.Handle("/agent/v4/tunnel", s.services.AgentTunnel)
 	}
 	s.mux.HandleFunc("/api/v4/software/catalog", s.softwareAPI)
+	s.mux.HandleFunc("/api/v4/software/preflight", s.softwareAPI)
 	s.mux.HandleFunc("/api/v4/software/bundles", s.softwareAPI)
 	s.mux.HandleFunc("/api/v4/software/bundles/plan", s.softwareAPI)
+	s.mux.HandleFunc("/api/v4/software/bundles/deploy", s.softwareAPI)
 	s.mux.HandleFunc("/api/v4/software/tasks", s.softwareAPI)
 	s.mux.HandleFunc("/api/v4/software/tasks/", s.softwareAPI)
 	s.mux.HandleFunc("/api/v4/alerts", s.alertAPI)

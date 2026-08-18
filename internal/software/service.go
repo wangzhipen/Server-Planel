@@ -30,6 +30,10 @@ type CapabilityValidator interface {
 	Validate(hosts.Host, string, string, string) error
 }
 
+type LiveCapabilityValidator interface {
+	Preflight(context.Context, hosts.User, hosts.Host, string, string, string) error
+}
+
 type Service struct {
 	Hosts    HostReader
 	Store    Store
@@ -39,6 +43,25 @@ type Service struct {
 
 	mu      sync.Mutex
 	running map[string]context.CancelFunc
+}
+
+// Preflight is the server-owned availability check shown before a deployment
+// is created. It performs the same HostAccess, target and executor capability
+// checks as Create, but does not persist a task or contact the target host.
+type Preflight struct {
+	HostID         string   `json:"hostId"`
+	ConnectionMode string   `json:"connectionMode"`
+	OS             string   `json:"os"`
+	Available      bool     `json:"available"`
+	Reason         string   `json:"reason,omitempty"`
+	Software       []string `json:"software"`
+}
+
+// BundleDeployment is a submitted allowlisted plan. The child tasks remain
+// the durable source of progress, logs, cancellation and restart recovery.
+type BundleDeployment struct {
+	Plan  Plan   `json:"plan"`
+	Tasks []Task `json:"tasks"`
 }
 
 func NewService(hosts HostReader, store Store, executor Executor) *Service {
@@ -52,7 +75,87 @@ func (s *Service) Plan(bundleID, version string, componentVersions map[string]st
 	return BuildBundlePlan(bundleID, version, componentVersions, targetDir)
 }
 
+func (s *Service) Preflight(ctx context.Context, user hosts.User, hostID, targetDir string, requested ...string) (Preflight, error) {
+	if s == nil || s.Hosts == nil || s.Store == nil {
+		return Preflight{}, ErrUnavailable
+	}
+	host, err := s.Hosts.AuthorizeHost(user, hostID)
+	if err != nil {
+		return Preflight{}, hosts.ErrDenied
+	}
+	result := Preflight{HostID: host.ID, ConnectionMode: host.ConnectionMode, OS: host.OS}
+	if !host.Enabled {
+		result.Reason = "target host is disabled"
+		return result, nil
+	}
+	targetDir, err = ValidateTargetDir(targetDir)
+	if err != nil {
+		return Preflight{}, err
+	}
+	if targetDir != DefaultTargetDir {
+		result.Reason = "target directory is unsupported"
+		return result, nil
+	}
+	if len(requested) > 0 && strings.TrimSpace(requested[0]) != "" {
+		item, found := GetSoftware(requested[0])
+		if !found {
+			return Preflight{}, ErrUnsupportedSoftware
+		}
+		version := item.DefaultVersion
+		if len(requested) > 1 && strings.TrimSpace(requested[1]) != "" {
+			version = strings.TrimSpace(requested[1])
+		}
+		validVersion := false
+		for _, candidate := range item.Versions {
+			if candidate == version {
+				validVersion = true
+				break
+			}
+		}
+		if !validVersion {
+			return Preflight{}, ErrInvalidVersion
+		}
+		result.Software = []string{item.ID}
+		if validator, ok := s.Executor.(CapabilityValidator); !ok || validator.Validate(host, item.ID, version, targetDir) != nil {
+			result.Reason = "selected software capability is unavailable"
+			return result, nil
+		}
+		if live, ok := s.Executor.(LiveCapabilityValidator); ok {
+			if liveErr := live.Preflight(ctx, user, host, item.ID, version, targetDir); liveErr != nil {
+				result.Reason = liveErr.Error()
+				return result, nil
+			}
+		}
+		result.Available = true
+		return result, nil
+	}
+	validator, ok := s.Executor.(CapabilityValidator)
+	if !ok || validator == nil {
+		result.Reason = "software executor is unavailable"
+		return result, nil
+	}
+	for _, item := range ListCatalog() {
+		if validator.Validate(host, item.ID, "system", targetDir) == nil {
+			result.Software = append(result.Software, item.ID)
+		}
+	}
+	if len(result.Software) == 0 {
+		result.Reason = "no supported software deployment capability"
+		return result, nil
+	}
+	result.Available = true
+	return result, nil
+}
+
 func (s *Service) Create(ctx context.Context, user hosts.User, hostID, operation, softwareID, version, targetDir string) (Task, error) {
+	task, err := s.newTask(user, hostID, operation, softwareID, version, targetDir)
+	if err != nil {
+		return Task{}, err
+	}
+	return s.Store.Create(ctx, task)
+}
+
+func (s *Service) newTask(user hosts.User, hostID, operation, softwareID, version, targetDir string) (Task, error) {
 	if s == nil || s.Hosts == nil || s.Store == nil {
 		return Task{}, ErrUnavailable
 	}
@@ -96,8 +199,73 @@ func (s *Service) Create(ctx context.Context, user hosts.User, hostID, operation
 			return Task{}, err
 		}
 	}
-	task := Task{UserID: user.ID, HostID: host.ID, HostName: host.Name, HostAddress: host.Address, Operation: operation, Software: item.ID, Version: version, TargetDir: targetDir, Status: Pending, Phase: "queued"}
-	return s.Store.Create(ctx, task)
+	return Task{UserID: user.ID, HostID: host.ID, HostName: host.Name, HostAddress: host.Address, Operation: operation, Software: item.ID, Version: version, TargetDir: targetDir, Status: Pending, Phase: "queued"}, nil
+}
+
+// DeployBundle submits the complete, allowlisted plan and then runs its child
+// tasks in order. It deliberately reuses normal tasks so their logs, timeout,
+// cancellation and restart-interruption behavior cannot diverge.
+func (s *Service) DeployBundle(ctx context.Context, user hosts.User, hostID, bundleID, version string, componentVersions map[string]string, targetDir string) (BundleDeployment, error) {
+	if s == nil || s.Store == nil || s.Executor == nil {
+		return BundleDeployment{}, ErrUnavailable
+	}
+	plan, err := s.Plan(bundleID, version, componentVersions, targetDir)
+	if err != nil {
+		return BundleDeployment{}, err
+	}
+	if len(plan.Steps) == 0 {
+		return BundleDeployment{}, ErrUnsupportedSoftware
+	}
+	prepared := make([]Task, 0, len(plan.Steps))
+	for _, step := range plan.Steps {
+		task, taskErr := s.newTask(user, hostID, step.Action, step.Software, step.Version, plan.TargetDir)
+		if taskErr != nil {
+			return BundleDeployment{}, taskErr
+		}
+		prepared = append(prepared, task)
+	}
+	batch, ok := s.Store.(BatchCreator)
+	if !ok {
+		return BundleDeployment{}, ErrUnavailable
+	}
+	created, createErr := batch.CreateBatch(ctx, prepared)
+	if createErr != nil {
+		return BundleDeployment{}, createErr
+	}
+	deployment := BundleDeployment{Plan: plan, Tasks: created}
+	go s.executeBundle(context.Background(), user, deployment.Tasks)
+	return deployment, nil
+}
+
+func (s *Service) executeBundle(parent context.Context, user hosts.User, tasks []Task) {
+	for index, queued := range tasks {
+		if err := s.executeBundleTask(parent, user, queued); err != nil {
+			s.cancelPendingBundleTasks(tasks[index+1:])
+			return
+		}
+		finished, readErr := s.Store.Get(context.Background(), queued.ID)
+		if readErr != nil || finished.Status != Success {
+			s.cancelPendingBundleTasks(tasks[index+1:])
+			return
+		}
+	}
+}
+
+func (s *Service) executeBundleTask(parent context.Context, user hosts.User, task Task) error {
+	ctx, cleanup := s.registerExecution(parent, task.ID)
+	defer cleanup()
+	running, err := s.Store.MarkRunning(context.Background(), task.ID, s.now())
+	if err != nil {
+		return err
+	}
+	s.executeWithContext(ctx, user, running)
+	return nil
+}
+
+func (s *Service) cancelPendingBundleTasks(tasks []Task) {
+	for _, task := range tasks {
+		_, _, _ = s.Store.Cancel(context.Background(), task.ID, s.now())
+	}
 }
 
 func (s *Service) List(ctx context.Context, user hosts.User, filter Filter) ([]Task, int, error) {
@@ -164,29 +332,41 @@ func (s *Service) Start(ctx context.Context, user hosts.User, id string) error {
 	if task.Status != Pending {
 		return ErrInvalidTransition
 	}
+	worker, cleanup := s.registerExecution(context.Background(), id)
 	task, err = s.Store.MarkRunning(ctx, id, s.now())
 	if err != nil {
+		cleanup()
 		return err
 	}
-	go s.execute(context.Background(), user, task)
+	go func() {
+		defer cleanup()
+		s.executeWithContext(worker, user, task)
+	}()
 	return nil
 }
 
-func (s *Service) execute(parent context.Context, user hosts.User, task Task) {
+func (s *Service) registerExecution(parent context.Context, taskID string) (context.Context, func()) {
+	ctx, cancel := s.executionContext(parent)
+	s.mu.Lock()
+	s.running[taskID] = cancel
+	s.mu.Unlock()
+	return ctx, func() {
+		cancel()
+		s.mu.Lock()
+		delete(s.running, taskID)
+		s.mu.Unlock()
+	}
+}
+
+func (s *Service) executionContext(parent context.Context) (context.Context, context.CancelFunc) {
 	timeout := s.Timeout
 	if timeout <= 0 {
 		timeout = 30 * time.Minute
 	}
-	ctx, cancel := context.WithTimeout(parent, timeout)
-	s.mu.Lock()
-	s.running[task.ID] = cancel
-	s.mu.Unlock()
-	defer func() {
-		cancel()
-		s.mu.Lock()
-		delete(s.running, task.ID)
-		s.mu.Unlock()
-	}()
+	return context.WithTimeout(parent, timeout)
+}
+
+func (s *Service) executeWithContext(ctx context.Context, user hosts.User, task Task) {
 	var host hosts.Host
 	err := ErrUnavailable
 	if s.Hosts != nil {

@@ -30,6 +30,13 @@ type Store interface {
 	RecoverInterrupted(context.Context, time.Time) (int, error)
 }
 
+// BatchCreator creates related tasks in one durable transaction. Bundle
+// submission requires this stronger contract so partial plans cannot leave
+// unowned pending tasks behind after a request or storage failure.
+type BatchCreator interface {
+	CreateBatch(context.Context, []Task) ([]Task, error)
+}
+
 type SQLiteStore struct {
 	db  *sql.DB
 	now func() time.Time
@@ -63,6 +70,48 @@ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, task.ID, task.UserID, task.HostID
 		return Task{}, err
 	}
 	return s.Get(ctx, task.ID)
+}
+
+func (s *SQLiteStore) CreateBatch(ctx context.Context, tasks []Task) ([]Task, error) {
+	if s == nil || s.db == nil {
+		return nil, errors.New("software task store is unavailable")
+	}
+	if len(tasks) == 0 {
+		return []Task{}, nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	created := make([]Task, 0, len(tasks))
+	for _, task := range tasks {
+		if task.ID == "" {
+			task.ID = uuid.NewString()
+		}
+		if task.CreatedAt.IsZero() {
+			task.CreatedAt = s.now().UTC()
+		}
+		if task.Status == "" {
+			task.Status = Pending
+		}
+		if task.Phase == "" {
+			task.Phase = "queued"
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO software_tasks
+(id,user_id,host_id,host_name,host_address,operation,software,version,target_dir,status,phase,progress,attempt,cancel_requested,error_code,error_message,message,created_at)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, task.ID, task.UserID, task.HostID, task.HostName, task.HostAddress, task.Operation, task.Software, task.Version, task.TargetDir, task.Status, task.Phase, task.Progress, task.Attempt, task.CancelRequested, task.ErrorCode, task.ErrorMessage, task.Message, task.CreatedAt.Format(time.RFC3339Nano)); err != nil {
+			return nil, err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO software_task_events (task_id,event_type,message,created_at) VALUES (?,?,?,?)`, task.ID, "created", "任务已进入部署队列", task.CreatedAt.Format(time.RFC3339Nano)); err != nil {
+			return nil, err
+		}
+		created = append(created, task)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return created, nil
 }
 
 func (s *SQLiteStore) Get(ctx context.Context, id string) (Task, error) {

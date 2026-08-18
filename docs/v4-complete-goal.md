@@ -21,7 +21,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Files | in progress | fileaccess/agent tests, Direct SFTP boundary tests, and Web tests | Linux/Windows Agent and Direct Linux SFTP acceptance | Browser target-mode parity and delete action acceptance (not run under no-delete safety rule) |
 | Upload / Transfer | in progress | transfer service, Agent protocol, Direct SFTP boundary, and Web runtime tests | Cross-host 50 MiB+ and Direct Linux SFTP live acceptance | Resumable browser upload and target-mode parity |
 | Remote Desktop | VNC completed; RDP fail-closed | remote service/Web/WebSocket tests | Windows Home VNC previously run | Provide a dedicated RDP browser renderer before enabling RDP desktop |
-| Software | completed | `internal/software`, `/api/v4/software/*`, Web/Agent tests, fixed privileged-helper tests | Linux Agent task installed `python/system` through Panel → Agent Tunnel → sudo helper; Windows winget remains pending | Windows winget acceptance on a supported target |
+| Software | completed (Go/UI wiring) | `internal/software`, preflight and ordered bundle tests, `/api/v4/software/*`, Web/Agent tests, fixed privileged-helper tests | Linux Agent task installed `python/system` through Panel → Agent Tunnel → sudo helper; Windows winget remains pending | Windows winget acceptance on a supported target |
 | Host Operations | in progress | `internal/operations`, Agent fixed-command/helper tests, Web auth tests | Linux/Windows Agent and Direct Linux service/process/port overview through Go API | Direct mutation edge cases and final audit review |
 | Alerts | completed in Go; live notifications pending | `internal/alerts`, `/api/v4/alerts/*`, Web/API tests | not executed on live estate this milestone | Add live threshold/offline and notification delivery acceptance |
 | Audit | in progress | `internal/audit`, `/api/v4/audit`, production Web/API isolation tests, terminal/Agent/transfer audit boundary tests | not executed on live Windows/Linux estate | Real-browser and live-host audit acceptance |
@@ -47,7 +47,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Terminal | connect/stop/clear/copy/resize/fullscreen | TerminalService, `/ws/v4/terminal`, Agent tunnel | yes | yes | yes | yes | yes | complete |
 | Monitoring | current/ranges/refresh | MonitoringService | yes | yes | yes | yes | yes | in progress |
 | Files | list/stat/mkdir/rename/move/delete/upload/download | FileService/Agent tunnel and Direct SFTP WebSocket | configured roots | yes | yes | yes | Direct SFTP list/stat/mkdir/upload/download/rename; delete not run by safety policy | in progress |
-| Software | catalog/install/uninstall/deploy/task/log/cancel | `SoftwareService`, `/api/v4/software/catalog`, `/api/v4/software/bundles`, `/api/v4/software/tasks` | controlled SSH package manager | purpose-bound Agent software tunnel with fixed root helper | purpose-bound Agent software tunnel | yes | Linux real install; Windows winget pending | complete |
+| Software | catalog/preflight/install/uninstall/ordered bundle/task/log/cancel | `SoftwareService`, `/api/v4/software/catalog`, `/api/v4/software/preflight`, `/api/v4/software/bundles/*`, `/api/v4/software/tasks` | controlled SSH package manager | purpose-bound Agent software tunnel with fixed root helper | purpose-bound Agent software tunnel | yes | Linux real install; new UI/API actions await live rerun; Windows winget pending | complete (code) |
 | Operations | overview/services/processes/ports/actions | `OperationService`, `/api/v4/hosts/{id}/{area}` | controlled SSH | purpose-bound Agent tunnel with root-only helper | purpose-bound Agent tunnel | yes | Linux/Windows Agent and Direct Linux overview exercised | in progress |
 | Alerts | rules/threshold/pending/firing/resolved/history | `AlertService`, SQLite alert repository, `/api/v4/alerts/*` | server-side monitor evaluation | server-side Agent availability evaluation | server-side Agent availability evaluation | yes | not executed | complete (code) |
 | Audit | filters/export/pagination and activity events | `AuditService`, `/api/v4/audit`, terminal/Agent tunnel and transfer boundaries, `audit-runtime.js` | all | all | all | yes | partial | in progress |
@@ -102,6 +102,13 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
   with `visudo`, and uses a systemd drop-in to permit only that sudo elevation;
   the normal Agent process remains unprivileged. Windows `winget` deployment
   acceptance remains pending on a supported Windows target.
+- Software deployment now has a server-owned preflight and an ordered bundle
+  submit action. Bundle children are ordinary durable tasks, so existing
+  progress, logs, cancellation, timeout, and restart-interruption behavior is
+  reused. The preflight and bundle API tests cover HostAccess, closed
+  capability validation, live Agent/Direct package-manager checks for the
+  selected version, ordered execution, and cancellation of remaining steps
+  after failure. No installer command or URL is accepted from the UI.
 - Alert transitions are evaluated by the Go service loop and monitoring
   boundary; browser refresh only reads persisted state.
 - Remote Desktop now binds each RDP/VNC WebSocket to a short-lived in-memory

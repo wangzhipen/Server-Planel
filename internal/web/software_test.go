@@ -57,6 +57,20 @@ func TestSoftwareAPIUsesCatalogAndHostAccess(t *testing.T) {
 	}
 
 	memberCookie := login("member")
+	preflight := func(cookie *http.Cookie, hostID string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/v4/software/preflight", strings.NewReader(`{"hostId":"`+hostID+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(cookie)
+		result := httptest.NewRecorder()
+		server.ServeHTTP(result, req)
+		return result
+	}
+	if result := preflight(memberCookie, "linux"); result.Code != http.StatusOK || !strings.Contains(result.Body.String(), "preflight") {
+		t.Fatalf("allowed preflight=%d %s", result.Code, result.Body.String())
+	}
+	if result := preflight(memberCookie, "other"); result.Code != http.StatusForbidden {
+		t.Fatalf("denied preflight=%d %s", result.Code, result.Body.String())
+	}
 	create := func(cookie *http.Cookie, hostID string) *httptest.ResponseRecorder {
 		body := `{"hostId":"` + hostID + `","operation":"install","softwareId":"nginx","version":"system"}`
 		req := httptest.NewRequest(http.MethodPost, "/api/v4/software/tasks", strings.NewReader(body))

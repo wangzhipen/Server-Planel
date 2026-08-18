@@ -39,6 +39,20 @@ func TestLinuxSoftwareCommandUsesRootOnlyHelper(t *testing.T) {
 	}
 }
 
+func TestSoftwarePreflightUsesOnlyFixedCapabilityCheck(t *testing.T) {
+	command, args, err := softwareCommand(protocol.SoftwareRequest{Operation: "preflight", Software: "nginx", Version: "system"})
+	if runtime.GOOS == "windows" {
+		if err != nil || command != "winget" || len(args) != 1 || args[0] != "--version" {
+			t.Fatalf("Windows preflight command=%q args=%q err=%v", command, args, err)
+		}
+	} else if err != nil || command != "/bin/sh" || len(args) != 2 || args[0] != "-c" || !strings.Contains(args[1], "command -v apt-get") {
+		t.Fatalf("preflight command=%q args=%q err=%v", command, args, err)
+	}
+	if _, _, err := softwareCommand(protocol.SoftwareRequest{Operation: "preflight", Software: "nginx; whoami", Version: "system"}); err == nil {
+		t.Fatal("unsafe preflight software was accepted")
+	}
+}
+
 func TestSoftwareHelperArgsAreClosed(t *testing.T) {
 	for _, args := range [][]string{
 		{"install", "nginx; whoami", "system"},

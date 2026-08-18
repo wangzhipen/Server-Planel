@@ -17,6 +17,10 @@ var errSoftwareInvalid = errors.New("software request is not allowed")
 const softwareHelperBinary = "/usr/local/bin/server-panel-v4-agent"
 const softwareDefaultTargetDir = "/opt/server-panel/software"
 
+var softwareCatalogIDs = map[string]struct{}{
+	"apache": {}, "php": {}, "java": {}, "python": {}, "nodejs": {}, "nginx": {}, "tomcat": {}, "mysql": {}, "postgresql": {}, "mongodb": {}, "redis": {}, "memcached": {}, "rabbitmq": {}, "kafka": {}, "zookeeper": {}, "elasticsearch": {}, "docker": {},
+}
+
 func (o *Operations) software(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
 	o.mu.Lock()
 	_, active := o.softwareSessions[frame.SessionID]
@@ -61,6 +65,9 @@ func softwareCommand(request protocol.SoftwareRequest) (string, []string, error)
 	if err := validateSoftwareRequest(request); err != nil {
 		return "", nil, err
 	}
+	if request.Operation == "preflight" {
+		return fixedSoftwarePackageCommand(request)
+	}
 	if runtime.GOOS == "linux" {
 		return "sudo", []string{"-n", softwareHelperBinary, "software-helper", request.Operation, strings.TrimSpace(request.Software), request.Version}, nil
 	}
@@ -72,10 +79,13 @@ func fixedSoftwareCommand(request protocol.SoftwareRequest) (string, []string, e
 }
 
 func validateSoftwareRequest(request protocol.SoftwareRequest) error {
-	if request.Operation != "install" && request.Operation != "uninstall" || request.Version != "system" {
+	if request.Operation != "install" && request.Operation != "uninstall" && request.Operation != "preflight" || request.Version != "system" {
 		return errSoftwareInvalid
 	}
 	if target := strings.TrimSpace(request.TargetDir); target != "" && target != softwareDefaultTargetDir {
+		return errSoftwareInvalid
+	}
+	if _, ok := softwareCatalogIDs[strings.TrimSpace(request.Software)]; !ok {
 		return errSoftwareInvalid
 	}
 	return nil
@@ -84,6 +94,12 @@ func validateSoftwareRequest(request protocol.SoftwareRequest) error {
 func fixedSoftwarePackageCommand(request protocol.SoftwareRequest) (string, []string, error) {
 	if err := validateSoftwareRequest(request); err != nil {
 		return "", nil, err
+	}
+	if request.Operation == "preflight" {
+		if runtime.GOOS == "windows" {
+			return "winget", []string{"--version"}, nil
+		}
+		return "/bin/sh", []string{"-c", "command -v apt-get >/dev/null 2>&1 || command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1 || command -v apk >/dev/null 2>&1"}, nil
 	}
 	if runtime.GOOS == "windows" {
 		ids := map[string]string{

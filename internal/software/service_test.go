@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -111,6 +112,162 @@ type blockingExecutor struct{}
 func (blockingExecutor) Execute(ctx context.Context, _ hosts.User, _ hosts.Host, _ Task, _ func(string, string) error) error {
 	<-ctx.Done()
 	return ctx.Err()
+}
+
+type preflightExecutor struct{}
+
+func (preflightExecutor) Execute(context.Context, hosts.User, hosts.Host, Task, func(string, string) error) error {
+	return nil
+}
+
+func (preflightExecutor) Validate(host hosts.Host, softwareID, version, targetDir string) error {
+	if targetDir != DefaultTargetDir || version != "system" {
+		return ErrUnsupportedTarget
+	}
+	if host.ConnectionMode != "agent" || softwareID != "python" {
+		return ErrUnsupportedSoftware
+	}
+	return nil
+}
+
+func TestPreflightUsesHostAccessAndClosedCapabilities(t *testing.T) {
+	repository := hosts.NewMemoryRepository(
+		hosts.Host{ID: "allowed", Name: "Allowed", OS: "linux", ConnectionMode: "agent", Enabled: true},
+		hosts.Host{ID: "denied", Name: "Denied", OS: "linux", ConnectionMode: "agent", Enabled: true},
+	)
+	access := hosts.NewAccessResolver(repository, map[string][]string{"member": {"allowed"}})
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "preflight.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	service := NewService(access, NewSQLiteStore(migrations.Database()), preflightExecutor{})
+	result, err := service.Preflight(context.Background(), hosts.User{ID: "member", Role: "member"}, "allowed", DefaultTargetDir)
+	if err != nil || !result.Available || len(result.Software) != 1 || result.Software[0] != "python" {
+		t.Fatalf("preflight=%#v err=%v", result, err)
+	}
+	if _, err := service.Preflight(context.Background(), hosts.User{ID: "member", Role: "member"}, "denied", DefaultTargetDir); !errors.Is(err, hosts.ErrDenied) {
+		t.Fatalf("denied preflight err=%v", err)
+	}
+	result, err = service.Preflight(context.Background(), hosts.User{ID: "member", Role: "member"}, "allowed", DefaultTargetDir, "python", "3.14")
+	if err != nil || result.Available || result.Reason == "" {
+		t.Fatalf("unsupported selected version preflight=%#v err=%v", result, err)
+	}
+	result, err = service.Preflight(context.Background(), hosts.User{ID: "member", Role: "member"}, "allowed", "/tmp/other")
+	if err != nil || result.Available || result.Reason == "" {
+		t.Fatalf("unsupported target preflight=%#v err=%v", result, err)
+	}
+	withoutStore := NewService(access, nil, preflightExecutor{})
+	if _, err := withoutStore.Preflight(context.Background(), hosts.User{ID: "member", Role: "member"}, "allowed", DefaultTargetDir, "python", "system"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("preflight without store err=%v", err)
+	}
+}
+
+func TestSQLiteStoreCreateBatchRollsBackAllTasks(t *testing.T) {
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "batch.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	store := NewSQLiteStore(migrations.Database())
+	task := Task{ID: "duplicate", UserID: "admin", HostID: "linux", HostName: "Linux", Operation: "install", Software: "nginx", Version: "system", TargetDir: DefaultTargetDir}
+	if _, err := store.CreateBatch(context.Background(), []Task{task, task}); err == nil {
+		t.Fatal("duplicate batch unexpectedly succeeded")
+	}
+	items, total, err := store.List(context.Background(), Filter{})
+	if err != nil || total != 0 || len(items) != 0 {
+		t.Fatalf("rolled back batch items=%#v total=%d err=%v", items, total, err)
+	}
+}
+
+type bundleExecutor struct {
+	mu       sync.Mutex
+	called   []string
+	failOn   string
+	finished chan string
+}
+
+func (e *bundleExecutor) Execute(_ context.Context, _ hosts.User, _ hosts.Host, task Task, _ func(string, string) error) error {
+	e.mu.Lock()
+	e.called = append(e.called, task.Software)
+	e.mu.Unlock()
+	e.finished <- task.Software
+	if task.Software == e.failOn {
+		return errors.New("simulated bundle step failure")
+	}
+	return nil
+}
+
+func (e *bundleExecutor) Validate(_ hosts.Host, _ string, version, targetDir string) error {
+	if version != "system" || targetDir != DefaultTargetDir {
+		return ErrInvalidVersion
+	}
+	return nil
+}
+
+func TestDeployBundleRunsAllowlistedTasksInPlanOrder(t *testing.T) {
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "linux", Name: "Linux", OS: "linux", ConnectionMode: "agent", Enabled: true})
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "bundle.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	executor := &bundleExecutor{finished: make(chan string, 3)}
+	service := NewService(hosts.NewAccessResolver(repository, nil), NewSQLiteStore(migrations.Database()), executor)
+	deployment, err := service.DeployBundle(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "linux", "lnmp", "stable", nil, DefaultTargetDir)
+	if err != nil || len(deployment.Tasks) != 3 {
+		t.Fatalf("deployment=%#v err=%v", deployment, err)
+	}
+	order := make([]string, 0, 3)
+	for range deployment.Tasks {
+		select {
+		case item := <-executor.finished:
+			order = append(order, item)
+		case <-time.After(3 * time.Second):
+			t.Fatal("bundle deployment did not execute")
+		}
+	}
+	if got, want := strings.Join(order, ","), "nginx,php,mysql"; got != want {
+		t.Fatalf("bundle execution order=%q want=%q", got, want)
+	}
+	for _, task := range deployment.Tasks {
+		current, readErr := service.Store.Get(context.Background(), task.ID)
+		if readErr != nil || current.Status != Success {
+			t.Fatalf("task=%#v err=%v", current, readErr)
+		}
+	}
+}
+
+func TestDeployBundleCancelsRemainingTasksAfterFailure(t *testing.T) {
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "linux", Name: "Linux", OS: "linux", ConnectionMode: "agent", Enabled: true})
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "bundle-failure.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	executor := &bundleExecutor{failOn: "php", finished: make(chan string, 3)}
+	service := NewService(hosts.NewAccessResolver(repository, nil), NewSQLiteStore(migrations.Database()), executor)
+	deployment, err := service.DeployBundle(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "linux", "lnmp", "stable", nil, DefaultTargetDir)
+	if err != nil || len(deployment.Tasks) != 3 {
+		t.Fatalf("deployment=%#v err=%v", deployment, err)
+	}
+	for index := 0; index < 2; index++ {
+		select {
+		case <-executor.finished:
+		case <-time.After(3 * time.Second):
+			t.Fatal("bundle failure path did not execute")
+		}
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		current, readErr := service.Store.Get(context.Background(), deployment.Tasks[2].ID)
+		if readErr == nil && current.Status == Cancelled {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	current, _ := service.Store.Get(context.Background(), deployment.Tasks[2].ID)
+	t.Fatalf("remaining task was not cancelled: %#v", current)
 }
 
 func TestServiceMarksTimedOutDeployment(t *testing.T) {

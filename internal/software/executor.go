@@ -36,6 +36,26 @@ func (e *DirectExecutor) Validate(host hosts.Host, _ string, version, targetDir 
 	return nil
 }
 
+func (e *DirectExecutor) Preflight(ctx context.Context, user hosts.User, host hosts.Host, softwareID, version, targetDir string) error {
+	if err := e.Validate(host, softwareID, version, targetDir); err != nil {
+		return err
+	}
+	if e == nil || e.Direct == nil || e.SSH == nil || e.HostKey == nil {
+		return ErrUnavailable
+	}
+	connection, err := e.Direct.Resolve(ctx, user, host.ID)
+	if err != nil {
+		return err
+	}
+	client, err := e.SSH.Connect(ctx, connection, e.HostKey)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	_, err = client.Run(ctx, "command -v apt-get >/dev/null 2>&1 || command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1 || command -v apk >/dev/null 2>&1")
+	return err
+}
+
 // AgentExecutor sends a catalog-derived request over a purpose-bound Agent
 // session. It cannot address arbitrary ports or submit shell text.
 type AgentExecutor struct {
@@ -59,6 +79,13 @@ func (e *AgentExecutor) Validate(host hosts.Host, softwareID, version, targetDir
 	return nil
 }
 
+func (e *AgentExecutor) Preflight(ctx context.Context, user hosts.User, host hosts.Host, softwareID, version, targetDir string) error {
+	if err := e.Validate(host, softwareID, version, targetDir); err != nil {
+		return err
+	}
+	return e.Execute(ctx, user, host, Task{Operation: "preflight", Software: softwareID, Version: version, TargetDir: targetDir}, nil)
+}
+
 // RouterExecutor selects the transport from the authorized Host model.
 type RouterExecutor struct {
 	Direct *DirectExecutor
@@ -76,6 +103,19 @@ func (e *RouterExecutor) Validate(host hosts.Host, softwareID, version, targetDi
 		return ErrUnavailable
 	}
 	return e.Direct.Validate(host, softwareID, version, targetDir)
+}
+
+func (e *RouterExecutor) Preflight(ctx context.Context, user hosts.User, host hosts.Host, softwareID, version, targetDir string) error {
+	if host.ConnectionMode == "agent" {
+		if e == nil || e.Agent == nil {
+			return ErrUnavailable
+		}
+		return e.Agent.Preflight(ctx, user, host, softwareID, version, targetDir)
+	}
+	if e == nil || e.Direct == nil {
+		return ErrUnavailable
+	}
+	return e.Direct.Preflight(ctx, user, host, softwareID, version, targetDir)
 }
 
 func (e *RouterExecutor) Execute(ctx context.Context, user hosts.User, host hosts.Host, task Task, log func(string, string) error) error {

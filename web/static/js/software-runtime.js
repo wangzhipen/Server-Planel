@@ -49,6 +49,14 @@
   packageSelect.addEventListener('change', renderVersions);
   bundleSelect.addEventListener('change', renderBundleVersions);
   $('[data-software-refresh]').addEventListener('click', () => loadTasks().catch((error) => { message.textContent = error.message; }));
+  $('[data-software-preflight]').addEventListener('click', async () => {
+    message.textContent = '正在执行预检';
+    try {
+      const body = await request('/api/v4/software/preflight', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hostId: $('#softwareHost').value, softwareId: packageSelect.value, version: versionSelect.value, targetDir: $('#softwareTarget').value }) });
+      const preflight = body.preflight || {};
+      message.textContent = preflight.available ? `预检通过：支持 ${preflight.software.length} 个受控软件` : `预检未通过：${preflight.reason || '部署能力不可用'}`;
+    } catch (error) { message.textContent = error.message; }
+  });
   $('[data-software-submit]').addEventListener('click', async () => {
     const payload = { hostId: $('#softwareHost').value, operation: $('#softwareOperation').value, softwareId: packageSelect.value, version: versionSelect.value, targetDir: $('#softwareTarget').value };
     message.textContent = '正在创建任务';
@@ -63,6 +71,14 @@
       const body = await request('/api/v4/software/bundles/plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bundleId: bundleSelect.value, version: bundleVersionSelect.value, targetDir: $('#softwareTarget').value }) });
       $('[data-software-plan-output]').textContent = JSON.stringify(body.plan, null, 2);
     } catch (error) { $('[data-software-plan-output]').textContent = error.message; }
+  });
+  $('[data-software-bundle-deploy]').addEventListener('click', async () => {
+    message.textContent = '正在提交 bundle 部署';
+    try {
+      const body = await request('/api/v4/software/bundles/deploy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hostId: $('#softwareHost').value, bundleId: bundleSelect.value, version: bundleVersionSelect.value, targetDir: $('#softwareTarget').value }) });
+      message.textContent = `已提交 ${body.deployment?.tasks?.length || 0} 个顺序部署任务`;
+      await loadTasks();
+    } catch (error) { message.textContent = error.message; }
   });
   root.addEventListener('click', async (event) => {
     const cancel = event.target.closest('[data-task-cancel]');

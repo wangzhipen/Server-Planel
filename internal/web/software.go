@@ -33,6 +33,51 @@ func (s *Server) softwareAPI(writer http.ResponseWriter, request *http.Request) 
 	path := strings.TrimPrefix(request.URL.Path, "/api/v4/software")
 	path = strings.Trim(path, "/")
 	switch path {
+	case "bundles/deploy":
+		if request.Method != http.MethodPost {
+			softwareMethod(writer)
+			return
+		}
+		var payload struct {
+			HostID            string            `json:"hostId"`
+			BundleID          string            `json:"bundleId"`
+			Version           string            `json:"version"`
+			ComponentVersions map[string]string `json:"componentVersions"`
+			TargetDir         string            `json:"targetDir"`
+		}
+		if !decodeAgentRequest(writer, request, &payload) {
+			return
+		}
+		deployment, deployErr := s.services.Software.DeployBundle(request.Context(), toHostUser(user), payload.HostID, payload.BundleID, payload.Version, payload.ComponentVersions, payload.TargetDir)
+		if deployErr != nil {
+			s.recordAudit(request.Context(), user, "software.bundle.deploy", payload.HostID, payload.BundleID, "failed", "software bundle deployment failed")
+			writeSoftwareError(writer, deployErr)
+			return
+		}
+		s.recordAudit(request.Context(), user, "software.bundle.deploy", payload.HostID, payload.BundleID, "success", "software bundle deployment created")
+		writeHostJSON(writer, http.StatusCreated, map[string]any{"success": true, "deployment": deployment})
+		return
+	case "preflight":
+		if request.Method != http.MethodPost {
+			softwareMethod(writer)
+			return
+		}
+		var payload struct {
+			HostID    string `json:"hostId"`
+			Software  string `json:"softwareId"`
+			Version   string `json:"version"`
+			TargetDir string `json:"targetDir"`
+		}
+		if !decodeAgentRequest(writer, request, &payload) {
+			return
+		}
+		preflight, preflightErr := s.services.Software.Preflight(request.Context(), toHostUser(user), payload.HostID, payload.TargetDir, payload.Software, payload.Version)
+		if preflightErr != nil {
+			writeSoftwareError(writer, preflightErr)
+			return
+		}
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "preflight": preflight})
+		return
 	case "catalog":
 		if request.Method != http.MethodGet {
 			softwareMethod(writer)
