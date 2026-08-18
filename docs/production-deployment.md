@@ -3,7 +3,7 @@
 ## 前置要求
 
 - 生产运行时是 `cmd/panel` 编译出的 Go V4 二进制；容器构建阶段使用 Go，运行阶段不需要 Node.js。
-- 面板以 HTTP/WS 提供服务，不需要 TLS 证书。
+- Go 面板以 HTTP/WS 提供服务，不需要 TLS 证书。公网部署必须由受信任的 HTTPS/WSS 网关或负载均衡器终止 TLS，且不能把裸 HTTP/WS 面板端口公开给不可信网络。
 - 通过可信渠道取得每台 SSH 主机的 SHA-256 指纹。
 - 将上传、审计日志和认证文件放在发布目录之外并纳入备份。
 
@@ -16,7 +16,7 @@
 3. 执行 `docker compose -f docker-compose.production.yml up -d --build`。
 4. 访问 `/health`，应返回 HTTP 200 和版本 `v4`。
 
-容器以非 root 用户运行，根文件系统只读；V4 SQLite 数据存放在持久卷中。Nginx 负责登录限流、传输代理和 WebSocket 升级。旧 Node 后端不参与容器启动。
+容器以非 root 用户运行，根文件系统只读；V4 SQLite 数据存放在持久卷中。Nginx 负责登录限流、传输代理和 WebSocket 升级。旧 Node 后端不参与容器启动。若外部网关终止 TLS 并直接代理到 Go 面板，必须将该网关的精确来源 CIDR 写入 `PANEL_V4_TRUSTED_PROXY_CIDRS`；只有这些来源的 `X-Forwarded-Proto: https` 会使会话 Cookie 带 `Secure` 属性，伪造头会被忽略。
 
 ## systemd + Nginx
 
@@ -30,7 +30,7 @@ systemd 模板启用了只读系统目录、私有临时目录、禁止提权、
 
 ## 验收清单
 
-- `/health` 返回 HTTP 200，版本为 `v4`；生产流量经 HTTP Nginx 到 Go V4 上游。
+- `/health` 返回 HTTP 200，版本为 `v4`；生产流量经受信任 HTTPS/WSS 网关或内网 HTTP Nginx 到 Go V4 上游。验证网关来源 CIDR 已配置，外部 HTTPS 登录得到 `Secure; HttpOnly; SameSite=Strict` Cookie，直接伪造 `X-Forwarded-Proto` 不会改变 Cookie 属性。
 - 首次部署使用本地 `panelctl admin create --db /var/lib/server-panel/data/v4-panel.db --username <name>` 创建管理员，密码通过标准输入提供。
 - 确认 Agent 注册仅接受一次性 token，未授权账号和 Host 均被拒绝。
 - 使用错误密码后确认登录失败，正确登录后可打开 Go V4 面板。

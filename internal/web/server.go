@@ -50,6 +50,7 @@ type Services struct {
 	StaticDir           string
 	LegacyRoot          string
 	SecureCookies       bool
+	ProxyPolicy         TrustedProxyPolicy
 	Monitor             monitoringCollector
 	Terminal            http.Handler
 	DirectFiles         http.Handler
@@ -1060,7 +1061,7 @@ func (s *Server) agentRegister(writer http.ResponseWriter, request *http.Request
 		return
 	}
 	if payload.HostID == "" {
-		result, host, err := s.services.Agents.RegisterEnrollment(request.Context(), payload, observedRemoteAddress(request))
+		result, host, err := s.services.Agents.RegisterEnrollment(request.Context(), payload, s.services.ProxyPolicy.ClientAddress(request))
 		if err != nil {
 			writeAPIError(writer, http.StatusUnauthorized, "agent enrollment rejected")
 			return
@@ -1396,7 +1397,7 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 	if user, userErr := s.services.Auth.CurrentUser(request.Context(), session.Token); userErr == nil {
 		s.recordAudit(request.Context(), user, "auth.login", "", "", "success", "login succeeded")
 	}
-	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: session.Token, Path: "/", HttpOnly: true, Secure: s.services.SecureCookies, SameSite: http.SameSiteStrictMode, Expires: session.ExpiresAt})
+	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: session.Token, Path: "/", HttpOnly: true, Secure: s.secureCookie(request), SameSite: http.SameSiteStrictMode, Expires: session.ExpiresAt})
 	http.Redirect(writer, request, "/servers", http.StatusFound)
 }
 func (s *Server) logout(writer http.ResponseWriter, request *http.Request) {
@@ -1409,9 +1410,14 @@ func (s *Server) logout(writer http.ResponseWriter, request *http.Request) {
 			return
 		}
 	}
-	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: s.services.SecureCookies, MaxAge: -1, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: s.secureCookie(request), MaxAge: -1, SameSite: http.SameSiteStrictMode})
 	http.Redirect(writer, request, "/login", http.StatusFound)
 }
+
+func (s *Server) secureCookie(request *http.Request) bool {
+	return s.services.SecureCookies || s.services.ProxyPolicy.IsHTTPS(request)
+}
+
 func ValidateStaticDir(path string) error {
 	info, err := os.Stat(path)
 	if err != nil {

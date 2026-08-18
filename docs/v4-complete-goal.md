@@ -19,6 +19,13 @@ port 80 and does not terminate TLS. Earlier self-signed-certificate browser
 blocks below are historical evidence, not a current runtime requirement. A
 fresh browser smoke against the deployed HTTP endpoint remains to be executed.
 
+For an external HTTPS/WSS gateway or load balancer, set
+`PANEL_V4_TRUSTED_PROXY_CIDRS` to only that proxy's source CIDRs. The Go panel
+uses `X-Forwarded-Proto` and `X-Forwarded-For` only from that allowlist; an
+external HTTPS request then receives a `Secure` session cookie while a direct
+caller cannot forge the forwarded headers. Public deployment must not expose
+the unauthenticated HTTP/WS upstream directly.
+
 | Area | Status | Automated evidence | Real-machine evidence | Remaining |
 | --- | --- | --- | --- | --- |
 | Auth, session, admin/member HostAccess | completed | `internal/auth`, `internal/hosts`, Web tests | Phase 3 admin/member checks | Add parity coverage for every new route |
