@@ -227,8 +227,14 @@ func windowsCommand(request protocol.OperationRequest) (string, error) {
 			command = "Get-Service | Select Name,Status,DisplayName | Format-Table -AutoSize"
 		case "status":
 			command = "Get-Service -Name " + name + " | Format-List Name,Status,DisplayName"
-		case "start", "stop", "restart":
-			command = request.Action + "-Service -Name " + name
+		case "start", "stop", "restart", "reload":
+			serviceAction := request.Action
+			// Windows has no separate service reload primitive; map the
+			// capability to the fixed restart operation.
+			if serviceAction == "reload" {
+				serviceAction = "restart"
+			}
+			command = serviceAction + "-Service -Name " + name
 		case "logs":
 			command = "Get-WinEvent -LogName System -MaxEvents 100 | Format-List TimeCreated,Id,ProviderName,Message"
 		default:

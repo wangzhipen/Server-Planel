@@ -30,7 +30,7 @@ func (o *Operations) operation(frame protocol.TunnelFrame, send func(protocol.Tu
 		operationError(frame, send, "operation request is invalid")
 		return
 	}
-	command, args, err := fixedOperationCommand(request)
+	command, args, err := operationCommand(request)
 	if err != nil {
 		operationError(frame, send, err.Error())
 		return
@@ -57,24 +57,86 @@ func operationError(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) 
 }
 
 func fixedOperationCommand(request protocol.OperationRequest) (string, []string, error) {
+	if err := validateOperationRequest(request); err != nil {
+		return "", nil, err
+	}
 	area, action := strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action))
-	if area == "" || action == "" {
-		return "", nil, errOperationInvalid
-	}
-	if request.Name != "" && !safeOperationName(request.Name) {
-		return "", nil, errOperationInvalid
-	}
-	if request.PID < 0 {
-		return "", nil, errOperationInvalid
-	}
-	mutating := (area == "services" && (action == "start" || action == "stop" || action == "restart" || action == "reload")) || (area == "processes" && action == "terminate")
-	if mutating && !request.Confirm {
-		return "", nil, errors.New("operation confirmation is required")
-	}
 	if runtime.GOOS == "windows" {
 		return fixedWindowsOperation(area, action, request)
 	}
 	return fixedUnixOperation(area, action, request)
+}
+
+func validateOperationRequest(request protocol.OperationRequest) error {
+	area, action := strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action))
+	if area == "" || action == "" {
+		return errOperationInvalid
+	}
+	if request.Name != "" && !safeOperationName(request.Name) {
+		return errOperationInvalid
+	}
+	if request.PID < 0 {
+		return errOperationInvalid
+	}
+	mutating := (area == "services" && (action == "start" || action == "stop" || action == "restart" || action == "reload")) || (area == "processes" && action == "terminate")
+	if mutating && !request.Confirm {
+		return errors.New("operation confirmation is required")
+	}
+	if area == "processes" && action == "terminate" && request.PID < 1 {
+		return errOperationInvalid
+	}
+	return nil
+}
+
+func operationCommand(request protocol.OperationRequest) (string, []string, error) {
+	if err := validateOperationRequest(request); err != nil {
+		return "", nil, err
+	}
+	if runtime.GOOS != "linux" {
+		return fixedOperationCommand(request)
+	}
+	return "sudo", []string{"-n", softwareHelperBinary, "operation-helper", strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action)), strings.TrimSpace(request.Name), strconv.Itoa(request.PID), strconv.FormatBool(request.Confirm)}, nil
+}
+
+// ValidateOperationHelperArgs validates the closed argument vocabulary used by
+// the Linux root-only operation helper.
+func ValidateOperationHelperArgs(args []string) (protocol.OperationRequest, error) {
+	if len(args) != 5 {
+		return protocol.OperationRequest{}, errOperationInvalid
+	}
+	pid, err := strconv.Atoi(args[3])
+	if err != nil {
+		return protocol.OperationRequest{}, errOperationInvalid
+	}
+	confirmed, err := strconv.ParseBool(args[4])
+	if err != nil {
+		return protocol.OperationRequest{}, errOperationInvalid
+	}
+	request := protocol.OperationRequest{Area: args[0], Action: args[1], Name: args[2], PID: pid, Confirm: confirmed}
+	if err := validateOperationRequest(request); err != nil {
+		return protocol.OperationRequest{}, err
+	}
+	if _, _, err := fixedUnixOperation(strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action)), request); err != nil {
+		return protocol.OperationRequest{}, err
+	}
+	return request, nil
+}
+
+// OperationHelperCommand returns only the fixed Unix command run by the
+// privileged helper. It never accepts a shell command or executable path.
+func OperationHelperCommand(args []string) (string, []string, error) {
+	request, err := ValidateOperationHelperArgs(args)
+	if err != nil {
+		return "", nil, err
+	}
+	return fixedUnixOperation(strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action)), request)
+}
+
+// OperationHelperSudoers returns the single bounded sudoers rule for the
+// closed operation helper. The helper performs the final area/action/name/PID
+// validation before executing any fixed command.
+func OperationHelperSudoers() string {
+	return "server-panel-v4-agent ALL=(root) NOPASSWD: " + softwareHelperBinary + " operation-helper *\n"
 }
 
 func fixedUnixOperation(area, action string, request protocol.OperationRequest) (string, []string, error) {
@@ -143,10 +205,14 @@ func fixedWindowsOperation(area, action string, request protocol.OperationReques
 			command = "Get-Service | Select Name,Status,DisplayName | Format-Table -AutoSize"
 		case "status":
 			command = "Get-Service -Name " + name + " | Format-List Name,Status,DisplayName"
-		case "start", "stop", "restart":
-			command = action + "-Service -Name " + name
-		case "reload":
-			return "", nil, errOperationInvalid
+		case "start", "stop", "restart", "reload":
+			serviceAction := action
+			// Windows has no separate service reload primitive; map the
+			// capability to the fixed restart operation.
+			if serviceAction == "reload" {
+				serviceAction = "restart"
+			}
+			command = serviceAction + "-Service -Name " + name
 		case "logs":
 			command = "Get-WinEvent -LogName System -MaxEvents 100 | Format-List TimeCreated,Id,ProviderName,Message"
 		default:

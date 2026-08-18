@@ -22,7 +22,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Upload / Transfer | in progress | transfer service, Agent protocol, Direct SFTP boundary, and Web runtime tests | Cross-host 50 MiB+ previously run | Direct Linux SFTP live acceptance, resumable browser upload, and target-mode parity |
 | Remote Desktop | VNC completed; RDP fail-closed | remote service/Web/WebSocket tests | Windows Home VNC previously run | Provide a dedicated RDP browser renderer before enabling RDP desktop |
 | Software | completed | `internal/software`, `/api/v4/software/*`, Web/Agent tests, fixed privileged-helper tests | Linux Agent task installed `python/system` through Panel → Agent Tunnel → sudo helper; Windows winget remains pending | Windows winget acceptance on a supported target |
-| Host Operations | in progress | `internal/operations`, Agent fixed-command tests, Web auth tests | not executed through Go UI | Direct/Agent real operation acceptance and audit integration |
+| Host Operations | in progress | `internal/operations`, Agent fixed-command/helper tests, Web auth tests | Linux/Windows Agent service, process, and port operations exercised through Go API | Direct-host real operation acceptance and final audit review |
 | Alerts | completed in Go; live notifications pending | `internal/alerts`, `/api/v4/alerts/*`, Web/API tests | not executed on live estate this milestone | Add live threshold/offline and notification delivery acceptance |
 | Audit | in progress | `internal/audit`, `/api/v4/audit`, production Web/API isolation tests, terminal/Agent/transfer audit boundary tests | not executed on live Windows/Linux estate | Real-browser and live-host audit acceptance |
 | AI | in progress (Go core) | `internal/ai`, `/api/v4/ai/*`, Web/API tests | provider/browser/LLM not executed in this milestone | alerts/logs/command context and live provider acceptance |
@@ -48,7 +48,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Monitoring | current/ranges/refresh | MonitoringService | yes | yes | yes | yes | yes | in progress |
 | Files | list/stat/mkdir/rename/move/delete/upload/download | FileService/Agent tunnel and Direct SFTP WebSocket | configured roots | yes | yes | yes | pending Direct live smoke | in progress |
 | Software | catalog/install/uninstall/deploy/task/log/cancel | `SoftwareService`, `/api/v4/software/catalog`, `/api/v4/software/bundles`, `/api/v4/software/tasks` | controlled SSH package manager | purpose-bound Agent software tunnel with fixed root helper | purpose-bound Agent software tunnel | yes | Linux real install; Windows winget pending | complete |
-| Operations | overview/services/processes/ports/actions | `OperationService`, `/api/v4/hosts/{id}/{area}` | planned | planned | planned | protocol | partial | in progress |
+| Operations | overview/services/processes/ports/actions | `OperationService`, `/api/v4/hosts/{id}/{area}` | controlled SSH | purpose-bound Agent tunnel with root-only helper | purpose-bound Agent tunnel | yes | Linux/Windows Agent exercised; Direct pending | in progress |
 | Alerts | rules/threshold/pending/firing/resolved/history | `AlertService`, SQLite alert repository, `/api/v4/alerts/*` | server-side monitor evaluation | server-side Agent availability evaluation | server-side Agent availability evaluation | yes | not executed | complete (code) |
 | Audit | filters/export/pagination and activity events | `AuditService`, `/api/v4/audit`, terminal/Agent tunnel and transfer boundaries, `audit-runtime.js` | all | all | all | yes | partial | in progress |
 | AI | launcher/context/conversation/stream/usage | `AIService`, SQLite conversations/usage, `/api/v4/ai/*` | n/a | n/a | n/a | yes | not executed | in progress (core) |
@@ -265,6 +265,26 @@ audit.
   `Get-Command winget` fails; the per-user `C:\Users\root\AppData\Local\Microsoft\WindowsApps\winget.exe`
   path is only a zero-byte execution alias and cannot be launched by the
   service. No direct SSH/TCP fallback was introduced.
+
+## Latest Acceptance Evidence (2026-08-18, Agent Host Operations)
+
+- **Code fix:** Linux Agent Host Operations now invoke a root-only,
+  purpose-bound `operation-helper` through `sudo -n`. The helper accepts only
+  fixed operation areas/actions, a safe service name or PID, and an explicit
+  confirmation for mutations; it cannot run an arbitrary command or target.
+  The installer writes and validates a separate root-owned sudoers rule.
+- **Code fix:** Windows has no native service reload action. The closed
+  `reload` capability now maps to fixed `Restart-Service` instead of leaving a
+  visible formal UI action that always fails.
+- **Real execution:** Linux Agent Operations returned service list/status,
+  process list, port listeners/connections, and system service logs through
+  the authenticated Panel tunnel. A confirmed `sshd.service` reload and
+  `rsyslog.service` restart completed successfully after the root helper
+  provisioned.
+- **Real execution:** The Windows `ServerPanelV4Agent` service was rebuilt and
+  restarted without re-enrollment. Windows service status/logs returned through
+  the Agent tunnel, and confirmed `w32time` reload completed through the fixed
+  restart mapping. The original Agent/Host IDs and VNC capability recovered.
 
 ## Latest Acceptance Evidence (2026-08-18, alert runtime recovery)
 

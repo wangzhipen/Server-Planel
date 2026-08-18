@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -45,6 +47,17 @@ func TestOperationsFileLifecycleUsesBoundedProtocolAndCanonicalPaths(t *testing.
 	}
 	if string(got) != string(data) {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestFixedWindowsOperationReloadMapsToRestartService(t *testing.T) {
+	command, args, err := fixedWindowsOperation("services", "reload", protocol.OperationRequest{Area: "services", Action: "reload", Name: "Spooler", Confirm: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := command + " " + strings.Join(args, " ")
+	if !strings.Contains(joined, "restart-Service -Name 'Spooler'") {
+		t.Fatalf("windows reload command = %q", joined)
 	}
 }
 
@@ -97,5 +110,29 @@ func TestFixedOperationCommandRejectsArbitraryNamesAndRequiresConfirmation(t *te
 	}
 	if command, args, err := fixedOperationCommand(protocol.OperationRequest{Area: "ports", Action: "list"}); err != nil || command == "" || len(args) == 0 {
 		t.Fatalf("fixed port command = %q %#v, %v", command, args, err)
+	}
+}
+
+func TestLinuxOperationUsesBoundedRootHelper(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux Agent service uses the privileged helper")
+	}
+	command, args, err := operationCommand(protocol.OperationRequest{Area: "services", Action: "logs", Name: "sshd"})
+	if err != nil || command != "sudo" || !strings.Contains(strings.Join(args, " "), "operation-helper services logs sshd 0 false") {
+		t.Fatalf("operation helper command = %q %#v err=%v", command, args, err)
+	}
+	if _, err := ValidateOperationHelperArgs([]string{"services", "restart", "sshd", "0", "false"}); err == nil {
+		t.Fatal("unconfirmed privileged operation was accepted")
+	}
+	request, err := ValidateOperationHelperArgs([]string{"services", "logs", "sshd", "0", "false"})
+	if err != nil || request.Name != "sshd" {
+		t.Fatalf("valid helper args rejected: %#v err=%v", request, err)
+	}
+}
+
+func TestOperationHelperSudoersIsBounded(t *testing.T) {
+	content := OperationHelperSudoers()
+	if !strings.Contains(content, "/usr/local/bin/server-panel-v4-agent operation-helper *") || strings.Contains(content, "sh -c") {
+		t.Fatalf("unexpected operation sudoers=%q", content)
 	}
 }

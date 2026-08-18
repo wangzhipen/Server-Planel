@@ -35,6 +35,10 @@ func main() {
 		if err := runSoftwareHelper(os.Args[2:]); err != nil {
 			log.Fatal(err)
 		}
+	case "operation-helper":
+		if err := runOperationHelper(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
 	case "setup-privileged-software":
 		if err := setupPrivilegedSoftware(); err != nil {
 			log.Fatal(err)
@@ -47,7 +51,7 @@ func main() {
 	}
 }
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: server-panel-agent register|run|software-helper|setup-privileged-software|version")
+	fmt.Fprintln(os.Stderr, "usage: server-panel-agent register|run|software-helper|operation-helper|setup-privileged-software|version")
 }
 func register(args []string) {
 	flags := flag.NewFlagSet("register", flag.ExitOnError)

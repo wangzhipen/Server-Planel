@@ -31,8 +31,9 @@ func setupPrivilegedSoftware() error {
 
 func configurePrivilegedSoftware() error {
 	const (
-		sudoersPath = "/etc/sudoers.d/server-panel-v4-agent-software"
-		dropInPath  = "/etc/systemd/system/server-panel-v4-agent.service.d/software.conf"
+		sudoersPath          = "/etc/sudoers.d/server-panel-v4-agent-software"
+		operationSudoersPath = "/etc/sudoers.d/server-panel-v4-agent-operations"
+		dropInPath           = "/etc/systemd/system/server-panel-v4-agent.service.d/software.conf"
 	)
 	if err := validateAgentBinaryForPrivilege("/usr/local/bin/server-panel-v4-agent"); err != nil {
 		return err
@@ -41,6 +42,12 @@ func configurePrivilegedSoftware() error {
 		return err
 	}
 	if err := validateSudoers(sudoersPath); err != nil {
+		return err
+	}
+	if err := writeRootFile(operationSudoersPath, []byte(agentclient.OperationHelperSudoers()), 0440); err != nil {
+		return err
+	}
+	if err := validateSudoers(operationSudoersPath); err != nil {
 		return err
 	}
 	if err := writeRootFile(dropInPath, []byte("[Service]\nNoNewPrivileges=false\n"), 0644); err != nil {

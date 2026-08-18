@@ -1,6 +1,7 @@
 package operations
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -15,6 +16,16 @@ func TestValidationRejectsArbitraryCommandsAndUnconfirmedMutations(t *testing.T)
 	}
 	if err := validate(protocol.OperationRequest{Area: "services", Action: "restart", Name: "nginx", Confirm: true}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWindowsReloadMapsToFixedRestartService(t *testing.T) {
+	command, err := commandFor("windows", protocol.OperationRequest{Area: "services", Action: "reload", Name: "Spooler", Confirm: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(command, "restart-Service -Name 'Spooler'") {
+		t.Fatalf("windows reload command = %q", command)
 	}
 }
 
