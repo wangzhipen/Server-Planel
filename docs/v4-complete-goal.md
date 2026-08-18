@@ -259,6 +259,12 @@ audit.
 - **Automated execution:** Targeted Agent/software tests passed after the
   helper change. Full Go, vet, build, race, JavaScript syntax, and diff checks
   remain required before committing this milestone.
+- **Environment blocked:** A real Windows Home `python/system` task reached the
+  Windows Agent Service but failed because `winget` is not available in the
+  Service/LocalSystem execution context. Agent PowerShell confirmed
+  `Get-Command winget` fails; the per-user `C:\Users\root\AppData\Local\Microsoft\WindowsApps\winget.exe`
+  path is only a zero-byte execution alias and cannot be launched by the
+  service. No direct SSH/TCP fallback was introduced.
 
 ## Latest Acceptance Evidence (2026-08-18, alert runtime recovery)
 

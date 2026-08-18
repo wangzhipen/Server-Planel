@@ -46,4 +46,8 @@
 ### Remaining
 
 - Windows `winget` deployment still needs a supported Windows Pro/Server or
-  equivalent live target; no Windows package task was falsely marked complete.
+  equivalent live target. The current Windows Home Service context has no
+  executable `winget`; a real `python/system` task failed closed with
+  `DEPLOYMENT_FAILED`, and Agent PowerShell confirmed the missing command.
+  No Windows task was falsely marked complete and no Direct SSH/TCP fallback
+  was added.
