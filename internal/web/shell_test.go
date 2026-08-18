@@ -70,6 +70,36 @@ func TestHealthIsUnauthenticatedAndIdentifiesV4(t *testing.T) {
 	}
 }
 
+func TestWindowsInstallCommandRequiresHTTPArtifact(t *testing.T) {
+	server := NewServer(NewTestServices())
+	request := httptest.NewRequest(http.MethodGet, "http://panel.example.test/servers", nil)
+	checksum := strings.Repeat("a", 64)
+
+	for _, test := range []struct {
+		name     string
+		artifact string
+		checksum string
+		want     bool
+	}{
+		{name: "http artifact", artifact: "http://panel.example.test/downloads/agent.exe", checksum: checksum, want: true},
+		{name: "quoted artifact", artifact: "http://panel.example.test/downloads/agent'quoted.exe", checksum: checksum, want: true},
+		{name: "https artifact", artifact: "https://panel.example.test/downloads/agent.exe", checksum: checksum},
+		{name: "invalid checksum", artifact: "http://panel.example.test/downloads/agent.exe", checksum: "not-a-checksum"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("PANEL_V4_WINDOWS_AGENT_URI", test.artifact)
+			t.Setenv("PANEL_V4_WINDOWS_AGENT_SHA256", test.checksum)
+			command := server.windowsInstallCommand(request, "registration-token")
+			if (command != "") != test.want {
+				t.Fatalf("install command=%q", command)
+			}
+			if test.name == "quoted artifact" && !strings.Contains(command, "agent''quoted.exe") {
+				t.Fatalf("PowerShell artifact argument was not escaped: %q", command)
+			}
+		})
+	}
+}
+
 func TestLoginRejectsOversizedFormBody(t *testing.T) {
 	server := NewServer(NewTestServices())
 	request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader("username=admin&password="+strings.Repeat("x", 9<<10)))

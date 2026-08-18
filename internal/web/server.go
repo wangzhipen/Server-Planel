@@ -990,10 +990,32 @@ func (s *Server) agentEnrollmentToken(writer http.ResponseWriter, request *http.
 func (s *Server) windowsInstallCommand(request *http.Request, token string) string {
 	panelURL := "http://" + request.Host
 	agentURI, agentSHA := strings.TrimSpace(os.Getenv("PANEL_V4_WINDOWS_AGENT_URI")), strings.TrimSpace(os.Getenv("PANEL_V4_WINDOWS_AGENT_SHA256"))
-	if agentURI == "" || agentSHA == "" {
+	if !validHTTPArtifactURL(agentURI) || !validSHA256(agentSHA) {
 		return ""
 	}
-	return "$s=(Invoke-WebRequest -UseBasicParsing '" + panelURL + "/api/v4/agent/windows/bootstrap.ps1').Content; & ([scriptblock]::Create($s)) -PanelUrl '" + panelURL + "' -AgentUri '" + agentURI + "' -AgentSha256 '" + agentSHA + "' -RegistrationToken '" + token + "'"
+	bootstrapURL := panelURL + "/api/v4/agent/windows/bootstrap.ps1"
+	return "$s=(Invoke-WebRequest -UseBasicParsing " + powerShellSingleQuote(bootstrapURL) + ").Content; & ([scriptblock]::Create($s)) -PanelUrl " + powerShellSingleQuote(panelURL) + " -AgentUri " + powerShellSingleQuote(agentURI) + " -AgentSha256 " + powerShellSingleQuote(agentSHA) + " -RegistrationToken " + powerShellSingleQuote(token)
+}
+
+func powerShellSingleQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
+}
+
+func validHTTPArtifactURL(raw string) bool {
+	value, err := url.Parse(raw)
+	return err == nil && value.Scheme == "http" && value.Host != "" && value.User == nil && value.Fragment == ""
+}
+
+func validSHA256(value string) bool {
+	if len(value) != 64 {
+		return false
+	}
+	for _, character := range value {
+		if !(character >= '0' && character <= '9') && !(character >= 'a' && character <= 'f') && !(character >= 'A' && character <= 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Server) windowsBootstrapScript(writer http.ResponseWriter, request *http.Request) {
