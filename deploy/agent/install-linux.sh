@@ -78,6 +78,10 @@ WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
 systemctl enable --now "$SERVICE_NAME"
+# Configure the narrowly scoped root-only software helper. The base unit keeps
+# NoNewPrivileges=true; the helper adds a service drop-in with only the setting
+# required for sudo to elevate the fixed package-manager subcommand.
+"$BIN_PATH" setup-privileged-software
 echo "Installed. Status: systemctl status $SERVICE_NAME"
 echo "Logs: journalctl -u $SERVICE_NAME -f"
 echo "Restart: systemctl restart $SERVICE_NAME"

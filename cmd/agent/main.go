@@ -31,6 +31,14 @@ func main() {
 		register(os.Args[2:])
 	case "run":
 		run(os.Args[2:])
+	case "software-helper":
+		if err := runSoftwareHelper(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+	case "setup-privileged-software":
+		if err := setupPrivilegedSoftware(); err != nil {
+			log.Fatal(err)
+		}
 	case "version":
 		fmt.Println(version)
 	default:
@@ -38,7 +46,9 @@ func main() {
 		os.Exit(2)
 	}
 }
-func usage() { fmt.Fprintln(os.Stderr, "usage: server-panel-agent register|run|version") }
+func usage() {
+	fmt.Fprintln(os.Stderr, "usage: server-panel-agent register|run|software-helper|setup-privileged-software|version")
+}
 func register(args []string) {
 	flags := flag.NewFlagSet("register", flag.ExitOnError)
 	panel := flags.String("panel-url", "", "HTTPS Panel URL")

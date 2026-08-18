@@ -3,6 +3,7 @@ package agentclient
 import (
 	"context"
 	"encoding/json"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -16,6 +17,48 @@ func TestFixedSoftwareCommandRejectsShellInput(t *testing.T) {
 	}
 	if _, _, err := fixedSoftwareCommand(protocol.SoftwareRequest{Operation: "install", Software: "nginx", Version: "1.24"}); err == nil {
 		t.Fatal("unverified installer version must be rejected")
+	}
+	if _, _, err := fixedSoftwareCommand(protocol.SoftwareRequest{Operation: "install", Software: "nginx", Version: "system", TargetDir: "/tmp/unsafe"}); err == nil {
+		t.Fatal("arbitrary target directory must be rejected")
+	}
+	if _, _, err := fixedSoftwareCommand(protocol.SoftwareRequest{Operation: "install", Software: "nginx", Version: "system", TargetDir: "/opt/server-panel/software"}); err != nil {
+		t.Fatalf("catalog target directory must be accepted: %v", err)
+	}
+}
+
+func TestLinuxSoftwareCommandUsesRootOnlyHelper(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux service uses the privileged helper")
+	}
+	command, args, err := softwareCommand(protocol.SoftwareRequest{Operation: "install", Software: "nginx", Version: "system"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if command != "sudo" || strings.Join(args, " ") != "-n /usr/local/bin/server-panel-v4-agent software-helper install nginx system" {
+		t.Fatalf("command=%q args=%q", command, args)
+	}
+}
+
+func TestSoftwareHelperArgsAreClosed(t *testing.T) {
+	for _, args := range [][]string{
+		{"install", "nginx; whoami", "system"},
+		{"install", "nginx", "system", "extra"},
+		{"install", "nginx", "1.24"},
+	} {
+		if _, err := ValidateSoftwareHelperArgs(args); err == nil {
+			t.Fatalf("accepted invalid helper args: %#v", args)
+		}
+	}
+	request, err := ValidateSoftwareHelperArgs([]string{"uninstall", "nginx", "system"})
+	if err != nil || request.Software != "nginx" {
+		t.Fatalf("valid helper args rejected: %#v err=%v", request, err)
+	}
+}
+
+func TestSoftwareHelperSudoersHasNoWildcard(t *testing.T) {
+	content := SoftwareHelperSudoers()
+	if strings.Contains(content, "*") || !strings.Contains(content, "software-helper install nginx system") {
+		t.Fatalf("sudoers is not exact: %q", content)
 	}
 }
 

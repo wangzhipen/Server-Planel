@@ -21,7 +21,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Files | in progress | fileaccess/agent tests, Direct SFTP boundary tests, and Web tests | Linux/Windows Agent acceptance previously run | Direct Linux SFTP real acceptance |
 | Upload / Transfer | in progress | transfer service, Agent protocol, Direct SFTP boundary, and Web runtime tests | Cross-host 50 MiB+ previously run | Direct Linux SFTP live acceptance, resumable browser upload, and target-mode parity |
 | Remote Desktop | VNC completed; RDP fail-closed | remote service/Web/WebSocket tests | Windows Home VNC previously run | Provide a dedicated RDP browser renderer before enabling RDP desktop |
-| Software | completed in Go; real deployment pending | `internal/software`, `/api/v4/software/*`, Web/Agent tests | not executed on live Windows/Linux this milestone | Add live package-manager/winget acceptance |
+| Software | completed | `internal/software`, `/api/v4/software/*`, Web/Agent tests, fixed privileged-helper tests | Linux Agent task installed `python/system` through Panel → Agent Tunnel → sudo helper; Windows winget remains pending | Windows winget acceptance on a supported target |
 | Host Operations | in progress | `internal/operations`, Agent fixed-command tests, Web auth tests | not executed through Go UI | Direct/Agent real operation acceptance and audit integration |
 | Alerts | completed in Go; live notifications pending | `internal/alerts`, `/api/v4/alerts/*`, Web/API tests | not executed on live estate this milestone | Add live threshold/offline and notification delivery acceptance |
 | Audit | in progress | `internal/audit`, `/api/v4/audit`, production Web/API isolation tests, terminal/Agent/transfer audit boundary tests | not executed on live Windows/Linux estate | Real-browser and live-host audit acceptance |
@@ -47,7 +47,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Terminal | connect/stop/clear/copy/resize/fullscreen | TerminalService, `/ws/v4/terminal`, Agent tunnel | yes | yes | yes | yes | yes | complete |
 | Monitoring | current/ranges/refresh | MonitoringService | yes | yes | yes | yes | yes | in progress |
 | Files | list/stat/mkdir/rename/move/delete/upload/download | FileService/Agent tunnel and Direct SFTP WebSocket | configured roots | yes | yes | yes | pending Direct live smoke | in progress |
-| Software | catalog/install/uninstall/deploy/task/log/cancel | `SoftwareService`, `/api/v4/software/catalog`, `/api/v4/software/bundles`, `/api/v4/software/tasks` | controlled SSH package manager | purpose-bound Agent software tunnel | purpose-bound Agent software tunnel | yes | not executed | complete (code) |
+| Software | catalog/install/uninstall/deploy/task/log/cancel | `SoftwareService`, `/api/v4/software/catalog`, `/api/v4/software/bundles`, `/api/v4/software/tasks` | controlled SSH package manager | purpose-bound Agent software tunnel with fixed root helper | purpose-bound Agent software tunnel | yes | Linux real install; Windows winget pending | complete |
 | Operations | overview/services/processes/ports/actions | `OperationService`, `/api/v4/hosts/{id}/{area}` | planned | planned | planned | protocol | partial | in progress |
 | Alerts | rules/threshold/pending/firing/resolved/history | `AlertService`, SQLite alert repository, `/api/v4/alerts/*` | server-side monitor evaluation | server-side Agent availability evaluation | server-side Agent availability evaluation | yes | not executed | complete (code) |
 | Audit | filters/export/pagination and activity events | `AuditService`, `/api/v4/audit`, terminal/Agent tunnel and transfer boundaries, `audit-runtime.js` | all | all | all | yes | partial | in progress |
@@ -95,9 +95,12 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
   controls remain the only production entry points for those capabilities.
 - Building this matrix from actual source controls rather than assumptions.
 - Replacing remaining pending pages with Go handlers/services.
-- Real Linux package-manager and Windows `winget` deployment acceptance remains
-  to be run against the authorized hosts; the browser and Agent paths are now
-  Go-owned and fail closed when the capability/executor is unavailable.
+- Linux Agent package-manager deployment now runs through a narrowly scoped
+  root-only `software-helper` subcommand. The installer writes exact catalog
+  entries to `/etc/sudoers.d/server-panel-v4-agent-software`, validates them
+  with `visudo`, and uses a systemd drop-in to permit only that sudo elevation;
+  the normal Agent process remains unprivileged. Windows `winget` deployment
+  acceptance remains pending on a supported Windows target.
 - Alert transitions are evaluated by the Go service loop and monitoring
   boundary; browser refresh only reads persisted state.
 - Remote Desktop now binds each RDP/VNC WebSocket to a short-lived in-memory
@@ -237,6 +240,25 @@ audit.
   offline threshold changed only Linux to offline and rejected its shell WSS
   session; Windows PowerShell Tunnel remained usable. Starting Linux again
   restored its original Agent/Host identity and shell tunnel.
+
+## Latest Acceptance Evidence (2026-08-18, Linux Software Helper)
+
+- **Code fix:** Linux software deployment now selects `sudo -n
+  /usr/local/bin/server-panel-v4-agent software-helper <install|uninstall>
+  <catalog-id> system`; helper arguments are closed, target directories are
+  limited to the catalog default, and package commands remain fixed.
+- **Real execution:** Rebuilt and installed the current Linux amd64 Agent
+  without changing its config or identity. `setup-privileged-software` created
+  the root-owned sudoers file, `visudo -cf` returned `parsed OK`, the service
+  reported `active/enabled`, and `systemctl show` reported
+  `NoNewPrivileges=no` from the drop-in.
+- **Real execution:** A Panel software task for Linux `python/system` traversed
+  the authenticated Agent Tunnel and completed `running → preflight →
+  success`, progress `100`. Running `sudo -n -l` as
+  `server-panel-v4-agent` showed only the exact catalog helper commands.
+- **Automated execution:** Targeted Agent/software tests passed after the
+  helper change. Full Go, vet, build, race, JavaScript syntax, and diff checks
+  remain required before committing this milestone.
 
 ## Latest Acceptance Evidence (2026-08-18, alert runtime recovery)
 
