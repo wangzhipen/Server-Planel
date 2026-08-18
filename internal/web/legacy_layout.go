@@ -59,7 +59,10 @@ func legacyParts(raw string) (template.HTML, template.HTML, template.HTML, error
 	if mainTagEnd < 0 {
 		return "", "", "", fmt.Errorf("rendered page has an invalid main element")
 	}
-	content := raw[mainStart+mainTagEnd+1 : mainEnd-len("</main>")]
+	// Keep the rendered main element and its data bindings. The unified shell
+	// places page content inside a section, but dropping the opening tag would
+	// silently disable runtimes that scope themselves by data attributes.
+	content := raw[mainStart:mainEnd]
 	var head, scripts strings.Builder
 	for rest := raw; ; {
 		start := strings.Index(rest, "<style")

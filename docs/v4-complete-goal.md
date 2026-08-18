@@ -171,3 +171,23 @@ regression, cross-host recovery, and final production-readiness audit.
 - **Automated execution:** AI runtime coverage verifies server conversation
   listing, message restoration, and request history sourcing; the runtime no
   longer contains browser-owned `state.history`.
+
+## Latest Acceptance Evidence (2026-08-18)
+
+- **Code fix:** The unified legacy shell now preserves the complete rendered
+  `<main>` element, including page runtime `data-*` bindings. A render-level
+  regression test covers Monitoring, Host Operations, and Remote Desktop.
+- **Real HTTP execution:** An isolated Panel copy served the current shell;
+  authenticated `/monitor`, `/host-operations`, and `/remote-desktop` pages
+  returned their runtime bindings. Linux current monitoring returned
+  `source=agent`, and 1h/6h/24h/7d history endpoints returned valid responses.
+- **Real HTTP execution:** Windows Home capability returned VNC-only ready;
+  an authenticated desktop session returned a purpose-bound VNC URL and was
+  deleted successfully. Linux desktop and forged Host capability requests
+  were rejected.
+- **Environment blocked:** The in-app and Chrome browser tools both blocked
+  local/private HTTP addresses with `ERR_BLOCKED_BY_CLIENT`; browser smoke was
+  therefore not re-run through a visible browser. HTTP/API and page-render
+  checks were executed directly against the same temporary Panel.
+- **Environment blocked:** no `PANEL_AI_*` provider is configured, so the AI
+  provider list is empty and real provider streaming remains unexecuted.

@@ -670,3 +670,28 @@ func NewTestServices() Services {
 	repository := hosts.NewMemoryRepository(hosts.Host{ID: "host-1", Name: "演示主机", Address: "192.168.64.125", Enabled: true})
 	return Services{Auth: auth.NewService(store, time.Hour), Hosts: hosts.NewAccessResolver(repository, nil), HostManager: hosts.NewService(repository), StaticDir: filepath.Join("web", "static")}
 }
+
+func TestUnifiedShellPreservesPageRuntimeBindings(t *testing.T) {
+	services := NewTestServices()
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []struct {
+		path   string
+		marker string
+	}{
+		{path: "/monitor?host=host-1", marker: `data-v4-monitor`},
+		{path: "/host-operations?host=host-1", marker: `data-v4-operations`},
+		{path: "/remote-desktop?host=host-1", marker: `data-v4-desktop`},
+	} {
+		request := httptest.NewRequest(http.MethodGet, item.path, nil)
+		request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+		response := httptest.NewRecorder()
+		NewServer(services).ServeHTTP(response, request)
+		body := response.Body.String()
+		if response.Code != http.StatusOK || !strings.Contains(body, item.marker) || strings.Count(body, "<main") != 1 || strings.Count(body, "</main>") != 1 {
+			t.Fatalf("%s lost runtime binding: status=%d body=%s", item.path, response.Code, response.Body.String())
+		}
+	}
+}
