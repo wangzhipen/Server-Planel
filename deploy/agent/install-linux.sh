@@ -29,19 +29,23 @@ if ! id -u "$SERVICE_USER" >/dev/null 2>&1; then
 fi
 install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 750 "$INSTALL_DIR"
 install -m 755 "$BIN_SOURCE" "$BIN_PATH"
-cleanup() { stty echo 2>/dev/null || true; unset REGISTRATION_TOKEN; }
-trap cleanup EXIT
-trap 'exit 1' HUP INT TERM
-printf 'Registration token (not echoed): ' >&2
-stty -echo
-IFS= read -r REGISTRATION_TOKEN
-stty echo
-printf '\n' >&2
-set -- register --panel-url "$PANEL_URL" --config "$INSTALL_DIR/config.json" --token-stdin
-if [ -n "$HOST_ID" ]; then set -- "$@" --host-id "$HOST_ID"; fi
-if [ -n "$AGENT_ID" ]; then set -- "$@" --agent-id "$AGENT_ID"; fi
-printf '%s\n' "$REGISTRATION_TOKEN" | "$BIN_PATH" "$@"
-unset REGISTRATION_TOKEN
+if [ -f "$INSTALL_DIR/config.json" ]; then
+  "$BIN_PATH" update-panel-url --panel-url "$PANEL_URL" --config "$INSTALL_DIR/config.json"
+else
+  cleanup() { stty echo 2>/dev/null || true; unset REGISTRATION_TOKEN; }
+  trap cleanup EXIT
+  trap 'exit 1' HUP INT TERM
+  printf 'Registration token (not echoed): ' >&2
+  stty -echo
+  IFS= read -r REGISTRATION_TOKEN
+  stty echo
+  printf '\n' >&2
+  set -- register --panel-url "$PANEL_URL" --config "$INSTALL_DIR/config.json" --token-stdin
+  if [ -n "$HOST_ID" ]; then set -- "$@" --host-id "$HOST_ID"; fi
+  if [ -n "$AGENT_ID" ]; then set -- "$@" --agent-id "$AGENT_ID"; fi
+  printf '%s\n' "$REGISTRATION_TOKEN" | "$BIN_PATH" "$@"
+  unset REGISTRATION_TOKEN
+fi
 chown "$SERVICE_USER:$SERVICE_USER" "$INSTALL_DIR/config.json"
 chmod 600 "$INSTALL_DIR/config.json"
 

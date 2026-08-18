@@ -26,6 +26,11 @@ external HTTPS request then receives a `Secure` session cookie while a direct
 caller cannot forge the forwarded headers. Public deployment must not expose
 the unauthenticated HTTP/WS upstream directly.
 
+Existing enrolled Agents migrate through `server-panel-agent update-panel-url`
+as part of the platform installer. This preserves Agent ID, Host ID, credential
+and allowed roots, while rejecting non-HTTP Panel URLs and removing stale TLS
+configuration fields; it is not a new enrollment path.
+
 | Area | Status | Automated evidence | Real-machine evidence | Remaining |
 | --- | --- | --- | --- | --- |
 | Auth, session, admin/member HostAccess | completed | `internal/auth`, `internal/hosts`, Web tests | Phase 3 admin/member checks | Add parity coverage for every new route |

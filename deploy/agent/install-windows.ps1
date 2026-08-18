@@ -8,7 +8,7 @@ param(
     [Parameter(Mandatory = $true)][ValidatePattern('^http://')][string]$PanelUrl,
     [Parameter(Mandatory = $true)][ValidatePattern('^https://')][string]$AgentUri,
     [Parameter(Mandatory = $true)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$AgentSha256,
-    [Parameter(Mandatory = $true)][string]$RegistrationToken,
+    [string]$RegistrationToken = '',
     [switch]$SkipVncInstall
 )
 $ErrorActionPreference = 'Stop'
@@ -17,7 +17,8 @@ function Test-Administrator {
     return ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 if (-not (Test-Administrator)) {
-    $forward = @('-NoProfile','-ExecutionPolicy','Bypass','-File', $PSCommandPath, '-PanelUrl', $PanelUrl, '-AgentUri', $AgentUri, '-AgentSha256', $AgentSha256, '-RegistrationToken', $RegistrationToken)
+    $forward = @('-NoProfile','-ExecutionPolicy','Bypass','-File', $PSCommandPath, '-PanelUrl', $PanelUrl, '-AgentUri', $AgentUri, '-AgentSha256', $AgentSha256)
+    if ($RegistrationToken) { $forward += @('-RegistrationToken', $RegistrationToken) }
     if ($SkipVncInstall) { $forward += '-SkipVncInstall' }
     Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $forward -Wait
     exit $LASTEXITCODE
@@ -31,13 +32,13 @@ New-Item -ItemType Directory -Force -Path $installDir, $dataDir | Out-Null
 & icacls $dataDir /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not restrict Agent config ACL.' }
 
-if (-not (Test-Path -LiteralPath $binary)) {
-    $temporary = Join-Path $env:TEMP ('server-panel-v4-agent-' + [guid]::NewGuid().ToString('N') + '.exe')
-    Invoke-WebRequest -UseBasicParsing -Uri $AgentUri -OutFile $temporary
-    $actualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $temporary).Hash
-    if ($actualHash -ne $AgentSha256.ToUpperInvariant()) { throw 'Agent download SHA-256 verification failed.' }
-    Move-Item -LiteralPath $temporary -Destination $binary
-}
+$service = Get-Service -Name 'ServerPanelV4Agent' -ErrorAction SilentlyContinue
+if ($service -and $service.Status -ne 'Stopped') { Stop-Service -Name ServerPanelV4Agent -Force }
+$temporary = Join-Path $env:TEMP ('server-panel-v4-agent-' + [guid]::NewGuid().ToString('N') + '.exe')
+Invoke-WebRequest -UseBasicParsing -Uri $AgentUri -OutFile $temporary
+$actualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $temporary).Hash
+if ($actualHash -ne $AgentSha256.ToUpperInvariant()) { throw 'Agent download SHA-256 verification failed.' }
+Move-Item -LiteralPath $temporary -Destination $binary -Force
 
 function Set-TightVncLoopback {
     $path = 'HKLM:\SOFTWARE\TightVNC\Server'
@@ -71,18 +72,23 @@ if ($isHome -and -not $vncListening -and -not $SkipVncInstall) {
 }
 
 if (-not (Test-Path -LiteralPath $config)) {
+	if (-not $RegistrationToken) { throw 'RegistrationToken is required for first enrollment.' }
     $register = @('register','--panel-url',$PanelUrl,'--config',$config,'--token-stdin')
     $RegistrationToken | & $binary @register
     if ($LASTEXITCODE -ne 0) { throw 'Agent enrollment failed.' }
     $RegistrationToken = $null
+} else {
+    & $binary update-panel-url --panel-url $PanelUrl --config $config
+    if ($LASTEXITCODE -ne 0) { throw 'Agent transport migration failed.' }
 }
 
-$service = Get-Service -Name 'ServerPanelV4Agent' -ErrorAction SilentlyContinue
 if (-not $service) {
     & sc.exe create ServerPanelV4Agent binPath= ('"' + $binary + '" run --config "' + $config + '"') start= auto obj= LocalSystem | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Failed to create ServerPanelV4Agent.' }
     & sc.exe description ServerPanelV4Agent 'Server Panel V4 outbound management agent' | Out-Null
 }
+& sc.exe config ServerPanelV4Agent binPath= ('"' + $binary + '" run --config "' + $config + '"') start= auto | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Failed to update ServerPanelV4Agent.' }
 Set-Service -Name ServerPanelV4Agent -StartupType Automatic
 Start-Service -Name ServerPanelV4Agent
 $service = Get-Service -Name ServerPanelV4Agent

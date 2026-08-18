@@ -26,6 +26,8 @@
 4. 将 `deploy/nginx/server-panel.conf` 安装到 Nginx 配置目录，并将代理上游从容器名 `panel` 调整为 `127.0.0.1:3000`。
 5. 先运行 `nginx -t`，再加载 Nginx 和启动面板服务。
 
+现有 Agent 的 HTTP/WS 迁移必须重新执行对应安装器，但不需要重新 enrollment：安装器先校验并替换 Agent 二进制，再调用 `update-panel-url` 保留原 `Agent ID`、`Host ID` 和 credential，仅更新面板 URL 并移除旧 TLS 配置字段。Windows 迁移会按正常流程触发一次 UAC；Linux 迁移以 root 执行现有安装器。
+
 systemd 模板启用了只读系统目录、私有临时目录、禁止提权、内核保护和写目录白名单。若现有安装以 root 运行，应先验证目录权限再切换用户。
 
 ## 验收清单

@@ -29,6 +29,8 @@ func main() {
 	switch os.Args[1] {
 	case "register":
 		register(os.Args[2:])
+	case "update-panel-url":
+		updatePanelURL(os.Args[2:])
 	case "run":
 		run(os.Args[2:])
 	case "software-helper":
@@ -51,7 +53,7 @@ func main() {
 	}
 }
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: server-panel-agent register|run|software-helper|operation-helper|setup-privileged-software|version")
+	fmt.Fprintln(os.Stderr, "usage: server-panel-agent register|update-panel-url|run|software-helper|operation-helper|setup-privileged-software|version")
 }
 func register(args []string) {
 	flags := flag.NewFlagSet("register", flag.ExitOnError)
@@ -84,6 +86,38 @@ func register(args []string) {
 		log.Fatal("save credential: ", err)
 	}
 	log.Printf("registered agent %s for host %s", registered.AgentID, registered.HostID)
+}
+
+// updatePanelURL migrates an existing enrolled Agent to the HTTP-only Panel
+// transport without changing its Agent ID, Host ID, or credential.
+func updatePanelURL(args []string) {
+	flags := flag.NewFlagSet("update-panel-url", flag.ExitOnError)
+	panel := flags.String("panel-url", "", "HTTP Panel URL")
+	configPath := flags.String("config", defaultConfigPath(), "config path")
+	flags.Parse(args)
+	config, err := migratePanelURL(*configPath, *panel)
+	if err != nil {
+		log.Fatal("migrate agent transport: ", err)
+	}
+	log.Printf("updated panel URL for agent %s", config.AgentID)
+}
+
+func migratePanelURL(configPath, panelURL string) (agentclient.Config, error) {
+	if strings.TrimSpace(panelURL) == "" {
+		return agentclient.Config{}, errors.New("panel-url is required")
+	}
+	config, err := loadConfig(configPath)
+	if err != nil {
+		return agentclient.Config{}, err
+	}
+	config.PanelURL = strings.TrimSpace(panelURL)
+	if err = config.ValidateRegistered(); err != nil {
+		return agentclient.Config{}, err
+	}
+	if err = saveConfig(configPath, config); err != nil {
+		return agentclient.Config{}, err
+	}
+	return config, nil
 }
 func run(args []string) {
 	flags := flag.NewFlagSet("run", flag.ExitOnError)
