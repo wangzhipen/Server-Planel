@@ -141,7 +141,8 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 
 Host Operations, Audit, AI context expansion, Direct SFTP live acceptance,
 durable browser upload resume/target-mode parity, final real Windows/Linux
-regression, cross-host recovery, and final production-readiness audit.
+regression, Agent-disconnect transfer recovery, and final production-readiness
+audit.
 
 ## Latest Acceptance Evidence (2026-08-17)
 
@@ -224,3 +225,10 @@ regression, cross-host recovery, and final production-readiness audit.
   No certificate-security bypass or browser credential submission was used.
   Existing browser-rendered VNC screenshot evidence remains available, but a
   new visible browser VNC pass cannot be claimed from this environment.
+- **Code fix and real execution:** A 50 MiB Windows-to-Linux Agent relay first
+  exposed a real `SQLITE_BUSY` progress-write interruption during concurrent
+  Panel activity. V4 SQLite now uses WAL, a 5-second busy timeout, and one
+  shared application connection. After restart, the same interrupted
+  Linux-to-Windows task resumed from 34,603,008 bytes and completed. Both
+  directions reached 52,428,800 bytes through bounded Agent relay and matched
+  the source SHA-256 at the target.

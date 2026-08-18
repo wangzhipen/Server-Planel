@@ -86,3 +86,28 @@ func TestSchemaIncludesSecretFreeAuditEvents(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenSerializesSQLiteWritesAndConfiguresBusyTimeout(t *testing.T) {
+	service, err := Open(filepath.Join(t.TempDir(), "v4-panel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	if stats := service.Database().Stats(); stats.MaxOpenConnections != 1 {
+		t.Fatalf("max open connections = %d, want 1", stats.MaxOpenConnections)
+	}
+	var timeout int
+	if err := service.Database().QueryRow("PRAGMA busy_timeout").Scan(&timeout); err != nil {
+		t.Fatal(err)
+	}
+	if timeout != 5000 {
+		t.Fatalf("busy timeout = %d, want 5000", timeout)
+	}
+	var journal string
+	if err := service.Database().QueryRow("PRAGMA journal_mode").Scan(&journal); err != nil {
+		t.Fatal(err)
+	}
+	if strings.ToLower(journal) != "wal" {
+		t.Fatalf("journal mode = %q, want wal", journal)
+	}
+}

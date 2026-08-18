@@ -35,10 +35,15 @@ func Open(path string) (*Service, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return nil, err
 	}
-	database, err := sql.Open("sqlite", filepath.ToSlash(path)+"?_pragma=foreign_keys(1)")
+	// SQLite permits only one writer. Keep V4's shared application handle on a
+	// single connection and let brief cross-request write contention wait rather
+	// than turning an otherwise resumable Agent relay into an interruption.
+	database, err := sql.Open("sqlite", filepath.ToSlash(path)+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
 	if err != nil {
 		return nil, err
 	}
+	database.SetMaxOpenConns(1)
+	database.SetMaxIdleConns(1)
 	service := &Service{database: database, snapshotRoot: filepath.Join(filepath.Dir(path), "migration-snapshots")}
 	if err = service.applySchema(context.Background()); err != nil {
 		database.Close()
