@@ -492,6 +492,7 @@ func TestTransferPageExposesGoOwnedUploadTransportForSelectedHost(t *testing.T) 
 
 func TestTransferAndRemoteDesktopPagesLoadExistingRuntimes(t *testing.T) {
 	services := NewTestServices()
+	services.DirectFiles = testDirectFiles{Handler: http.NotFoundHandler()}
 	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
 	if err != nil {
 		t.Fatal(err)
@@ -542,6 +543,7 @@ func TestUploadRuntimesUseAcknowledgedWebSocketChunks(t *testing.T) {
 
 func TestProductionUploadDoesNotExposeUnconfiguredTargets(t *testing.T) {
 	services := NewTestServices()
+	services.DirectFiles = testDirectFiles{Handler: http.NotFoundHandler()}
 	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
 	if err != nil {
 		t.Fatal(err)
@@ -553,6 +555,22 @@ func TestProductionUploadDoesNotExposeUnconfiguredTargets(t *testing.T) {
 	body := response.Body.String()
 	if response.Code != http.StatusOK || strings.Contains(body, `data-mode="server"`) || strings.Contains(body, `data-mode="oss"`) || !strings.Contains(body, "上传目标：当前主机") {
 		t.Fatalf("upload page exposes an unavailable target: %d %s", response.Code, body)
+	}
+}
+
+func TestProductionUploadRequiresAnAvailableFileTransport(t *testing.T) {
+	services := NewTestServices()
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/transfers?host=host-1", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	NewServer(services).ServeHTTP(response, request)
+	body := response.Body.String()
+	if response.Code != http.StatusOK || !strings.Contains(body, "当前主机未配置可用的 Go 文件传输通道") || strings.Contains(body, `id="fileInput"`) || strings.Contains(body, `data-v4-upload `) {
+		t.Fatalf("unconfigured upload transport exposed controls: %d %s", response.Code, body)
 	}
 }
 

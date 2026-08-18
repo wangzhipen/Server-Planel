@@ -69,27 +69,28 @@ type monitoringCollector interface {
 	Collect(context.Context, hosts.User, string) (monitoring.Sample, error)
 }
 type Server struct {
-	services        Services
-	mux             *http.ServeMux
-	shell           *template.Template
-	monitorShell    *template.Template
-	terminalShell   *template.Template
-	filesShell      *template.Template
-	desktopShell    *template.Template
-	legacyShell     *template.Template
-	pendingPage     *template.Template
-	serversPage     *template.Template
-	uploadShell     *template.Template
-	dashboardShell  *template.Template
-	operationsShell *template.Template
-	softwareShell   *template.Template
-	alertsShell     *template.Template
-	settingsShell   *template.Template
-	auditShell      *template.Template
+	services               Services
+	mux                    *http.ServeMux
+	shell                  *template.Template
+	monitorShell           *template.Template
+	terminalShell          *template.Template
+	filesShell             *template.Template
+	desktopShell           *template.Template
+	legacyShell            *template.Template
+	pendingPage            *template.Template
+	serversPage            *template.Template
+	uploadShell            *template.Template
+	uploadUnavailableShell *template.Template
+	dashboardShell         *template.Template
+	operationsShell        *template.Template
+	softwareShell          *template.Template
+	alertsShell            *template.Template
+	settingsShell          *template.Template
+	auditShell             *template.Template
 }
 
 func NewServer(services Services) *Server {
-	server := &Server{services: services, mux: http.NewServeMux(), shell: template.Must(template.New("shell").Parse(shellTemplatePhase21)), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(productionLayout)), pendingPage: template.Must(template.New("legacy-pending").Parse(legacyPendingContent)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(productionDashboardContent)), operationsShell: template.Must(template.New("production-operations").Parse(productionOperationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent)), alertsShell: template.Must(template.New("production-alerts").Parse(productionAlertsContent)), settingsShell: template.Must(template.New("production-settings").Parse(productionSettingsContent)), auditShell: template.Must(template.New("production-audit").Parse(productionAuditContent))}
+	server := &Server{services: services, mux: http.NewServeMux(), shell: template.Must(template.New("shell").Parse(shellTemplatePhase21)), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(productionLayout)), pendingPage: template.Must(template.New("legacy-pending").Parse(legacyPendingContent)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), uploadUnavailableShell: template.Must(template.New("production-upload-unavailable").Parse(productionUploadUnavailableContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(productionDashboardContent)), operationsShell: template.Must(template.New("production-operations").Parse(productionOperationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent)), alertsShell: template.Must(template.New("production-alerts").Parse(productionAlertsContent)), settingsShell: template.Must(template.New("production-settings").Parse(productionSettingsContent)), auditShell: template.Must(template.New("production-audit").Parse(productionAuditContent))}
 	server.routes()
 	return server
 }
@@ -1264,7 +1265,11 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 	} else if request.URL.Path == "/files" {
 		view = s.filesShell
 	} else if request.URL.Path == "/transfers" {
-		view = s.uploadShell
+		if filesURL == "" {
+			view = s.uploadUnavailableShell
+		} else {
+			view = s.uploadShell
+		}
 	} else if request.URL.Path == "/remote-desktop" {
 		view = s.desktopShell
 	} else if request.URL.Path != "/servers" && request.URL.Path != "/dashboard" && request.URL.Path != "/monitor" && request.URL.Path != "/terminal" && request.URL.Path != "/files" && request.URL.Path != "/transfers" && request.URL.Path != "/remote-desktop" && request.URL.Path != "/software" && request.URL.Path != "/alerts" && request.URL.Path != "/audit" && request.URL.Path != "/settings" && request.URL.Path != "/host-operations" && request.URL.Path != "/services" && request.URL.Path != "/processes" && request.URL.Path != "/ports" {
