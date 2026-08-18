@@ -4,7 +4,6 @@ package terminal
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -23,7 +22,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-func TestRealWebShellWSSRoundTrip(t *testing.T) {
+func TestRealWebShellWSRoundTrip(t *testing.T) {
 	host := os.Getenv("V4_SSH_HOST")
 	username := os.Getenv("V4_SSH_USER")
 	password := os.Getenv("V4_SSH_PASSWORD")
@@ -54,24 +53,24 @@ func TestRealWebShellWSSRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := &Handler{Auth: authService, Service: &Service{Direct: remote.NewDirectResolver(access, credentialResolver), SSH: remote.NewSSHClient(remote.SSHClientOptions{ConnectTimeout: 5 * time.Second, HandshakeTimeout: 5 * time.Second}), HostKey: remote.NewFingerprintHostKeyCallback(map[string]string{host + ":" + strconv.Itoa(port): fingerprint})}, Connections: NewConnectionCounter(), HeartbeatInterval: 25 * time.Millisecond}
-	server := httptest.NewTLSServer(handler)
+	server := httptest.NewServer(handler)
 	defer server.Close()
 	wsURL, err := url.Parse(server.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wsURL.Scheme = "wss"
+	wsURL.Scheme = "ws"
 	wsURL.Path = "/"
 	wsURL.RawQuery = "hostId=host-1&cols=120&rows=40"
 	header := http.Header{}
 	header.Add("Cookie", sessionCookie+"="+session.Token)
 	dial := func() *websocket.Conn {
-		ws, response, dialErr := (&websocket.Dialer{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}).Dial(wsURL.String(), header)
+		ws, response, dialErr := (&websocket.Dialer{}).Dial(wsURL.String(), header)
 		if dialErr != nil {
 			if response != nil {
-				t.Fatalf("WebShell WSS connection failed: status=%d", response.StatusCode)
+				t.Fatalf("WebShell WS connection failed: status=%d", response.StatusCode)
 			}
-			t.Fatalf("WebShell WSS connection failed: %v", dialErr)
+			t.Fatalf("WebShell WS connection failed: %v", dialErr)
 		}
 		return ws
 	}
