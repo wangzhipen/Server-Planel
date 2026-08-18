@@ -258,7 +258,7 @@ audit.
   `server-panel-v4-agent` showed only the exact catalog helper commands.
 - **Automated execution:** Targeted Agent/software tests passed after the
   helper change. Full Go, vet, build, race, JavaScript syntax, and diff checks
-  remain required before committing this milestone.
+  passed before committing this milestone.
 - **Environment blocked:** A real Windows Home `python/system` task reached the
   Windows Agent Service but failed because `winget` is not available in the
   Service/LocalSystem execution context. Agent PowerShell confirmed
