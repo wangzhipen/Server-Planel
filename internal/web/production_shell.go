@@ -12,6 +12,25 @@ const productionServersContent = `<div class="card"><h2><span class="section-ico
 
 const productionUploadContent = `<main><div data-v4-upload data-upload-url="{{.FilesURL}}"><section class="card"><h2><span class="section-icon" data-ui-icon="upload" aria-hidden="true"></span>上传文件</h2><div class="upload-mode-row"><span class="mode-label">上传目标：当前主机</span></div><div class="upload-dir-row"><label>目标目录：</label><input type="text" id="uploadDir" placeholder="如 /tmp/server-panel-v4-test/"></div><p class="upload-location-hint" id="uploadLocationHint">文件通过已授权主机的 Go Agent Tunnel 或 Direct SFTP 发送。</p><div class="dir-presets" id="dirPresets"></div><div class="dir-history" id="dirHistory"></div><div class="drop-zone" id="dropZone"><div class="dz-icon">📂</div><p><b>点击选择</b> 或拖拽文件到此处</p><p class="dz-hint">支持任意文件类型 · 单文件最大 5GB · 最多 50 个</p><input type="file" id="fileInput" multiple hidden></div><div class="upload-list" id="uploadList"></div><div class="upload-summary" id="uploadSummary" hidden></div><div class="upload-actions"><button class="btn btn-primary btn-lg icon-label" id="btnUpload" type="button" disabled><span data-ui-icon="upload" aria-hidden="true"></span><span>开始上传</span></button><button class="btn btn-secondary icon-label" id="btnClearFiles" type="button"><span data-ui-icon="trash" aria-hidden="true"></span><span>清空列表</span></button></div><div class="upload-progress" id="uploadProgress" hidden><div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div><span class="progress-text" id="progressText">0%</span></div></section><section class="card" data-v4-transfers><strong>传输中心</strong><p class="muted">Agent Tunnel / bounded relay / SHA256</p><form data-transfer-form><div class="form"><select name="sourceHostId" aria-label="来源主机">{{range .Hosts}}<option value="{{.ID}}" {{if $.Selected}}{{if eq $.Selected.ID .ID}}selected{{end}}{{end}}>{{.Name}}</option>{{end}}</select><input name="sourcePath" aria-label="来源路径" required><select name="destinationHostId" aria-label="目标主机">{{range .Hosts}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select><input name="destinationPath" aria-label="目标路径" required><input name="size" type="number" min="1" aria-label="字节数" placeholder="Size" required><input name="checksum" aria-label="SHA256" placeholder="SHA256"></div><div class="actions"><button class="btn primary" type="submit">开始传输</button><button class="btn" type="button" data-transfer-refresh>刷新</button><span class="muted" data-transfer-status></span></div></form><div data-transfer-list></div></section></div></main><script src="/static/js/production-upload-runtime.js"></script><script src="/static/js/transfer-runtime.js"></script>`
 
+const productionUploadUnavailableContent = `<main>
+<section class="card legacy-page" data-v4-upload-unavailable>
+  <h2><span class="section-icon" data-ui-icon="upload" aria-hidden="true"></span>上传文件</h2>
+  <p class="ui-state">当前主机未配置可用的 Go 文件传输通道。</p>
+</section>
+<section class="card" data-v4-transfers>
+  <strong>传输中心</strong><p class="muted">Agent Tunnel / bounded relay / SHA256</p>
+  <form data-transfer-form><div class="form">
+    <select name="sourceHostId" aria-label="来源主机">{{range .Hosts}}<option value="{{.ID}}" {{if $.Selected}}{{if eq $.Selected.ID .ID}}selected{{end}}{{end}}>{{.Name}}</option>{{end}}</select>
+    <input name="sourcePath" aria-label="来源路径" required>
+    <select name="destinationHostId" aria-label="目标主机">{{range .Hosts}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>
+    <input name="destinationPath" aria-label="目标路径" required>
+    <input name="size" type="number" min="1" aria-label="字节数" placeholder="Size" required>
+    <input name="checksum" aria-label="SHA256" placeholder="SHA256">
+  </div><div class="actions"><button class="btn primary" type="submit">开始传输</button><button class="btn" type="button" data-transfer-refresh>刷新</button><span class="muted" data-transfer-status></span></div></form>
+  <div data-transfer-list></div>
+</section>
+</main><script src="/static/js/transfer-runtime.js"></script>`
+
 type productionNavItem struct{ Route, Href, Title, Icon string }
 
 func productionNavigation() []productionNavItem {
