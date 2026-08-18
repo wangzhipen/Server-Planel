@@ -5,7 +5,7 @@
   const send = root.querySelector('#btnAiSend');
   const messages = root.querySelector('[data-ai-messages]');
   const status = root.querySelector('[data-ai-provider-status]');
-  const state = { provider: null, conversationId: '', history: [], sending: false };
+  const state = { provider: null, conversationId: '', sending: false };
   const hostId = () => document.querySelector('#globalHostSelector')?.value || '';
   const request = async (url, options = {}) => {
     const response = await fetch(url, { credentials: 'same-origin', ...options });
@@ -16,15 +16,32 @@
   const append = (role, content) => {
     const item = document.createElement('p'); item.className = `ai-message ${role}`; item.textContent = content; messages.append(item); messages.scrollTop = messages.scrollHeight; return item;
   };
+  const loadConversation = async (id, renderMessages = false) => {
+    const body = await request(`/api/v4/ai/conversations/${encodeURIComponent(id)}`);
+    state.conversationId = body.conversation?.ID || body.conversation?.id || id;
+    if (renderMessages) {
+      messages.textContent = '';
+      for (const item of body.messages || []) append(item.Role || item.role, item.Content || item.content);
+    }
+    return (body.messages || []).map(item => ({ role: item.Role || item.role, content: item.Content || item.content }));
+  };
+  const restoreConversation = async () => {
+    const currentHost = hostId();
+    const body = await request('/api/v4/ai/conversations?limit=50');
+    const conversations = body.conversations || [];
+    const selected = conversations.find(item => (item.DefaultHostID || item.defaultHostId || '') === currentHost);
+    if (selected) await loadConversation(selected.ID || selected.id, true);
+  };
   const load = async () => {
     const body = await request('/api/v4/ai/providers'); state.provider = body.providers?.[0] || null;
     status.textContent = state.provider ? `${state.provider.name} / ${state.provider.model}` : '未配置 Provider';
     send.disabled = !state.provider;
     messages.textContent = ''; append('system', state.provider ? 'AI 已连接，可进行只读运维分析。' : '服务端尚未配置 AI Provider。');
+    await restoreConversation();
   };
-  const ensureConversation = async () => {
+  const ensureConversation = async (title) => {
     if (state.conversationId) return;
-    const body = await request('/api/v4/ai/conversations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: input.value.trim().slice(0, 80) || '运维分析', hostId: hostId() }) });
+    const body = await request('/api/v4/ai/conversations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: title.trim().slice(0, 80) || '运维分析', hostId: hostId() }) });
     state.conversationId = body.conversation.id;
   };
   const consume = async response => {
@@ -38,12 +55,14 @@
   };
   const sendMessage = async () => {
     const content = input.value.trim(); if (!content || state.sending || !state.provider) return;
-    state.sending = true; send.disabled = true; input.value = ''; append('user', content); state.history.push({ role: 'user', content });
+    state.sending = true; send.disabled = true; input.value = ''; append('user', content);
     try {
-      await ensureConversation();
-      const response = await fetch('/api/v4/ai/chat', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify({ providerId: state.provider.id, model: state.provider.model, conversationId: state.conversationId, hostId: hostId(), messages: state.history.slice(-8), reasoning: false }) });
+      await ensureConversation(content);
+      const history = await loadConversation(state.conversationId);
+      const messagesToSend = [...history, { role: 'user', content }].slice(-8);
+      const response = await fetch('/api/v4/ai/chat', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify({ providerId: state.provider.id, model: state.provider.model, conversationId: state.conversationId, hostId: hostId(), messages: messagesToSend, reasoning: false }) });
       if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.message || 'AI 请求失败'); }
-      const answer = await consume(response); if (answer) state.history.push({ role: 'assistant', content: answer });
+      await consume(response);
     } catch (error) { append('error', error.message); } finally { state.sending = false; send.disabled = !state.provider; }
   };
   send.addEventListener('click', sendMessage);

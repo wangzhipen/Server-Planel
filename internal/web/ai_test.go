@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,22 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/migration"
 )
+
+func TestAIProductionRuntimeRestoresServerOwnedConversationHistory(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("..", "..", "web", "static", "js", "ai-runtime.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(source)
+	for _, marker := range []string{"/api/v4/ai/conversations?limit=50", "loadConversation", "body.messages", "messagesToSend"} {
+		if !strings.Contains(content, marker) {
+			t.Fatalf("AI runtime must use server conversation history: missing %q", marker)
+		}
+	}
+	if strings.Contains(content, "state.history") {
+		t.Fatal("AI runtime must not use browser-owned message history as the source of truth")
+	}
+}
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 

@@ -107,6 +107,10 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
   browser storage. VNC uses the bundled noVNC renderer. The repository has no
   RDP browser renderer, so the production runtime explicitly rejects RDP
   before creating a tunnel instead of presenting a false successful desktop.
+- The AI floating panel restores the latest server-owned conversation for the
+  selected Host and reads persisted messages before each streamed request. It
+  keeps only the active conversation identifier and renderer state in the
+  browser; conversation history remains in the Go AI service.
 
 ## Blocked / Environment
 
@@ -131,7 +135,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 
 ## Latest Product-Code Commit
 
-`eeb149a feat(v4): audit terminal transfer and desktop activity`
+`94f10fe fix(v4): route uploads through selected host transport`
 
 ## Remaining
 
@@ -164,3 +168,6 @@ regression, cross-host recovery, and final production-readiness audit.
   cleanup, forged-session rejection, and cleanup when the browser WebSocket
   closes. The production runtime syntax check passes and rejects RDP before
   attempting to construct a noVNC RFB connection.
+- **Automated execution:** AI runtime coverage verifies server conversation
+  listing, message restoration, and request history sourcing; the runtime no
+  longer contains browser-owned `state.history`.
