@@ -102,9 +102,7 @@ func fixedSoftwarePackageCommand(request protocol.SoftwareRequest) (string, []st
 		return "/bin/sh", []string{"-c", "command -v apt-get >/dev/null 2>&1 || command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1 || command -v apk >/dev/null 2>&1"}, nil
 	}
 	if runtime.GOOS == "windows" {
-		ids := map[string]string{
-			"java": "EclipseAdoptium.Temurin.21.JDK", "python": "Python.Python.3.12", "nodejs": "OpenJS.NodeJS.LTS", "nginx": "nginx.nginx", "mysql": "Oracle.MySQL", "postgresql": "PostgreSQL.PostgreSQL", "redis": "Redis.Redis", "docker": "Docker.DockerDesktop",
-		}
+		ids := map[string]string{"java": "EclipseAdoptium.Temurin.21.JDK", "python": "Python.Python.3.12", "nodejs": "OpenJS.NodeJS.LTS", "nginx": "nginx.nginx", "mysql": "Oracle.MySQL", "postgresql": "PostgreSQL.PostgreSQL", "redis": "Redis.Redis", "docker": "Docker.DockerDesktop"}
 		id := ids[strings.TrimSpace(request.Software)]
 		if id == "" {
 			return "", nil, errSoftwareInvalid
