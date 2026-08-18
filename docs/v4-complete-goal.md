@@ -303,6 +303,20 @@ audit.
   repository's explicit no-delete instruction requires leaving test artifacts
   intact. Browser upload target/resume parity remains pending.
 
+## Latest Acceptance Evidence (2026-08-18, AI, Alerts, Audit)
+
+- **Real HTTP execution:** The current HTTPS runtime authenticated an isolated
+  administrator. AI conversation create/get, usage summary, and provider
+  listing worked; the provider list was empty because no `PANEL_AI_*` runtime
+  configuration exists. Chat failed closed with an SSE error event and did
+  not make an unauthenticated outbound request.
+- **Real HTTP execution:** A live CPU threshold rule for the Linux Agent was
+  created and listed. Current monitoring and alert listing returned valid
+  responses, and `alert.rule.create` appeared in `/api/v4/audit` without
+  password or token markers.
+- **Environment blocked:** The in-app browser rejected `https://127.0.0.1:8444`
+  with `ERR_CERT_AUTHORITY_INVALID`; no browser certificate bypass was added.
+
 ## Latest Acceptance Evidence (2026-08-18, alert runtime recovery)
 
 - **Code fix:** The Alert engine now derives `agent_offline` health from the
