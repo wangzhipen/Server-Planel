@@ -12,9 +12,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/panelctl ./cmd/pan
 
 FROM debian:bookworm-slim
 
-ENV PANEL_V4_ENV=production \
-    PANEL_V4_ALLOW_HTTP=1 \
-    PANEL_V4_BIND=0.0.0.0:3000 \
+ENV PANEL_V4_BIND=0.0.0.0:3000 \
     PANEL_V4_STATIC_DIR=/opt/server-panel/web/static \
     PANEL_V4_LEGACY_UI_DIR=/opt/server-panel \
     PANEL_V4_DB_PATH=/var/lib/server-panel/data/v4-panel.db

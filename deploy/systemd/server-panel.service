@@ -9,8 +9,6 @@ User=server-panel
 Group=server-panel
 WorkingDirectory=/opt/server-panel/current
 ExecStart=/opt/server-panel/current/server-panel-v4
-Environment=PANEL_V4_ENV=production
-Environment=PANEL_V4_ALLOW_HTTP=1
 Environment=PANEL_V4_BIND=127.0.0.1:3000
 Environment=PANEL_V4_STATIC_DIR=/opt/server-panel/current/web/static
 Environment=PANEL_V4_LEGACY_UI_DIR=/opt/server-panel/current

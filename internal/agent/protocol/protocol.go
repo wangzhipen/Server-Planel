@@ -1,4 +1,4 @@
-// Package protocol defines the versioned HTTPS contract between the Go Agent and Panel.
+// Package protocol defines the versioned HTTP/WS contract between the Go Agent and Panel.
 package protocol
 
 import "encoding/json"

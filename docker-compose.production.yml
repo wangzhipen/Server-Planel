@@ -6,8 +6,6 @@ services:
     env_file:
       - .env.production
     environment:
-      PANEL_V4_ENV: production
-      PANEL_V4_ALLOW_HTTP: "1"
       PANEL_V4_BIND: 0.0.0.0:3000
       PANEL_V4_STATIC_DIR: /opt/server-panel/web/static
       PANEL_V4_LEGACY_UI_DIR: /opt/server-panel
@@ -38,10 +36,8 @@ services:
         condition: service_healthy
     ports:
       - "80:80"
-      - "443:443"
     volumes:
       - ./deploy/nginx/server-panel.conf:/etc/nginx/conf.d/default.conf:ro
-      - ./deploy/certs:/etc/nginx/tls:ro
 
 volumes:
   panel-uploads:

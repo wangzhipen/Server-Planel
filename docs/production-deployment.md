@@ -3,21 +3,20 @@
 ## 前置要求
 
 - 生产运行时是 `cmd/panel` 编译出的 Go V4 二进制；容器构建阶段使用 Go，运行阶段不需要 Node.js。
-- 使用受信任的 HTTPS 证书。
+- 面板以 HTTP/WS 提供服务，不需要 TLS 证书。
 - 通过可信渠道取得每台 SSH 主机的 SHA-256 指纹。
 - 将上传、审计日志和认证文件放在发布目录之外并纳入备份。
 
-复制 `.env.production.example` 为部署机上的 `.env.production`，替换全部占位值。凭据加密密钥必须是随机的 32 字节密钥；不要把真实环境文件、证书、密码或长期云密钥提交到仓库。
+复制 `.env.production.example` 为部署机上的 `.env.production`，替换全部占位值。凭据加密密钥必须是随机的 32 字节密钥；不要把真实环境文件、密码或长期云密钥提交到仓库。
 
 ## Docker Compose
 
-1. 把证书放入 `deploy/certs/fullchain.pem` 和 `deploy/certs/privkey.pem`。
-2. 准备 `.env.production`，填写凭据加密密钥、SSH Host 指纹和按需启用的 AI 配置。
-3. 执行 `docker compose -f docker-compose.production.yml config` 检查配置。
-4. 执行 `docker compose -f docker-compose.production.yml up -d --build`。
-5. 访问 `/health`，应返回 HTTP 200 和版本 `v4`。
+1. 准备 `.env.production`，填写凭据加密密钥、SSH Host 指纹和按需启用的 AI 配置。
+2. 执行 `docker compose -f docker-compose.production.yml config` 检查配置。
+3. 执行 `docker compose -f docker-compose.production.yml up -d --build`。
+4. 访问 `/health`，应返回 HTTP 200 和版本 `v4`。
 
-容器以非 root 用户运行，根文件系统只读；V4 SQLite 数据存放在持久卷中。Nginx 负责 TLS、登录限流、传输代理和 WebSocket 升级。旧 Node 后端不参与容器启动。
+容器以非 root 用户运行，根文件系统只读；V4 SQLite 数据存放在持久卷中。Nginx 负责登录限流、传输代理和 WebSocket 升级。旧 Node 后端不参与容器启动。
 
 ## systemd + Nginx
 
@@ -31,10 +30,9 @@ systemd 模板启用了只读系统目录、私有临时目录、禁止提权、
 
 ## 验收清单
 
-- `/health` 返回 HTTP 200，版本为 `v4`；生产流量必须经 Nginx HTTPS 到 Go V4 上游。
-- `PANEL_V4_ALLOW_HTTP=1` 只表示 TLS 已在 Nginx 终止，不得把 3000 端口直接暴露到公网。
+- `/health` 返回 HTTP 200，版本为 `v4`；生产流量经 HTTP Nginx 到 Go V4 上游。
 - 首次部署使用本地 `panelctl admin create --db /var/lib/server-panel/data/v4-panel.db --username <name>` 创建管理员，密码通过标准输入提供。
-- 确认不存在 HTTP 注册入口，未授权账号和 Host 均被拒绝。
+- 确认 Agent 注册仅接受一次性 token，未授权账号和 Host 均被拒绝。
 - 使用错误密码后确认登录失败，正确登录后可打开 Go V4 面板。
 - 测试一台已登记指纹的 SSH 主机；未登记指纹的主机必须被拒绝。
 - 通过 Agent 文件通道验证列出、上传、下载、校验和传输恢复；Direct 文件通道必须配置 Host 级允许根目录。

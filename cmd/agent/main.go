@@ -1,4 +1,4 @@
-// server-panel-agent registers a Linux host and reports monitoring data through outbound HTTPS.
+// server-panel-agent registers a host and reports monitoring data through outbound HTTP.
 package main
 
 import (
@@ -55,12 +55,10 @@ func usage() {
 }
 func register(args []string) {
 	flags := flag.NewFlagSet("register", flag.ExitOnError)
-	panel := flags.String("panel-url", "", "HTTPS Panel URL")
+	panel := flags.String("panel-url", "", "HTTP Panel URL")
 	host := flags.String("host-id", "", "Panel Host ID")
 	agentID := flags.String("agent-id", "", "Panel-issued Agent ID")
 	configPath := flags.String("config", defaultConfigPath(), "config path")
-	ca := flags.String("ca-file", "", "Panel CA bundle")
-	pin := flags.String("spki-pin", "", "base64 SHA-256 SPKI pin")
 	tokenStdin := flags.Bool("token-stdin", false, "read one-time token from stdin")
 	flags.Parse(args)
 	if *panel == "" {
@@ -77,7 +75,7 @@ func register(args []string) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	config := agentclient.Config{PanelURL: *panel, HostID: *host, AgentID: *agentID, AgentVersion: version, CAFile: *ca, SPKIPin: *pin}
+	config := agentclient.Config{PanelURL: *panel, HostID: *host, AgentID: *agentID, AgentVersion: version}
 	registered, err := agentclient.Register(context.Background(), config, string(tokenBytes), identity)
 	if err != nil {
 		log.Fatal("registration failed: ", err)

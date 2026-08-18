@@ -1,13 +1,10 @@
-// Package agentclient implements the outbound-only HTTPS client used by the Linux Agent.
+// Package agentclient implements the outbound-only HTTP client used by the Agent.
 package agentclient
 
 import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -15,7 +12,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
@@ -23,15 +19,12 @@ import (
 )
 
 type Config struct {
-	PanelURL          string   `json:"panelUrl"`
-	AgentID           string   `json:"agentId"`
-	HostID            string   `json:"hostId"`
-	Credential        string   `json:"credential"`
-	AgentVersion      string   `json:"agentVersion"`
-	CAFile            string   `json:"caFile,omitempty"`
-	SPKIPin           string   `json:"spkiPin,omitempty"`
-	AllowInsecureHTTP bool     `json:"allowInsecureHTTP,omitempty"`
-	AllowedRoots      []string `json:"allowedRoots,omitempty"`
+	PanelURL     string   `json:"panelUrl"`
+	AgentID      string   `json:"agentId"`
+	HostID       string   `json:"hostId"`
+	Credential   string   `json:"credential"`
+	AgentVersion string   `json:"agentVersion"`
+	AllowedRoots []string `json:"allowedRoots,omitempty"`
 }
 
 func (c Config) ValidateRegistered() error {
@@ -39,55 +32,14 @@ func (c Config) ValidateRegistered() error {
 		return errors.New("agent configuration is incomplete")
 	}
 	u, err := url.Parse(c.PanelURL)
-	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
-		return errors.New("panel URL must be HTTP or HTTPS")
-	}
-	if u.Scheme == "http" && !c.AllowInsecureHTTP {
-		return errors.New("HTTP panel URL requires allowInsecureHTTP")
+	if err != nil || u.Host == "" || u.Scheme != "http" {
+		return errors.New("panel URL must use HTTP")
 	}
 	return nil
 }
 
 func NewHTTPClient(c Config) (*http.Client, error) {
-	tlsConfig, err := TLSConfig(c)
-	if err != nil {
-		return nil, err
-	}
-	return &http.Client{Transport: &http.Transport{TLSClientConfig: tlsConfig}, Timeout: 20 * time.Second}, nil
-}
-
-// TLSConfig is shared by Agent HTTPS reporting and outbound WSS tunnels so
-// certificate validation and optional SPKI pinning cannot drift.
-func TLSConfig(c Config) (*tls.Config, error) {
-	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
-	if c.CAFile != "" {
-		pem, err := os.ReadFile(c.CAFile)
-		if err != nil {
-			return nil, fmt.Errorf("read CA file: %w", err)
-		}
-		pool, _ := x509.SystemCertPool()
-		if pool == nil {
-			pool = x509.NewCertPool()
-		}
-		if !pool.AppendCertsFromPEM(pem) {
-			return nil, errors.New("CA file contains no certificates")
-		}
-		tlsConfig.RootCAs = pool
-	}
-	if c.SPKIPin != "" {
-		want := strings.TrimPrefix(c.SPKIPin, "sha256:")
-		tlsConfig.VerifyConnection = func(state tls.ConnectionState) error {
-			if len(state.PeerCertificates) == 0 {
-				return errors.New("panel supplied no certificate")
-			}
-			sum := sha256.Sum256(state.PeerCertificates[0].RawSubjectPublicKeyInfo)
-			if base64.StdEncoding.EncodeToString(sum[:]) != want {
-				return errors.New("panel TLS SPKI pin mismatch")
-			}
-			return nil
-		}
-	}
-	return tlsConfig, nil
+	return &http.Client{Timeout: 20 * time.Second}, nil
 }
 
 func Register(ctx context.Context, c Config, token string, identity protocol.Identity) (Config, error) {

@@ -13,7 +13,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// RunTunnel establishes the Agent-owned WSS connection and reconnects with a
+// RunTunnel establishes the Agent-owned WS connection and reconnects with a
 // bounded exponential delay. The callback receives only purpose-bound frames
 // opened by the Panel after user/host authorization.
 type TunnelHandler func(context.Context, protocol.TunnelFrame, func(protocol.TunnelFrame) error)
@@ -134,17 +134,13 @@ func RunTunnel(ctx context.Context, config Config, handle TunnelHandler) error {
 }
 
 func runTunnelOnce(ctx context.Context, config Config, handle TunnelHandler, onConnected func()) error {
-	tlsConfig, err := TLSConfig(config)
-	if err != nil {
-		return err
-	}
 	endpoint, err := tunnelURL(config)
 	if err != nil {
 		return err
 	}
 	header := make(map[string][]string)
 	header["Authorization"] = []string{"Agent " + config.Credential}
-	dialer := websocket.Dialer{TLSClientConfig: tlsConfig, HandshakeTimeout: 15 * time.Second}
+	dialer := websocket.Dialer{HandshakeTimeout: 15 * time.Second}
 	ws, response, err := dialer.DialContext(ctx, endpoint, header)
 	if response != nil && response.Body != nil {
 		_ = response.Body.Close()
@@ -212,17 +208,10 @@ func runTunnelOnce(ctx context.Context, config Config, handle TunnelHandler, onC
 
 func tunnelURL(config Config) (string, error) {
 	u, err := url.Parse(config.PanelURL)
-	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
-		return "", errors.New("panel URL must be HTTP or HTTPS")
+	if err != nil || u.Host == "" || u.Scheme != "http" {
+		return "", errors.New("panel URL must use HTTP")
 	}
-	if u.Scheme == "http" {
-		if !config.AllowInsecureHTTP {
-			return "", errors.New("HTTP panel URL requires allowInsecureHTTP")
-		}
-		u.Scheme = "ws"
-	} else {
-		u.Scheme = "wss"
-	}
+	u.Scheme = "ws"
 	u.Path = strings.TrimRight(u.Path, "/") + "/agent/v4/tunnel"
 	query := u.Query()
 	query.Set("agentId", config.AgentID)

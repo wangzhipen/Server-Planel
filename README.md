@@ -5,8 +5,6 @@ V4 is an isolated Go rewrite of the V3 server management panel. It is not deploy
 ## Phase 1 Foundation
 
 ```powershell
-$env:PANEL_V4_ENV = 'development'
-$env:PANEL_V4_INSECURE_COOKIES = '1' # development only; production always requires Secure cookies
 $env:PANEL_V4_DB_PATH = "$PWD\data\v4-panel.db"
 $env:PANEL_V4_STATIC_DIR = "$PWD\web\static"
 $env:PANEL_V3_DB_PATH = 'D:\path\to\v3\panel.db' # optional one-time import
@@ -30,4 +28,4 @@ When neither variable is configured, Direct WebShell and Direct Monitoring remai
 
 ## Scope
 
-The Go server owns authentication, session state, host selection, Host authorization, Direct SSH and current Linux monitoring. WebShell uses WSS to server-owned SSH PTY sessions. Agent, transfers, monitoring history and AI remain deferred until their respective phases. See [feature parity](docs/v4-feature-parity.md) and [UI parity](docs/v4-ui-parity.md) before considering any cutover.
+The Go server owns authentication, session state, host selection, Host authorization, Direct SSH and current Linux monitoring. WebShell uses WS to server-owned SSH PTY sessions. The V4 Panel and Agent transport intentionally use HTTP/WS and do not load TLS certificates. Agent, transfers, monitoring history and AI remain deferred until their respective phases. See [feature parity](docs/v4-feature-parity.md) and [UI parity](docs/v4-ui-parity.md) before considering any cutover.

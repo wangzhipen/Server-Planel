@@ -61,7 +61,7 @@ func TestTunnelDispatchPreservesOpenBeforeFileRequest(t *testing.T) {
 			cancel()
 		}
 	}
-	config := Config{PanelURL: server.URL, AgentID: "agent-1", HostID: "host-1", Credential: "credential", AgentVersion: "test", AllowInsecureHTTP: true}
+	config := Config{PanelURL: server.URL, AgentID: "agent-1", HostID: "host-1", Credential: "credential", AgentVersion: "test"}
 	_ = runTunnelOnce(ctx, config, handler, nil)
 	mu.Lock()
 	defer mu.Unlock()

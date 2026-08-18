@@ -5,12 +5,10 @@ the Agent Service owns enrollment, monitoring, file operations, transfers and
 remote-desktop capability repair.
 #>
 param(
-    [Parameter(Mandatory = $true)][ValidatePattern('^https://')][string]$PanelUrl,
+    [Parameter(Mandatory = $true)][ValidatePattern('^http://')][string]$PanelUrl,
     [Parameter(Mandatory = $true)][ValidatePattern('^https://')][string]$AgentUri,
     [Parameter(Mandatory = $true)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$AgentSha256,
     [Parameter(Mandatory = $true)][string]$RegistrationToken,
-    [string]$CaFile = '',
-    [string]$SpkiPin = '',
     [switch]$SkipVncInstall
 )
 $ErrorActionPreference = 'Stop'
@@ -20,8 +18,6 @@ function Test-Administrator {
 }
 if (-not (Test-Administrator)) {
     $forward = @('-NoProfile','-ExecutionPolicy','Bypass','-File', $PSCommandPath, '-PanelUrl', $PanelUrl, '-AgentUri', $AgentUri, '-AgentSha256', $AgentSha256, '-RegistrationToken', $RegistrationToken)
-    if ($CaFile) { $forward += @('-CaFile', $CaFile) }
-    if ($SpkiPin) { $forward += @('-SpkiPin', $SpkiPin) }
     if ($SkipVncInstall) { $forward += '-SkipVncInstall' }
     Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $forward -Wait
     exit $LASTEXITCODE
@@ -75,11 +71,7 @@ if ($isHome -and -not $vncListening -and -not $SkipVncInstall) {
 }
 
 if (-not (Test-Path -LiteralPath $config)) {
-    $installedCa = ''
-    if ($CaFile) { if (-not (Test-Path -LiteralPath $CaFile -PathType Leaf)) { throw 'CA file does not exist.' }; $installedCa = Join-Path $dataDir 'ca-cert.pem'; Copy-Item -LiteralPath $CaFile -Destination $installedCa }
     $register = @('register','--panel-url',$PanelUrl,'--config',$config,'--token-stdin')
-    if ($installedCa) { $register += @('--ca-file',$installedCa) }
-    if ($SpkiPin) { $register += @('--spki-pin',$SpkiPin) }
     $RegistrationToken | & $binary @register
     if ($LASTEXITCODE -ne 0) { throw 'Agent enrollment failed.' }
     $RegistrationToken = $null

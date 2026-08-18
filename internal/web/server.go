@@ -987,10 +987,7 @@ func (s *Server) agentEnrollmentToken(writer http.ResponseWriter, request *http.
 }
 
 func (s *Server) windowsInstallCommand(request *http.Request, token string) string {
-	panelURL := "https://" + request.Host
-	if forwarded := strings.TrimSpace(request.Header.Get("X-Forwarded-Proto")); forwarded != "" {
-		panelURL = forwarded + "://" + request.Host
-	}
+	panelURL := "http://" + request.Host
 	agentURI, agentSHA := strings.TrimSpace(os.Getenv("PANEL_V4_WINDOWS_AGENT_URI")), strings.TrimSpace(os.Getenv("PANEL_V4_WINDOWS_AGENT_SHA256"))
 	if agentURI == "" || agentSHA == "" {
 		return ""

@@ -10,6 +10,15 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 
 ## Status
 
+### Transport Change (2026-08-18)
+
+The active Go V4 Panel and Agent transport now intentionally use HTTP/WS only.
+The Panel does not load a TLS certificate or private key; Agent registration,
+heartbeat, metrics, and tunnels reject HTTPS/WSS Panel URLs. Nginx exposes only
+port 80 and does not terminate TLS. Earlier self-signed-certificate browser
+blocks below are historical evidence, not a current runtime requirement. A
+fresh browser smoke against the deployed HTTP endpoint remains to be executed.
+
 | Area | Status | Automated evidence | Real-machine evidence | Remaining |
 | --- | --- | --- | --- | --- |
 | Auth, session, admin/member HostAccess | completed | `internal/auth`, `internal/hosts`, Web tests | Phase 3 admin/member checks | Add parity coverage for every new route |

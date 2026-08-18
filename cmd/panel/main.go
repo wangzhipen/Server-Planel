@@ -120,31 +120,11 @@ func main() {
 	dashboardService := &dashboard.Service{Hosts: hostResolver, Agents: agents, Monitor: monitorService, Transfers: transferService, Desktop: remoteDesktop}
 	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter(), Audit: auditService}
 	directFileHandler := &directfile.Handler{Auth: authService, Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Roots: parseDirectFileRoots(os.Getenv("PANEL_V4_DIRECT_ALLOWED_ROOTS")), Audit: auditService}
-	certificate, privateKey, err := tlsFiles()
-	if err != nil {
-		log.Fatalf("configure V4 TLS: %v", err)
-	}
-	services := web.Services{Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, StaticDir: staticDir, LegacyRoot: legacyRoot, SecureCookies: certificate != "", Monitor: monitorService, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService}
+	services := web.Services{Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, StaticDir: staticDir, LegacyRoot: legacyRoot, SecureCookies: false, Monitor: monitorService, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	server := &http.Server{Addr: address, Handler: web.NewServer(services), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
-	if certificate != "" {
-		log.Printf("V4 panel HTTPS listening on %s", address)
-		log.Fatal(server.ListenAndServeTLS(certificate, privateKey))
-	}
-	log.Printf("Development HTTP transport enabled; TLS disabled for listener %s", address)
+	log.Printf("V4 panel HTTP listening on %s", address)
 	log.Fatal(server.ListenAndServe())
-}
-
-func tlsFiles() (string, string, error) {
-	certificate := strings.TrimSpace(os.Getenv("PANEL_V4_TLS_CERT_FILE"))
-	privateKey := strings.TrimSpace(os.Getenv("PANEL_V4_TLS_KEY_FILE"))
-	if (certificate == "") != (privateKey == "") {
-		return "", "", fmt.Errorf("PANEL_V4_TLS_CERT_FILE and PANEL_V4_TLS_KEY_FILE must be configured together")
-	}
-	if certificate == "" && (os.Getenv("PANEL_V4_ENV") != "development" || os.Getenv("PANEL_V4_ALLOW_HTTP") != "1") {
-		return "", "", fmt.Errorf("TLS is required unless PANEL_V4_ENV=development and PANEL_V4_ALLOW_HTTP=1")
-	}
-	return certificate, privateKey, nil
 }
 
 func parseHostKeyFingerprints(raw string) map[string]string {
