@@ -14,15 +14,15 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | --- | --- | --- | --- | --- |
 | Auth, session, admin/member HostAccess | completed | `internal/auth`, `internal/hosts`, Web tests | Phase 3 admin/member checks | Add parity coverage for every new route |
 | Production UI shell and Hash-compatible navigation | completed | `internal/web/shell_test.go` | Browser smoke at local HTTP instance | Keep source-control parity coverage |
-| Server Connect / Direct / Agent | completed (Go/UI wiring) | Host/Agent/Web connect tests | Windows/Linux Agent records available | Repeat live Direct SSH smoke with configured host-key policy |
+| Server Connect / Direct / Agent | completed (Go/UI wiring) | Host/Agent/Web connect tests | Windows/Linux Agent records and strict Direct SSH smoke available | Repeat live recovery smoke |
 | Dashboard aggregate | completed | `internal/dashboard`, Web API/page tests | not executed on live Windows/Linux estate | Browser refresh/streaming polish and real acceptance |
 | Monitoring current/history | completed | monitoring and Web tests | Linux/Windows Agent acceptance previously run | Wire all source chart/range controls |
 | Terminal / PowerShell | completed | terminal/agent tunnel tests | Linux shell and Windows PowerShell previously run | Source terminal controls parity |
-| Files | in progress | fileaccess/agent tests, Direct SFTP boundary tests, and Web tests | Linux/Windows Agent acceptance previously run | Direct Linux SFTP real acceptance |
-| Upload / Transfer | in progress | transfer service, Agent protocol, Direct SFTP boundary, and Web runtime tests | Cross-host 50 MiB+ previously run | Direct Linux SFTP live acceptance, resumable browser upload, and target-mode parity |
+| Files | in progress | fileaccess/agent tests, Direct SFTP boundary tests, and Web tests | Linux/Windows Agent and Direct Linux SFTP acceptance | Browser target-mode parity and delete action acceptance (not run under no-delete safety rule) |
+| Upload / Transfer | in progress | transfer service, Agent protocol, Direct SFTP boundary, and Web runtime tests | Cross-host 50 MiB+ and Direct Linux SFTP live acceptance | Resumable browser upload and target-mode parity |
 | Remote Desktop | VNC completed; RDP fail-closed | remote service/Web/WebSocket tests | Windows Home VNC previously run | Provide a dedicated RDP browser renderer before enabling RDP desktop |
 | Software | completed | `internal/software`, `/api/v4/software/*`, Web/Agent tests, fixed privileged-helper tests | Linux Agent task installed `python/system` through Panel → Agent Tunnel → sudo helper; Windows winget remains pending | Windows winget acceptance on a supported target |
-| Host Operations | in progress | `internal/operations`, Agent fixed-command/helper tests, Web auth tests | Linux/Windows Agent service, process, and port operations exercised through Go API | Direct-host real operation acceptance and final audit review |
+| Host Operations | in progress | `internal/operations`, Agent fixed-command/helper tests, Web auth tests | Linux/Windows Agent and Direct Linux service/process/port overview through Go API | Direct mutation edge cases and final audit review |
 | Alerts | completed in Go; live notifications pending | `internal/alerts`, `/api/v4/alerts/*`, Web/API tests | not executed on live estate this milestone | Add live threshold/offline and notification delivery acceptance |
 | Audit | in progress | `internal/audit`, `/api/v4/audit`, production Web/API isolation tests, terminal/Agent/transfer audit boundary tests | not executed on live Windows/Linux estate | Real-browser and live-host audit acceptance |
 | AI | in progress (Go core) | `internal/ai`, `/api/v4/ai/*`, Web/API tests | provider/browser/LLM not executed in this milestone | alerts/logs/command context and live provider acceptance |
@@ -42,13 +42,13 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Connect | Test/save/unlock credentials | `/api/v4/credentials`, Host CRUD, monitor/Agent status | yes | yes | yes | yes | pending live smoke | complete (code) |
 | Connect | Enrollment token/install command | Agent enrollment API | no | yes | yes | yes | yes | complete |
 | Connect | Agent identity/heartbeat/capability | Agent repository and `/api/v4/hosts/:id/agent` | no | yes | yes | yes | pending live smoke | complete (code) |
-| Upload | target mode, directory, picker, clear | TransferService/FileService | Direct SFTP with server roots | Agent file tunnel | Agent file tunnel | partial | pending Direct live smoke | in progress |
+| Upload | target mode, directory, picker, clear | TransferService/FileService | Direct SFTP with server roots | Agent file tunnel | Agent file tunnel | partial | Direct SFTP live session; browser target mode pending | in progress |
 | Upload | progress/cancel/resume/checksum | TransferService | yes | yes | yes | yes | yes | complete |
 | Terminal | connect/stop/clear/copy/resize/fullscreen | TerminalService, `/ws/v4/terminal`, Agent tunnel | yes | yes | yes | yes | yes | complete |
 | Monitoring | current/ranges/refresh | MonitoringService | yes | yes | yes | yes | yes | in progress |
-| Files | list/stat/mkdir/rename/move/delete/upload/download | FileService/Agent tunnel and Direct SFTP WebSocket | configured roots | yes | yes | yes | pending Direct live smoke | in progress |
+| Files | list/stat/mkdir/rename/move/delete/upload/download | FileService/Agent tunnel and Direct SFTP WebSocket | configured roots | yes | yes | yes | Direct SFTP list/stat/mkdir/upload/download/rename; delete not run by safety policy | in progress |
 | Software | catalog/install/uninstall/deploy/task/log/cancel | `SoftwareService`, `/api/v4/software/catalog`, `/api/v4/software/bundles`, `/api/v4/software/tasks` | controlled SSH package manager | purpose-bound Agent software tunnel with fixed root helper | purpose-bound Agent software tunnel | yes | Linux real install; Windows winget pending | complete |
-| Operations | overview/services/processes/ports/actions | `OperationService`, `/api/v4/hosts/{id}/{area}` | controlled SSH | purpose-bound Agent tunnel with root-only helper | purpose-bound Agent tunnel | yes | Linux/Windows Agent exercised; Direct pending | in progress |
+| Operations | overview/services/processes/ports/actions | `OperationService`, `/api/v4/hosts/{id}/{area}` | controlled SSH | purpose-bound Agent tunnel with root-only helper | purpose-bound Agent tunnel | yes | Linux/Windows Agent and Direct Linux overview exercised | in progress |
 | Alerts | rules/threshold/pending/firing/resolved/history | `AlertService`, SQLite alert repository, `/api/v4/alerts/*` | server-side monitor evaluation | server-side Agent availability evaluation | server-side Agent availability evaluation | yes | not executed | complete (code) |
 | Audit | filters/export/pagination and activity events | `AuditService`, `/api/v4/audit`, terminal/Agent tunnel and transfer boundaries, `audit-runtime.js` | all | all | all | yes | partial | in progress |
 | AI | launcher/context/conversation/stream/usage | `AIService`, SQLite conversations/usage, `/api/v4/ai/*` | n/a | n/a | n/a | yes | not executed | in progress (core) |
@@ -285,6 +285,23 @@ audit.
   restarted without re-enrollment. Windows service status/logs returned through
   the Agent tunnel, and confirmed `w32time` reload completed through the fixed
   restart mapping. The original Agent/Host IDs and VNC capability recovered.
+
+## Latest Acceptance Evidence (2026-08-18, Direct Linux)
+
+- **Real execution:** An isolated current-source Panel on `127.0.0.1:8445`
+  used a server-configured strict SHA-256 fingerprint for `192.168.64.125:22`.
+  Direct SSH integration passed the valid handshake and rejected an invalid
+  fingerprint, invalid password, handshake timeout, and cancelled context.
+- **Real execution:** Direct HTTP monitoring returned `source=direct_ssh`;
+  Direct Host Operations returned `Source=direct` from the live Linux host.
+  A Direct WebSocket opened a Go SSH PTY and returned an identity marker plus
+  Chinese text.
+- **Real execution:** Direct SFTP completed root discovery, `mkdir`, upload
+  begin/chunk/finalize with SHA-256, `stat`, `rename`, and streamed download
+  framing. Logout returned the normal `302` response.
+- **Safety boundary:** The remote delete action was not invoked because the
+  repository's explicit no-delete instruction requires leaving test artifacts
+  intact. Browser upload target/resume parity remains pending.
 
 ## Latest Acceptance Evidence (2026-08-18, alert runtime recovery)
 
