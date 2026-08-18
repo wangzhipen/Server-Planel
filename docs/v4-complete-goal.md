@@ -29,7 +29,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 | Agent management | completed (Go/UI wiring) | enrollment/heartbeat/tunnel/status tests | Linux/Windows Agent previously online | Repeat live recovery smoke |
 | Settings | completed (panel scope) | `internal/settings`, `/api/v4/settings/panel`, Web/API tests | not executed through Go UI | Credentials, AI, and security tabs remain separate migrations |
 | Restart/recovery | in progress | Agent/session tests | Panel/Agent restart previously run | Re-run after final Go modules |
-| Legacy runtime removal | in progress | static boundary and legacy-route redirect tests | Go-only panel startup smoke | Remove formal dependency on Node business server |
+| Legacy runtime removal | completed (deployment templates) | static boundary and legacy-route redirect tests | Go-only panel startup smoke | Docker image build remains environment-blocked here |
 
 ## Source UI Action Matrix
 
@@ -335,3 +335,15 @@ audit.
 - **Automated execution:** The Transfer repository regression holds a SQLite
   write lock while persisting acknowledged progress and verifies the update
   waits for the lock and completes without `SQLITE_BUSY`.
+
+## Latest Acceptance Evidence (2026-08-18, production runtime cutover)
+
+- **Code and static execution:** Docker, Compose, systemd, Nginx, environment,
+  and deployment documentation now start the Go V4 panel and use `/health`.
+  The production templates have no Node command, legacy readiness endpoint, or
+  V3 runtime configuration dependency. Docker's build inputs exclude legacy
+  Node source and local build artifacts.
+- **Environment blocked:** Docker and Docker Compose are not installed on the
+  Windows acceptance machine, so a container build and `docker compose config`
+  were not executed. No live Panel, Agent, or Windows service was restarted by
+  this static deployment correction.

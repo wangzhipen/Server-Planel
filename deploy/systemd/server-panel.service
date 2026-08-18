@@ -1,5 +1,5 @@
 [Unit]
-Description=Server Panel 3.0
+Description=Server Panel V4 Go control plane
 After=network-online.target
 Wants=network-online.target
 
@@ -7,15 +7,14 @@ Wants=network-online.target
 Type=simple
 User=server-panel
 Group=server-panel
-WorkingDirectory=/opt/server-panel/current/server
-ExecStart=/usr/bin/node /opt/server-panel/current/server/server.js
-Environment=NODE_ENV=production
-Environment=BIND_HOST=127.0.0.1
-Environment=PORT=3000
-Environment=TLS_TERMINATED_BY_PROXY=true
-Environment=TRUST_PROXY=loopback
-Environment=PANEL_UPLOAD_DIR=/var/lib/server-panel/uploads
-Environment=PANEL_LOG_DIR=/var/log/server-panel
+WorkingDirectory=/opt/server-panel/current
+ExecStart=/opt/server-panel/current/server-panel-v4
+Environment=PANEL_V4_ENV=production
+Environment=PANEL_V4_ALLOW_HTTP=1
+Environment=PANEL_V4_BIND=127.0.0.1:3000
+Environment=PANEL_V4_STATIC_DIR=/opt/server-panel/current/web/static
+Environment=PANEL_V4_LEGACY_UI_DIR=/opt/server-panel/current
+Environment=PANEL_V4_DB_PATH=/var/lib/server-panel/data/v4-panel.db
 EnvironmentFile=/etc/server-panel.env
 Restart=on-failure
 RestartSec=3

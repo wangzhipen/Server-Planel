@@ -2,8 +2,16 @@
 .gitignore
 .ui-review-diff.txt
 server/node_modules
+server
 server/logs
+build
+package
 uploads
 deploy/certs
 .env.production
 *.log
+*.exe
+*.bin
+*.tar
+*.tar.gz
+*.tgz

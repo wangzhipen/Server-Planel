@@ -6,15 +6,12 @@ services:
     env_file:
       - .env.production
     environment:
-      NODE_ENV: production
-      PORT: 3000
-      BIND_HOST: 0.0.0.0
-      TLS_TERMINATED_BY_PROXY: "true"
-      TRUST_PROXY: "1"
-      PANEL_UPLOAD_DIR: /var/lib/server-panel/uploads
-      PANEL_LOG_DIR: /var/log/server-panel
-      PANEL_DATA_DIR: /var/lib/server-panel/data
-      PANEL_DB_PATH: /var/lib/server-panel/data/panel.db
+      PANEL_V4_ENV: production
+      PANEL_V4_ALLOW_HTTP: "1"
+      PANEL_V4_BIND: 0.0.0.0:3000
+      PANEL_V4_STATIC_DIR: /opt/server-panel/web/static
+      PANEL_V4_LEGACY_UI_DIR: /opt/server-panel
+      PANEL_V4_DB_PATH: /var/lib/server-panel/data/v4-panel.db
       PANEL_CREDENTIAL_ENCRYPTION_KEY: ${PANEL_CREDENTIAL_ENCRYPTION_KEY}
     expose:
       - "3000"
@@ -27,7 +24,7 @@ services:
       - panel-auth:/etc/server-panel
       - panel-data:/var/lib/server-panel/data
     healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get({host:'127.0.0.1',port:3000,path:'/api/ready',headers:{'x-forwarded-proto':'https'}},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      test: ["CMD", "wget", "--quiet", "--output-document=-", "http://127.0.0.1:3000/health"]
       interval: 30s
       timeout: 5s
       retries: 3
