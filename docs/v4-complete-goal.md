@@ -146,7 +146,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 
 ## Latest Product-Code Commit
 
-`b3eb0a2 fix(v4): preserve unified shell runtime bindings`
+`6667722 feat(v4): add software preflight and ordered bundles`
 
 ## Remaining
 
@@ -154,6 +154,28 @@ Host Operations, Audit, AI context expansion, Direct SFTP live acceptance,
 durable browser upload resume/target-mode parity, final real Windows/Linux
 regression, Agent-disconnect transfer recovery, and final production-readiness
 audit.
+
+## Latest Acceptance Evidence (2026-08-18, software preflight and bundles)
+
+- **Code fix:** The formal Software page now submits the currently selected
+  package/version to a Go-owned preflight endpoint. Direct targets verify a
+  strict-host-key SSH connection and a supported package manager; Agent
+  targets verify the purpose-bound Software tunnel and only run a fixed
+  package-manager or `winget --version` capability check. This does not accept
+  browser-supplied commands, URLs, or installer arguments.
+- **Code fix:** Bundle submission persists all child tasks and their creation
+  events atomically, then executes the catalog plan in order. A failed or
+  cancelled step cancels remaining queued children. Single-task and bundle
+  execution register their cancellation handle before a running transition,
+  closing the accepted-cancel race.
+- **Automated execution:** Targeted and complete `go test ./...`, `go vet
+  ./...`, `go build ./...`, `CGO_ENABLED=1 go test -race ./...`, all static
+  JavaScript syntax checks, and `git diff --check` passed.
+- **Not yet executed on real machines:** This new software UI/API behavior has
+  not been deployed to the Windows/Linux Agents in this milestone. Linux
+  package installation has earlier real evidence; Windows Service `winget`
+  remains unavailable and is still blocked pending a supported package
+  capability.
 
 ## Latest Acceptance Evidence (2026-08-17)
 
