@@ -232,3 +232,9 @@ audit.
   Linux-to-Windows task resumed from 34,603,008 bytes and completed. Both
   directions reached 52,428,800 bytes through bounded Agent relay and matched
   the source SHA-256 at the target.
+- **Real execution:** Agent Host Operations used the fixed Agent command
+  vocabulary for Linux overview and Windows port inventory, both returning
+  `source=agent`. Stopping the Linux systemd Agent for more than the 60-second
+  offline threshold changed only Linux to offline and rejected its shell WSS
+  session; Windows PowerShell Tunnel remained usable. Starting Linux again
+  restored its original Agent/Host identity and shell tunnel.
