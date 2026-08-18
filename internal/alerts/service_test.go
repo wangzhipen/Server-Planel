@@ -12,6 +12,12 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 )
 
+type collectorFunc func(context.Context, hosts.User, string) (monitoring.Sample, error)
+
+func (f collectorFunc) Collect(ctx context.Context, user hosts.User, hostID string) (monitoring.Sample, error) {
+	return f(ctx, user, hostID)
+}
+
 func TestRuleLifecyclePendingFiringResolved(t *testing.T) {
 	repository := hosts.NewMemoryRepository(hosts.Host{ID: "linux", Name: "Linux", Address: "192.0.2.10", Enabled: true})
 	access := hosts.NewAccessResolver(repository, map[string][]string{"member": {"linux"}})
@@ -58,5 +64,36 @@ func TestRuleLifecyclePendingFiringResolved(t *testing.T) {
 	}
 	if _, err := service.CreateRule(context.Background(), hosts.User{ID: "member", Role: "member"}, RuleInput{Name: "Denied", HostID: "other", Metric: "cpu_percent", Operator: ">", Threshold: 1, Severity: "warning"}); !errors.Is(err, hosts.ErrDenied) {
 		t.Fatalf("denied rule err=%v", err)
+	}
+}
+
+func TestEvaluateAllMarksUnavailableAgentAndResolvesOnRecovery(t *testing.T) {
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "agent-linux", Name: "Agent Linux", Address: "192.0.2.10", ConnectionMode: "agent", Enabled: true})
+	access := hosts.NewAccessResolver(repository, nil)
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "alerts.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	service := NewService(access, NewSQLiteRepository(migrations.Database()))
+	rule, err := service.CreateRule(context.Background(), hosts.User{ID: "admin", Role: "admin"}, RuleInput{Name: "Agent offline", HostID: "agent-linux", Metric: "agent_offline", Operator: "==", Threshold: 0, Severity: "warning", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	offline := collectorFunc(func(context.Context, hosts.User, string) (monitoring.Sample, error) {
+		return monitoring.Sample{ConnectionStatus: "waiting_registration"}, nil
+	})
+	service.evaluateAll(context.Background(), offline)
+	item, err := service.Store.GetActive(context.Background(), rule.ID, "agent-linux", "")
+	if err != nil || item.State != Firing || item.CurrentValue != 0 {
+		t.Fatalf("unavailable alert = %#v, %v", item, err)
+	}
+	online := collectorFunc(func(context.Context, hosts.User, string) (monitoring.Sample, error) {
+		return monitoring.Sample{ConnectionStatus: "online"}, nil
+	})
+	service.evaluateAll(context.Background(), online)
+	item, err = service.Store.GetInstance(context.Background(), item.ID)
+	if err != nil || item.State != Resolved || item.CurrentValue != 1 {
+		t.Fatalf("recovered alert = %#v, %v", item, err)
 	}
 }

@@ -265,7 +265,8 @@ func (s *Service) evaluateAll(ctx context.Context, collector monitoring.Collecto
 		}
 		_ = s.Evaluate(ctx, hosts.User{ID: "alert-engine", Role: "admin"}, host.ID, sample)
 		if host.ConnectionMode == "agent" {
-			_ = s.EvaluateAvailability(ctx, hosts.User{ID: "alert-engine", Role: "admin"}, host.ID, "agent_offline", true)
+			healthy := strings.EqualFold(sample.ConnectionStatus, "online")
+			_ = s.EvaluateAvailability(ctx, hosts.User{ID: "alert-engine", Role: "admin"}, host.ID, "agent_offline", healthy)
 		}
 	}
 }

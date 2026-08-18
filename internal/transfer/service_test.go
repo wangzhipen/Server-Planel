@@ -3,7 +3,11 @@ package transfer
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/migration"
 )
 
 type testAuth struct{ err error }
@@ -74,5 +78,57 @@ func TestServiceRecoversRunningTasksAsInterrupted(t *testing.T) {
 	recovered, err := s.Get(context.Background(), task.ID)
 	if err != nil || recovered.Status != Interrupted {
 		t.Fatalf("recovered=%#v err=%v", recovered, err)
+	}
+}
+
+func TestSQLiteProgressUpdateWaitsForConcurrentWriter(t *testing.T) {
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "transfers.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	service := NewWithStore(testAuth{}, NewRepository(migrations.Database()))
+	task, err := service.Create(context.Background(), Task{UserID: "u", SourceHostID: "a", DestinationHostID: "b", SourcePath: "/a", DestinationPath: "/b", Size: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.Start(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	writer, err := migrations.Database().Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	if _, err := writer.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.ExecContext(ctx, "INSERT INTO settings (key,value,updated_at) VALUES ('transfer-lock','value','2026-08-18T00:00:00Z')"); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	result := make(chan error, 1)
+	go func() {
+		close(started)
+		_, progressErr := service.Progress(task.ID, 1)
+		result <- progressErr
+	}()
+	<-started
+	select {
+	case err := <-result:
+		t.Fatalf("progress completed while the lock was held: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if _, err := writer.ExecContext(ctx, "COMMIT"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; err != nil {
+		t.Fatalf("progress update should wait for the lock: %v", err)
+	}
+	persisted, err := service.Get(context.Background(), task.ID)
+	if err != nil || persisted.Transferred != 1 || persisted.Status != Running {
+		t.Fatalf("persisted progress = %#v, %v", persisted, err)
 	}
 }

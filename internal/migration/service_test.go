@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -87,14 +88,25 @@ func TestSchemaIncludesSecretFreeAuditEvents(t *testing.T) {
 	}
 }
 
-func TestOpenSerializesSQLiteWritesAndConfiguresBusyTimeout(t *testing.T) {
+func TestOpenConfiguresConcurrentSQLiteAccessAndBusyTimeout(t *testing.T) {
 	service, err := Open(filepath.Join(t.TempDir(), "v4-panel.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer service.Close()
-	if stats := service.Database().Stats(); stats.MaxOpenConnections != 1 {
-		t.Fatalf("max open connections = %d, want 1", stats.MaxOpenConnections)
+	if stats := service.Database().Stats(); stats.MaxOpenConnections != 0 {
+		t.Fatalf("max open connections = %d, want unlimited", stats.MaxOpenConnections)
+	}
+	rows, err := service.Database().Query("SELECT 1 UNION ALL SELECT 2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	var value int
+	if err := service.Database().QueryRowContext(ctx, "SELECT 3").Scan(&value); err != nil || value != 3 {
+		t.Fatalf("independent read while a cursor is open = %d, %v", value, err)
 	}
 	var timeout int
 	if err := service.Database().QueryRow("PRAGMA busy_timeout").Scan(&timeout); err != nil {
@@ -109,5 +121,45 @@ func TestOpenSerializesSQLiteWritesAndConfiguresBusyTimeout(t *testing.T) {
 	}
 	if strings.ToLower(journal) != "wal" {
 		t.Fatalf("journal mode = %q, want wal", journal)
+	}
+}
+
+func TestOpenWaitsForAConcurrentSQLiteWriter(t *testing.T) {
+	service, err := Open(filepath.Join(t.TempDir(), "v4-panel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	writer, err := service.Database().Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	if _, err := writer.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.ExecContext(ctx, "INSERT INTO settings (key,value,updated_at) VALUES ('first','value','2026-08-18T00:00:00Z')"); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	result := make(chan error, 1)
+	go func() {
+		close(started)
+		_, writeErr := service.Database().ExecContext(ctx, "INSERT INTO settings (key,value,updated_at) VALUES ('second','value','2026-08-18T00:00:00Z')")
+		result <- writeErr
+	}()
+	<-started
+	select {
+	case err := <-result:
+		t.Fatalf("concurrent write completed while the lock was held: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if _, err := writer.ExecContext(ctx, "COMMIT"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; err != nil {
+		t.Fatalf("concurrent write should wait for the lock: %v", err)
 	}
 }

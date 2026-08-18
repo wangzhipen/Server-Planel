@@ -227,8 +227,7 @@ audit.
   new visible browser VNC pass cannot be claimed from this environment.
 - **Code fix and real execution:** A 50 MiB Windows-to-Linux Agent relay first
   exposed a real `SQLITE_BUSY` progress-write interruption during concurrent
-  Panel activity. V4 SQLite now uses WAL, a 5-second busy timeout, and one
-  shared application connection. After restart, the same interrupted
+  Panel activity. V4 SQLite now uses WAL and a 5-second busy timeout. After restart, the same interrupted
   Linux-to-Windows task resumed from 34,603,008 bytes and completed. Both
   directions reached 52,428,800 bytes through bounded Agent relay and matched
   the source SHA-256 at the target.
@@ -238,3 +237,22 @@ audit.
   offline threshold changed only Linux to offline and rejected its shell WSS
   session; Windows PowerShell Tunnel remained usable. Starting Linux again
   restored its original Agent/Host identity and shell tunnel.
+
+## Latest Acceptance Evidence (2026-08-18, alert runtime recovery)
+
+- **Code fix:** The Alert engine now derives `agent_offline` health from the
+  Agent sample connection status. A cached sample with `offline` status no
+  longer incorrectly resolves an offline alert.
+- **Code fix:** The shared SQLite handle no longer has a one-connection pool
+  limit. WAL and the bounded busy timeout remain enabled, so a held read cursor
+  cannot starve normal authenticated Panel requests.
+- **Real execution:** Restarted the isolated HTTPS Panel with its existing
+  database and configuration. Linux Agent stopped state fired the temporary
+  offline rule; starting the enabled Linux systemd service resolved it. Both
+  current-monitor endpoints then returned `source=agent` and online status.
+- **Automated execution:** `go test ./...`, `go vet ./...`, `go build ./...`,
+  `CGO_ENABLED=1 go test -race ./...`, all static JavaScript checks, and
+  `git diff --check` passed after this change.
+- **Automated execution:** The Transfer repository regression holds a SQLite
+  write lock while persisting acknowledged progress and verifies the update
+  waits for the lock and completes without `SQLITE_BUSY`.
