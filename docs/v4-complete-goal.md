@@ -135,7 +135,7 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 
 ## Latest Product-Code Commit
 
-`94f10fe fix(v4): route uploads through selected host transport`
+`b3eb0a2 fix(v4): preserve unified shell runtime bindings`
 
 ## Remaining
 
@@ -191,3 +191,36 @@ regression, cross-host recovery, and final production-readiness audit.
   checks were executed directly against the same temporary Panel.
 - **Environment blocked:** no `PANEL_AI_*` provider is configured, so the AI
   provider list is empty and real provider streaming remains unexecuted.
+
+## Latest Acceptance Evidence (2026-08-18, executable Agents)
+
+- **Real execution:** Rebuilt the current `cmd/agent` source to a Windows EXE
+  and Linux amd64 ELF. Windows `ServerPanelV4Agent` is Automatic/Running from
+  `build/agent-current.exe`; the Linux systemd service is active/enabled and
+  its installed binary SHA-256 matches the current cross-compiled artifact.
+  Both retained their existing Agent IDs, Host IDs, and credentials after
+  service restarts; neither was re-enrolled.
+- **Real execution:** The Agent identity APIs reported Windows
+  `DESKTOP-J1GIM5Q` with LAN/VMware addresses including `192.168.31.100` and
+  `192.168.64.1`, and Linux `web01-64.125` at `192.168.64.125`. Current
+  monitoring remained `source=agent`; fresh current calls persisted 1h
+  history for both Hosts.
+- **Real execution:** Authenticated browser-style WSS probes traversed
+  Panel-to-Agent tunnels. Linux shell returned hostname, service user, pwd,
+  uptime, and Chinese text; Windows PowerShell returned hostname, LocalSystem
+  identity, and time. Both Agent file sessions completed upload begin/chunk/
+  finalize, SHA-256, stat, and download with Chinese file content.
+- **Real execution:** A temporary `member-acceptance` account assigned only
+  the Windows Host could use Windows monitoring, PowerShell, and VNC
+  capability/session APIs. Linux monitor and Agent APIs returned HTTP 403,
+  Linux WSS returned 403, forged desktop-session cleanup returned 404, and a
+  Linux-to-Windows transfer create request returned 403.
+- **Real execution:** Windows Home still reports VNC-only capability and the
+  Agent tunnel reached TightVNC's loopback-only RFB endpoint (`RFB 003.008`,
+  VNC authentication challenge). Port 5900 remained bound only to
+  `127.0.0.1`; no public listener was introduced.
+- **Environment blocked:** The in-app Browser can launch but rejects the
+  isolated self-signed HTTPS endpoint with `ERR_CERT_AUTHORITY_INVALID`.
+  No certificate-security bypass or browser credential submission was used.
+  Existing browser-rendered VNC screenshot evidence remains available, but a
+  new visible browser VNC pass cannot be claimed from this environment.
