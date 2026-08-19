@@ -125,6 +125,31 @@ func TestWindowsInstallCommandUsesTrustedExternalHTTPS(t *testing.T) {
 	}
 }
 
+func TestWindowsInstallerRestoresExistingServiceWhenMigrationFails(t *testing.T) {
+	body, err := os.ReadFile(filepath.Join("..", "..", "deploy", "agent", "install-windows.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(body)
+	for _, expected := range []string{
+		"-Wait -PassThru",
+		"exit $elevated.ExitCode",
+		"$restartExistingService",
+		"$serviceCommand = '\"' + $binary + '\" run --config \"' + $config + '\"'",
+		"function Set-AgentServicePath",
+		"Set-ItemProperty -LiteralPath $serviceKey -Name ImagePath -Value $PathName",
+		"Set-ItemProperty -LiteralPath $serviceKey -Name Start -Type DWord -Value 2",
+		"update-panel-url --panel-url $PanelUrl --config $config 2>$null",
+		"try {",
+		"} finally {",
+		"Start-Service -Name ServerPanelV4Agent -ErrorAction Stop",
+	} {
+		if !strings.Contains(source, expected) {
+			t.Fatalf("Windows installer must retain migration recovery contract %q", expected)
+		}
+	}
+}
+
 func TestLoginRejectsOversizedFormBody(t *testing.T) {
 	server := NewServer(NewTestServices())
 	request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader("username=admin&password="+strings.Repeat("x", 9<<10)))

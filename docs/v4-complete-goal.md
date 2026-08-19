@@ -512,3 +512,25 @@ audit.
   state and noVNC closed its socket with code 1006. This is recorded as
   runtime-topology evidence, not claimed as a successful live Agent browser
   operation; no Agent re-enrollment or service configuration change was made.
+
+## Latest Acceptance Evidence (2026-08-19, Windows Service HTTP migration recovery)
+
+- **Code fix:** The Windows bootstrap now updates an existing
+  `ServerPanelV4Agent` service through the protected registry `ImagePath` and
+  `Start` values. This avoids the Windows `sc.exe config` argument parser
+  returning `1639` for the quoted executable/configuration command. The
+  installer still restricts the Agent configuration ACL, preserves the existing
+  enrollment, and restores a previously running service in `finally` if a
+  migration step fails.
+- **Regression evidence:** PowerShell parsing, the installer contract test,
+  `go test ./...`, `go vet ./...`, `go build ./...`, and `git diff --check`
+  passed after the change.
+- **Real execution:** An elevated recovery invocation changed the existing
+  service to `"C:\\Program Files\\ServerPanel\\Agent\\server-panel-v4-agent.exe"
+  run --config "C:\\ProgramData\\ServerPanel\\Agent\\config.json"` and
+  reached `Running/Automatic`. The Panel database then showed both Windows and
+  Linux Agents `online` with advancing heartbeats. TightVNC remained
+  `Running/Automatic` on `127.0.0.1:5900`.
+- **Pending:** Browser login for a fresh live-host smoke is waiting for
+  action-time permission to enter the temporary acceptance password. No claim
+  is made here for that browser credentialed action.
