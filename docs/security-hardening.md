@@ -2,7 +2,7 @@
 
 ## 连接与传输
 
-- 生产环境（`NODE_ENV=production`）或设置 `REQUIRE_TLS=true` 时，必须配置证书，否则拒绝启动。
+- V4 Go 面板与 Agent 仅使用 HTTP/WS，不加载、不生成也不要求 TLS 证书、私钥、CA 文件或 SPKI 固定值。面板必须部署在受控网络中，不能暴露给不可信网络。
 - 生产环境默认强制 SSH 主机指纹校验；通过 `SSH_HOST_KEY_FINGERPRINTS` 配置指纹。开发环境可设置 `REQUIRE_SSH_HOST_KEY=true` 提前启用同一策略。
 - 连接测试成功后签发 15 分钟内存连接票据。票据同时绑定登录用户、目标主机和已验证能力：SSH 票据可用于 WebShell/SFTP，RDP 票据只可用于远程桌面，二者不能互换。远程操作不信任前端修改的凭据。
 

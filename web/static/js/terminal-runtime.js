@@ -1,4 +1,4 @@
-// V4 terminal runtime is intentionally limited to xterm rendering and WSS transport.
+// V4 terminal runtime is intentionally limited to xterm rendering and WS transport.
 (() => {
   const container = document.querySelector('[data-v4-terminal]');
   if (!container || !window.Terminal || !window.FitAddon) return;

@@ -40,7 +40,6 @@ func (f *fakeMonitoringCollector) Collect(_ context.Context, user hosts.User, ho
 
 func TestLoginSetsStrictHttpOnlySessionCookie(t *testing.T) {
 	services := NewTestServices()
-	services.SecureCookies = true
 	server := NewServer(services)
 
 	form := url.Values{"username": {"admin"}, "password": {"correct-password"}}
@@ -57,7 +56,7 @@ func TestLoginSetsStrictHttpOnlySessionCookie(t *testing.T) {
 		t.Fatalf("login cookies = %#v", cookies)
 	}
 	cookie := cookies[0]
-	if cookie.Name != sessionCookie || !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteStrictMode || cookie.Value == "" {
+	if cookie.Name != sessionCookie || !cookie.HttpOnly || cookie.Secure || cookie.SameSite != http.SameSiteStrictMode || cookie.Value == "" {
 		t.Fatalf("session cookie does not meet security contract: %#v", cookie)
 	}
 }

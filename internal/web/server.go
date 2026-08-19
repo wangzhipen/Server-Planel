@@ -49,7 +49,6 @@ type Services struct {
 	Audit               *audit.Service
 	StaticDir           string
 	LegacyRoot          string
-	SecureCookies       bool
 	ProxyPolicy         TrustedProxyPolicy
 	Monitor             monitoringCollector
 	Terminal            http.Handler
@@ -1422,7 +1421,7 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 	if user, userErr := s.services.Auth.CurrentUser(request.Context(), session.Token); userErr == nil {
 		s.recordAudit(request.Context(), user, "auth.login", "", "", "success", "login succeeded")
 	}
-	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: session.Token, Path: "/", HttpOnly: true, Secure: s.secureCookie(request), SameSite: http.SameSiteStrictMode, Expires: session.ExpiresAt})
+	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: session.Token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Expires: session.ExpiresAt})
 	http.Redirect(writer, request, "/servers", http.StatusFound)
 }
 func (s *Server) logout(writer http.ResponseWriter, request *http.Request) {
@@ -1435,12 +1434,8 @@ func (s *Server) logout(writer http.ResponseWriter, request *http.Request) {
 			return
 		}
 	}
-	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: s.secureCookie(request), MaxAge: -1, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, MaxAge: -1, SameSite: http.SameSiteStrictMode})
 	http.Redirect(writer, request, "/login", http.StatusFound)
-}
-
-func (s *Server) secureCookie(request *http.Request) bool {
-	return s.services.SecureCookies || s.services.ProxyPolicy.IsHTTPS(request)
 }
 
 func ValidateStaticDir(path string) error {
