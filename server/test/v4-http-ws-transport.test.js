@@ -29,6 +29,11 @@ test('compatibility CSP permits proxy-terminated WSS', () => {
   assert.match(source, /connect-src[^`]*ws:\s+wss:/i);
 });
 
+test('Nginx forwards the external protocol to the Go panel', () => {
+  const source = fs.readFileSync(path.join(root, 'deploy', 'nginx', 'server-panel.conf'), 'utf8');
+  assert.equal((source.match(/proxy_set_header X-Forwarded-Proto \$scheme;/g) || []).length, 4);
+});
+
 test('legacy browser helper does not make HTTPS a prerequisite for local encryption', () => {
   const source = fs.readFileSync(path.join(root, 'js', 'crypto.js'), 'utf8');
   assert.doesNotMatch(source, /isSecureContext|HTTPS\s+安全连接|https\s+地址访问/i);

@@ -457,3 +457,32 @@ audit.
   Windows acceptance machine, so a container build and `docker compose config`
   were not executed. No live Panel, Agent, or Windows service was restarted by
   this static deployment correction.
+
+## Latest Acceptance Evidence (2026-08-19, HTTP proxy transport and browser smoke)
+
+- **Code fix:** The Nginx HTTP listener now forwards `X-Forwarded-Proto` on
+  login, transfer, WebSocket, and general Panel requests. The Go trust policy
+  still accepts that value only from configured proxy CIDRs, so external TLS
+  termination can safely produce Secure cookies and WSS URLs without adding
+  certificate handling back to the Panel or Agent.
+- **Real execution:** The configured Windows `ServerPanelV4Agent` and
+  `TightVNC` services were confirmed `Automatic` and `Running`; TightVNC was
+  bound only to `127.0.0.1:5900`. The Linux VM at `192.168.64.125` passed ping,
+  TCP/22, SSH handshake, `hostname`, `whoami`, and `uptime` checks. The Linux
+  Agent service was enabled/active and its deployed binary identity was read
+  without changing enrollment state.
+- **Real browser execution:** An isolated HTTP Panel instance was exercised in
+  the in-app browser with a temporary administrator: login, every formal V4
+  route, navigation clicks, AI launcher, theme toggle, logout, and login again.
+  No JavaScript console error, `Backend pending` page, or infinite-loading
+  symptom appeared. This database had no real Host/Agent or AI provider, so it
+  verifies shell/auth/routing behavior only and is not a live Host/Agent smoke.
+- **Automated execution:** The focused transport test passed; the complete
+  Node suite passed 299/299, Go test/vet/build passed, `CGO_ENABLED=1 go test
+  -race ./...` passed, all 332 JavaScript files passed `node --check`, and
+  `git diff --check` passed.
+- **Remaining environment limits:** AI provider streaming was not run because
+  no `PANEL_AI_*` provider is configured; Docker remains unavailable; and a
+  Windows Pro/Enterprise/Server RDP desktop target is still unavailable. Fresh
+  live Host/Agent browser operations and cross-host transfer were not claimed
+  by this isolated smoke.
