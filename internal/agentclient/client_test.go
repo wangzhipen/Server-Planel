@@ -9,7 +9,7 @@ func TestRegisteredConfigRequiresHTTPAndCredential(t *testing.T) {
 		valid  bool
 	}{
 		{"complete HTTP", Config{PanelURL: "http://panel.example", AgentID: "agent", HostID: "host", Credential: "credential", AgentVersion: "0.1"}, true},
-		{"HTTPS is unsupported", Config{PanelURL: "https://panel.example", AgentID: "agent", HostID: "host", Credential: "credential", AgentVersion: "0.1"}, false},
+		{"complete HTTPS", Config{PanelURL: "https://panel.example", AgentID: "agent", HostID: "host", Credential: "credential", AgentVersion: "0.1"}, true},
 		{"missing credential", Config{PanelURL: "http://panel.example", AgentID: "agent", HostID: "host", AgentVersion: "0.1"}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -26,6 +26,7 @@ func TestTunnelURLMatchesPanelTransport(t *testing.T) {
 		panel, want string
 	}{
 		{"http://panel.example/base", "ws://panel.example/base/agent/v4/tunnel?agentId=agent&hostId=host"},
+		{"https://panel.example/base", "wss://panel.example/base/agent/v4/tunnel?agentId=agent&hostId=host"},
 	} {
 		base.PanelURL = test.panel
 		got, err := tunnelURL(base)

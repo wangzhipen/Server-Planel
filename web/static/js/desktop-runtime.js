@@ -82,7 +82,7 @@ import RFB from '../vendor/novnc/core/rfb.js?v=phase3-final';
       if (rfb) rfb.disconnect();
       desktopSessionId = new URL(body.url, location.origin).searchParams.get('desktopSessionId') || '';
       const socket = new URL(body.url, location.origin);
-      socket.protocol = 'ws:';
+      socket.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       sessionPassword = password.value;
       password.value = '';
       frame.hidden = false;

@@ -16,7 +16,7 @@
 3. 执行 `docker compose -f docker-compose.production.yml up -d --build`。
 4. 访问 `/health`，应返回 HTTP 200 和版本 `v4`。
 
-容器以非 root 用户运行，根文件系统只读；V4 SQLite 数据存放在持久卷中。Nginx 负责登录限流、传输代理和 WebSocket 升级。旧 Node 后端不参与容器启动。若部署了反向代理，必须将其精确来源 CIDR 写入 `PANEL_V4_TRUSTED_PROXY_CIDRS`，以便安全采用其客户端地址转发头；未列入允许名单的转发头会被忽略。仓库中的 Nginx 示例是最终 HTTP 边界；本项目的浏览器与 Agent 运行契约固定为 HTTP/WS，不提供 HTTPS 页面到 WSS 的应用层模式。Go 或 Agent 均不管理证书。
+容器以非 root 用户运行，根文件系统只读；V4 SQLite 数据存放在持久卷中。Nginx 负责登录限流、传输代理和 WebSocket 升级。旧 Node 后端不参与容器启动。若部署了反向代理，必须将其精确来源 CIDR 写入 `PANEL_V4_TRUSTED_PROXY_CIDRS`，面板只会从这些来源采用 `X-Forwarded-Proto` 和 `X-Forwarded-For`；未列入允许名单的转发头会被忽略。Go 面板仍只监听 HTTP，外部 HTTPS/WSS 由反向代理终止；可信 HTTPS 请求使用 Secure Session Cookie，浏览器与 Agent 分别使用 WSS。Go 或 Agent 均不管理证书。
 
 ## systemd + Nginx
 

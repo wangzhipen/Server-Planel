@@ -106,6 +106,25 @@ func TestWindowsInstallCommandAllowsExternalHTTPArtifact(t *testing.T) {
 	}
 }
 
+func TestWindowsInstallCommandUsesTrustedExternalHTTPS(t *testing.T) {
+	services := NewTestServices()
+	policy, err := ParseTrustedProxyPolicy("10.0.0.0/8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	services.ProxyPolicy = policy
+	server := NewServer(services)
+	request := httptest.NewRequest(http.MethodGet, "http://panel.example.test/servers", nil)
+	request.RemoteAddr = "10.8.0.2:1234"
+	request.Header.Set("X-Forwarded-Proto", "https")
+	t.Setenv("PANEL_V4_WINDOWS_AGENT_URI", "http://panel.example.test/downloads/agent.exe")
+	t.Setenv("PANEL_V4_WINDOWS_AGENT_SHA256", strings.Repeat("a", 64))
+	command := server.windowsInstallCommand(request, "registration-token")
+	if !strings.Contains(command, "https://panel.example.test") {
+		t.Fatalf("trusted HTTPS install command did not use external HTTPS URL: %q", command)
+	}
+}
+
 func TestLoginRejectsOversizedFormBody(t *testing.T) {
 	server := NewServer(NewTestServices())
 	request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader("username=admin&password="+strings.Repeat("x", 9<<10)))

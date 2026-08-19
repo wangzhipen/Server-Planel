@@ -57,7 +57,7 @@ func usage() {
 }
 func register(args []string) {
 	flags := flag.NewFlagSet("register", flag.ExitOnError)
-	panel := flags.String("panel-url", "", "HTTP Panel URL")
+	panel := flags.String("panel-url", "", "HTTP or HTTPS Panel URL")
 	host := flags.String("host-id", "", "Panel Host ID")
 	agentID := flags.String("agent-id", "", "Panel-issued Agent ID")
 	configPath := flags.String("config", defaultConfigPath(), "config path")
@@ -92,7 +92,7 @@ func register(args []string) {
 // transport without changing its Agent ID, Host ID, or credential.
 func updatePanelURL(args []string) {
 	flags := flag.NewFlagSet("update-panel-url", flag.ExitOnError)
-	panel := flags.String("panel-url", "", "HTTP Panel URL")
+	panel := flags.String("panel-url", "", "HTTP or HTTPS Panel URL")
 	configPath := flags.String("config", defaultConfigPath(), "config path")
 	flags.Parse(args)
 	config, err := migratePanelURL(*configPath, *panel)

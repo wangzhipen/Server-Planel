@@ -5,7 +5,7 @@ the Agent Service owns enrollment, monitoring, file operations, transfers and
 remote-desktop capability repair.
 #>
 param(
-    [Parameter(Mandatory = $true)][ValidatePattern('^http://')][string]$PanelUrl,
+    [Parameter(Mandatory = $true)][ValidatePattern('^https?://')][string]$PanelUrl,
     [Parameter(Mandatory = $true)][ValidatePattern('^https?://')][string]$AgentUri,
     [Parameter(Mandatory = $true)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$AgentSha256,
     [string]$RegistrationToken = '',

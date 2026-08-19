@@ -2,7 +2,7 @@
 
 ## 连接与传输
 
-- V4 Go 面板与 Agent 仅使用 HTTP/WS，不加载、不生成也不要求 TLS 证书、私钥、CA 文件或 SPKI 固定值。正式浏览器与 Agent 运行契约固定为 HTTP/WS；部署前必须确认 `PANEL_HTTP_BOUNDARY_CONFIRMED=true`（旧 Node 兼容入口）或等效的受控网络策略，面板 HTTP/WS 上游不得暴露给不可信网络。
+- V4 Go 面板监听 HTTP/WS，不加载、不生成也不要求 TLS 证书、私钥、CA 文件或 SPKI 固定值。生产 HTTPS/WSS 由受控反向代理终止；仅来自 `PANEL_V4_TRUSTED_PROXY_CIDRS` 的 `X-Forwarded-Proto` 才能启用 Secure Cookie 和浏览器 WSS。面板 HTTP/WS 上游不得暴露给不可信网络。
 - 生产环境默认强制 SSH 主机指纹校验；通过 `SSH_HOST_KEY_FINGERPRINTS` 配置指纹。开发环境可设置 `REQUIRE_SSH_HOST_KEY=true` 提前启用同一策略。
 - 连接测试成功后签发 15 分钟内存连接票据。票据同时绑定登录用户、目标主机和已验证能力：SSH 票据可用于 WebShell/SFTP，RDP 票据只可用于远程桌面，二者不能互换。远程操作不信任前端修改的凭据。
 

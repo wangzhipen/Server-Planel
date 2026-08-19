@@ -1,6 +1,7 @@
 package web
 
 import (
+	"crypto/tls"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -32,7 +33,7 @@ func TestTrustedProxyPolicyUsesForwardedClientAddressOnlyFromTrustedPeer(t *test
 	}
 }
 
-func TestLoginIgnoresForwardedHTTPSForSessionCookie(t *testing.T) {
+func TestLoginUsesForwardedHTTPSOnlyFromTrustedProxy(t *testing.T) {
 	services := NewTestServices()
 	policy, err := ParseTrustedProxyPolicy("10.0.0.0/8")
 	if err != nil {
@@ -45,20 +46,38 @@ func TestLoginIgnoresForwardedHTTPSForSessionCookie(t *testing.T) {
 	for _, test := range []struct {
 		name       string
 		remoteAddr string
+		proto      string
+		secure     bool
 	}{
-		{name: "trusted proxy", remoteAddr: "10.8.0.2:1234"},
-		{name: "untrusted caller", remoteAddr: "198.51.100.20:1234"},
+		{name: "trusted https proxy", remoteAddr: "10.8.0.2:1234", proto: "https", secure: true},
+		{name: "trusted http proxy", remoteAddr: "10.8.0.2:1234", proto: "http", secure: false},
+		{name: "untrusted caller", remoteAddr: "198.51.100.20:1234", proto: "https", secure: false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
 			request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			request.RemoteAddr = test.remoteAddr
+			request.Header.Set("X-Forwarded-Proto", test.proto)
 			response := httptest.NewRecorder()
 			server.ServeHTTP(response, request)
 			cookies := response.Result().Cookies()
-			if response.Code != http.StatusFound || len(cookies) != 1 || cookies[0].Secure {
-				t.Fatalf("login cookie must remain HTTP-compatible: response %d, cookies %#v", response.Code, cookies)
+			if response.Code != http.StatusFound || len(cookies) != 1 || cookies[0].Secure != test.secure {
+				t.Fatalf("login cookie secure=%v want=%v: response %d, cookies %#v", cookies[0].Secure, test.secure, response.Code, cookies)
 			}
 		})
+	}
+}
+
+func TestLoginUsesSecureCookieForDirectTLS(t *testing.T) {
+	server := NewServer(NewTestServices())
+	form := url.Values{"username": {"admin"}, "password": {"correct-password"}}
+	request := httptest.NewRequest(http.MethodPost, "https://panel.example/login", strings.NewReader(form.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.TLS = &tls.ConnectionState{}
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	cookies := response.Result().Cookies()
+	if response.Code != http.StatusFound || len(cookies) != 1 || !cookies[0].Secure {
+		t.Fatalf("direct TLS login cookie secure=%v: response %d, cookies %#v", len(cookies) == 1 && cookies[0].Secure, response.Code, cookies)
 	}
 }

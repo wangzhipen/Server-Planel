@@ -7,7 +7,7 @@ const path = require('node:path');
 
 const root = path.join(__dirname, '..', '..');
 
-test('formal browser runtimes use HTTP-relative APIs and plain WebSocket transport', () => {
+test('formal browser runtimes use HTTP-relative APIs and proxy-aware WebSocket transport', () => {
   const files = [
     'web/static/js/terminal-runtime.js',
     'web/static/js/terminal-runtime-clean.js',
@@ -18,10 +18,15 @@ test('formal browser runtimes use HTTP-relative APIs and plain WebSocket transpo
   ];
   for (const relative of files) {
     const source = fs.readFileSync(path.join(root, relative), 'utf8');
-    assert.doesNotMatch(source, /wss:\/\//i, relative);
-    assert.doesNotMatch(source, /location\.protocol\s*===\s*['"]https:/i, relative);
+    assert.doesNotMatch(source, /wss:\/\/[^'"`]/i, relative);
+    assert.match(source, /location\.protocol\s*===\s*['"]https:/i, relative);
     assert.match(source, /['"]ws:/, relative);
   }
+});
+
+test('compatibility CSP permits proxy-terminated WSS', () => {
+  const source = fs.readFileSync(path.join(root, 'server', 'server.js'), 'utf8');
+  assert.match(source, /connect-src[^`]*ws:\s+wss:/i);
 });
 
 test('legacy browser helper does not make HTTPS a prerequisite for local encryption', () => {

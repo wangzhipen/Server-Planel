@@ -16,7 +16,7 @@
   const connect = () => {
     if (socket?.readyState === WebSocket.OPEN || socket?.readyState === WebSocket.CONNECTING) return;
     setStatus('\u6b63\u5728\u8fde\u63a5', 'pending');
-    const scheme = 'ws:';
+  const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const endpoint = new URL(terminalUrl, location.origin);
     endpoint.protocol = scheme;
     if (transport === 'direct') { endpoint.searchParams.set('cols', terminal.cols); endpoint.searchParams.set('rows', terminal.rows); }

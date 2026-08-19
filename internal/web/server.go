@@ -1035,7 +1035,11 @@ func (s *Server) agentEnrollmentToken(writer http.ResponseWriter, request *http.
 }
 
 func (s *Server) windowsInstallCommand(request *http.Request, token string) string {
-	panelURL := "http://" + request.Host
+	panelScheme := "http"
+	if s.services.ProxyPolicy.IsHTTPS(request) {
+		panelScheme = "https"
+	}
+	panelURL := panelScheme + "://" + request.Host
 	agentURI, agentSHA := strings.TrimSpace(os.Getenv("PANEL_V4_WINDOWS_AGENT_URI")), strings.TrimSpace(os.Getenv("PANEL_V4_WINDOWS_AGENT_SHA256"))
 	if !validArtifactURL(agentURI) || !validSHA256(agentSHA) {
 		return ""
@@ -1464,7 +1468,7 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 	if user, userErr := s.services.Auth.CurrentUser(request.Context(), session.Token); userErr == nil {
 		s.recordAudit(request.Context(), user, "auth.login", "", "", "success", "login succeeded")
 	}
-	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: session.Token, Path: "/", HttpOnly: true, Secure: false, SameSite: http.SameSiteStrictMode, Expires: session.ExpiresAt})
+	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: session.Token, Path: "/", HttpOnly: true, Secure: s.secureCookie(request), SameSite: http.SameSiteStrictMode, Expires: session.ExpiresAt})
 	http.Redirect(writer, request, "/servers", http.StatusFound)
 }
 func (s *Server) logout(writer http.ResponseWriter, request *http.Request) {
@@ -1477,8 +1481,12 @@ func (s *Server) logout(writer http.ResponseWriter, request *http.Request) {
 			return
 		}
 	}
-	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: false, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: s.secureCookie(request), SameSite: http.SameSiteStrictMode, MaxAge: -1})
 	http.Redirect(writer, request, "/login", http.StatusFound)
+}
+
+func (s *Server) secureCookie(request *http.Request) bool {
+	return s.services.ProxyPolicy.IsHTTPS(request)
 }
 
 func ValidateStaticDir(path string) error {

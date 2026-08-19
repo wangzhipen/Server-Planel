@@ -32,8 +32,8 @@ func (c Config) ValidateRegistered() error {
 		return errors.New("agent configuration is incomplete")
 	}
 	u, err := url.Parse(c.PanelURL)
-	if err != nil || u.Host == "" || u.Scheme != "http" {
-		return errors.New("panel URL must use HTTP")
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return errors.New("panel URL must use HTTP or HTTPS")
 	}
 	return nil
 }

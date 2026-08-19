@@ -3,7 +3,7 @@
 set -eu
 
 BIN_SOURCE=${1:-./server-panel-v4-agent}
-PANEL_URL=${PANEL_URL:?Set PANEL_URL to the HTTP panel URL}
+PANEL_URL=${PANEL_URL:?Set PANEL_URL to the HTTP or HTTPS panel URL}
 # HOST_ID and AGENT_ID are optional for zero-config enrollment. When omitted the
 # Panel creates/reuses the Host from the Agent machine identity during registration.
 HOST_ID=${HOST_ID:-}
@@ -22,7 +22,7 @@ if [ ! -x "$BIN_SOURCE" ]; then
   echo "Agent binary is missing or not executable: $BIN_SOURCE" >&2
   exit 1
 fi
-case "$PANEL_URL" in http://*) ;; *) echo "PANEL_URL must use HTTP." >&2; exit 1;; esac
+case "$PANEL_URL" in http://*|https://*) ;; *) echo "PANEL_URL must use HTTP or HTTPS." >&2; exit 1;; esac
 
 if ! id -u "$SERVICE_USER" >/dev/null 2>&1; then
   useradd --system --no-create-home --shell /usr/sbin/nologin "$SERVICE_USER"

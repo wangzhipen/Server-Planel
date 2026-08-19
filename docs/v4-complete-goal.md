@@ -12,13 +12,12 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 
 ### Transport Change (2026-08-18)
 
-The active Go V4 Panel and Agent transport now intentionally use HTTP/WS only.
-The Panel does not load a TLS certificate or private key; Agent registration,
-heartbeat, metrics, and tunnels reject HTTPS/WSS Panel URLs. Nginx exposes only
-port 80 and does not terminate TLS. Earlier self-signed-certificate browser
-blocks below are historical evidence, not a current runtime requirement. The
-supported browser and Agent deployment contract is HTTP/WS through a controlled
-HTTP boundary; an HTTPS-page-to-WSS application mode is not supported.
+The active Go V4 Panel listener remains HTTP/WS-only and never loads a TLS
+certificate or private key. A trusted external reverse proxy may terminate
+HTTPS/WSS and forward HTTP/WS; its allowlisted `X-Forwarded-Proto` controls
+Secure session cookies and browser/Agent WSS URL selection. Direct development
+traffic remains HTTP/WS. Earlier self-signed-certificate browser blocks below
+are historical evidence, not a Go listener requirement.
 
 The panel and Agent never load, generate, validate, or persist certificates,
 private keys, CA files, or SPKI pins. Public deployment must not expose the
@@ -26,13 +25,12 @@ unauthenticated HTTP/WS upstream directly.
 
 `/health` performs a database liveness check when the database is wired, and
 `/ready` reports database, auth/session, Agent/tunnel, monitoring, transfer, and
-remote-desktop readiness. Neither endpoint treats TLS or certificates as a
-runtime dependency.
+remote-desktop readiness. Neither endpoint loads or manages TLS certificates.
 
 Existing enrolled Agents migrate through `server-panel-agent update-panel-url`
 as part of the platform installer. This preserves Agent ID, Host ID, credential
-and allowed roots, while rejecting non-HTTP Panel URLs and removing stale TLS
-configuration fields; it is not a new enrollment path.
+and allowed roots, while rejecting unsupported Panel URL schemes and removing
+stale TLS configuration fields; it is not a new enrollment path.
 
 Local HTTP integration evidence (2026-08-19): an isolated Go Panel bound to
 `127.0.0.1` returned HTTP 200 for every formal page (Dashboard, Servers,
@@ -205,6 +203,26 @@ Agent, multi-host, and browser acceptance remain pending stronger evidence.
   Host workspace, theme, AI floating panel, and responsive widths.
 - Real-machine claims are carried forward only where the earlier Phase 3
   acceptance record exists; every new module must add fresh evidence here.
+
+## Latest Acceptance Evidence (2026-08-19, proxy-aware HTTP/WSS)
+
+- **Code fix:** Restored trusted reverse-proxy awareness without restoring Go
+  certificate management. `X-Forwarded-Proto=https` is honored only from an
+  allowlisted proxy CIDR, enabling Secure session cookies and HTTPS-derived
+  browser/Agent WSS URLs; untrusted forwarded headers remain ignored.
+- **Code fix:** HTTP and HTTPS Agent Panel URLs now map to `ws://` and `wss://`
+  tunnel endpoints. Windows install commands use the externally visible HTTPS
+  scheme only when the request is direct TLS or comes from a trusted proxy.
+- **Code fix:** The compatibility shell CSP permits both `ws:` and `wss:` so a
+  reverse proxy can terminate TLS while the Go listener remains HTTP-only.
+- **Automated execution:** Targeted Go tests, `go test ./...`, `go vet ./...`,
+  `go build ./...`, `CGO_ENABLED=1 go test -race ./...`, all 332 JavaScript
+  syntax checks, `server/test/v4-http-ws-transport.test.js`, the complete
+  Node suite (298 tests), and `git diff --check` passed.
+- **Environment status:** This change does not claim a new visible browser
+  smoke, AI provider stream, Docker runtime, Windows Pro/Server RDP desktop,
+  or fresh Linux/Windows/cross-host execution. Existing real acceptance
+  evidence and its documented blockers remain unchanged below.
 
 ## Latest Product-Code Commit
 

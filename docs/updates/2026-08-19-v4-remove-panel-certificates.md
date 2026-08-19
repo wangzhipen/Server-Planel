@@ -13,12 +13,14 @@ the Go runtime and the retained legacy compatibility entry point.
   are not panel certificate management.
 - Updated readiness and regression tests to assert that panel certificate
   settings are ignored and that generated Agent commands contain no TLS data.
-- Removed the remaining application-level HTTPS coupling: browser terminal,
-  file, upload, and remote-desktop clients always open `ws:` endpoints, the
-  Go session cookie is always HTTP-compatible (`HttpOnly`, `SameSite=Strict`,
-  without `Secure`), and forwarded protocol headers cannot change auth state.
-- Trusted proxy configuration now exists only to recover an audited client
-  address from `X-Forwarded-For`; it no longer interprets `X-Forwarded-Proto`.
+- Removed the remaining application-level certificate coupling: browser
+  terminal, file, upload, and remote-desktop clients derive `ws:` or `wss:`
+  from the page boundary, while the Go session cookie stays `HttpOnly` and
+  `SameSite=Strict` and becomes `Secure` only for a trusted HTTPS proxy.
+- Trusted proxy configuration remains the only source for forwarded client
+  address and external HTTPS state. Trusted `X-Forwarded-Proto=https` enables
+  Secure cookies and browser/Agent WSS, while the Go listener still has no TLS
+  certificate lifecycle.
 - The legacy local-credential helper no longer reports HTTPS as a prerequisite;
   it only requires the browser's Web Crypto implementation when that optional
   legacy flow is used.

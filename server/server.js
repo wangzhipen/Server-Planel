@@ -167,8 +167,9 @@ const cspConnectOrigins = allowedOrigins.map(origin => {
 }).filter(Boolean).join(' ');
 app.use((_req, res, next) => {
   // The compatibility entry point is HTTP/WS-only; TLS termination belongs
-  // outside the application and is not part of its transport contract.
-  res.setHeader('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: ${cspConnectOrigins}; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`);
+  // outside the application. Allow the browser's WSS transport when that
+  // external boundary serves the page over HTTPS.
+  res.setHeader('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss: ${cspConnectOrigins}; img-src 'self' data: blob:; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'same-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
