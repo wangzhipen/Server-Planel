@@ -41,6 +41,15 @@ and Audit requests returned 401. This verifies routing and baseline auth only:
 the isolated database has no real Host, Agent, or provider, so it is not a
 replacement for browser, Windows/Linux, or multi-host acceptance.
 
+Environment acceptance evidence (2026-08-19): the local Windows
+`ServerPanelV4Agent` service and TightVNC service are both `Automatic` and
+`Running`; TightVNC listens only on `127.0.0.1:5900`. The configured VMware
+Linux address `192.168.64.125` responds to ICMP and TCP/22 from VMnet8. A Go
+Direct SSH handshake on the isolated Panel correctly returned unavailable
+because no independently verified SSH host-key fingerprint was configured. No
+untrusted scanned fingerprint or insecure fallback was used. Linux Direct,
+Agent, multi-host, and browser acceptance remain pending stronger evidence.
+
 | Area | Status | Automated evidence | Real-machine evidence | Remaining |
 | --- | --- | --- | --- | --- |
 | Auth, session, admin/member HostAccess | completed | `internal/auth`, `internal/hosts`, Web tests | Phase 3 admin/member checks | Add parity coverage for every new route |
