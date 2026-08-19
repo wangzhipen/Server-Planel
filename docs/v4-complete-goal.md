@@ -560,3 +560,35 @@ audit.
   did not authenticate. This is an unresolved real-machine blocker; Windows Home
   VNC is not claimed complete by this entry. The VNC probe did not print or persist
   any password.
+
+## Latest Acceptance Evidence (2026-08-19, TightVNC RFB repair)
+
+- **Code fix:** The Windows Agent provisioner and one-command installer now
+  encode TightVNC's registry password with the bit-reversed standard DES key
+  required by TightVNC's `VncPassCrypt` implementation. The previous formats
+  wrote a value that met the registry-policy shape but could not answer an RFB
+  VNC-authentication challenge. The provisioner now fails if TightVNC cannot
+  restart after applying policy.
+- **Real execution:** An elevated local loopback probe first reproduced the
+  exact failure (`SecurityResult=1`). After applying the corrected encoding and
+  restarting TightVNC, the direct loopback probe returned `SecurityResult=0`.
+  The authenticated Browser-to-Panel-to-Agent-to-`127.0.0.1:5900` probe then
+  returned `authenticated=true`, a `1920x1080` Windows desktop name, and an
+  initial framebuffer update. The test password was supplied only to the
+  in-memory probe and is not recorded here.
+- **Real browser execution:** The HTTP V4 UI connected to the Windows VNC
+  session and noVNC created its `1920x1080` canvas without browser console
+  errors. The visible canvas was blank because the production-shell CSS left
+  its scaled display dimensions at `0x0`; this was a browser-renderer P0, not
+  an RFB/Tunnel failure.
+- **Code and static execution:** The renderer container now has explicit
+  viewport width and height constraints, with a regression source-contract
+  assertion. `go test ./...`, `go vet ./...`, `go build ./...`,
+  `CGO_ENABLED=1 go test -race ./...`, PowerShell parsing, all 233 JavaScript
+  syntax checks, and `git diff --check` passed.
+- **Environment blocked:** The existing `127.0.0.1:18086` process could not
+  be replaced and a second Panel process could not be launched because the
+  terminal runtime rejected background-process control. The updated CSS is
+  therefore statically validated but has not yet been browser-screenshot
+  verified in a newly built running Panel process. This does not invalidate
+  the separately completed RFB authentication and framebuffer acceptance.

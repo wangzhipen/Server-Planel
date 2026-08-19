@@ -145,7 +145,7 @@ func TestWindowsInstallerMigrationRecoverySourceContract(t *testing.T) {
 		"-RedirectStandardError $stderr",
 		"$editionID = (Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion' -ErrorAction SilentlyContinue).EditionID",
 		"$editionID -match '(?i)^core'",
-		"$key = [byte[]](0x17,0x52,0x6b,0x06,0x23,0x4e,0x58,0x07)",
+		"$key = [byte[]](0xE8,0x4A,0xD6,0x60,0xC4,0x72,0x1A,0xE0)",
 		"TransformFinalBlock($plain,0,8)",
 		"& icacls $config /inheritance:r /grant:r 'SYSTEM:F' 'Administrators:F'",
 		"config-pre-migration-",

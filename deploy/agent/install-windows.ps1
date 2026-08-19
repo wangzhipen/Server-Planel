@@ -104,7 +104,9 @@ function Set-TightVncLoopback {
     $rng = New-Object Security.Cryptography.RNGCryptoServiceProvider
     $rng.GetBytes($random); $rng.Dispose()
     $plain = [Text.Encoding]::ASCII.GetBytes(([Convert]::ToBase64String($random)).Substring(0,8))
-    $key = [byte[]](0x17,0x52,0x6b,0x06,0x23,0x4e,0x58,0x07)
+    # TightVNC's VncPassCrypt consumes DES key bits least-significant-bit
+    # first. .NET DES needs the per-byte bit reversal of its documented key.
+    $key = [byte[]](0xE8,0x4A,0xD6,0x60,0xC4,0x72,0x1A,0xE0)
     $des = [Security.Cryptography.DES]::Create(); $des.Mode = 'ECB'; $des.Padding = 'None'; $des.Key = $key
     $encrypted = $des.CreateEncryptor().TransformFinalBlock($plain,0,8)
     New-ItemProperty -Path $path -Name Password -PropertyType Binary -Value $encrypted -Force | Out-Null
