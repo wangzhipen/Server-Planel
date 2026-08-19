@@ -339,6 +339,26 @@ func TestDashboardAPIAndProductionPageUseGoAggregate(t *testing.T) {
 	}
 }
 
+func TestFormalPagesNeverRenderLegacyPendingContent(t *testing.T) {
+	services := NewTestServices()
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(services)
+	for _, path := range []string{"/dashboard", "/servers", "/monitor", "/terminal", "/files", "/transfers", "/remote-desktop", "/software", "/host-operations", "/services", "/processes", "/ports", "/alerts", "/audit", "/settings"} {
+		t.Run(path, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, path, nil)
+			request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+			response := httptest.NewRecorder()
+			server.ServeHTTP(response, request)
+			if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "Backend pending") {
+				t.Fatalf("%s response=%d body=%s", path, response.Code, response.Body.String())
+			}
+		})
+	}
+}
+
 func TestOperationAPIRejectsUnauthorizedHostBeforeExecution(t *testing.T) {
 	store := auth.NewMemoryStore()
 	store.AddUser(auth.User{ID: "member", Username: "member", Role: "member", Password: "password", Enabled: true})

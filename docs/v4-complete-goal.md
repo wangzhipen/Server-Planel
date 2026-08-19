@@ -98,6 +98,10 @@ Agent, multi-host, and browser acceptance remain pending stronger evidence.
 ## Completed
 
 - Phase 3 backend and real acceptance baseline.
+- The unreachable legacy pending-page renderer and its disabled Servers
+  controls have been removed. A Go regression test now renders every formal
+  page route and rejects any `Backend pending` content; this is static
+  verification only and does not replace live browser acceptance.
 - Software page now queries a Go-owned installed-software inventory through
   `/api/v4/software/installed`. Direct hosts use fixed catalog-derived package
   queries over strict SSH; Agent hosts use the existing purpose-bound software
