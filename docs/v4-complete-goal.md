@@ -486,3 +486,29 @@ audit.
   Windows Pro/Enterprise/Server RDP desktop target is still unavailable. Fresh
   live Host/Agent browser operations and cross-host transfer were not claimed
   by this isolated smoke.
+
+## Latest Acceptance Evidence (2026-08-19, live-host browser continuation)
+
+- **Real execution:** The current Windows `ServerPanelV4Agent` and TightVNC
+  services remain `Running/Automatic`, with VNC listening only on
+  `127.0.0.1:5900`. Linux `192.168.64.125` passed ping, TCP/22, SSH
+  authentication as `root`, `hostname`, `whoami`, `uptime`, Agent systemd
+  `active/enabled`, and deployed Agent SHA-256 verification.
+- **Real browser execution:** A Go V4 Panel bound to `127.0.0.1:18086` and
+  backed by the existing two-Host acceptance database was exercised with a
+  temporary administrator. The Servers page exposed both Windows Home and
+  Linux Agent Hosts; formal Monitoring, Terminal, Files, Upload, Software,
+  Host Operations, Audit, Settings, and both Remote Desktop routes rendered
+  without `Backend pending` or JavaScript exceptions. Settings loaded its
+  server-owned values and Audit rendered existing secret-free activity.
+- **Real authorization execution:** The same Panel logged in as
+  `member-acceptance`; the member Host selector exposed only the assigned
+  Windows Host and not Linux. This confirms the browser-visible HostAccess
+  boundary against the live acceptance database.
+- **Environment boundary:** The two Agents were still enrolled against the
+  prior HTTPS acceptance endpoint, which is not running in this HTTP-only
+  continuation. Consequently the new isolated Panel could not open fresh
+  Agent Tunnel sessions: Files remained in its explicit disconnected/loading
+  state and noVNC closed its socket with code 1006. This is recorded as
+  runtime-topology evidence, not claimed as a successful live Agent browser
+  operation; no Agent re-enrollment or service configuration change was made.
