@@ -226,7 +226,7 @@ Agent, multi-host, and browser acceptance remain pending stronger evidence.
 
 ## Latest Product-Code Commit
 
-`6667722 feat(v4): add software preflight and ordered bundles`
+`3a26da6 fix(v4): restore trusted proxy websocket transport`
 
 ## Remaining
 
