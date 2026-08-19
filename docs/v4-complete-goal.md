@@ -16,16 +16,15 @@ The active Go V4 Panel and Agent transport now intentionally use HTTP/WS only.
 The Panel does not load a TLS certificate or private key; Agent registration,
 heartbeat, metrics, and tunnels reject HTTPS/WSS Panel URLs. Nginx exposes only
 port 80 and does not terminate TLS. Earlier self-signed-certificate browser
-blocks below are historical evidence, not a current runtime requirement. The
-HTTP-only cookie contract is `HttpOnly` and `SameSite=Strict`; it has no
-scheme-dependent `Secure` branch. A fresh browser smoke against the deployed
-HTTP endpoint remains to be executed.
+blocks below are historical evidence, not a current runtime requirement. A
+fresh browser smoke against the deployed HTTP endpoint remains to be executed.
 
-When a network proxy is used, set `PANEL_V4_TRUSTED_PROXY_CIDRS` to only that
-proxy's source CIDRs. The Go panel accepts `X-Forwarded-For` only from that
-allowlist for audit attribution and does not inspect `X-Forwarded-Proto`.
-The HTTP/WS service must remain in a controlled network and cannot be exposed
-to untrusted networks.
+For an external HTTPS/WSS gateway or load balancer, set
+`PANEL_V4_TRUSTED_PROXY_CIDRS` to only that proxy's source CIDRs. The Go panel
+uses `X-Forwarded-Proto` and `X-Forwarded-For` only from that allowlist; an
+external HTTPS request then receives a `Secure` session cookie while a direct
+caller cannot forge the forwarded headers. Public deployment must not expose
+the unauthenticated HTTP/WS upstream directly.
 
 Existing enrolled Agents migrate through `server-panel-agent update-panel-url`
 as part of the platform installer. This preserves Agent ID, Host ID, credential
