@@ -28,7 +28,7 @@ function getApiUrl(path) {
 
 /** 获取 WebSocket URL */
 function getWsUrl(ticket, wsPath = CONFIG.wsPath) {
-  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const proto = 'ws:';
   const host = CONFIG.apiBase ? new URL(CONFIG.apiBase).host : location.host;
   return `${proto}//${host}${wsPath}?ticket=${encodeURIComponent(ticket)}`;
 }

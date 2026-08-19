@@ -61,7 +61,7 @@ test('Linux Agent collector remains compatible with Python 3.6 and publishes res
   assert.match(installer, /'swapTotalBytes': swap_total/);
 });
 
-test('Agent WSS clears the connection timeout after a successful handshake', () => {
+test('Agent WebSocket clears the connection timeout after a successful handshake', () => {
   const runtime = fs.readFileSync(path.join(__dirname, '..', 'agent-runtime.py'), 'utf8');
   assert.match(runtime, /self\.sock\.settimeout\(None\)/);
 });

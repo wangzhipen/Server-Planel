@@ -8,9 +8,9 @@ import (
 	"strings"
 )
 
-// TrustedProxyPolicy controls which peers may supply forwarded request
-// metadata. Direct callers can never make a request appear HTTPS by sending
-// X-Forwarded-Proto themselves.
+// TrustedProxyPolicy controls which peers may supply a forwarded client
+// address. The Panel transport is always HTTP/WS; forwarded protocol headers
+// are intentionally ignored.
 type TrustedProxyPolicy struct {
 	prefixes []netip.Prefix
 }
@@ -55,27 +55,6 @@ func (p TrustedProxyPolicy) trusted(request *http.Request) bool {
 	for _, prefix := range p.prefixes {
 		if prefix.Contains(address) {
 			return true
-		}
-	}
-	return false
-}
-
-// IsHTTPS reports the external request scheme. It accepts forwarded protocol
-// data only from the configured proxy allowlist. Go still serves HTTP/WS and
-// does not load or manage TLS certificates itself.
-func (p TrustedProxyPolicy) IsHTTPS(request *http.Request) bool {
-	if request != nil && request.TLS != nil {
-		return true
-	}
-	if !p.trusted(request) {
-		return false
-	}
-	for _, value := range strings.Split(request.Header.Get("X-Forwarded-Proto"), ",") {
-		if strings.EqualFold(strings.TrimSpace(value), "https") {
-			return true
-		}
-		if strings.TrimSpace(value) != "" {
-			return false
 		}
 	}
 	return false

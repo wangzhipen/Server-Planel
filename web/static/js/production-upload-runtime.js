@@ -37,7 +37,7 @@
     const transport = uploadRoot?.dataset.uploadUrl;
     if (!transport) return reject(new Error('当前主机未配置 Go 文件传输'));
     const endpoint = new URL(transport, location.origin);
-    endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    endpoint.protocol = 'ws:';
     socket = new WebSocket(endpoint);
     socket.onopen = () => resolve();
     socket.onerror = () => reject(new Error('Agent Tunnel 连接失败'));

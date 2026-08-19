@@ -1,6 +1,6 @@
 'use strict';
 
-/** Streams validated upload files through an authenticated Agent WSS channel. */
+/** Streams validated upload files through an authenticated Agent WebSocket. */
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');

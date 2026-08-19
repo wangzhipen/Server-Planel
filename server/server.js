@@ -166,9 +166,9 @@ const cspConnectOrigins = allowedOrigins.map(origin => {
   try { return new URL(origin).origin; } catch { return ''; }
 }).filter(Boolean).join(' ');
 app.use((_req, res, next) => {
-  // The application never terminates TLS, but an external gateway may serve
-  // this compatibility UI over HTTPS and proxy its WebSocket as WSS.
-  res.setHeader('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss: ${cspConnectOrigins}; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`);
+  // The compatibility entry point is HTTP/WS-only; TLS termination belongs
+  // outside the application and is not part of its transport contract.
+  res.setHeader('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: ${cspConnectOrigins}; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'same-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
@@ -540,10 +540,10 @@ app.post('/api/server-stats', monitorRateLimit, monitorConcurrencyLimit, async (
 });
 
 // ==================== 5. Web Shell (WebSocket + SSH) ====================
-const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
-const agentWss = new WebSocketServer({ noServer: true, maxPayload: 128 * 1024 });
+const terminalWs = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+const agentWs = new WebSocketServer({ noServer: true, maxPayload: 128 * 1024 });
 
-agentWss.on('connection', async (ws, request) => {
+agentWs.on('connection', async (ws, request) => {
   const params = new URL(request.url, 'http://localhost').searchParams;
   const agentId = String(params.get('agentId') || '');
   const token = String(request.headers.authorization || '').replace(/^Agent\s+/i, '').trim();
@@ -609,7 +609,7 @@ agentWss.on('connection', async (ws, request) => {
   } catch (error) { ws.close(1008, error.code || 'Agent unauthorized'); }
 });
 
-wss.on('connection', (ws, request) => {
+terminalWs.on('connection', (ws, request) => {
   let sessionIdentity;
   try {
     const ticket = new URL(request.url, 'http://localhost').searchParams.get('ticket');
@@ -849,7 +849,7 @@ const softwareInstallerWss = attachSoftwareInstaller({ consumeWsTicket, writeAud
 server.on('upgrade', (request, socket, head) => {
   let pathname;
   try { pathname = new URL(request.url, 'http://localhost').pathname; } catch { socket.destroy(); return; }
-  const target = pathname === '/ws/terminal' ? wss : pathname === '/ws/agent' ? agentWss : pathname === '/ws/software-install' ? softwareInstallerWss : null;
+  const target = pathname === '/ws/terminal' ? terminalWs : pathname === '/ws/agent' ? agentWs : pathname === '/ws/software-install' ? softwareInstallerWs : null;
   if (!target) { socket.destroy(); return; }
   target.handleUpgrade(request, socket, head, ws => target.emit('connection', ws, request));
 });
@@ -947,13 +947,13 @@ async function shutdown(signal) {
   await softwareTaskWorker?.waitForIdle();
   console.log(`\n收到 ${signal}，正在关闭服务...`);
   const terminalSessionWrites = [];
-  wss.clients.forEach(client => {
+  terminalWs.clients.forEach(client => {
     client._cleanupTerminalSession?.('server_shutdown');
     client.close();
     if (client._sessionHistoryQueue) terminalSessionWrites.push(client._sessionHistoryQueue);
   });
   softwareInstallerWss.clients.forEach(client => client.close());
-  agentWss.clients.forEach(client => client.close());
+  agentWs.clients.forEach(client => client.close());
   if (terminalSessionWrites.length) {
     await Promise.race([
       Promise.allSettled(terminalSessionWrites),

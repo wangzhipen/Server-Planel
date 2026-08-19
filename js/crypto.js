@@ -1,7 +1,7 @@
 /** 基于 PBKDF2 与 AES-GCM 的 SSH 密码本地加密。 */
 const CRYPTO_SALT_KEY = 'panel_crypto_salt';
 function requireWebCrypto() {
-  if (!window.isSecureContext || !window.crypto?.subtle) throw new Error('面板主密码需要 HTTPS 安全连接，请使用 https 地址访问。');
+  if (!window.crypto?.subtle) throw new Error('当前浏览器不支持 Web Crypto，无法加密本地凭据。');
   return window.crypto;
 }
 function toBase64(bytes) { return btoa(String.fromCharCode(...new Uint8Array(bytes))); }

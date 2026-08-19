@@ -43,7 +43,7 @@ func TestWebShellRejectsUnauthorizedHostBeforeSSH(t *testing.T) {
 	headers.Add("Cookie", sessionCookie+"="+session.Token)
 	_, response, err := websocket.DefaultDialer.Dial(wsURL.String(), headers)
 	if err == nil || response == nil || response.StatusCode != http.StatusForbidden {
-		t.Fatalf("WSS denial = response:%v err:%v", response, err)
+		t.Fatalf("WebSocket denial = response:%v err:%v", response, err)
 	}
 }
 

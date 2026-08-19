@@ -22,7 +22,7 @@ function connect() {
   const path = query.get('ws');
   if (!path) return setStatus('远程桌面连接地址不可用');
   const socket = new URL(path, location.origin);
-  socket.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  socket.protocol = 'ws:';
   if (password.value) sessionPassword = password.value;
   rfb = new RFB(screen, socket.toString(), { credentials: { password: sessionPassword } });
   password.value = '';

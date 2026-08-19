@@ -30,7 +30,7 @@
   const connect = () => {
     if (socket?.readyState === WebSocket.OPEN || socket?.readyState === WebSocket.CONNECTING) return;
     setStatus('正在连接', 'pending');
-    const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const scheme = 'ws:';
     socket = new WebSocket(`${scheme}//${location.host}/ws/v4/terminal?hostId=${encodeURIComponent(hostId)}&cols=${terminal.cols}&rows=${terminal.rows}`);
     socket.onopen = () => { setStatus('已连接', 'connected'); terminal.focus(); sendResize(); };
     socket.onmessage = (event) => {

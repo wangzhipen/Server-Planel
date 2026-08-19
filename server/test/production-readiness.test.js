@@ -51,8 +51,8 @@ test('strict production configuration rejects weak transport and host verificati
   assert.throws(() => assertProductionConfiguration(result), /生产配置未通过/);
 });
 
-test('HTTP-only transport does not require certificate settings', () => {
-  const env = { ...secureEnvironment, TLS_KEY_PATH: '', TLS_CERT_PATH: '', REQUIRE_TLS: 'true' };
+test('HTTP-only transport does not require legacy transport settings', () => {
+  const env = { ...secureEnvironment, LEGACY_TRANSPORT_SETTING: 'ignored' };
   const result = evaluateProductionReadiness({ env, storageWritable: true });
   assert.equal(result.checks.find(item => item.id === 'transport').status, 'pass');
   assert.doesNotThrow(() => assertProductionConfiguration(result));

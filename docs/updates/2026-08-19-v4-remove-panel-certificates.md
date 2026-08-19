@@ -13,6 +13,22 @@ the Go runtime and the retained legacy compatibility entry point.
   are not panel certificate management.
 - Updated readiness and regression tests to assert that panel certificate
   settings are ignored and that generated Agent commands contain no TLS data.
+- Removed the remaining application-level HTTPS coupling: browser terminal,
+  file, upload, and remote-desktop clients always open `ws:` endpoints, the
+  Go session cookie is always HTTP-compatible (`HttpOnly`, `SameSite=Strict`,
+  without `Secure`), and forwarded protocol headers cannot change auth state.
+- Trusted proxy configuration now exists only to recover an audited client
+  address from `X-Forwarded-For`; it no longer interprets `X-Forwarded-Proto`.
+- The legacy local-credential helper no longer reports HTTPS as a prerequisite;
+  it only requires the browser's Web Crypto implementation when that optional
+  legacy flow is used.
+- The HTTP remote-desktop renderer no longer emits a noVNC secure-context/TLS
+  error; the VNC data channel remains authenticated and uses `ws:`.
+- Windows Agent artifacts may be hosted at an independent `http://` or
+  `https://` URL; only the generated Panel URL is constrained to HTTP.
+- Added `/ready`, which checks the configured database, auth/session,
+  Agent/tunnel, monitoring, transfer, and remote-desktop runtime dependencies;
+  readiness does not inspect certificates or TLS.
 
 Verification is recorded with the implementation commit after the Go and Node
 test suites complete.

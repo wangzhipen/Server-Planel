@@ -9,9 +9,9 @@ const MAX_INSTALLS_PER_USER = 2;
 
 function attachSoftwareInstaller({ consumeWsTicket, writeAuditEntry, getVerifiedConnection }) {
   const activeInstalls = new Map();
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
+  const wsServer = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
 
-  wss.on('connection', (ws, request) => {
+  wsServer.on('connection', (ws, request) => {
     let identity;
     let reserved = false;
     try {
@@ -111,7 +111,7 @@ function attachSoftwareInstaller({ consumeWsTicket, writeAuditEntry, getVerified
     ws.on('error', () => { abortController.abort(); release(); });
   });
 
-  return wss;
+  return wsServer;
 }
 
 module.exports = { attachSoftwareInstaller };

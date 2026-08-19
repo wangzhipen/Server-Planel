@@ -68,7 +68,15 @@ func TestHealthIsUnauthenticatedAndIdentifiesV4(t *testing.T) {
 	}
 }
 
-func TestWindowsInstallCommandRequiresHTTPArtifact(t *testing.T) {
+func TestReadyReportsRuntimeDependencies(t *testing.T) {
+	response := httptest.NewRecorder()
+	NewServer(NewTestServices()).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/ready", nil))
+	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), `"status":"not_ready"`) || !strings.Contains(response.Body.String(), `"remote_desktop":false`) {
+		t.Fatalf("ready response = %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestWindowsInstallCommandAllowsExternalHTTPArtifact(t *testing.T) {
 	server := NewServer(NewTestServices())
 	request := httptest.NewRequest(http.MethodGet, "http://panel.example.test/servers", nil)
 	checksum := strings.Repeat("a", 64)
@@ -81,7 +89,7 @@ func TestWindowsInstallCommandRequiresHTTPArtifact(t *testing.T) {
 	}{
 		{name: "http artifact", artifact: "http://panel.example.test/downloads/agent.exe", checksum: checksum, want: true},
 		{name: "quoted artifact", artifact: "http://panel.example.test/downloads/agent'quoted.exe", checksum: checksum, want: true},
-		{name: "https artifact", artifact: "https://panel.example.test/downloads/agent.exe", checksum: checksum},
+		{name: "https artifact", artifact: "https://downloads.example.test/agent.exe", checksum: checksum, want: true},
 		{name: "invalid checksum", artifact: "http://panel.example.test/downloads/agent.exe", checksum: "not-a-checksum"},
 	} {
 		t.Run(test.name, func(t *testing.T) {

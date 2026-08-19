@@ -16,13 +16,18 @@ The active Go V4 Panel and Agent transport now intentionally use HTTP/WS only.
 The Panel does not load a TLS certificate or private key; Agent registration,
 heartbeat, metrics, and tunnels reject HTTPS/WSS Panel URLs. Nginx exposes only
 port 80 and does not terminate TLS. Earlier self-signed-certificate browser
-blocks below are historical evidence, not a current runtime requirement. A
-fresh browser smoke against the deployed HTTP endpoint remains to be executed.
+blocks below are historical evidence, not a current runtime requirement. The
+supported browser and Agent deployment contract is HTTP/WS through a controlled
+HTTP boundary; an HTTPS-page-to-WSS application mode is not supported.
 
-An external HTTPS/WSS gateway or load balancer may terminate TLS outside this
-repository, but the panel and Agent never load, generate, validate, or persist
-certificates, private keys, CA files, or SPKI pins. Public deployment must not
-expose the unauthenticated HTTP/WS upstream directly.
+The panel and Agent never load, generate, validate, or persist certificates,
+private keys, CA files, or SPKI pins. Public deployment must not expose the
+unauthenticated HTTP/WS upstream directly.
+
+`/health` performs a database liveness check when the database is wired, and
+`/ready` reports database, auth/session, Agent/tunnel, monitoring, transfer, and
+remote-desktop readiness. Neither endpoint treats TLS or certificates as a
+runtime dependency.
 
 Existing enrolled Agents migrate through `server-panel-agent update-panel-url`
 as part of the platform installer. This preserves Agent ID, Host ID, credential
@@ -182,9 +187,9 @@ Agent, multi-host, and browser acceptance remain pending stronger evidence.
 
 ## Blocked / Environment
 
-- Browser cannot open the production HTTPS URL because its certificate is not
-  trusted in the test browser. The live HTML remains readable through a
-  read-only certificate-skipping fetch; no production bypass is added.
+- The formal browser smoke now uses the isolated HTTP endpoint. Historical
+  HTTPS certificate errors are retained only as prior evidence and are not a
+  current transport requirement.
 - Windows Pro/Enterprise/Server RDP desktop requires both a legal test target
   and a dedicated browser RDP renderer. The current production runtime rejects
   RDP safely; it does not route RDP bytes to noVNC.

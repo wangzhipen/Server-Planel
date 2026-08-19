@@ -3,6 +3,7 @@ package web
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"html/template"
@@ -38,6 +39,7 @@ import (
 const sessionCookie = "panel_v4_session"
 
 type Services struct {
+	Database            *sql.DB
 	Auth                *auth.Service
 	Credentials         *credentials.Resolver
 	SSH                 *remote.SSHClient
@@ -110,6 +112,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/legacy/", http.NotFound)
 	s.mux.HandleFunc("/", s.home)
 	s.mux.HandleFunc("/health", s.health)
+	s.mux.HandleFunc("/ready", s.ready)
 	s.mux.HandleFunc("/login", s.login)
 	s.mux.HandleFunc("/logout", s.logout)
 	s.mux.HandleFunc("/api/v4/hosts", s.hostAPI)
@@ -657,7 +660,50 @@ func (s *Server) health(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(writer).Encode(map[string]any{"status": "ok", "version": "v4", "time": time.Now().UTC().Format(time.RFC3339Nano)})
+	checks := map[string]bool{"database": s.services.Database != nil}
+	if checks["database"] {
+		ctx, cancel := context.WithTimeout(request.Context(), 2*time.Second)
+		checks["database"] = s.services.Database.PingContext(ctx) == nil
+		cancel()
+	}
+	_ = json.NewEncoder(writer).Encode(map[string]any{"status": "ok", "version": "v4", "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
+}
+
+// ready reports whether the V4 runtime dependencies needed by the formal
+// HTTP/WS surface are configured and the backing database accepts a ping.
+// Transport TLS is intentionally not part of readiness.
+func (s *Server) ready(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	checks := map[string]bool{
+		"database":       s.services.Database != nil,
+		"auth_session":   s.services.Auth != nil && s.services.Database != nil,
+		"agent":          s.services.Agents != nil && s.services.AgentTunnel != nil && s.services.AgentSessions != nil,
+		"monitoring":     s.services.Monitor != nil,
+		"transfer":       s.services.Transfers != nil,
+		"remote_desktop": s.services.RemoteDesktop != nil,
+	}
+	if checks["database"] {
+		ctx, cancel := context.WithTimeout(request.Context(), 2*time.Second)
+		checks["database"] = s.services.Database.PingContext(ctx) == nil
+		cancel()
+		checks["auth_session"] = checks["database"] && s.services.Auth != nil
+	}
+	ready := true
+	for _, ok := range checks {
+		ready = ready && ok
+	}
+	status := http.StatusOK
+	state := "ready"
+	if !ready {
+		status = http.StatusServiceUnavailable
+		state = "not_ready"
+	}
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	writer.WriteHeader(status)
+	_ = json.NewEncoder(writer).Encode(map[string]any{"status": state, "version": "v4", "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
 }
 
 func (s *Server) transferAPI(writer http.ResponseWriter, request *http.Request) {
@@ -991,7 +1037,7 @@ func (s *Server) agentEnrollmentToken(writer http.ResponseWriter, request *http.
 func (s *Server) windowsInstallCommand(request *http.Request, token string) string {
 	panelURL := "http://" + request.Host
 	agentURI, agentSHA := strings.TrimSpace(os.Getenv("PANEL_V4_WINDOWS_AGENT_URI")), strings.TrimSpace(os.Getenv("PANEL_V4_WINDOWS_AGENT_SHA256"))
-	if !validHTTPArtifactURL(agentURI) || !validSHA256(agentSHA) {
+	if !validArtifactURL(agentURI) || !validSHA256(agentSHA) {
 		return ""
 	}
 	bootstrapURL := panelURL + "/api/v4/agent/windows/bootstrap.ps1"
@@ -1002,9 +1048,9 @@ func powerShellSingleQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
 }
 
-func validHTTPArtifactURL(raw string) bool {
+func validArtifactURL(raw string) bool {
 	value, err := url.Parse(raw)
-	return err == nil && value.Scheme == "http" && value.Host != "" && value.User == nil && value.Fragment == ""
+	return err == nil && (value.Scheme == "http" || value.Scheme == "https") && value.Host != "" && value.User == nil && value.Fragment == ""
 }
 
 func validSHA256(value string) bool {
@@ -1418,7 +1464,7 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 	if user, userErr := s.services.Auth.CurrentUser(request.Context(), session.Token); userErr == nil {
 		s.recordAudit(request.Context(), user, "auth.login", "", "", "success", "login succeeded")
 	}
-	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: session.Token, Path: "/", HttpOnly: true, Secure: s.secureCookie(request), SameSite: http.SameSiteStrictMode, Expires: session.ExpiresAt})
+	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: session.Token, Path: "/", HttpOnly: true, Secure: false, SameSite: http.SameSiteStrictMode, Expires: session.ExpiresAt})
 	http.Redirect(writer, request, "/servers", http.StatusFound)
 }
 func (s *Server) logout(writer http.ResponseWriter, request *http.Request) {
@@ -1431,12 +1477,8 @@ func (s *Server) logout(writer http.ResponseWriter, request *http.Request) {
 			return
 		}
 	}
-	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: s.secureCookie(request), MaxAge: -1, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: false, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 	http.Redirect(writer, request, "/login", http.StatusFound)
-}
-
-func (s *Server) secureCookie(request *http.Request) bool {
-	return s.services.ProxyPolicy.IsHTTPS(request)
 }
 
 func ValidateStaticDir(path string) error {
