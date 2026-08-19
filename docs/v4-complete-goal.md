@@ -591,4 +591,29 @@ audit.
   terminal runtime rejected background-process control. The updated CSS is
   therefore statically validated but has not yet been browser-screenshot
   verified in a newly built running Panel process. This does not invalidate
-  the separately completed RFB authentication and framebuffer acceptance.
+   the separately completed RFB authentication and framebuffer acceptance.
+
+## Latest Acceptance Evidence (2026-08-19, current-source HTTP runtime)
+
+- **Current-source runtime:** The current `cmd/panel` source was explicitly
+  built as a separate acceptance executable and started on loopback
+  `127.0.0.1:18090` with the existing acceptance database. The older
+  `127.0.0.1:18089` probe process was left running and was not replaced.
+- **Authenticated HTTP smoke:** A temporary local admin created through the
+  existing `panelctl admin create` command authenticated successfully. The
+  dashboard, servers, monitoring, terminal, files, transfers, remote desktop,
+  software, host operations, services, processes, ports, alerts, audit, and
+  settings pages returned HTTP 200. The AI and Agents navigation entries
+  redirected under this account and are not claimed as live page acceptance.
+- **Remote desktop runtime:** Windows capability returned HTTP 200 with VNC
+  available. The current-source remote desktop page contained the explicit
+  frame height and viewport width/height constraints introduced by the renderer
+  fix. An authenticated VNC session creation returned HTTP 200 with a
+  purpose-bound `vnc` tunnel URL, and explicit session deletion returned HTTP
+  204. No credential was persisted or printed.
+- **Environment limits:** The in-app browser connector was unavailable because
+  its trusted RPC dependency could not resolve in the current runtime. The
+  current system also has no `node` executable and no `gcc`, so JavaScript
+  syntax checks and `CGO_ENABLED=1 go test -race ./...` are recorded as tooling
+  blocked. Plain Go tests, vet, build, targeted VNC tests, PowerShell parsing,
+  and diff checks passed.
