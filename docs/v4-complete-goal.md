@@ -31,6 +31,16 @@ as part of the platform installer. This preserves Agent ID, Host ID, credential
 and allowed roots, while rejecting non-HTTP Panel URLs and removing stale TLS
 configuration fields; it is not a new enrollment path.
 
+Local HTTP integration evidence (2026-08-19): an isolated Go Panel bound to
+`127.0.0.1` returned HTTP 200 for every formal page (Dashboard, Servers,
+Monitoring, Terminal, Files, Transfers, Software, Host Operations, Services,
+Processes, Ports, Alerts, Audit, Settings, and Remote Desktop) with an
+authenticated local test session. Dashboard, Hosts, Audit, Transfers, Software,
+Alerts, Settings, and AI APIs returned 200; unauthenticated Dashboard, Software,
+and Audit requests returned 401. This verifies routing and baseline auth only:
+the isolated database has no real Host, Agent, or provider, so it is not a
+replacement for browser, Windows/Linux, or multi-host acceptance.
+
 | Area | Status | Automated evidence | Real-machine evidence | Remaining |
 | --- | --- | --- | --- | --- |
 | Auth, session, admin/member HostAccess | completed | `internal/auth`, `internal/hosts`, Web tests | Phase 3 admin/member checks | Add parity coverage for every new route |
