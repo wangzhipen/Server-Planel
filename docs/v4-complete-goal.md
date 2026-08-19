@@ -546,7 +546,7 @@ audit.
 - **Real Windows security execution:** The elevated installer completed with
   exit code 0 after service migration. `ServerPanelV4Agent` is
   `LocalSystem/Automatic/Running`; the config ACL is restricted to SYSTEM and
-  Administrators; TightVNC is authenticated, loopback-only, and listens on
+  Administrators; TightVNC authentication is enabled, loopback-only, and listens on
   `127.0.0.1:5900`. Localized Windows Home detection now recognizes
   `CoreCountrySpecific` editions.
 - **Code fix:** The Windows bootstrap now materializes the downloaded script to
