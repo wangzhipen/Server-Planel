@@ -50,7 +50,7 @@ func TestInstalledRequiresHostAccessAndUsesAuthorizedHost(t *testing.T) {
 
 func TestDirectInventoryCommandIsCatalogDerived(t *testing.T) {
 	command, err := directInventoryCommand("nginx")
-	if err != nil || command == "" || !containsAll(command, "dpkg-query", "rpm", "apk", "-- nginx") {
+	if err != nil || command == "" || !containsAll(command, "dpkg-query", "rpm", "apk", "nginx") {
 		t.Fatalf("catalog inventory command=%q err=%v", command, err)
 	}
 	if _, err = directInventoryCommand("nginx; whoami"); !errors.Is(err, ErrUnsupportedSoftware) {
@@ -64,6 +64,37 @@ func TestDirectInventoryCommandIsCatalogDerived(t *testing.T) {
 	}
 	if _, _, parseErr := parseInventoryOutput("unexpected"); parseErr == nil {
 		t.Fatal("invalid inventory output was accepted")
+	}
+}
+
+func TestDirectInventoryUsesDistributionCandidates(t *testing.T) {
+	for _, test := range []struct {
+		software string
+		markers  []string
+	}{
+		{software: "java", markers: []string{"openjdk-17-jre", "java-17-openjdk", "openjdk17-jre", "apk info -e -v"}},
+		{software: "docker", markers: []string{"docker-ce", "moby-engine", "docker.io"}},
+		{software: "apache", markers: []string{"apache2", "httpd"}},
+	} {
+		t.Run(test.software, func(t *testing.T) {
+			command, err := directInventoryCommand(test.software)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !containsAll(command, test.markers...) {
+				t.Fatalf("inventory command does not contain candidates: %s", command)
+			}
+		})
+	}
+}
+
+func TestInventoryResponseRequiresRequestedSoftware(t *testing.T) {
+	response, err := validateInventoryResponse([]byte(`{"success":true,"operation":"inventory","softwareId":"nginx","installed":true,"version":"1.24"}`), "nginx")
+	if err != nil || !response.Installed {
+		t.Fatalf("valid inventory response=%#v err=%v", response, err)
+	}
+	if _, err = validateInventoryResponse([]byte(`{"success":true,"operation":"inventory","softwareId":"docker"}`), "nginx"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("mismatched software response err=%v", err)
 	}
 }
 

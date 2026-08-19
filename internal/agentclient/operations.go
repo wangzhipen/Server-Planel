@@ -27,7 +27,7 @@ type Operations struct {
 	mu               sync.Mutex
 	sessions         map[string]processSession
 	fileSessions     map[string]struct{}
-	softwareSessions map[string]struct{}
+	softwareSessions map[string]*softwareSession
 	uploads          map[string]*uploadSession
 	desktops         map[string]*desktopSession
 	files            fileaccess.Policy
@@ -48,9 +48,13 @@ type desktopSession struct {
 	conn    net.Conn
 	purpose string
 }
+type softwareSession struct {
+	cancel context.CancelFunc
+	queue  chan protocol.TunnelFrame
+}
 
 func NewOperations(policy fileaccess.Policy) *Operations {
-	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, softwareSessions: map[string]struct{}{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, files: policy}
+	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, softwareSessions: map[string]*softwareSession{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, files: policy}
 }
 
 func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
@@ -64,9 +68,15 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 			return
 		}
 		if frame.Purpose == "software" {
+			workerContext, cancel := context.WithCancel(parent)
+			session := &softwareSession{cancel: cancel, queue: make(chan protocol.TunnelFrame, 16)}
 			o.mu.Lock()
-			o.softwareSessions[frame.SessionID] = struct{}{}
+			if previous := o.softwareSessions[frame.SessionID]; previous != nil {
+				previous.cancel()
+			}
+			o.softwareSessions[frame.SessionID] = session
 			o.mu.Unlock()
+			go o.runSoftwareSession(workerContext, session, send)
 			_ = send(protocol.TunnelFrame{Type: "opened", SessionID: frame.SessionID, Purpose: frame.Purpose})
 			return
 		}
@@ -90,7 +100,7 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 			return
 		}
 		if frame.Purpose == "software" {
-			o.software(frame, send)
+			o.enqueueSoftware(frame, send)
 			return
 		}
 		o.file(frame, send)
@@ -532,6 +542,7 @@ func (o *Operations) failOpen(id string, send func(protocol.TunnelFrame) error) 
 func (o *Operations) close(id string) {
 	o.mu.Lock()
 	session := o.sessions[id]
+	software := o.softwareSessions[id]
 	upload := o.uploads[id]
 	desktop := o.desktops[id]
 	delete(o.sessions, id)
@@ -545,6 +556,9 @@ func (o *Operations) close(id string) {
 	}
 	if session.cancel != nil {
 		session.cancel()
+	}
+	if software != nil {
+		software.cancel()
 	}
 	if upload != nil {
 		_ = upload.file.Close()

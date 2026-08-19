@@ -12,6 +12,7 @@
   const bundleVersionSelect = $('#softwareBundleVersion');
   let catalog = [];
   let bundles = [];
+  let installedRequest = 0;
 
   const request = async (url, options) => {
     const response = await fetch(url, { credentials: 'same-origin', ...options });
@@ -52,17 +53,26 @@
   };
   const loadInstalled = async () => {
     const hostId = $('#softwareHost').value;
+    const requestID = ++installedRequest;
     if (!hostId) { renderInstalled([]); installedStatus.textContent = '请选择主机'; return; }
+    renderInstalled([]);
     installedStatus.textContent = '查询中';
-    const body = await request(`/api/v4/software/installed?hostId=${encodeURIComponent(hostId)}`);
-    renderInstalled(body.installed || []);
-    installedStatus.textContent = '已更新';
+    try {
+      const body = await request(`/api/v4/software/installed?hostId=${encodeURIComponent(hostId)}`);
+      if (requestID !== installedRequest || $('#softwareHost').value !== hostId) return;
+      renderInstalled(body.installed || []);
+      installedStatus.textContent = '已更新';
+    } catch (error) {
+      if (requestID !== installedRequest || $('#softwareHost').value !== hostId) return;
+      renderInstalled([]);
+      installedStatus.textContent = error.message || '查询失败';
+    }
   };
   packageSelect.addEventListener('change', renderVersions);
   bundleSelect.addEventListener('change', renderBundleVersions);
   $('[data-software-refresh]').addEventListener('click', () => loadTasks().catch((error) => { message.textContent = error.message; }));
-  $('[data-software-installed-refresh]').addEventListener('click', () => loadInstalled().catch((error) => { installedStatus.textContent = error.message; }));
-  $('#softwareHost').addEventListener('change', () => loadInstalled().catch((error) => { installedStatus.textContent = error.message; }));
+  $('[data-software-installed-refresh]').addEventListener('click', () => { void loadInstalled(); });
+  $('#softwareHost').addEventListener('change', () => { void loadInstalled(); });
   $('[data-software-preflight]').addEventListener('click', async () => {
     message.textContent = '正在执行预检';
     try {
@@ -107,6 +117,6 @@
     } catch (error) { message.textContent = error.message; }
   });
   $('[data-software-detail-close]').addEventListener('click', () => { $('[data-software-detail]').hidden = true; });
-  loadCatalog().then(async () => { await loadTasks(); await loadInstalled(); }).catch((error) => { status.textContent = '不可用'; message.textContent = error.message; });
+  loadCatalog().then(async () => { await loadTasks(); void loadInstalled(); }).catch((error) => { status.textContent = '不可用'; message.textContent = error.message; });
   window.setInterval(() => loadTasks().catch(() => {}), 3000);
 })();

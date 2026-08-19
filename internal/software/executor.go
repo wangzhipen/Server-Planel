@@ -143,7 +143,7 @@ func (e *AgentExecutor) Inventory(ctx context.Context, user hosts.User, host hos
 		if err := channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Purpose: string(agentsession.Software), Payload: payload}); err != nil {
 			return nil, err
 		}
-		response, responseErr := receiveInventoryResponse(ctx, channel)
+		response, responseErr := receiveInventoryResponse(ctx, channel, session.ID, item.ID)
 		if responseErr != nil {
 			return nil, responseErr
 		}
@@ -152,7 +152,7 @@ func (e *AgentExecutor) Inventory(ctx context.Context, user hosts.User, host hos
 	return items, nil
 }
 
-func receiveInventoryResponse(ctx context.Context, channel *agenttunnel.Channel) (protocol.SoftwareResponse, error) {
+func receiveInventoryResponse(ctx context.Context, channel *agenttunnel.Channel, sessionID, softwareID string) (protocol.SoftwareResponse, error) {
 	for {
 		frame, err := channel.Receive(ctx)
 		if err != nil {
@@ -161,21 +161,25 @@ func receiveInventoryResponse(ctx context.Context, channel *agenttunnel.Channel)
 		if frame.Type == "error" {
 			return protocol.SoftwareResponse{}, errors.New(frame.Error)
 		}
-		if frame.Type != "data" {
+		if frame.Type != "data" || frame.SessionID != sessionID || frame.Purpose != string(agentsession.Software) {
 			continue
 		}
-		var response protocol.SoftwareResponse
-		if err := json.Unmarshal(frame.Payload, &response); err != nil {
-			return protocol.SoftwareResponse{}, ErrUnavailable
-		}
-		if response.Operation != "inventory" || !response.Success {
-			if response.Error != "" {
-				return protocol.SoftwareResponse{}, errors.New(response.Error)
-			}
-			return protocol.SoftwareResponse{}, ErrUnavailable
-		}
-		return response, nil
+		return validateInventoryResponse(frame.Payload, softwareID)
 	}
+}
+
+func validateInventoryResponse(payload []byte, softwareID string) (protocol.SoftwareResponse, error) {
+	var response protocol.SoftwareResponse
+	if err := json.Unmarshal(payload, &response); err != nil {
+		return protocol.SoftwareResponse{}, ErrUnavailable
+	}
+	if response.Operation != "inventory" || response.Software != softwareID || !response.Success {
+		if response.Error != "" {
+			return protocol.SoftwareResponse{}, errors.New(response.Error)
+		}
+		return protocol.SoftwareResponse{}, ErrUnavailable
+	}
+	return response, nil
 }
 
 // RouterExecutor selects the transport from the authorized Host model.
@@ -350,12 +354,39 @@ func packageCommand(operation, softwareID string) (string, error) {
 }
 
 func directInventoryCommand(softwareID string) (string, error) {
-	packages := map[string]string{
-		"apache": "apache2", "php": "php", "java": "openjdk", "python": "python3", "nodejs": "nodejs", "nginx": "nginx", "tomcat": "tomcat", "mysql": "mysql-server", "postgresql": "postgresql", "mongodb": "mongodb", "redis": "redis-server", "memcached": "memcached", "rabbitmq": "rabbitmq-server", "kafka": "kafka", "zookeeper": "zookeeper", "elasticsearch": "elasticsearch", "docker": "docker.io",
-	}
-	name := packages[strings.TrimSpace(softwareID)]
-	if name == "" {
+	packages, ok := directInventoryPackages[strings.TrimSpace(softwareID)]
+	if !ok {
 		return "", ErrUnsupportedSoftware
 	}
-	return "if command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f='installed\\t${Version}\\n' -- " + name + " 2>/dev/null || printf 'absent\\t\\n'; elif command -v rpm >/dev/null 2>&1; then rpm -q --qf 'installed\\t%{VERSION}-%{RELEASE}\\n' -- " + name + " 2>/dev/null || printf 'absent\\t\\n'; elif command -v apk >/dev/null 2>&1; then if apk info -e -- " + name + " >/dev/null 2>&1; then printf 'installed\\t\\n'; else printf 'absent\\t\\n'; fi; else printf 'absent\\t\\n'; fi", nil
+	return directInventoryScript(packages), nil
+}
+
+type directInventoryPackageSet struct {
+	Debian []string
+	RPM    []string
+	Alpine []string
+}
+
+var directInventoryPackages = map[string]directInventoryPackageSet{
+	"apache":        {Debian: []string{"apache2"}, RPM: []string{"httpd"}, Alpine: []string{"apache2"}},
+	"php":           {Debian: []string{"php", "php-fpm"}, RPM: []string{"php", "php-fpm"}, Alpine: []string{"php", "php-fpm"}},
+	"java":          {Debian: []string{"default-jre", "openjdk-21-jre", "openjdk-17-jre", "openjdk-11-jre", "openjdk-8-jre"}, RPM: []string{"java-21-openjdk", "java-17-openjdk", "java-11-openjdk", "java-1.8.0-openjdk"}, Alpine: []string{"openjdk21-jre", "openjdk17-jre", "openjdk11-jre", "openjdk8-jre"}},
+	"python":        {Debian: []string{"python3"}, RPM: []string{"python3"}, Alpine: []string{"python3"}},
+	"nodejs":        {Debian: []string{"nodejs"}, RPM: []string{"nodejs"}, Alpine: []string{"nodejs"}},
+	"nginx":         {Debian: []string{"nginx"}, RPM: []string{"nginx"}, Alpine: []string{"nginx"}},
+	"tomcat":        {Debian: []string{"tomcat10", "tomcat9", "tomcat"}, RPM: []string{"tomcat"}, Alpine: []string{"tomcat"}},
+	"mysql":         {Debian: []string{"mysql-server", "mysql-community-server", "mariadb-server"}, RPM: []string{"mysql-community-server", "mysql-server", "mariadb-server"}, Alpine: []string{"mysql", "mariadb"}},
+	"postgresql":    {Debian: []string{"postgresql"}, RPM: []string{"postgresql-server", "postgresql"}, Alpine: []string{"postgresql"}},
+	"mongodb":       {Debian: []string{"mongodb-org", "mongodb"}, RPM: []string{"mongodb-org", "mongodb"}, Alpine: []string{"mongodb"}},
+	"redis":         {Debian: []string{"redis-server"}, RPM: []string{"redis"}, Alpine: []string{"redis"}},
+	"memcached":     {Debian: []string{"memcached"}, RPM: []string{"memcached"}, Alpine: []string{"memcached"}},
+	"rabbitmq":      {Debian: []string{"rabbitmq-server"}, RPM: []string{"rabbitmq-server"}, Alpine: []string{"rabbitmq-server"}},
+	"kafka":         {Debian: []string{"kafka"}, RPM: []string{"kafka"}, Alpine: []string{"kafka"}},
+	"zookeeper":     {Debian: []string{"zookeeper"}, RPM: []string{"zookeeper"}, Alpine: []string{"zookeeper"}},
+	"elasticsearch": {Debian: []string{"elasticsearch"}, RPM: []string{"elasticsearch"}, Alpine: []string{"elasticsearch"}},
+	"docker":        {Debian: []string{"docker.io", "docker-ce", "docker-ce-cli"}, RPM: []string{"docker-ce", "moby-engine", "docker"}, Alpine: []string{"docker"}},
+}
+
+func directInventoryScript(packages directInventoryPackageSet) string {
+	return "if command -v dpkg-query >/dev/null 2>&1; then for pkg in " + strings.Join(packages.Debian, " ") + "; do version=$(dpkg-query -W -f='${Version}' -- \"$pkg\" 2>/dev/null) && { printf 'installed\\t%s\\n' \"$version\"; exit 0; }; done; elif command -v rpm >/dev/null 2>&1; then for pkg in " + strings.Join(packages.RPM, " ") + "; do version=$(rpm -q --qf '%{VERSION}-%{RELEASE}' -- \"$pkg\" 2>/dev/null) && { printf 'installed\\t%s\\n' \"$version\"; exit 0; }; done; elif command -v apk >/dev/null 2>&1; then for pkg in " + strings.Join(packages.Alpine, " ") + "; do version=$(apk info -e -v -- \"$pkg\" 2>/dev/null) && { printf 'installed\\t%s\\n' \"$version\"; exit 0; }; done; fi; printf 'absent\\t\\n'"
 }

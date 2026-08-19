@@ -69,6 +69,32 @@ func TestSoftwareInventoryUsesOnlyCatalogQueries(t *testing.T) {
 	}
 }
 
+func TestSoftwareInventoryUsesDistributionCandidatesAndVersions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux package-manager inventory is not used on Windows")
+	}
+	for _, test := range []struct {
+		software string
+		markers  []string
+	}{
+		{software: "java", markers: []string{"openjdk-17-jre", "java-17-openjdk", "openjdk17-jre", "apk info -e -v"}},
+		{software: "docker", markers: []string{"docker-ce", "moby-engine", "docker.io"}},
+		{software: "apache", markers: []string{"apache2", "httpd"}},
+	} {
+		t.Run(test.software, func(t *testing.T) {
+			_, args, err := fixedSoftwareInventoryCommand(protocol.SoftwareRequest{Operation: "inventory", Software: test.software, Version: "system"})
+			if err != nil || len(args) != 2 {
+				t.Fatalf("inventory command args=%q err=%v", args, err)
+			}
+			for _, marker := range test.markers {
+				if !strings.Contains(args[1], marker) {
+					t.Fatalf("inventory command missing %q: %s", marker, args[1])
+				}
+			}
+		})
+	}
+}
+
 func TestSoftwareHelperArgsAreClosed(t *testing.T) {
 	for _, args := range [][]string{
 		{"install", "nginx; whoami", "system"},

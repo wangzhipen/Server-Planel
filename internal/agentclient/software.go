@@ -21,14 +21,33 @@ var softwareCatalogIDs = map[string]struct{}{
 	"apache": {}, "php": {}, "java": {}, "python": {}, "nodejs": {}, "nginx": {}, "tomcat": {}, "mysql": {}, "postgresql": {}, "mongodb": {}, "redis": {}, "memcached": {}, "rabbitmq": {}, "kafka": {}, "zookeeper": {}, "elasticsearch": {}, "docker": {},
 }
 
-func (o *Operations) software(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
+func (o *Operations) enqueueSoftware(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
 	o.mu.Lock()
-	_, active := o.softwareSessions[frame.SessionID]
+	session := o.softwareSessions[frame.SessionID]
 	o.mu.Unlock()
-	if !active {
+	if session == nil {
 		softwareResponse(frame, send, protocol.SoftwareResponse{Error: "software session is unavailable"})
 		return
 	}
+	select {
+	case session.queue <- frame:
+	default:
+		softwareResponse(frame, send, protocol.SoftwareResponse{Error: "software session is busy"})
+	}
+}
+
+func (o *Operations) runSoftwareSession(ctx context.Context, session *softwareSession, send func(protocol.TunnelFrame) error) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case frame := <-session.queue:
+			o.software(ctx, frame, send)
+		}
+	}
+}
+
+func (o *Operations) software(parent context.Context, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
 	var request protocol.SoftwareRequest
 	if err := json.Unmarshal(frame.Payload, &request); err != nil {
 		softwareResponse(frame, send, protocol.SoftwareResponse{Error: errSoftwareInvalid.Error()})
@@ -39,7 +58,11 @@ func (o *Operations) software(frame protocol.TunnelFrame, send func(protocol.Tun
 		softwareResponse(frame, send, protocol.SoftwareResponse{Operation: request.Operation, Software: request.Software, Error: err.Error()})
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	timeout := 30 * time.Minute
+	if request.Operation == "inventory" {
+		timeout = 20 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, command, args...)
 	var output limitedOperationBuffer
@@ -121,13 +144,44 @@ func fixedSoftwareInventoryCommand(request protocol.SoftwareRequest) (string, []
 		script := "$items = Get-ItemProperty 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\Software\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue; $item = $items | Where-Object { $_.DisplayName -match '" + pattern + "' } | Select-Object -First 1; if ($item) { Write-Output ('installed`t' + [string]$item.DisplayVersion) } else { Write-Output 'absent`t' }"
 		return "powershell.exe", []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script}, nil
 	}
-	packages := map[string]string{"apache": "apache2", "php": "php", "java": "openjdk", "python": "python3", "nodejs": "nodejs", "nginx": "nginx", "tomcat": "tomcat", "mysql": "mysql-server", "postgresql": "postgresql", "mongodb": "mongodb", "redis": "redis-server", "memcached": "memcached", "rabbitmq": "rabbitmq-server", "kafka": "kafka", "zookeeper": "zookeeper", "elasticsearch": "elasticsearch", "docker": "docker.io"}
-	name := packages[strings.TrimSpace(request.Software)]
-	if name == "" {
+	candidates, ok := softwareInventoryPackages[strings.TrimSpace(request.Software)]
+	if !ok {
 		return "", nil, errSoftwareInvalid
 	}
-	script := "if command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f='installed\\t${Version}\\n' -- " + name + " 2>/dev/null || printf 'absent\\t\\n'; elif command -v rpm >/dev/null 2>&1; then rpm -q --qf 'installed\\t%{VERSION}-%{RELEASE}\\n' -- " + name + " 2>/dev/null || printf 'absent\\t\\n'; elif command -v apk >/dev/null 2>&1; then if apk info -e -- " + name + " >/dev/null 2>&1; then printf 'installed\\t\\n'; else printf 'absent\\t\\n'; fi; else printf 'absent\\t\\n'; fi"
-	return "/bin/sh", []string{"-c", script}, nil
+	return "/bin/sh", []string{"-c", softwareInventoryScript(candidates)}, nil
+}
+
+type softwareInventoryPackageSet struct {
+	Debian []string
+	RPM    []string
+	Alpine []string
+}
+
+// These candidates are a closed catalog, not browser input. Different Linux
+// families use different package names for the same product, especially Java,
+// Apache, MySQL/MariaDB, and Docker.
+var softwareInventoryPackages = map[string]softwareInventoryPackageSet{
+	"apache":        {Debian: []string{"apache2"}, RPM: []string{"httpd"}, Alpine: []string{"apache2"}},
+	"php":           {Debian: []string{"php", "php-fpm"}, RPM: []string{"php", "php-fpm"}, Alpine: []string{"php", "php-fpm"}},
+	"java":          {Debian: []string{"default-jre", "openjdk-21-jre", "openjdk-17-jre", "openjdk-11-jre", "openjdk-8-jre"}, RPM: []string{"java-21-openjdk", "java-17-openjdk", "java-11-openjdk", "java-1.8.0-openjdk"}, Alpine: []string{"openjdk21-jre", "openjdk17-jre", "openjdk11-jre", "openjdk8-jre"}},
+	"python":        {Debian: []string{"python3"}, RPM: []string{"python3"}, Alpine: []string{"python3"}},
+	"nodejs":        {Debian: []string{"nodejs"}, RPM: []string{"nodejs"}, Alpine: []string{"nodejs"}},
+	"nginx":         {Debian: []string{"nginx"}, RPM: []string{"nginx"}, Alpine: []string{"nginx"}},
+	"tomcat":        {Debian: []string{"tomcat10", "tomcat9", "tomcat"}, RPM: []string{"tomcat"}, Alpine: []string{"tomcat"}},
+	"mysql":         {Debian: []string{"mysql-server", "mysql-community-server", "mariadb-server"}, RPM: []string{"mysql-community-server", "mysql-server", "mariadb-server"}, Alpine: []string{"mysql", "mariadb"}},
+	"postgresql":    {Debian: []string{"postgresql"}, RPM: []string{"postgresql-server", "postgresql"}, Alpine: []string{"postgresql"}},
+	"mongodb":       {Debian: []string{"mongodb-org", "mongodb"}, RPM: []string{"mongodb-org", "mongodb"}, Alpine: []string{"mongodb"}},
+	"redis":         {Debian: []string{"redis-server"}, RPM: []string{"redis"}, Alpine: []string{"redis"}},
+	"memcached":     {Debian: []string{"memcached"}, RPM: []string{"memcached"}, Alpine: []string{"memcached"}},
+	"rabbitmq":      {Debian: []string{"rabbitmq-server"}, RPM: []string{"rabbitmq-server"}, Alpine: []string{"rabbitmq-server"}},
+	"kafka":         {Debian: []string{"kafka"}, RPM: []string{"kafka"}, Alpine: []string{"kafka"}},
+	"zookeeper":     {Debian: []string{"zookeeper"}, RPM: []string{"zookeeper"}, Alpine: []string{"zookeeper"}},
+	"elasticsearch": {Debian: []string{"elasticsearch"}, RPM: []string{"elasticsearch"}, Alpine: []string{"elasticsearch"}},
+	"docker":        {Debian: []string{"docker.io", "docker-ce", "docker-ce-cli"}, RPM: []string{"docker-ce", "moby-engine", "docker"}, Alpine: []string{"docker"}},
+}
+
+func softwareInventoryScript(packages softwareInventoryPackageSet) string {
+	return "if command -v dpkg-query >/dev/null 2>&1; then for pkg in " + strings.Join(packages.Debian, " ") + "; do version=$(dpkg-query -W -f='${Version}' -- \"$pkg\" 2>/dev/null) && { printf 'installed\\t%s\\n' \"$version\"; exit 0; }; done; elif command -v rpm >/dev/null 2>&1; then for pkg in " + strings.Join(packages.RPM, " ") + "; do version=$(rpm -q --qf '%{VERSION}-%{RELEASE}' -- \"$pkg\" 2>/dev/null) && { printf 'installed\\t%s\\n' \"$version\"; exit 0; }; done; elif command -v apk >/dev/null 2>&1; then for pkg in " + strings.Join(packages.Alpine, " ") + "; do version=$(apk info -e -v -- \"$pkg\" 2>/dev/null) && { printf 'installed\\t%s\\n' \"$version\"; exit 0; }; done; fi; printf 'absent\\t\\n'"
 }
 
 func fixedSoftwarePackageCommand(request protocol.SoftwareRequest) (string, []string, error) {

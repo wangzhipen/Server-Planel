@@ -86,6 +86,14 @@ configuration fields; it is not a new enrollment path.
   browser-supplied package names or commands. This is **automated evidence**;
   deployment to the current Windows/Linux Agents remains a separate real
   acceptance step.
+- Inventory requests now run on a bounded, ordered Agent software-session
+  worker so one inventory command cannot block unrelated tunnel sessions. A
+  close cancels the worker; inventory has a 20-second deadline. Linux inventory
+  uses fixed Debian, RPM, and Alpine package candidates and returns package
+  versions on all three managers. The browser binds results to the selected
+  Host and contains inventory failures to the inventory panel. These are
+  automated safeguards; real Windows/Linux Agent inventory acceptance remains
+  pending.
 - Production shell merge and CSS-only legacy asset boundary.
 - Source-faithful Connect and Upload panels, including original control IDs and
   the production Agent state/credential controls.
