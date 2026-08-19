@@ -610,7 +610,9 @@ audit.
   frame height and viewport width/height constraints introduced by the renderer
   fix. An authenticated VNC session creation returned HTTP 200 with a
   purpose-bound `vnc` tunnel URL, and explicit session deletion returned HTTP
-  204. No credential was persisted or printed.
+  204. The VNC credential was not persisted or printed; temporary local admin
+  accounts used for the HTTP smoke remain in the acceptance database as
+  password hashes because destructive cleanup was not performed.
 - **Environment limits:** The in-app browser connector was unavailable because
   its trusted RPC dependency could not resolve in the current runtime. The
   current system also has no `node` executable and no `gcc`, so JavaScript
