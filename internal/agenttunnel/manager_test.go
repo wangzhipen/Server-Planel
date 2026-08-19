@@ -181,15 +181,25 @@ func TestStalePeerRemovalDoesNotCloseReplacementSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer first.Close()
-	manager.mu.RLock()
-	stale := manager.peers["a"]
-	manager.mu.RUnlock()
+	var stale *peer
+	deadline := time.Now().Add(time.Second)
+	for stale == nil && time.Now().Before(deadline) {
+		manager.mu.RLock()
+		stale = manager.peers["a"]
+		manager.mu.RUnlock()
+		if stale == nil {
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if stale == nil {
+		t.Fatal("first peer did not become active")
+	}
 	second, _, err := websocket.DefaultDialer.Dial(endpoint, headers)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer second.Close()
-	deadline := time.Now().Add(time.Second)
+	deadline = time.Now().Add(time.Second)
 	for {
 		manager.mu.RLock()
 		current := manager.peers["a"]

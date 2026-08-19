@@ -143,6 +143,9 @@ func (m *Manager) replace(next *peer) {
 	}
 }
 func (m *Manager) remove(value *peer) {
+	if value == nil {
+		return
+	}
 	m.mu.Lock()
 	current := m.peers[value.agentID] == value
 	if current {
