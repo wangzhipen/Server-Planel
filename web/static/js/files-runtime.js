@@ -46,7 +46,7 @@
   const openPath = value => { currentPath = value; pathInput.value = value; setStatus('\u6b63\u5728\u52a0\u8f7d'); send({ action: 'list', path: value }); };
   const connect = () => {
     const endpoint = new URL(root.dataset.filesUrl, location.origin);
-    endpoint.protocol = 'ws:';
+    endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     socket = new WebSocket(endpoint);
     socket.onopen = () => setStatus('\u6b63\u5728\u521d\u59cb\u5316');
     socket.onclose = () => { finishUploadRequest()?.reject(new Error('会话已断开')); setStatus('\u5df2\u65ad\u5f00', 'error'); };

@@ -49,7 +49,6 @@ type Services struct {
 	Audit               *audit.Service
 	StaticDir           string
 	LegacyRoot          string
-	SecureCookies       bool
 	ProxyPolicy         TrustedProxyPolicy
 	Monitor             monitoringCollector
 	Terminal            http.Handler
@@ -1440,7 +1439,7 @@ func (s *Server) logout(writer http.ResponseWriter, request *http.Request) {
 }
 
 func (s *Server) secureCookie(request *http.Request) bool {
-	return s.services.SecureCookies || s.services.ProxyPolicy.IsHTTPS(request)
+	return s.services.ProxyPolicy.IsHTTPS(request)
 }
 
 func ValidateStaticDir(path string) error {
