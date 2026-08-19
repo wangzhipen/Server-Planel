@@ -8,16 +8,16 @@ import (
 	"strings"
 )
 
-// TrustedProxyPolicy controls which peers may supply forwarded client
-// address metadata. The Go listener remains HTTP-only and never interprets
-// forwarded protocol or TLS state.
+// TrustedProxyPolicy controls which peers may supply forwarded request
+// metadata. The Go listener remains HTTP-only; a trusted reverse proxy may
+// describe the external HTTPS scheme for cookie and browser transport state.
 type TrustedProxyPolicy struct {
 	prefixes []netip.Prefix
 }
 
 // ParseTrustedProxyPolicy parses a comma, semicolon, or newline separated
 // allowlist of proxy IPs or CIDRs. An empty value intentionally trusts no
-// proxy, which is the safe default for direct HTTP/WS deployments.
+// proxy, which is the secure default for direct HTTP/WS deployments.
 func ParseTrustedProxyPolicy(raw string) (TrustedProxyPolicy, error) {
 	policy := TrustedProxyPolicy{}
 	for _, entry := range strings.FieldsFunc(raw, func(value rune) bool {
@@ -38,6 +38,23 @@ func ParseTrustedProxyPolicy(raw string) (TrustedProxyPolicy, error) {
 		policy.prefixes = append(policy.prefixes, prefix.Masked())
 	}
 	return policy, nil
+}
+
+// IsHTTPS reports the externally visible scheme. TLS terminated by the Go
+// server is not required; only a directly observed TLS request or an
+// X-Forwarded-Proto value from a configured proxy can enable HTTPS state.
+func (p TrustedProxyPolicy) IsHTTPS(request *http.Request) bool {
+	if request != nil && request.TLS != nil {
+		return true
+	}
+	if !p.trusted(request) {
+		return false
+	}
+	values := strings.Split(request.Header.Get("X-Forwarded-Proto"), ",")
+	if len(values) == 0 || strings.TrimSpace(values[0]) == "" {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(values[0]), "https")
 }
 
 func (p TrustedProxyPolicy) trusted(request *http.Request) bool {

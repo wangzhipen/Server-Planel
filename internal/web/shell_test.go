@@ -106,7 +106,7 @@ func TestWindowsInstallCommandAllowsExternalHTTPArtifact(t *testing.T) {
 	}
 }
 
-func TestWindowsInstallCommandAlwaysUsesHTTPPanelURL(t *testing.T) {
+func TestWindowsInstallCommandUsesTrustedExternalHTTPS(t *testing.T) {
 	services := NewTestServices()
 	policy, err := ParseTrustedProxyPolicy("10.0.0.0/8")
 	if err != nil {
@@ -120,8 +120,8 @@ func TestWindowsInstallCommandAlwaysUsesHTTPPanelURL(t *testing.T) {
 	t.Setenv("PANEL_V4_WINDOWS_AGENT_URI", "http://panel.example.test/downloads/agent.exe")
 	t.Setenv("PANEL_V4_WINDOWS_AGENT_SHA256", strings.Repeat("a", 64))
 	command := server.windowsInstallCommand(request, "registration-token")
-	if !strings.Contains(command, "http://panel.example.test") || strings.Contains(command, "https://panel.example.test") {
-		t.Fatalf("install command must use HTTP panel URL: %q", command)
+	if !strings.Contains(command, "https://panel.example.test") {
+		t.Fatalf("trusted HTTPS install command did not use external HTTPS URL: %q", command)
 	}
 }
 

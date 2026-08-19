@@ -14,9 +14,10 @@ rendering, xterm/noVNC, file selection, progress, and streaming.
 
 The active Go V4 Panel listener remains HTTP/WS-only and never loads a TLS
 certificate or private key. A trusted external reverse proxy may terminate
-HTTPS/WSS, but protocol and TLS state are not consumed by the Panel or Agent.
-Direct development traffic remains HTTP/WS. Earlier self-signed-certificate
-browser blocks below are historical evidence, not a Go listener requirement.
+HTTPS/WSS and forward HTTP/WS; its allowlisted `X-Forwarded-Proto` controls
+Secure session cookies and browser/Agent WSS URL selection. Direct development
+traffic remains HTTP/WS. Earlier self-signed-certificate browser blocks below
+are historical evidence, not a Go listener requirement.
 
 The panel and Agent never load, generate, validate, or persist certificates,
 private keys, CA files, or SPKI pins. Public deployment must not expose the
@@ -205,12 +206,13 @@ Agent, multi-host, and browser acceptance remain pending stronger evidence.
 
 ## Latest Acceptance Evidence (2026-08-19, proxy-aware HTTP/WSS)
 
-- **Code fix:** Removed forwarded protocol handling from the Panel and Nginx.
-  Trusted proxy configuration is limited to client-address attribution; session
-  cookies and Agent/browser transport remain HTTP/WS-compatible.
-- **Code fix:** HTTP and HTTPS Agent Panel URLs still map to `ws://` and `wss://`
-  tunnel endpoints when explicitly configured, while generated Panel URLs stay
-  HTTP and never depend on certificates or forwarded TLS state.
+- **Code fix:** Restored trusted reverse-proxy awareness without restoring Go
+  certificate management. `X-Forwarded-Proto=https` is honored only from an
+  allowlisted proxy CIDR, enabling Secure session cookies and HTTPS-derived
+  browser/Agent WSS URLs; untrusted forwarded headers remain ignored.
+- **Code fix:** HTTP and HTTPS Agent Panel URLs now map to `ws://` and `wss://`
+  tunnel endpoints. Windows install commands use the externally visible HTTPS
+  scheme only when the request is direct TLS or comes from a trusted proxy.
 - **Code fix:** The compatibility shell CSP permits both `ws:` and `wss:` so a
   reverse proxy can terminate TLS while the Go listener remains HTTP-only.
 - **Automated execution:** Targeted Go tests, `go test ./...`, `go vet ./...`,
@@ -458,10 +460,11 @@ audit.
 
 ## Latest Acceptance Evidence (2026-08-19, HTTP proxy transport and browser smoke)
 
-- **Code fix:** The Nginx HTTP listener no longer forwards external TLS state.
-  The Go trust policy accepts only configured `X-Forwarded-For` client-address
-  metadata; cookies and transport do not depend on certificates or proxy
-  protocol headers.
+- **Code fix:** The Nginx HTTP listener now forwards `X-Forwarded-Proto` on
+  login, transfer, WebSocket, and general Panel requests. The Go trust policy
+  still accepts that value only from configured proxy CIDRs, so external TLS
+  termination can safely produce Secure cookies and WSS URLs without adding
+  certificate handling back to the Panel or Agent.
 - **Real execution:** The configured Windows `ServerPanelV4Agent` and
   `TightVNC` services were confirmed `Automatic` and `Running`; TightVNC was
   bound only to `127.0.0.1:5900`. The Linux VM at `192.168.64.125` passed ping,
