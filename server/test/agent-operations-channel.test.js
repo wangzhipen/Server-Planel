@@ -20,6 +20,15 @@ test('Agent TCP relay opens only an allowlisted loopback target after a client c
   assert.equal(ws.sent.some(message => message.type === 'tcp.open'), false);
   const client = net.createConnection({ host: endpoint.host, port: endpoint.port });
   await new Promise((resolve, reject) => { client.once('connect', resolve); client.once('error', reject); });
+  await new Promise((resolve, reject) => {
+    const deadline = Date.now() + 1000;
+    const check = () => {
+      if (ws.sent.some(message => message.type === 'tcp.open')) return resolve();
+      if (Date.now() >= deadline) return reject(new Error('tcp.open was not sent after client connection'));
+      setTimeout(check, 1);
+    };
+    check();
+  });
   assert.deepEqual(ws.sent.find(message => message.type === 'tcp.open'), { type: 'tcp.open', sessionId: endpoint.sessionId, port: 3389 });
   client.write('hello');
   await new Promise(resolve => setTimeout(resolve, 20));

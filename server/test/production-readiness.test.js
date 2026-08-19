@@ -19,10 +19,11 @@ const secureEnvironment = {
   REMOTE_DESKTOP_URL: 'https://guacamole.example.com/guacamole',
   GUACAMOLE_JSON_SECRET: '00112233445566778899aabbccddeeff',
   PROMETHEUS_URL: 'https://prometheus.example.com',
+  PANEL_HTTP_BOUNDARY_CONFIRMED: 'true',
 };
 
 test('production readiness reports safe deploy checks without returning secrets', () => {
-  const result = evaluateProductionReadiness({ env: secureEnvironment, tlsEnabled: true, storageWritable: true });
+  const result = evaluateProductionReadiness({ env: secureEnvironment, storageWritable: true });
   assert.equal(result.status, 'ready');
   assert.equal(result.blockers, 0);
   assert.equal(result.credentialStorage, 'ready');
@@ -32,8 +33,8 @@ test('production readiness reports safe deploy checks without returning secrets'
 });
 
 test('credential storage readiness rejects missing and malformed keys without exposing the key', () => {
-  const missing = evaluateProductionReadiness({ env: { ...secureEnvironment, PANEL_CREDENTIAL_ENCRYPTION_KEY: '' }, tlsEnabled: true, storageWritable: true });
-  const invalid = evaluateProductionReadiness({ env: { ...secureEnvironment, PANEL_CREDENTIAL_ENCRYPTION_KEY: Buffer.alloc(16).toString('base64') }, tlsEnabled: true, storageWritable: true });
+  const missing = evaluateProductionReadiness({ env: { ...secureEnvironment, PANEL_CREDENTIAL_ENCRYPTION_KEY: '' }, storageWritable: true });
+  const invalid = evaluateProductionReadiness({ env: { ...secureEnvironment, PANEL_CREDENTIAL_ENCRYPTION_KEY: Buffer.alloc(16).toString('base64') }, storageWritable: true });
   assert.equal(missing.credentialStorage, 'unavailable');
   assert.equal(invalid.credentialStorage, 'unavailable');
   assert.equal(missing.checks.find(item => item.id === 'credential-storage').status, 'fail');
@@ -44,15 +45,22 @@ test('credential storage readiness rejects missing and malformed keys without ex
 
 test('strict production configuration rejects weak transport and host verification', () => {
   const env = { ...secureEnvironment, PANEL_JWT_SECRET: 'short', REQUIRE_SSH_HOST_KEY: 'false', SSH_HOST_KEY_FINGERPRINTS: '' };
-  const result = evaluateProductionReadiness({ env, tlsEnabled: false, storageWritable: true });
+  const result = evaluateProductionReadiness({ env, storageWritable: true });
   assert.equal(result.status, 'blocked');
-  assert.ok(result.blockers >= 3);
+  assert.ok(result.blockers >= 2);
   assert.throws(() => assertProductionConfiguration(result), /生产配置未通过/);
 });
 
-test('trusted reverse proxy TLS is accepted only with an explicit proxy seam', () => {
-  const env = { ...secureEnvironment, TLS_TERMINATED_BY_PROXY: 'true', TRUST_PROXY: 'loopback' };
-  const result = evaluateProductionReadiness({ env, tlsEnabled: false, storageWritable: true });
+test('HTTP-only transport does not require certificate settings', () => {
+  const env = { ...secureEnvironment, TLS_KEY_PATH: '', TLS_CERT_PATH: '', REQUIRE_TLS: 'true' };
+  const result = evaluateProductionReadiness({ env, storageWritable: true });
   assert.equal(result.checks.find(item => item.id === 'transport').status, 'pass');
   assert.doesNotThrow(() => assertProductionConfiguration(result));
+});
+
+test('HTTP-only transport still requires an explicitly controlled network boundary', () => {
+  const env = { ...secureEnvironment, PANEL_HTTP_BOUNDARY_CONFIRMED: 'false' };
+  const result = evaluateProductionReadiness({ env, storageWritable: true });
+  assert.equal(result.checks.find(item => item.id === 'transport').status, 'fail');
+  assert.throws(() => assertProductionConfiguration(result), /HTTP\/WS/);
 });

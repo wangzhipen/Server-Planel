@@ -3,8 +3,8 @@
 function check(id, label, status, message) { return { id, label, status, message }; }
 function enabled(value) { return String(value || '').toLowerCase() === 'true'; }
 
-function evaluateProductionReadiness({ env = process.env, tlsEnabled = false, storageWritable = false, databaseReady = true } = {}) {
-  const proxyTransport = enabled(env.TLS_TERMINATED_BY_PROXY) && Boolean(String(env.TRUST_PROXY || '').trim());
+function evaluateProductionReadiness({ env = process.env, storageWritable = false, databaseReady = true } = {}) {
+  const httpBoundaryConfirmed = enabled(env.PANEL_HTTP_BOUNDARY_CONFIRMED);
   const jwtStrong = String(env.PANEL_JWT_SECRET || '').length >= 32;
   const authFile = Boolean(String(env.PANEL_AUTH_FILE || '').trim());
   const authEnvironment = Boolean(env.PANEL_AUTH_USER) && String(env.PANEL_AUTH_PASSWORD || '').length >= 12;
@@ -20,7 +20,7 @@ function evaluateProductionReadiness({ env = process.env, tlsEnabled = false, st
   let prometheusSecure = false;
   try { const url = new URL(String(env.PROMETHEUS_URL || '')); prometheusSecure = url.protocol === 'https:' || ['localhost', '127.0.0.1', '::1'].includes(url.hostname) || enabled(env.PROMETHEUS_ALLOW_INSECURE_HTTP); } catch { prometheusSecure = false; }
   const checks = [
-    check('transport', 'HTTPS 传输', tlsEnabled || proxyTransport ? 'pass' : 'fail', tlsEnabled ? '服务端 TLS 已启用' : proxyTransport ? '由受信反向代理终止 TLS' : '未配置 TLS 或受信反向代理'),
+    check('transport', 'HTTP/WS 边界', httpBoundaryConfirmed ? 'pass' : 'fail', httpBoundaryConfirmed ? '已确认 HTTP/WS 仅位于受控网络边界' : '必须确认 HTTP/WS 仅位于受控网络边界；应用不管理证书'),
     check('jwt', '会话签名', jwtStrong ? 'pass' : 'fail', jwtStrong ? 'JWT 签名密钥长度符合要求' : 'PANEL_JWT_SECRET 至少需要 32 个字符'),
     check('authentication', '管理员登录', authFile || authEnvironment ? 'pass' : 'fail', authFile ? '使用独立管理员认证文件' : authEnvironment ? '使用部署环境管理员凭据' : '未配置有效管理员凭据'),
     check('host-key', 'SSH 主机校验', hostVerification ? 'pass' : 'fail', hostVerification ? '已强制校验已登记指纹' : '必须启用 SSH 主机指纹校验'),

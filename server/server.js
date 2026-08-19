@@ -10,7 +10,6 @@ const crypto = require('crypto');
 const { version: PANEL_VERSION } = require('./package.json');
 const { createConnectionTicketStore } = require('./connection-ticket-store');
 const http = require('http');
-const https = require('https');
 const { WebSocketServer } = require('ws');
 const { Client: SSHClient } = require('ssh2');
 const cors = require('cors');
@@ -107,35 +106,11 @@ const sendApplicationShell = (_req, res) => {
   res.type('html').set('Cache-Control', 'no-store').send(template.replaceAll('__ASSET_VERSION__', ASSET_VERSION));
 };
 const PORT = process.env.PORT || 3000;
-const HTTPS_PORT = process.env.HTTPS_PORT || 3443;
 const BIND_HOST = process.env.BIND_HOST || '0.0.0.0';
-const TRUST_PROXY = String(process.env.TRUST_PROXY || '').trim();
-const TLS_TERMINATED_BY_PROXY = process.env.TLS_TERMINATED_BY_PROXY === 'true';
-if (TRUST_PROXY) {
-  const trustedProxy = /^\d+$/.test(TRUST_PROXY) ? Number(TRUST_PROXY) : TRUST_PROXY;
-  app.set('trust proxy', trustedProxy);
-}
-const TLS_KEY_PATH = process.env.TLS_KEY_PATH;
-const TLS_CERT_PATH = process.env.TLS_CERT_PATH;
-const TLS_ENABLED = Boolean(TLS_KEY_PATH && TLS_CERT_PATH && fs.existsSync(TLS_KEY_PATH) && fs.existsSync(TLS_CERT_PATH));
-function tlsSpkiSha256(certPath) {
-  if (!certPath || !fs.existsSync(certPath)) return '';
-  const certificate = new crypto.X509Certificate(fs.readFileSync(certPath));
-  const digest = crypto.createHash('sha256').update(certificate.publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
-  return `sha256//${digest}`;
-}
-const AGENT_TLS_SPKI_SHA256 = String(process.env.AGENT_TLS_SPKI_SHA256 || '').trim() || (TLS_ENABLED ? tlsSpkiSha256(TLS_CERT_PATH) : '');
-if ((process.env.REQUIRE_TLS === 'true' || process.env.NODE_ENV === 'production') && !TLS_ENABLED && !(TLS_TERMINATED_BY_PROXY && TRUST_PROXY)) {
-  throw new Error('REQUIRE_TLS=true but TLS_KEY_PATH/TLS_CERT_PATH are not valid');
-}
-const server = TLS_ENABLED
-  ? https.createServer({ key: fs.readFileSync(TLS_KEY_PATH), cert: fs.readFileSync(TLS_CERT_PATH) }, app)
-  : http.createServer(app);
-const redirectServer = TLS_ENABLED ? http.createServer((req, res) => {
-  const host = (req.headers.host || 'localhost').replace(/:\d+$/, '');
-  res.writeHead(308, { Location: `https://${host}:${HTTPS_PORT}${req.url}` });
-  res.end();
-}) : null;
+// The legacy entry point is retained only for compatibility tests and local
+// migrations. It is deliberately HTTP-only; the Go V4 panel is the production
+// runtime and owns the same HTTP/WS transport contract.
+const server = http.createServer(app);
 
 // 上传目录
 const UPLOAD_DIR = path.resolve(process.env.PANEL_UPLOAD_DIR || path.join(__dirname, '..', 'uploads'));
@@ -179,7 +154,7 @@ async function probeDatabase() {
   try { await database.get('SELECT 1 AS ready'); return true; }
   catch (error) { markDatabaseUnavailable(error); return false; }
 }
-const getProductionReadiness = () => evaluateProductionReadiness({ env: process.env, tlsEnabled: TLS_ENABLED, storageWritable: uploadDirectoryWritable, databaseReady });
+const getProductionReadiness = () => evaluateProductionReadiness({ env: process.env, storageWritable: uploadDirectoryWritable, databaseReady });
 const productionReadiness = getProductionReadiness();
 if (!isCredentialStorageAvailable()) console.warn('PANEL_CREDENTIAL_ENCRYPTION_KEY is required for Host Credential storage.');
 if (process.env.NODE_ENV === 'production') assertProductionConfiguration(productionReadiness);
@@ -187,19 +162,17 @@ if (process.env.NODE_ENV === 'production') assertProductionConfiguration(product
 const allowedOrigins = String(process.env.CORS_ORIGIN || '').split(',').map(value => value.trim()).filter(Boolean);
 app.use(cors(allowedOrigins.length ? { origin: allowedOrigins } : { origin: false }));
 app.use(express.json({ limit: '6mb' }));
-if (TLS_TERMINATED_BY_PROXY) {
-  app.use((req, res, next) => req.secure ? next() : res.status(426).json({ success: false, message: '生产环境仅允许 HTTPS 访问' }));
-}
 const cspConnectOrigins = allowedOrigins.map(origin => {
   try { return new URL(origin).origin; } catch { return ''; }
 }).filter(Boolean).join(' ');
 app.use((_req, res, next) => {
+  // The application never terminates TLS, but an external gateway may serve
+  // this compatibility UI over HTTPS and proxy its WebSocket as WSS.
   res.setHeader('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss: ${cspConnectOrigins}; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'same-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-  if (TLS_ENABLED || _req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   next();
 });
 app.get('/', sendApplicationShell);
@@ -906,7 +879,7 @@ async function initializePersistence() {
     aiContextService = createAIContextService({ hosts: hostRepository, monitoring: monitoringRepository, alerts: alertingRepository, softwareTasks: softwareTaskRepository, transfers: transferRepository });
     resolveHostConnection = createHostConnectionResolver(hostRepository, credentialRepository);
     agentRouter = createAgentRouter({ agents: agentRepository, hosts: hostRepository, monitoring: monitoringRepository, writeAuditEntry });
-    persistenceRouter.use(createAssetRouter({ hosts: hostRepository, credentials: credentialRepository, hostAccessResolver, agents: agentRepository, agentChannels, monitoring: monitoringRepository, panelPublicUrl: process.env.PANEL_PUBLIC_URL, agentTlsSpkiSha256: AGENT_TLS_SPKI_SHA256, store: assetStore, mappings: migrationMappingRepository, settings: settingsRepository, writeAuditEntry, testConnection: testManagedConnection, draftTestConnection: testSSHConnection, issueConnectionTicket, resolveHostConnection, isHostActive: hostId => (activeTerminalHostSessions.get(String(hostId)) || 0) > 0, hasActiveSoftwareTask: hostId => softwareTaskRepository.hasActiveForHost(hostId), onDatabaseUnavailable: markDatabaseUnavailable, onMonitoringSettingsChanged: () => monitoringScheduler?.restart() }));
+    persistenceRouter.use(createAssetRouter({ hosts: hostRepository, credentials: credentialRepository, hostAccessResolver, agents: agentRepository, agentChannels, monitoring: monitoringRepository, panelPublicUrl: process.env.PANEL_PUBLIC_URL, store: assetStore, mappings: migrationMappingRepository, settings: settingsRepository, writeAuditEntry, testConnection: testManagedConnection, draftTestConnection: testSSHConnection, issueConnectionTicket, resolveHostConnection, isHostActive: hostId => (activeTerminalHostSessions.get(String(hostId)) || 0) > 0, hasActiveSoftwareTask: hostId => softwareTaskRepository.hasActiveForHost(hostId), onDatabaseUnavailable: markDatabaseUnavailable, onMonitoringSettingsChanged: () => monitoringScheduler?.restart() }));
     persistenceRouter.use(createMonitoringRouter({ hosts: hostRepository, agents: agentRepository, monitoring: monitoringRepository, collector: new MonitoringCollector(), resolveHostConnection, writeAuditEntry }));
     persistenceRouter.use(createHostOperationsRouter({
       hosts: hostRepository,
@@ -940,20 +913,19 @@ async function startServer() {
   if (monitoringScheduler) await monitoringScheduler.start();
   if (notificationWorker) await notificationWorker.start();
   if (softwareTaskWorker) await softwareTaskWorker.start();
-  server.listen(TLS_ENABLED ? HTTPS_PORT : PORT, BIND_HOST, () => {
+  server.listen(PORT, BIND_HOST, () => {
   console.log(`
 ╔══════════════════════════════════════════════════════╗
 ║   🚀 服务器面板已启动                                ║
-║   📡 前端:     ${TLS_ENABLED ? `https://localhost:${HTTPS_PORT}` : `http://localhost:${PORT}`}                  ║
-║   🔌 Shell:    ${TLS_ENABLED ? 'wss' : 'ws'}://localhost:${TLS_ENABLED ? HTTPS_PORT : PORT}/ws/terminal        ║
-║   📦 安装流:   ${TLS_ENABLED ? 'wss' : 'ws'}://localhost:${TLS_ENABLED ? HTTPS_PORT : PORT}/ws/software-install ║
+║   📡 前端:     http://localhost:${PORT}                  ║
+║   🔌 Shell:    ws://localhost:${PORT}/ws/terminal        ║
+║   📦 安装流:   ws://localhost:${PORT}/ws/software-install ║
 ║   📁 上传目录: ${UPLOAD_DIR}  ║
 ║   ⏰ 启动时间: ${new Date().toLocaleString('zh-CN')}              ║
 ╚══════════════════════════════════════════════════════╝
   `);
   });
 
-  if (redirectServer) redirectServer.listen(PORT, BIND_HOST, () => console.log(`[TLS] HTTP ${PORT} 已跳转至 HTTPS ${HTTPS_PORT}`));
 }
 
 startServer().catch(error => {
@@ -988,7 +960,6 @@ async function shutdown(signal) {
       new Promise(resolve => setTimeout(resolve, 5000)),
     ]);
   }
-  redirectServer?.close();
   const forceTimer = setTimeout(() => process.exit(1), 10000);
   forceTimer.unref();
   server.close(() => {

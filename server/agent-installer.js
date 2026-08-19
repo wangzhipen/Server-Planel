@@ -9,43 +9,25 @@ const { version: PANEL_AGENT_VERSION } = require('./package.json');
 function buildAgentInstallScript() {
   return `#!/usr/bin/env bash
 set -euo pipefail
-SERVER=""; AGENT_ID=""; REGISTRATION_TOKEN=""; TLS_SPKI_SHA256=""
+SERVER=""; AGENT_ID=""; REGISTRATION_TOKEN=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --server) SERVER="$2"; shift 2 ;;
     --agent-id) AGENT_ID="$2"; shift 2 ;;
     --token) REGISTRATION_TOKEN="$2"; shift 2 ;;
-    --tls-spki-sha256) TLS_SPKI_SHA256="$2"; shift 2 ;;
     *) echo "未知参数: $1" >&2; exit 2 ;;
   esac
 done
 if [ -z "$SERVER" ] || [ -z "$AGENT_ID" ] || [ -z "$REGISTRATION_TOKEN" ]; then
   echo "缺少 --server、--agent-id 或 --token" >&2; exit 2
 fi
-case "$SERVER" in https://*) ;; *) echo "面板地址必须使用 HTTPS" >&2; exit 2 ;; esac
+case "$SERVER" in http://*) ;; *) echo "面板地址必须使用 HTTP" >&2; exit 2 ;; esac
 command -v curl >/dev/null || { echo "需要 curl" >&2; exit 3; }
 command -v python3 >/dev/null || { echo "需要 python3" >&2; exit 3; }
 command -v systemctl >/dev/null || { echo "当前系统不支持 systemd" >&2; exit 3; }
-command -v openssl >/dev/null || { echo "自签名证书接入需要 openssl" >&2; exit 3; }
 umask 077
 INSTALL_DIR=/opt/server-panel-agent
 mkdir -p "$INSTALL_DIR"
-AGENT_CA="$INSTALL_DIR/agent-ca.pem"
-CURL_TLS=()
-if [ -n "$TLS_SPKI_SHA256" ]; then
-  case "$TLS_SPKI_SHA256" in sha256//*) ;; *) echo "TLS 公钥指纹格式无效" >&2; exit 3 ;; esac
-  SERVER_HOST=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.urlparse(sys.argv[1]).hostname or "")' "$SERVER")
-  SERVER_PORT=$(python3 -c 'import sys,urllib.parse; u=urllib.parse.urlparse(sys.argv[1]); print(u.port or 443)' "$SERVER")
-  test -n "$SERVER_HOST" || { echo "无法解析面板地址" >&2; exit 3; }
-  openssl s_client -connect "$SERVER_HOST:$SERVER_PORT" -servername "$SERVER_HOST" -showcerts </dev/null 2>/dev/null \
-    | awk '/BEGIN CERTIFICATE/{capture=1} capture{print} /END CERTIFICATE/{exit}' > "$AGENT_CA"
-  test -s "$AGENT_CA" || { echo "无法获取面板 TLS 证书" >&2; exit 3; }
-  ACTUAL_SPKI="sha256//$(openssl x509 -in "$AGENT_CA" -pubkey -noout | openssl pkey -pubin -outform DER 2>/dev/null | openssl dgst -sha256 -binary | openssl base64 -A)"
-  test "$ACTUAL_SPKI" = "$TLS_SPKI_SHA256" || { echo "面板 TLS 公钥指纹不匹配，已停止安装" >&2; exit 3; }
-  # The SPKI value was verified above with OpenSSL. Keep curl compatible with
-  # older enterprise distributions that do not implement --pinnedpubkey.
-  CURL_TLS=(--cacert "$AGENT_CA")
-fi
 export PANEL_AGENT_ID="$AGENT_ID" PANEL_AGENT_REGISTRATION_TOKEN="$REGISTRATION_TOKEN"
 REGISTER_PAYLOAD=$(python3 - <<'PY'
 import json, os, platform, socket
@@ -58,17 +40,16 @@ print(json.dumps({
 PY
 )
 REGISTER_RESPONSE=$(curl --fail --silent --show-error --connect-timeout 15 --max-time 45 \
-  "\${CURL_TLS[@]}" \
   -H 'Content-Type: application/json' \
   --data-binary "$REGISTER_PAYLOAD" \
   "$SERVER/api/agents/register")
 AGENT_TOKEN=$(printf '%s' "$REGISTER_RESPONSE" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("agentToken", ""))')
 test -n "$AGENT_TOKEN" || { echo "Agent 注册失败" >&2; exit 4; }
-printf 'SERVER=%q\nAGENT_ID=%q\nAGENT_TOKEN=%q\nAGENT_CA=%q\n' "$SERVER" "$AGENT_ID" "$AGENT_TOKEN" "$AGENT_CA" > "$INSTALL_DIR/agent.env"
+printf 'SERVER=%q\nAGENT_ID=%q\nAGENT_TOKEN=%q\n' "$SERVER" "$AGENT_ID" "$AGENT_TOKEN" > "$INSTALL_DIR/agent.env"
 chmod 600 "$INSTALL_DIR/agent.env"
 cat > "$INSTALL_DIR/agent.py" <<'PY'
 #!/usr/bin/env python3
-import json, os, platform, re, shutil, socket, ssl, subprocess, time, urllib.request
+import json, os, platform, re, shutil, socket, subprocess, time, urllib.request
 
 def env_file(path):
     result = {}
@@ -167,13 +148,12 @@ request = urllib.request.Request(
     data=json.dumps(payload).encode(), method='POST',
     headers={'Authorization': 'Agent ' + config['AGENT_TOKEN'], 'Content-Type': 'application/json'},
 )
-tls_context = ssl.create_default_context(cafile=config.get('AGENT_CA') or None)
-with urllib.request.urlopen(request, timeout=30, context=tls_context) as response:
+with urllib.request.urlopen(request, timeout=30) as response:
     if response.status != 200: raise RuntimeError('heartbeat rejected')
 PY
 chmod 700 "$INSTALL_DIR/agent.py"
 curl --fail --silent --show-error --connect-timeout 15 --max-time 45 \
-  "\${CURL_TLS[@]}" "$SERVER/api/agents/runtime.py" -o "$INSTALL_DIR/agent-runtime.py"
+  "$SERVER/api/agents/runtime.py" -o "$INSTALL_DIR/agent-runtime.py"
 chmod 700 "$INSTALL_DIR/agent-runtime.py"
 cat > /etc/systemd/system/server-panel-agent.service <<'UNIT'
 [Unit]
@@ -217,15 +197,13 @@ function buildWindowsAgentInstallScript() {
   return `param(
   [Parameter(Mandatory=$true)][string]$Server,
   [Parameter(Mandatory=$true)][string]$AgentId,
-  [Parameter(Mandatory=$true)][string]$Token,
-  [string]$TlsSpkiSha256 = ''
+  [Parameter(Mandatory=$true)][string]$Token
 )
 $ErrorActionPreference = 'Stop'
-if ($Server -notmatch '^https://') { throw 'Server must use HTTPS' }
+if ($Server -notmatch '^http://') { throw 'Server must use HTTP' }
 $InstallDir = Join-Path $env:ProgramFiles 'ServerPanelAgent'
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 $env:PANEL_AGENT_SERVER = $Server; $env:PANEL_AGENT_ID = $AgentId; $env:PANEL_AGENT_TOKEN = $Token
-if ($TlsSpkiSha256) { Set-Content -LiteralPath (Join-Path $InstallDir 'tls-pin.txt') -Value $TlsSpkiSha256 -Encoding ascii }
 $runtime = @'
 param()
 $ErrorActionPreference = 'Stop'

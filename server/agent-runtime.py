@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Persistent Agent WSS channel for PTY shells, file uploads, and TCP relays."""
+"""Persistent Agent WS channel for PTY shells, file uploads, and TCP relays."""
 import base64
 import fcntl
 import hashlib
@@ -11,7 +11,6 @@ import select
 import shlex
 import signal
 import socket
-import ssl
 import struct
 import subprocess
 import threading
@@ -34,10 +33,8 @@ def read_config():
 class WebSocket:
     def __init__(self, config):
         parsed = urlparse(config['SERVER'])
-        host, port = parsed.hostname, parsed.port or 443
-        raw = socket.create_connection((host, port), timeout=20)
-        context = ssl.create_default_context(cafile=config.get('AGENT_CA') or None)
-        self.sock = context.wrap_socket(raw, server_hostname=host)
+        host, port = parsed.hostname, parsed.port or 80
+        self.sock = socket.create_connection((host, port), timeout=20)
         key = base64.b64encode(os.urandom(16)).decode()
         path = (parsed.path.rstrip('/') or '') + '/ws/agent?agentId=' + config['AGENT_ID']
         request = (

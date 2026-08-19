@@ -105,19 +105,16 @@ test('V2 AI requests use the server context request without depending on the unl
   assert.doesNotMatch(assistant, /buildAiContext\(/);
 });
 
-test('Linux Agent installer is HTTPS-only and performs registration before durable heartbeat', () => {
+test('Linux Agent installer is HTTP-only and performs registration before durable heartbeat', () => {
   const installer = read('server/agent-installer.js');
   const agents = read('server/routes/agents.js');
   assert.match(agents, /agents\/install\.sh/);
-  assert.match(installer, /case "\$SERVER" in https:\/\/*/);
+  assert.match(installer, /case "\$SERVER" in http:\/\/*/);
   assert.match(installer, /\/api\/agents\/register/);
   assert.match(installer, /json\.dumps/);
   assert.match(installer, /--data-binary "\$REGISTER_PAYLOAD"/);
   assert.match(installer, /\/heartbeat/);
-  assert.match(installer, /--tls-spki-sha256/);
-  assert.doesNotMatch(installer, /CURL_TLS=\(--cacert "\$AGENT_CA" --pinnedpubkey/);
-  assert.match(installer, /CURL_TLS=\(--cacert "\$AGENT_CA"\)/);
-  assert.match(installer, /cafile=config\.get\('AGENT_CA'\)/);
+  assert.doesNotMatch(installer, /TLS|SPKI|AGENT_CA|openssl|ssl\./i);
   assert.doesNotMatch(installer, /ssl\._create_unverified_context/);
   assert.match(installer, /chmod 600 "\$INSTALL_DIR\/agent\.env"/);
   assert.doesNotMatch(installer, /REGISTRATION_TOKEN.*agent\.env/);
