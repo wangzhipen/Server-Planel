@@ -1045,7 +1045,7 @@ func (s *Server) windowsInstallCommand(request *http.Request, token string) stri
 		return ""
 	}
 	bootstrapURL := panelURL + "/api/v4/agent/windows/bootstrap.ps1"
-	return "$s=(Invoke-WebRequest -UseBasicParsing " + powerShellSingleQuote(bootstrapURL) + ").Content; & ([scriptblock]::Create($s)) -PanelUrl " + powerShellSingleQuote(panelURL) + " -AgentUri " + powerShellSingleQuote(agentURI) + " -AgentSha256 " + powerShellSingleQuote(agentSHA) + " -RegistrationToken " + powerShellSingleQuote(token)
+	return "$p=Join-Path $env:TEMP ('server-panel-v4-bootstrap-'+[guid]::NewGuid().ToString('N')+'.ps1'); Invoke-WebRequest -UseBasicParsing " + powerShellSingleQuote(bootstrapURL) + " -OutFile $p; & $p -PanelUrl " + powerShellSingleQuote(panelURL) + " -AgentUri " + powerShellSingleQuote(agentURI) + " -AgentSha256 " + powerShellSingleQuote(agentSHA) + " -RegistrationToken " + powerShellSingleQuote(token)
 }
 
 func powerShellSingleQuote(value string) string {

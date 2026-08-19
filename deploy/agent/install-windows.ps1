@@ -30,13 +30,29 @@ $binary = Join-Path $installDir 'server-panel-v4-agent.exe'
 $config = Join-Path $dataDir 'config.json'
 $serviceCommand = '"' + $binary + '" run --config "' + $config + '"'
 
-function Set-AgentServicePath {
+function Set-AgentServiceConfiguration {
     param([string]$PathName)
     $serviceConfig = Get-CimInstance Win32_Service -Filter "Name='ServerPanelV4Agent'" -ErrorAction SilentlyContinue
     if (-not $serviceConfig) { return }
     $serviceKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\ServerPanelV4Agent'
     Set-ItemProperty -LiteralPath $serviceKey -Name ImagePath -Value $PathName
     Set-ItemProperty -LiteralPath $serviceKey -Name Start -Type DWord -Value 2
+    Set-ItemProperty -LiteralPath $serviceKey -Name ObjectName -Value 'LocalSystem'
+    $updated = Get-CimInstance Win32_Service -Filter "Name='ServerPanelV4Agent'"
+    if ($updated.PathName -ne $PathName -or $updated.StartMode -ne 'Auto' -or $updated.StartName -ne 'LocalSystem') { throw 'Failed to update ServerPanelV4Agent service configuration.' }
+}
+
+function Invoke-AgentUpdatePanelURL {
+    $stdout = Join-Path $env:TEMP ('server-panel-v4-agent-update-' + [guid]::NewGuid().ToString('N') + '.out')
+    $stderr = Join-Path $env:TEMP ('server-panel-v4-agent-update-' + [guid]::NewGuid().ToString('N') + '.err')
+    try {
+        # Go's Agent writes successful operational logs to stderr. Start-Process
+        # captures those diagnostics without PowerShell treating them as errors.
+        $process = Start-Process -FilePath $binary -ArgumentList @('update-panel-url','--panel-url',$PanelUrl,'--config',$config) -RedirectStandardOutput $stdout -RedirectStandardError $stderr -Wait -PassThru -NoNewWindow
+        return $process.ExitCode -eq 0
+    } catch {
+        return $false
+    }
 }
 
 New-Item -ItemType Directory -Force -Path $installDir, $dataDir | Out-Null
@@ -46,11 +62,27 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not restrict Agent config ACL.' }
 $service = Get-Service -Name 'ServerPanelV4Agent' -ErrorAction SilentlyContinue
 $restartExistingService = $service -and $service.Status -ne 'Stopped'
 $stoppedExistingService = $false
+$previousBinary = $null
+$previousConfig = $null
+$previousServicePath = ''
 
 try {
     if ($restartExistingService) {
         Stop-Service -Name ServerPanelV4Agent -Force
         $stoppedExistingService = $true
+    }
+    if ($service) {
+        $previousServicePath = (Get-CimInstance Win32_Service -Filter "Name='ServerPanelV4Agent'").PathName
+    }
+    if (Test-Path -LiteralPath $binary -PathType Leaf) {
+        $previousBinary = Join-Path $installDir ('server-panel-v4-agent-pre-migration-' + [guid]::NewGuid().ToString('N') + '.exe')
+        Copy-Item -LiteralPath $binary -Destination $previousBinary
+    }
+    if (Test-Path -LiteralPath $config -PathType Leaf) {
+        $previousConfig = Join-Path $dataDir ('config-pre-migration-' + [guid]::NewGuid().ToString('N') + '.json')
+        Copy-Item -LiteralPath $config -Destination $previousConfig
+        & icacls $previousConfig /inheritance:r /grant:r 'SYSTEM:F' 'Administrators:F' | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Could not protect Agent migration backup.' }
     }
     $temporary = Join-Path $env:TEMP ('server-panel-v4-agent-' + [guid]::NewGuid().ToString('N') + '.exe')
     Invoke-WebRequest -UseBasicParsing -Uri $AgentUri -OutFile $temporary
@@ -61,7 +93,7 @@ try {
         # Move an existing Service to the new executable before rewriting its
         # config. If migration fails, finally can start a binary that still
         # understands the old and new transport formats.
-        Set-AgentServicePath -PathName $serviceCommand
+        Set-AgentServiceConfiguration -PathName $serviceCommand
         Set-Service -Name ServerPanelV4Agent -StartupType Automatic
     }
 
@@ -87,12 +119,19 @@ function Set-TightVncLoopback {
     Restart-Service -Name tvnserver -ErrorAction SilentlyContinue
 }
 
-    $edition = (Get-CimInstance Win32_OperatingSystem).Caption
-    $isHome = $edition -match '(?i)home'
-    $vncListening = $null -ne (Get-NetTCPConnection -State Listen -LocalPort 5900 -ErrorAction SilentlyContinue)
-    if ($isHome -and -not $vncListening -and -not $SkipVncInstall) {
+    $operatingSystem = Get-CimInstance Win32_OperatingSystem
+    $edition = $operatingSystem.Caption
+    # Caption is localized (for example, Windows 10 Home China reports
+    # "家庭中文版"). Client EditionID values beginning with Core identify the
+    # Home family without relying on that display string.
+    $editionID = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue).EditionID
+    $isHome = $edition -match '(?i)home' -or ($operatingSystem.ProductType -eq 1 -and $editionID -match '(?i)^core')
+    $vncListener = Get-NetTCPConnection -State Listen -LocalPort 5900 -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($isHome -and -not $vncListener -and -not $SkipVncInstall) {
         winget install --id GlavSoft.TightVNC --exact --source winget --silent --accept-source-agreements --accept-package-agreements
         if ($LASTEXITCODE -ne 0) { throw 'TightVNC silent installation failed.' }
+    }
+    if ($isHome -and (Get-Service -Name tvnserver -ErrorAction SilentlyContinue)) {
         Set-TightVncLoopback
     }
 
@@ -103,21 +142,27 @@ function Set-TightVncLoopback {
         if ($LASTEXITCODE -ne 0) { throw 'Agent enrollment failed.' }
         $RegistrationToken = $null
     } else {
-        & $binary update-panel-url --panel-url $PanelUrl --config $config 2>$null
-        if ($LASTEXITCODE -ne 0) { throw 'Agent transport migration failed.' }
+        if (-not (Invoke-AgentUpdatePanelURL)) { throw 'Agent transport migration failed.' }
     }
+    & icacls $config /inheritance:r /grant:r 'SYSTEM:F' 'Administrators:F' | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Could not restrict Agent config ACL.' }
 
     if (-not $service) {
         & sc.exe create ServerPanelV4Agent binPath= $serviceCommand start= auto obj= LocalSystem | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'Failed to create ServerPanelV4Agent.' }
         & sc.exe description ServerPanelV4Agent 'Server Panel V4 outbound management agent' | Out-Null
     }
-    Set-AgentServicePath -PathName $serviceCommand
+    Set-AgentServiceConfiguration -PathName $serviceCommand
     Set-Service -Name ServerPanelV4Agent -StartupType Automatic
     Start-Service -Name ServerPanelV4Agent
     $service = Get-Service -Name ServerPanelV4Agent
     if ($service.Status -ne 'Running' -or $service.StartType -ne 'Automatic') { throw 'ServerPanelV4Agent did not reach Running/Automatic.' }
     Write-Output ('ServerPanelV4Agent ready; edition=' + $edition + '; vnc=' + $isHome)
+} catch {
+    if ($previousBinary) { Copy-Item -LiteralPath $previousBinary -Destination $binary -Force }
+    if ($previousConfig) { Copy-Item -LiteralPath $previousConfig -Destination $config -Force }
+    if ($previousServicePath) { Set-AgentServiceConfiguration -PathName $previousServicePath }
+    throw
 } finally {
     if ($restartExistingService -and $stoppedExistingService) {
         $current = Get-Service -Name ServerPanelV4Agent -ErrorAction SilentlyContinue

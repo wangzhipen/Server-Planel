@@ -534,3 +534,29 @@ audit.
 - **Pending:** Browser login for a fresh live-host smoke is waiting for
   action-time permission to enter the temporary acceptance password. No claim
   is made here for that browser credentialed action.
+
+## Latest Acceptance Evidence (2026-08-19, Agent tunnel and VNC follow-up)
+
+- **Real Agent execution:** Through the HTTP Panel and authenticated Agent
+  WebSocket tunnel, Linux shell returned hostname, identity, working directory,
+  and uptime; Windows PowerShell returned hostname, `NT AUTHORITY\\SYSTEM`, and
+  the current directory. Linux and Windows Agent file sessions both completed
+  upload, chunk, finalize, stat, and download with matching reported sizes and
+  checksums. No Direct SSH fallback was used for these checks.
+- **Real Windows security execution:** The elevated installer completed with
+  exit code 0 after service migration. `ServerPanelV4Agent` is
+  `LocalSystem/Automatic/Running`; the config ACL is restricted to SYSTEM and
+  Administrators; TightVNC is authenticated, loopback-only, and listens on
+  `127.0.0.1:5900`. Localized Windows Home detection now recognizes
+  `CoreCountrySpecific` editions.
+- **Code fix:** The Windows bootstrap now materializes the downloaded script to
+  a temporary `.ps1` before self-elevation, so `$PSCommandPath` is valid for the
+  UAC child. It also verifies LocalSystem service configuration, applies VNC
+  policy even when a listener already exists, protects the migrated config ACL,
+  and captures Agent stderr without confusing a successful Go command with a
+  PowerShell failure.
+- **VNC limitation:** A fresh RFB probe reached the Panel/Agent/localhost VNC
+  endpoint and negotiated VNC authentication, but the current registry password
+  did not authenticate. This is an unresolved real-machine blocker; Windows Home
+  VNC is not claimed complete by this entry. The VNC probe did not print or persist
+  any password.

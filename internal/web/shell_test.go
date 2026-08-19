@@ -125,7 +125,7 @@ func TestWindowsInstallCommandUsesTrustedExternalHTTPS(t *testing.T) {
 	}
 }
 
-func TestWindowsInstallerRestoresExistingServiceWhenMigrationFails(t *testing.T) {
+func TestWindowsInstallerMigrationRecoverySourceContract(t *testing.T) {
 	body, err := os.ReadFile(filepath.Join("..", "..", "deploy", "agent", "install-windows.ps1"))
 	if err != nil {
 		t.Fatal(err)
@@ -136,10 +136,20 @@ func TestWindowsInstallerRestoresExistingServiceWhenMigrationFails(t *testing.T)
 		"exit $elevated.ExitCode",
 		"$restartExistingService",
 		"$serviceCommand = '\"' + $binary + '\" run --config \"' + $config + '\"'",
-		"function Set-AgentServicePath",
+		"function Set-AgentServiceConfiguration",
 		"Set-ItemProperty -LiteralPath $serviceKey -Name ImagePath -Value $PathName",
 		"Set-ItemProperty -LiteralPath $serviceKey -Name Start -Type DWord -Value 2",
-		"update-panel-url --panel-url $PanelUrl --config $config 2>$null",
+		"Set-ItemProperty -LiteralPath $serviceKey -Name ObjectName -Value 'LocalSystem'",
+		"$updated.StartName -ne 'LocalSystem'",
+		"function Invoke-AgentUpdatePanelURL",
+		"-RedirectStandardError $stderr",
+		"$editionID = (Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion' -ErrorAction SilentlyContinue).EditionID",
+		"$editionID -match '(?i)^core'",
+		"$key = [byte[]](0x17,0x52,0x6b,0x06,0x23,0x4e,0x58,0x07)",
+		"TransformFinalBlock($plain,0,8)",
+		"& icacls $config /inheritance:r /grant:r 'SYSTEM:F' 'Administrators:F'",
+		"config-pre-migration-",
+		"Copy-Item -LiteralPath $previousBinary -Destination $binary -Force",
 		"try {",
 		"} finally {",
 		"Start-Service -Name ServerPanelV4Agent -ErrorAction Stop",
@@ -147,6 +157,17 @@ func TestWindowsInstallerRestoresExistingServiceWhenMigrationFails(t *testing.T)
 		if !strings.Contains(source, expected) {
 			t.Fatalf("Windows installer must retain migration recovery contract %q", expected)
 		}
+	}
+}
+
+func TestWindowsInstallCommandMaterializesBootstrapForSelfElevation(t *testing.T) {
+	server := NewServer(NewTestServices())
+	request := httptest.NewRequest(http.MethodGet, "http://panel.example.test/servers", nil)
+	t.Setenv("PANEL_V4_WINDOWS_AGENT_URI", "http://panel.example.test/downloads/agent.exe")
+	t.Setenv("PANEL_V4_WINDOWS_AGENT_SHA256", strings.Repeat("a", 64))
+	command := server.windowsInstallCommand(request, "registration-token")
+	if !strings.Contains(command, "-OutFile $p") || !strings.Contains(command, "& $p -PanelUrl") || strings.Contains(command, "[scriptblock]::Create") {
+		t.Fatalf("Windows install command must materialize bootstrap before self-elevation: %q", command)
 	}
 }
 
