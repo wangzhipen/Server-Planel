@@ -17,10 +17,9 @@ the Go runtime and the retained legacy compatibility entry point.
   terminal, file, upload, and remote-desktop clients derive `ws:` or `wss:`
   from the page boundary, while the Go session cookie stays `HttpOnly` and
   `SameSite=Strict` and becomes `Secure` only for a trusted HTTPS proxy.
-- Trusted proxy configuration remains the only source for forwarded client
-  address and external HTTPS state. Trusted `X-Forwarded-Proto=https` enables
-  Secure cookies and browser/Agent WSS, while the Go listener still has no TLS
-  certificate lifecycle.
+- Trusted proxy configuration is limited to forwarded client-address metadata
+  for audit/enrollment attribution. Forwarded protocol and TLS state are
+  ignored, while the Go listener still has no certificate lifecycle.
 - The legacy local-credential helper no longer reports HTTPS as a prerequisite;
   it only requires the browser's Web Crypto implementation when that optional
   legacy flow is used.
