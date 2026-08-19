@@ -619,3 +619,12 @@ audit.
   syntax checks and `CGO_ENABLED=1 go test -race ./...` are recorded as tooling
   blocked. Plain Go tests, vet, build, targeted VNC tests, PowerShell parsing,
   and diff checks passed.
+
+## Latest Acceptance Evidence (2026-08-19, Panel runtime recovery)
+
+- The current-source Panel was started on its existing Agent endpoint
+  `0.0.0.0:18086` using the acceptance database. After a 15-second reconnect
+  window, both the Windows host and Linux VMware host returned `online` from
+  the authenticated `/api/v4/hosts/:id/agent` API.
+- Windows `ServerPanelV4Agent` and TightVNC remained `Automatic / Running`.
+  No enrollment reset, service replacement, or machine shutdown was performed.
