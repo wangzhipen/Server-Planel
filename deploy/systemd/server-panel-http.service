@@ -1,0 +1,39 @@
+[Unit]
+Description=Server Panel V4 (HTTP mode, Go control plane)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=server-panel
+Group=server-panel
+WorkingDirectory=/opt/server-panel/current
+ExecStart=/opt/server-panel/current/server-panel-v4
+# HTTP-only production mode. Bind, ports, and paths come from the env file.
+# No TLS / 443 / certificate / CA / SPKI is configured anywhere.
+EnvironmentFile=/etc/server-panel.env
+Restart=on-failure
+RestartSec=3
+StartLimitIntervalSec=300
+StartLimitBurst=10
+TimeoutStopSec=15
+# Normalized logging to the journal.
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=server-panel
+# Hardening (HTTP port >1024 needs no bind capability).
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/var/lib/server-panel /var/log/server-panel /etc/server-panel
+
+[Install]
+WantedBy=multi-user.target
