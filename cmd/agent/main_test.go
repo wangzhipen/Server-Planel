@@ -55,12 +55,12 @@ func TestUpdatePanelURLPreservesEnrollmentAndRemovesLegacyTLSFields(t *testing.T
 func TestNormalizeTokenHandlesWhitespaceCRLFAndBOM(t *testing.T) {
 	const want = "tok_en-abc123"
 	cases := []string{
-		want,                                  // plain
-		"  " + want + "  ",                   // spaces
-		want + "\n",                          // LF
-		want + "\r\n",                        // CRLF
-		"\ufeff" + want,                      // UTF-8 BOM
-		"\ufeff  " + want + " \r\n",          // BOM + spaces + CRLF
+		want,                        // plain
+		"  " + want + "  ",          // spaces
+		want + "\n",                 // LF
+		want + "\r\n",               // CRLF
+		"\ufeff" + want,             // UTF-8 BOM
+		"\ufeff  " + want + " \r\n", // BOM + spaces + CRLF
 	}
 	for _, in := range cases {
 		if got := normalizeToken(in); got != want {

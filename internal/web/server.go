@@ -40,7 +40,7 @@ const sessionCookie = "panel_v4_session"
 
 // serverVersion is the frozen product version for this release. It is reported by
 // the unauthenticated /health and /ready endpoints and surfaced in the UI footer.
-const serverVersion = "v4.0.0"
+const serverVersion = "v4.0.1"
 
 type Services struct {
 	Database            *sql.DB

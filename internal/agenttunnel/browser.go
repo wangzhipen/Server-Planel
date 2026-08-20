@@ -257,6 +257,8 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 			Type    string          `json:"type"`
 			Data    string          `json:"data"`
 			Request json.RawMessage `json:"request"`
+			Cols    int             `json:"cols"`
+			Rows    int             `json:"rows"`
 		}
 		if json.Unmarshal(body, &message) != nil {
 			continue
@@ -275,6 +277,22 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 			}
 		case "input":
 			if err := channel.Send(protocol.TunnelFrame{Type: "input", SessionID: session.ID, Payload: MarshalPayload(message.Data)}); err != nil {
+				return
+			}
+		case "resize":
+			if session.Purpose != agentsession.Shell && session.Purpose != agentsession.PowerShell {
+				return
+			}
+			if message.Cols < 1 || message.Cols > 1000 || message.Rows < 1 || message.Rows > 1000 {
+				if write(map[string]string{"type": "error", "error": "terminal resize is invalid"}) != nil {
+					return
+				}
+				continue
+			}
+			if err := channel.Send(protocol.TunnelFrame{Type: "resize", SessionID: session.ID, Purpose: string(session.Purpose), Payload: MarshalPayload(struct {
+				Cols int `json:"cols"`
+				Rows int `json:"rows"`
+			}{Cols: message.Cols, Rows: message.Rows})}); err != nil {
 				return
 			}
 		case "file":

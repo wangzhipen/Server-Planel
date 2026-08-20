@@ -6,9 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -20,7 +20,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
 )
 
-const version = "4.0.0"
+const version = "4.0.1"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -148,6 +148,9 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 	if err = config.ValidateRegistered(); err != nil {
 		return err
 	}
+	// The enrolled IDs and credential are durable, but the reported version
+	// belongs to the running binary and must change after an in-place upgrade.
+	config.AgentVersion = version
 	client, err := agentclient.NewHTTPClient(config)
 	if err != nil {
 		log.Fatal(err)

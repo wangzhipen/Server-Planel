@@ -10,12 +10,12 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
@@ -33,8 +33,14 @@ type Operations struct {
 	files            fileaccess.Policy
 }
 type processSession struct {
-	cancel context.CancelFunc
-	input  io.WriteCloser
+	cancel   context.CancelFunc
+	terminal terminalProcess
+}
+
+type terminalProcess interface {
+	io.ReadWriteCloser
+	Resize(cols, rows int) error
+	Wait() error
 }
 type uploadSession struct {
 	path         string
@@ -91,6 +97,8 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 		o.open(parent, frame, send)
 	case "input":
 		o.input(frame, send)
+	case "resize":
+		o.resize(frame, send)
 	case "data":
 		if o.desktopData(frame, send) {
 			return
@@ -456,33 +464,25 @@ func (o *Operations) open(parent context.Context, frame protocol.TunnelFrame, se
 	o.sessions[frame.SessionID] = processSession{cancel: cancel}
 	o.mu.Unlock()
 	command, args := fixedShell(frame.Purpose)
-	cmd := exec.CommandContext(ctx, command, args...)
-	input, err := cmd.StdinPipe()
+	terminal, err := startTerminal(ctx, command, args, 80, 24)
 	if err != nil {
-		o.failOpen(frame.SessionID, send)
-		return
-	}
-	output, err := cmd.StdoutPipe()
-	if err != nil {
-		o.failOpen(frame.SessionID, send)
-		return
-	}
-	errors, err := cmd.StderrPipe()
-	if err != nil {
-		o.failOpen(frame.SessionID, send)
-		return
-	}
-	if err = cmd.Start(); err != nil {
 		o.failOpen(frame.SessionID, send)
 		return
 	}
 	o.mu.Lock()
-	o.sessions[frame.SessionID] = processSession{cancel: cancel, input: input}
+	o.sessions[frame.SessionID] = processSession{cancel: cancel, terminal: terminal}
 	o.mu.Unlock()
 	_ = send(protocol.TunnelFrame{Type: "opened", SessionID: frame.SessionID})
-	go o.copyOutput(frame.SessionID, output, send)
-	go o.copyOutput(frame.SessionID, errors, send)
-	go func() { err := cmd.Wait(); _ = input.Close(); o.finish(frame.SessionID, send, err) }()
+	outputDone := make(chan struct{})
+	go func() {
+		o.copyOutput(frame.SessionID, terminal, send)
+		close(outputDone)
+	}()
+	go func() {
+		err := terminal.Wait()
+		<-outputDone
+		o.finish(frame.SessionID, send, err)
+	}()
 }
 
 func fixedShell(purpose string) (string, []string) {
@@ -511,25 +511,67 @@ func (o *Operations) input(frame protocol.TunnelFrame, send func(protocol.Tunnel
 	o.mu.Lock()
 	session, ok := o.sessions[frame.SessionID]
 	o.mu.Unlock()
-	if !ok || session.input == nil {
+	if !ok || session.terminal == nil {
 		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "shell session is unavailable"})
 		return
 	}
-	if _, err := io.WriteString(session.input, text); err != nil {
+	if _, err := io.WriteString(session.terminal, text); err != nil {
 		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "shell input failed"})
+	}
+}
+
+func (o *Operations) resize(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
+	var dimensions struct {
+		Cols int `json:"cols"`
+		Rows int `json:"rows"`
+	}
+	if json.Unmarshal(frame.Payload, &dimensions) != nil || dimensions.Cols < 1 || dimensions.Cols > 1000 || dimensions.Rows < 1 || dimensions.Rows > 1000 {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "shell resize is invalid"})
+		return
+	}
+	o.mu.Lock()
+	session, ok := o.sessions[frame.SessionID]
+	o.mu.Unlock()
+	if !ok || session.terminal == nil {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "shell session is unavailable"})
+		return
+	}
+	if err := session.terminal.Resize(dimensions.Cols, dimensions.Rows); err != nil {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "shell resize failed"})
 	}
 }
 func (o *Operations) copyOutput(id string, reader io.Reader, send func(protocol.TunnelFrame) error) {
 	buffer := make([]byte, 16*1024)
+	pending := make([]byte, 0, utf8.UTFMax)
 	for {
 		n, err := reader.Read(buffer)
 		if n > 0 {
-			_ = send(protocol.TunnelFrame{Type: "data", SessionID: id, Payload: protocolPayload(string(buffer[:n]))})
+			pending = append(pending, buffer[:n]...)
+			complete := completeUTF8Prefix(pending)
+			if complete > 0 {
+				_ = send(protocol.TunnelFrame{Type: "data", SessionID: id, Payload: protocolPayload(string(pending[:complete]))})
+				pending = append(pending[:0], pending[complete:]...)
+			}
 		}
 		if err != nil {
+			if len(pending) > 0 {
+				_ = send(protocol.TunnelFrame{Type: "data", SessionID: id, Payload: protocolPayload(string(pending))})
+			}
 			return
 		}
 	}
+}
+
+func completeUTF8Prefix(value []byte) int {
+	complete := 0
+	for complete < len(value) {
+		if !utf8.FullRune(value[complete:]) {
+			break
+		}
+		_, size := utf8.DecodeRune(value[complete:])
+		complete += size
+	}
+	return complete
 }
 func (o *Operations) finish(id string, send func(protocol.TunnelFrame) error, _ error) {
 	o.close(id)
@@ -551,8 +593,8 @@ func (o *Operations) close(id string) {
 	delete(o.uploads, id)
 	delete(o.desktops, id)
 	o.mu.Unlock()
-	if session.input != nil {
-		_ = session.input.Close()
+	if session.terminal != nil {
+		_ = session.terminal.Close()
 	}
 	if session.cancel != nil {
 		session.cancel()
