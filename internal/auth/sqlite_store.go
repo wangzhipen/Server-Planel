@@ -19,10 +19,10 @@ type sqliteStore struct{ database *sql.DB }
 
 func (s *sqliteStore) Authenticate(ctx context.Context, username, password string) (User, error) {
 	var user User
-	var salt, hash string
+	var salt, hash, status, deletedAt string
 	var enabled int
-	err := s.database.QueryRowContext(ctx, "SELECT id, username, role, password_salt, password_hash, enabled FROM users WHERE username = ? COLLATE NOCASE", username).Scan(&user.ID, &user.Username, &user.Role, &salt, &hash, &enabled)
-	if err != nil || enabled == 0 {
+	err := s.database.QueryRowContext(ctx, "SELECT id, username, role, password_salt, password_hash, enabled, status, deleted_at FROM users WHERE username = ? COLLATE NOCASE", username).Scan(&user.ID, &user.Username, &user.Role, &salt, &hash, &enabled, &status, &deletedAt)
+	if err != nil || enabled == 0 || deletedAt != "" || status != "active" {
 		return User{}, ErrUnauthorized
 	}
 	saltBytes, err := base64.StdEncoding.DecodeString(salt)
@@ -50,7 +50,7 @@ func (s *sqliteStore) CreateUser(ctx context.Context, user User) error {
 		return err
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	result, err := s.database.ExecContext(ctx, "INSERT INTO users (id,username,role,password_salt,password_hash,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(username) DO NOTHING", user.ID, user.Username, user.Role, base64.StdEncoding.EncodeToString(salt), base64.StdEncoding.EncodeToString(hash), 1, now, now)
+	result, err := s.database.ExecContext(ctx, "INSERT INTO users (id,username,role,password_salt,password_hash,enabled,status,last_login_at,deleted_at,created_at,updated_at) VALUES (?,?,?,?,?,1,'active','','',?,?) ON CONFLICT(username) DO NOTHING", user.ID, user.Username, user.Role, base64.StdEncoding.EncodeToString(salt), base64.StdEncoding.EncodeToString(hash), now, now)
 	if err != nil {
 		return err
 	}

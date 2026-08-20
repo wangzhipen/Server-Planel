@@ -276,6 +276,40 @@ CREATE TABLE IF NOT EXISTS ai_usage_records (
 	 created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ai_usage_user_created ON ai_usage_records(user_id, created_at);`)
+	if err != nil {
+		return err
+	}
+	return s.applyUserManagementSchema(ctx)
+}
+
+// applyUserManagementSchema idempotently adds the v4.2 user-management columns
+// and the user_host_permissions table, copying any legacy user_host_access rows.
+func (s *Service) applyUserManagementSchema(ctx context.Context) error {
+	for _, column := range []string{
+		"ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active'",
+		"ALTER TABLE users ADD COLUMN last_login_at TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE users ADD COLUMN deleted_at TEXT NOT NULL DEFAULT ''",
+	} {
+		if _, err := s.database.ExecContext(ctx, column); err != nil {
+			// Column already present on an upgraded database.
+			if !strings.Contains(err.Error(), "duplicate column") {
+				return err
+			}
+		}
+	}
+	if _, err := s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS user_host_permissions (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+user_id TEXT NOT NULL,
+host_id TEXT NOT NULL,
+created_at TEXT NOT NULL,
+UNIQUE (user_id, host_id),
+FOREIGN KEY (user_id) REFERENCES users(id),
+FOREIGN KEY (host_id) REFERENCES hosts(id));`); err != nil {
+		return err
+	}
+	// Carry forward legacy grants so existing member access keeps working.
+	_, err := s.database.ExecContext(ctx, `INSERT OR IGNORE INTO user_host_permissions (user_id, host_id, created_at)
+SELECT user_id, host_id, created_at FROM user_host_access`)
 	return err
 }
 func (s *Service) MigrateV3(ctx context.Context, sourcePath string) (Result, error) {
@@ -377,7 +411,7 @@ func copyUsers(ctx context.Context, target *sql.Tx, source *sql.DB, result *Resu
 		if err = rows.Scan(&id, &username, &role, &salt, &hash, &enabled, &created, &updated); err != nil {
 			return err
 		}
-		if _, err = target.ExecContext(ctx, "INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?, ?)", id, username, role, salt, hash, enabled, created, updated); err != nil {
+		if _, err = target.ExecContext(ctx, "INSERT INTO users (id,username,role,password_salt,password_hash,enabled,status,last_login_at,deleted_at,created_at,updated_at) VALUES (?,?,?,?,?,?,'active','','',?,?)", id, username, role, salt, hash, enabled, created, updated); err != nil {
 			return err
 		}
 		result.Users++

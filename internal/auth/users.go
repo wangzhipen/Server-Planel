@@ -1,0 +1,145 @@
+package auth
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"time"
+
+	"golang.org/x/crypto/scrypt"
+)
+
+// ErrLastAdmin is returned when an operation would remove the final active admin.
+var ErrLastAdmin = errors.New("cannot remove the last active admin")
+
+// ErrUserNotFound is returned when a user id does not exist or is deleted.
+var ErrUserNotFound = errors.New("user not found")
+
+// ErrUnavailable is returned when the store does not support user management.
+var ErrUnavailable = errors.New("user management unavailable")
+
+// ManagedUser is the browser-safe user projection: no password material.
+type ManagedUser struct {
+	ID          string `json:"id"`
+	Username    string `json:"username"`
+	Role        string `json:"role"`
+	Status      string `json:"status"`
+	LastLoginAt string `json:"lastLoginAt,omitempty"`
+	CreatedAt   string `json:"createdAt,omitempty"`
+}
+
+// userManager is implemented by the durable store. The in-memory store used by
+// unit tests does not implement it; management then fails closed.
+type userManager interface {
+	listUsers(ctx context.Context) ([]ManagedUser, error)
+	createUserManaged(ctx context.Context, username, password, role string) (ManagedUser, error)
+	updateUser(ctx context.Context, id, role, status string) (ManagedUser, error)
+	setPassword(ctx context.Context, id, password string) error
+	softDeleteUser(ctx context.Context, id string) error
+	countActiveAdmins(ctx context.Context) (int, error)
+	grantHost(ctx context.Context, userID, hostID string) error
+	revokeHost(ctx context.Context, userID, hostID string) error
+	listUserHosts(ctx context.Context, userID string) ([]string, error)
+	touchLogin(ctx context.Context, id string) error
+}
+
+// Manager exposes user management on the Service, failing closed when the
+// underlying store does not support it.
+func (s *Service) Manager() (userManager, error) {
+	if s == nil {
+		return nil, ErrUnavailable
+	}
+	manager, ok := s.store.(userManager)
+	if !ok {
+		return nil, ErrUnavailable
+	}
+	return manager, nil
+}
+
+func (s *Service) ListUsers(ctx context.Context) ([]ManagedUser, error) {
+	m, err := s.Manager()
+	if err != nil {
+		return nil, err
+	}
+	return m.listUsers(ctx)
+}
+
+func (s *Service) CreateUser(ctx context.Context, username, password, role string) (ManagedUser, error) {
+	m, err := s.Manager()
+	if err != nil {
+		return ManagedUser{}, err
+	}
+	return m.createUserManaged(ctx, username, password, role)
+}
+
+func (s *Service) UpdateUser(ctx context.Context, id, role, status string) (ManagedUser, error) {
+	m, err := s.Manager()
+	if err != nil {
+		return ManagedUser{}, err
+	}
+	return m.updateUser(ctx, id, role, status)
+}
+
+func (s *Service) SetPassword(ctx context.Context, id, password string) error {
+	m, err := s.Manager()
+	if err != nil {
+		return err
+	}
+	return m.setPassword(ctx, id, password)
+}
+
+func (s *Service) SoftDeleteUser(ctx context.Context, id string) error {
+	m, err := s.Manager()
+	if err != nil {
+		return err
+	}
+	return m.softDeleteUser(ctx, id)
+}
+
+func (s *Service) GrantHost(ctx context.Context, userID, hostID string) error {
+	m, err := s.Manager()
+	if err != nil {
+		return err
+	}
+	return m.grantHost(ctx, userID, hostID)
+}
+
+func (s *Service) RevokeHost(ctx context.Context, userID, hostID string) error {
+	m, err := s.Manager()
+	if err != nil {
+		return err
+	}
+	return m.revokeHost(ctx, userID, hostID)
+}
+
+func (s *Service) ListUserHosts(ctx context.Context, userID string) ([]string, error) {
+	m, err := s.Manager()
+	if err != nil {
+		return nil, err
+	}
+	return m.listUserHosts(ctx, userID)
+}
+
+// CheckPassword verifies a plaintext password for a username without creating a
+// session; used for self password changes.
+func (s *Service) CheckPassword(ctx context.Context, username, password string) error {
+	if _, err := s.store.Authenticate(ctx, username, password); err != nil {
+		return ErrUnauthorized
+	}
+	return nil
+}
+
+func hashPassword(password string) (salt, hash string, err error) {
+	saltBytes := make([]byte, 16)
+	if _, err = rand.Read(saltBytes); err != nil {
+		return "", "", err
+	}
+	derived, err := scrypt.Key([]byte(password), saltBytes, 16384, 8, 1, 64)
+	if err != nil {
+		return "", "", err
+	}
+	return base64.StdEncoding.EncodeToString(saltBytes), base64.StdEncoding.EncodeToString(derived), nil
+}
+
+func nowISO() string { return time.Now().UTC().Format(time.RFC3339Nano) }

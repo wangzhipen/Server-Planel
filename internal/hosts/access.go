@@ -223,7 +223,14 @@ func NewSQLiteService(database *sql.DB) *Service {
 func NewSQLiteAccessResolver(database *sql.DB) *AccessResolver {
 	return &AccessResolver{repository: NewSQLiteRepository(database), access: func(userID, hostID string) (bool, error) {
 		var value int
-		err := database.QueryRow("SELECT 1 FROM user_host_access WHERE user_id=? AND host_id=?", userID, hostID).Scan(&value)
+		err := database.QueryRow("SELECT 1 FROM user_host_permissions WHERE user_id=? AND host_id=?", userID, hostID).Scan(&value)
+		if err == nil {
+			return true, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return false, err
+		}
+		err = database.QueryRow("SELECT 1 FROM user_host_access WHERE user_id=? AND host_id=?", userID, hostID).Scan(&value)
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
 		}

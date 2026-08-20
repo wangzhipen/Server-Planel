@@ -85,6 +85,9 @@ func (s *Service) Login(ctx context.Context, username, password string) (Session
 	if err != nil {
 		return Session{}, User{}, ErrUnauthorized
 	}
+	if manager, ok := s.store.(userManager); ok {
+		_ = manager.touchLogin(ctx, user.ID)
+	}
 	bytes := make([]byte, 32)
 	if _, err = rand.Read(bytes); err != nil {
 		return Session{}, User{}, err

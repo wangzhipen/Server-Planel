@@ -150,6 +150,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v4/alerts", s.alertAPI)
 	s.mux.HandleFunc("/api/v4/alerts/", s.alertAPI)
 	s.mux.HandleFunc("/api/v4/settings/panel", s.settingsAPI)
+	s.mux.HandleFunc("/api/v4/users", s.usersAPI)
+	s.mux.HandleFunc("/api/v4/users/", s.usersAPI)
+	s.mux.HandleFunc("/api/users", s.usersAPI)
+	s.mux.HandleFunc("/api/users/", s.usersAPI)
 	s.mux.HandleFunc("/api/v4/ai/", s.aiAPI)
 	if s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
 		s.mux.Handle("/ws/v4/agent", &agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, Agents: s.services.Agents, Desktop: s.services.RemoteDesktop, Audit: s.services.Audit})
