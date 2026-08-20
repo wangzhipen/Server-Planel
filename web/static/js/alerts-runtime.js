@@ -33,7 +33,8 @@
   const severityLabel = (value) => SEVERITY_LABELS[value] || value || '未知';
   const metricLabel = (value) => METRIC_LABELS[value] || value || '-';
   const hostLabel = (id) => {
-    const option = [...form.elements.hostId.options].find((item) => item.value === id);
+    const options = form?.elements?.hostId?.options;
+    const option = options ? [...options].find((item) => item.value === id) : null;
     return option ? option.textContent : (id || '-');
   };
   const formatTime = (value) => {
@@ -64,13 +65,15 @@
     const active = alerts.filter((item) => item.State !== 'resolved');
     const critical = active.filter((item) => item.Severity === 'critical').length;
     const warning = active.filter((item) => item.Severity === 'warning').length;
-    activeCount.textContent = String(active.length);
+    if (activeCount) activeCount.textContent = String(active.length);
+    if (!summary) return;
     summary.innerHTML = `<span class="alerting-summary-item ${critical ? 'critical' : ''}">${icon('alert')}严重 <b>${critical}</b></span><span class="alerting-summary-item ${warning ? 'warning' : ''}">${icon('activity')}警告 <b>${warning}</b></span><span class="alerting-summary-item">${icon('shield')}启用规则 <b>${rules.filter((item) => item.Enabled).length}</b></span>`;
   };
 
   const detailButton = (id, iconName) => `<button class="btn btn-secondary btn-sm icon-label" type="button" data-alert-detail="${escape(id)}">${icon(iconName)}<span>详情</span></button>`;
 
   const renderActive = () => {
+    if (!activeList) return;
     const active = alerts.filter((item) => item.State !== 'resolved');
     activeList.innerHTML = active.length ? active.map((item) => {
       const mount = item.MountPoint ? ` · ${escape(item.MountPoint)}` : '';
@@ -79,46 +82,52 @@
   };
 
   const renderHistory = () => {
-    const state = stateFilter.value;
-    const severity = severityFilter.value;
+    if (!historyList) return;
+    const state = stateFilter?.value || '';
+    const severity = severityFilter?.value || '';
     const rows = alerts.filter((item) => (!state || item.State === state) && (!severity || item.Severity === severity));
     historyList.innerHTML = rows.length ? rows.map((item) => `<article class="alerting-item"><div class="alerting-item-main"><div><strong>${escape(item.RuleName)}</strong><small>${escape(item.HostName)} · ${escape(metricLabel(item.Metric))}</small></div><div class="alerting-badges">${badge('severity', item.Severity)}${badge('state', item.State)}</div></div><div class="alerting-item-meta"><span>${escape(formatTime(item.ResolvedAt) || formatTime(item.FiredAt) || formatTime(item.FirstObservedAt))}</span><span>${item.ResolvedReason ? `原因：${escape(item.ResolvedReason)}` : `值：${escape(String(item.CurrentValue ?? '-'))}`}</span></div>${detailButton(item.ID, 'eye')}</article>`).join('') : emptyHint('没有符合筛选条件的告警记录。');
   };
 
   const renderRules = () => {
+    if (!ruleList) return;
     ruleList.innerHTML = rules.length ? rules.map((item) => `<article class="alerting-item"><div class="alerting-item-main"><div><strong>${escape(item.Name)}</strong><small>${escape(metricLabel(item.Metric))} ${escape(item.Operator)} ${escape(String(item.Threshold))} · ${escape(String(item.DurationSeconds))} 秒 · ${escape(hostLabel(item.HostID))}</small></div><span class="alerting-enabled ${item.Enabled ? 'enabled' : 'disabled'}">${item.Enabled ? '已启用' : '已停用'}</span></div><div class="alerting-item-actions"><button class="btn btn-secondary btn-sm" type="button" data-alert-edit="${escape(item.ID)}" title="编辑规则" aria-label="编辑规则">${icon('edit')}</button><button class="btn btn-secondary btn-sm" type="button" data-alert-toggle="${escape(item.ID)}" title="${item.Enabled ? '停用规则' : '启用规则'}" aria-label="${item.Enabled ? '停用规则' : '启用规则'}">${icon(item.Enabled ? 'stop' : 'check')}</button><button class="btn btn-secondary btn-sm file-action-danger" type="button" data-alert-delete="${escape(item.ID)}" title="删除规则" aria-label="删除规则">${icon('trash')}</button></div></article>`).join('') : emptyHint('暂无告警规则。可先从当前主机创建一条规则。');
   };
 
   const renderAll = () => { renderSummary(); renderActive(); renderHistory(); renderRules(); };
 
   const load = async () => {
-    const hostID = form.elements.hostId.value;
+    const hostID = form?.elements?.hostId?.value || '';
     const query = `?hostId=${encodeURIComponent(hostID)}`;
     const [rulesBody, alertsBody] = await Promise.all([request(`/api/v4/alerts/rules${query}`), request(`/api/v4/alerts${query}`)]);
     rules = rulesBody.rules || [];
     alerts = alertsBody.alerts || [];
     for (const key of Object.keys(detailCache)) delete detailCache[key];
     renderAll();
-    status.textContent = `更新于 ${new Date().toLocaleTimeString()} · 当前主机规则与告警状态已加载`;
+    if (status) status.textContent = `更新于 ${new Date().toLocaleTimeString()} · 当前主机规则与告警状态已加载`;
   };
 
+  const setMessage = (text) => { if (message) message.textContent = text; };
+
   const resetForm = () => {
+    if (!form) { setMessage(''); return; }
     form.reset();
-    form.elements.id.value = '';
-    form.elements.threshold.value = '90';
-    form.elements.durationSeconds.value = '300';
-    form.elements.recoveryDurationSeconds.value = '0';
-    form.elements.cooldownSeconds.value = '0';
-    form.elements.enabled.checked = true;
-    message.textContent = '';
+    if (form.elements.id) form.elements.id.value = '';
+    if (form.elements.threshold) form.elements.threshold.value = '90';
+    if (form.elements.durationSeconds) form.elements.durationSeconds.value = '300';
+    if (form.elements.recoveryDurationSeconds) form.elements.recoveryDurationSeconds.value = '0';
+    if (form.elements.cooldownSeconds) form.elements.cooldownSeconds.value = '0';
+    if (form.elements.enabled) form.elements.enabled.checked = true;
+    setMessage('');
   };
 
   const editRule = (id) => {
+    if (!form) return;
     const rule = rules.find((item) => item.ID === id);
     if (!rule) return;
-    for (const [key, value] of Object.entries({ id: rule.ID, name: rule.Name, hostId: rule.HostID, metric: rule.Metric, operator: rule.Operator, threshold: rule.Threshold, severity: rule.Severity, durationSeconds: rule.DurationSeconds, recoveryDurationSeconds: rule.RecoveryDurationSeconds, cooldownSeconds: rule.CooldownSeconds })) form.elements[key].value = value;
-    form.elements.enabled.checked = rule.Enabled;
-    form.elements.name.focus();
+    for (const [key, value] of Object.entries({ id: rule.ID, name: rule.Name, hostId: rule.HostID, metric: rule.Metric, operator: rule.Operator, threshold: rule.Threshold, severity: rule.Severity, durationSeconds: rule.DurationSeconds, recoveryDurationSeconds: rule.RecoveryDurationSeconds, cooldownSeconds: rule.CooldownSeconds })) { if (form.elements[key]) form.elements[key].value = value; }
+    if (form.elements.enabled) form.elements.enabled.checked = rule.Enabled;
+    form.elements.name?.focus();
   };
 
   const payloadFromRule = (rule, enabled) => ({ name: rule.Name, hostId: rule.HostID, metric: rule.Metric, operator: rule.Operator, threshold: rule.Threshold, severity: rule.Severity, durationSeconds: rule.DurationSeconds, recoveryDurationSeconds: rule.RecoveryDurationSeconds, cooldownSeconds: rule.CooldownSeconds, enabled });

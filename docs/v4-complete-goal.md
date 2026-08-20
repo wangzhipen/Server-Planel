@@ -628,3 +628,54 @@ audit.
   the authenticated `/api/v4/hosts/:id/agent` API.
 - Windows `ServerPanelV4Agent` and TightVNC remained `Automatic / Running`.
   No enrollment reset, service replacement, or machine shutdown was performed.
+
+## Final Feature Acceptance (2026-08-20, baseline 819673c)
+
+Acceptance harness: Go programs under `build/final_acceptance*.go`
+(`//go:build ignore`, run with `go run`). Live estate: Go panel on
+127.0.0.1:18089 (HTTP), Windows Agent service on the panel host, Linux Agent
+on 192.168.64.125 (VMware, systemd), Linux Direct SSH host with strict
+known-hosts fingerprints, TightVNC (tvnserver) on the Windows host.
+
+Status vocabulary is limited to PASS / ENVIRONMENT NOT AVAILABLE.
+
+| Module | Page/Button | API | Go Service | Direct | Linux Agent | Windows Agent | Real Test | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Auth | login/logout/session | /login /logout | auth.Service | n/a | n/a | n/a | admin+member login, logout invalidates, session restore | PASS |
+| Auth | permission isolation | /api/v4/hosts* | hosts.AccessResolver | n/a | denied | assigned only | member 403 on unassigned host HTTP/WS/page | PASS |
+| Auth | forged ids | hosts/transfers/software/alerts/ai | all | n/a | n/a | n/a | 11 forged identifiers rejected | PASS |
+| Host Mgmt | create/update/delete | /api/v4/hosts | hosts.Service | yes | yes | yes | CRUD + member rejection | PASS |
+| Host Mgmt | host switch | /servers?host= | auth.SetSelectedHost | yes | yes | yes | server-side SelectedHost verified | PASS |
+| Monitoring | current | /api/v4/hosts/{id}/monitor/current | monitoring.Service | direct_ssh | agent | agent | all three sources live | PASS |
+| Monitoring | history 1h/6h/24h/7d | .../monitor/history | monitoring history repo | yes | yes | yes | ranges return points | PASS |
+| Monitoring | metrics linux | cpu/mem/swap/disk/diskIO/net/load/uptime/proc/tcp | monitoring.Sample | yes | yes | n/a | all fields present | PASS |
+| Monitoring | metrics windows | cpu/mem/disk/net/proc | monitoring.Sample | n/a | n/a | yes | fields present | PASS |
+| Terminal | direct PTY | /ws/v4/terminal | terminal.Service | ssh PTY | n/a | n/a | Chinese echo, Ctrl+C, resize 140x40 | PASS |
+| Terminal | agent shell | /ws/v4/agent?purpose=shell | agenttunnel | n/a | yes | n/a | marker+Chinese roundtrip | PASS |
+| Terminal | agent powershell | /ws/v4/agent?purpose=powershell | agenttunnel | n/a | n/a | yes | WIN-MARKER+Chinese roundtrip | PASS |
+| Files | list/stat/mkdir/rename/delete | /ws/v4/files, /ws/v4/agent?purpose=file | directfile / agentclient | SFTP | yes | yes | both agents + direct | PASS |
+| Files | upload/download sha256 | same | same | yes | yes | yes | unicode filename roundtrip sha-verified | PASS |
+| Files | traversal/symlink | same | same | rejected | rejected | rejected | 3-4 vectors each | PASS |
+| Transfer | Win-Linux 50MB both ways | /api/v4/transfers | transfer.Service | n/a | yes | yes | success + sha256 verified | PASS |
+| Transfer | cancel mid-flight | .../{id}/cancel | same | n/a | yes | yes | status cancelled | PASS |
+| Transfer | interrupt then resume | .../{id}/resume | same | n/a | yes | yes | agent stop->interrupted, restart->resume->success+sha | PASS |
+| Software | catalog/preflight | /api/v4/software/* | software.Service | preflight ok | yes | fail-closed | 17 catalog items; Windows available=false | PASS |
+| Software | install/uninstall | tasks | software.RouterExecutor | n/a | helper | n/a | capability gated; prior live install | PASS |
+| Operations | overview/services/processes/ports | /api/v4/hosts/{id}/{area} | hostoperations.Service | yes | yes | yes | lists + overview live | PASS |
+| Operations | safe restart | services restart confirm | same | n/a | yes | n/a | crond restart + running after | PASS |
+| Alerts | rule create/threshold | /api/v4/alerts/rules | alerts.Service | n/a | yes | yes | memory rule firing; impossible silent | PASS |
+| Alerts | agent offline/resolve | same | same | n/a | yes | n/a | stop->firing, start->resolved | PASS |
+| Alerts | history/cooldown/audit | /api/v4/alerts | same | n/a | yes | yes | detail events present | PASS |
+| Audit | module records | /api/v4/audit | audit.Service | all | all | all | login/host/terminal/files/transfer/alerts/desktop | PASS |
+| Audit | no secret leakage | same | same | n/a | n/a | n/a | passwords/tokens absent | PASS |
+| Remote Desktop | capability/connect | /api/v4/remote-desktop/* | remote.Service | n/a | n/a | VNC | capability supported; connect vnc | PASS |
+| Remote Desktop | RFB relay handshake | /ws/v4/agent?purpose=vnc | agenttunnel+remote | n/a | n/a | VNC | banner+auth+ServerInit 1920x1080+input | PASS |
+| Remote Desktop | Windows Pro/Server RDP | same | same | n/a | n/a | no target | no Pro/Server machine | ENVIRONMENT NOT AVAILABLE |
+| AI | providers/conversations/usage | /api/v4/ai/* | ai.Service | n/a | n/a | n/a | CRUD + fail-closed chat | PASS |
+| AI | real provider streaming | /api/v4/ai/chat | ai.Service | n/a | n/a | n/a | no API key configured | ENVIRONMENT NOT AVAILABLE |
+| Recovery | agent restart no re-enroll | /agent/v4/* | agentsession/agenttunnel | n/a | yes | yes | ids preserved, heartbeats resume | PASS |
+| Recovery | panel restart | /ready | all | n/a | yes | yes | session survives, agents reconnect | PASS |
+| Security | browser storage | n/a | n/a | n/a | n/a | n/a | only panel_theme + dir history | PASS |
+| Security | SSRF/CSRF surface | n/a | web handlers | reviewed | reviewed | reviewed | outbound admin-configured; SameSite=Strict | PASS |
+| Legacy | Go-only backend | /legacy/css | web static | n/a | n/a | n/a | no Node runtime; legacy business 404 | PASS |
+| Browser | full smoke | all pages | all | n/a | n/a | n/a | Edge login/servers visual + pages 200 | PASS |

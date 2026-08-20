@@ -30,7 +30,6 @@
   const categorySelect = $('[data-software-category]');
   const hostSelect = $('#softwareHost');
   const operationInput = $('#softwareOperation');
-  const packageSelect = $('#softwarePackage');
   const versionSelect = $('#softwareVersion');
   const targetInput = $('#softwareTarget');
   const installCard = $('#softwareInstallCard');
@@ -64,12 +63,14 @@
     selectedBundleId: '',
     selectedTaskId: '',
     installedRequest: 0,
+    submitting: false,
+    detailTerminal: false,
   };
 
   const request = async (url, options) => {
     const response = await fetch(url, { credentials: 'same-origin', ...options });
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body.message || '请求失败');
+    if (!response.ok) throw new Error(body.message || `请求失败（HTTP ${response.status}）`);
     return body;
   };
   const postJSON = (url, payload) => request(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
@@ -134,10 +135,9 @@
     const [catalogBody, bundleBody] = await Promise.all([request('/api/v4/software/catalog'), request('/api/v4/software/bundles')]);
     state.catalog = catalogBody.software || [];
     state.bundles = bundleBody.bundles || [];
-    packageSelect.innerHTML = state.catalog.map((item) => `<option value="${escape(item.ID)}">${escape(item.Name)}</option>`).join('');
-    bundleSelect.innerHTML = state.bundles.map((item) => `<option value="${escape(item.ID)}">${escape(item.Name)}</option>`).join('');
+    if (bundleSelect) bundleSelect.innerHTML = state.bundles.map((item) => `<option value="${escape(item.ID)}">${escape(item.Name)}</option>`).join('');
     const categories = [...new Set([...state.bundles, ...state.catalog].map((item) => item.Category))];
-    categorySelect.innerHTML = '<option value="">全部分类</option>' + categories.map((category) => `<option value="${escape(category)}">${escape(category)}</option>`).join('');
+    if (categorySelect) categorySelect.innerHTML = '<option value="">全部分类</option>' + categories.map((category) => `<option value="${escape(category)}">${escape(category)}</option>`).join('');
     renderCatalog();
     if (statusBadge) statusBadge.textContent = '目录已就绪';
     updateTopActions();
@@ -151,11 +151,10 @@
   };
 
   const updateTopActions = () => {
-    const hasHost = Boolean(hostSelect?.value);
+    // Selecting a catalog card enables the top actions; the target host is
+    // validated with a visible message when an action is clicked.
     const hasProduct = Boolean(state.selectedSoftwareId || state.selectedBundleId);
-    [preflightButton, installButton].forEach((button) => { if (button) button.disabled = !(hasHost && hasProduct); });
-    // Uninstall only supports single catalog software, not bundles.
-    if (uninstallButton) uninstallButton.disabled = !(hasHost && state.selectedSoftwareId);
+    [preflightButton, installButton, uninstallButton].forEach((button) => { if (button) button.disabled = !hasProduct; });
   };
 
   const selectSoftware = (id) => {
@@ -163,15 +162,16 @@
     if (!item) return;
     state.selectedSoftwareId = id;
     state.selectedBundleId = '';
-    bundleSelect.value = '';
-    packageSelect.value = id;
+    if (bundleSelect) bundleSelect.value = '';
     if (bundleConfig) bundleConfig.hidden = true;
     if (planOutput) planOutput.hidden = true;
     if (singleVersionField) singleVersionField.hidden = false;
     if (selectedTitle) selectedTitle.textContent = `安装 ${item.Name}`;
     if (selectedDescription) selectedDescription.textContent = item.Description;
-    versionSelect.disabled = false;
-    versionSelect.innerHTML = (item.Versions || []).map((version) => `<option value="${escape(version)}"${version === item.DefaultVersion ? ' selected' : ''}>${escape(versionLabel(version))}${version === item.DefaultVersion ? '（推荐）' : ''}</option>`).join('');
+    if (versionSelect) {
+      versionSelect.disabled = false;
+      versionSelect.innerHTML = (item.Versions || []).map((version) => `<option value="${escape(version)}"${version === item.DefaultVersion ? ' selected' : ''}>${escape(versionLabel(version))}${version === item.DefaultVersion ? '（推荐）' : ''}</option>`).join('');
+    }
     openWorkspace();
     renderCatalog();
     updateTopActions();
@@ -182,15 +182,16 @@
     if (!item) return;
     state.selectedBundleId = id;
     state.selectedSoftwareId = '';
-    packageSelect.value = '';
-    bundleSelect.value = id;
+    if (bundleSelect) bundleSelect.value = id;
     if (bundleConfig) bundleConfig.hidden = false;
     if (singleVersionField) singleVersionField.hidden = true;
     if (planOutput) planOutput.hidden = true;
     if (selectedTitle) selectedTitle.textContent = `部署 ${item.Name}`;
     if (selectedDescription) selectedDescription.textContent = item.Description;
-    bundleVersionSelect.disabled = false;
-    bundleVersionSelect.innerHTML = (item.Versions || []).map((version) => `<option value="${escape(version)}">${escape(bundleVersionLabel(version))}</option>`).join('');
+    if (bundleVersionSelect) {
+      bundleVersionSelect.disabled = false;
+      bundleVersionSelect.innerHTML = (item.Versions || []).map((version) => `<option value="${escape(version)}">${escape(bundleVersionLabel(version))}</option>`).join('');
+    }
     renderBundleModules();
     openWorkspace();
     renderCatalog();
@@ -200,7 +201,7 @@
   const componentVersions = () => Object.fromEntries($$('[data-bundle-component]').map((select) => [select.dataset.bundleComponent, select.value]));
 
   const renderBundleModules = () => {
-    if (!bundleModules) return;
+    if (!bundleModules || !bundleVersionSelect) return;
     const bundle = state.bundles.find((entry) => entry.ID === state.selectedBundleId);
     if (!bundle) { bundleModules.innerHTML = ''; return; }
     if (!bundleVersionSelect.value && (bundle.Versions || []).length) bundleVersionSelect.value = bundle.Versions[0];
@@ -229,49 +230,84 @@
 
   /* ------------------------------- deployments ------------------------------ */
 
+  const withBusy = async (button, busyLabel, action) => {
+    if (!button) { await action(); return; }
+    if (button.dataset.busy === 'true') return;
+    const label = button.querySelector('span:last-child');
+    const idleLabel = label ? label.textContent : '';
+    button.dataset.busy = 'true';
+    button.disabled = true;
+    if (label && busyLabel) label.textContent = busyLabel;
+    try { await action(); } finally {
+      button.dataset.busy = 'false';
+      button.disabled = false;
+      if (label) label.textContent = idleLabel;
+    }
+  };
+
   const runPreflight = async (softwareId, version) => {
-    setMessage('正在执行预检');
+    if (!hostSelect?.value) { setMessage('请先选择目标服务器'); return; }
+    setMessage('正在执行环境预检…');
     try {
-      const body = await postJSON('/api/v4/software/preflight', { hostId: hostSelect.value, softwareId: softwareId || '', version: version || '', targetDir: targetInput.value });
+      const body = await postJSON('/api/v4/software/preflight', { hostId: hostSelect?.value || '', softwareId: softwareId || '', version: version || '', targetDir: targetInput?.value || '' });
       const preflight = body.preflight || {};
-      setMessage(preflight.available ? `预检通过：支持 ${preflight.software.length} 个受控软件` : `预检未通过：${preflight.reason || '部署能力不可用'}`);
-    } catch (error) { setMessage(error.message); }
+      const list = preflight.software || [];
+      if (preflight.available) {
+        setMessage(softwareId
+          ? `预检通过：${softwareId} ${versionLabel(version) || ''} 可部署${list.length ? `（受控软件 ${list.length} 个）` : ''}`
+          : `预检通过：支持 ${list.length} 个受控软件${list.length ? `（${list.slice(0, 8).join('、')}${list.length > 8 ? ' 等' : ''}）` : ''}`);
+      } else {
+        setMessage(`预检未通过：${preflight.reason || '部署能力不可用'}`);
+      }
+    } catch (error) { setMessage(`预检失败：${error.message}`); }
   };
 
   const deploySingleSoftware = async (operation) => {
-    if (!hostSelect.value) { setMessage('请先选择目标服务器'); return; }
-    if (!packageSelect.value) { setMessage('请先从目录选择软件'); openWorkspace(); return; }
-    operationInput.value = operation;
-    const payload = { hostId: hostSelect.value, operation: operationInput.value, softwareId: packageSelect.value, version: versionSelect.value, targetDir: targetInput.value };
-    setMessage('正在创建任务');
+    if (!hostSelect?.value) { setMessage('请先选择目标服务器'); return; }
+    if (!state.selectedSoftwareId) { setMessage('请先从目录选择软件'); openWorkspace(); return; }
+    if (state.submitting) return;
+    state.submitting = true;
+    if (operationInput) operationInput.value = operation;
+    const payload = { hostId: hostSelect.value, operation, softwareId: state.selectedSoftwareId, version: versionSelect?.value || '', targetDir: targetInput?.value || '' };
+    setMessage(operation === 'uninstall' ? '正在创建卸载任务…' : '正在创建部署任务…');
     try {
       const created = await postJSON('/api/v4/software/tasks', payload);
-      await request(`/api/v4/software/tasks/${encodeURIComponent(created.task.ID)}/start`, { method: 'POST' });
-      setMessage(operation === 'uninstall' ? '卸载任务已启动' : '部署已启动');
+      const taskId = created?.task?.ID || '';
+      await request(`/api/v4/software/tasks/${encodeURIComponent(taskId)}/start`, { method: 'POST' });
+      setMessage(operation === 'uninstall' ? '卸载任务已启动，正在跟踪执行日志…' : '部署任务已启动，正在跟踪执行日志…');
       activateWorkspaceTab('tasks');
       await loadTasks();
-    } catch (error) { setMessage(error.message); }
+      if (taskId) await openTaskDetail(taskId);
+    } catch (error) { setMessage(error.message); } finally { state.submitting = false; }
   };
 
   const deployBundle = async () => {
-    if (!hostSelect.value) { setMessage('请先选择目标服务器'); return; }
-    if (!bundleSelect.value) { setMessage('请先选择架构方案'); openWorkspace(); return; }
-    setMessage('正在提交 bundle 部署');
+    if (!hostSelect?.value) { setMessage('请先选择目标服务器'); return; }
+    const bundleId = bundleSelect?.value || state.selectedBundleId;
+    if (!bundleId) { setMessage('请先选择架构方案'); openWorkspace(); return; }
+    if (state.submitting) return;
+    state.submitting = true;
+    setMessage('正在提交 bundle 部署…');
     try {
-      const body = await postJSON('/api/v4/software/bundles/deploy', { hostId: hostSelect.value, bundleId: bundleSelect.value, version: bundleVersionSelect.value, componentVersions: componentVersions(), targetDir: targetInput.value });
-      setMessage(`已提交 ${body.deployment?.tasks?.length || 0} 个顺序部署任务`);
+      const body = await postJSON('/api/v4/software/bundles/deploy', { hostId: hostSelect.value, bundleId, version: bundleVersionSelect?.value || '', componentVersions: componentVersions(), targetDir: targetInput?.value || '' });
+      const tasks = body.deployment?.tasks || [];
+      setMessage(`已提交 ${tasks.length} 个顺序部署任务，正在跟踪执行日志…`);
       activateWorkspaceTab('tasks');
       await loadTasks();
-    } catch (error) { setMessage(error.message); }
+      if (tasks[0]?.ID) await openTaskDetail(tasks[0].ID);
+    } catch (error) { setMessage(error.message); } finally { state.submitting = false; }
   };
 
   const showBundlePlan = async () => {
-    if (!bundleSelect.value) { setMessage('请先选择架构方案'); return; }
+    const bundleId = bundleSelect?.value || state.selectedBundleId;
+    if (!bundleId) { setMessage('请先选择架构方案'); return; }
+    if (!planOutput) return;
+    setMessage('正在生成部署清单…');
     try {
-      const body = await postJSON('/api/v4/software/bundles/plan', { bundleId: bundleSelect.value, version: bundleVersionSelect.value, componentVersions: componentVersions(), targetDir: targetInput.value });
+      const body = await postJSON('/api/v4/software/bundles/plan', { bundleId, version: bundleVersionSelect?.value || '', componentVersions: componentVersions(), targetDir: targetInput?.value || '' });
       const plan = body.plan || {};
       const lines = [
-        `${plan.Name || bundleSelect.value} ${plan.Version || ''}`.trim(),
+        `${plan.Name || bundleId} ${plan.Version || ''}`.trim(),
         `部署方式：${plan.InstallMode || '-'}${plan.Source ? `（${plan.Source}）` : ''}`,
         `目标目录：${plan.TargetDir || '-'}`,
         `组件：${(plan.Steps || []).length ? plan.Steps.map((step) => `${step.softwareId} ${step.version}`).join(' → ') : '官方安装器'}`,
@@ -280,9 +316,11 @@
       if ((plan.Requires || []).length) lines.push(`前置条件：${plan.Requires.join('；')}`);
       planOutput.textContent = lines.join('\n');
       planOutput.hidden = false;
+      setMessage('部署清单已生成');
     } catch (error) {
-      planOutput.textContent = error.message;
+      planOutput.textContent = `清单生成失败：${error.message}`;
       planOutput.hidden = false;
+      setMessage(`清单生成失败：${error.message}`);
     }
   };
 
@@ -304,25 +342,43 @@
 
   const renderTaskDetail = (body) => {
     const task = body.task || {};
-    taskDetail.hidden = false;
-    taskTitle.textContent = `${task.HostName || ''} · ${task.Software || ''} ${task.Version || ''}`.trim();
-    taskMeta.textContent = `${operationLabel(task.Operation)} · ${statusLabel(task.Status)} · ${task.Phase || '-'} · 创建于 ${formatTaskTime(task.CreatedAt)}`;
-    cancelButton.dataset.taskCancel = task.ID || state.selectedTaskId;
-    cancelButton.hidden = terminalStatus(task.Status);
-    taskOutput.textContent = (body.logs || []).map((log) => `[${log.stream || 'stdout'}] ${log.message ?? ''}`).join('\n') || '暂无日志';
-    taskOutput.scrollTop = taskOutput.scrollHeight;
+    const statusKey = String(task.Status || '').toLowerCase();
+    state.detailTerminal = terminalStatus(task.Status);
+    if (taskDetail) taskDetail.hidden = false;
+    if (taskTitle) taskTitle.textContent = `${task.HostName || ''} · ${task.Software || ''} ${task.Version || ''}`.trim();
+    if (taskMeta) taskMeta.innerHTML = `<span class="software-task-status ${escape(statusKey)}">${escape(statusLabel(statusKey))}</span>${escape(operationLabel(task.Operation))} · ${escape(task.Phase || '-')} · 进度 ${task.Progress ?? 0}% · 创建于 ${escape(formatTaskTime(task.CreatedAt))}`;
+    if (cancelButton) {
+      cancelButton.dataset.taskCancel = task.ID || state.selectedTaskId;
+      cancelButton.hidden = terminalStatus(task.Status);
+    }
+    if (taskOutput) {
+      const lines = (body.logs || []).map((log) => `[${log.stream || 'stdout'}] ${log.message ?? ''}`);
+      if (statusKey === 'failed' && task.ErrorMessage) lines.push(`[panel] 任务失败：${task.ErrorMessage}`);
+      taskOutput.textContent = lines.join('\n') || '暂无日志';
+      taskOutput.scrollTop = taskOutput.scrollHeight;
+    }
   };
 
   const openTaskDetail = async (taskId) => {
     state.selectedTaskId = taskId;
+    state.detailTerminal = false;
     try {
       const body = await request(`/api/v4/software/tasks/${encodeURIComponent(taskId)}/logs?limit=200`);
+      if (state.selectedTaskId !== taskId) return;
       renderTaskDetail(body);
-    } catch (error) { setMessage(error.message); }
+    } catch (error) {
+      if (state.selectedTaskId !== taskId) return;
+      setMessage(`任务详情加载失败：${error.message}`);
+      if (taskDetail) taskDetail.hidden = false;
+      if (taskTitle) taskTitle.textContent = `任务 ${taskId}`;
+      if (taskMeta) taskMeta.textContent = '详情加载失败';
+      if (taskOutput) taskOutput.textContent = `任务详情加载失败：${error.message}`;
+    }
   };
 
   const refreshOpenDetail = async () => {
-    if (!taskDetail || taskDetail.hidden || !state.selectedTaskId) return;
+    // Logs stream until the task reaches a terminal status.
+    if (!taskDetail || taskDetail.hidden || !state.selectedTaskId || state.detailTerminal) return;
     const body = await request(`/api/v4/software/tasks/${encodeURIComponent(state.selectedTaskId)}/logs?limit=200`);
     renderTaskDetail(body);
   };
@@ -340,20 +396,21 @@
   };
 
   const loadInstalled = async () => {
-    const hostId = hostSelect.value;
+    const hostId = hostSelect?.value || '';
     const requestID = ++state.installedRequest;
-    if (!hostId) { renderInstalled([]); installedStatus.textContent = '请选择主机'; return; }
+    if (!hostId) { renderInstalled([]); if (installedStatus) installedStatus.textContent = '请选择主机'; return; }
     renderInstalled([]);
-    installedStatus.textContent = '查询中';
+    if (installedStatus) installedStatus.textContent = '查询中';
     try {
       const body = await request(`/api/v4/software/installed?hostId=${encodeURIComponent(hostId)}`);
-      if (requestID !== state.installedRequest || hostSelect.value !== hostId) return;
+      if (requestID !== state.installedRequest || (hostSelect?.value || '') !== hostId) return;
       renderInstalled(body.installed || []);
-      installedStatus.textContent = '已更新';
+      if (installedStatus) installedStatus.textContent = '已更新';
     } catch (error) {
-      if (requestID !== state.installedRequest || hostSelect.value !== hostId) return;
+      if (requestID !== state.installedRequest || (hostSelect?.value || '') !== hostId) return;
       renderInstalled([]);
-      installedStatus.textContent = error.message || '查询失败';
+      if (installedStatus) installedStatus.textContent = error.message || '查询失败';
+      setMessage(`已安装软件查询失败：${error.message}`);
     }
   };
 
@@ -388,27 +445,34 @@
   });
 
   preflightButton?.addEventListener('click', () => {
-    if (!hostSelect.value) { setMessage('请先选择目标服务器'); return; }
-    if (state.selectedBundleId) { void runPreflight('', ''); return; }
-    void runPreflight(packageSelect.value, versionSelect.value);
+    if (!hostSelect?.value) { setMessage('请先选择目标服务器'); return; }
+    if (!state.selectedSoftwareId && !state.selectedBundleId) { setMessage('请先从目录选择一个软件或架构方案'); return; }
+    void withBusy(preflightButton, '预检中…', async () => {
+      if (state.selectedBundleId) { await runPreflight('', ''); return; }
+      await runPreflight(state.selectedSoftwareId, versionSelect?.value || '');
+    });
   });
 
   installButton?.addEventListener('click', () => {
-    if (state.selectedBundleId) { void deployBundle(); return; }
-    void deploySingleSoftware('install');
+    void withBusy(installButton, '提交中…', async () => {
+      if (state.selectedBundleId) { await deployBundle(); return; }
+      await deploySingleSoftware('install');
+    });
   });
 
   uninstallButton?.addEventListener('click', () => {
     if (state.selectedBundleId) { setMessage('架构方案暂不支持一键删除，请逐个卸载组件软件'); return; }
-    void deploySingleSoftware('uninstall');
+    void withBusy(uninstallButton, '删除中…', () => deploySingleSoftware('uninstall'));
   });
 
-  $('[data-software-bundle-preflight]')?.addEventListener('click', () => {
-    if (!hostSelect.value) { setMessage('请先选择目标服务器'); return; }
-    void runPreflight('', '');
+  $('[data-software-bundle-preflight]')?.addEventListener('click', (event) => {
+    if (!hostSelect?.value) { setMessage('请先选择目标服务器'); return; }
+    void withBusy(event.currentTarget, '预检中…', () => runPreflight('', ''));
   });
   $('[data-software-plan]')?.addEventListener('click', () => { void showBundlePlan(); });
-  $('[data-software-bundle-deploy]')?.addEventListener('click', () => { void deployBundle(); });
+  $('[data-software-bundle-deploy]')?.addEventListener('click', (event) => {
+    void withBusy(event.currentTarget, '部署中…', () => deployBundle());
+  });
 
   bundleVersionSelect?.addEventListener('change', () => {
     renderBundleModules();
@@ -416,7 +480,7 @@
   });
   bundleModules?.addEventListener('change', (event) => {
     if (!event.target.closest('[data-bundle-component]')) return;
-    bundleVersionSelect.value = 'custom';
+    if (bundleVersionSelect) bundleVersionSelect.value = 'custom';
     if (planOutput) planOutput.hidden = true;
   });
 
@@ -435,13 +499,14 @@
     try {
       await request(`/api/v4/software/tasks/${encodeURIComponent(cancel.dataset.taskCancel)}/cancel`, { method: 'POST' });
       setMessage('已请求取消任务');
+      state.detailTerminal = false;
       await loadTasks();
       await refreshOpenDetail();
     } catch (error) { setMessage(error.message); }
   });
 
   $('[data-software-detail-close]')?.addEventListener('click', () => {
-    taskDetail.hidden = true;
+    if (taskDetail) taskDetail.hidden = true;
     state.selectedTaskId = '';
   });
 
@@ -458,8 +523,8 @@
       setMessage(error.message);
     }
     window.setInterval(() => {
-      loadTasks().catch(() => {});
-      refreshOpenDetail().catch(() => {});
+      loadTasks().catch((error) => setMessage(`任务列表刷新失败：${error.message}`));
+      refreshOpenDetail().catch((error) => setMessage(`任务日志刷新失败：${error.message}`));
     }, 3000);
   };
   init();

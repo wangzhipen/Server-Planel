@@ -191,13 +191,14 @@
     const nameMarkup = entry.directory
       ? `<button class="file-path-link" type="button" data-file-open="${path}" title="打开目录">${name}</button>`
       : name;
+    // 操作列对齐原版 28px 图标按钮：按钮内只放 uiIcon 图标，文字说明走 title。
     const actions = [];
     if (!entry.directory) {
-      actions.push(`<button class="btn btn-secondary btn-sm file-action" type="button" data-file-download="${path}" data-file-name="${name}" title="下载 ${name}">${icon('download')}<span>下载</span></button>`);
+      actions.push(`<button class="btn btn-secondary btn-sm file-action" type="button" data-file-download="${path}" data-file-name="${name}" title="下载 ${name}" aria-label="下载 ${name}">${icon('download')}</button>`);
     }
-    actions.push(`<button class="btn btn-secondary btn-sm file-action" type="button" data-file-rename="${path}" data-file-name="${name}" title="重命名 ${name}">${icon('edit')}<span>重命名</span></button>`);
-    actions.push(`<button class="btn btn-secondary btn-sm file-action" type="button" data-file-move="${path}" data-file-name="${name}" title="移动 ${name}">${icon('move')}<span>移动</span></button>`);
-    actions.push(`<button class="btn btn-secondary btn-sm file-action file-action-danger" type="button" data-file-delete="${path}" data-file-name="${name}" title="删除 ${name}">${icon('trash')}<span>删除</span></button>`);
+    actions.push(`<button class="btn btn-secondary btn-sm file-action" type="button" data-file-rename="${path}" data-file-name="${name}" title="重命名 ${name}" aria-label="重命名 ${name}">${icon('edit')}</button>`);
+    actions.push(`<button class="btn btn-secondary btn-sm file-action" type="button" data-file-move="${path}" data-file-name="${name}" title="移动 ${name}" aria-label="移动 ${name}">${icon('move')}</button>`);
+    actions.push(`<button class="btn btn-secondary btn-sm file-action file-action-danger" type="button" data-file-delete="${path}" data-file-name="${name}" title="删除 ${name}" aria-label="删除 ${name}">${icon('trash')}</button>`);
     return `<tr><td><input type="checkbox" data-file-select="${path}" ${selected.has(entry.path) ? 'checked' : ''} aria-label="选择 ${name}"></td><td class="file-name-cell">${icon(iconOf(entry))} ${nameMarkup}</td><td class="file-kind">${escapeHTML(kindOf(entry))}</td><td>${entry.directory ? '--' : escapeHTML(formatSize(entry.size || 0))}</td><td>${escapeHTML(formatTime(entry.modifiedAt))}</td><td class="file-permission">${escapeHTML(entry.permissions || '--')}</td><td class="file-owner">${escapeHTML(entry.owner || '--')}</td><td><div class="file-actions">${actions.join('')}</div></td></tr>`;
   };
 
@@ -317,9 +318,12 @@
 
   /* ---------- 事件绑定 ---------- */
 
-  root.querySelector('[data-files-refresh]').onclick = () => openPath(currentPath);
-  root.querySelector('[data-files-up]').onclick = () => { if (currentPath) openPath(parentPath(currentPath)); };
-  root.querySelector('[data-files-mkdir]').onclick = () => {
+  const refreshButton = root.querySelector('[data-files-refresh]');
+  if (refreshButton) refreshButton.onclick = () => openPath(currentPath);
+  const upButton = root.querySelector('[data-files-up]');
+  if (upButton) upButton.onclick = () => { if (currentPath) openPath(parentPath(currentPath)); };
+  const mkdirButton = root.querySelector('[data-files-mkdir]');
+  if (mkdirButton) mkdirButton.onclick = () => {
     const name = prompt('目录名称');
     if (name) send({ action: 'mkdir', path: joinPath(currentPath, name) });
   };
@@ -337,7 +341,7 @@
     });
     render();
   });
-  list.addEventListener('change', event => {
+  list?.addEventListener('change', event => {
     const checkbox = event.target.closest('[data-file-select]');
     if (!checkbox) return;
     if (checkbox.checked) selected.add(checkbox.dataset.fileSelect);
@@ -346,7 +350,7 @@
     updateSelectionActions(visible);
     if (selectAll) selectAll.checked = visible.length > 0 && visible.every(entry => selected.has(entry.path));
   });
-  list.addEventListener('click', event => {
+  list?.addEventListener('click', event => {
     const open = event.target.closest('[data-file-open]');
     if (open) { openPath(open.dataset.fileOpen); return; }
     const rename = event.target.closest('[data-file-rename]');
@@ -369,17 +373,20 @@
     const download = event.target.closest('[data-file-download]');
     if (download) startDownload(download.dataset.fileDownload, download.dataset.fileName);
   });
-  root.querySelector('[data-files-download-selected]').onclick = () => {
+  const downloadSelectedButton = root.querySelector('[data-files-download-selected]');
+  if (downloadSelectedButton) downloadSelectedButton.onclick = () => {
     selectedEntries().filter(entry => !entry.directory).forEach(entry => startDownload(entry.path, entry.name));
   };
-  root.querySelector('[data-files-move-selected]').onclick = () => {
+  const moveSelectedButton = root.querySelector('[data-files-move-selected]');
+  if (moveSelectedButton) moveSelectedButton.onclick = () => {
     const items = selectedEntries();
     if (!items.length) return;
     const targetDir = prompt(`输入 ${items.length} 项的目标目录`, currentPath);
     if (!targetDir || !targetDir.trim()) return;
     items.forEach(entry => send({ action: 'move', path: entry.path, target: joinPath(targetDir.trim(), entry.name) }));
   };
-  root.querySelector('[data-files-delete-selected]').onclick = () => {
+  const deleteSelectedButton = root.querySelector('[data-files-delete-selected]');
+  if (deleteSelectedButton) deleteSelectedButton.onclick = () => {
     const items = selectedEntries();
     if (!items.length) return;
     if (!confirm(`确认删除已选的 ${items.length} 项？`)) return;

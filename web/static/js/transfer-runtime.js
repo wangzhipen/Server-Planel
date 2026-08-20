@@ -14,7 +14,9 @@
   };
   const formatTime = (value) => { try { return value ? new Date(value).toLocaleString() : '--'; } catch (_) { return '--'; } };
   const state = { tasks: [], selected: null };
+  const setStatusText = (text) => { if (status) status.textContent = text; };
   const render = () => {
+    if (!list) return;
     const visible = filter?.value ? state.tasks.filter((task) => task.Status === filter.value) : state.tasks;
     if (!visible.length) {
       list.innerHTML = '<p class="empty-hint">暂无传输任务。</p>';
@@ -48,8 +50,8 @@
     render();
     renderDetail();
   };
-  root.querySelector('[data-transfer-form]').addEventListener('submit', async (event) => {
-    event.preventDefault(); status.textContent = '正在创建';
+  root.querySelector('[data-transfer-form]')?.addEventListener('submit', async (event) => {
+    event.preventDefault(); setStatusText('正在创建');
     const data = new FormData(event.currentTarget);
     const task = { SourceType: 'agent', SourceHostID: data.get('sourceHostId'), SourcePath: data.get('sourcePath'), DestinationType: 'agent', DestinationHostID: data.get('destinationHostId'), DestinationPath: data.get('destinationPath'), Size: Number(data.get('size')), Checksum: data.get('checksum') };
     try {
@@ -57,16 +59,21 @@
       let body = await response.json(); if (!response.ok) throw new Error(body.message || 'create failed');
       response = await fetch(`/api/v4/transfers/${encodeURIComponent(body.task.ID)}/start`, { method: 'POST', credentials: 'same-origin' });
       body = await response.json(); if (!response.ok) throw new Error(body.message || 'start failed');
-      status.textContent = '传输已启动'; await load();
-    } catch (error) { status.textContent = error.message; }
+      setStatusText('传输已启动'); await load();
+    } catch (error) { setStatusText(error.message); }
   });
   root.addEventListener('click', async (event) => {
     const button = event.target.closest('[data-action]'); if (!button) return;
-    const response = await fetch(`/api/v4/transfers/${encodeURIComponent(button.dataset.id)}/${button.dataset.action}`, { method: 'POST', credentials: 'same-origin' });
-    if (!response.ok) status.textContent = '任务操作失败'; await load();
+    const id = button.dataset.id; const action = button.dataset.action;
+    if (!id || !action) return;
+    try {
+      const response = await fetch(`/api/v4/transfers/${encodeURIComponent(id)}/${encodeURIComponent(action)}`, { method: 'POST', credentials: 'same-origin' });
+      if (!response.ok) setStatusText('任务操作失败');
+    } catch { setStatusText('任务操作失败'); }
+    await load().catch(() => {});
   });
-  root.querySelector('[data-transfer-refresh]').addEventListener('click', load);
+  root.querySelector('[data-transfer-refresh]')?.addEventListener('click', () => load().catch((error) => setStatusText(error.message || '任务加载失败')));
   filter?.addEventListener('change', render);
-  load().catch(() => { status.textContent = '任务加载失败'; });
-  window.setInterval(load, 2000);
+  load().catch(() => { setStatusText('任务加载失败'); });
+  window.setInterval(() => { load().catch(() => {}); }, 2000);
 })();

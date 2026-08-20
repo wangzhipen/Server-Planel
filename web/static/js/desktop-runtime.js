@@ -2,9 +2,16 @@ import RFB from '../vendor/novnc/core/rfb.js?v=phase3-final';
 
 (() => {
   const root = document.querySelector('[data-v4-desktop]');
-  if (!root?.dataset.hostId) return;
+  if (!root) return;
   const status = root.querySelector('[data-desktop-status]');
   const detail = root.querySelector('[data-desktop-capability]');
+  if (!root.dataset.hostId) {
+    // The template renders the toolbar even when no host is selected; give a
+    // real hint instead of leaving the badge stuck on "正在检测".
+    if (status) { status.textContent = '请先选择服务器'; status.dataset.state = 'warn'; }
+    if (detail) detail.textContent = '未选择主机：请在顶部选择一台已授权主机后再连接远程桌面。';
+    return;
+  }
   const protocol = root.querySelector('[data-desktop-protocol]');
   const password = root.querySelector('[data-desktop-password]');
   const vncCredential = root.querySelector('[data-desktop-vnc-credential]');
@@ -22,6 +29,7 @@ import RFB from '../vendor/novnc/core/rfb.js?v=phase3-final';
   let desktopCapability = null;
 
   const setStatus = (value, state = 'info') => {
+    if (!status) return;
     status.textContent = value;
     status.dataset.state = state;
   };
@@ -34,13 +42,13 @@ import RFB from '../vendor/novnc/core/rfb.js?v=phase3-final';
   const clearSession = () => {
     sessionPassword = '';
     awaitingCredentials = false;
-    password.value = '';
-    rdpUsername.value = '';
-    rdpPassword.value = '';
-    rdpDomain.value = '';
+    if (password) password.value = '';
+    if (rdpUsername) rdpUsername.value = '';
+    if (rdpPassword) rdpPassword.value = '';
+    if (rdpDomain) rdpDomain.value = '';
   };
   const selectedProtocol = () => {
-    if (protocol.value !== 'auto') return protocol.value;
+    if (protocol && protocol.value !== 'auto') return protocol.value;
     const preferred = desktopCapability?.PreferredProtocol || desktopCapability?.preferredProtocol || 'auto';
     const available = desktopCapability?.AvailableProtocols || desktopCapability?.availableProtocols || [];
     if (preferred !== 'vnc' && available.includes('vnc')) return 'vnc';
@@ -92,8 +100,8 @@ import RFB from '../vendor/novnc/core/rfb.js?v=phase3-final';
       desktopSessionId = new URL(body.url, location.origin).searchParams.get('desktopSessionId') || '';
       const socket = new URL(body.url, location.origin);
       socket.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      sessionPassword = password.value;
-      password.value = '';
+      sessionPassword = password?.value || '';
+      if (password) password.value = '';
       frame.hidden = false;
       frame.classList.remove('is-actual');
       const activeRFB = new RFB(screen, socket.toString(), { credentials: { password: sessionPassword } });
@@ -105,7 +113,7 @@ import RFB from '../vendor/novnc/core/rfb.js?v=phase3-final';
       activeRFB.addEventListener('credentialsrequired', () => {
         awaitingCredentials = true;
         setStatus('请输入 VNC 密码后连接', 'warn');
-        password.focus();
+        password?.focus();
       });
       activeRFB.addEventListener('disconnect', event => {
         if (rfb !== activeRFB) return;
@@ -129,21 +137,23 @@ import RFB from '../vendor/novnc/core/rfb.js?v=phase3-final';
     const value = body.capability || body;
     desktopCapability = value;
     const protocols = value.AvailableProtocols || value.availableProtocols || [];
-    for (const option of protocol.options) {
-      if (option.value !== 'auto') option.disabled = !protocols.includes(option.value);
+    if (protocol) {
+      for (const option of protocol.options) {
+        if (option.value !== 'auto') option.disabled = !protocols.includes(option.value);
+      }
+      if (protocol.selectedOptions[0]?.disabled) protocol.value = 'auto';
     }
-    if (protocol.selectedOptions[0]?.disabled) protocol.value = 'auto';
     syncCredentials();
     const supported = value.Supported ?? value.supported;
     setStatus(supported ? '已就绪' : '不支持', supported ? 'ok' : 'warn');
-    detail.textContent = `RDP: ${protocols.includes('rdp') ? 'ready' : 'unavailable'} / VNC: ${protocols.includes('vnc') ? 'ready' : 'unavailable'}`;
+    if (detail) detail.textContent = `RDP: ${protocols.includes('rdp') ? 'ready' : 'unavailable'} / VNC: ${protocols.includes('vnc') ? 'ready' : 'unavailable'}`;
   };
 
   root.querySelector('[data-desktop-connect]')?.addEventListener('click', () => {
     if (rfb && awaitingCredentials) {
-      sessionPassword = password.value || sessionPassword;
+      sessionPassword = password?.value || sessionPassword;
       rfb.sendCredentials({ password: sessionPassword });
-      password.value = '';
+      if (password) password.value = '';
       awaitingCredentials = false;
       return;
     }
@@ -154,7 +164,10 @@ import RFB from '../vendor/novnc/core/rfb.js?v=phase3-final';
   root.querySelector('[data-desktop-disconnect]')?.addEventListener('click', () => disconnect());
   root.querySelector('[data-desktop-fit]')?.addEventListener('click', () => setDisplayMode('fit'));
   root.querySelector('[data-desktop-actual]')?.addEventListener('click', () => setDisplayMode('actual'));
-  root.querySelector('[data-desktop-fullscreen]')?.addEventListener('click', () => document.fullscreenElement ? document.exitFullscreen() : viewport.requestFullscreen());
+  root.querySelector('[data-desktop-fullscreen]')?.addEventListener('click', () => {
+    if (document.fullscreenElement) { document.exitFullscreen?.()?.catch?.(() => {}); return; }
+    viewport?.requestFullscreen?.()?.catch?.(() => setStatus('当前环境不支持全屏', 'warn'));
+  });
   password?.addEventListener('keydown', event => { if (event.key === 'Enter') root.querySelector('[data-desktop-connect]')?.click(); });
   window.addEventListener('beforeunload', () => { sessionPassword = ''; disconnect(''); });
   capability().catch(error => setStatus(error.message, 'error'));

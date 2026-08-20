@@ -156,18 +156,24 @@
   };
   const testAll = async () => {
     const body = await request('/api/v4/hosts');
-    const hosts = body.hosts || [];
+    // The hosts API emits capitalized keys (ID/ConnectionMode), so normalize before use.
+    const hosts = (body.hosts || []).map(normalizeHost);
     let online = 0;
     for (const host of hosts) {
+      const status = host.ID ? $(`[data-host-status="${CSS.escape(host.ID)}"]`) : null;
+      if (status) { status.className = 'host-status testing'; status.textContent = '测试中...'; }
       try {
         if (host.connectionMode === 'agent') {
-          const status = await request(`/api/v4/hosts/${encodeURIComponent(host.id)}/agent`);
-          if (status.agent?.status === 'online') online += 1;
+          const result = await request(`/api/v4/hosts/${encodeURIComponent(host.ID)}/agent`);
+          if (result.agent?.status !== 'online') throw new Error('Agent 离线或未注册');
         } else {
-          await request(`/api/v4/hosts/${encodeURIComponent(host.id)}/monitor/current`);
-          online += 1;
+          await request(`/api/v4/hosts/${encodeURIComponent(host.ID)}/monitor/current`);
         }
-      } catch (_) { /* each host is independently reported below */ }
+        online += 1;
+        if (status) { status.className = 'host-status success'; status.textContent = `最近连接 ${new Date().toLocaleString()}`; }
+      } catch (error) {
+        if (status) { status.className = 'host-status error'; status.textContent = error.message || '测试失败'; }
+      }
     }
     show(`已测试 ${hosts.length} 台主机，${online} 台可用。`, online === hosts.length ? 'success' : 'error');
   };
@@ -175,9 +181,23 @@
   const ENVIRONMENT_LABELS = { vmware: 'VMware VM', cloud: '云虚拟机' };
   const MONITOR_LABELS = { prometheus: 'Prometheus', agent: 'Agent 上报', ssh: 'SSH 采样', none: '未启用' };
   const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  // The Go Host struct has no json tags, so the API emits capitalized keys;
+  // tolerate both cases for forward compatibility.
+  const normalizeHost = (h) => ({
+    ID: h.ID ?? h.id ?? '',
+    name: h.Name ?? h.name ?? '',
+    address: h.Address ?? h.address ?? '',
+    connectionMode: h.ConnectionMode ?? h.connectionMode ?? '',
+    os: (h.OS ?? h.os ?? '').toLowerCase(),
+    environment: h.Environment ?? h.environment ?? '',
+    monitorType: h.MonitorType ?? h.monitorType ?? '',
+    enabled: h.Enabled ?? h.enabled ?? true,
+    sshPort: h.SSHPort ?? h.sshPort ?? 22,
+    rdpPort: h.RDPPort ?? h.rdpPort ?? 3389,
+  });
   const loadHostIntoForm = async (id) => {
     const body = await request(`/api/v4/hosts/${encodeURIComponent(id)}`);
-    const host = body.host || {};
+    const host = normalizeHost(body.host || {});
     if ($('#sshHost')) $('#sshHost').value = host.address || '';
     if ($('#sshPort')) $('#sshPort').value = host.sshPort || 22;
     if ($('#sshDesktopPort')) $('#sshDesktopPort').value = host.rdpPort || 3389;
@@ -208,12 +228,14 @@
       container.innerHTML = '<p class="host-list-empty">当前账号尚未分配服务器</p>';
       return;
     }
-    container.innerHTML = hosts.map((host) => {
+    container.innerHTML = hosts.map((raw) => {
+      const host = normalizeHost(raw);
       const meta = `${host.connectionMode === 'agent' ? 'agent' : '--'}@${escape(host.address)}:${host.sshPort || 22} · ${host.os === 'windows' ? 'Windows' : 'Linux'} · ${ENVIRONMENT_LABELS[host.environment] || '普通主机'} · ${MONITOR_LABELS[host.monitorType] || '监控自动'}`;
       return `<article class="host-list-item" data-host-id="${escape(host.ID)}"><div class="host-list-main"><span class="host-list-icon" data-ui-icon="${host.connectionMode === 'agent' ? 'bolt' : 'server'}" aria-hidden="true"></span><div><strong>${escape(host.name || host.address)}</strong><small>${meta}</small></div></div><div class="host-list-meta"><span class="host-status" data-host-status="${escape(host.ID)}">${host.enabled === false ? '已停用' : '尚未测试'}</span><div class="host-list-actions"><button class="btn btn-secondary btn-sm icon-label" type="button" data-host-load="${escape(host.ID)}"><span data-ui-icon="home" aria-hidden="true"></span><span>载入</span></button><button class="btn btn-secondary btn-sm icon-label" type="button" data-host-test="${escape(host.ID)}"><span data-ui-icon="search" aria-hidden="true"></span><span>测试</span></button><button class="btn btn-secondary btn-sm icon-label" type="button" data-host-shell="${escape(host.ID)}"><span data-ui-icon="terminal" aria-hidden="true"></span><span>WebShell</span></button><button class="btn btn-secondary btn-sm icon-label" type="button" data-host-monitor="${escape(host.ID)}"><span data-ui-icon="chart" aria-hidden="true"></span><span>监控</span></button><button class="btn btn-secondary btn-sm icon-label" type="button" data-host-desktop="${escape(host.ID)}"><span data-ui-icon="server" aria-hidden="true"></span><span>远程桌面</span></button><button class="btn btn-secondary btn-sm icon-label file-action-danger" type="button" data-host-delete="${escape(host.ID)}" title="删除主机"><span data-ui-icon="trash" aria-hidden="true"></span><span>删除</span></button></div></div></article>`;
     }).join('');
     globalThis.hydrateUiIcons?.(container);
-    hosts.filter((host) => host.connectionMode === 'agent').forEach(async (host) => {
+    const normalized = hosts.map(normalizeHost);
+    normalized.filter((host) => host.connectionMode === 'agent').forEach(async (host) => {
       const row = container.querySelector(`[data-host-id="${CSS.escape(host.ID)}"]`);
       if (!row) return;
       const status = row.querySelector('[data-host-status]');
@@ -229,7 +251,8 @@
       if (row) row.textContent = '测试中...';
       try {
         const detail = await request(`/api/v4/hosts/${encodeURIComponent(id)}`);
-        if (detail.host?.connectionMode === 'agent') {
+        const detailHost = normalizeHost(detail.host || {});
+        if (detailHost.connectionMode === 'agent') {
           const body = await request(`/api/v4/hosts/${encodeURIComponent(id)}/agent`);
           if (body.agent?.status !== 'online') throw new Error('Agent 离线');
         } else {
@@ -274,10 +297,13 @@
     if (!selectedHostId) return;
     try {
       const body = await request(`/api/v4/hosts/${encodeURIComponent(selectedHostId)}`);
-      applyMode(body.host?.connectionMode === 'agent' ? 'agent' : 'direct');
+      const host = normalizeHost(body.host || {});
+      applyMode(host.connectionMode === 'agent' ? 'agent' : 'direct');
       syncDesktopPort();
-      if (mode === 'agent') $('#btnIssueAgentToken').hidden = false;
-    } catch (_) { /* page authorization already guards the selected Host */ }
+      if (mode === 'agent' && $('#btnIssueAgentToken')) $('#btnIssueAgentToken').hidden = false;
+    } catch (error) {
+      show(`当前主机信息加载失败：${error.message}`, 'error');
+    }
   };
   applyMode('direct');
   hydrateSelected().finally(() => { startPolling(); renderHostList().catch(() => {}); });

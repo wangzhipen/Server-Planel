@@ -84,11 +84,27 @@
   };
   picker.addEventListener('change', () => { files = [...picker.files]; render(); });
   clear.addEventListener('click', () => { files = []; picker.value = ''; render(); });
-  document.querySelectorAll('[data-mode]').forEach(button => button.addEventListener('click', () => {
-    mode = button.dataset.mode || 'server';
-    document.querySelectorAll('[data-mode]').forEach(item => item.classList.toggle('active', item === button));
-    updateUploadLocationHint();
-  }));
+  // server/oss 按钮在模板中带 disabled，点击事件永远不会触发；恢复可点击，
+  // 点击时给出「目标未配置」的可见提示，上传通道保持当前 SSH 主机。
+  const UNCONFIGURED_MODE_HINTS = {
+    server: '面板服务器存储未开放：该上传目标尚未配置，文件仍将发送到当前 SSH 主机。',
+    oss: 'OSS 直传尚未配置：该上传目标暂不可用，文件仍将发送到当前 SSH 主机。'
+  };
+  document.querySelectorAll('[data-mode]').forEach(button => {
+    const target = button.dataset.mode || 'server';
+    if (target !== 'remote') button.disabled = false;
+    button.addEventListener('click', () => {
+      if (target !== 'remote') {
+        mode = 'remote';
+        document.querySelectorAll('[data-mode]').forEach(item => item.classList.toggle('active', item.dataset.mode === 'remote'));
+        setHint(UNCONFIGURED_MODE_HINTS[target] || '该上传目标尚未配置。');
+        return;
+      }
+      mode = 'remote';
+      document.querySelectorAll('[data-mode]').forEach(item => item.classList.toggle('active', item === button));
+      updateUploadLocationHint();
+    });
+  });
   document.querySelectorAll('[data-mode]').forEach(item => item.classList.toggle('active', item.dataset.mode === mode));
   document.querySelector('#uploadDir')?.addEventListener('input', updateUploadLocationHint);
   document.querySelector('#uploadDir')?.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); addDirToHistory(sanitizeDirPath(event.currentTarget.value.trim())); } });
@@ -151,10 +167,15 @@
     upload.disabled = true;
     const progress = document.querySelector('#uploadProgress');
     if (progress) progress.hidden = false;
+    let currentName = '';
     try {
       await connect();
+      const totalBytes = files.reduce((total, file) => total + file.size, 0);
+      let sentBytes = 0;
       for (const file of files) {
-        const target = `${directory.replace(/[\\/]+$/, '')}/${file.name}`.replace(/^\//, '/');
+        currentName = file.name;
+        const cleanedDir = directory.replace(/[\\/]+$/, '');
+        const target = cleanedDir ? `${cleanedDir}/${file.name}` : file.name;
         const begun = await request({ action: 'upload.begin', path: target, size: file.size, offset: 0 });
         if (!begun.success) throw new Error('无法创建上传会话');
         for (let offset = 0, sequence = 0; offset < file.size; offset += chunkBytes, sequence += 1) {
@@ -162,7 +183,7 @@
           let raw = ''; for (const byte of part) raw += String.fromCharCode(byte);
           const acknowledged = await request({ action: 'upload.chunk', path: target, offset, sequence, data: btoa(raw) });
           if (!acknowledged.success || acknowledged.sequence !== sequence) throw new Error('上传分块未确认');
-          const percent = Math.round((offset + part.length) * 100 / file.size);
+          const percent = totalBytes > 0 ? Math.round((sentBytes + offset + part.length) * 100 / totalBytes) : 100;
           const fill = document.querySelector('#progressFill');
           const text = document.querySelector('#progressText');
           if (fill) fill.style.width = `${percent}%`;
@@ -171,11 +192,12 @@
         }
         const finalized = await request({ action: 'upload.finalize', path: target });
         if (!finalized.success || !finalized.checksum) throw new Error('上传校验未通过');
+        sentBytes += file.size;
       }
       addDirToHistory(sanitizeDirPath(directory));
-      setHint('文件已通过 Go 文件通道发送。');
+      setHint(`已完成 ${files.length} 个文件，数据通过 Go 文件通道发送。`);
     } catch (error) {
-      setHint(error.message || '上传失败');
+      setHint(`${currentName ? `${currentName} 上传失败：` : ''}${error.message || '上传失败'}`);
     } finally {
       socket?.close(); socket = undefined; upload.disabled = files.length === 0;
       if (progress) window.setTimeout(() => { progress.hidden = true; const fill = document.querySelector('#progressFill'); const text = document.querySelector('#progressText'); if (fill) fill.style.width = '0%'; if (text) text.textContent = '0%'; }, 2000);

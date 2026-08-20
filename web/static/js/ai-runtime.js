@@ -1,12 +1,26 @@
+// AI assistant runtime bound to the production shell aside (#aiAssistant).
+// All controls mirror the original index.html AI workbench markup.
 (() => {
   const root = document.querySelector('#aiAssistant');
   if (!root) return;
-  const input = root.querySelector('#aiInput');
-  const send = root.querySelector('#btnAiSend');
-  const messages = root.querySelector('[data-ai-messages]');
-  const status = root.querySelector('[data-ai-provider-status]');
-  const state = { provider: null, conversationId: '', sending: false };
-  const hostId = () => document.querySelector('#globalHostSelector')?.value || '';
+  const $ = (selector) => root.querySelector(selector);
+  const input = $('#aiInput');
+  const send = $('#btnSendAi');
+  const messages = $('[data-ai-messages]');
+  const status = $('[data-ai-provider-status]');
+  const reasoningBtn = $('#btnAiReasoning');
+  const clearBtn = $('#btnClearAi');
+  const modelSelect = $('#aiQuickModel');
+  const newBtn = $('#btnAiNewConversation');
+  const convSelect = $('#aiConversationSelect');
+  const renameBtn = $('#btnAiRenameConversation');
+  const deleteBtn = $('#btnAiDeleteConversation');
+  const usage = $('#aiUsageSummary');
+  const contextSummary = $('#aiContextSummary');
+  const contextPreview = $('#btnAiContextPreview');
+  const state = { providers: [], provider: null, conversationId: '', sending: false, reasoning: false };
+
+  const escapeHtml = (value) => String(value ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const request = async (url, options = {}) => {
     const response = await fetch(url, { credentials: 'same-origin', ...options });
     const body = await response.json().catch(() => ({}));
@@ -14,59 +28,215 @@
     return body;
   };
   const append = (role, content) => {
-    const item = document.createElement('p'); item.className = `ai-message ${role}`; item.textContent = content; messages.append(item); messages.scrollTop = messages.scrollHeight; return item;
+    if (!messages) return null;
+    const labels = { user: '我', assistant: 'AI 助手', system: '系统', error: '错误' };
+    const item = document.createElement('div');
+    item.className = `ai-message ${role}`;
+    const meta = document.createElement('span');
+    meta.textContent = labels[role] || role;
+    const bubble = document.createElement('p');
+    bubble.textContent = content;
+    item.append(meta, bubble);
+    messages.append(item);
+    messages.scrollTop = messages.scrollHeight;
+    return bubble;
   };
-  const loadConversation = async (id, renderMessages = false) => {
+  const hostId = () => document.querySelector('#globalHostSelector')?.value || '';
+  const selectedProvider = () => state.providers.find((p) => p.id === modelSelect?.value) || state.provider;
+
+  const loadUsage = async () => {
+    if (!usage) return;
+    try {
+      const body = await request('/api/v4/ai/usage/summary');
+      usage.textContent = `今日 ${body.summary?.Requests ?? 0} 次`;
+    } catch (_) { usage.textContent = '今日 0 次'; }
+  };
+  const loadConversations = async (selectId) => {
+    if (!convSelect) return;
+    try {
+      const body = await request('/api/v4/ai/conversations?limit=50');
+      const items = body.conversations || [];
+      convSelect.innerHTML = '<option value="">临时对话</option>' + items.map((item) => {
+        const id = item.ID || item.id;
+        const title = item.Title || item.title || '未命名对话';
+        return `<option value="${escapeHtml(id)}">${escapeHtml(title)}</option>`;
+      }).join('');
+      if (selectId) convSelect.value = selectId;
+    } catch (_) { /* conversation list is optional */ }
+  };
+  const loadConversation = async (id, renderMessages) => {
     const body = await request(`/api/v4/ai/conversations/${encodeURIComponent(id)}`);
     state.conversationId = body.conversation?.ID || body.conversation?.id || id;
-    if (renderMessages) {
+    if (renderMessages && messages) {
       messages.textContent = '';
       for (const item of body.messages || []) append(item.Role || item.role, item.Content || item.content);
     }
-    return (body.messages || []).map(item => ({ role: item.Role || item.role, content: item.Content || item.content }));
-  };
-  const restoreConversation = async () => {
-    const currentHost = hostId();
-    const body = await request('/api/v4/ai/conversations?limit=50');
-    const conversations = body.conversations || [];
-    const selected = conversations.find(item => (item.DefaultHostID || item.defaultHostId || '') === currentHost);
-    if (selected) await loadConversation(selected.ID || selected.id, true);
+    return (body.messages || []).map((item) => ({ role: item.Role || item.role, content: item.Content || item.content }));
   };
   const load = async () => {
-    const body = await request('/api/v4/ai/providers'); state.provider = body.providers?.[0] || null;
-    status.textContent = state.provider ? `${state.provider.name} / ${state.provider.model}` : '未配置 Provider';
-    send.disabled = !state.provider;
-    messages.textContent = ''; append('system', state.provider ? 'AI 已连接，可进行只读运维分析。' : '服务端尚未配置 AI Provider。');
-    await restoreConversation();
+    try {
+      const body = await request('/api/v4/ai/providers');
+      state.providers = body.providers || [];
+      state.provider = state.providers[0] || null;
+      if (modelSelect) {
+        modelSelect.innerHTML = state.providers.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.model || p.name || p.id)}</option>`).join('');
+        modelSelect.disabled = state.providers.length === 0;
+      }
+      if (status) status.textContent = state.provider ? `${state.provider.name} / ${state.provider.model}` : '未配置模型';
+      if (send) send.disabled = !state.provider;
+      if (messages) {
+        messages.textContent = '';
+        append('system', state.provider ? 'AI 已连接，可进行只读运维分析。' : '服务端尚未配置 AI Provider。');
+      }
+      const currentHost = hostId();
+      const list = await request('/api/v4/ai/conversations?limit=50');
+      const selected = (list.conversations || []).find((item) => (item.DefaultHostID || item.defaultHostId || '') === currentHost);
+      if (selected) {
+        await loadConversation(selected.ID || selected.id, true);
+        await loadConversations(selected.ID || selected.id);
+      } else {
+        await loadConversations('');
+      }
+    } catch (error) {
+      if (status) status.textContent = '不可用';
+      if (messages) { messages.textContent = ''; append('error', error.message); }
+    }
+    loadUsage();
   };
   const ensureConversation = async (title) => {
     if (state.conversationId) return;
     const body = await request('/api/v4/ai/conversations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: title.trim().slice(0, 80) || '运维分析', hostId: hostId() }) });
     state.conversationId = body.conversation.id;
+    await loadConversations(state.conversationId);
   };
-  const consume = async response => {
-    const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = ''; let assistant = null;
+  const consume = async (response) => {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let assistant = null;
     while (true) {
-      const next = await reader.read(); if (next.done) break; buffer += decoder.decode(next.value, { stream: true });
-      const records = buffer.split(/\r?\n\r?\n/); buffer = records.pop() || '';
-      for (const record of records) { const line = record.split(/\r?\n/).find(item => item.startsWith('data:')); if (!line) continue; let event; try { event = JSON.parse(line.slice(5).trim()); } catch { continue; } if (event.type === 'error') throw new Error(event.message || 'AI 流式响应失败'); if (event.type === 'delta') { if (!assistant) assistant = append('assistant', ''); assistant.textContent += event.content || ''; } }
+      const next = await reader.read();
+      if (next.done) break;
+      buffer += decoder.decode(next.value, { stream: true });
+      const records = buffer.split(/\r?\n\r?\n/);
+      buffer = records.pop() || '';
+      for (const record of records) {
+        const line = record.split(/\r?\n/).find((item) => item.startsWith('data:'));
+        if (!line) continue;
+        let event;
+        try { event = JSON.parse(line.slice(5).trim()); } catch { continue; }
+        if (event.type === 'error') throw new Error(event.message || 'AI 流式响应失败');
+        if (event.type === 'delta') {
+          if (!assistant) assistant = append('assistant', '');
+          assistant.textContent += event.content || '';
+        }
+      }
     }
     return assistant?.textContent || '';
   };
   const sendMessage = async () => {
-    const content = input.value.trim(); if (!content || state.sending || !state.provider) return;
-    state.sending = true; send.disabled = true; input.value = ''; append('user', content);
+    const provider = selectedProvider();
+    const content = input?.value.trim() || '';
+    if (!content || state.sending || !provider) return;
+    state.sending = true;
+    if (send) send.disabled = true;
+    if (input) input.value = '';
+    append('user', content);
     try {
       await ensureConversation(content);
-      const history = await loadConversation(state.conversationId);
+      const history = state.conversationId ? await loadConversation(state.conversationId, false) : [];
       const messagesToSend = [...history, { role: 'user', content }].slice(-8);
-      const response = await fetch('/api/v4/ai/chat', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify({ providerId: state.provider.id, model: state.provider.model, conversationId: state.conversationId, hostId: hostId(), messages: messagesToSend, reasoning: false }) });
-      if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.message || 'AI 请求失败'); }
+      const response = await fetch('/api/v4/ai/chat', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify({ providerId: provider.id, model: provider.model, conversationId: state.conversationId, hostId: hostId(), messages: messagesToSend, reasoning: state.reasoning }) });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.message || 'AI 请求失败');
+      }
       await consume(response);
-    } catch (error) { append('error', error.message); } finally { state.sending = false; send.disabled = !state.provider; }
+      loadUsage();
+    } catch (error) {
+      append('error', error.message);
+    } finally {
+      state.sending = false;
+      if (send) send.disabled = !selectedProvider();
+    }
   };
-  send.addEventListener('click', sendMessage);
-  input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); sendMessage(); } });
-  root.querySelectorAll('[data-ai-suggestion]').forEach(button => button.addEventListener('click', () => { input.value = button.dataset.aiSuggestion === 'monitor' ? '请分析当前主机的监控趋势和风险。' : '请总结当前平台状态和异常。'; input.focus(); }));
-  load().catch(error => { status.textContent = '不可用'; messages.textContent = ''; append('error', error.message); });
+
+  send?.addEventListener('click', sendMessage);
+  input?.addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); sendMessage(); } });
+  clearBtn?.addEventListener('click', async () => {
+    if (messages) messages.textContent = '';
+    if (state.conversationId) {
+      try { await request(`/api/v4/ai/conversations/${encodeURIComponent(state.conversationId)}`, { method: 'DELETE' }); } catch (_) { /* ignore */ }
+      state.conversationId = '';
+      if (convSelect) convSelect.value = '';
+      await loadConversations('');
+    }
+    append('system', '对话已清空。');
+  });
+  reasoningBtn?.addEventListener('click', () => {
+    state.reasoning = !state.reasoning;
+    reasoningBtn.classList.toggle('active', state.reasoning);
+  });
+  root.querySelectorAll('[data-ai-prompt]').forEach((button) => button.addEventListener('click', () => {
+    if (input) { input.value = button.dataset.aiPrompt || ''; input.focus(); }
+  }));
+  newBtn?.addEventListener('click', async () => {
+    state.conversationId = '';
+    if (convSelect) convSelect.value = '';
+    if (messages) messages.textContent = '';
+    append('system', '已切换到临时对话，发送消息后自动创建。');
+  });
+  convSelect?.addEventListener('change', async () => {
+    const id = convSelect.value;
+    if (!id) { state.conversationId = ''; if (messages) messages.textContent = ''; return; }
+    try { await loadConversation(id, true); } catch (error) { append('error', error.message); }
+  });
+  renameBtn?.addEventListener('click', async () => {
+    if (!state.conversationId) return;
+    const title = window.prompt('新的对话标题');
+    if (!title) return;
+    try {
+      await request(`/api/v4/ai/conversations/${encodeURIComponent(state.conversationId)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title }) });
+      await loadConversations(state.conversationId);
+    } catch (error) { append('error', error.message); }
+  });
+  deleteBtn?.addEventListener('click', async () => {
+    if (!state.conversationId) return;
+    if (!window.confirm('删除当前对话？')) return;
+    try {
+      await request(`/api/v4/ai/conversations/${encodeURIComponent(state.conversationId)}`, { method: 'DELETE' });
+      state.conversationId = '';
+      if (messages) messages.textContent = '';
+      await loadConversations('');
+    } catch (error) { append('error', error.message); }
+  });
+  contextPreview?.addEventListener('click', () => append('system', `本次上下文：页面 ${location.pathname} · 当前服务器 ${document.querySelector('#globalHostSelector')?.selectedOptions?.[0]?.textContent || '未选择'}`));
+
+  // draggable panel via the header handle (original behavior)
+  const handle = root.querySelector('[data-ai-drag-handle]');
+  if (handle) {
+    handle.style.cursor = 'grab';
+    handle.addEventListener('mousedown', (event) => {
+      if (event.target.closest('button')) return;
+      const rect = root.getBoundingClientRect();
+      const offsetX = event.clientX - rect.left;
+      const offsetY = event.clientY - rect.top;
+      root.style.right = 'auto';
+      root.style.bottom = 'auto';
+      root.style.left = `${rect.left}px`;
+      root.style.top = `${rect.top}px`;
+      const move = (e) => {
+        root.style.left = `${Math.min(Math.max(0, e.clientX - offsetX), window.innerWidth - 80)}px`;
+        root.style.top = `${Math.min(Math.max(0, e.clientY - offsetY), window.innerHeight - 48)}px`;
+      };
+      const up = () => {
+        window.removeEventListener('mousemove', move);
+        window.removeEventListener('mouseup', up);
+      };
+      window.addEventListener('mousemove', move);
+      window.addEventListener('mouseup', up);
+    });
+  }
+
+  load();
 })();
