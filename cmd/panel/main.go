@@ -117,8 +117,47 @@ func main() {
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("host=%s address=%s os=%s source=%s capturedAt=%s cpuUsage=%.1f memoryUsage=%.1f load1=%.2f uptimeSeconds=%.0f processCount=%d tcpConnections=%d diskCount=%d networkCount=%d context=%s", host.Name, host.Address, host.OS, sample.Source, sample.CapturedAt.UTC().Format(time.RFC3339), sample.CPU.Usage, sample.Memory.Usage, sample.Load.One, sample.UptimeSeconds, sample.ProcessCount, sample.TCPConnections, len(sample.Disk), len(sample.Network), contextType), nil
+		var b strings.Builder
+		fmt.Fprintf(&b, "host=%s address=%s os=%s environment=%s connectionMode=%s\n", host.Name, host.Address, host.OS, host.Environment, host.ConnectionMode)
+		fmt.Fprintf(&b, "current: source=%s capturedAt=%s cpu=%.1f%% memory=%.1f%% load1=%.2f uptimeSeconds=%.0f processes=%d tcpConnections=%d\n", sample.Source, sample.CapturedAt.UTC().Format(time.RFC3339), sample.CPU.Usage, sample.Memory.Usage, sample.Load.One, sample.UptimeSeconds, sample.ProcessCount, sample.TCPConnections)
+		for _, disk := range sample.Disk {
+			fmt.Fprintf(&b, "disk: mount=%s usage=%.1f%% usedBytes=%d totalBytes=%d\n", disk.Mount, disk.Usage, disk.UsedBytes, disk.TotalBytes)
+		}
+		for _, nic := range sample.Network {
+			fmt.Fprintf(&b, "network: iface=%s rxBytesPerSec=%.0f txBytesPerSec=%.0f\n", nic.Interface, nic.ReceiveRateBytes, nic.TransmitRateBytes)
+		}
+		if points, histErr := monitorService.History(ctx, host.ID, "1h"); histErr == nil && len(points) > 0 {
+			var cpuSum, memSum, cpuMax, memMax float64
+			for _, p := range points {
+				cpuSum += p.CPU.Average; memSum += p.Memory.Average
+				if p.CPU.Maximum > cpuMax { cpuMax = p.CPU.Maximum }
+				if p.Memory.Maximum > memMax { memMax = p.Memory.Maximum }
+			}
+			n := float64(len(points))
+			fmt.Fprintf(&b, "history(1h): points=%d cpuAvg=%.1f%% cpuMax=%.1f%% memoryAvg=%.1f%% memoryMax=%.1f%%\n", len(points), cpuSum/n, cpuMax, memSum/n, memMax)
+		}
+		if alertService != nil {
+			if firing, _, listErr := alertService.List(ctx, user, alerts.Filter{HostID: host.ID, State: "firing", Limit: 10}); listErr == nil {
+				fmt.Fprintf(&b, "alerts: firing=%d\n", len(firing))
+				for _, item := range firing {
+					fmt.Fprintf(&b, "alert: severity=%s metric=%s rule=%s current=%.1f threshold=%.1f\n", item.Severity, item.Metric, item.RuleName, item.CurrentValue, item.Threshold)
+				}
+			}
+		}
+		if record, agentErr := agents.ByHost(ctx, host.ID); agentErr == nil {
+			fmt.Fprintf(&b, "agent: status=%s version=%s lastHeartbeat=%s\n", record.Status, record.Version, record.LastHeartbeat.UTC().Format(time.RFC3339))
+			fmt.Fprintf(&b, "agent capability: remoteDesktopSupported=%v protocols=%v\n", record.Identity.RemoteDesktop.Supported, record.Identity.RemoteDesktop.AvailableProtocols)
+		} else {
+			b.WriteString("agent: not enrolled\n")
+		}
+		fmt.Fprintf(&b, "contextType=%s\n", contextType)
+		b.WriteString("The assistant is read-only: it must not execute commands or mutate resources; any suggested command requires explicit user confirmation.")
+		return b.String(), nil
 	}})
+	aiSecretBox, aiSecretErr := ai.NewSecretBox(os.Getenv("PANEL_CREDENTIAL_ENCRYPTION_KEY"))
+	if aiSecretErr == nil {
+		aiService.SetProviderStore(ai.NewProviderStore(migrations.Database(), aiSecretBox))
+	}
 	monitorService.Alerts = alertService
 	alertService.Start(context.Background(), monitorService.Collector, time.Minute)
 	dashboardService := &dashboard.Service{Hosts: hostResolver, Agents: agents, Monitor: monitorService, Transfers: transferService, Desktop: remoteDesktop}

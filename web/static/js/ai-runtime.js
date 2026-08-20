@@ -105,7 +105,7 @@
   };
   const ensureConversation = async (title) => {
     if (state.conversationId) return;
-    const body = await request('/api/v4/ai/conversations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: title.trim().slice(0, 80) || '运维分析', hostId: hostId() }) });
+    const body = await request('/api/v4/ai/conversations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: title.trim().slice(0, 80) || '运维分析', hostId: effectiveHostId() }) });
     state.conversationId = body.conversation.id;
     await loadConversations(state.conversationId);
   };
@@ -146,7 +146,7 @@
       await ensureConversation(content);
       const history = state.conversationId ? await loadConversation(state.conversationId, false) : [];
       const messagesToSend = [...history, { role: 'user', content }].slice(-8);
-      const response = await fetch('/api/v4/ai/chat', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify({ providerId: provider.id, model: provider.model, conversationId: state.conversationId, hostId: hostId(), messages: messagesToSend, reasoning: state.reasoning }) });
+      const response = await fetch('/api/v4/ai/chat', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify({ providerId: provider.id, model: provider.model, conversationId: state.conversationId, hostId: effectiveHostId(), messages: messagesToSend, reasoning: state.reasoning }) });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
         throw new Error(body.message || 'AI 请求失败');
@@ -237,6 +237,69 @@
       window.addEventListener('mouseup', up);
     });
   }
+
+  const contextToggle = $('#aiContextToggle');
+  const suggestBtn = $('#btnAiSuggest');
+  const state2 = { contextEnabled: true };
+
+  const effectiveHostId = () => (state2.contextEnabled ? hostId() : '');
+
+  const renderSuggestions = (items) => {
+    if (!messages) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'ai-message system';
+    const meta = document.createElement('span');
+    meta.textContent = '命令建议';
+    const box = document.createElement('p');
+    box.textContent = '';
+    items.forEach((item) => {
+      const line = document.createElement('div');
+      line.style.marginBottom = '6px';
+      const risk = document.createElement('b');
+      risk.textContent = `[${item.risk === 'low' ? '低' : item.risk === 'medium' ? '中' : '高'}风险] `;
+      const cmd = document.createElement('code');
+      cmd.textContent = item.command;
+      const desc = document.createElement('span');
+      desc.textContent = ` — ${item.description} `;
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.textContent = '复制';
+      copy.addEventListener('click', () => {
+        // Never auto-execute: copy only, and require the user to paste + confirm in a terminal.
+        (navigator.clipboard ? navigator.clipboard.writeText(item.command) : Promise.reject()).then(() => { copy.textContent = '已复制'; }).catch(() => { copy.textContent = '失败'; });
+      });
+      line.append(risk, cmd, desc, copy);
+      box.append(line);
+    });
+    const note = document.createElement('span');
+    note.textContent = '仅建议，不会自动执行；请在终端中人工确认后运行。';
+    wrap.append(meta, box, note);
+    messages.append(wrap);
+    messages.scrollTop = messages.scrollHeight;
+  };
+  const loadSuggestions = async () => {
+    const host = hostId();
+    if (!host) { append('system', '请先在顶栏选择服务器。'); return; }
+    try {
+      const body = await request(`/api/v4/ai/suggest?hostId=${encodeURIComponent(host)}`);
+      renderSuggestions(body.suggestions || []);
+    } catch (error) { append('error', error.message); }
+  };
+  suggestBtn?.addEventListener('click', loadSuggestions);
+  contextToggle?.addEventListener('change', () => {
+    state2.contextEnabled = contextToggle.checked;
+    append('system', state2.contextEnabled ? '已启用主机上下文。' : '已关闭主机上下文（AI 不再读取主机信息）。');
+  });
+
+  // Fault-analysis entry points on monitoring/alerts/terminal pages.
+  document.querySelectorAll('[data-ai-analyze]').forEach((button) => button.addEventListener('click', async () => {
+    root.classList.add('open');
+    const topic = button.dataset.aiAnalyze || 'cpu';
+    const labels = { cpu: 'CPU 异常', disk: '磁盘异常', service: '服务异常', network: '网络异常' };
+    if (input) input.value = `请分析当前主机的${labels[topic] || topic}，给出原因分析、排查步骤和建议操作。`;
+    await load();
+    sendMessage();
+  }));
 
   load();
 })();

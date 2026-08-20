@@ -25,8 +25,24 @@ type Config struct {
 }
 
 type Service struct {
-	db  *sql.DB
-	cfg Config
+	db    *sql.DB
+	cfg   Config
+	store *ProviderStore
+}
+
+// SetProviderStore attaches the server-side provider registry (encrypted keys).
+func (s *Service) SetProviderStore(store *ProviderStore) {
+	if s != nil {
+		s.store = store
+	}
+}
+
+// ProviderStore returns the attached registry, or nil when none is configured.
+func (s *Service) ProviderStore() *ProviderStore {
+	if s == nil {
+		return nil
+	}
+	return s.store
 }
 
 func NewService(db *sql.DB, cfg Config) *Service {
@@ -46,11 +62,37 @@ func NewService(db *sql.DB, cfg Config) *Service {
 	return service
 }
 
+// Providers returns the browser-safe provider list: registry providers first,
+// then the env-configured default when present. No plaintext keys are included.
 func (s *Service) Providers() []Provider {
-	if s == nil || s.db == nil || strings.TrimSpace(s.cfg.BaseURL) == "" || strings.TrimSpace(s.cfg.Model) == "" {
+	if s == nil {
 		return []Provider{}
 	}
-	return []Provider{{ID: s.cfg.ProviderID, Name: s.cfg.ProviderName, Model: s.cfg.Model, Reasoning: s.cfg.Reasoning}}
+	out := []Provider{}
+	if s.store != nil {
+		for _, item := range s.store.List(context.Background()) {
+			out = append(out, Provider{ID: item.ID, Name: item.Name, Model: item.Model, Reasoning: item.Reasoning})
+		}
+	}
+	if s.db != nil && strings.TrimSpace(s.cfg.BaseURL) != "" && strings.TrimSpace(s.cfg.Model) != "" {
+		out = append(out, Provider{ID: s.cfg.ProviderID, Name: s.cfg.ProviderName, Model: s.cfg.Model, Reasoning: s.cfg.Reasoning})
+	}
+	return out
+}
+
+// resolveProvider returns the effective connection parameters for a provider ID,
+// preferring the registry and falling back to the env default. The returned key
+// is plaintext for internal use only and must never be logged or returned.
+func (s *Service) resolveProvider(ctx context.Context, providerID string) (baseURL, apiKey, model string, reasoning bool, err error) {
+	if s != nil && s.store != nil && providerID != "" {
+		if stored, decErr := s.store.Decrypted(ctx, providerID); decErr == nil {
+			return stored.BaseURL, stored.APIKeyEnc, stored.Model, stored.Reasoning, nil
+		}
+	}
+	if providerID == "" || providerID == s.cfg.ProviderID {
+		return s.cfg.BaseURL, s.cfg.APIKey, s.cfg.Model, s.cfg.Reasoning, nil
+	}
+	return "", "", "", false, ErrProviderUnavailable
 }
 
 func (s *Service) CreateConversation(ctx context.Context, userID, title, hostID string) (Conversation, error) {

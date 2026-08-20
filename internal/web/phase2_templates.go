@@ -16,6 +16,7 @@ const terminalTemplateClean = `<main>
 <button class="btn btn-secondary btn-sm terminal-action icon-label" type="button" data-v4-terminal-disconnect title="断开当前会话" disabled><span data-ui-icon="stop" aria-hidden="true"></span><span>断开</span></button>
 <button class="btn btn-secondary btn-sm terminal-action icon-label" type="button" data-v4-terminal-clear title="清空当前终端输出" disabled><span data-ui-icon="clear" aria-hidden="true"></span><span>清屏</span></button>
 <button class="btn btn-secondary btn-sm terminal-action icon-label" type="button" data-v4-terminal-copy title="复制当前选中的终端内容" disabled><span data-ui-icon="copy" aria-hidden="true"></span><span>复制</span></button>
+<button class="btn btn-secondary btn-sm" type="button" data-ai-analyze="cpu" title="AI 分析 CPU 异常">AI·CPU</button>
 <button class="btn btn-secondary btn-sm terminal-action icon-label" type="button" data-v4-terminal-reconnect title="重新连接当前会话" disabled><span data-ui-icon="refresh" aria-hidden="true"></span><span>重连</span></button>
 <button class="btn btn-secondary btn-sm terminal-action icon-label" type="button" data-v4-terminal-fullscreen title="切换终端全屏"><span data-ui-icon="fullscreen" aria-hidden="true"></span><span>全屏</span></button>
 </div>

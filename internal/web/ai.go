@@ -30,11 +30,39 @@ func (s *Server) aiAPI(writer http.ResponseWriter, request *http.Request) {
 	path := strings.Trim(strings.TrimPrefix(request.URL.Path, "/api/v4/ai"), "/")
 	switch {
 	case path == "providers":
+		if request.Method == http.MethodGet {
+			writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "providers": s.services.AI.Providers(), "managed": s.aiManagedProviders(request)})
+			return
+		}
+		if request.Method == http.MethodPost {
+			s.aiProviderSave(writer, request, user, "")
+			return
+		}
+		aiMethod(writer)
+	case strings.HasPrefix(path, "providers/"):
+		rest := strings.Trim(strings.TrimPrefix(path, "providers/"), "/")
+		if rest == "" {
+			writeAPIError(writer, http.StatusBadRequest, "provider id required")
+			return
+		}
+		if strings.HasSuffix(rest, "/test") {
+			s.aiProviderTest(writer, request, user, strings.TrimSuffix(rest, "/test"))
+			return
+		}
+		switch request.Method {
+		case http.MethodPatch:
+			s.aiProviderSave(writer, request, user, rest)
+		case http.MethodDelete:
+			s.aiProviderDelete(writer, request, user, rest)
+		default:
+			aiMethod(writer)
+		}
+	case path == "suggest":
 		if request.Method != http.MethodGet {
 			aiMethod(writer)
 			return
 		}
-		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "providers": s.services.AI.Providers()})
+		s.aiSuggest(writer, request, user)
 	case path == "usage/summary":
 		s.aiUsage(writer, request, user)
 	case path == "conversations":
@@ -46,6 +74,144 @@ func (s *Server) aiAPI(writer http.ResponseWriter, request *http.Request) {
 	default:
 		writeAPIError(writer, http.StatusNotFound, "AI endpoint not found")
 	}
+}
+
+func (s *Server) aiManagedProviders(request *http.Request) []ai.ProviderPublic {
+	if s.services.AI == nil {
+		return []ai.ProviderPublic{}
+	}
+	store := s.aiProviderStore()
+	if store == nil {
+		return []ai.ProviderPublic{}
+	}
+	return store.List(request.Context())
+}
+
+// aiProviderStore reaches the registry attached to the AI service. It returns nil
+// when the service has no store (e.g. secret box misconfigured), failing closed.
+func (s *Server) aiProviderStore() *ai.ProviderStore {
+	if s.services.AI == nil {
+		return nil
+	}
+	return s.services.AI.ProviderStore()
+}
+
+func (s *Server) aiProviderSave(writer http.ResponseWriter, request *http.Request, user auth.User, id string) {
+	if user.Role != "admin" {
+		writeAPIError(writer, http.StatusForbidden, "admin access required")
+		return
+	}
+	store := s.aiProviderStore()
+	if store == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "AI provider store unavailable")
+		return
+	}
+	var input ai.ProviderInput
+	if !decodeAgentRequest(writer, request, &input) {
+		return
+	}
+	item, err := store.Save(request.Context(), id, input)
+	if err != nil {
+		writeAIError(writer, err)
+		return
+	}
+	s.recordAudit(request.Context(), user, "ai.provider.save", "", item.ID, "success", "AI provider saved")
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "provider": item})
+}
+
+func (s *Server) aiProviderDelete(writer http.ResponseWriter, request *http.Request, user auth.User, id string) {
+	if user.Role != "admin" {
+		writeAPIError(writer, http.StatusForbidden, "admin access required")
+		return
+	}
+	store := s.aiProviderStore()
+	if store == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "AI provider store unavailable")
+		return
+	}
+	if err := store.Delete(request.Context(), id); err != nil {
+		writeAIError(writer, err)
+		return
+	}
+	s.recordAudit(request.Context(), user, "ai.provider.delete", "", id, "success", "AI provider deleted")
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true})
+}
+
+func (s *Server) aiProviderTest(writer http.ResponseWriter, request *http.Request, user auth.User, id string) {
+	if request.Method != http.MethodPost {
+		aiMethod(writer)
+		return
+	}
+	store := s.aiProviderStore()
+	if store == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "AI provider store unavailable")
+		return
+	}
+	if err := store.Test(request.Context(), id); err != nil {
+		writeAIError(writer, err)
+		return
+	}
+	s.recordAudit(request.Context(), user, "ai.provider.test", "", id, "success", "AI provider connection ok")
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "status": "ok"})
+}
+
+// aiSuggest returns curated, read-only diagnostic command suggestions for the
+// selected host OS. Mutating actions are flagged high-risk and are never
+// executed automatically; the UI must require explicit user confirmation.
+func (s *Server) aiSuggest(writer http.ResponseWriter, request *http.Request, user auth.User) {
+	hostID := request.URL.Query().Get("hostId")
+	topic := strings.ToLower(strings.TrimSpace(request.URL.Query().Get("topic")))
+	if hostID == "" {
+		writeAPIError(writer, http.StatusBadRequest, "hostId required")
+		return
+	}
+	if s.services.Hosts == nil {
+		writeAIError(writer, ai.ErrUnavailable)
+		return
+	}
+	host, err := s.services.Hosts.AuthorizeHost(toHostUser(user), hostID)
+	if err != nil {
+		writeAIError(writer, hosts.ErrDenied)
+		return
+	}
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "os": host.OS, "suggestions": aiCommandSuggestions(host.OS, topic)})
+}
+
+type commandSuggestion struct {
+	Command     string `json:"command"`
+	Description string `json:"description"`
+	Risk        string `json:"risk"`
+}
+
+func aiCommandSuggestions(osName, topic string) []commandSuggestion {
+	windows := strings.Contains(strings.ToLower(osName), "windows")
+	all := map[string][]commandSuggestion{}
+	if windows {
+		all = map[string][]commandSuggestion{
+			"cpu":     {{Command: "Get-Process | Sort-Object CPU -Descending | Select-Object -First 10 Name,CPU", Description: "列出 CPU 占用最高的进程", Risk: "low"}, {Command: "Get-Counter '\\Processor(_Total)\\% Processor Time'", Description: "采样总 CPU 使用率", Risk: "low"}},
+			"disk":    {{Command: "Get-PSDrive -PSProvider FileSystem | Select-Object Name,Used,Free", Description: "查看各磁盘使用与剩余", Risk: "low"}},
+			"network": {{Command: "Get-NetAdapter | Select-Object Name,Status,LinkSpeed", Description: "查看网卡状态与速率", Risk: "low"}, {Command: "Test-Connection 127.0.0.1 -Count 2", Description: "本地连通性自检", Risk: "low"}},
+			"service": {{Command: "Get-Service | Where-Object Status -ne 'Running'", Description: "列出未运行的服务", Risk: "low"}},
+		}
+	} else {
+		all = map[string][]commandSuggestion{
+			"cpu":     {{Command: "top -b -n 1 | head -n 15", Description: "查看 CPU 占用最高的进程", Risk: "low"}, {Command: "uptime", Description: "查看负载均值", Risk: "low"}},
+			"disk":    {{Command: "df -h", Description: "查看磁盘使用率", Risk: "low"}, {Command: "iostat -x 1 1", Description: "查看磁盘 IO", Risk: "low"}},
+			"network": {{Command: "ss -s", Description: "查看套接字统计", Risk: "low"}, {Command: "ip -s link", Description: "查看网卡流量", Risk: "low"}},
+			"service": {{Command: "systemctl --failed", Description: "列出失败的服务", Risk: "low"}},
+		}
+	}
+	if topic != "" {
+		if list, ok := all[topic]; ok {
+			return list
+		}
+	}
+	// default: return a safe overview set
+	merged := []commandSuggestion{}
+	for _, key := range []string{"cpu", "disk", "network", "service"} {
+		merged = append(merged, all[key]...)
+	}
+	return merged
 }
 
 func (s *Server) aiConversations(writer http.ResponseWriter, request *http.Request, user auth.User) {

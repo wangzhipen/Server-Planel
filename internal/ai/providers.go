@@ -1,0 +1,262 @@
+package ai
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+func parseTime(value string) time.Time {
+	parsed, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil {
+		return time.Time{}
+	}
+	return parsed
+}
+
+// Provider kinds supported by v4.1. All are OpenAI-compatible chat completions
+// APIs; DashScope (阿里百炼) is exposed as a named preset with its own base URL.
+const (
+	KindOpenAI   = "openai"
+	KindDashScope = "dashscope"
+	KindCustom   = "custom"
+)
+
+// StoredProvider is the server-side provider record. The API key is stored only
+// as an encrypted blob and is never serialized to clients.
+type StoredProvider struct {
+	ID        string
+	Name      string
+	Kind      string
+	BaseURL   string
+	Model     string
+	Reasoning bool
+	APIKeyEnc string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// ProviderPublic is the browser-safe projection: no plaintext key, only a mask.
+type ProviderPublic struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	BaseURL   string `json:"baseUrl"`
+	Model     string `json:"model"`
+	Reasoning bool   `json:"reasoning"`
+	HasKey    bool   `json:"hasKey"`
+	KeyHint   string `json:"keyHint,omitempty"`
+}
+
+// ProviderInput is the admin-supplied provider payload. APIKey may be empty on
+// update to keep the existing stored key.
+type ProviderInput struct {
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	BaseURL   string `json:"baseUrl"`
+	Model     string `json:"model"`
+	Reasoning  bool   `json:"reasoning"`
+	APIKey    string `json:"apiKey"`
+}
+
+// ProviderStore persists providers with encrypted API keys.
+type ProviderStore struct {
+	db  *sql.DB
+	box *SecretBox
+}
+
+func NewProviderStore(db *sql.DB, box *SecretBox) *ProviderStore {
+	store := &ProviderStore{db: db, box: box}
+	if db != nil {
+		_ = store.ensureSchema(context.Background())
+	}
+	return store
+}
+
+func (s *ProviderStore) ensureSchema(ctx context.Context) error {
+	if s == nil || s.db == nil {
+		return ErrUnavailable
+	}
+	_, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS ai_providers (
+		id TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		kind TEXT NOT NULL DEFAULT 'openai',
+		base_url TEXT NOT NULL,
+		model TEXT NOT NULL,
+		reasoning INTEGER NOT NULL DEFAULT 0,
+		api_key_enc TEXT NOT NULL DEFAULT '',
+		created_at TEXT NOT NULL,
+		updated_at TEXT NOT NULL
+	)`)
+	return err
+}
+
+func (s *ProviderStore) available() bool { return s != nil && s.db != nil }
+
+// Save creates or updates a provider. An empty APIKey on update preserves the
+// stored key. Returns the public projection.
+func (s *ProviderStore) Save(ctx context.Context, id string, input ProviderInput) (ProviderPublic, error) {
+	if !s.available() {
+		return ProviderPublic{}, ErrUnavailable
+	}
+	name := strings.TrimSpace(input.Name)
+	baseURL := strings.TrimSpace(input.BaseURL)
+	model := strings.TrimSpace(input.Model)
+	if name == "" || baseURL == "" || model == "" {
+		return ProviderPublic{}, ErrInvalid
+	}
+	kind := strings.TrimSpace(input.Kind)
+	if kind == "" {
+		kind = KindOpenAI
+	}
+	if kind != KindOpenAI && kind != KindDashScope && kind != KindCustom {
+		return ProviderPublic{}, ErrInvalid
+	}
+	now := time.Now().UTC()
+	existing, exists := s.get(ctx, id)
+	keyEnc := ""
+	if exists {
+		keyEnc = existing.APIKeyEnc
+	}
+	if strings.TrimSpace(input.APIKey) != "" {
+		sealed, err := s.box.Seal(strings.TrimSpace(input.APIKey))
+		if err != nil {
+			return ProviderPublic{}, err
+		}
+		keyEnc = sealed
+	}
+	if id == "" {
+		id = uuid.NewString()
+	}
+	if exists {
+		if _, err := s.db.ExecContext(ctx, `UPDATE ai_providers SET name=?,kind=?,base_url=?,model=?,reasoning=?,api_key_enc=?,updated_at=? WHERE id=?`,
+			name, kind, baseURL, model, boolInt(input.Reasoning), keyEnc, formatTime(now), id); err != nil {
+			return ProviderPublic{}, err
+		}
+	} else {
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO ai_providers (id,name,kind,base_url,model,reasoning,api_key_enc,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+			id, name, kind, baseURL, model, boolInt(input.Reasoning), keyEnc, formatTime(now), formatTime(now)); err != nil {
+			return ProviderPublic{}, err
+		}
+	}
+	stored, ok := s.get(ctx, id)
+	if !ok {
+		return ProviderPublic{}, ErrUnavailable
+	}
+	return stored.public(s.box), nil
+}
+
+func (s *ProviderStore) get(ctx context.Context, id string) (StoredProvider, bool) {
+	if !s.available() || id == "" {
+		return StoredProvider{}, false
+	}
+	row := s.db.QueryRowContext(ctx, `SELECT id,name,kind,base_url,model,reasoning,api_key_enc,created_at,updated_at FROM ai_providers WHERE id=?`, id)
+	return scanProvider(row)
+}
+
+func scanProvider(row *sql.Row) (StoredProvider, bool) {
+	var p StoredProvider
+	var reasoning int
+	var created, updated string
+	if err := row.Scan(&p.ID, &p.Name, &p.Kind, &p.BaseURL, &p.Model, &reasoning, &p.APIKeyEnc, &created, &updated); err != nil {
+		return StoredProvider{}, false
+	}
+	p.Reasoning = reasoning == 1
+	p.CreatedAt = parseTime(created)
+	p.UpdatedAt = parseTime(updated)
+	return p, true
+}
+
+// List returns browser-safe projections (no plaintext keys).
+func (s *ProviderStore) List(ctx context.Context) []ProviderPublic {
+	if !s.available() {
+		return []ProviderPublic{}
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id,name,kind,base_url,model,reasoning,api_key_enc,created_at,updated_at FROM ai_providers ORDER BY created_at`)
+	if err != nil {
+		return []ProviderPublic{}
+	}
+	defer rows.Close()
+	out := []ProviderPublic{}
+	for rows.Next() {
+		var p StoredProvider
+		var reasoning int
+		var created, updated string
+		if err := rows.Scan(&p.ID, &p.Name, &p.Kind, &p.BaseURL, &p.Model, &reasoning, &p.APIKeyEnc, &created, &updated); err != nil {
+			continue
+		}
+		p.Reasoning = reasoning == 1
+		out = append(out, p.public(s.box))
+	}
+	return out
+}
+
+// Decrypted returns the internal provider with its API key opened, for Stream.
+func (s *ProviderStore) Decrypted(ctx context.Context, id string) (StoredProvider, error) {
+	stored, ok := s.get(ctx, id)
+	if !ok {
+		return StoredProvider{}, ErrNotFound
+	}
+	key, err := s.box.Open(stored.APIKeyEnc)
+	if err != nil {
+		return StoredProvider{}, ErrProviderUnavailable
+	}
+	stored.APIKeyEnc = key // caller treats APIKeyEnc as the plaintext key internally
+	return stored, nil
+}
+
+func (s *ProviderStore) Delete(ctx context.Context, id string) error {
+	if !s.available() {
+		return ErrUnavailable
+	}
+	_, err := s.db.ExecContext(ctx, `DELETE FROM ai_providers WHERE id=?`, id)
+	return err
+}
+
+// Test performs a lightweight connection check against the provider without
+// exposing the key. Failures are explicit.
+func (s *ProviderStore) Test(ctx context.Context, id string) error {
+	stored, err := s.Decrypted(ctx, id)
+	if err != nil {
+		return err
+	}
+	endpoint, err := providerEndpoint(stored.BaseURL, true, true)
+	if err != nil {
+		return err
+	}
+	client := &http.Client{Timeout: 10 * time.Second}
+	body := `{"model":` + jsonString(stored.Model) + `,"stream":false,"messages":[{"role":"user","content":"ping"}],"max_tokens":1}`
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(body))
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Authorization", "Bearer "+stored.APIKeyEnc)
+	request.Header.Set("Content-Type", "application/json")
+	response, err := client.Do(request)
+	if err != nil {
+		return ErrProviderUnavailable
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return ErrProviderUnavailable
+	}
+	return nil
+}
+
+func (p StoredProvider) public(box *SecretBox) ProviderPublic {
+	key, _ := box.Open(p.APIKeyEnc)
+	return ProviderPublic{ID: p.ID, Name: p.Name, Kind: p.Kind, BaseURL: p.BaseURL, Model: p.Model, Reasoning: p.Reasoning, HasKey: key != "", KeyHint: Mask(key)}
+}
+
+func jsonString(value string) string {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return `""`
+	}
+	return string(encoded)
+}

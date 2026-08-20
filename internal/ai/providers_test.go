@@ -1,0 +1,139 @@
+package ai
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	_ "modernc.org/sqlite"
+)
+
+func testKey() string { return "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" }
+
+func TestSecretBoxSealOpenRoundtrip(t *testing.T) {
+	box, err := NewSecretBox(testKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := box.Seal("sk-super-secret-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sealed == "" || sealed == "sk-super-secret-key" {
+		t.Fatalf("seal must produce ciphertext, got %q", sealed)
+	}
+	opened, err := box.Open(sealed)
+	if err != nil || opened != "sk-super-secret-key" {
+		t.Fatalf("open roundtrip failed: %v %q", err, opened)
+	}
+}
+
+func TestMaskAndRedact(t *testing.T) {
+	if got := Mask("sk-abcdefgh1234"); got == "" || strings.Contains(got, "abcdefgh") {
+		t.Fatalf("mask leaked secret: %q", got)
+	}
+	if got := redact("error with sk-secret inside", "sk-secret"); !strings.Contains(got, "[REDACTED]") || strings.Contains(got, "sk-secret") {
+		t.Fatalf("redact failed: %q", got)
+	}
+}
+
+func TestProviderStoreSaveListRedacted(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	box, _ := NewSecretBox(testKey())
+	store := NewProviderStore(db, box)
+	pub, err := store.Save(context.Background(), "", ProviderInput{Name: "dash", Kind: KindDashScope, BaseURL: "https://dashscope.example.com/v1", Model: "qwen-plus", APIKey: "sk-plaintext-key-abcdef"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !pub.HasKey || pub.KeyHint == "" || strings.Contains(pub.KeyHint, "plaintext") {
+		t.Fatalf("public projection must be redacted: %+v", pub)
+	}
+	list := store.List(context.Background())
+	if len(list) != 1 {
+		t.Fatalf("expected 1 provider, got %d", len(list))
+	}
+	encoded, _ := jsonMarshalProvider(list[0])
+	if strings.Contains(encoded, "sk-plaintext-key-abcdef") {
+		t.Fatalf("list leaked plaintext key: %s", encoded)
+	}
+	// internal decrypt works for streaming
+	stored, err := store.Decrypted(context.Background(), pub.ID)
+	if err != nil || stored.APIKeyEnc != "sk-plaintext-key-abcdef" {
+		t.Fatalf("decrypted key mismatch: %v", err)
+	}
+	if err := store.Delete(context.Background(), pub.ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.List(context.Background())) != 0 {
+		t.Fatalf("delete failed")
+	}
+}
+
+func jsonMarshalProvider(v ProviderPublic) (string, error) {
+	b, err := json.Marshal(v)
+	return string(b), err
+}
+
+func TestStreamUsesRegistryProviderAndRedactsKey(t *testing.T) {
+	const secret = "sk-registry-key-xyz"
+	var gotAuth string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\n"))
+		w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer upstream.Close()
+
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	box, _ := NewSecretBox(testKey())
+	store := NewProviderStore(db, box)
+	pub, err := store.Save(context.Background(), "", ProviderInput{Name: "reg", Kind: KindOpenAI, BaseURL: upstream.URL, Model: "test-model", APIKey: secret})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	service := NewService(db, Config{AllowHTTP: true, AllowPrivate: true})
+	service.SetProviderStore(store)
+
+	var out strings.Builder
+	err = service.Stream(context.Background(), "user-1", ChatRequest{ProviderID: pub.ID, Messages: []ChatMessage{{Role: "user", Content: "hi"}}}, &out)
+	if err != nil {
+		t.Fatalf("stream failed: %v", err)
+	}
+	if gotAuth != "Bearer "+secret {
+		t.Fatalf("provider auth not from registry: %q", gotAuth)
+	}
+	if !strings.Contains(out.String(), "hello") {
+		t.Fatalf("stream output missing delta: %q", out.String())
+	}
+	if strings.Contains(out.String(), secret) {
+		t.Fatalf("stream leaked key")
+	}
+}
+
+func TestStreamFailsClosedWithoutProvider(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	service := NewService(db, Config{})
+	var out strings.Builder
+	if err := service.Stream(context.Background(), "user-1", ChatRequest{Messages: []ChatMessage{{Role: "user", Content: "hi"}}}, &out); err == nil {
+		t.Fatalf("expected fail-closed without provider")
+	}
+}

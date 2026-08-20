@@ -43,16 +43,25 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if providerID == "" {
 		providerID = s.cfg.ProviderID
 	}
-	if providerID != s.cfg.ProviderID || strings.TrimSpace(s.cfg.APIKey) == "" || strings.TrimSpace(s.cfg.BaseURL) == "" {
+	baseURL, apiKey, defaultModel, providerReasoning, resolveErr := s.resolveProvider(ctx, providerID)
+	if resolveErr != nil || strings.TrimSpace(apiKey) == "" || strings.TrimSpace(baseURL) == "" {
 		return ErrProviderUnavailable
+	}
+	// Never allow the plaintext key to appear in returned errors or logs.
+	deferredRedact := func(err error) error {
+		if err == nil {
+			return nil
+		}
+		return errors.New(redact(err.Error(), apiKey))
 	}
 	model := strings.TrimSpace(input.Model)
 	if model == "" {
-		model = s.cfg.Model
+		model = defaultModel
 	}
 	if model == "" || len(model) > 160 {
 		return ErrInvalid
 	}
+	_ = providerReasoning
 	messages := make([]map[string]string, 0, len(input.Messages)+1)
 	system := systemPrompt(input.Reasoning)
 	if input.HostID != "" && s.cfg.Context != nil {
@@ -91,9 +100,9 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if err != nil {
 		return err
 	}
-	endpoint, err := providerEndpoint(s.cfg.BaseURL, s.cfg.AllowHTTP, s.cfg.AllowPrivate)
+	endpoint, err := providerEndpoint(baseURL, s.cfg.AllowHTTP, s.cfg.AllowPrivate)
 	if err != nil {
-		return err
+		return deferredRedact(err)
 	}
 	client := s.cfg.HTTPClient
 	if client == nil {
@@ -101,20 +110,20 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return deferredRedact(err)
 	}
-	request.Header.Set("Authorization", "Bearer "+strings.TrimSpace(s.cfg.APIKey))
+	request.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "text/event-stream")
 	response, err := client.Do(request)
 	if err != nil {
-		return fmt.Errorf("AI provider request failed: %w", err)
+		return deferredRedact(fmt.Errorf("AI provider request failed: %w", err))
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		detail, _ := io.ReadAll(io.LimitReader(response.Body, 8192))
 		_ = s.RecordUsage(context.Background(), usageRecord{UserID: userID, ConversationID: input.ConversationID, ProviderID: providerID, Model: model, Success: false, ErrorCode: "AI_PROVIDER_HTTP_" + strconv.Itoa(response.StatusCode), CreatedAt: s.cfg.Now().UTC()})
-		return fmt.Errorf("AI provider rejected request (HTTP %d): %s", response.StatusCode, strings.TrimSpace(string(detail)))
+		return deferredRedact(fmt.Errorf("AI provider rejected request (HTTP %d): %s", response.StatusCode, strings.TrimSpace(string(detail))))
 	}
 	var assistant strings.Builder
 	var streamErr error

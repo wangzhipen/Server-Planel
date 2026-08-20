@@ -90,3 +90,85 @@ func TestAIConversationAndStreamAPIIsUserScoped(t *testing.T) {
 		t.Fatalf("chat=%d %s", response.Code, response.Body.String())
 	}
 }
+
+func TestAIProviderManagementIsAdminOnlyAndRedacted(t *testing.T) {
+	users := auth.NewMemoryStore()
+	users.AddUser(auth.User{ID: "admin", Username: "admin", Role: "admin", Password: "pw", Enabled: true})
+	users.AddUser(auth.User{ID: "member", Username: "member", Role: "member", Password: "pw", Enabled: true})
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "ai-prov.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	authService := auth.NewService(users, time.Hour)
+	box, err := ai.NewSecretBox("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := ai.NewProviderStore(migrations.Database(), box)
+	service := ai.NewService(migrations.Database(), ai.Config{})
+	service.SetProviderStore(store)
+	server := NewServer(Services{Auth: authService, Hosts: hosts.NewAccessResolver(hosts.NewMemoryRepository(), nil), AI: service, StaticDir: filepath.Join("web", "static")})
+	admin, _, _ := authService.Login(context.Background(), "admin", "pw")
+	member, _, _ := authService.Login(context.Background(), "member", "pw")
+
+	payload := `{"name":"dash","kind":"dashscope","baseUrl":"https://dashscope.example.com/v1","model":"qwen-plus","apiKey":"sk-plaintext-secret-123"}`
+	// member cannot create providers
+	request := httptest.NewRequest(http.MethodPost, "/api/v4/ai/providers", strings.NewReader(payload))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: member.Token})
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusForbidden {
+		t.Fatalf("member create=%d want 403", response.Code)
+	}
+	// admin can create
+	request = httptest.NewRequest(http.MethodPost, "/api/v4/ai/providers", strings.NewReader(payload))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: admin.Token})
+	response = httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("admin create=%d %s", response.Code, response.Body.String())
+	}
+	// listing never exposes the plaintext key
+	request = httptest.NewRequest(http.MethodGet, "/api/v4/ai/providers", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: member.Token})
+	response = httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "sk-plaintext-secret-123") {
+		t.Fatalf("provider list leaked key or failed: %d %s", response.Code, response.Body.String())
+	}
+	if !strings.Contains(response.Body.String(), `"hasKey":true`) {
+		t.Fatalf("expected redacted hasKey marker: %s", response.Body.String())
+	}
+}
+
+func TestAISuggestRequiresAuthAndReturnsRiskLevels(t *testing.T) {
+	users := auth.NewMemoryStore()
+	users.AddUser(auth.User{ID: "member", Username: "member", Role: "member", Password: "pw", Enabled: true})
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "ai-suggest.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	authService := auth.NewService(users, time.Hour)
+	service := ai.NewService(migrations.Database(), ai.Config{})
+	server := NewServer(Services{Auth: authService, Hosts: hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "h1", OS: "linux", Enabled: true}), map[string][]string{"member": {"h1"}}), AI: service, StaticDir: filepath.Join("web", "static")})
+
+	// unauthenticated is rejected
+	request := httptest.NewRequest(http.MethodGet, "/api/v4/ai/suggest?hostId=h1&topic=cpu", nil)
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("unauth suggest=%d want 401", response.Code)
+	}
+	member, _, _ := authService.Login(context.Background(), "member", "pw")
+	request = httptest.NewRequest(http.MethodGet, "/api/v4/ai/suggest?hostId=h1&topic=cpu", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: member.Token})
+	response = httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"risk"`) || !strings.Contains(response.Body.String(), `"command"`) {
+		t.Fatalf("suggest=%d %s", response.Code, response.Body.String())
+	}
+}
