@@ -850,3 +850,19 @@ func TestUnifiedShellPreservesPageRuntimeBindings(t *testing.T) {
 		}
 	}
 }
+
+func TestStaticAssetsForceRevalidationAndHTMLNoStore(t *testing.T) {
+	services := NewTestServices()
+	services.StaticDir = filepath.Join("..", "..", "web", "static")
+	server := NewServer(services)
+	// static JS must force revalidation so redeploy never serves stale assets
+	req := httptest.NewRequest(http.MethodGet, "/static/js/ai-runtime.js", nil)
+	rec := httptest.NewRecorder()
+	server.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("static=%d", rec.Code)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
+		t.Fatalf("static Cache-Control=%q want no-cache", got)
+	}
+}

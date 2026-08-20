@@ -102,13 +102,13 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	s.mux.ServeHTTP(writer, request)
 }
 func (s *Server) routes() {
-	s.mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir(s.services.StaticDir))))
+	s.mux.Handle("/static/", http.StripPrefix("/static/", revalidatingFileServer(s.services.StaticDir)))
 	if strings.TrimSpace(s.services.LegacyRoot) != "" {
 		// The legacy shell only consumes its CSS. Keep the configurable root
 		// from becoming a static project-root or legacy business-code mount.
 		prefix := "/legacy/css/"
 		directory := filepath.Join(s.services.LegacyRoot, "css")
-		s.mux.Handle(prefix, http.StripPrefix(prefix, http.FileServer(http.Dir(directory))))
+		s.mux.Handle(prefix, http.StripPrefix(prefix, revalidatingFileServer(directory)))
 	}
 	// Do not let other legacy-looking paths fall through to the application
 	// root handler. This also makes the static boundary explicit to callers.
@@ -1494,6 +1494,17 @@ func (s *Server) logout(writer http.ResponseWriter, request *http.Request) {
 
 func (s *Server) secureCookie(request *http.Request) bool {
 	return s.services.ProxyPolicy.IsHTTPS(request)
+}
+
+// revalidatingFileServer serves a directory but forces browsers to revalidate
+// every request (Cache-Control: no-cache) so a redeploy never leaves clients on
+// stale JS/CSS. ETag/Last-Modified still make revalidation cheap.
+func revalidatingFileServer(dir string) http.Handler {
+	fs := http.FileServer(http.Dir(dir))
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Cache-Control", "no-cache")
+		fs.ServeHTTP(writer, request)
+	})
 }
 
 func ValidateStaticDir(path string) error {
