@@ -230,3 +230,50 @@ func TestStalePeerRemovalDoesNotCloseReplacementSessions(t *testing.T) {
 		t.Fatalf("frame=%#v err=%v", frame, receiveErr)
 	}
 }
+
+func TestTunnelReconnectsAfterAgentRestartWithoutDeadChannel(t *testing.T) {
+	sessions := &testSessions{}
+	manager := New(testAgents{record: agent.Record{AgentID: "a", HostID: "h", Status: "online"}}, sessions)
+	server := httptest.NewServer(manager)
+	defer server.Close()
+	endpoint := "ws" + strings.TrimPrefix(server.URL, "http") + "?agentId=a&hostId=h"
+
+	dial := func() *websocket.Conn {
+		ws, _, err := websocket.DefaultDialer.Dial(endpoint, http.Header{"Authorization": []string{"Agent credential"}})
+		if err != nil {
+			t.Fatalf("agent dial: %v", err)
+		}
+		return ws
+	}
+	waitOnline := func(want bool) {
+		deadline := time.Now().Add(time.Second)
+		for manager.Online("a") != want && time.Now().Before(deadline) {
+			time.Sleep(time.Millisecond)
+		}
+		if manager.Online("a") != want {
+			t.Fatalf("online=%t want %t", manager.Online("a"), want)
+		}
+	}
+
+	first := dial()
+	waitOnline(true)
+	_ = first.Close() // simulate agent restart / network drop
+	waitOnline(false)
+
+	// Agent reconnects with the same credential; a fresh channel must work.
+	second := dial()
+	defer second.Close()
+	waitOnline(true)
+	channel, err := manager.Open(agentsession.Session{ID: "session-2", UserID: "operator", HostID: "h", AgentID: "a", Purpose: agentsession.Shell})
+	if err != nil {
+		t.Fatalf("open channel after reconnect: %v", err)
+	}
+	if err := second.WriteJSON(protocol.TunnelFrame{Type: "data", SessionID: "session-2", Payload: MarshalPayload("hostname")}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if inbound, err := channel.Receive(ctx); err != nil || inbound.Type != "data" {
+		t.Fatalf("inbound after reconnect=%#v err=%v", inbound, err)
+	}
+}

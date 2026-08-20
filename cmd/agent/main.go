@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"flag"
 	"fmt"
 	"log"
@@ -251,10 +252,18 @@ func loadConfig(path string) (agentclient.Config, error) {
 }
 func readSecret() ([]byte, error) {
 	var value string
-	if _, err := fmt.Fscan(os.Stdin, &value); err != nil {
+	if _, err := fmt.Fscan(os.Stdin, &value); err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
-	return []byte(strings.TrimSpace(value)), nil
+	return []byte(normalizeToken(value)), nil
+}
+
+// normalizeToken trims surrounding whitespace and strips a UTF-8 BOM so the
+// token sent by the CLI is byte-identical to the one issued (and to a curl
+// request), regardless of how it was piped (spaces, LF, CRLF, or BOM).
+func normalizeToken(value string) string {
+	value = strings.TrimPrefix(value, "\ufeff")
+	return strings.TrimSpace(value)
 }
 
 func defaultConfigPath() string {

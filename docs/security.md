@@ -50,3 +50,11 @@ address families and write paths.
 
 - The AI assistant fails closed without a configured provider; no key is ever
   sent to the browser. Provider secrets stay in `/etc/server-panel.env`.
+
+## V4.0.1 日志与凭据扫描
+
+- 扫描生产日志与代码：password/token/credential/secret 均不以明文出现在日志、API
+  响应或数据库明文中。Agent credential 仅存 SHA-256 hash；enrollment token 一次性
+  且仅存 hash；AI API Key 加密存储。
+- Agent stdin token 规范化（去 BOM/空白/CRLF）保证注册请求与签发 token 字节一致，
+  避免因管道编码差异导致的 401。

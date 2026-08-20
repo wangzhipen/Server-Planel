@@ -53,3 +53,24 @@ systemctl start server-panel-v4-agent
 
 Windows Agent 保持 Agent ID 稳定与 Host 绑定；如旧配置失效，用同一 enrollment
 流程重新生成安装命令并以 `--token-stdin` 注册，服务保持 Running/Automatic。
+
+## V4.0.1 稳定性加固
+
+### Agent enrollment CLI 修复
+
+`cmd/agent` 的 `readSecret` 现对 stdin token 做规范化：去除 UTF-8 BOM、修剪
+空格/Tab/LF/CRLF，使 CLI 注册路径与 curl 请求字节一致。覆盖测试：
+`TestNormalizeTokenHandlesWhitespaceCRLFAndBOM`（空格/换行/CRLF/BOM）。
+
+### 恢复与重连测试
+
+- `internal/agent/recovery_test.go`：注册后模拟 Panel 重启（同库新 Repository），
+  存储的 credential 仍可认证、心跳自动恢复 online，无需重新注册；错误 credential 被拒。
+- `internal/agenttunnel/manager_test.go`：Agent 断开后重连，新通道可用，无死连接/假 online。
+
+### 生产配置与日志
+
+- HTTP 模式（PANEL_V4_ALLOW_HTTP=1、0.0.0.0:8080），无 443/TLS。
+- Agent URL 指向 http://<ip>:8080；WS 用 ws://。
+- 静态资源 Cache-Control: no-cache；HTML no-store。
+- 日志扫描 password/token/credential/secret 无明文泄露（见 docs/security.md）。
