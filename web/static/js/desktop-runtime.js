@@ -21,7 +21,16 @@ import RFB from '../vendor/novnc/core/rfb.js?v=phase3-final';
   let desktopSessionId = '';
   let desktopCapability = null;
 
-  const setStatus = value => { status.textContent = value; };
+  const setStatus = (value, state = 'info') => {
+    status.textContent = value;
+    status.dataset.state = state;
+  };
+  // "fit" scales the framebuffer to the visible area; "actual" keeps native
+  // pixel size and lets the noVNC screen container scroll.
+  const setDisplayMode = mode => {
+    if (frame) frame.classList.toggle('is-actual', mode === 'actual');
+    if (rfb) rfb.scaleViewport = mode !== 'actual';
+  };
   const clearSession = () => {
     sessionPassword = '';
     awaitingCredentials = false;
@@ -52,24 +61,24 @@ import RFB from '../vendor/novnc/core/rfb.js?v=phase3-final';
       });
     }
   };
-  const disconnect = (message = '远程桌面已断开') => {
+  const disconnect = (message = '远程桌面已断开', state = 'info') => {
     if (rfb) { rfb.disconnect(); rfb = null; }
     closeDesktopSession();
     if (frame) frame.hidden = true;
     clearSession();
-    if (message) setStatus(message);
+    if (message) setStatus(message, state);
   };
   const connect = async () => {
-    setStatus('正在连接');
+    setStatus('正在连接', 'info');
     try {
       const selected = selectedProtocol();
       if (selected === 'rdp') {
         clearSession();
-        setStatus('RDP 浏览器渲染器尚未配置，连接已安全拒绝');
+        setStatus('RDP 浏览器渲染器尚未配置，连接已安全拒绝', 'error');
         return;
       }
       if (selected !== 'vnc') {
-        setStatus('远程桌面协议不可用');
+        setStatus('远程桌面协议不可用', 'error');
         return;
       }
       const response = await fetch('/api/v4/remote-desktop/connect', {
@@ -86,15 +95,16 @@ import RFB from '../vendor/novnc/core/rfb.js?v=phase3-final';
       sessionPassword = password.value;
       password.value = '';
       frame.hidden = false;
+      frame.classList.remove('is-actual');
       const activeRFB = new RFB(screen, socket.toString(), { credentials: { password: sessionPassword } });
       rfb = activeRFB;
       activeRFB.scaleViewport = true;
       activeRFB.resizeSession = false;
       activeRFB.showDotCursor = true;
-      activeRFB.addEventListener('connect', () => setStatus(`已连接: ${activeRFB.desktopName || '远程桌面'}`));
+      activeRFB.addEventListener('connect', () => setStatus(`已连接: ${activeRFB.desktopName || '远程桌面'}`, 'ok'));
       activeRFB.addEventListener('credentialsrequired', () => {
         awaitingCredentials = true;
-        setStatus('请输入 VNC 密码后连接');
+        setStatus('请输入 VNC 密码后连接', 'warn');
         password.focus();
       });
       activeRFB.addEventListener('disconnect', event => {
@@ -103,11 +113,12 @@ import RFB from '../vendor/novnc/core/rfb.js?v=phase3-final';
         closeDesktopSession();
         if (frame) frame.hidden = true;
         clearSession();
-        setStatus(`连接已断开${event.detail?.clean ? '' : '，请重试'}`);
+        const clean = Boolean(event.detail?.clean);
+        setStatus(`连接已断开${clean ? '' : '，请重试'}`, clean ? 'info' : 'error');
       });
     } catch (error) {
       closeDesktopSession();
-      setStatus(error.message);
+      setStatus(error.message, 'error');
     }
   };
 
@@ -123,7 +134,8 @@ import RFB from '../vendor/novnc/core/rfb.js?v=phase3-final';
     }
     if (protocol.selectedOptions[0]?.disabled) protocol.value = 'auto';
     syncCredentials();
-    setStatus((value.Supported ?? value.supported) ? '已就绪' : '不支持');
+    const supported = value.Supported ?? value.supported;
+    setStatus(supported ? '已就绪' : '不支持', supported ? 'ok' : 'warn');
     detail.textContent = `RDP: ${protocols.includes('rdp') ? 'ready' : 'unavailable'} / VNC: ${protocols.includes('vnc') ? 'ready' : 'unavailable'}`;
   };
 
@@ -140,9 +152,10 @@ import RFB from '../vendor/novnc/core/rfb.js?v=phase3-final';
   root.querySelector('[data-desktop-reconnect]')?.addEventListener('click', connect);
   protocol?.addEventListener('change', syncCredentials);
   root.querySelector('[data-desktop-disconnect]')?.addEventListener('click', () => disconnect());
-  root.querySelector('[data-desktop-fit]')?.addEventListener('click', () => { if (rfb) rfb.scaleViewport = true; });
+  root.querySelector('[data-desktop-fit]')?.addEventListener('click', () => setDisplayMode('fit'));
+  root.querySelector('[data-desktop-actual]')?.addEventListener('click', () => setDisplayMode('actual'));
   root.querySelector('[data-desktop-fullscreen]')?.addEventListener('click', () => document.fullscreenElement ? document.exitFullscreen() : viewport.requestFullscreen());
   password?.addEventListener('keydown', event => { if (event.key === 'Enter') root.querySelector('[data-desktop-connect]')?.click(); });
   window.addEventListener('beforeunload', () => { sessionPassword = ''; disconnect(''); });
-  capability().catch(error => setStatus(error.message));
+  capability().catch(error => setStatus(error.message, 'error'));
 })();

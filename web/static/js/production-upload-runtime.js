@@ -1,5 +1,6 @@
 // Thin upload-panel runtime. Go owns host authorization; the browser only
 // streams selected bytes through the purpose-bound Agent file tunnel.
+// Visual markup mirrors the legacy js/uploader.js + js/directory.js output.
 (() => {
   const picker = document.querySelector('#fileInput');
   const list = document.querySelector('#uploadList');
@@ -13,21 +14,87 @@
   let mode = 'remote';
   const chunkBytes = 32 * 1024;
   const requestTimeout = 30_000;
+  const dirHistoryKey = 'panel_dir_history';
+  const dirPresets = [
+    { label: '根目录', value: '' },
+    { label: '视频', value: 'videos/' },
+    { label: '图片', value: 'images/' },
+    { label: '文档', value: 'docs/' },
+    { label: '备份', value: 'backup/' },
+  ];
   const selectedHost = () => document.querySelector('#globalHostSelector')?.value || '';
   const setHint = text => { const hint = document.querySelector('#uploadLocationHint'); if (hint) hint.textContent = text; };
+  const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const formatSize = bytes => {
+    if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    const index = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
+    return `${(bytes / 1024 ** index).toFixed(index === 0 ? 0 : 1)} ${units[index]}`;
+  };
+  const sanitizeDirPath = value => String(value || '').replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/(^|[^/])\.\.($|\/)/g, '$1$2');
   const render = () => {
-    list.innerHTML = files.map(file => `<div class="upload-item"><span>${String(file.name).replace(/[&<>\"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c]))}</span><span>${file.size} bytes</span></div>`).join('');
-    upload.disabled = files.length === 0;
+    const summary = document.querySelector('#uploadSummary');
+    if (!files.length) {
+      list.innerHTML = '';
+      if (summary) summary.hidden = true;
+      upload.disabled = true;
+      return;
+    }
+    const totalSize = files.reduce((total, file) => total + file.size, 0);
+    if (summary) { summary.hidden = false; summary.textContent = `已选 ${files.length} 个文件 · ${formatSize(totalSize)}`; }
+    list.innerHTML = files.map((file, index) => `<div class="upload-item"><span>📄</span><span class="name">${escape(file.name)}</span><span class="size">${formatSize(file.size)}</span><button type="button" class="remove" data-remove-index="${index}" aria-label="移除文件">✕</button></div>`).join('');
+    list.querySelectorAll('[data-remove-index]').forEach(button => button.addEventListener('click', () => { files = files.filter((_, index) => index !== Number(button.dataset.removeIndex)); render(); }));
+    upload.disabled = false;
+  };
+  const renderDirPresets = () => {
+    const container = document.querySelector('#dirPresets');
+    if (!container) return;
+    container.innerHTML = dirPresets.map(preset => `<button class="dir-preset-btn" type="button" data-dir="${escape(preset.value)}" title="${escape(preset.label)}">${escape(preset.label)}</button>`).join('');
+    container.querySelectorAll('[data-dir]').forEach(button => button.addEventListener('click', () => {
+      const input = document.querySelector('#uploadDir');
+      if (input) { input.value = button.dataset.dir; input.dispatchEvent(new Event('input', { bubbles: true })); }
+    }));
+  };
+  const loadDirHistory = () => {
+    const container = document.querySelector('#dirHistory');
+    if (!container) return;
+    let history = [];
+    try { history = JSON.parse(localStorage.getItem(dirHistoryKey) || '[]'); } catch (_) { history = []; }
+    container.innerHTML = history.slice(-6).reverse().map(dir => `<button class="dir-history-item" type="button" data-dir="${escape(dir)}">${escape(dir)}</button>`).join('');
+    container.querySelectorAll('[data-dir]').forEach(button => button.addEventListener('click', () => {
+      const input = document.querySelector('#uploadDir');
+      if (input) { input.value = button.dataset.dir; input.dispatchEvent(new Event('input', { bubbles: true })); }
+    }));
+  };
+  const addDirToHistory = dir => {
+    if (!dir) return;
+    let history = [];
+    try { history = JSON.parse(localStorage.getItem(dirHistoryKey) || '[]'); } catch (_) { history = []; }
+    history = history.filter(item => item !== dir);
+    history.push(dir);
+    localStorage.setItem(dirHistoryKey, JSON.stringify(history.slice(-20)));
+    loadDirHistory();
+  };
+  const updateUploadLocationHint = () => {
+    const input = document.querySelector('#uploadDir');
+    const dir = sanitizeDirPath(input?.value.trim() || '');
+    if (mode === 'server') { setHint(`实际保存位置：面板服务器 /uploads/${dir}`); return; }
+    if (mode === 'oss') { setHint(`OSS 上传需要先配置直传参数，当前仅支持面板与主机通道。`); return; }
+    setHint(`实际保存位置：当前主机 ${dir || '/'}（通过 Go 文件通道发送）`);
   };
   picker.addEventListener('change', () => { files = [...picker.files]; render(); });
   clear.addEventListener('click', () => { files = []; picker.value = ''; render(); });
   document.querySelectorAll('[data-mode]').forEach(button => button.addEventListener('click', () => {
     mode = button.dataset.mode || 'server';
     document.querySelectorAll('[data-mode]').forEach(item => item.classList.toggle('active', item === button));
-    setHint(mode === 'remote' ? '当前主机：上传通过 Go Agent Tunnel 发送。' : '该上传目标尚未配置；请选择当前主机。');
+    updateUploadLocationHint();
   }));
   document.querySelectorAll('[data-mode]').forEach(item => item.classList.toggle('active', item.dataset.mode === mode));
-  setHint('当前主机：上传通过 Go 文件通道发送。');
+  document.querySelector('#uploadDir')?.addEventListener('input', updateUploadLocationHint);
+  document.querySelector('#uploadDir')?.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); addDirToHistory(sanitizeDirPath(event.currentTarget.value.trim())); } });
+  renderDirPresets();
+  loadDirHistory();
+  updateUploadLocationHint();
   document.querySelector('#dropZone')?.addEventListener('click', event => { if (event.target !== picker) picker.click(); });
   document.querySelector('#dropZone')?.addEventListener('dragover', event => { event.preventDefault(); });
   document.querySelector('#dropZone')?.addEventListener('drop', event => { event.preventDefault(); files = [...(event.dataTransfer?.files || [])]; render(); });
@@ -77,11 +144,13 @@
     try { send(value); } catch (error) { takePending(); reject(error); }
   });
   upload.addEventListener('click', async () => {
-    if (mode !== 'remote') { setHint('请选择当前主机作为上传目标。'); return; }
+    if (mode !== 'remote') { setHint('该上传目标尚未配置；请选择当前主机。'); return; }
     const hostID = selectedHost();
     if (!hostID || files.length === 0) { setHint('请先选择当前服务器和文件。'); return; }
     const directory = document.querySelector('#uploadDir')?.value.trim() || '';
     upload.disabled = true;
+    const progress = document.querySelector('#uploadProgress');
+    if (progress) progress.hidden = false;
     try {
       await connect();
       for (const file of files) {
@@ -93,18 +162,23 @@
           let raw = ''; for (const byte of part) raw += String.fromCharCode(byte);
           const acknowledged = await request({ action: 'upload.chunk', path: target, offset, sequence, data: btoa(raw) });
           if (!acknowledged.success || acknowledged.sequence !== sequence) throw new Error('上传分块未确认');
-          document.querySelector('#progressFill').style.width = `${Math.round((offset + part.length) * 100 / file.size)}%`;
-          document.querySelector('#progressText').textContent = `${Math.round((offset + part.length) * 100 / file.size)}%`;
+          const percent = Math.round((offset + part.length) * 100 / file.size);
+          const fill = document.querySelector('#progressFill');
+          const text = document.querySelector('#progressText');
+          if (fill) fill.style.width = `${percent}%`;
+          if (text) text.textContent = `${percent}%`;
           await new Promise(requestAnimationFrame);
         }
         const finalized = await request({ action: 'upload.finalize', path: target });
         if (!finalized.success || !finalized.checksum) throw new Error('上传校验未通过');
       }
-      setHint('文件已通过 Agent Tunnel 发送。');
+      addDirToHistory(sanitizeDirPath(directory));
+      setHint('文件已通过 Go 文件通道发送。');
     } catch (error) {
       setHint(error.message || '上传失败');
     } finally {
       socket?.close(); socket = undefined; upload.disabled = files.length === 0;
+      if (progress) window.setTimeout(() => { progress.hidden = true; const fill = document.querySelector('#progressFill'); const text = document.querySelector('#progressText'); if (fill) fill.style.width = '0%'; if (text) text.textContent = '0%'; }, 2000);
     }
   });
 })();

@@ -27,6 +27,10 @@
   const assistant = document.querySelector('#aiAssistant');
   document.querySelector('#aiLauncher')?.addEventListener('click', () => assistant?.classList.add('open'));
   document.querySelector('#btnCloseAi')?.addEventListener('click', () => assistant?.classList.remove('open'));
-  document.querySelectorAll('[data-ui-icon]').forEach(() => {});
+  const version = document.querySelector('#panelVersion');
+  if (version) {
+    const meta = document.querySelector('meta[name="panel-app-version"]');
+    version.textContent = meta?.content || 'V4';
+  }
   globalThis.hydrateUiIcons?.(document);
 })();

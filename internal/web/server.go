@@ -73,7 +73,6 @@ type monitoringCollector interface {
 type Server struct {
 	services               Services
 	mux                    *http.ServeMux
-	shell                  *template.Template
 	monitorShell           *template.Template
 	terminalShell          *template.Template
 	filesShell             *template.Template
@@ -91,7 +90,7 @@ type Server struct {
 }
 
 func NewServer(services Services) *Server {
-	server := &Server{services: services, mux: http.NewServeMux(), shell: template.Must(template.New("shell").Parse(shellTemplatePhase21)), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(productionLayout)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), uploadUnavailableShell: template.Must(template.New("production-upload-unavailable").Parse(productionUploadUnavailableContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(productionDashboardContent)), operationsShell: template.Must(template.New("production-operations").Parse(productionOperationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent)), alertsShell: template.Must(template.New("production-alerts").Parse(productionAlertsContent)), settingsShell: template.Must(template.New("production-settings").Parse(productionSettingsContent)), auditShell: template.Must(template.New("production-audit").Parse(productionAuditContent))}
+	server := &Server{services: services, mux: http.NewServeMux(), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(productionLayout)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), uploadUnavailableShell: template.Must(template.New("production-upload-unavailable").Parse(productionUploadUnavailableContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(productionDashboardContent)), operationsShell: template.Must(template.New("production-operations").Parse(productionOperationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent)), alertsShell: template.Must(template.New("production-alerts").Parse(productionAlertsContent)), settingsShell: template.Must(template.New("production-settings").Parse(productionSettingsContent)), auditShell: template.Must(template.New("production-audit").Parse(productionAuditContent))}
 	server.routes()
 	return server
 }
@@ -1295,7 +1294,7 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 			currentSample = &sample
 		}
 	}
-	view := s.shell
+	view := s.serversPage
 	if request.URL.Path == "/servers" {
 		view = s.serversPage
 	} else if request.URL.Path == "/dashboard" {
@@ -1499,75 +1498,7 @@ func ValidateStaticDir(path string) error {
 	}
 	return nil
 }
-func (s *Server) page(writer http.ResponseWriter, request *http.Request) {
-	cookie, err := request.Cookie(sessionCookie)
-	if err != nil {
-		http.Redirect(writer, request, "/login", http.StatusFound)
-		return
-	}
-	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
-	if err != nil {
-		http.Redirect(writer, request, "/login", http.StatusFound)
-		return
-	}
-	session, err := s.services.Auth.Session(request.Context(), cookie.Value)
-	if err != nil {
-		http.Redirect(writer, request, "/login", http.StatusFound)
-		return
-	}
-	hostID := request.URL.Query().Get("host")
-	if hostID == "" {
-		hostID = session.SelectedHostID
-	}
-	if hostID != "" {
-		if _, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, hostID); err != nil {
-			http.Error(writer, "当前账号无权访问该服务器", http.StatusForbidden)
-			return
-		}
-		if request.URL.Query().Get("host") != "" {
-			if err := s.services.Auth.SetSelectedHost(request.Context(), cookie.Value, hostID); err != nil {
-				http.Error(writer, "保存当前服务器失败，请重试", http.StatusInternalServerError)
-				return
-			}
-		}
-	}
-	visible, err := s.services.Hosts.AccessibleHosts(hosts.User{ID: user.ID, Role: user.Role})
-	if err != nil {
-		http.Error(writer, "服务器列表暂不可用", http.StatusInternalServerError)
-		return
-	}
-	var selected *hosts.Host
-	for index := range visible {
-		if visible[index].ID == hostID {
-			selected = &visible[index]
-			break
-		}
-	}
-	var currentSample *monitoring.Sample
-	monitorError := ""
-	if request.URL.Path == "/monitor" && selected != nil && s.services.Monitor != nil {
-		sample, collectErr := s.services.Monitor.Collect(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, selected.ID)
-		if collectErr != nil {
-			monitorError = "当前监控暂不可用"
-		} else {
-			currentSample = &sample
-		}
-	}
-	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
-	view := s.shell
-	if request.URL.Path == "/monitor" {
-		view = s.monitorShell
-	} else if request.URL.Path == "/terminal" {
-		view = s.terminalShell
-	}
-	if err := view.Execute(writer, map[string]any{"User": user, "Hosts": visible, "Selected": selected, "Page": request.URL.Path, "Now": time.Now().Format("2006-01-02 15:04"), "Monitor": currentSample, "MonitorError": monitorError}); err != nil {
-		http.Error(writer, "页面渲染失败，请重试", http.StatusInternalServerError)
-	}
-}
 func renderLogin(writer http.ResponseWriter, message string) {
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = template.Must(template.New("login").Parse(productionLoginTemplate)).Execute(writer, map[string]string{"Message": message})
 }
-
-const loginTemplate = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/legacy/css/styles.css"><link rel="stylesheet" href="/legacy/css/v3.css"><title>Server Panel Login</title><style>.auth-page{min-height:100vh;display:grid;place-items:center;padding:24px}.auth-card{width:min(420px,100%);padding:32px}.auth-card .app-brand{margin-bottom:24px}.auth-card input{box-sizing:border-box;width:100%;margin:8px 0;padding:10px}.auth-card button{width:100%;margin-top:12px}.error{color:var(--error,#b93838)}</style></head><body><main class="auth-page"><form class="card auth-card" method="post" action="/login"><h1 class="app-brand">Server Panel</h1><p class="panel-subtitle">Unified Go control plane</p>{{if .Message}}<p class="error">{{.Message}}</p>{{end}}<label>Username<input name="username" autocomplete="username" placeholder="Username"></label><label>Password<input name="password" type="password" autocomplete="current-password" placeholder="Password"></label><button class="btn btn-primary" type="submit">Sign in</button></form></main></body></html>`
-const shellTemplate = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/static/css/styles.css"><title>服务器管理面板</title><style>:root{--primary:#635bdf;--ink:#17233d;--muted:#6d7b95;--line:#e1e7f1;--surface:#fff;--page:#f5f7fb}*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:14px system-ui}.top{height:62px;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:20px;padding:0 28px}.brand{font-weight:700}.user{margin-left:auto;color:var(--muted)}.layout{display:grid;grid-template-columns:190px 1fr;min-height:calc(100vh - 62px)}nav{padding:18px 12px;background:var(--surface);border-right:1px solid var(--line)}nav a{display:block;padding:10px 12px;margin:3px 0;border-radius:6px;color:var(--muted);text-decoration:none}nav a.active{background:var(--primary);color:#fff}main{padding:24px}.card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:18px;margin-bottom:16px}.host{display:flex;gap:10px;align-items:center}.badge{font-size:12px;padding:3px 7px;border-radius:4px;background:#e8f7ed;color:#22763b}.muted{color:var(--muted)}select{padding:8px;border:1px solid var(--line);border-radius:6px;background:#fff}</style></head><body><header class="top"><strong class="brand">服务器管理面板</strong><form method="get" action="{{.Page}}"><select name="host" onchange="this.form.submit()"><option value="">选择服务器</option>{{range .Hosts}}<option value="{{.ID}}" {{if $.Selected}}{{if eq $.Selected.ID .ID}}selected{{end}}{{end}}>{{.Name}}</option>{{end}}</select></form><span class="user">{{.User.Username}} · {{.User.Role}}</span><a href="/logout">退出</a></header><div class="layout"><nav><a class="{{if eq $.Page "/servers"}}active{{end}}" href="/servers">服务器</a><a class="{{if eq $.Page "/terminal"}}active{{end}}" href="/terminal">终端</a><a class="{{if eq $.Page "/monitor"}}active{{end}}" href="/monitor">监控</a><a class="{{if eq $.Page "/files"}}active{{end}}" href="/files">文件</a><a class="{{if eq $.Page "/settings"}}active{{end}}" href="/settings">设置</a></nav><main><section class="card"><h1>{{if eq .Page "/servers"}}服务器{{else}}{{.Page}}{{end}}</h1>{{if .Selected}}<div class="host"><strong>{{.Selected.Name}}</strong><span>{{.Selected.Address}}</span><span class="badge">{{.Selected.ConnectionMode}}</span></div>{{else}}<p class="muted">请选择一台已授权服务器后继续操作。</p>{{end}}</section><section class="card"><p class="muted">V4 Phase 1 服务端渲染 Shell。当前时间：{{.Now}}</p></section></main></div></body></html>`

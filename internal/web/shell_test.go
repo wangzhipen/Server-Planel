@@ -674,7 +674,7 @@ func TestProductionUploadDoesNotExposeUnconfiguredTargets(t *testing.T) {
 	response := httptest.NewRecorder()
 	NewServer(services).ServeHTTP(response, request)
 	body := response.Body.String()
-	if response.Code != http.StatusOK || strings.Contains(body, `data-mode="server"`) || strings.Contains(body, `data-mode="oss"`) || !strings.Contains(body, "上传目标：当前主机") {
+	if response.Code != http.StatusOK || !strings.Contains(body, `data-mode="server" type="button" disabled`) || !strings.Contains(body, `data-mode="oss" type="button" disabled`) || !strings.Contains(body, `data-upload-url`) {
 		t.Fatalf("upload page exposes an unavailable target: %d %s", response.Code, body)
 	}
 }
@@ -690,7 +690,7 @@ func TestProductionUploadRequiresAnAvailableFileTransport(t *testing.T) {
 	response := httptest.NewRecorder()
 	NewServer(services).ServeHTTP(response, request)
 	body := response.Body.String()
-	if response.Code != http.StatusOK || !strings.Contains(body, "当前主机未配置可用的 Go 文件传输通道") || strings.Contains(body, `id="fileInput"`) || strings.Contains(body, `data-v4-upload `) {
+	if response.Code != http.StatusOK || !strings.Contains(body, "当前主机未配置可用的文件传输通道") || strings.Contains(body, `id="fileInput"`) || strings.Contains(body, `data-v4-upload `) {
 		t.Fatalf("unconfigured upload transport exposed controls: %d %s", response.Code, body)
 	}
 }

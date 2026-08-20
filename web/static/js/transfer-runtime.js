@@ -3,19 +3,53 @@
   if (!root) return;
   const list = root.querySelector('[data-transfer-list]');
   const status = root.querySelector('[data-transfer-status]');
+  const filter = root.querySelector('[data-transfer-status-filter]');
   const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const STATUS_LABELS = { pending: '等待', running: '传输中', interrupted: '已中断', success: '完成', failed: '失败', cancelled: '已取消' };
+  const formatSize = (bytes) => {
+    if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    const index = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
+    return `${(bytes / 1024 ** index).toFixed(index === 0 ? 0 : 1)} ${units[index]}`;
+  };
+  const formatTime = (value) => { try { return value ? new Date(value).toLocaleString() : '--'; } catch (_) { return '--'; } };
+  const state = { tasks: [], selected: null };
+  const render = () => {
+    const visible = filter?.value ? state.tasks.filter((task) => task.Status === filter.value) : state.tasks;
+    if (!visible.length) {
+      list.innerHTML = '<p class="empty-hint">暂无传输任务。</p>';
+      return;
+    }
+    list.innerHTML = visible.map((task) => {
+      const percent = task.Size > 0 ? Math.min(100, task.Transferred * 100 / task.Size).toFixed(0) : '0';
+      const label = STATUS_LABELS[task.Status] || task.Status || '--';
+      return `<button class="transfer-task ${state.selected === task.ID ? 'selected' : ''}" type="button" data-transfer-task="${escape(task.ID)}"><span class="transfer-task-main"><strong>${escape(task.SourcePath || '--')} → ${escape(task.DestinationPath || '--')}</strong><small>${formatSize(task.Transferred || 0)} / ${formatSize(task.Size || 0)} · ${escape(task.SourceHostID || '')} → ${escape(task.DestinationHostID || '')}</small></span><span class="transfer-percent">${percent}%</span><span class="transfer-status ${escape(task.Status)}">${escape(label)}</span></button>`;
+    }).join('');
+    list.querySelectorAll('[data-transfer-task]').forEach((item) => item.addEventListener('click', () => { state.selected = item.dataset.transferTask; renderDetail(); render(); }));
+  };
+  const renderDetail = () => {
+    const detail = root.querySelector('#transferTaskDetail');
+    if (!detail) return;
+    const task = state.tasks.find((item) => item.ID === state.selected);
+    if (!task) { detail.hidden = true; detail.innerHTML = ''; return; }
+    const percent = task.Size > 0 ? Math.min(100, task.Transferred * 100 / task.Size).toFixed(0) : '0';
+    const label = STATUS_LABELS[task.Status] || task.Status || '--';
+    const action = task.Status === 'running' || task.Status === 'pending'
+      ? `<button class="btn btn-secondary btn-sm" type="button" data-action="cancel" data-id="${escape(task.ID)}">取消</button>`
+      : task.Status === 'interrupted' ? `<button class="btn btn-secondary btn-sm" type="button" data-action="resume" data-id="${escape(task.ID)}">恢复</button>` : '';
+    detail.hidden = false;
+    detail.innerHTML = `<div class="transfer-detail-head"><strong>${escape(task.SourcePath || '--')} → ${escape(task.DestinationPath || '--')}</strong><span class="transfer-status ${escape(task.Status)}">${escape(label)}</span></div><div class="progress-bar"><div class="progress-fill" style="width:${percent}%"></div></div><div class="transfer-detail-grid"><span>已传输 <b>${formatSize(task.Transferred || 0)}</b></span><span>总大小 <b>${formatSize(task.Size || 0)}</b></span><span>校验 <b>${escape(task.Checksum || '未设置')}</b></span><span>更新时间 <b>${formatTime(task.UpdatedAt || task.CreatedAt)}</b></span></div>${task.Error ? `<p class="transfer-error">${escape(task.Error)}</p>` : ''}<div class="transfer-detail-actions">${action}</div>`;
+  };
   const load = async () => {
     const response = await fetch('/api/v4/transfers', { credentials: 'same-origin' });
     const body = await response.json();
     if (!response.ok) throw new Error(body.message || 'transfer list failed');
-    list.innerHTML = (body.tasks || []).map((task) => {
-      const percent = task.Size > 0 ? Math.min(100, task.Transferred * 100 / task.Size).toFixed(0) : '0';
-      const action = task.Status === 'running' ? `<button class="btn" data-action="cancel" data-id="${escape(task.ID)}">&#21462;&#28040;</button>` : task.Status === 'interrupted' ? `<button class="btn" data-action="resume" data-id="${escape(task.ID)}">&#24674;&#22797;</button>` : '';
-      return `<div class="task"><span>${escape(task.SourcePath)} &rarr; ${escape(task.DestinationPath)}</span><span>${percent}%</span><strong>${escape(task.Status)}</strong><span>${action}</span></div>`;
-    }).join('') || '<p class="muted">&#26242;&#26080;&#20219;&#21153;</p>';
+    state.tasks = body.tasks || [];
+    render();
+    renderDetail();
   };
   root.querySelector('[data-transfer-form]').addEventListener('submit', async (event) => {
-    event.preventDefault(); status.textContent = '\u6b63\u5728\u521b\u5efa';
+    event.preventDefault(); status.textContent = '正在创建';
     const data = new FormData(event.currentTarget);
     const task = { SourceType: 'agent', SourceHostID: data.get('sourceHostId'), SourcePath: data.get('sourcePath'), DestinationType: 'agent', DestinationHostID: data.get('destinationHostId'), DestinationPath: data.get('destinationPath'), Size: Number(data.get('size')), Checksum: data.get('checksum') };
     try {
@@ -23,15 +57,16 @@
       let body = await response.json(); if (!response.ok) throw new Error(body.message || 'create failed');
       response = await fetch(`/api/v4/transfers/${encodeURIComponent(body.task.ID)}/start`, { method: 'POST', credentials: 'same-origin' });
       body = await response.json(); if (!response.ok) throw new Error(body.message || 'start failed');
-      status.textContent = '\u4f20\u8f93\u5df2\u542f\u52a8'; await load();
+      status.textContent = '传输已启动'; await load();
     } catch (error) { status.textContent = error.message; }
   });
   root.addEventListener('click', async (event) => {
     const button = event.target.closest('[data-action]'); if (!button) return;
     const response = await fetch(`/api/v4/transfers/${encodeURIComponent(button.dataset.id)}/${button.dataset.action}`, { method: 'POST', credentials: 'same-origin' });
-    if (!response.ok) status.textContent = '\u4efb\u52a1\u64cd\u4f5c\u5931\u8d25'; await load();
+    if (!response.ok) status.textContent = '任务操作失败'; await load();
   });
   root.querySelector('[data-transfer-refresh]').addEventListener('click', load);
-  load().catch(() => { status.textContent = '\u4efb\u52a1\u52a0\u8f7d\u5931\u8d25'; });
+  filter?.addEventListener('change', render);
+  load().catch(() => { status.textContent = '任务加载失败'; });
   window.setInterval(load, 2000);
 })();
