@@ -1,0 +1,69 @@
+# Installation (v4.0.0)
+
+Supported: Linux (systemd) for the panel and Linux agent; Windows for the
+Windows agent. The panel itself runs on Linux in production.
+
+## Build
+
+```sh
+CGO_ENABLED=0 go build -o server-panel-v4       ./cmd/panel
+CGO_ENABLED=0 go build -o server-panel-v4-agent ./cmd/agent
+CGO_ENABLED=0 go build -o server-panelctl       ./cmd/panelctl
+```
+
+## Panel (Linux)
+
+```sh
+sudo RELEASE=v4.0.0 ./deploy/install.sh
+```
+
+What it does:
+- Creates system users `server-panel` and `server-panel-v4-agent`.
+- Creates `/opt/server-panel/{current,releases,backup,config}`,
+  `/var/lib/server-panel/data`, `/var/log/server-panel`.
+- Installs the release to `/opt/server-panel/releases/v4.0.0` and points
+  `current` at it.
+- Generates `/etc/server-panel.env` once (mode 600) with a fresh
+  `PANEL_CREDENTIAL_ENCRYPTION_KEY`; it never overwrites it on upgrade.
+- Installs and enables `server-panel.service`.
+
+Verify:
+
+```sh
+systemctl status server-panel
+curl -fsS http://127.0.0.1:3000/health   # {"status":"ok","version":"v4.0.0",...}
+```
+
+Create the first admin (reads/writes the same SQLite DB as the panel):
+
+```sh
+sudo ./server-panelctl --db /var/lib/server-panel/data/v4-panel.db \
+  admin create --username admin
+```
+
+## Reverse proxy (TLS)
+
+The Go listener is HTTP/WS only. Terminate TLS with the sample
+`deploy/nginx/server-panel.conf` and set `PANEL_V4_TRUSTED_PROXY_CIDRS` to the
+proxy addresses so Secure cookies and WSS URLs are derived correctly.
+
+## Linux agent
+
+```sh
+sudo PANEL_URL=https://panel.example.com ./deploy/agent/install-linux.sh
+```
+
+The script enrolls with a one-time token (read from stdin, not persisted) or
+updates the panel URL for an already-enrolled agent. It installs
+`linux-agent.service` (boot start + auto-restart).
+
+## Windows agent
+
+Run an elevated PowerShell and use
+`deploy/agent/install-windows.ps1` (service install) or
+`deploy/agent/install-service-elevated.ps1`. The Windows agent registers the
+same way and stores its config under `C:\ProgramData\ServerPanel\Agent`.
+
+## Configuration reference
+
+See `docs/admin-guide.md` for the full environment variable reference.

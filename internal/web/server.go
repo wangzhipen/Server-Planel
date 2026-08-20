@@ -38,6 +38,10 @@ import (
 
 const sessionCookie = "panel_v4_session"
 
+// serverVersion is the frozen product version for this release. It is reported by
+// the unauthenticated /health and /ready endpoints and surfaced in the UI footer.
+const serverVersion = "v4.0.0"
+
 type Services struct {
 	Database            *sql.DB
 	Auth                *auth.Service
@@ -665,7 +669,7 @@ func (s *Server) health(writer http.ResponseWriter, request *http.Request) {
 		checks["database"] = s.services.Database.PingContext(ctx) == nil
 		cancel()
 	}
-	_ = json.NewEncoder(writer).Encode(map[string]any{"status": "ok", "version": "v4", "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
+	_ = json.NewEncoder(writer).Encode(map[string]any{"status": "ok", "version": serverVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
 }
 
 // ready reports whether the V4 runtime dependencies needed by the formal
@@ -702,7 +706,7 @@ func (s *Server) ready(writer http.ResponseWriter, request *http.Request) {
 	}
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 	writer.WriteHeader(status)
-	_ = json.NewEncoder(writer).Encode(map[string]any{"status": state, "version": "v4", "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
+	_ = json.NewEncoder(writer).Encode(map[string]any{"status": state, "version": serverVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
 }
 
 func (s *Server) transferAPI(writer http.ResponseWriter, request *http.Request) {
