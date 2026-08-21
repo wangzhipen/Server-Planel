@@ -42,6 +42,7 @@ type Service struct {
 	Now             func() time.Time
 	mu              sync.Mutex
 	schedulerCancel context.CancelFunc
+	schedulerDone   chan struct{}
 }
 
 func NewService(hosts HostReader, monitor Collector, store Store) *Service {
@@ -130,10 +131,13 @@ func (s *Service) StartScheduler(ctx context.Context, user hosts.User, hostIDs [
 	}
 	s.StopScheduler()
 	schedulerCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
 	s.mu.Lock()
 	s.schedulerCancel = cancel
+	s.schedulerDone = done
 	s.mu.Unlock()
 	go func() {
+		defer close(done)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -155,6 +159,9 @@ func (s *Service) StartScheduler(ctx context.Context, user hosts.User, hostIDs [
 					}
 				}
 				for _, hostID := range ids {
+					if schedulerCtx.Err() != nil {
+						return
+					}
 					_, _ = s.Run(schedulerCtx, user, hostID)
 				}
 			}
@@ -170,10 +177,15 @@ func (s *Service) StopScheduler() {
 	}
 	s.mu.Lock()
 	cancel := s.schedulerCancel
+	done := s.schedulerDone
 	s.schedulerCancel = nil
+	s.schedulerDone = nil
 	s.mu.Unlock()
 	if cancel != nil {
 		cancel()
+	}
+	if done != nil {
+		<-done
 	}
 }
 
