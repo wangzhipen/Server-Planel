@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html/template"
 	"net"
 	"net/http"
@@ -114,6 +115,35 @@ func NewServer(services Services) *Server {
 	server.routes()
 	return server
 }
+
+// ValidateLegacyRoot checks the small, intentionally scoped visual asset
+// bundle used by the production shell. The shell still references these
+// legacy-compatible CSS paths, so a release without them would start
+// successfully but render as unstyled HTML.
+func ValidateLegacyRoot(root string) error {
+	if strings.TrimSpace(root) == "" {
+		return errors.New("legacy UI root is empty")
+	}
+	info, err := os.Stat(root)
+	if err != nil {
+		return fmt.Errorf("legacy UI root: %w", err)
+	}
+	if !info.IsDir() {
+		return errors.New("legacy UI root is not a directory")
+	}
+	for _, name := range []string{"styles.css", "v3.css"} {
+		asset := filepath.Join(root, "css", name)
+		assetInfo, err := os.Stat(asset)
+		if err != nil {
+			return fmt.Errorf("legacy UI asset %s: %w", name, err)
+		}
+		if !assetInfo.Mode().IsRegular() {
+			return fmt.Errorf("legacy UI asset %s is not a regular file", name)
+		}
+	}
+	return nil
+}
+
 func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	s.mux.ServeHTTP(writer, request)
 }

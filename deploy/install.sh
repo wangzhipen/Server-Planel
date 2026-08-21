@@ -3,7 +3,7 @@
 #
 # Layout created:
 #   /opt/server-panel/current  -> releases/<release>
-#   /opt/server-panel/releases/<release>/   (server-panel-v4, server-panel-v4-agent, web/)
+#   /opt/server-panel/releases/<release>/   (server-panel-v4, server-panel-v4-agent, web/, css/)
 #   /opt/server-panel/backup/
 #   /opt/server-panel/config/
 #   /var/lib/server-panel/data/             (SQLite database)
@@ -22,10 +22,14 @@ ENV_FILE=/etc/server-panel.env
 PANEL_BIN=${PANEL_BIN:-./server-panel-v4}
 AGENT_BIN=${AGENT_BIN:-./server-panel-v4-agent}
 WEB_DIR=${WEB_DIR:-./web}
+LEGACY_CSS_DIR=${LEGACY_CSS_DIR:-./css}
 HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:3000/health}
 READY_URL=${READY_URL:-http://127.0.0.1:3000/ready}
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
+[ -d "$WEB_DIR" ] || { echo "web directory not found: $WEB_DIR" >&2; exit 1; }
+[ -f "$LEGACY_CSS_DIR/styles.css" ] || { echo "legacy CSS missing: $LEGACY_CSS_DIR/styles.css" >&2; exit 1; }
+[ -f "$LEGACY_CSS_DIR/v3.css" ] || { echo "legacy CSS missing: $LEGACY_CSS_DIR/v3.css" >&2; exit 1; }
 
 echo "== Server Panel ${RELEASE} install =="
 
@@ -51,7 +55,9 @@ REL_DIR="$BASE/releases/$RELEASE"
 install -d -m 755 "$REL_DIR"
 install -m 755 "$PANEL_BIN" "$REL_DIR/server-panel-v4"
 install -m 755 "$AGENT_BIN" "$REL_DIR/server-panel-v4-agent"
-cp -r "$WEB_DIR" "$REL_DIR/web"
+install -d -m 755 "$REL_DIR/web" "$REL_DIR/css"
+cp -r "$WEB_DIR/." "$REL_DIR/web/"
+cp -r "$LEGACY_CSS_DIR/." "$REL_DIR/css/"
 printf '%s\n' "$RELEASE" > "$REL_DIR/VERSION"
 chmod 644 "$REL_DIR/VERSION"
 chown -R server-panel:server-panel "$REL_DIR"

@@ -47,6 +47,9 @@ func main() {
 	if err := web.ValidateStaticDir(staticDir); err != nil {
 		log.Fatalf("configure static assets: %v", err)
 	}
+	if err := web.ValidateLegacyRoot(legacyRoot); err != nil {
+		log.Fatalf("configure legacy UI assets: %v", err)
+	}
 	proxyPolicy, err := web.ParseTrustedProxyPolicy(os.Getenv("PANEL_V4_TRUSTED_PROXY_CIDRS"))
 	if err != nil {
 		log.Fatalf("configure trusted proxies: %v", err)

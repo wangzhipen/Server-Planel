@@ -192,6 +192,25 @@ func TestValidateStaticDirRequiresDirectory(t *testing.T) {
 	}
 }
 
+func TestValidateLegacyRootRequiresShellStylesheets(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "css"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "css", "styles.css"), []byte("body{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateLegacyRoot(root); err == nil {
+		t.Fatal("missing v3.css must fail legacy root validation")
+	}
+	if err := os.WriteFile(filepath.Join(root, "css", "v3.css"), []byte(":root{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateLegacyRoot(root); err != nil {
+		t.Fatalf("complete legacy root should validate: %v", err)
+	}
+}
+
 func TestShellRedirectsUnauthenticatedUsersAndRendersSelectedHost(t *testing.T) {
 	services := NewTestServices()
 	server := NewServer(services)
