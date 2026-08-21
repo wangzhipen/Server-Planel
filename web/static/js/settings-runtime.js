@@ -35,7 +35,10 @@
   };
 
   // === Settings tabs (client-side switching, same contract as js/app.js) ===
-  const TABS = ['general', 'credentials', 'ai', 'security'];
+  // 用户管理 pane is rendered next to the workspace card by the production
+  // template, so keep it in the same tab state machine and scope pane updates
+  // to the document rather than only the card.
+  const TABS = ['general', 'credentials', 'ai', 'security', 'users'];
   const activateSettingsTab = (tab = 'general') => {
     const selected = TABS.includes(tab) ? tab : 'general';
     card.querySelectorAll('[data-settings-tab]').forEach(button => {
@@ -43,7 +46,7 @@
       button.classList.toggle('active', active);
       button.setAttribute('aria-selected', String(active));
     });
-    card.querySelectorAll('[data-settings-pane]').forEach(pane => pane.classList.toggle('active', pane.dataset.settingsPane === selected));
+    document.querySelectorAll('[data-settings-pane]').forEach(pane => pane.classList.toggle('active', pane.dataset.settingsPane === selected));
   };
   card.querySelectorAll('[data-settings-tab]').forEach(button => button.addEventListener('click', () => activateSettingsTab(button.dataset.settingsTab)));
 
