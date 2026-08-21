@@ -59,7 +59,6 @@ body { padding: 0 var(--page-gutter) 24px; font-size: var(--text-body); }
 .host-operations-table-wrap, .file-browser, .log-table { max-width: 100%; overflow-x: auto; }
 .ai-assistant {
   position: fixed;
-  inset: auto auto auto auto;
   width: min(420px, calc(100vw - 32px));
   min-width: 0;
   max-width: calc(100vw - 32px);
