@@ -23,14 +23,19 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/backup"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
+	"github.com/dapenginfo/server-panel-v4/internal/healthcheck"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/license"
+	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
+	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/transfer"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/ssh"
@@ -40,7 +45,7 @@ const sessionCookie = "panel_v4_session"
 
 // serverVersion is the frozen product version for this release. It is reported by
 // the unauthenticated /health and /ready endpoints and surfaced in the UI footer.
-const serverVersion = "v4.0.1"
+const serverVersion = "v4.1.0"
 
 type Services struct {
 	Database            *sql.DB
@@ -69,6 +74,11 @@ type Services struct {
 	Alerts              *alerts.Service
 	Settings            *settings.Service
 	AI                  *ai.Service
+	TaskCenter          *taskcenter.Service
+	LogCenter           *logcenter.Service
+	HealthChecks        *healthcheck.Service
+	Backups             *backup.Service
+	License             *license.Service
 }
 
 type monitoringCollector interface {
@@ -91,10 +101,13 @@ type Server struct {
 	alertsShell            *template.Template
 	settingsShell          *template.Template
 	auditShell             *template.Template
+	taskCenterShell        *template.Template
+	systemLogsShell        *template.Template
 }
 
 func NewServer(services Services) *Server {
-	server := &Server{services: services, mux: http.NewServeMux(), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(productionLayout)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), uploadUnavailableShell: template.Must(template.New("production-upload-unavailable").Parse(productionUploadUnavailableContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(productionDashboardContent)), operationsShell: template.Must(template.New("production-operations").Parse(productionOperationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent)), alertsShell: template.Must(template.New("production-alerts").Parse(productionAlertsContent)), settingsShell: template.Must(template.New("production-settings").Parse(productionSettingsContent)), auditShell: template.Must(template.New("production-audit").Parse(productionAuditContent))}
+	layout := strings.ReplaceAll(productionLayout, "v4.0.1", serverVersion)
+	server := &Server{services: services, mux: http.NewServeMux(), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(layout)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), uploadUnavailableShell: template.Must(template.New("production-upload-unavailable").Parse(productionUploadUnavailableContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(productionDashboardContent)), operationsShell: template.Must(template.New("production-operations").Parse(productionOperationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent)), alertsShell: template.Must(template.New("production-alerts").Parse(productionAlertsContent)), settingsShell: template.Must(template.New("production-settings").Parse(productionSettingsContent)), auditShell: template.Must(template.New("production-audit").Parse(productionAuditContent)), taskCenterShell: template.Must(template.New("production-task-center").Parse(productionTaskCenterContent)), systemLogsShell: template.Must(template.New("production-system-logs").Parse(productionSystemLogsContent))}
 	server.routes()
 	return server
 }
@@ -123,6 +136,14 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v4/credentials", s.credentialAPI)
 	s.mux.HandleFunc("/api/v4/dashboard", s.dashboardAPI)
 	s.mux.HandleFunc("/api/v4/audit", s.auditAPI)
+	s.mux.HandleFunc("/api/v4/tasks", s.taskCenterAPI)
+	s.mux.HandleFunc("/api/v4/tasks/", s.taskCenterAPI)
+	s.mux.HandleFunc("/api/v4/system-logs", s.systemLogsAPI)
+	s.mux.HandleFunc("/api/v4/health-checks", s.healthChecksAPI)
+	s.mux.HandleFunc("/api/v4/health-checks/", s.healthChecksAPI)
+	s.mux.HandleFunc("/api/v4/backups", s.backupsAPI)
+	s.mux.HandleFunc("/api/v4/backups/", s.backupsAPI)
+	s.mux.HandleFunc("/api/v4/license", s.licenseAPI)
 	s.mux.HandleFunc("/api/v4/transfers", s.transferAPI)
 	s.mux.HandleFunc("/api/v4/transfers/", s.transferAPI)
 	s.mux.HandleFunc("/api/v4/remote-desktop/", s.remoteDesktopAPI)
@@ -164,7 +185,7 @@ func (s *Server) routes() {
 	if s.services.DirectFiles != nil {
 		s.mux.Handle("/ws/v4/files", s.services.DirectFiles)
 	}
-	for _, path := range []string{"/dashboard", "/servers", "/terminal", "/monitor", "/files", "/transfers", "/remote-desktop", "/software", "/host-operations", "/services", "/processes", "/ports", "/alerts", "/audit", "/ai", "/agents", "/settings"} {
+	for _, path := range []string{"/dashboard", "/servers", "/terminal", "/monitor", "/files", "/transfers", "/remote-desktop", "/software", "/host-operations", "/services", "/processes", "/ports", "/alerts", "/audit", "/tasks", "/system-logs", "/ai", "/agents", "/settings"} {
 		s.mux.HandleFunc(path, s.pagePhase21)
 	}
 	s.mux.HandleFunc("/hosts/", s.hostWorkspace)
@@ -215,11 +236,465 @@ func (s *Server) auditAPI(writer http.ResponseWriter, request *http.Request) {
 	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "events": items, "hasMore": hasMore})
 }
 
+// taskCenterAPI exposes the durable cross-feature task lifecycle. Every read
+// is scoped by the session user and, when present, the current Host grant.
+// The endpoint intentionally contains no command execution capability.
+func (s *Server) taskCenterAPI(writer http.ResponseWriter, request *http.Request) {
+	if s.services.TaskCenter == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "task center unavailable")
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	actor := hosts.User{ID: user.ID, Role: user.Role}
+	remainder := strings.Trim(strings.TrimPrefix(request.URL.Path, "/api/v4/tasks"), "/")
+	if remainder == "" {
+		switch request.Method {
+		case http.MethodGet:
+			filter := taskcenter.Filter{HostID: request.URL.Query().Get("hostId"), Source: taskcenter.Source(request.URL.Query().Get("source")), Status: taskcenter.Status(request.URL.Query().Get("status")), Limit: queryInt(request, "limit", 50), Offset: queryInt(request, "offset", 0)}
+			if filter.HostID != "" {
+				if err := s.authorizeTaskHost(actor, filter.HostID); err != nil {
+					s.writeTaskCenterError(writer, err)
+					return
+				}
+			} else if user.Role != "admin" && s.services.Hosts != nil {
+				visible, visibleErr := s.services.Hosts.AccessibleHosts(actor)
+				if visibleErr != nil {
+					writeAPIError(writer, http.StatusInternalServerError, "host access unavailable")
+					return
+				}
+				for _, host := range visible {
+					filter.HostIDs = append(filter.HostIDs, host.ID)
+				}
+			}
+			items, total, listErr := s.services.TaskCenter.List(request.Context(), user.ID, user.Role, filter)
+			if listErr != nil {
+				if errors.Is(listErr, taskcenter.ErrInvalidTask) {
+					writeAPIError(writer, http.StatusBadRequest, "invalid task filter")
+					return
+				}
+				writeAPIError(writer, http.StatusInternalServerError, "task list unavailable")
+				return
+			}
+			writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "tasks": items, "total": total})
+			return
+		case http.MethodPost:
+			var input taskcenter.Task
+			if !decodeAgentRequest(writer, request, &input) {
+				return
+			}
+			input.UserID = user.ID
+			if input.HostID != "" {
+				if err := s.authorizeTaskHost(actor, input.HostID); err != nil {
+					s.writeTaskCenterError(writer, err)
+					return
+				}
+			}
+			created, createErr := s.services.TaskCenter.Create(request.Context(), input)
+			if createErr != nil {
+				writeAPIError(writer, http.StatusBadRequest, "invalid task")
+				return
+			}
+			s.recordAudit(request.Context(), user, "task.create", created.HostID, created.ID, "success", "task created")
+			if s.services.LogCenter != nil {
+				_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "task", Level: "info", UserID: user.ID, HostID: created.HostID, TaskID: created.ID, Message: "task created"})
+			}
+			writeHostJSON(writer, http.StatusCreated, map[string]any{"success": true, "task": created})
+			return
+		default:
+			writer.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+	}
+	parts := strings.Split(remainder, "/")
+	if len(parts) > 2 || parts[0] == "" {
+		writeAPIError(writer, http.StatusBadRequest, "invalid task path")
+		return
+	}
+	id := parts[0]
+	if len(parts) == 1 && request.Method == http.MethodGet {
+		task, getErr := s.services.TaskCenter.Get(request.Context(), user.ID, user.Role, id)
+		if getErr != nil {
+			s.writeTaskCenterError(writer, getErr)
+			return
+		}
+		if err := s.authorizeTaskHost(actor, task.HostID); err != nil {
+			s.writeTaskCenterError(writer, err)
+			return
+		}
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "task": task})
+		return
+	}
+	if len(parts) == 2 && parts[1] == "logs" && (request.Method == http.MethodGet || request.Method == http.MethodPost) {
+		task, getErr := s.services.TaskCenter.Get(request.Context(), user.ID, user.Role, id)
+		if getErr != nil {
+			s.writeTaskCenterError(writer, getErr)
+			return
+		}
+		if err := s.authorizeTaskHost(actor, task.HostID); err != nil {
+			s.writeTaskCenterError(writer, err)
+			return
+		}
+		if request.Method == http.MethodPost {
+			var input struct {
+				Stream  string `json:"stream"`
+				Message string `json:"message"`
+			}
+			if !decodeAgentRequest(writer, request, &input) {
+				return
+			}
+			if err := s.services.TaskCenter.AddLog(request.Context(), user.ID, user.Role, id, input.Stream, input.Message); err != nil {
+				s.writeTaskCenterError(writer, err)
+				return
+			}
+			s.recordAudit(request.Context(), user, "task.log.append", task.HostID, task.ID, "success", "task log appended")
+			if s.services.LogCenter != nil {
+				_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "task", Level: "info", UserID: user.ID, HostID: task.HostID, TaskID: task.ID, Message: input.Message})
+			}
+			writeHostJSON(writer, http.StatusCreated, map[string]any{"success": true})
+			return
+		}
+		logs, logErr := s.services.TaskCenter.Logs(request.Context(), user.ID, user.Role, id, queryInt(request, "after", 0), queryInt(request, "limit", 200))
+		if logErr != nil {
+			s.writeTaskCenterError(writer, logErr)
+			return
+		}
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "logs": logs})
+		return
+	}
+	if len(parts) == 2 && request.Method == http.MethodPost && (parts[1] == "cancel" || parts[1] == "retry") {
+		task, getErr := s.services.TaskCenter.Get(request.Context(), user.ID, user.Role, id)
+		if getErr != nil {
+			s.writeTaskCenterError(writer, getErr)
+			return
+		}
+		if err := s.authorizeTaskHost(actor, task.HostID); err != nil {
+			s.writeTaskCenterError(writer, err)
+			return
+		}
+		var updated taskcenter.Task
+		if parts[1] == "cancel" {
+			updated, err = s.services.TaskCenter.Cancel(request.Context(), user.ID, user.Role, id)
+		} else {
+			updated, err = s.services.TaskCenter.Retry(request.Context(), user.ID, user.Role, id)
+		}
+		if err != nil {
+			s.writeTaskCenterError(writer, err)
+			return
+		}
+		s.recordAudit(request.Context(), user, "task."+parts[1], updated.HostID, updated.ID, "success", "task "+parts[1])
+		if s.services.LogCenter != nil {
+			_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "task", Level: "info", UserID: user.ID, HostID: updated.HostID, TaskID: updated.ID, Message: "task " + parts[1]})
+		}
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "task": updated})
+		return
+	}
+	writer.WriteHeader(http.StatusMethodNotAllowed)
+}
+
+func (s *Server) authorizeTaskHost(user hosts.User, hostID string) error {
+	if hostID == "" {
+		return nil
+	}
+	if s.services.Hosts == nil {
+		return errors.New("host access unavailable")
+	}
+	_, err := s.services.Hosts.AuthorizeHost(user, hostID)
+	return err
+}
+
+func (s *Server) writeTaskCenterError(writer http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, taskcenter.ErrDenied), errors.Is(err, hosts.ErrDenied):
+		writeAPIError(writer, http.StatusForbidden, "host or task access denied")
+	case errors.Is(err, taskcenter.ErrNotFound):
+		writeAPIError(writer, http.StatusNotFound, "task not found")
+	case errors.Is(err, taskcenter.ErrInvalidTransition):
+		writeAPIError(writer, http.StatusConflict, "task state does not allow this operation")
+	case strings.Contains(err.Error(), "host access unavailable"):
+		writeAPIError(writer, http.StatusServiceUnavailable, "host access unavailable")
+	default:
+		writeAPIError(writer, http.StatusInternalServerError, "task center unavailable")
+	}
+}
+
+func (s *Server) systemLogsAPI(writer http.ResponseWriter, request *http.Request) {
+	if s.services.LogCenter == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "system log center unavailable")
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	query := request.URL.Query()
+	filter := logcenter.Filter{HostID: query.Get("hostId"), Source: query.Get("source"), Level: query.Get("level"), Query: query.Get("q"), Limit: queryInt(request, "limit", 100), Offset: queryInt(request, "offset", 0)}
+	if value := query.Get("from"); value != "" {
+		filter.From, _ = time.Parse(time.RFC3339, value)
+	}
+	if value := query.Get("to"); value != "" {
+		filter.To, _ = time.Parse(time.RFC3339, value)
+	}
+	if filter.HostID != "" {
+		if err := s.authorizeTaskHost(hosts.User{ID: user.ID, Role: user.Role}, filter.HostID); err != nil {
+			s.writeTaskCenterError(writer, err)
+			return
+		}
+	}
+	if user.Role != "admin" {
+		filter.UserID = user.ID
+		if s.services.Hosts != nil {
+			visible, visibleErr := s.services.Hosts.AccessibleHosts(hosts.User{ID: user.ID, Role: user.Role})
+			if visibleErr != nil {
+				writeAPIError(writer, http.StatusInternalServerError, "host access unavailable")
+				return
+			}
+			for _, host := range visible {
+				filter.HostIDs = append(filter.HostIDs, host.ID)
+			}
+		}
+	}
+	if request.Method == http.MethodGet && query.Get("format") == "csv" {
+		writer.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		writer.Header().Set("Content-Disposition", "attachment; filename=system-logs.csv")
+		if err := s.services.LogCenter.ExportCSV(request.Context(), filter, writer); err != nil {
+			return
+		}
+		return
+	}
+	if request.Method != http.MethodGet {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	items, total, listErr := s.services.LogCenter.List(request.Context(), filter)
+	if listErr != nil {
+		writeAPIError(writer, http.StatusInternalServerError, "system log list unavailable")
+		return
+	}
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "logs": items, "total": total})
+}
+
+func (s *Server) healthChecksAPI(writer http.ResponseWriter, request *http.Request) {
+	if s.services.HealthChecks == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "health check unavailable")
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	actor := hosts.User{ID: user.ID, Role: user.Role}
+	remainder := strings.Trim(strings.TrimPrefix(request.URL.Path, "/api/v4/health-checks"), "/")
+	if remainder == "" {
+		switch request.Method {
+		case http.MethodGet:
+			items, listErr := s.services.HealthChecks.List(request.Context(), actor, request.URL.Query().Get("hostId"), queryInt(request, "limit", 50))
+			if listErr != nil {
+				if errors.Is(listErr, healthcheck.ErrDenied) {
+					writeAPIError(writer, http.StatusForbidden, "host access denied")
+				} else {
+					writeAPIError(writer, http.StatusInternalServerError, "health checks unavailable")
+				}
+				return
+			}
+			writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "checks": items})
+			return
+		case http.MethodPost:
+			var input struct {
+				HostID string `json:"hostId"`
+			}
+			if !decodeAgentRequest(writer, request, &input) {
+				return
+			}
+			if strings.TrimSpace(input.HostID) == "" {
+				writeAPIError(writer, http.StatusBadRequest, "hostId is required")
+				return
+			}
+			check, runErr := s.services.HealthChecks.Run(request.Context(), actor, input.HostID)
+			if runErr != nil {
+				if errors.Is(runErr, healthcheck.ErrDenied) {
+					writeAPIError(writer, http.StatusForbidden, "host access denied")
+				} else {
+					writeAPIError(writer, http.StatusBadGateway, "health check failed")
+				}
+				return
+			}
+			s.recordAudit(request.Context(), user, "host.health-check", check.HostID, check.ID, "success", "host health check completed")
+			writeHostJSON(writer, http.StatusCreated, map[string]any{"success": true, "check": check})
+			return
+		default:
+			writer.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+	}
+	if request.Method != http.MethodGet || strings.Contains(remainder, "/") {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	check, getErr := s.services.HealthChecks.Get(request.Context(), actor, remainder)
+	if getErr != nil {
+		if errors.Is(getErr, healthcheck.ErrDenied) {
+			writeAPIError(writer, http.StatusForbidden, "host access denied")
+		} else {
+			writeAPIError(writer, http.StatusNotFound, "health check not found")
+		}
+		return
+	}
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "check": check})
+}
+
+func (s *Server) backupsAPI(writer http.ResponseWriter, request *http.Request) {
+	if s.services.Backups == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "backup center unavailable")
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	if user.Role != "admin" {
+		writeAPIError(writer, http.StatusForbidden, "admin access required")
+		return
+	}
+	remainder := strings.Trim(strings.TrimPrefix(request.URL.Path, "/api/v4/backups"), "/")
+	if remainder == "" {
+		switch request.Method {
+		case http.MethodGet:
+			items, listErr := s.services.Backups.List(request.Context(), queryInt(request, "limit", 50))
+			if listErr != nil {
+				writeAPIError(writer, http.StatusInternalServerError, "backup list unavailable")
+				return
+			}
+			writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "backups": items})
+			return
+		case http.MethodPost:
+			var input struct {
+				Kind string `json:"kind"`
+			}
+			if !decodeAgentRequest(writer, request, &input) {
+				return
+			}
+			item, createErr := s.services.Backups.Create(request.Context(), backup.Kind(input.Kind))
+			if createErr != nil {
+				writeAPIError(writer, http.StatusBadRequest, "backup creation failed")
+				return
+			}
+			s.recordAudit(request.Context(), user, "backup.create", "", item.ID, "success", "backup created")
+			writeHostJSON(writer, http.StatusCreated, map[string]any{"success": true, "backup": item})
+			return
+		default:
+			writer.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+	}
+	parts := strings.Split(remainder, "/")
+	if len(parts) != 2 || parts[0] == "" || parts[1] != "restore" || request.Method != http.MethodPost {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	item, restoreErr := s.services.Backups.Restore(request.Context(), parts[0])
+	if restoreErr != nil {
+		writeAPIError(writer, http.StatusConflict, "backup restore failed")
+		return
+	}
+	s.recordAudit(request.Context(), user, "backup.restore", "", item.ID, "success", "backup restored")
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "backup": item})
+}
+
+func (s *Server) licenseAPI(writer http.ResponseWriter, request *http.Request) {
+	if s.services.License == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "license unavailable")
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	switch request.Method {
+	case http.MethodGet:
+		item, getErr := s.services.License.Get(request.Context())
+		if getErr != nil {
+			writeAPIError(writer, http.StatusNotFound, "license not configured")
+			return
+		}
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "license": item})
+		return
+	case http.MethodPut:
+		if user.Role != "admin" {
+			writeAPIError(writer, http.StatusForbidden, "admin access required")
+			return
+		}
+		var item license.License
+		if !decodeAgentRequest(writer, request, &item) {
+			return
+		}
+		if err := s.services.License.Save(request.Context(), item); err != nil {
+			writeAPIError(writer, http.StatusBadRequest, "invalid license")
+			return
+		}
+		s.recordAudit(request.Context(), user, "license.save", "", "current", "success", "license updated")
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "license": item})
+		return
+	default:
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+	}
+}
+
 func (s *Server) recordAudit(ctx context.Context, user auth.User, action, hostID, target, outcome, message string) {
 	if s.services.Audit == nil {
 		return
 	}
 	_ = s.services.Audit.Record(ctx, audit.Event{UserID: user.ID, Username: user.Username, Role: user.Role, Action: action, HostID: hostID, Target: target, Outcome: outcome, Message: message})
+	if s.services.LogCenter != nil {
+		level := "info"
+		if outcome == "failed" {
+			level = "error"
+		}
+		_ = s.services.LogCenter.Record(ctx, logcenter.Entry{Source: "user", Level: level, UserID: user.ID, HostID: hostID, Message: action + ": " + message})
+	}
+}
+
+func (s *Server) validateLicenseCapacity(ctx context.Context, agents, users int) error {
+	if s.services.License == nil {
+		return nil
+	}
+	item, err := s.services.License.Get(ctx)
+	if err != nil {
+		return nil // no configured license preserves existing V4 behavior
+	}
+	return item.Validate(time.Now().UTC(), agents, users)
 }
 
 func (s *Server) dashboardAPI(writer http.ResponseWriter, request *http.Request) {
@@ -479,8 +954,25 @@ func (s *Server) operationAPI(writer http.ResponseWriter, request *http.Request)
 		writeAPIError(writer, http.StatusBadRequest, "operation area does not match route")
 		return
 	}
+	var trackedTask taskcenter.Task
+	tracked := false
+	if s.services.TaskCenter != nil && s.services.Hosts != nil {
+		if _, hostErr := s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, parts[0]); hostErr == nil {
+			trackedTask, err = s.services.TaskCenter.Create(request.Context(), taskcenter.Task{ID: uuid.NewString(), UserID: user.ID, Source: taskcenter.SourceOperations, SourceID: operation.Name, HostID: parts[0], Name: "主机操作 " + operation.Area + "/" + operation.Action})
+			if err == nil {
+				tracked = true
+				trackedTask, _ = s.services.TaskCenter.Transition(request.Context(), user.ID, user.Role, trackedTask.ID, taskcenter.Running, "开始执行")
+			}
+		}
+	}
 	result, err := s.services.Operations.Run(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, parts[0], operation)
 	if err != nil {
+		if tracked {
+			_, _ = s.services.TaskCenter.Transition(request.Context(), user.ID, user.Role, trackedTask.ID, taskcenter.Failed, err.Error())
+			if s.services.LogCenter != nil {
+				_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "task", Level: "error", UserID: user.ID, HostID: parts[0], TaskID: trackedTask.ID, Message: "host operation failed"})
+			}
+		}
 		s.recordAudit(request.Context(), user, "host.operation."+operation.Area+"."+operation.Action, parts[0], operation.Name, "failed", "host operation failed")
 		status := http.StatusBadGateway
 		message := "host operation failed"
@@ -496,7 +988,17 @@ func (s *Server) operationAPI(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 	s.recordAudit(request.Context(), user, "host.operation."+operation.Area+"."+operation.Action, parts[0], operation.Name, "success", "host operation completed")
-	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "result": result})
+	if tracked {
+		trackedTask, _ = s.services.TaskCenter.Transition(request.Context(), user.ID, user.Role, trackedTask.ID, taskcenter.Success, "主机操作完成")
+		if s.services.LogCenter != nil {
+			_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "task", Level: "info", UserID: user.ID, HostID: parts[0], TaskID: trackedTask.ID, Message: "host operation completed"})
+		}
+	}
+	response := map[string]any{"success": true, "result": result}
+	if tracked {
+		response["task"] = trackedTask
+	}
+	writeHostJSON(writer, http.StatusOK, response)
 }
 
 func (s *Server) createHost(writer http.ResponseWriter, request *http.Request, user auth.User) {
@@ -1140,6 +1642,15 @@ func (s *Server) agentRegister(writer http.ResponseWriter, request *http.Request
 		writeAPIError(writer, http.StatusBadRequest, "invalid registration envelope")
 		return
 	}
+	if s.services.Database != nil {
+		var agentCount int
+		if countErr := s.services.Database.QueryRowContext(request.Context(), "SELECT COUNT(*) FROM agents").Scan(&agentCount); countErr == nil {
+			if licenseErr := s.validateLicenseCapacity(request.Context(), agentCount+1, 0); licenseErr != nil {
+				writeAPIError(writer, http.StatusForbidden, "license agent limit exceeded")
+				return
+			}
+		}
+	}
 	if payload.HostID == "" {
 		result, host, err := s.services.Agents.RegisterEnrollment(request.Context(), payload, s.services.ProxyPolicy.ClientAddress(request))
 		if err != nil {
@@ -1203,6 +1714,9 @@ func (s *Server) agentHeartbeat(writer http.ResponseWriter, request *http.Reques
 		// signal for Agent-offline rules; no browser timer is involved.
 		_ = s.services.Alerts.EvaluateAvailability(request.Context(), hosts.User{ID: "agent", Role: "admin"}, payload.HostID, "agent_offline", true)
 	}
+	if s.services.LogCenter != nil {
+		_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "agent", Level: "info", HostID: payload.HostID, Message: "agent heartbeat received"})
+	}
 	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "status": record.Status})
 }
 func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request) {
@@ -1223,6 +1737,9 @@ func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request)
 	if err != nil {
 		writeAPIError(writer, http.StatusBadGateway, "metrics failed")
 		return
+	}
+	if s.services.LogCenter != nil {
+		_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "agent", Level: "info", HostID: payload.HostID, Message: "agent metrics received"})
 	}
 	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "status": record.Status})
 }
@@ -1317,6 +1834,10 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 		view = s.settingsShell
 	} else if request.URL.Path == "/audit" {
 		view = s.auditShell
+	} else if request.URL.Path == "/tasks" {
+		view = s.taskCenterShell
+	} else if request.URL.Path == "/system-logs" {
+		view = s.systemLogsShell
 	}
 	terminalURL, terminalTransport, filesURL := "", "", ""
 	if selection.Host != nil {

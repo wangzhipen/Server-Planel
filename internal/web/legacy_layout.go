@@ -61,7 +61,11 @@ func (s *Server) renderUnifiedPage(writer http.ResponseWriter, page string, data
 	if err := view.Execute(&rendered, data); err != nil {
 		return err
 	}
-	content, head, scripts, err := legacyParts(rendered.String())
+	raw := rendered.String()
+	if page == "/audit" {
+		raw = strings.Replace(raw, `<div class="inline-actions">`, `<div class="inline-actions"><a class="btn btn-secondary btn-sm" href="/tasks#/tasks">任务中心</a><a class="btn btn-secondary btn-sm" href="/system-logs#/system-logs">系统日志</a>`, 1)
+	}
+	content, head, scripts, err := legacyParts(raw)
 	if err != nil {
 		return err
 	}

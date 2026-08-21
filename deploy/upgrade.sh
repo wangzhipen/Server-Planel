@@ -7,7 +7,7 @@
 #   * the new release is health-checked; on failure it rolls back automatically.
 set -euo pipefail
 
-RELEASE=${RELEASE:-v4.0.0}
+RELEASE=${RELEASE:-v4.1.0}
 BASE=/opt/server-panel
 DATA=/var/lib/server-panel
 ENV_FILE=/etc/server-panel.env
@@ -15,8 +15,10 @@ PANEL_BIN=${PANEL_BIN:-./server-panel-v4}
 AGENT_BIN=${AGENT_BIN:-./server-panel-v4-agent}
 WEB_DIR=${WEB_DIR:-./web}
 HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:3000/health}
+READY_URL=${READY_URL:-http://127.0.0.1:3000/ready}
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
+case "$RELEASE" in (*[!A-Za-z0-9._-]*|'') echo "invalid release name" >&2; exit 1;; esac
 
 PREV_LINK=$(readlink -f "$BASE/current" 2>/dev/null || true)
 STAMP=$(date +%Y%m%d-%H%M%S)
@@ -38,6 +40,8 @@ install -d -m 755 "$REL_DIR"
 install -m 755 "$PANEL_BIN" "$REL_DIR/server-panel-v4"
 install -m 755 "$AGENT_BIN" "$REL_DIR/server-panel-v4-agent"
 cp -r "$WEB_DIR" "$REL_DIR/web"
+printf '%s\n' "$RELEASE" > "$REL_DIR/VERSION"
+chmod 644 "$REL_DIR/VERSION"
 chown -R server-panel:server-panel "$REL_DIR"
 
 # --- 3. switch + restart ----------------------------------------------------
@@ -48,7 +52,7 @@ systemctl start server-panel.service
 # --- 4. health check --------------------------------------------------------
 ok=""
 for _ in $(seq 1 15); do
-  if curl -fsS "$HEALTH_URL" >/dev/null 2>&1; then ok=1; break; fi
+  if curl -fsS "$HEALTH_URL" >/dev/null 2>&1 && curl -fsS "$READY_URL" >/dev/null 2>&1; then ok=1; break; fi
   sleep 1
 done
 

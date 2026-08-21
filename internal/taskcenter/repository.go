@@ -1,0 +1,217 @@
+package taskcenter
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"time"
+)
+
+type SQLiteStore struct {
+	DB  *sql.DB
+	Now func() time.Time
+}
+
+func NewSQLiteStore(db *sql.DB) *SQLiteStore { return &SQLiteStore{DB: db, Now: time.Now} }
+func (s *SQLiteStore) now() time.Time {
+	if s.Now != nil {
+		return s.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (s *SQLiteStore) Create(ctx context.Context, task Task) (Task, error) {
+	if s == nil || s.DB == nil {
+		return Task{}, errors.New("task store is unavailable")
+	}
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO tasks (id,user_id,source,source_id,host_id,name,status,progress,attempt,retry_of,cancel_requested,message,error_message,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, task.ID, task.UserID, task.Source, task.SourceID, task.HostID, task.Name, task.Status, task.Progress, task.Attempt, task.RetryOf, task.CancelRequested, task.Message, task.ErrorMessage, task.CreatedAt.Format(time.RFC3339Nano), task.UpdatedAt.Format(time.RFC3339Nano))
+	if err != nil {
+		return Task{}, err
+	}
+	return task, nil
+}
+
+func (s *SQLiteStore) Get(ctx context.Context, id string) (Task, error) {
+	var task Task
+	var status, source, created, updated, started, finished sql.NullString
+	err := s.DB.QueryRowContext(ctx, `SELECT id,user_id,source,source_id,host_id,name,status,progress,attempt,retry_of,cancel_requested,message,error_message,created_at,updated_at,started_at,finished_at FROM tasks WHERE id=?`, id).Scan(&task.ID, &task.UserID, &source, &task.SourceID, &task.HostID, &task.Name, &status, &task.Progress, &task.Attempt, &task.RetryOf, &task.CancelRequested, &task.Message, &task.ErrorMessage, &created, &updated, &started, &finished)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Task{}, ErrNotFound
+	}
+	if err != nil {
+		return Task{}, err
+	}
+	task.Source, task.Status = Source(source.String), Status(status.String)
+	task.CreatedAt = parseTime(created)
+	task.UpdatedAt = parseTime(updated)
+	task.StartedAt = parseTime(started)
+	task.FinishedAt = parseTime(finished)
+	return task, nil
+}
+
+func (s *SQLiteStore) List(ctx context.Context, filter Filter) ([]Task, int, error) {
+	where, args := []string{"1=1"}, []any{}
+	if filter.UserID != "" {
+		where, args = append(where, "user_id=?"), append(args, filter.UserID)
+	}
+	if filter.HostID != "" {
+		where, args = append(where, "host_id=?"), append(args, filter.HostID)
+	}
+	if len(filter.HostIDs) == 0 && filter.UserID != "" && filter.HostID == "" {
+		where = append(where, "host_id IS NULL")
+	}
+	if len(filter.HostIDs) > 0 && filter.HostID == "" {
+		placeholders := make([]string, len(filter.HostIDs))
+		for i, hostID := range filter.HostIDs {
+			placeholders[i] = "?"
+			args = append(args, hostID)
+		}
+		where = append(where, "host_id IN ("+strings.Join(placeholders, ",")+")")
+	}
+	if filter.Source != "" {
+		where, args = append(where, "source=?"), append(args, filter.Source)
+	}
+	if filter.Status != "" {
+		if !validStatus(filter.Status) {
+			return nil, 0, ErrInvalidTask
+		}
+		where, args = append(where, "status=?"), append(args, filter.Status)
+	}
+	clause := strings.Join(where, " AND ")
+	var total int
+	if err := s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE "+clause, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	limit := filter.Limit
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	rows, err := s.DB.QueryContext(ctx, "SELECT id FROM tasks WHERE "+clause+" ORDER BY updated_at DESC,id DESC LIMIT ? OFFSET ?", append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	items := []Task{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, 0, err
+		}
+		task, err := s.Get(ctx, id)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, task)
+	}
+	return items, total, rows.Err()
+}
+
+func (s *SQLiteStore) Transition(ctx context.Context, id string, status Status, message string, now time.Time) (Task, error) {
+	current, err := s.Get(ctx, id)
+	if err != nil {
+		return Task{}, err
+	}
+	if !validTransition(current.Status, status) {
+		return Task{}, ErrInvalidTransition
+	}
+	started, finished := "", ""
+	if !current.StartedAt.IsZero() {
+		started = current.StartedAt.Format(time.RFC3339Nano)
+	}
+	if status == Running && started == "" {
+		started = now.Format(time.RFC3339Nano)
+	}
+	if status == Success || status == Failed || status == Cancelled {
+		finished = now.Format(time.RFC3339Nano)
+	}
+	_, err = s.DB.ExecContext(ctx, `UPDATE tasks SET status=?,message=?,updated_at=?,started_at=CASE WHEN ?='' THEN started_at ELSE ? END,finished_at=CASE WHEN ?='' THEN finished_at ELSE ? END WHERE id=?`, status, message, now.Format(time.RFC3339Nano), started, started, finished, finished, id)
+	if err != nil {
+		return Task{}, err
+	}
+	return s.Get(ctx, id)
+}
+
+func (s *SQLiteStore) UpdateFields(ctx context.Context, id string, status Status, progress int, message, errorMessage string, now time.Time) (Task, error) {
+	current, err := s.Get(ctx, id)
+	if err != nil {
+		return Task{}, err
+	}
+	if !validTransition(current.Status, status) {
+		return Task{}, ErrInvalidTransition
+	}
+	if progress < 0 {
+		progress = current.Progress
+	}
+	if progress > 100 {
+		progress = 100
+	}
+	started, finished := "", ""
+	if !current.StartedAt.IsZero() {
+		started = current.StartedAt.Format(time.RFC3339Nano)
+	}
+	if status == Running && started == "" {
+		started = now.Format(time.RFC3339Nano)
+	}
+	if status == Success || status == Failed || status == Cancelled {
+		finished = now.Format(time.RFC3339Nano)
+	}
+	_, err = s.DB.ExecContext(ctx, `UPDATE tasks SET status=?,progress=?,message=?,error_message=?,updated_at=?,started_at=CASE WHEN ?='' THEN started_at ELSE ? END,finished_at=CASE WHEN ?='' THEN finished_at ELSE ? END WHERE id=?`, status, progress, message, errorMessage, now.Format(time.RFC3339Nano), started, started, finished, finished, id)
+	if err != nil {
+		return Task{}, err
+	}
+	return s.Get(ctx, id)
+}
+
+func (s *SQLiteStore) AddLog(ctx context.Context, id, stream, message string, now time.Time) error {
+	var exists int
+	if err := s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE id=?", id).Scan(&exists); err != nil || exists == 0 {
+		return ErrNotFound
+	}
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO task_logs (task_id,sequence,stream,message,created_at) VALUES (?,?,?,?,?)`, id, nextSequence(ctx, s.DB, id), stream, message, now.Format(time.RFC3339Nano))
+	return err
+}
+
+func nextSequence(ctx context.Context, db *sql.DB, id string) int {
+	var value int
+	_ = db.QueryRowContext(ctx, "SELECT COALESCE(MAX(sequence),0)+1 FROM task_logs WHERE task_id=?", id).Scan(&value)
+	return value
+}
+
+func (s *SQLiteStore) Logs(ctx context.Context, id string, after, limit int) ([]Log, error) {
+	var exists int
+	if err := s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE id=?", id).Scan(&exists); err != nil || exists == 0 {
+		return nil, ErrNotFound
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT sequence,stream,message,created_at FROM task_logs WHERE task_id=? AND sequence>? ORDER BY sequence ASC LIMIT ?`, id, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	logs := []Log{}
+	for rows.Next() {
+		var item Log
+		var created string
+		if err := rows.Scan(&item.Sequence, &item.Stream, &item.Message, &created); err != nil {
+			return nil, err
+		}
+		item.CreatedAt, err = time.Parse(time.RFC3339Nano, created)
+		if err != nil {
+			return nil, err
+		}
+		logs = append(logs, item)
+	}
+	return logs, rows.Err()
+}
+
+func parseTime(value sql.NullString) time.Time {
+	if !value.Valid || value.String == "" {
+		return time.Time{}
+	}
+	parsed, _ := time.Parse(time.RFC3339Nano, value.String)
+	return parsed
+}

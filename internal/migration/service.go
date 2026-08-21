@@ -172,6 +172,60 @@ CREATE INDEX IF NOT EXISTS software_task_logs_task_sequence ON software_task_log
 	if err != nil {
 		return err
 	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS system_logs (
+ id TEXT PRIMARY KEY,
+ source TEXT NOT NULL,
+ level TEXT NOT NULL CHECK (level IN ('info','warn','error')),
+ user_id TEXT,
+ host_id TEXT,
+ task_id TEXT,
+ message TEXT NOT NULL,
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS system_logs_created ON system_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS system_logs_host_created ON system_logs(host_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS system_logs_source_created ON system_logs(source, created_at DESC);`)
+	if err != nil {
+		return err
+	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS health_checks (
+ id TEXT PRIMARY KEY,
+ user_id TEXT NOT NULL,
+ host_id TEXT NOT NULL,
+ score INTEGER NOT NULL,
+ status TEXT NOT NULL CHECK (status IN ('normal','warning','critical')),
+ items_json TEXT NOT NULL DEFAULT '[]',
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS health_checks_host_created ON health_checks(host_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS health_checks_user_created ON health_checks(user_id, created_at DESC);`)
+	if err != nil {
+		return err
+	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS backups (
+ id TEXT PRIMARY KEY,
+ kind TEXT NOT NULL CHECK (kind IN ('database','config','agent_config')),
+ name TEXT NOT NULL,
+ path TEXT NOT NULL,
+ sha256 TEXT NOT NULL,
+ size INTEGER NOT NULL,
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS backups_created ON backups(created_at DESC);`)
+	if err != nil {
+		return err
+	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS licenses (
+ id TEXT PRIMARY KEY,
+ version TEXT NOT NULL,
+ expires_at TEXT NOT NULL,
+ max_agents INTEGER NOT NULL,
+ max_users INTEGER NOT NULL,
+ issued_at TEXT NOT NULL
+);`)
+	if err != nil {
+		return err
+	}
 	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS alert_rules (
 	id TEXT PRIMARY KEY,
 	name TEXT NOT NULL,
@@ -276,6 +330,55 @@ CREATE TABLE IF NOT EXISTS ai_usage_records (
 	 created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ai_usage_user_created ON ai_usage_records(user_id, created_at);`)
+	if err != nil {
+		return err
+	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS tasks (
+ id TEXT PRIMARY KEY,
+ user_id TEXT NOT NULL,
+ source TEXT NOT NULL CHECK (source IN ('transfer','software','operations','batch')),
+ source_id TEXT NOT NULL DEFAULT '',
+ host_id TEXT NOT NULL DEFAULT '',
+ name TEXT NOT NULL,
+ status TEXT NOT NULL CHECK (status IN ('queued','running','paused','success','failed','cancelled')),
+ progress INTEGER NOT NULL DEFAULT 0 CHECK (progress >= 0 AND progress <= 100),
+ attempt INTEGER NOT NULL DEFAULT 1,
+ retry_of TEXT NOT NULL DEFAULT '',
+ cancel_requested INTEGER NOT NULL DEFAULT 0,
+ message TEXT NOT NULL DEFAULT '',
+ error_message TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ started_at TEXT,
+ finished_at TEXT,
+ FOREIGN KEY (user_id) REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS tasks_user_updated ON tasks(user_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS tasks_source_updated ON tasks(source, updated_at DESC);
+CREATE INDEX IF NOT EXISTS tasks_host_updated ON tasks(host_id, updated_at DESC);
+CREATE TABLE IF NOT EXISTS task_logs (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ task_id TEXT NOT NULL,
+ sequence INTEGER NOT NULL,
+ stream TEXT NOT NULL,
+ message TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ UNIQUE(task_id, sequence),
+ FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS task_logs_task_sequence ON task_logs(task_id, sequence);`)
+	if err != nil {
+		return err
+	}
+	// Backfill the existing durable feature-specific queues so upgrading to
+	// V4.1 does not make historical work disappear from Task Center.
+	_, err = s.database.ExecContext(ctx, `INSERT OR IGNORE INTO tasks (id,user_id,source,source_id,host_id,name,status,progress,attempt,message,created_at,updated_at)
+SELECT id,user_id,'transfer',id,COALESCE(source_host_id,''),'文件传输 ' || source_path,
+ CASE status WHEN 'pending' THEN 'queued' WHEN 'interrupted' THEN 'failed' ELSE status END,
+ CASE WHEN size > 0 THEN CAST((transferred * 100) / size AS INTEGER) ELSE 0 END,1,'',created_at,updated_at FROM transfer_tasks;
+INSERT OR IGNORE INTO tasks (id,user_id,source,source_id,host_id,name,status,progress,attempt,message,error_message,created_at,updated_at,started_at,finished_at)
+SELECT id,user_id,'software',id,host_id,operation || ' ' || software,
+ CASE status WHEN 'pending' THEN 'queued' ELSE status END,progress,MAX(attempt,1),message,error_message,created_at,created_at,started_at,finished_at FROM software_tasks;`)
 	if err != nil {
 		return err
 	}

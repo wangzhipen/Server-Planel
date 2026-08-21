@@ -1,6 +1,8 @@
 package web
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -63,6 +65,8 @@ func (s *Server) aiAPI(writer http.ResponseWriter, request *http.Request) {
 			return
 		}
 		s.aiSuggest(writer, request, user)
+	case path == "ops-analysis":
+		s.aiOpsAnalysis(writer, request, user)
 	case path == "usage/summary":
 		s.aiUsage(writer, request, user)
 	case path == "conversations":
@@ -175,6 +179,53 @@ func (s *Server) aiSuggest(writer http.ResponseWriter, request *http.Request, us
 		return
 	}
 	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "os": host.OS, "suggestions": aiCommandSuggestions(host.OS, topic)})
+}
+
+// aiOpsAnalysis is deliberately a read-only wrapper around the existing AI
+// stream. The prompt and context contract prohibit command execution; this
+// endpoint only returns an analysis report for an authorized Host.
+func (s *Server) aiOpsAnalysis(writer http.ResponseWriter, request *http.Request, user auth.User) {
+	if request.Method != http.MethodPost {
+		aiMethod(writer)
+		return
+	}
+	var input struct {
+		HostID     string `json:"hostId"`
+		ProviderID string `json:"providerId"`
+		Model      string `json:"model"`
+	}
+	if !decodeAgentRequest(writer, request, &input) {
+		return
+	}
+	if strings.TrimSpace(input.HostID) == "" || s.services.Hosts == nil {
+		writeAPIError(writer, http.StatusBadRequest, "hostId required")
+		return
+	}
+	if _, err := s.services.Hosts.AuthorizeHost(toHostUser(user), input.HostID); err != nil {
+		writeAIError(writer, hosts.ErrDenied)
+		return
+	}
+	prompt := "只读分析当前主机的 Host Context、Monitoring、Logs 和 Alerts。输出健康结论、可能根因、风险等级和建议的验证步骤；禁止执行命令、修改配置或提供自动执行动作。"
+	var output bytes.Buffer
+	err := s.services.AI.Stream(request.Context(), user.ID, ai.ChatRequest{ProviderID: input.ProviderID, Model: input.Model, HostID: input.HostID, ContextType: "ops-analysis", UserID: user.ID, UserRole: user.Role, Messages: []ai.ChatMessage{{Role: "user", Content: prompt}}}, &output)
+	if err != nil {
+		writeAIError(writer, err)
+		return
+	}
+	report := strings.Builder{}
+	scanner := bufio.NewScanner(strings.NewReader(output.String()))
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		var event struct{ Type, Content, Reasoning string }
+		if json.Unmarshal([]byte(strings.TrimSpace(strings.TrimPrefix(line, "data:"))), &event) == nil && event.Type == "delta" {
+			report.WriteString(event.Content)
+		}
+	}
+	s.recordAudit(request.Context(), user, "ai.ops-analysis", input.HostID, "", "success", "read-only AI operations analysis")
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "hostId": input.HostID, "readOnly": true, "report": report.String()})
 }
 
 type commandSuggestion struct {

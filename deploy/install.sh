@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install.sh - first-time installation of Server Panel v4.0.0.
+# install.sh - first-time installation of Server Panel v4.1.
 #
 # Layout created:
 #   /opt/server-panel/current  -> releases/<release>
@@ -14,7 +14,7 @@
 # /etc/server-panel.env which is generated once with safe defaults.
 set -euo pipefail
 
-RELEASE=${RELEASE:-v4.0.0}
+RELEASE=${RELEASE:-v4.1.0}
 BASE=/opt/server-panel
 DATA=/var/lib/server-panel
 LOG=/var/log/server-panel
@@ -22,10 +22,14 @@ ENV_FILE=/etc/server-panel.env
 PANEL_BIN=${PANEL_BIN:-./server-panel-v4}
 AGENT_BIN=${AGENT_BIN:-./server-panel-v4-agent}
 WEB_DIR=${WEB_DIR:-./web}
+HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:3000/health}
+READY_URL=${READY_URL:-http://127.0.0.1:3000/ready}
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
 
 echo "== Server Panel ${RELEASE} install =="
+
+case "$RELEASE" in (*[!A-Za-z0-9._-]*|'') echo "invalid release name" >&2; exit 1;; esac
 
 # --- system users ---------------------------------------------------------
 id -u server-panel      >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin server-panel
@@ -35,11 +39,21 @@ id -u server-panel-v4-agent >/dev/null 2>&1 || useradd --system --no-create-home
 install -d -m 755 "$BASE" "$BASE/releases" "$BASE/backup" "$BASE/config"
 install -d -o server-panel -g server-panel -m 750 "$DATA" "$DATA/data" "$LOG"
 
+# Preserve an existing data file when an installation is being re-run.
+STAMP=$(date +%Y%m%d-%H%M%S)
+INSTALL_BACKUP="$BASE/backup/install-$STAMP"
+install -d -m 750 "$INSTALL_BACKUP"
+if [ -f "$DATA/data/v4-panel.db" ]; then
+  cp -p "$DATA/data/v4-panel.db" "$INSTALL_BACKUP/v4-panel.db"
+fi
+
 REL_DIR="$BASE/releases/$RELEASE"
 install -d -m 755 "$REL_DIR"
 install -m 755 "$PANEL_BIN" "$REL_DIR/server-panel-v4"
 install -m 755 "$AGENT_BIN" "$REL_DIR/server-panel-v4-agent"
 cp -r "$WEB_DIR" "$REL_DIR/web"
+printf '%s\n' "$RELEASE" > "$REL_DIR/VERSION"
+chmod 644 "$REL_DIR/VERSION"
 chown -R server-panel:server-panel "$REL_DIR"
 
 # --- atomic current symlink -------------------------------------------------
@@ -63,6 +77,13 @@ install -m 644 deploy/systemd/server-panel.service /etc/systemd/system/server-pa
 install -m 644 deploy/systemd/linux-agent.service   /etc/systemd/system/linux-agent.service
 systemctl daemon-reload
 systemctl enable --now server-panel.service
+
+ok=""
+for _ in $(seq 1 15); do
+  if curl -fsS "$HEALTH_URL" >/dev/null 2>&1 && curl -fsS "$READY_URL" >/dev/null 2>&1; then ok=1; break; fi
+  sleep 1
+done
+[ -n "$ok" ] || { echo "install health/readiness check failed" >&2; exit 1; }
 
 echo "== install complete =="
 echo "panel:  systemctl status server-panel"

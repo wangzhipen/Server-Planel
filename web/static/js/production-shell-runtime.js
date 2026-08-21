@@ -31,6 +31,9 @@
   if (version) {
     const meta = document.querySelector('meta[name="panel-app-version"]');
     version.textContent = meta?.content || 'V4';
+    fetch('/health', { credentials: 'same-origin' }).then(response => response.ok ? response.json() : null).then(body => {
+      if (body?.version) version.textContent = body.version;
+    }).catch(() => {});
   }
   globalThis.hydrateUiIcons?.(document);
 })();

@@ -18,16 +18,21 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/backup"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
 	"github.com/dapenginfo/server-panel-v4/internal/directfile"
+	"github.com/dapenginfo/server-panel-v4/internal/healthcheck"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/license"
+	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/migration"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
+	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/terminal"
 	"github.com/dapenginfo/server-panel-v4/internal/transfer"
 	"github.com/dapenginfo/server-panel-v4/internal/web"
@@ -65,7 +70,23 @@ func main() {
 		log.Fatalf("configure credential resolver: %v", err)
 	}
 	authService := auth.NewService(auth.NewSQLiteStore(migrations.Database()), 2*time.Hour)
+	taskCenterService := taskcenter.NewService(taskcenter.NewSQLiteStore(migrations.Database()))
+	logCenterService := logcenter.NewService(logcenter.NewSQLiteStore(migrations.Database()))
+	_ = logCenterService.Record(context.Background(), logcenter.Entry{Source: "panel", Level: "info", Message: "panel service initialized"})
+	backupService := backup.NewService(backup.NewSQLiteStore(migrations.Database()), env("PANEL_V4_BACKUP_DIR", filepath.Join("data", "backups")), map[backup.Kind]string{backup.Database: databasePath, backup.Configuration: env("PANEL_V4_CONFIG_PATH", filepath.Join("data", "panel.config")), backup.AgentConfig: env("PANEL_V4_AGENT_CONFIG_PATH", filepath.Join("data", "agent.config"))})
+	licenseService := license.NewService(license.NewSQLiteStore(migrations.Database()))
 	hostResolver := hosts.NewSQLiteAccessResolver(migrations.Database())
+	taskCenterService.AccessibleHostIDs = func(ctx context.Context, userID, role string) ([]string, error) {
+		visible, err := hostResolver.AccessibleHosts(hosts.User{ID: userID, Role: role})
+		if err != nil {
+			return nil, err
+		}
+		ids := make([]string, 0, len(visible))
+		for _, host := range visible {
+			ids = append(ids, host.ID)
+		}
+		return ids, nil
+	}
 	hostManager := hosts.NewSQLiteService(migrations.Database())
 	directResolver := remote.NewDirectResolver(hostResolver, credentialResolver)
 	sshClient := remote.NewSSHClient(remote.SSHClientOptions{})
@@ -93,6 +114,38 @@ func main() {
 		log.Fatalf("recover V4 transfers: %v", err)
 	}
 	auditService := audit.NewService(audit.NewSQLiteStore(migrations.Database()))
+	transferService.OnCreate = func(ctx context.Context, item transfer.Task) {
+		_, _ = taskCenterService.Create(ctx, taskcenter.Task{ID: item.ID, UserID: item.UserID, Source: taskcenter.SourceTransfer, SourceID: item.ID, HostID: item.SourceHostID, Name: "文件传输 " + item.SourcePath})
+		_ = logCenterService.Record(ctx, logcenter.Entry{Source: "task", Level: "info", UserID: item.UserID, HostID: item.SourceHostID, TaskID: item.ID, Message: "transfer task queued"})
+	}
+	transferService.OnUpdate = func(ctx context.Context, item transfer.Task) {
+		progress := 0
+		if item.Size > 0 {
+			progress = int(item.Transferred * 100 / item.Size)
+		}
+		mirrorTaskUpdate(ctx, taskCenterService, item.UserID, item.ID, taskcenter.SourceTransfer, transferTaskStatus(item.Status), progress, "transfer status: "+string(item.Status), "")
+		level := "info"
+		if item.Status == transfer.Failed || item.Status == transfer.Interrupted {
+			level = "error"
+		}
+		_ = logCenterService.Record(ctx, logcenter.Entry{Source: "task", Level: level, UserID: item.UserID, HostID: item.SourceHostID, TaskID: item.ID, Message: "transfer status: " + string(item.Status)})
+	}
+	softwareService.OnCreate = func(ctx context.Context, item software.Task) {
+		_, _ = taskCenterService.Create(ctx, taskcenter.Task{ID: item.ID, UserID: item.UserID, Source: taskcenter.SourceSoftware, SourceID: item.ID, HostID: item.HostID, Name: item.Operation + " " + item.Software})
+		_ = logCenterService.Record(ctx, logcenter.Entry{Source: "task", Level: "info", UserID: item.UserID, HostID: item.HostID, TaskID: item.ID, Message: "software task queued"})
+	}
+	softwareService.OnUpdate = func(ctx context.Context, item software.Task) {
+		mirrorTaskUpdate(ctx, taskCenterService, item.UserID, item.ID, taskcenter.SourceSoftware, softwareTaskStatus(item.Status), item.Progress, item.Message, item.ErrorMessage)
+		level := "info"
+		if item.Status == software.Failed {
+			level = "error"
+		}
+		_ = logCenterService.Record(ctx, logcenter.Entry{Source: "task", Level: level, UserID: item.UserID, HostID: item.HostID, TaskID: item.ID, Message: "software status: " + string(item.Status)})
+	}
+	softwareService.OnLog = func(ctx context.Context, item software.Task, stream, message string) {
+		_ = taskCenterService.AddLog(ctx, item.UserID, "admin", item.ID, stream, message)
+		_ = logCenterService.Record(ctx, logcenter.Entry{Source: "task", Level: "info", UserID: item.UserID, HostID: item.HostID, TaskID: item.ID, Message: message})
+	}
 	transferCoordinator := transfer.NewCoordinator(transferService, agentSessions, agentTunnel)
 	transferCoordinator.OnComplete = func(ctx context.Context, user hosts.User, task transfer.Task) {
 		outcome := "failed"
@@ -105,6 +158,14 @@ func main() {
 	}
 	agentTunnel.SetDisconnectHandler(transferCoordinator.InterruptAgent)
 	monitorService := monitoring.NewService(&monitoring.RoutingCollector{Hosts: hostResolver, Direct: monitorCollector, Agent: &monitoring.AgentCollector{Hosts: hostResolver, Agents: agents}}, monitoring.NewSQLiteHistoryRepository(migrations.Database()))
+	healthCheckService := healthcheck.NewService(hostResolver, monitorService, healthcheck.NewSQLiteStore(migrations.Database()))
+	if scheduledHosts, listErr := hostResolver.AccessibleHosts(hosts.User{ID: "scheduler", Role: "admin"}); listErr == nil {
+		hostIDs := make([]string, 0, len(scheduledHosts))
+		for _, host := range scheduledHosts {
+			hostIDs = append(hostIDs, host.ID)
+		}
+		healthCheckService.StartScheduler(context.Background(), hosts.User{ID: "scheduler", Role: "admin"}, hostIDs, time.Hour)
+	}
 	alertService := alerts.NewService(hostResolver, alerts.NewSQLiteRepository(migrations.Database()))
 	settingsService := settings.NewService(settings.NewSQLiteStore(migrations.Database()))
 	aiService := ai.NewService(migrations.Database(), ai.Config{ProviderID: env("PANEL_AI_PROVIDER_ID", "default"), ProviderName: env("PANEL_AI_PROVIDER_NAME", "AI Provider"), BaseURL: env("PANEL_AI_BASE_URL", ""), Model: env("PANEL_AI_MODEL", ""), APIKey: env("PANEL_AI_API_KEY", ""), Reasoning: env("PANEL_AI_REASONING", "false") == "true", Context: func(ctx context.Context, userID, role, hostID, contextType string) (string, error) {
@@ -129,9 +190,14 @@ func main() {
 		if points, histErr := monitorService.History(ctx, host.ID, "1h"); histErr == nil && len(points) > 0 {
 			var cpuSum, memSum, cpuMax, memMax float64
 			for _, p := range points {
-				cpuSum += p.CPU.Average; memSum += p.Memory.Average
-				if p.CPU.Maximum > cpuMax { cpuMax = p.CPU.Maximum }
-				if p.Memory.Maximum > memMax { memMax = p.Memory.Maximum }
+				cpuSum += p.CPU.Average
+				memSum += p.Memory.Average
+				if p.CPU.Maximum > cpuMax {
+					cpuMax = p.CPU.Maximum
+				}
+				if p.Memory.Maximum > memMax {
+					memMax = p.Memory.Maximum
+				}
 			}
 			n := float64(len(points))
 			fmt.Fprintf(&b, "history(1h): points=%d cpuAvg=%.1f%% cpuMax=%.1f%% memoryAvg=%.1f%% memoryMax=%.1f%%\n", len(points), cpuSum/n, cpuMax, memSum/n, memMax)
@@ -142,6 +208,12 @@ func main() {
 				for _, item := range firing {
 					fmt.Fprintf(&b, "alert: severity=%s metric=%s rule=%s current=%.1f threshold=%.1f\n", item.Severity, item.Metric, item.RuleName, item.CurrentValue, item.Threshold)
 				}
+			}
+		}
+		if entries, _, logErr := logCenterService.List(ctx, logcenter.Filter{HostID: host.ID, Limit: 20}); logErr == nil {
+			fmt.Fprintf(&b, "logs: recent=%d\n", len(entries))
+			for _, entry := range entries {
+				fmt.Fprintf(&b, "log: time=%s source=%s level=%s message=%s\n", entry.CreatedAt.UTC().Format(time.RFC3339), entry.Source, entry.Level, entry.Message)
 			}
 		}
 		if record, agentErr := agents.ByHost(ctx, host.ID); agentErr == nil {
@@ -163,11 +235,63 @@ func main() {
 	dashboardService := &dashboard.Service{Hosts: hostResolver, Agents: agents, Monitor: monitorService, Transfers: transferService, Desktop: remoteDesktop}
 	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter(), Audit: auditService}
 	directFileHandler := &directfile.Handler{Auth: authService, Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Roots: parseDirectFileRoots(os.Getenv("PANEL_V4_DIRECT_ALLOWED_ROOTS")), Audit: auditService}
-	services := web.Services{Database: migrations.Database(), Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, StaticDir: staticDir, LegacyRoot: legacyRoot, ProxyPolicy: proxyPolicy, Monitor: monitorService, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService}
+	services := web.Services{Database: migrations.Database(), Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, TaskCenter: taskCenterService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, StaticDir: staticDir, LegacyRoot: legacyRoot, ProxyPolicy: proxyPolicy, Monitor: monitorService, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	server := &http.Server{Addr: address, Handler: web.NewServer(services), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
 	log.Printf("V4 panel HTTP listening on %s", address)
 	log.Fatal(server.ListenAndServe())
+}
+
+func transferTaskStatus(status transfer.Status) taskcenter.Status {
+	switch status {
+	case transfer.Running:
+		return taskcenter.Running
+	case transfer.Paused:
+		return taskcenter.Paused
+	case transfer.Success:
+		return taskcenter.Success
+	case transfer.Cancelled:
+		return taskcenter.Cancelled
+	case transfer.Failed, transfer.Interrupted:
+		return taskcenter.Failed
+	default:
+		return taskcenter.Queued
+	}
+}
+
+func softwareTaskStatus(status software.Status) taskcenter.Status {
+	switch status {
+	case software.Running:
+		return taskcenter.Running
+	case software.Success:
+		return taskcenter.Success
+	case software.Cancelled:
+		return taskcenter.Cancelled
+	case software.Failed:
+		return taskcenter.Failed
+	default:
+		return taskcenter.Queued
+	}
+}
+
+func mirrorTaskUpdate(ctx context.Context, center *taskcenter.Service, userID, id string, source taskcenter.Source, status taskcenter.Status, progress int, message, errorMessage string) {
+	if center == nil {
+		return
+	}
+	current, err := center.Get(ctx, userID, "admin", id)
+	if err != nil {
+		// A task may have been created before the mirror callback was attached;
+		// create it lazily so recovery remains lossless after upgrades.
+		_, _ = center.Create(ctx, taskcenter.Task{ID: id, UserID: userID, Source: source, SourceID: id, Name: string(source) + " " + id})
+		current, err = center.Get(ctx, userID, "admin", id)
+	}
+	if err != nil {
+		return
+	}
+	if current.Status == taskcenter.Queued && status == taskcenter.Success {
+		_, _ = center.UpdateFields(ctx, userID, "admin", id, taskcenter.Running, progress, "开始执行", "")
+	}
+	_, _ = center.UpdateFields(ctx, userID, "admin", id, status, progress, message, errorMessage)
 }
 
 func parseHostKeyFingerprints(raw string) map[string]string {
