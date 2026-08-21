@@ -213,7 +213,12 @@ func main() {
 		if entries, _, logErr := logCenterService.List(ctx, logcenter.Filter{HostID: host.ID, Limit: 20}); logErr == nil {
 			fmt.Fprintf(&b, "logs: recent=%d\n", len(entries))
 			for _, entry := range entries {
-				fmt.Fprintf(&b, "log: time=%s source=%s level=%s message=%s\n", entry.CreatedAt.UTC().Format(time.RFC3339), entry.Source, entry.Level, entry.Message)
+				// Log messages are intentionally excluded from model context. The log
+				// center rejects common secret markers, but a value can still be
+				// sensitive without containing a marker. Keep the useful structured
+				// metadata while preventing credentials or arbitrary operator input
+				// from crossing the AI provider boundary.
+				b.WriteString(formatAILogEntry(entry))
 			}
 		}
 		if record, agentErr := agents.ByHost(ctx, host.ID); agentErr == nil {
@@ -240,6 +245,10 @@ func main() {
 	server := &http.Server{Addr: address, Handler: web.NewServer(services), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
 	log.Printf("V4 panel HTTP listening on %s", address)
 	log.Fatal(server.ListenAndServe())
+}
+
+func formatAILogEntry(entry logcenter.Entry) string {
+	return fmt.Sprintf("log: time=%s source=%s level=%s hostId=%s taskId=%s\n", entry.CreatedAt.UTC().Format(time.RFC3339), entry.Source, entry.Level, entry.HostID, entry.TaskID)
 }
 
 func transferTaskStatus(status transfer.Status) taskcenter.Status {
