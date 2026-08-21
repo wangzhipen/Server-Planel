@@ -212,7 +212,7 @@ func (s *Service) Logs(ctx context.Context, userID, role, id string, after, limi
 func redact(value string) string {
 	value = strings.ReplaceAll(value, "\r", "")
 	lower := strings.ToLower(value)
-	for _, key := range []string{"password", "token", "credential", "private key", "private_key", "secret", "authorization"} {
+	for _, key := range []string{"password", "token", "credential", "private key", "private_key", "secret", "authorization", "api key", "api_key", "api-key", "apikey"} {
 		if strings.Contains(lower, key) {
 			return "[REDACTED]"
 		}

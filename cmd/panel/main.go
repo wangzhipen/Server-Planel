@@ -207,6 +207,32 @@ func main() {
 				return mirrored, nil
 			}
 			return taskCenterService.Create(ctx, taskcenter.Task{ID: created.ID, UserID: created.UserID, Source: taskcenter.SourceSoftware, SourceID: created.ID, HostID: created.HostID, Name: created.Operation + " " + created.Software, RetryOf: previous.ID, Attempt: previous.Attempt + 1})
+		case taskcenter.SourceOperations:
+			operation, err := taskcenter.DecodeOperationSource(previous.SourceID)
+			if err != nil {
+				return taskcenter.Task{}, err
+			}
+			created, err := taskCenterService.Create(ctx, taskcenter.Task{UserID: previous.UserID, Source: taskcenter.SourceOperations, SourceID: previous.SourceID, HostID: operation.HostID, Name: previous.Name, RetryOf: previous.ID, Attempt: previous.Attempt + 1})
+			if err != nil {
+				return taskcenter.Task{}, err
+			}
+			created, err = taskCenterService.Transition(ctx, previous.UserID, "admin", created.ID, taskcenter.Running, "开始执行")
+			if err != nil {
+				return taskcenter.Task{}, err
+			}
+			_, runErr := operationService.Run(ctx, hosts.User{ID: previous.UserID, Role: "admin"}, operation.HostID, operation.Request)
+			if runErr != nil {
+				failed, transitionErr := taskCenterService.Transition(ctx, previous.UserID, "admin", created.ID, taskcenter.Failed, "主机操作失败")
+				if transitionErr != nil {
+					return taskcenter.Task{}, transitionErr
+				}
+				return failed, nil
+			}
+			success, transitionErr := taskCenterService.Transition(ctx, previous.UserID, "admin", created.ID, taskcenter.Success, "主机操作完成")
+			if transitionErr != nil {
+				return taskcenter.Task{}, transitionErr
+			}
+			return success, nil
 		default:
 			return taskcenter.Task{}, nil
 		}

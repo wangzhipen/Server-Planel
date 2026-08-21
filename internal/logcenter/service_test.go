@@ -40,3 +40,12 @@ func TestRecordRejectsSecretsAndExportsSafeCSV(t *testing.T) {
 		t.Fatalf("unsafe csv: %s", output.String())
 	}
 }
+
+func TestRecordRejectsAPIKeyVariants(t *testing.T) {
+	service := NewService(&memoryStore{})
+	for _, message := range []string{"API_KEY=hidden", "api key: hidden", "api-key=hidden", "apikey=hidden"} {
+		if err := service.Record(context.Background(), Entry{Source: "panel", Level: "info", Message: message}); err != ErrSecret {
+			t.Fatalf("message %q error = %v, want ErrSecret", message, err)
+		}
+	}
+}

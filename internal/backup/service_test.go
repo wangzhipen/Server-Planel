@@ -117,6 +117,44 @@ func TestRestoreRejectsInvalidSQLiteBeforeReplacingCurrentData(t *testing.T) {
 	}
 }
 
+func TestRestoreSQLiteSnapshotUpdatesLiveDatabase(t *testing.T) {
+	root := t.TempDir()
+	databasePath := filepath.Join(root, "panel.db")
+	db, err := sql.Open("sqlite", databasePath+"?_pragma=journal_mode(WAL)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE records (value TEXT); INSERT INTO records(value) VALUES ('current');`); err != nil {
+		t.Fatal(err)
+	}
+	backupPath := filepath.Join(root, "restore.bak")
+	source, err := sql.Open("sqlite", backupPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.Exec(`CREATE TABLE records (value TEXT); INSERT INTO records(value) VALUES ('restored');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := source.Close(); err != nil {
+		t.Fatal(err)
+	}
+	contents, err := os.ReadFile(backupPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &memoryStore{items: map[string]Record{"restore": {ID: "restore", Kind: string(Database), Path: backupPath, SHA256: sha256Hex(contents)}}}
+	service := NewService(store, filepath.Join(root, "backups"), map[Kind]string{Database: databasePath})
+	service.Database = db
+	if _, err := service.Restore(context.Background(), "restore"); err != nil {
+		t.Fatal(err)
+	}
+	var value string
+	if err := db.QueryRow("SELECT value FROM records LIMIT 1").Scan(&value); err != nil || value != "restored" {
+		t.Fatalf("live database value=%q err=%v", value, err)
+	}
+}
+
 func sha256Hex(value []byte) string {
 	sum := sha256.Sum256(value)
 	return fmt.Sprintf("%x", sum[:])

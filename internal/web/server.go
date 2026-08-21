@@ -961,7 +961,7 @@ func (s *Server) operationAPI(writer http.ResponseWriter, request *http.Request)
 	tracked := false
 	if s.services.TaskCenter != nil && s.services.Hosts != nil {
 		if _, hostErr := s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, parts[0]); hostErr == nil {
-			trackedTask, err = s.services.TaskCenter.Create(request.Context(), taskcenter.Task{ID: uuid.NewString(), UserID: user.ID, Source: taskcenter.SourceOperations, SourceID: operation.Name, HostID: parts[0], Name: "主机操作 " + operation.Area + "/" + operation.Action})
+			trackedTask, err = s.services.TaskCenter.Create(request.Context(), taskcenter.Task{ID: uuid.NewString(), UserID: user.ID, Source: taskcenter.SourceOperations, SourceID: taskcenter.EncodeOperationSource(parts[0], operation), HostID: parts[0], Name: "主机操作 " + operation.Area + "/" + operation.Action})
 			if err == nil {
 				tracked = true
 				trackedTask, _ = s.services.TaskCenter.Transition(request.Context(), user.ID, user.Role, trackedTask.ID, taskcenter.Running, "开始执行")

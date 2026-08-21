@@ -2,7 +2,12 @@
 // shared by transfers, software deployments, host operations, and batches.
 package taskcenter
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+)
 
 type Status string
 
@@ -42,6 +47,29 @@ type Task struct {
 	StartedAt       time.Time `json:"startedAt,omitempty"`
 	FinishedAt      time.Time `json:"finishedAt,omitempty"`
 	UpdatedAt       time.Time `json:"updatedAt"`
+}
+
+// OperationSource is the durable, closed request vocabulary used to replay a
+// Host Operations task. It deliberately contains no shell command or secret.
+type OperationSource struct {
+	HostID  string                    `json:"hostId"`
+	Request protocol.OperationRequest `json:"request"`
+}
+
+func EncodeOperationSource(hostID string, request protocol.OperationRequest) string {
+	payload, _ := json.Marshal(OperationSource{HostID: hostID, Request: request})
+	return string(payload)
+}
+
+func DecodeOperationSource(value string) (OperationSource, error) {
+	var payload OperationSource
+	if err := json.Unmarshal([]byte(value), &payload); err != nil {
+		return OperationSource{}, err
+	}
+	if payload.HostID == "" || payload.Request.Area == "" || payload.Request.Action == "" {
+		return OperationSource{}, ErrInvalidTask
+	}
+	return payload, nil
 }
 
 type Log struct {

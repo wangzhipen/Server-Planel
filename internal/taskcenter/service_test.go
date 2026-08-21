@@ -104,6 +104,28 @@ func TestTaskCenterPersistsLifecycleAndRedactsLogs(t *testing.T) {
 	}
 }
 
+func TestTaskCenterRedactsAPIKeyVariants(t *testing.T) {
+	service := NewService(newMemoryStore())
+	task, err := service.Create(context.Background(), Task{UserID: "user-1", Source: SourceOperations, SourceID: "op-api-key", HostID: "host-1", Name: "key safety"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, message := range []string{"API_KEY=hidden", "api key: hidden", "api-key=hidden", "apikey=hidden"} {
+		if err := service.AddLog(context.Background(), "user-1", "member", task.ID, "stdout", message); err != nil {
+			t.Fatal(err)
+		}
+	}
+	logs, err := service.Logs(context.Background(), "user-1", "member", task.ID, 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range logs {
+		if item.Message != "[REDACTED]" {
+			t.Fatalf("API key variant was persisted: %#v", item)
+		}
+	}
+}
+
 func TestTaskCenterRejectsInvalidTransitionsAndFiltersByOwner(t *testing.T) {
 	service := NewService(newMemoryStore())
 	task, err := service.Create(context.Background(), Task{UserID: "admin", Source: SourceTransfer, Name: "传输"})

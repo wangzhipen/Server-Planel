@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	_ "modernc.org/sqlite"
+	sqlite "modernc.org/sqlite"
 )
 
 var (
@@ -139,12 +139,22 @@ func (s *Service) Restore(ctx context.Context, id string) (Record, error) {
 		if err := validateSQLiteSnapshot(temp); err != nil {
 			return Record{}, err
 		}
-		// Checkpoint pending WAL frames before swapping the validated snapshot.
-		// The current file is untouched until checksum and integrity validation
-		// have both succeeded; a failed rename therefore preserves live data.
-		if _, err := s.Database.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+		// Restore through SQLite's online backup API instead of renaming over an
+		// open database file. This keeps existing *sql.DB handles valid on both
+		// POSIX and Windows. A pre-restore snapshot provides rollback protection
+		// if the online copy fails after it has started.
+		rollback := source + ".pre-restore-" + uuid.NewString()
+		if _, err := s.Database.ExecContext(ctx, "VACUUM INTO ?", rollback); err != nil {
 			return Record{}, err
 		}
+		defer os.Remove(rollback)
+		if err := restoreSQLiteDatabase(ctx, s.Database, temp); err != nil {
+			if rollbackErr := restoreSQLiteDatabase(ctx, s.Database, rollback); rollbackErr != nil {
+				return Record{}, fmt.Errorf("sqlite restore failed: %v; rollback failed: %w", err, rollbackErr)
+			}
+			return Record{}, err
+		}
+		return record, nil
 	}
 	if err = os.Rename(temp, source); err != nil {
 		return Record{}, err
@@ -183,6 +193,38 @@ func validateSQLiteSnapshot(path string) error {
 		return fmt.Errorf("sqlite integrity check failed: %s", result)
 	}
 	return nil
+}
+
+type sqliteRestorer interface {
+	NewRestore(string) (*sqlite.Backup, error)
+}
+
+func restoreSQLiteDatabase(ctx context.Context, db *sql.DB, snapshot string) error {
+	connection, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer connection.Close()
+	return connection.Raw(func(driverConn any) error {
+		restorer, ok := driverConn.(sqliteRestorer)
+		if !ok {
+			return errors.New("sqlite online restore is unavailable")
+		}
+		backup, err := restorer.NewRestore(filepath.ToSlash(snapshot))
+		if err != nil {
+			return err
+		}
+		for {
+			more, stepErr := backup.Step(-1)
+			if stepErr != nil {
+				_ = backup.Finish()
+				return stepErr
+			}
+			if !more {
+				return backup.Finish()
+			}
+		}
+	})
 }
 
 func validKind(kind Kind) bool {
