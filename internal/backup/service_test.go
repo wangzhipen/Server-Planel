@@ -2,9 +2,14 @@ package backup
 
 import (
 	"context"
+	"crypto/sha256"
+	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+
+	_ "modernc.org/sqlite"
 )
 
 type memoryStore struct{ items map[string]Record }
@@ -55,4 +60,64 @@ func TestCreateBackupUsesServerOwnedSourceAndChecksum(t *testing.T) {
 	if err != nil || string(contents) != "panel" {
 		t.Fatalf("source changed after checksum failure: %q, %v", contents, err)
 	}
+}
+
+func TestDatabaseBackupUsesConsistentSQLiteSnapshot(t *testing.T) {
+	root := t.TempDir()
+	databasePath := filepath.Join(root, "panel.db")
+	db, err := sql.Open("sqlite", databasePath+"?_pragma=journal_mode(WAL)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE records (id INTEGER PRIMARY KEY, value TEXT); INSERT INTO records(value) VALUES ('committed');`); err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(&memoryStore{}, filepath.Join(root, "backups"), map[Kind]string{Database: databasePath})
+	service.Database = db
+	item, err := service.Create(context.Background(), Database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := sql.Open("sqlite", item.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer snapshot.Close()
+	var value string
+	if err := snapshot.QueryRow("SELECT value FROM records WHERE id=1").Scan(&value); err != nil || value != "committed" {
+		t.Fatalf("snapshot value=%q err=%v", value, err)
+	}
+}
+
+func TestRestoreRejectsInvalidSQLiteBeforeReplacingCurrentData(t *testing.T) {
+	root := t.TempDir()
+	databasePath := filepath.Join(root, "panel.db")
+	db, err := sql.Open("sqlite", databasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE records (value TEXT); INSERT INTO records(value) VALUES ('current');`); err != nil {
+		t.Fatal(err)
+	}
+	backupPath := filepath.Join(root, "invalid.bak")
+	if err := os.WriteFile(backupPath, []byte("not a sqlite database"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	store := &memoryStore{items: map[string]Record{"bad": {ID: "bad", Kind: string(Database), Path: backupPath, SHA256: sha256Hex([]byte("not a sqlite database"))}}}
+	service := NewService(store, filepath.Join(root, "backups"), map[Kind]string{Database: databasePath})
+	service.Database = db
+	if _, err := service.Restore(context.Background(), "bad"); err == nil {
+		t.Fatal("invalid sqlite restore unexpectedly succeeded")
+	}
+	var value string
+	if err := db.QueryRow("SELECT value FROM records LIMIT 1").Scan(&value); err != nil || value != "current" {
+		t.Fatalf("current database changed after failed restore: value=%q err=%v", value, err)
+	}
+}
+
+func sha256Hex(value []byte) string {
+	sum := sha256.Sum256(value)
+	return fmt.Sprintf("%x", sum[:])
 }

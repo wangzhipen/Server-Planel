@@ -28,12 +28,20 @@ type Store interface {
 type fieldUpdater interface {
 	UpdateFields(context.Context, string, Status, int, string, string, time.Time) (Task, error)
 }
+type retryUpdater interface {
+	UpdateRetry(context.Context, string, string, int) (Task, error)
+}
 
 type Service struct {
 	Store             Store
 	Now               func() time.Time
 	AccessibleHostIDs func(context.Context, string, string) ([]string, error)
-	mu                sync.Mutex
+	// Source adapters let the shared lifecycle delegate cancel/retry to the
+	// underlying Transfer or Software executor without importing those
+	// packages. A non-empty returned Task is the mirrored source record.
+	CancelSource func(context.Context, Task) (Task, error)
+	RetrySource  func(context.Context, Task) (Task, error)
+	mu           sync.Mutex
 }
 
 func NewService(store Store) *Service { return &Service{Store: store, Now: time.Now} }
@@ -147,6 +155,17 @@ func (s *Service) UpdateFields(ctx context.Context, userID, role, id string, sta
 }
 
 func (s *Service) Cancel(ctx context.Context, userID, role, id string) (Task, error) {
+	if s != nil && s.CancelSource != nil {
+		current, err := s.Get(ctx, userID, role, id)
+		if err != nil {
+			return Task{}, err
+		}
+		if updated, err := s.CancelSource(ctx, current); err != nil {
+			return Task{}, err
+		} else if updated.ID != "" {
+			return updated, nil
+		}
+	}
 	return s.Transition(ctx, userID, role, id, Cancelled, "任务已取消")
 }
 
@@ -157,6 +176,18 @@ func (s *Service) Retry(ctx context.Context, userID, role, id string) (Task, err
 	}
 	if previous.Status != Failed && previous.Status != Cancelled {
 		return Task{}, ErrInvalidTransition
+	}
+	if s != nil && s.RetrySource != nil {
+		if retried, err := s.RetrySource(ctx, previous); err != nil {
+			return Task{}, err
+		} else if retried.ID != "" {
+			retried.RetryOf = previous.ID
+			retried.Attempt = previous.Attempt + 1
+			if updater, ok := s.Store.(retryUpdater); ok {
+				return updater.UpdateRetry(ctx, retried.ID, retried.RetryOf, retried.Attempt)
+			}
+			return retried, nil
+		}
 	}
 	return s.Create(ctx, Task{UserID: previous.UserID, Source: previous.Source, SourceID: previous.SourceID, HostID: previous.HostID, Name: previous.Name, RetryOf: previous.ID, Attempt: previous.Attempt + 1})
 }

@@ -9,26 +9,31 @@ import (
 )
 
 type Sample struct {
-	Source           string          `json:"source"`
-	ConnectionStatus string          `json:"connectionStatus,omitempty"`
-	CapturedAt       time.Time       `json:"capturedAt"`
-	Hostname         string          `json:"hostname"`
-	OS               string          `json:"os"`
-	OSVersion        string          `json:"osVersion,omitempty"`
-	Kernel           string          `json:"kernel"`
-	Architecture     string          `json:"architecture"`
-	UptimeSeconds    float64         `json:"uptimeSeconds"`
-	BootTime         time.Time       `json:"bootTime,omitempty"`
-	ProcessCount     int             `json:"processCount"`
-	TCPConnections   int             `json:"tcpConnections"`
-	CPU              CPUSample       `json:"cpu"`
-	Memory           MemorySample    `json:"memory"`
-	Swap             SwapSample      `json:"swap"`
-	Load             LoadSample      `json:"load"`
-	Disk             []DiskSample    `json:"disk"`
-	DiskIO           []DiskIOSample  `json:"diskIO"`
-	Network          []NetworkSample `json:"network"`
-	ProcessTop       []ProcessSample `json:"processTop"`
+	Source           string    `json:"source"`
+	ConnectionStatus string    `json:"connectionStatus,omitempty"`
+	CapturedAt       time.Time `json:"capturedAt"`
+	Hostname         string    `json:"hostname"`
+	OS               string    `json:"os"`
+	OSVersion        string    `json:"osVersion,omitempty"`
+	Kernel           string    `json:"kernel"`
+	Architecture     string    `json:"architecture"`
+	UptimeSeconds    float64   `json:"uptimeSeconds"`
+	BootTime         time.Time `json:"bootTime,omitempty"`
+	ProcessCount     int       `json:"processCount"`
+	TCPConnections   int       `json:"tcpConnections"`
+	// ProcessStatus and ServiceStatus are collector-owned health signals. They
+	// are optional for older Agents; collectors derive them from process count
+	// and connection/service state when omitted.
+	ProcessStatus string          `json:"processStatus,omitempty"`
+	ServiceStatus string          `json:"serviceStatus,omitempty"`
+	CPU           CPUSample       `json:"cpu"`
+	Memory        MemorySample    `json:"memory"`
+	Swap          SwapSample      `json:"swap"`
+	Load          LoadSample      `json:"load"`
+	Disk          []DiskSample    `json:"disk"`
+	DiskIO        []DiskIOSample  `json:"diskIO"`
+	Network       []NetworkSample `json:"network"`
+	ProcessTop    []ProcessSample `json:"processTop"`
 }
 
 type CPUSample struct {

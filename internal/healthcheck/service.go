@@ -36,11 +36,12 @@ type scopedStore interface {
 }
 
 type Service struct {
-	Hosts   HostReader
-	Monitor Collector
-	Store   Store
-	Now     func() time.Time
-	mu      sync.Mutex
+	Hosts           HostReader
+	Monitor         Collector
+	Store           Store
+	Now             func() time.Time
+	mu              sync.Mutex
+	schedulerCancel context.CancelFunc
 }
 
 func NewService(hosts HostReader, monitor Collector, store Store) *Service {
@@ -116,27 +117,64 @@ func (s *Service) List(ctx context.Context, user hosts.User, hostID string, limi
 	return s.Store.List(ctx, userID, hostID, limit)
 }
 
-// StartScheduler runs read-only checks for the supplied hosts until ctx is
-// cancelled. Callers choose the interval and host list, making scheduling
-// explicit and easy to disable in constrained environments.
+// StartScheduler runs read-only checks until ctx is cancelled. When hostIDs is
+// empty and the HostReader supports AccessibleHosts, the set is refreshed on
+// every tick so newly-added or revoked Hosts are reflected without restarting
+// the panel. Starting a scheduler replaces the previous one.
 func (s *Service) StartScheduler(ctx context.Context, user hosts.User, hostIDs []string, interval time.Duration) {
+	if s == nil {
+		return
+	}
 	if interval <= 0 {
 		interval = time.Hour
 	}
+	s.StopScheduler()
+	schedulerCtx, cancel := context.WithCancel(ctx)
+	s.mu.Lock()
+	s.schedulerCancel = cancel
+	s.mu.Unlock()
 	go func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
 			select {
-			case <-ctx.Done():
+			case <-schedulerCtx.Done():
 				return
 			case <-ticker.C:
-				for _, hostID := range hostIDs {
-					_, _ = s.Run(ctx, user, hostID)
+				ids := hostIDs
+				if len(ids) == 0 {
+					if lister, ok := s.Hosts.(HostLister); ok {
+						visible, err := lister.AccessibleHosts(user)
+						if err != nil {
+							continue
+						}
+						ids = make([]string, 0, len(visible))
+						for _, host := range visible {
+							ids = append(ids, host.ID)
+						}
+					}
+				}
+				for _, hostID := range ids {
+					_, _ = s.Run(schedulerCtx, user, hostID)
 				}
 			}
 		}
 	}()
+}
+
+// StopScheduler cancels the active scheduled checks. It is safe to call when
+// no scheduler is running and is used during controlled shutdown/reload.
+func (s *Service) StopScheduler() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	cancel := s.schedulerCancel
+	s.schedulerCancel = nil
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 func (s *Service) now() time.Time {
@@ -199,20 +237,58 @@ func evaluate(userID, hostID string, sample monitoring.Sample, now time.Time) Ch
 	}
 	check.Items = append(check.Items, Item{Metric: "network", Value: networkRate, Status: networkStatus, Message: "network throughput and error sample collected"})
 	processValue := float64(sample.ProcessCount)
-	processStatus := Normal
-	if sample.ProcessCount <= 0 {
-		processStatus, check.Status, check.Score = Critical, Critical, check.Score-25
+	processStatus := strings.ToLower(strings.TrimSpace(sample.ProcessStatus))
+	if processStatus == "" {
+		if sample.ProcessCount <= 0 {
+			processStatus = string(Critical)
+		} else {
+			processStatus = string(Normal)
+		}
 	}
-	check.Items = append(check.Items, Item{Metric: "process", Value: processValue, Status: processStatus, Message: "running process count"})
-	serviceStatus := Normal
-	if strings.EqualFold(sample.ConnectionStatus, "offline") || strings.EqualFold(sample.ConnectionStatus, "unavailable") {
-		serviceStatus = Critical
+	processItemStatus := healthStatus(processStatus)
+	if processItemStatus == Critical {
 		check.Status = Critical
 		check.Score -= 25
+	} else if processItemStatus == Warning && check.Status == Normal {
+		check.Status = Warning
+		check.Score -= 10
 	}
-	check.Items = append(check.Items, Item{Metric: "service", Value: 1, Status: serviceStatus, Message: "monitoring connection status"})
+	check.Items = append(check.Items, Item{Metric: "process", Value: processValue, Status: processItemStatus, Message: "collector process check"})
+	serviceSignal := strings.ToLower(strings.TrimSpace(sample.ServiceStatus))
+	if serviceSignal == "" {
+		serviceSignal = strings.ToLower(strings.TrimSpace(sample.ConnectionStatus))
+	}
+	serviceItemStatus := healthStatus(serviceSignal)
+	if serviceSignal == "" {
+		// Older direct collectors do not expose a service signal. Their
+		// connection succeeded, so retain a normal compatibility result.
+		serviceItemStatus = Normal
+	}
+	if serviceItemStatus == Critical {
+		check.Status = Critical
+		check.Score -= 25
+	} else if serviceItemStatus == Warning && check.Status == Normal {
+		check.Status = Warning
+		check.Score -= 10
+	}
+	serviceValue := 1.0
+	if serviceItemStatus == Critical {
+		serviceValue = 0
+	}
+	check.Items = append(check.Items, Item{Metric: "service", Value: serviceValue, Status: serviceItemStatus, Message: "collector service/connection check"})
 	if check.Score < 0 {
 		check.Score = 0
 	}
 	return check
+}
+
+func healthStatus(value string) Status {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "critical", "offline", "unavailable", "stopped", "failed", "down":
+		return Critical
+	case "warning", "degraded", "unknown", "pending":
+		return Warning
+	default:
+		return Normal
+	}
 }

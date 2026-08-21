@@ -37,6 +37,10 @@ func TestSQLiteStorePersistsTaskAndLogs(t *testing.T) {
 	if err != nil || len(logs) != 1 || logs[0].Message != "ok" {
 		t.Fatalf("logs=%+v err=%v", logs, err)
 	}
+	updated, err := NewSQLiteStore(database.Database()).UpdateRetry(context.Background(), item.ID, "previous-task", 2)
+	if err != nil || updated.RetryOf != "previous-task" || updated.Attempt != 2 {
+		t.Fatalf("retry metadata=%+v err=%v", updated, err)
+	}
 	if _, err := service.Create(context.Background(), Task{UserID: "u1", Source: SourceBatch, HostID: "h2", Name: "unauthorized"}); err != nil {
 		t.Fatal(err)
 	}

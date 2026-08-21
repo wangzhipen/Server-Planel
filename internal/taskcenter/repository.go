@@ -167,6 +167,16 @@ func (s *SQLiteStore) UpdateFields(ctx context.Context, id string, status Status
 	return s.Get(ctx, id)
 }
 
+func (s *SQLiteStore) UpdateRetry(ctx context.Context, id, retryOf string, attempt int) (Task, error) {
+	if attempt < 1 {
+		attempt = 1
+	}
+	if _, err := s.DB.ExecContext(ctx, "UPDATE tasks SET retry_of=?,attempt=? WHERE id=?", retryOf, attempt, id); err != nil {
+		return Task{}, err
+	}
+	return s.Get(ctx, id)
+}
+
 func (s *SQLiteStore) AddLog(ctx context.Context, id, stream, message string, now time.Time) error {
 	var exists int
 	if err := s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE id=?", id).Scan(&exists); err != nil || exists == 0 {

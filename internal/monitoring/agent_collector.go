@@ -37,6 +37,14 @@ func (c *AgentCollector) Collect(ctx context.Context, user hosts.User, hostID st
 	}
 	sample.Source = "agent"
 	sample.ConnectionStatus = record.Status
+	sample.ServiceStatus = record.Status
+	if sample.ProcessStatus == "" {
+		if sample.ProcessCount > 0 {
+			sample.ProcessStatus = "healthy"
+		} else {
+			sample.ProcessStatus = "critical"
+		}
+	}
 	return sample, nil
 }
 
@@ -66,6 +74,16 @@ func (c *RoutingCollector) Collect(ctx context.Context, user hosts.User, hostID 
 	sample, err := c.Direct.Collect(ctx, user, hostID)
 	if err == nil {
 		sample.Source = "direct_ssh"
+		if sample.ServiceStatus == "" {
+			sample.ServiceStatus = "connected"
+		}
+		if sample.ProcessStatus == "" {
+			if sample.ProcessCount > 0 {
+				sample.ProcessStatus = "healthy"
+			} else {
+				sample.ProcessStatus = "critical"
+			}
+		}
 	}
 	return sample, err
 }

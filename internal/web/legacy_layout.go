@@ -6,6 +6,8 @@ import (
 	"html/template"
 	"net/http"
 	"strings"
+
+	"github.com/dapenginfo/server-panel-v4/internal/auth"
 )
 
 func legacyParts(raw string) (template.HTML, template.HTML, template.HTML, error) {
@@ -63,7 +65,10 @@ func (s *Server) renderUnifiedPage(writer http.ResponseWriter, page string, data
 	}
 	raw := rendered.String()
 	if page == "/audit" {
-		raw = strings.Replace(raw, `<div class="inline-actions">`, `<div class="inline-actions"><a class="btn btn-secondary btn-sm" href="/tasks#/tasks">任务中心</a><a class="btn btn-secondary btn-sm" href="/system-logs#/system-logs">系统日志</a>`, 1)
+		raw = strings.Replace(raw, `<div class="inline-actions">`, `<div class="inline-actions"><a class="btn btn-secondary btn-sm" href="/tasks#/tasks">任务中心</a><a class="btn btn-secondary btn-sm" href="/system-logs#/system-logs">系统日志</a><a class="btn btn-secondary btn-sm" href="/health-checks#/health-checks">健康巡检</a>`, 1)
+		if user, ok := data["User"].(auth.User); ok && user.Role == "admin" {
+			raw = strings.Replace(raw, `</div></div><form class="log-filters"`, `<a class="btn btn-secondary btn-sm" href="/backups#/backups">备份中心</a><a class="btn btn-secondary btn-sm" href="/license#/license">License</a></div></div><form class="log-filters"`, 1)
+		}
 	}
 	content, head, scripts, err := legacyParts(raw)
 	if err != nil {

@@ -121,3 +121,37 @@ func TestTaskCenterRejectsInvalidTransitionsAndFiltersByOwner(t *testing.T) {
 		t.Fatalf("member list = %#v, %d, %v", items, total, err)
 	}
 }
+
+func TestSourceAdaptersDriveCancelAndRetry(t *testing.T) {
+	store := newMemoryStore()
+	service := NewService(store)
+	task, err := service.Create(context.Background(), Task{UserID: "member", Source: SourceTransfer, SourceID: "transfer-1", HostID: "host-1", Name: "transfer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Transition(context.Background(), "member", "member", task.ID, Failed, "source failed"); err != nil {
+		t.Fatal(err)
+	}
+	cancelCalled, retryCalled := false, false
+	service.CancelSource = func(_ context.Context, item Task) (Task, error) {
+		cancelCalled = true
+		return Task{ID: item.ID, UserID: item.UserID, Source: item.Source, SourceID: item.SourceID, HostID: item.HostID, Name: item.Name, Status: Cancelled}, nil
+	}
+	service.RetrySource = func(_ context.Context, item Task) (Task, error) {
+		retryCalled = true
+		return Task{ID: "transfer-2", UserID: item.UserID, Source: item.Source, SourceID: "transfer-2", HostID: item.HostID, Name: item.Name, RetryOf: item.ID, Attempt: item.Attempt + 1, Status: Queued}, nil
+	}
+	if _, err := service.Cancel(context.Background(), "member", "member", task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !cancelCalled {
+		t.Fatal("cancel adapter was not called")
+	}
+	retry, err := service.Retry(context.Background(), "member", "member", task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !retryCalled || retry.ID != "transfer-2" || retry.RetryOf != task.ID {
+		t.Fatalf("retry adapter result = %#v called=%v", retry, retryCalled)
+	}
+}

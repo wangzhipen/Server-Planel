@@ -74,6 +74,7 @@ func main() {
 	logCenterService := logcenter.NewService(logcenter.NewSQLiteStore(migrations.Database()))
 	_ = logCenterService.Record(context.Background(), logcenter.Entry{Source: "panel", Level: "info", Message: "panel service initialized"})
 	backupService := backup.NewService(backup.NewSQLiteStore(migrations.Database()), env("PANEL_V4_BACKUP_DIR", filepath.Join("data", "backups")), map[backup.Kind]string{backup.Database: databasePath, backup.Configuration: env("PANEL_V4_CONFIG_PATH", filepath.Join("data", "panel.config")), backup.AgentConfig: env("PANEL_V4_AGENT_CONFIG_PATH", filepath.Join("data", "agent.config"))})
+	backupService.Database = migrations.Database()
 	licenseService := license.NewService(license.NewSQLiteStore(migrations.Database()))
 	hostResolver := hosts.NewSQLiteAccessResolver(migrations.Database())
 	taskCenterService.AccessibleHostIDs = func(ctx context.Context, userID, role string) ([]string, error) {
@@ -147,6 +148,69 @@ func main() {
 		_ = logCenterService.Record(ctx, logcenter.Entry{Source: "task", Level: "info", UserID: item.UserID, HostID: item.HostID, TaskID: item.ID, Message: message})
 	}
 	transferCoordinator := transfer.NewCoordinator(transferService, agentSessions, agentTunnel)
+	// Task Center actions delegate to the source executor and return the
+	// mirrored record produced by the existing lifecycle callbacks. This keeps
+	// cancel/retry from becoming a metadata-only operation.
+	taskCenterService.CancelSource = func(ctx context.Context, item taskcenter.Task) (taskcenter.Task, error) {
+		switch item.Source {
+		case taskcenter.SourceTransfer:
+			if _, err := transferService.Get(ctx, item.SourceID); err != nil {
+				return taskcenter.Task{}, err
+			}
+			transferCoordinator.Cancel(item.SourceID)
+			if _, err := transferService.Cancel(item.SourceID); err != nil {
+				return taskcenter.Task{}, err
+			}
+		case taskcenter.SourceSoftware:
+			if _, _, err := softwareService.Cancel(ctx, hosts.User{ID: item.UserID, Role: "admin"}, item.SourceID); err != nil {
+				return taskcenter.Task{}, err
+			}
+		default:
+			return taskcenter.Task{}, nil
+		}
+		updated, err := taskCenterService.Get(ctx, item.UserID, "admin", item.ID)
+		if err == nil && updated.Status == taskcenter.Cancelled {
+			return updated, nil
+		}
+		return taskcenter.Task{}, nil
+	}
+	taskCenterService.RetrySource = func(ctx context.Context, previous taskcenter.Task) (taskcenter.Task, error) {
+		switch previous.Source {
+		case taskcenter.SourceTransfer:
+			original, err := transferService.Get(ctx, previous.SourceID)
+			if err != nil {
+				return taskcenter.Task{}, err
+			}
+			original.ID, original.Status, original.Transferred, original.Checksum = "", transfer.Queued, 0, ""
+			created, err := transferService.Create(ctx, original)
+			if err != nil {
+				return taskcenter.Task{}, err
+			}
+			go transferCoordinator.Run(context.Background(), hosts.User{ID: created.UserID, Role: "admin"}, created.ID)
+			if mirrored, getErr := taskCenterService.Get(ctx, created.UserID, "admin", created.ID); getErr == nil {
+				return mirrored, nil
+			}
+			return taskCenterService.Create(ctx, taskcenter.Task{ID: created.ID, UserID: created.UserID, Source: taskcenter.SourceTransfer, SourceID: created.ID, HostID: created.SourceHostID, Name: "文件传输 " + created.SourcePath, RetryOf: previous.ID, Attempt: previous.Attempt + 1})
+		case taskcenter.SourceSoftware:
+			original, err := softwareService.Get(ctx, hosts.User{ID: previous.UserID, Role: "admin"}, previous.SourceID)
+			if err != nil {
+				return taskcenter.Task{}, err
+			}
+			created, err := softwareService.Create(ctx, hosts.User{ID: previous.UserID, Role: "admin"}, original.HostID, original.Operation, original.Software, original.Version, original.TargetDir)
+			if err != nil {
+				return taskcenter.Task{}, err
+			}
+			if err := softwareService.Start(ctx, hosts.User{ID: previous.UserID, Role: "admin"}, created.ID); err != nil {
+				return taskcenter.Task{}, err
+			}
+			if mirrored, getErr := taskCenterService.Get(ctx, created.UserID, "admin", created.ID); getErr == nil {
+				return mirrored, nil
+			}
+			return taskCenterService.Create(ctx, taskcenter.Task{ID: created.ID, UserID: created.UserID, Source: taskcenter.SourceSoftware, SourceID: created.ID, HostID: created.HostID, Name: created.Operation + " " + created.Software, RetryOf: previous.ID, Attempt: previous.Attempt + 1})
+		default:
+			return taskcenter.Task{}, nil
+		}
+	}
 	transferCoordinator.OnComplete = func(ctx context.Context, user hosts.User, task transfer.Task) {
 		outcome := "failed"
 		message := "transfer relay " + string(task.Status)
@@ -159,13 +223,9 @@ func main() {
 	agentTunnel.SetDisconnectHandler(transferCoordinator.InterruptAgent)
 	monitorService := monitoring.NewService(&monitoring.RoutingCollector{Hosts: hostResolver, Direct: monitorCollector, Agent: &monitoring.AgentCollector{Hosts: hostResolver, Agents: agents}}, monitoring.NewSQLiteHistoryRepository(migrations.Database()))
 	healthCheckService := healthcheck.NewService(hostResolver, monitorService, healthcheck.NewSQLiteStore(migrations.Database()))
-	if scheduledHosts, listErr := hostResolver.AccessibleHosts(hosts.User{ID: "scheduler", Role: "admin"}); listErr == nil {
-		hostIDs := make([]string, 0, len(scheduledHosts))
-		for _, host := range scheduledHosts {
-			hostIDs = append(hostIDs, host.ID)
-		}
-		healthCheckService.StartScheduler(context.Background(), hosts.User{ID: "scheduler", Role: "admin"}, hostIDs, time.Hour)
-	}
+	// Pass an empty Host set so the scheduler refreshes authorized Hosts on
+	// every run; adding or revoking a Host no longer requires a panel restart.
+	healthCheckService.StartScheduler(context.Background(), hosts.User{ID: "scheduler", Role: "admin"}, nil, time.Hour)
 	alertService := alerts.NewService(hostResolver, alerts.NewSQLiteRepository(migrations.Database()))
 	settingsService := settings.NewService(settings.NewSQLiteStore(migrations.Database()))
 	aiService := ai.NewService(migrations.Database(), ai.Config{ProviderID: env("PANEL_AI_PROVIDER_ID", "default"), ProviderName: env("PANEL_AI_PROVIDER_NAME", "AI Provider"), BaseURL: env("PANEL_AI_BASE_URL", ""), Model: env("PANEL_AI_MODEL", ""), APIKey: env("PANEL_AI_API_KEY", ""), Reasoning: env("PANEL_AI_REASONING", "false") == "true", Context: func(ctx context.Context, userID, role, hostID, contextType string) (string, error) {
