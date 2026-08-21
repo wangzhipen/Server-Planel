@@ -5,8 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -170,5 +170,56 @@ func TestAISuggestRequiresAuthAndReturnsRiskLevels(t *testing.T) {
 	server.ServeHTTP(response, request)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"risk"`) || !strings.Contains(response.Body.String(), `"command"`) {
 		t.Fatalf("suggest=%d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestAIOpsAnalysisReportsMissingProvider(t *testing.T) {
+	users := auth.NewMemoryStore()
+	users.AddUser(auth.User{ID: "member", Username: "member", Role: "member", Password: "pw", Enabled: true})
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "ai-ops-empty.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	authService := auth.NewService(users, time.Hour)
+	service := ai.NewService(migrations.Database(), ai.Config{})
+	server := NewServer(Services{Auth: authService, Hosts: hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "h1", OS: "linux", Enabled: true}), map[string][]string{"member": {"h1"}}), AI: service, StaticDir: filepath.Join("web", "static")})
+	session, _, _ := authService.Login(context.Background(), "member", "pw")
+	request := httptest.NewRequest(http.MethodPost, "/api/v4/ai/ops-analysis", strings.NewReader(`{"hostId":"h1"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "provider") {
+		t.Fatalf("missing provider response=%d body=%s", response.Code, response.Body.String())
+	}
+}
+
+func TestAIOpsAnalysisSendsReadOnlyStructuredContext(t *testing.T) {
+	users := auth.NewMemoryStore()
+	users.AddUser(auth.User{ID: "member", Username: "member", Role: "member", Password: "pw", Enabled: true})
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "ai-ops-context.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	var body string
+	provider := ai.NewService(migrations.Database(), ai.Config{ProviderID: "test", ProviderName: "Test", BaseURL: "https://127.0.0.1", Model: "test-model", APIKey: "server-secret", AllowPrivate: true, Context: func(context.Context, string, string, string, string) (string, error) {
+		return "logs: recent=1 source=agent level=info\nread-only", nil
+	}, HTTPClient: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		content, _ := io.ReadAll(request.Body)
+		body = string(content)
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader("data: " + `{"choices":[{"delta":{"content":"ok"}}]}` + "\n\ndata: [DONE]\n\n")), Request: request}, nil
+	})}})
+	authService := auth.NewService(users, time.Hour)
+	server := NewServer(Services{Auth: authService, Hosts: hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "h1", OS: "linux", Enabled: true}), map[string][]string{"member": {"h1"}}), AI: provider, StaticDir: filepath.Join("web", "static")})
+	session, _, _ := authService.Login(context.Background(), "member", "pw")
+	request := httptest.NewRequest(http.MethodPost, "/api/v4/ai/ops-analysis", strings.NewReader(`{"hostId":"h1","providerId":"test"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(body, "logs: recent=1") || strings.Contains(body, "password=") {
+		t.Fatalf("ops context response=%d body=%s providerBody=%s", response.Code, response.Body.String(), body)
 	}
 }

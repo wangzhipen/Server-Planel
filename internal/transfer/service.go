@@ -29,6 +29,10 @@ type Service struct {
 	now   func() time.Time
 	auth  Authorizer
 	store Store
+	// OnCreate and OnUpdate mirror durable transfer lifecycle events into the
+	// unified Task Center without changing the transfer API contract.
+	OnCreate func(context.Context, Task)
+	OnUpdate func(context.Context, Task)
 }
 
 func New(auth Authorizer) *Service {
@@ -46,11 +50,18 @@ func (s *Service) Create(ctx context.Context, t Task) (Task, error) {
 	t.CreatedAt = s.now().UTC()
 	t.UpdatedAt = t.CreatedAt
 	if s.store != nil {
-		return s.store.Create(ctx, t)
+		created, err := s.store.Create(ctx, t)
+		if err == nil && s.OnCreate != nil {
+			s.OnCreate(ctx, created)
+		}
+		return created, err
 	}
 	s.mu.Lock()
 	s.tasks[t.ID] = t
 	s.mu.Unlock()
+	if s.OnCreate != nil {
+		s.OnCreate(ctx, t)
+	}
 	return t, nil
 }
 func (s *Service) Get(ctx context.Context, id string) (Task, error) {
@@ -136,6 +147,9 @@ func (s *Service) Update(id string, n Status, bytes int64, checksum string) (Tas
 		}
 	} else {
 		s.tasks[id] = t
+	}
+	if s.OnUpdate != nil {
+		s.OnUpdate(context.Background(), t)
 	}
 	return t, nil
 }

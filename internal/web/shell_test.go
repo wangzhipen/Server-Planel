@@ -63,7 +63,7 @@ func TestLoginSetsStrictHttpOnlySessionCookie(t *testing.T) {
 func TestHealthIsUnauthenticatedAndIdentifiesV4(t *testing.T) {
 	response := httptest.NewRecorder()
 	NewServer(NewTestServices()).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/health", nil))
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"version":"v4.0.1"`) {
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"version":"v4.1.0"`) {
 		t.Fatalf("health response = %d %s", response.Code, response.Body.String())
 	}
 }

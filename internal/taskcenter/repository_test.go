@@ -1,0 +1,51 @@
+package taskcenter
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+
+	"github.com/dapenginfo/server-panel-v4/internal/migration"
+)
+
+func TestSQLiteStorePersistsTaskAndLogs(t *testing.T) {
+	database, err := migration.Open(filepath.Join(t.TempDir(), "panel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if _, err := database.Database().Exec(`INSERT INTO users (id,username,role,password_salt,password_hash,enabled,created_at,updated_at) VALUES ('u1','u1','member','salt','hash',1,'2026-01-01','2026-01-01')`); err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(NewSQLiteStore(database.Database()))
+	service.AccessibleHostIDs = func(context.Context, string, string) ([]string, error) { return []string{"h1"}, nil }
+	item, err := service.Create(context.Background(), Task{UserID: "u1", Source: SourceBatch, HostID: "h1", Name: "health sweep"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Transition(context.Background(), "u1", "member", item.ID, Running, "started"); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.AddLog(context.Background(), "u1", "member", item.ID, "stdout", "ok"); err != nil {
+		t.Fatal(err)
+	}
+	read, err := service.Get(context.Background(), "u1", "member", item.ID)
+	if err != nil || read.Status != Running {
+		t.Fatalf("read=%+v err=%v", read, err)
+	}
+	logs, err := service.Logs(context.Background(), "u1", "member", item.ID, 0, 10)
+	if err != nil || len(logs) != 1 || logs[0].Message != "ok" {
+		t.Fatalf("logs=%+v err=%v", logs, err)
+	}
+	updated, err := NewSQLiteStore(database.Database()).UpdateRetry(context.Background(), item.ID, "previous-task", 2)
+	if err != nil || updated.RetryOf != "previous-task" || updated.Attempt != 2 {
+		t.Fatalf("retry metadata=%+v err=%v", updated, err)
+	}
+	if _, err := service.Create(context.Background(), Task{UserID: "u1", Source: SourceBatch, HostID: "h2", Name: "unauthorized"}); err != nil {
+		t.Fatal(err)
+	}
+	visible, total, err := service.List(context.Background(), "u1", "member", Filter{})
+	if err != nil || total != 1 || len(visible) != 1 || visible[0].HostID != "h1" {
+		t.Fatalf("authorized task filter visible=%+v total=%d err=%v", visible, total, err)
+	}
+}

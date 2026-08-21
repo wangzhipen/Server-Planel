@@ -89,6 +89,20 @@ func TestSchemaIncludesSecretFreeAuditEvents(t *testing.T) {
 	}
 }
 
+func TestSchemaIncludesV41ProductizationStores(t *testing.T) {
+	service, err := Open(filepath.Join(t.TempDir(), "v4-panel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	for _, name := range []string{"tasks", "task_logs", "system_logs", "health_checks", "backups", "licenses"} {
+		var table string
+		if err := service.Database().QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&table); err != nil || table != name {
+			t.Fatalf("V4.1 table %q missing: %v", name, err)
+		}
+	}
+}
+
 func TestOpenConfiguresConcurrentSQLiteAccessAndBusyTimeout(t *testing.T) {
 	service, err := Open(filepath.Join(t.TempDir(), "v4-panel.db"))
 	if err != nil {

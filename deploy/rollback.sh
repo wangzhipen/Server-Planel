@@ -5,6 +5,8 @@ set -euo pipefail
 BASE=/opt/server-panel
 DATA=/var/lib/server-panel
 BACKUP_ROOT="$BASE/backup"
+HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:3000/health}
+READY_URL=${READY_URL:-http://127.0.0.1:3000/ready}
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
 
@@ -27,4 +29,12 @@ if [ "${RESTORE_DB:-0}" = "1" ] && [ -f "$BACKUP_DIR/v4-panel.db" ]; then
 fi
 
 systemctl start server-panel.service
-echo "== rollback complete =="
+for _ in $(seq 1 15); do
+  if curl -fsS "$HEALTH_URL" >/dev/null 2>&1 && curl -fsS "$READY_URL" >/dev/null 2>&1; then
+    echo "health check passed"
+    exit 0
+  fi
+  sleep 1
+done
+echo "rollback health check failed" >&2
+exit 1

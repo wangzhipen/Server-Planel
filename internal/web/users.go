@@ -120,6 +120,19 @@ func (s *Server) createUser(writer http.ResponseWriter, request *http.Request, a
 	if !decodeAgentRequest(writer, request, &input) {
 		return
 	}
+	users, listErr := s.services.Auth.ListUsers(request.Context())
+	if listErr != nil {
+		writeUserError(writer, listErr)
+		return
+	}
+	agents := 0
+	if s.services.Database != nil {
+		_ = s.services.Database.QueryRowContext(request.Context(), "SELECT COUNT(*) FROM agents").Scan(&agents)
+	}
+	if err := s.validateLicenseCapacity(request.Context(), agents, len(users)+1); err != nil {
+		writeAPIError(writer, http.StatusForbidden, "license user limit exceeded")
+		return
+	}
 	item, err := s.services.Auth.CreateUser(request.Context(), input.Username, input.Password, input.Role)
 	if err != nil {
 		writeUserError(writer, err)

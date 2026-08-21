@@ -291,14 +291,26 @@
     append('system', state2.contextEnabled ? '已启用主机上下文。' : '已关闭主机上下文（AI 不再读取主机信息）。');
   });
 
-  // Fault-analysis entry points on monitoring/alerts/terminal pages.
+  const runOpsAnalysis = async (topic) => {
+    const host = hostId();
+    if (!host) { append('system', '请先在顶栏选择服务器。'); return; }
+    const provider = selectedProvider();
+    const prompt = `只读分析当前主机的${topic}，给出证据、可能根因、风险等级和安全验证步骤。`;
+    append('user', prompt);
+    try {
+      const body = await request('/api/v4/ai/ops-analysis', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ hostId: host, providerId: provider?.id || '', model: provider?.model || '' }) });
+      append('assistant', body.report || '未生成分析报告。');
+    } catch (error) { append('error', error.message); }
+  };
+
+  // Fault-analysis entry points on monitoring/alerts/terminal pages use the
+  // read-only Ops Analysis endpoint so the browser exercises the same API
+  // contract as the productized AI workflow.
   document.querySelectorAll('[data-ai-analyze]').forEach((button) => button.addEventListener('click', async () => {
     root.classList.add('open');
     const topic = button.dataset.aiAnalyze || 'cpu';
     const labels = { cpu: 'CPU 异常', disk: '磁盘异常', service: '服务异常', network: '网络异常' };
-    if (input) input.value = `请分析当前主机的${labels[topic] || topic}，给出原因分析、排查步骤和建议操作。`;
-    await load();
-    sendMessage();
+    await runOpsAnalysis(labels[topic] || topic);
   }));
 
   load();

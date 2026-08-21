@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -30,6 +31,9 @@ func TestProductionFunctional(t *testing.T) {
 		"/transfers?host=host-1":      `文件传输`,
 		"/remote-desktop?host=host-1": `data-v4-desktop`,
 		"/settings?host=host-1":       `data-v4-settings`,
+		"/health-checks?host=host-1":  `data-v4-health-checks`,
+		"/backups?host=host-1":        `data-v4-backups`,
+		"/license?host=host-1":        `data-v4-license`,
 	}
 	for path, marker := range pages {
 		request := httptest.NewRequest(http.MethodGet, path, nil)
@@ -47,12 +51,22 @@ func TestProductionFunctional(t *testing.T) {
 		"/static/js/terminal-runtime-clean.js",
 		"/static/js/monitor-runtime.js",
 		"/static/js/desktop-runtime.js",
+		"/static/js/healthcheck-runtime.js",
+		"/static/js/backup-runtime.js",
+		"/static/js/license-runtime.js",
 	} {
 		response := httptest.NewRecorder()
 		server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, asset, nil))
 		if response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "no-cache" {
 			t.Fatalf("%s status=%d cache=%q", asset, response.Code, response.Header().Get("Cache-Control"))
 		}
+	}
+	logsRuntime, err := os.ReadFile(filepath.Join("..", "..", "web", "static", "js", "system-logs-runtime.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(logsRuntime), "data-system-log-next") || !strings.Contains(string(logsRuntime), "offset") {
+		t.Fatal("system log runtime must expose server-backed pagination")
 	}
 }
 
@@ -87,6 +101,28 @@ func TestAgentPermission(t *testing.T) {
 	denied := authenticatedRequest(server, member.Token, http.MethodGet, "/api/v4/hosts/host-b")
 	if denied.Code != http.StatusForbidden {
 		t.Fatalf("unassigned member host status=%d want 403", denied.Code)
+	}
+}
+
+func TestProductCenterAdminPagesStayRestricted(t *testing.T) {
+	store := auth.NewMemoryStore()
+	store.AddUser(auth.User{ID: "admin-center", Username: "admin-center", Role: "admin", Password: "admin-password", Enabled: true})
+	store.AddUser(auth.User{ID: "member-center", Username: "member-center", Role: "member", Password: "member-password", Enabled: true})
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "center-host", Name: "Center host", Enabled: true})
+	services := Services{Auth: auth.NewService(store, time.Hour), Hosts: hosts.NewAccessResolver(repository, map[string][]string{"member-center": {"center-host"}}), StaticDir: filepath.Join("web", "static")}
+	member, _, err := services.Auth.Login(context.Background(), "member-center", "member-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(services)
+	for _, path := range []string{"/backups", "/license"} {
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		request.AddCookie(&http.Cookie{Name: sessionCookie, Value: member.Token})
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, request)
+		if response.Code != http.StatusForbidden {
+			t.Fatalf("member page %s status=%d body=%s", path, response.Code, response.Body.String())
+		}
 	}
 }
 

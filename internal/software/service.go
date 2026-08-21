@@ -43,6 +43,10 @@ type Service struct {
 
 	mu      sync.Mutex
 	running map[string]context.CancelFunc
+	// OnCreate and OnUpdate mirror software lifecycle events into Task Center.
+	OnCreate func(context.Context, Task)
+	OnUpdate func(context.Context, Task)
+	OnLog    func(context.Context, Task, string, string)
 }
 
 // Preflight is the server-owned availability check shown before a deployment
@@ -152,7 +156,11 @@ func (s *Service) Create(ctx context.Context, user hosts.User, hostID, operation
 	if err != nil {
 		return Task{}, err
 	}
-	return s.Store.Create(ctx, task)
+	created, err := s.Store.Create(ctx, task)
+	if err == nil && s.OnCreate != nil {
+		s.OnCreate(ctx, created)
+	}
+	return created, err
 }
 
 func (s *Service) newTask(user hosts.User, hostID, operation, softwareID, version, targetDir string) (Task, error) {
@@ -231,6 +239,11 @@ func (s *Service) DeployBundle(ctx context.Context, user hosts.User, hostID, bun
 	created, createErr := batch.CreateBatch(ctx, prepared)
 	if createErr != nil {
 		return BundleDeployment{}, createErr
+	}
+	if s.OnCreate != nil {
+		for _, task := range created {
+			s.OnCreate(ctx, task)
+		}
 	}
 	deployment := BundleDeployment{Plan: plan, Tasks: created}
 	go s.executeBundle(context.Background(), user, deployment.Tasks)
@@ -311,6 +324,9 @@ func (s *Service) Cancel(ctx context.Context, user hosts.User, id string) (Task,
 		return Task{}, false, err
 	}
 	task, running, err := s.Store.Cancel(ctx, task.ID, s.now())
+	if err == nil && s.OnUpdate != nil {
+		s.OnUpdate(ctx, task)
+	}
 	if err == nil && running {
 		s.mu.Lock()
 		if stop := s.running[id]; stop != nil {
@@ -337,6 +353,9 @@ func (s *Service) Start(ctx context.Context, user hosts.User, id string) error {
 	if err != nil {
 		cleanup()
 		return err
+	}
+	if s.OnUpdate != nil {
+		s.OnUpdate(ctx, task)
 	}
 	go func() {
 		defer cleanup()
@@ -373,14 +392,22 @@ func (s *Service) executeWithContext(ctx context.Context, user hosts.User, task 
 		host, err = s.Hosts.AuthorizeHost(user, task.HostID)
 	}
 	if err == nil {
-		_, err = s.Store.UpdateProgress(context.Background(), task.ID, "preflight", 10, s.now())
+		var progressed Task
+		progressed, err = s.Store.UpdateProgress(context.Background(), task.ID, "preflight", 10, s.now())
+		if err == nil && s.OnUpdate != nil {
+			s.OnUpdate(context.Background(), progressed)
+		}
 		if err == nil {
 			var logErr error
 			err = s.Executor.Execute(ctx, user, host, task, func(stream, message string) error {
 				if logErr != nil {
 					return logErr
 				}
-				logErr = s.Store.AppendLog(context.Background(), task.ID, stream, redact(message), s.now())
+				message = redact(message)
+				logErr = s.Store.AppendLog(context.Background(), task.ID, stream, message, s.now())
+				if logErr == nil && s.OnLog != nil {
+					s.OnLog(context.Background(), task, stream, message)
+				}
 				return logErr
 			})
 			if err == nil && logErr != nil {
@@ -398,15 +425,19 @@ func (s *Service) executeWithContext(ctx context.Context, user hosts.User, task 
 				status, phase, code, message = Cancelled, "cancelled", "TASK_CANCELLED", "软件部署已取消"
 			}
 		}
-		if _, finishErr := s.Store.Finish(context.Background(), task.ID, status, phase, code, message, "软件部署未完成", nil, s.now()); finishErr != nil {
+		if finished, finishErr := s.Store.Finish(context.Background(), task.ID, status, phase, code, message, "软件部署未完成", nil, s.now()); finishErr != nil {
 			// The task remains running when the terminal state cannot be persisted;
 			// startup recovery will mark it interrupted instead of claiming success.
 			return
+		} else if s.OnUpdate != nil {
+			s.OnUpdate(context.Background(), finished)
 		}
 		return
 	}
-	if _, finishErr := s.Store.Finish(context.Background(), task.ID, Success, "completed", "", "", "软件部署与验证完成", nil, s.now()); finishErr != nil {
+	if finished, finishErr := s.Store.Finish(context.Background(), task.ID, Success, "completed", "", "", "软件部署与验证完成", nil, s.now()); finishErr != nil {
 		return
+	} else if s.OnUpdate != nil {
+		s.OnUpdate(context.Background(), finished)
 	}
 }
 
