@@ -18,6 +18,10 @@ import (
 
 const migrationName = "v3-core-to-v4"
 
+// CurrentSchemaVersion is the schema contract consumed by the V7.1 readiness
+// check.  It advances only when an explicit migration is added.
+const CurrentSchemaVersion = 7
+
 type Result struct {
 	Migrated                               bool
 	BackupPath                             string
@@ -56,6 +60,7 @@ func (s *Service) Database() *sql.DB { return s.database }
 func (s *Service) applySchema(ctx context.Context) error {
 	_, err := s.database.ExecContext(ctx, `PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS v4_schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL, applied_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS v4_data_migrations (name TEXT PRIMARY KEY, source_path TEXT NOT NULL, applied_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, role TEXT NOT NULL, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, enabled INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS credentials (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, username TEXT NOT NULL, encrypted_password TEXT, encrypted_private_key TEXT, encryption_version INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
@@ -77,6 +82,12 @@ CREATE INDEX IF NOT EXISTS docker_images_host_repository ON docker_images(host_i
 CREATE TABLE IF NOT EXISTS user_host_access (user_id TEXT NOT NULL, host_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (user_id, host_id), FOREIGN KEY (user_id) REFERENCES users(id), FOREIGN KEY (host_id) REFERENCES hosts(id));
 CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, selected_host_id TEXT, expires_at TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY (user_id) REFERENCES users(id));`)
 	if err != nil {
+		return err
+	}
+	if _, err = s.database.ExecContext(ctx, `INSERT INTO schema_version(version, applied_at) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM schema_version)`, CurrentSchemaVersion, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		return err
+	}
+	if _, err = s.database.ExecContext(ctx, `UPDATE schema_version SET version=?, applied_at=?`, CurrentSchemaVersion, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
 		return err
 	}
 	if err = s.ensureDockerAccessMode(ctx); err != nil {

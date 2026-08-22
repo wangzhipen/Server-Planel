@@ -1,4 +1,13 @@
 (() => {
+  if (globalThis.serverPanelApi) {
+    globalThis.v6Api = Object.freeze({
+      get: url => globalThis.serverPanelApi.request(url, { method: 'GET' }),
+      post: (url, body) => globalThis.serverPanelApi.request(url, { method: 'POST', body }),
+      patch: (url, body) => globalThis.serverPanelApi.request(url, { method: 'PATCH', body }),
+      delete: url => globalThis.serverPanelApi.request(url, { method: 'DELETE' })
+    });
+    return;
+  }
   const request = async (url, options = {}) => {
     const response = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json', ...(options.headers || {}) }, ...options });
     const body = await response.json().catch(() => ({}));

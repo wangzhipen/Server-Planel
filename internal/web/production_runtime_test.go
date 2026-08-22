@@ -66,4 +66,16 @@ func TestProductionHTTPRuntimeContracts(t *testing.T) {
 			t.Fatalf("V6 runtime %s is empty", name)
 		}
 	}
+	client := read("api-client.js")
+	for _, marker := range []string{"X-API-Contract", "X-Request-ID", "AbortController", "serverPanelApi"} {
+		if !strings.Contains(client, marker) {
+			t.Fatalf("API client missing %q", marker)
+		}
+	}
+	sync := read("runtime-sync.js")
+	for _, marker := range []string{"EventSource", "permissions.changed", "agent.changed"} {
+		if !strings.Contains(sync, marker) {
+			t.Fatalf("runtime sync missing %q", marker)
+		}
+	}
 }

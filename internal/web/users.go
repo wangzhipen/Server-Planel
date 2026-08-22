@@ -186,6 +186,7 @@ func (s *Server) userHosts(writer http.ResponseWriter, request *http.Request, ac
 			return
 		}
 		s.recordAudit(request.Context(), actor, "user.host.grant", input.HostID, userID, "success", "host granted")
+		s.PublishRuntimeEvent("permissions.changed")
 		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true})
 	case http.MethodDelete:
 		if hostID == "" {
@@ -197,6 +198,7 @@ func (s *Server) userHosts(writer http.ResponseWriter, request *http.Request, ac
 			return
 		}
 		s.recordAudit(request.Context(), actor, "user.host.remove", hostID, userID, "success", "host revoked")
+		s.PublishRuntimeEvent("permissions.changed")
 		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true})
 	default:
 		writeAPIError(writer, http.StatusMethodNotAllowed, "method not allowed")

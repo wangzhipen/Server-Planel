@@ -1,0 +1,238 @@
+package web
+
+import (
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/feature"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
+	"github.com/google/uuid"
+)
+
+func (s *Server) setRuntimeHeaders(writer http.ResponseWriter) {
+	requestID := strings.TrimSpace(writer.Header().Get("X-Request-ID"))
+	if requestID == "" {
+		requestID = uuid.NewString()
+	}
+	writer.Header().Set("X-Request-ID", requestID)
+	writer.Header().Set("X-ServerPanel-Version", s.runtimeMeta.ServerVersion)
+	writer.Header().Set("X-ServerPanel-Commit", s.runtimeMeta.BuildCommit)
+	writer.Header().Set("X-API-Contract", s.runtimeMeta.APIContractHash)
+}
+
+func (s *Server) runtimeAPI(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
+		writeAPIError(writer, http.StatusMethodNotAllowed, "runtime metadata is read-only")
+		return
+	}
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "runtime": s.runtimeMeta})
+}
+
+func (s *Server) featuresAPI(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
+		writeAPIError(writer, http.StatusMethodNotAllowed, "feature manifest is read-only")
+		return
+	}
+	if s.services.Auth == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "feature manifest unavailable")
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	manifest := feature.Manifest()
+	if user.Role != "admin" {
+		for name, item := range manifest {
+			if item.Permission == "admin" {
+				item.Enabled = false
+				manifest[name] = item
+			}
+		}
+	}
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "version": s.runtimeMeta.ServerVersion, "hash": s.runtimeMeta.FeatureManifestHash, "features": manifest})
+}
+
+func (s *Server) hostCapabilitiesAPI(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet || s.services.Hosts == nil || s.services.Auth == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "host capability manifest unavailable")
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	path := strings.TrimPrefix(request.URL.Path, "/api/v7/hosts/")
+	if !strings.HasSuffix(path, "/capabilities") {
+		writeAPIError(writer, http.StatusBadRequest, "invalid capability path")
+		return
+	}
+	hostID := strings.TrimSuffix(path, "/capabilities")
+	hostID = strings.Trim(hostID, "/")
+	if hostID == "" || strings.Contains(hostID, "/") {
+		writeAPIError(writer, http.StatusBadRequest, "invalid host")
+		return
+	}
+	host, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, hostID)
+	if err != nil {
+		writeAPIError(writer, http.StatusForbidden, "host access denied")
+		return
+	}
+	capabilities := defaultHostCapabilities(host)
+	status, agentVersion, protocolVersion := "offline", "", ""
+	if s.services.Agents != nil {
+		if record, agentErr := s.services.Agents.ByHost(request.Context(), hostID); agentErr == nil {
+			status, agentVersion, protocolVersion = record.Status, record.Version, "v4"
+			if len(record.Identity.Capabilities) > 0 {
+				capabilities = append([]string(nil), record.Identity.Capabilities...)
+			}
+		}
+	}
+	sort.Strings(capabilities)
+	compatible := host.ConnectionMode != "agent" || agentVersion == "" || agentVersionCompatible(agentVersion)
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "hostId": hostID, "accessMode": normalizedAccessMode(host.ConnectionMode), "capabilities": uniqueStrings(capabilities), "agentStatus": status, "agentVersion": agentVersion, "protocolVersion": protocolVersion, "protocolCompatible": compatible, "minAgentVersion": runtimecontract.MinAgentVersion})
+}
+
+func defaultHostCapabilities(host hosts.Host) []string {
+	if !strings.EqualFold(host.OS, "linux") && !strings.Contains(strings.ToLower(host.OS), "unix") {
+		return []string{"monitoring", "terminal", "files", "software", "services", "processes", "network", "database", "website"}
+	}
+	return []string{"monitoring", "terminal", "files", "software", "services", "processes", "cron", "network", "docker", "database", "website"}
+}
+
+func normalizedAccessMode(mode string) string {
+	if strings.EqualFold(strings.TrimSpace(mode), "agent") {
+		return "agent"
+	}
+	return "direct"
+}
+
+func uniqueStrings(values []string) []string {
+	seen := map[string]struct{}{}
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		if _, ok := seen[value]; ok {
+			continue
+		}
+		seen[value] = struct{}{}
+		result = append(result, value)
+	}
+	sort.Strings(result)
+	return result
+}
+
+func agentVersionCompatible(value string) bool {
+	value = strings.TrimSpace(strings.TrimPrefix(value, "v"))
+	minimum := strings.TrimPrefix(runtimecontract.MinAgentVersion, "v")
+	parse := func(input string) [3]int {
+		var result [3]int
+		parts := strings.Split(input, ".")
+		for index := 0; index < len(parts) && index < len(result); index++ {
+			result[index], _ = strconv.Atoi(parts[index])
+		}
+		return result
+	}
+	got, want := parse(value), parse(minimum)
+	for index := range got {
+		if got[index] != want[index] {
+			return got[index] > want[index]
+		}
+	}
+	return true
+}
+
+func validateFrontendManifest(filesystem fs.FS, meta runtimecontract.Metadata) bool {
+	if filesystem == nil {
+		return false
+	}
+	data, err := fs.ReadFile(filesystem, "frontend-manifest.json")
+	if err != nil {
+		return false
+	}
+	var manifest struct {
+		FrontendVersion     string `json:"frontendVersion"`
+		APIContractHash     string `json:"apiContractHash"`
+		FeatureManifestHash string `json:"featureManifestHash"`
+	}
+	if json.Unmarshal(data, &manifest) != nil {
+		return false
+	}
+	return manifest.FrontendVersion == meta.FrontendVersion && manifest.APIContractHash == meta.APIContractHash && manifest.FeatureManifestHash == meta.FeatureManifestHash
+}
+
+func (s *Server) runtimeEventsAPI(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
+		writeAPIError(writer, http.StatusMethodNotAllowed, "runtime events are read-only")
+		return
+	}
+	flusher, ok := writer.(http.Flusher)
+	if !ok {
+		writeAPIError(writer, http.StatusInternalServerError, "streaming is unavailable")
+		return
+	}
+	writer.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	writer.Header().Set("Cache-Control", "no-cache, no-transform")
+	writer.Header().Set("Connection", "keep-alive")
+	writer.WriteHeader(http.StatusOK)
+	channel, cancel := s.runtimeEvents.Subscribe()
+	defer cancel()
+	write := func(event runtimecontract.Event) bool {
+		if _, err := fmt.Fprintf(writer, "event: %s\ndata: %s\n\n", event.Type, runtimecontract.EncodeEvent(event)); err != nil {
+			return false
+		}
+		flusher.Flush()
+		return true
+	}
+	if !write(runtimecontract.Event{Type: runtimecontract.RuntimeEventKeepalive, Meta: s.runtimeMeta}) {
+		return
+	}
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-request.Context().Done():
+			return
+		case event, open := <-channel:
+			if !open || !write(event) {
+				return
+			}
+		case <-ticker.C:
+			if !write(runtimecontract.Event{Type: runtimecontract.RuntimeEventKeepalive, Meta: s.runtimeMeta}) {
+				return
+			}
+		}
+	}
+}
+
+// PublishRuntimeEvent is the integration seam used by authentication, Agent
+// and Host-management services when state changes.  Tests and future callers
+// can publish without coupling those services to HTTP/SSE details.
+func (s *Server) PublishRuntimeEvent(eventType string) {
+	if s.runtimeEvents == nil {
+		return
+	}
+	s.runtimeEvents.Publish(runtimecontract.Event{Type: eventType, Meta: s.runtimeMeta})
+}

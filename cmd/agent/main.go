@@ -18,9 +18,10 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/agentclient"
 	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
+	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
 )
 
-const version = "7.0.1"
+var version = runtimecontract.BuildVersion
 
 func main() {
 	if len(os.Args) < 2 {

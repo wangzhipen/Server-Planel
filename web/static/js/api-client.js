@@ -1,0 +1,85 @@
+// The only browser-side HTTP client. Go owns paths, permissions and error
+// semantics; page runtimes may use api.xxx() from the generated registry.
+(() => {
+  const contract = globalThis.SERVER_PANEL_API_CONTRACT || { hash: '', api: {} };
+  let startupMeta = null;
+  let syncPromise = null;
+  const dispatch = (name, detail) => globalThis.dispatchEvent(new CustomEvent(name, { detail }));
+
+  const readBody = async response => {
+    const text = await response.text();
+    if (!text) return {};
+    try { return JSON.parse(text); } catch { return { output: text }; }
+  };
+
+  const syncRuntime = async (force = false) => {
+    if (syncPromise && !force) return syncPromise;
+    syncPromise = fetch('/api/v7/runtime', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
+      .then(async response => {
+        const body = await readBody(response);
+        if (!response.ok) throw new Error(body.message || `运行时检查失败（${response.status}）`);
+        const meta = body.runtime || body;
+        const previous = startupMeta;
+        startupMeta = meta;
+        const contractChanged = Boolean(contract.hash && meta.apiContractHash && contract.hash !== meta.apiContractHash);
+        if (contractChanged) {
+          dispatch('serverpanel:contract-mismatch', { expected: contract.hash, actual: meta.apiContractHash, runtime: meta });
+          const guard = `${meta.serverVersion || ''}:${meta.apiContractHash || ''}`;
+          const seen = sessionStorage.getItem('serverpanel-runtime-reload');
+          if (seen !== guard) {
+            sessionStorage.setItem('serverpanel-runtime-reload', guard);
+            location.reload();
+          }
+        } else if (previous && (previous.serverVersion !== meta.serverVersion || previous.apiContractHash !== meta.apiContractHash)) {
+          dispatch('serverpanel:runtime-changed', { previous, runtime: meta });
+        }
+        return meta;
+      })
+      .finally(() => { syncPromise = null; });
+    return syncPromise;
+  };
+
+  const request = async (route, options = {}) => {
+    const entry = typeof route === 'string' ? null : route;
+    const url = typeof route === 'string' ? route : entry.path;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), options.timeout || 20000);
+    const headers = { Accept: 'application/json', ...(options.headers || {}) };
+    if (options.body !== undefined && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+    let response;
+    try {
+      response = await fetch(url, { credentials: 'same-origin', ...options, body: options.body === undefined ? undefined : (typeof options.body === 'string' ? options.body : JSON.stringify(options.body)), headers, signal: options.signal || controller.signal });
+    } finally { clearTimeout(timeout); }
+    const body = await readBody(response);
+    const responseContract = response.headers.get('X-API-Contract');
+    if (responseContract && contract.hash && responseContract !== contract.hash) {
+      await syncRuntime(true);
+    }
+    if (!response.ok) {
+      const error = new Error(body.message || `请求失败（${response.status}）`);
+      error.status = response.status;
+      error.requestId = response.headers.get('X-Request-ID') || '';
+      dispatch(`serverpanel:http-${response.status}`, { error, body, response });
+      throw error;
+    }
+    return body;
+  };
+
+  const pathFor = (name, params = {}) => {
+    const route = contract.api?.[name];
+    if (!route) throw new Error(`未知 API Contract：${name}`);
+    return Object.keys(params).reduce((path, key) => path.replace(`{${key}}`, encodeURIComponent(params[key])), route.path);
+  };
+  const api = Object.freeze({
+    get: (name, params, options) => request(pathFor(name, params), { ...options, method: 'GET' }),
+    post: (name, params, body, options) => request(pathFor(name, params), { ...options, method: 'POST', body }),
+    request,
+    path: pathFor,
+    syncRuntime,
+    contract,
+    get startupMeta() { return startupMeta; }
+  });
+  globalThis.serverPanelApi = api;
+  globalThis.api = api;
+  syncRuntime().catch(error => dispatch('serverpanel:runtime-error', { error }));
+})();

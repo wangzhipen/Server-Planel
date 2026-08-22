@@ -142,6 +142,21 @@ func TestSchemaIncludesV41ProductizationStores(t *testing.T) {
 	}
 }
 
+func TestSchemaVersionIsExplicitAndCurrent(t *testing.T) {
+	service, err := Open(filepath.Join(t.TempDir(), "schema-version.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	var version int
+	if err := service.Database().QueryRow(`SELECT version FROM schema_version`).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != CurrentSchemaVersion {
+		t.Fatalf("schema version=%d want=%d", version, CurrentSchemaVersion)
+	}
+}
+
 func TestSchemaIncludesDockerCenterStoresAndTaskSource(t *testing.T) {
 	service, err := Open(filepath.Join(t.TempDir(), "v4-panel.db"))
 	if err != nil {
