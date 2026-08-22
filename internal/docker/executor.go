@@ -33,7 +33,9 @@ type DockerExecutor interface {
 	StopContainer(context.Context, string) (protocol.DockerResponse, error)
 	RestartContainer(context.Context, string) (protocol.DockerResponse, error)
 	RemoveContainer(context.Context, string) (protocol.DockerResponse, error)
+	RemoveImage(context.Context, string) (protocol.DockerResponse, error)
 	ListImages(context.Context) (protocol.DockerResponse, error)
+	ListVolumes(context.Context) (protocol.DockerResponse, error)
 	ContainerLogs(context.Context, string, int) (protocol.DockerResponse, error)
 	ComposeAction(context.Context, string, string) (protocol.DockerResponse, error)
 }
@@ -114,8 +116,14 @@ func (e *AgentDockerExecutor) RestartContainer(ctx context.Context, id string) (
 func (e *AgentDockerExecutor) RemoveContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
 	return e.request(ctx, protocol.DockerRequest{Action: "remove", ContainerID: id, Confirm: true})
 }
+func (e *AgentDockerExecutor) RemoveImage(ctx context.Context, id string) (protocol.DockerResponse, error) {
+	return e.request(ctx, protocol.DockerRequest{Action: "image_remove", ImageID: id, Confirm: true})
+}
 func (e *AgentDockerExecutor) ListImages(ctx context.Context) (protocol.DockerResponse, error) {
 	return e.request(ctx, protocol.DockerRequest{Action: "images"})
+}
+func (e *AgentDockerExecutor) ListVolumes(ctx context.Context) (protocol.DockerResponse, error) {
+	return e.request(ctx, protocol.DockerRequest{Action: "volumes"})
 }
 func (e *AgentDockerExecutor) ContainerLogs(ctx context.Context, id string, tail int) (protocol.DockerResponse, error) {
 	return e.request(ctx, protocol.DockerRequest{Action: "logs", ContainerID: id, Tail: tail})
@@ -226,6 +234,16 @@ func (e *SSHDockerExecutor) RestartContainer(ctx context.Context, id string) (pr
 func (e *SSHDockerExecutor) RemoveContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
 	return e.containerAction(ctx, "rm", id)
 }
+func (e *SSHDockerExecutor) RemoveImage(ctx context.Context, id string) (protocol.DockerResponse, error) {
+	if !safeImageIdentifier(id) {
+		return protocol.DockerResponse{}, ErrInvalid
+	}
+	output, err := e.run(ctx, "docker rmi "+shellQuote(id))
+	if err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	return protocol.DockerResponse{Success: true, Output: output}, nil
+}
 func (e *SSHDockerExecutor) containerAction(ctx context.Context, action, id string) (protocol.DockerResponse, error) {
 	if !safeIdentifier(id) {
 		return protocol.DockerResponse{}, ErrInvalid
@@ -242,6 +260,13 @@ func (e *SSHDockerExecutor) ListImages(ctx context.Context) (protocol.DockerResp
 		return protocol.DockerResponse{}, err
 	}
 	return protocol.DockerResponse{Success: true, Output: output, Images: ParseImages(output)}, nil
+}
+func (e *SSHDockerExecutor) ListVolumes(ctx context.Context) (protocol.DockerResponse, error) {
+	output, err := e.run(ctx, "docker volume ls --format '{{json .}}'")
+	if err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	return protocol.DockerResponse{Success: true, Output: output, Volumes: ParseVolumes(output)}, nil
 }
 func (e *SSHDockerExecutor) ContainerLogs(ctx context.Context, id string, tail int) (protocol.DockerResponse, error) {
 	if tail <= 0 {
@@ -350,6 +375,22 @@ func ParseImages(value string) []protocol.DockerImage {
 	return items
 }
 
+func ParseVolumes(value string) []protocol.DockerVolume {
+	items := []protocol.DockerVolume{}
+	for _, line := range strings.Split(strings.TrimSpace(value), "\n") {
+		var row struct {
+			Name       string `json:"Name"`
+			Driver     string `json:"Driver"`
+			Mountpoint string `json:"Mountpoint"`
+		}
+		if json.Unmarshal([]byte(line), &row) != nil || row.Name == "" {
+			continue
+		}
+		items = append(items, protocol.DockerVolume{Name: row.Name, Driver: row.Driver, Mountpoint: row.Mountpoint})
+	}
+	return items
+}
+
 func SanitizeInspect(value string) string {
 	var raw struct {
 		ID      string `json:"Id"`
@@ -427,8 +468,12 @@ func executeRequest(ctx context.Context, executor DockerExecutor, request protoc
 		return executor.RestartContainer(ctx, request.ContainerID)
 	case "remove":
 		return executor.RemoveContainer(ctx, request.ContainerID)
+	case "image_remove":
+		return executor.RemoveImage(ctx, request.ImageID)
 	case "images":
 		return executor.ListImages(ctx)
+	case "volumes":
+		return executor.ListVolumes(ctx)
 	case "logs":
 		return executor.ContainerLogs(ctx, request.ContainerID, request.Tail)
 	case "compose_ps", "compose_up", "compose_down":

@@ -49,10 +49,30 @@ func (s *Service) Run(ctx context.Context, user hosts.User, hostID string, reque
 	if err := validate(request); err != nil {
 		return Result{}, err
 	}
+	if user.Role != "admin" && mutatingRequest(request) {
+		return Result{}, hosts.ErrDenied
+	}
 	if host.ConnectionMode == "agent" {
 		return s.runAgent(ctx, user, host, request)
 	}
 	return s.runDirect(ctx, user, host, request)
+}
+
+func mutatingRequest(request protocol.OperationRequest) bool {
+	area, action := strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action))
+	if area == "services" {
+		return action == "start" || action == "stop" || action == "restart" || action == "reload"
+	}
+	if area == "processes" {
+		return action == "terminate"
+	}
+	if area == "cron" {
+		return action == "create" || action == "update" || action == "delete" || action == "run"
+	}
+	if area == "website" {
+		return action == "create" || action == "update" || action == "delete"
+	}
+	return false
 }
 
 func validate(request protocol.OperationRequest) error {
@@ -63,10 +83,25 @@ func validate(request protocol.OperationRequest) error {
 	if request.Name != "" && !safeName(request.Name) {
 		return ErrInvalidRequest
 	}
+	if request.User != "" && !safeName(request.User) {
+		return ErrInvalidRequest
+	}
 	if request.PID < 0 {
 		return ErrInvalidRequest
 	}
 	mutating := area == "services" && (action == "start" || action == "stop" || action == "restart" || action == "reload") || area == "processes" && action == "terminate"
+	if area == "cron" {
+		if err := validateCronRequest(request); err != nil {
+			return err
+		}
+		mutating = action == "create" || action == "update" || action == "delete" || action == "run"
+	}
+	if area == "website" {
+		if err := validateWebsiteRequest(request); err != nil {
+			return err
+		}
+		mutating = action == "create" || action == "update" || action == "delete"
+	}
 	if mutating && !request.Confirm {
 		return ErrConfirmation
 	}
@@ -74,6 +109,101 @@ func validate(request protocol.OperationRequest) error {
 		return ErrInvalidRequest
 	}
 	return nil
+}
+
+// ValidateRequest exposes the shared closed-vocabulary validation to other
+// transports (notably the Linux Agent helper) without exposing shell commands.
+func ValidateRequest(request protocol.OperationRequest) error { return validate(request) }
+
+// CommandFor returns a fixed platform command for tests and transport
+// adapters. Callers still receive a closed command generated from validated
+// structured fields; arbitrary shell text is never accepted.
+func CommandFor(osName string, request protocol.OperationRequest) (string, error) {
+	return commandFor(osName, request)
+}
+
+func validateCronRequest(request protocol.OperationRequest) error {
+	action := strings.ToLower(strings.TrimSpace(request.Action))
+	scope := strings.ToLower(strings.TrimSpace(request.Scope))
+	if scope == "" {
+		scope = "user"
+	}
+	if scope != "user" && scope != "system" {
+		return ErrInvalidRequest
+	}
+	switch action {
+	case "list", "logs":
+		return nil
+	case "create", "update":
+		if !safeCronName(request.Name) || !safeCronSchedule(request.Schedule) || !safeCronCommand(request.Command) {
+			return ErrInvalidRequest
+		}
+	case "delete":
+		if !safeCronName(request.Name) {
+			return ErrInvalidRequest
+		}
+	case "run":
+		if !safeCronName(request.Name) || !safeCronCommand(request.Command) {
+			return ErrInvalidRequest
+		}
+	default:
+		return ErrInvalidRequest
+	}
+	return nil
+}
+
+func safeCronName(value string) bool {
+	return safeName(value) && len(value) <= 64
+}
+
+func safeCronSchedule(value string) bool {
+	value = strings.TrimSpace(value)
+	if value == "" || len(value) > 64 {
+		return false
+	}
+	fields := strings.Fields(value)
+	if len(fields) != 5 {
+		return false
+	}
+	for _, field := range fields {
+		for _, char := range field {
+			if !(char == '*' || char == '/' || char == ',' || char == '-' || char >= '0' && char <= '9') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func safeCronCommand(value string) bool {
+	value = strings.TrimSpace(value)
+	if value == "" || len(value) > 128 || strings.ContainsAny(value, "\r\n;&|`$><()%!") {
+		return false
+	}
+	parts := strings.Fields(value)
+	if len(parts) == 0 {
+		return false
+	}
+	// Cron is intentionally limited to harmless, deterministic probes. Do not
+	// accept network clients, interpreters, archive tools or arbitrary paths;
+	// those turn a scheduled task into a shell/credential exfiltration seam.
+	if parts[0] != "echo" && parts[0] != "date" {
+		return false
+	}
+	if parts[0] == "date" && len(parts) != 1 {
+		return false
+	}
+	if len(parts) > 4 {
+		return false
+	}
+	for _, part := range parts[1:] {
+		for _, char := range part {
+			if !(char == '-' || char == '_' || char == '.' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (s *Service) runDirect(ctx context.Context, user hosts.User, host hosts.Host, request protocol.OperationRequest) (Result, error) {
@@ -144,6 +274,60 @@ func (s *Service) runAgent(ctx context.Context, user hosts.User, host hosts.Host
 	}
 }
 
+func validateWebsiteRequest(request protocol.OperationRequest) error {
+	action := strings.ToLower(strings.TrimSpace(request.Action))
+	if action == "list" || action == "status" {
+		return nil
+	}
+	if !safeWebsiteDomain(request.Domain) {
+		return ErrInvalidRequest
+	}
+	if action == "config" || action == "delete" {
+		return nil
+	}
+	if action == "create" || action == "update" {
+		if !safeWebsiteRoot(request.Root) || request.Proxy != "" && !safeProxyTarget(request.Proxy) {
+			return ErrInvalidRequest
+		}
+		return nil
+	}
+	return ErrInvalidRequest
+}
+
+func safeWebsiteDomain(value string) bool {
+	value = strings.TrimSpace(value)
+	if value == "" || len(value) > 253 || strings.Contains(value, "..") {
+		return false
+	}
+	for _, char := range value {
+		if !(char == '.' || char == '-' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9') {
+			return false
+		}
+	}
+	return true
+}
+
+func safeWebsiteRoot(value string) bool {
+	value = strings.TrimSpace(value)
+	if value == "" || !strings.HasPrefix(value, "/") || strings.ContainsAny(value, "\r\n;&|`$><") {
+		return false
+	}
+	return strings.HasPrefix(value, "/var/www/") || strings.HasPrefix(value, "/opt/server-panel/www/")
+}
+
+func safeProxyTarget(value string) bool {
+	value = strings.TrimSpace(value)
+	if !(strings.HasPrefix(value, "http://") || strings.HasPrefix(value, "https://")) || strings.ContainsAny(value, "\r\n;&|`$'\"") {
+		return false
+	}
+	for _, char := range value {
+		if !(char == ':' || char == '/' || char == '.' || char == '-' || char == '_' || char == '?' || char == '=' || char == '&' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9') {
+			return false
+		}
+	}
+	return true
+}
+
 func safeName(value string) bool {
 	if value == "" || len(value) > 128 {
 		return false
@@ -206,10 +390,124 @@ func unixCommand(request protocol.OperationRequest) (string, error) {
 		default:
 			return "", ErrInvalidRequest
 		}
+	case "network":
+		switch request.Action {
+		case "status":
+			command = "ip -brief address; ip route; (resolvectl status 2>/dev/null || cat /etc/resolv.conf)"
+		case "interfaces":
+			command = "ip -details address"
+		case "routes":
+			command = "ip route"
+		case "dns":
+			command = "(resolvectl status 2>/dev/null || cat /etc/resolv.conf)"
+		case "ports":
+			command = "ss -lntup"
+		case "connections":
+			command = "ss -tunap"
+		default:
+			return "", ErrInvalidRequest
+		}
+	case "security":
+		if request.Action != "scan" {
+			return "", ErrInvalidRequest
+		}
+		command = "printf '%s\\n' '[ssh]' ; (sshd -T 2>/dev/null | grep -E '^(permitrootlogin|passwordauthentication|pubkeyauthentication) ' || true); printf '%s\\n' '[failed-services]' ; (systemctl --failed --no-legend --no-pager || true); printf '%s\\n' '[listening]' ; ss -lntup; printf '%s\\n' '[failed-logins]' ; (lastb -n 20 2>/dev/null || true)"
+	case "database":
+		switch request.Action {
+		case "status":
+			command = "for service in mysql mariadb postgresql redis-server; do printf '%s ' \"$service\"; systemctl is-active \"$service\" 2>/dev/null || true; done; (mysql --version 2>/dev/null || true); (redis-server --version 2>/dev/null || true)"
+		default:
+			return "", ErrInvalidRequest
+		}
+	case "cron":
+		return cronCommand(request)
+	case "website":
+		return websiteCommand(request)
 	default:
 		return "", ErrInvalidRequest
 	}
 	return command, nil
+}
+
+func websiteCommand(request protocol.OperationRequest) (string, error) {
+	if err := validateWebsiteRequest(request); err != nil {
+		return "", err
+	}
+	action := strings.ToLower(strings.TrimSpace(request.Action))
+	domain := strings.ToLower(strings.TrimSpace(request.Domain))
+	slug := strings.ReplaceAll(domain, ".", "-")
+	fileName := "/etc/nginx/sites-available/server-panel-" + slug
+	linkName := "/etc/nginx/sites-enabled/server-panel-" + slug
+	switch action {
+	case "list":
+		return "(find /etc/nginx/sites-enabled -maxdepth 1 -type l -printf '%f\\n' 2>/dev/null || true)", nil
+	case "status":
+		return "nginx -t", nil
+	case "config":
+		return "sudo -n cat -- " + shellQuote(fileName), nil
+	case "create", "update":
+		content := "server {\n    listen 80;\n    server_name " + domain + ";\n"
+		if request.Proxy != "" {
+			content += "    location / { proxy_pass " + request.Proxy + "; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; }\n"
+		} else {
+			content += "    root " + request.Root + ";\n    index index.html;\n"
+		}
+		content += "}\n"
+		tmp := "/tmp/server-panel-" + slug + ".$$.conf"
+		backup := "/tmp/server-panel-" + slug + ".$$.bak"
+		// Stage the candidate, retain the previous file/link, validate the
+		// complete nginx configuration, and reload only after validation. A
+		// failed test restores the previous site instead of leaving a broken
+		// config active.
+		command := "set -eu; tmp=" + shellQuote(tmp) + "; backup=" + shellQuote(backup) + "; target=" + shellQuote(fileName) + "; link=" + shellQuote(linkName) + "; had=0; if sudo -n test -e \"$target\"; then sudo -n cp -- \"$target\" \"$backup\"; had=1; fi; printf '%s' " + shellQuote(content) + " > \"$tmp\"; sudo -n cp -- \"$tmp\" \"$target\"; sudo -n ln -sfn \"$target\" \"$link\"; if ! sudo -n nginx -t; then if [ \"$had\" = 1 ]; then sudo -n cp -- \"$backup\" \"$target\"; else sudo -n rm -f -- \"$target\" \"$link\"; fi; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; sudo -n systemctl reload nginx; rm -f -- \"$tmp\" \"$backup\""
+		return command, nil
+	case "delete":
+		return "sudo -n rm -f -- " + shellQuote(fileName) + " " + shellQuote(linkName) + " && sudo -n nginx -t", nil
+	default:
+		return "", ErrInvalidRequest
+	}
+}
+
+func cronCommand(request protocol.OperationRequest) (string, error) {
+	if err := validateCronRequest(request); err != nil {
+		return "", err
+	}
+	action, scope := strings.ToLower(strings.TrimSpace(request.Action)), strings.ToLower(strings.TrimSpace(request.Scope))
+	if scope == "" {
+		scope = "user"
+	}
+	name := shellQuote(request.Name)
+	if scope == "system" {
+		path := "/etc/cron.d/server-panel-" + request.Name
+		switch action {
+		case "list":
+			return "ls -l /etc/cron.d; grep -H '' /etc/cron.d/server-panel-* 2>/dev/null || true", nil
+		case "logs":
+			return "(journalctl -u cron -n 100 --no-pager 2>/dev/null || journalctl -u crond -n 100 --no-pager 2>/dev/null || true)", nil
+		case "create", "update":
+			return "printf '%s %s %s # panel:%s\\n' " + shellQuote(request.Schedule) + " " + shellQuote(request.User) + " " + shellQuote(request.Command) + " " + name + " | sudo -n tee " + shellQuote(path) + " >/dev/null && sudo -n chmod 0644 " + shellQuote(path), nil
+		case "delete":
+			return "sudo -n rm -f -- " + shellQuote(path), nil
+		case "run":
+			return request.Command, nil
+		}
+	}
+	marker := "# panel:" + request.Name
+	quotedMarker := shellQuote(marker)
+	switch action {
+	case "list":
+		return "crontab -l 2>/dev/null || true", nil
+	case "logs":
+		return "(journalctl -u cron -n 100 --no-pager 2>/dev/null || journalctl -u crond -n 100 --no-pager 2>/dev/null || true)", nil
+	case "create", "update":
+		return "{ crontab -l 2>/dev/null | grep -v -- " + quotedMarker + " || true; printf '%s %s # panel:%s\\n' " + shellQuote(request.Schedule) + " " + shellQuote(request.Command) + " " + name + "; } | crontab -", nil
+	case "delete":
+		return "{ crontab -l 2>/dev/null | grep -v -- " + quotedMarker + " || true; } | crontab -", nil
+	case "run":
+		return request.Command, nil
+	default:
+		return "", ErrInvalidRequest
+	}
 }
 
 func windowsCommand(request protocol.OperationRequest) (string, error) {

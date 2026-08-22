@@ -173,3 +173,21 @@ func TestOperationHelperSudoersIsBounded(t *testing.T) {
 		t.Fatalf("unexpected operation sudoers=%q", content)
 	}
 }
+
+func TestLinuxCronOperationCarriesOnlyValidatedFieldsToHelper(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("cron helper is Linux-specific")
+	}
+	request := protocol.OperationRequest{Area: "cron", Action: "create", Name: "nightly", Schedule: "0 2 * * *", Command: "echo ok", Scope: "user", Confirm: true}
+	command, args, err := operationCommand(request)
+	if err != nil || command != "sudo" || len(args) != 12 {
+		t.Fatalf("cron helper command=%q args=%#v err=%v", command, args, err)
+	}
+	decoded, err := ValidateOperationHelperArgs(args[3:])
+	if err != nil || decoded.Command != "echo ok" || decoded.Schedule != "0 2 * * *" {
+		t.Fatalf("decoded cron request=%#v err=%v", decoded, err)
+	}
+	if _, _, err := fixedOperationCommand(protocol.OperationRequest{Area: "cron", Action: "create", Name: "nightly", Schedule: "0 2 * * *", Command: "echo ok", Scope: "user", Confirm: false}); err == nil {
+		t.Fatal("unconfirmed cron mutation accepted")
+	}
+}

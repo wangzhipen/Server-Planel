@@ -81,6 +81,11 @@ func DecodeDockerSource(value string) (DockerSource, error) {
 }
 
 func EncodeOperationSource(hostID string, request protocol.OperationRequest) string {
+	// Operation requests are also persisted as the task source. Keep the
+	// durable copy useful for auditing/retry while applying the same secret
+	// guard used for task logs to free-form-looking structured fields.
+	request.Command = redact(request.Command)
+	request.Proxy = redact(request.Proxy)
 	payload, _ := json.Marshal(OperationSource{HostID: hostID, Request: request})
 	return string(payload)
 }

@@ -39,3 +39,51 @@ func TestCommandVocabularyUsesFixedPlatformCommands(t *testing.T) {
 		t.Fatalf("windows service command = %q, %v", windows, err)
 	}
 }
+
+func TestCronValidationRejectsShellSyntaxAndAcceptsSafeSchedule(t *testing.T) {
+	if err := validate(protocol.OperationRequest{Area: "cron", Action: "create", Name: "nightly", Schedule: "0 2 * * *", Command: "echo ok; touch /tmp/pwned", Confirm: true}); err != ErrInvalidRequest {
+		t.Fatalf("unsafe cron command = %v", err)
+	}
+	request := protocol.OperationRequest{Area: "cron", Action: "create", Name: "nightly", Schedule: "0 2 * * *", Command: "echo ok", Confirm: true}
+	if err := validate(request); err != nil {
+		t.Fatal(err)
+	}
+	if err := validate(protocol.OperationRequest{Area: "cron", Action: "run", Name: "nightly", Command: "curl https://example.invalid", Confirm: true}); err != ErrInvalidRequest {
+		t.Fatalf("network cron command accepted = %v", err)
+	}
+	command, err := commandFor("linux", request)
+	if err != nil || !strings.Contains(command, "crontab -") || !strings.Contains(command, "panel:nightly") {
+		t.Fatalf("cron command = %q, %v", command, err)
+	}
+}
+
+func TestLinuxReadOnlyNetworkSecurityAndDatabaseCommandsAreFixed(t *testing.T) {
+	for _, request := range []protocol.OperationRequest{
+		{Area: "network", Action: "status"},
+		{Area: "network", Action: "ports"},
+		{Area: "security", Action: "scan"},
+		{Area: "database", Action: "status"},
+	} {
+		command, err := commandFor("linux", request)
+		if err != nil || command == "" {
+			t.Fatalf("request %#v command=%q err=%v", request, command, err)
+		}
+		if strings.Contains(command, request.Name) && request.Name != "" {
+			t.Fatalf("unexpected dynamic command data in %#v", request)
+		}
+	}
+}
+
+func TestWebsiteCommandsUseValidatedNginxFields(t *testing.T) {
+	request := protocol.OperationRequest{Area: "website", Action: "create", Domain: "example.test", Root: "/var/www/example", Confirm: true}
+	if err := validate(request); err != nil {
+		t.Fatal(err)
+	}
+	command, err := commandFor("linux", request)
+	if err != nil || !strings.Contains(command, "nginx -t") || !strings.Contains(command, "systemctl reload nginx") || !strings.Contains(command, "had=0") || !strings.Contains(command, "backup") || !strings.Contains(command, "example.test") {
+		t.Fatalf("website command=%q err=%v", command, err)
+	}
+	if err := validate(protocol.OperationRequest{Area: "website", Action: "create", Domain: "example.test;rm", Root: "/var/www/example", Confirm: true}); err != ErrInvalidRequest {
+		t.Fatalf("unsafe website domain=%v", err)
+	}
+}

@@ -438,7 +438,7 @@ func TestFormalPagesNeverRenderLegacyPendingContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := NewServer(services)
-	for _, path := range []string{"/dashboard", "/servers", "/monitor", "/terminal", "/files", "/transfers", "/remote-desktop", "/software", "/docker", "/host-operations", "/services", "/processes", "/ports", "/alerts", "/audit", "/settings"} {
+	for _, path := range []string{"/dashboard", "/servers", "/monitor", "/terminal", "/files", "/transfers", "/remote-desktop", "/software", "/docker", "/host-operations", "/services", "/processes", "/ports", "/cron", "/network", "/security", "/database", "/apps", "/websites", "/alerts", "/audit", "/settings"} {
 		t.Run(path, func(t *testing.T) {
 			request := httptest.NewRequest(http.MethodGet, path, nil)
 			request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
@@ -448,6 +448,46 @@ func TestFormalPagesNeverRenderLegacyPendingContent(t *testing.T) {
 				t.Fatalf("%s response=%d body=%s", path, response.Code, response.Body.String())
 			}
 		})
+	}
+}
+
+func TestOperationPageExposesV5ManagementCenters(t *testing.T) {
+	services := NewTestServices()
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/host-operations", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	NewServer(services).ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("operations page response=%d", response.Code)
+	}
+	for _, marker := range []string{"data-v5-management-centers", "href=\"/cron\"", "href=\"/apps\"", "href=\"/websites\""} {
+		if !strings.Contains(response.Body.String(), marker) {
+			t.Fatalf("operations page missing %q", marker)
+		}
+	}
+}
+
+func TestOperationAPIRejectsMemberCronMutation(t *testing.T) {
+	store := auth.NewMemoryStore()
+	store.AddUser(auth.User{ID: "member", Username: "member", Role: "member", Password: "password", Enabled: true})
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "allowed", Name: "Allowed", Address: "192.0.2.10", ConnectionMode: "agent", Enabled: true})
+	access := hosts.NewAccessResolver(repository, map[string][]string{"member": {"allowed"}})
+	services := Services{Auth: auth.NewService(store, time.Hour), Hosts: access, Operations: &hostoperations.Service{Hosts: access}}
+	session, _, err := services.Auth.Login(context.Background(), "member", "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/v4/hosts/allowed/cron", strings.NewReader(`{"action":"create","name":"nightly","schedule":"0 2 * * *","command":"echo ok","confirm":true}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	NewServer(services).ServeHTTP(response, request)
+	if response.Code != http.StatusForbidden {
+		t.Fatalf("member cron mutation response = %d %s", response.Code, response.Body.String())
 	}
 }
 

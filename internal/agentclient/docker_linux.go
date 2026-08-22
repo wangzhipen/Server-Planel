@@ -39,6 +39,8 @@ func runDockerRequest(request protocol.DockerRequest) protocol.DockerResponse {
 		response.Containers = parseContainers(output)
 	case "images":
 		response.Images = parseImages(output)
+	case "volumes":
+		response.Volumes = dockerservice.ParseVolumes(output)
 	case "logs":
 		response.Logs = splitDockerLogs(output)
 	case "inspect":
@@ -112,6 +114,10 @@ func dockerArgs(request protocol.DockerRequest) []string {
 		return []string{"ps", "-a", "--format", "{{json .}}"}
 	case "images":
 		return []string{"images", "--format", "{{json .}}"}
+	case "volumes":
+		return []string{"volume", "ls", "--format", "{{json .}}"}
+	case "image_remove":
+		return []string{"rmi", strings.TrimSpace(request.ImageID)}
 	case "logs":
 		tail := request.Tail
 		if tail <= 0 {

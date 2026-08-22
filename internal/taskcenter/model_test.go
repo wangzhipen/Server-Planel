@@ -1,6 +1,7 @@
 package taskcenter
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -18,6 +19,16 @@ func TestOperationSourceRoundTripIsClosedAndDurable(t *testing.T) {
 	}
 	if _, err := DecodeOperationSource("sshd"); err == nil {
 		t.Fatal("legacy free-form operation source unexpectedly accepted")
+	}
+}
+
+func TestOperationSourceRedactsSecrets(t *testing.T) {
+	encoded := EncodeOperationSource("host-1", protocol.OperationRequest{Area: "cron", Action: "run", Command: "curl https://example.invalid?token=do-not-store"})
+	if strings.Contains(encoded, "do-not-store") {
+		t.Fatalf("operation source leaked a secret: %s", encoded)
+	}
+	if !strings.Contains(encoded, "REDACTED") {
+		t.Fatalf("operation source did not mark redacted data: %s", encoded)
 	}
 }
 

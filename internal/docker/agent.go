@@ -76,6 +76,12 @@ func (c *Controller) execute(ctx context.Context, user hosts.User, hostID, expec
 			return protocol.DockerResponse{}, ErrDenied
 		}
 	}
+	if requiresImage(request.Action) && strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "agent") && c.Store != nil {
+		snapshot, snapshotErr := c.Store.Snapshot(ctx, hostID)
+		if snapshotErr != nil || !snapshotHasImage(snapshot, request.ImageID) {
+			return protocol.DockerResponse{}, ErrDenied
+		}
+	}
 	executor, host, err := c.executor(ctx, user, hostID)
 	if err != nil {
 		return protocol.DockerResponse{}, err
@@ -87,6 +93,22 @@ func (c *Controller) execute(ctx context.Context, user hosts.User, hostID, expec
 		}
 		if !responseHasContainer(containers, request.ContainerID) {
 			// Do not disclose whether an arbitrary identifier exists on a host.
+			return protocol.DockerResponse{}, ErrDenied
+		}
+	}
+	if requiresImage(request.Action) && !strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "agent") {
+		images, listErr := executor.ListImages(ctx)
+		if listErr != nil {
+			return protocol.DockerResponse{}, listErr
+		}
+		found := false
+		for _, item := range images.Images {
+			if item.ImageID == request.ImageID {
+				found = true
+				break
+			}
+		}
+		if !found {
 			return protocol.DockerResponse{}, ErrDenied
 		}
 	}
@@ -210,9 +232,22 @@ func requiresContainer(action string) bool {
 	}
 }
 
+func requiresImage(action string) bool {
+	return strings.EqualFold(strings.TrimSpace(action), "image_remove")
+}
+
 func snapshotHasContainer(snapshot Snapshot, containerID string) bool {
 	for _, item := range snapshot.Containers {
 		if item.ContainerID == containerID {
+			return true
+		}
+	}
+	return false
+}
+
+func snapshotHasImage(snapshot Snapshot, imageID string) bool {
+	for _, item := range snapshot.Images {
+		if item.ImageID == imageID {
 			return true
 		}
 	}

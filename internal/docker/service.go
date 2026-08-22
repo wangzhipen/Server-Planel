@@ -163,11 +163,17 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 	if request.ContainerID != "" && !safeIdentifier(request.ContainerID) {
 		return ErrInvalid
 	}
+	if request.ImageID != "" && !safeImageIdentifier(request.ImageID) {
+		return ErrInvalid
+	}
+	if request.VolumeName != "" && !safeIdentifier(request.VolumeName) {
+		return ErrInvalid
+	}
 	if request.ComposeFile != "" && !safeComposePath(request.ComposeFile) {
 		return ErrInvalid
 	}
 	switch action {
-	case "status", "containers", "images":
+	case "status", "containers", "images", "volumes":
 		return nil
 	case "compose_ps":
 		if request.ComposeFile == "" || !composePathAllowed(request.ComposeFile, composeRoots) {
@@ -183,6 +189,11 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 			return errors.New("docker remove confirmation is required")
 		}
 		return requireContainer(request)
+	case "image_remove":
+		if !request.Confirm || !safeImageIdentifier(request.ImageID) {
+			return errors.New("docker image removal confirmation or image id is invalid")
+		}
+		return nil
 	case "compose_up", "compose_down":
 		if !request.Confirm || request.ComposeFile == "" || !composePathAllowed(request.ComposeFile, composeRoots) {
 			return ErrInvalid
@@ -227,6 +238,21 @@ func safeIdentifier(value string) bool {
 	}
 	for _, char := range value {
 		if !(char == '-' || char == '_' || char == '.' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9') {
+			return false
+		}
+	}
+	return true
+}
+
+func safeImageIdentifier(value string) bool {
+	if safeIdentifier(value) {
+		return true
+	}
+	if len(value) == 0 || len(value) > 128 {
+		return false
+	}
+	for _, char := range value {
+		if !(char == ':' || char == '-' || char == '_' || char == '.' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9') {
 			return false
 		}
 	}

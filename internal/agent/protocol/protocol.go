@@ -69,11 +69,18 @@ type FileEntry struct {
 // intentionally structured so neither a browser nor a Panel handler can send
 // an arbitrary system command to an Agent.
 type OperationRequest struct {
-	Area    string `json:"area"`
-	Action  string `json:"action"`
-	Name    string `json:"name,omitempty"`
-	PID     int    `json:"pid,omitempty"`
-	Confirm bool   `json:"confirm,omitempty"`
+	Area     string `json:"area"`
+	Action   string `json:"action"`
+	Name     string `json:"name,omitempty"`
+	PID      int    `json:"pid,omitempty"`
+	Confirm  bool   `json:"confirm,omitempty"`
+	Schedule string `json:"schedule,omitempty"`
+	Command  string `json:"command,omitempty"`
+	Scope    string `json:"scope,omitempty"`
+	User     string `json:"user,omitempty"`
+	Domain   string `json:"domain,omitempty"`
+	Root     string `json:"root,omitempty"`
+	Proxy    string `json:"proxy,omitempty"`
 }
 
 type OperationResponse struct {
@@ -160,6 +167,8 @@ type InventoryCommand struct {
 type DockerRequest struct {
 	Action      string `json:"action"`
 	ContainerID string `json:"containerId,omitempty"`
+	ImageID     string `json:"imageId,omitempty"`
+	VolumeName  string `json:"volumeName,omitempty"`
 	ComposeFile string `json:"composeFile,omitempty"`
 	Tail        int    `json:"tail,omitempty"`
 	Confirm     bool   `json:"confirm,omitempty"`
@@ -189,11 +198,18 @@ type DockerImage struct {
 	CreatedAt  string `json:"createdAt,omitempty"`
 }
 
+type DockerVolume struct {
+	Name       string `json:"name"`
+	Driver     string `json:"driver,omitempty"`
+	Mountpoint string `json:"mountpoint,omitempty"`
+}
+
 type DockerResponse struct {
 	Success    bool              `json:"success"`
 	Status     DockerStatus      `json:"status,omitempty"`
 	Containers []DockerContainer `json:"containers,omitempty"`
 	Images     []DockerImage     `json:"images,omitempty"`
+	Volumes    []DockerVolume    `json:"volumes,omitempty"`
 	Logs       []string          `json:"logs,omitempty"`
 	Output     string            `json:"output,omitempty"`
 	Error      string            `json:"error,omitempty"`

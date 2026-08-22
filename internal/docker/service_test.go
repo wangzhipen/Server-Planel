@@ -33,6 +33,12 @@ func TestValidateRequestRejectsShellAndUnsafeTargets(t *testing.T) {
 	if err := ValidateRequestWithRoots(protocol.DockerRequest{Action: "compose_down", ComposeFile: "/srv/panel/compose.yml", Confirm: true}, []string{"/srv/panel"}); err != nil {
 		t.Fatalf("configured compose root rejected: %v", err)
 	}
+	if err := ValidateRequest(protocol.DockerRequest{Action: "image_remove", ImageID: "sha256:abc", Confirm: true}); err != nil {
+		t.Fatalf("image removal rejected: %v", err)
+	}
+	if err := ValidateRequest(protocol.DockerRequest{Action: "volumes"}); err != nil {
+		t.Fatalf("volume listing rejected: %v", err)
+	}
 }
 
 func TestServiceReplacesSnapshotAndRetainsRealFields(t *testing.T) {

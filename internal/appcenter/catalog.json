@@ -1,0 +1,8 @@
+[
+  {"id":"wordpress","name":"WordPress","description":"WordPress + MySQL Compose 应用模板","composePath":"/opt/server-panel/compose/apps/wordpress.yml","services":["wordpress","mysql"],"requires":["MYSQL_ROOT_PASSWORD","MYSQL_DATABASE","MYSQL_USER","MYSQL_PASSWORD"]},
+  {"id":"halo","name":"Halo","description":"Halo 博客 Compose 应用模板","composePath":"/opt/server-panel/compose/apps/halo.yml","services":["halo"]},
+  {"id":"nginx","name":"Nginx","description":"Nginx 静态站点 Compose 应用模板","composePath":"/opt/server-panel/compose/apps/nginx.yml","services":["nginx"]},
+  {"id":"mysql","name":"MySQL","description":"MySQL 数据库 Compose 应用模板","composePath":"/opt/server-panel/compose/apps/mysql.yml","services":["mysql"],"requires":["MYSQL_ROOT_PASSWORD"]},
+  {"id":"redis","name":"Redis","description":"Redis 服务 Compose 应用模板","composePath":"/opt/server-panel/compose/apps/redis.yml","services":["redis"]},
+  {"id":"nextcloud","name":"Nextcloud","description":"Nextcloud 文件协作 Compose 应用模板","composePath":"/opt/server-panel/compose/apps/nextcloud.yml","services":["nextcloud","redis","db"],"requires":["MYSQL_ROOT_PASSWORD"]}
+]

@@ -74,8 +74,14 @@ func (r *recordingExecutor) RestartContainer(context.Context, string) (protocol.
 func (r *recordingExecutor) RemoveContainer(context.Context, string) (protocol.DockerResponse, error) {
 	return r.response("remove")
 }
+func (r *recordingExecutor) RemoveImage(context.Context, string) (protocol.DockerResponse, error) {
+	return r.response("image_remove")
+}
 func (r *recordingExecutor) ListImages(context.Context) (protocol.DockerResponse, error) {
 	return r.response("images")
+}
+func (r *recordingExecutor) ListVolumes(context.Context) (protocol.DockerResponse, error) {
+	return r.response("volumes")
 }
 func (r *recordingExecutor) ContainerLogs(context.Context, string, int) (protocol.DockerResponse, error) {
 	return r.response("logs")

@@ -43,4 +43,22 @@ func TestProductionHTTPRuntimeContracts(t *testing.T) {
 	if !strings.Contains(connect, "normalizeHost") {
 		t.Fatalf("connect runtime must normalize host field casing")
 	}
+	tools := read("linux-tools-runtime.js")
+	for _, marker := range []string{"data-v5-linux-tool", "/api/v4/hosts/", "confirm", "data-linux-tool-action"} {
+		if !strings.Contains(tools, marker) {
+			t.Fatalf("linux tools runtime missing binding %q", marker)
+		}
+	}
+	apps := read("app-center-runtime.js")
+	for _, marker := range []string{"/api/v4/apps/catalog", "data-app-deploy", "/docker"} {
+		if !strings.Contains(apps, marker) {
+			t.Fatalf("app center runtime missing binding %q", marker)
+		}
+	}
+	website := read("website-runtime.js")
+	for _, marker := range []string{"/api/v4/hosts/", "data-website-action", "data-website-domain"} {
+		if !strings.Contains(website, marker) {
+			t.Fatalf("website runtime missing binding %q", marker)
+		}
+	}
 }
