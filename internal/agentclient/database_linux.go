@@ -79,7 +79,11 @@ func databaseArgs(request protocol.DatabaseRequest) []string {
 	case "grant":
 		return append([]string{client}, append(args, "--execute=GRANT ALL PRIVILEGES ON "+quoteIdentifier(request.Database)+".* TO "+quoteString(request.User)+"@'%'")...)
 	case "backup", "restore":
-		return append([]string{client}, append(args, quoteIdentifier(request.Database))...)
+		target := request.Database
+		if action == "restore" {
+			target = request.RestoreDatabase
+		}
+		return append([]string{client}, append(args, quoteIdentifier(target))...)
 	default:
 		return nil
 	}

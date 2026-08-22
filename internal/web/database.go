@@ -16,16 +16,17 @@ import (
 )
 
 type databaseInput struct {
-	Action       string `json:"action"`
-	Engine       string `json:"engine"`
-	Port         int    `json:"port"`
-	CredentialID string `json:"credentialId"`
-	Database     string `json:"database"`
-	User         string `json:"user"`
-	Password     string `json:"password"`
-	BackupPath   string `json:"backupPath"`
-	BackupID     string `json:"backupId"`
-	Confirm      bool   `json:"confirm"`
+	Action          string `json:"action"`
+	Engine          string `json:"engine"`
+	Port            int    `json:"port"`
+	CredentialID    string `json:"credentialId"`
+	Database        string `json:"database"`
+	RestoreDatabase string `json:"restoreDatabase"`
+	User            string `json:"user"`
+	Password        string `json:"password"`
+	BackupPath      string `json:"backupPath"`
+	BackupID        string `json:"backupId"`
+	Confirm         bool   `json:"confirm"`
 }
 
 func (s *Server) databaseAPI(writer http.ResponseWriter, request *http.Request) {
@@ -254,7 +255,7 @@ func (s *Server) databaseMutate(writer http.ResponseWriter, request *http.Reques
 }
 
 func (s *Server) prepareDatabaseRequest(input databaseInput) (protocol.DatabaseRequest, func(), error) {
-	request := protocol.DatabaseRequest{Action: strings.ToLower(strings.TrimSpace(input.Action)), Engine: databaseservice.NormalizeEngine(input.Engine), Port: input.Port, Database: strings.TrimSpace(input.Database), User: strings.TrimSpace(input.User), BackupPath: strings.TrimSpace(input.BackupPath), Confirm: input.Confirm}
+	request := protocol.DatabaseRequest{Action: strings.ToLower(strings.TrimSpace(input.Action)), Engine: databaseservice.NormalizeEngine(input.Engine), Port: input.Port, Database: strings.TrimSpace(input.Database), RestoreDatabase: strings.TrimSpace(input.RestoreDatabase), User: strings.TrimSpace(input.User), BackupPath: strings.TrimSpace(input.BackupPath), Confirm: input.Confirm}
 	if request.Port == 0 {
 		request.Port = 3306
 	}

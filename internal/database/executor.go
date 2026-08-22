@@ -150,7 +150,7 @@ func commandFor(request protocol.DatabaseRequest) (string, error) {
 	case "backup":
 		return dump + args + " " + quoteIdentifier(request.Database) + " > " + shellQuote(request.BackupPath) + " && sha256sum " + shellQuote(request.BackupPath), nil
 	case "restore":
-		return "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + args + " " + quoteIdentifier(request.Database) + " < " + shellQuote(request.BackupPath), nil
+		return "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + args + " " + quoteIdentifier(request.RestoreDatabase) + " < " + shellQuote(request.BackupPath), nil
 	default:
 		return "", ErrInvalid
 	}

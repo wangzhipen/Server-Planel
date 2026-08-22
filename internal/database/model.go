@@ -119,7 +119,7 @@ func ValidateRequest(request protocol.DatabaseRequest, backupRoots []string) err
 			return ErrInvalid
 		}
 	case "restore":
-		if !SafeIdentifier(request.Database) || !SafeBackupPath(request.BackupPath, backupRoots) || !request.Confirm || !safeSHA256(request.ExpectedSHA256) {
+		if !SafeIdentifier(request.Database) || !SafeIdentifier(request.RestoreDatabase) || !SafeBackupPath(request.BackupPath, backupRoots) || !request.Confirm || !safeSHA256(request.ExpectedSHA256) {
 			return ErrInvalid
 		}
 	}

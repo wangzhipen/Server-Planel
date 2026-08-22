@@ -219,17 +219,18 @@ type DockerResponse struct {
 // Passwords are transient wire fields only; callers must never persist or log
 // them. Identifiers and backup paths are validated by both Panel and Agent.
 type DatabaseRequest struct {
-	Action         string `json:"action"`
-	Engine         string `json:"engine"`
-	Port           int    `json:"port,omitempty"`
-	AdminUsername  string `json:"adminUsername,omitempty"`
-	AdminPassword  string `json:"adminPassword,omitempty"`
-	Database       string `json:"database,omitempty"`
-	User           string `json:"user,omitempty"`
-	Password       string `json:"password,omitempty"`
-	BackupPath     string `json:"backupPath,omitempty"`
-	ExpectedSHA256 string `json:"expectedSha256,omitempty"`
-	Confirm        bool   `json:"confirm,omitempty"`
+	Action          string `json:"action"`
+	Engine          string `json:"engine"`
+	Port            int    `json:"port,omitempty"`
+	AdminUsername   string `json:"adminUsername,omitempty"`
+	AdminPassword   string `json:"adminPassword,omitempty"`
+	Database        string `json:"database,omitempty"`
+	RestoreDatabase string `json:"restoreDatabase,omitempty"`
+	User            string `json:"user,omitempty"`
+	Password        string `json:"password,omitempty"`
+	BackupPath      string `json:"backupPath,omitempty"`
+	ExpectedSHA256  string `json:"expectedSha256,omitempty"`
+	Confirm         bool   `json:"confirm,omitempty"`
 }
 
 type DatabaseEntry struct {
