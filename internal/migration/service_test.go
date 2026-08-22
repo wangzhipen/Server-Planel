@@ -201,7 +201,7 @@ INSERT INTO task_logs (task_id,sequence,stream,message,created_at) VALUES ('task
 		t.Fatalf("migrated task log = %q err=%v", logMessage, err)
 	}
 	var taskSQL string
-	if err := service.Database().QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks'`).Scan(&taskSQL); err != nil || !strings.Contains(taskSQL, "'docker'") {
+	if err := service.Database().QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks'`).Scan(&taskSQL); err != nil || !strings.Contains(taskSQL, "'docker'") || !strings.Contains(taskSQL, "'database'") {
 		t.Fatalf("upgraded task constraint = %s err=%v", taskSQL, err)
 	}
 }

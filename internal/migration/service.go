@@ -412,7 +412,7 @@ CREATE INDEX IF NOT EXISTS ai_usage_user_created ON ai_usage_records(user_id, cr
 	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS tasks (
  id TEXT PRIMARY KEY,
  user_id TEXT NOT NULL,
- source TEXT NOT NULL CHECK (source IN ('transfer','software','operations','batch','docker','automation')),
+ source TEXT NOT NULL CHECK (source IN ('transfer','software','operations','batch','docker','automation','database')),
  source_id TEXT NOT NULL DEFAULT '',
  host_id TEXT NOT NULL DEFAULT '',
  name TEXT NOT NULL,
@@ -497,7 +497,7 @@ func (s *Service) ensureDockerTaskSource(ctx context.Context) error {
 		return err
 	}
 	lowerSchema := strings.ToLower(schema.String)
-	if strings.Contains(lowerSchema, "'docker'") && strings.Contains(lowerSchema, "'automation'") {
+	if strings.Contains(lowerSchema, "'docker'") && strings.Contains(lowerSchema, "'automation'") && strings.Contains(lowerSchema, "'database'") {
 		return nil
 	}
 	tx, err := s.database.BeginTx(ctx, nil)
@@ -508,7 +508,7 @@ func (s *Service) ensureDockerTaskSource(ctx context.Context) error {
 	statements := []string{`DROP INDEX IF EXISTS tasks_user_updated`, `DROP INDEX IF EXISTS tasks_source_updated`, `DROP INDEX IF EXISTS tasks_host_updated`, `DROP INDEX IF EXISTS task_logs_task_sequence`, `ALTER TABLE task_logs RENAME TO task_logs_legacy`, `ALTER TABLE tasks RENAME TO tasks_legacy`, `CREATE TABLE tasks (
  id TEXT PRIMARY KEY,
  user_id TEXT NOT NULL,
- source TEXT NOT NULL CHECK (source IN ('transfer','software','operations','batch','docker','automation')),
+ source TEXT NOT NULL CHECK (source IN ('transfer','software','operations','batch','docker','automation','database')),
  source_id TEXT NOT NULL DEFAULT '',
  host_id TEXT NOT NULL DEFAULT '',
  name TEXT NOT NULL,
