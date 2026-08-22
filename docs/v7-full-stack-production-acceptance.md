@@ -3,6 +3,7 @@
 验收时间：2026-08-22（Asia/Shanghai）
 环境：腾讯云 Linux，`http://111.230.247.203:8080`（HTTP/WS，无 TLS）
 源码分支：`feature/v7-ecosystem`
+源码提交：`6cb9f2a`（已推送 `origin/feature/v7-ecosystem`）
 生产发布：`/opt/server-panel/releases/v7.0.0-v7fix11`
 版本：`v7.0.0`
 
