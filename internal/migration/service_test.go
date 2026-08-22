@@ -108,6 +108,20 @@ func TestSchemaIncludesExtensibleHostInventory(t *testing.T) {
 	}
 }
 
+func TestSchemaIncludesV6GroupsTagsAndPlugins(t *testing.T) {
+	service, err := Open(filepath.Join(t.TempDir(), "v6.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	for _, name := range []string{"host_groups", "host_tags", "host_group_bindings", "host_tag_bindings", "plugins"} {
+		var table string
+		if err := service.Database().QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&table); err != nil || table != name {
+			t.Fatalf("V6 table %q missing: %v", name, err)
+		}
+	}
+}
+
 func TestSchemaIncludesV41ProductizationStores(t *testing.T) {
 	service, err := Open(filepath.Join(t.TempDir(), "v4-panel.db"))
 	if err != nil {

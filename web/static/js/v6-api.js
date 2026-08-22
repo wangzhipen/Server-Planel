@@ -1,0 +1,9 @@
+(() => {
+  const request = async (url, options = {}) => {
+    const response = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json', ...(options.headers || {}) }, ...options });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.message || `请求失败（${response.status}）`);
+    return body;
+  };
+  globalThis.v6Api = Object.freeze({ get: url => request(url), post: (url, body) => request(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), patch: (url, body) => request(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
+})();

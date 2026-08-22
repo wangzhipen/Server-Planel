@@ -60,6 +60,12 @@ CREATE TABLE IF NOT EXISTS v4_data_migrations (name TEXT PRIMARY KEY, source_pat
 CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, role TEXT NOT NULL, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, enabled INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS credentials (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, username TEXT NOT NULL, encrypted_password TEXT, encrypted_private_key TEXT, encryption_version INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS hosts (id TEXT PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL, ssh_port INTEGER NOT NULL, rdp_port INTEGER NOT NULL, os TEXT NOT NULL, environment TEXT NOT NULL, monitor_type TEXT NOT NULL, connection_mode TEXT NOT NULL, credential_id TEXT, enabled INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, migration_source_id TEXT);
+CREATE TABLE IF NOT EXISTS host_groups (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, description TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS host_group_bindings (host_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, updated_at TEXT NOT NULL, FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE CASCADE, FOREIGN KEY (group_id) REFERENCES host_groups(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS host_group_bindings_group ON host_group_bindings(group_id);
+CREATE TABLE IF NOT EXISTS host_tags (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, color TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS host_tag_bindings (host_id TEXT NOT NULL, tag_id TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(host_id, tag_id), FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE CASCADE, FOREIGN KEY (tag_id) REFERENCES host_tags(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS host_tag_bindings_tag ON host_tag_bindings(tag_id);
 CREATE TABLE IF NOT EXISTS host_inventory (id TEXT PRIMARY KEY, host_id TEXT NOT NULL, category TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(host_id, category, key), FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS host_inventory_host_category ON host_inventory(host_id, category, key);
 CREATE TABLE IF NOT EXISTS docker_hosts (id TEXT PRIMARY KEY, host_id TEXT NOT NULL UNIQUE, docker_version TEXT NOT NULL DEFAULT '', compose_version TEXT NOT NULL DEFAULT '', access_mode TEXT NOT NULL DEFAULT '', installed INTEGER NOT NULL DEFAULT 0, running INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, updated_at TEXT NOT NULL, FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE CASCADE);
@@ -233,6 +239,18 @@ CREATE INDEX IF NOT EXISTS backups_created ON backups(created_at DESC);`)
  max_agents INTEGER NOT NULL,
  max_users INTEGER NOT NULL,
  issued_at TEXT NOT NULL
+);`)
+	if err != nil {
+		return err
+	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS plugins (
+ id TEXT PRIMARY KEY,
+ name TEXT NOT NULL,
+ version TEXT NOT NULL,
+ description TEXT NOT NULL DEFAULT '',
+ enabled INTEGER NOT NULL,
+ built_in INTEGER NOT NULL,
+ updated_at TEXT NOT NULL
 );`)
 	if err != nil {
 		return err

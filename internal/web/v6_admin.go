@@ -1,0 +1,258 @@
+package web
+
+import (
+	"context"
+	"net/http"
+	"strings"
+
+	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/hostmeta"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/plugin"
+)
+
+const productionPluginsContent = `<main data-v6-plugins><section class="card"><div class="panel-heading"><div><h2>插件管理</h2><p class="panel-subtitle">插件只声明扩展能力，不获得核心 Shell、凭据或数据库执行权限。</p></div><span class="ui-status-badge" data-v6-plugin-status>加载中</span></div><div class="table-wrap"><table class="table"><thead><tr><th>插件</th><th>版本</th><th>类型</th><th>状态</th><th>操作</th></tr></thead><tbody data-v6-plugin-list><tr><td colspan="5" class="empty-hint">正在加载</td></tr></tbody></table></div></section></main><script src="/static/js/v6-api.js"></script><script src="/static/js/v6-plugins-runtime.js"></script>`
+
+const productionHostGroupsContent = `<main data-v6-host-groups><section class="card"><div class="panel-heading"><div><h2>服务器分组与标签</h2><p class="panel-subtitle">用于多服务器总览筛选；成员只能查看已授权主机。</p></div><span class="ui-status-badge" data-v6-hostmeta-status>加载中</span></div><div class="form-grid"><div class="form-field"><label for="v6GroupName">分组名称</label><input id="v6GroupName" data-v6-group-name placeholder="生产"></div><div class="form-field"><label for="v6GroupDescription">说明</label><input id="v6GroupDescription" data-v6-group-description placeholder="生产环境主机"></div><div class="form-field"><label for="v6TagName">标签</label><input id="v6TagName" data-v6-tag-name placeholder="web"></div><div class="form-field"><label for="v6TagColor">颜色</label><input id="v6TagColor" data-v6-tag-color placeholder="#2563eb"></div></div><div class="inline-actions"><button class="btn btn-primary btn-sm" type="button" data-v6-create-group>创建分组</button><button class="btn btn-secondary btn-sm" type="button" data-v6-create-tag>创建标签</button><button class="btn btn-secondary btn-sm" type="button" data-v6-hostmeta-refresh>刷新</button></div><div class="table-wrap"><table class="table"><thead><tr><th>分组</th><th>说明</th><th>ID</th></tr></thead><tbody data-v6-group-list><tr><td colspan="3" class="empty-hint">正在加载</td></tr></tbody></table></div><div class="table-wrap"><table class="table"><thead><tr><th>标签</th><th>颜色</th><th>ID</th></tr></thead><tbody data-v6-tag-list><tr><td colspan="3" class="empty-hint">正在加载</td></tr></tbody></table></div></section></main><script src="/static/js/v6-api.js"></script><script src="/static/js/v6-hostmeta-runtime.js"></script>`
+
+func (s *Server) pluginsAPI(writer http.ResponseWriter, request *http.Request) {
+	if s.services.Plugins == nil || s.services.Auth == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "plugin manager unavailable")
+		return
+	}
+	user, ok := s.currentAuthUser(writer, request)
+	if !ok {
+		return
+	}
+	path := strings.Trim(strings.TrimPrefix(request.URL.Path, "/api/v6/plugins"), "/")
+	if request.Method == http.MethodGet {
+		items, err := s.services.Plugins.List(request.Context())
+		if err != nil {
+			writeAPIError(writer, http.StatusServiceUnavailable, "plugin list unavailable")
+			return
+		}
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "plugins": items})
+		return
+	}
+	if user.Role != "admin" {
+		writeAPIError(writer, http.StatusForbidden, "admin access required")
+		return
+	}
+	if request.Method == http.MethodPost && path == "" {
+		var item plugin.Plugin
+		if !decodeAgentRequest(writer, request, &item) {
+			return
+		}
+		// Built-in status is owned by the server registry; API callers may
+		// register an extension, but cannot forge a protected core plugin.
+		item.BuiltIn = false
+		if err := s.services.Plugins.Register(request.Context(), item); err != nil {
+			writeAPIError(writer, http.StatusBadRequest, err.Error())
+			return
+		}
+		s.recordAudit(request.Context(), user, "plugin.register", "", item.ID, "success", "plugin registered")
+		writeHostJSON(writer, http.StatusCreated, map[string]any{"success": true, "plugin": item})
+		return
+	}
+	id := strings.Trim(path, "/")
+	if id == "" || request.Method != http.MethodPatch {
+		writeAPIError(writer, http.StatusMethodNotAllowed, "plugin method not allowed")
+		return
+	}
+	var input struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if !decodeAgentRequest(writer, request, &input) || input.Enabled == nil {
+		writeAPIError(writer, http.StatusBadRequest, "enabled is required")
+		return
+	}
+	item, err := s.services.Plugins.SetEnabled(request.Context(), id, *input.Enabled)
+	if err != nil {
+		writeAPIError(writer, http.StatusNotFound, err.Error())
+		return
+	}
+	s.recordAudit(request.Context(), user, "plugin.toggle", "", item.ID, "success", "plugin state changed")
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "plugin": item})
+}
+
+func (s *Server) hostGroupsAPI(writer http.ResponseWriter, request *http.Request) {
+	if s.services.HostMeta == nil || s.services.Auth == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "host metadata unavailable")
+		return
+	}
+	user, ok := s.currentAuthUser(writer, request)
+	if !ok {
+		return
+	}
+	path := strings.Trim(strings.TrimPrefix(request.URL.Path, "/api/v6/host-groups"), "/")
+	if request.Method == http.MethodGet && path == "" {
+		groups, tags, gErr, tErr := s.visibleHostMetadata(request.Context(), user)
+		if gErr != nil || tErr != nil {
+			writeAPIError(writer, http.StatusServiceUnavailable, "host metadata unavailable")
+			return
+		}
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "groups": groups, "tags": tags})
+		return
+	}
+	if user.Role != "admin" {
+		writeAPIError(writer, http.StatusForbidden, "admin access required")
+		return
+	}
+	if request.Method == http.MethodPost && path == "" {
+		var input struct {
+			Kind, Name, Description, Color string `json:"-"`
+		}
+		var raw map[string]any
+		if !decodeAgentRequest(writer, request, &raw) {
+			return
+		}
+		kind, _ := raw["kind"].(string)
+		name, _ := raw["name"].(string)
+		description, _ := raw["description"].(string)
+		color, _ := raw["color"].(string)
+		input.Kind, input.Name, input.Description, input.Color = kind, name, description, color
+		if strings.EqualFold(kind, "tag") {
+			item, err := s.services.HostMeta.CreateTag(request.Context(), name, color)
+			if err != nil {
+				writeAPIError(writer, http.StatusBadRequest, err.Error())
+				return
+			}
+			s.recordAudit(request.Context(), user, "host.tag.create", "", item.ID, "success", "host tag created")
+			writeHostJSON(writer, http.StatusCreated, map[string]any{"success": true, "tag": item})
+			return
+		}
+		item, err := s.services.HostMeta.CreateGroup(request.Context(), name, description)
+		if err != nil {
+			writeAPIError(writer, http.StatusBadRequest, err.Error())
+			return
+		}
+		s.recordAudit(request.Context(), user, "host.group.create", "", item.ID, "success", "host group created")
+		writeHostJSON(writer, http.StatusCreated, map[string]any{"success": true, "group": item})
+		return
+	}
+	if path != "" && request.Method == http.MethodPatch {
+		var input struct{ Name, Description string }
+		if !decodeAgentRequest(writer, request, &input) {
+			return
+		}
+		item, err := s.services.HostMeta.UpdateGroup(request.Context(), path, input.Name, input.Description)
+		if err != nil {
+			writeAPIError(writer, http.StatusBadRequest, err.Error())
+			return
+		}
+		s.recordAudit(request.Context(), user, "host.group.update", "", item.ID, "success", "host group updated")
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "group": item})
+		return
+	}
+	if path != "" && request.Method == http.MethodDelete {
+		if err := s.services.HostMeta.DeleteGroup(request.Context(), path); err != nil {
+			writeAPIError(writer, http.StatusNotFound, err.Error())
+			return
+		}
+		s.recordAudit(request.Context(), user, "host.group.delete", "", path, "success", "host group deleted")
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true})
+		return
+	}
+	writeAPIError(writer, http.StatusMethodNotAllowed, "host group method not allowed")
+}
+
+func (s *Server) visibleHostMetadata(ctx context.Context, user auth.User) ([]hostmeta.Group, []hostmeta.Tag, error, error) {
+	if user.Role == "admin" {
+		groups, gErr := s.services.HostMeta.Groups(ctx)
+		tags, tErr := s.services.HostMeta.Tags(ctx)
+		return groups, tags, gErr, tErr
+	}
+	if s.services.Hosts == nil {
+		return nil, nil, hosts.ErrDenied, nil
+	}
+	visible, err := s.services.Hosts.AccessibleHosts(toHostUser(user))
+	if err != nil {
+		return nil, nil, err, nil
+	}
+	groupByID := map[string]hostmeta.Group{}
+	tagByID := map[string]hostmeta.Tag{}
+	for _, host := range visible {
+		metadata, err := s.services.HostMeta.Get(ctx, host.ID)
+		if err != nil {
+			return nil, nil, err, nil
+		}
+		if metadata.Group != nil {
+			groupByID[metadata.Group.ID] = *metadata.Group
+		}
+		for _, tag := range metadata.Tags {
+			tagByID[tag.ID] = tag
+		}
+	}
+	groups := make([]hostmeta.Group, 0, len(groupByID))
+	for _, group := range groupByID {
+		groups = append(groups, group)
+	}
+	tags := make([]hostmeta.Tag, 0, len(tagByID))
+	for _, tag := range tagByID {
+		tags = append(tags, tag)
+	}
+	return groups, tags, nil, nil
+}
+
+func (s *Server) hostMetadataAPI(writer http.ResponseWriter, request *http.Request) {
+	if s.services.HostMeta == nil || s.services.Hosts == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "host metadata unavailable")
+		return
+	}
+	user, ok := s.currentAuthUser(writer, request)
+	if !ok {
+		return
+	}
+	path := strings.Trim(strings.TrimPrefix(request.URL.Path, "/api/v6/hosts/"), "/")
+	parts := strings.Split(path, "/")
+	if len(parts) != 2 || parts[1] != "metadata" {
+		writeAPIError(writer, http.StatusBadRequest, "invalid host metadata path")
+		return
+	}
+	hostID := parts[0]
+	if _, err := s.services.Hosts.AuthorizeHost(toHostUser(user), hostID); err != nil {
+		writeAPIError(writer, http.StatusForbidden, "host access denied")
+		return
+	}
+	if request.Method == http.MethodGet {
+		item, err := s.services.HostMeta.Get(request.Context(), hostID)
+		if err != nil {
+			writeAPIError(writer, http.StatusBadGateway, "host metadata unavailable")
+			return
+		}
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "metadata": item})
+		return
+	}
+	if request.Method != http.MethodPatch || user.Role != "admin" {
+		writeAPIError(writer, http.StatusForbidden, "admin access required")
+		return
+	}
+	var input struct {
+		GroupID string   `json:"groupId"`
+		TagIDs  []string `json:"tagIds"`
+	}
+	if !decodeAgentRequest(writer, request, &input) {
+		return
+	}
+	item, err := s.services.HostMeta.Set(request.Context(), hostID, input.GroupID, input.TagIDs)
+	if err != nil {
+		writeAPIError(writer, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.recordAudit(request.Context(), user, "host.metadata.update", hostID, "", "success", "host metadata updated")
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "metadata": item})
+}
+
+func (s *Server) currentAuthUser(writer http.ResponseWriter, request *http.Request) (auth.User, bool) {
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil || s.services.Auth == nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return auth.User{}, false
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return auth.User{}, false
+	}
+	return user, true
+}

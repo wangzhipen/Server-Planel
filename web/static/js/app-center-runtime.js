@@ -12,7 +12,7 @@
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.message || `模板加载失败（${response.status}）`);
       const templates = Array.isArray(body.templates) ? body.templates : [];
-      list.innerHTML = templates.length ? templates.map((item) => `<article class="card"><div class="panel-heading"><div><h3>${esc(item.name)}</h3><p class="panel-subtitle">${esc(item.description)}</p></div><span class="ui-status-badge">${esc(item.id)}</span></div><p>服务：${esc((item.services || []).join('、'))}</p><p class="connection-note">Compose：<code>${esc(item.composePath)}</code></p><div class="inline-actions"><button class="btn btn-secondary btn-sm" type="button" data-app-plan="${esc(item.id)}">查看要求</button><button class="btn btn-primary btn-sm" type="button" data-app-deploy="${esc(item.composePath)}">部署</button></div></article>`).join('') : '<p class="empty-hint">暂无可用应用模板。</p>';
+      list.innerHTML = templates.length ? templates.map((item) => `<article class="card"><div class="panel-heading"><div><h3>${esc(item.name)} <small>v${esc(item.version || '-')}</small></h3><p class="panel-subtitle">${esc(item.description)}</p></div><span class="ui-status-badge">${esc(item.id)}</span></div><p>服务：${esc((item.services || []).join('、'))}</p><p>镜像：${esc((item.images || []).join('、') || '由模板提供')}</p><p class="connection-note">Compose：<code>${esc(item.composePath)}</code></p><div class="inline-actions"><button class="btn btn-secondary btn-sm" type="button" data-app-plan="${esc(item.id)}">查看详情</button><button class="btn btn-primary btn-sm" type="button" data-app-deploy="${esc(item.composePath)}">部署</button></div></article>`).join('') : '<p class="empty-hint">暂无可用应用模板。</p>';
       status.textContent = '已加载';
     } catch (error) { status.textContent = '失败'; list.innerHTML = `<p class="empty-hint">${esc(error.message || '应用模板不可用')}</p>`; }
   };
@@ -23,7 +23,7 @@
       if (!response.ok) throw new Error(body.message || '模板读取失败');
       const item = body.template || {};
       output.hidden = false;
-      output.textContent = `${item.name}\n服务：${(item.services || []).join(', ')}\nCompose：${item.composePath}\n需要环境变量：${(item.requires || []).join(', ') || '无'}`;
+      output.textContent = `${item.name} v${item.version || '-'}\n服务：${(item.services || []).join(', ')}\n镜像：${(item.images || []).join(', ') || '-'}\n端口：${(item.ports || []).join(', ') || '-'}\nVolume：${(item.volumes || []).join(', ') || '-'}\n依赖：${(item.dependencies || []).join(', ') || '无'}\nCompose：${item.composePath}\n需要环境变量：${(item.requires || []).join(', ') || '无'}`;
     } catch (error) { output.hidden = false; output.textContent = error.message || '模板读取失败'; }
   };
   const deploy = (composeFile) => {

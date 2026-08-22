@@ -438,7 +438,7 @@ func TestFormalPagesNeverRenderLegacyPendingContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := NewServer(services)
-	for _, path := range []string{"/dashboard", "/servers", "/monitor", "/terminal", "/files", "/transfers", "/remote-desktop", "/software", "/docker", "/host-operations", "/services", "/processes", "/ports", "/cron", "/network", "/security", "/database", "/apps", "/websites", "/alerts", "/audit", "/settings"} {
+	for _, path := range []string{"/dashboard", "/servers", "/monitor", "/terminal", "/files", "/transfers", "/remote-desktop", "/software", "/docker", "/host-operations", "/services", "/processes", "/ports", "/cron", "/network", "/security", "/database", "/apps", "/websites", "/plugins", "/host-groups", "/alerts", "/audit", "/settings"} {
 		t.Run(path, func(t *testing.T) {
 			request := httptest.NewRequest(http.MethodGet, path, nil)
 			request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
