@@ -77,6 +77,19 @@ func (s *Server) databaseAPI(writer http.ResponseWriter, request *http.Request) 
 		return
 	}
 	resource := parts[2]
+	if resource == "backups" && len(parts) == 4 {
+		if request.Method != http.MethodDelete || user.Role != "admin" || s.services.DatabaseBackups == nil {
+			writeAPIError(writer, http.StatusForbidden, "admin access required")
+			return
+		}
+		if err := s.services.DatabaseBackups.Delete(request.Context(), parts[3]); err != nil {
+			writeAPIError(writer, http.StatusNotFound, "database backup not found")
+			return
+		}
+		s.recordAudit(request.Context(), user, "database.backup.delete", hostID, parts[3], "success", "database backup deleted")
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true})
+		return
+	}
 	if resource == "databases" {
 		if len(parts) == 3 && request.Method == http.MethodGet {
 			s.databaseRead(writer, request, user, hostID, databaseInput{Action: "list_databases", Engine: request.URL.Query().Get("engine"), Port: queryInt(request, "port", 3306), CredentialID: request.URL.Query().Get("credentialId")})
@@ -243,6 +256,10 @@ func (s *Server) databaseMutate(writer http.ResponseWriter, request *http.Reques
 		if sha == "" {
 			sha = response.Output
 		}
+		if !isHexSHA256(sha) {
+			writeAPIError(writer, http.StatusBadGateway, "database backup checksum unavailable")
+			return
+		}
 		backup := databaseservice.Backup{ID: uuid.NewString(), HostID: hostID, Engine: databaseservice.NormalizeEngine(input.Engine), Database: input.Database, Path: input.BackupPath, SHA256: sha, CreatedAt: time.Now().UTC()}
 		if err := s.services.DatabaseBackups.Create(request.Context(), backup); err != nil {
 			writeAPIError(writer, http.StatusInternalServerError, "database backup record could not be saved")
@@ -281,8 +298,20 @@ func extractSHA256(value string) string {
 		if strings.HasPrefix(field, "sha256=") && len(strings.TrimPrefix(field, "sha256=")) == 64 {
 			return strings.TrimPrefix(field, "sha256=")
 		}
+		if len(field) == 64 && isHexSHA256(field) {
+			return strings.ToLower(field)
+		}
 	}
 	return ""
+}
+
+func isHexSHA256(value string) bool {
+	for _, char := range strings.ToLower(value) {
+		if !(char >= '0' && char <= '9' || char >= 'a' && char <= 'f') {
+			return false
+		}
+	}
+	return len(value) == 64
 }
 
 func (s *Server) writeDatabaseError(writer http.ResponseWriter, err error) {
