@@ -29,6 +29,7 @@ const (
 	SourceDocker     Source = "docker"
 	SourceBatch      Source = "batch"
 	SourceAutomation Source = "automation"
+	SourceDatabase   Source = "database"
 )
 
 type Task struct {

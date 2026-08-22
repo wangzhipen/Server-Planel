@@ -8,7 +8,7 @@
 #   * the new release is health-checked; on failure it rolls back automatically.
 set -euo pipefail
 
-RELEASE=${RELEASE:-v7.0.0}
+RELEASE=${RELEASE:-v7.0.1}
 BASE=/opt/server-panel
 DATA=/var/lib/server-panel
 ENV_FILE=/etc/server-panel.env

@@ -1,0 +1,184 @@
+package database
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
+	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	"golang.org/x/crypto/ssh"
+)
+
+type Executor interface {
+	AccessMode() string
+	Execute(context.Context, protocol.DatabaseRequest) (protocol.DatabaseResponse, error)
+}
+
+type AgentExecutor struct {
+	Sessions    *agentsession.Manager
+	Tunnel      *agenttunnel.Manager
+	User        hosts.User
+	HostID      string
+	BackupRoots []string
+}
+
+func (e *AgentExecutor) AccessMode() string { return "agent" }
+
+func (e *AgentExecutor) Execute(ctx context.Context, request protocol.DatabaseRequest) (protocol.DatabaseResponse, error) {
+	if e == nil || e.Sessions == nil || e.Tunnel == nil {
+		return protocol.DatabaseResponse{}, ErrUnavailable
+	}
+	if err := ValidateRequest(request, e.BackupRoots); err != nil {
+		return protocol.DatabaseResponse{}, err
+	}
+	session, err := e.Sessions.Open(ctx, e.User, e.HostID, agentsession.Database)
+	if err != nil {
+		return protocol.DatabaseResponse{}, err
+	}
+	defer e.Sessions.Close(session.ID)
+	channel, err := e.Tunnel.Open(session)
+	if err != nil {
+		return protocol.DatabaseResponse{}, err
+	}
+	defer e.Tunnel.Close(session.ID)
+	payload, _ := json.Marshal(request)
+	if err := channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Purpose: string(agentsession.Database), Payload: payload}); err != nil {
+		return protocol.DatabaseResponse{}, err
+	}
+	for {
+		frame, receiveErr := channel.Receive(ctx)
+		if receiveErr != nil {
+			return protocol.DatabaseResponse{}, receiveErr
+		}
+		if frame.Type == "error" {
+			return protocol.DatabaseResponse{}, errors.New(frame.Error)
+		}
+		if frame.Type != "data" {
+			continue
+		}
+		var response protocol.DatabaseResponse
+		if err := json.Unmarshal(frame.Payload, &response); err != nil {
+			return protocol.DatabaseResponse{}, errors.New("database response is invalid")
+		}
+		if !response.Success {
+			if response.Error == "" {
+				response.Error = "database operation failed"
+			}
+			return response, errors.New(response.Error)
+		}
+		return response, nil
+	}
+}
+
+type SSHExecutor struct {
+	Direct      *remote.DirectResolver
+	SSH         *remote.SSHClient
+	HostKey     ssh.HostKeyCallback
+	User        hosts.User
+	HostID      string
+	BackupRoots []string
+}
+
+func (e *SSHExecutor) AccessMode() string { return "ssh" }
+
+func (e *SSHExecutor) Execute(ctx context.Context, request protocol.DatabaseRequest) (protocol.DatabaseResponse, error) {
+	if e == nil || e.Direct == nil || e.SSH == nil || e.HostKey == nil {
+		return protocol.DatabaseResponse{}, ErrUnavailable
+	}
+	if err := ValidateRequest(request, e.BackupRoots); err != nil {
+		return protocol.DatabaseResponse{}, err
+	}
+	connection, err := e.Direct.Resolve(ctx, e.User, e.HostID)
+	if err != nil {
+		return protocol.DatabaseResponse{}, err
+	}
+	client, err := e.SSH.Connect(ctx, connection, e.HostKey)
+	if err != nil {
+		return protocol.DatabaseResponse{}, err
+	}
+	defer client.Close()
+	command, err := commandFor(request)
+	if err != nil {
+		return protocol.DatabaseResponse{}, err
+	}
+	output, err := client.RunWithEnv(ctx, command, map[string]string{"MYSQL_PWD": request.AdminPassword})
+	// Many OpenSSH servers disable the env channel by default. The fallback
+	// keeps the command fixed and shell-quotes the transient password while
+	// retaining compatibility with password-based Direct SSH hosts.
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "set environment") {
+		output, err = client.Run(ctx, "MYSQL_PWD="+shellQuote(request.AdminPassword)+" "+command)
+	}
+	if err != nil {
+		return protocol.DatabaseResponse{}, fmt.Errorf("database operation failed: %w", err)
+	}
+	return ParseResponse(request, output), nil
+}
+
+func commandFor(request protocol.DatabaseRequest) (string, error) {
+	if err := ValidateRequest(request, []string{"/opt/server-panel/acceptance/v7", "/var/lib/server-panel/data/backups"}); err != nil {
+		return "", err
+	}
+	client := "mariadb"
+	dump := "mariadb-dump"
+	args := " --protocol=tcp --host=127.0.0.1 --port=" + fmt.Sprintf("%d", request.Port) + " --user=" + shellQuote(request.AdminUsername) + " --batch --raw --skip-column-names"
+	action := strings.ToLower(strings.TrimSpace(request.Action))
+	switch action {
+	case "status":
+		return client + args + " --execute='SELECT VERSION()'", nil
+	case "list_databases":
+		return client + args + " --execute='SHOW DATABASES'", nil
+	case "create_database":
+		return client + args + " --execute='CREATE DATABASE " + quoteIdentifier(request.Database) + "'", nil
+	case "delete_database":
+		return client + args + " --execute='DROP DATABASE " + quoteIdentifier(request.Database) + "'", nil
+	case "list_users":
+		return client + args + " --execute=\"SELECT User,Host FROM mysql.user WHERE User NOT IN ('mariadb.sys','mysql.sys') ORDER BY User,Host\"", nil
+	case "create_user":
+		return client + args + " --execute=\"CREATE USER " + quoteString(request.User) + "@'%' IDENTIFIED BY " + quoteString(request.Password) + "\"", nil
+	case "update_user_password":
+		return client + args + " --execute=\"ALTER USER " + quoteString(request.User) + "@'%' IDENTIFIED BY " + quoteString(request.Password) + "\"", nil
+	case "delete_user":
+		return client + args + " --execute=\"DROP USER " + quoteString(request.User) + "@'%'\"", nil
+	case "grant":
+		return client + args + " --execute=\"GRANT ALL PRIVILEGES ON " + quoteIdentifier(request.Database) + ".* TO " + quoteString(request.User) + "@'%'\"", nil
+	case "backup":
+		return dump + args + " " + quoteIdentifier(request.Database) + " > " + shellQuote(request.BackupPath) + " && sha256sum " + shellQuote(request.BackupPath), nil
+	case "restore":
+		return "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + args + " " + quoteIdentifier(request.Database) + " < " + shellQuote(request.BackupPath), nil
+	default:
+		return "", ErrInvalid
+	}
+}
+
+func ParseResponse(request protocol.DatabaseRequest, output string) protocol.DatabaseResponse {
+	response := protocol.DatabaseResponse{Success: true, Output: strings.TrimSpace(output)}
+	if strings.EqualFold(strings.TrimSpace(request.Action), "status") {
+		response.Version = strings.TrimSpace(strings.Split(response.Output, "\n")[0])
+	}
+	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
+		fields := strings.Split(line, "\t")
+		if strings.EqualFold(strings.TrimSpace(request.Action), "list_databases") && len(fields) > 0 && fields[0] != "" {
+			response.Databases = append(response.Databases, protocol.DatabaseEntry{Name: fields[0]})
+		}
+		if strings.EqualFold(strings.TrimSpace(request.Action), "list_users") && len(fields) > 0 && fields[0] != "" {
+			user := protocol.DatabaseUser{Name: fields[0]}
+			if len(fields) > 1 {
+				user.Host = fields[1]
+			}
+			response.Users = append(response.Users, user)
+		}
+	}
+	return response
+}
+
+func quoteIdentifier(value string) string { return "`" + strings.ReplaceAll(value, "`", "``") + "`" }
+func quoteString(value string) string {
+	return "'" + strings.NewReplacer("\\", "\\\\", "'", "''", "\x00", "").Replace(value) + "'"
+}
+func shellQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }

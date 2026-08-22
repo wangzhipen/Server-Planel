@@ -29,6 +29,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/backup"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
+	databaseservice "github.com/dapenginfo/server-panel-v4/internal/database"
 	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/healthcheck"
 	"github.com/dapenginfo/server-panel-v4/internal/hostmeta"
@@ -52,7 +53,7 @@ const sessionCookie = "panel_v4_session"
 
 // serverVersion is the frozen product version for this release. It is reported by
 // the unauthenticated /health and /ready endpoints and surfaced in the UI footer.
-const serverVersion = "v7.0.0"
+const serverVersion = "v7.0.1"
 
 type Services struct {
 	Database            *sql.DB
@@ -89,6 +90,8 @@ type Services struct {
 	License             *license.Service
 	Docker              *dockerservice.Service
 	DockerController    *dockerservice.Controller
+	DatabaseService     *databaseservice.Service
+	DatabaseBackups     databaseservice.BackupStore
 	HostMeta            *hostmeta.Service
 	Plugins             *plugin.Service
 	Automation          *automation.Service
@@ -772,6 +775,18 @@ func (s *Server) licenseAPI(writer http.ResponseWriter, request *http.Request) {
 		s.recordAudit(request.Context(), user, "license.save", "", "current", "success", "license updated")
 		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "license": item})
 		return
+	case http.MethodDelete:
+		if user.Role != "admin" {
+			writeAPIError(writer, http.StatusForbidden, "admin access required")
+			return
+		}
+		if err := s.services.License.Delete(request.Context()); err != nil {
+			writeAPIError(writer, http.StatusInternalServerError, "license revoke failed")
+			return
+		}
+		s.recordAudit(request.Context(), user, "license.delete", "", "current", "success", "license revoked")
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true})
+		return
 	default:
 		writer.WriteHeader(http.StatusMethodNotAllowed)
 	}
@@ -852,11 +867,15 @@ func (s *Server) hostAPI(writer http.ResponseWriter, request *http.Request) {
 		s.dockerAPI(writer, request)
 		return
 	}
+	if strings.HasSuffix(request.URL.Path, "/database") || strings.Contains(request.URL.Path, "/database/") {
+		s.databaseAPI(writer, request)
+		return
+	}
 	if strings.HasSuffix(request.URL.Path, "/operations") || strings.Contains(request.URL.Path, "/operations/") || strings.HasSuffix(request.URL.Path, "/services") || strings.HasSuffix(request.URL.Path, "/processes") || strings.HasSuffix(request.URL.Path, "/ports") {
 		s.operationAPI(writer, request)
 		return
 	}
-	if strings.HasSuffix(request.URL.Path, "/cron") || strings.HasSuffix(request.URL.Path, "/network") || strings.HasSuffix(request.URL.Path, "/security") || strings.HasSuffix(request.URL.Path, "/database") || strings.HasSuffix(request.URL.Path, "/website") {
+	if strings.HasSuffix(request.URL.Path, "/cron") || strings.HasSuffix(request.URL.Path, "/network") || strings.HasSuffix(request.URL.Path, "/security") || strings.HasSuffix(request.URL.Path, "/website") {
 		s.operationAPI(writer, request)
 		return
 	}

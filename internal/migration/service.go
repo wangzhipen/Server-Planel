@@ -232,6 +232,19 @@ CREATE INDEX IF NOT EXISTS backups_created ON backups(created_at DESC);`)
 	if err != nil {
 		return err
 	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS database_backups (
+ id TEXT PRIMARY KEY,
+ host_id TEXT NOT NULL,
+ engine TEXT NOT NULL CHECK (engine IN ('mysql','mariadb')),
+ database_name TEXT NOT NULL,
+ path TEXT NOT NULL,
+ sha256 TEXT NOT NULL,
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS database_backups_host_created ON database_backups(host_id, created_at DESC);`)
+	if err != nil {
+		return err
+	}
 	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS licenses (
  id TEXT PRIMARY KEY,
  version TEXT NOT NULL,

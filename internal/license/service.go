@@ -9,6 +9,7 @@ import (
 type Store interface {
 	Get(context.Context) (License, error)
 	Save(context.Context, License) error
+	Delete(context.Context) error
 }
 type Service struct {
 	Store Store
@@ -36,6 +37,16 @@ func (s *Service) Save(ctx context.Context, item License) error {
 		item.IssuedAt = s.now()
 	}
 	return s.Store.Save(ctx, item)
+}
+
+// Delete clears the current license. It is intentionally exposed only to the
+// authenticated admin API and is used for revoking an expired/test license;
+// feature checks continue to fail closed when no license exists.
+func (s *Service) Delete(ctx context.Context) error {
+	if s == nil || s.Store == nil {
+		return errors.New("license unavailable")
+	}
+	return s.Store.Delete(ctx)
 }
 
 func (s *Service) Require(ctx context.Context, feature string) error {

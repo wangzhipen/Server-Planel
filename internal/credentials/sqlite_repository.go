@@ -31,6 +31,16 @@ func (r *sqliteRepository) Get(id string) (Record, error) {
 	row.Password, row.PrivateKey = password.String, privateKey.String
 	return row, nil
 }
+func (r *sqliteRepository) Delete(id string) error {
+	result, err := r.database.Exec(`DELETE FROM credentials WHERE id=?`, id)
+	if err != nil {
+		return err
+	}
+	if changed, _ := result.RowsAffected(); changed == 0 {
+		return errors.New("credential does not exist")
+	}
+	return nil
+}
 func nullIfEmpty(value string) any {
 	if value == "" {
 		return nil

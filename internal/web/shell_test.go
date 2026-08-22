@@ -63,7 +63,7 @@ func TestLoginSetsStrictHttpOnlySessionCookie(t *testing.T) {
 func TestHealthIsUnauthenticatedAndIdentifiesV7(t *testing.T) {
 	response := httptest.NewRecorder()
 	NewServer(NewTestServices()).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/health", nil))
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"version":"v7.0.0"`) {
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"version":"v7.0.1"`) {
 		t.Fatalf("health response = %d %s", response.Code, response.Body.String())
 	}
 }
@@ -248,7 +248,7 @@ func TestLegacyLayoutIsTheSingleShellForV4AndPendingPages(t *testing.T) {
 		response := httptest.NewRecorder()
 		server.ServeHTTP(response, request)
 		body := response.Body.String()
-		if response.Code != http.StatusOK || !strings.Contains(body, `id="panelNavigation"`) || !strings.Contains(body, `/legacy/css/v3.css`) || !strings.Contains(body, "服务器管理面板") || !strings.Contains(body, `id="themeToggle"`) || !strings.Contains(body, `id="aiLauncher"`) || !strings.Contains(body, `meta name="panel-app-version" content="v7.0.0"`) {
+		if response.Code != http.StatusOK || !strings.Contains(body, `id="panelNavigation"`) || !strings.Contains(body, `/legacy/css/v3.css`) || !strings.Contains(body, "服务器管理面板") || !strings.Contains(body, `id="themeToggle"`) || !strings.Contains(body, `id="aiLauncher"`) || !strings.Contains(body, `meta name="panel-app-version" content="v7.0.1"`) {
 			t.Fatalf("unified shell %s = %d %s", path, response.Code, body)
 		}
 		if strings.Contains(body, `<header class="top">`) || !strings.Contains(body, `class="topbar"`) || strings.Count(body, `data-panel-route=`) != 10 {

@@ -215,6 +215,41 @@ type DockerResponse struct {
 	Error      string            `json:"error,omitempty"`
 }
 
+// DatabaseRequest is a closed, structured MySQL/MariaDB management protocol.
+// Passwords are transient wire fields only; callers must never persist or log
+// them. Identifiers and backup paths are validated by both Panel and Agent.
+type DatabaseRequest struct {
+	Action         string `json:"action"`
+	Engine         string `json:"engine"`
+	Port           int    `json:"port,omitempty"`
+	AdminUsername  string `json:"adminUsername,omitempty"`
+	AdminPassword  string `json:"adminPassword,omitempty"`
+	Database       string `json:"database,omitempty"`
+	User           string `json:"user,omitempty"`
+	Password       string `json:"password,omitempty"`
+	BackupPath     string `json:"backupPath,omitempty"`
+	ExpectedSHA256 string `json:"expectedSha256,omitempty"`
+	Confirm        bool   `json:"confirm,omitempty"`
+}
+
+type DatabaseEntry struct {
+	Name string `json:"name"`
+}
+
+type DatabaseUser struct {
+	Name string `json:"name"`
+	Host string `json:"host,omitempty"`
+}
+
+type DatabaseResponse struct {
+	Success   bool            `json:"success"`
+	Version   string          `json:"version,omitempty"`
+	Databases []DatabaseEntry `json:"databases,omitempty"`
+	Users     []DatabaseUser  `json:"users,omitempty"`
+	Output    string          `json:"output,omitempty"`
+	Error     string          `json:"error,omitempty"`
+}
+
 // TunnelFrame is the single authenticated transport envelope shared by Agent
 // shell, file, transfer, and remote-desktop operations. Targets are never
 // supplied by a browser: the Panel creates purpose-bound session IDs first.

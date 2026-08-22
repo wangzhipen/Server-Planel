@@ -167,6 +167,7 @@ func (s *v7LicenseStore) Save(_ context.Context, item license.License) error {
 	s.item = item
 	return nil
 }
+func (s *v7LicenseStore) Delete(context.Context) error { s.item = license.License{}; return nil }
 
 func TestV7FeatureGateIsEnforcedByLicenseService(t *testing.T) {
 	store := auth.NewMemoryStore()

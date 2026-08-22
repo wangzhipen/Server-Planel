@@ -19,6 +19,7 @@ var errOperationInvalid = errors.New("operation is not allowed")
 
 const protocolPurposeInventory desktopPurpose = "inventory"
 const protocolPurposeDocker desktopPurpose = "docker"
+const protocolPurposeDatabase desktopPurpose = "database"
 
 func (o *Operations) inventory(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
 	var command protocol.InventoryCommand
@@ -42,6 +43,15 @@ func (o *Operations) docker(frame protocol.TunnelFrame, send func(protocol.Tunne
 	}
 	response := runDockerRequest(request)
 	_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(response)})
+}
+
+func (o *Operations) database(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
+	var request protocol.DatabaseRequest
+	if err := json.Unmarshal(frame.Payload, &request); err != nil || validateAgentDatabaseRequest(request) != nil {
+		_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(protocol.DatabaseResponse{Error: "database request is invalid"})})
+		return
+	}
+	_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(runDatabaseRequest(request))})
 }
 
 func (o *Operations) operationOpen(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {

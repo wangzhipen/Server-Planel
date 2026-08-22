@@ -10,6 +10,7 @@ type memoryStore struct{ item License }
 
 func (s *memoryStore) Get(context.Context) (License, error)       { return s.item, nil }
 func (s *memoryStore) Save(_ context.Context, item License) error { s.item = item; return nil }
+func (s *memoryStore) Delete(context.Context) error               { s.item = License{}; return nil }
 func TestLicenseValidation(t *testing.T) {
 	store := &memoryStore{item: License{Version: "v4.1", Edition: "community", ExpiresAt: time.Now().Add(time.Hour), MaxAgents: 2, MaxUsers: 3}}
 	service := NewService(store)

@@ -67,6 +67,11 @@ func InventoryCapabilities() []string {
 	if _, err := exec.LookPath("docker"); err == nil {
 		capabilities = append(capabilities, dockerservice.Capability)
 	}
+	if _, err := exec.LookPath("mariadb"); err == nil {
+		if _, dumpErr := exec.LookPath("mariadb-dump"); dumpErr == nil {
+			capabilities = append(capabilities, "database_management")
+		}
+	}
 	return capabilities
 }
 

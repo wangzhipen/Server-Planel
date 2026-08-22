@@ -23,6 +23,7 @@ type Record struct{ ID, Username, Password, PrivateKey string }
 type Repository interface {
 	Put(Record) error
 	Get(string) (Record, error)
+	Delete(string) error
 }
 type Resolver struct {
 	repository Repository
@@ -75,6 +76,12 @@ func (r *Resolver) Resolve(id string) (Secret, error) {
 		return Secret{}, err
 	}
 	return Secret{Username: row.Username, Password: password, PrivateKey: privateKey}, nil
+}
+func (r *Resolver) Delete(id string) error {
+	if r == nil || r.repository == nil || id == "" {
+		return errors.New("credential id is required")
+	}
+	return r.repository.Delete(id)
 }
 func (r *Resolver) seal(value string) (string, error) {
 	if value == "" {
@@ -143,4 +150,11 @@ func (r *memoryRepository) Get(id string) (Record, error) {
 		return Record{}, errors.New("credential does not exist")
 	}
 	return row, nil
+}
+func (r *memoryRepository) Delete(id string) error {
+	if _, ok := r.rows[id]; !ok {
+		return errors.New("credential does not exist")
+	}
+	delete(r.rows, id)
+	return nil
 }
