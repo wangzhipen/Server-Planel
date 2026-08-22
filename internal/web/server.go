@@ -203,6 +203,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v4/hosts", s.hostAPI)
 	s.mux.HandleFunc("/api/v4/hosts/", s.hostAPI)
 	s.mux.HandleFunc("/api/v4/credentials", s.credentialAPI)
+	s.mux.HandleFunc("/api/v4/credentials/", s.credentialAPI)
 	s.mux.HandleFunc("/api/v4/dashboard", s.dashboardAPI)
 	s.mux.HandleFunc("/api/v4/audit", s.auditAPI)
 	s.mux.HandleFunc("/api/v4/tasks", s.taskCenterAPI)
@@ -1314,7 +1315,7 @@ func (s *Server) testConnectionAPI(writer http.ResponseWriter, request *http.Req
 // secrets are encrypted by the server and only the public reference is
 // returned. Host records store the reference, never the credential material.
 func (s *Server) credentialAPI(writer http.ResponseWriter, request *http.Request) {
-	if request.Method != http.MethodPost {
+	if request.Method != http.MethodPost && request.Method != http.MethodDelete {
 		writer.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
@@ -1334,6 +1335,23 @@ func (s *Server) credentialAPI(writer http.ResponseWriter, request *http.Request
 	}
 	if user.Role != "admin" {
 		writeAPIError(writer, http.StatusForbidden, "admin access required")
+		return
+	}
+	if request.Method == http.MethodDelete {
+		id := strings.Trim(strings.TrimPrefix(request.URL.Path, "/api/v4/credentials/"), "/")
+		if id == "" {
+			id = strings.TrimSpace(request.URL.Query().Get("id"))
+		}
+		if id == "" || strings.Contains(id, "/") {
+			writeAPIError(writer, http.StatusBadRequest, "credential id is required")
+			return
+		}
+		if err := s.services.Credentials.Delete(id); err != nil {
+			writeAPIError(writer, http.StatusNotFound, "credential not found")
+			return
+		}
+		s.recordAudit(request.Context(), user, "credential.delete", "", "managed-value", "success", "deleted")
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true})
 		return
 	}
 	var input struct {

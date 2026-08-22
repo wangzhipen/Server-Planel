@@ -20,7 +20,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
 )
 
-const version = "7.0.0"
+const version = "7.0.1"
 
 func main() {
 	if len(os.Args) < 2 {

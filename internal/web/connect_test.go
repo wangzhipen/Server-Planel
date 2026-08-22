@@ -54,6 +54,19 @@ func TestCredentialAPIStoresSecretsServerSideAndReturnsReferenceOnly(t *testing.
 	if len(auditStore.events) != 1 || auditStore.events[0].Action != "credential.create" || auditStore.events[0].Target != "managed-value" || auditStore.events[0].Message != "stored" {
 		t.Fatalf("credential audit=%#v", auditStore.events)
 	}
+	deleteRequest := httptest.NewRequest(http.MethodDelete, "/api/v4/credentials/"+body.Credential.ID, nil)
+	deleteRequest.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	deleteResponse := httptest.NewRecorder()
+	NewServer(services).ServeHTTP(deleteResponse, deleteRequest)
+	if deleteResponse.Code != http.StatusOK || strings.Contains(deleteResponse.Body.String(), "secret") {
+		t.Fatalf("credential delete response=%d %s", deleteResponse.Code, deleteResponse.Body.String())
+	}
+	if _, err := resolver.Resolve(body.Credential.ID); err == nil {
+		t.Fatal("deleted credential still resolves")
+	}
+	if len(auditStore.events) != 2 || auditStore.events[1].Action != "credential.delete" || auditStore.events[1].Target != "managed-value" {
+		t.Fatalf("credential delete audit=%#v", auditStore.events)
+	}
 }
 
 func TestServersPageUsesLiveConnectRuntimeControls(t *testing.T) {
