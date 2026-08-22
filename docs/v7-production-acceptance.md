@@ -9,7 +9,7 @@
 
 部署时间：2026-08-22 17:37:27 至 17:41:12（Asia/Shanghai）
 
-代码提交：`55e7bb3 fix(v7): production acceptance fixes`
+代码提交：`55e7bb3 fix(v7): production acceptance fixes`；验收文档更新提交见 Git 历史
 前序生态切片：`667a86a feat(v7): add ecosystem foundation`
 
 ## 发布修复
@@ -86,8 +86,12 @@ SHA256 清单校验：PASS（`sha256sum -c` 全部通过）
 
 - 未认证访问 `/api/v7/plugins`、`/api/v7/automation`、`/api/v4/hosts`、`/api/v4/tasks` 均返回 401。
 - 所有生产 API 检查窗口未观察到 500。
-- 生产用户和 Host 数据未新增测试账号、未新增权限、未删除数据。
-- member 的伪造 host/task/plugin 越权闭环未执行，因为本次未创建临时生产 member；不能写 PASS。
+- 已执行临时 member 闭环：随机强密码仅在验收脚本内存中使用，未写入文档、日志或仓库。
+- 授权 Host：Monitoring HTTP 200、Inventory HTTP 200；伪造 hostId HTTP 403；member 写入 Plugin HTTP 403。
+- 撤销授权后，同一 member 会话访问原 Host 的 Monitoring 和 Inventory 均 HTTP 403，说明 HostAccessResolver 立即生效。
+- 删除后，原 member 会话访问 `/api/v4/hosts` HTTP 401；管理员查询该用户的 hostIds 为空。用户按现有软删除语义保留审计记录，不保留活动账号或权限数据。
+- Audit API 已看到 `user.create`、`user.host.grant`、`user.host.remove`、`user.delete` 成功记录，未包含密码或 credential。
+- 伪造 taskId 返回 HTTP 404（不存在资源不泄露，当前生产无第二用户任务可用于断言既有资源的 403）；因此该项不标记为严格 403 PASS。
 - 备份、配置和日志中未向报告写入 password、token、secret 或 credential。
 
 ## 自动化测试
@@ -103,4 +107,4 @@ SHA256 清单校验：PASS（`sha256sum -c` 全部通过）
 
 ## 已知限制与后续条件
 
-本次生产部署完成的是当前 V7 生态基础切片，不应宣称所有 V7 规划阶段已经完成。要把报告中的 PARTIAL/ENVIRONMENT UNAVAILABLE 项升级为 PASS，需要提供：可验收的 Direct SSH Host、安装 Docker 的测试 Host、AI Provider、应用/数据库测试目标、可登录的浏览器控制面，以及明确授权的临时 member 权限测试窗口。
+本次生产部署完成的是当前 V7 生态基础切片，不应宣称所有 V7 规划阶段已经完成。要把报告中的 PARTIAL/ENVIRONMENT UNAVAILABLE 项升级为 PASS，需要提供：可验收的 Direct SSH Host、安装 Docker 的测试 Host、AI Provider、应用/数据库测试目标和可登录的浏览器控制面。严格的既有任务 403 越权断言还需要一个可安全清理的跨用户测试任务；本次没有为此在生产留下任务记录。
