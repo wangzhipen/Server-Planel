@@ -6,11 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
+	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/inventory"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"github.com/dapenginfo/server-panel-v4/internal/transfer"
@@ -32,12 +35,22 @@ type desktopReader interface {
 	Capability(context.Context, hosts.User, string) (remote.Capability, error)
 }
 
+type inventoryReader interface {
+	List(context.Context, string) ([]inventory.Item, error)
+}
+
+type dockerReader interface {
+	Snapshot(context.Context, string) (dockerservice.Snapshot, error)
+}
+
 type Service struct {
 	Hosts     *hosts.AccessResolver
 	Agents    agentReader
 	Monitor   monitorReader
 	Transfers transferReader
 	Desktop   desktopReader
+	Inventory inventoryReader
+	Docker    dockerReader
 	Now       func() time.Time
 }
 
@@ -50,6 +63,9 @@ type Snapshot struct {
 	TunnelStatus  StatusAggregate   `json:"tunnelStatus"`
 	RemoteDesktop StatusAggregate   `json:"remoteDesktopStatus"`
 	HostDetails   []HostDetail      `json:"hostDetails"`
+	RecentTasks   []RecentItem      `json:"recentTasks"`
+	RecentAlerts  []RecentItem      `json:"recentAlerts"`
+	RecentBackups []RecentItem      `json:"recentBackups"`
 }
 
 type HostAggregate struct {
@@ -83,18 +99,33 @@ type StatusAggregate struct {
 }
 
 type HostDetail struct {
-	ID            string    `json:"id"`
-	Name          string    `json:"name"`
-	Address       string    `json:"address"`
-	Mode          string    `json:"mode"`
-	OS            string    `json:"os"`
-	Status        string    `json:"status"`
-	AgentID       string    `json:"agentId"`
-	AgentVersion  string    `json:"agentVersion"`
-	LastHeartbeat time.Time `json:"lastHeartbeat,omitempty"`
-	Monitoring    string    `json:"monitoring"`
-	Tunnel        string    `json:"tunnel"`
-	RemoteDesktop string    `json:"remoteDesktop"`
+	ID              string    `json:"id"`
+	Name            string    `json:"name"`
+	Address         string    `json:"address"`
+	Mode            string    `json:"mode"`
+	OS              string    `json:"os"`
+	Status          string    `json:"status"`
+	AgentID         string    `json:"agentId"`
+	AgentVersion    string    `json:"agentVersion"`
+	LastHeartbeat   time.Time `json:"lastHeartbeat,omitempty"`
+	Monitoring      string    `json:"monitoring"`
+	Tunnel          string    `json:"tunnel"`
+	RemoteDesktop   string    `json:"remoteDesktop"`
+	Kernel          string    `json:"kernel,omitempty"`
+	Uptime          string    `json:"uptime,omitempty"`
+	Load            float64   `json:"load,omitempty"`
+	Network         float64   `json:"networkBytesPerSecond,omitempty"`
+	Docker          string    `json:"docker,omitempty"`
+	WebsiteCount    int       `json:"websiteCount,omitempty"`
+	DatabaseCount   int       `json:"databaseCount,omitempty"`
+	RunningServices int       `json:"runningServices,omitempty"`
+}
+
+type RecentItem struct {
+	ID     string    `json:"id"`
+	Name   string    `json:"name"`
+	Status string    `json:"status"`
+	At     time.Time `json:"at,omitempty"`
 }
 
 func (s *Service) Snapshot(ctx context.Context, user hosts.User) (Snapshot, error) {
@@ -109,7 +140,7 @@ func (s *Service) Snapshot(ctx context.Context, user hosts.User) (Snapshot, erro
 	if s.Now != nil {
 		now = s.Now().UTC()
 	}
-	result := Snapshot{CapturedAt: now, HostDetails: make([]HostDetail, 0, len(items))}
+	result := Snapshot{CapturedAt: now, HostDetails: make([]HostDetail, 0, len(items)), RecentTasks: []RecentItem{}, RecentAlerts: []RecentItem{}, RecentBackups: []RecentItem{}}
 	result.Hosts.Total = len(items)
 	for _, host := range items {
 		detail := HostDetail{ID: host.ID, Name: host.Name, Address: host.Address, Mode: host.ConnectionMode, OS: host.OS, Status: "offline", Monitoring: "unavailable", Tunnel: "unavailable", RemoteDesktop: "unavailable"}
@@ -168,6 +199,26 @@ func (s *Service) Snapshot(ctx context.Context, user hosts.User) (Snapshot, erro
 				detail.Monitoring = "unavailable"
 			}
 		}
+		if s.Inventory != nil {
+			if items, inventoryErr := s.Inventory.List(ctx, host.ID); inventoryErr == nil {
+				applyInventory(&detail, items)
+			}
+		}
+		if s.Docker != nil {
+			if snapshot, dockerErr := s.Docker.Snapshot(ctx, host.ID); dockerErr == nil {
+				if snapshot.Host.Installed {
+					detail.Docker = snapshot.Host.Status
+					if detail.Docker == "" {
+						detail.Docker = "installed"
+					}
+				}
+				for _, container := range snapshot.Containers {
+					if strings.Contains(strings.ToLower(container.Status), "up") || strings.Contains(strings.ToLower(container.Status), "running") {
+						detail.RunningServices++
+					}
+				}
+			}
+		}
 		if s.Desktop != nil {
 			if capability, capabilityErr := s.Desktop.Capability(ctx, user, host.ID); capabilityErr == nil && capability.Supported {
 				detail.RemoteDesktop = "ready"
@@ -196,6 +247,9 @@ func (s *Service) Snapshot(ctx context.Context, user hosts.User) (Snapshot, erro
 		if listErr == nil {
 			result.Transfers.Total = len(items)
 			for _, item := range items {
+				if len(result.RecentTasks) < 10 {
+					result.RecentTasks = append(result.RecentTasks, RecentItem{ID: item.ID, Name: "文件传输", Status: string(item.Status), At: item.UpdatedAt})
+				}
 				switch item.Status {
 				case transfer.Queued, transfer.Running, transfer.Paused:
 					result.Transfers.Active++
@@ -208,6 +262,33 @@ func (s *Service) Snapshot(ctx context.Context, user hosts.User) (Snapshot, erro
 		}
 	}
 	return result, nil
+}
+
+func applyInventory(detail *HostDetail, items []inventory.Item) {
+	if detail == nil {
+		return
+	}
+	for _, item := range items {
+		value := strings.TrimSpace(item.Value)
+		switch strings.ToLower(strings.TrimSpace(item.Category)) + ":" + strings.ToLower(strings.TrimSpace(item.Key)) {
+		case "system:kernel":
+			detail.Kernel = value
+		case "system:uptime":
+			detail.Uptime = value
+		case "cpu:load":
+			if fields := strings.Fields(value); len(fields) > 0 {
+				_, _ = fmt.Sscanf(fields[0], "%f", &detail.Load)
+			}
+		}
+		if strings.EqualFold(item.Category, "network") && detail.Network == 0 {
+			var sample struct {
+				BytesPerSecond float64 `json:"bytesPerSecond"`
+			}
+			if json.Unmarshal([]byte(value), &sample) == nil {
+				detail.Network = sample.BytesPerSecond
+			}
+		}
+	}
 }
 
 // DecodeLatestSample is kept small and strict for callers displaying an Agent

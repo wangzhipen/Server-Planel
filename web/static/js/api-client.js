@@ -84,6 +84,9 @@
   const api = Object.freeze({
     get: (name, params, options) => request(pathFor(name, params), { ...options, method: 'GET' }),
     post: (name, params, body, options) => request(pathFor(name, params), { ...options, method: 'POST', body }),
+    // Response-compatible seam for legacy page runtimes during the V7.2
+    // migration. It still performs credentials and X-API-Contract checks.
+    fetch: checkedFetch,
     request,
     path: pathFor,
     syncRuntime,

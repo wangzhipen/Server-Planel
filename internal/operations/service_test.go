@@ -103,6 +103,10 @@ func TestWebsiteCommandsUseValidatedNginxFields(t *testing.T) {
 	if err != nil || !strings.Contains(statusCommand, "sudo -n nginx -t") {
 		t.Fatalf("website status command=%q err=%v", statusCommand, err)
 	}
+	sslCommand, err := commandFor("linux", protocol.OperationRequest{Area: "website", Action: "ssl_status", Domain: "example.test"})
+	if err != nil || !strings.Contains(sslCommand, "openssl x509") || !strings.Contains(sslCommand, "/etc/letsencrypt/live/example.test/fullchain.pem") {
+		t.Fatalf("website ssl command=%q err=%v", sslCommand, err)
+	}
 	if err := validate(protocol.OperationRequest{Area: "website", Action: "create", Domain: "example.test;rm", Root: "/var/www/example", Confirm: true}); err != ErrInvalidRequest {
 		t.Fatalf("unsafe website domain=%v", err)
 	}

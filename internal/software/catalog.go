@@ -21,6 +21,7 @@ const DefaultTargetDir = "/opt/server-panel/software"
 type Software struct {
 	ID, Name, Icon, Category, Description string
 	DefaultVersion                        string
+	LatestVersion                         string
 	Versions                              []string
 	Service, Website                      string
 }

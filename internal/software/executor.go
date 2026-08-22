@@ -351,6 +351,8 @@ func packageCommand(operation, softwareID string) (string, error) {
 	switch operation {
 	case "install":
 		return fmt.Sprintf("%s if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive $root_cmd apt-get update && DEBIAN_FRONTEND=noninteractive $root_cmd apt-get install -y -- %s; elif command -v dnf >/dev/null 2>&1; then $root_cmd dnf install -y -- %s; elif command -v yum >/dev/null 2>&1; then $root_cmd yum install -y -- %s; elif command -v apk >/dev/null 2>&1; then $root_cmd apk add --no-cache %s; else echo 'supported package manager not found' >&2; exit 127; fi", rootPrefix, packageName, packageName, packageName, packageName), nil
+	case "upgrade":
+		return fmt.Sprintf("%s if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive $root_cmd apt-get update && DEBIAN_FRONTEND=noninteractive $root_cmd apt-get install --only-upgrade -y -- %s; elif command -v dnf >/dev/null 2>&1; then $root_cmd dnf upgrade -y -- %s; elif command -v yum >/dev/null 2>&1; then $root_cmd yum update -y -- %s; elif command -v apk >/dev/null 2>&1; then $root_cmd apk upgrade --no-cache %s; else echo 'supported package manager not found' >&2; exit 127; fi", rootPrefix, packageName, packageName, packageName, packageName), nil
 	case "uninstall":
 		return fmt.Sprintf("%s if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive $root_cmd apt-get remove -y -- %s; elif command -v dnf >/dev/null 2>&1; then $root_cmd dnf remove -y -- %s; elif command -v yum >/dev/null 2>&1; then $root_cmd yum remove -y -- %s; elif command -v apk >/dev/null 2>&1; then $root_cmd apk del %s; else echo 'supported package manager not found' >&2; exit 127; fi", rootPrefix, packageName, packageName, packageName, packageName), nil
 	default:

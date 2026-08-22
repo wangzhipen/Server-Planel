@@ -20,7 +20,7 @@
     const sourceLabels = { transfer: '文件传输', software: '软件部署', operations: '主机操作', docker: 'Docker', batch: '批量任务' };
     const esc = (text) => String(text ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     async function request(url, options) {
-      const response = await fetch(url, Object.assign({ credentials: 'same-origin', headers: { 'Accept': 'application/json' } }, options || {}));
+      const response = await serverPanelApi.fetch(url, Object.assign({ credentials: 'same-origin', headers: { 'Accept': 'application/json' } }, options || {}));
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || data.message || ('HTTP ' + response.status));
       return data;

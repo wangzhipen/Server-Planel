@@ -43,7 +43,7 @@
     detail.innerHTML = `<div class="transfer-detail-head"><strong>${escape(task.SourcePath || '--')} → ${escape(task.DestinationPath || '--')}</strong><span class="transfer-status ${escape(task.Status)}">${escape(label)}</span></div><div class="progress-bar"><div class="progress-fill" style="width:${percent}%"></div></div><div class="transfer-detail-grid"><span>已传输 <b>${formatSize(task.Transferred || 0)}</b></span><span>总大小 <b>${formatSize(task.Size || 0)}</b></span><span>校验 <b>${escape(task.Checksum || '未设置')}</b></span><span>更新时间 <b>${formatTime(task.UpdatedAt || task.CreatedAt)}</b></span></div>${task.Error ? `<p class="transfer-error">${escape(task.Error)}</p>` : ''}<div class="transfer-detail-actions">${action}</div>`;
   };
   const load = async () => {
-    const response = await fetch('/api/v4/transfers', { credentials: 'same-origin' });
+    const response = await serverPanelApi.fetch('/api/v4/transfers', { credentials: 'same-origin' });
     const body = await response.json();
     if (!response.ok) throw new Error(body.message || 'transfer list failed');
     state.tasks = body.tasks || [];
@@ -55,9 +55,9 @@
     const data = new FormData(event.currentTarget);
     const task = { SourceType: 'agent', SourceHostID: data.get('sourceHostId'), SourcePath: data.get('sourcePath'), DestinationType: 'agent', DestinationHostID: data.get('destinationHostId'), DestinationPath: data.get('destinationPath'), Size: Number(data.get('size')), Checksum: data.get('checksum') };
     try {
-      let response = await fetch('/api/v4/transfers', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(task) });
+      let response = await serverPanelApi.fetch('/api/v4/transfers', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(task) });
       let body = await response.json(); if (!response.ok) throw new Error(body.message || 'create failed');
-      response = await fetch(`/api/v4/transfers/${encodeURIComponent(body.task.ID)}/start`, { method: 'POST', credentials: 'same-origin' });
+      response = await serverPanelApi.fetch(`/api/v4/transfers/${encodeURIComponent(body.task.ID)}/start`, { method: 'POST', credentials: 'same-origin' });
       body = await response.json(); if (!response.ok) throw new Error(body.message || 'start failed');
       setStatusText('传输已启动'); await load();
     } catch (error) { setStatusText(error.message); }
@@ -67,7 +67,7 @@
     const id = button.dataset.id; const action = button.dataset.action;
     if (!id || !action) return;
     try {
-      const response = await fetch(`/api/v4/transfers/${encodeURIComponent(id)}/${encodeURIComponent(action)}`, { method: 'POST', credentials: 'same-origin' });
+      const response = await serverPanelApi.fetch(`/api/v4/transfers/${encodeURIComponent(id)}/${encodeURIComponent(action)}`, { method: 'POST', credentials: 'same-origin' });
       if (!response.ok) setStatusText('任务操作失败');
     } catch { setStatusText('任务操作失败'); }
     await load().catch(() => {});

@@ -72,6 +72,10 @@ var routes = []Route{
 	{Name: "ai.stream", Method: "POST", Path: "/api/v4/ai/chat/stream", Request: "AIRequest", Response: "text/event-stream", Permission: "authenticated", Feature: "ai"},
 	{Name: "users.list", Method: "GET", Path: "/api/v4/users", Response: "UserList", Permission: "admin", Feature: "users"},
 	{Name: "settings.panel", Method: "GET", Path: "/api/v4/settings/panel", Response: "PanelSettings", Permission: "admin", Feature: "settings"},
+	{Name: "diagnostics.report", Method: "GET", Path: "/api/v7/diagnostics", Response: "DiagnosticsReport", Permission: "admin", Feature: "diagnostics"},
+	{Name: "updates.current", Method: "GET", Path: "/api/v7/updates", Response: "UpdateMetadata", Permission: "admin", Feature: "updates"},
+	{Name: "updates.action", Method: "POST", Path: "/api/v7/updates", Request: "UpdateAction", Response: "UpdateMetadata", Permission: "admin", Feature: "updates"},
+	{Name: "hostWorkspace.snapshot", Method: "GET", Path: "/api/v7/hosts/{hostId}/workspace", Response: "HostWorkspace", Permission: "host-access", Feature: "servers"},
 }
 
 func Routes() []Route {

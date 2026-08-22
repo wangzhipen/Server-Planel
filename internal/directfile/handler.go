@@ -228,6 +228,75 @@ func (s *session) handle(request protocol.FileRequest, write func(any) error) er
 			entries = append(entries, entry(path.Join(value, item.Name()), item))
 		}
 		return write(map[string]any{"type": "data", "payload": entries})
+	case "search":
+		value, err := s.resolve(request.Path, false)
+		if err != nil {
+			return err
+		}
+		query := strings.TrimSpace(request.Target)
+		if query == "" || len(query) > 128 {
+			return errors.New("search query is invalid")
+		}
+		items, err := s.client.ReadDir(value)
+		if err != nil {
+			return err
+		}
+		entries := make([]protocol.FileEntry, 0, len(items))
+		for _, item := range items {
+			if !strings.Contains(strings.ToLower(item.Name()), strings.ToLower(query)) {
+				continue
+			}
+			entries = append(entries, entry(path.Join(value, item.Name()), item))
+			if len(entries) >= 200 {
+				break
+			}
+		}
+		return write(map[string]any{"type": "data", "payload": entries})
+	case "read":
+		value, err := s.resolve(request.Path, false)
+		if err != nil {
+			return err
+		}
+		if request.Length <= 0 || request.Length > 256<<10 {
+			request.Length = 256 << 10
+		}
+		file, err := s.client.Open(value)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		if request.Offset > 0 {
+			if _, err = file.Seek(request.Offset, io.SeekStart); err != nil {
+				return err
+			}
+		}
+		data := make([]byte, request.Length)
+		count, readErr := file.Read(data)
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return readErr
+		}
+		return write(map[string]any{"type": "data", "payload": map[string]any{"content": string(data[:count]), "offset": request.Offset, "length": count, "eof": count < int(request.Length)}})
+	case "write":
+		value, err := s.resolve(request.Path, true)
+		if err != nil {
+			return err
+		}
+		var data []byte
+		if len(request.Data) == 0 || json.Unmarshal(request.Data, &data) != nil || len(data) > 256<<10 {
+			return errors.New("file content is invalid")
+		}
+		file, err := s.client.OpenFile(value, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
+		if err != nil {
+			return err
+		}
+		if _, err = file.Write(data); err != nil {
+			_ = file.Close()
+			return err
+		}
+		if err = file.Close(); err != nil {
+			return err
+		}
+		return write(map[string]any{"type": "data", "payload": map[string]any{"success": true, "size": len(data)}})
 	case "mkdir":
 		value, err := s.resolve(request.Path, true)
 		if err != nil {
@@ -237,6 +306,43 @@ func (s *session) handle(request protocol.FileRequest, write func(any) error) er
 			return err
 		}
 		return write(map[string]any{"type": "data", "payload": map[string]any{"success": true, "path": value}})
+	case "copy":
+		from, err := s.resolve(request.Path, false)
+		if err != nil || s.isRoot(from) {
+			return errPathDenied
+		}
+		to, err := s.resolve(request.Target, true)
+		if err != nil {
+			return err
+		}
+		if _, err := s.client.Lstat(to); err == nil {
+			return errors.New("target already exists")
+		}
+		info, err := s.client.Stat(from)
+		if err != nil || !info.Mode().IsRegular() || info.Size() > 256<<20 {
+			return errors.New("file copy is invalid")
+		}
+		source, err := s.client.Open(from)
+		if err != nil {
+			return err
+		}
+		destination, err := s.client.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
+		if err != nil {
+			_ = source.Close()
+			return err
+		}
+		_, copyErr := io.Copy(destination, source)
+		closeErr := destination.Close()
+		_ = source.Close()
+		if copyErr != nil {
+			_ = s.client.Remove(to)
+			return copyErr
+		}
+		if closeErr != nil {
+			_ = s.client.Remove(to)
+			return closeErr
+		}
+		return write(map[string]any{"type": "data", "payload": map[string]any{"success": true, "path": to, "size": info.Size()}})
 	case "delete":
 		value, err := s.resolve(request.Path, false)
 		if err != nil || s.isRoot(value) {

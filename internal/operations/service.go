@@ -282,7 +282,7 @@ func validateWebsiteRequest(request protocol.OperationRequest) error {
 	if !safeWebsiteDomain(request.Domain) {
 		return ErrInvalidRequest
 	}
-	if action == "config" || action == "delete" {
+	if action == "config" || action == "delete" || action == "ssl_status" {
 		return nil
 	}
 	if action == "create" || action == "update" {
@@ -447,6 +447,9 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 		return "sudo -n nginx -t", nil
 	case "config":
 		return "sudo -n cat -- " + shellQuote(fileName), nil
+	case "ssl_status":
+		certFile := "/etc/letsencrypt/live/" + domain + "/fullchain.pem"
+		return "if sudo -n test -r " + shellQuote(certFile) + "; then sudo -n openssl x509 -in " + shellQuote(certFile) + " -noout -subject -issuer -dates; else printf '%s\\n' 'certificate is not configured'; fi", nil
 	case "create", "update":
 		content := "server {\n    listen 80;\n    server_name " + domain + ";\n"
 		if request.Proxy != "" {

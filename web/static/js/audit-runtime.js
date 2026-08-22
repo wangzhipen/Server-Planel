@@ -43,7 +43,7 @@
   };
   const load = async () => {
     if (summary) summary.textContent = '读取中';
-    const response = await fetch(`/api/v4/audit?${query()}`, { credentials: 'same-origin' });
+    const response = await serverPanelApi.fetch(`/api/v4/audit?${query()}`, { credentials: 'same-origin' });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.message || '审计日志不可用');
     events = body.events || [];

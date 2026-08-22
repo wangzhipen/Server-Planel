@@ -9,7 +9,7 @@
  */
 (() => {
   const root = document.querySelector('[data-v4-software]');
-  if (!root) return;
+  if (!root || !globalThis.serverPanelApi) return;
   const $ = (selector) => root.querySelector(selector);
   const $$ = (selector) => [...root.querySelectorAll(selector)];
   const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -53,6 +53,16 @@
   const preflightButton = $('[data-software-preflight]');
   const installButton = $('[data-software-submit]');
   const uninstallButton = $('[data-software-uninstall]');
+  const upgradeButton = (() => {
+    if (!uninstallButton?.parentElement) return null;
+    const button = document.createElement('button');
+    button.className = 'btn btn-secondary btn-sm icon-label';
+    button.type = 'button';
+    button.dataset.softwareUpgrade = 'true';
+    button.textContent = '升级';
+    uninstallButton.parentElement.insertBefore(button, uninstallButton);
+    return button;
+  })();
 
   const state = {
     catalog: [],
@@ -67,19 +77,14 @@
     detailTerminal: false,
   };
 
-  const request = async (url, options) => {
-    const response = await fetch(url, { credentials: 'same-origin', ...options });
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body.message || `请求失败（HTTP ${response.status}）`);
-    return body;
-  };
+  const request = async (url, options = {}) => serverPanelApi.request(url, options);
   const postJSON = (url, payload) => request(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
 
   const STATUS_LABELS = { pending: '等待中', running: '进行中', success: '已完成', failed: '失败', cancelled: '已取消' };
   const statusLabel = (value) => STATUS_LABELS[String(value || '').toLowerCase()] || value || '-';
   const versionLabel = (version) => (version === 'system' ? '发行版推荐版' : version);
   const bundleVersionLabel = (version) => ({ stable: '发行版稳定版', 'common-lts': '常用长期支持版', custom: '自定义模块版本' }[version] || version);
-  const operationLabel = (value) => (value === 'uninstall' ? '卸载' : '安装');
+  const operationLabel = (value) => (value === 'uninstall' ? '卸载' : (value === 'upgrade' ? '升级' : '安装'));
   const terminalStatus = (value) => ['success', 'failed', 'cancelled'].includes(String(value || '').toLowerCase());
   const formatTaskTime = (value) => {
     if (!value) return '-';
@@ -154,7 +159,7 @@
     // Selecting a catalog card enables the top actions; the target host is
     // validated with a visible message when an action is clicked.
     const hasProduct = Boolean(state.selectedSoftwareId || state.selectedBundleId);
-    [preflightButton, installButton, uninstallButton].forEach((button) => { if (button) button.disabled = !hasProduct; });
+    [preflightButton, installButton, uninstallButton, upgradeButton].forEach((button) => { if (button) button.disabled = !hasProduct; });
   };
 
   const selectSoftware = (id) => {
@@ -463,6 +468,10 @@
   uninstallButton?.addEventListener('click', () => {
     if (state.selectedBundleId) { setMessage('架构方案暂不支持一键删除，请逐个卸载组件软件'); return; }
     void withBusy(uninstallButton, '删除中…', () => deploySingleSoftware('uninstall'));
+  });
+  upgradeButton?.addEventListener('click', () => {
+    if (state.selectedBundleId) { setMessage('架构方案请重新部署对应组件'); return; }
+    void withBusy(upgradeButton, '升级中…', () => deploySingleSoftware('upgrade'));
   });
 
   $('[data-software-bundle-preflight]')?.addEventListener('click', (event) => {

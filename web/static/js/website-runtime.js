@@ -11,7 +11,7 @@
     if (mutating && !window.confirm(`确定执行网站${action === 'delete' ? '删除' : '配置'}操作？`)) return;
     status.textContent = '执行中';
     try {
-      const response = await fetch(`/api/v4/hosts/${encodeURIComponent(hostId)}/website`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ area: 'website', action, domain: value('[data-website-domain]'), root: value('[data-website-root]'), proxy: value('[data-website-proxy]'), confirm: mutating }) });
+      const response = await serverPanelApi.fetch(`/api/v4/hosts/${encodeURIComponent(hostId)}/website`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ area: 'website', action, domain: value('[data-website-domain]'), root: value('[data-website-root]'), proxy: value('[data-website-proxy]'), confirm: mutating }) });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.message || `操作失败（${response.status}）`);
       output.textContent = body.result?.output || '操作完成';

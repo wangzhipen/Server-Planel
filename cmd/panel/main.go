@@ -405,6 +405,23 @@ func main() {
 		} else {
 			b.WriteString("docker: no snapshot available\n")
 		}
+		if items, inventoryErr := inventoryService.List(ctx, host.ID); inventoryErr == nil {
+			fmt.Fprintf(&b, "inventory: items=%d\n", len(items))
+		}
+		if tasks, _, taskErr := taskCenterService.List(ctx, userID, role, taskcenter.Filter{HostID: host.ID, Limit: 20}); taskErr == nil {
+			counts := map[taskcenter.Status]int{}
+			for _, task := range tasks {
+				counts[task.Status]++
+			}
+			fmt.Fprintf(&b, "tasks: total=%d queued=%d running=%d failed=%d\n", len(tasks), counts[taskcenter.Queued], counts[taskcenter.Running], counts[taskcenter.Failed])
+		}
+		if records, backupErr := backupService.List(ctx, 20); backupErr == nil {
+			fmt.Fprintf(&b, "backups: recent=%d\n", len(records))
+		}
+		// Website and database details remain structured status owned by their
+		// existing APIs; no credentials or arbitrary output are passed to AI.
+		b.WriteString("website: use authorized website status endpoint\n")
+		b.WriteString("database: use authorized database status endpoint\n")
 		fmt.Fprintf(&b, "contextType=%s\n", contextType)
 		b.WriteString("The assistant is read-only: it must not execute commands or mutate resources; any suggested command requires explicit user confirmation.")
 		return b.String(), nil
@@ -415,7 +432,7 @@ func main() {
 	}
 	monitorService.Alerts = alertService
 	alertService.Start(context.Background(), monitorService.Collector, time.Minute)
-	dashboardService := &dashboard.Service{Hosts: hostResolver, Agents: agents, Monitor: monitorService, Transfers: transferService, Desktop: remoteDesktop}
+	dashboardService := &dashboard.Service{Hosts: hostResolver, Agents: agents, Monitor: monitorService, Transfers: transferService, Desktop: remoteDesktop, Inventory: inventoryService, Docker: dockerService}
 	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter(), Audit: auditService}
 	directFileHandler := &directfile.Handler{Auth: authService, Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Roots: parseDirectFileRoots(os.Getenv("PANEL_V4_DIRECT_ALLOWED_ROOTS")), Audit: auditService}
 	services := web.Services{Database: migrations.Database(), Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, TaskCenter: taskCenterService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DatabaseService: databaseService, DatabaseBackups: databaseservice.NewSQLiteBackupStore(migrations.Database()), HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, LegacyRoot: legacyRoot, LegacyFS: embeddedLegacyFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService}

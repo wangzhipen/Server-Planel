@@ -259,12 +259,94 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 			values = append(values, protocol.FileEntry{Name: entry.Name(), Path: filepath.Join(path, entry.Name()), Directory: entry.IsDir(), Size: size, ModifiedAt: modified})
 		}
 		result = values
+	case "search":
+		query := strings.TrimSpace(request.Target)
+		if query == "" || len(query) > 128 {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "search query is invalid"})
+			return
+		}
+		values := make([]protocol.FileEntry, 0, 200)
+		_ = filepath.Walk(path, func(candidate string, info os.FileInfo, walkErr error) error {
+			if walkErr != nil || len(values) >= 200 {
+				return nil
+			}
+			if info != nil && strings.Contains(strings.ToLower(info.Name()), strings.ToLower(query)) {
+				values = append(values, protocol.FileEntry{Name: info.Name(), Path: candidate, Directory: info.IsDir(), Size: info.Size(), ModifiedAt: info.ModTime().UTC().Format(time.RFC3339Nano)})
+			}
+			return nil
+		})
+		result = values
+	case "read":
+		if request.Length <= 0 || request.Length > 256<<10 {
+			request.Length = 256 << 10
+		}
+		file, readErr := os.Open(path)
+		if readErr != nil {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file read failed"})
+			return
+		}
+		if request.Offset > 0 {
+			_, readErr = file.Seek(request.Offset, io.SeekStart)
+		}
+		data := make([]byte, request.Length)
+		count, copyErr := file.Read(data)
+		_ = file.Close()
+		if readErr != nil || copyErr != nil && copyErr != io.EOF {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file read failed"})
+			return
+		}
+		result = map[string]any{"content": string(data[:count]), "offset": request.Offset, "length": count, "eof": count < int(request.Length)}
+	case "write":
+		var data []byte
+		if len(request.Data) == 0 || json.Unmarshal(request.Data, &data) != nil || len(data) > 256<<10 {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file content is invalid"})
+			return
+		}
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file write failed"})
+			return
+		}
+		result = map[string]any{"success": true, "size": len(data)}
 	case "mkdir":
 		if err := os.MkdirAll(path, 0700); err != nil {
 			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "mkdir failed"})
 			return
 		}
 		result = map[string]bool{"success": true}
+	case "copy":
+		target, targetErr := o.files.Resolve(request.Target)
+		if targetErr != nil {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "target path is denied"})
+			return
+		}
+		if _, statErr := os.Stat(target); statErr == nil {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "target already exists"})
+			return
+		}
+		info, statErr := os.Stat(path)
+		if statErr != nil || !info.Mode().IsRegular() || info.Size() > 256<<20 {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file copy is invalid"})
+			return
+		}
+		source, openErr := os.Open(path)
+		if openErr != nil {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file copy failed"})
+			return
+		}
+		destination, createErr := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
+		if createErr == nil {
+			_, createErr = io.Copy(destination, source)
+			if closeErr := destination.Close(); createErr == nil {
+				createErr = closeErr
+			}
+		}
+		_ = source.Close()
+		if createErr != nil {
+			_ = os.Remove(target)
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file copy failed"})
+			return
+		}
+		result = map[string]any{"success": true, "path": target, "size": info.Size()}
 	case "delete":
 		if err := os.Remove(path); err != nil {
 			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "delete failed"})

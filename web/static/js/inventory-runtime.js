@@ -19,7 +19,7 @@
   async function load(refresh = false) {
     status.textContent = '加载中';
     try {
-      const response = await fetch(`/api/v4/hosts/${encodeURIComponent(hostId)}/inventory`, { method: refresh ? 'POST' : 'GET', credentials: 'same-origin', headers: { Accept: 'application/json', ...(refresh ? { 'Content-Type': 'application/json' } : {}) }, body: refresh ? '{}' : undefined });
+      const response = await serverPanelApi.fetch(`/api/v4/hosts/${encodeURIComponent(hostId)}/inventory`, { method: refresh ? 'POST' : 'GET', credentials: 'same-origin', headers: { Accept: 'application/json', ...(refresh ? { 'Content-Type': 'application/json' } : {}) }, body: refresh ? '{}' : undefined });
       const body = await response.json();
       if (!response.ok || !body.success) throw new Error(body.message || 'inventory unavailable');
       const items = Array.isArray(body.items) ? body.items : [];
@@ -28,13 +28,13 @@
       status.textContent = items.length ? 'Agent 已更新' : '等待 Agent';
       if (monitoring) {
         try {
-          const monitorResponse = await fetch(`/api/v4/hosts/${encodeURIComponent(hostId)}/monitor/current`, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+          const monitorResponse = await serverPanelApi.fetch(`/api/v4/hosts/${encodeURIComponent(hostId)}/monitor/current`, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
           const monitorBody = await monitorResponse.json();
           if (!monitorResponse.ok || !monitorBody.success) throw new Error(monitorBody.message || 'monitoring unavailable');
           const sample = monitorBody.sample || {};
           let historySummary = '';
           try {
-            const historyResponse = await fetch(`/api/v4/hosts/${encodeURIComponent(hostId)}/monitor/history?range=1h`, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+            const historyResponse = await serverPanelApi.fetch(`/api/v4/hosts/${encodeURIComponent(hostId)}/monitor/history?range=1h`, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
             const historyBody = await historyResponse.json();
             if (historyResponse.ok && historyBody.success) historySummary = ` · History ${Array.isArray(historyBody.points) ? historyBody.points.length : 0}`;
           } catch (_) { /* current metrics remain useful when history is unavailable */ }

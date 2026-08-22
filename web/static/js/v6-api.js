@@ -9,7 +9,7 @@
     return;
   }
   const request = async (url, options = {}) => {
-    const response = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json', ...(options.headers || {}) }, ...options });
+    const response = await serverPanelApi.fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json', ...(options.headers || {}) }, ...options });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.message || `请求失败（${response.status}）`);
     return body;

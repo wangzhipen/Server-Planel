@@ -64,7 +64,7 @@ import RFB from '../vendor/novnc/core/rfb.js?v=phase3-final';
     const id = desktopSessionId;
     desktopSessionId = '';
     if (id) {
-      void fetch(`/api/v4/remote-desktop/sessions/${encodeURIComponent(id)}`, {
+      void serverPanelApi.fetch(`/api/v4/remote-desktop/sessions/${encodeURIComponent(id)}`, {
         method: 'DELETE', credentials: 'same-origin', keepalive: true,
       });
     }
@@ -89,7 +89,7 @@ import RFB from '../vendor/novnc/core/rfb.js?v=phase3-final';
         setStatus('远程桌面协议不可用', 'error');
         return;
       }
-      const response = await fetch('/api/v4/remote-desktop/connect', {
+      const response = await serverPanelApi.fetch('/api/v4/remote-desktop/connect', {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ hostId: root.dataset.hostId, protocol: protocol.value }),
@@ -131,7 +131,7 @@ import RFB from '../vendor/novnc/core/rfb.js?v=phase3-final';
   };
 
   const capability = async () => {
-    const response = await fetch(`/api/v4/remote-desktop/${encodeURIComponent(root.dataset.hostId)}/capability`, { credentials: 'same-origin' });
+    const response = await serverPanelApi.fetch(`/api/v4/remote-desktop/${encodeURIComponent(root.dataset.hostId)}/capability`, { credentials: 'same-origin' });
     const body = await response.json();
     if (!response.ok) throw new Error(body.message || '能力检测失败');
     const value = body.capability || body;

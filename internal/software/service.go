@@ -167,7 +167,7 @@ func (s *Service) newTask(user hosts.User, hostID, operation, softwareID, versio
 	if s == nil || s.Hosts == nil || s.Store == nil {
 		return Task{}, ErrUnavailable
 	}
-	if operation != "install" && operation != "uninstall" {
+	if operation != "install" && operation != "uninstall" && operation != "upgrade" {
 		return Task{}, ErrInvalidTask
 	}
 	item, ok := GetSoftware(softwareID)

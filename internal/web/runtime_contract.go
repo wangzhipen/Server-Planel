@@ -67,6 +67,10 @@ func (s *Server) featuresAPI(writer http.ResponseWriter, request *http.Request) 
 }
 
 func (s *Server) hostCapabilitiesAPI(writer http.ResponseWriter, request *http.Request) {
+	if strings.HasSuffix(strings.TrimSpace(request.URL.Path), "/workspace") {
+		s.hostWorkspaceAPI(writer, request)
+		return
+	}
 	if request.Method != http.MethodGet || s.services.Hosts == nil || s.services.Auth == nil {
 		writeAPIError(writer, http.StatusServiceUnavailable, "host capability manifest unavailable")
 		return
