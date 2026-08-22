@@ -115,7 +115,7 @@ SHA256 清单校验：PASS（`sha256sum -c` 全部通过）
 - `go vet ./...`
 - `go build ./...`
 - `CGO_ENABLED=1 go test -race ./...`
-- 31 个 JS 文件 `node --check`
+- 88 个前端 JS 文件 `node --check`
 - `git diff --check`
 
 ## 已知限制与后续条件
