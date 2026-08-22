@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install.sh - first-time installation of Server Panel v4.1.
+# install.sh - first-time installation of Server Panel V7.
 #
 # Layout created:
 #   /opt/server-panel/current  -> releases/<release>
@@ -14,7 +14,7 @@
 # /etc/server-panel.env which is generated once with safe defaults.
 set -euo pipefail
 
-RELEASE=${RELEASE:-v4.1.0}
+RELEASE=${RELEASE:-v7.0.0}
 BASE=/opt/server-panel
 DATA=/var/lib/server-panel
 LOG=/var/log/server-panel
@@ -23,8 +23,8 @@ PANEL_BIN=${PANEL_BIN:-./server-panel-v4}
 AGENT_BIN=${AGENT_BIN:-./server-panel-v4-agent}
 WEB_DIR=${WEB_DIR:-./web}
 LEGACY_CSS_DIR=${LEGACY_CSS_DIR:-./css}
-HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:3000/health}
-READY_URL=${READY_URL:-http://127.0.0.1:3000/ready}
+HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:8080/health}
+READY_URL=${READY_URL:-http://127.0.0.1:8080/ready}
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
 [ -d "$WEB_DIR" ] || { echo "web directory not found: $WEB_DIR" >&2; exit 1; }
