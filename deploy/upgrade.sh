@@ -9,6 +9,7 @@
 set -euo pipefail
 
 RELEASE=${RELEASE:-v7.1.0}
+RUNTIME_VERSION=${RUNTIME_VERSION:-$RELEASE}
 BASE=/opt/server-panel
 DATA=/var/lib/server-panel
 ENV_FILE=/etc/server-panel.env
@@ -64,11 +65,14 @@ install -m 755 "$AGENT_BIN" "$STAGE_DIR/server-panel-v4-agent"
 install -d -m 755 "$STAGE_DIR/web" "$STAGE_DIR/css"
 cp -r "$WEB_DIR/." "$STAGE_DIR/web/"
 cp -r "$LEGACY_CSS_DIR/." "$STAGE_DIR/css/"
-printf '%s\n' "$RELEASE" > "$STAGE_DIR/VERSION"
+printf '%s\n' "$RUNTIME_VERSION" > "$STAGE_DIR/VERSION"
 binary_hash=$(sha256sum "$STAGE_DIR/server-panel-v4" | awk '{print $1}')
-frontend_hash=$(find "$STAGE_DIR/web/static" -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')
+frontend_hash=$(sed -n 's/.*"assetHash": *"\([^"]*\)".*/\1/p' "$STAGE_DIR/web/static/frontend-manifest.json")
+contract_hash=$(sed -n 's/.*"apiContractHash": *"\([^"]*\)".*/\1/p' "$STAGE_DIR/web/static/frontend-manifest.json")
+feature_hash=$(sed -n 's/.*"featureManifestHash": *"\([^"]*\)".*/\1/p' "$STAGE_DIR/web/static/frontend-manifest.json")
+[ -n "$frontend_hash" ] && [ -n "$contract_hash" ] && [ -n "$feature_hash" ] || { echo "frontend manifest is incomplete" >&2; exit 1; }
 cat > "$STAGE_DIR/release-manifest.json" <<EOF
-{"version":"$RELEASE","binaryHash":"$binary_hash","frontendHash":"$frontend_hash","contractVersion":"v7.1","buildTime":"$STAMP"}
+{"version":"$RUNTIME_VERSION","binaryHash":"$binary_hash","frontendHash":"$frontend_hash","contractHash":"$contract_hash","featureManifestHash":"$feature_hash","schemaVersion":7,"agentProtocol":"v4","contractVersion":"v7.1","buildTime":"$STAMP"}
 EOF
 chmod 644 "$STAGE_DIR/VERSION" "$STAGE_DIR/release-manifest.json"
 chown -R server-panel:server-panel "$STAGE_DIR"

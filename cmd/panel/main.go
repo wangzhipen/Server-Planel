@@ -3,13 +3,16 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	legacyassets "github.com/dapenginfo/server-panel-v4/css"
@@ -419,8 +422,32 @@ func main() {
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	server := &http.Server{Addr: address, Handler: web.NewServer(services), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
 	log.Printf("V4 panel HTTP listening on %s", address)
-	log.Fatal(server.ListenAndServe())
+	errCh := make(chan error, 1)
+	go func() { errCh <- server.ListenAndServe() }()
+	signalCh := make(chan os.Signal, 1)
+	signal.Notify(signalCh, os.Interrupt)
+	if sigterm := signalForTerminate(); sigterm != nil {
+		signal.Notify(signalCh, sigterm)
+	}
+	select {
+	case err := <-errCh:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	case sig := <-signalCh:
+		log.Printf("V4 panel shutting down on %s", sig)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := server.Shutdown(ctx); err != nil {
+			log.Printf("V4 panel graceful shutdown failed: %v", err)
+		}
+	}
 }
+
+// signalForTerminate is isolated for Windows builds, where syscall.SIGTERM
+// is not available. Linux production builds register SIGTERM; local Windows
+// development still gets Ctrl-C through os.Interrupt.
+func signalForTerminate() os.Signal { return syscall.SIGTERM }
 
 func formatAILogEntry(entry logcenter.Entry) string {
 	return fmt.Sprintf("log: time=%s source=%s level=%s hostId=%s taskId=%s\n", entry.CreatedAt.UTC().Format(time.RFC3339), entry.Source, entry.Level, entry.HostID, entry.TaskID)
