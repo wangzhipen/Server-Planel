@@ -126,7 +126,8 @@ func commandFor(request protocol.DatabaseRequest) (string, error) {
 	}
 	client := "mariadb"
 	dump := "mariadb-dump"
-	args := " --protocol=tcp --host=127.0.0.1 --port=" + fmt.Sprintf("%d", request.Port) + " --user=" + shellQuote(request.AdminUsername) + " --batch --raw --skip-column-names"
+	baseArgs := " --protocol=tcp --host=127.0.0.1 --port=" + fmt.Sprintf("%d", request.Port) + " --user=" + shellQuote(request.AdminUsername)
+	args := baseArgs + " --batch --raw --skip-column-names"
 	action := strings.ToLower(strings.TrimSpace(request.Action))
 	switch action {
 	case "status":
@@ -148,9 +149,9 @@ func commandFor(request protocol.DatabaseRequest) (string, error) {
 	case "grant":
 		return client + args + " --execute=" + shellQuote("GRANT ALL PRIVILEGES ON "+quoteIdentifier(request.Database)+".* TO "+quoteString(request.User)+"@'%'"), nil
 	case "backup":
-		return dump + args + " " + quoteIdentifier(request.Database) + " > " + shellQuote(request.BackupPath) + " && sha256sum " + shellQuote(request.BackupPath), nil
+		return dump + baseArgs + " " + shellQuote(request.Database) + " > " + shellQuote(request.BackupPath) + " && sha256sum " + shellQuote(request.BackupPath), nil
 	case "restore":
-		return "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + args + " " + quoteIdentifier(request.RestoreDatabase) + " < " + shellQuote(request.BackupPath), nil
+		return "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + args + " " + shellQuote(request.RestoreDatabase) + " < " + shellQuote(request.BackupPath), nil
 	default:
 		return "", ErrInvalid
 	}

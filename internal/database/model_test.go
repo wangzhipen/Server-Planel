@@ -1,7 +1,6 @@
 package database
 
 import (
-	"path/filepath"
 	"testing"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -27,8 +26,8 @@ func TestValidateRequestRejectsShellAndSQLInjection(t *testing.T) {
 }
 
 func TestValidateRequestRequiresConfirmationAndChecksum(t *testing.T) {
-	root := t.TempDir()
-	request := protocol.DatabaseRequest{Action: "restore", Engine: "mysql", Port: 13306, AdminUsername: "root", Database: "panel_test", RestoreDatabase: "panel_restore", BackupPath: filepath.Join(root, "panel.sql"), Confirm: true}
+	root := "/opt/server-panel/acceptance/v7"
+	request := protocol.DatabaseRequest{Action: "restore", Engine: "mysql", Port: 13306, AdminUsername: "root", Database: "panel_test", RestoreDatabase: "panel_restore", BackupPath: root + "/panel.sql", Confirm: true}
 	if err := ValidateRequest(request, []string{root}); err == nil {
 		t.Fatal("restore without checksum was accepted")
 	}

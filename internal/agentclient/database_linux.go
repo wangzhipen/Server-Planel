@@ -57,33 +57,34 @@ func databaseArgs(request protocol.DatabaseRequest) []string {
 	if strings.EqualFold(strings.TrimSpace(request.Action), "backup") {
 		client = "mariadb-dump"
 	}
-	args := []string{"--protocol=tcp", "--host=127.0.0.1", "--port=" + strconv.Itoa(request.Port), "--user=" + request.AdminUsername, "--batch", "--raw", "--skip-column-names"}
+	args := []string{"--protocol=tcp", "--host=127.0.0.1", "--port=" + strconv.Itoa(request.Port), "--user=" + request.AdminUsername}
+	queryArgs := append(append([]string{}, args...), "--batch", "--raw", "--skip-column-names")
 	action := strings.ToLower(strings.TrimSpace(request.Action))
 	switch action {
 	case "status":
-		return append([]string{client}, append(args, "--execute=SELECT VERSION()")...)
+		return append([]string{client}, append(queryArgs, "--execute=SELECT VERSION()")...)
 	case "list_databases":
-		return append([]string{client}, append(args, "--execute=SHOW DATABASES")...)
+		return append([]string{client}, append(queryArgs, "--execute=SHOW DATABASES")...)
 	case "create_database":
-		return append([]string{client}, append(args, "--execute=CREATE DATABASE "+quoteIdentifier(request.Database))...)
+		return append([]string{client}, append(queryArgs, "--execute=CREATE DATABASE "+quoteIdentifier(request.Database))...)
 	case "delete_database":
-		return append([]string{client}, append(args, "--execute=DROP DATABASE "+quoteIdentifier(request.Database))...)
+		return append([]string{client}, append(queryArgs, "--execute=DROP DATABASE "+quoteIdentifier(request.Database))...)
 	case "list_users":
-		return append([]string{client}, append(args, "--execute=SELECT User,Host FROM mysql.user WHERE User NOT IN ('mariadb.sys','mysql.sys') ORDER BY User,Host")...)
+		return append([]string{client}, append(queryArgs, "--execute=SELECT User,Host FROM mysql.user WHERE User NOT IN ('mariadb.sys','mysql.sys') ORDER BY User,Host")...)
 	case "create_user":
-		return append([]string{client}, append(args, "--execute=CREATE USER "+quoteString(request.User)+"@'%' IDENTIFIED BY "+quoteString(request.Password))...)
+		return append([]string{client}, append(queryArgs, "--execute=CREATE USER "+quoteString(request.User)+"@'%' IDENTIFIED BY "+quoteString(request.Password))...)
 	case "update_user_password":
-		return append([]string{client}, append(args, "--execute=ALTER USER "+quoteString(request.User)+"@'%' IDENTIFIED BY "+quoteString(request.Password))...)
+		return append([]string{client}, append(queryArgs, "--execute=ALTER USER "+quoteString(request.User)+"@'%' IDENTIFIED BY "+quoteString(request.Password))...)
 	case "delete_user":
-		return append([]string{client}, append(args, "--execute=DROP USER "+quoteString(request.User)+"@'%'")...)
+		return append([]string{client}, append(queryArgs, "--execute=DROP USER "+quoteString(request.User)+"@'%'")...)
 	case "grant":
-		return append([]string{client}, append(args, "--execute=GRANT ALL PRIVILEGES ON "+quoteIdentifier(request.Database)+".* TO "+quoteString(request.User)+"@'%'")...)
+		return append([]string{client}, append(queryArgs, "--execute=GRANT ALL PRIVILEGES ON "+quoteIdentifier(request.Database)+".* TO "+quoteString(request.User)+"@'%'")...)
 	case "backup", "restore":
 		target := request.Database
 		if action == "restore" {
 			target = request.RestoreDatabase
 		}
-		return append([]string{client}, append(args, quoteIdentifier(target))...)
+		return append([]string{client}, append(args, target)...)
 	default:
 		return nil
 	}

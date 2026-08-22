@@ -36,8 +36,13 @@ func TestRealSSHDatabaseGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	executor := &SSHExecutor{Direct: remote.NewDirectResolver(access, resolver), SSH: remote.NewSSHClient(remote.SSHClientOptions{}), HostKey: remote.NewFingerprintHostKeyCallback(map[string]string{address + ":" + strconv.Itoa(port): fingerprint}), User: hosts.User{ID: "admin", Role: "admin"}, HostID: "v7-accept-db", BackupRoots: []string{"/opt/server-panel/acceptance/v7"}}
-	request := protocol.DatabaseRequest{Action: "grant", Engine: "mariadb", Port: 13306, AdminUsername: username, AdminPassword: password, Database: "v7_accept_db", User: "v7_accept_user", Confirm: true}
-	if _, err = executor.Execute(context.Background(), request); err != nil {
-		t.Fatal(err)
+	requests := []protocol.DatabaseRequest{
+		{Action: "grant", Engine: "mariadb", Port: 13306, AdminUsername: username, AdminPassword: password, Database: "v7_accept_db", User: "v7_accept_user", Confirm: true},
+		{Action: "backup", Engine: "mariadb", Port: 13306, AdminUsername: username, AdminPassword: password, Database: "v7_accept_db", BackupPath: "/opt/server-panel/acceptance/v7/v7_accept_db.integration.sql"},
+	}
+	for _, request := range requests {
+		if _, err = executor.Execute(context.Background(), request); err != nil {
+			t.Fatalf("action %s failed: %v", request.Action, err)
+		}
 	}
 }

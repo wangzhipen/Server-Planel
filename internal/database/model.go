@@ -3,7 +3,7 @@ package database
 
 import (
 	"errors"
-	"path/filepath"
+	"path"
 	"strings"
 	"unicode"
 
@@ -59,17 +59,16 @@ func SafePassword(value string) bool {
 }
 
 func SafeBackupPath(value string, roots []string) bool {
-	value = filepath.Clean(strings.TrimSpace(value))
-	if value == "." || !filepath.IsAbs(value) {
+	value = path.Clean(strings.TrimSpace(value))
+	if value == "." || !path.IsAbs(value) {
 		return false
 	}
 	for _, root := range roots {
-		root = filepath.Clean(strings.TrimSpace(root))
+		root = path.Clean(strings.TrimSpace(root))
 		if root == "" {
 			continue
 		}
-		relative, err := filepath.Rel(root, value)
-		if err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		if root == "/" && path.IsAbs(value) || value == root || strings.HasPrefix(value, strings.TrimRight(root, "/")+"/") {
 			return true
 		}
 	}
