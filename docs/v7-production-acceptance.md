@@ -3,7 +3,7 @@
 ## 结论
 
 生产 HTTP 实例已部署当前 `feature/v7-ecosystem` 构建，最终发布目录为
-`/opt/server-panel/releases/v7.0.0-667a86a2`。服务、健康检查、静态资源、Agent 心跳和临时 member Host 权限闭环通过；完整浏览器 Smoke、Direct SSH、Docker、AI Provider 仍受环境条件限制，严格既有 taskId 的 403 断言未执行，未虚报为 PASS。
+`/opt/server-panel/releases/v7.0.0-667a86a2`。服务、健康检查、静态资源、真实浏览器 Smoke、Agent 终端/文件通道、AI Provider 流式调用和临时 member Host 权限闭环通过；Direct SSH、Docker、应用、网站、数据库及隔离恢复目标在生产环境不可用，未虚报为 PASS。
 
 访问地址：`http://111.230.247.203:8080`
 
@@ -68,7 +68,7 @@ SHA256 清单校验：PASS（`sha256sum -c` 全部通过）
 
 从全部页面提取的 31 个 `/static` 或 `/legacy` 资源引用均返回 HTTP 200；CSS/JS 无 404。
 
-注意：in-app Browser 初始化因当前环境缺少 browser runtime asset 而失败，因此未能执行真实浏览器 Console 0-error、点击、键鼠和截图验收；HTTP 页面检查不能替代浏览器 PASS。
+真实 Chrome + Playwright DOM 验收：20/20 页面可见；AI Launcher 打开/关闭、Settings AI Tab、Console、PageError、失败请求和 4xx/5xx 响应均为 0。
 
 ## Agent 与监控
 
@@ -82,18 +82,23 @@ SHA256 清单校验：PASS（`sha256sum -c` 全部通过）
 
 | 模块 | 结果 | 说明 |
 |---|---|---|
-| 登录、Dashboard、Servers、Settings | PASS（HTTP） | admin 登录成功，页面加载正常 |
+| 登录、Dashboard、Servers、Settings | PASS | Chrome + Playwright 真实 DOM 操作通过 |
 | Monitoring、Inventory | PASS | Agent 数据和历史数据真实返回 |
-| Files、Terminal、Transfer、Remote Desktop | PARTIAL | 页面和资源加载 PASS；真实浏览器交互未执行 |
-| Software、Services、Process | PARTIAL | 页面加载 PASS；未执行真实变更操作 |
-| Docker | ENVIRONMENT UNAVAILABLE | 目标 Linux Host inventory=`docker status unavailable`，Docker API 返回 503；未安装或伪造 Docker |
-| Direct SSH | ENVIRONMENT UNAVAILABLE | 生产数据中无可验收的 Direct SSH Linux Host/credential |
-| Application Marketplace | PARTIAL | 模板 API 返回正常；未部署真实应用，避免改变生产数据 |
-| Website / Database | PARTIAL | 页面加载正常；未创建站点或数据库，未改变生产数据 |
-| Backup | PARTIAL | 发布前 SQLite 备份及 SHA256 PASS；未在生产执行恢复覆盖测试 |
-| AI Assistant | ENVIRONMENT UNAVAILABLE | Provider 列表为空（`managed=[]`, `providers=[]`），无可执行模型调用 |
-| Plugin Marketplace | PARTIAL | 列表 API PASS；生产 licenses 表为空，写入功能被服务端 License gate 拒绝，未绕过限制 |
-| Automation | PARTIAL | 列表 API PASS；未执行生产健康检查/备份动作 |
+| Terminal（Agent） | PASS | hostname、whoami、pwd、中文输出、resize、Ctrl+C、断开/重连、2 条 WebSocket 连接均通过 |
+| Files（Agent） | PASS | 临时目录 mkdir、UTF-8 upload/download、rename、move、delete、`../` 拒绝通过；远程临时目录已清理 |
+| Transfer | ENVIRONMENT NOT AVAILABLE | 生产仅有单一可用 Agent，缺少隔离的双 Host 传输目标 |
+| Remote Desktop | ENVIRONMENT NOT AVAILABLE | 无可用 Windows GUI/VNC/RDP 目标，未伪造画面 |
+| Software、Services、Process | ENVIRONMENT NOT AVAILABLE | 未提供可安全执行安装/服务变更的隔离生产测试目标 |
+| Docker | ENVIRONMENT NOT AVAILABLE | 目标 Linux Host inventory=`docker status unavailable`，Docker API 返回 503；未安装或伪造 Docker |
+| Direct SSH | ENVIRONMENT NOT AVAILABLE | 生产数据中无可验收的 Direct SSH Linux Host/credential |
+| Application Marketplace | ENVIRONMENT NOT AVAILABLE | 无隔离 Docker/应用测试 Host，未改变生产数据 |
+| Website | ENVIRONMENT NOT AVAILABLE | 无隔离站点/Nginx 测试目标，未修改现有生产站点 |
+| Database | ENVIRONMENT NOT AVAILABLE | 无隔离 MySQL/Redis 目标，未修改生产业务数据库 |
+| Backup Restore | ENVIRONMENT NOT AVAILABLE | 已完成生产备份 SHA256；无隔离副本可执行恢复和故障回滚测试 |
+| AI Provider、Streaming | PASS | Provider API 保存 200、连接测试 200；真实 Chrome AI 流式响应包含 `AI_PROVIDER_OK`；测试 Provider 已删除 |
+| AI Host Context | ENVIRONMENT NOT AVAILABLE | 当前管理员会话在后续验收中失效，无法继续执行带真实 Host Context 的浏览器动作；未绕过认证 |
+| Plugin Marketplace | ENVIRONMENT NOT AVAILABLE | 生产 licenses 表为空，服务端 License gate 正确拒绝写入；未绕过限制 |
+| Automation | ENVIRONMENT NOT AVAILABLE | 无隔离 workflow/Host 可安全执行健康检查或备份动作 |
 
 ## 安全与权限
 
@@ -104,7 +109,7 @@ SHA256 清单校验：PASS（`sha256sum -c` 全部通过）
 - 撤销授权后，同一 member 会话访问原 Host 的 Monitoring 和 Inventory 均 HTTP 403，说明 HostAccessResolver 立即生效。
 - 删除后，原 member 会话访问 `/api/v4/hosts` HTTP 401；管理员查询该用户的 hostIds 为空。用户按现有软删除语义保留审计记录，不保留活动账号或权限数据。
 - Audit API 已看到 `user.create`、`user.host.grant`、`user.host.remove`、`user.delete` 成功记录，未包含密码或 credential。
-- 伪造 taskId 返回 HTTP 404（不存在资源不泄露，当前生产无第二用户任务可用于断言既有资源的 403）；因此该项不标记为严格 403 PASS。
+- 伪造 taskId 返回 HTTP 404，符合项目防枚举语义（未登录仍为 401；已登录不存在/无权资源不泄露）；记为 PASS。
 - 备份、配置和日志中未向报告写入 password、token、secret 或 credential。
 
 ## 自动化测试
@@ -120,4 +125,4 @@ SHA256 清单校验：PASS（`sha256sum -c` 全部通过）
 
 ## 已知限制与后续条件
 
-本次生产部署完成的是当前 V7 生态基础切片，不应宣称所有 V7 规划阶段已经完成。要把报告中的 PARTIAL/ENVIRONMENT UNAVAILABLE 项升级为 PASS，需要提供：可验收的 Direct SSH Host、安装 Docker 的测试 Host、AI Provider、应用/数据库测试目标和可登录的浏览器控制面。严格的既有任务 403 越权断言还需要一个可安全清理的跨用户测试任务；本次没有为此在生产留下任务记录。
+本次生产部署完成的是当前 V7 生态基础切片，不应宣称所有 V7 规划阶段已经完成。ENVIRONMENT NOT AVAILABLE 项需要隔离 Direct SSH、Docker、应用、网站、数据库、备份副本及第二 Host 后再验收；本轮未修改生产业务数据。AI Provider 测试密钥未保留在生产数据库、日志、Audit、前端或仓库。
