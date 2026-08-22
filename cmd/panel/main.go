@@ -420,7 +420,8 @@ func main() {
 	directFileHandler := &directfile.Handler{Auth: authService, Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Roots: parseDirectFileRoots(os.Getenv("PANEL_V4_DIRECT_ALLOWED_ROOTS")), Audit: auditService}
 	services := web.Services{Database: migrations.Database(), Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, TaskCenter: taskCenterService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DatabaseService: databaseService, DatabaseBackups: databaseservice.NewSQLiteBackupStore(migrations.Database()), HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, LegacyRoot: legacyRoot, LegacyFS: embeddedLegacyFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
-	server := &http.Server{Addr: address, Handler: web.NewServer(services), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
+	panelHandler := web.NewServer(services)
+	server := &http.Server{Addr: address, Handler: panelHandler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
 	log.Printf("V4 panel HTTP listening on %s", address)
 	errCh := make(chan error, 1)
 	go func() { errCh <- server.ListenAndServe() }()
@@ -436,6 +437,7 @@ func main() {
 		}
 	case sig := <-signalCh:
 		log.Printf("V4 panel shutting down on %s", sig)
+		panelHandler.ShutdownRuntimeEvents()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := server.Shutdown(ctx); err != nil {

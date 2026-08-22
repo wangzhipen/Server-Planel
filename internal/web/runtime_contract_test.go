@@ -90,6 +90,37 @@ func TestRuntimeEventsSendsReadyAndReconnectEvents(t *testing.T) {
 	cancel()
 }
 
+func TestRuntimeEventsCloseWhenServerShutdownIsRequested(t *testing.T) {
+	server := NewServer(NewTestServices())
+	httpServer := httptest.NewServer(server)
+	defer httpServer.Close()
+	response, err := http.Get(httpServer.URL + "/api/v7/runtime/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	reader := bufio.NewReader(response.Body)
+	for i := 0; i < 3; i++ {
+		if _, err = reader.ReadString('\n'); err != nil {
+			t.Fatal(err)
+		}
+	}
+	server.ShutdownRuntimeEvents()
+	done := make(chan error, 1)
+	go func() {
+		_, readErr := reader.ReadString('\n')
+		done <- readErr
+	}()
+	select {
+	case readErr := <-done:
+		if readErr == nil {
+			t.Fatal("runtime SSE remained open after shutdown")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("runtime SSE did not close after shutdown")
+	}
+}
+
 func TestEmbeddedStaticAssetsAreServedByPanel(t *testing.T) {
 	services := NewTestServices()
 	services.StaticFS = webassets.StaticFS

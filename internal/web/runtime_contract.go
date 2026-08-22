@@ -216,6 +216,8 @@ func (s *Server) runtimeEventsAPI(writer http.ResponseWriter, request *http.Requ
 		select {
 		case <-request.Context().Done():
 			return
+		case <-s.runtimeShutdown:
+			return
 		case event, open := <-channel:
 			if !open || !write(event) {
 				return
@@ -226,6 +228,16 @@ func (s *Server) runtimeEventsAPI(writer http.ResponseWriter, request *http.Requ
 			}
 		}
 	}
+}
+
+// ShutdownRuntimeEvents closes long-lived browser streams before the process
+// asks net/http to drain active connections. This keeps systemd upgrades from
+// leaving EventSource with an incomplete chunked response.
+func (s *Server) ShutdownRuntimeEvents() {
+	if s == nil || s.runtimeShutdown == nil {
+		return
+	}
+	s.runtimeShutdownOnce.Do(func() { close(s.runtimeShutdown) })
 }
 
 // PublishRuntimeEvent is the integration seam used by authentication, Agent
