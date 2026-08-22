@@ -37,6 +37,19 @@ SHA256 清单校验：PASS（`sha256sum -c` 全部通过）
 
 备份文件均为 root-only `0600`，未提交仓库。
 
+备份清单（UTC 目录时间 `2026-08-22T09:36:10Z`）：
+
+| 文件 | 字节数 | SHA256 |
+|---|---:|---|
+| `v4-panel.db` | 5120000 | `af4c888d76cabbce99980e25f55f93744ee5d53c6feeb1e4317ab0a960b83e3b` |
+| `panel.db` | 1585152 | `3ddaf009ab848c438e1fbb13e0de79cdc4293cc9e717fb7066eaad787cbedb71` |
+| `server-panel.env` | 1129 | `6aeb22909bf5e5c48dbbaa97d80778624a35d5a01689864d433ce8c984809c3e` |
+| `agent-config.json` | 288 | `56b9516e4c9a2a9a481fcbea81eb7d08ff6d58221df580cc93ee9d45db68d7a1` |
+| `auth.json` | 206 | `624de51fb318af08f7afd5b1dddb0e8ac716b6994b34b98d9d2a3ad6dad428c3` |
+| `previous-version` | 21 | `63fd1dd5cf163d51b58c898baff1f0b705478cac7e7e909711bf3c6f73d26aaa` |
+
+以上 SHA256 已在生产机执行 `sha256sum -c` 全部通过。
+
 ## 生产服务
 
 | 检查 | 结果 | 证据 |
