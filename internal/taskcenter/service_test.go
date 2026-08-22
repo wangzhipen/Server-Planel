@@ -183,12 +183,16 @@ func TestSourceAdaptersDriveCancelAndRetry(t *testing.T) {
 func TestDockerTaskUsesDurableLifecycleAndSecretFreeSource(t *testing.T) {
 	store := newMemoryStore()
 	service := NewService(store)
-	task, err := service.Create(context.Background(), Task{UserID: "member", Source: SourceDocker, SourceID: EncodeDockerSource("host-1", protocol.DockerRequest{Action: "stop", ContainerID: "web-1"}), HostID: "host-1", Name: "Docker stop"})
+	task, err := service.Create(context.Background(), Task{UserID: "member", Source: SourceDocker, SourceID: EncodeDockerSourceWithMode("host-1", "ssh", protocol.DockerRequest{Action: "stop", ContainerID: "web-1"}), HostID: "host-1", Name: "Docker stop"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if task.Status != Queued {
 		t.Fatalf("Docker task status = %s", task.Status)
+	}
+	source, decodeErr := DecodeDockerSource(task.SourceID)
+	if decodeErr != nil || source.AccessMode != "ssh" {
+		t.Fatalf("Docker task access mode = %#v err=%v", source, decodeErr)
 	}
 	if _, err = service.Transition(context.Background(), "member", "member", task.ID, Running, "Docker 操作执行中"); err != nil {
 		t.Fatal(err)

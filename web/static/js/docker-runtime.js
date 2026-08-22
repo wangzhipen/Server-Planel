@@ -20,6 +20,7 @@
   }
   function setSummary(host, containerRows, imageRows) {
     const set = (name, value) => { const node = root.querySelector(`[data-docker-${name}]`); if (node) node.textContent = value; };
+    set('access-mode', host.accessMode === 'ssh' ? 'Direct SSH' : host.accessMode === 'agent' ? 'Agent' : '未知模式');
     set('installed', host.installed ? '已安装' : '未安装');
     set('version', host.dockerVersion || '-');
     set('running', host.running ? '运行中' : '未运行');
@@ -33,13 +34,14 @@
     const containerRows = Array.isArray(snapshot.containers) ? snapshot.containers : [];
     const imageRows = Array.isArray(snapshot.images) ? snapshot.images : [];
     setSummary(host, containerRows, imageRows);
+    message.textContent = host.accessMode === 'ssh' ? 'Docker 数据来自 Direct SSH。' : 'Docker 数据来自 Agent。';
     containers.innerHTML = containerRows.length ? containerRows.map((row) => `<tr><td>${esc(row.name || row.containerId)}</td><td>${esc(row.image)}</td><td>${esc(row.status)}</td><td>${esc(row.ports || '-')}</td><td><div class="inline-actions"><button class="btn btn-secondary btn-sm" type="button" data-docker-action="start" data-container-id="${esc(row.containerId)}">启动</button><button class="btn btn-secondary btn-sm" type="button" data-docker-action="stop" data-container-id="${esc(row.containerId)}">停止</button><button class="btn btn-secondary btn-sm" type="button" data-docker-action="restart" data-container-id="${esc(row.containerId)}">重启</button><button class="btn btn-danger btn-sm" type="button" data-docker-action="remove" data-container-id="${esc(row.containerId)}">删除</button><button class="btn btn-secondary btn-sm" type="button" data-docker-inspect-id="${esc(row.containerId)}">详情</button><button class="btn btn-secondary btn-sm" type="button" data-docker-logs-id="${esc(row.containerId)}">日志</button></div></td></tr>`).join('') : '<tr><td colspan="5" class="empty-hint">暂无容器</td></tr>';
     images.innerHTML = imageRows.length ? imageRows.map((row) => `<tr><td>${esc(row.repository)}</td><td>${esc(row.tag)}</td><td><code>${esc(row.imageId)}</code></td><td>${esc(row.size || '-')}</td><td>${esc(row.createdAt || '-')}</td></tr>`).join('') : '<tr><td colspan="5" class="empty-hint">暂无镜像</td></tr>';
   }
   async function load() {
     if (!hostId) { status.textContent = '未选择主机'; message.textContent = '请先选择已授权 Linux Agent 主机。'; return; }
     status.textContent = '加载中';
-    try { render(await request(api())); message.textContent = 'Docker 数据来自 Agent。'; }
+    try { render(await request(api())); }
     catch (error) { status.textContent = '不可用'; message.textContent = error.message || 'Docker 数据不可用。'; containers.innerHTML = `<tr><td colspan="5" class="empty-hint">${esc(message.textContent)}</td></tr>`; images.innerHTML = '<tr><td colspan="5" class="empty-hint">暂无数据</td></tr>'; }
   }
   async function mutate(action, containerId) {

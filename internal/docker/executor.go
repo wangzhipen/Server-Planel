@@ -1,0 +1,442 @@
+package docker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
+	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	"golang.org/x/crypto/ssh"
+)
+
+var (
+	ErrSSHUnavailable  = errors.New("docker SSH executor is unavailable")
+	ErrUnsupportedMode = errors.New("docker access mode is unsupported")
+)
+
+// DockerExecutor is the execution seam shared by Agent and Direct SSH hosts.
+// Implementations receive only structured, already-authorized requests; they
+// never accept arbitrary shell text from the browser.
+type DockerExecutor interface {
+	AccessMode() string
+	Status(context.Context) (protocol.DockerResponse, error)
+	ListContainers(context.Context) (protocol.DockerResponse, error)
+	InspectContainer(context.Context, string) (protocol.DockerResponse, error)
+	StartContainer(context.Context, string) (protocol.DockerResponse, error)
+	StopContainer(context.Context, string) (protocol.DockerResponse, error)
+	RestartContainer(context.Context, string) (protocol.DockerResponse, error)
+	RemoveContainer(context.Context, string) (protocol.DockerResponse, error)
+	ListImages(context.Context) (protocol.DockerResponse, error)
+	ContainerLogs(context.Context, string, int) (protocol.DockerResponse, error)
+	ComposeAction(context.Context, string, string) (protocol.DockerResponse, error)
+}
+
+// AgentDockerExecutor sends the closed Docker protocol over an authenticated,
+// purpose-bound Agent tunnel.
+type AgentDockerExecutor struct {
+	Sessions     *agentsession.Manager
+	Tunnel       *agenttunnel.Manager
+	User         hosts.User
+	HostID       string
+	ComposeRoots []string
+}
+
+func (e *AgentDockerExecutor) AccessMode() string { return "agent" }
+
+func (e *AgentDockerExecutor) request(ctx context.Context, request protocol.DockerRequest) (protocol.DockerResponse, error) {
+	if e == nil || e.Sessions == nil || e.Tunnel == nil {
+		return protocol.DockerResponse{}, ErrAgentUnavailable
+	}
+	if ValidateRequestWithRoots(request, e.ComposeRoots) != nil {
+		return protocol.DockerResponse{}, ErrInvalid
+	}
+	session, err := e.Sessions.Open(ctx, e.User, e.HostID, agentsession.Docker)
+	if err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	defer e.Sessions.Close(session.ID)
+	channel, err := e.Tunnel.Open(session)
+	if err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	defer e.Tunnel.Close(session.ID)
+	payload, _ := json.Marshal(request)
+	if err = channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Purpose: string(agentsession.Docker), Payload: payload}); err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	for {
+		frame, receiveErr := channel.Receive(ctx)
+		if receiveErr != nil {
+			return protocol.DockerResponse{}, receiveErr
+		}
+		if frame.Type == "error" {
+			return protocol.DockerResponse{}, errors.New(frame.Error)
+		}
+		if frame.Type != "data" {
+			continue
+		}
+		var response protocol.DockerResponse
+		if err := json.Unmarshal(frame.Payload, &response); err != nil {
+			return protocol.DockerResponse{}, ErrAgentUnavailable
+		}
+		if !response.Success && response.Error != "" && strings.ToLower(strings.TrimSpace(request.Action)) != "status" {
+			return response, errors.New(response.Error)
+		}
+		return response, nil
+	}
+}
+
+func (e *AgentDockerExecutor) Status(ctx context.Context) (protocol.DockerResponse, error) {
+	return e.request(ctx, protocol.DockerRequest{Action: "status"})
+}
+func (e *AgentDockerExecutor) ListContainers(ctx context.Context) (protocol.DockerResponse, error) {
+	return e.request(ctx, protocol.DockerRequest{Action: "containers"})
+}
+func (e *AgentDockerExecutor) InspectContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
+	return e.request(ctx, protocol.DockerRequest{Action: "inspect", ContainerID: id})
+}
+func (e *AgentDockerExecutor) StartContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
+	return e.request(ctx, protocol.DockerRequest{Action: "start", ContainerID: id})
+}
+func (e *AgentDockerExecutor) StopContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
+	return e.request(ctx, protocol.DockerRequest{Action: "stop", ContainerID: id, Confirm: true})
+}
+func (e *AgentDockerExecutor) RestartContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
+	return e.request(ctx, protocol.DockerRequest{Action: "restart", ContainerID: id, Confirm: true})
+}
+func (e *AgentDockerExecutor) RemoveContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
+	return e.request(ctx, protocol.DockerRequest{Action: "remove", ContainerID: id, Confirm: true})
+}
+func (e *AgentDockerExecutor) ListImages(ctx context.Context) (protocol.DockerResponse, error) {
+	return e.request(ctx, protocol.DockerRequest{Action: "images"})
+}
+func (e *AgentDockerExecutor) ContainerLogs(ctx context.Context, id string, tail int) (protocol.DockerResponse, error) {
+	return e.request(ctx, protocol.DockerRequest{Action: "logs", ContainerID: id, Tail: tail})
+}
+func (e *AgentDockerExecutor) ComposeAction(ctx context.Context, action, composeFile string) (protocol.DockerResponse, error) {
+	action = strings.ToLower(strings.TrimSpace(action))
+	return e.request(ctx, protocol.DockerRequest{Action: action, ComposeFile: composeFile, Confirm: action != "compose_ps"})
+}
+
+// SSHDockerExecutor runs the same structured Docker vocabulary through an
+// authorized Direct SSH connection. Credentials are resolved only for the
+// short-lived connection and are never placed in a command, log, or response.
+type SSHDockerExecutor struct {
+	Direct       *remote.DirectResolver
+	SSH          *remote.SSHClient
+	HostKey      ssh.HostKeyCallback
+	User         hosts.User
+	HostID       string
+	ComposeRoots []string
+}
+
+func (e *SSHDockerExecutor) AccessMode() string { return "ssh" }
+
+func (e *SSHDockerExecutor) run(ctx context.Context, command string) (string, error) {
+	if e == nil || e.Direct == nil || e.SSH == nil || e.HostKey == nil {
+		return "", ErrSSHUnavailable
+	}
+	connection, err := e.Direct.Resolve(ctx, e.User, e.HostID)
+	if err != nil {
+		return "", err
+	}
+	client, err := e.SSH.Connect(ctx, connection, e.HostKey)
+	if err != nil {
+		return "", err
+	}
+	defer client.Close()
+	output, runErr := client.Run(ctx, command)
+	return boundOutput(output), runErr
+}
+
+func (e *SSHDockerExecutor) Status(ctx context.Context) (protocol.DockerResponse, error) {
+	output, err := e.run(ctx, "if ! command -v docker >/dev/null 2>&1; then printf '__PANEL_DOCKER_NOT_INSTALLED__'; else docker --version; printf '\\n__PANEL_SERVER__\\n'; docker version --format '{{.Server.Version}}' 2>/dev/null || true; printf '\\n__PANEL_COMPOSE__\\n'; docker compose version --short 2>/dev/null || true; fi")
+	if err != nil && strings.TrimSpace(output) == "" {
+		return protocol.DockerResponse{}, err
+	}
+	if strings.Contains(output, "__PANEL_DOCKER_NOT_INSTALLED__") {
+		return protocol.DockerResponse{Success: false, Status: protocol.DockerStatus{Installed: false}, Error: "docker is not installed"}, nil
+	}
+	if err != nil && !strings.Contains(output, "Docker version") {
+		return protocol.DockerResponse{}, err
+	}
+	serverMarker, composeMarker := "__PANEL_SERVER__", "__PANEL_COMPOSE__"
+	clientPart := output
+	serverPart := ""
+	composePart := ""
+	if index := strings.Index(output, serverMarker); index >= 0 {
+		clientPart = output[:index]
+		remainder := output[index+len(serverMarker):]
+		if composeIndex := strings.Index(remainder, composeMarker); composeIndex >= 0 {
+			serverPart, composePart = remainder[:composeIndex], remainder[composeIndex+len(composeMarker):]
+		} else {
+			serverPart = remainder
+		}
+	}
+	status := protocol.DockerStatus{Installed: strings.TrimSpace(clientPart) != ""}
+	if status.Installed {
+		status.Version = parseDockerVersion(nonEmptyFirstLine(clientPart))
+	}
+	status.Version = strings.TrimSpace(status.Version)
+	status.Running = strings.TrimSpace(nonEmptyFirstLine(serverPart)) != ""
+	if status.Running {
+		status.Version = strings.TrimSpace(nonEmptyFirstLine(serverPart))
+	}
+	status.ComposeVersion = strings.TrimSpace(nonEmptyFirstLine(composePart))
+	return protocol.DockerResponse{Success: true, Status: status}, nil
+}
+
+func (e *SSHDockerExecutor) ListContainers(ctx context.Context) (protocol.DockerResponse, error) {
+	output, err := e.run(ctx, "docker ps -a --format '{{json .}}'")
+	if err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	return protocol.DockerResponse{Success: true, Output: output, Containers: ParseContainers(output)}, nil
+}
+func (e *SSHDockerExecutor) InspectContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
+	if !safeIdentifier(id) {
+		return protocol.DockerResponse{}, ErrInvalid
+	}
+	output, err := e.run(ctx, "docker inspect --format '{{json .}}' "+shellQuote(id))
+	if err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	output = SanitizeInspect(output)
+	if output == "" {
+		return protocol.DockerResponse{}, errors.New("docker inspect response is invalid")
+	}
+	return protocol.DockerResponse{Success: true, Output: output}, nil
+}
+func (e *SSHDockerExecutor) StartContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
+	return e.containerAction(ctx, "start", id)
+}
+func (e *SSHDockerExecutor) StopContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
+	return e.containerAction(ctx, "stop", id)
+}
+func (e *SSHDockerExecutor) RestartContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
+	return e.containerAction(ctx, "restart", id)
+}
+func (e *SSHDockerExecutor) RemoveContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
+	return e.containerAction(ctx, "rm", id)
+}
+func (e *SSHDockerExecutor) containerAction(ctx context.Context, action, id string) (protocol.DockerResponse, error) {
+	if !safeIdentifier(id) {
+		return protocol.DockerResponse{}, ErrInvalid
+	}
+	output, err := e.run(ctx, "docker "+action+" "+shellQuote(id))
+	if err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	return protocol.DockerResponse{Success: true, Output: output}, nil
+}
+func (e *SSHDockerExecutor) ListImages(ctx context.Context) (protocol.DockerResponse, error) {
+	output, err := e.run(ctx, "docker images --format '{{json .}}'")
+	if err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	return protocol.DockerResponse{Success: true, Output: output, Images: ParseImages(output)}, nil
+}
+func (e *SSHDockerExecutor) ContainerLogs(ctx context.Context, id string, tail int) (protocol.DockerResponse, error) {
+	if tail <= 0 {
+		tail = 200
+	}
+	if !safeIdentifier(id) || tail > MaxLogLines {
+		return protocol.DockerResponse{}, ErrInvalid
+	}
+	output, err := e.run(ctx, "docker logs --tail "+strconv.Itoa(tail)+" "+shellQuote(id))
+	if err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	return protocol.DockerResponse{Success: true, Logs: SplitLogs(output), Output: output}, nil
+}
+func (e *SSHDockerExecutor) ComposeAction(ctx context.Context, action, composeFile string) (protocol.DockerResponse, error) {
+	if e == nil {
+		return protocol.DockerResponse{}, ErrSSHUnavailable
+	}
+	action = strings.ToLower(strings.TrimSpace(action))
+	request := protocol.DockerRequest{Action: action, ComposeFile: composeFile, Confirm: action != "compose_ps"}
+	if ValidateRequestWithRoots(request, e.ComposeRoots) != nil {
+		return protocol.DockerResponse{}, ErrInvalid
+	}
+	resolved, err := e.resolveComposePath(ctx, composeFile)
+	if err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	verb := map[string]string{"compose_ps": "ps", "compose_up": "up -d", "compose_down": "down"}[action]
+	if verb == "" {
+		return protocol.DockerResponse{}, ErrInvalid
+	}
+	output, err := e.run(ctx, "docker compose -f "+shellQuote(resolved)+" "+verb)
+	if err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	return protocol.DockerResponse{Success: true, Output: output}, nil
+}
+
+func (e *SSHDockerExecutor) resolveComposePath(ctx context.Context, composeFile string) (string, error) {
+	output, err := e.run(ctx, "realpath -e -- "+shellQuote(composeFile))
+	if err != nil {
+		return "", err
+	}
+	resolved := strings.TrimSpace(strings.Split(output, "\n")[0])
+	if resolved == "" || !composePathAllowed(resolved, e.ComposeRoots) {
+		return "", ErrInvalid
+	}
+	return resolved, nil
+}
+
+func shellQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }
+
+func parseDockerVersion(value string) string {
+	value = strings.TrimSpace(strings.TrimPrefix(value, "Docker version "))
+	if comma := strings.IndexByte(value, ','); comma >= 0 {
+		value = value[:comma]
+	}
+	return strings.TrimSpace(value)
+}
+
+func nonEmptyFirstLine(value string) string {
+	for _, line := range strings.Split(value, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			return line
+		}
+	}
+	return ""
+}
+
+// ParseContainers/ParseImages/Inspect and logs helpers are shared by both
+// executor implementations so their output bounds and secret policy match.
+func ParseContainers(value string) []protocol.DockerContainer {
+	items := []protocol.DockerContainer{}
+	for _, line := range strings.Split(strings.TrimSpace(value), "\n") {
+		var row struct {
+			ID        string `json:"ID"`
+			Names     string `json:"Names"`
+			Image     string `json:"Image"`
+			Status    string `json:"Status"`
+			Ports     string `json:"Ports"`
+			CreatedAt string `json:"CreatedAt"`
+		}
+		if json.Unmarshal([]byte(line), &row) != nil || row.ID == "" {
+			continue
+		}
+		items = append(items, protocol.DockerContainer{ContainerID: row.ID, Name: row.Names, Image: row.Image, Status: row.Status, Ports: row.Ports, CreatedAt: row.CreatedAt})
+	}
+	return items
+}
+
+func ParseImages(value string) []protocol.DockerImage {
+	items := []protocol.DockerImage{}
+	for _, line := range strings.Split(strings.TrimSpace(value), "\n") {
+		var row struct {
+			ID         string `json:"ID"`
+			Repository string `json:"Repository"`
+			Tag        string `json:"Tag"`
+			Size       string `json:"Size"`
+			CreatedAt  string `json:"CreatedAt"`
+		}
+		if json.Unmarshal([]byte(line), &row) != nil || row.ID == "" {
+			continue
+		}
+		items = append(items, protocol.DockerImage{ImageID: row.ID, Repository: row.Repository, Tag: row.Tag, Size: row.Size, CreatedAt: row.CreatedAt})
+	}
+	return items
+}
+
+func SanitizeInspect(value string) string {
+	var raw struct {
+		ID      string `json:"Id"`
+		Name    string `json:"Name"`
+		Created string `json:"Created"`
+		Config  struct {
+			Image string `json:"Image"`
+		} `json:"Config"`
+		State struct {
+			Status string `json:"Status"`
+			Health *struct {
+				Status string `json:"Status"`
+			} `json:"Health"`
+		} `json:"State"`
+		NetworkSettings struct {
+			Ports json.RawMessage `json:"Ports"`
+		} `json:"NetworkSettings"`
+	}
+	if json.Unmarshal([]byte(strings.TrimSpace(value)), &raw) != nil || raw.ID == "" {
+		return ""
+	}
+	health := ""
+	if raw.State.Health != nil {
+		health = raw.State.Health.Status
+	}
+	ports := json.RawMessage(`{}`)
+	if len(raw.NetworkSettings.Ports) > 0 {
+		var object map[string]any
+		if json.Unmarshal(raw.NetworkSettings.Ports, &object) == nil {
+			ports, _ = json.Marshal(object)
+		}
+	}
+	summary, err := json.Marshal(map[string]any{"id": raw.ID, "name": raw.Name, "image": raw.Config.Image, "status": raw.State.Status, "health": health, "createdAt": raw.Created, "ports": json.RawMessage(ports)})
+	if err != nil {
+		return ""
+	}
+	return string(summary)
+}
+
+func SplitLogs(value string) []string {
+	value = boundOutput(value)
+	lines := strings.Split(strings.TrimRight(value, "\r\n"), "\n")
+	if len(lines) == 1 && lines[0] == "" {
+		return []string{}
+	}
+	if len(lines) > MaxLogLines {
+		lines = lines[len(lines)-MaxLogLines:]
+	}
+	return lines
+}
+
+func boundOutput(value string) string {
+	if len(value) <= MaxLogBytes {
+		return value
+	}
+	return value[len(value)-MaxLogBytes:]
+}
+
+func executeRequest(ctx context.Context, executor DockerExecutor, request protocol.DockerRequest) (protocol.DockerResponse, error) {
+	if executor == nil {
+		return protocol.DockerResponse{}, ErrUnavailable
+	}
+	switch strings.ToLower(strings.TrimSpace(request.Action)) {
+	case "status":
+		return executor.Status(ctx)
+	case "containers":
+		return executor.ListContainers(ctx)
+	case "inspect":
+		return executor.InspectContainer(ctx, request.ContainerID)
+	case "start":
+		return executor.StartContainer(ctx, request.ContainerID)
+	case "stop":
+		return executor.StopContainer(ctx, request.ContainerID)
+	case "restart":
+		return executor.RestartContainer(ctx, request.ContainerID)
+	case "remove":
+		return executor.RemoveContainer(ctx, request.ContainerID)
+	case "images":
+		return executor.ListImages(ctx)
+	case "logs":
+		return executor.ContainerLogs(ctx, request.ContainerID, request.Tail)
+	case "compose_ps", "compose_up", "compose_down":
+		return executor.ComposeAction(ctx, strings.ToLower(strings.TrimSpace(request.Action)), request.ComposeFile)
+	default:
+		return protocol.DockerResponse{}, fmt.Errorf("%w: action", ErrInvalid)
+	}
+}
+
+var _ DockerExecutor = (*AgentDockerExecutor)(nil)
+var _ DockerExecutor = (*SSHDockerExecutor)(nil)

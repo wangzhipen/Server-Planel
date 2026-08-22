@@ -58,18 +58,23 @@ type OperationSource struct {
 }
 
 type DockerSource struct {
-	HostID  string                 `json:"hostId"`
-	Request protocol.DockerRequest `json:"request"`
+	HostID     string                 `json:"hostId"`
+	AccessMode string                 `json:"accessMode,omitempty"`
+	Request    protocol.DockerRequest `json:"request"`
 }
 
 func EncodeDockerSource(hostID string, request protocol.DockerRequest) string {
-	payload, _ := json.Marshal(DockerSource{HostID: hostID, Request: request})
+	return EncodeDockerSourceWithMode(hostID, "", request)
+}
+
+func EncodeDockerSourceWithMode(hostID, accessMode string, request protocol.DockerRequest) string {
+	payload, _ := json.Marshal(DockerSource{HostID: hostID, AccessMode: accessMode, Request: request})
 	return string(payload)
 }
 
 func DecodeDockerSource(value string) (DockerSource, error) {
 	var payload DockerSource
-	if err := json.Unmarshal([]byte(value), &payload); err != nil || payload.HostID == "" || payload.Request.Action == "" {
+	if err := json.Unmarshal([]byte(value), &payload); err != nil || payload.HostID == "" || payload.Request.Action == "" || payload.AccessMode != "" && payload.AccessMode != "agent" && payload.AccessMode != "ssh" {
 		return DockerSource{}, ErrInvalidTask
 	}
 	return payload, nil

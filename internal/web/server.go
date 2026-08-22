@@ -923,9 +923,14 @@ func (s *Server) dockerAPI(writer http.ResponseWriter, request *http.Request) {
 	}
 	hostID := parts[0]
 	actor := hosts.User{ID: user.ID, Role: user.Role}
-	if _, err = s.services.Hosts.AuthorizeHost(actor, hostID); err != nil {
+	host, err := s.services.Hosts.AuthorizeHost(actor, hostID)
+	if err != nil {
 		writeAPIError(writer, http.StatusForbidden, "host access denied")
 		return
+	}
+	executionMode := "agent"
+	if strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct") {
+		executionMode = "ssh"
 	}
 	if s.services.Docker == nil || s.services.DockerController == nil {
 		writeAPIError(writer, http.StatusServiceUnavailable, "docker center unavailable")
@@ -941,12 +946,12 @@ func (s *Server) dockerAPI(writer http.ResponseWriter, request *http.Request) {
 			return
 		}
 		tail := queryInt(request, "tail", 200)
-		response, executeErr := s.services.DockerController.Execute(request.Context(), actor, hostID, protocol.DockerRequest{Action: "logs", ContainerID: request.URL.Query().Get("containerId"), Tail: tail})
+		response, executeErr := s.services.DockerController.ExecuteWithMode(request.Context(), actor, hostID, executionMode, protocol.DockerRequest{Action: "logs", ContainerID: request.URL.Query().Get("containerId"), Tail: tail})
 		if executeErr != nil {
 			s.writeDockerError(writer, executeErr)
 			return
 		}
-		s.recordAudit(request.Context(), user, "docker.logs.view", hostID, request.URL.Query().Get("containerId"), "success", "docker logs viewed")
+		s.recordAudit(request.Context(), user, "docker.logs.view", hostID, request.URL.Query().Get("containerId"), "success", dockerExecutionMessage("docker logs viewed", executionMode))
 		if s.services.LogCenter != nil {
 			_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "user", Level: "info", UserID: user.ID, HostID: hostID, Message: fmt.Sprintf("docker logs viewed: lines=%d", len(response.Logs))})
 		}
@@ -954,12 +959,12 @@ func (s *Server) dockerAPI(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	if request.Method == http.MethodGet {
-		snapshot, refreshErr := s.services.DockerController.Refresh(request.Context(), actor, hostID)
+		snapshot, refreshErr := s.services.DockerController.RefreshWithMode(request.Context(), actor, hostID, executionMode)
 		if refreshErr != nil {
 			s.writeDockerError(writer, refreshErr)
 			return
 		}
-		s.recordAudit(request.Context(), user, "docker.view", hostID, "", "success", "docker state viewed")
+		s.recordAudit(request.Context(), user, "docker.view", hostID, "", "success", dockerExecutionMessage("docker state viewed", snapshot.Host.AccessMode))
 		writeHostJSON(writer, http.StatusOK, dockerSnapshotJSON(snapshot))
 		return
 	}
@@ -980,13 +985,13 @@ func (s *Server) dockerAPI(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	if dockerReadOnly(dockerRequest.Action) {
-		response, executeErr := s.services.DockerController.Execute(request.Context(), actor, hostID, dockerRequest)
+		response, executeErr := s.services.DockerController.ExecuteWithMode(request.Context(), actor, hostID, executionMode, dockerRequest)
 		if executeErr != nil {
 			s.writeDockerError(writer, executeErr)
 			return
 		}
 		action := "docker." + strings.ToLower(strings.TrimSpace(dockerRequest.Action))
-		s.recordAudit(request.Context(), user, action, hostID, dockerRequest.ContainerID, "success", "docker read-only action completed")
+		s.recordAudit(request.Context(), user, action, hostID, dockerRequest.ContainerID, "success", dockerExecutionMessage("docker read-only action completed", executionMode))
 		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "response": response})
 		return
 	}
@@ -994,30 +999,30 @@ func (s *Server) dockerAPI(writer http.ResponseWriter, request *http.Request) {
 		writeAPIError(writer, http.StatusServiceUnavailable, "task center unavailable")
 		return
 	}
-	tracked, createErr := s.services.TaskCenter.Create(request.Context(), taskcenter.Task{ID: uuid.NewString(), UserID: user.ID, Source: taskcenter.SourceDocker, SourceID: taskcenter.EncodeDockerSource(hostID, dockerRequest), HostID: hostID, Name: "Docker " + strings.ToLower(strings.TrimSpace(dockerRequest.Action))})
+	tracked, createErr := s.services.TaskCenter.Create(request.Context(), taskcenter.Task{ID: uuid.NewString(), UserID: user.ID, Source: taskcenter.SourceDocker, SourceID: taskcenter.EncodeDockerSourceWithMode(hostID, executionMode, dockerRequest), HostID: hostID, Name: "Docker " + strings.ToLower(strings.TrimSpace(dockerRequest.Action))})
 	if createErr != nil {
 		writeAPIError(writer, http.StatusBadRequest, "docker task could not be created")
 		return
 	}
-	s.recordAudit(request.Context(), user, "docker.task.queued", hostID, dockerRequest.ContainerID, "success", "docker task queued")
+	s.recordAudit(request.Context(), user, "docker.task.queued", hostID, dockerRequest.ContainerID, "success", dockerExecutionMessage("docker task queued", executionMode))
 	if s.services.LogCenter != nil {
 		_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "task", Level: "info", UserID: user.ID, HostID: hostID, TaskID: tracked.ID, Message: "docker task queued: " + strings.ToLower(strings.TrimSpace(dockerRequest.Action))})
 	}
-	tracked, transitionErr := s.services.TaskCenter.Transition(request.Context(), user.ID, user.Role, tracked.ID, taskcenter.Running, "Docker 操作执行中")
+	tracked, transitionErr := s.services.TaskCenter.Transition(request.Context(), user.ID, user.Role, tracked.ID, taskcenter.Running, dockerExecutionMessage("Docker 操作执行中", executionMode))
 	if transitionErr != nil {
 		writeAPIError(writer, http.StatusInternalServerError, "Docker task could not enter running state")
 		return
 	}
-	response, executeErr := s.services.DockerController.Execute(request.Context(), actor, hostID, dockerRequest)
+	response, executeErr := s.services.DockerController.ExecuteWithMode(request.Context(), actor, hostID, executionMode, dockerRequest)
 	if executeErr != nil {
-		failed, failTransitionErr := s.services.TaskCenter.Transition(request.Context(), user.ID, user.Role, tracked.ID, taskcenter.Failed, "Docker 操作失败")
+		failed, failTransitionErr := s.services.TaskCenter.Transition(request.Context(), user.ID, user.Role, tracked.ID, taskcenter.Failed, dockerExecutionMessage("Docker 操作失败", executionMode))
 		if failTransitionErr != nil {
 			writeAPIError(writer, http.StatusInternalServerError, "Docker task failure state could not be persisted")
 			return
 		}
 		tracked = failed
-		_ = s.services.TaskCenter.AddLog(request.Context(), user.ID, user.Role, tracked.ID, "error", "Docker 操作失败")
-		s.recordAudit(request.Context(), user, "docker."+strings.ToLower(strings.TrimSpace(dockerRequest.Action)), hostID, dockerRequest.ContainerID, "failed", "docker operation failed")
+		_ = s.services.TaskCenter.AddLog(request.Context(), user.ID, user.Role, tracked.ID, "error", dockerExecutionMessage("Docker 操作失败", executionMode))
+		s.recordAudit(request.Context(), user, "docker."+strings.ToLower(strings.TrimSpace(dockerRequest.Action)), hostID, dockerRequest.ContainerID, "failed", dockerExecutionMessage("docker operation failed", executionMode))
 		if s.services.LogCenter != nil {
 			_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "task", Level: "error", UserID: user.ID, HostID: hostID, TaskID: tracked.ID, Message: "docker task failed"})
 		}
@@ -1025,18 +1030,18 @@ func (s *Server) dockerAPI(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	if dockerTaskMutating(dockerRequest.Action) {
-		if _, refreshErr := s.services.DockerController.Refresh(request.Context(), actor, hostID); refreshErr != nil {
+		if _, refreshErr := s.services.DockerController.RefreshWithMode(request.Context(), actor, hostID, executionMode); refreshErr != nil {
 			_ = s.services.TaskCenter.AddLog(request.Context(), user.ID, user.Role, tracked.ID, "warn", "Docker 操作成功，但状态刷新失败")
 		}
 	}
-	completed, completeErr := s.services.TaskCenter.Transition(request.Context(), user.ID, user.Role, tracked.ID, taskcenter.Success, "Docker 操作完成")
+	completed, completeErr := s.services.TaskCenter.Transition(request.Context(), user.ID, user.Role, tracked.ID, taskcenter.Success, dockerExecutionMessage("Docker 操作完成", executionMode))
 	if completeErr != nil {
 		writeAPIError(writer, http.StatusInternalServerError, "Docker task success state could not be persisted")
 		return
 	}
 	tracked = completed
-	_ = s.services.TaskCenter.AddLog(request.Context(), user.ID, user.Role, tracked.ID, "info", "Docker 操作完成")
-	s.recordAudit(request.Context(), user, "docker."+strings.ToLower(strings.TrimSpace(dockerRequest.Action)), hostID, dockerRequest.ContainerID, "success", "docker operation completed")
+	_ = s.services.TaskCenter.AddLog(request.Context(), user.ID, user.Role, tracked.ID, "info", dockerExecutionMessage("Docker 操作完成", executionMode))
+	s.recordAudit(request.Context(), user, "docker."+strings.ToLower(strings.TrimSpace(dockerRequest.Action)), hostID, dockerRequest.ContainerID, "success", dockerExecutionMessage("docker operation completed", executionMode))
 	if s.services.LogCenter != nil {
 		_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "task", Level: "info", UserID: user.ID, HostID: hostID, TaskID: tracked.ID, Message: "docker task succeeded"})
 	}
@@ -1044,7 +1049,11 @@ func (s *Server) dockerAPI(writer http.ResponseWriter, request *http.Request) {
 }
 
 func dockerSnapshotJSON(snapshot dockerservice.Snapshot) map[string]any {
-	return map[string]any{"success": true, "source": "agent", "host": snapshot.Host, "containers": snapshot.Containers, "images": snapshot.Images}
+	source := strings.ToLower(strings.TrimSpace(snapshot.Host.AccessMode))
+	if source != "ssh" {
+		source = "agent"
+	}
+	return map[string]any{"success": true, "source": source, "accessMode": source, "host": snapshot.Host, "containers": snapshot.Containers, "images": snapshot.Images}
 }
 
 func dockerTaskMutating(action string) bool {
@@ -1065,14 +1074,22 @@ func dockerReadOnly(action string) bool {
 	}
 }
 
+func dockerExecutionMessage(message, mode string) string {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	if mode != "ssh" {
+		mode = "agent"
+	}
+	return message + " (mode=" + mode + ")"
+}
+
 func (s *Server) writeDockerError(writer http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, hosts.ErrDenied), errors.Is(err, dockerservice.ErrDenied):
 		writeAPIError(writer, http.StatusForbidden, "host access denied")
 	case errors.Is(err, dockerservice.ErrInvalid):
 		writeAPIError(writer, http.StatusBadRequest, "invalid docker request")
-	case errors.Is(err, agentsession.ErrOffline), errors.Is(err, dockerservice.ErrUnavailable), errors.Is(err, dockerservice.ErrAgentUnavailable):
-		writeAPIError(writer, http.StatusServiceUnavailable, "docker agent unavailable")
+	case errors.Is(err, agentsession.ErrOffline), errors.Is(err, dockerservice.ErrUnavailable), errors.Is(err, dockerservice.ErrAgentUnavailable), errors.Is(err, dockerservice.ErrSSHUnavailable), errors.Is(err, remote.ErrSSHHostKey), errors.Is(err, remote.ErrSSHAuth), errors.Is(err, remote.ErrSSHConnect), errors.Is(err, remote.ErrTimeout):
+		writeAPIError(writer, http.StatusServiceUnavailable, "docker access unavailable")
 	default:
 		writeAPIError(writer, http.StatusBadGateway, "docker operation unavailable")
 	}
@@ -2203,6 +2220,9 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 			inventoryEnabled = linuxAgent && hasAgentCapability(record.Identity.Capabilities, "inventory")
 			dockerEnabled = linuxAgent && record.Status == "online" && hasAgentCapability(record.Identity.Capabilities, dockerservice.Capability)
 		}
+	}
+	if selection.Host != nil && selection.Host.ConnectionMode == "direct" && strings.Contains(strings.ToLower(selection.Host.OS), "linux") && s.services.DockerController != nil && s.services.DockerController.Direct != nil && s.services.DockerController.SSH != nil && s.services.DockerController.HostKey != nil {
+		dockerEnabled = true
 	}
 	if request.URL.Path == "/dashboard" && s.services.Dashboard != nil {
 		snapshot, dashboardErr := s.services.Dashboard.Snapshot(request.Context(), hosts.User{ID: user.ID, Role: user.Role})

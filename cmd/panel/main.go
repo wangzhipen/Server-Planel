@@ -111,7 +111,7 @@ func main() {
 	agentSessions := agentsession.New(hostResolver, agents)
 	agentTunnel := agenttunnel.New(agents, agentSessions)
 	dockerService := dockerservice.NewService(dockerservice.NewSQLiteStore(migrations.Database()))
-	dockerController := &dockerservice.Controller{Hosts: hostResolver, Agents: agents, Sessions: agentSessions, Tunnel: agentTunnel, Store: dockerService, ComposeRoots: parseDockerComposeRoots(os.Getenv("PANEL_V4_DOCKER_COMPOSE_ROOTS"))}
+	dockerController := &dockerservice.Controller{Hosts: hostResolver, Agents: agents, Sessions: agentSessions, Tunnel: agentTunnel, Store: dockerService, ComposeRoots: parseDockerComposeRoots(os.Getenv("PANEL_V4_DOCKER_COMPOSE_ROOTS")), Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}
 	operationService := &hostoperations.Service{Hosts: hostResolver, Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Sessions: agentSessions, Tunnel: agentTunnel}
 	remoteDesktop := remote.NewRemoteDesktopService(hostResolver, agents)
 	softwareService := software.NewService(hostResolver, software.NewSQLiteStore(migrations.Database()), &software.RouterExecutor{Direct: &software.DirectExecutor{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}, Agent: &software.AgentExecutor{Sessions: agentSessions, Tunnel: agentTunnel}})
@@ -229,25 +229,29 @@ func main() {
 				return taskcenter.Task{}, ownerErr
 			}
 			actor := hosts.User{ID: owner.ID, Role: owner.Role}
+			mode := dockerSource.AccessMode
+			if mode == "" {
+				mode = "auto"
+			}
 			created, err := taskCenterService.Create(ctx, taskcenter.Task{UserID: previous.UserID, Source: taskcenter.SourceDocker, SourceID: previous.SourceID, HostID: dockerSource.HostID, Name: previous.Name, RetryOf: previous.ID, Attempt: previous.Attempt + 1})
 			if err != nil {
 				return taskcenter.Task{}, err
 			}
-			created, err = taskCenterService.Transition(ctx, actor.ID, actor.Role, created.ID, taskcenter.Running, "Docker 操作执行中")
+			created, err = taskCenterService.Transition(ctx, actor.ID, actor.Role, created.ID, taskcenter.Running, "Docker 操作执行中 (mode="+mode+")")
 			if err != nil {
 				return taskcenter.Task{}, err
 			}
-			if _, runErr := dockerController.Execute(ctx, actor, dockerSource.HostID, dockerSource.Request); runErr != nil {
-				failed, transitionErr := taskCenterService.Transition(ctx, actor.ID, actor.Role, created.ID, taskcenter.Failed, "Docker 操作失败")
+			if _, runErr := dockerController.ExecuteWithMode(ctx, actor, dockerSource.HostID, dockerSource.AccessMode, dockerSource.Request); runErr != nil {
+				failed, transitionErr := taskCenterService.Transition(ctx, actor.ID, actor.Role, created.ID, taskcenter.Failed, "Docker 操作失败 (mode="+mode+")")
 				if transitionErr != nil {
 					return taskcenter.Task{}, transitionErr
 				}
 				return failed, nil
 			}
-			if _, refreshErr := dockerController.Refresh(ctx, actor, dockerSource.HostID); refreshErr != nil {
-				_ = taskCenterService.AddLog(ctx, actor.ID, actor.Role, created.ID, "warn", "Docker 操作成功，但状态刷新失败")
+			if _, refreshErr := dockerController.RefreshWithMode(ctx, actor, dockerSource.HostID, dockerSource.AccessMode); refreshErr != nil {
+				_ = taskCenterService.AddLog(ctx, actor.ID, actor.Role, created.ID, "warn", "Docker 操作成功，但状态刷新失败 (mode="+mode+")")
 			}
-			return taskCenterService.Transition(ctx, actor.ID, actor.Role, created.ID, taskcenter.Success, "Docker 操作完成")
+			return taskCenterService.Transition(ctx, actor.ID, actor.Role, created.ID, taskcenter.Success, "Docker 操作完成 (mode="+mode+")")
 		case taskcenter.SourceOperations:
 			operation, err := taskcenter.DecodeOperationSource(previous.SourceID)
 			if err != nil {
@@ -359,7 +363,7 @@ func main() {
 			b.WriteString("agent: not enrolled\n")
 		}
 		if dockerSnapshot, dockerErr := dockerService.Snapshot(ctx, host.ID); dockerErr == nil {
-			fmt.Fprintf(&b, "docker: installed=%v running=%v version=%s compose=%s status=%s containers=%d images=%d\n", dockerSnapshot.Host.Installed, dockerSnapshot.Host.Running, dockerSnapshot.Host.DockerVersion, dockerSnapshot.Host.ComposeVersion, dockerSnapshot.Host.Status, len(dockerSnapshot.Containers), len(dockerSnapshot.Images))
+			fmt.Fprintf(&b, "docker: installed=%v running=%v version=%s compose=%s accessMode=%s status=%s containers=%d images=%d\n", dockerSnapshot.Host.Installed, dockerSnapshot.Host.Running, dockerSnapshot.Host.DockerVersion, dockerSnapshot.Host.ComposeVersion, dockerSnapshot.Host.AccessMode, dockerSnapshot.Host.Status, len(dockerSnapshot.Containers), len(dockerSnapshot.Images))
 			fmt.Fprintf(&b, "docker logs summary: recentViewedEvents=%d\n", dockerLogEvents)
 			for _, container := range dockerSnapshot.Containers {
 				fmt.Fprintf(&b, "docker container: name=%s image=%s status=%s ports=%s\n", container.Name, container.Image, container.Status, container.Ports)

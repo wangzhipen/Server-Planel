@@ -5,7 +5,6 @@ package agentclient
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -178,88 +177,8 @@ func parseDockerVersion(value string) string {
 }
 
 func parseContainers(value string) []protocol.DockerContainer {
-	items := []protocol.DockerContainer{}
-	for _, line := range strings.Split(strings.TrimSpace(value), "\n") {
-		var row struct {
-			ID        string `json:"ID"`
-			Names     string `json:"Names"`
-			Image     string `json:"Image"`
-			Status    string `json:"Status"`
-			Ports     string `json:"Ports"`
-			CreatedAt string `json:"CreatedAt"`
-		}
-		if json.Unmarshal([]byte(line), &row) != nil || row.ID == "" {
-			continue
-		}
-		items = append(items, protocol.DockerContainer{ContainerID: row.ID, Name: row.Names, Image: row.Image, Status: row.Status, Ports: row.Ports, CreatedAt: row.CreatedAt})
-	}
-	return items
+	return dockerservice.ParseContainers(value)
 }
-
-func parseImages(value string) []protocol.DockerImage {
-	items := []protocol.DockerImage{}
-	for _, line := range strings.Split(strings.TrimSpace(value), "\n") {
-		var row struct {
-			ID         string `json:"ID"`
-			Repository string `json:"Repository"`
-			Tag        string `json:"Tag"`
-			Size       string `json:"Size"`
-			CreatedAt  string `json:"CreatedAt"`
-		}
-		if json.Unmarshal([]byte(line), &row) != nil || row.ID == "" {
-			continue
-		}
-		items = append(items, protocol.DockerImage{ImageID: row.ID, Repository: row.Repository, Tag: row.Tag, Size: row.Size, CreatedAt: row.CreatedAt})
-	}
-	return items
-}
-
-func sanitizeDockerInspect(value string) string {
-	var raw struct {
-		ID      string `json:"Id"`
-		Name    string `json:"Name"`
-		Created string `json:"Created"`
-		Config  struct {
-			Image string `json:"Image"`
-		} `json:"Config"`
-		State struct {
-			Status string `json:"Status"`
-			Health *struct {
-				Status string `json:"Status"`
-			} `json:"Health"`
-		} `json:"State"`
-		NetworkSettings struct {
-			Ports json.RawMessage `json:"Ports"`
-		} `json:"NetworkSettings"`
-	}
-	if err := json.Unmarshal([]byte(strings.TrimSpace(value)), &raw); err != nil || raw.ID == "" {
-		return ""
-	}
-	health := ""
-	if raw.State.Health != nil {
-		health = raw.State.Health.Status
-	}
-	ports := json.RawMessage(`{}`)
-	if len(raw.NetworkSettings.Ports) > 0 {
-		var object map[string]any
-		if json.Unmarshal(raw.NetworkSettings.Ports, &object) == nil {
-			ports, _ = json.Marshal(object)
-		}
-	}
-	summary, err := json.Marshal(map[string]any{"id": raw.ID, "name": raw.Name, "image": raw.Config.Image, "status": raw.State.Status, "health": health, "createdAt": raw.Created, "ports": json.RawMessage(ports)})
-	if err != nil {
-		return ""
-	}
-	return string(summary)
-}
-
-func splitDockerLogs(value string) []string {
-	lines := strings.Split(strings.TrimRight(value, "\r\n"), "\n")
-	if len(lines) == 1 && lines[0] == "" {
-		return []string{}
-	}
-	if len(lines) > dockerservice.MaxLogLines {
-		lines = lines[len(lines)-dockerservice.MaxLogLines:]
-	}
-	return lines
-}
+func parseImages(value string) []protocol.DockerImage { return dockerservice.ParseImages(value) }
+func sanitizeDockerInspect(value string) string       { return dockerservice.SanitizeInspect(value) }
+func splitDockerLogs(value string) []string           { return dockerservice.SplitLogs(value) }

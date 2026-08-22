@@ -134,6 +134,10 @@ func TestSchemaIncludesDockerCenterStoresAndTaskSource(t *testing.T) {
 			t.Fatalf("Docker table %q missing: %v", name, err)
 		}
 	}
+	var accessModeColumn string
+	if err := service.Database().QueryRow(`SELECT name FROM pragma_table_info('docker_hosts') WHERE name='access_mode'`).Scan(&accessModeColumn); err != nil || accessModeColumn != "access_mode" {
+		t.Fatalf("Docker access mode column missing: %v", err)
+	}
 	var taskSQL string
 	if err := service.Database().QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks'`).Scan(&taskSQL); err != nil {
 		t.Fatal(err)

@@ -1,0 +1,85 @@
+package docker
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+)
+
+func TestDockerExecutorUsesClosedStructuredActions(t *testing.T) {
+	executor := &SSHDockerExecutor{}
+	if _, err := executor.StartContainer(context.Background(), "web;uname"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unsafe SSH container action error = %v, want %v", err, ErrInvalid)
+	}
+	if _, err := executor.ComposeAction(context.Background(), "compose_up", "/srv/other/compose.yml"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("uncontrolled SSH compose path error = %v, want %v", err, ErrInvalid)
+	}
+	if _, err := executor.Status(context.Background()); !errors.Is(err, ErrSSHUnavailable) {
+		t.Fatalf("missing SSH configuration error = %v, want %v", err, ErrSSHUnavailable)
+	}
+}
+
+func TestSSHExecutorInspectAndLogsRemainSecretFreeAndBounded(t *testing.T) {
+	inspect := SanitizeInspect(`{"Id":"abc","Name":"/web","Config":{"Image":"nginx","Env":["TOKEN=secret"]},"State":{"Status":"running"}}`)
+	if inspect == "" || !strings.Contains(inspect, `"image":"nginx"`) || strings.Contains(inspect, "TOKEN") || strings.Contains(inspect, "secret") {
+		t.Fatalf("inspect summary leaked or lost fields: %s", inspect)
+	}
+	lines := SplitLogs(strings.Repeat("line\n", MaxLogLines+10))
+	if len(lines) != MaxLogLines || lines[0] != "line" {
+		t.Fatalf("logs were not bounded: len=%d first=%q", len(lines), lines[0])
+	}
+	if len(boundOutput(strings.Repeat("x", MaxLogBytes+10))) != MaxLogBytes {
+		t.Fatalf("SSH output was not byte-bounded")
+	}
+}
+
+func TestExecuteRequestDispatchesThroughDockerExecutorInterface(t *testing.T) {
+	fake := &recordingExecutor{}
+	if _, err := executeRequest(context.Background(), fake, protocol.DockerRequest{Action: "status"}); err != nil || fake.last != "status" {
+		t.Fatalf("status dispatch = %q, %v", fake.last, err)
+	}
+	if _, err := executeRequest(context.Background(), fake, protocol.DockerRequest{Action: "compose_ps", ComposeFile: "/opt/server-panel/compose/app.yml"}); err != nil || fake.last != "compose_ps" {
+		t.Fatalf("compose dispatch = %q, %v", fake.last, err)
+	}
+}
+
+type recordingExecutor struct{ last string }
+
+func (r *recordingExecutor) AccessMode() string { return "test" }
+func (r *recordingExecutor) response(action string) (protocol.DockerResponse, error) {
+	r.last = action
+	return protocol.DockerResponse{Success: true}, nil
+}
+func (r *recordingExecutor) Status(context.Context) (protocol.DockerResponse, error) {
+	return r.response("status")
+}
+func (r *recordingExecutor) ListContainers(context.Context) (protocol.DockerResponse, error) {
+	return r.response("containers")
+}
+func (r *recordingExecutor) InspectContainer(context.Context, string) (protocol.DockerResponse, error) {
+	return r.response("inspect")
+}
+func (r *recordingExecutor) StartContainer(context.Context, string) (protocol.DockerResponse, error) {
+	return r.response("start")
+}
+func (r *recordingExecutor) StopContainer(context.Context, string) (protocol.DockerResponse, error) {
+	return r.response("stop")
+}
+func (r *recordingExecutor) RestartContainer(context.Context, string) (protocol.DockerResponse, error) {
+	return r.response("restart")
+}
+func (r *recordingExecutor) RemoveContainer(context.Context, string) (protocol.DockerResponse, error) {
+	return r.response("remove")
+}
+func (r *recordingExecutor) ListImages(context.Context) (protocol.DockerResponse, error) {
+	return r.response("images")
+}
+func (r *recordingExecutor) ContainerLogs(context.Context, string, int) (protocol.DockerResponse, error) {
+	return r.response("logs")
+}
+func (r *recordingExecutor) ComposeAction(context.Context, string, string) (protocol.DockerResponse, error) {
+	return r.response("compose_ps")
+}

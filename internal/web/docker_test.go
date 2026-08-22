@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +12,8 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	"golang.org/x/crypto/ssh"
 )
 
 func TestDockerAPIAuthorizesHostBeforeCapabilityLookup(t *testing.T) {
@@ -63,7 +66,7 @@ func TestDockerPageDoesNotRenderControlsWithoutLinuxDockerCapability(t *testing.
 		t.Fatalf("Docker page status = %d", response.Code)
 	}
 	body := response.Body.String()
-	if !containsAll(body, "当前主机不是已接入并声明 Docker capability 的 Linux Agent", "Direct/Windows 主机不提供 Docker 管理") {
+	if !containsAll(body, "当前主机没有可用的 Docker Agent 或 Direct SSH 执行方式", "配置已验证 Host Key 的 Linux Direct SSH 主机") {
 		t.Fatalf("Docker page exposed management controls without capability: %s", body)
 	}
 }
@@ -74,11 +77,48 @@ func TestDockerTemplateIncludesReadOnlyAIAnalysisEntry(t *testing.T) {
 	}
 }
 
+func TestDockerPageEnablesDirectSSHModeForLinuxHost(t *testing.T) {
+	services := NewTestServices()
+	services.Hosts = hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "host-1", Name: "Direct Linux", ConnectionMode: "direct", OS: "linux", Enabled: true}), nil)
+	services.Docker = dockerservice.NewService(dockerservice.NewMemoryStore())
+	services.DockerController = &dockerservice.Controller{Hosts: services.Hosts, Direct: &remote.DirectResolver{}, SSH: remote.NewSSHClient(remote.SSHClientOptions{}), HostKey: func(string, net.Addr, ssh.PublicKey) error { return nil }}
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/docker?host=host-1", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	NewServer(services).ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "Direct SSH") || !strings.Contains(response.Body.String(), "data-docker-access-mode") {
+		t.Fatalf("Direct SSH Docker page did not render controls: status=%d body=%s", response.Code, response.Body.String())
+	}
+}
+
 func TestDockerReadOnlyActionsHavePanelRoutes(t *testing.T) {
 	for _, action := range []string{"compose_ps", "inspect"} {
 		if !dockerReadOnly(action) || dockerTaskMutating(action) {
 			t.Fatalf("Docker action %q is not classified as a read-only Panel action", action)
 		}
+	}
+}
+
+func TestDockerAuditMessageRecordsExecutionModeWithoutSecrets(t *testing.T) {
+	if got := dockerExecutionMessage("docker operation completed", "ssh"); got != "docker operation completed (mode=ssh)" {
+		t.Fatalf("SSH audit mode = %q", got)
+	}
+	if got := dockerExecutionMessage("docker operation completed", "unexpected"); got != "docker operation completed (mode=agent)" {
+		t.Fatalf("default audit mode = %q", got)
+	}
+	if strings.Contains(strings.ToLower(dockerExecutionMessage("docker operation completed", "ssh")), "credential") {
+		t.Fatal("Docker audit mode message contains credential material")
+	}
+}
+
+func TestDockerSnapshotJSONPreservesDirectSSHMode(t *testing.T) {
+	payload := dockerSnapshotJSON(dockerservice.Snapshot{Host: dockerservice.Host{AccessMode: "ssh"}})
+	if payload["source"] != "ssh" || payload["accessMode"] != "ssh" {
+		t.Fatalf("Direct SSH snapshot source = %#v", payload)
 	}
 }
 

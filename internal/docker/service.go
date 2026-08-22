@@ -33,6 +33,7 @@ type Host struct {
 	HostID         string    `json:"hostId"`
 	DockerVersion  string    `json:"dockerVersion"`
 	ComposeVersion string    `json:"composeVersion"`
+	AccessMode     string    `json:"accessMode"`
 	Status         string    `json:"status"`
 	Installed      bool      `json:"installed"`
 	Running        bool      `json:"running"`
@@ -93,6 +94,14 @@ func (s *Service) Replace(ctx context.Context, hostID string, host Host, contain
 	host.Status = strings.TrimSpace(host.Status)
 	host.DockerVersion = strings.TrimSpace(host.DockerVersion)
 	host.ComposeVersion = strings.TrimSpace(host.ComposeVersion)
+	host.AccessMode = strings.ToLower(strings.TrimSpace(host.AccessMode))
+	if host.AccessMode == "" {
+		// V5.1 upgrades existing Agent snapshots written before dual access mode.
+		host.AccessMode = "agent"
+	}
+	if host.AccessMode != "agent" && host.AccessMode != "ssh" {
+		return ErrInvalid
+	}
 	if host.Status == "" || len(host.Status) > 32 || len(host.DockerVersion) > 128 || len(host.ComposeVersion) > 128 {
 		return ErrInvalid
 	}
@@ -252,7 +261,7 @@ func (s *SQLiteStore) Replace(ctx context.Context, hostID string, host Host, con
 	if _, err = tx.ExecContext(ctx, `DELETE FROM docker_images WHERE host_id=?`, hostID); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO docker_hosts (id,host_id,docker_version,compose_version,installed,running,status,updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(host_id) DO UPDATE SET docker_version=excluded.docker_version,compose_version=excluded.compose_version,installed=excluded.installed,running=excluded.running,status=excluded.status,updated_at=excluded.updated_at`, host.ID, hostID, host.DockerVersion, host.ComposeVersion, host.Installed, host.Running, host.Status, host.UpdatedAt.Format(time.RFC3339Nano)); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO docker_hosts (id,host_id,docker_version,compose_version,access_mode,installed,running,status,updated_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(host_id) DO UPDATE SET docker_version=excluded.docker_version,compose_version=excluded.compose_version,access_mode=excluded.access_mode,installed=excluded.installed,running=excluded.running,status=excluded.status,updated_at=excluded.updated_at`, host.ID, hostID, host.DockerVersion, host.ComposeVersion, host.AccessMode, host.Installed, host.Running, host.Status, host.UpdatedAt.Format(time.RFC3339Nano)); err != nil {
 		return err
 	}
 	for _, item := range containers {
@@ -272,7 +281,7 @@ func (s *SQLiteStore) Snapshot(ctx context.Context, hostID string) (Snapshot, er
 	var snapshot Snapshot
 	var installed, running int
 	var stamp string
-	err := s.DB.QueryRowContext(ctx, `SELECT id,host_id,docker_version,compose_version,installed,running,status,updated_at FROM docker_hosts WHERE host_id=?`, hostID).Scan(&snapshot.Host.ID, &snapshot.Host.HostID, &snapshot.Host.DockerVersion, &snapshot.Host.ComposeVersion, &installed, &running, &snapshot.Host.Status, &stamp)
+	err := s.DB.QueryRowContext(ctx, `SELECT id,host_id,docker_version,compose_version,access_mode,installed,running,status,updated_at FROM docker_hosts WHERE host_id=?`, hostID).Scan(&snapshot.Host.ID, &snapshot.Host.HostID, &snapshot.Host.DockerVersion, &snapshot.Host.ComposeVersion, &snapshot.Host.AccessMode, &installed, &running, &snapshot.Host.Status, &stamp)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Snapshot{}, ErrNotFound
 	}

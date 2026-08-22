@@ -43,11 +43,11 @@ func TestServiceReplacesSnapshotAndRetainsRealFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot, err := service.Snapshot(context.Background(), "host-1")
-	if err != nil || !snapshot.Host.Running || len(snapshot.Containers) != 1 || len(snapshot.Images) != 1 {
+	if err != nil || !snapshot.Host.Running || snapshot.Host.AccessMode != "agent" || len(snapshot.Containers) != 1 || len(snapshot.Images) != 1 {
 		t.Fatalf("snapshot=%#v err=%v", snapshot, err)
 	}
 	raw, err := json.Marshal(snapshot)
-	if err != nil || !strings.Contains(string(raw), `"dockerVersion":"26.0"`) || !strings.Contains(string(raw), `"containerId":"abc"`) {
+	if err != nil || !strings.Contains(string(raw), `"dockerVersion":"26.0"`) || !strings.Contains(string(raw), `"accessMode":"agent"`) || !strings.Contains(string(raw), `"containerId":"abc"`) {
 		t.Fatalf("snapshot JSON=%s err=%v", raw, err)
 	}
 }

@@ -23,12 +23,15 @@ func TestOperationSourceRoundTripIsClosedAndDurable(t *testing.T) {
 
 func TestDockerSourceRoundTripIsClosedAndDurable(t *testing.T) {
 	original := protocol.DockerRequest{Action: "restart", ContainerID: "container-1", Confirm: true}
-	encoded := EncodeDockerSource("host-1", original)
+	encoded := EncodeDockerSourceWithMode("host-1", "ssh", original)
 	decoded, err := DecodeDockerSource(encoded)
-	if err != nil || decoded.HostID != "host-1" || decoded.Request != original {
+	if err != nil || decoded.HostID != "host-1" || decoded.AccessMode != "ssh" || decoded.Request != original {
 		t.Fatalf("decoded docker source=%#v err=%v", decoded, err)
 	}
 	if _, err := DecodeDockerSource("docker run --privileged"); err == nil {
 		t.Fatal("free-form docker source unexpectedly accepted")
+	}
+	if _, err := DecodeDockerSource(`{"hostId":"host-1","accessMode":"other","request":{"action":"status"}}`); err == nil {
+		t.Fatal("unknown docker access mode unexpectedly accepted")
 	}
 }

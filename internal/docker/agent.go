@@ -2,7 +2,6 @@ package docker
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -12,11 +11,14 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	"golang.org/x/crypto/ssh"
 )
 
 var (
-	ErrDenied           = errors.New("docker host access denied")
-	ErrAgentUnavailable = errors.New("docker agent is unavailable")
+	ErrDenied            = errors.New("docker host access denied")
+	ErrAgentUnavailable  = errors.New("docker agent is unavailable")
+	ErrAccessModeChanged = errors.New("docker access mode changed")
 )
 
 type Controller struct {
@@ -28,6 +30,9 @@ type Controller struct {
 	Tunnel       *agenttunnel.Manager
 	Store        *Service
 	ComposeRoots []string
+	Direct       *remote.DirectResolver
+	SSH          *remote.SSHClient
+	HostKey      ssh.HostKeyCallback
 }
 
 func (c *Controller) ValidateRequest(request protocol.DockerRequest) error {
@@ -38,101 +43,100 @@ func (c *Controller) ValidateRequest(request protocol.DockerRequest) error {
 }
 
 func (c *Controller) Execute(ctx context.Context, user hosts.User, hostID string, request protocol.DockerRequest) (protocol.DockerResponse, error) {
+	return c.execute(ctx, user, hostID, "", request)
+}
+
+// ExecuteWithMode replays a durable task only when the Host still exposes the
+// execution mode selected when that task was created. This prevents a retry
+// from silently moving between Agent and SSH credentials.
+func (c *Controller) ExecuteWithMode(ctx context.Context, user hosts.User, hostID, accessMode string, request protocol.DockerRequest) (protocol.DockerResponse, error) {
+	return c.execute(ctx, user, hostID, strings.ToLower(strings.TrimSpace(accessMode)), request)
+}
+
+func (c *Controller) execute(ctx context.Context, user hosts.User, hostID, expectedMode string, request protocol.DockerRequest) (protocol.DockerResponse, error) {
 	if c == nil || c.Hosts == nil {
-		return protocol.DockerResponse{}, ErrAgentUnavailable
-	}
-	host, err := c.Hosts.AuthorizeHost(user, hostID)
-	if err != nil || host.ConnectionMode != "agent" || !host.Enabled {
-		return protocol.DockerResponse{}, ErrDenied
+		return protocol.DockerResponse{}, ErrUnavailable
 	}
 	if c.ValidateRequest(request) != nil {
 		return protocol.DockerResponse{}, ErrInvalid
 	}
-	if requiresContainer(request.Action) {
-		if c.Store == nil {
-			return protocol.DockerResponse{}, ErrAgentUnavailable
-		}
+	host, authErr := c.Hosts.AuthorizeHost(user, hostID)
+	if authErr != nil || !host.Enabled {
+		return protocol.DockerResponse{}, ErrDenied
+	}
+	if expectedMode != "" && expectedMode != hostAccessMode(host) {
+		return protocol.DockerResponse{}, ErrAccessModeChanged
+	}
+	if requiresContainer(request.Action) && strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "agent") && c.Store != nil {
 		snapshot, snapshotErr := c.Store.Snapshot(ctx, hostID)
 		if snapshotErr != nil {
 			return protocol.DockerResponse{}, ErrAgentUnavailable
 		}
 		if !snapshotHasContainer(snapshot, request.ContainerID) {
+			return protocol.DockerResponse{}, ErrDenied
+		}
+	}
+	executor, host, err := c.executor(ctx, user, hostID)
+	if err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	if requiresContainer(request.Action) && !strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "agent") {
+		containers, listErr := executor.ListContainers(ctx)
+		if listErr != nil {
+			return protocol.DockerResponse{}, listErr
+		}
+		if !responseHasContainer(containers, request.ContainerID) {
 			// Do not disclose whether an arbitrary identifier exists on a host.
 			return protocol.DockerResponse{}, ErrDenied
 		}
 	}
-	if c.Agents == nil || c.Sessions == nil || c.Tunnel == nil {
-		return protocol.DockerResponse{}, ErrAgentUnavailable
-	}
-	record, err := c.Agents.ByHost(ctx, hostID)
-	if err != nil || !linuxIdentity(host.OS, record.Identity.OS) || !hasCapability(record.Identity.Capabilities, Capability) {
-		return protocol.DockerResponse{}, ErrAgentUnavailable
-	}
-	session, err := c.Sessions.Open(ctx, user, hostID, agentsession.Docker)
-	if err != nil {
-		return protocol.DockerResponse{}, err
-	}
-	defer c.Sessions.Close(session.ID)
-	channel, err := c.Tunnel.Open(session)
-	if err != nil {
-		return protocol.DockerResponse{}, err
-	}
-	defer c.Tunnel.Close(session.ID)
-	payload, _ := json.Marshal(request)
-	if err = channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Purpose: string(agentsession.Docker), Payload: payload}); err != nil {
-		return protocol.DockerResponse{}, err
-	}
-	for {
-		frame, receiveErr := channel.Receive(ctx)
-		if receiveErr != nil {
-			return protocol.DockerResponse{}, receiveErr
-		}
-		if frame.Type == "error" {
-			return protocol.DockerResponse{}, errors.New(frame.Error)
-		}
-		if frame.Type != "data" {
-			continue
-		}
-		var response protocol.DockerResponse
-		if err := json.Unmarshal(frame.Payload, &response); err != nil {
-			return protocol.DockerResponse{}, ErrAgentUnavailable
-		}
-		if !response.Success && response.Error != "" && strings.ToLower(strings.TrimSpace(request.Action)) != "status" {
-			return response, errors.New(response.Error)
-		}
-		return response, nil
-	}
+	return executeRequest(ctx, executor, request)
 }
 
 func (c *Controller) Refresh(ctx context.Context, user hosts.User, hostID string) (Snapshot, error) {
+	return c.refresh(ctx, user, hostID, "")
+}
+
+func (c *Controller) RefreshWithMode(ctx context.Context, user hosts.User, hostID, accessMode string) (Snapshot, error) {
+	return c.refresh(ctx, user, hostID, strings.ToLower(strings.TrimSpace(accessMode)))
+}
+
+func (c *Controller) refresh(ctx context.Context, user hosts.User, hostID, expectedMode string) (Snapshot, error) {
 	if c == nil || c.Hosts == nil {
-		return Snapshot{}, ErrAgentUnavailable
+		return Snapshot{}, ErrUnavailable
 	}
-	status, err := c.Execute(ctx, user, hostID, protocol.DockerRequest{Action: "status"})
+	executor, host, err := c.executor(ctx, user, hostID)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if expectedMode != "" && expectedMode != hostAccessMode(host) {
+		return Snapshot{}, ErrAccessModeChanged
+	}
+	status, err := executor.Status(ctx)
 	if err != nil {
 		return Snapshot{}, err
 	}
 	if c.Store == nil {
-		return Snapshot{}, ErrAgentUnavailable
+		return Snapshot{}, ErrUnavailable
 	}
-	host := Host{DockerVersion: status.Status.Version, ComposeVersion: status.Status.ComposeVersion, Installed: status.Status.Installed, Running: status.Status.Running, Status: "not_installed"}
+	hostSnapshot := Host{DockerVersion: status.Status.Version, ComposeVersion: status.Status.ComposeVersion, Installed: status.Status.Installed, Running: status.Status.Running, Status: "not_installed", AccessMode: executor.AccessMode()}
 	if status.Status.Installed {
-		host.Status = "stopped"
+		hostSnapshot.Status = "stopped"
 		if status.Status.Running {
-			host.Status = "running"
+			hostSnapshot.Status = "running"
 		}
 	}
 	containers := []Container{}
 	images := []Image{}
 	if status.Status.Running {
-		containerResponse, containerErr := c.Execute(ctx, user, hostID, protocol.DockerRequest{Action: "containers"})
+		containerResponse, containerErr := executor.ListContainers(ctx)
 		if containerErr != nil {
 			return Snapshot{}, containerErr
 		}
 		for _, item := range containerResponse.Containers {
 			containers = append(containers, Container{ContainerID: item.ContainerID, Name: item.Name, Image: item.Image, Status: item.Status, Ports: item.Ports, CreatedAt: parseAgentTime(item.CreatedAt)})
 		}
-		imageResponse, imageErr := c.Execute(ctx, user, hostID, protocol.DockerRequest{Action: "images"})
+		imageResponse, imageErr := executor.ListImages(ctx)
 		if imageErr != nil {
 			return Snapshot{}, imageErr
 		}
@@ -140,10 +144,48 @@ func (c *Controller) Refresh(ctx context.Context, user hosts.User, hostID string
 			images = append(images, Image{ImageID: item.ImageID, Repository: item.Repository, Tag: item.Tag, Size: item.Size, CreatedAt: parseAgentTime(item.CreatedAt)})
 		}
 	}
-	if err = c.Store.Replace(ctx, hostID, host, containers, images); err != nil {
+	if err = c.Store.Replace(ctx, hostID, hostSnapshot, containers, images); err != nil {
 		return Snapshot{}, err
 	}
 	return c.Store.Snapshot(ctx, hostID)
+}
+
+func (c *Controller) executor(ctx context.Context, user hosts.User, hostID string) (DockerExecutor, hosts.Host, error) {
+	if c == nil || c.Hosts == nil {
+		return nil, hosts.Host{}, ErrUnavailable
+	}
+	host, err := c.Hosts.AuthorizeHost(user, hostID)
+	if err != nil || !host.Enabled {
+		return nil, hosts.Host{}, ErrDenied
+	}
+	switch hostAccessMode(host) {
+	case "agent":
+		if c.Agents == nil || c.Sessions == nil || c.Tunnel == nil {
+			return nil, hosts.Host{}, ErrAgentUnavailable
+		}
+		record, recordErr := c.Agents.ByHost(ctx, hostID)
+		if recordErr != nil || !linuxIdentity(host.OS, record.Identity.OS) || !hasCapability(record.Identity.Capabilities, Capability) {
+			return nil, hosts.Host{}, ErrAgentUnavailable
+		}
+		return &AgentDockerExecutor{Sessions: c.Sessions, Tunnel: c.Tunnel, User: user, HostID: hostID, ComposeRoots: c.ComposeRoots}, host, nil
+	case "ssh":
+		if !linuxIdentity(host.OS, "") {
+			return nil, hosts.Host{}, ErrUnavailable
+		}
+		return &SSHDockerExecutor{Direct: c.Direct, SSH: c.SSH, HostKey: c.HostKey, User: user, HostID: hostID, ComposeRoots: c.ComposeRoots}, host, nil
+	default:
+		return nil, hosts.Host{}, ErrUnsupportedMode
+	}
+}
+
+func hostAccessMode(host hosts.Host) string {
+	if strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct") {
+		return "ssh"
+	}
+	if strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "agent") {
+		return "agent"
+	}
+	return ""
 }
 
 func hasCapability(values []string, wanted string) bool {
@@ -170,6 +212,15 @@ func requiresContainer(action string) bool {
 
 func snapshotHasContainer(snapshot Snapshot, containerID string) bool {
 	for _, item := range snapshot.Containers {
+		if item.ContainerID == containerID {
+			return true
+		}
+	}
+	return false
+}
+
+func responseHasContainer(response protocol.DockerResponse, containerID string) bool {
+	for _, item := range response.Containers {
 		if item.ContainerID == containerID {
 			return true
 		}

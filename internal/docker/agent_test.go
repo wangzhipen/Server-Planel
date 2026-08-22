@@ -55,6 +55,27 @@ func TestControllerRejectsNonLinuxAgentEvenIfCapabilityIsForged(t *testing.T) {
 	}
 }
 
+func TestControllerSelectsDirectSSHExecutorForDirectHost(t *testing.T) {
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "direct", Name: "Direct", ConnectionMode: "direct", OS: "linux", Enabled: true})
+	resolver := hosts.NewAccessResolver(repository, nil)
+	controller := &Controller{Hosts: resolver}
+	if _, err := controller.Execute(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "direct", protocol.DockerRequest{Action: "status"}); !errors.Is(err, ErrSSHUnavailable) {
+		t.Fatalf("direct Docker executor error = %v, want %v", err, ErrSSHUnavailable)
+	}
+}
+
+func TestControllerRejectsDockerTaskWhenAccessModeDrifts(t *testing.T) {
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "direct", Name: "Direct", ConnectionMode: "direct", OS: "linux", Enabled: true})
+	resolver := hosts.NewAccessResolver(repository, nil)
+	controller := &Controller{Hosts: resolver}
+	if _, err := controller.ExecuteWithMode(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "direct", "agent", protocol.DockerRequest{Action: "status"}); !errors.Is(err, ErrAccessModeChanged) {
+		t.Fatalf("mode drift error = %v, want %v", err, ErrAccessModeChanged)
+	}
+	if _, err := controller.RefreshWithMode(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "direct", "agent"); !errors.Is(err, ErrAccessModeChanged) {
+		t.Fatalf("refresh mode drift error = %v, want %v", err, ErrAccessModeChanged)
+	}
+}
+
 type auditCapture struct{ events []audit.Event }
 
 type agentReader struct{ record agent.Record }
