@@ -1,0 +1,59 @@
+package docker
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+)
+
+func TestValidateRequestRejectsShellAndUnsafeTargets(t *testing.T) {
+	for _, request := range []protocol.DockerRequest{
+		{Action: "docker ps"},
+		{Action: "logs", ContainerID: "id;rm"},
+		{Action: "compose_ps", ComposeFile: "../compose.yml"},
+		{Action: "remove", ContainerID: "safe"},
+	} {
+		if ValidateRequest(request) == nil {
+			t.Fatalf("request %#v must be rejected", request)
+		}
+	}
+	if err := ValidateRequest(protocol.DockerRequest{Action: "remove", ContainerID: "safe", Confirm: true}); err != nil {
+		t.Fatalf("safe remove rejected: %v", err)
+	}
+	if err := ValidateRequest(protocol.DockerRequest{Action: "compose_ps", ComposeFile: "/opt/server-panel/compose/stack.yml"}); err != nil {
+		t.Fatalf("default compose root rejected: %v", err)
+	}
+	if err := ValidateRequest(protocol.DockerRequest{Action: "compose_up", ComposeFile: "/srv/other/compose.yml", Confirm: true}); err == nil {
+		t.Fatal("compose path outside the default roots was accepted")
+	}
+	if err := ValidateRequestWithRoots(protocol.DockerRequest{Action: "compose_down", ComposeFile: "/srv/panel/compose.yml", Confirm: true}, []string{"/srv/panel"}); err != nil {
+		t.Fatalf("configured compose root rejected: %v", err)
+	}
+	if err := ValidateRequest(protocol.DockerRequest{Action: "image_remove", ImageID: "sha256:abc", Confirm: true}); err != nil {
+		t.Fatalf("image removal rejected: %v", err)
+	}
+	if err := ValidateRequest(protocol.DockerRequest{Action: "volumes"}); err != nil {
+		t.Fatalf("volume listing rejected: %v", err)
+	}
+}
+
+func TestServiceReplacesSnapshotAndRetainsRealFields(t *testing.T) {
+	store := NewMemoryStore()
+	service := NewService(store)
+	service.Now = func() time.Time { return time.Unix(10, 0) }
+	if err := service.Replace(context.Background(), "host-1", Host{Status: "running", Installed: true, Running: true, DockerVersion: "26.0", ComposeVersion: "2.27"}, []Container{{ContainerID: "abc", Name: "web", Image: "nginx", Status: "Up", Ports: "80/tcp"}}, []Image{{ImageID: "img", Repository: "nginx", Tag: "latest", Size: "10MB"}}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := service.Snapshot(context.Background(), "host-1")
+	if err != nil || !snapshot.Host.Running || snapshot.Host.AccessMode != "agent" || len(snapshot.Containers) != 1 || len(snapshot.Images) != 1 {
+		t.Fatalf("snapshot=%#v err=%v", snapshot, err)
+	}
+	raw, err := json.Marshal(snapshot)
+	if err != nil || !strings.Contains(string(raw), `"dockerVersion":"26.0"`) || !strings.Contains(string(raw), `"accessMode":"agent"`) || !strings.Contains(string(raw), `"containerId":"abc"`) {
+		t.Fatalf("snapshot JSON=%s err=%v", raw, err)
+	}
+}

@@ -12,9 +12,47 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 )
 
 var errOperationInvalid = errors.New("operation is not allowed")
+
+const protocolPurposeInventory desktopPurpose = "inventory"
+const protocolPurposeDocker desktopPurpose = "docker"
+const protocolPurposeDatabase desktopPurpose = "database"
+
+func (o *Operations) inventory(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
+	var command protocol.InventoryCommand
+	if err := json.Unmarshal(frame.Payload, &command); err != nil || strings.ToLower(strings.TrimSpace(command.Action)) != "collect" {
+		_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(protocol.InventoryResponse{Error: "inventory request is invalid"})})
+		return
+	}
+	items, err := CollectInventory()
+	response := protocol.InventoryResponse{Success: err == nil, Inventory: items}
+	if err != nil {
+		response.Error = "inventory collection failed"
+	}
+	_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(response)})
+}
+
+func (o *Operations) docker(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
+	var request protocol.DockerRequest
+	if err := json.Unmarshal(frame.Payload, &request); err != nil || validateAgentDockerRequest(request) != nil {
+		_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(protocol.DockerResponse{Error: "docker request is invalid"})})
+		return
+	}
+	response := runDockerRequest(request)
+	_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(response)})
+}
+
+func (o *Operations) database(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
+	var request protocol.DatabaseRequest
+	if err := json.Unmarshal(frame.Payload, &request); err != nil || validateAgentDatabaseRequest(request) != nil {
+		_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(protocol.DatabaseResponse{Error: "database request is invalid"})})
+		return
+	}
+	_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(runDatabaseRequest(request))})
+}
 
 func (o *Operations) operationOpen(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
 	if frame.SessionID == "" || frame.Purpose != string(protocolPurposeOperations) {
@@ -68,21 +106,10 @@ func fixedOperationCommand(request protocol.OperationRequest) (string, []string,
 }
 
 func validateOperationRequest(request protocol.OperationRequest) error {
-	area, action := strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action))
-	if area == "" || action == "" {
-		return errOperationInvalid
-	}
-	if request.Name != "" && !safeOperationName(request.Name) {
-		return errOperationInvalid
-	}
-	if request.PID < 0 {
-		return errOperationInvalid
-	}
-	mutating := (area == "services" && (action == "start" || action == "stop" || action == "restart" || action == "reload")) || (area == "processes" && action == "terminate")
-	if mutating && !request.Confirm {
-		return errors.New("operation confirmation is required")
-	}
-	if area == "processes" && action == "terminate" && request.PID < 1 {
+	if err := hostoperations.ValidateRequest(request); err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "confirmation") {
+			return errors.New("operation confirmation is required")
+		}
 		return errOperationInvalid
 	}
 	return nil
@@ -95,13 +122,17 @@ func operationCommand(request protocol.OperationRequest) (string, []string, erro
 	if runtime.GOOS != "linux" {
 		return fixedOperationCommand(request)
 	}
-	return "sudo", []string{"-n", softwareHelperBinary, "operation-helper", strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action)), strings.TrimSpace(request.Name), strconv.Itoa(request.PID), strconv.FormatBool(request.Confirm)}, nil
+	args := []string{"-n", softwareHelperBinary, "operation-helper", strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action)), strings.TrimSpace(request.Name), strconv.Itoa(request.PID), strconv.FormatBool(request.Confirm)}
+	if request.Schedule != "" || request.Command != "" || request.Scope != "" || request.User != "" || request.Domain != "" || request.Root != "" || request.Proxy != "" {
+		args = append(args, request.Schedule, request.Command, request.Scope, request.User, request.Domain, request.Root, request.Proxy)
+	}
+	return "sudo", args, nil
 }
 
 // ValidateOperationHelperArgs validates the closed argument vocabulary used by
 // the Linux root-only operation helper.
 func ValidateOperationHelperArgs(args []string) (protocol.OperationRequest, error) {
-	if len(args) != 5 {
+	if len(args) != 5 && len(args) != 9 && len(args) != 12 {
 		return protocol.OperationRequest{}, errOperationInvalid
 	}
 	pid, err := strconv.Atoi(args[3])
@@ -113,6 +144,13 @@ func ValidateOperationHelperArgs(args []string) (protocol.OperationRequest, erro
 		return protocol.OperationRequest{}, errOperationInvalid
 	}
 	request := protocol.OperationRequest{Area: args[0], Action: args[1], Name: args[2], PID: pid, Confirm: confirmed}
+	if len(args) == 9 {
+		request.Schedule, request.Command, request.Scope, request.User = args[5], args[6], args[7], args[8]
+	}
+	if len(args) == 12 {
+		request.Schedule, request.Command, request.Scope, request.User = args[5], args[6], args[7], args[8]
+		request.Domain, request.Root, request.Proxy = args[9], args[10], args[11]
+	}
 	if err := validateOperationRequest(request); err != nil {
 		return protocol.OperationRequest{}, err
 	}
@@ -140,50 +178,10 @@ func OperationHelperSudoers() string {
 }
 
 func fixedUnixOperation(area, action string, request protocol.OperationRequest) (string, []string, error) {
-	name := shellQuote(request.Name)
-	pid := strconv.Itoa(request.PID)
-	var command string
-	switch area {
-	case "overview":
-		if action != "get" {
-			return "", nil, errOperationInvalid
-		}
-		command = "uname -a; uptime; nproc; free -b; df -P; ss -s"
-	case "services":
-		switch action {
-		case "list":
-			command = "systemctl list-units --type=service --all --no-legend --no-pager"
-		case "status":
-			command = "systemctl status --no-pager --full " + name
-		case "start", "stop", "restart", "reload":
-			command = "systemctl " + action + " " + name
-		case "logs":
-			command = "journalctl -u " + name + " -n 100 --no-pager"
-		default:
-			return "", nil, errOperationInvalid
-		}
-	case "processes":
-		switch action {
-		case "list":
-			command = "ps -eo pid,user,comm,%cpu,%mem --sort=-%cpu | head -50"
-		case "terminate":
-			if request.PID < 1 {
-				return "", nil, errOperationInvalid
-			}
-			command = "kill -TERM -- " + pid
-		default:
-			return "", nil, errOperationInvalid
-		}
-	case "ports":
-		switch action {
-		case "list":
-			command = "ss -tulpen"
-		case "connections":
-			command = "ss -tunap"
-		default:
-			return "", nil, errOperationInvalid
-		}
-	default:
+	_ = area
+	_ = action
+	command, err := hostoperations.CommandFor("linux", request)
+	if err != nil {
 		return "", nil, errOperationInvalid
 	}
 	return "/bin/sh", []string{"-c", command}, nil
@@ -241,18 +239,6 @@ func fixedWindowsOperation(area, action string, request protocol.OperationReques
 		return "", nil, errOperationInvalid
 	}
 	return powershellExecutable(), []string{"-NoProfile", "-NonInteractive", "-Command", command}, nil
-}
-
-func safeOperationName(value string) bool {
-	if len(value) == 0 || len(value) > 128 {
-		return false
-	}
-	for _, char := range value {
-		if !(char == '-' || char == '_' || char == '.' || char == '@' || char == ':' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9') {
-			return false
-		}
-	}
-	return true
 }
 
 func shellQuote(value string) string      { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }

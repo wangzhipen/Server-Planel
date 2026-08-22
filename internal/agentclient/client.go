@@ -103,6 +103,22 @@ func Metrics(ctx context.Context, client *http.Client, c Config, sample any) err
 	}
 	return nil
 }
+
+// Inventory publishes one bounded Agent-owned snapshot. The panel stores the
+// response as host_inventory; it never runs discovery commands on this path.
+func Inventory(ctx context.Context, client *http.Client, c Config, items []protocol.InventoryItem) error {
+	var response protocol.InventoryResponse
+	if err := request(ctx, client, c.PanelURL, "/agent/v4/inventory", c.Credential, protocol.InventoryRequest{Envelope: envelope(c), Inventory: items}, &response); err != nil {
+		return err
+	}
+	if !response.Success {
+		if response.Error != "" {
+			return errors.New(response.Error)
+		}
+		return errors.New("agent inventory rejected")
+	}
+	return nil
+}
 func envelope(c Config) protocol.Envelope {
 	return protocol.Envelope{ProtocolVersion: protocol.Version, AgentVersion: c.AgentVersion, AgentID: c.AgentID, HostID: c.HostID, Timestamp: time.Now().UTC().Format(time.RFC3339Nano)}
 }

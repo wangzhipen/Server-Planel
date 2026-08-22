@@ -1,0 +1,188 @@
+//go:build linux
+
+package agentclient
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	databaseservice "github.com/dapenginfo/server-panel-v4/internal/database"
+)
+
+func databaseBackupRoots() []string {
+	raw := strings.TrimSpace(os.Getenv("PANEL_AGENT_DATABASE_BACKUP_ROOTS"))
+	if raw == "" {
+		return []string{"/opt/server-panel/acceptance/v7", "/var/lib/server-panel/data/backups"}
+	}
+	return strings.FieldsFunc(raw, func(value rune) bool { return value == ';' || value == '\n' || value == '\r' })
+}
+
+func validateAgentDatabaseRequest(request protocol.DatabaseRequest) error {
+	return databaseservice.ValidateRequest(request, databaseBackupRoots())
+}
+
+func runDatabaseRequest(request protocol.DatabaseRequest) protocol.DatabaseResponse {
+	if err := validateAgentDatabaseRequest(request); err != nil {
+		return protocol.DatabaseResponse{Error: "database request is invalid"}
+	}
+	args := databaseArgs(request)
+	if len(args) == 0 {
+		return protocol.DatabaseResponse{Error: "database request is invalid"}
+	}
+	if strings.EqualFold(strings.TrimSpace(request.Action), "backup") {
+		return runDatabaseBackup(request, args)
+	}
+	if strings.EqualFold(strings.TrimSpace(request.Action), "restore") {
+		return runDatabaseRestore(request, args)
+	}
+	output, err := runDatabaseCommand(request.AdminPassword, args...)
+	if err != nil {
+		return protocol.DatabaseResponse{Error: "database operation failed"}
+	}
+	return databaseservice.ParseResponse(request, output)
+}
+
+func databaseArgs(request protocol.DatabaseRequest) []string {
+	client := "mariadb"
+	if strings.EqualFold(strings.TrimSpace(request.Action), "backup") {
+		client = "mariadb-dump"
+	}
+	args := []string{"--protocol=tcp", "--host=127.0.0.1", "--port=" + strconv.Itoa(request.Port), "--user=" + request.AdminUsername}
+	queryArgs := append(append([]string{}, args...), "--batch", "--raw", "--skip-column-names")
+	action := strings.ToLower(strings.TrimSpace(request.Action))
+	switch action {
+	case "status":
+		return append([]string{client}, append(queryArgs, "--execute=SELECT VERSION()")...)
+	case "list_databases":
+		return append([]string{client}, append(queryArgs, "--execute=SHOW DATABASES")...)
+	case "create_database":
+		return append([]string{client}, append(queryArgs, "--execute=CREATE DATABASE "+quoteIdentifier(request.Database))...)
+	case "delete_database":
+		return append([]string{client}, append(queryArgs, "--execute=DROP DATABASE "+quoteIdentifier(request.Database))...)
+	case "list_users":
+		return append([]string{client}, append(queryArgs, "--execute=SELECT User,Host FROM mysql.user WHERE User NOT IN ('mariadb.sys','mysql.sys') ORDER BY User,Host")...)
+	case "create_user":
+		return append([]string{client}, append(queryArgs, "--execute=CREATE USER "+quoteString(request.User)+"@'%' IDENTIFIED BY "+quoteString(request.Password))...)
+	case "update_user_password":
+		return append([]string{client}, append(queryArgs, "--execute=ALTER USER "+quoteString(request.User)+"@'%' IDENTIFIED BY "+quoteString(request.Password))...)
+	case "delete_user":
+		return append([]string{client}, append(queryArgs, "--execute=DROP USER "+quoteString(request.User)+"@'%'")...)
+	case "grant":
+		return append([]string{client}, append(queryArgs, "--execute=GRANT ALL PRIVILEGES ON "+quoteIdentifier(request.Database)+".* TO "+quoteString(request.User)+"@'%'")...)
+	case "backup", "restore":
+		target := request.Database
+		if action == "restore" {
+			target = request.RestoreDatabase
+		}
+		return append([]string{client}, append(args, target)...)
+	default:
+		return nil
+	}
+}
+
+func runDatabaseCommand(password string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, args[0], args[1:]...)
+	command.Env = append(os.Environ(), "MYSQL_PWD="+password)
+	var stdout, stderr limitedDatabaseBuffer
+	command.Stdout, command.Stderr = &stdout, &stderr
+	err := command.Run()
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if err != nil {
+		return stderr.String(), err
+	}
+	return stdout.String(), nil
+}
+
+func runDatabaseBackup(request protocol.DatabaseRequest, args []string) protocol.DatabaseResponse {
+	file, err := os.OpenFile(filepath.Clean(request.BackupPath), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	if err != nil {
+		return protocol.DatabaseResponse{Error: "database backup file unavailable"}
+	}
+	defer file.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, args[0], args[1:]...)
+	command.Env = append(os.Environ(), "MYSQL_PWD="+request.AdminPassword)
+	command.Stdout = file
+	var stderr limitedDatabaseBuffer
+	command.Stderr = &stderr
+	if err := command.Run(); err != nil {
+		return protocol.DatabaseResponse{Error: "database backup failed"}
+	}
+	if err := file.Close(); err != nil {
+		return protocol.DatabaseResponse{Error: "database backup file unavailable"}
+	}
+	digest, err := fileSHA256(request.BackupPath)
+	if err != nil {
+		return protocol.DatabaseResponse{Error: "database backup checksum failed"}
+	}
+	return protocol.DatabaseResponse{Success: true, Output: "backup created sha256=" + digest}
+}
+
+func runDatabaseRestore(request protocol.DatabaseRequest, args []string) protocol.DatabaseResponse {
+	file, err := os.Open(filepath.Clean(request.BackupPath))
+	if err != nil {
+		return protocol.DatabaseResponse{Error: "database restore file unavailable"}
+	}
+	defer file.Close()
+	digest, err := fileSHA256(request.BackupPath)
+	if err != nil || !strings.EqualFold(digest, request.ExpectedSHA256) {
+		return protocol.DatabaseResponse{Error: "database backup checksum mismatch"}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, args[0], args[1:]...)
+	command.Env = append(os.Environ(), "MYSQL_PWD="+request.AdminPassword)
+	command.Stdin = file
+	var stdout, stderr limitedDatabaseBuffer
+	command.Stdout, command.Stderr = &stdout, &stderr
+	if err := command.Run(); err != nil {
+		return protocol.DatabaseResponse{Error: "database restore failed"}
+	}
+	return protocol.DatabaseResponse{Success: true, Output: "restore completed"}
+}
+
+func fileSHA256(path string) (string, error) {
+	file, err := os.Open(filepath.Clean(path))
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+type limitedDatabaseBuffer struct{ bytes.Buffer }
+
+func (b *limitedDatabaseBuffer) Write(value []byte) (int, error) {
+	if b.Len() >= 2<<20 {
+		return len(value), nil
+	}
+	remaining := (2 << 20) - b.Len()
+	if len(value) > remaining {
+		value = value[:remaining]
+	}
+	return b.Buffer.Write(value)
+}
+
+func quoteIdentifier(value string) string { return "`" + strings.ReplaceAll(value, "`", "``") + "`" }
+func quoteString(value string) string {
+	return "'" + strings.NewReplacer("\\", "\\\\", "'", "''", "\x00", "").Replace(value) + "'"
+}

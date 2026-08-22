@@ -1,0 +1,11 @@
+(() => {
+  const root = document.querySelector('[data-v7-automation]');
+  if (!root || !globalThis.v6Api) return;
+  const status = root.querySelector('[data-v7-automation-status]'); const list = root.querySelector('[data-v7-automation-list]');
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const value = selector => String(root.querySelector(selector)?.value || '').trim();
+  const load = async () => { try { const body = await v6Api.get('/api/v7/automation'); list.innerHTML = (body.workflows || []).map(item => `<tr><td>${esc(item.name)}</td><td>${esc(item.trigger)}${item.schedule ? ` <small>${esc(item.schedule)}</small>` : ''}</td><td>${(item.actions || []).map(action => esc(action.type)).join('、')}</td><td>${item.enabled ? '启用' : '停用'}</td><td><button class="btn btn-primary btn-sm" type="button" data-v7-run="${esc(item.id)}">运行</button><button class="btn btn-secondary btn-sm" type="button" data-v7-toggle="${esc(item.id)}" data-enabled="${item.enabled ? 'false' : 'true'}">${item.enabled ? '停用' : '启用'}</button></td></tr>`).join('') || '<tr><td colspan="5" class="empty-hint">暂无自动化任务</td></tr>'; status.textContent = '已加载'; } catch (error) { status.textContent = error.message; } };
+  root.addEventListener('click', async event => { const run = event.target.closest('[data-v7-run]'); const toggle = event.target.closest('[data-v7-toggle]'); if (!run && !toggle) return; try { if (run) { await v6Api.post(`/api/v7/automation/${encodeURIComponent(run.dataset.v7Run)}/run`, {}); } else { await v6Api.patch(`/api/v7/automation/${encodeURIComponent(toggle.dataset.v7Toggle)}`, { enabled: toggle.dataset.enabled === 'true' }); } await load(); } catch (error) { status.textContent = error.message; } });
+  root.querySelector('[data-v7-automation-create]')?.addEventListener('click', async () => { try { await v6Api.post('/api/v7/automation', { name: value('[data-v7-automation-name]'), trigger: value('[data-v7-automation-trigger]'), schedule: value('[data-v7-automation-schedule]'), enabled: true, actions: [{ type: 'health_check', hostId: value('[data-v7-automation-host]') }] }); await load(); } catch (error) { status.textContent = error.message; } });
+  root.querySelector('[data-v7-automation-refresh]')?.addEventListener('click', load); load();
+})();

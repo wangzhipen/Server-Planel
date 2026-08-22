@@ -22,17 +22,24 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
+	"github.com/dapenginfo/server-panel-v4/internal/appcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/automation"
 	"github.com/dapenginfo/server-panel-v4/internal/backup"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
+	databaseservice "github.com/dapenginfo/server-panel-v4/internal/database"
+	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/healthcheck"
+	"github.com/dapenginfo/server-panel-v4/internal/hostmeta"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/inventory"
 	"github.com/dapenginfo/server-panel-v4/internal/license"
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
+	"github.com/dapenginfo/server-panel-v4/internal/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
@@ -46,7 +53,7 @@ const sessionCookie = "panel_v4_session"
 
 // serverVersion is the frozen product version for this release. It is reported by
 // the unauthenticated /health and /ready endpoints and surfaced in the UI footer.
-const serverVersion = "v4.1.0"
+const serverVersion = "v7.0.1"
 
 type Services struct {
 	Database            *sql.DB
@@ -78,8 +85,16 @@ type Services struct {
 	TaskCenter          *taskcenter.Service
 	LogCenter           *logcenter.Service
 	HealthChecks        *healthcheck.Service
+	Inventory           *inventory.Service
 	Backups             *backup.Service
 	License             *license.Service
+	Docker              *dockerservice.Service
+	DockerController    *dockerservice.Controller
+	DatabaseService     *databaseservice.Service
+	DatabaseBackups     databaseservice.BackupStore
+	HostMeta            *hostmeta.Service
+	Plugins             *plugin.Service
+	Automation          *automation.Service
 }
 
 type monitoringCollector interface {
@@ -107,11 +122,32 @@ type Server struct {
 	healthChecksShell      *template.Template
 	backupsShell           *template.Template
 	licenseShell           *template.Template
+	dockerShell            *template.Template
+	linuxToolsShell        *template.Template
+	appCenterShell         *template.Template
+	websiteShell           *template.Template
+	pluginsShell           *template.Template
+	hostGroupsShell        *template.Template
+	automationShell        *template.Template
 }
 
 func NewServer(services Services) *Server {
-	layout := strings.ReplaceAll(productionLayout, "v4.0.1", serverVersion)
-	server := &Server{services: services, mux: http.NewServeMux(), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(layout)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), uploadUnavailableShell: template.Must(template.New("production-upload-unavailable").Parse(productionUploadUnavailableContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(productionDashboardContent)), operationsShell: template.Must(template.New("production-operations").Parse(productionOperationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent)), alertsShell: template.Must(template.New("production-alerts").Parse(productionAlertsContent)), settingsShell: template.Must(template.New("production-settings").Parse(productionSettingsContent)), auditShell: template.Must(template.New("production-audit").Parse(productionAuditContent)), taskCenterShell: template.Must(template.New("production-task-center").Parse(productionTaskCenterContent)), systemLogsShell: template.Must(template.New("production-system-logs").Parse(productionSystemLogsContent)), healthChecksShell: template.Must(template.New("production-health-checks").Parse(productionHealthChecksContent)), backupsShell: template.Must(template.New("production-backups").Parse(productionBackupsContent)), licenseShell: template.Must(template.New("production-license").Parse(productionLicenseContent))}
+	if services.HostMeta == nil {
+		services.HostMeta = hostmeta.NewService(services.Database)
+	}
+	if services.Plugins == nil {
+		services.Plugins = plugin.NewService(services.Database)
+	}
+	if services.Automation == nil {
+		if services.Database != nil {
+			services.Automation = automation.NewService(automation.NewSQLiteStore(services.Database))
+		} else {
+			services.Automation = automation.NewService(automation.NewMemoryStore())
+		}
+	}
+	layout := strings.ReplaceAll(productionLayout, "__PANEL_VERSION__", serverVersion)
+	operationsContent := strings.Replace(productionOperationsContent, "</nav><section", "</nav><div class=\"inline-actions\" data-v5-management-centers><span class=\"connection-note\">Linux 管理中心：</span><a class=\"btn btn-secondary btn-sm\" href=\"/cron\">计划任务</a><a class=\"btn btn-secondary btn-sm\" href=\"/network\">网络</a><a class=\"btn btn-secondary btn-sm\" href=\"/security\">安全</a><a class=\"btn btn-secondary btn-sm\" href=\"/database\">数据库</a><a class=\"btn btn-secondary btn-sm\" href=\"/websites\">网站</a><a class=\"btn btn-secondary btn-sm\" href=\"/apps\">应用中心</a><a class=\"btn btn-secondary btn-sm\" href=\"/plugins\">插件</a><a class=\"btn btn-secondary btn-sm\" href=\"/host-groups\">分组标签</a></div><section", 1)
+	server := &Server{services: services, mux: http.NewServeMux(), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(layout)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), uploadUnavailableShell: template.Must(template.New("production-upload-unavailable").Parse(productionUploadUnavailableContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(productionDashboardContent)), operationsShell: template.Must(template.New("production-operations").Parse(operationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent)), alertsShell: template.Must(template.New("production-alerts").Parse(productionAlertsContent)), settingsShell: template.Must(template.New("production-settings").Parse(productionSettingsContent)), auditShell: template.Must(template.New("production-audit").Parse(productionAuditContent)), taskCenterShell: template.Must(template.New("production-task-center").Parse(productionTaskCenterContent)), systemLogsShell: template.Must(template.New("production-system-logs").Parse(productionSystemLogsContent)), healthChecksShell: template.Must(template.New("production-health-checks").Parse(productionHealthChecksContent)), backupsShell: template.Must(template.New("production-backups").Parse(productionBackupsContent)), licenseShell: template.Must(template.New("production-license").Parse(productionLicenseContent)), dockerShell: template.Must(template.New("production-docker").Parse(productionDockerContent)), linuxToolsShell: template.Must(template.New("production-linux-tools").Parse(productionLinuxToolsContent)), appCenterShell: template.Must(template.New("production-app-center").Parse(productionAppCenterContent)), websiteShell: template.Must(template.New("production-website").Parse(productionWebsiteContent)), pluginsShell: template.Must(template.New("production-plugins").Parse(productionPluginsContent)), hostGroupsShell: template.Must(template.New("production-host-groups").Parse(productionHostGroupsContent)), automationShell: template.Must(template.New("production-automation").Parse(productionAutomationContent))}
 	server.routes()
 	return server
 }
@@ -167,6 +203,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v4/hosts", s.hostAPI)
 	s.mux.HandleFunc("/api/v4/hosts/", s.hostAPI)
 	s.mux.HandleFunc("/api/v4/credentials", s.credentialAPI)
+	s.mux.HandleFunc("/api/v4/credentials/", s.credentialAPI)
 	s.mux.HandleFunc("/api/v4/dashboard", s.dashboardAPI)
 	s.mux.HandleFunc("/api/v4/audit", s.auditAPI)
 	s.mux.HandleFunc("/api/v4/tasks", s.taskCenterAPI)
@@ -188,6 +225,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/agent/v4/register", s.agentRegister)
 	s.mux.HandleFunc("/agent/v4/heartbeat", s.agentHeartbeat)
 	s.mux.HandleFunc("/agent/v4/metrics", s.agentMetrics)
+	s.mux.HandleFunc("/agent/v4/inventory", s.agentInventory)
 	if s.services.AgentTunnel != nil {
 		s.mux.Handle("/agent/v4/tunnel", s.services.AgentTunnel)
 	}
@@ -209,6 +247,16 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/users", s.usersAPI)
 	s.mux.HandleFunc("/api/users/", s.usersAPI)
 	s.mux.HandleFunc("/api/v4/ai/", s.aiAPI)
+	s.mux.HandleFunc("/api/v4/apps/catalog", s.appCatalogAPI)
+	s.mux.HandleFunc("/api/v6/plugins", s.pluginsAPI)
+	s.mux.HandleFunc("/api/v6/plugins/", s.pluginsAPI)
+	s.mux.HandleFunc("/api/v7/plugins", s.pluginsAPI)
+	s.mux.HandleFunc("/api/v7/plugins/", s.pluginsAPI)
+	s.mux.HandleFunc("/api/v7/automation", s.automationAPI)
+	s.mux.HandleFunc("/api/v7/automation/", s.automationAPI)
+	s.mux.HandleFunc("/api/v6/host-groups", s.hostGroupsAPI)
+	s.mux.HandleFunc("/api/v6/host-groups/", s.hostGroupsAPI)
+	s.mux.HandleFunc("/api/v6/hosts/", s.hostMetadataAPI)
 	if s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
 		s.mux.Handle("/ws/v4/agent", &agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, Agents: s.services.Agents, Desktop: s.services.RemoteDesktop, Audit: s.services.Audit})
 	}
@@ -218,7 +266,7 @@ func (s *Server) routes() {
 	if s.services.DirectFiles != nil {
 		s.mux.Handle("/ws/v4/files", s.services.DirectFiles)
 	}
-	for _, path := range []string{"/dashboard", "/servers", "/terminal", "/monitor", "/files", "/transfers", "/remote-desktop", "/software", "/host-operations", "/services", "/processes", "/ports", "/alerts", "/audit", "/tasks", "/system-logs", "/health-checks", "/backups", "/license", "/ai", "/agents", "/settings"} {
+	for _, path := range []string{"/dashboard", "/servers", "/terminal", "/monitor", "/files", "/transfers", "/remote-desktop", "/software", "/docker", "/host-operations", "/services", "/processes", "/ports", "/cron", "/network", "/security", "/database", "/apps", "/websites", "/plugins", "/host-groups", "/automation", "/alerts", "/audit", "/tasks", "/system-logs", "/health-checks", "/backups", "/license", "/ai", "/agents", "/settings"} {
 		s.mux.HandleFunc(path, s.pagePhase21)
 	}
 	s.mux.HandleFunc("/hosts/", s.hostWorkspace)
@@ -267,6 +315,32 @@ func (s *Server) auditAPI(writer http.ResponseWriter, request *http.Request) {
 		items = items[:limit]
 	}
 	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "events": items, "hasMore": hasMore})
+}
+
+func (s *Server) appCatalogAPI(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
+		writeAPIError(writer, http.StatusMethodNotAllowed, "application catalog is read-only")
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil || s.services.Auth == nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	if _, err = s.services.Auth.CurrentUser(request.Context(), cookie.Value); err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	if id := strings.TrimSpace(request.URL.Query().Get("id")); id != "" {
+		item, getErr := appcenter.Get(id)
+		if getErr != nil {
+			writeAPIError(writer, http.StatusNotFound, "application template not found")
+			return
+		}
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "template": item})
+		return
+	}
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "templates": appcenter.Search(request.URL.Query().Get("q"), request.URL.Query().Get("category"))})
 }
 
 // taskCenterAPI exposes the durable cross-feature task lifecycle. Every read
@@ -452,6 +526,8 @@ func (s *Server) writeTaskCenterError(writer http.ResponseWriter, err error) {
 		writeAPIError(writer, http.StatusNotFound, "task not found")
 	case errors.Is(err, taskcenter.ErrInvalidTransition):
 		writeAPIError(writer, http.StatusConflict, "task state does not allow this operation")
+	case errors.Is(err, taskcenter.ErrNotCancellable):
+		writeAPIError(writer, http.StatusConflict, "Docker task cannot be cancelled while the Agent operation is running")
 	case strings.Contains(err.Error(), "host access unavailable"):
 		writeAPIError(writer, http.StatusServiceUnavailable, "host access unavailable")
 	default:
@@ -700,6 +776,18 @@ func (s *Server) licenseAPI(writer http.ResponseWriter, request *http.Request) {
 		s.recordAudit(request.Context(), user, "license.save", "", "current", "success", "license updated")
 		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "license": item})
 		return
+	case http.MethodDelete:
+		if user.Role != "admin" {
+			writeAPIError(writer, http.StatusForbidden, "admin access required")
+			return
+		}
+		if err := s.services.License.Delete(request.Context()); err != nil {
+			writeAPIError(writer, http.StatusInternalServerError, "license revoke failed")
+			return
+		}
+		s.recordAudit(request.Context(), user, "license.delete", "", "current", "success", "license revoked")
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true})
+		return
 	default:
 		writer.WriteHeader(http.StatusMethodNotAllowed)
 	}
@@ -772,7 +860,23 @@ func (s *Server) hostAPI(writer http.ResponseWriter, request *http.Request) {
 		s.agentStatusAPI(writer, request)
 		return
 	}
+	if strings.HasSuffix(request.URL.Path, "/inventory") {
+		s.inventoryAPI(writer, request)
+		return
+	}
+	if strings.HasSuffix(request.URL.Path, "/docker") || strings.Contains(request.URL.Path, "/docker/") {
+		s.dockerAPI(writer, request)
+		return
+	}
+	if strings.HasSuffix(request.URL.Path, "/database") || strings.Contains(request.URL.Path, "/database/") {
+		s.databaseAPI(writer, request)
+		return
+	}
 	if strings.HasSuffix(request.URL.Path, "/operations") || strings.Contains(request.URL.Path, "/operations/") || strings.HasSuffix(request.URL.Path, "/services") || strings.HasSuffix(request.URL.Path, "/processes") || strings.HasSuffix(request.URL.Path, "/ports") {
+		s.operationAPI(writer, request)
+		return
+	}
+	if strings.HasSuffix(request.URL.Path, "/cron") || strings.HasSuffix(request.URL.Path, "/network") || strings.HasSuffix(request.URL.Path, "/security") || strings.HasSuffix(request.URL.Path, "/website") {
 		s.operationAPI(writer, request)
 		return
 	}
@@ -826,6 +930,346 @@ func (s *Server) hostAPI(writer http.ResponseWriter, request *http.Request) {
 	}
 }
 
+func (s *Server) inventoryAPI(writer http.ResponseWriter, request *http.Request) {
+	if (request.Method != http.MethodGet && request.Method != http.MethodPost) || s.services.Inventory == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "host inventory unavailable")
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	path := strings.Trim(strings.TrimPrefix(request.URL.Path, "/api/v4/hosts/"), "/")
+	if !strings.HasSuffix(path, "/inventory") {
+		writeAPIError(writer, http.StatusBadRequest, "invalid inventory path")
+		return
+	}
+	hostID := strings.TrimSuffix(path, "/inventory")
+	if hostID == "" || strings.Contains(hostID, "/") {
+		writeAPIError(writer, http.StatusBadRequest, "invalid host")
+		return
+	}
+	if _, err = s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, hostID); err != nil {
+		writeAPIError(writer, http.StatusForbidden, "host access denied")
+		return
+	}
+	if s.services.Agents == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "agent inventory unavailable")
+		return
+	}
+	record, err := s.services.Agents.ByHost(request.Context(), hostID)
+	if err != nil || !hasAgentCapability(record.Identity.Capabilities, "inventory") {
+		writeAPIError(writer, http.StatusForbidden, "agent inventory capability is not registered")
+		return
+	}
+	if request.Method == http.MethodPost {
+		refreshCtx, cancel := context.WithTimeout(request.Context(), 30*time.Second)
+		defer cancel()
+		fresh, refreshErr := s.requestAgentInventory(refreshCtx, hosts.User{ID: user.ID, Role: user.Role}, hostID)
+		if refreshErr != nil {
+			writeAPIError(writer, http.StatusBadGateway, "agent inventory refresh unavailable")
+			return
+		}
+		if refreshErr = s.persistInventory(refreshCtx, hostID, fresh); refreshErr != nil {
+			writeAPIError(writer, http.StatusBadGateway, "host inventory unavailable")
+			return
+		}
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "source": "agent", "items": fresh})
+		return
+	}
+	items, err := s.services.Inventory.List(request.Context(), hostID)
+	if err != nil {
+		writeAPIError(writer, http.StatusBadGateway, "host inventory unavailable")
+		return
+	}
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "source": "agent", "items": items})
+}
+
+func (s *Server) dockerAPI(writer http.ResponseWriter, request *http.Request) {
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	path := strings.Trim(strings.TrimPrefix(request.URL.Path, "/api/v4/hosts/"), "/")
+	parts := strings.Split(path, "/")
+	if len(parts) < 2 || parts[0] == "" || parts[1] != "docker" || len(parts) > 3 {
+		writeAPIError(writer, http.StatusBadRequest, "invalid docker path")
+		return
+	}
+	hostID := parts[0]
+	actor := hosts.User{ID: user.ID, Role: user.Role}
+	host, err := s.services.Hosts.AuthorizeHost(actor, hostID)
+	if err != nil {
+		writeAPIError(writer, http.StatusForbidden, "host access denied")
+		return
+	}
+	executionMode := "agent"
+	if strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct") {
+		executionMode = "ssh"
+	}
+	if s.services.Docker == nil || s.services.DockerController == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "docker center unavailable")
+		return
+	}
+	if len(parts) == 3 && parts[2] != "logs" {
+		writeAPIError(writer, http.StatusBadRequest, "invalid docker endpoint")
+		return
+	}
+	if len(parts) == 3 {
+		if request.Method != http.MethodGet {
+			writer.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		tail := queryInt(request, "tail", 200)
+		response, executeErr := s.services.DockerController.ExecuteWithMode(request.Context(), actor, hostID, executionMode, protocol.DockerRequest{Action: "logs", ContainerID: request.URL.Query().Get("containerId"), Tail: tail})
+		if executeErr != nil {
+			s.writeDockerError(writer, executeErr)
+			return
+		}
+		s.recordAudit(request.Context(), user, "docker.logs.view", hostID, request.URL.Query().Get("containerId"), "success", dockerExecutionMessage("docker logs viewed", executionMode))
+		if s.services.LogCenter != nil {
+			_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "user", Level: "info", UserID: user.ID, HostID: hostID, Message: fmt.Sprintf("docker logs viewed: lines=%d", len(response.Logs))})
+		}
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "logs": response.Logs, "tail": tail})
+		return
+	}
+	if request.Method == http.MethodGet {
+		snapshot, refreshErr := s.services.DockerController.RefreshWithMode(request.Context(), actor, hostID, executionMode)
+		if refreshErr != nil {
+			s.writeDockerError(writer, refreshErr)
+			return
+		}
+		s.recordAudit(request.Context(), user, "docker.view", hostID, "", "success", dockerExecutionMessage("docker state viewed", snapshot.Host.AccessMode))
+		writeHostJSON(writer, http.StatusOK, dockerSnapshotJSON(snapshot))
+		return
+	}
+	if request.Method != http.MethodPost {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var dockerRequest protocol.DockerRequest
+	if !decodeAgentRequest(writer, request, &dockerRequest) {
+		return
+	}
+	if !dockerTaskMutating(dockerRequest.Action) && !dockerReadOnly(dockerRequest.Action) {
+		writeAPIError(writer, http.StatusBadRequest, "unsupported Docker action")
+		return
+	}
+	if taskcenterErr := s.services.DockerController.ValidateRequest(dockerRequest); taskcenterErr != nil {
+		writeAPIError(writer, http.StatusBadRequest, "invalid docker action")
+		return
+	}
+	if (strings.EqualFold(dockerRequest.Action, "compose_up") || strings.EqualFold(dockerRequest.Action, "compose_down")) && isAppTemplateComposePath(dockerRequest.ComposeFile) && !s.featureEnabled(request.Context(), "app_marketplace") {
+		writeAPIError(writer, http.StatusForbidden, "application marketplace is not enabled by license")
+		return
+	}
+	if dockerReadOnly(dockerRequest.Action) {
+		response, executeErr := s.services.DockerController.ExecuteWithMode(request.Context(), actor, hostID, executionMode, dockerRequest)
+		if executeErr != nil {
+			s.writeDockerError(writer, executeErr)
+			return
+		}
+		action := "docker." + strings.ToLower(strings.TrimSpace(dockerRequest.Action))
+		s.recordAudit(request.Context(), user, action, hostID, dockerAuditTarget(dockerRequest), "success", dockerExecutionMessage("docker read-only action completed", executionMode))
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "response": response})
+		return
+	}
+	if s.services.TaskCenter == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "task center unavailable")
+		return
+	}
+	tracked, createErr := s.services.TaskCenter.Create(request.Context(), taskcenter.Task{ID: uuid.NewString(), UserID: user.ID, Source: taskcenter.SourceDocker, SourceID: taskcenter.EncodeDockerSourceWithMode(hostID, executionMode, dockerRequest), HostID: hostID, Name: "Docker " + strings.ToLower(strings.TrimSpace(dockerRequest.Action))})
+	if createErr != nil {
+		writeAPIError(writer, http.StatusBadRequest, "docker task could not be created")
+		return
+	}
+	s.recordAudit(request.Context(), user, "docker.task.queued", hostID, dockerAuditTarget(dockerRequest), "success", dockerExecutionMessage("docker task queued", executionMode))
+	if s.services.LogCenter != nil {
+		_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "task", Level: "info", UserID: user.ID, HostID: hostID, TaskID: tracked.ID, Message: "docker task queued: " + strings.ToLower(strings.TrimSpace(dockerRequest.Action))})
+	}
+	tracked, transitionErr := s.services.TaskCenter.Transition(request.Context(), user.ID, user.Role, tracked.ID, taskcenter.Running, dockerExecutionMessage("Docker 操作执行中", executionMode))
+	if transitionErr != nil {
+		writeAPIError(writer, http.StatusInternalServerError, "Docker task could not enter running state")
+		return
+	}
+	response, executeErr := s.services.DockerController.ExecuteWithMode(request.Context(), actor, hostID, executionMode, dockerRequest)
+	if executeErr != nil {
+		failed, failTransitionErr := s.services.TaskCenter.Transition(request.Context(), user.ID, user.Role, tracked.ID, taskcenter.Failed, dockerExecutionMessage("Docker 操作失败", executionMode))
+		if failTransitionErr != nil {
+			writeAPIError(writer, http.StatusInternalServerError, "Docker task failure state could not be persisted")
+			return
+		}
+		tracked = failed
+		_ = s.services.TaskCenter.AddLog(request.Context(), user.ID, user.Role, tracked.ID, "error", dockerExecutionMessage("Docker 操作失败", executionMode))
+		s.recordAudit(request.Context(), user, "docker."+strings.ToLower(strings.TrimSpace(dockerRequest.Action)), hostID, dockerAuditTarget(dockerRequest), "failed", dockerExecutionMessage("docker operation failed", executionMode))
+		if s.services.LogCenter != nil {
+			_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "task", Level: "error", UserID: user.ID, HostID: hostID, TaskID: tracked.ID, Message: "docker task failed"})
+		}
+		writeHostJSON(writer, http.StatusBadGateway, map[string]any{"success": false, "task": tracked})
+		return
+	}
+	if dockerTaskMutating(dockerRequest.Action) {
+		if _, refreshErr := s.services.DockerController.RefreshWithMode(request.Context(), actor, hostID, executionMode); refreshErr != nil {
+			_ = s.services.TaskCenter.AddLog(request.Context(), user.ID, user.Role, tracked.ID, "warn", "Docker 操作成功，但状态刷新失败")
+		}
+	}
+	completed, completeErr := s.services.TaskCenter.Transition(request.Context(), user.ID, user.Role, tracked.ID, taskcenter.Success, dockerExecutionMessage("Docker 操作完成", executionMode))
+	if completeErr != nil {
+		writeAPIError(writer, http.StatusInternalServerError, "Docker task success state could not be persisted")
+		return
+	}
+	tracked = completed
+	_ = s.services.TaskCenter.AddLog(request.Context(), user.ID, user.Role, tracked.ID, "info", dockerExecutionMessage("Docker 操作完成", executionMode))
+	s.recordAudit(request.Context(), user, "docker."+strings.ToLower(strings.TrimSpace(dockerRequest.Action)), hostID, dockerAuditTarget(dockerRequest), "success", dockerExecutionMessage("docker operation completed", executionMode))
+	if s.services.LogCenter != nil {
+		_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "task", Level: "info", UserID: user.ID, HostID: hostID, TaskID: tracked.ID, Message: "docker task succeeded"})
+	}
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "task": tracked, "response": response})
+}
+
+func isAppTemplateComposePath(path string) bool {
+	for _, item := range appcenter.Catalog() {
+		if item.ComposePath == path {
+			return true
+		}
+	}
+	return false
+}
+
+func dockerAuditTarget(request protocol.DockerRequest) string {
+	if strings.EqualFold(strings.TrimSpace(request.Action), "image_remove") {
+		return request.ImageID
+	}
+	if strings.EqualFold(strings.TrimSpace(request.Action), "volumes") {
+		return request.VolumeName
+	}
+	return request.ContainerID
+}
+
+func dockerSnapshotJSON(snapshot dockerservice.Snapshot) map[string]any {
+	source := strings.ToLower(strings.TrimSpace(snapshot.Host.AccessMode))
+	if source != "ssh" {
+		source = "agent"
+	}
+	return map[string]any{"success": true, "source": source, "accessMode": source, "host": snapshot.Host, "containers": snapshot.Containers, "images": snapshot.Images}
+}
+
+func dockerTaskMutating(action string) bool {
+	switch strings.ToLower(strings.TrimSpace(action)) {
+	case "start", "stop", "restart", "remove", "image_remove", "compose_up", "compose_down":
+		return true
+	default:
+		return false
+	}
+}
+
+func dockerReadOnly(action string) bool {
+	switch strings.ToLower(strings.TrimSpace(action)) {
+	case "status", "containers", "images", "volumes", "inspect", "compose_ps":
+		return true
+	default:
+		return false
+	}
+}
+
+func dockerExecutionMessage(message, mode string) string {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	if mode != "ssh" {
+		mode = "agent"
+	}
+	return message + " (mode=" + mode + ")"
+}
+
+func (s *Server) writeDockerError(writer http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, hosts.ErrDenied), errors.Is(err, dockerservice.ErrDenied):
+		writeAPIError(writer, http.StatusForbidden, "host access denied")
+	case errors.Is(err, dockerservice.ErrInvalid):
+		writeAPIError(writer, http.StatusBadRequest, "invalid docker request")
+	case errors.Is(err, agentsession.ErrOffline), errors.Is(err, dockerservice.ErrUnavailable), errors.Is(err, dockerservice.ErrAgentUnavailable), errors.Is(err, dockerservice.ErrSSHUnavailable), errors.Is(err, remote.ErrSSHHostKey), errors.Is(err, remote.ErrSSHAuth), errors.Is(err, remote.ErrSSHConnect), errors.Is(err, remote.ErrTimeout):
+		writeAPIError(writer, http.StatusServiceUnavailable, "docker access unavailable")
+	default:
+		writeAPIError(writer, http.StatusBadGateway, "docker operation unavailable")
+	}
+}
+
+func (s *Server) requestAgentInventory(ctx context.Context, user hosts.User, hostID string) ([]inventory.Item, error) {
+	if s.services.AgentSessions == nil || s.services.AgentTunnel == nil {
+		return nil, errors.New("agent tunnel unavailable")
+	}
+	session, err := s.services.AgentSessions.Open(ctx, user, hostID, agentsession.Inventory)
+	if err != nil {
+		return nil, err
+	}
+	defer s.services.AgentSessions.Close(session.ID)
+	channel, err := s.services.AgentTunnel.Open(session)
+	if err != nil {
+		return nil, err
+	}
+	defer s.services.AgentTunnel.Close(session.ID)
+	payload, _ := json.Marshal(protocol.InventoryCommand{Action: "collect"})
+	if err = channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Purpose: string(agentsession.Inventory), Payload: payload}); err != nil {
+		return nil, err
+	}
+	for {
+		frame, receiveErr := channel.Receive(ctx)
+		if receiveErr != nil {
+			return nil, receiveErr
+		}
+		if frame.Type == "error" {
+			return nil, errors.New(frame.Error)
+		}
+		if frame.Type != "data" {
+			continue
+		}
+		var response protocol.InventoryResponse
+		if err := json.Unmarshal(frame.Payload, &response); err != nil || !response.Success {
+			if response.Error == "" {
+				return nil, errors.New("agent inventory response is invalid")
+			}
+			return nil, errors.New(response.Error)
+		}
+		items := make([]inventory.Item, 0, len(response.Inventory))
+		for _, item := range response.Inventory {
+			items = append(items, inventory.Item{Category: item.Category, Key: item.Key, Value: item.Value})
+		}
+		return items, nil
+	}
+}
+
+func (s *Server) persistInventory(ctx context.Context, hostID string, items []inventory.Item) error {
+	previous, err := s.services.Inventory.List(ctx, hostID)
+	if err != nil {
+		return err
+	}
+	if err = s.services.Inventory.Replace(ctx, hostID, items); err != nil {
+		return err
+	}
+	if s.services.Audit != nil {
+		action, message := "host.inventory.refresh", "inventory refreshed"
+		if len(previous) == 0 {
+			action, message = "host.inventory.discover", "inventory discovered"
+		}
+		_ = s.services.Audit.Record(ctx, audit.Event{UserID: "agent", Username: "agent", Role: "agent", Action: action, HostID: hostID, Target: "source=agent", Outcome: "success", Message: message})
+	}
+	if s.services.LogCenter != nil {
+		_ = s.services.LogCenter.Record(ctx, logcenter.Entry{Source: "agent", Level: "info", HostID: hostID, Message: "agent inventory received"})
+	}
+	return nil
+}
+
 func (s *Server) testConnectionAPI(writer http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodPost || s.services.SSH == nil || s.services.HostKey == nil {
 		writeAPIError(writer, http.StatusServiceUnavailable, "direct connection test unavailable")
@@ -871,7 +1315,7 @@ func (s *Server) testConnectionAPI(writer http.ResponseWriter, request *http.Req
 // secrets are encrypted by the server and only the public reference is
 // returned. Host records store the reference, never the credential material.
 func (s *Server) credentialAPI(writer http.ResponseWriter, request *http.Request) {
-	if request.Method != http.MethodPost {
+	if request.Method != http.MethodPost && request.Method != http.MethodDelete {
 		writer.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
@@ -891,6 +1335,23 @@ func (s *Server) credentialAPI(writer http.ResponseWriter, request *http.Request
 	}
 	if user.Role != "admin" {
 		writeAPIError(writer, http.StatusForbidden, "admin access required")
+		return
+	}
+	if request.Method == http.MethodDelete {
+		id := strings.Trim(strings.TrimPrefix(request.URL.Path, "/api/v4/credentials/"), "/")
+		if id == "" {
+			id = strings.TrimSpace(request.URL.Query().Get("id"))
+		}
+		if id == "" || strings.Contains(id, "/") {
+			writeAPIError(writer, http.StatusBadRequest, "credential id is required")
+			return
+		}
+		if err := s.services.Credentials.Delete(id); err != nil {
+			writeAPIError(writer, http.StatusNotFound, "credential not found")
+			return
+		}
+		s.recordAudit(request.Context(), user, "credential.delete", "", "managed-value", "success", "deleted")
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true})
 		return
 	}
 	var input struct {
@@ -1710,18 +2171,32 @@ func (s *Server) agentRegister(writer http.ResponseWriter, request *http.Request
 	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "agentId": result.AgentID, "hostId": result.HostID, "credential": result.Credential})
 }
 func (s *Server) authenticatedAgent(request *http.Request, envelope protocol.Envelope) (hosts.Host, bool) {
+	host, _, ok := s.authenticatedAgentRecord(request, envelope)
+	return host, ok
+}
+
+func (s *Server) authenticatedAgentRecord(request *http.Request, envelope protocol.Envelope) (hosts.Host, agent.Record, bool) {
 	if !validEnvelope(envelope) || s.services.Agents == nil {
-		return hosts.Host{}, false
+		return hosts.Host{}, agent.Record{}, false
 	}
 	record, err := s.services.Agents.Authenticate(request.Context(), envelope.AgentID, agentCredential(request), envelope.HostID)
 	if err != nil || record.HostID != envelope.HostID {
-		return hosts.Host{}, false
+		return hosts.Host{}, agent.Record{}, false
 	}
 	host, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: "agent", Role: "admin"}, envelope.HostID)
 	if err != nil || host.ConnectionMode != "agent" || !host.Enabled {
-		return hosts.Host{}, false
+		return hosts.Host{}, agent.Record{}, false
 	}
-	return host, true
+	return host, record, true
+}
+
+func hasAgentCapability(capabilities []string, wanted string) bool {
+	for _, capability := range capabilities {
+		if strings.EqualFold(strings.TrimSpace(capability), wanted) {
+			return true
+		}
+	}
+	return false
 }
 func (s *Server) agentHeartbeat(writer http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodPost {
@@ -1775,6 +2250,34 @@ func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request)
 		_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "agent", Level: "info", HostID: payload.HostID, Message: "agent metrics received"})
 	}
 	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "status": record.Status})
+}
+
+func (s *Server) agentInventory(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost || s.services.Inventory == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "host inventory unavailable")
+		return
+	}
+	var payload protocol.InventoryRequest
+	if !decodeAgentRequest(writer, request, &payload) || !validEnvelope(payload.Envelope) {
+		writeAPIError(writer, http.StatusBadRequest, "invalid inventory envelope")
+		return
+	}
+	if _, record, ok := s.authenticatedAgentRecord(request, payload.Envelope); !ok {
+		writeAPIError(writer, http.StatusUnauthorized, "agent credential rejected")
+		return
+	} else if !hasAgentCapability(record.Identity.Capabilities, "inventory") {
+		writeAPIError(writer, http.StatusForbidden, "agent inventory capability is not registered")
+		return
+	}
+	items := make([]inventory.Item, 0, len(payload.Inventory))
+	for _, item := range payload.Inventory {
+		items = append(items, inventory.Item{Category: item.Category, Key: item.Key, Value: item.Value})
+	}
+	if err := s.persistInventory(request.Context(), payload.HostID, items); err != nil {
+		writeAPIError(writer, http.StatusBadRequest, "agent inventory is invalid")
+		return
+	}
+	_ = json.NewEncoder(writer).Encode(protocol.InventoryResponse{Success: true, Accepted: len(items)})
 }
 
 func monitorErrorStatus(err error) (int, string) {
@@ -1836,6 +2339,18 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 	monitorError := ""
 	var dashboardSnapshot *dashboard.Snapshot
 	dashboardError := ""
+	inventoryEnabled := false
+	dockerEnabled := false
+	if selection.Host != nil && selection.Host.ConnectionMode == "agent" && s.services.Agents != nil {
+		if record, agentErr := s.services.Agents.ByHost(request.Context(), selection.Host.ID); agentErr == nil {
+			linuxAgent := strings.Contains(strings.ToLower(selection.Host.OS), "linux") || strings.Contains(strings.ToLower(record.Identity.OS), "linux")
+			inventoryEnabled = linuxAgent && hasAgentCapability(record.Identity.Capabilities, "inventory")
+			dockerEnabled = linuxAgent && record.Status == "online" && hasAgentCapability(record.Identity.Capabilities, dockerservice.Capability)
+		}
+	}
+	if selection.Host != nil && selection.Host.ConnectionMode == "direct" && strings.Contains(strings.ToLower(selection.Host.OS), "linux") && s.services.DockerController != nil && s.services.DockerController.Direct != nil && s.services.DockerController.SSH != nil && s.services.DockerController.HostKey != nil {
+		dockerEnabled = true
+	}
 	if request.URL.Path == "/dashboard" && s.services.Dashboard != nil {
 		snapshot, dashboardErr := s.services.Dashboard.Snapshot(request.Context(), hosts.User{ID: user.ID, Role: user.Role})
 		if dashboardErr != nil {
@@ -1861,6 +2376,20 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 		view = s.operationsShell
 	} else if request.URL.Path == "/software" {
 		view = s.softwareShell
+	} else if request.URL.Path == "/docker" {
+		view = s.dockerShell
+	} else if request.URL.Path == "/cron" || request.URL.Path == "/network" || request.URL.Path == "/security" || request.URL.Path == "/database" {
+		view = s.linuxToolsShell
+	} else if request.URL.Path == "/apps" {
+		view = s.appCenterShell
+	} else if request.URL.Path == "/websites" {
+		view = s.websiteShell
+	} else if request.URL.Path == "/plugins" {
+		view = s.pluginsShell
+	} else if request.URL.Path == "/host-groups" {
+		view = s.hostGroupsShell
+	} else if request.URL.Path == "/automation" {
+		view = s.automationShell
 	} else if request.URL.Path == "/alerts" {
 		view = s.alertsShell
 	} else if request.URL.Path == "/settings" {
@@ -1914,7 +2443,7 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 		view = s.desktopShell
 	}
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
-	data := map[string]any{"User": user, "Hosts": visible, "Selected": selection.Host, "SelectionNotice": selection.Notice, "Page": request.URL.Path, "Now": time.Now().Format("2006-01-02 15:04"), "Monitor": currentSample, "MonitorError": monitorError, "Dashboard": dashboardSnapshot, "DashboardError": dashboardError, "OperationArea": operationArea(request.URL.Path), "TerminalURL": terminalURL, "TerminalTransport": terminalTransport, "FilesURL": filesURL, "Title": request.URL.Path, "Route": productionRoute(request.URL.Path), "Navigation": productionNavigation()}
+	data := map[string]any{"User": user, "Hosts": visible, "Selected": selection.Host, "InventoryEnabled": inventoryEnabled, "DockerEnabled": dockerEnabled, "SelectionNotice": selection.Notice, "Page": request.URL.Path, "Now": time.Now().Format("2006-01-02 15:04"), "Monitor": currentSample, "MonitorError": monitorError, "Dashboard": dashboardSnapshot, "DashboardError": dashboardError, "OperationArea": operationArea(request.URL.Path), "LinuxTool": strings.TrimPrefix(request.URL.Path, "/"), "TerminalURL": terminalURL, "TerminalTransport": terminalTransport, "FilesURL": filesURL, "Title": request.URL.Path, "Route": productionRoute(request.URL.Path), "Navigation": productionNavigation()}
 	if err := s.renderUnifiedPage(writer, request.URL.Path, data, view); err != nil {
 		http.Error(writer, "page rendering failed", http.StatusInternalServerError)
 	}
@@ -1942,7 +2471,7 @@ func (s *Server) hostWorkspace(writer http.ResponseWriter, request *http.Request
 		http.NotFound(writer, request)
 		return
 	}
-	routes := map[string]string{"overview": "/dashboard", "monitoring": "/monitor", "terminal": "/terminal", "files": "/files", "transfers": "/transfers", "software": "/software", "operations": "/host-operations", "remote-desktop": "/remote-desktop"}
+	routes := map[string]string{"overview": "/dashboard", "monitoring": "/monitor", "terminal": "/terminal", "files": "/files", "transfers": "/transfers", "software": "/software", "docker": "/docker", "operations": "/host-operations", "remote-desktop": "/remote-desktop"}
 	page, ok := routes[parts[1]]
 	if !ok {
 		http.NotFound(writer, request)

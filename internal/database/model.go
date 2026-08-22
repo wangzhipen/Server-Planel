@@ -1,0 +1,138 @@
+// Package database owns the closed MySQL/MariaDB management contract.
+package database
+
+import (
+	"errors"
+	"path"
+	"strings"
+	"unicode"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+)
+
+var (
+	ErrInvalid     = errors.New("database request is invalid")
+	ErrUnavailable = errors.New("database executor is unavailable")
+	ErrDenied      = errors.New("database access denied")
+)
+
+var allowedActions = map[string]struct{}{
+	"status": {}, "list_databases": {}, "create_database": {}, "delete_database": {},
+	"list_users": {}, "create_user": {}, "update_user_password": {}, "delete_user": {},
+	"grant": {}, "backup": {}, "restore": {},
+}
+
+func NormalizeEngine(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if value == "mariadb" {
+		return value
+	}
+	if value == "mysql" {
+		return value
+	}
+	return ""
+}
+
+func SafeIdentifier(value string) bool {
+	value = strings.TrimSpace(value)
+	if value == "" || len(value) > 64 {
+		return false
+	}
+	for _, char := range value {
+		if !(char == '_' || char == '$' || unicode.IsLetter(char) || unicode.IsDigit(char)) {
+			return false
+		}
+	}
+	return true
+}
+
+func SafePassword(value string) bool {
+	if value == "" || len(value) > 256 {
+		return false
+	}
+	for _, char := range value {
+		if char == '\x00' || char == '\r' || char == '\n' {
+			return false
+		}
+	}
+	return true
+}
+
+func SafeBackupPath(value string, roots []string) bool {
+	value = path.Clean(strings.TrimSpace(value))
+	if value == "." || !path.IsAbs(value) {
+		return false
+	}
+	for _, root := range roots {
+		root = path.Clean(strings.TrimSpace(root))
+		if root == "" {
+			continue
+		}
+		if root == "/" && path.IsAbs(value) || value == root || strings.HasPrefix(value, strings.TrimRight(root, "/")+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func ValidateRequest(request protocol.DatabaseRequest, backupRoots []string) error {
+	if _, ok := allowedActions[strings.ToLower(strings.TrimSpace(request.Action))]; !ok {
+		return ErrInvalid
+	}
+	if NormalizeEngine(request.Engine) == "" {
+		return ErrInvalid
+	}
+	if request.Port == 0 {
+		request.Port = 3306
+	}
+	if request.Port < 1 || request.Port > 65535 || !SafeIdentifier(request.AdminUsername) || request.AdminPassword != "" && !SafePassword(request.AdminPassword) {
+		return ErrInvalid
+	}
+	action := strings.ToLower(strings.TrimSpace(request.Action))
+	if request.Database != "" && !SafeIdentifier(request.Database) || request.User != "" && !SafeIdentifier(request.User) {
+		return ErrInvalid
+	}
+	switch action {
+	case "create_database", "delete_database":
+		if !SafeIdentifier(request.Database) || !request.Confirm {
+			return ErrInvalid
+		}
+	case "create_user":
+		if !SafeIdentifier(request.User) || !SafePassword(request.Password) || !request.Confirm {
+			return ErrInvalid
+		}
+	case "update_user_password":
+		if !SafeIdentifier(request.User) || !SafePassword(request.Password) || !request.Confirm {
+			return ErrInvalid
+		}
+	case "delete_user":
+		if !SafeIdentifier(request.User) || !request.Confirm {
+			return ErrInvalid
+		}
+	case "grant":
+		if !SafeIdentifier(request.Database) || !SafeIdentifier(request.User) || !request.Confirm {
+			return ErrInvalid
+		}
+	case "backup":
+		if !SafeIdentifier(request.Database) || !SafeBackupPath(request.BackupPath, backupRoots) {
+			return ErrInvalid
+		}
+	case "restore":
+		if !SafeIdentifier(request.Database) || !SafeIdentifier(request.RestoreDatabase) || !SafeBackupPath(request.BackupPath, backupRoots) || !request.Confirm || !safeSHA256(request.ExpectedSHA256) {
+			return ErrInvalid
+		}
+	}
+	return nil
+}
+
+func safeSHA256(value string) bool {
+	if len(value) != 64 {
+		return false
+	}
+	for _, char := range strings.ToLower(value) {
+		if !(char >= '0' && char <= '9' || char >= 'a' && char <= 'f') {
+			return false
+		}
+	}
+	return true
+}

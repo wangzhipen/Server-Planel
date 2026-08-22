@@ -5,8 +5,8 @@ set -euo pipefail
 BASE=/opt/server-panel
 DATA=/var/lib/server-panel
 BACKUP_ROOT="$BASE/backup"
-HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:3000/health}
-READY_URL=${READY_URL:-http://127.0.0.1:3000/ready}
+HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:8080/health}
+READY_URL=${READY_URL:-http://127.0.0.1:8080/ready}
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
 

@@ -29,6 +29,9 @@ const (
 	Transfer   Purpose = "transfer"
 	Operations Purpose = "operations"
 	Software   Purpose = "software"
+	Inventory  Purpose = "inventory"
+	Docker     Purpose = "docker"
+	Database   Purpose = "database"
 	RDP        Purpose = "rdp"
 	VNC        Purpose = "vnc"
 )
@@ -121,7 +124,7 @@ func (m *Manager) Sweep() {
 }
 func validPurpose(value Purpose) bool {
 	switch value {
-	case Shell, PowerShell, File, Transfer, Operations, Software, RDP, VNC:
+	case Shell, PowerShell, File, Transfer, Operations, Software, Inventory, Docker, Database, RDP, VNC:
 		return true
 	default:
 		return false

@@ -21,14 +21,19 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/backup"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
+	databaseservice "github.com/dapenginfo/server-panel-v4/internal/database"
 	"github.com/dapenginfo/server-panel-v4/internal/directfile"
+	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/healthcheck"
+	"github.com/dapenginfo/server-panel-v4/internal/hostmeta"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/inventory"
 	"github.com/dapenginfo/server-panel-v4/internal/license"
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/migration"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
+	"github.com/dapenginfo/server-panel-v4/internal/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
@@ -76,9 +81,16 @@ func main() {
 	taskCenterService := taskcenter.NewService(taskcenter.NewSQLiteStore(migrations.Database()))
 	logCenterService := logcenter.NewService(logcenter.NewSQLiteStore(migrations.Database()))
 	_ = logCenterService.Record(context.Background(), logcenter.Entry{Source: "panel", Level: "info", Message: "panel service initialized"})
-	backupService := backup.NewService(backup.NewSQLiteStore(migrations.Database()), env("PANEL_V4_BACKUP_DIR", filepath.Join("data", "backups")), map[backup.Kind]string{backup.Database: databasePath, backup.Configuration: env("PANEL_V4_CONFIG_PATH", filepath.Join("data", "panel.config")), backup.AgentConfig: env("PANEL_V4_AGENT_CONFIG_PATH", filepath.Join("data", "agent.config"))})
+	// Keep backups beside the persistent database by default. Release directories
+	// are replaced during upgrades and may be read-only; using a relative
+	// `data/backups` path there silently breaks backup creation after deployment.
+	defaultBackupDir := filepath.Join(filepath.Dir(databasePath), "backups")
+	backupService := backup.NewService(backup.NewSQLiteStore(migrations.Database()), env("PANEL_V4_BACKUP_DIR", defaultBackupDir), map[backup.Kind]string{backup.Database: databasePath, backup.Configuration: env("PANEL_V4_CONFIG_PATH", filepath.Join("data", "panel.config")), backup.AgentConfig: env("PANEL_V4_AGENT_CONFIG_PATH", filepath.Join("data", "agent.config"))})
 	backupService.Database = migrations.Database()
 	licenseService := license.NewService(license.NewSQLiteStore(migrations.Database()))
+	hostMetaService := hostmeta.NewService(migrations.Database())
+	pluginService := plugin.NewService(migrations.Database())
+	inventoryService := inventory.NewService(inventory.NewSQLiteStore(migrations.Database()))
 	hostResolver := hosts.NewSQLiteAccessResolver(migrations.Database())
 	taskCenterService.AccessibleHostIDs = func(ctx context.Context, userID, role string) ([]string, error) {
 		visible, err := hostResolver.AccessibleHosts(hosts.User{ID: userID, Role: role})
@@ -107,6 +119,9 @@ func main() {
 	agents := agent.NewRepository(migrations.Database())
 	agentSessions := agentsession.New(hostResolver, agents)
 	agentTunnel := agenttunnel.New(agents, agentSessions)
+	dockerService := dockerservice.NewService(dockerservice.NewSQLiteStore(migrations.Database()))
+	dockerController := &dockerservice.Controller{Hosts: hostResolver, Agents: agents, Sessions: agentSessions, Tunnel: agentTunnel, Store: dockerService, ComposeRoots: parseDockerComposeRoots(os.Getenv("PANEL_V4_DOCKER_COMPOSE_ROOTS")), Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}
+	databaseService := databaseservice.NewService(hostResolver, agents, credentialResolver, directResolver, sshClient, hostKeyCallback, agentSessions, agentTunnel)
 	operationService := &hostoperations.Service{Hosts: hostResolver, Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Sessions: agentSessions, Tunnel: agentTunnel}
 	remoteDesktop := remote.NewRemoteDesktopService(hostResolver, agents)
 	softwareService := software.NewService(hostResolver, software.NewSQLiteStore(migrations.Database()), &software.RouterExecutor{Direct: &software.DirectExecutor{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}, Agent: &software.AgentExecutor{Sessions: agentSessions, Tunnel: agentTunnel}})
@@ -168,6 +183,15 @@ func main() {
 			if _, _, err := softwareService.Cancel(ctx, hosts.User{ID: item.UserID, Role: "admin"}, item.SourceID); err != nil {
 				return taskcenter.Task{}, err
 			}
+		case taskcenter.SourceDocker:
+			// Docker tasks execute as one bounded Agent request; once a task is
+			// running there is no safe cancellation boundary for the Docker API.
+			return taskcenter.Task{}, taskcenter.ErrNotCancellable
+		case taskcenter.SourceAutomation:
+			// Automation actions are executed synchronously as a bounded workflow;
+			// do not let the generic Task Center transition metadata to cancelled
+			// while the source action may still be running.
+			return taskcenter.Task{}, taskcenter.ErrNotCancellable
 		default:
 			return taskcenter.Task{}, nil
 		}
@@ -210,6 +234,39 @@ func main() {
 				return mirrored, nil
 			}
 			return taskCenterService.Create(ctx, taskcenter.Task{ID: created.ID, UserID: created.UserID, Source: taskcenter.SourceSoftware, SourceID: created.ID, HostID: created.HostID, Name: created.Operation + " " + created.Software, RetryOf: previous.ID, Attempt: previous.Attempt + 1})
+		case taskcenter.SourceDocker:
+			dockerSource, err := taskcenter.DecodeDockerSource(previous.SourceID)
+			if err != nil {
+				return taskcenter.Task{}, err
+			}
+			owner, ownerErr := authService.User(ctx, previous.UserID)
+			if ownerErr != nil {
+				return taskcenter.Task{}, ownerErr
+			}
+			actor := hosts.User{ID: owner.ID, Role: owner.Role}
+			mode := dockerSource.AccessMode
+			if mode == "" {
+				mode = "auto"
+			}
+			created, err := taskCenterService.Create(ctx, taskcenter.Task{UserID: previous.UserID, Source: taskcenter.SourceDocker, SourceID: previous.SourceID, HostID: dockerSource.HostID, Name: previous.Name, RetryOf: previous.ID, Attempt: previous.Attempt + 1})
+			if err != nil {
+				return taskcenter.Task{}, err
+			}
+			created, err = taskCenterService.Transition(ctx, actor.ID, actor.Role, created.ID, taskcenter.Running, "Docker 操作执行中 (mode="+mode+")")
+			if err != nil {
+				return taskcenter.Task{}, err
+			}
+			if _, runErr := dockerController.ExecuteWithMode(ctx, actor, dockerSource.HostID, dockerSource.AccessMode, dockerSource.Request); runErr != nil {
+				failed, transitionErr := taskCenterService.Transition(ctx, actor.ID, actor.Role, created.ID, taskcenter.Failed, "Docker 操作失败 (mode="+mode+")")
+				if transitionErr != nil {
+					return taskcenter.Task{}, transitionErr
+				}
+				return failed, nil
+			}
+			if _, refreshErr := dockerController.RefreshWithMode(ctx, actor, dockerSource.HostID, dockerSource.AccessMode); refreshErr != nil {
+				_ = taskCenterService.AddLog(ctx, actor.ID, actor.Role, created.ID, "warn", "Docker 操作成功，但状态刷新失败 (mode="+mode+")")
+			}
+			return taskCenterService.Transition(ctx, actor.ID, actor.Role, created.ID, taskcenter.Success, "Docker 操作完成 (mode="+mode+")")
 		case taskcenter.SourceOperations:
 			operation, err := taskcenter.DecodeOperationSource(previous.SourceID)
 			if err != nil {
@@ -236,6 +293,11 @@ func main() {
 				return taskcenter.Task{}, transitionErr
 			}
 			return success, nil
+		case taskcenter.SourceAutomation:
+			// A retry must go through the workflow API so authorization and the
+			// fixed action allowlist are applied again; there is no source callback
+			// here that can safely reconstruct that request.
+			return taskcenter.Task{}, taskcenter.ErrNotCancellable
 		default:
 			return taskcenter.Task{}, nil
 		}
@@ -299,9 +361,13 @@ func main() {
 				}
 			}
 		}
+		dockerLogEvents := 0
 		if entries, _, logErr := logCenterService.List(ctx, logcenter.Filter{HostID: host.ID, Limit: 20}); logErr == nil {
 			fmt.Fprintf(&b, "logs: recent=%d\n", len(entries))
 			for _, entry := range entries {
+				if entry.Source == "user" && strings.HasPrefix(strings.ToLower(entry.Message), "docker logs viewed") {
+					dockerLogEvents++
+				}
 				// Log messages are intentionally excluded from model context. The log
 				// center rejects common secret markers, but a value can still be
 				// sensitive without containing a marker. Keep the useful structured
@@ -316,6 +382,15 @@ func main() {
 		} else {
 			b.WriteString("agent: not enrolled\n")
 		}
+		if dockerSnapshot, dockerErr := dockerService.Snapshot(ctx, host.ID); dockerErr == nil {
+			fmt.Fprintf(&b, "docker: installed=%v running=%v version=%s compose=%s accessMode=%s status=%s containers=%d images=%d\n", dockerSnapshot.Host.Installed, dockerSnapshot.Host.Running, dockerSnapshot.Host.DockerVersion, dockerSnapshot.Host.ComposeVersion, dockerSnapshot.Host.AccessMode, dockerSnapshot.Host.Status, len(dockerSnapshot.Containers), len(dockerSnapshot.Images))
+			fmt.Fprintf(&b, "docker logs summary: recentViewedEvents=%d\n", dockerLogEvents)
+			for _, container := range dockerSnapshot.Containers {
+				fmt.Fprintf(&b, "docker container: name=%s image=%s status=%s ports=%s\n", container.Name, container.Image, container.Status, container.Ports)
+			}
+		} else {
+			b.WriteString("docker: no snapshot available\n")
+		}
 		fmt.Fprintf(&b, "contextType=%s\n", contextType)
 		b.WriteString("The assistant is read-only: it must not execute commands or mutate resources; any suggested command requires explicit user confirmation.")
 		return b.String(), nil
@@ -329,7 +404,7 @@ func main() {
 	dashboardService := &dashboard.Service{Hosts: hostResolver, Agents: agents, Monitor: monitorService, Transfers: transferService, Desktop: remoteDesktop}
 	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter(), Audit: auditService}
 	directFileHandler := &directfile.Handler{Auth: authService, Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Roots: parseDirectFileRoots(os.Getenv("PANEL_V4_DIRECT_ALLOWED_ROOTS")), Audit: auditService}
-	services := web.Services{Database: migrations.Database(), Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, TaskCenter: taskCenterService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, StaticDir: staticDir, LegacyRoot: legacyRoot, ProxyPolicy: proxyPolicy, Monitor: monitorService, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService}
+	services := web.Services{Database: migrations.Database(), Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, TaskCenter: taskCenterService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DatabaseService: databaseService, DatabaseBackups: databaseservice.NewSQLiteBackupStore(migrations.Database()), HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, LegacyRoot: legacyRoot, ProxyPolicy: proxyPolicy, Monitor: monitorService, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	server := &http.Server{Addr: address, Handler: web.NewServer(services), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
 	log.Printf("V4 panel HTTP listening on %s", address)
@@ -417,6 +492,16 @@ func parseDirectFileRoots(raw string) map[string][]string {
 			if root = strings.TrimSpace(root); root != "" {
 				roots[strings.TrimSpace(parts[0])] = append(roots[strings.TrimSpace(parts[0])], root)
 			}
+		}
+	}
+	return roots
+}
+
+func parseDockerComposeRoots(raw string) []string {
+	roots := []string{}
+	for _, value := range strings.FieldsFunc(raw, func(r rune) bool { return r == ';' || r == '\n' || r == '\r' }) {
+		if value = strings.TrimSpace(value); value != "" {
+			roots = append(roots, value)
 		}
 	}
 	return roots

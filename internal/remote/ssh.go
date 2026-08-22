@@ -270,6 +270,14 @@ func (t *Terminal) Close() error {
 }
 
 func (c *SSHConnection) Run(ctx context.Context, command string) (string, error) {
+	return c.RunWithEnv(ctx, command, nil)
+}
+
+// RunWithEnv executes a fixed, server-generated command with transient
+// environment values. Values are sent through SSH session requests instead of
+// being interpolated into the command line, which keeps database passwords out
+// of shell history, argv, and command logs.
+func (c *SSHConnection) RunWithEnv(ctx context.Context, command string, environment map[string]string) (string, error) {
 	if c == nil || c.client == nil {
 		return "", ErrSSHConnect
 	}
@@ -281,6 +289,11 @@ func (c *SSHConnection) Run(ctx context.Context, command string) (string, error)
 		return "", fmt.Errorf("%w: create SSH session: %v", ErrSSHConnect, err)
 	}
 	defer session.Close()
+	for key, value := range environment {
+		if err := session.Setenv(key, value); err != nil {
+			return "", fmt.Errorf("%w: set environment: %v", ErrSSHConnect, err)
+		}
+	}
 	var output bytes.Buffer
 	limited := &limitedWriter{writer: &output, remaining: c.options.MaxCommandOutput}
 	session.Stdout = limited

@@ -309,7 +309,7 @@
   document.querySelectorAll('[data-ai-analyze]').forEach((button) => button.addEventListener('click', async () => {
     root.classList.add('open');
     const topic = button.dataset.aiAnalyze || 'cpu';
-    const labels = { cpu: 'CPU 异常', disk: '磁盘异常', service: '服务异常', network: '网络异常' };
+    const labels = { cpu: 'CPU 异常', disk: '磁盘异常', service: '服务异常', network: '网络异常', docker: 'Docker 异常' };
     await runOpsAnalysis(labels[topic] || topic);
   }));
 

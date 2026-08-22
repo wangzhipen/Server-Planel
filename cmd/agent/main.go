@@ -20,7 +20,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
 )
 
-const version = "4.0.1"
+const version = "7.0.1"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -34,6 +34,8 @@ func main() {
 		updatePanelURL(os.Args[2:])
 	case "run":
 		run(os.Args[2:])
+	case "inventory":
+		printInventory()
 	case "software-helper":
 		if err := runSoftwareHelper(os.Args[2:]); err != nil {
 			log.Fatal(err)
@@ -54,7 +56,17 @@ func main() {
 	}
 }
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: server-panel-agent register|update-panel-url|run|software-helper|operation-helper|setup-privileged-software|version")
+	fmt.Fprintln(os.Stderr, "usage: server-panel-agent register|update-panel-url|run|inventory|software-helper|operation-helper|setup-privileged-software|version")
+}
+
+func printInventory() {
+	items, err := agentclient.CollectInventory()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(items); err != nil {
+		log.Fatal(err)
+	}
 }
 func register(args []string) {
 	flags := flag.NewFlagSet("register", flag.ExitOnError)
@@ -188,6 +200,14 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 				err = agentclient.Metrics(reportCtx, client, config, sample)
 			}
 		}
+		if err == nil && hasCapability(agentclient.InventoryCapabilities(), "inventory") {
+			inventory, inventoryErr := agentclient.CollectInventory()
+			if inventoryErr == nil {
+				err = agentclient.Inventory(reportCtx, client, config, inventory)
+			} else {
+				err = inventoryErr
+			}
+		}
 		if err != nil {
 			log.Printf("agent report failed: %v", err)
 		}
@@ -210,6 +230,15 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 			report()
 		}
 	}
+}
+
+func hasCapability(capabilities []string, wanted string) bool {
+	for _, capability := range capabilities {
+		if capability == wanted {
+			return true
+		}
+	}
+	return false
 }
 func saveConfig(path string, config agentclient.Config) error {
 	if strings.TrimSpace(config.Credential) == "" {

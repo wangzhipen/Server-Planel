@@ -24,6 +24,7 @@ type Identity struct {
 	Architecture  string           `json:"architecture"`
 	IPs           []NetworkAddress `json:"ips,omitempty"`
 	RemoteDesktop RemoteDesktop    `json:"remoteDesktop,omitempty"`
+	Capabilities  []string         `json:"capabilities,omitempty"`
 }
 type NetworkAddress struct {
 	Interface string `json:"interface"`
@@ -68,11 +69,18 @@ type FileEntry struct {
 // intentionally structured so neither a browser nor a Panel handler can send
 // an arbitrary system command to an Agent.
 type OperationRequest struct {
-	Area    string `json:"area"`
-	Action  string `json:"action"`
-	Name    string `json:"name,omitempty"`
-	PID     int    `json:"pid,omitempty"`
-	Confirm bool   `json:"confirm,omitempty"`
+	Area     string `json:"area"`
+	Action   string `json:"action"`
+	Name     string `json:"name,omitempty"`
+	PID      int    `json:"pid,omitempty"`
+	Confirm  bool   `json:"confirm,omitempty"`
+	Schedule string `json:"schedule,omitempty"`
+	Command  string `json:"command,omitempty"`
+	Scope    string `json:"scope,omitempty"`
+	User     string `json:"user,omitempty"`
+	Domain   string `json:"domain,omitempty"`
+	Root     string `json:"root,omitempty"`
+	Proxy    string `json:"proxy,omitempty"`
 }
 
 type OperationResponse struct {
@@ -125,6 +133,122 @@ type HeartbeatRequest struct {
 type MetricsRequest struct {
 	Envelope `json:"envelope"`
 	Sample   json.RawMessage `json:"sample"`
+}
+
+// InventoryItem is a generic, bounded key/value record. Keeping the wire
+// contract extensible lets new Linux facts ship without changing the schema.
+type InventoryItem struct {
+	Category string `json:"category"`
+	Key      string `json:"key"`
+	Value    string `json:"value"`
+}
+
+type InventoryRequest struct {
+	Envelope  `json:"envelope"`
+	Inventory []InventoryItem `json:"inventory"`
+}
+
+type InventoryResponse struct {
+	Success   bool            `json:"success"`
+	Accepted  int             `json:"accepted,omitempty"`
+	Inventory []InventoryItem `json:"inventory,omitempty"`
+	Error     string          `json:"error,omitempty"`
+}
+
+// InventoryCommand is sent over a purpose-bound tunnel to request a fresh
+// Agent-owned snapshot. It contains no command or target path.
+type InventoryCommand struct {
+	Action string `json:"action"`
+}
+
+// DockerRequest is a closed, structured Docker vocabulary. Container IDs and
+// compose paths are validated by both Panel and Agent; no shell text crosses
+// the tunnel.
+type DockerRequest struct {
+	Action      string `json:"action"`
+	ContainerID string `json:"containerId,omitempty"`
+	ImageID     string `json:"imageId,omitempty"`
+	VolumeName  string `json:"volumeName,omitempty"`
+	ComposeFile string `json:"composeFile,omitempty"`
+	Tail        int    `json:"tail,omitempty"`
+	Confirm     bool   `json:"confirm,omitempty"`
+}
+
+type DockerStatus struct {
+	Installed      bool   `json:"installed"`
+	Version        string `json:"version,omitempty"`
+	Running        bool   `json:"running"`
+	ComposeVersion string `json:"composeVersion,omitempty"`
+}
+
+type DockerContainer struct {
+	ContainerID string `json:"containerId"`
+	Name        string `json:"name"`
+	Image       string `json:"image"`
+	Status      string `json:"status"`
+	Ports       string `json:"ports,omitempty"`
+	CreatedAt   string `json:"createdAt,omitempty"`
+}
+
+type DockerImage struct {
+	ImageID    string `json:"imageId"`
+	Repository string `json:"repository"`
+	Tag        string `json:"tag"`
+	Size       string `json:"size,omitempty"`
+	CreatedAt  string `json:"createdAt,omitempty"`
+}
+
+type DockerVolume struct {
+	Name       string `json:"name"`
+	Driver     string `json:"driver,omitempty"`
+	Mountpoint string `json:"mountpoint,omitempty"`
+}
+
+type DockerResponse struct {
+	Success    bool              `json:"success"`
+	Status     DockerStatus      `json:"status,omitempty"`
+	Containers []DockerContainer `json:"containers,omitempty"`
+	Images     []DockerImage     `json:"images,omitempty"`
+	Volumes    []DockerVolume    `json:"volumes,omitempty"`
+	Logs       []string          `json:"logs,omitempty"`
+	Output     string            `json:"output,omitempty"`
+	Error      string            `json:"error,omitempty"`
+}
+
+// DatabaseRequest is a closed, structured MySQL/MariaDB management protocol.
+// Passwords are transient wire fields only; callers must never persist or log
+// them. Identifiers and backup paths are validated by both Panel and Agent.
+type DatabaseRequest struct {
+	Action          string `json:"action"`
+	Engine          string `json:"engine"`
+	Port            int    `json:"port,omitempty"`
+	AdminUsername   string `json:"adminUsername,omitempty"`
+	AdminPassword   string `json:"adminPassword,omitempty"`
+	Database        string `json:"database,omitempty"`
+	RestoreDatabase string `json:"restoreDatabase,omitempty"`
+	User            string `json:"user,omitempty"`
+	Password        string `json:"password,omitempty"`
+	BackupPath      string `json:"backupPath,omitempty"`
+	ExpectedSHA256  string `json:"expectedSha256,omitempty"`
+	Confirm         bool   `json:"confirm,omitempty"`
+}
+
+type DatabaseEntry struct {
+	Name string `json:"name"`
+}
+
+type DatabaseUser struct {
+	Name string `json:"name"`
+	Host string `json:"host,omitempty"`
+}
+
+type DatabaseResponse struct {
+	Success   bool            `json:"success"`
+	Version   string          `json:"version,omitempty"`
+	Databases []DatabaseEntry `json:"databases,omitempty"`
+	Users     []DatabaseUser  `json:"users,omitempty"`
+	Output    string          `json:"output,omitempty"`
+	Error     string          `json:"error,omitempty"`
 }
 
 // TunnelFrame is the single authenticated transport envelope shared by Agent

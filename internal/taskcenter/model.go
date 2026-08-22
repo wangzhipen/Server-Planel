@@ -26,7 +26,10 @@ const (
 	SourceTransfer   Source = "transfer"
 	SourceSoftware   Source = "software"
 	SourceOperations Source = "operations"
+	SourceDocker     Source = "docker"
 	SourceBatch      Source = "batch"
+	SourceAutomation Source = "automation"
+	SourceDatabase   Source = "database"
 )
 
 type Task struct {
@@ -56,7 +59,35 @@ type OperationSource struct {
 	Request protocol.OperationRequest `json:"request"`
 }
 
+type DockerSource struct {
+	HostID     string                 `json:"hostId"`
+	AccessMode string                 `json:"accessMode,omitempty"`
+	Request    protocol.DockerRequest `json:"request"`
+}
+
+func EncodeDockerSource(hostID string, request protocol.DockerRequest) string {
+	return EncodeDockerSourceWithMode(hostID, "", request)
+}
+
+func EncodeDockerSourceWithMode(hostID, accessMode string, request protocol.DockerRequest) string {
+	payload, _ := json.Marshal(DockerSource{HostID: hostID, AccessMode: accessMode, Request: request})
+	return string(payload)
+}
+
+func DecodeDockerSource(value string) (DockerSource, error) {
+	var payload DockerSource
+	if err := json.Unmarshal([]byte(value), &payload); err != nil || payload.HostID == "" || payload.Request.Action == "" || payload.AccessMode != "" && payload.AccessMode != "agent" && payload.AccessMode != "ssh" {
+		return DockerSource{}, ErrInvalidTask
+	}
+	return payload, nil
+}
+
 func EncodeOperationSource(hostID string, request protocol.OperationRequest) string {
+	// Operation requests are also persisted as the task source. Keep the
+	// durable copy useful for auditing/retry while applying the same secret
+	// guard used for task logs to free-form-looking structured fields.
+	request.Command = redact(request.Command)
+	request.Proxy = redact(request.Proxy)
 	payload, _ := json.Marshal(OperationSource{HostID: hostID, Request: request})
 	return string(payload)
 }

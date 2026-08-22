@@ -155,6 +155,48 @@ func TestRestoreSQLiteSnapshotUpdatesLiveDatabase(t *testing.T) {
 	}
 }
 
+func TestRestoreSQLiteSnapshotRetainsBackupHistoryRecord(t *testing.T) {
+	root := t.TempDir()
+	databasePath := filepath.Join(root, "panel.db")
+	db, err := sql.Open("sqlite", databasePath+"?_pragma=journal_mode(WAL)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE records (value TEXT); INSERT INTO records(value) VALUES ('current'); CREATE TABLE backups (id TEXT PRIMARY KEY,kind TEXT,name TEXT,path TEXT,sha256 TEXT,size INTEGER,created_at TEXT);`); err != nil {
+		t.Fatal(err)
+	}
+	backupPath := filepath.Join(root, "restore-history.bak")
+	source, err := sql.Open("sqlite", backupPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.Exec(`CREATE TABLE records (value TEXT); INSERT INTO records(value) VALUES ('restored'); CREATE TABLE backups (id TEXT PRIMARY KEY,kind TEXT,name TEXT,path TEXT,sha256 TEXT,size INTEGER,created_at TEXT);`); err != nil {
+		t.Fatal(err)
+	}
+	if err := source.Close(); err != nil {
+		t.Fatal(err)
+	}
+	contents, err := os.ReadFile(backupPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := Record{ID: "restore-history", Kind: string(Database), Name: "restore-history.bak", Path: backupPath, SHA256: sha256Hex(contents), Size: int64(len(contents))}
+	store := NewSQLiteStore(db)
+	if err := store.Create(context.Background(), record); err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(store, filepath.Join(root, "backups"), map[Kind]string{Database: databasePath})
+	service.Database = db
+	if _, err := service.Restore(context.Background(), record.ID); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM backups WHERE id=?`, record.ID).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("backup history count=%d err=%v", count, err)
+	}
+}
+
 func sha256Hex(value []byte) string {
 	sum := sha256.Sum256(value)
 	return fmt.Sprintf("%x", sum[:])

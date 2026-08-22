@@ -89,6 +89,39 @@ func TestSchemaIncludesSecretFreeAuditEvents(t *testing.T) {
 	}
 }
 
+func TestSchemaIncludesExtensibleHostInventory(t *testing.T) {
+	service, err := Open(filepath.Join(t.TempDir(), "v4-panel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	var table string
+	if err := service.Database().QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name='host_inventory'`).Scan(&table); err != nil {
+		t.Fatal(err)
+	}
+	if table != "host_inventory" {
+		t.Fatalf("inventory table = %q", table)
+	}
+	var index string
+	if err := service.Database().QueryRow(`SELECT name FROM sqlite_master WHERE type='index' AND name='host_inventory_host_category'`).Scan(&index); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSchemaIncludesV6GroupsTagsAndPlugins(t *testing.T) {
+	service, err := Open(filepath.Join(t.TempDir(), "v6.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	for _, name := range []string{"host_groups", "host_tags", "host_group_bindings", "host_tag_bindings", "plugins", "automation_workflows", "automation_runs"} {
+		var table string
+		if err := service.Database().QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&table); err != nil || table != name {
+			t.Fatalf("V6 table %q missing: %v", name, err)
+		}
+	}
+}
+
 func TestSchemaIncludesV41ProductizationStores(t *testing.T) {
 	service, err := Open(filepath.Join(t.TempDir(), "v4-panel.db"))
 	if err != nil {
@@ -100,6 +133,76 @@ func TestSchemaIncludesV41ProductizationStores(t *testing.T) {
 		if err := service.Database().QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&table); err != nil || table != name {
 			t.Fatalf("V4.1 table %q missing: %v", name, err)
 		}
+	}
+	for _, column := range []string{"edition", "features"} {
+		var found string
+		if err := service.Database().QueryRow(`SELECT name FROM pragma_table_info('licenses') WHERE name=?`, column).Scan(&found); err != nil || found != column {
+			t.Fatalf("license column %q missing: %v", column, err)
+		}
+	}
+}
+
+func TestSchemaIncludesDockerCenterStoresAndTaskSource(t *testing.T) {
+	service, err := Open(filepath.Join(t.TempDir(), "v4-panel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	for _, name := range []string{"docker_hosts", "docker_containers", "docker_images"} {
+		var table string
+		if err := service.Database().QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&table); err != nil || table != name {
+			t.Fatalf("Docker table %q missing: %v", name, err)
+		}
+	}
+	var accessModeColumn string
+	if err := service.Database().QueryRow(`SELECT name FROM pragma_table_info('docker_hosts') WHERE name='access_mode'`).Scan(&accessModeColumn); err != nil || accessModeColumn != "access_mode" {
+		t.Fatalf("Docker access mode column missing: %v", err)
+	}
+	var taskSQL string
+	if err := service.Database().QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks'`).Scan(&taskSQL); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(taskSQL, "'docker'") {
+		t.Fatalf("Docker task source missing: %s", taskSQL)
+	}
+}
+
+func TestDockerTaskSourceUpgradePreservesExistingTasksAndLogs(t *testing.T) {
+	databasePath := filepath.Join(t.TempDir(), "legacy-v41.db")
+	database, err := sql.Open("sqlite", databasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = database.Exec(`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL, role TEXT NOT NULL, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, enabled INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE hosts (id TEXT PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL, ssh_port INTEGER NOT NULL, rdp_port INTEGER NOT NULL, os TEXT NOT NULL, environment TEXT NOT NULL, monitor_type TEXT NOT NULL, connection_mode TEXT NOT NULL, credential_id TEXT, enabled INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, migration_source_id TEXT);
+CREATE TABLE tasks (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, source TEXT NOT NULL CHECK (source IN ('transfer','software','operations','batch')), source_id TEXT NOT NULL DEFAULT '', host_id TEXT NOT NULL DEFAULT '', name TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('queued','running','paused','success','failed','cancelled')), progress INTEGER NOT NULL DEFAULT 0 CHECK (progress >= 0 AND progress <= 100), attempt INTEGER NOT NULL DEFAULT 1, retry_of TEXT NOT NULL DEFAULT '', cancel_requested INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL DEFAULT '', error_message TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, started_at TEXT, finished_at TEXT);
+CREATE TABLE task_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, sequence INTEGER NOT NULL, stream TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(task_id, sequence));
+INSERT INTO users VALUES ('u1','member','member','salt','hash',1,'2026-08-22','2026-08-22');
+INSERT INTO tasks VALUES ('task-1','u1','operations','op-1','host-1','legacy task','failed',0,1,'','0','legacy message','legacy error','2026-08-22','2026-08-22',NULL,'2026-08-22');
+INSERT INTO task_logs (task_id,sequence,stream,message,created_at) VALUES ('task-1',1,'stderr','legacy log','2026-08-22');`)
+	if err != nil {
+		database.Close()
+		t.Fatal(err)
+	}
+	if err := database.Close(); err != nil {
+		t.Fatal(err)
+	}
+	service, err := Open(databasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	var name, message string
+	if err := service.Database().QueryRow(`SELECT name,message FROM tasks WHERE id='task-1'`).Scan(&name, &message); err != nil || name != "legacy task" || message != "legacy message" {
+		t.Fatalf("migrated task = %q %q err=%v", name, message, err)
+	}
+	var logMessage string
+	if err := service.Database().QueryRow(`SELECT message FROM task_logs WHERE task_id='task-1' AND sequence=1`).Scan(&logMessage); err != nil || logMessage != "legacy log" {
+		t.Fatalf("migrated task log = %q err=%v", logMessage, err)
+	}
+	var taskSQL string
+	if err := service.Database().QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks'`).Scan(&taskSQL); err != nil || !strings.Contains(taskSQL, "'docker'") || !strings.Contains(taskSQL, "'database'") {
+		t.Fatalf("upgraded task constraint = %s err=%v", taskSQL, err)
 	}
 }
 

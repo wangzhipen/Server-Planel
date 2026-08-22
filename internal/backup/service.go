@@ -154,6 +154,12 @@ func (s *Service) Restore(ctx context.Context, id string) (Record, error) {
 			}
 			return Record{}, err
 		}
+		// The snapshot is taken before the backup row is inserted. Re-create the
+		// history record after restoring so a successful restore does not make the
+		// backup disappear from the Backup Center.
+		if err := s.Store.Create(ctx, record); err != nil {
+			return Record{}, fmt.Errorf("record restored database backup: %w", err)
+		}
 		return record, nil
 	}
 	if err = os.Rename(temp, source); err != nil {

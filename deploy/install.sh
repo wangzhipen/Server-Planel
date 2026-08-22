@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install.sh - first-time installation of Server Panel v4.1.
+# install.sh - first-time installation of Server Panel V7.
 #
 # Layout created:
 #   /opt/server-panel/current  -> releases/<release>
@@ -14,7 +14,7 @@
 # /etc/server-panel.env which is generated once with safe defaults.
 set -euo pipefail
 
-RELEASE=${RELEASE:-v4.1.0}
+RELEASE=${RELEASE:-v7.0.1}
 BASE=/opt/server-panel
 DATA=/var/lib/server-panel
 LOG=/var/log/server-panel
@@ -23,8 +23,8 @@ PANEL_BIN=${PANEL_BIN:-./server-panel-v4}
 AGENT_BIN=${AGENT_BIN:-./server-panel-v4-agent}
 WEB_DIR=${WEB_DIR:-./web}
 LEGACY_CSS_DIR=${LEGACY_CSS_DIR:-./css}
-HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:3000/health}
-READY_URL=${READY_URL:-http://127.0.0.1:3000/ready}
+HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:8080/health}
+READY_URL=${READY_URL:-http://127.0.0.1:8080/ready}
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
 [ -d "$WEB_DIR" ] || { echo "web directory not found: $WEB_DIR" >&2; exit 1; }
@@ -55,6 +55,10 @@ REL_DIR="$BASE/releases/$RELEASE"
 install -d -m 755 "$REL_DIR"
 install -m 755 "$PANEL_BIN" "$REL_DIR/server-panel-v4"
 install -m 755 "$AGENT_BIN" "$REL_DIR/server-panel-v4-agent"
+# Keep the root-owned helper target stable across atomic release switches. The
+# Agent service itself runs from current/, while sudoers intentionally points
+# only at this fixed, root-owned copy for software/operation helpers.
+install -o root -g root -m 755 "$AGENT_BIN" /usr/local/bin/server-panel-v4-agent
 install -d -m 755 "$REL_DIR/web" "$REL_DIR/css"
 cp -r "$WEB_DIR/." "$REL_DIR/web/"
 cp -r "$LEGACY_CSS_DIR/." "$REL_DIR/css/"
