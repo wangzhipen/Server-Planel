@@ -15,6 +15,7 @@ var (
 	ErrDenied            = errors.New("task access denied")
 	ErrInvalidTransition = errors.New("task state does not allow this operation")
 	ErrInvalidTask       = errors.New("task is invalid")
+	ErrNotCancellable    = errors.New("task cannot be cancelled while its source operation is running")
 )
 
 type Store interface {
@@ -82,7 +83,7 @@ func (s *Service) Create(ctx context.Context, task Task) (Task, error) {
 }
 
 func validSource(source Source) bool {
-	return source == SourceTransfer || source == SourceSoftware || source == SourceOperations || source == SourceBatch
+	return source == SourceTransfer || source == SourceSoftware || source == SourceOperations || source == SourceDocker || source == SourceBatch
 }
 
 func (s *Service) Get(ctx context.Context, userID, role, id string) (Task, error) {

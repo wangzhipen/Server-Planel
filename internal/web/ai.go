@@ -205,7 +205,7 @@ func (s *Server) aiOpsAnalysis(writer http.ResponseWriter, request *http.Request
 		writeAIError(writer, hosts.ErrDenied)
 		return
 	}
-	prompt := "只读分析当前主机的 Host Context、Monitoring、Logs 和 Alerts。输出健康结论、可能根因、风险等级和建议的验证步骤；禁止执行命令、修改配置或提供自动执行动作。"
+	prompt := "只读分析当前主机的 Host Context、Monitoring、Logs、Alerts 和 Docker 状态（包含容器状态与日志摘要）。输出健康结论、可能根因、风险等级和建议的验证步骤；禁止执行命令、修改配置或提供自动执行动作。"
 	var output bytes.Buffer
 	err := s.services.AI.Stream(request.Context(), user.ID, ai.ChatRequest{ProviderID: input.ProviderID, Model: input.Model, HostID: input.HostID, ContextType: "ops-analysis", UserID: user.ID, UserRole: user.Role, Messages: []ai.ChatMessage{{Role: "user", Content: prompt}}}, &output)
 	if err != nil {

@@ -121,6 +121,23 @@ func TestOperationsInventoryTunnelCollectsWithoutShell(t *testing.T) {
 	}
 }
 
+func TestOperationsDockerTunnelRejectsUnknownActionWithoutShell(t *testing.T) {
+	op := NewOperations(fileaccess.Policy{})
+	frames := make(chan protocol.TunnelFrame, 4)
+	send := func(frame protocol.TunnelFrame) error { frames <- frame; return nil }
+	op.Handle(context.Background(), protocol.TunnelFrame{Type: "open", SessionID: "docker-1", Purpose: "docker"}, send)
+	opened := <-frames
+	if opened.Type != "opened" || opened.Purpose != "docker" {
+		t.Fatalf("opened frame=%#v", opened)
+	}
+	op.Handle(context.Background(), protocol.TunnelFrame{Type: "data", SessionID: "docker-1", Purpose: "docker", Payload: payload(protocol.DockerRequest{Action: "arbitrary-shell"})}, send)
+	response := <-frames
+	var result protocol.DockerResponse
+	if err := json.Unmarshal(response.Payload, &result); err != nil || result.Error == "" {
+		t.Fatalf("Docker invalid response=%#v err=%v", result, err)
+	}
+}
+
 func TestFixedOperationCommandRejectsArbitraryNamesAndRequiresConfirmation(t *testing.T) {
 	if _, _, err := fixedOperationCommand(protocol.OperationRequest{Area: "services", Action: "status", Name: "sshd;rm -rf /"}); err == nil {
 		t.Fatal("unsafe service name must be rejected")

@@ -16,12 +16,12 @@ type productionNavItem struct{ Route, Href, Title, Icon string }
 
 func productionNavigation() []productionNavItem {
 	return []productionNavItem{
-		{"connect", "/servers#/connect", "服务器", "server"}, {"terminal", "/terminal#/terminal", "终端", "terminal"}, {"monitor", "/monitor#/monitor", "监控", "chart"}, {"files", "/files#/files", "文件", "folder"}, {"upload", "/transfers#/upload", "上传", "upload"}, {"software", "/software#/software", "软件", "package"}, {"operations", "/host-operations#/operations", "主机操作", "activity"}, {"logs", "/audit#/logs", "审计日志", "log"}, {"settings", "/settings#/settings", "设置", "settings"},
+		{"connect", "/servers#/connect", "服务器", "server"}, {"terminal", "/terminal#/terminal", "终端", "terminal"}, {"monitor", "/monitor#/monitor", "监控", "chart"}, {"files", "/files#/files", "文件", "folder"}, {"upload", "/transfers#/upload", "上传", "upload"}, {"software", "/software#/software", "软件", "package"}, {"docker", "/docker#/docker", "Docker", "layers"}, {"operations", "/host-operations#/operations", "主机操作", "activity"}, {"logs", "/audit#/logs", "审计日志", "log"}, {"settings", "/settings#/settings", "设置", "settings"},
 	}
 }
 
 func productionRoute(page string) string {
-	routes := map[string]string{"/servers": "connect", "/terminal": "terminal", "/monitor": "monitor", "/files": "files", "/transfers": "upload", "/software": "software", "/host-operations": "operations", "/services": "operations", "/processes": "operations", "/ports": "operations", "/tasks": "logs", "/audit": "logs", "/system-logs": "logs", "/health-checks": "monitor", "/settings": "settings", "/backups": "settings", "/license": "settings", "/remote-desktop": "operations", "/alerts": "monitor", "/agents": "connect"}
+	routes := map[string]string{"/servers": "connect", "/terminal": "terminal", "/monitor": "monitor", "/files": "files", "/transfers": "upload", "/software": "software", "/docker": "docker", "/host-operations": "operations", "/services": "operations", "/processes": "operations", "/ports": "operations", "/tasks": "logs", "/audit": "logs", "/system-logs": "logs", "/health-checks": "monitor", "/settings": "settings", "/backups": "settings", "/license": "settings", "/remote-desktop": "operations", "/alerts": "monitor", "/agents": "connect"}
 	if route, ok := routes[page]; ok {
 		return route
 	}

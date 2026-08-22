@@ -154,6 +154,51 @@ type InventoryCommand struct {
 	Action string `json:"action"`
 }
 
+// DockerRequest is a closed, structured Docker vocabulary. Container IDs and
+// compose paths are validated by both Panel and Agent; no shell text crosses
+// the tunnel.
+type DockerRequest struct {
+	Action      string `json:"action"`
+	ContainerID string `json:"containerId,omitempty"`
+	ComposeFile string `json:"composeFile,omitempty"`
+	Tail        int    `json:"tail,omitempty"`
+	Confirm     bool   `json:"confirm,omitempty"`
+}
+
+type DockerStatus struct {
+	Installed      bool   `json:"installed"`
+	Version        string `json:"version,omitempty"`
+	Running        bool   `json:"running"`
+	ComposeVersion string `json:"composeVersion,omitempty"`
+}
+
+type DockerContainer struct {
+	ContainerID string `json:"containerId"`
+	Name        string `json:"name"`
+	Image       string `json:"image"`
+	Status      string `json:"status"`
+	Ports       string `json:"ports,omitempty"`
+	CreatedAt   string `json:"createdAt,omitempty"`
+}
+
+type DockerImage struct {
+	ImageID    string `json:"imageId"`
+	Repository string `json:"repository"`
+	Tag        string `json:"tag"`
+	Size       string `json:"size,omitempty"`
+	CreatedAt  string `json:"createdAt,omitempty"`
+}
+
+type DockerResponse struct {
+	Success    bool              `json:"success"`
+	Status     DockerStatus      `json:"status,omitempty"`
+	Containers []DockerContainer `json:"containers,omitempty"`
+	Images     []DockerImage     `json:"images,omitempty"`
+	Logs       []string          `json:"logs,omitempty"`
+	Output     string            `json:"output,omitempty"`
+	Error      string            `json:"error,omitempty"`
+}
+
 // TunnelFrame is the single authenticated transport envelope shared by Agent
 // shell, file, transfer, and remote-desktop operations. Targets are never
 // supplied by a browser: the Panel creates purpose-bound session IDs first.

@@ -1,0 +1,186 @@
+package docker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent"
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
+	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+)
+
+var (
+	ErrDenied           = errors.New("docker host access denied")
+	ErrAgentUnavailable = errors.New("docker agent is unavailable")
+)
+
+type Controller struct {
+	Hosts  *hosts.AccessResolver
+	Agents interface {
+		ByHost(context.Context, string) (agent.Record, error)
+	}
+	Sessions     *agentsession.Manager
+	Tunnel       *agenttunnel.Manager
+	Store        *Service
+	ComposeRoots []string
+}
+
+func (c *Controller) ValidateRequest(request protocol.DockerRequest) error {
+	if c == nil {
+		return ErrAgentUnavailable
+	}
+	return ValidateRequestWithRoots(request, c.ComposeRoots)
+}
+
+func (c *Controller) Execute(ctx context.Context, user hosts.User, hostID string, request protocol.DockerRequest) (protocol.DockerResponse, error) {
+	if c == nil || c.Hosts == nil {
+		return protocol.DockerResponse{}, ErrAgentUnavailable
+	}
+	host, err := c.Hosts.AuthorizeHost(user, hostID)
+	if err != nil || host.ConnectionMode != "agent" || !host.Enabled {
+		return protocol.DockerResponse{}, ErrDenied
+	}
+	if c.ValidateRequest(request) != nil {
+		return protocol.DockerResponse{}, ErrInvalid
+	}
+	if requiresContainer(request.Action) {
+		if c.Store == nil {
+			return protocol.DockerResponse{}, ErrAgentUnavailable
+		}
+		snapshot, snapshotErr := c.Store.Snapshot(ctx, hostID)
+		if snapshotErr != nil {
+			return protocol.DockerResponse{}, ErrAgentUnavailable
+		}
+		if !snapshotHasContainer(snapshot, request.ContainerID) {
+			// Do not disclose whether an arbitrary identifier exists on a host.
+			return protocol.DockerResponse{}, ErrDenied
+		}
+	}
+	if c.Agents == nil || c.Sessions == nil || c.Tunnel == nil {
+		return protocol.DockerResponse{}, ErrAgentUnavailable
+	}
+	record, err := c.Agents.ByHost(ctx, hostID)
+	if err != nil || !linuxIdentity(host.OS, record.Identity.OS) || !hasCapability(record.Identity.Capabilities, Capability) {
+		return protocol.DockerResponse{}, ErrAgentUnavailable
+	}
+	session, err := c.Sessions.Open(ctx, user, hostID, agentsession.Docker)
+	if err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	defer c.Sessions.Close(session.ID)
+	channel, err := c.Tunnel.Open(session)
+	if err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	defer c.Tunnel.Close(session.ID)
+	payload, _ := json.Marshal(request)
+	if err = channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Purpose: string(agentsession.Docker), Payload: payload}); err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	for {
+		frame, receiveErr := channel.Receive(ctx)
+		if receiveErr != nil {
+			return protocol.DockerResponse{}, receiveErr
+		}
+		if frame.Type == "error" {
+			return protocol.DockerResponse{}, errors.New(frame.Error)
+		}
+		if frame.Type != "data" {
+			continue
+		}
+		var response protocol.DockerResponse
+		if err := json.Unmarshal(frame.Payload, &response); err != nil {
+			return protocol.DockerResponse{}, ErrAgentUnavailable
+		}
+		if !response.Success && response.Error != "" && strings.ToLower(strings.TrimSpace(request.Action)) != "status" {
+			return response, errors.New(response.Error)
+		}
+		return response, nil
+	}
+}
+
+func (c *Controller) Refresh(ctx context.Context, user hosts.User, hostID string) (Snapshot, error) {
+	if c == nil || c.Hosts == nil {
+		return Snapshot{}, ErrAgentUnavailable
+	}
+	status, err := c.Execute(ctx, user, hostID, protocol.DockerRequest{Action: "status"})
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if c.Store == nil {
+		return Snapshot{}, ErrAgentUnavailable
+	}
+	host := Host{DockerVersion: status.Status.Version, ComposeVersion: status.Status.ComposeVersion, Installed: status.Status.Installed, Running: status.Status.Running, Status: "not_installed"}
+	if status.Status.Installed {
+		host.Status = "stopped"
+		if status.Status.Running {
+			host.Status = "running"
+		}
+	}
+	containers := []Container{}
+	images := []Image{}
+	if status.Status.Running {
+		containerResponse, containerErr := c.Execute(ctx, user, hostID, protocol.DockerRequest{Action: "containers"})
+		if containerErr != nil {
+			return Snapshot{}, containerErr
+		}
+		for _, item := range containerResponse.Containers {
+			containers = append(containers, Container{ContainerID: item.ContainerID, Name: item.Name, Image: item.Image, Status: item.Status, Ports: item.Ports, CreatedAt: parseAgentTime(item.CreatedAt)})
+		}
+		imageResponse, imageErr := c.Execute(ctx, user, hostID, protocol.DockerRequest{Action: "images"})
+		if imageErr != nil {
+			return Snapshot{}, imageErr
+		}
+		for _, item := range imageResponse.Images {
+			images = append(images, Image{ImageID: item.ImageID, Repository: item.Repository, Tag: item.Tag, Size: item.Size, CreatedAt: parseAgentTime(item.CreatedAt)})
+		}
+	}
+	if err = c.Store.Replace(ctx, hostID, host, containers, images); err != nil {
+		return Snapshot{}, err
+	}
+	return c.Store.Snapshot(ctx, hostID)
+}
+
+func hasCapability(values []string, wanted string) bool {
+	for _, value := range values {
+		if strings.EqualFold(strings.TrimSpace(value), wanted) {
+			return true
+		}
+	}
+	return false
+}
+
+func linuxIdentity(hostOS, agentOS string) bool {
+	return strings.Contains(strings.ToLower(strings.TrimSpace(hostOS)), "linux") || strings.Contains(strings.ToLower(strings.TrimSpace(agentOS)), "linux")
+}
+
+func requiresContainer(action string) bool {
+	switch strings.ToLower(strings.TrimSpace(action)) {
+	case "logs", "inspect", "start", "stop", "restart", "remove":
+		return true
+	default:
+		return false
+	}
+}
+
+func snapshotHasContainer(snapshot Snapshot, containerID string) bool {
+	for _, item := range snapshot.Containers {
+		if item.ContainerID == containerID {
+			return true
+		}
+	}
+	return false
+}
+
+func parseAgentTime(value string) (result time.Time) {
+	if value == "" {
+		return time.Time{}
+	}
+	result, _ = time.Parse(time.RFC3339Nano, value)
+	return result
+}

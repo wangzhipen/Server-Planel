@@ -1,0 +1,88 @@
+//go:build linux
+
+package agentclient
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
+)
+
+func TestDockerRequestUsesClosedArgumentVocabulary(t *testing.T) {
+	cases := []struct {
+		name string
+		in   protocol.DockerRequest
+		want []string
+	}{
+		{name: "containers", in: protocol.DockerRequest{Action: "containers"}, want: []string{"ps", "-a", "--format", "{{json .}}"}},
+		{name: "logs", in: protocol.DockerRequest{Action: "logs", ContainerID: "web-1", Tail: 50}, want: []string{"logs", "--tail", "50", "web-1"}},
+		{name: "inspect", in: protocol.DockerRequest{Action: "inspect", ContainerID: "web-1"}, want: []string{"inspect", "--format", "{{json .}}", "web-1"}},
+		{name: "compose", in: protocol.DockerRequest{Action: "compose_ps", ComposeFile: "/opt/panel/compose.yml"}, want: []string{"compose", "-f", "/opt/panel/compose.yml", "ps"}},
+	}
+	for _, testCase := range cases {
+		if err := dockerservice.ValidateRequest(testCase.in); err != nil {
+			t.Fatalf("%s request validation: %v", testCase.name, err)
+		}
+		got := dockerArgs(testCase.in)
+		if len(got) != len(testCase.want) {
+			t.Fatalf("%s args = %#v, want %#v", testCase.name, got, testCase.want)
+		}
+		for i := range got {
+			if got[i] != testCase.want[i] {
+				t.Fatalf("%s args = %#v, want %#v", testCase.name, got, testCase.want)
+			}
+		}
+	}
+	if err := dockerservice.ValidateRequest(protocol.DockerRequest{Action: "logs", ContainerID: "web;id"}); err == nil {
+		t.Fatal("shell metacharacter was accepted as a container identifier")
+	}
+	if args := dockerArgs(protocol.DockerRequest{Action: "echo arbitrary command"}); args != nil {
+		t.Fatalf("unknown action produced executable args: %#v", args)
+	}
+}
+
+func TestDockerOutputParsersBoundLogsAndRows(t *testing.T) {
+	containers := parseContainers(`{"ID":"abc","Names":"web","Image":"nginx:latest","Status":"Up","Ports":"80/tcp","CreatedAt":"2026-08-22T00:00:00Z"}`)
+	if len(containers) != 1 || containers[0].ContainerID != "abc" {
+		t.Fatalf("containers = %#v", containers)
+	}
+	images := parseImages(`{"ID":"sha256:abc","Repository":"nginx","Tag":"latest","Size":"12MB","CreatedAt":"2026-08-22T00:00:00Z"}`)
+	if len(images) != 1 || images[0].ImageID != "sha256:abc" {
+		t.Fatalf("images = %#v", images)
+	}
+	lines := make([]byte, 0, dockerservice.MaxLogLines*2)
+	for i := 0; i < dockerservice.MaxLogLines+100; i++ {
+		lines = append(lines, 'x', '\n')
+	}
+	if got := len(splitDockerLogs(string(lines))); got != dockerservice.MaxLogLines {
+		t.Fatalf("log lines = %d, want %d", got, dockerservice.MaxLogLines)
+	}
+}
+
+func TestDockerInspectReturnsOnlySafeSummary(t *testing.T) {
+	output := sanitizeDockerInspect(`{"Id":"abc","Name":"/web","Created":"2026-08-22T00:00:00Z","Config":{"Image":"nginx","Env":["API_KEY=secret-value"]},"State":{"Status":"running","Health":{"Status":"healthy"}},"NetworkSettings":{"Ports":{"80/tcp":[{"HostPort":"8080"}]}}}`)
+	if output == "" || !strings.Contains(output, `"image":"nginx"`) || strings.Contains(output, "API_KEY") || strings.Contains(output, "secret-value") {
+		t.Fatalf("inspect summary leaked or was empty: %s", output)
+	}
+}
+
+func TestAgentComposePathRejectsSymlinkOutsideConfiguredRoot(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	compose := filepath.Join(outside, "compose.yml")
+	if err := os.WriteFile(compose, []byte("services: {}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "linked.yml")
+	if err := os.Symlink(compose, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	t.Setenv("PANEL_AGENT_DOCKER_COMPOSE_ROOTS", root)
+	if agentComposePathValid(protocol.DockerRequest{Action: "compose_ps", ComposeFile: link}) {
+		t.Fatal("compose symlink outside configured root was accepted")
+	}
+}

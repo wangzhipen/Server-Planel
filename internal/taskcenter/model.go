@@ -26,6 +26,7 @@ const (
 	SourceTransfer   Source = "transfer"
 	SourceSoftware   Source = "software"
 	SourceOperations Source = "operations"
+	SourceDocker     Source = "docker"
 	SourceBatch      Source = "batch"
 )
 
@@ -54,6 +55,24 @@ type Task struct {
 type OperationSource struct {
 	HostID  string                    `json:"hostId"`
 	Request protocol.OperationRequest `json:"request"`
+}
+
+type DockerSource struct {
+	HostID  string                 `json:"hostId"`
+	Request protocol.DockerRequest `json:"request"`
+}
+
+func EncodeDockerSource(hostID string, request protocol.DockerRequest) string {
+	payload, _ := json.Marshal(DockerSource{HostID: hostID, Request: request})
+	return string(payload)
+}
+
+func DecodeDockerSource(value string) (DockerSource, error) {
+	var payload DockerSource
+	if err := json.Unmarshal([]byte(value), &payload); err != nil || payload.HostID == "" || payload.Request.Action == "" {
+		return DockerSource{}, ErrInvalidTask
+	}
+	return payload, nil
 }
 
 func EncodeOperationSource(hostID string, request protocol.OperationRequest) string {

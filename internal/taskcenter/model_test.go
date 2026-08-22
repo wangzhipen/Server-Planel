@@ -20,3 +20,15 @@ func TestOperationSourceRoundTripIsClosedAndDurable(t *testing.T) {
 		t.Fatal("legacy free-form operation source unexpectedly accepted")
 	}
 }
+
+func TestDockerSourceRoundTripIsClosedAndDurable(t *testing.T) {
+	original := protocol.DockerRequest{Action: "restart", ContainerID: "container-1", Confirm: true}
+	encoded := EncodeDockerSource("host-1", original)
+	decoded, err := DecodeDockerSource(encoded)
+	if err != nil || decoded.HostID != "host-1" || decoded.Request != original {
+		t.Fatalf("decoded docker source=%#v err=%v", decoded, err)
+	}
+	if _, err := DecodeDockerSource("docker run --privileged"); err == nil {
+		t.Fatal("free-form docker source unexpectedly accepted")
+	}
+}

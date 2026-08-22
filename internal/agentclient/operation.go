@@ -12,11 +12,13 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
 )
 
 var errOperationInvalid = errors.New("operation is not allowed")
 
 const protocolPurposeInventory desktopPurpose = "inventory"
+const protocolPurposeDocker desktopPurpose = "docker"
 
 func (o *Operations) inventory(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
 	var command protocol.InventoryCommand
@@ -29,6 +31,16 @@ func (o *Operations) inventory(frame protocol.TunnelFrame, send func(protocol.Tu
 	if err != nil {
 		response.Error = "inventory collection failed"
 	}
+	_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(response)})
+}
+
+func (o *Operations) docker(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
+	var request protocol.DockerRequest
+	if err := json.Unmarshal(frame.Payload, &request); err != nil || dockerservice.ValidateRequest(request) != nil {
+		_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(protocol.DockerResponse{Error: "docker request is invalid"})})
+		return
+	}
+	response := runDockerRequest(request)
 	_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(response)})
 }
 

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 )
 
 type memoryStore struct {
@@ -175,5 +177,50 @@ func TestSourceAdaptersDriveCancelAndRetry(t *testing.T) {
 	}
 	if !retryCalled || retry.ID != "transfer-2" || retry.RetryOf != task.ID {
 		t.Fatalf("retry adapter result = %#v called=%v", retry, retryCalled)
+	}
+}
+
+func TestDockerTaskUsesDurableLifecycleAndSecretFreeSource(t *testing.T) {
+	store := newMemoryStore()
+	service := NewService(store)
+	task, err := service.Create(context.Background(), Task{UserID: "member", Source: SourceDocker, SourceID: EncodeDockerSource("host-1", protocol.DockerRequest{Action: "stop", ContainerID: "web-1"}), HostID: "host-1", Name: "Docker stop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.Status != Queued {
+		t.Fatalf("Docker task status = %s", task.Status)
+	}
+	if _, err = service.Transition(context.Background(), "member", "member", task.ID, Running, "Docker 操作执行中"); err != nil {
+		t.Fatal(err)
+	}
+	if err = service.AddLog(context.Background(), "member", "member", task.ID, "info", "container=web-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.Transition(context.Background(), "member", "member", task.ID, Failed, "Docker 操作失败"); err != nil {
+		t.Fatal(err)
+	}
+	retry, err := service.Retry(context.Background(), "member", "member", task.ID)
+	if err != nil || retry.Source != SourceDocker || retry.Status != Queued || retry.RetryOf != task.ID || retry.Attempt != 2 {
+		t.Fatalf("Docker retry = %#v, %v", retry, err)
+	}
+}
+
+func TestDockerTaskCancellationDoesNotMarkRunningOperationCancelled(t *testing.T) {
+	store := newMemoryStore()
+	service := NewService(store)
+	task, err := service.Create(context.Background(), Task{UserID: "member", Source: SourceDocker, SourceID: "docker-source", HostID: "host-1", Name: "Docker operation"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.Transition(context.Background(), "member", "member", task.ID, Running, "running"); err != nil {
+		t.Fatal(err)
+	}
+	service.CancelSource = func(context.Context, Task) (Task, error) { return Task{}, ErrNotCancellable }
+	if _, err = service.Cancel(context.Background(), "member", "member", task.ID); !errors.Is(err, ErrNotCancellable) {
+		t.Fatalf("Docker cancel error = %v", err)
+	}
+	current, err := service.Get(context.Background(), "member", "member", task.ID)
+	if err != nil || current.Status != Running {
+		t.Fatalf("Docker task after rejected cancel = %#v err=%v", current, err)
 	}
 }

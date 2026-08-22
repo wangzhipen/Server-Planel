@@ -115,6 +115,20 @@ func (s *Service) CurrentUser(ctx context.Context, token string) (User, error) {
 	}
 	return user, nil
 }
+
+// User returns the current persisted identity for source adapters that need
+// to replay a durable task without manufacturing an administrator role.
+// Disabled or deleted users are rejected just like session authentication.
+func (s *Service) User(ctx context.Context, id string) (User, error) {
+	if s == nil || s.store == nil || id == "" {
+		return User{}, ErrUnauthorized
+	}
+	user, err := s.store.User(ctx, id)
+	if err != nil || !user.Enabled {
+		return User{}, ErrUnauthorized
+	}
+	return user, nil
+}
 func (s *Service) Session(ctx context.Context, token string) (Session, error) {
 	session, err := s.store.Session(ctx, tokenKey(token))
 	if err != nil {

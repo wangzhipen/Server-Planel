@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net"
 	"os"
+	"os/exec"
 	"runtime"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
 )
 
 // CollectInventory reads fixed, read-only Linux kernel/configuration files.
@@ -61,7 +63,11 @@ func CollectInventory() ([]protocol.InventoryItem, error) {
 }
 
 func InventoryCapabilities() []string {
-	return []string{"inventory", "monitoring", "files", "terminal"}
+	capabilities := []string{"inventory", "monitoring", "files", "terminal"}
+	if _, err := exec.LookPath("docker"); err == nil {
+		capabilities = append(capabilities, dockerservice.Capability)
+	}
+	return capabilities
 }
 
 func cpuModel() string {

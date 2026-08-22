@@ -90,6 +90,10 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 			_ = send(protocol.TunnelFrame{Type: "opened", SessionID: frame.SessionID, Purpose: frame.Purpose})
 			return
 		}
+		if frame.Purpose == string(protocolPurposeDocker) {
+			_ = send(protocol.TunnelFrame{Type: "opened", SessionID: frame.SessionID, Purpose: frame.Purpose})
+			return
+		}
 		if frame.Purpose == string(protocolPurposeRDP) || frame.Purpose == string(protocolPurposeVNC) {
 			o.desktopOpen(frame, send)
 			return
@@ -117,6 +121,10 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 		}
 		if frame.Purpose == string(protocolPurposeInventory) {
 			o.inventory(frame, send)
+			return
+		}
+		if frame.Purpose == string(protocolPurposeDocker) {
+			o.docker(frame, send)
 			return
 		}
 		o.file(frame, send)
