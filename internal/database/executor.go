@@ -130,23 +130,23 @@ func commandFor(request protocol.DatabaseRequest) (string, error) {
 	action := strings.ToLower(strings.TrimSpace(request.Action))
 	switch action {
 	case "status":
-		return client + args + " --execute='SELECT VERSION()'", nil
+		return client + args + " --execute=" + shellQuote("SELECT VERSION()"), nil
 	case "list_databases":
-		return client + args + " --execute='SHOW DATABASES'", nil
+		return client + args + " --execute=" + shellQuote("SHOW DATABASES"), nil
 	case "create_database":
-		return client + args + " --execute='CREATE DATABASE " + quoteIdentifier(request.Database) + "'", nil
+		return client + args + " --execute=" + shellQuote("CREATE DATABASE "+quoteIdentifier(request.Database)), nil
 	case "delete_database":
-		return client + args + " --execute='DROP DATABASE " + quoteIdentifier(request.Database) + "'", nil
+		return client + args + " --execute=" + shellQuote("DROP DATABASE "+quoteIdentifier(request.Database)), nil
 	case "list_users":
-		return client + args + " --execute=\"SELECT User,Host FROM mysql.user WHERE User NOT IN ('mariadb.sys','mysql.sys') ORDER BY User,Host\"", nil
+		return client + args + " --execute=" + shellQuote("SELECT User,Host FROM mysql.user WHERE User NOT IN ('mariadb.sys','mysql.sys') ORDER BY User,Host"), nil
 	case "create_user":
-		return client + args + " --execute=\"CREATE USER " + quoteString(request.User) + "@'%' IDENTIFIED BY " + quoteString(request.Password) + "\"", nil
+		return client + args + " --execute=" + shellQuote("CREATE USER "+quoteString(request.User)+"@'%' IDENTIFIED BY "+quoteString(request.Password)), nil
 	case "update_user_password":
-		return client + args + " --execute=\"ALTER USER " + quoteString(request.User) + "@'%' IDENTIFIED BY " + quoteString(request.Password) + "\"", nil
+		return client + args + " --execute=" + shellQuote("ALTER USER "+quoteString(request.User)+"@'%' IDENTIFIED BY "+quoteString(request.Password)), nil
 	case "delete_user":
-		return client + args + " --execute=\"DROP USER " + quoteString(request.User) + "@'%'\"", nil
+		return client + args + " --execute=" + shellQuote("DROP USER "+quoteString(request.User)+"@'%'"), nil
 	case "grant":
-		return client + args + " --execute=\"GRANT ALL PRIVILEGES ON " + quoteIdentifier(request.Database) + ".* TO " + quoteString(request.User) + "@'%'\"", nil
+		return client + args + " --execute=" + shellQuote("GRANT ALL PRIVILEGES ON "+quoteIdentifier(request.Database)+".* TO "+quoteString(request.User)+"@'%'"), nil
 	case "backup":
 		return dump + args + " " + quoteIdentifier(request.Database) + " > " + shellQuote(request.BackupPath) + " && sha256sum " + shellQuote(request.BackupPath), nil
 	case "restore":

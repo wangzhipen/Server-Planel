@@ -20,6 +20,10 @@ func TestCommandForUsesClosedDatabaseActions(t *testing.T) {
 	if _, err = commandFor(request); err == nil {
 		t.Fatal("arbitrary action was accepted")
 	}
+	grant, err := commandFor(protocol.DatabaseRequest{Action: "grant", Engine: "mariadb", Port: 13306, AdminUsername: "dapeng", Database: "v7_accept_db", User: "v7_accept_user", Confirm: true})
+	if err != nil || !strings.Contains(grant, "--execute='GRANT ALL PRIVILEGES ON `v7_accept_db`.* TO") || strings.Contains(grant, "--execute=\"GRANT") {
+		t.Fatalf("grant command=%q err=%v", grant, err)
+	}
 }
 
 func TestParseResponseListsDatabasesAndUsers(t *testing.T) {
