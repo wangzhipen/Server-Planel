@@ -3,7 +3,7 @@
 ## 结论
 
 生产 HTTP 实例已部署当前 `feature/v7-ecosystem` 构建，最终发布目录为
-`/opt/server-panel/releases/v7.0.0-667a86a2`。服务、健康检查、静态资源和 Agent 心跳通过；完整浏览器 Smoke、Direct SSH、Docker、AI Provider 和 member 越权闭环受环境条件限制，未虚报为 PASS。
+`/opt/server-panel/releases/v7.0.0-667a86a2`。服务、健康检查、静态资源、Agent 心跳和临时 member Host 权限闭环通过；完整浏览器 Smoke、Direct SSH、Docker、AI Provider 仍受环境条件限制，严格既有 taskId 的 403 断言未执行，未虚报为 PASS。
 
 访问地址：`http://111.230.247.203:8080`
 
