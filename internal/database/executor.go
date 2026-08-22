@@ -112,7 +112,7 @@ func (e *SSHExecutor) Execute(ctx context.Context, request protocol.DatabaseRequ
 	// keeps the command fixed and shell-quotes the transient password while
 	// retaining compatibility with password-based Direct SSH hosts.
 	if err != nil && strings.Contains(strings.ToLower(err.Error()), "set environment") {
-		output, err = client.Run(ctx, "MYSQL_PWD="+shellQuote(request.AdminPassword)+" "+command)
+		output, err = client.Run(ctx, "export MYSQL_PWD="+shellQuote(request.AdminPassword)+"; "+command)
 	}
 	if err != nil {
 		return protocol.DatabaseResponse{}, fmt.Errorf("database operation failed: %w", err)
