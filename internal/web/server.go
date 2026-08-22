@@ -29,6 +29,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
 	"github.com/dapenginfo/server-panel-v4/internal/healthcheck"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/inventory"
 	"github.com/dapenginfo/server-panel-v4/internal/license"
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
@@ -78,6 +79,7 @@ type Services struct {
 	TaskCenter          *taskcenter.Service
 	LogCenter           *logcenter.Service
 	HealthChecks        *healthcheck.Service
+	Inventory           *inventory.Service
 	Backups             *backup.Service
 	License             *license.Service
 }
@@ -188,6 +190,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/agent/v4/register", s.agentRegister)
 	s.mux.HandleFunc("/agent/v4/heartbeat", s.agentHeartbeat)
 	s.mux.HandleFunc("/agent/v4/metrics", s.agentMetrics)
+	s.mux.HandleFunc("/agent/v4/inventory", s.agentInventory)
 	if s.services.AgentTunnel != nil {
 		s.mux.Handle("/agent/v4/tunnel", s.services.AgentTunnel)
 	}
@@ -772,6 +775,10 @@ func (s *Server) hostAPI(writer http.ResponseWriter, request *http.Request) {
 		s.agentStatusAPI(writer, request)
 		return
 	}
+	if strings.HasSuffix(request.URL.Path, "/inventory") {
+		s.inventoryAPI(writer, request)
+		return
+	}
 	if strings.HasSuffix(request.URL.Path, "/operations") || strings.Contains(request.URL.Path, "/operations/") || strings.HasSuffix(request.URL.Path, "/services") || strings.HasSuffix(request.URL.Path, "/processes") || strings.HasSuffix(request.URL.Path, "/ports") {
 		s.operationAPI(writer, request)
 		return
@@ -824,6 +831,132 @@ func (s *Server) hostAPI(writer http.ResponseWriter, request *http.Request) {
 	default:
 		writer.WriteHeader(http.StatusMethodNotAllowed)
 	}
+}
+
+func (s *Server) inventoryAPI(writer http.ResponseWriter, request *http.Request) {
+	if (request.Method != http.MethodGet && request.Method != http.MethodPost) || s.services.Inventory == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "host inventory unavailable")
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	path := strings.Trim(strings.TrimPrefix(request.URL.Path, "/api/v4/hosts/"), "/")
+	if !strings.HasSuffix(path, "/inventory") {
+		writeAPIError(writer, http.StatusBadRequest, "invalid inventory path")
+		return
+	}
+	hostID := strings.TrimSuffix(path, "/inventory")
+	if hostID == "" || strings.Contains(hostID, "/") {
+		writeAPIError(writer, http.StatusBadRequest, "invalid host")
+		return
+	}
+	if _, err = s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, hostID); err != nil {
+		writeAPIError(writer, http.StatusForbidden, "host access denied")
+		return
+	}
+	if s.services.Agents == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "agent inventory unavailable")
+		return
+	}
+	record, err := s.services.Agents.ByHost(request.Context(), hostID)
+	if err != nil || !hasAgentCapability(record.Identity.Capabilities, "inventory") {
+		writeAPIError(writer, http.StatusForbidden, "agent inventory capability is not registered")
+		return
+	}
+	if request.Method == http.MethodPost {
+		refreshCtx, cancel := context.WithTimeout(request.Context(), 30*time.Second)
+		defer cancel()
+		fresh, refreshErr := s.requestAgentInventory(refreshCtx, hosts.User{ID: user.ID, Role: user.Role}, hostID)
+		if refreshErr != nil {
+			writeAPIError(writer, http.StatusBadGateway, "agent inventory refresh unavailable")
+			return
+		}
+		if refreshErr = s.persistInventory(refreshCtx, hostID, fresh); refreshErr != nil {
+			writeAPIError(writer, http.StatusBadGateway, "host inventory unavailable")
+			return
+		}
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "source": "agent", "items": fresh})
+		return
+	}
+	items, err := s.services.Inventory.List(request.Context(), hostID)
+	if err != nil {
+		writeAPIError(writer, http.StatusBadGateway, "host inventory unavailable")
+		return
+	}
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "source": "agent", "items": items})
+}
+
+func (s *Server) requestAgentInventory(ctx context.Context, user hosts.User, hostID string) ([]inventory.Item, error) {
+	if s.services.AgentSessions == nil || s.services.AgentTunnel == nil {
+		return nil, errors.New("agent tunnel unavailable")
+	}
+	session, err := s.services.AgentSessions.Open(ctx, user, hostID, agentsession.Inventory)
+	if err != nil {
+		return nil, err
+	}
+	defer s.services.AgentSessions.Close(session.ID)
+	channel, err := s.services.AgentTunnel.Open(session)
+	if err != nil {
+		return nil, err
+	}
+	defer s.services.AgentTunnel.Close(session.ID)
+	payload, _ := json.Marshal(protocol.InventoryCommand{Action: "collect"})
+	if err = channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Purpose: string(agentsession.Inventory), Payload: payload}); err != nil {
+		return nil, err
+	}
+	for {
+		frame, receiveErr := channel.Receive(ctx)
+		if receiveErr != nil {
+			return nil, receiveErr
+		}
+		if frame.Type == "error" {
+			return nil, errors.New(frame.Error)
+		}
+		if frame.Type != "data" {
+			continue
+		}
+		var response protocol.InventoryResponse
+		if err := json.Unmarshal(frame.Payload, &response); err != nil || !response.Success {
+			if response.Error == "" {
+				return nil, errors.New("agent inventory response is invalid")
+			}
+			return nil, errors.New(response.Error)
+		}
+		items := make([]inventory.Item, 0, len(response.Inventory))
+		for _, item := range response.Inventory {
+			items = append(items, inventory.Item{Category: item.Category, Key: item.Key, Value: item.Value})
+		}
+		return items, nil
+	}
+}
+
+func (s *Server) persistInventory(ctx context.Context, hostID string, items []inventory.Item) error {
+	previous, err := s.services.Inventory.List(ctx, hostID)
+	if err != nil {
+		return err
+	}
+	if err = s.services.Inventory.Replace(ctx, hostID, items); err != nil {
+		return err
+	}
+	if s.services.Audit != nil {
+		action, message := "host.inventory.refresh", "inventory refreshed"
+		if len(previous) == 0 {
+			action, message = "host.inventory.discover", "inventory discovered"
+		}
+		_ = s.services.Audit.Record(ctx, audit.Event{UserID: "agent", Username: "agent", Role: "agent", Action: action, HostID: hostID, Target: "source=agent", Outcome: "success", Message: message})
+	}
+	if s.services.LogCenter != nil {
+		_ = s.services.LogCenter.Record(ctx, logcenter.Entry{Source: "agent", Level: "info", HostID: hostID, Message: "agent inventory received"})
+	}
+	return nil
 }
 
 func (s *Server) testConnectionAPI(writer http.ResponseWriter, request *http.Request) {
@@ -1710,18 +1843,32 @@ func (s *Server) agentRegister(writer http.ResponseWriter, request *http.Request
 	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "agentId": result.AgentID, "hostId": result.HostID, "credential": result.Credential})
 }
 func (s *Server) authenticatedAgent(request *http.Request, envelope protocol.Envelope) (hosts.Host, bool) {
+	host, _, ok := s.authenticatedAgentRecord(request, envelope)
+	return host, ok
+}
+
+func (s *Server) authenticatedAgentRecord(request *http.Request, envelope protocol.Envelope) (hosts.Host, agent.Record, bool) {
 	if !validEnvelope(envelope) || s.services.Agents == nil {
-		return hosts.Host{}, false
+		return hosts.Host{}, agent.Record{}, false
 	}
 	record, err := s.services.Agents.Authenticate(request.Context(), envelope.AgentID, agentCredential(request), envelope.HostID)
 	if err != nil || record.HostID != envelope.HostID {
-		return hosts.Host{}, false
+		return hosts.Host{}, agent.Record{}, false
 	}
 	host, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: "agent", Role: "admin"}, envelope.HostID)
 	if err != nil || host.ConnectionMode != "agent" || !host.Enabled {
-		return hosts.Host{}, false
+		return hosts.Host{}, agent.Record{}, false
 	}
-	return host, true
+	return host, record, true
+}
+
+func hasAgentCapability(capabilities []string, wanted string) bool {
+	for _, capability := range capabilities {
+		if strings.EqualFold(strings.TrimSpace(capability), wanted) {
+			return true
+		}
+	}
+	return false
 }
 func (s *Server) agentHeartbeat(writer http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodPost {
@@ -1775,6 +1922,34 @@ func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request)
 		_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "agent", Level: "info", HostID: payload.HostID, Message: "agent metrics received"})
 	}
 	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "status": record.Status})
+}
+
+func (s *Server) agentInventory(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost || s.services.Inventory == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "host inventory unavailable")
+		return
+	}
+	var payload protocol.InventoryRequest
+	if !decodeAgentRequest(writer, request, &payload) || !validEnvelope(payload.Envelope) {
+		writeAPIError(writer, http.StatusBadRequest, "invalid inventory envelope")
+		return
+	}
+	if _, record, ok := s.authenticatedAgentRecord(request, payload.Envelope); !ok {
+		writeAPIError(writer, http.StatusUnauthorized, "agent credential rejected")
+		return
+	} else if !hasAgentCapability(record.Identity.Capabilities, "inventory") {
+		writeAPIError(writer, http.StatusForbidden, "agent inventory capability is not registered")
+		return
+	}
+	items := make([]inventory.Item, 0, len(payload.Inventory))
+	for _, item := range payload.Inventory {
+		items = append(items, inventory.Item{Category: item.Category, Key: item.Key, Value: item.Value})
+	}
+	if err := s.persistInventory(request.Context(), payload.HostID, items); err != nil {
+		writeAPIError(writer, http.StatusBadRequest, "agent inventory is invalid")
+		return
+	}
+	_ = json.NewEncoder(writer).Encode(protocol.InventoryResponse{Success: true, Accepted: len(items)})
 }
 
 func monitorErrorStatus(err error) (int, string) {
@@ -1836,6 +2011,12 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 	monitorError := ""
 	var dashboardSnapshot *dashboard.Snapshot
 	dashboardError := ""
+	inventoryEnabled := false
+	if selection.Host != nil && selection.Host.ConnectionMode == "agent" && strings.Contains(strings.ToLower(selection.Host.OS), "linux") && s.services.Agents != nil {
+		if record, agentErr := s.services.Agents.ByHost(request.Context(), selection.Host.ID); agentErr == nil {
+			inventoryEnabled = hasAgentCapability(record.Identity.Capabilities, "inventory")
+		}
+	}
 	if request.URL.Path == "/dashboard" && s.services.Dashboard != nil {
 		snapshot, dashboardErr := s.services.Dashboard.Snapshot(request.Context(), hosts.User{ID: user.ID, Role: user.Role})
 		if dashboardErr != nil {
@@ -1914,7 +2095,7 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 		view = s.desktopShell
 	}
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
-	data := map[string]any{"User": user, "Hosts": visible, "Selected": selection.Host, "SelectionNotice": selection.Notice, "Page": request.URL.Path, "Now": time.Now().Format("2006-01-02 15:04"), "Monitor": currentSample, "MonitorError": monitorError, "Dashboard": dashboardSnapshot, "DashboardError": dashboardError, "OperationArea": operationArea(request.URL.Path), "TerminalURL": terminalURL, "TerminalTransport": terminalTransport, "FilesURL": filesURL, "Title": request.URL.Path, "Route": productionRoute(request.URL.Path), "Navigation": productionNavigation()}
+	data := map[string]any{"User": user, "Hosts": visible, "Selected": selection.Host, "InventoryEnabled": inventoryEnabled, "SelectionNotice": selection.Notice, "Page": request.URL.Path, "Now": time.Now().Format("2006-01-02 15:04"), "Monitor": currentSample, "MonitorError": monitorError, "Dashboard": dashboardSnapshot, "DashboardError": dashboardError, "OperationArea": operationArea(request.URL.Path), "TerminalURL": terminalURL, "TerminalTransport": terminalTransport, "FilesURL": filesURL, "Title": request.URL.Path, "Route": productionRoute(request.URL.Path), "Navigation": productionNavigation()}
 	if err := s.renderUnifiedPage(writer, request.URL.Path, data, view); err != nil {
 		http.Error(writer, "page rendering failed", http.StatusInternalServerError)
 	}

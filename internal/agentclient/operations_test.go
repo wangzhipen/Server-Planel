@@ -101,6 +101,26 @@ func TestOperationsIgnoreServerControlFrames(t *testing.T) {
 	}
 }
 
+func TestOperationsInventoryTunnelCollectsWithoutShell(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux inventory collector is platform-specific")
+	}
+	op := NewOperations(fileaccess.Policy{})
+	frames := make(chan protocol.TunnelFrame, 4)
+	send := func(frame protocol.TunnelFrame) error { frames <- frame; return nil }
+	op.Handle(context.Background(), protocol.TunnelFrame{Type: "open", SessionID: "inventory-1", Purpose: "inventory"}, send)
+	opened := <-frames
+	if opened.Type != "opened" || opened.Purpose != "inventory" {
+		t.Fatalf("opened frame=%#v", opened)
+	}
+	op.Handle(context.Background(), protocol.TunnelFrame{Type: "data", SessionID: "inventory-1", Purpose: "inventory", Payload: payload(protocol.InventoryCommand{Action: "collect"})}, send)
+	response := <-frames
+	var result protocol.InventoryResponse
+	if err := json.Unmarshal(response.Payload, &result); err != nil || !result.Success || len(result.Inventory) == 0 {
+		t.Fatalf("inventory response=%#v err=%v", result, err)
+	}
+}
+
 func TestFixedOperationCommandRejectsArbitraryNamesAndRequiresConfirmation(t *testing.T) {
 	if _, _, err := fixedOperationCommand(protocol.OperationRequest{Area: "services", Action: "status", Name: "sshd;rm -rf /"}); err == nil {
 		t.Fatal("unsafe service name must be rejected")

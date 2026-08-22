@@ -1,6 +1,14 @@
 package agentclient
 
-import "testing"
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+)
 
 func TestRegisteredConfigRequiresHTTPAndCredential(t *testing.T) {
 	for _, test := range []struct {
@@ -33,5 +41,23 @@ func TestTunnelURLMatchesPanelTransport(t *testing.T) {
 		if err != nil || got != test.want {
 			t.Fatalf("tunnelURL(%q) = %q, %v", test.panel, got, err)
 		}
+	}
+}
+
+func TestInventoryUsesAuthenticatedAgentRequestResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/agent/v4/inventory" || request.Header.Get("Authorization") != "Agent credential" {
+			t.Fatalf("request path=%s authorization=%q", request.URL.Path, request.Header.Get("Authorization"))
+		}
+		var payload protocol.InventoryRequest
+		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil || len(payload.Inventory) != 1 || payload.Inventory[0].Key != "hostname" {
+			t.Fatalf("inventory payload=%#v err=%v", payload, err)
+		}
+		_ = json.NewEncoder(writer).Encode(protocol.InventoryResponse{Success: true, Accepted: 1})
+	}))
+	defer server.Close()
+	err := Inventory(context.Background(), server.Client(), Config{PanelURL: server.URL, AgentID: "agent", HostID: "host", Credential: "credential", AgentVersion: "v5"}, []protocol.InventoryItem{{Category: "system", Key: "hostname", Value: "linux"}})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

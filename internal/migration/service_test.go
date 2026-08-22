@@ -89,6 +89,25 @@ func TestSchemaIncludesSecretFreeAuditEvents(t *testing.T) {
 	}
 }
 
+func TestSchemaIncludesExtensibleHostInventory(t *testing.T) {
+	service, err := Open(filepath.Join(t.TempDir(), "v4-panel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	var table string
+	if err := service.Database().QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name='host_inventory'`).Scan(&table); err != nil {
+		t.Fatal(err)
+	}
+	if table != "host_inventory" {
+		t.Fatalf("inventory table = %q", table)
+	}
+	var index string
+	if err := service.Database().QueryRow(`SELECT name FROM sqlite_master WHERE type='index' AND name='host_inventory_host_category'`).Scan(&index); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSchemaIncludesV41ProductizationStores(t *testing.T) {
 	service, err := Open(filepath.Join(t.TempDir(), "v4-panel.db"))
 	if err != nil {

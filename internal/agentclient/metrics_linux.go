@@ -43,7 +43,7 @@ func Identity() (protocol.Identity, error) {
 	if err != nil {
 		return protocol.Identity{}, err
 	}
-	return protocol.Identity{Hostname: host, MachineID: machineID, OS: release["NAME"], OSVersion: release["VERSION_ID"], Kernel: kernel, Architecture: runtime.GOARCH, IPs: networkAddresses(), RemoteDesktop: linuxDesktopCapability()}, nil
+	return protocol.Identity{Hostname: host, MachineID: machineID, OS: release["NAME"], OSVersion: release["VERSION_ID"], Kernel: kernel, Architecture: runtime.GOARCH, IPs: networkAddresses(), RemoteDesktop: linuxDesktopCapability(), Capabilities: InventoryCapabilities()}, nil
 }
 
 func linuxDesktopCapability() protocol.RemoteDesktop {

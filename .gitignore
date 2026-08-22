@@ -14,3 +14,4 @@ deploy/certs/
 __pycache__/
 *.pyc
 .ui-review-diff.txt
+tmp-server-panel-agent-*

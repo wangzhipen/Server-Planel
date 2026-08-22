@@ -24,6 +24,7 @@ type Identity struct {
 	Architecture  string           `json:"architecture"`
 	IPs           []NetworkAddress `json:"ips,omitempty"`
 	RemoteDesktop RemoteDesktop    `json:"remoteDesktop,omitempty"`
+	Capabilities  []string         `json:"capabilities,omitempty"`
 }
 type NetworkAddress struct {
 	Interface string `json:"interface"`
@@ -125,6 +126,32 @@ type HeartbeatRequest struct {
 type MetricsRequest struct {
 	Envelope `json:"envelope"`
 	Sample   json.RawMessage `json:"sample"`
+}
+
+// InventoryItem is a generic, bounded key/value record. Keeping the wire
+// contract extensible lets new Linux facts ship without changing the schema.
+type InventoryItem struct {
+	Category string `json:"category"`
+	Key      string `json:"key"`
+	Value    string `json:"value"`
+}
+
+type InventoryRequest struct {
+	Envelope  `json:"envelope"`
+	Inventory []InventoryItem `json:"inventory"`
+}
+
+type InventoryResponse struct {
+	Success   bool            `json:"success"`
+	Accepted  int             `json:"accepted,omitempty"`
+	Inventory []InventoryItem `json:"inventory,omitempty"`
+	Error     string          `json:"error,omitempty"`
+}
+
+// InventoryCommand is sent over a purpose-bound tunnel to request a fresh
+// Agent-owned snapshot. It contains no command or target path.
+type InventoryCommand struct {
+	Action string `json:"action"`
 }
 
 // TunnelFrame is the single authenticated transport envelope shared by Agent

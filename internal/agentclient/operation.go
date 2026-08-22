@@ -16,6 +16,22 @@ import (
 
 var errOperationInvalid = errors.New("operation is not allowed")
 
+const protocolPurposeInventory desktopPurpose = "inventory"
+
+func (o *Operations) inventory(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
+	var command protocol.InventoryCommand
+	if err := json.Unmarshal(frame.Payload, &command); err != nil || strings.ToLower(strings.TrimSpace(command.Action)) != "collect" {
+		_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(protocol.InventoryResponse{Error: "inventory request is invalid"})})
+		return
+	}
+	items, err := CollectInventory()
+	response := protocol.InventoryResponse{Success: err == nil, Inventory: items}
+	if err != nil {
+		response.Error = "inventory collection failed"
+	}
+	_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(response)})
+}
+
 func (o *Operations) operationOpen(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
 	if frame.SessionID == "" || frame.Purpose != string(protocolPurposeOperations) {
 		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: errOperationInvalid.Error()})
