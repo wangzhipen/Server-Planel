@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -141,6 +142,58 @@ func TestAIProviderManagementIsAdminOnlyAndRedacted(t *testing.T) {
 	}
 	if !strings.Contains(response.Body.String(), `"hasKey":true`) {
 		t.Fatalf("expected redacted hasKey marker: %s", response.Body.String())
+	}
+}
+
+func TestAIProviderTestEndpointUsesManagedProvider(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/v1/chat/completions" || request.Header.Get("Authorization") == "" {
+			t.Fatalf("unexpected upstream request: %s %s", request.Method, request.URL.String())
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"id":"ok","choices":[{"message":{"content":"pong"}}]}`))
+	}))
+	defer upstream.Close()
+	users := auth.NewMemoryStore()
+	users.AddUser(auth.User{ID: "admin", Username: "admin", Role: "admin", Password: "pw", Enabled: true})
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "ai-provider-test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	box, err := ai.NewSecretBox("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := ai.NewProviderStore(migrations.Database(), box)
+	service := ai.NewService(migrations.Database(), ai.Config{})
+	service.SetProviderStore(store)
+	server := NewServer(Services{Auth: auth.NewService(users, time.Hour), AI: service})
+	session, _, err := server.services.Auth.Login(context.Background(), "admin", "pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := `{"name":"local","baseUrl":"` + upstream.URL + `/v1","model":"test","apiKey":"key"}`
+	request := httptest.NewRequest(http.MethodPost, "/api/v4/ai/providers", strings.NewReader(payload))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("save provider=%d %s", response.Code, response.Body.String())
+	}
+	var saved struct {
+		Provider ai.ProviderPublic `json:"provider"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &saved); err != nil || saved.Provider.ID == "" {
+		t.Fatalf("provider response=%s err=%v", response.Body.String(), err)
+	}
+	request = httptest.NewRequest(http.MethodPost, "/api/v4/ai/providers/"+saved.Provider.ID+"/test", strings.NewReader(`{}`))
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response = httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("test provider=%d %s", response.Code, response.Body.String())
 	}
 }
 
