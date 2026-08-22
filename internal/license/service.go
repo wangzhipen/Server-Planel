@@ -26,6 +26,9 @@ func (s *Service) Save(ctx context.Context, item License) error {
 	if s == nil || s.Store == nil {
 		return errors.New("license unavailable")
 	}
+	if item.Edition == "" {
+		item.Edition = "community"
+	}
 	if err := item.Validate(s.now(), 0, 0); err != nil {
 		return err
 	}
@@ -33,6 +36,20 @@ func (s *Service) Save(ctx context.Context, item License) error {
 		item.IssuedAt = s.now()
 	}
 	return s.Store.Save(ctx, item)
+}
+
+func (s *Service) Require(ctx context.Context, feature string) error {
+	item, err := s.Get(ctx)
+	if err != nil {
+		return err
+	}
+	if err := item.Validate(s.now(), 0, 0); err != nil {
+		return err
+	}
+	if !item.Allows(feature) {
+		return ErrLimit
+	}
+	return nil
 }
 func (s *Service) Validate(ctx context.Context, agents, users int) error {
 	item, err := s.Get(ctx)

@@ -114,7 +114,7 @@ func TestSchemaIncludesV6GroupsTagsAndPlugins(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer service.Close()
-	for _, name := range []string{"host_groups", "host_tags", "host_group_bindings", "host_tag_bindings", "plugins"} {
+	for _, name := range []string{"host_groups", "host_tags", "host_group_bindings", "host_tag_bindings", "plugins", "automation_workflows", "automation_runs"} {
 		var table string
 		if err := service.Database().QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&table); err != nil || table != name {
 			t.Fatalf("V6 table %q missing: %v", name, err)
@@ -132,6 +132,12 @@ func TestSchemaIncludesV41ProductizationStores(t *testing.T) {
 		var table string
 		if err := service.Database().QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&table); err != nil || table != name {
 			t.Fatalf("V4.1 table %q missing: %v", name, err)
+		}
+	}
+	for _, column := range []string{"edition", "features"} {
+		var found string
+		if err := service.Database().QueryRow(`SELECT name FROM pragma_table_info('licenses') WHERE name=?`, column).Scan(&found); err != nil || found != column {
+			t.Fatalf("license column %q missing: %v", column, err)
 		}
 	}
 }

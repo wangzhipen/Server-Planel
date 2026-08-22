@@ -34,3 +34,40 @@ func TestPluginRegistryRejectsUnsafeIdentifiers(t *testing.T) {
 		t.Fatalf("unsafe plugin id=%v", err)
 	}
 }
+
+func TestPluginMarketplaceLifecycleDoesNotExecutePluginCode(t *testing.T) {
+	service := NewService(nil)
+	item, err := service.Install(context.Background(), Plugin{ID: "metrics", Name: "Metrics", Version: "1.0.0", Author: "Community", Dependencies: []string{"docker"}, Source: "catalog"})
+	if err != nil || !item.Installed || item.BuiltIn {
+		t.Fatalf("installed plugin=%#v err=%v", item, err)
+	}
+	upgraded, err := service.Upgrade(context.Background(), "metrics", "1.1.0")
+	if err != nil || upgraded.Version != "1.1.0" {
+		t.Fatalf("upgraded plugin=%#v err=%v", upgraded, err)
+	}
+	if err := service.Uninstall(context.Background(), "metrics"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Get(context.Background(), "metrics"); !errors.Is(err, ErrMissing) {
+		t.Fatalf("uninstalled plugin lookup=%v", err)
+	}
+}
+
+func TestPluginMarketplaceBlocksUninstallOfRequiredPlugin(t *testing.T) {
+	service := NewService(nil)
+	if _, err := service.Install(context.Background(), Plugin{ID: "base", Name: "Base", Version: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Install(context.Background(), Plugin{ID: "addon", Name: "Addon", Version: "1", Dependencies: []string{"base"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Uninstall(context.Background(), "base"); !errors.Is(err, ErrRequired) {
+		t.Fatalf("required uninstall=%v", err)
+	}
+}
+
+func TestPluginMarketplaceRejectsUnknownDependency(t *testing.T) {
+	if _, err := NewService(nil).Install(context.Background(), Plugin{ID: "addon", Name: "Addon", Version: "1", Dependencies: []string{"missing"}}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unknown dependency=%v", err)
+	}
+}

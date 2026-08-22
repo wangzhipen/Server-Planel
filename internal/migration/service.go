@@ -235,6 +235,8 @@ CREATE INDEX IF NOT EXISTS backups_created ON backups(created_at DESC);`)
 	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS licenses (
  id TEXT PRIMARY KEY,
  version TEXT NOT NULL,
+ edition TEXT NOT NULL DEFAULT 'community',
+ features TEXT NOT NULL DEFAULT '[]',
  expires_at TEXT NOT NULL,
  max_agents INTEGER NOT NULL,
  max_users INTEGER NOT NULL,
@@ -243,15 +245,47 @@ CREATE INDEX IF NOT EXISTS backups_created ON backups(created_at DESC);`)
 	if err != nil {
 		return err
 	}
+	if err = s.ensureLicenseEdition(ctx); err != nil {
+		return err
+	}
 	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS plugins (
  id TEXT PRIMARY KEY,
  name TEXT NOT NULL,
  version TEXT NOT NULL,
+ author TEXT NOT NULL DEFAULT '',
  description TEXT NOT NULL DEFAULT '',
+ dependencies TEXT NOT NULL DEFAULT '',
+ source TEXT NOT NULL DEFAULT '',
  enabled INTEGER NOT NULL,
  built_in INTEGER NOT NULL,
+ installed INTEGER NOT NULL DEFAULT 1,
  updated_at TEXT NOT NULL
 );`)
+	if err != nil {
+		return err
+	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS automation_workflows (
+ id TEXT PRIMARY KEY,
+ name TEXT NOT NULL,
+ trigger TEXT NOT NULL CHECK (trigger IN ('manual','schedule')),
+ schedule TEXT NOT NULL DEFAULT '',
+ actions TEXT NOT NULL,
+ enabled INTEGER NOT NULL DEFAULT 1,
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS automation_runs (
+ id TEXT PRIMARY KEY,
+ workflow_id TEXT NOT NULL,
+ user_id TEXT NOT NULL,
+ status TEXT NOT NULL CHECK (status IN ('queued','running','success','failed','cancelled')),
+ message TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL,
+ finished_at TEXT,
+ FOREIGN KEY (workflow_id) REFERENCES automation_workflows(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS automation_workflows_enabled ON automation_workflows(enabled);
+CREATE INDEX IF NOT EXISTS automation_runs_workflow_created ON automation_runs(workflow_id,created_at DESC);`)
 	if err != nil {
 		return err
 	}
@@ -365,7 +399,7 @@ CREATE INDEX IF NOT EXISTS ai_usage_user_created ON ai_usage_records(user_id, cr
 	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS tasks (
  id TEXT PRIMARY KEY,
  user_id TEXT NOT NULL,
- source TEXT NOT NULL CHECK (source IN ('transfer','software','operations','batch','docker')),
+ source TEXT NOT NULL CHECK (source IN ('transfer','software','operations','batch','docker','automation')),
  source_id TEXT NOT NULL DEFAULT '',
  host_id TEXT NOT NULL DEFAULT '',
  name TEXT NOT NULL,
@@ -425,6 +459,18 @@ func (s *Service) ensureDockerAccessMode(ctx context.Context) error {
 	return nil
 }
 
+func (s *Service) ensureLicenseEdition(ctx context.Context) error {
+	for _, column := range []string{
+		"ALTER TABLE licenses ADD COLUMN edition TEXT NOT NULL DEFAULT 'community'",
+		"ALTER TABLE licenses ADD COLUMN features TEXT NOT NULL DEFAULT '[]'",
+	} {
+		if _, err := s.database.ExecContext(ctx, column); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+			return err
+		}
+	}
+	return nil
+}
+
 // ensureDockerTaskSource upgrades the V4.1 task CHECK constraint without
 // dropping task or task-log data. SQLite cannot alter a CHECK constraint, so
 // the two related tables are copied through temporary names when an older
@@ -437,7 +483,8 @@ func (s *Service) ensureDockerTaskSource(ctx context.Context) error {
 		}
 		return err
 	}
-	if strings.Contains(strings.ToLower(schema.String), "'docker'") {
+	lowerSchema := strings.ToLower(schema.String)
+	if strings.Contains(lowerSchema, "'docker'") && strings.Contains(lowerSchema, "'automation'") {
 		return nil
 	}
 	tx, err := s.database.BeginTx(ctx, nil)
@@ -448,7 +495,7 @@ func (s *Service) ensureDockerTaskSource(ctx context.Context) error {
 	statements := []string{`DROP INDEX IF EXISTS tasks_user_updated`, `DROP INDEX IF EXISTS tasks_source_updated`, `DROP INDEX IF EXISTS tasks_host_updated`, `DROP INDEX IF EXISTS task_logs_task_sequence`, `ALTER TABLE task_logs RENAME TO task_logs_legacy`, `ALTER TABLE tasks RENAME TO tasks_legacy`, `CREATE TABLE tasks (
  id TEXT PRIMARY KEY,
  user_id TEXT NOT NULL,
- source TEXT NOT NULL CHECK (source IN ('transfer','software','operations','batch','docker')),
+ source TEXT NOT NULL CHECK (source IN ('transfer','software','operations','batch','docker','automation')),
  source_id TEXT NOT NULL DEFAULT '',
  host_id TEXT NOT NULL DEFAULT '',
  name TEXT NOT NULL,

@@ -25,6 +25,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/appcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/automation"
 	"github.com/dapenginfo/server-panel-v4/internal/backup"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
@@ -90,6 +91,7 @@ type Services struct {
 	DockerController    *dockerservice.Controller
 	HostMeta            *hostmeta.Service
 	Plugins             *plugin.Service
+	Automation          *automation.Service
 }
 
 type monitoringCollector interface {
@@ -123,6 +125,7 @@ type Server struct {
 	websiteShell           *template.Template
 	pluginsShell           *template.Template
 	hostGroupsShell        *template.Template
+	automationShell        *template.Template
 }
 
 func NewServer(services Services) *Server {
@@ -132,9 +135,16 @@ func NewServer(services Services) *Server {
 	if services.Plugins == nil {
 		services.Plugins = plugin.NewService(services.Database)
 	}
+	if services.Automation == nil {
+		if services.Database != nil {
+			services.Automation = automation.NewService(automation.NewSQLiteStore(services.Database))
+		} else {
+			services.Automation = automation.NewService(automation.NewMemoryStore())
+		}
+	}
 	layout := strings.ReplaceAll(productionLayout, "v4.0.1", serverVersion)
 	operationsContent := strings.Replace(productionOperationsContent, "</nav><section", "</nav><div class=\"inline-actions\" data-v5-management-centers><span class=\"connection-note\">Linux 管理中心：</span><a class=\"btn btn-secondary btn-sm\" href=\"/cron\">计划任务</a><a class=\"btn btn-secondary btn-sm\" href=\"/network\">网络</a><a class=\"btn btn-secondary btn-sm\" href=\"/security\">安全</a><a class=\"btn btn-secondary btn-sm\" href=\"/database\">数据库</a><a class=\"btn btn-secondary btn-sm\" href=\"/websites\">网站</a><a class=\"btn btn-secondary btn-sm\" href=\"/apps\">应用中心</a><a class=\"btn btn-secondary btn-sm\" href=\"/plugins\">插件</a><a class=\"btn btn-secondary btn-sm\" href=\"/host-groups\">分组标签</a></div><section", 1)
-	server := &Server{services: services, mux: http.NewServeMux(), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(layout)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), uploadUnavailableShell: template.Must(template.New("production-upload-unavailable").Parse(productionUploadUnavailableContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(productionDashboardContent)), operationsShell: template.Must(template.New("production-operations").Parse(operationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent)), alertsShell: template.Must(template.New("production-alerts").Parse(productionAlertsContent)), settingsShell: template.Must(template.New("production-settings").Parse(productionSettingsContent)), auditShell: template.Must(template.New("production-audit").Parse(productionAuditContent)), taskCenterShell: template.Must(template.New("production-task-center").Parse(productionTaskCenterContent)), systemLogsShell: template.Must(template.New("production-system-logs").Parse(productionSystemLogsContent)), healthChecksShell: template.Must(template.New("production-health-checks").Parse(productionHealthChecksContent)), backupsShell: template.Must(template.New("production-backups").Parse(productionBackupsContent)), licenseShell: template.Must(template.New("production-license").Parse(productionLicenseContent)), dockerShell: template.Must(template.New("production-docker").Parse(productionDockerContent)), linuxToolsShell: template.Must(template.New("production-linux-tools").Parse(productionLinuxToolsContent)), appCenterShell: template.Must(template.New("production-app-center").Parse(productionAppCenterContent)), websiteShell: template.Must(template.New("production-website").Parse(productionWebsiteContent)), pluginsShell: template.Must(template.New("production-plugins").Parse(productionPluginsContent)), hostGroupsShell: template.Must(template.New("production-host-groups").Parse(productionHostGroupsContent))}
+	server := &Server{services: services, mux: http.NewServeMux(), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(layout)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), uploadUnavailableShell: template.Must(template.New("production-upload-unavailable").Parse(productionUploadUnavailableContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(productionDashboardContent)), operationsShell: template.Must(template.New("production-operations").Parse(operationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent)), alertsShell: template.Must(template.New("production-alerts").Parse(productionAlertsContent)), settingsShell: template.Must(template.New("production-settings").Parse(productionSettingsContent)), auditShell: template.Must(template.New("production-audit").Parse(productionAuditContent)), taskCenterShell: template.Must(template.New("production-task-center").Parse(productionTaskCenterContent)), systemLogsShell: template.Must(template.New("production-system-logs").Parse(productionSystemLogsContent)), healthChecksShell: template.Must(template.New("production-health-checks").Parse(productionHealthChecksContent)), backupsShell: template.Must(template.New("production-backups").Parse(productionBackupsContent)), licenseShell: template.Must(template.New("production-license").Parse(productionLicenseContent)), dockerShell: template.Must(template.New("production-docker").Parse(productionDockerContent)), linuxToolsShell: template.Must(template.New("production-linux-tools").Parse(productionLinuxToolsContent)), appCenterShell: template.Must(template.New("production-app-center").Parse(productionAppCenterContent)), websiteShell: template.Must(template.New("production-website").Parse(productionWebsiteContent)), pluginsShell: template.Must(template.New("production-plugins").Parse(productionPluginsContent)), hostGroupsShell: template.Must(template.New("production-host-groups").Parse(productionHostGroupsContent)), automationShell: template.Must(template.New("production-automation").Parse(productionAutomationContent))}
 	server.routes()
 	return server
 }
@@ -236,6 +246,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v4/apps/catalog", s.appCatalogAPI)
 	s.mux.HandleFunc("/api/v6/plugins", s.pluginsAPI)
 	s.mux.HandleFunc("/api/v6/plugins/", s.pluginsAPI)
+	s.mux.HandleFunc("/api/v7/plugins", s.pluginsAPI)
+	s.mux.HandleFunc("/api/v7/plugins/", s.pluginsAPI)
+	s.mux.HandleFunc("/api/v7/automation", s.automationAPI)
+	s.mux.HandleFunc("/api/v7/automation/", s.automationAPI)
 	s.mux.HandleFunc("/api/v6/host-groups", s.hostGroupsAPI)
 	s.mux.HandleFunc("/api/v6/host-groups/", s.hostGroupsAPI)
 	s.mux.HandleFunc("/api/v6/hosts/", s.hostMetadataAPI)
@@ -248,7 +262,7 @@ func (s *Server) routes() {
 	if s.services.DirectFiles != nil {
 		s.mux.Handle("/ws/v4/files", s.services.DirectFiles)
 	}
-	for _, path := range []string{"/dashboard", "/servers", "/terminal", "/monitor", "/files", "/transfers", "/remote-desktop", "/software", "/docker", "/host-operations", "/services", "/processes", "/ports", "/cron", "/network", "/security", "/database", "/apps", "/websites", "/plugins", "/host-groups", "/alerts", "/audit", "/tasks", "/system-logs", "/health-checks", "/backups", "/license", "/ai", "/agents", "/settings"} {
+	for _, path := range []string{"/dashboard", "/servers", "/terminal", "/monitor", "/files", "/transfers", "/remote-desktop", "/software", "/docker", "/host-operations", "/services", "/processes", "/ports", "/cron", "/network", "/security", "/database", "/apps", "/websites", "/plugins", "/host-groups", "/automation", "/alerts", "/audit", "/tasks", "/system-logs", "/health-checks", "/backups", "/license", "/ai", "/agents", "/settings"} {
 		s.mux.HandleFunc(path, s.pagePhase21)
 	}
 	s.mux.HandleFunc("/hosts/", s.hostWorkspace)
@@ -322,7 +336,7 @@ func (s *Server) appCatalogAPI(writer http.ResponseWriter, request *http.Request
 		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "template": item})
 		return
 	}
-	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "templates": appcenter.Catalog()})
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "templates": appcenter.Search(request.URL.Query().Get("q"), request.URL.Query().Get("category"))})
 }
 
 // taskCenterAPI exposes the durable cross-feature task lifecycle. Every read
@@ -1037,6 +1051,10 @@ func (s *Server) dockerAPI(writer http.ResponseWriter, request *http.Request) {
 		writeAPIError(writer, http.StatusBadRequest, "invalid docker action")
 		return
 	}
+	if (strings.EqualFold(dockerRequest.Action, "compose_up") || strings.EqualFold(dockerRequest.Action, "compose_down")) && isAppTemplateComposePath(dockerRequest.ComposeFile) && !s.featureEnabled(request.Context(), "app_marketplace") {
+		writeAPIError(writer, http.StatusForbidden, "application marketplace is not enabled by license")
+		return
+	}
 	if dockerReadOnly(dockerRequest.Action) {
 		response, executeErr := s.services.DockerController.ExecuteWithMode(request.Context(), actor, hostID, executionMode, dockerRequest)
 		if executeErr != nil {
@@ -1099,6 +1117,15 @@ func (s *Server) dockerAPI(writer http.ResponseWriter, request *http.Request) {
 		_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "task", Level: "info", UserID: user.ID, HostID: hostID, TaskID: tracked.ID, Message: "docker task succeeded"})
 	}
 	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "task": tracked, "response": response})
+}
+
+func isAppTemplateComposePath(path string) bool {
+	for _, item := range appcenter.Catalog() {
+		if item.ComposePath == path {
+			return true
+		}
+	}
+	return false
 }
 
 func dockerAuditTarget(request protocol.DockerRequest) string {
@@ -2324,6 +2351,8 @@ func (s *Server) pagePhase21(writer http.ResponseWriter, request *http.Request) 
 		view = s.pluginsShell
 	} else if request.URL.Path == "/host-groups" {
 		view = s.hostGroupsShell
+	} else if request.URL.Path == "/automation" {
+		view = s.automationShell
 	} else if request.URL.Path == "/alerts" {
 		view = s.alertsShell
 	} else if request.URL.Path == "/settings" {

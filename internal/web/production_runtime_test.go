@@ -61,7 +61,7 @@ func TestProductionHTTPRuntimeContracts(t *testing.T) {
 			t.Fatalf("website runtime missing binding %q", marker)
 		}
 	}
-	for _, name := range []string{"v6-api.js", "v6-plugins-runtime.js", "v6-hostmeta-runtime.js"} {
+	for _, name := range []string{"v6-api.js", "v6-plugins-runtime.js", "v6-hostmeta-runtime.js", "v7-automation-runtime.js"} {
 		if content := read(name); content == "" {
 			t.Fatalf("V6 runtime %s is empty", name)
 		}

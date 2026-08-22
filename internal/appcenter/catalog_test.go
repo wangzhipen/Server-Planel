@@ -21,3 +21,13 @@ func TestCatalogIsDataDriven(t *testing.T) {
 		t.Fatal("catalog data is empty")
 	}
 }
+
+func TestCatalogSearchFiltersByQueryAndCategory(t *testing.T) {
+	items := Search("mysql", "数据库")
+	if len(items) != 1 || items[0].ID != "mysql" || items[0].Rating <= 0 {
+		t.Fatalf("search result=%#v", items)
+	}
+	if items := Search("mysql", "基础服务"); len(items) != 0 {
+		t.Fatalf("category filter=%#v", items)
+	}
+}

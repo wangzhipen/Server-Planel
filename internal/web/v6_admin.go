@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -11,7 +12,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
 )
 
-const productionPluginsContent = `<main data-v6-plugins><section class="card"><div class="panel-heading"><div><h2>插件管理</h2><p class="panel-subtitle">插件只声明扩展能力，不获得核心 Shell、凭据或数据库执行权限。</p></div><span class="ui-status-badge" data-v6-plugin-status>加载中</span></div><div class="table-wrap"><table class="table"><thead><tr><th>插件</th><th>版本</th><th>类型</th><th>状态</th><th>操作</th></tr></thead><tbody data-v6-plugin-list><tr><td colspan="5" class="empty-hint">正在加载</td></tr></tbody></table></div></section></main><script src="/static/js/v6-api.js"></script><script src="/static/js/v6-plugins-runtime.js"></script>`
+const productionPluginsContent = `<main data-v6-plugins><section class="card"><div class="panel-heading"><div><h2>插件中心</h2><p class="panel-subtitle">插件只声明扩展能力，不获得核心 Shell、凭据或数据库执行权限。</p></div><span class="ui-status-badge" data-v6-plugin-status>加载中</span></div><div class="form-grid"><div class="form-field"><label for="v7PluginID">插件 ID</label><input id="v7PluginID" data-v7-plugin-id placeholder="metrics"></div><div class="form-field"><label for="v7PluginName">名称</label><input id="v7PluginName" data-v7-plugin-name placeholder="Metrics"></div><div class="form-field"><label for="v7PluginVersion">版本</label><input id="v7PluginVersion" data-v7-plugin-version placeholder="1.0.0"></div><div class="form-field"><label for="v7PluginAuthor">作者</label><input id="v7PluginAuthor" data-v7-plugin-author placeholder="Community"></div></div><div class="inline-actions"><button class="btn btn-primary btn-sm" type="button" data-v7-plugin-install>安装插件</button><button class="btn btn-secondary btn-sm" type="button" data-v7-plugin-refresh>刷新</button></div><div class="table-wrap"><table class="table"><thead><tr><th>插件</th><th>版本</th><th>类型</th><th>状态</th><th>操作</th></tr></thead><tbody data-v6-plugin-list><tr><td colspan="5" class="empty-hint">正在加载</td></tr></tbody></table></div></section></main><script src="/static/js/v6-api.js"></script><script src="/static/js/v6-plugins-runtime.js"></script>`
 
 const productionHostGroupsContent = `<main data-v6-host-groups><section class="card"><div class="panel-heading"><div><h2>服务器分组与标签</h2><p class="panel-subtitle">用于多服务器总览筛选；成员只能查看已授权主机。</p></div><span class="ui-status-badge" data-v6-hostmeta-status>加载中</span></div><div class="form-grid"><div class="form-field"><label for="v6GroupName">分组名称</label><input id="v6GroupName" data-v6-group-name placeholder="生产"></div><div class="form-field"><label for="v6GroupDescription">说明</label><input id="v6GroupDescription" data-v6-group-description placeholder="生产环境主机"></div><div class="form-field"><label for="v6TagName">标签</label><input id="v6TagName" data-v6-tag-name placeholder="web"></div><div class="form-field"><label for="v6TagColor">颜色</label><input id="v6TagColor" data-v6-tag-color placeholder="#2563eb"></div></div><div class="inline-actions"><button class="btn btn-primary btn-sm" type="button" data-v6-create-group>创建分组</button><button class="btn btn-secondary btn-sm" type="button" data-v6-create-tag>创建标签</button><button class="btn btn-secondary btn-sm" type="button" data-v6-hostmeta-refresh>刷新</button></div><div class="table-wrap"><table class="table"><thead><tr><th>分组</th><th>说明</th><th>ID</th></tr></thead><tbody data-v6-group-list><tr><td colspan="3" class="empty-hint">正在加载</td></tr></tbody></table></div><div class="table-wrap"><table class="table"><thead><tr><th>标签</th><th>颜色</th><th>ID</th></tr></thead><tbody data-v6-tag-list><tr><td colspan="3" class="empty-hint">正在加载</td></tr></tbody></table></div></section></main><script src="/static/js/v6-api.js"></script><script src="/static/js/v6-hostmeta-runtime.js"></script>`
 
@@ -24,7 +25,14 @@ func (s *Server) pluginsAPI(writer http.ResponseWriter, request *http.Request) {
 	if !ok {
 		return
 	}
-	path := strings.Trim(strings.TrimPrefix(request.URL.Path, "/api/v6/plugins"), "/")
+	if request.Method != http.MethodGet && !s.featureEnabled(request.Context(), "plugin_marketplace") {
+		writeAPIError(writer, http.StatusForbidden, "plugin marketplace is not enabled by license")
+		return
+	}
+	path := strings.Trim(request.URL.Path, "/")
+	path = strings.TrimPrefix(path, "api/v6/plugins")
+	path = strings.TrimPrefix(path, "api/v7/plugins")
+	path = strings.Trim(path, "/")
 	if request.Method == http.MethodGet {
 		items, err := s.services.Plugins.List(request.Context())
 		if err != nil {
@@ -46,7 +54,8 @@ func (s *Server) pluginsAPI(writer http.ResponseWriter, request *http.Request) {
 		// Built-in status is owned by the server registry; API callers may
 		// register an extension, but cannot forge a protected core plugin.
 		item.BuiltIn = false
-		if err := s.services.Plugins.Register(request.Context(), item); err != nil {
+		item, err := s.services.Plugins.Install(request.Context(), item)
+		if err != nil {
 			writeAPIError(writer, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -55,15 +64,42 @@ func (s *Server) pluginsAPI(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	id := strings.Trim(path, "/")
-	if id == "" || request.Method != http.MethodPatch {
+	if id == "" || request.Method != http.MethodPatch && request.Method != http.MethodDelete {
 		writeAPIError(writer, http.StatusMethodNotAllowed, "plugin method not allowed")
 		return
 	}
-	var input struct {
-		Enabled *bool `json:"enabled"`
+	if request.Method == http.MethodDelete {
+		if err := s.services.Plugins.Uninstall(request.Context(), id); err != nil {
+			status := http.StatusBadRequest
+			if errors.Is(err, plugin.ErrMissing) {
+				status = http.StatusNotFound
+			}
+			writeAPIError(writer, status, err.Error())
+			return
+		}
+		s.recordAudit(request.Context(), user, "plugin.uninstall", "", id, "success", "plugin uninstalled")
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true})
+		return
 	}
-	if !decodeAgentRequest(writer, request, &input) || input.Enabled == nil {
-		writeAPIError(writer, http.StatusBadRequest, "enabled is required")
+	var input struct {
+		Enabled *bool  `json:"enabled"`
+		Version string `json:"version"`
+	}
+	if !decodeAgentRequest(writer, request, &input) {
+		return
+	}
+	if input.Version != "" {
+		item, err := s.services.Plugins.Upgrade(request.Context(), id, input.Version)
+		if err != nil {
+			writeAPIError(writer, http.StatusBadRequest, err.Error())
+			return
+		}
+		s.recordAudit(request.Context(), user, "plugin.upgrade", "", item.ID, "success", "plugin upgraded")
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "plugin": item})
+		return
+	}
+	if input.Enabled == nil {
+		writeAPIError(writer, http.StatusBadRequest, "enabled or version is required")
 		return
 	}
 	item, err := s.services.Plugins.SetEnabled(request.Context(), id, *input.Enabled)
@@ -255,4 +291,11 @@ func (s *Server) currentAuthUser(writer http.ResponseWriter, request *http.Reque
 		return auth.User{}, false
 	}
 	return user, true
+}
+
+func (s *Server) featureEnabled(ctx context.Context, feature string) bool {
+	if s.services.License == nil {
+		return true
+	}
+	return s.services.License.Require(ctx, feature) == nil
 }

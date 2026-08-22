@@ -21,7 +21,7 @@ func productionNavigation() []productionNavItem {
 }
 
 func productionRoute(page string) string {
-	routes := map[string]string{"/servers": "connect", "/terminal": "terminal", "/monitor": "monitor", "/files": "files", "/transfers": "upload", "/software": "software", "/docker": "docker", "/host-operations": "operations", "/services": "operations", "/processes": "operations", "/ports": "operations", "/cron": "cron", "/network": "network", "/security": "security", "/database": "database", "/apps": "apps", "/websites": "websites", "/plugins": "settings", "/host-groups": "settings", "/tasks": "logs", "/audit": "logs", "/system-logs": "logs", "/health-checks": "monitor", "/settings": "settings", "/backups": "settings", "/license": "settings", "/remote-desktop": "operations", "/alerts": "monitor", "/agents": "connect"}
+	routes := map[string]string{"/servers": "connect", "/terminal": "terminal", "/monitor": "monitor", "/files": "files", "/transfers": "upload", "/software": "software", "/docker": "docker", "/host-operations": "operations", "/services": "operations", "/processes": "operations", "/ports": "operations", "/cron": "cron", "/network": "network", "/security": "security", "/database": "database", "/apps": "apps", "/websites": "websites", "/plugins": "settings", "/host-groups": "settings", "/automation": "settings", "/tasks": "logs", "/audit": "logs", "/system-logs": "logs", "/health-checks": "monitor", "/settings": "settings", "/backups": "settings", "/license": "settings", "/remote-desktop": "operations", "/alerts": "monitor", "/agents": "connect"}
 	if route, ok := routes[page]; ok {
 		return route
 	}

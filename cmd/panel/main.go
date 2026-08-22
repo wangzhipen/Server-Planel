@@ -181,6 +181,11 @@ func main() {
 			// Docker tasks execute as one bounded Agent request; once a task is
 			// running there is no safe cancellation boundary for the Docker API.
 			return taskcenter.Task{}, taskcenter.ErrNotCancellable
+		case taskcenter.SourceAutomation:
+			// Automation actions are executed synchronously as a bounded workflow;
+			// do not let the generic Task Center transition metadata to cancelled
+			// while the source action may still be running.
+			return taskcenter.Task{}, taskcenter.ErrNotCancellable
 		default:
 			return taskcenter.Task{}, nil
 		}
@@ -282,6 +287,11 @@ func main() {
 				return taskcenter.Task{}, transitionErr
 			}
 			return success, nil
+		case taskcenter.SourceAutomation:
+			// A retry must go through the workflow API so authorization and the
+			// fixed action allowlist are applied again; there is no source callback
+			// here that can safely reconstruct that request.
+			return taskcenter.Task{}, taskcenter.ErrNotCancellable
 		default:
 			return taskcenter.Task{}, nil
 		}

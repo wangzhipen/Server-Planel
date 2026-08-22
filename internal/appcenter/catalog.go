@@ -16,6 +16,10 @@ type Template struct {
 	ID           string   `json:"id"`
 	Name         string   `json:"name"`
 	Version      string   `json:"version"`
+	Author       string   `json:"author,omitempty"`
+	Category     string   `json:"category,omitempty"`
+	Rating       float64  `json:"rating,omitempty"`
+	Repository   string   `json:"repository,omitempty"`
 	Description  string   `json:"description"`
 	ComposePath  string   `json:"composePath"`
 	Images       []string `json:"images,omitempty"`
@@ -51,6 +55,26 @@ func Catalog() []Template {
 		result[i].Dependencies = append([]string(nil), result[i].Dependencies...)
 		result[i].Services = append([]string(nil), result[i].Services...)
 		result[i].Requires = append([]string(nil), result[i].Requires...)
+	}
+	return result
+}
+
+func Search(query, category string) []Template {
+	query, category = strings.ToLower(strings.TrimSpace(query)), strings.ToLower(strings.TrimSpace(category))
+	items := Catalog()
+	if query == "" && category == "" {
+		return items
+	}
+	result := make([]Template, 0, len(items))
+	for _, item := range items {
+		text := strings.ToLower(strings.Join([]string{item.ID, item.Name, item.Description, item.Author}, " "))
+		if query != "" && !strings.Contains(text, query) {
+			continue
+		}
+		if category != "" && strings.ToLower(item.Category) != category {
+			continue
+		}
+		result = append(result, item)
 	}
 	return result
 }

@@ -17,16 +17,21 @@ var (
 	ErrExists    = errors.New("plugin already registered")
 	ErrMissing   = errors.New("plugin not found")
 	ErrProtected = errors.New("built-in plugin cannot be disabled")
+	ErrRequired  = errors.New("plugin has dependents")
 )
 
 type Plugin struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Version     string    `json:"version"`
-	Description string    `json:"description,omitempty"`
-	Enabled     bool      `json:"enabled"`
-	BuiltIn     bool      `json:"builtIn"`
-	UpdatedAt   time.Time `json:"updatedAt"`
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Version      string    `json:"version"`
+	Author       string    `json:"author,omitempty"`
+	Description  string    `json:"description,omitempty"`
+	Dependencies []string  `json:"dependencies,omitempty"`
+	Source       string    `json:"source,omitempty"`
+	Enabled      bool      `json:"enabled"`
+	BuiltIn      bool      `json:"builtIn"`
+	Installed    bool      `json:"installed"`
+	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
 type Service struct {
@@ -51,9 +56,9 @@ func NewService(db *sql.DB) *Service {
 
 func builtIns() []Plugin {
 	return []Plugin{
-		{ID: "docker", Name: "Docker", Version: "v6", Description: "Docker 容器与 Compose 管理", Enabled: true, BuiltIn: true},
-		{ID: "website", Name: "Website", Version: "v6", Description: "受控 Nginx 网站管理", Enabled: true, BuiltIn: true},
-		{ID: "database", Name: "Database", Version: "v6", Description: "数据库状态与备份入口", Enabled: true, BuiltIn: true},
+		{ID: "docker", Name: "Docker", Version: "v6", Author: "Server Panel", Description: "Docker 容器与 Compose 管理", Source: "builtin", Enabled: true, BuiltIn: true, Installed: true},
+		{ID: "website", Name: "Website", Version: "v6", Author: "Server Panel", Description: "受控 Nginx 网站管理", Source: "builtin", Enabled: true, BuiltIn: true, Installed: true},
+		{ID: "database", Name: "Database", Version: "v6", Author: "Server Panel", Description: "数据库状态与备份入口", Source: "builtin", Enabled: true, BuiltIn: true, Installed: true},
 	}
 }
 
@@ -94,12 +99,16 @@ func (s *Service) Register(ctx context.Context, item Plugin) error {
 		return ErrInvalid
 	}
 	item.ID = strings.ToLower(strings.TrimSpace(item.ID))
-	item.Name, item.Version, item.Description = strings.TrimSpace(item.Name), strings.TrimSpace(item.Version), strings.TrimSpace(item.Description)
+	item.Name, item.Version, item.Author, item.Description, item.Source = strings.TrimSpace(item.Name), strings.TrimSpace(item.Version), strings.TrimSpace(item.Author), strings.TrimSpace(item.Description), strings.TrimSpace(item.Source)
+	item.Dependencies = normalizeDependencies(item.Dependencies)
+	if !item.Installed {
+		item.Installed = true
+	}
 	if item.UpdatedAt.IsZero() {
 		item.UpdatedAt = s.now().UTC()
 	}
 	if s.db != nil {
-		_, err := s.db.ExecContext(ctx, `INSERT INTO plugins (id,name,version,description,enabled,built_in,updated_at) VALUES (?,?,?,?,?,?,?)`, item.ID, item.Name, item.Version, item.Description, boolValue(item.Enabled), boolValue(item.BuiltIn), item.UpdatedAt.Format(time.RFC3339Nano))
+		_, err := s.db.ExecContext(ctx, `INSERT INTO plugins (id,name,version,author,description,dependencies,source,enabled,built_in,installed,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`, item.ID, item.Name, item.Version, item.Author, item.Description, strings.Join(item.Dependencies, ","), item.Source, boolValue(item.Enabled), boolValue(item.BuiltIn), boolValue(item.Installed), item.UpdatedAt.Format(time.RFC3339Nano))
 		if err != nil {
 			if strings.Contains(strings.ToLower(err.Error()), "unique") {
 				return ErrExists
@@ -115,6 +124,89 @@ func (s *Service) Register(ctx context.Context, item Plugin) error {
 	}
 	s.items[item.ID] = item
 	return nil
+}
+
+// Install registers a marketplace manifest. It does not execute plugin code;
+// any runtime integration remains owned by the core's typed service seams.
+func (s *Service) Install(ctx context.Context, item Plugin) (Plugin, error) {
+	item.BuiltIn = false
+	item.Installed = true
+	item.Dependencies = normalizeDependencies(item.Dependencies)
+	for _, dependency := range item.Dependencies {
+		if dependency == strings.ToLower(strings.TrimSpace(item.ID)) {
+			return Plugin{}, ErrInvalid
+		}
+		if _, err := s.Get(ctx, dependency); err != nil {
+			return Plugin{}, ErrInvalid
+		}
+	}
+	if err := s.Register(ctx, item); err != nil {
+		return Plugin{}, err
+	}
+	return s.Get(ctx, item.ID)
+}
+
+func (s *Service) Uninstall(ctx context.Context, id string) error {
+	id = strings.ToLower(strings.TrimSpace(id))
+	if id == "" {
+		return ErrInvalid
+	}
+	item, err := s.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if item.BuiltIn {
+		return ErrProtected
+	}
+	if s.db != nil {
+		var dependent string
+		err = s.db.QueryRowContext(ctx, `SELECT id FROM plugins WHERE (',' || dependencies || ',') LIKE ? LIMIT 1`, "%,"+id+",%").Scan(&dependent)
+		if err == nil {
+			return ErrRequired
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		_, err = s.db.ExecContext(ctx, `DELETE FROM plugins WHERE id=?`, id)
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, other := range s.items {
+		for _, dependency := range other.Dependencies {
+			if dependency == id {
+				return ErrRequired
+			}
+		}
+	}
+	delete(s.items, id)
+	return nil
+}
+
+func (s *Service) Upgrade(ctx context.Context, id, version string) (Plugin, error) {
+	id, version = strings.ToLower(strings.TrimSpace(id)), strings.TrimSpace(version)
+	if id == "" || version == "" || len(version) > 64 {
+		return Plugin{}, ErrInvalid
+	}
+	item, err := s.Get(ctx, id)
+	if err != nil {
+		return Plugin{}, err
+	}
+	if item.Version == version {
+		return item, nil
+	}
+	stamp := s.now().UTC()
+	if s.db != nil {
+		if _, err = s.db.ExecContext(ctx, `UPDATE plugins SET version=?,updated_at=? WHERE id=?`, version, stamp.Format(time.RFC3339Nano), id); err != nil {
+			return Plugin{}, err
+		}
+		return s.Get(ctx, id)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item.Version, item.UpdatedAt = version, stamp
+	s.items[id] = item
+	return item, nil
 }
 
 func (s *Service) SetEnabled(ctx context.Context, id string, enabled bool) (Plugin, error) {
@@ -162,16 +254,38 @@ func valid(item Plugin) bool {
 			return false
 		}
 	}
-	return len(item.Description) <= 512
+	if len(item.Author) > 128 || len(item.Description) > 512 || len(item.Source) > 256 {
+		return false
+	}
+	for _, dependency := range item.Dependencies {
+		if !validID(strings.TrimSpace(dependency)) {
+			return false
+		}
+	}
+	return true
 }
 
 func ensureSchema(ctx context.Context, db *sql.DB) error {
-	_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS plugins (id TEXT PRIMARY KEY,name TEXT NOT NULL,version TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',enabled INTEGER NOT NULL,built_in INTEGER NOT NULL,updated_at TEXT NOT NULL);`)
-	return err
+	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS plugins (id TEXT PRIMARY KEY,name TEXT NOT NULL,version TEXT NOT NULL,author TEXT NOT NULL DEFAULT '',description TEXT NOT NULL DEFAULT '',dependencies TEXT NOT NULL DEFAULT '',source TEXT NOT NULL DEFAULT '',enabled INTEGER NOT NULL, built_in INTEGER NOT NULL,installed INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL);`); err != nil {
+		return err
+	}
+	for _, column := range []string{"author TEXT NOT NULL DEFAULT ''", "dependencies TEXT NOT NULL DEFAULT ''", "source TEXT NOT NULL DEFAULT ''", "installed INTEGER NOT NULL DEFAULT 1"} {
+		name := strings.Fields(column)[0]
+		var present string
+		err := db.QueryRowContext(ctx, `SELECT name FROM pragma_table_info('plugins') WHERE name=?`, name).Scan(&present)
+		if errors.Is(err, sql.ErrNoRows) {
+			if _, err = db.ExecContext(ctx, `ALTER TABLE plugins ADD COLUMN `+column); err != nil {
+				return err
+			}
+		} else if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func listSQLite(ctx context.Context, db *sql.DB) ([]Plugin, error) {
-	rows, err := db.QueryContext(ctx, `SELECT id,name,version,description,enabled,built_in,updated_at FROM plugins ORDER BY name COLLATE NOCASE,id`)
+	rows, err := db.QueryContext(ctx, `SELECT id,name,version,author,description,dependencies,source,enabled,built_in,installed,updated_at FROM plugins ORDER BY name COLLATE NOCASE,id`)
 	if err != nil {
 		return nil, err
 	}
@@ -179,16 +293,47 @@ func listSQLite(ctx context.Context, db *sql.DB) ([]Plugin, error) {
 	items := []Plugin{}
 	for rows.Next() {
 		var item Plugin
-		var enabled, builtIn int
+		var enabled, builtIn, installed int
+		var dependencies string
 		var stamp string
-		if err := rows.Scan(&item.ID, &item.Name, &item.Version, &item.Description, &enabled, &builtIn, &stamp); err != nil {
+		if err := rows.Scan(&item.ID, &item.Name, &item.Version, &item.Author, &item.Description, &dependencies, &item.Source, &enabled, &builtIn, &installed, &stamp); err != nil {
 			return nil, err
 		}
-		item.Enabled, item.BuiltIn = enabled != 0, builtIn != 0
+		item.Enabled, item.BuiltIn, item.Installed = enabled != 0, builtIn != 0, installed != 0
+		item.Dependencies = normalizeDependencies(strings.Split(dependencies, ","))
 		item.UpdatedAt, _ = time.Parse(time.RFC3339Nano, stamp)
 		items = append(items, item)
 	}
 	return items, rows.Err()
+}
+
+func normalizeDependencies(items []string) []string {
+	seen := make(map[string]struct{}, len(items))
+	result := make([]string, 0, len(items))
+	for _, item := range items {
+		item = strings.ToLower(strings.TrimSpace(item))
+		if item == "" {
+			continue
+		}
+		if _, ok := seen[item]; ok {
+			continue
+		}
+		seen[item] = struct{}{}
+		result = append(result, item)
+	}
+	return result
+}
+
+func validID(value string) bool {
+	if value == "" || len(value) > 64 {
+		return false
+	}
+	for _, r := range value {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.') {
+			return false
+		}
+	}
+	return true
 }
 
 func boolValue(value bool) int {
