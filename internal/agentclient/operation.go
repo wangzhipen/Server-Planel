@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
-	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 )
 
@@ -37,7 +36,7 @@ func (o *Operations) inventory(frame protocol.TunnelFrame, send func(protocol.Tu
 
 func (o *Operations) docker(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
 	var request protocol.DockerRequest
-	if err := json.Unmarshal(frame.Payload, &request); err != nil || dockerservice.ValidateRequest(request) != nil {
+	if err := json.Unmarshal(frame.Payload, &request); err != nil || validateAgentDockerRequest(request) != nil {
 		_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(protocol.DockerResponse{Error: "docker request is invalid"})})
 		return
 	}

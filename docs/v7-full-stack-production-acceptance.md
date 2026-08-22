@@ -3,12 +3,12 @@
 验收时间：2026-08-22（Asia/Shanghai）
 环境：腾讯云 Linux，`http://111.230.247.203:8080`（HTTP/WS，无 TLS）
 源码分支：`feature/v7-ecosystem`
-生产发布：`/opt/server-panel/releases/v7.0.0-v7fix9`
+生产发布：`/opt/server-panel/releases/v7.0.0-v7fix11`
 版本：`v7.0.0`
 
 ## 部署与恢复证据
 
-部署使用 `deploy/upgrade.sh`。旧 release 指针、SQLite、环境文件和 Agent 配置均在切换前留有备份；健康检查失败时脚本自动恢复旧指针。本轮曾捕获一次错误的 Windows PE 二进制上传，健康检查未通过并自动回滚到 `v7.0.0-v7fix6`，随后上传正确的 Linux ELF 构建并成功切换到 `v7.0.0-v7fix9`。
+部署使用 `deploy/upgrade.sh`。旧 release 指针、SQLite、环境文件和 Agent 配置均在切换前留有备份；健康检查失败时脚本自动恢复旧指针。本轮曾捕获一次错误的 Windows PE 二进制上传，健康检查未通过并自动回滚到 `v7.0.0-v7fix6`，随后上传正确的 Linux ELF 构建并成功切换到 `v7.0.0-v7fix11`。
 
 最终检查：
 
@@ -39,9 +39,9 @@ Monitoring DOM 有 6 张指标卡并显示历史区域；Direct SSH Terminal 实
 | Software | PASS | PASS | `nginx` preflight/install；Direct 另完成 uninstall/reinstall；任务日志可查 |
 | Services/Processes/Ports | PASS | PASS | `sshd` status、服务列表、进程列表、监听端口均真实返回 |
 | Docker 基础操作 | PASS | PASS | status、containers、images、inspect、start/stop/restart/logs |
-| Docker Compose | FAIL | PASS | Direct `compose_up/ps/down` 均 200；Agent 侧当前 compose 请求仍返回 502，未伪造成功 |
+| Docker Compose | PASS | PASS | Agent/Direct `compose_up/ps` 均 200；Direct `compose_down` 已 PASS；Agent 隧道入口现按配置根校验 |
 
-Agent 软件失败的根因是生产 Agent 服务运行在 release 路径，而受限 sudo helper 固定引用 `/usr/local/bin/server-panel-v4-agent`。本轮修复了 `install.sh/upgrade.sh`：每次发布同步安装 root-owned helper，并在生产重新生成 sudoers；随后 Agent `nginx` 安装任务真实返回 success。
+Agent 软件失败的根因是生产 Agent 服务运行在 release 路径，而受限 sudo helper 固定引用 `/usr/local/bin/server-panel-v4-agent`。本轮修复了 `install.sh/upgrade.sh`：每次发布同步安装 root-owned helper，并在生产重新生成 sudoers；随后 Agent `nginx` 安装任务真实返回 success。Agent Compose 的 502 根因是隧道入口仍使用默认 Compose 根目录校验，未使用配置根；修复后 `compose_up/ps` 在生产真实返回 200，并补充了配置根回归测试。
 
 ## Docker、Website、Backup
 
@@ -63,11 +63,10 @@ directDocker=403, fakeTask=404, fakePlugin=404, fakeBackup=403
 
 ## 未闭环项（真实 FAIL，不是环境跳过）
 
-1. **Agent Docker Compose**：Agent 侧对受控 compose 文件请求仍返回 502；Direct SSH 已 PASS。需继续定位 Agent tunnel/compose 执行边界后才能称双模式完整闭环。
-2. **Database Center 生命周期**：当前生产页面/API只有主机服务状态探测；MySQL/Redis 创建、用户/权限、备份恢复接口并不存在，不能用“安装依赖”伪造为 PASS。
-3. **Application Center / Plugin Marketplace**：模板和插件列表可加载，但生产 license 未配置，服务端正确拒绝 marketplace 写入；未绕过 license，也未用外部镜像拉取失败伪造部署成功。
-4. **AI Provider/Host Context**：`/api/v4/ai/providers` 返回空列表；无 Provider 时 chat/ops-analysis 正确返回 provider unavailable。当前上下文没有可安全使用的 Provider key，因此未写入或猜测密钥，也未虚报流式 Host Context PASS。
-5. **清理确认**：临时 Host、member、SSH user/key、Docker/image/compose、Nginx site、acceptance 目录仍需在用户确认后删除。根据工作区安全规则，本报告生成前未执行不可逆删除。
+1. **Database Center 生命周期**：当前生产页面/API只有主机服务状态探测；MySQL/Redis 创建、用户/权限、备份恢复接口并不存在，不能用“安装依赖”伪造为 PASS。
+2. **Application Center / Plugin Marketplace**：模板和插件列表可加载，但生产 license 未配置，服务端正确拒绝 marketplace 写入；未绕过 license，也未用外部镜像拉取失败伪造部署成功。
+3. **AI Provider/Host Context**：`/api/v4/ai/providers` 返回空列表；无 Provider 时 chat/ops-analysis 正确返回 provider unavailable。当前上下文没有可安全使用的 Provider key，因此未写入或猜测密钥，也未虚报流式 Host Context PASS。
+4. **清理确认**：临时 Host、member、SSH user/key、Docker/image/compose、Nginx site、acceptance 目录仍需在用户确认后删除。根据工作区安全规则，本报告生成前未执行不可逆删除。
 
 Windows Agent、Windows RDP/VNC/GUI 按本阶段明确暂停，记为 N/A；以上 Linux 项均以 FAIL 或 PASS 记录，未使用环境跳过掩盖产品缺口。
 

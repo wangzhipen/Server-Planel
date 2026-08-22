@@ -45,6 +45,18 @@ func TestDockerRequestUsesClosedArgumentVocabulary(t *testing.T) {
 	}
 }
 
+func TestAgentDockerRequestUsesConfiguredComposeRoots(t *testing.T) {
+	root := t.TempDir()
+	compose := filepath.Join(root, "compose.yml")
+	if err := os.WriteFile(compose, []byte("services: {}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PANEL_AGENT_DOCKER_COMPOSE_ROOTS", root)
+	if err := validateAgentDockerRequest(protocol.DockerRequest{Action: "compose_ps", ComposeFile: compose}); err != nil {
+		t.Fatalf("configured compose root rejected at tunnel boundary: %v", err)
+	}
+}
+
 func TestDockerOutputParsersBoundLogsAndRows(t *testing.T) {
 	containers := parseContainers(`{"ID":"abc","Names":"web","Image":"nginx:latest","Status":"Up","Ports":"80/tcp","CreatedAt":"2026-08-22T00:00:00Z"}`)
 	if len(containers) != 1 || containers[0].ContainerID != "abc" {

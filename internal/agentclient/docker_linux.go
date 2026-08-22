@@ -18,6 +18,10 @@ import (
 
 const maxDockerOutput = 512 << 10
 
+func validateAgentDockerRequest(request protocol.DockerRequest) error {
+	return dockerservice.ValidateRequestWithRoots(request, agentComposeRoots())
+}
+
 func runDockerRequest(request protocol.DockerRequest) protocol.DockerResponse {
 	if dockerservice.ValidateRequestWithRoots(request, agentComposeRoots()) != nil || !agentComposePathValid(request) {
 		return protocol.DockerResponse{Error: "docker request is invalid"}
