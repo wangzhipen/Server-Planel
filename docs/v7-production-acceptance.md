@@ -5,9 +5,11 @@
 生产 HTTP 实例已部署当前 `feature/v7-ecosystem` 构建，最终发布目录为
 `/opt/server-panel/releases/v7.0.0-667a86a2`。服务、健康检查、静态资源和 Agent 心跳通过；完整浏览器 Smoke、Direct SSH、Docker、AI Provider 和 member 越权闭环受环境条件限制，未虚报为 PASS。
 
-访问地址：`http://111.230.247.203:8080`  
-部署时间：2026-08-22 17:37:27 至 17:41:12（Asia/Shanghai）  
-代码提交：`55e7bb3 fix(v7): production acceptance fixes`  
+访问地址：`http://111.230.247.203:8080`
+
+部署时间：2026-08-22 17:37:27 至 17:41:12（Asia/Shanghai）
+
+代码提交：`55e7bb3 fix(v7): production acceptance fixes`
 前序生态切片：`667a86a feat(v7): add ecosystem foundation`
 
 ## 发布修复
@@ -21,7 +23,7 @@
 
 ## 备份证据
 
-备份目录：`/opt/server-panel/backup/pre-v7.0.0-20260822T093610Z`  
+备份目录：`/opt/server-panel/backup/pre-v7.0.0-20260822T093610Z`
 SHA256 清单校验：PASS（`sha256sum -c` 全部通过）
 
 已备份：
