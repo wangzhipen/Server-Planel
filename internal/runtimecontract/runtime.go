@@ -71,6 +71,14 @@ func NewMetadata(frontendHash, featureHash string, schemaVersion int) Metadata {
 }
 
 func HashFS(root fs.FS) (string, error) {
+	return HashFSExcluding(root)
+}
+
+func HashFSExcluding(root fs.FS, excluded ...string) (string, error) {
+	excludedSet := map[string]struct{}{}
+	for _, name := range excluded {
+		excludedSet[filepath.ToSlash(strings.TrimPrefix(name, "./"))] = struct{}{}
+	}
 	type entry struct {
 		name string
 		data []byte
@@ -81,6 +89,9 @@ func HashFS(root fs.FS) (string, error) {
 			return walkErr
 		}
 		if d.IsDir() {
+			return nil
+		}
+		if _, skip := excludedSet[filepath.ToSlash(path)]; skip {
 			return nil
 		}
 		data, err := fs.ReadFile(root, path)
@@ -105,11 +116,15 @@ func HashFS(root fs.FS) (string, error) {
 }
 
 func HashDirectory(path string) string {
+	return HashDirectoryExcluding(path)
+}
+
+func HashDirectoryExcluding(path string, excluded ...string) string {
 	if strings.TrimSpace(path) == "" {
 		return ""
 	}
 	fsys := osDirFS(path)
-	hash, err := HashFS(fsys)
+	hash, err := HashFSExcluding(fsys, excluded...)
 	if err != nil {
 		return ""
 	}

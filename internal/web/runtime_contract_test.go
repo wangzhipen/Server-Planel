@@ -94,6 +94,9 @@ func TestEmbeddedStaticAssetsAreServedByPanel(t *testing.T) {
 	services := NewTestServices()
 	services.StaticFS = webassets.StaticFS
 	server := NewServer(services)
+	if !server.frontendManifestOK {
+		t.Fatalf("embedded frontend manifest does not match runtime asset hash %s", server.runtimeMeta.FrontendHash)
+	}
 	for _, path := range []string{"/static/js/api-client.js", "/static/generated/api-contract.js", "/static/css/styles.css"} {
 		record := httptest.NewRecorder()
 		server.ServeHTTP(record, httptest.NewRequest(http.MethodGet, path, nil))

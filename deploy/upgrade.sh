@@ -19,6 +19,7 @@ LEGACY_CSS_DIR=${LEGACY_CSS_DIR:-./css}
 HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:8080/health}
 READY_URL=${READY_URL:-http://127.0.0.1:8080/ready}
 AGENT_SERVICE=${AGENT_SERVICE:-server-panel-v4-agent.service}
+AGENT_HELPER=${AGENT_HELPER:-/usr/local/bin/server-panel-v4-agent}
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
 case "$RELEASE" in (*[!A-Za-z0-9._-]*|'') echo "invalid release name" >&2; exit 1;; esac
@@ -48,16 +49,18 @@ install -d -m 750 "$BACKUP_DIR"
 if [ -f "$DATA/data/v4-panel.db" ]; then
   cp -p "$DATA/data/v4-panel.db" "$BACKUP_DIR/v4-panel.db"
 fi
+if [ -f "$AGENT_HELPER" ]; then
+  cp -p "$AGENT_HELPER" "$BACKUP_DIR/server-panel-v4-agent"
+fi
 echo "backup written to $BACKUP_DIR"
 
 # --- 2. stage and verify a complete release before switching ---------------
 install -d -m 755 "$STAGE_DIR"
 install -m 755 "$PANEL_BIN" "$STAGE_DIR/server-panel-v4"
 install -m 755 "$AGENT_BIN" "$STAGE_DIR/server-panel-v4-agent"
-# Keep the root-owned helper target stable across atomic release switches. The
-# Agent service itself runs from current/, while sudoers intentionally points
-# only at this fixed, root-owned copy for software/operation helpers.
-install -o root -g root -m 755 "$AGENT_BIN" /usr/local/bin/server-panel-v4-agent
+# Keep the root-owned helper target stable across atomic release switches. Do
+# not overwrite it until the new Panel has passed health/ready; otherwise a
+# failed release could leave the old Panel pointing at a new helper.
 install -d -m 755 "$STAGE_DIR/web" "$STAGE_DIR/css"
 cp -r "$WEB_DIR/." "$STAGE_DIR/web/"
 cp -r "$LEGACY_CSS_DIR/." "$STAGE_DIR/css/"
@@ -75,9 +78,6 @@ mv "$STAGE_DIR" "$REL_DIR"
 systemctl stop server-panel.service || true
 ln -sfn "$REL_DIR" "$BASE/current"
 systemctl start server-panel.service
-if [ "$AGENT_WAS_ACTIVE" = 1 ]; then
-  systemctl restart "$AGENT_SERVICE"
-fi
 
 # --- 4. health check --------------------------------------------------------
 ok=""
@@ -88,17 +88,46 @@ done
 
 if [ -z "$ok" ]; then
   echo "health check failed - rolling back" >&2
+  systemctl stop server-panel.service || true
   if [ -n "$PREV_LINK" ]; then
     ln -sfn "$PREV_LINK" "$BASE/current"
   fi
   if [ -f "$BACKUP_DIR/v4-panel.db" ]; then
     cp -p "$BACKUP_DIR/v4-panel.db" "$DATA/data/v4-panel.db"
   fi
+  if [ -f "$BACKUP_DIR/server-panel-v4-agent" ]; then
+    install -o root -g root -m 755 "$BACKUP_DIR/server-panel-v4-agent" "$AGENT_HELPER"
+  fi
   systemctl start server-panel.service || true
   if [ "$AGENT_WAS_ACTIVE" = 1 ]; then
     systemctl restart "$AGENT_SERVICE" || true
   fi
   echo "rolled back to ${PREV_LINK:-previous release}" >&2
+  exit 1
+fi
+
+# Publish the fixed sudo helper only after Panel health is good. Restarting the
+# Agent is part of the commit point; a failed restart restores both pointer and
+# helper so the previous release remains executable.
+if ! install -o root -g root -m 755 "$REL_DIR/server-panel-v4-agent" "$AGENT_HELPER"; then
+  echo "failed to publish Agent helper - rolling back" >&2
+  systemctl stop server-panel.service || true
+  if [ -n "$PREV_LINK" ]; then ln -sfn "$PREV_LINK" "$BASE/current"; fi
+  if [ -f "$BACKUP_DIR/server-panel-v4-agent" ]; then
+    install -o root -g root -m 755 "$BACKUP_DIR/server-panel-v4-agent" "$AGENT_HELPER"
+  fi
+  systemctl restart server-panel.service || true
+  exit 1
+fi
+if [ "$AGENT_WAS_ACTIVE" = 1 ] && ! systemctl restart "$AGENT_SERVICE"; then
+  echo "Agent restart failed - rolling back" >&2
+  systemctl stop server-panel.service || true
+  if [ -n "$PREV_LINK" ]; then ln -sfn "$PREV_LINK" "$BASE/current"; fi
+  if [ -f "$BACKUP_DIR/server-panel-v4-agent" ]; then
+    install -o root -g root -m 755 "$BACKUP_DIR/server-panel-v4-agent" "$AGENT_HELPER"
+  fi
+  systemctl restart server-panel.service || true
+  systemctl restart "$AGENT_SERVICE" || true
   exit 1
 fi
 

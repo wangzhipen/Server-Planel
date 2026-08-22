@@ -84,11 +84,12 @@ CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT N
 	if err != nil {
 		return err
 	}
-	if _, err = s.database.ExecContext(ctx, `INSERT INTO schema_version(version, applied_at) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM schema_version)`, CurrentSchemaVersion, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
-		return err
+	var existingVersion sql.NullInt64
+	if queryErr := s.database.QueryRowContext(ctx, `SELECT version FROM schema_version ORDER BY applied_at DESC LIMIT 1`).Scan(&existingVersion); queryErr != nil && !errors.Is(queryErr, sql.ErrNoRows) {
+		return queryErr
 	}
-	if _, err = s.database.ExecContext(ctx, `UPDATE schema_version SET version=?, applied_at=?`, CurrentSchemaVersion, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
-		return err
+	if existingVersion.Valid && existingVersion.Int64 > CurrentSchemaVersion {
+		return fmt.Errorf("database schema version %d is newer than supported version %d", existingVersion.Int64, CurrentSchemaVersion)
 	}
 	if err = s.ensureDockerAccessMode(ctx); err != nil {
 		return err
@@ -472,7 +473,18 @@ SELECT id,user_id,'software',id,host_id,operation || ' ' || software,
 	if err != nil {
 		return err
 	}
-	return s.applyUserManagementSchema(ctx)
+	if err = s.applyUserManagementSchema(ctx); err != nil {
+		return err
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if existingVersion.Valid {
+		if existingVersion.Int64 < CurrentSchemaVersion {
+			_, err = s.database.ExecContext(ctx, `UPDATE schema_version SET version=?, applied_at=?`, CurrentSchemaVersion, now)
+		}
+	} else {
+		_, err = s.database.ExecContext(ctx, `INSERT INTO schema_version(version, applied_at) VALUES (?, ?)`, CurrentSchemaVersion, now)
+	}
+	return err
 }
 
 func (s *Service) ensureDockerAccessMode(ctx context.Context) error {

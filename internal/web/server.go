@@ -159,9 +159,9 @@ func NewServer(services Services) *Server {
 	}
 	frontendHash := ""
 	if staticFS != nil {
-		frontendHash, _ = runtimecontract.HashFS(staticFS)
+		frontendHash, _ = runtimecontract.HashFSExcluding(staticFS, "frontend-manifest.json")
 	} else {
-		frontendHash = runtimecontract.HashDirectory(services.StaticDir)
+		frontendHash = runtimecontract.HashDirectoryExcluding(services.StaticDir, "frontend-manifest.json")
 	}
 	schemaVersion := runtimecontract.CurrentSchemaVersion
 	if services.Database != nil {

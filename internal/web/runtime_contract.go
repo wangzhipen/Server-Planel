@@ -176,11 +176,12 @@ func validateFrontendManifest(filesystem fs.FS, meta runtimecontract.Metadata) b
 		FrontendVersion     string `json:"frontendVersion"`
 		APIContractHash     string `json:"apiContractHash"`
 		FeatureManifestHash string `json:"featureManifestHash"`
+		AssetHash           string `json:"assetHash"`
 	}
 	if json.Unmarshal(data, &manifest) != nil {
 		return false
 	}
-	return manifest.FrontendVersion == meta.FrontendVersion && manifest.APIContractHash == meta.APIContractHash && manifest.FeatureManifestHash == meta.FeatureManifestHash
+	return manifest.FrontendVersion == meta.FrontendVersion && manifest.APIContractHash == meta.APIContractHash && manifest.FeatureManifestHash == meta.FeatureManifestHash && manifest.AssetHash == meta.FrontendHash
 }
 
 func (s *Server) runtimeEventsAPI(writer http.ResponseWriter, request *http.Request) {

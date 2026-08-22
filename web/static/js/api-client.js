@@ -2,6 +2,7 @@
 // semantics; page runtimes may use api.xxx() from the generated registry.
 (() => {
   const contract = globalThis.SERVER_PANEL_API_CONTRACT || { hash: '', api: {} };
+  const nativeFetch = globalThis.fetch.bind(globalThis);
   let startupMeta = null;
   let syncPromise = null;
   const dispatch = (name, detail) => globalThis.dispatchEvent(new CustomEvent(name, { detail }));
@@ -12,9 +13,22 @@
     try { return JSON.parse(text); } catch { return { output: text }; }
   };
 
+  const checkResponseContract = response => {
+    const responseContract = response.headers.get('X-API-Contract');
+    if (responseContract && contract.hash && responseContract !== contract.hash) {
+      syncRuntime(true).catch(error => dispatch('serverpanel:runtime-error', { error }));
+    }
+    return response;
+  };
+  const checkedFetch = async (input, options) => checkResponseContract(await nativeFetch(input, options));
+  // Existing page runtimes are intentionally kept during the migration. This
+  // boundary gives even those legacy fetch callers the same contract check and
+  // request credentials while their endpoint calls are being registered.
+  globalThis.fetch = checkedFetch;
+
   const syncRuntime = async (force = false) => {
     if (syncPromise && !force) return syncPromise;
-    syncPromise = fetch('/api/v7/runtime', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
+    syncPromise = nativeFetch('/api/v7/runtime', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
       .then(async response => {
         const body = await readBody(response);
         if (!response.ok) throw new Error(body.message || `运行时检查失败（${response.status}）`);
@@ -48,13 +62,10 @@
     if (options.body !== undefined && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
     let response;
     try {
-      response = await fetch(url, { credentials: 'same-origin', ...options, body: options.body === undefined ? undefined : (typeof options.body === 'string' ? options.body : JSON.stringify(options.body)), headers, signal: options.signal || controller.signal });
+      response = await nativeFetch(url, { credentials: 'same-origin', ...options, body: options.body === undefined ? undefined : (typeof options.body === 'string' ? options.body : JSON.stringify(options.body)), headers, signal: options.signal || controller.signal });
     } finally { clearTimeout(timeout); }
     const body = await readBody(response);
-    const responseContract = response.headers.get('X-API-Contract');
-    if (responseContract && contract.hash && responseContract !== contract.hash) {
-      await syncRuntime(true);
-    }
+    checkResponseContract(response);
     if (!response.ok) {
       const error = new Error(body.message || `请求失败（${response.status}）`);
       error.status = response.status;
