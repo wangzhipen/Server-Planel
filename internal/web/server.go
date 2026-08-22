@@ -8,12 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
@@ -31,6 +33,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
 	databaseservice "github.com/dapenginfo/server-panel-v4/internal/database"
 	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
+	"github.com/dapenginfo/server-panel-v4/internal/feature"
 	"github.com/dapenginfo/server-panel-v4/internal/healthcheck"
 	"github.com/dapenginfo/server-panel-v4/internal/hostmeta"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -41,6 +44,7 @@ import (
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
@@ -50,10 +54,6 @@ import (
 )
 
 const sessionCookie = "panel_v4_session"
-
-// serverVersion is the frozen product version for this release. It is reported by
-// the unauthenticated /health and /ready endpoints and surfaced in the UI footer.
-const serverVersion = "v7.0.1"
 
 type Services struct {
 	Database            *sql.DB
@@ -67,7 +67,9 @@ type Services struct {
 	Operations          *hostoperations.Service
 	Audit               *audit.Service
 	StaticDir           string
+	StaticFS            fs.FS
 	LegacyRoot          string
+	LegacyFS            fs.FS
 	ProxyPolicy         TrustedProxyPolicy
 	Monitor             monitoringCollector
 	Terminal            http.Handler
@@ -129,6 +131,13 @@ type Server struct {
 	pluginsShell           *template.Template
 	hostGroupsShell        *template.Template
 	automationShell        *template.Template
+	staticFS               fs.FS
+	legacyFS               fs.FS
+	runtimeMeta            runtimecontract.Metadata
+	runtimeEvents          *runtimecontract.Broker
+	runtimeShutdown        chan struct{}
+	runtimeShutdownOnce    sync.Once
+	frontendManifestOK     bool
 }
 
 func NewServer(services Services) *Server {
@@ -145,9 +154,30 @@ func NewServer(services Services) *Server {
 			services.Automation = automation.NewService(automation.NewMemoryStore())
 		}
 	}
-	layout := strings.ReplaceAll(productionLayout, "__PANEL_VERSION__", serverVersion)
+	staticFS := services.StaticFS
+	if staticFS != nil {
+		if sub, err := fs.Sub(staticFS, "static"); err == nil {
+			staticFS = sub
+		}
+	}
+	frontendHash := ""
+	if staticFS != nil {
+		frontendHash, _ = runtimecontract.HashFSExcluding(staticFS, "frontend-manifest.json")
+	} else {
+		frontendHash = runtimecontract.HashDirectoryExcluding(services.StaticDir, "frontend-manifest.json")
+	}
+	schemaVersion := runtimecontract.CurrentSchemaVersion
+	if services.Database != nil {
+		_ = services.Database.QueryRow(`SELECT version FROM schema_version LIMIT 1`).Scan(&schemaVersion)
+	}
+	meta := runtimecontract.NewMetadata(frontendHash, feature.Hash(), schemaVersion)
+	manifestFS := staticFS
+	if manifestFS == nil && strings.TrimSpace(services.StaticDir) != "" {
+		manifestFS = os.DirFS(services.StaticDir)
+	}
+	layout := strings.ReplaceAll(productionLayout, "__PANEL_VERSION__", meta.ServerVersion)
 	operationsContent := strings.Replace(productionOperationsContent, "</nav><section", "</nav><div class=\"inline-actions\" data-v5-management-centers><span class=\"connection-note\">Linux 管理中心：</span><a class=\"btn btn-secondary btn-sm\" href=\"/cron\">计划任务</a><a class=\"btn btn-secondary btn-sm\" href=\"/network\">网络</a><a class=\"btn btn-secondary btn-sm\" href=\"/security\">安全</a><a class=\"btn btn-secondary btn-sm\" href=\"/database\">数据库</a><a class=\"btn btn-secondary btn-sm\" href=\"/websites\">网站</a><a class=\"btn btn-secondary btn-sm\" href=\"/apps\">应用中心</a><a class=\"btn btn-secondary btn-sm\" href=\"/plugins\">插件</a><a class=\"btn btn-secondary btn-sm\" href=\"/host-groups\">分组标签</a></div><section", 1)
-	server := &Server{services: services, mux: http.NewServeMux(), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(layout)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), uploadUnavailableShell: template.Must(template.New("production-upload-unavailable").Parse(productionUploadUnavailableContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(productionDashboardContent)), operationsShell: template.Must(template.New("production-operations").Parse(operationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent)), alertsShell: template.Must(template.New("production-alerts").Parse(productionAlertsContent)), settingsShell: template.Must(template.New("production-settings").Parse(productionSettingsContent)), auditShell: template.Must(template.New("production-audit").Parse(productionAuditContent)), taskCenterShell: template.Must(template.New("production-task-center").Parse(productionTaskCenterContent)), systemLogsShell: template.Must(template.New("production-system-logs").Parse(productionSystemLogsContent)), healthChecksShell: template.Must(template.New("production-health-checks").Parse(productionHealthChecksContent)), backupsShell: template.Must(template.New("production-backups").Parse(productionBackupsContent)), licenseShell: template.Must(template.New("production-license").Parse(productionLicenseContent)), dockerShell: template.Must(template.New("production-docker").Parse(productionDockerContent)), linuxToolsShell: template.Must(template.New("production-linux-tools").Parse(productionLinuxToolsContent)), appCenterShell: template.Must(template.New("production-app-center").Parse(productionAppCenterContent)), websiteShell: template.Must(template.New("production-website").Parse(productionWebsiteContent)), pluginsShell: template.Must(template.New("production-plugins").Parse(productionPluginsContent)), hostGroupsShell: template.Must(template.New("production-host-groups").Parse(productionHostGroupsContent)), automationShell: template.Must(template.New("production-automation").Parse(productionAutomationContent))}
+	server := &Server{services: services, mux: http.NewServeMux(), staticFS: staticFS, legacyFS: services.LegacyFS, runtimeMeta: meta, runtimeEvents: runtimecontract.NewBroker(), runtimeShutdown: make(chan struct{}), frontendManifestOK: validateFrontendManifest(manifestFS, meta), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(layout)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), uploadUnavailableShell: template.Must(template.New("production-upload-unavailable").Parse(productionUploadUnavailableContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(productionDashboardContent)), operationsShell: template.Must(template.New("production-operations").Parse(operationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent)), alertsShell: template.Must(template.New("production-alerts").Parse(productionAlertsContent)), settingsShell: template.Must(template.New("production-settings").Parse(productionSettingsContent)), auditShell: template.Must(template.New("production-audit").Parse(productionAuditContent)), taskCenterShell: template.Must(template.New("production-task-center").Parse(productionTaskCenterContent)), systemLogsShell: template.Must(template.New("production-system-logs").Parse(productionSystemLogsContent)), healthChecksShell: template.Must(template.New("production-health-checks").Parse(productionHealthChecksContent)), backupsShell: template.Must(template.New("production-backups").Parse(productionBackupsContent)), licenseShell: template.Must(template.New("production-license").Parse(productionLicenseContent)), dockerShell: template.Must(template.New("production-docker").Parse(productionDockerContent)), linuxToolsShell: template.Must(template.New("production-linux-tools").Parse(productionLinuxToolsContent)), appCenterShell: template.Must(template.New("production-app-center").Parse(productionAppCenterContent)), websiteShell: template.Must(template.New("production-website").Parse(productionWebsiteContent)), pluginsShell: template.Must(template.New("production-plugins").Parse(productionPluginsContent)), hostGroupsShell: template.Must(template.New("production-host-groups").Parse(productionHostGroupsContent)), automationShell: template.Must(template.New("production-automation").Parse(productionAutomationContent))}
 	server.routes()
 	return server
 }
@@ -181,11 +211,18 @@ func ValidateLegacyRoot(root string) error {
 }
 
 func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
+	s.setRuntimeHeaders(writer)
 	s.mux.ServeHTTP(writer, request)
 }
 func (s *Server) routes() {
-	s.mux.Handle("/static/", http.StripPrefix("/static/", revalidatingFileServer(s.services.StaticDir)))
-	if strings.TrimSpace(s.services.LegacyRoot) != "" {
+	if s.staticFS != nil {
+		s.mux.Handle("/static/", http.StripPrefix("/static/", revalidatingFSFileServer(s.staticFS)))
+	} else {
+		s.mux.Handle("/static/", http.StripPrefix("/static/", revalidatingFileServer(s.services.StaticDir)))
+	}
+	if s.legacyFS != nil {
+		s.mux.Handle("/legacy/css/", http.StripPrefix("/legacy/css/", revalidatingFSFileServer(s.legacyFS)))
+	} else if strings.TrimSpace(s.services.LegacyRoot) != "" {
 		// The legacy shell only consumes its CSS. Keep the configurable root
 		// from becoming a static project-root or legacy business-code mount.
 		prefix := "/legacy/css/"
@@ -254,6 +291,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v7/plugins/", s.pluginsAPI)
 	s.mux.HandleFunc("/api/v7/automation", s.automationAPI)
 	s.mux.HandleFunc("/api/v7/automation/", s.automationAPI)
+	s.mux.HandleFunc("/api/v7/runtime", s.runtimeAPI)
+	s.mux.HandleFunc("/api/v7/runtime/events", s.runtimeEventsAPI)
+	s.mux.HandleFunc("/api/v7/features", s.featuresAPI)
+	s.mux.HandleFunc("/api/v7/hosts/", s.hostCapabilitiesAPI)
 	s.mux.HandleFunc("/api/v6/host-groups", s.hostGroupsAPI)
 	s.mux.HandleFunc("/api/v6/host-groups/", s.hostGroupsAPI)
 	s.mux.HandleFunc("/api/v6/hosts/", s.hostMetadataAPI)
@@ -1515,6 +1556,7 @@ func (s *Server) createHost(writer http.ResponseWriter, request *http.Request, u
 		return
 	}
 	s.recordAudit(request.Context(), user, "host.create", created.ID, created.Name, "success", "host created")
+	s.PublishRuntimeEvent("host.capabilities_changed")
 	writeHostJSON(writer, http.StatusCreated, map[string]any{"success": true, "host": created})
 }
 
@@ -1538,6 +1580,7 @@ func (s *Server) updateHost(writer http.ResponseWriter, request *http.Request, u
 		return
 	}
 	s.recordAudit(request.Context(), user, "host.update", updated.ID, updated.Name, "success", "host updated")
+	s.PublishRuntimeEvent("host.capabilities_changed")
 	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "host": updated})
 }
 
@@ -1556,6 +1599,7 @@ func (s *Server) deleteHost(writer http.ResponseWriter, request *http.Request, u
 		return
 	}
 	s.recordAudit(request.Context(), user, "host.delete", id, "", "success", "host deleted")
+	s.PublishRuntimeEvent("permissions.changed")
 	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true})
 }
 
@@ -1669,7 +1713,7 @@ func (s *Server) health(writer http.ResponseWriter, request *http.Request) {
 		checks["database"] = s.services.Database.PingContext(ctx) == nil
 		cancel()
 	}
-	_ = json.NewEncoder(writer).Encode(map[string]any{"status": "ok", "version": serverVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
+	_ = json.NewEncoder(writer).Encode(map[string]any{"status": "ok", "version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
 }
 
 // ready reports whether the V4 runtime dependencies needed by the formal
@@ -1681,12 +1725,15 @@ func (s *Server) ready(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	checks := map[string]bool{
-		"database":       s.services.Database != nil,
-		"auth_session":   s.services.Auth != nil && s.services.Database != nil,
-		"agent":          s.services.Agents != nil && s.services.AgentTunnel != nil && s.services.AgentSessions != nil,
-		"monitoring":     s.services.Monitor != nil,
-		"transfer":       s.services.Transfers != nil,
-		"remote_desktop": s.services.RemoteDesktop != nil,
+		"database":          s.services.Database != nil,
+		"auth_session":      s.services.Auth != nil && s.services.Database != nil,
+		"agent":             s.services.Agents != nil && s.services.AgentTunnel != nil && s.services.AgentSessions != nil,
+		"monitoring":        s.services.Monitor != nil,
+		"transfer":          s.services.Transfers != nil,
+		"remote_desktop":    s.services.RemoteDesktop != nil,
+		"frontend_manifest": s.frontendManifestOK && s.runtimeMeta.FrontendHash != "",
+		"contract_hash":     s.runtimeMeta.APIContractHash != "",
+		"schema_compatible": s.runtimeMeta.DatabaseSchemaVersion == runtimecontract.CurrentSchemaVersion,
 	}
 	if checks["database"] {
 		ctx, cancel := context.WithTimeout(request.Context(), 2*time.Second)
@@ -1706,7 +1753,7 @@ func (s *Server) ready(writer http.ResponseWriter, request *http.Request) {
 	}
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 	writer.WriteHeader(status)
-	_ = json.NewEncoder(writer).Encode(map[string]any{"status": state, "version": serverVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
+	_ = json.NewEncoder(writer).Encode(map[string]any{"status": state, "version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
 }
 
 func (s *Server) transferAPI(writer http.ResponseWriter, request *http.Request) {
@@ -2225,7 +2272,8 @@ func (s *Server) agentHeartbeat(writer http.ResponseWriter, request *http.Reques
 	if s.services.LogCenter != nil {
 		_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "agent", Level: "info", HostID: payload.HostID, Message: "agent heartbeat received"})
 	}
-	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "status": record.Status})
+	s.PublishRuntimeEvent("agent.changed")
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "status": record.Status, "agentVersion": record.Version, "protocolVersion": protocol.Version, "protocolCompatible": agentVersionCompatible(record.Version)})
 }
 func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodPost {
@@ -2249,7 +2297,8 @@ func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request)
 	if s.services.LogCenter != nil {
 		_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "agent", Level: "info", HostID: payload.HostID, Message: "agent metrics received"})
 	}
-	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "status": record.Status})
+	s.PublishRuntimeEvent("agent.changed")
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "status": record.Status, "agentVersion": record.Version, "protocolVersion": protocol.Version, "protocolCompatible": agentVersionCompatible(record.Version)})
 }
 
 func (s *Server) agentInventory(writer http.ResponseWriter, request *http.Request) {
@@ -2277,6 +2326,7 @@ func (s *Server) agentInventory(writer http.ResponseWriter, request *http.Reques
 		writeAPIError(writer, http.StatusBadRequest, "agent inventory is invalid")
 		return
 	}
+	s.PublishRuntimeEvent("host.capabilities_changed")
 	_ = json.NewEncoder(writer).Encode(protocol.InventoryResponse{Success: true, Accepted: len(items)})
 }
 
@@ -2593,6 +2643,14 @@ func revalidatingFileServer(dir string) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Cache-Control", "no-cache")
 		fs.ServeHTTP(writer, request)
+	})
+}
+
+func revalidatingFSFileServer(filesystem fs.FS) http.Handler {
+	fsHandler := http.FileServer(http.FS(filesystem))
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Cache-Control", "no-cache")
+		fsHandler.ServeHTTP(writer, request)
 	})
 }
 

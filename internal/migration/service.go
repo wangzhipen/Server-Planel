@@ -18,6 +18,10 @@ import (
 
 const migrationName = "v3-core-to-v4"
 
+// CurrentSchemaVersion is the schema contract consumed by the V7.1 readiness
+// check.  It advances only when an explicit migration is added.
+const CurrentSchemaVersion = 7
+
 type Result struct {
 	Migrated                               bool
 	BackupPath                             string
@@ -56,6 +60,7 @@ func (s *Service) Database() *sql.DB { return s.database }
 func (s *Service) applySchema(ctx context.Context) error {
 	_, err := s.database.ExecContext(ctx, `PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS v4_schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL, applied_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS v4_data_migrations (name TEXT PRIMARY KEY, source_path TEXT NOT NULL, applied_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, role TEXT NOT NULL, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, enabled INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS credentials (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, username TEXT NOT NULL, encrypted_password TEXT, encrypted_private_key TEXT, encryption_version INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
@@ -78,6 +83,13 @@ CREATE TABLE IF NOT EXISTS user_host_access (user_id TEXT NOT NULL, host_id TEXT
 CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, selected_host_id TEXT, expires_at TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY (user_id) REFERENCES users(id));`)
 	if err != nil {
 		return err
+	}
+	var existingVersion sql.NullInt64
+	if queryErr := s.database.QueryRowContext(ctx, `SELECT version FROM schema_version ORDER BY applied_at DESC LIMIT 1`).Scan(&existingVersion); queryErr != nil && !errors.Is(queryErr, sql.ErrNoRows) {
+		return queryErr
+	}
+	if existingVersion.Valid && existingVersion.Int64 > CurrentSchemaVersion {
+		return fmt.Errorf("database schema version %d is newer than supported version %d", existingVersion.Int64, CurrentSchemaVersion)
 	}
 	if err = s.ensureDockerAccessMode(ctx); err != nil {
 		return err
@@ -461,7 +473,18 @@ SELECT id,user_id,'software',id,host_id,operation || ' ' || software,
 	if err != nil {
 		return err
 	}
-	return s.applyUserManagementSchema(ctx)
+	if err = s.applyUserManagementSchema(ctx); err != nil {
+		return err
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if existingVersion.Valid {
+		if existingVersion.Int64 < CurrentSchemaVersion {
+			_, err = s.database.ExecContext(ctx, `UPDATE schema_version SET version=?, applied_at=?`, CurrentSchemaVersion, now)
+		}
+	} else {
+		_, err = s.database.ExecContext(ctx, `INSERT INTO schema_version(version, applied_at) VALUES (?, ?)`, CurrentSchemaVersion, now)
+	}
+	return err
 }
 
 func (s *Service) ensureDockerAccessMode(ctx context.Context) error {

@@ -8,7 +8,8 @@
 #   * the new release is health-checked; on failure it rolls back automatically.
 set -euo pipefail
 
-RELEASE=${RELEASE:-v7.0.1}
+RELEASE=${RELEASE:-v7.1.0}
+RUNTIME_VERSION=${RUNTIME_VERSION:-$RELEASE}
 BASE=/opt/server-panel
 DATA=/var/lib/server-panel
 ENV_FILE=/etc/server-panel.env
@@ -19,12 +20,15 @@ LEGACY_CSS_DIR=${LEGACY_CSS_DIR:-./css}
 HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:8080/health}
 READY_URL=${READY_URL:-http://127.0.0.1:8080/ready}
 AGENT_SERVICE=${AGENT_SERVICE:-server-panel-v4-agent.service}
+AGENT_HELPER=${AGENT_HELPER:-/usr/local/bin/server-panel-v4-agent}
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
 case "$RELEASE" in (*[!A-Za-z0-9._-]*|'') echo "invalid release name" >&2; exit 1;; esac
 [ -d "$WEB_DIR" ] || { echo "web directory not found: $WEB_DIR" >&2; exit 1; }
 [ -f "$LEGACY_CSS_DIR/styles.css" ] || { echo "legacy CSS missing: $LEGACY_CSS_DIR/styles.css" >&2; exit 1; }
 [ -f "$LEGACY_CSS_DIR/v3.css" ] || { echo "legacy CSS missing: $LEGACY_CSS_DIR/v3.css" >&2; exit 1; }
+[ -f "$WEB_DIR/static/generated/api-contract.js" ] || { echo "generated API contract missing" >&2; exit 1; }
+[ -f "$WEB_DIR/static/js/api-client.js" ] || { echo "API client missing" >&2; exit 1; }
 
 PREV_LINK=$(readlink -f "$BASE/current" 2>/dev/null || true)
 AGENT_WAS_ACTIVE=0
@@ -34,6 +38,9 @@ fi
 STAMP=$(date +%Y%m%d-%H%M%S)
 REL_DIR="$BASE/releases/$RELEASE"
 BACKUP_DIR="$BASE/backup/$STAMP"
+STAGE_DIR="$BASE/releases/.${RELEASE}.staging-${STAMP}"
+
+[ ! -e "$REL_DIR" ] || { echo "release already exists: $REL_DIR" >&2; exit 1; }
 
 echo "== upgrade to ${RELEASE} (prev: ${PREV_LINK:-none}) =="
 
@@ -43,30 +50,38 @@ install -d -m 750 "$BACKUP_DIR"
 if [ -f "$DATA/data/v4-panel.db" ]; then
   cp -p "$DATA/data/v4-panel.db" "$BACKUP_DIR/v4-panel.db"
 fi
+if [ -f "$AGENT_HELPER" ]; then
+  cp -p "$AGENT_HELPER" "$BACKUP_DIR/server-panel-v4-agent"
+fi
 echo "backup written to $BACKUP_DIR"
 
-# --- 2. stage new release ---------------------------------------------------
-install -d -m 755 "$REL_DIR"
-install -m 755 "$PANEL_BIN" "$REL_DIR/server-panel-v4"
-install -m 755 "$AGENT_BIN" "$REL_DIR/server-panel-v4-agent"
-# Keep the root-owned helper target stable across atomic release switches. The
-# Agent service itself runs from current/, while sudoers intentionally points
-# only at this fixed, root-owned copy for software/operation helpers.
-install -o root -g root -m 755 "$AGENT_BIN" /usr/local/bin/server-panel-v4-agent
-install -d -m 755 "$REL_DIR/web" "$REL_DIR/css"
-cp -r "$WEB_DIR/." "$REL_DIR/web/"
-cp -r "$LEGACY_CSS_DIR/." "$REL_DIR/css/"
-printf '%s\n' "$RELEASE" > "$REL_DIR/VERSION"
-chmod 644 "$REL_DIR/VERSION"
-chown -R server-panel:server-panel "$REL_DIR"
+# --- 2. stage and verify a complete release before switching ---------------
+install -d -m 755 "$STAGE_DIR"
+install -m 755 "$PANEL_BIN" "$STAGE_DIR/server-panel-v4"
+install -m 755 "$AGENT_BIN" "$STAGE_DIR/server-panel-v4-agent"
+# Keep the root-owned helper target stable across atomic release switches. Do
+# not overwrite it until the new Panel has passed health/ready; otherwise a
+# failed release could leave the old Panel pointing at a new helper.
+install -d -m 755 "$STAGE_DIR/web" "$STAGE_DIR/css"
+cp -r "$WEB_DIR/." "$STAGE_DIR/web/"
+cp -r "$LEGACY_CSS_DIR/." "$STAGE_DIR/css/"
+printf '%s\n' "$RUNTIME_VERSION" > "$STAGE_DIR/VERSION"
+binary_hash=$(sha256sum "$STAGE_DIR/server-panel-v4" | awk '{print $1}')
+frontend_hash=$(sed -n 's/.*"assetHash": *"\([^"]*\)".*/\1/p' "$STAGE_DIR/web/static/frontend-manifest.json")
+contract_hash=$(sed -n 's/.*"apiContractHash": *"\([^"]*\)".*/\1/p' "$STAGE_DIR/web/static/frontend-manifest.json")
+feature_hash=$(sed -n 's/.*"featureManifestHash": *"\([^"]*\)".*/\1/p' "$STAGE_DIR/web/static/frontend-manifest.json")
+[ -n "$frontend_hash" ] && [ -n "$contract_hash" ] && [ -n "$feature_hash" ] || { echo "frontend manifest is incomplete" >&2; exit 1; }
+cat > "$STAGE_DIR/release-manifest.json" <<EOF
+{"version":"$RUNTIME_VERSION","binaryHash":"$binary_hash","frontendHash":"$frontend_hash","contractHash":"$contract_hash","featureManifestHash":"$feature_hash","schemaVersion":7,"agentProtocol":"v4","contractVersion":"v7.1","buildTime":"$STAMP"}
+EOF
+chmod 644 "$STAGE_DIR/VERSION" "$STAGE_DIR/release-manifest.json"
+chown -R server-panel:server-panel "$STAGE_DIR"
+mv "$STAGE_DIR" "$REL_DIR"
 
 # --- 3. switch + restart ----------------------------------------------------
 systemctl stop server-panel.service || true
 ln -sfn "$REL_DIR" "$BASE/current"
 systemctl start server-panel.service
-if [ "$AGENT_WAS_ACTIVE" = 1 ]; then
-  systemctl restart "$AGENT_SERVICE"
-fi
 
 # --- 4. health check --------------------------------------------------------
 ok=""
@@ -77,17 +92,46 @@ done
 
 if [ -z "$ok" ]; then
   echo "health check failed - rolling back" >&2
+  systemctl stop server-panel.service || true
   if [ -n "$PREV_LINK" ]; then
     ln -sfn "$PREV_LINK" "$BASE/current"
   fi
   if [ -f "$BACKUP_DIR/v4-panel.db" ]; then
     cp -p "$BACKUP_DIR/v4-panel.db" "$DATA/data/v4-panel.db"
   fi
+  if [ -f "$BACKUP_DIR/server-panel-v4-agent" ]; then
+    install -o root -g root -m 755 "$BACKUP_DIR/server-panel-v4-agent" "$AGENT_HELPER"
+  fi
   systemctl start server-panel.service || true
   if [ "$AGENT_WAS_ACTIVE" = 1 ]; then
     systemctl restart "$AGENT_SERVICE" || true
   fi
   echo "rolled back to ${PREV_LINK:-previous release}" >&2
+  exit 1
+fi
+
+# Publish the fixed sudo helper only after Panel health is good. Restarting the
+# Agent is part of the commit point; a failed restart restores both pointer and
+# helper so the previous release remains executable.
+if ! install -o root -g root -m 755 "$REL_DIR/server-panel-v4-agent" "$AGENT_HELPER"; then
+  echo "failed to publish Agent helper - rolling back" >&2
+  systemctl stop server-panel.service || true
+  if [ -n "$PREV_LINK" ]; then ln -sfn "$PREV_LINK" "$BASE/current"; fi
+  if [ -f "$BACKUP_DIR/server-panel-v4-agent" ]; then
+    install -o root -g root -m 755 "$BACKUP_DIR/server-panel-v4-agent" "$AGENT_HELPER"
+  fi
+  systemctl restart server-panel.service || true
+  exit 1
+fi
+if [ "$AGENT_WAS_ACTIVE" = 1 ] && ! systemctl restart "$AGENT_SERVICE"; then
+  echo "Agent restart failed - rolling back" >&2
+  systemctl stop server-panel.service || true
+  if [ -n "$PREV_LINK" ]; then ln -sfn "$PREV_LINK" "$BASE/current"; fi
+  if [ -f "$BACKUP_DIR/server-panel-v4-agent" ]; then
+    install -o root -g root -m 755 "$BACKUP_DIR/server-panel-v4-agent" "$AGENT_HELPER"
+  fi
+  systemctl restart server-panel.service || true
+  systemctl restart "$AGENT_SERVICE" || true
   exit 1
 fi
 

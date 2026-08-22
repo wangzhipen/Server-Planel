@@ -3,14 +3,19 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
+	legacyassets "github.com/dapenginfo/server-panel-v4/css"
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
@@ -41,6 +46,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/terminal"
 	"github.com/dapenginfo/server-panel-v4/internal/transfer"
 	"github.com/dapenginfo/server-panel-v4/internal/web"
+	webassets "github.com/dapenginfo/server-panel-v4/web"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
@@ -49,11 +55,19 @@ func main() {
 	databasePath := env("PANEL_V4_DB_PATH", filepath.Join("data", "v4-panel.db"))
 	staticDir := env("PANEL_V4_STATIC_DIR", filepath.Join("web", "static"))
 	legacyRoot := env("PANEL_V4_LEGACY_UI_DIR", ".")
-	if err := web.ValidateStaticDir(staticDir); err != nil {
-		log.Fatalf("configure static assets: %v", err)
-	}
-	if err := web.ValidateLegacyRoot(legacyRoot); err != nil {
-		log.Fatalf("configure legacy UI assets: %v", err)
+	assetsMode := strings.ToLower(env("PANEL_V4_ASSETS_MODE", "embed"))
+	var embeddedStaticFS fs.FS
+	var embeddedLegacyFS fs.FS
+	if assetsMode == "filesystem" {
+		if err := web.ValidateStaticDir(staticDir); err != nil {
+			log.Fatalf("configure static assets: %v", err)
+		}
+		if err := web.ValidateLegacyRoot(legacyRoot); err != nil {
+			log.Fatalf("configure legacy UI assets: %v", err)
+		}
+	} else {
+		embeddedStaticFS = webassets.StaticFS
+		embeddedLegacyFS = legacyassets.FS
 	}
 	proxyPolicy, err := web.ParseTrustedProxyPolicy(os.Getenv("PANEL_V4_TRUSTED_PROXY_CIDRS"))
 	if err != nil {
@@ -404,12 +418,38 @@ func main() {
 	dashboardService := &dashboard.Service{Hosts: hostResolver, Agents: agents, Monitor: monitorService, Transfers: transferService, Desktop: remoteDesktop}
 	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter(), Audit: auditService}
 	directFileHandler := &directfile.Handler{Auth: authService, Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Roots: parseDirectFileRoots(os.Getenv("PANEL_V4_DIRECT_ALLOWED_ROOTS")), Audit: auditService}
-	services := web.Services{Database: migrations.Database(), Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, TaskCenter: taskCenterService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DatabaseService: databaseService, DatabaseBackups: databaseservice.NewSQLiteBackupStore(migrations.Database()), HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, LegacyRoot: legacyRoot, ProxyPolicy: proxyPolicy, Monitor: monitorService, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService}
+	services := web.Services{Database: migrations.Database(), Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, TaskCenter: taskCenterService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DatabaseService: databaseService, DatabaseBackups: databaseservice.NewSQLiteBackupStore(migrations.Database()), HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, LegacyRoot: legacyRoot, LegacyFS: embeddedLegacyFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
-	server := &http.Server{Addr: address, Handler: web.NewServer(services), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
+	panelHandler := web.NewServer(services)
+	server := &http.Server{Addr: address, Handler: panelHandler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
 	log.Printf("V4 panel HTTP listening on %s", address)
-	log.Fatal(server.ListenAndServe())
+	errCh := make(chan error, 1)
+	go func() { errCh <- server.ListenAndServe() }()
+	signalCh := make(chan os.Signal, 1)
+	signal.Notify(signalCh, os.Interrupt)
+	if sigterm := signalForTerminate(); sigterm != nil {
+		signal.Notify(signalCh, sigterm)
+	}
+	select {
+	case err := <-errCh:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	case sig := <-signalCh:
+		log.Printf("V4 panel shutting down on %s", sig)
+		panelHandler.ShutdownRuntimeEvents()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := server.Shutdown(ctx); err != nil {
+			log.Printf("V4 panel graceful shutdown failed: %v", err)
+		}
+	}
 }
+
+// signalForTerminate is isolated for Windows builds, where syscall.SIGTERM
+// is not available. Linux production builds register SIGTERM; local Windows
+// development still gets Ctrl-C through os.Interrupt.
+func signalForTerminate() os.Signal { return syscall.SIGTERM }
 
 func formatAILogEntry(entry logcenter.Entry) string {
 	return fmt.Sprintf("log: time=%s source=%s level=%s hostId=%s taskId=%s\n", entry.CreatedAt.UTC().Format(time.RFC3339), entry.Source, entry.Level, entry.HostID, entry.TaskID)

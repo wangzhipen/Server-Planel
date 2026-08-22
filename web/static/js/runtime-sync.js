@@ -1,0 +1,38 @@
+// One lightweight SSE client keeps long-lived pages aligned with a restarted
+// backend. It intentionally does not own business state; page runtimes reload
+// their data after the Go server publishes an event.
+(() => {
+  if (!globalThis.serverPanelApi) return;
+  let source;
+  let stopped = false;
+  let retry = 500;
+  const reconnect = () => {
+    if (stopped) return;
+    source?.close();
+    source = new EventSource('/api/v7/runtime/events', { withCredentials: true });
+    source.onopen = () => { retry = 500; };
+    const handle = event => {
+      let detail = {};
+      try { detail = JSON.parse(event.data); } catch {}
+      globalThis.dispatchEvent(new CustomEvent('serverpanel:runtime-event', { detail }));
+      if (detail.type === 'runtime.version_changed' || detail.type === 'contract.changed') {
+        globalThis.serverPanelApi.syncRuntime(true).catch(() => {});
+      } else if (detail.type !== 'runtime.ready') {
+        globalThis.dispatchEvent(new CustomEvent('serverpanel:invalidate', { detail }));
+      }
+    };
+    source.onmessage = handle;
+    ['runtime.ready', 'runtime.version_changed', 'contract.changed', 'features.changed', 'permissions.changed', 'host.capabilities_changed', 'agent.changed'].forEach(type => source.addEventListener(type, handle));
+    source.onerror = () => {
+      source?.close();
+      setTimeout(reconnect, retry);
+      retry = Math.min(retry * 2, 10000);
+    };
+  };
+  ['runtime.ready', 'runtime.version_changed', 'contract.changed', 'features.changed', 'permissions.changed', 'host.capabilities_changed', 'agent.changed'].forEach(type => {
+    document.addEventListener(type, () => globalThis.serverPanelApi.syncRuntime(true).catch(() => {}));
+  });
+  globalThis.addEventListener('serverpanel:runtime-changed', () => globalThis.dispatchEvent(new CustomEvent('serverpanel:invalidate')));
+  reconnect();
+  globalThis.addEventListener('beforeunload', () => { stopped = true; source?.close(); });
+})();

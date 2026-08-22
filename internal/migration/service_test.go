@@ -142,6 +142,50 @@ func TestSchemaIncludesV41ProductizationStores(t *testing.T) {
 	}
 }
 
+func TestSchemaVersionIsExplicitAndCurrent(t *testing.T) {
+	service, err := Open(filepath.Join(t.TempDir(), "schema-version.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	var version int
+	if err := service.Database().QueryRow(`SELECT version FROM schema_version`).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != CurrentSchemaVersion {
+		t.Fatalf("schema version=%d want=%d", version, CurrentSchemaVersion)
+	}
+}
+
+func TestOpenRejectsNewerSchemaInsteadOfRewritingIt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "newer-schema.db")
+	database, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = database.Exec(`CREATE TABLE schema_version (version INTEGER NOT NULL, applied_at TEXT NOT NULL); INSERT INTO schema_version VALUES (999, 'future');`); err != nil {
+		database.Close()
+		t.Fatal(err)
+	}
+	if err = database.Close(); err != nil {
+		t.Fatal(err)
+	}
+	service, err := Open(path)
+	if err == nil {
+		service.Close()
+		t.Fatal("future schema was accepted")
+	}
+	database, err = sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	var version int
+	if err = database.QueryRow(`SELECT version FROM schema_version`).Scan(&version); err != nil || version != 999 {
+		t.Fatalf("future schema was rewritten: version=%d err=%v", version, err)
+	}
+}
+
 func TestSchemaIncludesDockerCenterStoresAndTaskSource(t *testing.T) {
 	service, err := Open(filepath.Join(t.TempDir(), "v4-panel.db"))
 	if err != nil {

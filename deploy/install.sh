@@ -14,7 +14,7 @@
 # /etc/server-panel.env which is generated once with safe defaults.
 set -euo pipefail
 
-RELEASE=${RELEASE:-v7.0.1}
+RELEASE=${RELEASE:-v7.1.0}
 BASE=/opt/server-panel
 DATA=/var/lib/server-panel
 LOG=/var/log/server-panel
@@ -30,6 +30,8 @@ READY_URL=${READY_URL:-http://127.0.0.1:8080/ready}
 [ -d "$WEB_DIR" ] || { echo "web directory not found: $WEB_DIR" >&2; exit 1; }
 [ -f "$LEGACY_CSS_DIR/styles.css" ] || { echo "legacy CSS missing: $LEGACY_CSS_DIR/styles.css" >&2; exit 1; }
 [ -f "$LEGACY_CSS_DIR/v3.css" ] || { echo "legacy CSS missing: $LEGACY_CSS_DIR/v3.css" >&2; exit 1; }
+[ -f "$WEB_DIR/static/generated/api-contract.js" ] || { echo "generated API contract missing" >&2; exit 1; }
+[ -f "$WEB_DIR/static/js/api-client.js" ] || { echo "API client missing" >&2; exit 1; }
 
 echo "== Server Panel ${RELEASE} install =="
 
