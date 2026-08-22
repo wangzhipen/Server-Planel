@@ -62,6 +62,8 @@ SHA256 清单校验：PASS（`sha256sum -c` 全部通过）
 | 服务重启次数 | PASS | panel=0，Agent=0 |
 | 日志 panic/异常重启 | PASS | 验收窗口未发现 panic/fatal/oom |
 
+授权后的最终复核（2026-08-22 19:16 Asia/Shanghai）：管理员使用恢复后的凭据通过真实浏览器登录，`PUT /api/v4/users/{admin}/password` 返回 200；随后 `/health`、`/ready` 均为 HTTP 200，Panel 与 Agent 服务保持 `active/enabled`。生产 `ai_providers` 行数为 0，因此未继续执行需要 Provider 的 Host Context 分析。
+
 ## 页面与静态资源 HTTP Smoke
 
 使用 admin 会话逐页访问 Dashboard、Servers、Monitoring、Terminal、Files、Transfer、Remote Desktop、Software、Docker、Apps、Websites、Database、Plugins、Automation、Tasks、System Logs、Health Checks、Backups、License、Settings，20/20 返回 HTTP 200，页面 footer 均为 `v7.0.0`。
@@ -96,7 +98,7 @@ SHA256 清单校验：PASS（`sha256sum -c` 全部通过）
 | Database | ENVIRONMENT NOT AVAILABLE | 无隔离 MySQL/Redis 目标，未修改生产业务数据库 |
 | Backup Restore | ENVIRONMENT NOT AVAILABLE | 已完成生产备份 SHA256；无隔离副本可执行恢复和故障回滚测试 |
 | AI Provider、Streaming | PASS | Provider API 保存 200、连接测试 200；真实 Chrome AI 流式响应包含 `AI_PROVIDER_OK`；测试 Provider 已删除 |
-| AI Host Context | ENVIRONMENT NOT AVAILABLE | 当前管理员会话在后续验收中失效，无法继续执行带真实 Host Context 的浏览器动作；未绕过认证 |
+| AI Host Context | ENVIRONMENT NOT AVAILABLE | 已按用户授权恢复管理员认证并通过真实浏览器登录；生产 `ai_providers` 注册表为空，无可用 Provider，未绕过认证或伪造分析结果 |
 | Plugin Marketplace | ENVIRONMENT NOT AVAILABLE | 生产 licenses 表为空，服务端 License gate 正确拒绝写入；未绕过限制 |
 | Automation | ENVIRONMENT NOT AVAILABLE | 无隔离 workflow/Host 可安全执行健康检查或备份动作 |
 
@@ -105,6 +107,7 @@ SHA256 清单校验：PASS（`sha256sum -c` 全部通过）
 - 未认证访问 `/api/v7/plugins`、`/api/v7/automation`、`/api/v4/hosts`、`/api/v4/tasks` 均返回 401。
 - 所有生产 API 检查窗口未观察到 500。
 - 已执行临时 member 闭环：随机强密码仅在验收脚本内存中使用，未写入文档、日志或仓库。
+- 管理员认证恢复：按用户授权使用一次性随机凭据恢复登录验证，随后恢复为用户此前提供的管理员凭据；密码明文未写入文档、日志、仓库或报告。
 - 授权 Host：Monitoring HTTP 200、Inventory HTTP 200；伪造 hostId HTTP 403；member 写入 Plugin HTTP 403。
 - 撤销授权后，同一 member 会话访问原 Host 的 Monitoring 和 Inventory 均 HTTP 403，说明 HostAccessResolver 立即生效。
 - 删除后，原 member 会话访问 `/api/v4/hosts` HTTP 401；管理员查询该用户的 hostIds 为空。用户按现有软删除语义保留审计记录，不保留活动账号或权限数据。
@@ -125,4 +128,4 @@ SHA256 清单校验：PASS（`sha256sum -c` 全部通过）
 
 ## 已知限制与后续条件
 
-本次生产部署完成的是当前 V7 生态基础切片，不应宣称所有 V7 规划阶段已经完成。ENVIRONMENT NOT AVAILABLE 项需要隔离 Direct SSH、Docker、应用、网站、数据库、备份副本及第二 Host 后再验收；本轮未修改生产业务数据。AI Provider 测试密钥未保留在生产数据库、日志、Audit、前端或仓库。
+本次生产部署完成的是当前 V7 生态基础切片，不应宣称所有 V7 规划阶段已经完成。ENVIRONMENT NOT AVAILABLE 项需要隔离 Direct SSH、Docker、应用、网站、数据库、备份副本及第二 Host 后再验收；除按用户授权恢复管理员认证凭据外，本轮未修改生产业务数据。AI Provider 测试密钥未保留在生产数据库、日志、Audit、前端或仓库。
