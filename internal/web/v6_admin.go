@@ -39,6 +39,17 @@ func (s *Server) pluginsAPI(writer http.ResponseWriter, request *http.Request) {
 			writeAPIError(writer, http.StatusServiceUnavailable, "plugin list unavailable")
 			return
 		}
+		if path != "" {
+			id := strings.ToLower(strings.TrimSpace(path))
+			for _, item := range items {
+				if item.ID == id {
+					writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "plugin": item})
+					return
+				}
+			}
+			writeAPIError(writer, http.StatusNotFound, "plugin not found")
+			return
+		}
 		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "plugins": items})
 		return
 	}

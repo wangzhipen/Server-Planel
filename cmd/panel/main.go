@@ -80,7 +80,11 @@ func main() {
 	taskCenterService := taskcenter.NewService(taskcenter.NewSQLiteStore(migrations.Database()))
 	logCenterService := logcenter.NewService(logcenter.NewSQLiteStore(migrations.Database()))
 	_ = logCenterService.Record(context.Background(), logcenter.Entry{Source: "panel", Level: "info", Message: "panel service initialized"})
-	backupService := backup.NewService(backup.NewSQLiteStore(migrations.Database()), env("PANEL_V4_BACKUP_DIR", filepath.Join("data", "backups")), map[backup.Kind]string{backup.Database: databasePath, backup.Configuration: env("PANEL_V4_CONFIG_PATH", filepath.Join("data", "panel.config")), backup.AgentConfig: env("PANEL_V4_AGENT_CONFIG_PATH", filepath.Join("data", "agent.config"))})
+	// Keep backups beside the persistent database by default. Release directories
+	// are replaced during upgrades and may be read-only; using a relative
+	// `data/backups` path there silently breaks backup creation after deployment.
+	defaultBackupDir := filepath.Join(filepath.Dir(databasePath), "backups")
+	backupService := backup.NewService(backup.NewSQLiteStore(migrations.Database()), env("PANEL_V4_BACKUP_DIR", defaultBackupDir), map[backup.Kind]string{backup.Database: databasePath, backup.Configuration: env("PANEL_V4_CONFIG_PATH", filepath.Join("data", "panel.config")), backup.AgentConfig: env("PANEL_V4_AGENT_CONFIG_PATH", filepath.Join("data", "agent.config"))})
 	backupService.Database = migrations.Database()
 	licenseService := license.NewService(license.NewSQLiteStore(migrations.Database()))
 	hostMetaService := hostmeta.NewService(migrations.Database())

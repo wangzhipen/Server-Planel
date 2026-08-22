@@ -103,6 +103,13 @@ func TestV6PluginAndHostGroupAPIsEnforceAdminMutations(t *testing.T) {
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("unauthorized metadata=%d", response.Code)
 	}
+	request = httptest.NewRequest(http.MethodGet, "/api/v7/plugins/not-a-plugin", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: memberSession.Token})
+	response = httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("unknown plugin detail=%d %s", response.Code, response.Body.String())
+	}
 }
 
 func TestV7AutomationAPIRequiresAdminForMutation(t *testing.T) {

@@ -123,9 +123,13 @@ SHA256 清单校验：PASS（`sha256sum -c` 全部通过）
 - `go vet ./...`
 - `go build ./...`
 - `CGO_ENABLED=1 go test -race ./...`
-- 88 个前端 JS 文件 `node --check`
+- 293 个前端 JS 文件 `node --check`（本轮最新检查）
 - `git diff --check`
 
 ## 已知限制与后续条件
 
 本次生产部署完成的是当前 V7 生态基础切片，不应宣称所有 V7 规划阶段已经完成。ENVIRONMENT NOT AVAILABLE 项需要隔离 Direct SSH、Docker、应用、网站、数据库、备份副本及第二 Host 后再验收；除按用户授权恢复管理员认证凭据外，本轮未修改生产业务数据。AI Provider 测试密钥未保留在生产数据库、日志、Audit、前端或仓库。
+
+# Final full-stack acceptance note
+
+本轮最新真实证据与未闭环项见 [v7-full-stack-production-acceptance.md](v7-full-stack-production-acceptance.md)。此前报告中的环境限制表述不覆盖本轮新增的 Agent/Direct 验收；未闭环能力仍以 FAIL 记录，不能视为 V7 全量完成。

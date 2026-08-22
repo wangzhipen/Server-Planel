@@ -49,6 +49,10 @@ echo "backup written to $BACKUP_DIR"
 install -d -m 755 "$REL_DIR"
 install -m 755 "$PANEL_BIN" "$REL_DIR/server-panel-v4"
 install -m 755 "$AGENT_BIN" "$REL_DIR/server-panel-v4-agent"
+# Keep the root-owned helper target stable across atomic release switches. The
+# Agent service itself runs from current/, while sudoers intentionally points
+# only at this fixed, root-owned copy for software/operation helpers.
+install -o root -g root -m 755 "$AGENT_BIN" /usr/local/bin/server-panel-v4-agent
 install -d -m 755 "$REL_DIR/web" "$REL_DIR/css"
 cp -r "$WEB_DIR/." "$REL_DIR/web/"
 cp -r "$LEGACY_CSS_DIR/." "$REL_DIR/css/"

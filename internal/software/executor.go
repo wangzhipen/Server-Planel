@@ -343,11 +343,16 @@ func packageCommand(operation, softwareID string) (string, error) {
 	if packageName == "" {
 		return "", ErrUnsupportedSoftware
 	}
+	// Direct SSH credentials commonly belong to a non-root operator. Keep the
+	// package vocabulary fixed, but elevate only the server-owned package
+	// manager invocation when sudo is available; root credentials continue to
+	// work without requiring sudo to be installed.
+	rootPrefix := "if [ \"$(id -u)\" -eq 0 ]; then root_cmd=; elif command -v sudo >/dev/null 2>&1; then root_cmd='sudo -n'; else echo 'superuser privileges are required' >&2; exit 1; fi;"
 	switch operation {
 	case "install":
-		return fmt.Sprintf("if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y -- %s; elif command -v dnf >/dev/null 2>&1; then dnf install -y -- %s; elif command -v yum >/dev/null 2>&1; then yum install -y -- %s; elif command -v apk >/dev/null 2>&1; then apk add --no-cache %s; else echo 'supported package manager not found' >&2; exit 127; fi", packageName, packageName, packageName, packageName), nil
+		return fmt.Sprintf("%s if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive $root_cmd apt-get update && DEBIAN_FRONTEND=noninteractive $root_cmd apt-get install -y -- %s; elif command -v dnf >/dev/null 2>&1; then $root_cmd dnf install -y -- %s; elif command -v yum >/dev/null 2>&1; then $root_cmd yum install -y -- %s; elif command -v apk >/dev/null 2>&1; then $root_cmd apk add --no-cache %s; else echo 'supported package manager not found' >&2; exit 127; fi", rootPrefix, packageName, packageName, packageName, packageName), nil
 	case "uninstall":
-		return fmt.Sprintf("if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get remove -y -- %s; elif command -v dnf >/dev/null 2>&1; then dnf remove -y -- %s; elif command -v yum >/dev/null 2>&1; then yum remove -y -- %s; elif command -v apk >/dev/null 2>&1; then apk del %s; else echo 'supported package manager not found' >&2; exit 127; fi", packageName, packageName, packageName, packageName), nil
+		return fmt.Sprintf("%s if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive $root_cmd apt-get remove -y -- %s; elif command -v dnf >/dev/null 2>&1; then $root_cmd dnf remove -y -- %s; elif command -v yum >/dev/null 2>&1; then $root_cmd yum remove -y -- %s; elif command -v apk >/dev/null 2>&1; then $root_cmd apk del %s; else echo 'supported package manager not found' >&2; exit 127; fi", rootPrefix, packageName, packageName, packageName, packageName), nil
 	default:
 		return "", ErrInvalidTask
 	}

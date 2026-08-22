@@ -366,7 +366,7 @@ func unixCommand(request protocol.OperationRequest) (string, error) {
 		case "status":
 			command = "systemctl status --no-pager --full " + name
 		case "start", "stop", "restart", "reload":
-			command = "systemctl " + request.Action + " " + name
+			command = "sudo -n systemctl " + request.Action + " " + name
 		case "logs":
 			command = "journalctl -u " + name + " -n 100 --no-pager"
 		default:
@@ -377,7 +377,7 @@ func unixCommand(request protocol.OperationRequest) (string, error) {
 		case "list":
 			command = "ps -eo pid,user,comm,%cpu,%mem --sort=-%cpu | head -50"
 		case "terminate":
-			command = "kill -TERM -- " + pid
+			command = "sudo -n kill -TERM -- " + pid
 		default:
 			return "", ErrInvalidRequest
 		}
@@ -436,13 +436,15 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 	action := strings.ToLower(strings.TrimSpace(request.Action))
 	domain := strings.ToLower(strings.TrimSpace(request.Domain))
 	slug := strings.ReplaceAll(domain, ".", "-")
-	fileName := "/etc/nginx/sites-available/server-panel-" + slug
-	linkName := "/etc/nginx/sites-enabled/server-panel-" + slug
+	// conf.d is the portable nginx include root used by RPM-based systems
+	// (including OpenCloudOS). Debian-style sites-available/sites-enabled
+	// directories are not guaranteed to exist on a Direct SSH target.
+	fileName := "/etc/nginx/conf.d/server-panel-" + slug + ".conf"
 	switch action {
 	case "list":
-		return "(find /etc/nginx/sites-enabled -maxdepth 1 -type l -printf '%f\\n' 2>/dev/null || true)", nil
+		return "(find /etc/nginx/conf.d -maxdepth 1 -type f -name 'server-panel-*.conf' -printf '%f\\n' 2>/dev/null || true)", nil
 	case "status":
-		return "nginx -t", nil
+		return "sudo -n nginx -t", nil
 	case "config":
 		return "sudo -n cat -- " + shellQuote(fileName), nil
 	case "create", "update":
@@ -459,10 +461,10 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 		// complete nginx configuration, and reload only after validation. A
 		// failed test restores the previous site instead of leaving a broken
 		// config active.
-		command := "set -eu; tmp=" + shellQuote(tmp) + "; backup=" + shellQuote(backup) + "; target=" + shellQuote(fileName) + "; link=" + shellQuote(linkName) + "; had=0; if sudo -n test -e \"$target\"; then sudo -n cp -- \"$target\" \"$backup\"; had=1; fi; printf '%s' " + shellQuote(content) + " > \"$tmp\"; sudo -n cp -- \"$tmp\" \"$target\"; sudo -n ln -sfn \"$target\" \"$link\"; if ! sudo -n nginx -t; then if [ \"$had\" = 1 ]; then sudo -n cp -- \"$backup\" \"$target\"; else sudo -n rm -f -- \"$target\" \"$link\"; fi; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; sudo -n systemctl reload nginx; rm -f -- \"$tmp\" \"$backup\""
+		command := "set -eu; tmp=" + shellQuote(tmp) + "; backup=" + shellQuote(backup) + "; target=" + shellQuote(fileName) + "; had=0; if sudo -n test -e \"$target\"; then sudo -n cp -- \"$target\" \"$backup\"; had=1; fi; printf '%s' " + shellQuote(content) + " > \"$tmp\"; sudo -n cp -- \"$tmp\" \"$target\"; if ! sudo -n nginx -t; then if [ \"$had\" = 1 ]; then sudo -n cp -- \"$backup\" \"$target\"; else sudo -n rm -f -- \"$target\"; fi; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; sudo -n systemctl reload nginx; rm -f -- \"$tmp\" \"$backup\""
 		return command, nil
 	case "delete":
-		return "sudo -n rm -f -- " + shellQuote(fileName) + " " + shellQuote(linkName) + " && sudo -n nginx -t", nil
+		return "sudo -n rm -f -- " + shellQuote(fileName) + " && sudo -n nginx -t && sudo -n systemctl reload nginx", nil
 	default:
 		return "", ErrInvalidRequest
 	}

@@ -99,7 +99,7 @@ func TestServiceEnforcesHostAccessAndDirectCommandVocabulary(t *testing.T) {
 		t.Fatalf("invalid version err=%v", err)
 	}
 	command, err := packageCommand("install", "nginx")
-	if err != nil || !strings.Contains(command, "apt-get") || strings.Contains(command, "rm -rf") {
+	if err != nil || !strings.Contains(command, "apt-get") || !strings.Contains(command, "sudo -n") || strings.Contains(command, "rm -rf") {
 		t.Fatalf("package command=%q err=%v", command, err)
 	}
 	if _, err := packageCommand("install", "arbitrary-command"); !errors.Is(err, ErrUnsupportedSoftware) {

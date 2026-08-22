@@ -40,6 +40,18 @@ func TestCommandVocabularyUsesFixedPlatformCommands(t *testing.T) {
 	}
 }
 
+func TestLinuxMutatingOperationsUseNonInteractiveSudo(t *testing.T) {
+	for _, request := range []protocol.OperationRequest{
+		{Area: "services", Action: "restart", Name: "sshd", Confirm: true},
+		{Area: "processes", Action: "terminate", PID: 42, Confirm: true},
+	} {
+		command, err := commandFor("linux", request)
+		if err != nil || !strings.Contains(command, "sudo -n") {
+			t.Fatalf("request %#v command=%q err=%v", request, command, err)
+		}
+	}
+}
+
 func TestCronValidationRejectsShellSyntaxAndAcceptsSafeSchedule(t *testing.T) {
 	if err := validate(protocol.OperationRequest{Area: "cron", Action: "create", Name: "nightly", Schedule: "0 2 * * *", Command: "echo ok; touch /tmp/pwned", Confirm: true}); err != ErrInvalidRequest {
 		t.Fatalf("unsafe cron command = %v", err)
@@ -80,8 +92,16 @@ func TestWebsiteCommandsUseValidatedNginxFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	command, err := commandFor("linux", request)
-	if err != nil || !strings.Contains(command, "nginx -t") || !strings.Contains(command, "systemctl reload nginx") || !strings.Contains(command, "had=0") || !strings.Contains(command, "backup") || !strings.Contains(command, "example.test") {
+	if err != nil || !strings.Contains(command, "nginx -t") || !strings.Contains(command, "systemctl reload nginx") || !strings.Contains(command, "had=0") || !strings.Contains(command, "backup") || !strings.Contains(command, "/etc/nginx/conf.d/server-panel-example-test.conf") || !strings.Contains(command, "example.test") {
 		t.Fatalf("website command=%q err=%v", command, err)
+	}
+	listCommand, err := commandFor("linux", protocol.OperationRequest{Area: "website", Action: "list"})
+	if err != nil || !strings.Contains(listCommand, "/etc/nginx/conf.d") {
+		t.Fatalf("website list command=%q err=%v", listCommand, err)
+	}
+	statusCommand, err := commandFor("linux", protocol.OperationRequest{Area: "website", Action: "status"})
+	if err != nil || !strings.Contains(statusCommand, "sudo -n nginx -t") {
+		t.Fatalf("website status command=%q err=%v", statusCommand, err)
 	}
 	if err := validate(protocol.OperationRequest{Area: "website", Action: "create", Domain: "example.test;rm", Root: "/var/www/example", Confirm: true}); err != ErrInvalidRequest {
 		t.Fatalf("unsafe website domain=%v", err)
