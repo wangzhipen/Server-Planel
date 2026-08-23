@@ -91,11 +91,6 @@ func (s *Server) aiOpsSnapshot(request *http.Request, user auth.User, host hosts
 		snapshot.WebsiteHealthy = websiteErr == nil
 		cancel()
 	}
-	if s.services.Docker != nil {
-		if docker, dockerErr := s.services.Docker.Snapshot(request.Context(), host.ID); dockerErr == nil {
-			snapshot.DockerInstalled, snapshot.DockerHealthy = docker.Host.Installed, docker.Host.Running
-		}
-	}
 	contextInput := map[string]map[string]any{
 		"dashboard":     {"hostId": host.ID, "hostName": host.Name, "os": host.OS, "connectionMode": host.ConnectionMode},
 		"monitoring":    {"capturedAt": sample.CapturedAt.UTC().Format(time.RFC3339), "cpuUsage": sample.CPU.Usage, "memoryUsage": sample.Memory.Usage, "processCount": sample.ProcessCount, "tcpConnections": sample.TCPConnections, "diskUsage": snapshot.DiskUsage, "networkErrors": snapshot.NetworkErrors},
@@ -104,6 +99,24 @@ func (s *Server) aiOpsSnapshot(request *http.Request, user auth.User, host hosts
 		"website":       {"health": snapshot.WebsiteHealthy},
 		"database":      {"health": snapshot.DatabaseHealthy},
 		"filesMetadata": {"available": s.services.DirectFiles != nil},
+	}
+	if s.services.Docker != nil {
+		if docker, dockerErr := s.services.Docker.Snapshot(request.Context(), host.ID); dockerErr == nil {
+			snapshot.DockerInstalled, snapshot.DockerHealthy = docker.Host.Installed, docker.Host.Running
+			containers := make([]map[string]any, 0, len(docker.Containers))
+			for _, item := range docker.Containers {
+				containers = append(containers, map[string]any{"name": safeAIContextValue(item.Name), "image": safeAIContextValue(item.Image), "status": safeAIContextValue(item.Status), "ports": safeAIContextValue(item.Ports)})
+			}
+			images := make([]map[string]any, 0, len(docker.Images))
+			for _, item := range docker.Images {
+				images = append(images, map[string]any{"repository": safeAIContextValue(item.Repository), "tag": safeAIContextValue(item.Tag), "size": safeAIContextValue(item.Size)})
+			}
+			composeStatus := "unavailable"
+			if strings.TrimSpace(docker.Host.ComposeVersion) != "" {
+				composeStatus = "available"
+			}
+			contextInput["docker"] = map[string]any{"installed": docker.Host.Installed, "health": docker.Host.Running, "compose": map[string]any{"status": composeStatus, "version": safeAIContextValue(docker.Host.ComposeVersion)}, "containers": containers, "images": images}
+		}
 	}
 	if s.services.Software != nil {
 		contextInput["software"] = map[string]any{"catalogCount": len(s.services.Software.Catalog())}
@@ -145,8 +158,8 @@ func (s *Server) aiOpsSnapshot(request *http.Request, user auth.User, host hosts
 			}
 		}
 	}
-	if snapshot.DockerInstalled {
-		contextInput["docker"] = map[string]any{"installed": true, "healthy": snapshot.DockerHealthy}
+	if _, exists := contextInput["docker"]; !exists {
+		contextInput["docker"] = map[string]any{"installed": snapshot.DockerInstalled, "health": snapshot.DockerHealthy, "compose": map[string]any{"status": "unavailable"}, "containers": []any{}, "images": []any{}}
 	}
 	contextData, err := aiops.BuildContext(contextInput)
 	if err != nil {
@@ -161,6 +174,13 @@ func (s *Server) aiOpsSnapshot(request *http.Request, user auth.User, host hosts
 		observations = append(observations, aiops.Observation{At: sample.CapturedAt, Component: finding.Component, Severity: finding.Severity, Message: finding.Reason})
 	}
 	return snapshot, contextData, observations, nil
+}
+
+func safeAIContextValue(value string) string {
+	if aiops.IsSensitive(value) {
+		return "[REDACTED]"
+	}
+	return strings.TrimSpace(value)
 }
 
 func serviceFailures(status string) int {

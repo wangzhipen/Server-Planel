@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -25,6 +26,7 @@ var (
 
 type Store interface {
 	Create(context.Context, Record) error
+	Delete(context.Context, string) error
 	Get(context.Context, string) (Record, error)
 	List(context.Context, int) ([]Record, error)
 }
@@ -93,6 +95,98 @@ func (s *Service) List(ctx context.Context, limit int) ([]Record, error) {
 		return nil, ErrUnavailable
 	}
 	return s.Store.List(ctx, limit)
+}
+
+// RunPolicy creates at most one backup for a policy period and then enforces
+// the policy retention count. The period check is based on persisted backup
+// records, so restarts cannot create duplicate daily/weekly backups.
+func (s *Service) RunPolicy(ctx context.Context, policy Policy, now time.Time) (Record, bool, error) {
+	if s == nil || s.Store == nil {
+		return Record{}, false, ErrUnavailable
+	}
+	if err := ValidatePolicy(policy); err != nil {
+		return Record{}, false, err
+	}
+	if !policy.Enabled {
+		return Record{}, false, nil
+	}
+	periodStart := policyPeriodStart(policy.Frequency, now.UTC())
+	records, err := s.Store.List(ctx, 1000)
+	if err != nil {
+		return Record{}, false, err
+	}
+	for _, item := range records {
+		if item.Kind == string(policy.Kind) && !item.CreatedAt.Before(periodStart) {
+			return Record{}, false, nil
+		}
+	}
+	created, err := s.Create(ctx, policy.Kind)
+	if err != nil {
+		return Record{}, false, err
+	}
+	if err := s.Prune(ctx, policy.Kind, policy.Retention); err != nil {
+		return Record{}, false, err
+	}
+	return created, true, nil
+}
+
+// Prune removes only backup artifacts owned by this service and their durable
+// metadata. Paths outside Directory are never deleted.
+func (s *Service) Prune(ctx context.Context, kind Kind, retention int) error {
+	if s == nil || s.Store == nil || !validKind(kind) || retention < 1 {
+		return ErrInvalid
+	}
+	records, err := s.Store.List(ctx, 1000)
+	if err != nil {
+		return err
+	}
+	filtered := make([]Record, 0, len(records))
+	for _, item := range records {
+		if item.Kind == string(kind) {
+			filtered = append(filtered, item)
+		}
+	}
+	sort.SliceStable(filtered, func(i, j int) bool { return filtered[i].CreatedAt.After(filtered[j].CreatedAt) })
+	if len(filtered) <= retention {
+		return nil
+	}
+	for _, item := range filtered[retention:] {
+		if err := s.removeOwnedFile(item.Path); err != nil {
+			return err
+		}
+		if err := s.Store.Delete(ctx, item.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) removeOwnedFile(path string) error {
+	root, err := filepath.Abs(s.Directory)
+	if err != nil {
+		return err
+	}
+	target, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(root, target)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+		return fmt.Errorf("backup path is outside retention directory")
+	}
+	if err := os.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func policyPeriodStart(frequency Frequency, now time.Time) time.Time {
+	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	if frequency == Weekly {
+		daysSinceMonday := (int(start.Weekday()) + 6) % 7
+		start = start.AddDate(0, 0, -daysSinceMonday)
+	}
+	return start
 }
 
 // Restore atomically replaces the configured source for the backup kind. The
