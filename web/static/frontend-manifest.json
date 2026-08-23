@@ -1,7 +1,7 @@
 {
   "frontendVersion": "v7.2.0",
-  "buildCommit": "runtime-bootstrap-fix",
+  "buildCommit": "d618b67",
   "apiContractHash": "162e167631006fd76f809104f0e2e7323cf2a93ff778033e268ce5e0899df584",
-  "assetHash": "9c1f14aa70aa6db141815980d722109db1c8bbeda9b17cff6660347a729f6b39",
+  "assetHash": "7a19548de76f8f192b710543e4dd23b45ffa7f81432ba0f4263bf447f1c44384",
   "featureManifestHash": "7e63b4044aa32ffbef94da3348b492575cd008bae0427140ccb1492c4ee46b0c"
 }
