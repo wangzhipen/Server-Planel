@@ -397,11 +397,7 @@ func main() {
 			b.WriteString("agent: not enrolled\n")
 		}
 		if dockerSnapshot, dockerErr := dockerService.Snapshot(ctx, host.ID); dockerErr == nil {
-			fmt.Fprintf(&b, "docker: installed=%v running=%v version=%s compose=%s accessMode=%s status=%s containers=%d images=%d\n", dockerSnapshot.Host.Installed, dockerSnapshot.Host.Running, dockerSnapshot.Host.DockerVersion, dockerSnapshot.Host.ComposeVersion, dockerSnapshot.Host.AccessMode, dockerSnapshot.Host.Status, len(dockerSnapshot.Containers), len(dockerSnapshot.Images))
-			fmt.Fprintf(&b, "docker logs summary: recentViewedEvents=%d\n", dockerLogEvents)
-			for _, container := range dockerSnapshot.Containers {
-				fmt.Fprintf(&b, "docker container: name=%s image=%s status=%s ports=%s\n", container.Name, container.Image, container.Status, container.Ports)
-			}
+			b.WriteString(formatAIDockerSnapshot(dockerSnapshot, dockerLogEvents))
 		} else {
 			b.WriteString("docker: no snapshot available\n")
 		}
@@ -470,6 +466,46 @@ func signalForTerminate() os.Signal { return syscall.SIGTERM }
 
 func formatAILogEntry(entry logcenter.Entry) string {
 	return fmt.Sprintf("log: time=%s source=%s level=%s hostId=%s taskId=%s\n", entry.CreatedAt.UTC().Format(time.RFC3339), entry.Source, entry.Level, entry.HostID, entry.TaskID)
+}
+
+// formatAIDockerSnapshot exposes only the bounded Docker operational summary
+// needed by the assistant. Docker names, images, statuses, and ports are
+// treated as untrusted metadata: values containing credential-like markers are
+// redacted before they cross the provider boundary.
+func formatAIDockerSnapshot(snapshot dockerservice.Snapshot, dockerLogEvents int) string {
+	health := "not_installed"
+	if snapshot.Host.Installed {
+		health = "unhealthy"
+		if snapshot.Host.Running {
+			health = "healthy"
+		}
+	}
+	composeStatus := "unavailable"
+	if strings.TrimSpace(snapshot.Host.ComposeVersion) != "" {
+		composeStatus = "available"
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "docker: installed=%v running=%v health=%s version=%s composeVersion=%s composeStatus=%s accessMode=%s status=%s containers=%d images=%d\n", snapshot.Host.Installed, snapshot.Host.Running, health, safeAIDockerValue(snapshot.Host.DockerVersion), safeAIDockerValue(snapshot.Host.ComposeVersion), composeStatus, safeAIDockerValue(snapshot.Host.AccessMode), safeAIDockerValue(snapshot.Host.Status), len(snapshot.Containers), len(snapshot.Images))
+	fmt.Fprintf(&b, "docker logs summary: recentViewedEvents=%d\n", dockerLogEvents)
+	for _, container := range snapshot.Containers {
+		fmt.Fprintf(&b, "docker container: name=%s image=%s status=%s ports=%s\n", safeAIDockerValue(container.Name), safeAIDockerValue(container.Image), safeAIDockerValue(container.Status), safeAIDockerValue(container.Ports))
+	}
+	for _, image := range snapshot.Images {
+		fmt.Fprintf(&b, "docker image: repository=%s tag=%s size=%s\n", safeAIDockerValue(image.Repository), safeAIDockerValue(image.Tag), safeAIDockerValue(image.Size))
+	}
+	return b.String()
+}
+
+func safeAIDockerValue(value string) string {
+	value = strings.TrimSpace(value)
+	lower := strings.ToLower(value)
+	for _, marker := range []string{"password", "token", "secret", "private key", "private_key", "credential", "authorization", "api key", "api_key", "apikey", "env="} {
+		if strings.Contains(lower, marker) {
+			return "[REDACTED]"
+		}
+	}
+	return value
 }
 
 func transferTaskStatus(status transfer.Status) taskcenter.Status {

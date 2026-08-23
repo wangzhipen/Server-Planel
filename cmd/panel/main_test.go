@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
 )
 
@@ -35,5 +36,39 @@ func TestFormatAILogEntryExcludesUntrustedMessage(t *testing.T) {
 		if !strings.Contains(context, marker) {
 			t.Fatalf("AI log context missing %q: %q", marker, context)
 		}
+	}
+}
+
+func TestFormatAIDockerSnapshotIncludesOperationalContext(t *testing.T) {
+	context := formatAIDockerSnapshot(dockerservice.Snapshot{
+		Host:       dockerservice.Host{Installed: true, Running: true, DockerVersion: "28.0.1", ComposeVersion: "2.27.0", AccessMode: "agent", Status: "running"},
+		Containers: []dockerservice.Container{{Name: "web", Image: "nginx:latest", Status: "Up (healthy)", Ports: "0.0.0.0:8080->80/tcp"}},
+		Images:     []dockerservice.Image{{Repository: "nginx", Tag: "latest", Size: "187MB"}},
+	}, 3)
+	for _, marker := range []string{
+		"containers=1", "images=1", "composeStatus=available", "health=healthy",
+		"docker container: name=web", "image=nginx:latest", "ports=0.0.0.0:8080->80/tcp",
+		"docker image: repository=nginx", "recentViewedEvents=3",
+	} {
+		if !strings.Contains(context, marker) {
+			t.Fatalf("Docker AI context missing %q: %q", marker, context)
+		}
+	}
+}
+
+func TestFormatAIDockerSnapshotRedactsForbiddenMetadata(t *testing.T) {
+	context := formatAIDockerSnapshot(dockerservice.Snapshot{
+		Host:       dockerservice.Host{Installed: true, Running: true, DockerVersion: "password=hidden", ComposeVersion: "2.27", AccessMode: "agent", Status: "running"},
+		Containers: []dockerservice.Container{{Name: "token=hidden", Image: "private key=hidden", Status: "env=hidden", Ports: "secret=hidden"}},
+		Images:     []dockerservice.Image{{Repository: "api_key=hidden", Tag: "latest", Size: "1MB"}},
+	}, 0)
+	lower := strings.ToLower(context)
+	for _, forbidden := range []string{"password", "token", "secret", "private key", "api_key", "env="} {
+		if strings.Contains(lower, forbidden) {
+			t.Fatalf("Docker AI context leaked forbidden marker %q: %q", forbidden, context)
+		}
+	}
+	if !strings.Contains(context, "[REDACTED]") {
+		t.Fatalf("Docker AI context did not redact unsafe metadata: %q", context)
 	}
 }
