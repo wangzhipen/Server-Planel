@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-const Version = "v7.1"
+const Version = "v7.3"
 
 type Route struct {
 	Name       string `json:"name"`
@@ -29,6 +29,7 @@ type Route struct {
 }
 
 var routes = []Route{
+	{Name: "runtime.manifest", Method: "GET", Path: "/api/runtime", Response: "RuntimeManifest", Feature: "runtime"},
 	{Name: "runtime.meta", Method: "GET", Path: "/api/v7/runtime", Response: "RuntimeMeta", Feature: "runtime"},
 	{Name: "runtime.events", Method: "GET", Path: "/api/v7/runtime/events", Response: "text/event-stream", Feature: "runtime"},
 	{Name: "features.list", Method: "GET", Path: "/api/v7/features", Response: "FeatureManifest", Permission: "authenticated", Feature: "runtime"},
@@ -67,9 +68,16 @@ var routes = []Route{
 	{Name: "website.manage", Method: "POST", Path: "/api/v4/hosts/{hostId}/website", Request: "WebsiteRequest", Response: "WebsiteResponse", Permission: "host-access", Feature: "website", Capability: "website", Breaking: true},
 	{Name: "database.manage", Method: "POST", Path: "/api/v4/hosts/{hostId}/database", Request: "DatabaseRequest", Response: "DatabaseResponse", Permission: "host-access", Feature: "database", Capability: "database", Breaking: true},
 	{Name: "backup.list", Method: "GET", Path: "/api/v4/backups", Response: "BackupList", Permission: "authenticated", Feature: "backup"},
+	{Name: "backup.policies", Method: "GET", Path: "/api/v7/backups/policies", Response: "BackupPolicyList", Permission: "authenticated", Feature: "backupPolicies"},
+	{Name: "backup.policies.save", Method: "POST", Path: "/api/v7/backups/policies", Request: "BackupPolicy", Response: "BackupPolicy", Permission: "admin", Feature: "backupPolicies"},
 	{Name: "plugins.list", Method: "GET", Path: "/api/v7/plugins", Response: "PluginList", Permission: "authenticated", Feature: "plugins"},
 	{Name: "automation.list", Method: "GET", Path: "/api/v7/automation", Response: "AutomationList", Permission: "authenticated", Feature: "automation"},
 	{Name: "ai.stream", Method: "POST", Path: "/api/v4/ai/chat/stream", Request: "AIRequest", Response: "text/event-stream", Permission: "authenticated", Feature: "ai"},
+	{Name: "ai.health.inspect", Method: "GET", Path: "/api/v7/ai/health", Response: "AIHealthReport", Permission: "host-access", Feature: "ai", Capability: "monitoring"},
+	{Name: "ai.incident.analyze", Method: "GET", Path: "/api/v7/ai/incidents", Response: "AIIncidentReport", Permission: "host-access", Feature: "ai", Capability: "monitoring"},
+	{Name: "ai.context.preview", Method: "GET", Path: "/api/v7/ai/context", Response: "AIContext", Permission: "host-access", Feature: "ai"},
+	{Name: "ai.knowledge", Method: "GET", Path: "/api/v7/ai/knowledge", Response: "AIKnowledgeList", Permission: "authenticated", Feature: "ai"},
+	{Name: "ai.knowledge.add", Method: "POST", Path: "/api/v7/ai/knowledge", Request: "AIKnowledgeEntry", Response: "AIKnowledgeEntry", Permission: "admin", Feature: "ai"},
 	{Name: "users.list", Method: "GET", Path: "/api/v4/users", Response: "UserList", Permission: "admin", Feature: "users"},
 	{Name: "settings.panel", Method: "GET", Path: "/api/v4/settings/panel", Response: "PanelSettings", Permission: "admin", Feature: "settings"},
 	{Name: "diagnostics.report", Method: "GET", Path: "/api/v7/diagnostics", Response: "DiagnosticsReport", Permission: "admin", Feature: "diagnostics"},

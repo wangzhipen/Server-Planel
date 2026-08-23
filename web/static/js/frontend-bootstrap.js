@@ -4,6 +4,7 @@
 (() => {
   let resolveReady;
   let ready = false;
+  let runtimeManifestAvailable = false;
   const readyPromise = new Promise((resolve) => {
     resolveReady = resolve;
   });
@@ -51,7 +52,32 @@
     fail,
   };
 
+  const validateRuntime = (runtime, contract) => {
+    const expected = globalThis.serverPanelFrontendManifest || {};
+    const actual = runtime || {};
+    const contractHash = contract?.hash || globalThis.SERVER_PANEL_API_CONTRACT?.hash || '';
+    const mismatches = [];
+    if (!runtimeManifestAvailable || !globalThis.serverPanelFrontendManifest || !expected.assetHash || !expected.apiContractHash || !expected.featureManifestHash || !actual.frontendHash || !actual.apiContractHash || !actual.featureManifestHash) mismatches.push('manifest-unavailable');
+    if (expected.assetHash !== actual.frontendHash) mismatches.push('frontend');
+    if (expected.apiContractHash !== actual.apiContractHash) mismatches.push('contract');
+    if (expected.featureManifestHash !== actual.featureManifestHash) mismatches.push('feature');
+    if (contractHash && contractHash !== actual.apiContractHash) mismatches.push('contract');
+    if (mismatches.length) { showStatus('系统正在升级，请稍候刷新…', 'error'); return false; }
+    return true;
+  };
+  proxy.validateRuntime = validateRuntime;
+
   globalThis.serverPanelBootstrap = proxy;
+  // Fetch the unversioned runtime manifest before page runtimes start. The
+  // API client repeats this check with the generated contract hash; this early
+  // probe makes a stale shell visible instead of allowing an old page script
+  // to fail with a raw global-object exception.
+  proxy.runtime = Promise.all([
+    globalThis.fetch('/api/runtime', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } }).then(response => response.ok ? response.json() : Promise.reject(new Error(`runtime manifest ${response.status}`))),
+    globalThis.fetch('/static/frontend-manifest.json', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } }).then(response => response.ok ? response.json() : Promise.reject(new Error(`frontend manifest ${response.status}`)))
+  ])
+    .then(([runtimeResponse, frontendManifest]) => { globalThis.serverPanelRuntimeManifest = runtimeResponse.manifest || runtimeResponse.runtime || runtimeResponse; globalThis.serverPanelFrontendManifest = frontendManifest || null; runtimeManifestAvailable = Boolean(globalThis.serverPanelRuntimeManifest && globalThis.serverPanelFrontendManifest); globalThis.dispatchEvent(new CustomEvent('serverpanel:runtime-manifest', { detail: globalThis.serverPanelRuntimeManifest })); return globalThis.serverPanelRuntimeManifest; })
+    .catch(error => { runtimeManifestAvailable = false; globalThis.serverPanelFrontendManifest = null; fail(error); return null; });
   if (!globalThis.serverPanelApi) globalThis.serverPanelApi = proxy;
   globalThis.addEventListener('serverpanel:api-ready', (event) => adopt(event.detail?.api || globalThis.serverPanelApi));
   globalThis.addEventListener('serverpanel:api-error', (event) => fail(event.detail?.error));

@@ -46,6 +46,25 @@ type Workflow struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+// Due reports whether a scheduled workflow should be considered for the
+// current scheduler tick. Schedules are intentionally small and explicit:
+// daily and weekly are accepted in addition to the existing validated cron
+// expression seam, keeping the Task Center auditable and predictable.
+func (w Workflow) Due(now time.Time) bool {
+	if !w.Enabled || strings.ToLower(strings.TrimSpace(w.Trigger)) != "schedule" {
+		return false
+	}
+	schedule := strings.ToLower(strings.TrimSpace(w.Schedule))
+	switch schedule {
+	case "daily":
+		return now.UTC().Hour() == 0
+	case "weekly":
+		return now.UTC().Hour() == 0 && now.UTC().Weekday() == time.Monday
+	default:
+		return false
+	}
+}
+
 type Run struct {
 	ID         string     `json:"id"`
 	WorkflowID string     `json:"workflowId"`
@@ -64,6 +83,7 @@ type Store interface {
 	DeleteWorkflow(context.Context, string) error
 	CreateRun(context.Context, Run) error
 	UpdateRun(context.Context, Run) error
+	HasRunSince(context.Context, string, time.Time) (bool, error)
 }
 
 type Service struct {
@@ -161,6 +181,42 @@ func (s *Service) Start(ctx context.Context, userID, id string, execute func(con
 	return run, nil
 }
 
+// RunDue executes enabled daily/weekly workflows through the same Start seam
+// used by the HTTP Task Center. Callers own the scheduler lifecycle and audit
+// sink; this method only selects due workflows and never executes shell text.
+func (s *Service) RunDue(ctx context.Context, userID string, now time.Time, execute func(context.Context, Action) error) ([]Run, error) {
+	items, err := s.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	runs := make([]Run, 0)
+	for _, item := range items {
+		if !item.Due(now) {
+			continue
+		}
+		alreadyRun, runCheckErr := s.HasRunSince(ctx, item.ID, now.UTC().Truncate(24*time.Hour))
+		if runCheckErr != nil {
+			return runs, runCheckErr
+		}
+		if alreadyRun {
+			continue
+		}
+		run, runErr := s.Start(ctx, userID, item.ID, execute)
+		if runErr != nil {
+			return runs, runErr
+		}
+		runs = append(runs, run)
+	}
+	return runs, nil
+}
+
+func (s *Service) HasRunSince(ctx context.Context, workflowID string, since time.Time) (bool, error) {
+	if s == nil || s.Store == nil || !safeID(workflowID) {
+		return false, ErrInvalid
+	}
+	return s.Store.HasRunSince(ctx, workflowID, since.UTC())
+}
+
 func valid(workflow Workflow) bool {
 	if strings.TrimSpace(workflow.Name) == "" || len(workflow.Name) > 128 || len(workflow.Actions) == 0 || len(workflow.Actions) > 16 {
 		return false
@@ -173,7 +229,10 @@ func valid(workflow Workflow) bool {
 		return false
 	}
 	for _, action := range workflow.Actions {
-		if action.Type != "health_check" && action.Type != "backup" {
+		if action.Type != "health_check" && action.Type != "backup" && action.Type != "log_cleanup" {
+			return false
+		}
+		if action.Type == "log_cleanup" && !safeID(action.Target) {
 			return false
 		}
 		if action.Type != "backup" && !safeID(action.HostID) {
@@ -190,6 +249,9 @@ func safeSchedule(value string) bool {
 	value = strings.TrimSpace(value)
 	if len(value) == 0 || len(value) > 128 || strings.ContainsAny(value, ";&|`$\r\n") {
 		return false
+	}
+	if strings.EqualFold(value, "daily") || strings.EqualFold(value, "weekly") {
+		return true
 	}
 	parts := strings.Fields(value)
 	return len(parts) == 5
@@ -275,6 +337,16 @@ func (s *MemoryStore) UpdateRun(_ context.Context, item Run) error {
 	defer s.mu.Unlock()
 	s.runs[item.ID] = item
 	return nil
+}
+func (s *MemoryStore) HasRunSince(_ context.Context, workflowID string, since time.Time) (bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, item := range s.runs {
+		if item.WorkflowID == workflowID && !item.CreatedAt.Before(since.UTC()) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 type SQLiteStore struct{ DB *sql.DB }
@@ -362,6 +434,11 @@ func (s *SQLiteStore) UpdateRun(ctx context.Context, item Run) error {
 	}
 	_, err := s.DB.ExecContext(ctx, `UPDATE automation_runs SET status=?,message=?,finished_at=? WHERE id=?`, item.Status, item.Message, finished, item.ID)
 	return err
+}
+func (s *SQLiteStore) HasRunSince(ctx context.Context, workflowID string, since time.Time) (bool, error) {
+	var found int
+	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM automation_runs WHERE workflow_id=? AND created_at>=? AND created_at<?)`, workflowID, since.UTC().Format(time.RFC3339Nano), since.UTC().Add(24*time.Hour).Format(time.RFC3339Nano)).Scan(&found)
+	return found == 1, err
 }
 
 func (s *Service) now() time.Time {

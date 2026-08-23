@@ -17,9 +17,11 @@ import (
 
 	legacyassets "github.com/dapenginfo/server-panel-v4/css"
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/aiops"
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
@@ -333,6 +335,7 @@ func main() {
 	healthCheckService.StartScheduler(context.Background(), hosts.User{ID: "scheduler", Role: "admin"}, nil, time.Hour)
 	alertService := alerts.NewService(hostResolver, alerts.NewSQLiteRepository(migrations.Database()))
 	settingsService := settings.NewService(settings.NewSQLiteStore(migrations.Database()))
+	aiKnowledge := aiops.NewKnowledgeStoreDB(migrations.Database())
 	aiService := ai.NewService(migrations.Database(), ai.Config{ProviderID: env("PANEL_AI_PROVIDER_ID", "default"), ProviderName: env("PANEL_AI_PROVIDER_NAME", "AI Provider"), BaseURL: env("PANEL_AI_BASE_URL", ""), Model: env("PANEL_AI_MODEL", ""), APIKey: env("PANEL_AI_API_KEY", ""), Reasoning: env("PANEL_AI_REASONING", "false") == "true", Context: func(ctx context.Context, userID, role, hostID, contextType string) (string, error) {
 		user := hosts.User{ID: userID, Role: role}
 		host, err := hostResolver.AuthorizeHost(user, hostID)
@@ -376,7 +379,9 @@ func main() {
 			}
 		}
 		dockerLogEvents := 0
+		recentLogCount := 0
 		if entries, _, logErr := logCenterService.List(ctx, logcenter.Filter{HostID: host.ID, Limit: 20}); logErr == nil {
+			recentLogCount = len(entries)
 			fmt.Fprintf(&b, "logs: recent=%d\n", len(entries))
 			for _, entry := range entries {
 				if entry.Source == "user" && strings.HasPrefix(strings.ToLower(entry.Message), "docker logs viewed") {
@@ -414,10 +419,57 @@ func main() {
 		if records, backupErr := backupService.List(ctx, 20); backupErr == nil {
 			fmt.Fprintf(&b, "backups: recent=%d\n", len(records))
 		}
-		// Website and database details remain structured status owned by their
-		// existing APIs; no credentials or arbitrary output are passed to AI.
-		b.WriteString("website: use authorized website status endpoint\n")
-		b.WriteString("database: use authorized database status endpoint\n")
+		websiteHealthy := false
+		if operationService != nil {
+			websiteContext, cancel := context.WithTimeout(ctx, 5*time.Second)
+			_, websiteErr := operationService.Run(websiteContext, user, host.ID, protocol.OperationRequest{Area: "website", Action: "status"})
+			cancel()
+			websiteHealthy = websiteErr == nil
+		}
+		databaseHealthy := false
+		if migrations.Database() != nil {
+			databaseContext, cancel := context.WithTimeout(ctx, 2*time.Second)
+			databaseHealthy = migrations.Database().PingContext(databaseContext) == nil
+			cancel()
+		}
+		structured := map[string]map[string]any{
+			"dashboard":     {"hostId": host.ID, "hostName": host.Name, "os": host.OS, "connectionMode": host.ConnectionMode},
+			"monitoring":    {"capturedAt": sample.CapturedAt.UTC().Format(time.RFC3339), "cpuUsage": sample.CPU.Usage, "memoryUsage": sample.Memory.Usage, "processCount": sample.ProcessCount, "tcpConnections": sample.TCPConnections},
+			"filesMetadata": {"available": true},
+			"software":      {"catalogCount": len(softwareService.Catalog())},
+			"services":      {"status": sample.ServiceStatus},
+			"processes":     {"count": sample.ProcessCount},
+			"website":       {"health": websiteHealthy},
+			"database":      {"health": databaseHealthy},
+			"backup":        {"recentCount": backupCount(backupService, ctx)},
+			"logs":          {"recentCount": recentLogCount},
+			"tasks":         {"recentCount": taskCount(taskCenterService, ctx, userID, role, host.ID)},
+		}
+		if dockerSnapshot, dockerErr := dockerService.Snapshot(ctx, host.ID); dockerErr == nil {
+			containers := make([]map[string]any, 0, len(dockerSnapshot.Containers))
+			for _, item := range dockerSnapshot.Containers {
+				containers = append(containers, map[string]any{"name": safeAIDockerValue(item.Name), "image": safeAIDockerValue(item.Image), "status": safeAIDockerValue(item.Status), "ports": safeAIDockerValue(item.Ports)})
+			}
+			images := make([]map[string]any, 0, len(dockerSnapshot.Images))
+			for _, item := range dockerSnapshot.Images {
+				images = append(images, map[string]any{"repository": safeAIDockerValue(item.Repository), "tag": safeAIDockerValue(item.Tag), "size": safeAIDockerValue(item.Size)})
+			}
+			composeStatus := "unavailable"
+			if strings.TrimSpace(dockerSnapshot.Host.ComposeVersion) != "" {
+				composeStatus = "available"
+			}
+			structured["docker"] = map[string]any{"installed": dockerSnapshot.Host.Installed, "health": dockerSnapshot.Host.Running, "compose": map[string]any{"status": composeStatus, "version": safeAIDockerValue(dockerSnapshot.Host.ComposeVersion)}, "containers": containers, "images": images}
+		}
+		if contextData, buildErr := aiops.BuildContext(structured); buildErr != nil {
+			return "", buildErr
+		} else {
+			contextData.Knowledge = aiKnowledge.List(5)
+			b.WriteString("v7.3Context=")
+			b.WriteString(contextData.String())
+			b.WriteByte('\n')
+		}
+		fmt.Fprintf(&b, "website: healthy=%v\n", websiteHealthy)
+		fmt.Fprintf(&b, "database: healthy=%v\n", databaseHealthy)
 		fmt.Fprintf(&b, "contextType=%s\n", contextType)
 		b.WriteString("The assistant is read-only: it must not execute commands or mutate resources; any suggested command requires explicit user confirmation.")
 		return b.String(), nil
@@ -431,9 +483,12 @@ func main() {
 	dashboardService := &dashboard.Service{Hosts: hostResolver, Agents: agents, Monitor: monitorService, Transfers: transferService, Desktop: remoteDesktop, Inventory: inventoryService, Docker: dockerService}
 	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter(), Audit: auditService}
 	directFileHandler := &directfile.Handler{Auth: authService, Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Roots: parseDirectFileRoots(os.Getenv("PANEL_V4_DIRECT_ALLOWED_ROOTS")), Audit: auditService}
-	services := web.Services{Database: migrations.Database(), Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, TaskCenter: taskCenterService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DatabaseService: databaseService, DatabaseBackups: databaseservice.NewSQLiteBackupStore(migrations.Database()), HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, LegacyRoot: legacyRoot, LegacyFS: embeddedLegacyFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService}
+	services := web.Services{Database: migrations.Database(), Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DatabaseService: databaseService, DatabaseBackups: databaseservice.NewSQLiteBackupStore(migrations.Database()), HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, LegacyRoot: legacyRoot, LegacyFS: embeddedLegacyFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	panelHandler := web.NewServer(services)
+	schedulerContext, schedulerCancel := context.WithCancel(context.Background())
+	defer schedulerCancel()
+	panelHandler.StartAutomationScheduler(schedulerContext, "scheduler", time.Minute)
 	server := &http.Server{Addr: address, Handler: panelHandler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
 	log.Printf("V4 panel HTTP listening on %s", address)
 	errCh := make(chan error, 1)
@@ -450,6 +505,7 @@ func main() {
 		}
 	case sig := <-signalCh:
 		log.Printf("V4 panel shutting down on %s", sig)
+		schedulerCancel()
 		panelHandler.ShutdownRuntimeEvents()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -466,6 +522,28 @@ func signalForTerminate() os.Signal { return syscall.SIGTERM }
 
 func formatAILogEntry(entry logcenter.Entry) string {
 	return fmt.Sprintf("log: time=%s source=%s level=%s hostId=%s taskId=%s\n", entry.CreatedAt.UTC().Format(time.RFC3339), entry.Source, entry.Level, entry.HostID, entry.TaskID)
+}
+
+func backupCount(service *backup.Service, ctx context.Context) int {
+	if service == nil {
+		return 0
+	}
+	items, err := service.List(ctx, 20)
+	if err != nil {
+		return 0
+	}
+	return len(items)
+}
+
+func taskCount(service *taskcenter.Service, ctx context.Context, userID, role, hostID string) int {
+	if service == nil {
+		return 0
+	}
+	items, _, err := service.List(ctx, userID, role, taskcenter.Filter{HostID: hostID, Limit: 20})
+	if err != nil {
+		return 0
+	}
+	return len(items)
 }
 
 // formatAIDockerSnapshot exposes only the bounded Docker operational summary

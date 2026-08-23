@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestAutomationWorkflowRunsTypedActions(t *testing.T) {
@@ -19,6 +20,26 @@ func TestAutomationWorkflowRunsTypedActions(t *testing.T) {
 	})
 	if err != nil || run.Status != Success || len(seen) != 2 {
 		t.Fatalf("run=%#v seen=%#v err=%v", run, seen, err)
+	}
+}
+
+func TestAutomationRunDueIsIdempotentForTheSameDay(t *testing.T) {
+	service := NewService(NewMemoryStore())
+	_, err := service.Create(context.Background(), Workflow{Name: "daily", Trigger: "schedule", Schedule: "daily", Enabled: true, Actions: []Action{{Type: "health_check", HostID: "host-1"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 8, 24, 0, 0, 0, 0, time.UTC)
+	service.Now = func() time.Time { return now }
+	called := 0
+	if runs, runErr := service.RunDue(context.Background(), "scheduler", now, func(context.Context, Action) error { called++; return nil }); runErr != nil || len(runs) != 1 {
+		t.Fatalf("first due run=%#v err=%v", runs, runErr)
+	}
+	if runs, runErr := service.RunDue(context.Background(), "scheduler", now.Add(time.Minute), func(context.Context, Action) error { called++; return nil }); runErr != nil || len(runs) != 0 {
+		t.Fatalf("duplicate due run=%#v err=%v", runs, runErr)
+	}
+	if called != 1 {
+		t.Fatalf("expected one action, got %d", called)
 	}
 }
 

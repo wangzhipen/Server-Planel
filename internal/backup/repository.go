@@ -13,6 +13,10 @@ func (s *SQLiteStore) Create(ctx context.Context, item Record) error {
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO backups (id,kind,name,path,sha256,size,created_at) VALUES (?,?,?,?,?,?,?)`, item.ID, item.Kind, item.Name, item.Path, item.SHA256, item.Size, item.CreatedAt.UTC().Format(time.RFC3339Nano))
 	return err
 }
+func (s *SQLiteStore) Delete(ctx context.Context, id string) error {
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM backups WHERE id=?`, id)
+	return err
+}
 func (s *SQLiteStore) Get(ctx context.Context, id string) (Record, error) {
 	var item Record
 	var created string
@@ -24,7 +28,7 @@ func (s *SQLiteStore) Get(ctx context.Context, id string) (Record, error) {
 	return item, err
 }
 func (s *SQLiteStore) List(ctx context.Context, limit int) ([]Record, error) {
-	if limit <= 0 || limit > 100 {
+	if limit <= 0 || limit > 1000 {
 		limit = 50
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT id FROM backups ORDER BY created_at DESC LIMIT ?`, limit)

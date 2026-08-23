@@ -18,7 +18,7 @@
   const reconnect = () => {
     if (stopped) return;
     source?.close();
-    source = new EventSource('/api/v7/runtime/events', { withCredentials: true });
+    source = new EventSource('/api/runtime/events', { withCredentials: true });
     source.onopen = () => { retry = 500; };
     const handle = event => {
       let detail = {};
@@ -31,21 +31,21 @@
         if (runtimeChanged(previous, runtime)) {
           globalThis.serverPanelApi.syncRuntime(true).catch(() => {});
         }
-      } else if (detail.type === 'runtime.version_changed' || detail.type === 'contract.changed') {
+      } else if (detail.type === 'runtime.version_changed' || detail.type === 'contract.changed' || detail.type === 'version_changed' || detail.type === 'contract_changed' || detail.type === 'feature_changed' || detail.type === 'permission_changed' || detail.type === 'agent_changed') {
         globalThis.serverPanelApi.syncRuntime(true).catch(() => {});
       } else if (detail.type !== 'runtime.ready') {
         globalThis.dispatchEvent(new CustomEvent('serverpanel:invalidate', { detail }));
       }
     };
     source.onmessage = handle;
-    ['runtime.ready', 'runtime.version_changed', 'contract.changed', 'features.changed', 'permissions.changed', 'host.capabilities_changed', 'agent.changed'].forEach(type => source.addEventListener(type, handle));
+    ['runtime.ready', 'runtime.version_changed', 'contract.changed', 'features.changed', 'permissions.changed', 'host.capabilities_changed', 'agent.changed', 'version_changed', 'contract_changed', 'feature_changed', 'permission_changed', 'agent_changed'].forEach(type => source.addEventListener(type, handle));
     source.onerror = () => {
       source?.close();
       setTimeout(reconnect, retry);
       retry = Math.min(retry * 2, 10000);
     };
   };
-  ['runtime.ready', 'runtime.version_changed', 'contract.changed', 'features.changed', 'permissions.changed', 'host.capabilities_changed', 'agent.changed'].forEach(type => {
+  ['runtime.ready', 'runtime.version_changed', 'contract.changed', 'features.changed', 'permissions.changed', 'host.capabilities_changed', 'agent.changed', 'version_changed', 'contract_changed', 'feature_changed', 'permission_changed', 'agent_changed'].forEach(type => {
     document.addEventListener(type, () => globalThis.serverPanelApi.syncRuntime(true).catch(() => {}));
   });
   globalThis.addEventListener('serverpanel:runtime-changed', () => globalThis.dispatchEvent(new CustomEvent('serverpanel:invalidate')));

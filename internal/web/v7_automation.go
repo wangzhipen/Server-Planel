@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/automation"
@@ -196,7 +198,125 @@ func (s *Server) executeAutomationAction(ctx context.Context, user auth.User, ac
 		}
 		_, err := s.services.Backups.Create(ctx, backup.Kind(action.Target))
 		return err
+	case "log_cleanup":
+		if s.services.LogCenter == nil {
+			return errors.New("log center unavailable")
+		}
+		days, err := strconv.Atoi(action.Target)
+		if err != nil || days < 1 || days > 365 {
+			return errors.New("log cleanup retention is invalid")
+		}
+		_, err = s.services.LogCenter.PurgeBefore(ctx, time.Now().UTC().AddDate(0, 0, -days))
+		return err
 	default:
 		return errors.New("automation action is not enabled")
 	}
+}
+
+func (s *Server) runDueBackupPolicies(ctx context.Context, actor auth.User, now time.Time) {
+	if s == nil || s.services.Backups == nil || s.services.BackupPolicies == nil {
+		return
+	}
+	for _, policy := range s.services.BackupPolicies.List(ctx) {
+		if !policy.Enabled {
+			continue
+		}
+		record, created, err := s.services.Backups.RunPolicy(ctx, policy, now)
+		if err != nil {
+			s.recordAudit(ctx, actor, "backup.policy.run", "", policy.ID, "failed", "scheduled backup policy failed")
+			continue
+		}
+		if !created {
+			continue
+		}
+		var tracked taskcenter.Task
+		if s.services.TaskCenter != nil {
+			tracked, err = s.services.TaskCenter.Create(ctx, taskcenter.Task{ID: uuid.NewString(), UserID: actor.ID, Source: taskcenter.SourceAutomation, SourceID: policy.ID, Name: "Backup policy " + policy.Name})
+			if err == nil {
+				tracked, err = s.services.TaskCenter.Transition(ctx, actor.ID, actor.Role, tracked.ID, taskcenter.Running, "备份策略执行中")
+			}
+			if err == nil {
+				_, err = s.services.TaskCenter.Transition(ctx, actor.ID, actor.Role, tracked.ID, taskcenter.Success, "备份完成: "+record.Name)
+			}
+		}
+		if err != nil {
+			s.recordAudit(ctx, actor, "backup.policy.run", "", policy.ID, "failed", "scheduled backup task tracking failed")
+			continue
+		}
+		s.recordAudit(ctx, actor, "backup.policy.run", "", policy.ID, "success", "scheduled backup policy completed")
+	}
+}
+
+// StartAutomationScheduler runs the small, typed automation set in-process.
+// The scheduler is context-owned and keeps task/audit state on the same seams
+// as manually triggered workflows. It never evaluates shell text or arbitrary
+// cron commands.
+func (s *Server) StartAutomationScheduler(ctx context.Context, userID string, interval time.Duration) {
+	if s == nil || (s.services.Automation == nil && s.services.BackupPolicies == nil) {
+		return
+	}
+	if interval <= 0 {
+		interval = time.Minute
+	}
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				actor := auth.User{ID: userID, Role: "admin"}
+				items := []automation.Workflow{}
+				if s.services.Automation != nil {
+					listed, err := s.services.Automation.List(ctx)
+					if err == nil {
+						items = listed
+					}
+				}
+				for _, workflow := range items {
+					if !workflow.Due(now) {
+						continue
+					}
+					day := now.UTC().Truncate(24 * time.Hour)
+					alreadyRun, runCheckErr := s.services.Automation.HasRunSince(ctx, workflow.ID, day)
+					if runCheckErr != nil || alreadyRun {
+						continue
+					}
+					var tracked taskcenter.Task
+					var trackingErr error
+					if s.services.TaskCenter != nil {
+						hostID := ""
+						if len(workflow.Actions) > 0 {
+							hostID = workflow.Actions[0].HostID
+						}
+						tracked, trackingErr = s.services.TaskCenter.Create(ctx, taskcenter.Task{ID: uuid.NewString(), UserID: actor.ID, Source: taskcenter.SourceAutomation, SourceID: workflow.ID, HostID: hostID, Name: "Automation " + workflow.Name})
+						if trackingErr == nil {
+							tracked, trackingErr = s.services.TaskCenter.Transition(ctx, actor.ID, actor.Role, tracked.ID, taskcenter.Running, "自动化执行中")
+						}
+						if trackingErr != nil {
+							continue
+						}
+					}
+					_, runErr := s.services.Automation.Start(ctx, actor.ID, workflow.ID, func(actionCtx context.Context, action automation.Action) error {
+						return s.executeAutomationAction(actionCtx, actor, action)
+					})
+					if runErr != nil {
+						if s.services.TaskCenter != nil {
+							_, _ = s.services.TaskCenter.Transition(ctx, actor.ID, actor.Role, tracked.ID, taskcenter.Failed, runErr.Error())
+						}
+						s.recordAudit(ctx, actor, "automation.schedule", "", workflow.ID, "failed", "scheduled automation failed")
+						continue
+					}
+					if s.services.TaskCenter != nil {
+						_, _ = s.services.TaskCenter.Transition(ctx, actor.ID, actor.Role, tracked.ID, taskcenter.Success, "自动化执行完成")
+					}
+					s.recordAudit(ctx, actor, "automation.schedule", "", workflow.ID, "success", "scheduled automation completed")
+				}
+				// Backup policies are persisted independently from automation
+				// workflows and use the same context-owned scheduler lifecycle.
+				s.runDueBackupPolicies(ctx, actor, now)
+			}
+		}
+	}()
 }

@@ -57,11 +57,21 @@
 
   const syncRuntime = async (force = false) => {
     if (syncPromise && !force) return syncPromise;
-    syncPromise = nativeFetch('/api/v7/runtime', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
+    syncPromise = nativeFetch('/api/runtime', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
+      .then(response => response.status === 404 ? nativeFetch('/api/v7/runtime', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } }) : response)
       .then(async response => {
         const body = await readBody(response);
         if (!response.ok) throw new Error(body.message || `运行时检查失败（${response.status}）`);
-        const meta = body.runtime || body;
+        const raw = body.manifest || body.runtime || body;
+        const meta = {
+          ...raw,
+          serverVersion: raw.serverVersion || raw.version || body.version,
+          buildCommit: raw.buildCommit || raw.commit || body.commit,
+          featureManifestHash: raw.featureManifestHash || body.featureManifestHash || '',
+          frontendVersion: raw.frontendVersion || raw.version || body.version,
+          apiContractHash: raw.apiContractHash || body.apiContractHash,
+          frontendHash: raw.frontendHash || body.frontendHash,
+        };
         const previous = startupMeta;
         startupMeta = meta;
         const contractChanged = Boolean(contract.hash && meta.apiContractHash && contract.hash !== meta.apiContractHash);
@@ -76,7 +86,7 @@
         if (contractChanged || identityChanged) {
           if (identityChanged) dispatch('serverpanel:runtime-changed', { previous, runtime: meta });
           if (contractChanged) dispatch('serverpanel:contract-mismatch', { expected: contract.hash, actual: meta.apiContractHash, runtime: meta });
-          const guard = `${meta.serverVersion || ''}:${meta.apiContractHash || ''}:${meta.frontendHash || ''}`;
+          const guard = `${meta.serverVersion || ''}:${meta.buildCommit || ''}:${meta.apiContractHash || ''}:${meta.frontendHash || ''}:${meta.featureManifestHash || ''}`;
           const seen = sessionStorage.getItem('serverpanel-runtime-reload');
           if (seen !== guard) {
             sessionStorage.setItem('serverpanel-runtime-reload', guard);
@@ -126,9 +136,18 @@
     contract,
     get startupMeta() { return startupMeta; }
   });
-  globalThis.serverPanelApi = api;
-  globalThis.api = api;
-  globalThis.serverPanelBootstrap?.adopt(api);
-  globalThis.dispatchEvent(new CustomEvent('serverpanel:api-ready', { detail: { api } }));
-  syncRuntime().catch(error => dispatch('serverpanel:runtime-error', { error }));
+  const publishReady = () => {
+    // frontend-bootstrap owns the serverPanelApi proxy until this check has
+    // passed; page runtimes never observe an unvalidated concrete client.
+    globalThis.api = api;
+    globalThis.serverPanelBootstrap?.adopt(api);
+    globalThis.dispatchEvent(new CustomEvent('serverpanel:api-ready', { detail: { api } }));
+  };
+  const runtimeGate = globalThis.serverPanelBootstrap?.runtime || Promise.resolve(null);
+  runtimeGate.then(() => syncRuntime()).then(meta => {
+    if (globalThis.serverPanelBootstrap?.validateRuntime(meta, contract) !== false) publishReady();
+  }).catch(error => {
+    dispatch('serverpanel:runtime-error', { error });
+    globalThis.serverPanelBootstrap?.fail(error);
+  });
 })();

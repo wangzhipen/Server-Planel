@@ -1,0 +1,55 @@
+// Command contractgate verifies that generated browser contract artifacts are
+// committed together with the Go route registry. It never rewrites files.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/dapenginfo/server-panel-v4/internal/contract"
+	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
+)
+
+func main() {
+	root := "."
+	generatedPath := filepath.Join(root, "web", "static", "generated", "api-contract.js")
+	generated, err := os.ReadFile(generatedPath)
+	if err != nil {
+		fail("read generated contract", err)
+	}
+	if strings.TrimSpace(string(generated)) != strings.TrimSpace(contract.JavaScript()) {
+		fail("generated api contract is stale; run go run ./cmd/contractgen", nil)
+	}
+	manifestPath := filepath.Join(root, "web", "static", "frontend-manifest.json")
+	manifestBytes, err := os.ReadFile(manifestPath)
+	if err != nil {
+		fail("read frontend manifest", err)
+	}
+	var manifest struct {
+		APIContractHash string `json:"apiContractHash"`
+		AssetHash       string `json:"assetHash"`
+	}
+	if err := json.Unmarshal(manifestBytes, &manifest); err != nil {
+		fail("parse frontend manifest", err)
+	}
+	if manifest.APIContractHash != contract.Hash() {
+		fail(fmt.Sprintf("frontend manifest contract hash %s != %s", manifest.APIContractHash, contract.Hash()), nil)
+	}
+	assetHash := runtimecontract.HashDirectoryExcluding(filepath.Join(root, "web", "static"), "frontend-manifest.json")
+	if manifest.AssetHash != assetHash {
+		fail(fmt.Sprintf("frontend manifest asset hash %s != %s", manifest.AssetHash, assetHash), nil)
+	}
+	fmt.Println("contract gate: PASS", contract.Hash())
+}
+
+func fail(message string, err error) {
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "contract gate: FAIL: %s: %v\n", message, err)
+	} else {
+		fmt.Fprintln(os.Stderr, "contract gate: FAIL:", message)
+	}
+	os.Exit(1)
+}

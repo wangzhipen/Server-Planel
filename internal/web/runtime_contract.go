@@ -32,7 +32,11 @@ func (s *Server) runtimeAPI(writer http.ResponseWriter, request *http.Request) {
 		writeAPIError(writer, http.StatusMethodNotAllowed, "runtime metadata is read-only")
 		return
 	}
-	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "runtime": s.runtimeMeta})
+	manifest := s.runtimeMeta.Manifest()
+	// Keep the V7.2 nested Metadata response while exposing the V7.3 flat
+	// manifest fields. This makes the new endpoint safe for old clients and
+	// gives bootstrap code one canonical shape to validate.
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "runtime": s.runtimeMeta, "manifest": manifest, "version": manifest["version"], "commit": manifest["commit"], "buildTime": manifest["buildTime"], "apiContractHash": manifest["apiContractHash"], "frontendHash": manifest["frontendHash"], "featureManifestHash": manifest["featureManifestHash"], "schemaVersion": manifest["schemaVersion"], "agentProtocolVersion": manifest["agentProtocolVersion"], "featureManifest": manifest["featureManifest"]})
 }
 
 func (s *Server) featuresAPI(writer http.ResponseWriter, request *http.Request) {
@@ -251,5 +255,26 @@ func (s *Server) PublishRuntimeEvent(eventType string) {
 	if s.runtimeEvents == nil {
 		return
 	}
-	s.runtimeEvents.Publish(runtimecontract.Event{Type: eventType, Meta: s.runtimeMeta})
+	event := runtimecontract.Event{Type: eventType, Meta: s.runtimeMeta}
+	s.runtimeEvents.Publish(event)
+	if canonical := canonicalRuntimeEvent(eventType); canonical != "" && canonical != eventType {
+		s.runtimeEvents.Publish(runtimecontract.Event{Type: canonical, Meta: s.runtimeMeta})
+	}
+}
+
+func canonicalRuntimeEvent(eventType string) string {
+	switch strings.TrimSpace(eventType) {
+	case "runtime.version_changed", "version.changed":
+		return runtimecontract.RuntimeEventVersionChanged
+	case "contract.changed", "runtime.contract_changed":
+		return runtimecontract.RuntimeEventContractChanged
+	case "features.changed", "feature.changed", "runtime.feature_changed":
+		return runtimecontract.RuntimeEventFeatureChanged
+	case "permissions.changed", "permission.changed", "runtime.permission_changed":
+		return runtimecontract.RuntimeEventPermissionChanged
+	case "agent.changed", "runtime.agent_changed":
+		return runtimecontract.RuntimeEventAgentChanged
+	default:
+		return ""
+	}
 }
