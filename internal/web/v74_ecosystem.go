@@ -1,11 +1,13 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/appcenter"
@@ -75,14 +77,11 @@ func (s *Server) v74OverviewAPI(writer http.ResponseWriter, request *http.Reques
 		}
 		status := "unknown"
 		if host.ConnectionMode == "agent" {
-			counts["agent"]++
 			if s.services.Agents != nil {
 				if record, agentErr := s.services.Agents.ByHost(request.Context(), host.ID); agentErr == nil {
 					status = strings.ToLower(strings.TrimSpace(record.Status))
 				}
 			}
-		} else {
-			counts["direct"]++
 		}
 		if status != "online" && host.ConnectionMode == "direct" && s.services.Monitor != nil {
 			if _, collectErr := s.services.Monitor.Collect(request.Context(), actor, host.ID); collectErr == nil {
@@ -97,6 +96,11 @@ func (s *Server) v74OverviewAPI(writer http.ResponseWriter, request *http.Reques
 		}
 		counts["total"]++
 		counts[status]++
+		if host.ConnectionMode == "agent" {
+			counts["agent"]++
+		} else {
+			counts["direct"]++
+		}
 		result = append(result, map[string]any{"id": host.ID, "name": host.Name, "address": host.Address, "os": host.OS, "environment": host.Environment, "mode": host.ConnectionMode, "status": status, "enabled": host.Enabled, "metadata": metadata})
 	}
 	groups, tags := []any{}, []any{}
@@ -185,10 +189,24 @@ func (s *Server) v74BatchAPI(writer http.ResponseWriter, request *http.Request) 
 		var opErr error
 		switch input.Action {
 		case "inventory_refresh":
-			if s.services.Inventory == nil {
+			if s.services.Inventory == nil || s.services.Agents == nil {
 				opErr = errors.New("inventory unavailable")
 			} else {
-				value, opErr = s.services.Inventory.List(request.Context(), host.ID)
+				record, recordErr := s.services.Agents.ByHost(request.Context(), host.ID)
+				if recordErr != nil || !hasAgentCapability(record.Identity.Capabilities, "inventory") {
+					opErr = errors.New("agent inventory capability unavailable")
+				} else {
+					refreshCtx, cancel := context.WithTimeout(request.Context(), 30*time.Second)
+					fresh, refreshErr := s.requestAgentInventory(refreshCtx, hosts.User{ID: user.ID, Role: user.Role}, host.ID)
+					cancel()
+					if refreshErr != nil {
+						opErr = refreshErr
+					} else if persistErr := s.persistInventory(request.Context(), host.ID, fresh); persistErr != nil {
+						opErr = persistErr
+					} else {
+						value = fresh
+					}
+				}
 			}
 		case "health_check":
 			if s.services.HealthChecks == nil {
@@ -326,6 +344,10 @@ func (s *Server) appLifecycleAPI(writer http.ResponseWriter, request *http.Reque
 		}
 	}
 	response, execErr := s.services.DockerController.ExecuteWithMode(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, hostID, mode, requestPayload)
+	if execErr == nil && input.Action == "restart" {
+		requestPayload = protocol.DockerRequest{Action: "compose_up", ComposeFile: templateItem.ComposePath, Confirm: true}
+		response, execErr = s.services.DockerController.ExecuteWithMode(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, hostID, mode, requestPayload)
+	}
 	if execErr != nil {
 		if tracked.ID != "" {
 			tracked, _ = s.services.TaskCenter.Transition(request.Context(), user.ID, user.Role, tracked.ID, taskcenter.Failed, "应用生命周期失败")
