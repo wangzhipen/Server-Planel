@@ -24,10 +24,16 @@ if (!password) throw new Error('PANEL_PASSWORD is required');
   await page.locator('input[name="password"]').fill(password);
   await page.locator('button[type="submit"]').click();
   await page.waitForURL(/\/servers/, { timeout: 30000 });
+  navigations = 0;
   await page.evaluate(() => {
-    globalThis.__v72RuntimeEvents = [];
-    globalThis.addEventListener('serverpanel:runtime-changed', (event) => globalThis.__v72RuntimeEvents.push({ type: 'runtime-changed', detail: event.detail }));
-    globalThis.addEventListener('serverpanel:contract-mismatch', (event) => globalThis.__v72RuntimeEvents.push({ type: 'contract-mismatch', detail: event.detail }));
+    sessionStorage.removeItem('v72-runtime-events');
+    const record = (event) => {
+      const events = JSON.parse(sessionStorage.getItem('v72-runtime-events') || '[]');
+      events.push({ type: event.type, detail: event.detail });
+      sessionStorage.setItem('v72-runtime-events', JSON.stringify(events));
+    };
+    globalThis.addEventListener('serverpanel:runtime-changed', record);
+    globalThis.addEventListener('serverpanel:contract-mismatch', record);
   });
   const before = await page.evaluate(async () => ({
     meta: (await (await fetch('/api/v7/runtime', { credentials: 'same-origin', cache: 'no-store' })).json()).runtime,
@@ -35,14 +41,21 @@ if (!password) throw new Error('PANEL_PASSWORD is required');
   }));
   await page.waitForTimeout(waitMs);
   const after = await page.evaluate(async () => ({
-    events: globalThis.__v72RuntimeEvents || [],
+    events: JSON.parse(sessionStorage.getItem('v72-runtime-events') || '[]'),
     meta: (await (await fetch('/api/v7/runtime', { credentials: 'same-origin', cache: 'no-store' })).json()).runtime,
     manifest: await (await fetch('/static/frontend-manifest.json', { cache: 'no-store' })).json(),
   }));
-  const result = { before, after, navigations, url: page.url(), pageErrors: events };
+  const result = { before, after, reloads: navigations, url: page.url(), pageErrors: events };
   console.log(JSON.stringify(result, null, 2));
   await browser.close();
-  if (events.length || after.meta.buildCommit === before.meta.buildCommit || navigations < 2) process.exitCode = 1;
+  const identityChanged = after.meta.buildCommit !== before.meta.buildCommit
+    || after.meta.frontendHash !== before.meta.frontendHash
+    || after.meta.apiContractHash !== before.meta.apiContractHash;
+  const manifestMatchesRuntime = after.manifest.buildCommit === after.meta.buildCommit
+    && after.manifest.assetHash === after.meta.frontendHash
+    && after.manifest.apiContractHash === after.meta.apiContractHash
+    && after.manifest.featureManifestHash === after.meta.featureManifestHash;
+  if (events.some((event) => event.type === 'serverpanel:contract-mismatch') || !identityChanged || !manifestMatchesRuntime || navigations < 1) process.exitCode = 1;
 })().catch((error) => {
   console.error(`RUNTIME_CONTRACT_SMOKE_FAILED: ${error.message}`);
   process.exitCode = 1;

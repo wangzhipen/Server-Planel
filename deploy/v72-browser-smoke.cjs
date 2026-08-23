@@ -63,8 +63,23 @@ const isExpectedNavigationAbort = (item) => item.type === 'failed'
   results.push({ name: 'Login', status: 200, url: page.url() });
 
   await page.waitForFunction(() => document.querySelector('#globalHostSelector option[value]:not([value=""])'), null, { timeout: 15000 });
-  const hostID = await page.locator('#globalHostSelector option[value]:not([value=""])').first().getAttribute('value');
+  const hostOptions = await page.locator('#globalHostSelector option[value]:not([value=""])').evaluateAll((options) => options.map((option) => ({ value: option.value, label: option.textContent?.trim() || '' })));
+  const hostID = hostOptions[0]?.value;
   if (!hostID) throw new Error('no authorized host was rendered in the browser');
+  const bootstrapState = await page.evaluate(() => ({ apiType: typeof globalThis.serverPanelApi, hasBootstrap: Boolean(globalThis.serverPanelBootstrap) }));
+  if (bootstrapState.apiType !== 'object' || !bootstrapState.hasBootstrap) throw new Error('frontend runtime bootstrap did not expose serverPanelApi');
+  results.push({ name: 'Frontend Runtime Bootstrap', status: 200, details: bootstrapState });
+  if (hostOptions.length > 1) {
+    const alternateHost = hostOptions.find((option) => option.value !== hostID);
+    await page.selectOption('#globalHostSelector', alternateHost.value);
+    await page.waitForLoadState('domcontentloaded');
+    if (!page.url().includes(`host=${encodeURIComponent(alternateHost.value)}`)) throw new Error('host selector did not switch the active host');
+    results.push({ name: 'Host Switch', status: 200, details: { from: hostID, to: alternateHost.value } });
+    await page.selectOption('#globalHostSelector', hostID);
+    await page.waitForLoadState('domcontentloaded');
+  } else {
+    results.push({ name: 'Host Switch', status: 200, details: 'single authorized host' });
+  }
   const hostQuery = `?host=${encodeURIComponent(hostID)}`;
   for (const [name, route] of routes) {
     const response = await page.goto(`${baseURL}${route}${hostQuery}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
