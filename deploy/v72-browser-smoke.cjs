@@ -32,7 +32,7 @@ const routes = [
 ];
 
 const isExpectedNavigationAbort = (item) => item.type === 'failed'
-  && item.url.includes('/api/v7/runtime/events')
+  && (item.url.includes('/api/v7/runtime/events') || item.url.includes('/api/runtime/events'))
   && /ERR_ABORTED|aborted/i.test(item.error || '');
 
 (async () => {
