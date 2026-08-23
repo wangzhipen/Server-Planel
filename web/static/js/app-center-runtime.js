@@ -9,7 +9,7 @@
   const load = async () => {
     try {
       const query = new URLSearchParams(); const search = root.querySelector('[data-app-center-query]')?.value?.trim(); const category = root.querySelector('[data-app-center-category]')?.value || ''; if (search) query.set('q', search); if (category) query.set('category', category);
-      const response = await fetch(`/api/v4/apps/catalog${query.toString() ? `?${query}` : ''}`, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+      const response = await serverPanelApi.fetch(`/api/v4/apps/catalog${query.toString() ? `?${query}` : ''}`, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.message || `模板加载失败（${response.status}）`);
       const templates = Array.isArray(body.templates) ? body.templates : [];
@@ -19,7 +19,7 @@
   };
   const showPlan = async (id) => {
     try {
-      const response = await fetch(`/api/v4/apps/catalog?id=${encodeURIComponent(id)}`, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+      const response = await serverPanelApi.fetch(`/api/v4/apps/catalog?id=${encodeURIComponent(id)}`, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.message || '模板读取失败');
       const item = body.template || {};
@@ -31,7 +31,7 @@
     if (!hostId) { output.hidden = false; output.textContent = '请先选择已授权主机。'; return; }
     const url = `/api/v4/hosts/${encodeURIComponent(hostId)}/docker`;
     if (!window.confirm('确定通过受控 Docker Compose 启动该应用？')) return;
-    fetch(url, { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'compose_up', composeFile, confirm: true }) }).then(async (response) => {
+    serverPanelApi.fetch(url, { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'compose_up', composeFile, confirm: true }) }).then(async (response) => {
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.message || `部署失败（${response.status}）`);
       output.hidden = false;

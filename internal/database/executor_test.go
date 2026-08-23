@@ -24,6 +24,10 @@ func TestCommandForUsesClosedDatabaseActions(t *testing.T) {
 	if err != nil || !strings.Contains(grant, "--execute='GRANT ALL PRIVILEGES ON `v7_accept_db`.* TO") || strings.Contains(grant, "--execute=\"GRANT") {
 		t.Fatalf("grant command=%q err=%v", grant, err)
 	}
+	size, err := commandFor(protocol.DatabaseRequest{Action: "size", Engine: "mariadb", Port: 13306, AdminUsername: "dapeng", Database: "v7_accept_db"})
+	if err != nil || !strings.Contains(size, "information_schema.tables") || !strings.Contains(size, "v7_accept_db") {
+		t.Fatalf("size command=%q err=%v", size, err)
+	}
 }
 
 func TestParseResponseListsDatabasesAndUsers(t *testing.T) {

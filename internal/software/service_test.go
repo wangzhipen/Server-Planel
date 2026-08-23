@@ -105,6 +105,10 @@ func TestServiceEnforcesHostAccessAndDirectCommandVocabulary(t *testing.T) {
 	if _, err := packageCommand("install", "arbitrary-command"); !errors.Is(err, ErrUnsupportedSoftware) {
 		t.Fatalf("arbitrary package err=%v", err)
 	}
+	upgrade, err := packageCommand("upgrade", "nginx")
+	if err != nil || !strings.Contains(upgrade, "--only-upgrade") {
+		t.Fatalf("upgrade command=%q err=%v", upgrade, err)
+	}
 }
 
 type blockingExecutor struct{}

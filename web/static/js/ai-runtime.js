@@ -22,7 +22,7 @@
 
   const escapeHtml = (value) => String(value ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const request = async (url, options = {}) => {
-    const response = await fetch(url, { credentials: 'same-origin', ...options });
+    const response = await serverPanelApi.fetch(url, { credentials: 'same-origin', ...options });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.message || 'AI 请求失败');
     return body;
@@ -146,7 +146,7 @@
       await ensureConversation(content);
       const history = state.conversationId ? await loadConversation(state.conversationId, false) : [];
       const messagesToSend = [...history, { role: 'user', content }].slice(-8);
-      const response = await fetch('/api/v4/ai/chat', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify({ providerId: provider.id, model: provider.model, conversationId: state.conversationId, hostId: effectiveHostId(), messages: messagesToSend, reasoning: state.reasoning }) });
+      const response = await serverPanelApi.fetch('/api/v4/ai/chat', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify({ providerId: provider.id, model: provider.model, conversationId: state.conversationId, hostId: effectiveHostId(), messages: messagesToSend, reasoning: state.reasoning }) });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
         throw new Error(body.message || 'AI 请求失败');
@@ -180,6 +180,22 @@
   root.querySelectorAll('[data-ai-prompt]').forEach((button) => button.addEventListener('click', () => {
     if (input) { input.value = button.dataset.aiPrompt || ''; input.focus(); }
   }));
+  const maturityQuestions = [
+    '为什么 CPU 高？', '磁盘为什么快满？', '哪个进程占内存？',
+    '网站为什么打不开？', '容器为什么退出？', '数据库状态如何？', '最近有什么异常？',
+  ];
+  const suggestionBox = root.querySelector('#aiSuggestions');
+  if (suggestionBox && !suggestionBox.dataset.maturityQuestions) {
+    suggestionBox.dataset.maturityQuestions = 'true';
+    for (const prompt of maturityQuestions) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.aiPrompt = prompt;
+      button.textContent = prompt;
+      button.addEventListener('click', () => { if (input) { input.value = prompt; input.focus(); } });
+      suggestionBox.appendChild(button);
+    }
+  }
   newBtn?.addEventListener('click', async () => {
     state.conversationId = '';
     if (convSelect) convSelect.value = '';

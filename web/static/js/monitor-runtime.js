@@ -302,7 +302,7 @@
     if (!hostId || state.loading) return;
     state.loading = true;
     try {
-      const response = await fetch(`/api/v4/hosts/${encodeURIComponent(hostId)}/monitor/current`, { credentials: 'same-origin' });
+      const response = await serverPanelApi.fetch(`/api/v4/hosts/${encodeURIComponent(hostId)}/monitor/current`, { credentials: 'same-origin' });
       const body = await response.json();
       if (!response.ok || !body.success) throw new Error(body.message || 'current failed');
       const view = sampleView(body.sample || {});
@@ -327,7 +327,7 @@
     setHistoryState('正在加载历史监控数据…');
     try {
       const range = state.range === 'realtime' ? '1h' : state.range;
-      const response = await fetch(`/api/v4/hosts/${encodeURIComponent(hostId)}/monitor/history?range=${encodeURIComponent(range)}`, { credentials: 'same-origin' });
+      const response = await serverPanelApi.fetch(`/api/v4/hosts/${encodeURIComponent(hostId)}/monitor/history?range=${encodeURIComponent(range)}`, { credentials: 'same-origin' });
       const body = await response.json();
       if (!response.ok || !body.success) throw new Error(body.message || 'history failed');
       const points = Array.isArray(body.points) ? body.points : [];

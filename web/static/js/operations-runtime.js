@@ -155,7 +155,7 @@
     setStateBar(`正在执行 ${ACTION_LABELS[action] || action}（${area} / ${action}）...`, '');
     const output = paneFor(area)?.querySelector('[data-operation-output]');
     try {
-      const response = await fetch(`/api/v4/hosts/${encodeURIComponent(hostId)}/${encodeURIComponent(area === 'overview' ? 'operations' : area)}`, {
+      const response = await serverPanelApi.fetch(`/api/v4/hosts/${encodeURIComponent(hostId)}/${encodeURIComponent(area === 'overview' ? 'operations' : area)}`, {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },

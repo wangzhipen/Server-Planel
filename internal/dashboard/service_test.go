@@ -8,6 +8,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/inventory"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/transfer"
 )
@@ -63,5 +64,18 @@ func TestSnapshotDoesNotClaimDirectHostOnlineWithoutSignal(t *testing.T) {
 	}
 	if snapshot.Hosts.Online != 0 || snapshot.Hosts.Unknown != 1 || snapshot.HostDetails[0].Status != "unknown" {
 		t.Fatalf("direct host status = %#v", snapshot.Hosts)
+	}
+}
+
+func TestApplyInventoryPopulatesHostOverviewFacts(t *testing.T) {
+	detail := HostDetail{}
+	applyInventory(&detail, []inventory.Item{
+		{Category: "system", Key: "kernel", Value: "6.8.0"},
+		{Category: "system", Key: "uptime", Value: "3 days"},
+		{Category: "cpu", Key: "load", Value: "1.25 0.90 0.70"},
+		{Category: "network", Key: "interface:eth0", Value: `{"bytesPerSecond":42}`},
+	})
+	if detail.Kernel != "6.8.0" || detail.Uptime != "3 days" || detail.Load != 1.25 || detail.Network != 42 {
+		t.Fatalf("inventory overview = %#v", detail)
 	}
 }

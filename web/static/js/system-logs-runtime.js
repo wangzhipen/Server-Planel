@@ -20,7 +20,7 @@
     function query() { const params = new URLSearchParams(); new FormData(form).forEach((v, k) => { if (v) params.set(k, (k === 'from' || k === 'to') && String(v).length === 16 ? String(v) + ':00Z' : v); }); params.set('limit', String(pageSize)); params.set('offset', String(offset)); return params; }
     async function load() {
       try {
-        const response = await fetch('/api/v4/system-logs?' + query().toString(), { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+        const response = await serverPanelApi.fetch('/api/v4/system-logs?' + query().toString(), { credentials: 'same-origin', headers: { Accept: 'application/json' } });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || '日志加载失败');
         const items = data.logs || []; const total = Number(data.total) || 0; summary.textContent = '共 ' + total + ' 条日志';

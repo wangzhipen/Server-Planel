@@ -132,6 +132,8 @@ func commandFor(request protocol.DatabaseRequest) (string, error) {
 	switch action {
 	case "status":
 		return client + args + " --execute=" + shellQuote("SELECT VERSION()"), nil
+	case "size":
+		return client + args + " --execute=" + shellQuote("SELECT COALESCE(SUM(data_length+index_length),0) FROM information_schema.tables WHERE table_schema="+quoteString(request.Database)), nil
 	case "list_databases":
 		return client + args + " --execute=" + shellQuote("SHOW DATABASES"), nil
 	case "create_database":

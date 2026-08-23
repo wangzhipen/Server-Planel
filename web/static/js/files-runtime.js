@@ -197,6 +197,7 @@
       actions.push(`<button class="btn btn-secondary btn-sm file-action" type="button" data-file-download="${path}" data-file-name="${name}" title="下载 ${name}" aria-label="下载 ${name}">${icon('download')}</button>`);
     }
     actions.push(`<button class="btn btn-secondary btn-sm file-action" type="button" data-file-rename="${path}" data-file-name="${name}" title="重命名 ${name}" aria-label="重命名 ${name}">${icon('edit')}</button>`);
+    if (!entry.directory) actions.push(`<button class="btn btn-secondary btn-sm file-action" type="button" data-file-copy="${path}" data-file-name="${name}" title="复制 ${name}" aria-label="复制 ${name}">${icon('copy')}</button>`);
     actions.push(`<button class="btn btn-secondary btn-sm file-action" type="button" data-file-move="${path}" data-file-name="${name}" title="移动 ${name}" aria-label="移动 ${name}">${icon('move')}</button>`);
     actions.push(`<button class="btn btn-secondary btn-sm file-action file-action-danger" type="button" data-file-delete="${path}" data-file-name="${name}" title="删除 ${name}" aria-label="删除 ${name}">${icon('trash')}</button>`);
     return `<tr><td><input type="checkbox" data-file-select="${path}" ${selected.has(entry.path) ? 'checked' : ''} aria-label="选择 ${name}"></td><td class="file-name-cell">${icon(iconOf(entry))} ${nameMarkup}</td><td class="file-kind">${escapeHTML(kindOf(entry))}</td><td>${entry.directory ? '--' : escapeHTML(formatSize(entry.size || 0))}</td><td>${escapeHTML(formatTime(entry.modifiedAt))}</td><td class="file-permission">${escapeHTML(entry.permissions || '--')}</td><td class="file-owner">${escapeHTML(entry.owner || '--')}</td><td><div class="file-actions">${actions.join('')}</div></td></tr>`;
@@ -365,6 +366,12 @@
       if (targetDir && targetDir.trim()) send({ action: 'move', path: move.dataset.fileMove, target: joinPath(targetDir.trim(), move.dataset.fileName) });
       return;
     }
+    const copy = event.target.closest('[data-file-copy]');
+    if (copy) {
+      const targetDir = prompt('复制到目标目录', currentPath);
+      if (targetDir && targetDir.trim()) send({ action: 'copy', path: copy.dataset.fileCopy, target: joinPath(targetDir.trim(), copy.dataset.fileName) });
+      return;
+    }
     const remove = event.target.closest('[data-file-delete]');
     if (remove) {
       if (confirm(`确认删除“${remove.dataset.fileName}”？`)) send({ action: 'delete', path: remove.dataset.fileDelete });
@@ -384,6 +391,14 @@
     const targetDir = prompt(`输入 ${items.length} 项的目标目录`, currentPath);
     if (!targetDir || !targetDir.trim()) return;
     items.forEach(entry => send({ action: 'move', path: entry.path, target: joinPath(targetDir.trim(), entry.name) }));
+  };
+  const copySelectedButton = root.querySelector('[data-files-copy-selected]');
+  if (copySelectedButton) copySelectedButton.onclick = () => {
+    const items = selectedEntries().filter(entry => !entry.directory);
+    if (!items.length) return;
+    const targetDir = prompt(`复制 ${items.length} 项到目标目录`, currentPath);
+    if (!targetDir || !targetDir.trim()) return;
+    items.forEach(entry => send({ action: 'copy', path: entry.path, target: joinPath(targetDir.trim(), entry.name) }));
   };
   const deleteSelectedButton = root.querySelector('[data-files-delete-selected]');
   if (deleteSelectedButton) deleteSelectedButton.onclick = () => {

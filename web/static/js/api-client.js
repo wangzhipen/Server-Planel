@@ -36,9 +36,11 @@
         const previous = startupMeta;
         startupMeta = meta;
         const contractChanged = Boolean(contract.hash && meta.apiContractHash && contract.hash !== meta.apiContractHash);
-        if (contractChanged) {
-          dispatch('serverpanel:contract-mismatch', { expected: contract.hash, actual: meta.apiContractHash, runtime: meta });
-          const guard = `${meta.serverVersion || ''}:${meta.apiContractHash || ''}`;
+        const versionChanged = Boolean(previous && previous.serverVersion && meta.serverVersion && previous.serverVersion !== meta.serverVersion);
+        if (contractChanged || versionChanged) {
+          if (versionChanged) dispatch('serverpanel:runtime-changed', { previous, runtime: meta });
+          if (contractChanged) dispatch('serverpanel:contract-mismatch', { expected: contract.hash, actual: meta.apiContractHash, runtime: meta });
+          const guard = `${meta.serverVersion || ''}:${meta.apiContractHash || ''}:${meta.frontendHash || ''}`;
           const seen = sessionStorage.getItem('serverpanel-runtime-reload');
           if (seen !== guard) {
             sessionStorage.setItem('serverpanel-runtime-reload', guard);
@@ -84,6 +86,9 @@
   const api = Object.freeze({
     get: (name, params, options) => request(pathFor(name, params), { ...options, method: 'GET' }),
     post: (name, params, body, options) => request(pathFor(name, params), { ...options, method: 'POST', body }),
+    // Response-compatible seam for legacy page runtimes during the V7.2
+    // migration. It still performs credentials and X-API-Contract checks.
+    fetch: checkedFetch,
     request,
     path: pathFor,
     syncRuntime,
@@ -92,5 +97,7 @@
   });
   globalThis.serverPanelApi = api;
   globalThis.api = api;
+  globalThis.serverPanelBootstrap?.adopt(api);
+  globalThis.dispatchEvent(new CustomEvent('serverpanel:api-ready', { detail: { api } }));
   syncRuntime().catch(error => dispatch('serverpanel:runtime-error', { error }));
 })();

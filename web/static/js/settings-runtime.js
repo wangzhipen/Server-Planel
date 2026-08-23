@@ -20,7 +20,7 @@
   const hydrateIcons = () => globalThis.hydrateUiIcons?.(document);
 
   const request = async (url, options) => {
-    const response = await fetch(url, { credentials: 'same-origin', ...options });
+    const response = await serverPanelApi.fetch(url, { credentials: 'same-origin', ...options });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.message || `请求失败（${response.status}）`);
     return body;
@@ -29,7 +29,7 @@
   // admin console probes it without treating the status code as a failure.
   const probe = async url => {
     try {
-      const response = await fetch(url, { credentials: 'same-origin' });
+      const response = await serverPanelApi.fetch(url, { credentials: 'same-origin' });
       return await response.json().catch(() => ({}));
     } catch { return {}; }
   };

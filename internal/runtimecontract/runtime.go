@@ -19,7 +19,7 @@ import (
 )
 
 var (
-	BuildVersion = "v7.1.0"
+	BuildVersion = "v7.2.0"
 	BuildCommit  = "dev"
 	BuildTime    = "unknown"
 )

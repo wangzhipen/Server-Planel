@@ -48,6 +48,35 @@ func TestOperationsFileLifecycleUsesBoundedProtocolAndCanonicalPaths(t *testing.
 	if string(got) != string(data) {
 		t.Fatalf("got %q", got)
 	}
+	frames = make(chan protocol.TunnelFrame, 8)
+	op.Handle(ctx, protocol.TunnelFrame{Type: "data", SessionID: "file-1", Payload: payload(protocol.FileRequest{Action: "read", Path: "copy.txt", Length: 256})}, send)
+	readFrame := <-frames
+	var readResult struct {
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal(readFrame.Payload, &readResult); err != nil || readResult.Content != string(data) {
+		t.Fatalf("read result=%s err=%v", readFrame.Payload, err)
+	}
+	op.Handle(ctx, protocol.TunnelFrame{Type: "data", SessionID: "file-1", Payload: payload(protocol.FileRequest{Action: "write", Path: "edited.txt", Data: mustJSON([]byte("edited"))})}, send)
+	<-frames // write acknowledgement
+	if _, err := os.Stat(filepath.Join(root, "edited.txt")); err != nil {
+		t.Fatalf("write did not create file: %v", err)
+	}
+	op.Handle(ctx, protocol.TunnelFrame{Type: "data", SessionID: "file-1", Payload: payload(protocol.FileRequest{Action: "copy", Path: "copy.txt", Target: "copy-duplicate.txt"})}, send)
+	copyFrame := <-frames // copy acknowledgement
+	var copyResult map[string]any
+	if err := json.Unmarshal(copyFrame.Payload, &copyResult); err != nil || copyResult["success"] != true {
+		t.Fatalf("copy frame=%s err=%v", copyFrame.Payload, err)
+	}
+	if copied, err := os.ReadFile(filepath.Join(root, "copy-duplicate.txt")); err != nil || string(copied) != string(data) {
+		t.Fatalf("copy result=%q err=%v", copied, err)
+	}
+	op.Handle(ctx, protocol.TunnelFrame{Type: "data", SessionID: "file-1", Payload: payload(protocol.FileRequest{Action: "search", Path: root, Target: "copy"})}, send)
+	searchFrame := <-frames
+	var matches []protocol.FileEntry
+	if err := json.Unmarshal(searchFrame.Payload, &matches); err != nil || len(matches) != 2 {
+		t.Fatalf("search result=%s err=%v", searchFrame.Payload, err)
+	}
 }
 
 func TestFixedWindowsOperationReloadMapsToRestartService(t *testing.T) {

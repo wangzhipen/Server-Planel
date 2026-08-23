@@ -14,7 +14,7 @@
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const api = (suffix = '') => `/api/v4/hosts/${encodeURIComponent(hostId)}/docker${suffix}`;
   async function request(url, options) {
-    const response = await fetch(url, Object.assign({ credentials: 'same-origin', headers: { Accept: 'application/json' } }, options || {}));
+    const response = await serverPanelApi.fetch(url, Object.assign({ credentials: 'same-origin', headers: { Accept: 'application/json' } }, options || {}));
     const body = await response.json().catch(() => ({}));
     if (!response.ok || body.success === false) throw new Error(body.message || body.error || `Docker 请求失败（${response.status}）`);
     return body;

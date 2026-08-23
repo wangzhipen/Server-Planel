@@ -11,12 +11,14 @@ import (
 // Installation is a server-observed inventory entry for a catalog item. The
 // browser never supplies package names or commands for this read-only query.
 type Installation struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Version   string `json:"version,omitempty"`
-	Source    string `json:"source"`
-	Available bool   `json:"available"`
-	Installed bool   `json:"installed"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Version       string `json:"version,omitempty"`
+	Source        string `json:"source"`
+	Available     bool   `json:"available"`
+	Installed     bool   `json:"installed"`
+	LatestVersion string `json:"latestVersion,omitempty"`
+	ServiceStatus string `json:"serviceStatus,omitempty"`
 }
 
 // InventoryExecutor is intentionally separate from deployment execution so
@@ -44,7 +46,22 @@ func (s *Service) Installed(ctx context.Context, user hosts.User, hostID string)
 }
 
 func inventoryEntry(item Software, source string, available, installed bool, version string) Installation {
-	return Installation{ID: item.ID, Name: item.Name, Source: source, Available: available, Installed: installed, Version: strings.TrimSpace(version)}
+	latest := item.LatestVersion
+	if latest == "" {
+		for _, candidate := range item.Versions {
+			if candidate != "" && candidate != "system" {
+				latest = candidate
+				break
+			}
+		}
+	}
+	status := "unknown"
+	if installed {
+		status = "installed"
+	} else if available {
+		status = "absent"
+	}
+	return Installation{ID: item.ID, Name: item.Name, Source: source, Available: available, Installed: installed, Version: strings.TrimSpace(version), LatestVersion: latest, ServiceStatus: status}
 }
 
 func parseInventoryOutput(output string) (bool, string, error) {
