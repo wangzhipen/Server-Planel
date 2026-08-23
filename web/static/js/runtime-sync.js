@@ -9,8 +9,11 @@
   let knownRuntime = null;
   const runtimeChanged = (previous, runtime) => Boolean(previous && runtime && (
     previous.serverVersion !== runtime.serverVersion
+    || previous.buildCommit !== runtime.buildCommit
+    || previous.frontendVersion !== runtime.frontendVersion
     || previous.apiContractHash !== runtime.apiContractHash
     || previous.frontendHash !== runtime.frontendHash
+    || previous.featureManifestHash !== runtime.featureManifestHash
   ));
   const reconnect = () => {
     if (stopped) return;

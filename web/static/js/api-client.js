@@ -20,7 +20,36 @@
     }
     return response;
   };
-  const checkedFetch = async (input, options) => checkResponseContract(await nativeFetch(input, options));
+  const fetchWithPolicy = async (input, options = {}, reportStatus = true) => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), options.timeout || 20000);
+    const requestOptions = {
+      credentials: 'same-origin',
+      ...options,
+      signal: options.signal || controller.signal,
+    };
+    let response;
+    try {
+      response = await nativeFetch(input, requestOptions);
+    } catch (error) {
+      const timedOut = error?.name === 'AbortError' && !options.signal;
+      const failure = new Error(timedOut ? '请求超时' : (error?.message || '网络请求失败'));
+      failure.code = timedOut ? 'TIMEOUT' : 'NETWORK_ERROR';
+      failure.cause = error;
+      dispatch(timedOut ? 'serverpanel:timeout' : 'serverpanel:network-error', { error: failure, input });
+      throw failure;
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (reportStatus && !response.ok) {
+      const error = new Error(`请求失败（${response.status}）`);
+      error.status = response.status;
+      error.requestId = response.headers.get('X-Request-ID') || '';
+      dispatch(`serverpanel:http-${response.status}`, { error, response, input });
+    }
+    return checkResponseContract(response);
+  };
+  const checkedFetch = (input, options = {}) => fetchWithPolicy(input, options);
   // Existing page runtimes are intentionally kept during the migration. This
   // boundary gives even those legacy fetch callers the same contract check and
   // request credentials while their endpoint calls are being registered.
@@ -36,9 +65,16 @@
         const previous = startupMeta;
         startupMeta = meta;
         const contractChanged = Boolean(contract.hash && meta.apiContractHash && contract.hash !== meta.apiContractHash);
-        const versionChanged = Boolean(previous && previous.serverVersion && meta.serverVersion && previous.serverVersion !== meta.serverVersion);
-        if (contractChanged || versionChanged) {
-          if (versionChanged) dispatch('serverpanel:runtime-changed', { previous, runtime: meta });
+        const identityChanged = Boolean(previous && (
+          previous.serverVersion !== meta.serverVersion
+          || previous.buildCommit !== meta.buildCommit
+          || previous.frontendVersion !== meta.frontendVersion
+          || previous.frontendHash !== meta.frontendHash
+          || previous.featureManifestHash !== meta.featureManifestHash
+          || previous.apiContractHash !== meta.apiContractHash
+        ));
+        if (contractChanged || identityChanged) {
+          if (identityChanged) dispatch('serverpanel:runtime-changed', { previous, runtime: meta });
           if (contractChanged) dispatch('serverpanel:contract-mismatch', { expected: contract.hash, actual: meta.apiContractHash, runtime: meta });
           const guard = `${meta.serverVersion || ''}:${meta.apiContractHash || ''}:${meta.frontendHash || ''}`;
           const seen = sessionStorage.getItem('serverpanel-runtime-reload');
@@ -58,14 +94,9 @@
   const request = async (route, options = {}) => {
     const entry = typeof route === 'string' ? null : route;
     const url = typeof route === 'string' ? route : entry.path;
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), options.timeout || 20000);
     const headers = { Accept: 'application/json', ...(options.headers || {}) };
     if (options.body !== undefined && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
-    let response;
-    try {
-      response = await nativeFetch(url, { credentials: 'same-origin', ...options, body: options.body === undefined ? undefined : (typeof options.body === 'string' ? options.body : JSON.stringify(options.body)), headers, signal: options.signal || controller.signal });
-    } finally { clearTimeout(timeout); }
+    const response = await fetchWithPolicy(url, { credentials: 'same-origin', ...options, body: options.body === undefined ? undefined : (typeof options.body === 'string' ? options.body : JSON.stringify(options.body)), headers }, false);
     const body = await readBody(response);
     checkResponseContract(response);
     if (!response.ok) {

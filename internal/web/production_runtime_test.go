@@ -74,7 +74,7 @@ func TestProductionHTTPRuntimeContracts(t *testing.T) {
 		}
 	}
 	client := read("api-client.js")
-	for _, marker := range []string{"X-API-Contract", "X-Request-ID", "AbortController", "serverPanelApi"} {
+	for _, marker := range []string{"X-API-Contract", "X-Request-ID", "AbortController", "fetchWithPolicy", "serverPanelApi", "serverpanel:http-", "serverpanel:timeout", "serverpanel:network-error"} {
 		if !strings.Contains(client, marker) {
 			t.Fatalf("API client missing %q", marker)
 		}
