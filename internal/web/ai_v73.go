@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"time"
@@ -77,6 +78,11 @@ func (s *Server) aiOpsSnapshot(request *http.Request, user auth.User, host hosts
 	}
 	snapshot.FailedServices = serviceFailures(sample.ServiceStatus)
 	snapshot.DatabaseHealthy = s.services.Database != nil
+	if snapshot.DatabaseHealthy {
+		pingContext, cancel := context.WithTimeout(request.Context(), 2*time.Second)
+		snapshot.DatabaseHealthy = s.services.Database.PingContext(pingContext) == nil
+		cancel()
+	}
 	snapshot.WebsiteHealthy = true
 	if s.services.Docker != nil {
 		if docker, dockerErr := s.services.Docker.Snapshot(request.Context(), host.ID); dockerErr == nil {
@@ -84,12 +90,16 @@ func (s *Server) aiOpsSnapshot(request *http.Request, user auth.User, host hosts
 		}
 	}
 	contextInput := map[string]map[string]any{
-		"dashboard":  {"hostId": host.ID, "hostName": host.Name, "os": host.OS, "connectionMode": host.ConnectionMode},
-		"monitoring": {"capturedAt": sample.CapturedAt.UTC().Format(time.RFC3339), "cpuUsage": sample.CPU.Usage, "memoryUsage": sample.Memory.Usage, "processCount": sample.ProcessCount, "tcpConnections": sample.TCPConnections, "diskUsage": snapshot.DiskUsage, "networkErrors": snapshot.NetworkErrors},
-		"services":   {"status": sample.ServiceStatus},
-		"processes":  {"count": sample.ProcessCount},
-		"website":    {"health": "unknown"},
-		"database":   {"health": snapshot.DatabaseHealthy},
+		"dashboard":     {"hostId": host.ID, "hostName": host.Name, "os": host.OS, "connectionMode": host.ConnectionMode},
+		"monitoring":    {"capturedAt": sample.CapturedAt.UTC().Format(time.RFC3339), "cpuUsage": sample.CPU.Usage, "memoryUsage": sample.Memory.Usage, "processCount": sample.ProcessCount, "tcpConnections": sample.TCPConnections, "diskUsage": snapshot.DiskUsage, "networkErrors": snapshot.NetworkErrors},
+		"services":      {"status": sample.ServiceStatus},
+		"processes":     {"count": sample.ProcessCount},
+		"website":       {"health": "unknown"},
+		"database":      {"health": snapshot.DatabaseHealthy},
+		"filesMetadata": {"available": s.services.DirectFiles != nil},
+	}
+	if s.services.Software != nil {
+		contextInput["software"] = map[string]any{"catalogCount": len(s.services.Software.Catalog())}
 	}
 	if s.services.LogCenter != nil {
 		if logs, _, logErr := s.services.LogCenter.List(request.Context(), logcenter.Filter{HostID: host.ID, Limit: 50}); logErr == nil {

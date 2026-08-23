@@ -68,6 +68,7 @@ func (m Metadata) Manifest() map[string]any {
 		"commit":               m.BuildCommit,
 		"buildTime":            m.BuildTime,
 		"apiContractHash":      m.APIContractHash,
+		"featureManifestHash":  m.FeatureManifestHash,
 		"frontendHash":         m.FrontendHash,
 		"schemaVersion":        m.DatabaseSchemaVersion,
 		"agentProtocolVersion": m.AgentProtocolVersion,

@@ -62,7 +62,16 @@
       .then(async response => {
         const body = await readBody(response);
         if (!response.ok) throw new Error(body.message || `运行时检查失败（${response.status}）`);
-        const meta = body.manifest || body.runtime || body;
+        const raw = body.manifest || body.runtime || body;
+        const meta = {
+          ...raw,
+          serverVersion: raw.serverVersion || raw.version || body.version,
+          buildCommit: raw.buildCommit || raw.commit || body.commit,
+          featureManifestHash: raw.featureManifestHash || body.featureManifestHash || '',
+          frontendVersion: raw.frontendVersion || raw.version || body.version,
+          apiContractHash: raw.apiContractHash || body.apiContractHash,
+          frontendHash: raw.frontendHash || body.frontendHash,
+        };
         const previous = startupMeta;
         startupMeta = meta;
         const contractChanged = Boolean(contract.hash && meta.apiContractHash && contract.hash !== meta.apiContractHash);
@@ -127,9 +136,15 @@
     contract,
     get startupMeta() { return startupMeta; }
   });
-  globalThis.serverPanelApi = api;
-  globalThis.api = api;
-  globalThis.serverPanelBootstrap?.adopt(api);
-  globalThis.dispatchEvent(new CustomEvent('serverpanel:api-ready', { detail: { api } }));
-  syncRuntime().catch(error => dispatch('serverpanel:runtime-error', { error }));
+  const publishReady = () => {
+    globalThis.api = api;
+    globalThis.serverPanelBootstrap?.adopt(api);
+    globalThis.dispatchEvent(new CustomEvent('serverpanel:api-ready', { detail: { api } }));
+  };
+  syncRuntime().then(meta => {
+    if (globalThis.serverPanelBootstrap?.validateRuntime(meta, contract) !== false) publishReady();
+  }).catch(error => {
+    dispatch('serverpanel:runtime-error', { error });
+    globalThis.serverPanelBootstrap?.fail(error);
+  });
 })();

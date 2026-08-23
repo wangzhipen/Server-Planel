@@ -91,6 +91,7 @@ type Services struct {
 	HealthChecks        *healthcheck.Service
 	Inventory           *inventory.Service
 	Backups             *backup.Service
+	BackupPolicies      *backup.PolicyStore
 	License             *license.Service
 	Docker              *dockerservice.Service
 	DockerController    *dockerservice.Controller
@@ -164,6 +165,9 @@ func NewServer(services Services) *Server {
 		} else {
 			services.AIKnowledge = aiops.NewKnowledgeStore()
 		}
+	}
+	if services.BackupPolicies == nil {
+		services.BackupPolicies = backup.NewPolicyStore(services.Database)
 	}
 	staticFS := services.StaticFS
 	if staticFS != nil {
@@ -261,6 +265,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v4/health-checks/", s.healthChecksAPI)
 	s.mux.HandleFunc("/api/v4/backups", s.backupsAPI)
 	s.mux.HandleFunc("/api/v4/backups/", s.backupsAPI)
+	s.mux.HandleFunc("/api/v7/backups/policies", s.backupPoliciesAPI)
 	s.mux.HandleFunc("/api/v4/license", s.licenseAPI)
 	s.mux.HandleFunc("/api/v4/transfers", s.transferAPI)
 	s.mux.HandleFunc("/api/v4/transfers/", s.transferAPI)

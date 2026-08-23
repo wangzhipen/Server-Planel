@@ -68,6 +68,8 @@ var routes = []Route{
 	{Name: "website.manage", Method: "POST", Path: "/api/v4/hosts/{hostId}/website", Request: "WebsiteRequest", Response: "WebsiteResponse", Permission: "host-access", Feature: "website", Capability: "website", Breaking: true},
 	{Name: "database.manage", Method: "POST", Path: "/api/v4/hosts/{hostId}/database", Request: "DatabaseRequest", Response: "DatabaseResponse", Permission: "host-access", Feature: "database", Capability: "database", Breaking: true},
 	{Name: "backup.list", Method: "GET", Path: "/api/v4/backups", Response: "BackupList", Permission: "authenticated", Feature: "backup"},
+	{Name: "backup.policies", Method: "GET", Path: "/api/v7/backups/policies", Response: "BackupPolicyList", Permission: "authenticated", Feature: "backupPolicies"},
+	{Name: "backup.policies.save", Method: "POST", Path: "/api/v7/backups/policies", Request: "BackupPolicy", Response: "BackupPolicy", Permission: "admin", Feature: "backupPolicies"},
 	{Name: "plugins.list", Method: "GET", Path: "/api/v7/plugins", Response: "PluginList", Permission: "authenticated", Feature: "plugins"},
 	{Name: "automation.list", Method: "GET", Path: "/api/v7/automation", Response: "AutomationList", Permission: "authenticated", Feature: "automation"},
 	{Name: "ai.stream", Method: "POST", Path: "/api/v4/ai/chat/stream", Request: "AIRequest", Response: "text/event-stream", Permission: "authenticated", Feature: "ai"},

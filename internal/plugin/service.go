@@ -112,7 +112,7 @@ func (s *Service) Register(ctx context.Context, item Plugin) error {
 		item.UpdatedAt = s.now().UTC()
 	}
 	if s.db != nil {
-		_, err := s.db.ExecContext(ctx, `INSERT INTO plugins (id,name,version,author,description,dependencies,source,enabled,built_in,installed,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`, item.ID, item.Name, item.Version, item.Author, item.Description, strings.Join(item.Dependencies, ","), item.Source, boolValue(item.Enabled), boolValue(item.BuiltIn), boolValue(item.Installed), item.UpdatedAt.Format(time.RFC3339Nano))
+		_, err := s.db.ExecContext(ctx, `INSERT INTO plugins (id,name,version,author,description,dependencies,capabilities,permissions,source,enabled,built_in,installed,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, item.ID, item.Name, item.Version, item.Author, item.Description, strings.Join(item.Dependencies, ","), strings.Join(item.Capabilities, ","), strings.Join(item.Permissions, ","), item.Source, boolValue(item.Enabled), boolValue(item.BuiltIn), boolValue(item.Installed), item.UpdatedAt.Format(time.RFC3339Nano))
 		if err != nil {
 			if strings.Contains(strings.ToLower(err.Error()), "unique") {
 				return ErrExists
@@ -290,10 +290,10 @@ func validCapability(value string) bool {
 }
 
 func ensureSchema(ctx context.Context, db *sql.DB) error {
-	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS plugins (id TEXT PRIMARY KEY,name TEXT NOT NULL,version TEXT NOT NULL,author TEXT NOT NULL DEFAULT '',description TEXT NOT NULL DEFAULT '',dependencies TEXT NOT NULL DEFAULT '',source TEXT NOT NULL DEFAULT '',enabled INTEGER NOT NULL, built_in INTEGER NOT NULL,installed INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL);`); err != nil {
+	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS plugins (id TEXT PRIMARY KEY,name TEXT NOT NULL,version TEXT NOT NULL,author TEXT NOT NULL DEFAULT '',description TEXT NOT NULL DEFAULT '',dependencies TEXT NOT NULL DEFAULT '',capabilities TEXT NOT NULL DEFAULT '',permissions TEXT NOT NULL DEFAULT '',source TEXT NOT NULL DEFAULT '',enabled INTEGER NOT NULL, built_in INTEGER NOT NULL,installed INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL);`); err != nil {
 		return err
 	}
-	for _, column := range []string{"author TEXT NOT NULL DEFAULT ''", "dependencies TEXT NOT NULL DEFAULT ''", "source TEXT NOT NULL DEFAULT ''", "installed INTEGER NOT NULL DEFAULT 1"} {
+	for _, column := range []string{"author TEXT NOT NULL DEFAULT ''", "dependencies TEXT NOT NULL DEFAULT ''", "capabilities TEXT NOT NULL DEFAULT ''", "permissions TEXT NOT NULL DEFAULT ''", "source TEXT NOT NULL DEFAULT ''", "installed INTEGER NOT NULL DEFAULT 1"} {
 		name := strings.Fields(column)[0]
 		var present string
 		err := db.QueryRowContext(ctx, `SELECT name FROM pragma_table_info('plugins') WHERE name=?`, name).Scan(&present)
@@ -309,7 +309,7 @@ func ensureSchema(ctx context.Context, db *sql.DB) error {
 }
 
 func listSQLite(ctx context.Context, db *sql.DB) ([]Plugin, error) {
-	rows, err := db.QueryContext(ctx, `SELECT id,name,version,author,description,dependencies,source,enabled,built_in,installed,updated_at FROM plugins ORDER BY name COLLATE NOCASE,id`)
+	rows, err := db.QueryContext(ctx, `SELECT id,name,version,author,description,dependencies,capabilities,permissions,source,enabled,built_in,installed,updated_at FROM plugins ORDER BY name COLLATE NOCASE,id`)
 	if err != nil {
 		return nil, err
 	}
@@ -318,13 +318,15 @@ func listSQLite(ctx context.Context, db *sql.DB) ([]Plugin, error) {
 	for rows.Next() {
 		var item Plugin
 		var enabled, builtIn, installed int
-		var dependencies string
+		var dependencies, capabilities, permissions string
 		var stamp string
-		if err := rows.Scan(&item.ID, &item.Name, &item.Version, &item.Author, &item.Description, &dependencies, &item.Source, &enabled, &builtIn, &installed, &stamp); err != nil {
+		if err := rows.Scan(&item.ID, &item.Name, &item.Version, &item.Author, &item.Description, &dependencies, &capabilities, &permissions, &item.Source, &enabled, &builtIn, &installed, &stamp); err != nil {
 			return nil, err
 		}
 		item.Enabled, item.BuiltIn, item.Installed = enabled != 0, builtIn != 0, installed != 0
 		item.Dependencies = normalizeDependencies(strings.Split(dependencies, ","))
+		item.Capabilities = normalizeCapabilities(strings.Split(capabilities, ","))
+		item.Permissions = normalizeCapabilities(strings.Split(permissions, ","))
 		item.UpdatedAt, _ = time.Parse(time.RFC3339Nano, stamp)
 		items = append(items, item)
 	}
