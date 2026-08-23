@@ -75,6 +75,7 @@ var routes = []Route{
 	{Name: "ai.incident.analyze", Method: "GET", Path: "/api/v7/ai/incidents", Response: "AIIncidentReport", Permission: "host-access", Feature: "ai", Capability: "monitoring"},
 	{Name: "ai.context.preview", Method: "GET", Path: "/api/v7/ai/context", Response: "AIContext", Permission: "host-access", Feature: "ai"},
 	{Name: "ai.knowledge", Method: "GET", Path: "/api/v7/ai/knowledge", Response: "AIKnowledgeList", Permission: "authenticated", Feature: "ai"},
+	{Name: "ai.knowledge.add", Method: "POST", Path: "/api/v7/ai/knowledge", Request: "AIKnowledgeEntry", Response: "AIKnowledgeEntry", Permission: "admin", Feature: "ai"},
 	{Name: "users.list", Method: "GET", Path: "/api/v4/users", Response: "UserList", Permission: "admin", Feature: "users"},
 	{Name: "settings.panel", Method: "GET", Path: "/api/v4/settings/panel", Response: "PanelSettings", Permission: "admin", Feature: "settings"},
 	{Name: "diagnostics.report", Method: "GET", Path: "/api/v7/diagnostics", Response: "DiagnosticsReport", Permission: "admin", Feature: "diagnostics"},

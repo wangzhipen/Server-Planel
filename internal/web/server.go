@@ -159,7 +159,11 @@ func NewServer(services Services) *Server {
 		}
 	}
 	if services.AIKnowledge == nil {
-		services.AIKnowledge = aiops.NewKnowledgeStore()
+		if services.Database != nil {
+			services.AIKnowledge = aiops.NewKnowledgeStoreDB(services.Database)
+		} else {
+			services.AIKnowledge = aiops.NewKnowledgeStore()
+		}
 	}
 	staticFS := services.StaticFS
 	if staticFS != nil {

@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/dapenginfo/server-panel-v4/internal/contract"
+	"github.com/dapenginfo/server-panel-v4/internal/feature"
 )
 
 var (
@@ -61,7 +62,7 @@ type Metadata struct {
 // expose a backwards-compatible nested object while new clients use the flat
 // V7.3 manifest fields.
 func (m Metadata) Manifest() map[string]any {
-	features := map[string]string{"hash": m.FeatureManifestHash, "version": m.ServerVersion}
+	features := feature.Manifest()
 	return map[string]any{
 		"version":              m.ServerVersion,
 		"commit":               m.BuildCommit,
