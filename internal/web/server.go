@@ -2679,5 +2679,6 @@ func ValidateStaticDir(path string) error {
 }
 func renderLogin(writer http.ResponseWriter, message string) {
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+	writer.Header().Set("Cache-Control", "no-store")
 	_ = template.Must(template.New("login").Parse(productionLoginTemplate)).Execute(writer, map[string]string{"Message": message})
 }

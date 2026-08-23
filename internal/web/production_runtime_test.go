@@ -122,6 +122,14 @@ func TestFrontendBootstrapRunsBeforeEveryPageRuntime(t *testing.T) {
 	}
 }
 
+func TestLoginHTMLIsNeverCached(t *testing.T) {
+	response := httptest.NewRecorder()
+	NewServer(NewTestServices()).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/login", nil))
+	if response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("login response=%d cache=%q", response.Code, response.Header().Get("Cache-Control"))
+	}
+}
+
 func TestFrontendStaticReferencesExistInEmbeddedBundle(t *testing.T) {
 	services := NewTestServices()
 	services.StaticFS = webassets.StaticFS
