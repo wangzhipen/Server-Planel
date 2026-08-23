@@ -379,7 +379,9 @@ func main() {
 			}
 		}
 		dockerLogEvents := 0
+		recentLogCount := 0
 		if entries, _, logErr := logCenterService.List(ctx, logcenter.Filter{HostID: host.ID, Limit: 20}); logErr == nil {
+			recentLogCount = len(entries)
 			fmt.Fprintf(&b, "logs: recent=%d\n", len(entries))
 			for _, entry := range entries {
 				if entry.Source == "user" && strings.HasPrefix(strings.ToLower(entry.Message), "docker logs viewed") {
@@ -440,7 +442,7 @@ func main() {
 			"website":       {"health": websiteHealthy},
 			"database":      {"health": databaseHealthy},
 			"backup":        {"recentCount": backupCount(backupService, ctx)},
-			"logs":          {"recentCount": dockerLogEvents},
+			"logs":          {"recentCount": recentLogCount},
 			"tasks":         {"recentCount": taskCount(taskCenterService, ctx, userID, role, host.ID)},
 		}
 		if dockerSnapshot, dockerErr := dockerService.Snapshot(ctx, host.ID); dockerErr == nil {
