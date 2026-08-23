@@ -143,6 +143,8 @@ type Server struct {
 	runtimeShutdown        chan struct{}
 	runtimeShutdownOnce    sync.Once
 	frontendManifestOK     bool
+	notificationMu         sync.RWMutex
+	notificationRead       map[string]bool
 }
 
 func NewServer(services Services) *Server {
@@ -191,8 +193,10 @@ func NewServer(services Services) *Server {
 		manifestFS = os.DirFS(services.StaticDir)
 	}
 	layout := strings.ReplaceAll(productionLayout, "__PANEL_VERSION__", meta.ServerVersion)
+	layout = strings.Replace(layout, "{{.Scripts}}", `<script src="/static/js/v74-multihost-runtime.js?v=__PANEL_VERSION__"></script>{{.Scripts}}`, 1)
+	layout = strings.ReplaceAll(layout, "__PANEL_VERSION__", meta.ServerVersion)
 	operationsContent := strings.Replace(productionOperationsContent, "</nav><section", "</nav><div class=\"inline-actions\" data-v5-management-centers><span class=\"connection-note\">Linux 管理中心：</span><a class=\"btn btn-secondary btn-sm\" href=\"/cron\">计划任务</a><a class=\"btn btn-secondary btn-sm\" href=\"/network\">网络</a><a class=\"btn btn-secondary btn-sm\" href=\"/security\">安全</a><a class=\"btn btn-secondary btn-sm\" href=\"/database\">数据库</a><a class=\"btn btn-secondary btn-sm\" href=\"/websites\">网站</a><a class=\"btn btn-secondary btn-sm\" href=\"/apps\">应用中心</a><a class=\"btn btn-secondary btn-sm\" href=\"/plugins\">插件</a><a class=\"btn btn-secondary btn-sm\" href=\"/host-groups\">分组标签</a><a class=\"btn btn-secondary btn-sm\" href=\"/diagnostics\">面板诊断</a><a class=\"btn btn-secondary btn-sm\" href=\"/updates\">更新中心</a></div><section", 1)
-	server := &Server{services: services, mux: http.NewServeMux(), staticFS: staticFS, legacyFS: services.LegacyFS, runtimeMeta: meta, runtimeEvents: runtimecontract.NewBroker(), runtimeShutdown: make(chan struct{}), frontendManifestOK: validateFrontendManifest(manifestFS, meta), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(layout)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), uploadUnavailableShell: template.Must(template.New("production-upload-unavailable").Parse(productionUploadUnavailableContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(productionDashboardContent)), operationsShell: template.Must(template.New("production-operations").Parse(operationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent)), alertsShell: template.Must(template.New("production-alerts").Parse(productionAlertsContent)), settingsShell: template.Must(template.New("production-settings").Parse(productionSettingsContent)), auditShell: template.Must(template.New("production-audit").Parse(productionAuditContent)), taskCenterShell: template.Must(template.New("production-task-center").Parse(productionTaskCenterContent)), systemLogsShell: template.Must(template.New("production-system-logs").Parse(productionSystemLogsContent)), healthChecksShell: template.Must(template.New("production-health-checks").Parse(productionHealthChecksContent)), backupsShell: template.Must(template.New("production-backups").Parse(productionBackupsContent)), licenseShell: template.Must(template.New("production-license").Parse(productionLicenseContent)), dockerShell: template.Must(template.New("production-docker").Parse(productionDockerContent)), linuxToolsShell: template.Must(template.New("production-linux-tools").Parse(productionLinuxToolsContent)), appCenterShell: template.Must(template.New("production-app-center").Parse(productionAppCenterContent)), websiteShell: template.Must(template.New("production-website").Parse(productionWebsiteContent)), pluginsShell: template.Must(template.New("production-plugins").Parse(productionPluginsContent)), hostGroupsShell: template.Must(template.New("production-host-groups").Parse(productionHostGroupsContent)), automationShell: template.Must(template.New("production-automation").Parse(productionAutomationContent)), diagnosticsShell: template.Must(template.New("production-diagnostics").Parse(productionDiagnosticsContent)), updatesShell: template.Must(template.New("production-updates").Parse(productionUpdatesContent))}
+	server := &Server{services: services, mux: http.NewServeMux(), staticFS: staticFS, legacyFS: services.LegacyFS, runtimeMeta: meta, runtimeEvents: runtimecontract.NewBroker(), runtimeShutdown: make(chan struct{}), notificationRead: map[string]bool{}, frontendManifestOK: validateFrontendManifest(manifestFS, meta), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(layout)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), uploadUnavailableShell: template.Must(template.New("production-upload-unavailable").Parse(productionUploadUnavailableContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(productionDashboardContent)), operationsShell: template.Must(template.New("production-operations").Parse(operationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent)), alertsShell: template.Must(template.New("production-alerts").Parse(productionAlertsContent)), settingsShell: template.Must(template.New("production-settings").Parse(productionSettingsContent)), auditShell: template.Must(template.New("production-audit").Parse(productionAuditContent)), taskCenterShell: template.Must(template.New("production-task-center").Parse(productionTaskCenterContent)), systemLogsShell: template.Must(template.New("production-system-logs").Parse(productionSystemLogsContent)), healthChecksShell: template.Must(template.New("production-health-checks").Parse(productionHealthChecksContent)), backupsShell: template.Must(template.New("production-backups").Parse(productionBackupsContent)), licenseShell: template.Must(template.New("production-license").Parse(productionLicenseContent)), dockerShell: template.Must(template.New("production-docker").Parse(productionDockerContent)), linuxToolsShell: template.Must(template.New("production-linux-tools").Parse(productionLinuxToolsContent)), appCenterShell: template.Must(template.New("production-app-center").Parse(productionAppCenterContent)), websiteShell: template.Must(template.New("production-website").Parse(productionWebsiteContent)), pluginsShell: template.Must(template.New("production-plugins").Parse(productionPluginsContent)), hostGroupsShell: template.Must(template.New("production-host-groups").Parse(productionHostGroupsContent)), automationShell: template.Must(template.New("production-automation").Parse(productionAutomationContent)), diagnosticsShell: template.Must(template.New("production-diagnostics").Parse(productionDiagnosticsContent)), updatesShell: template.Must(template.New("production-updates").Parse(productionUpdatesContent))}
 	server.routes()
 	return server
 }
@@ -303,10 +307,20 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v7/ai/knowledge", s.aiKnowledgeAPI)
 	s.mux.HandleFunc("/api/v7/ai/", s.aiOpsV73API)
 	s.mux.HandleFunc("/api/v4/apps/catalog", s.appCatalogAPI)
+	s.mux.HandleFunc("/api/v7/hosts/overview", s.v74OverviewAPI)
+	s.mux.HandleFunc("/api/v7/hosts/batch", s.v74BatchAPI)
+	s.mux.HandleFunc("/api/v7/apps/manifests", s.appManifestsAPI)
+	s.mux.HandleFunc("/api/v7/notifications", s.notificationsAPI)
+	s.mux.HandleFunc("/api/v7/notifications/", s.notificationsAPI)
+	s.mux.HandleFunc("/api/v7/search", s.globalSearchAPI)
+	s.mux.HandleFunc("/api/v7/quick-actions", s.quickActionsAPI)
+	s.mux.HandleFunc("/api/v7/ai/multihost", s.aiMultiHostAPI)
+	s.mux.HandleFunc("/api/v7/ai/compare", s.aiCompareAPI)
+	s.mux.HandleFunc("/api/v7/ai/app-advice", s.aiAppAdviceAPI)
 	s.mux.HandleFunc("/api/v6/plugins", s.pluginsAPI)
 	s.mux.HandleFunc("/api/v6/plugins/", s.pluginsAPI)
 	s.mux.HandleFunc("/api/v7/plugins", s.pluginsAPI)
-	s.mux.HandleFunc("/api/v7/plugins/", s.pluginsAPI)
+	s.mux.HandleFunc("/api/v7/plugins/", s.pluginsV74Dispatch)
 	s.mux.HandleFunc("/api/v7/automation", s.automationAPI)
 	s.mux.HandleFunc("/api/v7/automation/", s.automationAPI)
 	s.mux.HandleFunc("/api/v7/runtime", s.runtimeAPI)
@@ -1578,6 +1592,7 @@ func (s *Server) createHost(writer http.ResponseWriter, request *http.Request, u
 		return
 	}
 	s.recordAudit(request.Context(), user, "host.create", created.ID, created.Name, "success", "host created")
+	s.PublishHostRuntimeEvent(created.ID, runtimecontract.RuntimeEventHostAdded)
 	s.PublishRuntimeEvent("host.capabilities_changed")
 	writeHostJSON(writer, http.StatusCreated, map[string]any{"success": true, "host": created})
 }
@@ -1602,6 +1617,7 @@ func (s *Server) updateHost(writer http.ResponseWriter, request *http.Request, u
 		return
 	}
 	s.recordAudit(request.Context(), user, "host.update", updated.ID, updated.Name, "success", "host updated")
+	s.PublishHostRuntimeEvent(updated.ID, runtimecontract.RuntimeEventHostUpdated)
 	s.PublishRuntimeEvent("host.capabilities_changed")
 	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "host": updated})
 }
@@ -1621,6 +1637,7 @@ func (s *Server) deleteHost(writer http.ResponseWriter, request *http.Request, u
 		return
 	}
 	s.recordAudit(request.Context(), user, "host.delete", id, "", "success", "host deleted")
+	s.PublishHostRuntimeEvent(id, runtimecontract.RuntimeEventHostRemoved)
 	s.PublishRuntimeEvent("permissions.changed")
 	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true})
 }
@@ -2299,6 +2316,7 @@ func (s *Server) agentHeartbeat(writer http.ResponseWriter, request *http.Reques
 		_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "agent", Level: "info", HostID: payload.HostID, Message: "agent heartbeat received"})
 	}
 	s.PublishRuntimeEvent("agent.changed")
+	s.PublishHostRuntimeEvent(payload.HostID, runtimecontract.RuntimeEventHostOnline)
 	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "status": record.Status, "agentVersion": record.Version, "protocolVersion": protocol.Version, "protocolCompatible": agentVersionCompatible(record.Version)})
 }
 func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request) {
@@ -2324,6 +2342,7 @@ func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request)
 		_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "agent", Level: "info", HostID: payload.HostID, Message: "agent metrics received"})
 	}
 	s.PublishRuntimeEvent("agent.changed")
+	s.PublishHostRuntimeEvent(payload.HostID, runtimecontract.RuntimeEventHostMetricsChanged)
 	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "status": record.Status, "agentVersion": record.Version, "protocolVersion": protocol.Version, "protocolCompatible": agentVersionCompatible(record.Version)})
 }
 
