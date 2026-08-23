@@ -36,9 +36,11 @@
         const previous = startupMeta;
         startupMeta = meta;
         const contractChanged = Boolean(contract.hash && meta.apiContractHash && contract.hash !== meta.apiContractHash);
-        if (contractChanged) {
-          dispatch('serverpanel:contract-mismatch', { expected: contract.hash, actual: meta.apiContractHash, runtime: meta });
-          const guard = `${meta.serverVersion || ''}:${meta.apiContractHash || ''}`;
+        const versionChanged = Boolean(previous && previous.serverVersion && meta.serverVersion && previous.serverVersion !== meta.serverVersion);
+        if (contractChanged || versionChanged) {
+          if (versionChanged) dispatch('serverpanel:runtime-changed', { previous, runtime: meta });
+          if (contractChanged) dispatch('serverpanel:contract-mismatch', { expected: contract.hash, actual: meta.apiContractHash, runtime: meta });
+          const guard = `${meta.serverVersion || ''}:${meta.apiContractHash || ''}:${meta.frontendHash || ''}`;
           const seen = sessionStorage.getItem('serverpanel-runtime-reload');
           if (seen !== guard) {
             sessionStorage.setItem('serverpanel-runtime-reload', guard);

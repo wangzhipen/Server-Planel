@@ -6,6 +6,12 @@
   let source;
   let stopped = false;
   let retry = 500;
+  let knownRuntime = null;
+  const runtimeChanged = (previous, runtime) => Boolean(previous && runtime && (
+    previous.serverVersion !== runtime.serverVersion
+    || previous.apiContractHash !== runtime.apiContractHash
+    || previous.frontendHash !== runtime.frontendHash
+  ));
   const reconnect = () => {
     if (stopped) return;
     source?.close();
@@ -15,7 +21,14 @@
       let detail = {};
       try { detail = JSON.parse(event.data); } catch {}
       globalThis.dispatchEvent(new CustomEvent('serverpanel:runtime-event', { detail }));
-      if (detail.type === 'runtime.version_changed' || detail.type === 'contract.changed') {
+      if (detail.type === 'runtime.ready') {
+        const runtime = detail.meta || {};
+        const previous = knownRuntime;
+        knownRuntime = runtime;
+        if (runtimeChanged(previous, runtime)) {
+          globalThis.serverPanelApi.syncRuntime(true).catch(() => {});
+        }
+      } else if (detail.type === 'runtime.version_changed' || detail.type === 'contract.changed') {
         globalThis.serverPanelApi.syncRuntime(true).catch(() => {});
       } else if (detail.type !== 'runtime.ready') {
         globalThis.dispatchEvent(new CustomEvent('serverpanel:invalidate', { detail }));

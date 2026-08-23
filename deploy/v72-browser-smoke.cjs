@@ -62,7 +62,8 @@ const isExpectedNavigationAbort = (item) => item.type === 'failed'
   await page.waitForURL(/\/servers/, { timeout: 30000 });
   results.push({ name: 'Login', status: 200, url: page.url() });
 
-  const hostID = await page.locator('#globalHostSelector option[value]').first().getAttribute('value');
+  await page.waitForFunction(() => document.querySelector('#globalHostSelector option[value]:not([value=""])'), null, { timeout: 15000 });
+  const hostID = await page.locator('#globalHostSelector option[value]:not([value=""])').first().getAttribute('value');
   if (!hostID) throw new Error('no authorized host was rendered in the browser');
   const hostQuery = `?host=${encodeURIComponent(hostID)}`;
   for (const [name, route] of routes) {
@@ -96,4 +97,4 @@ const isExpectedNavigationAbort = (item) => item.type === 'failed'
 })().catch(async (error) => {
   console.error(`BROWSER_SMOKE_FAILED: ${error.message}`);
   process.exitCode = 1;
-})();
+});

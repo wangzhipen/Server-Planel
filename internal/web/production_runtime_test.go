@@ -80,7 +80,7 @@ func TestProductionHTTPRuntimeContracts(t *testing.T) {
 		}
 	}
 	sync := read("runtime-sync.js")
-	for _, marker := range []string{"EventSource", "permissions.changed", "agent.changed"} {
+	for _, marker := range []string{"EventSource", "runtime.ready", "serverpanel:runtime-changed", "permissions.changed", "agent.changed"} {
 		if !strings.Contains(sync, marker) {
 			t.Fatalf("runtime sync missing %q", marker)
 		}
