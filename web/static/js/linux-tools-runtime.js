@@ -6,6 +6,15 @@
   const output = root.querySelector('[data-linux-tool-output]');
   const status = root.querySelector('[data-linux-tool-status]');
   const value = (selector) => String(root.querySelector(selector)?.value || '').trim();
+  if (area === 'database') {
+    const actions = root.querySelector('.inline-actions');
+    if (actions && !actions.querySelector('[data-linux-tool-action="size"]')) {
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'btn btn-secondary btn-sm';
+      button.dataset.linuxToolAction = 'size'; button.textContent = '数据库容量';
+      actions.appendChild(button);
+    }
+  }
   const mutating = (action) => (area === 'cron' && ['create', 'update', 'delete', 'run'].includes(action))
     || (area === 'database' && ['create_database', 'delete_database', 'create_user', 'backup', 'restore'].includes(action));
   const setState = (text, failed = false) => {
@@ -28,6 +37,7 @@
     const user = value('[data-database-user]');
     const password = value('[data-database-password]');
     const query = new URLSearchParams({ engine, credentialId });
+    if (action === 'size') { query.set('action', 'size'); query.set('database', database); return { method: 'GET', url: `/api/v4/hosts/${encodeURIComponent(hostId)}/database?${query}` }; }
     if (action === 'list_databases') return { method: 'GET', url: `/api/v4/hosts/${encodeURIComponent(hostId)}/database/databases?${query}` };
     if (action === 'list_users') return { method: 'GET', url: `/api/v4/hosts/${encodeURIComponent(hostId)}/database/users?${query}` };
     if (action === 'delete_database') return { method: 'DELETE', url: `/api/v4/hosts/${encodeURIComponent(hostId)}/database/databases/${encodeURIComponent(database)}?${query}` };

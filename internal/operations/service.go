@@ -70,7 +70,7 @@ func mutatingRequest(request protocol.OperationRequest) bool {
 		return action == "create" || action == "update" || action == "delete" || action == "run"
 	}
 	if area == "website" {
-		return action == "create" || action == "update" || action == "delete"
+		return action == "create" || action == "update" || action == "delete" || action == "enable" || action == "disable"
 	}
 	return false
 }
@@ -276,13 +276,13 @@ func (s *Service) runAgent(ctx context.Context, user hosts.User, host hosts.Host
 
 func validateWebsiteRequest(request protocol.OperationRequest) error {
 	action := strings.ToLower(strings.TrimSpace(request.Action))
-	if action == "list" || action == "status" {
+	if action == "list" || action == "status" || action == "access_logs" || action == "error_logs" {
 		return nil
 	}
 	if !safeWebsiteDomain(request.Domain) {
 		return ErrInvalidRequest
 	}
-	if action == "config" || action == "delete" || action == "ssl_status" {
+	if action == "config" || action == "delete" || action == "enable" || action == "disable" || action == "ssl_status" {
 		return nil
 	}
 	if action == "create" || action == "update" {
@@ -445,6 +445,10 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 		return "(find /etc/nginx/conf.d -maxdepth 1 -type f -name 'server-panel-*.conf' -printf '%f\\n' 2>/dev/null || true)", nil
 	case "status":
 		return "sudo -n nginx -t", nil
+	case "access_logs":
+		return "for file in /var/log/nginx/" + slug + ".access.log /var/log/nginx/access.log; do if sudo -n test -r \"$file\"; then sudo -n tail -n 100 -- \"$file\"; break; fi; done", nil
+	case "error_logs":
+		return "for file in /var/log/nginx/" + slug + ".error.log /var/log/nginx/error.log; do if sudo -n test -r \"$file\"; then sudo -n tail -n 100 -- \"$file\"; break; fi; done", nil
 	case "config":
 		return "sudo -n cat -- " + shellQuote(fileName), nil
 	case "ssl_status":
@@ -466,6 +470,11 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 		// config active.
 		command := "set -eu; tmp=" + shellQuote(tmp) + "; backup=" + shellQuote(backup) + "; target=" + shellQuote(fileName) + "; had=0; if sudo -n test -e \"$target\"; then sudo -n cp -- \"$target\" \"$backup\"; had=1; fi; printf '%s' " + shellQuote(content) + " > \"$tmp\"; sudo -n cp -- \"$tmp\" \"$target\"; if ! sudo -n nginx -t; then if [ \"$had\" = 1 ]; then sudo -n cp -- \"$backup\" \"$target\"; else sudo -n rm -f -- \"$target\"; fi; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; sudo -n systemctl reload nginx; rm -f -- \"$tmp\" \"$backup\""
 		return command, nil
+	case "enable":
+		return "sudo -n test -f " + shellQuote(fileName) + " && sudo -n nginx -t && sudo -n systemctl reload nginx", nil
+	case "disable":
+		disabled := fileName + ".disabled"
+		return "set -eu; if sudo -n test -f " + shellQuote(fileName) + "; then sudo -n mv -- " + shellQuote(fileName) + " " + shellQuote(disabled) + "; fi; if ! sudo -n nginx -t; then if sudo -n test -f " + shellQuote(disabled) + "; then sudo -n mv -- " + shellQuote(disabled) + " " + shellQuote(fileName) + "; fi; exit 1; fi; sudo -n systemctl reload nginx", nil
 	case "delete":
 		return "sudo -n rm -f -- " + shellQuote(fileName) + " && sudo -n nginx -t && sudo -n systemctl reload nginx", nil
 	default:

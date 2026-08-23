@@ -17,7 +17,7 @@ var (
 )
 
 var allowedActions = map[string]struct{}{
-	"status": {}, "list_databases": {}, "create_database": {}, "delete_database": {},
+	"status": {}, "size": {}, "list_databases": {}, "create_database": {}, "delete_database": {},
 	"list_users": {}, "create_user": {}, "update_user_password": {}, "delete_user": {},
 	"grant": {}, "backup": {}, "restore": {},
 }
@@ -93,6 +93,10 @@ func ValidateRequest(request protocol.DatabaseRequest, backupRoots []string) err
 		return ErrInvalid
 	}
 	switch action {
+	case "size":
+		if !SafeIdentifier(request.Database) {
+			return ErrInvalid
+		}
 	case "create_database", "delete_database":
 		if !SafeIdentifier(request.Database) || !request.Confirm {
 			return ErrInvalid

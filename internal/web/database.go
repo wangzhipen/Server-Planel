@@ -68,6 +68,12 @@ func (s *Server) databaseAPI(writer http.ResponseWriter, request *http.Request) 
 		return
 	}
 	if len(parts) == 2 && request.Method == http.MethodGet {
+		action := strings.ToLower(strings.TrimSpace(request.URL.Query().Get("action")))
+		if action == "size" {
+			input := databaseInput{Action: action, Engine: request.URL.Query().Get("engine"), Database: request.URL.Query().Get("database"), Port: queryInt(request, "port", 3306), CredentialID: request.URL.Query().Get("credentialId")}
+			s.databaseRead(writer, request, user, hostID, input)
+			return
+		}
 		input := databaseInput{Action: "list_databases", Engine: request.URL.Query().Get("engine"), Port: queryInt(request, "port", 3306), CredentialID: request.URL.Query().Get("credentialId")}
 		s.databaseRead(writer, request, user, hostID, input)
 		return

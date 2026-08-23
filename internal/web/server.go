@@ -2530,6 +2530,10 @@ func (s *Server) hostWorkspace(writer http.ResponseWriter, request *http.Request
 		return
 	}
 	routes := map[string]string{"overview": "/dashboard", "monitoring": "/monitor", "terminal": "/terminal", "files": "/files", "transfers": "/transfers", "software": "/software", "docker": "/docker", "operations": "/host-operations", "remote-desktop": "/remote-desktop"}
+	if parts[1] == "overview" {
+		s.hostWorkspaceOverview(writer, request, parts[0])
+		return
+	}
 	page, ok := routes[parts[1]]
 	if !ok {
 		http.NotFound(writer, request)
