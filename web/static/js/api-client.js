@@ -95,5 +95,7 @@
   });
   globalThis.serverPanelApi = api;
   globalThis.api = api;
+  globalThis.serverPanelBootstrap?.adopt(api);
+  globalThis.dispatchEvent(new CustomEvent('serverpanel:api-ready', { detail: { api } }));
   syncRuntime().catch(error => dispatch('serverpanel:runtime-error', { error }));
 })();

@@ -1,10 +1,17 @@
 package web
 
 import (
+	"context"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+
+	webassets "github.com/dapenginfo/server-panel-v4/web"
 )
 
 // Production HTTP-mode runtime contracts: WS must derive ws:// on HTTP and
@@ -76,6 +83,93 @@ func TestProductionHTTPRuntimeContracts(t *testing.T) {
 	for _, marker := range []string{"EventSource", "permissions.changed", "agent.changed"} {
 		if !strings.Contains(sync, marker) {
 			t.Fatalf("runtime sync missing %q", marker)
+		}
+	}
+}
+
+func TestFrontendBootstrapRunsBeforeEveryPageRuntime(t *testing.T) {
+	services := NewTestServices()
+	server := NewServer(services)
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/servers", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("servers page=%d", response.Code)
+	}
+	if got := response.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("page cache=%q", got)
+	}
+	body := response.Body.String()
+	ordered := []string{
+		`/static/js/frontend-bootstrap.js?v=v7.2.0`,
+		`/static/generated/api-contract.js?v=v7.2.0`,
+		`/static/js/api-client.js?v=v7.2.0`,
+		`/static/js/runtime-sync.js?v=v7.2.0`,
+		`/static/js/production-connect-runtime.js?v=v7.2.0`,
+	}
+	last := -1
+	for _, marker := range ordered {
+		at := strings.Index(body, marker)
+		if at < 0 || at <= last {
+			t.Fatalf("frontend bootstrap order missing or invalid at %q", marker)
+		}
+		last = at
+	}
+}
+
+func TestFrontendStaticReferencesExistInEmbeddedBundle(t *testing.T) {
+	services := NewTestServices()
+	services.StaticFS = webassets.StaticFS
+	server := NewServer(services)
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/servers", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("servers page=%d", response.Code)
+	}
+	re := regexp.MustCompile(`(?:src|href)="(/static/[^"?]+)`)
+	for _, match := range re.FindAllStringSubmatch(response.Body.String(), -1) {
+		path := strings.TrimPrefix(match[1], "/static/")
+		if _, err := fs.Stat(webassets.StaticFS, "static/"+path); err != nil {
+			t.Fatalf("HTML references missing embedded asset %q: %v", path, err)
+		}
+	}
+	bootstrap, err := fs.ReadFile(webassets.StaticFS, "static/js/frontend-bootstrap.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, marker := range []string{"serverPanelBootstrap", "serverPanelApi", "System initializing...", "serverpanel:api-ready"} {
+		if !strings.Contains(string(bootstrap), marker) {
+			t.Fatalf("bootstrap missing %q", marker)
+		}
+	}
+}
+
+func TestPageRuntimesUseTheSharedAPIClient(t *testing.T) {
+	entries, err := fs.ReadDir(webassets.StaticFS, "static/js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".js") || entry.Name() == "api-client.js" {
+			continue
+		}
+		body, readErr := fs.ReadFile(webassets.StaticFS, "static/js/"+entry.Name())
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		if regexp.MustCompile(`(?:^|[^.\w])fetch\s*\(`).Match(body) {
+			t.Fatalf("page runtime %s bypasses the shared API client", entry.Name())
 		}
 	}
 }

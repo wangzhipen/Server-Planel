@@ -77,7 +77,47 @@ func (s *Server) renderUnifiedPage(writer http.ResponseWriter, page string, data
 	}
 	data["Content"], data["Head"], data["Scripts"] = content, head, scripts
 	data["Page"], data["Route"], data["Navigation"] = page, productionRoute(page), productionNavigation()
-	return s.legacyShell.Execute(writer, data)
+	var shell bytes.Buffer
+	if err := s.legacyShell.Execute(&shell, data); err != nil {
+		return err
+	}
+	_, writeErr := writer.Write([]byte(normalizeFrontendBootstrap(shell.String(), s.runtimeMeta.ServerVersion)))
+	return writeErr
+}
+
+// normalizeFrontendBootstrap makes the API client available before any page
+// runtime, even if a page template or an older embedded shell contributes its
+// scripts in a different order. The HTML document is the single bootstrap
+// boundary; page scripts remain at the end of body after this block.
+func normalizeFrontendBootstrap(raw, version string) string {
+	asset := func(path string) string {
+		return `<script src="/static/` + path + `?v=` + template.URLQueryEscaper(version) + `"></script>`
+	}
+	core := []string{
+		asset("js/frontend-bootstrap.js"),
+		asset("generated/api-contract.js"),
+		asset("js/api-client.js"),
+		asset("js/runtime-sync.js"),
+	}
+	for _, path := range []string{"js/frontend-bootstrap.js", "generated/api-contract.js", "js/api-client.js", "js/runtime-sync.js"} {
+		for {
+			start := strings.Index(raw, `<script src="/static/`+path)
+			if start < 0 {
+				break
+			}
+			relEnd := strings.Index(raw[start:], `</script>`)
+			if relEnd < 0 {
+				break
+			}
+			end := start + relEnd + len(`</script>`)
+			raw = raw[:start] + raw[end:]
+		}
+	}
+	bootstrap := strings.Join(core, "")
+	if headEnd := strings.Index(raw, "</head>"); headEnd >= 0 {
+		return raw[:headEnd] + bootstrap + raw[headEnd:]
+	}
+	return bootstrap + raw
 }
 
 func versionStaticAssetReferences(raw, version string) string {
