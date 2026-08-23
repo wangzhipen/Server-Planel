@@ -137,6 +137,8 @@
     get startupMeta() { return startupMeta; }
   });
   const publishReady = () => {
+    // frontend-bootstrap owns the serverPanelApi proxy until this check has
+    // passed; page runtimes never observe an unvalidated concrete client.
     globalThis.api = api;
     globalThis.serverPanelBootstrap?.adopt(api);
     globalThis.dispatchEvent(new CustomEvent('serverpanel:api-ready', { detail: { api } }));
