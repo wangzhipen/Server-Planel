@@ -26,7 +26,7 @@ func TestV72DiagnosticsAndUpdatesRequireAdmin(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: admin.Token})
 	res = httptest.NewRecorder()
 	server.ServeHTTP(res, req)
-	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"currentVersion":"v7.2.0"`) {
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"currentVersion":"v7.2.1"`) {
 		t.Fatalf("updates response = %d %s", res.Code, res.Body.String())
 	}
 	req = httptest.NewRequest(http.MethodGet, "/api/v7/diagnostics", nil)

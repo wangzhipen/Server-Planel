@@ -4,7 +4,7 @@
 # development and for upgrade scripts that serve legacy assets.
 set -euo pipefail
 
-VERSION=${VERSION:-v7.2.0}
+VERSION=${VERSION:-v7.2.1}
 COMMIT=${COMMIT:-$(git rev-parse --short=12 HEAD 2>/dev/null || printf 'unknown')}
 BUILD_TIME=${BUILD_TIME:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
 OUT=${OUT:-build/release-$VERSION}
