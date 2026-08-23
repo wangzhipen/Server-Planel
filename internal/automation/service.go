@@ -83,6 +83,7 @@ type Store interface {
 	DeleteWorkflow(context.Context, string) error
 	CreateRun(context.Context, Run) error
 	UpdateRun(context.Context, Run) error
+	HasRunSince(context.Context, string, time.Time) (bool, error)
 }
 
 type Service struct {
@@ -193,6 +194,13 @@ func (s *Service) RunDue(ctx context.Context, userID string, now time.Time, exec
 		if !item.Due(now) {
 			continue
 		}
+		alreadyRun, runCheckErr := s.HasRunSince(ctx, item.ID, now.UTC().Truncate(24*time.Hour))
+		if runCheckErr != nil {
+			return runs, runCheckErr
+		}
+		if alreadyRun {
+			continue
+		}
 		run, runErr := s.Start(ctx, userID, item.ID, execute)
 		if runErr != nil {
 			return runs, runErr
@@ -202,24 +210,11 @@ func (s *Service) RunDue(ctx context.Context, userID string, now time.Time, exec
 	return runs, nil
 }
 
-// StartScheduler provides the production timer seam. It is intentionally
-// context-owned so shutdown never leaks a goroutine in tests or upgrades.
-func (s *Service) StartScheduler(ctx context.Context, userID string, interval time.Duration, execute func(context.Context, Action) error) {
-	if interval <= 0 {
-		interval = time.Minute
+func (s *Service) HasRunSince(ctx context.Context, workflowID string, since time.Time) (bool, error) {
+	if s == nil || s.Store == nil || !safeID(workflowID) {
+		return false, ErrInvalid
 	}
-	go func() {
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case now := <-ticker.C:
-				_, _ = s.RunDue(ctx, userID, now, execute)
-			}
-		}
-	}()
+	return s.Store.HasRunSince(ctx, workflowID, since.UTC())
 }
 
 func valid(workflow Workflow) bool {
@@ -343,6 +338,16 @@ func (s *MemoryStore) UpdateRun(_ context.Context, item Run) error {
 	s.runs[item.ID] = item
 	return nil
 }
+func (s *MemoryStore) HasRunSince(_ context.Context, workflowID string, since time.Time) (bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, item := range s.runs {
+		if item.WorkflowID == workflowID && !item.CreatedAt.Before(since.UTC()) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
 
 type SQLiteStore struct{ DB *sql.DB }
 
@@ -429,6 +434,11 @@ func (s *SQLiteStore) UpdateRun(ctx context.Context, item Run) error {
 	}
 	_, err := s.DB.ExecContext(ctx, `UPDATE automation_runs SET status=?,message=?,finished_at=? WHERE id=?`, item.Status, item.Message, finished, item.ID)
 	return err
+}
+func (s *SQLiteStore) HasRunSince(ctx context.Context, workflowID string, since time.Time) (bool, error) {
+	var found int
+	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM automation_runs WHERE workflow_id=? AND created_at>=? AND created_at<?)`, workflowID, since.UTC().Format(time.RFC3339Nano), since.UTC().Add(24*time.Hour).Format(time.RFC3339Nano)).Scan(&found)
+	return found == 1, err
 }
 
 func (s *Service) now() time.Time {

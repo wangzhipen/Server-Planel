@@ -75,6 +75,9 @@ func (s *KnowledgeStore) List(limit int) []KnowledgeEntry {
 				continue
 			}
 			item.CreatedAt, _ = time.Parse(time.RFC3339Nano, stamp)
+			if IsSensitive(item.Problem + " " + item.Solution + " " + item.Analysis) {
+				continue
+			}
 			items = append(items, item)
 		}
 		return items
@@ -82,6 +85,13 @@ func (s *KnowledgeStore) List(limit int) []KnowledgeEntry {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	items := append([]KnowledgeEntry(nil), s.items...)
+	filtered := items[:0]
+	for _, item := range items {
+		if !IsSensitive(item.Problem + " " + item.Solution + " " + item.Analysis) {
+			filtered = append(filtered, item)
+		}
+	}
+	items = filtered
 	sort.SliceStable(items, func(i, j int) bool { return items[i].CreatedAt.After(items[j].CreatedAt) })
 	if len(items) > limit {
 		items = items[:limit]

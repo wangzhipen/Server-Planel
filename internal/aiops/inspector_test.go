@@ -31,3 +31,15 @@ func TestIncidentAnalysisSortsAndRedacts(t *testing.T) {
 		t.Fatalf("unexpected incident: %#v", incident)
 	}
 }
+
+func TestKnowledgeListFiltersSensitiveLegacyEntries(t *testing.T) {
+	store := NewKnowledgeStore()
+	store.items = []KnowledgeEntry{
+		{ID: "safe", Problem: "disk full", Solution: "remove old logs"},
+		{ID: "unsafe", Problem: "token leaked", Solution: "rotate it"},
+	}
+	items := store.List(10)
+	if len(items) != 1 || items[0].ID != "safe" {
+		t.Fatalf("sensitive legacy knowledge was exposed: %#v", items)
+	}
+}

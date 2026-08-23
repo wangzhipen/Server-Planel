@@ -227,7 +227,6 @@ func (s *Server) StartAutomationScheduler(ctx context.Context, userID string, in
 	go func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
-		lastRun := make(map[string]time.Time)
 		for {
 			select {
 			case <-ctx.Done():
@@ -243,10 +242,10 @@ func (s *Server) StartAutomationScheduler(ctx context.Context, userID string, in
 						continue
 					}
 					day := now.UTC().Truncate(24 * time.Hour)
-					if previous, ok := lastRun[workflow.ID]; ok && previous.Equal(day) {
+					alreadyRun, runCheckErr := s.services.Automation.HasRunSince(ctx, workflow.ID, day)
+					if runCheckErr != nil || alreadyRun {
 						continue
 					}
-					lastRun[workflow.ID] = day
 					var tracked taskcenter.Task
 					if s.services.TaskCenter != nil {
 						hostID := ""
