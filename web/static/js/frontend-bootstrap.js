@@ -52,6 +52,14 @@
   };
 
   globalThis.serverPanelBootstrap = proxy;
+  // Fetch the unversioned runtime manifest before page runtimes start. The
+  // API client repeats this check with the generated contract hash; this early
+  // probe makes a stale shell visible instead of allowing an old page script
+  // to fail with a raw global-object exception.
+  proxy.runtime = globalThis.fetch('/api/runtime', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
+    .then(response => response.ok ? response.json() : Promise.reject(new Error(`runtime manifest ${response.status}`)))
+    .then(manifest => { globalThis.serverPanelRuntimeManifest = manifest.manifest || manifest.runtime || manifest; globalThis.dispatchEvent(new CustomEvent('serverpanel:runtime-manifest', { detail: globalThis.serverPanelRuntimeManifest })); return globalThis.serverPanelRuntimeManifest; })
+    .catch(error => { fail(error); return null; });
   if (!globalThis.serverPanelApi) globalThis.serverPanelApi = proxy;
   globalThis.addEventListener('serverpanel:api-ready', (event) => adopt(event.detail?.api || globalThis.serverPanelApi));
   globalThis.addEventListener('serverpanel:api-error', (event) => fail(event.detail?.error));

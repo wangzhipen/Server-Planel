@@ -23,6 +23,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/aiops"
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
 	"github.com/dapenginfo/server-panel-v4/internal/appcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
@@ -84,6 +85,7 @@ type Services struct {
 	Alerts              *alerts.Service
 	Settings            *settings.Service
 	AI                  *ai.Service
+	AIKnowledge         *aiops.KnowledgeStore
 	TaskCenter          *taskcenter.Service
 	LogCenter           *logcenter.Service
 	HealthChecks        *healthcheck.Service
@@ -155,6 +157,9 @@ func NewServer(services Services) *Server {
 		} else {
 			services.Automation = automation.NewService(automation.NewMemoryStore())
 		}
+	}
+	if services.AIKnowledge == nil {
+		services.AIKnowledge = aiops.NewKnowledgeStore()
 	}
 	staticFS := services.StaticFS
 	if staticFS != nil {
@@ -286,6 +291,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/users", s.usersAPI)
 	s.mux.HandleFunc("/api/users/", s.usersAPI)
 	s.mux.HandleFunc("/api/v4/ai/", s.aiAPI)
+	s.mux.HandleFunc("/api/v7/ai/knowledge", s.aiKnowledgeAPI)
+	s.mux.HandleFunc("/api/v7/ai/", s.aiOpsV73API)
 	s.mux.HandleFunc("/api/v4/apps/catalog", s.appCatalogAPI)
 	s.mux.HandleFunc("/api/v6/plugins", s.pluginsAPI)
 	s.mux.HandleFunc("/api/v6/plugins/", s.pluginsAPI)
@@ -295,6 +302,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v7/automation/", s.automationAPI)
 	s.mux.HandleFunc("/api/v7/runtime", s.runtimeAPI)
 	s.mux.HandleFunc("/api/v7/runtime/events", s.runtimeEventsAPI)
+	s.mux.HandleFunc("/api/runtime", s.runtimeAPI)
+	s.mux.HandleFunc("/api/runtime/events", s.runtimeEventsAPI)
 	s.mux.HandleFunc("/api/v7/features", s.featuresAPI)
 	s.mux.HandleFunc("/api/v7/diagnostics", s.diagnosticsAPI)
 	s.mux.HandleFunc("/api/v7/updates", s.updatesAPI)
@@ -1737,6 +1746,10 @@ func (s *Server) ready(writer http.ResponseWriter, request *http.Request) {
 		"remote_desktop":    s.services.RemoteDesktop != nil,
 		"frontend_manifest": s.frontendManifestOK && s.runtimeMeta.FrontendHash != "",
 		"contract_hash":     s.runtimeMeta.APIContractHash != "",
+		"backend_version":   strings.TrimSpace(s.runtimeMeta.ServerVersion) != "",
+		"frontend_version":  strings.TrimSpace(s.runtimeMeta.FrontendVersion) != "" && s.runtimeMeta.FrontendVersion == s.runtimeMeta.ServerVersion,
+		"feature_manifest":  strings.TrimSpace(s.runtimeMeta.FeatureManifestHash) != "",
+		"agent_protocol":    strings.TrimSpace(s.runtimeMeta.AgentProtocolVersion) != "",
 		"schema_compatible": s.runtimeMeta.DatabaseSchemaVersion == runtimecontract.CurrentSchemaVersion,
 	}
 	if checks["database"] {

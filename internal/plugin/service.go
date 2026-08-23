@@ -27,6 +27,8 @@ type Plugin struct {
 	Author       string    `json:"author,omitempty"`
 	Description  string    `json:"description,omitempty"`
 	Dependencies []string  `json:"dependencies,omitempty"`
+	Capabilities []string  `json:"capabilities,omitempty"`
+	Permissions  []string  `json:"permissions,omitempty"`
 	Source       string    `json:"source,omitempty"`
 	Enabled      bool      `json:"enabled"`
 	BuiltIn      bool      `json:"builtIn"`
@@ -101,6 +103,8 @@ func (s *Service) Register(ctx context.Context, item Plugin) error {
 	item.ID = strings.ToLower(strings.TrimSpace(item.ID))
 	item.Name, item.Version, item.Author, item.Description, item.Source = strings.TrimSpace(item.Name), strings.TrimSpace(item.Version), strings.TrimSpace(item.Author), strings.TrimSpace(item.Description), strings.TrimSpace(item.Source)
 	item.Dependencies = normalizeDependencies(item.Dependencies)
+	item.Capabilities = normalizeCapabilities(item.Capabilities)
+	item.Permissions = normalizeCapabilities(item.Permissions)
 	if !item.Installed {
 		item.Installed = true
 	}
@@ -132,6 +136,8 @@ func (s *Service) Install(ctx context.Context, item Plugin) (Plugin, error) {
 	item.BuiltIn = false
 	item.Installed = true
 	item.Dependencies = normalizeDependencies(item.Dependencies)
+	item.Capabilities = normalizeCapabilities(item.Capabilities)
+	item.Permissions = normalizeCapabilities(item.Permissions)
 	for _, dependency := range item.Dependencies {
 		if dependency == strings.ToLower(strings.TrimSpace(item.ID)) {
 			return Plugin{}, ErrInvalid
@@ -262,7 +268,25 @@ func valid(item Plugin) bool {
 			return false
 		}
 	}
+	for _, capability := range append(append([]string{}, item.Capabilities...), item.Permissions...) {
+		if !validCapability(capability) {
+			return false
+		}
+	}
 	return true
+}
+
+func validCapability(value string) bool {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if value == "" || strings.Contains(value, "secret") || strings.Contains(value, "credential") || strings.Contains(value, "private") || strings.Contains(value, "core.db") || strings.Contains(value, "bypass") {
+		return false
+	}
+	for _, r := range value {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.' || r == ':') {
+			return false
+		}
+	}
+	return len(value) <= 96
 }
 
 func ensureSchema(ctx context.Context, db *sql.DB) error {
@@ -309,6 +333,23 @@ func listSQLite(ctx context.Context, db *sql.DB) ([]Plugin, error) {
 
 func normalizeDependencies(items []string) []string {
 	seen := make(map[string]struct{}, len(items))
+	result := make([]string, 0, len(items))
+	for _, item := range items {
+		item = strings.ToLower(strings.TrimSpace(item))
+		if item == "" {
+			continue
+		}
+		if _, ok := seen[item]; ok {
+			continue
+		}
+		seen[item] = struct{}{}
+		result = append(result, item)
+	}
+	return result
+}
+
+func normalizeCapabilities(items []string) []string {
+	seen := map[string]struct{}{}
 	result := make([]string, 0, len(items))
 	for _, item := range items {
 		item = strings.ToLower(strings.TrimSpace(item))

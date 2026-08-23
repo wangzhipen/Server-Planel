@@ -57,11 +57,12 @@
 
   const syncRuntime = async (force = false) => {
     if (syncPromise && !force) return syncPromise;
-    syncPromise = nativeFetch('/api/v7/runtime', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
+    syncPromise = nativeFetch('/api/runtime', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
+      .then(response => response.status === 404 ? nativeFetch('/api/v7/runtime', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } }) : response)
       .then(async response => {
         const body = await readBody(response);
         if (!response.ok) throw new Error(body.message || `运行时检查失败（${response.status}）`);
-        const meta = body.runtime || body;
+        const meta = body.manifest || body.runtime || body;
         const previous = startupMeta;
         startupMeta = meta;
         const contractChanged = Boolean(contract.hash && meta.apiContractHash && contract.hash !== meta.apiContractHash);

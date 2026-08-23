@@ -31,6 +31,13 @@ const (
 	MinAgentVersion       = "7.0.1"
 	CurrentSchemaVersion  = 7
 	RuntimeEventKeepalive = "runtime.ready"
+	// Canonical V7.3 event names. The legacy dotted names remain accepted by
+	// the broker so V7.2 browsers can reconnect during a rolling upgrade.
+	RuntimeEventVersionChanged    = "version_changed"
+	RuntimeEventContractChanged   = "contract_changed"
+	RuntimeEventFeatureChanged    = "feature_changed"
+	RuntimeEventPermissionChanged = "permission_changed"
+	RuntimeEventAgentChanged      = "agent_changed"
 )
 
 type Metadata struct {
@@ -47,6 +54,25 @@ type Metadata struct {
 	AgentProtocolVersion  string `json:"agentProtocolVersion"`
 	MinAgentVersion       string `json:"minAgentVersion"`
 	DeployedAt            string `json:"deployedAt"`
+}
+
+// Manifest returns the stable, intentionally small runtime identity consumed
+// by bootstrap code. Keeping this separate from Metadata lets the HTTP layer
+// expose a backwards-compatible nested object while new clients use the flat
+// V7.3 manifest fields.
+func (m Metadata) Manifest() map[string]any {
+	features := map[string]string{"hash": m.FeatureManifestHash, "version": m.ServerVersion}
+	return map[string]any{
+		"version":              m.ServerVersion,
+		"commit":               m.BuildCommit,
+		"buildTime":            m.BuildTime,
+		"apiContractHash":      m.APIContractHash,
+		"frontendHash":         m.FrontendHash,
+		"schemaVersion":        m.DatabaseSchemaVersion,
+		"agentProtocolVersion": m.AgentProtocolVersion,
+		"featureManifest":      features,
+		"frontendVersion":      m.FrontendVersion,
+	}
 }
 
 func NewMetadata(frontendHash, featureHash string, schemaVersion int) Metadata {

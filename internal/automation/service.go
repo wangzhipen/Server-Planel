@@ -46,6 +46,25 @@ type Workflow struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+// Due reports whether a scheduled workflow should be considered for the
+// current scheduler tick. Schedules are intentionally small and explicit:
+// daily and weekly are accepted in addition to the existing validated cron
+// expression seam, keeping the Task Center auditable and predictable.
+func (w Workflow) Due(now time.Time) bool {
+	if !w.Enabled || strings.ToLower(strings.TrimSpace(w.Trigger)) != "schedule" {
+		return false
+	}
+	schedule := strings.ToLower(strings.TrimSpace(w.Schedule))
+	switch schedule {
+	case "daily":
+		return now.UTC().Hour() == 0
+	case "weekly":
+		return now.UTC().Hour() == 0 && now.UTC().Weekday() == time.Monday
+	default:
+		return false
+	}
+}
+
 type Run struct {
 	ID         string     `json:"id"`
 	WorkflowID string     `json:"workflowId"`
@@ -190,6 +209,9 @@ func safeSchedule(value string) bool {
 	value = strings.TrimSpace(value)
 	if len(value) == 0 || len(value) > 128 || strings.ContainsAny(value, ";&|`$\r\n") {
 		return false
+	}
+	if strings.EqualFold(value, "daily") || strings.EqualFold(value, "weekly") {
+		return true
 	}
 	parts := strings.Fields(value)
 	return len(parts) == 5
