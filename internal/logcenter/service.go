@@ -27,6 +27,21 @@ type Service struct {
 	Now   func() time.Time
 }
 
+type Purger interface {
+	PurgeBefore(context.Context, time.Time) (int, error)
+}
+
+func (s *Service) PurgeBefore(ctx context.Context, before time.Time) (int, error) {
+	if s == nil || s.Store == nil {
+		return 0, ErrUnavailable
+	}
+	purger, ok := s.Store.(Purger)
+	if !ok {
+		return 0, ErrUnavailable
+	}
+	return purger.PurgeBefore(ctx, before)
+}
+
 func NewService(store Store) *Service { return &Service{Store: store, Now: time.Now} }
 
 func (s *Service) Record(ctx context.Context, entry Entry) error {

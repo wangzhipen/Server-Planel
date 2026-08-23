@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/aiops"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -84,6 +85,12 @@ func (s *Server) aiOpsSnapshot(request *http.Request, user auth.User, host hosts
 		cancel()
 	}
 	snapshot.WebsiteHealthy = true
+	if s.services.Operations != nil {
+		websiteContext, cancel := context.WithTimeout(request.Context(), 5*time.Second)
+		_, websiteErr := s.services.Operations.Run(websiteContext, toHostUser(user), host.ID, protocol.OperationRequest{Area: "website", Action: "status"})
+		snapshot.WebsiteHealthy = websiteErr == nil
+		cancel()
+	}
 	if s.services.Docker != nil {
 		if docker, dockerErr := s.services.Docker.Snapshot(request.Context(), host.ID); dockerErr == nil {
 			snapshot.DockerInstalled, snapshot.DockerHealthy = docker.Host.Installed, docker.Host.Running
@@ -94,7 +101,7 @@ func (s *Server) aiOpsSnapshot(request *http.Request, user auth.User, host hosts
 		"monitoring":    {"capturedAt": sample.CapturedAt.UTC().Format(time.RFC3339), "cpuUsage": sample.CPU.Usage, "memoryUsage": sample.Memory.Usage, "processCount": sample.ProcessCount, "tcpConnections": sample.TCPConnections, "diskUsage": snapshot.DiskUsage, "networkErrors": snapshot.NetworkErrors},
 		"services":      {"status": sample.ServiceStatus},
 		"processes":     {"count": sample.ProcessCount},
-		"website":       {"health": "unknown"},
+		"website":       {"health": snapshot.WebsiteHealthy},
 		"database":      {"health": snapshot.DatabaseHealthy},
 		"filesMetadata": {"available": s.services.DirectFiles != nil},
 	}
@@ -144,6 +151,9 @@ func (s *Server) aiOpsSnapshot(request *http.Request, user auth.User, host hosts
 	contextData, err := aiops.BuildContext(contextInput)
 	if err != nil {
 		return aiops.Snapshot{}, aiops.Context{}, nil, err
+	}
+	if s.services.AIKnowledge != nil {
+		contextData.Knowledge = s.services.AIKnowledge.List(5)
 	}
 	report := aiops.Inspect(snapshot)
 	observations := make([]aiops.Observation, 0, len(report.Findings))

@@ -180,6 +180,48 @@ func (s *Service) Start(ctx context.Context, userID, id string, execute func(con
 	return run, nil
 }
 
+// RunDue executes enabled daily/weekly workflows through the same Start seam
+// used by the HTTP Task Center. Callers own the scheduler lifecycle and audit
+// sink; this method only selects due workflows and never executes shell text.
+func (s *Service) RunDue(ctx context.Context, userID string, now time.Time, execute func(context.Context, Action) error) ([]Run, error) {
+	items, err := s.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	runs := make([]Run, 0)
+	for _, item := range items {
+		if !item.Due(now) {
+			continue
+		}
+		run, runErr := s.Start(ctx, userID, item.ID, execute)
+		if runErr != nil {
+			return runs, runErr
+		}
+		runs = append(runs, run)
+	}
+	return runs, nil
+}
+
+// StartScheduler provides the production timer seam. It is intentionally
+// context-owned so shutdown never leaks a goroutine in tests or upgrades.
+func (s *Service) StartScheduler(ctx context.Context, userID string, interval time.Duration, execute func(context.Context, Action) error) {
+	if interval <= 0 {
+		interval = time.Minute
+	}
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				_, _ = s.RunDue(ctx, userID, now, execute)
+			}
+		}
+	}()
+}
+
 func valid(workflow Workflow) bool {
 	if strings.TrimSpace(workflow.Name) == "" || len(workflow.Name) > 128 || len(workflow.Actions) == 0 || len(workflow.Actions) > 16 {
 		return false
@@ -192,7 +234,10 @@ func valid(workflow Workflow) bool {
 		return false
 	}
 	for _, action := range workflow.Actions {
-		if action.Type != "health_check" && action.Type != "backup" {
+		if action.Type != "health_check" && action.Type != "backup" && action.Type != "log_cleanup" {
+			return false
+		}
+		if action.Type == "log_cleanup" && !safeID(action.Target) {
 			return false
 		}
 		if action.Type != "backup" && !safeID(action.HostID) {

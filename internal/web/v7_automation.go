@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/automation"
@@ -196,7 +198,85 @@ func (s *Server) executeAutomationAction(ctx context.Context, user auth.User, ac
 		}
 		_, err := s.services.Backups.Create(ctx, backup.Kind(action.Target))
 		return err
+	case "log_cleanup":
+		if s.services.LogCenter == nil {
+			return errors.New("log center unavailable")
+		}
+		days, err := strconv.Atoi(action.Target)
+		if err != nil || days < 1 || days > 365 {
+			return errors.New("log cleanup retention is invalid")
+		}
+		_, err = s.services.LogCenter.PurgeBefore(ctx, time.Now().UTC().AddDate(0, 0, -days))
+		return err
 	default:
 		return errors.New("automation action is not enabled")
 	}
+}
+
+// StartAutomationScheduler runs the small, typed automation set in-process.
+// The scheduler is context-owned and keeps task/audit state on the same seams
+// as manually triggered workflows. It never evaluates shell text or arbitrary
+// cron commands.
+func (s *Server) StartAutomationScheduler(ctx context.Context, userID string, interval time.Duration) {
+	if s == nil || s.services.Automation == nil {
+		return
+	}
+	if interval <= 0 {
+		interval = time.Minute
+	}
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		lastRun := make(map[string]time.Time)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				items, err := s.services.Automation.List(ctx)
+				if err != nil {
+					continue
+				}
+				actor := auth.User{ID: userID, Role: "admin"}
+				for _, workflow := range items {
+					if !workflow.Due(now) {
+						continue
+					}
+					day := now.UTC().Truncate(24 * time.Hour)
+					if previous, ok := lastRun[workflow.ID]; ok && previous.Equal(day) {
+						continue
+					}
+					lastRun[workflow.ID] = day
+					var tracked taskcenter.Task
+					if s.services.TaskCenter != nil {
+						hostID := ""
+						if len(workflow.Actions) > 0 {
+							hostID = workflow.Actions[0].HostID
+						}
+						tracked, err = s.services.TaskCenter.Create(ctx, taskcenter.Task{ID: uuid.NewString(), UserID: actor.ID, Source: taskcenter.SourceAutomation, SourceID: workflow.ID, HostID: hostID, Name: "Automation " + workflow.Name})
+						if err == nil {
+							tracked, err = s.services.TaskCenter.Transition(ctx, actor.ID, actor.Role, tracked.ID, taskcenter.Running, "自动化执行中")
+						}
+						if err != nil {
+							continue
+						}
+					}
+					_, runErr := s.services.Automation.Start(ctx, actor.ID, workflow.ID, func(actionCtx context.Context, action automation.Action) error {
+						return s.executeAutomationAction(actionCtx, actor, action)
+					})
+					if runErr != nil {
+						if s.services.TaskCenter != nil {
+							_, _ = s.services.TaskCenter.Transition(ctx, actor.ID, actor.Role, tracked.ID, taskcenter.Failed, runErr.Error())
+						}
+						s.recordAudit(ctx, actor, "automation.schedule", "", workflow.ID, "failed", "scheduled automation failed")
+						continue
+					}
+					if s.services.TaskCenter != nil {
+						_, _ = s.services.TaskCenter.Transition(ctx, actor.ID, actor.Role, tracked.ID, taskcenter.Success, "自动化执行完成")
+					}
+					s.recordAudit(ctx, actor, "automation.schedule", "", workflow.ID, "success", "scheduled automation completed")
+				}
+			}
+		}
+	}()
 }

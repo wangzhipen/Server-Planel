@@ -80,6 +80,15 @@ func (s *SQLiteStore) List(ctx context.Context, filter Filter) ([]Entry, int, er
 	return items, total, rows.Err()
 }
 
+func (s *SQLiteStore) PurgeBefore(ctx context.Context, before time.Time) (int, error) {
+	result, err := s.DB.ExecContext(ctx, `DELETE FROM system_logs WHERE created_at < ?`, before.UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return 0, err
+	}
+	count, _ := result.RowsAffected()
+	return int(count), nil
+}
+
 func nullIfEmpty(value string) any {
 	if value == "" {
 		return nil

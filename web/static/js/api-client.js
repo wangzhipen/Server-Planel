@@ -86,7 +86,7 @@
         if (contractChanged || identityChanged) {
           if (identityChanged) dispatch('serverpanel:runtime-changed', { previous, runtime: meta });
           if (contractChanged) dispatch('serverpanel:contract-mismatch', { expected: contract.hash, actual: meta.apiContractHash, runtime: meta });
-          const guard = `${meta.serverVersion || ''}:${meta.apiContractHash || ''}:${meta.frontendHash || ''}`;
+          const guard = `${meta.serverVersion || ''}:${meta.buildCommit || ''}:${meta.apiContractHash || ''}:${meta.frontendHash || ''}:${meta.featureManifestHash || ''}`;
           const seen = sessionStorage.getItem('serverpanel-runtime-reload');
           if (seen !== guard) {
             sessionStorage.setItem('serverpanel-runtime-reload', guard);
@@ -143,7 +143,8 @@
     globalThis.serverPanelBootstrap?.adopt(api);
     globalThis.dispatchEvent(new CustomEvent('serverpanel:api-ready', { detail: { api } }));
   };
-  syncRuntime().then(meta => {
+  const runtimeGate = globalThis.serverPanelBootstrap?.runtime || Promise.resolve(null);
+  runtimeGate.then(() => syncRuntime()).then(meta => {
     if (globalThis.serverPanelBootstrap?.validateRuntime(meta, contract) !== false) publishReady();
   }).catch(error => {
     dispatch('serverpanel:runtime-error', { error });

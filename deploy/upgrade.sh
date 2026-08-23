@@ -71,8 +71,10 @@ frontend_hash=$(sed -n 's/.*"assetHash": *"\([^"]*\)".*/\1/p' "$STAGE_DIR/web/st
 contract_hash=$(sed -n 's/.*"apiContractHash": *"\([^"]*\)".*/\1/p' "$STAGE_DIR/web/static/frontend-manifest.json")
 feature_hash=$(sed -n 's/.*"featureManifestHash": *"\([^"]*\)".*/\1/p' "$STAGE_DIR/web/static/frontend-manifest.json")
 [ -n "$frontend_hash" ] && [ -n "$contract_hash" ] && [ -n "$feature_hash" ] || { echo "frontend manifest is incomplete" >&2; exit 1; }
+contract_version=$(sed -n 's/.*version:\"\([^\"]*\)\".*/\1/p' "$STAGE_DIR/web/static/generated/api-contract.js")
+[ -n "$contract_version" ] || { echo "contract version unavailable" >&2; exit 1; }
 cat > "$STAGE_DIR/release-manifest.json" <<EOF
-{"version":"$RUNTIME_VERSION","binaryHash":"$binary_hash","frontendHash":"$frontend_hash","contractHash":"$contract_hash","featureManifestHash":"$feature_hash","schemaVersion":7,"agentProtocol":"v4","contractVersion":"v7.1","buildTime":"$STAMP"}
+{"version":"$RUNTIME_VERSION","binaryHash":"$binary_hash","frontendHash":"$frontend_hash","contractHash":"$contract_hash","featureManifestHash":"$feature_hash","schemaVersion":7,"agentProtocol":"v4","contractVersion":"$contract_version","buildTime":"$STAMP"}
 EOF
 chmod 644 "$STAGE_DIR/VERSION" "$STAGE_DIR/release-manifest.json"
 chown -R server-panel:server-panel "$STAGE_DIR"

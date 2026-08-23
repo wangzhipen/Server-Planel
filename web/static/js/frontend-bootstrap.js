@@ -4,6 +4,7 @@
 (() => {
   let resolveReady;
   let ready = false;
+  let runtimeManifestAvailable = false;
   const readyPromise = new Promise((resolve) => {
     resolveReady = resolve;
   });
@@ -56,6 +57,7 @@
     const actual = runtime || {};
     const contractHash = contract?.hash || globalThis.SERVER_PANEL_API_CONTRACT?.hash || '';
     const mismatches = [];
+    if (!runtimeManifestAvailable || !globalThis.serverPanelFrontendManifest) mismatches.push('manifest-unavailable');
     if (expected.assetHash && actual.frontendHash && expected.assetHash !== actual.frontendHash) mismatches.push('frontend');
     if (expected.apiContractHash && actual.apiContractHash && expected.apiContractHash !== actual.apiContractHash) mismatches.push('contract');
     if (expected.featureManifestHash && actual.featureManifestHash && expected.featureManifestHash !== actual.featureManifestHash) mismatches.push('feature');
@@ -74,8 +76,8 @@
     globalThis.fetch('/api/runtime', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } }).then(response => response.ok ? response.json() : Promise.reject(new Error(`runtime manifest ${response.status}`))),
     globalThis.fetch('/static/frontend-manifest.json', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } }).then(response => response.ok ? response.json() : {})
   ])
-    .then(([runtimeResponse, frontendManifest]) => { globalThis.serverPanelRuntimeManifest = runtimeResponse.manifest || runtimeResponse.runtime || runtimeResponse; globalThis.serverPanelFrontendManifest = frontendManifest || {}; globalThis.dispatchEvent(new CustomEvent('serverpanel:runtime-manifest', { detail: globalThis.serverPanelRuntimeManifest })); return globalThis.serverPanelRuntimeManifest; })
-    .catch(error => { fail(error); return null; });
+    .then(([runtimeResponse, frontendManifest]) => { globalThis.serverPanelRuntimeManifest = runtimeResponse.manifest || runtimeResponse.runtime || runtimeResponse; globalThis.serverPanelFrontendManifest = frontendManifest || null; runtimeManifestAvailable = Boolean(globalThis.serverPanelRuntimeManifest && globalThis.serverPanelFrontendManifest); globalThis.dispatchEvent(new CustomEvent('serverpanel:runtime-manifest', { detail: globalThis.serverPanelRuntimeManifest })); return globalThis.serverPanelRuntimeManifest; })
+    .catch(error => { runtimeManifestAvailable = false; globalThis.serverPanelFrontendManifest = null; fail(error); return null; });
   if (!globalThis.serverPanelApi) globalThis.serverPanelApi = proxy;
   globalThis.addEventListener('serverpanel:api-ready', (event) => adopt(event.detail?.api || globalThis.serverPanelApi));
   globalThis.addEventListener('serverpanel:api-error', (event) => fail(event.detail?.error));

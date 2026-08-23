@@ -10,19 +10,20 @@ import (
 // fill only these sections; credentials and arbitrary environment maps are
 // intentionally not represented by the type.
 type Context struct {
-	Dashboard     map[string]any `json:"dashboard,omitempty"`
-	Monitoring    map[string]any `json:"monitoring,omitempty"`
-	FilesMetadata map[string]any `json:"filesMetadata,omitempty"`
-	Software      map[string]any `json:"software,omitempty"`
-	Services      map[string]any `json:"services,omitempty"`
-	Processes     map[string]any `json:"processes,omitempty"`
-	Docker        map[string]any `json:"docker,omitempty"`
-	Website       map[string]any `json:"website,omitempty"`
-	Database      map[string]any `json:"database,omitempty"`
-	Backup        map[string]any `json:"backup,omitempty"`
-	Logs          map[string]any `json:"logs,omitempty"`
-	Tasks         map[string]any `json:"tasks,omitempty"`
-	ReadOnly      bool           `json:"readOnly"`
+	Dashboard     map[string]any   `json:"dashboard,omitempty"`
+	Monitoring    map[string]any   `json:"monitoring,omitempty"`
+	FilesMetadata map[string]any   `json:"filesMetadata,omitempty"`
+	Software      map[string]any   `json:"software,omitempty"`
+	Services      map[string]any   `json:"services,omitempty"`
+	Processes     map[string]any   `json:"processes,omitempty"`
+	Docker        map[string]any   `json:"docker,omitempty"`
+	Website       map[string]any   `json:"website,omitempty"`
+	Database      map[string]any   `json:"database,omitempty"`
+	Backup        map[string]any   `json:"backup,omitempty"`
+	Logs          map[string]any   `json:"logs,omitempty"`
+	Tasks         map[string]any   `json:"tasks,omitempty"`
+	Knowledge     []KnowledgeEntry `json:"knowledge,omitempty"`
+	ReadOnly      bool             `json:"readOnly"`
 }
 
 var allowedSections = map[string]bool{"dashboard": true, "monitoring": true, "filesMetadata": true, "software": true, "services": true, "processes": true, "docker": true, "website": true, "database": true, "backup": true, "logs": true, "tasks": true}
