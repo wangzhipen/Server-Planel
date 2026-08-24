@@ -100,15 +100,19 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 			return s.streamWithMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, deferredRedact)
 		}
 	}
+	return s.streamWithoutMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, output, started, deferredRedact)
+}
+
+func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input ChatRequest, baseURL, apiKey, model, providerID string, messages []map[string]string, output io.Writer, started time.Time, redact func(error) error) error {
 	payload := map[string]any{"model": model, "stream": true, "messages": messages}
 	applySamplingPayload(payload, model)
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return err
+		return redact(err)
 	}
 	endpoint, err := providerEndpoint(baseURL, s.cfg.AllowHTTP, s.cfg.AllowPrivate)
 	if err != nil {
-		return deferredRedact(err)
+		return redact(err)
 	}
 	client := s.cfg.HTTPClient
 	if client == nil {
@@ -116,20 +120,20 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return deferredRedact(err)
+		return redact(err)
 	}
 	request.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "text/event-stream")
 	response, err := client.Do(request)
 	if err != nil {
-		return deferredRedact(fmt.Errorf("AI provider request failed: %w", err))
+		return redact(fmt.Errorf("AI provider request failed: %w", err))
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		detail, _ := io.ReadAll(io.LimitReader(response.Body, 8192))
 		_ = s.RecordUsage(context.Background(), usageRecord{UserID: userID, ConversationID: input.ConversationID, ProviderID: providerID, Model: model, Success: false, ErrorCode: "AI_PROVIDER_HTTP_" + strconv.Itoa(response.StatusCode), CreatedAt: s.cfg.Now().UTC()})
-		return deferredRedact(fmt.Errorf("AI provider rejected request (HTTP %d): %s", response.StatusCode, strings.TrimSpace(string(detail))))
+		return redact(fmt.Errorf("AI provider rejected request (HTTP %d): %s", response.StatusCode, strings.TrimSpace(string(detail))))
 	}
 	var assistant strings.Builder
 	var streamErr error
@@ -205,6 +209,13 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			return readErr
 		}
 		if response.StatusCode < 200 || response.StatusCode >= 300 {
+			// Some OpenAI-compatible gateways expose chat completions but reject
+			// the optional tools envelope. Preserve a usable read-only AI path by
+			// retrying without tools; providers that support tools still use the
+			// MCP loop above.
+			if round == 0 && (response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity) {
+				return s.streamWithoutMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, output, started, redact)
+			}
 			return redact(fmt.Errorf("AI provider rejected request (HTTP %d): %s", response.StatusCode, strings.TrimSpace(string(data))))
 		}
 		// Some compatible gateways ignore the tools field and continue to emit

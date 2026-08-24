@@ -215,3 +215,38 @@ func TestGPT5MCPPayloadUsesCompletionTokens(t *testing.T) {
 		t.Fatalf("GPT-5 payload must omit max_tokens: %#v", payload)
 	}
 }
+
+func TestStreamFallsBackWhenProviderRejectsMCPTools(t *testing.T) {
+	var toolRequest bool
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		if _, ok := payload["tools"]; ok {
+			toolRequest = true
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"tools unsupported"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"fallback ok\"}}]}\n\ndata: [DONE]\n\n"))
+	}))
+	defer upstream.Close()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	service := NewService(db, Config{ProviderID: "test", BaseURL: upstream.URL, Model: "test-model", APIKey: "key", AllowHTTP: true, AllowPrivate: true})
+	service.SetMCPBridge(MCPBridge{Tools: func(context.Context) []MCPTool {
+		return []MCPTool{{Name: "linux.host.info", Description: "read host", Parameters: map[string]any{"type": "object"}}}
+	}, Invoke: func(context.Context, string, string, string, string, map[string]any) (any, error) {
+		return map[string]any{"cpu": "2"}, nil
+	}})
+	var out strings.Builder
+	if err := service.Stream(context.Background(), "user-1", ChatRequest{HostID: "host-1", UserRole: "member", Messages: []ChatMessage{{Role: "user", Content: "check"}}}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !toolRequest || !strings.Contains(out.String(), "fallback ok") {
+		t.Fatalf("expected MCP rejection fallback, request=%v output=%q", toolRequest, out.String())
+	}
+}
