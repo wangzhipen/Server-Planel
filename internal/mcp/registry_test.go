@@ -107,6 +107,9 @@ func TestSensitiveFilterRedactsNestedValuesAndRejectsSecretsInSchema(t *testing.
 	if value["items"].([]any)[0].(map[string]any)["privateKey"] != "[REDACTED]" {
 		t.Fatalf("nested value was not filtered: %#v", filtered)
 	}
+	if typed := FilterSensitive(map[string]any{"count": 2, "enabled": true}); typed.(map[string]any)["count"] != 2 {
+		t.Fatalf("typed scalar filter changed value: %#v", typed)
+	}
 	manifest := testManifest()
 	manifest.Tools[0].InputSchema.Properties = map[string]SchemaProperty{"token": {Type: "string"}}
 	if err := ValidateManifest(manifest); !errors.Is(err, ErrSensitiveSchema) {

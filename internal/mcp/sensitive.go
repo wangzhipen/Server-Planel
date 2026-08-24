@@ -42,6 +42,8 @@ func filterValue(value any) any {
 			result[i] = filterValue(item)
 		}
 		return result
+	case bool, float32, float64, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+		return current
 	}
 	// Connectors may return typed structs. JSON round-tripping here keeps this
 	// package independent of connector-specific models while preserving the
