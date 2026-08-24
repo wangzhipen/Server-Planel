@@ -93,3 +93,27 @@ existing login and permission checks.
 - Chrome existing-tab claim and fresh navigation, plus the in-app browser
   navigation, timed out before a production page was acquired. Browser
   Console/PageError/Unexpected HTTP counters remain **NOT MEASURED**.
+
+## Final closure attempt (2026-08-24)
+
+- Independent Playwright Chromium authenticated through an SSH port-forward to
+  the production listener and verified login, Dashboard, Host Workspace, MCP
+  Contract, AI Assistant and a real displayed AI tool result. The run recorded
+  `Console=0`, `PageError=0`, and `Unexpected HTTP=0`. This supersedes the
+  earlier browser-control environment block above.
+- A temporary Mock Provider was created through the authenticated Provider API
+  on production and bound only to `127.0.0.1`. Its capability probe returned
+  `chat=true`, `stream=true`, `tools=false`, `json=true`, `vision=true`, and
+  `fallback=true`. Direct production MCP calls for
+  `linux.host.info` and `docker.container.status` both returned HTTP 200.
+- The real AI Router did not enter the fallback loop: its production endpoint
+  policy rejected the temporary `http://127.0.0.1` Provider with
+  `AI endpoint must use HTTPS`. This is recorded as **BLOCKED**, not PASS; the
+  Mock observed zero fallback intents and zero fallback result rounds.
+- The temporary Provider was removed through the authenticated Provider API,
+  and its production Mock process/port was stopped. The capability cache row
+  remains because removing it would require a direct production database
+  deletion, which was not performed without explicit approval.
+- Final local gates passed in the repository: `go test ./... -count=1`,
+  `go vet ./...`, `go build ./...`, `CGO_ENABLED=1 go test -race ./...`,
+  `go run ./cmd/contractgate`, and 96 JavaScript `node --check` commands.
