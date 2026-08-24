@@ -17,6 +17,7 @@ FRONTEND_HASH=$(sed -n 's/.*"assetHash": *"\([^"]*\)".*/\1/p' web/static/fronten
 CONTRACT_HASH=$(sed -n 's/.*"apiContractHash": *"\([^"]*\)".*/\1/p' web/static/frontend-manifest.json)
 FEATURE_HASH=$(sed -n 's/.*"featureManifestHash": *"\([^"]*\)".*/\1/p' web/static/frontend-manifest.json)
 [ -n "$FRONTEND_HASH" ] && [ -n "$CONTRACT_HASH" ] && [ -n "$FEATURE_HASH" ] || { echo "frontend manifest is incomplete" >&2; exit 1; }
+SCHEMA_VERSION=${SCHEMA_VERSION:-8}
 
 LDFLAGS="-X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildVersion=$VERSION -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildCommit=$COMMIT -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildTime=$BUILD_TIME"
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o "$OUT/server-panel-v4" ./cmd/panel
@@ -25,5 +26,5 @@ cp -R web "$OUT/web"
 cp -R css "$OUT/css"
 sha256sum "$OUT/server-panel-v4" "$OUT/server-panel-v4-agent" > "$OUT/SHA256SUMS"
 printf '%s\n' "$VERSION" > "$OUT/VERSION"
-printf '{"version":"%s","commit":"%s","buildTime":"%s","binaryHash":"%s","frontendHash":"%s","contractHash":"%s","featureManifestHash":"%s","schemaVersion":7,"agentProtocol":"v4"}\n' "$VERSION" "$COMMIT" "$BUILD_TIME" "$(sha256sum "$OUT/server-panel-v4" | awk '{print $1}')" "$FRONTEND_HASH" "$CONTRACT_HASH" "$FEATURE_HASH" > "$OUT/release-manifest.json"
+printf '{"version":"%s","commit":"%s","buildTime":"%s","binaryHash":"%s","frontendHash":"%s","contractHash":"%s","featureManifestHash":"%s","schemaVersion":%s,"agentProtocol":"v4"}\n' "$VERSION" "$COMMIT" "$BUILD_TIME" "$(sha256sum "$OUT/server-panel-v4" | awk '{print $1}')" "$FRONTEND_HASH" "$CONTRACT_HASH" "$FEATURE_HASH" "$SCHEMA_VERSION" > "$OUT/release-manifest.json"
 echo "release built at $OUT"

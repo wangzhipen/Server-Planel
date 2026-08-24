@@ -17,6 +17,7 @@ PANEL_BIN=${PANEL_BIN:-./server-panel-v4}
 AGENT_BIN=${AGENT_BIN:-./server-panel-v4-agent}
 WEB_DIR=${WEB_DIR:-./web}
 LEGACY_CSS_DIR=${LEGACY_CSS_DIR:-./css}
+SCHEMA_VERSION=${SCHEMA_VERSION:-8}
 HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:8080/health}
 READY_URL=${READY_URL:-http://127.0.0.1:8080/ready}
 AGENT_SERVICE=${AGENT_SERVICE:-server-panel-v4-agent.service}
@@ -74,7 +75,7 @@ feature_hash=$(sed -n 's/.*"featureManifestHash": *"\([^"]*\)".*/\1/p' "$STAGE_D
 contract_version=$(sed -n 's/.*version:\"\([^\"]*\)\".*/\1/p' "$STAGE_DIR/web/static/generated/api-contract.js")
 [ -n "$contract_version" ] || { echo "contract version unavailable" >&2; exit 1; }
 cat > "$STAGE_DIR/release-manifest.json" <<EOF
-{"version":"$RUNTIME_VERSION","binaryHash":"$binary_hash","frontendHash":"$frontend_hash","contractHash":"$contract_hash","featureManifestHash":"$feature_hash","schemaVersion":7,"agentProtocol":"v4","contractVersion":"$contract_version","buildTime":"$STAMP"}
+{"version":"$RUNTIME_VERSION","binaryHash":"$binary_hash","frontendHash":"$frontend_hash","contractHash":"$contract_hash","featureManifestHash":"$feature_hash","schemaVersion":$SCHEMA_VERSION,"agentProtocol":"v4","contractVersion":"$contract_version","buildTime":"$STAMP"}
 EOF
 chmod 644 "$STAGE_DIR/VERSION" "$STAGE_DIR/release-manifest.json"
 chown -R server-panel:server-panel "$STAGE_DIR"
