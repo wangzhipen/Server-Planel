@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -223,7 +224,7 @@ func (s *Server) runtimeEventsAPI(writer http.ResponseWriter, request *http.Requ
 		flusher.Flush()
 		return true
 	}
-	if !write(runtimecontract.Event{Type: runtimecontract.RuntimeEventKeepalive, Meta: s.runtimeMeta}) {
+	if !write(runtimecontract.Event{Type: runtimecontract.RuntimeEventKeepalive, Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Meta: s.runtimeMeta}) {
 		return
 	}
 	ticker := time.NewTicker(15 * time.Second)
@@ -239,7 +240,7 @@ func (s *Server) runtimeEventsAPI(writer http.ResponseWriter, request *http.Requ
 				return
 			}
 		case <-ticker.C:
-			if !write(runtimecontract.Event{Type: runtimecontract.RuntimeEventKeepalive, Meta: s.runtimeMeta}) {
+			if !write(runtimecontract.Event{Type: runtimecontract.RuntimeEventKeepalive, Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Meta: s.runtimeMeta}) {
 				return
 			}
 		}
@@ -269,14 +270,50 @@ func (s *Server) PublishHostRuntimeEvent(hostID, eventType string) {
 	s.publishRuntimeEvent(eventType, strings.TrimSpace(hostID))
 }
 
+// StartAgentLivenessMonitor runs the backend-owned Agent liveness loop. It
+// persists heartbeat expiry through the Agent repository and publishes one
+// host.offline event per online -> offline transition. A subsequent heartbeat
+// is handled by the normal Agent endpoint and publishes host.online when the
+// repository reports that the host was previously offline.
+func (s *Server) StartAgentLivenessMonitor(ctx context.Context, interval time.Duration) {
+	if s == nil || s.services.Agents == nil {
+		return
+	}
+	if interval <= 0 {
+		interval = 5 * time.Second
+	}
+	check := func() {
+		transitions, err := s.services.Agents.MarkOffline(ctx)
+		if err != nil {
+			return
+		}
+		for _, transition := range transitions {
+			s.PublishHostRuntimeEvent(transition.HostID, runtimecontract.RuntimeEventHostOffline)
+		}
+	}
+	go func() {
+		check()
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				check()
+			}
+		}
+	}()
+}
+
 func (s *Server) publishRuntimeEvent(eventType, hostID string) {
 	if s.runtimeEvents == nil {
 		return
 	}
-	event := runtimecontract.Event{Type: eventType, HostID: hostID, Meta: s.runtimeMeta}
+	event := runtimecontract.Event{Type: eventType, HostID: hostID, Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Meta: s.runtimeMeta}
 	s.runtimeEvents.Publish(event)
 	if canonical := canonicalRuntimeEvent(eventType); canonical != "" && canonical != eventType {
-		s.runtimeEvents.Publish(runtimecontract.Event{Type: canonical, HostID: hostID, Meta: s.runtimeMeta})
+		s.runtimeEvents.Publish(runtimecontract.Event{Type: canonical, HostID: hostID, Timestamp: event.Timestamp, Meta: s.runtimeMeta})
 	}
 }
 

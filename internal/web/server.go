@@ -2302,6 +2302,10 @@ func (s *Server) agentHeartbeat(writer http.ResponseWriter, request *http.Reques
 		writeAPIError(writer, http.StatusUnauthorized, "agent credential rejected")
 		return
 	}
+	previousStatus := ""
+	if previous, readErr := s.services.Agents.ByHost(request.Context(), payload.HostID); readErr == nil {
+		previousStatus = previous.Status
+	}
 	record, err := s.services.Agents.Heartbeat(request.Context(), payload)
 	if err != nil {
 		writeAPIError(writer, http.StatusBadGateway, "heartbeat failed")
@@ -2316,7 +2320,9 @@ func (s *Server) agentHeartbeat(writer http.ResponseWriter, request *http.Reques
 		_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "agent", Level: "info", HostID: payload.HostID, Message: "agent heartbeat received"})
 	}
 	s.PublishRuntimeEvent("agent.changed")
-	s.PublishHostRuntimeEvent(payload.HostID, runtimecontract.RuntimeEventHostOnline)
+	if previousStatus != "online" {
+		s.PublishHostRuntimeEvent(payload.HostID, runtimecontract.RuntimeEventHostOnline)
+	}
 	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "status": record.Status, "agentVersion": record.Version, "protocolVersion": protocol.Version, "protocolCompatible": agentVersionCompatible(record.Version)})
 }
 func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request) {
@@ -2333,6 +2339,10 @@ func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request)
 		writeAPIError(writer, http.StatusUnauthorized, "agent credential rejected")
 		return
 	}
+	previousStatus := ""
+	if previous, readErr := s.services.Agents.ByHost(request.Context(), payload.HostID); readErr == nil {
+		previousStatus = previous.Status
+	}
 	record, err := s.services.Agents.SaveMetrics(request.Context(), payload)
 	if err != nil {
 		writeAPIError(writer, http.StatusBadGateway, "metrics failed")
@@ -2343,6 +2353,9 @@ func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request)
 	}
 	s.PublishRuntimeEvent("agent.changed")
 	s.PublishHostRuntimeEvent(payload.HostID, runtimecontract.RuntimeEventHostMetricsChanged)
+	if previousStatus != "online" {
+		s.PublishHostRuntimeEvent(payload.HostID, runtimecontract.RuntimeEventHostOnline)
+	}
 	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "status": record.Status, "agentVersion": record.Version, "protocolVersion": protocol.Version, "protocolCompatible": agentVersionCompatible(record.Version)})
 }
 

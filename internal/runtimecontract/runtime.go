@@ -176,9 +176,10 @@ func osDirFS(path string) fs.FS {
 }
 
 type Event struct {
-	Type   string   `json:"type"`
-	HostID string   `json:"hostId,omitempty"`
-	Meta   Metadata `json:"meta,omitempty"`
+	Type      string   `json:"type"`
+	HostID    string   `json:"hostId,omitempty"`
+	Timestamp string   `json:"timestamp,omitempty"`
+	Meta      Metadata `json:"meta,omitempty"`
 }
 
 type Broker struct {

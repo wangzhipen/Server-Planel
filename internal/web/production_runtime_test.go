@@ -85,6 +85,12 @@ func TestProductionHTTPRuntimeContracts(t *testing.T) {
 			t.Fatalf("runtime sync missing %q", marker)
 		}
 	}
+	multihost := read("v74-multihost-runtime.js")
+	for _, marker := range []string{"host.offline", "Host offline", "历史数据保留"} {
+		if !strings.Contains(multihost, marker) {
+			t.Fatalf("multi-host offline handler missing %q", marker)
+		}
+	}
 }
 
 func TestFrontendBootstrapRunsBeforeEveryPageRuntime(t *testing.T) {

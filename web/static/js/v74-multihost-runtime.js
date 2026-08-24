@@ -3,7 +3,7 @@
   const api = global.serverPanelApi;
   if (!api) return;
   const esc = value => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const state = { current: sessionStorage.getItem('server-panel-current-host') || '' };
+  const state = { current: sessionStorage.getItem('server-panel-current-host') || '', statuses: {} };
   const fetchJSON = (path, options) => api.fetch(path, Object.assign({ credentials: 'same-origin', headers: { Accept: 'application/json' } }, options || {})).then(async response => { const body = await response.json().catch(() => ({})); if (!response.ok || body.success === false) throw new Error(body.message || ('HTTP ' + response.status)); return body; });
   const remember = id => { if (!id) return; const recent = JSON.parse(sessionStorage.getItem('server-panel-recent-hosts') || '[]').filter(item => item !== id); recent.unshift(id); sessionStorage.setItem('server-panel-recent-hosts', JSON.stringify(recent.slice(0, 8))); };
   const notify = (title, message) => { const container = document.getElementById('toastContainer'); if (!container) return; const item = document.createElement('div'); item.className = 'toast'; item.textContent = title + (message ? ': ' + message : ''); container.appendChild(item); setTimeout(() => item.remove(), 4200); };
@@ -31,7 +31,7 @@
     bar.querySelector('[data-v74-quick-actions]').addEventListener('click', async () => { try { const body = await fetchJSON('/api/v7/quick-actions'); notify('快捷操作', (body.actions || []).map(item => item.label).join('、')); } catch (error) { notify('快捷操作加载失败', error.message); } });
   }
   function subscribeHostEvents() {
-    if (!global.EventSource || global.__v74HostEvents) return; global.__v74HostEvents = true; const source = new EventSource('/api/v7/runtime/events'); ['host.added','host.updated','host.removed','host.online','host.offline','host.metrics_changed','host.permission_changed'].forEach(type => source.addEventListener(type, event => { let body = {}; try { body = JSON.parse(event.data || '{}'); } catch (_) {} const hostId = body.hostId; if (hostId && hostId === state.current) global.dispatchEvent(new CustomEvent('server-panel-host-context-change', { detail: { hostId, source: 'sse', event: type } })); loadOverview(); }));
+    if (!global.EventSource || global.__v74HostEvents) return; global.__v74HostEvents = true; const source = new EventSource('/api/v7/runtime/events'); ['host.added','host.updated','host.removed','host.online','host.offline','host.metrics_changed','host.permission_changed'].forEach(type => source.addEventListener(type, event => { let body = {}; try { body = JSON.parse(event.data || '{}'); } catch (_) {} const hostId = body.hostId; if (hostId) { if (type === 'host.offline') state.statuses[hostId] = 'offline'; if (type === 'host.online') state.statuses[hostId] = 'online'; } if (hostId && hostId === state.current) { if (type === 'host.offline') notify('Host offline', '主机已离线，历史数据保留'); global.dispatchEvent(new CustomEvent('server-panel-host-context-change', { detail: { hostId, source: 'sse', event: type, status: state.statuses[hostId] || '' } })); } loadOverview(); }));
   }
   document.addEventListener('DOMContentLoaded', () => { enhanceSelector(); installUtilityBar(); loadOverview(); subscribeHostEvents(); });
 })(globalThis);
