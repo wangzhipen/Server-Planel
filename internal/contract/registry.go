@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-const Version = "v7.4"
+const Version = "v7.5"
 
 type Route struct {
 	Name       string `json:"name"`
@@ -97,6 +97,13 @@ var routes = []Route{
 	{Name: "ai.multihost", Method: "GET", Path: "/api/v7/ai/multihost", Response: "MultiHostAIContext", Permission: "authenticated", Feature: "aiMultiHost"},
 	{Name: "ai.compare", Method: "GET", Path: "/api/v7/ai/compare", Response: "HostComparison", Permission: "host-access", Feature: "aiMultiHost"},
 	{Name: "ai.appAdvice", Method: "GET", Path: "/api/v7/ai/app-advice", Response: "ApplicationAdvice", Permission: "host-access", Feature: "aiAppAssistant"},
+	{Name: "mcp.connectors", Method: "GET", Path: "/api/v7/mcp/connectors", Response: "MCPConnectorList", Permission: "authenticated", Feature: "mcpConnectors"},
+	{Name: "mcp.connectors.install", Method: "POST", Path: "/api/v7/mcp/connectors", Request: "MCPManifest", Response: "MCPConnector", Permission: "admin", Feature: "mcpConnectors"},
+	{Name: "mcp.connector.update", Method: "PATCH", Path: "/api/v7/mcp/connectors/{connectorId}", Request: "MCPConnectorUpdate", Response: "MCPConnector", Permission: "admin", Feature: "mcpConnectors"},
+	{Name: "mcp.connector.remove", Method: "DELETE", Path: "/api/v7/mcp/connectors/{connectorId}", Response: "MCPResult", Permission: "admin", Feature: "mcpConnectors"},
+	{Name: "mcp.tools", Method: "GET", Path: "/api/v7/mcp/tools", Response: "MCPToolList", Permission: "authenticated", Feature: "mcpConnectors"},
+	{Name: "mcp.contract", Method: "GET", Path: "/api/v7/mcp/contract", Response: "MCPContract", Permission: "authenticated", Feature: "mcpConnectors"},
+	{Name: "mcp.invoke", Method: "POST", Path: "/api/v7/mcp/invoke", Request: "MCPInvokeRequest", Response: "MCPInvokeResult", Permission: "host-access", Feature: "mcpConnectors"},
 }
 
 func Routes() []Route {

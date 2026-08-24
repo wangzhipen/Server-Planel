@@ -17,6 +17,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/contract"
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
+	"github.com/dapenginfo/server-panel-v4/internal/mcp"
 )
 
 var (
@@ -61,6 +62,7 @@ type Metadata struct {
 	FrontendVersion       string `json:"frontendVersion"`
 	FrontendHash          string `json:"frontendHash"`
 	FeatureManifestHash   string `json:"featureManifestHash"`
+	MCPContractHash       string `json:"mcpContractHash"`
 	DatabaseSchemaVersion int    `json:"databaseSchemaVersion"`
 	AgentProtocolVersion  string `json:"agentProtocolVersion"`
 	MinAgentVersion       string `json:"minAgentVersion"`
@@ -79,6 +81,7 @@ func (m Metadata) Manifest() map[string]any {
 		"buildTime":            m.BuildTime,
 		"apiContractHash":      m.APIContractHash,
 		"featureManifestHash":  m.FeatureManifestHash,
+		"mcpContractHash":      m.MCPContractHash,
 		"frontendHash":         m.FrontendHash,
 		"schemaVersion":        m.DatabaseSchemaVersion,
 		"agentProtocolVersion": m.AgentProtocolVersion,
@@ -101,6 +104,7 @@ func NewMetadata(frontendHash, featureHash string, schemaVersion int) Metadata {
 		FrontendVersion:       BuildVersion,
 		FrontendHash:          frontendHash,
 		FeatureManifestHash:   featureHash,
+		MCPContractHash:       mcp.ContractHash(),
 		DatabaseSchemaVersion: schemaVersion,
 		AgentProtocolVersion:  AgentProtocolVersion,
 		MinAgentVersion:       MinAgentVersion,

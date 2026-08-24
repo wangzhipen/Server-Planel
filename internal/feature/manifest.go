@@ -60,6 +60,7 @@ var definitions = map[string]Item{
 	"aiMultiHost":        {Enabled: true, Version: "7.4", Permission: "host-access"},
 	"aiAppAssistant":     {Enabled: true, Version: "7.4", Permission: "host-access"},
 	"hostSSE":            {Enabled: true, Version: "7.4", Permission: "authenticated"},
+	"mcpConnectors":      {Enabled: true, Version: "7.5", Permission: "authenticated", Capability: "mcp.tools"},
 }
 
 func Manifest() map[string]Item {

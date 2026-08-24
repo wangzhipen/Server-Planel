@@ -1,0 +1,619 @@
+// Package mcp provides the server-owned MCP connector boundary. Connectors
+// register declarative manifests and typed, read-only tools; the Gateway is
+// the only execution seam exposed to AI or HTTP callers.
+package mcp
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/google/uuid"
+)
+
+const (
+	ConnectorHost   = "host"
+	ConnectorDocker = "docker"
+	ConnectorCloud  = "cloud"
+	ConnectorPlugin = "plugin"
+)
+
+var (
+	ErrInvalidManifest  = errors.New("mcp connector manifest is invalid")
+	ErrInvalidTool      = errors.New("mcp tool definition is invalid")
+	ErrSensitiveSchema  = errors.New("mcp schema contains sensitive fields")
+	ErrConnectorExists  = errors.New("mcp connector already exists")
+	ErrConnectorMissing = errors.New("mcp connector not found")
+	ErrToolMissing      = errors.New("mcp tool not found")
+	ErrDisabled         = errors.New("mcp connector is disabled")
+	ErrDenied           = errors.New("mcp permission denied")
+	ErrInvalidArguments = errors.New("mcp tool arguments are invalid")
+)
+
+// User carries the authenticated identity into the Gateway. The HostAccess
+// resolver receives only the ID and role; Username is retained for audit.
+type User struct {
+	ID       string
+	Username string
+	Role     string
+}
+
+type Manifest struct {
+	ID           string           `json:"id"`
+	Name         string           `json:"name"`
+	Version      string           `json:"version"`
+	Type         string           `json:"type"`
+	Capabilities []string         `json:"capabilities,omitempty"`
+	Permissions  []string         `json:"permissions,omitempty"`
+	Tools        []ToolDefinition `json:"tools"`
+}
+
+type Schema struct {
+	Type       string                    `json:"type,omitempty"`
+	Required   []string                  `json:"required,omitempty"`
+	Properties map[string]SchemaProperty `json:"properties,omitempty"`
+}
+
+type SchemaProperty struct {
+	Type        string `json:"type,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+type ToolDefinition struct {
+	Name         string `json:"name"`
+	Description  string `json:"description"`
+	Permission   string `json:"permission"`
+	Connector    string `json:"connector"`
+	ReadOnly     bool   `json:"readOnly"`
+	InputSchema  Schema `json:"inputSchema"`
+	OutputSchema Schema `json:"outputSchema"`
+}
+
+type Request struct {
+	User      User
+	HostID    string
+	Tool      ToolDefinition
+	Arguments map[string]any
+}
+
+type Connector interface {
+	Manifest() Manifest
+	Call(context.Context, Request) (any, error)
+}
+
+type ConnectorView struct {
+	Manifest  Manifest  `json:"manifest"`
+	Status    string    `json:"status"`
+	Enabled   bool      `json:"enabled"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+type registeredConnector struct {
+	manifest  Manifest
+	connector Connector
+	status    string
+	updatedAt time.Time
+}
+
+type Registry struct {
+	db         *sql.DB
+	mu         sync.RWMutex
+	connectors map[string]registeredConnector
+	tools      map[string]string
+	now        func() time.Time
+}
+
+func NewRegistry(db *sql.DB) *Registry {
+	r := &Registry{db: db, connectors: map[string]registeredConnector{}, tools: map[string]string{}, now: time.Now}
+	if db != nil {
+		if EnsureSchema(context.Background(), db) == nil {
+			_ = r.loadSQLite(context.Background())
+		}
+	}
+	return r
+}
+
+func (r *Registry) loadSQLite(ctx context.Context) error {
+	rows, err := r.db.QueryContext(ctx, `SELECT manifest,status,updated_at FROM mcp_connectors ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var data, status, stamp string
+		if err := rows.Scan(&data, &status, &stamp); err != nil {
+			return err
+		}
+		var manifest Manifest
+		if json.Unmarshal([]byte(data), &manifest) != nil || ValidateManifest(manifest) != nil {
+			continue
+		}
+		manifest = normalizeManifest(manifest)
+		updated, _ := time.Parse(time.RFC3339Nano, stamp)
+		r.connectors[manifest.ID] = registeredConnector{manifest: manifest, status: status, updatedAt: updated}
+		for _, tool := range manifest.Tools {
+			r.tools[tool.Name] = manifest.ID
+		}
+	}
+	return rows.Err()
+}
+
+func (r *Registry) Register(connector Connector) error {
+	if r == nil || connector == nil {
+		return ErrInvalidManifest
+	}
+	manifest := connector.Manifest()
+	if err := ValidateManifest(manifest); err != nil {
+		return err
+	}
+	manifest = normalizeManifest(manifest)
+	stamp := r.now().UTC()
+	status := "enabled"
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if existing, exists := r.connectors[manifest.ID]; exists {
+		if existing.connector == nil {
+			existing.connector = connector
+			existing.manifest = manifest
+			r.connectors[manifest.ID] = existing
+			for _, tool := range manifest.Tools {
+				r.tools[tool.Name] = manifest.ID
+			}
+			return nil
+		}
+		return ErrConnectorExists
+	}
+	if r.db != nil {
+		if err := persistConnector(context.Background(), r.db, manifest, "enabled", stamp); err != nil {
+			if strings.Contains(strings.ToLower(err.Error()), "unique") {
+				if scanErr := r.db.QueryRow(`SELECT status FROM mcp_connectors WHERE id=?`, manifest.ID).Scan(&status); scanErr != nil {
+					return ErrConnectorExists
+				}
+			} else {
+				return err
+			}
+		}
+	}
+	r.connectors[manifest.ID] = registeredConnector{manifest: manifest, connector: connector, status: status, updatedAt: stamp}
+	for _, tool := range manifest.Tools {
+		r.tools[tool.Name] = manifest.ID
+	}
+	return nil
+}
+
+func (r *Registry) Install(ctx context.Context, manifest Manifest) (ConnectorView, error) {
+	if err := ValidateManifest(manifest); err != nil {
+		return ConnectorView{}, err
+	}
+	manifest = normalizeManifest(manifest)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.connectors[manifest.ID]; exists {
+		return ConnectorView{}, ErrConnectorExists
+	}
+	stamp := r.now().UTC()
+	if r.db != nil {
+		if err := persistConnector(ctx, r.db, manifest, "enabled", stamp); err != nil {
+			if strings.Contains(strings.ToLower(err.Error()), "unique") {
+				return ConnectorView{}, ErrConnectorExists
+			}
+			return ConnectorView{}, err
+		}
+	}
+	// Installation registers metadata only. Executable connector seams are
+	// bound explicitly by the server, never loaded from untrusted input.
+	r.connectors[manifest.ID] = registeredConnector{manifest: manifest, status: "enabled", updatedAt: stamp}
+	for _, tool := range manifest.Tools {
+		r.tools[tool.Name] = manifest.ID
+	}
+	return viewOf(r.connectors[manifest.ID]), nil
+}
+
+func (r *Registry) SetEnabled(ctx context.Context, id string, enabled bool) (ConnectorView, error) {
+	id = normalizeID(id)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	item, ok := r.connectors[id]
+	if !ok {
+		return ConnectorView{}, ErrConnectorMissing
+	}
+	item.status = "disabled"
+	if enabled {
+		item.status = "enabled"
+	}
+	item.updatedAt = r.now().UTC()
+	if r.db != nil {
+		if _, err := r.db.ExecContext(ctx, `UPDATE mcp_connectors SET status=?,updated_at=? WHERE id=?`, item.status, item.updatedAt.Format(time.RFC3339Nano), id); err != nil {
+			return ConnectorView{}, err
+		}
+	}
+	r.connectors[id] = item
+	return viewOf(item), nil
+}
+
+func (r *Registry) Update(ctx context.Context, id, version string) (ConnectorView, error) {
+	id, version = normalizeID(id), strings.TrimSpace(version)
+	if version == "" || len(version) > 64 {
+		return ConnectorView{}, ErrInvalidManifest
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	item, ok := r.connectors[id]
+	if !ok {
+		return ConnectorView{}, ErrConnectorMissing
+	}
+	item.manifest.Version = version
+	item.updatedAt = r.now().UTC()
+	if r.db != nil {
+		data, _ := json.Marshal(item.manifest)
+		if _, err := r.db.ExecContext(ctx, `UPDATE mcp_connectors SET version=?,manifest=?,updated_at=? WHERE id=?`, version, string(data), item.updatedAt.Format(time.RFC3339Nano), id); err != nil {
+			return ConnectorView{}, err
+		}
+	}
+	r.connectors[id] = item
+	return viewOf(item), nil
+}
+
+func (r *Registry) Remove(ctx context.Context, id string) error {
+	id = normalizeID(id)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.connectors[id]; !ok {
+		return ErrConnectorMissing
+	}
+	if r.db != nil {
+		if _, err := r.db.ExecContext(ctx, `DELETE FROM mcp_connectors WHERE id=?`, id); err != nil {
+			return err
+		}
+	}
+	for tool, connectorID := range r.tools {
+		if connectorID == id {
+			delete(r.tools, tool)
+		}
+	}
+	delete(r.connectors, id)
+	return nil
+}
+
+func (r *Registry) List(_ context.Context) []ConnectorView {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	items := make([]ConnectorView, 0, len(r.connectors))
+	for _, item := range r.connectors {
+		items = append(items, viewOf(item))
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].Manifest.ID < items[j].Manifest.ID })
+	return items
+}
+
+func (r *Registry) Tool(name string) (ToolDefinition, Connector, error) {
+	name = strings.ToLower(strings.TrimSpace(name))
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	connectorID, ok := r.tools[name]
+	if !ok {
+		return ToolDefinition{}, nil, ErrToolMissing
+	}
+	item := r.connectors[connectorID]
+	if item.status != "enabled" {
+		return ToolDefinition{}, nil, ErrDisabled
+	}
+	for _, tool := range item.manifest.Tools {
+		if tool.Name == name {
+			return tool, item.connector, nil
+		}
+	}
+	return ToolDefinition{}, nil, ErrToolMissing
+}
+
+func (r *Registry) Tools(_ context.Context) []ToolDefinition {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	items := make([]ToolDefinition, 0, len(r.tools))
+	for _, item := range r.connectors {
+		if item.status != "enabled" {
+			continue
+		}
+		items = append(items, item.manifest.Tools...)
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
+	return items
+}
+
+func (r *Registry) Hash() string {
+	data, _ := json.Marshal(r.List(context.Background()))
+	hash := sha256.Sum256(data)
+	return hex.EncodeToString(hash[:])
+}
+
+// BuiltinManifests is the immutable contract advertised before runtime
+// connector implementations are wired by cmd/panel.
+func BuiltinManifests() []Manifest {
+	return []Manifest{linuxManifest(), dockerManifest()}
+}
+
+// ContractHash covers connector manifests, tool schemas and permissions. It
+// is deliberately independent of connector output and secrets.
+func ContractHash() string {
+	items := BuiltinManifests()
+	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
+	data, _ := json.Marshal(items)
+	hash := sha256.Sum256(data)
+	return hex.EncodeToString(hash[:])
+}
+
+type HostAuthorizer interface {
+	AuthorizeHost(hosts.User, string) (hosts.Host, error)
+}
+
+type Gateway struct {
+	Registry *Registry
+	Hosts    HostAuthorizer
+	Audit    audit.Recorder
+	now      func() time.Time
+}
+
+func NewGateway(registry *Registry, resolver HostAuthorizer, recorder audit.Recorder) *Gateway {
+	return &Gateway{Registry: registry, Hosts: resolver, Audit: recorder, now: time.Now}
+}
+
+func (g *Gateway) Invoke(ctx context.Context, user User, hostID, toolName string, arguments map[string]any) (any, error) {
+	if g == nil || g.Registry == nil {
+		return nil, ErrToolMissing
+	}
+	tool, connector, err := g.Registry.Tool(toolName)
+	action := "mcp.tool." + strings.ToLower(strings.TrimSpace(toolName))
+	if err != nil {
+		g.record(ctx, user, action, hostID, "failed")
+		return nil, err
+	}
+	if err = ValidateArguments(tool.InputSchema, arguments); err != nil {
+		g.record(ctx, user, action, hostID, "failed")
+		return nil, err
+	}
+	if requiresHost(tool.Permission) {
+		if strings.TrimSpace(hostID) == "" || g.Hosts == nil {
+			g.record(ctx, user, action, hostID, "failed")
+			return nil, ErrDenied
+		}
+		if _, err = g.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, hostID); err != nil {
+			g.record(ctx, user, action, hostID, "failed")
+			return nil, ErrDenied
+		}
+	}
+	if connector == nil {
+		return nil, ErrConnectorMissing
+	}
+	value, err := connector.Call(ctx, Request{User: user, HostID: hostID, Tool: tool, Arguments: arguments})
+	if err != nil {
+		g.record(ctx, user, action, hostID, "failed")
+		return nil, err
+	}
+	g.record(ctx, user, action, hostID, "success")
+	return FilterSensitive(value), nil
+}
+
+func (g *Gateway) record(ctx context.Context, user User, action, hostID, outcome string) {
+	if g == nil || g.Audit == nil {
+		return
+	}
+	username := user.Username
+	if username == "" {
+		username = user.ID
+	}
+	_ = g.Audit.Record(ctx, audit.Event{ID: uuid.NewString(), UserID: user.ID, Username: username, Role: user.Role, Action: action, HostID: hostID, Target: strings.TrimPrefix(action, "mcp.tool."), Outcome: outcome, Message: map[bool]string{true: "MCP tool invocation completed", false: "MCP tool invocation denied"}[outcome == "success"], CreatedAt: g.now().UTC()})
+}
+
+func requiresHost(permission string) bool {
+	permission = strings.ToLower(strings.TrimSpace(permission))
+	return strings.Contains(permission, "host")
+}
+
+func ValidateManifest(manifest Manifest) error {
+	manifest = normalizeManifest(manifest)
+	if !validID(manifest.ID) || strings.TrimSpace(manifest.Name) == "" || len(manifest.Name) > 128 || strings.TrimSpace(manifest.Version) == "" || len(manifest.Version) > 64 {
+		return ErrInvalidManifest
+	}
+	if manifest.Type != ConnectorHost && manifest.Type != ConnectorDocker && manifest.Type != ConnectorCloud && manifest.Type != ConnectorPlugin {
+		return ErrInvalidManifest
+	}
+	if len(manifest.Tools) == 0 || len(manifest.Tools) > 128 {
+		return ErrInvalidManifest
+	}
+	seen := map[string]struct{}{}
+	for _, value := range append(append([]string{}, manifest.Capabilities...), manifest.Permissions...) {
+		if !validPermission(value) {
+			return ErrInvalidManifest
+		}
+	}
+	for _, tool := range manifest.Tools {
+		if err := validateTool(manifest.ID, tool); err != nil {
+			return err
+		}
+		if _, ok := seen[tool.Name]; ok {
+			return ErrInvalidTool
+		}
+		seen[tool.Name] = struct{}{}
+	}
+	return nil
+}
+
+func validateTool(connectorID string, tool ToolDefinition) error {
+	if !validToolName(tool.Name) || strings.TrimSpace(tool.Description) == "" || len(tool.Description) > 512 || normalizeID(tool.Connector) != normalizeID(connectorID) || !tool.ReadOnly || !validPermission(tool.Permission) {
+		return ErrInvalidTool
+	}
+	if tool.InputSchema.Type != "object" || tool.OutputSchema.Type != "object" && tool.OutputSchema.Type != "array" && tool.OutputSchema.Type != "string" {
+		return ErrInvalidTool
+	}
+	if schemaHasSensitiveFields(tool.InputSchema) || schemaHasSensitiveFields(tool.OutputSchema) {
+		return ErrSensitiveSchema
+	}
+	return nil
+}
+
+func ValidateArguments(schema Schema, arguments map[string]any) error {
+	if schema.Type != "object" {
+		return ErrInvalidArguments
+	}
+	for _, required := range schema.Required {
+		if _, ok := arguments[required]; !ok {
+			return ErrInvalidArguments
+		}
+	}
+	for key, value := range arguments {
+		property, ok := schema.Properties[key]
+		if !ok || sensitiveName(key) || !validSchemaValue(property.Type, value) {
+			return ErrInvalidArguments
+		}
+	}
+	return nil
+}
+
+func validSchemaValue(kind string, value any) bool {
+	switch kind {
+	case "", "any":
+		return true
+	case "string":
+		_, ok := value.(string)
+		return ok
+	case "number", "integer":
+		switch value.(type) {
+		case int, int64, float64, float32:
+			return true
+		default:
+			return false
+		}
+	case "boolean":
+		_, ok := value.(bool)
+		return ok
+	case "array":
+		_, ok := value.([]any)
+		return ok
+	case "object":
+		_, ok := value.(map[string]any)
+		return ok
+	default:
+		return false
+	}
+}
+
+func schemaHasSensitiveFields(schema Schema) bool {
+	for name := range schema.Properties {
+		if sensitiveName(name) {
+			return true
+		}
+	}
+	return false
+}
+
+func validToolName(value string) bool {
+	if value == "" || len(value) > 128 || strings.EqualFold(value, "execute_shell") || strings.Contains(strings.ToLower(value), "shell") {
+		return false
+	}
+	for _, r := range value {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func validPermission(value string) bool {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if value == "" || sensitiveName(value) || strings.Contains(value, "bypass") {
+		return false
+	}
+	for _, r := range value {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == ':' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func sensitiveName(value string) bool {
+	lower := strings.ToLower(strings.TrimSpace(value))
+	for _, part := range []string{"password", "token", "secret", "credential", "private", "api_key", "api-key", "apikey", "authorization", "environment", "env"} {
+		if strings.Contains(lower, part) {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeManifest(value Manifest) Manifest {
+	value.ID, value.Type = normalizeID(value.ID), strings.ToLower(strings.TrimSpace(value.Type))
+	value.Name, value.Version = strings.TrimSpace(value.Name), strings.TrimSpace(value.Version)
+	value.Capabilities = normalizeList(value.Capabilities)
+	value.Permissions = normalizeList(value.Permissions)
+	for i := range value.Tools {
+		value.Tools[i].Name = strings.ToLower(strings.TrimSpace(value.Tools[i].Name))
+		value.Tools[i].Connector = normalizeID(value.Tools[i].Connector)
+		value.Tools[i].Permission = strings.ToLower(strings.TrimSpace(value.Tools[i].Permission))
+		value.Tools[i].Description = strings.TrimSpace(value.Tools[i].Description)
+	}
+	return value
+}
+
+func normalizeList(values []string) []string {
+	seen := map[string]struct{}{}
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.ToLower(strings.TrimSpace(value))
+		if value == "" {
+			continue
+		}
+		if _, ok := seen[value]; ok {
+			continue
+		}
+		seen[value] = struct{}{}
+		result = append(result, value)
+	}
+	return result
+}
+
+func normalizeID(value string) string { return strings.ToLower(strings.TrimSpace(value)) }
+
+func validID(value string) bool {
+	value = normalizeID(value)
+	if value == "" || len(value) > 64 {
+		return false
+	}
+	for _, r := range value {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.') {
+			return false
+		}
+	}
+	return true
+}
+
+func viewOf(item registeredConnector) ConnectorView {
+	return ConnectorView{Manifest: item.manifest, Status: item.status, Enabled: item.status == "enabled", UpdatedAt: item.updatedAt}
+}
+
+func EnsureSchema(ctx context.Context, db *sql.DB) error {
+	if db == nil {
+		return errors.New("mcp database is unavailable")
+	}
+	_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS mcp_connectors (id TEXT PRIMARY KEY,name TEXT NOT NULL,version TEXT NOT NULL,type TEXT NOT NULL,status TEXT NOT NULL,manifest TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)`)
+	return err
+}
+
+func persistConnector(ctx context.Context, db *sql.DB, manifest Manifest, status string, stamp time.Time) error {
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		return fmt.Errorf("marshal mcp manifest: %w", err)
+	}
+	_, err = db.ExecContext(ctx, `INSERT INTO mcp_connectors (id,name,version,type,status,manifest,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)`, manifest.ID, manifest.Name, manifest.Version, manifest.Type, status, string(data), stamp.Format(time.RFC3339Nano), stamp.Format(time.RFC3339Nano))
+	return err
+}

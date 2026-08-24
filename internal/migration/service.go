@@ -289,6 +289,19 @@ CREATE INDEX IF NOT EXISTS database_backups_host_created ON database_backups(hos
 	if err != nil {
 		return err
 	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS mcp_connectors (
+ id TEXT PRIMARY KEY,
+ name TEXT NOT NULL,
+ version TEXT NOT NULL,
+ type TEXT NOT NULL,
+ status TEXT NOT NULL,
+ manifest TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);`)
+	if err != nil {
+		return err
+	}
 	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS automation_workflows (
  id TEXT PRIMARY KEY,
  name TEXT NOT NULL,

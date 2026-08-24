@@ -36,9 +36,15 @@ func TestProductionHTTPRuntimeContracts(t *testing.T) {
 	}
 
 	ai := read("ai-runtime.js")
-	for _, marker := range []string{"ai-drag-handle", "mousemove", "mouseup", "#btnSendAi", "#aiQuickModel"} {
+	for _, marker := range []string{"ai-drag-handle", "mousemove", "mouseup", "#btnSendAi", "#aiQuickModel", "/api/v7/mcp/tools", "aiMcpToolsStatus"} {
 		if !strings.Contains(ai, marker) {
 			t.Fatalf("ai runtime missing binding %q", marker)
+		}
+	}
+	mcpRuntime := read("mcp-runtime.js")
+	for _, marker := range []string{"/api/v7/mcp/connectors", "data-v75-mcp-list", "serverPanelApi.fetch"} {
+		if !strings.Contains(mcpRuntime, marker) {
+			t.Fatalf("MCP runtime missing %q", marker)
 		}
 	}
 	shell := read("production-shell-runtime.js")

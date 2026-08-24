@@ -14,6 +14,7 @@
     || previous.apiContractHash !== runtime.apiContractHash
     || previous.frontendHash !== runtime.frontendHash
     || previous.featureManifestHash !== runtime.featureManifestHash
+    || previous.mcpContractHash !== runtime.mcpContractHash
   ));
   const reconnect = () => {
     if (stopped) return;

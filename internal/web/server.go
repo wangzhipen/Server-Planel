@@ -41,6 +41,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
 	"github.com/dapenginfo/server-panel-v4/internal/license"
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
+	"github.com/dapenginfo/server-panel-v4/internal/mcp"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
@@ -100,6 +101,8 @@ type Services struct {
 	HostMeta            *hostmeta.Service
 	Plugins             *plugin.Service
 	Automation          *automation.Service
+	MCPRegistry         *mcp.Registry
+	MCP                 *mcp.Gateway
 }
 
 type monitoringCollector interface {
@@ -170,6 +173,14 @@ func NewServer(services Services) *Server {
 	}
 	if services.BackupPolicies == nil {
 		services.BackupPolicies = backup.NewPolicyStore(services.Database)
+	}
+	if services.MCPRegistry == nil {
+		services.MCPRegistry = mcp.NewRegistry(services.Database)
+		_ = services.MCPRegistry.Register(mcp.NewLinuxConnector(services.Operations))
+		_ = services.MCPRegistry.Register(mcp.NewDockerConnector(services.Docker, services.DockerController))
+	}
+	if services.MCP == nil {
+		services.MCP = mcp.NewGateway(services.MCPRegistry, services.Hosts, services.Audit)
 	}
 	staticFS := services.StaticFS
 	if staticFS != nil {
@@ -330,6 +341,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v7/features", s.featuresAPI)
 	s.mux.HandleFunc("/api/v7/diagnostics", s.diagnosticsAPI)
 	s.mux.HandleFunc("/api/v7/updates", s.updatesAPI)
+	s.mux.HandleFunc("/api/v7/mcp", s.mcpAPI)
+	s.mux.HandleFunc("/api/v7/mcp/", s.mcpAPI)
 	s.mux.HandleFunc("/api/v7/hosts/", s.hostCapabilitiesAPI)
 	s.mux.HandleFunc("/api/v6/host-groups", s.hostGroupsAPI)
 	s.mux.HandleFunc("/api/v6/host-groups/", s.hostGroupsAPI)
@@ -1752,7 +1765,7 @@ func (s *Server) health(writer http.ResponseWriter, request *http.Request) {
 		checks["database"] = s.services.Database.PingContext(ctx) == nil
 		cancel()
 	}
-	_ = json.NewEncoder(writer).Encode(map[string]any{"status": "ok", "version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
+	_ = json.NewEncoder(writer).Encode(map[string]any{"status": "ok", "version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "mcpContract": s.runtimeMeta.MCPContractHash, "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
 }
 
 // ready reports whether the V4 runtime dependencies needed by the formal
@@ -1796,7 +1809,7 @@ func (s *Server) ready(writer http.ResponseWriter, request *http.Request) {
 	}
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 	writer.WriteHeader(status)
-	_ = json.NewEncoder(writer).Encode(map[string]any{"status": state, "version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
+	_ = json.NewEncoder(writer).Encode(map[string]any{"status": state, "version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "mcpContract": s.runtimeMeta.MCPContractHash, "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
 }
 
 func (s *Server) transferAPI(writer http.ResponseWriter, request *http.Request) {

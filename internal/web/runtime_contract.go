@@ -26,6 +26,7 @@ func (s *Server) setRuntimeHeaders(writer http.ResponseWriter) {
 	writer.Header().Set("X-ServerPanel-Version", s.runtimeMeta.ServerVersion)
 	writer.Header().Set("X-ServerPanel-Commit", s.runtimeMeta.BuildCommit)
 	writer.Header().Set("X-API-Contract", s.runtimeMeta.APIContractHash)
+	writer.Header().Set("X-MCP-Contract", s.runtimeMeta.MCPContractHash)
 }
 
 func (s *Server) runtimeAPI(writer http.ResponseWriter, request *http.Request) {
@@ -37,7 +38,7 @@ func (s *Server) runtimeAPI(writer http.ResponseWriter, request *http.Request) {
 	// Keep the V7.2 nested Metadata response while exposing the V7.3 flat
 	// manifest fields. This makes the new endpoint safe for old clients and
 	// gives bootstrap code one canonical shape to validate.
-	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "runtime": s.runtimeMeta, "manifest": manifest, "version": manifest["version"], "commit": manifest["commit"], "buildTime": manifest["buildTime"], "apiContractHash": manifest["apiContractHash"], "frontendHash": manifest["frontendHash"], "featureManifestHash": manifest["featureManifestHash"], "schemaVersion": manifest["schemaVersion"], "agentProtocolVersion": manifest["agentProtocolVersion"], "featureManifest": manifest["featureManifest"]})
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "runtime": s.runtimeMeta, "manifest": manifest, "version": manifest["version"], "commit": manifest["commit"], "buildTime": manifest["buildTime"], "apiContractHash": manifest["apiContractHash"], "frontendHash": manifest["frontendHash"], "featureManifestHash": manifest["featureManifestHash"], "mcpContractHash": manifest["mcpContractHash"], "schemaVersion": manifest["schemaVersion"], "agentProtocolVersion": manifest["agentProtocolVersion"], "featureManifest": manifest["featureManifest"]})
 }
 
 func (s *Server) featuresAPI(writer http.ResponseWriter, request *http.Request) {
