@@ -47,6 +47,19 @@ var definitions = map[string]Item{
 	"aiKnowledge":        {Enabled: true, Version: "7.3", Permission: "authenticated"},
 	"backupPolicies":     {Enabled: true, Version: "7.3", Permission: "admin"},
 	"pluginFramework":    {Enabled: true, Version: "7.3", Permission: "authenticated"},
+	"multiHost":          {Enabled: true, Version: "7.4", Permission: "authenticated"},
+	"hostGroups":         {Enabled: true, Version: "7.4", Permission: "authenticated"},
+	"batchOperations":    {Enabled: true, Version: "7.4", Permission: "host-access"},
+	"appMarketplace":     {Enabled: true, Version: "7.4", Permission: "authenticated"},
+	"appLifecycle":       {Enabled: true, Version: "7.4", Permission: "host-access", Capability: "docker"},
+	"pluginMarketplace":  {Enabled: true, Version: "7.4", Permission: "admin"},
+	"pluginContract":     {Enabled: true, Version: "7.4", Permission: "authenticated"},
+	"notifications":      {Enabled: true, Version: "7.4", Permission: "authenticated"},
+	"globalSearch":       {Enabled: true, Version: "7.4", Permission: "authenticated"},
+	"quickActions":       {Enabled: true, Version: "7.4", Permission: "authenticated"},
+	"aiMultiHost":        {Enabled: true, Version: "7.4", Permission: "host-access"},
+	"aiAppAssistant":     {Enabled: true, Version: "7.4", Permission: "host-access"},
+	"hostSSE":            {Enabled: true, Version: "7.4", Permission: "authenticated"},
 }
 
 func Manifest() map[string]Item {

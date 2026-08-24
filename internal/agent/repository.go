@@ -30,6 +30,17 @@ type Record struct {
 	Identity                         protocol.Identity
 	LatestSample                     json.RawMessage
 }
+
+// StatusTransition describes one persisted Agent liveness state change.
+// Repository methods only return transitions when the database value actually
+// changes, which keeps event publishers from emitting duplicate notifications.
+type StatusTransition struct {
+	HostID string
+	From   string
+	To     string
+	At     time.Time
+}
+
 type Repository struct {
 	database *sql.DB
 	now      func() time.Time
@@ -296,6 +307,58 @@ func (r *Repository) ByHost(ctx context.Context, hostID string) (Record, error) 
 	}
 	return r.byAgent(ctx, id)
 }
+
+// MarkOffline persists online Agents whose last heartbeat is older than the
+// liveness threshold and returns only the online -> offline transitions. The
+// compare-and-update guard makes repeated monitor ticks idempotent and avoids
+// racing a concurrent heartbeat that has already refreshed the Agent.
+func (r *Repository) MarkOffline(ctx context.Context) ([]StatusTransition, error) {
+	now := r.now().UTC()
+	cutoff := now.Add(-OfflineAfter).Format(time.RFC3339Nano)
+	tx, err := r.database.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, "SELECT agent_id,host_id FROM agents WHERE status='online' AND last_heartbeat_at IS NOT NULL AND last_heartbeat_at < ?", cutoff)
+	if err != nil {
+		return nil, err
+	}
+	type candidate struct{ agentID, hostID string }
+	candidates := make([]candidate, 0)
+	for rows.Next() {
+		var item candidate
+		if err = rows.Scan(&item.agentID, &item.hostID); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		candidates = append(candidates, item)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	transitions := make([]StatusTransition, 0, len(candidates))
+	for _, item := range candidates {
+		result, updateErr := tx.ExecContext(ctx, "UPDATE agents SET status='offline',updated_at=? WHERE agent_id=? AND status='online' AND last_heartbeat_at IS NOT NULL AND last_heartbeat_at < ?", now.Format(time.RFC3339Nano), item.agentID, cutoff)
+		if updateErr != nil {
+			return nil, updateErr
+		}
+		changed, changedErr := result.RowsAffected()
+		if changedErr != nil {
+			return nil, changedErr
+		}
+		if changed == 1 {
+			transitions = append(transitions, StatusTransition{HostID: item.hostID, From: "online", To: "offline", At: now})
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	return transitions, nil
+}
+
 func (r *Repository) byAgent(ctx context.Context, id string) (Record, error) {
 	var record Record
 	var heartbeat, identity, raw sql.NullString

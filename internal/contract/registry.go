@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-const Version = "v7.3"
+const Version = "v7.4"
 
 type Route struct {
 	Name       string `json:"name"`
@@ -84,6 +84,19 @@ var routes = []Route{
 	{Name: "updates.current", Method: "GET", Path: "/api/v7/updates", Response: "UpdateMetadata", Permission: "admin", Feature: "updates"},
 	{Name: "updates.action", Method: "POST", Path: "/api/v7/updates", Request: "UpdateAction", Response: "UpdateMetadata", Permission: "admin", Feature: "updates"},
 	{Name: "hostWorkspace.snapshot", Method: "GET", Path: "/api/v7/hosts/{hostId}/workspace", Response: "HostWorkspace", Permission: "host-access", Feature: "servers"},
+	{Name: "hosts.overview", Method: "GET", Path: "/api/v7/hosts/overview", Response: "MultiHostOverview", Permission: "authenticated", Feature: "multiHost"},
+	{Name: "hosts.batch", Method: "POST", Path: "/api/v7/hosts/batch", Request: "BatchHostOperation", Response: "BatchHostResult", Permission: "host-access", Feature: "batchOperations"},
+	{Name: "apps.manifests", Method: "GET", Path: "/api/v7/apps/manifests", Response: "ApplicationManifestList", Permission: "authenticated", Feature: "appMarketplace"},
+	{Name: "apps.lifecycle", Method: "POST", Path: "/api/v7/hosts/{hostId}/apps/{appId}/lifecycle", Request: "ApplicationLifecycleRequest", Response: "ApplicationLifecycleResult", Permission: "host-access", Feature: "appLifecycle", Capability: "docker"},
+	{Name: "apps.protection", Method: "POST", Path: "/api/v7/hosts/{hostId}/apps/{appId}/protection", Request: "ApplicationDataProtectionRequest", Response: "ApplicationDataProtectionPlan", Permission: "host-access", Feature: "appLifecycle", Capability: "docker"},
+	{Name: "plugins.contract", Method: "GET", Path: "/api/v7/plugins/{pluginId}/contract", Response: "PluginContract", Permission: "authenticated", Feature: "pluginContract"},
+	{Name: "notifications.list", Method: "GET", Path: "/api/v7/notifications", Response: "NotificationList", Permission: "authenticated", Feature: "notifications"},
+	{Name: "notifications.read", Method: "POST", Path: "/api/v7/notifications/{notificationId}/read", Response: "Notification", Permission: "authenticated", Feature: "notifications"},
+	{Name: "search.global", Method: "GET", Path: "/api/v7/search", Response: "GlobalSearchResult", Permission: "authenticated", Feature: "globalSearch"},
+	{Name: "quickActions.list", Method: "GET", Path: "/api/v7/quick-actions", Response: "QuickActionList", Permission: "authenticated", Feature: "quickActions"},
+	{Name: "ai.multihost", Method: "GET", Path: "/api/v7/ai/multihost", Response: "MultiHostAIContext", Permission: "authenticated", Feature: "aiMultiHost"},
+	{Name: "ai.compare", Method: "GET", Path: "/api/v7/ai/compare", Response: "HostComparison", Permission: "host-access", Feature: "aiMultiHost"},
+	{Name: "ai.appAdvice", Method: "GET", Path: "/api/v7/ai/app-advice", Response: "ApplicationAdvice", Permission: "host-access", Feature: "aiAppAssistant"},
 }
 
 func Routes() []Route {

@@ -20,6 +20,9 @@ import (
 )
 
 var (
+	// Release builds inject the target version through deploy/build-release.sh;
+	// retain the historical development default so older fixture tests and
+	// local tooling remain backwards compatible.
 	BuildVersion = "v7.2.1"
 	BuildCommit  = "dev"
 	BuildTime    = "unknown"
@@ -34,11 +37,18 @@ const (
 	RuntimeEventKeepalive = "runtime.ready"
 	// Canonical V7.3 event names. The legacy dotted names remain accepted by
 	// the broker so V7.2 browsers can reconnect during a rolling upgrade.
-	RuntimeEventVersionChanged    = "version_changed"
-	RuntimeEventContractChanged   = "contract_changed"
-	RuntimeEventFeatureChanged    = "feature_changed"
-	RuntimeEventPermissionChanged = "permission_changed"
-	RuntimeEventAgentChanged      = "agent_changed"
+	RuntimeEventVersionChanged        = "version_changed"
+	RuntimeEventContractChanged       = "contract_changed"
+	RuntimeEventFeatureChanged        = "feature_changed"
+	RuntimeEventPermissionChanged     = "permission_changed"
+	RuntimeEventAgentChanged          = "agent_changed"
+	RuntimeEventHostAdded             = "host.added"
+	RuntimeEventHostUpdated           = "host.updated"
+	RuntimeEventHostRemoved           = "host.removed"
+	RuntimeEventHostOnline            = "host.online"
+	RuntimeEventHostOffline           = "host.offline"
+	RuntimeEventHostMetricsChanged    = "host.metrics_changed"
+	RuntimeEventHostPermissionChanged = "host.permission_changed"
 )
 
 type Metadata struct {
@@ -166,8 +176,10 @@ func osDirFS(path string) fs.FS {
 }
 
 type Event struct {
-	Type string   `json:"type"`
-	Meta Metadata `json:"meta,omitempty"`
+	Type      string   `json:"type"`
+	HostID    string   `json:"hostId,omitempty"`
+	Timestamp string   `json:"timestamp,omitempty"`
+	Meta      Metadata `json:"meta,omitempty"`
 }
 
 type Broker struct {

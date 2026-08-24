@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -71,6 +72,14 @@ func (s *Server) featuresAPI(writer http.ResponseWriter, request *http.Request) 
 }
 
 func (s *Server) hostCapabilitiesAPI(writer http.ResponseWriter, request *http.Request) {
+	if strings.Contains(strings.TrimPrefix(request.URL.Path, "/api/v7/hosts/"), "/apps/") {
+		if strings.HasSuffix(request.URL.Path, "/protection") {
+			s.appProtectionAPI(writer, request)
+		} else {
+			s.appLifecycleAPI(writer, request)
+		}
+		return
+	}
 	if strings.HasSuffix(strings.TrimSpace(request.URL.Path), "/workspace") {
 		s.hostWorkspaceAPI(writer, request)
 		return
@@ -215,7 +224,7 @@ func (s *Server) runtimeEventsAPI(writer http.ResponseWriter, request *http.Requ
 		flusher.Flush()
 		return true
 	}
-	if !write(runtimecontract.Event{Type: runtimecontract.RuntimeEventKeepalive, Meta: s.runtimeMeta}) {
+	if !write(runtimecontract.Event{Type: runtimecontract.RuntimeEventKeepalive, Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Meta: s.runtimeMeta}) {
 		return
 	}
 	ticker := time.NewTicker(15 * time.Second)
@@ -231,7 +240,7 @@ func (s *Server) runtimeEventsAPI(writer http.ResponseWriter, request *http.Requ
 				return
 			}
 		case <-ticker.C:
-			if !write(runtimecontract.Event{Type: runtimecontract.RuntimeEventKeepalive, Meta: s.runtimeMeta}) {
+			if !write(runtimecontract.Event{Type: runtimecontract.RuntimeEventKeepalive, Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Meta: s.runtimeMeta}) {
 				return
 			}
 		}
@@ -252,13 +261,59 @@ func (s *Server) ShutdownRuntimeEvents() {
 // and Host-management services when state changes.  Tests and future callers
 // can publish without coupling those services to HTTP/SSE details.
 func (s *Server) PublishRuntimeEvent(eventType string) {
+	s.publishRuntimeEvent(eventType, "")
+}
+
+// PublishHostRuntimeEvent publishes a host-scoped event. Consumers can update
+// only the affected card/context instead of invalidating every host view.
+func (s *Server) PublishHostRuntimeEvent(hostID, eventType string) {
+	s.publishRuntimeEvent(eventType, strings.TrimSpace(hostID))
+}
+
+// StartAgentLivenessMonitor runs the backend-owned Agent liveness loop. It
+// persists heartbeat expiry through the Agent repository and publishes one
+// host.offline event per online -> offline transition. A subsequent heartbeat
+// is handled by the normal Agent endpoint and publishes host.online when the
+// repository reports that the host was previously offline.
+func (s *Server) StartAgentLivenessMonitor(ctx context.Context, interval time.Duration) {
+	if s == nil || s.services.Agents == nil {
+		return
+	}
+	if interval <= 0 {
+		interval = 5 * time.Second
+	}
+	check := func() {
+		transitions, err := s.services.Agents.MarkOffline(ctx)
+		if err != nil {
+			return
+		}
+		for _, transition := range transitions {
+			s.PublishHostRuntimeEvent(transition.HostID, runtimecontract.RuntimeEventHostOffline)
+		}
+	}
+	go func() {
+		check()
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				check()
+			}
+		}
+	}()
+}
+
+func (s *Server) publishRuntimeEvent(eventType, hostID string) {
 	if s.runtimeEvents == nil {
 		return
 	}
-	event := runtimecontract.Event{Type: eventType, Meta: s.runtimeMeta}
+	event := runtimecontract.Event{Type: eventType, HostID: hostID, Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Meta: s.runtimeMeta}
 	s.runtimeEvents.Publish(event)
 	if canonical := canonicalRuntimeEvent(eventType); canonical != "" && canonical != eventType {
-		s.runtimeEvents.Publish(runtimecontract.Event{Type: canonical, Meta: s.runtimeMeta})
+		s.runtimeEvents.Publish(runtimecontract.Event{Type: canonical, HostID: hostID, Timestamp: event.Timestamp, Meta: s.runtimeMeta})
 	}
 }
 
@@ -274,6 +329,20 @@ func canonicalRuntimeEvent(eventType string) string {
 		return runtimecontract.RuntimeEventPermissionChanged
 	case "agent.changed", "runtime.agent_changed":
 		return runtimecontract.RuntimeEventAgentChanged
+	case "host.added", "runtime.host_added":
+		return runtimecontract.RuntimeEventHostAdded
+	case "host.updated", "runtime.host_updated":
+		return runtimecontract.RuntimeEventHostUpdated
+	case "host.removed", "runtime.host_removed":
+		return runtimecontract.RuntimeEventHostRemoved
+	case "host.online", "runtime.host_online":
+		return runtimecontract.RuntimeEventHostOnline
+	case "host.offline", "runtime.host_offline":
+		return runtimecontract.RuntimeEventHostOffline
+	case "host.metrics_changed", "runtime.host_metrics_changed":
+		return runtimecontract.RuntimeEventHostMetricsChanged
+	case "host.permission_changed", "runtime.host_permission_changed":
+		return runtimecontract.RuntimeEventHostPermissionChanged
 	default:
 		return ""
 	}

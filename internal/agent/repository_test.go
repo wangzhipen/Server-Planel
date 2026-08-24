@@ -172,3 +172,35 @@ func TestAgentCredentialHeartbeatMetricsAndOfflineRecovery(t *testing.T) {
 		t.Fatalf("reconnect=%#v %v", record, err)
 	}
 }
+
+func TestMarkOfflineTransitionsOnceAndPersistsStatus(t *testing.T) {
+	repository, database, now := newTestRepository(t)
+	defer database.Close()
+	_, id, token, err := repository.Issue(context.Background(), agentHost(), time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = repository.Register(context.Background(), registration(id, "agent-host", token), agentHost()); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(OfflineAfter + time.Second)
+
+	transitions, err := repository.MarkOffline(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(transitions) != 1 || transitions[0].HostID != "agent-host" || transitions[0].From != "online" || transitions[0].To != "offline" {
+		t.Fatalf("transitions=%#v", transitions)
+	}
+	var persisted string
+	if err = database.QueryRow("SELECT status FROM agents WHERE host_id=?", "agent-host").Scan(&persisted); err != nil || persisted != "offline" {
+		t.Fatalf("persisted status=%q err=%v", persisted, err)
+	}
+	transitions, err = repository.MarkOffline(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(transitions) != 0 {
+		t.Fatalf("duplicate offline transitions=%#v", transitions)
+	}
+}

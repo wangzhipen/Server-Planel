@@ -6,6 +6,7 @@ package plugin
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -34,6 +35,24 @@ type Plugin struct {
 	BuiltIn      bool      `json:"builtIn"`
 	Installed    bool      `json:"installed"`
 	UpdatedAt    time.Time `json:"updatedAt"`
+	Contract     Contract  `json:"contract,omitempty"`
+}
+
+// Contract is the declarative boundary a plugin may register. It is metadata
+// only: routes still execute through core Go handlers and capabilities are
+// checked by the existing HostAccessResolver.
+type Contract struct {
+	Routes       []ContractRoute `json:"routes,omitempty"`
+	Permissions  []string        `json:"permissions,omitempty"`
+	Features     []string        `json:"features,omitempty"`
+	UIEntry      string          `json:"uiEntry,omitempty"`
+	Capabilities []string        `json:"capabilities,omitempty"`
+}
+
+type ContractRoute struct {
+	Name   string `json:"name"`
+	Method string `json:"method"`
+	Path   string `json:"path"`
 }
 
 type Service struct {
@@ -105,6 +124,7 @@ func (s *Service) Register(ctx context.Context, item Plugin) error {
 	item.Dependencies = normalizeDependencies(item.Dependencies)
 	item.Capabilities = normalizeCapabilities(item.Capabilities)
 	item.Permissions = normalizeCapabilities(item.Permissions)
+	item.Contract = normalizeContract(item.Contract)
 	if !item.Installed {
 		item.Installed = true
 	}
@@ -112,7 +132,8 @@ func (s *Service) Register(ctx context.Context, item Plugin) error {
 		item.UpdatedAt = s.now().UTC()
 	}
 	if s.db != nil {
-		_, err := s.db.ExecContext(ctx, `INSERT INTO plugins (id,name,version,author,description,dependencies,capabilities,permissions,source,enabled,built_in,installed,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, item.ID, item.Name, item.Version, item.Author, item.Description, strings.Join(item.Dependencies, ","), strings.Join(item.Capabilities, ","), strings.Join(item.Permissions, ","), item.Source, boolValue(item.Enabled), boolValue(item.BuiltIn), boolValue(item.Installed), item.UpdatedAt.Format(time.RFC3339Nano))
+		contractJSON, _ := json.Marshal(item.Contract)
+		_, err := s.db.ExecContext(ctx, `INSERT INTO plugins (id,name,version,author,description,dependencies,capabilities,permissions,source,enabled,built_in,installed,contract_json,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, item.ID, item.Name, item.Version, item.Author, item.Description, strings.Join(item.Dependencies, ","), strings.Join(item.Capabilities, ","), strings.Join(item.Permissions, ","), item.Source, boolValue(item.Enabled), boolValue(item.BuiltIn), boolValue(item.Installed), string(contractJSON), item.UpdatedAt.Format(time.RFC3339Nano))
 		if err != nil {
 			if strings.Contains(strings.ToLower(err.Error()), "unique") {
 				return ErrExists
@@ -273,12 +294,63 @@ func valid(item Plugin) bool {
 			return false
 		}
 	}
+	for _, capability := range item.Contract.Capabilities {
+		if !validCapability(capability) {
+			return false
+		}
+	}
+	for _, permission := range item.Contract.Permissions {
+		if !validCapability(permission) {
+			return false
+		}
+	}
+	if len(item.Contract.UIEntry) > 256 || strings.ContainsAny(item.Contract.UIEntry, "\r\n") {
+		return false
+	}
+	for _, route := range item.Contract.Routes {
+		if strings.TrimSpace(route.Name) == "" || strings.TrimSpace(route.Method) == "" || !strings.HasPrefix(strings.TrimSpace(route.Path), "/") || strings.ContainsAny(route.Path, "\r\n") {
+			return false
+		}
+	}
 	return true
+}
+
+func normalizeContract(value Contract) Contract {
+	value.Permissions = normalizeCapabilities(value.Permissions)
+	value.Features = normalizeCapabilities(value.Features)
+	value.Capabilities = normalizeCapabilities(value.Capabilities)
+	value.UIEntry = strings.TrimSpace(value.UIEntry)
+	for i := range value.Routes {
+		value.Routes[i].Name = strings.TrimSpace(value.Routes[i].Name)
+		value.Routes[i].Method = strings.ToUpper(strings.TrimSpace(value.Routes[i].Method))
+		value.Routes[i].Path = strings.TrimSpace(value.Routes[i].Path)
+	}
+	return value
+}
+
+// Contract returns a defensive copy for the UI/contract registry boundary.
+func (s *Service) Contract(ctx context.Context, id string) (Contract, error) {
+	item, err := s.Get(ctx, id)
+	if err != nil {
+		return Contract{}, err
+	}
+	value := normalizeContract(item.Contract)
+	if len(value.Capabilities) == 0 {
+		value.Capabilities = append([]string(nil), item.Capabilities...)
+	}
+	if len(value.Permissions) == 0 {
+		value.Permissions = append([]string(nil), item.Permissions...)
+	}
+	if len(value.Features) == 0 && item.ID != "" {
+		value.Features = []string{"plugin." + item.ID}
+	}
+	value.Routes = append([]ContractRoute(nil), value.Routes...)
+	return value, nil
 }
 
 func validCapability(value string) bool {
 	value = strings.ToLower(strings.TrimSpace(value))
-	if value == "" || strings.Contains(value, "secret") || strings.Contains(value, "credential") || strings.Contains(value, "private") || strings.Contains(value, "core.db") || strings.Contains(value, "bypass") {
+	if value == "" || strings.Contains(value, "secret") || strings.Contains(value, "credential") || strings.Contains(value, "private") || strings.Contains(value, "password") || strings.Contains(value, "token") || strings.Contains(value, "api_key") || strings.Contains(value, "api-key") || strings.Contains(value, "core.db") || strings.Contains(value, "bypass") {
 		return false
 	}
 	for _, r := range value {
@@ -290,10 +362,10 @@ func validCapability(value string) bool {
 }
 
 func ensureSchema(ctx context.Context, db *sql.DB) error {
-	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS plugins (id TEXT PRIMARY KEY,name TEXT NOT NULL,version TEXT NOT NULL,author TEXT NOT NULL DEFAULT '',description TEXT NOT NULL DEFAULT '',dependencies TEXT NOT NULL DEFAULT '',capabilities TEXT NOT NULL DEFAULT '',permissions TEXT NOT NULL DEFAULT '',source TEXT NOT NULL DEFAULT '',enabled INTEGER NOT NULL, built_in INTEGER NOT NULL,installed INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL);`); err != nil {
+	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS plugins (id TEXT PRIMARY KEY,name TEXT NOT NULL,version TEXT NOT NULL,author TEXT NOT NULL DEFAULT '',description TEXT NOT NULL DEFAULT '',dependencies TEXT NOT NULL DEFAULT '',capabilities TEXT NOT NULL DEFAULT '',permissions TEXT NOT NULL DEFAULT '',source TEXT NOT NULL DEFAULT '',enabled INTEGER NOT NULL, built_in INTEGER NOT NULL,installed INTEGER NOT NULL DEFAULT 1,contract_json TEXT NOT NULL DEFAULT '{}',updated_at TEXT NOT NULL);`); err != nil {
 		return err
 	}
-	for _, column := range []string{"author TEXT NOT NULL DEFAULT ''", "dependencies TEXT NOT NULL DEFAULT ''", "capabilities TEXT NOT NULL DEFAULT ''", "permissions TEXT NOT NULL DEFAULT ''", "source TEXT NOT NULL DEFAULT ''", "installed INTEGER NOT NULL DEFAULT 1"} {
+	for _, column := range []string{"author TEXT NOT NULL DEFAULT ''", "dependencies TEXT NOT NULL DEFAULT ''", "capabilities TEXT NOT NULL DEFAULT ''", "permissions TEXT NOT NULL DEFAULT ''", "source TEXT NOT NULL DEFAULT ''", "installed INTEGER NOT NULL DEFAULT 1", "contract_json TEXT NOT NULL DEFAULT '{}'"} {
 		name := strings.Fields(column)[0]
 		var present string
 		err := db.QueryRowContext(ctx, `SELECT name FROM pragma_table_info('plugins') WHERE name=?`, name).Scan(&present)
@@ -309,7 +381,7 @@ func ensureSchema(ctx context.Context, db *sql.DB) error {
 }
 
 func listSQLite(ctx context.Context, db *sql.DB) ([]Plugin, error) {
-	rows, err := db.QueryContext(ctx, `SELECT id,name,version,author,description,dependencies,capabilities,permissions,source,enabled,built_in,installed,updated_at FROM plugins ORDER BY name COLLATE NOCASE,id`)
+	rows, err := db.QueryContext(ctx, `SELECT id,name,version,author,description,dependencies,capabilities,permissions,source,enabled,built_in,installed,contract_json,updated_at FROM plugins ORDER BY name COLLATE NOCASE,id`)
 	if err != nil {
 		return nil, err
 	}
@@ -319,14 +391,16 @@ func listSQLite(ctx context.Context, db *sql.DB) ([]Plugin, error) {
 		var item Plugin
 		var enabled, builtIn, installed int
 		var dependencies, capabilities, permissions string
-		var stamp string
-		if err := rows.Scan(&item.ID, &item.Name, &item.Version, &item.Author, &item.Description, &dependencies, &capabilities, &permissions, &item.Source, &enabled, &builtIn, &installed, &stamp); err != nil {
+		var stamp, contractJSON string
+		if err := rows.Scan(&item.ID, &item.Name, &item.Version, &item.Author, &item.Description, &dependencies, &capabilities, &permissions, &item.Source, &enabled, &builtIn, &installed, &contractJSON, &stamp); err != nil {
 			return nil, err
 		}
 		item.Enabled, item.BuiltIn, item.Installed = enabled != 0, builtIn != 0, installed != 0
 		item.Dependencies = normalizeDependencies(strings.Split(dependencies, ","))
 		item.Capabilities = normalizeCapabilities(strings.Split(capabilities, ","))
 		item.Permissions = normalizeCapabilities(strings.Split(permissions, ","))
+		_ = json.Unmarshal([]byte(contractJSON), &item.Contract)
+		item.Contract = normalizeContract(item.Contract)
 		item.UpdatedAt, _ = time.Parse(time.RFC3339Nano, stamp)
 		items = append(items, item)
 	}
