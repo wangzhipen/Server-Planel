@@ -24,10 +24,31 @@ type Config struct {
 	Now          func() time.Time
 }
 
+// MCPTool is the provider-neutral, JSON-safe projection of a server-owned
+// read-only MCP tool. The bridge deliberately exposes no Agent or shell
+// implementation details.
+type MCPTool struct {
+	Name        string
+	Description string
+	Parameters  any
+}
+
+type MCPBridge struct {
+	Tools  func(context.Context) []MCPTool
+	Invoke func(context.Context, string, string, string, string, map[string]any) (any, error)
+}
+
 type Service struct {
 	db    *sql.DB
 	cfg   Config
 	store *ProviderStore
+	mcp   MCPBridge
+}
+
+func (s *Service) SetMCPBridge(bridge MCPBridge) {
+	if s != nil {
+		s.mcp = bridge
+	}
 }
 
 // SetProviderStore attaches the server-side provider registry (encrypted keys).

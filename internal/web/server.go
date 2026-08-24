@@ -176,11 +176,30 @@ func NewServer(services Services) *Server {
 	}
 	if services.MCPRegistry == nil {
 		services.MCPRegistry = mcp.NewRegistry(services.Database)
-		_ = services.MCPRegistry.Register(mcp.NewLinuxConnector(services.Operations))
-		_ = services.MCPRegistry.Register(mcp.NewDockerConnector(services.Docker, services.DockerController))
+		if err := services.MCPRegistry.Register(mcp.NewLinuxConnector(services.Operations)); err != nil {
+			services.MCPRegistry.RecordInitializationError(err)
+		}
+		if err := services.MCPRegistry.Register(mcp.NewDockerConnector(services.Docker, services.DockerController)); err != nil {
+			services.MCPRegistry.RecordInitializationError(err)
+		}
 	}
 	if services.MCP == nil {
 		services.MCP = mcp.NewGateway(services.MCPRegistry, services.Hosts, services.Audit)
+	}
+	if services.AI != nil && services.MCPRegistry != nil && services.MCP != nil {
+		services.AI.SetMCPBridge(ai.MCPBridge{
+			Tools: func(ctx context.Context) []ai.MCPTool {
+				definitions := services.MCPRegistry.Tools(ctx)
+				result := make([]ai.MCPTool, 0, len(definitions))
+				for _, definition := range definitions {
+					result = append(result, ai.MCPTool{Name: definition.Name, Description: definition.Description, Parameters: definition.InputSchema})
+				}
+				return result
+			},
+			Invoke: func(ctx context.Context, userID, role, hostID, tool string, arguments map[string]any) (any, error) {
+				return services.MCP.Invoke(ctx, mcp.User{ID: userID, Role: role}, hostID, tool, arguments)
+			},
+		})
 	}
 	staticFS := services.StaticFS
 	if staticFS != nil {
@@ -210,6 +229,16 @@ func NewServer(services Services) *Server {
 	server := &Server{services: services, mux: http.NewServeMux(), staticFS: staticFS, legacyFS: services.LegacyFS, runtimeMeta: meta, runtimeEvents: runtimecontract.NewBroker(), runtimeShutdown: make(chan struct{}), notificationRead: map[string]bool{}, frontendManifestOK: validateFrontendManifest(manifestFS, meta), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(layout)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), uploadUnavailableShell: template.Must(template.New("production-upload-unavailable").Parse(productionUploadUnavailableContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(productionDashboardContent)), operationsShell: template.Must(template.New("production-operations").Parse(operationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent)), alertsShell: template.Must(template.New("production-alerts").Parse(productionAlertsContent)), settingsShell: template.Must(template.New("production-settings").Parse(productionSettingsContent)), auditShell: template.Must(template.New("production-audit").Parse(productionAuditContent)), taskCenterShell: template.Must(template.New("production-task-center").Parse(productionTaskCenterContent)), systemLogsShell: template.Must(template.New("production-system-logs").Parse(productionSystemLogsContent)), healthChecksShell: template.Must(template.New("production-health-checks").Parse(productionHealthChecksContent)), backupsShell: template.Must(template.New("production-backups").Parse(productionBackupsContent)), licenseShell: template.Must(template.New("production-license").Parse(productionLicenseContent)), dockerShell: template.Must(template.New("production-docker").Parse(productionDockerContent)), linuxToolsShell: template.Must(template.New("production-linux-tools").Parse(productionLinuxToolsContent)), appCenterShell: template.Must(template.New("production-app-center").Parse(productionAppCenterContent)), websiteShell: template.Must(template.New("production-website").Parse(productionWebsiteContent)), pluginsShell: template.Must(template.New("production-plugins").Parse(productionPluginsContent)), hostGroupsShell: template.Must(template.New("production-host-groups").Parse(productionHostGroupsContent)), automationShell: template.Must(template.New("production-automation").Parse(productionAutomationContent)), diagnosticsShell: template.Must(template.New("production-diagnostics").Parse(productionDiagnosticsContent)), updatesShell: template.Must(template.New("production-updates").Parse(productionUpdatesContent))}
 	server.routes()
 	return server
+}
+
+func (s *Server) currentMCPContractHash() string {
+	if s != nil && s.services.MCPRegistry != nil {
+		return s.services.MCPRegistry.ContractHash()
+	}
+	if s != nil {
+		return s.runtimeMeta.MCPContractHash
+	}
+	return ""
 }
 
 // ValidateLegacyRoot checks the small, intentionally scoped visual asset
@@ -1759,13 +1788,13 @@ func (s *Server) health(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
-	checks := map[string]bool{"database": s.services.Database != nil}
+	checks := map[string]bool{"database": s.services.Database != nil, "mcp": s.services.MCPRegistry != nil && s.services.MCP != nil && s.services.MCPRegistry.InitializationError() == nil}
 	if checks["database"] {
 		ctx, cancel := context.WithTimeout(request.Context(), 2*time.Second)
 		checks["database"] = s.services.Database.PingContext(ctx) == nil
 		cancel()
 	}
-	_ = json.NewEncoder(writer).Encode(map[string]any{"status": "ok", "version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "mcpContract": s.runtimeMeta.MCPContractHash, "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
+	_ = json.NewEncoder(writer).Encode(map[string]any{"status": "ok", "version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "mcpContract": s.currentMCPContractHash(), "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
 }
 
 // ready reports whether the V4 runtime dependencies needed by the formal
@@ -1790,6 +1819,7 @@ func (s *Server) ready(writer http.ResponseWriter, request *http.Request) {
 		"feature_manifest":  strings.TrimSpace(s.runtimeMeta.FeatureManifestHash) != "",
 		"agent_protocol":    strings.TrimSpace(s.runtimeMeta.AgentProtocolVersion) != "",
 		"schema_compatible": s.runtimeMeta.DatabaseSchemaVersion == runtimecontract.CurrentSchemaVersion,
+		"mcp":               s.services.MCPRegistry != nil && s.services.MCP != nil && s.services.MCPRegistry.InitializationError() == nil,
 	}
 	if checks["database"] {
 		ctx, cancel := context.WithTimeout(request.Context(), 2*time.Second)
@@ -1809,7 +1839,7 @@ func (s *Server) ready(writer http.ResponseWriter, request *http.Request) {
 	}
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 	writer.WriteHeader(status)
-	_ = json.NewEncoder(writer).Encode(map[string]any{"status": state, "version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "mcpContract": s.runtimeMeta.MCPContractHash, "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
+	_ = json.NewEncoder(writer).Encode(map[string]any{"status": state, "version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "mcpContract": s.currentMCPContractHash(), "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
 }
 
 func (s *Server) transferAPI(writer http.ResponseWriter, request *http.Request) {

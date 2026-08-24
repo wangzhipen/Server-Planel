@@ -61,19 +61,127 @@ func (c *LinuxConnector) Call(ctx context.Context, request Request) (any, error)
 		return nil, err
 	}
 	output := pageLines(result.Output, page, pageSize)
-	response := map[string]any{
-		"hostId": request.HostID, "tool": tool, "readOnly": true,
-		"source": result.Source, "output": output, "page": page, "pageSize": pageSize,
-	}
-	if tool == "linux.host.info" {
-		response["os"] = "linux"
-		response["kernel"] = output
-		response["cpu"] = output
-		response["memory"] = output
-		response["disk"] = output
-		response["network"] = output
+	response := map[string]any{"hostId": request.HostID, "tool": tool, "readOnly": true, "source": result.Source, "page": page, "pageSize": pageSize, "output": output}
+	switch tool {
+	case "linux.host.info":
+		response["os"], response["kernel"], response["cpu"], response["memory"], response["disk"], response["network"] = parseOverview(result.Output)
+	case "linux.process.list":
+		response["processes"] = parseProcessList(output)
+	case "linux.service.list":
+		response["services"] = parseServiceList(output)
+	case "linux.disk.usage":
+		response["filesystems"] = parseDiskUsage(result.Output)
+	case "linux.log.read":
+		response["lines"] = strings.Split(strings.TrimSuffix(output, "\n"), "\n")
+		response["output"] = output
 	}
 	return response, nil
+}
+
+func parseOverview(value string) (string, string, []map[string]any, []map[string]any, []map[string]any, []map[string]any) {
+	lines := nonEmptyLines(value)
+	osName, kernel := "linux", ""
+	if len(lines) > 0 {
+		kernel = lines[0]
+	}
+	for _, line := range lines {
+		if strings.Contains(line, "Linux ") {
+			osName = "linux"
+			break
+		}
+	}
+	cpu := []map[string]any{}
+	for _, line := range lines[1:] {
+		if isInteger(line) {
+			cpu = append(cpu, map[string]any{"cores": line})
+			break
+		}
+	}
+	if len(cpu) == 0 {
+		cpu = append(cpu, map[string]any{"cores": "unknown"})
+	}
+	memory := []map[string]any{}
+	for i, line := range lines {
+		if strings.HasPrefix(strings.ToLower(line), "total") && i+1 < len(lines) {
+			memory = append(memory, map[string]any{"header": line, "values": strings.Fields(lines[i+1])})
+			break
+		}
+	}
+	if len(memory) == 0 {
+		memory = append(memory, map[string]any{"lines": lines})
+	}
+	disk := parseDiskUsage(value)
+	if len(disk) == 0 {
+		disk = append(disk, map[string]any{"lines": lines})
+	}
+	network := []map[string]any{}
+	if len(lines) > 0 {
+		network = append(network, map[string]any{"summary": lines[len(lines)-1]})
+	}
+	return osName, kernel, cpu, memory, disk, network
+}
+
+func parseProcessList(value string) []map[string]any {
+	result := []map[string]any{}
+	for _, line := range nonEmptyLines(value) {
+		fields := strings.Fields(line)
+		if len(fields) < 5 || !isInteger(fields[0]) || strings.EqualFold(fields[0], "pid") {
+			continue
+		}
+		result = append(result, map[string]any{"pid": fields[0], "user": fields[1], "name": fields[2], "cpu": fields[3], "memory": fields[4]})
+	}
+	return result
+}
+
+func parseServiceList(value string) []map[string]any {
+	result := []map[string]any{}
+	for _, line := range nonEmptyLines(value) {
+		fields := strings.Fields(line)
+		if len(fields) < 4 || !strings.HasSuffix(fields[0], ".service") || strings.EqualFold(fields[0], "unit") {
+			continue
+		}
+		result = append(result, map[string]any{"unit": fields[0], "load": fields[1], "active": fields[2], "sub": fields[3], "description": strings.Join(fields[4:], " ")})
+	}
+	return result
+}
+
+func parseDiskUsage(value string) []map[string]any {
+	result := []map[string]any{}
+	for _, line := range nonEmptyLines(value) {
+		fields := strings.Fields(line)
+		if len(fields) < 6 || !strings.HasSuffix(fields[0], "%") && !strings.HasSuffix(fields[4], "%") {
+			continue
+		}
+		if strings.EqualFold(fields[0], "filesystem") {
+			continue
+		}
+		if strings.HasSuffix(fields[4], "%") && len(fields) >= 6 {
+			result = append(result, map[string]any{"filesystem": fields[0], "size": fields[1], "used": fields[2], "available": fields[3], "usePercent": fields[4], "mount": strings.Join(fields[5:], " ")})
+		}
+	}
+	return result
+}
+
+func nonEmptyLines(value string) []string {
+	result := []string{}
+	for _, line := range strings.Split(strings.ReplaceAll(value, "\r\n", "\n"), "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			result = append(result, trimmed)
+		}
+	}
+	return result
+}
+
+func isInteger(value string) bool {
+	if value == "" {
+		return false
+	}
+	for _, char := range value {
+		if char < '0' || char > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 type DockerConnector struct {

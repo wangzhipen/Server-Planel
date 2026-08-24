@@ -103,3 +103,47 @@ func TestSensitiveFilterRedactsNestedValuesAndRejectsSecretsInSchema(t *testing.
 		t.Fatalf("sensitive schema error = %v, want ErrSensitiveSchema", err)
 	}
 }
+
+func TestRegistryContractHashTracksManifestState(t *testing.T) {
+	builtins := NewRegistry(nil)
+	if err := builtins.Register(NewLinuxConnector(nil)); err != nil {
+		t.Fatal(err)
+	}
+	if err := builtins.Register(NewDockerConnector(nil, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := builtins.ContractHash(), ContractHash(); got != want {
+		t.Fatalf("builtin contract hash = %s, want %s", got, want)
+	}
+	registry := NewRegistry(nil)
+	if err := registry.Register(testConnector{manifest: testManifest()}); err != nil {
+		t.Fatal(err)
+	}
+	initial := registry.ContractHash()
+	if initial == "" {
+		t.Fatal("initial contract hash is empty")
+	}
+	if _, err := registry.Update(context.Background(), "linux-host", "2.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	if initial == registry.ContractHash() {
+		t.Fatal("manifest update did not change contract hash")
+	}
+	if _, err := registry.SetEnabled(context.Background(), "linux-host", false); err != nil {
+		t.Fatal(err)
+	}
+	if initial == registry.ContractHash() {
+		t.Fatal("disable did not change contract hash")
+	}
+}
+
+func TestGatewayFailsClosedWithoutAudit(t *testing.T) {
+	registry := NewRegistry(nil)
+	if err := registry.Register(testConnector{manifest: testManifest()}); err != nil {
+		t.Fatal(err)
+	}
+	gateway := NewGateway(registry, nil, nil)
+	if _, err := gateway.Invoke(context.Background(), User{ID: "admin", Role: "admin"}, "host-a", "linux.host.info", nil); !errors.Is(err, ErrAuditUnavailable) {
+		t.Fatalf("missing audit error = %v", err)
+	}
+}

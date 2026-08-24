@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/mcp"
 )
 
@@ -28,7 +29,7 @@ func TestMCPContractAndInvokeUseAuthenticatedHostGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	services.MCPRegistry = registry
-	services.MCP = mcp.NewGateway(registry, services.Hosts, nil)
+	services.MCP = mcp.NewGateway(registry, services.Hosts, &webMCPAudit{})
 	server := NewServer(services)
 	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
 	if err != nil {
@@ -54,6 +55,10 @@ func TestMCPContractAndInvokeUseAuthenticatedHostGateway(t *testing.T) {
 		t.Fatalf("invoke payload=%#v err=%v", payload, err)
 	}
 }
+
+type webMCPAudit struct{}
+
+func (*webMCPAudit) Record(context.Context, audit.Event) error { return nil }
 
 func TestMCPRuntimeHealthIncludesContractHash(t *testing.T) {
 	services := NewTestServices()

@@ -38,6 +38,7 @@ var (
 	ErrDisabled         = errors.New("mcp connector is disabled")
 	ErrDenied           = errors.New("mcp permission denied")
 	ErrInvalidArguments = errors.New("mcp tool arguments are invalid")
+	ErrAuditUnavailable = errors.New("mcp audit is unavailable")
 )
 
 // User carries the authenticated identity into the Gateway. The HostAccess
@@ -111,16 +112,43 @@ type Registry struct {
 	connectors map[string]registeredConnector
 	tools      map[string]string
 	now        func() time.Time
+	initErr    error
 }
 
 func NewRegistry(db *sql.DB) *Registry {
 	r := &Registry{db: db, connectors: map[string]registeredConnector{}, tools: map[string]string{}, now: time.Now}
 	if db != nil {
-		if EnsureSchema(context.Background(), db) == nil {
-			_ = r.loadSQLite(context.Background())
+		if err := EnsureSchema(context.Background(), db); err == nil {
+			if loadErr := r.loadSQLite(context.Background()); loadErr != nil {
+				r.initErr = loadErr
+			}
+		} else {
+			r.initErr = err
 		}
 	}
 	return r
+}
+
+// RecordInitializationError keeps startup failures visible to readiness and
+// diagnostics without changing the existing NewServer constructor contract.
+func (r *Registry) RecordInitializationError(err error) {
+	if r == nil || err == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.initErr == nil {
+		r.initErr = err
+	}
+}
+
+func (r *Registry) InitializationError() error {
+	if r == nil {
+		return ErrConnectorMissing
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.initErr
 }
 
 func (r *Registry) loadSQLite(ctx context.Context) error {
@@ -217,6 +245,36 @@ func (r *Registry) Install(ctx context.Context, manifest Manifest) (ConnectorVie
 		r.tools[tool.Name] = manifest.ID
 	}
 	return viewOf(r.connectors[manifest.ID]), nil
+}
+
+// Bind attaches an executable implementation to an already installed
+// manifest. Only trusted, server-owned code may call this method; HTTP clients
+// can install metadata but can never upload or execute a connector binary.
+func (r *Registry) Bind(id string, connector Connector) error {
+	if r == nil || connector == nil {
+		return ErrInvalidManifest
+	}
+	manifest := connector.Manifest()
+	if normalizeID(manifest.ID) != normalizeID(id) {
+		return ErrInvalidManifest
+	}
+	if err := ValidateManifest(manifest); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	item, ok := r.connectors[normalizeID(id)]
+	if !ok {
+		return ErrConnectorMissing
+	}
+	item.connector = connector
+	item.manifest = normalizeManifest(manifest)
+	item.updatedAt = r.now().UTC()
+	r.connectors[normalizeID(id)] = item
+	for _, tool := range item.manifest.Tools {
+		r.tools[tool.Name] = item.manifest.ID
+	}
+	return nil
 }
 
 func (r *Registry) SetEnabled(ctx context.Context, id string, enabled bool) (ConnectorView, error) {
@@ -331,7 +389,40 @@ func (r *Registry) Tools(_ context.Context) []ToolDefinition {
 }
 
 func (r *Registry) Hash() string {
-	data, _ := json.Marshal(r.List(context.Background()))
+	return r.ContractHash()
+}
+
+// ContractHash is stable for a given registry state. Timestamps are excluded
+// so routine persistence does not cause a browser reload, while install,
+// update, enable and disable operations do change the advertised contract.
+func (r *Registry) ContractHash() string {
+	r.mu.RLock()
+	items := make([]struct {
+		Manifest Manifest `json:"manifest"`
+		Status   string   `json:"status"`
+	}, 0, len(r.connectors))
+	allEnabled := true
+	for _, item := range r.connectors {
+		if item.status != "enabled" {
+			allEnabled = false
+		}
+		items = append(items, struct {
+			Manifest Manifest `json:"manifest"`
+			Status   string   `json:"status"`
+		}{Manifest: item.manifest, Status: item.status})
+	}
+	r.mu.RUnlock()
+	sort.Slice(items, func(i, j int) bool { return items[i].Manifest.ID < items[j].Manifest.ID })
+	if allEnabled {
+		manifests := make([]Manifest, 0, len(items))
+		for _, item := range items {
+			manifests = append(manifests, item.Manifest)
+		}
+		data, _ := json.Marshal(manifests)
+		hash := sha256.Sum256(data)
+		return hex.EncodeToString(hash[:])
+	}
+	data, _ := json.Marshal(items)
 	hash := sha256.Sum256(data)
 	return hex.EncodeToString(hash[:])
 }
@@ -371,47 +462,68 @@ func (g *Gateway) Invoke(ctx context.Context, user User, hostID, toolName string
 	if g == nil || g.Registry == nil {
 		return nil, ErrToolMissing
 	}
+	if g.Audit == nil {
+		return nil, ErrAuditUnavailable
+	}
 	tool, connector, err := g.Registry.Tool(toolName)
 	action := "mcp.tool." + strings.ToLower(strings.TrimSpace(toolName))
 	if err != nil {
-		g.record(ctx, user, action, hostID, "failed")
+		if auditErr := g.record(ctx, user, action, hostID, "failed"); auditErr != nil {
+			return nil, auditErr
+		}
 		return nil, err
 	}
 	if err = ValidateArguments(tool.InputSchema, arguments); err != nil {
-		g.record(ctx, user, action, hostID, "failed")
+		if auditErr := g.record(ctx, user, action, hostID, "failed"); auditErr != nil {
+			return nil, auditErr
+		}
 		return nil, err
 	}
 	if requiresHost(tool.Permission) {
 		if strings.TrimSpace(hostID) == "" || g.Hosts == nil {
-			g.record(ctx, user, action, hostID, "failed")
+			if auditErr := g.record(ctx, user, action, hostID, "failed"); auditErr != nil {
+				return nil, auditErr
+			}
 			return nil, ErrDenied
 		}
 		if _, err = g.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, hostID); err != nil {
-			g.record(ctx, user, action, hostID, "failed")
+			if auditErr := g.record(ctx, user, action, hostID, "failed"); auditErr != nil {
+				return nil, auditErr
+			}
 			return nil, ErrDenied
 		}
 	}
 	if connector == nil {
+		if auditErr := g.record(ctx, user, action, hostID, "failed"); auditErr != nil {
+			return nil, auditErr
+		}
 		return nil, ErrConnectorMissing
 	}
 	value, err := connector.Call(ctx, Request{User: user, HostID: hostID, Tool: tool, Arguments: arguments})
 	if err != nil {
-		g.record(ctx, user, action, hostID, "failed")
+		if auditErr := g.record(ctx, user, action, hostID, "failed"); auditErr != nil {
+			return nil, auditErr
+		}
 		return nil, err
 	}
-	g.record(ctx, user, action, hostID, "success")
+	if err := g.record(ctx, user, action, hostID, "success"); err != nil {
+		return nil, err
+	}
 	return FilterSensitive(value), nil
 }
 
-func (g *Gateway) record(ctx context.Context, user User, action, hostID, outcome string) {
+func (g *Gateway) record(ctx context.Context, user User, action, hostID, outcome string) error {
 	if g == nil || g.Audit == nil {
-		return
+		return ErrAuditUnavailable
 	}
 	username := user.Username
 	if username == "" {
 		username = user.ID
 	}
-	_ = g.Audit.Record(ctx, audit.Event{ID: uuid.NewString(), UserID: user.ID, Username: username, Role: user.Role, Action: action, HostID: hostID, Target: strings.TrimPrefix(action, "mcp.tool."), Outcome: outcome, Message: map[bool]string{true: "MCP tool invocation completed", false: "MCP tool invocation denied"}[outcome == "success"], CreatedAt: g.now().UTC()})
+	if err := g.Audit.Record(ctx, audit.Event{ID: uuid.NewString(), UserID: user.ID, Username: username, Role: user.Role, Action: action, HostID: hostID, Target: strings.TrimPrefix(action, "mcp.tool."), Outcome: outcome, Message: map[bool]string{true: "MCP tool invocation completed", false: "MCP tool invocation denied"}[outcome == "success"], CreatedAt: g.now().UTC()}); err != nil {
+		return fmt.Errorf("%w: %v", ErrAuditUnavailable, err)
+	}
+	return nil
 }
 
 func requiresHost(permission string) bool {

@@ -30,7 +30,7 @@ func (s *Server) mcpAPI(writer http.ResponseWriter, request *http.Request) {
 			writeAPIError(writer, http.StatusMethodNotAllowed, "mcp contract is read-only")
 			return
 		}
-		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "contractHash": s.runtimeMeta.MCPContractHash, "connectors": s.services.MCPRegistry.List(request.Context()), "tools": s.services.MCPRegistry.Tools(request.Context())})
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "contractHash": s.currentMCPContractHash(), "connectors": s.services.MCPRegistry.List(request.Context()), "tools": s.services.MCPRegistry.Tools(request.Context())})
 		return
 	}
 	if path == "tools" {
@@ -38,7 +38,7 @@ func (s *Server) mcpAPI(writer http.ResponseWriter, request *http.Request) {
 			writeAPIError(writer, http.StatusMethodNotAllowed, "mcp tools are read-only")
 			return
 		}
-		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "contractHash": s.runtimeMeta.MCPContractHash, "tools": s.services.MCPRegistry.Tools(request.Context())})
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "contractHash": s.currentMCPContractHash(), "tools": s.services.MCPRegistry.Tools(request.Context())})
 		return
 	}
 	if parts[0] == "invoke" {
@@ -82,6 +82,7 @@ func (s *Server) mcpAPI(writer http.ResponseWriter, request *http.Request) {
 				return
 			}
 			s.recordAudit(request.Context(), user, "mcp.connector.install", "", manifest.ID, "success", "MCP connector installed")
+			s.PublishRuntimeEvent("contract.changed")
 			writeHostJSON(writer, http.StatusCreated, map[string]any{"success": true, "connector": view})
 			return
 		default:
@@ -101,6 +102,7 @@ func (s *Server) mcpAPI(writer http.ResponseWriter, request *http.Request) {
 			return
 		}
 		s.recordAudit(request.Context(), user, "mcp.connector.remove", "", id, "success", "MCP connector removed")
+		s.PublishRuntimeEvent("contract.changed")
 		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true})
 	case http.MethodPatch:
 		var input struct {
@@ -117,6 +119,7 @@ func (s *Server) mcpAPI(writer http.ResponseWriter, request *http.Request) {
 				return
 			}
 			s.recordAudit(request.Context(), user, "mcp.connector.toggle", "", id, "success", "MCP connector status changed")
+			s.PublishRuntimeEvent("contract.changed")
 			writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "connector": view})
 			return
 		}
@@ -130,6 +133,7 @@ func (s *Server) mcpAPI(writer http.ResponseWriter, request *http.Request) {
 			return
 		}
 		s.recordAudit(request.Context(), user, "mcp.connector.update", "", id, "success", "MCP connector updated")
+		s.PublishRuntimeEvent("contract.changed")
 		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "connector": view})
 	default:
 		writeAPIError(writer, http.StatusMethodNotAllowed, "mcp connector method not allowed")
