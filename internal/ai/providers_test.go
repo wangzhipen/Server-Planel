@@ -181,3 +181,37 @@ func TestStreamInvokesReadOnlyMCPToolLoop(t *testing.T) {
 		t.Fatalf("provider payload missing tools: %#v", requests[0])
 	}
 }
+
+func TestGPT5MCPPayloadUsesCompletionTokens(t *testing.T) {
+	var payload map[string]any
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
+	}))
+	defer upstream.Close()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	service := NewService(db, Config{ProviderID: "test", BaseURL: upstream.URL, Model: "gpt-5.5", APIKey: "key", AllowHTTP: true, AllowPrivate: true})
+	service.SetMCPBridge(MCPBridge{Tools: func(context.Context) []MCPTool {
+		return []MCPTool{{Name: "linux.host.info", Description: "read host", Parameters: map[string]any{"type": "object"}}}
+	}, Invoke: func(context.Context, string, string, string, string, map[string]any) (any, error) {
+		return nil, nil
+	}})
+	var out strings.Builder
+	if err := service.Stream(context.Background(), "user-1", ChatRequest{HostID: "host-1", UserRole: "member", Messages: []ChatMessage{{Role: "user", Content: "check"}}}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := payload["max_completion_tokens"]; !ok {
+		t.Fatalf("GPT-5 payload missing max_completion_tokens: %#v", payload)
+	}
+	if _, ok := payload["temperature"]; ok {
+		t.Fatalf("GPT-5 payload must omit temperature: %#v", payload)
+	}
+	if _, ok := payload["max_tokens"]; ok {
+		t.Fatalf("GPT-5 payload must omit max_tokens: %#v", payload)
+	}
+}

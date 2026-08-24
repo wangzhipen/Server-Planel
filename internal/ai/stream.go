@@ -100,7 +100,8 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 			return s.streamWithMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, deferredRedact)
 		}
 	}
-	payload := map[string]any{"model": model, "stream": true, "messages": messages, "temperature": 0.2, "max_tokens": 900}
+	payload := map[string]any{"model": model, "stream": true, "messages": messages}
+	applySamplingPayload(payload, model)
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return err
@@ -181,7 +182,8 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	}
 	var final string
 	for round := 0; round < 3; round++ {
-		payload := map[string]any{"model": model, "stream": false, "messages": providerMessages, "tools": providerTools, "tool_choice": "auto", "temperature": 0.2, "max_tokens": 900}
+		payload := map[string]any{"model": model, "stream": false, "messages": providerMessages, "tools": providerTools, "tool_choice": "auto"}
+		applySamplingPayload(payload, model)
 		body, marshalErr := json.Marshal(payload)
 		if marshalErr != nil {
 			return marshalErr
@@ -254,6 +256,18 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		}
 	}
 	return nil
+}
+
+// GPT-5-family compatible endpoints reject the legacy temperature/max_tokens
+// fields. Keep the default sampling behavior for older OpenAI-compatible
+// providers while using the completion-token field expected by GPT-5 models.
+func applySamplingPayload(payload map[string]any, model string) {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(model)), "gpt-5") {
+		payload["max_completion_tokens"] = 900
+		return
+	}
+	payload["temperature"] = 0.2
+	payload["max_tokens"] = 900
 }
 
 func providerToolCalls(payload map[string]any) (string, []providerToolCall) {
