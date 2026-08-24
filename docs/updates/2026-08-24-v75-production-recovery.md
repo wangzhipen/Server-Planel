@@ -33,3 +33,25 @@ the staged release manifest cannot report a stale schema during atomic upgrade.
 - Full Go test, vet, build, race test, JavaScript syntax checks, and contract
   gate: passed locally.
 - Production release replay and browser/MCP acceptance: pending.
+
+## Recovery verification (2026-08-24)
+
+- Real read-only SSH inspection reached `111.230.247.203` with the existing
+  production host-key verification. `/opt/server-panel/current` points to
+  `v7.5.0-2e634a8-r1`; both `server-panel.service` and
+  `server-panel-v4-agent.service` are enabled and active, and Panel
+  `NRestarts=0` after the recovery restart.
+- Public `/health` and `/ready` returned HTTP 200 from commit `2e634a8`.
+  Ten consecutive public `/health` probes passed in 120–349 ms; the response
+  reports `database=true`, `mcp=true`, schema 8 and the V7.5 runtime hashes.
+- A journal scan after the recovery start (`13:15:42 CST`) found no new
+  stack-overflow, panic, fatal-error or segmentation entries. The old
+  stack-overflow trace remains historical evidence of the incident that the
+  cyclic-result fix addresses.
+- Unauthenticated production requests to `/api/v7/mcp/contract`,
+  `/api/v7/mcp/tools` and `/api/v7/mcp/invoke` returned HTTP 401 in under one
+  second, confirming the authentication boundary without invoking a tool.
+- Authenticated MCP tool invocation, provider capability probing and the
+  provider fallback replay remain **NOT EXECUTED** in this run: the available
+  production browser tab belongs to another browser-control session and no
+  production Panel login credential was supplied to the current run.
