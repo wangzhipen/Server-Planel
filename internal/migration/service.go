@@ -20,7 +20,7 @@ const migrationName = "v3-core-to-v4"
 
 // CurrentSchemaVersion is the schema contract consumed by the V7.1 readiness
 // check.  It advances only when an explicit migration is added.
-const CurrentSchemaVersion = 8
+const CurrentSchemaVersion = 9
 
 type Result struct {
 	Migrated                               bool
@@ -600,6 +600,8 @@ func (s *Service) applyUserManagementSchema(ctx context.Context) error {
 		"ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active'",
 		"ALTER TABLE users ADD COLUMN last_login_at TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE users ADD COLUMN deleted_at TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE users ADD COLUMN password_reset_required INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE users ADD COLUMN password_reset_expires_at TEXT NOT NULL DEFAULT ''",
 	} {
 		if _, err := s.database.ExecContext(ctx, column); err != nil {
 			// Column already present on an upgraded database.

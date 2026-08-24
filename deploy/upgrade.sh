@@ -15,9 +15,10 @@ DATA=/var/lib/server-panel
 ENV_FILE=/etc/server-panel.env
 PANEL_BIN=${PANEL_BIN:-./server-panel-v4}
 AGENT_BIN=${AGENT_BIN:-./server-panel-v4-agent}
+PANELCTL_BIN=${PANELCTL_BIN:-./server-panelctl}
 WEB_DIR=${WEB_DIR:-./web}
 LEGACY_CSS_DIR=${LEGACY_CSS_DIR:-./css}
-SCHEMA_VERSION=${SCHEMA_VERSION:-8}
+SCHEMA_VERSION=${SCHEMA_VERSION:-9}
 HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:8080/health}
 READY_URL=${READY_URL:-http://127.0.0.1:8080/ready}
 AGENT_SERVICE=${AGENT_SERVICE:-server-panel-v4-agent.service}
@@ -60,6 +61,7 @@ echo "backup written to $BACKUP_DIR"
 install -d -m 755 "$STAGE_DIR"
 install -m 755 "$PANEL_BIN" "$STAGE_DIR/server-panel-v4"
 install -m 755 "$AGENT_BIN" "$STAGE_DIR/server-panel-v4-agent"
+install -m 755 "$PANELCTL_BIN" "$STAGE_DIR/server-panelctl"
 # Keep the root-owned helper target stable across atomic release switches. Do
 # not overwrite it until the new Panel has passed health/ready; otherwise a
 # failed release could leave the old Panel pointing at a new helper.

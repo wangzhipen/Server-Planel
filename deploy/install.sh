@@ -21,6 +21,7 @@ LOG=/var/log/server-panel
 ENV_FILE=/etc/server-panel.env
 PANEL_BIN=${PANEL_BIN:-./server-panel-v4}
 AGENT_BIN=${AGENT_BIN:-./server-panel-v4-agent}
+PANELCTL_BIN=${PANELCTL_BIN:-./server-panelctl}
 WEB_DIR=${WEB_DIR:-./web}
 LEGACY_CSS_DIR=${LEGACY_CSS_DIR:-./css}
 HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:8080/health}
@@ -57,6 +58,7 @@ REL_DIR="$BASE/releases/$RELEASE"
 install -d -m 755 "$REL_DIR"
 install -m 755 "$PANEL_BIN" "$REL_DIR/server-panel-v4"
 install -m 755 "$AGENT_BIN" "$REL_DIR/server-panel-v4-agent"
+install -m 755 "$PANELCTL_BIN" "$REL_DIR/server-panelctl"
 # Keep the root-owned helper target stable across atomic release switches. The
 # Agent service itself runs from current/, while sudoers intentionally points
 # only at this fixed, root-owned copy for software/operation helpers.

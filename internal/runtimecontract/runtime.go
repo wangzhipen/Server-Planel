@@ -34,7 +34,7 @@ const (
 	APIContractVersion    = contract.Version
 	AgentProtocolVersion  = "v4"
 	MinAgentVersion       = "7.0.1"
-	CurrentSchemaVersion  = 8
+	CurrentSchemaVersion  = 9
 	RuntimeEventKeepalive = "runtime.ready"
 	// Canonical V7.3 event names. The legacy dotted names remain accepted by
 	// the broker so V7.2 browsers can reconnect during a rolling upgrade.

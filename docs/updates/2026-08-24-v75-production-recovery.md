@@ -22,8 +22,16 @@ was not recorded as V7.5.0 release acceptance.
 containers and fail closed on cycles. A regression test reproduces the former
 stack-overflow input and verifies redaction and rejection behavior.
 
-The release scripts were also aligned with the runtime contract's schema 8 so
+The release scripts were also aligned with the runtime contract's schema 9 so
 the staged release manifest cannot report a stale schema during atomic upgrade.
+
+The production recovery path now uses the existing local `server-panelctl`
+binary. `admin reset-password --username <name>` requires an absolute,
+writable local database file, generates a 15-minute random temporary
+credential only on the operator terminal, stores the existing scrypt hash plus
+a one-time consumption marker, and records `admin.password_reset` without
+credential material. It does not add an HTTP recovery endpoint or bypass the
+existing login and permission checks.
 
 ## Verification
 

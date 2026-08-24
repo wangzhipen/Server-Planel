@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/scrypt"
@@ -36,6 +37,7 @@ type userManager interface {
 	createUserManaged(ctx context.Context, username, password, role string) (ManagedUser, error)
 	updateUser(ctx context.Context, id, role, status string) (ManagedUser, error)
 	setPassword(ctx context.Context, id, password string) error
+	resetAdminPassword(ctx context.Context, id, password, expiresAt string) (ManagedUser, error)
 	softDeleteUser(ctx context.Context, id string) error
 	countActiveAdmins(ctx context.Context) (int, error)
 	grantHost(ctx context.Context, userID, hostID string) error
@@ -87,6 +89,24 @@ func (s *Service) SetPassword(ctx context.Context, id, password string) error {
 		return err
 	}
 	return m.setPassword(ctx, id, password)
+}
+
+// ResetAdminPassword changes an existing active administrator credential for a
+// short-lived local recovery flow. The durable store consumes the recovery
+// marker on the first successful authentication.
+func (s *Service) ResetAdminPassword(ctx context.Context, username, password string, expiresAt time.Time) (ManagedUser, error) {
+	if strings.TrimSpace(username) == "" || password == "" || !expiresAt.After(time.Now().UTC()) {
+		return ManagedUser{}, ErrUserNotFound
+	}
+	m, err := s.Manager()
+	if err != nil {
+		return ManagedUser{}, err
+	}
+	user, err := s.store.UserByUsername(ctx, username)
+	if err != nil || user.Role != "admin" || !user.Enabled {
+		return ManagedUser{}, ErrUserNotFound
+	}
+	return m.resetAdminPassword(ctx, user.ID, password, expiresAt.UTC().Format(time.RFC3339Nano))
 }
 
 func (s *Service) SoftDeleteUser(ctx context.Context, id string) error {
