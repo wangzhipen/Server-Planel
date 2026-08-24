@@ -61,7 +61,23 @@
     if (expected.assetHash !== actual.frontendHash) mismatches.push('frontend');
     if (expected.apiContractHash !== actual.apiContractHash) mismatches.push('contract');
     if (expected.featureManifestHash !== actual.featureManifestHash) mismatches.push('feature');
-    if (expected.mcpContractHash !== actual.mcpContractHash) mismatches.push('mcp-contract');
+    if (expected.mcpContractHash !== actual.mcpContractHash) {
+      // Registry lifecycle changes legitimately produce a new server-owned
+      // MCP contract without changing the static JS bundle. Reload once for
+      // the new runtime identity, then adopt the server hash so bootstrap does
+      // not get trapped in an infinite reload loop.
+      let reloaded = false;
+      try {
+        const key = `serverpanel-mcp-reload:${actual.mcpContractHash}`;
+        if (sessionStorage.getItem(key) !== '1') {
+          sessionStorage.setItem(key, '1');
+          reloaded = true;
+          location.reload();
+        }
+      } catch (_) { /* storage may be unavailable in hardened browsers */ }
+      if (reloaded) return false;
+      expected.mcpContractHash = actual.mcpContractHash;
+    }
     if (contractHash && contractHash !== actual.apiContractHash) mismatches.push('contract');
     if (mismatches.length) { showStatus('系统正在升级，请稍候刷新…', 'error'); return false; }
     return true;

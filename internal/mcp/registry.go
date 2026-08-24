@@ -533,7 +533,7 @@ func requiresHost(permission string) bool {
 
 func ValidateManifest(manifest Manifest) error {
 	manifest = normalizeManifest(manifest)
-	if !validID(manifest.ID) || strings.TrimSpace(manifest.Name) == "" || len(manifest.Name) > 128 || strings.TrimSpace(manifest.Version) == "" || len(manifest.Version) > 64 {
+	if !validID(manifest.ID) || strings.TrimSpace(manifest.Name) == "" || len(manifest.Name) > 128 || strings.TrimSpace(manifest.Version) == "" || len(manifest.Version) > 64 || sensitiveMetadataText(manifest.Name) {
 		return ErrInvalidManifest
 	}
 	if manifest.Type != ConnectorHost && manifest.Type != ConnectorDocker && manifest.Type != ConnectorCloud && manifest.Type != ConnectorPlugin {
@@ -544,7 +544,7 @@ func ValidateManifest(manifest Manifest) error {
 	}
 	seen := map[string]struct{}{}
 	for _, value := range append(append([]string{}, manifest.Capabilities...), manifest.Permissions...) {
-		if !validPermission(value) {
+		if !validPermission(value) || sensitiveMetadataText(value) {
 			return ErrInvalidManifest
 		}
 	}
@@ -561,13 +561,13 @@ func ValidateManifest(manifest Manifest) error {
 }
 
 func validateTool(connectorID string, tool ToolDefinition) error {
-	if !validToolName(tool.Name) || strings.TrimSpace(tool.Description) == "" || len(tool.Description) > 512 || normalizeID(tool.Connector) != normalizeID(connectorID) || !tool.ReadOnly || !validPermission(tool.Permission) {
+	if !validToolName(tool.Name) || strings.TrimSpace(tool.Description) == "" || len(tool.Description) > 512 || sensitiveMetadataText(tool.Description) || normalizeID(tool.Connector) != normalizeID(connectorID) || !tool.ReadOnly || !validPermission(tool.Permission) {
 		return ErrInvalidTool
 	}
 	if tool.InputSchema.Type != "object" || tool.OutputSchema.Type != "object" && tool.OutputSchema.Type != "array" && tool.OutputSchema.Type != "string" {
 		return ErrInvalidTool
 	}
-	if schemaHasSensitiveFields(tool.InputSchema) || schemaHasSensitiveFields(tool.OutputSchema) {
+	if schemaHasSensitiveFields(tool.InputSchema) || schemaHasSensitiveFields(tool.OutputSchema) || schemaHasSensitiveDescriptions(tool.InputSchema) || schemaHasSensitiveDescriptions(tool.OutputSchema) {
 		return ErrSensitiveSchema
 	}
 	return nil
@@ -622,6 +622,25 @@ func validSchemaValue(kind string, value any) bool {
 func schemaHasSensitiveFields(schema Schema) bool {
 	for name := range schema.Properties {
 		if sensitiveName(name) {
+			return true
+		}
+	}
+	return false
+}
+
+func schemaHasSensitiveDescriptions(schema Schema) bool {
+	for _, property := range schema.Properties {
+		if sensitiveMetadataText(property.Description) {
+			return true
+		}
+	}
+	return false
+}
+
+func sensitiveMetadataText(value string) bool {
+	lower := strings.ToLower(strings.TrimSpace(value))
+	for _, marker := range []string{"password", "passwd", "token", "secret", "credential", "private key", "private_key", "api_key", "api-key", "apikey", "authorization"} {
+		if strings.Contains(lower, marker) {
 			return true
 		}
 	}

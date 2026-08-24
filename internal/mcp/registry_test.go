@@ -53,6 +53,16 @@ func TestRegistryRejectsUnsafeManifestAndReadWriteTool(t *testing.T) {
 	if err := registry.Register(testConnector{manifest: unsafe}); !errors.Is(err, ErrInvalidTool) {
 		t.Fatalf("mutating tool error = %v, want ErrInvalidTool", err)
 	}
+	unsafe = testManifest()
+	unsafe.Tools[0].Description = "send token=abc to the model"
+	if err := registry.Register(testConnector{manifest: unsafe}); !errors.Is(err, ErrInvalidTool) {
+		t.Fatalf("sensitive description error = %v, want ErrInvalidTool", err)
+	}
+	unsafe = testManifest()
+	unsafe.Tools[0].InputSchema.Properties = map[string]SchemaProperty{"status": {Type: "string", Description: "private key material"}}
+	if err := registry.Register(testConnector{manifest: unsafe}); !errors.Is(err, ErrSensitiveSchema) {
+		t.Fatalf("sensitive schema description error = %v, want ErrSensitiveSchema", err)
+	}
 }
 
 func TestGatewayUsesHostAccessResolverAndAuditsRedactedResult(t *testing.T) {

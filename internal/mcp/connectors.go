@@ -52,7 +52,12 @@ func (c *LinuxConnector) Call(ctx context.Context, request Request) (any, error)
 		operation = protocol.OperationRequest{Area: "overview", Action: "get"}
 	case "linux.log.read":
 		unit, _ := request.Arguments["unit"].(string)
-		operation = protocol.OperationRequest{Area: "services", Action: "logs", Name: unit}
+		scope, _ := request.Arguments["scope"].(string)
+		if strings.EqualFold(strings.TrimSpace(scope), "application") {
+			operation = protocol.OperationRequest{Area: "logs", Action: "read"}
+		} else {
+			operation = protocol.OperationRequest{Area: "services", Action: "logs", Name: unit}
+		}
 	default:
 		return nil, ErrToolMissing
 	}
@@ -72,6 +77,11 @@ func (c *LinuxConnector) Call(ctx context.Context, request Request) (any, error)
 	case "linux.disk.usage":
 		response["filesystems"] = parseDiskUsage(result.Output)
 	case "linux.log.read":
+		scope, _ := request.Arguments["scope"].(string)
+		if strings.TrimSpace(scope) == "" {
+			scope = "service"
+		}
+		response["scope"] = scope
 		response["lines"] = strings.Split(strings.TrimSuffix(output, "\n"), "\n")
 		response["output"] = output
 	}
@@ -285,7 +295,7 @@ func pageLines(value string, page, pageSize int) string {
 func linuxManifest() Manifest {
 	object := Schema{Type: "object", Properties: map[string]SchemaProperty{}}
 	paged := Schema{Type: "object", Properties: map[string]SchemaProperty{"page": {Type: "integer"}, "pageSize": {Type: "integer"}}}
-	logInput := Schema{Type: "object", Required: []string{"unit"}, Properties: map[string]SchemaProperty{"unit": {Type: "string"}, "page": {Type: "integer"}, "pageSize": {Type: "integer"}}}
+	logInput := Schema{Type: "object", Required: []string{"unit"}, Properties: map[string]SchemaProperty{"unit": {Type: "string"}, "scope": {Type: "string"}, "page": {Type: "integer"}, "pageSize": {Type: "integer"}}}
 	return Manifest{ID: "linux-host", Name: "Linux Host MCP", Version: "1.0.0", Type: ConnectorHost, Capabilities: []string{"system.read", "process.read", "service.read", "log.read"}, Permissions: []string{"host.read"}, Tools: []ToolDefinition{
 		{Name: "linux.host.info", Description: "Read OS, kernel, CPU, memory, disk and network information", Connector: "linux-host", Permission: "host.read", ReadOnly: true, InputSchema: object, OutputSchema: Schema{Type: "object"}},
 		{Name: "linux.process.list", Description: "List running processes", Connector: "linux-host", Permission: "host.read", ReadOnly: true, InputSchema: paged, OutputSchema: Schema{Type: "object"}},
