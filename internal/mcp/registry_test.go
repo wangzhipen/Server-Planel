@@ -117,6 +117,23 @@ func TestSensitiveFilterRedactsNestedValuesAndRejectsSecretsInSchema(t *testing.
 	}
 }
 
+func TestSensitiveFilterFailsClosedOnCyclicContainers(t *testing.T) {
+	cyclic := map[string]any{}
+	cyclic["self"] = cyclic
+
+	filtered := FilterSensitive(cyclic)
+	value, ok := filtered.(map[string]any)
+	if !ok {
+		t.Fatalf("cyclic filter result type = %T, want map[string]any", filtered)
+	}
+	if value["self"] != "[REDACTED]" {
+		t.Fatalf("cyclic value = %#v, want redacted sentinel", value["self"])
+	}
+	if err := AssertNoSensitiveData(cyclic); err == nil {
+		t.Fatal("cyclic value passed sensitive-data assertion")
+	}
+}
+
 func TestRegistryContractHashTracksManifestState(t *testing.T) {
 	builtins := NewRegistry(nil)
 	if err := builtins.Register(NewLinuxConnector(nil)); err != nil {

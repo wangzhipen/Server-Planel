@@ -13,10 +13,17 @@ const redacted = "[REDACTED]"
 // Gateway boundary so a connector cannot accidentally expose credential-shaped
 // fields to AI, HTTP, audit or browser consumers.
 func FilterSensitive(value any) any {
-	return filterValue(value)
+	return filterValue(value, make(map[filterVisit]bool))
 }
 
-func filterValue(value any) any {
+type filterVisit struct {
+	kind   reflect.Kind
+	typeOf reflect.Type
+	ptr    uintptr
+	length int
+}
+
+func filterValue(value any, active map[filterVisit]bool) any {
 	if value == nil {
 		return nil
 	}
@@ -27,19 +34,31 @@ func filterValue(value any) any {
 		}
 		return current
 	case map[string]any:
+		visit := filterVisit{kind: reflect.Map, typeOf: reflect.TypeOf(current), ptr: reflect.ValueOf(current).Pointer(), length: len(current)}
+		if active[visit] {
+			return redacted
+		}
+		active[visit] = true
+		defer delete(active, visit)
 		result := make(map[string]any, len(current))
 		for key, item := range current {
 			if sensitiveName(key) {
 				result[key] = redacted
 				continue
 			}
-			result[key] = filterValue(item)
+			result[key] = filterValue(item, active)
 		}
 		return result
 	case []any:
+		visit := filterVisit{kind: reflect.Slice, typeOf: reflect.TypeOf(current), ptr: reflect.ValueOf(current).Pointer(), length: len(current)}
+		if active[visit] {
+			return redacted
+		}
+		active[visit] = true
+		defer delete(active, visit)
 		result := make([]any, len(current))
 		for i, item := range current {
-			result[i] = filterValue(item)
+			result[i] = filterValue(item, active)
 		}
 		return result
 	case bool, float32, float64, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
@@ -56,7 +75,7 @@ func filterValue(value any) any {
 	if err := json.Unmarshal(data, &generic); err != nil {
 		return redacted
 	}
-	return filterValue(generic)
+	return filterValue(generic, active)
 }
 
 func sensitiveValue(value string) bool {
@@ -73,10 +92,10 @@ func sensitiveValue(value string) bool {
 // deliberately stricter than FilterSensitive and reports the first path that
 // would have been unsafe before filtering.
 func AssertNoSensitiveData(value any) error {
-	return assertSafe(value, "$")
+	return assertSafe(value, "$", make(map[filterVisit]bool))
 }
 
-func assertSafe(value any, path string) error {
+func assertSafe(value any, path string, active map[filterVisit]bool) error {
 	if value == nil {
 		return nil
 	}
@@ -88,17 +107,29 @@ func assertSafe(value any, path string) error {
 	case bool, float32, float64, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 		return nil
 	case map[string]any:
+		visit := filterVisit{kind: reflect.Map, typeOf: reflect.TypeOf(current), ptr: reflect.ValueOf(current).Pointer(), length: len(current)}
+		if active[visit] {
+			return fmt.Errorf("cyclic value at %s", path)
+		}
+		active[visit] = true
+		defer delete(active, visit)
 		for key, item := range current {
 			if sensitiveName(key) {
 				return fmt.Errorf("sensitive field at %s.%s", path, key)
 			}
-			if err := assertSafe(item, path+"."+key); err != nil {
+			if err := assertSafe(item, path+"."+key, active); err != nil {
 				return err
 			}
 		}
 	case []any:
+		visit := filterVisit{kind: reflect.Slice, typeOf: reflect.TypeOf(current), ptr: reflect.ValueOf(current).Pointer(), length: len(current)}
+		if active[visit] {
+			return fmt.Errorf("cyclic value at %s", path)
+		}
+		active[visit] = true
+		defer delete(active, visit)
 		for i, item := range current {
-			if err := assertSafe(item, fmt.Sprintf("%s[%d]", path, i)); err != nil {
+			if err := assertSafe(item, fmt.Sprintf("%s[%d]", path, i), active); err != nil {
 				return err
 			}
 		}
@@ -109,7 +140,7 @@ func assertSafe(value any, path string) error {
 		}
 		var generic any
 		if json.Unmarshal(data, &generic) == nil && !reflect.ValueOf(generic).IsZero() {
-			return assertSafe(generic, path)
+			return assertSafe(generic, path, active)
 		}
 	}
 	return nil
