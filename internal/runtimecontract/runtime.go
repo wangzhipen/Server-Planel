@@ -34,7 +34,7 @@ const (
 	APIContractVersion    = contract.Version
 	AgentProtocolVersion  = "v4"
 	MinAgentVersion       = "7.0.1"
-	CurrentSchemaVersion  = 7
+	CurrentSchemaVersion  = 8
 	RuntimeEventKeepalive = "runtime.ready"
 	// Canonical V7.3 event names. The legacy dotted names remain accepted by
 	// the broker so V7.2 browsers can reconnect during a rolling upgrade.
@@ -53,20 +53,21 @@ const (
 )
 
 type Metadata struct {
-	ServerVersion         string `json:"serverVersion"`
-	BuildCommit           string `json:"buildCommit"`
-	BuildTime             string `json:"buildTime"`
-	APIVersion            string `json:"apiVersion"`
-	APIContractVersion    string `json:"apiContractVersion"`
-	APIContractHash       string `json:"apiContractHash"`
-	FrontendVersion       string `json:"frontendVersion"`
-	FrontendHash          string `json:"frontendHash"`
-	FeatureManifestHash   string `json:"featureManifestHash"`
-	MCPContractHash       string `json:"mcpContractHash"`
-	DatabaseSchemaVersion int    `json:"databaseSchemaVersion"`
-	AgentProtocolVersion  string `json:"agentProtocolVersion"`
-	MinAgentVersion       string `json:"minAgentVersion"`
-	DeployedAt            string `json:"deployedAt"`
+	ServerVersion          string `json:"serverVersion"`
+	BuildCommit            string `json:"buildCommit"`
+	BuildTime              string `json:"buildTime"`
+	APIVersion             string `json:"apiVersion"`
+	APIContractVersion     string `json:"apiContractVersion"`
+	APIContractHash        string `json:"apiContractHash"`
+	FrontendVersion        string `json:"frontendVersion"`
+	FrontendHash           string `json:"frontendHash"`
+	FeatureManifestHash    string `json:"featureManifestHash"`
+	MCPContractHash        string `json:"mcpContractHash"`
+	ProviderCapabilityHash string `json:"providerCapabilityHash"`
+	DatabaseSchemaVersion  int    `json:"databaseSchemaVersion"`
+	AgentProtocolVersion   string `json:"agentProtocolVersion"`
+	MinAgentVersion        string `json:"minAgentVersion"`
+	DeployedAt             string `json:"deployedAt"`
 }
 
 // Manifest returns the stable, intentionally small runtime identity consumed
@@ -76,17 +77,18 @@ type Metadata struct {
 func (m Metadata) Manifest() map[string]any {
 	features := feature.Manifest()
 	return map[string]any{
-		"version":              m.ServerVersion,
-		"commit":               m.BuildCommit,
-		"buildTime":            m.BuildTime,
-		"apiContractHash":      m.APIContractHash,
-		"featureManifestHash":  m.FeatureManifestHash,
-		"mcpContractHash":      m.MCPContractHash,
-		"frontendHash":         m.FrontendHash,
-		"schemaVersion":        m.DatabaseSchemaVersion,
-		"agentProtocolVersion": m.AgentProtocolVersion,
-		"featureManifest":      features,
-		"frontendVersion":      m.FrontendVersion,
+		"version":                m.ServerVersion,
+		"commit":                 m.BuildCommit,
+		"buildTime":              m.BuildTime,
+		"apiContractHash":        m.APIContractHash,
+		"featureManifestHash":    m.FeatureManifestHash,
+		"mcpContractHash":        m.MCPContractHash,
+		"providerCapabilityHash": m.ProviderCapabilityHash,
+		"frontendHash":           m.FrontendHash,
+		"schemaVersion":          m.DatabaseSchemaVersion,
+		"agentProtocolVersion":   m.AgentProtocolVersion,
+		"featureManifest":        features,
+		"frontendVersion":        m.FrontendVersion,
 	}
 }
 

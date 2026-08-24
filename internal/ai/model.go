@@ -3,10 +3,11 @@ package ai
 import "time"
 
 type Provider struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Model     string `json:"model"`
-	Reasoning bool   `json:"reasoning"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Model        string            `json:"model"`
+	Reasoning    bool              `json:"reasoning"`
+	Capabilities *CapabilityReport `json:"capabilities,omitempty"`
 }
 
 type Conversation struct {

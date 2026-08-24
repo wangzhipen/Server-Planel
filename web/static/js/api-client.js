@@ -69,6 +69,7 @@
           buildCommit: raw.buildCommit || raw.commit || body.commit,
           featureManifestHash: raw.featureManifestHash || body.featureManifestHash || '',
           mcpContractHash: raw.mcpContractHash || body.mcpContractHash || '',
+          providerCapabilityHash: raw.providerCapabilityHash || body.providerCapabilityHash || '',
           frontendVersion: raw.frontendVersion || raw.version || body.version,
           apiContractHash: raw.apiContractHash || body.apiContractHash,
           frontendHash: raw.frontendHash || body.frontendHash,
@@ -83,12 +84,13 @@
           || previous.frontendHash !== meta.frontendHash
           || previous.featureManifestHash !== meta.featureManifestHash
           || previous.mcpContractHash !== meta.mcpContractHash
+          || previous.providerCapabilityHash !== meta.providerCapabilityHash
           || previous.apiContractHash !== meta.apiContractHash
         ));
         if (contractChanged || identityChanged) {
           if (identityChanged) dispatch('serverpanel:runtime-changed', { previous, runtime: meta });
           if (contractChanged) dispatch('serverpanel:contract-mismatch', { expected: contract.hash, actual: meta.apiContractHash, runtime: meta });
-          const guard = `${meta.serverVersion || ''}:${meta.buildCommit || ''}:${meta.apiContractHash || ''}:${meta.frontendHash || ''}:${meta.featureManifestHash || ''}:${meta.mcpContractHash || ''}`;
+          const guard = `${meta.serverVersion || ''}:${meta.buildCommit || ''}:${meta.apiContractHash || ''}:${meta.frontendHash || ''}:${meta.featureManifestHash || ''}:${meta.mcpContractHash || ''}:${meta.providerCapabilityHash || ''}`;
           const seen = sessionStorage.getItem('serverpanel-runtime-reload');
           if (seen !== guard) {
             sessionStorage.setItem('serverpanel-runtime-reload', guard);

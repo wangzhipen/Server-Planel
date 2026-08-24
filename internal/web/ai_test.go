@@ -15,6 +15,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/mcp"
 	"github.com/dapenginfo/server-panel-v4/internal/migration"
 )
 
@@ -274,5 +275,49 @@ func TestAIOpsAnalysisSendsReadOnlyStructuredContext(t *testing.T) {
 	server.ServeHTTP(response, request)
 	if response.Code != http.StatusOK || !strings.Contains(body, "logs: recent=1") || strings.Contains(body, "password=") {
 		t.Fatalf("ops context response=%d body=%s providerBody=%s", response.Code, response.Body.String(), body)
+	}
+}
+
+func TestFallbackUsesProductionMCPGatewayPermissionBoundary(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		var payload map[string]any
+		_ = json.NewDecoder(request.Body).Decode(&payload)
+		messages, _ := payload["messages"].([]any)
+		writer.Header().Set("Content-Type", "application/json")
+		if len(messages) <= 2 {
+			_, _ = writer.Write([]byte(`{"choices":[{"message":{"content":"{\"tool\":\"test.host.info\",\"arguments\":{}}"}}]}`))
+			return
+		}
+		encoded, _ := json.Marshal(messages)
+		if !strings.Contains(string(encoded), "MCP tool invocation failed") {
+			t.Fatalf("fallback did not receive gateway denial: %s", encoded)
+		}
+		_, _ = writer.Write([]byte(`{"choices":[{"message":{"content":"permission preserved"}}]}`))
+	}))
+	defer upstream.Close()
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "fallback-gateway.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	users := auth.NewMemoryStore()
+	users.AddUser(auth.User{ID: "member", Username: "member", Role: "member", Password: "pw", Enabled: true})
+	authService := auth.NewService(users, time.Hour)
+	hostResolver := hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "host-1", Enabled: true}), map[string][]string{"member": {}})
+	aiService := ai.NewService(migrations.Database(), ai.Config{ProviderID: "test", BaseURL: upstream.URL, Model: "test-model", APIKey: "key", AllowHTTP: true, AllowPrivate: true})
+	registry := mcp.NewRegistry(nil)
+	if err := registry.Register(webMCPConnector{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := aiService.SaveProviderCapability(context.Background(), ai.CapabilityReport{Provider: "test", Model: "test-model", Chat: true, Stream: true, Tools: false}); err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(Services{Database: migrations.Database(), Auth: authService, Hosts: hostResolver, AI: aiService, MCPRegistry: registry, MCP: mcp.NewGateway(registry, hostResolver, &webMCPAudit{})})
+	var output strings.Builder
+	if err := aiService.Stream(context.Background(), "member", ai.ChatRequest{ProviderID: "test", Model: "test-model", HostID: "host-1", UserRole: "member", Messages: []ai.ChatMessage{{Role: "user", Content: "check"}}}, &output); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), "permission preserved") || server == nil {
+		t.Fatalf("fallback gateway permission test failed: %q", output.String())
 	}
 }

@@ -79,6 +79,7 @@ func NewService(db *sql.DB, cfg Config) *Service {
 	service := &Service{db: db, cfg: cfg}
 	if db != nil {
 		_ = ensureSchema(context.Background(), db)
+		_ = ensureCapabilitySchema(context.Background(), db)
 	}
 	return service
 }
@@ -92,11 +93,15 @@ func (s *Service) Providers() []Provider {
 	out := []Provider{}
 	if s.store != nil {
 		for _, item := range s.store.List(context.Background()) {
-			out = append(out, Provider{ID: item.ID, Name: item.Name, Model: item.Model, Reasoning: item.Reasoning})
+			out = append(out, Provider{ID: item.ID, Name: item.Name, Model: item.Model, Reasoning: item.Reasoning, Capabilities: item.Capabilities})
 		}
 	}
 	if s.db != nil && strings.TrimSpace(s.cfg.BaseURL) != "" && strings.TrimSpace(s.cfg.Model) != "" {
-		out = append(out, Provider{ID: s.cfg.ProviderID, Name: s.cfg.ProviderName, Model: s.cfg.Model, Reasoning: s.cfg.Reasoning})
+		var capabilities *CapabilityReport
+		if report, ok := s.ProviderCapability(context.Background(), s.cfg.ProviderID, s.cfg.Model); ok {
+			capabilities = &report
+		}
+		out = append(out, Provider{ID: s.cfg.ProviderID, Name: s.cfg.ProviderName, Model: s.cfg.Model, Reasoning: s.cfg.Reasoning, Capabilities: capabilities})
 	}
 	return out
 }

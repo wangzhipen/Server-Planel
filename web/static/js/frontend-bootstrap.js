@@ -57,7 +57,7 @@
     const actual = runtime || {};
     const contractHash = contract?.hash || globalThis.SERVER_PANEL_API_CONTRACT?.hash || '';
     const mismatches = [];
-    if (!runtimeManifestAvailable || !globalThis.serverPanelFrontendManifest || !expected.assetHash || !expected.apiContractHash || !expected.featureManifestHash || !expected.mcpContractHash || !actual.frontendHash || !actual.apiContractHash || !actual.featureManifestHash || !actual.mcpContractHash) mismatches.push('manifest-unavailable');
+    if (!runtimeManifestAvailable || !globalThis.serverPanelFrontendManifest || !expected.assetHash || !expected.apiContractHash || !expected.featureManifestHash || !expected.mcpContractHash || !actual.frontendHash || !actual.apiContractHash || !actual.featureManifestHash || !actual.mcpContractHash || !actual.providerCapabilityHash) mismatches.push('manifest-unavailable');
     if (expected.assetHash !== actual.frontendHash) mismatches.push('frontend');
     if (expected.apiContractHash !== actual.apiContractHash) mismatches.push('contract');
     if (expected.featureManifestHash !== actual.featureManifestHash) mismatches.push('feature');

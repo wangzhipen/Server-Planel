@@ -218,6 +218,10 @@ func NewServer(services Services) *Server {
 		_ = services.Database.QueryRow(`SELECT version FROM schema_version LIMIT 1`).Scan(&schemaVersion)
 	}
 	meta := runtimecontract.NewMetadata(frontendHash, feature.Hash(), schemaVersion)
+	meta.ProviderCapabilityHash = ai.EmptyProviderCapabilityContractHash()
+	if services.AI != nil {
+		meta.ProviderCapabilityHash = services.AI.ProviderCapabilityContractHash(context.Background())
+	}
 	manifestFS := staticFS
 	if manifestFS == nil && strings.TrimSpace(services.StaticDir) != "" {
 		manifestFS = os.DirFS(services.StaticDir)
@@ -239,6 +243,23 @@ func (s *Server) currentMCPContractHash() string {
 		return s.runtimeMeta.MCPContractHash
 	}
 	return ""
+}
+
+func (s *Server) currentProviderCapabilityHash() string {
+	if s != nil && s.services.AI != nil {
+		return s.services.AI.ProviderCapabilityContractHash(context.Background())
+	}
+	if s != nil {
+		return s.runtimeMeta.ProviderCapabilityHash
+	}
+	return ""
+}
+
+func (s *Server) currentRuntimeMetadata() runtimecontract.Metadata {
+	meta := s.runtimeMeta
+	meta.MCPContractHash = s.currentMCPContractHash()
+	meta.ProviderCapabilityHash = s.currentProviderCapabilityHash()
+	return meta
 }
 
 // ValidateLegacyRoot checks the small, intentionally scoped visual asset
@@ -1794,7 +1815,7 @@ func (s *Server) health(writer http.ResponseWriter, request *http.Request) {
 		checks["database"] = s.services.Database.PingContext(ctx) == nil
 		cancel()
 	}
-	_ = json.NewEncoder(writer).Encode(map[string]any{"status": "ok", "version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "mcpContract": s.currentMCPContractHash(), "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
+	_ = json.NewEncoder(writer).Encode(map[string]any{"status": "ok", "version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "mcpContract": s.currentMCPContractHash(), "providerCapabilityHash": s.currentProviderCapabilityHash(), "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
 }
 
 // ready reports whether the V4 runtime dependencies needed by the formal
@@ -1806,20 +1827,21 @@ func (s *Server) ready(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	checks := map[string]bool{
-		"database":          s.services.Database != nil,
-		"auth_session":      s.services.Auth != nil && s.services.Database != nil,
-		"agent":             s.services.Agents != nil && s.services.AgentTunnel != nil && s.services.AgentSessions != nil,
-		"monitoring":        s.services.Monitor != nil,
-		"transfer":          s.services.Transfers != nil,
-		"remote_desktop":    s.services.RemoteDesktop != nil,
-		"frontend_manifest": s.frontendManifestOK && s.runtimeMeta.FrontendHash != "",
-		"contract_hash":     s.runtimeMeta.APIContractHash != "",
-		"backend_version":   strings.TrimSpace(s.runtimeMeta.ServerVersion) != "",
-		"frontend_version":  strings.TrimSpace(s.runtimeMeta.FrontendVersion) != "" && s.runtimeMeta.FrontendVersion == s.runtimeMeta.ServerVersion,
-		"feature_manifest":  strings.TrimSpace(s.runtimeMeta.FeatureManifestHash) != "",
-		"agent_protocol":    strings.TrimSpace(s.runtimeMeta.AgentProtocolVersion) != "",
-		"schema_compatible": s.runtimeMeta.DatabaseSchemaVersion == runtimecontract.CurrentSchemaVersion,
-		"mcp":               s.services.MCPRegistry != nil && s.services.MCP != nil && s.services.MCPRegistry.InitializationError() == nil,
+		"database":                     s.services.Database != nil,
+		"auth_session":                 s.services.Auth != nil && s.services.Database != nil,
+		"agent":                        s.services.Agents != nil && s.services.AgentTunnel != nil && s.services.AgentSessions != nil,
+		"monitoring":                   s.services.Monitor != nil,
+		"transfer":                     s.services.Transfers != nil,
+		"remote_desktop":               s.services.RemoteDesktop != nil,
+		"frontend_manifest":            s.frontendManifestOK && s.runtimeMeta.FrontendHash != "",
+		"contract_hash":                s.runtimeMeta.APIContractHash != "",
+		"backend_version":              strings.TrimSpace(s.runtimeMeta.ServerVersion) != "",
+		"frontend_version":             strings.TrimSpace(s.runtimeMeta.FrontendVersion) != "" && s.runtimeMeta.FrontendVersion == s.runtimeMeta.ServerVersion,
+		"feature_manifest":             strings.TrimSpace(s.runtimeMeta.FeatureManifestHash) != "",
+		"agent_protocol":               strings.TrimSpace(s.runtimeMeta.AgentProtocolVersion) != "",
+		"schema_compatible":            s.runtimeMeta.DatabaseSchemaVersion == runtimecontract.CurrentSchemaVersion,
+		"mcp":                          s.services.MCPRegistry != nil && s.services.MCP != nil && s.services.MCPRegistry.InitializationError() == nil,
+		"provider_capability_contract": s.services.AI == nil || strings.TrimSpace(s.currentProviderCapabilityHash()) != "",
 	}
 	if checks["database"] {
 		ctx, cancel := context.WithTimeout(request.Context(), 2*time.Second)
@@ -1839,7 +1861,7 @@ func (s *Server) ready(writer http.ResponseWriter, request *http.Request) {
 	}
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 	writer.WriteHeader(status)
-	_ = json.NewEncoder(writer).Encode(map[string]any{"status": state, "version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "mcpContract": s.currentMCPContractHash(), "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
+	_ = json.NewEncoder(writer).Encode(map[string]any{"status": state, "version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "mcpContract": s.currentMCPContractHash(), "providerCapabilityHash": s.currentProviderCapabilityHash(), "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
 }
 
 func (s *Server) transferAPI(writer http.ResponseWriter, request *http.Request) {

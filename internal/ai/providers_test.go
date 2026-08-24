@@ -158,6 +158,9 @@ func TestStreamInvokesReadOnlyMCPToolLoop(t *testing.T) {
 	}
 	defer db.Close()
 	service := NewService(db, Config{ProviderID: "test", BaseURL: upstream.URL, Model: "test-model", APIKey: "key", AllowHTTP: true, AllowPrivate: true})
+	if err := service.SaveProviderCapability(context.Background(), CapabilityReport{Provider: "test", Model: "test-model", Chat: true, Stream: true, Tools: true}); err != nil {
+		t.Fatal(err)
+	}
 	service.SetMCPBridge(MCPBridge{
 		Tools: func(context.Context) []MCPTool {
 			return []MCPTool{{Name: "linux.host.info", Description: "read host", Parameters: map[string]any{"type": "object"}}}

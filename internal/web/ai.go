@@ -146,17 +146,24 @@ func (s *Server) aiProviderTest(writer http.ResponseWriter, request *http.Reques
 		aiMethod(writer)
 		return
 	}
-	store := s.aiProviderStore()
-	if store == nil {
-		writeAPIError(writer, http.StatusServiceUnavailable, "AI provider store unavailable")
+	if user.Role != "admin" {
+		writeAPIError(writer, http.StatusForbidden, "admin access required")
 		return
 	}
-	if err := store.Test(request.Context(), id); err != nil {
+	var input struct {
+		Model string `json:"model"`
+	}
+	if request.Body != nil && request.ContentLength != 0 && !decodeAgentRequest(writer, request, &input) {
+		return
+	}
+	report, err := s.services.AI.TestProviderCapabilities(request.Context(), id, input.Model)
+	if err != nil {
 		writeAIError(writer, err)
 		return
 	}
-	s.recordAudit(request.Context(), user, "ai.provider.test", "", id, "success", "AI provider connection ok")
-	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "status": "ok"})
+	s.recordAudit(request.Context(), user, "ai.provider.test", "", id, "success", "AI provider capability probe completed")
+	s.PublishRuntimeEvent("contract.changed")
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "status": "ok", "capabilities": report})
 }
 
 // aiSuggest returns curated, read-only diagnostic command suggestions for the
