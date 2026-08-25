@@ -18,7 +18,7 @@ func TestContractGeneratorBuildsModelsAndClientFromHostContract(t *testing.T) {
 		t.Fatalf("generated model does not match contract: %s", model)
 	}
 	client := generatedClient(v8contracts.Hash())
-	if !strings.Contains(client, "getHost") || !strings.Contains(client, "getDashboardOperations") || !strings.Contains(client, "getServiceLogs") || !strings.Contains(client, v8contracts.Hash()) {
+	if !strings.Contains(client, "getHost") || !strings.Contains(client, "getDashboardOperations") || !strings.Contains(client, "getServiceLogs") || !strings.Contains(client, "serviceAction") || !strings.Contains(client, v8contracts.Hash()) {
 		t.Fatalf("generated client is incomplete: %s", client)
 	}
 	routes := generatedGoRoutes(source, v8contracts.Hash())
@@ -36,7 +36,7 @@ func TestContractGeneratorMergesPhaseTwoSources(t *testing.T) {
 		}
 	}
 	routes := generatedGoRoutes(source, "phase-two-hash")
-	for _, marker := range []string{"/api/v8/hosts/{hostId}/docker", "/api/v8/mcp/invoke", "/api/v8/ai/chat"} {
+	for _, marker := range []string{"/api/v8/hosts/{hostId}/docker", "/api/v8/hosts/{hostId}/services/{serviceName}/action", "/api/v8/mcp/invoke", "/api/v8/ai/chat"} {
 		if !strings.Contains(routes, marker) {
 			t.Fatalf("generated routes are missing %s", marker)
 		}

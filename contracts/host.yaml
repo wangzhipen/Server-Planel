@@ -32,6 +32,12 @@ routes:
     request: V8ServiceRestartRequest
     response: V8ServiceActionResult
     permission: host-access
+  - name: hosts.service.action
+    method: POST
+    path: /api/v8/hosts/{hostId}/services/{serviceName}/action
+    request: V8ServiceActionRequest
+    response: V8ServiceActionResult
+    permission: host-access
 schema:
   V8Host:
     fields:
@@ -81,6 +87,8 @@ schema:
       name: string
       installed: boolean
       status: string
+      version: string
+      source: string
   V8HostServiceCapability:
     fields:
       name: string
@@ -92,7 +100,7 @@ schema:
     fields:
       success: boolean
       hostId: string
-      services: object[]
+      services: V8HostServiceCapability[]
   V8ServiceLogs:
     fields:
       success: boolean
@@ -102,6 +110,10 @@ schema:
       lines: string[]
   V8ServiceRestartRequest:
     fields:
+      confirm: boolean
+  V8ServiceActionRequest:
+    fields:
+      action: string
       confirm: boolean
   V8ServiceActionResult:
     fields:

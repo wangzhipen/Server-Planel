@@ -71,6 +71,8 @@ type SoftwareCapability struct {
 	Name      string `json:"name"`
 	Installed bool   `json:"installed"`
 	Status    string `json:"status"`
+	Version   string `json:"version,omitempty"`
+	Source    string `json:"source,omitempty"`
 }
 
 type ServiceCapability struct {
@@ -172,11 +174,22 @@ func (s *Service) ServiceLogs(ctx context.Context, actor hosts.User, hostID, ser
 }
 
 func (s *Service) RestartService(ctx context.Context, actor hosts.User, hostID, serviceName string, confirm bool) error {
+	return s.ServiceAction(ctx, actor, hostID, serviceName, "restart", confirm)
+}
+
+// ServiceAction is the single V8 mutation seam for the allowlisted service
+// lifecycle actions. Authorization, confirmation, the existing Operations
+// vocabulary, and audit recording remain centralized here.
+func (s *Service) ServiceAction(ctx context.Context, actor hosts.User, hostID, serviceName, action string, confirm bool) error {
 	if err := s.authorize(actor, hostID); err != nil {
 		return err
 	}
 	if actor.Role != "admin" {
 		return hosts.ErrDenied
+	}
+	action = strings.ToLower(strings.TrimSpace(action))
+	if action != "start" && action != "stop" && action != "restart" {
+		return hostoperations.ErrInvalidRequest
 	}
 	if !confirm {
 		return hostoperations.ErrConfirmation
@@ -184,12 +197,12 @@ func (s *Service) RestartService(ctx context.Context, actor hosts.User, hostID, 
 	if !safeServiceName(serviceName) || s.operations == nil {
 		return hostoperations.ErrUnavailable
 	}
-	_, err := s.operations.Run(ctx, actor, hostID, protocol.OperationRequest{Area: "services", Action: "restart", Name: serviceName, Confirm: true})
+	_, err := s.operations.Run(ctx, actor, hostID, protocol.OperationRequest{Area: "services", Action: action, Name: serviceName, Confirm: true})
 	outcome := "success"
 	if err != nil {
 		outcome = "failed"
 	}
-	audit.RecordBestEffort(ctx, s.audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "service.restart", HostID: hostID, Target: serviceName, Outcome: outcome, Message: "service restart requested through V8 service operations"})
+	audit.RecordBestEffort(ctx, s.audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "service." + action, HostID: hostID, Target: serviceName, Outcome: outcome, Message: "service lifecycle action requested through V8 service operations"})
 	return err
 }
 
@@ -295,6 +308,8 @@ func inventoryCapabilities(items []inventory.Item) ([]SoftwareCapability, []Serv
 			var value struct {
 				Installed bool   `json:"installed"`
 				Status    string `json:"status"`
+				Version   string `json:"version"`
+				Source    string `json:"source"`
 			}
 			if json.Unmarshal([]byte(item.Value), &value) != nil {
 				value.Installed = strings.EqualFold(strings.TrimSpace(item.Value), "installed")
@@ -307,7 +322,10 @@ func inventoryCapabilities(items []inventory.Item) ([]SoftwareCapability, []Serv
 					value.Status = "unavailable"
 				}
 			}
-			software = append(software, SoftwareCapability{Name: name, Installed: value.Installed, Status: value.Status})
+			if value.Source == "" {
+				value.Source = "agent-inventory"
+			}
+			software = append(software, SoftwareCapability{Name: name, Installed: value.Installed, Status: value.Status, Version: value.Version, Source: value.Source})
 		case "service":
 			status := strings.TrimSpace(item.Value)
 			services = append(services, ServiceCapability{Name: name, Status: status, CanViewLogs: true, CanRestart: restartableService(name, status), RestartRequiresConfirm: restartableService(name, status)})

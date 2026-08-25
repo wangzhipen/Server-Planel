@@ -6,6 +6,7 @@ import (
 
 	agentmodel "github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
@@ -42,6 +43,13 @@ func (fakeInventory) List(context.Context, string) ([]inventory.Item, error) {
 
 type fakeOperations struct {
 	last protocol.OperationRequest
+}
+
+type fakeAudit struct{ events []audit.Event }
+
+func (f *fakeAudit) Record(_ context.Context, event audit.Event) error {
+	f.events = append(f.events, event)
+	return nil
 }
 
 func (f *fakeOperations) Run(_ context.Context, _ hosts.User, _ string, request protocol.OperationRequest) (hostoperations.Result, error) {
@@ -88,5 +96,26 @@ func TestServiceWorkflowUsesBoundedOperationsAndAdminConfirmation(t *testing.T) 
 	}
 	if err := service.RestartService(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "host-1", "nginx", true); err != nil || operations.last.Action != "restart" || !operations.last.Confirm {
 		t.Fatalf("confirmed restart request=%#v err=%v", operations.last, err)
+	}
+}
+
+func TestServiceActionUsesClosedVocabularyAndAuditsMutation(t *testing.T) {
+	operations := &fakeOperations{}
+	recorder := &fakeAudit{}
+	service := NewService(fakeAccess{}, nil, nil, Options{Operations: operations, Audit: recorder})
+	admin := hosts.User{ID: "admin", Role: "admin"}
+	for _, action := range []string{"start", "stop", "restart"} {
+		if err := service.ServiceAction(context.Background(), admin, "host-1", "nginx", action, true); err != nil {
+			t.Fatalf("action %s error=%v", action, err)
+		}
+		if operations.last.Action != action || !operations.last.Confirm {
+			t.Fatalf("operation=%#v", operations.last)
+		}
+	}
+	if len(recorder.events) != 3 || recorder.events[0].Action != "service.start" || recorder.events[2].Action != "service.restart" {
+		t.Fatalf("audit events=%#v", recorder.events)
+	}
+	if err := service.ServiceAction(context.Background(), admin, "host-1", "nginx", "reload", true); err != hostoperations.ErrInvalidRequest {
+		t.Fatalf("unsupported action error=%v", err)
 	}
 }

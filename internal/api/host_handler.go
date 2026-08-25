@@ -35,6 +35,7 @@ func RegisterHostRoutes(group *gin.RouterGroup, handler *HostHandler) {
 	group.GET(generated.GinPath("hosts.services"), handler.Services)
 	group.GET(generated.GinPath("hosts.service.logs"), handler.ServiceLogs)
 	group.POST(generated.GinPath("hosts.service.restart"), handler.RestartService)
+	group.POST(generated.GinPath("hosts.service.action"), handler.ServiceAction)
 }
 
 func (h *HostHandler) List(c *gin.Context) {
@@ -133,6 +134,27 @@ func (h *HostHandler) RestartService(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": c.Param("hostId"), "service": c.Param("serviceName"), "action": "restart", "confirmed": true})
+}
+
+func (h *HostHandler) ServiceAction(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h.agentService == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "agent capability service unavailable"})
+		return
+	}
+	var input generated.V8ServiceActionRequest
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid service action request"})
+		return
+	}
+	if err := h.agentService.ServiceAction(c.Request.Context(), actor, c.Param("hostId"), c.Param("serviceName"), input.Action, input.Confirm); err != nil {
+		writeServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": c.Param("hostId"), "service": c.Param("serviceName"), "action": input.Action, "confirmed": true})
 }
 
 func actorFromContext(c *gin.Context) (hosts.User, bool) {

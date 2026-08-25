@@ -46,6 +46,7 @@ func main() {
 	for _, path := range []string{
 		filepath.Join("frontend", "api", "generated", "hosts.js"),
 		filepath.Join("frontend", "api", "generated", "v8.js"),
+		filepath.Join("frontend", "src", "api", "generated", "v8.js"),
 		filepath.Join("web", "static", "generated", "v8-hosts-api.js"),
 		filepath.Join("web", "static", "generated", "v8-api.js"),
 	} {
@@ -54,6 +55,7 @@ func main() {
 	for _, path := range []string{
 		filepath.Join("frontend", "api", "generated", "hosts.d.ts"),
 		filepath.Join("frontend", "api", "generated", "v8.d.ts"),
+		filepath.Join("frontend", "src", "api", "generated", "v8.d.ts"),
 	} {
 		writeFile(path, []byte(types))
 	}
@@ -129,6 +131,10 @@ func generatedClient(hash string) string {
     var path = pathWithID(pathWithID(%q, "{hostId}", hostID), "{serviceName}", serviceName);
     return request(path, jsonOptions(Object.assign({}, options, { method: "POST" }), payload));
   }
+  function serviceAction(hostID, serviceName, payload, options) {
+    var path = pathWithID(pathWithID(%q, "{hostId}", hostID), "{serviceName}", serviceName);
+    return request(path, jsonOptions(Object.assign({}, options, { method: "POST" }), payload));
+  }
   function getDockerSnapshot(hostID, options) { return request(pathWithID(%q, "{hostId}", hostID), options); }
   function getDockerLogs(hostID, options) { return request(pathWithID(%q, "{hostId}", hostID) + (options && options.query || ""), options); }
   function dockerAction(hostID, payload, options) { return request(pathWithID(%q, "{hostId}", hostID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
@@ -158,7 +164,7 @@ func generatedClient(hash string) string {
   root.SERVER_PANEL_V8_API = Object.freeze({
     listHosts: listHosts, getHost: getHost,
     getDashboardOperations: getDashboardOperations, getHostCapabilities: getHostCapabilities,
-    listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService,
+    listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService, serviceAction: serviceAction,
     getDockerSnapshot: getDockerSnapshot, getDockerLogs: getDockerLogs, dockerAction: dockerAction,
     getMCPContract: getMCPContract, listMCPTools: listMCPTools, listMCPConnectors: listMCPConnectors, invokeMCP: invokeMCP,
     listAIProviders: listAIProviders, createAIProvider: createAIProvider, updateAIProvider: updateAIProvider, deleteAIProvider: deleteAIProvider,
@@ -168,7 +174,7 @@ func generatedClient(hash string) string {
     contractHash: %q
   });
 })(globalThis);
-`, path("hosts.list"), path("hosts.detail"), path("dashboard.operations"), path("hosts.capabilities"), path("hosts.services"), path("hosts.service.logs"), path("hosts.service.restart"), path("docker.snapshot"), path("docker.logs"), path("docker.action"), path("mcp.contract"), path("mcp.tools"), path("mcp.connectors"), path("mcp.invoke"), path("ai.providers"), path("ai.provider.create"), path("ai.provider.update"), path("ai.provider.delete"), path("ai.conversations"), path("ai.conversation.create"), path("ai.conversation.detail"), path("ai.chat"), path("ai.diagnostic"), path("ai.provider.capability"), path("ai.provider.capability.test"), path("ai.provider.capability.override"), path("ai.provider.capability.override.save"), path("ai.provider.capability.override.delete"), hash)
+`, path("hosts.list"), path("hosts.detail"), path("dashboard.operations"), path("hosts.capabilities"), path("hosts.services"), path("hosts.service.logs"), path("hosts.service.restart"), path("hosts.service.action"), path("docker.snapshot"), path("docker.logs"), path("docker.action"), path("mcp.contract"), path("mcp.tools"), path("mcp.connectors"), path("mcp.invoke"), path("ai.providers"), path("ai.provider.create"), path("ai.provider.update"), path("ai.provider.delete"), path("ai.conversations"), path("ai.conversation.create"), path("ai.conversation.detail"), path("ai.chat"), path("ai.diagnostic"), path("ai.provider.capability"), path("ai.provider.capability.test"), path("ai.provider.capability.override"), path("ai.provider.capability.override.save"), path("ai.provider.capability.override.delete"), hash)
 }
 
 func generatedTypes(source contractSource) string {
@@ -197,6 +203,7 @@ func generatedTypes(source contractSource) string {
 	b.WriteString("  listHostServices(hostID: string, options?: any): Promise<V8ServiceList>;\n")
 	b.WriteString("  getServiceLogs(hostID: string, serviceName: string, options?: any): Promise<V8ServiceLogs>;\n")
 	b.WriteString("  restartService(hostID: string, serviceName: string, payload: V8ServiceRestartRequest, options?: any): Promise<V8ServiceActionResult>;\n")
+	b.WriteString("  serviceAction(hostID: string, serviceName: string, payload: V8ServiceActionRequest, options?: any): Promise<V8ServiceActionResult>;\n")
 	b.WriteString("  getDockerSnapshot(hostID: string, options?: any): Promise<V8DockerSnapshot>;\n")
 	b.WriteString("  getDockerLogs(hostID: string, options?: any): Promise<V8DockerLogs>;\n")
 	b.WriteString("  dockerAction(hostID: string, payload: V8DockerAction, options?: any): Promise<V8DockerActionResult>;\n")

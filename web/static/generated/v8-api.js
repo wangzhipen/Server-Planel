@@ -28,6 +28,10 @@
     var path = pathWithID(pathWithID("/api/v8/hosts/{hostId}/services/{serviceName}/restart", "{hostId}", hostID), "{serviceName}", serviceName);
     return request(path, jsonOptions(Object.assign({}, options, { method: "POST" }), payload));
   }
+  function serviceAction(hostID, serviceName, payload, options) {
+    var path = pathWithID(pathWithID("/api/v8/hosts/{hostId}/services/{serviceName}/action", "{hostId}", hostID), "{serviceName}", serviceName);
+    return request(path, jsonOptions(Object.assign({}, options, { method: "POST" }), payload));
+  }
   function getDockerSnapshot(hostID, options) { return request(pathWithID("/api/v8/hosts/{hostId}/docker", "{hostId}", hostID), options); }
   function getDockerLogs(hostID, options) { return request(pathWithID("/api/v8/hosts/{hostId}/docker/logs", "{hostId}", hostID) + (options && options.query || ""), options); }
   function dockerAction(hostID, payload, options) { return request(pathWithID("/api/v8/hosts/{hostId}/docker", "{hostId}", hostID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
@@ -57,13 +61,13 @@
   root.SERVER_PANEL_V8_API = Object.freeze({
     listHosts: listHosts, getHost: getHost,
     getDashboardOperations: getDashboardOperations, getHostCapabilities: getHostCapabilities,
-    listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService,
+    listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService, serviceAction: serviceAction,
     getDockerSnapshot: getDockerSnapshot, getDockerLogs: getDockerLogs, dockerAction: dockerAction,
     getMCPContract: getMCPContract, listMCPTools: listMCPTools, listMCPConnectors: listMCPConnectors, invokeMCP: invokeMCP,
     listAIProviders: listAIProviders, createAIProvider: createAIProvider, updateAIProvider: updateAIProvider, deleteAIProvider: deleteAIProvider,
     listAIConversations: listAIConversations, createAIConversation: createAIConversation,
     getAIConversation: getAIConversation, chatAI: chatAI, diagnoseAI: diagnoseAI, getAICapability: getAICapability, testAICapability: testAICapability,
     getAICapabilityOverride: getAICapabilityOverride, saveAICapabilityOverride: saveAICapabilityOverride, deleteAICapabilityOverride: deleteAICapabilityOverride,
-    contractHash: "6e6d59d6aee5452f60483ee0a88ba9bb8ef0775bd586409c07ba61aa98a3f9fb"
+    contractHash: "2561746d1d885890c482cbd76bf443033b31c29120d2e643467245bf559d65b7"
   });
 })(globalThis);

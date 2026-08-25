@@ -231,13 +231,42 @@ func softwareInventory() []protocol.InventoryItem {
 				}
 			}
 		}
-		value, _ := json.Marshal(map[string]any{"installed": installed, "status": status})
+		version := ""
+		if installed {
+			for _, executable := range probe.Executables {
+				if _, err := exec.LookPath(executable); err == nil {
+					version = softwareVersion(executable)
+					if version != "" {
+						break
+					}
+				}
+			}
+		}
+		value, _ := json.Marshal(map[string]any{"installed": installed, "status": status, "version": version, "source": "agent-inventory"})
 		items = append(items, protocol.InventoryItem{Category: "software", Key: probe.Name, Value: string(value)})
 		if probe.Unit != "" {
 			items = append(items, protocol.InventoryItem{Category: "service", Key: probe.Name, Value: status})
 		}
 	}
 	return items
+}
+
+func softwareVersion(executable string) string {
+	output, err := exec.Command(executable, "--version").CombinedOutput()
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(strings.ReplaceAll(string(output), "\r\n", "\n"), "\n")
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			if len(line) > 128 {
+				return line[:128]
+			}
+			return line
+		}
+	}
+	return ""
 }
 
 func runtimeInventory() []protocol.InventoryItem {
