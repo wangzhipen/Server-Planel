@@ -32,3 +32,60 @@ func Routes() []Route {
 		{Name: "mcp.invoke", Method: "POST", Path: "/api/v8/mcp/invoke", Request: "V8MCPInvokeRequest", Response: "V8MCPInvokeResult", Permission: "host-access"},
 	}
 }
+
+func GinPath(name string) string {
+	switch name {
+	case "ai.providers":
+		return "/ai/providers"
+	case "ai.provider.create":
+		return "/ai/providers"
+	case "ai.provider.update":
+		return "/ai/providers/:providerId"
+	case "ai.provider.delete":
+		return "/ai/providers/:providerId"
+	case "ai.conversations":
+		return "/ai/conversations"
+	case "ai.conversation.create":
+		return "/ai/conversations"
+	case "ai.conversation.detail":
+		return "/ai/conversations/:conversationId"
+	case "ai.chat":
+		return "/ai/chat"
+	case "ai.provider.capability":
+		return "/ai/providers/:providerId/capability"
+	case "ai.provider.capability.test":
+		return "/ai/providers/:providerId/capability"
+	case "ai.provider.capability.override":
+		return "/ai/providers/:providerId/capability-override"
+	case "ai.provider.capability.override.save":
+		return "/ai/providers/:providerId/capability-override"
+	case "ai.provider.capability.override.delete":
+		return "/ai/providers/:providerId/capability-override"
+	case "docker.snapshot":
+		return "/hosts/:hostId/docker"
+	case "docker.logs":
+		return "/hosts/:hostId/docker/logs"
+	case "docker.action":
+		return "/hosts/:hostId/docker"
+	case "hosts.list":
+		return "/hosts"
+	case "hosts.detail":
+		return "/hosts/:hostId"
+	case "mcp.contract":
+		return "/mcp/contract"
+	case "mcp.tools":
+		return "/mcp/tools"
+	case "mcp.connectors":
+		return "/mcp/connectors"
+	case "mcp.connectors.install":
+		return "/mcp/connectors"
+	case "mcp.connector.update":
+		return "/mcp/connectors/:connectorId"
+	case "mcp.connector.remove":
+		return "/mcp/connectors/:connectorId"
+	case "mcp.invoke":
+		return "/mcp/invoke"
+	default:
+		return ""
+	}
+}

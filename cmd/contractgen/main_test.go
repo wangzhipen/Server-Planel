@@ -41,4 +41,7 @@ func TestContractGeneratorMergesPhaseTwoSources(t *testing.T) {
 			t.Fatalf("generated routes are missing %s", marker)
 		}
 	}
+	if got := ginPath("/api/v8/hosts/{hostId}/docker"); got != "/hosts/:hostId/docker" {
+		t.Fatalf("generated Gin path is not group-relative: %q", got)
+	}
 }

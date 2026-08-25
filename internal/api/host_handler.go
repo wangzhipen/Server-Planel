@@ -22,8 +22,8 @@ func NewHostHandler(service *hostservice.HostService) *HostHandler {
 }
 
 func RegisterHostRoutes(group *gin.RouterGroup, handler *HostHandler) {
-	group.GET("/hosts", handler.List)
-	group.GET("/hosts/:hostId", handler.Get)
+	group.GET(generated.GinPath("hosts.list"), handler.List)
+	group.GET(generated.GinPath("hosts.detail"), handler.Get)
 }
 
 func (h *HostHandler) List(c *gin.Context) {

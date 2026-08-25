@@ -219,8 +219,22 @@ func generatedGoRoutes(source contractSource, hash string) string {
 		b.WriteString(strconv.Quote(route.Permission))
 		b.WriteString("},\n")
 	}
-	b.WriteString("\t}\n}\n")
+	b.WriteString("\t}\n}\n\nfunc GinPath(name string) string {\n\tswitch name {\n")
+	for _, route := range source.Routes {
+		b.WriteString("\tcase ")
+		b.WriteString(strconv.Quote(route.Name))
+		b.WriteString(":\n\t\treturn ")
+		b.WriteString(strconv.Quote(ginPath(route.Path)))
+		b.WriteString("\n")
+	}
+	b.WriteString("\tdefault:\n\t\treturn \"\"\n\t}\n}\n")
 	return b.String()
+}
+
+func ginPath(path string) string {
+	path = strings.ReplaceAll(path, "{", ":")
+	path = strings.ReplaceAll(path, "}", "")
+	return strings.TrimPrefix(path, "/api/v8")
 }
 
 func schemaNames(source contractSource) []string {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	core "github.com/dapenginfo/server-panel-v4/internal/ai"
+	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	aiservice "github.com/dapenginfo/server-panel-v4/internal/service/ai"
 	"github.com/gin-gonic/gin"
@@ -23,19 +24,19 @@ func NewAIHandler(service *aiservice.Service) *AIHandler {
 }
 
 func RegisterAIRoutes(group *gin.RouterGroup, handler *AIHandler) {
-	group.GET("/ai/providers", handler.Providers)
-	group.POST("/ai/providers", handler.SaveProvider)
-	group.PATCH("/ai/providers/:providerId", handler.SaveProvider)
-	group.DELETE("/ai/providers/:providerId", handler.DeleteProvider)
-	group.GET("/ai/conversations", handler.Conversations)
-	group.POST("/ai/conversations", handler.CreateConversation)
-	group.GET("/ai/conversations/:conversationId", handler.Conversation)
-	group.POST("/ai/chat", handler.Chat)
-	group.GET("/ai/providers/:providerId/capability", handler.Capability)
-	group.POST("/ai/providers/:providerId/capability", handler.TestCapability)
-	group.GET("/ai/providers/:providerId/capability-override", handler.CapabilityOverride)
-	group.POST("/ai/providers/:providerId/capability-override", handler.CapabilityOverride)
-	group.DELETE("/ai/providers/:providerId/capability-override", handler.CapabilityOverride)
+	group.GET(generated.GinPath("ai.providers"), handler.Providers)
+	group.POST(generated.GinPath("ai.provider.create"), handler.SaveProvider)
+	group.PATCH(generated.GinPath("ai.provider.update"), handler.SaveProvider)
+	group.DELETE(generated.GinPath("ai.provider.delete"), handler.DeleteProvider)
+	group.GET(generated.GinPath("ai.conversations"), handler.Conversations)
+	group.POST(generated.GinPath("ai.conversation.create"), handler.CreateConversation)
+	group.GET(generated.GinPath("ai.conversation.detail"), handler.Conversation)
+	group.POST(generated.GinPath("ai.chat"), handler.Chat)
+	group.GET(generated.GinPath("ai.provider.capability"), handler.Capability)
+	group.POST(generated.GinPath("ai.provider.capability.test"), handler.TestCapability)
+	group.GET(generated.GinPath("ai.provider.capability.override"), handler.CapabilityOverride)
+	group.POST(generated.GinPath("ai.provider.capability.override.save"), handler.CapabilityOverride)
+	group.DELETE(generated.GinPath("ai.provider.capability.override.delete"), handler.CapabilityOverride)
 }
 
 func (h *AIHandler) Providers(c *gin.Context) {

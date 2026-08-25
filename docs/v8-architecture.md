@@ -64,6 +64,9 @@ modules:
 - V4 Docker/AI and V7 MCP endpoints remain registered and unchanged.
 - Phase 2 tests cover service seams, V8 response shapes, MCP contract/tool
   alignment, and compatibility route registration.
+- Generated route bindings provide the group-relative Gin paths used by every
+  V8 Host, Docker, MCP, and AI registration, so contract route drift is caught
+  by the contract and compatibility gates.
 
 Terminal, Files, and Monitoring remain on the stable legacy routes until their
 own service/repository seams have tests and a compatibility gate.

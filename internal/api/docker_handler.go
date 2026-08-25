@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	core "github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	dockerservice "github.com/dapenginfo/server-panel-v4/internal/service/docker"
@@ -23,9 +23,9 @@ func NewDockerHandler(service *dockerservice.Service) *DockerHandler {
 }
 
 func RegisterDockerRoutes(group *gin.RouterGroup, handler *DockerHandler) {
-	group.GET("/hosts/:hostId/docker", handler.Snapshot)
-	group.GET("/hosts/:hostId/docker/logs", handler.Logs)
-	group.POST("/hosts/:hostId/docker", handler.Action)
+	group.GET(generated.GinPath("docker.snapshot"), handler.Snapshot)
+	group.GET(generated.GinPath("docker.logs"), handler.Logs)
+	group.POST(generated.GinPath("docker.action"), handler.Action)
 }
 
 func (h *DockerHandler) Snapshot(c *gin.Context) {

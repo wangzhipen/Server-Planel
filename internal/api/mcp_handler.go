@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	core "github.com/dapenginfo/server-panel-v4/internal/mcp"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
 	mcpservice "github.com/dapenginfo/server-panel-v4/internal/service/mcp"
@@ -20,13 +21,13 @@ func NewMCPHandler(service *mcpservice.Service) *MCPHandler {
 }
 
 func RegisterMCPRoutes(group *gin.RouterGroup, handler *MCPHandler) {
-	group.GET("/mcp/contract", handler.Contract)
-	group.GET("/mcp/tools", handler.Tools)
-	group.GET("/mcp/connectors", handler.Connectors)
-	group.POST("/mcp/connectors", handler.Install)
-	group.PATCH("/mcp/connectors/:connectorId", handler.Update)
-	group.DELETE("/mcp/connectors/:connectorId", handler.Remove)
-	group.POST("/mcp/invoke", handler.Invoke)
+	group.GET(generated.GinPath("mcp.contract"), handler.Contract)
+	group.GET(generated.GinPath("mcp.tools"), handler.Tools)
+	group.GET(generated.GinPath("mcp.connectors"), handler.Connectors)
+	group.POST(generated.GinPath("mcp.connectors.install"), handler.Install)
+	group.PATCH(generated.GinPath("mcp.connector.update"), handler.Update)
+	group.DELETE(generated.GinPath("mcp.connector.remove"), handler.Remove)
+	group.POST(generated.GinPath("mcp.invoke"), handler.Invoke)
 }
 
 type mcpInvokeInput struct {
