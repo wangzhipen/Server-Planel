@@ -16,8 +16,15 @@ Branch: `feature/v8-architecture-upgrade`
 | V4 compatibility | PASS | legacy mux fallback and existing Web tests |
 | Contract generation | PASS | `go run ./cmd/contractgen` |
 | Runtime contract gate | PASS | `go run ./cmd/contractgate` |
-| Full local Go test | PASS | `go test ./... -count=1` after fallback fix |
+| Full local Go test | PASS | `go test ./... -count=1 -timeout=300s` |
+| Go vet | PASS | `go vet ./...` |
+| Go build | PASS | `go build ./...` |
+| Race test | PASS | `CGO_ENABLED=1 go test -race ./... -count=1 -timeout=360s` |
+| JavaScript syntax | PASS | `node --check` for 99 JS files |
+| Contract Gate | PASS | `go run ./cmd/contractgate`; hash `d6eaf082949a16ebfc1237b97a9c3969e038f477cb41c1d22a512a3abde31ab2` |
+| Code review P0/P1 gate | PASS | Standards: 0 hard violations; Spec: 0 P0/P1 findings |
 | Production deployment | NOT EXECUTED | V8 is not deployed to production |
+| Browser E2E | NOT EXECUTED | Requires independent Playwright/Chrome validation against staging/test Host |
 | Production gray release | NOT EXECUTED | Requires review and Browser E2E approval |
 | Docker/MCP/AI V8 migration | PENDING | Separate vertical slices |
 | `v8.0.0` tag | NOT CREATED | Release is not yet complete |
