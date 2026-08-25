@@ -1,0 +1,96 @@
+package server
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+)
+
+func TestGinGatewayRunsMiddlewareAndKeepsLegacyFallback(t *testing.T) {
+	var audited int
+	gateway := NewGateway(Config{
+		Legacy: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			writer.WriteHeader(http.StatusTeapot)
+		}),
+		Authenticate: func(context.Context, *http.Request) (Principal, error) {
+			return Principal{ID: "user-1", Role: "member"}, nil
+		},
+		Authorize: func(context.Context, Principal, *http.Request) error { return nil },
+		Audit: func(_ context.Context, principal Principal, _ *http.Request, status int) {
+			if principal.ID == "user-1" && status == http.StatusOK {
+				audited++
+			}
+		},
+		APIContractHash: "contract-1",
+		APIVersion:      "v8",
+		APIVersionHash:  "version-1",
+		RateLimit:       NewRateLimiter(2, time.Minute),
+	})
+	gateway.API().GET("/probe", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) })
+
+	record := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/api/v8/probe", nil)
+	gateway.ServeHTTP(record, request)
+	if record.Code != http.StatusOK || record.Header().Get("X-Request-ID") == "" || record.Header().Get("X-API-Version") != "v8" || record.Header().Get("X-API-Contract-Hash") != "contract-1" {
+		t.Fatalf("gateway response status=%d headers=%v body=%s", record.Code, record.Header(), record.Body.String())
+	}
+	if audited != 1 {
+		t.Fatalf("audit count=%d want 1", audited)
+	}
+
+	legacy := httptest.NewRecorder()
+	gateway.ServeHTTP(legacy, httptest.NewRequest(http.MethodGet, "/api/v4/hosts", nil))
+	if legacy.Code != http.StatusTeapot {
+		t.Fatalf("legacy status=%d want %d", legacy.Code, http.StatusTeapot)
+	}
+}
+
+func TestGinGatewayRejectsContractMismatchAndPermission(t *testing.T) {
+	gateway := NewGateway(Config{
+		Authenticate: func(context.Context, *http.Request) (Principal, error) {
+			return Principal{ID: "user-1", Role: "member"}, nil
+		},
+		Authorize:           func(context.Context, Principal, *http.Request) error { return ErrPermissionDenied },
+		APIContractHash:     "contract-1",
+		TrustContractHeader: true,
+	})
+	gateway.API().GET("/probe", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	permission := httptest.NewRecorder()
+	gateway.ServeHTTP(permission, httptest.NewRequest(http.MethodGet, "/api/v8/probe", nil))
+	if permission.Code != http.StatusForbidden {
+		t.Fatalf("permission status=%d body=%s", permission.Code, permission.Body.String())
+	}
+
+	contract := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/api/v8/probe", nil)
+	request.Header.Set("X-API-Contract-Hash", "stale")
+	gateway = NewGateway(Config{
+		Authenticate:    func(context.Context, *http.Request) (Principal, error) { return Principal{ID: "u"}, nil },
+		APIContractHash: "contract-1", TrustContractHeader: true,
+	})
+	gateway.API().GET("/probe", func(c *gin.Context) { c.Status(http.StatusOK) })
+	gateway.ServeHTTP(contract, request)
+	if contract.Code != http.StatusConflict {
+		t.Fatalf("contract status=%d body=%s", contract.Code, contract.Body.String())
+	}
+}
+
+func TestRateLimiterRejectsAfterLimit(t *testing.T) {
+	gateway := NewGateway(Config{
+		Authenticate: func(context.Context, *http.Request) (Principal, error) { return Principal{ID: "u"}, nil },
+		RateLimit:    NewRateLimiter(1, time.Minute),
+	})
+	gateway.API().GET("/probe", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	for index, want := range []int{http.StatusNoContent, http.StatusTooManyRequests} {
+		record := httptest.NewRecorder()
+		gateway.ServeHTTP(record, httptest.NewRequest(http.MethodGet, "/api/v8/probe", nil))
+		if record.Code != want {
+			t.Fatalf("request %d status=%d want %d", index, record.Code, want)
+		}
+	}
+}

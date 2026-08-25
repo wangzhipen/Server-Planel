@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	v8contracts "github.com/dapenginfo/server-panel-v4/contracts"
 	"github.com/dapenginfo/server-panel-v4/internal/contract"
+	"github.com/dapenginfo/server-panel-v4/internal/feature"
 	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
 )
 
@@ -31,12 +33,19 @@ func main() {
 	var manifest struct {
 		APIContractHash string `json:"apiContractHash"`
 		AssetHash       string `json:"assetHash"`
+		APIVersionHash  string `json:"apiVersionHash"`
+		SchemaHash      string `json:"schemaHash"`
+		PluginHash      string `json:"pluginHash"`
+		V8ContractHash  string `json:"v8ContractHash"`
 	}
 	if err := json.Unmarshal(manifestBytes, &manifest); err != nil {
 		fail("parse frontend manifest", err)
 	}
 	if manifest.APIContractHash != contract.Hash() {
 		fail(fmt.Sprintf("frontend manifest contract hash %s != %s", manifest.APIContractHash, contract.Hash()), nil)
+	}
+	if manifest.APIVersionHash != runtimecontract.APIVersionHash() || manifest.SchemaHash != runtimecontract.SchemaHash() || manifest.PluginHash != feature.Hash() || manifest.V8ContractHash != v8contracts.Hash() {
+		fail("frontend manifest V8 runtime contract hashes are stale", nil)
 	}
 	assetHash := runtimecontract.HashDirectoryExcluding(filepath.Join(root, "web", "static"), "frontend-manifest.json")
 	if manifest.AssetHash != assetHash {

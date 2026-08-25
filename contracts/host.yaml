@@ -1,0 +1,30 @@
+version: v8
+name: hosts
+routes:
+  - name: hosts.list
+    method: GET
+    path: /api/v8/hosts
+    response: V8HostList
+    permission: authenticated
+  - name: hosts.detail
+    method: GET
+    path: /api/v8/hosts/{hostId}
+    response: V8Host
+    permission: host-access
+schema:
+  V8Host:
+    fields:
+      id: string
+      name: string
+      address: string
+      connectionMode: string
+      os: string
+      environment: string
+      monitorType: string
+      sshPort: integer
+      rdpPort: integer
+      enabled: boolean
+  V8HostList:
+    fields:
+      success: boolean
+      hosts: V8Host[]
