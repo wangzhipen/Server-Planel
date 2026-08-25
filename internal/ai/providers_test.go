@@ -137,3 +137,119 @@ func TestStreamFailsClosedWithoutProvider(t *testing.T) {
 		t.Fatalf("expected fail-closed without provider")
 	}
 }
+
+func TestStreamInvokesReadOnlyMCPToolLoop(t *testing.T) {
+	var requests []map[string]any
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		requests = append(requests, payload)
+		w.Header().Set("Content-Type", "application/json")
+		if len(requests) == 1 {
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"","tool_calls":[{"id":"call-1","type":"function","function":{"name":"linux.host.info","arguments":"{}"}}]}}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"CPU is healthy"}}]}`))
+	}))
+	defer upstream.Close()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	service := NewService(db, Config{ProviderID: "test", BaseURL: upstream.URL, Model: "test-model", APIKey: "key", AllowHTTP: true, AllowPrivate: true})
+	if err := service.SaveProviderCapability(context.Background(), CapabilityReport{Provider: "test", Model: "test-model", Chat: true, Stream: true, Tools: true}); err != nil {
+		t.Fatal(err)
+	}
+	service.SetMCPBridge(MCPBridge{
+		Tools: func(context.Context) []MCPTool {
+			return []MCPTool{{Name: "linux.host.info", Description: "read host", Parameters: map[string]any{"type": "object"}}}
+		},
+		Invoke: func(_ context.Context, userID, role, hostID, name string, args map[string]any) (any, error) {
+			if userID != "user-1" || role != "member" || hostID != "host-1" || name != "linux.host.info" || args == nil {
+				t.Fatalf("unexpected tool invocation: %s %s %s %s %#v", userID, role, hostID, name, args)
+			}
+			return map[string]any{"cpu": "2"}, nil
+		},
+	})
+	var out strings.Builder
+	err = service.Stream(context.Background(), "user-1", ChatRequest{HostID: "host-1", UserRole: "member", Messages: []ChatMessage{{Role: "user", Content: "check cpu"}}}, &out)
+	if err != nil {
+		t.Fatalf("MCP stream failed: %v", err)
+	}
+	if len(requests) != 2 || !strings.Contains(out.String(), "CPU is healthy") {
+		t.Fatalf("tool loop requests=%d output=%q", len(requests), out.String())
+	}
+	if _, ok := requests[0]["tools"]; !ok {
+		t.Fatalf("provider payload missing tools: %#v", requests[0])
+	}
+}
+
+func TestGPT5MCPPayloadUsesCompletionTokens(t *testing.T) {
+	var payload map[string]any
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
+	}))
+	defer upstream.Close()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	service := NewService(db, Config{ProviderID: "test", BaseURL: upstream.URL, Model: "gpt-5.5", APIKey: "key", AllowHTTP: true, AllowPrivate: true})
+	service.SetMCPBridge(MCPBridge{Tools: func(context.Context) []MCPTool {
+		return []MCPTool{{Name: "linux.host.info", Description: "read host", Parameters: map[string]any{"type": "object"}}}
+	}, Invoke: func(context.Context, string, string, string, string, map[string]any) (any, error) {
+		return nil, nil
+	}})
+	var out strings.Builder
+	if err := service.Stream(context.Background(), "user-1", ChatRequest{HostID: "host-1", UserRole: "member", Messages: []ChatMessage{{Role: "user", Content: "check"}}}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := payload["max_completion_tokens"]; !ok {
+		t.Fatalf("GPT-5 payload missing max_completion_tokens: %#v", payload)
+	}
+	if _, ok := payload["temperature"]; ok {
+		t.Fatalf("GPT-5 payload must omit temperature: %#v", payload)
+	}
+	if _, ok := payload["max_tokens"]; ok {
+		t.Fatalf("GPT-5 payload must omit max_tokens: %#v", payload)
+	}
+}
+
+func TestStreamFallsBackWhenProviderRejectsMCPTools(t *testing.T) {
+	var toolRequest bool
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		if _, ok := payload["tools"]; ok {
+			toolRequest = true
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"tools unsupported"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"fallback ok\"}}]}\n\ndata: [DONE]\n\n"))
+	}))
+	defer upstream.Close()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	service := NewService(db, Config{ProviderID: "test", BaseURL: upstream.URL, Model: "test-model", APIKey: "key", AllowHTTP: true, AllowPrivate: true})
+	service.SetMCPBridge(MCPBridge{Tools: func(context.Context) []MCPTool {
+		return []MCPTool{{Name: "linux.host.info", Description: "read host", Parameters: map[string]any{"type": "object"}}}
+	}, Invoke: func(context.Context, string, string, string, string, map[string]any) (any, error) {
+		return map[string]any{"cpu": "2"}, nil
+	}})
+	var out strings.Builder
+	if err := service.Stream(context.Background(), "user-1", ChatRequest{HostID: "host-1", UserRole: "member", Messages: []ChatMessage{{Role: "user", Content: "check"}}}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !toolRequest || !strings.Contains(out.String(), "fallback ok") {
+		t.Fatalf("expected MCP rejection fallback, request=%v output=%q", toolRequest, out.String())
+	}
+}

@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-const Version = "v7.4"
+const Version = "v7.5"
 
 type Route struct {
 	Name       string `json:"name"`
@@ -51,6 +51,9 @@ var routes = []Route{
 	{Name: "users.detail", Method: "GET", Path: "/api/v4/users/{userId}", Response: "User", Permission: "admin", Feature: "users"},
 	{Name: "ai.conversations", Method: "GET", Path: "/api/v4/ai/conversations", Response: "AIConversationList", Permission: "authenticated", Feature: "ai"},
 	{Name: "ai.providers", Method: "GET", Path: "/api/v4/ai/providers", Response: "AIProviderList", Permission: "admin", Feature: "ai"},
+	{Name: "ai.providerCapabilityOverride", Method: "GET", Path: "/api/v4/ai/providers/{providerId}/capability-override", Response: "ProviderCapabilityOverride", Permission: "admin", Feature: "ai"},
+	{Name: "ai.providerCapabilityOverride.save", Method: "POST", Path: "/api/v4/ai/providers/{providerId}/capability-override", Request: "ProviderCapabilityOverrideInput", Response: "ProviderCapabilityOverride", Permission: "admin", Feature: "ai"},
+	{Name: "ai.providerCapabilityOverride.delete", Method: "DELETE", Path: "/api/v4/ai/providers/{providerId}/capability-override", Response: "MCPResult", Permission: "admin", Feature: "ai"},
 	{Name: "hostOperations.run", Method: "POST", Path: "/api/v4/hosts/{hostId}/operations", Request: "OperationRequest", Response: "OperationResponse", Permission: "host-access", Feature: "services"},
 	{Name: "database.snapshot", Method: "GET", Path: "/api/v4/hosts/{hostId}/database", Response: "DatabaseSnapshot", Permission: "host-access", Feature: "database", Capability: "database"},
 	{Name: "docker.action", Method: "POST", Path: "/api/v4/hosts/{hostId}/docker", Request: "DockerRequest", Response: "DockerResponse", Permission: "host-access", Feature: "docker", Capability: "docker"},
@@ -97,6 +100,13 @@ var routes = []Route{
 	{Name: "ai.multihost", Method: "GET", Path: "/api/v7/ai/multihost", Response: "MultiHostAIContext", Permission: "authenticated", Feature: "aiMultiHost"},
 	{Name: "ai.compare", Method: "GET", Path: "/api/v7/ai/compare", Response: "HostComparison", Permission: "host-access", Feature: "aiMultiHost"},
 	{Name: "ai.appAdvice", Method: "GET", Path: "/api/v7/ai/app-advice", Response: "ApplicationAdvice", Permission: "host-access", Feature: "aiAppAssistant"},
+	{Name: "mcp.connectors", Method: "GET", Path: "/api/v7/mcp/connectors", Response: "MCPConnectorList", Permission: "authenticated", Feature: "mcpConnectors"},
+	{Name: "mcp.connectors.install", Method: "POST", Path: "/api/v7/mcp/connectors", Request: "MCPManifest", Response: "MCPConnector", Permission: "admin", Feature: "mcpConnectors"},
+	{Name: "mcp.connector.update", Method: "PATCH", Path: "/api/v7/mcp/connectors/{connectorId}", Request: "MCPConnectorUpdate", Response: "MCPConnector", Permission: "admin", Feature: "mcpConnectors"},
+	{Name: "mcp.connector.remove", Method: "DELETE", Path: "/api/v7/mcp/connectors/{connectorId}", Response: "MCPResult", Permission: "admin", Feature: "mcpConnectors"},
+	{Name: "mcp.tools", Method: "GET", Path: "/api/v7/mcp/tools", Response: "MCPToolList", Permission: "authenticated", Feature: "mcpConnectors"},
+	{Name: "mcp.contract", Method: "GET", Path: "/api/v7/mcp/contract", Response: "MCPContract", Permission: "authenticated", Feature: "mcpConnectors"},
+	{Name: "mcp.invoke", Method: "POST", Path: "/api/v7/mcp/invoke", Request: "MCPInvokeRequest", Response: "MCPInvokeResult", Permission: "host-access", Feature: "mcpConnectors"},
 }
 
 func Routes() []Route {

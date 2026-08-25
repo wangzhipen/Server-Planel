@@ -20,7 +20,7 @@ const migrationName = "v3-core-to-v4"
 
 // CurrentSchemaVersion is the schema contract consumed by the V7.1 readiness
 // check.  It advances only when an explicit migration is added.
-const CurrentSchemaVersion = 7
+const CurrentSchemaVersion = 10
 
 type Result struct {
 	Migrated                               bool
@@ -289,6 +289,19 @@ CREATE INDEX IF NOT EXISTS database_backups_host_created ON database_backups(hos
 	if err != nil {
 		return err
 	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS mcp_connectors (
+ id TEXT PRIMARY KEY,
+ name TEXT NOT NULL,
+ version TEXT NOT NULL,
+ type TEXT NOT NULL,
+ status TEXT NOT NULL,
+ manifest TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);`)
+	if err != nil {
+		return err
+	}
 	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS automation_workflows (
  id TEXT PRIMARY KEY,
  name TEXT NOT NULL,
@@ -418,6 +431,35 @@ CREATE TABLE IF NOT EXISTS ai_usage_records (
 	 created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ai_usage_user_created ON ai_usage_records(user_id, created_at);`)
+	if err != nil {
+		return err
+	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS provider_capabilities (
+	provider TEXT NOT NULL,
+	model TEXT NOT NULL,
+	supports_chat INTEGER NOT NULL DEFAULT 0,
+	supports_tools INTEGER NOT NULL DEFAULT 0,
+	supports_stream INTEGER NOT NULL DEFAULT 0,
+	supports_json_mode INTEGER NOT NULL DEFAULT 0,
+	supports_vision INTEGER NOT NULL DEFAULT 0,
+	updated_at TEXT NOT NULL,
+	PRIMARY KEY (provider, model)
+);
+CREATE INDEX IF NOT EXISTS provider_capabilities_updated ON provider_capabilities(updated_at DESC);`)
+	if err != nil {
+		return err
+	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS provider_capability_overrides (
+	provider_id TEXT NOT NULL,
+	model TEXT NOT NULL,
+	supports_tools_override INTEGER NOT NULL,
+	reason TEXT NOT NULL,
+	created_by TEXT NOT NULL,
+	expires_at TEXT NOT NULL,
+	created_at TEXT NOT NULL,
+	PRIMARY KEY (provider_id, model)
+);
+CREATE INDEX IF NOT EXISTS provider_capability_overrides_expires ON provider_capability_overrides(expires_at);`)
 	if err != nil {
 		return err
 	}
@@ -572,6 +614,8 @@ func (s *Service) applyUserManagementSchema(ctx context.Context) error {
 		"ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active'",
 		"ALTER TABLE users ADD COLUMN last_login_at TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE users ADD COLUMN deleted_at TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE users ADD COLUMN password_reset_required INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE users ADD COLUMN password_reset_expires_at TEXT NOT NULL DEFAULT ''",
 	} {
 		if _, err := s.database.ExecContext(ctx, column); err != nil {
 			// Column already present on an upgraded database.

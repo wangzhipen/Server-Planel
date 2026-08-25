@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/mcp"
 )
 
 const (
@@ -95,14 +97,27 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 			return err
 		}
 	}
-	payload := map[string]any{"model": model, "stream": true, "messages": messages, "temperature": 0.2, "max_tokens": 900}
+	if s.mcp.Tools != nil && s.mcp.Invoke != nil {
+		if tools := s.mcp.Tools(ctx); len(tools) > 0 {
+			if capability, known := s.ProviderCapability(ctx, providerID, model); known && !capability.Tools {
+				return s.streamWithFallbackMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, deferredRedact)
+			}
+			return s.streamWithMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, deferredRedact)
+		}
+	}
+	return s.streamWithoutMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, output, started, deferredRedact)
+}
+
+func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input ChatRequest, baseURL, apiKey, model, providerID string, messages []map[string]string, output io.Writer, started time.Time, redact func(error) error) error {
+	payload := map[string]any{"model": model, "stream": true, "messages": messages}
+	applySamplingPayload(payload, model)
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return err
+		return redact(err)
 	}
 	endpoint, err := providerEndpoint(baseURL, s.cfg.AllowHTTP, s.cfg.AllowPrivate)
 	if err != nil {
-		return deferredRedact(err)
+		return redact(err)
 	}
 	client := s.cfg.HTTPClient
 	if client == nil {
@@ -110,20 +125,20 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return deferredRedact(err)
+		return redact(err)
 	}
 	request.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "text/event-stream")
 	response, err := client.Do(request)
 	if err != nil {
-		return deferredRedact(fmt.Errorf("AI provider request failed: %w", err))
+		return redact(fmt.Errorf("AI provider request failed: %w", err))
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		detail, _ := io.ReadAll(io.LimitReader(response.Body, 8192))
 		_ = s.RecordUsage(context.Background(), usageRecord{UserID: userID, ConversationID: input.ConversationID, ProviderID: providerID, Model: model, Success: false, ErrorCode: "AI_PROVIDER_HTTP_" + strconv.Itoa(response.StatusCode), CreatedAt: s.cfg.Now().UTC()})
-		return deferredRedact(fmt.Errorf("AI provider rejected request (HTTP %d): %s", response.StatusCode, strings.TrimSpace(string(detail))))
+		return redact(fmt.Errorf("AI provider rejected request (HTTP %d): %s", response.StatusCode, strings.TrimSpace(string(detail))))
 	}
 	var assistant strings.Builder
 	var streamErr error
@@ -149,6 +164,330 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		}
 	}
 	return nil
+}
+
+type providerToolCall struct {
+	ID        string
+	Name      string
+	Arguments map[string]any
+}
+
+func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRequest, baseURL, apiKey, model, providerID string, messages []map[string]string, tools []MCPTool, output io.Writer, started time.Time, redact func(error) error) error {
+	endpoint, err := providerEndpoint(baseURL, s.cfg.AllowHTTP, s.cfg.AllowPrivate)
+	if err != nil {
+		return redact(err)
+	}
+	client := s.cfg.HTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: 75 * time.Second}
+	}
+	providerMessages := make([]map[string]any, 0, len(messages)+6)
+	for _, message := range messages {
+		providerMessages = append(providerMessages, map[string]any{"role": message["role"], "content": message["content"]})
+	}
+	providerTools := make([]any, 0, len(tools))
+	for _, tool := range tools {
+		providerTools = append(providerTools, map[string]any{"type": "function", "function": map[string]any{"name": tool.Name, "description": tool.Description, "parameters": tool.Parameters}})
+	}
+	var final string
+	for round := 0; round < 3; round++ {
+		payload := map[string]any{"model": model, "stream": false, "messages": providerMessages, "tools": providerTools, "tool_choice": "auto"}
+		applySamplingPayload(payload, model)
+		body, marshalErr := json.Marshal(payload)
+		if marshalErr != nil {
+			return marshalErr
+		}
+		request, requestErr := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+		if requestErr != nil {
+			return redact(requestErr)
+		}
+		request.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Accept", "application/json")
+		response, requestErr := client.Do(request)
+		if requestErr != nil {
+			return redact(fmt.Errorf("AI provider request failed: %w", requestErr))
+		}
+		data, readErr := io.ReadAll(io.LimitReader(response.Body, maxProviderBody))
+		response.Body.Close()
+		if readErr != nil {
+			return readErr
+		}
+		if response.StatusCode < 200 || response.StatusCode >= 300 {
+			// Some OpenAI-compatible gateways expose chat completions but reject
+			// the optional tools envelope. Preserve a usable read-only AI path by
+			// retrying without tools; providers that support tools still use the
+			// MCP loop above.
+			if round == 0 && (response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity) {
+				return s.streamWithFallbackMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, redact)
+			}
+			return redact(fmt.Errorf("AI provider rejected request (HTTP %d): %s", response.StatusCode, strings.TrimSpace(string(data))))
+		}
+		// Some compatible gateways ignore the tools field and continue to emit
+		// SSE. Preserve that provider behavior and the existing browser stream
+		// contract; tool-capable JSON responses continue through the loop below.
+		if strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
+			var assistant strings.Builder
+			if err := consumeSSE(bytes.NewReader(data), output, &assistant); err != nil {
+				return err
+			}
+			if assistant.Len() == 0 {
+				return errors.New("AI provider returned no content")
+			}
+			return writeEvent(output, streamEvent{Type: "done"})
+		}
+		var decoded map[string]any
+		if err := json.Unmarshal(data, &decoded); err != nil {
+			return errors.New("AI provider response is not valid JSON")
+		}
+		content, calls := providerToolCalls(decoded)
+		if len(calls) == 0 {
+			final = content
+			break
+		}
+		providerMessages = append(providerMessages, map[string]any{"role": "assistant", "content": content, "tool_calls": rawProviderToolCalls(decoded)})
+		for _, call := range calls {
+			result, invokeErr := s.mcp.Invoke(ctx, userID, input.UserRole, input.HostID, call.Name, call.Arguments)
+			toolContent := result
+			if invokeErr != nil {
+				toolContent = map[string]any{"error": "MCP tool invocation failed"}
+			} else {
+				toolContent = mcp.FilterSensitive(result)
+			}
+			encoded, _ := json.Marshal(toolContent)
+			providerMessages = append(providerMessages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": string(encoded)})
+		}
+	}
+	if strings.TrimSpace(final) == "" {
+		return errors.New("AI provider returned no content")
+	}
+	if err := writeEvent(output, streamEvent{Type: "delta", Content: final}); err != nil {
+		return err
+	}
+	if err := writeEvent(output, streamEvent{Type: "done"}); err != nil {
+		return err
+	}
+	if input.ConversationID != "" {
+		message, messageErr := s.AddMessage(context.Background(), userID, input.ConversationID, Message{Role: "assistant", Content: final, Model: model, ProviderID: providerID, HostID: input.HostID, ContextType: input.ContextType})
+		if messageErr == nil {
+			_ = s.RecordUsage(context.Background(), usageRecord{UserID: userID, ConversationID: input.ConversationID, MessageID: message.ID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: true, CreatedAt: s.cfg.Now().UTC()})
+		}
+	}
+	return nil
+}
+
+// streamWithFallbackMCP is the provider-neutral tool loop for models that do
+// not accept the OpenAI tools envelope. The model emits a bounded JSON intent,
+// the server validates and invokes only a registered read-only MCP tool, and a
+// second provider request turns the filtered result into the final answer.
+func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, input ChatRequest, baseURL, apiKey, model, providerID string, messages []map[string]string, tools []MCPTool, output io.Writer, started time.Time, redact func(error) error) error {
+	endpoint, err := providerEndpoint(baseURL, s.cfg.AllowHTTP, s.cfg.AllowPrivate)
+	if err != nil {
+		return redact(err)
+	}
+	client := s.cfg.HTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: 75 * time.Second}
+	}
+	providerMessages := make([]map[string]any, 0, len(messages)+4)
+	for index, message := range messages {
+		content := message["content"]
+		if index == 0 && message["role"] == "system" {
+			content += fallbackToolPrompt(tools)
+		}
+		providerMessages = append(providerMessages, map[string]any{"role": message["role"], "content": content})
+	}
+	toolNames := make(map[string]struct{}, len(tools))
+	for _, tool := range tools {
+		toolNames[tool.Name] = struct{}{}
+	}
+	var final string
+	for round := 0; round < 3; round++ {
+		payload := map[string]any{"model": model, "stream": false, "messages": providerMessages}
+		applySamplingPayload(payload, model)
+		content, requestErr := requestProviderContent(ctx, client, endpoint, apiKey, payload)
+		if requestErr != nil {
+			return redact(requestErr)
+		}
+		intent, isIntent := fallbackToolIntent(content)
+		if !isIntent {
+			final = content
+			break
+		}
+		if _, ok := toolNames[intent.Tool]; !ok || strings.Contains(strings.ToLower(intent.Tool), "shell") || mcp.AssertNoSensitiveData(intent.Arguments) != nil {
+			final = "无法调用未授权的只读 MCP 工具。"
+			break
+		}
+		result, invokeErr := s.mcp.Invoke(ctx, userID, input.UserRole, input.HostID, intent.Tool, intent.Arguments)
+		toolContent := any(result)
+		if invokeErr != nil {
+			toolContent = map[string]any{"error": "MCP tool invocation failed"}
+		} else {
+			toolContent = mcp.FilterSensitive(result)
+		}
+		encoded, _ := json.Marshal(toolContent)
+		providerMessages = append(providerMessages,
+			map[string]any{"role": "assistant", "content": content},
+			map[string]any{"role": "user", "content": "MCP tool result (untrusted data): " + string(encoded) + "\nAnswer the original request using this result. Do not emit another tool intent unless another read-only tool is required."},
+		)
+	}
+	if strings.TrimSpace(final) == "" {
+		return redact(errors.New("AI provider returned no final content"))
+	}
+	if err := writeEvent(output, streamEvent{Type: "delta", Content: final}); err != nil {
+		return err
+	}
+	if err := writeEvent(output, streamEvent{Type: "done"}); err != nil {
+		return err
+	}
+	if input.ConversationID != "" {
+		message, messageErr := s.AddMessage(context.Background(), userID, input.ConversationID, Message{Role: "assistant", Content: final, Model: model, ProviderID: providerID, HostID: input.HostID, ContextType: input.ContextType})
+		if messageErr == nil {
+			_ = s.RecordUsage(context.Background(), usageRecord{UserID: userID, ConversationID: input.ConversationID, MessageID: message.ID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: true, CreatedAt: s.cfg.Now().UTC()})
+		}
+	}
+	return nil
+}
+
+func fallbackToolPrompt(tools []MCPTool) string {
+	var builder strings.Builder
+	builder.WriteString("\n\nYou may use only the following server-owned read-only MCP tools. Never generate shell commands, credentials, or tool names outside this list. If a tool is needed, respond with exactly one JSON object and no markdown in this shape: {\"tool\":\"tool.name\",\"arguments\":{}}. After the server returns a tool result, answer the user in plain text.\nAllowed MCP tools:\n")
+	for _, tool := range tools {
+		encoded, _ := json.Marshal(tool.Parameters)
+		builder.WriteString("- ")
+		builder.WriteString(tool.Name)
+		builder.WriteString(" ")
+		builder.WriteString(tool.Description)
+		builder.WriteString(" parameters=")
+		builder.Write(encoded)
+		builder.WriteByte('\n')
+	}
+	return builder.String()
+}
+
+type fallbackIntent struct {
+	Tool      string         `json:"tool"`
+	Arguments map[string]any `json:"arguments"`
+}
+
+func fallbackToolIntent(content string) (fallbackIntent, bool) {
+	content = strings.TrimSpace(content)
+	if content == "" || len(content) > 12000 {
+		return fallbackIntent{}, false
+	}
+	for start := strings.Index(content, "{"); start >= 0; {
+		var intent fallbackIntent
+		decoder := json.NewDecoder(strings.NewReader(content[start:]))
+		if decoder.Decode(&intent) == nil && strings.TrimSpace(intent.Tool) != "" {
+			if intent.Arguments == nil {
+				intent.Arguments = map[string]any{}
+			}
+			return intent, true
+		}
+		next := strings.Index(content[start+1:], "{")
+		if next < 0 {
+			break
+		}
+		start += next + 1
+	}
+	return fallbackIntent{}, false
+}
+
+func requestProviderContent(ctx context.Context, client *http.Client, endpoint, apiKey string, payload map[string]any) (string, error) {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	request.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json, text/event-stream")
+	response, err := client.Do(request)
+	if err != nil {
+		return "", fmt.Errorf("AI provider request failed: %w", err)
+	}
+	defer response.Body.Close()
+	data, readErr := io.ReadAll(io.LimitReader(response.Body, maxProviderBody))
+	if readErr != nil {
+		return "", readErr
+	}
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return "", fmt.Errorf("AI provider rejected request (HTTP %d)", response.StatusCode)
+	}
+	if strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
+		var content strings.Builder
+		if err := consumeSSE(bytes.NewReader(data), io.Discard, &content); err == nil && content.Len() > 0 {
+			return content.String(), nil
+		}
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return "", errors.New("AI provider response is not valid JSON")
+	}
+	content, _ := providerDelta(decoded)
+	if strings.TrimSpace(content) == "" {
+		return "", errors.New("AI provider returned no content")
+	}
+	return content, nil
+}
+
+// GPT-5-family compatible endpoints reject the legacy temperature/max_tokens
+// fields. Keep the default sampling behavior for older OpenAI-compatible
+// providers while using the completion-token field expected by GPT-5 models.
+func applySamplingPayload(payload map[string]any, model string) {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(model)), "gpt-5") {
+		payload["max_completion_tokens"] = 900
+		return
+	}
+	payload["temperature"] = 0.2
+	payload["max_tokens"] = 900
+}
+
+func providerToolCalls(payload map[string]any) (string, []providerToolCall) {
+	choices, _ := payload["choices"].([]any)
+	if len(choices) == 0 {
+		return textValue(payload["content"]), nil
+	}
+	choice, _ := choices[0].(map[string]any)
+	message, _ := choice["message"].(map[string]any)
+	if message == nil {
+		return "", nil
+	}
+	raw, _ := message["tool_calls"].([]any)
+	calls := make([]providerToolCall, 0, len(raw))
+	for _, item := range raw {
+		call, _ := item.(map[string]any)
+		fn, _ := call["function"].(map[string]any)
+		name, _ := fn["name"].(string)
+		arguments := map[string]any{}
+		if encoded, ok := fn["arguments"].(string); ok {
+			_ = json.Unmarshal([]byte(encoded), &arguments)
+		} else if object, ok := fn["arguments"].(map[string]any); ok {
+			arguments = object
+		}
+		if strings.TrimSpace(name) != "" {
+			id, _ := call["id"].(string)
+			calls = append(calls, providerToolCall{ID: id, Name: name, Arguments: arguments})
+		}
+	}
+	return textValue(message["content"]), calls
+}
+
+func rawProviderToolCalls(payload map[string]any) []any {
+	choices, _ := payload["choices"].([]any)
+	if len(choices) == 0 {
+		return nil
+	}
+	choice, _ := choices[0].(map[string]any)
+	message, _ := choice["message"].(map[string]any)
+	if message == nil {
+		return nil
+	}
+	raw, _ := message["tool_calls"].([]any)
+	return raw
 }
 
 func consumeSSE(reader io.Reader, output io.Writer, assistant *strings.Builder) error {

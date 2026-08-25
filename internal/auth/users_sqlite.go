@@ -100,7 +100,7 @@ func (s *sqliteStore) setPassword(ctx context.Context, id, password string) erro
 	if err != nil {
 		return err
 	}
-	result, err := s.database.ExecContext(ctx, `UPDATE users SET password_salt=?, password_hash=?, updated_at=? WHERE id=? AND deleted_at=''`, salt, hash, nowISO(), id)
+	result, err := s.database.ExecContext(ctx, `UPDATE users SET password_salt=?, password_hash=?, password_reset_required=0, password_reset_expires_at='', updated_at=? WHERE id=? AND deleted_at=''`, salt, hash, nowISO(), id)
 	if err != nil {
 		return err
 	}
@@ -108,6 +108,31 @@ func (s *sqliteStore) setPassword(ctx context.Context, id, password string) erro
 		return ErrUserNotFound
 	}
 	return nil
+}
+
+func (s *sqliteStore) resetAdminPassword(ctx context.Context, id, password, expiresAt string) (ManagedUser, error) {
+	if password == "" || expiresAt == "" {
+		return ManagedUser{}, errors.New("password and expiry are required")
+	}
+	salt, hash, err := hashPassword(password)
+	if err != nil {
+		return ManagedUser{}, err
+	}
+	now := nowISO()
+	result, err := s.database.ExecContext(ctx, `UPDATE users SET password_salt=?, password_hash=?, password_reset_required=1, password_reset_expires_at=?, updated_at=? WHERE id=? AND role='admin' AND enabled=1 AND status='active' AND deleted_at=''`, salt, hash, expiresAt, now, id)
+	if err != nil {
+		return ManagedUser{}, err
+	}
+	if n, _ := result.RowsAffected(); n != 1 {
+		return ManagedUser{}, ErrUserNotFound
+	}
+	var user ManagedUser
+	err = s.database.QueryRowContext(ctx, `SELECT id, username, role, status, last_login_at, created_at FROM users WHERE id=?`, id).
+		Scan(&user.ID, &user.Username, &user.Role, &user.Status, &user.LastLoginAt, &user.CreatedAt)
+	if err != nil {
+		return ManagedUser{}, ErrUserNotFound
+	}
+	return user, nil
 }
 
 func (s *sqliteStore) softDeleteUser(ctx context.Context, id string) error {

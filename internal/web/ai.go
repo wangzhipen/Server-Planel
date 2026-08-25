@@ -47,6 +47,10 @@ func (s *Server) aiAPI(writer http.ResponseWriter, request *http.Request) {
 			writeAPIError(writer, http.StatusBadRequest, "provider id required")
 			return
 		}
+		if strings.HasSuffix(rest, "/capability-override") {
+			s.aiProviderCapabilityOverride(writer, request, user, strings.TrimSuffix(rest, "/capability-override"))
+			return
+		}
 		if strings.HasSuffix(rest, "/test") {
 			s.aiProviderTest(writer, request, user, strings.TrimSuffix(rest, "/test"))
 			return
@@ -77,6 +81,66 @@ func (s *Server) aiAPI(writer http.ResponseWriter, request *http.Request) {
 		s.aiChat(writer, request, user)
 	default:
 		writeAPIError(writer, http.StatusNotFound, "AI endpoint not found")
+	}
+}
+
+func (s *Server) aiProviderCapabilityOverride(writer http.ResponseWriter, request *http.Request, user auth.User, providerID string) {
+	if user.Role != "admin" {
+		writeAPIError(writer, http.StatusForbidden, "admin access required")
+		return
+	}
+	providerID = strings.TrimSpace(providerID)
+	if providerID == "" {
+		writeAPIError(writer, http.StatusBadRequest, "provider id required")
+		return
+	}
+	model := strings.TrimSpace(request.URL.Query().Get("model"))
+	if request.Method == http.MethodPost {
+		var input struct {
+			Model                 string `json:"model"`
+			SupportsToolsOverride bool   `json:"supportsToolsOverride"`
+			Reason                string `json:"reason"`
+			ExpiresInHours        int    `json:"expiresInHours"`
+		}
+		if !decodeAgentRequest(writer, request, &input) {
+			return
+		}
+		model = strings.TrimSpace(input.Model)
+		if input.ExpiresInHours == 0 {
+			input.ExpiresInHours = 24
+		}
+		override, err := s.services.AI.CreateProviderCapabilityOverride(request.Context(), providerID, model, input.SupportsToolsOverride, input.Reason, user.Username, time.Duration(input.ExpiresInHours)*time.Hour)
+		if err != nil {
+			writeAIError(writer, err)
+			return
+		}
+		s.recordAudit(request.Context(), user, "ai.provider.capability_override.create", "", providerID+"/"+model, "success", "provider capability override created")
+		s.PublishRuntimeEvent("contract.changed")
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "override": override})
+		return
+	}
+	if model == "" {
+		writeAPIError(writer, http.StatusBadRequest, "model required")
+		return
+	}
+	switch request.Method {
+	case http.MethodGet:
+		override, ok := s.services.AI.ProviderCapabilityOverride(request.Context(), providerID, model)
+		if !ok {
+			writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "override": nil})
+			return
+		}
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "override": override})
+	case http.MethodDelete:
+		if err := s.services.AI.DeleteProviderCapabilityOverride(request.Context(), providerID, model); err != nil {
+			writeAIError(writer, err)
+			return
+		}
+		s.recordAudit(request.Context(), user, "ai.provider.capability_override.delete", "", providerID+"/"+model, "success", "provider capability override deleted")
+		s.PublishRuntimeEvent("contract.changed")
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true})
+	default:
+		aiMethod(writer)
 	}
 }
 
@@ -146,17 +210,24 @@ func (s *Server) aiProviderTest(writer http.ResponseWriter, request *http.Reques
 		aiMethod(writer)
 		return
 	}
-	store := s.aiProviderStore()
-	if store == nil {
-		writeAPIError(writer, http.StatusServiceUnavailable, "AI provider store unavailable")
+	if user.Role != "admin" {
+		writeAPIError(writer, http.StatusForbidden, "admin access required")
 		return
 	}
-	if err := store.Test(request.Context(), id); err != nil {
+	var input struct {
+		Model string `json:"model"`
+	}
+	if request.Body != nil && request.ContentLength != 0 && !decodeAgentRequest(writer, request, &input) {
+		return
+	}
+	report, err := s.services.AI.TestProviderCapabilities(request.Context(), id, input.Model)
+	if err != nil {
 		writeAIError(writer, err)
 		return
 	}
-	s.recordAudit(request.Context(), user, "ai.provider.test", "", id, "success", "AI provider connection ok")
-	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "status": "ok"})
+	s.recordAudit(request.Context(), user, "ai.provider.test", "", id, "success", "AI provider capability probe completed")
+	s.PublishRuntimeEvent("contract.changed")
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "status": "ok", "capabilities": report})
 }
 
 // aiSuggest returns curated, read-only diagnostic command suggestions for the

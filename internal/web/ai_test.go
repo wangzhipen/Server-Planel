@@ -15,6 +15,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/mcp"
 	"github.com/dapenginfo/server-panel-v4/internal/migration"
 )
 
@@ -197,6 +198,66 @@ func TestAIProviderTestEndpointUsesManagedProvider(t *testing.T) {
 	}
 }
 
+func TestAIProviderCapabilityOverrideIsAdminOnlyAndExpires(t *testing.T) {
+	users := auth.NewMemoryStore()
+	users.AddUser(auth.User{ID: "admin", Username: "admin", Role: "admin", Password: "pw", Enabled: true})
+	users.AddUser(auth.User{ID: "member", Username: "member", Role: "member", Password: "pw", Enabled: true})
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "ai-capability-override.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	authService := auth.NewService(users, time.Hour)
+	service := ai.NewService(migrations.Database(), ai.Config{ProviderID: "lingyun", ProviderName: "LingYun", Model: "gpt-5.5", BaseURL: "https://provider.example.com", APIKey: "server-secret"})
+	if err := service.SaveProviderCapability(context.Background(), ai.CapabilityReport{Provider: "lingyun", Model: "gpt-5.5", Chat: true, Stream: true, Tools: true, JSONMode: true}); err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(Services{Auth: authService, Hosts: hosts.NewAccessResolver(hosts.NewMemoryRepository(), nil), AI: service, StaticDir: filepath.Join("web", "static")})
+	admin, _, err := authService.Login(context.Background(), "admin", "pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	member, _, err := authService.Login(context.Background(), "member", "pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v4/ai/providers/lingyun/capability-override"
+	payload := `{"model":"gpt-5.5","supportsToolsOverride":false,"reason":"Release Gate fallback validation","expiresInHours":1}`
+	request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(payload))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: member.Token})
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusForbidden {
+		t.Fatalf("member override=%d want 403", response.Code)
+	}
+
+	request = httptest.NewRequest(http.MethodPost, path, strings.NewReader(payload))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: admin.Token})
+	response = httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"supportsToolsOverride":false`) {
+		t.Fatalf("admin override=%d %s", response.Code, response.Body.String())
+	}
+	report, known := service.ProviderCapability(context.Background(), "lingyun", "gpt-5.5")
+	if !known || report.Tools {
+		t.Fatalf("override did not affect router capability: known=%v report=%+v", known, report)
+	}
+
+	request = httptest.NewRequest(http.MethodDelete, path+"?model=gpt-5.5", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: admin.Token})
+	response = httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("delete override=%d %s", response.Code, response.Body.String())
+	}
+	report, known = service.ProviderCapability(context.Background(), "lingyun", "gpt-5.5")
+	if !known || !report.Tools {
+		t.Fatalf("delete did not restore router capability: known=%v report=%+v", known, report)
+	}
+}
+
 func TestAISuggestRequiresAuthAndReturnsRiskLevels(t *testing.T) {
 	users := auth.NewMemoryStore()
 	users.AddUser(auth.User{ID: "member", Username: "member", Role: "member", Password: "pw", Enabled: true})
@@ -274,5 +335,49 @@ func TestAIOpsAnalysisSendsReadOnlyStructuredContext(t *testing.T) {
 	server.ServeHTTP(response, request)
 	if response.Code != http.StatusOK || !strings.Contains(body, "logs: recent=1") || strings.Contains(body, "password=") {
 		t.Fatalf("ops context response=%d body=%s providerBody=%s", response.Code, response.Body.String(), body)
+	}
+}
+
+func TestFallbackUsesProductionMCPGatewayPermissionBoundary(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		var payload map[string]any
+		_ = json.NewDecoder(request.Body).Decode(&payload)
+		messages, _ := payload["messages"].([]any)
+		writer.Header().Set("Content-Type", "application/json")
+		if len(messages) <= 2 {
+			_, _ = writer.Write([]byte(`{"choices":[{"message":{"content":"{\"tool\":\"test.host.info\",\"arguments\":{}}"}}]}`))
+			return
+		}
+		encoded, _ := json.Marshal(messages)
+		if !strings.Contains(string(encoded), "MCP tool invocation failed") {
+			t.Fatalf("fallback did not receive gateway denial: %s", encoded)
+		}
+		_, _ = writer.Write([]byte(`{"choices":[{"message":{"content":"permission preserved"}}]}`))
+	}))
+	defer upstream.Close()
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "fallback-gateway.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	users := auth.NewMemoryStore()
+	users.AddUser(auth.User{ID: "member", Username: "member", Role: "member", Password: "pw", Enabled: true})
+	authService := auth.NewService(users, time.Hour)
+	hostResolver := hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "host-1", Enabled: true}), map[string][]string{"member": {}})
+	aiService := ai.NewService(migrations.Database(), ai.Config{ProviderID: "test", BaseURL: upstream.URL, Model: "test-model", APIKey: "key", AllowHTTP: true, AllowPrivate: true})
+	registry := mcp.NewRegistry(nil)
+	if err := registry.Register(webMCPConnector{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := aiService.SaveProviderCapability(context.Background(), ai.CapabilityReport{Provider: "test", Model: "test-model", Chat: true, Stream: true, Tools: false}); err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(Services{Database: migrations.Database(), Auth: authService, Hosts: hostResolver, AI: aiService, MCPRegistry: registry, MCP: mcp.NewGateway(registry, hostResolver, &webMCPAudit{})})
+	var output strings.Builder
+	if err := aiService.Stream(context.Background(), "member", ai.ChatRequest{ProviderID: "test", Model: "test-model", HostID: "host-1", UserRole: "member", Messages: []ai.ChatMessage{{Role: "user", Content: "check"}}}, &output); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), "permission preserved") || server == nil {
+		t.Fatalf("fallback gateway permission test failed: %q", output.String())
 	}
 }

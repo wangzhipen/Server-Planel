@@ -129,8 +129,9 @@
     const renderList = providers => {
       const list = aiPane.querySelector('#aiCustomProviderList');
       if (!list) return;
+      const capabilityText = capability => capability ? `Chat: ${capability.chat ? 'YES' : 'NO'} · Stream: ${capability.stream ? 'YES' : 'NO'} · Tools: ${capability.tools ? 'YES' : 'NO'} · Fallback: ${capability.fallback ? 'YES' : 'NO'}` : '尚未测试能力';
       list.innerHTML = providers.length
-        ? providers.map(provider => `<article class="ai-custom-provider"><div class="ai-custom-provider-main"><strong>${escapeHtml(provider.name || provider.id)}</strong><span>${escapeHtml(provider.model || '未指定模型')}</span><small>服务端配置 · ${provider.reasoning ? '支持深度思考' : '标准模式'}</small></div></article>`).join('')
+        ? providers.map(provider => `<article class="ai-custom-provider"><div class="ai-custom-provider-main"><strong>${escapeHtml(provider.name || provider.id)}</strong><span>${escapeHtml(provider.model || '未指定模型')}</span><small>服务端配置 · ${provider.reasoning ? '支持深度思考' : '标准模式'}</small><small class="ai-capability-report">${escapeHtml(capabilityText(provider.capabilities))}</small></div></article>`).join('')
         : '<p class="ai-custom-empty">服务端未配置 AI Provider。</p>';
     };
     const hint = aiPane.querySelector('#aiApiKeyStatus');
@@ -150,7 +151,7 @@
         presetSelect.innerHTML = '<option value="">未配置</option>';
       }
       renderList(providers);
-      if (hint) hint.textContent = providers.length ? 'AI 服务由服务端环境变量配置（Provider / Base URL / API Key），此页仅展示，不会保存任何密钥。' : '服务端未配置 AI Provider，AI 助手暂不可用。';
+      if (hint) hint.textContent = providers.length ? 'AI 服务由服务端配置；能力探测结果决定 Native Tools 或安全 Fallback Tool Loop。API Key 不会返回到浏览器。' : '服务端未配置 AI Provider，AI 助手暂不可用。';
     }).catch(() => {
       renderList([]);
       if (hint) hint.textContent = 'AI 服务暂不可用，无法读取服务端 Provider 配置。';

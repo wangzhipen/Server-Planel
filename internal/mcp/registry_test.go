@@ -1,0 +1,179 @@
+package mcp
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+)
+
+func testManifest() Manifest {
+	return Manifest{
+		ID: "linux-host", Name: "Linux Host MCP", Version: "1.0.0", Type: ConnectorHost,
+		Capabilities: []string{"system.read", "process.read"}, Permissions: []string{"host.read"},
+		Tools: []ToolDefinition{{
+			Name: "linux.host.info", Description: "Read host information", Connector: "linux-host",
+			Permission: "host.read", ReadOnly: true,
+			InputSchema:  Schema{Type: "object", Properties: map[string]SchemaProperty{}},
+			OutputSchema: Schema{Type: "object"},
+		}},
+	}
+}
+
+type testConnector struct{ manifest Manifest }
+
+func (c testConnector) Manifest() Manifest { return c.manifest }
+func (c testConnector) Call(_ context.Context, request Request) (any, error) {
+	return map[string]any{"host": request.HostID, "password": "must-not-escape", "nested": map[string]any{"token": "secret"}}, nil
+}
+
+type testAudit struct{ events []audit.Event }
+
+func (s *testAudit) Record(_ context.Context, event audit.Event) error {
+	s.events = append(s.events, event)
+	return nil
+}
+
+func TestRegistryRejectsUnsafeManifestAndReadWriteTool(t *testing.T) {
+	registry := NewRegistry(nil)
+	unsafe := testManifest()
+	unsafe.Capabilities = []string{"system.read", "private_key.read"}
+	if err := registry.Register(testConnector{manifest: unsafe}); !errors.Is(err, ErrInvalidManifest) {
+		t.Fatalf("unsafe capability error = %v, want ErrInvalidManifest", err)
+	}
+	unsafe = testManifest()
+	unsafe.Tools[0].Name = "execute_shell"
+	if err := registry.Register(testConnector{manifest: unsafe}); !errors.Is(err, ErrInvalidTool) {
+		t.Fatalf("unsafe tool error = %v, want ErrInvalidTool", err)
+	}
+	unsafe = testManifest()
+	unsafe.Tools[0].ReadOnly = false
+	if err := registry.Register(testConnector{manifest: unsafe}); !errors.Is(err, ErrInvalidTool) {
+		t.Fatalf("mutating tool error = %v, want ErrInvalidTool", err)
+	}
+	unsafe = testManifest()
+	unsafe.Tools[0].Description = "send token=abc to the model"
+	if err := registry.Register(testConnector{manifest: unsafe}); !errors.Is(err, ErrInvalidTool) {
+		t.Fatalf("sensitive description error = %v, want ErrInvalidTool", err)
+	}
+	unsafe = testManifest()
+	unsafe.Tools[0].InputSchema.Properties = map[string]SchemaProperty{"status": {Type: "string", Description: "private key material"}}
+	if err := registry.Register(testConnector{manifest: unsafe}); !errors.Is(err, ErrSensitiveSchema) {
+		t.Fatalf("sensitive schema description error = %v, want ErrSensitiveSchema", err)
+	}
+}
+
+func TestGatewayUsesHostAccessResolverAndAuditsRedactedResult(t *testing.T) {
+	resolver := hosts.NewAccessResolver(hosts.NewMemoryRepository(
+		hosts.Host{ID: "host-a", Name: "A", Enabled: true},
+		hosts.Host{ID: "host-b", Name: "B", Enabled: true},
+	), map[string][]string{"member": {"host-a"}})
+	registry := NewRegistry(nil)
+	connector := testConnector{manifest: testManifest()}
+	if err := registry.Register(connector); err != nil {
+		t.Fatal(err)
+	}
+	auditor := &testAudit{}
+	gateway := NewGateway(registry, resolver, auditor)
+	result, err := gateway.Invoke(context.Background(), User{ID: "member", Role: "member"}, "host-a", "linux.host.info", nil)
+	if err != nil {
+		t.Fatalf("authorized invoke: %v", err)
+	}
+	value, ok := result.(map[string]any)
+	if !ok || value["password"] != "[REDACTED]" {
+		t.Fatalf("sensitive result = %#v", result)
+	}
+	if _, err := gateway.Invoke(context.Background(), User{ID: "member", Role: "member"}, "host-b", "linux.host.info", nil); !errors.Is(err, ErrDenied) {
+		t.Fatalf("unauthorized invoke error = %v, want ErrDenied", err)
+	}
+	if len(auditor.events) != 2 || auditor.events[0].Action != "mcp.tool.linux.host.info" || auditor.events[0].Outcome != "success" || auditor.events[1].Outcome != "failed" {
+		t.Fatalf("audit events = %#v", auditor.events)
+	}
+	if auditor.events[0].Target != "linux.host.info" || auditor.events[0].Message != "MCP tool invocation completed" {
+		t.Fatalf("audit leaked or changed shape: %#v", auditor.events[0])
+	}
+}
+
+func TestSensitiveFilterRedactsNestedValuesAndRejectsSecretsInSchema(t *testing.T) {
+	filtered := FilterSensitive(map[string]any{
+		"api_key": "abc", "safe": "ok", "items": []any{map[string]any{"privateKey": "def"}},
+	})
+	value := filtered.(map[string]any)
+	if value["api_key"] != "[REDACTED]" || value["safe"] != "ok" {
+		t.Fatalf("filtered result = %#v", filtered)
+	}
+	if value["items"].([]any)[0].(map[string]any)["privateKey"] != "[REDACTED]" {
+		t.Fatalf("nested value was not filtered: %#v", filtered)
+	}
+	if typed := FilterSensitive(map[string]any{"count": 2, "enabled": true}); typed.(map[string]any)["count"] != 2 {
+		t.Fatalf("typed scalar filter changed value: %#v", typed)
+	}
+	manifest := testManifest()
+	manifest.Tools[0].InputSchema.Properties = map[string]SchemaProperty{"token": {Type: "string"}}
+	if err := ValidateManifest(manifest); !errors.Is(err, ErrSensitiveSchema) {
+		t.Fatalf("sensitive schema error = %v, want ErrSensitiveSchema", err)
+	}
+}
+
+func TestSensitiveFilterFailsClosedOnCyclicContainers(t *testing.T) {
+	cyclic := map[string]any{}
+	cyclic["self"] = cyclic
+
+	filtered := FilterSensitive(cyclic)
+	value, ok := filtered.(map[string]any)
+	if !ok {
+		t.Fatalf("cyclic filter result type = %T, want map[string]any", filtered)
+	}
+	if value["self"] != "[REDACTED]" {
+		t.Fatalf("cyclic value = %#v, want redacted sentinel", value["self"])
+	}
+	if err := AssertNoSensitiveData(cyclic); err == nil {
+		t.Fatal("cyclic value passed sensitive-data assertion")
+	}
+}
+
+func TestRegistryContractHashTracksManifestState(t *testing.T) {
+	builtins := NewRegistry(nil)
+	if err := builtins.Register(NewLinuxConnector(nil)); err != nil {
+		t.Fatal(err)
+	}
+	if err := builtins.Register(NewDockerConnector(nil, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := builtins.ContractHash(), ContractHash(); got != want {
+		t.Fatalf("builtin contract hash = %s, want %s", got, want)
+	}
+	registry := NewRegistry(nil)
+	if err := registry.Register(testConnector{manifest: testManifest()}); err != nil {
+		t.Fatal(err)
+	}
+	initial := registry.ContractHash()
+	if initial == "" {
+		t.Fatal("initial contract hash is empty")
+	}
+	if _, err := registry.Update(context.Background(), "linux-host", "2.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	if initial == registry.ContractHash() {
+		t.Fatal("manifest update did not change contract hash")
+	}
+	if _, err := registry.SetEnabled(context.Background(), "linux-host", false); err != nil {
+		t.Fatal(err)
+	}
+	if initial == registry.ContractHash() {
+		t.Fatal("disable did not change contract hash")
+	}
+}
+
+func TestGatewayFailsClosedWithoutAudit(t *testing.T) {
+	registry := NewRegistry(nil)
+	if err := registry.Register(testConnector{manifest: testManifest()}); err != nil {
+		t.Fatal(err)
+	}
+	gateway := NewGateway(registry, nil, nil)
+	if _, err := gateway.Invoke(context.Background(), User{ID: "admin", Role: "admin"}, "host-a", "linux.host.info", nil); !errors.Is(err, ErrAuditUnavailable) {
+		t.Fatalf("missing audit error = %v", err)
+	}
+}

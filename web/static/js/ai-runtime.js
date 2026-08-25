@@ -18,7 +18,8 @@
   const usage = $('#aiUsageSummary');
   const contextSummary = $('#aiContextSummary');
   const contextPreview = $('#btnAiContextPreview');
-  const state = { providers: [], provider: null, conversationId: '', sending: false, reasoning: false };
+  const mcpToolsStatus = $('#aiMcpToolsStatus');
+  const state = { providers: [], provider: null, conversationId: '', sending: false, reasoning: false, mcpTools: [] };
 
   const escapeHtml = (value) => String(value ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const request = async (url, options = {}) => {
@@ -84,6 +85,13 @@
       }
       if (status) status.textContent = state.provider ? `${state.provider.name} / ${state.provider.model}` : '未配置模型';
       if (send) send.disabled = !state.provider;
+      try {
+        const mcpBody = await request('/api/v7/mcp/tools');
+        state.mcpTools = mcpBody.tools || [];
+        if (mcpToolsStatus) mcpToolsStatus.textContent = `MCP Tools: ${state.mcpTools.length}`;
+      } catch (_) {
+        if (mcpToolsStatus) mcpToolsStatus.textContent = 'MCP Tools: unavailable';
+      }
       if (messages) {
         messages.textContent = '';
         append('system', state.provider ? 'AI 已连接，可进行只读运维分析。' : '服务端尚未配置 AI Provider。');

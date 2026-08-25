@@ -102,6 +102,9 @@ func validate(request protocol.OperationRequest) error {
 		}
 		mutating = action == "create" || action == "update" || action == "delete"
 	}
+	if area == "logs" && action != "read" {
+		return ErrInvalidRequest
+	}
 	if mutating && !request.Confirm {
 		return ErrConfirmation
 	}
@@ -419,6 +422,15 @@ func unixCommand(request protocol.OperationRequest) (string, error) {
 		default:
 			return "", ErrInvalidRequest
 		}
+	case "logs":
+		if request.Action != "read" {
+			return "", ErrInvalidRequest
+		}
+		if request.Name != "" {
+			command = "journalctl -u " + name + " -n 100 --no-pager"
+		} else {
+			command = "journalctl -n 100 --no-pager"
+		}
 	case "cron":
 		return cronCommand(request)
 	case "website":
@@ -561,6 +573,11 @@ func windowsCommand(request protocol.OperationRequest) (string, error) {
 		default:
 			return "", ErrInvalidRequest
 		}
+	case "logs":
+		if request.Action != "read" {
+			return "", ErrInvalidRequest
+		}
+		command = "Get-WinEvent -LogName System -MaxEvents 100 | Format-List TimeCreated,Id,ProviderName,Message"
 	case "ports":
 		if request.Action != "list" && request.Action != "connections" {
 			return "", ErrInvalidRequest

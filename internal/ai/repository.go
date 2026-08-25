@@ -49,8 +49,11 @@ func ensureSchema(ctx context.Context, db *sql.DB) error {
 		user_id TEXT NOT NULL,
 		created_at TEXT NOT NULL
 	);
-	CREATE INDEX IF NOT EXISTS ai_usage_user_created ON ai_usage_records(user_id, created_at);`)
-	return err
+CREATE INDEX IF NOT EXISTS ai_usage_user_created ON ai_usage_records(user_id, created_at);`)
+	if err != nil {
+		return err
+	}
+	return ensureCapabilitySchema(ctx, db)
 }
 
 func createConversation(ctx context.Context, db *sql.DB, item Conversation) error {

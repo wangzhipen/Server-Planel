@@ -15,8 +15,10 @@ DATA=/var/lib/server-panel
 ENV_FILE=/etc/server-panel.env
 PANEL_BIN=${PANEL_BIN:-./server-panel-v4}
 AGENT_BIN=${AGENT_BIN:-./server-panel-v4-agent}
+PANELCTL_BIN=${PANELCTL_BIN:-./server-panelctl}
 WEB_DIR=${WEB_DIR:-./web}
 LEGACY_CSS_DIR=${LEGACY_CSS_DIR:-./css}
+SCHEMA_VERSION=${SCHEMA_VERSION:-10}
 HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:8080/health}
 READY_URL=${READY_URL:-http://127.0.0.1:8080/ready}
 AGENT_SERVICE=${AGENT_SERVICE:-server-panel-v4-agent.service}
@@ -59,6 +61,7 @@ echo "backup written to $BACKUP_DIR"
 install -d -m 755 "$STAGE_DIR"
 install -m 755 "$PANEL_BIN" "$STAGE_DIR/server-panel-v4"
 install -m 755 "$AGENT_BIN" "$STAGE_DIR/server-panel-v4-agent"
+install -m 755 "$PANELCTL_BIN" "$STAGE_DIR/server-panelctl"
 # Keep the root-owned helper target stable across atomic release switches. Do
 # not overwrite it until the new Panel has passed health/ready; otherwise a
 # failed release could leave the old Panel pointing at a new helper.
@@ -74,7 +77,7 @@ feature_hash=$(sed -n 's/.*"featureManifestHash": *"\([^"]*\)".*/\1/p' "$STAGE_D
 contract_version=$(sed -n 's/.*version:\"\([^\"]*\)\".*/\1/p' "$STAGE_DIR/web/static/generated/api-contract.js")
 [ -n "$contract_version" ] || { echo "contract version unavailable" >&2; exit 1; }
 cat > "$STAGE_DIR/release-manifest.json" <<EOF
-{"version":"$RUNTIME_VERSION","binaryHash":"$binary_hash","frontendHash":"$frontend_hash","contractHash":"$contract_hash","featureManifestHash":"$feature_hash","schemaVersion":7,"agentProtocol":"v4","contractVersion":"$contract_version","buildTime":"$STAMP"}
+{"version":"$RUNTIME_VERSION","binaryHash":"$binary_hash","frontendHash":"$frontend_hash","contractHash":"$contract_hash","featureManifestHash":"$feature_hash","schemaVersion":$SCHEMA_VERSION,"agentProtocol":"v4","contractVersion":"$contract_version","buildTime":"$STAMP"}
 EOF
 chmod 644 "$STAGE_DIR/VERSION" "$STAGE_DIR/release-manifest.json"
 chown -R server-panel:server-panel "$STAGE_DIR"

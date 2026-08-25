@@ -24,10 +24,31 @@ type Config struct {
 	Now          func() time.Time
 }
 
+// MCPTool is the provider-neutral, JSON-safe projection of a server-owned
+// read-only MCP tool. The bridge deliberately exposes no Agent or shell
+// implementation details.
+type MCPTool struct {
+	Name        string
+	Description string
+	Parameters  any
+}
+
+type MCPBridge struct {
+	Tools  func(context.Context) []MCPTool
+	Invoke func(context.Context, string, string, string, string, map[string]any) (any, error)
+}
+
 type Service struct {
 	db    *sql.DB
 	cfg   Config
 	store *ProviderStore
+	mcp   MCPBridge
+}
+
+func (s *Service) SetMCPBridge(bridge MCPBridge) {
+	if s != nil {
+		s.mcp = bridge
+	}
 }
 
 // SetProviderStore attaches the server-side provider registry (encrypted keys).
@@ -58,6 +79,7 @@ func NewService(db *sql.DB, cfg Config) *Service {
 	service := &Service{db: db, cfg: cfg}
 	if db != nil {
 		_ = ensureSchema(context.Background(), db)
+		_ = ensureCapabilitySchema(context.Background(), db)
 	}
 	return service
 }
@@ -71,11 +93,19 @@ func (s *Service) Providers() []Provider {
 	out := []Provider{}
 	if s.store != nil {
 		for _, item := range s.store.List(context.Background()) {
-			out = append(out, Provider{ID: item.ID, Name: item.Name, Model: item.Model, Reasoning: item.Reasoning})
+			capabilities := item.Capabilities
+			if report, ok := s.ProviderCapability(context.Background(), item.ID, item.Model); ok {
+				capabilities = &report
+			}
+			out = append(out, Provider{ID: item.ID, Name: item.Name, Model: item.Model, Reasoning: item.Reasoning, Capabilities: capabilities})
 		}
 	}
 	if s.db != nil && strings.TrimSpace(s.cfg.BaseURL) != "" && strings.TrimSpace(s.cfg.Model) != "" {
-		out = append(out, Provider{ID: s.cfg.ProviderID, Name: s.cfg.ProviderName, Model: s.cfg.Model, Reasoning: s.cfg.Reasoning})
+		var capabilities *CapabilityReport
+		if report, ok := s.ProviderCapability(context.Background(), s.cfg.ProviderID, s.cfg.Model); ok {
+			capabilities = &report
+		}
+		out = append(out, Provider{ID: s.cfg.ProviderID, Name: s.cfg.ProviderName, Model: s.cfg.Model, Reasoning: s.cfg.Reasoning, Capabilities: capabilities})
 	}
 	return out
 }

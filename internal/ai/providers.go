@@ -22,9 +22,9 @@ func parseTime(value string) time.Time {
 // Provider kinds supported by v4.1. All are OpenAI-compatible chat completions
 // APIs; DashScope (阿里百炼) is exposed as a named preset with its own base URL.
 const (
-	KindOpenAI   = "openai"
+	KindOpenAI    = "openai"
 	KindDashScope = "dashscope"
-	KindCustom   = "custom"
+	KindCustom    = "custom"
 )
 
 // StoredProvider is the server-side provider record. The API key is stored only
@@ -43,14 +43,15 @@ type StoredProvider struct {
 
 // ProviderPublic is the browser-safe projection: no plaintext key, only a mask.
 type ProviderPublic struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Kind      string `json:"kind"`
-	BaseURL   string `json:"baseUrl"`
-	Model     string `json:"model"`
-	Reasoning bool   `json:"reasoning"`
-	HasKey    bool   `json:"hasKey"`
-	KeyHint   string `json:"keyHint,omitempty"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Kind         string            `json:"kind"`
+	BaseURL      string            `json:"baseUrl"`
+	Model        string            `json:"model"`
+	Reasoning    bool              `json:"reasoning"`
+	HasKey       bool              `json:"hasKey"`
+	KeyHint      string            `json:"keyHint,omitempty"`
+	Capabilities *CapabilityReport `json:"capabilities,omitempty"`
 }
 
 // ProviderInput is the admin-supplied provider payload. APIKey may be empty on
@@ -60,7 +61,7 @@ type ProviderInput struct {
 	Kind      string `json:"kind"`
 	BaseURL   string `json:"baseUrl"`
 	Model     string `json:"model"`
-	Reasoning  bool   `json:"reasoning"`
+	Reasoning bool   `json:"reasoning"`
 	APIKey    string `json:"apiKey"`
 }
 
@@ -93,7 +94,10 @@ func (s *ProviderStore) ensureSchema(ctx context.Context) error {
 		created_at TEXT NOT NULL,
 		updated_at TEXT NOT NULL
 	)`)
-	return err
+	if err != nil {
+		return err
+	}
+	return ensureCapabilitySchema(ctx, s.db)
 }
 
 func (s *ProviderStore) available() bool { return s != nil && s.db != nil }
@@ -148,7 +152,11 @@ func (s *ProviderStore) Save(ctx context.Context, id string, input ProviderInput
 	if !ok {
 		return ProviderPublic{}, ErrUnavailable
 	}
-	return stored.public(s.box), nil
+	public := stored.public(s.box)
+	if capability, ok := readProviderCapability(ctx, s.db, stored.ID, stored.Model); ok {
+		public.Capabilities = &capability
+	}
+	return public, nil
 }
 
 func (s *ProviderStore) get(ctx context.Context, id string) (StoredProvider, bool) {
@@ -177,7 +185,7 @@ func (s *ProviderStore) List(ctx context.Context) []ProviderPublic {
 	if !s.available() {
 		return []ProviderPublic{}
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,name,kind,base_url,model,reasoning,api_key_enc,created_at,updated_at FROM ai_providers ORDER BY created_at`)
+	rows, err := s.db.QueryContext(ctx, `SELECT p.id,p.name,p.kind,p.base_url,p.model,p.reasoning,p.api_key_enc,p.created_at,p.updated_at,c.supports_chat,c.supports_tools,c.supports_stream,c.supports_json_mode,c.supports_vision,c.updated_at FROM ai_providers p LEFT JOIN provider_capabilities c ON c.provider=p.id AND c.model=p.model ORDER BY p.created_at`)
 	if err != nil {
 		return []ProviderPublic{}
 	}
@@ -187,11 +195,20 @@ func (s *ProviderStore) List(ctx context.Context) []ProviderPublic {
 		var p StoredProvider
 		var reasoning int
 		var created, updated string
-		if err := rows.Scan(&p.ID, &p.Name, &p.Kind, &p.BaseURL, &p.Model, &reasoning, &p.APIKeyEnc, &created, &updated); err != nil {
+		var chat, tools, stream, jsonMode, vision sql.NullInt64
+		var capabilityUpdated sql.NullString
+		if err := rows.Scan(&p.ID, &p.Name, &p.Kind, &p.BaseURL, &p.Model, &reasoning, &p.APIKeyEnc, &created, &updated, &chat, &tools, &stream, &jsonMode, &vision, &capabilityUpdated); err != nil {
 			continue
 		}
 		p.Reasoning = reasoning == 1
-		out = append(out, p.public(s.box))
+		public := p.public(s.box)
+		if capabilityUpdated.Valid {
+			record := capabilityRecord{Provider: p.ID, Model: p.Model, SupportsChat: chat.Int64 == 1, SupportsTools: tools.Int64 == 1, SupportsStream: stream.Int64 == 1, SupportsJSON: jsonMode.Int64 == 1, SupportsVision: vision.Int64 == 1}
+			record.UpdatedAt, _ = time.Parse(time.RFC3339Nano, capabilityUpdated.String)
+			capability := capabilityReport(record)
+			public.Capabilities = &capability
+		}
+		out = append(out, public)
 	}
 	return out
 }

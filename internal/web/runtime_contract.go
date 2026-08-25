@@ -26,6 +26,8 @@ func (s *Server) setRuntimeHeaders(writer http.ResponseWriter) {
 	writer.Header().Set("X-ServerPanel-Version", s.runtimeMeta.ServerVersion)
 	writer.Header().Set("X-ServerPanel-Commit", s.runtimeMeta.BuildCommit)
 	writer.Header().Set("X-API-Contract", s.runtimeMeta.APIContractHash)
+	writer.Header().Set("X-MCP-Contract", s.currentMCPContractHash())
+	writer.Header().Set("X-Provider-Capability-Contract", s.currentProviderCapabilityHash())
 }
 
 func (s *Server) runtimeAPI(writer http.ResponseWriter, request *http.Request) {
@@ -33,11 +35,13 @@ func (s *Server) runtimeAPI(writer http.ResponseWriter, request *http.Request) {
 		writeAPIError(writer, http.StatusMethodNotAllowed, "runtime metadata is read-only")
 		return
 	}
-	manifest := s.runtimeMeta.Manifest()
+	runtime := s.currentRuntimeMetadata()
+	manifest := runtime.Manifest()
 	// Keep the V7.2 nested Metadata response while exposing the V7.3 flat
 	// manifest fields. This makes the new endpoint safe for old clients and
 	// gives bootstrap code one canonical shape to validate.
-	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "runtime": s.runtimeMeta, "manifest": manifest, "version": manifest["version"], "commit": manifest["commit"], "buildTime": manifest["buildTime"], "apiContractHash": manifest["apiContractHash"], "frontendHash": manifest["frontendHash"], "featureManifestHash": manifest["featureManifestHash"], "schemaVersion": manifest["schemaVersion"], "agentProtocolVersion": manifest["agentProtocolVersion"], "featureManifest": manifest["featureManifest"]})
+	manifest["mcpContractHash"] = s.currentMCPContractHash()
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "runtime": runtime, "manifest": manifest, "version": manifest["version"], "commit": manifest["commit"], "buildTime": manifest["buildTime"], "apiContractHash": manifest["apiContractHash"], "frontendHash": manifest["frontendHash"], "featureManifestHash": manifest["featureManifestHash"], "mcpContractHash": manifest["mcpContractHash"], "providerCapabilityHash": manifest["providerCapabilityHash"], "schemaVersion": manifest["schemaVersion"], "agentProtocolVersion": manifest["agentProtocolVersion"], "featureManifest": manifest["featureManifest"]})
 }
 
 func (s *Server) featuresAPI(writer http.ResponseWriter, request *http.Request) {
@@ -224,7 +228,7 @@ func (s *Server) runtimeEventsAPI(writer http.ResponseWriter, request *http.Requ
 		flusher.Flush()
 		return true
 	}
-	if !write(runtimecontract.Event{Type: runtimecontract.RuntimeEventKeepalive, Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Meta: s.runtimeMeta}) {
+	if !write(runtimecontract.Event{Type: runtimecontract.RuntimeEventKeepalive, Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Meta: s.currentRuntimeMetadata()}) {
 		return
 	}
 	ticker := time.NewTicker(15 * time.Second)
@@ -240,7 +244,7 @@ func (s *Server) runtimeEventsAPI(writer http.ResponseWriter, request *http.Requ
 				return
 			}
 		case <-ticker.C:
-			if !write(runtimecontract.Event{Type: runtimecontract.RuntimeEventKeepalive, Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Meta: s.runtimeMeta}) {
+			if !write(runtimecontract.Event{Type: runtimecontract.RuntimeEventKeepalive, Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Meta: s.currentRuntimeMetadata()}) {
 				return
 			}
 		}
@@ -310,10 +314,11 @@ func (s *Server) publishRuntimeEvent(eventType, hostID string) {
 	if s.runtimeEvents == nil {
 		return
 	}
-	event := runtimecontract.Event{Type: eventType, HostID: hostID, Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Meta: s.runtimeMeta}
+	meta := s.currentRuntimeMetadata()
+	event := runtimecontract.Event{Type: eventType, HostID: hostID, Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Meta: meta}
 	s.runtimeEvents.Publish(event)
 	if canonical := canonicalRuntimeEvent(eventType); canonical != "" && canonical != eventType {
-		s.runtimeEvents.Publish(runtimecontract.Event{Type: canonical, HostID: hostID, Timestamp: event.Timestamp, Meta: s.runtimeMeta})
+		s.runtimeEvents.Publish(runtimecontract.Event{Type: canonical, HostID: hostID, Timestamp: event.Timestamp, Meta: meta})
 	}
 }
 
