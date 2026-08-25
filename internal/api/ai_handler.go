@@ -1,0 +1,289 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	core "github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	aiservice "github.com/dapenginfo/server-panel-v4/internal/service/ai"
+	"github.com/gin-gonic/gin"
+)
+
+type AIHandler struct {
+	service *aiservice.Service
+}
+
+func NewAIHandler(service *aiservice.Service) *AIHandler {
+	return &AIHandler{service: service}
+}
+
+func RegisterAIRoutes(group *gin.RouterGroup, handler *AIHandler) {
+	group.GET("/ai/providers", handler.Providers)
+	group.POST("/ai/providers", handler.SaveProvider)
+	group.PATCH("/ai/providers/:providerId", handler.SaveProvider)
+	group.DELETE("/ai/providers/:providerId", handler.DeleteProvider)
+	group.GET("/ai/conversations", handler.Conversations)
+	group.POST("/ai/conversations", handler.CreateConversation)
+	group.GET("/ai/conversations/:conversationId", handler.Conversation)
+	group.POST("/ai/chat", handler.Chat)
+	group.GET("/ai/providers/:providerId/capability", handler.Capability)
+	group.POST("/ai/providers/:providerId/capability", handler.TestCapability)
+	group.GET("/ai/providers/:providerId/capability-override", handler.CapabilityOverride)
+	group.POST("/ai/providers/:providerId/capability-override", handler.CapabilityOverride)
+	group.DELETE("/ai/providers/:providerId/capability-override", handler.CapabilityOverride)
+}
+
+func (h *AIHandler) Providers(c *gin.Context) {
+	providers, managed, err := h.service.Providers(c.Request.Context())
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "providers": providers, "managed": managed})
+}
+
+func (h *AIHandler) SaveProvider(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || !requireAdmin(c) {
+		return
+	}
+	var input core.ProviderInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid AI provider request"})
+		return
+	}
+	provider, err := h.service.SaveProvider(c.Request.Context(), actor, c.Param("providerId"), input)
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "provider": provider})
+}
+
+func (h *AIHandler) DeleteProvider(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || !requireAdmin(c) {
+		return
+	}
+	if err := h.service.DeleteProvider(c.Request.Context(), actor, c.Param("providerId")); err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *AIHandler) Conversations(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	items, total, err := h.service.ListConversations(c.Request.Context(), actor, queryIntValue(c.Query("limit"), 50), queryIntValue(c.Query("offset"), 0))
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "conversations": items, "total": total})
+}
+
+func (h *AIHandler) CreateConversation(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Title  string `json:"title"`
+		HostID string `json:"hostId"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid AI conversation request"})
+		return
+	}
+	conversation, err := h.service.CreateConversation(c.Request.Context(), actor, input.Title, input.HostID)
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"success": true, "conversation": conversation})
+}
+
+func (h *AIHandler) Conversation(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	conversation, messages, err := h.service.GetConversation(c.Request.Context(), actor, c.Param("conversationId"))
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "conversation": conversation, "messages": messages})
+}
+
+func (h *AIHandler) Chat(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var input core.ChatRequest
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid AI request"})
+		return
+	}
+	c.Header("Content-Type", "text/event-stream; charset=utf-8")
+	c.Header("Cache-Control", "no-cache, no-transform")
+	c.Header("Connection", "keep-alive")
+	c.Status(http.StatusOK)
+	if flusher, ok := c.Writer.(http.Flusher); ok {
+		flusher.Flush()
+	}
+	if err := h.service.Chat(c.Request.Context(), actor, input, c.Writer); err != nil {
+		_ = writeAIEvent(c.Writer, map[string]string{"type": "error", "message": aiErrorMessage(err)})
+	}
+	if flusher, ok := c.Writer.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
+func (h *AIHandler) Capability(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	report, known, err := h.service.Capability(c.Request.Context(), c.Param("providerId"), c.Query("model"))
+	if err != nil || actor.Role != "admin" {
+		if err == nil {
+			err = core.ErrProviderUnavailable
+		}
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "known": known, "capabilities": report})
+}
+
+func (h *AIHandler) TestCapability(c *gin.Context) {
+	if !requireAdmin(c) {
+		return
+	}
+	model := strings.TrimSpace(c.Query("model"))
+	if c.Request.ContentLength != 0 {
+		var input struct {
+			Model string `json:"model"`
+		}
+		if err := c.ShouldBindJSON(&input); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid capability request"})
+			return
+		}
+		if input.Model != "" {
+			model = input.Model
+		}
+	}
+	report, err := h.service.TestCapabilities(c.Request.Context(), c.Param("providerId"), model)
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "known": true, "capabilities": report})
+}
+
+func (h *AIHandler) CapabilityOverride(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || !requireAdmin(c) {
+		return
+	}
+	providerID := c.Param("providerId")
+	model := strings.TrimSpace(c.Query("model"))
+	if c.Request.Method == http.MethodPost {
+		var input struct {
+			Model                 string `json:"model"`
+			SupportsToolsOverride bool   `json:"supportsToolsOverride"`
+			Reason                string `json:"reason"`
+			ExpiresInHours        int    `json:"expiresInHours"`
+		}
+		if err := c.ShouldBindJSON(&input); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid capability override request"})
+			return
+		}
+		if input.ExpiresInHours <= 0 {
+			input.ExpiresInHours = 24
+		}
+		override, err := h.service.CreateProviderCapabilityOverride(c.Request.Context(), actor, providerID, input.Model, input.SupportsToolsOverride, input.Reason, time.Duration(input.ExpiresInHours)*time.Hour)
+		if err != nil {
+			writeAIServiceError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "override": override})
+		return
+	}
+	if model == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "model required"})
+		return
+	}
+	if c.Request.Method == http.MethodDelete {
+		if err := h.service.DeleteProviderCapabilityOverride(c.Request.Context(), actor, providerID, model); err != nil {
+			writeAIServiceError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true})
+		return
+	}
+	override, found, err := h.service.ProviderCapabilityOverride(c.Request.Context(), actor, providerID, model)
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	if !found {
+		c.JSON(http.StatusOK, gin.H{"success": true, "override": nil})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "override": override})
+}
+
+func queryIntValue(value string, fallback int) int {
+	if strings.TrimSpace(value) == "" {
+		return fallback
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil || parsed < 0 {
+		return fallback
+	}
+	return parsed
+}
+
+func writeAIEvent(writer http.ResponseWriter, value any) error {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	_, err = writer.Write([]byte("data: " + string(encoded) + "\n\n"))
+	return err
+}
+
+func writeAIServiceError(c *gin.Context, err error) {
+	status := http.StatusInternalServerError
+	message := aiErrorMessage(err)
+	switch {
+	case errors.Is(err, hosts.ErrDenied):
+		status, message = http.StatusForbidden, "host access denied"
+	case errors.Is(err, core.ErrNotFound):
+		status, message = http.StatusNotFound, "AI conversation not found"
+	case errors.Is(err, core.ErrInvalid):
+		status, message = http.StatusBadRequest, "AI request is invalid"
+	case errors.Is(err, core.ErrProviderUnavailable):
+		status, message = http.StatusServiceUnavailable, "AI provider is unavailable"
+	case errors.Is(err, core.ErrUnavailable):
+		status, message = http.StatusServiceUnavailable, "AI service unavailable"
+	}
+	c.JSON(status, gin.H{"success": false, "message": message})
+}
+
+func aiErrorMessage(err error) string {
+	if err == nil {
+		return "AI service unavailable"
+	}
+	return err.Error()
+}

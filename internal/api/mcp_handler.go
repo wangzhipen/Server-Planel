@@ -1,0 +1,176 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	core "github.com/dapenginfo/server-panel-v4/internal/mcp"
+	"github.com/dapenginfo/server-panel-v4/internal/server"
+	mcpservice "github.com/dapenginfo/server-panel-v4/internal/service/mcp"
+	"github.com/gin-gonic/gin"
+)
+
+type MCPHandler struct {
+	service *mcpservice.Service
+}
+
+func NewMCPHandler(service *mcpservice.Service) *MCPHandler {
+	return &MCPHandler{service: service}
+}
+
+func RegisterMCPRoutes(group *gin.RouterGroup, handler *MCPHandler) {
+	group.GET("/mcp/contract", handler.Contract)
+	group.GET("/mcp/tools", handler.Tools)
+	group.GET("/mcp/connectors", handler.Connectors)
+	group.POST("/mcp/connectors", handler.Install)
+	group.PATCH("/mcp/connectors/:connectorId", handler.Update)
+	group.DELETE("/mcp/connectors/:connectorId", handler.Remove)
+	group.POST("/mcp/invoke", handler.Invoke)
+}
+
+type mcpInvokeInput struct {
+	HostID    string         `json:"hostId"`
+	Tool      string         `json:"tool"`
+	Arguments map[string]any `json:"arguments"`
+}
+
+func (h *MCPHandler) Contract(c *gin.Context) {
+	hash, connectors, tools, err := h.service.Contract(c.Request.Context())
+	if err != nil {
+		writeMCPServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "contractHash": hash, "connectors": connectors, "tools": tools})
+}
+
+func (h *MCPHandler) Tools(c *gin.Context) {
+	hash, tools, err := h.service.Tools(c.Request.Context())
+	if err != nil {
+		writeMCPServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "contractHash": hash, "tools": tools})
+}
+
+func (h *MCPHandler) Connectors(c *gin.Context) {
+	connectors, err := h.service.Connectors(c.Request.Context())
+	if err != nil {
+		writeMCPServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "connectors": connectors})
+}
+
+func (h *MCPHandler) Invoke(c *gin.Context) {
+	actor, ok := mcpActorFromContext(c)
+	if !ok {
+		return
+	}
+	var input mcpInvokeInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid MCP request"})
+		return
+	}
+	result, err := h.service.Invoke(c.Request.Context(), actor, input.HostID, input.Tool, input.Arguments)
+	if err != nil {
+		writeMCPServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "tool": input.Tool, "hostId": input.HostID, "result": result})
+}
+
+func (h *MCPHandler) Install(c *gin.Context) {
+	if !requireAdmin(c) {
+		return
+	}
+	var manifest core.Manifest
+	if err := c.ShouldBindJSON(&manifest); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid MCP manifest"})
+		return
+	}
+	connector, err := h.service.Install(c.Request.Context(), manifest)
+	if err != nil {
+		writeMCPServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"success": true, "connector": connector})
+}
+
+func (h *MCPHandler) Update(c *gin.Context) {
+	if !requireAdmin(c) {
+		return
+	}
+	var input struct {
+		Enabled *bool  `json:"enabled"`
+		Version string `json:"version"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid MCP connector update"})
+		return
+	}
+	if input.Enabled != nil {
+		connector, err := h.service.SetEnabled(c.Request.Context(), c.Param("connectorId"), *input.Enabled)
+		if err != nil {
+			writeMCPServiceError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "connector": connector})
+		return
+	}
+	connector, err := h.service.Update(c.Request.Context(), c.Param("connectorId"), input.Version)
+	if err != nil {
+		writeMCPServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "connector": connector})
+}
+
+func (h *MCPHandler) Remove(c *gin.Context) {
+	if !requireAdmin(c) {
+		return
+	}
+	if err := h.service.Remove(c.Request.Context(), c.Param("connectorId")); err != nil {
+		writeMCPServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func mcpActorFromContext(c *gin.Context) (core.User, bool) {
+	principal, ok := server.CurrentPrincipal(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "message": "authentication required"})
+		return core.User{}, false
+	}
+	return core.User{ID: principal.ID, Username: principal.Username, Role: principal.Role}, true
+}
+
+func requireAdmin(c *gin.Context) bool {
+	principal, ok := server.CurrentPrincipal(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "message": "authentication required"})
+		return false
+	}
+	if principal.Role != "admin" {
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		return false
+	}
+	return true
+}
+
+func writeMCPServiceError(c *gin.Context, err error) {
+	status := http.StatusBadRequest
+	message := err.Error()
+	switch {
+	case errors.Is(err, core.ErrDenied):
+		status = http.StatusForbidden
+	case errors.Is(err, core.ErrConnectorMissing), errors.Is(err, core.ErrToolMissing):
+		status = http.StatusNotFound
+	case errors.Is(err, core.ErrDisabled):
+		status = http.StatusConflict
+	case errors.Is(err, core.ErrAuditUnavailable), strings.Contains(strings.ToLower(message), "unavailable"):
+		status = http.StatusServiceUnavailable
+	}
+	c.JSON(status, gin.H{"success": false, "message": message})
+}

@@ -43,11 +43,27 @@ was duplicated.
 
 ## Next seams
 
-The next vertical slices should reuse the same Gateway and middleware:
+Phase 2 now reuses the same Gateway and middleware for the three core runtime
+modules:
 
-1. Docker read-only API.
-2. MCP contract/tools API.
-3. AI provider/runtime API.
+1. Docker snapshot, logs, and structured action API.
+2. MCP contract, tool registry, connector management, and invoke API.
+3. AI provider, conversation, capability, and chat API.
+
+## Phase 2 delivered
+
+- Docker contract in `contracts/docker.yaml`, generated V8 bindings, and the
+  `internal/service/docker` plus `internal/api` transport seam.
+- MCP contract in `contracts/mcp.yaml`, including built-in tool declarations;
+  MCP registry and Gateway execution remain the permission, validation, audit,
+  and sensitive-output source of truth behind `internal/service/mcp`.
+- AI contract in `contracts/ai.yaml`, generated provider/conversation/chat
+  bindings, and the `internal/service/ai` plus `internal/api` transport seam.
+- Existing AI capability selection remains authoritative: native provider tool
+  calls and the fallback tool loop continue through the existing AI engine.
+- V4 Docker/AI and V7 MCP endpoints remain registered and unchanged.
+- Phase 2 tests cover service seams, V8 response shapes, MCP contract/tool
+  alignment, and compatibility route registration.
 
 Terminal, Files, and Monitoring remain on the stable legacy routes until their
 own service/repository seams have tests and a compatibility gate.

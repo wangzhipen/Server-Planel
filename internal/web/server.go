@@ -51,7 +51,10 @@ import (
 	hostrepository "github.com/dapenginfo/server-panel-v4/internal/repository/host"
 	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
 	v8server "github.com/dapenginfo/server-panel-v4/internal/server"
+	aiv8service "github.com/dapenginfo/server-panel-v4/internal/service/ai"
+	dockerv8service "github.com/dapenginfo/server-panel-v4/internal/service/docker"
 	hostservice "github.com/dapenginfo/server-panel-v4/internal/service/host"
+	mcpv8service "github.com/dapenginfo/server-panel-v4/internal/service/mcp"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
@@ -258,18 +261,40 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		}
 	}
 	authorize := func(ctx context.Context, principal v8server.Principal, request *http.Request) error {
-		if !strings.HasPrefix(request.URL.Path, "/api/v8/hosts") || request.Method != http.MethodGet {
+		path := request.URL.Path
+		actor := hosts.User{ID: principal.ID, Role: principal.Role}
+		switch {
+		case strings.HasPrefix(path, "/api/v8/hosts"):
+			if request.Method != http.MethodGet && request.Method != http.MethodPost {
+				return errors.New("V8 host route method is not configured")
+			}
+			hostID := v8HostID(path)
+			if hostID == "" {
+				return nil
+			}
+			if s.services.Hosts == nil {
+				return errors.New("host permission is unavailable")
+			}
+			_, err := s.services.Hosts.AuthorizeHost(actor, hostID)
+			return err
+		case strings.HasPrefix(path, "/api/v8/mcp"):
+			if path == "/api/v8/mcp/invoke" && request.Method == http.MethodPost {
+				return nil
+			}
+			if request.Method != http.MethodGet && principal.Role != "admin" {
+				return errors.New("admin access required")
+			}
+			return nil
+		case strings.HasPrefix(path, "/api/v8/ai"):
+			if strings.Contains(path, "/capability") || path == "/api/v8/ai/providers" && request.Method != http.MethodGet || strings.HasPrefix(path, "/api/v8/ai/providers/") && request.Method != http.MethodGet {
+				if principal.Role != "admin" {
+					return errors.New("admin access required")
+				}
+			}
+			return nil
+		default:
 			return errors.New("V8 route permission is not configured")
 		}
-		if s.services.Hosts == nil {
-			return errors.New("host permission is unavailable")
-		}
-		path := strings.Trim(strings.TrimPrefix(request.URL.Path, "/api/v8/hosts"), "/")
-		if path == "" || strings.Contains(path, "/") {
-			return nil
-		}
-		_, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: principal.ID, Role: principal.Role}, path)
-		return err
 	}
 	auditRequest := func(ctx context.Context, principal v8server.Principal, request *http.Request, status int) {
 		if s.services.Audit == nil {
@@ -277,7 +302,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		}
 		hostID := ""
 		if strings.HasPrefix(request.URL.Path, "/api/v8/hosts/") {
-			hostID = strings.Trim(strings.TrimPrefix(request.URL.Path, "/api/v8/hosts/"), "/")
+			hostID = v8HostID(request.URL.Path)
 		}
 		outcome := "success"
 		if status >= http.StatusBadRequest {
@@ -298,7 +323,31 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	})
 	service := hostservice.NewHostService(hostrepository.NewAccessAdapter(s.services.Hosts))
 	v8api.RegisterHostRoutes(gateway.API(), v8api.NewHostHandler(service))
+	v8api.RegisterDockerRoutes(gateway.API(), v8api.NewDockerHandler(dockerv8service.NewService(s.services.DockerController, s.services.Hosts)))
+	v8api.RegisterMCPRoutes(gateway.API(), v8api.NewMCPHandler(mcpv8service.NewService(s.services.MCPRegistry, s.services.MCP)))
+	var aiProviders interface {
+		List(context.Context) []ai.ProviderPublic
+		Save(context.Context, string, ai.ProviderInput) (ai.ProviderPublic, error)
+		Delete(context.Context, string) error
+		Test(context.Context, string) error
+	}
+	if s.services.AI != nil {
+		aiProviders = s.services.AI.ProviderStore()
+	}
+	v8api.RegisterAIRoutes(gateway.API(), v8api.NewAIHandler(aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts)))
 	return gateway
+}
+
+func v8HostID(path string) string {
+	const prefix = "/api/v8/hosts/"
+	if !strings.HasPrefix(path, prefix) {
+		return ""
+	}
+	remainder := strings.Trim(strings.TrimPrefix(path, prefix), "/")
+	if remainder == "" {
+		return ""
+	}
+	return strings.Split(remainder, "/")[0]
 }
 
 func (s *Server) currentMCPContractHash() string {

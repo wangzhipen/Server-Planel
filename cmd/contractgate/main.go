@@ -49,9 +49,11 @@ func main() {
 	}
 	for _, generatedPath := range []string{
 		filepath.Join(root, "frontend", "api", "generated", "hosts.d.ts"),
+		filepath.Join(root, "frontend", "api", "generated", "v8.d.ts"),
 		filepath.Join(root, "internal", "api", "generated", "host.go"),
 		filepath.Join(root, "internal", "api", "generated", "routes.go"),
 		filepath.Join(root, "web", "static", "generated", "v8-hosts-api.js"),
+		filepath.Join(root, "web", "static", "generated", "v8-api.js"),
 	} {
 		data, readErr := os.ReadFile(generatedPath)
 		if readErr != nil || !strings.Contains(string(data), v8contracts.Hash()) {

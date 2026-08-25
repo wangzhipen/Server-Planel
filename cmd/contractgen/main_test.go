@@ -26,3 +26,19 @@ func TestContractGeneratorBuildsModelsAndClientFromHostContract(t *testing.T) {
 		t.Fatalf("generated routes are incomplete: %s", routes)
 	}
 }
+
+func TestContractGeneratorMergesPhaseTwoSources(t *testing.T) {
+	source := allContractSource()
+	model := generatedGoModels(source)
+	for _, marker := range []string{"type V8DockerSnapshot struct", "type V8MCPInvokeRequest struct", "type V8AIChatRequest struct"} {
+		if !strings.Contains(model, marker) {
+			t.Fatalf("generated model is missing %s", marker)
+		}
+	}
+	routes := generatedGoRoutes(source, "phase-two-hash")
+	for _, marker := range []string{"/api/v8/hosts/{hostId}/docker", "/api/v8/mcp/invoke", "/api/v8/ai/chat"} {
+		if !strings.Contains(routes, marker) {
+			t.Fatalf("generated routes are missing %s", marker)
+		}
+	}
+}

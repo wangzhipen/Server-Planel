@@ -6,7 +6,7 @@ Base: `v7.5.0` / `41a16f5`
 
 Branch: `feature/v8-architecture-upgrade`
 
-## Phase 1 status
+## Phase 1 and Phase 2 status
 
 | Gate | Status | Evidence |
 |---|---|---|
@@ -26,13 +26,18 @@ Branch: `feature/v8-architecture-upgrade`
 | Production deployment | NOT EXECUTED | V8 is not deployed to production |
 | Browser E2E | NOT EXECUTED | Requires independent Playwright/Chrome validation against staging/test Host |
 | Production gray release | NOT EXECUTED | Requires review and Browser E2E approval |
-| Docker/MCP/AI V8 migration | PENDING | Separate vertical slices |
+| Docker V8 migration | PASS | `contracts/docker.yaml`, `internal/service/docker`, `internal/api/docker_handler.go` |
+| MCP V8 migration | PASS | `contracts/mcp.yaml`, `internal/service/mcp`, `internal/api/mcp_handler.go` |
+| AI V8 migration | PASS | `contracts/ai.yaml`, `internal/service/ai`, `internal/api/ai_handler.go` |
+| MCP tool contract alignment | PASS | `internal/mcp/contract_test.go` |
+| AI native/fallback tool loop | PASS | existing `internal/ai` provider tests through V8 AI service seam |
+| Phase 2 compatibility route gate | PASS | `internal/web/contract_routes_test.go` and existing V4/V7 tests |
 | `v8.0.0` tag | NOT CREATED | Release is not yet complete |
 
 ## Required before v8.0.0
 
-- Add and test Docker, MCP, and AI V8 slices without changing their V7
-  behavior.
+- Review the Phase 2 Docker, MCP, and AI slices and keep their V4/V7
+  compatibility evidence green.
 - Complete independent Browser E2E against a staging/test Host.
 - Verify Runtime Manifest hashes in the built artifact.
 - Run `go vet ./...`, `go build ./...`, race tests, `node --check`, and the
