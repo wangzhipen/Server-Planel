@@ -24,5 +24,8 @@ Gateway, permission resolver, Agent, or Host architecture.
 
 - Real local execution: targeted Go tests, full `go test ./...`, `go vet ./...`,
   `go build ./...`, Contract Gate, and 96 JavaScript syntax checks passed.
-- Production real LingYun fallback validation: pending deployment of this
-  change; no production PASS is claimed here.
+- Production real execution: release `v7.5.0-440810e` passed health/ready;
+  LingYun `gpt-5.5` was overridden from `tools=true` to `tools=false`, the
+  real CPU/memory and Docker fallback requests passed through MCP and Agent to
+  Host A, audit evidence was verified, and the override was deleted so the
+  effective capability returned to `tools=true`.
