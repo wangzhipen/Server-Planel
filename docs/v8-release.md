@@ -22,7 +22,7 @@ Branch: `feature/v8-architecture-upgrade`
 | Race test | PASS | `CGO_ENABLED=1 go test -race ./... -count=1 -timeout=360s` |
 | JavaScript syntax | PASS | `node --check` for 99 JS files |
 | Contract Gate | PASS | `go run ./cmd/contractgate`; hash `d6eaf082949a16ebfc1237b97a9c3969e038f477cb41c1d22a512a3abde31ab2` |
-| Code review P0/P1 gate | PASS | Standards: 0 hard violations; Spec: 0 P0/P1 findings |
+| Code review P0/P1 gate | NOT CLOSED | Standards: 0 hard violations; full V8 Spec gate remains open until Docker/MCP/AI, Browser E2E, and production gray gates are complete |
 | Production deployment | NOT EXECUTED | V8 is not deployed to production |
 | Browser E2E | NOT EXECUTED | Requires independent Playwright/Chrome validation against staging/test Host |
 | Production gray release | NOT EXECUTED | Requires review and Browser E2E approval |
