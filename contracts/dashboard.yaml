@@ -1,0 +1,16 @@
+version: v8
+name: dashboard
+routes:
+  - name: dashboard.operations
+    method: GET
+    path: /api/v8/dashboard/operations
+    response: V8DashboardOperations
+    permission: authenticated
+schema:
+  V8DashboardOperations:
+    fields:
+      success: boolean
+      dashboard: object
+      health: object
+      risks: object[]
+      aiSuggestion: object

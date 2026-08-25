@@ -66,6 +66,27 @@ type Snapshot struct {
 	RecentTasks   []RecentItem      `json:"recentTasks"`
 	RecentAlerts  []RecentItem      `json:"recentAlerts"`
 	RecentBackups []RecentItem      `json:"recentBackups"`
+	Health        HealthSummary     `json:"health"`
+}
+
+type HealthSummary struct {
+	Score        int          `json:"score"`
+	Status       string       `json:"status"`
+	Risks        []HealthRisk `json:"risks"`
+	AISuggestion AISuggestion `json:"aiSuggestion"`
+}
+
+type HealthRisk struct {
+	Code     string `json:"code"`
+	Severity string `json:"severity"`
+	Message  string `json:"message"`
+}
+
+type AISuggestion struct {
+	Enabled  bool   `json:"enabled"`
+	Endpoint string `json:"endpoint"`
+	Kind     string `json:"kind"`
+	ReadOnly bool   `json:"readOnly"`
 }
 
 type HostAggregate struct {
@@ -261,7 +282,71 @@ func (s *Service) Snapshot(ctx context.Context, user hosts.User) (Snapshot, erro
 			}
 		}
 	}
+	applyHealthSummary(&result)
 	return result, nil
+}
+
+func applyHealthSummary(snapshot *Snapshot) {
+	if snapshot == nil {
+		return
+	}
+	snapshot.Health = HealthSummary{Risks: []HealthRisk{}, AISuggestion: AISuggestion{Enabled: true, Endpoint: "/api/v8/ai/diagnostics", Kind: "host", ReadOnly: true}}
+	if snapshot.Hosts.Total == 0 {
+		snapshot.Health.Score = 0
+		snapshot.Health.Status = "unknown"
+		snapshot.Health.Risks = append(snapshot.Health.Risks, HealthRisk{Code: "no-hosts", Severity: "info", Message: "当前账号没有可分析的主机"})
+		return
+	}
+	score := 100
+	if snapshot.Hosts.Offline > 0 {
+		score -= minHealthPenalty(snapshot.Hosts.Offline*20, 50)
+		snapshot.Health.Risks = append(snapshot.Health.Risks, HealthRisk{Code: "host-offline", Severity: "high", Message: "存在离线主机"})
+	}
+	if snapshot.Hosts.Unknown > 0 {
+		score -= minHealthPenalty(snapshot.Hosts.Unknown*10, 30)
+		snapshot.Health.Risks = append(snapshot.Health.Risks, HealthRisk{Code: "host-unknown", Severity: "medium", Message: "存在没有可用监控信号的主机"})
+	}
+	for _, threshold := range []struct {
+		value         float64
+		code, message string
+		penalty       int
+	}{
+		{snapshot.Monitoring.CPUUsage, "cpu-high", "平均 CPU 使用率偏高", 15},
+		{snapshot.Monitoring.MemoryUsage, "memory-high", "平均内存使用率偏高", 15},
+		{snapshot.Monitoring.DiskUsage, "disk-high", "存在高磁盘使用率", 15},
+	} {
+		if threshold.value >= 85 {
+			score -= threshold.penalty
+			severity := "medium"
+			if threshold.value >= 95 {
+				severity = "high"
+			}
+			snapshot.Health.Risks = append(snapshot.Health.Risks, HealthRisk{Code: threshold.code, Severity: severity, Message: threshold.message})
+		}
+	}
+	if snapshot.Transfers.Failed > 0 {
+		score -= minHealthPenalty(snapshot.Transfers.Failed*5, 15)
+		snapshot.Health.Risks = append(snapshot.Health.Risks, HealthRisk{Code: "transfer-failed", Severity: "medium", Message: "存在失败的传输任务"})
+	}
+	if score < 0 {
+		score = 0
+	}
+	snapshot.Health.Score = score
+	switch {
+	case score < 50:
+		snapshot.Health.Status = "critical"
+	case score < 75:
+		snapshot.Health.Status = "warning"
+	default:
+		snapshot.Health.Status = "healthy"
+	}
+}
+
+func minHealthPenalty(value, maximum int) int {
+	if value > maximum {
+		return maximum
+	}
+	return value
 }
 
 func applyInventory(detail *HostDetail, items []inventory.Item) {

@@ -11,6 +11,11 @@ routes:
     path: /api/v8/hosts/{hostId}
     response: V8Host
     permission: host-access
+  - name: hosts.capabilities
+    method: GET
+    path: /api/v8/hosts/{hostId}/capabilities
+    response: V8HostCapabilities
+    permission: host-access
 schema:
   V8Host:
     fields:
@@ -28,3 +33,11 @@ schema:
     fields:
       success: boolean
       hosts: V8Host[]
+  V8HostCapabilities:
+    fields:
+      success: boolean
+      hostId: string
+      agent: object
+      system: object
+      software: object[]
+      services: object[]

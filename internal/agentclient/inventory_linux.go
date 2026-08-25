@@ -56,6 +56,7 @@ func CollectInventory() ([]protocol.InventoryItem, error) {
 	items = append(items, networkInventory()...)
 	items = append(items, processInventory()...)
 	items = append(items, serviceInventory()...)
+	items = append(items, softwareInventory()...)
 	items = append(items, runtimeInventory()...)
 	items = append(items, packageInventory()...)
 	items = append(items, protocol.InventoryItem{Category: "agent", Key: "collected_at", Value: time.Now().UTC().Format(time.RFC3339Nano)})
@@ -187,6 +188,52 @@ func serviceInventory() []protocol.InventoryItem {
 		}
 	}
 	items = append(items, protocol.InventoryItem{Category: "service", Key: "unit_count", Value: strconv.Itoa(count)})
+	return items
+}
+
+type softwareProbe struct {
+	Name        string
+	Executables []string
+	Unit        string
+}
+
+// softwareInventory is a bounded, read-only discovery catalog. It uses
+// executable lookup and fixed systemd unit identifiers only; no shell text or
+// user-provided command crosses the Agent boundary.
+func softwareInventory() []protocol.InventoryItem {
+	probes := []softwareProbe{
+		{Name: "docker", Executables: []string{"docker"}, Unit: "docker.service"},
+		{Name: "nginx", Executables: []string{"nginx"}, Unit: "nginx.service"},
+		{Name: "mysql", Executables: []string{"mysqld", "mariadbd"}, Unit: "mysql.service"},
+		{Name: "redis", Executables: []string{"redis-server"}, Unit: "redis.service"},
+		{Name: "java", Executables: []string{"java"}},
+		{Name: "node", Executables: []string{"node"}},
+	}
+	items := make([]protocol.InventoryItem, 0, len(probes))
+	for _, probe := range probes {
+		installed := false
+		for _, executable := range probe.Executables {
+			if _, err := exec.LookPath(executable); err == nil {
+				installed = true
+				break
+			}
+		}
+		status := "unavailable"
+		if installed {
+			status = "installed"
+			if probe.Unit != "" {
+				if _, err := exec.LookPath("systemctl"); err == nil {
+					if err := exec.Command("systemctl", "is-active", "--quiet", probe.Unit).Run(); err == nil {
+						status = "active"
+					} else {
+						status = "inactive"
+					}
+				}
+			}
+		}
+		value, _ := json.Marshal(map[string]any{"installed": installed, "status": status})
+		items = append(items, protocol.InventoryItem{Category: "software", Key: probe.Name, Value: string(value)})
+	}
 	return items
 }
 

@@ -9,21 +9,28 @@ import (
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
+	agentservice "github.com/dapenginfo/server-panel-v4/internal/service/agent"
 	hostservice "github.com/dapenginfo/server-panel-v4/internal/service/host"
 	"github.com/gin-gonic/gin"
 )
 
 type HostHandler struct {
-	service *hostservice.HostService
+	service      *hostservice.HostService
+	agentService *agentservice.Service
 }
 
-func NewHostHandler(service *hostservice.HostService) *HostHandler {
-	return &HostHandler{service: service}
+func NewHostHandler(service *hostservice.HostService, capabilities ...*agentservice.Service) *HostHandler {
+	handler := &HostHandler{service: service}
+	if len(capabilities) > 0 {
+		handler.agentService = capabilities[0]
+	}
+	return handler
 }
 
 func RegisterHostRoutes(group *gin.RouterGroup, handler *HostHandler) {
 	group.GET(generated.GinPath("hosts.list"), handler.List)
 	group.GET(generated.GinPath("hosts.detail"), handler.Get)
+	group.GET(generated.GinPath("hosts.capabilities"), handler.Capabilities)
 }
 
 func (h *HostHandler) List(c *gin.Context) {
@@ -50,6 +57,23 @@ func (h *HostHandler) Get(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "host": mapHost(item)})
+}
+
+func (h *HostHandler) Capabilities(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h.agentService == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "agent capability service unavailable"})
+		return
+	}
+	result, err := h.agentService.Capabilities(c.Request.Context(), actor, c.Param("hostId"))
+	if err != nil {
+		writeServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": result.HostID, "agent": result.Agent, "system": result.System, "software": result.Software, "services": result.Services})
 }
 
 func actorFromContext(c *gin.Context) (hosts.User, bool) {
