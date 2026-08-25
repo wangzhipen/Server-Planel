@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Activity, Cpu, HardDrive, Loader2, MemoryStick, RefreshCw, Server } from "lucide-react";
+import { Activity, Cpu, HardDrive, Loader2, MemoryStick, RefreshCw, Server, Sparkles } from "lucide-react";
 import { v8Api, type V8HostCapabilities } from "@/api/v8";
 import { useAsync } from "@/hooks/use-async";
 import { useAppStore } from "@/stores/app-store";
@@ -15,7 +15,7 @@ function statusVariant(status?: string) {
   return "warning" as const;
 }
 
-export function HostsPage() {
+export function HostsPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const hosts = useAsync(v8Api.listHosts, []);
   useEffect(() => {
@@ -27,7 +27,7 @@ export function HostsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end"><div><p className="text-2xl font-semibold tracking-tight">主机工作区</p><p className="mt-1 text-sm text-muted-foreground">查看 Agent、系统信息与服务能力。</p></div><Button variant="outline" onClick={hosts.reload}><RefreshCw className="h-4 w-4" />刷新主机</Button></div>
+      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end"><div><p className="text-2xl font-semibold tracking-tight">主机工作区</p><p className="mt-1 text-sm text-muted-foreground">查看 Agent、系统信息与服务能力。</p></div><div className="flex gap-2"><Button variant="secondary" disabled={!selectedHostId} onClick={() => onNavigate("/diagnostic")}><Sparkles className="h-4 w-4" />AI Diagnose</Button><Button variant="outline" onClick={hosts.reload}><RefreshCw className="h-4 w-4" />刷新主机</Button></div></div>
       {hosts.error && <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30"><CardContent className="pt-5 text-sm text-amber-800 dark:text-amber-200">主机列表暂不可用：{hosts.error.message}</CardContent></Card>}
       <div className="grid gap-6 xl:grid-cols-[.8fr_1.2fr]">
         <Card>

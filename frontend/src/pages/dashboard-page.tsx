@@ -1,11 +1,12 @@
-import { motion } from "framer-motion";
-import { ArrowUpRight, CheckCircle2, Cpu, HardDrive, MemoryStick, RefreshCw, ShieldAlert, Sparkles } from "lucide-react";
+import { ArrowUpRight, Cpu, HardDrive, MemoryStick, RefreshCw, ShieldAlert, Sparkles } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useAsync } from "@/hooks/use-async";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
+import { Card, CardContent } from "@/components/ui/card";
+import { AIRecommendationCard } from "@/components/ai-recommendation-card";
+import { HealthScoreCard } from "@/components/health-score-card";
+import { RiskCard } from "@/components/risk-card";
 import { cn } from "@/lib/utils";
 
 function valueFrom(record: Record<string, unknown> | undefined, keys: string[]) {
@@ -52,22 +53,8 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
         })}
       </section>
 
-      <section className="grid gap-6 xl:grid-cols-[1.3fr_.7fr]">
-        <Card>
-          <CardHeader><div className="flex items-center justify-between"><div><CardTitle>健康概览</CardTitle><CardDescription>来自 V8 Dashboard Service 的只读聚合。</CardDescription></div><Badge variant={healthy ? "success" : "warning"}>{healthy ? "运行良好" : "需要关注"}</Badge></div></CardHeader>
-          <CardContent className="space-y-6">
-            <div className="flex items-end justify-between"><div><p className="text-5xl font-semibold tracking-tight">{score || "—"}</p><p className="mt-1 text-sm text-muted-foreground">当前健康评分</p></div><div className="text-right text-sm text-muted-foreground"><p>风险项</p><p className="mt-1 font-medium text-foreground">{risks.length}</p></div></div>
-            <Progress value={score} />
-            <div className="grid gap-3 sm:grid-cols-3"><Metric label="数据来源" value={result.data ? "V8 API" : "等待连接"} /><Metric label="权限模型" value="复用 Host Access" /><Metric label="分析模式" value="只读" /></div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader><CardTitle>风险提示</CardTitle><CardDescription>需要进一步关注的项目。</CardDescription></CardHeader>
-          <CardContent className="space-y-3">
-            {risks.length ? risks.slice(0, 4).map((risk) => <motion.div initial={{ opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }} key={risk.code} className="flex gap-3 rounded-lg bg-muted/60 p-3"><ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" /><div><p className="text-sm font-medium">{risk.message}</p><p className="mt-1 text-xs text-muted-foreground">{risk.code} · {risk.severity}</p></div></motion.div>) : <div className="flex items-center gap-3 rounded-lg bg-emerald-50 p-4 text-sm text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300"><CheckCircle2 className="h-4 w-4" />暂无风险数据。</div>}
-          </CardContent>
-        </Card>
-      </section>
+      <section className="grid gap-6 xl:grid-cols-[1.3fr_.7fr]"><HealthScoreCard health={health} loading={result.loading} /><RiskCard risks={risks} /></section>
+      <AIRecommendationCard suggestion={result.data?.aiSuggestion} onNavigate={onNavigate} />
     </div>
   );
 }

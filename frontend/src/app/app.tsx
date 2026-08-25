@@ -5,14 +5,20 @@ import { DashboardPage } from "@/pages/dashboard-page";
 import { HostsPage } from "@/pages/hosts-page";
 import { DockerPage } from "@/pages/docker-page";
 import { AIAssistantPage } from "@/pages/ai-assistant-page";
+import { DiagnosticPage } from "@/pages/diagnostic-page";
+import { ServicesPage } from "@/pages/services-page";
+import { SoftwarePage } from "@/pages/software-page";
 import { AppStoreProvider } from "@/stores/app-store";
 import { ThemeProvider } from "@/themes/theme-provider";
 import { ToastProvider } from "@/components/ui/toast";
 
 function pageFor(route: RouteKey, onNavigate: (path: string) => void) {
-  if (route === "hosts") return <HostsPage />;
+  if (route === "hosts") return <HostsPage onNavigate={onNavigate} />;
   if (route === "docker") return <DockerPage />;
   if (route === "ai") return <AIAssistantPage />;
+  if (route === "diagnostic") return <DiagnosticPage />;
+  if (route === "services") return <ServicesPage />;
+  if (route === "software") return <SoftwarePage />;
   return <DashboardPage onNavigate={onNavigate} />;
 }
 

@@ -1,4 +1,4 @@
-import "../../api/generated/v8.js";
+import "./generated/v8.js";
 import type {
   SERVER_PANEL_V8_API,
   V8AIChatRequest,
@@ -9,8 +9,9 @@ import type {
   V8HostCapabilities,
   V8HostList,
   V8MCPContract,
+  V8ServiceActionRequest,
   V8ServiceList,
-} from "../../api/generated/v8";
+} from "./generated/v8";
 
 type V8Client = typeof SERVER_PANEL_V8_API;
 
@@ -27,6 +28,7 @@ export type {
   V8HostCapabilities,
   V8HostList,
   V8MCPContract,
+  V8ServiceActionRequest,
   V8ServiceList,
 };
 
