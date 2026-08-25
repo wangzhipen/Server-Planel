@@ -65,6 +65,78 @@ func (fakeHostAccess) AuthorizeHost(hosts.User, string) (hosts.Host, error) {
 	return hosts.Host{ID: "host-1"}, nil
 }
 
+type diagnosticEngine struct {
+	request core.ChatRequest
+}
+
+func (e *diagnosticEngine) Providers() []core.Provider { return nil }
+func (e *diagnosticEngine) CreateConversation(context.Context, string, string, string) (core.Conversation, error) {
+	return core.Conversation{}, nil
+}
+func (e *diagnosticEngine) ListConversations(context.Context, string, int, int) ([]core.Conversation, int, error) {
+	return nil, 0, nil
+}
+func (e *diagnosticEngine) GetConversation(context.Context, string, string) (core.Conversation, error) {
+	return core.Conversation{}, nil
+}
+func (e *diagnosticEngine) UpdateConversation(context.Context, string, string, string, string) (core.Conversation, error) {
+	return core.Conversation{}, nil
+}
+func (e *diagnosticEngine) DeleteConversation(context.Context, string, string) error { return nil }
+func (e *diagnosticEngine) Messages(context.Context, string, string, int, int) ([]core.Message, error) {
+	return nil, nil
+}
+func (e *diagnosticEngine) UsageSummary(context.Context, string, time.Time) (core.UsageSummary, error) {
+	return core.UsageSummary{}, nil
+}
+func (e *diagnosticEngine) Stream(_ context.Context, _ string, request core.ChatRequest, output io.Writer) error {
+	e.request = request
+	_, err := io.WriteString(output, `data: {"type":"delta","content":"diagnostic report"}`+"\n\n"+`data: {"type":"done"}`+"\n\n")
+	return err
+}
+func (e *diagnosticEngine) ProviderCapability(context.Context, string, string) (core.CapabilityReport, bool) {
+	return core.CapabilityReport{}, true
+}
+func (e *diagnosticEngine) TestProviderCapabilities(context.Context, string, string) (core.CapabilityReport, error) {
+	return core.CapabilityReport{}, nil
+}
+func (e *diagnosticEngine) ProviderCapabilityOverride(context.Context, string, string) (core.ProviderCapabilityOverride, bool) {
+	return core.ProviderCapabilityOverride{}, false
+}
+func (e *diagnosticEngine) CreateProviderCapabilityOverride(context.Context, string, string, bool, string, string, time.Duration) (core.ProviderCapabilityOverride, error) {
+	return core.ProviderCapabilityOverride{}, nil
+}
+func (e *diagnosticEngine) DeleteProviderCapabilityOverride(context.Context, string, string) error {
+	return nil
+}
+
+type denyingHostAccess struct{}
+
+func (denyingHostAccess) AuthorizeHost(_ hosts.User, hostID string) (hosts.Host, error) {
+	if hostID == "denied" {
+		return hosts.Host{}, hosts.ErrDenied
+	}
+	return hosts.Host{ID: hostID}, nil
+}
+
+func TestDiagnosticUsesReadOnlyWorkflowAndHostPermission(t *testing.T) {
+	engine := &diagnosticEngine{}
+	service := NewService(engine, nil, denyingHostAccess{})
+	result, err := service.Diagnose(context.Background(), hosts.User{ID: "member-1", Role: "member"}, DiagnosticRequest{Kind: "host", HostID: "host-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.ReadOnly || result.Report != "diagnostic report" || engine.request.ContextType != "ai-diagnostic.host" || len(engine.request.Messages) != 1 {
+		t.Fatalf("diagnostic result/request = %#v %#v", result, engine.request)
+	}
+	if !strings.Contains(engine.request.Messages[0].Content, "CPU") || !strings.Contains(engine.request.Messages[0].Content, "只读") {
+		t.Fatalf("diagnostic prompt did not preserve read-only host scope: %q", engine.request.Messages[0].Content)
+	}
+	if _, err := service.Diagnose(context.Background(), hosts.User{ID: "member-1", Role: "member"}, DiagnosticRequest{Kind: "host", HostID: "denied"}); err != hosts.ErrDenied {
+		t.Fatalf("denied diagnostic error = %v", err)
+	}
+}
+
 func TestServiceKeepsProviderAndToolLoopEngineBehindV8Seam(t *testing.T) {
 	service := NewService(fakeEngine{}, fakeProviders{}, fakeHostAccess{})
 	providers, managed, err := service.Providers(context.Background())

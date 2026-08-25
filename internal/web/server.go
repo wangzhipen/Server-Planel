@@ -334,7 +334,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	if s.services.AI != nil {
 		aiProviders = s.services.AI.ProviderStore()
 	}
-	v8api.RegisterAIRoutes(gateway.API(), v8api.NewAIHandler(aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts)))
+	v8api.RegisterAIRoutes(gateway.API(), v8api.NewAIHandler(aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit)))
 	return gateway
 }
 

@@ -37,6 +37,7 @@
     if (!response.ok) throw new Error("V8 AI request failed: " + response.status);
     return response;
   }
+  function diagnoseAI(payload, options) { return request("/api/v8/ai/diagnostics", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getAICapability(providerID, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}/capability", "{providerId}", providerID), options); }
   function testAICapability(providerID, payload, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}/capability", "{providerId}", providerID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getAICapabilityOverride(providerID, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}/capability-override", "{providerId}", providerID), options); }
@@ -48,8 +49,8 @@
     getMCPContract: getMCPContract, listMCPTools: listMCPTools, listMCPConnectors: listMCPConnectors, invokeMCP: invokeMCP,
     listAIProviders: listAIProviders, createAIProvider: createAIProvider, updateAIProvider: updateAIProvider, deleteAIProvider: deleteAIProvider,
     listAIConversations: listAIConversations, createAIConversation: createAIConversation,
-    getAIConversation: getAIConversation, chatAI: chatAI, getAICapability: getAICapability, testAICapability: testAICapability,
+    getAIConversation: getAIConversation, chatAI: chatAI, diagnoseAI: diagnoseAI, getAICapability: getAICapability, testAICapability: testAICapability,
     getAICapabilityOverride: getAICapabilityOverride, saveAICapabilityOverride: saveAICapabilityOverride, deleteAICapabilityOverride: deleteAICapabilityOverride,
-    contractHash: "98e614c3626142dffc9fe60bb4f3b866a8e687dead8abf97b283a1a2f3b465d6"
+    contractHash: "2096b9556064dec64012ba7ac73a183cf7ffaf1b06ca693c5a0412ab073ad712"
   });
 })(globalThis);

@@ -45,6 +45,12 @@ routes:
     request: V8AIChatRequest
     response: text/event-stream
     permission: authenticated
+  - name: ai.diagnostic
+    method: POST
+    path: /api/v8/ai/diagnostics
+    request: V8AIDiagnosticRequest
+    response: V8AIDiagnosticResult
+    permission: host-access
   - name: ai.provider.capability
     method: GET
     path: /api/v8/ai/providers/{providerId}/capability
@@ -120,6 +126,22 @@ schema:
       hostId: string
       contextType: string
       reasoning: boolean
+  V8AIDiagnosticRequest:
+    fields:
+      kind: string
+      providerId: string
+      model: string
+      hostId: string
+      service: string
+      question: string
+      reasoning: boolean
+  V8AIDiagnosticResult:
+    fields:
+      success: boolean
+      kind: string
+      hostId: string
+      readOnly: boolean
+      report: string
   V8AICapabilityResult:
     fields:
       success: boolean
