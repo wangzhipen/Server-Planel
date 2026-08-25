@@ -71,8 +71,8 @@ type SoftwareCapability struct {
 	Name      string `json:"name"`
 	Installed bool   `json:"installed"`
 	Status    string `json:"status"`
-	Version   string `json:"version,omitempty"`
-	Source    string `json:"source,omitempty"`
+	Version   string `json:"version"`
+	Source    string `json:"source"`
 }
 
 type ServiceCapability struct {
