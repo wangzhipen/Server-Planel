@@ -53,10 +53,41 @@ schema:
     fields:
       success: boolean
       hostId: string
-      agent: object
-      system: object
-      software: object[]
-      services: object[]
+      agent: V8HostAgentStatus
+      system: V8HostSystemInfo
+      software: V8HostSoftwareCapability[]
+      services: V8HostServiceCapability[]
+  V8HostAgentStatus:
+    fields:
+      agentId: string
+      version: string
+      status: string
+      lastHeartbeat: string
+      capabilities: string[]
+  V8HostSystemInfo:
+    fields:
+      hostname: string
+      os: string
+      osVersion: string
+      kernel: string
+      architecture: string
+      ips: string[]
+      cpuModel: string
+      memory: object
+      disks: object[]
+      network: object[]
+  V8HostSoftwareCapability:
+    fields:
+      name: string
+      installed: boolean
+      status: string
+  V8HostServiceCapability:
+    fields:
+      name: string
+      status: string
+      canViewLogs: boolean
+      canRestart: boolean
+      restartRequiresConfirmation: boolean
   V8ServiceList:
     fields:
       success: boolean

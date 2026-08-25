@@ -11,6 +11,23 @@ schema:
     fields:
       success: boolean
       dashboard: object
-      health: object
-      risks: object[]
-      aiSuggestion: object
+      health: V8DashboardHealth
+      risks: V8DashboardRisk[]
+      aiSuggestion: V8DashboardAISuggestion
+  V8DashboardHealth:
+    fields:
+      score: integer
+      status: string
+      risks: V8DashboardRisk[]
+      aiSuggestion: V8DashboardAISuggestion
+  V8DashboardRisk:
+    fields:
+      code: string
+      severity: string
+      message: string
+  V8DashboardAISuggestion:
+    fields:
+      enabled: boolean
+      endpoint: string
+      kind: string
+      readOnly: boolean
