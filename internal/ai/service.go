@@ -93,7 +93,11 @@ func (s *Service) Providers() []Provider {
 	out := []Provider{}
 	if s.store != nil {
 		for _, item := range s.store.List(context.Background()) {
-			out = append(out, Provider{ID: item.ID, Name: item.Name, Model: item.Model, Reasoning: item.Reasoning, Capabilities: item.Capabilities})
+			capabilities := item.Capabilities
+			if report, ok := s.ProviderCapability(context.Background(), item.ID, item.Model); ok {
+				capabilities = &report
+			}
+			out = append(out, Provider{ID: item.ID, Name: item.Name, Model: item.Model, Reasoning: item.Reasoning, Capabilities: capabilities})
 		}
 	}
 	if s.db != nil && strings.TrimSpace(s.cfg.BaseURL) != "" && strings.TrimSpace(s.cfg.Model) != "" {

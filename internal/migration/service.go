@@ -20,7 +20,7 @@ const migrationName = "v3-core-to-v4"
 
 // CurrentSchemaVersion is the schema contract consumed by the V7.1 readiness
 // check.  It advances only when an explicit migration is added.
-const CurrentSchemaVersion = 9
+const CurrentSchemaVersion = 10
 
 type Result struct {
 	Migrated                               bool
@@ -446,6 +446,20 @@ CREATE INDEX IF NOT EXISTS ai_usage_user_created ON ai_usage_records(user_id, cr
 	PRIMARY KEY (provider, model)
 );
 CREATE INDEX IF NOT EXISTS provider_capabilities_updated ON provider_capabilities(updated_at DESC);`)
+	if err != nil {
+		return err
+	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS provider_capability_overrides (
+	provider_id TEXT NOT NULL,
+	model TEXT NOT NULL,
+	supports_tools_override INTEGER NOT NULL,
+	reason TEXT NOT NULL,
+	created_by TEXT NOT NULL,
+	expires_at TEXT NOT NULL,
+	created_at TEXT NOT NULL,
+	PRIMARY KEY (provider_id, model)
+);
+CREATE INDEX IF NOT EXISTS provider_capability_overrides_expires ON provider_capability_overrides(expires_at);`)
 	if err != nil {
 		return err
 	}

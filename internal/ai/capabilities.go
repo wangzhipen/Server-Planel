@@ -57,7 +57,10 @@ func ensureCapabilitySchema(ctx context.Context, db *sql.DB) error {
 		PRIMARY KEY (provider, model)
 	);
 	CREATE INDEX IF NOT EXISTS provider_capabilities_updated ON provider_capabilities(updated_at DESC);`)
-	return err
+	if err != nil {
+		return err
+	}
+	return ensureProviderCapabilityOverrideSchema(ctx, db)
 }
 
 func readProviderCapability(ctx context.Context, db *sql.DB, provider, model string) (CapabilityReport, bool) {
@@ -106,7 +109,9 @@ func (s *Service) ProviderCapability(ctx context.Context, provider, model string
 	if s == nil || s.db == nil {
 		return CapabilityReport{}, false
 	}
-	return readProviderCapability(ctx, s.db, strings.TrimSpace(provider), strings.TrimSpace(model))
+	provider, model = strings.TrimSpace(provider), strings.TrimSpace(model)
+	report, known := readProviderCapability(ctx, s.db, provider, model)
+	return s.applyProviderCapabilityOverride(ctx, report, known, provider, model)
 }
 
 // SaveProviderCapability stores a server-generated report. It is intentionally
@@ -129,7 +134,6 @@ func (s *Service) ProviderCapabilityContractHash(ctx context.Context) string {
 	if err != nil {
 		return capabilityContractHash(nil)
 	}
-	defer rows.Close()
 	items := make([]capabilityRecord, 0)
 	for rows.Next() {
 		var item capabilityRecord
@@ -142,6 +146,12 @@ func (s *Service) ProviderCapabilityContractHash(ctx context.Context) string {
 		item.SupportsJSON, item.SupportsVision = jsonMode == 1, vision == 1
 		item.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updated)
 		items = append(items, item)
+	}
+	_ = rows.Close()
+	for index := range items {
+		if override, active := s.ProviderCapabilityOverride(ctx, items[index].Provider, items[index].Model); active {
+			items[index].SupportsTools = override.SupportsToolsOverride
+		}
 	}
 	return capabilityContractHash(items)
 }
