@@ -27,6 +27,10 @@ func (h *DashboardHandler) Operations(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if h == nil || h.service == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "dashboard service unavailable"})
+		return
+	}
 	snapshot, err := h.service.Operations(c.Request.Context(), actor)
 	if err != nil {
 		if errors.Is(err, hosts.ErrDenied) {
