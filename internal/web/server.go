@@ -57,6 +57,7 @@ import (
 	dockerv8service "github.com/dapenginfo/server-panel-v4/internal/service/docker"
 	hostservice "github.com/dapenginfo/server-panel-v4/internal/service/host"
 	mcpv8service "github.com/dapenginfo/server-panel-v4/internal/service/mcp"
+	pluginv8service "github.com/dapenginfo/server-panel-v4/internal/service/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
@@ -294,6 +295,11 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 				}
 			}
 			return nil
+		case strings.HasPrefix(path, "/api/v8/plugins"):
+			if request.Method != http.MethodGet && principal.Role != "admin" {
+				return errors.New("admin access required")
+			}
+			return nil
 		case strings.HasPrefix(path, "/api/v8/dashboard"):
 			return nil
 		default:
@@ -330,6 +336,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterDashboardRoutes(gateway.API(), v8api.NewDashboardHandler(dashboardv8service.NewService(s.services.Dashboard)))
 	v8api.RegisterDockerRoutes(gateway.API(), v8api.NewDockerHandler(dockerv8service.NewService(s.services.DockerController, s.services.Hosts)))
 	v8api.RegisterMCPRoutes(gateway.API(), v8api.NewMCPHandler(mcpv8service.NewService(s.services.MCPRegistry, s.services.MCP)))
+	v8api.RegisterPluginRoutes(gateway.API(), v8api.NewPluginHandler(pluginv8service.NewService(s.services.Plugins, s.services.MCPRegistry, s.services.Audit)))
 	var aiProviders interface {
 		List(context.Context) []ai.ProviderPublic
 		Save(context.Context, string, ai.ProviderInput) (ai.ProviderPublic, error)

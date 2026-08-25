@@ -142,6 +142,12 @@ func generatedClient(hash string) string {
   function listMCPTools(options) { return request(%q, options); }
   function listMCPConnectors(options) { return request(%q, options); }
   function invokeMCP(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function listPlugins(options) { return request(%q, options); }
+  function getPlugin(pluginID, options) { return request(pathWithID(%q, "{pluginId}", pluginID), options); }
+  function getPluginContract(pluginID, options) { return request(pathWithID(%q, "{pluginId}", pluginID), options); }
+  function installPlugin(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function updatePluginState(pluginID, payload, options) { return request(pathWithID(%q, "{pluginId}", pluginID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
+  function uninstallPlugin(pluginID, options) { return request(pathWithID(%q, "{pluginId}", pluginID), Object.assign({}, options, { method: "DELETE" })); }
   function listAIProviders(options) { return request(%q, options); }
   function createAIProvider(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function updateAIProvider(providerID, payload, options) { return request(pathWithID(%q, "{providerId}", providerID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
@@ -167,6 +173,7 @@ func generatedClient(hash string) string {
     listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService, serviceAction: serviceAction,
     getDockerSnapshot: getDockerSnapshot, getDockerLogs: getDockerLogs, dockerAction: dockerAction,
     getMCPContract: getMCPContract, listMCPTools: listMCPTools, listMCPConnectors: listMCPConnectors, invokeMCP: invokeMCP,
+    listPlugins: listPlugins, getPlugin: getPlugin, getPluginContract: getPluginContract, installPlugin: installPlugin, updatePluginState: updatePluginState, uninstallPlugin: uninstallPlugin,
     listAIProviders: listAIProviders, createAIProvider: createAIProvider, updateAIProvider: updateAIProvider, deleteAIProvider: deleteAIProvider,
     listAIConversations: listAIConversations, createAIConversation: createAIConversation,
     getAIConversation: getAIConversation, chatAI: chatAI, diagnoseAI: diagnoseAI, getAICapability: getAICapability, testAICapability: testAICapability,
@@ -174,7 +181,7 @@ func generatedClient(hash string) string {
     contractHash: %q
   });
 })(globalThis);
-`, path("hosts.list"), path("hosts.detail"), path("dashboard.operations"), path("hosts.capabilities"), path("hosts.services"), path("hosts.service.logs"), path("hosts.service.restart"), path("hosts.service.action"), path("docker.snapshot"), path("docker.logs"), path("docker.action"), path("mcp.contract"), path("mcp.tools"), path("mcp.connectors"), path("mcp.invoke"), path("ai.providers"), path("ai.provider.create"), path("ai.provider.update"), path("ai.provider.delete"), path("ai.conversations"), path("ai.conversation.create"), path("ai.conversation.detail"), path("ai.chat"), path("ai.diagnostic"), path("ai.provider.capability"), path("ai.provider.capability.test"), path("ai.provider.capability.override"), path("ai.provider.capability.override.save"), path("ai.provider.capability.override.delete"), hash)
+`, path("hosts.list"), path("hosts.detail"), path("dashboard.operations"), path("hosts.capabilities"), path("hosts.services"), path("hosts.service.logs"), path("hosts.service.restart"), path("hosts.service.action"), path("docker.snapshot"), path("docker.logs"), path("docker.action"), path("mcp.contract"), path("mcp.tools"), path("mcp.connectors"), path("mcp.invoke"), path("plugins.list"), path("plugins.detail"), path("plugins.contract"), path("plugins.install"), path("plugins.state"), path("plugins.uninstall"), path("ai.providers"), path("ai.provider.create"), path("ai.provider.update"), path("ai.provider.delete"), path("ai.conversations"), path("ai.conversation.create"), path("ai.conversation.detail"), path("ai.chat"), path("ai.diagnostic"), path("ai.provider.capability"), path("ai.provider.capability.test"), path("ai.provider.capability.override"), path("ai.provider.capability.override.save"), path("ai.provider.capability.override.delete"), hash)
 }
 
 func generatedTypes(source contractSource) string {
@@ -211,6 +218,12 @@ func generatedTypes(source contractSource) string {
 	b.WriteString("  listMCPTools(options?: any): Promise<V8MCPToolList>;\n")
 	b.WriteString("  listMCPConnectors(options?: any): Promise<V8MCPConnectorList>;\n")
 	b.WriteString("  invokeMCP(payload: V8MCPInvokeRequest, options?: any): Promise<V8MCPInvokeResult>;\n")
+	b.WriteString("  listPlugins(options?: any): Promise<V8PluginList>;\n")
+	b.WriteString("  getPlugin(pluginID: string, options?: any): Promise<V8PluginResult>;\n")
+	b.WriteString("  getPluginContract(pluginID: string, options?: any): Promise<V8PluginContract>;\n")
+	b.WriteString("  installPlugin(payload: V8PluginInstallRequest, options?: any): Promise<V8PluginResult>;\n")
+	b.WriteString("  updatePluginState(pluginID: string, payload: V8PluginStateRequest, options?: any): Promise<V8PluginResult>;\n")
+	b.WriteString("  uninstallPlugin(pluginID: string, options?: any): Promise<V8PluginResult>;\n")
 	b.WriteString("  listAIProviders(options?: any): Promise<V8AIProviderList>;\n")
 	b.WriteString("  createAIProvider(payload: V8AIProviderInput, options?: any): Promise<V8AIProviderResult>;\n")
 	b.WriteString("  updateAIProvider(providerID: string, payload: V8AIProviderInput, options?: any): Promise<V8AIProviderResult>;\n")

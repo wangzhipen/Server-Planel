@@ -2,7 +2,7 @@ import type { Translator } from "./index";
 
 const statusKeys = {
   online: "status.online", offline: "status.offline", active: "status.active", running: "status.running", stopped: "status.stopped", failed: "status.failed", dead: "status.dead", pending: "status.pending", success: "status.success", error: "status.error", unknown: "status.unknown", collecting: "status.collecting", analyzing: "status.analyzing", completed: "status.completed", enabled: "status.enabled", disabled: "status.disabled", available: "status.available", waiting: "status.waiting",
-  high: "status.high", medium: "status.medium", low: "status.low", critical: "status.critical", warning: "status.warning", info: "status.info",
+  high: "status.high", medium: "status.medium", low: "status.low", critical: "status.critical", warning: "status.warning", info: "status.info", installed: "status.installed",
 } as const;
 
 export type StatusKey = keyof typeof statusKeys;

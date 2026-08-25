@@ -9,6 +9,7 @@ import { DiagnosticPage } from "@/pages/diagnostic-page";
 import { ServicesPage } from "@/pages/services-page";
 import { SoftwarePage } from "@/pages/software-page";
 import { MCPPage } from "@/pages/mcp-page";
+import { PluginsPage } from "@/pages/plugins-page";
 import { AppStoreProvider } from "@/stores/app-store";
 import { ThemeProvider } from "@/themes/theme-provider";
 import { ToastProvider } from "@/components/ui/toast";
@@ -22,6 +23,7 @@ function pageFor(route: RouteKey, onNavigate: (path: string) => void) {
   if (route === "services") return <ServicesPage />;
   if (route === "software") return <SoftwarePage />;
   if (route === "mcp") return <MCPPage />;
+  if (route === "plugins") return <PluginsPage />;
   return <DashboardPage onNavigate={onNavigate} />;
 }
 

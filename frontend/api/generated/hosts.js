@@ -39,6 +39,12 @@
   function listMCPTools(options) { return request("/api/v8/mcp/tools", options); }
   function listMCPConnectors(options) { return request("/api/v8/mcp/connectors", options); }
   function invokeMCP(payload, options) { return request("/api/v8/mcp/invoke", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function listPlugins(options) { return request("/api/v8/plugins", options); }
+  function getPlugin(pluginID, options) { return request(pathWithID("/api/v8/plugins/{pluginId}", "{pluginId}", pluginID), options); }
+  function getPluginContract(pluginID, options) { return request(pathWithID("/api/v8/plugins/{pluginId}/contract", "{pluginId}", pluginID), options); }
+  function installPlugin(payload, options) { return request("/api/v8/plugins", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function updatePluginState(pluginID, payload, options) { return request(pathWithID("/api/v8/plugins/{pluginId}/state", "{pluginId}", pluginID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
+  function uninstallPlugin(pluginID, options) { return request(pathWithID("/api/v8/plugins/{pluginId}", "{pluginId}", pluginID), Object.assign({}, options, { method: "DELETE" })); }
   function listAIProviders(options) { return request("/api/v8/ai/providers", options); }
   function createAIProvider(payload, options) { return request("/api/v8/ai/providers", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function updateAIProvider(providerID, payload, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}", "{providerId}", providerID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
@@ -64,10 +70,11 @@
     listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService, serviceAction: serviceAction,
     getDockerSnapshot: getDockerSnapshot, getDockerLogs: getDockerLogs, dockerAction: dockerAction,
     getMCPContract: getMCPContract, listMCPTools: listMCPTools, listMCPConnectors: listMCPConnectors, invokeMCP: invokeMCP,
+    listPlugins: listPlugins, getPlugin: getPlugin, getPluginContract: getPluginContract, installPlugin: installPlugin, updatePluginState: updatePluginState, uninstallPlugin: uninstallPlugin,
     listAIProviders: listAIProviders, createAIProvider: createAIProvider, updateAIProvider: updateAIProvider, deleteAIProvider: deleteAIProvider,
     listAIConversations: listAIConversations, createAIConversation: createAIConversation,
     getAIConversation: getAIConversation, chatAI: chatAI, diagnoseAI: diagnoseAI, getAICapability: getAICapability, testAICapability: testAICapability,
     getAICapabilityOverride: getAICapabilityOverride, saveAICapabilityOverride: saveAICapabilityOverride, deleteAICapabilityOverride: deleteAICapabilityOverride,
-    contractHash: "6b4947a1f5ef70f2d9310e4da8c1f0adcef11919bc455446f752142ce80e495c"
+    contractHash: "de15a2f6ef3fca9f70caa3afdfdc8d2d5b86e651b1b3ad5250a6a794968d4f42"
   });
 })(globalThis);

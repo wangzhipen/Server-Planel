@@ -1,7 +1,7 @@
 import type { LucideIcon } from "lucide-react";
-import { Bot, Boxes, ClipboardCheck, LayoutDashboard, Network, Server, Wrench, Workflow } from "lucide-react";
+import { Bot, Boxes, ClipboardCheck, LayoutDashboard, Network, Puzzle, Server, Wrench, Workflow } from "lucide-react";
 
-export type RouteKey = "dashboard" | "hosts" | "docker" | "ai" | "diagnostic" | "services" | "software" | "mcp";
+export type RouteKey = "dashboard" | "hosts" | "docker" | "ai" | "diagnostic" | "services" | "software" | "mcp" | "plugins";
 
 export interface AppRoute {
   key: RouteKey;
@@ -20,6 +20,7 @@ export const APP_ROUTES: AppRoute[] = [
   { key: "services", labelKey: "nav.services.label", descriptionKey: "nav.services.description", path: "/services", icon: Wrench },
   { key: "software", labelKey: "nav.software.label", descriptionKey: "nav.software.description", path: "/software", icon: Network },
   { key: "mcp", labelKey: "nav.mcp.label", descriptionKey: "nav.mcp.description", path: "/mcp", icon: Workflow },
+  { key: "plugins", labelKey: "nav.plugins.label", descriptionKey: "nav.plugins.description", path: "/plugins", icon: Puzzle },
 ];
 
 export function routeFromPath(pathname: string): RouteKey {
@@ -30,5 +31,6 @@ export function routeFromPath(pathname: string): RouteKey {
   if (pathname.startsWith("/services")) return "services";
   if (pathname.startsWith("/software")) return "software";
   if (pathname.startsWith("/mcp")) return "mcp";
+  if (pathname.startsWith("/plugins")) return "plugins";
   return "dashboard";
 }

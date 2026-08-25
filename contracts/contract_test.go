@@ -35,3 +35,15 @@ func TestV8ContractSourcesCoverPhaseTwoModules(t *testing.T) {
 		}
 	}
 }
+
+func TestPluginContractIsEmbeddedAndCoversLifecycle(t *testing.T) {
+	source, ok := Sources()["plugin.yaml"]
+	if !ok || len(source) == 0 {
+		t.Fatal("missing embedded plugin contract")
+	}
+	for _, marker := range []string{"/api/v8/plugins", "/api/v8/plugins/{pluginId}/state", "V8PluginInstallRequest", "V8PluginContract"} {
+		if !strings.Contains(string(source), marker) {
+			t.Fatalf("plugin contract is missing %s", marker)
+		}
+	}
+}
