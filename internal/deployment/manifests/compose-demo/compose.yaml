@@ -1,0 +1,6 @@
+services:
+  compose-demo:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    ports:
+      - "8088:80"

@@ -47,3 +47,15 @@ func TestPluginContractIsEmbeddedAndCoversLifecycle(t *testing.T) {
 		}
 	}
 }
+
+func TestDeploymentContractIsEmbeddedAndCoversTaskLifecycle(t *testing.T) {
+	source, ok := Sources()["deployment.yaml"]
+	if !ok || len(source) == 0 {
+		t.Fatal("missing embedded deployment contract")
+	}
+	for _, marker := range []string{"/api/v8/deployments/catalog", "/api/v8/deployments/plan", "/api/v8/deployments/{taskId}/rollback", "V8DeploymentManifest", "V8DeploymentTask"} {
+		if !strings.Contains(string(source), marker) {
+			t.Fatalf("deployment contract is missing %s", marker)
+		}
+	}
+}

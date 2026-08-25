@@ -1,0 +1,18 @@
+id: nginx-agent
+name: Nginx
+version: 1.0.0
+description: 通过 Agent 安装受控 Nginx 软件包，并在安装后执行服务健康检查。
+requirements:
+  os: [ubuntu, debian, centos]
+  packageManagers: [apt, yum, dnf]
+  docker: optional
+install:
+  mode: native-package
+  software: nginx
+  version: system
+health:
+  checks: [service.status]
+  service: nginx
+rollback:
+  mode: uninstall
+  description: 通过 Agent 卸载本次安装的软件包。

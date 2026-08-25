@@ -7,7 +7,7 @@ import (
 	"sort"
 )
 
-//go:embed host.yaml docker.yaml mcp.yaml ai.yaml dashboard.yaml plugin.yaml
+//go:embed host.yaml docker.yaml mcp.yaml ai.yaml dashboard.yaml plugin.yaml deployment.yaml
 var files embed.FS
 
 func HostYAML() []byte {
@@ -18,8 +18,8 @@ func HostYAML() []byte {
 // Sources returns the immutable V8 API contract sources. The map is copied so
 // callers cannot mutate the embedded contract data used by the hash.
 func Sources() map[string][]byte {
-	result := make(map[string][]byte, 6)
-	for _, name := range []string{"ai.yaml", "dashboard.yaml", "docker.yaml", "host.yaml", "mcp.yaml", "plugin.yaml"} {
+	result := make(map[string][]byte, 7)
+	for _, name := range []string{"ai.yaml", "dashboard.yaml", "deployment.yaml", "docker.yaml", "host.yaml", "mcp.yaml", "plugin.yaml"} {
 		data, _ := files.ReadFile(name)
 		result[name] = append([]byte(nil), data...)
 	}

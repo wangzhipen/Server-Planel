@@ -1,0 +1,17 @@
+id: compose-demo-agent
+name: Compose 示例应用
+version: 1.0.0
+description: 通过 Agent 在受控部署目录启动 Docker Compose 示例应用。
+requirements:
+  os: [ubuntu, debian, centos]
+  packageManagers: [apt, yum, dnf]
+  docker: required
+install:
+  mode: docker-compose
+  composeFile: deployments/compose-demo/compose.yaml
+health:
+  checks: [docker.status]
+  service: compose-demo
+rollback:
+  mode: compose-down
+  description: 通过 Agent 停止本次 Compose 应用。

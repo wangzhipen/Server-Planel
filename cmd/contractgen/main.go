@@ -148,6 +148,15 @@ func generatedClient(hash string) string {
   function installPlugin(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function updatePluginState(pluginID, payload, options) { return request(pathWithID(%q, "{pluginId}", pluginID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
   function uninstallPlugin(pluginID, options) { return request(pathWithID(%q, "{pluginId}", pluginID), Object.assign({}, options, { method: "DELETE" })); }
+  function listDeploymentCatalog(options) { return request(%q, options); }
+  function listDeployments(options) { return request(%q, options); }
+  function planDeployment(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function createDeployment(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function getDeployment(taskID, options) { return request(pathWithID(%q, "{taskId}", taskID), options); }
+  function getDeploymentLogs(taskID, options) { return request(pathWithID(%q, "{taskId}", taskID) + (options && options.query || ""), options); }
+  function startDeployment(taskID, options) { return request(pathWithID(%q, "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
+  function rollbackDeployment(taskID, payload, options) { return request(pathWithID(%q, "{taskId}", taskID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function cancelDeployment(taskID, options) { return request(pathWithID(%q, "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
   function listAIProviders(options) { return request(%q, options); }
   function createAIProvider(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function updateAIProvider(providerID, payload, options) { return request(pathWithID(%q, "{providerId}", providerID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
@@ -178,10 +187,12 @@ func generatedClient(hash string) string {
     listAIConversations: listAIConversations, createAIConversation: createAIConversation,
     getAIConversation: getAIConversation, chatAI: chatAI, diagnoseAI: diagnoseAI, getAICapability: getAICapability, testAICapability: testAICapability,
     getAICapabilityOverride: getAICapabilityOverride, saveAICapabilityOverride: saveAICapabilityOverride, deleteAICapabilityOverride: deleteAICapabilityOverride,
+    listDeploymentCatalog: listDeploymentCatalog, listDeployments: listDeployments, planDeployment: planDeployment, createDeployment: createDeployment,
+    getDeployment: getDeployment, getDeploymentLogs: getDeploymentLogs, startDeployment: startDeployment, rollbackDeployment: rollbackDeployment, cancelDeployment: cancelDeployment,
     contractHash: %q
   });
 })(globalThis);
-`, path("hosts.list"), path("hosts.detail"), path("dashboard.operations"), path("hosts.capabilities"), path("hosts.services"), path("hosts.service.logs"), path("hosts.service.restart"), path("hosts.service.action"), path("docker.snapshot"), path("docker.logs"), path("docker.action"), path("mcp.contract"), path("mcp.tools"), path("mcp.connectors"), path("mcp.invoke"), path("plugins.list"), path("plugins.detail"), path("plugins.contract"), path("plugins.install"), path("plugins.state"), path("plugins.uninstall"), path("ai.providers"), path("ai.provider.create"), path("ai.provider.update"), path("ai.provider.delete"), path("ai.conversations"), path("ai.conversation.create"), path("ai.conversation.detail"), path("ai.chat"), path("ai.diagnostic"), path("ai.provider.capability"), path("ai.provider.capability.test"), path("ai.provider.capability.override"), path("ai.provider.capability.override.save"), path("ai.provider.capability.override.delete"), hash)
+`, path("hosts.list"), path("hosts.detail"), path("dashboard.operations"), path("hosts.capabilities"), path("hosts.services"), path("hosts.service.logs"), path("hosts.service.restart"), path("hosts.service.action"), path("docker.snapshot"), path("docker.logs"), path("docker.action"), path("mcp.contract"), path("mcp.tools"), path("mcp.connectors"), path("mcp.invoke"), path("plugins.list"), path("plugins.detail"), path("plugins.contract"), path("plugins.install"), path("plugins.state"), path("plugins.uninstall"), path("deployments.catalog"), path("deployments.list"), path("deployments.plan"), path("deployments.create"), path("deployments.detail"), path("deployments.logs"), path("deployments.start"), path("deployments.rollback"), path("deployments.cancel"), path("ai.providers"), path("ai.provider.create"), path("ai.provider.update"), path("ai.provider.delete"), path("ai.conversations"), path("ai.conversation.create"), path("ai.conversation.detail"), path("ai.chat"), path("ai.diagnostic"), path("ai.provider.capability"), path("ai.provider.capability.test"), path("ai.provider.capability.override"), path("ai.provider.capability.override.save"), path("ai.provider.capability.override.delete"), hash)
 }
 
 func generatedTypes(source contractSource) string {
@@ -224,6 +235,15 @@ func generatedTypes(source contractSource) string {
 	b.WriteString("  installPlugin(payload: V8PluginInstallRequest, options?: any): Promise<V8PluginResult>;\n")
 	b.WriteString("  updatePluginState(pluginID: string, payload: V8PluginStateRequest, options?: any): Promise<V8PluginResult>;\n")
 	b.WriteString("  uninstallPlugin(pluginID: string, options?: any): Promise<V8PluginResult>;\n")
+	b.WriteString("  listDeploymentCatalog(options?: any): Promise<V8DeploymentCatalog>;\n")
+	b.WriteString("  listDeployments(options?: any): Promise<V8DeploymentTaskList>;\n")
+	b.WriteString("  planDeployment(payload: V8DeploymentPlanRequest, options?: any): Promise<V8DeploymentPlanResult>;\n")
+	b.WriteString("  createDeployment(payload: V8DeploymentCreateRequest, options?: any): Promise<V8DeploymentTaskResult>;\n")
+	b.WriteString("  getDeployment(taskID: string, options?: any): Promise<V8DeploymentTaskResult>;\n")
+	b.WriteString("  getDeploymentLogs(taskID: string, options?: any): Promise<V8DeploymentLogs>;\n")
+	b.WriteString("  startDeployment(taskID: string, options?: any): Promise<V8DeploymentTaskResult>;\n")
+	b.WriteString("  rollbackDeployment(taskID: string, payload: V8DeploymentConfirmRequest, options?: any): Promise<V8DeploymentTaskResult>;\n")
+	b.WriteString("  cancelDeployment(taskID: string, options?: any): Promise<V8DeploymentTaskResult>;\n")
 	b.WriteString("  listAIProviders(options?: any): Promise<V8AIProviderList>;\n")
 	b.WriteString("  createAIProvider(payload: V8AIProviderInput, options?: any): Promise<V8AIProviderResult>;\n")
 	b.WriteString("  updateAIProvider(providerID: string, payload: V8AIProviderInput, options?: any): Promise<V8AIProviderResult>;\n")
@@ -382,6 +402,10 @@ func goName(value string) string {
 		return "ProviderID"
 	case "conversationId":
 		return "ConversationID"
+	case "deploymentId":
+		return "DeploymentID"
+	case "taskId":
+		return "TaskID"
 	default:
 		runes := []rune(value)
 		if len(runes) == 0 {

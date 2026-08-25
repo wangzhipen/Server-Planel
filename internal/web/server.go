@@ -35,6 +35,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
 	databaseservice "github.com/dapenginfo/server-panel-v4/internal/database"
+	deploymentruntime "github.com/dapenginfo/server-panel-v4/internal/deployment"
 	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
 	"github.com/dapenginfo/server-panel-v4/internal/healthcheck"
@@ -54,6 +55,7 @@ import (
 	agentv8service "github.com/dapenginfo/server-panel-v4/internal/service/agent"
 	aiv8service "github.com/dapenginfo/server-panel-v4/internal/service/ai"
 	dashboardv8service "github.com/dapenginfo/server-panel-v4/internal/service/dashboard"
+	deploymentv8service "github.com/dapenginfo/server-panel-v4/internal/service/deployment"
 	dockerv8service "github.com/dapenginfo/server-panel-v4/internal/service/docker"
 	hostservice "github.com/dapenginfo/server-panel-v4/internal/service/host"
 	mcpv8service "github.com/dapenginfo/server-panel-v4/internal/service/mcp"
@@ -111,6 +113,7 @@ type Services struct {
 	DatabaseBackups     databaseservice.BackupStore
 	HostMeta            *hostmeta.Service
 	Plugins             *plugin.Service
+	Deployment          *deploymentv8service.Service
 	Automation          *automation.Service
 	MCPRegistry         *mcp.Registry
 	MCP                 *mcp.Gateway
@@ -168,6 +171,18 @@ func NewServer(services Services) *Server {
 	}
 	if services.Plugins == nil {
 		services.Plugins = plugin.NewService(services.Database)
+	}
+	if services.Deployment == nil {
+		var native software.Executor
+		if services.Software != nil {
+			native = services.Software.Executor
+		}
+		var store deploymentruntime.Store = deploymentruntime.NewMemoryStore()
+		if services.Database != nil {
+			store = deploymentruntime.NewSQLiteStore(services.Database)
+		}
+		runtime := deploymentruntime.NewService(services.Hosts, services.Plugins, store, deploymentruntime.AgentEnvironmentDetector{Agents: services.Agents}, &deploymentruntime.AgentExecutor{Native: native, Docker: services.DockerController}, services.Audit)
+		services.Deployment = deploymentv8service.NewService(runtime)
 	}
 	if services.Automation == nil {
 		if services.Database != nil {
@@ -300,6 +315,17 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 				return errors.New("admin access required")
 			}
 			return nil
+		case strings.HasPrefix(path, "/api/v8/deployments"):
+			// Planning is read-only and still performs HostAccessResolver checks
+			// in the deployment service. Mutating lifecycle operations remain
+			// administrator-only.
+			if path == "/api/v8/deployments/plan" && request.Method == http.MethodPost {
+				return nil
+			}
+			if request.Method != http.MethodGet && principal.Role != "admin" {
+				return errors.New("admin access required")
+			}
+			return nil
 		case strings.HasPrefix(path, "/api/v8/dashboard"):
 			return nil
 		default:
@@ -337,6 +363,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterDockerRoutes(gateway.API(), v8api.NewDockerHandler(dockerv8service.NewService(s.services.DockerController, s.services.Hosts)))
 	v8api.RegisterMCPRoutes(gateway.API(), v8api.NewMCPHandler(mcpv8service.NewService(s.services.MCPRegistry, s.services.MCP)))
 	v8api.RegisterPluginRoutes(gateway.API(), v8api.NewPluginHandler(pluginv8service.NewService(s.services.Plugins, s.services.MCPRegistry, s.services.Audit)))
+	v8api.RegisterDeploymentRoutes(gateway.API(), v8api.NewDeploymentHandler(s.services.Deployment))
 	var aiProviders interface {
 		List(context.Context) []ai.ProviderPublic
 		Save(context.Context, string, ai.ProviderInput) (ai.ProviderPublic, error)

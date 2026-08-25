@@ -83,6 +83,7 @@ func NewService(db *sql.DB) *Service {
 func builtIns() []Plugin {
 	return []Plugin{
 		{ID: "docker", Name: "Docker", Version: "v6", Author: "Server Panel", Description: "Docker 容器与 Compose 管理", Type: "builtin", Backend: true, Source: "builtin", Status: "enabled", Enabled: true, BuiltIn: true, Installed: true},
+		{ID: "deployment", Name: "部署中心", Version: "v8.5", Author: "Server Panel", Description: "通过 Agent 执行声明式部署与回滚", Type: "deployment", Backend: true, Frontend: true, Source: "builtin", Status: "enabled", Enabled: true, BuiltIn: true, Installed: true, Permissions: []string{"host.read", "host.deploy"}},
 		{ID: "website", Name: "Website", Version: "v6", Author: "Server Panel", Description: "受控 Nginx 网站管理", Type: "builtin", Backend: true, Source: "builtin", Status: "enabled", Enabled: true, BuiltIn: true, Installed: true},
 		{ID: "database", Name: "Database", Version: "v6", Author: "Server Panel", Description: "数据库状态与备份入口", Type: "builtin", Backend: true, Source: "builtin", Status: "enabled", Enabled: true, BuiltIn: true, Installed: true},
 	}
