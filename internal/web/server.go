@@ -326,7 +326,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		TrustContractHeader: true,
 	})
 	service := hostservice.NewHostService(hostrepository.NewAccessAdapter(s.services.Hosts))
-	v8api.RegisterHostRoutes(gateway.API(), v8api.NewHostHandler(service, agentv8service.NewService(s.services.Hosts, s.services.Agents, s.services.Inventory)))
+	v8api.RegisterHostRoutes(gateway.API(), v8api.NewHostHandler(service, agentv8service.NewService(s.services.Hosts, s.services.Agents, s.services.Inventory, agentv8service.Options{Operations: s.services.Operations, Audit: s.services.Audit})))
 	v8api.RegisterDashboardRoutes(gateway.API(), v8api.NewDashboardHandler(dashboardv8service.NewService(s.services.Dashboard)))
 	v8api.RegisterDockerRoutes(gateway.API(), v8api.NewDockerHandler(dockerv8service.NewService(s.services.DockerController, s.services.Hosts)))
 	v8api.RegisterMCPRoutes(gateway.API(), v8api.NewMCPHandler(mcpv8service.NewService(s.services.MCPRegistry, s.services.MCP)))

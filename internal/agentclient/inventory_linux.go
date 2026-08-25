@@ -233,6 +233,9 @@ func softwareInventory() []protocol.InventoryItem {
 		}
 		value, _ := json.Marshal(map[string]any{"installed": installed, "status": status})
 		items = append(items, protocol.InventoryItem{Category: "software", Key: probe.Name, Value: string(value)})
+		if probe.Unit != "" {
+			items = append(items, protocol.InventoryItem{Category: "service", Key: probe.Name, Value: status})
+		}
 	}
 	return items
 }

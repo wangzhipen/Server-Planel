@@ -39,7 +39,6 @@ func main() {
 	}
 
 	hash := v8contracts.Hash()
-	writeFile(filepath.Join("web", "static", "generated", "api-contract.js"), []byte(contract.JavaScript()))
 	client := generatedClient(hash)
 	types := generatedTypes(source)
 	model := generatedGoModels(source)
@@ -60,6 +59,10 @@ func main() {
 	}
 	writeFile(filepath.Join("internal", "api", "generated", "host.go"), []byte(model))
 	writeFile(filepath.Join("internal", "api", "generated", "routes.go"), []byte(routes))
+	// The legacy API contract embeds the generated V8 route registry, so write
+	// it after the generated Go routes. This keeps one contractgen invocation
+	// sufficient for the Contract Gate.
+	writeFile(filepath.Join("web", "static", "generated", "api-contract.js"), []byte(contract.JavaScript()))
 }
 
 func allContractSource() contractSource {
@@ -173,7 +176,7 @@ func generatedTypes(source contractSource) string {
 		}
 		b.WriteString("}\n")
 	}
-  b.WriteString("export declare const SERVER_PANEL_V8_API: { listHosts(options?: any): Promise<V8HostList>; getHost(hostID: string, options?: any): Promise<V8Host>; getDockerSnapshot(hostID: string, options?: any): Promise<V8DockerSnapshot>; getDockerLogs(hostID: string, options?: any): Promise<V8DockerLogs>; dockerAction(hostID: string, payload: V8DockerAction, options?: any): Promise<V8DockerActionResult>; getMCPContract(options?: any): Promise<V8MCPContract>; listMCPTools(options?: any): Promise<V8MCPToolList>; listMCPConnectors(options?: any): Promise<V8MCPConnectorList>; invokeMCP(payload: V8MCPInvokeRequest, options?: any): Promise<V8MCPInvokeResult>; listAIProviders(options?: any): Promise<V8AIProviderList>; createAIProvider(payload: V8AIProviderInput, options?: any): Promise<V8AIProviderResult>; updateAIProvider(providerID: string, payload: V8AIProviderInput, options?: any): Promise<V8AIProviderResult>; deleteAIProvider(providerID: string, options?: any): Promise<V8AIResult>; listAIConversations(options?: any): Promise<V8AIConversationList>; createAIConversation(payload: V8AICreateConversation, options?: any): Promise<V8AIConversationResult>; getAIConversation(conversationID: string, options?: any): Promise<V8AIConversationDetail>; chatAI(payload: V8AIChatRequest, options?: any): Promise<Response>; diagnoseAI(payload: V8AIDiagnosticRequest, options?: any): Promise<V8AIDiagnosticResult>; getAICapability(providerID: string, options?: any): Promise<V8AICapabilityResult>; testAICapability(providerID: string, payload: V8AITestCapability, options?: any): Promise<V8AICapabilityResult>; getAICapabilityOverride(providerID: string, options?: any): Promise<V8AIOverrideResult>; saveAICapabilityOverride(providerID: string, payload: V8AIOverrideInput, options?: any): Promise<V8AIOverrideResult>; deleteAICapabilityOverride(providerID: string, options?: any): Promise<V8AIResult>; contractHash: string };\n")
+	b.WriteString("export declare const SERVER_PANEL_V8_API: { listHosts(options?: any): Promise<V8HostList>; getHost(hostID: string, options?: any): Promise<V8Host>; getDockerSnapshot(hostID: string, options?: any): Promise<V8DockerSnapshot>; getDockerLogs(hostID: string, options?: any): Promise<V8DockerLogs>; dockerAction(hostID: string, payload: V8DockerAction, options?: any): Promise<V8DockerActionResult>; getMCPContract(options?: any): Promise<V8MCPContract>; listMCPTools(options?: any): Promise<V8MCPToolList>; listMCPConnectors(options?: any): Promise<V8MCPConnectorList>; invokeMCP(payload: V8MCPInvokeRequest, options?: any): Promise<V8MCPInvokeResult>; listAIProviders(options?: any): Promise<V8AIProviderList>; createAIProvider(payload: V8AIProviderInput, options?: any): Promise<V8AIProviderResult>; updateAIProvider(providerID: string, payload: V8AIProviderInput, options?: any): Promise<V8AIProviderResult>; deleteAIProvider(providerID: string, options?: any): Promise<V8AIResult>; listAIConversations(options?: any): Promise<V8AIConversationList>; createAIConversation(payload: V8AICreateConversation, options?: any): Promise<V8AIConversationResult>; getAIConversation(conversationID: string, options?: any): Promise<V8AIConversationDetail>; chatAI(payload: V8AIChatRequest, options?: any): Promise<Response>; diagnoseAI(payload: V8AIDiagnosticRequest, options?: any): Promise<V8AIDiagnosticResult>; getAICapability(providerID: string, options?: any): Promise<V8AICapabilityResult>; testAICapability(providerID: string, payload: V8AITestCapability, options?: any): Promise<V8AICapabilityResult>; getAICapabilityOverride(providerID: string, options?: any): Promise<V8AIOverrideResult>; saveAICapabilityOverride(providerID: string, payload: V8AIOverrideInput, options?: any): Promise<V8AIOverrideResult>; deleteAICapabilityOverride(providerID: string, options?: any): Promise<V8AIResult>; contractHash: string };\n")
 	return b.String()
 }
 

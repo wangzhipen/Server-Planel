@@ -10,8 +10,11 @@ import (
 	"strings"
 
 	agentmodel "github.com/dapenginfo/server-panel-v4/internal/agent"
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
+	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 )
 
 type HostAccess interface {
@@ -26,10 +29,21 @@ type InventoryReader interface {
 	List(context.Context, string) ([]inventory.Item, error)
 }
 
+type OperationsRunner interface {
+	Run(context.Context, hosts.User, string, protocol.OperationRequest) (hostoperations.Result, error)
+}
+
+type Options struct {
+	Operations OperationsRunner
+	Audit      audit.Recorder
+}
+
 type Service struct {
-	access    HostAccess
-	agents    AgentReader
-	inventory InventoryReader
+	access     HostAccess
+	agents     AgentReader
+	inventory  InventoryReader
+	operations OperationsRunner
+	audit      audit.Recorder
 }
 
 type AgentStatus struct {
@@ -75,8 +89,12 @@ type Capabilities struct {
 	Services []ServiceCapability  `json:"services"`
 }
 
-func NewService(access HostAccess, agents AgentReader, inventoryReader InventoryReader) *Service {
-	return &Service{access: access, agents: agents, inventory: inventoryReader}
+func NewService(access HostAccess, agents AgentReader, inventoryReader InventoryReader, options ...Options) *Service {
+	service := &Service{access: access, agents: agents, inventory: inventoryReader}
+	if len(options) > 0 {
+		service.operations, service.audit = options[0].Operations, options[0].Audit
+	}
+	return service
 }
 
 func (s *Service) Capabilities(ctx context.Context, actor hosts.User, hostID string) (Capabilities, error) {
@@ -89,16 +107,17 @@ func (s *Service) Capabilities(ctx context.Context, actor hosts.User, hostID str
 	result := Capabilities{HostID: hostID, Software: []SoftwareCapability{}, Services: []ServiceCapability{}}
 	if s.agents != nil {
 		record, err := s.agents.ByHost(ctx, hostID)
-		if err == nil {
-			result.Agent = AgentStatus{AgentID: record.AgentID, Version: record.Version, Status: record.Status, Capabilities: append([]string(nil), record.Identity.Capabilities...)}
-			if !record.LastHeartbeat.IsZero() {
-				result.Agent.LastHeartbeat = record.LastHeartbeat.UTC().Format("2006-01-02T15:04:05.999999999Z07:00")
-			}
-			result.System = SystemInfo{Hostname: record.Identity.Hostname, OS: record.Identity.OS, OSVersion: record.Identity.OSVersion, Kernel: record.Identity.Kernel, Architecture: record.Identity.Architecture}
-			for _, ip := range record.Identity.IPs {
-				if strings.TrimSpace(ip.Address) != "" {
-					result.System.IPs = append(result.System.IPs, ip.Address)
-				}
+		if err != nil {
+			return Capabilities{}, err
+		}
+		result.Agent = AgentStatus{AgentID: record.AgentID, Version: record.Version, Status: record.Status, Capabilities: append([]string(nil), record.Identity.Capabilities...)}
+		if !record.LastHeartbeat.IsZero() {
+			result.Agent.LastHeartbeat = record.LastHeartbeat.UTC().Format("2006-01-02T15:04:05.999999999Z07:00")
+		}
+		result.System = SystemInfo{Hostname: record.Identity.Hostname, OS: record.Identity.OS, OSVersion: record.Identity.OSVersion, Kernel: record.Identity.Kernel, Architecture: record.Identity.Architecture}
+		for _, ip := range record.Identity.IPs {
+			if strings.TrimSpace(ip.Address) != "" {
+				result.System.IPs = append(result.System.IPs, ip.Address)
 			}
 		}
 	}
@@ -111,6 +130,113 @@ func (s *Service) Capabilities(ctx context.Context, actor hosts.User, hostID str
 		applySystemInventory(&result.System, items)
 	}
 	return result, nil
+}
+
+func (s *Service) ListServices(ctx context.Context, actor hosts.User, hostID string) ([]ServiceCapability, error) {
+	if err := s.authorize(actor, hostID); err != nil {
+		return nil, err
+	}
+	if s.operations != nil {
+		result, err := s.operations.Run(ctx, actor, hostID, protocol.OperationRequest{Area: "services", Action: "list"})
+		if err != nil {
+			return nil, err
+		}
+		services := parseServiceOutput(result.Output)
+		if len(services) > 0 {
+			return services, nil
+		}
+	}
+	_, services := s.inventoryServices(ctx, hostID)
+	return services, nil
+}
+
+func (s *Service) ServiceLogs(ctx context.Context, actor hosts.User, hostID, serviceName string) ([]string, error) {
+	if err := s.authorize(actor, hostID); err != nil {
+		return nil, err
+	}
+	if !safeServiceName(serviceName) || s.operations == nil {
+		return nil, hostoperations.ErrUnavailable
+	}
+	result, err := s.operations.Run(ctx, actor, hostID, protocol.OperationRequest{Area: "services", Action: "logs", Name: serviceName})
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(strings.TrimSuffix(strings.ReplaceAll(result.Output, "\r\n", "\n"), "\n"), "\n")
+	if len(lines) == 1 && lines[0] == "" {
+		return []string{}, nil
+	}
+	if len(lines) > 500 {
+		lines = lines[len(lines)-500:]
+	}
+	return lines, nil
+}
+
+func (s *Service) RestartService(ctx context.Context, actor hosts.User, hostID, serviceName string, confirm bool) error {
+	if err := s.authorize(actor, hostID); err != nil {
+		return err
+	}
+	if actor.Role != "admin" {
+		return hosts.ErrDenied
+	}
+	if !confirm {
+		return hostoperations.ErrConfirmation
+	}
+	if !safeServiceName(serviceName) || s.operations == nil {
+		return hostoperations.ErrUnavailable
+	}
+	_, err := s.operations.Run(ctx, actor, hostID, protocol.OperationRequest{Area: "services", Action: "restart", Name: serviceName, Confirm: true})
+	outcome := "success"
+	if err != nil {
+		outcome = "failed"
+	}
+	audit.RecordBestEffort(ctx, s.audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "service.restart", HostID: hostID, Target: serviceName, Outcome: outcome, Message: "service restart requested through V8 service operations"})
+	return err
+}
+
+func (s *Service) authorize(actor hosts.User, hostID string) error {
+	if s == nil || s.access == nil || strings.TrimSpace(hostID) == "" {
+		return hosts.ErrDenied
+	}
+	_, err := s.access.AuthorizeHost(actor, hostID)
+	return err
+}
+
+func (s *Service) inventoryServices(ctx context.Context, hostID string) ([]SoftwareCapability, []ServiceCapability) {
+	if s == nil || s.inventory == nil {
+		return nil, []ServiceCapability{}
+	}
+	items, err := s.inventory.List(ctx, hostID)
+	if err != nil {
+		return nil, []ServiceCapability{}
+	}
+	return inventoryCapabilities(items)
+}
+
+func parseServiceOutput(raw string) []ServiceCapability {
+	services := []ServiceCapability{}
+	for _, line := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 3 || !strings.HasSuffix(fields[0], ".service") {
+			continue
+		}
+		name := strings.TrimSuffix(fields[0], ".service")
+		services = append(services, ServiceCapability{Name: name, Status: fields[2], CanViewLogs: true, CanRestart: restartableService(name, fields[2]), RestartRequiresConfirm: restartableService(name, fields[2])})
+	}
+	sort.Slice(services, func(i, j int) bool { return services[i].Name < services[j].Name })
+	return services
+}
+
+func safeServiceName(value string) bool {
+	value = strings.TrimSpace(value)
+	if value == "" || len(value) > 128 {
+		return false
+	}
+	for _, char := range value {
+		if !(char == '-' || char == '_' || char == '.' || char == '@' || char == ':' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9') {
+			return false
+		}
+	}
+	return true
 }
 
 func applySystemInventory(system *SystemInfo, items []inventory.Item) {
@@ -183,10 +309,23 @@ func inventoryCapabilities(items []inventory.Item) ([]SoftwareCapability, []Serv
 			}
 			software = append(software, SoftwareCapability{Name: name, Installed: value.Installed, Status: value.Status})
 		case "service":
-			services = append(services, ServiceCapability{Name: name, Status: strings.TrimSpace(item.Value), CanViewLogs: true, CanRestart: true, RestartRequiresConfirm: true})
+			status := strings.TrimSpace(item.Value)
+			services = append(services, ServiceCapability{Name: name, Status: status, CanViewLogs: true, CanRestart: restartableService(name, status), RestartRequiresConfirm: restartableService(name, status)})
 		}
 	}
 	sort.Slice(software, func(i, j int) bool { return software[i].Name < software[j].Name })
 	sort.Slice(services, func(i, j int) bool { return services[i].Name < services[j].Name })
 	return software, services
+}
+
+func restartableService(name, status string) bool {
+	if strings.EqualFold(strings.TrimSpace(status), "unavailable") {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "docker", "nginx", "mysql", "redis":
+		return true
+	default:
+		return false
+	}
 }

@@ -16,6 +16,22 @@ routes:
     path: /api/v8/hosts/{hostId}/capabilities
     response: V8HostCapabilities
     permission: host-access
+  - name: hosts.services
+    method: GET
+    path: /api/v8/hosts/{hostId}/services
+    response: V8ServiceList
+    permission: host-access
+  - name: hosts.service.logs
+    method: GET
+    path: /api/v8/hosts/{hostId}/services/{serviceName}/logs
+    response: V8ServiceLogs
+    permission: host-access
+  - name: hosts.service.restart
+    method: POST
+    path: /api/v8/hosts/{hostId}/services/{serviceName}/restart
+    request: V8ServiceRestartRequest
+    response: V8ServiceActionResult
+    permission: host-access
 schema:
   V8Host:
     fields:
@@ -41,3 +57,25 @@ schema:
       system: object
       software: object[]
       services: object[]
+  V8ServiceList:
+    fields:
+      success: boolean
+      hostId: string
+      services: object[]
+  V8ServiceLogs:
+    fields:
+      success: boolean
+      hostId: string
+      service: string
+      readOnly: boolean
+      lines: string[]
+  V8ServiceRestartRequest:
+    fields:
+      confirm: boolean
+  V8ServiceActionResult:
+    fields:
+      success: boolean
+      hostId: string
+      service: string
+      action: string
+      confirmed: boolean

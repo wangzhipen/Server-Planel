@@ -8,6 +8,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
+	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 )
 
 type fakeAccess struct{}
@@ -39,6 +40,18 @@ func (fakeInventory) List(context.Context, string) ([]inventory.Item, error) {
 	}, nil
 }
 
+type fakeOperations struct {
+	last protocol.OperationRequest
+}
+
+func (f *fakeOperations) Run(_ context.Context, _ hosts.User, _ string, request protocol.OperationRequest) (hostoperations.Result, error) {
+	f.last = request
+	if request.Action == "list" {
+		return hostoperations.Result{Output: "docker.service loaded active running Docker\nnginx.service loaded inactive dead Nginx\n"}, nil
+	}
+	return hostoperations.Result{Output: "ERROR line\nWARN line\n"}, nil
+}
+
 func TestCapabilitiesUsesAgentIdentityInventoryAndHostPermission(t *testing.T) {
 	service := NewService(fakeAccess{}, fakeAgents{}, fakeInventory{})
 	result, err := service.Capabilities(context.Background(), hosts.User{ID: "member", Role: "member"}, "host-1")
@@ -53,5 +66,27 @@ func TestCapabilitiesUsesAgentIdentityInventoryAndHostPermission(t *testing.T) {
 	}
 	if _, err := service.Capabilities(context.Background(), hosts.User{ID: "member", Role: "member"}, "denied"); err != hosts.ErrDenied {
 		t.Fatalf("denied capability error = %v", err)
+	}
+}
+
+func TestServiceWorkflowUsesBoundedOperationsAndAdminConfirmation(t *testing.T) {
+	operations := &fakeOperations{}
+	service := NewService(fakeAccess{}, nil, nil, Options{Operations: operations})
+	items, err := service.ListServices(context.Background(), hosts.User{ID: "member", Role: "member"}, "host-1")
+	if err != nil || len(items) != 2 || items[0].Name != "docker" || items[1].Status != "inactive" {
+		t.Fatalf("services=%#v err=%v", items, err)
+	}
+	lines, err := service.ServiceLogs(context.Background(), hosts.User{ID: "member", Role: "member"}, "host-1", "nginx")
+	if err != nil || len(lines) != 2 || operations.last.Action != "logs" || operations.last.Name != "nginx" {
+		t.Fatalf("logs=%#v request=%#v err=%v", lines, operations.last, err)
+	}
+	if err := service.RestartService(context.Background(), hosts.User{ID: "member", Role: "member"}, "host-1", "nginx", true); err != hosts.ErrDenied {
+		t.Fatalf("member restart error=%v", err)
+	}
+	if err := service.RestartService(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "host-1", "nginx", false); err != hostoperations.ErrConfirmation {
+		t.Fatalf("unconfirmed restart error=%v", err)
+	}
+	if err := service.RestartService(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "host-1", "nginx", true); err != nil || operations.last.Action != "restart" || !operations.last.Confirm {
+		t.Fatalf("confirmed restart request=%#v err=%v", operations.last, err)
 	}
 }

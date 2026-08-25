@@ -8,6 +8,7 @@ import (
 
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
 	agentservice "github.com/dapenginfo/server-panel-v4/internal/service/agent"
 	hostservice "github.com/dapenginfo/server-panel-v4/internal/service/host"
@@ -31,6 +32,9 @@ func RegisterHostRoutes(group *gin.RouterGroup, handler *HostHandler) {
 	group.GET(generated.GinPath("hosts.list"), handler.List)
 	group.GET(generated.GinPath("hosts.detail"), handler.Get)
 	group.GET(generated.GinPath("hosts.capabilities"), handler.Capabilities)
+	group.GET(generated.GinPath("hosts.services"), handler.Services)
+	group.GET(generated.GinPath("hosts.service.logs"), handler.ServiceLogs)
+	group.POST(generated.GinPath("hosts.service.restart"), handler.RestartService)
 }
 
 func (h *HostHandler) List(c *gin.Context) {
@@ -76,6 +80,61 @@ func (h *HostHandler) Capabilities(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": result.HostID, "agent": result.Agent, "system": result.System, "software": result.Software, "services": result.Services})
 }
 
+func (h *HostHandler) Services(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h.agentService == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "agent capability service unavailable"})
+		return
+	}
+	items, err := h.agentService.ListServices(c.Request.Context(), actor, c.Param("hostId"))
+	if err != nil {
+		writeServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": c.Param("hostId"), "services": items})
+}
+
+func (h *HostHandler) ServiceLogs(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h.agentService == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "agent capability service unavailable"})
+		return
+	}
+	lines, err := h.agentService.ServiceLogs(c.Request.Context(), actor, c.Param("hostId"), c.Param("serviceName"))
+	if err != nil {
+		writeServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": c.Param("hostId"), "service": c.Param("serviceName"), "readOnly": true, "lines": lines})
+}
+
+func (h *HostHandler) RestartService(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h.agentService == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "agent capability service unavailable"})
+		return
+	}
+	var input generated.V8ServiceRestartRequest
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid service restart request"})
+		return
+	}
+	if err := h.agentService.RestartService(c.Request.Context(), actor, c.Param("hostId"), c.Param("serviceName"), input.Confirm); err != nil {
+		writeServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": c.Param("hostId"), "service": c.Param("serviceName"), "action": "restart", "confirmed": true})
+}
+
 func actorFromContext(c *gin.Context) (hosts.User, bool) {
 	principal, ok := server.CurrentPrincipal(c)
 	if !ok {
@@ -88,6 +147,14 @@ func actorFromContext(c *gin.Context) (hosts.User, bool) {
 func writeServiceError(c *gin.Context, err error) {
 	if errors.Is(err, hosts.ErrDenied) {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
+		return
+	}
+	if errors.Is(err, hostoperations.ErrConfirmation) || errors.Is(err, hostoperations.ErrInvalidRequest) {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid host service operation"})
+		return
+	}
+	if errors.Is(err, hostoperations.ErrUnavailable) {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "host service operation unavailable"})
 		return
 	}
 	c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "host service unavailable"})
