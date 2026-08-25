@@ -94,6 +94,8 @@ schema:
       name: string
       status: string
       canViewLogs: boolean
+      canStart: boolean
+      canStop: boolean
       canRestart: boolean
       restartRequiresConfirmation: boolean
   V8ServiceList:

@@ -118,4 +118,7 @@ func TestServiceActionUsesClosedVocabularyAndAuditsMutation(t *testing.T) {
 	if err := service.ServiceAction(context.Background(), admin, "host-1", "nginx", "reload", true); err != hostoperations.ErrInvalidRequest {
 		t.Fatalf("unsupported action error=%v", err)
 	}
+	if err := service.ServiceAction(context.Background(), admin, "host-1", "unknown", "start", true); err != hosts.ErrDenied {
+		t.Fatalf("unsupported service capability error=%v", err)
+	}
 }

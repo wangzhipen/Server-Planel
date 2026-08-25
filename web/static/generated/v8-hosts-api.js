@@ -68,6 +68,6 @@
     listAIConversations: listAIConversations, createAIConversation: createAIConversation,
     getAIConversation: getAIConversation, chatAI: chatAI, diagnoseAI: diagnoseAI, getAICapability: getAICapability, testAICapability: testAICapability,
     getAICapabilityOverride: getAICapabilityOverride, saveAICapabilityOverride: saveAICapabilityOverride, deleteAICapabilityOverride: deleteAICapabilityOverride,
-    contractHash: "2561746d1d885890c482cbd76bf443033b31c29120d2e643467245bf559d65b7"
+    contractHash: "6b4947a1f5ef70f2d9310e4da8c1f0adcef11919bc455446f752142ce80e495c"
   });
 })(globalThis);

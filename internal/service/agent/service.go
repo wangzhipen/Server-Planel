@@ -79,6 +79,8 @@ type ServiceCapability struct {
 	Name                   string `json:"name"`
 	Status                 string `json:"status"`
 	CanViewLogs            bool   `json:"canViewLogs"`
+	CanStart               bool   `json:"canStart"`
+	CanStop                bool   `json:"canStop"`
 	CanRestart             bool   `json:"canRestart"`
 	RestartRequiresConfirm bool   `json:"restartRequiresConfirmation"`
 }
@@ -191,6 +193,9 @@ func (s *Service) ServiceAction(ctx context.Context, actor hosts.User, hostID, s
 	if action != "start" && action != "stop" && action != "restart" {
 		return hostoperations.ErrInvalidRequest
 	}
+	if !serviceActionAllowed(serviceName, action) {
+		return hosts.ErrDenied
+	}
 	if !confirm {
 		return hostoperations.ErrConfirmation
 	}
@@ -233,7 +238,7 @@ func parseServiceOutput(raw string) []ServiceCapability {
 			continue
 		}
 		name := strings.TrimSuffix(fields[0], ".service")
-		services = append(services, ServiceCapability{Name: name, Status: fields[2], CanViewLogs: true, CanRestart: restartableService(name, fields[2]), RestartRequiresConfirm: restartableService(name, fields[2])})
+		services = append(services, newServiceCapability(name, fields[2]))
 	}
 	sort.Slice(services, func(i, j int) bool { return services[i].Name < services[j].Name })
 	return services
@@ -328,7 +333,7 @@ func inventoryCapabilities(items []inventory.Item) ([]SoftwareCapability, []Serv
 			software = append(software, SoftwareCapability{Name: name, Installed: value.Installed, Status: value.Status, Version: value.Version, Source: value.Source})
 		case "service":
 			status := strings.TrimSpace(item.Value)
-			services = append(services, ServiceCapability{Name: name, Status: status, CanViewLogs: true, CanRestart: restartableService(name, status), RestartRequiresConfirm: restartableService(name, status)})
+			services = append(services, newServiceCapability(name, status))
 		}
 	}
 	sort.Slice(software, func(i, j int) bool { return software[i].Name < software[j].Name })
@@ -342,6 +347,23 @@ func restartableService(name, status string) bool {
 	}
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "docker", "nginx", "mysql", "redis":
+		return true
+	default:
+		return false
+	}
+}
+
+func newServiceCapability(name, status string) ServiceCapability {
+	allowed := restartableService(name, status)
+	return ServiceCapability{Name: name, Status: status, CanViewLogs: true, CanStart: allowed, CanStop: allowed, CanRestart: allowed, RestartRequiresConfirm: allowed}
+}
+
+func serviceActionAllowed(name, action string) bool {
+	if !restartableService(name, "active") {
+		return false
+	}
+	switch action {
+	case "start", "stop", "restart":
 		return true
 	default:
 		return false

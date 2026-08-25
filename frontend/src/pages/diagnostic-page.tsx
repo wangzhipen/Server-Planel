@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, CircleDashed, Loader2, ShieldCheck, Sparkles } from "lucide-react";
 import { v8Api, type V8AIDiagnosticRequest } from "@/api/v8";
 import { useAsync } from "@/hooks/use-async";
@@ -30,14 +30,19 @@ export function splitDiagnosticReport(report: string): DiagnosticSections {
 }
 
 export function DiagnosticPage() {
-  const { selectedHostId } = useAppStore();
+  const { selectedHostId, setSelectedHostId } = useAppStore();
   const { toast } = useToast();
+  const hosts = useAsync(v8Api.listHosts, []);
   const providers = useAsync(v8Api.listAIProviders, []);
   const provider = useMemo(() => providers.data?.providers?.[0] as Record<string, unknown> | undefined, [providers.data]);
   const [question, setQuestion] = useState("服务器 CPU 高，请检查当前主机状态并给出只读诊断。");
   const [status, setStatus] = useState<DiagnosticStatus | null>(null);
   const [sections, setSections] = useState<DiagnosticSections | null>(null);
   const [rawReport, setRawReport] = useState("");
+
+  useEffect(() => {
+    if (!selectedHostId && hosts.data?.hosts[0]) setSelectedHostId(hosts.data.hosts[0].id);
+  }, [hosts.data, selectedHostId, setSelectedHostId]);
 
   async function runDiagnostic() {
     const providerId = String(provider?.id || provider?.ID || "");
@@ -50,6 +55,7 @@ export function DiagnosticPage() {
     setRawReport("");
     setStatus("collecting");
     try {
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
       setStatus("analyzing");
       const result = await v8Api.diagnoseAI(payload);
       const report = result.report || "AI 未返回诊断报告。";
