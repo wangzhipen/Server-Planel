@@ -17,6 +17,17 @@
   function pathWithID(path, key, value) { return path.replace(key, encodeURIComponent(value)); }
   function listHosts(options) { return request("/api/v8/hosts", options); }
   function getHost(hostID, options) { return request(pathWithID("/api/v8/hosts/{hostId}", "{hostId}", hostID), options); }
+  function getDashboardOperations(options) { return request("/api/v8/dashboard/operations", options); }
+  function getHostCapabilities(hostID, options) { return request(pathWithID("/api/v8/hosts/{hostId}/capabilities", "{hostId}", hostID), options); }
+  function listHostServices(hostID, options) { return request(pathWithID("/api/v8/hosts/{hostId}/services", "{hostId}", hostID), options); }
+  function getServiceLogs(hostID, serviceName, options) {
+    var path = pathWithID(pathWithID("/api/v8/hosts/{hostId}/services/{serviceName}/logs", "{hostId}", hostID), "{serviceName}", serviceName);
+    return request(path + (options && options.query || ""), options);
+  }
+  function restartService(hostID, serviceName, payload, options) {
+    var path = pathWithID(pathWithID("/api/v8/hosts/{hostId}/services/{serviceName}/restart", "{hostId}", hostID), "{serviceName}", serviceName);
+    return request(path, jsonOptions(Object.assign({}, options, { method: "POST" }), payload));
+  }
   function getDockerSnapshot(hostID, options) { return request(pathWithID("/api/v8/hosts/{hostId}/docker", "{hostId}", hostID), options); }
   function getDockerLogs(hostID, options) { return request(pathWithID("/api/v8/hosts/{hostId}/docker/logs", "{hostId}", hostID) + (options && options.query || ""), options); }
   function dockerAction(hostID, payload, options) { return request(pathWithID("/api/v8/hosts/{hostId}/docker", "{hostId}", hostID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
@@ -45,6 +56,8 @@
   function deleteAICapabilityOverride(providerID, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}/capability-override", "{providerId}", providerID), Object.assign({}, options, { method: "DELETE" })); }
   root.SERVER_PANEL_V8_API = Object.freeze({
     listHosts: listHosts, getHost: getHost,
+    getDashboardOperations: getDashboardOperations, getHostCapabilities: getHostCapabilities,
+    listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService,
     getDockerSnapshot: getDockerSnapshot, getDockerLogs: getDockerLogs, dockerAction: dockerAction,
     getMCPContract: getMCPContract, listMCPTools: listMCPTools, listMCPConnectors: listMCPConnectors, invokeMCP: invokeMCP,
     listAIProviders: listAIProviders, createAIProvider: createAIProvider, updateAIProvider: updateAIProvider, deleteAIProvider: deleteAIProvider,

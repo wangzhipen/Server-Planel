@@ -18,7 +18,7 @@ func TestContractGeneratorBuildsModelsAndClientFromHostContract(t *testing.T) {
 		t.Fatalf("generated model does not match contract: %s", model)
 	}
 	client := generatedClient(v8contracts.Hash())
-	if !strings.Contains(client, "getHost") || !strings.Contains(client, v8contracts.Hash()) {
+	if !strings.Contains(client, "getHost") || !strings.Contains(client, "getDashboardOperations") || !strings.Contains(client, "getServiceLogs") || !strings.Contains(client, v8contracts.Hash()) {
 		t.Fatalf("generated client is incomplete: %s", client)
 	}
 	routes := generatedGoRoutes(source, v8contracts.Hash())
