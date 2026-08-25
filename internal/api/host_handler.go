@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 
+	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
 	hostservice "github.com/dapenginfo/server-panel-v4/internal/service/host"
@@ -23,19 +24,6 @@ func NewHostHandler(service *hostservice.HostService) *HostHandler {
 func RegisterHostRoutes(group *gin.RouterGroup, handler *HostHandler) {
 	group.GET("/hosts", handler.List)
 	group.GET("/hosts/:hostId", handler.Get)
-}
-
-type hostResponse struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	Address        string `json:"address"`
-	ConnectionMode string `json:"connectionMode"`
-	OS             string `json:"os"`
-	Environment    string `json:"environment"`
-	MonitorType    string `json:"monitorType"`
-	SSHPort        int    `json:"sshPort"`
-	RDPPort        int    `json:"rdpPort"`
-	Enabled        bool   `json:"enabled"`
 }
 
 func (h *HostHandler) List(c *gin.Context) {
@@ -81,14 +69,14 @@ func writeServiceError(c *gin.Context, err error) {
 	c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "host service unavailable"})
 }
 
-func mapHosts(items []hosts.Host) []hostResponse {
-	result := make([]hostResponse, 0, len(items))
+func mapHosts(items []hosts.Host) []generated.V8Host {
+	result := make([]generated.V8Host, 0, len(items))
 	for _, item := range items {
 		result = append(result, mapHost(item))
 	}
 	return result
 }
 
-func mapHost(item hosts.Host) hostResponse {
-	return hostResponse{ID: item.ID, Name: item.Name, Address: item.Address, ConnectionMode: item.ConnectionMode, OS: item.OS, Environment: item.Environment, MonitorType: item.MonitorType, SSHPort: item.SSHPort, RDPPort: item.RDPPort, Enabled: item.Enabled}
+func mapHost(item hosts.Host) generated.V8Host {
+	return generated.V8Host{ID: item.ID, Name: item.Name, Address: item.Address, ConnectionMode: item.ConnectionMode, OS: item.OS, Environment: item.Environment, MonitorType: item.MonitorType, SSHPort: item.SSHPort, RDPPort: item.RDPPort, Enabled: item.Enabled}
 }
