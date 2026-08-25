@@ -1,0 +1,56 @@
+import { createContext, createElement, useContext, useMemo, useState, type ReactNode } from "react";
+import { enUS } from "./en-US";
+import { zhCN, type ZhCN } from "./zh-CN";
+
+export type Language = "zh-CN" | "en-US";
+export type DeepString<T> = T extends string ? string : { [K in keyof T]: DeepString<T[K]> };
+export type TranslationTree = DeepString<ZhCN>;
+export type TranslationKey = string;
+
+export const LANGUAGE_MANIFEST = Object.freeze({
+  name: "frontend-language-manifest",
+  version: "1.0.0",
+  defaultLanguage: "zh-CN" as Language,
+  supportedLanguages: ["zh-CN", "en-US"] as Language[],
+});
+
+const translations: Record<Language, TranslationTree> = { "zh-CN": zhCN, "en-US": enUS };
+const I18nContext = createContext<I18nContextValue | null>(null);
+
+interface I18nContextValue {
+  language: Language;
+  setLanguage: (language: Language) => void;
+  t: (key: TranslationKey, values?: Record<string, string | number>) => string;
+}
+
+function readPath(tree: TranslationTree, key: string): unknown {
+  return key.split(".").reduce<unknown>((value, part) => (value && typeof value === "object" ? (value as Record<string, unknown>)[part] : undefined), tree);
+}
+
+function interpolate(value: string, values?: Record<string, string | number>) {
+  return value.replace(/\{(\w+)\}/g, (_, key: string) => String(values?.[key] ?? `{${key}}`));
+}
+
+export function createTranslator(language: Language = LANGUAGE_MANIFEST.defaultLanguage) {
+  return (key: TranslationKey, values?: Record<string, string | number>) => {
+    const value = readPath(translations[language], key) ?? readPath(translations[LANGUAGE_MANIFEST.defaultLanguage], key) ?? key;
+    return interpolate(typeof value === "string" ? value : key, values);
+  };
+}
+
+export function I18nProvider({ children }: { children: ReactNode }) {
+  const [language, setLanguage] = useState<Language>(() => {
+    const stored = window.localStorage.getItem("server-panel-language") as Language | null;
+    return stored && LANGUAGE_MANIFEST.supportedLanguages.includes(stored) ? stored : LANGUAGE_MANIFEST.defaultLanguage;
+  });
+  const value = useMemo<I18nContextValue>(() => ({ language, setLanguage: (next) => { setLanguage(next); window.localStorage.setItem("server-panel-language", next); }, t: createTranslator(language) }), [language]);
+  return createElement(I18nContext.Provider, { value }, children);
+}
+
+export function useI18n() {
+  const value = useContext(I18nContext);
+  if (!value) throw new Error("useI18n must be used inside I18nProvider");
+  return value;
+}
+
+export type Translator = ReturnType<typeof createTranslator>;

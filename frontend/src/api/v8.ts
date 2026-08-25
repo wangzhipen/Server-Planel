@@ -9,6 +9,8 @@ import type {
   V8HostCapabilities,
   V8HostList,
   V8MCPContract,
+  V8MCPToolList,
+  V8MCPConnectorList,
   V8ServiceActionRequest,
   V8ServiceList,
 } from "./generated/v8";
@@ -28,6 +30,8 @@ export type {
   V8HostCapabilities,
   V8HostList,
   V8MCPContract,
+  V8MCPToolList,
+  V8MCPConnectorList,
   V8ServiceActionRequest,
   V8ServiceList,
 };

@@ -1,0 +1,24 @@
+import { describe, expect, it } from "vitest";
+import { createTranslator, LANGUAGE_MANIFEST } from "@/i18n";
+import { errorMessage, toAppError } from "@/errors";
+import { statusLabel } from "@/i18n/status";
+
+describe("中文产品化词典", () => {
+  it("defaults to simplified Chinese and interpolates values", () => {
+    const t = createTranslator();
+    expect(LANGUAGE_MANIFEST.defaultLanguage).toBe("zh-CN");
+    expect(t("services.capabilityCount", { count: 3 })).toBe("3 项 Agent 能力");
+    expect(statusLabel("running", t)).toBe("运行中");
+  });
+
+  it("supports the English dictionary without changing the public keys", () => {
+    const t = createTranslator("en-US");
+    expect(t("nav.dashboard.label")).toBe("Overview");
+    expect(t("errors.forbidden")).toContain("permission");
+  });
+
+  it("maps API permission and network failures to safe user messages", () => {
+    expect(toAppError(new Error("API request failed (403)"))).toMatchObject({ code: "PERMISSION_DENIED", status: 403 });
+    expect(errorMessage(new Error("Failed to fetch"), createTranslator())).toBe("网络连接失败，请检查面板服务。");
+  });
+});

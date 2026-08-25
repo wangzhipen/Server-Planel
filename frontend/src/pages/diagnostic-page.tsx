@@ -8,11 +8,14 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
+import { createTranslator, useI18n, type Translator } from "@/i18n";
+import { errorMessage } from "@/errors";
+import { statusLabel } from "@/i18n/status";
 
 export type DiagnosticStatus = "collecting" | "analyzing" | "completed";
 export interface DiagnosticSections { problem: string; cause: string; recommendation: string }
 
-export function splitDiagnosticReport(report: string): DiagnosticSections {
+export function splitDiagnosticReport(report: string, t: Translator = createTranslator()): DiagnosticSections {
   const sections: DiagnosticSections = { problem: "", cause: "", recommendation: "" };
   let current: keyof DiagnosticSections | "" = "";
   for (const rawLine of report.split(/\r?\n/)) {
@@ -24,18 +27,19 @@ export function splitDiagnosticReport(report: string): DiagnosticSections {
     else if (current && line) sections[current] += (sections[current] ? "\n" : "") + line;
   }
   if (!sections.problem && report.trim()) sections.problem = report.trim();
-  if (!sections.cause) sections.cause = "AI 报告未单独返回原因段落，请结合原始报告继续排查。";
-  if (!sections.recommendation) sections.recommendation = "保持只读观察，按报告中的排查方向逐项确认。";
+  if (!sections.cause) sections.cause = t("diagnostic.fallbackCause");
+  if (!sections.recommendation) sections.recommendation = t("diagnostic.fallbackRecommendation");
   return sections;
 }
 
 export function DiagnosticPage() {
+  const { t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const { toast } = useToast();
   const hosts = useAsync(v8Api.listHosts, []);
   const providers = useAsync(v8Api.listAIProviders, []);
   const provider = useMemo(() => providers.data?.providers?.[0] as Record<string, unknown> | undefined, [providers.data]);
-  const [question, setQuestion] = useState("服务器 CPU 高，请检查当前主机状态并给出只读诊断。");
+  const [question, setQuestion] = useState(t("diagnostic.defaultQuestion"));
   const [status, setStatus] = useState<DiagnosticStatus | null>(null);
   const [sections, setSections] = useState<DiagnosticSections | null>(null);
   const [rawReport, setRawReport] = useState("");
@@ -47,7 +51,7 @@ export function DiagnosticPage() {
   async function runDiagnostic() {
     const providerId = String(provider?.id || provider?.ID || "");
     if (!selectedHostId || !providerId) {
-      toast("无法开始诊断", !selectedHostId ? "请先在主机页面选择 Host。" : "请先配置 AI Provider。");
+      toast(t("errors.diagnostic"), !selectedHostId ? t("diagnostic.noHost") : t("diagnostic.noProvider"));
       return;
     }
     const payload: V8AIDiagnosticRequest = { kind: "workflow", providerId, model: String(provider?.model || ""), hostId: selectedHostId, service: "", question, reasoning: false };
@@ -58,30 +62,31 @@ export function DiagnosticPage() {
       await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
       setStatus("analyzing");
       const result = await v8Api.diagnoseAI(payload);
-      const report = result.report || "AI 未返回诊断报告。";
+      const report = result.report || t("diagnostic.noReport");
       setRawReport(report);
-      setSections(splitDiagnosticReport(report));
+      setSections(splitDiagnosticReport(report, t));
       setStatus("completed");
     } catch (error) {
       setStatus(null);
-      toast("诊断失败", error instanceof Error ? error.message : "AI 诊断请求失败");
+      toast(t("errors.diagnostic"), errorMessage(error, t));
     }
   }
 
   return (
     <div className="space-y-6">
-      <div><p className="text-2xl font-semibold tracking-tight">Diagnostic Task</p><p className="mt-1 text-sm text-muted-foreground">通过现有 AI Service → MCP 只读工具 → Agent Context 获取真实诊断。</p></div>
-      <Card><CardHeader><div className="flex items-center justify-between"><div><CardTitle className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-primary" />运维诊断助手</CardTitle><CardDescription>默认只读，不会自动执行危险命令。</CardDescription></div><Badge variant={status === "completed" ? "success" : "secondary"}>{status || "待开始"}</Badge></div></CardHeader><CardContent><div className="grid gap-4 md:grid-cols-[1fr_auto] md:items-end"><div><label htmlFor="diagnostic-question" className="text-sm font-medium">问题</label><Textarea id="diagnostic-question" value={question} onChange={(event) => setQuestion(event.target.value)} className="mt-2 min-h-24" disabled={status === "collecting" || status === "analyzing"} /></div><Button onClick={runDiagnostic} disabled={!selectedHostId || status === "collecting" || status === "analyzing"}>{status === "collecting" || status === "analyzing" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}开始诊断</Button></div></CardContent></Card>
+      <div><p className="text-2xl font-semibold tracking-tight">{t("diagnostic.title")}</p><p className="mt-1 text-sm text-muted-foreground">{t("diagnostic.description")}</p></div>
+      <Card><CardHeader><div className="flex items-center justify-between"><div><CardTitle className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-primary" />{t("diagnostic.assistant")}</CardTitle><CardDescription>{t("diagnostic.readOnlyDescription")}</CardDescription></div><Badge variant={status === "completed" ? "success" : "secondary"}>{status ? statusLabel(status, t) : t("status.pending")}</Badge></div></CardHeader><CardContent><div className="grid gap-4 md:grid-cols-[1fr_auto] md:items-end"><div><label htmlFor="diagnostic-question" className="text-sm font-medium">{t("diagnostic.question")}</label><Textarea id="diagnostic-question" value={question} onChange={(event) => setQuestion(event.target.value)} className="mt-2 min-h-24" disabled={status === "collecting" || status === "analyzing"} /></div><Button onClick={runDiagnostic} disabled={!selectedHostId || status === "collecting" || status === "analyzing"}>{status === "collecting" || status === "analyzing" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}{t("diagnostic.start")}</Button></div></CardContent></Card>
       <div className="grid gap-4 md:grid-cols-3">{(["collecting", "analyzing", "completed"] as DiagnosticStatus[]).map((item) => <StatusStep key={item} status={item} current={status} />)}</div>
-      {sections && <section className="grid gap-4 lg:grid-cols-3"><ReportCard title="问题 / 当前状态" value={sections.problem} /><ReportCard title="可能原因 / 排查方向" value={sections.cause} /><ReportCard title="建议处理方案" value={sections.recommendation} /></section>}
-      {rawReport && <Card><CardHeader><CardTitle>原始报告</CardTitle><CardDescription>来自 V8 AI Runtime 的只读结果。</CardDescription></CardHeader><CardContent><pre className="whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{rawReport}</pre></CardContent></Card>}
-      <Card className="border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/20"><CardContent className="flex gap-3 pt-5 text-sm text-emerald-800 dark:text-emerald-200"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" /><span>权限校验、MCP Tool Audit 和 Host Access 继续由后端 V8 Runtime 负责。</span></CardContent></Card>
+      {sections && <section className="grid gap-4 lg:grid-cols-3"><ReportCard title={t("diagnostic.problem")} value={sections.problem} /><ReportCard title={t("diagnostic.cause")} value={sections.cause} /><ReportCard title={t("diagnostic.recommendation")} value={sections.recommendation} /></section>}
+      {rawReport && <Card><CardHeader><CardTitle>{t("diagnostic.originalReport")}</CardTitle><CardDescription>{t("diagnostic.reportDescription")}</CardDescription></CardHeader><CardContent><pre className="whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{rawReport}</pre></CardContent></Card>}
+      <Card className="border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/20"><CardContent className="flex gap-3 pt-5 text-sm text-emerald-800 dark:text-emerald-200"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" /><span>{t("diagnostic.securityNote")}</span></CardContent></Card>
     </div>
   );
 }
 
 function StatusStep({ status, current }: { status: DiagnosticStatus; current: DiagnosticStatus | null }) {
-  const labels: Record<DiagnosticStatus, string> = { collecting: "collecting · 收集数据", analyzing: "analyzing · AI 分析", completed: "completed · 诊断完成" };
+  const { t } = useI18n();
+  const labels: Record<DiagnosticStatus, string> = { collecting: t("diagnostic.collecting"), analyzing: t("diagnostic.analyzing"), completed: t("diagnostic.completed") };
   const done = current === "completed" || current === "analyzing" && status === "collecting";
   const active = current === status;
   const Icon = done ? CheckCircle2 : CircleDashed;
@@ -89,5 +94,6 @@ function StatusStep({ status, current }: { status: DiagnosticStatus; current: Di
 }
 
 function ReportCard({ title, value }: { title: string; value: string }) {
-  return <Card><CardHeader><CardTitle className="text-sm">{title}</CardTitle></CardHeader><CardContent><p className="whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{value || "暂无"}</p></CardContent></Card>;
+  const { t } = useI18n();
+  return <Card><CardHeader><CardTitle className="text-sm">{title}</CardTitle></CardHeader><CardContent><p className="whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{value || t("common.noData")}</p></CardContent></Card>;
 }

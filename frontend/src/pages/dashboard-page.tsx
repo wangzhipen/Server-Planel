@@ -8,6 +8,8 @@ import { AIRecommendationCard } from "@/components/ai-recommendation-card";
 import { HealthScoreCard } from "@/components/health-score-card";
 import { RiskCard } from "@/components/risk-card";
 import { cn } from "@/lib/utils";
+import { useI18n } from "@/i18n";
+import { errorMessage } from "@/errors";
 
 function valueFrom(record: Record<string, unknown> | undefined, keys: string[]) {
   for (const key of keys) {
@@ -17,6 +19,7 @@ function valueFrom(record: Record<string, unknown> | undefined, keys: string[]) 
 }
 
 export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => void }) {
+  const { t } = useI18n();
   const result = useAsync(v8Api.getDashboardOperations, []);
   const health = result.data?.health;
   const score = health?.score ?? 0;
@@ -31,22 +34,22 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
         <div className="absolute bottom-0 right-1/4 h-32 w-32 rounded-full bg-cyan-400/20 blur-3xl" />
         <div className="relative flex flex-col justify-between gap-8 md:flex-row md:items-end">
           <div className="max-w-2xl">
-            <Badge className="border-white/20 bg-white/10 text-blue-100" variant="outline"><Sparkles className="mr-1 h-3.5 w-3.5" />AI 运维工作台</Badge>
-            <h1 className="mt-5 text-3xl font-semibold tracking-tight md:text-4xl">让服务器状态，<span className="text-blue-300">一眼可见。</span></h1>
-            <p className="mt-3 max-w-xl text-sm leading-6 text-slate-300">从主机健康、Docker 运行到 AI 助手，聚合在一个清爽的控制面板里。</p>
+            <Badge className="border-white/20 bg-white/10 text-blue-100" variant="outline"><Sparkles className="mr-1 h-3.5 w-3.5" />{t("dashboard.badge")}</Badge>
+            <h1 className="mt-5 text-3xl font-semibold tracking-tight md:text-4xl">{t("dashboard.titleStart")}<span className="text-blue-300">{t("dashboard.titleEmphasis")}</span></h1>
+            <p className="mt-3 max-w-xl text-sm leading-6 text-slate-300">{t("dashboard.intro")}</p>
           </div>
-          <Button variant="secondary" onClick={() => onNavigate("/ai")}><Sparkles className="h-4 w-4" />打开 AI 助手<ArrowUpRight className="h-4 w-4" /></Button>
+          <Button variant="secondary" onClick={() => onNavigate("/ai")}><Sparkles className="h-4 w-4" />{t("dashboard.openAssistant")}<ArrowUpRight className="h-4 w-4" /></Button>
         </div>
       </section>
 
-      {result.error && <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30"><CardContent className="flex items-center justify-between gap-4 pt-5 text-sm text-amber-800 dark:text-amber-200"><span>Dashboard 数据暂不可用：{result.error.message}</span><Button size="sm" variant="ghost" onClick={result.reload}><RefreshCw className="h-4 w-4" />重试</Button></CardContent></Card>}
+      {result.error && <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30"><CardContent className="flex items-center justify-between gap-4 pt-5 text-sm text-amber-800 dark:text-amber-200"><span>{t("dashboard.dataUnavailable", { message: errorMessage(result.error, t) })}</span><Button size="sm" variant="ghost" onClick={result.reload}><RefreshCw className="h-4 w-4" />{t("common.retry")}</Button></CardContent></Card>}
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[
-          { label: "主机健康评分", value: result.loading ? "…" : String(score || "—"), suffix: score ? "/ 100" : "", icon: ShieldAlert, tone: healthy ? "text-emerald-600" : "text-amber-600" },
-          { label: "CPU 使用率", value: valueFrom(dashboard?.monitoring as Record<string, unknown>, ["cpuUsage", "cpu", "usage"]), suffix: "", icon: Cpu, tone: "text-blue-600" },
-          { label: "内存使用率", value: valueFrom(dashboard?.monitoring as Record<string, unknown>, ["memoryUsage", "memory"]), suffix: "", icon: MemoryStick, tone: "text-violet-600" },
-          { label: "磁盘使用率", value: valueFrom(dashboard?.monitoring as Record<string, unknown>, ["diskUsage", "disk"]), suffix: "", icon: HardDrive, tone: "text-orange-600" },
+          { label: t("dashboard.healthScore"), value: result.loading ? "…" : String(score || "—"), suffix: score ? "/ 100" : "", icon: ShieldAlert, tone: healthy ? "text-emerald-600" : "text-amber-600" },
+          { label: t("dashboard.cpu"), value: valueFrom(dashboard?.monitoring as Record<string, unknown>, ["cpuUsage", "cpu", "usage"]), suffix: "", icon: Cpu, tone: "text-blue-600" },
+          { label: t("dashboard.memory"), value: valueFrom(dashboard?.monitoring as Record<string, unknown>, ["memoryUsage", "memory"]), suffix: "", icon: MemoryStick, tone: "text-violet-600" },
+          { label: t("dashboard.disk"), value: valueFrom(dashboard?.monitoring as Record<string, unknown>, ["diskUsage", "disk"]), suffix: "", icon: HardDrive, tone: "text-orange-600" },
         ].map((item) => {
           const Icon = item.icon;
           return <Card key={item.label}><CardContent className="flex items-start justify-between pt-5"><div><p className="text-sm text-muted-foreground">{item.label}</p><p className="mt-3 text-2xl font-semibold tracking-tight">{item.value}<span className="ml-1 text-sm font-normal text-muted-foreground">{item.suffix}</span></p></div><div className={cn("rounded-lg bg-muted p-2.5", item.tone)}><Icon className="h-5 w-5" /></div></CardContent></Card>;
