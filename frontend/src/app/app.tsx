@@ -1,0 +1,36 @@
+import { useEffect, useState } from "react";
+import { MainLayout } from "@/layouts/main-layout";
+import { APP_ROUTES, routeFromPath, type RouteKey } from "@/app/routes";
+import { DashboardPage } from "@/pages/dashboard-page";
+import { HostsPage } from "@/pages/hosts-page";
+import { DockerPage } from "@/pages/docker-page";
+import { AIAssistantPage } from "@/pages/ai-assistant-page";
+import { AppStoreProvider } from "@/stores/app-store";
+import { ThemeProvider } from "@/themes/theme-provider";
+import { ToastProvider } from "@/components/ui/toast";
+
+function pageFor(route: RouteKey, onNavigate: (path: string) => void) {
+  if (route === "hosts") return <HostsPage />;
+  if (route === "docker") return <DockerPage />;
+  if (route === "ai") return <AIAssistantPage />;
+  return <DashboardPage onNavigate={onNavigate} />;
+}
+
+export function App() {
+  const [pathname, setPathname] = useState(() => window.location.pathname);
+  const route = routeFromPath(pathname);
+  const metadata = APP_ROUTES.find((item) => item.key === route) || APP_ROUTES[0];
+
+  useEffect(() => {
+    const onPopState = () => setPathname(window.location.pathname);
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  function navigate(path: string) {
+    window.history.pushState({}, "", path);
+    setPathname(path);
+  }
+
+  return <ThemeProvider><AppStoreProvider><ToastProvider><MainLayout activeRoute={route} title={metadata.label} description={metadata.description} onNavigate={navigate}>{pageFor(route, navigate)}</MainLayout></ToastProvider></AppStoreProvider></ThemeProvider>;
+}

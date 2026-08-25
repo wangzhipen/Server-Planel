@@ -1,0 +1,34 @@
+import "../../api/generated/v8.js";
+import type {
+  SERVER_PANEL_V8_API,
+  V8AIChatRequest,
+  V8AIDiagnosticRequest,
+  V8DashboardOperations,
+  V8DockerSnapshot,
+  V8Host,
+  V8HostCapabilities,
+  V8HostList,
+  V8MCPContract,
+  V8ServiceList,
+} from "../../api/generated/v8";
+
+type V8Client = typeof SERVER_PANEL_V8_API;
+
+declare global {
+  var SERVER_PANEL_V8_API: V8Client;
+}
+
+export type {
+  V8AIChatRequest,
+  V8AIDiagnosticRequest,
+  V8DashboardOperations,
+  V8DockerSnapshot,
+  V8Host,
+  V8HostCapabilities,
+  V8HostList,
+  V8MCPContract,
+  V8ServiceList,
+};
+
+export const v8Api: V8Client = globalThis.SERVER_PANEL_V8_API;
+export const V8_CONTRACT_HASH = v8Api.contractHash;
