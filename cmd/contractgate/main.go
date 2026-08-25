@@ -47,6 +47,17 @@ func main() {
 	if manifest.APIVersionHash != runtimecontract.APIVersionHash() || manifest.SchemaHash != runtimecontract.SchemaHash() || manifest.PluginHash != feature.Hash() || manifest.V8ContractHash != v8contracts.Hash() {
 		fail("frontend manifest V8 runtime contract hashes are stale", nil)
 	}
+	for _, generatedPath := range []string{
+		filepath.Join(root, "frontend", "api", "generated", "hosts.d.ts"),
+		filepath.Join(root, "internal", "api", "generated", "host.go"),
+		filepath.Join(root, "internal", "api", "generated", "routes.go"),
+		filepath.Join(root, "web", "static", "generated", "v8-hosts-api.js"),
+	} {
+		data, readErr := os.ReadFile(generatedPath)
+		if readErr != nil || !strings.Contains(string(data), v8contracts.Hash()) {
+			fail("generated V8 artifacts are stale: "+generatedPath, readErr)
+		}
+	}
 	assetHash := runtimecontract.HashDirectoryExcluding(filepath.Join(root, "web", "static"), "frontend-manifest.json")
 	if manifest.AssetHash != assetHash {
 		fail(fmt.Sprintf("frontend manifest asset hash %s != %s", manifest.AssetHash, assetHash), nil)

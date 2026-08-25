@@ -80,7 +80,7 @@ func TestServersPageUsesLiveConnectRuntimeControls(t *testing.T) {
 	response := httptest.NewRecorder()
 	NewServer(services).ServeHTTP(response, request)
 	body := response.Body.String()
-	if response.Code != http.StatusOK || !strings.Contains(body, "data-v4-connect") || !strings.Contains(body, `data-host-id="host-1"`) || !strings.Contains(body, "/static/js/production-connect-runtime.js") {
+	if response.Code != http.StatusOK || !strings.Contains(body, "data-v4-connect") || !strings.Contains(body, `data-host-id="host-1"`) || !strings.Contains(body, "/static/js/production-connect-runtime.js") || !strings.Contains(body, "/static/generated/v8-hosts-api.js") || !strings.Contains(body, "/static/js/v8-hosts-runtime.js") {
 		t.Fatalf("connect page=%d %s", response.Code, body)
 	}
 	if strings.Contains(body, `id="btnTestConn" type="button" disabled`) || strings.Contains(body, `id="btnSaveConn" type="button" disabled`) {

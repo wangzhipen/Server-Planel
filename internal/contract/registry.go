@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	v8generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"sort"
 	"strings"
 )
@@ -34,8 +35,6 @@ var routes = []Route{
 	{Name: "runtime.events", Method: "GET", Path: "/api/v7/runtime/events", Response: "text/event-stream", Feature: "runtime"},
 	{Name: "features.list", Method: "GET", Path: "/api/v7/features", Response: "FeatureManifest", Permission: "authenticated", Feature: "runtime"},
 	{Name: "hosts.list", Method: "GET", Path: "/api/v4/hosts", Response: "HostList", Permission: "authenticated", Feature: "servers"},
-	{Name: "v8.hosts.list", Method: "GET", Path: "/api/v8/hosts", Response: "V8HostList", Permission: "authenticated", Feature: "servers"},
-	{Name: "v8.hosts.detail", Method: "GET", Path: "/api/v8/hosts/{hostId}", Response: "V8Host", Permission: "host-access", Feature: "servers"},
 	{Name: "hosts.capabilities", Method: "GET", Path: "/api/v7/hosts/{hostId}/capabilities", Response: "HostCapabilityManifest", Permission: "host-access", Feature: "servers"},
 	{Name: "hosts.inventory", Method: "GET", Path: "/api/v4/hosts/{hostId}/inventory", Response: "Inventory", Permission: "host-access", Feature: "servers", Capability: "inventory"},
 	{Name: "hosts.agent", Method: "GET", Path: "/api/v4/hosts/{hostId}/agent", Response: "AgentStatus", Permission: "host-access", Feature: "servers"},
@@ -113,6 +112,9 @@ var routes = []Route{
 
 func Routes() []Route {
 	copyRoutes := append([]Route(nil), routes...)
+	for _, route := range v8generated.Routes() {
+		copyRoutes = append(copyRoutes, Route{Name: "v8." + route.Name, Method: route.Method, Path: route.Path, Response: route.Response, Permission: route.Permission, Feature: "servers"})
+	}
 	sort.Slice(copyRoutes, func(i, j int) bool {
 		if copyRoutes[i].Path == copyRoutes[j].Path {
 			return copyRoutes[i].Method < copyRoutes[j].Method
