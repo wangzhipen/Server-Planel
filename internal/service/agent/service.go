@@ -193,16 +193,20 @@ func (s *Service) ServiceAction(ctx context.Context, actor hosts.User, hostID, s
 	if action != "start" && action != "stop" && action != "restart" {
 		return hostoperations.ErrInvalidRequest
 	}
-	if !serviceActionAllowed(serviceName, action) {
-		return hosts.ErrDenied
-	}
 	if !confirm {
 		return hostoperations.ErrConfirmation
 	}
 	if !safeServiceName(serviceName) || s.operations == nil {
 		return hostoperations.ErrUnavailable
 	}
-	_, err := s.operations.Run(ctx, actor, hostID, protocol.OperationRequest{Area: "services", Action: action, Name: serviceName, Confirm: true})
+	services, err := s.ListServices(ctx, actor, hostID)
+	if err != nil {
+		return err
+	}
+	if !serviceCapabilityAllows(services, serviceName, action) {
+		return hosts.ErrDenied
+	}
+	_, err = s.operations.Run(ctx, actor, hostID, protocol.OperationRequest{Area: "services", Action: action, Name: serviceName, Confirm: true})
 	outcome := "success"
 	if err != nil {
 		outcome = "failed"
@@ -358,14 +362,20 @@ func newServiceCapability(name, status string) ServiceCapability {
 	return ServiceCapability{Name: name, Status: status, CanViewLogs: true, CanStart: allowed, CanStop: allowed, CanRestart: allowed, RestartRequiresConfirm: allowed}
 }
 
-func serviceActionAllowed(name, action string) bool {
-	if !restartableService(name, "active") {
+func serviceCapabilityAllows(services []ServiceCapability, name, action string) bool {
+	for _, service := range services {
+		if !strings.EqualFold(service.Name, strings.TrimSpace(name)) {
+			continue
+		}
+		switch action {
+		case "start":
+			return service.CanStart
+		case "stop":
+			return service.CanStop
+		case "restart":
+			return service.CanRestart
+		}
 		return false
 	}
-	switch action {
-	case "start", "stop", "restart":
-		return true
-	default:
-		return false
-	}
+	return false
 }

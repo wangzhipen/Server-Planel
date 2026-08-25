@@ -121,4 +121,7 @@ func TestServiceActionUsesClosedVocabularyAndAuditsMutation(t *testing.T) {
 	if err := service.ServiceAction(context.Background(), admin, "host-1", "unknown", "start", true); err != hosts.ErrDenied {
 		t.Fatalf("unsupported service capability error=%v", err)
 	}
+	if err := service.ServiceAction(context.Background(), admin, "host-1", "mysql", "start", true); err != hosts.ErrDenied {
+		t.Fatalf("missing agent capability error=%v", err)
+	}
 }
