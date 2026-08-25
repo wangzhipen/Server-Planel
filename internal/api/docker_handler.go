@@ -1,0 +1,108 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
+	core "github.com/dapenginfo/server-panel-v4/internal/docker"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	dockerservice "github.com/dapenginfo/server-panel-v4/internal/service/docker"
+	"github.com/gin-gonic/gin"
+)
+
+type DockerHandler struct {
+	service *dockerservice.Service
+}
+
+func NewDockerHandler(service *dockerservice.Service) *DockerHandler {
+	return &DockerHandler{service: service}
+}
+
+func RegisterDockerRoutes(group *gin.RouterGroup, handler *DockerHandler) {
+	group.GET(generated.GinPath("docker.snapshot"), handler.Snapshot)
+	group.GET(generated.GinPath("docker.logs"), handler.Logs)
+	group.POST(generated.GinPath("docker.action"), handler.Action)
+}
+
+func (h *DockerHandler) Snapshot(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	snapshot, err := h.service.Snapshot(c.Request.Context(), actor, c.Param("hostId"))
+	if err != nil {
+		writeDockerServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, mapDockerSnapshot(snapshot))
+}
+
+func (h *DockerHandler) Logs(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	tail := 200
+	if value := strings.TrimSpace(c.Query("tail")); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid tail"})
+			return
+		}
+		tail = parsed
+	}
+	logs, err := h.service.Logs(c.Request.Context(), actor, c.Param("hostId"), c.Query("containerId"), tail)
+	if err != nil {
+		writeDockerServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, generated.V8DockerLogs{Success: true, Logs: logs, Tail: tail})
+}
+
+func (h *DockerHandler) Action(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var request protocol.DockerRequest
+	if err := c.ShouldBindJSON(&request); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid Docker request"})
+		return
+	}
+	response, err := h.service.Action(c.Request.Context(), actor, c.Param("hostId"), request)
+	if err != nil {
+		writeDockerServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, generated.V8DockerActionResult{Success: true, Response: map[string]any{"docker": response}})
+}
+
+func mapDockerSnapshot(snapshot core.Snapshot) generated.V8DockerSnapshot {
+	containers := make([]generated.V8DockerContainer, 0, len(snapshot.Containers))
+	for _, item := range snapshot.Containers {
+		containers = append(containers, generated.V8DockerContainer{ID: item.ID, HostID: item.HostID, ContainerID: item.ContainerID, Name: item.Name, Image: item.Image, Status: item.Status, Ports: item.Ports})
+	}
+	images := make([]generated.V8DockerImage, 0, len(snapshot.Images))
+	for _, item := range snapshot.Images {
+		images = append(images, generated.V8DockerImage{ID: item.ID, HostID: item.HostID, ImageID: item.ImageID, Repository: item.Repository, Tag: item.Tag, Size: item.Size})
+	}
+	return generated.V8DockerSnapshot{Success: true, Source: snapshot.Host.AccessMode, AccessMode: snapshot.Host.AccessMode, Host: generated.V8DockerHost{ID: snapshot.Host.ID, HostID: snapshot.Host.HostID, DockerVersion: snapshot.Host.DockerVersion, ComposeVersion: snapshot.Host.ComposeVersion, AccessMode: snapshot.Host.AccessMode, Status: snapshot.Host.Status, Installed: snapshot.Host.Installed, Running: snapshot.Host.Running}, Containers: containers, Images: images}
+}
+
+func writeDockerServiceError(c *gin.Context, err error) {
+	status := http.StatusBadGateway
+	message := "docker operation unavailable"
+	switch {
+	case errors.Is(err, hosts.ErrDenied), errors.Is(err, core.ErrDenied):
+		status, message = http.StatusForbidden, "host access denied"
+	case errors.Is(err, core.ErrInvalid):
+		status, message = http.StatusBadRequest, "invalid docker request"
+	case errors.Is(err, core.ErrUnavailable), errors.Is(err, core.ErrAgentUnavailable), strings.Contains(strings.ToLower(err.Error()), "unavailable"):
+		status, message = http.StatusServiceUnavailable, "docker access unavailable"
+	}
+	c.JSON(status, gin.H{"success": false, "message": message})
+}

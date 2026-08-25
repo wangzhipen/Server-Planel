@@ -1,0 +1,140 @@
+version: v8
+name: ai
+routes:
+  - name: ai.providers
+    method: GET
+    path: /api/v8/ai/providers
+    response: V8AIProviderList
+    permission: authenticated
+  - name: ai.provider.create
+    method: POST
+    path: /api/v8/ai/providers
+    request: V8AIProviderInput
+    response: V8AIProviderResult
+    permission: admin
+  - name: ai.provider.update
+    method: PATCH
+    path: /api/v8/ai/providers/{providerId}
+    request: V8AIProviderInput
+    response: V8AIProviderResult
+    permission: admin
+  - name: ai.provider.delete
+    method: DELETE
+    path: /api/v8/ai/providers/{providerId}
+    response: V8AIResult
+    permission: admin
+  - name: ai.conversations
+    method: GET
+    path: /api/v8/ai/conversations
+    response: V8AIConversationList
+    permission: authenticated
+  - name: ai.conversation.create
+    method: POST
+    path: /api/v8/ai/conversations
+    request: V8AICreateConversation
+    response: V8AIConversationResult
+    permission: authenticated
+  - name: ai.conversation.detail
+    method: GET
+    path: /api/v8/ai/conversations/{conversationId}
+    response: V8AIConversationDetail
+    permission: authenticated
+  - name: ai.chat
+    method: POST
+    path: /api/v8/ai/chat
+    request: V8AIChatRequest
+    response: text/event-stream
+    permission: authenticated
+  - name: ai.provider.capability
+    method: GET
+    path: /api/v8/ai/providers/{providerId}/capability
+    response: V8AICapabilityResult
+    permission: admin
+  - name: ai.provider.capability.test
+    method: POST
+    path: /api/v8/ai/providers/{providerId}/capability
+    request: V8AITestCapability
+    response: V8AICapabilityResult
+    permission: admin
+  - name: ai.provider.capability.override
+    method: GET
+    path: /api/v8/ai/providers/{providerId}/capability-override
+    response: V8AIOverrideResult
+    permission: admin
+  - name: ai.provider.capability.override.save
+    method: POST
+    path: /api/v8/ai/providers/{providerId}/capability-override
+    request: V8AIOverrideInput
+    response: V8AIOverrideResult
+    permission: admin
+  - name: ai.provider.capability.override.delete
+    method: DELETE
+    path: /api/v8/ai/providers/{providerId}/capability-override
+    response: V8AIResult
+    permission: admin
+schema:
+  V8AIProviderList:
+    fields:
+      success: boolean
+      providers: object[]
+      managed: object[]
+  V8AIProviderInput:
+    fields:
+      name: string
+      kind: string
+      baseUrl: string
+      model: string
+      reasoning: boolean
+      apiKey: string
+  V8AIProviderResult:
+    fields:
+      success: boolean
+      provider: object
+  V8AIResult:
+    fields:
+      success: boolean
+  V8AICreateConversation:
+    fields:
+      title: string
+      hostId: string
+  V8AIConversationList:
+    fields:
+      success: boolean
+      conversations: object[]
+      total: integer
+  V8AIConversationResult:
+    fields:
+      success: boolean
+      conversation: object
+  V8AIConversationDetail:
+    fields:
+      success: boolean
+      conversation: object
+      messages: object[]
+  V8AIChatRequest:
+    fields:
+      providerId: string
+      model: string
+      conversationId: string
+      messages: object[]
+      hostId: string
+      contextType: string
+      reasoning: boolean
+  V8AICapabilityResult:
+    fields:
+      success: boolean
+      capabilities: object
+      known: boolean
+  V8AITestCapability:
+    fields:
+      model: string
+  V8AIOverrideInput:
+    fields:
+      model: string
+      supportsToolsOverride: boolean
+      reason: string
+      expiresInHours: integer
+  V8AIOverrideResult:
+    fields:
+      success: boolean
+      override: object

@@ -196,7 +196,7 @@
     rdpPort: h.RDPPort ?? h.rdpPort ?? 3389,
   });
   const loadHostIntoForm = async (id) => {
-    const body = await request(`/api/v4/hosts/${encodeURIComponent(id)}`);
+    const body = globalThis.SERVER_PANEL_V8_API ? await globalThis.SERVER_PANEL_V8_API.getHost(id) : await request(`/api/v4/hosts/${encodeURIComponent(id)}`);
     const host = normalizeHost(body.host || {});
     if ($('#sshHost')) $('#sshHost').value = host.address || '';
     if ($('#sshPort')) $('#sshPort').value = host.sshPort || 22;
@@ -218,7 +218,7 @@
     if (!container) return;
     let hosts = [];
     try {
-      const body = await request('/api/v4/hosts');
+      const body = globalThis.SERVER_PANEL_V8_API ? await globalThis.SERVER_PANEL_V8_API.listHosts() : await request('/api/v4/hosts');
       hosts = body.hosts || [];
     } catch (_) {
       container.innerHTML = '<p class="host-list-empty">主机列表加载失败，请稍后重试或重新登录。</p>';
@@ -250,7 +250,7 @@
       const row = container.querySelector(`[data-host-id="${CSS.escape(id)}"] .host-status`);
       if (row) row.textContent = '测试中...';
       try {
-        const detail = await request(`/api/v4/hosts/${encodeURIComponent(id)}`);
+        const detail = globalThis.SERVER_PANEL_V8_API ? await globalThis.SERVER_PANEL_V8_API.getHost(id) : await request(`/api/v4/hosts/${encodeURIComponent(id)}`);
         const detailHost = normalizeHost(detail.host || {});
         if (detailHost.connectionMode === 'agent') {
           const body = await request(`/api/v4/hosts/${encodeURIComponent(id)}/agent`);

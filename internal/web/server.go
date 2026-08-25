@@ -25,11 +25,13 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/aiops"
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
+	v8api "github.com/dapenginfo/server-panel-v4/internal/api"
 	"github.com/dapenginfo/server-panel-v4/internal/appcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/automation"
 	"github.com/dapenginfo/server-panel-v4/internal/backup"
+	"github.com/dapenginfo/server-panel-v4/internal/contract"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
 	databaseservice "github.com/dapenginfo/server-panel-v4/internal/database"
@@ -46,7 +48,13 @@ import (
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	hostrepository "github.com/dapenginfo/server-panel-v4/internal/repository/host"
 	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
+	v8server "github.com/dapenginfo/server-panel-v4/internal/server"
+	aiv8service "github.com/dapenginfo/server-panel-v4/internal/service/ai"
+	dockerv8service "github.com/dapenginfo/server-panel-v4/internal/service/docker"
+	hostservice "github.com/dapenginfo/server-panel-v4/internal/service/host"
+	mcpv8service "github.com/dapenginfo/server-panel-v4/internal/service/mcp"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
@@ -146,6 +154,7 @@ type Server struct {
 	runtimeShutdown        chan struct{}
 	runtimeShutdownOnce    sync.Once
 	frontendManifestOK     bool
+	v8Gateway              *v8server.Gateway
 	notificationMu         sync.RWMutex
 	notificationRead       map[string]bool
 }
@@ -227,12 +236,118 @@ func NewServer(services Services) *Server {
 		manifestFS = os.DirFS(services.StaticDir)
 	}
 	layout := strings.ReplaceAll(productionLayout, "__PANEL_VERSION__", meta.ServerVersion)
-	layout = strings.Replace(layout, "{{.Scripts}}", `<script src="/static/js/v74-multihost-runtime.js?v=__PANEL_VERSION__"></script>{{.Scripts}}`, 1)
+	layout = strings.Replace(layout, "{{.Scripts}}", `<script src="/static/generated/v8-hosts-api.js?v=__PANEL_VERSION__"></script><script src="/static/js/v8-hosts-runtime.js?v=__PANEL_VERSION__"></script><script src="/static/js/v74-multihost-runtime.js?v=__PANEL_VERSION__"></script>{{.Scripts}}`, 1)
 	layout = strings.ReplaceAll(layout, "__PANEL_VERSION__", meta.ServerVersion)
 	operationsContent := strings.Replace(productionOperationsContent, "</nav><section", "</nav><div class=\"inline-actions\" data-v5-management-centers><span class=\"connection-note\">Linux 管理中心：</span><a class=\"btn btn-secondary btn-sm\" href=\"/cron\">计划任务</a><a class=\"btn btn-secondary btn-sm\" href=\"/network\">网络</a><a class=\"btn btn-secondary btn-sm\" href=\"/security\">安全</a><a class=\"btn btn-secondary btn-sm\" href=\"/database\">数据库</a><a class=\"btn btn-secondary btn-sm\" href=\"/websites\">网站</a><a class=\"btn btn-secondary btn-sm\" href=\"/apps\">应用中心</a><a class=\"btn btn-secondary btn-sm\" href=\"/plugins\">插件</a><a class=\"btn btn-secondary btn-sm\" href=\"/host-groups\">分组标签</a><a class=\"btn btn-secondary btn-sm\" href=\"/diagnostics\">面板诊断</a><a class=\"btn btn-secondary btn-sm\" href=\"/updates\">更新中心</a></div><section", 1)
 	server := &Server{services: services, mux: http.NewServeMux(), staticFS: staticFS, legacyFS: services.LegacyFS, runtimeMeta: meta, runtimeEvents: runtimecontract.NewBroker(), runtimeShutdown: make(chan struct{}), notificationRead: map[string]bool{}, frontendManifestOK: validateFrontendManifest(manifestFS, meta), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(layout)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), uploadUnavailableShell: template.Must(template.New("production-upload-unavailable").Parse(productionUploadUnavailableContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(productionDashboardContent)), operationsShell: template.Must(template.New("production-operations").Parse(operationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent)), alertsShell: template.Must(template.New("production-alerts").Parse(productionAlertsContent)), settingsShell: template.Must(template.New("production-settings").Parse(productionSettingsContent)), auditShell: template.Must(template.New("production-audit").Parse(productionAuditContent)), taskCenterShell: template.Must(template.New("production-task-center").Parse(productionTaskCenterContent)), systemLogsShell: template.Must(template.New("production-system-logs").Parse(productionSystemLogsContent)), healthChecksShell: template.Must(template.New("production-health-checks").Parse(productionHealthChecksContent)), backupsShell: template.Must(template.New("production-backups").Parse(productionBackupsContent)), licenseShell: template.Must(template.New("production-license").Parse(productionLicenseContent)), dockerShell: template.Must(template.New("production-docker").Parse(productionDockerContent)), linuxToolsShell: template.Must(template.New("production-linux-tools").Parse(productionLinuxToolsContent)), appCenterShell: template.Must(template.New("production-app-center").Parse(productionAppCenterContent)), websiteShell: template.Must(template.New("production-website").Parse(productionWebsiteContent)), pluginsShell: template.Must(template.New("production-plugins").Parse(productionPluginsContent)), hostGroupsShell: template.Must(template.New("production-host-groups").Parse(productionHostGroupsContent)), automationShell: template.Must(template.New("production-automation").Parse(productionAutomationContent)), diagnosticsShell: template.Must(template.New("production-diagnostics").Parse(productionDiagnosticsContent)), updatesShell: template.Must(template.New("production-updates").Parse(productionUpdatesContent))}
 	server.routes()
+	server.v8Gateway = server.newV8Gateway()
 	return server
+}
+
+func (s *Server) newV8Gateway() *v8server.Gateway {
+	var authenticate v8server.Authenticator
+	if s.services.Auth != nil {
+		authenticate = func(ctx context.Context, request *http.Request) (v8server.Principal, error) {
+			cookie, err := request.Cookie(sessionCookie)
+			if err != nil {
+				return v8server.Principal{}, err
+			}
+			user, err := s.services.Auth.CurrentUser(ctx, cookie.Value)
+			if err != nil {
+				return v8server.Principal{}, err
+			}
+			return v8server.Principal{ID: user.ID, Username: user.Username, Role: user.Role}, nil
+		}
+	}
+	authorize := func(ctx context.Context, principal v8server.Principal, request *http.Request) error {
+		path := request.URL.Path
+		actor := hosts.User{ID: principal.ID, Role: principal.Role}
+		switch {
+		case strings.HasPrefix(path, "/api/v8/hosts"):
+			if request.Method != http.MethodGet && request.Method != http.MethodPost {
+				return errors.New("V8 host route method is not configured")
+			}
+			hostID := v8HostID(path)
+			if hostID == "" {
+				return nil
+			}
+			if s.services.Hosts == nil {
+				return errors.New("host permission is unavailable")
+			}
+			_, err := s.services.Hosts.AuthorizeHost(actor, hostID)
+			return err
+		case strings.HasPrefix(path, "/api/v8/mcp"):
+			if path == "/api/v8/mcp/invoke" && request.Method == http.MethodPost {
+				return nil
+			}
+			if request.Method != http.MethodGet && principal.Role != "admin" {
+				return errors.New("admin access required")
+			}
+			return nil
+		case strings.HasPrefix(path, "/api/v8/ai"):
+			if strings.Contains(path, "/capability") || path == "/api/v8/ai/providers" && request.Method != http.MethodGet || strings.HasPrefix(path, "/api/v8/ai/providers/") && request.Method != http.MethodGet {
+				if principal.Role != "admin" {
+					return errors.New("admin access required")
+				}
+			}
+			return nil
+		default:
+			return errors.New("V8 route permission is not configured")
+		}
+	}
+	auditRequest := func(ctx context.Context, principal v8server.Principal, request *http.Request, status int) {
+		if s.services.Audit == nil {
+			return
+		}
+		hostID := ""
+		if strings.HasPrefix(request.URL.Path, "/api/v8/hosts/") {
+			hostID = v8HostID(request.URL.Path)
+		}
+		outcome := "success"
+		if status >= http.StatusBadRequest {
+			outcome = "failed"
+		}
+		s.recordAudit(ctx, auth.User{ID: principal.ID, Username: principal.Username, Role: principal.Role}, "api.v8.request", hostID, request.URL.Path, outcome, request.Method+" "+request.URL.Path)
+	}
+	gateway := v8server.NewGateway(v8server.Config{
+		Legacy:              s.mux,
+		Authenticate:        authenticate,
+		Authorize:           authorize,
+		Audit:               auditRequest,
+		APIContractHash:     contract.Hash(),
+		APIVersion:          "v8",
+		APIVersionHash:      runtimecontract.APIVersionHash(),
+		RateLimit:           v8server.NewRateLimiter(120, time.Minute),
+		TrustContractHeader: true,
+	})
+	service := hostservice.NewHostService(hostrepository.NewAccessAdapter(s.services.Hosts))
+	v8api.RegisterHostRoutes(gateway.API(), v8api.NewHostHandler(service))
+	v8api.RegisterDockerRoutes(gateway.API(), v8api.NewDockerHandler(dockerv8service.NewService(s.services.DockerController, s.services.Hosts)))
+	v8api.RegisterMCPRoutes(gateway.API(), v8api.NewMCPHandler(mcpv8service.NewService(s.services.MCPRegistry, s.services.MCP)))
+	var aiProviders interface {
+		List(context.Context) []ai.ProviderPublic
+		Save(context.Context, string, ai.ProviderInput) (ai.ProviderPublic, error)
+		Delete(context.Context, string) error
+		Test(context.Context, string) error
+	}
+	if s.services.AI != nil {
+		aiProviders = s.services.AI.ProviderStore()
+	}
+	v8api.RegisterAIRoutes(gateway.API(), v8api.NewAIHandler(aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts)))
+	return gateway
+}
+
+func v8HostID(path string) string {
+	const prefix = "/api/v8/hosts/"
+	if !strings.HasPrefix(path, prefix) {
+		return ""
+	}
+	remainder := strings.Trim(strings.TrimPrefix(path, prefix), "/")
+	if remainder == "" {
+		return ""
+	}
+	return strings.Split(remainder, "/")[0]
 }
 
 func (s *Server) currentMCPContractHash() string {
@@ -292,6 +407,10 @@ func ValidateLegacyRoot(root string) error {
 
 func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	s.setRuntimeHeaders(writer)
+	if s.v8Gateway != nil {
+		s.v8Gateway.ServeHTTP(writer, request)
+		return
+	}
 	s.mux.ServeHTTP(writer, request)
 }
 func (s *Server) routes() {
@@ -1815,7 +1934,7 @@ func (s *Server) health(writer http.ResponseWriter, request *http.Request) {
 		checks["database"] = s.services.Database.PingContext(ctx) == nil
 		cancel()
 	}
-	_ = json.NewEncoder(writer).Encode(map[string]any{"status": "ok", "version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "mcpContract": s.currentMCPContractHash(), "providerCapabilityHash": s.currentProviderCapabilityHash(), "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
+	_ = json.NewEncoder(writer).Encode(map[string]any{"status": "ok", "version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "apiVersionHash": s.runtimeMeta.APIVersionHash, "schemaHash": s.runtimeMeta.SchemaHash, "pluginHash": s.runtimeMeta.PluginHash, "v8ContractHash": s.runtimeMeta.V8ContractHash, "mcpContract": s.currentMCPContractHash(), "providerCapabilityHash": s.currentProviderCapabilityHash(), "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
 }
 
 // ready reports whether the V4 runtime dependencies needed by the formal
@@ -1861,7 +1980,7 @@ func (s *Server) ready(writer http.ResponseWriter, request *http.Request) {
 	}
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 	writer.WriteHeader(status)
-	_ = json.NewEncoder(writer).Encode(map[string]any{"status": state, "version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "mcpContract": s.currentMCPContractHash(), "providerCapabilityHash": s.currentProviderCapabilityHash(), "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
+	_ = json.NewEncoder(writer).Encode(map[string]any{"status": state, "version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "apiVersionHash": s.runtimeMeta.APIVersionHash, "schemaHash": s.runtimeMeta.SchemaHash, "pluginHash": s.runtimeMeta.PluginHash, "v8ContractHash": s.runtimeMeta.V8ContractHash, "mcpContract": s.currentMCPContractHash(), "providerCapabilityHash": s.currentProviderCapabilityHash(), "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
 }
 
 func (s *Server) transferAPI(writer http.ResponseWriter, request *http.Request) {

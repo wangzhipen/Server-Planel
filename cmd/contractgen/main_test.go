@@ -1,0 +1,47 @@
+package main
+
+import (
+	"strings"
+	"testing"
+
+	v8contracts "github.com/dapenginfo/server-panel-v4/contracts"
+	"github.com/goccy/go-yaml"
+)
+
+func TestContractGeneratorBuildsModelsAndClientFromHostContract(t *testing.T) {
+	source := contractSource{}
+	if err := yaml.Unmarshal(v8contracts.HostYAML(), &source); err != nil {
+		t.Fatal(err)
+	}
+	model := generatedGoModels(source)
+	if !strings.Contains(model, "type V8Host struct") || strings.Contains(model, "CredentialID") {
+		t.Fatalf("generated model does not match contract: %s", model)
+	}
+	client := generatedClient(v8contracts.Hash())
+	if !strings.Contains(client, "getHost") || !strings.Contains(client, v8contracts.Hash()) {
+		t.Fatalf("generated client is incomplete: %s", client)
+	}
+	routes := generatedGoRoutes(source, v8contracts.Hash())
+	if !strings.Contains(routes, `Name: "hosts.list"`) || !strings.Contains(routes, `Path: "/api/v8/hosts/{hostId}"`) {
+		t.Fatalf("generated routes are incomplete: %s", routes)
+	}
+}
+
+func TestContractGeneratorMergesPhaseTwoSources(t *testing.T) {
+	source := allContractSource()
+	model := generatedGoModels(source)
+	for _, marker := range []string{"type V8DockerSnapshot struct", "type V8MCPInvokeRequest struct", "type V8AIChatRequest struct"} {
+		if !strings.Contains(model, marker) {
+			t.Fatalf("generated model is missing %s", marker)
+		}
+	}
+	routes := generatedGoRoutes(source, "phase-two-hash")
+	for _, marker := range []string{"/api/v8/hosts/{hostId}/docker", "/api/v8/mcp/invoke", "/api/v8/ai/chat"} {
+		if !strings.Contains(routes, marker) {
+			t.Fatalf("generated routes are missing %s", marker)
+		}
+	}
+	if got := ginPath("/api/v8/hosts/{hostId}/docker"); got != "/hosts/:hostId/docker" {
+		t.Fatalf("generated Gin path is not group-relative: %q", got)
+	}
+}

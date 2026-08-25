@@ -1,0 +1,37 @@
+package contracts
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestHostContractIsEmbeddedAndHasStableHash(t *testing.T) {
+	if len(HostYAML()) == 0 || len(Hash()) != 64 {
+		t.Fatalf("embedded host contract is empty: hash=%q", Hash())
+	}
+	if !strings.Contains(string(HostYAML()), "/api/v8/hosts") {
+		t.Fatal("embedded host contract does not advertise the V8 host route")
+	}
+}
+
+func TestV8ContractSourcesCoverPhaseTwoModules(t *testing.T) {
+	sources := Sources()
+	for _, name := range []string{"docker.yaml", "mcp.yaml", "ai.yaml"} {
+		data, ok := sources[name]
+		if !ok || len(data) == 0 {
+			t.Fatalf("missing embedded contract source %q", name)
+		}
+	}
+	joined := string(sources["docker.yaml"]) + string(sources["mcp.yaml"]) + string(sources["ai.yaml"])
+	for _, marker := range []string{"/api/v8/hosts/{hostId}/docker", "/api/v8/mcp/invoke", "/api/v8/ai/chat"} {
+		if !strings.Contains(joined, marker) {
+			t.Fatalf("phase two contract is missing %s", marker)
+		}
+	}
+	mcpSource := string(sources["mcp.yaml"])
+	for _, tool := range []string{"linux.host.info", "linux.process.list", "docker.container.list", "docker.container.logs"} {
+		if !strings.Contains(mcpSource, tool) {
+			t.Fatalf("MCP tool contract is missing %s", tool)
+		}
+	}
+}

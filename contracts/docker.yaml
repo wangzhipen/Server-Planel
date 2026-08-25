@@ -1,0 +1,74 @@
+version: v8
+name: docker
+routes:
+  - name: docker.snapshot
+    method: GET
+    path: /api/v8/hosts/{hostId}/docker
+    response: V8DockerSnapshot
+    permission: host-access
+  - name: docker.logs
+    method: GET
+    path: /api/v8/hosts/{hostId}/docker/logs
+    response: V8DockerLogs
+    permission: host-access
+  - name: docker.action
+    method: POST
+    path: /api/v8/hosts/{hostId}/docker
+    request: V8DockerAction
+    response: V8DockerActionResult
+    permission: host-access
+schema:
+  V8DockerHost:
+    fields:
+      id: string
+      hostId: string
+      dockerVersion: string
+      composeVersion: string
+      accessMode: string
+      status: string
+      installed: boolean
+      running: boolean
+  V8DockerContainer:
+    fields:
+      id: string
+      hostId: string
+      containerId: string
+      name: string
+      image: string
+      status: string
+      ports: string
+  V8DockerImage:
+    fields:
+      id: string
+      hostId: string
+      imageId: string
+      repository: string
+      tag: string
+      size: string
+  V8DockerSnapshot:
+    fields:
+      success: boolean
+      source: string
+      accessMode: string
+      host: V8DockerHost
+      containers: V8DockerContainer[]
+      images: V8DockerImage[]
+  V8DockerLogs:
+    fields:
+      success: boolean
+      logs: string[]
+      tail: integer
+  V8DockerAction:
+    fields:
+      action: string
+      containerId: string
+      imageId: string
+      volumeName: string
+      composeFile: string
+      tail: integer
+      confirm: boolean
+  V8DockerActionResult:
+    fields:
+      success: boolean
+      response: object
+      task: object

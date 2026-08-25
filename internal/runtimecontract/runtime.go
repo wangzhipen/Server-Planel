@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"sync"
 
+	v8contracts "github.com/dapenginfo/server-panel-v4/contracts"
 	"github.com/dapenginfo/server-panel-v4/internal/contract"
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
 	"github.com/dapenginfo/server-panel-v4/internal/mcp"
@@ -30,7 +32,7 @@ var (
 )
 
 const (
-	APIVersion            = "v4/v6/v7"
+	APIVersion            = "v4/v6/v7/v8"
 	APIContractVersion    = contract.Version
 	AgentProtocolVersion  = "v4"
 	MinAgentVersion       = "7.0.1"
@@ -64,6 +66,10 @@ type Metadata struct {
 	FeatureManifestHash    string `json:"featureManifestHash"`
 	MCPContractHash        string `json:"mcpContractHash"`
 	ProviderCapabilityHash string `json:"providerCapabilityHash"`
+	APIVersionHash         string `json:"apiVersionHash"`
+	SchemaHash             string `json:"schemaHash"`
+	PluginHash             string `json:"pluginHash"`
+	V8ContractHash         string `json:"v8ContractHash"`
 	DatabaseSchemaVersion  int    `json:"databaseSchemaVersion"`
 	AgentProtocolVersion   string `json:"agentProtocolVersion"`
 	MinAgentVersion        string `json:"minAgentVersion"`
@@ -84,6 +90,10 @@ func (m Metadata) Manifest() map[string]any {
 		"featureManifestHash":    m.FeatureManifestHash,
 		"mcpContractHash":        m.MCPContractHash,
 		"providerCapabilityHash": m.ProviderCapabilityHash,
+		"apiVersionHash":         m.APIVersionHash,
+		"schemaHash":             m.SchemaHash,
+		"pluginHash":             m.PluginHash,
+		"v8ContractHash":         m.V8ContractHash,
 		"frontendHash":           m.FrontendHash,
 		"schemaVersion":          m.DatabaseSchemaVersion,
 		"agentProtocolVersion":   m.AgentProtocolVersion,
@@ -111,7 +121,20 @@ func NewMetadata(frontendHash, featureHash string, schemaVersion int) Metadata {
 		AgentProtocolVersion:  AgentProtocolVersion,
 		MinAgentVersion:       MinAgentVersion,
 		DeployedAt:            BuildTime,
+		APIVersionHash:        APIVersionHash(),
+		SchemaHash:            SchemaHash(),
+		PluginHash:            feature.Hash(),
+		V8ContractHash:        v8contracts.Hash(),
 	}
+}
+
+func APIVersionHash() string { return hashString("api-version:" + APIVersion) }
+
+func SchemaHash() string { return hashString("schema-version:" + fmt.Sprint(CurrentSchemaVersion)) }
+
+func hashString(value string) string {
+	digest := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(digest[:])
 }
 
 func HashFS(root fs.FS) (string, error) {

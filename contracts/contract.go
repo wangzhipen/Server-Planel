@@ -1,0 +1,45 @@
+package contracts
+
+import (
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+	"sort"
+)
+
+//go:embed host.yaml docker.yaml mcp.yaml ai.yaml
+var files embed.FS
+
+func HostYAML() []byte {
+	data, _ := files.ReadFile("host.yaml")
+	return data
+}
+
+// Sources returns the immutable V8 API contract sources. The map is copied so
+// callers cannot mutate the embedded contract data used by the hash.
+func Sources() map[string][]byte {
+	result := make(map[string][]byte, 4)
+	for _, name := range []string{"ai.yaml", "docker.yaml", "host.yaml", "mcp.yaml"} {
+		data, _ := files.ReadFile(name)
+		result[name] = append([]byte(nil), data...)
+	}
+	return result
+}
+
+func Hash() string {
+	sources := Sources()
+	names := make([]string, 0, len(sources))
+	for name := range sources {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	hasher := sha256.New()
+	for _, name := range names {
+		_, _ = hasher.Write([]byte(name))
+		_, _ = hasher.Write([]byte{0})
+		_, _ = hasher.Write(sources[name])
+		_, _ = hasher.Write([]byte{0})
+	}
+	digest := hasher.Sum(nil)
+	return hex.EncodeToString(digest[:])
+}

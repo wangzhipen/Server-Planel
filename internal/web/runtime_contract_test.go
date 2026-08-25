@@ -128,7 +128,7 @@ func TestEmbeddedStaticAssetsAreServedByPanel(t *testing.T) {
 	if !server.frontendManifestOK {
 		t.Fatalf("embedded frontend manifest does not match runtime asset hash %s", server.runtimeMeta.FrontendHash)
 	}
-	for _, path := range []string{"/static/js/api-client.js", "/static/generated/api-contract.js", "/static/css/styles.css"} {
+	for _, path := range []string{"/static/js/api-client.js", "/static/generated/api-contract.js", "/static/generated/v8-hosts-api.js", "/static/js/v8-hosts-runtime.js", "/static/css/styles.css"} {
 		record := httptest.NewRecorder()
 		server.ServeHTTP(record, httptest.NewRequest(http.MethodGet, path, nil))
 		if record.Code != http.StatusOK || record.Body.Len() == 0 {

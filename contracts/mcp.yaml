@@ -1,0 +1,131 @@
+version: v8
+name: mcp
+tools:
+  - name: linux.host.info
+    connector: linux-host
+    permission: host.read
+    readOnly: true
+  - name: linux.process.list
+    connector: linux-host
+    permission: host.read
+    readOnly: true
+  - name: linux.service.list
+    connector: linux-host
+    permission: host.read
+    readOnly: true
+  - name: linux.disk.usage
+    connector: linux-host
+    permission: host.read
+    readOnly: true
+  - name: linux.log.read
+    connector: linux-host
+    permission: host.read
+    readOnly: true
+  - name: docker.container.list
+    connector: docker
+    permission: host.read
+    readOnly: true
+  - name: docker.container.status
+    connector: docker
+    permission: host.read
+    readOnly: true
+  - name: docker.container.logs
+    connector: docker
+    permission: host.read
+    readOnly: true
+  - name: docker.image.list
+    connector: docker
+    permission: host.read
+    readOnly: true
+  - name: docker.compose.status
+    connector: docker
+    permission: host.read
+    readOnly: true
+routes:
+  - name: mcp.contract
+    method: GET
+    path: /api/v8/mcp/contract
+    response: V8MCPContract
+    permission: authenticated
+  - name: mcp.tools
+    method: GET
+    path: /api/v8/mcp/tools
+    response: V8MCPToolList
+    permission: authenticated
+  - name: mcp.connectors
+    method: GET
+    path: /api/v8/mcp/connectors
+    response: V8MCPConnectorList
+    permission: authenticated
+  - name: mcp.connectors.install
+    method: POST
+    path: /api/v8/mcp/connectors
+    request: V8MCPManifest
+    response: V8MCPConnector
+    permission: admin
+  - name: mcp.connector.update
+    method: PATCH
+    path: /api/v8/mcp/connectors/{connectorId}
+    request: V8MCPConnectorUpdate
+    response: V8MCPConnector
+    permission: admin
+  - name: mcp.connector.remove
+    method: DELETE
+    path: /api/v8/mcp/connectors/{connectorId}
+    response: V8MCPResult
+    permission: admin
+  - name: mcp.invoke
+    method: POST
+    path: /api/v8/mcp/invoke
+    request: V8MCPInvokeRequest
+    response: V8MCPInvokeResult
+    permission: host-access
+schema:
+  V8MCPManifest:
+    fields:
+      id: string
+      name: string
+      version: string
+      type: string
+      capabilities: string[]
+      permissions: string[]
+      tools: object[]
+  V8MCPConnector:
+    fields:
+      manifest: object
+      status: string
+      enabled: boolean
+      updatedAt: string
+  V8MCPConnectorUpdate:
+    fields:
+      enabled: boolean
+      version: string
+  V8MCPToolList:
+    fields:
+      success: boolean
+      contractHash: string
+      tools: object[]
+  V8MCPConnectorList:
+    fields:
+      success: boolean
+      connectors: object[]
+  V8MCPContract:
+    fields:
+      success: boolean
+      contractHash: string
+      connectors: object[]
+      tools: object[]
+  V8MCPInvokeRequest:
+    fields:
+      hostId: string
+      tool: string
+      arguments: object
+  V8MCPInvokeResult:
+    fields:
+      success: boolean
+      tool: string
+      hostId: string
+      result: object
+  V8MCPResult:
+    fields:
+      success: boolean

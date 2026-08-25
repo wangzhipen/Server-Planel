@@ -26,6 +26,11 @@ func (s *Server) setRuntimeHeaders(writer http.ResponseWriter) {
 	writer.Header().Set("X-ServerPanel-Version", s.runtimeMeta.ServerVersion)
 	writer.Header().Set("X-ServerPanel-Commit", s.runtimeMeta.BuildCommit)
 	writer.Header().Set("X-API-Contract", s.runtimeMeta.APIContractHash)
+	writer.Header().Set("X-API-Version", s.runtimeMeta.APIVersion)
+	writer.Header().Set("X-API-Version-Hash", s.runtimeMeta.APIVersionHash)
+	writer.Header().Set("X-Schema-Hash", s.runtimeMeta.SchemaHash)
+	writer.Header().Set("X-Plugin-Hash", s.runtimeMeta.PluginHash)
+	writer.Header().Set("X-V8-Contract-Hash", s.runtimeMeta.V8ContractHash)
 	writer.Header().Set("X-MCP-Contract", s.currentMCPContractHash())
 	writer.Header().Set("X-Provider-Capability-Contract", s.currentProviderCapabilityHash())
 }
@@ -41,7 +46,7 @@ func (s *Server) runtimeAPI(writer http.ResponseWriter, request *http.Request) {
 	// manifest fields. This makes the new endpoint safe for old clients and
 	// gives bootstrap code one canonical shape to validate.
 	manifest["mcpContractHash"] = s.currentMCPContractHash()
-	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "runtime": runtime, "manifest": manifest, "version": manifest["version"], "commit": manifest["commit"], "buildTime": manifest["buildTime"], "apiContractHash": manifest["apiContractHash"], "frontendHash": manifest["frontendHash"], "featureManifestHash": manifest["featureManifestHash"], "mcpContractHash": manifest["mcpContractHash"], "providerCapabilityHash": manifest["providerCapabilityHash"], "schemaVersion": manifest["schemaVersion"], "agentProtocolVersion": manifest["agentProtocolVersion"], "featureManifest": manifest["featureManifest"]})
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "runtime": runtime, "manifest": manifest, "version": manifest["version"], "commit": manifest["commit"], "buildTime": manifest["buildTime"], "apiContractHash": manifest["apiContractHash"], "frontendHash": manifest["frontendHash"], "featureManifestHash": manifest["featureManifestHash"], "mcpContractHash": manifest["mcpContractHash"], "providerCapabilityHash": manifest["providerCapabilityHash"], "apiVersionHash": manifest["apiVersionHash"], "schemaHash": manifest["schemaHash"], "pluginHash": manifest["pluginHash"], "v8ContractHash": manifest["v8ContractHash"], "schemaVersion": manifest["schemaVersion"], "agentProtocolVersion": manifest["agentProtocolVersion"], "featureManifest": manifest["featureManifest"]})
 }
 
 func (s *Server) featuresAPI(writer http.ResponseWriter, request *http.Request) {
@@ -198,11 +203,15 @@ func validateFrontendManifest(filesystem fs.FS, meta runtimecontract.Metadata) b
 		APIContractHash     string `json:"apiContractHash"`
 		FeatureManifestHash string `json:"featureManifestHash"`
 		AssetHash           string `json:"assetHash"`
+		APIVersionHash      string `json:"apiVersionHash"`
+		SchemaHash          string `json:"schemaHash"`
+		PluginHash          string `json:"pluginHash"`
+		V8ContractHash      string `json:"v8ContractHash"`
 	}
 	if json.Unmarshal(data, &manifest) != nil {
 		return false
 	}
-	return manifest.FrontendVersion == meta.FrontendVersion && manifest.APIContractHash == meta.APIContractHash && manifest.FeatureManifestHash == meta.FeatureManifestHash && manifest.AssetHash == meta.FrontendHash
+	return manifest.FrontendVersion == meta.FrontendVersion && manifest.APIContractHash == meta.APIContractHash && manifest.FeatureManifestHash == meta.FeatureManifestHash && manifest.AssetHash == meta.FrontendHash && manifest.APIVersionHash == meta.APIVersionHash && manifest.SchemaHash == meta.SchemaHash && manifest.PluginHash == meta.PluginHash && manifest.V8ContractHash == meta.V8ContractHash
 }
 
 func (s *Server) runtimeEventsAPI(writer http.ResponseWriter, request *http.Request) {

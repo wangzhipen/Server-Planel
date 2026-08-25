@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	v8generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"sort"
 	"strings"
 )
@@ -111,6 +112,9 @@ var routes = []Route{
 
 func Routes() []Route {
 	copyRoutes := append([]Route(nil), routes...)
+	for _, route := range v8generated.Routes() {
+		copyRoutes = append(copyRoutes, Route{Name: "v8." + route.Name, Method: route.Method, Path: route.Path, Request: route.Request, Response: route.Response, Permission: route.Permission, Feature: "v8"})
+	}
 	sort.Slice(copyRoutes, func(i, j int) bool {
 		if copyRoutes[i].Path == copyRoutes[j].Path {
 			return copyRoutes[i].Method < copyRoutes[j].Method
