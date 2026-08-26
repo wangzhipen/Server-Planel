@@ -36,13 +36,25 @@ func (o *Operations) inventory(frame protocol.TunnelFrame, send func(protocol.Tu
 }
 
 func (o *Operations) docker(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
+	o.mu.Lock()
+	session := o.dockerSessions[frame.SessionID]
+	o.mu.Unlock()
+	if session == nil {
+		_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(protocol.DockerResponse{Error: "docker session is unavailable"})})
+		return
+	}
 	var request protocol.DockerRequest
 	if err := json.Unmarshal(frame.Payload, &request); err != nil || validateAgentDockerRequest(request) != nil {
 		_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(protocol.DockerResponse{Error: "docker request is invalid"})})
 		return
 	}
-	response := runDockerRequest(request)
+	response := runDockerRequest(session.ctx, request)
 	_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(response)})
+	o.mu.Lock()
+	if current := o.dockerSessions[frame.SessionID]; current == session {
+		delete(o.dockerSessions, frame.SessionID)
+	}
+	o.mu.Unlock()
 }
 
 func (o *Operations) database(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {

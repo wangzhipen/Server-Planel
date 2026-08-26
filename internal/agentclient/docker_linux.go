@@ -22,15 +22,18 @@ func validateAgentDockerRequest(request protocol.DockerRequest) error {
 	return dockerservice.ValidateRequestWithRoots(request, agentComposeRoots())
 }
 
-func runDockerRequest(request protocol.DockerRequest) protocol.DockerResponse {
+func runDockerRequest(ctx context.Context, request protocol.DockerRequest) protocol.DockerResponse {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if dockerservice.ValidateRequestWithRoots(request, agentComposeRoots()) != nil || !agentComposePathValid(request) {
 		return protocol.DockerResponse{Error: "docker request is invalid"}
 	}
 	if strings.EqualFold(strings.TrimSpace(request.Action), "status") {
-		return dockerStatus()
+		return dockerStatus(ctx)
 	}
 	if strings.EqualFold(strings.TrimSpace(request.Action), "compose_install") {
-		return installCompose()
+		return installCompose(ctx)
 	}
 	args := dockerArgs(request)
 	if len(args) == 0 {
@@ -38,7 +41,7 @@ func runDockerRequest(request protocol.DockerRequest) protocol.DockerResponse {
 	}
 	command := "docker"
 	if isComposeAction(request.Action) {
-		compose, composeErr := composeCommand()
+		compose, composeErr := composeCommand(ctx)
 		if composeErr != nil {
 			return protocol.DockerResponse{Error: "docker compose is unavailable"}
 		}
@@ -47,7 +50,7 @@ func runDockerRequest(request protocol.DockerRequest) protocol.DockerResponse {
 			args = append([]string{"compose"}, args...)
 		}
 	}
-	output, err := runCommand(command, args...)
+	output, err := runCommandContext(ctx, command, args...)
 	if err != nil {
 		return protocol.DockerResponse{Error: safeDockerError(output)}
 	}
@@ -150,21 +153,21 @@ func agentComposePathValid(request protocol.DockerRequest) bool {
 	return false
 }
 
-func dockerStatus() protocol.DockerResponse {
+func dockerStatus(ctx context.Context) protocol.DockerResponse {
 	if _, err := exec.LookPath("docker"); err != nil {
 		return protocol.DockerResponse{Success: false, Status: protocol.DockerStatus{Installed: false}, Error: "docker is not installed"}
 	}
-	client, clientErr := runDocker("--version")
+	client, clientErr := runDockerContext(ctx, "--version")
 	if clientErr != nil {
 		return protocol.DockerResponse{Success: false, Status: protocol.DockerStatus{Installed: false}, Error: "docker is not installed"}
 	}
 	status := protocol.DockerStatus{Installed: true, Version: parseDockerVersion(client)}
-	server, serverErr := runDocker("version", "--format", "{{.Server.Version}}")
+	server, serverErr := runDockerContext(ctx, "version", "--format", "{{.Server.Version}}")
 	if serverErr == nil && strings.TrimSpace(server) != "" {
 		status.Running = true
 		status.Version = strings.TrimSpace(server)
 	}
-	if _, version, composeErr := installedCompose(); composeErr == nil {
+	if _, version, composeErr := installedCompose(ctx); composeErr == nil {
 		status.ComposeVersion = version
 	}
 	return protocol.DockerResponse{Success: true, Status: status}
@@ -208,18 +211,29 @@ func dockerArgs(request protocol.DockerRequest) []string {
 }
 
 func runDocker(args ...string) (string, error) {
-	return runCommand("docker", args...)
+	return runDockerContext(context.Background(), args...)
 }
 
 func runCommand(command string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	return runCommandContext(context.Background(), command, args...)
+}
+
+func runDockerContext(ctx context.Context, args ...string) (string, error) {
+	return runCommandContext(ctx, "docker", args...)
+}
+
+func runCommandContext(ctx context.Context, command string, args ...string) (string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	commandContext, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	process := exec.CommandContext(ctx, command, args...)
+	process := exec.CommandContext(commandContext, command, args...)
 	var stdout, stderr limitedDockerBuffer
 	process.Stdout, process.Stderr = &stdout, &stderr
 	err := process.Run()
-	if ctx.Err() != nil {
-		return "", ctx.Err()
+	if commandContext.Err() != nil {
+		return "", commandContext.Err()
 	}
 	if err != nil {
 		return stderr.String(), err
@@ -227,14 +241,14 @@ func runCommand(command string, args ...string) (string, error) {
 	return stdout.String(), nil
 }
 
-func composeCommand() (string, error) {
+func composeCommand(ctx context.Context) (string, error) {
 	if _, err := exec.LookPath("docker-compose"); err == nil {
 		return "docker-compose", nil
 	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		return "", err
 	}
-	if _, err := runDocker("compose", "version", "--short"); err == nil {
+	if _, err := runDockerContext(ctx, "compose", "version", "--short"); err == nil {
 		return "docker", nil
 	}
 	return "", exec.ErrNotFound
@@ -249,8 +263,8 @@ func isComposeAction(action string) bool {
 	}
 }
 
-func installCompose() protocol.DockerResponse {
-	if _, version, err := installedCompose(); err == nil {
+func installCompose(ctx context.Context) protocol.DockerResponse {
+	if _, version, err := installedCompose(ctx); err == nil {
 		return protocol.DockerResponse{Success: true, Status: protocol.DockerStatus{Installed: true, ComposeVersion: version}}
 	}
 	manager := ""
@@ -277,15 +291,15 @@ func installCompose() protocol.DockerResponse {
 		if command == "sudo" {
 			updateArgs = []string{"-n", manager, "update"}
 		}
-		if _, err := runCommand(command, updateArgs...); err != nil {
+		if _, err := runCommandContext(ctx, command, updateArgs...); err != nil {
 			return protocol.DockerResponse{Error: "Docker Compose package index update failed"}
 		}
 	}
-	output, err := runCommand(command, args...)
+	output, err := runCommandContext(ctx, command, args...)
 	if err != nil {
 		return protocol.DockerResponse{Output: output, Error: "Docker Compose installation failed"}
 	}
-	status := dockerStatus()
+	status := dockerStatus(ctx)
 	if !status.Success || strings.TrimSpace(status.Status.ComposeVersion) == "" {
 		return protocol.DockerResponse{Output: output, Error: "Docker Compose verification failed"}
 	}
@@ -293,7 +307,7 @@ func installCompose() protocol.DockerResponse {
 	return status
 }
 
-func installedCompose() (string, string, error) {
+func installedCompose(ctx context.Context) (string, string, error) {
 	command := "docker-compose"
 	args := []string{"--version"}
 	if _, err := exec.LookPath(command); err != nil {
@@ -303,7 +317,7 @@ func installedCompose() (string, string, error) {
 		command = "docker"
 		args = []string{"compose", "version", "--short"}
 	}
-	version, err := runCommand(command, args...)
+	version, err := runCommandContext(ctx, command, args...)
 	if err != nil || strings.TrimSpace(version) == "" {
 		if err == nil {
 			err = exec.ErrNotFound
