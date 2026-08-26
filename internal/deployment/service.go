@@ -226,15 +226,22 @@ func (s *Service) execute(ctx context.Context, actor hosts.User, task Task) {
 		return
 	}
 	_ = log("info", "环境检查通过："+env.OS+" / "+env.PackageManager)
+	composePrerequisite := task.Manifest.Install.Mode == "docker-compose" && !env.ComposeAvailable
 	task.Status, task.Phase, task.Progress, task.UpdatedAt = Installing, "installing", 25, s.now()
 	_, _ = s.Store.Update(ctx, task)
 	if err = s.Executor.Install(ctx, actor, host, task.Manifest, task.ID, log); err != nil {
+		if composePrerequisite {
+			s.record(ctx, actor, "prerequisite.install", task.DeploymentID, "failed")
+		}
 		if s.isCancelled(task.ID) {
 			s.cancelAfterFailure(actor, task, host)
 			return
 		}
 		s.rollbackAfterFailure(ctx, actor, task, host, err)
 		return
+	}
+	if composePrerequisite {
+		s.record(ctx, actor, "prerequisite.install", task.DeploymentID, "success")
 	}
 	if s.isCancelled(task.ID) {
 		s.cancelAfterFailure(actor, task, host)
@@ -361,6 +368,7 @@ func (s *Service) rollbackAfterFailure(ctx context.Context, actor hosts.User, ta
 	}
 	_, _ = s.Store.Update(ctx, task)
 	s.record(ctx, actor, "deployment.failed", task.DeploymentID, "failed")
+	s.record(ctx, actor, "deployment.rollback", task.DeploymentID, outcome(rollbackErr))
 }
 
 func (s *Service) cancelAfterFailure(actor hosts.User, task Task, host hosts.Host) {
@@ -375,6 +383,7 @@ func (s *Service) cancelAfterFailure(actor hosts.User, task Task, host hosts.Hos
 	}
 	_, _ = s.Store.Update(context.Background(), task)
 	s.record(context.Background(), actor, "deployment.cancel", task.DeploymentID, outcome(rollbackErr))
+	s.record(context.Background(), actor, "deployment.rollback", task.DeploymentID, outcome(rollbackErr))
 }
 
 func (s *Service) finishCancelled(actor hosts.User, task Task, cleanup bool) {

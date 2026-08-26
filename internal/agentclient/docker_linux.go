@@ -81,10 +81,39 @@ func safeDockerError(value string) string {
 			return "docker operation failed"
 		}
 	}
+	if strings.Contains(lower, "-----begin") || strings.Contains(lower, "bearer ") || strings.Contains(lower, "basic ") || hasURLCredentials(value) {
+		return "docker operation failed"
+	}
 	if len(value) > 512 {
 		value = value[:512]
 	}
 	return value
+}
+
+func hasURLCredentials(value string) bool {
+	lower := strings.ToLower(value)
+	for _, scheme := range []string{"http://", "https://", "oci://"} {
+		for start := 0; ; {
+			index := strings.Index(lower[start:], scheme)
+			if index < 0 {
+				break
+			}
+			index += start + len(scheme)
+			end := strings.IndexAny(lower[index:], " \t\r\n)")
+			if end < 0 {
+				end = len(lower) - index
+			}
+			userinfo := lower[index : index+end]
+			if at := strings.IndexByte(userinfo, '@'); at >= 0 && strings.Contains(userinfo[:at], ":") {
+				return true
+			}
+			start = index + end
+			if start >= len(lower) {
+				break
+			}
+		}
+	}
+	return false
 }
 
 func agentComposeRoots() []string {
@@ -135,14 +164,8 @@ func dockerStatus() protocol.DockerResponse {
 		status.Running = true
 		status.Version = strings.TrimSpace(server)
 	}
-	if compose, composeErr := composeCommand(); composeErr == nil {
-		if compose == "docker-compose" {
-			if version, versionErr := runCommand(compose, "--version"); versionErr == nil {
-				status.ComposeVersion = strings.TrimSpace(version)
-			}
-		} else if version, versionErr := runCommand(compose, "compose", "version", "--short"); versionErr == nil {
-			status.ComposeVersion = strings.TrimSpace(version)
-		}
+	if _, version, composeErr := installedCompose(); composeErr == nil {
+		status.ComposeVersion = version
 	}
 	return protocol.DockerResponse{Success: true, Status: status}
 }
@@ -227,8 +250,8 @@ func isComposeAction(action string) bool {
 }
 
 func installCompose() protocol.DockerResponse {
-	if command, err := composeCommand(); err == nil {
-		return protocol.DockerResponse{Success: true, Status: protocol.DockerStatus{Installed: true, ComposeVersion: command}}
+	if _, version, err := installedCompose(); err == nil {
+		return protocol.DockerResponse{Success: true, Status: protocol.DockerStatus{Installed: true, ComposeVersion: version}}
 	}
 	manager := ""
 	for _, candidate := range []string{"apt-get", "dnf", "yum"} {
@@ -262,11 +285,32 @@ func installCompose() protocol.DockerResponse {
 	if err != nil {
 		return protocol.DockerResponse{Output: output, Error: "Docker Compose installation failed"}
 	}
-	compose, err := composeCommand()
-	if err != nil {
+	status := dockerStatus()
+	if !status.Success || strings.TrimSpace(status.Status.ComposeVersion) == "" {
 		return protocol.DockerResponse{Output: output, Error: "Docker Compose verification failed"}
 	}
-	return protocol.DockerResponse{Success: true, Output: output, Status: protocol.DockerStatus{Installed: true, ComposeVersion: compose}}
+	status.Output = output
+	return status
+}
+
+func installedCompose() (string, string, error) {
+	command := "docker-compose"
+	args := []string{"--version"}
+	if _, err := exec.LookPath(command); err != nil {
+		if _, err := exec.LookPath("docker"); err != nil {
+			return "", "", err
+		}
+		command = "docker"
+		args = []string{"compose", "version", "--short"}
+	}
+	version, err := runCommand(command, args...)
+	if err != nil || strings.TrimSpace(version) == "" {
+		if err == nil {
+			err = exec.ErrNotFound
+		}
+		return "", "", err
+	}
+	return command, strings.TrimSpace(version), nil
 }
 
 type limitedDockerBuffer struct{ bytes.Buffer }

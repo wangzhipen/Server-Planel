@@ -89,6 +89,11 @@ func TestSafeDockerErrorIsBoundedAndSecretFree(t *testing.T) {
 	if got := safeDockerError(strings.Repeat("x", 600)); len(got) != 512 {
 		t.Fatalf("docker error length = %d, want 512", len(got))
 	}
+	for _, value := range []string{"https://user:pass@example.invalid/image", "-----BEGIN PRIVATE KEY-----", "Bearer opaque-value"} {
+		if got := safeDockerError(value); got != "docker operation failed" {
+			t.Fatalf("sensitive docker error %q was returned as %q", value, got)
+		}
+	}
 }
 
 func TestAgentComposePathRejectsSymlinkOutsideConfiguredRoot(t *testing.T) {

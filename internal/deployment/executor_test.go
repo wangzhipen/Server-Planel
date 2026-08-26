@@ -12,6 +12,7 @@ type composeDockerFake struct {
 	requests         []protocol.DockerRequest
 	composeAvailable bool
 	failAction       string
+	composeOutput    string
 }
 
 func (f *composeDockerFake) ValidateRequest(request protocol.DockerRequest) error {
@@ -34,6 +35,13 @@ func (f *composeDockerFake) Execute(_ context.Context, _ hosts.User, _ string, r
 	if request.Action == "compose_install" {
 		f.composeAvailable = true
 		return protocol.DockerResponse{Success: true}, nil
+	}
+	if request.Action == "compose_ps" {
+		output := f.composeOutput
+		if output == "" {
+			output = "Name Command State Ports\ncompose-demo_1 nginx Up 0.0.0.0:8088->80/tcp"
+		}
+		return protocol.DockerResponse{Success: true, Output: output}, nil
 	}
 	return protocol.DockerResponse{Success: true, Output: request.Action}, nil
 }
@@ -139,5 +147,19 @@ func TestAgentExecutorComposeFailureCanBeRolledBackSeparately(t *testing.T) {
 	}
 	if len(files.remove) != 2 || files.remove[0] != "/opt/server-panel/compose/deployments/task-3" {
 		t.Fatalf("compose rollback did not remove its task workspace: %v", files.remove)
+	}
+}
+
+func TestComposeHealthRejectsMissingRunningService(t *testing.T) {
+	manifest, _ := Find("compose-demo-agent")
+	docker := &composeDockerFake{composeAvailable: true}
+	files := &composeFilesFake{}
+	executor := &AgentExecutor{Docker: docker, Files: files, ComposeRoots: []string{"/opt/server-panel/compose"}}
+	if err := executor.Install(context.Background(), hosts.User{ID: "admin", Role: "admin"}, hosts.Host{ID: "host-1", ConnectionMode: "agent"}, manifest, "task-health", nil); err != nil {
+		t.Fatal(err)
+	}
+	docker.composeOutput = "Name Command State Ports"
+	if err := executor.Health(context.Background(), hosts.User{ID: "admin", Role: "admin"}, hosts.Host{ID: "host-1", ConnectionMode: "agent"}, manifest, "task-health", nil); err == nil {
+		t.Fatal("health check accepted a compose_ps response without a running service")
 	}
 }

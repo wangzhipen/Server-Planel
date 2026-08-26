@@ -153,6 +153,9 @@ func (e *ComposeExecutor) Health(ctx context.Context, user hosts.User, host host
 	if !response.Success {
 		return fmt.Errorf("deployment health check failed: %s", sanitizeMessage(response.Error))
 	}
+	if !composeOutputHealthy(response, manifest.Health.Service) {
+		return fmt.Errorf("deployment health check failed: 服务 %s 未处于运行状态", strings.TrimSpace(manifest.Health.Service))
+	}
 	if log != nil {
 		_ = log("agent", "已完成 Docker Compose 健康检查")
 	}
@@ -279,4 +282,30 @@ func sanitizeMessage(value string) string {
 		return "Agent 未返回错误详情"
 	}
 	return value
+}
+
+func composeOutputHealthy(response protocol.DockerResponse, service string) bool {
+	service = strings.ToLower(strings.TrimSpace(service))
+	for _, container := range response.Containers {
+		if service != "" && !strings.Contains(strings.ToLower(container.Name), service) {
+			continue
+		}
+		status := strings.ToLower(strings.TrimSpace(container.Status))
+		if strings.Contains(status, "up") || strings.Contains(status, "running") {
+			return true
+		}
+	}
+	for _, line := range strings.Split(strings.ToLower(response.Output), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "name ") || strings.HasPrefix(line, "---") {
+			continue
+		}
+		if service != "" && !strings.Contains(line, service) {
+			continue
+		}
+		if strings.Contains(line, " up ") || strings.HasSuffix(line, " up") || strings.Contains(line, "running") {
+			return true
+		}
+	}
+	return false
 }
