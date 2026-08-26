@@ -73,24 +73,12 @@ func runDockerRequest(ctx context.Context, request protocol.DockerRequest) proto
 	return response
 }
 
-func safeDockerError(value string) string {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return "docker operation failed"
-	}
-	lower := strings.ToLower(value)
-	for _, marker := range []string{"password", "token", "secret", "credential", "api_key", "api-key", "apikey", "authorization"} {
-		if strings.Contains(lower, marker) {
-			return "docker operation failed"
-		}
-	}
-	if strings.Contains(lower, "-----begin") || strings.Contains(lower, "bearer ") || strings.Contains(lower, "basic ") || hasURLCredentials(value) {
-		return "docker operation failed"
-	}
-	if len(value) > 512 {
-		value = value[:512]
-	}
-	return value
+func safeDockerError(_ string) string {
+	// Docker stderr is uncontrolled host output. Even when it does not contain
+	// a recognizable field name, it may include credentials, registry URLs,
+	// tokens, or vendor-specific secrets. Never reflect it through the Agent
+	// protocol; callers receive a stable, non-sensitive summary instead.
+	return "docker operation failed"
 }
 
 func hasURLCredentials(value string) bool {
@@ -242,16 +230,11 @@ func runCommandContext(ctx context.Context, command string, args ...string) (str
 }
 
 func composeCommand(ctx context.Context) (string, error) {
-	if _, err := exec.LookPath("docker-compose"); err == nil {
-		return "docker-compose", nil
-	}
-	if _, err := exec.LookPath("docker"); err != nil {
+	command, _, err := installedCompose(ctx)
+	if err != nil {
 		return "", err
 	}
-	if _, err := runDockerContext(ctx, "compose", "version", "--short"); err == nil {
-		return "docker", nil
-	}
-	return "", exec.ErrNotFound
+	return command, nil
 }
 
 func isComposeAction(action string) bool {
@@ -308,23 +291,30 @@ func installCompose(ctx context.Context) protocol.DockerResponse {
 }
 
 func installedCompose(ctx context.Context) (string, string, error) {
-	command := "docker-compose"
-	args := []string{"--version"}
-	if _, err := exec.LookPath(command); err != nil {
-		if _, err := exec.LookPath("docker"); err != nil {
-			return "", "", err
-		}
-		command = "docker"
-		args = []string{"compose", "version", "--short"}
+	checks := []struct {
+		command string
+		args    []string
+	}{
+		{command: "docker-compose", args: []string{"--version"}},
+		{command: "docker", args: []string{"compose", "version", "--short"}},
 	}
-	version, err := runCommandContext(ctx, command, args...)
-	if err != nil || strings.TrimSpace(version) == "" {
-		if err == nil {
-			err = exec.ErrNotFound
+	var lastErr error = exec.ErrNotFound
+	for _, check := range checks {
+		if _, err := exec.LookPath(check.command); err != nil {
+			lastErr = err
+			continue
 		}
-		return "", "", err
+		version, err := runCommandContext(ctx, check.command, check.args...)
+		if err == nil && strings.TrimSpace(version) != "" {
+			return check.command, strings.TrimSpace(version), nil
+		}
+		if err != nil {
+			lastErr = err
+		} else {
+			lastErr = exec.ErrNotFound
+		}
 	}
-	return command, strings.TrimSpace(version), nil
+	return "", "", lastErr
 }
 
 type limitedDockerBuffer struct{ bytes.Buffer }
