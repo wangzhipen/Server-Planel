@@ -176,7 +176,11 @@ func (h *DeploymentHandler) Retry(c *gin.Context) {
 }
 
 func mapManifest(item core.Manifest) gin.H {
-	return gin.H{"id": item.ID, "name": item.Name, "version": item.Version, "description": item.Description, "requirements": gin.H{"os": item.Requirements.OS, "packageManagers": item.Requirements.PackageManagers, "docker": item.Requirements.Docker}, "install": gin.H{"mode": item.Install.Mode, "software": item.Install.Software, "version": item.Install.Version, "composeFile": item.Install.ComposeFile}, "health": gin.H{"checks": item.Health.Checks, "service": item.Health.Service}, "rollback": gin.H{"mode": item.Rollback.Mode, "description": item.Rollback.Description}}
+	probes := make([]gin.H, 0, len(item.Health.Probes))
+	for _, probe := range item.Health.Probes {
+		probes = append(probes, gin.H{"type": probe.Type, "url": probe.URL, "method": probe.Method, "expectedStatus": probe.ExpectedStatus, "timeout": probe.Timeout, "interval": probe.Interval, "retries": probe.Retries})
+	}
+	return gin.H{"id": item.ID, "name": item.Name, "version": item.Version, "description": item.Description, "requirements": gin.H{"os": item.Requirements.OS, "packageManagers": item.Requirements.PackageManagers, "docker": item.Requirements.Docker}, "install": gin.H{"mode": item.Install.Mode, "software": item.Install.Software, "version": item.Install.Version, "composeFile": item.Install.ComposeFile}, "health": gin.H{"checks": item.Health.Checks, "service": item.Health.Service, "probes": probes}, "rollback": gin.H{"mode": item.Rollback.Mode, "description": item.Rollback.Description}}
 }
 
 func mapEnvironment(item core.Environment) gin.H {
@@ -184,7 +188,31 @@ func mapEnvironment(item core.Environment) gin.H {
 }
 
 func mapTask(item core.Task) gin.H {
-	return gin.H{"id": item.ID, "deploymentId": item.DeploymentID, "deploymentName": item.DeploymentName, "hostId": item.HostID, "status": item.Status, "phase": item.Phase, "progress": item.Progress, "error": item.Error, "rollbackAvailable": item.RollbackAvailable, "retryOf": item.RetryOf, "attempt": item.Attempt, "createdAt": item.CreatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"), "updatedAt": item.UpdatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00")}
+	return gin.H{"id": item.ID, "deploymentId": item.DeploymentID, "deploymentName": item.DeploymentName, "hostId": item.HostID, "status": item.Status, "phase": item.Phase, "progress": item.Progress, "error": item.Error, "rollbackAvailable": item.RollbackAvailable, "recoveryState": item.RecoveryState, "retryOf": item.RetryOf, "attempt": item.Attempt, "preState": mapPreState(item.PreState), "appliedSteps": mapAppliedSteps(item.AppliedSteps), "rollbackSteps": mapRollbackSteps(item.RollbackSteps), "createdAt": item.CreatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"), "updatedAt": item.UpdatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00")}
+}
+
+func mapPreState(item core.PreState) gin.H {
+	containers := make([]gin.H, 0, len(item.Containers))
+	for _, container := range item.Containers {
+		containers = append(containers, gin.H{"id": container.ID, "name": container.Name, "status": container.Status})
+	}
+	return gin.H{"deploymentType": item.DeploymentType, "package": gin.H{"known": item.Package.Known, "existed": item.Package.Existed, "version": item.Package.Version}, "service": gin.H{"known": item.Service.Known, "existed": item.Service.Existed, "running": item.Service.Running, "enabled": item.Service.Enabled}, "compose": gin.H{"known": item.Compose.Known, "existed": item.Compose.Existed, "workspaceExisted": item.Compose.WorkspaceExisted, "installed": item.Compose.Installed, "version": item.Compose.Version, "project": item.Compose.Project, "file": item.Compose.File}, "containers": containers, "filesCreated": item.FilesCreated, "directoriesCreated": item.DirectoriesCreated, "ports": item.Ports, "configuration": item.Configuration}
+}
+
+func mapAppliedSteps(items []core.AppliedStep) []gin.H {
+	result := make([]gin.H, 0, len(items))
+	for _, item := range items {
+		result = append(result, gin.H{"id": item.ID, "type": item.Type, "executor": item.Executor, "target": item.Target, "action": item.Action, "payload": item.Payload, "order": item.Order, "status": item.Status, "result": item.Result})
+	}
+	return result
+}
+
+func mapRollbackSteps(items []core.RollbackStep) []gin.H {
+	result := make([]gin.H, 0, len(items))
+	for _, item := range items {
+		result = append(result, gin.H{"id": item.ID, "type": item.Type, "executor": item.Executor, "target": item.Target, "action": item.Action, "payload": item.Payload, "order": item.Order, "status": item.Status, "result": item.Result})
+	}
+	return result
 }
 func mapTasks(items []core.Task) []gin.H {
 	result := make([]gin.H, 0, len(items))

@@ -10,8 +10,16 @@ install:
   mode: docker-compose
   composeFile: deployments/compose-demo/compose.yaml
 health:
-  checks: [docker.status]
+  checks: [container, http]
   service: compose-demo
+  probes:
+    - type: http
+      url: http://127.0.0.1:8088/
+      method: GET
+      expectedStatus: 200
+      timeout: 5
+      interval: 1
+      retries: 3
 rollback:
   mode: compose-down
   description: 通过 Agent 停止本次 Compose 应用。

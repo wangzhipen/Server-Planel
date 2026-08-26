@@ -28,6 +28,21 @@ type PluginReader interface {
 	Get(context.Context, string) (pluginregistry.Plugin, error)
 }
 
+// PreStateCapturer is an optional capability implemented by the real Agent
+// executor. It is intentionally optional so legacy test executors and V7
+// integrations remain source-compatible.
+type PreStateCapturer interface {
+	CapturePreState(context.Context, hosts.User, hosts.Host, Manifest, string) (PreState, error)
+}
+
+type StepAwareExecutor interface {
+	InstallWithSteps(context.Context, hosts.User, hosts.Host, Manifest, string, func(string, string) error, func(AppliedStep) error) error
+}
+
+type StructuredRollbackExecutor interface {
+	RollbackSteps(context.Context, hosts.User, hosts.Host, Task, func(string, string) error, func(RollbackStep) error) error
+}
+
 type Service struct {
 	Hosts         HostReader
 	Plugins       PluginReader
@@ -114,7 +129,7 @@ func (s *Service) Create(ctx context.Context, actor hosts.User, deploymentID, ho
 		return Task{}, ErrUnavailable
 	}
 	now := s.now()
-	task := Task{UserID: actor.ID, DeploymentID: manifest.ID, DeploymentName: manifest.Name, HostID: hostID, Manifest: manifest, Status: Pending, Phase: "queued", Progress: 0, RollbackAvailable: true, CreatedAt: now, UpdatedAt: now}
+	task := Task{UserID: actor.ID, DeploymentID: manifest.ID, DeploymentName: manifest.Name, HostID: hostID, Manifest: manifest, Status: Pending, Phase: "queued", Progress: 0, RollbackAvailable: true, PreState: initialPreState(manifest), RollbackSteps: rollbackPlan(manifest, ""), AppliedSteps: []AppliedStep{}, CreatedAt: now, UpdatedAt: now}
 	created, err := s.Store.Create(ctx, task)
 	if err == nil {
 		s.record(ctx, actor, "deployment.create", manifest.ID, "success")
@@ -171,7 +186,7 @@ func (s *Service) Start(ctx context.Context, actor hosts.User, id string) (Task,
 	if task.Status != Pending {
 		return Task{}, ErrInvalidTask
 	}
-	task.Status, task.Phase, task.Progress, task.UpdatedAt = Checking, "checking", 5, s.now()
+	task.Status, task.Phase, task.Progress, task.RecoveryState, task.UpdatedAt = Checking, "checking", 5, RecoveryRecoverable, s.now()
 	if _, err = s.Store.Update(ctx, task); err != nil {
 		return Task{}, err
 	}
@@ -226,10 +241,51 @@ func (s *Service) execute(ctx context.Context, actor hosts.User, task Task) {
 		return
 	}
 	_ = log("info", "环境检查通过："+env.OS+" / "+env.PackageManager)
+	if capturer, ok := s.Executor.(PreStateCapturer); ok {
+		preState, captureErr := capturer.CapturePreState(ctx, actor, host, task.Manifest, task.ID)
+		if captureErr != nil {
+			s.fail(ctx, actor, task, captureErr)
+			return
+		}
+		task.PreState = sanitizePreState(preState)
+		task.RollbackSteps = rollbackPlan(task.Manifest, task.ID)
+		task.UpdatedAt = s.now()
+		if updated, updateErr := s.Store.Update(context.Background(), task); updateErr == nil {
+			task = updated
+		} else {
+			s.fail(ctx, actor, task, updateErr)
+			return
+		}
+	}
 	composePrerequisite := task.Manifest.Install.Mode == "docker-compose" && !env.ComposeAvailable
 	task.Status, task.Phase, task.Progress, task.UpdatedAt = Installing, "installing", 25, s.now()
 	_, _ = s.Store.Update(ctx, task)
-	if err = s.Executor.Install(ctx, actor, host, task.Manifest, task.ID, log); err != nil {
+	report := func(step AppliedStep) error {
+		step.Status = StepApplied
+		if step.Order < 1 {
+			step.Order = len(task.AppliedSteps) + 1
+		}
+		step.ID = strings.TrimSpace(step.ID)
+		if step.ID == "" {
+			step.ID = fmt.Sprintf("applied-%d", step.Order)
+		}
+		task.AppliedSteps = append(task.AppliedSteps, step)
+		task.RollbackAvailable = true
+		task.RecoveryState = RecoveryRollbackRequired
+		task.UpdatedAt = s.now()
+		updated, updateErr := s.Store.Update(context.Background(), task)
+		if updateErr != nil {
+			return updateErr
+		}
+		task = updated
+		return nil
+	}
+	if stepExecutor, ok := s.Executor.(StepAwareExecutor); ok {
+		err = stepExecutor.InstallWithSteps(ctx, actor, host, task.Manifest, task.ID, log, report)
+	} else {
+		err = s.Executor.Install(ctx, actor, host, task.Manifest, task.ID, log)
+	}
+	if err != nil {
 		if composePrerequisite {
 			s.record(ctx, actor, "prerequisite.install", task.DeploymentID, "failed")
 		}
@@ -263,7 +319,7 @@ func (s *Service) execute(ctx context.Context, actor hosts.User, task Task) {
 		s.cancelAfterFailure(actor, task, host)
 		return
 	}
-	task.Status, task.Phase, task.Progress, task.RollbackAvailable, task.UpdatedAt = Completed, "completed", 100, false, s.now()
+	task.Status, task.Phase, task.Progress, task.RollbackAvailable, task.RecoveryState, task.UpdatedAt = Completed, "completed", 100, false, "", s.now()
 	_, _ = s.Store.Update(ctx, task)
 	s.record(ctx, actor, "deployment.completed", task.DeploymentID, "success")
 }
@@ -288,7 +344,7 @@ func (s *Service) Rollback(ctx context.Context, actor hosts.User, id string, con
 	}
 	task.Status, task.Phase, task.Progress, task.UpdatedAt = Rollback, "rollback", 90, s.now()
 	_, _ = s.Store.Update(ctx, task)
-	rollbackErr := s.Executor.Rollback(ctx, actor, host, task.Manifest, task.ID, func(level, message string) error { return s.appendLog(ctx, task.ID, task.Phase, level, message) })
+	rollbackErr := s.rollback(ctx, actor, host, &task, func(level, message string) error { return s.appendLog(ctx, task.ID, task.Phase, level, message) })
 	if rollbackErr != nil {
 		task.Error, task.RollbackAvailable = sanitizeError(rollbackErr.Error()), true
 	} else {
@@ -315,7 +371,7 @@ func (s *Service) Retry(ctx context.Context, actor hosts.User, id string) (Task,
 		return Task{}, ErrUnavailable
 	}
 	now := s.now()
-	task := Task{UserID: actor.ID, DeploymentID: previous.DeploymentID, DeploymentName: previous.DeploymentName, HostID: previous.HostID, Manifest: previous.Manifest, Status: Pending, Phase: "queued", Progress: 0, RollbackAvailable: true, RetryOf: previous.ID, Attempt: previous.Attempt + 1, CreatedAt: now, UpdatedAt: now}
+	task := Task{UserID: actor.ID, DeploymentID: previous.DeploymentID, DeploymentName: previous.DeploymentName, HostID: previous.HostID, Manifest: previous.Manifest, Status: Pending, Phase: "queued", Progress: 0, RollbackAvailable: true, RetryOf: previous.ID, Attempt: previous.Attempt + 1, PreState: initialPreState(previous.Manifest), RollbackSteps: rollbackPlan(previous.Manifest, ""), AppliedSteps: []AppliedStep{}, CreatedAt: now, UpdatedAt: now}
 	created, err := s.Store.Create(ctx, task)
 	if err == nil {
 		s.record(ctx, actor, "deployment.retry", previous.DeploymentID, "success")
@@ -361,7 +417,7 @@ func (s *Service) rollbackAfterFailure(ctx context.Context, actor hosts.User, ta
 	task.Status, task.Phase, task.Progress, task.UpdatedAt = Rollback, "rollback", 90, s.now()
 	_, _ = s.Store.Update(ctx, task)
 	_ = s.appendLog(ctx, task.ID, task.Phase, "warn", "部署失败，开始自动回滚")
-	rollbackErr := s.Executor.Rollback(ctx, actor, host, task.Manifest, task.ID, func(level, message string) error { return s.appendLog(ctx, task.ID, task.Phase, level, message) })
+	rollbackErr := s.rollback(ctx, actor, host, &task, func(level, message string) error { return s.appendLog(ctx, task.ID, task.Phase, level, message) })
 	task.Status, task.Phase, task.Progress, task.Error, task.RollbackAvailable, task.UpdatedAt = Failed, "failed", 100, sanitizeError(cause.Error()), rollbackErr != nil, s.now()
 	if rollbackErr != nil {
 		task.Error = fmt.Sprintf("%s；自动回滚失败", task.Error)
@@ -374,7 +430,7 @@ func (s *Service) rollbackAfterFailure(ctx context.Context, actor hosts.User, ta
 func (s *Service) cancelAfterFailure(actor hosts.User, task Task, host hosts.Host) {
 	rollbackContext, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	rollbackErr := s.Executor.Rollback(rollbackContext, actor, host, task.Manifest, task.ID, func(level, message string) error {
+	rollbackErr := s.rollback(rollbackContext, actor, host, &task, func(level, message string) error {
 		return s.appendLog(rollbackContext, task.ID, "rollback", level, message)
 	})
 	task.Status, task.Phase, task.Progress, task.Error, task.RollbackAvailable, task.UpdatedAt = Cancelled, "cancelled", 100, "任务已取消", false, s.now()
@@ -384,6 +440,88 @@ func (s *Service) cancelAfterFailure(actor hosts.User, task Task, host hosts.Hos
 	_, _ = s.Store.Update(context.Background(), task)
 	s.record(context.Background(), actor, "deployment.cancel", task.DeploymentID, outcome(rollbackErr))
 	s.record(context.Background(), actor, "deployment.rollback", task.DeploymentID, outcome(rollbackErr))
+}
+
+func (s *Service) rollback(ctx context.Context, actor hosts.User, host hosts.Host, task *Task, log func(string, string) error) error {
+	if executor, ok := s.Executor.(StructuredRollbackExecutor); ok {
+		if len(task.RollbackSteps) == 0 {
+			task.RollbackSteps = rollbackPlan(task.Manifest, task.ID)
+		}
+		report := func(step RollbackStep) error {
+			for index := range task.RollbackSteps {
+				if task.RollbackSteps[index].ID == step.ID {
+					task.RollbackSteps[index] = step
+					break
+				}
+			}
+			task.UpdatedAt = s.now()
+			_, err := s.Store.Update(context.Background(), *task)
+			return err
+		}
+		return executor.RollbackSteps(ctx, actor, host, *task, log, report)
+	}
+	return s.Executor.Rollback(ctx, actor, host, task.Manifest, task.ID, log)
+}
+
+// RecoverInterrupted makes a process restart deterministic. Active tasks are
+// moved to rollback, persisted, and then cleaned up through the same typed
+// rollback dispatch used by normal failure handling.
+func (s *Service) RecoverInterrupted(ctx context.Context, actor hosts.User) (int, error) {
+	if s == nil || s.Store == nil || !isAdmin(actor) {
+		return 0, ErrUnavailable
+	}
+	tasks, err := s.Store.List(ctx, "", "")
+	if err != nil {
+		return 0, err
+	}
+	recovered := 0
+	for _, task := range tasks {
+		if task.Status != Checking && task.Status != Installing && task.Status != Deploying && task.Status != HealthCheck && task.Status != Rollback {
+			continue
+		}
+		host, hostErr := s.authorizeHost(actor, task.HostID)
+		if hostErr != nil {
+			task.Status, task.Phase, task.Progress, task.Error, task.RollbackAvailable, task.RecoveryState, task.UpdatedAt = Failed, "failed", 100, "任务因主机授权失败而停止，未执行恢复", true, RecoveryFailed, s.now()
+			if _, updateErr := s.Store.Update(context.Background(), task); updateErr != nil {
+				return recovered, updateErr
+			}
+			s.record(context.Background(), actor, "deployment.recovered", task.DeploymentID, "failed")
+			recovered++
+			continue
+		}
+		recoveryState := RecoveryRecoverable
+		if len(task.AppliedSteps) > 0 {
+			recoveryState = RecoveryRollbackRequired
+		}
+		task.Status, task.Phase, task.Error, task.Progress, task.RecoveryState, task.UpdatedAt = Rollback, "rollback", "检测到中断任务，正在恢复已执行步骤", 90, recoveryState, s.now()
+		if _, updateErr := s.Store.Update(context.Background(), task); updateErr != nil {
+			return recovered, updateErr
+		}
+		rollbackContext, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		var rollbackErr error
+		if len(task.AppliedSteps) > 0 {
+			rollbackErr = s.rollback(rollbackContext, actor, host, &task, func(level, message string) error {
+				return s.appendLog(rollbackContext, task.ID, "rollback", level, message)
+			})
+		}
+		cancel()
+		task.Status, task.Phase, task.Progress, task.Error, task.RollbackAvailable, task.UpdatedAt = Failed, "failed", 100, "任务因进程中断已停止", rollbackErr != nil, s.now()
+		if len(task.AppliedSteps) == 0 {
+			task.RecoveryState = RecoveryRecoverable
+		} else {
+			task.RecoveryState = ""
+		}
+		if rollbackErr != nil {
+			task.Error = "任务因进程中断停止；恢复失败"
+			task.RecoveryState = RecoveryFailed
+		}
+		if _, updateErr := s.Store.Update(context.Background(), task); updateErr != nil {
+			return recovered, updateErr
+		}
+		s.record(context.Background(), actor, "deployment.recovered", task.DeploymentID, outcome(rollbackErr))
+		recovered++
+	}
+	return recovered, nil
 }
 
 func (s *Service) finishCancelled(actor hosts.User, task Task, cleanup bool) {

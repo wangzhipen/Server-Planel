@@ -70,6 +70,63 @@ schema:
     fields:
       checks: string[]
       service: string
+      probes: V8DeploymentHealthProbe[]
+  V8DeploymentHealthProbe:
+    fields:
+      type: string
+      url: string
+      method: string
+      expectedStatus: integer
+      timeout: integer
+      interval: integer
+      retries: integer
+  V8DeploymentPackageState:
+    fields:
+      known: boolean
+      existed: boolean
+      version: string
+  V8DeploymentServiceState:
+    fields:
+      known: boolean
+      existed: boolean
+      running: boolean
+      enabled: boolean
+  V8DeploymentComposeState:
+    fields:
+      known: boolean
+      existed: boolean
+      workspaceExisted: boolean
+      installed: boolean
+      version: string
+      project: string
+      file: string
+  V8DeploymentContainerState:
+    fields:
+      id: string
+      name: string
+      status: string
+  V8DeploymentPreState:
+    fields:
+      deploymentType: string
+      package: V8DeploymentPackageState
+      service: V8DeploymentServiceState
+      compose: V8DeploymentComposeState
+      containers: V8DeploymentContainerState[]
+      filesCreated: string[]
+      directoriesCreated: string[]
+      ports: integer[]
+      configuration: string[]
+  V8DeploymentStep:
+    fields:
+      id: string
+      type: string
+      executor: string
+      target: string
+      action: string
+      payload: object
+      order: integer
+      status: string
+      result: string
   V8DeploymentRollback:
     fields:
       mode: string
@@ -142,8 +199,12 @@ schema:
       progress: integer
       error: string
       rollbackAvailable: boolean
+      recoveryState: string
       retryOf: string
       attempt: integer
+      preState: V8DeploymentPreState
+      appliedSteps: V8DeploymentStep[]
+      rollbackSteps: V8DeploymentStep[]
       createdAt: string
       updatedAt: string
   V8DeploymentTaskList:

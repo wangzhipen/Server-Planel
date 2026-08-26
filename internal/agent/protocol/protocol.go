@@ -165,13 +165,17 @@ type InventoryCommand struct {
 // compose paths are validated by both Panel and Agent; no shell text crosses
 // the tunnel.
 type DockerRequest struct {
-	Action      string `json:"action"`
-	ContainerID string `json:"containerId,omitempty"`
-	ImageID     string `json:"imageId,omitempty"`
-	VolumeName  string `json:"volumeName,omitempty"`
-	ComposeFile string `json:"composeFile,omitempty"`
-	Tail        int    `json:"tail,omitempty"`
-	Confirm     bool   `json:"confirm,omitempty"`
+	Action         string `json:"action"`
+	ContainerID    string `json:"containerId,omitempty"`
+	ImageID        string `json:"imageId,omitempty"`
+	VolumeName     string `json:"volumeName,omitempty"`
+	ComposeFile    string `json:"composeFile,omitempty"`
+	HealthURL      string `json:"healthUrl,omitempty"`
+	HealthMethod   string `json:"healthMethod,omitempty"`
+	ExpectedStatus int    `json:"expectedStatus,omitempty"`
+	HealthTimeout  int    `json:"healthTimeout,omitempty"`
+	Tail           int    `json:"tail,omitempty"`
+	Confirm        bool   `json:"confirm,omitempty"`
 }
 
 type DockerStatus struct {
@@ -207,6 +211,7 @@ type DockerVolume struct {
 type DockerResponse struct {
 	Success    bool              `json:"success"`
 	Status     DockerStatus      `json:"status,omitempty"`
+	StatusCode int               `json:"statusCode,omitempty"`
 	Containers []DockerContainer `json:"containers,omitempty"`
 	Images     []DockerImage     `json:"images,omitempty"`
 	Volumes    []DockerVolume    `json:"volumes,omitempty"`

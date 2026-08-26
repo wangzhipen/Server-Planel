@@ -4,12 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	coreDocker "github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 )
 
@@ -36,8 +40,9 @@ type ComposeExecutor struct {
 // AgentExecutor adapts existing catalog-derived software and Docker Agent
 // seams. It deliberately rejects direct hosts before dispatching anything.
 type AgentExecutor struct {
-	Native software.Executor
-	Docker interface {
+	Native     software.Executor
+	Operations *operations.Service
+	Docker     interface {
 		ValidateRequest(protocol.DockerRequest) error
 		Execute(context.Context, hosts.User, string, protocol.DockerRequest) (protocol.DockerResponse, error)
 	}
@@ -47,6 +52,10 @@ type AgentExecutor struct {
 }
 
 func (e *AgentExecutor) Install(ctx context.Context, user hosts.User, host hosts.Host, manifest Manifest, taskID string, log func(string, string) error) error {
+	return e.InstallWithSteps(ctx, user, host, manifest, taskID, log, nil)
+}
+
+func (e *AgentExecutor) InstallWithSteps(ctx context.Context, user hosts.User, host hosts.Host, manifest Manifest, taskID string, log func(string, string) error, report func(AppliedStep) error) error {
 	if err := agentHost(host); err != nil {
 		return err
 	}
@@ -56,11 +65,269 @@ func (e *AgentExecutor) Install(ctx context.Context, user hosts.User, host hosts
 			return ErrExecutorUnavailable
 		}
 		task := software.Task{Operation: "install", Software: manifest.Install.Software, Version: manifest.Install.Version, TargetDir: software.DefaultTargetDir}
-		return e.Native.Execute(ctx, user, host, task, log)
+		if err := e.Native.Execute(ctx, user, host, task, log); err != nil {
+			return err
+		}
+		if report != nil {
+			if err := report(AppliedStep{ID: "package-installed", Type: "package_installed", Executor: "native-package", Target: strings.TrimSpace(manifest.Install.Software), Action: "install", Payload: map[string]string{"version": strings.TrimSpace(manifest.Install.Version)}}); err != nil {
+				return err
+			}
+		}
+		if err := e.reportServiceState(ctx, user, host, manifest, report); err != nil {
+			return err
+		}
+		return nil
 	case "docker-compose":
-		return e.composeExecutor().Install(ctx, user, host, manifest, taskID, log)
+		return e.composeExecutor().InstallWithSteps(ctx, user, host, manifest, taskID, log, report)
 	default:
 		return ErrUnsupportedMode
+	}
+}
+
+// CapturePreState runs only read-only Agent operations before installation.
+// A production AgentFileWorkspace provides the file existence probe required
+// to distinguish a newly-created Compose workspace from an existing one.
+func (e *AgentExecutor) CapturePreState(ctx context.Context, user hosts.User, host hosts.Host, manifest Manifest, taskID string) (PreState, error) {
+	if err := agentHost(host); err != nil {
+		return PreState{}, err
+	}
+	state := initialPreState(manifest)
+	state.Configuration = deploymentConfiguration(manifest)
+	state.Ports = deploymentPorts(manifest)
+	if e.Operations != nil {
+		ports, err := e.captureListeningPorts(ctx, user, host)
+		if err != nil {
+			return PreState{}, ErrRollbackStateUnknown
+		}
+		state.Ports = ports
+	}
+	switch strings.ToLower(strings.TrimSpace(manifest.Install.Mode)) {
+	case "native-package":
+		if e == nil || e.Native == nil {
+			return PreState{}, ErrExecutorUnavailable
+		}
+		inventory, ok := e.Native.(software.InventoryExecutor)
+		if !ok {
+			return PreState{}, ErrRollbackStateUnknown
+		}
+		items, err := inventory.Inventory(ctx, user, host)
+		if err != nil {
+			return PreState{}, err
+		}
+		state.Package.Known = true
+		for _, item := range items {
+			if item.ID == manifest.Install.Software {
+				state.Package.Existed = item.Installed
+				state.Package.Version = item.Version
+				break
+			}
+		}
+		if strings.TrimSpace(manifest.Health.Service) != "" {
+			if e.Operations == nil {
+				return PreState{}, ErrRollbackStateUnknown
+			}
+			state.Service = e.captureServiceState(ctx, user, host, manifest.Health.Service)
+			if !state.Service.Known {
+				return PreState{}, ErrRollbackStateUnknown
+			}
+		}
+		return sanitizePreState(state), nil
+	case "docker-compose":
+		compose := e.composeExecutor()
+		workspace, composeFile, err := compose.workspace(manifest, taskID)
+		if err != nil {
+			return PreState{}, err
+		}
+		state.Compose.Project = strings.TrimSpace(taskID)
+		state.Compose.File = composeFile
+		if compose.Docker == nil {
+			return PreState{}, ErrRollbackStateUnknown
+		}
+		statusRequest := protocol.DockerRequest{Action: "status"}
+		if err := compose.Docker.ValidateRequest(statusRequest); err != nil {
+			return PreState{}, err
+		}
+		status, err := compose.Docker.Execute(ctx, user, host.ID, statusRequest)
+		if err != nil || !status.Success {
+			return PreState{}, ErrRollbackStateUnknown
+		}
+		state.Compose.Installed = strings.TrimSpace(status.Status.ComposeVersion) != ""
+		state.Compose.Version = strings.TrimSpace(status.Status.ComposeVersion)
+		reader, ok := compose.Files.(FileStateReader)
+		if !ok {
+			return PreState{}, ErrRollbackStateUnknown
+		}
+		workspaceExists, err := reader.Exists(ctx, user, host.ID, workspace)
+		if err != nil {
+			return PreState{}, err
+		}
+		fileExists, err := reader.Exists(ctx, user, host.ID, composeFile)
+		if err != nil {
+			return PreState{}, err
+		}
+		state.Compose.Known, state.Compose.Existed, state.Compose.WorkspaceExisted = true, fileExists, workspaceExists
+		if workspaceExists || fileExists {
+			// The current file protocol can remove a task-created file, but it
+			// cannot restore arbitrary pre-existing Compose contents. Refuse the
+			// target before any write so the original host workload is untouched.
+			return PreState{}, ErrDeploymentTargetExists
+		}
+		return sanitizePreState(state), nil
+	default:
+		return PreState{}, ErrUnsupportedMode
+	}
+}
+
+func (e *AgentExecutor) captureServiceState(ctx context.Context, user hosts.User, host hosts.Host, service string) ServiceState {
+	result, err := e.Operations.Run(ctx, user, host.ID, operationsRequest("status", strings.TrimSpace(service)))
+	state := parseServiceState(result.Output)
+	if err != nil && strings.TrimSpace(result.Output) == "" {
+		state.Known = false
+	}
+	return state
+}
+
+func (e *AgentExecutor) reportServiceState(ctx context.Context, user hosts.User, host hosts.Host, manifest Manifest, report func(AppliedStep) error) error {
+	if report == nil || e == nil || e.Operations == nil || strings.TrimSpace(manifest.Health.Service) == "" {
+		return nil
+	}
+	state := e.captureServiceState(ctx, user, host, manifest.Health.Service)
+	if !state.Known {
+		return ErrRollbackStateUnknown
+	}
+	return report(AppliedStep{ID: "service-state", Type: "service_state", Executor: "service", Target: strings.TrimSpace(manifest.Health.Service), Action: "state_observed"})
+}
+
+func (e *AgentExecutor) captureListeningPorts(ctx context.Context, user hosts.User, host hosts.Host) ([]int, error) {
+	result, err := e.Operations.Run(ctx, user, host.ID, protocol.OperationRequest{Area: "ports", Action: "list"})
+	if err != nil {
+		return nil, err
+	}
+	return parseListeningPorts(result.Output), nil
+}
+
+func parseListeningPorts(output string) []int {
+	ports := make([]int, 0)
+	seen := make(map[int]bool)
+	for _, field := range strings.Fields(output) {
+		field = strings.Trim(field, "[](),")
+		separator := strings.LastIndexByte(field, ':')
+		if separator < 0 || separator+1 >= len(field) {
+			continue
+		}
+		port, err := strconv.Atoi(strings.Trim(field[separator+1:], "[](),"))
+		if err != nil || port < 1 || port > 65535 || seen[port] {
+			continue
+		}
+		seen[port] = true
+		ports = append(ports, port)
+	}
+	return ports
+}
+
+func deploymentConfiguration(manifest Manifest) []string {
+	return []string{
+		"manifest:" + strings.TrimSpace(manifest.ID),
+		"version:" + strings.TrimSpace(manifest.Version),
+		"mode:" + strings.ToLower(strings.TrimSpace(manifest.Install.Mode)),
+	}
+}
+
+func deploymentPorts(manifest Manifest) []int {
+	ports := make([]int, 0, len(manifest.Health.Probes))
+	seen := make(map[int]bool, len(manifest.Health.Probes))
+	for _, probe := range manifest.Health.Probes {
+		parsed, err := url.Parse(strings.TrimSpace(probe.URL))
+		if err != nil {
+			continue
+		}
+		port := 0
+		if parsed.Port() != "" {
+			port, _ = strconv.Atoi(parsed.Port())
+		} else if strings.EqualFold(parsed.Scheme, "https") {
+			port = 443
+		} else if strings.EqualFold(parsed.Scheme, "http") {
+			port = 80
+		}
+		if port > 0 && port <= 65535 && !seen[port] {
+			seen[port] = true
+			ports = append(ports, port)
+		}
+	}
+	return ports
+}
+
+func parseServiceState(output string) ServiceState {
+	lower := strings.ToLower(output)
+	if strings.TrimSpace(output) == "" {
+		return ServiceState{}
+	}
+	missing := strings.Contains(lower, "could not be found") || strings.Contains(lower, "not-found") || strings.Contains(lower, "not found")
+	return ServiceState{Known: true, Existed: !missing, Running: strings.Contains(lower, "active: active (running)") || strings.Contains(lower, "active (running)"), Enabled: strings.Contains(lower, "enabled")}
+}
+
+// RollbackSteps dispatches typed steps to independent rollback executors and
+// processes the applied steps in reverse order. No native step is converted
+// into a Docker request.
+func (e *AgentExecutor) RollbackSteps(ctx context.Context, user hosts.User, host hosts.Host, task Task, log func(string, string) error, report func(RollbackStep) error) error {
+	if err := agentHost(host); err != nil {
+		return err
+	}
+	planned := sanitizeRollbackSteps(task.RollbackSteps)
+	if len(planned) == 0 {
+		planned = rollbackPlan(task.Manifest, task.ID)
+	}
+	used := make(map[int]bool, len(planned))
+	var rollbackErrs []error
+	for index := len(task.AppliedSteps) - 1; index >= 0; index-- {
+		applied := task.AppliedSteps[index]
+		planIndex, ok := rollbackStepFor(applied, planned)
+		if !ok {
+			rollbackErrs = append(rollbackErrs, fmt.Errorf("no rollback step for applied step %s", applied.Type))
+			continue
+		}
+		used[planIndex] = true
+		step := planned[planIndex]
+		err := e.executeRollbackStep(ctx, user, host, task, step, log)
+		step = rollbackStepResult(step, err)
+		if report != nil {
+			if reportErr := report(step); reportErr != nil {
+				rollbackErrs = append(rollbackErrs, reportErr)
+			}
+		}
+		if err != nil {
+			rollbackErrs = append(rollbackErrs, err)
+		}
+	}
+	for index, step := range planned {
+		if used[index] || step.Status != StepPending {
+			continue
+		}
+		step = skippedRollbackStep(step)
+		if report != nil {
+			if err := report(step); err != nil {
+				rollbackErrs = append(rollbackErrs, err)
+			}
+		}
+	}
+	return errors.Join(rollbackErrs...)
+}
+
+func (e *AgentExecutor) executeRollbackStep(ctx context.Context, user hosts.User, host hosts.Host, task Task, step RollbackStep, log func(string, string) error) error {
+	if err := validateRollbackStep(step); err != nil {
+		return err
+	}
+	switch step.Executor {
+	case "native-package":
+		return (&NativePackageRollbackExecutor{Native: e.Native}).Execute(ctx, user, host, task.Manifest, task.PreState.Package, log)
+	case "service":
+		return (&ServiceRollbackExecutor{Operations: e.Operations}).Execute(ctx, user, host, step, task.PreState.Service, log)
+	case "compose":
+		return (&ComposeRollbackExecutor{Compose: e.composeExecutor()}).Execute(ctx, user, host, task.Manifest, task.ID, task.PreState.Compose, step, log)
+	case "file":
+		return (&FileRollbackExecutor{Files: e.composeExecutor().Files, ComposeRoots: e.ComposeRoots}).Execute(ctx, user, host, task.Manifest, task.ID, task.PreState.Compose, step)
+	default:
+		return ErrInvalidManifest
 	}
 }
 
@@ -84,6 +351,36 @@ func (e *AgentExecutor) Health(ctx context.Context, user hosts.User, host hosts.
 					return fmt.Errorf("deployment health check failed: %s 未安装", item.Name)
 				}
 			}
+			for _, check := range manifest.Health.Checks {
+				switch strings.ToLower(strings.TrimSpace(check)) {
+				case "service.status", "service":
+					if strings.TrimSpace(manifest.Health.Service) == "" || e.Operations == nil {
+						return ErrExecutorUnavailable
+					}
+					result, err := e.Operations.Run(ctx, user, host.ID, operationsRequest("status", manifest.Health.Service))
+					state := parseServiceState(result.Output)
+					if err != nil || !state.Known || !state.Existed || !state.Running {
+						return fmt.Errorf("deployment health check failed: 服务 %s 未处于运行状态", strings.TrimSpace(manifest.Health.Service))
+					}
+				case "container", "docker.status":
+					if e.Docker == nil {
+						return ErrExecutorUnavailable
+					}
+					request := protocol.DockerRequest{Action: "status"}
+					if err := e.Docker.ValidateRequest(request); err != nil {
+						return err
+					}
+					response, err := e.Docker.Execute(ctx, user, host.ID, request)
+					if err != nil || !response.Success || !response.Status.Installed || !response.Status.Running {
+						return fmt.Errorf("deployment health check failed: Docker 不可用")
+					}
+				}
+			}
+		}
+		for _, probe := range manifest.Health.Probes {
+			if err := e.composeExecutor().healthProbe(ctx, user, host, probe); err != nil {
+				return err
+			}
 		}
 	default:
 		return ErrUnsupportedMode
@@ -102,11 +399,9 @@ func (e *AgentExecutor) Rollback(ctx context.Context, user hosts.User, host host
 	case "none":
 		return nil
 	case "uninstall":
-		if e == nil || e.Native == nil {
-			return ErrExecutorUnavailable
-		}
-		err := e.Native.Execute(ctx, user, host, software.Task{Operation: "uninstall", Software: manifest.Install.Software, Version: manifest.Install.Version, TargetDir: software.DefaultTargetDir}, log)
-		return err
+		// The legacy method has no persisted PreState. Refuse rather than
+		// risk uninstalling a package that predates this deployment.
+		return ErrRollbackStateUnknown
 	case "compose-down":
 		return e.composeExecutor().Rollback(ctx, user, host, manifest, taskID, log)
 	default:
@@ -125,15 +420,22 @@ func (e *AgentExecutor) composeExecutor() *ComposeExecutor {
 }
 
 func (e *ComposeExecutor) Install(ctx context.Context, user hosts.User, host hosts.Host, manifest Manifest, taskID string, log func(string, string) error) error {
-	if err := e.ensureCompose(ctx, user, host, log); err != nil {
+	return e.InstallWithSteps(ctx, user, host, manifest, taskID, log, nil)
+}
+
+func (e *ComposeExecutor) InstallWithSteps(ctx context.Context, user hosts.User, host hosts.Host, manifest Manifest, taskID string, log func(string, string) error, report func(AppliedStep) error) error {
+	if err := e.ensureCompose(ctx, user, host, log, report); err != nil {
 		return err
 	}
-	composeFile, err := e.prepareCompose(ctx, user, host, manifest, taskID)
+	composeFile, err := e.prepareComposeWithReport(ctx, user, host, manifest, taskID, report)
 	if err != nil {
 		return err
 	}
 	if _, err = e.compose(ctx, user, host, composeFile, "compose_validate", false); err == nil {
 		_, err = e.compose(ctx, user, host, composeFile, "compose_up", true)
+		if err == nil && report != nil {
+			err = report(AppliedStep{ID: "compose-started", Type: "compose_started", Executor: "compose", Target: composeFile, Action: "compose_up"})
+		}
 	}
 	if err == nil && log != nil {
 		_ = log("agent", "Docker Compose 已通过 Agent 启动")
@@ -142,7 +444,10 @@ func (e *ComposeExecutor) Install(ctx context.Context, user hosts.User, host hos
 }
 
 func (e *ComposeExecutor) Health(ctx context.Context, user hosts.User, host hosts.Host, manifest Manifest, taskID string, log func(string, string) error) error {
-	composeFile, err := e.prepareCompose(ctx, user, host, manifest, taskID)
+	// Health is read-only with respect to the deployment workspace. The file
+	// was created during InstallWithSteps; probing must not recreate or
+	// overwrite it without an AppliedStep.
+	composeFile, err := e.composeFile(manifest, taskID)
 	if err != nil {
 		return err
 	}
@@ -156,10 +461,58 @@ func (e *ComposeExecutor) Health(ctx context.Context, user hosts.User, host host
 	if !composeOutputHealthy(response, manifest.Health.Service) {
 		return fmt.Errorf("deployment health check failed: 服务 %s 未处于运行状态", strings.TrimSpace(manifest.Health.Service))
 	}
+	for _, probe := range manifest.Health.Probes {
+		if err := e.healthProbe(ctx, user, host, probe); err != nil {
+			return err
+		}
+	}
 	if log != nil {
-		_ = log("agent", "已完成 Docker Compose 健康检查")
+		_ = log("agent", "已完成 Docker Compose 服务与健康检查")
 	}
 	return nil
+}
+
+func (e *ComposeExecutor) healthProbe(ctx context.Context, user hosts.User, host hosts.Host, probe HealthProbe) error {
+	if e == nil || e.Docker == nil {
+		return ErrExecutorUnavailable
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	action := "health_http"
+	if strings.EqualFold(strings.TrimSpace(probe.Type), "tcp") {
+		action = "health_tcp"
+	}
+	attempts := probe.Retries + 1
+	if attempts < 1 {
+		attempts = 1
+	}
+	var lastErr error
+	for attempt := 0; attempt < attempts; attempt++ {
+		request := protocol.DockerRequest{Action: action, HealthURL: probe.URL, HealthMethod: probe.Method, ExpectedStatus: probe.ExpectedStatus, HealthTimeout: probe.Timeout}
+		if err := e.Docker.ValidateRequest(request); err != nil {
+			return err
+		}
+		response, err := e.Docker.Execute(ctx, user, host.ID, request)
+		if err == nil && response.Success {
+			return nil
+		}
+		if err != nil {
+			lastErr = err
+		} else {
+			lastErr = errors.New("health probe returned unexpected result")
+		}
+		if attempt+1 < attempts && probe.Interval > 0 {
+			timer := time.NewTimer(time.Duration(probe.Interval) * time.Second)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+			}
+		}
+	}
+	return fmt.Errorf("deployment health check failed: %s", sanitizeMessage(lastErr.Error()))
 }
 
 func (e *ComposeExecutor) Rollback(ctx context.Context, user hosts.User, host hosts.Host, manifest Manifest, taskID string, log func(string, string) error) error {
@@ -193,7 +546,7 @@ func (e *ComposeExecutor) compose(ctx context.Context, user hosts.User, host hos
 	return e.Docker.Execute(ctx, user, host.ID, request)
 }
 
-func (e *ComposeExecutor) ensureCompose(ctx context.Context, user hosts.User, host hosts.Host, log func(string, string) error) error {
+func (e *ComposeExecutor) ensureCompose(ctx context.Context, user hosts.User, host hosts.Host, log func(string, string) error, report func(AppliedStep) error) error {
 	if e == nil || e.Docker == nil {
 		return ErrExecutorUnavailable
 	}
@@ -228,10 +581,19 @@ func (e *ComposeExecutor) ensureCompose(ctx context.Context, user hosts.User, ho
 	if log != nil {
 		_ = log("prerequisite", "未检测到 Docker Compose，已通过 Agent 执行受控安装并完成验证")
 	}
+	if report != nil {
+		if err := report(AppliedStep{ID: "compose-installed", Type: "compose_installed", Executor: "compose", Target: "docker-compose", Action: "install"}); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
 func (e *ComposeExecutor) prepareCompose(ctx context.Context, user hosts.User, host hosts.Host, manifest Manifest, taskID string) (string, error) {
+	return e.prepareComposeWithReport(ctx, user, host, manifest, taskID, nil)
+}
+
+func (e *ComposeExecutor) prepareComposeWithReport(ctx context.Context, user hosts.User, host hosts.Host, manifest Manifest, taskID string, report func(AppliedStep) error) (string, error) {
 	if e == nil || e.Files == nil {
 		return "", ErrExecutorUnavailable
 	}
@@ -246,8 +608,18 @@ func (e *ComposeExecutor) prepareCompose(ctx context.Context, user hosts.User, h
 	if err := e.Files.Mkdir(ctx, user, host.ID, workspace); err != nil {
 		return "", err
 	}
+	if report != nil {
+		if err := report(AppliedStep{ID: "directory-created", Type: "directory_created", Executor: "file", Target: workspace, Action: "mkdir"}); err != nil {
+			return "", err
+		}
+	}
 	if err := e.Files.Upload(ctx, user, host.ID, composeFile, data); err != nil {
 		return "", err
+	}
+	if report != nil {
+		if err := report(AppliedStep{ID: "compose-created", Type: "compose_created", Executor: "file", Target: composeFile, Action: "create", Payload: map[string]string{"workspace": workspace}}); err != nil {
+			return "", err
+		}
 	}
 	return composeFile, nil
 }

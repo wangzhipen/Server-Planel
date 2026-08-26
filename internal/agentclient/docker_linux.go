@@ -5,6 +5,9 @@ package agentclient
 import (
 	"bytes"
 	"context"
+	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,6 +37,15 @@ func runDockerRequest(ctx context.Context, request protocol.DockerRequest) proto
 	}
 	if strings.EqualFold(strings.TrimSpace(request.Action), "compose_install") {
 		return installCompose(ctx)
+	}
+	if strings.EqualFold(strings.TrimSpace(request.Action), "compose_uninstall") {
+		return uninstallCompose(ctx)
+	}
+	if strings.EqualFold(strings.TrimSpace(request.Action), "health_http") {
+		return runHTTPHealth(ctx, request)
+	}
+	if strings.EqualFold(strings.TrimSpace(request.Action), "health_tcp") {
+		return runTCPHealth(ctx, request)
 	}
 	args := dockerArgs(request)
 	if len(args) == 0 {
@@ -71,6 +83,59 @@ func runDockerRequest(ctx context.Context, request protocol.DockerRequest) proto
 		}
 	}
 	return response
+}
+
+func runHTTPHealth(ctx context.Context, request protocol.DockerRequest) protocol.DockerResponse {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	timeout := time.Duration(request.HealthTimeout) * time.Second
+	if timeout <= 0 {
+		timeout = 5 * time.Second
+	}
+	method := strings.ToUpper(strings.TrimSpace(request.HealthMethod))
+	if method == "" {
+		method = http.MethodGet
+	}
+	requestContext, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	healthRequest, err := http.NewRequestWithContext(requestContext, method, request.HealthURL, nil)
+	if err != nil {
+		return protocol.DockerResponse{Error: "health probe failed"}
+	}
+	client := &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Do(healthRequest)
+	if err != nil {
+		return protocol.DockerResponse{Error: "health probe failed"}
+	}
+	defer response.Body.Close()
+	result := protocol.DockerResponse{Success: response.StatusCode == request.ExpectedStatus, StatusCode: response.StatusCode}
+	if !result.Success {
+		result.Error = "health probe returned unexpected status"
+	}
+	return result
+}
+
+func runTCPHealth(ctx context.Context, request protocol.DockerRequest) protocol.DockerResponse {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	parsed, err := url.Parse(request.HealthURL)
+	if err != nil {
+		return protocol.DockerResponse{Error: "health probe failed"}
+	}
+	timeout := time.Duration(request.HealthTimeout) * time.Second
+	if timeout <= 0 {
+		timeout = 5 * time.Second
+	}
+	probeContext, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	connection, err := (&net.Dialer{}).DialContext(probeContext, "tcp", parsed.Host)
+	if err != nil {
+		return protocol.DockerResponse{Error: "health probe failed"}
+	}
+	_ = connection.Close()
+	return protocol.DockerResponse{Success: true}
 }
 
 func safeDockerError(_ string) string {
@@ -288,6 +353,44 @@ func installCompose(ctx context.Context) protocol.DockerResponse {
 	}
 	status.Output = output
 	return status
+}
+
+func uninstallCompose(ctx context.Context) protocol.DockerResponse {
+	commandName, _, err := installedCompose(ctx)
+	if err != nil {
+		return protocol.DockerResponse{Success: true}
+	}
+	manager := ""
+	for _, candidate := range []string{"apt-get", "dnf", "yum"} {
+		if _, lookPathErr := exec.LookPath(candidate); lookPathErr == nil {
+			manager = candidate
+			break
+		}
+	}
+	if manager == "" {
+		return protocol.DockerResponse{Error: "supported package manager not found for Docker Compose removal"}
+	}
+	packageName := "docker-compose"
+	if commandName == "docker" {
+		packageName = "docker-compose-plugin"
+	}
+	args := []string{"remove", "-y", packageName}
+	command := manager
+	if os.Geteuid() != 0 {
+		if _, lookPathErr := exec.LookPath("sudo"); lookPathErr != nil {
+			return protocol.DockerResponse{Error: "superuser privileges are required to remove Docker Compose"}
+		}
+		command = "sudo"
+		args = append([]string{"-n", manager}, args...)
+	}
+	output, runErr := runCommandContext(ctx, command, args...)
+	if runErr != nil {
+		return protocol.DockerResponse{Output: output, Error: "Docker Compose removal failed"}
+	}
+	if _, _, verifyErr := installedCompose(ctx); verifyErr == nil {
+		return protocol.DockerResponse{Error: "Docker Compose removal verification failed"}
+	}
+	return protocol.DockerResponse{Success: true, Output: output}
 }
 
 func installedCompose(ctx context.Context) (string, string, error) {

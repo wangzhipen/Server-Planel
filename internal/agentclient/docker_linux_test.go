@@ -3,6 +3,9 @@
 package agentclient
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -87,6 +90,30 @@ func TestSafeDockerErrorIsBoundedAndSecretFree(t *testing.T) {
 		if got := safeDockerError(value); got != "docker operation failed" {
 			t.Fatalf("sensitive docker error %q was returned as %q", value, got)
 		}
+	}
+}
+
+func TestHTTPHealthProbeUsesExpectedStatusWithoutReturningBody(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.WriteHeader(http.StatusNoContent)
+		_, _ = writer.Write([]byte("password=must-not-cross-agent-boundary"))
+	}))
+	defer server.Close()
+	response := runHTTPHealth(context.Background(), protocol.DockerRequest{Action: "health_http", HealthURL: server.URL, HealthMethod: "GET", ExpectedStatus: http.StatusNoContent, HealthTimeout: 5})
+	if !response.Success || response.StatusCode != http.StatusNoContent || response.Output != "" || response.Error != "" {
+		t.Fatalf("unexpected health response: %+v", response)
+	}
+}
+
+func TestHTTPHealthProbeFailureIsStructuredAndBodyFree(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = writer.Write([]byte("token=must-not-cross-agent-boundary"))
+	}))
+	defer server.Close()
+	response := runHTTPHealth(context.Background(), protocol.DockerRequest{Action: "health_http", HealthURL: server.URL, HealthMethod: "GET", ExpectedStatus: http.StatusOK, HealthTimeout: 5})
+	if response.Success || response.StatusCode != http.StatusServiceUnavailable || response.Output != "" || response.Error != "health probe returned unexpected status" {
+		t.Fatalf("unexpected failed health response: %+v", response)
 	}
 }
 

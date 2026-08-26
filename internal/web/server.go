@@ -186,8 +186,11 @@ func NewServer(services Services) *Server {
 		if len(composeRoots) == 0 {
 			composeRoots = append([]string(nil), dockerservice.DefaultComposeRoots...)
 		}
-		runtime := deploymentruntime.NewService(services.Hosts, services.Plugins, store, deploymentruntime.AgentEnvironmentDetector{Agents: services.Agents, Docker: services.DockerController}, &deploymentruntime.AgentExecutor{Native: native, Docker: services.DockerController, Files: &deploymentruntime.AgentFileWorkspace{Sessions: services.AgentSessions, Tunnel: services.AgentTunnel}, ComposeRoots: composeRoots}, services.Audit)
+		runtime := deploymentruntime.NewService(services.Hosts, services.Plugins, store, deploymentruntime.AgentEnvironmentDetector{Agents: services.Agents, Docker: services.DockerController}, &deploymentruntime.AgentExecutor{Native: native, Operations: services.Operations, Docker: services.DockerController, Files: &deploymentruntime.AgentFileWorkspace{Sessions: services.AgentSessions, Tunnel: services.AgentTunnel}, ComposeRoots: composeRoots}, services.Audit)
 		services.Deployment = deploymentv8service.NewService(runtime)
+		go func() {
+			_, _ = runtime.RecoverInterrupted(context.Background(), hosts.User{ID: "system", Role: "admin"})
+		}()
 	}
 	if services.Automation == nil {
 		if services.Database != nil {

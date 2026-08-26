@@ -54,14 +54,15 @@ func (s *MemoryStore) Create(_ context.Context, task Task) (Task, error) {
 	if task.Attempt < 1 {
 		task.Attempt = 1
 	}
+	normalizeTaskState(&task)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, exists := s.tasks[task.ID]; exists {
 		return Task{}, errors.New("deployment task already exists")
 	}
-	s.tasks[task.ID] = task
+	s.tasks[task.ID] = cloneTask(task)
 	s.logs[task.ID] = []Log{{ID: uuid.NewString(), Phase: "queued", Message: "任务已创建，等待用户确认后执行", Level: "info", CreatedAt: task.CreatedAt}}
-	return task, nil
+	return cloneTask(task), nil
 }
 
 func (s *MemoryStore) Get(_ context.Context, id string) (Task, error) {
@@ -71,7 +72,7 @@ func (s *MemoryStore) Get(_ context.Context, id string) (Task, error) {
 	if !ok {
 		return Task{}, ErrTaskNotFound
 	}
-	return task, nil
+	return cloneTask(task), nil
 }
 
 func (s *MemoryStore) List(_ context.Context, userID, hostID string) ([]Task, error) {
@@ -85,7 +86,7 @@ func (s *MemoryStore) List(_ context.Context, userID, hostID string) ([]Task, er
 		if hostID != "" && task.HostID != hostID {
 			continue
 		}
-		result = append(result, task)
+		result = append(result, cloneTask(task))
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].CreatedAt.After(result[j].CreatedAt) })
 	return result, nil
@@ -100,8 +101,59 @@ func (s *MemoryStore) Update(_ context.Context, task Task) (Task, error) {
 	if task.UpdatedAt.IsZero() {
 		task.UpdatedAt = time.Now().UTC()
 	}
-	s.tasks[task.ID] = task
-	return task, nil
+	normalizeTaskState(&task)
+	s.tasks[task.ID] = cloneTask(task)
+	return cloneTask(task), nil
+}
+
+func normalizeTaskState(task *Task) {
+	if task == nil {
+		return
+	}
+	task.PreState = sanitizePreState(task.PreState)
+	task.AppliedSteps = sanitizeAppliedSteps(task.AppliedSteps)
+	task.RollbackSteps = sanitizeRollbackSteps(task.RollbackSteps)
+	if task.AppliedSteps == nil {
+		task.AppliedSteps = []AppliedStep{}
+	}
+	if task.RollbackSteps == nil {
+		task.RollbackSteps = []RollbackStep{}
+	}
+	switch task.RecoveryState {
+	case RecoveryRecoverable, RecoveryRollbackRequired, RecoveryFailed:
+	default:
+		task.RecoveryState = ""
+	}
+}
+
+func cloneTask(task Task) Task {
+	clone := task
+	clone.PreState = sanitizePreState(task.PreState)
+	clone.PreState.Containers = append([]ContainerState(nil), task.PreState.Containers...)
+	clone.PreState.FilesCreated = append([]string(nil), task.PreState.FilesCreated...)
+	clone.PreState.DirectoriesCreated = append([]string(nil), task.PreState.DirectoriesCreated...)
+	clone.PreState.Ports = append([]int(nil), task.PreState.Ports...)
+	clone.PreState.Configuration = append([]string(nil), task.PreState.Configuration...)
+	clone.AppliedSteps = append([]AppliedStep(nil), task.AppliedSteps...)
+	for i := range clone.AppliedSteps {
+		clone.AppliedSteps[i].Payload = copyPayload(task.AppliedSteps[i].Payload)
+	}
+	clone.RollbackSteps = append([]RollbackStep(nil), task.RollbackSteps...)
+	for i := range clone.RollbackSteps {
+		clone.RollbackSteps[i].Payload = copyPayload(task.RollbackSteps[i].Payload)
+	}
+	return clone
+}
+
+func copyPayload(payload map[string]string) map[string]string {
+	if len(payload) == 0 {
+		return nil
+	}
+	copyOf := make(map[string]string, len(payload))
+	for key, value := range payload {
+		copyOf[key] = value
+	}
+	return copyOf
 }
 
 func (s *MemoryStore) AppendLog(_ context.Context, taskID string, entry Log) error {

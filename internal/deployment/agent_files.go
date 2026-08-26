@@ -101,6 +101,20 @@ type FileWorkspace interface {
 	Remove(context.Context, hosts.User, string, string, string) error
 }
 
+// FileStateReader is an optional read-only capability used to capture
+// pre-state. It is separate from FileWorkspace so existing injected file
+// implementations remain compatible.
+type FileStateReader interface {
+	Exists(context.Context, hosts.User, string, string) (bool, error)
+}
+
+// FileOnlyRemover deletes one task-created file without removing its parent
+// directory. It is required when the deployment reuses a pre-existing
+// workspace; the broader Remove operation is reserved for new workspaces.
+type FileOnlyRemover interface {
+	RemoveFile(context.Context, hosts.User, string, string) error
+}
+
 // AgentFileWorkspace implements FileWorkspace over the existing purpose-bound
 // file tunnel. It is used only with server-derived paths.
 type AgentFileWorkspace struct {
@@ -169,6 +183,47 @@ func (w *AgentFileWorkspace) Remove(ctx context.Context, user hosts.User, hostID
 		}
 		return sendFileRequest(ctx, channel, sessionID, protocol.FileRequest{Action: "rmdir", Path: workspace})
 	})
+}
+
+func (w *AgentFileWorkspace) RemoveFile(ctx context.Context, user hosts.User, hostID, remotePath string) error {
+	return w.withChannel(ctx, user, hostID, func(channel *agenttunnel.Channel, sessionID string) error {
+		return sendFileRequest(ctx, channel, sessionID, protocol.FileRequest{Action: "delete", Path: remotePath})
+	})
+}
+
+func (w *AgentFileWorkspace) Exists(ctx context.Context, user hosts.User, hostID, remotePath string) (bool, error) {
+	exists := false
+	err := w.withChannel(ctx, user, hostID, func(channel *agenttunnel.Channel, sessionID string) error {
+		payload, err := json.Marshal(protocol.FileRequest{Action: "stat", Path: remotePath})
+		if err != nil {
+			return err
+		}
+		if err = channel.Send(protocol.TunnelFrame{Type: "data", SessionID: sessionID, Purpose: string(agentsession.File), Payload: payload}); err != nil {
+			return err
+		}
+		for {
+			frame, receiveErr := channel.Receive(ctx)
+			if receiveErr != nil {
+				return receiveErr
+			}
+			if frame.Type == "error" {
+				if frame.Error == "file stat failed" {
+					return nil
+				}
+				return errors.New(frame.Error)
+			}
+			if frame.Type != "data" || frame.SessionID != sessionID {
+				continue
+			}
+			var entry protocol.FileEntry
+			if err := json.Unmarshal(frame.Payload, &entry); err != nil {
+				return ErrExecutorUnavailable
+			}
+			exists = true
+			return nil
+		}
+	})
+	return exists, err
 }
 
 func sendFileRequest(ctx context.Context, channel *agenttunnel.Channel, sessionID string, request protocol.FileRequest) error {

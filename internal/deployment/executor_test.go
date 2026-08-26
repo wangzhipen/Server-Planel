@@ -13,6 +13,8 @@ type composeDockerFake struct {
 	composeAvailable bool
 	failAction       string
 	composeOutput    string
+	healthFailures   int
+	healthCalls      int
 }
 
 func (f *composeDockerFake) ValidateRequest(request protocol.DockerRequest) error {
@@ -36,6 +38,10 @@ func (f *composeDockerFake) Execute(_ context.Context, _ hosts.User, _ string, r
 		f.composeAvailable = true
 		return protocol.DockerResponse{Success: true}, nil
 	}
+	if request.Action == "compose_uninstall" {
+		f.composeAvailable = false
+		return protocol.DockerResponse{Success: true}, nil
+	}
 	if request.Action == "compose_ps" {
 		output := f.composeOutput
 		if output == "" {
@@ -43,11 +49,18 @@ func (f *composeDockerFake) Execute(_ context.Context, _ hosts.User, _ string, r
 		}
 		return protocol.DockerResponse{Success: true, Output: output}, nil
 	}
+	if request.Action == "health_http" || request.Action == "health_tcp" {
+		f.healthCalls++
+		if f.healthCalls <= f.healthFailures {
+			return protocol.DockerResponse{Error: "health probe failed"}, nil
+		}
+		return protocol.DockerResponse{Success: true, StatusCode: request.ExpectedStatus}, nil
+	}
 	return protocol.DockerResponse{Success: true, Output: request.Action}, nil
 }
 
 type composeFilesFake struct {
-	mkdir, upload, remove []string
+	mkdir, upload, remove, removeFile []string
 }
 
 func (f *composeFilesFake) Mkdir(_ context.Context, _ hosts.User, _ string, path string) error {
@@ -68,6 +81,11 @@ func (f *composeFilesFake) Remove(_ context.Context, _ hosts.User, _ string, wor
 	return nil
 }
 
+func (f *composeFilesFake) RemoveFile(_ context.Context, _ hosts.User, _ string, composeFile string) error {
+	f.removeFile = append(f.removeFile, composeFile)
+	return nil
+}
+
 func TestAgentExecutorUsesTaskScopedComposeLifecycle(t *testing.T) {
 	manifest, ok := Find("compose-demo-agent")
 	if !ok {
@@ -84,17 +102,21 @@ func TestAgentExecutorUsesTaskScopedComposeLifecycle(t *testing.T) {
 	if err := executor.Install(context.Background(), user, host, manifest, "task-1", nil); err != nil {
 		t.Fatal(err)
 	}
+	mkdirCount, uploadCount := len(files.mkdir), len(files.upload)
 	if err := executor.Health(context.Background(), user, host, manifest, "task-1", nil); err != nil {
 		t.Fatal(err)
+	}
+	if len(files.mkdir) != mkdirCount || len(files.upload) != uploadCount {
+		t.Fatalf("health check changed deployment files: mkdir=%d/%d upload=%d/%d", len(files.mkdir), mkdirCount, len(files.upload), uploadCount)
 	}
 	if err := executor.Rollback(context.Background(), user, host, manifest, "task-1", nil); err != nil {
 		t.Fatal(err)
 	}
-	if len(files.mkdir) != 2 || len(files.upload) != 2 || len(files.remove) != 2 {
+	if len(files.mkdir) != 1 || len(files.upload) != 1 || len(files.remove) != 2 {
 		t.Fatalf("unexpected workspace operations: mkdir=%v upload=%v remove=%v", files.mkdir, files.upload, files.remove)
 	}
 	wantFile := "/opt/server-panel/compose/deployments/task-1/compose.yaml"
-	if files.upload[0] != wantFile || files.upload[1] != wantFile || files.remove[1] != wantFile {
+	if files.upload[0] != wantFile || files.remove[1] != wantFile {
 		t.Fatalf("compose file path escaped task workspace: %+v", files)
 	}
 	var actions []string
@@ -161,5 +183,33 @@ func TestComposeHealthRejectsMissingRunningService(t *testing.T) {
 	docker.composeOutput = "Name Command State Ports"
 	if err := executor.Health(context.Background(), hosts.User{ID: "admin", Role: "admin"}, hosts.Host{ID: "host-1", ConnectionMode: "agent"}, manifest, "task-health", nil); err == nil {
 		t.Fatal("health check accepted a compose_ps response without a running service")
+	}
+}
+
+func TestComposeHealthRetriesStructuredHTTPProbe(t *testing.T) {
+	manifest, _ := Find("compose-demo-agent")
+	manifest.Health.Probes[0].Interval = 0
+	docker := &composeDockerFake{composeAvailable: true, healthFailures: 2}
+	files := &composeFilesFake{}
+	executor := &AgentExecutor{Docker: docker, Files: files, ComposeRoots: []string{"/opt/server-panel/compose"}}
+	if err := executor.Health(context.Background(), hosts.User{ID: "admin", Role: "admin"}, hosts.Host{ID: "host-1", ConnectionMode: "agent"}, manifest, "task-health-retry", nil); err != nil {
+		t.Fatal(err)
+	}
+	if docker.healthCalls != 3 {
+		t.Fatalf("health probe calls = %d, want 3", docker.healthCalls)
+	}
+}
+
+func TestComposeHealthFailsAfterStructuredHTTPProbeRetries(t *testing.T) {
+	manifest, _ := Find("compose-demo-agent")
+	manifest.Health.Probes[0].Interval = 0
+	docker := &composeDockerFake{composeAvailable: true, healthFailures: 4}
+	files := &composeFilesFake{}
+	executor := &AgentExecutor{Docker: docker, Files: files, ComposeRoots: []string{"/opt/server-panel/compose"}}
+	if err := executor.Health(context.Background(), hosts.User{ID: "admin", Role: "admin"}, hosts.Host{ID: "host-1", ConnectionMode: "agent"}, manifest, "task-health-fail", nil); err == nil {
+		t.Fatal("health probe failure was reported as success")
+	}
+	if docker.healthCalls != 4 {
+		t.Fatalf("health probe calls = %d, want 4", docker.healthCalls)
 	}
 }

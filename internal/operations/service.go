@@ -61,7 +61,7 @@ func (s *Service) Run(ctx context.Context, user hosts.User, hostID string, reque
 func mutatingRequest(request protocol.OperationRequest) bool {
 	area, action := strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action))
 	if area == "services" {
-		return action == "start" || action == "stop" || action == "restart" || action == "reload"
+		return action == "start" || action == "stop" || action == "restart" || action == "reload" || action == "enable" || action == "disable"
 	}
 	if area == "processes" {
 		return action == "terminate"
@@ -89,7 +89,7 @@ func validate(request protocol.OperationRequest) error {
 	if request.PID < 0 {
 		return ErrInvalidRequest
 	}
-	mutating := area == "services" && (action == "start" || action == "stop" || action == "restart" || action == "reload") || area == "processes" && action == "terminate"
+	mutating := area == "services" && (action == "start" || action == "stop" || action == "restart" || action == "reload" || action == "enable" || action == "disable") || area == "processes" && action == "terminate"
 	if area == "cron" {
 		if err := validateCronRequest(request); err != nil {
 			return err
@@ -368,7 +368,7 @@ func unixCommand(request protocol.OperationRequest) (string, error) {
 			command = "systemctl list-units --type=service --all --no-legend --no-pager"
 		case "status":
 			command = "systemctl status --no-pager --full " + name
-		case "start", "stop", "restart", "reload":
+		case "start", "stop", "restart", "reload", "enable", "disable":
 			command = "sudo -n systemctl " + request.Action + " " + name
 		case "logs":
 			command = "journalctl -u " + name + " -n 100 --no-pager"

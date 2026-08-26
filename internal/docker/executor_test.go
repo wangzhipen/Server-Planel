@@ -47,6 +47,9 @@ func TestExecuteRequestDispatchesThroughDockerExecutorInterface(t *testing.T) {
 	if _, err := executeRequest(context.Background(), fake, protocol.DockerRequest{Action: "compose_install", Confirm: true}); err != nil || fake.last != "compose_install" {
 		t.Fatalf("compose install dispatch = %q, %v", fake.last, err)
 	}
+	if _, err := executeRequest(context.Background(), fake, protocol.DockerRequest{Action: "compose_uninstall", Confirm: true}); err != nil || fake.last != "compose_uninstall" {
+		t.Fatalf("compose uninstall dispatch = %q, %v", fake.last, err)
+	}
 }
 
 type recordingExecutor struct{ last string }
@@ -91,6 +94,9 @@ func (r *recordingExecutor) ContainerLogs(context.Context, string, int) (protoco
 }
 func (r *recordingExecutor) InstallCompose(context.Context) (protocol.DockerResponse, error) {
 	return r.response("compose_install")
+}
+func (r *recordingExecutor) UninstallCompose(context.Context) (protocol.DockerResponse, error) {
+	return r.response("compose_uninstall")
 }
 func (r *recordingExecutor) ComposeAction(context.Context, string, string) (protocol.DockerResponse, error) {
 	return r.response("compose_ps")

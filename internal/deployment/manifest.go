@@ -6,6 +6,7 @@ package deployment
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"strings"
 
@@ -17,6 +18,7 @@ const PluginID = "deployment"
 var (
 	ErrInvalidManifest = errors.New("deployment manifest is invalid")
 	ErrUnsupportedMode = errors.New("deployment install mode is unsupported")
+	ErrDeploymentTargetExists = errors.New("deployment target already exists; refusing to overwrite")
 )
 
 type Requirements struct {
@@ -33,8 +35,22 @@ type InstallSpec struct {
 }
 
 type HealthSpec struct {
-	Checks  []string `yaml:"checks" json:"checks"`
-	Service string   `yaml:"service" json:"service"`
+	Checks  []string      `yaml:"checks" json:"checks"`
+	Service string        `yaml:"service" json:"service"`
+	Probes  []HealthProbe `yaml:"probes" json:"probes"`
+}
+
+// HealthProbe is a declarative, Agent-executed health check. URLs are
+// restricted to loopback targets so a deployment manifest cannot become an
+// SSRF primitive or probe an unrelated internal service.
+type HealthProbe struct {
+	Type           string `yaml:"type" json:"type"`
+	URL            string `yaml:"url" json:"url"`
+	Method         string `yaml:"method" json:"method"`
+	ExpectedStatus int    `yaml:"expectedStatus" json:"expectedStatus"`
+	Timeout        int    `yaml:"timeout" json:"timeout"`
+	Interval       int    `yaml:"interval" json:"interval"`
+	Retries        int    `yaml:"retries" json:"retries"`
 }
 
 type RollbackSpec struct {
@@ -94,6 +110,9 @@ func (m Manifest) Validate() error {
 	if docker := strings.ToLower(strings.TrimSpace(m.Requirements.Docker)); docker != "" && docker != "required" && docker != "optional" {
 		return ErrInvalidManifest
 	}
+	if err := validateHealth(m.Health); err != nil {
+		return err
+	}
 	if mode := strings.ToLower(strings.TrimSpace(m.Rollback.Mode)); mode != "uninstall" && mode != "compose-down" && mode != "none" {
 		return ErrInvalidManifest
 	}
@@ -103,6 +122,68 @@ func (m Manifest) Validate() error {
 		}
 	}
 	return nil
+}
+
+func validateHealth(health HealthSpec) error {
+	hasHTTPCheck, hasTCPCheck, hasHTTPProbe, hasTCPProbe := false, false, false, false
+	for _, check := range health.Checks {
+		check = strings.ToLower(strings.TrimSpace(check))
+		switch check {
+		case "", "docker.status", "service.status", "service", "container", "http", "tcp":
+			if check == "http" {
+				hasHTTPCheck = true
+			}
+			if check == "tcp" {
+				hasTCPCheck = true
+			}
+		default:
+			return ErrInvalidManifest
+		}
+	}
+	for _, probe := range health.Probes {
+		probe.Type = strings.ToLower(strings.TrimSpace(probe.Type))
+		if probe.Type != "http" && probe.Type != "tcp" {
+			return ErrInvalidManifest
+		}
+		if probe.Timeout < 0 || probe.Timeout > 60 || probe.Interval < 0 || probe.Interval > 60 || probe.Retries < 0 || probe.Retries > 10 {
+			return ErrInvalidManifest
+		}
+		if probe.Type == "http" {
+			hasHTTPProbe = true
+			if !validHealthURL(probe.URL) || (probe.Method != "" && !strings.EqualFold(probe.Method, "GET") && !strings.EqualFold(probe.Method, "HEAD")) {
+				return ErrInvalidManifest
+			}
+			if probe.ExpectedStatus < 100 || probe.ExpectedStatus > 599 {
+				return ErrInvalidManifest
+			}
+		} else if !validHealthTCPURL(probe.URL) {
+			return ErrInvalidManifest
+		} else {
+			hasTCPProbe = true
+		}
+	}
+	if hasHTTPCheck && !hasHTTPProbe || hasTCPCheck && !hasTCPProbe {
+		return ErrInvalidManifest
+	}
+	return nil
+}
+
+func validHealthURL(value string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(value))
+	if err != nil || parsed.Scheme != "http" || parsed.User != nil || parsed.Hostname() == "" {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	return host == "localhost" || host == "127.0.0.1" || host == "::1"
+}
+
+func validHealthTCPURL(value string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(value))
+	if err != nil || parsed.Scheme != "tcp" || parsed.User != nil || parsed.Hostname() == "" || parsed.Port() == "" {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	return (host == "localhost" || host == "127.0.0.1" || host == "::1") && parsed.Path == "" && parsed.RawQuery == "" && parsed.Fragment == ""
 }
 
 func containsUnsafe(value string) bool {
