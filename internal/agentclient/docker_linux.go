@@ -174,10 +174,10 @@ func runDocker(args ...string) (string, error) {
 func runCommand(command string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	command := exec.CommandContext(ctx, command, args...)
+	process := exec.CommandContext(ctx, command, args...)
 	var stdout, stderr limitedDockerBuffer
-	command.Stdout, command.Stderr = &stdout, &stderr
-	err := command.Run()
+	process.Stdout, process.Stderr = &stdout, &stderr
+	err := process.Run()
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
