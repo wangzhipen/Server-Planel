@@ -148,8 +148,8 @@ func TestRollbackReverseOrder(t *testing.T) {
 	if err := executor.RollbackSteps(context.Background(), hosts.User{ID: "admin", Role: "admin"}, hosts.Host{ID: "host-a", ConnectionMode: "agent"}, task, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if len(docker.requests) == 0 || docker.requests[len(docker.requests)-1].Action != "compose_down" || len(files.remove) != 2 || len(files.removeFile) != 1 {
-		t.Fatalf("rollback did not execute in reverse order: requests=%+v files=%+v fileOnly=%+v", docker.requests, files.remove, files.removeFile)
+	if len(docker.requests) == 0 || docker.requests[len(docker.requests)-1].Action != "compose_down" || len(files.removeDirectory) != 1 || len(files.removeFile) != 1 {
+		t.Fatalf("rollback did not execute in reverse order: requests=%+v directories=%+v fileOnly=%+v", docker.requests, files.removeDirectory, files.removeFile)
 	}
 }
 
@@ -220,6 +220,31 @@ func TestServiceStateUnknownRefusesDestructiveRollback(t *testing.T) {
 	err := (&ServiceRollbackExecutor{Operations: &serviceOperatorFake{}}).Execute(context.Background(), hosts.User{ID: "admin", Role: "admin"}, hosts.Host{ID: "host-a", ConnectionMode: "agent"}, RollbackStep{ID: "service-restore", Executor: "service", Target: "nginx", Action: "restore_state"}, ServiceState{}, nil)
 	if !errors.Is(err, ErrRollbackStateUnknown) {
 		t.Fatalf("unknown service state error = %v", err)
+	}
+}
+
+func TestRollbackRetrySkipsCompletedStepAndRetriesFailedStep(t *testing.T) {
+	planned := []RollbackStep{
+		{ID: "service-restore", Type: "service_state", Executor: "service", Status: StepFailed},
+		{ID: "package-remove", Type: "package_installed", Executor: "native-package", Status: StepSucceeded},
+	}
+	serviceIndex, ok := rollbackStepFor(AppliedStep{Type: "service_state", Status: StepApplied}, planned)
+	if !ok || serviceIndex != 0 {
+		t.Fatalf("failed service step was not selected for retry: index=%d ok=%v", serviceIndex, ok)
+	}
+	packageIndex, ok := rollbackStepFor(AppliedStep{Type: "package_installed", Status: StepApplied}, planned)
+	if !ok || packageIndex != 1 {
+		t.Fatalf("completed package step was not recognized: index=%d ok=%v", packageIndex, ok)
+	}
+	if planned[packageIndex].Status != StepSucceeded {
+		t.Fatalf("completed package step lost its durable status: %+v", planned[packageIndex])
+	}
+}
+
+func TestRollbackStepResultClearsPreviousFailure(t *testing.T) {
+	step := rollbackStepResult(RollbackStep{Status: StepFailed, Result: "operation failed"}, nil)
+	if step.Status != StepSucceeded || step.Result != "rollback completed" {
+		t.Fatalf("successful rollback retained stale failure: %+v", step)
 	}
 }
 

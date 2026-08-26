@@ -115,6 +115,12 @@ type FileOnlyRemover interface {
 	RemoveFile(context.Context, hosts.User, string, string) error
 }
 
+// DirectoryOnlyRemover is used when a rollback retry already completed the
+// file-removal step and must only remove the now-empty task workspace.
+type DirectoryOnlyRemover interface {
+	RemoveDirectory(context.Context, hosts.User, string, string) error
+}
+
 // AgentFileWorkspace implements FileWorkspace over the existing purpose-bound
 // file tunnel. It is used only with server-derived paths.
 type AgentFileWorkspace struct {
@@ -181,6 +187,16 @@ func (w *AgentFileWorkspace) Remove(ctx context.Context, user hosts.User, hostID
 		if err := sendFileRequest(ctx, channel, sessionID, protocol.FileRequest{Action: "delete", Path: composeFile}); err != nil {
 			return err
 		}
+		return sendFileRequest(ctx, channel, sessionID, protocol.FileRequest{Action: "rmdir", Path: workspace})
+	})
+}
+
+// RemoveDirectory retries only the directory operation. A rollback retry may
+// reach this point after Remove already deleted the compose file; repeating
+// that file deletion would incorrectly turn an otherwise safe retry into a
+// failure.
+func (w *AgentFileWorkspace) RemoveDirectory(ctx context.Context, user hosts.User, hostID, workspace string) error {
+	return w.withChannel(ctx, user, hostID, func(channel *agenttunnel.Channel, sessionID string) error {
 		return sendFileRequest(ctx, channel, sessionID, protocol.FileRequest{Action: "rmdir", Path: workspace})
 	})
 }

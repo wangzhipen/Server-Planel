@@ -288,6 +288,9 @@ func (e *AgentExecutor) RollbackSteps(ctx context.Context, user hosts.User, host
 		}
 		used[planIndex] = true
 		step := planned[planIndex]
+		if step.Status == StepSucceeded || step.Status == StepSkipped {
+			continue
+		}
 		err := e.executeRollbackStep(ctx, user, host, task, step, log)
 		step = rollbackStepResult(step, err)
 		if report != nil {
@@ -663,6 +666,9 @@ func composeOutputHealthy(response protocol.DockerResponse, service string) bool
 			continue
 		}
 		status := strings.ToLower(strings.TrimSpace(container.Status))
+		if strings.Contains(status, "paused") {
+			continue
+		}
 		if strings.Contains(status, "up") || strings.Contains(status, "running") {
 			return true
 		}

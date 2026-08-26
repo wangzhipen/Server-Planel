@@ -182,6 +182,9 @@ func (e *FileRollbackExecutor) Execute(ctx context.Context, user hosts.User, hos
 		if state.WorkspaceExisted {
 			return nil
 		}
+		if remover, ok := e.Files.(DirectoryOnlyRemover); ok {
+			return remover.RemoveDirectory(ctx, user, host.ID, workspace)
+		}
 		return e.Files.Remove(ctx, user, host.ID, workspace, composeFile)
 	default:
 		return ErrInvalidManifest
@@ -190,9 +193,6 @@ func (e *FileRollbackExecutor) Execute(ctx context.Context, user hosts.User, hos
 
 func rollbackStepFor(applied AppliedStep, planned []RollbackStep) (int, bool) {
 	for index, step := range planned {
-		if step.Status != StepPending {
-			continue
-		}
 		if step.Type == applied.Type {
 			return index, true
 		}
@@ -210,9 +210,7 @@ func rollbackStepResult(step RollbackStep, err error) RollbackStep {
 		return step
 	}
 	step.Status = StepSucceeded
-	if step.Result == "" {
-		step.Result = "rollback completed"
-	}
+	step.Result = "rollback completed"
 	return step
 }
 

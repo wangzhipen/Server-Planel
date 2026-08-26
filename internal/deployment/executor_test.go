@@ -60,7 +60,7 @@ func (f *composeDockerFake) Execute(_ context.Context, _ hosts.User, _ string, r
 }
 
 type composeFilesFake struct {
-	mkdir, upload, remove, removeFile []string
+	mkdir, upload, remove, removeFile, removeDirectory []string
 }
 
 func (f *composeFilesFake) Mkdir(_ context.Context, _ hosts.User, _ string, path string) error {
@@ -83,6 +83,11 @@ func (f *composeFilesFake) Remove(_ context.Context, _ hosts.User, _ string, wor
 
 func (f *composeFilesFake) RemoveFile(_ context.Context, _ hosts.User, _ string, composeFile string) error {
 	f.removeFile = append(f.removeFile, composeFile)
+	return nil
+}
+
+func (f *composeFilesFake) RemoveDirectory(_ context.Context, _ hosts.User, _ string, workspace string) error {
+	f.removeDirectory = append(f.removeDirectory, workspace)
 	return nil
 }
 
@@ -183,6 +188,13 @@ func TestComposeHealthRejectsMissingRunningService(t *testing.T) {
 	docker.composeOutput = "Name Command State Ports"
 	if err := executor.Health(context.Background(), hosts.User{ID: "admin", Role: "admin"}, hosts.Host{ID: "host-1", ConnectionMode: "agent"}, manifest, "task-health", nil); err == nil {
 		t.Fatal("health check accepted a compose_ps response without a running service")
+	}
+}
+
+func TestComposeHealthRejectsPausedService(t *testing.T) {
+	response := protocol.DockerResponse{Containers: []protocol.DockerContainer{{Name: "compose-demo", Status: "Up 30 seconds (Paused)"}}}
+	if composeOutputHealthy(response, "compose-demo") {
+		t.Fatal("paused compose service was reported as healthy")
 	}
 }
 
