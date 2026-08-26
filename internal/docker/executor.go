@@ -37,6 +37,7 @@ type DockerExecutor interface {
 	ListImages(context.Context) (protocol.DockerResponse, error)
 	ListVolumes(context.Context) (protocol.DockerResponse, error)
 	ContainerLogs(context.Context, string, int) (protocol.DockerResponse, error)
+	InstallCompose(context.Context) (protocol.DockerResponse, error)
 	ComposeAction(context.Context, string, string) (protocol.DockerResponse, error)
 }
 
@@ -127,6 +128,9 @@ func (e *AgentDockerExecutor) ListVolumes(ctx context.Context) (protocol.DockerR
 }
 func (e *AgentDockerExecutor) ContainerLogs(ctx context.Context, id string, tail int) (protocol.DockerResponse, error) {
 	return e.request(ctx, protocol.DockerRequest{Action: "logs", ContainerID: id, Tail: tail})
+}
+func (e *AgentDockerExecutor) InstallCompose(ctx context.Context) (protocol.DockerResponse, error) {
+	return e.request(ctx, protocol.DockerRequest{Action: "compose_install", Confirm: true})
 }
 func (e *AgentDockerExecutor) ComposeAction(ctx context.Context, action, composeFile string) (protocol.DockerResponse, error) {
 	action = strings.ToLower(strings.TrimSpace(action))
@@ -280,6 +284,9 @@ func (e *SSHDockerExecutor) ContainerLogs(ctx context.Context, id string, tail i
 		return protocol.DockerResponse{}, err
 	}
 	return protocol.DockerResponse{Success: true, Logs: SplitLogs(output), Output: output}, nil
+}
+func (e *SSHDockerExecutor) InstallCompose(context.Context) (protocol.DockerResponse, error) {
+	return protocol.DockerResponse{}, ErrUnsupportedMode
 }
 func (e *SSHDockerExecutor) ComposeAction(ctx context.Context, action, composeFile string) (protocol.DockerResponse, error) {
 	if e == nil {
@@ -477,6 +484,8 @@ func executeRequest(ctx context.Context, executor DockerExecutor, request protoc
 		return executor.ListVolumes(ctx)
 	case "logs":
 		return executor.ContainerLogs(ctx, request.ContainerID, request.Tail)
+	case "compose_install":
+		return executor.InstallCompose(ctx)
 	case "compose_validate", "compose_ps", "compose_up", "compose_down":
 		return executor.ComposeAction(ctx, strings.ToLower(strings.TrimSpace(request.Action)), request.ComposeFile)
 	default:

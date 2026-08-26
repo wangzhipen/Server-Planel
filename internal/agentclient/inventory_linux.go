@@ -67,6 +67,18 @@ func InventoryCapabilities() []string {
 	capabilities := []string{"inventory", "monitoring", "files", "terminal"}
 	if _, err := exec.LookPath("docker"); err == nil {
 		capabilities = append(capabilities, dockerservice.Capability)
+		if _, err := exec.LookPath("docker-compose"); err == nil {
+			capabilities = append(capabilities, "docker_compose")
+		} else if _, err := exec.LookPath("docker"); err == nil {
+			if _, err := runCommand("docker", "compose", "version", "--short"); err == nil {
+				capabilities = append(capabilities, "docker_compose")
+			}
+		}
+	}
+	if _, err := os.Stat("/run/systemd/system"); err == nil {
+		if _, err := exec.LookPath("systemctl"); err == nil {
+			capabilities = append(capabilities, "systemd")
+		}
 	}
 	if _, err := exec.LookPath("mariadb"); err == nil {
 		if _, dumpErr := exec.LookPath("mariadb-dump"); dumpErr == nil {

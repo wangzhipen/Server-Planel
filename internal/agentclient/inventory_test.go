@@ -10,3 +10,11 @@ func TestInventoryCapabilitiesAreExplicit(t *testing.T) {
 		}
 	}
 }
+
+func TestInventoryCapabilitiesUseClosedCapabilityNames(t *testing.T) {
+	for _, value := range InventoryCapabilities() {
+		if value == "shell" || value == "exec" || value == "command" {
+			t.Fatalf("inventory advertised arbitrary execution: %q", value)
+		}
+	}
+}

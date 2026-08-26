@@ -49,7 +49,7 @@ func runDockerRequest(request protocol.DockerRequest) protocol.DockerResponse {
 	}
 	output, err := runCommand(command, args...)
 	if err != nil {
-		return protocol.DockerResponse{Error: "docker operation failed"}
+		return protocol.DockerResponse{Error: safeDockerError(output)}
 	}
 	response := protocol.DockerResponse{Success: true, Output: output}
 	switch strings.ToLower(strings.TrimSpace(request.Action)) {
@@ -68,6 +68,23 @@ func runDockerRequest(request protocol.DockerRequest) protocol.DockerResponse {
 		}
 	}
 	return response
+}
+
+func safeDockerError(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "docker operation failed"
+	}
+	lower := strings.ToLower(value)
+	for _, marker := range []string{"password", "token", "secret", "credential", "api_key", "api-key", "apikey", "authorization"} {
+		if strings.Contains(lower, marker) {
+			return "docker operation failed"
+		}
+	}
+	if len(value) > 512 {
+		value = value[:512]
+	}
+	return value
 }
 
 func agentComposeRoots() []string {

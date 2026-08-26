@@ -44,6 +44,9 @@ func TestExecuteRequestDispatchesThroughDockerExecutorInterface(t *testing.T) {
 	if _, err := executeRequest(context.Background(), fake, protocol.DockerRequest{Action: "compose_ps", ComposeFile: "/opt/server-panel/compose/app.yml"}); err != nil || fake.last != "compose_ps" {
 		t.Fatalf("compose dispatch = %q, %v", fake.last, err)
 	}
+	if _, err := executeRequest(context.Background(), fake, protocol.DockerRequest{Action: "compose_install", Confirm: true}); err != nil || fake.last != "compose_install" {
+		t.Fatalf("compose install dispatch = %q, %v", fake.last, err)
+	}
 }
 
 type recordingExecutor struct{ last string }
@@ -85,6 +88,9 @@ func (r *recordingExecutor) ListVolumes(context.Context) (protocol.DockerRespons
 }
 func (r *recordingExecutor) ContainerLogs(context.Context, string, int) (protocol.DockerResponse, error) {
 	return r.response("logs")
+}
+func (r *recordingExecutor) InstallCompose(context.Context) (protocol.DockerResponse, error) {
+	return r.response("compose_install")
 }
 func (r *recordingExecutor) ComposeAction(context.Context, string, string) (protocol.DockerResponse, error) {
 	return r.response("compose_ps")

@@ -82,6 +82,15 @@ func TestDockerInspectReturnsOnlySafeSummary(t *testing.T) {
 	}
 }
 
+func TestSafeDockerErrorIsBoundedAndSecretFree(t *testing.T) {
+	if got := safeDockerError("password=secret-value"); got != "docker operation failed" {
+		t.Fatalf("sensitive docker error = %q", got)
+	}
+	if got := safeDockerError(strings.Repeat("x", 600)); len(got) != 512 {
+		t.Fatalf("docker error length = %d, want 512", len(got))
+	}
+}
+
 func TestAgentComposePathRejectsSymlinkOutsideConfiguredRoot(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()
