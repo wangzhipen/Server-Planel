@@ -181,7 +181,7 @@ func NewServer(services Services) *Server {
 		if services.Database != nil {
 			store = deploymentruntime.NewSQLiteStore(services.Database)
 		}
-		runtime := deploymentruntime.NewService(services.Hosts, services.Plugins, store, deploymentruntime.AgentEnvironmentDetector{Agents: services.Agents}, &deploymentruntime.AgentExecutor{Native: native, Docker: services.DockerController}, services.Audit)
+		runtime := deploymentruntime.NewService(services.Hosts, services.Plugins, store, deploymentruntime.AgentEnvironmentDetector{Agents: services.Agents, Docker: services.DockerController}, &deploymentruntime.AgentExecutor{Native: native, Docker: services.DockerController}, services.Audit)
 		services.Deployment = deploymentv8service.NewService(runtime)
 	}
 	if services.Automation == nil {

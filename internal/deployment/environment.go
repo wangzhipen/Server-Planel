@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
 
@@ -27,9 +28,13 @@ type AgentEnvironmentDetector struct {
 	Agents interface {
 		ByHost(context.Context, string) (agent.Record, error)
 	}
+	Docker interface {
+		ValidateRequest(protocol.DockerRequest) error
+		Execute(context.Context, hosts.User, string, protocol.DockerRequest) (protocol.DockerResponse, error)
+	}
 }
 
-func (d AgentEnvironmentDetector) Detect(ctx context.Context, _ hosts.User, host hosts.Host) (Environment, error) {
+func (d AgentEnvironmentDetector) Detect(ctx context.Context, user hosts.User, host hosts.Host) (Environment, error) {
 	if strings.ToLower(strings.TrimSpace(host.ConnectionMode)) != "agent" {
 		return Environment{}, ErrAgentOnly
 	}
@@ -49,8 +54,18 @@ func (d AgentEnvironmentDetector) Detect(ctx context.Context, _ hosts.User, host
 	}
 	result.PackageManager = packageManagerFor(result.OS)
 	for _, capability := range record.Identity.Capabilities {
-		if strings.EqualFold(strings.TrimSpace(capability), "docker") {
+		capability = strings.TrimSpace(capability)
+		if strings.EqualFold(capability, "docker") || strings.EqualFold(capability, "docker_management") {
 			result.DockerInstalled = true
+		}
+	}
+	if d.Docker != nil {
+		request := protocol.DockerRequest{Action: "status"}
+		if err := d.Docker.ValidateRequest(request); err == nil {
+			if response, err := d.Docker.Execute(ctx, user, host.ID, request); err == nil && response.Success && response.Status.Installed {
+				result.DockerInstalled = true
+				result.DockerVersion = response.Status.Version
+			}
 		}
 	}
 	return result, nil
