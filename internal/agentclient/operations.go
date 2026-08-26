@@ -353,6 +353,12 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 			return
 		}
 		result = map[string]bool{"success": true}
+	case "rmdir":
+		if err := os.Remove(path); err != nil {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "directory removal failed"})
+			return
+		}
+		result = map[string]bool{"success": true}
 	case "rename", "move":
 		target, targetErr := o.files.Resolve(request.Target)
 		if targetErr != nil {

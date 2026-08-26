@@ -175,6 +175,16 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 	switch action {
 	case "status", "containers", "images", "volumes":
 		return nil
+	case "compose_install":
+		if !request.Confirm {
+			return errors.New("docker compose installation confirmation is required")
+		}
+		return nil
+	case "compose_validate":
+		if request.ComposeFile == "" || !composePathAllowed(request.ComposeFile, composeRoots) {
+			return ErrInvalid
+		}
+		return nil
 	case "compose_ps":
 		if request.ComposeFile == "" || !composePathAllowed(request.ComposeFile, composeRoots) {
 			return ErrInvalid

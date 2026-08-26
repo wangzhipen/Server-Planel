@@ -39,6 +39,15 @@ func TestValidateRequestRejectsShellAndUnsafeTargets(t *testing.T) {
 	if err := ValidateRequest(protocol.DockerRequest{Action: "volumes"}); err != nil {
 		t.Fatalf("volume listing rejected: %v", err)
 	}
+	if err := ValidateRequest(protocol.DockerRequest{Action: "compose_install"}); err == nil {
+		t.Fatal("compose installation without confirmation was accepted")
+	}
+	if err := ValidateRequest(protocol.DockerRequest{Action: "compose_install", Confirm: true}); err != nil {
+		t.Fatalf("confirmed compose installation rejected: %v", err)
+	}
+	if err := ValidateRequest(protocol.DockerRequest{Action: "compose_validate", ComposeFile: "/opt/server-panel/compose/stack.yml"}); err != nil {
+		t.Fatalf("compose validation rejected: %v", err)
+	}
 }
 
 func TestServiceReplacesSnapshotAndRetainsRealFields(t *testing.T) {

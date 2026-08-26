@@ -54,6 +54,7 @@
   function startDeployment(taskID, options) { return request(pathWithID("/api/v8/deployments/{taskId}/start", "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
   function rollbackDeployment(taskID, payload, options) { return request(pathWithID("/api/v8/deployments/{taskId}/rollback", "{taskId}", taskID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function cancelDeployment(taskID, options) { return request(pathWithID("/api/v8/deployments/{taskId}/cancel", "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
+  function retryDeployment(taskID, options) { return request(pathWithID("/api/v8/deployments/{taskId}/retry", "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
   function listAIProviders(options) { return request("/api/v8/ai/providers", options); }
   function createAIProvider(payload, options) { return request("/api/v8/ai/providers", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function updateAIProvider(providerID, payload, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}", "{providerId}", providerID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
@@ -85,7 +86,7 @@
     getAIConversation: getAIConversation, chatAI: chatAI, diagnoseAI: diagnoseAI, getAICapability: getAICapability, testAICapability: testAICapability,
     getAICapabilityOverride: getAICapabilityOverride, saveAICapabilityOverride: saveAICapabilityOverride, deleteAICapabilityOverride: deleteAICapabilityOverride,
     listDeploymentCatalog: listDeploymentCatalog, listDeployments: listDeployments, planDeployment: planDeployment, createDeployment: createDeployment,
-    getDeployment: getDeployment, getDeploymentLogs: getDeploymentLogs, startDeployment: startDeployment, rollbackDeployment: rollbackDeployment, cancelDeployment: cancelDeployment,
-    contractHash: "b5e60de24b4bd54cbc326f0cbfd15152fa9e9e4229068ffc5fe43d337eb12711"
+     getDeployment: getDeployment, getDeploymentLogs: getDeploymentLogs, startDeployment: startDeployment, rollbackDeployment: rollbackDeployment, cancelDeployment: cancelDeployment, retryDeployment: retryDeployment,
+    contractHash: "ed1ceb575f49dccefc34589fec93124f60fd3e327d3a65c3fca0a57639d18aac"
   });
 })(globalThis);

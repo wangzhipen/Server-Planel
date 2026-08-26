@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
@@ -28,41 +29,46 @@ type PluginReader interface {
 }
 
 type Service struct {
-	Hosts    HostReader
-	Plugins  PluginReader
-	Store    Store
-	Detector EnvironmentDetector
-	Executor Executor
-	Audit    audit.Recorder
-	Now      func() time.Time
+	Hosts         HostReader
+	Plugins       PluginReader
+	Store         Store
+	Detector      EnvironmentDetector
+	Prerequisites DeploymentPrerequisiteResolver
+	Executor      Executor
+	Audit         audit.Recorder
+	Now           func() time.Time
+	mu            sync.Mutex
+	running       map[string]context.CancelFunc
+	cancelled     map[string]bool
 }
 
 func NewService(hostsReader HostReader, plugins PluginReader, store Store, detector EnvironmentDetector, executor Executor, recorder audit.Recorder) *Service {
-	return &Service{Hosts: hostsReader, Plugins: plugins, Store: store, Detector: detector, Executor: executor, Audit: recorder, Now: time.Now}
+	return &Service{Hosts: hostsReader, Plugins: plugins, Store: store, Detector: detector, Executor: executor, Audit: recorder, Now: time.Now, running: map[string]context.CancelFunc{}, cancelled: map[string]bool{}}
 }
 
 func (s *Service) Catalog() []Manifest { return Catalog() }
 
-func (s *Service) Plan(ctx context.Context, actor hosts.User, deploymentID, hostID string) (Manifest, Environment, []string, []string, error) {
+func (s *Service) Plan(ctx context.Context, actor hosts.User, deploymentID, hostID string) (Manifest, Environment, PrerequisiteResult, []string, []string, error) {
 	manifest, err := s.manifest(deploymentID)
 	if err != nil {
-		return Manifest{}, Environment{}, nil, nil, err
+		return Manifest{}, Environment{}, PrerequisiteResult{}, nil, nil, err
 	}
 	host, err := s.authorizeHost(actor, hostID)
 	if err != nil {
-		return Manifest{}, Environment{}, nil, nil, err
+		return Manifest{}, Environment{}, PrerequisiteResult{}, nil, nil, err
 	}
 	if err := s.requirePlugin(ctx); err != nil {
-		return Manifest{}, Environment{}, nil, nil, err
+		return Manifest{}, Environment{}, PrerequisiteResult{}, nil, nil, err
 	}
 	if s.Detector == nil {
-		return Manifest{}, Environment{}, nil, nil, ErrUnavailable
+		return Manifest{}, Environment{}, PrerequisiteResult{}, nil, nil, ErrUnavailable
 	}
 	env, err := s.Detector.Detect(ctx, actor, host)
 	if err != nil {
-		return Manifest{}, Environment{}, nil, nil, err
+		return Manifest{}, Environment{}, PrerequisiteResult{}, nil, nil, err
 	}
-	steps := []string{"检查主机系统与 Agent 能力"}
+	prerequisites := s.Prerequisites.Resolve(manifest, env)
+	steps := []string{"检查主机系统与 Agent 能力", "解析部署前置依赖"}
 	warnings := []string{}
 	if manifest.Install.Mode == "native-package" {
 		steps = append(steps, "通过 Agent 安装受控软件包", "执行服务健康检查")
@@ -72,11 +78,18 @@ func (s *Service) Plan(ctx context.Context, actor hosts.User, deploymentID, host
 	if !compatible(manifest, env) {
 		warnings = append(warnings, "当前主机环境不满足该部署的声明式要求")
 	}
+	if !prerequisites.Available {
+		if len(prerequisites.Installable) > 0 {
+			warnings = append(warnings, "当前服务器未安装 Docker Compose，可安装兼容版本后继续")
+		} else if prerequisites.Reason != "" {
+			warnings = append(warnings, prerequisites.Reason)
+		}
+	}
 	if env.PackageManager == "unknown" {
 		warnings = append(warnings, "未识别包管理器，执行前需要确认 Agent 能力")
 	}
 	s.record(ctx, actor, "deployment.plan", manifest.ID, "success")
-	return manifest, env, steps, warnings, nil
+	return manifest, env, prerequisites, steps, warnings, nil
 }
 
 func (s *Service) Create(ctx context.Context, actor hosts.User, deploymentID, hostID string, confirm bool) (Task, error) {
@@ -163,23 +176,49 @@ func (s *Service) Start(ctx context.Context, actor hosts.User, id string) (Task,
 		return Task{}, err
 	}
 	s.record(ctx, actor, "deployment.start", task.DeploymentID, "success")
-	go s.execute(context.Background(), actor, task)
+	workerContext, cancel := context.WithCancel(context.Background())
+	s.mu.Lock()
+	if s.running == nil {
+		s.running = map[string]context.CancelFunc{}
+	}
+	if s.cancelled == nil {
+		s.cancelled = map[string]bool{}
+	}
+	s.running[task.ID] = cancel
+	s.cancelled[task.ID] = false
+	s.mu.Unlock()
+	go func() {
+		defer s.clearExecution(task.ID)
+		s.execute(workerContext, actor, task)
+	}()
 	return task, nil
 }
 
 func (s *Service) execute(ctx context.Context, actor hosts.User, task Task) {
 	log := func(level, message string) error { return s.appendLog(ctx, task.ID, task.Phase, level, message) }
+	if s.isCancelled(task.ID) {
+		s.finishCancelled(actor, task, false)
+		return
+	}
 	if s.Detector == nil || s.Executor == nil {
 		s.fail(ctx, actor, task, errors.New("Agent deployment executor is unavailable"))
 		return
 	}
 	host, err := s.authorizeHost(actor, task.HostID)
 	if err != nil {
+		if s.isCancelled(task.ID) {
+			s.finishCancelled(actor, task, false)
+			return
+		}
 		s.fail(ctx, actor, task, err)
 		return
 	}
 	env, err := s.Detector.Detect(ctx, actor, host)
 	if err != nil || !compatible(task.Manifest, env) {
+		if s.isCancelled(task.ID) {
+			s.finishCancelled(actor, task, false)
+			return
+		}
 		if err == nil {
 			err = errors.New("target environment does not satisfy deployment requirements")
 		}
@@ -189,16 +228,32 @@ func (s *Service) execute(ctx context.Context, actor hosts.User, task Task) {
 	_ = log("info", "环境检查通过："+env.OS+" / "+env.PackageManager)
 	task.Status, task.Phase, task.Progress, task.UpdatedAt = Installing, "installing", 25, s.now()
 	_, _ = s.Store.Update(ctx, task)
-	if err = s.Executor.Install(ctx, actor, host, task.Manifest, log); err != nil {
+	if err = s.Executor.Install(ctx, actor, host, task.Manifest, task.ID, log); err != nil {
+		if s.isCancelled(task.ID) {
+			s.cancelAfterFailure(actor, task, host)
+			return
+		}
 		s.rollbackAfterFailure(ctx, actor, task, host, err)
+		return
+	}
+	if s.isCancelled(task.ID) {
+		s.cancelAfterFailure(actor, task, host)
 		return
 	}
 	task.Status, task.Phase, task.Progress, task.UpdatedAt = Deploying, "deploying", 70, s.now()
 	_, _ = s.Store.Update(ctx, task)
 	task.Status, task.Phase, task.Progress, task.UpdatedAt = HealthCheck, "health_check", 85, s.now()
 	_, _ = s.Store.Update(ctx, task)
-	if err = s.Executor.Health(ctx, actor, host, task.Manifest, log); err != nil {
+	if err = s.Executor.Health(ctx, actor, host, task.Manifest, task.ID, log); err != nil {
+		if s.isCancelled(task.ID) {
+			s.cancelAfterFailure(actor, task, host)
+			return
+		}
 		s.rollbackAfterFailure(ctx, actor, task, host, err)
+		return
+	}
+	if s.isCancelled(task.ID) {
+		s.cancelAfterFailure(actor, task, host)
 		return
 	}
 	task.Status, task.Phase, task.Progress, task.RollbackAvailable, task.UpdatedAt = Completed, "completed", 100, false, s.now()
@@ -226,16 +281,39 @@ func (s *Service) Rollback(ctx context.Context, actor hosts.User, id string, con
 	}
 	task.Status, task.Phase, task.Progress, task.UpdatedAt = Rollback, "rollback", 90, s.now()
 	_, _ = s.Store.Update(ctx, task)
-	rollbackErr := s.Executor.Rollback(ctx, actor, host, task.Manifest, func(level, message string) error { return s.appendLog(ctx, task.ID, task.Phase, level, message) })
+	rollbackErr := s.Executor.Rollback(ctx, actor, host, task.Manifest, task.ID, func(level, message string) error { return s.appendLog(ctx, task.ID, task.Phase, level, message) })
 	if rollbackErr != nil {
 		task.Error, task.RollbackAvailable = sanitizeError(rollbackErr.Error()), true
 	} else {
 		task.Error, task.RollbackAvailable = "", false
 	}
-	task.Status, task.Progress, task.UpdatedAt = Failed, 100, s.now()
+	task.Status, task.Phase, task.Progress, task.UpdatedAt = Failed, "failed", 100, s.now()
 	updated, _ := s.Store.Update(ctx, task)
 	s.record(ctx, actor, "deployment.rollback", task.DeploymentID, outcome(rollbackErr))
 	return updated, rollbackErr
+}
+
+func (s *Service) Retry(ctx context.Context, actor hosts.User, id string) (Task, error) {
+	if !isAdmin(actor) {
+		return Task{}, ErrPermissionDenied
+	}
+	previous, err := s.Get(ctx, actor, id)
+	if err != nil {
+		return Task{}, err
+	}
+	if previous.Status == Rollback || (previous.Status != Failed && previous.Status != Cancelled) {
+		return Task{}, ErrInvalidTask
+	}
+	if s.Store == nil {
+		return Task{}, ErrUnavailable
+	}
+	now := s.now()
+	task := Task{UserID: actor.ID, DeploymentID: previous.DeploymentID, DeploymentName: previous.DeploymentName, HostID: previous.HostID, Manifest: previous.Manifest, Status: Pending, Phase: "queued", Progress: 0, RollbackAvailable: true, RetryOf: previous.ID, Attempt: previous.Attempt + 1, CreatedAt: now, UpdatedAt: now}
+	created, err := s.Store.Create(ctx, task)
+	if err == nil {
+		s.record(ctx, actor, "deployment.retry", previous.DeploymentID, "success")
+	}
+	return created, err
 }
 
 func (s *Service) Cancel(ctx context.Context, actor hosts.User, id string) (Task, error) {
@@ -246,25 +324,63 @@ func (s *Service) Cancel(ctx context.Context, actor hosts.User, id string) (Task
 	if err != nil {
 		return Task{}, err
 	}
-	if task.Status != Pending {
+	if task.Status == Pending {
+		task.Status, task.Phase, task.Error, task.Progress, task.RollbackAvailable, task.UpdatedAt = Cancelled, "cancelled", "任务已取消", 100, false, s.now()
+		_ = s.appendLog(ctx, task.ID, task.Phase, "info", task.Error)
+		s.record(ctx, actor, "deployment.cancel", task.DeploymentID, "success")
+		return s.Store.Update(ctx, task)
+	}
+	if task.Status != Checking && task.Status != Installing && task.Status != Deploying && task.Status != HealthCheck {
 		return Task{}, ErrInvalidTask
 	}
-	task.Status, task.Phase, task.Error, task.Progress, task.UpdatedAt = Failed, "cancelled", "任务已取消", 100, s.now()
-	_ = s.appendLog(ctx, task.ID, task.Phase, "info", task.Error)
-	return s.Store.Update(ctx, task)
+	s.mu.Lock()
+	if s.cancelled == nil {
+		s.cancelled = map[string]bool{}
+	}
+	s.cancelled[task.ID] = true
+	stop := s.running[task.ID]
+	s.mu.Unlock()
+	if stop == nil {
+		return Task{}, ErrInvalidTask
+	}
+	stop()
+	task.Status, task.Phase, task.Error, task.Progress, task.UpdatedAt = Rollback, "rollback", "任务取消，正在清理已执行步骤", 90, s.now()
+	updated, updateErr := s.Store.Update(ctx, task)
+	s.record(ctx, actor, "deployment.cancel", task.DeploymentID, outcome(updateErr))
+	return updated, updateErr
 }
 
 func (s *Service) rollbackAfterFailure(ctx context.Context, actor hosts.User, task Task, host hosts.Host, cause error) {
 	task.Status, task.Phase, task.Progress, task.UpdatedAt = Rollback, "rollback", 90, s.now()
 	_, _ = s.Store.Update(ctx, task)
 	_ = s.appendLog(ctx, task.ID, task.Phase, "warn", "部署失败，开始自动回滚")
-	rollbackErr := s.Executor.Rollback(ctx, actor, host, task.Manifest, func(level, message string) error { return s.appendLog(ctx, task.ID, task.Phase, level, message) })
+	rollbackErr := s.Executor.Rollback(ctx, actor, host, task.Manifest, task.ID, func(level, message string) error { return s.appendLog(ctx, task.ID, task.Phase, level, message) })
 	task.Status, task.Phase, task.Progress, task.Error, task.RollbackAvailable, task.UpdatedAt = Failed, "failed", 100, sanitizeError(cause.Error()), rollbackErr != nil, s.now()
 	if rollbackErr != nil {
 		task.Error = fmt.Sprintf("%s；自动回滚失败", task.Error)
 	}
 	_, _ = s.Store.Update(ctx, task)
 	s.record(ctx, actor, "deployment.failed", task.DeploymentID, "failed")
+}
+
+func (s *Service) cancelAfterFailure(actor hosts.User, task Task, host hosts.Host) {
+	rollbackContext, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	rollbackErr := s.Executor.Rollback(rollbackContext, actor, host, task.Manifest, task.ID, func(level, message string) error {
+		return s.appendLog(rollbackContext, task.ID, "rollback", level, message)
+	})
+	task.Status, task.Phase, task.Progress, task.Error, task.RollbackAvailable, task.UpdatedAt = Cancelled, "cancelled", 100, "任务已取消", false, s.now()
+	if rollbackErr != nil {
+		task.Error = "任务已取消；清理失败"
+	}
+	_, _ = s.Store.Update(context.Background(), task)
+	s.record(context.Background(), actor, "deployment.cancel", task.DeploymentID, outcome(rollbackErr))
+}
+
+func (s *Service) finishCancelled(actor hosts.User, task Task, cleanup bool) {
+	task.Status, task.Phase, task.Progress, task.Error, task.RollbackAvailable, task.UpdatedAt = Cancelled, "cancelled", 100, "任务已取消", cleanup, s.now()
+	_, _ = s.Store.Update(context.Background(), task)
+	s.record(context.Background(), actor, "deployment.cancel", task.DeploymentID, outcome(nil))
 }
 
 func (s *Service) fail(ctx context.Context, actor hosts.User, task Task, err error) {
@@ -280,6 +396,23 @@ func (s *Service) appendLog(ctx context.Context, taskID, phase, level, message s
 	}
 	message = sanitizeError(message)
 	return s.Store.AppendLog(ctx, taskID, Log{Phase: phase, Level: level, Message: message, CreatedAt: s.now()})
+}
+
+func (s *Service) clearExecution(id string) {
+	s.mu.Lock()
+	if s.running != nil {
+		delete(s.running, id)
+	}
+	if s.cancelled != nil {
+		delete(s.cancelled, id)
+	}
+	s.mu.Unlock()
+}
+
+func (s *Service) isCancelled(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cancelled != nil && s.cancelled[id]
 }
 
 func (s *Service) manifest(id string) (Manifest, error) {

@@ -49,6 +49,11 @@ routes:
     path: /api/v8/deployments/{taskId}/cancel
     response: V8DeploymentTaskResult
     permission: admin
+  - name: deployments.retry
+    method: POST
+    path: /api/v8/deployments/{taskId}/retry
+    response: V8DeploymentTaskResult
+    permission: admin
 schema:
   V8DeploymentRequirement:
     fields:
@@ -83,9 +88,24 @@ schema:
     fields:
       os: string
       osVersion: string
+      architecture: string
       packageManager: string
       dockerInstalled: boolean
+      dockerRunning: boolean
       dockerVersion: string
+      composeAvailable: boolean
+      composeCommand: string
+      systemd: boolean
+      diskBytes: integer
+      memoryBytes: integer
+      ports: integer[]
+  V8DeploymentPrerequisiteResult:
+    fields:
+      available: boolean
+      missing: string[]
+      installable: string[]
+      unsupported: string[]
+      reason: string
   V8DeploymentCatalog:
     fields:
       success: boolean
@@ -99,6 +119,7 @@ schema:
       success: boolean
       deployment: V8DeploymentManifest
       environment: V8DeploymentEnvironment
+      prerequisites: V8DeploymentPrerequisiteResult
       steps: string[]
       warnings: string[]
       requiresConfirmation: boolean
@@ -121,6 +142,8 @@ schema:
       progress: integer
       error: string
       rollbackAvailable: boolean
+      retryOf: string
+      attempt: integer
       createdAt: string
       updatedAt: string
   V8DeploymentTaskList:

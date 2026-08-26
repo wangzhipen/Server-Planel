@@ -27,6 +27,7 @@ func RegisterDeploymentRoutes(group *gin.RouterGroup, handler *DeploymentHandler
 	group.POST(generated.GinPath("deployments.start"), handler.Start)
 	group.POST(generated.GinPath("deployments.rollback"), handler.Rollback)
 	group.POST(generated.GinPath("deployments.cancel"), handler.Cancel)
+	group.POST(generated.GinPath("deployments.retry"), handler.Retry)
 }
 
 func (h *DeploymentHandler) Catalog(c *gin.Context) {
@@ -61,12 +62,12 @@ func (h *DeploymentHandler) Plan(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "部署计划参数无效"})
 		return
 	}
-	manifest, environment, steps, warnings, err := h.service.Plan(c.Request.Context(), actor, input.DeploymentID, input.HostID)
+	manifest, environment, prerequisites, steps, warnings, err := h.service.Plan(c.Request.Context(), actor, input.DeploymentID, input.HostID)
 	if err != nil {
 		writeDeploymentError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "deployment": mapManifest(manifest), "environment": mapEnvironment(environment), "steps": steps, "warnings": warnings, "requiresConfirmation": true})
+	c.JSON(http.StatusOK, gin.H{"success": true, "deployment": mapManifest(manifest), "environment": mapEnvironment(environment), "prerequisites": prerequisites, "steps": steps, "warnings": warnings, "requiresConfirmation": true})
 }
 
 func (h *DeploymentHandler) Create(c *gin.Context) {
@@ -161,16 +162,29 @@ func (h *DeploymentHandler) Cancel(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "task": mapTask(task)})
 }
 
+func (h *DeploymentHandler) Retry(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	task, err := h.service.Retry(c.Request.Context(), actor, c.Param("taskId"))
+	if err != nil {
+		writeDeploymentError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"success": true, "task": mapTask(task)})
+}
+
 func mapManifest(item core.Manifest) gin.H {
 	return gin.H{"id": item.ID, "name": item.Name, "version": item.Version, "description": item.Description, "requirements": gin.H{"os": item.Requirements.OS, "packageManagers": item.Requirements.PackageManagers, "docker": item.Requirements.Docker}, "install": gin.H{"mode": item.Install.Mode, "software": item.Install.Software, "version": item.Install.Version, "composeFile": item.Install.ComposeFile}, "health": gin.H{"checks": item.Health.Checks, "service": item.Health.Service}, "rollback": gin.H{"mode": item.Rollback.Mode, "description": item.Rollback.Description}}
 }
 
 func mapEnvironment(item core.Environment) gin.H {
-	return gin.H{"os": item.OS, "osVersion": item.OSVersion, "packageManager": item.PackageManager, "dockerInstalled": item.DockerInstalled, "dockerVersion": item.DockerVersion}
+	return gin.H{"os": item.OS, "osVersion": item.OSVersion, "architecture": item.Architecture, "packageManager": item.PackageManager, "dockerInstalled": item.DockerInstalled, "dockerRunning": item.DockerRunning, "dockerVersion": item.DockerVersion, "composeAvailable": item.ComposeAvailable, "composeCommand": item.ComposeCommand, "systemd": item.Systemd, "diskBytes": item.DiskBytes, "memoryBytes": item.MemoryBytes, "ports": item.Ports}
 }
 
 func mapTask(item core.Task) gin.H {
-	return gin.H{"id": item.ID, "deploymentId": item.DeploymentID, "deploymentName": item.DeploymentName, "hostId": item.HostID, "status": item.Status, "phase": item.Phase, "progress": item.Progress, "error": item.Error, "rollbackAvailable": item.RollbackAvailable, "createdAt": item.CreatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"), "updatedAt": item.UpdatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00")}
+	return gin.H{"id": item.ID, "deploymentId": item.DeploymentID, "deploymentName": item.DeploymentName, "hostId": item.HostID, "status": item.Status, "phase": item.Phase, "progress": item.Progress, "error": item.Error, "rollbackAvailable": item.RollbackAvailable, "retryOf": item.RetryOf, "attempt": item.Attempt, "createdAt": item.CreatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"), "updatedAt": item.UpdatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00")}
 }
 func mapTasks(items []core.Task) []gin.H {
 	result := make([]gin.H, 0, len(items))

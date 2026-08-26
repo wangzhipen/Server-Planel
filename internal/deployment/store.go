@@ -51,6 +51,9 @@ func (s *MemoryStore) Create(_ context.Context, task Task) (Task, error) {
 	if task.Status == "" {
 		task.Status = Pending
 	}
+	if task.Attempt < 1 {
+		task.Attempt = 1
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, exists := s.tasks[task.ID]; exists {

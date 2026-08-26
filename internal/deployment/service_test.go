@@ -51,7 +51,7 @@ type fakeExecutor struct {
 	installed, rolledBack bool
 }
 
-func (f *fakeExecutor) Install(_ context.Context, _ hosts.User, _ hosts.Host, _ Manifest, _ func(string, string) error) error {
+func (f *fakeExecutor) Install(_ context.Context, _ hosts.User, _ hosts.Host, _ Manifest, _ string, _ func(string, string) error) error {
 	f.mu.Lock()
 	f.installed = true
 	f.mu.Unlock()
@@ -60,10 +60,10 @@ func (f *fakeExecutor) Install(_ context.Context, _ hosts.User, _ hosts.Host, _ 
 	}
 	return nil
 }
-func (f *fakeExecutor) Health(context.Context, hosts.User, hosts.Host, Manifest, func(string, string) error) error {
+func (f *fakeExecutor) Health(context.Context, hosts.User, hosts.Host, Manifest, string, func(string, string) error) error {
 	return nil
 }
-func (f *fakeExecutor) Rollback(_ context.Context, _ hosts.User, _ hosts.Host, _ Manifest, _ func(string, string) error) error {
+func (f *fakeExecutor) Rollback(_ context.Context, _ hosts.User, _ hosts.Host, _ Manifest, _ string, _ func(string, string) error) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.rolledBack = true
@@ -85,13 +85,33 @@ func waitTask(t *testing.T, store Store, id string) Task {
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		value, err := store.Get(context.Background(), id)
-		if err == nil && (value.Status == Completed || value.Status == Failed) {
+		if err == nil && (value.Status == Completed || value.Status == Failed || value.Status == Cancelled) {
 			return value
 		}
 		time.Sleep(time.Millisecond * 10)
 	}
 	t.Fatalf("task %s did not reach a terminal state", id)
 	return Task{}
+}
+
+type blockingExecutor struct {
+	started  chan struct{}
+	rollback chan struct{}
+}
+
+func (e *blockingExecutor) Install(ctx context.Context, _ hosts.User, _ hosts.Host, _ Manifest, _ string, _ func(string, string) error) error {
+	close(e.started)
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func (e *blockingExecutor) Health(context.Context, hosts.User, hosts.Host, Manifest, string, func(string, string) error) error {
+	return nil
+}
+
+func (e *blockingExecutor) Rollback(context.Context, hosts.User, hosts.Host, Manifest, string, func(string, string) error) error {
+	close(e.rollback)
+	return nil
 }
 
 func TestManifestCatalogIsDeclarative(t *testing.T) {
@@ -154,5 +174,55 @@ func TestDeploymentRequiresAdminAndConfirmation(t *testing.T) {
 	}
 	if _, err := service.Create(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "nginx-agent", "host-a", false); !errors.Is(err, ErrConfirmation) {
 		t.Fatalf("expected confirmation error, got %v", err)
+	}
+}
+
+func TestDeploymentCancellationCleansUpAndBecomesTerminal(t *testing.T) {
+	executor := &blockingExecutor{started: make(chan struct{}), rollback: make(chan struct{})}
+	service := newTestService(executor, nil)
+	admin := hosts.User{ID: "admin", Role: "admin"}
+	task, err := service.Create(context.Background(), admin, "nginx-agent", "host-a", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.Start(context.Background(), admin, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	<-executor.started
+	if _, err = service.Cancel(context.Background(), admin, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	terminal := waitTask(t, service.Store, task.ID)
+	if terminal.Status != Cancelled || terminal.Phase != "cancelled" || terminal.RollbackAvailable {
+		t.Fatalf("unexpected cancelled task: %+v", terminal)
+	}
+	select {
+	case <-executor.rollback:
+	case <-time.After(time.Second):
+		t.Fatal("cancellation did not invoke cleanup rollback")
+	}
+}
+
+func TestDeploymentRetryCreatesIsolatedAttempt(t *testing.T) {
+	executor := &fakeExecutor{failInstall: true}
+	service := newTestService(executor, nil)
+	admin := hosts.User{ID: "admin", Role: "admin"}
+	task, err := service.Create(context.Background(), admin, "nginx-agent", "host-a", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.Start(context.Background(), admin, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	_ = waitTask(t, service.Store, task.ID)
+	retry, err := service.Retry(context.Background(), admin, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retry.Status != Pending || retry.RetryOf != task.ID || retry.Attempt != 2 || retry.ID == task.ID {
+		t.Fatalf("unexpected retry task: %+v", retry)
+	}
+	if _, err = service.Retry(context.Background(), hosts.User{ID: "member", Role: "member"}, task.ID); !errors.Is(err, ErrPermissionDenied) {
+		t.Fatalf("member retry error = %v, want permission denial", err)
 	}
 }

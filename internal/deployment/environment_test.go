@@ -50,3 +50,27 @@ func TestAgentEnvironmentDetectorRecognizesDockerManagementCapability(t *testing
 		t.Fatalf("Docker probe action = %q, want status", docker.request.Action)
 	}
 }
+
+func TestDeploymentPrerequisiteResolverMarksComposeInstallable(t *testing.T) {
+	manifest, ok := Find("compose-demo-agent")
+	if !ok {
+		t.Fatal("compose manifest is missing")
+	}
+	result := (DeploymentPrerequisiteResolver{}).Resolve(manifest, Environment{
+		OS: "centos", PackageManager: "yum", DockerInstalled: true, DockerRunning: true,
+	})
+	if result.Available || len(result.Missing) != 1 || result.Missing[0] != "docker_compose" || len(result.Installable) != 1 || result.Installable[0] != "docker_compose" {
+		t.Fatalf("unexpected prerequisite result: %+v", result)
+	}
+}
+
+func TestDeploymentPrerequisiteResolverRejectsUnsupportedHost(t *testing.T) {
+	manifest, ok := Find("compose-demo-agent")
+	if !ok {
+		t.Fatal("compose manifest is missing")
+	}
+	result := (DeploymentPrerequisiteResolver{}).Resolve(manifest, Environment{OS: "alpine", PackageManager: "apk", DockerInstalled: true, DockerRunning: true, ComposeAvailable: true})
+	if result.Available || len(result.Unsupported) != 2 || result.Reason == "" {
+		t.Fatalf("unsupported host was not rejected: %+v", result)
+	}
+}

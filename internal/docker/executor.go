@@ -165,7 +165,7 @@ func (e *SSHDockerExecutor) run(ctx context.Context, command string) (string, er
 }
 
 func (e *SSHDockerExecutor) Status(ctx context.Context) (protocol.DockerResponse, error) {
-	output, err := e.run(ctx, "if ! command -v docker >/dev/null 2>&1; then printf '__PANEL_DOCKER_NOT_INSTALLED__'; else docker --version; printf '\\n__PANEL_SERVER__\\n'; docker version --format '{{.Server.Version}}' 2>/dev/null || true; printf '\\n__PANEL_COMPOSE__\\n'; docker compose version --short 2>/dev/null || true; fi")
+	output, err := e.run(ctx, "if ! command -v docker >/dev/null 2>&1; then printf '__PANEL_DOCKER_NOT_INSTALLED__'; else docker --version; printf '\\n__PANEL_SERVER__\\n'; docker version --format '{{.Server.Version}}' 2>/dev/null || true; printf '\\n__PANEL_COMPOSE__\\n'; if command -v docker-compose >/dev/null 2>&1; then docker-compose --version 2>/dev/null || true; else docker compose version --short 2>/dev/null || true; fi; fi")
 	if err != nil && strings.TrimSpace(output) == "" {
 		return protocol.DockerResponse{}, err
 	}
@@ -294,11 +294,12 @@ func (e *SSHDockerExecutor) ComposeAction(ctx context.Context, action, composeFi
 	if err != nil {
 		return protocol.DockerResponse{}, err
 	}
-	verb := map[string]string{"compose_ps": "ps", "compose_up": "up -d", "compose_down": "down"}[action]
+	verb := map[string]string{"compose_validate": "config", "compose_ps": "ps", "compose_up": "up -d", "compose_down": "down"}[action]
 	if verb == "" {
 		return protocol.DockerResponse{}, ErrInvalid
 	}
-	output, err := e.run(ctx, "docker compose -f "+shellQuote(resolved)+" "+verb)
+	composeFileArg := shellQuote(resolved)
+	output, err := e.run(ctx, "if command -v docker-compose >/dev/null 2>&1; then docker-compose -f "+composeFileArg+" "+verb+"; else docker compose -f "+composeFileArg+" "+verb+"; fi")
 	if err != nil {
 		return protocol.DockerResponse{}, err
 	}
@@ -476,7 +477,7 @@ func executeRequest(ctx context.Context, executor DockerExecutor, request protoc
 		return executor.ListVolumes(ctx)
 	case "logs":
 		return executor.ContainerLogs(ctx, request.ContainerID, request.Tail)
-	case "compose_ps", "compose_up", "compose_down":
+	case "compose_validate", "compose_ps", "compose_up", "compose_down":
 		return executor.ComposeAction(ctx, strings.ToLower(strings.TrimSpace(request.Action)), request.ComposeFile)
 	default:
 		return protocol.DockerResponse{}, fmt.Errorf("%w: action", ErrInvalid)

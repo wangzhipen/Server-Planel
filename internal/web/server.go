@@ -109,6 +109,7 @@ type Services struct {
 	License             *license.Service
 	Docker              *dockerservice.Service
 	DockerController    *dockerservice.Controller
+	DockerComposeRoots  []string
 	DatabaseService     *databaseservice.Service
 	DatabaseBackups     databaseservice.BackupStore
 	HostMeta            *hostmeta.Service
@@ -181,7 +182,11 @@ func NewServer(services Services) *Server {
 		if services.Database != nil {
 			store = deploymentruntime.NewSQLiteStore(services.Database)
 		}
-		runtime := deploymentruntime.NewService(services.Hosts, services.Plugins, store, deploymentruntime.AgentEnvironmentDetector{Agents: services.Agents, Docker: services.DockerController}, &deploymentruntime.AgentExecutor{Native: native, Docker: services.DockerController}, services.Audit)
+		composeRoots := append([]string(nil), services.DockerComposeRoots...)
+		if len(composeRoots) == 0 {
+			composeRoots = append([]string(nil), dockerservice.DefaultComposeRoots...)
+		}
+		runtime := deploymentruntime.NewService(services.Hosts, services.Plugins, store, deploymentruntime.AgentEnvironmentDetector{Agents: services.Agents, Docker: services.DockerController}, &deploymentruntime.AgentExecutor{Native: native, Docker: services.DockerController, Files: &deploymentruntime.AgentFileWorkspace{Sessions: services.AgentSessions, Tunnel: services.AgentTunnel}, ComposeRoots: composeRoots}, services.Audit)
 		services.Deployment = deploymentv8service.NewService(runtime)
 	}
 	if services.Automation == nil {

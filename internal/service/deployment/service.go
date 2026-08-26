@@ -16,7 +16,7 @@ func NewService(runtime *core.Service) *Service { return &Service{runtime: runti
 
 func (s *Service) Catalog() []core.Manifest { return s.runtime.Catalog() }
 
-func (s *Service) Plan(ctx context.Context, actor hosts.User, id, hostID string) (core.Manifest, core.Environment, []string, []string, error) {
+func (s *Service) Plan(ctx context.Context, actor hosts.User, id, hostID string) (core.Manifest, core.Environment, core.PrerequisiteResult, []string, []string, error) {
 	return s.runtime.Plan(ctx, actor, id, hostID)
 }
 
@@ -46,4 +46,8 @@ func (s *Service) Rollback(ctx context.Context, actor hosts.User, id string, con
 
 func (s *Service) Cancel(ctx context.Context, actor hosts.User, id string) (core.Task, error) {
 	return s.runtime.Cancel(ctx, actor, id)
+}
+
+func (s *Service) Retry(ctx context.Context, actor hosts.User, id string) (core.Task, error) {
+	return s.runtime.Retry(ctx, actor, id)
 }

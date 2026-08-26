@@ -13,6 +13,7 @@ const (
 	Completed   Status = "completed"
 	Failed      Status = "failed"
 	Rollback    Status = "rollback"
+	Cancelled   Status = "cancelled"
 )
 
 type Task struct {
@@ -27,6 +28,8 @@ type Task struct {
 	Progress          int       `json:"progress"`
 	Error             string    `json:"error,omitempty"`
 	RollbackAvailable bool      `json:"rollbackAvailable"`
+	RetryOf           string    `json:"retryOf,omitempty"`
+	Attempt           int       `json:"attempt"`
 	CreatedAt         time.Time `json:"createdAt"`
 	UpdatedAt         time.Time `json:"updatedAt"`
 }

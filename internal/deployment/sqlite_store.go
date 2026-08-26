@@ -35,6 +35,8 @@ phase TEXT NOT NULL,
 progress INTEGER NOT NULL DEFAULT 0,
 error TEXT NOT NULL DEFAULT '',
 rollback_available INTEGER NOT NULL DEFAULT 0,
+retry_of TEXT NOT NULL DEFAULT '',
+attempt INTEGER NOT NULL DEFAULT 0,
 created_at TEXT NOT NULL,
 updated_at TEXT NOT NULL
 );
@@ -49,7 +51,15 @@ level TEXT NOT NULL,
 created_at TEXT NOT NULL,
 FOREIGN KEY (task_id) REFERENCES deployment_tasks(id) ON DELETE CASCADE
 );`)
-	return err
+	if err != nil {
+		return err
+	}
+	for _, column := range []struct{ name, definition string }{{"retry_of", "TEXT NOT NULL DEFAULT ''"}, {"attempt", "INTEGER NOT NULL DEFAULT 0"}} {
+		if _, alterErr := s.db.ExecContext(ctx, `ALTER TABLE deployment_tasks ADD COLUMN `+column.name+` `+column.definition); alterErr != nil && !strings.Contains(strings.ToLower(alterErr.Error()), "duplicate column") {
+			return alterErr
+		}
+	}
+	return nil
 }
 
 func (s *SQLiteStore) Create(ctx context.Context, task Task) (Task, error) {
@@ -68,7 +78,10 @@ func (s *SQLiteStore) Create(ctx context.Context, task Task) (Task, error) {
 	if task.Status == "" {
 		task.Status = Pending
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO deployment_tasks (id,user_id,deployment_id,deployment_name,host_id,status,phase,progress,error,rollback_available,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, task.ID, task.UserID, task.DeploymentID, task.DeploymentName, task.HostID, task.Status, task.Phase, task.Progress, task.Error, boolInt(task.RollbackAvailable), task.CreatedAt.Format(time.RFC3339Nano), task.UpdatedAt.Format(time.RFC3339Nano))
+	if task.Attempt < 1 {
+		task.Attempt = 1
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO deployment_tasks (id,user_id,deployment_id,deployment_name,host_id,status,phase,progress,error,rollback_available,retry_of,attempt,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, task.ID, task.UserID, task.DeploymentID, task.DeploymentName, task.HostID, task.Status, task.Phase, task.Progress, task.Error, boolInt(task.RollbackAvailable), task.RetryOf, task.Attempt, task.CreatedAt.Format(time.RFC3339Nano), task.UpdatedAt.Format(time.RFC3339Nano))
 	if err != nil {
 		return Task{}, err
 	}
@@ -80,7 +93,7 @@ func (s *SQLiteStore) Get(ctx context.Context, id string) (Task, error) {
 	if s == nil || s.db == nil {
 		return Task{}, errors.New("deployment task store is unavailable")
 	}
-	row := s.db.QueryRowContext(ctx, `SELECT id,user_id,deployment_id,deployment_name,host_id,status,phase,progress,error,rollback_available,created_at,updated_at FROM deployment_tasks WHERE id=?`, strings.TrimSpace(id))
+	row := s.db.QueryRowContext(ctx, `SELECT id,user_id,deployment_id,deployment_name,host_id,status,phase,progress,error,rollback_available,retry_of,attempt,created_at,updated_at FROM deployment_tasks WHERE id=?`, strings.TrimSpace(id))
 	return s.scanTask(row)
 }
 
@@ -97,7 +110,7 @@ func (s *SQLiteStore) List(ctx context.Context, userID, hostID string) ([]Task, 
 		where += " AND host_id=?"
 		args = append(args, hostID)
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,user_id,deployment_id,deployment_name,host_id,status,phase,progress,error,rollback_available,created_at,updated_at FROM deployment_tasks WHERE `+where+` ORDER BY created_at DESC,id DESC`, args...)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,user_id,deployment_id,deployment_name,host_id,status,phase,progress,error,rollback_available,retry_of,attempt,created_at,updated_at FROM deployment_tasks WHERE `+where+` ORDER BY created_at DESC,id DESC`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -181,8 +194,10 @@ func scanDeploymentTask(row scanner) (Task, error) {
 	var task Task
 	var status string
 	var rollback int
+	var retryOf string
+	var attempt int
 	var created, updated string
-	if err := row.Scan(&task.ID, &task.UserID, &task.DeploymentID, &task.DeploymentName, &task.HostID, &status, &task.Phase, &task.Progress, &task.Error, &rollback, &created, &updated); err != nil {
+	if err := row.Scan(&task.ID, &task.UserID, &task.DeploymentID, &task.DeploymentName, &task.HostID, &status, &task.Phase, &task.Progress, &task.Error, &rollback, &retryOf, &attempt, &created, &updated); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Task{}, ErrTaskNotFound
 		}
@@ -190,6 +205,10 @@ func scanDeploymentTask(row scanner) (Task, error) {
 	}
 	task.Status = Status(status)
 	task.RollbackAvailable = rollback != 0
+	task.RetryOf, task.Attempt = retryOf, attempt
+	if task.Attempt < 1 {
+		task.Attempt = 1
+	}
 	task.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
 	task.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updated)
 	task.Manifest, _ = Find(task.DeploymentID)

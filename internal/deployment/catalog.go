@@ -6,7 +6,7 @@ import (
 	"sort"
 )
 
-//go:embed manifests/*/deployment.yaml
+//go:embed manifests/*/*
 var manifestFS embed.FS
 
 func Catalog() []Manifest {

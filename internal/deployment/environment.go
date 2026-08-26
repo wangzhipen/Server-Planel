@@ -13,11 +13,63 @@ import (
 var ErrAgentOnly = errors.New("deployment requires an Agent-connected host")
 
 type Environment struct {
-	OS              string `json:"os"`
-	OSVersion       string `json:"osVersion"`
-	PackageManager  string `json:"packageManager"`
-	DockerInstalled bool   `json:"dockerInstalled"`
-	DockerVersion   string `json:"dockerVersion"`
+	OS               string `json:"os"`
+	OSVersion        string `json:"osVersion"`
+	Architecture     string `json:"architecture"`
+	PackageManager   string `json:"packageManager"`
+	DockerInstalled  bool   `json:"dockerInstalled"`
+	DockerRunning    bool   `json:"dockerRunning"`
+	DockerVersion    string `json:"dockerVersion"`
+	ComposeAvailable bool   `json:"composeAvailable"`
+	ComposeCommand   string `json:"composeCommand"`
+	Systemd          bool   `json:"systemd"`
+	DiskBytes        int64  `json:"diskBytes"`
+	MemoryBytes      int64  `json:"memoryBytes"`
+	Ports            []int  `json:"ports"`
+}
+
+type PrerequisiteResult struct {
+	Available   bool     `json:"available"`
+	Missing     []string `json:"missing"`
+	Installable []string `json:"installable"`
+	Unsupported []string `json:"unsupported"`
+	Reason      string   `json:"reason"`
+}
+
+// DeploymentPrerequisiteResolver centralizes environment compatibility so
+// catalog manifests do not each reimplement host checks.
+type DeploymentPrerequisiteResolver struct{}
+
+func (DeploymentPrerequisiteResolver) Resolve(manifest Manifest, env Environment) PrerequisiteResult {
+	result := PrerequisiteResult{Available: true}
+	if len(manifest.Requirements.OS) > 0 && !containsFold(manifest.Requirements.OS, env.OS) {
+		result.Unsupported = append(result.Unsupported, "os")
+	}
+	if len(manifest.Requirements.PackageManagers) > 0 && !containsFold(manifest.Requirements.PackageManagers, env.PackageManager) {
+		result.Unsupported = append(result.Unsupported, "package_manager")
+	}
+	if strings.EqualFold(strings.TrimSpace(manifest.Requirements.Docker), "required") && !env.DockerInstalled {
+		result.Missing = append(result.Missing, "docker")
+	}
+	if manifest.Install.Mode == "docker-compose" {
+		if !env.DockerRunning {
+			result.Missing = append(result.Missing, "docker_service")
+		}
+		if !env.ComposeAvailable {
+			result.Missing = append(result.Missing, "docker_compose")
+			if env.DockerInstalled {
+				result.Installable = append(result.Installable, "docker_compose")
+			}
+		}
+	}
+	if len(result.Unsupported) > 0 {
+		result.Available = false
+		result.Reason = "主机环境不支持该部署"
+	} else if len(result.Missing) > 0 {
+		result.Available = false
+		result.Reason = "主机缺少部署前置依赖"
+	}
+	return result
 }
 
 type EnvironmentDetector interface {
@@ -38,7 +90,7 @@ func (d AgentEnvironmentDetector) Detect(ctx context.Context, user hosts.User, h
 	if strings.ToLower(strings.TrimSpace(host.ConnectionMode)) != "agent" {
 		return Environment{}, ErrAgentOnly
 	}
-	result := Environment{OS: normalizeOS(host.OS), OSVersion: "unknown", PackageManager: packageManagerFor(host.OS)}
+	result := Environment{OS: normalizeOS(host.OS), OSVersion: "unknown", PackageManager: packageManagerFor(host.OS), Ports: []int{}}
 	if d.Agents == nil {
 		return result, nil
 	}
@@ -52,11 +104,18 @@ func (d AgentEnvironmentDetector) Detect(ctx context.Context, user hosts.User, h
 	if record.Identity.OSVersion != "" {
 		result.OSVersion = record.Identity.OSVersion
 	}
+	result.Architecture = strings.TrimSpace(record.Identity.Architecture)
 	result.PackageManager = packageManagerFor(result.OS)
 	for _, capability := range record.Identity.Capabilities {
 		capability = strings.TrimSpace(capability)
 		if strings.EqualFold(capability, "docker") || strings.EqualFold(capability, "docker_management") {
 			result.DockerInstalled = true
+		}
+		if strings.EqualFold(capability, "docker_compose") {
+			result.ComposeAvailable = true
+		}
+		if strings.EqualFold(capability, "systemd") {
+			result.Systemd = true
 		}
 	}
 	if d.Docker != nil {
@@ -64,7 +123,15 @@ func (d AgentEnvironmentDetector) Detect(ctx context.Context, user hosts.User, h
 		if err := d.Docker.ValidateRequest(request); err == nil {
 			if response, err := d.Docker.Execute(ctx, user, host.ID, request); err == nil && response.Success && response.Status.Installed {
 				result.DockerInstalled = true
+				result.DockerRunning = response.Status.Running
 				result.DockerVersion = response.Status.Version
+				result.ComposeAvailable = strings.TrimSpace(response.Status.ComposeVersion) != ""
+				if result.ComposeAvailable {
+					result.ComposeCommand = "docker compose"
+					if strings.Contains(strings.ToLower(response.Status.ComposeVersion), "docker-compose") {
+						result.ComposeCommand = "docker-compose"
+					}
+				}
 			}
 		}
 	}

@@ -29,11 +29,25 @@ func runDockerRequest(request protocol.DockerRequest) protocol.DockerResponse {
 	if strings.EqualFold(strings.TrimSpace(request.Action), "status") {
 		return dockerStatus()
 	}
+	if strings.EqualFold(strings.TrimSpace(request.Action), "compose_install") {
+		return installCompose()
+	}
 	args := dockerArgs(request)
 	if len(args) == 0 {
 		return protocol.DockerResponse{Error: "docker request is invalid"}
 	}
-	output, err := runDocker(args...)
+	command := "docker"
+	if isComposeAction(request.Action) {
+		compose, composeErr := composeCommand()
+		if composeErr != nil {
+			return protocol.DockerResponse{Error: "docker compose is unavailable"}
+		}
+		command = compose
+		if compose == "docker" {
+			args = append([]string{"compose"}, args...)
+		}
+	}
+	output, err := runCommand(command, args...)
 	if err != nil {
 		return protocol.DockerResponse{Error: "docker operation failed"}
 	}
@@ -66,7 +80,7 @@ func agentComposeRoots() []string {
 
 func agentComposePathValid(request protocol.DockerRequest) bool {
 	action := strings.ToLower(strings.TrimSpace(request.Action))
-	if action != "compose_ps" && action != "compose_up" && action != "compose_down" {
+	if action != "compose_validate" && action != "compose_ps" && action != "compose_up" && action != "compose_down" {
 		return true
 	}
 	resolved, err := filepath.EvalSymlinks(request.ComposeFile)
@@ -104,8 +118,14 @@ func dockerStatus() protocol.DockerResponse {
 		status.Running = true
 		status.Version = strings.TrimSpace(server)
 	}
-	if compose, composeErr := runDocker("compose", "version", "--short"); composeErr == nil {
-		status.ComposeVersion = strings.TrimSpace(compose)
+	if compose, composeErr := composeCommand(); composeErr == nil {
+		if compose == "docker-compose" {
+			if version, versionErr := runCommand(compose, "--version"); versionErr == nil {
+				status.ComposeVersion = strings.TrimSpace(version)
+			}
+		} else if version, versionErr := runCommand(compose, "compose", "version", "--short"); versionErr == nil {
+			status.ComposeVersion = strings.TrimSpace(version)
+		}
 	}
 	return protocol.DockerResponse{Success: true, Status: status}
 }
@@ -135,20 +155,26 @@ func dockerArgs(request protocol.DockerRequest) []string {
 	case "remove":
 		return []string{"rm", id}
 	case "compose_ps":
-		return []string{"compose", "-f", request.ComposeFile, "ps"}
+		return []string{"-f", request.ComposeFile, "ps"}
 	case "compose_up":
-		return []string{"compose", "-f", request.ComposeFile, "up", "-d"}
+		return []string{"-f", request.ComposeFile, "up", "-d"}
 	case "compose_down":
-		return []string{"compose", "-f", request.ComposeFile, "down"}
+		return []string{"-f", request.ComposeFile, "down"}
+	case "compose_validate":
+		return []string{"-f", request.ComposeFile, "config"}
 	default:
 		return nil
 	}
 }
 
 func runDocker(args ...string) (string, error) {
+	return runCommand("docker", args...)
+}
+
+func runCommand(command string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	command := exec.CommandContext(ctx, "docker", args...)
+	command := exec.CommandContext(ctx, command, args...)
 	var stdout, stderr limitedDockerBuffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	err := command.Run()
@@ -159,6 +185,71 @@ func runDocker(args ...string) (string, error) {
 		return stderr.String(), err
 	}
 	return stdout.String(), nil
+}
+
+func composeCommand() (string, error) {
+	if _, err := exec.LookPath("docker-compose"); err == nil {
+		return "docker-compose", nil
+	}
+	if _, err := exec.LookPath("docker"); err != nil {
+		return "", err
+	}
+	if _, err := runDocker("compose", "version", "--short"); err == nil {
+		return "docker", nil
+	}
+	return "", exec.ErrNotFound
+}
+
+func isComposeAction(action string) bool {
+	switch strings.ToLower(strings.TrimSpace(action)) {
+	case "compose_validate", "compose_ps", "compose_up", "compose_down":
+		return true
+	default:
+		return false
+	}
+}
+
+func installCompose() protocol.DockerResponse {
+	if command, err := composeCommand(); err == nil {
+		return protocol.DockerResponse{Success: true, Status: protocol.DockerStatus{Installed: true, ComposeVersion: command}}
+	}
+	manager := ""
+	for _, candidate := range []string{"apt-get", "dnf", "yum"} {
+		if _, err := exec.LookPath(candidate); err == nil {
+			manager = candidate
+			break
+		}
+	}
+	if manager == "" {
+		return protocol.DockerResponse{Error: "supported package manager not found for Docker Compose"}
+	}
+	args := []string{"install", "-y", "docker-compose"}
+	command := manager
+	if os.Geteuid() != 0 {
+		if _, err := exec.LookPath("sudo"); err != nil {
+			return protocol.DockerResponse{Error: "superuser privileges are required to install Docker Compose"}
+		}
+		command = "sudo"
+		args = append([]string{"-n", manager}, args...)
+	}
+	if manager == "apt-get" {
+		updateArgs := []string{"update"}
+		if command == "sudo" {
+			updateArgs = []string{"-n", manager, "update"}
+		}
+		if _, err := runCommand(command, updateArgs...); err != nil {
+			return protocol.DockerResponse{Error: "Docker Compose package index update failed"}
+		}
+	}
+	output, err := runCommand(command, args...)
+	if err != nil {
+		return protocol.DockerResponse{Output: output, Error: "Docker Compose installation failed"}
+	}
+	compose, err := composeCommand()
+	if err != nil {
+		return protocol.DockerResponse{Output: output, Error: "Docker Compose verification failed"}
+	}
+	return protocol.DockerResponse{Success: true, Output: output, Status: protocol.DockerStatus{Installed: true, ComposeVersion: compose}}
 }
 
 type limitedDockerBuffer struct{ bytes.Buffer }
