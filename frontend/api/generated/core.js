@@ -45,6 +45,30 @@
   "terminal.session": "/ws/v4/terminal",
   "files.session": "/ws/v4/files"
 };
+  function normalizeHost(value) {
+    if (!value || typeof value !== "object") return value;
+    return Object.assign({}, value, {
+      id: value.id || value.ID,
+      name: value.name || value.Name,
+      address: value.address || value.Address,
+      connectionMode: value.connectionMode || value.ConnectionMode,
+      os: value.os || value.OS,
+      environment: value.environment || value.Environment,
+      monitorType: value.monitorType || value.MonitorType,
+      sshPort: value.sshPort || value.SSHPort,
+      rdpPort: value.rdpPort || value.RDPPort,
+      enabled: value.enabled === undefined ? value.Enabled : value.enabled
+    });
+  }
+  function normalizeHostList(value) {
+    var response = value || {};
+    var hosts = response.hosts || response.Hosts || [];
+    return Object.assign({}, response, { hosts: Array.isArray(hosts) ? hosts.map(normalizeHost) : [] });
+  }
+  function normalizeHostResponse(value) {
+    var response = value || {};
+    return Object.assign({}, response, { host: normalizeHost(response.host || response.Host) });
+  }
   async function request(path, options) {
     options = options || {};
     var url = path;
@@ -69,10 +93,10 @@
   function withQuery(path, options, values) { return request(path, Object.assign({}, options || {}, { query: Object.assign({}, options && options.query || {}, values) })); }
   var api = {
     getDashboard: function (options) { return request(paths["dashboard.snapshot"], options); },
-    listHosts: function (options) { return request(paths["hosts.list"], options); },
-    getHost: function (hostId, options) { return request(id(paths["hosts.detail"], "{hostId}", hostId), options); },
-    createHost: function (payload, options) { return json(paths["hosts.create"], "POST", payload, options); },
-    updateHost: function (hostId, payload, options) { return json(id(paths["hosts.update"], "{hostId}", hostId), "PATCH", payload, options); },
+    listHosts: function (options) { return request(paths["hosts.list"], options).then(normalizeHostList); },
+    getHost: function (hostId, options) { return request(id(paths["hosts.detail"], "{hostId}", hostId), options).then(normalizeHostResponse); },
+    createHost: function (payload, options) { return json(paths["hosts.create"], "POST", payload, options).then(normalizeHostResponse); },
+    updateHost: function (hostId, payload, options) { return json(id(paths["hosts.update"], "{hostId}", hostId), "PATCH", payload, options).then(normalizeHostResponse); },
     deleteHost: function (hostId, options) { return request(id(paths["hosts.delete"], "{hostId}", hostId), Object.assign({}, options || {}, { method: "DELETE" })); },
     getWorkspace: function (hostId, options) { return request(id(paths["hosts.workspace"], "{hostId}", hostId), options); },
     getMonitorCurrent: function (hostId, options) { return request(id(paths["hosts.monitor.current"], "{hostId}", hostId), options); },

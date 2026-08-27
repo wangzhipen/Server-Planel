@@ -32,12 +32,19 @@ export function splitDiagnosticReport(report: string, t: Translator = createTran
   return sections;
 }
 
-export function DiagnosticPage({ hostId: preferredHostId, locked = false, hostReady = true, hostReadyMessage }: { hostId?: string; locked?: boolean; hostReady?: boolean; hostReadyMessage?: string } = {}) {
+export function DiagnosticPage({ hostId: preferredHostId, locked = false, hostReady: requestedHostReady, hostReadyMessage: requestedHostReadyMessage }: { hostId?: string; locked?: boolean; hostReady?: boolean; hostReadyMessage?: string } = {}) {
   const { t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const activeHostId = preferredHostId || selectedHostId;
   const { toast } = useToast();
   const hosts = useAsync(v8Api.listHosts, []);
+  const hostCapabilities = useAsync(() => activeHostId ? v8Api.getHostCapabilities(activeHostId) : Promise.resolve(undefined), [activeHostId]);
+  const selectedHost = hosts.data?.hosts.find((host) => host.id === activeHostId);
+  const connectionMode = String(selectedHost?.connectionMode || "agent").toLowerCase();
+  const agent = hostCapabilities.data?.agent;
+  const capabilityReady = Boolean(activeHostId && hostCapabilities.data && !hostCapabilities.error && (connectionMode === "direct" || agent?.status === "online") && (connectionMode === "direct" || agent?.capabilities?.some((item) => item.toLowerCase() === "monitoring")));
+  const hostReady = requestedHostReady ?? capabilityReady;
+  const hostReadyMessage = requestedHostReadyMessage || (hostCapabilities.loading ? t("core.loading") : hostCapabilities.error ? errorMessage(hostCapabilities.error, t) : capabilityReady ? "" : hostCapabilities.data ? t("core.noCapability") : t("core.offlineHint"));
   const providers = useAsync(v8Api.listAIProviders, []);
   const provider = useMemo(() => providers.data?.providers?.[0] as Record<string, unknown> | undefined, [providers.data]);
   const [question, setQuestion] = useState(t("diagnostic.defaultQuestion"));
