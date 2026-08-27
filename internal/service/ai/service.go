@@ -11,6 +11,7 @@ import (
 	"time"
 
 	core "github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
 
@@ -46,10 +47,15 @@ type Service struct {
 	engine    Engine
 	providers ProviderRegistry
 	access    HostAccess
+	audit     audit.Recorder
 }
 
-func NewService(engine Engine, providers ProviderRegistry, access HostAccess) *Service {
-	return &Service{engine: engine, providers: providers, access: access}
+func NewService(engine Engine, providers ProviderRegistry, access HostAccess, auditors ...audit.Recorder) *Service {
+	service := &Service{engine: engine, providers: providers, access: access}
+	if len(auditors) > 0 {
+		service.audit = auditors[0]
+	}
+	return service
 }
 
 func (s *Service) Providers(ctx context.Context) ([]core.Provider, []core.ProviderPublic, error) {

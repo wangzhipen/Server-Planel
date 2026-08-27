@@ -28,6 +28,7 @@ type Operations struct {
 	sessions         map[string]processSession
 	fileSessions     map[string]struct{}
 	softwareSessions map[string]*softwareSession
+	dockerSessions   map[string]*dockerSession
 	uploads          map[string]*uploadSession
 	desktops         map[string]*desktopSession
 	files            fileaccess.Policy
@@ -58,12 +59,19 @@ type softwareSession struct {
 	cancel context.CancelFunc
 	queue  chan protocol.TunnelFrame
 }
+type dockerSession struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+}
 
 func NewOperations(policy fileaccess.Policy) *Operations {
-	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, softwareSessions: map[string]*softwareSession{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, files: policy}
+	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, softwareSessions: map[string]*softwareSession{}, dockerSessions: map[string]*dockerSession{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, files: policy}
 }
 
 func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
+	if parent == nil {
+		parent = context.Background()
+	}
 	switch frame.Type {
 	case "open":
 		if frame.Purpose == "file" || frame.Purpose == "transfer" {
@@ -91,6 +99,14 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 			return
 		}
 		if frame.Purpose == string(protocolPurposeDocker) {
+			dockerContext, cancel := context.WithCancel(parent)
+			session := &dockerSession{ctx: dockerContext, cancel: cancel}
+			o.mu.Lock()
+			if previous := o.dockerSessions[frame.SessionID]; previous != nil {
+				previous.cancel()
+			}
+			o.dockerSessions[frame.SessionID] = session
+			o.mu.Unlock()
 			_ = send(protocol.TunnelFrame{Type: "opened", SessionID: frame.SessionID, Purpose: frame.Purpose})
 			return
 		}
@@ -128,7 +144,7 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 			return
 		}
 		if frame.Purpose == string(protocolPurposeDocker) {
-			o.docker(frame, send)
+			go o.docker(frame, send)
 			return
 		}
 		if frame.Purpose == string(protocolPurposeDatabase) {
@@ -350,6 +366,12 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 	case "delete":
 		if err := os.Remove(path); err != nil {
 			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "delete failed"})
+			return
+		}
+		result = map[string]bool{"success": true}
+	case "rmdir":
+		if err := os.Remove(path); err != nil {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "directory removal failed"})
 			return
 		}
 		result = map[string]bool{"success": true}
@@ -691,11 +713,13 @@ func (o *Operations) close(id string) {
 	o.mu.Lock()
 	session := o.sessions[id]
 	software := o.softwareSessions[id]
+	docker := o.dockerSessions[id]
 	upload := o.uploads[id]
 	desktop := o.desktops[id]
 	delete(o.sessions, id)
 	delete(o.fileSessions, id)
 	delete(o.softwareSessions, id)
+	delete(o.dockerSessions, id)
 	delete(o.uploads, id)
 	delete(o.desktops, id)
 	o.mu.Unlock()
@@ -707,6 +731,9 @@ func (o *Operations) close(id string) {
 	}
 	if software != nil {
 		software.cancel()
+	}
+	if docker != nil {
+		docker.cancel()
 	}
 	if upload != nil {
 		_ = upload.file.Close()

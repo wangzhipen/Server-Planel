@@ -1,0 +1,22 @@
+import type { Translator } from "./index";
+
+const statusKeys = {
+  online: "status.online", offline: "status.offline", active: "status.active", running: "status.running", stopped: "status.stopped", failed: "status.failed", dead: "status.dead", pending: "status.pending", success: "status.success", error: "status.error", unknown: "status.unknown", collecting: "status.collecting", analyzing: "status.analyzing", completed: "status.completed", enabled: "status.enabled", disabled: "status.disabled", available: "status.available", waiting: "status.waiting",
+  high: "status.high", medium: "status.medium", low: "status.low", critical: "status.critical", warning: "status.warning", info: "status.info", installed: "status.installed", checking: "status.checking", installing: "status.installing", deploying: "status.deploying", health_check: "status.health_check", rollback: "status.rollback", cancelled: "status.cancelled", applied: "status.applied", succeeded: "status.succeeded", skipped: "status.skipped",
+} as const;
+
+export type StatusKey = keyof typeof statusKeys;
+
+export function statusLabel(value: string | undefined | null, t: Translator) {
+  const normalized = String(value || "unknown").toLowerCase();
+  const key = (normalized.includes("up") || normalized === "ready" ? "running" : normalized.includes("exit") || normalized.includes("stop") ? "stopped" : normalized.includes("fail") ? "failed" : normalized.includes("pend") ? "pending" : normalized) as StatusKey;
+  return t(statusKeys[key] || "status.unknown");
+}
+
+export function actionLabel(value: string | undefined | null, t: Translator) {
+  const key = String(value || "").toLowerCase();
+  if (key === "start") return t("common.start");
+  if (key === "stop") return t("common.stop");
+  if (key === "restart") return t("common.restart");
+  return value || t("common.operation");
+}

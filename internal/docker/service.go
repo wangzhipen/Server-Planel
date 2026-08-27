@@ -6,7 +6,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/url"
 	pathpkg "path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -175,6 +177,21 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 	switch action {
 	case "status", "containers", "images", "volumes":
 		return nil
+	case "compose_install":
+		if !request.Confirm {
+			return errors.New("docker compose installation confirmation is required")
+		}
+		return nil
+	case "compose_uninstall":
+		if !request.Confirm {
+			return errors.New("docker compose removal confirmation is required")
+		}
+		return nil
+	case "compose_validate":
+		if request.ComposeFile == "" || !composePathAllowed(request.ComposeFile, composeRoots) {
+			return ErrInvalid
+		}
+		return nil
 	case "compose_ps":
 		if request.ComposeFile == "" || !composePathAllowed(request.ComposeFile, composeRoots) {
 			return ErrInvalid
@@ -199,9 +216,51 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 			return ErrInvalid
 		}
 		return nil
+	case "health_http":
+		return validateHTTPHealthRequest(request)
+	case "health_tcp":
+		return validateTCPHealthRequest(request)
 	default:
 		return ErrInvalid
 	}
+}
+
+func validateHTTPHealthRequest(request protocol.DockerRequest) error {
+	parsed, err := url.Parse(strings.TrimSpace(request.HealthURL))
+	if err != nil || parsed.Scheme != "http" || parsed.User != nil || parsed.Hostname() == "" || parsed.Fragment != "" {
+		return ErrInvalid
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if host != "localhost" && host != "127.0.0.1" && host != "::1" {
+		return ErrInvalid
+	}
+	method := strings.ToUpper(strings.TrimSpace(request.HealthMethod))
+	if method == "" {
+		method = "GET"
+	}
+	if method != "GET" && method != "HEAD" || request.ExpectedStatus < 100 || request.ExpectedStatus > 599 {
+		return ErrInvalid
+	}
+	if request.HealthTimeout < 0 || request.HealthTimeout > 60 {
+		return ErrInvalid
+	}
+	return nil
+}
+
+func validateTCPHealthRequest(request protocol.DockerRequest) error {
+	parsed, err := url.Parse(strings.TrimSpace(request.HealthURL))
+	if err != nil || parsed.Scheme != "tcp" || parsed.User != nil || parsed.Hostname() == "" || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return ErrInvalid
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if host != "localhost" && host != "127.0.0.1" && host != "::1" {
+		return ErrInvalid
+	}
+	port, err := strconv.Atoi(parsed.Port())
+	if err != nil || port < 1 || port > 65535 || request.HealthTimeout < 0 || request.HealthTimeout > 60 {
+		return ErrInvalid
+	}
+	return nil
 }
 
 func composePathAllowed(value string, roots []string) bool {

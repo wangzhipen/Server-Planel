@@ -167,6 +167,18 @@ func TestOperationsDockerTunnelRejectsUnknownActionWithoutShell(t *testing.T) {
 	}
 }
 
+func TestOperationsDockerCloseCancelsInFlightSession(t *testing.T) {
+	op := NewOperations(fileaccess.Policy{})
+	ctx, cancel := context.WithCancel(context.Background())
+	op.dockerSessions["docker-cancel"] = &dockerSession{ctx: ctx, cancel: cancel}
+	op.close("docker-cancel")
+	select {
+	case <-ctx.Done():
+	default:
+		t.Fatal("closing Docker session did not cancel its context")
+	}
+}
+
 func TestFixedOperationCommandRejectsArbitraryNamesAndRequiresConfirmation(t *testing.T) {
 	if _, _, err := fixedOperationCommand(protocol.OperationRequest{Area: "services", Action: "status", Name: "sshd;rm -rf /"}); err == nil {
 		t.Fatal("unsafe service name must be rejected")

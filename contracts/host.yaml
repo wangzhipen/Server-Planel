@@ -11,6 +11,33 @@ routes:
     path: /api/v8/hosts/{hostId}
     response: V8Host
     permission: host-access
+  - name: hosts.capabilities
+    method: GET
+    path: /api/v8/hosts/{hostId}/capabilities
+    response: V8HostCapabilities
+    permission: host-access
+  - name: hosts.services
+    method: GET
+    path: /api/v8/hosts/{hostId}/services
+    response: V8ServiceList
+    permission: host-access
+  - name: hosts.service.logs
+    method: GET
+    path: /api/v8/hosts/{hostId}/services/{serviceName}/logs
+    response: V8ServiceLogs
+    permission: host-access
+  - name: hosts.service.restart
+    method: POST
+    path: /api/v8/hosts/{hostId}/services/{serviceName}/restart
+    request: V8ServiceRestartRequest
+    response: V8ServiceActionResult
+    permission: host-access
+  - name: hosts.service.action
+    method: POST
+    path: /api/v8/hosts/{hostId}/services/{serviceName}/action
+    request: V8ServiceActionRequest
+    response: V8ServiceActionResult
+    permission: host-access
 schema:
   V8Host:
     fields:
@@ -28,3 +55,72 @@ schema:
     fields:
       success: boolean
       hosts: V8Host[]
+  V8HostCapabilities:
+    fields:
+      success: boolean
+      hostId: string
+      agent: V8HostAgentStatus
+      system: V8HostSystemInfo
+      software: V8HostSoftwareCapability[]
+      services: V8HostServiceCapability[]
+  V8HostAgentStatus:
+    fields:
+      agentId: string
+      version: string
+      status: string
+      lastHeartbeat: string
+      capabilities: string[]
+  V8HostSystemInfo:
+    fields:
+      hostname: string
+      os: string
+      osVersion: string
+      kernel: string
+      architecture: string
+      ips: string[]
+      cpuModel: string
+      memory: object
+      disks: object[]
+      network: object[]
+  V8HostSoftwareCapability:
+    fields:
+      name: string
+      installed: boolean
+      status: string
+      version: string
+      source: string
+  V8HostServiceCapability:
+    fields:
+      name: string
+      status: string
+      canViewLogs: boolean
+      canStart: boolean
+      canStop: boolean
+      canRestart: boolean
+      restartRequiresConfirmation: boolean
+  V8ServiceList:
+    fields:
+      success: boolean
+      hostId: string
+      services: V8HostServiceCapability[]
+  V8ServiceLogs:
+    fields:
+      success: boolean
+      hostId: string
+      service: string
+      readOnly: boolean
+      lines: string[]
+  V8ServiceRestartRequest:
+    fields:
+      confirm: boolean
+  V8ServiceActionRequest:
+    fields:
+      action: string
+      confirm: boolean
+  V8ServiceActionResult:
+    fields:
+      success: boolean
+      hostId: string
+      service: string
+      action: string
+      confirmed: boolean

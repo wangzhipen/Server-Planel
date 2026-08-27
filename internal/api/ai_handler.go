@@ -32,6 +32,7 @@ func RegisterAIRoutes(group *gin.RouterGroup, handler *AIHandler) {
 	group.POST(generated.GinPath("ai.conversation.create"), handler.CreateConversation)
 	group.GET(generated.GinPath("ai.conversation.detail"), handler.Conversation)
 	group.POST(generated.GinPath("ai.chat"), handler.Chat)
+	group.POST(generated.GinPath("ai.diagnostic"), handler.Diagnostic)
 	group.GET(generated.GinPath("ai.provider.capability"), handler.Capability)
 	group.POST(generated.GinPath("ai.provider.capability.test"), handler.TestCapability)
 	group.GET(generated.GinPath("ai.provider.capability.override"), handler.CapabilityOverride)
@@ -148,6 +149,27 @@ func (h *AIHandler) Chat(c *gin.Context) {
 	if flusher, ok := c.Writer.(http.Flusher); ok {
 		flusher.Flush()
 	}
+}
+
+func (h *AIHandler) Diagnostic(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var input generated.V8AIDiagnosticRequest
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid AI diagnostic request"})
+		return
+	}
+	result, err := h.service.Diagnose(c.Request.Context(), actor, aiservice.DiagnosticRequest{
+		Kind: input.Kind, ProviderID: input.ProviderID, Model: input.Model, HostID: input.HostID,
+		Service: input.Service, Question: input.Question, Reasoning: input.Reasoning,
+	})
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "kind": result.Kind, "hostId": result.HostID, "readOnly": result.ReadOnly, "report": result.Report})
 }
 
 func (h *AIHandler) Capability(c *gin.Context) {

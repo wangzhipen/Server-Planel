@@ -1,0 +1,16 @@
+name: Metrics
+version: 1.0.0
+description: 只读主机指标摘要
+type: monitoring
+frontend: true
+backend: false
+permissions:
+  - host.read
+mcpTools:
+  - name: metrics.summary
+    description: 查询只读主机指标摘要
+    permission: host.read
+    readOnly: true
+    inputSchema:
+      type: object
+      properties: {}

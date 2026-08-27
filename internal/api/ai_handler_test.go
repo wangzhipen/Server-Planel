@@ -40,7 +40,10 @@ func (aiHandlerEngine) Messages(context.Context, string, string, int, int) ([]co
 func (aiHandlerEngine) UsageSummary(context.Context, string, time.Time) (core.UsageSummary, error) {
 	return core.UsageSummary{}, nil
 }
-func (aiHandlerEngine) Stream(context.Context, string, core.ChatRequest, io.Writer) error { return nil }
+func (aiHandlerEngine) Stream(_ context.Context, _ string, _ core.ChatRequest, output io.Writer) error {
+	_, err := io.WriteString(output, `data: {"type":"delta","content":"host report"}`+"\n\n")
+	return err
+}
 func (aiHandlerEngine) ProviderCapability(context.Context, string, string) (core.CapabilityReport, bool) {
 	return core.CapabilityReport{}, true
 }
@@ -88,5 +91,22 @@ func TestAIHandlerExposesProviderAndConversationContracts(t *testing.T) {
 	engine.ServeHTTP(record, httptest.NewRequest(http.MethodGet, "/api/v8/ai/providers", nil))
 	if record.Code != http.StatusOK || !strings.Contains(record.Body.String(), "provider-1") || !strings.Contains(record.Body.String(), "managed-1") {
 		t.Fatalf("unexpected AI provider response: %d %s", record.Code, record.Body.String())
+	}
+}
+
+func TestAIHandlerExposesReadOnlyDiagnosticContract(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	group := engine.Group("/api/v8")
+	group.Use(func(c *gin.Context) {
+		c.Set("server.panel.principal", server.Principal{ID: "user-1", Role: "member"})
+		c.Next()
+	})
+	RegisterAIRoutes(group, NewAIHandler(aiservice.NewService(aiHandlerEngine{}, aiHandlerProviders{}, aiHandlerAccess{})))
+	body := strings.NewReader(`{"kind":"host","hostId":"host-1"}`)
+	record := httptest.NewRecorder()
+	engine.ServeHTTP(record, httptest.NewRequest(http.MethodPost, "/api/v8/ai/diagnostics", body))
+	if record.Code != http.StatusOK || !strings.Contains(record.Body.String(), `"readOnly":true`) || !strings.Contains(record.Body.String(), "host report") {
+		t.Fatalf("unexpected AI diagnostic response: %d %s", record.Code, record.Body.String())
 	}
 }

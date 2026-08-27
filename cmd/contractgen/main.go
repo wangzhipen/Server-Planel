@@ -39,7 +39,6 @@ func main() {
 	}
 
 	hash := v8contracts.Hash()
-	writeFile(filepath.Join("web", "static", "generated", "api-contract.js"), []byte(contract.JavaScript()))
 	client := generatedClient(hash)
 	types := generatedTypes(source)
 	model := generatedGoModels(source)
@@ -47,6 +46,7 @@ func main() {
 	for _, path := range []string{
 		filepath.Join("frontend", "api", "generated", "hosts.js"),
 		filepath.Join("frontend", "api", "generated", "v8.js"),
+		filepath.Join("frontend", "src", "api", "generated", "v8.js"),
 		filepath.Join("web", "static", "generated", "v8-hosts-api.js"),
 		filepath.Join("web", "static", "generated", "v8-api.js"),
 	} {
@@ -55,11 +55,16 @@ func main() {
 	for _, path := range []string{
 		filepath.Join("frontend", "api", "generated", "hosts.d.ts"),
 		filepath.Join("frontend", "api", "generated", "v8.d.ts"),
+		filepath.Join("frontend", "src", "api", "generated", "v8.d.ts"),
 	} {
 		writeFile(path, []byte(types))
 	}
 	writeFile(filepath.Join("internal", "api", "generated", "host.go"), []byte(model))
 	writeFile(filepath.Join("internal", "api", "generated", "routes.go"), []byte(routes))
+	// The legacy API contract embeds the generated V8 route registry, so write
+	// it after the generated Go routes. This keeps one contractgen invocation
+	// sufficient for the Contract Gate.
+	writeFile(filepath.Join("web", "static", "generated", "api-contract.js"), []byte(contract.JavaScript()))
 }
 
 func allContractSource() contractSource {
@@ -115,6 +120,21 @@ func generatedClient(hash string) string {
   function pathWithID(path, key, value) { return path.replace(key, encodeURIComponent(value)); }
   function listHosts(options) { return request(%q, options); }
   function getHost(hostID, options) { return request(pathWithID(%q, "{hostId}", hostID), options); }
+  function getDashboardOperations(options) { return request(%q, options); }
+  function getHostCapabilities(hostID, options) { return request(pathWithID(%q, "{hostId}", hostID), options); }
+  function listHostServices(hostID, options) { return request(pathWithID(%q, "{hostId}", hostID), options); }
+  function getServiceLogs(hostID, serviceName, options) {
+    var path = pathWithID(pathWithID(%q, "{hostId}", hostID), "{serviceName}", serviceName);
+    return request(path + (options && options.query || ""), options);
+  }
+  function restartService(hostID, serviceName, payload, options) {
+    var path = pathWithID(pathWithID(%q, "{hostId}", hostID), "{serviceName}", serviceName);
+    return request(path, jsonOptions(Object.assign({}, options, { method: "POST" }), payload));
+  }
+  function serviceAction(hostID, serviceName, payload, options) {
+    var path = pathWithID(pathWithID(%q, "{hostId}", hostID), "{serviceName}", serviceName);
+    return request(path, jsonOptions(Object.assign({}, options, { method: "POST" }), payload));
+  }
   function getDockerSnapshot(hostID, options) { return request(pathWithID(%q, "{hostId}", hostID), options); }
   function getDockerLogs(hostID, options) { return request(pathWithID(%q, "{hostId}", hostID) + (options && options.query || ""), options); }
   function dockerAction(hostID, payload, options) { return request(pathWithID(%q, "{hostId}", hostID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
@@ -122,6 +142,22 @@ func generatedClient(hash string) string {
   function listMCPTools(options) { return request(%q, options); }
   function listMCPConnectors(options) { return request(%q, options); }
   function invokeMCP(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function listPlugins(options) { return request(%q, options); }
+  function getPlugin(pluginID, options) { return request(pathWithID(%q, "{pluginId}", pluginID), options); }
+  function getPluginContract(pluginID, options) { return request(pathWithID(%q, "{pluginId}", pluginID), options); }
+  function installPlugin(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function updatePluginState(pluginID, payload, options) { return request(pathWithID(%q, "{pluginId}", pluginID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
+  function uninstallPlugin(pluginID, options) { return request(pathWithID(%q, "{pluginId}", pluginID), Object.assign({}, options, { method: "DELETE" })); }
+  function listDeploymentCatalog(options) { return request(%q, options); }
+  function listDeployments(options) { return request(%q, options); }
+  function planDeployment(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function createDeployment(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function getDeployment(taskID, options) { return request(pathWithID(%q, "{taskId}", taskID), options); }
+  function getDeploymentLogs(taskID, options) { return request(pathWithID(%q, "{taskId}", taskID) + (options && options.query || ""), options); }
+  function startDeployment(taskID, options) { return request(pathWithID(%q, "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
+  function rollbackDeployment(taskID, payload, options) { return request(pathWithID(%q, "{taskId}", taskID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function cancelDeployment(taskID, options) { return request(pathWithID(%q, "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
+  function retryDeployment(taskID, options) { return request(pathWithID(%q, "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
   function listAIProviders(options) { return request(%q, options); }
   function createAIProvider(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function updateAIProvider(providerID, payload, options) { return request(pathWithID(%q, "{providerId}", providerID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
@@ -135,6 +171,7 @@ func generatedClient(hash string) string {
     if (!response.ok) throw new Error("V8 AI request failed: " + response.status);
     return response;
   }
+  function diagnoseAI(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getAICapability(providerID, options) { return request(pathWithID(%q, "{providerId}", providerID), options); }
   function testAICapability(providerID, payload, options) { return request(pathWithID(%q, "{providerId}", providerID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getAICapabilityOverride(providerID, options) { return request(pathWithID(%q, "{providerId}", providerID), options); }
@@ -142,16 +179,21 @@ func generatedClient(hash string) string {
   function deleteAICapabilityOverride(providerID, options) { return request(pathWithID(%q, "{providerId}", providerID), Object.assign({}, options, { method: "DELETE" })); }
   root.SERVER_PANEL_V8_API = Object.freeze({
     listHosts: listHosts, getHost: getHost,
+    getDashboardOperations: getDashboardOperations, getHostCapabilities: getHostCapabilities,
+    listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService, serviceAction: serviceAction,
     getDockerSnapshot: getDockerSnapshot, getDockerLogs: getDockerLogs, dockerAction: dockerAction,
     getMCPContract: getMCPContract, listMCPTools: listMCPTools, listMCPConnectors: listMCPConnectors, invokeMCP: invokeMCP,
+    listPlugins: listPlugins, getPlugin: getPlugin, getPluginContract: getPluginContract, installPlugin: installPlugin, updatePluginState: updatePluginState, uninstallPlugin: uninstallPlugin,
     listAIProviders: listAIProviders, createAIProvider: createAIProvider, updateAIProvider: updateAIProvider, deleteAIProvider: deleteAIProvider,
     listAIConversations: listAIConversations, createAIConversation: createAIConversation,
-    getAIConversation: getAIConversation, chatAI: chatAI, getAICapability: getAICapability, testAICapability: testAICapability,
+    getAIConversation: getAIConversation, chatAI: chatAI, diagnoseAI: diagnoseAI, getAICapability: getAICapability, testAICapability: testAICapability,
     getAICapabilityOverride: getAICapabilityOverride, saveAICapabilityOverride: saveAICapabilityOverride, deleteAICapabilityOverride: deleteAICapabilityOverride,
+    listDeploymentCatalog: listDeploymentCatalog, listDeployments: listDeployments, planDeployment: planDeployment, createDeployment: createDeployment,
+     getDeployment: getDeployment, getDeploymentLogs: getDeploymentLogs, startDeployment: startDeployment, rollbackDeployment: rollbackDeployment, cancelDeployment: cancelDeployment, retryDeployment: retryDeployment,
     contractHash: %q
   });
 })(globalThis);
-`, path("hosts.list"), path("hosts.detail"), path("docker.snapshot"), path("docker.logs"), path("docker.action"), path("mcp.contract"), path("mcp.tools"), path("mcp.connectors"), path("mcp.invoke"), path("ai.providers"), path("ai.provider.create"), path("ai.provider.update"), path("ai.provider.delete"), path("ai.conversations"), path("ai.conversation.create"), path("ai.conversation.detail"), path("ai.chat"), path("ai.provider.capability"), path("ai.provider.capability.test"), path("ai.provider.capability.override"), path("ai.provider.capability.override.save"), path("ai.provider.capability.override.delete"), hash)
+`, path("hosts.list"), path("hosts.detail"), path("dashboard.operations"), path("hosts.capabilities"), path("hosts.services"), path("hosts.service.logs"), path("hosts.service.restart"), path("hosts.service.action"), path("docker.snapshot"), path("docker.logs"), path("docker.action"), path("mcp.contract"), path("mcp.tools"), path("mcp.connectors"), path("mcp.invoke"), path("plugins.list"), path("plugins.detail"), path("plugins.contract"), path("plugins.install"), path("plugins.state"), path("plugins.uninstall"), path("deployments.catalog"), path("deployments.list"), path("deployments.plan"), path("deployments.create"), path("deployments.detail"), path("deployments.logs"), path("deployments.start"), path("deployments.rollback"), path("deployments.cancel"), path("deployments.retry"), path("ai.providers"), path("ai.provider.create"), path("ai.provider.update"), path("ai.provider.delete"), path("ai.conversations"), path("ai.conversation.create"), path("ai.conversation.detail"), path("ai.chat"), path("ai.diagnostic"), path("ai.provider.capability"), path("ai.provider.capability.test"), path("ai.provider.capability.override"), path("ai.provider.capability.override.save"), path("ai.provider.capability.override.delete"), hash)
 }
 
 func generatedTypes(source contractSource) string {
@@ -172,7 +214,54 @@ func generatedTypes(source contractSource) string {
 		}
 		b.WriteString("}\n")
 	}
-	b.WriteString("export declare const SERVER_PANEL_V8_API: { listHosts(options?: any): Promise<V8HostList>; getHost(hostID: string, options?: any): Promise<V8Host>; getDockerSnapshot(hostID: string, options?: any): Promise<V8DockerSnapshot>; getDockerLogs(hostID: string, options?: any): Promise<V8DockerLogs>; dockerAction(hostID: string, payload: V8DockerAction, options?: any): Promise<V8DockerActionResult>; getMCPContract(options?: any): Promise<V8MCPContract>; listMCPTools(options?: any): Promise<V8MCPToolList>; listMCPConnectors(options?: any): Promise<V8MCPConnectorList>; invokeMCP(payload: V8MCPInvokeRequest, options?: any): Promise<V8MCPInvokeResult>; listAIProviders(options?: any): Promise<V8AIProviderList>; createAIProvider(payload: V8AIProviderInput, options?: any): Promise<V8AIProviderResult>; updateAIProvider(providerID: string, payload: V8AIProviderInput, options?: any): Promise<V8AIProviderResult>; deleteAIProvider(providerID: string, options?: any): Promise<V8AIResult>; listAIConversations(options?: any): Promise<V8AIConversationList>; createAIConversation(payload: V8AICreateConversation, options?: any): Promise<V8AIConversationResult>; getAIConversation(conversationID: string, options?: any): Promise<V8AIConversationDetail>; chatAI(payload: V8AIChatRequest, options?: any): Promise<Response>; getAICapability(providerID: string, options?: any): Promise<V8AICapabilityResult>; testAICapability(providerID: string, payload: V8AITestCapability, options?: any): Promise<V8AICapabilityResult>; getAICapabilityOverride(providerID: string, options?: any): Promise<V8AIOverrideResult>; saveAICapabilityOverride(providerID: string, payload: V8AIOverrideInput, options?: any): Promise<V8AIOverrideResult>; deleteAICapabilityOverride(providerID: string, options?: any): Promise<V8AIResult>; contractHash: string };\n")
+	b.WriteString("export declare const SERVER_PANEL_V8_API: {\n")
+	b.WriteString("  listHosts(options?: any): Promise<V8HostList>;\n")
+	b.WriteString("  getHost(hostID: string, options?: any): Promise<V8Host>;\n")
+	b.WriteString("  getDashboardOperations(options?: any): Promise<V8DashboardOperations>;\n")
+	b.WriteString("  getHostCapabilities(hostID: string, options?: any): Promise<V8HostCapabilities>;\n")
+	b.WriteString("  listHostServices(hostID: string, options?: any): Promise<V8ServiceList>;\n")
+	b.WriteString("  getServiceLogs(hostID: string, serviceName: string, options?: any): Promise<V8ServiceLogs>;\n")
+	b.WriteString("  restartService(hostID: string, serviceName: string, payload: V8ServiceRestartRequest, options?: any): Promise<V8ServiceActionResult>;\n")
+	b.WriteString("  serviceAction(hostID: string, serviceName: string, payload: V8ServiceActionRequest, options?: any): Promise<V8ServiceActionResult>;\n")
+	b.WriteString("  getDockerSnapshot(hostID: string, options?: any): Promise<V8DockerSnapshot>;\n")
+	b.WriteString("  getDockerLogs(hostID: string, options?: any): Promise<V8DockerLogs>;\n")
+	b.WriteString("  dockerAction(hostID: string, payload: V8DockerAction, options?: any): Promise<V8DockerActionResult>;\n")
+	b.WriteString("  getMCPContract(options?: any): Promise<V8MCPContract>;\n")
+	b.WriteString("  listMCPTools(options?: any): Promise<V8MCPToolList>;\n")
+	b.WriteString("  listMCPConnectors(options?: any): Promise<V8MCPConnectorList>;\n")
+	b.WriteString("  invokeMCP(payload: V8MCPInvokeRequest, options?: any): Promise<V8MCPInvokeResult>;\n")
+	b.WriteString("  listPlugins(options?: any): Promise<V8PluginList>;\n")
+	b.WriteString("  getPlugin(pluginID: string, options?: any): Promise<V8PluginResult>;\n")
+	b.WriteString("  getPluginContract(pluginID: string, options?: any): Promise<V8PluginContract>;\n")
+	b.WriteString("  installPlugin(payload: V8PluginInstallRequest, options?: any): Promise<V8PluginResult>;\n")
+	b.WriteString("  updatePluginState(pluginID: string, payload: V8PluginStateRequest, options?: any): Promise<V8PluginResult>;\n")
+	b.WriteString("  uninstallPlugin(pluginID: string, options?: any): Promise<V8PluginResult>;\n")
+	b.WriteString("  listDeploymentCatalog(options?: any): Promise<V8DeploymentCatalog>;\n")
+	b.WriteString("  listDeployments(options?: any): Promise<V8DeploymentTaskList>;\n")
+	b.WriteString("  planDeployment(payload: V8DeploymentPlanRequest, options?: any): Promise<V8DeploymentPlanResult>;\n")
+	b.WriteString("  createDeployment(payload: V8DeploymentCreateRequest, options?: any): Promise<V8DeploymentTaskResult>;\n")
+	b.WriteString("  getDeployment(taskID: string, options?: any): Promise<V8DeploymentTaskResult>;\n")
+	b.WriteString("  getDeploymentLogs(taskID: string, options?: any): Promise<V8DeploymentLogs>;\n")
+	b.WriteString("  startDeployment(taskID: string, options?: any): Promise<V8DeploymentTaskResult>;\n")
+	b.WriteString("  rollbackDeployment(taskID: string, payload: V8DeploymentConfirmRequest, options?: any): Promise<V8DeploymentTaskResult>;\n")
+	b.WriteString("  cancelDeployment(taskID: string, options?: any): Promise<V8DeploymentTaskResult>;\n")
+	b.WriteString("  retryDeployment(taskID: string, options?: any): Promise<V8DeploymentTaskResult>;\n")
+	b.WriteString("  listAIProviders(options?: any): Promise<V8AIProviderList>;\n")
+	b.WriteString("  createAIProvider(payload: V8AIProviderInput, options?: any): Promise<V8AIProviderResult>;\n")
+	b.WriteString("  updateAIProvider(providerID: string, payload: V8AIProviderInput, options?: any): Promise<V8AIProviderResult>;\n")
+	b.WriteString("  deleteAIProvider(providerID: string, options?: any): Promise<V8AIResult>;\n")
+	b.WriteString("  listAIConversations(options?: any): Promise<V8AIConversationList>;\n")
+	b.WriteString("  createAIConversation(payload: V8AICreateConversation, options?: any): Promise<V8AIConversationResult>;\n")
+	b.WriteString("  getAIConversation(conversationID: string, options?: any): Promise<V8AIConversationDetail>;\n")
+	b.WriteString("  chatAI(payload: V8AIChatRequest, options?: any): Promise<Response>;\n")
+	b.WriteString("  diagnoseAI(payload: V8AIDiagnosticRequest, options?: any): Promise<V8AIDiagnosticResult>;\n")
+	b.WriteString("  getAICapability(providerID: string, options?: any): Promise<V8AICapabilityResult>;\n")
+	b.WriteString("  testAICapability(providerID: string, payload: V8AITestCapability, options?: any): Promise<V8AICapabilityResult>;\n")
+	b.WriteString("  getAICapabilityOverride(providerID: string, options?: any): Promise<V8AIOverrideResult>;\n")
+	b.WriteString("  saveAICapabilityOverride(providerID: string, payload: V8AIOverrideInput, options?: any): Promise<V8AIOverrideResult>;\n")
+	b.WriteString("  deleteAICapabilityOverride(providerID: string, options?: any): Promise<V8AIResult>;\n")
+	b.WriteString("  contractHash: string;\n")
+	b.WriteString("};\n")
 	return b.String()
 }
 
@@ -315,6 +404,10 @@ func goName(value string) string {
 		return "ProviderID"
 	case "conversationId":
 		return "ConversationID"
+	case "deploymentId":
+		return "DeploymentID"
+	case "taskId":
+		return "TaskID"
 	default:
 		runes := []rune(value)
 		if len(runes) == 0 {

@@ -1,0 +1,81 @@
+version: v8
+name: plugin
+routes:
+  - name: plugins.list
+    method: GET
+    path: /api/v8/plugins
+    response: V8PluginList
+    permission: authenticated
+  - name: plugins.detail
+    method: GET
+    path: /api/v8/plugins/{pluginId}
+    response: V8PluginResult
+    permission: authenticated
+  - name: plugins.contract
+    method: GET
+    path: /api/v8/plugins/{pluginId}/contract
+    response: V8PluginContract
+    permission: authenticated
+  - name: plugins.install
+    method: POST
+    path: /api/v8/plugins
+    request: V8PluginInstallRequest
+    response: V8PluginResult
+    permission: admin
+  - name: plugins.state
+    method: PATCH
+    path: /api/v8/plugins/{pluginId}/state
+    request: V8PluginStateRequest
+    response: V8PluginResult
+    permission: admin
+  - name: plugins.uninstall
+    method: DELETE
+    path: /api/v8/plugins/{pluginId}
+    response: V8PluginResult
+    permission: admin
+schema:
+  V8PluginTool:
+    fields:
+      name: string
+      description: string
+      permission: string
+      readOnly: boolean
+      inputSchema: object
+  V8Plugin:
+    fields:
+      id: string
+      name: string
+      version: string
+      description: string
+      type: string
+      frontend: boolean
+      backend: boolean
+      permissions: string[]
+      tools: V8PluginTool[]
+      status: string
+      enabled: boolean
+      installed: boolean
+      builtIn: boolean
+      updatedAt: string
+  V8PluginList:
+    fields:
+      success: boolean
+      plugins: V8Plugin[]
+  V8PluginContract:
+    fields:
+      success: boolean
+      plugin: V8Plugin
+      frontendRoute: string
+      frontendEntry: string
+      backendEnabled: boolean
+      tools: V8PluginTool[]
+  V8PluginInstallRequest:
+    fields:
+      manifest: object
+  V8PluginStateRequest:
+    fields:
+      enabled: boolean
+  V8PluginResult:
+    fields:
+      success: boolean
+      plugin: V8Plugin

@@ -47,6 +47,35 @@ func TestLinuxConnectorUsesClosedOperationVocabularyAndPagination(t *testing.T) 
 	}
 }
 
+func TestV81LinuxServiceToolsKeepStatusAndLogsReadOnly(t *testing.T) {
+	fake := &operationFake{}
+	connector := NewLinuxConnector(fake)
+	var serviceList, serviceLogs ToolDefinition
+	for _, tool := range connector.Manifest().Tools {
+		switch tool.Name {
+		case "linux.service.list":
+			serviceList = tool
+		case "linux.log.read":
+			serviceLogs = tool
+		}
+	}
+	if !serviceList.ReadOnly || !serviceLogs.ReadOnly {
+		t.Fatal("service status and logs tools must remain read-only")
+	}
+	if _, err := connector.Call(context.Background(), Request{User: User{ID: "u1"}, HostID: "h1", Tool: serviceList, Arguments: map[string]any{}}); err != nil {
+		t.Fatal(err)
+	}
+	if fake.call.request.Area != "services" || fake.call.request.Action != "list" {
+		t.Fatalf("service list operation = %#v", fake.call.request)
+	}
+	if _, err := connector.Call(context.Background(), Request{User: User{ID: "u1"}, HostID: "h1", Tool: serviceLogs, Arguments: map[string]any{"unit": "nginx"}}); err != nil {
+		t.Fatal(err)
+	}
+	if fake.call.request.Area != "services" || fake.call.request.Action != "logs" || fake.call.request.Name != "nginx" {
+		t.Fatalf("service logs operation = %#v", fake.call.request)
+	}
+}
+
 func TestDockerManifestExcludesEnvironmentAndConnectorReturnsSnapshotOnly(t *testing.T) {
 	connector := NewDockerConnector(dockerFake{}, nil)
 	if err := ValidateManifest(connector.Manifest()); err != nil {

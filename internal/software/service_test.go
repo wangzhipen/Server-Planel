@@ -234,10 +234,17 @@ func TestDeployBundleRunsAllowlistedTasksInPlanOrder(t *testing.T) {
 	if got, want := strings.Join(order, ","), "nginx,php,mysql"; got != want {
 		t.Fatalf("bundle execution order=%q want=%q", got, want)
 	}
+	deadline := time.Now().Add(10 * time.Second)
 	for _, task := range deployment.Tasks {
-		current, readErr := service.Store.Get(context.Background(), task.ID)
-		if readErr != nil || current.Status != Success {
-			t.Fatalf("task=%#v err=%v", current, readErr)
+		for {
+			current, readErr := service.Store.Get(context.Background(), task.ID)
+			if readErr == nil && current.Status == Success {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("task=%#v err=%v", current, readErr)
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
 	}
 }

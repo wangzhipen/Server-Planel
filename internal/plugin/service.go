@@ -22,20 +22,25 @@ var (
 )
 
 type Plugin struct {
-	ID           string    `json:"id"`
-	Name         string    `json:"name"`
-	Version      string    `json:"version"`
-	Author       string    `json:"author,omitempty"`
-	Description  string    `json:"description,omitempty"`
-	Dependencies []string  `json:"dependencies,omitempty"`
-	Capabilities []string  `json:"capabilities,omitempty"`
-	Permissions  []string  `json:"permissions,omitempty"`
-	Source       string    `json:"source,omitempty"`
-	Enabled      bool      `json:"enabled"`
-	BuiltIn      bool      `json:"builtIn"`
-	Installed    bool      `json:"installed"`
-	UpdatedAt    time.Time `json:"updatedAt"`
-	Contract     Contract  `json:"contract,omitempty"`
+	ID           string         `json:"id"`
+	Name         string         `json:"name"`
+	Version      string         `json:"version"`
+	Author       string         `json:"author,omitempty"`
+	Description  string         `json:"description,omitempty"`
+	Type         string         `json:"type,omitempty"`
+	Frontend     bool           `json:"frontend"`
+	Backend      bool           `json:"backend"`
+	Dependencies []string       `json:"dependencies,omitempty"`
+	Capabilities []string       `json:"capabilities,omitempty"`
+	Permissions  []string       `json:"permissions,omitempty"`
+	MCPTools     []ToolManifest `json:"tools,omitempty"`
+	Source       string         `json:"source,omitempty"`
+	Status       string         `json:"status"`
+	Enabled      bool           `json:"enabled"`
+	BuiltIn      bool           `json:"builtIn"`
+	Installed    bool           `json:"installed"`
+	UpdatedAt    time.Time      `json:"updatedAt"`
+	Contract     Contract       `json:"contract,omitempty"`
 }
 
 // Contract is the declarative boundary a plugin may register. It is metadata
@@ -77,9 +82,10 @@ func NewService(db *sql.DB) *Service {
 
 func builtIns() []Plugin {
 	return []Plugin{
-		{ID: "docker", Name: "Docker", Version: "v6", Author: "Server Panel", Description: "Docker 容器与 Compose 管理", Source: "builtin", Enabled: true, BuiltIn: true, Installed: true},
-		{ID: "website", Name: "Website", Version: "v6", Author: "Server Panel", Description: "受控 Nginx 网站管理", Source: "builtin", Enabled: true, BuiltIn: true, Installed: true},
-		{ID: "database", Name: "Database", Version: "v6", Author: "Server Panel", Description: "数据库状态与备份入口", Source: "builtin", Enabled: true, BuiltIn: true, Installed: true},
+		{ID: "docker", Name: "Docker", Version: "v6", Author: "Server Panel", Description: "Docker 容器与 Compose 管理", Type: "builtin", Backend: true, Source: "builtin", Status: "enabled", Enabled: true, BuiltIn: true, Installed: true},
+		{ID: "deployment", Name: "部署中心", Version: "v8.5", Author: "Server Panel", Description: "通过 Agent 执行声明式部署与回滚", Type: "deployment", Backend: true, Frontend: true, Source: "builtin", Status: "enabled", Enabled: true, BuiltIn: true, Installed: true, Permissions: []string{"host.read", "host.deploy"}},
+		{ID: "website", Name: "Website", Version: "v6", Author: "Server Panel", Description: "受控 Nginx 网站管理", Type: "builtin", Backend: true, Source: "builtin", Status: "enabled", Enabled: true, BuiltIn: true, Installed: true},
+		{ID: "database", Name: "Database", Version: "v6", Author: "Server Panel", Description: "数据库状态与备份入口", Type: "builtin", Backend: true, Source: "builtin", Status: "enabled", Enabled: true, BuiltIn: true, Installed: true},
 	}
 }
 
@@ -124,16 +130,20 @@ func (s *Service) Register(ctx context.Context, item Plugin) error {
 	item.Dependencies = normalizeDependencies(item.Dependencies)
 	item.Capabilities = normalizeCapabilities(item.Capabilities)
 	item.Permissions = normalizeCapabilities(item.Permissions)
+	item.MCPTools = normalizeTools(item.MCPTools)
 	item.Contract = normalizeContract(item.Contract)
 	if !item.Installed {
 		item.Installed = true
 	}
+	item.Status = normalizeStatus(item.Status, item.Installed, item.Enabled)
+	item.Enabled = item.Status == "enabled"
 	if item.UpdatedAt.IsZero() {
 		item.UpdatedAt = s.now().UTC()
 	}
 	if s.db != nil {
 		contractJSON, _ := json.Marshal(item.Contract)
-		_, err := s.db.ExecContext(ctx, `INSERT INTO plugins (id,name,version,author,description,dependencies,capabilities,permissions,source,enabled,built_in,installed,contract_json,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, item.ID, item.Name, item.Version, item.Author, item.Description, strings.Join(item.Dependencies, ","), strings.Join(item.Capabilities, ","), strings.Join(item.Permissions, ","), item.Source, boolValue(item.Enabled), boolValue(item.BuiltIn), boolValue(item.Installed), string(contractJSON), item.UpdatedAt.Format(time.RFC3339Nano))
+		toolsJSON, _ := json.Marshal(item.MCPTools)
+		_, err := s.db.ExecContext(ctx, `INSERT INTO plugins (id,name,version,author,description,type,frontend,backend,dependencies,capabilities,permissions,mcp_tools,source,status,enabled,built_in,installed,contract_json,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, item.ID, item.Name, item.Version, item.Author, item.Description, item.Type, boolValue(item.Frontend), boolValue(item.Backend), strings.Join(item.Dependencies, ","), strings.Join(item.Capabilities, ","), strings.Join(item.Permissions, ","), string(toolsJSON), item.Source, item.Status, boolValue(item.Enabled), boolValue(item.BuiltIn), boolValue(item.Installed), string(contractJSON), item.UpdatedAt.Format(time.RFC3339Nano))
 		if err != nil {
 			if strings.Contains(strings.ToLower(err.Error()), "unique") {
 				return ErrExists
@@ -159,6 +169,9 @@ func (s *Service) Install(ctx context.Context, item Plugin) (Plugin, error) {
 	item.Dependencies = normalizeDependencies(item.Dependencies)
 	item.Capabilities = normalizeCapabilities(item.Capabilities)
 	item.Permissions = normalizeCapabilities(item.Permissions)
+	item.MCPTools = normalizeTools(item.MCPTools)
+	item.Status = "installed"
+	item.Enabled = false
 	for _, dependency := range item.Dependencies {
 		if dependency == strings.ToLower(strings.TrimSpace(item.ID)) {
 			return Plugin{}, ErrInvalid
@@ -249,7 +262,11 @@ func (s *Service) SetEnabled(ctx context.Context, id string, enabled bool) (Plug
 		if current.BuiltIn && !enabled {
 			return Plugin{}, ErrProtected
 		}
-		result, err := s.db.ExecContext(ctx, `UPDATE plugins SET enabled=?,updated_at=? WHERE id=?`, boolValue(enabled), s.now().UTC().Format(time.RFC3339Nano), id)
+		status := "disabled"
+		if enabled {
+			status = "enabled"
+		}
+		result, err := s.db.ExecContext(ctx, `UPDATE plugins SET status=?,enabled=?,updated_at=? WHERE id=?`, status, boolValue(enabled), s.now().UTC().Format(time.RFC3339Nano), id)
 		if err != nil {
 			return Plugin{}, err
 		}
@@ -268,6 +285,11 @@ func (s *Service) SetEnabled(ctx context.Context, id string, enabled bool) (Plug
 		return Plugin{}, ErrProtected
 	}
 	item.Enabled, item.UpdatedAt = enabled, s.now().UTC()
+	if enabled {
+		item.Status = "enabled"
+	} else {
+		item.Status = "disabled"
+	}
 	s.items[id] = item
 	return item, nil
 }
@@ -281,7 +303,10 @@ func valid(item Plugin) bool {
 			return false
 		}
 	}
-	if len(item.Author) > 128 || len(item.Description) > 512 || len(item.Source) > 256 {
+	if len(item.Author) > 128 || len(item.Description) > 512 || len(item.Source) > 256 || len(item.Type) > 64 {
+		return false
+	}
+	if item.Status != "" && item.Status != "installed" && item.Status != "enabled" && item.Status != "disabled" && item.Status != "error" {
 		return false
 	}
 	for _, dependency := range item.Dependencies {
@@ -303,6 +328,9 @@ func valid(item Plugin) bool {
 		if !validCapability(permission) {
 			return false
 		}
+	}
+	if err := (Manifest{Name: item.Name, Version: item.Version, Description: item.Description, Type: item.Type, Frontend: item.Frontend, Backend: item.Backend, Permissions: item.Permissions, MCPTools: item.MCPTools}).Validate(); item.Type != "" && err != nil {
+		return false
 	}
 	if len(item.Contract.UIEntry) > 256 || strings.ContainsAny(item.Contract.UIEntry, "\r\n") {
 		return false
@@ -362,10 +390,10 @@ func validCapability(value string) bool {
 }
 
 func ensureSchema(ctx context.Context, db *sql.DB) error {
-	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS plugins (id TEXT PRIMARY KEY,name TEXT NOT NULL,version TEXT NOT NULL,author TEXT NOT NULL DEFAULT '',description TEXT NOT NULL DEFAULT '',dependencies TEXT NOT NULL DEFAULT '',capabilities TEXT NOT NULL DEFAULT '',permissions TEXT NOT NULL DEFAULT '',source TEXT NOT NULL DEFAULT '',enabled INTEGER NOT NULL, built_in INTEGER NOT NULL,installed INTEGER NOT NULL DEFAULT 1,contract_json TEXT NOT NULL DEFAULT '{}',updated_at TEXT NOT NULL);`); err != nil {
+	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS plugins (id TEXT PRIMARY KEY,name TEXT NOT NULL,version TEXT NOT NULL,author TEXT NOT NULL DEFAULT '',description TEXT NOT NULL DEFAULT '',type TEXT NOT NULL DEFAULT '',frontend INTEGER NOT NULL DEFAULT 0,backend INTEGER NOT NULL DEFAULT 0,dependencies TEXT NOT NULL DEFAULT '',capabilities TEXT NOT NULL DEFAULT '',permissions TEXT NOT NULL DEFAULT '',mcp_tools TEXT NOT NULL DEFAULT '[]',source TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'installed',enabled INTEGER NOT NULL, built_in INTEGER NOT NULL,installed INTEGER NOT NULL DEFAULT 1,contract_json TEXT NOT NULL DEFAULT '{}',updated_at TEXT NOT NULL);`); err != nil {
 		return err
 	}
-	for _, column := range []string{"author TEXT NOT NULL DEFAULT ''", "dependencies TEXT NOT NULL DEFAULT ''", "capabilities TEXT NOT NULL DEFAULT ''", "permissions TEXT NOT NULL DEFAULT ''", "source TEXT NOT NULL DEFAULT ''", "installed INTEGER NOT NULL DEFAULT 1", "contract_json TEXT NOT NULL DEFAULT '{}'"} {
+	for _, column := range []string{"author TEXT NOT NULL DEFAULT ''", "dependencies TEXT NOT NULL DEFAULT ''", "capabilities TEXT NOT NULL DEFAULT ''", "permissions TEXT NOT NULL DEFAULT ''", "type TEXT NOT NULL DEFAULT ''", "frontend INTEGER NOT NULL DEFAULT 0", "backend INTEGER NOT NULL DEFAULT 0", "mcp_tools TEXT NOT NULL DEFAULT '[]'", "source TEXT NOT NULL DEFAULT ''", "status TEXT NOT NULL DEFAULT 'installed'", "installed INTEGER NOT NULL DEFAULT 1", "contract_json TEXT NOT NULL DEFAULT '{}'"} {
 		name := strings.Fields(column)[0]
 		var present string
 		err := db.QueryRowContext(ctx, `SELECT name FROM pragma_table_info('plugins') WHERE name=?`, name).Scan(&present)
@@ -381,7 +409,7 @@ func ensureSchema(ctx context.Context, db *sql.DB) error {
 }
 
 func listSQLite(ctx context.Context, db *sql.DB) ([]Plugin, error) {
-	rows, err := db.QueryContext(ctx, `SELECT id,name,version,author,description,dependencies,capabilities,permissions,source,enabled,built_in,installed,contract_json,updated_at FROM plugins ORDER BY name COLLATE NOCASE,id`)
+	rows, err := db.QueryContext(ctx, `SELECT id,name,version,author,description,type,frontend,backend,dependencies,capabilities,permissions,mcp_tools,source,status,enabled,built_in,installed,contract_json,updated_at FROM plugins ORDER BY name COLLATE NOCASE,id`)
 	if err != nil {
 		return nil, err
 	}
@@ -389,16 +417,19 @@ func listSQLite(ctx context.Context, db *sql.DB) ([]Plugin, error) {
 	items := []Plugin{}
 	for rows.Next() {
 		var item Plugin
-		var enabled, builtIn, installed int
-		var dependencies, capabilities, permissions string
+		var frontend, backend, enabled, builtIn, installed int
+		var dependencies, capabilities, permissions, toolsJSON, status string
 		var stamp, contractJSON string
-		if err := rows.Scan(&item.ID, &item.Name, &item.Version, &item.Author, &item.Description, &dependencies, &capabilities, &permissions, &item.Source, &enabled, &builtIn, &installed, &contractJSON, &stamp); err != nil {
+		if err := rows.Scan(&item.ID, &item.Name, &item.Version, &item.Author, &item.Description, &item.Type, &frontend, &backend, &dependencies, &capabilities, &permissions, &toolsJSON, &item.Source, &status, &enabled, &builtIn, &installed, &contractJSON, &stamp); err != nil {
 			return nil, err
 		}
-		item.Enabled, item.BuiltIn, item.Installed = enabled != 0, builtIn != 0, installed != 0
+		item.Frontend, item.Backend = frontend != 0, backend != 0
+		item.Enabled, item.BuiltIn, item.Installed, item.Status = enabled != 0, builtIn != 0, installed != 0, normalizeStatus(status, installed != 0, enabled != 0)
 		item.Dependencies = normalizeDependencies(strings.Split(dependencies, ","))
 		item.Capabilities = normalizeCapabilities(strings.Split(capabilities, ","))
 		item.Permissions = normalizeCapabilities(strings.Split(permissions, ","))
+		_ = json.Unmarshal([]byte(toolsJSON), &item.MCPTools)
+		item.MCPTools = normalizeTools(item.MCPTools)
 		_ = json.Unmarshal([]byte(contractJSON), &item.Contract)
 		item.Contract = normalizeContract(item.Contract)
 		item.UpdatedAt, _ = time.Parse(time.RFC3339Nano, stamp)
@@ -439,6 +470,20 @@ func normalizeCapabilities(items []string) []string {
 		result = append(result, item)
 	}
 	return result
+}
+
+func normalizeStatus(value string, installed, enabled bool) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if value == "installed" || value == "enabled" || value == "disabled" || value == "error" {
+		return value
+	}
+	if !installed {
+		return "error"
+	}
+	if enabled {
+		return "enabled"
+	}
+	return "installed"
 }
 
 func validID(value string) bool {

@@ -3,6 +3,9 @@
 package agentclient
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,7 +24,7 @@ func TestDockerRequestUsesClosedArgumentVocabulary(t *testing.T) {
 		{name: "containers", in: protocol.DockerRequest{Action: "containers"}, want: []string{"ps", "-a", "--format", "{{json .}}"}},
 		{name: "logs", in: protocol.DockerRequest{Action: "logs", ContainerID: "web-1", Tail: 50}, want: []string{"logs", "--tail", "50", "web-1"}},
 		{name: "inspect", in: protocol.DockerRequest{Action: "inspect", ContainerID: "web-1"}, want: []string{"inspect", "--format", "{{json .}}", "web-1"}},
-		{name: "compose", in: protocol.DockerRequest{Action: "compose_ps", ComposeFile: "/opt/panel/compose.yml"}, want: []string{"compose", "-f", "/opt/panel/compose.yml", "ps"}},
+		{name: "compose", in: protocol.DockerRequest{Action: "compose_ps", ComposeFile: "/opt/server-panel/compose/deployments/task-1/compose.yml"}, want: []string{"-f", "/opt/server-panel/compose/deployments/task-1/compose.yml", "ps"}},
 	}
 	for _, testCase := range cases {
 		if err := dockerservice.ValidateRequest(testCase.in); err != nil {
@@ -79,6 +82,38 @@ func TestDockerInspectReturnsOnlySafeSummary(t *testing.T) {
 	output := sanitizeDockerInspect(`{"Id":"abc","Name":"/web","Created":"2026-08-22T00:00:00Z","Config":{"Image":"nginx","Env":["API_KEY=secret-value"]},"State":{"Status":"running","Health":{"Status":"healthy"}},"NetworkSettings":{"Ports":{"80/tcp":[{"HostPort":"8080"}]}}}`)
 	if output == "" || !strings.Contains(output, `"image":"nginx"`) || strings.Contains(output, "API_KEY") || strings.Contains(output, "secret-value") {
 		t.Fatalf("inspect summary leaked or was empty: %s", output)
+	}
+}
+
+func TestSafeDockerErrorIsBoundedAndSecretFree(t *testing.T) {
+	for _, value := range []string{"password=secret-value", strings.Repeat("x", 600), "https://user:pass@example.invalid/image", "-----BEGIN PRIVATE KEY-----", "Bearer opaque-value", "vendor_payload=opaque-value"} {
+		if got := safeDockerError(value); got != "docker operation failed" {
+			t.Fatalf("sensitive docker error %q was returned as %q", value, got)
+		}
+	}
+}
+
+func TestHTTPHealthProbeUsesExpectedStatusWithoutReturningBody(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.WriteHeader(http.StatusNoContent)
+		_, _ = writer.Write([]byte("password=must-not-cross-agent-boundary"))
+	}))
+	defer server.Close()
+	response := runHTTPHealth(context.Background(), protocol.DockerRequest{Action: "health_http", HealthURL: server.URL, HealthMethod: "GET", ExpectedStatus: http.StatusNoContent, HealthTimeout: 5})
+	if !response.Success || response.StatusCode != http.StatusNoContent || response.Output != "" || response.Error != "" {
+		t.Fatalf("unexpected health response: %+v", response)
+	}
+}
+
+func TestHTTPHealthProbeFailureIsStructuredAndBodyFree(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = writer.Write([]byte("token=must-not-cross-agent-boundary"))
+	}))
+	defer server.Close()
+	response := runHTTPHealth(context.Background(), protocol.DockerRequest{Action: "health_http", HealthURL: server.URL, HealthMethod: "GET", ExpectedStatus: http.StatusOK, HealthTimeout: 5})
+	if response.Success || response.StatusCode != http.StatusServiceUnavailable || response.Output != "" || response.Error != "health probe returned unexpected status" {
+		t.Fatalf("unexpected failed health response: %+v", response)
 	}
 }
 

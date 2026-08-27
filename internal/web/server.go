@@ -35,6 +35,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
 	databaseservice "github.com/dapenginfo/server-panel-v4/internal/database"
+	deploymentruntime "github.com/dapenginfo/server-panel-v4/internal/deployment"
 	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
 	"github.com/dapenginfo/server-panel-v4/internal/healthcheck"
@@ -51,10 +52,14 @@ import (
 	hostrepository "github.com/dapenginfo/server-panel-v4/internal/repository/host"
 	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
 	v8server "github.com/dapenginfo/server-panel-v4/internal/server"
+	agentv8service "github.com/dapenginfo/server-panel-v4/internal/service/agent"
 	aiv8service "github.com/dapenginfo/server-panel-v4/internal/service/ai"
+	dashboardv8service "github.com/dapenginfo/server-panel-v4/internal/service/dashboard"
+	deploymentv8service "github.com/dapenginfo/server-panel-v4/internal/service/deployment"
 	dockerv8service "github.com/dapenginfo/server-panel-v4/internal/service/docker"
 	hostservice "github.com/dapenginfo/server-panel-v4/internal/service/host"
 	mcpv8service "github.com/dapenginfo/server-panel-v4/internal/service/mcp"
+	pluginv8service "github.com/dapenginfo/server-panel-v4/internal/service/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
@@ -104,10 +109,12 @@ type Services struct {
 	License             *license.Service
 	Docker              *dockerservice.Service
 	DockerController    *dockerservice.Controller
+	DockerComposeRoots  []string
 	DatabaseService     *databaseservice.Service
 	DatabaseBackups     databaseservice.BackupStore
 	HostMeta            *hostmeta.Service
 	Plugins             *plugin.Service
+	Deployment          *deploymentv8service.Service
 	Automation          *automation.Service
 	MCPRegistry         *mcp.Registry
 	MCP                 *mcp.Gateway
@@ -165,6 +172,25 @@ func NewServer(services Services) *Server {
 	}
 	if services.Plugins == nil {
 		services.Plugins = plugin.NewService(services.Database)
+	}
+	if services.Deployment == nil {
+		var native software.Executor
+		if services.Software != nil {
+			native = services.Software.Executor
+		}
+		var store deploymentruntime.Store = deploymentruntime.NewMemoryStore()
+		if services.Database != nil {
+			store = deploymentruntime.NewSQLiteStore(services.Database)
+		}
+		composeRoots := append([]string(nil), services.DockerComposeRoots...)
+		if len(composeRoots) == 0 {
+			composeRoots = append([]string(nil), dockerservice.DefaultComposeRoots...)
+		}
+		runtime := deploymentruntime.NewService(services.Hosts, services.Plugins, store, deploymentruntime.AgentEnvironmentDetector{Agents: services.Agents, Docker: services.DockerController}, &deploymentruntime.AgentExecutor{Native: native, Operations: services.Operations, Docker: services.DockerController, Files: &deploymentruntime.AgentFileWorkspace{Sessions: services.AgentSessions, Tunnel: services.AgentTunnel}, ComposeRoots: composeRoots}, services.Audit)
+		services.Deployment = deploymentv8service.NewService(runtime)
+		go func() {
+			_, _ = runtime.RecoverInterrupted(context.Background(), hosts.User{ID: "system", Role: "admin"})
+		}()
 	}
 	if services.Automation == nil {
 		if services.Database != nil {
@@ -239,7 +265,7 @@ func NewServer(services Services) *Server {
 	layout = strings.Replace(layout, "{{.Scripts}}", `<script src="/static/generated/v8-hosts-api.js?v=__PANEL_VERSION__"></script><script src="/static/js/v8-hosts-runtime.js?v=__PANEL_VERSION__"></script><script src="/static/js/v74-multihost-runtime.js?v=__PANEL_VERSION__"></script>{{.Scripts}}`, 1)
 	layout = strings.ReplaceAll(layout, "__PANEL_VERSION__", meta.ServerVersion)
 	operationsContent := strings.Replace(productionOperationsContent, "</nav><section", "</nav><div class=\"inline-actions\" data-v5-management-centers><span class=\"connection-note\">Linux 管理中心：</span><a class=\"btn btn-secondary btn-sm\" href=\"/cron\">计划任务</a><a class=\"btn btn-secondary btn-sm\" href=\"/network\">网络</a><a class=\"btn btn-secondary btn-sm\" href=\"/security\">安全</a><a class=\"btn btn-secondary btn-sm\" href=\"/database\">数据库</a><a class=\"btn btn-secondary btn-sm\" href=\"/websites\">网站</a><a class=\"btn btn-secondary btn-sm\" href=\"/apps\">应用中心</a><a class=\"btn btn-secondary btn-sm\" href=\"/plugins\">插件</a><a class=\"btn btn-secondary btn-sm\" href=\"/host-groups\">分组标签</a><a class=\"btn btn-secondary btn-sm\" href=\"/diagnostics\">面板诊断</a><a class=\"btn btn-secondary btn-sm\" href=\"/updates\">更新中心</a></div><section", 1)
-	server := &Server{services: services, mux: http.NewServeMux(), staticFS: staticFS, legacyFS: services.LegacyFS, runtimeMeta: meta, runtimeEvents: runtimecontract.NewBroker(), runtimeShutdown: make(chan struct{}), notificationRead: map[string]bool{}, frontendManifestOK: validateFrontendManifest(manifestFS, meta), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(layout)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), uploadUnavailableShell: template.Must(template.New("production-upload-unavailable").Parse(productionUploadUnavailableContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(productionDashboardContent)), operationsShell: template.Must(template.New("production-operations").Parse(operationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent)), alertsShell: template.Must(template.New("production-alerts").Parse(productionAlertsContent)), settingsShell: template.Must(template.New("production-settings").Parse(productionSettingsContent)), auditShell: template.Must(template.New("production-audit").Parse(productionAuditContent)), taskCenterShell: template.Must(template.New("production-task-center").Parse(productionTaskCenterContent)), systemLogsShell: template.Must(template.New("production-system-logs").Parse(productionSystemLogsContent)), healthChecksShell: template.Must(template.New("production-health-checks").Parse(productionHealthChecksContent)), backupsShell: template.Must(template.New("production-backups").Parse(productionBackupsContent)), licenseShell: template.Must(template.New("production-license").Parse(productionLicenseContent)), dockerShell: template.Must(template.New("production-docker").Parse(productionDockerContent)), linuxToolsShell: template.Must(template.New("production-linux-tools").Parse(productionLinuxToolsContent)), appCenterShell: template.Must(template.New("production-app-center").Parse(productionAppCenterContent)), websiteShell: template.Must(template.New("production-website").Parse(productionWebsiteContent)), pluginsShell: template.Must(template.New("production-plugins").Parse(productionPluginsContent)), hostGroupsShell: template.Must(template.New("production-host-groups").Parse(productionHostGroupsContent)), automationShell: template.Must(template.New("production-automation").Parse(productionAutomationContent)), diagnosticsShell: template.Must(template.New("production-diagnostics").Parse(productionDiagnosticsContent)), updatesShell: template.Must(template.New("production-updates").Parse(productionUpdatesContent))}
+	server := &Server{services: services, mux: http.NewServeMux(), staticFS: staticFS, legacyFS: services.LegacyFS, runtimeMeta: meta, runtimeEvents: runtimecontract.NewBroker(), runtimeShutdown: make(chan struct{}), notificationRead: map[string]bool{}, frontendManifestOK: validateFrontendManifest(manifestFS, meta), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(layout)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), uploadUnavailableShell: template.Must(template.New("production-upload-unavailable").Parse(productionUploadUnavailableContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(v81DashboardTemplate())), operationsShell: template.Must(template.New("production-operations").Parse(operationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent)), alertsShell: template.Must(template.New("production-alerts").Parse(productionAlertsContent)), settingsShell: template.Must(template.New("production-settings").Parse(productionSettingsContent)), auditShell: template.Must(template.New("production-audit").Parse(productionAuditContent)), taskCenterShell: template.Must(template.New("production-task-center").Parse(productionTaskCenterContent)), systemLogsShell: template.Must(template.New("production-system-logs").Parse(productionSystemLogsContent)), healthChecksShell: template.Must(template.New("production-health-checks").Parse(productionHealthChecksContent)), backupsShell: template.Must(template.New("production-backups").Parse(productionBackupsContent)), licenseShell: template.Must(template.New("production-license").Parse(productionLicenseContent)), dockerShell: template.Must(template.New("production-docker").Parse(productionDockerContent)), linuxToolsShell: template.Must(template.New("production-linux-tools").Parse(productionLinuxToolsContent)), appCenterShell: template.Must(template.New("production-app-center").Parse(productionAppCenterContent)), websiteShell: template.Must(template.New("production-website").Parse(productionWebsiteContent)), pluginsShell: template.Must(template.New("production-plugins").Parse(productionPluginsContent)), hostGroupsShell: template.Must(template.New("production-host-groups").Parse(productionHostGroupsContent)), automationShell: template.Must(template.New("production-automation").Parse(productionAutomationContent)), diagnosticsShell: template.Must(template.New("production-diagnostics").Parse(productionDiagnosticsContent)), updatesShell: template.Must(template.New("production-updates").Parse(productionUpdatesContent))}
 	server.routes()
 	server.v8Gateway = server.newV8Gateway()
 	return server
@@ -292,6 +318,24 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 				}
 			}
 			return nil
+		case strings.HasPrefix(path, "/api/v8/plugins"):
+			if request.Method != http.MethodGet && principal.Role != "admin" {
+				return errors.New("admin access required")
+			}
+			return nil
+		case strings.HasPrefix(path, "/api/v8/deployments"):
+			// Planning is read-only and still performs HostAccessResolver checks
+			// in the deployment service. Mutating lifecycle operations remain
+			// administrator-only.
+			if path == "/api/v8/deployments/plan" && request.Method == http.MethodPost {
+				return nil
+			}
+			if request.Method != http.MethodGet && principal.Role != "admin" {
+				return errors.New("admin access required")
+			}
+			return nil
+		case strings.HasPrefix(path, "/api/v8/dashboard"):
+			return nil
 		default:
 			return errors.New("V8 route permission is not configured")
 		}
@@ -322,9 +366,12 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		TrustContractHeader: true,
 	})
 	service := hostservice.NewHostService(hostrepository.NewAccessAdapter(s.services.Hosts))
-	v8api.RegisterHostRoutes(gateway.API(), v8api.NewHostHandler(service))
+	v8api.RegisterHostRoutes(gateway.API(), v8api.NewHostHandler(service, agentv8service.NewService(s.services.Hosts, s.services.Agents, s.services.Inventory, agentv8service.Options{Operations: s.services.Operations, Audit: s.services.Audit})))
+	v8api.RegisterDashboardRoutes(gateway.API(), v8api.NewDashboardHandler(dashboardv8service.NewService(s.services.Dashboard)))
 	v8api.RegisterDockerRoutes(gateway.API(), v8api.NewDockerHandler(dockerv8service.NewService(s.services.DockerController, s.services.Hosts)))
 	v8api.RegisterMCPRoutes(gateway.API(), v8api.NewMCPHandler(mcpv8service.NewService(s.services.MCPRegistry, s.services.MCP)))
+	v8api.RegisterPluginRoutes(gateway.API(), v8api.NewPluginHandler(pluginv8service.NewService(s.services.Plugins, s.services.MCPRegistry, s.services.Audit)))
+	v8api.RegisterDeploymentRoutes(gateway.API(), v8api.NewDeploymentHandler(s.services.Deployment))
 	var aiProviders interface {
 		List(context.Context) []ai.ProviderPublic
 		Save(context.Context, string, ai.ProviderInput) (ai.ProviderPublic, error)
@@ -334,7 +381,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	if s.services.AI != nil {
 		aiProviders = s.services.AI.ProviderStore()
 	}
-	v8api.RegisterAIRoutes(gateway.API(), v8api.NewAIHandler(aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts)))
+	v8api.RegisterAIRoutes(gateway.API(), v8api.NewAIHandler(aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit)))
 	return gateway
 }
 

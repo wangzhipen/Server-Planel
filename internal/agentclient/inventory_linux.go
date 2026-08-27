@@ -56,6 +56,7 @@ func CollectInventory() ([]protocol.InventoryItem, error) {
 	items = append(items, networkInventory()...)
 	items = append(items, processInventory()...)
 	items = append(items, serviceInventory()...)
+	items = append(items, softwareInventory()...)
 	items = append(items, runtimeInventory()...)
 	items = append(items, packageInventory()...)
 	items = append(items, protocol.InventoryItem{Category: "agent", Key: "collected_at", Value: time.Now().UTC().Format(time.RFC3339Nano)})
@@ -66,6 +67,18 @@ func InventoryCapabilities() []string {
 	capabilities := []string{"inventory", "monitoring", "files", "terminal"}
 	if _, err := exec.LookPath("docker"); err == nil {
 		capabilities = append(capabilities, dockerservice.Capability)
+		if _, err := exec.LookPath("docker-compose"); err == nil {
+			capabilities = append(capabilities, "docker_compose")
+		} else if _, err := exec.LookPath("docker"); err == nil {
+			if _, err := runCommand("docker", "compose", "version", "--short"); err == nil {
+				capabilities = append(capabilities, "docker_compose")
+			}
+		}
+	}
+	if _, err := os.Stat("/run/systemd/system"); err == nil {
+		if _, err := exec.LookPath("systemctl"); err == nil {
+			capabilities = append(capabilities, "systemd")
+		}
 	}
 	if _, err := exec.LookPath("mariadb"); err == nil {
 		if _, dumpErr := exec.LookPath("mariadb-dump"); dumpErr == nil {
@@ -188,6 +201,84 @@ func serviceInventory() []protocol.InventoryItem {
 	}
 	items = append(items, protocol.InventoryItem{Category: "service", Key: "unit_count", Value: strconv.Itoa(count)})
 	return items
+}
+
+type softwareProbe struct {
+	Name        string
+	Executables []string
+	Unit        string
+}
+
+// softwareInventory is a bounded, read-only discovery catalog. It uses
+// executable lookup and fixed systemd unit identifiers only; no shell text or
+// user-provided command crosses the Agent boundary.
+func softwareInventory() []protocol.InventoryItem {
+	probes := []softwareProbe{
+		{Name: "docker", Executables: []string{"docker"}, Unit: "docker.service"},
+		{Name: "nginx", Executables: []string{"nginx"}, Unit: "nginx.service"},
+		{Name: "mysql", Executables: []string{"mysqld", "mariadbd"}, Unit: "mysql.service"},
+		{Name: "redis", Executables: []string{"redis-server"}, Unit: "redis.service"},
+		{Name: "java", Executables: []string{"java"}},
+		{Name: "node", Executables: []string{"node"}},
+	}
+	items := make([]protocol.InventoryItem, 0, len(probes))
+	for _, probe := range probes {
+		installed := false
+		for _, executable := range probe.Executables {
+			if _, err := exec.LookPath(executable); err == nil {
+				installed = true
+				break
+			}
+		}
+		status := "unavailable"
+		if installed {
+			status = "installed"
+			if probe.Unit != "" {
+				if _, err := exec.LookPath("systemctl"); err == nil {
+					if err := exec.Command("systemctl", "is-active", "--quiet", probe.Unit).Run(); err == nil {
+						status = "active"
+					} else {
+						status = "inactive"
+					}
+				}
+			}
+		}
+		version := ""
+		if installed {
+			for _, executable := range probe.Executables {
+				if _, err := exec.LookPath(executable); err == nil {
+					version = softwareVersion(executable)
+					if version != "" {
+						break
+					}
+				}
+			}
+		}
+		value, _ := json.Marshal(map[string]any{"installed": installed, "status": status, "version": version, "source": "agent-inventory"})
+		items = append(items, protocol.InventoryItem{Category: "software", Key: probe.Name, Value: string(value)})
+		if probe.Unit != "" {
+			items = append(items, protocol.InventoryItem{Category: "service", Key: probe.Name, Value: status})
+		}
+	}
+	return items
+}
+
+func softwareVersion(executable string) string {
+	output, err := exec.Command(executable, "--version").CombinedOutput()
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(strings.ReplaceAll(string(output), "\r\n", "\n"), "\n")
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			if len(line) > 128 {
+				return line[:128]
+			}
+			return line
+		}
+	}
+	return ""
 }
 
 func runtimeInventory() []protocol.InventoryItem {

@@ -1,0 +1,229 @@
+version: v8
+name: deployment
+routes:
+  - name: deployments.catalog
+    method: GET
+    path: /api/v8/deployments/catalog
+    response: V8DeploymentCatalog
+    permission: authenticated
+  - name: deployments.list
+    method: GET
+    path: /api/v8/deployments
+    response: V8DeploymentTaskList
+    permission: authenticated
+  - name: deployments.plan
+    method: POST
+    path: /api/v8/deployments/plan
+    request: V8DeploymentPlanRequest
+    response: V8DeploymentPlanResult
+    permission: host-access
+  - name: deployments.create
+    method: POST
+    path: /api/v8/deployments
+    request: V8DeploymentCreateRequest
+    response: V8DeploymentTaskResult
+    permission: admin
+  - name: deployments.detail
+    method: GET
+    path: /api/v8/deployments/{taskId}
+    response: V8DeploymentTaskResult
+    permission: authenticated
+  - name: deployments.logs
+    method: GET
+    path: /api/v8/deployments/{taskId}/logs
+    response: V8DeploymentLogs
+    permission: authenticated
+  - name: deployments.start
+    method: POST
+    path: /api/v8/deployments/{taskId}/start
+    response: V8DeploymentTaskResult
+    permission: admin
+  - name: deployments.rollback
+    method: POST
+    path: /api/v8/deployments/{taskId}/rollback
+    request: V8DeploymentConfirmRequest
+    response: V8DeploymentTaskResult
+    permission: admin
+  - name: deployments.cancel
+    method: POST
+    path: /api/v8/deployments/{taskId}/cancel
+    response: V8DeploymentTaskResult
+    permission: admin
+  - name: deployments.retry
+    method: POST
+    path: /api/v8/deployments/{taskId}/retry
+    response: V8DeploymentTaskResult
+    permission: admin
+schema:
+  V8DeploymentRequirement:
+    fields:
+      os: string[]
+      packageManagers: string[]
+      docker: string
+  V8DeploymentInstall:
+    fields:
+      mode: string
+      software: string
+      version: string
+      composeFile: string
+  V8DeploymentHealth:
+    fields:
+      checks: string[]
+      service: string
+      probes: V8DeploymentHealthProbe[]
+  V8DeploymentHealthProbe:
+    fields:
+      type: string
+      url: string
+      method: string
+      expectedStatus: integer
+      timeout: integer
+      interval: integer
+      retries: integer
+  V8DeploymentPackageState:
+    fields:
+      known: boolean
+      existed: boolean
+      version: string
+  V8DeploymentServiceState:
+    fields:
+      known: boolean
+      existed: boolean
+      running: boolean
+      enabled: boolean
+  V8DeploymentComposeState:
+    fields:
+      known: boolean
+      existed: boolean
+      workspaceExisted: boolean
+      installed: boolean
+      version: string
+      project: string
+      file: string
+  V8DeploymentContainerState:
+    fields:
+      id: string
+      name: string
+      status: string
+  V8DeploymentPreState:
+    fields:
+      deploymentType: string
+      package: V8DeploymentPackageState
+      service: V8DeploymentServiceState
+      compose: V8DeploymentComposeState
+      containers: V8DeploymentContainerState[]
+      filesCreated: string[]
+      directoriesCreated: string[]
+      ports: integer[]
+      configuration: string[]
+  V8DeploymentStep:
+    fields:
+      id: string
+      type: string
+      executor: string
+      target: string
+      action: string
+      payload: object
+      order: integer
+      status: string
+      result: string
+  V8DeploymentRollback:
+    fields:
+      mode: string
+      description: string
+  V8DeploymentManifest:
+    fields:
+      id: string
+      name: string
+      version: string
+      description: string
+      requirements: V8DeploymentRequirement
+      install: V8DeploymentInstall
+      health: V8DeploymentHealth
+      rollback: V8DeploymentRollback
+  V8DeploymentEnvironment:
+    fields:
+      os: string
+      osVersion: string
+      architecture: string
+      packageManager: string
+      dockerInstalled: boolean
+      dockerRunning: boolean
+      dockerVersion: string
+      composeAvailable: boolean
+      composeCommand: string
+      systemd: boolean
+      diskBytes: integer
+      memoryBytes: integer
+      ports: integer[]
+  V8DeploymentPrerequisiteResult:
+    fields:
+      available: boolean
+      missing: string[]
+      installable: string[]
+      unsupported: string[]
+      reason: string
+  V8DeploymentCatalog:
+    fields:
+      success: boolean
+      deployments: V8DeploymentManifest[]
+  V8DeploymentPlanRequest:
+    fields:
+      deploymentId: string
+      hostId: string
+  V8DeploymentPlanResult:
+    fields:
+      success: boolean
+      deployment: V8DeploymentManifest
+      environment: V8DeploymentEnvironment
+      prerequisites: V8DeploymentPrerequisiteResult
+      steps: string[]
+      warnings: string[]
+      requiresConfirmation: boolean
+  V8DeploymentCreateRequest:
+    fields:
+      deploymentId: string
+      hostId: string
+      confirm: boolean
+  V8DeploymentConfirmRequest:
+    fields:
+      confirm: boolean
+  V8DeploymentTask:
+    fields:
+      id: string
+      deploymentId: string
+      deploymentName: string
+      hostId: string
+      status: string
+      phase: string
+      progress: integer
+      error: string
+      rollbackAvailable: boolean
+      recoveryState: string
+      retryOf: string
+      attempt: integer
+      preState: V8DeploymentPreState
+      appliedSteps: V8DeploymentStep[]
+      rollbackSteps: V8DeploymentStep[]
+      createdAt: string
+      updatedAt: string
+  V8DeploymentTaskList:
+    fields:
+      success: boolean
+      tasks: V8DeploymentTask[]
+  V8DeploymentTaskResult:
+    fields:
+      success: boolean
+      task: V8DeploymentTask
+  V8DeploymentLog:
+    fields:
+      id: string
+      phase: string
+      message: string
+      level: string
+      createdAt: string
+  V8DeploymentLogs:
+    fields:
+      success: boolean
+      taskId: string
+      logs: V8DeploymentLog[]

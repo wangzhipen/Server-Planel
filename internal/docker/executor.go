@@ -37,7 +37,16 @@ type DockerExecutor interface {
 	ListImages(context.Context) (protocol.DockerResponse, error)
 	ListVolumes(context.Context) (protocol.DockerResponse, error)
 	ContainerLogs(context.Context, string, int) (protocol.DockerResponse, error)
+	InstallCompose(context.Context) (protocol.DockerResponse, error)
+	UninstallCompose(context.Context) (protocol.DockerResponse, error)
 	ComposeAction(context.Context, string, string) (protocol.DockerResponse, error)
+}
+
+// HealthProbeExecutor is an optional Agent-only seam for declarative health
+// probes. Keeping it separate preserves the legacy Docker executor contract
+// while ensuring probes cannot fall back to arbitrary shell execution.
+type HealthProbeExecutor interface {
+	HealthProbe(context.Context, protocol.DockerRequest) (protocol.DockerResponse, error)
 }
 
 // AgentDockerExecutor sends the closed Docker protocol over an authenticated,
@@ -128,9 +137,20 @@ func (e *AgentDockerExecutor) ListVolumes(ctx context.Context) (protocol.DockerR
 func (e *AgentDockerExecutor) ContainerLogs(ctx context.Context, id string, tail int) (protocol.DockerResponse, error) {
 	return e.request(ctx, protocol.DockerRequest{Action: "logs", ContainerID: id, Tail: tail})
 }
+func (e *AgentDockerExecutor) InstallCompose(ctx context.Context) (protocol.DockerResponse, error) {
+	return e.request(ctx, protocol.DockerRequest{Action: "compose_install", Confirm: true})
+}
+
+func (e *AgentDockerExecutor) UninstallCompose(ctx context.Context) (protocol.DockerResponse, error) {
+	return e.request(ctx, protocol.DockerRequest{Action: "compose_uninstall", Confirm: true})
+}
 func (e *AgentDockerExecutor) ComposeAction(ctx context.Context, action, composeFile string) (protocol.DockerResponse, error) {
 	action = strings.ToLower(strings.TrimSpace(action))
 	return e.request(ctx, protocol.DockerRequest{Action: action, ComposeFile: composeFile, Confirm: action != "compose_ps"})
+}
+
+func (e *AgentDockerExecutor) HealthProbe(ctx context.Context, request protocol.DockerRequest) (protocol.DockerResponse, error) {
+	return e.request(ctx, request)
 }
 
 // SSHDockerExecutor runs the same structured Docker vocabulary through an
@@ -165,7 +185,7 @@ func (e *SSHDockerExecutor) run(ctx context.Context, command string) (string, er
 }
 
 func (e *SSHDockerExecutor) Status(ctx context.Context) (protocol.DockerResponse, error) {
-	output, err := e.run(ctx, "if ! command -v docker >/dev/null 2>&1; then printf '__PANEL_DOCKER_NOT_INSTALLED__'; else docker --version; printf '\\n__PANEL_SERVER__\\n'; docker version --format '{{.Server.Version}}' 2>/dev/null || true; printf '\\n__PANEL_COMPOSE__\\n'; docker compose version --short 2>/dev/null || true; fi")
+	output, err := e.run(ctx, "if ! command -v docker >/dev/null 2>&1; then printf '__PANEL_DOCKER_NOT_INSTALLED__'; else docker --version; printf '\\n__PANEL_SERVER__\\n'; docker version --format '{{.Server.Version}}' 2>/dev/null || true; printf '\\n__PANEL_COMPOSE__\\n'; if command -v docker-compose >/dev/null 2>&1; then docker-compose --version 2>/dev/null || true; else docker compose version --short 2>/dev/null || true; fi; fi")
 	if err != nil && strings.TrimSpace(output) == "" {
 		return protocol.DockerResponse{}, err
 	}
@@ -281,6 +301,12 @@ func (e *SSHDockerExecutor) ContainerLogs(ctx context.Context, id string, tail i
 	}
 	return protocol.DockerResponse{Success: true, Logs: SplitLogs(output), Output: output}, nil
 }
+func (e *SSHDockerExecutor) InstallCompose(context.Context) (protocol.DockerResponse, error) {
+	return protocol.DockerResponse{}, ErrUnsupportedMode
+}
+func (e *SSHDockerExecutor) UninstallCompose(context.Context) (protocol.DockerResponse, error) {
+	return protocol.DockerResponse{}, ErrUnsupportedMode
+}
 func (e *SSHDockerExecutor) ComposeAction(ctx context.Context, action, composeFile string) (protocol.DockerResponse, error) {
 	if e == nil {
 		return protocol.DockerResponse{}, ErrSSHUnavailable
@@ -294,15 +320,20 @@ func (e *SSHDockerExecutor) ComposeAction(ctx context.Context, action, composeFi
 	if err != nil {
 		return protocol.DockerResponse{}, err
 	}
-	verb := map[string]string{"compose_ps": "ps", "compose_up": "up -d", "compose_down": "down"}[action]
+	verb := map[string]string{"compose_validate": "config", "compose_ps": "ps", "compose_up": "up -d", "compose_down": "down"}[action]
 	if verb == "" {
 		return protocol.DockerResponse{}, ErrInvalid
 	}
-	output, err := e.run(ctx, "docker compose -f "+shellQuote(resolved)+" "+verb)
+	composeFileArg := shellQuote(resolved)
+	output, err := e.run(ctx, "if command -v docker-compose >/dev/null 2>&1; then docker-compose -f "+composeFileArg+" "+verb+"; else docker compose -f "+composeFileArg+" "+verb+"; fi")
 	if err != nil {
 		return protocol.DockerResponse{}, err
 	}
 	return protocol.DockerResponse{Success: true, Output: output}, nil
+}
+
+func (e *SSHDockerExecutor) HealthProbe(context.Context, protocol.DockerRequest) (protocol.DockerResponse, error) {
+	return protocol.DockerResponse{}, ErrUnsupportedMode
 }
 
 func (e *SSHDockerExecutor) resolveComposePath(ctx context.Context, composeFile string) (string, error) {
@@ -476,8 +507,18 @@ func executeRequest(ctx context.Context, executor DockerExecutor, request protoc
 		return executor.ListVolumes(ctx)
 	case "logs":
 		return executor.ContainerLogs(ctx, request.ContainerID, request.Tail)
-	case "compose_ps", "compose_up", "compose_down":
+	case "compose_install":
+		return executor.InstallCompose(ctx)
+	case "compose_uninstall":
+		return executor.UninstallCompose(ctx)
+	case "compose_validate", "compose_ps", "compose_up", "compose_down":
 		return executor.ComposeAction(ctx, strings.ToLower(strings.TrimSpace(request.Action)), request.ComposeFile)
+	case "health_http", "health_tcp":
+		probe, ok := executor.(HealthProbeExecutor)
+		if !ok {
+			return protocol.DockerResponse{}, ErrUnsupportedMode
+		}
+		return probe.HealthProbe(ctx, request)
 	default:
 		return protocol.DockerResponse{}, fmt.Errorf("%w: action", ErrInvalid)
 	}

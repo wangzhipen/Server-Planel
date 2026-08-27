@@ -53,6 +53,23 @@ func TestSnapshotAggregatesOnlyAuthorizedHostsAndLiveSignals(t *testing.T) {
 	if len(snapshot.HostDetails) != 2 || snapshot.HostDetails[0].ID == "hidden" || snapshot.CapturedAt != now {
 		t.Fatalf("host details = %#v", snapshot.HostDetails)
 	}
+	if snapshot.Health.Score <= 0 || snapshot.Health.Status == "" || !snapshot.Health.AISuggestion.Enabled {
+		t.Fatalf("health summary = %#v", snapshot.Health)
+	}
+}
+
+func TestHealthSummaryRaisesReadOnlyOperationsRisks(t *testing.T) {
+	snapshot := Snapshot{
+		Hosts:      HostAggregate{Total: 2, Offline: 1, Unknown: 1},
+		Monitoring: MetricAggregate{HostsReporting: 2, CPUUsage: 92, MemoryUsage: 88, DiskUsage: 91},
+	}
+	applyHealthSummary(&snapshot)
+	if snapshot.Health.Score >= 70 || snapshot.Health.Status != "critical" || len(snapshot.Health.Risks) < 3 {
+		t.Fatalf("health risk summary = %#v", snapshot.Health)
+	}
+	if !snapshot.Health.AISuggestion.ReadOnly || snapshot.Health.AISuggestion.Kind != "host" {
+		t.Fatalf("AI suggestion = %#v", snapshot.Health.AISuggestion)
+	}
 }
 
 func TestSnapshotDoesNotClaimDirectHostOnlineWithoutSignal(t *testing.T) {

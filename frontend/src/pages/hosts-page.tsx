@@ -1,0 +1,76 @@
+import { useEffect } from "react";
+import { Activity, Cpu, HardDrive, Loader2, MemoryStick, RefreshCw, Server, Sparkles } from "lucide-react";
+import { v8Api, type V8HostCapabilities } from "@/api/v8";
+import { useAsync } from "@/hooks/use-async";
+import { useAppStore } from "@/stores/app-store";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useI18n } from "@/i18n";
+import { statusLabel } from "@/i18n/status";
+import { errorMessage } from "@/errors";
+
+function statusVariant(status?: string) {
+  if (status === "online" || status === "active" || status === "running") return "success" as const;
+  if (status === "offline" || status === "failed") return "danger" as const;
+  return "warning" as const;
+}
+
+export function HostsPage({ onNavigate }: { onNavigate: (path: string) => void }) {
+  const { t } = useI18n();
+  const { selectedHostId, setSelectedHostId } = useAppStore();
+  const hosts = useAsync(v8Api.listHosts, []);
+  useEffect(() => {
+    if (!selectedHostId && hosts.data?.hosts[0]) setSelectedHostId(hosts.data.hosts[0].id);
+  }, [hosts.data, selectedHostId, setSelectedHostId]);
+  const capabilities = useAsync(() => selectedHostId ? v8Api.getHostCapabilities(selectedHostId) : Promise.reject(new Error(t("common.chooseHost"))), [selectedHostId, t]);
+  const selectedHost = hosts.data?.hosts.find((host) => host.id === selectedHostId);
+  const system = capabilities.data?.system;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end"><div><p className="text-2xl font-semibold tracking-tight">{t("hosts.title")}</p><p className="mt-1 text-sm text-muted-foreground">{t("hosts.description")}</p></div><div className="flex gap-2"><Button variant="secondary" disabled={!selectedHostId} onClick={() => onNavigate("/diagnostic")}><Sparkles className="h-4 w-4" />{t("hosts.diagnose")}</Button><Button variant="outline" onClick={hosts.reload}><RefreshCw className="h-4 w-4" />{t("hosts.refresh")}</Button></div></div>
+      {hosts.error && <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30"><CardContent className="pt-5 text-sm text-amber-800 dark:text-amber-200">{t("hosts.capabilitiesUnavailable", { message: errorMessage(hosts.error, t) })}</CardContent></Card>}
+      <div className="grid gap-6 xl:grid-cols-[.8fr_1.2fr]">
+        <Card>
+          <CardHeader><CardTitle>{t("hosts.listTitle")}</CardTitle><CardDescription>{t("hosts.connectedCount", { count: hosts.data?.hosts.length || 0 })}</CardDescription></CardHeader>
+          <CardContent className="space-y-2">
+            {hosts.loading && <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />}
+            {hosts.data?.hosts.map((host) => <button type="button" key={host.id} onClick={() => setSelectedHostId(host.id)} className={"flex w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors " + (host.id === selectedHostId ? "border-primary bg-accent/70" : "hover:bg-muted/60")}><div className="grid h-10 w-10 place-items-center rounded-lg bg-muted"><Server className="h-4 w-4" /></div><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{host.name || host.address}</p><p className="mt-1 truncate text-xs text-muted-foreground">{host.address} · {host.os || t("hosts.systemUnknown")}</p></div><Badge variant={host.enabled ? "success" : "warning"}>{host.enabled ? t("hosts.enabled") : t("hosts.disabled")}</Badge></button>)}
+            {!hosts.loading && !hosts.data?.hosts.length && <p className="py-8 text-center text-sm text-muted-foreground">{t("common.noHostData")}</p>}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader><div className="flex items-start justify-between gap-3"><div><CardTitle>{selectedHost?.name || t("hosts.selectTitle")}</CardTitle><CardDescription>{selectedHost?.address || t("hosts.selectHint")}</CardDescription></div>{capabilities.data && <Badge variant={statusVariant(capabilities.data.agent.status)}>{statusLabel(capabilities.data.agent.status, t)}</Badge>}</div></CardHeader>
+          <CardContent>
+            {!selectedHostId ? <EmptyState label={t("common.chooseHost")} /> : capabilities.loading ? <div className="flex justify-center py-12"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div> : capabilities.error ? <p className="py-10 text-sm text-muted-foreground">{t("hosts.capabilitiesUnavailable", { message: errorMessage(capabilities.error, t) })}</p> : <Tabs defaultValue="system"><TabsList><TabsTrigger value="system">{t("hosts.systemOverview")}</TabsTrigger><TabsTrigger value="services">{t("hosts.serviceCapabilities")}</TabsTrigger><TabsTrigger value="software">{t("hosts.softwareDiscovery")}</TabsTrigger></TabsList><TabsContent value="system"><SystemOverview capabilities={capabilities.data} system={system} /></TabsContent><TabsContent value="services"><ServiceTable capabilities={capabilities.data} /></TabsContent><TabsContent value="software"><SoftwareTable capabilities={capabilities.data} /></TabsContent></Tabs>}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function SystemOverview({ capabilities, system }: { capabilities?: V8HostCapabilities; system?: V8HostCapabilities["system"] }) {
+  const { t } = useI18n();
+  return <div className="space-y-5"><div className="grid gap-3 sm:grid-cols-3"><Info icon={Cpu} label={t("hosts.cpuModel")} value={system?.cpuModel || "—"} /><Info icon={MemoryStick} label={t("hosts.memoryInfo")} value={system?.memory ? t("common.collected") : "—"} /><Info icon={HardDrive} label={t("hosts.diskInfo")} value={system?.disks?.length ? t("common.mountPoints", { count: system.disks.length }) : "—"} /></div><div className="grid gap-3 sm:grid-cols-2"><Detail label={t("hosts.hostname")} value={system?.hostname} /><Detail label={t("hosts.systemVersion")} value={(system?.os || "—") + " " + (system?.osVersion || "")} /><Detail label={t("hosts.kernel")} value={system?.kernel} /><Detail label={t("hosts.architecture")} value={system?.architecture} /><Detail label={t("common.agent")} value={capabilities?.agent.version || "—"} /><Detail label={t("hosts.lastHeartbeat")} value={capabilities?.agent.lastHeartbeat || "—"} /></div></div>;
+}
+function ServiceTable({ capabilities }: { capabilities?: V8HostCapabilities }) {
+  const { t } = useI18n();
+  return <Table><TableHeader><TableRow><TableHead>{t("hosts.services")}</TableHead><TableHead>{t("common.status")}</TableHead><TableHead>{t("hosts.capability")}</TableHead></TableRow></TableHeader><TableBody>{capabilities?.services?.map((service) => <TableRow key={service.name}><TableCell className="font-medium">{service.name}</TableCell><TableCell><Badge variant={statusVariant(service.status)}>{statusLabel(service.status, t)}</Badge></TableCell><TableCell className="text-xs text-muted-foreground">{service.canViewLogs ? t("hosts.canViewLogs") : t("hosts.noLogPermission")}{service.canRestart ? " · " + t("hosts.canRestart") : ""}</TableCell></TableRow>)}</TableBody></Table>;
+}
+function SoftwareTable({ capabilities }: { capabilities?: V8HostCapabilities }) {
+  const { t } = useI18n();
+  return <Table><TableHeader><TableRow><TableHead>{t("hosts.software")}</TableHead><TableHead>{t("hosts.install")}</TableHead><TableHead>{t("common.status")}</TableHead></TableRow></TableHeader><TableBody>{capabilities?.software?.map((software) => <TableRow key={software.name}><TableCell className="font-medium">{software.name}</TableCell><TableCell><Badge variant={software.installed ? "success" : "secondary"}>{software.installed ? t("common.installed") : t("common.notFound")}</Badge></TableCell><TableCell className="text-sm text-muted-foreground">{statusLabel(software.status, t)}</TableCell></TableRow>)}</TableBody></Table>;
+}
+function Info({ icon: Icon, label, value }: { icon: typeof Activity; label: string; value: string }) {
+  return <div className="rounded-lg border bg-muted/30 p-4"><Icon className="h-4 w-4 text-primary" /><p className="mt-3 text-xs text-muted-foreground">{label}</p><p className="mt-1 truncate text-sm font-medium">{value}</p></div>;
+}
+function Detail({ label, value }: { label: string; value?: string }) {
+  return <div className="flex items-center justify-between border-b py-3 text-sm last:border-0"><span className="text-muted-foreground">{label}</span><span className="max-w-[60%] truncate font-medium">{value || "—"}</span></div>;
+}
+function EmptyState({ label }: { label: string }) {
+  return <div className="flex flex-col items-center justify-center py-12 text-sm text-muted-foreground"><Activity className="mb-3 h-6 w-6" />{label}</div>;
+}

@@ -17,6 +17,21 @@
   function pathWithID(path, key, value) { return path.replace(key, encodeURIComponent(value)); }
   function listHosts(options) { return request("/api/v8/hosts", options); }
   function getHost(hostID, options) { return request(pathWithID("/api/v8/hosts/{hostId}", "{hostId}", hostID), options); }
+  function getDashboardOperations(options) { return request("/api/v8/dashboard/operations", options); }
+  function getHostCapabilities(hostID, options) { return request(pathWithID("/api/v8/hosts/{hostId}/capabilities", "{hostId}", hostID), options); }
+  function listHostServices(hostID, options) { return request(pathWithID("/api/v8/hosts/{hostId}/services", "{hostId}", hostID), options); }
+  function getServiceLogs(hostID, serviceName, options) {
+    var path = pathWithID(pathWithID("/api/v8/hosts/{hostId}/services/{serviceName}/logs", "{hostId}", hostID), "{serviceName}", serviceName);
+    return request(path + (options && options.query || ""), options);
+  }
+  function restartService(hostID, serviceName, payload, options) {
+    var path = pathWithID(pathWithID("/api/v8/hosts/{hostId}/services/{serviceName}/restart", "{hostId}", hostID), "{serviceName}", serviceName);
+    return request(path, jsonOptions(Object.assign({}, options, { method: "POST" }), payload));
+  }
+  function serviceAction(hostID, serviceName, payload, options) {
+    var path = pathWithID(pathWithID("/api/v8/hosts/{hostId}/services/{serviceName}/action", "{hostId}", hostID), "{serviceName}", serviceName);
+    return request(path, jsonOptions(Object.assign({}, options, { method: "POST" }), payload));
+  }
   function getDockerSnapshot(hostID, options) { return request(pathWithID("/api/v8/hosts/{hostId}/docker", "{hostId}", hostID), options); }
   function getDockerLogs(hostID, options) { return request(pathWithID("/api/v8/hosts/{hostId}/docker/logs", "{hostId}", hostID) + (options && options.query || ""), options); }
   function dockerAction(hostID, payload, options) { return request(pathWithID("/api/v8/hosts/{hostId}/docker", "{hostId}", hostID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
@@ -24,6 +39,22 @@
   function listMCPTools(options) { return request("/api/v8/mcp/tools", options); }
   function listMCPConnectors(options) { return request("/api/v8/mcp/connectors", options); }
   function invokeMCP(payload, options) { return request("/api/v8/mcp/invoke", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function listPlugins(options) { return request("/api/v8/plugins", options); }
+  function getPlugin(pluginID, options) { return request(pathWithID("/api/v8/plugins/{pluginId}", "{pluginId}", pluginID), options); }
+  function getPluginContract(pluginID, options) { return request(pathWithID("/api/v8/plugins/{pluginId}/contract", "{pluginId}", pluginID), options); }
+  function installPlugin(payload, options) { return request("/api/v8/plugins", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function updatePluginState(pluginID, payload, options) { return request(pathWithID("/api/v8/plugins/{pluginId}/state", "{pluginId}", pluginID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
+  function uninstallPlugin(pluginID, options) { return request(pathWithID("/api/v8/plugins/{pluginId}", "{pluginId}", pluginID), Object.assign({}, options, { method: "DELETE" })); }
+  function listDeploymentCatalog(options) { return request("/api/v8/deployments/catalog", options); }
+  function listDeployments(options) { return request("/api/v8/deployments", options); }
+  function planDeployment(payload, options) { return request("/api/v8/deployments/plan", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function createDeployment(payload, options) { return request("/api/v8/deployments", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function getDeployment(taskID, options) { return request(pathWithID("/api/v8/deployments/{taskId}", "{taskId}", taskID), options); }
+  function getDeploymentLogs(taskID, options) { return request(pathWithID("/api/v8/deployments/{taskId}/logs", "{taskId}", taskID) + (options && options.query || ""), options); }
+  function startDeployment(taskID, options) { return request(pathWithID("/api/v8/deployments/{taskId}/start", "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
+  function rollbackDeployment(taskID, payload, options) { return request(pathWithID("/api/v8/deployments/{taskId}/rollback", "{taskId}", taskID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function cancelDeployment(taskID, options) { return request(pathWithID("/api/v8/deployments/{taskId}/cancel", "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
+  function retryDeployment(taskID, options) { return request(pathWithID("/api/v8/deployments/{taskId}/retry", "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
   function listAIProviders(options) { return request("/api/v8/ai/providers", options); }
   function createAIProvider(payload, options) { return request("/api/v8/ai/providers", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function updateAIProvider(providerID, payload, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}", "{providerId}", providerID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
@@ -37,6 +68,7 @@
     if (!response.ok) throw new Error("V8 AI request failed: " + response.status);
     return response;
   }
+  function diagnoseAI(payload, options) { return request("/api/v8/ai/diagnostics", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getAICapability(providerID, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}/capability", "{providerId}", providerID), options); }
   function testAICapability(providerID, payload, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}/capability", "{providerId}", providerID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getAICapabilityOverride(providerID, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}/capability-override", "{providerId}", providerID), options); }
@@ -44,12 +76,17 @@
   function deleteAICapabilityOverride(providerID, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}/capability-override", "{providerId}", providerID), Object.assign({}, options, { method: "DELETE" })); }
   root.SERVER_PANEL_V8_API = Object.freeze({
     listHosts: listHosts, getHost: getHost,
+    getDashboardOperations: getDashboardOperations, getHostCapabilities: getHostCapabilities,
+    listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService, serviceAction: serviceAction,
     getDockerSnapshot: getDockerSnapshot, getDockerLogs: getDockerLogs, dockerAction: dockerAction,
     getMCPContract: getMCPContract, listMCPTools: listMCPTools, listMCPConnectors: listMCPConnectors, invokeMCP: invokeMCP,
+    listPlugins: listPlugins, getPlugin: getPlugin, getPluginContract: getPluginContract, installPlugin: installPlugin, updatePluginState: updatePluginState, uninstallPlugin: uninstallPlugin,
     listAIProviders: listAIProviders, createAIProvider: createAIProvider, updateAIProvider: updateAIProvider, deleteAIProvider: deleteAIProvider,
     listAIConversations: listAIConversations, createAIConversation: createAIConversation,
-    getAIConversation: getAIConversation, chatAI: chatAI, getAICapability: getAICapability, testAICapability: testAICapability,
+    getAIConversation: getAIConversation, chatAI: chatAI, diagnoseAI: diagnoseAI, getAICapability: getAICapability, testAICapability: testAICapability,
     getAICapabilityOverride: getAICapabilityOverride, saveAICapabilityOverride: saveAICapabilityOverride, deleteAICapabilityOverride: deleteAICapabilityOverride,
-    contractHash: "98e614c3626142dffc9fe60bb4f3b866a8e687dead8abf97b283a1a2f3b465d6"
+    listDeploymentCatalog: listDeploymentCatalog, listDeployments: listDeployments, planDeployment: planDeployment, createDeployment: createDeployment,
+     getDeployment: getDeployment, getDeploymentLogs: getDeploymentLogs, startDeployment: startDeployment, rollbackDeployment: rollbackDeployment, cancelDeployment: cancelDeployment, retryDeployment: retryDeployment,
+    contractHash: "56a3534354849e16a3507d3155ce4ad013eaac95433f34512d823dcff8ff2d2d"
   });
 })(globalThis);

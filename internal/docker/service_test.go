@@ -39,6 +39,30 @@ func TestValidateRequestRejectsShellAndUnsafeTargets(t *testing.T) {
 	if err := ValidateRequest(protocol.DockerRequest{Action: "volumes"}); err != nil {
 		t.Fatalf("volume listing rejected: %v", err)
 	}
+	if err := ValidateRequest(protocol.DockerRequest{Action: "compose_install"}); err == nil {
+		t.Fatal("compose installation without confirmation was accepted")
+	}
+	if err := ValidateRequest(protocol.DockerRequest{Action: "compose_install", Confirm: true}); err != nil {
+		t.Fatalf("confirmed compose installation rejected: %v", err)
+	}
+	if err := ValidateRequest(protocol.DockerRequest{Action: "compose_validate", ComposeFile: "/opt/server-panel/compose/stack.yml"}); err != nil {
+		t.Fatalf("compose validation rejected: %v", err)
+	}
+	if err := ValidateRequest(protocol.DockerRequest{Action: "health_http", HealthURL: "http://127.0.0.1:8088/", HealthMethod: "GET", ExpectedStatus: 200, HealthTimeout: 5}); err != nil {
+		t.Fatalf("loopback HTTP health probe rejected: %v", err)
+	}
+	if err := ValidateRequest(protocol.DockerRequest{Action: "health_tcp", HealthURL: "tcp://127.0.0.1:8088", HealthTimeout: 5}); err != nil {
+		t.Fatalf("loopback TCP health probe rejected: %v", err)
+	}
+	for _, request := range []protocol.DockerRequest{
+		{Action: "health_http", HealthURL: "http://10.0.0.1:8088/", ExpectedStatus: 200},
+		{Action: "health_http", HealthURL: "http://127.0.0.1:8088/", ExpectedStatus: 200, HealthMethod: "POST"},
+		{Action: "health_tcp", HealthURL: "tcp://127.0.0.1:8088/path"},
+	} {
+		if ValidateRequest(request) == nil {
+			t.Fatalf("unsafe health probe %#v was accepted", request)
+		}
+	}
 }
 
 func TestServiceReplacesSnapshotAndRetainsRealFields(t *testing.T) {
