@@ -114,7 +114,7 @@ func (s *Service) Capabilities(ctx context.Context, actor hosts.User, hostID str
 		if err != nil {
 			return Capabilities{}, err
 		}
-		result.Agent = AgentStatus{AgentID: record.AgentID, Version: record.Version, Status: record.Status, Capabilities: append([]string(nil), record.Identity.Capabilities...)}
+		result.Agent = AgentStatus{AgentID: record.AgentID, Version: record.Version, Status: record.Status, Capabilities: NormalizeCapabilities(record.Identity.Capabilities)}
 		if !record.LastHeartbeat.IsZero() {
 			result.Agent.LastHeartbeat = record.LastHeartbeat.UTC().Format("2006-01-02T15:04:05.999999999Z07:00")
 		}
@@ -147,11 +147,63 @@ func (s *Service) ListServices(ctx context.Context, actor hosts.User, hostID str
 		}
 		services := parseServiceOutput(result.Output)
 		if len(services) > 0 {
-			return services, nil
+			return applyServicePermissions(actor, services), nil
 		}
 	}
 	_, services := s.inventoryServices(ctx, hostID)
-	return services, nil
+	return applyServicePermissions(actor, services), nil
+}
+
+// NormalizeCapabilities preserves the Agent's legacy capability names and
+// adds the stable business-level names consumed by V8 clients. The mapping is
+// deliberately closed: a capability is advertised only when its existing
+// Agent operation family is present.
+func NormalizeCapabilities(values []string) []string {
+	aliases := map[string][]string{
+		"inventory":           {"system.info", "software.list"},
+		"monitoring":          {"monitor.realtime", "monitor.history"},
+		"files":               {"files.list", "files.read", "files.write", "files.upload", "files.download"},
+		"terminal":            {"terminal.open", "terminal.resize"},
+		"docker_management":   {"docker.read", "docker.container.manage", "docker.image.read", "docker.network.read", "docker.volume.read"},
+		"docker_compose":      {"docker.compose"},
+		"systemd":             {"service.list", "service.status", "service.logs", "service.start", "service.stop", "service.restart"},
+		"database_management": {"database.read", "database.manage"},
+	}
+	seen := map[string]struct{}{}
+	result := make([]string, 0, len(values))
+	appendValue := func(value string) {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			return
+		}
+		key := strings.ToLower(value)
+		if _, ok := seen[key]; ok {
+			return
+		}
+		seen[key] = struct{}{}
+		result = append(result, value)
+	}
+	for _, value := range values {
+		appendValue(value)
+		for _, alias := range aliases[strings.ToLower(strings.TrimSpace(value))] {
+			appendValue(alias)
+		}
+	}
+	sort.SliceStable(result, func(i, j int) bool { return strings.ToLower(result[i]) < strings.ToLower(result[j]) })
+	return result
+}
+
+func applyServicePermissions(actor hosts.User, services []ServiceCapability) []ServiceCapability {
+	if actor.Role == "admin" {
+		return services
+	}
+	for index := range services {
+		services[index].CanStart = false
+		services[index].CanStop = false
+		services[index].CanRestart = false
+		services[index].RestartRequiresConfirm = false
+	}
+	return services
 }
 
 func (s *Service) ServiceLogs(ctx context.Context, actor hosts.User, hostID, serviceName string) ([]string, error) {

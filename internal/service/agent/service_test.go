@@ -72,9 +72,50 @@ func TestCapabilitiesUsesAgentIdentityInventoryAndHostPermission(t *testing.T) {
 	if result.Software[0].Name != "docker" || !result.Software[0].Installed || result.Services[0].Name != "nginx" {
 		t.Fatalf("capability details = %#v %#v", result.Software, result.Services)
 	}
+	if !containsCapability(result.Agent.Capabilities, "system.info") || !containsCapability(result.Agent.Capabilities, "software.list") {
+		t.Fatalf("normalized capabilities = %#v", result.Agent.Capabilities)
+	}
 	if _, err := service.Capabilities(context.Background(), hosts.User{ID: "member", Role: "member"}, "denied"); err != hosts.ErrDenied {
 		t.Fatalf("denied capability error = %v", err)
 	}
+}
+
+func TestAgentCapabilityNormalizeTest(t *testing.T) {
+	values := NormalizeCapabilities([]string{"monitoring", "docker_management", "monitoring"})
+	for _, expected := range []string{"monitoring", "monitor.realtime", "monitor.history", "docker.read", "docker.container.manage"} {
+		if !containsCapability(values, expected) {
+			t.Fatalf("capability %q missing from %#v", expected, values)
+		}
+	}
+	if containsCapability(values, "docker.write") {
+		t.Fatalf("unexpected unbounded capability in %#v", values)
+	}
+}
+
+func TestAgentCapabilityPermissionTest(t *testing.T) {
+	service := NewService(fakeAccess{}, nil, nil, Options{Operations: &fakeOperations{}})
+	member, err := service.ListServices(context.Background(), hosts.User{ID: "member", Role: "member"}, "host-1")
+	if err != nil || len(member) != 2 {
+		t.Fatalf("member services=%#v err=%v", member, err)
+	}
+	for _, item := range member {
+		if item.CanStart || item.CanStop || item.CanRestart || item.RestartRequiresConfirm {
+			t.Fatalf("member mutation permission leaked into capability response: %#v", item)
+		}
+	}
+	admin, err := service.ListServices(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "host-1")
+	if err != nil || !admin[0].CanRestart {
+		t.Fatalf("admin services=%#v err=%v", admin, err)
+	}
+}
+
+func containsCapability(values []string, expected string) bool {
+	for _, value := range values {
+		if value == expected {
+			return true
+		}
+	}
+	return false
 }
 
 func TestServiceWorkflowUsesBoundedOperationsAndAdminConfirmation(t *testing.T) {

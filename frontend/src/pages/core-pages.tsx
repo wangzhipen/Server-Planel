@@ -13,6 +13,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
+import { normalizeTerminalInput, terminalOutputFromFrame } from "@/api/terminal";
+import { hasCapability } from "@/api/capabilities";
 
 type JsonRecord = Record<string, unknown>;
 type HostPageProps = { hostId?: string };
@@ -40,7 +42,7 @@ function useCoreHosts(preferredHostId?: string) {
   const connectionMode = String(host?.connectionMode || "agent").toLowerCase();
   const agent = capabilities.data?.agent;
   const hostReady = Boolean(activeHostId && capabilities.data && !capabilities.error && (connectionMode === "direct" || agent?.status === "online"));
-  const canUseCapability = (name: string) => connectionMode === "direct" ? hostReady : hostReady && Boolean(agent?.capabilities?.some((item) => item.toLowerCase() === name.toLowerCase()));
+  const canUseCapability = (name: string) => connectionMode === "direct" ? hostReady : hostReady && hasCapability(agent?.capabilities, name);
   const hostReadyMessage = capabilities.loading ? t("core.loading") : capabilities.error ? errorMessage(capabilities.error, t) : t("core.offlineHint");
   return { hosts, host, hostId: activeHostId, setSelectedHostId, capabilities, hostReady, canUseCapability, hostReadyMessage };
 }
@@ -72,7 +74,7 @@ export function HostWorkspacePage({ hostId, section = "overview", onNavigate }: 
   const agent = capabilities.data?.agent;
   const hostReadyBase = Boolean(capabilities.data && !capabilities.error && (connectionMode === "direct" || agent?.status === "online"));
   const hostReadyMessage = capabilities.loading ? t("core.loading") : capabilities.error ? errorMessage(capabilities.error, t) : t("core.offlineHint");
-  const canUseCapability = (name: string) => connectionMode === "direct" ? hostReadyBase : hostReadyBase && Boolean(agent?.capabilities?.some((item) => item.toLowerCase() === name.toLowerCase()));
+  const canUseCapability = (name: string) => connectionMode === "direct" ? hostReadyBase : hostReadyBase && hasCapability(agent?.capabilities, name);
   const capabilityForSection: Partial<Record<WorkspaceSection, string>> = { monitoring: "monitoring", terminal: "terminal", files: "files", transfers: "files", services: "services", processes: "processes", ports: "network", software: "software", cron: "cron", network: "network", docker: "docker", websites: "website", database: "database", diagnostic: "monitoring" };
   const sectionReady = (value: WorkspaceSection) => !capabilityForSection[value] || canUseCapability(capabilityForSection[value] as string);
   const readinessMessage = (value: WorkspaceSection) => !hostReadyBase ? hostReadyMessage : sectionReady(value) ? "" : t("core.noCapability");
@@ -128,8 +130,8 @@ function HistoryTable({ points, loading, error }: { points: Array<Record<string,
 export function TerminalPage({ hostId: preferredHostId, hostReady: requestedHostReady, hostReadyMessage: requestedHostReadyMessage }: HostReadyProps = {}) {
   const { t } = useI18n(); const { hosts, hostId, host, setSelectedHostId, capabilities, canUseCapability, hostReadyMessage: capabilityMessage } = useCoreHosts(preferredHostId); const hostReady = requestedHostReady ?? canUseCapability("terminal"); const hostReadyMessage = requestedHostReadyMessage || (capabilities.data ? (hostReady ? "" : t("core.noCapability")) : capabilityMessage); const [output, setOutput] = useState(""); const [input, setInput] = useState(""); const [connected, setConnected] = useState(false); const [error, setError] = useState(""); const socketRef = useRef<WebSocket | null>(null); const mode = String(host?.connectionMode || "agent");
   function disconnect() { socketRef.current?.close(); socketRef.current = null; setConnected(false); }
-  function connect() { if (!hostId || !hostReady) return; disconnect(); setError(""); const socket = new WebSocket(wsURL(coreApi.terminalURL(hostId, mode))); socketRef.current = socket; socket.onopen = () => { setConnected(true); setOutput((value) => `${value}${value ? "\n" : ""}[${t("core.connected")}]`); }; socket.onmessage = (event) => { try { const message = record(JSON.parse(event.data)); if (message.type === "output") setOutput((value) => value + stringValue(message.data, "")); else if (message.type === "error") setError(stringValue(message.error, t("core.sessionFailed"))); } catch { setOutput((value) => value + event.data); } }; socket.onerror = () => setError(t("core.sessionFailed")); socket.onclose = () => setConnected(false); }
-  function send(event: FormEvent) { event.preventDefault(); if (!socketRef.current || socketRef.current.readyState !== WebSocket.OPEN) return; socketRef.current.send(JSON.stringify({ type: "input", data: input })); setInput(""); }
+  function connect() { if (!hostId || !hostReady) return; disconnect(); setError(""); const socket = new WebSocket(wsURL(coreApi.terminalURL(hostId, mode))); socketRef.current = socket; socket.onopen = () => { setConnected(true); setOutput((value) => `${value}${value ? "\n" : ""}[${t("core.connected")}]`); }; socket.onmessage = (event) => { try { const message = record(JSON.parse(event.data)); const terminalOutput = terminalOutputFromFrame(message); if (terminalOutput !== undefined) setOutput((value) => value + terminalOutput); else if (message.type === "error") setError(stringValue(message.error, t("core.sessionFailed"))); } catch { setOutput((value) => value + event.data); } }; socket.onerror = () => setError(t("core.sessionFailed")); socket.onclose = () => setConnected(false); }
+  function send(event: FormEvent) { event.preventDefault(); if (!socketRef.current || socketRef.current.readyState !== WebSocket.OPEN) return; socketRef.current.send(JSON.stringify({ type: "input", data: normalizeTerminalInput(input) })); setInput(""); }
   useEffect(() => () => disconnect(), []);
   return <div className="space-y-6"><PageHeader title={t("nav.terminal.label")} description={t("nav.terminal.description")} actions={<>{!preferredHostId && <HostPicker hostId={hostId} onChange={setSelectedHostId} hosts={hosts.data?.hosts || []} />}<Button onClick={connect} disabled={!hostId || !hostReady || connected}><Wifi className="h-4 w-4" />{t("core.connect")}</Button><Button variant="outline" onClick={disconnect} disabled={!connected}><XCircle className="h-4 w-4" />{t("core.disconnect")}</Button></>} />{!hostReady && <ReadinessNotice message={hostReadyMessage || t("core.offlineHint")} />}{error && <ErrorCard error={new Error(error)} />}<Card><CardHeader><CardTitle>{t("core.terminalOutput")}</CardTitle><CardDescription>{t("core.legacyBridgeDescription")}</CardDescription></CardHeader><CardContent><pre className="min-h-72 overflow-auto rounded-lg bg-slate-950 p-4 text-xs leading-6 text-slate-200">{output || t("core.terminalPlaceholder")}</pre><form className="mt-4 flex gap-2" onSubmit={send}><input value={input} onChange={(event) => setInput(event.target.value)} placeholder={t("core.terminalPlaceholder")} className="h-10 flex-1 rounded-md border bg-background px-3 text-sm" disabled={!connected} /><Button type="submit" disabled={!connected || !input}>{t("core.send")}</Button></form></CardContent></Card></div>;
 }
