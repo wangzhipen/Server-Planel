@@ -39,7 +39,23 @@ export const APP_ROUTES: AppRoute[] = [
   { key: "settings", labelKey: "nav.settings.label", descriptionKey: "nav.settings.description", path: "/settings", icon: Settings2 },
 ];
 
+export const APP_BASE_PATH = (import.meta.env.VITE_APP_BASE_PATH || "/").replace(/\/+$/, "");
+
+export function appPath(path: string): string {
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  if (!APP_BASE_PATH) return normalized;
+  return normalized === "/" ? `${APP_BASE_PATH}/` : `${APP_BASE_PATH}${normalized}`;
+}
+
+export function appRelativePath(pathname: string): string {
+  if (!APP_BASE_PATH) return pathname || "/";
+  if (pathname === APP_BASE_PATH) return "/";
+  if (pathname.startsWith(`${APP_BASE_PATH}/`)) return pathname.slice(APP_BASE_PATH.length) || "/";
+  return pathname || "/";
+}
+
 export function routeFromPath(pathname: string): RouteKey {
+  pathname = appRelativePath(pathname);
   if (pathname.startsWith("/hosts")) return "hosts";
   if (pathname.startsWith("/monitor")) return "monitor";
   if (pathname.startsWith("/terminal")) return "terminal";

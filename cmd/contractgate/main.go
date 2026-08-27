@@ -60,7 +60,7 @@ func main() {
 			fail("generated V8 artifacts are stale: "+generatedPath, readErr)
 		}
 	}
-	assetHash := runtimecontract.HashDirectoryExcluding(filepath.Join(root, "web", "static"), "frontend-manifest.json")
+	assetHash := runtimecontract.HashFrontendDirectory(filepath.Join(root, "web", "static"))
 	if manifest.AssetHash != assetHash {
 		fail(fmt.Sprintf("frontend manifest asset hash %s != %s", manifest.AssetHash, assetHash), nil)
 	}

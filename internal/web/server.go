@@ -244,9 +244,9 @@ func NewServer(services Services) *Server {
 	}
 	frontendHash := ""
 	if staticFS != nil {
-		frontendHash, _ = runtimecontract.HashFSExcluding(staticFS, "frontend-manifest.json")
+		frontendHash, _ = runtimecontract.HashFrontendFS(staticFS)
 	} else {
-		frontendHash = runtimecontract.HashDirectoryExcluding(services.StaticDir, "frontend-manifest.json")
+		frontendHash = runtimecontract.HashFrontendDirectory(services.StaticDir)
 	}
 	schemaVersion := runtimecontract.CurrentSchemaVersion
 	if services.Database != nil {
@@ -478,6 +478,8 @@ func (s *Server) routes() {
 	// Do not let other legacy-looking paths fall through to the application
 	// root handler. This also makes the static boundary explicit to callers.
 	s.mux.HandleFunc("/legacy/", http.NotFound)
+	s.mux.HandleFunc("/app", s.reactApp)
+	s.mux.HandleFunc("/app/", s.reactApp)
 	s.mux.HandleFunc("/", s.home)
 	s.mux.HandleFunc("/health", s.health)
 	s.mux.HandleFunc("/ready", s.ready)

@@ -25,10 +25,20 @@ type manifest struct {
 	V8ContractHash      string `json:"v8ContractHash"`
 }
 
+type reactManifest struct {
+	FrontendHash    string `json:"frontendHash"`
+	FrontendVersion string `json:"frontendVersion"`
+	BuildCommit     string `json:"buildCommit"`
+	APIContractHash string `json:"apiContractHash"`
+	V8ContractHash  string `json:"v8ContractHash"`
+}
+
 func main() {
 	root := filepath.Join("web", "static")
-	assetHash := runtimecontract.HashDirectoryExcluding(root, "frontend-manifest.json")
-	item := manifest{FrontendVersion: env("SERVER_PANEL_VERSION", runtimecontract.BuildVersion), BuildCommit: env("SERVER_PANEL_COMMIT", runtimecontract.BuildCommit), APIContractHash: contract.Hash(), AssetHash: assetHash, FeatureManifestHash: feature.Hash(), MCPContractHash: mcp.ContractHash(), APIVersionHash: runtimecontract.APIVersionHash(), SchemaHash: runtimecontract.SchemaHash(), PluginHash: feature.Hash(), V8ContractHash: v8contracts.Hash()}
+	frontendVersion := env("SERVER_PANEL_VERSION", runtimecontract.BuildVersion)
+	buildCommit := env("SERVER_PANEL_COMMIT", runtimecontract.BuildCommit)
+	assetHash := runtimecontract.HashFrontendDirectory(root)
+	item := manifest{FrontendVersion: frontendVersion, BuildCommit: buildCommit, APIContractHash: contract.Hash(), AssetHash: assetHash, FeatureManifestHash: feature.Hash(), MCPContractHash: mcp.ContractHash(), APIVersionHash: runtimecontract.APIVersionHash(), SchemaHash: runtimecontract.SchemaHash(), PluginHash: feature.Hash(), V8ContractHash: v8contracts.Hash()}
 	data, err := json.MarshalIndent(item, "", "  ")
 	if err != nil {
 		panic(err)
@@ -36,6 +46,16 @@ func main() {
 	data = append(data, '\n')
 	if err := os.WriteFile(filepath.Join(root, "frontend-manifest.json"), data, 0o644); err != nil {
 		panic(err)
+	}
+	if info, statErr := os.Stat(filepath.Join(root, "react", "index.html")); statErr == nil && !info.IsDir() {
+		reactData, marshalErr := json.MarshalIndent(reactManifest{FrontendHash: assetHash, FrontendVersion: frontendVersion, BuildCommit: buildCommit, APIContractHash: contract.Hash(), V8ContractHash: v8contracts.Hash()}, "", "  ")
+		if marshalErr != nil {
+			panic(marshalErr)
+		}
+		reactData = append(reactData, '\n')
+		if writeErr := os.WriteFile(filepath.Join(root, "react", "frontend-manifest.json"), reactData, 0o644); writeErr != nil {
+			panic(writeErr)
+		}
 	}
 }
 

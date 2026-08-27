@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { MainLayout } from "@/layouts/main-layout";
-import { APP_ROUTES, routeFromPath, type RouteKey } from "@/app/routes";
+import { APP_ROUTES, appPath, appRelativePath, routeFromPath, type RouteKey } from "@/app/routes";
 import { DashboardPage } from "@/pages/dashboard-page";
 import { HostsPage } from "@/pages/hosts-page";
 import { DockerPage } from "@/pages/docker-page";
@@ -54,7 +54,7 @@ function AppContent() {
   const [pathname, setPathname] = useState(() => window.location.pathname);
   const route = routeFromPath(pathname);
   const metadata = APP_ROUTES.find((item) => item.key === route) || APP_ROUTES[0];
-  const workspaceMatch = pathname.match(/^\/hosts\/([^/]+)(?:\/([^/]+))?\/?$/);
+  const workspaceMatch = appRelativePath(pathname).match(/^\/hosts\/([^/]+)(?:\/([^/]+))?\/?$/);
 
   useEffect(() => {
     const onPopState = () => setPathname(window.location.pathname);
@@ -63,8 +63,9 @@ function AppContent() {
   }, []);
 
   function navigate(path: string) {
-    window.history.pushState({}, "", path);
-    setPathname(path);
+    const nextPath = appPath(path);
+    window.history.pushState({}, "", nextPath);
+    setPathname(nextPath);
   }
 
   const page = workspaceMatch ? <HostWorkspacePage hostId={decodeURIComponent(workspaceMatch[1])} section={workspaceMatch[2]} onNavigate={navigate} /> : pageFor(route, navigate);

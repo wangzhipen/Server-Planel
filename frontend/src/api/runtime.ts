@@ -11,6 +11,7 @@ export interface RuntimeManifest {
   apiVersionHash?: string;
   schemaHash?: string;
   pluginHash?: string;
+  builtFrontendHash?: string;
 }
 
 export interface RuntimeManifestResponse {
@@ -37,13 +38,30 @@ export async function getRuntimeManifest(): Promise<RuntimeManifest> {
   });
   if (!response.ok) throw new Error("Runtime Contract unavailable (" + response.status + ")");
   const body = (await response.json()) as RuntimeManifestResponse;
-  return (body.manifest || body.runtime || body) as RuntimeManifest;
+  const runtime = (body.manifest || body.runtime || body) as RuntimeManifest;
+  let builtFrontendHash = "development";
+  try {
+    const frontendResponse = await fetch("/static/react/frontend-manifest.json", {
+      credentials: "include",
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    });
+    if (frontendResponse.ok) {
+      const frontend = (await frontendResponse.json()) as { frontendHash?: string };
+      builtFrontendHash = frontend.frontendHash || builtFrontendHash;
+    }
+  } catch {
+    // Vite development and legacy-only deployments do not have the React
+    // release manifest; they remain explicitly visible as development mode.
+  }
+  return { ...runtime, builtFrontendHash };
 }
 
 export function compareRuntimeContract(runtime: RuntimeManifest): RuntimeContractState {
   const backendHash = runtime.v8ContractHash || runtime.apiContractHash || "";
   const v8Match = Boolean(backendHash) && backendHash === V8_CONTRACT_HASH;
-  const frontendMatch = FRONTEND_HASH === "development" ? null : runtime.frontendHash === FRONTEND_HASH;
+  const frontendHash = runtime.builtFrontendHash || FRONTEND_HASH;
+  const frontendMatch = frontendHash === "development" ? null : runtime.frontendHash === frontendHash;
   const status = !backendHash ? "unavailable" : !v8Match || frontendMatch === false ? "mismatch" : frontendMatch === null ? "development" : "aligned";
-  return { status, frontendHash: FRONTEND_HASH, backendHash, v8Match, frontendMatch };
+  return { status, frontendHash, backendHash, v8Match, frontendMatch };
 }
