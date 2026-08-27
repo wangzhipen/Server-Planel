@@ -11,6 +11,7 @@ import { SoftwarePage } from "@/pages/software-page";
 import { MCPPage } from "@/pages/mcp-page";
 import { PluginsPage } from "@/pages/plugins-page";
 import { DeploymentsPage } from "@/pages/deployments-page";
+import { AuditPage, BackupsPage, FilesPage, HostWorkspacePage, MonitoringPage, OperationsPage, SettingsPage, TasksPage, TerminalPage, TransfersPage, UsersPage } from "@/pages/core-pages";
 import { AppStoreProvider } from "@/stores/app-store";
 import { ThemeProvider } from "@/themes/theme-provider";
 import { ToastProvider } from "@/components/ui/toast";
@@ -26,6 +27,21 @@ function pageFor(route: RouteKey, onNavigate: (path: string) => void) {
   if (route === "mcp") return <MCPPage />;
   if (route === "plugins") return <PluginsPage />;
   if (route === "deployments") return <DeploymentsPage />;
+  if (route === "monitor") return <MonitoringPage />;
+  if (route === "terminal") return <TerminalPage />;
+  if (route === "files") return <FilesPage />;
+  if (route === "transfers") return <TransfersPage />;
+  if (route === "processes") return <OperationsPage area="processes" />;
+  if (route === "ports") return <OperationsPage area="ports" />;
+  if (route === "cron") return <OperationsPage area="cron" />;
+  if (route === "network") return <OperationsPage area="network" />;
+  if (route === "websites") return <OperationsPage area="website" />;
+  if (route === "database") return <OperationsPage area="database" />;
+  if (route === "backups") return <BackupsPage />;
+  if (route === "tasks") return <TasksPage />;
+  if (route === "audit") return <AuditPage />;
+  if (route === "users") return <UsersPage />;
+  if (route === "settings") return <SettingsPage />;
   return <DashboardPage onNavigate={onNavigate} />;
 }
 
@@ -38,6 +54,7 @@ function AppContent() {
   const [pathname, setPathname] = useState(() => window.location.pathname);
   const route = routeFromPath(pathname);
   const metadata = APP_ROUTES.find((item) => item.key === route) || APP_ROUTES[0];
+  const workspaceMatch = pathname.match(/^\/hosts\/([^/]+)(?:\/([^/]+))?\/?$/);
 
   useEffect(() => {
     const onPopState = () => setPathname(window.location.pathname);
@@ -50,5 +67,6 @@ function AppContent() {
     setPathname(path);
   }
 
-  return <ThemeProvider><AppStoreProvider><ToastProvider><MainLayout activeRoute={route} title={t(metadata.labelKey)} description={t(metadata.descriptionKey)} onNavigate={navigate}>{pageFor(route, navigate)}</MainLayout></ToastProvider></AppStoreProvider></ThemeProvider>;
+  const page = workspaceMatch ? <HostWorkspacePage hostId={decodeURIComponent(workspaceMatch[1])} section={workspaceMatch[2]} onNavigate={navigate} /> : pageFor(route, navigate);
+  return <ThemeProvider><AppStoreProvider><ToastProvider><MainLayout activeRoute={route} title={t(metadata.labelKey)} description={t(metadata.descriptionKey)} onNavigate={navigate}>{page}</MainLayout></ToastProvider></AppStoreProvider></ThemeProvider>;
 }

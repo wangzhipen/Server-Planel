@@ -1,6 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Activity, Cpu, HardDrive, Loader2, MemoryStick, RefreshCw, Server, Sparkles } from "lucide-react";
 import { v8Api, type V8HostCapabilities } from "@/api/v8";
+import { coreApi } from "@/api/core";
 import { useAsync } from "@/hooks/use-async";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
@@ -11,6 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
+import { useToast } from "@/components/ui/toast";
 
 function statusVariant(status?: string) {
   if (status === "online" || status === "active" || status === "running") return "success" as const;
@@ -21,6 +23,8 @@ function statusVariant(status?: string) {
 export function HostsPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
+  const { toast } = useToast();
+  const [draft, setDraft] = useState({ name: "", address: "", connectionMode: "agent" });
   const hosts = useAsync(v8Api.listHosts, []);
   useEffect(() => {
     if (!selectedHostId && hosts.data?.hosts[0]) setSelectedHostId(hosts.data.hosts[0].id);
@@ -29,6 +33,31 @@ export function HostsPage({ onNavigate }: { onNavigate: (path: string) => void }
   const selectedHost = hosts.data?.hosts.find((host) => host.id === selectedHostId);
   const system = capabilities.data?.system;
 
+  async function createHost(event: FormEvent) {
+    event.preventDefault();
+    if (!draft.address.trim()) return;
+    try {
+      await coreApi.createHost({ name: draft.name.trim(), address: draft.address.trim(), connectionMode: draft.connectionMode, enabled: true });
+      setDraft({ name: "", address: "", connectionMode: "agent" });
+      toast(t("core.hostAdded"));
+      hosts.reload();
+    } catch (error) {
+      toast(t("core.operationFailed"), errorMessage(error, t));
+    }
+  }
+
+  async function deleteHost(hostId: string) {
+    if (!window.confirm(t("core.confirmRemove"))) return;
+    try {
+      await coreApi.deleteHost(hostId);
+      toast(t("core.hostDeleted"));
+      if (selectedHostId === hostId) setSelectedHostId("");
+      hosts.reload();
+    } catch (error) {
+      toast(t("core.operationFailed"), errorMessage(error, t));
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end"><div><p className="text-2xl font-semibold tracking-tight">{t("hosts.title")}</p><p className="mt-1 text-sm text-muted-foreground">{t("hosts.description")}</p></div><div className="flex gap-2"><Button variant="secondary" disabled={!selectedHostId} onClick={() => onNavigate("/diagnostic")}><Sparkles className="h-4 w-4" />{t("hosts.diagnose")}</Button><Button variant="outline" onClick={hosts.reload}><RefreshCw className="h-4 w-4" />{t("hosts.refresh")}</Button></div></div>
@@ -36,9 +65,10 @@ export function HostsPage({ onNavigate }: { onNavigate: (path: string) => void }
       <div className="grid gap-6 xl:grid-cols-[.8fr_1.2fr]">
         <Card>
           <CardHeader><CardTitle>{t("hosts.listTitle")}</CardTitle><CardDescription>{t("hosts.connectedCount", { count: hosts.data?.hosts.length || 0 })}</CardDescription></CardHeader>
+          <CardContent className="border-b pb-5"><form className="grid gap-2 md:grid-cols-[1fr_1fr_auto_auto]" onSubmit={createHost}><input value={draft.name} onChange={(event) => setDraft((value) => ({ ...value, name: event.target.value }))} placeholder={t("core.host") } className="h-10 rounded-md border bg-background px-3 text-sm" /><input required value={draft.address} onChange={(event) => setDraft((value) => ({ ...value, address: event.target.value }))} placeholder={t("core.address")} className="h-10 rounded-md border bg-background px-3 text-sm" /><select value={draft.connectionMode} onChange={(event) => setDraft((value) => ({ ...value, connectionMode: event.target.value }))} className="h-10 rounded-md border bg-background px-3 text-sm"><option value="agent">Agent</option><option value="direct">Direct</option></select><Button type="submit">{t("core.create")}</Button></form></CardContent>
           <CardContent className="space-y-2">
             {hosts.loading && <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />}
-            {hosts.data?.hosts.map((host) => <button type="button" key={host.id} onClick={() => setSelectedHostId(host.id)} className={"flex w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors " + (host.id === selectedHostId ? "border-primary bg-accent/70" : "hover:bg-muted/60")}><div className="grid h-10 w-10 place-items-center rounded-lg bg-muted"><Server className="h-4 w-4" /></div><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{host.name || host.address}</p><p className="mt-1 truncate text-xs text-muted-foreground">{host.address} · {host.os || t("hosts.systemUnknown")}</p></div><Badge variant={host.enabled ? "success" : "warning"}>{host.enabled ? t("hosts.enabled") : t("hosts.disabled")}</Badge></button>)}
+            {hosts.data?.hosts.map((host) => <div key={host.id} className={"flex w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors " + (host.id === selectedHostId ? "border-primary bg-accent/70" : "hover:bg-muted/60")}><button type="button" onClick={() => setSelectedHostId(host.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left"><div className="grid h-10 w-10 place-items-center rounded-lg bg-muted"><Server className="h-4 w-4" /></div><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{host.name || host.address}</p><p className="mt-1 truncate text-xs text-muted-foreground">{host.address} · {host.os || t("hosts.systemUnknown")}</p></div><Badge variant={host.enabled ? "success" : "warning"}>{host.enabled ? t("hosts.enabled") : t("hosts.disabled")}</Badge></button><div className="flex gap-1"><Button size="sm" variant="outline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(host.id)}/overview`)}>{t("core.workspace")}</Button><Button size="sm" variant="ghost" onClick={() => void deleteHost(host.id)}>{t("core.delete")}</Button></div></div>)}
             {!hosts.loading && !hosts.data?.hosts.length && <p className="py-8 text-center text-sm text-muted-foreground">{t("common.noHostData")}</p>}
           </CardContent>
         </Card>
