@@ -32,9 +32,10 @@ export function splitDiagnosticReport(report: string, t: Translator = createTran
   return sections;
 }
 
-export function DiagnosticPage() {
+export function DiagnosticPage({ hostId: preferredHostId, locked = false, hostReady = true, hostReadyMessage }: { hostId?: string; locked?: boolean; hostReady?: boolean; hostReadyMessage?: string } = {}) {
   const { t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
+  const activeHostId = preferredHostId || selectedHostId;
   const { toast } = useToast();
   const hosts = useAsync(v8Api.listHosts, []);
   const providers = useAsync(v8Api.listAIProviders, []);
@@ -45,16 +46,20 @@ export function DiagnosticPage() {
   const [rawReport, setRawReport] = useState("");
 
   useEffect(() => {
-    if (!selectedHostId && hosts.data?.hosts[0]) setSelectedHostId(hosts.data.hosts[0].id);
-  }, [hosts.data, selectedHostId, setSelectedHostId]);
+    if (!preferredHostId && !selectedHostId && hosts.data?.hosts[0]) setSelectedHostId(hosts.data.hosts[0].id);
+  }, [hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
 
   async function runDiagnostic() {
     const providerId = String(provider?.id || provider?.ID || "");
-    if (!selectedHostId || !providerId) {
-      toast(t("errors.diagnostic"), !selectedHostId ? t("diagnostic.noHost") : t("diagnostic.noProvider"));
+    if (!activeHostId || !providerId || !hostReady) {
+      if (!hostReady) {
+        toast(t("errors.diagnostic"), hostReadyMessage || t("core.offlineHint"));
+        return;
+      }
+      toast(t("errors.diagnostic"), !activeHostId ? t("diagnostic.noHost") : t("diagnostic.noProvider"));
       return;
     }
-    const payload: V8AIDiagnosticRequest = { kind: "workflow", providerId, model: String(provider?.model || ""), hostId: selectedHostId, service: "", question, reasoning: false };
+    const payload: V8AIDiagnosticRequest = { kind: "workflow", providerId, model: String(provider?.model || ""), hostId: activeHostId, service: "", question, reasoning: false };
     setSections(null);
     setRawReport("");
     setStatus("collecting");
@@ -75,7 +80,9 @@ export function DiagnosticPage() {
   return (
     <div className="space-y-6">
       <div><p className="text-2xl font-semibold tracking-tight">{t("diagnostic.title")}</p><p className="mt-1 text-sm text-muted-foreground">{t("diagnostic.description")}</p></div>
-      <Card><CardHeader><div className="flex items-center justify-between"><div><CardTitle className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-primary" />{t("diagnostic.assistant")}</CardTitle><CardDescription>{t("diagnostic.readOnlyDescription")}</CardDescription></div><Badge variant={status === "completed" ? "success" : "secondary"}>{status ? statusLabel(status, t) : t("status.pending")}</Badge></div></CardHeader><CardContent><div className="grid gap-4 md:grid-cols-[1fr_auto] md:items-end"><div><label htmlFor="diagnostic-question" className="text-sm font-medium">{t("diagnostic.question")}</label><Textarea id="diagnostic-question" value={question} onChange={(event) => setQuestion(event.target.value)} className="mt-2 min-h-24" disabled={status === "collecting" || status === "analyzing"} /></div><Button onClick={runDiagnostic} disabled={!selectedHostId || status === "collecting" || status === "analyzing"}>{status === "collecting" || status === "analyzing" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}{t("diagnostic.start")}</Button></div></CardContent></Card>
+      {!hostReady && <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30"><CardContent className="pt-5 text-sm text-amber-800 dark:text-amber-200">{hostReadyMessage || t("core.offlineHint")}</CardContent></Card>}
+      {!locked && <label className="block text-sm"><span className="font-medium">{t("common.selectHost")}</span><select aria-label={t("common.selectHost")} value={activeHostId} onChange={(event) => setSelectedHostId(event.target.value)} className="mt-2 h-10 w-full rounded-md border bg-background px-3"><option value="">{t("common.selectHost")}</option>{hosts.data?.hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</select></label>}
+      <Card><CardHeader><div className="flex items-center justify-between"><div><CardTitle className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-primary" />{t("diagnostic.assistant")}</CardTitle><CardDescription>{t("diagnostic.readOnlyDescription")}</CardDescription></div><Badge variant={status === "completed" ? "success" : "secondary"}>{status ? statusLabel(status, t) : t("status.pending")}</Badge></div></CardHeader><CardContent><div className="grid gap-4 md:grid-cols-[1fr_auto] md:items-end"><div><label htmlFor="diagnostic-question" className="text-sm font-medium">{t("diagnostic.question")}</label><Textarea id="diagnostic-question" value={question} onChange={(event) => setQuestion(event.target.value)} className="mt-2 min-h-24" disabled={status === "collecting" || status === "analyzing"} /></div><Button onClick={runDiagnostic} disabled={!activeHostId || !hostReady || status === "collecting" || status === "analyzing"}>{status === "collecting" || status === "analyzing" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}{t("diagnostic.start")}</Button></div></CardContent></Card>
       <div className="grid gap-4 md:grid-cols-3">{(["collecting", "analyzing", "completed"] as DiagnosticStatus[]).map((item) => <StatusStep key={item} status={item} current={status} />)}</div>
       {sections && <section className="grid gap-4 lg:grid-cols-3"><ReportCard title={t("diagnostic.problem")} value={sections.problem} /><ReportCard title={t("diagnostic.cause")} value={sections.cause} /><ReportCard title={t("diagnostic.recommendation")} value={sections.recommendation} /></section>}
       {rawReport && <Card><CardHeader><CardTitle>{t("diagnostic.originalReport")}</CardTitle><CardDescription>{t("diagnostic.reportDescription")}</CardDescription></CardHeader><CardContent><pre className="whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{rawReport}</pre></CardContent></Card>}
