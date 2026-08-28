@@ -29,6 +29,11 @@ type streamEvent struct {
 	Type      string `json:"type"`
 	Content   string `json:"content,omitempty"`
 	Reasoning string `json:"reasoning,omitempty"`
+	ToolName  string `json:"toolName,omitempty"`
+	Status    string `json:"status,omitempty"`
+	Time      string `json:"time,omitempty"`
+	Host      string `json:"host,omitempty"`
+	Result    any    `json:"result,omitempty"`
 }
 
 func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, output io.Writer) error {
@@ -249,10 +254,15 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		for _, call := range calls {
 			result, invokeErr := s.mcp.Invoke(ctx, userID, input.UserRole, input.HostID, call.Name, call.Arguments)
 			toolContent := result
+			toolStatus := "success"
 			if invokeErr != nil {
 				toolContent = map[string]any{"error": "MCP tool invocation failed"}
+				toolStatus = "failed"
 			} else {
 				toolContent = mcp.FilterSensitive(result)
+			}
+			if err := writeToolResultEvent(output, s.cfg.Now(), input, call.Name, toolStatus, toolContent); err != nil {
+				return err
 			}
 			encoded, _ := json.Marshal(toolContent)
 			providerMessages = append(providerMessages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": string(encoded)})
@@ -320,10 +330,15 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 		}
 		result, invokeErr := s.mcp.Invoke(ctx, userID, input.UserRole, input.HostID, intent.Tool, intent.Arguments)
 		toolContent := any(result)
+		toolStatus := "success"
 		if invokeErr != nil {
 			toolContent = map[string]any{"error": "MCP tool invocation failed"}
+			toolStatus = "failed"
 		} else {
 			toolContent = mcp.FilterSensitive(result)
+		}
+		if err := writeToolResultEvent(output, s.cfg.Now(), input, intent.Tool, toolStatus, toolContent); err != nil {
+			return err
 		}
 		encoded, _ := json.Marshal(toolContent)
 		providerMessages = append(providerMessages,
@@ -572,6 +587,10 @@ func writeEvent(output io.Writer, event streamEvent) error {
 	}
 	_, err = fmt.Fprintf(output, "data: %s\n\n", encoded)
 	return err
+}
+
+func writeToolResultEvent(output io.Writer, now time.Time, input ChatRequest, toolName, status string, result any) error {
+	return writeEvent(output, streamEvent{Type: "tool_result", ToolName: toolName, Status: status, Time: now.UTC().Format(time.RFC3339Nano), Host: input.HostID, Result: result})
 }
 func systemPrompt(reasoning bool) string {
 	if reasoning {

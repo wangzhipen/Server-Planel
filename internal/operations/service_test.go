@@ -40,6 +40,45 @@ func TestCommandVocabularyUsesFixedPlatformCommands(t *testing.T) {
 	}
 }
 
+func TestStructuredProcessOutputIncludesStartTimeAndUptime(t *testing.T) {
+	rows := ParseProcessOutput("  PID USER COMMAND %CPU %MEM ELAPSED STARTED\n  42 root nginx 1.2 0.4 3600 Mon Aug 25 12:34:56 2026\n")
+	if len(rows) != 1 || rows[0].PID != 42 || rows[0].ElapsedSeconds != 3600 || rows[0].StartTime != "Mon Aug 25 12:34:56 2026" {
+		t.Fatalf("process rows=%#v", rows)
+	}
+}
+
+func TestStructuredWindowsJSONAdapters(t *testing.T) {
+	processes := ParseProcessOutput(`[{"pid":42,"user":"","name":"worker","command":"worker","cpuPercent":12.5,"memoryPercent":1.25,"startTime":"2026-08-28T08:00:00Z","elapsedSeconds":3600}]`)
+	if len(processes) != 1 || processes[0].PID != 42 || processes[0].Name != "worker" || processes[0].CPUPercent != 12.5 || processes[0].ElapsedSeconds != 3600 {
+		t.Fatalf("windows process rows=%#v", processes)
+	}
+	ports := ParsePortOutput(`{"protocol":"TCP","localAddress":"127.0.0.1","localPort":8080,"remoteAddress":"0.0.0.0","remotePort":0,"state":"Listen","pid":42}`)
+	if len(ports) != 1 || ports[0].Protocol != "TCP" || ports[0].LocalAddress != "127.0.0.1" || ports[0].LocalPort != 8080 || ports[0].PID != 42 {
+		t.Fatalf("windows port rows=%#v", ports)
+	}
+}
+
+func TestWindowsStructuredCommandsEmitJSON(t *testing.T) {
+	processCommand, err := commandFor("windows", protocol.OperationRequest{Area: "processes", Action: "list"})
+	if err != nil || !strings.Contains(processCommand, "ConvertTo-Json") || !strings.Contains(processCommand, "cpuPercent") || strings.Contains(processCommand, "Format-Table") {
+		t.Fatalf("windows process command=%q err=%v", processCommand, err)
+	}
+	portCommand, err := commandFor("windows", protocol.OperationRequest{Area: "ports", Action: "list"})
+	if err != nil || !strings.Contains(portCommand, "ConvertTo-Json") || !strings.Contains(portCommand, "localAddress") || strings.Contains(portCommand, "Format-Table") {
+		t.Fatalf("windows port command=%q err=%v", portCommand, err)
+	}
+}
+
+func TestStructuredPortOutputNormalizesEndpointsAndProcess(t *testing.T) {
+	rows := ParsePortOutput("tcp LISTEN 0 128 0.0.0.0:8080 0.0.0.0:* users:((\"server\",pid=99,fd=7))\nudp UNCONN 0 0 [::1]:5353 *:* users:((\"dns\",pid=10,fd=2))\n")
+	if len(rows) != 2 || rows[0].Protocol != "TCP" || rows[0].LocalAddress != "0.0.0.0" || rows[0].LocalPort != 8080 || rows[0].PID != 99 || rows[0].Process != "server" {
+		t.Fatalf("port rows=%#v", rows)
+	}
+	if rows[1].LocalAddress != "::1" || rows[1].LocalPort != 5353 {
+		t.Fatalf("ipv6 row=%#v", rows[1])
+	}
+}
+
 func TestLinuxMutatingOperationsUseNonInteractiveSudo(t *testing.T) {
 	for _, request := range []protocol.OperationRequest{
 		{Area: "services", Action: "restart", Name: "sshd", Confirm: true},
@@ -62,6 +101,16 @@ func TestCronValidationRejectsShellSyntaxAndAcceptsSafeSchedule(t *testing.T) {
 	}
 	if err := validate(protocol.OperationRequest{Area: "cron", Action: "run", Name: "nightly", Command: "curl https://example.invalid", Confirm: true}); err != ErrInvalidRequest {
 		t.Fatalf("network cron command accepted = %v", err)
+	}
+	for _, action := range []string{"enable", "disable"} {
+		request := protocol.OperationRequest{Area: "cron", Action: action, Name: "nightly", Scope: "user", Confirm: true}
+		if err := validate(request); err != nil {
+			t.Fatalf("cron %s validation=%v", action, err)
+		}
+		command, commandErr := commandFor("linux", request)
+		if commandErr != nil || !strings.Contains(command, "awk") {
+			t.Fatalf("cron %s command=%q err=%v", action, command, commandErr)
+		}
 	}
 	command, err := commandFor("linux", request)
 	if err != nil || !strings.Contains(command, "crontab -") || !strings.Contains(command, "panel:nightly") {

@@ -89,6 +89,18 @@ func (r *recordingExecutor) ListImages(context.Context) (protocol.DockerResponse
 func (r *recordingExecutor) ListVolumes(context.Context) (protocol.DockerResponse, error) {
 	return r.response("volumes")
 }
+func (r *recordingExecutor) ListNetworks(context.Context) (protocol.DockerResponse, error) {
+	return r.response("networks")
+}
+func (r *recordingExecutor) InspectNetwork(context.Context, string) (protocol.DockerResponse, error) {
+	return r.response("network_inspect")
+}
+func (r *recordingExecutor) CreateNetwork(context.Context, string, string) (protocol.DockerResponse, error) {
+	return r.response("network_create")
+}
+func (r *recordingExecutor) RemoveNetwork(context.Context, string) (protocol.DockerResponse, error) {
+	return r.response("network_remove")
+}
 func (r *recordingExecutor) ContainerLogs(context.Context, string, int) (protocol.DockerResponse, error) {
 	return r.response("logs")
 }

@@ -234,6 +234,38 @@ routes:
     path: /api/v4/backups/{backupId}/restore
     response: CoreBackupResponse
     permission: admin
+  - name: backups.host.list
+    method: GET
+    path: /api/v4/hosts/{hostId}/backups
+    response: CoreHostBackupListResponse
+    permission: host-access
+  - name: backups.host.create
+    method: POST
+    path: /api/v4/hosts/{hostId}/backups
+    request: CoreDatabaseInput
+    response: CoreDatabaseResponse
+    permission: admin
+  - name: backups.host.status
+    method: GET
+    path: /api/v4/hosts/{hostId}/backups/{backupId}/status
+    response: CoreHostBackupResponse
+    permission: host-access
+  - name: backups.host.download
+    method: GET
+    path: /api/v4/hosts/{hostId}/backups/{backupId}/download
+    response: binary
+    permission: host-access
+  - name: backups.host.restore
+    method: POST
+    path: /api/v4/hosts/{hostId}/backups/{backupId}/restore
+    request: CoreDatabaseInput
+    response: CoreDatabaseResponse
+    permission: admin
+  - name: backups.host.delete
+    method: DELETE
+    path: /api/v4/hosts/{hostId}/backups/{backupId}
+    response: CoreResult
+    permission: admin
   - name: database.list
     method: GET
     path: /api/v4/hosts/{hostId}/database
@@ -275,6 +307,17 @@ routes:
     method: PUT
     path: /api/v4/hosts/{hostId}/database/users/{user}/password
     request: CoreDatabasePasswordInput
+    response: CoreDatabaseResponse
+    permission: admin
+  - name: database.user.permissions
+    method: GET
+    path: /api/v4/hosts/{hostId}/database/users/{user}/permissions
+    response: CoreDatabaseResponse
+    permission: host-access
+  - name: database.user.permissions.update
+    method: POST
+    path: /api/v4/hosts/{hostId}/database/users/{user}/permissions
+    request: CoreDatabaseInput
     response: CoreDatabaseResponse
     permission: admin
   - name: database.backup

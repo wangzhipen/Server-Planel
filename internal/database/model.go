@@ -19,7 +19,7 @@ var (
 var allowedActions = map[string]struct{}{
 	"status": {}, "size": {}, "list_databases": {}, "create_database": {}, "delete_database": {},
 	"list_users": {}, "create_user": {}, "update_user_password": {}, "delete_user": {},
-	"grant": {}, "backup": {}, "restore": {},
+	"grant": {}, "revoke": {}, "list_permissions": {}, "backup": {}, "restore": {},
 }
 
 func NormalizeEngine(value string) string {
@@ -114,7 +114,15 @@ func ValidateRequest(request protocol.DatabaseRequest, backupRoots []string) err
 			return ErrInvalid
 		}
 	case "grant":
-		if !SafeIdentifier(request.Database) || !SafeIdentifier(request.User) || !request.Confirm {
+		if !SafeIdentifier(request.Database) || !SafeIdentifier(request.User) || request.Permission != "" && !safePermission(request.Permission) || !request.Confirm {
+			return ErrInvalid
+		}
+	case "revoke":
+		if !SafeIdentifier(request.Database) || !SafeIdentifier(request.User) || request.Permission != "" && !safePermission(request.Permission) || !request.Confirm {
+			return ErrInvalid
+		}
+	case "list_permissions":
+		if !SafeIdentifier(request.User) {
 			return ErrInvalid
 		}
 	case "backup":
@@ -127,6 +135,15 @@ func ValidateRequest(request protocol.DatabaseRequest, backupRoots []string) err
 		}
 	}
 	return nil
+}
+
+func safePermission(value string) bool {
+	switch strings.ToUpper(strings.TrimSpace(value)) {
+	case "SELECT", "INSERT", "UPDATE", "DELETE", "ALL PRIVILEGES":
+		return true
+	default:
+		return false
+	}
 }
 
 func safeSHA256(value string) bool {

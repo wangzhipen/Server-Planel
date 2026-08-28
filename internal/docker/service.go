@@ -171,11 +171,35 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 	if request.VolumeName != "" && !safeIdentifier(request.VolumeName) {
 		return ErrInvalid
 	}
+	if request.NetworkID != "" && !safeIdentifier(request.NetworkID) {
+		return ErrInvalid
+	}
+	if request.NetworkName != "" && !safeIdentifier(request.NetworkName) {
+		return ErrInvalid
+	}
+	if request.NetworkDriver != "" && !safeNetworkDriver(request.NetworkDriver) {
+		return ErrInvalid
+	}
 	if request.ComposeFile != "" && !safeComposePath(request.ComposeFile) {
 		return ErrInvalid
 	}
 	switch action {
-	case "status", "containers", "images", "volumes":
+	case "status", "containers", "images", "volumes", "networks":
+		return nil
+	case "network_inspect":
+		if request.NetworkID == "" && request.NetworkName == "" {
+			return ErrInvalid
+		}
+		return nil
+	case "network_create":
+		if !request.Confirm || request.NetworkName == "" {
+			return errors.New("docker network creation confirmation or name is invalid")
+		}
+		return nil
+	case "network_remove":
+		if !request.Confirm || (request.NetworkID == "" && request.NetworkName == "") {
+			return errors.New("docker network removal confirmation or network id is invalid")
+		}
 		return nil
 	case "compose_install":
 		if !request.Confirm {
@@ -301,6 +325,15 @@ func safeIdentifier(value string) bool {
 		}
 	}
 	return true
+}
+
+func safeNetworkDriver(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "bridge", "host", "none", "overlay", "macvlan", "ipvlan":
+		return true
+	default:
+		return false
+	}
 }
 
 func safeImageIdentifier(value string) bool {

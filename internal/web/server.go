@@ -1177,6 +1177,10 @@ func (s *Server) hostAPI(writer http.ResponseWriter, request *http.Request) {
 		s.dockerAPI(writer, request)
 		return
 	}
+	if hostPathParts := strings.Split(strings.Trim(strings.TrimPrefix(request.URL.Path, "/api/v4/hosts/"), "/"), "/"); len(hostPathParts) >= 2 && hostPathParts[1] == "backups" {
+		s.hostBackupAPI(writer, request)
+		return
+	}
 	if strings.HasSuffix(request.URL.Path, "/database") || strings.Contains(request.URL.Path, "/database/") {
 		s.databaseAPI(writer, request)
 		return
@@ -1461,6 +1465,12 @@ func dockerAuditTarget(request protocol.DockerRequest) string {
 	if strings.EqualFold(strings.TrimSpace(request.Action), "image_remove") {
 		return request.ImageID
 	}
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(request.Action)), "network") {
+		if request.NetworkID != "" {
+			return request.NetworkID
+		}
+		return request.NetworkName
+	}
 	if strings.EqualFold(strings.TrimSpace(request.Action), "volumes") {
 		return request.VolumeName
 	}
@@ -1477,7 +1487,7 @@ func dockerSnapshotJSON(snapshot dockerservice.Snapshot) map[string]any {
 
 func dockerTaskMutating(action string) bool {
 	switch strings.ToLower(strings.TrimSpace(action)) {
-	case "start", "stop", "restart", "remove", "image_remove", "compose_up", "compose_down":
+	case "start", "stop", "restart", "remove", "image_remove", "network_create", "network_remove", "compose_up", "compose_down":
 		return true
 	default:
 		return false
@@ -1486,7 +1496,7 @@ func dockerTaskMutating(action string) bool {
 
 func dockerReadOnly(action string) bool {
 	switch strings.ToLower(strings.TrimSpace(action)) {
-	case "status", "containers", "images", "volumes", "inspect", "compose_ps":
+	case "status", "containers", "images", "volumes", "networks", "network_inspect", "inspect", "compose_ps":
 		return true
 	default:
 		return false

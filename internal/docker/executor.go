@@ -36,6 +36,10 @@ type DockerExecutor interface {
 	RemoveImage(context.Context, string) (protocol.DockerResponse, error)
 	ListImages(context.Context) (protocol.DockerResponse, error)
 	ListVolumes(context.Context) (protocol.DockerResponse, error)
+	ListNetworks(context.Context) (protocol.DockerResponse, error)
+	InspectNetwork(context.Context, string) (protocol.DockerResponse, error)
+	CreateNetwork(context.Context, string, string) (protocol.DockerResponse, error)
+	RemoveNetwork(context.Context, string) (protocol.DockerResponse, error)
 	ContainerLogs(context.Context, string, int) (protocol.DockerResponse, error)
 	InstallCompose(context.Context) (protocol.DockerResponse, error)
 	UninstallCompose(context.Context) (protocol.DockerResponse, error)
@@ -133,6 +137,18 @@ func (e *AgentDockerExecutor) ListImages(ctx context.Context) (protocol.DockerRe
 }
 func (e *AgentDockerExecutor) ListVolumes(ctx context.Context) (protocol.DockerResponse, error) {
 	return e.request(ctx, protocol.DockerRequest{Action: "volumes"})
+}
+func (e *AgentDockerExecutor) ListNetworks(ctx context.Context) (protocol.DockerResponse, error) {
+	return e.request(ctx, protocol.DockerRequest{Action: "networks"})
+}
+func (e *AgentDockerExecutor) InspectNetwork(ctx context.Context, id string) (protocol.DockerResponse, error) {
+	return e.request(ctx, protocol.DockerRequest{Action: "network_inspect", NetworkID: id})
+}
+func (e *AgentDockerExecutor) CreateNetwork(ctx context.Context, name, driver string) (protocol.DockerResponse, error) {
+	return e.request(ctx, protocol.DockerRequest{Action: "network_create", NetworkName: name, NetworkDriver: driver, Confirm: true})
+}
+func (e *AgentDockerExecutor) RemoveNetwork(ctx context.Context, id string) (protocol.DockerResponse, error) {
+	return e.request(ctx, protocol.DockerRequest{Action: "network_remove", NetworkID: id, Confirm: true})
 }
 func (e *AgentDockerExecutor) ContainerLogs(ctx context.Context, id string, tail int) (protocol.DockerResponse, error) {
 	return e.request(ctx, protocol.DockerRequest{Action: "logs", ContainerID: id, Tail: tail})
@@ -288,6 +304,47 @@ func (e *SSHDockerExecutor) ListVolumes(ctx context.Context) (protocol.DockerRes
 	}
 	return protocol.DockerResponse{Success: true, Output: output, Volumes: ParseVolumes(output)}, nil
 }
+func (e *SSHDockerExecutor) ListNetworks(ctx context.Context) (protocol.DockerResponse, error) {
+	output, err := e.run(ctx, "docker network ls --format '{{json .}}'")
+	if err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	return protocol.DockerResponse{Success: true, Output: output, Networks: ParseNetworks(output)}, nil
+}
+func (e *SSHDockerExecutor) InspectNetwork(ctx context.Context, id string) (protocol.DockerResponse, error) {
+	if !safeIdentifier(id) {
+		return protocol.DockerResponse{}, ErrInvalid
+	}
+	output, err := e.run(ctx, "docker network inspect --format '{{json .}}' "+shellQuote(id))
+	if err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	networks := ParseNetworks(output)
+	if len(networks) == 0 {
+		return protocol.DockerResponse{}, errors.New("docker network inspect response is invalid")
+	}
+	return protocol.DockerResponse{Success: true, Output: output, Networks: networks}, nil
+}
+func (e *SSHDockerExecutor) CreateNetwork(ctx context.Context, name, driver string) (protocol.DockerResponse, error) {
+	if !safeIdentifier(name) || !safeNetworkDriver(driver) {
+		return protocol.DockerResponse{}, ErrInvalid
+	}
+	output, err := e.run(ctx, "docker network create --driver "+shellQuote(driver)+" "+shellQuote(name))
+	if err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	return protocol.DockerResponse{Success: true, Output: output}, nil
+}
+func (e *SSHDockerExecutor) RemoveNetwork(ctx context.Context, id string) (protocol.DockerResponse, error) {
+	if !safeIdentifier(id) {
+		return protocol.DockerResponse{}, ErrInvalid
+	}
+	output, err := e.run(ctx, "docker network rm "+shellQuote(id))
+	if err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	return protocol.DockerResponse{Success: true, Output: output}, nil
+}
 func (e *SSHDockerExecutor) ContainerLogs(ctx context.Context, id string, tail int) (protocol.DockerResponse, error) {
 	if tail <= 0 {
 		tail = 200
@@ -422,6 +479,28 @@ func ParseVolumes(value string) []protocol.DockerVolume {
 	return items
 }
 
+func ParseNetworks(value string) []protocol.DockerNetwork {
+	items := []protocol.DockerNetwork{}
+	for _, line := range strings.Split(strings.TrimSpace(value), "\n") {
+		var row struct {
+			ID         string         `json:"ID"`
+			Name       string         `json:"Name"`
+			Driver     string         `json:"Driver"`
+			Scope      string         `json:"Scope"`
+			Containers map[string]any `json:"Containers"`
+		}
+		if json.Unmarshal([]byte(line), &row) != nil || row.ID == "" {
+			continue
+		}
+		containers := make([]string, 0, len(row.Containers))
+		for id := range row.Containers {
+			containers = append(containers, id)
+		}
+		items = append(items, protocol.DockerNetwork{NetworkID: row.ID, Name: row.Name, Driver: row.Driver, Scope: row.Scope, Containers: containers})
+	}
+	return items
+}
+
 func SanitizeInspect(value string) string {
 	var raw struct {
 		ID      string `json:"Id"`
@@ -505,6 +584,26 @@ func executeRequest(ctx context.Context, executor DockerExecutor, request protoc
 		return executor.ListImages(ctx)
 	case "volumes":
 		return executor.ListVolumes(ctx)
+	case "networks":
+		return executor.ListNetworks(ctx)
+	case "network_inspect":
+		id := request.NetworkID
+		if id == "" {
+			id = request.NetworkName
+		}
+		return executor.InspectNetwork(ctx, id)
+	case "network_create":
+		driver := request.NetworkDriver
+		if driver == "" {
+			driver = "bridge"
+		}
+		return executor.CreateNetwork(ctx, request.NetworkName, driver)
+	case "network_remove":
+		id := request.NetworkID
+		if id == "" {
+			id = request.NetworkName
+		}
+		return executor.RemoveNetwork(ctx, id)
 	case "logs":
 		return executor.ContainerLogs(ctx, request.ContainerID, request.Tail)
 	case "compose_install":

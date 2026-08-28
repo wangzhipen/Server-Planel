@@ -142,6 +142,8 @@ func commandFor(request protocol.DatabaseRequest) (string, error) {
 		return client + args + " --execute=" + shellQuote("DROP DATABASE "+quoteIdentifier(request.Database)), nil
 	case "list_users":
 		return client + args + " --execute=" + shellQuote("SELECT User,Host FROM mysql.user WHERE User NOT IN ('mariadb.sys','mysql.sys') ORDER BY User,Host"), nil
+	case "list_permissions":
+		return client + args + " --execute=" + shellQuote("SHOW GRANTS FOR "+quoteString(request.User)+"@'%'"), nil
 	case "create_user":
 		return client + args + " --execute=" + shellQuote("CREATE USER "+quoteString(request.User)+"@'%' IDENTIFIED BY "+quoteString(request.Password)), nil
 	case "update_user_password":
@@ -149,7 +151,9 @@ func commandFor(request protocol.DatabaseRequest) (string, error) {
 	case "delete_user":
 		return client + args + " --execute=" + shellQuote("DROP USER "+quoteString(request.User)+"@'%'"), nil
 	case "grant":
-		return client + args + " --execute=" + shellQuote("GRANT ALL PRIVILEGES ON "+quoteIdentifier(request.Database)+".* TO "+quoteString(request.User)+"@'%'"), nil
+		return client + args + " --execute=" + shellQuote("GRANT "+normalizedPermission(request.Permission)+" ON "+quoteIdentifier(request.Database)+".* TO "+quoteString(request.User)+"@'%'"), nil
+	case "revoke":
+		return client + args + " --execute=" + shellQuote("REVOKE "+normalizedPermission(request.Permission)+" ON "+quoteIdentifier(request.Database)+".* FROM "+quoteString(request.User)+"@'%'"), nil
 	case "backup":
 		return dump + baseArgs + " " + shellQuote(request.Database) + " > " + shellQuote(request.BackupPath) + " && sha256sum " + shellQuote(request.BackupPath), nil
 	case "restore":
@@ -176,8 +180,19 @@ func ParseResponse(request protocol.DatabaseRequest, output string) protocol.Dat
 			}
 			response.Users = append(response.Users, user)
 		}
+		if strings.EqualFold(strings.TrimSpace(request.Action), "list_permissions") && strings.TrimSpace(line) != "" {
+			response.Permissions = append(response.Permissions, protocol.DatabasePermission{Name: strings.TrimSpace(line)})
+		}
 	}
 	return response
+}
+
+func normalizedPermission(value string) string {
+	value = strings.ToUpper(strings.TrimSpace(value))
+	if value == "" {
+		return "ALL PRIVILEGES"
+	}
+	return value
 }
 
 func quoteIdentifier(value string) string { return "`" + strings.ReplaceAll(value, "`", "``") + "`" }

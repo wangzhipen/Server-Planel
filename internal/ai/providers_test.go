@@ -218,7 +218,7 @@ func TestStreamInvokesReadOnlyMCPToolLoop(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MCP stream failed: %v", err)
 	}
-	if len(requests) != 2 || !strings.Contains(out.String(), "CPU is healthy") {
+	if len(requests) != 2 || !strings.Contains(out.String(), "CPU is healthy") || !strings.Contains(out.String(), `"type":"tool_result"`) || !strings.Contains(out.String(), `"cpu":"2"`) {
 		t.Fatalf("tool loop requests=%d output=%q", len(requests), out.String())
 	}
 	if _, ok := requests[0]["tools"]; !ok {

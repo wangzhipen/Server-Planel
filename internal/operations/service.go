@@ -33,9 +33,12 @@ type Service struct {
 }
 
 type Result struct {
-	Area, Action string
-	Output       string
-	Source       string
+	Area      string                  `json:"area"`
+	Action    string                  `json:"action"`
+	Output    string                  `json:"output,omitempty"`
+	Source    string                  `json:"source"`
+	Processes []protocol.ProcessEntry `json:"processes,omitempty"`
+	Ports     []protocol.PortEntry    `json:"ports,omitempty"`
 }
 
 func (s *Service) Run(ctx context.Context, user hosts.User, hostID string, request protocol.OperationRequest) (Result, error) {
@@ -67,7 +70,7 @@ func mutatingRequest(request protocol.OperationRequest) bool {
 		return action == "terminate"
 	}
 	if area == "cron" {
-		return action == "create" || action == "update" || action == "delete" || action == "run"
+		return action == "create" || action == "update" || action == "delete" || action == "run" || action == "enable" || action == "disable"
 	}
 	if area == "website" {
 		return action == "create" || action == "update" || action == "delete" || action == "enable" || action == "disable"
@@ -94,7 +97,7 @@ func validate(request protocol.OperationRequest) error {
 		if err := validateCronRequest(request); err != nil {
 			return err
 		}
-		mutating = action == "create" || action == "update" || action == "delete" || action == "run"
+		mutating = action == "create" || action == "update" || action == "delete" || action == "run" || action == "enable" || action == "disable"
 	}
 	if area == "website" {
 		if err := validateWebsiteRequest(request); err != nil {
@@ -142,6 +145,10 @@ func validateCronRequest(request protocol.OperationRequest) error {
 			return ErrInvalidRequest
 		}
 	case "delete":
+		if !safeCronName(request.Name) {
+			return ErrInvalidRequest
+		}
+	case "enable", "disable":
 		if !safeCronName(request.Name) {
 			return ErrInvalidRequest
 		}
@@ -227,7 +234,8 @@ func (s *Service) runDirect(ctx context.Context, user hosts.User, host hosts.Hos
 		return Result{}, err
 	}
 	output, err := client.Run(ctx, command)
-	result := Result{Area: request.Area, Action: request.Action, Output: output, Source: "direct"}
+	processes, ports := structuredOperation(request.Area, request.Action, output)
+	result := Result{Area: request.Area, Action: request.Action, Output: output, Source: "direct", Processes: processes, Ports: ports}
 	if err != nil {
 		return result, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
@@ -271,9 +279,9 @@ func (s *Service) runAgent(ctx context.Context, user hosts.User, host hosts.Host
 			if response.Error == "" {
 				return Result{}, ErrUnavailable
 			}
-			return Result{Area: response.Area, Action: response.Action, Output: response.Output, Source: "agent"}, errors.New(response.Error)
+			return Result{Area: response.Area, Action: response.Action, Output: response.Output, Source: "agent", Processes: response.Processes, Ports: response.Ports}, errors.New(response.Error)
 		}
-		return Result{Area: response.Area, Action: response.Action, Output: response.Output, Source: "agent"}, nil
+		return Result{Area: response.Area, Action: response.Action, Output: response.Output, Source: "agent", Processes: response.Processes, Ports: response.Ports}, nil
 	}
 }
 
@@ -378,7 +386,7 @@ func unixCommand(request protocol.OperationRequest) (string, error) {
 	case "processes":
 		switch request.Action {
 		case "list":
-			command = "ps -eo pid,user,comm,%cpu,%mem --sort=-%cpu | head -50"
+			command = "ps -eo pid=,user=,comm=,%cpu=,%mem=,etimes=,lstart= --sort=-%cpu | head -50"
 		case "terminate":
 			command = "sudo -n kill -TERM -- " + pid
 		default:
@@ -514,6 +522,10 @@ func cronCommand(request protocol.OperationRequest) (string, error) {
 			return "printf '%s %s %s # panel:%s\\n' " + shellQuote(request.Schedule) + " " + shellQuote(request.User) + " " + shellQuote(request.Command) + " " + name + " | sudo -n tee " + shellQuote(path) + " >/dev/null && sudo -n chmod 0644 " + shellQuote(path), nil
 		case "delete":
 			return "sudo -n rm -f -- " + shellQuote(path), nil
+		case "disable":
+			return "if sudo -n test -f " + shellQuote(path) + "; then sudo -n mv -- " + shellQuote(path) + " " + shellQuote(path+".disabled") + "; fi", nil
+		case "enable":
+			return "if sudo -n test -f " + shellQuote(path+".disabled") + "; then sudo -n mv -- " + shellQuote(path+".disabled") + " " + shellQuote(path) + "; fi", nil
 		case "run":
 			return request.Command, nil
 		}
@@ -529,6 +541,10 @@ func cronCommand(request protocol.OperationRequest) (string, error) {
 		return "{ crontab -l 2>/dev/null | grep -v -- " + quotedMarker + " || true; printf '%s %s # panel:%s\\n' " + shellQuote(request.Schedule) + " " + shellQuote(request.Command) + " " + name + "; } | crontab -", nil
 	case "delete":
 		return "{ crontab -l 2>/dev/null | grep -v -- " + quotedMarker + " || true; } | crontab -", nil
+	case "disable":
+		return "{ crontab -l 2>/dev/null | awk -v marker=" + quotedMarker + " 'index($0, marker) && $0 !~ / disabled$/ { print \"# \" $0 \" disabled\"; next } { print }' || true; } | crontab -", nil
+	case "enable":
+		return "{ crontab -l 2>/dev/null | awk -v marker=" + shellQuote(marker+" disabled") + " 'index($0, marker) { sub(/^# /, \"\", $0); sub(/ disabled$/, \"\", $0); print; next } { print }' || true; } | crontab -", nil
 	case "run":
 		return request.Command, nil
 	default:
@@ -567,7 +583,7 @@ func windowsCommand(request protocol.OperationRequest) (string, error) {
 	case "processes":
 		switch request.Action {
 		case "list":
-			command = "Get-Process | Sort CPU -Descending | Select -First 50 Id,ProcessName,CPU,WorkingSet64 | Format-Table -AutoSize"
+			command = WindowsProcessCommand()
 		case "terminate":
 			command = "Stop-Process -Id " + pid
 		default:
@@ -582,7 +598,7 @@ func windowsCommand(request protocol.OperationRequest) (string, error) {
 		if request.Action != "list" && request.Action != "connections" {
 			return "", ErrInvalidRequest
 		}
-		command = "Get-NetTCPConnection -ErrorAction SilentlyContinue | Select LocalAddress,LocalPort,RemoteAddress,RemotePort,State,OwningProcess | Format-Table -AutoSize"
+		command = WindowsPortCommand()
 	default:
 		return "", ErrInvalidRequest
 	}
