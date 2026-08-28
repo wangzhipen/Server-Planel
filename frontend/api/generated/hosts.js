@@ -5,9 +5,17 @@
     var init = { credentials: "include", method: options.method || "GET", headers: options.headers || {} };
     if (options.body !== undefined) init.body = options.body;
     var response = await fetch((options.baseURL || "") + path, init);
-    if (!response.ok) throw new Error("V8 request failed: " + response.status);
+    if (!response.ok) throw await requestError(response, "V8 request failed");
     if (response.status === 204) return null;
     return response.json();
+  }
+  async function requestError(response, prefix) {
+    var detail = "";
+    try {
+      var payload = await response.clone().json();
+      if (payload && typeof payload.message === "string" && payload.message.length <= 180 && !/(password|token|secret|credential|api[_-]?key|authorization|private[_-]?key)/i.test(payload.message)) detail = payload.message;
+    } catch (_) {}
+    return new Error(prefix + ": " + response.status + (detail ? ": " + detail : ""));
   }
   function jsonOptions(options, payload) {
     options = options || {};
@@ -59,13 +67,14 @@
   function createAIProvider(payload, options) { return request("/api/v8/ai/providers", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function updateAIProvider(providerID, payload, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}", "{providerId}", providerID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
   function deleteAIProvider(providerID, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}", "{providerId}", providerID), Object.assign({}, options, { method: "DELETE" })); }
+  function testAIProvider(providerID, payload, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}/test", "{providerId}", providerID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function listAIConversations(options) { return request("/api/v8/ai/conversations", options); }
   function createAIConversation(payload, options) { return request("/api/v8/ai/conversations", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getAIConversation(conversationID, options) { return request(pathWithID("/api/v8/ai/conversations/{conversationId}", "{conversationId}", conversationID), options); }
   async function chatAI(payload, options) {
     options = jsonOptions(Object.assign({}, options, { method: "POST" }), payload);
     var response = await fetch((options.baseURL || "") + "/api/v8/ai/chat", Object.assign({}, options, { credentials: "include" }));
-    if (!response.ok) throw new Error("V8 AI request failed: " + response.status);
+    if (!response.ok) throw await requestError(response, "V8 AI request failed");
     return response;
   }
   function diagnoseAI(payload, options) { return request("/api/v8/ai/diagnostics", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
@@ -82,11 +91,12 @@
     getMCPContract: getMCPContract, listMCPTools: listMCPTools, listMCPConnectors: listMCPConnectors, invokeMCP: invokeMCP,
     listPlugins: listPlugins, getPlugin: getPlugin, getPluginContract: getPluginContract, installPlugin: installPlugin, updatePluginState: updatePluginState, uninstallPlugin: uninstallPlugin,
     listAIProviders: listAIProviders, createAIProvider: createAIProvider, updateAIProvider: updateAIProvider, deleteAIProvider: deleteAIProvider,
+    testAIProvider: testAIProvider,
     listAIConversations: listAIConversations, createAIConversation: createAIConversation,
     getAIConversation: getAIConversation, chatAI: chatAI, diagnoseAI: diagnoseAI, getAICapability: getAICapability, testAICapability: testAICapability,
     getAICapabilityOverride: getAICapabilityOverride, saveAICapabilityOverride: saveAICapabilityOverride, deleteAICapabilityOverride: deleteAICapabilityOverride,
     listDeploymentCatalog: listDeploymentCatalog, listDeployments: listDeployments, planDeployment: planDeployment, createDeployment: createDeployment,
      getDeployment: getDeployment, getDeploymentLogs: getDeploymentLogs, startDeployment: startDeployment, rollbackDeployment: rollbackDeployment, cancelDeployment: cancelDeployment, retryDeployment: retryDeployment,
-    contractHash: "b5b3caf4f2ca41c6ea7b19a9bfb4355f380d853cd840e081e557675791cfbe3f"
+    contractHash: "69f1a5e5d1de4152876ee9267a3e0cc3ed07dd8960ac8df2828cf516aa1c78d8"
   });
 })(globalThis);

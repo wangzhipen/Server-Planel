@@ -28,6 +28,7 @@ func RegisterAIRoutes(group *gin.RouterGroup, handler *AIHandler) {
 	group.POST(generated.GinPath("ai.provider.create"), handler.SaveProvider)
 	group.PATCH(generated.GinPath("ai.provider.update"), handler.SaveProvider)
 	group.DELETE(generated.GinPath("ai.provider.delete"), handler.DeleteProvider)
+	group.POST(generated.GinPath("ai.provider.test"), handler.TestProvider)
 	group.GET(generated.GinPath("ai.conversations"), handler.Conversations)
 	group.POST(generated.GinPath("ai.conversation.create"), handler.CreateConversation)
 	group.GET(generated.GinPath("ai.conversation.detail"), handler.Conversation)
@@ -77,6 +78,25 @@ func (h *AIHandler) DeleteProvider(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *AIHandler) TestProvider(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || !requireAdmin(c) {
+		return
+	}
+	var input generated.V8AITestCapability
+	if c.Request.ContentLength != 0 {
+		if err := c.ShouldBindJSON(&input); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid AI provider test request"})
+			return
+		}
+	}
+	if err := h.service.TestProvider(c.Request.Context(), actor, c.Param("providerId")); err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "status": "ok", "model": input.Model})
 }
 
 func (h *AIHandler) Conversations(c *gin.Context) {
@@ -189,7 +209,8 @@ func (h *AIHandler) Capability(c *gin.Context) {
 }
 
 func (h *AIHandler) TestCapability(c *gin.Context) {
-	if !requireAdmin(c) {
+	actor, ok := actorFromContext(c)
+	if !ok || !requireAdmin(c) {
 		return
 	}
 	model := strings.TrimSpace(c.Query("model"))
@@ -205,7 +226,7 @@ func (h *AIHandler) TestCapability(c *gin.Context) {
 			model = input.Model
 		}
 	}
-	report, err := h.service.TestCapabilities(c.Request.Context(), c.Param("providerId"), model)
+	report, err := h.service.TestCapabilitiesForActor(c.Request.Context(), actor, c.Param("providerId"), model)
 	if err != nil {
 		writeAIServiceError(c, err)
 		return
@@ -292,6 +313,14 @@ func writeAIServiceError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, hosts.ErrDenied):
 		status, message = http.StatusForbidden, "host access denied"
+	case errors.Is(err, core.ErrProviderAuth):
+		status, message = http.StatusUnauthorized, "AI provider authentication failed"
+	case errors.Is(err, core.ErrProviderQuota):
+		status, message = http.StatusTooManyRequests, "AI provider quota exceeded"
+	case errors.Is(err, core.ErrProviderModel):
+		status, message = http.StatusNotFound, "AI provider model unavailable"
+	case errors.Is(err, core.ErrProviderTimeout):
+		status, message = http.StatusGatewayTimeout, "AI provider request timed out"
 	case errors.Is(err, core.ErrNotFound):
 		status, message = http.StatusNotFound, "AI conversation not found"
 	case errors.Is(err, core.ErrInvalid):

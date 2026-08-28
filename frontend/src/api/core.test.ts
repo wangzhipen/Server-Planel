@@ -24,4 +24,20 @@ describe("V8.6 compatibility API client", () => {
       fetchMock.mockRestore();
     }
   });
+
+  it("keeps transfer lifecycle actions on the generated Core client", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ success: true, task: { id: "transfer-1", status: "running" } }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    try {
+      await coreApi.getTransfer("transfer-1");
+      await coreApi.startTransfer("transfer-1");
+      await coreApi.resumeTransfer("transfer-1");
+      await coreApi.cancelTransfer("transfer-1");
+      expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/v4/transfers/transfer-1", expect.anything());
+      expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/v4/transfers/transfer-1/start", expect.objectContaining({ method: "POST" }));
+      expect(fetchMock).toHaveBeenNthCalledWith(3, "/api/v4/transfers/transfer-1/resume", expect.objectContaining({ method: "POST" }));
+      expect(fetchMock).toHaveBeenNthCalledWith(4, "/api/v4/transfers/transfer-1/cancel", expect.objectContaining({ method: "POST" }));
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
 });

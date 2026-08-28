@@ -82,6 +82,47 @@ func jsonMarshalProvider(v ProviderPublic) (string, error) {
 	return string(b), err
 }
 
+func TestProviderStoreEnabledStateIsPersistedAndFailsClosed(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	box, _ := NewSecretBox(testKey())
+	store := NewProviderStore(db, box)
+	disabled := false
+	provider, err := store.Save(context.Background(), "", ProviderInput{Name: "disabled", BaseURL: "https://example.invalid/v1", Model: "model", APIKey: "secret", Enabled: &disabled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if provider.Enabled {
+		t.Fatal("provider should be disabled")
+	}
+	if _, err := store.Decrypted(context.Background(), provider.ID); err != ErrProviderUnavailable {
+		t.Fatalf("disabled provider should fail closed, got %v", err)
+	}
+	enabled := true
+	updated, err := store.Save(context.Background(), provider.ID, ProviderInput{Name: "disabled", BaseURL: "https://example.invalid/v1", Model: "model", Enabled: &enabled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !updated.Enabled || !store.List(context.Background())[0].Enabled {
+		t.Fatal("provider enable state was not persisted")
+	}
+}
+
+func TestProviderFailureClassificationIsSafe(t *testing.T) {
+	if classifyProviderFailure(http.StatusUnauthorized, `{"error":"secret details"}`) != ErrProviderAuth {
+		t.Fatal("401 should classify as authentication failure")
+	}
+	if classifyProviderFailure(http.StatusForbidden, "quota exhausted") != ErrProviderQuota {
+		t.Fatal("403 should classify as quota failure")
+	}
+	if classifyProviderFailure(http.StatusNotFound, "model missing") != ErrProviderModel {
+		t.Fatal("404 should classify as model failure")
+	}
+}
+
 func TestStreamUsesRegistryProviderAndRedactsKey(t *testing.T) {
 	const secret = "sk-registry-key-xyz"
 	var gotAuth string

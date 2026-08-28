@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -36,6 +38,7 @@ type StoredProvider struct {
 	BaseURL   string
 	Model     string
 	Reasoning bool
+	Enabled   bool
 	APIKeyEnc string
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -49,6 +52,7 @@ type ProviderPublic struct {
 	BaseURL      string            `json:"baseUrl"`
 	Model        string            `json:"model"`
 	Reasoning    bool              `json:"reasoning"`
+	Enabled      bool              `json:"enabled"`
 	HasKey       bool              `json:"hasKey"`
 	KeyHint      string            `json:"keyHint,omitempty"`
 	Capabilities *CapabilityReport `json:"capabilities,omitempty"`
@@ -63,6 +67,9 @@ type ProviderInput struct {
 	Model     string `json:"model"`
 	Reasoning bool   `json:"reasoning"`
 	APIKey    string `json:"apiKey"`
+	// Enabled is optional so V4/V7 clients that do not know the V8 field keep
+	// the existing state on update and default new providers to enabled.
+	Enabled *bool `json:"enabled"`
 }
 
 // ProviderStore persists providers with encrypted API keys.
@@ -90,11 +97,15 @@ func (s *ProviderStore) ensureSchema(ctx context.Context) error {
 		base_url TEXT NOT NULL,
 		model TEXT NOT NULL,
 		reasoning INTEGER NOT NULL DEFAULT 0,
+		enabled INTEGER NOT NULL DEFAULT 1,
 		api_key_enc TEXT NOT NULL DEFAULT '',
 		created_at TEXT NOT NULL,
 		updated_at TEXT NOT NULL
 	)`)
 	if err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `ALTER TABLE ai_providers ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
 		return err
 	}
 	return ensureCapabilitySchema(ctx, s.db)
@@ -123,6 +134,13 @@ func (s *ProviderStore) Save(ctx context.Context, id string, input ProviderInput
 	}
 	now := time.Now().UTC()
 	existing, exists := s.get(ctx, id)
+	enabled := true
+	if exists {
+		enabled = existing.Enabled
+	}
+	if input.Enabled != nil {
+		enabled = *input.Enabled
+	}
 	keyEnc := ""
 	if exists {
 		keyEnc = existing.APIKeyEnc
@@ -138,13 +156,13 @@ func (s *ProviderStore) Save(ctx context.Context, id string, input ProviderInput
 		id = uuid.NewString()
 	}
 	if exists {
-		if _, err := s.db.ExecContext(ctx, `UPDATE ai_providers SET name=?,kind=?,base_url=?,model=?,reasoning=?,api_key_enc=?,updated_at=? WHERE id=?`,
-			name, kind, baseURL, model, boolInt(input.Reasoning), keyEnc, formatTime(now), id); err != nil {
+		if _, err := s.db.ExecContext(ctx, `UPDATE ai_providers SET name=?,kind=?,base_url=?,model=?,reasoning=?,enabled=?,api_key_enc=?,updated_at=? WHERE id=?`,
+			name, kind, baseURL, model, boolInt(input.Reasoning), boolInt(enabled), keyEnc, formatTime(now), id); err != nil {
 			return ProviderPublic{}, err
 		}
 	} else {
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO ai_providers (id,name,kind,base_url,model,reasoning,api_key_enc,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)`,
-			id, name, kind, baseURL, model, boolInt(input.Reasoning), keyEnc, formatTime(now), formatTime(now)); err != nil {
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO ai_providers (id,name,kind,base_url,model,reasoning,enabled,api_key_enc,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+			id, name, kind, baseURL, model, boolInt(input.Reasoning), boolInt(enabled), keyEnc, formatTime(now), formatTime(now)); err != nil {
 			return ProviderPublic{}, err
 		}
 	}
@@ -163,18 +181,19 @@ func (s *ProviderStore) get(ctx context.Context, id string) (StoredProvider, boo
 	if !s.available() || id == "" {
 		return StoredProvider{}, false
 	}
-	row := s.db.QueryRowContext(ctx, `SELECT id,name,kind,base_url,model,reasoning,api_key_enc,created_at,updated_at FROM ai_providers WHERE id=?`, id)
+	row := s.db.QueryRowContext(ctx, `SELECT id,name,kind,base_url,model,reasoning,enabled,api_key_enc,created_at,updated_at FROM ai_providers WHERE id=?`, id)
 	return scanProvider(row)
 }
 
 func scanProvider(row *sql.Row) (StoredProvider, bool) {
 	var p StoredProvider
-	var reasoning int
+	var reasoning, enabled int
 	var created, updated string
-	if err := row.Scan(&p.ID, &p.Name, &p.Kind, &p.BaseURL, &p.Model, &reasoning, &p.APIKeyEnc, &created, &updated); err != nil {
+	if err := row.Scan(&p.ID, &p.Name, &p.Kind, &p.BaseURL, &p.Model, &reasoning, &enabled, &p.APIKeyEnc, &created, &updated); err != nil {
 		return StoredProvider{}, false
 	}
 	p.Reasoning = reasoning == 1
+	p.Enabled = enabled == 1
 	p.CreatedAt = parseTime(created)
 	p.UpdatedAt = parseTime(updated)
 	return p, true
@@ -185,7 +204,7 @@ func (s *ProviderStore) List(ctx context.Context) []ProviderPublic {
 	if !s.available() {
 		return []ProviderPublic{}
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT p.id,p.name,p.kind,p.base_url,p.model,p.reasoning,p.api_key_enc,p.created_at,p.updated_at,c.supports_chat,c.supports_tools,c.supports_stream,c.supports_json_mode,c.supports_vision,c.updated_at FROM ai_providers p LEFT JOIN provider_capabilities c ON c.provider=p.id AND c.model=p.model ORDER BY p.created_at`)
+	rows, err := s.db.QueryContext(ctx, `SELECT p.id,p.name,p.kind,p.base_url,p.model,p.reasoning,p.enabled,p.api_key_enc,p.created_at,p.updated_at,c.supports_chat,c.supports_tools,c.supports_stream,c.supports_json_mode,c.supports_vision,c.updated_at FROM ai_providers p LEFT JOIN provider_capabilities c ON c.provider=p.id AND c.model=p.model ORDER BY p.created_at`)
 	if err != nil {
 		return []ProviderPublic{}
 	}
@@ -193,14 +212,15 @@ func (s *ProviderStore) List(ctx context.Context) []ProviderPublic {
 	out := []ProviderPublic{}
 	for rows.Next() {
 		var p StoredProvider
-		var reasoning int
+		var reasoning, enabled int
 		var created, updated string
 		var chat, tools, stream, jsonMode, vision sql.NullInt64
 		var capabilityUpdated sql.NullString
-		if err := rows.Scan(&p.ID, &p.Name, &p.Kind, &p.BaseURL, &p.Model, &reasoning, &p.APIKeyEnc, &created, &updated, &chat, &tools, &stream, &jsonMode, &vision, &capabilityUpdated); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Kind, &p.BaseURL, &p.Model, &reasoning, &enabled, &p.APIKeyEnc, &created, &updated, &chat, &tools, &stream, &jsonMode, &vision, &capabilityUpdated); err != nil {
 			continue
 		}
 		p.Reasoning = reasoning == 1
+		p.Enabled = enabled == 1
 		public := p.public(s.box)
 		if capabilityUpdated.Valid {
 			record := capabilityRecord{Provider: p.ID, Model: p.Model, SupportsChat: chat.Int64 == 1, SupportsTools: tools.Int64 == 1, SupportsStream: stream.Int64 == 1, SupportsJSON: jsonMode.Int64 == 1, SupportsVision: vision.Int64 == 1}
@@ -219,6 +239,9 @@ func (s *ProviderStore) Decrypted(ctx context.Context, id string) (StoredProvide
 	if !ok {
 		return StoredProvider{}, ErrNotFound
 	}
+	if !stored.Enabled {
+		return StoredProvider{}, ErrProviderUnavailable
+	}
 	key, err := s.box.Open(stored.APIKeyEnc)
 	if err != nil {
 		return StoredProvider{}, ErrProviderUnavailable
@@ -233,6 +256,20 @@ func (s *ProviderStore) Delete(ctx context.Context, id string) error {
 	}
 	_, err := s.db.ExecContext(ctx, `DELETE FROM ai_providers WHERE id=?`, id)
 	return err
+}
+
+// Get returns the browser-safe projection for one provider. It is used by the
+// V8 service to classify enable/disable audit actions without opening a key.
+func (s *ProviderStore) Get(ctx context.Context, id string) (ProviderPublic, bool) {
+	stored, ok := s.get(ctx, id)
+	if !ok {
+		return ProviderPublic{}, false
+	}
+	public := stored.public(s.box)
+	if capability, found := readProviderCapability(ctx, s.db, stored.ID, stored.Model); found {
+		public.Capabilities = &capability
+	}
+	return public, true
 }
 
 // Test performs a lightweight connection check against the provider without
@@ -256,18 +293,38 @@ func (s *ProviderStore) Test(ctx context.Context, id string) error {
 	request.Header.Set("Content-Type", "application/json")
 	response, err := client.Do(request)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return ErrProviderTimeout
+		}
 		return ErrProviderUnavailable
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return ErrProviderUnavailable
+		body, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
+		return classifyProviderFailure(response.StatusCode, string(body))
 	}
 	return nil
 }
 
+func classifyProviderFailure(status int, body string) error {
+	lower := strings.ToLower(body)
+	switch {
+	case status == http.StatusUnauthorized:
+		return ErrProviderAuth
+	case status == http.StatusForbidden || status == http.StatusTooManyRequests || strings.Contains(lower, "quota") || strings.Contains(lower, "credit"):
+		return ErrProviderQuota
+	case status == http.StatusNotFound:
+		return ErrProviderModel
+	case status == http.StatusRequestTimeout || status == http.StatusGatewayTimeout:
+		return ErrProviderTimeout
+	default:
+		return ErrProviderUnavailable
+	}
+}
+
 func (p StoredProvider) public(box *SecretBox) ProviderPublic {
 	key, _ := box.Open(p.APIKeyEnc)
-	return ProviderPublic{ID: p.ID, Name: p.Name, Kind: p.Kind, BaseURL: p.BaseURL, Model: p.Model, Reasoning: p.Reasoning, HasKey: key != "", KeyHint: Mask(key)}
+	return ProviderPublic{ID: p.ID, Name: p.Name, Kind: p.Kind, BaseURL: p.BaseURL, Model: p.Model, Reasoning: p.Reasoning, Enabled: p.Enabled, HasKey: key != "", KeyHint: Mask(key)}
 }
 
 func jsonString(value string) string {

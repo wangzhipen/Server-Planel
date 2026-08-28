@@ -35,9 +35,9 @@ export function Sidebar({ activeRoute, onNavigate }: { activeRoute: RouteKey; on
       </nav>
 
       <div className="mt-auto space-y-1 border-t pt-4">
-        <button type="button" className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"><Settings2 className="h-4 w-4" />{t("app.settings")}</button>
-        <button type="button" className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"><CircleHelp className="h-4 w-4" />{t("app.help")}</button>
-        <div className="mt-4 rounded-xl bg-gradient-to-br from-primary/10 via-accent to-background p-4">
+        <button type="button" onClick={() => onNavigate("/settings")} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"><Settings2 className="h-4 w-4" />{t("app.settings")}</button>
+        <button type="button" onClick={() => onNavigate("/mcp")} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"><CircleHelp className="h-4 w-4" />{t("app.help")}</button>
+        <div className="mt-4 rounded-xl border bg-muted/30 p-4">
           <Sparkles className="h-4 w-4 text-primary" />
           <p className="mt-3 text-sm font-medium">{t("app.aiReady")}</p>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">{t("app.aiReadyDescription")}</p>

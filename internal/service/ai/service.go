@@ -34,6 +34,7 @@ type Engine interface {
 
 type ProviderRegistry interface {
 	List(context.Context) []core.ProviderPublic
+	Get(context.Context, string) (core.ProviderPublic, bool)
 	Save(context.Context, string, core.ProviderInput) (core.ProviderPublic, error)
 	Delete(context.Context, string) error
 	Test(context.Context, string) error
@@ -138,18 +139,68 @@ func (s *Service) TestCapabilities(ctx context.Context, providerID, model string
 	return s.engine.TestProviderCapabilities(ctx, providerID, model)
 }
 
+func (s *Service) TestCapabilitiesForActor(ctx context.Context, actor hosts.User, providerID, model string) (core.CapabilityReport, error) {
+	if actor.Role != "admin" {
+		return core.CapabilityReport{}, core.ErrProviderUnavailable
+	}
+	report, err := s.TestCapabilities(ctx, providerID, model)
+	outcome := "success"
+	if err != nil {
+		outcome = "failed"
+	}
+	s.recordProviderAudit(ctx, actor, "provider.test", providerID, outcome, "AI provider capability probe")
+	return report, err
+}
+
 func (s *Service) SaveProvider(ctx context.Context, actor hosts.User, id string, input core.ProviderInput) (core.ProviderPublic, error) {
 	if actor.Role != "admin" || s == nil || s.providers == nil {
 		return core.ProviderPublic{}, core.ErrProviderUnavailable
 	}
-	return s.providers.Save(ctx, id, input)
+	previous, existed := s.providers.Get(ctx, id)
+	provider, err := s.providers.Save(ctx, id, input)
+	if err != nil {
+		return core.ProviderPublic{}, err
+	}
+	action := "provider.update"
+	if !existed {
+		action = "provider.create"
+	} else if previous.Enabled != provider.Enabled {
+		if provider.Enabled {
+			action = "provider.enable"
+		} else {
+			action = "provider.disable"
+		}
+	}
+	s.recordProviderAudit(ctx, actor, action, provider.ID, "success", "AI provider registry updated")
+	return provider, nil
 }
 
 func (s *Service) DeleteProvider(ctx context.Context, actor hosts.User, id string) error {
 	if actor.Role != "admin" || s == nil || s.providers == nil {
 		return core.ErrProviderUnavailable
 	}
-	return s.providers.Delete(ctx, id)
+	if err := s.providers.Delete(ctx, id); err != nil {
+		return err
+	}
+	s.recordProviderAudit(ctx, actor, "provider.delete", id, "success", "AI provider deleted")
+	return nil
+}
+
+func (s *Service) TestProvider(ctx context.Context, actor hosts.User, id string) error {
+	if actor.Role != "admin" || s == nil || s.providers == nil {
+		return core.ErrProviderUnavailable
+	}
+	err := s.providers.Test(ctx, id)
+	outcome := "success"
+	if err != nil {
+		outcome = "failed"
+	}
+	s.recordProviderAudit(ctx, actor, "provider.test", id, outcome, "AI provider connection test")
+	return err
+}
+
+func (s *Service) recordProviderAudit(ctx context.Context, actor hosts.User, action, target, outcome, message string) {
+	audit.RecordBestEffort(ctx, s.audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: action, Target: target, Outcome: outcome, Message: message})
 }
 
 func (s *Service) ProviderCapabilityOverride(ctx context.Context, actor hosts.User, providerID, model string) (core.ProviderCapabilityOverride, bool, error) {

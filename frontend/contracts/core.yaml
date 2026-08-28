@@ -107,6 +107,26 @@ routes:
     request: CoreTransferInput
     response: CoreTransferResponse
     permission: host-access
+  - name: transfers.detail
+    method: GET
+    path: /api/v4/transfers/{transferId}
+    response: CoreTransferResponse
+    permission: authenticated
+  - name: transfers.start
+    method: POST
+    path: /api/v4/transfers/{transferId}/start
+    response: CoreTransferResponse
+    permission: host-access
+  - name: transfers.resume
+    method: POST
+    path: /api/v4/transfers/{transferId}/resume
+    response: CoreTransferResponse
+    permission: host-access
+  - name: transfers.cancel
+    method: POST
+    path: /api/v4/transfers/{transferId}/cancel
+    response: CoreTransferResponse
+    permission: host-access
   - name: software.catalog
     method: GET
     path: /api/v4/software/catalog
@@ -160,6 +180,12 @@ routes:
     request: CoreUserUpdate
     response: CoreUserResponse
     permission: admin
+  - name: users.password
+    method: PUT
+    path: /api/v4/users/{userId}/password
+    request: CorePasswordInput
+    response: CoreResult
+    permission: admin
   - name: users.delete
     method: DELETE
     path: /api/v4/users/{userId}
@@ -207,6 +233,61 @@ routes:
     method: POST
     path: /api/v4/backups/{backupId}/restore
     response: CoreBackupResponse
+    permission: admin
+  - name: database.list
+    method: GET
+    path: /api/v4/hosts/{hostId}/database
+    response: CoreDatabaseResponse
+    permission: host-access
+  - name: database.databases
+    method: GET
+    path: /api/v4/hosts/{hostId}/database/databases
+    response: CoreDatabaseResponse
+    permission: host-access
+  - name: database.users
+    method: GET
+    path: /api/v4/hosts/{hostId}/database/users
+    response: CoreDatabaseResponse
+    permission: host-access
+  - name: database.create
+    method: POST
+    path: /api/v4/hosts/{hostId}/database/databases
+    request: CoreDatabaseInput
+    response: CoreDatabaseResponse
+    permission: admin
+  - name: database.delete
+    method: DELETE
+    path: /api/v4/hosts/{hostId}/database/databases/{database}
+    response: CoreResult
+    permission: admin
+  - name: database.user.create
+    method: POST
+    path: /api/v4/hosts/{hostId}/database/users
+    request: CoreDatabaseInput
+    response: CoreDatabaseResponse
+    permission: admin
+  - name: database.user.delete
+    method: DELETE
+    path: /api/v4/hosts/{hostId}/database/users/{user}
+    response: CoreResult
+    permission: admin
+  - name: database.user.password
+    method: PUT
+    path: /api/v4/hosts/{hostId}/database/users/{user}/password
+    request: CoreDatabasePasswordInput
+    response: CoreDatabaseResponse
+    permission: admin
+  - name: database.backup
+    method: POST
+    path: /api/v4/hosts/{hostId}/database/backup
+    request: CoreDatabaseInput
+    response: CoreDatabaseResponse
+    permission: admin
+  - name: database.restore
+    method: POST
+    path: /api/v4/hosts/{hostId}/database/restore
+    request: CoreDatabaseInput
+    response: CoreDatabaseResponse
     permission: admin
   - name: apps.catalog
     method: GET

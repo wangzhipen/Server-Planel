@@ -7,6 +7,7 @@ type Provider struct {
 	Name         string            `json:"name"`
 	Model        string            `json:"model"`
 	Reasoning    bool              `json:"reasoning"`
+	Enabled      bool              `json:"enabled"`
 	Capabilities *CapabilityReport `json:"capabilities,omitempty"`
 }
 
@@ -60,6 +61,10 @@ var (
 	ErrNotFound            = errorText("AI conversation not found")
 	ErrInvalid             = errorText("AI request is invalid")
 	ErrProviderUnavailable = errorText("AI provider is unavailable")
+	ErrProviderAuth        = errorText("AI provider authentication failed")
+	ErrProviderQuota       = errorText("AI provider quota exceeded")
+	ErrProviderModel       = errorText("AI provider model unavailable")
+	ErrProviderTimeout     = errorText("AI provider request timed out")
 )
 
 type errorText string

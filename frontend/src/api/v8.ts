@@ -3,6 +3,10 @@ import type {
   SERVER_PANEL_V8_API,
   V8AIChatRequest,
   V8AIDiagnosticRequest,
+  V8AICapabilityResult,
+  V8AIProviderInput,
+  V8AIProviderList,
+  V8AIProviderResult,
   V8DashboardOperations,
   V8DeploymentCatalog,
   V8DeploymentConfirmRequest,
@@ -14,6 +18,7 @@ import type {
   V8DeploymentTaskList,
   V8DeploymentTaskResult,
   V8DockerSnapshot,
+  V8DockerAction,
   V8Host,
   V8HostCapabilities,
   V8HostList,
@@ -37,8 +42,12 @@ declare global {
 }
 
 export type {
+  V8AICapabilityResult,
   V8AIChatRequest,
   V8AIDiagnosticRequest,
+  V8AIProviderInput,
+  V8AIProviderList,
+  V8AIProviderResult,
   V8DashboardOperations,
   V8DeploymentCatalog,
   V8DeploymentConfirmRequest,
@@ -50,6 +59,7 @@ export type {
   V8DeploymentTaskList,
   V8DeploymentTaskResult,
   V8DockerSnapshot,
+  V8DockerAction,
   V8Host,
   V8HostCapabilities,
   V8HostList,
@@ -68,3 +78,22 @@ export type {
 
 export const v8Api: V8Client = globalThis.SERVER_PANEL_V8_API;
 export const V8_CONTRACT_HASH = v8Api.contractHash;
+
+export type V8AIProviderRecord = Record<string, unknown>;
+
+export function providerID(provider: V8AIProviderRecord | undefined) {
+  return String(provider?.id || provider?.ID || "");
+}
+
+export function providerModel(provider: V8AIProviderRecord | undefined) {
+  return String(provider?.model || provider?.Model || "");
+}
+
+export function providerIsEnabled(provider: V8AIProviderRecord) {
+  return provider.enabled !== false;
+}
+
+export function selectAIProvider(data: V8AIProviderList | undefined): V8AIProviderRecord | undefined {
+  const candidates = [...(data?.providers || []), ...(data?.managed || [])] as V8AIProviderRecord[];
+  return candidates.find(providerIsEnabled);
+}

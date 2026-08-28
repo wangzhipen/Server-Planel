@@ -30,6 +30,10 @@ export interface CoreAuditListResponse { success: boolean; events: Array<Record<
 export interface CoreUserListResponse { success: boolean; users: Array<Record<string, any>>; [key: string]: unknown; }
 export interface CoreUserInput { username: string; password: string; role: string; [key: string]: unknown; }
 export interface CoreUserUpdate { role?: string; status?: string; [key: string]: unknown; }
+export interface CorePasswordInput { password: string; }
+export interface CoreDatabaseInput { engine?: string; port?: number; credentialId?: string; database?: string; restoreDatabase?: string; user?: string; password?: string; backupPath?: string; backupId?: string; confirm?: boolean; [key: string]: unknown; }
+export interface CoreDatabasePasswordInput { password: string; confirm?: boolean; }
+export interface CoreDatabaseResponse { success: boolean; response?: Record<string, any>; task?: Record<string, any>; source?: string; [key: string]: unknown; }
 export interface CoreUserResponse { success: boolean; user: Record<string, any>; [key: string]: unknown; }
 export interface CoreUserHostsResponse { success: boolean; hostIds: string[]; [key: string]: unknown; }
 export interface CoreHostGrant { hostId: string; }
@@ -61,6 +65,10 @@ export declare const SERVER_PANEL_CORE_API: {
   retryTask(taskId: string, options?: CoreRequestOptions): Promise<CoreTaskResponse>;
   listTransfers(options?: CoreRequestOptions): Promise<CoreTransferListResponse>;
   createTransfer(payload: CoreTransferInput, options?: CoreRequestOptions): Promise<CoreTransferResponse>;
+  getTransfer(transferId: string, options?: CoreRequestOptions): Promise<CoreTransferResponse>;
+  startTransfer(transferId: string, options?: CoreRequestOptions): Promise<CoreTransferResponse>;
+  resumeTransfer(transferId: string, options?: CoreRequestOptions): Promise<CoreTransferResponse>;
+  cancelTransfer(transferId: string, options?: CoreRequestOptions): Promise<CoreTransferResponse>;
   listSoftwareCatalog(options?: CoreRequestOptions): Promise<CoreSoftwareCatalogResponse>;
   listInstalledSoftware(hostId: string, options?: CoreRequestOptions): Promise<CoreInstalledSoftwareResponse>;
   listSoftwareTasks(options?: CoreRequestOptions): Promise<CoreSoftwareTaskListResponse>;
@@ -71,6 +79,7 @@ export declare const SERVER_PANEL_CORE_API: {
   listUsers(options?: CoreRequestOptions): Promise<CoreUserListResponse>;
   createUser(payload: CoreUserInput, options?: CoreRequestOptions): Promise<CoreUserResponse>;
   updateUser(userId: string, payload: CoreUserUpdate, options?: CoreRequestOptions): Promise<CoreUserResponse>;
+  resetUserPassword(userId: string, payload: CorePasswordInput, options?: CoreRequestOptions): Promise<CoreResult>;
   deleteUser(userId: string, options?: CoreRequestOptions): Promise<CoreResult>;
   listUserHosts(userId: string, options?: CoreRequestOptions): Promise<CoreUserHostsResponse>;
   grantUserHost(userId: string, payload: CoreHostGrant, options?: CoreRequestOptions): Promise<CoreResult>;
@@ -80,6 +89,16 @@ export declare const SERVER_PANEL_CORE_API: {
   listBackups(options?: CoreRequestOptions): Promise<CoreBackupListResponse>;
   createBackup(payload: CoreBackupInput, options?: CoreRequestOptions): Promise<CoreBackupResponse>;
   restoreBackup(backupId: string, options?: CoreRequestOptions): Promise<CoreBackupResponse>;
+  databaseStatus(hostId: string, payload?: CoreOperationRequest, options?: CoreRequestOptions): Promise<CoreOperationResponse>;
+  listDatabases(hostId: string, options?: CoreRequestOptions): Promise<CoreDatabaseResponse>;
+  listDatabaseUsers(hostId: string, options?: CoreRequestOptions): Promise<CoreDatabaseResponse>;
+  createDatabase(hostId: string, payload: CoreDatabaseInput, options?: CoreRequestOptions): Promise<CoreDatabaseResponse>;
+  deleteDatabase(hostId: string, database: string, options?: CoreRequestOptions): Promise<CoreResult>;
+  createDatabaseUser(hostId: string, payload: CoreDatabaseInput, options?: CoreRequestOptions): Promise<CoreDatabaseResponse>;
+  deleteDatabaseUser(hostId: string, user: string, options?: CoreRequestOptions): Promise<CoreResult>;
+  updateDatabaseUserPassword(hostId: string, user: string, payload: CoreDatabasePasswordInput, options?: CoreRequestOptions): Promise<CoreDatabaseResponse>;
+  createDatabaseBackup(hostId: string, payload: CoreDatabaseInput, options?: CoreRequestOptions): Promise<CoreDatabaseResponse>;
+  restoreDatabase(hostId: string, payload: CoreDatabaseInput, options?: CoreRequestOptions): Promise<CoreDatabaseResponse>;
   listApps(options?: CoreRequestOptions): Promise<CoreAppCatalogResponse>;
   getFeatures(options?: CoreRequestOptions): Promise<CoreFeaturesResponse>;
   terminalURL(hostId: string, mode?: string): string;

@@ -56,6 +56,16 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
         })}
       </section>
 
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        {[
+          [t("dashboard.hostTotal"), valueFrom(dashboard?.hosts as Record<string, unknown>, ["total"])],
+          [t("dashboard.hostOnline"), valueFrom(dashboard?.hosts as Record<string, unknown>, ["online"])],
+          [t("dashboard.hostOffline"), valueFrom(dashboard?.hosts as Record<string, unknown>, ["offline"])],
+          [t("dashboard.agentReady"), valueFrom(dashboard?.agentStatus as Record<string, unknown>, ["ready"])],
+          [t("dashboard.activeTransfers"), valueFrom(dashboard?.transfers as Record<string, unknown>, ["active"])],
+        ].map(([label, value]) => <Metric key={label} label={label} value={value} />)}
+      </section>
+
       <section className="grid gap-6 xl:grid-cols-[1.3fr_.7fr]"><HealthScoreCard health={health} loading={result.loading} /><RiskCard risks={risks} /></section>
       <AIRecommendationCard suggestion={result.data?.aiSuggestion} onNavigate={onNavigate} />
     </div>

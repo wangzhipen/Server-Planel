@@ -1,6 +1,6 @@
 import type { Translator } from "@/i18n";
 
-export type AppErrorCode = "NETWORK_ERROR" | "UNAUTHORIZED" | "PERMISSION_DENIED" | "NOT_FOUND" | "HOST_OFFLINE" | "AGENT_UNAVAILABLE" | "AI_UNAVAILABLE" | "INVALID_REQUEST" | "SERVER_ERROR" | "UNKNOWN_ERROR";
+export type AppErrorCode = "NETWORK_ERROR" | "UNAUTHORIZED" | "PERMISSION_DENIED" | "NOT_FOUND" | "HOST_OFFLINE" | "AGENT_UNAVAILABLE" | "AI_UNAVAILABLE" | "AI_PROVIDER_AUTH" | "AI_PROVIDER_QUOTA" | "AI_PROVIDER_MODEL" | "AI_PROVIDER_TIMEOUT" | "INVALID_REQUEST" | "SERVER_ERROR" | "UNKNOWN_ERROR";
 
 export interface AppError {
   code: AppErrorCode;
@@ -8,18 +8,45 @@ export interface AppError {
   message?: string;
 }
 
+type ErrorLike = { message?: unknown; status?: unknown; body?: unknown };
+
+function errorText(error: unknown) {
+  if (typeof error === "string") return error;
+  if (error instanceof Error) return error.message;
+  if (!error || typeof error !== "object") return "";
+  const candidate = error as ErrorLike;
+  const body = candidate.body && typeof candidate.body === "object" ? candidate.body as Record<string, unknown> : undefined;
+  const bodyError = body?.error;
+  const bodyText = typeof bodyError === "string" ? bodyError : bodyError && typeof bodyError === "object" ? String((bodyError as Record<string, unknown>).message || (bodyError as Record<string, unknown>).code || "") : "";
+  return String(candidate.message || body?.message || bodyText || body?.code || "");
+}
+
+function errorStatus(error: unknown, message: string) {
+  if (error && typeof error === "object") {
+    const status = Number((error as ErrorLike).status);
+    if (Number.isFinite(status) && status > 0) return status;
+  }
+  return Number(message.match(/\b([45]\d{2})\b/)?.[1] || 0) || undefined;
+}
+
 export function toAppError(error: unknown): AppError {
-  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
-  const status = Number(message.match(/\b([45]\d{2})\b/)?.[1] || 0) || undefined;
-  if (!status && (message.toLowerCase().includes("network") || message.toLowerCase().includes("fetch"))) return { code: "NETWORK_ERROR", message };
+  const message = errorText(error);
+  const lower = message.toLowerCase();
+  const status = errorStatus(error, message);
+  if (lower.includes("provider authentication") || lower.includes("provider auth") || lower.includes("invalid api key") || lower.includes("invalid_api_key")) return { code: "AI_PROVIDER_AUTH", status, message };
+  if (lower.includes("provider quota") || lower.includes("quota exceeded") || lower.includes("credit exhausted") || lower.includes("credit_exhausted") || lower.includes("insufficient_quota")) return { code: "AI_PROVIDER_QUOTA", status, message };
+  if (lower.includes("provider model") || lower.includes("model unavailable")) return { code: "AI_PROVIDER_MODEL", status, message };
+  if (lower.includes("provider request timed out") || lower.includes("timeout") || lower.includes("timed out")) return { code: "AI_PROVIDER_TIMEOUT", status, message };
+  if (!status && (lower.includes("network") || lower.includes("fetch") || lower.includes("failed to fetch"))) return { code: "NETWORK_ERROR", message };
   if (status === 401) return { code: "UNAUTHORIZED", status, message };
   if (status === 403) return { code: "PERMISSION_DENIED", status, message };
   if (status === 404) return { code: "NOT_FOUND", status, message };
-  if (status === 400) return { code: "INVALID_REQUEST", status, message };
+  if (status === 400 || status === 422) return { code: "INVALID_REQUEST", status, message };
+  if (status === 408 || status === 504) return { code: "AI_PROVIDER_TIMEOUT", status, message };
   if (status && status >= 500) return { code: "SERVER_ERROR", status, message };
-  if (message.toLowerCase().includes("offline")) return { code: "HOST_OFFLINE", message };
-  if (message.toLowerCase().includes("agent")) return { code: "AGENT_UNAVAILABLE", message };
-  if (message.toLowerCase().includes("ai") || message.toLowerCase().includes("provider")) return { code: "AI_UNAVAILABLE", message };
+  if (lower.includes("offline")) return { code: "HOST_OFFLINE", message };
+  if (lower.includes("agent")) return { code: "AGENT_UNAVAILABLE", message };
+  if (lower.includes("ai") || lower.includes("provider")) return { code: "AI_UNAVAILABLE", message };
   return { code: "UNKNOWN_ERROR", status, message };
 }
 
@@ -33,6 +60,10 @@ export function errorMessage(error: unknown, t: Translator) {
     HOST_OFFLINE: t("errors.hostOffline"),
     AGENT_UNAVAILABLE: t("errors.agent"),
     AI_UNAVAILABLE: t("errors.ai"),
+    AI_PROVIDER_AUTH: t("errors.providerAuth"),
+    AI_PROVIDER_QUOTA: t("errors.providerQuota"),
+    AI_PROVIDER_MODEL: t("errors.providerModel"),
+    AI_PROVIDER_TIMEOUT: t("errors.providerTimeout"),
     INVALID_REQUEST: t("errors.invalidRequest"),
     SERVER_ERROR: t("errors.server"),
     UNKNOWN_ERROR: t("errors.unknown"),

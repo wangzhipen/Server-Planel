@@ -53,6 +53,9 @@ type fakeProviders struct{}
 func (fakeProviders) List(context.Context) []core.ProviderPublic {
 	return []core.ProviderPublic{{ID: "p1"}}
 }
+func (fakeProviders) Get(context.Context, string) (core.ProviderPublic, bool) {
+	return core.ProviderPublic{}, false
+}
 func (fakeProviders) Save(context.Context, string, core.ProviderInput) (core.ProviderPublic, error) {
 	return core.ProviderPublic{ID: "p1"}, nil
 }

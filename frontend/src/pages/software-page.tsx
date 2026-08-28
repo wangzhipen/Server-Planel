@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
+import { hasCapability } from "@/api/capabilities";
 
 export function SoftwarePage({ hostId: preferredHostId, locked = false, hostReady: requestedHostReady, hostReadyMessage: requestedHostReadyMessage }: { hostId?: string; locked?: boolean; hostReady?: boolean; hostReadyMessage?: string } = {}) {
   const { t } = useI18n();
@@ -21,7 +22,7 @@ export function SoftwarePage({ hostId: preferredHostId, locked = false, hostRead
   const selectedHost = hosts.data?.hosts.find((host) => host.id === activeHostId);
   const connectionMode = String(selectedHost?.connectionMode || "agent").toLowerCase();
   const agent = capabilities.data?.agent;
-  const capabilityReady = Boolean(activeHostId && capabilities.data && !capabilities.error && (connectionMode === "direct" || agent?.status === "online") && (connectionMode === "direct" || agent?.capabilities?.some((item) => item.toLowerCase() === "software")));
+  const capabilityReady = Boolean(activeHostId && capabilities.data && !capabilities.error && (connectionMode === "direct" || agent?.status === "online") && (connectionMode === "direct" || hasCapability(agent?.capabilities, "software")));
   const effectiveHostReady = requestedHostReady ?? capabilityReady;
   const effectiveHostReadyMessage = requestedHostReadyMessage || (capabilities.loading ? t("core.loading") : capabilities.error ? errorMessage(capabilities.error, t) : capabilityReady ? "" : capabilities.data ? t("core.noCapability") : t("core.offlineHint"));
 

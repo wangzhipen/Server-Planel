@@ -7,11 +7,11 @@ import type { RouteKey } from "@/app/routes";
 
 export function MainLayout({ activeRoute, title, description, onNavigate, children }: { activeRoute: RouteKey; title: string; description: string; onNavigate: (path: string) => void; children: ReactNode }) {
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_top_right,hsl(var(--accent)/.75),transparent_35%),hsl(var(--background))]">
+    <div className="min-h-screen bg-background">
       <div className="flex min-h-screen">
         <Sidebar activeRoute={activeRoute} onNavigate={onNavigate} />
         <div className="min-w-0 flex-1">
-          <Header title={title} description={description} />
+          <Header title={title} description={description} onNavigate={onNavigate} />
           <main className="mx-auto max-w-[1600px] p-5 md:p-8">
             <RuntimeContractBanner />
             <AnimatePresence mode="wait">

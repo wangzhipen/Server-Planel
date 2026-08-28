@@ -25,6 +25,7 @@ export function DeploymentsPage() {
   const [selectedTaskId, setSelectedTaskId] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [rollbackOpen, setRollbackOpen] = useState(false);
+  const [taskActionConfirm, setTaskActionConfirm] = useState<"cancel" | "retry" | null>(null);
   const selectedTask = tasks.data?.tasks.find((item) => item.id === selectedTaskId) || tasks.data?.tasks[0];
   const logs = useAsync(() => selectedTask ? v8Api.getDeploymentLogs(selectedTask.id) : Promise.reject(new Error(t("deployments.noTasks"))), [selectedTask?.id, t]);
 
@@ -77,7 +78,7 @@ export function DeploymentsPage() {
   }
 
   async function cancelTask() {
-    if (!selectedTask || !window.confirm(t("deployments.cancelConfirm"))) return;
+    if (!selectedTask) return;
     try {
       await v8Api.cancelDeployment(selectedTask.id);
       tasks.reload();
@@ -89,7 +90,7 @@ export function DeploymentsPage() {
   }
 
   async function retryTask() {
-    if (!selectedTask || !window.confirm(t("deployments.retryConfirm"))) return;
+    if (!selectedTask) return;
     try {
       const result = await v8Api.retryDeployment(selectedTask.id);
       setSelectedTaskId(result.task.id);
@@ -123,10 +124,11 @@ export function DeploymentsPage() {
     </section>
     <section className="grid gap-6 xl:grid-cols-[1.1fr_.9fr]">
       <TaskCard tasks={tasks.data?.tasks || []} loading={tasks.loading} selectedId={selectedTask?.id} onSelect={setSelectedTaskId} onRefresh={tasks.reload} t={t} />
-      <LogCard task={selectedTask} logs={logs.data?.logs || []} loading={logs.loading} onRollback={() => setRollbackOpen(true)} onCancel={cancelTask} onRetry={retryTask} t={t} />
+       <LogCard task={selectedTask} logs={logs.data?.logs || []} loading={logs.loading} onRollback={() => setRollbackOpen(true)} onCancel={() => setTaskActionConfirm("cancel")} onRetry={() => setTaskActionConfirm("retry")} t={t} />
     </section>
     <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}><DialogContent><DialogHeader><DialogTitle>{t("deployments.confirmTitle")}</DialogTitle><DialogDescription>{t("deployments.confirmDescription")}</DialogDescription></DialogHeader><div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setConfirmOpen(false)}>{t("common.cancel")}</Button><Button onClick={createAndStart}><CheckCircle2 className="h-4 w-4" />{t("deployments.confirm")}</Button></div></DialogContent></Dialog>
-    <Dialog open={rollbackOpen} onOpenChange={setRollbackOpen}><DialogContent><DialogHeader><DialogTitle>{t("deployments.rollbackTitle")}</DialogTitle><DialogDescription>{t("deployments.rollbackDescription")}</DialogDescription></DialogHeader><div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setRollbackOpen(false)}>{t("common.cancel")}</Button><Button variant="destructive" onClick={rollback}><RotateCcw className="h-4 w-4" />{t("deployments.rollback")}</Button></div></DialogContent></Dialog>
+     <Dialog open={rollbackOpen} onOpenChange={setRollbackOpen}><DialogContent><DialogHeader><DialogTitle>{t("deployments.rollbackTitle")}</DialogTitle><DialogDescription>{t("deployments.rollbackDescription")}</DialogDescription></DialogHeader><div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setRollbackOpen(false)}>{t("common.cancel")}</Button><Button variant="destructive" onClick={rollback}><RotateCcw className="h-4 w-4" />{t("deployments.rollback")}</Button></div></DialogContent></Dialog>
+     <Dialog open={Boolean(taskActionConfirm)} onOpenChange={(open) => !open && setTaskActionConfirm(null)}><DialogContent><DialogHeader><DialogTitle>{taskActionConfirm === "cancel" ? t("deployments.cancel") : t("deployments.retry")}</DialogTitle><DialogDescription>{taskActionConfirm === "cancel" ? t("deployments.cancelConfirm") : t("deployments.retryConfirm")}</DialogDescription></DialogHeader><div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setTaskActionConfirm(null)}>{t("common.cancel")}</Button><Button variant={taskActionConfirm === "cancel" ? "destructive" : "default"} onClick={() => { const action = taskActionConfirm; setTaskActionConfirm(null); if (action === "cancel") void cancelTask(); else if (action === "retry") void retryTask(); }}>{t("common.confirm")}</Button></div></DialogContent></Dialog>
   </div>;
 }
 

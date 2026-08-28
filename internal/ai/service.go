@@ -97,7 +97,7 @@ func (s *Service) Providers() []Provider {
 			if report, ok := s.ProviderCapability(context.Background(), item.ID, item.Model); ok {
 				capabilities = &report
 			}
-			out = append(out, Provider{ID: item.ID, Name: item.Name, Model: item.Model, Reasoning: item.Reasoning, Capabilities: capabilities})
+			out = append(out, Provider{ID: item.ID, Name: item.Name, Model: item.Model, Reasoning: item.Reasoning, Enabled: item.Enabled, Capabilities: capabilities})
 		}
 	}
 	if s.db != nil && strings.TrimSpace(s.cfg.BaseURL) != "" && strings.TrimSpace(s.cfg.Model) != "" {
@@ -105,7 +105,7 @@ func (s *Service) Providers() []Provider {
 		if report, ok := s.ProviderCapability(context.Background(), s.cfg.ProviderID, s.cfg.Model); ok {
 			capabilities = &report
 		}
-		out = append(out, Provider{ID: s.cfg.ProviderID, Name: s.cfg.ProviderName, Model: s.cfg.Model, Reasoning: s.cfg.Reasoning, Capabilities: capabilities})
+		out = append(out, Provider{ID: s.cfg.ProviderID, Name: s.cfg.ProviderName, Model: s.cfg.Model, Reasoning: s.cfg.Reasoning, Enabled: true, Capabilities: capabilities})
 	}
 	return out
 }

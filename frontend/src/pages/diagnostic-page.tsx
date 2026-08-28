@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, CircleDashed, Loader2, ShieldCheck, Sparkles } from "lucide-react";
-import { v8Api, type V8AIDiagnosticRequest } from "@/api/v8";
+import { providerID, providerModel, selectAIProvider, v8Api, type V8AIDiagnosticRequest } from "@/api/v8";
 import { useAsync } from "@/hooks/use-async";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { createTranslator, useI18n, type Translator } from "@/i18n";
 import { errorMessage } from "@/errors";
+import { hasCapability } from "@/api/capabilities";
 import { statusLabel } from "@/i18n/status";
 
 export type DiagnosticStatus = "collecting" | "analyzing" | "completed";
@@ -42,11 +43,11 @@ export function DiagnosticPage({ hostId: preferredHostId, locked = false, hostRe
   const selectedHost = hosts.data?.hosts.find((host) => host.id === activeHostId);
   const connectionMode = String(selectedHost?.connectionMode || "agent").toLowerCase();
   const agent = hostCapabilities.data?.agent;
-  const capabilityReady = Boolean(activeHostId && hostCapabilities.data && !hostCapabilities.error && (connectionMode === "direct" || agent?.status === "online") && (connectionMode === "direct" || agent?.capabilities?.some((item) => item.toLowerCase() === "monitoring")));
+  const capabilityReady = Boolean(activeHostId && hostCapabilities.data && !hostCapabilities.error && (connectionMode === "direct" || agent?.status === "online") && (connectionMode === "direct" || hasCapability(agent?.capabilities, "monitoring")));
   const hostReady = requestedHostReady ?? capabilityReady;
   const hostReadyMessage = requestedHostReadyMessage || (hostCapabilities.loading ? t("core.loading") : hostCapabilities.error ? errorMessage(hostCapabilities.error, t) : capabilityReady ? "" : hostCapabilities.data ? t("core.noCapability") : t("core.offlineHint"));
   const providers = useAsync(v8Api.listAIProviders, []);
-  const provider = useMemo(() => providers.data?.providers?.[0] as Record<string, unknown> | undefined, [providers.data]);
+  const provider = useMemo(() => selectAIProvider(providers.data), [providers.data]);
   const [question, setQuestion] = useState(t("diagnostic.defaultQuestion"));
   const [status, setStatus] = useState<DiagnosticStatus | null>(null);
   const [sections, setSections] = useState<DiagnosticSections | null>(null);
@@ -57,7 +58,7 @@ export function DiagnosticPage({ hostId: preferredHostId, locked = false, hostRe
   }, [hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
 
   async function runDiagnostic() {
-    const providerId = String(provider?.id || provider?.ID || "");
+    const providerId = providerID(provider);
     if (!activeHostId || !providerId || !hostReady) {
       if (!hostReady) {
         toast(t("errors.diagnostic"), hostReadyMessage || t("core.offlineHint"));
@@ -66,7 +67,7 @@ export function DiagnosticPage({ hostId: preferredHostId, locked = false, hostRe
       toast(t("errors.diagnostic"), !activeHostId ? t("diagnostic.noHost") : t("diagnostic.noProvider"));
       return;
     }
-    const payload: V8AIDiagnosticRequest = { kind: "workflow", providerId, model: String(provider?.model || ""), hostId: activeHostId, service: "", question, reasoning: false };
+    const payload: V8AIDiagnosticRequest = { kind: "workflow", providerId, model: providerModel(provider), hostId: activeHostId, service: "", question, reasoning: false };
     setSections(null);
     setRawReport("");
     setStatus("collecting");

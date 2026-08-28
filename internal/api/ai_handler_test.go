@@ -65,6 +65,9 @@ type aiHandlerProviders struct{}
 func (aiHandlerProviders) List(context.Context) []core.ProviderPublic {
 	return []core.ProviderPublic{{ID: "managed-1"}}
 }
+func (aiHandlerProviders) Get(context.Context, string) (core.ProviderPublic, bool) {
+	return core.ProviderPublic{}, false
+}
 func (aiHandlerProviders) Save(context.Context, string, core.ProviderInput) (core.ProviderPublic, error) {
 	return core.ProviderPublic{}, nil
 }

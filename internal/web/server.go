@@ -374,6 +374,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterDeploymentRoutes(gateway.API(), v8api.NewDeploymentHandler(s.services.Deployment))
 	var aiProviders interface {
 		List(context.Context) []ai.ProviderPublic
+		Get(context.Context, string) (ai.ProviderPublic, bool)
 		Save(context.Context, string, ai.ProviderInput) (ai.ProviderPublic, error)
 		Delete(context.Context, string) error
 		Test(context.Context, string) error

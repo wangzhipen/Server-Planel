@@ -21,4 +21,10 @@ describe("中文产品化词典", () => {
     expect(toAppError(new Error("API request failed (403)"))).toMatchObject({ code: "PERMISSION_DENIED", status: 403 });
     expect(errorMessage(new Error("Failed to fetch"), createTranslator())).toBe("网络连接失败，请检查面板服务。");
   });
+
+  it("classifies structured provider quota errors and transfer states", () => {
+    expect(toAppError({ status: 403, body: { error: { code: "insufficient_quota" } } })).toMatchObject({ code: "AI_PROVIDER_QUOTA", status: 403 });
+    expect(statusLabel("queued", createTranslator())).toBe("排队中");
+    expect(statusLabel("interrupted", createTranslator())).toBe("已中断");
+  });
 });

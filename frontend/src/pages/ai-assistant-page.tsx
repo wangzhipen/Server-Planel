@@ -1,8 +1,9 @@
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Bot, Loader2, MessageSquare, Send, ShieldCheck, Sparkles, UserRound } from "lucide-react";
-import { v8Api, type V8AIChatRequest } from "@/api/v8";
+import { providerID, providerModel, selectAIProvider, v8Api, type V8AIChatRequest } from "@/api/v8";
 import { useAsync } from "@/hooks/use-async";
 import { useAppStore } from "@/stores/app-store";
+import { hasCapability } from "@/api/capabilities";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,7 +17,7 @@ interface ChatMessage {
   content: string;
 }
 
-async function readStream(response: Response) {
+async function readStream(response: Response, onDelta?: (content: string) => void) {
   if (!response.body) return response.text();
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -34,7 +35,7 @@ async function readStream(response: Response) {
       try {
         const event = JSON.parse(line.slice(5).trim()) as { type?: string; content?: string; message?: string };
         if (event.type === "error") throw new Error(event.message || "AI stream failed");
-        if (event.type === "delta") output += event.content || "";
+        if (event.type === "delta") { const content = event.content || ""; output += content; onDelta?.(content); }
       } catch (error) {
         if (error instanceof Error && error.message !== "Unexpected end of JSON input") throw error;
       }
@@ -45,55 +46,76 @@ async function readStream(response: Response) {
 
 export function AIAssistantPage() {
   const { t } = useI18n();
-  const { selectedHostId } = useAppStore();
+  const { selectedHostId, setSelectedHostId } = useAppStore();
   const { toast } = useToast();
   const providers = useAsync(v8Api.listAIProviders, []);
+  const hosts = useAsync(v8Api.listHosts, []);
+  const hostCapabilities = useAsync(() => selectedHostId ? v8Api.getHostCapabilities(selectedHostId) : Promise.resolve(undefined), [selectedHostId]);
+  const conversations = useAsync(v8Api.listAIConversations, []);
   const [messages, setMessages] = useState<ChatMessage[]>([{ role: "system", content: t("ai.systemMessage") }]);
+  const [conversationId, setConversationId] = useState("");
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
-  const provider = useMemo(() => providers.data?.providers?.[0] as Record<string, unknown> | undefined, [providers.data]);
+  const abortRef = useRef<AbortController | null>(null);
+  const provider = useMemo(() => selectAIProvider(providers.data), [providers.data]);
+  const hostReady = Boolean(hostCapabilities.data && !hostCapabilities.error && (String(hosts.data?.hosts.find((item) => item.id === selectedHostId)?.connectionMode || "agent").toLowerCase() === "direct" || hostCapabilities.data.agent.status === "online") && (String(hosts.data?.hosts.find((item) => item.id === selectedHostId)?.connectionMode || "agent").toLowerCase() === "direct" || hasCapability(hostCapabilities.data.agent.capabilities, "monitoring")));
+  useEffect(() => { if (!selectedHostId && hosts.data?.hosts[0]) setSelectedHostId(hosts.data.hosts[0].id); }, [hosts.data, selectedHostId, setSelectedHostId]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     const content = input.trim();
     if (!content || sending) return;
-    const providerId = String(provider?.id || provider?.ID || "");
+    const providerId = providerID(provider);
     if (!providerId) {
       toast(t("ai.providerMissing"), t("ai.providerMissingDescription"));
       return;
     }
+    if (!hostReady) { toast(t("errors.hostOffline"), t("core.offlineHint")); return; }
     const nextMessages = [...messages.filter((message) => message.role !== "system"), { role: "user" as const, content }];
     setMessages((current) => [...current, { role: "user", content }]);
     setInput("");
     setSending(true);
     try {
+      let activeConversationId = conversationId;
+      if (!activeConversationId) {
+        const created = await v8Api.createAIConversation({ title: content.slice(0, 80), hostId: selectedHostId });
+        activeConversationId = String(created.conversation?.id || created.conversation?.ID || "");
+        if (!activeConversationId) throw new Error("AI conversation could not be created");
+        setConversationId(activeConversationId);
+      }
+      const controller = new AbortController();
+      abortRef.current = controller;
       const payload: V8AIChatRequest = {
         contextType: "ai-assistant",
-        conversationId: "",
+        conversationId: activeConversationId,
         hostId: selectedHostId,
         messages: nextMessages.map((message) => ({ role: message.role, content: message.content })),
-        model: String(provider?.model || ""),
+        model: providerModel(provider),
         providerId,
         reasoning: false,
       };
-      const response = await v8Api.chatAI(payload);
-      const answer = await readStream(response);
-      setMessages((current) => [...current, { role: "assistant", content: answer || t("ai.noResponse") }]);
+      const response = await v8Api.chatAI(payload, { signal: controller.signal });
+      const answer = await readStream(response, (content) => setMessages((current) => { const last = current[current.length - 1]; if (last?.role === "assistant") return [...current.slice(0, -1), { ...last, content: last.content + content }]; return [...current, { role: "assistant", content }]; }));
+      if (!answer) setMessages((current) => { const last = current[current.length - 1]; return last?.role === "assistant" ? [...current.slice(0, -1), { ...last, content: t("ai.noResponse") }] : [...current, { role: "assistant", content: t("ai.noResponse") }]; });
     } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
       const message = errorMessage(error, t);
       setMessages((current) => [...current, { role: "assistant", content: message }]);
       toast(t("ai.requestFailed"), message);
     } finally {
+      abortRef.current = null;
       setSending(false);
     }
   }
 
+  function stop() { abortRef.current?.abort(); }
+
   return (
     <div className="space-y-6">
-      <div><p className="text-2xl font-semibold tracking-tight">{t("ai.title")}</p><p className="mt-1 text-sm text-muted-foreground">{t("ai.description")}</p></div>
+      <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end"><div><p className="text-2xl font-semibold tracking-tight">{t("ai.title")}</p><p className="mt-1 text-sm text-muted-foreground">{t("ai.description")}</p></div><select aria-label={t("common.selectHost")} value={selectedHostId} onChange={(event) => setSelectedHostId(event.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm"><option value="">{t("common.selectHost")}</option>{hosts.data?.hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</select></div>
       <section className="grid gap-6 xl:grid-cols-[1fr_.34fr]">
-        <Card className="min-h-[620px]"><CardHeader><div className="flex items-center justify-between"><div className="flex items-center gap-3"><div className="grid h-10 w-10 place-items-center rounded-xl bg-primary text-primary-foreground"><Bot className="h-5 w-5" /></div><div><CardTitle>{t("ai.conversation")}</CardTitle><CardDescription>{t("ai.conversationDescription")}</CardDescription></div></div><Badge variant={provider ? "success" : "warning"}>{provider ? t("ai.connected") : t("ai.waitingProvider")}</Badge></div></CardHeader><CardContent className="flex min-h-[500px] flex-col"><div className="flex-1 space-y-4 overflow-auto rounded-xl bg-muted/30 p-4">{messages.map((message, index) => <div key={String(index) + message.role} className={"flex gap-3 " + (message.role === "user" ? "justify-end" : "")}><div className={"grid h-8 w-8 shrink-0 place-items-center rounded-full " + (message.role === "user" ? "order-2 bg-slate-900 text-white dark:bg-white dark:text-slate-900" : "bg-primary/10 text-primary")}>{message.role === "user" ? <UserRound className="h-4 w-4" /> : <Bot className="h-4 w-4" />}</div><div className={"max-w-[80%] rounded-xl px-4 py-3 text-sm leading-6 " + (message.role === "user" ? "bg-primary text-primary-foreground" : "bg-card shadow-sm")}>{message.content}</div></div>)}</div><form onSubmit={submit} className="mt-4 flex gap-3"><Textarea value={input} onChange={(event) => setInput(event.target.value)} placeholder={t("ai.placeholder")} className="min-h-12 resize-none" disabled={sending} /><Button type="submit" aria-label={t("common.execute")} size="icon" disabled={sending || !input.trim()}>{sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}</Button></form></CardContent></Card>
-        <div className="space-y-4"><Card><CardHeader><CardTitle className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-emerald-600" />{t("ai.securityBoundary")}</CardTitle></CardHeader><CardContent className="space-y-3 text-sm text-muted-foreground"><p>{t("ai.readOnlyContext")}</p><p>{t("ai.hostPermission")}</p><p>{t("ai.auditCalls")}</p><p>{t("ai.noDangerousCommands")}</p></CardContent></Card><Card><CardHeader><CardTitle>{t("ai.suggestions")}</CardTitle><CardDescription>{t("ai.suggestionsDescription")}</CardDescription></CardHeader><CardContent className="space-y-2">{[t("ai.currentStatus"), t("ai.highCpu"), t("ai.nginxLogs")].map((prompt) => <button key={prompt} type="button" onClick={() => setInput(prompt)} className="flex w-full items-center gap-2 rounded-lg border p-3 text-left text-sm transition-colors hover:bg-muted"><MessageSquare className="h-4 w-4 text-primary" />{prompt}</button>)}</CardContent></Card><Card className="bg-gradient-to-br from-primary/10 to-accent"><CardContent className="pt-5"><Sparkles className="h-5 w-5 text-primary" /><p className="mt-3 text-sm font-medium">{t("ai.clientTitle")}</p><p className="mt-1 text-xs leading-5 text-muted-foreground">{t("ai.clientDescription")}</p></CardContent></Card></div>
+        <Card className="min-h-[620px]"><CardHeader><div className="flex items-center justify-between"><div className="flex items-center gap-3"><div className="grid h-10 w-10 place-items-center rounded-xl bg-primary text-primary-foreground"><Bot className="h-5 w-5" /></div><div><CardTitle>{t("ai.conversation")}</CardTitle><CardDescription>{conversationId ? `会话 ${conversationId}` : t("ai.conversationDescription")}</CardDescription></div></div><Badge variant={provider ? "success" : "warning"}>{provider ? t("ai.connected") : t("ai.waitingProvider")}</Badge></div></CardHeader><CardContent className="flex min-h-[500px] flex-col"><div className="flex-1 space-y-4 overflow-auto rounded-xl bg-muted/30 p-4">{messages.map((message, index) => <div key={String(index) + message.role} className={"flex gap-3 " + (message.role === "user" ? "justify-end" : "")}><div className={"grid h-8 w-8 shrink-0 place-items-center rounded-full " + (message.role === "user" ? "order-2 bg-slate-900 text-white dark:bg-white dark:text-slate-900" : "bg-primary/10 text-primary")}>{message.role === "user" ? <UserRound className="h-4 w-4" /> : <Bot className="h-4 w-4" />}</div><div className={"max-w-[80%] whitespace-pre-wrap rounded-xl px-4 py-3 text-sm leading-6 " + (message.role === "user" ? "bg-primary text-primary-foreground" : "bg-card shadow-sm")}>{message.content}</div></div>)}</div><form onSubmit={submit} className="mt-4 flex gap-3"><Textarea value={input} onChange={(event) => setInput(event.target.value)} placeholder={t("ai.placeholder")} className="min-h-12 resize-none" disabled={sending} /><Button type="submit" aria-label={sending ? "停止生成" : t("common.execute")} size="icon" onClick={sending ? (event) => { event.preventDefault(); stop(); } : undefined} disabled={!sending && (!input.trim() || !provider || !hostReady)}>{sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}</Button></form></CardContent></Card>
+        <div className="space-y-4"><Card><CardHeader><CardTitle className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-emerald-600" />{t("ai.securityBoundary")}</CardTitle></CardHeader><CardContent className="space-y-3 text-sm text-muted-foreground"><p>{t("ai.readOnlyContext")}</p><p>{t("ai.hostPermission")}</p><p>{t("ai.auditCalls")}</p><p>{t("ai.noDangerousCommands")}</p><p>{hostReady ? t("ai.hostReady") : t("ai.hostNotReady")}</p></CardContent></Card><Card><CardHeader><div className="flex items-center justify-between"><div><CardTitle>{t("ai.suggestions")}</CardTitle><CardDescription>{t("ai.suggestionsDescription")}</CardDescription></div><Button size="sm" variant="outline" onClick={() => { stop(); setConversationId(""); setMessages([{ role: "system", content: t("ai.systemMessage") }]); setInput(""); }}>{t("ai.newConversation")}</Button></div></CardHeader><CardContent className="space-y-2">{[t("ai.currentStatus"), t("ai.highCpu"), t("ai.nginxLogs")].map((prompt) => <button key={prompt} type="button" onClick={() => setInput(prompt)} className="flex w-full items-center gap-2 rounded-lg border p-3 text-left text-sm transition-colors hover:bg-muted"><MessageSquare className="h-4 w-4 text-primary" />{prompt}</button>)}{conversations.data?.conversations?.length ? <p className="pt-2 text-xs text-muted-foreground">{t("ai.historyCount", { count: conversations.data.conversations.length })}</p> : null}</CardContent></Card><Card className="border bg-muted/30"><CardContent className="pt-5"><Sparkles className="h-5 w-5 text-primary" /><p className="mt-3 text-sm font-medium">{t("ai.clientTitle")}</p><p className="mt-1 text-xs leading-5 text-muted-foreground">{t("ai.clientDescription")}</p></CardContent></Card></div>
       </section>
     </div>
   );
