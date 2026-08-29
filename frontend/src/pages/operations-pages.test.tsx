@@ -46,6 +46,13 @@ describe("React core operation adapters", () => {
         "terminate",
       ),
     ).toBe(true);
+    expect(
+      operationResponseSucceeded(
+        { success: true, result: {} },
+        "processes",
+        "terminate",
+      ),
+    ).toBe(false);
   });
 
   it("validates standard cron fields before allowing a write", () => {

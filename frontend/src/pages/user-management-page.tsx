@@ -117,7 +117,7 @@ export function UserManagementPage() {
       );
       setUsername("");
       setPassword("");
-      setMessage("用户创建成功");
+      setMessage(t("core.userCreated"));
       users.reload();
     } catch (error) {
       setMessage(errorMessage(error, t));
@@ -171,7 +171,11 @@ export function UserManagementPage() {
         }),
         t("core.operationFailed"),
       );
-      toast(isEnabled(pendingStatus) ? "用户已停用" : "用户已启用");
+      toast(
+        isEnabled(pendingStatus)
+          ? t("core.userDisabled")
+          : t("core.userEnabled"),
+      );
       users.reload();
     } catch (error) {
       toast(t("core.operationFailed"), errorMessage(error, t));
@@ -189,7 +193,7 @@ export function UserManagementPage() {
         await coreApi.resetUserPassword(id, { password: resetPassword }),
         t("core.operationFailed"),
       );
-      toast("密码已重置");
+      toast(t("core.passwordReset"));
       setPendingReset(null);
       setResetPassword("");
     } catch (error) {
@@ -204,7 +208,7 @@ export function UserManagementPage() {
     setActing(true);
     try {
       requireSuccess(await coreApi.deleteUser(id), t("core.operationFailed"));
-      toast("用户已删除");
+      toast(t("core.userDeleted"));
       users.reload();
     } catch (error) {
       toast(t("core.operationFailed"), errorMessage(error, t));
@@ -221,7 +225,7 @@ export function UserManagementPage() {
             {t("nav.users.label")}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            管理用户、角色、启停状态、密码和主机访问范围。
+            {t("core.userManagementDescription")}
           </p>
         </div>
         <Button variant="outline" onClick={users.reload}>
@@ -236,7 +240,7 @@ export function UserManagementPage() {
             {t("core.create")}
           </CardTitle>
           <CardDescription>
-            密码只发送到受保护接口，不会显示在列表、审计或错误详情中。
+            {t("core.userSecurityNote")}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -255,7 +259,7 @@ export function UserManagementPage() {
               autoComplete="new-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              placeholder="至少 8 位密码"
+              placeholder={t("core.passwordMinLength")}
               className="h-10 rounded-md border bg-background px-3 text-sm"
             />
             <select
@@ -311,7 +315,7 @@ export function UserManagementPage() {
                       </TableCell>
                       <TableCell>
                         <select
-                          aria-label="用户角色"
+                          aria-label={t("core.userRole")}
                           value={display(user, "role")}
                           onChange={(event) =>
                             void coreApi
@@ -321,7 +325,7 @@ export function UserManagementPage() {
                                   response,
                                   t("core.operationFailed"),
                                 );
-                                toast("角色已更新");
+                                toast(t("core.userRoleUpdated"));
                                 users.reload();
                               })
                               .catch((error) =>
@@ -353,14 +357,14 @@ export function UserManagementPage() {
                             onClick={() => void showAccess(user)}
                           >
                             <KeyRound className="h-4 w-4" />
-                            主机权限
+                            {t("core.hostPermission")}
                           </Button>
                           <Button
                             size="sm"
                             variant="outline"
                             onClick={() => setPendingStatus(user)}
                           >
-                            {enabled ? "停用" : "启用"}
+                            {enabled ? t("core.disable") : t("core.enable")}
                           </Button>
                           <Button
                             size="sm"
@@ -370,7 +374,7 @@ export function UserManagementPage() {
                               setResetPassword("");
                             }}
                           >
-                            重置密码
+                            {t("core.resetPassword")}
                           </Button>
                           <Button
                             size="sm"
@@ -392,7 +396,7 @@ export function UserManagementPage() {
       </Card>
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <Shield className="h-4 w-4 text-primary" />
-        Permission / HostAccessResolver / Audit 由后端统一执行。
+        {t("core.userBackendSecurityNote")}
       </div>
       <Dialog
         open={Boolean(selected)}
@@ -400,10 +404,11 @@ export function UserManagementPage() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>主机访问权限</DialogTitle>
+            <DialogTitle>{t("core.hostAccessTitle")}</DialogTitle>
             <DialogDescription>
-              {display(selected || {}, "username", "name")}{" "}
-              可访问的主机由服务端权限模型最终决定。
+              {t("core.userHostAccessDescription", {
+                user: display(selected || {}, "username", "name"),
+              })}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
@@ -418,7 +423,9 @@ export function UserManagementPage() {
                 {access.includes(host.id) ? (
                   <Check className="h-4 w-4 text-emerald-600" />
                 ) : (
-                  <span className="text-xs text-muted-foreground">未授权</span>
+                  <span className="text-xs text-muted-foreground">
+                    {t("core.notAuthorized")}
+                  </span>
                 )}
               </button>
             ))}
@@ -433,11 +440,11 @@ export function UserManagementPage() {
           <DialogHeader>
             <DialogTitle>
               {isEnabled(pendingStatus || {})
-                ? "确认停用用户？"
-                : "确认启用用户？"}
+                ? t("core.confirmDisableUser")
+                : t("core.confirmEnableUser")}
             </DialogTitle>
             <DialogDescription>
-              该操作会立即改变登录权限，并记录审计事件。
+              {t("core.userStatusChangeDescription")}
             </DialogDescription>
           </DialogHeader>
           <div className="flex justify-end gap-2">
@@ -462,9 +469,9 @@ export function UserManagementPage() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>重置用户密码</DialogTitle>
+            <DialogTitle>{t("core.resetUserPassword")}</DialogTitle>
             <DialogDescription>
-              新密码只提交到受保护接口，成功后不会再次显示。
+              {t("core.resetPasswordDescription")}
             </DialogDescription>
           </DialogHeader>
           <input
@@ -474,7 +481,7 @@ export function UserManagementPage() {
             autoComplete="new-password"
             value={resetPassword}
             onChange={(event) => setResetPassword(event.target.value)}
-            placeholder="至少 8 位密码"
+            placeholder={t("core.passwordMinLength")}
             className="h-10 w-full rounded-md border bg-background px-3"
           />
           <div className="flex justify-end gap-2">
@@ -498,7 +505,7 @@ export function UserManagementPage() {
           <DialogHeader>
             <DialogTitle>{t("core.confirmAction")}</DialogTitle>
             <DialogDescription>
-              删除用户后，该用户的登录和主机访问权限都会失效。
+              {t("core.deleteUserDescription")}
             </DialogDescription>
           </DialogHeader>
           <div className="flex justify-end gap-2">

@@ -44,7 +44,10 @@ import { ProviderRegistryPage } from "@/pages/provider-registry-page";
 import { UserManagementPage } from "@/pages/user-management-page";
 import { GlobalSearchPage } from "@/pages/global-search-page";
 import { NotificationsPage } from "@/pages/notifications-page";
-import { RouteErrorBoundary } from "@/components/route-error-boundary";
+import {
+  AppErrorBoundary,
+  RouteErrorBoundary,
+} from "@/components/route-error-boundary";
 import { DatabaseManagementPage } from "@/pages/database-management-page";
 import { AppStoreProvider } from "@/stores/app-store";
 import { ThemeProvider } from "@/themes/theme-provider";
@@ -92,8 +95,23 @@ function pageFor(route: RouteKey, onNavigate: (path: string) => void) {
 export function App() {
   return (
     <I18nProvider>
-      <AppContent />
+      <AppFrame />
     </I18nProvider>
+  );
+}
+
+function AppFrame() {
+  const { t } = useI18n();
+  return (
+    <AppErrorBoundary
+      title={t("errors.appTitle")}
+      description={t("errors.appDescription")}
+      reloadLabel={t("actions.reload")}
+      homeLabel={t("nav.dashboard.label")}
+      onHome={() => window.location.assign(appPath("/"))}
+    >
+      <AppContent />
+    </AppErrorBoundary>
   );
 }
 

@@ -428,7 +428,7 @@ export function DockerPage({
                           }
                         >
                           <ShieldCheck className="h-4 w-4" />
-                          查看详情
+                          {t("docker.inspect")}
                         </Button>
                         <Button
                           variant="outline"
@@ -441,7 +441,7 @@ export function DockerPage({
                             })
                           }
                         >
-                          启动
+                          {t("docker.start")}
                         </Button>
                         <Button
                           variant="outline"
@@ -454,7 +454,7 @@ export function DockerPage({
                             })
                           }
                         >
-                          重启
+                          {t("docker.restart")}
                         </Button>
                         <Button
                           variant="destructive"
@@ -467,7 +467,7 @@ export function DockerPage({
                             })
                           }
                         >
-                          删除
+                          {t("docker.delete")}
                         </Button>
                       </div>
                     </TableCell>
@@ -514,20 +514,19 @@ export function DockerPage({
       </Card>
       <Card>
         <CardHeader>
-          <CardTitle>镜像维护</CardTitle>
+          <CardTitle>{t("docker.imageMaintenance")}</CardTitle>
           <CardDescription>
-            镜像删除使用现有 Docker
-            Controller，并在服务端再次执行存在性、权限和审计检查。
+            {t("docker.imageMaintenanceDescription")}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
           <select
-            aria-label="选择镜像"
+            aria-label={t("docker.selectImage")}
             value={selectedImage}
             onChange={(event) => setSelectedImage(event.target.value)}
             className="h-10 min-w-64 rounded-md border bg-background px-3 text-sm"
           >
-            <option value="">选择镜像</option>
+            <option value="">{t("docker.selectImage")}</option>
             {snapshot.data?.images.map((image) => (
               <option key={image.imageId} value={image.imageId}>
                 {image.repository}:{image.tag}
@@ -544,7 +543,7 @@ export function DockerPage({
               })
             }
           >
-            删除镜像
+            {t("docker.deleteImage")}
           </Button>
         </CardContent>
       </Card>
@@ -552,9 +551,9 @@ export function DockerPage({
         <CardHeader>
           <div className="flex items-center justify-between">
             <div>
-              <CardTitle>Docker 数据卷</CardTitle>
+              <CardTitle>{t("docker.volumes")}</CardTitle>
               <CardDescription>
-                通过 Agent 获取真实数据；敏感字段由服务端过滤。
+                {t("docker.volumesDescription")}
               </CardDescription>
             </div>
             <Button
@@ -563,12 +562,12 @@ export function DockerPage({
               disabled={!effectiveHostReady || acting}
             >
               <RefreshCw className="h-4 w-4" />
-              刷新
+              {t("common.refresh")}
             </Button>
           </div>
         </CardHeader>
         <CardContent>
-          <Output value={volumes} placeholder="暂无数据卷信息" />
+          <Output value={volumes} placeholder={t("docker.noVolumes")} />
         </CardContent>
       </Card>
       <NetworkCard
@@ -592,9 +591,9 @@ export function DockerPage({
       />
       <Card>
         <CardHeader>
-          <CardTitle>Compose 工作台</CardTitle>
+          <CardTitle>{t("docker.composeWorkspace")}</CardTitle>
           <CardDescription>
-            仅允许受控 Compose 根目录中的文件，所有变更通过 Agent 协议执行。
+            {t("docker.composeDescription")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -610,27 +609,27 @@ export function DockerPage({
               disabled={!effectiveHostReady || !composeFile || acting}
               onClick={() => void runDockerAction("compose_validate")}
             >
-              校验配置
+              {t("docker.validateCompose")}
             </Button>
             <Button
               variant="outline"
               disabled={!effectiveHostReady || !composeFile || acting}
               onClick={() => void runDockerAction("compose_ps")}
             >
-              查看状态
+              {t("docker.composeStatus")}
             </Button>
             <Button
               disabled={!effectiveHostReady || !composeFile || acting}
               onClick={() => setPendingAction({ action: "compose_up" })}
             >
-              启动 Compose
+              {t("docker.composeUp")}
             </Button>
             <Button
               variant="destructive"
               disabled={!effectiveHostReady || !composeFile || acting}
               onClick={() => setPendingAction({ action: "compose_down" })}
             >
-              停止 Compose
+              {t("docker.composeDown")}
             </Button>
           </div>
           {inspect && (
@@ -680,9 +679,9 @@ export function DockerPage({
         <DrawerContent>
           <div className="flex items-start justify-between">
             <div>
-              <p className="text-lg font-semibold">网络详情</p>
+              <p className="text-lg font-semibold">{t("docker.networkDetails")}</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                来自目标主机 Docker Network Inspect 的结构化摘要。
+                {t("docker.networkDetailsDescription")}
               </p>
             </div>
             <DrawerClose asChild>
@@ -708,8 +707,7 @@ export function DockerPage({
           <DialogHeader>
             <DialogTitle>{t("core.confirmAction")}</DialogTitle>
             <DialogDescription>
-              该 Docker
-              操作会改变目标主机状态，网络删除在使用中时会返回明确错误；后端将再次校验权限并写入审计。
+              {t("docker.confirmDescription")}
             </DialogDescription>
           </DialogHeader>
           <div className="flex justify-end gap-2">
@@ -784,6 +782,7 @@ function NetworkCard({
   onCreate: (name: string, driver: string) => void;
   onRemove: (id: string) => void;
 }) {
+  const { t } = useI18n();
   const [name, setName] = useState("");
   const [driver, setDriver] = useState("bridge");
   return (
@@ -791,9 +790,9 @@ function NetworkCard({
       <CardHeader>
         <div className="flex items-center justify-between">
           <div>
-            <CardTitle>Docker 网络</CardTitle>
+            <CardTitle>{t("docker.networks")}</CardTitle>
             <CardDescription>
-              网络名称、驱动、Scope、容器数和状态来自结构化 Docker Network API。
+              {t("docker.networksDescription")}
             </CardDescription>
           </div>
           <Button
@@ -802,7 +801,7 @@ function NetworkCard({
             disabled={!ready || acting}
           >
             <RefreshCw className="h-4 w-4" />
-            刷新
+            {t("common.refresh")}
           </Button>
         </div>
       </CardHeader>
@@ -811,7 +810,7 @@ function NetworkCard({
           <input
             value={name}
             onChange={(event) => setName(event.target.value)}
-            placeholder="网络名称"
+            placeholder={t("docker.networkName")}
             className="h-10 rounded-md border bg-background px-3 text-sm"
           />
           <select
@@ -833,18 +832,18 @@ function NetworkCard({
             }}
             disabled={!ready || acting || !name}
           >
-            创建网络
+            {t("docker.createNetwork")}
           </Button>
         </div>
         {networks.length ? (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>网络名称</TableHead>
-                <TableHead>驱动</TableHead>
+                <TableHead>{t("docker.networkName")}</TableHead>
+                <TableHead>{t("docker.driver")}</TableHead>
                 <TableHead>Scope</TableHead>
-                <TableHead>容器</TableHead>
-                <TableHead className="text-right">操作</TableHead>
+                <TableHead>{t("docker.containers")}</TableHead>
+                <TableHead className="text-right">{t("core.actions")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -869,7 +868,7 @@ function NetworkCard({
                           onClick={() => onInspect(id)}
                           disabled={!ready || acting}
                         >
-                          详情
+                          {t("docker.inspect")}
                         </Button>
                         <Button
                           size="sm"
@@ -877,7 +876,7 @@ function NetworkCard({
                           onClick={() => onRemove(id)}
                           disabled={!ready || acting || !id}
                         >
-                          删除
+                          {t("docker.delete")}
                         </Button>
                       </div>
                     </TableCell>
@@ -888,7 +887,7 @@ function NetworkCard({
           </Table>
         ) : (
           <p className="text-sm text-muted-foreground">
-            暂无网络数据，点击刷新读取目标主机。
+            {t("docker.noNetworks")}
           </p>
         )}
       </CardContent>

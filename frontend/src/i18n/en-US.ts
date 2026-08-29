@@ -217,6 +217,9 @@ export const enUS: TranslationTree = {
     pageTitle: "This page encountered an error",
     pageDescription:
       "This page could not finish rendering. Other workspace areas remain available.",
+    appTitle: "The application encountered an error",
+    appDescription:
+      "The application shell could not finish rendering. Reload or return to the dashboard.",
     retrySuggestion: "Check the connection and permissions, then try again.",
     requestId: "Request ID",
   },
@@ -362,6 +365,38 @@ export const enUS: TranslationTree = {
     logsDescription: "{container} · read-only",
     noContainer: "No container selected",
     noLogs: "No logs",
+    inspect: "Inspect",
+    start: "Start",
+    restart: "Restart",
+    delete: "Delete",
+    imageMaintenance: "Image maintenance",
+    imageMaintenanceDescription:
+      "Image removal uses the existing Docker Controller, with existence, permission and audit checks repeated on the server.",
+    selectImage: "Select image",
+    deleteImage: "Delete image",
+    volumes: "Docker volumes",
+    volumesDescription:
+      "Live data is collected through the Agent; sensitive fields are filtered by the server.",
+    noVolumes: "No volume information",
+    composeWorkspace: "Compose workspace",
+    composeDescription:
+      "Only files under a controlled Compose root are accepted; all changes go through the Agent protocol.",
+    validateCompose: "Validate configuration",
+    composeStatus: "View status",
+    composeUp: "Start Compose",
+    composeDown: "Stop Compose",
+    networkDetails: "Network details",
+    networkDetailsDescription:
+      "A structured summary from Docker Network Inspect on the target host.",
+    confirmDescription:
+      "This Docker operation changes target host state. Deleting an in-use network returns a clear error; the backend repeats permission checks and records an audit event.",
+    networks: "Docker networks",
+    networksDescription:
+      "Network name, driver, Scope, container count and status come from the structured Docker Network API.",
+    networkName: "Network name",
+    driver: "Driver",
+    createNetwork: "Create network",
+    noNetworks: "No network data. Refresh to read the target host.",
   },
   compose: {
     title: "Compose",
@@ -557,6 +592,14 @@ export const enUS: TranslationTree = {
       "Continue observing in read-only mode and verify the report's investigation steps.",
     securityNote:
       "Permission checks, AI capability audits and host access remain enforced by the backend V8 Runtime.",
+    selectHistory: "View",
+    retry: "Retry",
+    provider: "Provider",
+    model: "Model",
+    startedAt: "Started",
+    completedAt: "Completed",
+    historyDetails: "History details",
+    noDetails: "The backend returned no additional displayable details.",
     collecting: "Collecting · host data",
     analyzing: "Analyzing · generating diagnosis",
     completed: "Completed · diagnosis ready",
@@ -866,6 +909,31 @@ export const enUS: TranslationTree = {
     monitoringHistory: "History",
     processName: "Process",
     pid: "PID",
+    userDisabled: "User disabled",
+    userEnabled: "User enabled",
+    passwordReset: "Password reset",
+    userManagementDescription:
+      "Manage users, roles, status, passwords and host access scope.",
+    userSecurityNote:
+      "Passwords are sent only to protected endpoints and never shown in lists, audits or error details.",
+    passwordMinLength: "At least 8 characters",
+    userRole: "User role",
+    userRoleUpdated: "Role updated",
+    hostPermission: "Host access",
+    resetPassword: "Reset password",
+    userBackendSecurityNote:
+      "Permission, HostAccessResolver and Audit are enforced by the backend.",
+    hostAccessTitle: "Host access permissions",
+    userHostAccessDescription:
+      "The server-side permission model determines which hosts {user} can access.",
+    notAuthorized: "Not authorized",
+    confirmDisableUser: "Disable this user?",
+    confirmEnableUser: "Enable this user?",
+    userStatusChangeDescription:
+      "This changes login access immediately and records an audit event.",
+    resetUserPassword: "Reset user password",
+    resetPasswordDescription:
+      "The new password is submitted only to a protected endpoint and is not shown again.",
     cpu: "CPU",
     memory: "Memory",
     systemLoad: "System load",

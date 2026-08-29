@@ -276,10 +276,12 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
   return blocks;
 }
 
-function safeHref(value: string) {
+export function safeHref(value: string) {
   try {
-    const url = new URL(value, window.location.origin);
-    return ["http:", "https:", "mailto:"].includes(url.protocol)
+    const base =
+      typeof window === "undefined" ? "http://localhost" : window.location.origin;
+    const url = new URL(value, base);
+    return ["http:", "https:"].includes(url.protocol)
       ? url.href
       : undefined;
   } catch {

@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   CircleDashed,
   Loader2,
+  RotateCcw,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
@@ -182,6 +183,8 @@ export function DiagnosticPage({
   const [status, setStatus] = useState<DiagnosticStatus | null>(null);
   const [sections, setSections] = useState<DiagnosticSections | null>(null);
   const [rawReport, setRawReport] = useState("");
+  const [selectedHistory, setSelectedHistory] =
+    useState<Record<string, unknown> | null>(null);
   const diagnosticAbortRef = useRef<AbortController | null>(null);
   const structuredReport = useMemo(
     () => parseStructuredResult(rawReport),
@@ -193,6 +196,7 @@ export function DiagnosticPage({
     setStatus(null);
     setSections(null);
     setRawReport("");
+    setSelectedHistory(null);
     setQuestion(t("diagnostic.defaultQuestion"));
   }, [t]);
   useHostContextReset(resetDiagnostic);
@@ -203,9 +207,17 @@ export function DiagnosticPage({
       setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
   }, [hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
 
-  async function runDiagnostic() {
-    const providerId = providerID(provider);
-    if (!activeHostId || !providerId || !hostReady) {
+  async function runDiagnostic(
+    overrides: {
+      hostId?: string;
+      providerId?: string;
+      model?: string;
+    } = {},
+  ) {
+    const targetHostId = overrides.hostId || activeHostId;
+    const providerId = overrides.providerId || providerID(provider);
+    const model = overrides.model || providerModel(provider);
+    if (!targetHostId || !providerId || !hostReady) {
       if (!hostReady) {
         toast(
           t("errors.diagnostic"),
@@ -215,15 +227,15 @@ export function DiagnosticPage({
       }
       toast(
         t("errors.diagnostic"),
-        !activeHostId ? t("diagnostic.noHost") : t("diagnostic.noProvider"),
+        !targetHostId ? t("diagnostic.noHost") : t("diagnostic.noProvider"),
       );
       return;
     }
     const payload: V8AIDiagnosticRequest = {
       kind: "workflow",
       providerId,
-      model: providerModel(provider),
-      hostId: activeHostId,
+      model,
+      hostId: targetHostId,
       service: "",
       question,
       reasoning: false,
@@ -251,6 +263,39 @@ export function DiagnosticPage({
       if (diagnosticAbortRef.current === controller)
         diagnosticAbortRef.current = null;
     }
+  }
+
+  const diagnosticEvents = useMemo(
+    () =>
+      (history.data?.events || [])
+        .filter(
+          (event) =>
+            String(event.action || "").startsWith("ai.diagnostic.") &&
+            (!activeHostId || String(event.hostId || "") === activeHostId),
+        )
+        .slice(0, 10),
+    [activeHostId, history.data?.events],
+  );
+
+  function retryHistory(event: Record<string, unknown>) {
+    const eventHostId = String(event.hostId || activeHostId || "");
+    const eventProviderId = String(event.providerId || "");
+    const eventModel = String(event.model || "");
+    const availableProvider = (providers.data?.providers || [])
+      .concat(providers.data?.managed || [])
+      .find((item) => providerID(item) === eventProviderId);
+    const targetProviderId =
+      availableProvider && eventProviderId
+        ? eventProviderId
+        : providerID(provider);
+    const targetModel =
+      availableProvider && eventModel ? eventModel : providerModel(provider);
+    setSelectedHistory(event);
+    void runDiagnostic({
+      hostId: eventHostId,
+      providerId: targetProviderId,
+      model: targetModel,
+    });
   }
 
   return (
@@ -323,7 +368,7 @@ export function DiagnosticPage({
               />
             </div>
             <Button
-              onClick={runDiagnostic}
+              onClick={() => void runDiagnostic()}
               disabled={
                 !activeHostId ||
                 !hostReady ||
@@ -395,35 +440,80 @@ export function DiagnosticPage({
             </p>
           ) : (
             <div className="space-y-2">
-              {(history.data?.events || [])
-                .filter(
-                  (event) =>
-                    String(event.action || "").startsWith("ai.diagnostic.") &&
-                    (!activeHostId ||
-                      String(event.hostId || "") === activeHostId),
-                )
-                .slice(0, 10)
-                .map((event, index) => (
+              {diagnosticEvents.map((event, index) => (
                   <div
                     key={String(event.id || index)}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
+                    className="space-y-3 rounded-lg border p-3 text-sm"
                   >
-                    <span className="font-medium">
-                      {String(event.hostId || activeHostId || "—")} ·{" "}
-                      {String(event.action || "ai.diagnostic")}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {formatTimestamp(event.createdAt || event.time)} ·{" "}
-                      {String(event.outcome || event.status || "—")}
-                    </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-medium">
+                        {String(event.hostId || activeHostId || "—")} ·{" "}
+                        {String(event.action || "ai.diagnostic")}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs text-muted-foreground">
+                          {formatTimestamp(event.createdAt || event.time)} ·{" "}
+                          {String(event.outcome || event.status || "—")}
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setSelectedHistory(event)}
+                        >
+                          {t("diagnostic.selectHistory")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={
+                            !hostReady ||
+                            status === "collecting" ||
+                            status === "analyzing"
+                          }
+                          onClick={() => retryHistory(event)}
+                        >
+                          <RotateCcw className="h-4 w-4" />
+                          {t("diagnostic.retry")}
+                        </Button>
+                      </div>
+                    </div>
+                    <div className="grid gap-2 text-xs text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
+                      <span>
+                        {t("diagnostic.provider")}:{" "}
+                        {String(event.providerId || event.provider || "—")}
+                      </span>
+                      <span>
+                        {t("diagnostic.model")}: {String(event.model || "—")}
+                      </span>
+                      <span>
+                        {t("diagnostic.startedAt")}:{" "}
+                        {formatTimestamp(
+                          event.startedAt || event.createdAt || "—",
+                        )}
+                      </span>
+                      <span>
+                        {t("diagnostic.completedAt")}:{" "}
+                        {formatTimestamp(
+                          event.completedAt ||
+                            event.finishedAt ||
+                            event.createdAt ||
+                            "—",
+                        )}
+                      </span>
+                    </div>
                   </div>
                 ))}
-              {!history.data?.events.some(
-                (event) =>
-                  String(event.action || "").startsWith("ai.diagnostic.") &&
-                  (!activeHostId ||
-                    String(event.hostId || "") === activeHostId),
-              ) && (
+              {selectedHistory && (
+                <div className="rounded-lg bg-muted/40 p-3 text-xs">
+                  <p className="font-medium">{t("diagnostic.historyDetails")}</p>
+                  <p className="mt-1 whitespace-pre-wrap text-muted-foreground">
+                    {String(
+                      selectedHistory.message || t("diagnostic.noDetails"),
+                    )}
+                  </p>
+                </div>
+              )}
+              {!diagnosticEvents.length && (
                 <p className="text-sm text-muted-foreground">
                   {t("diagnostic.noHistory")}
                 </p>

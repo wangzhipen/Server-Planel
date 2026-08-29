@@ -20,7 +20,7 @@ const migrationName = "v3-core-to-v4"
 
 // CurrentSchemaVersion is the schema contract consumed by the V7.1 readiness
 // check.  It advances only when an explicit migration is added.
-const CurrentSchemaVersion = 10
+const CurrentSchemaVersion = 11
 
 type Result struct {
 	Migrated                               bool
@@ -145,12 +145,19 @@ CREATE INDEX IF NOT EXISTS transfer_tasks_user_updated ON transfer_tasks(user_id
 	target TEXT NOT NULL DEFAULT '',
 	outcome TEXT NOT NULL CHECK (outcome IN ('success', 'failed')),
 	message TEXT NOT NULL DEFAULT '',
+	provider_id TEXT,
+	model TEXT,
+	started_at TEXT,
+	completed_at TEXT,
 	created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS audit_events_created ON audit_events(created_at DESC);
 CREATE INDEX IF NOT EXISTS audit_events_user_created ON audit_events(user_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS audit_events_host_created ON audit_events(host_id, created_at DESC);`)
+ CREATE INDEX IF NOT EXISTS audit_events_host_created ON audit_events(host_id, created_at DESC);`)
 	if err != nil {
+		return err
+	}
+	if err = s.ensureAuditMetadata(ctx); err != nil {
 		return err
 	}
 	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS software_tasks (
@@ -533,6 +540,21 @@ func (s *Service) ensureDockerAccessMode(ctx context.Context) error {
 	_, err := s.database.ExecContext(ctx, "ALTER TABLE docker_hosts ADD COLUMN access_mode TEXT NOT NULL DEFAULT ''")
 	if err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
 		return err
+	}
+	return nil
+}
+
+func (s *Service) ensureAuditMetadata(ctx context.Context) error {
+	for _, column := range []string{
+		"ALTER TABLE audit_events ADD COLUMN provider_id TEXT",
+		"ALTER TABLE audit_events ADD COLUMN model TEXT",
+		"ALTER TABLE audit_events ADD COLUMN started_at TEXT",
+		"ALTER TABLE audit_events ADD COLUMN completed_at TEXT",
+	} {
+		if _, err := s.database.ExecContext(ctx, column); err != nil &&
+			!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+			return err
+		}
 	}
 	return nil
 }

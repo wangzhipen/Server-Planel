@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   parseMarkdownBlocks,
   parseStructuredResult,
+  safeHref,
 } from "@/components/ai-message";
 
 describe("AI markdown renderer blocks", () => {
@@ -64,5 +65,11 @@ describe("AI markdown renderer blocks", () => {
         },
       ],
     });
+  });
+
+  it("allows only web links in AI output", () => {
+    expect(safeHref("https://example.com")).toBe("https://example.com/");
+    expect(safeHref("mailto:ops@example.com")).toBeUndefined();
+    expect(safeHref("javascript:alert(1)")).toBeUndefined();
   });
 });

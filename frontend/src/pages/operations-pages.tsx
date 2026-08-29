@@ -103,7 +103,10 @@ export function operationResponseSucceeded(
   const status = String(result.status ?? task.status ?? "")
     .toLowerCase()
     .replace(/[\s-]+/g, "_");
-  if (!status) return true;
+  // A successful HTTP/contract envelope is not proof that the executor
+  // terminated the process.  Require an explicit terminal state so an
+  // incomplete backend response cannot produce a false-positive toast.
+  if (!status) return false;
   return [
     "success",
     "succeeded",

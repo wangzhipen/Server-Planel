@@ -62,3 +62,8 @@ export class RouteErrorBoundary extends Component<
     );
   }
 }
+
+// The route boundary keeps a page failure local.  This outer boundary is
+// intentionally a separate named boundary so layout/header/provider render
+// failures also have a recoverable UI.
+export class AppErrorBoundary extends RouteErrorBoundary {}

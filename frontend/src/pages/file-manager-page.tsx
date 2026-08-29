@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+} from "react";
 import {
   Archive,
   Download,
@@ -18,6 +24,7 @@ import { coreApi, type CoreHost } from "@/api/core";
 import { v8Api } from "@/api/v8";
 import { hasCapability } from "@/api/capabilities";
 import { useAsync } from "@/hooks/use-async";
+import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -48,6 +55,7 @@ import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { ErrorNotice } from "@/components/error-notice";
+import { formatBytes, formatRate } from "@/lib/formatters";
 
 type Entry = {
   name?: string;
@@ -70,7 +78,16 @@ type UploadItem = {
   name: string;
   size: number;
   uploaded: number;
-  status: "pending" | "uploading" | "success" | "failed" | "cancelled";
+  status:
+    | "pending"
+    | "uploading"
+    | "paused"
+    | "success"
+    | "failed"
+    | "cancelled";
+  source?: "browser" | "server";
+  taskId?: string;
+  speed?: number;
   error?: string;
 };
 function object(value: unknown): Frame {
@@ -203,6 +220,9 @@ export function FileManagerPage({
   } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Entry[] | null>(null);
   const [pendingRename, setPendingRename] = useState<Entry | null>(null);
+  const [pendingServerCancel, setPendingServerCancel] = useState<string | null>(
+    null,
+  );
   const [renameName, setRenameName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -213,6 +233,83 @@ export function FileManagerPage({
   const downloadRef = useRef<{ chunks: ArrayBuffer[]; name: string } | null>(
     null,
   );
+  const serverTransfers = useAsync(
+    (signal) =>
+      host.hostId
+        ? coreApi
+            .listTransfers({ signal })
+            .then((response) =>
+              requireSuccess(response, t("core.operationFailed")),
+            )
+        : Promise.resolve(undefined),
+    [host.hostId, t],
+    {
+      enabled: Boolean(host.hostId && ready),
+      passSignal: true,
+      dedupKey: host.hostId
+        ? "file-transfer-recovery:" + host.hostId
+        : undefined,
+    },
+  );
+  const recoveredTransfers = useMemo<UploadItem[]>(
+    () =>
+      (serverTransfers.data?.tasks || [])
+        .filter((task) => {
+          const sourceHostId = String(task.sourceHostId || "");
+          const destinationHostId = String(task.destinationHostId || "");
+          return (
+            !host.hostId ||
+            sourceHostId === host.hostId ||
+            destinationHostId === host.hostId
+          );
+        })
+        .slice(0, 20)
+        .map((task, index) => {
+          const status = String(task.status || "").toLowerCase();
+          const normalizedStatus: UploadItem["status"] =
+            status === "success"
+              ? "success"
+              : status === "failed"
+                ? "failed"
+                : status === "cancelled"
+                  ? "cancelled"
+                  : status === "paused" || status === "interrupted"
+                    ? "paused"
+                    : status === "running"
+                      ? "uploading"
+                      : "pending";
+          const size = Number(task.size || 0);
+          const uploaded = Number(task.transferred || 0);
+          const pathName = String(
+            task.destinationPath || task.sourcePath || "",
+          ).split(/[\\/]/).pop();
+          return {
+            id: "server-" + String(task.id || index),
+            taskId: String(task.id || ""),
+            name: pathName || String(task.id || t("core.transferTask")),
+            size: Number.isFinite(size) ? size : 0,
+            uploaded: Number.isFinite(uploaded) ? uploaded : 0,
+            speed: Number(task.speed || task.rate || 0),
+            status: normalizedStatus,
+            source: "server",
+            error: status === "failed" ? String(task.error || "") : undefined,
+          };
+        }),
+    [host.hostId, serverTransfers.data?.tasks, t],
+  );
+  useTaskPolling({
+    enabled: Boolean(
+      host.hostId &&
+        ready &&
+        recoveredTransfers.some((item) =>
+          ["pending", "uploading", "paused"].includes(item.status),
+        ),
+    ),
+    intervalMs: 5000,
+    onPoll: () => {
+      serverTransfers.reload();
+    },
+  });
   function send(request: Frame) {
     if (socketRef.current?.readyState !== WebSocket.OPEN) return false;
     socketRef.current.send(JSON.stringify({ type: "file", request }));
@@ -469,6 +566,7 @@ export function FileManagerPage({
       error: undefined,
     });
     let sequence = 0;
+    const startedAt = Date.now();
     try {
       await requestFile({
         action: "upload.begin",
@@ -496,8 +594,10 @@ export function FileManagerPage({
           data: base64(chunk),
         });
         sequence += 1;
+        const uploaded = Math.min(offset + chunk.byteLength, file.size);
         updateUpload(item.id, {
-          uploaded: Math.min(offset + chunk.byteLength, file.size),
+          uploaded,
+          speed: uploaded / Math.max((Date.now() - startedAt) / 1000, 0.001),
         });
       }
       if (uploadCancelRef.current) {
@@ -561,6 +661,41 @@ export function FileManagerPage({
   }
   function cancelUpload() {
     uploadCancelRef.current = true;
+  }
+  async function resumeServerTransfer(item: UploadItem) {
+    if (!item.taskId || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response =
+        item.status === "pending"
+          ? await coreApi.startTransfer(item.taskId)
+          : await coreApi.resumeTransfer(item.taskId);
+      requireSuccess(response, t("core.operationFailed"));
+      serverTransfers.reload();
+    } catch (value) {
+      setError(errorMessage(value, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function confirmServerCancel() {
+    if (!pendingServerCancel || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      requireSuccess(
+        await coreApi.cancelTransfer(pendingServerCancel),
+        t("core.operationFailed"),
+      );
+      setPendingServerCancel(null);
+      serverTransfers.reload();
+      toast(t("core.cancelled"));
+    } catch (value) {
+      setError(errorMessage(value, t));
+    } finally {
+      setBusy(false);
+    }
   }
   async function retryUpload(item: UploadItem) {
     const file = uploadFilesRef.current.get(item.id);
@@ -638,6 +773,7 @@ export function FileManagerPage({
       .catch((value) => setError(errorMessage(value, t)))
       .finally(() => setBusy(false));
   }
+  const uploadItems = [...uploads, ...recoveredTransfers];
   return (
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
@@ -692,7 +828,7 @@ export function FileManagerPage({
           onRetry={retryRef.current || undefined}
         />
       )}
-      {uploads.length > 0 && (
+      {uploadItems.length > 0 && (
         <Card>
           <CardHeader>
             <div className="flex items-center justify-between gap-3">
@@ -713,7 +849,7 @@ export function FileManagerPage({
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
-            {uploads.map((item) => (
+              {uploadItems.map((item) => (
               <div key={item.id} className="space-y-1">
                 <div className="flex items-center justify-between gap-3 text-sm">
                   <span className="truncate">{item.name}</span>
@@ -724,19 +860,63 @@ export function FileManagerPage({
                         ? t("core.uploaded")
                         : item.status === "cancelled"
                           ? t("core.cancelled")
-                          : `${item.size ? Math.round((item.uploaded / item.size) * 100) : 100}%`}
+                          : item.status === "paused"
+                            ? t("status.paused")
+                            : item.status === "uploading"
+                              ? String(
+                                  item.size
+                                    ? Math.round(
+                                        (item.uploaded / item.size) * 100,
+                                      )
+                                    : 100,
+                                ) + "%"
+                              : t("status.pending")}
                   </span>
                 </div>
-                {item.status === "failed" && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => void retryUpload(item)}
-                    disabled={busy}
-                  >
-                    {t("core.retry")}
-                  </Button>
-                )}
+                <div className="text-xs text-muted-foreground">
+                  {formatBytes(item.uploaded)} /{" "}
+                  {formatBytes(item.size)} ·{" "}
+                  {item.speed ? formatRate(item.speed) : "—"}
+                </div>
+                  <div className="flex flex-wrap gap-2">
+                    {item.source === "server" &&
+                      (item.status === "pending" ||
+                        item.status === "paused") && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void resumeServerTransfer(item)}
+                          disabled={busy}
+                        >
+                          {t("core.resume")}
+                        </Button>
+                      )}
+                    {item.source === "server" &&
+                      (item.status === "pending" ||
+                        item.status === "uploading" ||
+                        item.status === "paused") && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() =>
+                            setPendingServerCancel(item.taskId || null)
+                          }
+                          disabled={busy || !item.taskId}
+                        >
+                          {t("common.cancel")}
+                        </Button>
+                      )}
+                    {item.source !== "server" && item.status === "failed" && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void retryUpload(item)}
+                        disabled={busy}
+                      >
+                        {t("core.retry")}
+                      </Button>
+                    )}
+                  </div>
                 <div className="h-2 overflow-hidden rounded bg-muted">
                   <div
                     className={`h-full transition-all ${item.status === "failed" ? "bg-destructive" : item.status === "cancelled" ? "bg-amber-500" : "bg-primary"}`}
@@ -1017,6 +1197,34 @@ export function FileManagerPage({
               disabled={busy}
             >
               {t("core.remove")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={Boolean(pendingServerCancel)}
+        onOpenChange={(open) => !open && setPendingServerCancel(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("core.confirmAction")}</DialogTitle>
+            <DialogDescription>
+              {t("core.cancelTransferDescription")}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setPendingServerCancel(null)}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => void confirmServerCancel()}
+              disabled={busy}
+            >
+              {t("common.cancel")}
             </Button>
           </div>
         </DialogContent>
