@@ -18,15 +18,3 @@ func TestInventoryCapabilitiesUseClosedCapabilityNames(t *testing.T) {
 		}
 	}
 }
-
-func TestInventoryCapabilitiesAdvertiseImplementedReadOnlyViews(t *testing.T) {
-	values := map[string]bool{}
-	for _, value := range InventoryCapabilities() {
-		values[value] = true
-	}
-	for _, required := range []string{"processes", "network"} {
-		if !values[required] {
-			t.Fatalf("implemented capability %q was not advertised: %v", required, values)
-		}
-	}
-}

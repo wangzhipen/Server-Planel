@@ -64,7 +64,7 @@ func CollectInventory() ([]protocol.InventoryItem, error) {
 }
 
 func InventoryCapabilities() []string {
-	// These read-only operation areas are implemented by the Agent operation
+	// These operation areas are implemented by the Agent operation
 	// protocol as well as the inventory/metrics collectors. Advertise them at
 	// the identity boundary so the React capability gate does not hide working
 	// processes and ports views.
