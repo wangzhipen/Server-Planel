@@ -1,36 +1,517 @@
 import { useEffect, useMemo, useState } from "react";
-import { Box, CheckCircle2, Loader2, Package, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import {
+  Box,
+  CheckCircle2,
+  Loader2,
+  Package,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+} from "lucide-react";
 import { coreApi, type CoreHost } from "@/api/core";
 import { v8Api } from "@/api/v8";
 import { hasCapability } from "@/api/capabilities";
 import { useAsync } from "@/hooks/use-async";
+import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useAppStore } from "@/stores/app-store";
 import { useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
+import { formatTimestamp } from "@/lib/formatters";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 
 type Row = Record<string, any>;
-function rows(value: unknown, key: string): Row[] { const data = value && typeof value === "object" ? value as Record<string, unknown> : {}; return Array.isArray(data[key]) ? data[key] as Row[] : []; }
-function display(value: unknown) { return value === undefined || value === null || value === "" ? "—" : typeof value === "object" ? JSON.stringify(value) : String(value); }
+function requireSuccess<T extends { success?: boolean }>(
+  response: T,
+  message: string,
+) {
+  if (response.success !== true) throw new Error(message);
+  return response;
+}
+function rows(value: unknown, key: string): Row[] {
+  const data =
+    value && typeof value === "object"
+      ? (value as Record<string, unknown>)
+      : {};
+  return Array.isArray(data[key]) ? (data[key] as Row[]) : [];
+}
+function display(value: unknown) {
+  return value === undefined || value === null || value === ""
+    ? "—"
+    : typeof value === "object"
+      ? JSON.stringify(value)
+      : String(value);
+}
+
+function taskIsActive(value: unknown) {
+  const status = String(value || "").toLowerCase();
+  return ["pending", "queued", "running", "installing", "uninstalling"].some(
+    (item) => status.includes(item),
+  );
+}
 
 function useSoftwareHost(preferredHostId?: string) {
-  const { t } = useI18n(); const { selectedHostId, setSelectedHostId } = useAppStore(); const hosts = useAsync(() => coreApi.listHosts(), []); const hostId = preferredHostId || selectedHostId;
-  useEffect(() => { if (preferredHostId && preferredHostId !== selectedHostId) setSelectedHostId(preferredHostId); else if (!hostId && hosts.data?.hosts[0]) setSelectedHostId(hosts.data.hosts[0].id); }, [hostId, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
-  const host = hosts.data?.hosts.find((item) => item.id === hostId); const capabilities = useAsync(() => hostId ? v8Api.getHostCapabilities(hostId) : Promise.resolve(undefined), [hostId]); const mode = String(host?.connectionMode || "agent").toLowerCase(); const ready = Boolean(hostId && capabilities.data && !capabilities.error && (mode === "direct" || capabilities.data.agent.status === "online") && (mode === "direct" || hasCapability(capabilities.data.agent.capabilities, "software"))); const message = capabilities.loading ? t("core.loading") : capabilities.error ? errorMessage(capabilities.error, t) : ready ? "" : t("core.offlineHint");
-  return { hosts, host, hostId, setSelectedHostId, capabilities, ready, message };
+  const { t } = useI18n();
+  const { selectedHostId, setSelectedHostId } = useAppStore();
+  const hosts = useAsync(
+    (signal) =>
+      coreApi
+        .listHosts({ signal })
+        .then((response) =>
+          requireSuccess(response, t("core.operationFailed")),
+        ),
+    [],
+    { passSignal: true, dedupKey: "software-hosts" },
+  );
+  const hostId = preferredHostId || selectedHostId;
+  useEffect(() => {
+    if (preferredHostId && preferredHostId !== selectedHostId)
+      setSelectedHostId(preferredHostId, { syncUrl: false });
+    else if (!hostId && hosts.data?.hosts[0])
+      setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
+  }, [hostId, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
+  const host = hosts.data?.hosts.find((item) => item.id === hostId);
+  const capabilities = useAsync(
+    (signal) =>
+      hostId
+        ? v8Api
+            .getHostCapabilities(hostId, { signal })
+            .then((response) =>
+              requireSuccess(response, t("core.operationFailed")),
+            )
+        : Promise.resolve(undefined),
+    [hostId],
+    {
+      enabled: Boolean(hostId),
+      passSignal: true,
+      dedupKey: hostId ? `software-capabilities:${hostId}` : undefined,
+    },
+  );
+  const mode = String(host?.connectionMode || "agent").toLowerCase();
+  const ready = Boolean(
+    hostId &&
+    capabilities.data &&
+    !capabilities.error &&
+    (mode === "direct" || capabilities.data.agent.status === "online") &&
+    (mode === "direct" ||
+      hasCapability(capabilities.data.agent.capabilities, "software")),
+  );
+  const message = capabilities.loading
+    ? t("core.loading")
+    : capabilities.error
+      ? errorMessage(capabilities.error, t)
+      : ready
+        ? ""
+        : t("core.offlineHint");
+  return {
+    hosts,
+    host,
+    hostId,
+    setSelectedHostId,
+    capabilities,
+    ready,
+    message,
+  };
 }
 
-export function SoftwareManagementPage({ hostId: preferredHostId, hostReady: requestedReady, hostReadyMessage: requestedMessage }: { hostId?: string; hostReady?: boolean; hostReadyMessage?: string } = {}) {
-  const { t } = useI18n(); const { toast } = useToast(); const host = useSoftwareHost(preferredHostId); const ready = requestedReady ?? host.ready; const message = requestedMessage || host.message; const catalog = useAsync(coreApi.listSoftwareCatalog, []); const installed = useAsync(() => host.hostId ? coreApi.listInstalledSoftware(host.hostId) : Promise.resolve({ success: true, installed: [] }), [host.hostId]); const tasks = useAsync(coreApi.listSoftwareTasks, []); const [selectedId, setSelectedId] = useState(""); const [version, setVersion] = useState(""); const [operation, setOperation] = useState<"install" | "uninstall">("install"); const [confirmOpen, setConfirmOpen] = useState(false); const [acting, setActing] = useState(false);
-  const selected = useMemo(() => rows(catalog.data, "software").find((item) => display(item.id) === selectedId), [catalog.data, selectedId]); const versions = Array.isArray(selected?.versions) ? selected.versions as unknown[] : []; useEffect(() => { if (!selectedId && rows(catalog.data, "software")[0]) setSelectedId(display(rows(catalog.data, "software")[0].id)); }, [catalog.data, selectedId]); useEffect(() => { if (selected) setVersion(display(selected.defaultVersion === undefined ? versions[0] : selected.defaultVersion)); }, [selected, versions]);
-  async function submit() { if (!host.hostId || !selectedId || !ready) return; setActing(true); try { await coreApi.createSoftwareTask({ hostId: host.hostId, operation, softwareId: selectedId, version, targetDir: "/opt/server-panel/software" }); toast(t("core.operationSuccess")); setConfirmOpen(false); tasks.reload(); installed.reload(); } catch (error) { toast(t("core.operationFailed"), errorMessage(error, t)); } finally { setActing(false); } }
-  return <div className="space-y-6"><div className="flex flex-col justify-between gap-4 md:flex-row md:items-end"><div><p className="text-2xl font-semibold tracking-tight">{t("software.title")}</p><p className="mt-1 text-sm text-muted-foreground">软件清单、版本选择和受控安装任务统一使用 Agent/直连能力。</p></div><div className="flex flex-wrap gap-2">{!preferredHostId && <select aria-label={t("common.selectHost")} value={host.hostId} onChange={(event) => host.setSelectedHostId(event.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm"><option value="">{t("common.selectHost")}</option>{host.hosts.data?.hosts.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}</select>}<Button variant="outline" onClick={() => { catalog.reload(); installed.reload(); tasks.reload(); }}><RefreshCw className="h-4 w-4" />{t("common.refresh")}</Button></div></div>{!ready && <Card className="border-amber-200 bg-amber-50"><CardContent className="pt-5 text-sm text-amber-800">{message}</CardContent></Card>}<Card><CardHeader><CardTitle className="flex items-center gap-2"><Package className="h-4 w-4 text-primary" />软件目录</CardTitle><CardDescription>目录和版本来自后端 Contract；安装前需要管理员确认。</CardDescription></CardHeader><CardContent className="space-y-4"><div className="grid gap-3 md:grid-cols-[1fr_1fr_auto_auto]"><select aria-label="选择软件" value={selectedId} onChange={(event) => setSelectedId(event.target.value)} className="h-10 rounded-md border bg-background px-3"><option value="">选择软件</option>{rows(catalog.data, "software").map((item) => <option key={display(item.id)} value={display(item.id)}>{display(item.name || item.id)}</option>)}</select><select aria-label="选择版本" value={version} onChange={(event) => setVersion(event.target.value)} className="h-10 rounded-md border bg-background px-3"><option value="">选择版本</option>{versions.map((item) => <option key={display(item)} value={display(item)}>{display(item)}</option>)}</select><Button onClick={() => { setOperation("install"); setConfirmOpen(true); }} disabled={!ready || !selectedId}><CheckCircle2 className="h-4 w-4" />安装</Button><Button variant="destructive" onClick={() => { setOperation("uninstall"); setConfirmOpen(true); }} disabled={!ready || !selectedId}><Trash2 className="h-4 w-4" />卸载</Button></div>{selected && <div className="rounded-lg border bg-muted/30 p-4 text-sm"><p className="font-medium">{display(selected.name || selected.id)}</p><p className="mt-1 text-muted-foreground">{display(selected.description)} · 来源：{display(selected.source)}</p></div>}</CardContent></Card><Card><CardHeader><CardTitle>已安装软件</CardTitle></CardHeader><CardContent>{installed.loading ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" /> : <Table><TableHeader><TableRow><TableHead>软件</TableHead><TableHead>版本</TableHead><TableHead>状态</TableHead><TableHead>来源</TableHead></TableRow></TableHeader><TableBody>{rows(installed.data, "installed").map((item, index) => <TableRow key={display(item.id || item.name) + index}><TableCell className="font-medium">{display(item.name || item.softwareId)}</TableCell><TableCell>{display(item.version)}</TableCell><TableCell><Badge variant="success">{statusLabel(display(item.status), t)}</Badge></TableCell><TableCell>{display(item.source)}</TableCell></TableRow>)}</TableBody></Table>}</CardContent></Card><Card><CardHeader><CardTitle>安装任务</CardTitle></CardHeader><CardContent>{tasks.loading ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" /> : <Table><TableHeader><TableRow><TableHead>软件</TableHead><TableHead>动作</TableHead><TableHead>状态</TableHead><TableHead>更新时间</TableHead></TableRow></TableHeader><TableBody>{rows(tasks.data, "tasks").map((item, index) => <TableRow key={display(item.id) + index}><TableCell>{display(item.software || item.softwareId)}</TableCell><TableCell>{display(item.operation)}</TableCell><TableCell><Badge variant={display(item.status).toLowerCase().includes("fail") ? "danger" : "warning"}>{statusLabel(display(item.status), t)}</Badge></TableCell><TableCell>{display(item.updatedAt || item.createdAt)}</TableCell></TableRow>)}</TableBody></Table>}</CardContent></Card><div className="flex items-center gap-2 text-xs text-muted-foreground"><ShieldCheck className="h-4 w-4 text-primary" />软件任务由服务端权限、审计和 Agent 受控执行。</div><Dialog open={confirmOpen} onOpenChange={setConfirmOpen}><DialogContent><DialogHeader><DialogTitle>确认{operation === "install" ? "安装" : "卸载"}</DialogTitle><DialogDescription>{display(selected?.name || selectedId)} · {version}。该操作会改变主机状态，并写入审计。</DialogDescription></DialogHeader><div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setConfirmOpen(false)}>{t("common.cancel")}</Button><Button variant={operation === "uninstall" ? "destructive" : "default"} disabled={acting} onClick={() => void submit()}>{acting && <Loader2 className="h-4 w-4 animate-spin" />}{t("common.confirm")}</Button></div></DialogContent></Dialog></div>;
+export function SoftwareManagementPage({
+  hostId: preferredHostId,
+  hostReady: requestedReady,
+  hostReadyMessage: requestedMessage,
+}: { hostId?: string; hostReady?: boolean; hostReadyMessage?: string } = {}) {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const host = useSoftwareHost(preferredHostId);
+  const ready = requestedReady ?? host.ready;
+  const message = requestedMessage || host.message;
+  const catalog = useAsync(
+    (signal) =>
+      coreApi
+        .listSoftwareCatalog({ signal })
+        .then((response) =>
+          requireSuccess(response, t("core.operationFailed")),
+        ),
+    [],
+    { passSignal: true, dedupKey: "software-catalog" },
+  );
+  const installed = useAsync(
+    (signal) =>
+      host.hostId
+        ? coreApi
+            .listInstalledSoftware(host.hostId, { signal })
+            .then((response) =>
+              requireSuccess(response, t("core.operationFailed")),
+            )
+        : Promise.resolve({ success: true, installed: [] }),
+    [host.hostId, ready],
+    {
+      enabled: Boolean(host.hostId && ready),
+      passSignal: true,
+      dedupKey: host.hostId ? `software-installed:${host.hostId}` : undefined,
+    },
+  );
+  const tasks = useAsync(
+    (signal) =>
+      coreApi
+        .listSoftwareTasks({ signal })
+        .then((response) =>
+          requireSuccess(response, t("core.operationFailed")),
+        ),
+    [],
+    { passSignal: true, dedupKey: "software-tasks" },
+  );
+  const [selectedId, setSelectedId] = useState("");
+  const [version, setVersion] = useState("");
+  const [operation, setOperation] = useState<"install" | "uninstall">(
+    "install",
+  );
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [acting, setActing] = useState(false);
+  const selected = useMemo(
+    () =>
+      rows(catalog.data, "software").find(
+        (item) => display(item.id) === selectedId,
+      ),
+    [catalog.data, selectedId],
+  );
+  const versions = Array.isArray(selected?.versions)
+    ? (selected.versions as unknown[])
+    : [];
+  const hasActiveTask = rows(tasks.data, "tasks").some(
+    (item) =>
+      (!item.hostId || display(item.hostId) === host.hostId) &&
+      taskIsActive(item.status),
+  );
+  useEffect(() => {
+    if (!selectedId && rows(catalog.data, "software")[0])
+      setSelectedId(display(rows(catalog.data, "software")[0].id));
+  }, [catalog.data, selectedId]);
+  useEffect(() => {
+    if (selected)
+      setVersion(
+        display(
+          selected.defaultVersion === undefined
+            ? versions[0]
+            : selected.defaultVersion,
+        ),
+      );
+  }, [selected, versions]);
+  useTaskPolling({
+    enabled: Boolean(host.hostId && ready && hasActiveTask),
+    intervalMs: 3000,
+    onPoll: () => {
+      tasks.reload();
+      installed.reload();
+    },
+  });
+  async function submit() {
+    if (!host.hostId || !selectedId || !ready) return;
+    setActing(true);
+    try {
+      const response = await coreApi.createSoftwareTask({
+        hostId: host.hostId,
+        operation,
+        softwareId: selectedId,
+        version,
+        targetDir: "/opt/server-panel/software",
+      });
+      if (response.success !== true) throw new Error(t("core.operationFailed"));
+      toast(t("core.operationSuccess"));
+      setConfirmOpen(false);
+      tasks.reload();
+      installed.reload();
+    } catch (error) {
+      toast(t("core.operationFailed"), errorMessage(error, t));
+    } finally {
+      setActing(false);
+    }
+  }
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+        <div>
+          <p className="text-2xl font-semibold tracking-tight">
+            {t("software.title")}
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {t("core.softwareDescription")}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {!preferredHostId && (
+            <select
+              aria-label={t("common.selectHost")}
+              value={host.hostId}
+              onChange={(event) => host.setSelectedHostId(event.target.value)}
+              className="h-10 rounded-md border bg-background px-3 text-sm"
+            >
+              <option value="">{t("common.selectHost")}</option>
+              {host.hosts.data?.hosts.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name || item.address}
+                </option>
+              ))}
+            </select>
+          )}
+          <Button
+            variant="outline"
+            onClick={() => {
+              catalog.reload();
+              installed.reload();
+              tasks.reload();
+            }}
+          >
+            <RefreshCw className="h-4 w-4" />
+            {t("common.refresh")}
+          </Button>
+        </div>
+      </div>
+      {!ready && (
+        <Card className="border-amber-200 bg-amber-50">
+          <CardContent className="pt-5 text-sm text-amber-800">
+            {message}
+          </CardContent>
+        </Card>
+      )}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Package className="h-4 w-4 text-primary" />
+            {t("core.softwareCatalog")}
+          </CardTitle>
+          <CardDescription>
+            {t("core.softwareCatalogDescription")}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {catalog.error && (
+            <p className="text-sm text-red-600" role="alert">
+              {errorMessage(catalog.error, t)}
+            </p>
+          )}
+          <div className="grid gap-3 md:grid-cols-[1fr_1fr_auto_auto]">
+            <select
+              aria-label={t("core.selectSoftware")}
+              value={selectedId}
+              onChange={(event) => setSelectedId(event.target.value)}
+              className="h-10 rounded-md border bg-background px-3"
+            >
+              <option value="">{t("core.selectSoftware")}</option>
+              {rows(catalog.data, "software").map((item) => (
+                <option key={display(item.id)} value={display(item.id)}>
+                  {display(item.name || item.id)}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label={t("core.selectVersion")}
+              value={version}
+              onChange={(event) => setVersion(event.target.value)}
+              className="h-10 rounded-md border bg-background px-3"
+            >
+              <option value="">{t("core.selectVersion")}</option>
+              {versions.map((item) => (
+                <option key={display(item)} value={display(item)}>
+                  {display(item)}
+                </option>
+              ))}
+            </select>
+            <Button
+              onClick={() => {
+                setOperation("install");
+                setConfirmOpen(true);
+              }}
+              disabled={!ready || !selectedId}
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              {t("core.install")}
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                setOperation("uninstall");
+                setConfirmOpen(true);
+              }}
+              disabled={!ready || !selectedId}
+            >
+              <Trash2 className="h-4 w-4" />
+              {t("core.uninstall")}
+            </Button>
+          </div>
+          {selected && (
+            <div className="rounded-lg border bg-muted/30 p-4 text-sm">
+              <p className="font-medium">
+                {display(selected.name || selected.id)}
+              </p>
+              <p className="mt-1 text-muted-foreground">
+                {display(selected.description)} · {t("core.source")}:
+                {display(selected.source)}
+              </p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("core.installedSoftware")}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {installed.loading ? (
+            <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />
+          ) : installed.error ? (
+            <p className="py-8 text-sm text-red-600" role="alert">
+              {errorMessage(installed.error, t)}
+            </p>
+          ) : rows(installed.data, "installed").length === 0 ? (
+            <p className="py-8 text-sm text-muted-foreground">
+              {t("core.noData")}
+            </p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("core.software")}</TableHead>
+                  <TableHead>{t("core.version")}</TableHead>
+                  <TableHead>{t("common.status")}</TableHead>
+                  <TableHead>{t("core.source")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows(installed.data, "installed").map((item, index) => (
+                  <TableRow key={display(item.id || item.name) + index}>
+                    <TableCell className="font-medium">
+                      {display(item.name || item.softwareId)}
+                    </TableCell>
+                    <TableCell>{display(item.version)}</TableCell>
+                    <TableCell>
+                      <Badge variant="success">
+                        {statusLabel(display(item.status), t)}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>{display(item.source)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("core.installTasks")}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {tasks.loading ? (
+            <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />
+          ) : tasks.error ? (
+            <p className="py-8 text-sm text-red-600" role="alert">
+              {errorMessage(tasks.error, t)}
+            </p>
+          ) : rows(tasks.data, "tasks").length === 0 ? (
+            <p className="py-8 text-sm text-muted-foreground">
+              {t("core.noData")}
+            </p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("core.software")}</TableHead>
+                  <TableHead>{t("core.action")}</TableHead>
+                  <TableHead>{t("common.status")}</TableHead>
+                  <TableHead>{t("core.updatedAt")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows(tasks.data, "tasks").map((item, index) => (
+                  <TableRow key={display(item.id) + index}>
+                    <TableCell>
+                      {display(item.software || item.softwareId)}
+                    </TableCell>
+                    <TableCell>{display(item.operation)}</TableCell>
+                    <TableCell>
+                      <Badge
+                        variant={
+                          display(item.status).toLowerCase().includes("fail")
+                            ? "danger"
+                            : "warning"
+                        }
+                      >
+                        {statusLabel(display(item.status), t)}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      {formatTimestamp(item.updatedAt || item.createdAt)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <ShieldCheck className="h-4 w-4 text-primary" />
+        {t("core.softwareSecurityHint")}
+      </div>
+      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {t("core.confirmInstall", {
+                action:
+                  operation === "install"
+                    ? t("core.install")
+                    : t("core.uninstall"),
+              })}
+            </DialogTitle>
+            <DialogDescription>
+              {display(selected?.name || selectedId)} · {version}
+              {t("core.softwareConfirmDescription")}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setConfirmOpen(false)}>
+              {t("common.cancel")}
+            </Button>
+            <Button
+              variant={operation === "uninstall" ? "destructive" : "default"}
+              disabled={acting}
+              onClick={() => void submit()}
+            >
+              {acting && <Loader2 className="h-4 w-4 animate-spin" />}
+              {t("common.confirm")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
 }
 
-export function SoftwareHostLabel({ host }: { host?: CoreHost }) { return <span>{host?.name || host?.address || "—"}</span>; }
+export function SoftwareHostLabel({ host }: { host?: CoreHost }) {
+  return <span>{host?.name || host?.address || "—"}</span>;
+}

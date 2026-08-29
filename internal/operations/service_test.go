@@ -124,6 +124,8 @@ func TestLinuxReadOnlyNetworkSecurityAndDatabaseCommandsAreFixed(t *testing.T) {
 		{Area: "network", Action: "ports"},
 		{Area: "security", Action: "scan"},
 		{Area: "database", Action: "status"},
+		{Area: "database", Action: "redis_status"},
+		{Area: "database", Action: "postgres_status"},
 	} {
 		command, err := commandFor("linux", request)
 		if err != nil || command == "" {
@@ -132,6 +134,17 @@ func TestLinuxReadOnlyNetworkSecurityAndDatabaseCommandsAreFixed(t *testing.T) {
 		if strings.Contains(command, request.Name) && request.Name != "" {
 			t.Fatalf("unexpected dynamic command data in %#v", request)
 		}
+	}
+}
+
+func TestDatabaseReadOnlyProbesNeverAcceptCredentialsOrMutations(t *testing.T) {
+	redis, err := commandFor("linux", protocol.OperationRequest{Area: "database", Action: "redis_status"})
+	if err != nil || !strings.Contains(redis, "redis-cli") || strings.Contains(redis, "FLUSH") || strings.Contains(redis, "AUTH") {
+		t.Fatalf("redis probe=%q err=%v", redis, err)
+	}
+	postgres, err := commandFor("linux", protocol.OperationRequest{Area: "database", Action: "postgres_status"})
+	if err != nil || !strings.Contains(postgres, "pg_isready") || strings.Contains(postgres, "PGPASSWORD") {
+		t.Fatalf("postgres probe=%q err=%v", postgres, err)
 	}
 }
 

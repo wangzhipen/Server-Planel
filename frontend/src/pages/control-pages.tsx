@@ -1,22 +1,98 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { ArrowLeftRight, Check, KeyRound, Loader2, RefreshCw, Shield, Trash2, UserPlus } from "lucide-react";
+import {
+  ArrowLeftRight,
+  Check,
+  KeyRound,
+  Loader2,
+  RefreshCw,
+  Shield,
+  Trash2,
+  UserPlus,
+} from "lucide-react";
 import { coreApi } from "@/api/core";
 import { useAsync } from "@/hooks/use-async";
+import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
+import { formatBytes } from "@/lib/formatters";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 
 type Row = Record<string, any>;
-function rows(value: unknown, key: string) { const data = value && typeof value === "object" ? value as Record<string, unknown> : {}; return Array.isArray(data[key]) ? data[key] as Row[] : []; }
-function value(row: Row, ...keys: string[]) { for (const key of keys) if (row[key] !== undefined && row[key] !== null && row[key] !== "") return typeof row[key] === "object" ? JSON.stringify(row[key]) : String(row[key]); return "—"; }
-function variant(status: string) { return ["running", "active", "success", "completed", "enabled"].some((item) => status.toLowerCase().includes(item)) ? "success" as const : ["failed", "error", "denied", "offline"].some((item) => status.toLowerCase().includes(item)) ? "danger" as const : "warning" as const; }
-export function taskDetailView(selected: string, detailError?: unknown, logsError?: unknown) {
+function rows(value: unknown, key: string) {
+  const data =
+    value && typeof value === "object"
+      ? (value as Record<string, unknown>)
+      : {};
+  return Array.isArray(data[key]) ? (data[key] as Row[]) : [];
+}
+function value(row: Row, ...keys: string[]) {
+  for (const key of keys)
+    if (row[key] !== undefined && row[key] !== null && row[key] !== "")
+      return typeof row[key] === "object"
+        ? JSON.stringify(row[key])
+        : String(row[key]);
+  return "—";
+}
+function variant(status: string) {
+  return ["running", "active", "success", "completed", "enabled"].some((item) =>
+    status.toLowerCase().includes(item),
+  )
+    ? ("success" as const)
+    : ["failed", "error", "denied", "offline"].some((item) =>
+          status.toLowerCase().includes(item),
+        )
+      ? ("danger" as const)
+      : ("warning" as const);
+}
+function taskIsActive(status: string) {
+  const normalized = status.toLowerCase();
+  return [
+    "queued",
+    "pending",
+    "running",
+    "starting",
+    "transferring",
+    "copying",
+    "verifying",
+  ].some((item) => normalized.includes(item));
+}
+function requireSuccess<T extends { success: boolean }>(
+  response: T,
+  message: string,
+) {
+  if (response.success !== true) throw new Error(message);
+  return response;
+}
+export function taskDetailView(
+  selected: string,
+  detailError?: unknown,
+  logsError?: unknown,
+) {
   if (!selected) return "select" as const;
   if (detailError || logsError) return "error" as const;
   return "content" as const;
@@ -25,8 +101,26 @@ export function taskDetailView(selected: string, detailError?: unknown, logsErro
 export function ProductTransfersPage() {
   const { t } = useI18n();
   const { toast } = useToast();
-  const hosts = useAsync(coreApi.listHosts, []);
-  const transfers = useAsync(coreApi.listTransfers, []);
+  const hosts = useAsync(
+    (signal) =>
+      coreApi
+        .listHosts({ signal })
+        .then((response) =>
+          requireSuccess(response, t("core.operationFailed")),
+        ),
+    [],
+    { passSignal: true, dedupKey: "transfers-hosts" },
+  );
+  const transfers = useAsync(
+    (signal) =>
+      coreApi
+        .listTransfers({ signal })
+        .then((response) =>
+          requireSuccess(response, t("core.operationFailed")),
+        ),
+    [],
+    { passSignal: true, dedupKey: "transfers-list" },
+  );
   const [selectedId, setSelectedId] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [sourceHostId, setSourceHostId] = useState("");
@@ -36,76 +130,1024 @@ export function ProductTransfersPage() {
   const [message, setMessage] = useState("");
   const [acting, setActing] = useState(false);
   const [pendingCancel, setPendingCancel] = useState("");
-  const detail = useAsync(() => selectedId ? coreApi.getTransfer(selectedId) : Promise.resolve(undefined), [selectedId]);
+  const detail = useAsync(
+    (signal) =>
+      selectedId
+        ? coreApi
+            .getTransfer(selectedId, { signal })
+            .then((response) =>
+              requireSuccess(response, t("core.operationFailed")),
+            )
+        : Promise.resolve(undefined),
+    [selectedId, t],
+    {
+      passSignal: true,
+      dedupKey: selectedId ? "transfer-detail-" + selectedId : undefined,
+    },
+  );
   const allTasks = rows(transfers.data, "tasks");
-  const filteredTasks = useMemo(() => statusFilter === "all" ? allTasks : allTasks.filter((item) => value(item, "status").toLowerCase() === statusFilter), [allTasks, statusFilter]);
-  const selectedTask = (detail.data?.task || allTasks.find((item) => value(item, "id") === selectedId)) as Row | undefined;
+  const filteredTasks = useMemo(
+    () =>
+      statusFilter === "all"
+        ? allTasks
+        : allTasks.filter(
+            (item) => value(item, "status").toLowerCase() === statusFilter,
+          ),
+    [allTasks, statusFilter],
+  );
+  const selectedTask = (detail.data?.task ||
+    allTasks.find((item) => value(item, "id") === selectedId)) as
+    Row | undefined;
+  const selectedTaskStatus = value(selectedTask || {}, "status");
 
-  useEffect(() => {
-    if (!selectedId) return;
-    const timer = window.setInterval(() => { transfers.reload(); detail.reload(); }, 5000);
-    return () => window.clearInterval(timer);
-  }, [selectedId]);
+  useTaskPolling({
+    enabled: Boolean(selectedId && taskIsActive(selectedTaskStatus)),
+    intervalMs: 5000,
+    onPoll: () => {
+      transfers.reload();
+      detail.reload();
+    },
+  });
 
   async function create(event: FormEvent) {
     event.preventDefault();
-    if (!sourceHostId || !destinationHostId || !sourcePath || !destinationPath) return;
+    if (!sourceHostId || !destinationHostId || !sourcePath || !destinationPath)
+      return;
     setActing(true);
     try {
-      await coreApi.createTransfer({ sourceHostId, destinationHostId, sourcePath, destinationPath });
-      setMessage("传输任务已创建，可在列表中启动");
+      requireSuccess(
+        await coreApi.createTransfer({
+          sourceHostId,
+          destinationHostId,
+          sourcePath,
+          destinationPath,
+        }),
+        t("core.operationFailed"),
+      );
+      setMessage(t("core.transferCreatedHint"));
       setSourcePath("");
       setDestinationPath("");
       transfers.reload();
-    } catch (error) { toast(t("core.operationFailed"), errorMessage(error, t)); }
-    finally { setActing(false); }
+    } catch (error) {
+      toast(t("core.operationFailed"), errorMessage(error, t));
+    } finally {
+      setActing(false);
+    }
   }
 
   async function runAction(id: string, action: "start" | "resume" | "cancel") {
     if (!id) return;
     setActing(true);
     try {
-      if (action === "start") await coreApi.startTransfer(id);
-      if (action === "resume") await coreApi.resumeTransfer(id);
-      if (action === "cancel") await coreApi.cancelTransfer(id);
-      toast(action === "cancel" ? "传输任务已取消" : action === "resume" ? "传输任务已续传" : "传输任务已启动");
+      if (action === "start")
+        requireSuccess(
+          await coreApi.startTransfer(id),
+          t("core.operationFailed"),
+        );
+      if (action === "resume")
+        requireSuccess(
+          await coreApi.resumeTransfer(id),
+          t("core.operationFailed"),
+        );
+      if (action === "cancel")
+        requireSuccess(
+          await coreApi.cancelTransfer(id),
+          t("core.operationFailed"),
+        );
+      toast(
+        action === "cancel"
+          ? t("core.transferCancelled")
+          : action === "resume"
+            ? t("core.transferResumed")
+            : t("core.transferStarted"),
+      );
       transfers.reload();
       if (id === selectedId) detail.reload();
-    } catch (error) { toast(t("core.operationFailed"), errorMessage(error, t)); }
-    finally { setActing(false); setPendingCancel(""); }
+    } catch (error) {
+      toast(t("core.operationFailed"), errorMessage(error, t));
+    } finally {
+      setActing(false);
+      setPendingCancel("");
+    }
   }
 
-  return <div className="space-y-6"><div className="flex flex-col justify-between gap-4 md:flex-row md:items-end"><div><p className="text-2xl font-semibold tracking-tight">{t("nav.transfers.label")}</p><p className="mt-1 text-sm text-muted-foreground">查看主机间文件传输任务、进度、速度和失败原因。</p></div><div className="flex gap-2"><select aria-label="传输状态筛选" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm"><option value="all">全部状态</option><option value="queued">排队中</option><option value="running">传输中</option><option value="paused">已暂停</option><option value="interrupted">已中断</option><option value="success">已完成</option><option value="failed">失败</option><option value="cancelled">已取消</option></select><Button variant="outline" onClick={transfers.reload}><RefreshCw className="h-4 w-4" />{t("common.refresh")}</Button></div></div><Card><CardHeader><CardTitle className="flex items-center gap-2"><ArrowLeftRight className="h-4 w-4" />创建传输任务</CardTitle><CardDescription>来源和目标主机都由后端 HostAccessResolver 校验；页面不直接执行文件操作。</CardDescription></CardHeader><CardContent><form className="grid gap-3 md:grid-cols-2" onSubmit={create}><select required aria-label="来源主机" value={sourceHostId} onChange={(event) => setSourceHostId(event.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm"><option value="">来源主机</option>{hosts.data?.hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</select><select required aria-label="目标主机" value={destinationHostId} onChange={(event) => setDestinationHostId(event.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm"><option value="">目标主机</option>{hosts.data?.hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</select><input required value={sourcePath} onChange={(event) => setSourcePath(event.target.value)} placeholder="来源路径" className="h-10 rounded-md border bg-background px-3 text-sm" /><input required value={destinationPath} onChange={(event) => setDestinationPath(event.target.value)} placeholder="目标路径" className="h-10 rounded-md border bg-background px-3 text-sm" /><Button type="submit" disabled={acting || !hosts.data?.hosts.length}>{acting && <Loader2 className="h-4 w-4 animate-spin" />}创建任务</Button></form>{message && <p className="mt-3 text-sm text-muted-foreground">{message}</p>}</CardContent></Card><div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]"><Card><CardHeader><CardTitle>{t("core.list")}</CardTitle><CardDescription>选中任务后可查看详情，并执行受控生命周期操作。</CardDescription></CardHeader><CardContent>{transfers.loading ? <Loader2 className="mx-auto my-10 h-5 w-5" /> : transfers.error ? <p className="text-sm text-red-600">{errorMessage(transfers.error, t)}</p> : !filteredTasks.length ? <p className="py-10 text-center text-sm text-muted-foreground">暂无符合条件的传输任务</p> : <Table><TableHeader><TableRow><TableHead>任务</TableHead><TableHead>来源 → 目标</TableHead><TableHead>进度</TableHead><TableHead>{t("common.status")}</TableHead><TableHead className="text-right">操作</TableHead></TableRow></TableHeader><TableBody>{filteredTasks.map((item, index) => { const id = value(item, "id"); const status = value(item, "status").toLowerCase(); const total = Number(item.totalBytes || item.size || 0); const done = Number(item.transferredBytes || item.transferred || 0); const progress = total > 0 ? `${Math.min(100, Math.round(done * 100 / total))}%` : "—"; return <TableRow key={id === "—" ? index : id} className="cursor-pointer" data-state={id === selectedId ? "selected" : undefined} onClick={() => id !== "—" && setSelectedId(id)}><TableCell className="font-mono text-xs">{id}</TableCell><TableCell className="max-w-56 truncate">{value(item, "sourcePath")} → {value(item, "destinationPath")}</TableCell><TableCell>{progress}</TableCell><TableCell><Badge variant={variant(status)}>{statusLabel(status, t)}</Badge></TableCell><TableCell><div className="flex justify-end gap-1">{status === "queued" && <Button size="sm" variant="outline" disabled={acting} onClick={(event) => { event.stopPropagation(); void runAction(id, "start"); }}>启动</Button>}{["paused", "interrupted"].includes(status) && <Button size="sm" variant="outline" disabled={acting} onClick={(event) => { event.stopPropagation(); void runAction(id, "resume"); }}>续传</Button>}{["queued", "running", "paused", "interrupted"].includes(status) && <Button size="sm" variant="ghost" disabled={acting} onClick={(event) => { event.stopPropagation(); setPendingCancel(id); }}>取消</Button>}</div></TableCell></TableRow>; })}</TableBody></Table>}</CardContent></Card><Card><CardHeader><CardTitle>传输详情</CardTitle><CardDescription>{selectedId || "选择一个任务"}</CardDescription></CardHeader><CardContent>{!selectedId ? <p className="py-10 text-center text-sm text-muted-foreground">点击左侧任务查看后端返回的实时详情。</p> : detail.loading ? <Loader2 className="mx-auto my-10 h-5 w-5" /> : detail.error ? <p className="text-sm text-red-600">{errorMessage(detail.error, t)}</p> : selectedTask ? <TransferDetails task={selectedTask} /> : <p className="py-10 text-center text-sm text-muted-foreground">任务不存在或已无权访问。</p>}</CardContent></Card></div><Dialog open={Boolean(pendingCancel)} onOpenChange={(open) => !open && setPendingCancel("")}><DialogContent><DialogHeader><DialogTitle>{t("core.confirmAction")}</DialogTitle><DialogDescription>取消后只保留已传输偏移量；如需继续，可在任务列表中执行续传。</DialogDescription></DialogHeader><div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setPendingCancel("")}>{t("common.cancel")}</Button><Button variant="destructive" disabled={acting} onClick={() => void runAction(pendingCancel, "cancel")}>{t("common.confirm")}</Button></div></DialogContent></Dialog></div>;
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+        <div>
+          <p className="text-2xl font-semibold tracking-tight">
+            {t("nav.transfers.label")}
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {t("core.transferDescription")}
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <select
+            aria-label={t("core.transferStatusFilter")}
+            value={statusFilter}
+            onChange={(event) => setStatusFilter(event.target.value)}
+            className="h-10 rounded-md border bg-background px-3 text-sm"
+          >
+            <option value="all">{t("core.allStatuses")}</option>
+            <option value="queued">{t("core.queued")}</option>
+            <option value="running">{t("core.running")}</option>
+            <option value="paused">{t("core.paused")}</option>
+            <option value="interrupted">{t("core.interrupted")}</option>
+            <option value="success">{t("core.succeeded")}</option>
+            <option value="failed">{t("core.failed")}</option>
+            <option value="cancelled">{t("core.cancelledStatus")}</option>
+          </select>
+          <Button variant="outline" onClick={transfers.reload}>
+            <RefreshCw className="h-4 w-4" />
+            {t("common.refresh")}
+          </Button>
+        </div>
+      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <ArrowLeftRight className="h-4 w-4" />
+            {t("core.createTransfer")}
+          </CardTitle>
+          <CardDescription>
+            {t("core.transferAccessDescription")}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form className="grid gap-3 md:grid-cols-2" onSubmit={create}>
+            <select
+              required
+              aria-label={t("core.sourceHost")}
+              value={sourceHostId}
+              onChange={(event) => setSourceHostId(event.target.value)}
+              className="h-10 rounded-md border bg-background px-3 text-sm"
+            >
+              <option value="">{t("core.sourceHost")}</option>
+              {hosts.data?.hosts.map((host) => (
+                <option key={host.id} value={host.id}>
+                  {host.name || host.address}
+                </option>
+              ))}
+            </select>
+            <select
+              required
+              aria-label={t("core.destinationHost")}
+              value={destinationHostId}
+              onChange={(event) => setDestinationHostId(event.target.value)}
+              className="h-10 rounded-md border bg-background px-3 text-sm"
+            >
+              <option value="">{t("core.destinationHost")}</option>
+              {hosts.data?.hosts.map((host) => (
+                <option key={host.id} value={host.id}>
+                  {host.name || host.address}
+                </option>
+              ))}
+            </select>
+            <input
+              required
+              value={sourcePath}
+              onChange={(event) => setSourcePath(event.target.value)}
+              placeholder={t("core.sourcePath")}
+              className="h-10 rounded-md border bg-background px-3 text-sm"
+            />
+            <input
+              required
+              value={destinationPath}
+              onChange={(event) => setDestinationPath(event.target.value)}
+              placeholder={t("core.destinationPath")}
+              className="h-10 rounded-md border bg-background px-3 text-sm"
+            />
+            <Button
+              type="submit"
+              disabled={acting || !hosts.data?.hosts.length}
+            >
+              {acting && <Loader2 className="h-4 w-4 animate-spin" />}
+              {t("core.createTask")}
+            </Button>
+          </form>
+          {message && (
+            <p className="mt-3 text-sm text-muted-foreground">{message}</p>
+          )}
+        </CardContent>
+      </Card>
+      <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("core.list")}</CardTitle>
+            <CardDescription>
+              {t("core.transferListDescription")}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {transfers.loading ? (
+              <Loader2 className="mx-auto my-10 h-5 w-5" />
+            ) : transfers.error ? (
+              <p className="text-sm text-red-600">
+                {errorMessage(transfers.error, t)}
+              </p>
+            ) : !filteredTasks.length ? (
+              <p className="py-10 text-center text-sm text-muted-foreground">
+                {t("core.noMatchingTransfers")}
+              </p>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t("core.task")}</TableHead>
+                    <TableHead>{t("core.sourceToDestination")}</TableHead>
+                    <TableHead>{t("core.progress")}</TableHead>
+                    <TableHead>{t("common.status")}</TableHead>
+                    <TableHead className="text-right">{t("core.actions")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredTasks.map((item, index) => {
+                    const id = value(item, "id");
+                    const status = value(item, "status").toLowerCase();
+                    const total = Number(item.totalBytes || item.size || 0);
+                    const done = Number(
+                      item.transferredBytes || item.transferred || 0,
+                    );
+                    const progress =
+                      total > 0
+                        ? `${Math.min(100, Math.round((done * 100) / total))}%`
+                        : "—";
+                    return (
+                      <TableRow
+                        key={id === "—" ? index : id}
+                        className="cursor-pointer"
+                        data-state={id === selectedId ? "selected" : undefined}
+                        onClick={() => id !== "—" && setSelectedId(id)}
+                      >
+                        <TableCell className="font-mono text-xs">
+                          {id}
+                        </TableCell>
+                        <TableCell className="max-w-56 truncate">
+                          {value(item, "sourcePath")} →{" "}
+                          {value(item, "destinationPath")}
+                        </TableCell>
+                        <TableCell>{progress}</TableCell>
+                        <TableCell>
+                          <Badge variant={variant(status)}>
+                            {statusLabel(status, t)}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex justify-end gap-1">
+                            {status === "queued" && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={acting}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  void runAction(id, "start");
+                                }}
+                              >
+                                {t("core.start")}
+                              </Button>
+                            )}
+                            {["paused", "interrupted"].includes(status) && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={acting}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  void runAction(id, "resume");
+                                }}
+                              >
+                                {t("core.resume")}
+                              </Button>
+                            )}
+                            {[
+                              "queued",
+                              "running",
+                              "paused",
+                              "interrupted",
+                            ].includes(status) && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={acting}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setPendingCancel(id);
+                                }}
+                              >
+                                {t("core.cancelTask")}
+                              </Button>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("core.transferDetails")}</CardTitle>
+            <CardDescription>
+              {selectedId || t("core.selectTask")}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {!selectedId ? (
+              <p className="py-10 text-center text-sm text-muted-foreground">
+                {t("core.selectTaskHint")}
+              </p>
+            ) : detail.loading ? (
+              <Loader2 className="mx-auto my-10 h-5 w-5" />
+            ) : detail.error ? (
+              <p className="text-sm text-red-600">
+                {errorMessage(detail.error, t)}
+              </p>
+            ) : selectedTask ? (
+              <TransferDetails task={selectedTask} />
+            ) : (
+              <p className="py-10 text-center text-sm text-muted-foreground">
+                {t("core.taskNotFound")}
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+      <Dialog
+        open={Boolean(pendingCancel)}
+        onOpenChange={(open) => !open && setPendingCancel("")}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("core.confirmAction")}</DialogTitle>
+            <DialogDescription>
+              {t("core.cancelTransferDescription")}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setPendingCancel("")}>
+              {t("common.cancel")}
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={acting}
+              onClick={() => void runAction(pendingCancel, "cancel")}
+            >
+              {t("common.confirm")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
 }
 
 function TransferDetails({ task }: { task: Row }) {
+  const { t } = useI18n();
   const total = Number(task.totalBytes || task.size || 0);
   const done = Number(task.transferredBytes || task.transferred || 0);
-  const progress = total > 0 ? Math.min(100, Math.round(done * 100 / total)) : undefined;
-  return <div className="space-y-4 text-sm"><div className="grid gap-3 sm:grid-cols-2"><Detail label="状态" value={value(task, "status")} /><Detail label="已传输" value={formatBytes(done)} /><Detail label="总大小" value={total > 0 ? formatBytes(total) : "—"} /><Detail label="速度" value={value(task, "speed", "speedBytesPerSecond")} /><Detail label="校验和" value={value(task, "checksum")} /><Detail label="更新时间" value={value(task, "updatedAt")} /></div>{progress !== undefined && <div><div className="mb-1 flex justify-between text-xs text-muted-foreground"><span>传输进度</span><span>{progress}%</span></div><div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${progress}%` }} /></div></div>}<div className="rounded-lg bg-muted/40 p-3 text-xs"><p>{value(task, "sourceHostId")}：{value(task, "sourcePath")}</p><p className="mt-1">{value(task, "destinationHostId")}：{value(task, "destinationPath")}</p></div></div>;
+  const progress =
+    total > 0 ? Math.min(100, Math.round((done * 100) / total)) : undefined;
+  return (
+    <div className="space-y-4 text-sm">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Detail label={t("common.status")} value={value(task, "status")} />
+        <Detail label={t("core.transferred")} value={formatBytes(done)} />
+        <Detail
+          label={t("core.totalSize")}
+          value={total > 0 ? formatBytes(total) : "—"}
+        />
+        <Detail
+          label={t("core.speed")}
+          value={value(task, "speed", "speedBytesPerSecond")}
+        />
+        <Detail label={t("core.checksum")} value={value(task, "checksum")} />
+        <Detail label={t("core.updatedAt")} value={value(task, "updatedAt")} />
+      </div>
+      {progress !== undefined && (
+        <div>
+          <div className="mb-1 flex justify-between text-xs text-muted-foreground">
+            <span>{t("core.transferProgress")}</span>
+            <span>{progress}%</span>
+          </div>
+          <div className="h-2 overflow-hidden rounded-full bg-muted">
+            <div
+              className="h-full rounded-full bg-primary transition-all"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+        </div>
+      )}
+      <div className="rounded-lg bg-muted/40 p-3 text-xs">
+        <p>
+          {value(task, "sourceHostId")}：{value(task, "sourcePath")}
+        </p>
+        <p className="mt-1">
+          {value(task, "destinationHostId")}：{value(task, "destinationPath")}
+        </p>
+      </div>
+    </div>
+  );
 }
 
-function Detail({ label, value: content }: { label: string; value: string }) { return <div><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 break-all font-medium">{content}</p></div>; }
-function formatBytes(value: number) { if (!value) return "0 B"; const units = ["B", "KB", "MB", "GB", "TB"]; let size = value; let index = 0; while (size >= 1024 && index < units.length - 1) { size /= 1024; index += 1; } return `${size.toFixed(index === 0 ? 0 : 1)} ${units[index]}`; }
-
+function Detail({ label, value: content }: { label: string; value: string }) {
+  return (
+    <div>
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="mt-1 break-all font-medium">{content}</p>
+    </div>
+  );
+}
 export function ProductTasksPage() {
-  const { t } = useI18n(); const { toast } = useToast(); const tasks = useAsync(coreApi.listTasks, []); const [selectedId, setSelectedId] = useState(""); const detail = useAsync(() => selectedId ? coreApi.getTask(selectedId) : Promise.resolve(undefined), [selectedId]); const logs = useAsync(() => selectedId ? coreApi.getTaskLogs(selectedId) : Promise.resolve(undefined), [selectedId]); const detailView = taskDetailView(selectedId, detail.error, logs.error); const task = detail.data?.task as Row | undefined; const taskStatus = value(task || {}, "status").toLowerCase();
-  async function taskAction(action: "cancel" | "retry") { if (detailView === "select") return; try { if (action === "cancel") await coreApi.cancelTask(selectedId); else await coreApi.retryTask(selectedId); toast(action === "cancel" ? "任务已取消" : "任务已重试"); tasks.reload(); detail.reload(); logs.reload(); } catch (error) { toast(t("core.operationFailed"), errorMessage(error, t)); } }
-  return <div className="space-y-6"><div className="flex items-end justify-between gap-4"><div><p className="text-2xl font-semibold tracking-tight">{t("nav.tasks.label")}</p><p className="mt-1 text-sm text-muted-foreground">统一查看后台任务、日志和可用的取消/重试操作。</p></div><Button variant="outline" onClick={tasks.reload}><RefreshCw className="h-4 w-4" />{t("common.refresh")}</Button></div><div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]"><Card><CardHeader><CardTitle>{t("core.list")}</CardTitle></CardHeader><CardContent>{tasks.loading ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" /> : tasks.error ? <p className="text-sm text-red-600">{errorMessage(tasks.error, t)}</p> : <Table><TableHeader><TableRow><TableHead>任务</TableHead><TableHead>{t("common.status")}</TableHead><TableHead>时间</TableHead></TableRow></TableHeader><TableBody>{rows(tasks.data, "tasks").map((item, index) => { const id = value(item, "id"); const status = value(item, "status"); return <TableRow key={id === "—" ? index : id} className="cursor-pointer" data-state={id === selectedId ? "selected" : undefined} onClick={() => id !== "—" && setSelectedId(id)}><TableCell className="font-medium">{value(item, "name", "type", "source", "id")}</TableCell><TableCell><Badge variant={variant(status)}>{statusLabel(status, t)}</Badge></TableCell><TableCell>{value(item, "createdAt", "updatedAt", "time")}</TableCell></TableRow>; })}</TableBody></Table>}</CardContent></Card><Card><CardHeader><div className="flex items-center justify-between"><div><CardTitle>{t("core.serverResponse")}</CardTitle><CardDescription>{value(task || {}, "phase", "type")}</CardDescription></div><div className="flex gap-2">{task && !["completed", "success", "failed", "cancelled"].some((item) => taskStatus.includes(item)) && <Button size="sm" variant="outline" onClick={() => void taskAction("cancel")}>取消</Button>}{task && ["failed", "error", "cancelled"].some((item) => taskStatus.includes(item)) && <Button size="sm" onClick={() => void taskAction("retry")}>重试</Button>}</div></div></CardHeader><CardContent>{detail.loading || logs.loading ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" /> : detail.error ? <p className="text-sm text-red-600">{errorMessage(detail.error, t)}</p> : selectedId ? <pre className="max-h-[32rem] overflow-auto whitespace-pre-wrap rounded-lg bg-muted/40 p-4 text-xs">{JSON.stringify({ task: detail.data?.task, logs: logs.data?.logs }, null, 2)}</pre> : <p className="py-10 text-center text-sm text-muted-foreground">{t("core.select")}</p>}</CardContent></Card></div></div>;
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const tasks = useAsync(
+    (signal) =>
+      coreApi
+        .listTasks({ signal })
+        .then((response) =>
+          requireSuccess(response, t("core.operationFailed")),
+        ),
+    [],
+    { passSignal: true, dedupKey: "tasks-list" },
+  );
+  const [selectedId, setSelectedId] = useState("");
+  const detail = useAsync(
+    (signal) =>
+      selectedId
+        ? coreApi
+            .getTask(selectedId, { signal })
+            .then((response) =>
+              requireSuccess(response, t("core.operationFailed")),
+            )
+        : Promise.resolve(undefined),
+    [selectedId, t],
+    {
+      passSignal: true,
+      dedupKey: selectedId ? "task-detail-" + selectedId : undefined,
+    },
+  );
+  const logs = useAsync(
+    (signal) =>
+      selectedId
+        ? coreApi
+            .getTaskLogs(selectedId, { signal })
+            .then((response) =>
+              requireSuccess(response, t("core.operationFailed")),
+            )
+        : Promise.resolve(undefined),
+    [selectedId, t],
+    {
+      passSignal: true,
+      dedupKey: selectedId ? "task-logs-" + selectedId : undefined,
+    },
+  );
+  const detailView = taskDetailView(selectedId, detail.error, logs.error);
+  const task = detail.data?.task as Row | undefined;
+  const taskStatus = value(task || {}, "status").toLowerCase();
+  useTaskPolling({
+    enabled: Boolean(selectedId && taskIsActive(taskStatus)),
+    intervalMs: 3000,
+    onPoll: () => {
+      tasks.reload();
+      detail.reload();
+      logs.reload();
+    },
+  });
+  async function taskAction(action: "cancel" | "retry") {
+    if (detailView === "select") return;
+    try {
+      if (action === "cancel")
+        requireSuccess(
+          await coreApi.cancelTask(selectedId),
+          t("core.operationFailed"),
+        );
+      else
+        requireSuccess(
+          await coreApi.retryTask(selectedId),
+          t("core.operationFailed"),
+        );
+      toast(
+        action === "cancel" ? t("core.taskCancelled") : t("core.taskRetried"),
+      );
+      tasks.reload();
+      detail.reload();
+      logs.reload();
+    } catch (error) {
+      toast(t("core.operationFailed"), errorMessage(error, t));
+    }
+  }
+  return (
+    <div className="space-y-6">
+      <div className="flex items-end justify-between gap-4">
+        <div>
+          <p className="text-2xl font-semibold tracking-tight">
+            {t("nav.tasks.label")}
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {t("core.tasksDescription")}
+          </p>
+        </div>
+        <Button variant="outline" onClick={tasks.reload}>
+          <RefreshCw className="h-4 w-4" />
+          {t("common.refresh")}
+        </Button>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("core.list")}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {tasks.loading ? (
+              <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />
+            ) : tasks.error ? (
+              <p className="text-sm text-red-600">
+                {errorMessage(tasks.error, t)}
+              </p>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t("core.task")}</TableHead>
+                    <TableHead>{t("common.status")}</TableHead>
+                    <TableHead>{t("core.time")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows(tasks.data, "tasks").map((item, index) => {
+                    const id = value(item, "id");
+                    const status = value(item, "status");
+                    return (
+                      <TableRow
+                        key={id === "—" ? index : id}
+                        className="cursor-pointer"
+                        data-state={id === selectedId ? "selected" : undefined}
+                        onClick={() => id !== "—" && setSelectedId(id)}
+                      >
+                        <TableCell className="font-medium">
+                          {value(item, "name", "type", "source", "id")}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={variant(status)}>
+                            {statusLabel(status, t)}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          {value(item, "createdAt", "updatedAt", "time")}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle>{t("core.serverResponse")}</CardTitle>
+                <CardDescription>
+                  {value(task || {}, "phase", "type")}
+                </CardDescription>
+              </div>
+              <div className="flex gap-2">
+                {task &&
+                  !["completed", "success", "failed", "cancelled"].some(
+                    (item) => taskStatus.includes(item),
+                  ) && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void taskAction("cancel")}
+                    >
+                      {t("core.cancelTask")}
+                    </Button>
+                  )}
+                {task &&
+                  ["failed", "error", "cancelled"].some((item) =>
+                    taskStatus.includes(item),
+                  ) && (
+                    <Button size="sm" onClick={() => void taskAction("retry")}>
+                      {t("core.retry")}
+                    </Button>
+                  )}
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {detail.loading || logs.loading ? (
+              <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />
+            ) : detail.error ? (
+              <p className="text-sm text-red-600">
+                {errorMessage(detail.error, t)}
+              </p>
+            ) : selectedId ? (
+              <pre className="max-h-[32rem] overflow-auto whitespace-pre-wrap rounded-lg bg-muted/40 p-4 text-xs">
+                {JSON.stringify(
+                  { task: detail.data?.task, logs: logs.data?.logs },
+                  null,
+                  2,
+                )}
+              </pre>
+            ) : (
+              <p className="py-10 text-center text-sm text-muted-foreground">
+                {t("core.select")}
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
 }
 
 export function ProductAuditPage() {
-  const { t } = useI18n(); const audit = useAsync(coreApi.listAudit, []); const [query, setQuery] = useState(""); const events = useMemo(() => rows(audit.data, "events").filter((item) => !query || JSON.stringify(item).toLowerCase().includes(query.toLowerCase())), [audit.data, query]);
-  return <div className="space-y-6"><div className="flex flex-col justify-between gap-4 md:flex-row md:items-end"><div><p className="text-2xl font-semibold tracking-tight">{t("nav.audit.label")}</p><p className="mt-1 text-sm text-muted-foreground">按用户、动作、结果和主机审阅真实审计事件。</p></div><div className="flex gap-2"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("core.search")} className="h-10 rounded-md border bg-background px-3 text-sm" /><Button variant="outline" onClick={audit.reload}><RefreshCw className="h-4 w-4" />{t("common.refresh")}</Button></div></div><Card><CardContent className="pt-5">{audit.loading ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" /> : audit.error ? <p className="text-sm text-red-600">{errorMessage(audit.error, t)}</p> : !events.length ? <p className="py-10 text-center text-sm text-muted-foreground">{t("core.noData")}</p> : <Table><TableHeader><TableRow><TableHead>{t("core.createdAt")}</TableHead><TableHead>{t("core.user")}</TableHead><TableHead>{t("core.actions")}</TableHead><TableHead>{t("common.status")}</TableHead><TableHead>{t("core.host")}</TableHead><TableHead>详情</TableHead></TableRow></TableHeader><TableBody>{events.map((item, index) => <TableRow key={value(item, "id") === "—" ? index : value(item, "id")}><TableCell>{value(item, "createdAt", "time")}</TableCell><TableCell>{value(item, "username", "userId")}</TableCell><TableCell className="font-medium">{value(item, "action", "event")}</TableCell><TableCell><Badge variant={variant(value(item, "outcome", "status"))}>{statusLabel(value(item, "outcome", "status"), t)}</Badge></TableCell><TableCell>{value(item, "hostId", "target")}</TableCell><TableCell className="max-w-xs truncate">{value(item, "message", "reason")}</TableCell></TableRow>)}</TableBody></Table>}</CardContent></Card></div>;
+  const { t } = useI18n();
+  const audit = useAsync(
+    (signal) =>
+      coreApi
+        .listAudit({ signal })
+        .then((response) =>
+          requireSuccess(response, t("core.operationFailed")),
+        ),
+    [],
+    { passSignal: true, dedupKey: "audit-list" },
+  );
+  const [query, setQuery] = useState("");
+  const events = useMemo(
+    () =>
+      rows(audit.data, "events").filter(
+        (item) =>
+          !query ||
+          JSON.stringify(item).toLowerCase().includes(query.toLowerCase()),
+      ),
+    [audit.data, query],
+  );
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+        <div>
+          <p className="text-2xl font-semibold tracking-tight">
+            {t("nav.audit.label")}
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {t("core.auditDescription")}
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={t("core.search")}
+            className="h-10 rounded-md border bg-background px-3 text-sm"
+          />
+          <Button variant="outline" onClick={audit.reload}>
+            <RefreshCw className="h-4 w-4" />
+            {t("common.refresh")}
+          </Button>
+        </div>
+      </div>
+      <Card>
+        <CardContent className="pt-5">
+          {audit.loading ? (
+            <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />
+          ) : audit.error ? (
+            <p className="text-sm text-red-600">
+              {errorMessage(audit.error, t)}
+            </p>
+          ) : !events.length ? (
+            <p className="py-10 text-center text-sm text-muted-foreground">
+              {t("core.noData")}
+            </p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("core.createdAt")}</TableHead>
+                  <TableHead>{t("core.user")}</TableHead>
+                  <TableHead>{t("core.actions")}</TableHead>
+                  <TableHead>{t("common.status")}</TableHead>
+                  <TableHead>{t("core.host")}</TableHead>
+                  <TableHead>{t("core.details")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {events.map((item, index) => (
+                  <TableRow
+                    key={value(item, "id") === "—" ? index : value(item, "id")}
+                  >
+                    <TableCell>{value(item, "createdAt", "time")}</TableCell>
+                    <TableCell>{value(item, "username", "userId")}</TableCell>
+                    <TableCell className="font-medium">
+                      {value(item, "action", "event")}
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        variant={variant(value(item, "outcome", "status"))}
+                      >
+                        {statusLabel(value(item, "outcome", "status"), t)}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>{value(item, "hostId", "target")}</TableCell>
+                    <TableCell className="max-w-xs truncate">
+                      {value(item, "message", "reason")}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
 }
 
 export function ProductUsersPage() {
-  const { t } = useI18n(); const { toast } = useToast(); const users = useAsync(coreApi.listUsers, []); const hosts = useAsync(coreApi.listHosts, []); const [username, setUsername] = useState(""); const [password, setPassword] = useState(""); const [role, setRole] = useState("member"); const [selected, setSelected] = useState<Row | null>(null); const [access, setAccess] = useState<string[]>([]); const [pendingDelete, setPendingDelete] = useState<Row | null>(null); const [message, setMessage] = useState("");
-  async function create(event: FormEvent) { event.preventDefault(); try { await coreApi.createUser({ username, password, role }); setUsername(""); setPassword(""); setMessage(t("core.userCreated")); users.reload(); } catch (error) { setMessage(errorMessage(error, t)); } }
-  async function showAccess(user: Row) { const id = value(user, "id", "userId"); if (id === "—") return; setSelected(user); try { const result = await coreApi.listUserHosts(id); setAccess(result.hostIds || []); } catch (error) { toast(t("core.operationFailed"), errorMessage(error, t)); } }
-  async function toggleHost(hostId: string) { if (!selected) return; const id = value(selected, "id", "userId"); try { if (access.includes(hostId)) { await coreApi.revokeUserHost(id, hostId); setAccess((items) => items.filter((item) => item !== hostId)); } else { await coreApi.grantUserHost(id, { hostId }); setAccess((items) => [...items, hostId]); } } catch (error) { toast(t("core.operationFailed"), errorMessage(error, t)); } }
-  async function remove() { if (!pendingDelete) return; const id = value(pendingDelete, "id", "userId"); try { await coreApi.deleteUser(id); toast("用户已删除"); users.reload(); } catch (error) { toast(t("core.operationFailed"), errorMessage(error, t)); } finally { setPendingDelete(null); } }
-  return <div className="space-y-6"><div><p className="text-2xl font-semibold tracking-tight">{t("nav.users.label")}</p><p className="mt-1 text-sm text-muted-foreground">管理用户、角色、启停状态和主机访问范围。</p></div><Card><CardHeader><CardTitle className="flex items-center gap-2"><UserPlus className="h-4 w-4" />{t("core.create")}</CardTitle><CardDescription>密码只发送到受保护接口，不会显示在列表或审计详情中。</CardDescription></CardHeader><CardContent><form className="grid gap-3 md:grid-cols-4" onSubmit={create}><input required value={username} onChange={(event) => setUsername(event.target.value)} placeholder={t("core.user")} className="h-10 rounded-md border bg-background px-3 text-sm" /><input required type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="••••••••" className="h-10 rounded-md border bg-background px-3 text-sm" /><select value={role} onChange={(event) => setRole(event.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm"><option value="member">{t("core.member")}</option><option value="admin">{t("core.admin")}</option></select><Button type="submit">{t("core.create")}</Button></form>{message && <p className="mt-3 text-sm text-muted-foreground">{message}</p>}</CardContent></Card><Card><CardHeader><div className="flex items-center justify-between"><CardTitle>{t("core.list")}</CardTitle><Button variant="outline" onClick={users.reload}><RefreshCw className="h-4 w-4" />{t("common.refresh")}</Button></div></CardHeader><CardContent>{users.loading ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" /> : users.error ? <p className="text-sm text-red-600">{errorMessage(users.error, t)}</p> : <Table><TableHeader><TableRow><TableHead>{t("core.user")}</TableHead><TableHead>{t("core.role")}</TableHead><TableHead>{t("common.status")}</TableHead><TableHead className="text-right">{t("core.actions")}</TableHead></TableRow></TableHeader><TableBody>{rows(users.data, "users").map((user, index) => <TableRow key={value(user, "id") === "—" ? index : value(user, "id")}><TableCell className="font-medium">{value(user, "username", "name")}</TableCell><TableCell>{value(user, "role")}</TableCell><TableCell><Badge variant={variant(value(user, "status"))}>{statusLabel(value(user, "status"), t)}</Badge></TableCell><TableCell><div className="flex justify-end gap-2"><Button size="sm" variant="outline" onClick={() => void showAccess(user)}><KeyRound className="h-4 w-4" />主机权限</Button><Button size="sm" variant="ghost" onClick={() => setPendingDelete(user)}><Trash2 className="h-4 w-4" />{t("core.delete")}</Button></div></TableCell></TableRow>)}</TableBody></Table>}</CardContent></Card><Dialog open={Boolean(selected)} onOpenChange={(open) => !open && setSelected(null)}><DialogContent><DialogHeader><DialogTitle>主机访问权限</DialogTitle><DialogDescription>{value(selected || {}, "username", "name")} 可访问的主机由服务端权限模型最终决定。</DialogDescription></DialogHeader><div className="space-y-2">{hosts.data?.hosts.map((host) => <button type="button" key={host.id} onClick={() => void toggleHost(host.id)} className="flex w-full items-center justify-between rounded-md border p-3 text-left hover:bg-muted/50"><span>{host.name || host.address}</span>{access.includes(host.id) ? <Check className="h-4 w-4 text-emerald-600" /> : <span className="text-xs text-muted-foreground">未授权</span>}</button>)}</div></DialogContent></Dialog><Dialog open={Boolean(pendingDelete)} onOpenChange={(open) => !open && setPendingDelete(null)}><DialogContent><DialogHeader><DialogTitle>{t("core.confirmAction")}</DialogTitle><DialogDescription>删除用户后，该用户的登录和主机访问权限都会失效。</DialogDescription></DialogHeader><div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setPendingDelete(null)}>{t("common.cancel")}</Button><Button variant="destructive" onClick={() => void remove()}>{t("core.delete")}</Button></div></DialogContent></Dialog></div>;
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const users = useAsync(
+    (signal) =>
+      coreApi
+        .listUsers({ signal })
+        .then((response) =>
+          requireSuccess(response, t("core.operationFailed")),
+        ),
+    [],
+    { passSignal: true, dedupKey: "users-list" },
+  );
+  const hosts = useAsync(
+    (signal) =>
+      coreApi
+        .listHosts({ signal })
+        .then((response) =>
+          requireSuccess(response, t("core.operationFailed")),
+        ),
+    [],
+    { passSignal: true, dedupKey: "users-hosts" },
+  );
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [role, setRole] = useState("member");
+  const [selected, setSelected] = useState<Row | null>(null);
+  const [access, setAccess] = useState<string[]>([]);
+  const [pendingDelete, setPendingDelete] = useState<Row | null>(null);
+  const [message, setMessage] = useState("");
+  async function create(event: FormEvent) {
+    event.preventDefault();
+    try {
+      requireSuccess(
+        await coreApi.createUser({ username, password, role }),
+        t("core.operationFailed"),
+      );
+      setUsername("");
+      setPassword("");
+      setMessage(t("core.userCreated"));
+      users.reload();
+    } catch (error) {
+      setMessage(errorMessage(error, t));
+    }
+  }
+  async function showAccess(user: Row) {
+    const id = value(user, "id", "userId");
+    if (id === "—") return;
+    setSelected(user);
+    try {
+      const result = requireSuccess(
+        await coreApi.listUserHosts(id),
+        t("core.operationFailed"),
+      );
+      setAccess(result.hostIds || []);
+    } catch (error) {
+      toast(t("core.operationFailed"), errorMessage(error, t));
+    }
+  }
+  async function toggleHost(hostId: string) {
+    if (!selected) return;
+    const id = value(selected, "id", "userId");
+    try {
+      if (access.includes(hostId)) {
+        requireSuccess(
+          await coreApi.revokeUserHost(id, hostId),
+          t("core.operationFailed"),
+        );
+        setAccess((items) => items.filter((item) => item !== hostId));
+      } else {
+        requireSuccess(
+          await coreApi.grantUserHost(id, { hostId }),
+          t("core.operationFailed"),
+        );
+        setAccess((items) => [...items, hostId]);
+      }
+    } catch (error) {
+      toast(t("core.operationFailed"), errorMessage(error, t));
+    }
+  }
+  async function remove() {
+    if (!pendingDelete) return;
+    const id = value(pendingDelete, "id", "userId");
+    try {
+      requireSuccess(await coreApi.deleteUser(id), t("core.operationFailed"));
+      toast(t("core.userDeleted"));
+      users.reload();
+    } catch (error) {
+      toast(t("core.operationFailed"), errorMessage(error, t));
+    } finally {
+      setPendingDelete(null);
+    }
+  }
+  return (
+    <div className="space-y-6">
+      <div>
+        <p className="text-2xl font-semibold tracking-tight">
+          {t("nav.users.label")}
+        </p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {t("core.usersDescription")}
+        </p>
+      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <UserPlus className="h-4 w-4" />
+            {t("core.create")}
+          </CardTitle>
+          <CardDescription>{t("core.userPasswordDescription")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form className="grid gap-3 md:grid-cols-4" onSubmit={create}>
+            <input
+              required
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+              placeholder={t("core.user")}
+              className="h-10 rounded-md border bg-background px-3 text-sm"
+            />
+            <input
+              required
+              type="password"
+              autoComplete="new-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              placeholder="••••••••"
+              className="h-10 rounded-md border bg-background px-3 text-sm"
+            />
+            <select
+              value={role}
+              onChange={(event) => setRole(event.target.value)}
+              className="h-10 rounded-md border bg-background px-3 text-sm"
+            >
+              <option value="member">{t("core.member")}</option>
+              <option value="admin">{t("core.admin")}</option>
+            </select>
+            <Button type="submit">{t("core.create")}</Button>
+          </form>
+          {message && (
+            <p className="mt-3 text-sm text-muted-foreground">{message}</p>
+          )}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <CardTitle>{t("core.list")}</CardTitle>
+            <Button variant="outline" onClick={users.reload}>
+              <RefreshCw className="h-4 w-4" />
+              {t("common.refresh")}
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {users.loading ? (
+            <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />
+          ) : users.error ? (
+            <p className="text-sm text-red-600">
+              {errorMessage(users.error, t)}
+            </p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("core.user")}</TableHead>
+                  <TableHead>{t("core.role")}</TableHead>
+                  <TableHead>{t("common.status")}</TableHead>
+                  <TableHead className="text-right">
+                    {t("core.actions")}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows(users.data, "users").map((user, index) => (
+                  <TableRow
+                    key={value(user, "id") === "—" ? index : value(user, "id")}
+                  >
+                    <TableCell className="font-medium">
+                      {value(user, "username", "name")}
+                    </TableCell>
+                    <TableCell>{value(user, "role")}</TableCell>
+                    <TableCell>
+                      <Badge variant={variant(value(user, "status"))}>
+                        {statusLabel(value(user, "status"), t)}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex justify-end gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void showAccess(user)}
+                        >
+                          <KeyRound className="h-4 w-4" />
+                          {t("core.hostAccess")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setPendingDelete(user)}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                          {t("core.delete")}
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+      <Dialog
+        open={Boolean(selected)}
+        onOpenChange={(open) => !open && setSelected(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("core.hostAccessDialogTitle")}</DialogTitle>
+            <DialogDescription>
+              {value(selected || {}, "username", "name")}{" "}
+              {t("core.hostAccessDescription")}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            {hosts.data?.hosts.map((host) => (
+              <button
+                type="button"
+                key={host.id}
+                onClick={() => void toggleHost(host.id)}
+                className="flex w-full items-center justify-between rounded-md border p-3 text-left hover:bg-muted/50"
+              >
+                <span>{host.name || host.address}</span>
+                {access.includes(host.id) ? (
+                  <Check className="h-4 w-4 text-emerald-600" />
+                ) : (
+                  <span className="text-xs text-muted-foreground">
+                    {t("core.unauthorized")}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={Boolean(pendingDelete)}
+        onOpenChange={(open) => !open && setPendingDelete(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("core.confirmAction")}</DialogTitle>
+            <DialogDescription>
+              {t("core.deleteUserDescription")}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setPendingDelete(null)}>
+              {t("common.cancel")}
+            </Button>
+            <Button variant="destructive" onClick={() => void remove()}>
+              {t("core.delete")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
 }
 
-export function PermissionBoundaryNote() { return <div className="flex items-center gap-2 text-xs text-muted-foreground"><Shield className="h-4 w-4 text-primary" />{"Permission / HostAccessResolver / Audit 由后端统一执行"}</div>; }
+export function PermissionBoundaryNote() {
+  const { t } = useI18n();
+  return (
+    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+      <Shield className="h-4 w-4 text-primary" />
+      {t("core.permissionBoundaryNote")}
+    </div>
+  );
+}

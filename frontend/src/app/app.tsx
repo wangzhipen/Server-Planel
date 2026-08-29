@@ -1,9 +1,16 @@
 import { useEffect, useState } from "react";
 import { MainLayout } from "@/layouts/main-layout";
-import { APP_ROUTES, appPath, appRelativePath, routeFromPath, type RouteKey } from "@/app/routes";
+import {
+  APP_ROUTES,
+  appPath,
+  appRelativePath,
+  routeFromPath,
+  type RouteKey,
+} from "@/app/routes";
 import { DashboardPage } from "@/pages/dashboard-page";
 import { HostsPage } from "@/pages/hosts-page";
 import { DockerPage } from "@/pages/docker-page";
+import { ComposePage } from "@/pages/compose-page";
 import { AIAssistantPage } from "@/pages/ai-assistant-page";
 import { DiagnosticPage } from "@/pages/diagnostic-page";
 import { ServicesPage } from "@/pages/services-page";
@@ -11,14 +18,33 @@ import { SoftwarePage } from "@/pages/software-page";
 import { MCPPage } from "@/pages/mcp-page";
 import { PluginsPage } from "@/pages/plugins-page";
 import { DeploymentsPage } from "@/pages/deployments-page";
-import { BackupsPage, HostWorkspacePage, MonitoringPage, SettingsPage, TransfersPage } from "@/pages/core-pages";
+import {
+  BackupsPage,
+  HostWorkspacePage,
+  MonitoringPage,
+  SettingsPage,
+  TransfersPage,
+} from "@/pages/core-pages";
 import { TerminalPage } from "@/pages/terminal-page";
 import { FileManagerPage } from "@/pages/file-manager-page";
-import { NetworkPage, PortsPage, ProcessesPage, ProductCronPage, ProductWebsitePage } from "@/pages/operations-pages";
-import { ProductAuditPage, ProductTasksPage, ProductTransfersPage } from "@/pages/control-pages";
+import {
+  NetworkPage,
+  PortsPage,
+  ProcessesPage,
+  ProductCronPage,
+  ProductWebsitePage,
+} from "@/pages/operations-pages";
+import {
+  ProductAuditPage,
+  ProductTasksPage,
+  ProductTransfersPage,
+} from "@/pages/control-pages";
 import { SoftwareManagementPage } from "@/pages/software-management-page";
 import { ProviderRegistryPage } from "@/pages/provider-registry-page";
 import { UserManagementPage } from "@/pages/user-management-page";
+import { GlobalSearchPage } from "@/pages/global-search-page";
+import { NotificationsPage } from "@/pages/notifications-page";
+import { RouteErrorBoundary } from "@/components/route-error-boundary";
 import { DatabaseManagementPage } from "@/pages/database-management-page";
 import { AppStoreProvider } from "@/stores/app-store";
 import { ThemeProvider } from "@/themes/theme-provider";
@@ -27,7 +53,11 @@ import { I18nProvider, useI18n } from "@/i18n";
 
 function pageFor(route: RouteKey, onNavigate: (path: string) => void) {
   if (route === "hosts") return <HostsPage onNavigate={onNavigate} />;
+  if (route === "search") return <GlobalSearchPage onNavigate={onNavigate} />;
+  if (route === "notifications")
+    return <NotificationsPage onNavigate={onNavigate} />;
   if (route === "docker") return <DockerPage />;
+  if (route === "compose") return <ComposePage />;
   if (route === "ai") return <AIAssistantPage />;
   if (route === "diagnostic") return <DiagnosticPage />;
   if (route === "services") return <ServicesPage />;
@@ -49,25 +79,53 @@ function pageFor(route: RouteKey, onNavigate: (path: string) => void) {
   if (route === "tasks") return <ProductTasksPage />;
   if (route === "audit") return <ProductAuditPage />;
   if (route === "users") return <UserManagementPage />;
-  if (route === "settings") return <><SettingsPage /><ProviderRegistryPage /></>;
+  if (route === "settings")
+    return (
+      <>
+        <SettingsPage />
+        <ProviderRegistryPage />
+      </>
+    );
   return <DashboardPage onNavigate={onNavigate} />;
 }
 
 export function App() {
-  return <I18nProvider><AppContent /></I18nProvider>;
+  return (
+    <I18nProvider>
+      <AppContent />
+    </I18nProvider>
+  );
 }
 
 function AppContent() {
   const { t } = useI18n();
   const [pathname, setPathname] = useState(() => window.location.pathname);
+  const [hostRevision, setHostRevision] = useState(0);
   const route = routeFromPath(pathname);
-  const metadata = APP_ROUTES.find((item) => item.key === route) || APP_ROUTES[0];
-  const workspaceMatch = appRelativePath(pathname).match(/^\/hosts\/([^/]+)(?:\/([^/]+))?\/?$/);
+  const metadata =
+    APP_ROUTES.find((item) => item.key === route) || APP_ROUTES[0];
+  const workspaceMatch = appRelativePath(pathname).match(
+    /^\/hosts\/([^/]+)(?:\/([^/]+))?\/?$/,
+  );
 
   useEffect(() => {
     const onPopState = () => setPathname(window.location.pathname);
+    const onAppNavigate = (event: Event) => {
+      const path = (event as CustomEvent<{ path?: string }>).detail?.path;
+      if (path) setPathname(path);
+    };
     window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
+    window.addEventListener("server-panel:navigate", onAppNavigate);
+    const onHostReset = () => setHostRevision((value) => value + 1);
+    window.addEventListener("server-panel:host-context-reset", onHostReset);
+    return () => {
+      window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("server-panel:navigate", onAppNavigate);
+      window.removeEventListener(
+        "server-panel:host-context-reset",
+        onHostReset,
+      );
+    };
   }, []);
 
   function navigate(path: string) {
@@ -76,6 +134,39 @@ function AppContent() {
     setPathname(nextPath);
   }
 
-  const page = workspaceMatch ? <HostWorkspacePage hostId={decodeURIComponent(workspaceMatch[1])} section={workspaceMatch[2]} onNavigate={navigate} /> : pageFor(route, navigate);
-  return <ThemeProvider><AppStoreProvider><ToastProvider><MainLayout activeRoute={route} title={t(metadata.labelKey)} description={t(metadata.descriptionKey)} onNavigate={navigate}>{page}</MainLayout></ToastProvider></AppStoreProvider></ThemeProvider>;
+  const page = workspaceMatch ? (
+    <HostWorkspacePage
+      key={workspaceMatch[1] + ":" + (workspaceMatch[2] || "overview")}
+      hostId={decodeURIComponent(workspaceMatch[1])}
+      section={workspaceMatch[2]}
+      onNavigate={navigate}
+    />
+  ) : (
+    pageFor(route, navigate)
+  );
+  return (
+    <ThemeProvider>
+      <AppStoreProvider>
+        <ToastProvider>
+          <MainLayout
+            activeRoute={route}
+            title={t(metadata.labelKey)}
+            description={t(metadata.descriptionKey)}
+            onNavigate={navigate}
+          >
+            <RouteErrorBoundary
+              key={`${route}:${hostRevision}`}
+              title={t("errors.pageTitle")}
+              description={t("errors.pageDescription")}
+              reloadLabel={t("actions.reload")}
+              homeLabel={t("nav.dashboard.label")}
+              onHome={() => navigate("/")}
+            >
+              {page}
+            </RouteErrorBoundary>
+          </MainLayout>
+        </ToastProvider>
+      </AppStoreProvider>
+    </ThemeProvider>
+  );
 }

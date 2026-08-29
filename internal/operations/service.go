@@ -427,6 +427,14 @@ func unixCommand(request protocol.OperationRequest) (string, error) {
 		switch request.Action {
 		case "status":
 			command = "for service in mysql mariadb postgresql redis-server; do printf '%s ' \"$service\"; systemctl is-active \"$service\" 2>/dev/null || true; done; (mysql --version 2>/dev/null || true); (redis-server --version 2>/dev/null || true)"
+		case "redis_status":
+			// Read-only, unauthenticated probes only. Redis instances that require
+			// authentication report their availability without exposing a secret.
+			command = "printf '%s\\n' '[redis-service]' ; (systemctl is-active redis-server 2>/dev/null || true); printf '%s\\n' '[redis-version]' ; (redis-server --version 2>/dev/null || true); printf '%s\\n' '[redis-info]' ; (redis-cli -h 127.0.0.1 -p 6379 --no-auth-warning INFO server 2>/dev/null || true); (redis-cli -h 127.0.0.1 -p 6379 --no-auth-warning INFO memory 2>/dev/null || true); (redis-cli -h 127.0.0.1 -p 6379 --no-auth-warning INFO clients 2>/dev/null || true); (redis-cli -h 127.0.0.1 -p 6379 --no-auth-warning INFO persistence 2>/dev/null || true)"
+		case "postgres_status":
+			// Do not attempt a password-bearing connection in the generic
+			// operations surface; this is an installation/readiness probe.
+			command = "printf '%s\\n' '[postgres-service]' ; (systemctl is-active postgresql 2>/dev/null || true); printf '%s\\n' '[postgres-version]' ; (psql --version 2>/dev/null || true); printf '%s\\n' '[postgres-readiness]' ; (pg_isready -h 127.0.0.1 -p 5432 2>/dev/null || true)"
 		default:
 			return "", ErrInvalidRequest
 		}

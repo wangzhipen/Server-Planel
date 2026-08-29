@@ -28,6 +28,7 @@ schema:
       status: string
       installed: boolean
       running: boolean
+      updatedAt: string
   V8DockerContainer:
     fields:
       id: string

@@ -336,6 +336,11 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 			return nil
 		case strings.HasPrefix(path, "/api/v8/dashboard"):
 			return nil
+		case strings.HasPrefix(path, "/api/v8/credentials"):
+			if request.Method != http.MethodGet {
+				return errors.New("credential route method is not configured")
+			}
+			return nil
 		default:
 			return errors.New("V8 route permission is not configured")
 		}
@@ -372,6 +377,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterMCPRoutes(gateway.API(), v8api.NewMCPHandler(mcpv8service.NewService(s.services.MCPRegistry, s.services.MCP)))
 	v8api.RegisterPluginRoutes(gateway.API(), v8api.NewPluginHandler(pluginv8service.NewService(s.services.Plugins, s.services.MCPRegistry, s.services.Audit)))
 	v8api.RegisterDeploymentRoutes(gateway.API(), v8api.NewDeploymentHandler(s.services.Deployment))
+	v8api.RegisterCredentialRoutes(gateway.API(), v8api.NewCredentialHandler(s.services.Credentials))
 	var aiProviders interface {
 		List(context.Context) []ai.ProviderPublic
 		Get(context.Context, string) (ai.ProviderPublic, bool)
@@ -383,6 +389,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		aiProviders = s.services.AI.ProviderStore()
 	}
 	v8api.RegisterAIRoutes(gateway.API(), v8api.NewAIHandler(aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit)))
+	v8api.RegisterSessionRoutes(gateway.API(), v8api.NewSessionHandler())
 	return gateway
 }
 
@@ -1487,7 +1494,7 @@ func dockerSnapshotJSON(snapshot dockerservice.Snapshot) map[string]any {
 
 func dockerTaskMutating(action string) bool {
 	switch strings.ToLower(strings.TrimSpace(action)) {
-	case "start", "stop", "restart", "remove", "image_remove", "network_create", "network_remove", "compose_up", "compose_down":
+	case "start", "stop", "restart", "remove", "image_remove", "network_create", "network_remove", "compose_up", "compose_down", "compose_pull", "compose_start", "compose_stop", "compose_restart":
 		return true
 	default:
 		return false
@@ -1496,7 +1503,7 @@ func dockerTaskMutating(action string) bool {
 
 func dockerReadOnly(action string) bool {
 	switch strings.ToLower(strings.TrimSpace(action)) {
-	case "status", "containers", "images", "volumes", "networks", "network_inspect", "inspect", "compose_ps":
+	case "status", "containers", "images", "volumes", "networks", "network_inspect", "inspect", "compose_validate", "compose_services", "compose_ps":
 		return true
 	default:
 		return false
@@ -1634,7 +1641,7 @@ func (s *Server) testConnectionAPI(writer http.ResponseWriter, request *http.Req
 // secrets are encrypted by the server and only the public reference is
 // returned. Host records store the reference, never the credential material.
 func (s *Server) credentialAPI(writer http.ResponseWriter, request *http.Request) {
-	if request.Method != http.MethodPost && request.Method != http.MethodDelete {
+	if request.Method != http.MethodGet && request.Method != http.MethodPost && request.Method != http.MethodDelete {
 		writer.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
@@ -1653,7 +1660,26 @@ func (s *Server) credentialAPI(writer http.ResponseWriter, request *http.Request
 		return
 	}
 	if user.Role != "admin" {
-		writeAPIError(writer, http.StatusForbidden, "admin access required")
+		if request.Method != http.MethodGet {
+			writeAPIError(writer, http.StatusForbidden, "admin access required")
+			return
+		}
+	}
+	if request.Method == http.MethodGet {
+		items, listErr := s.services.Credentials.Public()
+		if listErr != nil {
+			writeAPIError(writer, http.StatusServiceUnavailable, "credential listing unavailable")
+			return
+		}
+		public := make([]map[string]any, 0, len(items))
+		for _, item := range items {
+			public = append(public, map[string]any{
+				"id":          item.ID,
+				"displayName": item.Username,
+				"configured":  item.HasPassword || item.HasPrivateKey,
+			})
+		}
+		writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "credentials": public})
 		return
 	}
 	if request.Method == http.MethodDelete {

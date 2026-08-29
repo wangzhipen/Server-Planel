@@ -377,7 +377,17 @@ func (e *SSHDockerExecutor) ComposeAction(ctx context.Context, action, composeFi
 	if err != nil {
 		return protocol.DockerResponse{}, err
 	}
-	verb := map[string]string{"compose_validate": "config", "compose_ps": "ps", "compose_up": "up -d", "compose_down": "down"}[action]
+	verb := map[string]string{
+		"compose_validate": "config",
+		"compose_services": "config --services",
+		"compose_ps":       "ps",
+		"compose_pull":     "pull",
+		"compose_up":       "up -d",
+		"compose_down":     "down",
+		"compose_start":    "start",
+		"compose_stop":     "stop",
+		"compose_restart":  "restart",
+	}[action]
 	if verb == "" {
 		return protocol.DockerResponse{}, ErrInvalid
 	}
@@ -610,7 +620,7 @@ func executeRequest(ctx context.Context, executor DockerExecutor, request protoc
 		return executor.InstallCompose(ctx)
 	case "compose_uninstall":
 		return executor.UninstallCompose(ctx)
-	case "compose_validate", "compose_ps", "compose_up", "compose_down":
+	case "compose_validate", "compose_ps", "compose_services", "compose_up", "compose_down", "compose_pull", "compose_start", "compose_stop", "compose_restart":
 		return executor.ComposeAction(ctx, strings.ToLower(strings.TrimSpace(request.Action)), request.ComposeFile)
 	case "health_http", "health_tcp":
 		probe, ok := executor.(HealthProbeExecutor)

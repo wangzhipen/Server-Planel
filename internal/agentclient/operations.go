@@ -236,7 +236,7 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 		return
 	}
 	path := ""
-	if request.Action != "drives" && request.Action != "upload.chunk" && request.Action != "upload.finalize" {
+	if request.Action != "drives" && request.Action != "upload.chunk" && request.Action != "upload.finalize" && request.Action != "upload.cancel" {
 		var resolveErr error
 		path, resolveErr = o.files.Resolve(request.Path)
 		if resolveErr != nil {
@@ -392,6 +392,8 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 		result = o.uploadChunk(frame.SessionID, request)
 	case "upload.finalize":
 		result = o.uploadFinalize(frame.SessionID, request)
+	case "upload.cancel":
+		result = o.uploadCancel(frame.SessionID)
 	case "download":
 		o.download(frame.SessionID, path, request, send)
 		return
@@ -525,6 +527,23 @@ func (o *Operations) uploadFinalize(id string, request protocol.FileRequest) any
 		return map[string]string{"error": "upload size mismatch"}
 	}
 	return map[string]any{"success": true, "action": "upload.finalize", "path": u.path, "size": info.Size(), "checksum": checksum}
+}
+
+func (o *Operations) uploadCancel(id string) any {
+	o.mu.Lock()
+	u := o.uploads[id]
+	if u != nil {
+		delete(o.uploads, id)
+	}
+	o.mu.Unlock()
+	if u == nil {
+		return map[string]string{"error": "upload session unavailable"}
+	}
+	_ = u.file.Close()
+	if err := os.Remove(u.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return map[string]string{"error": "upload cancel failed"}
+	}
+	return map[string]any{"success": true, "action": "upload.cancel", "path": u.path}
 }
 
 func (o *Operations) download(id, path string, request protocol.FileRequest, send func(protocol.TunnelFrame) error) {

@@ -41,6 +41,29 @@ func (r *sqliteRepository) Delete(id string) error {
 	}
 	return nil
 }
+func (r *sqliteRepository) List() ([]Record, error) {
+	rows, err := r.database.Query(`SELECT id, username, CASE WHEN encrypted_password IS NOT NULL AND encrypted_password <> '' THEN 1 ELSE 0 END, CASE WHEN encrypted_private_key IS NOT NULL AND encrypted_private_key <> '' THEN 1 ELSE 0 END FROM credentials ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := make([]Record, 0)
+	for rows.Next() {
+		var row Record
+		var hasPassword, hasPrivateKey bool
+		if err := rows.Scan(&row.ID, &row.Username, &hasPassword, &hasPrivateKey); err != nil {
+			return nil, err
+		}
+		if hasPassword {
+			row.Password = "configured"
+		}
+		if hasPrivateKey {
+			row.PrivateKey = "configured"
+		}
+		result = append(result, row)
+	}
+	return result, rows.Err()
+}
 func nullIfEmpty(value string) any {
 	if value == "" {
 		return nil

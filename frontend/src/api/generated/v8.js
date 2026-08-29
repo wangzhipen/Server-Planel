@@ -2,7 +2,7 @@
 (function (root) {
   async function request(path, options) {
     options = options || {};
-    var init = { credentials: "include", method: options.method || "GET", headers: options.headers || {} };
+    var init = { credentials: "include", method: options.method || "GET", headers: options.headers || {}, signal: options.signal };
     if (options.body !== undefined) init.body = options.body;
     var response = await fetch((options.baseURL || "") + path, init);
     if (!response.ok) throw await requestError(response, "V8 request failed");
@@ -23,6 +23,8 @@
     return Object.assign({}, options, { headers: headers, body: JSON.stringify(payload) });
   }
   function pathWithID(path, key, value) { return path.replace(key, encodeURIComponent(value)); }
+  function getCurrentSession(options) { return request("/api/v8/session", options); }
+  function listCredentials(options) { return request("/api/v8/credentials", options); }
   function listHosts(options) { return request("/api/v8/hosts", options); }
   function getHost(hostID, options) { return request(pathWithID("/api/v8/hosts/{hostId}", "{hostId}", hostID), options); }
   function getDashboardOperations(options) { return request("/api/v8/dashboard/operations", options); }
@@ -71,6 +73,8 @@
   function listAIConversations(options) { return request("/api/v8/ai/conversations", options); }
   function createAIConversation(payload, options) { return request("/api/v8/ai/conversations", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getAIConversation(conversationID, options) { return request(pathWithID("/api/v8/ai/conversations/{conversationId}", "{conversationId}", conversationID), options); }
+  function updateAIConversation(conversationID, payload, options) { return request(pathWithID("/api/v8/ai/conversations/{conversationId}", "{conversationId}", conversationID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
+  function deleteAIConversation(conversationID, options) { return request(pathWithID("/api/v8/ai/conversations/{conversationId}", "{conversationId}", conversationID), Object.assign({}, options, { method: "DELETE" })); }
   async function chatAI(payload, options) {
     options = jsonOptions(Object.assign({}, options, { method: "POST" }), payload);
     var response = await fetch((options.baseURL || "") + "/api/v8/ai/chat", Object.assign({}, options, { credentials: "include" }));
@@ -84,6 +88,7 @@
   function saveAICapabilityOverride(providerID, payload, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}/capability-override", "{providerId}", providerID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function deleteAICapabilityOverride(providerID, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}/capability-override", "{providerId}", providerID), Object.assign({}, options, { method: "DELETE" })); }
   root.SERVER_PANEL_V8_API = Object.freeze({
+    getCurrentSession: getCurrentSession, listCredentials: listCredentials,
     listHosts: listHosts, getHost: getHost,
     getDashboardOperations: getDashboardOperations, getHostCapabilities: getHostCapabilities,
     listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService, serviceAction: serviceAction,
@@ -93,10 +98,11 @@
     listAIProviders: listAIProviders, createAIProvider: createAIProvider, updateAIProvider: updateAIProvider, deleteAIProvider: deleteAIProvider,
     testAIProvider: testAIProvider,
     listAIConversations: listAIConversations, createAIConversation: createAIConversation,
-    getAIConversation: getAIConversation, chatAI: chatAI, diagnoseAI: diagnoseAI, getAICapability: getAICapability, testAICapability: testAICapability,
+    getAIConversation: getAIConversation, updateAIConversation: updateAIConversation, deleteAIConversation: deleteAIConversation,
+    chatAI: chatAI, diagnoseAI: diagnoseAI, getAICapability: getAICapability, testAICapability: testAICapability,
     getAICapabilityOverride: getAICapabilityOverride, saveAICapabilityOverride: saveAICapabilityOverride, deleteAICapabilityOverride: deleteAICapabilityOverride,
     listDeploymentCatalog: listDeploymentCatalog, listDeployments: listDeployments, planDeployment: planDeployment, createDeployment: createDeployment,
      getDeployment: getDeployment, getDeploymentLogs: getDeploymentLogs, startDeployment: startDeployment, rollbackDeployment: rollbackDeployment, cancelDeployment: cancelDeployment, retryDeployment: retryDeployment,
-    contractHash: "7edb85c6ddeffd0d879ad991092b442e60f8a70b139d59fcb993247ffa81f5b6"
+    contractHash: "87cac5d15bcc53019c903010c790a6f8fd596b10d0842cd03a7737d081276ef2"
   });
 })(globalThis);

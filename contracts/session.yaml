@@ -1,0 +1,13 @@
+version: v8
+name: session
+routes:
+  - name: session.current
+    method: GET
+    path: /api/v8/session
+    response: V8SessionCurrent
+    permission: authenticated
+schema:
+  V8SessionCurrent:
+    fields:
+      success: boolean
+      user: object

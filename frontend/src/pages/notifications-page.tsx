@@ -1,0 +1,261 @@
+import { useMemo } from "react";
+import {
+  AlertTriangle,
+  Bell,
+  CheckCircle2,
+  Loader2,
+  RefreshCw,
+  Server,
+  XCircle,
+} from "lucide-react";
+import { coreApi } from "@/api/core";
+import { v8Api } from "@/api/v8";
+import { useAsync } from "@/hooks/use-async";
+import { useI18n } from "@/i18n";
+import { errorMessage } from "@/errors";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+
+type NotificationItem = {
+  id: string;
+  title: string;
+  detail: string;
+  severity: "danger" | "warning" | "info";
+  path: string;
+};
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function text(value: unknown, fallback = "—") {
+  return value === undefined || value === null || value === ""
+    ? fallback
+    : String(value);
+}
+
+function isFailure(value: unknown) {
+  return /fail|error|dead|offline|cancel|interrupted/i.test(
+    String(value || ""),
+  );
+}
+
+function requireSuccess<T extends { success?: boolean }>(
+  response: T,
+  message: string,
+) {
+  if (response.success !== true) throw new Error(message);
+  return response;
+}
+
+export function NotificationsPage({
+  onNavigate,
+}: {
+  onNavigate: (path: string) => void;
+}) {
+  const { t } = useI18n();
+  const snapshot = useAsync(
+    async (signal) => {
+      const [hosts, tasks, deployments, backups] = await Promise.allSettled([
+        coreApi
+          .listHosts({ signal })
+          .then((response) =>
+            requireSuccess(response, t("notifications.sourceFailed")),
+          ),
+        coreApi
+          .listTasks({ signal })
+          .then((response) =>
+            requireSuccess(response, t("notifications.sourceFailed")),
+          ),
+        v8Api
+          .listDeployments({ signal })
+          .then((response) =>
+            requireSuccess(response, t("notifications.sourceFailed")),
+          ),
+        coreApi
+          .listBackups({ signal })
+          .then((response) =>
+            requireSuccess(response, t("notifications.sourceFailed")),
+          ),
+      ]);
+      const alerts: NotificationItem[] = [];
+      if (hosts.status === "fulfilled")
+        for (const host of hosts.value.hosts) {
+          if (
+            host.enabled !== false &&
+            /offline|error|unknown/i.test(
+              String(host.status || host.connectionStatus || ""),
+            )
+          )
+            alerts.push({
+              id: `host:${host.id}`,
+              title: t("notifications.hostOffline"),
+              detail: host.name || host.address,
+              severity: "warning",
+              path: "/hosts",
+            });
+        }
+      if (tasks.status === "fulfilled")
+        for (const task of tasks.value.tasks) {
+          const data = record(task);
+          const status = data.status ?? data.state;
+          if (isFailure(status))
+            alerts.push({
+              id: `task:${text(data.id ?? data.ID)}`,
+              title: t("notifications.taskFailed"),
+              detail: `${text(data.name ?? data.title ?? data.id)} · ${text(status)}`,
+              severity: "danger",
+              path: "/tasks",
+            });
+        }
+      if (deployments.status === "fulfilled")
+        for (const task of deployments.value.tasks) {
+          const data = record(task);
+          const status = data.status ?? data.state ?? data.phase;
+          if (isFailure(status))
+            alerts.push({
+              id: `deployment:${text(data.id ?? data.ID)}`,
+              title: t("notifications.deploymentFailed"),
+              detail: `${text(data.name ?? data.project ?? data.id)} · ${text(status)}`,
+              severity: "danger",
+              path: "/deployments",
+            });
+        }
+      if (backups.status === "fulfilled")
+        for (const backup of backups.value.backups) {
+          const data = record(backup);
+          const status = data.status ?? data.state;
+          if (isFailure(status))
+            alerts.push({
+              id: `backup:${text(data.id ?? data.ID)}`,
+              title: t("notifications.backupFailed"),
+              detail: `${text(data.name ?? data.id)} · ${text(status)}`,
+              severity: "danger",
+              path: "/backups",
+            });
+        }
+      const sourceErrors = [hosts, tasks, deployments, backups]
+        .filter((result) => result.status === "rejected")
+        .map((result) =>
+          result.status === "rejected" ? result.reason : undefined,
+        );
+      return { alerts, sourceErrors };
+    },
+    [],
+    { passSignal: true, dedupKey: "notifications" },
+  );
+  const alerts = useMemo(() => snapshot.data?.alerts || [], [snapshot.data]);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+        <div>
+          <p className="text-2xl font-semibold tracking-tight">
+            {t("notifications.title")}
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {t("notifications.description")}
+          </p>
+        </div>
+        <Button variant="outline" onClick={snapshot.reload}>
+          <RefreshCw className="h-4 w-4" />
+          {t("common.refresh")}
+        </Button>
+      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Bell className="h-5 w-5" />
+            {t("notifications.currentTitle")}
+          </CardTitle>
+          <CardDescription>
+            {t("notifications.currentDescription")}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {snapshot.loading ? (
+            <div className="flex justify-center py-8">
+              <Loader2
+                aria-label={t("core.loading")}
+                className="h-6 w-6 animate-spin"
+              />
+            </div>
+          ) : snapshot.error ? (
+            <p className="text-sm text-red-600">
+              {errorMessage(snapshot.error, t)}
+            </p>
+          ) : alerts.length === 0 ? (
+            <div className="flex items-center gap-3 py-5 text-sm text-emerald-700 dark:text-emerald-300">
+              <CheckCircle2 className="h-5 w-5" />
+              {t("notifications.empty")}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {alerts.map((alert) => (
+                <button
+                  key={alert.id}
+                  type="button"
+                  onClick={() => onNavigate(alert.path)}
+                  className="flex min-h-14 w-full items-center gap-3 rounded-lg border p-3 text-left hover:bg-muted"
+                >
+                  <span
+                    className={
+                      alert.severity === "danger"
+                        ? "text-red-600"
+                        : "text-amber-600"
+                    }
+                  >
+                    {alert.severity === "danger" ? (
+                      <XCircle className="h-5 w-5" />
+                    ) : (
+                      <AlertTriangle className="h-5 w-5" />
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium">
+                      {alert.title}
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {alert.detail}
+                    </span>
+                  </span>
+                  <Badge
+                    variant={
+                      alert.severity === "info" ? "secondary" : alert.severity
+                    }
+                  >
+                    {t("notifications.view")}
+                  </Badge>
+                </button>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+      {!snapshot.loading && snapshot.data?.sourceErrors.length ? (
+        <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30">
+          <CardContent className="flex items-start gap-3 pt-5 text-sm text-amber-800 dark:text-amber-200">
+            <Server className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              {t("notifications.partialData")}{" "}
+              {snapshot.data.sourceErrors.map((error, index) => (
+                <span key={index} className="block text-xs">
+                  {errorMessage(error, t)}
+                </span>
+              ))}
+            </span>
+          </CardContent>
+        </Card>
+      ) : null}
+    </div>
+  );
+}

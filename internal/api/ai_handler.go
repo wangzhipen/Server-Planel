@@ -32,6 +32,8 @@ func RegisterAIRoutes(group *gin.RouterGroup, handler *AIHandler) {
 	group.GET(generated.GinPath("ai.conversations"), handler.Conversations)
 	group.POST(generated.GinPath("ai.conversation.create"), handler.CreateConversation)
 	group.GET(generated.GinPath("ai.conversation.detail"), handler.Conversation)
+	group.PATCH(generated.GinPath("ai.conversation.update"), handler.UpdateConversation)
+	group.DELETE(generated.GinPath("ai.conversation.delete"), handler.DeleteConversation)
 	group.POST(generated.GinPath("ai.chat"), handler.Chat)
 	group.POST(generated.GinPath("ai.diagnostic"), handler.Diagnostic)
 	group.GET(generated.GinPath("ai.provider.capability"), handler.Capability)
@@ -144,6 +146,39 @@ func (h *AIHandler) Conversation(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "conversation": conversation, "messages": messages})
+}
+
+func (h *AIHandler) UpdateConversation(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Title  string `json:"title"`
+		HostID string `json:"hostId"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid AI conversation request"})
+		return
+	}
+	conversation, err := h.service.UpdateConversation(c.Request.Context(), actor, c.Param("conversationId"), input.Title, input.HostID)
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "conversation": conversation})
+}
+
+func (h *AIHandler) DeleteConversation(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if err := h.service.DeleteConversation(c.Request.Context(), actor, c.Param("conversationId")); err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
 func (h *AIHandler) Chat(c *gin.Context) {

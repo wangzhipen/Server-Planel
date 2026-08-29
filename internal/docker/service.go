@@ -211,12 +211,7 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 			return errors.New("docker compose removal confirmation is required")
 		}
 		return nil
-	case "compose_validate":
-		if request.ComposeFile == "" || !composePathAllowed(request.ComposeFile, composeRoots) {
-			return ErrInvalid
-		}
-		return nil
-	case "compose_ps":
+	case "compose_validate", "compose_ps", "compose_services":
 		if request.ComposeFile == "" || !composePathAllowed(request.ComposeFile, composeRoots) {
 			return ErrInvalid
 		}
@@ -235,7 +230,7 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 			return errors.New("docker image removal confirmation or image id is invalid")
 		}
 		return nil
-	case "compose_up", "compose_down":
+	case "compose_up", "compose_down", "compose_pull", "compose_start", "compose_stop", "compose_restart":
 		if !request.Confirm || request.ComposeFile == "" || !composePathAllowed(request.ComposeFile, composeRoots) {
 			return ErrInvalid
 		}

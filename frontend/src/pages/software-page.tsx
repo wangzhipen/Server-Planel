@@ -17,7 +17,7 @@ export function SoftwarePage({ hostId: preferredHostId, locked = false, hostRead
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const activeHostId = preferredHostId || selectedHostId;
   const hosts = useAsync(v8Api.listHosts, []);
-  useEffect(() => { if (!preferredHostId && !selectedHostId && hosts.data?.hosts[0]) setSelectedHostId(hosts.data.hosts[0].id); }, [hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
+  useEffect(() => { if (!preferredHostId && !selectedHostId && hosts.data?.hosts[0]) setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false }); }, [hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
   const capabilities = useAsync(() => activeHostId ? v8Api.getHostCapabilities(activeHostId) : Promise.reject(new Error(t("common.chooseHost"))), [activeHostId, t]);
   const selectedHost = hosts.data?.hosts.find((host) => host.id === activeHostId);
   const connectionMode = String(selectedHost?.connectionMode || "agent").toLowerCase();

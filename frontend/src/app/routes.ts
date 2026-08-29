@@ -1,7 +1,61 @@
 import type { LucideIcon } from "lucide-react";
-import { ArchiveRestore, ArrowLeftRight, BarChart3, Bot, Boxes, CheckSquare, ClipboardCheck, Clock3, Database, Files, Gauge, Globe2, LayoutDashboard, ListTodo, Network, PackageCheck, Puzzle, Server, Settings2, TerminalSquare, Users, Wrench, Workflow } from "lucide-react";
+import {
+  ArchiveRestore,
+  ArrowLeftRight,
+  BarChart3,
+  Bell,
+  Bot,
+  Boxes,
+  CheckSquare,
+  ClipboardCheck,
+  Clock3,
+  Database,
+  Files,
+  Gauge,
+  Globe2,
+  LayoutDashboard,
+  ListTodo,
+  Network,
+  PackageCheck,
+  Puzzle,
+  Search,
+  Server,
+  Settings2,
+  TerminalSquare,
+  Users,
+  Wrench,
+  Workflow,
+} from "lucide-react";
 
-export type RouteKey = "dashboard" | "hosts" | "monitor" | "terminal" | "files" | "transfers" | "services" | "processes" | "ports" | "software" | "cron" | "network" | "docker" | "websites" | "database" | "backups" | "deployments" | "plugins" | "ai" | "diagnostic" | "mcp" | "tasks" | "audit" | "users" | "settings";
+export type RouteKey =
+  | "dashboard"
+  | "hosts"
+  | "search"
+  | "notifications"
+  | "monitor"
+  | "terminal"
+  | "files"
+  | "transfers"
+  | "services"
+  | "processes"
+  | "ports"
+  | "software"
+  | "cron"
+  | "network"
+  | "docker"
+  | "compose"
+  | "websites"
+  | "database"
+  | "backups"
+  | "deployments"
+  | "plugins"
+  | "ai"
+  | "diagnostic"
+  | "mcp"
+  | "tasks"
+  | "audit"
+  | "users"
+  | "settings";
 
 export interface AppRoute {
   key: RouteKey;
@@ -12,51 +66,229 @@ export interface AppRoute {
 }
 
 export const APP_ROUTES: AppRoute[] = [
-  { key: "dashboard", labelKey: "nav.dashboard.label", descriptionKey: "nav.dashboard.description", path: "/", icon: LayoutDashboard },
-  { key: "hosts", labelKey: "nav.hosts.label", descriptionKey: "nav.hosts.description", path: "/hosts", icon: Server },
-  { key: "monitor", labelKey: "nav.monitor.label", descriptionKey: "nav.monitor.description", path: "/monitor", icon: Gauge },
-  { key: "terminal", labelKey: "nav.terminal.label", descriptionKey: "nav.terminal.description", path: "/terminal", icon: TerminalSquare },
-  { key: "files", labelKey: "nav.files.label", descriptionKey: "nav.files.description", path: "/files", icon: Files },
-  { key: "transfers", labelKey: "nav.transfers.label", descriptionKey: "nav.transfers.description", path: "/transfers", icon: ArrowLeftRight },
-  { key: "services", labelKey: "nav.services.label", descriptionKey: "nav.services.description", path: "/services", icon: Wrench },
-  { key: "processes", labelKey: "nav.processes.label", descriptionKey: "nav.processes.description", path: "/processes", icon: ListTodo },
-  { key: "ports", labelKey: "nav.ports.label", descriptionKey: "nav.ports.description", path: "/ports", icon: Network },
-  { key: "software", labelKey: "nav.software.label", descriptionKey: "nav.software.description", path: "/software", icon: PackageCheck },
-  { key: "cron", labelKey: "nav.cron.label", descriptionKey: "nav.cron.description", path: "/cron", icon: Clock3 },
-  { key: "network", labelKey: "nav.network.label", descriptionKey: "nav.network.description", path: "/network", icon: Network },
-  { key: "docker", labelKey: "nav.docker.label", descriptionKey: "nav.docker.description", path: "/docker", icon: Boxes },
-  { key: "websites", labelKey: "nav.websites.label", descriptionKey: "nav.websites.description", path: "/websites", icon: Globe2 },
-  { key: "database", labelKey: "nav.database.label", descriptionKey: "nav.database.description", path: "/database", icon: Database },
-  { key: "backups", labelKey: "nav.backups.label", descriptionKey: "nav.backups.description", path: "/backups", icon: ArchiveRestore },
-  { key: "deployments", labelKey: "nav.deployments.label", descriptionKey: "nav.deployments.description", path: "/deployments", icon: PackageCheck },
-  { key: "plugins", labelKey: "nav.plugins.label", descriptionKey: "nav.plugins.description", path: "/plugins", icon: Puzzle },
-  { key: "ai", labelKey: "nav.ai.label", descriptionKey: "nav.ai.description", path: "/ai", icon: Bot },
-  { key: "diagnostic", labelKey: "nav.diagnostic.label", descriptionKey: "nav.diagnostic.description", path: "/diagnostic", icon: ClipboardCheck },
-  { key: "mcp", labelKey: "nav.mcp.label", descriptionKey: "nav.mcp.description", path: "/mcp", icon: Workflow },
-  { key: "tasks", labelKey: "nav.tasks.label", descriptionKey: "nav.tasks.description", path: "/tasks", icon: CheckSquare },
-  { key: "audit", labelKey: "nav.audit.label", descriptionKey: "nav.audit.description", path: "/audit", icon: BarChart3 },
-  { key: "users", labelKey: "nav.users.label", descriptionKey: "nav.users.description", path: "/users", icon: Users },
-  { key: "settings", labelKey: "nav.settings.label", descriptionKey: "nav.settings.description", path: "/settings", icon: Settings2 },
+  {
+    key: "dashboard",
+    labelKey: "nav.dashboard.label",
+    descriptionKey: "nav.dashboard.description",
+    path: "/",
+    icon: LayoutDashboard,
+  },
+  {
+    key: "hosts",
+    labelKey: "nav.hosts.label",
+    descriptionKey: "nav.hosts.description",
+    path: "/hosts",
+    icon: Server,
+  },
+  {
+    key: "search",
+    labelKey: "nav.search.label",
+    descriptionKey: "nav.search.description",
+    path: "/search",
+    icon: Search,
+  },
+  {
+    key: "notifications",
+    labelKey: "nav.notifications.label",
+    descriptionKey: "nav.notifications.description",
+    path: "/notifications",
+    icon: Bell,
+  },
+  {
+    key: "monitor",
+    labelKey: "nav.monitor.label",
+    descriptionKey: "nav.monitor.description",
+    path: "/monitor",
+    icon: Gauge,
+  },
+  {
+    key: "terminal",
+    labelKey: "nav.terminal.label",
+    descriptionKey: "nav.terminal.description",
+    path: "/terminal",
+    icon: TerminalSquare,
+  },
+  {
+    key: "files",
+    labelKey: "nav.files.label",
+    descriptionKey: "nav.files.description",
+    path: "/files",
+    icon: Files,
+  },
+  {
+    key: "transfers",
+    labelKey: "nav.transfers.label",
+    descriptionKey: "nav.transfers.description",
+    path: "/transfers",
+    icon: ArrowLeftRight,
+  },
+  {
+    key: "services",
+    labelKey: "nav.services.label",
+    descriptionKey: "nav.services.description",
+    path: "/services",
+    icon: Wrench,
+  },
+  {
+    key: "processes",
+    labelKey: "nav.processes.label",
+    descriptionKey: "nav.processes.description",
+    path: "/processes",
+    icon: ListTodo,
+  },
+  {
+    key: "ports",
+    labelKey: "nav.ports.label",
+    descriptionKey: "nav.ports.description",
+    path: "/ports",
+    icon: Network,
+  },
+  {
+    key: "software",
+    labelKey: "nav.software.label",
+    descriptionKey: "nav.software.description",
+    path: "/software",
+    icon: PackageCheck,
+  },
+  {
+    key: "cron",
+    labelKey: "nav.cron.label",
+    descriptionKey: "nav.cron.description",
+    path: "/cron",
+    icon: Clock3,
+  },
+  {
+    key: "network",
+    labelKey: "nav.network.label",
+    descriptionKey: "nav.network.description",
+    path: "/network",
+    icon: Network,
+  },
+  {
+    key: "docker",
+    labelKey: "nav.docker.label",
+    descriptionKey: "nav.docker.description",
+    path: "/docker",
+    icon: Boxes,
+  },
+  {
+    key: "compose",
+    labelKey: "nav.compose.label",
+    descriptionKey: "nav.compose.description",
+    path: "/compose",
+    icon: Workflow,
+  },
+  {
+    key: "websites",
+    labelKey: "nav.websites.label",
+    descriptionKey: "nav.websites.description",
+    path: "/websites",
+    icon: Globe2,
+  },
+  {
+    key: "database",
+    labelKey: "nav.database.label",
+    descriptionKey: "nav.database.description",
+    path: "/database",
+    icon: Database,
+  },
+  {
+    key: "backups",
+    labelKey: "nav.backups.label",
+    descriptionKey: "nav.backups.description",
+    path: "/backups",
+    icon: ArchiveRestore,
+  },
+  {
+    key: "deployments",
+    labelKey: "nav.deployments.label",
+    descriptionKey: "nav.deployments.description",
+    path: "/deployments",
+    icon: PackageCheck,
+  },
+  {
+    key: "plugins",
+    labelKey: "nav.plugins.label",
+    descriptionKey: "nav.plugins.description",
+    path: "/plugins",
+    icon: Puzzle,
+  },
+  {
+    key: "ai",
+    labelKey: "nav.ai.label",
+    descriptionKey: "nav.ai.description",
+    path: "/ai",
+    icon: Bot,
+  },
+  {
+    key: "diagnostic",
+    labelKey: "nav.diagnostic.label",
+    descriptionKey: "nav.diagnostic.description",
+    path: "/diagnostic",
+    icon: ClipboardCheck,
+  },
+  {
+    key: "mcp",
+    labelKey: "nav.mcp.label",
+    descriptionKey: "nav.mcp.description",
+    path: "/mcp",
+    icon: Workflow,
+  },
+  {
+    key: "tasks",
+    labelKey: "nav.tasks.label",
+    descriptionKey: "nav.tasks.description",
+    path: "/tasks",
+    icon: CheckSquare,
+  },
+  {
+    key: "audit",
+    labelKey: "nav.audit.label",
+    descriptionKey: "nav.audit.description",
+    path: "/audit",
+    icon: BarChart3,
+  },
+  {
+    key: "users",
+    labelKey: "nav.users.label",
+    descriptionKey: "nav.users.description",
+    path: "/users",
+    icon: Users,
+  },
+  {
+    key: "settings",
+    labelKey: "nav.settings.label",
+    descriptionKey: "nav.settings.description",
+    path: "/settings",
+    icon: Settings2,
+  },
 ];
 
-export const APP_BASE_PATH = (import.meta.env.VITE_APP_BASE_PATH || "/").replace(/\/+$/, "");
+export const APP_BASE_PATH = (
+  import.meta.env.VITE_APP_BASE_PATH || "/"
+).replace(/\/+$/, "");
 
 export function appPath(path: string): string {
   const normalized = path.startsWith("/") ? path : `/${path}`;
   if (!APP_BASE_PATH) return normalized;
-  return normalized === "/" ? `${APP_BASE_PATH}/` : `${APP_BASE_PATH}${normalized}`;
+  return normalized === "/"
+    ? `${APP_BASE_PATH}/`
+    : `${APP_BASE_PATH}${normalized}`;
 }
 
 export function appRelativePath(pathname: string): string {
   if (!APP_BASE_PATH) return pathname || "/";
   if (pathname === APP_BASE_PATH) return "/";
-  if (pathname.startsWith(`${APP_BASE_PATH}/`)) return pathname.slice(APP_BASE_PATH.length) || "/";
+  if (pathname.startsWith(`${APP_BASE_PATH}/`))
+    return pathname.slice(APP_BASE_PATH.length) || "/";
   return pathname || "/";
 }
 
 export function routeFromPath(pathname: string): RouteKey {
   pathname = appRelativePath(pathname);
   if (pathname.startsWith("/hosts")) return "hosts";
+  if (pathname.startsWith("/search")) return "search";
+  if (pathname.startsWith("/notifications")) return "notifications";
   if (pathname.startsWith("/monitor")) return "monitor";
   if (pathname.startsWith("/terminal")) return "terminal";
   if (pathname.startsWith("/files")) return "files";
@@ -66,6 +298,7 @@ export function routeFromPath(pathname: string): RouteKey {
   if (pathname.startsWith("/cron")) return "cron";
   if (pathname.startsWith("/network")) return "network";
   if (pathname.startsWith("/docker")) return "docker";
+  if (pathname.startsWith("/compose")) return "compose";
   if (pathname.startsWith("/websites")) return "websites";
   if (pathname.startsWith("/database")) return "database";
   if (pathname.startsWith("/backups")) return "backups";

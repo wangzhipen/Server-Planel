@@ -105,7 +105,7 @@ func generatedClient(hash string) string {
 (function (root) {
   async function request(path, options) {
     options = options || {};
-    var init = { credentials: "include", method: options.method || "GET", headers: options.headers || {} };
+    var init = { credentials: "include", method: options.method || "GET", headers: options.headers || {}, signal: options.signal };
     if (options.body !== undefined) init.body = options.body;
     var response = await fetch((options.baseURL || "") + path, init);
     if (!response.ok) throw await requestError(response, "V8 request failed");
@@ -126,6 +126,8 @@ func generatedClient(hash string) string {
     return Object.assign({}, options, { headers: headers, body: JSON.stringify(payload) });
   }
   function pathWithID(path, key, value) { return path.replace(key, encodeURIComponent(value)); }
+  function getCurrentSession(options) { return request(%q, options); }
+  function listCredentials(options) { return request(%q, options); }
   function listHosts(options) { return request(%q, options); }
   function getHost(hostID, options) { return request(pathWithID(%q, "{hostId}", hostID), options); }
   function getDashboardOperations(options) { return request(%q, options); }
@@ -174,6 +176,8 @@ func generatedClient(hash string) string {
   function listAIConversations(options) { return request(%q, options); }
   function createAIConversation(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getAIConversation(conversationID, options) { return request(pathWithID(%q, "{conversationId}", conversationID), options); }
+  function updateAIConversation(conversationID, payload, options) { return request(pathWithID(%q, "{conversationId}", conversationID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
+  function deleteAIConversation(conversationID, options) { return request(pathWithID(%q, "{conversationId}", conversationID), Object.assign({}, options, { method: "DELETE" })); }
   async function chatAI(payload, options) {
     options = jsonOptions(Object.assign({}, options, { method: "POST" }), payload);
     var response = await fetch((options.baseURL || "") + %q, Object.assign({}, options, { credentials: "include" }));
@@ -187,6 +191,7 @@ func generatedClient(hash string) string {
   function saveAICapabilityOverride(providerID, payload, options) { return request(pathWithID(%q, "{providerId}", providerID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function deleteAICapabilityOverride(providerID, options) { return request(pathWithID(%q, "{providerId}", providerID), Object.assign({}, options, { method: "DELETE" })); }
   root.SERVER_PANEL_V8_API = Object.freeze({
+    getCurrentSession: getCurrentSession, listCredentials: listCredentials,
     listHosts: listHosts, getHost: getHost,
     getDashboardOperations: getDashboardOperations, getHostCapabilities: getHostCapabilities,
     listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService, serviceAction: serviceAction,
@@ -196,14 +201,15 @@ func generatedClient(hash string) string {
     listAIProviders: listAIProviders, createAIProvider: createAIProvider, updateAIProvider: updateAIProvider, deleteAIProvider: deleteAIProvider,
     testAIProvider: testAIProvider,
     listAIConversations: listAIConversations, createAIConversation: createAIConversation,
-    getAIConversation: getAIConversation, chatAI: chatAI, diagnoseAI: diagnoseAI, getAICapability: getAICapability, testAICapability: testAICapability,
+    getAIConversation: getAIConversation, updateAIConversation: updateAIConversation, deleteAIConversation: deleteAIConversation,
+    chatAI: chatAI, diagnoseAI: diagnoseAI, getAICapability: getAICapability, testAICapability: testAICapability,
     getAICapabilityOverride: getAICapabilityOverride, saveAICapabilityOverride: saveAICapabilityOverride, deleteAICapabilityOverride: deleteAICapabilityOverride,
     listDeploymentCatalog: listDeploymentCatalog, listDeployments: listDeployments, planDeployment: planDeployment, createDeployment: createDeployment,
      getDeployment: getDeployment, getDeploymentLogs: getDeploymentLogs, startDeployment: startDeployment, rollbackDeployment: rollbackDeployment, cancelDeployment: cancelDeployment, retryDeployment: retryDeployment,
     contractHash: %q
   });
 })(globalThis);
-`, path("hosts.list"), path("hosts.detail"), path("dashboard.operations"), path("hosts.capabilities"), path("hosts.services"), path("hosts.service.logs"), path("hosts.service.restart"), path("hosts.service.action"), path("docker.snapshot"), path("docker.logs"), path("docker.action"), path("mcp.contract"), path("mcp.tools"), path("mcp.connectors"), path("mcp.invoke"), path("plugins.list"), path("plugins.detail"), path("plugins.contract"), path("plugins.install"), path("plugins.state"), path("plugins.uninstall"), path("deployments.catalog"), path("deployments.list"), path("deployments.plan"), path("deployments.create"), path("deployments.detail"), path("deployments.logs"), path("deployments.start"), path("deployments.rollback"), path("deployments.cancel"), path("deployments.retry"), path("ai.providers"), path("ai.provider.create"), path("ai.provider.update"), path("ai.provider.delete"), path("ai.provider.test"), path("ai.conversations"), path("ai.conversation.create"), path("ai.conversation.detail"), path("ai.chat"), path("ai.diagnostic"), path("ai.provider.capability"), path("ai.provider.capability.test"), path("ai.provider.capability.override"), path("ai.provider.capability.override.save"), path("ai.provider.capability.override.delete"), hash)
+`, path("session.current"), path("credentials.list"), path("hosts.list"), path("hosts.detail"), path("dashboard.operations"), path("hosts.capabilities"), path("hosts.services"), path("hosts.service.logs"), path("hosts.service.restart"), path("hosts.service.action"), path("docker.snapshot"), path("docker.logs"), path("docker.action"), path("mcp.contract"), path("mcp.tools"), path("mcp.connectors"), path("mcp.invoke"), path("plugins.list"), path("plugins.detail"), path("plugins.contract"), path("plugins.install"), path("plugins.state"), path("plugins.uninstall"), path("deployments.catalog"), path("deployments.list"), path("deployments.plan"), path("deployments.create"), path("deployments.detail"), path("deployments.logs"), path("deployments.start"), path("deployments.rollback"), path("deployments.cancel"), path("deployments.retry"), path("ai.providers"), path("ai.provider.create"), path("ai.provider.update"), path("ai.provider.delete"), path("ai.provider.test"), path("ai.conversations"), path("ai.conversation.create"), path("ai.conversation.detail"), path("ai.conversation.update"), path("ai.conversation.delete"), path("ai.chat"), path("ai.diagnostic"), path("ai.provider.capability"), path("ai.provider.capability.test"), path("ai.provider.capability.override"), path("ai.provider.capability.override.save"), path("ai.provider.capability.override.delete"), hash)
 }
 
 func generatedTypes(source contractSource) string {
@@ -225,6 +231,8 @@ func generatedTypes(source contractSource) string {
 		b.WriteString("}\n")
 	}
 	b.WriteString("export declare const SERVER_PANEL_V8_API: {\n")
+	b.WriteString("  getCurrentSession(options?: any): Promise<V8SessionCurrent>;\n")
+	b.WriteString("  listCredentials(options?: any): Promise<V8CredentialList>;\n")
 	b.WriteString("  listHosts(options?: any): Promise<V8HostList>;\n")
 	b.WriteString("  getHost(hostID: string, options?: any): Promise<V8Host>;\n")
 	b.WriteString("  getDashboardOperations(options?: any): Promise<V8DashboardOperations>;\n")
@@ -264,6 +272,8 @@ func generatedTypes(source contractSource) string {
 	b.WriteString("  listAIConversations(options?: any): Promise<V8AIConversationList>;\n")
 	b.WriteString("  createAIConversation(payload: V8AICreateConversation, options?: any): Promise<V8AIConversationResult>;\n")
 	b.WriteString("  getAIConversation(conversationID: string, options?: any): Promise<V8AIConversationDetail>;\n")
+	b.WriteString("  updateAIConversation(conversationID: string, payload: V8AIConversationUpdate, options?: any): Promise<V8AIConversationResult>;\n")
+	b.WriteString("  deleteAIConversation(conversationID: string, options?: any): Promise<V8AIResult>;\n")
 	b.WriteString("  chatAI(payload: V8AIChatRequest, options?: any): Promise<Response>;\n")
 	b.WriteString("  diagnoseAI(payload: V8AIDiagnosticRequest, options?: any): Promise<V8AIDiagnosticResult>;\n")
 	b.WriteString("  getAICapability(providerID: string, options?: any): Promise<V8AICapabilityResult>;\n")
