@@ -26,9 +26,12 @@ function asRecord(value: unknown): V8AIProviderRecord {
   return value && typeof value === "object" && !Array.isArray(value) ? value as V8AIProviderRecord : {};
 }
 
-function providerList(data: { managed?: unknown[]; providers?: unknown[] } | undefined) {
+export function providerList(data: { managed?: unknown[]; providers?: unknown[] } | undefined) {
   const seen = new Set<string>();
-  return [...(data?.providers || []), ...(data?.managed || [])].map(asRecord).filter((provider) => {
+  // The same provider may be exposed by the legacy runtime and the managed
+  // registry. Prefer the managed projection because it carries browser-safe
+  // fields such as hasKey, baseUrl and capability state.
+  return [...(data?.managed || []), ...(data?.providers || [])].map(asRecord).filter((provider) => {
     const id = providerID(provider);
     if (!id || seen.has(id)) return false;
     seen.add(id);

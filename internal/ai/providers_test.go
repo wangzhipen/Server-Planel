@@ -41,6 +41,18 @@ func TestMaskAndRedact(t *testing.T) {
 	}
 }
 
+func TestReasoningFilterHandlesSplitProviderTags(t *testing.T) {
+	filter := reasoningFilter{}
+	var visible strings.Builder
+	for _, chunk := range []string{"visible<thi", "nk>hidden</thi", "nk> after"} {
+		visible.WriteString(filter.Write(chunk))
+	}
+	visible.WriteString(filter.Flush())
+	if visible.String() != "visible after" {
+		t.Fatalf("reasoning filter output = %q", visible.String())
+	}
+}
+
 func TestProviderStoreSaveListRedacted(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -190,7 +202,7 @@ func TestStreamInvokesReadOnlyMCPToolLoop(t *testing.T) {
 			_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"","tool_calls":[{"id":"call-1","type":"function","function":{"name":"linux.host.info","arguments":"{}"}}]}}]}`))
 			return
 		}
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"CPU is healthy"}}]}`))
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"<think>internal reasoning</think>CPU is healthy"}}]}`))
 	}))
 	defer upstream.Close()
 	db, err := sql.Open("sqlite", ":memory:")
@@ -218,7 +230,7 @@ func TestStreamInvokesReadOnlyMCPToolLoop(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MCP stream failed: %v", err)
 	}
-	if len(requests) != 2 || !strings.Contains(out.String(), "CPU is healthy") || !strings.Contains(out.String(), `"type":"tool_result"`) || !strings.Contains(out.String(), `"cpu":"2"`) {
+	if len(requests) != 2 || !strings.Contains(out.String(), "CPU is healthy") || strings.Contains(out.String(), "internal reasoning") || strings.Contains(out.String(), "<think>") || !strings.Contains(out.String(), `"type":"tool_result"`) || !strings.Contains(out.String(), `"cpu":"2"`) {
 		t.Fatalf("tool loop requests=%d output=%q", len(requests), out.String())
 	}
 	if _, ok := requests[0]["tools"]; !ok {

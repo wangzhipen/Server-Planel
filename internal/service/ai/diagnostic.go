@@ -132,7 +132,28 @@ func diagnosticReport(raw string) string {
 			report.WriteString(event.Content)
 		}
 	}
-	return strings.TrimSpace(report.String())
+	return stripReasoningBlocks(report.String())
+}
+
+// Some compatible providers return hidden reasoning in the normal content
+// stream even when reasoning is disabled. Diagnostic reports are user-facing,
+// so remove those blocks before they reach the API and React UI.
+func stripReasoningBlocks(value string) string {
+	for {
+		lower := strings.ToLower(value)
+		start := strings.Index(lower, "<think>")
+		if start < 0 {
+			value = strings.ReplaceAll(value, "</think>", "")
+			value = strings.ReplaceAll(value, "</analysis>", "")
+			return strings.TrimSpace(value)
+		}
+		end := strings.Index(lower[start+len("<think>"):], "</think>")
+		if end < 0 {
+			return strings.TrimSpace(value[:start])
+		}
+		end += start + len("<think>") + len("</think>")
+		value = value[:start] + value[end:]
+	}
 }
 
 func (s *Service) recordDiagnostic(ctx context.Context, actor hosts.User, kind, hostID, outcome string) {

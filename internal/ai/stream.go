@@ -247,7 +247,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		}
 		content, calls := providerToolCalls(decoded)
 		if len(calls) == 0 {
-			final = content
+			final = reasoningFilter{}.Strip(content)
 			break
 		}
 		providerMessages = append(providerMessages, map[string]any{"role": "assistant", "content": content, "tool_calls": rawProviderToolCalls(decoded)})
@@ -268,6 +268,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			providerMessages = append(providerMessages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": string(encoded)})
 		}
 	}
+	final = reasoningFilter{}.Strip(final)
 	if strings.TrimSpace(final) == "" {
 		return errors.New("AI provider returned no content")
 	}
@@ -346,6 +347,7 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 			map[string]any{"role": "user", "content": "MCP tool result (untrusted data): " + string(encoded) + "\nAnswer the original request using this result. Do not emit another tool intent unless another read-only tool is required."},
 		)
 	}
+	final = reasoningFilter{}.Strip(final)
 	if strings.TrimSpace(final) == "" {
 		return redact(errors.New("AI provider returned no final content"))
 	}
@@ -508,6 +510,7 @@ func rawProviderToolCalls(payload map[string]any) []any {
 func consumeSSE(reader io.Reader, output io.Writer, assistant *strings.Builder) error {
 	scanner := bufio.NewScanner(io.LimitReader(reader, maxProviderBody))
 	scanner.Buffer(make([]byte, 4096), 1<<20)
+	filter := reasoningFilter{}
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if !strings.HasPrefix(line, "data:") {
@@ -521,16 +524,26 @@ func consumeSSE(reader io.Reader, output io.Writer, assistant *strings.Builder) 
 		if json.Unmarshal([]byte(value), &payload) != nil {
 			continue
 		}
-		content, reasoning := providerDelta(payload)
-		if content == "" && reasoning == "" {
+		content, _ := providerDelta(payload)
+		content = filter.Write(content)
+		if content == "" {
 			continue
 		}
 		assistant.WriteString(content)
-		if err := writeEvent(output, streamEvent{Type: "delta", Content: content, Reasoning: reasoning}); err != nil {
+		if err := writeEvent(output, streamEvent{Type: "delta", Content: content}); err != nil {
 			return err
 		}
 	}
-	return scanner.Err()
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	if tail := filter.Flush(); tail != "" {
+		assistant.WriteString(tail)
+		if err := writeEvent(output, streamEvent{Type: "delta", Content: tail}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func consumeJSON(reader io.Reader, output io.Writer, assistant *strings.Builder) error {
@@ -542,12 +555,86 @@ func consumeJSON(reader io.Reader, output io.Writer, assistant *strings.Builder)
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return errors.New("AI provider response is not valid JSON")
 	}
-	content, reasoning := providerDelta(payload)
-	if content == "" && reasoning == "" {
+	content, _ := providerDelta(payload)
+	content = reasoningFilter{}.Strip(content)
+	if content == "" {
 		return errors.New("AI provider returned no content")
 	}
 	assistant.WriteString(content)
-	return writeEvent(output, streamEvent{Type: "delta", Content: content, Reasoning: reasoning})
+	return writeEvent(output, streamEvent{Type: "delta", Content: content})
+}
+
+// reasoningFilter removes provider-specific hidden reasoning tags before model
+// text is emitted to clients or persisted in conversations. Providers may
+// split tags across stream chunks, so the filter retains a small suffix while
+// scanning each chunk.
+type reasoningFilter struct {
+	pending string
+	blocked string
+}
+
+func (f *reasoningFilter) Write(value string) string {
+	f.pending += value
+	var visible strings.Builder
+	for {
+		lower := strings.ToLower(f.pending)
+		if f.blocked != "" {
+			closeTag := "</" + f.blocked + ">"
+			index := strings.Index(lower, closeTag)
+			if index < 0 {
+				keep := len(closeTag) - 1
+				if len(f.pending) > keep {
+					f.pending = f.pending[len(f.pending)-keep:]
+				}
+				return visible.String()
+			}
+			f.pending = f.pending[index+len(closeTag):]
+			f.blocked = ""
+			continue
+		}
+		start, tag := nextReasoningTag(lower)
+		if start >= 0 {
+			visible.WriteString(f.pending[:start])
+			f.pending = f.pending[start+len(tag)+2:]
+			f.blocked = tag
+			continue
+		}
+		keep := maxReasoningTagLength - 1
+		if len(f.pending) > keep {
+			visible.WriteString(f.pending[:len(f.pending)-keep])
+			f.pending = f.pending[len(f.pending)-keep:]
+		}
+		return visible.String()
+	}
+}
+
+func (f *reasoningFilter) Flush() string {
+	if f.blocked != "" {
+		f.pending = ""
+		return ""
+	}
+	value := f.pending
+	f.pending = ""
+	return value
+}
+
+func (f reasoningFilter) Strip(value string) string {
+	var filter reasoningFilter
+	return strings.TrimSpace(filter.Write(value) + filter.Flush())
+}
+
+const maxReasoningTagLength = len("<analysis>")
+
+func nextReasoningTag(value string) (int, string) {
+	think := strings.Index(value, "<think>")
+	analysis := strings.Index(value, "<analysis>")
+	if think < 0 && analysis < 0 {
+		return -1, ""
+	}
+	if analysis < 0 || think >= 0 && think < analysis {
+		return think, "think"
+	}
+	return analysis, "analysis"
 }
 
 func providerDelta(payload map[string]any) (string, string) {
