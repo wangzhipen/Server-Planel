@@ -64,7 +64,11 @@ func CollectInventory() ([]protocol.InventoryItem, error) {
 }
 
 func InventoryCapabilities() []string {
-	capabilities := []string{"inventory", "monitoring", "files", "terminal"}
+	// These read-only operation areas are implemented by the Agent operation
+	// protocol as well as the inventory/metrics collectors. Advertise them at
+	// the identity boundary so the React capability gate does not hide working
+	// processes and ports views.
+	capabilities := []string{"inventory", "monitoring", "files", "terminal", "processes", "network"}
 	if _, err := exec.LookPath("docker"); err == nil {
 		capabilities = append(capabilities, dockerservice.Capability)
 		if _, err := exec.LookPath("docker-compose"); err == nil {
