@@ -30,6 +30,10 @@ import {
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
+import {
+  hostAvailabilityMessage,
+  resolveHostAvailability,
+} from "@/lib/host-availability";
 
 function wsURL(path: string) {
   return `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}${path}`;
@@ -93,15 +97,27 @@ export function TerminalPage({
       hasCapability(capabilities.data.agent.capabilities, "terminal")),
   );
   const ready = requestedReady ?? capabilityReady;
+  const availabilityState = resolveHostAvailability({
+    hostsLoaded: hosts.data !== undefined,
+    hostsCount: hosts.data?.hosts.length ?? 0,
+    selectedHostId: hostId,
+    selectedHostExists: hostId ? Boolean(host) : undefined,
+    connectionMode: mode,
+    hostStatus: host?.enabled === false ? "disabled" : undefined,
+    agentStatus: capabilities.data?.agent.status,
+    capabilityReady: ready,
+    capabilityKnown: Boolean(capabilities.data && !capabilities.error),
+  });
   const message =
     requestedMessage ||
     (capabilities.loading
       ? t("core.loading")
       : capabilities.error
         ? errorMessage(capabilities.error, t)
-        : ready
-          ? ""
-          : t("core.offlineHint"));
+        : hostAvailabilityMessage(availabilityState, t, {
+            isAdmin: true,
+            capability: "terminal",
+          }));
   const socketRef = useRef<WebSocket | null>(null);
   const outputRef = useRef<HTMLPreElement | null>(null);
   const [connected, setConnected] = useState(false);

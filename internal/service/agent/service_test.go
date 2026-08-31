@@ -99,7 +99,7 @@ func TestAgentCapabilityPermissionTest(t *testing.T) {
 		t.Fatalf("member services=%#v err=%v", member, err)
 	}
 	for _, item := range member {
-		if item.CanStart || item.CanStop || item.CanRestart || item.RestartRequiresConfirm {
+		if item.CanStart || item.CanStop || item.CanRestart || item.CanReload || item.CanEnable || item.CanDisable || item.RestartRequiresConfirm {
 			t.Fatalf("member mutation permission leaked into capability response: %#v", item)
 		}
 	}
@@ -145,7 +145,7 @@ func TestServiceActionUsesClosedVocabularyAndAuditsMutation(t *testing.T) {
 	recorder := &fakeAudit{}
 	service := NewService(fakeAccess{}, nil, nil, Options{Operations: operations, Audit: recorder})
 	admin := hosts.User{ID: "admin", Role: "admin"}
-	for _, action := range []string{"start", "stop", "restart"} {
+	for _, action := range []string{"start", "stop", "restart", "reload", "enable", "disable"} {
 		if err := service.ServiceAction(context.Background(), admin, "host-1", "nginx", action, true); err != nil {
 			t.Fatalf("action %s error=%v", action, err)
 		}
@@ -153,10 +153,10 @@ func TestServiceActionUsesClosedVocabularyAndAuditsMutation(t *testing.T) {
 			t.Fatalf("operation=%#v", operations.last)
 		}
 	}
-	if len(recorder.events) != 3 || recorder.events[0].Action != "service.start" || recorder.events[2].Action != "service.restart" {
+	if len(recorder.events) != 6 || recorder.events[0].Action != "service.start" || recorder.events[5].Action != "service.disable" {
 		t.Fatalf("audit events=%#v", recorder.events)
 	}
-	if err := service.ServiceAction(context.Background(), admin, "host-1", "nginx", "reload", true); err != hostoperations.ErrInvalidRequest {
+	if err := service.ServiceAction(context.Background(), admin, "host-1", "nginx", "format", true); err != hostoperations.ErrInvalidRequest {
 		t.Fatalf("unsupported action error=%v", err)
 	}
 	if err := service.ServiceAction(context.Background(), admin, "host-1", "unknown", "start", true); err != hosts.ErrDenied {

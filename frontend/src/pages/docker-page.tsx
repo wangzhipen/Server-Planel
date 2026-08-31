@@ -42,6 +42,10 @@ import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { hasCapability } from "@/api/capabilities";
+import {
+  hostAvailabilityMessage,
+  resolveHostAvailability,
+} from "@/lib/host-availability";
 
 function requireSuccess<T extends { success: boolean }>(
   response: T,
@@ -157,17 +161,27 @@ export function DockerPage({
       hasCapability(agent?.capabilities, "docker")),
   );
   const effectiveHostReady = requestedHostReady ?? capabilityReady;
+  const availabilityState = resolveHostAvailability({
+    hostsLoaded: hosts.data !== undefined,
+    hostsCount: hosts.data?.hosts.length ?? 0,
+    selectedHostId: activeHostId,
+    selectedHostExists: activeHostId ? Boolean(selectedHost) : undefined,
+    connectionMode,
+    hostStatus: selectedHost?.enabled === false ? "disabled" : undefined,
+    agentStatus: agent?.status,
+    capabilityReady: effectiveHostReady,
+    capabilityKnown: Boolean(hostCapabilities.data && !hostCapabilities.error),
+  });
   const effectiveHostReadyMessage =
     requestedHostReadyMessage ||
     (hostCapabilities.loading
       ? t("core.loading")
       : hostCapabilities.error
         ? errorMessage(hostCapabilities.error, t)
-        : capabilityReady
-          ? ""
-          : hostCapabilities.data
-            ? t("core.noCapability")
-            : t("core.offlineHint"));
+        : hostAvailabilityMessage(availabilityState, t, {
+            isAdmin: true,
+            capability: "docker",
+          }));
 
   // Snapshot loading is capability-gated as well as action-gated. In
   // particular, do not issue an initial Docker request while capabilities

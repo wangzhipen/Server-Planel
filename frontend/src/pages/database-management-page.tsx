@@ -9,6 +9,7 @@ import {
 import { coreApi } from "@/api/core";
 import { v8Api } from "@/api/v8";
 import { hasCapability } from "@/api/capabilities";
+import { hostAvailabilityMessage, resolveHostAvailability } from "@/lib/host-availability";
 import { useAsync } from "@/hooks/use-async";
 import { useAppStore } from "@/stores/app-store";
 import { useI18n } from "@/i18n";
@@ -139,15 +140,23 @@ export function DatabaseManagementPage({
       hasCapability(capabilities.data.agent.capabilities, "database")),
   );
   const ready = requestedReady ?? readyByCapability;
+  const availabilityState = resolveHostAvailability({
+    hostsLoaded: Boolean(hosts.data),
+    hostsCount: hosts.data?.hosts.length || 0,
+    selectedHostId: hostId,
+    selectedHostExists: Boolean(host),
+    connectionMode: mode,
+    agentStatus: capabilities.data?.agent.status,
+    capabilityReady: readyByCapability,
+    capabilityKnown: Boolean(capabilities.data && !capabilities.error),
+  });
   const message =
     requestedMessage ||
     (capabilities.loading
       ? t("core.loading")
       : capabilities.error
-        ? errorMessage(capabilities.error, t)
-        : readyByCapability
-          ? ""
-          : t("core.offlineHint"));
+        ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "database" }) || errorMessage(capabilities.error, t)
+        : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "database" }));
   const [engine, setEngine] = useState("mysql");
   const [port, setPort] = useState("3306");
   const [credentialId, setCredentialId] = useState("");

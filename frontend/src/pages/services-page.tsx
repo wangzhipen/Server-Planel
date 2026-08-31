@@ -13,7 +13,6 @@ import {
   Search,
 } from "lucide-react";
 import { v8Api, type V8ServiceActionRequest } from "@/api/v8";
-import { coreApi } from "@/api/core";
 import { useAsync } from "@/hooks/use-async";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
@@ -46,6 +45,7 @@ import { useI18n } from "@/i18n";
 import { actionLabel, statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { hasCapability } from "@/api/capabilities";
+import { hostAvailabilityMessage, resolveHostAvailability } from "@/lib/host-availability";
 
 function statusVariant(status?: string) {
   if (status === "active" || status === "running") return "success" as const;
@@ -59,6 +59,16 @@ function requireSuccess<T extends { success?: boolean }>(
 ) {
   if (response.success !== true) throw new Error(message);
   return response;
+}
+
+function serviceActionAllowed(
+  service: { canReload: boolean; canEnable: boolean; canDisable: boolean } | undefined,
+  action: string,
+) {
+  if (!service) return false;
+  if (action === "reload") return service.canReload;
+  if (action === "enable") return service.canEnable;
+  return action === "disable" && service.canDisable;
 }
 
 export function ServicesPage({
@@ -142,18 +152,24 @@ export function ServicesPage({
     (connectionMode === "direct" ||
       hasCapability(agent?.capabilities, "services")),
   );
+  const availabilityState = resolveHostAvailability({
+    hostsLoaded: Boolean(hosts.data),
+    hostsCount: hosts.data?.hosts.length || 0,
+    selectedHostId: activeHostId,
+    selectedHostExists: Boolean(selectedHost),
+    connectionMode,
+    agentStatus: agent?.status,
+    capabilityReady,
+    capabilityKnown: Boolean(capabilities.data && !capabilities.error),
+  });
   const effectiveHostReady = requestedHostReady ?? capabilityReady;
   const effectiveHostReadyMessage =
     requestedHostReadyMessage ||
     (capabilities.loading
       ? t("core.loading")
       : capabilities.error
-        ? errorMessage(capabilities.error, t)
-        : capabilityReady
-          ? ""
-          : capabilities.data
-            ? t("core.noCapability")
-            : t("core.offlineHint"));
+      ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "services" }) || errorMessage(capabilities.error, t)
+        : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "services" }));
   const [logsService, setLogsService] = useState<string | null>(null);
   const logs = useAsync(
     (signal) =>
@@ -209,24 +225,12 @@ export function ServicesPage({
     if (!pending || !activeHostId || !effectiveHostReady) return;
     setActing(true);
     try {
-      if (["start", "stop", "restart"].includes(pending.action)) {
-        const response = await v8Api.serviceAction(
-          activeHostId,
-          pending.service,
-          { action: pending.action, confirm: true },
-        );
-        if (response.success !== true)
-          throw new Error(t("core.operationFailed"));
-      } else {
-        const response = await coreApi.runOperation(activeHostId, "services", {
-          area: "services",
-          action: pending.action,
-          name: pending.service,
-          confirm: true,
-        });
-        if (response.success !== true)
-          throw new Error(t("core.operationFailed"));
-      }
+      const response = await v8Api.serviceAction(
+        activeHostId,
+        pending.service,
+        { hostId: activeHostId, serviceName: pending.service, action: pending.action, confirm: true },
+      );
+      if (response.success !== true) throw new Error(t("core.operationFailed"));
       toast(
         t("services.operationSubmitted"),
         t("services.operationSubmittedDescription", {
@@ -289,20 +293,19 @@ export function ServicesPage({
       )}
       <Card>
         <CardHeader>
-          <CardTitle>高级服务动作</CardTitle>
+          <CardTitle>{t("services.advancedTitle")}</CardTitle>
           <CardDescription>
-            重新加载和开机启动设置沿用受控 Operations
-            接口，并由后端再次校验权限。
+            {t("services.advancedDescription")}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
           <select
-            aria-label="选择服务"
+            aria-label={t("services.selectService")}
             value={advancedService}
             onChange={(event) => setAdvancedService(event.target.value)}
             className="h-10 rounded-md border bg-background px-3 text-sm"
           >
-            <option value="">选择服务</option>
+            <option value="">{t("services.selectService")}</option>
             {services.data?.services.map((service) => (
               <option key={service.name} value={service.name}>
                 {service.name}
@@ -318,9 +321,10 @@ export function ServicesPage({
                 !effectiveHostReady ||
                 !advancedService ||
                 acting ||
-                !services.data?.services.find(
-                  (service) => service.name === advancedService,
-                )?.canRestart
+                !serviceActionAllowed(
+                  services.data?.services.find((service) => service.name === advancedService),
+                  action,
+                )
               }
               onClick={() =>
                 setPending({
@@ -357,11 +361,17 @@ export function ServicesPage({
               <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
             </div>
           ) : services.error ? (
-            <p className="py-10 text-sm text-muted-foreground">
-              {t("services.dataUnavailable", {
-                message: errorMessage(services.error, t),
-              })}
-            </p>
+            <div className="flex flex-col items-start gap-3 py-10 text-sm text-muted-foreground">
+              <p>
+                {t("services.dataUnavailable", {
+                  message: errorMessage(services.error, t),
+                })}
+              </p>
+              <Button variant="outline" onClick={services.reload}>
+                <RefreshCw className="h-4 w-4" />
+                {t("common.retry")}
+              </Button>
+            </div>
           ) : (
             <Table>
               <TableHeader>

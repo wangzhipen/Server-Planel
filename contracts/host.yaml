@@ -134,6 +134,9 @@ schema:
       canStart: boolean
       canStop: boolean
       canRestart: boolean
+      canReload: boolean
+      canEnable: boolean
+      canDisable: boolean
       restartRequiresConfirmation: boolean
   V8ServiceList:
     fields:
@@ -152,6 +155,8 @@ schema:
       confirm: boolean
   V8ServiceActionRequest:
     fields:
+      hostId: string
+      serviceName: string
       action: string
       confirm: boolean
   V8ServiceActionResult:

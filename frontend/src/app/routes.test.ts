@@ -1,0 +1,21 @@
+import { describe, expect, it } from "vitest";
+import { APP_ROUTES, appPath, routeFromPath, routeMetadata, settingsSectionFromPath } from "./routes";
+
+describe("route metadata and compatibility paths", () => {
+  it("keeps one canonical dashboard and splits settings sections", () => {
+    expect(routeFromPath(appPath("/"))).toBe("dashboard");
+    expect(routeFromPath(appPath("/overview"))).toBe("dashboard");
+    expect(settingsSectionFromPath(appPath("/settings"))).toBe("general");
+    expect(settingsSectionFromPath(appPath("/settings/appearance"))).toBe("appearance");
+    expect(settingsSectionFromPath(appPath("/settings/ai"))).toBe("ai");
+    expect(APP_ROUTES.find((route) => route.key === "settings")?.path).toBe("/settings/general");
+  });
+
+  it("exposes title, navigation and host/capability metadata for route consumers", () => {
+    const metadata = routeMetadata(APP_ROUTES.find((route) => route.key === "monitor")!, "/app/monitor");
+    expect(metadata.titleKey).toBe("nav.monitor.label");
+    expect(metadata.navGroup).toBe("workspace");
+    expect(metadata.requiresHost).toBe(true);
+    expect(metadata.requiresCapability).toBe("monitoring");
+  });
+});

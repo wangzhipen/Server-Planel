@@ -43,6 +43,7 @@ import { useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
+import { hostAvailabilityMessage, resolveHostAvailability } from "@/lib/host-availability";
 
 function requireSuccess<T extends { success: boolean }>(
   response: T,
@@ -121,6 +122,16 @@ export function HostsPage({
     (host) => host.id === selectedHostId,
   );
   const system = capabilities.data?.system;
+  const availabilityState = resolveHostAvailability({
+    hostsLoaded: Boolean(hosts.data),
+    hostsCount: hosts.data?.hosts.length || 0,
+    selectedHostId,
+    selectedHostExists: Boolean(selectedHost),
+    connectionMode: selectedHost?.connectionMode,
+    agentStatus: capabilities.data?.agent.status,
+    capabilityReady: Boolean(capabilities.data && !capabilities.error),
+    capabilityKnown: Boolean(capabilities.data && !capabilities.error),
+  });
 
   async function createHost(event: FormEvent) {
     event.preventDefault();
@@ -420,7 +431,7 @@ export function HostsPage({
             ))}
             {!hosts.loading && !hosts.data?.hosts.length && (
               <p className="py-8 text-center text-sm text-muted-foreground">
-                {t("common.noHostData")}
+                {hostAvailabilityMessage(availabilityState, t, { isAdmin: true })}
               </p>
             )}
           </CardContent>

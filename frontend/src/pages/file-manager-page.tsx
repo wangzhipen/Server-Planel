@@ -56,6 +56,10 @@ import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { ErrorNotice } from "@/components/error-notice";
 import { formatBytes, formatRate } from "@/lib/formatters";
+import {
+  hostAvailabilityMessage,
+  resolveHostAvailability,
+} from "@/lib/host-availability";
 
 type Entry = {
   name?: string;
@@ -179,15 +183,25 @@ function useFileHost(preferredHostId?: string) {
     (mode === "direct" ||
       hasCapability(capabilities.data.agent.capabilities, "files")),
   );
+  const availabilityState = resolveHostAvailability({
+    hostsLoaded: hosts.data !== undefined,
+    hostsCount: hosts.data?.hosts.length ?? 0,
+    selectedHostId: hostId,
+    selectedHostExists: hostId ? Boolean(host) : undefined,
+    connectionMode: mode,
+    hostStatus: host?.enabled === false ? "disabled" : undefined,
+    agentStatus: capabilities.data?.agent.status,
+    capabilityReady: ready,
+    capabilityKnown: Boolean(capabilities.data && !capabilities.error),
+  });
   const message = capabilities.loading
     ? t("core.loading")
     : capabilities.error
       ? errorMessage(capabilities.error, t)
-      : ready
-        ? ""
-        : capabilities.data
-          ? t("core.noCapability")
-          : t("core.offlineHint");
+      : hostAvailabilityMessage(availabilityState, t, {
+          isAdmin: true,
+          capability: "files",
+        });
   return { hosts, host, hostId, setSelectedHostId, ready, message, mode };
 }
 

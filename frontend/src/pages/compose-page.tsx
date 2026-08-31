@@ -17,6 +17,7 @@ import { errorMessage } from "@/errors";
 import { ErrorNotice } from "@/components/error-notice";
 import { useToast } from "@/components/ui/toast";
 import { ToolResultRenderer } from "@/components/tool-result";
+import { hostAvailabilityMessage, resolveHostAvailability } from "@/lib/host-availability";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -91,17 +92,23 @@ export function ComposePage({
       hasCapability(agent?.capabilities, "docker")),
   );
   const hostReady = requestedReady ?? capabilityReady;
+  const availabilityState = resolveHostAvailability({
+    hostsLoaded: Boolean(hosts.data),
+    hostsCount: hosts.data?.hosts.length || 0,
+    selectedHostId: activeHostId,
+    selectedHostExists: Boolean(selectedHost),
+    connectionMode,
+    agentStatus: agent?.status,
+    capabilityReady,
+    capabilityKnown: Boolean(capabilities.data && !capabilities.error),
+  });
   const hostReadyMessage =
     requestedMessage ||
     (capabilities.loading
       ? t("core.loading")
       : capabilities.error
-        ? errorMessage(capabilities.error, t)
-        : capabilityReady
-          ? ""
-          : capabilities.data
-            ? t("core.noCapability")
-            : t("core.offlineHint"));
+        ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "docker" }) || errorMessage(capabilities.error, t)
+        : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "docker" }));
   const snapshot = useAsync(
     (signal) =>
       activeHostId && hostReady
@@ -239,13 +246,13 @@ export function ComposePage({
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex flex-col gap-2 md:flex-row">
+          <div className="flex min-w-0 flex-col gap-2 md:flex-row md:flex-wrap">
             <input
               aria-label={t("compose.file")}
               value={composeFile}
               onChange={(event) => setComposeFile(event.target.value)}
               placeholder="/opt/server-panel/compose/app/compose.yml"
-              className="h-10 flex-1 rounded-md border bg-background px-3 font-mono text-sm"
+              className="h-10 min-w-0 flex-1 rounded-md border bg-background px-3 font-mono text-sm"
             />
             <Button
               variant="outline"

@@ -5,6 +5,8 @@ import {
   appPath,
   appRelativePath,
   routeFromPath,
+  routeMetadata,
+  settingsSectionFromPath,
   type RouteKey,
 } from "@/app/routes";
 import { DashboardPage } from "@/pages/dashboard-page";
@@ -56,11 +58,12 @@ import {
 } from "@/stores/app-store";
 import { ThemeProvider } from "@/themes/theme-provider";
 import { ToastProvider } from "@/components/ui/toast";
+import { useToast } from "@/components/ui/toast";
 import { I18nProvider, useI18n } from "@/i18n";
 import { v8Api } from "@/api/v8";
 import { useAsync } from "@/hooks/use-async";
 
-function pageFor(route: RouteKey, onNavigate: (path: string) => void) {
+function pageFor(route: RouteKey, onNavigate: (path: string) => void, pathname = "") {
   if (route === "hosts") return <HostsPage onNavigate={onNavigate} />;
   if (route === "search") return <GlobalSearchPage onNavigate={onNavigate} />;
   if (route === "notifications")
@@ -91,8 +94,8 @@ function pageFor(route: RouteKey, onNavigate: (path: string) => void) {
   if (route === "settings")
     return (
       <>
-        <SettingsPage />
-        <ProviderRegistryPage />
+        <SettingsPage section={settingsSectionFromPath(pathname)} />
+        {settingsSectionFromPath(pathname) === "ai" && <ProviderRegistryPage />}
       </>
     );
   return <DashboardPage onNavigate={onNavigate} />;
@@ -126,13 +129,28 @@ function AppContent() {
   const [pathname, setPathname] = useState(() => window.location.pathname);
   const [hostRevision, setHostRevision] = useState(0);
   const route = routeFromPath(pathname);
-  const metadata =
-    APP_ROUTES.find((item) => item.key === route) || APP_ROUTES[0];
+  const metadata = routeMetadata(
+    APP_ROUTES.find((item) => item.key === route) || APP_ROUTES[0],
+    pathname,
+  );
   const workspaceMatch = appRelativePath(pathname).match(
     /^\/hosts\/([^/]+)(?:\/([^/]+))?\/?$/,
   );
+  const workspaceRoute = workspaceMatch?.[2] || "dashboard";
+  const headerMetadata = workspaceMatch
+    ? routeMetadata(
+        APP_ROUTES.find((item) => item.key === workspaceRoute) || APP_ROUTES[0],
+        pathname,
+      )
+    : metadata;
 
   useEffect(() => {
+    if (appRelativePath(pathname) === "/settings") {
+      const nextPath = appPath("/settings/general");
+      window.history.replaceState({}, "", nextPath);
+      setPathname(nextPath);
+      return;
+    }
     const onPopState = () => setPathname(window.location.pathname);
     const onAppNavigate = (event: Event) => {
       const path = (event as CustomEvent<{ path?: string }>).detail?.path;
@@ -150,7 +168,7 @@ function AppContent() {
         onHostReset,
       );
     };
-  }, []);
+  }, [pathname]);
 
   function navigate(path: string) {
     const nextPath = appPath(path);
@@ -166,17 +184,18 @@ function AppContent() {
       onNavigate={navigate}
     />
   ) : (
-    pageFor(route, navigate)
+    pageFor(route, navigate, pathname)
   );
   return (
     <ThemeProvider>
       <AppStoreProvider>
-        <HostContextReconciler />
+        <HostContextReconciler pathname={pathname} />
         <ToastProvider>
+          <HostAccessNotice />
           <MainLayout
             activeRoute={route}
-            title={t(metadata.labelKey)}
-            description={t(metadata.descriptionKey)}
+            title={t(headerMetadata.titleKey || headerMetadata.labelKey)}
+            description={t(headerMetadata.descriptionKey)}
             onNavigate={navigate}
           >
             <RouteErrorBoundary
@@ -196,8 +215,8 @@ function AppContent() {
   );
 }
 
-function HostContextReconciler() {
-  const { selectedHostId, setSelectedHostId } = useAppStore();
+function HostContextReconciler({ pathname }: { pathname: string }) {
+  const { selectedHostId, setSelectedHostId, invalidateSelectedHost } = useAppStore();
   const hosts = useAsync(
     (signal) => v8Api.listHosts({ signal }),
     [],
@@ -205,8 +224,28 @@ function HostContextReconciler() {
   );
   useEffect(() => {
     if (!hosts.data?.hosts) return;
+    const workspaceMatch = appRelativePath(pathname).match(/^\/hosts\/([^/]+)/);
+    const requestedHostId = workspaceMatch?.[1] ? decodeURIComponent(workspaceMatch[1]) : "";
+    if (requestedHostId && !hosts.data.hosts.some((host) => host.id === requestedHostId)) {
+      invalidateSelectedHost(requestedHostId, { status: 404 });
+      return;
+    }
     const next = reconcileHostSelection(selectedHostId, hosts.data.hosts.map((host) => host.id));
     if (next !== selectedHostId) setSelectedHostId(next);
-  }, [hosts.data, selectedHostId, setSelectedHostId]);
+  }, [hosts.data, pathname, selectedHostId, setSelectedHostId, invalidateSelectedHost]);
+  return null;
+}
+
+function HostAccessNotice() {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  useEffect(() => {
+    const listener = (event: Event) => {
+      const status = Number((event as CustomEvent<{ status?: number }>).detail?.status);
+      toast(status === 403 ? t("errors.forbidden") : t("errors.notFound"), t("hostAvailability.permissionDenied"));
+    };
+    window.addEventListener("server-panel:host-invalid", listener);
+    return () => window.removeEventListener("server-panel:host-invalid", listener);
+  }, [t, toast]);
   return null;
 }

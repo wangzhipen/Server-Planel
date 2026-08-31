@@ -4,8 +4,9 @@ import { appPath, appRelativePath } from "@/app/routes";
 const HOST_STORAGE_KEY = "server-panel-selected-host";
 const HOST_SECTIONS = new Set(["monitor", "terminal", "files", "transfers", "services", "processes", "ports", "software", "cron", "network", "docker", "compose", "websites", "database", "backups", "diagnostic"]);
 
-export interface HostContextResetDetail { previousHostId: string; currentHostId: string; }
+export interface HostContextResetDetail { previousHostId: string; currentHostId: string; status?: number; }
 export interface SetHostOptions { syncUrl?: boolean; }
+export interface InvalidateHostOptions { status?: number; }
 export function reconcileHostSelection(selectedHostId: string, accessibleHostIds: readonly string[]) {
   if (selectedHostId && accessibleHostIds.includes(selectedHostId)) return selectedHostId;
   return accessibleHostIds[0] || "";
@@ -13,7 +14,7 @@ export function reconcileHostSelection(selectedHostId: string, accessibleHostIds
 interface AppStoreValue {
   selectedHostId: string;
   setSelectedHostId: (hostId: string, options?: SetHostOptions) => void;
-  invalidateSelectedHost: (hostId: string) => void;
+  invalidateSelectedHost: (hostId: string, options?: InvalidateHostOptions) => void;
 }
 
 const AppStoreContext = createContext<AppStoreValue | null>(null);
@@ -32,12 +33,13 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       return hostId;
     });
   }, []);
-  const invalidateSelectedHost = useCallback((hostId: string) => {
+  const invalidateSelectedHost = useCallback((hostId: string, options: InvalidateHostOptions = {}) => {
     setSelectedHostIdState((previousHostId) => {
       if (!hostId || previousHostId !== hostId) return previousHostId;
       if (typeof window !== "undefined") {
         window.localStorage.removeItem(HOST_STORAGE_KEY);
-        window.dispatchEvent(new CustomEvent<HostContextResetDetail>("server-panel:host-context-reset", { detail: { previousHostId, currentHostId: "" } }));
+        window.dispatchEvent(new CustomEvent<HostContextResetDetail>("server-panel:host-context-reset", { detail: { previousHostId, currentHostId: "", status: options.status } }));
+        window.dispatchEvent(new CustomEvent("server-panel:host-invalid", { detail: { hostId, status: options.status || 404 } }));
         syncHostUrl("");
       }
       return "";
@@ -46,7 +48,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const listener = (event: Event) => {
       const hostId = String((event as CustomEvent<{ hostId?: string }>).detail?.hostId || "");
-      if (hostId) invalidateSelectedHost(hostId);
+      if (hostId) invalidateSelectedHost(hostId, { status: Number((event as CustomEvent<{ status?: number }>).detail?.status) || undefined });
     };
     window.addEventListener("server-panel:host-access-error", listener);
     return () => window.removeEventListener("server-panel:host-access-error", listener);
@@ -83,8 +85,7 @@ function syncHostUrl(hostId: string) {
   const relative = appRelativePath(window.location.pathname);
   if (!hostId) {
     const workspaceMatch = relative.match(/^\/hosts\/[^/]+(?:\/([^/]+))?/);
-    const section = workspaceMatch?.[1] || "overview";
-    const nextPath = workspaceMatch ? appPath("/" + section) : window.location.pathname;
+    const nextPath = workspaceMatch ? appPath("/") : window.location.pathname;
     const url = new URL(window.location.href);
     url.pathname = nextPath;
     url.searchParams.delete("hostId");

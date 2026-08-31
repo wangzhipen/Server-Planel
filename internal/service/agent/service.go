@@ -82,6 +82,9 @@ type ServiceCapability struct {
 	CanStart               bool   `json:"canStart"`
 	CanStop                bool   `json:"canStop"`
 	CanRestart             bool   `json:"canRestart"`
+	CanReload              bool   `json:"canReload"`
+	CanEnable              bool   `json:"canEnable"`
+	CanDisable             bool   `json:"canDisable"`
 	RestartRequiresConfirm bool   `json:"restartRequiresConfirmation"`
 }
 
@@ -166,7 +169,7 @@ func NormalizeCapabilities(values []string) []string {
 		"terminal":            {"terminal.open", "terminal.resize"},
 		"docker_management":   {"docker.read", "docker.container.manage", "docker.image.read", "docker.network.read", "docker.volume.read"},
 		"docker_compose":      {"docker.compose"},
-		"systemd":             {"service.list", "service.status", "service.logs", "service.start", "service.stop", "service.restart"},
+		"systemd":             {"service.list", "service.status", "service.logs", "service.start", "service.stop", "service.restart", "service.reload", "service.enable", "service.disable"},
 		"database_management": {"database.read", "database.manage"},
 	}
 	seen := map[string]struct{}{}
@@ -201,6 +204,9 @@ func applyServicePermissions(actor hosts.User, services []ServiceCapability) []S
 		services[index].CanStart = false
 		services[index].CanStop = false
 		services[index].CanRestart = false
+		services[index].CanReload = false
+		services[index].CanEnable = false
+		services[index].CanDisable = false
 		services[index].RestartRequiresConfirm = false
 	}
 	return services
@@ -242,7 +248,7 @@ func (s *Service) ServiceAction(ctx context.Context, actor hosts.User, hostID, s
 		return hosts.ErrDenied
 	}
 	action = strings.ToLower(strings.TrimSpace(action))
-	if action != "start" && action != "stop" && action != "restart" {
+	if action != "start" && action != "stop" && action != "restart" && action != "reload" && action != "enable" && action != "disable" {
 		return hostoperations.ErrInvalidRequest
 	}
 	if !confirm {
@@ -411,7 +417,7 @@ func restartableService(name, status string) bool {
 
 func newServiceCapability(name, status string) ServiceCapability {
 	allowed := restartableService(name, status)
-	return ServiceCapability{Name: name, Status: status, CanViewLogs: true, CanStart: allowed, CanStop: allowed, CanRestart: allowed, RestartRequiresConfirm: allowed}
+	return ServiceCapability{Name: name, Status: status, CanViewLogs: true, CanStart: allowed, CanStop: allowed, CanRestart: allowed, CanReload: allowed, CanEnable: allowed, CanDisable: allowed, RestartRequiresConfirm: allowed}
 }
 
 func serviceCapabilityAllows(services []ServiceCapability, name, action string) bool {
@@ -426,6 +432,12 @@ func serviceCapabilityAllows(services []ServiceCapability, name, action string) 
 			return service.CanStop
 		case "restart":
 			return service.CanRestart
+		case "reload":
+			return service.CanReload
+		case "enable":
+			return service.CanEnable
+		case "disable":
+			return service.CanDisable
 		}
 		return false
 	}

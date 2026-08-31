@@ -116,6 +116,6 @@
     getAICapabilityOverride: getAICapabilityOverride, saveAICapabilityOverride: saveAICapabilityOverride, deleteAICapabilityOverride: deleteAICapabilityOverride,
     listDeploymentCatalog: listDeploymentCatalog, listDeployments: listDeployments, planDeployment: planDeployment, createDeployment: createDeployment,
      getDeployment: getDeployment, getDeploymentLogs: getDeploymentLogs, startDeployment: startDeployment, rollbackDeployment: rollbackDeployment, cancelDeployment: cancelDeployment, retryDeployment: retryDeployment,
-    contractHash: "f33e4466503618c113f5b3470cd2383e7f408f5d6a3f29e040566342dbae3cbf"
+    contractHash: "43bc41f616cda992fb48cf17d1d3ea1b4b1c90a6f7548fd020ae033f2e57b9db"
   });
 })(globalThis);

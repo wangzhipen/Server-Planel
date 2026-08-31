@@ -6,6 +6,7 @@ import { useAppStore } from "@/stores/app-store";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/themes/theme-provider";
 import { useI18n } from "@/i18n";
+import { PageHeader } from "@/components/page-header";
 
 function requireSuccess<T extends { success?: boolean }>(
   response: T,
@@ -60,6 +61,13 @@ export function Header({
     [],
     { passSignal: true, dedupKey: "current-session" },
   );
+  const selectedHost = hosts.data?.hosts.find((host) => host.id === selectedHostId);
+  useEffect(() => {
+    const hostLabel = selectedHost?.name || selectedHost?.address;
+    document.title = hostLabel
+      ? `${title} · ${hostLabel} · ${t("app.brand")}`
+      : `${title} · ${t("app.brand")}`;
+  }, [selectedHost?.address, selectedHost?.name, t, title]);
   useEffect(() => {
     if (!selectedHostId && hosts.data?.hosts[0])
       setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
@@ -90,10 +98,7 @@ export function Header({
             <Menu className="h-5 w-5" />
           </Button>
         )}
-        <div className="min-w-0">
-          <p className="text-lg font-semibold tracking-tight">{title}</p>
-          <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>
-        </div>
+        <PageHeader title={title} description={description} />
       </div>
       <div className="flex items-center gap-2">
         <select

@@ -31,6 +31,7 @@ import { useToast } from "@/components/ui/toast";
 import { createTranslator, useI18n, type Translator } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { hasCapability } from "@/api/capabilities";
+import { hostAvailabilityMessage, resolveHostAvailability } from "@/lib/host-availability";
 import { statusLabel } from "@/i18n/status";
 import {
   AIMessageContent,
@@ -148,17 +149,23 @@ export function DiagnosticPage({
       hasCapability(agent?.capabilities, "monitoring")),
   );
   const hostReady = requestedHostReady ?? capabilityReady;
+  const availabilityState = resolveHostAvailability({
+    hostsLoaded: Boolean(hosts.data),
+    hostsCount: hosts.data?.hosts.length || 0,
+    selectedHostId: activeHostId,
+    selectedHostExists: Boolean(selectedHost),
+    connectionMode,
+    agentStatus: agent?.status,
+    capabilityReady,
+    capabilityKnown: Boolean(hostCapabilities.data && !hostCapabilities.error),
+  });
   const hostReadyMessage =
     requestedHostReadyMessage ||
     (hostCapabilities.loading
       ? t("core.loading")
       : hostCapabilities.error
-        ? errorMessage(hostCapabilities.error, t)
-        : capabilityReady
-          ? ""
-          : hostCapabilities.data
-            ? t("core.noCapability")
-            : t("core.offlineHint"));
+        ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "monitoring" }) || errorMessage(hostCapabilities.error, t)
+        : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "monitoring" }));
   const providers = useAsync(
     (signal) =>
       v8Api

@@ -1,7 +1,7 @@
 import type { Translator } from "./index";
 
 const statusKeys = {
-  online: "status.online", offline: "status.offline", active: "status.active", running: "status.running", stopped: "status.stopped", failed: "status.failed", dead: "status.dead", pending: "status.pending", success: "status.success", error: "status.error", unknown: "status.unknown", collecting: "status.collecting", analyzing: "status.analyzing", completed: "status.completed", enabled: "status.enabled", disabled: "status.disabled", available: "status.available", waiting: "status.waiting",
+  online: "status.online", offline: "status.offline", active: "status.active", inactive: "status.inactive", activating: "status.activating", deactivating: "status.deactivating", running: "status.running", stopped: "status.stopped", failed: "status.failed", dead: "status.dead", pending: "status.pending", success: "status.success", error: "status.error", unknown: "status.unknown", collecting: "status.collecting", analyzing: "status.analyzing", completed: "status.completed", enabled: "status.enabled", disabled: "status.disabled", available: "status.available", waiting: "status.waiting",
   high: "status.high", medium: "status.medium", low: "status.low", critical: "status.critical", warning: "status.warning", info: "status.info", installed: "status.installed", checking: "status.checking", installing: "status.installing", deploying: "status.deploying", health_check: "status.health_check", rollback: "status.rollback", cancelled: "status.cancelled", applied: "status.applied", succeeded: "status.succeeded", skipped: "status.skipped", queued: "status.queued", paused: "status.paused", interrupted: "status.interrupted", healthy: "status.healthy", degraded: "status.degraded", ready: "status.ready", unconfigured: "status.unconfigured", unavailable: "status.unavailable",
 } as const;
 
@@ -18,5 +18,8 @@ export function actionLabel(value: string | undefined | null, t: Translator) {
   if (key === "start") return t("common.start");
   if (key === "stop") return t("common.stop");
   if (key === "restart") return t("common.restart");
+  if (key === "reload") return t("actions.reload");
+  if (key === "enable") return t("actions.enable");
+  if (key === "disable") return t("actions.disable");
   return value || t("common.operation");
 }

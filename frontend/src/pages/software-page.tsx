@@ -11,6 +11,7 @@ import { useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { hasCapability } from "@/api/capabilities";
+import { hostAvailabilityMessage, resolveHostAvailability } from "@/lib/host-availability";
 
 export function SoftwarePage({ hostId: preferredHostId, locked = false, hostReady: requestedHostReady, hostReadyMessage: requestedHostReadyMessage }: { hostId?: string; locked?: boolean; hostReady?: boolean; hostReadyMessage?: string } = {}) {
   const { t } = useI18n();
@@ -24,7 +25,8 @@ export function SoftwarePage({ hostId: preferredHostId, locked = false, hostRead
   const agent = capabilities.data?.agent;
   const capabilityReady = Boolean(activeHostId && capabilities.data && !capabilities.error && (connectionMode === "direct" || agent?.status === "online") && (connectionMode === "direct" || hasCapability(agent?.capabilities, "software")));
   const effectiveHostReady = requestedHostReady ?? capabilityReady;
-  const effectiveHostReadyMessage = requestedHostReadyMessage || (capabilities.loading ? t("core.loading") : capabilities.error ? errorMessage(capabilities.error, t) : capabilityReady ? "" : capabilities.data ? t("core.noCapability") : t("core.offlineHint"));
+  const availabilityState = resolveHostAvailability({ hostsLoaded: hosts.data !== undefined, hostsCount: hosts.data?.hosts.length ?? 0, selectedHostId: activeHostId, selectedHostExists: activeHostId ? Boolean(selectedHost) : undefined, connectionMode, hostStatus: selectedHost?.enabled === false ? "disabled" : undefined, agentStatus: agent?.status, capabilityReady: effectiveHostReady, capabilityKnown: Boolean(capabilities.data && !capabilities.error) });
+  const effectiveHostReadyMessage = requestedHostReadyMessage || (capabilities.loading ? t("core.loading") : capabilities.error ? errorMessage(capabilities.error, t) : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "software" }));
 
   return <div className="space-y-6">
     <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end"><div><p className="text-2xl font-semibold tracking-tight">{t("software.title")}</p><p className="mt-1 text-sm text-muted-foreground">{t("software.description")}</p></div><div className="flex gap-2">{!locked && <select aria-label={t("common.selectHost")} value={activeHostId} onChange={(event) => setSelectedHostId(event.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm"><option value="">{t("common.selectHost")}</option>{hosts.data?.hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</select>}<Button variant="outline" onClick={capabilities.reload} disabled={!effectiveHostReady}><RefreshCw className="h-4 w-4" />{t("common.refresh")}</Button></div></div>

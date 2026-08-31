@@ -43,6 +43,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import {
+  hostAvailabilityMessage,
+  resolveHostAvailability,
+} from "@/lib/host-availability";
 
 type Row = Record<string, any>;
 function requireSuccess<T extends { success?: boolean }>(
@@ -120,13 +124,25 @@ function useSoftwareHost(preferredHostId?: string) {
     (mode === "direct" ||
       hasCapability(capabilities.data.agent.capabilities, "software")),
   );
+  const availabilityState = resolveHostAvailability({
+    hostsLoaded: hosts.data !== undefined,
+    hostsCount: hosts.data?.hosts.length ?? 0,
+    selectedHostId: hostId,
+    selectedHostExists: hostId ? Boolean(host) : undefined,
+    connectionMode: mode,
+    hostStatus: host?.enabled === false ? "disabled" : undefined,
+    agentStatus: capabilities.data?.agent.status,
+    capabilityReady: ready,
+    capabilityKnown: Boolean(capabilities.data && !capabilities.error),
+  });
   const message = capabilities.loading
     ? t("core.loading")
     : capabilities.error
       ? errorMessage(capabilities.error, t)
-      : ready
-        ? ""
-        : t("core.offlineHint");
+      : hostAvailabilityMessage(availabilityState, t, {
+          isAdmin: true,
+          capability: "software",
+        });
   return {
     hosts,
     host,

@@ -28,6 +28,7 @@ import {
 import { useAsync } from "@/hooks/use-async";
 import { useAppStore } from "@/stores/app-store";
 import { hasCapability } from "@/api/capabilities";
+import { hostAvailabilityMessage, resolveHostAvailability } from "@/lib/host-availability";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -272,6 +273,18 @@ export function AIAssistantPage() {
     ).toLowerCase() === "direct" ||
       hasCapability(hostCapabilities.data.agent.capabilities, "monitoring")),
   );
+  const selectedHost = hosts.data?.hosts.find((item) => item.id === selectedHostId);
+  const availabilityState = resolveHostAvailability({
+    hostsLoaded: Boolean(hosts.data),
+    hostsCount: hosts.data?.hosts.length || 0,
+    selectedHostId,
+    selectedHostExists: Boolean(selectedHost),
+    connectionMode: String(selectedHost?.connectionMode || "agent"),
+    agentStatus: hostCapabilities.data?.agent.status,
+    capabilityReady: hostReady,
+    capabilityKnown: Boolean(hostCapabilities.data && !hostCapabilities.error),
+  });
+  const hostAvailabilityHint = hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "monitoring" });
   useEffect(() => {
     if (!selectedHostId && hosts.data?.hosts[0])
       setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
@@ -410,7 +423,7 @@ export function AIAssistantPage() {
       return;
     }
     if (!hostReady) {
-      toast(t("errors.hostOffline"), t("core.offlineHint"));
+      toast(t("errors.hostOffline"), hostAvailabilityHint || t("core.offlineHint"));
       return;
     }
     const nextMessages = [
@@ -741,7 +754,7 @@ export function AIAssistantPage() {
               <p>{t("ai.hostPermission")}</p>
               <p>{t("ai.auditCalls")}</p>
               <p>{t("ai.noDangerousCommands")}</p>
-              <p>{hostReady ? t("ai.hostReady") : t("ai.hostNotReady")}</p>
+              <p>{hostReady ? t("ai.hostReady") : hostAvailabilityHint || t("ai.hostNotReady")}</p>
             </CardContent>
           </Card>
           {!provider && (

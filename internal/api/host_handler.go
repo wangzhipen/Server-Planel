@@ -201,6 +201,10 @@ func (h *HostHandler) ServiceAction(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid service action request"})
 		return
 	}
+	if input.HostID != c.Param("hostId") || input.ServiceName != c.Param("serviceName") {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "service target does not match request path"})
+		return
+	}
 	if err := h.agentService.ServiceAction(c.Request.Context(), actor, c.Param("hostId"), c.Param("serviceName"), input.Action, input.Confirm); err != nil {
 		writeServiceError(c, err)
 		return

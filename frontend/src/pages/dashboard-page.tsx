@@ -68,12 +68,12 @@ export function DashboardPage({
               <Sparkles className="mr-1 h-3.5 w-3.5" />
               {t("dashboard.badge")}
             </Badge>
-            <h1 className="mt-5 text-3xl font-semibold tracking-tight md:text-4xl">
+            <h2 className="mt-5 text-3xl font-semibold tracking-tight md:text-4xl">
               {t("dashboard.titleStart")}
               <span className="text-blue-300">
                 {t("dashboard.titleEmphasis")}
               </span>
-            </h1>
+            </h2>
             <p className="mt-3 max-w-xl text-sm leading-6 text-slate-300">
               {t("dashboard.intro")}
             </p>

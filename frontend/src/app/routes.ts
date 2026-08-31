@@ -63,6 +63,11 @@ export interface AppRoute {
   descriptionKey: string;
   path: string;
   icon: LucideIcon;
+  titleKey?: string;
+  navGroup?: string;
+  requiresHost?: boolean;
+  requiresCapability?: string;
+  settingsSection?: string;
 }
 
 export const APP_ROUTES: AppRoute[] = [
@@ -259,7 +264,7 @@ export const APP_ROUTES: AppRoute[] = [
     key: "settings",
     labelKey: "nav.settings.label",
     descriptionKey: "nav.settings.description",
-    path: "/settings",
+    path: "/settings/general",
     icon: Settings2,
   },
 ];
@@ -314,4 +319,25 @@ export function routeFromPath(pathname: string): RouteKey {
   if (pathname.startsWith("/plugins")) return "plugins";
   if (pathname.startsWith("/deployments")) return "deployments";
   return "dashboard";
+}
+
+export function settingsSectionFromPath(pathname: string) {
+  const relative = appRelativePath(pathname);
+  const match = relative.match(/^\/settings(?:\/([^/]+))?/);
+  const section = match?.[1];
+  return section === "appearance" || section === "runtime" || section === "agent" || section === "ai" ? section : "general";
+}
+
+export function routeMetadata(route: AppRoute, pathname = "") {
+  const capabilityByRoute: Partial<Record<RouteKey, string>> = {
+    monitor: "monitoring", terminal: "terminal", files: "files", services: "services", processes: "processes", ports: "network", software: "software", cron: "cron", network: "network", docker: "docker", compose: "docker", websites: "website", database: "database", backups: "backup", diagnostic: "monitoring",
+  };
+  return {
+    ...route,
+    titleKey: route.titleKey || route.labelKey,
+    navGroup: route.navGroup || (route.key === "settings" ? "settings" : "workspace"),
+    requiresHost: route.requiresHost ?? ["monitor", "terminal", "files", "services", "processes", "ports", "software", "cron", "network", "docker", "compose", "websites", "database", "backups", "diagnostic"].includes(route.key),
+    requiresCapability: route.requiresCapability || capabilityByRoute[route.key],
+    settingsSection: route.key === "settings" ? settingsSectionFromPath(pathname) : undefined,
+  };
 }
