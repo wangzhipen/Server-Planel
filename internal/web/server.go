@@ -289,58 +289,24 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	authorize := func(ctx context.Context, principal v8server.Principal, request *http.Request) error {
 		path := request.URL.Path
 		actor := hosts.User{ID: principal.ID, Role: principal.Role}
-		switch {
-		case strings.HasPrefix(path, "/api/v8/hosts"):
-			if request.Method != http.MethodGet && request.Method != http.MethodPost {
-				return errors.New("V8 host route method is not configured")
+		permission, covered := v8RoutePermission(path, request.Method)
+		if !covered {
+			return errors.New("V8 route permission is not configured")
+		}
+		switch permission {
+		case "authenticated":
+			return nil
+		case "admin":
+			if principal.Role != "admin" {
+				return errors.New("admin access required")
 			}
-			hostID := v8HostID(path)
-			if hostID == "" {
-				return nil
-			}
+			return nil
+		case "host-access":
 			if s.services.Hosts == nil {
 				return errors.New("host permission is unavailable")
 			}
-			_, err := s.services.Hosts.AuthorizeHost(actor, hostID)
+			_, err := s.services.Hosts.AuthorizeHost(actor, v8HostID(path))
 			return err
-		case strings.HasPrefix(path, "/api/v8/mcp"):
-			if path == "/api/v8/mcp/invoke" && request.Method == http.MethodPost {
-				return nil
-			}
-			if request.Method != http.MethodGet && principal.Role != "admin" {
-				return errors.New("admin access required")
-			}
-			return nil
-		case strings.HasPrefix(path, "/api/v8/ai"):
-			if strings.Contains(path, "/capability") || path == "/api/v8/ai/providers" && request.Method != http.MethodGet || strings.HasPrefix(path, "/api/v8/ai/providers/") && request.Method != http.MethodGet {
-				if principal.Role != "admin" {
-					return errors.New("admin access required")
-				}
-			}
-			return nil
-		case strings.HasPrefix(path, "/api/v8/plugins"):
-			if request.Method != http.MethodGet && principal.Role != "admin" {
-				return errors.New("admin access required")
-			}
-			return nil
-		case strings.HasPrefix(path, "/api/v8/deployments"):
-			// Planning is read-only and still performs HostAccessResolver checks
-			// in the deployment service. Mutating lifecycle operations remain
-			// administrator-only.
-			if path == "/api/v8/deployments/plan" && request.Method == http.MethodPost {
-				return nil
-			}
-			if request.Method != http.MethodGet && principal.Role != "admin" {
-				return errors.New("admin access required")
-			}
-			return nil
-		case strings.HasPrefix(path, "/api/v8/dashboard"):
-			return nil
-		case strings.HasPrefix(path, "/api/v8/credentials"):
-			if request.Method != http.MethodGet {
-				return errors.New("credential route method is not configured")
-			}
-			return nil
 		default:
 			return errors.New("V8 route permission is not configured")
 		}
@@ -370,7 +336,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		RateLimit:           v8server.NewRateLimiter(120, time.Minute),
 		TrustContractHeader: true,
 	})
-	service := hostservice.NewHostService(hostrepository.NewAccessAdapter(s.services.Hosts))
+	service := hostservice.NewHostService(hostrepository.NewAccessAdapter(s.services.Hosts), s.services.HostManager)
 	v8api.RegisterHostRoutes(gateway.API(), v8api.NewHostHandler(service, agentv8service.NewService(s.services.Hosts, s.services.Agents, s.services.Inventory, agentv8service.Options{Operations: s.services.Operations, Audit: s.services.Audit})))
 	v8api.RegisterDashboardRoutes(gateway.API(), v8api.NewDashboardHandler(dashboardv8service.NewService(s.services.Dashboard)))
 	v8api.RegisterDockerRoutes(gateway.API(), v8api.NewDockerHandler(dockerv8service.NewService(s.services.DockerController, s.services.Hosts)))
@@ -391,6 +357,160 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterAIRoutes(gateway.API(), v8api.NewAIHandler(aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit)))
 	v8api.RegisterSessionRoutes(gateway.API(), v8api.NewSessionHandler())
 	return gateway
+}
+
+// v8RoutePermission is the single Gateway policy table. It is intentionally
+// independent from Gin route registration so the contract coverage test can
+// verify every generated V8 route is fail-closed and authorized.
+func v8RoutePermission(path, method string) (string, bool) {
+	if path == "/api/v8/session" && method == http.MethodGet {
+		return "authenticated", true
+	}
+	if path == "/api/v8/credentials" && method == http.MethodGet {
+		return "authenticated", true
+	}
+	if path == "/api/v8/dashboard/operations" && method == http.MethodGet {
+		return "authenticated", true
+	}
+	if path == "/api/v8/hosts" {
+		switch method {
+		case http.MethodGet:
+			return "authenticated", true
+		case http.MethodPost:
+			return "admin", true
+		}
+	}
+	if strings.HasPrefix(path, "/api/v8/hosts/") {
+		suffix := strings.TrimPrefix(path, "/api/v8/hosts/")
+		parts := strings.Split(suffix, "/")
+		if len(parts) >= 2 {
+			switch {
+			case len(parts) == 2 && parts[1] == "docker" && method == http.MethodGet:
+				return "host-access", true
+			case len(parts) == 2 && parts[1] == "docker" && method == http.MethodPost:
+				return "host-access", true
+			case len(parts) == 3 && parts[1] == "docker" && parts[2] == "logs" && method == http.MethodGet:
+				return "host-access", true
+			case len(parts) == 2 && parts[1] == "capabilities" && method == http.MethodGet:
+				return "host-access", true
+			case len(parts) == 2 && parts[1] == "services" && method == http.MethodGet:
+				return "host-access", true
+			case len(parts) == 4 && parts[1] == "services" && parts[3] == "logs" && method == http.MethodGet:
+				return "host-access", true
+			case len(parts) == 4 && parts[1] == "services" && (parts[3] == "restart" || parts[3] == "action") && method == http.MethodPost:
+				return "host-access", true
+			}
+		}
+		if len(parts) == 1 {
+			switch method {
+			case http.MethodGet:
+				return "host-access", true
+			case http.MethodPatch, http.MethodDelete:
+				return "admin", true
+			}
+		}
+	}
+	if strings.HasPrefix(path, "/api/v8/ai/") {
+		switch path {
+		case "/api/v8/ai/chat":
+			return "authenticated", method == http.MethodPost
+		case "/api/v8/ai/diagnostics":
+			return "host-access", method == http.MethodPost
+		case "/api/v8/ai/providers":
+			if method == http.MethodGet {
+				return "authenticated", true
+			}
+			if method == http.MethodPost {
+				return "admin", true
+			}
+		case "/api/v8/ai/conversations":
+			if method == http.MethodGet || method == http.MethodPost {
+				return "authenticated", true
+			}
+		}
+		if strings.HasPrefix(path, "/api/v8/ai/conversations/") {
+			parts := strings.Split(strings.TrimPrefix(path, "/api/v8/ai/conversations/"), "/")
+			if len(parts) == 1 && (method == http.MethodGet || method == http.MethodPatch || method == http.MethodDelete) {
+				return "authenticated", true
+			}
+		}
+		if strings.HasPrefix(path, "/api/v8/ai/providers/") {
+			parts := strings.Split(strings.TrimPrefix(path, "/api/v8/ai/providers/"), "/")
+			switch {
+			case len(parts) == 1 && method == http.MethodGet:
+				return "authenticated", true
+			case len(parts) == 1 && (method == http.MethodPatch || method == http.MethodDelete):
+				return "admin", true
+			case len(parts) == 2 && parts[1] == "capability" && (method == http.MethodGet || method == http.MethodPost):
+				return "admin", true
+			case len(parts) == 2 && parts[1] == "capability-override" && (method == http.MethodGet || method == http.MethodPost || method == http.MethodDelete):
+				return "admin", true
+			case len(parts) == 2 && parts[1] == "test" && method == http.MethodPost:
+				return "admin", true
+			}
+		}
+	}
+	if strings.HasPrefix(path, "/api/v8/mcp/") {
+		if path == "/api/v8/mcp/invoke" && method == http.MethodPost {
+			return "host-access", true
+		}
+		if (path == "/api/v8/mcp/contract" || path == "/api/v8/mcp/tools" || path == "/api/v8/mcp/connectors") && method == http.MethodGet {
+			return "authenticated", true
+		}
+		if path == "/api/v8/mcp/connectors" && method == http.MethodPost {
+			return "admin", true
+		}
+		if strings.HasPrefix(path, "/api/v8/mcp/connectors/") && (method == http.MethodPatch || method == http.MethodDelete) {
+			return "admin", true
+		}
+	}
+	if path == "/api/v8/plugins" {
+		if method == http.MethodGet {
+			return "authenticated", true
+		}
+		if method == http.MethodPost {
+			return "admin", true
+		}
+	}
+	if strings.HasPrefix(path, "/api/v8/plugins/") {
+		parts := strings.Split(strings.TrimPrefix(path, "/api/v8/plugins/"), "/")
+		switch {
+		case len(parts) == 1 && method == http.MethodGet:
+			return "authenticated", true
+		case len(parts) == 1 && method == http.MethodDelete:
+			return "admin", true
+		case len(parts) == 2 && parts[1] == "contract" && method == http.MethodGet:
+			return "authenticated", true
+		case len(parts) == 2 && parts[1] == "state" && method == http.MethodPatch:
+			return "admin", true
+		}
+	}
+	if path == "/api/v8/deployments/catalog" && method == http.MethodGet {
+		return "authenticated", true
+	}
+	if path == "/api/v8/deployments" {
+		if method == http.MethodGet {
+			return "authenticated", true
+		}
+		if method == http.MethodPost {
+			return "admin", true
+		}
+	}
+	if path == "/api/v8/deployments/plan" && method == http.MethodPost {
+		return "host-access", true
+	}
+	if strings.HasPrefix(path, "/api/v8/deployments/") {
+		parts := strings.Split(strings.TrimPrefix(path, "/api/v8/deployments/"), "/")
+		switch {
+		case len(parts) == 1 && method == http.MethodGet:
+			return "authenticated", true
+		case len(parts) == 2 && parts[1] == "logs" && method == http.MethodGet:
+			return "authenticated", true
+		case len(parts) == 2 && (parts[1] == "start" || parts[1] == "rollback" || parts[1] == "cancel" || parts[1] == "retry") && method == http.MethodPost:
+			return "admin", true
+		}
+	}
+	return "", false
 }
 
 func v8HostID(path string) string {

@@ -12,9 +12,8 @@ import {
   Sparkles,
 } from "lucide-react";
 import { v8Api, type V8HostCapabilities } from "@/api/v8";
-import { coreApi } from "@/api/core";
 import { useAsync } from "@/hooks/use-async";
-import { useAppStore } from "@/stores/app-store";
+import { reconcileHostSelection, useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -72,6 +71,7 @@ export function HostsPage({
     name: "",
     address: "",
     connectionMode: "agent",
+    credentialId: "",
   });
   const [editing, setEditing] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
@@ -86,9 +86,18 @@ export function HostsPage({
     [],
     { passSignal: true, dedupKey: "hosts-list" },
   );
+  const credentials = useAsync(
+    (signal) => v8Api.listCredentials({ signal }),
+    [],
+    { passSignal: true, dedupKey: "credentials-list" },
+  );
   useEffect(() => {
-    if (!selectedHostId && hosts.data?.hosts[0])
-      setSelectedHostId(hosts.data.hosts[0].id);
+    if (!hosts.data?.hosts) return;
+    const next = reconcileHostSelection(
+      selectedHostId,
+      hosts.data.hosts.map((host) => host.id),
+    );
+    if (next !== selectedHostId) setSelectedHostId(next);
   }, [hosts.data, selectedHostId, setSelectedHostId]);
   const capabilities = useAsync(
     (signal) =>
@@ -117,16 +126,23 @@ export function HostsPage({
     event.preventDefault();
     if (!draft.address.trim()) return;
     try {
-      requireSuccess(
-        await coreApi.createHost({
+      const response = requireSuccess(
+        await v8Api.createHost({
           name: draft.name.trim(),
           address: draft.address.trim(),
           connectionMode: draft.connectionMode,
+          os: "",
+          environment: "",
+          monitorType: "",
+          sshPort: 22,
+          rdpPort: 3389,
+          credentialId: draft.credentialId.trim(),
           enabled: true,
         }),
         t("core.operationFailed"),
       );
-      setDraft({ name: "", address: "", connectionMode: "agent" });
+      setSelectedHostId(response.host.id);
+      setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "" });
       toast(t("core.hostAdded"));
       hosts.reload();
     } catch (error) {
@@ -137,7 +153,7 @@ export function HostsPage({
   async function deleteHost(hostId: string) {
     try {
       requireSuccess(
-        await coreApi.deleteHost(hostId),
+        await v8Api.deleteHost(hostId),
         t("core.operationFailed"),
       );
       toast(t("core.hostDeleted"));
@@ -155,6 +171,7 @@ export function HostsPage({
       name: host.name || "",
       address: host.address,
       connectionMode: String(host.connectionMode || "agent"),
+      credentialId: "",
     });
   }
 
@@ -163,17 +180,23 @@ export function HostsPage({
     if (!editing || !draft.address.trim()) return;
     try {
       requireSuccess(
-        await coreApi.updateHost(editing, {
+        await v8Api.updateHost(editing, {
           name: draft.name.trim(),
           address: draft.address.trim(),
           connectionMode: draft.connectionMode,
+          os: "",
+          environment: "",
+          monitorType: "",
+          sshPort: 22,
+          rdpPort: 3389,
+          credentialId: draft.credentialId.trim(),
           enabled: true,
         }),
         t("core.operationFailed"),
       );
       toast(t("core.saveSuccess"));
       setEditing(null);
-      setDraft({ name: "", address: "", connectionMode: "agent" });
+      setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "" });
       hosts.reload();
     } catch (error) {
       toast(t("core.operationFailed"), errorMessage(error, t));
@@ -285,6 +308,24 @@ export function HostsPage({
                 <option value="agent">{t("hosts.agentMode")}</option>
                 <option value="direct">{t("hosts.directMode")}</option>
               </select>
+              {draft.connectionMode === "direct" && (
+                <select
+                  required
+                  value={draft.credentialId}
+                  onChange={(event) =>
+                    setDraft((value) => ({ ...value, credentialId: event.target.value }))
+                  }
+                  aria-label={t("hosts.credential")}
+                  className="h-10 rounded-md border bg-background px-3 text-sm"
+                >
+                  <option value="">{t("hosts.credential")}</option>
+                  {credentials.data?.credentials.map((credential) => (
+                    <option key={credential.id} value={credential.id}>
+                      {credential.displayName || credential.id}
+                    </option>
+                  ))}
+                </select>
+              )}
               <div className="flex gap-2">
                 <Button type="submit">
                   {editing ? t("core.save") : t("core.create")}
@@ -295,11 +336,7 @@ export function HostsPage({
                     variant="outline"
                     onClick={() => {
                       setEditing(null);
-                      setDraft({
-                        name: "",
-                        address: "",
-                        connectionMode: "agent",
-                      });
+                       setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "" });
                     }}
                   >
                     {t("common.cancel")}

@@ -118,7 +118,9 @@ func generatedClient(hash string) string {
       var payload = await response.clone().json();
       if (payload && typeof payload.message === "string" && payload.message.length <= 180 && !/(password|token|secret|credential|api[_-]?key|authorization|private[_-]?key)/i.test(payload.message)) detail = payload.message;
     } catch (_) {}
-    return new Error(prefix + ": " + response.status + (detail ? ": " + detail : ""));
+    var error = new Error(prefix + ": " + response.status + (detail ? ": " + detail : ""));
+    error.status = response.status;
+    return error;
   }
   function jsonOptions(options, payload) {
     options = options || {};
@@ -126,28 +128,39 @@ func generatedClient(hash string) string {
     return Object.assign({}, options, { headers: headers, body: JSON.stringify(payload) });
   }
   function pathWithID(path, key, value) { return path.replace(key, encodeURIComponent(value)); }
+  function hostRequest(path, hostID, options) {
+    return request(path, options).catch(function (error) {
+      if (error && (error.status === 403 || error.status === 404) && typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("server-panel:host-access-error", { detail: { hostId: hostID, status: error.status } }));
+      }
+      throw error;
+    });
+  }
   function getCurrentSession(options) { return request(%q, options); }
   function listCredentials(options) { return request(%q, options); }
   function listHosts(options) { return request(%q, options); }
-  function getHost(hostID, options) { return request(pathWithID(%q, "{hostId}", hostID), options); }
+  function createHost(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function getHost(hostID, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID), hostID, options); }
+  function updateHost(hostID, payload, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
+  function deleteHost(hostID, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID), hostID, Object.assign({}, options, { method: "DELETE" })); }
   function getDashboardOperations(options) { return request(%q, options); }
-  function getHostCapabilities(hostID, options) { return request(pathWithID(%q, "{hostId}", hostID), options); }
-  function listHostServices(hostID, options) { return request(pathWithID(%q, "{hostId}", hostID), options); }
+  function getHostCapabilities(hostID, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID), hostID, options); }
+  function listHostServices(hostID, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID), hostID, options); }
   function getServiceLogs(hostID, serviceName, options) {
     var path = pathWithID(pathWithID(%q, "{hostId}", hostID), "{serviceName}", serviceName);
-    return request(path + (options && options.query || ""), options);
+    return hostRequest(path + (options && options.query || ""), hostID, options);
   }
   function restartService(hostID, serviceName, payload, options) {
     var path = pathWithID(pathWithID(%q, "{hostId}", hostID), "{serviceName}", serviceName);
-    return request(path, jsonOptions(Object.assign({}, options, { method: "POST" }), payload));
+    return hostRequest(path, hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload));
   }
   function serviceAction(hostID, serviceName, payload, options) {
     var path = pathWithID(pathWithID(%q, "{hostId}", hostID), "{serviceName}", serviceName);
-    return request(path, jsonOptions(Object.assign({}, options, { method: "POST" }), payload));
+    return hostRequest(path, hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload));
   }
-  function getDockerSnapshot(hostID, options) { return request(pathWithID(%q, "{hostId}", hostID), options); }
-  function getDockerLogs(hostID, options) { return request(pathWithID(%q, "{hostId}", hostID) + (options && options.query || ""), options); }
-  function dockerAction(hostID, payload, options) { return request(pathWithID(%q, "{hostId}", hostID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function getDockerSnapshot(hostID, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID), hostID, options); }
+  function getDockerLogs(hostID, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID) + (options && options.query || ""), hostID, options); }
+  function dockerAction(hostID, payload, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getMCPContract(options) { return request(%q, options); }
   function listMCPTools(options) { return request(%q, options); }
   function listMCPConnectors(options) { return request(%q, options); }
@@ -192,7 +205,7 @@ func generatedClient(hash string) string {
   function deleteAICapabilityOverride(providerID, options) { return request(pathWithID(%q, "{providerId}", providerID), Object.assign({}, options, { method: "DELETE" })); }
   root.SERVER_PANEL_V8_API = Object.freeze({
     getCurrentSession: getCurrentSession, listCredentials: listCredentials,
-    listHosts: listHosts, getHost: getHost,
+    listHosts: listHosts, createHost: createHost, getHost: getHost, updateHost: updateHost, deleteHost: deleteHost,
     getDashboardOperations: getDashboardOperations, getHostCapabilities: getHostCapabilities,
     listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService, serviceAction: serviceAction,
     getDockerSnapshot: getDockerSnapshot, getDockerLogs: getDockerLogs, dockerAction: dockerAction,
@@ -209,7 +222,7 @@ func generatedClient(hash string) string {
     contractHash: %q
   });
 })(globalThis);
-`, path("session.current"), path("credentials.list"), path("hosts.list"), path("hosts.detail"), path("dashboard.operations"), path("hosts.capabilities"), path("hosts.services"), path("hosts.service.logs"), path("hosts.service.restart"), path("hosts.service.action"), path("docker.snapshot"), path("docker.logs"), path("docker.action"), path("mcp.contract"), path("mcp.tools"), path("mcp.connectors"), path("mcp.invoke"), path("plugins.list"), path("plugins.detail"), path("plugins.contract"), path("plugins.install"), path("plugins.state"), path("plugins.uninstall"), path("deployments.catalog"), path("deployments.list"), path("deployments.plan"), path("deployments.create"), path("deployments.detail"), path("deployments.logs"), path("deployments.start"), path("deployments.rollback"), path("deployments.cancel"), path("deployments.retry"), path("ai.providers"), path("ai.provider.create"), path("ai.provider.update"), path("ai.provider.delete"), path("ai.provider.test"), path("ai.conversations"), path("ai.conversation.create"), path("ai.conversation.detail"), path("ai.conversation.update"), path("ai.conversation.delete"), path("ai.chat"), path("ai.diagnostic"), path("ai.provider.capability"), path("ai.provider.capability.test"), path("ai.provider.capability.override"), path("ai.provider.capability.override.save"), path("ai.provider.capability.override.delete"), hash)
+`, path("session.current"), path("credentials.list"), path("hosts.list"), path("hosts.create"), path("hosts.detail"), path("hosts.update"), path("hosts.delete"), path("dashboard.operations"), path("hosts.capabilities"), path("hosts.services"), path("hosts.service.logs"), path("hosts.service.restart"), path("hosts.service.action"), path("docker.snapshot"), path("docker.logs"), path("docker.action"), path("mcp.contract"), path("mcp.tools"), path("mcp.connectors"), path("mcp.invoke"), path("plugins.list"), path("plugins.detail"), path("plugins.contract"), path("plugins.install"), path("plugins.state"), path("plugins.uninstall"), path("deployments.catalog"), path("deployments.list"), path("deployments.plan"), path("deployments.create"), path("deployments.detail"), path("deployments.logs"), path("deployments.start"), path("deployments.rollback"), path("deployments.cancel"), path("deployments.retry"), path("ai.providers"), path("ai.provider.create"), path("ai.provider.update"), path("ai.provider.delete"), path("ai.provider.test"), path("ai.conversations"), path("ai.conversation.create"), path("ai.conversation.detail"), path("ai.conversation.update"), path("ai.conversation.delete"), path("ai.chat"), path("ai.diagnostic"), path("ai.provider.capability"), path("ai.provider.capability.test"), path("ai.provider.capability.override"), path("ai.provider.capability.override.save"), path("ai.provider.capability.override.delete"), hash)
 }
 
 func generatedTypes(source contractSource) string {
@@ -224,6 +237,9 @@ func generatedTypes(source contractSource) string {
 		for _, field := range fieldNames(source.Schema[name]) {
 			b.WriteString("  ")
 			b.WriteString(field)
+			if isOptional(source.Schema[name].Fields[field]) {
+				b.WriteString("?")
+			}
 			b.WriteString(": ")
 			b.WriteString(tsType(source.Schema[name].Fields[field]))
 			b.WriteString(";\n")
@@ -234,7 +250,10 @@ func generatedTypes(source contractSource) string {
 	b.WriteString("  getCurrentSession(options?: any): Promise<V8SessionCurrent>;\n")
 	b.WriteString("  listCredentials(options?: any): Promise<V8CredentialList>;\n")
 	b.WriteString("  listHosts(options?: any): Promise<V8HostList>;\n")
+	b.WriteString("  createHost(payload: V8HostInput, options?: any): Promise<V8HostResult>;\n")
 	b.WriteString("  getHost(hostID: string, options?: any): Promise<V8Host>;\n")
+	b.WriteString("  updateHost(hostID: string, payload: V8HostInput, options?: any): Promise<V8HostResult>;\n")
+	b.WriteString("  deleteHost(hostID: string, options?: any): Promise<V8Result>;\n")
 	b.WriteString("  getDashboardOperations(options?: any): Promise<V8DashboardOperations>;\n")
 	b.WriteString("  getHostCapabilities(hostID: string, options?: any): Promise<V8HostCapabilities>;\n")
 	b.WriteString("  listHostServices(hostID: string, options?: any): Promise<V8ServiceList>;\n")
@@ -366,7 +385,7 @@ func fieldNames(definition schemaDefinition) []string {
 }
 
 func goType(value string) string {
-	value = strings.TrimSpace(value)
+	value = normalizedType(value)
 	if strings.HasSuffix(value, "[]") {
 		return "[]" + goType(strings.TrimSuffix(value, "[]"))
 	}
@@ -387,7 +406,7 @@ func goType(value string) string {
 }
 
 func tsType(value string) string {
-	value = strings.TrimSpace(value)
+	value = normalizedType(value)
 	if strings.HasSuffix(value, "[]") {
 		return tsType(strings.TrimSuffix(value, "[]")) + "[]"
 	}
@@ -403,6 +422,15 @@ func tsType(value string) string {
 	default:
 		return value
 	}
+}
+
+func normalizedType(value string) string {
+	value = strings.TrimSpace(value)
+	return strings.TrimSuffix(value, "?")
+}
+
+func isOptional(value string) bool {
+	return strings.HasSuffix(strings.TrimSpace(value), "?")
 }
 
 func goName(value string) string {

@@ -49,7 +49,7 @@ func Identity() (protocol.Identity, error) {
 	if err != nil {
 		return protocol.Identity{}, err
 	}
-	return protocol.Identity{Hostname: host, MachineID: strings.TrimSpace(machine), OS: caption, OSVersion: strings.TrimSpace(version + " (" + build + ")"), Kernel: runtime.GOOS, Architecture: runtime.GOARCH, IPs: windowsAddresses(), RemoteDesktop: remoteDesktopCapability(caption)}, nil
+	return protocol.Identity{Hostname: host, MachineID: strings.TrimSpace(machine), OS: caption, OSVersion: strings.TrimSpace(version + " (" + build + ")"), Kernel: runtime.GOOS, Architecture: runtime.GOARCH, IPs: windowsAddresses(), RemoteDesktop: remoteDesktopCapability(caption), Capabilities: InventoryCapabilities()}, nil
 }
 
 func remoteDesktopCapability(edition string) protocol.RemoteDesktop {

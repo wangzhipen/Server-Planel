@@ -19,6 +19,22 @@ func TestValidationRejectsArbitraryCommandsAndUnconfirmedMutations(t *testing.T)
 	}
 }
 
+func TestMutationPredicateMatchesConfirmationAndAuthorizationSurface(t *testing.T) {
+	for _, action := range []string{"create", "update", "delete", "enable", "disable"} {
+		request := protocol.OperationRequest{Area: "website", Action: action, Domain: "example.test", Root: "/var/www/example"}
+		if !IsMutatingOperation(request) {
+			t.Fatalf("website %s was not classified as mutating", action)
+		}
+		if err := validate(request); err != ErrConfirmation {
+			t.Fatalf("website %s confirmation error=%v", action, err)
+		}
+		request.Confirm = true
+		if err := validate(request); err != nil {
+			t.Fatalf("website %s confirmed validation=%v", action, err)
+		}
+	}
+}
+
 func TestWindowsReloadMapsToFixedRestartService(t *testing.T) {
 	command, err := commandFor("windows", protocol.OperationRequest{Area: "services", Action: "reload", Name: "Spooler", Confirm: true})
 	if err != nil {

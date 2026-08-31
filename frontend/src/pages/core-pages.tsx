@@ -82,6 +82,7 @@ import {
   formatTimestamp,
 } from "@/lib/formatters";
 import { capabilityDisplayName } from "@/lib/capability-labels";
+import { capabilityUnavailableMessage } from "@/lib/host-capability";
 
 type JsonRecord = Record<string, unknown>;
 type HostPageProps = { hostId?: string };
@@ -409,7 +410,11 @@ export function HostWorkspacePage({
       ? hostReadyMessage
       : sectionReady(value)
         ? ""
-        : t("core.noCapability");
+        : capabilityUnavailableMessage(
+            capabilityForSection[value] || "",
+            connectionMode,
+            t,
+          );
   const current = workspaceSections.includes(section as WorkspaceSection)
     ? (section as WorkspaceSection)
     : "overview";

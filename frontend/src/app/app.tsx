@@ -49,10 +49,16 @@ import {
   RouteErrorBoundary,
 } from "@/components/route-error-boundary";
 import { DatabaseManagementPage } from "@/pages/database-management-page";
-import { AppStoreProvider } from "@/stores/app-store";
+import {
+  AppStoreProvider,
+  reconcileHostSelection,
+  useAppStore,
+} from "@/stores/app-store";
 import { ThemeProvider } from "@/themes/theme-provider";
 import { ToastProvider } from "@/components/ui/toast";
 import { I18nProvider, useI18n } from "@/i18n";
+import { v8Api } from "@/api/v8";
+import { useAsync } from "@/hooks/use-async";
 
 function pageFor(route: RouteKey, onNavigate: (path: string) => void) {
   if (route === "hosts") return <HostsPage onNavigate={onNavigate} />;
@@ -165,6 +171,7 @@ function AppContent() {
   return (
     <ThemeProvider>
       <AppStoreProvider>
+        <HostContextReconciler />
         <ToastProvider>
           <MainLayout
             activeRoute={route}
@@ -187,4 +194,19 @@ function AppContent() {
       </AppStoreProvider>
     </ThemeProvider>
   );
+}
+
+function HostContextReconciler() {
+  const { selectedHostId, setSelectedHostId } = useAppStore();
+  const hosts = useAsync(
+    (signal) => v8Api.listHosts({ signal }),
+    [],
+    { passSignal: true, dedupKey: "hosts-list" },
+  );
+  useEffect(() => {
+    if (!hosts.data?.hosts) return;
+    const next = reconcileHostSelection(selectedHostId, hosts.data.hosts.map((host) => host.id));
+    if (next !== selectedHostId) setSelectedHostId(next);
+  }, [hosts.data, selectedHostId, setSelectedHostId]);
+  return null;
 }

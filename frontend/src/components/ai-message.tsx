@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Check, ChevronDown, Copy, Download } from "lucide-react";
+import { Check, Copy, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
+import { ToolResultRenderer } from "@/components/tool-result";
 
 export type ToolResult = {
   toolName?: string;
@@ -566,33 +567,7 @@ function StructuredResultCard({ result }: { result: StructuredAIResult }) {
 }
 
 export function ToolResultCard({ value }: { value: ToolResult }) {
-  const { t } = useI18n();
-  const detail = value.detail ?? value.result;
-  return (
-    <details className="my-2 rounded-lg border bg-muted/30 p-3">
-      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2">
-        <ChevronDown className="h-4 w-4" />
-        <strong>{t("ai.toolResult")}</strong>
-        <span className="font-mono text-xs">
-          {value.toolName || t("ai.unnamedTool")}
-        </span>
-        <span className="rounded-full bg-background px-2 py-0.5 text-xs">
-          {value.status || t("status.completed")}
-        </span>
-      </summary>
-      <div className="mt-2 text-xs text-muted-foreground">
-        {t("ai.host")}: {value.host || "—"} · {t("ai.time")}:{" "}
-        {value.time || "—"}
-      </div>
-      {detail !== undefined && (
-        <pre className="mt-3 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-background p-3 text-xs">
-          {typeof detail === "string"
-            ? detail
-            : JSON.stringify(detail, null, 2)}
-        </pre>
-      )}
-    </details>
-  );
+  return <ToolResultRenderer value={value} />;
 }
 
 export function AIMessageContent({

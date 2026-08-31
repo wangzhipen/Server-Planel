@@ -53,6 +53,7 @@ import { actionLabel, statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { formatTimestamp } from "@/lib/formatters";
+import { capabilityUnavailableMessage } from "@/lib/host-capability";
 
 type JsonRecord = Record<string, unknown>;
 type ReadyProps = {
@@ -174,7 +175,7 @@ function useOperationHost(
       : ready
         ? ""
         : capabilities.data
-          ? t("core.noCapability")
+          ? capabilityUnavailableMessage(capability, mode, t)
           : t("core.offlineHint");
   return {
     hosts,

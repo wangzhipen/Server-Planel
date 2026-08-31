@@ -6,9 +6,14 @@ const HOST_SECTIONS = new Set(["monitor", "terminal", "files", "transfers", "ser
 
 export interface HostContextResetDetail { previousHostId: string; currentHostId: string; }
 export interface SetHostOptions { syncUrl?: boolean; }
+export function reconcileHostSelection(selectedHostId: string, accessibleHostIds: readonly string[]) {
+  if (selectedHostId && accessibleHostIds.includes(selectedHostId)) return selectedHostId;
+  return accessibleHostIds[0] || "";
+}
 interface AppStoreValue {
   selectedHostId: string;
   setSelectedHostId: (hostId: string, options?: SetHostOptions) => void;
+  invalidateSelectedHost: (hostId: string) => void;
 }
 
 const AppStoreContext = createContext<AppStoreValue | null>(null);
@@ -27,7 +32,26 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       return hostId;
     });
   }, []);
-  const value = useMemo(() => ({ selectedHostId, setSelectedHostId }), [selectedHostId, setSelectedHostId]);
+  const invalidateSelectedHost = useCallback((hostId: string) => {
+    setSelectedHostIdState((previousHostId) => {
+      if (!hostId || previousHostId !== hostId) return previousHostId;
+      if (typeof window !== "undefined") {
+        window.localStorage.removeItem(HOST_STORAGE_KEY);
+        window.dispatchEvent(new CustomEvent<HostContextResetDetail>("server-panel:host-context-reset", { detail: { previousHostId, currentHostId: "" } }));
+        syncHostUrl("");
+      }
+      return "";
+    });
+  }, []);
+  useEffect(() => {
+    const listener = (event: Event) => {
+      const hostId = String((event as CustomEvent<{ hostId?: string }>).detail?.hostId || "");
+      if (hostId) invalidateSelectedHost(hostId);
+    };
+    window.addEventListener("server-panel:host-access-error", listener);
+    return () => window.removeEventListener("server-panel:host-access-error", listener);
+  }, [invalidateSelectedHost]);
+  const value = useMemo(() => ({ selectedHostId, setSelectedHostId, invalidateSelectedHost }), [selectedHostId, setSelectedHostId, invalidateSelectedHost]);
   return <AppStoreContext.Provider value={value}>{children}</AppStoreContext.Provider>;
 }
 
@@ -55,8 +79,21 @@ function readHostFromLocation() {
 }
 
 function syncHostUrl(hostId: string) {
-  if (typeof window === "undefined" || !hostId) return;
+  if (typeof window === "undefined") return;
   const relative = appRelativePath(window.location.pathname);
+  if (!hostId) {
+    const workspaceMatch = relative.match(/^\/hosts\/[^/]+(?:\/([^/]+))?/);
+    const section = workspaceMatch?.[1] || "overview";
+    const nextPath = workspaceMatch ? appPath("/" + section) : window.location.pathname;
+    const url = new URL(window.location.href);
+    url.pathname = nextPath;
+    url.searchParams.delete("hostId");
+    if (url.href !== window.location.href) {
+      window.history.replaceState({}, "", url.href);
+      window.dispatchEvent(new CustomEvent<{ path: string }>("server-panel:navigate", { detail: { path: url.pathname + url.search } }));
+    }
+    return;
+  }
   const workspaceMatch = relative.match(/^\/hosts\/[^/]+(?:\/([^/]+))?/);
   const globalSection = relative.match(/^\/([^/]+)$/);
   const section = workspaceMatch?.[1] || (globalSection && HOST_SECTIONS.has(globalSection[1]) ? globalSection[1] : "overview");

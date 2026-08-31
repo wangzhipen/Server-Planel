@@ -20,6 +20,9 @@ describe("中文产品化词典", () => {
   it("maps API permission and network failures to safe user messages", () => {
     expect(toAppError(new Error("API request failed (403)"))).toMatchObject({ code: "PERMISSION_DENIED", status: 403 });
     expect(errorMessage(new Error("Failed to fetch"), createTranslator())).toBe("网络连接失败，请检查面板服务。");
+    const t = createTranslator();
+    expect(errorMessage(new Error("V8 request failed: 403: permission denied"), t)).toBe(t("errors.forbidden"));
+    expect(errorMessage({ status: 400, message: "invalid host metadata" }, t)).toBe(t("errors.invalidRequest"));
   });
 
   it("classifies structured provider quota errors and transfer states", () => {

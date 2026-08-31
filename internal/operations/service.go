@@ -52,7 +52,7 @@ func (s *Service) Run(ctx context.Context, user hosts.User, hostID string, reque
 	if err := validate(request); err != nil {
 		return Result{}, err
 	}
-	if user.Role != "admin" && mutatingRequest(request) {
+	if user.Role != "admin" && IsMutatingOperation(request) {
 		return Result{}, hosts.ErrDenied
 	}
 	if host.ConnectionMode == "agent" {
@@ -61,7 +61,9 @@ func (s *Service) Run(ctx context.Context, user hosts.User, hostID string, reque
 	return s.runDirect(ctx, user, host, request)
 }
 
-func mutatingRequest(request protocol.OperationRequest) bool {
+// IsMutatingOperation is the single mutation predicate shared by validation,
+// role enforcement, confirmation requirements, and audit/UI callers.
+func IsMutatingOperation(request protocol.OperationRequest) bool {
 	area, action := strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action))
 	if area == "services" {
 		return action == "start" || action == "stop" || action == "restart" || action == "reload" || action == "enable" || action == "disable"
@@ -78,6 +80,8 @@ func mutatingRequest(request protocol.OperationRequest) bool {
 	return false
 }
 
+func mutatingRequest(request protocol.OperationRequest) bool { return IsMutatingOperation(request) }
+
 func validate(request protocol.OperationRequest) error {
 	area, action := strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action))
 	if area == "" || action == "" {
@@ -92,18 +96,16 @@ func validate(request protocol.OperationRequest) error {
 	if request.PID < 0 {
 		return ErrInvalidRequest
 	}
-	mutating := area == "services" && (action == "start" || action == "stop" || action == "restart" || action == "reload" || action == "enable" || action == "disable") || area == "processes" && action == "terminate"
+	mutating := IsMutatingOperation(request)
 	if area == "cron" {
 		if err := validateCronRequest(request); err != nil {
 			return err
 		}
-		mutating = action == "create" || action == "update" || action == "delete" || action == "run" || action == "enable" || action == "disable"
 	}
 	if area == "website" {
 		if err := validateWebsiteRequest(request); err != nil {
 			return err
 		}
-		mutating = action == "create" || action == "update" || action == "delete"
 	}
 	if area == "logs" && action != "read" {
 		return ErrInvalidRequest

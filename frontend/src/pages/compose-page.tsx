@@ -16,6 +16,7 @@ import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { ErrorNotice } from "@/components/error-notice";
 import { useToast } from "@/components/ui/toast";
+import { ToolResultRenderer } from "@/components/tool-result";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -118,7 +119,7 @@ export function ComposePage({
     },
   );
   const [composeFile, setComposeFile] = useState("");
-  const [output, setOutput] = useState("");
+  const [output, setOutput] = useState<unknown>();
   const [error, setError] = useState<unknown>();
   const [acting, setActing] = useState(false);
   const lastActionRef = useRef<{ action: string; confirm: boolean }>();
@@ -149,9 +150,7 @@ export function ComposePage({
       };
       const result = await v8Api.dockerAction(activeHostId, payload);
       if (result.success !== true) throw new Error(t("core.operationFailed"));
-      setOutput(
-        JSON.stringify(result.response || result.task || result, null, 2),
-      );
+      setOutput(result.response || result.task || result);
       toast(t("core.operationSuccess"));
       snapshot.reload();
     } catch (error) {
@@ -340,11 +339,7 @@ export function ComposePage({
               </div>
             </div>
           )}
-          {output && (
-            <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-lg bg-muted/40 p-4 text-xs">
-              {output}
-            </pre>
-          )}
+          {output !== undefined && <ToolResultRenderer value={output} />}
           {error !== undefined && (
             <ErrorNotice
               error={error}

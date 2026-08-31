@@ -20,8 +20,10 @@ import type {
   V8DockerSnapshot,
   V8DockerAction,
   V8Host,
+  V8HostInput,
   V8HostCapabilities,
   V8HostList,
+  V8HostResult,
   V8MCPContract,
   V8MCPToolList,
   V8MCPConnectorList,
@@ -33,6 +35,7 @@ import type {
   V8PluginStateRequest,
   V8ServiceActionRequest,
   V8ServiceList,
+  V8Result,
 } from "./generated/v8";
 
 type V8Client = typeof SERVER_PANEL_V8_API;
@@ -61,8 +64,10 @@ export type {
   V8DockerSnapshot,
   V8DockerAction,
   V8Host,
+  V8HostInput,
   V8HostCapabilities,
   V8HostList,
+  V8HostResult,
   V8MCPContract,
   V8MCPToolList,
   V8MCPConnectorList,
@@ -74,6 +79,7 @@ export type {
   V8PluginStateRequest,
   V8ServiceActionRequest,
   V8ServiceList,
+  V8Result,
 };
 
 export const v8Api: V8Client = globalThis.SERVER_PANEL_V8_API;

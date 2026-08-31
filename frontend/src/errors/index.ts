@@ -96,7 +96,11 @@ function safeReason(message: string, fallback: string) {
   if (
     !sanitized ||
     sanitized.length > 240 ||
-    /<html|<!doctype|stack trace| at [\w./\\-]+:\d+/i.test(sanitized)
+    /<html|<!doctype|stack trace| at [\w./\\-]+:\d+/i.test(sanitized) ||
+    /^(?:v8|core|api) request failed\b/i.test(sanitized) ||
+    /^(?:permission denied|authentication required|invalid host metadata|invalid host request|host access denied|host could not be saved)$/i.test(
+      sanitized,
+    )
   )
     return fallback;
   return sanitized;

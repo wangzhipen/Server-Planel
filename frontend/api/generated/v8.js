@@ -15,7 +15,9 @@
       var payload = await response.clone().json();
       if (payload && typeof payload.message === "string" && payload.message.length <= 180 && !/(password|token|secret|credential|api[_-]?key|authorization|private[_-]?key)/i.test(payload.message)) detail = payload.message;
     } catch (_) {}
-    return new Error(prefix + ": " + response.status + (detail ? ": " + detail : ""));
+    var error = new Error(prefix + ": " + response.status + (detail ? ": " + detail : ""));
+    error.status = response.status;
+    return error;
   }
   function jsonOptions(options, payload) {
     options = options || {};
@@ -23,28 +25,39 @@
     return Object.assign({}, options, { headers: headers, body: JSON.stringify(payload) });
   }
   function pathWithID(path, key, value) { return path.replace(key, encodeURIComponent(value)); }
+  function hostRequest(path, hostID, options) {
+    return request(path, options).catch(function (error) {
+      if (error && (error.status === 403 || error.status === 404) && typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("server-panel:host-access-error", { detail: { hostId: hostID, status: error.status } }));
+      }
+      throw error;
+    });
+  }
   function getCurrentSession(options) { return request("/api/v8/session", options); }
   function listCredentials(options) { return request("/api/v8/credentials", options); }
   function listHosts(options) { return request("/api/v8/hosts", options); }
-  function getHost(hostID, options) { return request(pathWithID("/api/v8/hosts/{hostId}", "{hostId}", hostID), options); }
+  function createHost(payload, options) { return request("/api/v8/hosts", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function getHost(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}", "{hostId}", hostID), hostID, options); }
+  function updateHost(hostID, payload, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}", "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
+  function deleteHost(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}", "{hostId}", hostID), hostID, Object.assign({}, options, { method: "DELETE" })); }
   function getDashboardOperations(options) { return request("/api/v8/dashboard/operations", options); }
-  function getHostCapabilities(hostID, options) { return request(pathWithID("/api/v8/hosts/{hostId}/capabilities", "{hostId}", hostID), options); }
-  function listHostServices(hostID, options) { return request(pathWithID("/api/v8/hosts/{hostId}/services", "{hostId}", hostID), options); }
+  function getHostCapabilities(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/capabilities", "{hostId}", hostID), hostID, options); }
+  function listHostServices(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/services", "{hostId}", hostID), hostID, options); }
   function getServiceLogs(hostID, serviceName, options) {
     var path = pathWithID(pathWithID("/api/v8/hosts/{hostId}/services/{serviceName}/logs", "{hostId}", hostID), "{serviceName}", serviceName);
-    return request(path + (options && options.query || ""), options);
+    return hostRequest(path + (options && options.query || ""), hostID, options);
   }
   function restartService(hostID, serviceName, payload, options) {
     var path = pathWithID(pathWithID("/api/v8/hosts/{hostId}/services/{serviceName}/restart", "{hostId}", hostID), "{serviceName}", serviceName);
-    return request(path, jsonOptions(Object.assign({}, options, { method: "POST" }), payload));
+    return hostRequest(path, hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload));
   }
   function serviceAction(hostID, serviceName, payload, options) {
     var path = pathWithID(pathWithID("/api/v8/hosts/{hostId}/services/{serviceName}/action", "{hostId}", hostID), "{serviceName}", serviceName);
-    return request(path, jsonOptions(Object.assign({}, options, { method: "POST" }), payload));
+    return hostRequest(path, hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload));
   }
-  function getDockerSnapshot(hostID, options) { return request(pathWithID("/api/v8/hosts/{hostId}/docker", "{hostId}", hostID), options); }
-  function getDockerLogs(hostID, options) { return request(pathWithID("/api/v8/hosts/{hostId}/docker/logs", "{hostId}", hostID) + (options && options.query || ""), options); }
-  function dockerAction(hostID, payload, options) { return request(pathWithID("/api/v8/hosts/{hostId}/docker", "{hostId}", hostID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function getDockerSnapshot(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/docker", "{hostId}", hostID), hostID, options); }
+  function getDockerLogs(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/docker/logs", "{hostId}", hostID) + (options && options.query || ""), hostID, options); }
+  function dockerAction(hostID, payload, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/docker", "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getMCPContract(options) { return request("/api/v8/mcp/contract", options); }
   function listMCPTools(options) { return request("/api/v8/mcp/tools", options); }
   function listMCPConnectors(options) { return request("/api/v8/mcp/connectors", options); }
@@ -89,7 +102,7 @@
   function deleteAICapabilityOverride(providerID, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}/capability-override", "{providerId}", providerID), Object.assign({}, options, { method: "DELETE" })); }
   root.SERVER_PANEL_V8_API = Object.freeze({
     getCurrentSession: getCurrentSession, listCredentials: listCredentials,
-    listHosts: listHosts, getHost: getHost,
+    listHosts: listHosts, createHost: createHost, getHost: getHost, updateHost: updateHost, deleteHost: deleteHost,
     getDashboardOperations: getDashboardOperations, getHostCapabilities: getHostCapabilities,
     listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService, serviceAction: serviceAction,
     getDockerSnapshot: getDockerSnapshot, getDockerLogs: getDockerLogs, dockerAction: dockerAction,
@@ -103,6 +116,6 @@
     getAICapabilityOverride: getAICapabilityOverride, saveAICapabilityOverride: saveAICapabilityOverride, deleteAICapabilityOverride: deleteAICapabilityOverride,
     listDeploymentCatalog: listDeploymentCatalog, listDeployments: listDeployments, planDeployment: planDeployment, createDeployment: createDeployment,
      getDeployment: getDeployment, getDeploymentLogs: getDeploymentLogs, startDeployment: startDeployment, rollbackDeployment: rollbackDeployment, cancelDeployment: cancelDeployment, retryDeployment: retryDeployment,
-    contractHash: "87cac5d15bcc53019c903010c790a6f8fd596b10d0842cd03a7737d081276ef2"
+    contractHash: "f33e4466503618c113f5b3470cd2383e7f408f5d6a3f29e040566342dbae3cbf"
   });
 })(globalThis);

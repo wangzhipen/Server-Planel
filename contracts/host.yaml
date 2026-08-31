@@ -6,11 +6,28 @@ routes:
     path: /api/v8/hosts
     response: V8HostList
     permission: authenticated
+  - name: hosts.create
+    method: POST
+    path: /api/v8/hosts
+    request: V8HostInput
+    response: V8HostResult
+    permission: admin
   - name: hosts.detail
     method: GET
     path: /api/v8/hosts/{hostId}
     response: V8Host
     permission: host-access
+  - name: hosts.update
+    method: PATCH
+    path: /api/v8/hosts/{hostId}
+    request: V8HostInput
+    response: V8HostResult
+    permission: admin
+  - name: hosts.delete
+    method: DELETE
+    path: /api/v8/hosts/{hostId}
+    response: V8Result
+    permission: admin
   - name: hosts.capabilities
     method: GET
     path: /api/v8/hosts/{hostId}/capabilities
@@ -39,6 +56,19 @@ routes:
     response: V8ServiceActionResult
     permission: host-access
 schema:
+  V8HostInput:
+    fields:
+      id: string?
+      name: string
+      address: string
+      connectionMode: string
+      os: string
+      environment: string
+      monitorType: string
+      sshPort: integer
+      rdpPort: integer
+      credentialId: string
+      enabled: boolean
   V8Host:
     fields:
       id: string
@@ -51,6 +81,13 @@ schema:
       sshPort: integer
       rdpPort: integer
       enabled: boolean
+  V8HostResult:
+    fields:
+      success: boolean
+      host: V8Host
+  V8Result:
+    fields:
+      success: boolean
   V8HostList:
     fields:
       success: boolean

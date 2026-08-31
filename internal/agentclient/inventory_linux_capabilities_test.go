@@ -9,7 +9,7 @@ func TestLinuxInventoryCapabilitiesAdvertiseImplementedOperationViews(t *testing
 	for _, value := range InventoryCapabilities() {
 		values[value] = true
 	}
-	for _, required := range []string{"processes", "network"} {
+	for _, required := range []string{"processes", "network", "cron", "website"} {
 		if !values[required] {
 			t.Fatalf("implemented capability %q was not advertised: %v", required, values)
 		}
