@@ -477,7 +477,7 @@ CREATE INDEX IF NOT EXISTS provider_capability_overrides_expires ON provider_cap
  source_id TEXT NOT NULL DEFAULT '',
  host_id TEXT NOT NULL DEFAULT '',
  name TEXT NOT NULL,
- status TEXT NOT NULL CHECK (status IN ('queued','running','paused','success','failed','cancelled')),
+ status TEXT NOT NULL CHECK (status IN ('queued','running','paused','cancelling','success','failed','cancelled','interrupted')),
  progress INTEGER NOT NULL DEFAULT 0 CHECK (progress >= 0 AND progress <= 100),
  attempt INTEGER NOT NULL DEFAULT 1,
  retry_of TEXT NOT NULL DEFAULT '',
@@ -531,7 +531,16 @@ SELECT id,user_id,'software',id,host_id,operation || ' ' || software,
 	if err = s.ensureV88BackupSchema(ctx); err != nil {
 		return err
 	}
+	if err = s.ensureV88ArtifactLockColumns(ctx); err != nil {
+		return err
+	}
 	if err = s.ensureV88RestoreSafetyColumn(ctx); err != nil {
+		return err
+	}
+	if err = s.ensureV88RestoreTargetDatabaseColumn(ctx); err != nil {
+		return err
+	}
+	if err = s.ensureV88RestoreReliabilityColumn(ctx); err != nil {
 		return err
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
@@ -571,7 +580,9 @@ CREATE TABLE IF NOT EXISTS v88_backup_artifacts (
  verification TEXT NOT NULL,
  manifest_version TEXT NOT NULL,
  metadata_json TEXT NOT NULL DEFAULT '{}',
- locked INTEGER NOT NULL DEFAULT 0
+ locked INTEGER NOT NULL DEFAULT 0,
+ lock_owner TEXT NOT NULL DEFAULT '',
+ lock_acquired_at TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS v88_backup_artifacts_created ON v88_backup_artifacts(created_at DESC);
 CREATE TABLE IF NOT EXISTS v88_backup_policies (
@@ -588,6 +599,26 @@ CREATE TABLE IF NOT EXISTS v88_backup_policies (
  updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS v88_backup_policies_enabled ON v88_backup_policies(enabled, updated_at DESC);
+CREATE TABLE IF NOT EXISTS v88_backup_jobs (
+ id TEXT PRIMARY KEY,
+ user_id TEXT NOT NULL,
+ task_id TEXT NOT NULL,
+ artifact_id TEXT NOT NULL,
+ source_json TEXT NOT NULL,
+ storage_id TEXT NOT NULL,
+ policy_id TEXT NOT NULL DEFAULT '',
+ plan_id TEXT NOT NULL,
+ state TEXT NOT NULL,
+ progress INTEGER NOT NULL DEFAULT 0,
+ cancellable INTEGER NOT NULL DEFAULT 0,
+ attempt INTEGER NOT NULL DEFAULT 1,
+ retry_of TEXT NOT NULL DEFAULT '',
+ idempotency_key TEXT NOT NULL DEFAULT '',
+ payload_json TEXT NOT NULL DEFAULT '{}',
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS v88_backup_jobs_updated ON v88_backup_jobs(updated_at DESC);
 CREATE TABLE IF NOT EXISTS v88_restore_jobs (
  id TEXT PRIMARY KEY,
  artifact_id TEXT NOT NULL,
@@ -595,12 +626,14 @@ CREATE TABLE IF NOT EXISTS v88_restore_jobs (
  task_id TEXT NOT NULL DEFAULT '',
  plan_id TEXT NOT NULL,
  target_path TEXT NOT NULL,
+ target_database TEXT NOT NULL DEFAULT '',
  state TEXT NOT NULL,
  progress INTEGER NOT NULL DEFAULT 0,
  cancellable INTEGER NOT NULL DEFAULT 0,
  error TEXT NOT NULL DEFAULT '',
  created_at TEXT NOT NULL,
- updated_at TEXT NOT NULL
+ updated_at TEXT NOT NULL,
+ reliability_json TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS v88_restore_jobs_updated ON v88_restore_jobs(updated_at DESC);`)
 	return err
@@ -632,6 +665,75 @@ func (s *Service) ensureV88RestoreSafetyColumn(ctx context.Context) error {
 	}
 	if !found {
 		_, err = s.database.ExecContext(ctx, `ALTER TABLE v88_restore_jobs ADD COLUMN safety_artifact_id TEXT NOT NULL DEFAULT ''`)
+	}
+	return err
+}
+
+func (s *Service) ensureV88ArtifactLockColumns(ctx context.Context) error {
+	if err := s.ensureV88ArtifactColumn(ctx, "lock_owner", `ALTER TABLE v88_backup_artifacts ADD COLUMN lock_owner TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
+	return s.ensureV88ArtifactColumn(ctx, "lock_acquired_at", `ALTER TABLE v88_backup_artifacts ADD COLUMN lock_acquired_at TEXT NOT NULL DEFAULT ''`)
+}
+
+func (s *Service) ensureV88ArtifactColumn(ctx context.Context, wanted, alter string) error {
+	rows, err := s.database.QueryContext(ctx, `PRAGMA table_info(v88_backup_artifacts)`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	found := false
+	for rows.Next() {
+		var cid, notNull, primaryKey int
+		var name, columnType string
+		var defaultValue any
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+			return err
+		}
+		if name == wanted {
+			found = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if !found {
+		_, err = s.database.ExecContext(ctx, alter)
+	}
+	return err
+}
+
+func (s *Service) ensureV88RestoreTargetDatabaseColumn(ctx context.Context) error {
+	return s.ensureV88RestoreColumn(ctx, "target_database", `ALTER TABLE v88_restore_jobs ADD COLUMN target_database TEXT NOT NULL DEFAULT ''`)
+}
+
+func (s *Service) ensureV88RestoreReliabilityColumn(ctx context.Context) error {
+	return s.ensureV88RestoreColumn(ctx, "reliability_json", `ALTER TABLE v88_restore_jobs ADD COLUMN reliability_json TEXT NOT NULL DEFAULT '{}'`)
+}
+
+func (s *Service) ensureV88RestoreColumn(ctx context.Context, wanted, alter string) error {
+	rows, err := s.database.QueryContext(ctx, `PRAGMA table_info(v88_restore_jobs)`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	found := false
+	for rows.Next() {
+		var cid, notNull, primaryKey int
+		var name, columnType string
+		var defaultValue any
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+			return err
+		}
+		if name == wanted {
+			found = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if !found {
+		_, err = s.database.ExecContext(ctx, alter)
 	}
 	return err
 }
@@ -763,7 +865,7 @@ func (s *Service) ensureDockerTaskSource(ctx context.Context) error {
 		return err
 	}
 	lowerSchema := strings.ToLower(schema.String)
-	if strings.Contains(lowerSchema, "'docker'") && strings.Contains(lowerSchema, "'automation'") && strings.Contains(lowerSchema, "'database'") && strings.Contains(lowerSchema, "'backup'") {
+	if strings.Contains(lowerSchema, "'docker'") && strings.Contains(lowerSchema, "'automation'") && strings.Contains(lowerSchema, "'database'") && strings.Contains(lowerSchema, "'backup'") && strings.Contains(lowerSchema, "'cancelling'") && strings.Contains(lowerSchema, "'interrupted'") {
 		return nil
 	}
 	tx, err := s.database.BeginTx(ctx, nil)
@@ -778,7 +880,7 @@ func (s *Service) ensureDockerTaskSource(ctx context.Context) error {
  source_id TEXT NOT NULL DEFAULT '',
  host_id TEXT NOT NULL DEFAULT '',
  name TEXT NOT NULL,
- status TEXT NOT NULL CHECK (status IN ('queued','running','paused','success','failed','cancelled')),
+ status TEXT NOT NULL CHECK (status IN ('queued','running','paused','cancelling','success','failed','cancelled','interrupted')),
  progress INTEGER NOT NULL DEFAULT 0 CHECK (progress >= 0 AND progress <= 100),
  attempt INTEGER NOT NULL DEFAULT 1,
  retry_of TEXT NOT NULL DEFAULT '',

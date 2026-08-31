@@ -16,15 +16,20 @@ import {
   v8Api,
   type V8BackupArtifact,
   type V8BackupCreateRequest,
+  type V8BackupJob,
   type V8BackupOverview,
   type V8BackupPolicy,
+  type V8BackupRestoreResult,
+  type V8BackupRestoreJob,
   type V8BackupSource,
 } from "@/api/v8";
 import { useAsync } from "@/hooks/use-async";
+import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useToast } from "@/components/ui/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { formatNumber, formatTimestamp } from "@/lib/formatters";
@@ -64,6 +69,23 @@ export function BackupCenterPage({
       : Promise.resolve(undefined),
     [artifactIdFromPath, refresh],
     { passSignal: true, dedupKey: `v88-backup-artifact-${artifactIdFromPath || "none"}` },
+  );
+  const [activeTaskId, setActiveTaskId] = useState("");
+  const [activeRestoreJobId, setActiveRestoreJobId] = useState("");
+  const [backupJob, setBackupJob] = useState<V8BackupJob>();
+  const taskDetail = useAsync<Record<string, unknown> | undefined>(
+    (signal) => activeTaskId
+      ? coreApi.getTask(activeTaskId, { signal }).then((response) => response.task)
+      : Promise.resolve(undefined),
+    [activeTaskId],
+    { passSignal: true, dedupKey: `v88-backup-task-${activeTaskId || "none"}` },
+  );
+  const restoreDetail = useAsync<V8BackupRestoreResult | undefined>(
+    (signal) => activeRestoreJobId
+      ? v8Api.getBackupRestore(activeRestoreJobId, { signal })
+      : Promise.resolve(undefined),
+    [activeRestoreJobId],
+    { passSignal: true, dedupKey: `v88-restore-job-${activeRestoreJobId || "none"}` },
   );
   const [selected, setSelected] = useState<V8BackupArtifact>();
   const [sourceKind, setSourceKind] = useState(applicationInstanceId ? "application" : "files");
@@ -111,6 +133,19 @@ export function BackupCenterPage({
   useEffect(() => {
     if (artifactDetail.data) setSelected(artifactDetail.data);
   }, [artifactDetail.data]);
+
+  const activeTask = taskDetail.data;
+  const restoreJob = restoreDetail.data?.restore;
+  const activeStatus = String(activeTask?.status || "").toLowerCase();
+  useTaskPolling({
+    enabled: Boolean(activeTaskId && !["success", "failed", "cancelled", "interrupted"].includes(activeStatus)),
+    intervalMs: 2500,
+    onPoll: () => {
+      taskDetail.reload();
+      restoreDetail.reload();
+      reload();
+    },
+  });
 
   useEffect(() => {
     setSourceKind(applicationInstanceId ? "application" : "files");
@@ -163,7 +198,9 @@ export function BackupCenterPage({
     setActing(true);
     try {
       const payload: V8BackupCreateRequest = { source: sourceFromForm(), planId: String(backupPlan.id || ""), storageId: "local", policyId: "", confirm: true, idempotencyKey: crypto.randomUUID() };
-      await v8Api.createBackupArtifact(payload);
+      const response = await v8Api.createBackupArtifact(payload);
+      setActiveTaskId(String(response.task?.id || ""));
+      setBackupJob(response.backupJob);
       toast("备份已创建", "可在 Artifact 详情中执行完整性校验");
       reload();
       onNavigate("/backups/artifacts");
@@ -218,8 +255,57 @@ export function BackupCenterPage({
     if (!selected || (selected.source.kind === "database" ? !restoreTargetDatabase.trim() : !restoreTarget.trim()) || !restorePlan) return;
     if (!window.confirm("确认执行恢复？默认不会覆盖已存在目标；请确认影响范围。")) return;
     setActing(true);
-    try { await v8Api.executeBackupRestore(selected.id, { targetPath: restoreTarget, targetDatabase: restoreTargetDatabase, confirm: true, force: false, safetyBackupReady: false, idempotencyKey: crypto.randomUUID() }); toast("恢复任务已提交", "请在任务中心查看进度"); reload(); }
+    try {
+      const response = await v8Api.executeBackupRestore(selected.id, { targetPath: restoreTarget, targetDatabase: restoreTargetDatabase, confirm: true, force: false, safetyBackupReady: false, idempotencyKey: crypto.randomUUID() });
+      setActiveTaskId(String(response.task?.id || ""));
+      setActiveRestoreJobId(String(response.restore?.id || ""));
+      toast("恢复任务已提交", "可在下方查看阶段、取消与恢复决策");
+      reload();
+    }
     catch (error) { toast("恢复被阻止", errorMessage(error, t)); }
+    finally { setActing(false); }
+  }
+
+  async function cancelActive() {
+    if (!activeTaskId) return;
+    setActing(true);
+    try {
+      if (activeRestoreJobId) await v8Api.cancelBackupRestore(activeRestoreJobId);
+      else await v8Api.cancelBackupTask(activeTaskId);
+      toast("已请求取消", "系统将在安全边界完成清理后确认取消");
+      taskDetail.reload();
+      restoreDetail.reload();
+    } catch (error) { toast("取消未完成", errorMessage(error, t)); }
+    finally { setActing(false); }
+  }
+
+  async function retryActive() {
+    if (!activeTaskId) return;
+    setActing(true);
+    try {
+      if (activeRestoreJobId) {
+        const response = await v8Api.retryBackupRestore(activeRestoreJobId);
+        setActiveTaskId(String(response.task?.id || activeTaskId));
+        setActiveRestoreJobId(String(response.restore?.id || activeRestoreJobId));
+      } else {
+        const response = await v8Api.retryBackupTask(activeTaskId);
+        setActiveTaskId(String(response.task?.id || activeTaskId));
+      }
+      toast("已创建新的重试尝试", "原失败任务保持只读");
+      reload();
+    } catch (error) { toast("重试未完成", errorMessage(error, t)); }
+    finally { setActing(false); }
+  }
+
+  async function rollbackActive() {
+    if (!activeRestoreJobId) return;
+    setActing(true);
+    try {
+      const response = await v8Api.rollbackBackupRestore(activeRestoreJobId);
+      setActiveTaskId(String(response.task?.id || activeTaskId));
+      toast("回滚任务已提交", "请等待安全备份恢复与恢复后校验");
+      reload();
+    } catch (error) { toast("回滚未完成", errorMessage(error, t)); }
     finally { setActing(false); }
   }
 
@@ -249,6 +335,7 @@ export function BackupCenterPage({
       </div>
 
       {(overview.error || artifacts.error || policies.error || artifactDetail.error) && <Card className="border-amber-200 bg-amber-50"><CardContent className="pt-5 text-sm text-amber-800">{errorMessage(overview.error || artifacts.error || policies.error || artifactDetail.error, t)}</CardContent></Card>}
+      {(activeTaskId || backupJob || restoreJob) && <ReliabilityPanel task={activeTask} backupJob={backupJob} restoreJob={restoreJob} acting={acting} onCancel={() => void cancelActive()} onRetry={() => void retryActive()} onRollback={() => void rollbackActive()} />}
       {applicationInstanceId && <Card className="border-blue-200 bg-blue-50"><CardContent className="pt-5 text-sm text-blue-900">已从应用实例进入备份中心：{applicationInstanceId}。应用实例备份需要对应的 V8.7 backupSpec 与 Agent 执行器，当前环境会明确阻止提交，不会伪装成已完成。</CardContent></Card>}
 
       {section === "overview" && <Overview overview={overview.data} artifacts={items} onNavigate={onNavigate} />}
@@ -291,6 +378,49 @@ function Policies({ policies, draft, setDraft, save, acting }: { policies: Array
 }
 
 function Storage({ overview }: { overview?: V8BackupOverview }) { return <Card><CardHeader><CardTitle className="flex items-center gap-2"><DatabaseBackup className="h-4 w-4 text-primary" />存储健康</CardTitle><CardDescription>本地存储优先；存储不可写或空间不足时后端预检必须阻断执行。</CardDescription></CardHeader><CardContent className="grid gap-3 md:grid-cols-2">{overview?.storage?.map((item) => <div key={item.id} className="rounded-lg border p-4"><div className="flex justify-between"><p className="font-medium">{item.name}</p><StatusBadge status={item.writable ? "writable" : "blocked"} /></div><p className="mt-2 text-sm text-muted-foreground">{formatNumber(item.usedBytes)} B 已使用 · {item.freeBytes < 0 ? "可用空间未知" : `${formatNumber(item.freeBytes)} B 可用`} · {formatNumber(item.artifactCount)} 个 Artifact</p><p className="mt-1 text-xs text-muted-foreground">{item.root}</p></div>) || <p className="text-sm text-muted-foreground">暂无存储信息</p>}</CardContent></Card>; }
+
+function ReliabilityPanel({
+  task,
+  backupJob,
+  restoreJob,
+  acting,
+  onCancel,
+  onRetry,
+  onRollback,
+}: {
+  task?: Record<string, unknown>;
+  backupJob?: V8BackupJob;
+  restoreJob?: V8BackupRestoreJob;
+  acting: boolean;
+  onCancel: () => void;
+  onRetry: () => void;
+  onRollback: () => void;
+}) {
+  const job = (restoreJob || backupJob) as unknown as Record<string, unknown> | undefined;
+  const status = String(task?.status || job?.state || "pending");
+  const phase = String(job?.phase || task?.phase || status);
+  const progress = Number(job?.progress ?? task?.progress ?? 0);
+  const active = ["queued", "pending", "preparing", "running", "uploading", "verifying", "backing_up_current", "restoring", "cancelling", "rolling_back"].includes(status.toLowerCase());
+  const cancellable = job?.cancellable !== false && active && status.toLowerCase() !== "cancelling";
+  const retryable = job?.retryable === true || ["failed", "cancelled", "interrupted"].includes(status.toLowerCase());
+  const rollbackAvailable = restoreJob?.rollbackAvailable === true;
+  const manual = restoreJob?.manualInterventionRequired === true;
+  const attempt = Number(job?.attempt || task?.attempt || 1);
+  const completedSteps = Array.isArray(restoreJob?.completedSteps) ? restoreJob.completedSteps.map(String).join(" → ") : "";
+  return <Card className={manual ? "border-red-300 bg-red-50" : "border-blue-200 bg-blue-50"}>
+    <CardHeader className="pb-3"><CardTitle className="flex items-center justify-between gap-3 text-base"><span>可靠性任务状态</span><StatusBadge status={status} /></CardTitle><CardDescription>共享 Task Center 执行；取消只在安全边界生效，重试创建新 Attempt，旧任务保持只读。</CardDescription></CardHeader>
+    <CardContent className="space-y-3 text-sm"><div className="flex items-center justify-between gap-3"><span>当前阶段：{phase}</span><span className="font-medium">Attempt {attempt} · {Math.max(0, Math.min(100, progress))}%</span></div><Progress value={progress} />
+      {Boolean(job?.currentStep) && <p className="text-muted-foreground">当前步骤：{String(job?.currentStep)}</p>}
+      {completedSteps && <p className="text-muted-foreground">已完成步骤：{completedSteps}</p>}
+      {Boolean(job?.safeMessage) && <p>{String(job?.safeMessage)}</p>}
+      {Boolean(job?.failureCategory || job?.failureCode) && <p className="text-amber-800">失败分类：{String(job?.failureCategory || "UNKNOWN")}{job?.failureCode ? ` · ${String(job?.failureCode)}` : ""}{job?.failureStage ? ` · 阶段：${String(job?.failureStage)}` : ""}</p>}
+      {Boolean(job?.retryOf) && <p className="text-muted-foreground">本次重试关联原任务：{String(job?.retryOf)}</p>}
+      {Boolean(restoreJob?.rollbackTaskId) && <p className="text-muted-foreground">回滚任务：{String(restoreJob?.rollbackTaskId)}</p>}
+      {manual && <p className="font-medium text-red-800">恢复未自动重试或覆盖目标：需要人工确认目标状态后处理。</p>}
+      <div className="flex flex-wrap gap-2">{cancellable && <Button size="sm" variant="outline" onClick={onCancel} disabled={acting}>取消任务</Button>}{retryable && !manual && <Button size="sm" onClick={onRetry} disabled={acting}>创建重试</Button>}{rollbackAvailable && <Button size="sm" variant="outline" onClick={onRollback} disabled={acting}>执行安全回滚</Button>}</div>
+    </CardContent>
+  </Card>;
+}
 
 function Restore({ selected, target, setTarget, targetDatabase, setTargetDatabase, plan, planRestore, execute, acting }: { selected?: V8BackupArtifact; target: string; setTarget: (value: string) => void; targetDatabase: string; setTargetDatabase: (value: string) => void; plan?: Record<string, unknown>; planRestore: () => Promise<void>; execute: () => Promise<void>; acting: boolean }) { const database = selected?.source.kind === "database"; return <Card><CardHeader><CardTitle className="flex items-center gap-2"><ArchiveRestore className="h-4 w-4 text-primary" />恢复计划</CardTitle><CardDescription>Artifact → 校验 → 冲突预览 → 确认 → Restore Job → 恢复后校验。</CardDescription></CardHeader><CardContent className="space-y-4">{selected ? <><div className="rounded-lg border p-3 text-sm"><p className="font-medium">{selected.name}</p><p className="mt-1 text-xs text-muted-foreground">{selected.source.kind} · {selected.checksum}</p></div>{database ? <input className={inputClass} value={targetDatabase} onChange={(event) => setTargetDatabase(event.target.value)} placeholder="目标数据库名，例如 app_restore" /> : <input className={inputClass} value={target} onChange={(event) => setTarget(event.target.value)} placeholder="允许根目录内的绝对恢复目标" />}<div className="flex gap-2"><Button variant="outline" onClick={() => void planRestore()} disabled={acting}>生成恢复计划</Button><Button onClick={() => void execute()} disabled={acting || !plan || plan.canExecute !== true}>确认恢复</Button></div>{plan && <div className="rounded-lg bg-muted/50 p-4 text-sm"><p className="font-medium">计划预览</p><p className="mt-2">{Array.isArray(plan.steps) ? plan.steps.map(String).join(" → ") : "后端已返回恢复计划"}</p>{Array.isArray(plan.conflicts) && plan.conflicts.length > 0 && <p className="mt-2 text-amber-700">冲突：{plan.conflicts.map(String).join("；")}</p>}</div>}</> : <p className="py-8 text-center text-sm text-muted-foreground">请先在 Artifact 清单选择已校验的 Artifact。</p>}</CardContent></Card>; }
 

@@ -126,10 +126,25 @@ func (s *SQLiteStore) Transition(ctx context.Context, id string, status Status, 
 	if status == Running && started == "" {
 		started = now.Format(time.RFC3339Nano)
 	}
-	if status == Success || status == Failed || status == Cancelled {
+	if status == Success || status == Failed || status == Cancelled || status == Interrupted {
 		finished = now.Format(time.RFC3339Nano)
 	}
 	_, err = s.DB.ExecContext(ctx, `UPDATE tasks SET status=?,message=?,updated_at=?,started_at=CASE WHEN ?='' THEN started_at ELSE ? END,finished_at=CASE WHEN ?='' THEN finished_at ELSE ? END WHERE id=?`, status, message, now.Format(time.RFC3339Nano), started, started, finished, finished, id)
+	if err != nil {
+		return Task{}, err
+	}
+	return s.Get(ctx, id)
+}
+
+func (s *SQLiteStore) RequestCancel(ctx context.Context, id string, now time.Time) (Task, error) {
+	current, err := s.Get(ctx, id)
+	if err != nil {
+		return Task{}, err
+	}
+	if current.Terminal() || current.Status == Success || current.Status == Failed || current.Status == Cancelled {
+		return Task{}, ErrInvalidTransition
+	}
+	_, err = s.DB.ExecContext(ctx, `UPDATE tasks SET cancel_requested=1,updated_at=? WHERE id=? AND status IN ('queued','running','paused','cancelling')`, now.Format(time.RFC3339Nano), id)
 	if err != nil {
 		return Task{}, err
 	}
@@ -157,7 +172,7 @@ func (s *SQLiteStore) UpdateFields(ctx context.Context, id string, status Status
 	if status == Running && started == "" {
 		started = now.Format(time.RFC3339Nano)
 	}
-	if status == Success || status == Failed || status == Cancelled {
+	if status == Success || status == Failed || status == Cancelled || status == Interrupted {
 		finished = now.Format(time.RFC3339Nano)
 	}
 	_, err = s.DB.ExecContext(ctx, `UPDATE tasks SET status=?,progress=?,message=?,error_message=?,updated_at=?,started_at=CASE WHEN ?='' THEN started_at ELSE ? END,finished_at=CASE WHEN ?='' THEN finished_at ELSE ? END WHERE id=?`, status, progress, message, errorMessage, now.Format(time.RFC3339Nano), started, started, finished, finished, id)

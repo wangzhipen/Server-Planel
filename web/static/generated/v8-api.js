@@ -109,6 +109,11 @@
   function planBackupRestore(payload, options) { return request("/api/v8/backups/restore-plans", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function executeBackupRestore(artifactID, payload, options) { return request(pathWithID("/api/v8/backups/artifacts/{artifactId}/restore", "{artifactId}", artifactID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getBackupRestore(restoreJobID, options) { return request(pathWithID("/api/v8/backups/restores/{restoreJobId}", "{restoreJobId}", restoreJobID), options); }
+  function cancelBackupTask(taskID, options) { return request(pathWithID("/api/v8/backups/tasks/{taskId}/cancel", "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
+  function retryBackupTask(taskID, options) { return request(pathWithID("/api/v8/backups/tasks/{taskId}/retry", "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
+  function cancelBackupRestore(restoreJobID, options) { return request(pathWithID("/api/v8/backups/restores/{restoreJobId}/cancel", "{restoreJobId}", restoreJobID), Object.assign({}, options, { method: "POST" })); }
+  function retryBackupRestore(restoreJobID, options) { return request(pathWithID("/api/v8/backups/restores/{restoreJobId}/retry", "{restoreJobId}", restoreJobID), Object.assign({}, options, { method: "POST" })); }
+  function rollbackBackupRestore(restoreJobID, options) { return request(pathWithID("/api/v8/backups/restores/{restoreJobId}/rollback", "{restoreJobId}", restoreJobID), Object.assign({}, options, { method: "POST" })); }
   function listBackupPolicies(options) { return request("/api/v8/backups/policies", options); }
   function createBackupPolicy(payload, options) { return request("/api/v8/backups/policies", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function updateBackupPolicy(policyID, payload, options) { return request(pathWithID("/api/v8/backups/policies/{policyId}", "{policyId}", policyID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
@@ -157,8 +162,8 @@
     listAppTemplates: listAppTemplates, getAppTemplate: getAppTemplate, preflightApp: preflightApp, installApp: installApp, listAppInstances: listAppInstances,
     getAppInstance: getAppInstance, getAppLogs: getAppLogs, appAction: appAction, updateAppConfig: updateAppConfig, upgradeApp: upgradeApp, rollbackApp: rollbackApp, uninstallApp: uninstallApp, listAppDeployments: listAppDeployments,
     getBackupOverview: getBackupOverview, listBackupArtifacts: listBackupArtifacts, getBackupArtifact: getBackupArtifact, downloadBackupArtifact: downloadBackupArtifact, createBackupArtifact: createBackupArtifact, verifyBackupArtifact: verifyBackupArtifact, deleteBackupArtifact: deleteBackupArtifact,
-    preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
+    preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
-    contractHash: "64e13af3070f911ad8165757e218b596d5a0a25409e7a17e5bb1667f3e5f56e2"
+    contractHash: "178498a07c1930590fb1e5a2fa23545012932b1663fd7c405ca55b4ffba3e81e"
   });
 })(globalThis);

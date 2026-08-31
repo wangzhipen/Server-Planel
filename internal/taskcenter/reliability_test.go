@@ -1,0 +1,101 @@
+package taskcenter
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+)
+
+func TestReliabilityStateMachineRequiresCancellationBoundary(t *testing.T) {
+	for _, item := range []struct {
+		from, to Status
+		ok       bool
+	}{
+		{Queued, Running, true},
+		{Running, Cancelling, true},
+		{Cancelling, Cancelled, true},
+		{Running, Cancelled, false},
+		{Interrupted, Running, false},
+	} {
+		if got := CanTransition(item.from, item.to); got != item.ok {
+			t.Errorf("CanTransition(%q,%q)=%v, want %v", item.from, item.to, got, item.ok)
+		}
+	}
+}
+
+func TestRunCancelStopsCallbackAndPersistsTerminalState(t *testing.T) {
+	store := newMemoryStore()
+	service := NewService(store)
+	task, err := service.Create(context.Background(), Task{UserID: "u1", Source: SourceBackup, SourceID: EncodeBackupSource(BackupSource{Operation: "backup", SourceID: "source-1"}), Name: "backup"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	finished := make(chan error, 1)
+	if err := service.Run(context.Background(), task, func(ctx context.Context) error {
+		close(started)
+		<-ctx.Done()
+		finished <- ctx.Err()
+		return ctx.Err()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("task callback did not start")
+	}
+	if !service.CancelExecution(task.ID) {
+		t.Fatal("CancelExecution did not find running task")
+	}
+	select {
+	case err := <-finished:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("callback error=%v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("task callback did not receive cancellation")
+	}
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		current, getErr := service.Get(context.Background(), "u1", "member", task.ID)
+		if getErr == nil && current.Status == Cancelled {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	current, _ := service.Get(context.Background(), "u1", "member", task.ID)
+	t.Fatalf("task did not reach cancelled: %#v", current)
+}
+
+func TestRecoverInterruptedDelegatesToSourceAdapter(t *testing.T) {
+	store := newMemoryStore()
+	service := NewService(store)
+	task, err := service.Create(context.Background(), Task{UserID: "u1", Source: SourceBackup, SourceID: EncodeBackupSource(BackupSource{Operation: "backup", SourceID: "source-1"}), Name: "backup"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Transition(context.Background(), "u1", "member", task.ID, Running, "running"); err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	service.RegisterSourceAdapter(SourceBackup, sourceAdapterFixture{recover: func(_ context.Context, item Task) (Task, error) {
+		called = true
+		return service.Transition(context.Background(), item.UserID, "admin", item.ID, Interrupted, "recovered as interrupted")
+	}})
+	items, err := service.RecoverInterrupted(context.Background())
+	if err != nil || len(items) != 1 || !called || items[0].Status != Interrupted {
+		t.Fatalf("recovery items=%#v called=%v err=%v", items, called, err)
+	}
+}
+
+type sourceAdapterFixture struct {
+	recover func(context.Context, Task) (Task, error)
+}
+
+func (s sourceAdapterFixture) Cancel(_ context.Context, item Task) (Task, error) { return item, nil }
+func (s sourceAdapterFixture) Retry(_ context.Context, item Task) (Task, error)  { return item, nil }
+func (s sourceAdapterFixture) RecoverInterrupted(ctx context.Context, item Task) (Task, error) {
+	return s.recover(ctx, item)
+}

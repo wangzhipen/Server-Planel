@@ -316,6 +316,12 @@ func NewServer(services Services) *Server {
 			Health: services.AppCenter, Quiescer: services.AppCenter,
 		})
 	}
+	services.BackupCenter.Audit = services.Audit
+	if services.TaskCenter != nil && services.Database != nil {
+		go func() {
+			_, _ = services.TaskCenter.RecoverInterrupted(context.Background())
+		}()
+	}
 	if services.MCPRegistry == nil {
 		services.MCPRegistry = mcp.NewRegistry(services.Database)
 		if err := services.MCPRegistry.Register(mcp.NewLinuxConnector(services.Operations)); err != nil {
@@ -516,6 +522,18 @@ func v8RoutePermission(path, method string) (string, bool) {
 	}
 	if strings.HasPrefix(path, "/api/v8/backups/restores/") && method == http.MethodGet {
 		if strings.TrimPrefix(path, "/api/v8/backups/restores/") != "" && !strings.Contains(strings.TrimPrefix(path, "/api/v8/backups/restores/"), "/") {
+			return "authenticated", true
+		}
+	}
+	if strings.HasPrefix(path, "/api/v8/backups/tasks/") && method == http.MethodPost {
+		parts := strings.Split(strings.TrimPrefix(path, "/api/v8/backups/tasks/"), "/")
+		if len(parts) == 2 && (parts[1] == "cancel" || parts[1] == "retry") {
+			return "authenticated", true
+		}
+	}
+	if strings.HasPrefix(path, "/api/v8/backups/restores/") && method == http.MethodPost {
+		parts := strings.Split(strings.TrimPrefix(path, "/api/v8/backups/restores/"), "/")
+		if len(parts) == 2 && (parts[1] == "cancel" || parts[1] == "retry" || parts[1] == "rollback") {
 			return "authenticated", true
 		}
 	}

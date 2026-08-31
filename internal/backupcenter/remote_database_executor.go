@@ -12,6 +12,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -177,7 +178,11 @@ func (e *RemoteDatabaseExecutor) Backup(ctx context.Context, actor hosts.User, s
 		return DatabaseBackupResult{}, err
 	}
 	remotePath := e.remotePath("backup")
-	defer e.removeRemote(ctx, actor, cfg, mode, remotePath)
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		e.removeRemote(cleanupCtx, actor, cfg, mode, remotePath)
+	}()
 	request := protocol.DatabaseRequest{Action: "backup", Engine: cfg.engine, Port: cfg.port, AdminUsername: cfg.username, AdminPassword: cfg.password, Database: cfg.source.Database, BackupPath: remotePath}
 	if mode == "agent" {
 		if _, err = e.agentDatabaseRequest(ctx, actor, cfg, request); err != nil {
@@ -194,7 +199,7 @@ func (e *RemoteDatabaseExecutor) Backup(ctx context.Context, actor hosts.User, s
 			return DatabaseBackupResult{}, err
 		}
 	}
-	checksum, size, err := sha256File(destination)
+	checksum, size, err := sha256FileContext(ctx, destination)
 	if err != nil || size <= 0 {
 		if err == nil {
 			err = ErrChecksum
@@ -212,7 +217,7 @@ func (e *RemoteDatabaseExecutor) Restore(ctx context.Context, actor hosts.User, 
 	if !validDatabaseIdentifier(targetDatabase) || strings.TrimSpace(artifactPath) == "" {
 		return ErrInvalid
 	}
-	_, size, err := sha256File(artifactPath)
+	_, size, err := sha256FileContext(ctx, artifactPath)
 	if err != nil || size <= 0 {
 		// The service verifies the persisted artifact checksum before this seam.
 		// Re-checking size/readability here is still required for a remote call.
@@ -226,7 +231,11 @@ func (e *RemoteDatabaseExecutor) Restore(ctx context.Context, actor hosts.User, 
 		return err
 	}
 	remotePath := e.remotePath("restore")
-	defer e.removeRemote(ctx, actor, cfg, mode, remotePath)
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		e.removeRemote(cleanupCtx, actor, cfg, mode, remotePath)
+	}()
 	if mode == "agent" {
 		if err = e.uploadAgentFile(ctx, actor, source.HostID, remotePath, artifactPath); err != nil {
 			return err
@@ -236,7 +245,7 @@ func (e *RemoteDatabaseExecutor) Restore(ctx context.Context, actor hosts.User, 
 			return err
 		}
 	}
-	request := protocol.DatabaseRequest{Action: "restore", Engine: cfg.engine, Port: cfg.port, AdminUsername: cfg.username, AdminPassword: cfg.password, Database: cfg.source.Database, RestoreDatabase: targetDatabase, BackupPath: remotePath, ExpectedSHA256: mustFileSHA256(artifactPath), Confirm: true}
+	request := protocol.DatabaseRequest{Action: "restore", Engine: cfg.engine, Port: cfg.port, AdminUsername: cfg.username, AdminPassword: cfg.password, Database: cfg.source.Database, RestoreDatabase: targetDatabase, BackupPath: remotePath, ExpectedSHA256: mustFileSHA256(ctx, artifactPath), Confirm: true}
 	if mode == "agent" {
 		_, err = e.agentDatabaseRequest(ctx, actor, cfg, request)
 	} else {
@@ -641,7 +650,7 @@ func sendAgentFileRequest(ctx context.Context, channel *agenttunnel.Channel, ses
 }
 
 func (e *RemoteDatabaseExecutor) removeRemote(ctx context.Context, actor hosts.User, cfg remoteDatabaseSource, mode, remotePath string) {
-	if ctx.Err() != nil || remotePath == "" {
+	if remotePath == "" {
 		return
 	}
 	if mode == "agent" {
@@ -681,8 +690,8 @@ func safeSHA256(value string) bool {
 	}
 	return true
 }
-func mustFileSHA256(filePath string) string {
-	digest, _, err := sha256File(filePath)
+func mustFileSHA256(ctx context.Context, filePath string) string {
+	digest, _, err := sha256FileContext(ctx, filePath)
 	if err != nil {
 		return ""
 	}

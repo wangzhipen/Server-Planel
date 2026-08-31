@@ -276,7 +276,7 @@ func (e *RemoteApplicationExecutor) Backup(ctx context.Context, actor hosts.User
 	if err != nil {
 		return ApplicationBackupResult{}, err
 	}
-	checksum, size, err := sha256File(destination)
+	checksum, size, err := sha256FileContext(ctx, destination)
 	if err != nil {
 		return ApplicationBackupResult{}, err
 	}
@@ -416,7 +416,7 @@ func (e *RemoteApplicationExecutor) Restore(ctx context.Context, actor hosts.Use
 	if _, err = e.Preflight(ctx, actor, source); err != nil {
 		return err
 	}
-	actual, _, err := sha256File(artifactPath)
+	actual, _, err := sha256FileContext(ctx, artifactPath)
 	if err != nil {
 		return err
 	}

@@ -10,17 +10,21 @@ import (
 )
 
 var (
-	ErrUnavailable       = errors.New("backup center is unavailable")
-	ErrInvalid           = errors.New("backup request is invalid")
-	ErrNotFound          = errors.New("backup resource does not exist")
-	ErrConflict          = errors.New("backup resource has a conflict")
-	ErrChecksum          = errors.New("backup checksum mismatch")
-	ErrUnsafePath        = errors.New("backup path is outside the allowed root")
-	ErrUnsupported       = errors.New("backup operation is unsupported")
-	ErrConfirmation      = errors.New("explicit confirmation is required")
-	ErrPreflightBlocked  = errors.New("backup preflight is blocked")
-	ErrArtifactLocked    = errors.New("backup artifact is locked")
-	ErrRestoreNotAllowed = errors.New("restore is not allowed")
+	ErrUnavailable        = errors.New("backup center is unavailable")
+	ErrInvalid            = errors.New("backup request is invalid")
+	ErrNotFound           = errors.New("backup resource does not exist")
+	ErrConflict           = errors.New("backup resource has a conflict")
+	ErrChecksum           = errors.New("backup checksum mismatch")
+	ErrUnsafePath         = errors.New("backup path is outside the allowed root")
+	ErrUnsupported        = errors.New("backup operation is unsupported")
+	ErrConfirmation       = errors.New("explicit confirmation is required")
+	ErrPreflightBlocked   = errors.New("backup preflight is blocked")
+	ErrArtifactLocked     = errors.New("backup artifact is locked")
+	ErrRestoreNotAllowed  = errors.New("restore is not allowed")
+	ErrNotCancellable     = errors.New("backup operation is not safely cancellable")
+	ErrRetryNotAllowed    = errors.New("backup operation is not retryable")
+	ErrManualIntervention = errors.New("manual intervention is required")
+	ErrInvalidTransition  = errors.New("backup state transition is invalid")
 )
 
 type SourceKind string
@@ -39,16 +43,18 @@ const StorageLocal StorageKind = "local"
 type ArtifactState string
 
 const (
-	ArtifactPending   ArtifactState = "pending"
-	ArtifactPreparing ArtifactState = "preparing"
-	ArtifactRunning   ArtifactState = "running"
-	ArtifactUploading ArtifactState = "uploading"
-	ArtifactVerifying ArtifactState = "verifying"
-	ArtifactSucceeded ArtifactState = "succeeded"
-	ArtifactFailed    ArtifactState = "failed"
-	ArtifactCancelled ArtifactState = "cancelled"
-	ArtifactExpired   ArtifactState = "expired"
-	ArtifactDeleting  ArtifactState = "deleting"
+	ArtifactPending     ArtifactState = "pending"
+	ArtifactPreparing   ArtifactState = "preparing"
+	ArtifactRunning     ArtifactState = "running"
+	ArtifactUploading   ArtifactState = "uploading"
+	ArtifactVerifying   ArtifactState = "verifying"
+	ArtifactSucceeded   ArtifactState = "succeeded"
+	ArtifactFailed      ArtifactState = "failed"
+	ArtifactCancelling  ArtifactState = "cancelling"
+	ArtifactCancelled   ArtifactState = "cancelled"
+	ArtifactInterrupted ArtifactState = "interrupted"
+	ArtifactExpired     ArtifactState = "expired"
+	ArtifactDeleting    ArtifactState = "deleting"
 )
 
 type VerificationState string
@@ -63,17 +69,60 @@ const (
 type RestoreState string
 
 const (
-	RestorePending          RestoreState = "pending"
-	RestorePreparing        RestoreState = "preparing"
-	RestoreBackingUpCurrent RestoreState = "backing_up_current"
-	RestoreRestoring        RestoreState = "restoring"
-	RestoreVerifying        RestoreState = "verifying"
-	RestoreSucceeded        RestoreState = "succeeded"
-	RestorePartialFailed    RestoreState = "partial_failed"
-	RestoreFailed           RestoreState = "failed"
-	RestoreRollingBack      RestoreState = "rolling_back"
-	RestoreRolledBack       RestoreState = "rolled_back"
-	RestoreCancelled        RestoreState = "cancelled"
+	RestorePending            RestoreState = "pending"
+	RestorePreparing          RestoreState = "preparing"
+	RestoreBackingUpCurrent   RestoreState = "backing_up_current"
+	RestoreRestoring          RestoreState = "restoring"
+	RestoreVerifying          RestoreState = "verifying"
+	RestoreSucceeded          RestoreState = "succeeded"
+	RestorePartialFailed      RestoreState = "partial_failed"
+	RestoreFailed             RestoreState = "failed"
+	RestoreCancelling         RestoreState = "cancelling"
+	RestoreRollingBack        RestoreState = "rolling_back"
+	RestoreRolledBack         RestoreState = "rolled_back"
+	RestoreCancelled          RestoreState = "cancelled"
+	RestoreInterrupted        RestoreState = "interrupted"
+	RestoreManualIntervention RestoreState = "manual_intervention_required"
+)
+
+type FailureCategory string
+
+const (
+	FailureTransient     FailureCategory = "TRANSIENT"
+	FailureConfiguration FailureCategory = "CONFIGURATION"
+	FailureResource      FailureCategory = "RESOURCE"
+	FailureCorruption    FailureCategory = "CORRUPTION"
+	FailurePermission    FailureCategory = "PERMISSION"
+	FailureUnsupported   FailureCategory = "UNSUPPORTED"
+	FailureUnknown       FailureCategory = "UNKNOWN"
+)
+
+type RecoveryAction string
+
+const (
+	RecoveryRetry              RecoveryAction = "RETRY"
+	RecoveryRollback           RecoveryAction = "ROLLBACK"
+	RecoveryManualIntervention RecoveryAction = "MANUAL_INTERVENTION"
+	RecoveryNone               RecoveryAction = "NONE"
+)
+
+type Checkpoint string
+
+const (
+	CheckpointValidated           Checkpoint = "VALIDATED"
+	CheckpointBackupArchiveReady  Checkpoint = "BACKUP_ARCHIVE_READY"
+	CheckpointBackupVerifying     Checkpoint = "BACKUP_VERIFYING"
+	CheckpointSafetyBackupCreated Checkpoint = "SAFETY_BACKUP_CREATED"
+	CheckpointRestoreStarted      Checkpoint = "RESTORE_STARTED"
+	CheckpointTargetStopped       Checkpoint = "TARGET_STOPPED"
+	CheckpointFilesRestored       Checkpoint = "FILES_RESTORED"
+	CheckpointDatabaseRestored    Checkpoint = "DATABASE_RESTORED"
+	CheckpointConfigRestored      Checkpoint = "CONFIG_RESTORED"
+	CheckpointTargetStarted       Checkpoint = "TARGET_STARTED"
+	CheckpointHealthVerified      Checkpoint = "HEALTH_VERIFIED"
+	CheckpointCompleted           Checkpoint = "COMPLETED"
+	CheckpointRollbackStarted     Checkpoint = "ROLLBACK_STARTED"
+	CheckpointRollbackCompleted   Checkpoint = "ROLLBACK_COMPLETED"
 )
 
 type PreflightStatus string
@@ -129,6 +178,8 @@ type Artifact struct {
 	ManifestVersion string            `json:"manifestVersion"`
 	Metadata        map[string]string `json:"metadata,omitempty"`
 	Locked          bool              `json:"locked"`
+	LockOwner       string            `json:"-"`
+	LockAcquiredAt  *time.Time        `json:"-"`
 }
 
 type Policy struct {
@@ -170,19 +221,39 @@ type RestorePlan struct {
 }
 
 type RestoreJob struct {
-	ID               string       `json:"id"`
-	ArtifactID       string       `json:"artifactId"`
-	SafetyArtifactID string       `json:"safetyArtifactId,omitempty"`
-	TaskID           string       `json:"taskId,omitempty"`
-	PlanID           string       `json:"planId"`
-	TargetPath       string       `json:"targetPath"`
-	TargetDatabase   string       `json:"targetDatabase,omitempty"`
-	State            RestoreState `json:"state"`
-	Progress         int          `json:"progress"`
-	Cancellable      bool         `json:"cancellable"`
-	Error            string       `json:"error,omitempty"`
-	CreatedAt        time.Time    `json:"createdAt"`
-	UpdatedAt        time.Time    `json:"updatedAt"`
+	ID                         string          `json:"id"`
+	UserID                     string          `json:"-"`
+	ArtifactID                 string          `json:"artifactId"`
+	SafetyArtifactID           string          `json:"safetyArtifactId,omitempty"`
+	TaskID                     string          `json:"taskId,omitempty"`
+	RollbackTaskID             string          `json:"rollbackTaskId,omitempty"`
+	PlanID                     string          `json:"planId"`
+	TargetPath                 string          `json:"targetPath"`
+	TargetDatabase             string          `json:"targetDatabase,omitempty"`
+	PreState                   map[string]string `json:"preState,omitempty"`
+	State                      RestoreState    `json:"state"`
+	Phase                      string          `json:"phase,omitempty"`
+	Checkpoint                 Checkpoint      `json:"checkpoint,omitempty"`
+	CompletedSteps             []string        `json:"completedSteps,omitempty"`
+	CurrentStep                string          `json:"currentStep,omitempty"`
+	LastSuccessfulCheckpoint   Checkpoint      `json:"lastSuccessfulCheckpoint,omitempty"`
+	Progress                   int             `json:"progress"`
+	Cancellable                bool            `json:"cancellable"`
+	Error                      string          `json:"error,omitempty"`
+	SafeMessage                string          `json:"safeMessage,omitempty"`
+	FailureCode                string          `json:"failureCode,omitempty"`
+	FailureStage               string          `json:"failureStage,omitempty"`
+	FailureCategory            FailureCategory `json:"failureCategory,omitempty"`
+	Retryable                  bool            `json:"retryable"`
+	RollbackAvailable          bool            `json:"rollbackAvailable"`
+	ManualInterventionRequired bool            `json:"manualInterventionRequired"`
+	RecoveryAction             RecoveryAction  `json:"recoveryAction,omitempty"`
+	Attempt                    int             `json:"attempt"`
+	RetryOf                    string          `json:"retryOf,omitempty"`
+	Force                      bool            `json:"-"`
+	IdempotencyKey             string          `json:"-"`
+	CreatedAt                  time.Time       `json:"createdAt"`
+	UpdatedAt                  time.Time       `json:"updatedAt"`
 }
 
 type RestoreVerification struct {
@@ -220,16 +291,89 @@ type BackupPlan struct {
 // BackupJob keeps the domain vocabulary explicit while Task Center remains
 // the persisted lifecycle and polling source for actual execution.
 type BackupJob struct {
-	ID         string        `json:"id"`
-	PlanID     string        `json:"planId"`
-	ArtifactID string        `json:"artifactId,omitempty"`
-	TaskID     string        `json:"taskId,omitempty"`
-	Source     Source        `json:"source"`
-	State      ArtifactState `json:"state"`
-	Progress   int           `json:"progress"`
-	Error      string        `json:"error,omitempty"`
-	CreatedAt  time.Time     `json:"createdAt"`
-	UpdatedAt  time.Time     `json:"updatedAt"`
+	ID                       string          `json:"id"`
+	UserID                   string          `json:"-"`
+	PlanID                   string          `json:"planId"`
+	ArtifactID               string          `json:"artifactId,omitempty"`
+	TaskID                   string          `json:"taskId,omitempty"`
+	StorageID                string          `json:"storageId"`
+	PolicyID                 string          `json:"policyId,omitempty"`
+	Source                   Source          `json:"source"`
+	State                    ArtifactState   `json:"state"`
+	Phase                    string          `json:"phase,omitempty"`
+	Checkpoint               Checkpoint      `json:"checkpoint,omitempty"`
+	LastSuccessfulCheckpoint Checkpoint      `json:"lastSuccessfulCheckpoint,omitempty"`
+	Progress                 int             `json:"progress"`
+	Error                    string          `json:"error,omitempty"`
+	SafeMessage              string          `json:"safeMessage,omitempty"`
+	FailureCode              string          `json:"failureCode,omitempty"`
+	FailureStage             string          `json:"failureStage,omitempty"`
+	FailureCategory          FailureCategory `json:"failureCategory,omitempty"`
+	Retryable                bool            `json:"retryable"`
+	Attempt                  int             `json:"attempt"`
+	RetryOf                  string          `json:"retryOf,omitempty"`
+	Cancellable              bool            `json:"cancellable"`
+	CleanupWarning           string          `json:"cleanupWarning,omitempty"`
+	IdempotencyKey           string          `json:"-"`
+	CreatedAt                time.Time       `json:"createdAt"`
+	UpdatedAt                time.Time       `json:"updatedAt"`
+}
+
+// CanTransition guards the artifact lifecycle. Retry always creates a new
+// BackupJob/Artifact attempt; it never moves a failed artifact back to running.
+func CanTransition(from, to ArtifactState) bool {
+	if from == to {
+		return true
+	}
+	switch from {
+	case ArtifactPending:
+		return to == ArtifactPreparing || to == ArtifactFailed || to == ArtifactCancelling || to == ArtifactCancelled || to == ArtifactInterrupted
+	case ArtifactPreparing:
+		return to == ArtifactRunning || to == ArtifactCancelling || to == ArtifactFailed || to == ArtifactCancelled || to == ArtifactInterrupted
+	case ArtifactRunning:
+		return to == ArtifactUploading || to == ArtifactVerifying || to == ArtifactCancelling || to == ArtifactFailed || to == ArtifactCancelled || to == ArtifactInterrupted
+	case ArtifactUploading:
+		return to == ArtifactVerifying || to == ArtifactCancelling || to == ArtifactFailed || to == ArtifactCancelled || to == ArtifactInterrupted
+	case ArtifactVerifying:
+		return to == ArtifactSucceeded || to == ArtifactFailed || to == ArtifactCancelling || to == ArtifactCancelled || to == ArtifactInterrupted
+	case ArtifactCancelling:
+		return to == ArtifactCancelled || to == ArtifactFailed || to == ArtifactInterrupted
+	case ArtifactSucceeded:
+		return to == ArtifactExpired || to == ArtifactDeleting
+	case ArtifactExpired:
+		return to == ArtifactDeleting
+	default:
+		return false
+	}
+}
+
+// CanRestoreTransition is the explicit restore state machine guard. In
+// particular, a failed restore cannot be presented as succeeded, and a
+// rollback failure must end in manual intervention.
+func CanRestoreTransition(from, to RestoreState) bool {
+	if from == to {
+		return true
+	}
+	switch from {
+	case RestorePending:
+		return to == RestorePreparing || to == RestoreCancelling || to == RestoreCancelled || to == RestoreInterrupted || to == RestoreFailed
+	case RestorePreparing:
+		return to == RestoreBackingUpCurrent || to == RestoreRestoring || to == RestoreCancelling || to == RestoreCancelled || to == RestoreInterrupted || to == RestoreFailed
+	case RestoreBackingUpCurrent:
+		return to == RestoreRestoring || to == RestoreCancelling || to == RestoreCancelled || to == RestoreInterrupted || to == RestoreFailed
+	case RestoreRestoring:
+		return to == RestoreVerifying || to == RestoreRollingBack || to == RestoreCancelling || to == RestoreCancelled || to == RestoreInterrupted || to == RestorePartialFailed || to == RestoreFailed || to == RestoreManualIntervention
+	case RestoreVerifying:
+		return to == RestoreSucceeded || to == RestoreRollingBack || to == RestorePartialFailed || to == RestoreFailed || to == RestoreManualIntervention || to == RestoreInterrupted
+	case RestoreCancelling:
+		return to == RestoreCancelled || to == RestoreInterrupted || to == RestoreFailed
+	case RestoreRollingBack:
+		return to == RestoreRolledBack || to == RestoreManualIntervention || to == RestoreInterrupted || to == RestoreFailed
+	case RestorePartialFailed:
+		return to == RestoreRollingBack || to == RestoreManualIntervention || to == RestoreFailed
+	default:
+		return false
+	}
 }
 
 type CreateRequest struct {
@@ -239,6 +383,8 @@ type CreateRequest struct {
 	StorageID      string `json:"storageId,omitempty"`
 	Confirm        bool   `json:"confirm"`
 	IdempotencyKey string `json:"idempotencyKey,omitempty"`
+	Attempt        int    `json:"-"`
+	RetryOf        string `json:"-"`
 }
 
 type PreflightRequest struct {
@@ -253,6 +399,8 @@ type RestoreRequest struct {
 	Force             bool   `json:"force"`
 	SafetyBackupReady bool   `json:"safetyBackupReady"`
 	IdempotencyKey    string `json:"idempotencyKey,omitempty"`
+	Attempt           int    `json:"-"`
+	RetryOf           string `json:"-"`
 }
 
 func (s Source) Validate() error {

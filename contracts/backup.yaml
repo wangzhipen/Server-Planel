@@ -67,6 +67,31 @@ routes:
     path: /api/v8/backups/restores/{restoreJobId}
     response: V8BackupRestoreResult
     permission: authenticated
+  - name: backups.task.cancel
+    method: POST
+    path: /api/v8/backups/tasks/{taskId}/cancel
+    response: V8BackupTaskResult
+    permission: authenticated
+  - name: backups.task.retry
+    method: POST
+    path: /api/v8/backups/tasks/{taskId}/retry
+    response: V8BackupTaskResult
+    permission: authenticated
+  - name: backups.restore.cancel
+    method: POST
+    path: /api/v8/backups/restores/{restoreJobId}/cancel
+    response: V8BackupRestoreResult
+    permission: authenticated
+  - name: backups.restore.retry
+    method: POST
+    path: /api/v8/backups/restores/{restoreJobId}/retry
+    response: V8BackupRestoreResult
+    permission: authenticated
+  - name: backups.restore.rollback
+    method: POST
+    path: /api/v8/backups/restores/{restoreJobId}/rollback
+    response: V8BackupRestoreResult
+    permission: authenticated
   - name: backups.policies
     method: GET
     path: /api/v8/backups/policies
@@ -154,8 +179,35 @@ schema:
     fields:
       success: boolean
       artifact: V8BackupArtifact
+      backupJob: V8BackupJob
       verification: object
       task: object
+  V8BackupJob:
+    fields:
+      id: string
+      artifactId: string
+      taskId: string
+      planId: string
+      storageId: string
+      policyId: string
+      source: V8BackupSource
+      state: string
+      phase: string
+      checkpoint: string
+      lastSuccessfulCheckpoint: string
+      progress: integer
+      cancellable: boolean
+      retryable: boolean
+      attempt: integer
+      retryOf: string
+      failureCode: string
+      failureStage: string
+      failureCategory: string
+      safeMessage: string
+      error: string
+      cleanupWarning: string
+      createdAt: string
+      updatedAt: string
   V8BackupCreateRequest:
     fields:
       source: V8BackupSource
@@ -168,6 +220,11 @@ schema:
     fields:
       success: boolean
       artifact: V8BackupArtifact
+      backupJob: V8BackupJob
+      task: object
+  V8BackupTaskResult:
+    fields:
+      success: boolean
       task: object
   V8BackupPreflightRequest:
     fields:
@@ -206,8 +263,40 @@ schema:
   V8BackupRestoreResult:
     fields:
       success: boolean
-      restore: object
+      restore: V8BackupRestoreJob
       task: object
+  V8BackupRestoreJob:
+    fields:
+      id: string
+      artifactId: string
+      safetyArtifactId: string
+      taskId: string
+      rollbackTaskId: string
+      planId: string
+      targetPath: string
+      targetDatabase: string
+      preState: object
+      state: string
+      phase: string
+      checkpoint: string
+      completedSteps: string[]
+      currentStep: string
+      lastSuccessfulCheckpoint: string
+      progress: integer
+      cancellable: boolean
+      retryable: boolean
+      rollbackAvailable: boolean
+      manualInterventionRequired: boolean
+      recoveryAction: string
+      attempt: integer
+      retryOf: string
+      failureCode: string
+      failureStage: string
+      failureCategory: string
+      safeMessage: string
+      error: string
+      createdAt: string
+      updatedAt: string
   V8BackupConfirmRequest:
     fields:
       confirm: boolean

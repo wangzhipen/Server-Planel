@@ -2,6 +2,7 @@ package backupcenter
 
 import (
 	"archive/zip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +15,18 @@ import (
 	"sort"
 	"strings"
 )
+
+type contextReader struct {
+	ctx    context.Context
+	reader io.Reader
+}
+
+func (r *contextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.reader.Read(p)
+}
 
 const (
 	manifestVersion     = "v8.8"
@@ -115,13 +128,17 @@ func withinPath(root, candidate string) bool {
 }
 
 func sha256File(path string) (string, int64, error) {
+	return sha256FileContext(context.Background(), path)
+}
+
+func sha256FileContext(ctx context.Context, path string) (string, int64, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return "", 0, err
 	}
 	defer file.Close()
 	hash := sha256.New()
-	size, err := io.Copy(hash, file)
+	size, err := io.Copy(hash, &contextReader{ctx: ctx, reader: file})
 	if err != nil {
 		return "", 0, err
 	}
@@ -129,6 +146,10 @@ func sha256File(path string) (string, int64, error) {
 }
 
 func buildArchive(source Source, sourcePath, destination string) (archiveManifest, int64, error) {
+	return buildArchiveContext(context.Background(), source, sourcePath, destination)
+}
+
+func buildArchiveContext(ctx context.Context, source Source, sourcePath, destination string) (archiveManifest, int64, error) {
 	info, err := os.Lstat(sourcePath)
 	if err != nil {
 		return archiveManifest{}, 0, err
@@ -144,6 +165,9 @@ func buildArchive(source Source, sourcePath, destination string) (archiveManifes
 	archive := zip.NewWriter(file)
 	manifest := archiveManifest{Version: manifestVersion, Source: source, Entries: []manifestEntry{}}
 	addFile := func(path, name string, entryInfo os.FileInfo) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		name, nameErr := safeArchiveEntryName(name)
 		if nameErr != nil || len(manifest.Entries) >= maxArchiveEntries {
 			return ErrUnsafePath
@@ -180,7 +204,7 @@ func buildArchive(source Source, sourcePath, destination string) (archiveManifes
 			return createErr
 		}
 		hasher := sha256.New()
-		copied, copyErr := io.Copy(io.MultiWriter(writer, hasher), input)
+		copied, copyErr := io.Copy(io.MultiWriter(writer, hasher), &contextReader{ctx: ctx, reader: input})
 		if copyErr != nil {
 			return copyErr
 		}
@@ -192,6 +216,9 @@ func buildArchive(source Source, sourcePath, destination string) (archiveManifes
 	}
 	if info.IsDir() {
 		err = filepath.Walk(sourcePath, func(path string, current os.FileInfo, walkErr error) error {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return ctxErr
+			}
 			if walkErr != nil {
 				return walkErr
 			}
@@ -245,7 +272,11 @@ func archivePatternMatch(pattern, name string) bool {
 }
 
 func verifyArchive(path, expected string) error {
-	actual, _, err := sha256File(path)
+	return verifyArchiveContext(context.Background(), path, expected)
+}
+
+func verifyArchiveContext(ctx context.Context, path, expected string) error {
+	actual, _, err := sha256FileContext(ctx, path)
 	if err != nil {
 		return err
 	}
@@ -262,6 +293,9 @@ func verifyArchive(path, expected string) error {
 	manifestFound := false
 	entries := map[string]manifestEntry{}
 	for index, file := range reader.File {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if index >= maxArchiveEntries {
 			return errors.New("backup archive entry limit exceeded")
 		}
@@ -303,7 +337,7 @@ func verifyArchive(path, expected string) error {
 			return openErr
 		}
 		hash := sha256.New()
-		size, copyErr := io.Copy(hash, io.LimitReader(input, maxExpandedBytes+1))
+		size, copyErr := io.Copy(hash, &contextReader{ctx: ctx, reader: io.LimitReader(input, maxExpandedBytes+1)})
 		_ = input.Close()
 		if copyErr != nil {
 			return copyErr
@@ -342,6 +376,10 @@ func safeArchiveEntryName(value string) (string, error) {
 }
 
 func restoreArchive(archivePath, target string, force bool) error {
+	return restoreArchiveContext(context.Background(), archivePath, target, force)
+}
+
+func restoreArchiveContext(ctx context.Context, archivePath, target string, force bool) error {
 	reader, err := zip.OpenReader(archivePath)
 	if err != nil {
 		return err
@@ -359,6 +397,9 @@ func restoreArchive(archivePath, target string, force bool) error {
 		return err
 	}
 	for _, file := range reader.File {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if file.Name == "manifest.json" {
 			continue
 		}
@@ -386,7 +427,7 @@ func restoreArchive(archivePath, target string, force bool) error {
 		output, err := os.OpenFile(destination, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
 		if err == nil {
 			var copied int64
-			copied, err = io.Copy(output, io.LimitReader(input, maxExpandedBytes+1))
+			copied, err = io.Copy(output, &contextReader{ctx: ctx, reader: io.LimitReader(input, maxExpandedBytes+1)})
 			if err == nil && copied > maxExpandedBytes {
 				err = errors.New("backup archive expansion limit exceeded")
 			}

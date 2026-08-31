@@ -32,6 +32,11 @@ func RegisterBackupRoutes(group *gin.RouterGroup, handler *BackupHandler) {
 	group.POST(generated.GinPath("backups.restore.plan"), handler.RestorePlan)
 	group.POST(generated.GinPath("backups.restore.execute"), handler.ExecuteRestore)
 	group.GET(generated.GinPath("backups.restore.detail"), handler.RestoreDetail)
+	group.POST(generated.GinPath("backups.task.cancel"), handler.CancelTask)
+	group.POST(generated.GinPath("backups.task.retry"), handler.RetryTask)
+	group.POST(generated.GinPath("backups.restore.cancel"), handler.CancelRestore)
+	group.POST(generated.GinPath("backups.restore.retry"), handler.RetryRestore)
+	group.POST(generated.GinPath("backups.restore.rollback"), handler.RollbackRestore)
 	group.GET(generated.GinPath("backups.policies"), handler.Policies)
 	group.POST(generated.GinPath("backups.policy.create"), handler.CreatePolicy)
 	group.PATCH(generated.GinPath("backups.policy.update"), handler.UpdatePolicy)
@@ -78,7 +83,7 @@ func (h *BackupHandler) Artifact(c *gin.Context) {
 		writeBackupError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "artifact": mapBackupArtifact(item), "verification": gin.H{"artifactId": item.ID, "state": item.Verification, "checksum": item.Checksum}, "task": mapBackupTask(taskcenter.Task{})})
+	c.JSON(http.StatusOK, gin.H{"success": true, "artifact": mapBackupArtifact(item), "backupJob": mapBackupJob(h.backupJobForArtifact(c, item.ID)), "verification": gin.H{"artifactId": item.ID, "state": item.Verification, "checksum": item.Checksum}, "task": mapBackupTask(taskcenter.Task{})})
 }
 
 func (h *BackupHandler) DownloadArtifact(c *gin.Context) {
@@ -123,7 +128,12 @@ func (h *BackupHandler) CreateArtifact(c *gin.Context) {
 		writeBackupError(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"success": true, "artifact": mapBackupArtifact(item), "task": mapBackupTask(task)})
+	job := h.backupJobForArtifact(c, item.ID)
+	status := http.StatusCreated
+	if task.ID != "" {
+		status = http.StatusAccepted
+	}
+	c.JSON(status, gin.H{"success": true, "artifact": mapBackupArtifact(item), "backupJob": mapBackupJob(job), "task": mapBackupTask(task)})
 }
 
 func (h *BackupHandler) VerifyArtifact(c *gin.Context) {
@@ -136,7 +146,7 @@ func (h *BackupHandler) VerifyArtifact(c *gin.Context) {
 		writeBackupError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "artifact": mapBackupArtifact(item), "verification": verification, "task": mapBackupTask(task)})
+	c.JSON(http.StatusOK, gin.H{"success": true, "artifact": mapBackupArtifact(item), "backupJob": mapBackupJob(h.backupJobForArtifact(c, item.ID)), "verification": verification, "task": mapBackupTask(task)})
 }
 
 func (h *BackupHandler) DeleteArtifact(c *gin.Context) {
@@ -237,12 +247,112 @@ func (h *BackupHandler) ExecuteRestore(c *gin.Context) {
 }
 
 func (h *BackupHandler) RestoreDetail(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
 	job, err := h.service.GetRestoreJob(c.Request.Context(), c.Param("restoreJobId"))
 	if err != nil {
 		writeBackupError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "restore": job})
+	if job.UserID != "" && job.UserID != actor.ID && actor.Role != "admin" {
+		writeBackupError(c, backupcenter.ErrRestoreNotAllowed)
+		return
+	}
+	var task taskcenter.Task
+	if h.service.Tasks != nil && job.TaskID != "" {
+		task, _ = h.service.Tasks.Get(c.Request.Context(), actor.ID, actor.Role, job.TaskID)
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "restore": mapBackupRestoreJob(job), "task": mapBackupTask(task)})
+}
+
+func (h *BackupHandler) CancelTask(c *gin.Context) { h.taskAction(c, false) }
+func (h *BackupHandler) RetryTask(c *gin.Context)  { h.taskAction(c, true) }
+
+func (h *BackupHandler) taskAction(c *gin.Context, retry bool) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h.service == nil || h.service.Tasks == nil {
+		writeBackupError(c, backupcenter.ErrUnavailable)
+		return
+	}
+	task, err := h.service.Tasks.Get(c.Request.Context(), actor.ID, actor.Role, c.Param("taskId"))
+	if err == nil && task.Source != taskcenter.SourceBackup {
+		err = taskcenter.ErrInvalidTask
+	}
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	if retry {
+		task, err = h.service.Tasks.Retry(c.Request.Context(), actor.ID, actor.Role, task.ID)
+	} else {
+		task, err = h.service.Tasks.Cancel(c.Request.Context(), actor.ID, actor.Role, task.ID)
+	}
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "task": mapBackupTask(task)})
+}
+
+func (h *BackupHandler) CancelRestore(c *gin.Context) { h.restoreTaskAction(c, false) }
+func (h *BackupHandler) RetryRestore(c *gin.Context)  { h.restoreTaskAction(c, true) }
+
+func (h *BackupHandler) restoreTaskAction(c *gin.Context, retry bool) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	job, err := h.service.GetRestoreJob(c.Request.Context(), c.Param("restoreJobId"))
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	if job.UserID != "" && job.UserID != actor.ID && actor.Role != "admin" {
+		writeBackupError(c, backupcenter.ErrRestoreNotAllowed)
+		return
+	}
+	if h.service.Tasks == nil || job.TaskID == "" {
+		writeBackupError(c, backupcenter.ErrUnavailable)
+		return
+	}
+	var task taskcenter.Task
+	if retry {
+		task, err = h.service.Tasks.Retry(c.Request.Context(), actor.ID, actor.Role, job.TaskID)
+	} else {
+		task, err = h.service.Tasks.Cancel(c.Request.Context(), actor.ID, actor.Role, job.TaskID)
+	}
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	if retry {
+		if source, decodeErr := taskcenter.DecodeBackupSource(task.SourceID); decodeErr == nil && source.RestoreJobID != "" {
+			if retried, getErr := h.service.GetRestoreJob(c.Request.Context(), source.RestoreJobID); getErr == nil {
+				job = retried
+			}
+		}
+	} else {
+		job, _ = h.service.GetRestoreJob(c.Request.Context(), job.ID)
+	}
+	c.JSON(http.StatusAccepted, gin.H{"success": true, "restore": mapBackupRestoreJob(job), "task": mapBackupTask(task)})
+}
+
+func (h *BackupHandler) RollbackRestore(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	job, task, err := h.service.RollbackRestore(c.Request.Context(), actor, c.Param("restoreJobId"))
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	c.JSON(http.StatusAccepted, gin.H{"success": true, "restore": mapBackupRestoreJob(job), "task": mapBackupTask(task)})
 }
 
 func (h *BackupHandler) Policies(c *gin.Context) {
@@ -327,6 +437,34 @@ func sourceFromInput(input generated.V8BackupSource) backupcenter.Source {
 func mapBackupArtifact(item backupcenter.Artifact) gin.H {
 	return gin.H{"id": item.ID, "name": item.Name, "source": item.Source, "hostId": item.HostID, "policyId": item.PolicyID, "storageId": item.StorageID, "format": item.Format, "size": item.Size, "checksum": item.Checksum, "createdAt": item.CreatedAt.UTC().Format(timeFormat), "expiresAt": optionalTime(item.ExpiresAt), "state": item.State, "verification": item.Verification, "manifestVersion": item.ManifestVersion, "metadata": item.Metadata, "locked": item.Locked}
 }
+
+func (h *BackupHandler) backupJobForArtifact(c *gin.Context, artifactID string) backupcenter.BackupJob {
+	if h.service == nil || h.service.Repository == nil {
+		return backupcenter.BackupJob{}
+	}
+	items, err := h.service.Repository.ListBackupJobs(c.Request.Context())
+	if err != nil {
+		return backupcenter.BackupJob{}
+	}
+	for _, item := range items {
+		if item.ArtifactID == artifactID {
+			return item
+		}
+	}
+	return backupcenter.BackupJob{}
+}
+
+func mapBackupJob(item backupcenter.BackupJob) gin.H {
+	if item.ID == "" {
+		return gin.H{}
+	}
+	return gin.H{"id": item.ID, "artifactId": item.ArtifactID, "taskId": item.TaskID, "planId": item.PlanID, "storageId": item.StorageID, "policyId": item.PolicyID, "source": item.Source, "state": item.State, "phase": item.Phase, "checkpoint": item.Checkpoint, "lastSuccessfulCheckpoint": item.LastSuccessfulCheckpoint, "progress": item.Progress, "cancellable": item.Cancellable, "retryable": item.Retryable, "attempt": item.Attempt, "retryOf": item.RetryOf, "failureCode": item.FailureCode, "failureStage": item.FailureStage, "failureCategory": item.FailureCategory, "safeMessage": item.SafeMessage, "error": item.Error, "cleanupWarning": item.CleanupWarning, "createdAt": item.CreatedAt.UTC().Format(timeFormat), "updatedAt": item.UpdatedAt.UTC().Format(timeFormat)}
+}
+
+func mapBackupRestoreJob(item backupcenter.RestoreJob) gin.H {
+	return gin.H{"id": item.ID, "artifactId": item.ArtifactID, "safetyArtifactId": item.SafetyArtifactID, "taskId": item.TaskID, "rollbackTaskId": item.RollbackTaskID, "planId": item.PlanID, "targetPath": item.TargetPath, "targetDatabase": item.TargetDatabase, "preState": item.PreState, "state": item.State, "phase": item.Phase, "checkpoint": item.Checkpoint, "completedSteps": item.CompletedSteps, "currentStep": item.CurrentStep, "lastSuccessfulCheckpoint": item.LastSuccessfulCheckpoint, "progress": item.Progress, "cancellable": item.Cancellable, "retryable": item.Retryable, "rollbackAvailable": item.RollbackAvailable, "manualInterventionRequired": item.ManualInterventionRequired, "recoveryAction": item.RecoveryAction, "attempt": item.Attempt, "retryOf": item.RetryOf, "failureCode": item.FailureCode, "failureStage": item.FailureStage, "failureCategory": item.FailureCategory, "safeMessage": item.SafeMessage, "error": item.Error, "createdAt": item.CreatedAt.UTC().Format(timeFormat), "updatedAt": item.UpdatedAt.UTC().Format(timeFormat)}
+}
+
 func mapBackupArtifacts(items []backupcenter.Artifact) []gin.H {
 	result := make([]gin.H, 0, len(items))
 	for _, item := range items {
@@ -366,7 +504,7 @@ func mapBackupTask(item taskcenter.Task) gin.H {
 	if item.ID == "" {
 		return gin.H{}
 	}
-	return gin.H{"id": item.ID, "source": item.Source, "hostId": item.HostID, "name": item.Name, "status": item.Status, "progress": item.Progress, "attempt": item.Attempt, "message": item.Message, "errorMessage": item.ErrorMessage, "createdAt": item.CreatedAt.UTC().Format(timeFormat), "updatedAt": item.UpdatedAt.UTC().Format(timeFormat)}
+	return gin.H{"id": item.ID, "source": item.Source, "sourceId": item.SourceID, "hostId": item.HostID, "name": item.Name, "status": item.Status, "progress": item.Progress, "attempt": item.Attempt, "retryOf": item.RetryOf, "cancelRequested": item.CancelRequested, "message": item.Message, "errorMessage": item.ErrorMessage, "createdAt": item.CreatedAt.UTC().Format(timeFormat), "updatedAt": item.UpdatedAt.UTC().Format(timeFormat)}
 }
 func optionalTime(value *time.Time) string {
 	if value == nil || value.IsZero() {
@@ -407,6 +545,24 @@ func writeBackupError(c *gin.Context, err error) {
 	case errors.Is(err, backupcenter.ErrUnsupported), errors.Is(err, backupcenter.ErrUnavailable):
 		status = http.StatusServiceUnavailable
 		message = "当前环境不支持该备份能力"
+	case errors.Is(err, backupcenter.ErrNotCancellable), errors.Is(err, backupcenter.ErrRetryNotAllowed), errors.Is(err, taskcenter.ErrInvalidTransition), errors.Is(err, taskcenter.ErrNotCancellable):
+		status = http.StatusConflict
+		message = "当前任务状态不允许该操作"
+	case errors.Is(err, taskcenter.ErrInvalidTask):
+		status = http.StatusBadRequest
+		message = "任务类型不匹配"
 	}
-	c.JSON(status, gin.H{"success": false, "message": message})
+	failure := backupcenter.ClassifyFailure(err)
+	if failure.SafeMessage == "" {
+		failure.SafeMessage = message
+	}
+	c.JSON(status, gin.H{
+		"success":        false,
+		"code":           failure.Code,
+		"category":       failure.Category,
+		"retryable":      failure.Retryable,
+		"safeMessage":    failure.SafeMessage,
+		"recoveryAction": failure.RecoveryAction,
+		"message":        failure.SafeMessage,
+	})
 }

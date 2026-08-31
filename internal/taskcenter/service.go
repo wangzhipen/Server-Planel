@@ -16,6 +16,7 @@ var (
 	ErrInvalidTransition = errors.New("task state does not allow this operation")
 	ErrInvalidTask       = errors.New("task is invalid")
 	ErrNotCancellable    = errors.New("task cannot be cancelled while its source operation is running")
+	ErrAlreadyRunning    = errors.New("task is already running")
 )
 
 type Store interface {
@@ -32,6 +33,18 @@ type fieldUpdater interface {
 type retryUpdater interface {
 	UpdateRetry(context.Context, string, string, int) (Task, error)
 }
+type cancelRequester interface {
+	RequestCancel(context.Context, string, time.Time) (Task, error)
+}
+
+// SourceAdapter is the single extension seam used by source-specific long
+// operations. Task Center still owns persistence, cancellation contexts and
+// recovery scanning; adapters only decide how a source reaches a safe state.
+type SourceAdapter interface {
+	Cancel(context.Context, Task) (Task, error)
+	Retry(context.Context, Task) (Task, error)
+	RecoverInterrupted(context.Context, Task) (Task, error)
+}
 
 type Service struct {
 	Store             Store
@@ -43,9 +56,25 @@ type Service struct {
 	CancelSource func(context.Context, Task) (Task, error)
 	RetrySource  func(context.Context, Task) (Task, error)
 	mu           sync.Mutex
+	adapters     map[Source]SourceAdapter
+	running      map[string]context.CancelFunc
 }
 
-func NewService(store Store) *Service { return &Service{Store: store, Now: time.Now} }
+func NewService(store Store) *Service {
+	return &Service{Store: store, Now: time.Now, adapters: map[Source]SourceAdapter{}, running: map[string]context.CancelFunc{}}
+}
+
+func (s *Service) RegisterSourceAdapter(source Source, adapter SourceAdapter) {
+	if s == nil || source == "" || adapter == nil {
+		return
+	}
+	s.mu.Lock()
+	if s.adapters == nil {
+		s.adapters = map[Source]SourceAdapter{}
+	}
+	s.adapters[source] = adapter
+	s.mu.Unlock()
+}
 
 func (s *Service) now() time.Time {
 	if s != nil && s.Now != nil {
@@ -125,7 +154,7 @@ func (s *Service) Transition(ctx context.Context, userID, role, id string, statu
 	if status == Running && task.StartedAt.IsZero() {
 		task.StartedAt = s.now()
 	}
-	if status == Success || status == Failed || status == Cancelled {
+	if status == Success || status == Failed || status == Cancelled || status == Interrupted {
 		task.FinishedAt = s.now()
 	}
 	updated, err := s.Store.Transition(ctx, id, status, redact(message), s.now())
@@ -134,6 +163,98 @@ func (s *Service) Transition(ctx context.Context, userID, role, id string, statu
 	}
 	updated.StartedAt, updated.FinishedAt = task.StartedAt, task.FinishedAt
 	return updated, nil
+}
+
+// RequestCancel records intent without prematurely claiming that the source
+// operation has stopped. The source adapter is responsible for acknowledging
+// the request with a terminal Cancelled state after its safe boundary.
+func (s *Service) RequestCancel(ctx context.Context, userID, role, id string) (Task, error) {
+	task, err := s.Get(ctx, userID, role, id)
+	if err != nil {
+		return Task{}, err
+	}
+	if task.Terminal() || task.Status == Success || task.Status == Failed || task.Status == Cancelled {
+		return Task{}, ErrInvalidTransition
+	}
+	if updater, ok := s.Store.(cancelRequester); ok {
+		return updater.RequestCancel(ctx, id, s.now())
+	}
+	task.CancelRequested = true
+	return task, nil
+}
+
+// Run executes a source operation under the shared Task Center cancellation
+// context. The callback must persist source-specific state; this method only
+// supplies lifecycle fallback when the callback exits unexpectedly.
+func (s *Service) Run(ctx context.Context, task Task, execute func(context.Context) error) error {
+	if s == nil || s.Store == nil || task.ID == "" || execute == nil {
+		return ErrInvalidTask
+	}
+	s.mu.Lock()
+	if _, exists := s.running[task.ID]; exists {
+		s.mu.Unlock()
+		return ErrAlreadyRunning
+	}
+	workerCtx, cancel := context.WithCancel(context.Background())
+	s.running[task.ID] = cancel
+	s.mu.Unlock()
+	go func() {
+		defer func() {
+			s.mu.Lock()
+			delete(s.running, task.ID)
+			s.mu.Unlock()
+		}()
+		current, getErr := s.Store.Get(context.Background(), task.ID)
+		if getErr != nil || current.Terminal() {
+			return
+		}
+		if current.Status == Queued {
+			started, transitionErr := s.Transition(context.Background(), current.UserID, "admin", task.ID, Running, "任务执行中")
+			if transitionErr != nil {
+				return
+			}
+			current = started
+		}
+		if current.Terminal() {
+			return
+		}
+		err := execute(workerCtx)
+		current, getErr = s.Store.Get(context.Background(), task.ID)
+		if getErr != nil || current.Terminal() || current.Status == Success || current.Status == Failed || current.Status == Cancelled {
+			return
+		}
+		status := Failed
+		message := "任务执行失败"
+		if errors.Is(err, context.Canceled) {
+			if current.Status == Running {
+				if cancelling, transitionErr := s.Transition(context.Background(), current.UserID, "admin", task.ID, Cancelling, "任务正在取消"); transitionErr == nil {
+					current = cancelling
+				}
+			}
+			status = Cancelled
+			message = "任务已取消"
+		} else if err != nil {
+			message += ": " + redact(err.Error())
+		} else {
+			status = Success
+			message = "任务完成"
+		}
+		_, _ = s.Transition(context.Background(), current.UserID, "admin", task.ID, status, message)
+	}()
+	return nil
+}
+
+// CancelExecution is used by a source adapter after it has passed its own
+// phase safety check. It only cancels the context; terminal state is recorded
+// by the operation callback after cleanup.
+func (s *Service) CancelExecution(id string) bool {
+	s.mu.Lock()
+	cancel, ok := s.running[id]
+	s.mu.Unlock()
+	if ok {
+		cancel()
+	}
+	return ok
 }
 
 // UpdateFields mirrors source-specific progress and failure details while
@@ -156,11 +277,17 @@ func (s *Service) UpdateFields(ctx context.Context, userID, role, id string, sta
 }
 
 func (s *Service) Cancel(ctx context.Context, userID, role, id string) (Task, error) {
+	current, err := s.Get(ctx, userID, role, id)
+	if err != nil {
+		return Task{}, err
+	}
+	s.mu.Lock()
+	adapter := s.adapters[current.Source]
+	s.mu.Unlock()
+	if adapter != nil {
+		return adapter.Cancel(ctx, current)
+	}
 	if s != nil && s.CancelSource != nil {
-		current, err := s.Get(ctx, userID, role, id)
-		if err != nil {
-			return Task{}, err
-		}
 		if updated, err := s.CancelSource(ctx, current); err != nil {
 			return Task{}, err
 		} else if updated.ID != "" {
@@ -175,8 +302,23 @@ func (s *Service) Retry(ctx context.Context, userID, role, id string) (Task, err
 	if err != nil {
 		return Task{}, err
 	}
-	if previous.Status != Failed && previous.Status != Cancelled {
+	if previous.Status != Failed && previous.Status != Cancelled && previous.Status != Interrupted {
 		return Task{}, ErrInvalidTransition
+	}
+	s.mu.Lock()
+	adapter := s.adapters[previous.Source]
+	s.mu.Unlock()
+	if adapter != nil {
+		if retried, err := adapter.Retry(ctx, previous); err != nil {
+			return Task{}, err
+		} else if retried.ID != "" {
+			retried.RetryOf = previous.ID
+			retried.Attempt = previous.Attempt + 1
+			if updater, ok := s.Store.(retryUpdater); ok {
+				return updater.UpdateRetry(ctx, retried.ID, retried.RetryOf, retried.Attempt)
+			}
+			return retried, nil
+		}
 	}
 	if s != nil && s.RetrySource != nil {
 		if retried, err := s.RetrySource(ctx, previous); err != nil {
@@ -191,6 +333,49 @@ func (s *Service) Retry(ctx context.Context, userID, role, id string) (Task, err
 		}
 	}
 	return s.Create(ctx, Task{UserID: previous.UserID, Source: previous.Source, SourceID: previous.SourceID, HostID: previous.HostID, Name: previous.Name, RetryOf: previous.ID, Attempt: previous.Attempt + 1})
+}
+
+// RecoverInterrupted scans durable active tasks. No task is silently resumed:
+// each source adapter classifies the persisted checkpoint and either resumes
+// through Task Center or marks the operation as interrupted/actionable.
+func (s *Service) RecoverInterrupted(ctx context.Context) ([]Task, error) {
+	if s == nil || s.Store == nil {
+		return nil, ErrInvalidTask
+	}
+	statuses := []Status{Queued, Running, Paused, Cancelling}
+	pending := []Task{}
+	seen := map[string]struct{}{}
+	for _, status := range statuses {
+		items, _, err := s.Store.List(ctx, Filter{Status: status, Limit: 1000})
+		if err != nil {
+			return pending, err
+		}
+		for _, item := range items {
+			if _, exists := seen[item.ID]; exists {
+				continue
+			}
+			seen[item.ID] = struct{}{}
+			pending = append(pending, item)
+		}
+	}
+	result := []Task{}
+	for _, item := range pending {
+		var err error
+		s.mu.Lock()
+		adapter := s.adapters[item.Source]
+		s.mu.Unlock()
+		var updated Task
+		if adapter != nil {
+			updated, err = adapter.RecoverInterrupted(ctx, item)
+		} else {
+			updated, err = s.Transition(ctx, item.UserID, "admin", item.ID, Interrupted, "任务在系统重启期间中断")
+		}
+		if err != nil {
+			return result, err
+		}
+		result = append(result, updated)
+	}
+	return result, nil
 }
 
 func (s *Service) AddLog(ctx context.Context, userID, role, id, stream, message string) error {
