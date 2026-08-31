@@ -81,3 +81,11 @@ own service/repository seams have tests and a compatibility gate.
 
 The contract gate rejects stale generated routes, static asset hashes, or V8
 runtime contract hashes.
+
+## V8.7 Application Center
+
+The Application Center adds a trusted template and instance lifecycle seam on
+top of the same Gateway. Its official Registry is separate from the legacy V7
+catalog, while installation delegates to the existing Deployment Engine and
+structured Docker service. See the four `v8.7-*` Application Center documents
+for the schema, lifecycle, security boundary and acceptance ledger.

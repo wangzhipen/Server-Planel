@@ -356,6 +356,7 @@ const workspaceSections = [
   "database",
   "backups",
   "diagnostic",
+  "apps",
 ] as const;
 type WorkspaceSection = (typeof workspaceSections)[number];
 
@@ -491,6 +492,7 @@ export function HostWorkspacePage({
     ["database", "core.database"],
     ["backups", "core.backup"],
     ["diagnostic", "core.aiDiagnosis"],
+    ["apps", "nav.apps.label"],
   ];
   const go = (value: WorkspaceSection) =>
     onNavigate(`/hosts/${encodeURIComponent(hostId)}/${value}`);
@@ -645,8 +647,15 @@ export function HostWorkspacePage({
         />
       )}
       {current === "backups" && <BackupsPage hostId={hostId} />}
+      {current === "apps" && <HostApplicationsPage hostId={hostId} onNavigate={onNavigate} />}
     </div>
   );
+}
+
+function HostApplicationsPage({ hostId, onNavigate }: { hostId: string; onNavigate: (path: string) => void }) {
+  const { t } = useI18n();
+  const applications = useAsync((signal) => v8Api.listAppInstances({ signal, query: `?hostId=${encodeURIComponent(hostId)}` }), [hostId], { passSignal: true, dedupKey: `host-applications:${hostId}` });
+  return <Card><CardHeader><CardTitle>{t("nav.apps.label")}</CardTitle><CardDescription>{t("apps.description")}</CardDescription></CardHeader><CardContent className="space-y-3">{applications.loading && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}{applications.error && <p className="text-sm text-muted-foreground">{applications.error.message}</p>}{!applications.loading && !applications.error && !applications.data?.instances.length && <p className="text-sm text-muted-foreground">{t("apps.noInstances")}</p>}{applications.data?.instances.map((item) => <button type="button" key={item.id} onClick={() => onNavigate(`/apps/instances/${encodeURIComponent(item.id)}`)} className="flex w-full items-center justify-between rounded-lg border p-3 text-left hover:bg-muted"><span><span className="block text-sm font-medium">{item.name}</span><span className="block text-xs text-muted-foreground">{item.templateVersion}</span></span><Badge variant="outline">{item.status}</Badge></button>)}</CardContent></Card>;
 }
 
 function WorkspaceOverview({

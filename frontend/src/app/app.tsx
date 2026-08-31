@@ -20,6 +20,7 @@ import { SoftwarePage } from "@/pages/software-page";
 import { MCPPage } from "@/pages/mcp-page";
 import { PluginsPage } from "@/pages/plugins-page";
 import { DeploymentsPage } from "@/pages/deployments-page";
+import { ApplicationCenterPage } from "@/pages/application-center-page";
 import {
   BackupsPage,
   HostWorkspacePage,
@@ -77,6 +78,7 @@ function pageFor(route: RouteKey, onNavigate: (path: string) => void, pathname =
   if (route === "mcp") return <MCPPage />;
   if (route === "plugins") return <PluginsPage />;
   if (route === "deployments") return <DeploymentsPage />;
+  if (route === "apps") return <ApplicationCenterPage pathname={pathname} onNavigate={onNavigate} />;
   if (route === "monitor") return <MonitoringPage />;
   if (route === "terminal") return <TerminalPage />;
   if (route === "files") return <FileManagerPage />;

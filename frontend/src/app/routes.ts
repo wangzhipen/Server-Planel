@@ -48,6 +48,7 @@ export type RouteKey =
   | "database"
   | "backups"
   | "deployments"
+  | "apps"
   | "plugins"
   | "ai"
   | "diagnostic"
@@ -212,6 +213,13 @@ export const APP_ROUTES: AppRoute[] = [
     icon: PackageCheck,
   },
   {
+    key: "apps",
+    labelKey: "nav.apps.label",
+    descriptionKey: "nav.apps.description",
+    path: "/apps",
+    icon: Boxes,
+  },
+  {
     key: "plugins",
     labelKey: "nav.plugins.label",
     descriptionKey: "nav.plugins.description",
@@ -318,6 +326,7 @@ export function routeFromPath(pathname: string): RouteKey {
   if (pathname.startsWith("/mcp")) return "mcp";
   if (pathname.startsWith("/plugins")) return "plugins";
   if (pathname.startsWith("/deployments")) return "deployments";
+  if (pathname.startsWith("/apps")) return "apps";
   return "dashboard";
 }
 

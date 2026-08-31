@@ -20,7 +20,7 @@ type SearchItem = {
   id: string;
   title: string;
   detail: string;
-  type: "host" | "task" | "deployment" | "plugin" | "service" | "website";
+  type: "host" | "task" | "deployment" | "plugin" | "service" | "website" | "app-template" | "app-instance";
   path: string;
   searchable: string;
 };
@@ -78,7 +78,7 @@ export function GlobalSearchPage({
   );
   const snapshot = useAsync(
     async (signal) => {
-      const [hosts, tasks, deployments, plugins, services, websites] =
+      const [hosts, tasks, deployments, plugins, services, appTemplates, appInstances, websites] =
         await Promise.allSettled([
           coreApi
             .listHosts({ signal })
@@ -107,6 +107,8 @@ export function GlobalSearchPage({
                   requireSuccess(response, t("search.sourceFailed")),
                 )
             : Promise.resolve(undefined),
+          v8Api.listAppTemplates({ signal }).then((response) => requireSuccess(response, t("search.sourceFailed"))),
+          v8Api.listAppInstances({ signal, query: selectedHostId ? `?hostId=${encodeURIComponent(selectedHostId)}` : "" }).then((response) => requireSuccess(response, t("search.sourceFailed"))),
           selectedHostId
             ? coreApi
                 .runOperation(
@@ -215,6 +217,12 @@ export function GlobalSearchPage({
               );
             })
           : [];
+      const appTemplateItems = appTemplates.status === "fulfilled"
+        ? appTemplates.value.templates.map((template) => item("app-template", template.id, template.name, template.description, `/apps/${encodeURIComponent(template.id)}`))
+        : [];
+      const appInstanceItems = appInstances.status === "fulfilled"
+        ? appInstances.value.instances.map((instance) => item("app-instance", instance.id, instance.name, instance.status, `/apps/instances/${encodeURIComponent(instance.id)}`))
+        : [];
       return [
         source(t("search.hosts"), hosts, hostItems),
         source(t("search.tasks"), tasks, taskItems),
@@ -222,6 +230,8 @@ export function GlobalSearchPage({
         source(t("search.plugins"), plugins, pluginItems),
         source(t("search.services"), services, serviceItems),
         source(t("search.websites"), websites, websiteItems),
+        source(t("search.appTemplates"), appTemplates, appTemplateItems),
+        source(t("search.appInstances"), appInstances, appInstanceItems),
       ] satisfies SearchSource[];
     },
     [selectedHostId],

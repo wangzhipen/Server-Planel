@@ -121,6 +121,13 @@ type DirectoryOnlyRemover interface {
 	RemoveDirectory(context.Context, hosts.User, string, string) error
 }
 
+// DataTreeRemover is intentionally separate from task-workspace cleanup. It
+// is only implemented by the application-owned data path adapter and is never
+// used for the Deployment Engine's rollback workspace.
+type DataTreeRemover interface {
+	RemoveTree(context.Context, hosts.User, string, string) error
+}
+
 // AgentFileWorkspace implements FileWorkspace over the existing purpose-bound
 // file tunnel. It is used only with server-derived paths.
 type AgentFileWorkspace struct {
@@ -204,6 +211,12 @@ func (w *AgentFileWorkspace) RemoveDirectory(ctx context.Context, user hosts.Use
 func (w *AgentFileWorkspace) RemoveFile(ctx context.Context, user hosts.User, hostID, remotePath string) error {
 	return w.withChannel(ctx, user, hostID, func(channel *agenttunnel.Channel, sessionID string) error {
 		return sendFileRequest(ctx, channel, sessionID, protocol.FileRequest{Action: "delete", Path: remotePath})
+	})
+}
+
+func (w *AgentFileWorkspace) RemoveTree(ctx context.Context, user hosts.User, hostID, remotePath string) error {
+	return w.withChannel(ctx, user, hostID, func(channel *agenttunnel.Channel, sessionID string) error {
+		return sendFileRequest(ctx, channel, sessionID, protocol.FileRequest{Action: "delete_tree", Path: remotePath})
 	})
 }
 

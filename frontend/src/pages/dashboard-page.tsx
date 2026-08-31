@@ -53,6 +53,13 @@ export function DashboardPage({
   const risks = result.data?.risks || [];
   const dashboard = result.data?.dashboard as
     Record<string, unknown> | undefined;
+  const apps = useAsync((signal) => v8Api.listAppInstances({ signal }), [], {
+    passSignal: true,
+    dedupKey: "dashboard-app-instances",
+  });
+  const appInstances = apps.data?.instances || [];
+  const runningApps = appInstances.filter((item) => item.status === "running").length;
+  const failedApps = appInstances.filter((item) => item.status === "failed").length;
 
   return (
     <div className="space-y-6">
@@ -217,6 +224,20 @@ export function DashboardPage({
         <HealthScoreCard health={health} loading={result.loading} />
         <RiskCard risks={risks} />
       </section>
+      <Card>
+        <CardContent className="flex flex-col gap-4 pt-5 md:flex-row md:items-center md:justify-between">
+          <div>
+            <p className="text-sm font-semibold">{t("dashboard.appsTitle")}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{t("dashboard.appsDescription")}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <Metric label={t("dashboard.installedApps")} value={String(appInstances.length)} />
+            <Metric label={t("dashboard.runningApps")} value={String(runningApps)} />
+            <Metric label={t("dashboard.failedApps")} value={String(failedApps)} />
+            <Button variant="outline" size="sm" onClick={() => onNavigate("/apps/installed")}>{t("apps.installed")}<ArrowUpRight className="h-4 w-4" /></Button>
+          </div>
+        </CardContent>
+      </Card>
       <AIRecommendationCard
         suggestion={result.data?.aiSuggestion}
         onNavigate={onNavigate}

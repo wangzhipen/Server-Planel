@@ -1,0 +1,12 @@
+services:
+  nginx:
+    image: nginx:1.27.1
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      - /opt/server-panel/apps/nginx/html:/usr/share/nginx/html:ro
+    labels:
+      com.serverpanel.managed-by: server-panel
+      com.serverpanel.template-id: nginx
+      com.serverpanel.template-version: 1.27.1

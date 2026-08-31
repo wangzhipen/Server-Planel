@@ -1,0 +1,209 @@
+package appcenter
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	coredeployment "github.com/dapenginfo/server-panel-v4/internal/deployment"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/goccy/go-yaml"
+)
+
+// ComposeRenderer materializes only trusted, built-in Compose documents. It
+// uses the durable instance configuration and resolves secrets at execution
+// time; the rendered bytes are sent directly to the Deployment Engine and are
+// never stored in a task or returned by an API.
+type ComposeRenderer struct {
+	Templates TemplateRepository
+	Instances InstanceRepository
+	Vault     SecretVault
+}
+
+func NewComposeRenderer(templates TemplateRepository, instances InstanceRepository, vault SecretVault) *ComposeRenderer {
+	return &ComposeRenderer{Templates: templates, Instances: instances, Vault: vault}
+}
+
+func (r *ComposeRenderer) ComposePayload(ctx context.Context, _ hosts.User, host hosts.Host, manifest coredeployment.Manifest, taskID string) ([]byte, error) {
+	if r == nil || r.Templates == nil || r.Instances == nil {
+		return nil, ErrUnsupported
+	}
+	instance, err := r.Instances.FindByDeploymentTask(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	if instance.HostID != host.ID || instance.Status == InstanceRemoved {
+		return nil, ErrConflict
+	}
+	template, err := r.Templates.Get(ctx, instance.TemplateID)
+	if err != nil {
+		return nil, err
+	}
+	version, ok := template.Version(instance.TemplateVersion)
+	if !ok || version.DeploymentID != manifest.ID || manifest.Install.Mode != "docker-compose" {
+		return nil, ErrInvalidTemplate
+	}
+	data, err := coredeployment.ComposeFile(manifest.ID)
+	if err != nil {
+		return nil, err
+	}
+	var document composeDocument
+	if err = yaml.Unmarshal(data, &document); err != nil || len(document.Services) == 0 {
+		return nil, ErrInvalidTemplate
+	}
+	serviceName := composeServiceName(instance.TemplateID)
+	service, ok := document.Services[serviceName]
+	if !ok {
+		return nil, ErrInvalidTemplate
+	}
+	if err = r.applyBindings(template, instance, &service); err != nil {
+		return nil, err
+	}
+	if err = r.applyConfiguration(ctx, template, instance, &service); err != nil {
+		return nil, err
+	}
+	project := strings.TrimSpace(instance.ComposeProject)
+	if project == "" {
+		project = strings.TrimSpace(template.Deployment.ProjectPrefix) + "-" + strings.TrimSpace(instance.ID)
+	}
+	if project == "" || strings.HasPrefix(project, "-") {
+		return nil, ErrInvalidConfiguration
+	}
+	document.Name = project
+	if service.Labels == nil {
+		service.Labels = map[string]string{}
+	}
+	service.Labels["com.serverpanel.managed-by"] = "server-panel"
+	service.Labels["com.serverpanel.app-instance-id"] = instance.ID
+	service.Labels["com.serverpanel.template-id"] = instance.TemplateID
+	service.Labels["com.serverpanel.template-version"] = instance.TemplateVersion
+	document.Services[serviceName] = service
+	rendered, err := yaml.Marshal(document)
+	if err != nil || len(rendered) == 0 || len(rendered) > 256<<10 {
+		return nil, ErrInvalidTemplate
+	}
+	return rendered, nil
+}
+
+type composeDocument struct {
+	Name     string                    `yaml:"name,omitempty"`
+	Services map[string]composeService `yaml:"services"`
+}
+
+type composeService struct {
+	Image       string            `yaml:"image,omitempty"`
+	Restart     string            `yaml:"restart,omitempty"`
+	Command     []string          `yaml:"command,omitempty"`
+	Ports       []string          `yaml:"ports,omitempty"`
+	Volumes     []string          `yaml:"volumes,omitempty"`
+	Environment map[string]string `yaml:"environment,omitempty"`
+	Labels      map[string]string `yaml:"labels,omitempty"`
+}
+
+func (r *ComposeRenderer) applyBindings(template AppTemplate, instance AppInstance, service *composeService) error {
+	if service == nil {
+		return ErrInvalidTemplate
+	}
+	for _, binding := range instance.Ports {
+		port, ok := templatePort(template, binding.Name)
+		if !ok || binding.ContainerPort != port.ContainerPort || binding.HostPort < 1 || binding.HostPort > 65535 || binding.Protocol != port.Protocol {
+			return ErrInvalidConfiguration
+		}
+		service.Ports = replaceContainerPort(service.Ports, binding.HostPort, binding.ContainerPort, binding.Protocol)
+	}
+	for _, binding := range instance.Volumes {
+		volume, ok := templateVolume(template, binding.Name)
+		if !ok || binding.ContainerPath != volume.ContainerPath || !PathAllowed(binding.HostPath, volume.AllowedRoots) {
+			return ErrInvalidConfiguration
+		}
+		service.Volumes = replaceVolume(service.Volumes, binding.HostPath, binding.ContainerPath)
+	}
+	return nil
+}
+
+func (r *ComposeRenderer) applyConfiguration(ctx context.Context, template AppTemplate, instance AppInstance, service *composeService) error {
+	configuration, err := r.Instances.LoadConfig(ctx, instance.ID)
+	if err != nil {
+		return err
+	}
+	switch instance.TemplateID {
+	case "postgresql":
+		if service.Environment == nil {
+			service.Environment = map[string]string{}
+		}
+		if database, ok := configuration.Values["database"].(string); ok && strings.TrimSpace(database) != "" {
+			service.Environment["POSTGRES_DB"] = database
+		}
+		if user, ok := configuration.Values["user"].(string); ok && strings.TrimSpace(user) != "" {
+			service.Environment["POSTGRES_USER"] = user
+		}
+		if r.Vault == nil || !containsString(configuration.SecretKeys, "password") {
+			return ErrInvalidConfiguration
+		}
+		password, getErr := r.Vault.Get(ctx, instance.ID, "password")
+		if getErr != nil || strings.TrimSpace(password) == "" {
+			return ErrInvalidConfiguration
+		}
+		service.Environment["POSTGRES_PASSWORD"] = password
+	default:
+		// Nginx and Redis currently have no mutable environment schema.
+		_ = template
+	}
+	return nil
+}
+
+func composeServiceName(templateID string) string {
+	if templateID == "postgresql" {
+		return "postgres"
+	}
+	return templateID
+}
+
+func templatePort(template AppTemplate, name string) (PortSpec, bool) {
+	for _, item := range template.Ports {
+		if item.Name == name {
+			return item, true
+		}
+	}
+	return PortSpec{}, false
+}
+
+func templateVolume(template AppTemplate, name string) (VolumeSpec, bool) {
+	for _, item := range template.Volumes {
+		if item.Name == name {
+			return item, true
+		}
+	}
+	return VolumeSpec{}, false
+}
+
+func replaceContainerPort(existing []string, hostPort, containerPort int, protocol string) []string {
+	value := fmt.Sprintf("%d:%d", hostPort, containerPort)
+	if protocol != "tcp" {
+		value += "/" + protocol
+	}
+	if len(existing) == 0 {
+		return []string{value}
+	}
+	return []string{value}
+}
+
+func replaceVolume(existing []string, hostPath, containerPath string) []string {
+	suffix := ""
+	for _, item := range existing {
+		if strings.HasSuffix(strings.TrimSpace(item), ":ro") {
+			suffix = ":ro"
+			break
+		}
+	}
+	return []string{hostPath + ":" + containerPath + suffix}
+}
+
+func containsString(values []string, wanted string) bool {
+	for _, value := range values {
+		if value == wanted {
+			return true
+		}
+	}
+	return false
+}

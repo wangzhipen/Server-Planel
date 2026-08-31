@@ -33,8 +33,16 @@ type ComposeExecutor struct {
 		ValidateRequest(protocol.DockerRequest) error
 		Execute(context.Context, hosts.User, string, protocol.DockerRequest) (protocol.DockerResponse, error)
 	}
-	Files        FileWorkspace
-	ComposeRoots []string
+	Files           FileWorkspace
+	ComposeRoots    []string
+	ComposeProvider ComposePayloadProvider
+}
+
+// ComposePayloadProvider supplies a validated, declarative Compose document
+// at execution time. The provider is intentionally called only by the
+// Compose executor, so rendered secrets never enter task persistence or logs.
+type ComposePayloadProvider interface {
+	ComposePayload(context.Context, hosts.User, hosts.Host, Manifest, string) ([]byte, error)
 }
 
 // AgentExecutor adapts existing catalog-derived software and Docker Agent
@@ -46,9 +54,10 @@ type AgentExecutor struct {
 		ValidateRequest(protocol.DockerRequest) error
 		Execute(context.Context, hosts.User, string, protocol.DockerRequest) (protocol.DockerResponse, error)
 	}
-	Files        FileWorkspace
-	ComposeRoots []string
-	Compose      *ComposeExecutor
+	Files           FileWorkspace
+	ComposeRoots    []string
+	Compose         *ComposeExecutor
+	ComposeProvider ComposePayloadProvider
 }
 
 func (e *AgentExecutor) Install(ctx context.Context, user hosts.User, host hosts.Host, manifest Manifest, taskID string, log func(string, string) error) error {
@@ -419,7 +428,7 @@ func (e *AgentExecutor) composeExecutor() *ComposeExecutor {
 	if e == nil {
 		return &ComposeExecutor{}
 	}
-	return &ComposeExecutor{Docker: e.Docker, Files: e.Files, ComposeRoots: e.ComposeRoots}
+	return &ComposeExecutor{Docker: e.Docker, Files: e.Files, ComposeRoots: e.ComposeRoots, ComposeProvider: e.ComposeProvider}
 }
 
 func (e *ComposeExecutor) Install(ctx context.Context, user hosts.User, host hosts.Host, manifest Manifest, taskID string, log func(string, string) error) error {
@@ -601,6 +610,9 @@ func (e *ComposeExecutor) prepareComposeWithReport(ctx context.Context, user hos
 		return "", ErrExecutorUnavailable
 	}
 	data, err := ComposeFile(manifest.ID)
+	if e.ComposeProvider != nil {
+		data, err = e.ComposeProvider.ComposePayload(ctx, user, host, manifest, taskID)
+	}
 	if err != nil {
 		return "", err
 	}

@@ -1,0 +1,211 @@
+version: v8
+name: appcenter
+routes:
+  - name: apps.catalog
+    method: GET
+    path: /api/v8/apps
+    response: V8AppTemplateList
+    permission: authenticated
+  - name: apps.detail
+    method: GET
+    path: /api/v8/apps/templates/{templateId}
+    response: V8AppTemplateResult
+    permission: authenticated
+  - name: apps.preflight
+    method: POST
+    path: /api/v8/apps/preflight
+    request: V8AppPreflightRequest
+    response: V8AppPreflightResult
+    permission: authenticated
+  - name: apps.install
+    method: POST
+    path: /api/v8/apps/install
+    request: V8AppInstallRequest
+    response: V8AppInstallResult
+    permission: admin
+  - name: apps.instances
+    method: GET
+    path: /api/v8/apps/instances
+    response: V8AppInstanceList
+    permission: authenticated
+  - name: apps.instance.detail
+    method: GET
+    path: /api/v8/apps/instances/{instanceId}
+    response: V8AppInstanceResult
+    permission: authenticated
+  - name: apps.instance.logs
+    method: GET
+    path: /api/v8/apps/instances/{instanceId}/logs
+    response: V8AppLogs
+    permission: authenticated
+  - name: apps.instance.action
+    method: POST
+    path: /api/v8/apps/instances/{instanceId}/actions
+    request: V8AppActionRequest
+    response: V8AppInstanceActionResult
+    permission: admin
+  - name: apps.instance.config
+    method: PATCH
+    path: /api/v8/apps/instances/{instanceId}/config
+    request: V8AppConfigUpdateRequest
+    response: V8AppInstanceResult
+    permission: admin
+  - name: apps.instance.upgrade
+    method: POST
+    path: /api/v8/apps/instances/{instanceId}/upgrade
+    request: V8AppUpgradeRequest
+    response: V8AppInstanceActionResult
+    permission: admin
+  - name: apps.instance.rollback
+    method: POST
+    path: /api/v8/apps/instances/{instanceId}/rollback
+    request: V8AppConfirmRequest
+    response: V8AppInstanceActionResult
+    permission: admin
+  - name: apps.instance.uninstall
+    method: POST
+    path: /api/v8/apps/instances/{instanceId}/uninstall
+    request: V8AppUninstallRequest
+    response: V8AppInstanceActionResult
+    permission: admin
+  - name: apps.instance.deployments
+    method: GET
+    path: /api/v8/apps/instances/{instanceId}/deployments
+    response: V8AppDeploymentList
+    permission: authenticated
+schema:
+  V8AppResourceRequirements:
+    fields:
+      cpu: string
+      memory: string
+      disk: string
+  V8AppTemplateSummary:
+    fields:
+      id: string
+      slug: string
+      name: string
+      description: string
+      category: string
+      icon: string
+      publisher: string
+      official: boolean
+      runtimeType: string
+      version: string
+      installedCount: integer
+  V8AppTemplate:
+    fields:
+      id: string
+      slug: string
+      name: string
+      description: string
+      category: string
+      icon: string
+      publisher: string
+      official: boolean
+      runtimeType: string
+      architecture: string[]
+      supportedOS: string[]
+      requiredCapabilities: string[]
+      minimumResources: V8AppResourceRequirements
+      ports: object[]
+      volumes: object[]
+      variables: object[]
+      secrets: object[]
+      healthCheck: object
+      dependencies: object[]
+      versions: object[]
+      deployment: object
+      upgradePolicy: string
+      uninstallPolicy: string
+  V8AppTemplateList:
+    fields:
+      success: boolean
+      templates: V8AppTemplateSummary[]
+  V8AppTemplateResult:
+    fields:
+      success: boolean
+      template: V8AppTemplate
+  V8AppPreflightRequest:
+    fields:
+      templateId: string
+      hostId: string
+      ports: object
+  V8AppPreflightResult:
+    fields:
+      success: boolean
+      preflight: object
+  V8AppInstallRequest:
+    fields:
+      templateId: string
+      hostId: string
+      name: string
+      values: object
+      ports: object
+      volumes: object
+      confirm: boolean
+  V8AppInstance:
+    fields:
+      id: string
+      templateId: string
+      templateVersion: string
+      name: string
+      hostId: string
+      deploymentTaskId: string
+      status: string
+      runtimeType: string
+      composeProject: string
+      composeFile: string
+      ports: object[]
+      volumes: object[]
+      configuration: object
+      health: object
+      createdAt: string
+      updatedAt: string
+  V8AppInstanceList:
+    fields:
+      success: boolean
+      instances: V8AppInstance[]
+  V8AppInstanceResult:
+    fields:
+      success: boolean
+      instance: V8AppInstance
+  V8AppInstallResult:
+    fields:
+      success: boolean
+      instance: V8AppInstance
+      deployment: object
+  V8AppActionRequest:
+    fields:
+      action: string
+      confirm: boolean
+  V8AppInstanceActionResult:
+    fields:
+      success: boolean
+      instance: V8AppInstance
+      deployment: object
+  V8AppConfigUpdateRequest:
+    fields:
+      values: object
+      ports: object
+      volumes: object
+      confirm: boolean
+  V8AppUpgradeRequest:
+    fields:
+      confirm: boolean
+  V8AppConfirmRequest:
+    fields:
+      confirm: boolean
+  V8AppUninstallRequest:
+    fields:
+      confirm: boolean
+      deleteData: boolean
+      deleteDataConfirm: boolean
+  V8AppLogs:
+    fields:
+      success: boolean
+      instanceId: string
+      logs: string[]
+  V8AppDeploymentList:
+    fields:
+      success: boolean
+      deployments: object[]

@@ -1,0 +1,454 @@
+package appcenter
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// InstanceRepository owns durable application instance state. It deliberately
+// exposes configuration metadata, never secret values.
+type InstanceRepository interface {
+	Create(context.Context, AppInstance) (AppInstance, error)
+	Get(context.Context, string) (AppInstance, error)
+	FindByDeploymentTask(context.Context, string) (AppInstance, error)
+	List(context.Context, string, string, string) ([]AppInstance, error)
+	Update(context.Context, AppInstance) (AppInstance, error)
+	Delete(context.Context, string) error
+	SaveConfig(context.Context, string, string, any, bool) error
+	DeleteConfig(context.Context, string, string) error
+	LoadConfig(context.Context, string) (AppConfiguration, error)
+	AddDeployment(context.Context, AppDeployment) (AppDeployment, error)
+	ListDeployments(context.Context, string) ([]AppDeployment, error)
+}
+
+// SecretCipher is intentionally narrow so credentials encryption can be
+// reused without coupling Application Center to credential record schemas.
+type SecretCipher interface {
+	EncryptSecret(string) (string, error)
+	DecryptSecret(string) (string, error)
+}
+
+type SecretVault interface {
+	Put(context.Context, string, string, string) error
+	Get(context.Context, string, string) (string, error)
+	DeleteKey(context.Context, string, string) error
+	Keys(context.Context, string) ([]string, error)
+	Delete(context.Context, string) error
+}
+
+type memoryInstanceRepository struct {
+	mu          sync.RWMutex
+	instances   map[string]AppInstance
+	configs     map[string]map[string]memoryConfig
+	deployments map[string][]AppDeployment
+}
+
+type memoryConfig struct {
+	value  any
+	secret bool
+}
+
+func NewMemoryInstanceRepository() InstanceRepository {
+	return &memoryInstanceRepository{instances: map[string]AppInstance{}, configs: map[string]map[string]memoryConfig{}, deployments: map[string][]AppDeployment{}}
+}
+
+func (r *memoryInstanceRepository) Create(_ context.Context, item AppInstance) (AppInstance, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if strings.TrimSpace(item.ID) == "" {
+		item.ID = uuid.NewString()
+	}
+	if _, exists := r.instances[item.ID]; exists {
+		return AppInstance{}, ErrConflict
+	}
+	if item.CreatedAt == "" {
+		item.CreatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	}
+	if item.UpdatedAt == "" {
+		item.UpdatedAt = item.CreatedAt
+	}
+	r.instances[item.ID] = cloneInstance(item)
+	return cloneInstance(item), nil
+}
+
+func (r *memoryInstanceRepository) Get(_ context.Context, id string) (AppInstance, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	item, ok := r.instances[strings.TrimSpace(id)]
+	if !ok {
+		return AppInstance{}, ErrInstanceNotFound
+	}
+	return cloneInstance(item), nil
+}
+
+func (r *memoryInstanceRepository) FindByDeploymentTask(_ context.Context, taskID string) (AppInstance, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, item := range r.instances {
+		if item.DeploymentTaskID == strings.TrimSpace(taskID) {
+			return cloneInstance(item), nil
+		}
+	}
+	return AppInstance{}, ErrInstanceNotFound
+}
+
+func (r *memoryInstanceRepository) List(_ context.Context, hostID, status, category string) ([]AppInstance, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	result := make([]AppInstance, 0, len(r.instances))
+	for _, item := range r.instances {
+		if hostID != "" && item.HostID != hostID || status != "" && item.Status != status {
+			continue
+		}
+		// The memory seam does not own templates; category filtering is applied
+		// by the service after it joins template metadata.
+		_ = category
+		result = append(result, cloneInstance(item))
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].UpdatedAt > result[j].UpdatedAt })
+	return result, nil
+}
+
+func (r *memoryInstanceRepository) Update(_ context.Context, item AppInstance) (AppInstance, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.instances[item.ID]; !exists {
+		return AppInstance{}, ErrInstanceNotFound
+	}
+	if item.UpdatedAt == "" {
+		item.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	}
+	r.instances[item.ID] = cloneInstance(item)
+	return cloneInstance(item), nil
+}
+
+func (r *memoryInstanceRepository) Delete(_ context.Context, id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.instances[id]; !exists {
+		return ErrInstanceNotFound
+	}
+	delete(r.instances, id)
+	delete(r.configs, id)
+	delete(r.deployments, id)
+	return nil
+}
+
+func (r *memoryInstanceRepository) SaveConfig(_ context.Context, instanceID, key string, value any, secret bool) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.instances[instanceID]; !exists {
+		return ErrInstanceNotFound
+	}
+	if r.configs[instanceID] == nil {
+		r.configs[instanceID] = map[string]memoryConfig{}
+	}
+	if secret {
+		value = nil
+	}
+	r.configs[instanceID][key] = memoryConfig{value: value, secret: secret}
+	return nil
+}
+
+func (r *memoryInstanceRepository) DeleteConfig(_ context.Context, instanceID, key string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.instances[instanceID]; !exists {
+		return ErrInstanceNotFound
+	}
+	delete(r.configs[instanceID], key)
+	return nil
+}
+
+func (r *memoryInstanceRepository) LoadConfig(_ context.Context, instanceID string) (AppConfiguration, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if _, exists := r.instances[instanceID]; !exists {
+		return AppConfiguration{}, ErrInstanceNotFound
+	}
+	result := AppConfiguration{Values: map[string]any{}}
+	for key, item := range r.configs[instanceID] {
+		if item.secret {
+			result.SecretKeys = append(result.SecretKeys, key)
+		} else {
+			result.Values[key] = item.value
+		}
+	}
+	sort.Strings(result.SecretKeys)
+	return result, nil
+}
+
+func (r *memoryInstanceRepository) AddDeployment(_ context.Context, item AppDeployment) (AppDeployment, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.instances[item.InstanceID]; !exists {
+		return AppDeployment{}, ErrInstanceNotFound
+	}
+	if item.ID == "" {
+		item.ID = uuid.NewString()
+	}
+	if item.CreatedAt == "" {
+		item.CreatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	}
+	if item.UpdatedAt == "" {
+		item.UpdatedAt = item.CreatedAt
+	}
+	r.deployments[item.InstanceID] = append(r.deployments[item.InstanceID], item)
+	return item, nil
+}
+
+func (r *memoryInstanceRepository) ListDeployments(_ context.Context, instanceID string) ([]AppDeployment, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if _, exists := r.instances[instanceID]; !exists {
+		return nil, ErrInstanceNotFound
+	}
+	result := append([]AppDeployment(nil), r.deployments[instanceID]...)
+	sort.Slice(result, func(i, j int) bool { return result[i].CreatedAt > result[j].CreatedAt })
+	return result, nil
+}
+
+type SQLiteInstanceRepository struct{ db *sql.DB }
+
+func NewSQLiteInstanceRepository(db *sql.DB) InstanceRepository {
+	return &SQLiteInstanceRepository{db: db}
+}
+
+func (r *SQLiteInstanceRepository) Create(ctx context.Context, item AppInstance) (AppInstance, error) {
+	if item.ID == "" {
+		item.ID = uuid.NewString()
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if item.CreatedAt == "" {
+		item.CreatedAt = now
+	}
+	if item.UpdatedAt == "" {
+		item.UpdatedAt = item.CreatedAt
+	}
+	ports, err := json.Marshal(item.Ports)
+	if err != nil {
+		return AppInstance{}, err
+	}
+	volumes, err := json.Marshal(item.Volumes)
+	if err != nil {
+		return AppInstance{}, err
+	}
+	_, err = r.db.ExecContext(ctx, `INSERT INTO app_instances (id,template_id,template_version,name,host_id,deployment_task_id,status,runtime_type,compose_project,compose_file,ports_json,volumes_json,health_status,health_reason,health_checked_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, item.ID, item.TemplateID, item.TemplateVersion, item.Name, item.HostID, nullIfEmpty(item.DeploymentTaskID), item.Status, item.RuntimeType, item.ComposeProject, item.ComposeFile, string(ports), string(volumes), item.Health.Status, item.Health.Reason, item.Health.CheckedAt, item.CreatedAt, item.UpdatedAt)
+	if err != nil {
+		return AppInstance{}, err
+	}
+	return item, nil
+}
+
+func (r *SQLiteInstanceRepository) Get(ctx context.Context, id string) (AppInstance, error) {
+	row := r.db.QueryRowContext(ctx, `SELECT id,template_id,template_version,name,host_id,COALESCE(deployment_task_id,''),status,runtime_type,compose_project,compose_file,ports_json,volumes_json,health_status,health_reason,health_checked_at,created_at,updated_at FROM app_instances WHERE id=?`, id)
+	return scanInstance(row)
+}
+
+func (r *SQLiteInstanceRepository) FindByDeploymentTask(ctx context.Context, taskID string) (AppInstance, error) {
+	row := r.db.QueryRowContext(ctx, `SELECT id,template_id,template_version,name,host_id,COALESCE(deployment_task_id,''),status,runtime_type,compose_project,compose_file,ports_json,volumes_json,health_status,health_reason,health_checked_at,created_at,updated_at FROM app_instances WHERE deployment_task_id=?`, strings.TrimSpace(taskID))
+	return scanInstance(row)
+}
+
+func (r *SQLiteInstanceRepository) List(ctx context.Context, hostID, status, category string) ([]AppInstance, error) {
+	query := `SELECT id,template_id,template_version,name,host_id,COALESCE(deployment_task_id,''),status,runtime_type,compose_project,compose_file,ports_json,volumes_json,health_status,health_reason,health_checked_at,created_at,updated_at FROM app_instances WHERE 1=1`
+	args := []any{}
+	if hostID != "" {
+		query += " AND host_id=?"
+		args = append(args, hostID)
+	}
+	if status != "" {
+		query += " AND status=?"
+		args = append(args, status)
+	}
+	// Category is joined with the trusted template registry in the service;
+	// built-in templates are immutable source data and are not re-seeded into
+	// this instance query on every migration.
+	_ = category
+	query += " ORDER BY updated_at DESC, id"
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []AppInstance{}
+	for rows.Next() {
+		item, scanErr := scanInstance(rows)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		result = append(result, item)
+	}
+	return result, rows.Err()
+}
+
+func (r *SQLiteInstanceRepository) Update(ctx context.Context, item AppInstance) (AppInstance, error) {
+	ports, err := json.Marshal(item.Ports)
+	if err != nil {
+		return AppInstance{}, err
+	}
+	volumes, err := json.Marshal(item.Volumes)
+	if err != nil {
+		return AppInstance{}, err
+	}
+	if item.UpdatedAt == "" {
+		item.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	}
+	result, err := r.db.ExecContext(ctx, `UPDATE app_instances SET template_version=?,name=?,deployment_task_id=?,status=?,runtime_type=?,compose_project=?,compose_file=?,ports_json=?,volumes_json=?,health_status=?,health_reason=?,health_checked_at=?,updated_at=? WHERE id=?`, item.TemplateVersion, item.Name, nullIfEmpty(item.DeploymentTaskID), item.Status, item.RuntimeType, item.ComposeProject, item.ComposeFile, string(ports), string(volumes), item.Health.Status, item.Health.Reason, item.Health.CheckedAt, item.UpdatedAt, item.ID)
+	if err != nil {
+		return AppInstance{}, err
+	}
+	count, _ := result.RowsAffected()
+	if count == 0 {
+		return AppInstance{}, ErrInstanceNotFound
+	}
+	return item, nil
+}
+
+func (r *SQLiteInstanceRepository) Delete(ctx context.Context, id string) error {
+	result, err := r.db.ExecContext(ctx, `DELETE FROM app_instances WHERE id=?`, id)
+	if err != nil {
+		return err
+	}
+	count, _ := result.RowsAffected()
+	if count == 0 {
+		return ErrInstanceNotFound
+	}
+	return nil
+}
+
+func (r *SQLiteInstanceRepository) SaveConfig(ctx context.Context, instanceID, key string, value any, secret bool) error {
+	if secret {
+		value = nil
+	}
+	encoded := ""
+	if value != nil {
+		data, err := json.Marshal(value)
+		if err != nil {
+			return err
+		}
+		encoded = string(data)
+	}
+	_, err := r.db.ExecContext(ctx, `INSERT INTO app_instance_configs (instance_id,key,value_json,is_secret,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(instance_id,key) DO UPDATE SET value_json=excluded.value_json,is_secret=excluded.is_secret,updated_at=excluded.updated_at`, instanceID, key, encoded, boolInt(secret), time.Now().UTC().Format(time.RFC3339Nano))
+	return err
+}
+
+func (r *SQLiteInstanceRepository) DeleteConfig(ctx context.Context, instanceID, key string) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM app_instance_configs WHERE instance_id=? AND key=?`, instanceID, key)
+	return err
+}
+
+func (r *SQLiteInstanceRepository) LoadConfig(ctx context.Context, instanceID string) (AppConfiguration, error) {
+	if _, err := r.Get(ctx, instanceID); err != nil {
+		return AppConfiguration{}, err
+	}
+	rows, err := r.db.QueryContext(ctx, `SELECT key,value_json,is_secret,updated_at FROM app_instance_configs WHERE instance_id=? ORDER BY key`, instanceID)
+	if err != nil {
+		return AppConfiguration{}, err
+	}
+	defer rows.Close()
+	result := AppConfiguration{Values: map[string]any{}}
+	for rows.Next() {
+		var key, value, updated string
+		var secret int
+		if err := rows.Scan(&key, &value, &secret, &updated); err != nil {
+			return AppConfiguration{}, err
+		}
+		if secret != 0 {
+			result.SecretKeys = append(result.SecretKeys, key)
+			continue
+		}
+		if value != "" {
+			var decoded any
+			if err := json.Unmarshal([]byte(value), &decoded); err != nil {
+				return AppConfiguration{}, err
+			}
+			result.Values[key] = decoded
+		}
+		if updated > result.UpdatedAt {
+			result.UpdatedAt = updated
+		}
+	}
+	return result, rows.Err()
+}
+
+func (r *SQLiteInstanceRepository) AddDeployment(ctx context.Context, item AppDeployment) (AppDeployment, error) {
+	if item.ID == "" {
+		item.ID = uuid.NewString()
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if item.CreatedAt == "" {
+		item.CreatedAt = now
+	}
+	if item.UpdatedAt == "" {
+		item.UpdatedAt = item.CreatedAt
+	}
+	_, err := r.db.ExecContext(ctx, `INSERT INTO app_deployments (id,instance_id,task_id,operation,from_version,to_version,status,error,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)`, item.ID, item.InstanceID, item.TaskID, item.Operation, item.FromVersion, item.ToVersion, item.Status, item.Error, item.CreatedAt, item.UpdatedAt)
+	if err != nil {
+		return AppDeployment{}, err
+	}
+	return item, nil
+}
+
+func (r *SQLiteInstanceRepository) ListDeployments(ctx context.Context, instanceID string) ([]AppDeployment, error) {
+	if _, err := r.Get(ctx, instanceID); err != nil {
+		return nil, err
+	}
+	rows, err := r.db.QueryContext(ctx, `SELECT id,instance_id,task_id,operation,from_version,to_version,status,error,created_at,updated_at FROM app_deployments WHERE instance_id=? ORDER BY created_at DESC,id`, instanceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []AppDeployment{}
+	for rows.Next() {
+		var item AppDeployment
+		if err := rows.Scan(&item.ID, &item.InstanceID, &item.TaskID, &item.Operation, &item.FromVersion, &item.ToVersion, &item.Status, &item.Error, &item.CreatedAt, &item.UpdatedAt); err != nil {
+			return nil, err
+		}
+		result = append(result, item)
+	}
+	return result, rows.Err()
+}
+
+type rowScanner interface{ Scan(...any) error }
+
+func scanInstance(row rowScanner) (AppInstance, error) {
+	var item AppInstance
+	var taskID, ports, volumes, healthStatus, healthReason, checked string
+	if err := row.Scan(&item.ID, &item.TemplateID, &item.TemplateVersion, &item.Name, &item.HostID, &taskID, &item.Status, &item.RuntimeType, &item.ComposeProject, &item.ComposeFile, &ports, &volumes, &healthStatus, &healthReason, &checked, &item.CreatedAt, &item.UpdatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return AppInstance{}, ErrInstanceNotFound
+		}
+		return AppInstance{}, err
+	}
+	item.DeploymentTaskID = taskID
+	item.Health = AppHealth{Status: healthStatus, Reason: healthReason, CheckedAt: checked}
+	if err := json.Unmarshal([]byte(ports), &item.Ports); err != nil {
+		return AppInstance{}, err
+	}
+	if err := json.Unmarshal([]byte(volumes), &item.Volumes); err != nil {
+		return AppInstance{}, err
+	}
+	return item, nil
+}
+
+func boolInt(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
+}
+func nullIfEmpty(value string) any {
+	if strings.TrimSpace(value) == "" {
+		return nil
+	}
+	return value
+}

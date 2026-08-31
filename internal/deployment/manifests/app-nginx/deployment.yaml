@@ -1,0 +1,25 @@
+id: app-nginx
+name: Nginx Application Center
+version: 1.27.1
+description: Official Nginx template for the V8.7 Application Center.
+requirements:
+  os: [ubuntu, debian, centos]
+  packageManagers: [apt, yum, dnf]
+  docker: required
+install:
+  mode: docker-compose
+  composeFile: deployments/app-nginx/compose.yaml
+health:
+  checks: [container, http]
+  service: nginx
+  probes:
+    - type: http
+      url: http://127.0.0.1:8080/
+      method: GET
+      expectedStatus: 200
+      timeout: 5
+      interval: 30
+      retries: 3
+rollback:
+  mode: compose-down
+  description: Stop the managed Nginx Compose project.

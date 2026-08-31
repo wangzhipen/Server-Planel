@@ -108,6 +108,20 @@ func (s *Service) Plan(ctx context.Context, actor hosts.User, deploymentID, host
 }
 
 func (s *Service) Create(ctx context.Context, actor hosts.User, deploymentID, hostID string, confirm bool) (Task, error) {
+	return s.create(ctx, actor, deploymentID, hostID, "", confirm)
+}
+
+// CreateApplication creates a normal Deployment Engine task while retaining
+// an opaque application-instance reference. The reference is metadata only;
+// secrets and rendered Compose content never enter the task store.
+func (s *Service) CreateApplication(ctx context.Context, actor hosts.User, deploymentID, hostID, applicationInstanceID string, confirm bool) (Task, error) {
+	if applicationInstanceID != "" && !safeDeploymentIdentifier(applicationInstanceID) {
+		return Task{}, ErrInvalidTask
+	}
+	return s.create(ctx, actor, deploymentID, hostID, applicationInstanceID, confirm)
+}
+
+func (s *Service) create(ctx context.Context, actor hosts.User, deploymentID, hostID, applicationInstanceID string, confirm bool) (Task, error) {
 	if !isAdmin(actor) {
 		s.record(ctx, actor, "deployment.create", hostID, "failed")
 		return Task{}, ErrPermissionDenied
@@ -129,7 +143,7 @@ func (s *Service) Create(ctx context.Context, actor hosts.User, deploymentID, ho
 		return Task{}, ErrUnavailable
 	}
 	now := s.now()
-	task := Task{UserID: actor.ID, DeploymentID: manifest.ID, DeploymentName: manifest.Name, HostID: hostID, Manifest: manifest, Status: Pending, Phase: "queued", Progress: 0, RollbackAvailable: true, PreState: initialPreState(manifest), RollbackSteps: rollbackPlan(manifest, ""), AppliedSteps: []AppliedStep{}, CreatedAt: now, UpdatedAt: now}
+	task := Task{UserID: actor.ID, DeploymentID: manifest.ID, DeploymentName: manifest.Name, ApplicationInstanceID: applicationInstanceID, HostID: hostID, Manifest: manifest, Status: Pending, Phase: "queued", Progress: 0, RollbackAvailable: true, PreState: initialPreState(manifest), RollbackSteps: rollbackPlan(manifest, ""), AppliedSteps: []AppliedStep{}, CreatedAt: now, UpdatedAt: now}
 	created, err := s.Store.Create(ctx, task)
 	if err == nil {
 		s.record(ctx, actor, "deployment.create", manifest.ID, "success")
@@ -371,7 +385,7 @@ func (s *Service) Retry(ctx context.Context, actor hosts.User, id string) (Task,
 		return Task{}, ErrUnavailable
 	}
 	now := s.now()
-	task := Task{UserID: actor.ID, DeploymentID: previous.DeploymentID, DeploymentName: previous.DeploymentName, HostID: previous.HostID, Manifest: previous.Manifest, Status: Pending, Phase: "queued", Progress: 0, RollbackAvailable: true, RetryOf: previous.ID, Attempt: previous.Attempt + 1, PreState: initialPreState(previous.Manifest), RollbackSteps: rollbackPlan(previous.Manifest, ""), AppliedSteps: []AppliedStep{}, CreatedAt: now, UpdatedAt: now}
+	task := Task{UserID: actor.ID, DeploymentID: previous.DeploymentID, DeploymentName: previous.DeploymentName, ApplicationInstanceID: previous.ApplicationInstanceID, HostID: previous.HostID, Manifest: previous.Manifest, Status: Pending, Phase: "queued", Progress: 0, RollbackAvailable: true, RetryOf: previous.ID, Attempt: previous.Attempt + 1, PreState: initialPreState(previous.Manifest), RollbackSteps: rollbackPlan(previous.Manifest, ""), AppliedSteps: []AppliedStep{}, CreatedAt: now, UpdatedAt: now}
 	created, err := s.Store.Create(ctx, task)
 	if err == nil {
 		s.record(ctx, actor, "deployment.retry", previous.DeploymentID, "success")

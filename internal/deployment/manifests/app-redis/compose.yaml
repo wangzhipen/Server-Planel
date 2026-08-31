@@ -1,0 +1,13 @@
+services:
+  redis:
+    image: redis:7.4
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "16379:6379"
+    volumes:
+      - /opt/server-panel/apps/redis/data:/data
+    labels:
+      com.serverpanel.managed-by: server-panel
+      com.serverpanel.template-id: redis
+      com.serverpanel.template-version: 7.4

@@ -1,0 +1,23 @@
+id: app-redis
+name: Redis Application Center
+version: 7.4
+description: Official Redis template for the V8.7 Application Center.
+requirements:
+  os: [ubuntu, debian, centos]
+  packageManagers: [apt, yum, dnf]
+  docker: required
+install:
+  mode: docker-compose
+  composeFile: deployments/app-redis/compose.yaml
+health:
+  checks: [container, tcp]
+  service: redis
+  probes:
+    - type: tcp
+      url: tcp://127.0.0.1:16379
+      timeout: 5
+      interval: 30
+      retries: 3
+rollback:
+  mode: compose-down
+  description: Stop the managed Redis Compose project.

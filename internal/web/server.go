@@ -54,6 +54,7 @@ import (
 	v8server "github.com/dapenginfo/server-panel-v4/internal/server"
 	agentv8service "github.com/dapenginfo/server-panel-v4/internal/service/agent"
 	aiv8service "github.com/dapenginfo/server-panel-v4/internal/service/ai"
+	appcenterv8service "github.com/dapenginfo/server-panel-v4/internal/service/appcenter"
 	dashboardv8service "github.com/dapenginfo/server-panel-v4/internal/service/dashboard"
 	deploymentv8service "github.com/dapenginfo/server-panel-v4/internal/service/deployment"
 	dockerv8service "github.com/dapenginfo/server-panel-v4/internal/service/docker"
@@ -115,6 +116,7 @@ type Services struct {
 	HostMeta            *hostmeta.Service
 	Plugins             *plugin.Service
 	Deployment          *deploymentv8service.Service
+	AppCenter           *appcenterv8service.Service
 	Automation          *automation.Service
 	MCPRegistry         *mcp.Registry
 	MCP                 *mcp.Gateway
@@ -123,6 +125,49 @@ type Services struct {
 type monitoringCollector interface {
 	Collect(context.Context, hosts.User, string) (monitoring.Sample, error)
 }
+
+type appCenterDockerAdapter struct{ service *dockerv8service.Service }
+
+type appCenterDataAdapter struct {
+	workspace *deploymentruntime.AgentFileWorkspace
+}
+
+func (a *appCenterDataAdapter) RemoveData(ctx context.Context, actor hosts.User, hostID, path string) error {
+	if a == nil || a.workspace == nil {
+		return deploymentruntime.ErrExecutorUnavailable
+	}
+	return a.workspace.RemoveTree(ctx, actor, hostID, path)
+}
+
+func (a *appCenterDockerAdapter) Snapshot(ctx context.Context, actor hosts.User, hostID string) (appcenterv8service.DockerSnapshot, error) {
+	if a == nil || a.service == nil {
+		return appcenterv8service.DockerSnapshot{}, dockerservice.ErrUnavailable
+	}
+	snapshot, err := a.service.Snapshot(ctx, actor, hostID)
+	if err != nil {
+		return appcenterv8service.DockerSnapshot{}, err
+	}
+	result := appcenterv8service.DockerSnapshot{Containers: make([]appcenterv8service.DockerContainer, 0, len(snapshot.Containers))}
+	for _, container := range snapshot.Containers {
+		result.Containers = append(result.Containers, appcenterv8service.DockerContainer{Name: container.Name, Ports: container.Ports})
+	}
+	return result, nil
+}
+
+func (a *appCenterDockerAdapter) Logs(ctx context.Context, actor hosts.User, hostID, containerID string, tail int) ([]string, error) {
+	if a == nil || a.service == nil {
+		return nil, dockerservice.ErrUnavailable
+	}
+	return a.service.Logs(ctx, actor, hostID, containerID, tail)
+}
+
+func (a *appCenterDockerAdapter) Action(ctx context.Context, actor hosts.User, hostID string, request protocol.DockerRequest) (protocol.DockerResponse, error) {
+	if a == nil || a.service == nil {
+		return protocol.DockerResponse{}, dockerservice.ErrUnavailable
+	}
+	return a.service.Action(ctx, actor, hostID, request)
+}
+
 type Server struct {
 	services               Services
 	mux                    *http.ServeMux
@@ -167,6 +212,23 @@ type Server struct {
 }
 
 func NewServer(services Services) *Server {
+	appTemplates := appcenter.NewOfficialTemplateRepository()
+	var appInstances appcenter.InstanceRepository = appcenter.NewMemoryInstanceRepository()
+	var appVault appcenter.SecretVault = appcenter.NewMemorySecretVault()
+	if services.Database != nil {
+		appInstances = appcenter.NewSQLiteInstanceRepository(services.Database)
+		// A durable database without the configured encryption resolver must
+		// fail closed for secret-bearing templates; never silently downgrade to
+		// an in-memory vault that loses credentials on restart.
+		appVault = nil
+		if services.Credentials != nil {
+			appVault = appcenter.NewSQLiteSecretVault(services.Database, services.Credentials)
+		}
+	}
+	if services.AppCenter == nil {
+		services.AppCenter = appcenterv8service.NewService(appTemplates, appInstances, appVault, services.Hosts, nil, nil, services.Audit)
+	}
+	fileWorkspace := &deploymentruntime.AgentFileWorkspace{Sessions: services.AgentSessions, Tunnel: services.AgentTunnel}
 	if services.HostMeta == nil {
 		services.HostMeta = hostmeta.NewService(services.Database)
 	}
@@ -186,11 +248,20 @@ func NewServer(services Services) *Server {
 		if len(composeRoots) == 0 {
 			composeRoots = append([]string(nil), dockerservice.DefaultComposeRoots...)
 		}
-		runtime := deploymentruntime.NewService(services.Hosts, services.Plugins, store, deploymentruntime.AgentEnvironmentDetector{Agents: services.Agents, Docker: services.DockerController}, &deploymentruntime.AgentExecutor{Native: native, Operations: services.Operations, Docker: services.DockerController, Files: &deploymentruntime.AgentFileWorkspace{Sessions: services.AgentSessions, Tunnel: services.AgentTunnel}, ComposeRoots: composeRoots}, services.Audit)
+		runtime := deploymentruntime.NewService(services.Hosts, services.Plugins, store, deploymentruntime.AgentEnvironmentDetector{Agents: services.Agents, Docker: services.DockerController}, &deploymentruntime.AgentExecutor{Native: native, Operations: services.Operations, Docker: services.DockerController, Files: fileWorkspace, ComposeRoots: composeRoots, ComposeProvider: services.AppCenter}, services.Audit)
 		services.Deployment = deploymentv8service.NewService(runtime)
 		go func() {
 			_, _ = runtime.RecoverInterrupted(context.Background(), hosts.User{ID: "system", Role: "admin"})
 		}()
+	}
+	if services.AppCenter.Deployment == nil {
+		services.AppCenter.Deployment = services.Deployment
+	}
+	if services.AppCenter.Docker == nil {
+		services.AppCenter.Docker = &appCenterDockerAdapter{service: dockerv8service.NewService(services.DockerController, services.Hosts)}
+	}
+	if services.AppCenter.Data == nil {
+		services.AppCenter.Data = &appCenterDataAdapter{workspace: fileWorkspace}
 	}
 	if services.Automation == nil {
 		if services.Database != nil {
@@ -343,6 +414,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterMCPRoutes(gateway.API(), v8api.NewMCPHandler(mcpv8service.NewService(s.services.MCPRegistry, s.services.MCP)))
 	v8api.RegisterPluginRoutes(gateway.API(), v8api.NewPluginHandler(pluginv8service.NewService(s.services.Plugins, s.services.MCPRegistry, s.services.Audit)))
 	v8api.RegisterDeploymentRoutes(gateway.API(), v8api.NewDeploymentHandler(s.services.Deployment))
+	v8api.RegisterAppCenterRoutes(gateway.API(), v8api.NewAppCenterHandler(s.services.AppCenter))
 	v8api.RegisterCredentialRoutes(gateway.API(), v8api.NewCredentialHandler(s.services.Credentials))
 	var aiProviders interface {
 		List(context.Context) []ai.ProviderPublic
@@ -371,6 +443,34 @@ func v8RoutePermission(path, method string) (string, bool) {
 	}
 	if path == "/api/v8/dashboard/operations" && method == http.MethodGet {
 		return "authenticated", true
+	}
+	if strings.HasPrefix(path, "/api/v8/apps") {
+		switch {
+		case path == "/api/v8/apps" && method == http.MethodGet:
+			return "authenticated", true
+		case strings.HasPrefix(path, "/api/v8/apps/templates/") && method == http.MethodGet:
+			return "authenticated", true
+		case path == "/api/v8/apps/preflight" && method == http.MethodPost:
+			return "authenticated", true
+		case path == "/api/v8/apps/install" && method == http.MethodPost:
+			return "admin", true
+		case path == "/api/v8/apps/instances" && method == http.MethodGet:
+			return "authenticated", true
+		case strings.HasPrefix(path, "/api/v8/apps/instances/"):
+			parts := strings.Split(strings.TrimPrefix(path, "/api/v8/apps/instances/"), "/")
+			if len(parts) == 1 && method == http.MethodGet {
+				return "authenticated", true
+			}
+			if len(parts) == 2 && parts[1] == "logs" && method == http.MethodGet {
+				return "authenticated", true
+			}
+			if len(parts) == 2 && (parts[1] == "actions" || parts[1] == "config" || parts[1] == "upgrade" || parts[1] == "rollback" || parts[1] == "uninstall") && (method == http.MethodPost || method == http.MethodPatch) {
+				return "admin", true
+			}
+			if len(parts) == 2 && parts[1] == "deployments" && method == http.MethodGet {
+				return "authenticated", true
+			}
+		}
 	}
 	if path == "/api/v8/hosts" {
 		switch method {

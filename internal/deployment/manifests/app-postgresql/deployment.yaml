@@ -1,0 +1,23 @@
+id: app-postgresql
+name: PostgreSQL Application Center
+version: "16"
+description: Official PostgreSQL template for the V8.7 Application Center.
+requirements:
+  os: [ubuntu, debian, centos]
+  packageManagers: [apt, yum, dnf]
+  docker: required
+install:
+  mode: docker-compose
+  composeFile: deployments/app-postgresql/compose.yaml
+health:
+  checks: [container, tcp]
+  service: postgres
+  probes:
+    - type: tcp
+      url: tcp://127.0.0.1:15432
+      timeout: 5
+      interval: 30
+      retries: 3
+rollback:
+  mode: compose-down
+  description: Stop the managed PostgreSQL Compose project.

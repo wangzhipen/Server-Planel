@@ -369,6 +369,20 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 			return
 		}
 		result = map[string]bool{"success": true}
+	case "delete_tree":
+		if o.isFileRoot(path) {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "root deletion is denied"})
+			return
+		}
+		if _, statErr := os.Lstat(path); statErr != nil {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "data path does not exist"})
+			return
+		}
+		if err := os.RemoveAll(path); err != nil {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "data deletion failed"})
+			return
+		}
+		result = map[string]bool{"success": true}
 	case "rmdir":
 		if err := os.Remove(path); err != nil {
 			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "directory removal failed"})
@@ -527,6 +541,16 @@ func (o *Operations) uploadFinalize(id string, request protocol.FileRequest) any
 		return map[string]string{"error": "upload size mismatch"}
 	}
 	return map[string]any{"success": true, "action": "upload.finalize", "path": u.path, "size": info.Size(), "checksum": checksum}
+}
+
+func (o *Operations) isFileRoot(candidate string) bool {
+	candidate = filepath.Clean(candidate)
+	for _, root := range o.files.AllowedRoots {
+		if candidate == filepath.Clean(root) {
+			return true
+		}
+	}
+	return false
 }
 
 func (o *Operations) uploadCancel(id string) any {

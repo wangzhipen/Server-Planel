@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: "${SERVER_PANEL_APP_PASSWORD}"
+    ports:
+      - "15432:5432"
+    volumes:
+      - /opt/server-panel/apps/postgresql/data:/var/lib/postgresql/data
+    labels:
+      com.serverpanel.managed-by: server-panel
+      com.serverpanel.template-id: postgresql
+      com.serverpanel.template-version: "16"

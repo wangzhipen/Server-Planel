@@ -65,7 +65,7 @@ export function NotificationsPage({
   const { t } = useI18n();
   const snapshot = useAsync(
     async (signal) => {
-      const [hosts, tasks, deployments, backups] = await Promise.allSettled([
+      const [hosts, tasks, deployments, backups, applications] = await Promise.allSettled([
         coreApi
           .listHosts({ signal })
           .then((response) =>
@@ -86,6 +86,9 @@ export function NotificationsPage({
           .then((response) =>
             requireSuccess(response, t("notifications.sourceFailed")),
           ),
+        v8Api
+          .listAppInstances({ signal })
+          .then((response) => requireSuccess(response, t("notifications.sourceFailed"))),
       ]);
       const alerts: NotificationItem[] = [];
       if (hosts.status === "fulfilled")
@@ -143,7 +146,18 @@ export function NotificationsPage({
               path: "/backups",
             });
         }
-      const sourceErrors = [hosts, tasks, deployments, backups]
+      if (applications.status === "fulfilled")
+        for (const application of applications.value.instances) {
+          if (isFailure(application.status) || /degraded|unhealthy/i.test(String(application.health?.status || "")))
+            alerts.push({
+              id: `application:${application.id}`,
+              title: t("notifications.applicationUnhealthy"),
+              detail: `${application.name} · ${text(application.status)}`,
+              severity: "danger",
+              path: `/apps/instances/${encodeURIComponent(application.id)}`,
+            });
+        }
+      const sourceErrors = [hosts, tasks, deployments, backups, applications]
         .filter((result) => result.status === "rejected")
         .map((result) =>
           result.status === "rejected" ? result.reason : undefined,

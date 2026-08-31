@@ -1,0 +1,1153 @@
+// Package appcenter implements the V8 Application Center orchestration seam.
+// It owns lifecycle policy while delegating execution to the existing V8
+// Deployment Engine and Docker service; it never accepts shell or SSH input.
+package appcenter
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	coreapp "github.com/dapenginfo/server-panel-v4/internal/appcenter"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	coredeployment "github.com/dapenginfo/server-panel-v4/internal/deployment"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/google/uuid"
+)
+
+var errMissingComposeFile = errors.New("application compose workspace is not ready")
+
+type HostReader interface {
+	AuthorizeHost(hosts.User, string) (hosts.Host, error)
+}
+
+type DeploymentRuntime interface {
+	Plan(context.Context, hosts.User, string, string) (coredeployment.Manifest, coredeployment.Environment, coredeployment.PrerequisiteResult, []string, []string, error)
+	Create(context.Context, hosts.User, string, string, bool) (coredeployment.Task, error)
+	Start(context.Context, hosts.User, string) (coredeployment.Task, error)
+	Get(context.Context, hosts.User, string) (coredeployment.Task, error)
+	Logs(context.Context, hosts.User, string) ([]coredeployment.Log, error)
+	Rollback(context.Context, hosts.User, string, bool) (coredeployment.Task, error)
+}
+
+type ApplicationDeploymentRuntime interface {
+	DeploymentRuntime
+	CreateApplication(context.Context, hosts.User, string, string, string, bool) (coredeployment.Task, error)
+}
+
+type DeploymentCanceller interface {
+	Cancel(context.Context, hosts.User, string) (coredeployment.Task, error)
+}
+
+type DockerRuntime interface {
+	Snapshot(context.Context, hosts.User, string) (DockerSnapshot, error)
+	Logs(context.Context, hosts.User, string, string, int) ([]string, error)
+	Action(context.Context, hosts.User, string, protocol.DockerRequest) (protocol.DockerResponse, error)
+}
+
+// DataRemover is deliberately narrower than the general file manager. It is
+// only used after an explicit destructive uninstall confirmation and receives
+// paths that were already validated against the template's AllowedRoots.
+type DataRemover interface {
+	RemoveData(context.Context, hosts.User, string, string) error
+}
+
+// DockerSnapshot is the small read-only shape needed for port preflight. The
+// adapter in web converts the existing Docker snapshot without leaking Docker
+// internals into this service package.
+type DockerSnapshot struct{ Containers []DockerContainer }
+type DockerContainer struct{ Name, Ports string }
+
+type ConfigApplier interface {
+	ApplyConfiguration(context.Context, hosts.User, coreapp.AppInstance, map[string]any, map[string]string) (coredeployment.Task, error)
+}
+
+type Service struct {
+	Templates  coreapp.TemplateRepository
+	Instances  coreapp.InstanceRepository
+	Vault      coreapp.SecretVault
+	Hosts      HostReader
+	Deployment DeploymentRuntime
+	Docker     DockerRuntime
+	Data       DataRemover
+	Applier    ConfigApplier
+	Audit      audit.Recorder
+	Now        func() time.Time
+}
+
+func NewService(templates coreapp.TemplateRepository, instances coreapp.InstanceRepository, vault coreapp.SecretVault, access HostReader, deployment DeploymentRuntime, docker DockerRuntime, recorder audit.Recorder) *Service {
+	return &Service{Templates: templates, Instances: instances, Vault: vault, Hosts: access, Deployment: deployment, Docker: docker, Audit: recorder, Now: time.Now}
+}
+
+// ComposePayload implements the Deployment Engine's declarative rendering
+// seam. It is invoked only while an application task is executing.
+func (s *Service) ComposePayload(ctx context.Context, user hosts.User, host hosts.Host, manifest coredeployment.Manifest, taskID string) ([]byte, error) {
+	if s == nil {
+		return nil, coreapp.ErrUnsupported
+	}
+	return coreapp.NewComposeRenderer(s.Templates, s.Instances, s.Vault).ComposePayload(ctx, user, host, manifest, taskID)
+}
+
+func (s *Service) ListTemplates(ctx context.Context, query, category string) ([]coreapp.AppTemplate, error) {
+	if s == nil || s.Templates == nil {
+		return nil, coreapp.ErrUnsupported
+	}
+	return s.Templates.List(ctx, query, category)
+}
+
+func (s *Service) GetTemplate(ctx context.Context, id string) (coreapp.AppTemplate, error) {
+	if s == nil || s.Templates == nil {
+		return coreapp.AppTemplate{}, coreapp.ErrUnsupported
+	}
+	return s.Templates.Get(ctx, id)
+}
+
+func (s *Service) Preflight(ctx context.Context, actor hosts.User, templateID, hostID string, requestedPorts map[string]int) (coreapp.PreflightResult, error) {
+	template, err := s.GetTemplate(ctx, templateID)
+	if err != nil {
+		return coreapp.PreflightResult{}, err
+	}
+	if _, _, err = bindings(template, requestedPorts, nil); err != nil {
+		return coreapp.PreflightResult{}, err
+	}
+	if err = s.authorize(actor, hostID); err != nil {
+		return coreapp.PreflightResult{}, err
+	}
+	result := coreapp.PreflightResult{TemplateID: template.ID, HostID: hostID, Status: "PASS", CanInstall: true, Checks: []coreapp.PreflightCheck{}, PortConflicts: []coreapp.PortConflict{}, Warnings: []string{}, Errors: []string{}}
+	if s.Deployment == nil {
+		return blocked(&result, "deployment", "Deployment Engine 不可用", "检查服务配置"), nil
+	}
+	manifest, env, prerequisites, _, _, planErr := s.Deployment.Plan(ctx, actor, template.CurrentVersion().DeploymentID, hostID)
+	_ = manifest
+	if planErr != nil {
+		if errors.Is(planErr, coredeployment.ErrAgentOnly) {
+			return blocked(&result, "connection", "应用部署要求主机使用 Agent 连接", "为主机启用受支持的 Agent 连接"), nil
+		}
+		return coreapp.PreflightResult{}, planErr
+	}
+	result.Checks = append(result.Checks, coreapp.PreflightCheck{Key: "host", Status: "PASS", Detail: "主机已授权且可访问"})
+	if env.OnlineKnown && !env.Online {
+		result = blocked(&result, "connection", "Agent 主机当前离线", "恢复 Agent 连接后重试")
+	}
+	if !env.DockerInstalled || !env.DockerRunning {
+		result = blocked(&result, "docker", "Docker 未安装或未运行", "安装并启动 Docker 后重试")
+	} else {
+		result.Checks = append(result.Checks, coreapp.PreflightCheck{Key: "docker", Status: "PASS", Detail: "Docker 服务可用"})
+	}
+	if !env.ComposeAvailable {
+		result = blocked(&result, "compose", "Docker Compose 不可用", "安装 Docker Compose 插件后重试")
+	} else {
+		result.Checks = append(result.Checks, coreapp.PreflightCheck{Key: "compose", Status: "PASS", Detail: env.ComposeCommand})
+	}
+	if !prerequisites.Available {
+		if len(prerequisites.Unsupported) > 0 {
+			result = blocked(&result, "compatibility", prerequisites.Reason, "更换满足要求的主机")
+		} else {
+			warn(&result, "prerequisites", prerequisites.Reason)
+		}
+	} else {
+		result.Checks = append(result.Checks, coreapp.PreflightCheck{Key: "prerequisites", Status: "PASS", Detail: "部署前置依赖满足"})
+	}
+	if env.Architecture == "" {
+		warn(&result, "architecture", "主机架构信息未返回，无法完成镜像架构校验")
+	} else if !matchesArchitecture(template.Architecture, env.Architecture) {
+		result = blocked(&result, "architecture", "主机架构不在应用支持范围内", "选择兼容架构的主机")
+	} else {
+		result.Checks = append(result.Checks, coreapp.PreflightCheck{Key: "architecture", Status: "PASS", Detail: "主机架构兼容"})
+	}
+	if len(env.Capabilities) == 0 {
+		warn(&result, "capabilities", "主机能力清单未返回，无法完成全部能力校验")
+	} else {
+		for _, capability := range template.RequiredCapabilities {
+			if !containsFold(env.Capabilities, capability) {
+				result = blocked(&result, "capability", "主机缺少应用所需能力："+capability, "为主机启用对应 Agent 能力后重试")
+			}
+		}
+		if len(template.RequiredCapabilities) > 0 && result.CanInstall {
+			result.Checks = append(result.Checks, coreapp.PreflightCheck{Key: "capabilities", Status: "PASS", Detail: "主机能力满足应用要求"})
+		}
+	}
+	if env.DiskBytes == 0 || env.MemoryBytes == 0 {
+		warn(&result, "resources", "主机资源信息未返回，无法完成磁盘/内存的精确校验")
+	} else {
+		resourceBlocked := false
+		if required, ok := parseResourceBytes(template.MinimumResources.Disk); ok && env.DiskBytes < required {
+			result = blocked(&result, "disk", "可用磁盘空间不足", "清理磁盘或选择其他主机")
+			resourceBlocked = true
+		}
+		if required, ok := parseResourceBytes(template.MinimumResources.Memory); ok && env.MemoryBytes < required {
+			result = blocked(&result, "memory", "可用内存不足", "释放内存或选择其他主机")
+			resourceBlocked = true
+		}
+		if !resourceBlocked {
+			result.Checks = append(result.Checks, coreapp.PreflightCheck{Key: "resources", Status: "PASS", Detail: "磁盘和内存满足探测结果"})
+		}
+	}
+	var portCheckErr error
+	result.PortConflicts, portCheckErr = s.addPortConflicts(ctx, actor, hostID, template, requestedPorts)
+	if portCheckErr != nil {
+		result = blocked(&result, "ports", "无法读取目标主机端口占用情况", "确认 Docker 状态可读后重试")
+	}
+	if len(result.PortConflicts) > 0 {
+		result.Status, result.CanInstall = "BLOCKED", false
+		result.Errors = append(result.Errors, "存在端口冲突")
+	}
+	if result.Status == "PASS" && len(result.Warnings) > 0 {
+		result.Status = "WARNING"
+	}
+	return result, nil
+}
+
+func (s *Service) Install(ctx context.Context, actor hosts.User, input InstallInput) (coreapp.AppInstance, coreapp.AppDeployment, error) {
+	if !isAdmin(actor) {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrPermissionDenied
+	}
+	if !input.Confirm {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrConfirmation
+	}
+	if strings.TrimSpace(input.InstanceID) != "" && !safeInstanceIdentifier(input.InstanceID) {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrInvalidConfiguration
+	}
+	template, err := s.GetTemplate(ctx, input.TemplateID)
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	preflight, err := s.Preflight(ctx, actor, template.ID, input.HostID, input.Ports)
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	if !preflight.CanInstall {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrPreflightBlocked
+	}
+	configuration, secrets, err := coreapp.ConfigSummaryForInstall(template, input.Values)
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	ports, volumes, err := bindings(template, input.Ports, input.Volumes)
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	now := s.now().UTC().Format(time.RFC3339Nano)
+	name := strings.TrimSpace(input.Name)
+	if name == "" {
+		name = template.Name
+	}
+	instanceID := strings.TrimSpace(input.InstanceID)
+	if instanceID == "" {
+		instanceID = uuid.NewString()
+	}
+	instance := coreapp.AppInstance{ID: instanceID, TemplateID: template.ID, TemplateVersion: template.CurrentVersion().Version, Name: name, HostID: input.HostID, Status: coreapp.InstanceInstalling, RuntimeType: template.RuntimeType, ComposeProject: template.Deployment.ProjectPrefix + "-" + instanceID, Ports: ports, Volumes: volumes, Configuration: configuration, Health: coreapp.AppHealth{Status: "unknown"}, CreatedAt: now, UpdatedAt: now}
+	if s.Instances == nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrUnsupported
+	}
+	instance, err = s.Instances.Create(ctx, instance)
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	for key, value := range configuration.Values {
+		if err = s.Instances.SaveConfig(ctx, instance.ID, key, value, false); err != nil {
+			return s.failInstall(ctx, instance, err)
+		}
+	}
+	for key, value := range secrets {
+		if err = s.Instances.SaveConfig(ctx, instance.ID, key, nil, true); err != nil {
+			return s.failInstall(ctx, instance, err)
+		}
+		if s.Vault == nil {
+			return s.failInstall(ctx, instance, coreapp.ErrUnsupported)
+		}
+		if err = s.Vault.Put(ctx, instance.ID, key, value); err != nil {
+			return s.failInstall(ctx, instance, err)
+		}
+	}
+	if s.Deployment == nil {
+		return s.failInstall(ctx, instance, coreapp.ErrUnsupported)
+	}
+	task, err := s.createDeploymentTask(ctx, actor, template.CurrentVersion().DeploymentID, input.HostID, instance.ID)
+	if err != nil {
+		return s.failInstall(ctx, instance, err)
+	}
+	instance.DeploymentTaskID = task.ID
+	instance.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
+	if instance, err = s.Instances.Update(ctx, instance); err != nil {
+		s.cancelTask(ctx, actor, task.ID)
+		return s.failInstall(ctx, instance, err)
+	}
+	started, err := s.Deployment.Start(ctx, actor, task.ID)
+	if err != nil {
+		s.cancelTask(ctx, actor, task.ID)
+		return s.failInstall(ctx, instance, err)
+	}
+	instance.DeploymentTaskID = started.ID
+	instance.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
+	deployment := coreapp.AppDeployment{InstanceID: instance.ID, TaskID: started.ID, Operation: "install", ToVersion: instance.TemplateVersion, Status: string(started.Status), CreatedAt: now, UpdatedAt: instance.UpdatedAt}
+	if _, err = s.Instances.AddDeployment(ctx, deployment); err != nil {
+		return s.failInstall(ctx, instance, err)
+	}
+	if updated, updateErr := s.Instances.Update(ctx, instance); updateErr == nil {
+		instance = updated
+	}
+	s.record(ctx, actor, "app.install", instance.ID, instance.HostID, "success")
+	return instance, deployment, nil
+}
+
+func (s *Service) createDeploymentTask(ctx context.Context, actor hosts.User, deploymentID, hostID, instanceID string) (coredeployment.Task, error) {
+	if runtime, ok := s.Deployment.(ApplicationDeploymentRuntime); ok {
+		return runtime.CreateApplication(ctx, actor, deploymentID, hostID, instanceID, true)
+	}
+	return s.Deployment.Create(ctx, actor, deploymentID, hostID, true)
+}
+
+func (s *Service) ListInstances(ctx context.Context, actor hosts.User, hostID, status, category string) ([]coreapp.AppInstance, error) {
+	if s.Instances == nil {
+		return nil, coreapp.ErrUnsupported
+	}
+	items, err := s.Instances.List(ctx, hostID, status, category)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]coreapp.AppInstance, 0, len(items))
+	for _, item := range items {
+		if !isAdmin(actor) {
+			if authErr := s.authorize(actor, item.HostID); authErr != nil {
+				continue
+			}
+		}
+		if category != "" {
+			template, templateErr := s.GetTemplate(ctx, item.TemplateID)
+			if templateErr != nil || !strings.EqualFold(template.Category, category) {
+				continue
+			}
+		}
+		item, err = s.hydrateConfiguration(ctx, item)
+		if err != nil {
+			return nil, err
+		}
+		if item.DeploymentTaskID != "" {
+			item, _ = s.syncTask(ctx, actor, item)
+		}
+		result = append(result, item)
+	}
+	return result, nil
+}
+
+func (s *Service) GetInstance(ctx context.Context, actor hosts.User, id string) (coreapp.AppInstance, error) {
+	if s.Instances == nil {
+		return coreapp.AppInstance{}, coreapp.ErrUnsupported
+	}
+	item, err := s.Instances.Get(ctx, id)
+	if err != nil {
+		return coreapp.AppInstance{}, err
+	}
+	item, err = s.hydrateConfiguration(ctx, item)
+	if err != nil {
+		return coreapp.AppInstance{}, err
+	}
+	if err = s.authorize(actor, item.HostID); err != nil {
+		return coreapp.AppInstance{}, err
+	}
+	if item.DeploymentTaskID != "" {
+		item, err = s.syncTask(ctx, actor, item)
+		if err != nil {
+			return coreapp.AppInstance{}, err
+		}
+	}
+	return item, nil
+}
+
+func (s *Service) Logs(ctx context.Context, actor hosts.User, id string, tail int) ([]string, error) {
+	item, err := s.GetInstance(ctx, actor, id)
+	if err != nil {
+		return nil, err
+	}
+	if item.DeploymentTaskID != "" && s.Deployment != nil {
+		logs, logErr := s.Deployment.Logs(ctx, actor, item.DeploymentTaskID)
+		if logErr == nil {
+			result := make([]string, 0, len(logs))
+			for _, entry := range logs {
+				result = append(result, redact(entry.Message))
+			}
+			return result, nil
+		}
+	}
+	if s.Docker == nil || item.ComposeFile == "" {
+		return nil, errMissingComposeFile
+	}
+	logs, err := s.Docker.Logs(ctx, actor, item.HostID, "", tail)
+	for i := range logs {
+		logs[i] = redact(logs[i])
+	}
+	return logs, err
+}
+
+func (s *Service) Action(ctx context.Context, actor hosts.User, id string, input ActionInput) (coreapp.AppInstance, coreapp.AppDeployment, error) {
+	if !isAdmin(actor) {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrPermissionDenied
+	}
+	if !input.Confirm {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrConfirmation
+	}
+	action := strings.ToLower(strings.TrimSpace(input.Action))
+	if action != "start" && action != "stop" && action != "restart" {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrInvalidAction
+	}
+	item, err := s.GetInstance(ctx, actor, id)
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	if s.Docker == nil || strings.TrimSpace(item.ComposeFile) == "" {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, errMissingComposeFile
+	}
+	response, err := s.Docker.Action(ctx, actor, item.HostID, protocol.DockerRequest{Action: "compose_" + action, ComposeFile: item.ComposeFile, Confirm: true})
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	if !response.Success {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, fmt.Errorf("%w: %s", coreapp.ErrConflict, redact(response.Error))
+	}
+	if action == "start" || action == "restart" {
+		item.Status = coreapp.InstanceRunning
+	} else {
+		item.Status = coreapp.InstanceStopped
+	}
+	item.Health = coreapp.AppHealth{Status: "unknown", Reason: "等待健康检查"}
+	item.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
+	item, err = s.Instances.Update(ctx, item)
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	deployment := coreapp.AppDeployment{InstanceID: item.ID, Operation: action, Status: "completed", ToVersion: item.TemplateVersion, CreatedAt: item.UpdatedAt, UpdatedAt: item.UpdatedAt}
+	deployment, err = s.Instances.AddDeployment(ctx, deployment)
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	s.record(ctx, actor, "app."+action, item.ID, item.HostID, "success")
+	return item, deployment, nil
+}
+
+func (s *Service) UpdateConfig(ctx context.Context, actor hosts.User, id string, input ConfigUpdateInput) (coreapp.AppInstance, error) {
+	if !isAdmin(actor) {
+		return coreapp.AppInstance{}, coreapp.ErrPermissionDenied
+	}
+	if !input.Confirm {
+		return coreapp.AppInstance{}, coreapp.ErrConfirmation
+	}
+	item, err := s.GetInstance(ctx, actor, id)
+	if err != nil {
+		return coreapp.AppInstance{}, err
+	}
+	previousItem := item
+	template, err := s.GetTemplate(ctx, item.TemplateID)
+	if err != nil {
+		return coreapp.AppInstance{}, err
+	}
+	fields := map[string]coreapp.ConfigField{}
+	for _, field := range append(append([]coreapp.ConfigField{}, template.Variables...), template.Secrets...) {
+		fields[field.Key] = field
+	}
+	secretValues := map[string]string{}
+	publicValues := map[string]any{}
+	for key, value := range input.Values {
+		field, ok := fields[key]
+		if !ok || !field.Mutable {
+			return coreapp.AppInstance{}, fmt.Errorf("%w: %s", coreapp.ErrInvalidConfiguration, key)
+		}
+		if err = coreapp.ValidateConfigField(field, value); err != nil {
+			return coreapp.AppInstance{}, err
+		}
+		if coreapp.IsSecretConfigField(field) {
+			if strings.TrimSpace(fmt.Sprint(value)) == "" {
+				continue
+			}
+			secretValues[key] = fmt.Sprint(value)
+		} else {
+			publicValues[key] = value
+		}
+	}
+	nextPorts := portMap(item.Ports)
+	for name, hostPort := range input.Ports {
+		spec, ok := findTemplatePort(template, name)
+		if !ok || !spec.Mutable || hostPort < 1 || hostPort > 65535 {
+			return coreapp.AppInstance{}, coreapp.ErrInvalidConfiguration
+		}
+		nextPorts[name] = hostPort
+	}
+	nextVolumes := volumeMap(item.Volumes)
+	for name, hostPath := range input.Volumes {
+		spec, ok := findTemplateVolume(template, name)
+		if !ok || !spec.Mutable || !coreapp.PathAllowed(hostPath, spec.AllowedRoots) {
+			return coreapp.AppInstance{}, coreapp.ErrInvalidConfiguration
+		}
+		nextVolumes[name] = hostPath
+	}
+	ports, volumes, err := bindings(template, nextPorts, nextVolumes)
+	if err != nil {
+		return coreapp.AppInstance{}, err
+	}
+	previousConfig, err := s.Instances.LoadConfig(ctx, item.ID)
+	if err != nil {
+		return coreapp.AppInstance{}, err
+	}
+	if s.Applier == nil {
+		if _, ok := s.Deployment.(ApplicationDeploymentRuntime); !ok {
+			// Do not persist a change that cannot be applied. This keeps the
+			// validate/diff/confirm/apply contract honest for custom runtimes.
+			return item, coreapp.ErrUnsupported
+		}
+	}
+	if len(secretValues) > 0 && s.Vault == nil {
+		return item, coreapp.ErrUnsupported
+	}
+	previousSecrets := map[string]string{}
+	for key := range secretValues {
+		if containsString(previousConfig.SecretKeys, key) {
+			value, getErr := s.Vault.Get(ctx, item.ID, key)
+			if getErr != nil {
+				return coreapp.AppInstance{}, coreapp.ErrUnsupported
+			}
+			previousSecrets[key] = value
+		}
+	}
+	restoreConfig := func() {
+		for key := range publicValues {
+			if value, exists := previousConfig.Values[key]; exists {
+				_ = s.Instances.SaveConfig(ctx, item.ID, key, value, false)
+			} else {
+				_ = s.Instances.DeleteConfig(ctx, item.ID, key)
+			}
+		}
+		for key := range secretValues {
+			if value, exists := previousSecrets[key]; exists {
+				_ = s.Vault.Put(ctx, item.ID, key, value)
+				_ = s.Instances.SaveConfig(ctx, item.ID, key, nil, true)
+			} else {
+				_ = s.Vault.DeleteKey(ctx, item.ID, key)
+				_ = s.Instances.DeleteConfig(ctx, item.ID, key)
+			}
+		}
+	}
+	restoreInstance := func() {
+		_, _ = s.Instances.Update(ctx, previousItem)
+	}
+	for key, value := range publicValues {
+		if err = s.Instances.SaveConfig(ctx, item.ID, key, value, false); err != nil {
+			restoreConfig()
+			return coreapp.AppInstance{}, err
+		}
+	}
+	for key, value := range secretValues {
+		if err = s.Vault.Put(ctx, item.ID, key, value); err != nil {
+			restoreConfig()
+			return coreapp.AppInstance{}, err
+		}
+		if err = s.Instances.SaveConfig(ctx, item.ID, key, nil, true); err != nil {
+			restoreConfig()
+			return coreapp.AppInstance{}, err
+		}
+	}
+	nextConfiguration := previousConfig
+	if nextConfiguration.Values == nil {
+		nextConfiguration.Values = map[string]any{}
+	}
+	for key, value := range publicValues {
+		nextConfiguration.Values[key] = value
+	}
+	nextConfiguration.SecretKeys = append([]string(nil), previousConfig.SecretKeys...)
+	for key := range secretValues {
+		if !containsString(nextConfiguration.SecretKeys, key) {
+			nextConfiguration.SecretKeys = append(nextConfiguration.SecretKeys, key)
+		}
+	}
+	item.Configuration = nextConfiguration
+	item.Ports, item.Volumes = ports, volumes
+	var task coredeployment.Task
+	if s.Applier != nil {
+		task, err = s.Applier.ApplyConfiguration(ctx, actor, item, publicValues, secretValues)
+	} else {
+		task, err = s.createDeploymentTask(ctx, actor, template.CurrentVersion().DeploymentID, item.HostID, item.ID)
+	}
+	if err != nil {
+		restoreConfig()
+		return coreapp.AppInstance{}, err
+	}
+	item.Status, item.DeploymentTaskID, item.UpdatedAt = coreapp.InstanceUpdating, task.ID, s.now().UTC().Format(time.RFC3339Nano)
+	item, err = s.Instances.Update(ctx, item)
+	if err != nil {
+		restoreConfig()
+		s.cancelTask(ctx, actor, task.ID)
+		restoreInstance()
+		return coreapp.AppInstance{}, err
+	}
+	if s.Applier == nil {
+		if _, err = s.Deployment.Start(ctx, actor, task.ID); err != nil {
+			restoreConfig()
+			s.cancelTask(ctx, actor, task.ID)
+			restoreInstance()
+			return coreapp.AppInstance{}, err
+		}
+	}
+	_, err = s.Instances.AddDeployment(ctx, coreapp.AppDeployment{InstanceID: item.ID, TaskID: task.ID, Operation: "update_config", FromVersion: item.TemplateVersion, ToVersion: item.TemplateVersion, Status: string(task.Status), CreatedAt: item.UpdatedAt, UpdatedAt: item.UpdatedAt})
+	if err != nil {
+		restoreConfig()
+		s.cancelTask(ctx, actor, task.ID)
+		restoreInstance()
+		return coreapp.AppInstance{}, err
+	}
+	s.record(ctx, actor, "app.update_config", item.ID, item.HostID, "success")
+	return item, nil
+}
+
+func (s *Service) Upgrade(ctx context.Context, actor hosts.User, id string, confirm bool) (coreapp.AppInstance, coreapp.AppDeployment, error) {
+	if !isAdmin(actor) {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrPermissionDenied
+	}
+	if !confirm {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrConfirmation
+	}
+	item, err := s.GetInstance(ctx, actor, id)
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	template, err := s.GetTemplate(ctx, item.TemplateID)
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	latest := template.CurrentVersion()
+	if latest.Version == "" || latest.Version == item.TemplateVersion || latest.DeploymentID == "" {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrUnsupported
+	}
+	preflight, err := s.Preflight(ctx, actor, template.ID, item.HostID, portMap(item.Ports))
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	if !preflight.CanInstall {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrPreflightBlocked
+	}
+	task, err := s.createDeploymentTask(ctx, actor, latest.DeploymentID, item.HostID, item.ID)
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	previousVersion := item.TemplateVersion
+	item.TemplateVersion, item.Status, item.DeploymentTaskID, item.UpdatedAt = latest.Version, coreapp.InstanceUpdating, task.ID, s.now().UTC().Format(time.RFC3339Nano)
+	item, err = s.Instances.Update(ctx, item)
+	if err != nil {
+		s.cancelTask(ctx, actor, task.ID)
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	started, err := s.Deployment.Start(ctx, actor, task.ID)
+	if err != nil {
+		item.TemplateVersion, item.Status = previousVersion, coreapp.InstanceFailed
+		item.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
+		_, _ = s.Instances.Update(ctx, item)
+		s.cancelTask(ctx, actor, task.ID)
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	item.DeploymentTaskID = started.ID
+	item.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
+	item, _ = s.Instances.Update(ctx, item)
+	deployment := coreapp.AppDeployment{InstanceID: item.ID, TaskID: started.ID, Operation: "upgrade", FromVersion: previousVersion, ToVersion: latest.Version, Status: string(started.Status), CreatedAt: item.UpdatedAt, UpdatedAt: item.UpdatedAt}
+	deployment, err = s.Instances.AddDeployment(ctx, deployment)
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	s.record(ctx, actor, "app.upgrade", item.ID, item.HostID, "success")
+	return item, deployment, nil
+}
+
+func (s *Service) Rollback(ctx context.Context, actor hosts.User, id string, confirm bool) (coreapp.AppInstance, coreapp.AppDeployment, error) {
+	if !isAdmin(actor) {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrPermissionDenied
+	}
+	if !confirm {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrConfirmation
+	}
+	item, err := s.GetInstance(ctx, actor, id)
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	if item.DeploymentTaskID == "" || s.Deployment == nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrUnsupported
+	}
+	template, templateErr := s.GetTemplate(ctx, item.TemplateID)
+	if templateErr != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, templateErr
+	}
+	targetVersion := s.previousVersion(ctx, item.ID, item.TemplateVersion)
+	if targetVersion != "" {
+		if _, ok := template.Version(targetVersion); !ok {
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrUnsupported
+		}
+		if _, ok := s.Deployment.(ApplicationDeploymentRuntime); !ok {
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrUnsupported
+		}
+		preflight, preflightErr := s.Preflight(ctx, actor, template.ID, item.HostID, portMap(item.Ports))
+		if preflightErr != nil {
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, preflightErr
+		}
+		if !preflight.CanInstall {
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrPreflightBlocked
+		}
+		version, _ := template.Version(targetVersion)
+		task, taskErr := s.createDeploymentTask(ctx, actor, version.DeploymentID, item.HostID, item.ID)
+		if taskErr != nil {
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, taskErr
+		}
+		previousItem := item
+		item.TemplateVersion, item.Status, item.DeploymentTaskID, item.UpdatedAt = targetVersion, coreapp.InstanceRollingBack, task.ID, s.now().UTC().Format(time.RFC3339Nano)
+		item, err = s.Instances.Update(ctx, item)
+		if err != nil {
+			s.cancelTask(ctx, actor, task.ID)
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+		}
+		started, startErr := s.Deployment.Start(ctx, actor, task.ID)
+		if startErr != nil {
+			_, _ = s.Instances.Update(ctx, previousItem)
+			s.cancelTask(ctx, actor, task.ID)
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, startErr
+		}
+		item.DeploymentTaskID, item.UpdatedAt = started.ID, s.now().UTC().Format(time.RFC3339Nano)
+		item, _ = s.Instances.Update(ctx, item)
+		deployment := coreapp.AppDeployment{InstanceID: item.ID, TaskID: started.ID, Operation: "rollback", FromVersion: previousItem.TemplateVersion, ToVersion: targetVersion, Status: string(started.Status), CreatedAt: item.UpdatedAt, UpdatedAt: item.UpdatedAt}
+		deployment, err = s.Instances.AddDeployment(ctx, deployment)
+		if err != nil {
+			s.cancelTask(ctx, actor, started.ID)
+			_, _ = s.Instances.Update(ctx, previousItem)
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+		}
+		s.record(ctx, actor, "app.rollback", item.ID, item.HostID, "success")
+		return item, deployment, nil
+	}
+	task, err := s.Deployment.Rollback(ctx, actor, item.DeploymentTaskID, true)
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	item.Status = coreapp.InstanceRollingBack
+	item.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
+	item, _ = s.Instances.Update(ctx, item)
+	deployment := coreapp.AppDeployment{InstanceID: item.ID, TaskID: task.ID, Operation: "rollback", FromVersion: item.TemplateVersion, Status: string(task.Status), CreatedAt: item.UpdatedAt, UpdatedAt: item.UpdatedAt}
+	deployment, err = s.Instances.AddDeployment(ctx, deployment)
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	s.record(ctx, actor, "app.rollback", item.ID, item.HostID, "success")
+	return item, deployment, nil
+}
+
+func (s *Service) previousVersion(ctx context.Context, instanceID, currentVersion string) string {
+	if s == nil || s.Instances == nil {
+		return ""
+	}
+	items, err := s.Instances.ListDeployments(ctx, instanceID)
+	if err != nil {
+		return ""
+	}
+	for _, item := range items {
+		if (item.Operation == "upgrade" || item.Operation == "rollback") && item.ToVersion == currentVersion && item.FromVersion != "" && item.FromVersion != currentVersion {
+			return item.FromVersion
+		}
+	}
+	return ""
+}
+
+func (s *Service) Uninstall(ctx context.Context, actor hosts.User, id string, confirm, deleteData, deleteDataConfirm bool) (coreapp.AppInstance, coreapp.AppDeployment, error) {
+	if !isAdmin(actor) {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrPermissionDenied
+	}
+	if !confirm {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrConfirmation
+	}
+	if deleteData && !deleteDataConfirm {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrConfirmation
+	}
+	item, err := s.GetInstance(ctx, actor, id)
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	if s.Docker == nil || item.ComposeFile == "" {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, errMissingComposeFile
+	}
+	response, err := s.Docker.Action(ctx, actor, item.HostID, protocol.DockerRequest{Action: "compose_down", ComposeFile: item.ComposeFile, Confirm: true})
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	if !response.Success {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, fmt.Errorf("%w: %s", coreapp.ErrConflict, redact(response.Error))
+	}
+	if deleteData {
+		if s.Data == nil {
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrUnsupported
+		}
+		template, templateErr := s.GetTemplate(ctx, item.TemplateID)
+		if templateErr != nil {
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, templateErr
+		}
+		for _, volume := range item.Volumes {
+			spec, ok := findTemplateVolume(template, volume.Name)
+			if !ok || !volume.Persistent || !coreapp.PathAllowed(volume.HostPath, spec.AllowedRoots) {
+				return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrInvalidConfiguration
+			}
+			if err = s.Data.RemoveData(ctx, actor, item.HostID, volume.HostPath); err != nil {
+				item.Status = coreapp.InstanceUninstalling
+				item.Health = coreapp.AppHealth{Status: "unknown", Reason: "应用已停止，但数据删除未完成"}
+				item.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
+				_, _ = s.Instances.Update(ctx, item)
+				return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+			}
+		}
+	}
+	item.Status = coreapp.InstanceRemoved
+	reason := "应用已卸载，数据目录保留"
+	if deleteData {
+		reason = "应用与持久化数据已删除"
+	}
+	item.Health = coreapp.AppHealth{Status: "unknown", Reason: reason}
+	item.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
+	item, err = s.Instances.Update(ctx, item)
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	if s.Vault != nil {
+		_ = s.Vault.Delete(ctx, item.ID)
+	}
+	deployment := coreapp.AppDeployment{InstanceID: item.ID, Operation: "uninstall", Status: "completed", FromVersion: item.TemplateVersion, CreatedAt: item.UpdatedAt, UpdatedAt: item.UpdatedAt}
+	deployment, err = s.Instances.AddDeployment(ctx, deployment)
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	s.record(ctx, actor, "app.uninstall", item.ID, item.HostID, "success")
+	return item, deployment, nil
+}
+
+func (s *Service) Deployments(ctx context.Context, actor hosts.User, id string) ([]coreapp.AppDeployment, error) {
+	item, err := s.GetInstance(ctx, actor, id)
+	if err != nil {
+		return nil, err
+	}
+	return s.Instances.ListDeployments(ctx, item.ID)
+}
+
+type InstallInput struct {
+	InstanceID, TemplateID, HostID, Name string
+	Values                               map[string]any
+	Ports                                map[string]int
+	Volumes                              map[string]string
+	Confirm                              bool
+}
+type ActionInput struct {
+	Action  string
+	Confirm bool
+}
+type ConfigUpdateInput struct {
+	Values  map[string]any
+	Ports   map[string]int
+	Volumes map[string]string
+	Confirm bool
+}
+
+func (s *Service) syncTask(ctx context.Context, actor hosts.User, item coreapp.AppInstance) (coreapp.AppInstance, error) {
+	if s.Deployment == nil {
+		return item, nil
+	}
+	if item.Status == coreapp.InstanceRemoved {
+		return item, nil
+	}
+	task, err := s.Deployment.Get(ctx, actor, item.DeploymentTaskID)
+	if err != nil {
+		return item, err
+	}
+	switch task.Status {
+	case coredeployment.Completed:
+		if item.Status == coreapp.InstanceInstalling || item.Status == coreapp.InstanceUpdating || item.Status == coreapp.InstanceRollingBack {
+			item.Status = coreapp.InstanceRunning
+			item.Health.Status = "healthy"
+		}
+	case coredeployment.Failed, coredeployment.Cancelled:
+		if item.Status == coreapp.InstanceInstalling || item.Status == coreapp.InstanceUpdating || item.Status == coreapp.InstanceRollingBack {
+			item.Status = coreapp.InstanceFailed
+			item.Health.Status = "unhealthy"
+			item.Health.Reason = task.Error
+		}
+		if deployments, historyErr := s.Instances.ListDeployments(ctx, item.ID); historyErr == nil {
+			for _, deployment := range deployments {
+				if deployment.TaskID == task.ID && (deployment.Operation == "upgrade" || deployment.Operation == "rollback") && deployment.FromVersion != "" {
+					item.TemplateVersion = deployment.FromVersion
+					break
+				}
+			}
+		}
+	case coredeployment.Rollback:
+		item.Status = coreapp.InstanceRollingBack
+	default:
+		if item.Status != coreapp.InstanceUpdating && item.Status != coreapp.InstanceRollingBack {
+			item.Status = coreapp.InstanceInstalling
+		}
+	}
+	if task.PreState.Compose.File != "" {
+		item.ComposeFile = task.PreState.Compose.File
+	}
+	item.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
+	updated, updateErr := s.Instances.Update(ctx, item)
+	if updateErr == nil {
+		item = updated
+	}
+	return item, nil
+}
+
+func (s *Service) addPortConflicts(ctx context.Context, actor hosts.User, hostID string, template coreapp.AppTemplate, requested map[string]int) ([]coreapp.PortConflict, error) {
+	used := map[int]string{}
+	for _, item := range template.Ports {
+		port := item.DefaultPort
+		if requested != nil && requested[item.Name] > 0 {
+			port = requested[item.Name]
+		}
+		if port > 0 {
+			used[port] = item.Name
+		}
+	}
+	if s.Docker == nil {
+		return nil, coreapp.ErrUnsupported
+	}
+	snapshot, err := s.Docker.Snapshot(ctx, actor, hostID)
+	if err != nil {
+		return nil, err
+	}
+	conflicts := []coreapp.PortConflict{}
+	re := regexp.MustCompile(`(?:^|\s|,)(?:[^: ]+:)?(\d+)->`)
+	for _, container := range snapshot.Containers {
+		matches := re.FindAllStringSubmatch(container.Ports, -1)
+		for _, match := range matches {
+			port, _ := strconv.Atoi(match[1])
+			if _, ok := used[port]; ok {
+				conflicts = append(conflicts, coreapp.PortConflict{Port: port, Protocol: "tcp", Occupier: container.Name, Suggested: nextPort(port, used)})
+			}
+		}
+	}
+	return conflicts, nil
+}
+
+func nextPort(port int, used map[int]string) int {
+	for candidate := port + 1; candidate < 65536; candidate++ {
+		if _, ok := used[candidate]; !ok {
+			return candidate
+		}
+	}
+	return 0
+}
+
+func portMap(bindings []coreapp.PortBinding) map[string]int {
+	result := make(map[string]int, len(bindings))
+	for _, binding := range bindings {
+		result[binding.Name] = binding.HostPort
+	}
+	return result
+}
+
+func volumeMap(bindings []coreapp.VolumeBinding) map[string]string {
+	result := make(map[string]string, len(bindings))
+	for _, binding := range bindings {
+		result[binding.Name] = binding.HostPath
+	}
+	return result
+}
+
+func matchesArchitecture(supported []string, actual string) bool {
+	actual = strings.ToLower(strings.TrimSpace(actual))
+	switch actual {
+	case "x86_64", "x86-64":
+		actual = "amd64"
+	case "aarch64":
+		actual = "arm64"
+	}
+	for _, value := range supported {
+		if strings.EqualFold(strings.TrimSpace(value), actual) {
+			return true
+		}
+	}
+	return false
+}
+
+func parseResourceBytes(value string) (int64, bool) {
+	parts := strings.Fields(strings.ToLower(strings.TrimSpace(value)))
+	if len(parts) == 0 {
+		return 0, false
+	}
+	number, err := strconv.ParseFloat(parts[0], 64)
+	if err != nil || number <= 0 {
+		return 0, false
+	}
+	multiplier := float64(1)
+	if len(parts) > 1 {
+		switch strings.TrimSpace(parts[1]) {
+		case "b":
+			multiplier = 1
+		case "kb", "kib":
+			multiplier = 1024
+		case "mb", "mib":
+			multiplier = 1024 * 1024
+		case "gb", "gib":
+			multiplier = 1024 * 1024 * 1024
+		case "tb", "tib":
+			multiplier = 1024 * 1024 * 1024 * 1024
+		default:
+			return 0, false
+		}
+	}
+	bytes := number * multiplier
+	if bytes > float64(^uint64(0)>>1) {
+		return 0, false
+	}
+	return int64(bytes), true
+}
+
+func bindings(template coreapp.AppTemplate, requestedPorts map[string]int, requestedVolumes map[string]string) ([]coreapp.PortBinding, []coreapp.VolumeBinding, error) {
+	for name, host := range requestedPorts {
+		spec, ok := findTemplatePort(template, name)
+		if !ok || host < 1 || host > 65535 || (!spec.Mutable && host != spec.DefaultPort) {
+			return nil, nil, coreapp.ErrInvalidConfiguration
+		}
+	}
+	ports := []coreapp.PortBinding{}
+	for _, spec := range template.Ports {
+		host := spec.DefaultPort
+		if requestedPorts != nil && requestedPorts[spec.Name] > 0 {
+			host = requestedPorts[spec.Name]
+		}
+		if host < 1 || host > 65535 {
+			return nil, nil, coreapp.ErrInvalidConfiguration
+		}
+		ports = append(ports, coreapp.PortBinding{Name: spec.Name, Protocol: spec.Protocol, ContainerPort: spec.ContainerPort, HostPort: host})
+	}
+	for name, host := range requestedVolumes {
+		spec, ok := findTemplateVolume(template, name)
+		if !ok || (!spec.Mutable && strings.TrimSpace(host) != spec.DefaultPath) || !coreapp.PathAllowed(host, spec.AllowedRoots) {
+			return nil, nil, coreapp.ErrInvalidConfiguration
+		}
+	}
+	volumes := []coreapp.VolumeBinding{}
+	for _, spec := range template.Volumes {
+		host := spec.DefaultPath
+		if requestedVolumes != nil && strings.TrimSpace(requestedVolumes[spec.Name]) != "" {
+			host = requestedVolumes[spec.Name]
+		}
+		if !coreapp.PathAllowed(host, spec.AllowedRoots) {
+			return nil, nil, coreapp.ErrInvalidConfiguration
+		}
+		volumes = append(volumes, coreapp.VolumeBinding{Name: spec.Name, ContainerPath: spec.ContainerPath, HostPath: host, Persistent: spec.Persistent})
+	}
+	return ports, volumes, nil
+}
+
+func findTemplatePort(template coreapp.AppTemplate, name string) (coreapp.PortSpec, bool) {
+	for _, spec := range template.Ports {
+		if spec.Name == name {
+			return spec, true
+		}
+	}
+	return coreapp.PortSpec{}, false
+}
+
+func findTemplateVolume(template coreapp.AppTemplate, name string) (coreapp.VolumeSpec, bool) {
+	for _, spec := range template.Volumes {
+		if spec.Name == name {
+			return spec, true
+		}
+	}
+	return coreapp.VolumeSpec{}, false
+}
+
+func containsString(values []string, wanted string) bool {
+	for _, value := range values {
+		if value == wanted {
+			return true
+		}
+	}
+	return false
+}
+
+func containsFold(values []string, wanted string) bool {
+	for _, value := range values {
+		if strings.EqualFold(strings.TrimSpace(value), strings.TrimSpace(wanted)) {
+			return true
+		}
+	}
+	return false
+}
+
+func safeInstanceIdentifier(value string) bool {
+	return regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`).MatchString(strings.TrimSpace(value))
+}
+
+func (s *Service) authorize(actor hosts.User, hostID string) error {
+	if s.Hosts == nil {
+		return coreapp.ErrUnsupported
+	}
+	if _, err := s.Hosts.AuthorizeHost(actor, hostID); err != nil {
+		return coreapp.ErrPermissionDenied
+	}
+	return nil
+}
+
+func (s *Service) hydrateConfiguration(ctx context.Context, item coreapp.AppInstance) (coreapp.AppInstance, error) {
+	if s == nil || s.Instances == nil {
+		return item, coreapp.ErrUnsupported
+	}
+	configuration, err := s.Instances.LoadConfig(ctx, item.ID)
+	if err != nil {
+		return item, err
+	}
+	item.Configuration = configuration
+	return item, nil
+}
+
+func isAdmin(actor hosts.User) bool { return strings.EqualFold(strings.TrimSpace(actor.Role), "admin") }
+func (s *Service) now() time.Time {
+	if s != nil && s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+func (s *Service) record(ctx context.Context, actor hosts.User, action, target, hostID, outcome string) {
+	audit.RecordBestEffort(ctx, s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: action, Target: target, HostID: hostID, Outcome: outcome})
+}
+
+func (s *Service) cancelTask(ctx context.Context, actor hosts.User, taskID string) {
+	if canceller, ok := s.Deployment.(DeploymentCanceller); ok && taskID != "" {
+		_, _ = canceller.Cancel(ctx, actor, taskID)
+	}
+}
+
+func (s *Service) failInstall(ctx context.Context, item coreapp.AppInstance, cause error) (coreapp.AppInstance, coreapp.AppDeployment, error) {
+	item.Status = coreapp.InstanceFailed
+	item.Health = coreapp.AppHealth{Status: "unhealthy", Reason: redact(cause.Error())}
+	item.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
+	_, _ = s.Instances.Update(ctx, item)
+	return coreapp.AppInstance{}, coreapp.AppDeployment{}, cause
+}
+func blocked(r *coreapp.PreflightResult, key, detail, suggestion string) coreapp.PreflightResult {
+	r.Status = "BLOCKED"
+	r.CanInstall = false
+	r.Checks = append(r.Checks, coreapp.PreflightCheck{Key: key, Status: "BLOCKED", Detail: detail, Suggestion: suggestion})
+	r.Errors = append(r.Errors, detail)
+	return *r
+}
+func warn(r *coreapp.PreflightResult, key, detail string) {
+	if r.Status == "PASS" {
+		r.Status = "WARNING"
+	}
+	r.Warnings = append(r.Warnings, detail)
+	r.Checks = append(r.Checks, coreapp.PreflightCheck{Key: key, Status: "WARNING", Detail: detail})
+}
+func redact(value string) string {
+	lower := strings.ToLower(value)
+	for _, marker := range []string{"password", "token", "secret", "authorization"} {
+		if strings.Contains(lower, marker) {
+			return "[已隐藏敏感信息]"
+		}
+	}
+	return value
+}
