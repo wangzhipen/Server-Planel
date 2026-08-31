@@ -53,7 +53,7 @@ import { actionLabel, statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { formatTimestamp } from "@/lib/formatters";
-import { hostAvailabilityMessage, resolveHostAvailability } from "@/lib/host-availability";
+import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 
 type JsonRecord = Record<string, unknown>;
 type ReadyProps = {
@@ -154,7 +154,7 @@ function useOperationHost(
         : Promise.resolve(undefined),
     [hostId],
     {
-      enabled: Boolean(hostId),
+      enabled: Boolean(hostId && hosts.data && host),
       passSignal: true,
       dedupKey: hostId ? `operations-capabilities:${hostId}` : undefined,
     },
@@ -174,6 +174,7 @@ function useOperationHost(
     selectedHostId: hostId,
     selectedHostExists: Boolean(host),
     connectionMode: mode,
+    hostStatus: readHostStatus(host),
     agentStatus: capabilities.data?.agent.status,
     capabilityReady: ready,
     capabilityKnown: Boolean(capabilities.data && !capabilities.error),
@@ -181,8 +182,8 @@ function useOperationHost(
   const message = capabilities.loading
     ? t("core.loading")
     : capabilities.error
-      ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability }) || errorMessage(capabilities.error, t)
-      : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability });
+      ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability, connectionMode: mode }) || errorMessage(capabilities.error, t)
+      : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability, connectionMode: mode });
   return {
     hosts,
     host,

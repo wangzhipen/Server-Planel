@@ -55,10 +55,12 @@ import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { ErrorNotice } from "@/components/error-notice";
+import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { formatBytes, formatRate } from "@/lib/formatters";
 import {
   hostAvailabilityMessage,
   resolveHostAvailability,
+  readHostStatus,
 } from "@/lib/host-availability";
 
 type Entry = {
@@ -169,7 +171,7 @@ function useFileHost(preferredHostId?: string) {
         : Promise.resolve(undefined),
     [hostId, t],
     {
-      enabled: Boolean(hostId),
+      enabled: Boolean(hostId && hosts.data && host),
       passSignal: true,
       dedupKey: hostId ? "files-capabilities-" + hostId : undefined,
     },
@@ -189,7 +191,7 @@ function useFileHost(preferredHostId?: string) {
     selectedHostId: hostId,
     selectedHostExists: hostId ? Boolean(host) : undefined,
     connectionMode: mode,
-    hostStatus: host?.enabled === false ? "disabled" : undefined,
+    hostStatus: readHostStatus(host),
     agentStatus: capabilities.data?.agent.status,
     capabilityReady: ready,
     capabilityKnown: Boolean(capabilities.data && !capabilities.error),
@@ -197,12 +199,22 @@ function useFileHost(preferredHostId?: string) {
   const message = capabilities.loading
     ? t("core.loading")
     : capabilities.error
-      ? errorMessage(capabilities.error, t)
+    ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "files", connectionMode: mode }) || errorMessage(capabilities.error, t)
       : hostAvailabilityMessage(availabilityState, t, {
           isAdmin: true,
           capability: "files",
+          connectionMode: mode,
         });
-  return { hosts, host, hostId, setSelectedHostId, ready, message, mode };
+  return {
+    hosts,
+    host,
+    hostId,
+    setSelectedHostId,
+    ready,
+    message,
+    mode,
+    availabilityState,
+  };
 }
 
 export function FileManagerPage({
@@ -830,11 +842,10 @@ export function FileManagerPage({
         </div>
       </div>
       {!ready && (
-        <Card className="border-amber-200 bg-amber-50">
-          <CardContent className="pt-5 text-sm text-amber-800">
-            {message || t("core.offlineHint")}
-          </CardContent>
-        </Card>
+        <HostAvailabilityNotice
+          state={host.availabilityState}
+          message={message || t("core.offlineHint")}
+        />
       )}
       {error && (
         <ErrorNotice

@@ -18,6 +18,7 @@ import { useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
+import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { formatTimestamp } from "@/lib/formatters";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -45,6 +46,7 @@ import {
 } from "@/components/ui/table";
 import {
   hostAvailabilityMessage,
+  readHostStatus,
   resolveHostAvailability,
 } from "@/lib/host-availability";
 
@@ -110,7 +112,7 @@ function useSoftwareHost(preferredHostId?: string) {
         : Promise.resolve(undefined),
     [hostId],
     {
-      enabled: Boolean(hostId),
+      enabled: Boolean(hostId && hosts.data && host),
       passSignal: true,
       dedupKey: hostId ? `software-capabilities:${hostId}` : undefined,
     },
@@ -130,7 +132,7 @@ function useSoftwareHost(preferredHostId?: string) {
     selectedHostId: hostId,
     selectedHostExists: hostId ? Boolean(host) : undefined,
     connectionMode: mode,
-    hostStatus: host?.enabled === false ? "disabled" : undefined,
+    hostStatus: readHostStatus(host),
     agentStatus: capabilities.data?.agent.status,
     capabilityReady: ready,
     capabilityKnown: Boolean(capabilities.data && !capabilities.error),
@@ -138,10 +140,11 @@ function useSoftwareHost(preferredHostId?: string) {
   const message = capabilities.loading
     ? t("core.loading")
     : capabilities.error
-      ? errorMessage(capabilities.error, t)
+      ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "software", connectionMode: mode }) || errorMessage(capabilities.error, t)
       : hostAvailabilityMessage(availabilityState, t, {
           isAdmin: true,
           capability: "software",
+          connectionMode: mode,
         });
   return {
     hosts,
@@ -151,6 +154,7 @@ function useSoftwareHost(preferredHostId?: string) {
     capabilities,
     ready,
     message,
+    availabilityState,
   };
 }
 
@@ -307,11 +311,7 @@ export function SoftwareManagementPage({
         </div>
       </div>
       {!ready && (
-        <Card className="border-amber-200 bg-amber-50">
-          <CardContent className="pt-5 text-sm text-amber-800">
-            {message}
-          </CardContent>
-        </Card>
+        <HostAvailabilityNotice state={host.availabilityState} message={message} />
       )}
       <Card>
         <CardHeader>

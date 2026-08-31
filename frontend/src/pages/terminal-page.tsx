@@ -30,9 +30,11 @@ import {
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
+import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import {
   hostAvailabilityMessage,
   resolveHostAvailability,
+  readHostStatus,
 } from "@/lib/host-availability";
 
 function wsURL(path: string) {
@@ -82,7 +84,7 @@ export function TerminalPage({
         : Promise.resolve(undefined),
     [hostId],
     {
-      enabled: Boolean(hostId),
+      enabled: Boolean(hostId && hosts.data && host),
       passSignal: true,
       dedupKey: hostId ? `terminal-capabilities:${hostId}` : undefined,
     },
@@ -103,7 +105,7 @@ export function TerminalPage({
     selectedHostId: hostId,
     selectedHostExists: hostId ? Boolean(host) : undefined,
     connectionMode: mode,
-    hostStatus: host?.enabled === false ? "disabled" : undefined,
+    hostStatus: readHostStatus(host),
     agentStatus: capabilities.data?.agent.status,
     capabilityReady: ready,
     capabilityKnown: Boolean(capabilities.data && !capabilities.error),
@@ -113,10 +115,11 @@ export function TerminalPage({
     (capabilities.loading
       ? t("core.loading")
       : capabilities.error
-        ? errorMessage(capabilities.error, t)
+        ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "terminal", connectionMode: mode }) || errorMessage(capabilities.error, t)
         : hostAvailabilityMessage(availabilityState, t, {
             isAdmin: true,
             capability: "terminal",
+            connectionMode: mode,
           }));
   const socketRef = useRef<WebSocket | null>(null);
   const outputRef = useRef<HTMLPreElement | null>(null);
@@ -244,11 +247,7 @@ export function TerminalPage({
         </div>
       </div>
       {!ready && (
-        <Card className="border-amber-200 bg-amber-50">
-          <CardContent className="pt-5 text-sm text-amber-800">
-            {message}
-          </CardContent>
-        </Card>
+        <HostAvailabilityNotice state={availabilityState} message={message} />
       )}
       {error && (
         <Card className="border-red-200 bg-red-50">

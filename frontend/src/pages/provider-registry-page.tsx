@@ -277,6 +277,9 @@ export function ProviderRegistryPage() {
     null,
   );
   const items = useMemo(() => providerList(providers.data), [providers.data]);
+  const providerAdminDenied = Number(
+    (providers.error as { status?: unknown } | undefined)?.status,
+  ) === 403;
 
   function resetForm() {
     setEditing(null);
@@ -394,6 +397,22 @@ export function ProviderRegistryPage() {
     } finally {
       setBusy("");
     }
+  }
+
+  if (providerAdminDenied) {
+    return (
+      <section className="space-y-6" data-testid="provider-registry">
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight">{t("provider.title")}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{t("provider.description")}</p>
+        </div>
+        <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30">
+          <CardContent className="pt-5 text-sm text-amber-800 dark:text-amber-200">
+            {t("provider.adminOnly")}
+          </CardContent>
+        </Card>
+      </section>
+    );
   }
 
   return (

@@ -9,12 +9,13 @@ import {
 import { coreApi } from "@/api/core";
 import { v8Api } from "@/api/v8";
 import { hasCapability } from "@/api/capabilities";
-import { hostAvailabilityMessage, resolveHostAvailability } from "@/lib/host-availability";
+import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { useAsync } from "@/hooks/use-async";
 import { useAppStore } from "@/stores/app-store";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
+import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -125,7 +126,7 @@ export function DatabaseManagementPage({
         : Promise.resolve(undefined),
     [hostId, t],
     {
-      enabled: Boolean(hostId),
+      enabled: Boolean(hostId && hosts.data && host),
       passSignal: true,
       dedupKey: hostId ? "database-capabilities-" + hostId : undefined,
     },
@@ -146,6 +147,7 @@ export function DatabaseManagementPage({
     selectedHostId: hostId,
     selectedHostExists: Boolean(host),
     connectionMode: mode,
+    hostStatus: readHostStatus(host),
     agentStatus: capabilities.data?.agent.status,
     capabilityReady: readyByCapability,
     capabilityKnown: Boolean(capabilities.data && !capabilities.error),
@@ -155,8 +157,8 @@ export function DatabaseManagementPage({
     (capabilities.loading
       ? t("core.loading")
       : capabilities.error
-        ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "database" }) || errorMessage(capabilities.error, t)
-        : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "database" }));
+        ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "database", connectionMode: mode }) || errorMessage(capabilities.error, t)
+        : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "database", connectionMode: mode }));
   const [engine, setEngine] = useState("mysql");
   const [port, setPort] = useState("3306");
   const [credentialId, setCredentialId] = useState("");
@@ -402,11 +404,7 @@ export function DatabaseManagementPage({
         </div>
       </div>
       {!ready && (
-        <Card className="border-amber-200 bg-amber-50">
-          <CardContent className="pt-5 text-sm text-amber-800">
-            {message}
-          </CardContent>
-        </Card>
+        <HostAvailabilityNotice state={availabilityState} message={message} />
       )}
       <Card>
         <CardHeader>

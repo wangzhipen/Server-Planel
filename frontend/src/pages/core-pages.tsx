@@ -2,8 +2,10 @@ import {
   useEffect,
   useRef,
   useState,
+  type Dispatch,
   type FormEvent,
   type ReactNode,
+  type SetStateAction,
 } from "react";
 import {
   Activity,
@@ -81,10 +83,22 @@ import {
   formatRate,
   formatTimestamp,
 } from "@/lib/formatters";
-import { capabilityEntries } from "@/lib/capability-labels";
+import {
+  capabilityCategoryLabel,
+  capabilityEntries,
+  capabilityStateLabel,
+} from "@/lib/capability-labels";
 import { appPath } from "@/app/routes";
-import { hostAvailabilityMessage, resolveHostAvailability } from "@/lib/host-availability";
+import {
+  hostAvailabilityMessage,
+  resolveHostAvailability,
+  type HostAvailabilityState,
+} from "@/lib/host-availability";
 import { capabilityUnavailableMessage } from "@/lib/host-capability";
+import { PageHeader } from "@/components/page-header";
+import { readHostStatus } from "@/lib/host-availability";
+import { compareRuntimeContract, getRuntimeManifest } from "@/api/runtime";
+import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 
 type JsonRecord = Record<string, unknown>;
 type HostPageProps = { hostId?: string };
@@ -92,6 +106,12 @@ type HostReadyProps = HostPageProps & {
   hostReady?: boolean;
   hostReadyMessage?: string;
 };
+
+function isAdminRole(role: unknown) {
+  return ["admin", "administrator", "owner", "superadmin", "super_admin"].includes(
+    String(role || "").trim().toLowerCase(),
+  );
+}
 
 function record(value: unknown): JsonRecord {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -182,6 +202,17 @@ function useCoreHosts(preferredHostId?: string) {
     [],
     { passSignal: true, dedupKey: "core-hosts" },
   );
+  const session = useAsync(
+    (signal) =>
+      v8Api
+        .getCurrentSession({ signal })
+        .then((response) =>
+          requireSuccess(response, t("header.sessionUnavailable")),
+        ),
+    [],
+    { passSignal: true, dedupKey: "current-session" },
+  );
+  const isAdmin = isAdminRole(session.data?.user?.role);
   const activeHostId = preferredHostId || selectedHostId;
   useEffect(() => {
     if (preferredHostId && preferredHostId !== selectedHostId)
@@ -198,16 +229,16 @@ function useCoreHosts(preferredHostId?: string) {
   const host = hosts.data?.hosts.find((item) => item.id === activeHostId);
   const capabilities = useAsync(
     (signal) =>
-      activeHostId
+      activeHostId && host
         ? v8Api
             .getHostCapabilities(activeHostId, { signal })
             .then((response) =>
               requireSuccess(response, t("core.operationFailed")),
             )
         : Promise.resolve(undefined),
-    [activeHostId],
+    [activeHostId, Boolean(host)],
     {
-      enabled: Boolean(activeHostId),
+      enabled: Boolean(activeHostId && hosts.data && host),
       passSignal: true,
       dedupKey: activeHostId ? `host-capabilities:${activeHostId}` : undefined,
     },
@@ -226,6 +257,7 @@ function useCoreHosts(preferredHostId?: string) {
     selectedHostId: activeHostId,
     selectedHostExists: Boolean(host),
     connectionMode,
+    hostStatus: readHostStatus(host),
     agentStatus: agent?.status,
     capabilityReady: hostReady,
     capabilityKnown: Boolean(capabilities.data && !capabilities.error),
@@ -237,8 +269,8 @@ function useCoreHosts(preferredHostId?: string) {
   const hostReadyMessage = capabilities.loading
     ? t("core.loading")
     : capabilities.error
-      ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true }) || errorMessage(capabilities.error, t)
-      : hostAvailabilityMessage(availabilityState, t, { isAdmin: true });
+      ? hostAvailabilityMessage(availabilityState, t, { isAdmin, connectionMode }) || errorMessage(capabilities.error, t)
+      : hostAvailabilityMessage(availabilityState, t, { isAdmin, connectionMode });
   return {
     hosts,
     host,
@@ -249,10 +281,11 @@ function useCoreHosts(preferredHostId?: string) {
     canUseCapability,
     hostReadyMessage,
     hostAvailabilityState: availabilityState,
+    isAdmin,
     readinessMessage: (name: string) => {
       if (capabilities.loading) return t("core.loading");
-      if (capabilities.error) return hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: name }) || errorMessage(capabilities.error, t);
-      if (!hostReady) return hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: name });
+      if (capabilities.error) return hostAvailabilityMessage(availabilityState, t, { isAdmin, capability: name, connectionMode }) || errorMessage(capabilities.error, t);
+      if (!hostReady) return hostAvailabilityMessage(availabilityState, t, { isAdmin, capability: name, connectionMode });
       return canUseCapability(name) ? "" : hostAvailabilityMessage("CAPABILITY_UNAVAILABLE", t, { capability: name });
     },
   };
@@ -282,26 +315,6 @@ function HostPicker({
         </option>
       ))}
     </select>
-  );
-}
-
-function PageHeader({
-  title,
-  description,
-  actions,
-}: {
-  title: string;
-  description: string;
-  actions?: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
-      <div>
-        <p className="text-2xl font-semibold tracking-tight">{title}</p>
-        <p className="mt-1 text-sm text-muted-foreground">{description}</p>
-      </div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
-    </div>
   );
 }
 
@@ -367,6 +380,7 @@ export function HostWorkspacePage({
     [],
     { passSignal: true, dedupKey: "workspace-hosts" },
   );
+  const host = hosts.data?.hosts.find((item) => item.id === hostId);
   const workspace = useAsync(
     (signal) =>
       coreApi
@@ -375,7 +389,11 @@ export function HostWorkspacePage({
           requireSuccess(response, t("core.operationFailed")),
         ),
     [hostId, t],
-    { passSignal: true, dedupKey: "workspace-" + hostId },
+    {
+      enabled: Boolean(hosts.data && host),
+      passSignal: true,
+      dedupKey: "workspace-" + hostId,
+    },
   );
   const capabilities = useAsync(
     (signal) =>
@@ -385,9 +403,12 @@ export function HostWorkspacePage({
           requireSuccess(response, t("core.operationFailed")),
         ),
     [hostId, t],
-    { passSignal: true, dedupKey: "workspace-capabilities-" + hostId },
+    {
+      enabled: Boolean(hosts.data && host),
+      passSignal: true,
+      dedupKey: "workspace-capabilities-" + hostId,
+    },
   );
-  const host = hosts.data?.hosts.find((item) => item.id === hostId);
   const connectionMode = String(host?.connectionMode || "agent").toLowerCase();
   const agent = capabilities.data?.agent;
   const hostReadyBase = Boolean(
@@ -401,6 +422,7 @@ export function HostWorkspacePage({
     selectedHostId: hostId,
     selectedHostExists: Boolean(host),
     connectionMode,
+    hostStatus: readHostStatus(host),
     agentStatus: agent?.status,
     capabilityReady: hostReadyBase,
     capabilityKnown: Boolean(capabilities.data && !capabilities.error),
@@ -408,8 +430,8 @@ export function HostWorkspacePage({
   const hostReadyMessage = capabilities.loading
     ? t("core.loading")
     : capabilities.error
-      ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true }) || errorMessage(capabilities.error, t)
-      : hostAvailabilityMessage(availabilityState, t, { isAdmin: true });
+      ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, connectionMode }) || errorMessage(capabilities.error, t)
+      : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, connectionMode });
   const canUseCapability = (name: string) =>
     connectionMode === "direct"
       ? hostReadyBase
@@ -503,11 +525,10 @@ export function HostWorkspacePage({
         ))}
       </div>
       {!hostReadyBase && (
-        <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30">
-          <CardContent className="pt-5 text-sm text-amber-800 dark:text-amber-200">
-            {hostReadyMessage}
-          </CardContent>
-        </Card>
+        <HostAvailabilityNotice
+          state={availabilityState}
+          message={hostReadyMessage}
+        />
       )}
       {workspace.error && <ErrorCard error={workspace.error} />}
       {current === "overview" && (
@@ -771,6 +792,7 @@ export function MonitoringPage({
     capabilities,
     canUseCapability,
     readinessMessage,
+    hostAvailabilityState,
   } = useCoreHosts(preferredHostId);
   const hostReady = requestedHostReady ?? canUseCapability("monitoring");
   const hostReadyMessage = requestedHostReadyMessage || readinessMessage("monitoring");
@@ -842,7 +864,10 @@ export function MonitoringPage({
         }
       />
       {!hostReady && (
-        <ReadinessNotice message={hostReadyMessage || t("core.offlineHint")} />
+        <ReadinessNotice
+          state={hostAvailabilityState}
+          message={hostReadyMessage || t("core.offlineHint")}
+        />
       )}
       {current.error && <ErrorCard error={current.error} />}
       <div className="flex flex-wrap gap-2">
@@ -1008,6 +1033,7 @@ export function TerminalPage({
     capabilities,
     canUseCapability,
     readinessMessage,
+    hostAvailabilityState,
   } = useCoreHosts(preferredHostId);
   const hostReady = requestedHostReady ?? canUseCapability("terminal");
   const hostReadyMessage = requestedHostReadyMessage || readinessMessage("terminal");
@@ -1092,7 +1118,10 @@ export function TerminalPage({
         }
       />
       {!hostReady && (
-        <ReadinessNotice message={hostReadyMessage || t("core.offlineHint")} />
+        <ReadinessNotice
+          state={hostAvailabilityState}
+          message={hostReadyMessage || t("core.offlineHint")}
+        />
       )}
       {error && <ErrorCard error={new Error(error)} />}
       <Card>
@@ -1145,6 +1174,7 @@ export function FilesPage({
     capabilities,
     canUseCapability,
     readinessMessage,
+    hostAvailabilityState,
   } = useCoreHosts(preferredHostId);
   const hostReady = requestedHostReady ?? canUseCapability("files");
   const hostReadyMessage = requestedHostReadyMessage || readinessMessage("files");
@@ -1244,7 +1274,10 @@ export function FilesPage({
         }
       />
       {!hostReady && (
-        <ReadinessNotice message={hostReadyMessage || t("core.offlineHint")} />
+        <ReadinessNotice
+          state={hostAvailabilityState}
+          message={hostReadyMessage || t("core.offlineHint")}
+        />
       )}
       {error && <ErrorCard error={new Error(error)} />}
       <Card>
@@ -1398,6 +1431,7 @@ export function OperationsPage({
     capabilities,
     canUseCapability,
     readinessMessage,
+    hostAvailabilityState,
   } = useCoreHosts(preferredHostId);
   const operationCapability =
     area === "processes"
@@ -1498,7 +1532,10 @@ export function OperationsPage({
         }
       />
       {!hostReady && (
-        <ReadinessNotice message={hostReadyMessage || t("core.offlineHint")} />
+        <ReadinessNotice
+          state={hostAvailabilityState}
+          message={hostReadyMessage || t("core.offlineHint")}
+        />
       )}
       {Boolean(error) && <ErrorCard error={error} />}
       <Card>
@@ -1596,6 +1633,7 @@ export function TransfersPage({
     capabilities,
     canUseCapability,
     readinessMessage,
+    hostAvailabilityState,
   } = useCoreHosts(hostId);
   const hostReady = requestedHostReady ?? canUseCapability("files");
   const hostReadyMessage = requestedHostReadyMessage || readinessMessage("files");
@@ -1660,7 +1698,10 @@ export function TransfersPage({
         }
       />
       {!hostReady && (
-        <ReadinessNotice message={hostReadyMessage || t("core.offlineHint")} />
+        <ReadinessNotice
+          state={hostAvailabilityState}
+          message={hostReadyMessage || t("core.offlineHint")}
+        />
       )}
       <Card>
         <CardHeader>
@@ -1978,6 +2019,8 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
   const { mode, setMode } = useTheme();
   const settings = useAsync(() => coreApi.getSettings(), []);
   const features = useAsync(() => coreApi.getFeatures(), []);
+  const runtime = useAsync(getRuntimeManifest, []);
+  const agentContext = useCoreHosts();
   const [value, setValue] = useState<JsonRecord>({});
   useEffect(() => {
     if (settings.data?.settings) setValue(settings.data.settings);
@@ -2089,9 +2132,13 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
       Number.isInteger(number) && number >= field.min && number <= field.max
     );
   });
-  const visibleFields = section === "agent"
-    ? settingFields.filter((field) => ["defaultDir", "terminalFontSize", "softwareTaskMaxConcurrency", "softwareTaskTimeoutSeconds", "softwareTaskRetentionDays", "softwareTaskLogRetentionDays"].includes(field.key))
-    : settingFields.filter((field) => ["monitorInterval", "monitorSampleIntervalSeconds", "monitorRetentionDays", "monitorMaxConcurrency", "alertHistoryRetentionDays", "notificationHistoryRetentionDays"].includes(field.key));
+  const visibleFields = section === "general"
+    ? settingFields.filter((field) => ["defaultDir", "toastDuration"].includes(field.key))
+    : section === "agent"
+      ? settingFields.filter((field) => ["terminalFontSize", "softwareTaskMaxConcurrency", "softwareTaskTimeoutSeconds", "softwareTaskRetentionDays", "softwareTaskLogRetentionDays"].includes(field.key))
+      : section === "runtime"
+        ? settingFields.filter((field) => ["monitorInterval", "monitorSampleIntervalSeconds", "monitorRetentionDays", "monitorMaxConcurrency", "alertHistoryRetentionDays", "notificationHistoryRetentionDays"].includes(field.key))
+        : [];
   const settingsSections: Array<{ key: SettingsSection; label: string }> = [
     { key: "general", label: t("settings.sections.general") },
     { key: "appearance", label: t("settings.sections.appearance") },
@@ -2099,6 +2146,21 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
     { key: "agent", label: t("settings.sections.agent") },
     { key: "ai", label: t("settings.sections.ai") },
   ];
+  const runtimeState = runtime.data ? compareRuntimeContract(runtime.data) : undefined;
+  const runtimeStatusLabel = runtimeState
+    ? ({
+        aligned: t("settings.runtimeStatusAligned"),
+        mismatch: t("settings.runtimeStatusMismatch"),
+        unavailable: t("settings.runtimeStatusUnavailable"),
+        development: t("settings.runtimeStatusDevelopment"),
+      } as const)[runtimeState.status]
+    : t("common.loading");
+  const capabilityGroups = new Map<string, ReturnType<typeof capabilityEntries>>();
+  for (const entry of capabilityEntries((features.data?.features || {}) as Record<string, unknown>, t)) {
+    const group = capabilityGroups.get(entry.metadata.category) || [];
+    group.push(entry);
+    capabilityGroups.set(entry.metadata.category, group);
+  }
   async function save() {
     if (!validSettings) {
       toast(t("errors.invalidRequest"));
@@ -2130,9 +2192,9 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
     <div className="space-y-6">
       <PageHeader
         title={t(`settings.sections.${section}`)}
-        description={t("nav.settings.description")}
+        description={t(`settings.sectionDescriptions.${section}`)}
         actions={
-          <Button onClick={save} disabled={settings.loading || !settings.data}>
+          ["general", "runtime", "agent"].includes(section) && <Button onClick={save} disabled={settings.loading || !settings.data}>
             <CheckCircle2 className="h-4 w-4" />
             {t("core.save")}
           </Button>
@@ -2146,15 +2208,24 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
         ))}
       </nav>
       {settings.error && <ErrorCard error={settings.error} />}
-      {(section === "general" || section === "appearance") && <Card>
+      {section === "general" && <Card>
         <CardHeader>
-          <CardTitle>{t("core.interfacePreferences")}</CardTitle>
-          <CardDescription>
-            {t("core.interfacePreferencesDescription")}
-          </CardDescription>
+          <CardTitle>{t("settings.generalSettings")}</CardTitle>
+          <CardDescription>{t("settings.generalSettingsDescription")}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2">
-          {section === "appearance" || section === "general" ? <label className="space-y-1 text-sm">
+          {visibleFields.map((field) => (
+            <SettingsField key={field.key} field={field} value={value} onChange={setValue} />
+          ))}
+        </CardContent>
+      </Card>}
+      {section === "appearance" && <Card>
+        <CardHeader>
+          <CardTitle>{t("settings.appearanceSettings")}</CardTitle>
+          <CardDescription>{t("settings.appearanceSettingsDescription")}</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4 md:grid-cols-2">
+          <label className="space-y-1 text-sm">
             <span className="text-muted-foreground">{t("core.themeMode")}</span>
             <select
               value={mode}
@@ -2165,7 +2236,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
               <option value="light">{t("core.themeLight")}</option>
               <option value="dark">{t("core.themeDark")}</option>
             </select>
-          </label> : null}
+          </label>
           <label className="space-y-1 text-sm">
             <span className="text-muted-foreground">
               {t("core.interfaceLanguage")}
@@ -2183,12 +2254,24 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           </label>
         </CardContent>
       </Card>}
-      {section === "runtime" && <Card>
+      {section === "runtime" && <>
+      <Card>
         <CardHeader>
-          <CardTitle>{t("core.runtimeCapabilities")}</CardTitle>
-          <CardDescription>
-            {t("core.runtimeCapabilitiesDescription")}
-          </CardDescription>
+          <CardTitle>{t("settings.runtimeTitle")}</CardTitle>
+          <CardDescription>{t("settings.runtimeDescription")}</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <SettingsInfoItem label={t("settings.version")} value={runtime.data?.version || "—"} />
+          <SettingsInfoItem label={t("settings.commit")} value={runtime.data?.commit || "—"} mono />
+          <SettingsInfoItem label={t("settings.frontendHash")} value={runtime.data?.builtFrontendHash || runtime.data?.frontendHash || "—"} mono />
+          <SettingsInfoItem label={t("settings.contractHash")} value={runtimeState?.backendHash || runtime.data?.apiContractHash || "—"} mono />
+          <SettingsInfoItem label={t("settings.runtimeStatus")} value={runtimeStatusLabel} />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("settings.capabilityGroups")}</CardTitle>
+          <CardDescription>{t("core.runtimeCapabilitiesDescription")}</CardDescription>
         </CardHeader>
         <CardContent>
           {features.loading ? (
@@ -2196,54 +2279,126 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           ) : features.error ? (
             <ErrorCard error={features.error} />
           ) : (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {capabilityEntries((features.data?.features || {}) as Record<string, unknown>, t).map(
-                ({ key, enabled, name, metadata }) => (
-                  <div key={key} className="rounded-lg border bg-muted/20 p-3">
-                    <p className="text-sm font-medium">{name}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">{t(metadata.description)}</p>
-                    <Badge
-                      className="mt-2"
-                      variant={enabled ? "success" : "warning"}
-                    >
-                      {enabled ? t("core.enabled") : t("core.disabled")}
-                    </Badge>
+            <div className="space-y-6">
+              {[...capabilityGroups.entries()].map(([category, entries]) => (
+                <section key={category}>
+                  <h2 className="mb-3 text-sm font-semibold">{capabilityCategoryLabel(category as Parameters<typeof capabilityCategoryLabel>[0], t)}</h2>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {entries.map(({ key, name, metadata, state }) => (
+                      <div key={key} className="rounded-lg border bg-muted/20 p-3">
+                        <p className="text-sm font-medium">{name}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">{t(metadata.description)}</p>
+                        <Badge className="mt-2" variant={state === "enabled" ? "success" : state === "unavailable" ? "secondary" : "warning"}>
+                          {capabilityStateLabel(state, t)}
+                        </Badge>
+                      </div>
+                    ))}
                   </div>
-                ),
-              )}
+                </section>
+              ))}
             </div>
           )}
         </CardContent>
-      </Card>}
-      {section === "runtime" || section === "agent" ? <Card>
-        <CardContent className="grid gap-4 pt-5 md:grid-cols-2">
-          {visibleFields.map((field) => (
-            <label key={field.key} className="space-y-1 text-sm">
-              <span className="text-muted-foreground">{field.label}</span>
-              <input
-                type={field.type === "text" ? "text" : "number"}
-                min={field.type === "text" ? undefined : field.min}
-                max={field.type === "text" ? undefined : field.max}
-                step={field.type === "text" ? undefined : field.step}
-                value={String(value[field.key] ?? "")}
-                onChange={(event) =>
-                  setValue((current) => ({
-                    ...current,
-                    [field.key]: event.target.value,
-                  }))
-                }
-                className="h-10 w-full rounded-md border bg-background px-3"
-              />
-            </label>
-          ))}
+      </Card>
+      <SettingsFieldsCard fields={visibleFields} value={value} onChange={setValue} />
+      </>}
+      {section === "agent" && <>
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("settings.agentTitle")}</CardTitle>
+          <CardDescription>{t("settings.agentDescription")}</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <SettingsInfoItem label={t("settings.currentHost")} value={agentContext.host?.name || agentContext.host?.address || t("settings.noAgentHost")} />
+          <SettingsInfoItem label={t("settings.agentStatus")} value={statusLabel(agentContext.capabilities.data?.agent?.status, t)} />
+          <SettingsInfoItem label={t("settings.agentVersion")} value={agentContext.capabilities.data?.agent?.version || "—"} />
+          <SettingsInfoItem label={t("settings.protocol")} value="V8" />
+          <SettingsInfoItem label={t("settings.connectionInfo")} value={agentContext.host ? `${agentContext.host.address}:${agentContext.host.sshPort || 22} · ${String(agentContext.host.connectionMode || "agent")}` : t("settings.noAgentData")} mono />
+          <SettingsInfoItem label={t("settings.capabilitySummary")} value={agentContext.capabilities.data?.agent?.capabilities?.length ? String(agentContext.capabilities.data.agent.capabilities.length) : "—"} />
         </CardContent>
-      </Card> : null}
+      </Card>
+      <SettingsFieldsCard fields={visibleFields} value={value} onChange={setValue} />
+      </>}
       {section === "ai" && <Card>
         <CardHeader>
           <CardTitle>{t("settings.aiTitle")}</CardTitle>
           <CardDescription>{t("settings.aiDescription")}</CardDescription>
         </CardHeader>
       </Card>}
+    </div>
+  );
+}
+
+type SettingsFieldDefinition = {
+  key: string;
+  label: string;
+  type: "text" | "number";
+  min?: number;
+  max?: number;
+  step?: number;
+};
+
+function SettingsField({
+  field,
+  value,
+  onChange,
+}: {
+  field: SettingsFieldDefinition;
+  value: JsonRecord;
+  onChange: Dispatch<SetStateAction<JsonRecord>>;
+}) {
+  return (
+    <label className="space-y-1 text-sm">
+      <span className="text-muted-foreground">{field.label}</span>
+      <input
+        type={field.type}
+        min={field.min}
+        max={field.max}
+        step={field.step}
+        value={String(value[field.key] ?? "")}
+        onChange={(event) =>
+          onChange((current) => ({ ...current, [field.key]: event.target.value }))
+        }
+        className="h-10 w-full rounded-md border bg-background px-3"
+      />
+    </label>
+  );
+}
+
+function SettingsFieldsCard({
+  fields,
+  value,
+  onChange,
+}: {
+  fields: readonly SettingsFieldDefinition[];
+  value: JsonRecord;
+  onChange: Dispatch<SetStateAction<JsonRecord>>;
+}) {
+  if (!fields.length) return null;
+  return (
+    <Card>
+      <CardContent className="grid gap-4 pt-5 md:grid-cols-2">
+        {fields.map((field) => (
+          <SettingsField key={field.key} field={field} value={value} onChange={onChange} />
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+function SettingsInfoItem({
+  label,
+  value,
+  mono = false,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+}) {
+  return (
+    <div className="min-w-0 rounded-lg border bg-muted/20 p-3">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className={`mt-1 break-all text-sm font-medium ${mono ? "font-mono" : ""}`}>{value}</p>
     </div>
   );
 }
@@ -2313,7 +2468,13 @@ function backupActionHint(
 export function BackupsPage({ hostId: preferredHostId }: HostPageProps = {}) {
   const { t } = useI18n();
   const { toast } = useToast();
-  const { hostId, host, canUseCapability, hostReadyMessage } =
+  const {
+    hostId,
+    host,
+    canUseCapability,
+    hostReadyMessage,
+    hostAvailabilityState,
+  } =
     useCoreHosts(preferredHostId);
   const hostReady = canUseCapability("database");
   const [engine, setEngine] = useState("mysql");
@@ -2420,7 +2581,10 @@ export function BackupsPage({ hostId: preferredHostId }: HostPageProps = {}) {
         }
       />
       {!hostReady && (
-        <ReadinessNotice message={hostReadyMessage || t("core.offlineHint")} />
+        <ReadinessNotice
+          state={hostAvailabilityState}
+          message={hostReadyMessage || t("core.offlineHint")}
+        />
       )}
       <Card>
         <CardHeader>
@@ -2664,14 +2828,14 @@ import { SoftwarePage } from "@/pages/software-page";
 import { DockerPage } from "@/pages/docker-page";
 import { DiagnosticPage } from "@/pages/diagnostic-page";
 
-function ReadinessNotice({ message }: { message: string }) {
-  return (
-    <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30">
-      <CardContent className="pt-5 text-sm text-amber-800 dark:text-amber-200">
-        {message}
-      </CardContent>
-    </Card>
-  );
+function ReadinessNotice({
+  state,
+  message,
+}: {
+  state: HostAvailabilityState;
+  message: string;
+}) {
+  return <HostAvailabilityNotice state={state} message={message} />;
 }
 
 // These adapters keep the existing V8 pages intact while the new Core routes

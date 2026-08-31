@@ -41,11 +41,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
+import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { useI18n } from "@/i18n";
 import { actionLabel, statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { hasCapability } from "@/api/capabilities";
-import { hostAvailabilityMessage, resolveHostAvailability } from "@/lib/host-availability";
+import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 
 function statusVariant(status?: string) {
   if (status === "active" || status === "running") return "success" as const;
@@ -103,6 +104,9 @@ export function ServicesPage({
     if (!preferredHostId && !selectedHostId && hosts.data?.hosts[0])
       setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
   }, [hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
+  const selectedHost = hosts.data?.hosts.find(
+    (host) => host.id === activeHostId,
+  );
   const services = useAsync(
     (signal) =>
       activeHostId
@@ -114,7 +118,7 @@ export function ServicesPage({
         : Promise.resolve(undefined),
     [activeHostId],
     {
-      enabled: Boolean(activeHostId),
+      enabled: Boolean(activeHostId && hosts.data && selectedHost),
       passSignal: true,
       dedupKey: activeHostId ? `services-list:${activeHostId}` : undefined,
     },
@@ -130,15 +134,12 @@ export function ServicesPage({
         : Promise.resolve(undefined),
     [activeHostId],
     {
-      enabled: Boolean(activeHostId),
+      enabled: Boolean(activeHostId && hosts.data && selectedHost),
       passSignal: true,
       dedupKey: activeHostId
         ? `services-capabilities:${activeHostId}`
         : undefined,
     },
-  );
-  const selectedHost = hosts.data?.hosts.find(
-    (host) => host.id === activeHostId,
   );
   const connectionMode = String(
     selectedHost?.connectionMode || "agent",
@@ -158,6 +159,7 @@ export function ServicesPage({
     selectedHostId: activeHostId,
     selectedHostExists: Boolean(selectedHost),
     connectionMode,
+    hostStatus: readHostStatus(selectedHost),
     agentStatus: agent?.status,
     capabilityReady,
     capabilityKnown: Boolean(capabilities.data && !capabilities.error),
@@ -168,8 +170,8 @@ export function ServicesPage({
     (capabilities.loading
       ? t("core.loading")
       : capabilities.error
-      ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "services" }) || errorMessage(capabilities.error, t)
-        : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "services" }));
+      ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "services", connectionMode }) || errorMessage(capabilities.error, t)
+        : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "services", connectionMode }));
   const [logsService, setLogsService] = useState<string | null>(null);
   const logs = useAsync(
     (signal) =>
@@ -285,11 +287,7 @@ export function ServicesPage({
         </div>
       </div>
       {!effectiveHostReady && (
-        <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30">
-          <CardContent className="pt-5 text-sm text-amber-800 dark:text-amber-200">
-            {effectiveHostReadyMessage}
-          </CardContent>
-        </Card>
+        <HostAvailabilityNotice state={availabilityState} message={effectiveHostReadyMessage} />
       )}
       <Card>
         <CardHeader>

@@ -15,9 +15,10 @@ import { useAppStore } from "@/stores/app-store";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { ErrorNotice } from "@/components/error-notice";
+import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { useToast } from "@/components/ui/toast";
 import { ToolResultRenderer } from "@/components/tool-result";
-import { hostAvailabilityMessage, resolveHostAvailability } from "@/lib/host-availability";
+import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -72,7 +73,7 @@ export function ComposePage({
         : Promise.resolve(undefined),
     [activeHostId],
     {
-      enabled: Boolean(activeHostId),
+      enabled: Boolean(activeHostId && hosts.data && selectedHost),
       passSignal: true,
       dedupKey: activeHostId
         ? `compose-capabilities:${activeHostId}`
@@ -98,6 +99,7 @@ export function ComposePage({
     selectedHostId: activeHostId,
     selectedHostExists: Boolean(selectedHost),
     connectionMode,
+    hostStatus: readHostStatus(selectedHost),
     agentStatus: agent?.status,
     capabilityReady,
     capabilityKnown: Boolean(capabilities.data && !capabilities.error),
@@ -107,8 +109,8 @@ export function ComposePage({
     (capabilities.loading
       ? t("core.loading")
       : capabilities.error
-        ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "docker" }) || errorMessage(capabilities.error, t)
-        : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "docker" }));
+        ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "docker", connectionMode }) || errorMessage(capabilities.error, t)
+        : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "docker", connectionMode }));
   const snapshot = useAsync(
     (signal) =>
       activeHostId && hostReady
@@ -209,11 +211,7 @@ export function ComposePage({
         </div>
       </div>
       {!hostReady && (
-        <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30">
-          <CardContent className="pt-5 text-sm text-amber-800 dark:text-amber-200">
-            {hostReadyMessage}
-          </CardContent>
-        </Card>
+        <HostAvailabilityNotice state={availabilityState} message={hostReadyMessage} />
       )}
       <section className="grid gap-4 md:grid-cols-3">
         <Summary

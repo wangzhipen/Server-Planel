@@ -16,6 +16,7 @@ import { useAsync } from "@/hooks/use-async";
 import { reconcileHostSelection, useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import {
   Card,
   CardContent,
@@ -43,7 +44,7 @@ import { useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
-import { hostAvailabilityMessage, resolveHostAvailability } from "@/lib/host-availability";
+import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 
 function requireSuccess<T extends { success: boolean }>(
   response: T,
@@ -100,6 +101,9 @@ export function HostsPage({
     );
     if (next !== selectedHostId) setSelectedHostId(next);
   }, [hosts.data, selectedHostId, setSelectedHostId]);
+  const selectedHost = hosts.data?.hosts.find(
+    (host) => host.id === selectedHostId,
+  );
   const capabilities = useAsync(
     (signal) =>
       selectedHostId
@@ -111,15 +115,12 @@ export function HostsPage({
         : Promise.resolve(undefined),
     [selectedHostId, t],
     {
-      enabled: Boolean(selectedHostId),
+      enabled: Boolean(selectedHostId && hosts.data && selectedHost),
       passSignal: true,
       dedupKey: selectedHostId
         ? "host-capabilities-" + selectedHostId
         : undefined,
     },
-  );
-  const selectedHost = hosts.data?.hosts.find(
-    (host) => host.id === selectedHostId,
   );
   const system = capabilities.data?.system;
   const availabilityState = resolveHostAvailability({
@@ -128,6 +129,7 @@ export function HostsPage({
     selectedHostId,
     selectedHostExists: Boolean(selectedHost),
     connectionMode: selectedHost?.connectionMode,
+    hostStatus: readHostStatus(selectedHost),
     agentStatus: capabilities.data?.agent.status,
     capabilityReady: Boolean(capabilities.data && !capabilities.error),
     capabilityKnown: Boolean(capabilities.data && !capabilities.error),
@@ -430,9 +432,10 @@ export function HostsPage({
               </div>
             ))}
             {!hosts.loading && !hosts.data?.hosts.length && (
-              <p className="py-8 text-center text-sm text-muted-foreground">
-                {hostAvailabilityMessage(availabilityState, t, { isAdmin: true })}
-              </p>
+              <HostAvailabilityNotice
+                state={availabilityState}
+                message={hostAvailabilityMessage(availabilityState, t, { isAdmin: true })}
+              />
             )}
           </CardContent>
         </Card>

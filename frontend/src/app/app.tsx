@@ -137,9 +137,15 @@ function AppContent() {
     /^\/hosts\/([^/]+)(?:\/([^/]+))?\/?$/,
   );
   const workspaceRoute = workspaceMatch?.[2] || "dashboard";
+  const workspaceRouteKey =
+    workspaceRoute === "overview"
+      ? "dashboard"
+      : workspaceRoute === "monitoring"
+        ? "monitor"
+        : workspaceRoute;
   const headerMetadata = workspaceMatch
     ? routeMetadata(
-        APP_ROUTES.find((item) => item.key === workspaceRoute) || APP_ROUTES[0],
+        APP_ROUTES.find((item) => item.key === workspaceRouteKey) || APP_ROUTES[0],
         pathname,
       )
     : metadata;
@@ -217,22 +223,60 @@ function AppContent() {
 
 function HostContextReconciler({ pathname }: { pathname: string }) {
   const { selectedHostId, setSelectedHostId, invalidateSelectedHost } = useAppStore();
+  const workspaceMatch = appRelativePath(pathname).match(/^\/hosts\/([^/]+)/);
+  const requestedHostId = workspaceMatch?.[1]
+    ? decodeURIComponent(workspaceMatch[1])
+    : "";
   const hosts = useAsync(
     (signal) => v8Api.listHosts({ signal }),
     [],
     { passSignal: true, dedupKey: "hosts-list" },
   );
+  const requestedHostAccessible = Boolean(
+    requestedHostId &&
+      hosts.data?.hosts.some((host) => host.id === requestedHostId),
+  );
+  const hostProbe = useAsync(
+    (signal) =>
+      requestedHostId
+        ? v8Api.getHost(requestedHostId, { signal })
+        : Promise.resolve(undefined),
+    [requestedHostId, requestedHostAccessible],
+    {
+      enabled: Boolean(
+        hosts.data && requestedHostId && !requestedHostAccessible,
+      ),
+      passSignal: true,
+      dedupKey: requestedHostId
+        ? `host-route-probe:${requestedHostId}`
+        : undefined,
+    },
+  );
   useEffect(() => {
     if (!hosts.data?.hosts) return;
-    const workspaceMatch = appRelativePath(pathname).match(/^\/hosts\/([^/]+)/);
-    const requestedHostId = workspaceMatch?.[1] ? decodeURIComponent(workspaceMatch[1]) : "";
-    if (requestedHostId && !hosts.data.hosts.some((host) => host.id === requestedHostId)) {
-      invalidateSelectedHost(requestedHostId, { status: 404 });
+    if (requestedHostId && !requestedHostAccessible) {
+      if (hostProbe.loading) return;
+      const status = Number(
+        (hostProbe.error as { status?: unknown } | undefined)?.status,
+      ) === 403
+        ? 403
+        : 404;
+      invalidateSelectedHost(requestedHostId, { status });
       return;
     }
     const next = reconcileHostSelection(selectedHostId, hosts.data.hosts.map((host) => host.id));
     if (next !== selectedHostId) setSelectedHostId(next);
-  }, [hosts.data, pathname, selectedHostId, setSelectedHostId, invalidateSelectedHost]);
+  }, [
+    hostProbe.error,
+    hostProbe.loading,
+    invalidateSelectedHost,
+    requestedHostAccessible,
+    requestedHostId,
+    hosts.data,
+    pathname,
+    selectedHostId,
+    setSelectedHostId,
+  ]);
   return null;
 }
 
@@ -242,7 +286,12 @@ function HostAccessNotice() {
   useEffect(() => {
     const listener = (event: Event) => {
       const status = Number((event as CustomEvent<{ status?: number }>).detail?.status);
-      toast(status === 403 ? t("errors.forbidden") : t("errors.notFound"), t("hostAvailability.permissionDenied"));
+      toast(
+        status === 403
+          ? t("hostAvailability.hostNoPermission")
+          : t("hostAvailability.hostNotFound"),
+        t("hostAvailability.permissionDenied"),
+      );
     };
     window.addEventListener("server-panel:host-invalid", listener);
     return () => window.removeEventListener("server-panel:host-invalid", listener);

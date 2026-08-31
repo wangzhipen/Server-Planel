@@ -28,7 +28,7 @@ import {
 import { useAsync } from "@/hooks/use-async";
 import { useAppStore } from "@/stores/app-store";
 import { hasCapability } from "@/api/capabilities";
-import { hostAvailabilityMessage, resolveHostAvailability } from "@/lib/host-availability";
+import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -52,6 +52,7 @@ import { errorMessage } from "@/errors";
 import { AIMessageContent, type ToolResult } from "@/components/ai-message";
 import { readSSEStream } from "@/lib/sse";
 import { useHostContextReset } from "@/stores/app-store";
+import { appPath } from "@/app/routes";
 
 interface ChatMessage {
   role: "user" | "assistant" | "system" | "tool";
@@ -182,7 +183,10 @@ export function AIAssistantPage() {
         : Promise.resolve(undefined),
     [selectedHostId],
     {
-      enabled: Boolean(selectedHostId),
+      enabled: Boolean(
+        selectedHostId &&
+          hosts.data?.hosts.some((host) => host.id === selectedHostId),
+      ),
       passSignal: true,
       dedupKey: selectedHostId
         ? `ai-host-capabilities:${selectedHostId}`
@@ -279,7 +283,8 @@ export function AIAssistantPage() {
     hostsCount: hosts.data?.hosts.length || 0,
     selectedHostId,
     selectedHostExists: Boolean(selectedHost),
-    connectionMode: String(selectedHost?.connectionMode || "agent"),
+    connectionMode: String(selectedHost?.connectionMode || "agent").toLowerCase(),
+    hostStatus: readHostStatus(selectedHost),
     agentStatus: hostCapabilities.data?.agent.status,
     capabilityReady: hostReady,
     capabilityKnown: Boolean(hostCapabilities.data && !hostCapabilities.error),
@@ -417,13 +422,13 @@ export function AIAssistantPage() {
     event.preventDefault();
     const content = input.trim();
     if (!content || sending) return;
+    if (!hostReady) {
+      toast(t("errors.hostOffline"), hostAvailabilityHint || t("core.offlineHint"));
+      return;
+    }
     const providerId = providerID(provider);
     if (!providerId) {
       toast(t("ai.providerMissing"), t("ai.providerMissingDescription"));
-      return;
-    }
-    if (!hostReady) {
-      toast(t("errors.hostOffline"), hostAvailabilityHint || t("core.offlineHint"));
       return;
     }
     const nextMessages = [
@@ -761,7 +766,7 @@ export function AIAssistantPage() {
             <Card className="border-amber-200 bg-amber-50">
               <CardContent className="pt-5 text-sm text-amber-800">
                 <p>{t("ai.providerMissingDescription")}</p>
-                <a className="mt-2 inline-block underline" href="/app/settings">
+                <a className="mt-2 inline-block underline" href={appPath("/settings/ai")}>
                   {t("ai.openProviderSettings")}
                 </a>
               </CardContent>

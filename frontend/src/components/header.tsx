@@ -98,7 +98,7 @@ export function Header({
             <Menu className="h-5 w-5" />
           </Button>
         )}
-        <PageHeader title={title} description={description} />
+        <PageHeader title={title} description={description} level="h1" />
       </div>
       <div className="flex items-center gap-2">
         <select

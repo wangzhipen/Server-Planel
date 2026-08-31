@@ -24,6 +24,17 @@ export interface HostAvailabilityInput {
   permissionDenied?: boolean;
 }
 
+/** Read connection state without coupling pages to one host DTO spelling. */
+export function readHostStatus(value: unknown): string | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const host = value as Record<string, unknown>;
+  if (host.enabled === false) return "disabled";
+  for (const key of ["status", "connectionStatus", "availability", "state"]) {
+    if (typeof host[key] === "string" && host[key]) return host[key] as string;
+  }
+  return undefined;
+}
+
 export function resolveHostAvailability(
   input: HostAvailabilityInput,
 ): HostAvailabilityState {
@@ -52,15 +63,19 @@ export function resolveHostAvailability(
 export function hostAvailabilityMessage(
   state: HostAvailabilityState,
   t: Translator,
-  options: { isAdmin?: boolean; capability?: string } = {},
+  options: { isAdmin?: boolean; capability?: string; connectionMode?: string } = {},
 ) {
   switch (state) {
     case "NO_HOSTS":
-      return options.isAdmin ? t("hostAvailability.noHostsAdmin") : t("hostAvailability.noHostsMember");
+      return options.isAdmin
+        ? t("hostAvailability.noHostsDescription")
+        : t("hostAvailability.noHostsMemberDescription");
     case "NO_HOST_SELECTED":
       return t("hostAvailability.noHostSelected");
     case "HOST_OFFLINE":
-      return t("hostAvailability.hostOffline");
+      return String(options.connectionMode || "").toLowerCase() === "direct"
+        ? t("hostAvailability.hostOfflineDirect")
+        : t("hostAvailability.hostOfflineAgent");
     case "AGENT_OFFLINE":
       return t("hostAvailability.agentOffline");
     case "DIRECT_SSH_UNAVAILABLE":

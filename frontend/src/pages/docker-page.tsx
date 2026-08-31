@@ -41,9 +41,11 @@ import { useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
+import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { hasCapability } from "@/api/capabilities";
 import {
   hostAvailabilityMessage,
+  readHostStatus,
   resolveHostAvailability,
 } from "@/lib/host-availability";
 
@@ -141,7 +143,7 @@ export function DockerPage({
         : Promise.resolve(undefined),
     [activeHostId, t],
     {
-      enabled: Boolean(activeHostId),
+      enabled: Boolean(activeHostId && hosts.data && selectedHost),
       passSignal: true,
       dedupKey: activeHostId
         ? "docker-capabilities-" + activeHostId
@@ -167,7 +169,7 @@ export function DockerPage({
     selectedHostId: activeHostId,
     selectedHostExists: activeHostId ? Boolean(selectedHost) : undefined,
     connectionMode,
-    hostStatus: selectedHost?.enabled === false ? "disabled" : undefined,
+    hostStatus: readHostStatus(selectedHost),
     agentStatus: agent?.status,
     capabilityReady: effectiveHostReady,
     capabilityKnown: Boolean(hostCapabilities.data && !hostCapabilities.error),
@@ -181,6 +183,7 @@ export function DockerPage({
         : hostAvailabilityMessage(availabilityState, t, {
             isAdmin: true,
             capability: "docker",
+            connectionMode,
           }));
 
   // Snapshot loading is capability-gated as well as action-gated. In
@@ -325,11 +328,7 @@ export function DockerPage({
         </div>
       </div>
       {!effectiveHostReady && (
-        <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30">
-          <CardContent className="pt-5 text-sm text-amber-800 dark:text-amber-200">
-            {effectiveHostReadyMessage}
-          </CardContent>
-        </Card>
+        <HostAvailabilityNotice state={availabilityState} message={effectiveHostReadyMessage} />
       )}
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Summary

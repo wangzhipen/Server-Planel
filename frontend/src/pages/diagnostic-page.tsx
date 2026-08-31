@@ -28,10 +28,11 @@ import {
 } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
+import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { createTranslator, useI18n, type Translator } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { hasCapability } from "@/api/capabilities";
-import { hostAvailabilityMessage, resolveHostAvailability } from "@/lib/host-availability";
+import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { statusLabel } from "@/i18n/status";
 import {
   AIMessageContent,
@@ -126,7 +127,10 @@ export function DiagnosticPage({
         : Promise.resolve(undefined),
     [activeHostId],
     {
-      enabled: Boolean(activeHostId),
+      enabled: Boolean(
+        activeHostId &&
+          hosts.data?.hosts.some((host) => host.id === activeHostId),
+      ),
       passSignal: true,
       dedupKey: activeHostId
         ? `diagnostic-capabilities:${activeHostId}`
@@ -155,6 +159,7 @@ export function DiagnosticPage({
     selectedHostId: activeHostId,
     selectedHostExists: Boolean(selectedHost),
     connectionMode,
+    hostStatus: readHostStatus(selectedHost),
     agentStatus: agent?.status,
     capabilityReady,
     capabilityKnown: Boolean(hostCapabilities.data && !hostCapabilities.error),
@@ -164,8 +169,8 @@ export function DiagnosticPage({
     (hostCapabilities.loading
       ? t("core.loading")
       : hostCapabilities.error
-        ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "monitoring" }) || errorMessage(hostCapabilities.error, t)
-        : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "monitoring" }));
+        ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "monitoring", connectionMode }) || errorMessage(hostCapabilities.error, t)
+        : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "monitoring", connectionMode }));
   const providers = useAsync(
     (signal) =>
       v8Api
@@ -316,11 +321,10 @@ export function DiagnosticPage({
         </p>
       </div>
       {!hostReady && (
-        <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30">
-          <CardContent className="pt-5 text-sm text-amber-800 dark:text-amber-200">
-            {hostReadyMessage || t("core.offlineHint")}
-          </CardContent>
-        </Card>
+        <HostAvailabilityNotice
+          state={availabilityState}
+          message={hostReadyMessage || t("core.offlineHint")}
+        />
       )}
       {!locked && (
         <label className="block text-sm">
