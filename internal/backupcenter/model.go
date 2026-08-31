@@ -221,39 +221,39 @@ type RestorePlan struct {
 }
 
 type RestoreJob struct {
-	ID                         string          `json:"id"`
-	UserID                     string          `json:"-"`
-	ArtifactID                 string          `json:"artifactId"`
-	SafetyArtifactID           string          `json:"safetyArtifactId,omitempty"`
-	TaskID                     string          `json:"taskId,omitempty"`
-	RollbackTaskID             string          `json:"rollbackTaskId,omitempty"`
-	PlanID                     string          `json:"planId"`
-	TargetPath                 string          `json:"targetPath"`
-	TargetDatabase             string          `json:"targetDatabase,omitempty"`
+	ID                         string            `json:"id"`
+	UserID                     string            `json:"-"`
+	ArtifactID                 string            `json:"artifactId"`
+	SafetyArtifactID           string            `json:"safetyArtifactId,omitempty"`
+	TaskID                     string            `json:"taskId,omitempty"`
+	RollbackTaskID             string            `json:"rollbackTaskId,omitempty"`
+	PlanID                     string            `json:"planId"`
+	TargetPath                 string            `json:"targetPath"`
+	TargetDatabase             string            `json:"targetDatabase,omitempty"`
 	PreState                   map[string]string `json:"preState,omitempty"`
-	State                      RestoreState    `json:"state"`
-	Phase                      string          `json:"phase,omitempty"`
-	Checkpoint                 Checkpoint      `json:"checkpoint,omitempty"`
-	CompletedSteps             []string        `json:"completedSteps,omitempty"`
-	CurrentStep                string          `json:"currentStep,omitempty"`
-	LastSuccessfulCheckpoint   Checkpoint      `json:"lastSuccessfulCheckpoint,omitempty"`
-	Progress                   int             `json:"progress"`
-	Cancellable                bool            `json:"cancellable"`
-	Error                      string          `json:"error,omitempty"`
-	SafeMessage                string          `json:"safeMessage,omitempty"`
-	FailureCode                string          `json:"failureCode,omitempty"`
-	FailureStage               string          `json:"failureStage,omitempty"`
-	FailureCategory            FailureCategory `json:"failureCategory,omitempty"`
-	Retryable                  bool            `json:"retryable"`
-	RollbackAvailable          bool            `json:"rollbackAvailable"`
-	ManualInterventionRequired bool            `json:"manualInterventionRequired"`
-	RecoveryAction             RecoveryAction  `json:"recoveryAction,omitempty"`
-	Attempt                    int             `json:"attempt"`
-	RetryOf                    string          `json:"retryOf,omitempty"`
-	Force                      bool            `json:"-"`
-	IdempotencyKey             string          `json:"-"`
-	CreatedAt                  time.Time       `json:"createdAt"`
-	UpdatedAt                  time.Time       `json:"updatedAt"`
+	State                      RestoreState      `json:"state"`
+	Phase                      string            `json:"phase,omitempty"`
+	Checkpoint                 Checkpoint        `json:"checkpoint,omitempty"`
+	CompletedSteps             []string          `json:"completedSteps,omitempty"`
+	CurrentStep                string            `json:"currentStep,omitempty"`
+	LastSuccessfulCheckpoint   Checkpoint        `json:"lastSuccessfulCheckpoint,omitempty"`
+	Progress                   int               `json:"progress"`
+	Cancellable                bool              `json:"cancellable"`
+	Error                      string            `json:"error,omitempty"`
+	SafeMessage                string            `json:"safeMessage,omitempty"`
+	FailureCode                string            `json:"failureCode,omitempty"`
+	FailureStage               string            `json:"failureStage,omitempty"`
+	FailureCategory            FailureCategory   `json:"failureCategory,omitempty"`
+	Retryable                  bool              `json:"retryable"`
+	RollbackAvailable          bool              `json:"rollbackAvailable"`
+	ManualInterventionRequired bool              `json:"manualInterventionRequired"`
+	RecoveryAction             RecoveryAction    `json:"recoveryAction,omitempty"`
+	Attempt                    int               `json:"attempt"`
+	RetryOf                    string            `json:"retryOf,omitempty"`
+	Force                      bool              `json:"-"`
+	IdempotencyKey             string            `json:"-"`
+	CreatedAt                  time.Time         `json:"createdAt"`
+	UpdatedAt                  time.Time         `json:"updatedAt"`
 }
 
 type RestoreVerification struct {
@@ -385,6 +385,7 @@ type CreateRequest struct {
 	IdempotencyKey string `json:"idempotencyKey,omitempty"`
 	Attempt        int    `json:"-"`
 	RetryOf        string `json:"-"`
+	ParentTaskID   string `json:"-"`
 }
 
 type PreflightRequest struct {

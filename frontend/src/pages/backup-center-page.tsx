@@ -15,6 +15,7 @@ import { coreApi } from "@/api/core";
 import {
   v8Api,
   type V8BackupArtifact,
+  type V8BackupArtifactResult,
   type V8BackupCreateRequest,
   type V8BackupJob,
   type V8BackupOverview,
@@ -73,6 +74,13 @@ export function BackupCenterPage({
   const [activeTaskId, setActiveTaskId] = useState("");
   const [activeRestoreJobId, setActiveRestoreJobId] = useState("");
   const [backupJob, setBackupJob] = useState<V8BackupJob>();
+  const backupJobDetail = useAsync<V8BackupArtifactResult | undefined>(
+    (signal) => backupJob?.artifactId
+      ? v8Api.getBackupArtifact(backupJob.artifactId, { signal })
+      : Promise.resolve(undefined),
+    [backupJob?.artifactId, refresh],
+    { passSignal: true, dedupKey: `v88-backup-job-${backupJob?.artifactId || "none"}` },
+  );
   const taskDetail = useAsync<Record<string, unknown> | undefined>(
     (signal) => activeTaskId
       ? coreApi.getTask(activeTaskId, { signal }).then((response) => response.task)
@@ -142,6 +150,7 @@ export function BackupCenterPage({
     intervalMs: 2500,
     onPoll: () => {
       taskDetail.reload();
+      backupJobDetail.reload();
       restoreDetail.reload();
       reload();
     },
@@ -150,19 +159,14 @@ export function BackupCenterPage({
   useEffect(() => {
     setSourceKind(applicationInstanceId ? "application" : "files");
     setSourcePath("");
-    setPreflight(applicationInstanceId ? { status: "BLOCKED", checks: [{ key: "executor", status: "BLOCKED", detail: "当前版本尚未接入应用 Agent 执行器" }] } : {});
-    setBackupPlan(applicationInstanceId ? { status: "BLOCKED", canExecute: false, warnings: ["当前版本尚未接入应用 Agent 执行器"] } : undefined);
+    setPreflight({});
+    setBackupPlan(undefined);
   }, [applicationInstanceId]);
 
   function reload() { setRefresh((value) => value + 1); }
 
   async function runPreflight() {
-    if (sourceKind === "application") {
-      setPreflight({ status: "BLOCKED", checks: [{ key: "executor", status: "BLOCKED", detail: "当前版本尚未接入数据库/应用 Agent 执行器" }] });
-      setBackupPlan(undefined);
-      toast("预检被阻止", "请等待对应 Agent 能力接入");
-      return;
-    }
+    if (sourceKind === "application" && !applicationInstanceId) { toast("缺少应用实例", "请从应用实例详情进入备份中心"); return; }
     setActing(true);
     try {
       const response = await v8Api.preflightBackup({ source: sourceFromForm(), storageId: "local" });
@@ -174,11 +178,7 @@ export function BackupCenterPage({
   }
 
   async function runPlan() {
-    if (sourceKind === "application") {
-      setBackupPlan({ status: "BLOCKED", canExecute: false, warnings: ["当前版本尚未接入数据库/应用 Agent 执行器"] });
-      toast("计划被阻止", "当前源类型没有可执行 Agent");
-      return;
-    }
+    if (sourceKind === "application" && !applicationInstanceId) { toast("缺少应用实例", "请从应用实例详情进入备份中心"); return; }
     setActing(true);
     try {
       const response = await v8Api.planBackup({ source: sourceFromForm(), storageId: "local" });
@@ -189,9 +189,9 @@ export function BackupCenterPage({
   }
 
   async function createBackup() {
-    if (sourceKind === "application") { toast("不能创建备份", "当前应用实例尚未接入可执行的 Agent 能力"); return; }
+    if (sourceKind === "application" && !applicationInstanceId) { toast("缺少应用实例", "请从应用实例详情进入备份中心"); return; }
     if (sourceKind === "database" && (!sourceHostId || !databaseName.trim() || !databaseCredentialId)) { toast("数据库参数不完整", "请选择主机、凭据并填写数据库名"); return; }
-    if (sourceKind !== "database" && !sourcePath.trim()) { toast("请输入源路径", "备份源不能为空"); return; }
+    if (sourceKind !== "database" && sourceKind !== "application" && !sourcePath.trim()) { toast("请输入源路径", "备份源不能为空"); return; }
     if (preflight.status === "BLOCKED") { toast("不能执行备份", "请先修复 BLOCKED 预检项"); return; }
     if (!backupPlan || backupPlan.canExecute !== true) { toast("不能执行备份", "请先完成预检并生成可执行计划"); return; }
     if (!window.confirm("确认创建备份？系统将生成新的 Artifact 并写入本地存储。")) return;
@@ -334,9 +334,9 @@ export function BackupCenterPage({
         </div>
       </div>
 
-      {(overview.error || artifacts.error || policies.error || artifactDetail.error) && <Card className="border-amber-200 bg-amber-50"><CardContent className="pt-5 text-sm text-amber-800">{errorMessage(overview.error || artifacts.error || policies.error || artifactDetail.error, t)}</CardContent></Card>}
-      {(activeTaskId || backupJob || restoreJob) && <ReliabilityPanel task={activeTask} backupJob={backupJob} restoreJob={restoreJob} acting={acting} onCancel={() => void cancelActive()} onRetry={() => void retryActive()} onRollback={() => void rollbackActive()} />}
-      {applicationInstanceId && <Card className="border-blue-200 bg-blue-50"><CardContent className="pt-5 text-sm text-blue-900">已从应用实例进入备份中心：{applicationInstanceId}。应用实例备份需要对应的 V8.7 backupSpec 与 Agent 执行器，当前环境会明确阻止提交，不会伪装成已完成。</CardContent></Card>}
+      {(overview.error || artifacts.error || policies.error || artifactDetail.error || backupJobDetail.error || restoreDetail.error || taskDetail.error) && <Card className="border-amber-200 bg-amber-50"><CardContent className="pt-5 text-sm text-amber-800">{errorMessage(overview.error || artifacts.error || policies.error || artifactDetail.error || backupJobDetail.error || restoreDetail.error || taskDetail.error, t)}</CardContent></Card>}
+      {(activeTaskId || backupJob || restoreJob) && <ReliabilityPanel task={activeTask} backupJob={backupJobDetail.data?.backupJob || backupJob} restoreJob={restoreJob} acting={acting} onCancel={() => void cancelActive()} onRetry={() => void retryActive()} onRollback={() => void rollbackActive()} />}
+      {applicationInstanceId && <Card className="border-blue-200 bg-blue-50"><CardContent className="pt-5 text-sm text-blue-900">已从应用实例进入备份中心：{applicationInstanceId}。预检与计划由后端按当前 Agent 能力决定；如果能力不可用，会返回结构化阻断原因，不会伪装成已完成。</CardContent></Card>}
 
       {section === "overview" && <Overview overview={overview.data} artifacts={items} onNavigate={onNavigate} />}
       {section === "artifacts" && <Artifacts items={items} selected={selected} setSelected={setSelected} acting={acting} verify={verify} download={download} remove={remove} onNavigate={onNavigate} setRestoreTarget={setRestoreTarget} />}
@@ -347,7 +347,7 @@ export function BackupCenterPage({
       <Card>
         <CardHeader><CardTitle className="flex items-center gap-2"><FileArchive className="h-4 w-4 text-primary" />手动备份</CardTitle><CardDescription>流程：选择源 → 预检 → 生成计划 → 确认 → 进入共享 Task Center。数据库备份只保存凭据 ID，密码始终由服务端解析。</CardDescription></CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2 xl:grid-cols-4 xl:items-end">
-          <label className="space-y-2 text-sm"><span className="text-muted-foreground">源类型</span><select className={inputClass} disabled={Boolean(applicationInstanceId)} value={sourceKind} onChange={(event) => { setSourceKind(event.target.value); setPreflight({}); setBackupPlan(undefined); }}><option value="files">文件/目录（可执行）</option><option value="panel">面板包（可执行）</option><option value="database">数据库（MySQL/MariaDB/PostgreSQL）</option><option value="application" disabled>应用实例（Agent 未接入）</option></select></label>
+          <label className="space-y-2 text-sm"><span className="text-muted-foreground">源类型</span><select className={inputClass} disabled={Boolean(applicationInstanceId)} value={sourceKind} onChange={(event) => { setSourceKind(event.target.value); setPreflight({}); setBackupPlan(undefined); }}><option value="files">文件/目录（可执行）</option><option value="panel">面板包（可执行）</option><option value="database">数据库（MySQL/MariaDB/PostgreSQL）</option><option value="application">应用实例（从实例进入）</option></select></label>
           <label className="space-y-2 text-sm"><span className="text-muted-foreground">备份名称</span><input className={inputClass} value={sourceName} onChange={(event) => setSourceName(event.target.value)} /></label>
           {sourceKind === "database" ? <>
             <label className="space-y-2 text-sm"><span className="text-muted-foreground">目标主机</span><select className={inputClass} value={sourceHostId} onChange={(event) => { setSourceHostId(event.target.value); setPreflight({}); setBackupPlan(undefined); }}><option value="">请选择已授权主机</option>{hosts.data?.hosts.filter((item) => item.enabled !== false).map((item) => <option key={item.id} value={item.id}>{item.name || item.address} · {item.id}</option>)}</select></label>
@@ -355,7 +355,7 @@ export function BackupCenterPage({
             <label className="space-y-2 text-sm"><span className="text-muted-foreground">数据库名</span><input className={inputClass} value={databaseName} placeholder="例如 app" onChange={(event) => { setDatabaseName(event.target.value); setPreflight({}); setBackupPlan(undefined); }} /></label>
             <label className="space-y-2 text-sm"><span className="text-muted-foreground">数据库凭据</span><select className={inputClass} value={databaseCredentialId} onChange={(event) => { setDatabaseCredentialId(event.target.value); setPreflight({}); setBackupPlan(undefined); }}><option value="">请选择服务端凭据</option>{credentials.data?.credentials.map((item) => <option key={item.id} value={item.id}>{item.displayName || item.id}</option>)}</select></label>
           </> : <label className="space-y-2 text-sm xl:col-span-2"><span className="text-muted-foreground">源路径</span><input className={inputClass} value={sourcePath} placeholder="允许根目录内的绝对路径" onChange={(event) => { setSourcePath(event.target.value); setPreflight({}); setBackupPlan(undefined); }} /></label>}
-          <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => void runPreflight()} disabled={acting || Boolean(applicationInstanceId) || sourceKind === "application"}><ShieldCheck className="h-4 w-4" />预检</Button><Button variant="outline" onClick={() => void runPlan()} disabled={acting || Boolean(applicationInstanceId) || sourceKind === "application"}><FileArchive className="h-4 w-4" />生成计划</Button><Button onClick={() => void createBackup()} disabled={acting || Boolean(applicationInstanceId) || sourceKind === "application"}>{acting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArchiveRestore className="h-4 w-4" />}创建</Button></div>
+          <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => void runPreflight()} disabled={acting}><ShieldCheck className="h-4 w-4" />预检</Button><Button variant="outline" onClick={() => void runPlan()} disabled={acting}><FileArchive className="h-4 w-4" />生成计划</Button><Button onClick={() => void createBackup()} disabled={acting}>{acting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArchiveRestore className="h-4 w-4" />}创建</Button></div>
         </CardContent>
         {preflight.status && <CardContent className="border-t pt-4"><div className="flex items-center gap-2 text-sm"><StatusBadge status={preflight.status} />{preflight.status === "BLOCKED" ? "预检阻止执行" : "可以继续，但请阅读 Warning"}</div><div className="mt-3 grid gap-2 md:grid-cols-2">{preflight.checks?.map((check) => <div key={check.key} className="rounded-md border p-2 text-xs"><span className="font-medium">{check.key}</span><span className="ml-2 text-muted-foreground">{check.detail}</span></div>)}</div></CardContent>}
       </Card>
@@ -401,8 +401,8 @@ function ReliabilityPanel({
   const phase = String(job?.phase || task?.phase || status);
   const progress = Number(job?.progress ?? task?.progress ?? 0);
   const active = ["queued", "pending", "preparing", "running", "uploading", "verifying", "backing_up_current", "restoring", "cancelling", "rolling_back"].includes(status.toLowerCase());
-  const cancellable = job?.cancellable !== false && active && status.toLowerCase() !== "cancelling";
-  const retryable = job?.retryable === true || ["failed", "cancelled", "interrupted"].includes(status.toLowerCase());
+  const cancellable = job?.cancellable === true && active && status.toLowerCase() !== "cancelling";
+  const retryable = job?.retryable === true;
   const rollbackAvailable = restoreJob?.rollbackAvailable === true;
   const manual = restoreJob?.manualInterventionRequired === true;
   const attempt = Number(job?.attempt || task?.attempt || 1);

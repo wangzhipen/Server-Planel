@@ -40,6 +40,7 @@ func (s *Service) Cancel(ctx context.Context, task taskcenter.Task) (taskcenter.
 			return taskcenter.Task{}, getErr
 		}
 		item.State = ArtifactCancelling
+		job.FailureStage = job.Phase
 		job.State, job.Phase, job.Cancellable = ArtifactCancelling, "cancelling", false
 		job.UpdatedAt = s.now()
 		if err = s.Repository.SaveArtifact(ctx, item); err != nil {
@@ -79,6 +80,7 @@ func (s *Service) Cancel(ctx context.Context, task taskcenter.Task) (taskcenter.
 		if !job.Cancellable || !canCancelRestore(job.State) {
 			return taskcenter.Task{}, ErrNotCancellable
 		}
+		job.FailureStage = job.Phase
 		job.State, job.Phase, job.Cancellable = RestoreCancelling, "cancelling", false
 		job.UpdatedAt = s.now()
 		if err = s.Repository.SaveRestoreJob(ctx, job); err != nil {
@@ -281,6 +283,9 @@ func (s *Service) RecoverInterrupted(ctx context.Context, task taskcenter.Task) 
 		if getErr != nil {
 			return taskcenter.Task{}, getErr
 		}
+		if restoreTerminalState(job.State) {
+			return s.reconcileRestoreTerminal(ctx, task, job)
+		}
 		return s.markRestoreInterrupted(ctx, task, job)
 	}
 	// A rollback that was interrupted after it began cannot be replayed blindly.
@@ -288,26 +293,115 @@ func (s *Service) RecoverInterrupted(ctx context.Context, task taskcenter.Task) 
 	if getErr != nil {
 		return taskcenter.Task{}, getErr
 	}
+	if restoreTerminalState(job.State) {
+		status := taskcenter.Failed
+		message := job.SafeMessage
+		if job.State == RestoreRolledBack {
+			status, message = taskcenter.Success, "恢复安全回滚已完成"
+		}
+		return s.reconcileTaskTerminal(ctx, task, status, message)
+	}
 	job.State, job.Phase, job.RecoveryAction, job.ManualInterventionRequired = RestoreManualIntervention, "manual_intervention", RecoveryManualIntervention, true
 	job.SafeMessage, job.Error, job.FailureCode = "回滚在系统重启期间中断，需要人工确认目标状态", "rollback interrupted", "ROLLBACK_INTERRUPTED"
 	job.UpdatedAt = s.now()
 	if err = s.Repository.SaveRestoreJob(ctx, job); err != nil {
 		return taskcenter.Task{}, err
 	}
-	if job.SafetyArtifactID != "" {
-		if safety, getErr := s.Repository.GetArtifact(ctx, job.SafetyArtifactID); getErr == nil && safety.Locked {
-			if locker, ok := s.Repository.(artifactOwnerLocker); ok && safety.LockOwner != "" {
-				_ = locker.UnlockArtifactOwned(ctx, safety.ID, safety.LockOwner)
-			} else if locker, ok := s.Repository.(artifactLocker); ok {
-				_ = locker.UnlockArtifact(ctx, safety.ID)
-			}
-		}
-	}
+	s.releaseRestoreLocks(ctx, job)
 	updated, err := s.Tasks.Transition(ctx, task.UserID, "admin", task.ID, taskcenter.Interrupted, job.SafeMessage)
 	return updated, err
 }
 
+func restoreTerminalState(state RestoreState) bool {
+	switch state {
+	case RestoreSucceeded, RestoreFailed, RestoreCancelled, RestoreInterrupted, RestoreRolledBack, RestoreManualIntervention:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Service) reconcileRestoreTerminal(ctx context.Context, task taskcenter.Task, job RestoreJob) (taskcenter.Task, error) {
+	s.releaseRestoreLocks(ctx, job)
+	status := taskcenter.Interrupted
+	message := job.SafeMessage
+	switch job.State {
+	case RestoreSucceeded:
+		status, message = taskcenter.Success, "恢复已完成，任务状态已对齐"
+	case RestoreCancelled:
+		status, message = taskcenter.Cancelled, "恢复已取消，任务状态已对齐"
+	case RestoreFailed, RestoreRolledBack, RestoreManualIntervention:
+		status = taskcenter.Failed
+		if message == "" {
+			message = "恢复已结束，需要查看处理结果"
+		}
+	}
+	return s.reconcileTaskTerminal(ctx, task, status, message)
+}
+
+func (s *Service) reconcileTaskTerminal(ctx context.Context, task taskcenter.Task, status taskcenter.Status, message string) (taskcenter.Task, error) {
+	if task.Terminal() {
+		return task, nil
+	}
+	if task.Status == taskcenter.Queued {
+		started, err := s.Tasks.Transition(ctx, task.UserID, "admin", task.ID, taskcenter.Running, "恢复已对齐任务状态")
+		if err != nil {
+			return taskcenter.Task{}, err
+		}
+		task = started
+	}
+	return s.Tasks.Transition(ctx, task.UserID, "admin", task.ID, status, message)
+}
+
+func (s *Service) releaseRestoreLocks(ctx context.Context, job RestoreJob) {
+	seen := map[string]struct{}{}
+	for _, artifactID := range []string{job.ArtifactID, job.SafetyArtifactID} {
+		if artifactID == "" {
+			continue
+		}
+		if _, exists := seen[artifactID]; exists {
+			continue
+		}
+		seen[artifactID] = struct{}{}
+		artifact, err := s.Repository.GetArtifact(ctx, artifactID)
+		if err != nil || !artifact.Locked {
+			continue
+		}
+		if locker, ok := s.Repository.(artifactOwnerLocker); ok && artifact.LockOwner != "" {
+			_ = locker.UnlockArtifactOwned(ctx, artifact.ID, artifact.LockOwner)
+		} else if locker, ok := s.Repository.(artifactLocker); ok {
+			_ = locker.UnlockArtifact(ctx, artifact.ID)
+		}
+	}
+}
+
 func (s *Service) markBackupInterrupted(ctx context.Context, task taskcenter.Task, job BackupJob, item Artifact) (taskcenter.Task, error) {
+	if task.CancelRequested || job.State == ArtifactCancelling {
+		if job.State == ArtifactSucceeded || item.State == ArtifactSucceeded || job.Checkpoint == CheckpointCompleted {
+			return s.reconcileTaskTerminal(ctx, task, taskcenter.Success, "备份已完成，取消请求到达前任务已结束")
+		}
+		item.State, job.State, job.Phase, job.Cancellable = ArtifactCancelled, ArtifactCancelled, "cancelled", false
+		job.Progress, job.FailureCode, job.FailureCategory, job.Retryable = 100, "CANCELLED", FailureTransient, true
+		job.SafeMessage = "备份取消请求已在重启恢复时完成"
+		if err := os.Remove(item.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			job.CleanupWarning = "Cancelled with cleanup warning"
+		}
+		job.UpdatedAt = s.now()
+		if err := s.Repository.SaveArtifact(ctx, item); err != nil {
+			return taskcenter.Task{}, err
+		}
+		if err := s.Repository.SaveBackupJob(ctx, job); err != nil {
+			return taskcenter.Task{}, err
+		}
+		if item.Locked {
+			if locker, ok := s.Repository.(artifactOwnerLocker); ok && item.LockOwner != "" {
+				_ = locker.UnlockArtifactOwned(ctx, item.ID, item.LockOwner)
+			} else if locker, ok := s.Repository.(artifactLocker); ok {
+				_ = locker.UnlockArtifact(ctx, item.ID)
+			}
+		}
+		return s.reconcileTaskTerminal(ctx, task, taskcenter.Cancelled, job.SafeMessage)
+	}
 	failureStage := job.Phase
 	item.State, job.State, job.Phase, job.Cancellable = ArtifactInterrupted, ArtifactInterrupted, "interrupted", false
 	job.FailureStage, job.FailureCode, job.SafeMessage, job.FailureCategory, job.Retryable = failureStage, "INTERRUPTED", "任务在系统重启期间中断，临时备份已清理，可重试", FailureTransient, true
@@ -333,6 +427,18 @@ func (s *Service) markBackupInterrupted(ctx context.Context, task taskcenter.Tas
 }
 
 func (s *Service) markRestoreInterrupted(ctx context.Context, task taskcenter.Task, job RestoreJob) (taskcenter.Task, error) {
+	if task.CancelRequested || job.State == RestoreCancelling {
+		failureStage := job.Phase
+		job.State, job.Phase, job.Cancellable = RestoreCancelled, "cancelled", false
+		job.FailureStage, job.FailureCode, job.FailureCategory = failureStage, "RESTORE_CANCELLED", FailureTransient
+		job.SafeMessage, job.RecoveryAction, job.Retryable = "恢复取消请求已在重启恢复时完成", RecoveryRetry, true
+		job.UpdatedAt = s.now()
+		if err := s.Repository.SaveRestoreJob(ctx, job); err != nil {
+			return taskcenter.Task{}, err
+		}
+		s.releaseRestoreLocks(ctx, job)
+		return s.reconcileTaskTerminal(ctx, task, taskcenter.Cancelled, job.SafeMessage)
+	}
 	failureStage := job.Phase
 	failure := restoreRecoveryDecision(job)
 	job.State, job.Phase, job.FailureStage, job.FailureCode, job.FailureCategory = RestoreInterrupted, "interrupted", failureStage, failure.Code, failure.Category
@@ -344,13 +450,7 @@ func (s *Service) markRestoreInterrupted(ctx context.Context, task taskcenter.Ta
 	if err := s.Repository.SaveRestoreJob(ctx, job); err != nil {
 		return taskcenter.Task{}, err
 	}
-	if artifact, getErr := s.Repository.GetArtifact(ctx, job.ArtifactID); getErr == nil && artifact.Locked {
-		if locker, ok := s.Repository.(artifactOwnerLocker); ok && artifact.LockOwner != "" {
-			_ = locker.UnlockArtifactOwned(ctx, artifact.ID, artifact.LockOwner)
-		} else if locker, ok := s.Repository.(artifactLocker); ok {
-			_ = locker.UnlockArtifact(ctx, artifact.ID)
-		}
-	}
+	s.releaseRestoreLocks(ctx, job)
 	s.auditTask(task, "restore.interrupted", "failed", failure.SafeMessage)
 	return s.Tasks.Transition(ctx, task.UserID, "admin", task.ID, taskcenter.Interrupted, failure.SafeMessage)
 }
@@ -459,6 +559,8 @@ func (s *Service) executeRestoreAsync(ctx context.Context, actor hosts.User, art
 	if !actorCanWrite(actor) {
 		return RestoreJob{}, taskcenter.Task{}, ErrRestoreNotAllowed
 	}
+	s.restoreCreateMu.Lock()
+	defer s.restoreCreateMu.Unlock()
 	if request.IdempotencyKey != "" {
 		// Keep the durable lookup and first write atomic within the server
 		// process; the repository remains the restart-safe source of truth.
@@ -625,14 +727,17 @@ func (s *Service) runRestoreTask(ctx context.Context, actor hosts.User, job Rest
 			}
 			return fmt.Errorf("pre-restore safety backup plan: %w", planErr)
 		}
-		safety, _, err = s.createBackupSync(ctx, actor, CreateRequest{Source: item.Source, PlanID: safetyPlan.ID, StorageID: item.StorageID, Confirm: true, IdempotencyKey: "restore-safety:" + job.ID})
+		safety, _, err = s.createBackupSync(ctx, actor, CreateRequest{Source: item.Source, PlanID: safetyPlan.ID, StorageID: item.StorageID, Confirm: true, IdempotencyKey: "restore-safety:" + job.ID, ParentTaskID: job.TaskID})
 		if err != nil {
 			return fmt.Errorf("pre-restore safety backup: %w", err)
+		}
+		job.SafetyArtifactID = safety.ID
+		if err = s.Repository.SaveRestoreJob(context.Background(), job); err != nil {
+			return err
 		}
 		if _, _, err = s.VerifyArtifact(ctx, actor, safety.ID); err != nil {
 			return fmt.Errorf("pre-restore safety backup verification: %w", err)
 		}
-		job.SafetyArtifactID = safety.ID
 		unlockSafety, lockErr := s.lockArtifactOwned(ctx, &safety, "restore:"+job.TaskID+":safety")
 		if lockErr != nil {
 			return lockErr
@@ -642,6 +747,7 @@ func (s *Service) runRestoreTask(ctx context.Context, actor hosts.User, job Rest
 			return err
 		}
 		job.Checkpoint, job.LastSuccessfulCheckpoint = CheckpointSafetyBackupCreated, CheckpointSafetyBackupCreated
+		recordRestoreStep(&job, string(CheckpointSafetyBackupCreated))
 		if err = s.Repository.SaveRestoreJob(context.Background(), job); err != nil {
 			return err
 		}
@@ -671,6 +777,7 @@ func (s *Service) runRestoreTask(ctx context.Context, actor hosts.User, job Rest
 		job.Checkpoint = CheckpointFilesRestored
 	}
 	job.LastSuccessfulCheckpoint = job.Checkpoint
+	recordRestoreStep(&job, string(job.Checkpoint))
 	if err = s.Repository.SaveRestoreJob(context.Background(), job); err != nil {
 		return err
 	}
@@ -689,7 +796,7 @@ func (s *Service) runRestoreTask(ctx context.Context, actor hosts.User, job Rest
 	}
 	job.State, job.Phase, job.Progress, job.Cancellable = RestoreSucceeded, "completed", 100, false
 	job.Checkpoint, job.LastSuccessfulCheckpoint = CheckpointCompleted, CheckpointCompleted
-	job.CompletedSteps = append(job.CompletedSteps, "HEALTH_VERIFIED", "COMPLETED")
+	recordRestoreStep(&job, string(CheckpointHealthVerified), string(CheckpointCompleted))
 	job.RecoveryAction, job.Retryable, job.RollbackAvailable = RecoveryNone, false, false
 	job.SafeMessage, job.UpdatedAt = "恢复完成", s.now()
 	if err = s.Repository.SaveRestoreJob(context.Background(), job); err != nil {
@@ -748,6 +855,27 @@ func captureRestorePreState(job RestoreJob, item Artifact) map[string]string {
 		state["applicationState"] = "executor-owned"
 	}
 	return state
+}
+
+func recordRestoreStep(job *RestoreJob, steps ...string) {
+	if job == nil {
+		return
+	}
+	for _, step := range steps {
+		if step == "" {
+			continue
+		}
+		seen := false
+		for _, existing := range job.CompletedSteps {
+			if existing == step {
+				seen = true
+				break
+			}
+		}
+		if !seen {
+			job.CompletedSteps = append(job.CompletedSteps, step)
+		}
+	}
 }
 
 func restoreCheckpointCompleted(checkpoint Checkpoint) bool {

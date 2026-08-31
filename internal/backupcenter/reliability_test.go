@@ -341,3 +341,90 @@ func TestRestoreRestartRecoveryDecisionUsesCheckpointAndSafetyArtifact(t *testin
 		t.Fatalf("rollback restart decision=%#v", got)
 	}
 }
+
+func TestRestoreRecoveryReconcilesCompletedDomainAndReleasesOwners(t *testing.T) {
+	root := t.TempDir()
+	repository := NewMemoryRepository(filepath.Join(root, "storage"))
+	tasks := taskcenter.NewService(newReliabilityTaskStore())
+	NewService(repository, filepath.Join(root, "storage"), []string{root}, tasks)
+	actor := hosts.User{ID: "admin", Role: "admin"}
+	artifact := Artifact{ID: "restore-artifact", Name: "restore", State: ArtifactSucceeded, Source: reliabilitySource()}
+	safety := Artifact{ID: "restore-safety", Name: "safety", State: ArtifactSucceeded, Source: reliabilitySource()}
+	if err := repository.SaveArtifact(context.Background(), artifact); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.SaveArtifact(context.Background(), safety); err != nil {
+		t.Fatal(err)
+	}
+	task, err := tasks.Create(context.Background(), taskcenter.Task{UserID: actor.ID, Source: taskcenter.SourceBackup, SourceID: taskcenter.EncodeBackupSource(taskcenter.BackupSource{Operation: "restore", RestoreJobID: "restore-job", ArtifactID: artifact.ID}), Name: "恢复 fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := RestoreJob{ID: "restore-job", UserID: actor.ID, ArtifactID: artifact.ID, SafetyArtifactID: safety.ID, TaskID: task.ID, State: RestoreSucceeded, Phase: "completed", Checkpoint: CheckpointCompleted, SafeMessage: "恢复完成", CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
+	if err := repository.SaveRestoreJob(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	if locked, lockErr := repository.TryLockArtifactOwned(context.Background(), artifact.ID, "restore:"+task.ID); lockErr != nil || !locked {
+		t.Fatalf("source lock locked=%v err=%v", locked, lockErr)
+	}
+	if locked, lockErr := repository.TryLockArtifactOwned(context.Background(), safety.ID, "restore:"+task.ID+":safety"); lockErr != nil || !locked {
+		t.Fatalf("safety lock locked=%v err=%v", locked, lockErr)
+	}
+	recovered, err := tasks.RecoverInterrupted(context.Background())
+	if err != nil || len(recovered) != 1 || recovered[0].Status != taskcenter.Success {
+		t.Fatalf("recovered=%#v err=%v", recovered, err)
+	}
+	for _, id := range []string{artifact.ID, safety.ID} {
+		stored, getErr := repository.GetArtifact(context.Background(), id)
+		if getErr != nil || stored.Locked {
+			t.Fatalf("artifact %s lock was not released: %#v err=%v", id, stored, getErr)
+		}
+	}
+}
+
+func TestRestoreRecoveryMarksMutatedAttemptInterruptedAndRequiresRollback(t *testing.T) {
+	root := t.TempDir()
+	repository := NewMemoryRepository(filepath.Join(root, "storage"))
+	tasks := taskcenter.NewService(newReliabilityTaskStore())
+	NewService(repository, filepath.Join(root, "storage"), []string{root}, tasks)
+	actor := hosts.User{ID: "admin", Role: "admin"}
+	artifact := Artifact{ID: "active-restore-artifact", Name: "restore", State: ArtifactSucceeded, Source: reliabilitySource()}
+	safety := Artifact{ID: "active-restore-safety", Name: "safety", State: ArtifactSucceeded, Source: reliabilitySource()}
+	if err := repository.SaveArtifact(context.Background(), artifact); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.SaveArtifact(context.Background(), safety); err != nil {
+		t.Fatal(err)
+	}
+	task, err := tasks.Create(context.Background(), taskcenter.Task{UserID: actor.ID, Source: taskcenter.SourceBackup, SourceID: taskcenter.EncodeBackupSource(taskcenter.BackupSource{Operation: "restore", RestoreJobID: "active-restore-job", ArtifactID: artifact.ID}), Name: "中断恢复 fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tasks.Transition(context.Background(), actor.ID, actor.Role, task.ID, taskcenter.Running, "恢复中"); err != nil {
+		t.Fatal(err)
+	}
+	job := RestoreJob{ID: "active-restore-job", UserID: actor.ID, ArtifactID: artifact.ID, SafetyArtifactID: safety.ID, TaskID: task.ID, State: RestoreRestoring, Phase: "restoring", Checkpoint: CheckpointFilesRestored, LastSuccessfulCheckpoint: CheckpointFilesRestored, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
+	if err := repository.SaveRestoreJob(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	if locked, lockErr := repository.TryLockArtifactOwned(context.Background(), artifact.ID, "restore:"+task.ID); lockErr != nil || !locked {
+		t.Fatalf("source lock locked=%v err=%v", locked, lockErr)
+	}
+	if locked, lockErr := repository.TryLockArtifactOwned(context.Background(), safety.ID, "restore:"+task.ID+":safety"); lockErr != nil || !locked {
+		t.Fatalf("safety lock locked=%v err=%v", locked, lockErr)
+	}
+	recovered, err := tasks.RecoverInterrupted(context.Background())
+	if err != nil || len(recovered) != 1 || recovered[0].Status != taskcenter.Interrupted {
+		t.Fatalf("recovered=%#v err=%v", recovered, err)
+	}
+	storedJob, err := repository.GetRestoreJob(context.Background(), job.ID)
+	if err != nil || storedJob.RecoveryAction != RecoveryRollback || !storedJob.RollbackAvailable || storedJob.State != RestoreInterrupted {
+		t.Fatalf("recovered restore job=%#v err=%v", storedJob, err)
+	}
+	for _, id := range []string{artifact.ID, safety.ID} {
+		stored, getErr := repository.GetArtifact(context.Background(), id)
+		if getErr != nil || stored.Locked {
+			t.Fatalf("artifact %s lock was not released: %#v err=%v", id, stored, getErr)
+		}
+	}
+}

@@ -34,6 +34,8 @@ type Service struct {
 	Now                 func() time.Time
 	mu                  sync.Mutex
 	idempotencyMu       sync.Mutex
+	backupCreateMu      sync.Mutex
+	restoreCreateMu     sync.Mutex
 	idempotency         map[string]string
 	plans               map[string]BackupPlan
 	activeRestore       map[string]struct{}
@@ -313,9 +315,12 @@ func (s *Service) createBackupSync(ctx context.Context, actor hosts.User, reques
 			}
 		}
 	}
-	task, err := s.beginTask(ctx, actor, "备份 "+request.Source.Name, taskcenter.EncodeBackupSource(taskcenter.BackupSource{Operation: "backup", SourceID: request.Source.ID, HostID: request.Source.HostID}))
-	if err != nil {
-		return Artifact{}, taskcenter.Task{}, err
+	var task taskcenter.Task
+	if request.ParentTaskID == "" {
+		task, err = s.beginTask(ctx, actor, "备份 "+request.Source.Name, taskcenter.EncodeBackupSource(taskcenter.BackupSource{Operation: "backup", SourceID: request.Source.ID, HostID: request.Source.HostID}))
+		if err != nil {
+			return Artifact{}, taskcenter.Task{}, err
+		}
 	}
 	if task.ID != "" {
 		defer s.finishTask(ctx, actor, task, &err)
@@ -417,7 +422,18 @@ func (s *Service) createBackupSync(ctx context.Context, actor hosts.User, reques
 		s.idempotency[key] = artifact.ID
 		s.mu.Unlock()
 	}
+	backupJob := BackupJob{ID: uuid.NewString(), UserID: actor.ID, PlanID: request.PlanID, ArtifactID: artifact.ID, TaskID: request.ParentTaskID, StorageID: storage.ID, PolicyID: request.PolicyID, Source: request.Source, State: ArtifactSucceeded, Phase: "completed", Checkpoint: CheckpointCompleted, LastSuccessfulCheckpoint: CheckpointCompleted, Progress: 100, Cancellable: false, Attempt: maxAttempt(request.Attempt), RetryOf: request.RetryOf, IdempotencyKey: request.IdempotencyKey, CreatedAt: now, UpdatedAt: now}
+	if err = s.Repository.SaveBackupJob(ctx, backupJob); err != nil {
+		return Artifact{}, task, err
+	}
 	return artifact, task, nil
+}
+
+func maxAttempt(attempt int) int {
+	if attempt < 1 {
+		return 1
+	}
+	return attempt
 }
 
 func (s *Service) createBackupAsync(ctx context.Context, actor hosts.User, request CreateRequest) (Artifact, taskcenter.Task, error) {
@@ -436,6 +452,8 @@ func (s *Service) createBackupAsync(ctx context.Context, actor hosts.User, reque
 	if strings.TrimSpace(request.PlanID) == "" {
 		return Artifact{}, taskcenter.Task{}, ErrInvalid
 	}
+	s.backupCreateMu.Lock()
+	defer s.backupCreateMu.Unlock()
 	if request.IdempotencyKey != "" {
 		// Serialize the read/create window so two requests in this process cannot
 		// both pass the durable lookup and create separate attempts.
