@@ -83,7 +83,7 @@ func (s *Service) Create(ctx context.Context, task Task) (Task, error) {
 }
 
 func validSource(source Source) bool {
-	return source == SourceTransfer || source == SourceSoftware || source == SourceOperations || source == SourceDocker || source == SourceBatch || source == SourceAutomation || source == SourceDatabase
+	return source == SourceTransfer || source == SourceSoftware || source == SourceOperations || source == SourceDocker || source == SourceBatch || source == SourceAutomation || source == SourceDatabase || source == SourceBackup
 }
 
 func (s *Service) Get(ctx context.Context, userID, role, id string) (Task, error) {

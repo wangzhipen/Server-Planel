@@ -1,0 +1,270 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  ArchiveRestore,
+  CheckCircle2,
+  Clock3,
+  DatabaseBackup,
+  FileArchive,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  TriangleAlert,
+} from "lucide-react";
+import {
+  v8Api,
+  type V8BackupArtifact,
+  type V8BackupCreateRequest,
+  type V8BackupOverview,
+  type V8BackupPolicy,
+  type V8BackupSource,
+} from "@/api/v8";
+import { useAsync } from "@/hooks/use-async";
+import { useToast } from "@/components/ui/toast";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { errorMessage } from "@/errors";
+import { useI18n } from "@/i18n";
+import { formatNumber, formatTimestamp } from "@/lib/formatters";
+
+const inputClass = "h-10 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring";
+
+export function BackupCenterPage({
+  pathname = "/backups",
+  onNavigate,
+}: {
+  pathname?: string;
+  onNavigate: (path: string) => void;
+}) {
+  const { toast } = useToast();
+  const { t } = useI18n();
+  const [refresh, setRefresh] = useState(0);
+  const hostId = useMemo(() => {
+    const query = pathname.split("?", 2)[1] || "";
+    return new URLSearchParams(query).get("hostId") || "";
+  }, [pathname]);
+  const overview = useAsync<V8BackupOverview>((signal) => v8Api.getBackupOverview({ signal }), [refresh], { passSignal: true, dedupKey: "v88-backup-overview" });
+  const artifacts = useAsync((signal) => v8Api.listBackupArtifacts({ signal, query: hostId ? `?hostId=${encodeURIComponent(hostId)}` : undefined }), [refresh, hostId], { passSignal: true, dedupKey: `v88-backup-artifacts-${hostId || "all"}` });
+  const policies = useAsync((signal) => v8Api.listBackupPolicies({ signal }), [refresh], { passSignal: true, dedupKey: "v88-backup-policies" });
+  const artifactIdFromPath = useMemo(() => {
+    const match = pathname.match(/\/backups\/artifacts\/([^/?]+)/);
+    return match ? decodeURIComponent(match[1]) : "";
+  }, [pathname]);
+  const applicationInstanceId = useMemo(() => {
+    const query = pathname.split("?", 2)[1] || "";
+    return new URLSearchParams(query).get("applicationInstanceId") || "";
+  }, [pathname]);
+  const artifactDetail = useAsync<V8BackupArtifact | undefined>(
+    (signal) => artifactIdFromPath
+      ? v8Api.getBackupArtifact(artifactIdFromPath, { signal }).then((response) => response.artifact)
+      : Promise.resolve(undefined),
+    [artifactIdFromPath, refresh],
+    { passSignal: true, dedupKey: `v88-backup-artifact-${artifactIdFromPath || "none"}` },
+  );
+  const [selected, setSelected] = useState<V8BackupArtifact>();
+  const [sourceKind, setSourceKind] = useState("files");
+  const [sourceName, setSourceName] = useState("应用文件备份");
+  const [sourcePath, setSourcePath] = useState("");
+  const [acting, setActing] = useState(false);
+  const [preflight, setPreflight] = useState<{ status?: string; checks?: Array<Record<string, string>> }>({});
+  const [backupPlan, setBackupPlan] = useState<Record<string, unknown>>();
+  const [restoreTarget, setRestoreTarget] = useState("");
+  const [restorePlan, setRestorePlan] = useState<Record<string, unknown>>();
+  const [policyDraft, setPolicyDraft] = useState<V8BackupPolicy>(() => ({
+    id: "",
+    name: "每日应用文件备份",
+    source: { id: "policy-files", kind: "files", name: "应用文件", path: "", engine: "", database: "", hostId: "", applicationInstanceId: "", includes: [], excludes: [] },
+    storageId: "local",
+    schedule: "daily",
+    cron: "",
+    retentionCount: 7,
+    maxAgeDays: 30,
+    enabled: true,
+  }));
+
+  const section = useMemo(() => {
+    if (pathname.includes("/policies")) return "policies";
+    if (pathname.includes("/storage")) return "storage";
+    if (pathname.includes("/restore")) return "restore";
+    if (pathname.includes("/artifacts")) return "artifacts";
+    return "overview";
+  }, [pathname]);
+
+  useEffect(() => {
+    if (selected && !artifacts.data?.artifacts.some((item) => item.id === selected.id)) setSelected(undefined);
+  }, [artifacts.data, selected]);
+
+  useEffect(() => {
+    if (artifactDetail.data) setSelected(artifactDetail.data);
+  }, [artifactDetail.data]);
+
+  function reload() { setRefresh((value) => value + 1); }
+
+  async function runPreflight() {
+    if (sourceKind !== "files" && sourceKind !== "panel") {
+      setPreflight({ status: "BLOCKED", checks: [{ key: "executor", status: "BLOCKED", detail: "当前版本尚未接入数据库/应用 Agent 执行器" }] });
+      setBackupPlan(undefined);
+      toast("预检被阻止", "请等待对应 Agent 能力接入");
+      return;
+    }
+    setActing(true);
+    try {
+      const response = await v8Api.preflightBackup({ source: sourceFromForm(), storageId: "local" });
+      setPreflight({ status: response.status, checks: response.checks as Array<Record<string, string>> });
+      setBackupPlan(undefined);
+      toast(response.status === "BLOCKED" ? "预检被阻止" : "预检完成", response.status);
+    } catch (error) { toast("预检失败", errorMessage(error, t)); }
+    finally { setActing(false); }
+  }
+
+  async function runPlan() {
+    if (sourceKind !== "files" && sourceKind !== "panel") {
+      setBackupPlan({ status: "BLOCKED", canExecute: false, warnings: ["当前版本尚未接入数据库/应用 Agent 执行器"] });
+      toast("计划被阻止", "当前源类型没有可执行 Agent");
+      return;
+    }
+    setActing(true);
+    try {
+      const response = await v8Api.planBackup({ source: sourceFromForm(), storageId: "local" });
+      setBackupPlan(response.plan);
+      toast(response.plan.canExecute ? "计划已生成" : "计划被阻止", String(response.plan.status || ""));
+    } catch (error) { toast("计划生成失败", errorMessage(error, t)); }
+    finally { setActing(false); }
+  }
+
+  async function createBackup() {
+    if (sourceKind !== "files" && sourceKind !== "panel") { toast("不能创建备份", "当前源类型尚未接入可执行的 Agent 能力"); return; }
+    if (!sourcePath.trim()) { toast("请输入源路径", "备份源不能为空"); return; }
+    if (preflight.status === "BLOCKED") { toast("不能执行备份", "请先修复 BLOCKED 预检项"); return; }
+    if (!backupPlan || backupPlan.canExecute !== true) { toast("不能执行备份", "请先完成预检并生成可执行计划"); return; }
+    if (!window.confirm("确认创建备份？系统将生成新的 Artifact 并写入本地存储。")) return;
+    setActing(true);
+    try {
+      const payload: V8BackupCreateRequest = { source: sourceFromForm(), planId: String(backupPlan.id || ""), storageId: "local", policyId: "", confirm: true, idempotencyKey: crypto.randomUUID() };
+      await v8Api.createBackupArtifact(payload);
+      toast("备份已创建", "可在 Artifact 详情中执行完整性校验");
+      reload();
+      onNavigate("/backups/artifacts");
+    } catch (error) { toast("备份失败", errorMessage(error, t)); }
+    finally { setActing(false); }
+  }
+
+  function sourceFromForm(): V8BackupSource {
+    return { id: `${sourceKind}-${sourceName}`, kind: sourceKind, name: sourceName, path: sourcePath, engine: "", database: "", hostId: "", applicationInstanceId, includes: [], excludes: [] };
+  }
+
+  async function verify(item: V8BackupArtifact) {
+    setActing(true);
+    try { await v8Api.verifyBackupArtifact(item.id); toast("校验通过", `${item.name} 已验证`); reload(); }
+    catch (error) { toast("校验失败", errorMessage(error, t)); }
+    finally { setActing(false); }
+  }
+
+  async function download(item: V8BackupArtifact) {
+    setActing(true);
+    try {
+      const response = await v8Api.downloadBackupArtifact(item.id);
+      const url = URL.createObjectURL(await response.blob());
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `${item.id}.zip`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      toast("下载已开始", item.name);
+    } catch (error) { toast("下载失败", errorMessage(error, t)); }
+    finally { setActing(false); }
+  }
+
+  async function remove(item: V8BackupArtifact) {
+    if (!window.confirm(`确认删除 Artifact「${item.name}」？此操作不可恢复。`)) return;
+    setActing(true);
+    try { await v8Api.deleteBackupArtifact(item.id, { confirm: true }); toast("Artifact 已删除", item.name); setSelected(undefined); reload(); }
+    catch (error) { toast("删除被阻止", errorMessage(error, t)); }
+    finally { setActing(false); }
+  }
+
+  async function createRestorePlan() {
+    if (!selected || !restoreTarget.trim()) { toast("缺少恢复目标", "请选择 Artifact 并填写目标路径"); return; }
+    setActing(true);
+    try { const response = await v8Api.planBackupRestore({ artifactId: selected.id, targetPath: restoreTarget }); setRestorePlan(response.plan); onNavigate("/backups/restore"); }
+    catch (error) { toast("恢复计划失败", errorMessage(error, t)); }
+    finally { setActing(false); }
+  }
+
+  async function executeRestore() {
+    if (!selected || !restoreTarget.trim() || !restorePlan) return;
+    if (!window.confirm("确认执行恢复？默认不会覆盖已存在目标；请确认影响范围。")) return;
+    setActing(true);
+    try { await v8Api.executeBackupRestore(selected.id, { targetPath: restoreTarget, confirm: true, force: false, safetyBackupReady: false, idempotencyKey: crypto.randomUUID() }); toast("恢复任务已提交", "请在任务中心查看进度"); reload(); }
+    catch (error) { toast("恢复被阻止", errorMessage(error, t)); }
+    finally { setActing(false); }
+  }
+
+  async function savePolicy() {
+    if (!policyDraft.source.path.trim()) { toast("策略源路径不能为空", "请填写允许根目录下的路径"); return; }
+    setActing(true);
+    try { await v8Api.createBackupPolicy(policyDraft); toast("策略已保存", policyDraft.name); reload(); }
+    catch (error) { toast("策略保存失败", errorMessage(error, t)); }
+    finally { setActing(false); }
+  }
+
+  const items = artifacts.data?.artifacts || [];
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+        <div>
+          <p className="text-2xl font-semibold tracking-tight">备份与恢复中心</p>
+          <p className="mt-1 text-sm text-muted-foreground">统一管理 Backup Source、Artifact、完整性校验与安全恢复计划。</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant={section === "overview" ? "default" : "outline"} onClick={() => onNavigate("/backups")}>总览</Button>
+          <Button variant={section === "artifacts" ? "default" : "outline"} onClick={() => onNavigate("/backups/artifacts")}>Artifacts</Button>
+          <Button variant={section === "policies" ? "default" : "outline"} onClick={() => onNavigate("/backups/policies")}>策略</Button>
+          <Button variant={section === "storage" ? "default" : "outline"} onClick={() => onNavigate("/backups/storage")}>存储</Button>
+          <Button variant="outline" onClick={reload} disabled={acting}><RefreshCw className="h-4 w-4" />刷新</Button>
+        </div>
+      </div>
+
+      {(overview.error || artifacts.error || policies.error || artifactDetail.error) && <Card className="border-amber-200 bg-amber-50"><CardContent className="pt-5 text-sm text-amber-800">{errorMessage(overview.error || artifacts.error || policies.error || artifactDetail.error, t)}</CardContent></Card>}
+      {applicationInstanceId && <Card className="border-blue-200 bg-blue-50"><CardContent className="pt-5 text-sm text-blue-900">已从应用实例进入备份中心：{applicationInstanceId}。应用实例备份需要对应的 V8.7 backupSpec 与 Agent 执行器，当前环境会明确阻止提交，不会伪装成已完成。</CardContent></Card>}
+
+      {section === "overview" && <Overview overview={overview.data} artifacts={items} onNavigate={onNavigate} />}
+      {section === "artifacts" && <Artifacts items={items} selected={selected} setSelected={setSelected} acting={acting} verify={verify} download={download} remove={remove} onNavigate={onNavigate} setRestoreTarget={setRestoreTarget} />}
+      {section === "policies" && <Policies policies={policies.data?.policies || []} draft={policyDraft} setDraft={setPolicyDraft} save={savePolicy} acting={acting} />}
+      {section === "storage" && <Storage overview={overview.data} />}
+      {section === "restore" && <Restore selected={selected} target={restoreTarget} setTarget={setRestoreTarget} plan={restorePlan} planRestore={createRestorePlan} execute={executeRestore} acting={acting} />}
+
+      <Card>
+        <CardHeader><CardTitle className="flex items-center gap-2"><FileArchive className="h-4 w-4 text-primary" />手动备份</CardTitle><CardDescription>流程：选择源 → 预检 → 生成计划 → 确认 → 进入共享 Task Center。</CardDescription></CardHeader>
+        <CardContent className="grid gap-4 md:grid-cols-[180px_1fr_1fr_auto] md:items-end">
+          <label className="space-y-2 text-sm"><span className="text-muted-foreground">源类型</span><select className={inputClass} value={sourceKind} onChange={(event) => { setSourceKind(event.target.value); setPreflight({}); setBackupPlan(undefined); }}><option value="files">文件/目录（可执行）</option><option value="panel">面板包（可执行）</option><option value="database" disabled>数据库（Agent 未接入）</option><option value="application" disabled>应用实例（Agent 未接入）</option></select></label>
+          <label className="space-y-2 text-sm"><span className="text-muted-foreground">备份名称</span><input className={inputClass} value={sourceName} onChange={(event) => setSourceName(event.target.value)} /></label>
+          <label className="space-y-2 text-sm"><span className="text-muted-foreground">源路径</span><input className={inputClass} value={sourcePath} placeholder="允许根目录内的绝对路径" onChange={(event) => { setSourcePath(event.target.value); setPreflight({}); setBackupPlan(undefined); }} /></label>
+          <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => void runPreflight()} disabled={acting || (sourceKind !== "files" && sourceKind !== "panel")}><ShieldCheck className="h-4 w-4" />预检</Button><Button variant="outline" onClick={() => void runPlan()} disabled={acting || (sourceKind !== "files" && sourceKind !== "panel")}><FileArchive className="h-4 w-4" />生成计划</Button><Button onClick={() => void createBackup()} disabled={acting || (sourceKind !== "files" && sourceKind !== "panel")}>{acting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArchiveRestore className="h-4 w-4" />}创建</Button></div>
+        </CardContent>
+        {preflight.status && <CardContent className="border-t pt-4"><div className="flex items-center gap-2 text-sm"><StatusBadge status={preflight.status} />{preflight.status === "BLOCKED" ? "预检阻止执行" : "可以继续，但请阅读 Warning"}</div><div className="mt-3 grid gap-2 md:grid-cols-2">{preflight.checks?.map((check) => <div key={check.key} className="rounded-md border p-2 text-xs"><span className="font-medium">{check.key}</span><span className="ml-2 text-muted-foreground">{check.detail}</span></div>)}</div></CardContent>}
+      </Card>
+      {backupPlan && <Card className={backupPlan.canExecute === true ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}><CardContent className="pt-5 text-sm"><div className="flex items-center gap-2"><StatusBadge status={String(backupPlan.status || "BLOCKED")} />{backupPlan.canExecute === true ? "计划允许执行，确认后才会创建 Artifact" : "计划阻止执行，请处理检查项"}</div>{Array.isArray(backupPlan.warnings) && backupPlan.warnings.length > 0 && <ul className="mt-2 list-disc pl-5 text-muted-foreground">{backupPlan.warnings.map((warning) => <li key={String(warning)}>{String(warning)}</li>)}</ul>}</CardContent></Card>}
+    </div>
+  );
+}
+
+function Overview({ overview, artifacts, onNavigate }: { overview?: V8BackupOverview; artifacts: V8BackupArtifact[]; onNavigate: (path: string) => void }) {
+  const cards = [{ label: "Artifacts", value: overview?.artifactCount ?? artifacts.length, icon: FileArchive }, { label: "已成功", value: overview?.succeededCount ?? 0, icon: CheckCircle2 }, { label: "完整性待校验", value: overview?.pendingVerificationCount ?? 0, icon: ShieldCheck }, { label: "失败", value: overview?.failedCount ?? 0, icon: TriangleAlert }];
+  return <><section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{cards.map((item) => { const Icon = item.icon; return <Card key={item.label}><CardContent className="flex items-center justify-between pt-5"><div><p className="text-sm text-muted-foreground">{item.label}</p><p className="mt-2 text-2xl font-semibold">{formatNumber(item.value)}</p></div><Icon className="h-5 w-5 text-primary" /></CardContent></Card>; })}</section><Card><CardHeader><CardTitle>最近 Artifact</CardTitle><CardDescription>未完成 SHA-256 校验的 Artifact 不允许进入恢复执行。</CardDescription></CardHeader><CardContent>{artifacts.length ? <div className="space-y-2">{artifacts.slice(0, 5).map((item) => <div key={item.id} className="flex flex-col justify-between gap-2 rounded-lg border p-3 md:flex-row md:items-center"><div><p className="text-sm font-medium">{item.name}</p><p className="text-xs text-muted-foreground">{item.source.kind} · {formatNumber(item.size)} bytes · {formatTimestamp(item.createdAt)}</p></div><div className="flex items-center gap-2"><StatusBadge status={item.verification} /><Button size="sm" variant="outline" onClick={() => onNavigate("/backups/artifacts")}>详情</Button></div></div>)}</div> : <p className="py-8 text-center text-sm text-muted-foreground">暂无 Artifact</p>}</CardContent></Card></>;
+}
+
+function Artifacts({ items, selected, setSelected, acting, verify, download, remove, onNavigate, setRestoreTarget }: { items: V8BackupArtifact[]; selected?: V8BackupArtifact; setSelected: (item?: V8BackupArtifact) => void; acting: boolean; verify: (item: V8BackupArtifact) => Promise<void>; download: (item: V8BackupArtifact) => Promise<void>; remove: (item: V8BackupArtifact) => Promise<void>; onNavigate: (path: string) => void; setRestoreTarget: (value: string) => void }) {
+  return <Card><CardHeader><CardTitle className="flex items-center gap-2"><FileArchive className="h-4 w-4 text-primary" />Artifact 清单</CardTitle><CardDescription>支持按来源、状态、校验状态筛选；删除会检查锁与引用。</CardDescription></CardHeader><CardContent><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b text-xs text-muted-foreground"><tr><th className="p-3">名称</th><th className="p-3">来源</th><th className="p-3">大小</th><th className="p-3">校验</th><th className="p-3">状态</th><th className="p-3">操作</th></tr></thead><tbody>{items.map((item) => <tr key={item.id} className={`border-b last:border-0 ${selected?.id === item.id ? "bg-muted/50" : ""}`}><td className="p-3 font-medium">{item.name}<div className="text-xs text-muted-foreground">{formatTimestamp(item.createdAt)}</div></td><td className="p-3">{item.source.kind}</td><td className="p-3">{formatNumber(item.size)} B</td><td className="p-3"><StatusBadge status={item.verification} /></td><td className="p-3"><StatusBadge status={item.state} /></td><td className="p-3"><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => { setSelected(item); onNavigate(`/backups/artifacts/${encodeURIComponent(item.id)}`); }}>详情</Button><Button size="sm" variant="outline" onClick={() => void verify(item)} disabled={acting || item.verification === "verified"}><ShieldCheck className="h-3.5 w-3.5" />校验</Button><Button size="sm" variant="outline" onClick={() => void download(item)} disabled={acting || item.verification !== "verified"}>下载</Button><Button size="sm" variant="outline" onClick={() => { setSelected(item); setRestoreTarget(""); onNavigate("/backups/restore"); }} disabled={item.verification !== "verified"}>恢复</Button><Button size="sm" variant="ghost" onClick={() => void remove(item)} disabled={acting || item.locked}><Trash2 className="h-3.5 w-3.5" /></Button></div></td></tr>)}</tbody></table></div>{!items.length && <p className="py-10 text-center text-sm text-muted-foreground">暂无 Artifact</p>}</CardContent></Card>;
+}
+
+function Policies({ policies, draft, setDraft, save, acting }: { policies: Array<Record<string, unknown>>; draft: V8BackupPolicy; setDraft: (value: V8BackupPolicy) => void; save: () => Promise<void>; acting: boolean }) {
+  return <section className="grid gap-6 xl:grid-cols-[1.2fr_.8fr]"><Card><CardHeader><CardTitle className="flex items-center gap-2"><Clock3 className="h-4 w-4 text-primary" />备份策略</CardTitle><CardDescription>每日/每周/自定义 Cron，保留数量与最大保存天数同时生效。</CardDescription></CardHeader><CardContent className="space-y-3">{policies.map((policy) => <div key={String(policy.id)} className="flex items-center justify-between rounded-lg border p-3"><div><p className="text-sm font-medium">{String(policy.name)}</p><p className="text-xs text-muted-foreground">{String(policy.schedule)} · 保留 {String(policy.retentionCount)} 份</p></div><StatusBadge status={policy.enabled ? "enabled" : "disabled"} /></div>)}{!policies.length && <p className="py-8 text-center text-sm text-muted-foreground">暂无策略</p>}</CardContent></Card><Card><CardHeader><CardTitle>新建策略</CardTitle><CardDescription>保存前仍会由后端校验源类型、存储和保留边界。</CardDescription></CardHeader><CardContent className="space-y-3"><input className={inputClass} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="策略名称" /><input className={inputClass} value={draft.source.path} onChange={(event) => setDraft({ ...draft, source: { ...draft.source, path: event.target.value } })} placeholder="源路径" /><div className="grid grid-cols-2 gap-3"><select className={inputClass} value={draft.schedule} onChange={(event) => setDraft({ ...draft, schedule: event.target.value })}><option value="daily">每日</option><option value="weekly">每周</option><option value="cron">Cron</option></select><input className={inputClass} type="number" min={1} max={365} value={draft.retentionCount} onChange={(event) => setDraft({ ...draft, retentionCount: Number(event.target.value) })} /></div><Button onClick={() => void save()} disabled={acting}>保存策略</Button></CardContent></Card></section>;
+}
+
+function Storage({ overview }: { overview?: V8BackupOverview }) { return <Card><CardHeader><CardTitle className="flex items-center gap-2"><DatabaseBackup className="h-4 w-4 text-primary" />存储健康</CardTitle><CardDescription>本地存储优先；存储不可写或空间不足时后端预检必须阻断执行。</CardDescription></CardHeader><CardContent className="grid gap-3 md:grid-cols-2">{overview?.storage?.map((item) => <div key={item.id} className="rounded-lg border p-4"><div className="flex justify-between"><p className="font-medium">{item.name}</p><StatusBadge status={item.writable ? "writable" : "blocked"} /></div><p className="mt-2 text-sm text-muted-foreground">{formatNumber(item.usedBytes)} B 已使用 · {item.freeBytes < 0 ? "可用空间未知" : `${formatNumber(item.freeBytes)} B 可用`} · {formatNumber(item.artifactCount)} 个 Artifact</p><p className="mt-1 text-xs text-muted-foreground">{item.root}</p></div>) || <p className="text-sm text-muted-foreground">暂无存储信息</p>}</CardContent></Card>; }
+
+function Restore({ selected, target, setTarget, plan, planRestore, execute, acting }: { selected?: V8BackupArtifact; target: string; setTarget: (value: string) => void; plan?: Record<string, unknown>; planRestore: () => Promise<void>; execute: () => Promise<void>; acting: boolean }) { return <Card><CardHeader><CardTitle className="flex items-center gap-2"><ArchiveRestore className="h-4 w-4 text-primary" />恢复计划</CardTitle><CardDescription>Artifact → 校验 → 冲突预览 → 确认 → Restore Job → 恢复后校验。</CardDescription></CardHeader><CardContent className="space-y-4">{selected ? <><div className="rounded-lg border p-3 text-sm"><p className="font-medium">{selected.name}</p><p className="mt-1 text-xs text-muted-foreground">{selected.checksum}</p></div><input className={inputClass} value={target} onChange={(event) => setTarget(event.target.value)} placeholder="允许根目录内的绝对恢复目标" /><div className="flex gap-2"><Button variant="outline" onClick={() => void planRestore()} disabled={acting}>生成恢复计划</Button><Button onClick={() => void execute()} disabled={acting || !plan || plan.canExecute !== true}>确认恢复</Button></div>{plan && <div className="rounded-lg bg-muted/50 p-4 text-sm"><p className="font-medium">计划预览</p><p className="mt-2">{Array.isArray(plan.steps) ? plan.steps.map(String).join(" → ") : "后端已返回恢复计划"}</p>{Array.isArray(plan.conflicts) && plan.conflicts.length > 0 && <p className="mt-2 text-amber-700">冲突：{plan.conflicts.map(String).join("；")}</p>}</div>}</> : <p className="py-8 text-center text-sm text-muted-foreground">请先在 Artifact 清单选择已校验的 Artifact。</p>}</CardContent></Card>; }
+
+function StatusBadge({ status }: { status: string }) { const normalized = status.toLowerCase(); const variant = normalized.includes("fail") || normalized.includes("block") || normalized.includes("cancel") ? "danger" : normalized.includes("warn") || normalized.includes("pending") || normalized.includes("not_") ? "warning" : normalized.includes("success") || normalized.includes("verified") || normalized === "enabled" || normalized === "writable" ? "success" : "secondary"; return <Badge variant={variant}>{status}</Badge>; }

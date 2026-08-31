@@ -81,8 +81,8 @@ export function NotificationsPage({
           .then((response) =>
             requireSuccess(response, t("notifications.sourceFailed")),
           ),
-        coreApi
-          .listBackups({ signal })
+        v8Api
+          .listBackupArtifacts({ signal })
           .then((response) =>
             requireSuccess(response, t("notifications.sourceFailed")),
           ),
@@ -134,7 +134,7 @@ export function NotificationsPage({
             });
         }
       if (backups.status === "fulfilled")
-        for (const backup of backups.value.backups) {
+        for (const backup of backups.value.artifacts) {
           const data = record(backup);
           const status = data.status ?? data.state;
           if (isFailure(status))

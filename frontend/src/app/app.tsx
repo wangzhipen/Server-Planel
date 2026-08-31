@@ -22,11 +22,9 @@ import { PluginsPage } from "@/pages/plugins-page";
 import { DeploymentsPage } from "@/pages/deployments-page";
 import { ApplicationCenterPage } from "@/pages/application-center-page";
 import {
-  BackupsPage,
   HostWorkspacePage,
   MonitoringPage,
   SettingsPage,
-  TransfersPage,
 } from "@/pages/core-pages";
 import { TerminalPage } from "@/pages/terminal-page";
 import { FileManagerPage } from "@/pages/file-manager-page";
@@ -47,6 +45,7 @@ import { ProviderRegistryPage } from "@/pages/provider-registry-page";
 import { UserManagementPage } from "@/pages/user-management-page";
 import { GlobalSearchPage } from "@/pages/global-search-page";
 import { NotificationsPage } from "@/pages/notifications-page";
+import { BackupCenterPage } from "@/pages/backup-center-page";
 import {
   AppErrorBoundary,
   RouteErrorBoundary,
@@ -89,7 +88,7 @@ function pageFor(route: RouteKey, onNavigate: (path: string) => void, pathname =
   if (route === "network") return <NetworkPage />;
   if (route === "websites") return <ProductWebsitePage />;
   if (route === "database") return <DatabaseManagementPage />;
-  if (route === "backups") return <BackupsPage />;
+  if (route === "backups") return <BackupCenterPage pathname={pathname} onNavigate={onNavigate} />;
   if (route === "tasks") return <ProductTasksPage />;
   if (route === "audit") return <ProductAuditPage />;
   if (route === "users") return <UserManagementPage />;
@@ -101,6 +100,10 @@ function pageFor(route: RouteKey, onNavigate: (path: string) => void, pathname =
       </>
     );
   return <DashboardPage onNavigate={onNavigate} />;
+}
+
+function browserPath() {
+  return `${window.location.pathname}${window.location.search}`;
 }
 
 export function App() {
@@ -128,14 +131,15 @@ function AppFrame() {
 
 function AppContent() {
   const { t } = useI18n();
-  const [pathname, setPathname] = useState(() => window.location.pathname);
+  const [pathname, setPathname] = useState(browserPath);
   const [hostRevision, setHostRevision] = useState(0);
   const route = routeFromPath(pathname);
   const metadata = routeMetadata(
     APP_ROUTES.find((item) => item.key === route) || APP_ROUTES[0],
     pathname,
   );
-  const workspaceMatch = appRelativePath(pathname).match(
+  const pathWithoutQuery = appRelativePath(pathname).split("?", 1)[0] || "/";
+  const workspaceMatch = pathWithoutQuery.match(
     /^\/hosts\/([^/]+)(?:\/([^/]+))?\/?$/,
   );
   const workspaceRoute = workspaceMatch?.[2] || "dashboard";
@@ -153,13 +157,13 @@ function AppContent() {
     : metadata;
 
   useEffect(() => {
-    if (appRelativePath(pathname) === "/settings") {
+    if (pathWithoutQuery === "/settings") {
       const nextPath = appPath("/settings/general");
       window.history.replaceState({}, "", nextPath);
       setPathname(nextPath);
       return;
     }
-    const onPopState = () => setPathname(window.location.pathname);
+    const onPopState = () => setPathname(browserPath());
     const onAppNavigate = (event: Event) => {
       const path = (event as CustomEvent<{ path?: string }>).detail?.path;
       if (path) setPathname(path);
@@ -176,7 +180,7 @@ function AppContent() {
         onHostReset,
       );
     };
-  }, [pathname]);
+  }, [pathname, pathWithoutQuery]);
 
   function navigate(path: string) {
     const nextPath = appPath(path);

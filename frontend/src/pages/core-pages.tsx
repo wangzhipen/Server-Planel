@@ -75,6 +75,7 @@ import { TerminalPage as ProductTerminalPage } from "@/pages/terminal-page";
 import { SoftwareManagementPage } from "@/pages/software-management-page";
 import { DatabaseManagementPage } from "@/pages/database-management-page";
 import { ComposePage } from "@/pages/compose-page";
+import { BackupCenterPage } from "@/pages/backup-center-page";
 import { ErrorNotice } from "@/components/error-notice";
 import {
   formatBytes,
@@ -646,7 +647,7 @@ export function HostWorkspacePage({
           hostReadyMessage={readinessMessage(current)}
         />
       )}
-      {current === "backups" && <BackupsPage hostId={hostId} />}
+      {current === "backups" && <BackupCenterPage pathname={`/backups?hostId=${encodeURIComponent(hostId)}`} onNavigate={onNavigate} />}
       {current === "apps" && <HostApplicationsPage hostId={hostId} onNavigate={onNavigate} />}
     </div>
   );

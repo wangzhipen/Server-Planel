@@ -30,6 +30,7 @@ const (
 	SourceBatch      Source = "batch"
 	SourceAutomation Source = "automation"
 	SourceDatabase   Source = "database"
+	SourceBackup     Source = "backup"
 )
 
 type Task struct {
@@ -63,6 +64,33 @@ type DockerSource struct {
 	HostID     string                 `json:"hostId"`
 	AccessMode string                 `json:"accessMode,omitempty"`
 	Request    protocol.DockerRequest `json:"request"`
+}
+
+// BackupSource is the closed, secret-free task payload used by V8.8 backup
+// and restore work. Paths are validated by Backup Center before persistence;
+// no command, credential or dump content is stored here.
+type BackupSource struct {
+	Operation  string `json:"operation"`
+	SourceID   string `json:"sourceId,omitempty"`
+	ArtifactID string `json:"artifactId,omitempty"`
+	HostID     string `json:"hostId,omitempty"`
+	TargetPath string `json:"targetPath,omitempty"`
+}
+
+func EncodeBackupSource(source BackupSource) string {
+	payload, _ := json.Marshal(source)
+	return string(payload)
+}
+
+func DecodeBackupSource(value string) (BackupSource, error) {
+	var payload BackupSource
+	if err := json.Unmarshal([]byte(value), &payload); err != nil || (payload.Operation != "backup" && payload.Operation != "restore" && payload.Operation != "verify") {
+		return BackupSource{}, ErrInvalidTask
+	}
+	if payload.Operation == "backup" && payload.SourceID == "" || (payload.Operation == "restore" || payload.Operation == "verify") && payload.ArtifactID == "" {
+		return BackupSource{}, ErrInvalidTask
+	}
+	return payload, nil
 }
 
 func EncodeDockerSource(hostID string, request protocol.DockerRequest) string {

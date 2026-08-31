@@ -1,0 +1,494 @@
+package backupcenter
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	_ "modernc.org/sqlite"
+)
+
+type Repository interface {
+	ListArtifacts(context.Context, ArtifactFilter) ([]Artifact, error)
+	GetArtifact(context.Context, string) (Artifact, error)
+	SaveArtifact(context.Context, Artifact) error
+	DeleteArtifact(context.Context, string) error
+	ListPolicies(context.Context) ([]Policy, error)
+	GetPolicy(context.Context, string) (Policy, error)
+	SavePolicy(context.Context, Policy) error
+	DeletePolicy(context.Context, string) error
+	ListStorage(context.Context) ([]Storage, error)
+	GetStorage(context.Context, string) (Storage, error)
+	SaveRestoreJob(context.Context, RestoreJob) error
+	GetRestoreJob(context.Context, string) (RestoreJob, error)
+}
+
+type artifactLocker interface {
+	TryLockArtifact(context.Context, string) (bool, error)
+	UnlockArtifact(context.Context, string) error
+}
+
+type lockedArtifactDeleter interface {
+	DeleteLockedArtifact(context.Context, string) error
+}
+
+type MemoryRepository struct {
+	mu        sync.RWMutex
+	artifacts map[string]Artifact
+	policies  map[string]Policy
+	storage   map[string]Storage
+	restores  map[string]RestoreJob
+}
+
+func NewMemoryRepository(root string) *MemoryRepository {
+	return &MemoryRepository{artifacts: map[string]Artifact{}, policies: map[string]Policy{}, storage: map[string]Storage{"local": {ID: "local", Name: "本地存储", Kind: StorageLocal, Root: root, Enabled: true}}, restores: map[string]RestoreJob{}}
+}
+
+func (r *MemoryRepository) ListArtifacts(_ context.Context, filter ArtifactFilter) ([]Artifact, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	items := make([]Artifact, 0, len(r.artifacts))
+	for _, item := range r.artifacts {
+		if filter.HostID != "" && item.HostID != filter.HostID || filter.Kind != "" && item.Source.Kind != filter.Kind || filter.State != "" && item.State != filter.State {
+			continue
+		}
+		items = append(items, item)
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].CreatedAt.After(items[j].CreatedAt) })
+	if filter.Limit > 0 && len(items) > filter.Limit {
+		items = items[:filter.Limit]
+	}
+	return items, nil
+}
+func (r *MemoryRepository) GetArtifact(_ context.Context, id string) (Artifact, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	item, ok := r.artifacts[id]
+	if !ok {
+		return Artifact{}, ErrNotFound
+	}
+	return item, nil
+}
+func (r *MemoryRepository) SaveArtifact(_ context.Context, item Artifact) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.artifacts[item.ID] = item
+	return nil
+}
+func (r *MemoryRepository) DeleteArtifact(_ context.Context, id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.artifacts[id]; !ok {
+		return ErrNotFound
+	}
+	if r.artifacts[id].Locked {
+		return ErrArtifactLocked
+	}
+	delete(r.artifacts, id)
+	return nil
+}
+func (r *MemoryRepository) DeleteLockedArtifact(_ context.Context, id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	item, ok := r.artifacts[id]
+	if !ok {
+		return ErrNotFound
+	}
+	if !item.Locked {
+		return ErrArtifactLocked
+	}
+	delete(r.artifacts, id)
+	return nil
+}
+func (r *MemoryRepository) TryLockArtifact(_ context.Context, id string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	item, ok := r.artifacts[id]
+	if !ok {
+		return false, ErrNotFound
+	}
+	if item.Locked {
+		return false, nil
+	}
+	item.Locked = true
+	r.artifacts[id] = item
+	return true, nil
+}
+func (r *MemoryRepository) UnlockArtifact(_ context.Context, id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	item, ok := r.artifacts[id]
+	if !ok {
+		return ErrNotFound
+	}
+	item.Locked = false
+	r.artifacts[id] = item
+	return nil
+}
+func (r *MemoryRepository) ListPolicies(_ context.Context) ([]Policy, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	items := make([]Policy, 0, len(r.policies))
+	for _, item := range r.policies {
+		items = append(items, item)
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
+	return items, nil
+}
+func (r *MemoryRepository) GetPolicy(_ context.Context, id string) (Policy, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	item, ok := r.policies[id]
+	if !ok {
+		return Policy{}, ErrNotFound
+	}
+	return item, nil
+}
+func (r *MemoryRepository) SavePolicy(_ context.Context, item Policy) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.policies[item.ID] = item
+	return nil
+}
+func (r *MemoryRepository) DeletePolicy(_ context.Context, id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.policies[id]; !ok {
+		return ErrNotFound
+	}
+	delete(r.policies, id)
+	return nil
+}
+func (r *MemoryRepository) ListStorage(_ context.Context) ([]Storage, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	items := make([]Storage, 0, len(r.storage))
+	for _, item := range r.storage {
+		items = append(items, item)
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
+	return items, nil
+}
+func (r *MemoryRepository) GetStorage(_ context.Context, id string) (Storage, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	item, ok := r.storage[id]
+	if !ok {
+		return Storage{}, ErrNotFound
+	}
+	return item, nil
+}
+func (r *MemoryRepository) SaveRestoreJob(_ context.Context, item RestoreJob) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.restores[item.ID] = item
+	return nil
+}
+func (r *MemoryRepository) GetRestoreJob(_ context.Context, id string) (RestoreJob, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	item, ok := r.restores[id]
+	if !ok {
+		return RestoreJob{}, ErrNotFound
+	}
+	return item, nil
+}
+
+type SQLiteRepository struct{ DB *sql.DB }
+
+func NewSQLiteRepository(db *sql.DB, localRoot string) *SQLiteRepository {
+	r := &SQLiteRepository{DB: db}
+	if db != nil {
+		_, _ = db.Exec(`CREATE TABLE IF NOT EXISTS v88_backup_storage (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL, created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS v88_backup_artifacts (id TEXT PRIMARY KEY, name TEXT NOT NULL, source_json TEXT NOT NULL, host_id TEXT NOT NULL, policy_id TEXT NOT NULL, storage_id TEXT NOT NULL, path TEXT NOT NULL, format TEXT NOT NULL, size INTEGER NOT NULL, checksum TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT, state TEXT NOT NULL, verification TEXT NOT NULL, manifest_version TEXT NOT NULL, metadata_json TEXT NOT NULL, locked INTEGER NOT NULL DEFAULT 0); CREATE INDEX IF NOT EXISTS v88_backup_artifacts_created ON v88_backup_artifacts(created_at DESC); CREATE TABLE IF NOT EXISTS v88_backup_policies (id TEXT PRIMARY KEY, name TEXT NOT NULL, source_json TEXT NOT NULL, storage_id TEXT NOT NULL, schedule TEXT NOT NULL, cron TEXT NOT NULL, retention_count INTEGER NOT NULL, max_age_days INTEGER NOT NULL, enabled INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS v88_restore_jobs (id TEXT PRIMARY KEY, artifact_id TEXT NOT NULL, safety_artifact_id TEXT NOT NULL DEFAULT '', task_id TEXT NOT NULL, plan_id TEXT NOT NULL, target_path TEXT NOT NULL, state TEXT NOT NULL, progress INTEGER NOT NULL, cancellable INTEGER NOT NULL, error TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`)
+		ensureRestoreSafetyColumn(db)
+		var count int
+		if db.QueryRow(`SELECT COUNT(*) FROM v88_backup_storage`).Scan(&count) == nil && count == 0 {
+			now := time.Now().UTC().Format(time.RFC3339Nano)
+			_, _ = db.Exec(`INSERT INTO v88_backup_storage(id,name,kind,root,enabled,created_at) VALUES(?,?,?,?,?,?)`, "local", "本地存储", StorageLocal, localRoot, 1, now)
+		}
+	}
+	return r
+}
+
+func boolValue(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
+}
+func parseTime(value string) time.Time {
+	result, _ := time.Parse(time.RFC3339Nano, value)
+	return result
+}
+func encodeJSON(value any) string { data, _ := json.Marshal(value); return string(data) }
+
+func (r *SQLiteRepository) ListArtifacts(ctx context.Context, filter ArtifactFilter) ([]Artifact, error) {
+	if r == nil || r.DB == nil {
+		return nil, ErrUnavailable
+	}
+	query := `SELECT id,name,source_json,host_id,policy_id,storage_id,path,format,size,checksum,created_at,COALESCE(expires_at,''),state,verification,manifest_version,metadata_json,locked FROM v88_backup_artifacts WHERE 1=1`
+	args := []any{}
+	if filter.HostID != "" {
+		query += ` AND host_id=?`
+		args = append(args, filter.HostID)
+	}
+	if filter.Kind != "" {
+		query += ` AND source_json LIKE ?`
+		args = append(args, `%"kind":"`+string(filter.Kind)+`"%`)
+	}
+	if filter.State != "" {
+		query += ` AND state=?`
+		args = append(args, filter.State)
+	}
+	query += ` ORDER BY created_at DESC LIMIT ?`
+	limit := filter.Limit
+	if limit <= 0 || limit > 1000 {
+		limit = 100
+	}
+	args = append(args, limit)
+	rows, err := r.DB.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Artifact{}
+	for rows.Next() {
+		var item Artifact
+		var source, metadata, created, expires string
+		var locked int
+		if err := rows.Scan(&item.ID, &item.Name, &source, &item.HostID, &item.PolicyID, &item.StorageID, &item.Path, &item.Format, &item.Size, &item.Checksum, &created, &expires, &item.State, &item.Verification, &item.ManifestVersion, &metadata, &locked); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(source), &item.Source); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal([]byte(metadata), &item.Metadata)
+		item.CreatedAt = parseTime(created)
+		if expires != "" {
+			value := parseTime(expires)
+			item.ExpiresAt = &value
+		}
+		item.Locked = locked != 0
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+func (r *SQLiteRepository) GetArtifact(ctx context.Context, id string) (Artifact, error) {
+	items, err := r.ListArtifacts(ctx, ArtifactFilter{Limit: 1000})
+	if err != nil {
+		return Artifact{}, err
+	}
+	for _, item := range items {
+		if item.ID == id {
+			return item, nil
+		}
+	}
+	return Artifact{}, ErrNotFound
+}
+func (r *SQLiteRepository) SaveArtifact(ctx context.Context, item Artifact) error {
+	if r == nil || r.DB == nil {
+		return ErrUnavailable
+	}
+	_, err := r.DB.ExecContext(ctx, `INSERT INTO v88_backup_artifacts(id,name,source_json,host_id,policy_id,storage_id,path,format,size,checksum,created_at,expires_at,state,verification,manifest_version,metadata_json,locked) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state,verification=excluded.verification,path=excluded.path,size=excluded.size,checksum=excluded.checksum,metadata_json=excluded.metadata_json,locked=excluded.locked`, item.ID, item.Name, encodeJSON(item.Source), item.HostID, item.PolicyID, item.StorageID, item.Path, item.Format, item.Size, item.Checksum, item.CreatedAt.UTC().Format(time.RFC3339Nano), formatOptionalTime(item.ExpiresAt), item.State, item.Verification, item.ManifestVersion, encodeJSON(item.Metadata), boolValue(item.Locked))
+	return err
+}
+func (r *SQLiteRepository) DeleteArtifact(ctx context.Context, id string) error {
+	result, err := r.DB.ExecContext(ctx, `DELETE FROM v88_backup_artifacts WHERE id=? AND locked=0`, id)
+	if err != nil {
+		return err
+	}
+	count, _ := result.RowsAffected()
+	if count == 0 {
+		item, getErr := r.GetArtifact(ctx, id)
+		if getErr == nil && item.Locked {
+			return ErrArtifactLocked
+		}
+		return ErrNotFound
+	}
+	return nil
+}
+func (r *SQLiteRepository) DeleteLockedArtifact(ctx context.Context, id string) error {
+	if r == nil || r.DB == nil {
+		return ErrUnavailable
+	}
+	result, err := r.DB.ExecContext(ctx, `DELETE FROM v88_backup_artifacts WHERE id=? AND locked=1`, id)
+	if err != nil {
+		return err
+	}
+	count, _ := result.RowsAffected()
+	if count == 1 {
+		return nil
+	}
+	if _, err := r.GetArtifact(ctx, id); err != nil {
+		return err
+	}
+	return ErrArtifactLocked
+}
+func (r *SQLiteRepository) TryLockArtifact(ctx context.Context, id string) (bool, error) {
+	if r == nil || r.DB == nil {
+		return false, ErrUnavailable
+	}
+	result, err := r.DB.ExecContext(ctx, `UPDATE v88_backup_artifacts SET locked=1 WHERE id=? AND locked=0`, id)
+	if err != nil {
+		return false, err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if count == 1 {
+		return true, nil
+	}
+	if _, err := r.GetArtifact(ctx, id); err != nil {
+		return false, err
+	}
+	return false, nil
+}
+func (r *SQLiteRepository) UnlockArtifact(ctx context.Context, id string) error {
+	if r == nil || r.DB == nil {
+		return ErrUnavailable
+	}
+	_, err := r.DB.ExecContext(ctx, `UPDATE v88_backup_artifacts SET locked=0 WHERE id=?`, id)
+	return err
+}
+func formatOptionalTime(value *time.Time) string {
+	if value == nil {
+		return ""
+	}
+	return value.UTC().Format(time.RFC3339Nano)
+}
+func (r *SQLiteRepository) ListPolicies(ctx context.Context) ([]Policy, error) {
+	rows, err := r.DB.QueryContext(ctx, `SELECT id,name,source_json,storage_id,schedule,cron,retention_count,max_age_days,enabled,created_at,updated_at FROM v88_backup_policies ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []Policy{}
+	for rows.Next() {
+		var p Policy
+		var source, created, updated string
+		var enabled int
+		if err := rows.Scan(&p.ID, &p.Name, &source, &p.StorageID, &p.Schedule, &p.Cron, &p.RetentionCount, &p.MaxAgeDays, &enabled, &created, &updated); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(source), &p.Source); err != nil {
+			return nil, err
+		}
+		p.Enabled = enabled != 0
+		p.CreatedAt = parseTime(created)
+		p.UpdatedAt = parseTime(updated)
+		result = append(result, p)
+	}
+	return result, rows.Err()
+}
+func (r *SQLiteRepository) GetPolicy(ctx context.Context, id string) (Policy, error) {
+	items, err := r.ListPolicies(ctx)
+	if err != nil {
+		return Policy{}, err
+	}
+	for _, item := range items {
+		if item.ID == id {
+			return item, nil
+		}
+	}
+	return Policy{}, ErrNotFound
+}
+func (r *SQLiteRepository) SavePolicy(ctx context.Context, p Policy) error {
+	_, err := r.DB.ExecContext(ctx, `INSERT INTO v88_backup_policies(id,name,source_json,storage_id,schedule,cron,retention_count,max_age_days,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,source_json=excluded.source_json,storage_id=excluded.storage_id,schedule=excluded.schedule,cron=excluded.cron,retention_count=excluded.retention_count,max_age_days=excluded.max_age_days,enabled=excluded.enabled,updated_at=excluded.updated_at`, p.ID, p.Name, encodeJSON(p.Source), p.StorageID, p.Schedule, p.Cron, p.RetentionCount, p.MaxAgeDays, boolValue(p.Enabled), p.CreatedAt.UTC().Format(time.RFC3339Nano), p.UpdatedAt.UTC().Format(time.RFC3339Nano))
+	return err
+}
+func (r *SQLiteRepository) DeletePolicy(ctx context.Context, id string) error {
+	result, err := r.DB.ExecContext(ctx, `DELETE FROM v88_backup_policies WHERE id=?`, id)
+	if err != nil {
+		return err
+	}
+	count, _ := result.RowsAffected()
+	if count == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+func (r *SQLiteRepository) ListStorage(ctx context.Context) ([]Storage, error) {
+	rows, err := r.DB.QueryContext(ctx, `SELECT id,name,kind,root,enabled FROM v88_backup_storage ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []Storage{}
+	for rows.Next() {
+		var s Storage
+		var enabled int
+		if err := rows.Scan(&s.ID, &s.Name, &s.Kind, &s.Root, &enabled); err != nil {
+			return nil, err
+		}
+		s.Enabled = enabled != 0
+		result = append(result, s)
+	}
+	return result, rows.Err()
+}
+func (r *SQLiteRepository) GetStorage(ctx context.Context, id string) (Storage, error) {
+	items, err := r.ListStorage(ctx)
+	if err != nil {
+		return Storage{}, err
+	}
+	for _, item := range items {
+		if item.ID == id {
+			return item, nil
+		}
+	}
+	return Storage{}, ErrNotFound
+}
+func (r *SQLiteRepository) SaveRestoreJob(ctx context.Context, j RestoreJob) error {
+	_, err := r.DB.ExecContext(ctx, `INSERT INTO v88_restore_jobs(id,artifact_id,safety_artifact_id,task_id,plan_id,target_path,state,progress,cancellable,error,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET safety_artifact_id=excluded.safety_artifact_id,task_id=excluded.task_id,state=excluded.state,progress=excluded.progress,cancellable=excluded.cancellable,error=excluded.error,updated_at=excluded.updated_at`, j.ID, j.ArtifactID, j.SafetyArtifactID, j.TaskID, j.PlanID, j.TargetPath, j.State, j.Progress, boolValue(j.Cancellable), j.Error, j.CreatedAt.UTC().Format(time.RFC3339Nano), j.UpdatedAt.UTC().Format(time.RFC3339Nano))
+	return err
+}
+func (r *SQLiteRepository) GetRestoreJob(ctx context.Context, id string) (RestoreJob, error) {
+	var j RestoreJob
+	var created, updated string
+	var cancellable int
+	err := r.DB.QueryRowContext(ctx, `SELECT id,artifact_id,safety_artifact_id,task_id,plan_id,target_path,state,progress,cancellable,error,created_at,updated_at FROM v88_restore_jobs WHERE id=?`, id).Scan(&j.ID, &j.ArtifactID, &j.SafetyArtifactID, &j.TaskID, &j.PlanID, &j.TargetPath, &j.State, &j.Progress, &cancellable, &j.Error, &created, &updated)
+	if errors.Is(err, sql.ErrNoRows) {
+		return RestoreJob{}, ErrNotFound
+	}
+	if err != nil {
+		return RestoreJob{}, err
+	}
+	j.Cancellable = cancellable != 0
+	j.CreatedAt = parseTime(created)
+	j.UpdatedAt = parseTime(updated)
+	return j, nil
+}
+
+func ensureRestoreSafetyColumn(db *sql.DB) {
+	if db == nil {
+		return
+	}
+	rows, err := db.Query(`PRAGMA table_info(v88_restore_jobs)`)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	found := false
+	for rows.Next() {
+		var cid int
+		var name, columnType string
+		var notNull, primaryKey int
+		var defaultValue any
+		if rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey) == nil && name == "safety_artifact_id" {
+			found = true
+		}
+	}
+	if !found {
+		_, _ = db.Exec(`ALTER TABLE v88_restore_jobs ADD COLUMN safety_artifact_id TEXT NOT NULL DEFAULT ''`)
+	}
+}
+
+func newID() string { return uuid.NewString() }
+
+var _ = strings.TrimSpace

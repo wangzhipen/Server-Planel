@@ -89,3 +89,16 @@ top of the same Gateway. Its official Registry is separate from the legacy V7
 catalog, while installation delegates to the existing Deployment Engine and
 structured Docker service. See the four `v8.7-*` Application Center documents
 for the schema, lifecycle, security boundary and acceptance ledger.
+
+## V8.8 Backup / Restore / Data Safety
+
+V8.8 adds `internal/backupcenter` as a separate deep module for local file
+Artifacts, manifest/SHA-256 verification, policies, controlled download and
+conflict-safe restore. Its metadata is persisted in the V8.8 schema while
+bytes stay under a server-owned storage root. Backup, verification and restore
+use the existing Task Center lifecycle; no second job runner is introduced.
+
+The current code-level completion boundary is intentionally explicit:
+database/application executors, object storage, full background cancellation
+and live panel maintenance restore remain `MISSING` or `PARTIAL` until real
+executors and fixtures are available. See `docs/v8.8-final-acceptance.md`.

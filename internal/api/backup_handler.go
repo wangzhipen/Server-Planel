@@ -1,0 +1,398 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
+	"github.com/dapenginfo/server-panel-v4/internal/backupcenter"
+	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
+	"github.com/gin-gonic/gin"
+)
+
+type BackupHandler struct{ service *backupcenter.Service }
+
+func NewBackupHandler(service *backupcenter.Service) *BackupHandler {
+	return &BackupHandler{service: service}
+}
+
+func RegisterBackupRoutes(group *gin.RouterGroup, handler *BackupHandler) {
+	group.GET(generated.GinPath("backups.overview"), handler.Overview)
+	group.GET(generated.GinPath("backups.artifacts"), handler.Artifacts)
+	group.GET(generated.GinPath("backups.artifact.detail"), handler.Artifact)
+	group.GET(generated.GinPath("backups.artifact.download"), handler.DownloadArtifact)
+	group.POST(generated.GinPath("backups.artifact.create"), handler.CreateArtifact)
+	group.POST(generated.GinPath("backups.artifact.verify"), handler.VerifyArtifact)
+	group.DELETE(generated.GinPath("backups.artifact.delete"), handler.DeleteArtifact)
+	group.POST(generated.GinPath("backups.preflight"), handler.Preflight)
+	group.POST(generated.GinPath("backups.plan"), handler.Plan)
+	group.POST(generated.GinPath("backups.restore.plan"), handler.RestorePlan)
+	group.POST(generated.GinPath("backups.restore.execute"), handler.ExecuteRestore)
+	group.GET(generated.GinPath("backups.restore.detail"), handler.RestoreDetail)
+	group.GET(generated.GinPath("backups.policies"), handler.Policies)
+	group.POST(generated.GinPath("backups.policy.create"), handler.CreatePolicy)
+	group.PATCH(generated.GinPath("backups.policy.update"), handler.UpdatePolicy)
+	group.DELETE(generated.GinPath("backups.policy.delete"), handler.DeletePolicy)
+	group.POST(generated.GinPath("backups.policy.enable"), handler.EnablePolicy)
+	group.POST(generated.GinPath("backups.policy.disable"), handler.DisablePolicy)
+	group.GET(generated.GinPath("backups.storage"), handler.Storage)
+}
+
+func (h *BackupHandler) Overview(c *gin.Context) {
+	items, err := h.service.ListArtifacts(c.Request.Context(), backupcenter.ArtifactFilter{Limit: 1000})
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	storage, err := h.service.ListStorage(c.Request.Context())
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	counts := map[backupcenter.ArtifactState]int{}
+	verificationPending := 0
+	for _, item := range items {
+		counts[item.State]++
+		if item.Verification != backupcenter.VerificationVerified {
+			verificationPending++
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "artifactCount": len(items), "succeededCount": counts[backupcenter.ArtifactSucceeded], "failedCount": counts[backupcenter.ArtifactFailed], "pendingVerificationCount": verificationPending, "storage": mapBackupStorage(storage)})
+}
+
+func (h *BackupHandler) Artifacts(c *gin.Context) {
+	items, err := h.service.ListArtifacts(c.Request.Context(), backupcenter.ArtifactFilter{HostID: c.Query("hostId"), Kind: backupcenter.SourceKind(c.Query("kind")), State: backupcenter.ArtifactState(c.Query("state")), Limit: queryLimit(c.Query("limit"))})
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "artifacts": mapBackupArtifacts(items)})
+}
+
+func (h *BackupHandler) Artifact(c *gin.Context) {
+	item, err := h.service.GetArtifact(c.Request.Context(), c.Param("artifactId"))
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "artifact": mapBackupArtifact(item), "verification": gin.H{"artifactId": item.ID, "state": item.Verification, "checksum": item.Checksum}, "task": mapBackupTask(taskcenter.Task{})})
+}
+
+func (h *BackupHandler) DownloadArtifact(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	file, item, err := h.service.OpenArtifact(c.Request.Context(), actor, c.Param("artifactId"))
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		writeBackupError(c, backupcenter.ErrNotFound)
+		return
+	}
+	c.Header("Content-Type", "application/zip")
+	c.Header("Content-Disposition", `attachment; filename="`+item.ID+`.zip"`)
+	http.ServeContent(c.Writer, c.Request, item.ID+".zip", info.ModTime(), file)
+}
+
+func (h *BackupHandler) CreateArtifact(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var input generated.V8BackupCreateRequest
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "备份参数无效"})
+		return
+	}
+	item, task, err := h.service.CreateBackup(c.Request.Context(), actor, backupcenter.CreateRequest{Source: sourceFromInput(input.Source), PlanID: input.PlanId, PolicyID: input.PolicyId, StorageID: input.StorageId, Confirm: input.Confirm, IdempotencyKey: input.IdempotencyKey})
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"success": true, "artifact": mapBackupArtifact(item), "task": mapBackupTask(task)})
+}
+
+func (h *BackupHandler) VerifyArtifact(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	item, verification, task, err := h.service.VerifyArtifactWithTask(c.Request.Context(), actor, c.Param("artifactId"))
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "artifact": mapBackupArtifact(item), "verification": verification, "task": mapBackupTask(task)})
+}
+
+func (h *BackupHandler) DeleteArtifact(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var input generated.V8BackupConfirmRequest
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "删除确认参数无效"})
+		return
+	}
+	if err := h.service.DeleteArtifact(c.Request.Context(), actor, c.Param("artifactId"), input.Confirm); err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *BackupHandler) Preflight(c *gin.Context) {
+	var input generated.V8BackupPreflightRequest
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "预检参数无效"})
+		return
+	}
+	status, checks, err := h.service.Preflight(c.Request.Context(), backupcenter.PreflightRequest{Source: sourceFromInput(input.Source), StorageID: input.StorageId})
+	if status == backupcenter.PreflightBlocked {
+		c.JSON(http.StatusOK, gin.H{"success": false, "status": status, "checks": checks})
+		return
+	}
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "status": status, "checks": checks})
+}
+
+func (h *BackupHandler) Plan(c *gin.Context) {
+	var input generated.V8BackupPlanRequest
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "备份计划参数无效"})
+		return
+	}
+	plan, err := h.service.PlanBackup(c.Request.Context(), backupcenter.PreflightRequest{Source: sourceFromInput(input.Source), StorageID: input.StorageId})
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	if plan.Status == backupcenter.PreflightBlocked {
+		c.JSON(http.StatusOK, gin.H{"success": false, "plan": plan})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "plan": plan})
+}
+
+func (h *BackupHandler) RestorePlan(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var input generated.V8BackupRestorePlanRequest
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "恢复计划参数无效"})
+		return
+	}
+	plan, err := h.service.RestorePlan(c.Request.Context(), actor, input.ArtifactId, input.TargetPath)
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "plan": plan})
+}
+
+func (h *BackupHandler) ExecuteRestore(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var input generated.V8BackupRestoreRequest
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "恢复确认参数无效"})
+		return
+	}
+	job, task, err := h.service.ExecuteRestore(c.Request.Context(), actor, c.Param("artifactId"), backupcenter.RestoreRequest{TargetPath: input.TargetPath, Confirm: input.Confirm, Force: input.Force, SafetyBackupReady: input.SafetyBackupReady, IdempotencyKey: input.IdempotencyKey})
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	c.JSON(http.StatusAccepted, gin.H{"success": true, "restore": job, "task": mapBackupTask(task)})
+}
+
+func (h *BackupHandler) RestoreDetail(c *gin.Context) {
+	job, err := h.service.GetRestoreJob(c.Request.Context(), c.Param("restoreJobId"))
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "restore": job})
+}
+
+func (h *BackupHandler) Policies(c *gin.Context) {
+	items, err := h.service.ListPolicies(c.Request.Context())
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	artifacts, _ := h.service.ListArtifacts(c.Request.Context(), backupcenter.ArtifactFilter{Limit: 1000})
+	c.JSON(http.StatusOK, gin.H{"success": true, "policies": mapBackupPolicies(items, artifacts)})
+}
+
+func (h *BackupHandler) CreatePolicy(c *gin.Context) { h.savePolicy(c, "") }
+func (h *BackupHandler) UpdatePolicy(c *gin.Context) { h.savePolicy(c, c.Param("policyId")) }
+func (h *BackupHandler) savePolicy(c *gin.Context, id string) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var input generated.V8BackupPolicy
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "备份策略参数无效"})
+		return
+	}
+	if id != "" {
+		input.ID = id
+	}
+	item, err := h.service.SavePolicy(c.Request.Context(), actor, backupcenter.Policy{ID: input.ID, Name: input.Name, Source: sourceFromInput(input.Source), StorageID: input.StorageId, Schedule: input.Schedule, Cron: input.Cron, RetentionCount: input.RetentionCount, MaxAgeDays: input.MaxAgeDays, Enabled: input.Enabled})
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "policy": mapBackupPolicy(item, nil)})
+}
+
+func (h *BackupHandler) DeletePolicy(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var input generated.V8BackupConfirmRequest
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "策略删除确认参数无效"})
+		return
+	}
+	if err := h.service.DeletePolicy(c.Request.Context(), actor, c.Param("policyId"), input.Confirm); err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+func (h *BackupHandler) EnablePolicy(c *gin.Context)  { h.togglePolicy(c, true) }
+func (h *BackupHandler) DisablePolicy(c *gin.Context) { h.togglePolicy(c, false) }
+func (h *BackupHandler) togglePolicy(c *gin.Context, enabled bool) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	item, err := h.service.GetPolicy(c.Request.Context(), c.Param("policyId"))
+	if err == nil {
+		item.Enabled = enabled
+		item, err = h.service.SavePolicy(c.Request.Context(), actor, item)
+	}
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "policy": mapBackupPolicy(item, nil)})
+}
+func (h *BackupHandler) Storage(c *gin.Context) {
+	items, err := h.service.ListStorage(c.Request.Context())
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "storage": mapBackupStorage(items)})
+}
+
+func sourceFromInput(input generated.V8BackupSource) backupcenter.Source {
+	return backupcenter.Source{ID: input.ID, Kind: backupcenter.SourceKind(input.Kind), HostID: input.HostID, Name: input.Name, Path: input.Path, Engine: input.Engine, Database: input.Database, ApplicationInstanceID: input.ApplicationInstanceId, Includes: input.Includes, Excludes: input.Excludes}
+}
+func mapBackupArtifact(item backupcenter.Artifact) gin.H {
+	return gin.H{"id": item.ID, "name": item.Name, "source": item.Source, "hostId": item.HostID, "policyId": item.PolicyID, "storageId": item.StorageID, "format": item.Format, "size": item.Size, "checksum": item.Checksum, "createdAt": item.CreatedAt.UTC().Format(timeFormat), "expiresAt": optionalTime(item.ExpiresAt), "state": item.State, "verification": item.Verification, "manifestVersion": item.ManifestVersion, "metadata": item.Metadata, "locked": item.Locked}
+}
+func mapBackupArtifacts(items []backupcenter.Artifact) []gin.H {
+	result := make([]gin.H, 0, len(items))
+	for _, item := range items {
+		result = append(result, mapBackupArtifact(item))
+	}
+	return result
+}
+func mapBackupPolicy(item backupcenter.Policy, artifacts []backupcenter.Artifact) gin.H {
+	result := gin.H{"id": item.ID, "name": item.Name, "source": item.Source, "storageId": item.StorageID, "schedule": item.Schedule, "cron": item.Cron, "retentionCount": item.RetentionCount, "maxAgeDays": item.MaxAgeDays, "enabled": item.Enabled, "createdAt": item.CreatedAt.UTC().Format(timeFormat), "updatedAt": item.UpdatedAt.UTC().Format(timeFormat), "lastRunAt": "", "nextRunAt": "", "lastResult": ""}
+	for _, artifact := range artifacts {
+		if artifact.PolicyID == item.ID {
+			result["lastRunAt"] = artifact.CreatedAt.UTC().Format(timeFormat)
+			result["lastResult"] = string(artifact.State)
+			break
+		}
+	}
+	if next := backupcenter.NextPolicyRun(item, time.Now().UTC()); next != nil {
+		result["nextRunAt"] = next.Format(timeFormat)
+	}
+	return result
+}
+func mapBackupPolicies(items []backupcenter.Policy, artifacts []backupcenter.Artifact) []gin.H {
+	result := make([]gin.H, 0, len(items))
+	for _, item := range items {
+		result = append(result, mapBackupPolicy(item, artifacts))
+	}
+	return result
+}
+func mapBackupStorage(items []backupcenter.Storage) []gin.H {
+	result := make([]gin.H, 0, len(items))
+	for _, item := range items {
+		result = append(result, gin.H{"id": item.ID, "name": item.Name, "kind": item.Kind, "root": item.Root, "usedBytes": item.UsedBytes, "freeBytes": item.FreeBytes, "artifactCount": item.ArtifactCount, "writable": item.Writable, "enabled": item.Enabled})
+	}
+	return result
+}
+func mapBackupTask(item taskcenter.Task) gin.H {
+	if item.ID == "" {
+		return gin.H{}
+	}
+	return gin.H{"id": item.ID, "source": item.Source, "hostId": item.HostID, "name": item.Name, "status": item.Status, "progress": item.Progress, "attempt": item.Attempt, "message": item.Message, "errorMessage": item.ErrorMessage, "createdAt": item.CreatedAt.UTC().Format(timeFormat), "updatedAt": item.UpdatedAt.UTC().Format(timeFormat)}
+}
+func optionalTime(value *time.Time) string {
+	if value == nil || value.IsZero() {
+		return ""
+	}
+	return value.Format(timeFormat)
+}
+
+const timeFormat = "2006-01-02T15:04:05.999999999Z07:00"
+
+func queryLimit(value string) int {
+	result, _ := strconv.Atoi(strings.TrimSpace(value))
+	if result <= 0 || result > 1000 {
+		return 100
+	}
+	return result
+}
+
+func writeBackupError(c *gin.Context, err error) {
+	status := http.StatusInternalServerError
+	message := "备份服务不可用"
+	switch {
+	case errors.Is(err, backupcenter.ErrInvalid), errors.Is(err, backupcenter.ErrConfirmation):
+		status = http.StatusBadRequest
+		message = "备份请求无效或缺少确认"
+	case errors.Is(err, backupcenter.ErrRestoreNotAllowed):
+		status = http.StatusForbidden
+		message = "当前用户没有备份写权限"
+	case errors.Is(err, backupcenter.ErrUnsafePath), errors.Is(err, backupcenter.ErrConflict), errors.Is(err, backupcenter.ErrPreflightBlocked), errors.Is(err, backupcenter.ErrArtifactLocked):
+		status = http.StatusConflict
+		message = "备份操作被安全策略阻止"
+	case errors.Is(err, backupcenter.ErrNotFound):
+		status = http.StatusNotFound
+		message = "备份资源不存在"
+	case errors.Is(err, backupcenter.ErrChecksum):
+		status = http.StatusUnprocessableEntity
+		message = "备份完整性校验失败"
+	case errors.Is(err, backupcenter.ErrUnsupported), errors.Is(err, backupcenter.ErrUnavailable):
+		status = http.StatusServiceUnavailable
+		message = "当前环境不支持该备份能力"
+	}
+	c.JSON(status, gin.H{"success": false, "message": message})
+}

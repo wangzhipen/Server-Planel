@@ -1,0 +1,246 @@
+version: v8
+name: backup
+routes:
+  - name: backups.overview
+    method: GET
+    path: /api/v8/backups
+    response: V8BackupOverview
+    permission: authenticated
+  - name: backups.artifacts
+    method: GET
+    path: /api/v8/backups/artifacts
+    response: V8BackupArtifactList
+    permission: authenticated
+  - name: backups.artifact.detail
+    method: GET
+    path: /api/v8/backups/artifacts/{artifactId}
+    response: V8BackupArtifactResult
+    permission: authenticated
+  - name: backups.artifact.create
+    method: POST
+    path: /api/v8/backups/artifacts
+    request: V8BackupCreateRequest
+    response: V8BackupCreateResult
+    permission: authenticated
+  - name: backups.artifact.verify
+    method: POST
+    path: /api/v8/backups/artifacts/{artifactId}/verify
+    response: V8BackupArtifactResult
+    permission: authenticated
+  - name: backups.artifact.download
+    method: GET
+    path: /api/v8/backups/artifacts/{artifactId}/download
+    response: binary
+    permission: authenticated
+  - name: backups.artifact.delete
+    method: DELETE
+    path: /api/v8/backups/artifacts/{artifactId}
+    request: V8BackupConfirmRequest
+    response: V8Result
+    permission: authenticated
+  - name: backups.preflight
+    method: POST
+    path: /api/v8/backups/preflight
+    request: V8BackupPreflightRequest
+    response: V8BackupPreflightResult
+    permission: authenticated
+  - name: backups.plan
+    method: POST
+    path: /api/v8/backups/plans
+    request: V8BackupPlanRequest
+    response: V8BackupPlanResult
+    permission: authenticated
+  - name: backups.restore.plan
+    method: POST
+    path: /api/v8/backups/restore-plans
+    request: V8BackupRestorePlanRequest
+    response: V8BackupRestorePlanResult
+    permission: authenticated
+  - name: backups.restore.execute
+    method: POST
+    path: /api/v8/backups/artifacts/{artifactId}/restore
+    request: V8BackupRestoreRequest
+    response: V8BackupRestoreResult
+    permission: authenticated
+  - name: backups.restore.detail
+    method: GET
+    path: /api/v8/backups/restores/{restoreJobId}
+    response: V8BackupRestoreResult
+    permission: authenticated
+  - name: backups.policies
+    method: GET
+    path: /api/v8/backups/policies
+    response: V8BackupPolicyList
+    permission: authenticated
+  - name: backups.policy.create
+    method: POST
+    path: /api/v8/backups/policies
+    request: V8BackupPolicy
+    response: V8BackupPolicyResult
+    permission: authenticated
+  - name: backups.policy.update
+    method: PATCH
+    path: /api/v8/backups/policies/{policyId}
+    request: V8BackupPolicy
+    response: V8BackupPolicyResult
+    permission: authenticated
+  - name: backups.policy.delete
+    method: DELETE
+    path: /api/v8/backups/policies/{policyId}
+    request: V8BackupConfirmRequest
+    response: V8Result
+    permission: authenticated
+  - name: backups.policy.enable
+    method: POST
+    path: /api/v8/backups/policies/{policyId}/enable
+    response: V8BackupPolicyResult
+    permission: authenticated
+  - name: backups.policy.disable
+    method: POST
+    path: /api/v8/backups/policies/{policyId}/disable
+    response: V8BackupPolicyResult
+    permission: authenticated
+  - name: backups.storage
+    method: GET
+    path: /api/v8/backups/storage
+    response: V8BackupStorageList
+    permission: authenticated
+schema:
+  V8BackupOverview:
+    fields:
+      success: boolean
+      artifactCount: integer
+      succeededCount: integer
+      failedCount: integer
+      pendingVerificationCount: integer
+      storage: V8BackupStorage[]
+  V8BackupSource:
+    fields:
+      id: string
+      kind: string
+      hostId: string
+      name: string
+      path: string
+      engine: string
+      database: string
+      applicationInstanceId: string
+      includes: string[]
+      excludes: string[]
+  V8BackupArtifact:
+    fields:
+      id: string
+      name: string
+      source: V8BackupSource
+      hostId: string
+      policyId: string
+      storageId: string
+      format: string
+      size: integer
+      checksum: string
+      createdAt: string
+      expiresAt: string
+      state: string
+      verification: string
+      manifestVersion: string
+      metadata: object
+      locked: boolean
+  V8BackupArtifactList:
+    fields:
+      success: boolean
+      artifacts: V8BackupArtifact[]
+  V8BackupArtifactResult:
+    fields:
+      success: boolean
+      artifact: V8BackupArtifact
+      verification: object
+      task: object
+  V8BackupCreateRequest:
+    fields:
+      source: V8BackupSource
+      planId: string
+      policyId: string
+      storageId: string
+      confirm: boolean
+      idempotencyKey: string
+  V8BackupCreateResult:
+    fields:
+      success: boolean
+      artifact: V8BackupArtifact
+      task: object
+  V8BackupPreflightRequest:
+    fields:
+      source: V8BackupSource
+      storageId: string
+  V8BackupPreflightResult:
+    fields:
+      success: boolean
+      status: string
+      checks: object[]
+  V8BackupPlanRequest:
+    fields:
+      source: V8BackupSource
+      storageId: string
+  V8BackupPlanResult:
+    fields:
+      success: boolean
+      plan: object
+  V8BackupRestorePlanRequest:
+    fields:
+      artifactId: string
+      targetPath: string
+  V8BackupRestorePlanResult:
+    fields:
+      success: boolean
+      plan: object
+  V8BackupRestoreRequest:
+    fields:
+      targetPath: string
+      confirm: boolean
+      force: boolean
+      safetyBackupReady: boolean
+      idempotencyKey: string
+  V8BackupRestoreResult:
+    fields:
+      success: boolean
+      restore: object
+      task: object
+  V8BackupConfirmRequest:
+    fields:
+      confirm: boolean
+  V8BackupPolicy:
+    fields:
+      id: string
+      name: string
+      source: V8BackupSource
+      storageId: string
+      schedule: string
+      cron: string
+      retentionCount: integer
+      maxAgeDays: integer
+      enabled: boolean
+      lastRunAt: string?
+      nextRunAt: string?
+      lastResult: string?
+  V8BackupPolicyList:
+    fields:
+      success: boolean
+      policies: object[]
+  V8BackupPolicyResult:
+    fields:
+      success: boolean
+      policy: object
+  V8BackupStorage:
+    fields:
+      id: string
+      name: string
+      kind: string
+      root: string
+      usedBytes: integer
+      freeBytes: integer
+      artifactCount: integer
+      writable: boolean
+      enabled: boolean
+  V8BackupStorageList:
+    fields:
+      success: boolean
+      storage: V8BackupStorage[]

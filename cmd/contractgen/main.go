@@ -122,6 +122,12 @@ func generatedClient(hash string) string {
     error.status = response.status;
     return error;
   }
+  async function requestBlob(path, options) {
+    options = options || {};
+    var response = await fetch((options.baseURL || "") + path, Object.assign({}, options, { credentials: "include" }));
+    if (!response.ok) throw await requestError(response, "V8 request failed");
+    return response;
+  }
   function jsonOptions(options, payload) {
     options = options || {};
     var headers = Object.assign({ "Content-Type": "application/json" }, options.headers || {});
@@ -194,6 +200,25 @@ func generatedClient(hash string) string {
   function rollbackApp(instanceID, payload, options) { return request(pathWithID(%q, "{instanceId}", instanceID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function uninstallApp(instanceID, payload, options) { return request(pathWithID(%q, "{instanceId}", instanceID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function listAppDeployments(instanceID, options) { return request(pathWithID(%q, "{instanceId}", instanceID), options); }
+  function getBackupOverview(options) { return request(%q, options); }
+  function listBackupArtifacts(options) { return request(%q + (options && options.query || ""), options); }
+  function getBackupArtifact(artifactID, options) { return request(pathWithID(%q, "{artifactId}", artifactID), options); }
+  function downloadBackupArtifact(artifactID, options) { return requestBlob(pathWithID(%q, "{artifactId}", artifactID), options); }
+  function createBackupArtifact(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function verifyBackupArtifact(artifactID, options) { return request(pathWithID(%q, "{artifactId}", artifactID), jsonOptions(Object.assign({}, options, { method: "POST" }), {})); }
+  function deleteBackupArtifact(artifactID, payload, options) { return request(pathWithID(%q, "{artifactId}", artifactID), jsonOptions(Object.assign({}, options, { method: "DELETE" }), payload)); }
+  function preflightBackup(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function planBackup(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function planBackupRestore(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function executeBackupRestore(artifactID, payload, options) { return request(pathWithID(%q, "{artifactId}", artifactID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function getBackupRestore(restoreJobID, options) { return request(pathWithID(%q, "{restoreJobId}", restoreJobID), options); }
+  function listBackupPolicies(options) { return request(%q, options); }
+  function createBackupPolicy(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function updateBackupPolicy(policyID, payload, options) { return request(pathWithID(%q, "{policyId}", policyID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
+  function deleteBackupPolicy(policyID, payload, options) { return request(pathWithID(%q, "{policyId}", policyID), jsonOptions(Object.assign({}, options, { method: "DELETE" }), payload)); }
+  function enableBackupPolicy(policyID, options) { return request(pathWithID(%q, "{policyId}", policyID), Object.assign({}, options, { method: "POST" })); }
+  function disableBackupPolicy(policyID, options) { return request(pathWithID(%q, "{policyId}", policyID), Object.assign({}, options, { method: "POST" })); }
+  function listBackupStorage(options) { return request(%q, options); }
   function listAIProviders(options) { return request(%q, options); }
   function createAIProvider(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function updateAIProvider(providerID, payload, options) { return request(pathWithID(%q, "{providerId}", providerID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
@@ -234,10 +259,13 @@ func generatedClient(hash string) string {
      getDeployment: getDeployment, getDeploymentLogs: getDeploymentLogs, startDeployment: startDeployment, rollbackDeployment: rollbackDeployment, cancelDeployment: cancelDeployment, retryDeployment: retryDeployment,
     listAppTemplates: listAppTemplates, getAppTemplate: getAppTemplate, preflightApp: preflightApp, installApp: installApp, listAppInstances: listAppInstances,
     getAppInstance: getAppInstance, getAppLogs: getAppLogs, appAction: appAction, updateAppConfig: updateAppConfig, upgradeApp: upgradeApp, rollbackApp: rollbackApp, uninstallApp: uninstallApp, listAppDeployments: listAppDeployments,
+    getBackupOverview: getBackupOverview, listBackupArtifacts: listBackupArtifacts, getBackupArtifact: getBackupArtifact, downloadBackupArtifact: downloadBackupArtifact, createBackupArtifact: createBackupArtifact, verifyBackupArtifact: verifyBackupArtifact, deleteBackupArtifact: deleteBackupArtifact,
+    preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
+    enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
     contractHash: %q
   });
 })(globalThis);
-`, path("session.current"), path("credentials.list"), path("hosts.list"), path("hosts.create"), path("hosts.detail"), path("hosts.update"), path("hosts.delete"), path("dashboard.operations"), path("hosts.capabilities"), path("hosts.services"), path("hosts.service.logs"), path("hosts.service.restart"), path("hosts.service.action"), path("docker.snapshot"), path("docker.logs"), path("docker.action"), path("mcp.contract"), path("mcp.tools"), path("mcp.connectors"), path("mcp.invoke"), path("plugins.list"), path("plugins.detail"), path("plugins.contract"), path("plugins.install"), path("plugins.state"), path("plugins.uninstall"), path("deployments.catalog"), path("deployments.list"), path("deployments.plan"), path("deployments.create"), path("deployments.detail"), path("deployments.logs"), path("deployments.start"), path("deployments.rollback"), path("deployments.cancel"), path("deployments.retry"), path("apps.catalog"), path("apps.detail"), path("apps.preflight"), path("apps.install"), path("apps.instances"), path("apps.instance.detail"), path("apps.instance.logs"), path("apps.instance.action"), path("apps.instance.config"), path("apps.instance.upgrade"), path("apps.instance.rollback"), path("apps.instance.uninstall"), path("apps.instance.deployments"), path("ai.providers"), path("ai.provider.create"), path("ai.provider.update"), path("ai.provider.delete"), path("ai.provider.test"), path("ai.conversations"), path("ai.conversation.create"), path("ai.conversation.detail"), path("ai.conversation.update"), path("ai.conversation.delete"), path("ai.chat"), path("ai.diagnostic"), path("ai.provider.capability"), path("ai.provider.capability.test"), path("ai.provider.capability.override"), path("ai.provider.capability.override.save"), path("ai.provider.capability.override.delete"), hash)
+`, path("session.current"), path("credentials.list"), path("hosts.list"), path("hosts.create"), path("hosts.detail"), path("hosts.update"), path("hosts.delete"), path("dashboard.operations"), path("hosts.capabilities"), path("hosts.services"), path("hosts.service.logs"), path("hosts.service.restart"), path("hosts.service.action"), path("docker.snapshot"), path("docker.logs"), path("docker.action"), path("mcp.contract"), path("mcp.tools"), path("mcp.connectors"), path("mcp.invoke"), path("plugins.list"), path("plugins.detail"), path("plugins.contract"), path("plugins.install"), path("plugins.state"), path("plugins.uninstall"), path("deployments.catalog"), path("deployments.list"), path("deployments.plan"), path("deployments.create"), path("deployments.detail"), path("deployments.logs"), path("deployments.start"), path("deployments.rollback"), path("deployments.cancel"), path("deployments.retry"), path("apps.catalog"), path("apps.detail"), path("apps.preflight"), path("apps.install"), path("apps.instances"), path("apps.instance.detail"), path("apps.instance.logs"), path("apps.instance.action"), path("apps.instance.config"), path("apps.instance.upgrade"), path("apps.instance.rollback"), path("apps.instance.uninstall"), path("apps.instance.deployments"), path("backups.overview"), path("backups.artifacts"), path("backups.artifact.detail"), path("backups.artifact.download"), path("backups.artifact.create"), path("backups.artifact.verify"), path("backups.artifact.delete"), path("backups.preflight"), path("backups.plan"), path("backups.restore.plan"), path("backups.restore.execute"), path("backups.restore.detail"), path("backups.policies"), path("backups.policy.create"), path("backups.policy.update"), path("backups.policy.delete"), path("backups.policy.enable"), path("backups.policy.disable"), path("backups.storage"), path("ai.providers"), path("ai.provider.create"), path("ai.provider.update"), path("ai.provider.delete"), path("ai.provider.test"), path("ai.conversations"), path("ai.conversation.create"), path("ai.conversation.detail"), path("ai.conversation.update"), path("ai.conversation.delete"), path("ai.chat"), path("ai.diagnostic"), path("ai.provider.capability"), path("ai.provider.capability.test"), path("ai.provider.capability.override"), path("ai.provider.capability.override.save"), path("ai.provider.capability.override.delete"), hash)
 }
 
 func generatedTypes(source contractSource) string {
@@ -311,6 +339,25 @@ func generatedTypes(source contractSource) string {
 	b.WriteString("  rollbackApp(instanceID: string, payload: V8AppConfirmRequest, options?: any): Promise<V8AppInstanceActionResult>;\n")
 	b.WriteString("  uninstallApp(instanceID: string, payload: V8AppUninstallRequest, options?: any): Promise<V8AppInstanceActionResult>;\n")
 	b.WriteString("  listAppDeployments(instanceID: string, options?: any): Promise<V8AppDeploymentList>;\n")
+	b.WriteString("  getBackupOverview(options?: any): Promise<V8BackupOverview>;\n")
+	b.WriteString("  listBackupArtifacts(options?: any): Promise<V8BackupArtifactList>;\n")
+	b.WriteString("  getBackupArtifact(artifactID: string, options?: any): Promise<V8BackupArtifactResult>;\n")
+	b.WriteString("  downloadBackupArtifact(artifactID: string, options?: any): Promise<Response>;\n")
+	b.WriteString("  createBackupArtifact(payload: V8BackupCreateRequest, options?: any): Promise<V8BackupCreateResult>;\n")
+	b.WriteString("  verifyBackupArtifact(artifactID: string, options?: any): Promise<V8BackupArtifactResult>;\n")
+	b.WriteString("  deleteBackupArtifact(artifactID: string, payload: V8BackupConfirmRequest, options?: any): Promise<V8Result>;\n")
+	b.WriteString("  preflightBackup(payload: V8BackupPreflightRequest, options?: any): Promise<V8BackupPreflightResult>;\n")
+	b.WriteString("  planBackup(payload: V8BackupPlanRequest, options?: any): Promise<V8BackupPlanResult>;\n")
+	b.WriteString("  planBackupRestore(payload: V8BackupRestorePlanRequest, options?: any): Promise<V8BackupRestorePlanResult>;\n")
+	b.WriteString("  executeBackupRestore(artifactID: string, payload: V8BackupRestoreRequest, options?: any): Promise<V8BackupRestoreResult>;\n")
+	b.WriteString("  getBackupRestore(restoreJobID: string, options?: any): Promise<V8BackupRestoreResult>;\n")
+	b.WriteString("  listBackupPolicies(options?: any): Promise<V8BackupPolicyList>;\n")
+	b.WriteString("  createBackupPolicy(payload: V8BackupPolicy, options?: any): Promise<V8BackupPolicyResult>;\n")
+	b.WriteString("  updateBackupPolicy(policyID: string, payload: V8BackupPolicy, options?: any): Promise<V8BackupPolicyResult>;\n")
+	b.WriteString("  deleteBackupPolicy(policyID: string, payload: V8BackupConfirmRequest, options?: any): Promise<V8Result>;\n")
+	b.WriteString("  enableBackupPolicy(policyID: string, options?: any): Promise<V8BackupPolicyResult>;\n")
+	b.WriteString("  disableBackupPolicy(policyID: string, options?: any): Promise<V8BackupPolicyResult>;\n")
+	b.WriteString("  listBackupStorage(options?: any): Promise<V8BackupStorageList>;\n")
 	b.WriteString("  listAIProviders(options?: any): Promise<V8AIProviderList>;\n")
 	b.WriteString("  createAIProvider(payload: V8AIProviderInput, options?: any): Promise<V8AIProviderResult>;\n")
 	b.WriteString("  updateAIProvider(providerID: string, payload: V8AIProviderInput, options?: any): Promise<V8AIProviderResult>;\n")

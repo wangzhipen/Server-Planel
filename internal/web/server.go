@@ -31,6 +31,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/automation"
 	"github.com/dapenginfo/server-panel-v4/internal/backup"
+	"github.com/dapenginfo/server-panel-v4/internal/backupcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/contract"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
@@ -106,6 +107,7 @@ type Services struct {
 	HealthChecks        *healthcheck.Service
 	Inventory           *inventory.Service
 	Backups             *backup.Service
+	BackupCenter        *backupcenter.Service
 	BackupPolicies      *backup.PolicyStore
 	License             *license.Service
 	Docker              *dockerservice.Service
@@ -280,6 +282,27 @@ func NewServer(services Services) *Server {
 	if services.BackupPolicies == nil {
 		services.BackupPolicies = backup.NewPolicyStore(services.Database)
 	}
+	if services.BackupCenter == nil {
+		backupRoot := strings.TrimSpace(os.Getenv("PANEL_V8_BACKUP_DIR"))
+		if backupRoot == "" {
+			backupRoot = filepath.Join("data", "v8-backups")
+		}
+		var backupRepository backupcenter.Repository
+		if services.Database != nil {
+			backupRepository = backupcenter.NewSQLiteRepository(services.Database, backupRoot)
+		} else {
+			backupRepository = backupcenter.NewMemoryRepository(backupRoot)
+		}
+		// Never use the legacy UI root as a blanket source root: in the normal
+		// process it is the repository root and would make arbitrary files
+		// eligible for archiving. V8.8 local sources are restricted to the
+		// configured artifact directory and the persistent data directory.
+		allowedRoots := []string{backupRoot, filepath.Join("data")}
+		if legacyRoot := strings.TrimSpace(services.LegacyRoot); legacyRoot != "" && legacyRoot != "." {
+			allowedRoots = append(allowedRoots, legacyRoot)
+		}
+		services.BackupCenter = backupcenter.NewService(backupRepository, backupRoot, allowedRoots, services.TaskCenter)
+	}
 	if services.MCPRegistry == nil {
 		services.MCPRegistry = mcp.NewRegistry(services.Database)
 		if err := services.MCPRegistry.Register(mcp.NewLinuxConnector(services.Operations)); err != nil {
@@ -415,6 +438,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterPluginRoutes(gateway.API(), v8api.NewPluginHandler(pluginv8service.NewService(s.services.Plugins, s.services.MCPRegistry, s.services.Audit)))
 	v8api.RegisterDeploymentRoutes(gateway.API(), v8api.NewDeploymentHandler(s.services.Deployment))
 	v8api.RegisterAppCenterRoutes(gateway.API(), v8api.NewAppCenterHandler(s.services.AppCenter))
+	v8api.RegisterBackupRoutes(gateway.API(), v8api.NewBackupHandler(s.services.BackupCenter))
 	v8api.RegisterCredentialRoutes(gateway.API(), v8api.NewCredentialHandler(s.services.Credentials))
 	var aiProviders interface {
 		List(context.Context) []ai.ProviderPublic
@@ -443,6 +467,53 @@ func v8RoutePermission(path, method string) (string, bool) {
 	}
 	if path == "/api/v8/dashboard/operations" && method == http.MethodGet {
 		return "authenticated", true
+	}
+	if path == "/api/v8/backups" && method == http.MethodGet {
+		return "authenticated", true
+	}
+	if path == "/api/v8/backups/artifacts" && (method == http.MethodGet || method == http.MethodPost) {
+		return "authenticated", true
+	}
+	if path == "/api/v8/backups/preflight" && method == http.MethodPost {
+		return "authenticated", true
+	}
+	if path == "/api/v8/backups/plans" && method == http.MethodPost {
+		return "authenticated", true
+	}
+	if path == "/api/v8/backups/restore-plans" && method == http.MethodPost {
+		return "authenticated", true
+	}
+	if path == "/api/v8/backups/policies" && (method == http.MethodGet || method == http.MethodPost) {
+		return "authenticated", true
+	}
+	if path == "/api/v8/backups/storage" && method == http.MethodGet {
+		return "authenticated", true
+	}
+	if strings.HasPrefix(path, "/api/v8/backups/artifacts/") {
+		parts := strings.Split(strings.TrimPrefix(path, "/api/v8/backups/artifacts/"), "/")
+		if len(parts) == 1 && (method == http.MethodGet || method == http.MethodDelete) {
+			return "authenticated", true
+		}
+		if len(parts) == 2 && (parts[1] == "verify" || parts[1] == "restore") && method == http.MethodPost {
+			return "authenticated", true
+		}
+		if len(parts) == 2 && parts[1] == "download" && method == http.MethodGet {
+			return "authenticated", true
+		}
+	}
+	if strings.HasPrefix(path, "/api/v8/backups/restores/") && method == http.MethodGet {
+		if strings.TrimPrefix(path, "/api/v8/backups/restores/") != "" && !strings.Contains(strings.TrimPrefix(path, "/api/v8/backups/restores/"), "/") {
+			return "authenticated", true
+		}
+	}
+	if strings.HasPrefix(path, "/api/v8/backups/policies/") {
+		parts := strings.Split(strings.TrimPrefix(path, "/api/v8/backups/policies/"), "/")
+		if len(parts) == 1 && (method == http.MethodPatch || method == http.MethodDelete) {
+			return "authenticated", true
+		}
+		if len(parts) == 2 && (parts[1] == "enable" || parts[1] == "disable") && method == http.MethodPost {
+			return "authenticated", true
+		}
 	}
 	if strings.HasPrefix(path, "/api/v8/apps") {
 		switch {

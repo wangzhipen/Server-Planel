@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   AlertTriangle,
+  ArchiveRestore,
   ArrowLeft,
   CheckCircle2,
   Copy,
@@ -1086,6 +1087,15 @@ function InstanceView({
               >
                 <Trash2 className="h-4 w-4" />
                 {t("apps.uninstall")}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={Boolean(actionBusy)}
+                onClick={() => onNavigate(`/backups?applicationInstanceId=${encodeURIComponent(item.id)}`)}
+              >
+                <ArchiveRestore className="h-4 w-4" />
+                {t("nav.backups.label")}
               </Button>
             </div>
           </div>

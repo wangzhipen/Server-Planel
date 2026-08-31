@@ -1,0 +1,923 @@
+package backupcenter
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
+	"github.com/google/uuid"
+)
+
+const backupPlanTTL = 15 * time.Minute
+
+// Service is the V8.8 backup boundary. It owns artifact metadata, archive
+// safety and restore planning; remote execution is deliberately supplied by a
+// small executor seam so the browser cannot turn this module into a shell.
+type Service struct {
+	Repository    Repository
+	StorageRoot   string
+	AllowedRoots  []string
+	Tasks         *taskcenter.Service
+	Now           func() time.Time
+	mu            sync.Mutex
+	idempotency   map[string]string
+	plans         map[string]BackupPlan
+	activeRestore map[string]struct{}
+}
+
+func NewService(repository Repository, storageRoot string, allowedRoots []string, tasks *taskcenter.Service) *Service {
+	roots := append([]string(nil), allowedRoots...)
+	if len(roots) == 0 && strings.TrimSpace(storageRoot) != "" {
+		roots = append(roots, storageRoot)
+	}
+	return &Service{Repository: repository, StorageRoot: storageRoot, AllowedRoots: roots, Tasks: tasks, Now: time.Now, idempotency: map[string]string{}, plans: map[string]BackupPlan{}, activeRestore: map[string]struct{}{}}
+}
+
+func (s *Service) now() time.Time {
+	if s != nil && s.Now != nil {
+		return s.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (s *Service) storage(ctx context.Context, id string) (Storage, error) {
+	if s == nil || s.Repository == nil {
+		return Storage{}, ErrUnavailable
+	}
+	if strings.TrimSpace(id) == "" {
+		id = "local"
+	}
+	storage, err := s.Repository.GetStorage(ctx, id)
+	if err != nil {
+		return Storage{}, err
+	}
+	if storage.Kind != StorageLocal || !storage.Enabled || strings.TrimSpace(storage.Root) == "" {
+		return Storage{}, ErrUnsupported
+	}
+	root, err := filepath.Abs(filepath.Clean(storage.Root))
+	if err != nil || rejectSymlinkAncestors(root) != nil {
+		return Storage{}, ErrUnsafePath
+	}
+	allowed := false
+	for _, allowedRoot := range s.AllowedRoots {
+		candidate, candidateErr := filepath.Abs(filepath.Clean(allowedRoot))
+		if candidateErr == nil && withinPath(candidate, root) {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		return Storage{}, ErrUnsafePath
+	}
+	storage.Root = root
+	// The persisted flag is only configuration metadata.  A preflight must
+	// re-probe the actual filesystem and never trust a stale writable bit.
+	storage.Writable = storageWritable(root)
+	return storage, nil
+}
+
+func (s *Service) Preflight(ctx context.Context, request PreflightRequest) (PreflightStatus, []map[string]string, error) {
+	if s == nil || s.Repository == nil {
+		return PreflightBlocked, nil, ErrUnavailable
+	}
+	if err := request.Source.Validate(); err != nil {
+		return PreflightBlocked, []map[string]string{{"key": "source", "status": "BLOCKED", "detail": "备份源参数不完整"}}, err
+	}
+	storage, err := s.storage(ctx, request.StorageID)
+	if err != nil {
+		return PreflightBlocked, []map[string]string{{"key": "storage", "status": "BLOCKED", "detail": "存储不可用"}}, err
+	}
+	checks := []map[string]string{}
+	status := PreflightPass
+	add := func(key, state, detail string) {
+		checks = append(checks, map[string]string{"key": key, "status": state, "detail": detail})
+		if state == string(PreflightBlocked) {
+			status = PreflightBlocked
+		}
+		if state == string(PreflightWarning) && status == PreflightPass {
+			status = PreflightWarning
+		}
+	}
+	add("storage", "PASS", "本地存储可用")
+	if !storage.Writable {
+		add("storage-writable", "BLOCKED", "存储目录不可写")
+	} else {
+		if err := os.MkdirAll(storage.Root, 0700); err != nil {
+			add("storage-writable", "BLOCKED", "存储目录不可创建")
+		} else {
+			add("storage-writable", "PASS", "存储目录可写")
+		}
+	}
+	if request.Source.Kind == SourcePanel || request.Source.Kind == SourceFiles {
+		if _, err := canonicalExistingPath(request.Source.Path, s.AllowedRoots); err != nil {
+			add("source-path", "BLOCKED", "源路径不存在或超出允许根目录")
+		} else {
+			add("source-path", "PASS", "源路径通过规范化校验")
+		}
+	} else if request.Source.Kind == SourceDatabase || request.Source.Kind == SourceApplication {
+		add("remote-executor", "WARNING", "当前仅配置本地归档执行器，远程数据库/应用执行需由 Agent 能力提供")
+	}
+	if free, known := storageFreeBytes(storage.Root); known {
+		if free <= 0 {
+			add("disk-free", "BLOCKED", "备份存储没有可用空间")
+		} else if free < 64<<20 {
+			add("disk-free", "WARNING", "备份存储剩余空间低于 64 MiB")
+		} else {
+			add("disk-free", "PASS", "备份存储剩余空间可读取")
+		}
+	} else {
+		add("disk-free", "WARNING", "当前平台无法可靠读取可用空间，执行中仍可能因磁盘不足失败")
+	}
+	return status, checks, nil
+}
+
+// PlanBackup performs the server-side planning stage.  The plan is
+// informational and short-lived: execution never trusts a plan or a browser
+// boolean as proof that a safety check passed.
+func (s *Service) PlanBackup(ctx context.Context, request PreflightRequest) (BackupPlan, error) {
+	plan := BackupPlan{
+		ID: uuid.NewString(), Source: request.Source, StorageID: request.StorageID,
+		Steps:    []string{"校验备份源与存储", "生成带 manifest 与 SHA-256 的 Artifact", "进入共享 Task Center 并完成状态收敛"},
+		Warnings: []string{}, RequiresConfirm: true, Cancellable: false, CreatedAt: s.now(),
+	}
+	status, checks, err := s.Preflight(ctx, request)
+	plan.Status, plan.Checks = status, checks
+	if request.Source.Kind == SourceDatabase || request.Source.Kind == SourceApplication {
+		plan.Status = PreflightBlocked
+		plan.Warnings = append(plan.Warnings, "当前版本尚未接入数据库/应用 Agent 执行器，不能创建可恢复 Artifact")
+	}
+	if err != nil {
+		plan.Status = PreflightBlocked
+		return plan, err
+	}
+	plan.CanExecute = plan.Status != PreflightBlocked
+	s.mu.Lock()
+	for id, stored := range s.plans {
+		if s.now().Sub(stored.CreatedAt) > backupPlanTTL {
+			delete(s.plans, id)
+		}
+	}
+	s.plans[plan.ID] = plan
+	s.mu.Unlock()
+	return plan, nil
+}
+
+func (s *Service) consumePlan(id string, source Source, storageID string) (BackupPlan, error) {
+	if strings.TrimSpace(id) == "" {
+		return BackupPlan{}, ErrInvalid
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	plan, ok := s.plans[id]
+	if !ok || s.now().Sub(plan.CreatedAt) > backupPlanTTL {
+		if ok {
+			delete(s.plans, id)
+		}
+		return BackupPlan{}, ErrPreflightBlocked
+	}
+	if !reflect.DeepEqual(plan.Source, source) || strings.TrimSpace(plan.StorageID) != strings.TrimSpace(storageID) {
+		return BackupPlan{}, ErrConflict
+	}
+	delete(s.plans, id)
+	return plan, nil
+}
+
+func (s *Service) CreateBackup(ctx context.Context, actor hosts.User, request CreateRequest) (Artifact, taskcenter.Task, error) {
+	if s == nil || s.Repository == nil {
+		return Artifact{}, taskcenter.Task{}, ErrUnavailable
+	}
+	if !actorCanWrite(actor) {
+		return Artifact{}, taskcenter.Task{}, ErrRestoreNotAllowed
+	}
+	if !request.Confirm {
+		return Artifact{}, taskcenter.Task{}, ErrConfirmation
+	}
+	if err := request.Source.Validate(); err != nil {
+		return Artifact{}, taskcenter.Task{}, err
+	}
+	plan, err := s.consumePlan(request.PlanID, request.Source, request.StorageID)
+	if err != nil {
+		return Artifact{}, taskcenter.Task{}, err
+	}
+	if !plan.CanExecute || plan.Status == PreflightBlocked {
+		return Artifact{}, taskcenter.Task{}, ErrPreflightBlocked
+	}
+	// Plans are only a short-lived proof that the caller completed the
+	// preflight stage. Recompute every check immediately before writing an
+	// artifact so the plan itself is never treated as authorization.
+	plan, err = s.PlanBackup(ctx, PreflightRequest{Source: request.Source, StorageID: request.StorageID})
+	if err != nil {
+		return Artifact{}, taskcenter.Task{}, err
+	}
+	if !plan.CanExecute || plan.Status == PreflightBlocked {
+		return Artifact{}, taskcenter.Task{}, ErrPreflightBlocked
+	}
+	storage, err := s.storage(ctx, request.StorageID)
+	if err != nil {
+		return Artifact{}, taskcenter.Task{}, err
+	}
+	if request.Source.Kind == SourcePanel || request.Source.Kind == SourceFiles {
+		if _, err = canonicalExistingPath(request.Source.Path, s.AllowedRoots); err != nil {
+			return Artifact{}, taskcenter.Task{}, err
+		}
+	}
+	key := strings.TrimSpace(actor.ID) + ":" + strings.TrimSpace(request.IdempotencyKey)
+	if request.IdempotencyKey != "" {
+		s.mu.Lock()
+		existing := s.idempotency[key]
+		s.mu.Unlock()
+		if existing != "" {
+			item, getErr := s.Repository.GetArtifact(ctx, existing)
+			if getErr == nil {
+				return item, taskcenter.Task{}, nil
+			}
+		}
+	}
+	task, err := s.beginTask(ctx, actor, "备份 "+request.Source.Name, taskcenter.EncodeBackupSource(taskcenter.BackupSource{Operation: "backup", SourceID: request.Source.ID, HostID: request.Source.HostID}))
+	if err != nil {
+		return Artifact{}, taskcenter.Task{}, err
+	}
+	if task.ID != "" {
+		defer s.finishTask(ctx, actor, task, &err)
+	}
+	now := s.now()
+	id := uuid.NewString()
+	if err := os.MkdirAll(storage.Root, 0700); err != nil {
+		return Artifact{}, task, err
+	}
+	destination := filepath.Join(storage.Root, id+".zip")
+	committed := false
+	defer func() {
+		if !committed {
+			_ = os.Remove(destination)
+		}
+	}()
+	if sourcePath, pathErr := canonicalExistingPath(request.Source.Path, s.AllowedRoots); pathErr == nil && withinPath(sourcePath, destination) {
+		return Artifact{}, task, ErrConflict
+	}
+	manifest, size, buildErr := buildArchive(request.Source, request.Source.Path, destination)
+	if buildErr != nil {
+		return Artifact{}, task, buildErr
+	}
+	checksum, _, hashErr := sha256File(destination)
+	if hashErr != nil {
+		return Artifact{}, task, hashErr
+	}
+	metadata := map[string]string{"entryCount": fmt.Sprint(len(manifest.Entries))}
+	if request.PlanID != "" {
+		metadata["planId"] = request.PlanID
+	}
+	artifact := Artifact{ID: id, Name: normalizeName(request.Source.Name), Source: request.Source, HostID: request.Source.HostID, PolicyID: request.PolicyID, StorageID: storage.ID, Path: destination, Format: "zip", Size: size, Checksum: checksum, CreatedAt: now, State: ArtifactSucceeded, Verification: VerificationNotVerified, ManifestVersion: manifest.Version, Metadata: metadata}
+	if err = s.Repository.SaveArtifact(ctx, artifact); err != nil {
+		return Artifact{}, task, err
+	}
+	committed = true
+	if request.IdempotencyKey != "" {
+		s.mu.Lock()
+		s.idempotency[key] = artifact.ID
+		s.mu.Unlock()
+	}
+	return artifact, task, nil
+}
+
+func (s *Service) beginTask(ctx context.Context, actor hosts.User, name, sourceID string) (taskcenter.Task, error) {
+	if s.Tasks == nil {
+		return taskcenter.Task{}, nil
+	}
+	item, err := s.Tasks.Create(ctx, taskcenter.Task{UserID: actor.ID, Source: taskcenter.SourceBackup, SourceID: sourceID, HostID: "", Name: name})
+	if err != nil {
+		return taskcenter.Task{}, err
+	}
+	item, err = s.Tasks.Transition(ctx, actor.ID, actor.Role, item.ID, taskcenter.Running, "备份任务执行中")
+	if err != nil {
+		return taskcenter.Task{}, err
+	}
+	_ = s.Tasks.AddLog(ctx, actor.ID, actor.Role, item.ID, "info", "已通过 V8.8 Backup Center 进入共享任务生命周期")
+	return item, nil
+}
+
+func (s *Service) finishTask(ctx context.Context, actor hosts.User, task taskcenter.Task, operationErr *error) {
+	if s.Tasks == nil || task.ID == "" {
+		return
+	}
+	if *operationErr != nil {
+		_, _ = s.Tasks.Transition(ctx, actor.ID, actor.Role, task.ID, taskcenter.Failed, "备份任务失败: "+safeError(*operationErr))
+		return
+	}
+	_, _ = s.Tasks.Transition(ctx, actor.ID, actor.Role, task.ID, taskcenter.Success, "备份任务完成")
+}
+
+func (s *Service) VerifyArtifact(ctx context.Context, actor hosts.User, id string) (Artifact, Verification, error) {
+	item, verification, _, err := s.VerifyArtifactWithTask(ctx, actor, id)
+	return item, verification, err
+}
+
+func (s *Service) VerifyArtifactWithTask(ctx context.Context, actor hosts.User, id string) (item Artifact, verification Verification, task taskcenter.Task, err error) {
+	if !actorCanRead(actor) {
+		return Artifact{}, Verification{}, taskcenter.Task{}, ErrRestoreNotAllowed
+	}
+	item, err = s.Repository.GetArtifact(ctx, id)
+	if err != nil {
+		return Artifact{}, Verification{}, taskcenter.Task{}, err
+	}
+	verification = Verification{ID: uuid.NewString(), ArtifactID: id, State: VerificationVerifying}
+	task, err = s.beginTask(ctx, actor, "校验 "+item.Name, taskcenter.EncodeBackupSource(taskcenter.BackupSource{Operation: "verify", ArtifactID: id}))
+	if err != nil {
+		return Artifact{}, Verification{}, taskcenter.Task{}, err
+	}
+	if task.ID != "" {
+		defer s.finishTask(ctx, actor, task, &err)
+	}
+	if verifyErr := verifyArchive(item.Path, item.Checksum); verifyErr != nil {
+		verification.State = VerificationFailed
+		verification.Error = safeError(verifyErr)
+		item.Verification = VerificationFailed
+		item.State = ArtifactFailed
+		if saveErr := s.Repository.SaveArtifact(ctx, item); saveErr != nil {
+			err = saveErr
+		} else {
+			err = verifyErr
+		}
+		return item, verification, task, err
+	}
+	now := s.now()
+	verification.State = VerificationVerified
+	verification.Checksum = item.Checksum
+	verification.VerifiedAt = &now
+	item.Verification = VerificationVerified
+	item.State = ArtifactSucceeded
+	if err := s.Repository.SaveArtifact(ctx, item); err != nil {
+		return Artifact{}, Verification{}, task, err
+	}
+	return item, verification, task, nil
+}
+
+func (s *Service) RestorePlan(ctx context.Context, actor hosts.User, artifactID, targetPath string) (RestorePlan, error) {
+	if !actorCanRead(actor) {
+		return RestorePlan{}, ErrRestoreNotAllowed
+	}
+	item, err := s.Repository.GetArtifact(ctx, artifactID)
+	if err != nil {
+		return RestorePlan{}, err
+	}
+	target, err := canonicalRestorePath(targetPath, s.AllowedRoots)
+	if err != nil {
+		return RestorePlan{}, err
+	}
+	plan := RestorePlan{ID: uuid.NewString(), ArtifactID: artifactID, TargetPath: target, SourceKind: item.Source.Kind, Steps: []string{"校验 Artifact SHA256 与 manifest", "检查目标路径与覆盖冲突", "安全解压并执行恢复后校验"}, Conflicts: []string{}, Warnings: []string{}, RequiresConfirm: true, Cancellable: false, CanExecute: true}
+	if _, statErr := os.Stat(target); statErr == nil {
+		plan.Conflicts = append(plan.Conflicts, "目标路径已存在，默认不覆盖")
+		plan.CanExecute = false
+	}
+	if item.Source.Kind == SourcePanel {
+		plan.RequiresSafetyBackup = true
+		plan.Warnings = append(plan.Warnings, "执行前后端会自动创建当前状态安全备份；在线覆盖不是默认路径")
+	}
+	if item.Verification != VerificationVerified {
+		plan.Warnings = append(plan.Warnings, "Artifact 尚未完成完整性校验")
+		plan.CanExecute = false
+	}
+	return plan, nil
+}
+
+func (s *Service) ExecuteRestore(ctx context.Context, actor hosts.User, artifactID string, request RestoreRequest) (job RestoreJob, task taskcenter.Task, err error) {
+	if !actorCanWrite(actor) {
+		return RestoreJob{}, taskcenter.Task{}, ErrRestoreNotAllowed
+	}
+	if request.IdempotencyKey != "" {
+		key := actor.ID + ":restore:" + request.IdempotencyKey
+		s.mu.Lock()
+		existing := s.idempotency[key]
+		s.mu.Unlock()
+		if existing != "" {
+			job, getErr := s.Repository.GetRestoreJob(ctx, existing)
+			if getErr == nil {
+				return job, taskcenter.Task{}, nil
+			}
+		}
+	}
+	plan, err := s.RestorePlan(ctx, actor, artifactID, request.TargetPath)
+	if err != nil {
+		return RestoreJob{}, taskcenter.Task{}, err
+	}
+	if !request.Confirm {
+		return RestoreJob{}, taskcenter.Task{}, ErrConfirmation
+	}
+	if len(plan.Conflicts) > 0 && !request.Force {
+		return RestoreJob{}, taskcenter.Task{}, ErrConflict
+	}
+	item, err := s.Repository.GetArtifact(ctx, artifactID)
+	if err != nil {
+		return RestoreJob{}, taskcenter.Task{}, err
+	}
+	if err = verifyArchive(item.Path, item.Checksum); err != nil {
+		return RestoreJob{}, taskcenter.Task{}, err
+	}
+	if !s.acquireRestore(artifactID) {
+		return RestoreJob{}, taskcenter.Task{}, ErrConflict
+	}
+	defer s.releaseRestore(artifactID)
+	unlockItem, lockErr := s.lockArtifact(ctx, &item)
+	if lockErr != nil {
+		return RestoreJob{}, taskcenter.Task{}, lockErr
+	}
+	defer unlockItem()
+	task, err = s.beginTask(ctx, actor, "恢复 "+item.Name, taskcenter.EncodeBackupSource(taskcenter.BackupSource{Operation: "restore", ArtifactID: artifactID, TargetPath: plan.TargetPath}))
+	if err != nil {
+		return RestoreJob{}, taskcenter.Task{}, err
+	}
+	now := s.now()
+	job = RestoreJob{ID: uuid.NewString(), ArtifactID: artifactID, TaskID: task.ID, PlanID: plan.ID, TargetPath: plan.TargetPath, State: RestoreRestoring, Progress: 50, Cancellable: false, CreatedAt: now, UpdatedAt: now}
+	if err = s.Repository.SaveRestoreJob(ctx, job); err != nil {
+		return job, task, err
+	}
+	defer func() {
+		if err != nil {
+			if job.SafetyArtifactID != "" {
+				job.State = RestoreRollingBack
+				job.Progress = 95
+				job.UpdatedAt = s.now()
+				_ = s.Repository.SaveRestoreJob(ctx, job)
+				safety, safetyErr := s.Repository.GetArtifact(ctx, job.SafetyArtifactID)
+				if safetyErr == nil {
+					safetyErr = verifyArchive(safety.Path, safety.Checksum)
+					if safetyErr == nil {
+						safetyErr = restoreArchive(safety.Path, job.TargetPath, true)
+					}
+				}
+				if safetyErr == nil {
+					job.State = RestoreRolledBack
+					job.Error = safeError(err)
+					job.Progress = 100
+				} else {
+					job.State = RestoreFailed
+					job.Error = safeError(fmt.Errorf("%v; rollback: %w", err, safetyErr))
+					job.Progress = 0
+				}
+			} else {
+				job.State = RestoreFailed
+				job.Error = safeError(err)
+				job.Progress = 0
+			}
+		} else {
+			job.State = RestoreSucceeded
+			job.Progress = 100
+		}
+		job.UpdatedAt = s.now()
+		_ = s.Repository.SaveRestoreJob(ctx, job)
+		if task.ID != "" && s.Tasks != nil {
+			if err != nil {
+				_, _ = s.Tasks.Transition(ctx, actor.ID, actor.Role, task.ID, taskcenter.Failed, job.Error)
+			} else {
+				_, _ = s.Tasks.Transition(ctx, actor.ID, actor.Role, task.ID, taskcenter.Success, "恢复完成")
+			}
+		}
+	}()
+	if plan.RequiresSafetyBackup {
+		job.State = RestoreBackingUpCurrent
+		job.Progress = 10
+		job.UpdatedAt = s.now()
+		if err = s.Repository.SaveRestoreJob(ctx, job); err != nil {
+			return job, task, err
+		}
+		safetyPlan, safetyPlanErr := s.PlanBackup(ctx, PreflightRequest{Source: item.Source, StorageID: item.StorageID})
+		if safetyPlanErr != nil || !safetyPlan.CanExecute {
+			if safetyPlanErr == nil {
+				safetyPlanErr = ErrPreflightBlocked
+			}
+			return job, task, fmt.Errorf("pre-restore safety backup plan: %w", safetyPlanErr)
+		}
+		safety, safetyTask, safetyErr := s.CreateBackup(ctx, actor, CreateRequest{Source: item.Source, PlanID: safetyPlan.ID, StorageID: item.StorageID, Confirm: true, IdempotencyKey: "restore-safety:" + job.ID})
+		_ = safetyTask
+		if safetyErr != nil {
+			return job, task, fmt.Errorf("pre-restore safety backup: %w", safetyErr)
+		}
+		if _, _, err = s.VerifyArtifact(ctx, actor, safety.ID); err != nil {
+			return job, task, fmt.Errorf("pre-restore safety backup verification: %w", err)
+		}
+		job.SafetyArtifactID = safety.ID
+		unlockSafety, lockErr := s.lockArtifact(ctx, &safety)
+		if lockErr != nil {
+			return job, task, lockErr
+		}
+		defer unlockSafety()
+		job.State = RestoreRestoring
+		job.Progress = 50
+		job.UpdatedAt = s.now()
+		if err = s.Repository.SaveRestoreJob(ctx, job); err != nil {
+			return job, task, err
+		}
+	}
+	err = restoreArchive(item.Path, plan.TargetPath, request.Force)
+	if err != nil {
+		return job, task, err
+	}
+	err = verifyRestoredTarget(item.Path, plan.TargetPath)
+	if err != nil {
+		return job, task, err
+	}
+	job.State = RestoreVerifying
+	job.Progress = 90
+	job.UpdatedAt = s.now()
+	_ = s.Repository.SaveRestoreJob(ctx, job)
+	if request.IdempotencyKey != "" {
+		key := actor.ID + ":restore:" + request.IdempotencyKey
+		s.mu.Lock()
+		s.idempotency[key] = job.ID
+		s.mu.Unlock()
+	}
+	return job, task, nil
+}
+
+func (s *Service) acquireRestore(artifactID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, exists := s.activeRestore[artifactID]; exists {
+		return false
+	}
+	s.activeRestore[artifactID] = struct{}{}
+	return true
+}
+
+func (s *Service) releaseRestore(artifactID string) {
+	s.mu.Lock()
+	delete(s.activeRestore, artifactID)
+	s.mu.Unlock()
+}
+
+func (s *Service) lockArtifact(ctx context.Context, item *Artifact) (func(), error) {
+	if item == nil || item.ID == "" {
+		return func() {}, ErrInvalid
+	}
+	if locker, ok := s.Repository.(artifactLocker); ok {
+		locked, err := locker.TryLockArtifact(ctx, item.ID)
+		if err != nil {
+			return func() {}, err
+		}
+		if !locked {
+			return func() {}, ErrArtifactLocked
+		}
+		item.Locked = true
+		return func() { _ = locker.UnlockArtifact(context.Background(), item.ID) }, nil
+	}
+	item.Locked = true
+	if err := s.Repository.SaveArtifact(ctx, *item); err != nil {
+		return func() {}, err
+	}
+	return func() {
+		item.Locked = false
+		_ = s.Repository.SaveArtifact(context.Background(), *item)
+	}, nil
+}
+
+func (s *Service) DeleteArtifact(ctx context.Context, actor hosts.User, id string, confirm bool) error {
+	if !actorCanWrite(actor) {
+		return ErrRestoreNotAllowed
+	}
+	if !confirm {
+		return ErrConfirmation
+	}
+	item, err := s.Repository.GetArtifact(ctx, id)
+	if err != nil {
+		return err
+	}
+	if item.Locked {
+		return ErrArtifactLocked
+	}
+	storage, err := s.storage(ctx, item.StorageID)
+	if err != nil {
+		return err
+	}
+	path := filepath.Clean(item.Path)
+	root := filepath.Clean(storage.Root)
+	if !withinPath(root, path) {
+		return ErrUnsafePath
+	}
+	if err := rejectSymlinkAncestors(path); err != nil {
+		return err
+	}
+	if info, statErr := os.Lstat(path); statErr == nil && info.Mode()&os.ModeSymlink != 0 {
+		return ErrUnsafePath
+	}
+	unlocked := false
+	if locker, lockerOK := s.Repository.(artifactLocker); lockerOK {
+		locked, lockErr := locker.TryLockArtifact(ctx, item.ID)
+		if lockErr != nil {
+			return lockErr
+		}
+		if !locked {
+			return ErrArtifactLocked
+		}
+		defer func() {
+			if !unlocked {
+				_ = locker.UnlockArtifact(context.Background(), item.ID)
+			}
+		}()
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if deleter, ok := s.Repository.(lockedArtifactDeleter); ok {
+		if err := deleter.DeleteLockedArtifact(ctx, id); err != nil {
+			return err
+		}
+		unlocked = true
+		return nil
+	}
+	if locker, ok := s.Repository.(artifactLocker); ok {
+		if err := locker.UnlockArtifact(ctx, id); err != nil {
+			return err
+		}
+	}
+	if err := s.Repository.DeleteArtifact(ctx, id); err != nil {
+		return err
+	}
+	unlocked = true
+	return nil
+}
+
+// RunPolicy is the scheduler seam for V8.8 policies. It makes the period
+// idempotent across scheduler ticks and applies retention only to artifacts
+// owned by the same policy.
+func (s *Service) RunPolicy(ctx context.Context, actor hosts.User, policy Policy, now time.Time) (Artifact, taskcenter.Task, bool, error) {
+	if s == nil || s.Repository == nil {
+		return Artifact{}, taskcenter.Task{}, false, ErrUnavailable
+	}
+	if !actorCanWrite(actor) {
+		return Artifact{}, taskcenter.Task{}, false, ErrRestoreNotAllowed
+	}
+	if err := policy.Validate(); err != nil {
+		return Artifact{}, taskcenter.Task{}, false, err
+	}
+	if !PolicyDue(policy, now) {
+		return Artifact{}, taskcenter.Task{}, false, nil
+	}
+	period := policyPeriodStart(policy, now)
+	items, err := s.Repository.ListArtifacts(ctx, ArtifactFilter{Limit: 1000})
+	if err != nil {
+		return Artifact{}, taskcenter.Task{}, false, err
+	}
+	for _, item := range items {
+		if item.PolicyID == policy.ID && !item.CreatedAt.Before(period) {
+			return Artifact{}, taskcenter.Task{}, false, nil
+		}
+	}
+	plan, err := s.PlanBackup(ctx, PreflightRequest{Source: policy.Source, StorageID: policy.StorageID})
+	if err != nil || !plan.CanExecute {
+		if err == nil {
+			err = ErrPreflightBlocked
+		}
+		return Artifact{}, taskcenter.Task{}, false, err
+	}
+	artifact, task, err := s.CreateBackup(ctx, actor, CreateRequest{Source: policy.Source, PlanID: plan.ID, PolicyID: policy.ID, StorageID: policy.StorageID, Confirm: true, IdempotencyKey: fmt.Sprintf("policy:%s:%s", policy.ID, period.Format("200601021504"))})
+	if err != nil {
+		return Artifact{}, task, false, err
+	}
+	artifact.ExpiresAt = expirationFor(policy, artifact.CreatedAt)
+	if err := s.Repository.SaveArtifact(ctx, artifact); err != nil {
+		return Artifact{}, task, false, err
+	}
+	if err := s.prunePolicy(ctx, actor, policy.ID, policy.RetentionCount, policy.MaxAgeDays, now); err != nil {
+		return Artifact{}, task, false, err
+	}
+	return artifact, task, true, nil
+}
+
+func (s *Service) prunePolicy(ctx context.Context, actor hosts.User, policyID string, retention, maxAgeDays int, now time.Time) error {
+	if retention < 1 {
+		return nil
+	}
+	// The just-created artifact is not in the snapshot passed by the caller;
+	// re-read the repository so retention is correct for both memory and SQL.
+	items, err := s.Repository.ListArtifacts(ctx, ArtifactFilter{Limit: 1000})
+	if err != nil {
+		return err
+	}
+	filtered := items[:0]
+	for _, item := range items {
+		if item.PolicyID == policyID {
+			filtered = append(filtered, item)
+		}
+	}
+	sort.Slice(filtered, func(i, j int) bool { return filtered[i].CreatedAt.After(filtered[j].CreatedAt) })
+	cutoff := time.Time{}
+	if maxAgeDays > 0 {
+		cutoff = now.UTC().AddDate(0, 0, -maxAgeDays)
+	}
+	for index, item := range filtered {
+		if index < retention && (cutoff.IsZero() || !item.CreatedAt.Before(cutoff)) {
+			continue
+		}
+		if item.Locked {
+			continue
+		}
+		if err := s.DeleteArtifact(ctx, actor, item.ID, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func expirationFor(policy Policy, created time.Time) *time.Time {
+	if policy.MaxAgeDays <= 0 {
+		return nil
+	}
+	expires := created.UTC().AddDate(0, 0, policy.MaxAgeDays)
+	return &expires
+}
+
+func policyPeriodStart(policy Policy, now time.Time) time.Time {
+	now = now.UTC()
+	switch policy.Schedule {
+	case "weekly":
+		start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+		daysSinceMonday := (int(start.Weekday()) + 6) % 7
+		return start.AddDate(0, 0, -daysSinceMonday)
+	case "cron":
+		return now.Truncate(time.Minute)
+	default:
+		return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	}
+}
+
+func (s *Service) ListArtifacts(ctx context.Context, filter ArtifactFilter) ([]Artifact, error) {
+	if s == nil || s.Repository == nil {
+		return nil, ErrUnavailable
+	}
+	return s.Repository.ListArtifacts(ctx, filter)
+}
+func (s *Service) GetArtifact(ctx context.Context, id string) (Artifact, error) {
+	if s == nil || s.Repository == nil {
+		return Artifact{}, ErrUnavailable
+	}
+	return s.Repository.GetArtifact(ctx, id)
+}
+
+// OpenArtifact returns a verified regular artifact file after resolving its
+// storage target server-side. Callers must close the returned file.
+func (s *Service) OpenArtifact(ctx context.Context, actor hosts.User, id string) (*os.File, Artifact, error) {
+	if !actorCanRead(actor) {
+		return nil, Artifact{}, ErrRestoreNotAllowed
+	}
+	item, err := s.GetArtifact(ctx, id)
+	if err != nil {
+		return nil, Artifact{}, err
+	}
+	if item.Verification != VerificationVerified {
+		return nil, Artifact{}, ErrPreflightBlocked
+	}
+	storage, err := s.storage(ctx, item.StorageID)
+	if err != nil {
+		return nil, Artifact{}, err
+	}
+	root, err := filepath.Abs(filepath.Clean(storage.Root))
+	if err != nil {
+		return nil, Artifact{}, ErrUnsafePath
+	}
+	path, err := filepath.Abs(filepath.Clean(item.Path))
+	if err != nil || !withinPath(root, path) {
+		return nil, Artifact{}, ErrUnsafePath
+	}
+	if err := rejectSymlinkAncestors(path); err != nil {
+		return nil, Artifact{}, err
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, Artifact{}, ErrNotFound
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return nil, Artifact{}, ErrUnsafePath
+	}
+	if err := verifyArchive(path, item.Checksum); err != nil {
+		item.Verification = VerificationFailed
+		item.State = ArtifactFailed
+		_ = s.Repository.SaveArtifact(ctx, item)
+		return nil, Artifact{}, err
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, Artifact{}, err
+	}
+	return file, item, nil
+}
+func (s *Service) ListPolicies(ctx context.Context) ([]Policy, error) {
+	if s == nil || s.Repository == nil {
+		return nil, ErrUnavailable
+	}
+	return s.Repository.ListPolicies(ctx)
+}
+
+func (s *Service) GetPolicy(ctx context.Context, id string) (Policy, error) {
+	if s == nil || s.Repository == nil {
+		return Policy{}, ErrUnavailable
+	}
+	return s.Repository.GetPolicy(ctx, id)
+}
+func (s *Service) SavePolicy(ctx context.Context, actor hosts.User, item Policy) (Policy, error) {
+	if !actorCanWrite(actor) {
+		return Policy{}, ErrRestoreNotAllowed
+	}
+	if item.ID == "" {
+		item.ID = uuid.NewString()
+	}
+	if item.CreatedAt.IsZero() {
+		item.CreatedAt = s.now()
+	}
+	item.UpdatedAt = s.now()
+	if err := item.Validate(); err != nil {
+		return Policy{}, err
+	}
+	if _, err := s.storage(ctx, item.StorageID); err != nil {
+		return Policy{}, err
+	}
+	return item, s.Repository.SavePolicy(ctx, item)
+}
+func (s *Service) DeletePolicy(ctx context.Context, actor hosts.User, id string, confirm bool) error {
+	if !actorCanWrite(actor) {
+		return ErrRestoreNotAllowed
+	}
+	if !confirm {
+		return ErrConfirmation
+	}
+	if _, err := s.Repository.GetPolicy(ctx, id); err != nil {
+		return err
+	}
+	artifacts, err := s.Repository.ListArtifacts(ctx, ArtifactFilter{Limit: 1000})
+	if err != nil {
+		return err
+	}
+	for _, item := range artifacts {
+		if item.PolicyID == id {
+			return ErrConflict
+		}
+	}
+	return s.Repository.DeletePolicy(ctx, id)
+}
+func (s *Service) ListStorage(ctx context.Context) ([]Storage, error) {
+	if s == nil || s.Repository == nil {
+		return nil, ErrUnavailable
+	}
+	items, err := s.Repository.ListStorage(ctx)
+	if err != nil {
+		return nil, err
+	}
+	artifacts, _ := s.ListArtifacts(ctx, ArtifactFilter{Limit: 1000})
+	for i := range items {
+		for _, item := range artifacts {
+			if item.StorageID == items[i].ID {
+				items[i].ArtifactCount++
+				items[i].UsedBytes += item.Size
+			}
+		}
+		items[i].Writable = storageWritable(items[i].Root)
+		if free, known := storageFreeBytes(items[i].Root); known {
+			items[i].FreeBytes = free
+		} else {
+			items[i].FreeBytes = -1
+		}
+	}
+	return items, nil
+}
+func (s *Service) GetRestoreJob(ctx context.Context, id string) (RestoreJob, error) {
+	return s.Repository.GetRestoreJob(ctx, id)
+}
+
+func storageWritable(root string) bool {
+	if strings.TrimSpace(root) == "" {
+		return false
+	}
+	if err := os.MkdirAll(root, 0700); err != nil {
+		return false
+	}
+	probe := filepath.Join(root, ".v88-write-probe")
+	file, err := os.OpenFile(probe, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return false
+	}
+	_ = file.Close()
+	_ = os.Remove(probe)
+	return true
+}
+func actorCanRead(actor hosts.User) bool { return strings.TrimSpace(actor.ID) != "" }
+func actorCanWrite(actor hosts.User) bool {
+	return actorCanRead(actor) && (actor.Role == "admin" || actor.Role == "owner")
+}
+func safeError(err error) string {
+	if err == nil {
+		return ""
+	}
+	value := strings.TrimSpace(err.Error())
+	if len(value) > 240 {
+		value = value[:240]
+	}
+	return value
+}

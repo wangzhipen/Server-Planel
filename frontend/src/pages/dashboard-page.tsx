@@ -60,6 +60,10 @@ export function DashboardPage({
   const appInstances = apps.data?.instances || [];
   const runningApps = appInstances.filter((item) => item.status === "running").length;
   const failedApps = appInstances.filter((item) => item.status === "failed").length;
+  const backups = useAsync((signal) => v8Api.getBackupOverview({ signal }), [], {
+    passSignal: true,
+    dedupKey: "dashboard-backup-overview",
+  });
 
   return (
     <div className="space-y-6">
@@ -235,6 +239,20 @@ export function DashboardPage({
             <Metric label={t("dashboard.runningApps")} value={String(runningApps)} />
             <Metric label={t("dashboard.failedApps")} value={String(failedApps)} />
             <Button variant="outline" size="sm" onClick={() => onNavigate("/apps/installed")}>{t("apps.installed")}<ArrowUpRight className="h-4 w-4" /></Button>
+          </div>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardContent className="flex flex-col gap-4 pt-5 md:flex-row md:items-center md:justify-between">
+          <div>
+            <p className="text-sm font-semibold">{t("nav.backups.label")}</p>
+            <p className="mt-1 text-sm text-muted-foreground">Artifact、完整性校验与恢复安全状态。</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <Metric label="Artifacts" value={formatNumber(backups.data?.artifactCount)} />
+            <Metric label="待校验" value={formatNumber(backups.data?.pendingVerificationCount)} />
+            <Metric label="失败" value={formatNumber(backups.data?.failedCount)} />
+            <Button variant="outline" size="sm" onClick={() => onNavigate("/backups")}>进入备份中心<ArrowUpRight className="h-4 w-4" /></Button>
           </div>
         </CardContent>
       </Card>
