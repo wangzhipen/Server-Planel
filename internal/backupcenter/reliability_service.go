@@ -633,6 +633,11 @@ func (s *Service) runRestoreTask(ctx context.Context, actor hosts.User, job Rest
 			return fmt.Errorf("pre-restore safety backup verification: %w", err)
 		}
 		job.SafetyArtifactID = safety.ID
+		unlockSafety, lockErr := s.lockArtifactOwned(ctx, &safety, "restore:"+job.TaskID+":safety")
+		if lockErr != nil {
+			return lockErr
+		}
+		defer unlockSafety()
 		if err = s.Repository.SaveRestoreJob(context.Background(), job); err != nil {
 			return err
 		}

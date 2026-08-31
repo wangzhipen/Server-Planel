@@ -261,6 +261,20 @@ func (s *Service) createBackupSync(ctx context.Context, actor hosts.User, reques
 	if err := request.Source.Validate(); err != nil {
 		return Artifact{}, taskcenter.Task{}, err
 	}
+	if request.IdempotencyKey != "" {
+		// Safety backups can outlive a panel restart between creation and the
+		// restore checkpoint write. Resolve the durable record before consuming
+		// another plan so recovery cannot create a duplicate safety artifact.
+		s.idempotencyMu.Lock()
+		defer s.idempotencyMu.Unlock()
+		if existing, findErr := s.Repository.FindBackupJobByIdempotency(ctx, actor.ID, request.IdempotencyKey); findErr == nil {
+			item, itemErr := s.Repository.GetArtifact(ctx, existing.ArtifactID)
+			if itemErr != nil {
+				return Artifact{}, taskcenter.Task{}, itemErr
+			}
+			return item, taskcenter.Task{}, nil
+		}
+	}
 	plan, err := s.consumePlan(request.PlanID, request.Source, request.StorageID)
 	if err != nil {
 		return Artifact{}, taskcenter.Task{}, err
