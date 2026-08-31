@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"strings"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -107,12 +108,16 @@ func (e *SSHExecutor) Execute(ctx context.Context, request protocol.DatabaseRequ
 	if err != nil {
 		return protocol.DatabaseResponse{}, err
 	}
-	output, err := client.RunWithEnv(ctx, command, map[string]string{"MYSQL_PWD": request.AdminPassword})
+	environmentName := "MYSQL_PWD"
+	if NormalizeEngine(request.Engine) == "postgresql" {
+		environmentName = "PGPASSWORD"
+	}
+	output, err := client.RunWithEnv(ctx, command, map[string]string{environmentName: request.AdminPassword})
 	// Many OpenSSH servers disable the env channel by default. The fallback
 	// keeps the command fixed and shell-quotes the transient password while
 	// retaining compatibility with password-based Direct SSH hosts.
 	if err != nil && strings.Contains(strings.ToLower(err.Error()), "set environment") {
-		output, err = client.Run(ctx, "export MYSQL_PWD="+shellQuote(request.AdminPassword)+"; "+command)
+		output, err = client.Run(ctx, "export "+environmentName+"="+shellQuote(request.AdminPassword)+"; "+command)
 	}
 	if err != nil {
 		return protocol.DatabaseResponse{}, fmt.Errorf("database operation failed: %w", err)
@@ -126,6 +131,12 @@ func commandFor(request protocol.DatabaseRequest) (string, error) {
 	}
 	client := "mariadb"
 	dump := "mariadb-dump"
+	if NormalizeEngine(request.Engine) == "mysql" {
+		client, dump = "mysql", "mysqldump"
+	}
+	if NormalizeEngine(request.Engine) == "postgresql" {
+		return postgresCommandFor(request)
+	}
 	baseArgs := " --protocol=tcp --host=127.0.0.1 --port=" + fmt.Sprintf("%d", request.Port) + " --user=" + shellQuote(request.AdminUsername)
 	args := baseArgs + " --batch --raw --skip-column-names"
 	action := strings.ToLower(strings.TrimSpace(request.Action))
@@ -158,6 +169,31 @@ func commandFor(request protocol.DatabaseRequest) (string, error) {
 		return dump + baseArgs + " " + shellQuote(request.Database) + " > " + shellQuote(request.BackupPath) + " && sha256sum " + shellQuote(request.BackupPath), nil
 	case "restore":
 		return "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + args + " " + shellQuote(request.RestoreDatabase) + " < " + shellQuote(request.BackupPath), nil
+	default:
+		return "", ErrInvalid
+	}
+}
+
+func postgresCommandFor(request protocol.DatabaseRequest) (string, error) {
+	client := "psql --no-password --host=127.0.0.1 --port=" + fmt.Sprintf("%d", request.Port) + " --username=" + shellQuote(request.AdminUsername)
+	dump := "pg_dump --no-password --host=127.0.0.1 --port=" + fmt.Sprintf("%d", request.Port) + " --username=" + shellQuote(request.AdminUsername)
+	database := request.Database
+	if database == "" {
+		database = "postgres"
+	}
+	base := client + " --dbname=" + shellQuote(database)
+	action := strings.ToLower(strings.TrimSpace(request.Action))
+	switch action {
+	case "status":
+		return base + " --tuples-only --no-align --command=" + shellQuote("SELECT version()"), nil
+	case "size":
+		return base + " --tuples-only --no-align --command=" + shellQuote("SELECT COALESCE(pg_database_size(current_database()),0)"), nil
+	case "list_databases":
+		return client + " --dbname=" + shellQuote("postgres") + " --tuples-only --no-align --command=" + shellQuote("SELECT datname FROM pg_database WHERE datistemplate=false ORDER BY datname"), nil
+	case "backup":
+		return "mkdir -p " + shellQuote(path.Dir(request.BackupPath)) + " && " + dump + " --format=p --file=" + shellQuote(request.BackupPath) + " " + shellQuote(database) + " && sha256sum " + shellQuote(request.BackupPath), nil
+	case "restore":
+		return "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + " --dbname=" + shellQuote(request.RestoreDatabase) + " --file=" + shellQuote(request.BackupPath), nil
 	default:
 		return "", ErrInvalid
 	}

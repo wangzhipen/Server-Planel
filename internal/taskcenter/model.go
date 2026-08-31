@@ -70,11 +70,12 @@ type DockerSource struct {
 // and restore work. Paths are validated by Backup Center before persistence;
 // no command, credential or dump content is stored here.
 type BackupSource struct {
-	Operation  string `json:"operation"`
-	SourceID   string `json:"sourceId,omitempty"`
-	ArtifactID string `json:"artifactId,omitempty"`
-	HostID     string `json:"hostId,omitempty"`
-	TargetPath string `json:"targetPath,omitempty"`
+	Operation      string `json:"operation"`
+	SourceID       string `json:"sourceId,omitempty"`
+	ArtifactID     string `json:"artifactId,omitempty"`
+	HostID         string `json:"hostId,omitempty"`
+	TargetPath     string `json:"targetPath,omitempty"`
+	TargetDatabase string `json:"targetDatabase,omitempty"`
 }
 
 func EncodeBackupSource(source BackupSource) string {

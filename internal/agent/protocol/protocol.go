@@ -262,7 +262,7 @@ type DockerResponse struct {
 	Error      string            `json:"error,omitempty"`
 }
 
-// DatabaseRequest is a closed, structured MySQL/MariaDB management protocol.
+// DatabaseRequest is a closed, structured MySQL/MariaDB/PostgreSQL management protocol.
 // Passwords are transient wire fields only; callers must never persist or log
 // them. Identifiers and backup paths are validated by both Panel and Agent.
 type DatabaseRequest struct {

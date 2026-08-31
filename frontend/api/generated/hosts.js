@@ -19,6 +19,12 @@
     error.status = response.status;
     return error;
   }
+  async function requestBlob(path, options) {
+    options = options || {};
+    var response = await fetch((options.baseURL || "") + path, Object.assign({}, options, { credentials: "include" }));
+    if (!response.ok) throw await requestError(response, "V8 request failed");
+    return response;
+  }
   function jsonOptions(options, payload) {
     options = options || {};
     var headers = Object.assign({ "Content-Type": "application/json" }, options.headers || {});
@@ -78,6 +84,38 @@
   function rollbackDeployment(taskID, payload, options) { return request(pathWithID("/api/v8/deployments/{taskId}/rollback", "{taskId}", taskID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function cancelDeployment(taskID, options) { return request(pathWithID("/api/v8/deployments/{taskId}/cancel", "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
   function retryDeployment(taskID, options) { return request(pathWithID("/api/v8/deployments/{taskId}/retry", "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
+  function listAppTemplates(options) { return request("/api/v8/apps" + (options && options.query || ""), options); }
+  function getAppTemplate(templateID, options) { return request(pathWithID("/api/v8/apps/templates/{templateId}", "{templateId}", templateID), options); }
+  function preflightApp(payload, options) { return request("/api/v8/apps/preflight", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function installApp(payload, options) { return request("/api/v8/apps/install", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function listAppInstances(options) { return request("/api/v8/apps/instances" + (options && options.query || ""), options); }
+  function getAppInstance(instanceID, options) { return request(pathWithID("/api/v8/apps/instances/{instanceId}", "{instanceId}", instanceID), options); }
+  function getAppLogs(instanceID, options) { return request(pathWithID("/api/v8/apps/instances/{instanceId}/logs", "{instanceId}", instanceID) + (options && options.query || ""), options); }
+  function appAction(instanceID, payload, options) { return request(pathWithID("/api/v8/apps/instances/{instanceId}/actions", "{instanceId}", instanceID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function updateAppConfig(instanceID, payload, options) { return request(pathWithID("/api/v8/apps/instances/{instanceId}/config", "{instanceId}", instanceID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
+  function upgradeApp(instanceID, payload, options) { return request(pathWithID("/api/v8/apps/instances/{instanceId}/upgrade", "{instanceId}", instanceID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function rollbackApp(instanceID, payload, options) { return request(pathWithID("/api/v8/apps/instances/{instanceId}/rollback", "{instanceId}", instanceID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function uninstallApp(instanceID, payload, options) { return request(pathWithID("/api/v8/apps/instances/{instanceId}/uninstall", "{instanceId}", instanceID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function listAppDeployments(instanceID, options) { return request(pathWithID("/api/v8/apps/instances/{instanceId}/deployments", "{instanceId}", instanceID), options); }
+  function getBackupOverview(options) { return request("/api/v8/backups", options); }
+  function listBackupArtifacts(options) { return request("/api/v8/backups/artifacts" + (options && options.query || ""), options); }
+  function getBackupArtifact(artifactID, options) { return request(pathWithID("/api/v8/backups/artifacts/{artifactId}", "{artifactId}", artifactID), options); }
+  function downloadBackupArtifact(artifactID, options) { return requestBlob(pathWithID("/api/v8/backups/artifacts/{artifactId}/download", "{artifactId}", artifactID), options); }
+  function createBackupArtifact(payload, options) { return request("/api/v8/backups/artifacts", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function verifyBackupArtifact(artifactID, options) { return request(pathWithID("/api/v8/backups/artifacts/{artifactId}/verify", "{artifactId}", artifactID), jsonOptions(Object.assign({}, options, { method: "POST" }), {})); }
+  function deleteBackupArtifact(artifactID, payload, options) { return request(pathWithID("/api/v8/backups/artifacts/{artifactId}", "{artifactId}", artifactID), jsonOptions(Object.assign({}, options, { method: "DELETE" }), payload)); }
+  function preflightBackup(payload, options) { return request("/api/v8/backups/preflight", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function planBackup(payload, options) { return request("/api/v8/backups/plans", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function planBackupRestore(payload, options) { return request("/api/v8/backups/restore-plans", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function executeBackupRestore(artifactID, payload, options) { return request(pathWithID("/api/v8/backups/artifacts/{artifactId}/restore", "{artifactId}", artifactID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function getBackupRestore(restoreJobID, options) { return request(pathWithID("/api/v8/backups/restores/{restoreJobId}", "{restoreJobId}", restoreJobID), options); }
+  function listBackupPolicies(options) { return request("/api/v8/backups/policies", options); }
+  function createBackupPolicy(payload, options) { return request("/api/v8/backups/policies", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function updateBackupPolicy(policyID, payload, options) { return request(pathWithID("/api/v8/backups/policies/{policyId}", "{policyId}", policyID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
+  function deleteBackupPolicy(policyID, payload, options) { return request(pathWithID("/api/v8/backups/policies/{policyId}", "{policyId}", policyID), jsonOptions(Object.assign({}, options, { method: "DELETE" }), payload)); }
+  function enableBackupPolicy(policyID, options) { return request(pathWithID("/api/v8/backups/policies/{policyId}/enable", "{policyId}", policyID), Object.assign({}, options, { method: "POST" })); }
+  function disableBackupPolicy(policyID, options) { return request(pathWithID("/api/v8/backups/policies/{policyId}/disable", "{policyId}", policyID), Object.assign({}, options, { method: "POST" })); }
+  function listBackupStorage(options) { return request("/api/v8/backups/storage", options); }
   function listAIProviders(options) { return request("/api/v8/ai/providers", options); }
   function createAIProvider(payload, options) { return request("/api/v8/ai/providers", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function updateAIProvider(providerID, payload, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}", "{providerId}", providerID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
@@ -116,6 +154,11 @@
     getAICapabilityOverride: getAICapabilityOverride, saveAICapabilityOverride: saveAICapabilityOverride, deleteAICapabilityOverride: deleteAICapabilityOverride,
     listDeploymentCatalog: listDeploymentCatalog, listDeployments: listDeployments, planDeployment: planDeployment, createDeployment: createDeployment,
      getDeployment: getDeployment, getDeploymentLogs: getDeploymentLogs, startDeployment: startDeployment, rollbackDeployment: rollbackDeployment, cancelDeployment: cancelDeployment, retryDeployment: retryDeployment,
-    contractHash: "43bc41f616cda992fb48cf17d1d3ea1b4b1c90a6f7548fd020ae033f2e57b9db"
+    listAppTemplates: listAppTemplates, getAppTemplate: getAppTemplate, preflightApp: preflightApp, installApp: installApp, listAppInstances: listAppInstances,
+    getAppInstance: getAppInstance, getAppLogs: getAppLogs, appAction: appAction, updateAppConfig: updateAppConfig, upgradeApp: upgradeApp, rollbackApp: rollbackApp, uninstallApp: uninstallApp, listAppDeployments: listAppDeployments,
+    getBackupOverview: getBackupOverview, listBackupArtifacts: listBackupArtifacts, getBackupArtifact: getBackupArtifact, downloadBackupArtifact: downloadBackupArtifact, createBackupArtifact: createBackupArtifact, verifyBackupArtifact: verifyBackupArtifact, deleteBackupArtifact: deleteBackupArtifact,
+    preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
+    enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
+    contractHash: "64e13af3070f911ad8165757e218b596d5a0a25409e7a17e5bb1667f3e5f56e2"
   });
 })(globalThis);

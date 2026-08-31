@@ -205,8 +205,9 @@ type SQLiteRepository struct{ DB *sql.DB }
 func NewSQLiteRepository(db *sql.DB, localRoot string) *SQLiteRepository {
 	r := &SQLiteRepository{DB: db}
 	if db != nil {
-		_, _ = db.Exec(`CREATE TABLE IF NOT EXISTS v88_backup_storage (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL, created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS v88_backup_artifacts (id TEXT PRIMARY KEY, name TEXT NOT NULL, source_json TEXT NOT NULL, host_id TEXT NOT NULL, policy_id TEXT NOT NULL, storage_id TEXT NOT NULL, path TEXT NOT NULL, format TEXT NOT NULL, size INTEGER NOT NULL, checksum TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT, state TEXT NOT NULL, verification TEXT NOT NULL, manifest_version TEXT NOT NULL, metadata_json TEXT NOT NULL, locked INTEGER NOT NULL DEFAULT 0); CREATE INDEX IF NOT EXISTS v88_backup_artifacts_created ON v88_backup_artifacts(created_at DESC); CREATE TABLE IF NOT EXISTS v88_backup_policies (id TEXT PRIMARY KEY, name TEXT NOT NULL, source_json TEXT NOT NULL, storage_id TEXT NOT NULL, schedule TEXT NOT NULL, cron TEXT NOT NULL, retention_count INTEGER NOT NULL, max_age_days INTEGER NOT NULL, enabled INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS v88_restore_jobs (id TEXT PRIMARY KEY, artifact_id TEXT NOT NULL, safety_artifact_id TEXT NOT NULL DEFAULT '', task_id TEXT NOT NULL, plan_id TEXT NOT NULL, target_path TEXT NOT NULL, state TEXT NOT NULL, progress INTEGER NOT NULL, cancellable INTEGER NOT NULL, error TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`)
+		_, _ = db.Exec(`CREATE TABLE IF NOT EXISTS v88_backup_storage (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL, created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS v88_backup_artifacts (id TEXT PRIMARY KEY, name TEXT NOT NULL, source_json TEXT NOT NULL, host_id TEXT NOT NULL, policy_id TEXT NOT NULL, storage_id TEXT NOT NULL, path TEXT NOT NULL, format TEXT NOT NULL, size INTEGER NOT NULL, checksum TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT, state TEXT NOT NULL, verification TEXT NOT NULL, manifest_version TEXT NOT NULL, metadata_json TEXT NOT NULL, locked INTEGER NOT NULL DEFAULT 0); CREATE INDEX IF NOT EXISTS v88_backup_artifacts_created ON v88_backup_artifacts(created_at DESC); CREATE TABLE IF NOT EXISTS v88_backup_policies (id TEXT PRIMARY KEY, name TEXT NOT NULL, source_json TEXT NOT NULL, storage_id TEXT NOT NULL, schedule TEXT NOT NULL, cron TEXT NOT NULL, retention_count INTEGER NOT NULL, max_age_days INTEGER NOT NULL, enabled INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS v88_restore_jobs (id TEXT PRIMARY KEY, artifact_id TEXT NOT NULL, safety_artifact_id TEXT NOT NULL DEFAULT '', task_id TEXT NOT NULL, plan_id TEXT NOT NULL, target_path TEXT NOT NULL, target_database TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, progress INTEGER NOT NULL, cancellable INTEGER NOT NULL, error TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`)
 		ensureRestoreSafetyColumn(db)
+		ensureRestoreTargetDatabaseColumn(db)
 		var count int
 		if db.QueryRow(`SELECT COUNT(*) FROM v88_backup_storage`).Scan(&count) == nil && count == 0 {
 			now := time.Now().UTC().Format(time.RFC3339Nano)
@@ -445,14 +446,14 @@ func (r *SQLiteRepository) GetStorage(ctx context.Context, id string) (Storage, 
 	return Storage{}, ErrNotFound
 }
 func (r *SQLiteRepository) SaveRestoreJob(ctx context.Context, j RestoreJob) error {
-	_, err := r.DB.ExecContext(ctx, `INSERT INTO v88_restore_jobs(id,artifact_id,safety_artifact_id,task_id,plan_id,target_path,state,progress,cancellable,error,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET safety_artifact_id=excluded.safety_artifact_id,task_id=excluded.task_id,state=excluded.state,progress=excluded.progress,cancellable=excluded.cancellable,error=excluded.error,updated_at=excluded.updated_at`, j.ID, j.ArtifactID, j.SafetyArtifactID, j.TaskID, j.PlanID, j.TargetPath, j.State, j.Progress, boolValue(j.Cancellable), j.Error, j.CreatedAt.UTC().Format(time.RFC3339Nano), j.UpdatedAt.UTC().Format(time.RFC3339Nano))
+	_, err := r.DB.ExecContext(ctx, `INSERT INTO v88_restore_jobs(id,artifact_id,safety_artifact_id,task_id,plan_id,target_path,target_database,state,progress,cancellable,error,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET safety_artifact_id=excluded.safety_artifact_id,task_id=excluded.task_id,target_database=excluded.target_database,state=excluded.state,progress=excluded.progress,cancellable=excluded.cancellable,error=excluded.error,updated_at=excluded.updated_at`, j.ID, j.ArtifactID, j.SafetyArtifactID, j.TaskID, j.PlanID, j.TargetPath, j.TargetDatabase, j.State, j.Progress, boolValue(j.Cancellable), j.Error, j.CreatedAt.UTC().Format(time.RFC3339Nano), j.UpdatedAt.UTC().Format(time.RFC3339Nano))
 	return err
 }
 func (r *SQLiteRepository) GetRestoreJob(ctx context.Context, id string) (RestoreJob, error) {
 	var j RestoreJob
 	var created, updated string
 	var cancellable int
-	err := r.DB.QueryRowContext(ctx, `SELECT id,artifact_id,safety_artifact_id,task_id,plan_id,target_path,state,progress,cancellable,error,created_at,updated_at FROM v88_restore_jobs WHERE id=?`, id).Scan(&j.ID, &j.ArtifactID, &j.SafetyArtifactID, &j.TaskID, &j.PlanID, &j.TargetPath, &j.State, &j.Progress, &cancellable, &j.Error, &created, &updated)
+	err := r.DB.QueryRowContext(ctx, `SELECT id,artifact_id,safety_artifact_id,task_id,plan_id,target_path,target_database,state,progress,cancellable,error,created_at,updated_at FROM v88_restore_jobs WHERE id=?`, id).Scan(&j.ID, &j.ArtifactID, &j.SafetyArtifactID, &j.TaskID, &j.PlanID, &j.TargetPath, &j.TargetDatabase, &j.State, &j.Progress, &cancellable, &j.Error, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RestoreJob{}, ErrNotFound
 	}
@@ -486,6 +487,30 @@ func ensureRestoreSafetyColumn(db *sql.DB) {
 	}
 	if !found {
 		_, _ = db.Exec(`ALTER TABLE v88_restore_jobs ADD COLUMN safety_artifact_id TEXT NOT NULL DEFAULT ''`)
+	}
+}
+
+func ensureRestoreTargetDatabaseColumn(db *sql.DB) {
+	if db == nil {
+		return
+	}
+	rows, err := db.Query(`PRAGMA table_info(v88_restore_jobs)`)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	found := false
+	for rows.Next() {
+		var cid int
+		var name, columnType string
+		var notNull, primaryKey int
+		var defaultValue any
+		if rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey) == nil && name == "target_database" {
+			found = true
+		}
+	}
+	if !found {
+		_, _ = db.Exec(`ALTER TABLE v88_restore_jobs ADD COLUMN target_database TEXT NOT NULL DEFAULT ''`)
 	}
 }
 

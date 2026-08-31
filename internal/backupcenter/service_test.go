@@ -2,6 +2,8 @@ package backupcenter
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,6 +12,74 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
+
+type databaseExecutorFake struct {
+	backupCalls  int
+	restoreCalls int
+	verifyCalls  int
+}
+
+type applicationExecutorFake struct {
+	backupCalls  int
+	restoreCalls int
+	verifyCalls  int
+}
+
+func (f *applicationExecutorFake) Preflight(context.Context, hosts.User, Source) (map[string]string, error) {
+	return map[string]string{"detail": "application fixture"}, nil
+}
+
+func (f *applicationExecutorFake) Backup(_ context.Context, _ hosts.User, source Source, destination string) (ApplicationBackupResult, error) {
+	f.backupCalls++
+	root := filepath.Dir(destination) + "-app-source"
+	if err := os.MkdirAll(root, 0700); err != nil {
+		return ApplicationBackupResult{}, err
+	}
+	defer os.RemoveAll(root)
+	if err := os.WriteFile(filepath.Join(root, "state"), []byte("fixture"), 0600); err != nil {
+		return ApplicationBackupResult{}, err
+	}
+	_, _, err := buildArchive(sourceForManifest(source), root, destination)
+	if err != nil {
+		return ApplicationBackupResult{}, err
+	}
+	checksum, size, err := sha256File(destination)
+	return ApplicationBackupResult{Checksum: checksum, Size: size, Format: "zip"}, err
+}
+
+func (f *applicationExecutorFake) Restore(context.Context, hosts.User, Source, string) error {
+	f.restoreCalls++
+	return nil
+}
+
+func (f *applicationExecutorFake) VerifyRestore(context.Context, hosts.User, Source) error {
+	f.verifyCalls++
+	return nil
+}
+
+func (f *databaseExecutorFake) Preflight(context.Context, hosts.User, Source) (map[string]string, error) {
+	return map[string]string{"engine": "PASS"}, nil
+}
+
+func (f *databaseExecutorFake) Backup(_ context.Context, _ hosts.User, _ Source, destination string) (DatabaseBackupResult, error) {
+	f.backupCalls++
+	data := []byte("CREATE TABLE v88_fixture (value TEXT);\nINSERT INTO v88_fixture VALUES ('ok');\n")
+	if err := os.WriteFile(destination, data, 0600); err != nil {
+		return DatabaseBackupResult{}, err
+	}
+	digest := sha256.Sum256(data)
+	return DatabaseBackupResult{Size: int64(len(data)), Checksum: hex.EncodeToString(digest[:]), Format: "sql", Metadata: map[string]string{"engine": "postgresql", "toolVersion": "fixture"}}, nil
+}
+
+func (f *databaseExecutorFake) Restore(context.Context, hosts.User, Source, string, string) error {
+	f.restoreCalls++
+	return nil
+}
+
+func (f *databaseExecutorFake) VerifyRestore(context.Context, hosts.User, Source, string) error {
+	f.verifyCalls++
+	return nil
+}
 
 func testPlanID(t *testing.T, service *Service, source Source, storageID string) string {
 	t.Helper()
@@ -112,5 +182,75 @@ func TestRunPolicyIsIdempotentAndAppliesRetention(t *testing.T) {
 	items, err := service.ListArtifacts(context.Background(), ArtifactFilter{Limit: 10})
 	if err != nil || len(items) != 1 {
 		t.Fatalf("retention artifacts=%d err=%v", len(items), err)
+	}
+}
+
+func TestDatabaseBackupAndRestoreUseTypedExecutor(t *testing.T) {
+	root := t.TempDir()
+	storage := filepath.Join(root, "storage")
+	repository := NewMemoryRepository(storage)
+	executor := &databaseExecutorFake{}
+	service := NewService(repository, storage, []string{root}, nil)
+	service.DatabaseExecutor = executor
+	actor := hosts.User{ID: "admin", Role: "admin"}
+	source := Source{ID: "database-source", Kind: SourceDatabase, Name: "PostgreSQL fixture", HostID: "host-1", Engine: "postgresql", Port: 5432, Database: "app", CredentialID: "db-credential"}
+
+	plan, err := service.PlanBackup(context.Background(), PreflightRequest{Source: source, StorageID: "local"})
+	if err != nil || !plan.CanExecute || plan.Status == PreflightBlocked {
+		t.Fatalf("database plan = %#v err=%v", plan, err)
+	}
+	artifact, _, err := service.CreateBackup(context.Background(), actor, CreateRequest{Source: source, PlanID: plan.ID, StorageID: "local", Confirm: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if artifact.Format != "sql" || artifact.Metadata["toolVersion"] != "fixture" || executor.backupCalls != 1 {
+		t.Fatalf("database artifact=%#v executor=%#v", artifact, executor)
+	}
+	if _, _, err := service.VerifyArtifact(context.Background(), actor, artifact.ID); err != nil {
+		t.Fatal(err)
+	}
+	restorePlan, err := service.RestorePlanWithTarget(context.Background(), actor, artifact.ID, "", "app_restore")
+	if err != nil || !restorePlan.CanExecute || restorePlan.TargetDatabase != "app_restore" {
+		t.Fatalf("database restore plan = %#v err=%v", restorePlan, err)
+	}
+	job, _, err := service.ExecuteRestore(context.Background(), actor, artifact.ID, RestoreRequest{TargetDatabase: "app_restore", Confirm: true, IdempotencyKey: "restore-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job.State != RestoreSucceeded || job.TargetDatabase != "app_restore" || executor.restoreCalls != 1 || executor.verifyCalls != 1 {
+		t.Fatalf("database restore job=%#v executor=%#v", job, executor)
+	}
+}
+
+func TestApplicationRestoreUsesSafetyArtifactAndTypedExecutor(t *testing.T) {
+	root := t.TempDir()
+	storage := filepath.Join(root, "storage")
+	repository := NewMemoryRepository(storage)
+	executor := &applicationExecutorFake{}
+	service := NewService(repository, storage, []string{root}, nil)
+	service.ApplicationExecutor = executor
+	actor := hosts.User{ID: "admin", Role: "admin"}
+	source := Source{ID: "application-source", Kind: SourceApplication, Name: "Nginx", HostID: "host-1", ApplicationInstanceID: "app-1"}
+	plan, err := service.PlanBackup(context.Background(), PreflightRequest{Source: source, StorageID: "local"})
+	if err != nil || !plan.CanExecute {
+		t.Fatalf("application plan=%#v err=%v", plan, err)
+	}
+	artifact, _, err := service.CreateBackup(context.Background(), actor, CreateRequest{Source: source, PlanID: plan.ID, StorageID: "local", Confirm: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := service.VerifyArtifact(context.Background(), actor, artifact.ID); err != nil {
+		t.Fatal(err)
+	}
+	restorePlan, err := service.RestorePlan(context.Background(), actor, artifact.ID, "")
+	if err != nil || !restorePlan.CanExecute {
+		t.Fatalf("application restore plan=%#v err=%v", restorePlan, err)
+	}
+	job, _, err := service.ExecuteRestore(context.Background(), actor, artifact.ID, RestoreRequest{Confirm: true, IdempotencyKey: "app-restore-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job.State != RestoreSucceeded || job.SafetyArtifactID == "" || executor.backupCalls != 2 || executor.restoreCalls != 1 || executor.verifyCalls != 1 {
+		t.Fatalf("application restore job=%#v executor=%#v", job, executor)
 	}
 }

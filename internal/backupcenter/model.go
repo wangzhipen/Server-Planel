@@ -91,7 +91,9 @@ type Source struct {
 	Name                  string     `json:"name"`
 	Path                  string     `json:"path,omitempty"`
 	Engine                string     `json:"engine,omitempty"`
+	Port                  int        `json:"port,omitempty"`
 	Database              string     `json:"database,omitempty"`
+	CredentialID          string     `json:"credentialId,omitempty"`
 	ApplicationInstanceID string     `json:"applicationInstanceId,omitempty"`
 	Includes              []string   `json:"includes,omitempty"`
 	Excludes              []string   `json:"excludes,omitempty"`
@@ -156,6 +158,7 @@ type RestorePlan struct {
 	ID                   string     `json:"id"`
 	ArtifactID           string     `json:"artifactId"`
 	TargetPath           string     `json:"targetPath"`
+	TargetDatabase       string     `json:"targetDatabase,omitempty"`
 	SourceKind           SourceKind `json:"sourceKind"`
 	Steps                []string   `json:"steps"`
 	Conflicts            []string   `json:"conflicts"`
@@ -173,6 +176,7 @@ type RestoreJob struct {
 	TaskID           string       `json:"taskId,omitempty"`
 	PlanID           string       `json:"planId"`
 	TargetPath       string       `json:"targetPath"`
+	TargetDatabase   string       `json:"targetDatabase,omitempty"`
 	State            RestoreState `json:"state"`
 	Progress         int          `json:"progress"`
 	Cancellable      bool         `json:"cancellable"`
@@ -244,6 +248,7 @@ type PreflightRequest struct {
 
 type RestoreRequest struct {
 	TargetPath        string `json:"targetPath"`
+	TargetDatabase    string `json:"targetDatabase,omitempty"`
 	Confirm           bool   `json:"confirm"`
 	Force             bool   `json:"force"`
 	SafetyBackupReady bool   `json:"safetyBackupReady"`
@@ -261,6 +266,13 @@ func (s Source) Validate() error {
 		}
 	case SourceDatabase:
 		if strings.TrimSpace(s.Engine) == "" || strings.TrimSpace(s.Database) == "" {
+			return ErrInvalid
+		}
+		engine := strings.ToLower(strings.TrimSpace(s.Engine))
+		if engine != "mysql" && engine != "mariadb" && engine != "postgres" && engine != "postgresql" {
+			return ErrInvalid
+		}
+		if s.Port < 0 || s.Port > 65535 {
 			return ErrInvalid
 		}
 	case SourceApplication:
@@ -443,6 +455,19 @@ func cronFieldMatches(value string, target, minimum, maximum int) bool {
 func validTargetPath(value string) bool {
 	clean := filepath.Clean(strings.TrimSpace(value))
 	return clean != "." && filepath.IsAbs(clean) && !strings.Contains(clean, "..")
+}
+
+func validDatabaseIdentifier(value string) bool {
+	value = strings.TrimSpace(value)
+	if value == "" || len(value) > 64 {
+		return false
+	}
+	for _, char := range value {
+		if !(char == '_' || char == '$' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9') {
+			return false
+		}
+	}
+	return true
 }
 
 func normalizeName(value string) string {

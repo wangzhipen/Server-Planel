@@ -97,9 +97,15 @@ func (h *BackupHandler) DownloadArtifact(c *gin.Context) {
 		writeBackupError(c, backupcenter.ErrNotFound)
 		return
 	}
-	c.Header("Content-Type", "application/zip")
-	c.Header("Content-Disposition", `attachment; filename="`+item.ID+`.zip"`)
-	http.ServeContent(c.Writer, c.Request, item.ID+".zip", info.ModTime(), file)
+	contentType, extension := "application/octet-stream", ".bin"
+	if item.Format == "zip" {
+		contentType, extension = "application/zip", ".zip"
+	} else if item.Format == "sql" {
+		contentType, extension = "application/sql", ".sql"
+	}
+	c.Header("Content-Type", contentType)
+	c.Header("Content-Disposition", `attachment; filename="`+item.ID+extension+`"`)
+	http.ServeContent(c.Writer, c.Request, item.ID+extension, info.ModTime(), file)
 }
 
 func (h *BackupHandler) CreateArtifact(c *gin.Context) {
@@ -151,12 +157,16 @@ func (h *BackupHandler) DeleteArtifact(c *gin.Context) {
 }
 
 func (h *BackupHandler) Preflight(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
 	var input generated.V8BackupPreflightRequest
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "预检参数无效"})
 		return
 	}
-	status, checks, err := h.service.Preflight(c.Request.Context(), backupcenter.PreflightRequest{Source: sourceFromInput(input.Source), StorageID: input.StorageId})
+	status, checks, err := h.service.PreflightAs(c.Request.Context(), actor, backupcenter.PreflightRequest{Source: sourceFromInput(input.Source), StorageID: input.StorageId})
 	if status == backupcenter.PreflightBlocked {
 		c.JSON(http.StatusOK, gin.H{"success": false, "status": status, "checks": checks})
 		return
@@ -169,12 +179,16 @@ func (h *BackupHandler) Preflight(c *gin.Context) {
 }
 
 func (h *BackupHandler) Plan(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
 	var input generated.V8BackupPlanRequest
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "备份计划参数无效"})
 		return
 	}
-	plan, err := h.service.PlanBackup(c.Request.Context(), backupcenter.PreflightRequest{Source: sourceFromInput(input.Source), StorageID: input.StorageId})
+	plan, err := h.service.PlanBackupAs(c.Request.Context(), actor, backupcenter.PreflightRequest{Source: sourceFromInput(input.Source), StorageID: input.StorageId})
 	if err != nil {
 		writeBackupError(c, err)
 		return
@@ -196,7 +210,7 @@ func (h *BackupHandler) RestorePlan(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "恢复计划参数无效"})
 		return
 	}
-	plan, err := h.service.RestorePlan(c.Request.Context(), actor, input.ArtifactId, input.TargetPath)
+	plan, err := h.service.RestorePlanWithTarget(c.Request.Context(), actor, input.ArtifactId, input.TargetPath, input.TargetDatabase)
 	if err != nil {
 		writeBackupError(c, err)
 		return
@@ -214,7 +228,7 @@ func (h *BackupHandler) ExecuteRestore(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "恢复确认参数无效"})
 		return
 	}
-	job, task, err := h.service.ExecuteRestore(c.Request.Context(), actor, c.Param("artifactId"), backupcenter.RestoreRequest{TargetPath: input.TargetPath, Confirm: input.Confirm, Force: input.Force, SafetyBackupReady: input.SafetyBackupReady, IdempotencyKey: input.IdempotencyKey})
+	job, task, err := h.service.ExecuteRestore(c.Request.Context(), actor, c.Param("artifactId"), backupcenter.RestoreRequest{TargetPath: input.TargetPath, TargetDatabase: input.TargetDatabase, Confirm: input.Confirm, Force: input.Force, SafetyBackupReady: input.SafetyBackupReady, IdempotencyKey: input.IdempotencyKey})
 	if err != nil {
 		writeBackupError(c, err)
 		return
@@ -308,7 +322,7 @@ func (h *BackupHandler) Storage(c *gin.Context) {
 }
 
 func sourceFromInput(input generated.V8BackupSource) backupcenter.Source {
-	return backupcenter.Source{ID: input.ID, Kind: backupcenter.SourceKind(input.Kind), HostID: input.HostID, Name: input.Name, Path: input.Path, Engine: input.Engine, Database: input.Database, ApplicationInstanceID: input.ApplicationInstanceId, Includes: input.Includes, Excludes: input.Excludes}
+	return backupcenter.Source{ID: input.ID, Kind: backupcenter.SourceKind(input.Kind), HostID: input.HostID, Name: input.Name, Path: input.Path, Engine: input.Engine, Port: input.Port, Database: input.Database, CredentialID: input.CredentialId, ApplicationInstanceID: input.ApplicationInstanceId, Includes: input.Includes, Excludes: input.Excludes}
 }
 func mapBackupArtifact(item backupcenter.Artifact) gin.H {
 	return gin.H{"id": item.ID, "name": item.Name, "source": item.Source, "hostId": item.HostID, "policyId": item.PolicyID, "storageId": item.StorageID, "format": item.Format, "size": item.Size, "checksum": item.Checksum, "createdAt": item.CreatedAt.UTC().Format(timeFormat), "expiresAt": optionalTime(item.ExpiresAt), "state": item.State, "verification": item.Verification, "manifestVersion": item.ManifestVersion, "metadata": item.Metadata, "locked": item.Locked}

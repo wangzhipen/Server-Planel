@@ -24,6 +24,9 @@ var allowedActions = map[string]struct{}{
 
 func NormalizeEngine(value string) string {
 	value = strings.ToLower(strings.TrimSpace(value))
+	if value == "postgres" || value == "postgresql" {
+		return "postgresql"
+	}
 	if value == "mariadb" {
 		return value
 	}
@@ -89,6 +92,14 @@ func ValidateRequest(request protocol.DatabaseRequest, backupRoots []string) err
 		return ErrInvalid
 	}
 	action := strings.ToLower(strings.TrimSpace(request.Action))
+	engine := NormalizeEngine(request.Engine)
+	if engine == "postgresql" {
+		switch action {
+		case "status", "size", "list_databases", "backup", "restore":
+		default:
+			return ErrInvalid
+		}
+	}
 	if request.Database != "" && !SafeIdentifier(request.Database) || request.User != "" && !SafeIdentifier(request.User) {
 		return ErrInvalid
 	}

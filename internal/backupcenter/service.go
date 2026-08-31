@@ -23,15 +23,17 @@ const backupPlanTTL = 15 * time.Minute
 // safety and restore planning; remote execution is deliberately supplied by a
 // small executor seam so the browser cannot turn this module into a shell.
 type Service struct {
-	Repository    Repository
-	StorageRoot   string
-	AllowedRoots  []string
-	Tasks         *taskcenter.Service
-	Now           func() time.Time
-	mu            sync.Mutex
-	idempotency   map[string]string
-	plans         map[string]BackupPlan
-	activeRestore map[string]struct{}
+	Repository          Repository
+	StorageRoot         string
+	AllowedRoots        []string
+	Tasks               *taskcenter.Service
+	DatabaseExecutor    DatabaseExecutor
+	ApplicationExecutor ApplicationExecutor
+	Now                 func() time.Time
+	mu                  sync.Mutex
+	idempotency         map[string]string
+	plans               map[string]BackupPlan
+	activeRestore       map[string]struct{}
 }
 
 func NewService(repository Repository, storageRoot string, allowedRoots []string, tasks *taskcenter.Service) *Service {
@@ -85,7 +87,18 @@ func (s *Service) storage(ctx context.Context, id string) (Storage, error) {
 	return storage, nil
 }
 
+// Preflight keeps the original public seam for callers that only validate
+// local/file sources.  Remote database probing must use PreflightAs so the
+// executor receives the authenticated actor rather than a fabricated user.
 func (s *Service) Preflight(ctx context.Context, request PreflightRequest) (PreflightStatus, []map[string]string, error) {
+	return s.preflight(ctx, hosts.User{}, request)
+}
+
+func (s *Service) PreflightAs(ctx context.Context, actor hosts.User, request PreflightRequest) (PreflightStatus, []map[string]string, error) {
+	return s.preflight(ctx, actor, request)
+}
+
+func (s *Service) preflight(ctx context.Context, actor hosts.User, request PreflightRequest) (PreflightStatus, []map[string]string, error) {
 	if s == nil || s.Repository == nil {
 		return PreflightBlocked, nil, ErrUnavailable
 	}
@@ -123,8 +136,22 @@ func (s *Service) Preflight(ctx context.Context, request PreflightRequest) (Pref
 		} else {
 			add("source-path", "PASS", "源路径通过规范化校验")
 		}
-	} else if request.Source.Kind == SourceDatabase || request.Source.Kind == SourceApplication {
-		add("remote-executor", "WARNING", "当前仅配置本地归档执行器，远程数据库/应用执行需由 Agent 能力提供")
+	} else if request.Source.Kind == SourceDatabase {
+		if s.DatabaseExecutor == nil {
+			add("database-executor", "BLOCKED", "数据库备份执行器未配置")
+		} else if details, probeErr := s.DatabaseExecutor.Preflight(ctx, actor, request.Source); probeErr != nil {
+			add("database-executor", "BLOCKED", safeError(probeErr))
+		} else {
+			add("database-executor", "PASS", details["detail"])
+		}
+	} else if request.Source.Kind == SourceApplication {
+		if s.ApplicationExecutor == nil {
+			add("application-executor", "BLOCKED", "应用实例执行器未配置")
+		} else if details, probeErr := s.ApplicationExecutor.Preflight(ctx, actor, request.Source); probeErr != nil {
+			add("application-executor", "BLOCKED", safeError(probeErr))
+		} else {
+			add("application-executor", "PASS", details["detail"])
+		}
 	}
 	if free, known := storageFreeBytes(storage.Root); known {
 		if free <= 0 {
@@ -144,16 +171,28 @@ func (s *Service) Preflight(ctx context.Context, request PreflightRequest) (Pref
 // informational and short-lived: execution never trusts a plan or a browser
 // boolean as proof that a safety check passed.
 func (s *Service) PlanBackup(ctx context.Context, request PreflightRequest) (BackupPlan, error) {
+	return s.planBackup(ctx, hosts.User{}, request)
+}
+
+func (s *Service) PlanBackupAs(ctx context.Context, actor hosts.User, request PreflightRequest) (BackupPlan, error) {
+	return s.planBackup(ctx, actor, request)
+}
+
+func (s *Service) planBackup(ctx context.Context, actor hosts.User, request PreflightRequest) (BackupPlan, error) {
 	plan := BackupPlan{
 		ID: uuid.NewString(), Source: request.Source, StorageID: request.StorageID,
 		Steps:    []string{"校验备份源与存储", "生成带 manifest 与 SHA-256 的 Artifact", "进入共享 Task Center 并完成状态收敛"},
 		Warnings: []string{}, RequiresConfirm: true, Cancellable: false, CreatedAt: s.now(),
 	}
-	status, checks, err := s.Preflight(ctx, request)
+	status, checks, err := s.preflight(ctx, actor, request)
 	plan.Status, plan.Checks = status, checks
-	if request.Source.Kind == SourceDatabase || request.Source.Kind == SourceApplication {
+	if request.Source.Kind == SourceDatabase && s.DatabaseExecutor == nil {
 		plan.Status = PreflightBlocked
-		plan.Warnings = append(plan.Warnings, "当前版本尚未接入数据库/应用 Agent 执行器，不能创建可恢复 Artifact")
+		plan.Warnings = append(plan.Warnings, "数据库备份执行器未配置，不能创建可恢复 Artifact")
+	}
+	if request.Source.Kind == SourceApplication && s.ApplicationExecutor == nil {
+		plan.Status = PreflightBlocked
+		plan.Warnings = append(plan.Warnings, "应用实例执行器未配置，不能创建可恢复 Artifact")
 	}
 	if err != nil {
 		plan.Status = PreflightBlocked
@@ -214,7 +253,7 @@ func (s *Service) CreateBackup(ctx context.Context, actor hosts.User, request Cr
 	// Plans are only a short-lived proof that the caller completed the
 	// preflight stage. Recompute every check immediately before writing an
 	// artifact so the plan itself is never treated as authorization.
-	plan, err = s.PlanBackup(ctx, PreflightRequest{Source: request.Source, StorageID: request.StorageID})
+	plan, err = s.PlanBackupAs(ctx, actor, PreflightRequest{Source: request.Source, StorageID: request.StorageID})
 	if err != nil {
 		return Artifact{}, taskcenter.Task{}, err
 	}
@@ -264,19 +303,79 @@ func (s *Service) CreateBackup(ctx context.Context, actor hosts.User, request Cr
 	if sourcePath, pathErr := canonicalExistingPath(request.Source.Path, s.AllowedRoots); pathErr == nil && withinPath(sourcePath, destination) {
 		return Artifact{}, task, ErrConflict
 	}
-	manifest, size, buildErr := buildArchive(request.Source, request.Source.Path, destination)
-	if buildErr != nil {
-		return Artifact{}, task, buildErr
+	var manifest archiveManifest
+	var size int64
+	var checksum string
+	format := "zip"
+	manifestVersionValue := manifestVersion
+	metadata := map[string]string{}
+	if request.Source.Kind == SourceDatabase {
+		if s.DatabaseExecutor == nil {
+			return Artifact{}, task, ErrUnsupported
+		}
+		result, backupErr := s.DatabaseExecutor.Backup(ctx, actor, request.Source, destination)
+		if backupErr != nil {
+			return Artifact{}, task, backupErr
+		}
+		size, checksum, format = result.Size, strings.TrimSpace(result.Checksum), strings.TrimSpace(result.Format)
+		if format == "" {
+			format = "sql"
+		}
+		for key, value := range result.Metadata {
+			metadata[key] = value
+		}
+		if size <= 0 {
+			_, size, backupErr = sha256File(destination)
+			if backupErr != nil {
+				return Artifact{}, task, backupErr
+			}
+		}
+		if checksum == "" {
+			checksum, _, backupErr = sha256File(destination)
+			if backupErr != nil {
+				return Artifact{}, task, backupErr
+			}
+		}
+		manifestVersionValue = ""
+	} else if request.Source.Kind == SourceApplication {
+		if s.ApplicationExecutor == nil {
+			return Artifact{}, task, ErrUnsupported
+		}
+		result, backupErr := s.ApplicationExecutor.Backup(ctx, actor, request.Source, destination)
+		if backupErr != nil {
+			return Artifact{}, task, backupErr
+		}
+		size, checksum, format = result.Size, strings.TrimSpace(result.Checksum), strings.TrimSpace(result.Format)
+		if format == "" {
+			format = "zip"
+		}
+		for key, value := range result.Metadata {
+			metadata[key] = value
+		}
+		if size <= 0 || checksum == "" {
+			checksum, size, backupErr = sha256File(destination)
+			if backupErr != nil {
+				return Artifact{}, task, backupErr
+			}
+		}
+		manifestVersionValue = manifestVersion
+	} else {
+		var buildErr error
+		manifest, size, buildErr = buildArchive(request.Source, request.Source.Path, destination)
+		if buildErr != nil {
+			return Artifact{}, task, buildErr
+		}
+		var hashErr error
+		checksum, _, hashErr = sha256File(destination)
+		if hashErr != nil {
+			return Artifact{}, task, hashErr
+		}
+		metadata["entryCount"] = fmt.Sprint(len(manifest.Entries))
 	}
-	checksum, _, hashErr := sha256File(destination)
-	if hashErr != nil {
-		return Artifact{}, task, hashErr
-	}
-	metadata := map[string]string{"entryCount": fmt.Sprint(len(manifest.Entries))}
 	if request.PlanID != "" {
 		metadata["planId"] = request.PlanID
 	}
-	artifact := Artifact{ID: id, Name: normalizeName(request.Source.Name), Source: request.Source, HostID: request.Source.HostID, PolicyID: request.PolicyID, StorageID: storage.ID, Path: destination, Format: "zip", Size: size, Checksum: checksum, CreatedAt: now, State: ArtifactSucceeded, Verification: VerificationNotVerified, ManifestVersion: manifest.Version, Metadata: metadata}
+	artifact := Artifact{ID: id, Name: normalizeName(request.Source.Name), Source: request.Source, HostID: request.Source.HostID, PolicyID: request.PolicyID, StorageID: storage.ID, Path: destination, Format: format, Size: size, Checksum: checksum, CreatedAt: now, State: ArtifactSucceeded, Verification: VerificationNotVerified, ManifestVersion: manifestVersionValue, Metadata: metadata}
 	if err = s.Repository.SaveArtifact(ctx, artifact); err != nil {
 		return Artifact{}, task, err
 	}
@@ -337,7 +436,18 @@ func (s *Service) VerifyArtifactWithTask(ctx context.Context, actor hosts.User, 
 	if task.ID != "" {
 		defer s.finishTask(ctx, actor, task, &err)
 	}
-	if verifyErr := verifyArchive(item.Path, item.Checksum); verifyErr != nil {
+	verifyErr := error(nil)
+	if item.Source.Kind == SourceDatabase {
+		actual, size, hashErr := sha256File(item.Path)
+		if hashErr != nil {
+			verifyErr = hashErr
+		} else if size <= 0 || !strings.EqualFold(actual, item.Checksum) {
+			verifyErr = ErrChecksum
+		}
+	} else {
+		verifyErr = verifyArchive(item.Path, item.Checksum)
+	}
+	if verifyErr != nil {
 		verification.State = VerificationFailed
 		verification.Error = safeError(verifyErr)
 		item.Verification = VerificationFailed
@@ -362,12 +472,60 @@ func (s *Service) VerifyArtifactWithTask(ctx context.Context, actor hosts.User, 
 }
 
 func (s *Service) RestorePlan(ctx context.Context, actor hosts.User, artifactID, targetPath string) (RestorePlan, error) {
+	return s.RestorePlanWithTarget(ctx, actor, artifactID, targetPath, "")
+}
+
+func (s *Service) RestorePlanWithTarget(ctx context.Context, actor hosts.User, artifactID, targetPath, targetDatabase string) (RestorePlan, error) {
 	if !actorCanRead(actor) {
 		return RestorePlan{}, ErrRestoreNotAllowed
 	}
 	item, err := s.Repository.GetArtifact(ctx, artifactID)
 	if err != nil {
 		return RestorePlan{}, err
+	}
+	if item.Source.Kind == SourceDatabase {
+		targetDatabase = strings.TrimSpace(targetDatabase)
+		if targetDatabase == "" {
+			targetDatabase = strings.TrimSpace(item.Source.Database)
+		}
+		if !validDatabaseIdentifier(targetDatabase) {
+			return RestorePlan{}, ErrInvalid
+		}
+		plan := RestorePlan{ID: uuid.NewString(), ArtifactID: artifactID, TargetDatabase: targetDatabase, SourceKind: item.Source.Kind, Steps: []string{"校验数据库 Dump SHA256", "创建恢复前安全备份", "导入目标数据库并执行恢复后连接校验"}, Conflicts: []string{}, Warnings: []string{}, RequiresConfirm: true, RequiresSafetyBackup: true, Cancellable: false, CanExecute: s.DatabaseExecutor != nil}
+		if s.DatabaseExecutor == nil {
+			plan.Warnings = append(plan.Warnings, "数据库恢复执行器未配置")
+		}
+		if item.Verification != VerificationVerified {
+			plan.Warnings = append(plan.Warnings, "Artifact 尚未完成完整性校验")
+			plan.CanExecute = false
+		}
+		if plan.CanExecute {
+			if _, probeErr := s.DatabaseExecutor.Preflight(ctx, actor, item.Source); probeErr != nil {
+				plan.Warnings = append(plan.Warnings, "目标数据库连接或执行器预检未通过: "+safeError(probeErr))
+				plan.CanExecute = false
+			}
+		}
+		return plan, nil
+	}
+	if item.Source.Kind == SourceApplication {
+		if strings.TrimSpace(item.Source.ApplicationInstanceID) == "" {
+			return RestorePlan{}, ErrInvalid
+		}
+		plan := RestorePlan{ID: uuid.NewString(), ArtifactID: artifactID, SourceKind: item.Source.Kind, Steps: []string{"校验应用 Artifact SHA256 与 manifest", "创建恢复前应用安全备份", "恢复配置与持久化卷并执行应用健康检查"}, Conflicts: []string{}, Warnings: []string{}, RequiresConfirm: true, RequiresSafetyBackup: true, Cancellable: false, CanExecute: s.ApplicationExecutor != nil}
+		if s.ApplicationExecutor == nil {
+			plan.Warnings = append(plan.Warnings, "应用实例执行器未配置")
+		}
+		if item.Verification != VerificationVerified {
+			plan.Warnings = append(plan.Warnings, "Artifact 尚未完成完整性校验")
+			plan.CanExecute = false
+		}
+		if plan.CanExecute {
+			if _, probeErr := s.ApplicationExecutor.Preflight(ctx, actor, item.Source); probeErr != nil {
+				plan.Warnings = append(plan.Warnings, "应用实例或持久化数据预检未通过: "+safeError(probeErr))
+				plan.CanExecute = false
+			}
+		}
+		return plan, nil
 	}
 	target, err := canonicalRestorePath(targetPath, s.AllowedRoots)
 	if err != nil {
@@ -405,7 +563,7 @@ func (s *Service) ExecuteRestore(ctx context.Context, actor hosts.User, artifact
 			}
 		}
 	}
-	plan, err := s.RestorePlan(ctx, actor, artifactID, request.TargetPath)
+	plan, err := s.RestorePlanWithTarget(ctx, actor, artifactID, request.TargetPath, request.TargetDatabase)
 	if err != nil {
 		return RestoreJob{}, taskcenter.Task{}, err
 	}
@@ -418,6 +576,15 @@ func (s *Service) ExecuteRestore(ctx context.Context, actor hosts.User, artifact
 	item, err := s.Repository.GetArtifact(ctx, artifactID)
 	if err != nil {
 		return RestoreJob{}, taskcenter.Task{}, err
+	}
+	if !plan.CanExecute {
+		return RestoreJob{}, taskcenter.Task{}, ErrPreflightBlocked
+	}
+	if item.Source.Kind == SourceDatabase {
+		return s.executeDatabaseRestore(ctx, actor, item, plan, request)
+	}
+	if item.Source.Kind == SourceApplication {
+		return s.executeApplicationRestore(ctx, actor, item, plan, request)
 	}
 	if err = verifyArchive(item.Path, item.Checksum); err != nil {
 		return RestoreJob{}, taskcenter.Task{}, err
@@ -489,7 +656,7 @@ func (s *Service) ExecuteRestore(ctx context.Context, actor hosts.User, artifact
 		if err = s.Repository.SaveRestoreJob(ctx, job); err != nil {
 			return job, task, err
 		}
-		safetyPlan, safetyPlanErr := s.PlanBackup(ctx, PreflightRequest{Source: item.Source, StorageID: item.StorageID})
+		safetyPlan, safetyPlanErr := s.PlanBackupAs(ctx, actor, PreflightRequest{Source: item.Source, StorageID: item.StorageID})
 		if safetyPlanErr != nil || !safetyPlan.CanExecute {
 			if safetyPlanErr == nil {
 				safetyPlanErr = ErrPreflightBlocked
@@ -671,7 +838,7 @@ func (s *Service) RunPolicy(ctx context.Context, actor hosts.User, policy Policy
 			return Artifact{}, taskcenter.Task{}, false, nil
 		}
 	}
-	plan, err := s.PlanBackup(ctx, PreflightRequest{Source: policy.Source, StorageID: policy.StorageID})
+	plan, err := s.PlanBackupAs(ctx, actor, PreflightRequest{Source: policy.Source, StorageID: policy.StorageID})
 	if err != nil || !plan.CanExecute {
 		if err == nil {
 			err = ErrPreflightBlocked

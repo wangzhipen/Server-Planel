@@ -112,6 +112,7 @@ schema:
       variables: object[]
       secrets: object[]
       healthCheck: object
+      backupSpec: object
       dependencies: object[]
       versions: object[]
       deployment: object

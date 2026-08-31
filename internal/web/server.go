@@ -303,6 +303,19 @@ func NewServer(services Services) *Server {
 		}
 		services.BackupCenter = backupcenter.NewService(backupRepository, backupRoot, allowedRoots, services.TaskCenter)
 	}
+	if services.BackupCenter.DatabaseExecutor == nil {
+		services.BackupCenter.DatabaseExecutor = backupcenter.NewRemoteDatabaseExecutor(backupcenter.RemoteDatabaseExecutorOptions{
+			Hosts: services.Hosts, Agents: services.Agents, Credentials: services.Credentials,
+			Direct: remote.NewDirectResolver(services.Hosts, services.Credentials), SSH: services.SSH,
+			HostKey: services.HostKey, Sessions: services.AgentSessions, Tunnel: services.AgentTunnel,
+		})
+	}
+	if services.BackupCenter.ApplicationExecutor == nil {
+		services.BackupCenter.ApplicationExecutor = backupcenter.NewRemoteApplicationExecutor(backupcenter.RemoteApplicationExecutorOptions{
+			Applications: services.AppCenter, Files: fileWorkspace, Config: services.AppCenter,
+			Health: services.AppCenter, Quiescer: services.AppCenter,
+		})
+	}
 	if services.MCPRegistry == nil {
 		services.MCPRegistry = mcp.NewRegistry(services.Database)
 		if err := services.MCPRegistry.Register(mcp.NewLinuxConnector(services.Operations)); err != nil {

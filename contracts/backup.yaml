@@ -122,7 +122,9 @@ schema:
       name: string
       path: string
       engine: string
+      port: integer
       database: string
+      credentialId: string
       applicationInstanceId: string
       includes: string[]
       excludes: string[]
@@ -188,6 +190,7 @@ schema:
     fields:
       artifactId: string
       targetPath: string
+      targetDatabase: string
   V8BackupRestorePlanResult:
     fields:
       success: boolean
@@ -195,6 +198,7 @@ schema:
   V8BackupRestoreRequest:
     fields:
       targetPath: string
+      targetDatabase: string
       confirm: boolean
       force: boolean
       safetyBackupReady: boolean

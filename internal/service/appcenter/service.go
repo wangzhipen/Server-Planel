@@ -360,6 +360,90 @@ func (s *Service) GetInstance(ctx context.Context, actor hosts.User, id string) 
 	return item, nil
 }
 
+// VerifyHealth performs the same loopback-only health probe used by the
+// application lifecycle. It is exposed as a narrow restore boundary so a
+// backup restore cannot report success from file transfer alone.
+func (s *Service) VerifyHealth(ctx context.Context, actor hosts.User, id string) error {
+	item, err := s.GetInstance(ctx, actor, id)
+	if err != nil {
+		return err
+	}
+	template, err := s.GetTemplate(ctx, item.TemplateID)
+	if err != nil {
+		return err
+	}
+	if s.Docker == nil {
+		return coreapp.ErrUnsupported
+	}
+	hostPort := 0
+	for _, binding := range item.Ports {
+		if binding.ContainerPort == template.HealthCheck.Port {
+			hostPort = binding.HostPort
+			break
+		}
+	}
+	if hostPort < 1 || hostPort > 65535 {
+		return coreapp.ErrInvalidConfiguration
+	}
+	request := protocol.DockerRequest{HealthMethod: "GET", ExpectedStatus: 200, HealthTimeout: 10}
+	switch template.HealthCheck.Type {
+	case "http":
+		request.Action = "health_http"
+		request.HealthURL = fmt.Sprintf("http://127.0.0.1:%d%s", hostPort, template.HealthCheck.Path)
+	case "tcp":
+		request.Action = "health_tcp"
+		request.HealthURL = fmt.Sprintf("tcp://127.0.0.1:%d", hostPort)
+	default:
+		return coreapp.ErrUnsupported
+	}
+	response, err := s.Docker.Action(ctx, actor, item.HostID, request)
+	if err != nil {
+		return err
+	}
+	if !response.Success {
+		return fmt.Errorf("application health check failed")
+	}
+	item.Health = coreapp.AppHealth{Status: "healthy", CheckedAt: s.now().UTC().Format(time.RFC3339Nano)}
+	item.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
+	_, err = s.Instances.Update(ctx, item)
+	return err
+}
+
+// RestoreConfiguration is the application-facing restore seam used by
+// Backup Center. It deliberately accepts public values only; secret values
+// remain in the vault and are never serialized into backup artifacts.
+func (s *Service) RestoreConfiguration(ctx context.Context, actor hosts.User, id string, values map[string]any) error {
+	copyValues := map[string]any{}
+	for key, value := range values {
+		copyValues[key] = value
+	}
+	_, err := s.UpdateConfig(ctx, actor, id, ConfigUpdateInput{Values: copyValues, Confirm: true})
+	return err
+}
+
+// Quiesce stops a running application before a consistency-sensitive backup
+// or restore and returns a closure that resumes it. Stopped instances remain
+// stopped, so a backup never changes their lifecycle state unexpectedly.
+func (s *Service) Quiesce(ctx context.Context, actor hosts.User, id string) (func() error, error) {
+	item, err := s.GetInstance(ctx, actor, id)
+	if err != nil {
+		return nil, err
+	}
+	if item.Status == coreapp.InstanceStopped {
+		return func() error { return nil }, nil
+	}
+	if item.Status != coreapp.InstanceRunning && item.Status != coreapp.InstanceDegraded {
+		return nil, coreapp.ErrConflict
+	}
+	if _, _, err = s.Action(ctx, actor, id, ActionInput{Action: "stop", Confirm: true}); err != nil {
+		return nil, err
+	}
+	return func() error {
+		_, _, resumeErr := s.Action(context.Background(), actor, id, ActionInput{Action: "start", Confirm: true})
+		return resumeErr
+	}, nil
+}
+
 func (s *Service) Logs(ctx context.Context, actor hosts.User, id string, tail int) ([]string, error) {
 	item, err := s.GetInstance(ctx, actor, id)
 	if err != nil {

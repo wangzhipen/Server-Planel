@@ -61,6 +61,7 @@ type AppTemplate struct {
 	Variables            []ConfigField        `json:"variables"`
 	Secrets              []ConfigField        `json:"secrets"`
 	HealthCheck          HealthCheckSpec      `json:"healthCheck"`
+	BackupSpec           BackupSpec           `json:"backupSpec"`
 	Dependencies         []DependencySpec     `json:"dependencies"`
 	Versions             []AppTemplateVersion `json:"versions"`
 	Deployment           DeploymentSpec       `json:"deployment"`
@@ -117,6 +118,16 @@ type HealthCheckSpec struct {
 	Port     int    `json:"port,omitempty"`
 	Service  string `json:"service,omitempty"`
 	Interval int    `json:"intervalSeconds"`
+}
+
+// BackupSpec is a closed, declarative application data contract. Paths are
+// resolved from the instance's validated volume bindings; templates cannot
+// inject shell hooks or arbitrary filesystem roots.
+type BackupSpec struct {
+	IncludeCompose       bool     `json:"includeCompose"`
+	IncludeConfiguration bool     `json:"includeConfiguration"`
+	VolumeNames          []string `json:"volumeNames"`
+	RequiresQuiesce      bool     `json:"requiresQuiesce"`
 }
 
 type DependencySpec struct {
@@ -296,6 +307,20 @@ func (t AppTemplate) Validate() error {
 			return ErrInvalidTemplate
 		}
 	}
+	if t.BackupSpec.IncludeCompose == false && t.BackupSpec.IncludeConfiguration == false && len(t.BackupSpec.VolumeNames) == 0 {
+		return ErrInvalidTemplate
+	}
+	backupVolumes := map[string]bool{}
+	for _, volume := range t.Volumes {
+		backupVolumes[volume.Name] = volume.Persistent
+	}
+	seenBackupVolumes := map[string]bool{}
+	for _, name := range t.BackupSpec.VolumeNames {
+		if !safeKey.MatchString(name) || seenBackupVolumes[name] || !backupVolumes[name] {
+			return ErrInvalidTemplate
+		}
+		seenBackupVolumes[name] = true
+	}
 	if t.HealthCheck.Type != "http" && t.HealthCheck.Type != "tcp" && t.HealthCheck.Type != "container" {
 		return ErrInvalidTemplate
 	}
@@ -357,6 +382,7 @@ func cloneTemplate(item AppTemplate) AppTemplate {
 	result.Volumes = append([]VolumeSpec(nil), item.Volumes...)
 	result.Variables = append([]ConfigField(nil), item.Variables...)
 	result.Secrets = append([]ConfigField(nil), item.Secrets...)
+	result.BackupSpec.VolumeNames = append([]string(nil), item.BackupSpec.VolumeNames...)
 	result.Dependencies = append([]DependencySpec(nil), item.Dependencies...)
 	result.Versions = append([]AppTemplateVersion(nil), item.Versions...)
 	result.Deployment.Labels = map[string]string{}
