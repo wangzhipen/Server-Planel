@@ -63,7 +63,7 @@ export function BackupCenterPage({
     { passSignal: true, dedupKey: `v88-backup-artifact-${artifactIdFromPath || "none"}` },
   );
   const [selected, setSelected] = useState<V8BackupArtifact>();
-  const [sourceKind, setSourceKind] = useState("files");
+  const [sourceKind, setSourceKind] = useState(applicationInstanceId ? "application" : "files");
   const [sourceName, setSourceName] = useState("应用文件备份");
   const [sourcePath, setSourcePath] = useState("");
   const [acting, setActing] = useState(false);
@@ -98,6 +98,13 @@ export function BackupCenterPage({
   useEffect(() => {
     if (artifactDetail.data) setSelected(artifactDetail.data);
   }, [artifactDetail.data]);
+
+  useEffect(() => {
+    setSourceKind(applicationInstanceId ? "application" : "files");
+    setSourcePath("");
+    setPreflight(applicationInstanceId ? { status: "BLOCKED", checks: [{ key: "executor", status: "BLOCKED", detail: "当前版本尚未接入应用 Agent 执行器" }] } : {});
+    setBackupPlan(applicationInstanceId ? { status: "BLOCKED", canExecute: false, warnings: ["当前版本尚未接入应用 Agent 执行器"] } : undefined);
+  }, [applicationInstanceId]);
 
   function reload() { setRefresh((value) => value + 1); }
 
@@ -238,10 +245,10 @@ export function BackupCenterPage({
       <Card>
         <CardHeader><CardTitle className="flex items-center gap-2"><FileArchive className="h-4 w-4 text-primary" />手动备份</CardTitle><CardDescription>流程：选择源 → 预检 → 生成计划 → 确认 → 进入共享 Task Center。</CardDescription></CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-[180px_1fr_1fr_auto] md:items-end">
-          <label className="space-y-2 text-sm"><span className="text-muted-foreground">源类型</span><select className={inputClass} value={sourceKind} onChange={(event) => { setSourceKind(event.target.value); setPreflight({}); setBackupPlan(undefined); }}><option value="files">文件/目录（可执行）</option><option value="panel">面板包（可执行）</option><option value="database" disabled>数据库（Agent 未接入）</option><option value="application" disabled>应用实例（Agent 未接入）</option></select></label>
+          <label className="space-y-2 text-sm"><span className="text-muted-foreground">源类型</span><select className={inputClass} disabled={Boolean(applicationInstanceId)} value={sourceKind} onChange={(event) => { setSourceKind(event.target.value); setPreflight({}); setBackupPlan(undefined); }}><option value="files">文件/目录（可执行）</option><option value="panel">面板包（可执行）</option><option value="database" disabled>数据库（Agent 未接入）</option><option value="application" disabled>应用实例（Agent 未接入）</option></select></label>
           <label className="space-y-2 text-sm"><span className="text-muted-foreground">备份名称</span><input className={inputClass} value={sourceName} onChange={(event) => setSourceName(event.target.value)} /></label>
           <label className="space-y-2 text-sm"><span className="text-muted-foreground">源路径</span><input className={inputClass} value={sourcePath} placeholder="允许根目录内的绝对路径" onChange={(event) => { setSourcePath(event.target.value); setPreflight({}); setBackupPlan(undefined); }} /></label>
-          <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => void runPreflight()} disabled={acting || (sourceKind !== "files" && sourceKind !== "panel")}><ShieldCheck className="h-4 w-4" />预检</Button><Button variant="outline" onClick={() => void runPlan()} disabled={acting || (sourceKind !== "files" && sourceKind !== "panel")}><FileArchive className="h-4 w-4" />生成计划</Button><Button onClick={() => void createBackup()} disabled={acting || (sourceKind !== "files" && sourceKind !== "panel")}>{acting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArchiveRestore className="h-4 w-4" />}创建</Button></div>
+          <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => void runPreflight()} disabled={acting || Boolean(applicationInstanceId) || (sourceKind !== "files" && sourceKind !== "panel")}><ShieldCheck className="h-4 w-4" />预检</Button><Button variant="outline" onClick={() => void runPlan()} disabled={acting || Boolean(applicationInstanceId) || (sourceKind !== "files" && sourceKind !== "panel")}><FileArchive className="h-4 w-4" />生成计划</Button><Button onClick={() => void createBackup()} disabled={acting || Boolean(applicationInstanceId) || (sourceKind !== "files" && sourceKind !== "panel")}>{acting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArchiveRestore className="h-4 w-4" />}创建</Button></div>
         </CardContent>
         {preflight.status && <CardContent className="border-t pt-4"><div className="flex items-center gap-2 text-sm"><StatusBadge status={preflight.status} />{preflight.status === "BLOCKED" ? "预检阻止执行" : "可以继续，但请阅读 Warning"}</div><div className="mt-3 grid gap-2 md:grid-cols-2">{preflight.checks?.map((check) => <div key={check.key} className="rounded-md border p-2 text-xs"><span className="font-medium">{check.key}</span><span className="ml-2 text-muted-foreground">{check.detail}</span></div>)}</div></CardContent>}
       </Card>
