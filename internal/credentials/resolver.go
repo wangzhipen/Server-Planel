@@ -88,6 +88,22 @@ func (r *Resolver) Delete(id string) error {
 	return r.repository.Delete(id)
 }
 
+// EncryptSecret and DecryptSecret are the narrow encryption seam used by
+// feature-specific secret vaults. They do not expose credential records.
+func (r *Resolver) EncryptSecret(value string) (string, error) {
+	if r == nil || r.aead == nil {
+		return "", errors.New("credential encryption is unavailable")
+	}
+	return r.seal(value)
+}
+
+func (r *Resolver) DecryptSecret(value string) (string, error) {
+	if r == nil || r.aead == nil {
+		return "", errors.New("credential encryption is unavailable")
+	}
+	return r.open(value)
+}
+
 // Public returns credential metadata only. Secret fields are never included
 // in this representation and remain resolvable only inside backend services.
 func (r *Resolver) Public() ([]Public, error) {

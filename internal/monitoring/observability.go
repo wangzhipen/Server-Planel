@@ -1,0 +1,676 @@
+package monitoring
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+)
+
+type HostReader interface {
+	AccessibleHosts(hosts.User) ([]hosts.Host, error)
+	AuthorizeHost(hosts.User, string) (hosts.Host, error)
+}
+
+type Availability struct {
+	State  string `json:"state"`
+	Reason string `json:"reason,omitempty"`
+}
+
+type MetricValue struct {
+	Available  bool       `json:"available"`
+	Value      *float64   `json:"value,omitempty"`
+	CapturedAt *time.Time `json:"capturedAt,omitempty"`
+	Reason     string     `json:"reason,omitempty"`
+}
+
+type HostMetrics struct {
+	CPU             MetricValue `json:"cpu"`
+	Memory          MetricValue `json:"memory"`
+	Disk            MetricValue `json:"disk"`
+	Load            MetricValue `json:"load"`
+	NetworkReceive  MetricValue `json:"networkReceive"`
+	NetworkTransmit MetricValue `json:"networkTransmit"`
+}
+
+type HostSummary struct {
+	HostID          string      `json:"hostId"`
+	Name            string      `json:"name"`
+	Address         string      `json:"address"`
+	Status          string      `json:"status"`
+	MonitoringState string      `json:"monitoringState"`
+	CollectionMode  string      `json:"collectionMode"`
+	AgentState      string      `json:"agentState,omitempty"`
+	Metrics         HostMetrics `json:"metrics"`
+	LastSampleAt    *time.Time  `json:"lastSampleAt,omitempty"`
+	Reason          string      `json:"reason,omitempty"`
+}
+
+type HostCounts struct {
+	Total   int           `json:"total"`
+	Online  int           `json:"online"`
+	Offline int           `json:"offline"`
+	Items   []HostSummary `json:"items"`
+}
+
+type AggregateMetrics struct {
+	CPU             MetricValue `json:"cpu"`
+	Memory          MetricValue `json:"memory"`
+	Disk            MetricValue `json:"disk"`
+	Load            MetricValue `json:"load"`
+	NetworkReceive  MetricValue `json:"networkReceive"`
+	NetworkTransmit MetricValue `json:"networkTransmit"`
+}
+
+type Summary struct {
+	Success      bool             `json:"success"`
+	GeneratedAt  time.Time        `json:"generatedAt"`
+	Availability Availability     `json:"availability"`
+	Prometheus   Availability     `json:"prometheus"`
+	Grafana      Availability     `json:"grafana"`
+	Hosts        HostCounts       `json:"hosts"`
+	Metrics      AggregateMetrics `json:"metrics"`
+	Alerts       map[string]int   `json:"alerts"`
+	Applications map[string]int   `json:"applications"`
+	Backups      map[string]int   `json:"backups"`
+	Deployments  map[string]int   `json:"deployments"`
+}
+
+type TrendPoint struct {
+	CapturedAt time.Time `json:"capturedAt"`
+	Metric     string    `json:"metric"`
+	Value      float64   `json:"value"`
+}
+
+type Trends struct {
+	Success      bool         `json:"success"`
+	HostID       string       `json:"hostId"`
+	Range        string       `json:"range"`
+	Availability Availability `json:"availability"`
+	Points       []TrendPoint `json:"points"`
+}
+
+type ObservabilityService struct {
+	Hosts      HostReader
+	Current    Collector
+	History    *Service
+	Prometheus *PrometheusClient
+	Cache      *MetricsCache
+	Now        func() time.Time
+	Grafana    Availability
+}
+
+func NewObservabilityService(reader HostReader, current Collector, prometheus *PrometheusClient) *ObservabilityService {
+	return &ObservabilityService{Hosts: reader, Current: current, Prometheus: prometheus, Cache: NewMetricsCache(nil), Now: time.Now, Grafana: Availability{State: "not_enabled"}}
+}
+
+func (s *ObservabilityService) Summary(ctx context.Context, user hosts.User) (Summary, error) {
+	if s == nil || s.Hosts == nil {
+		return Summary{}, errors.New("observability host reader is unavailable")
+	}
+	now := time.Now()
+	if s.Now != nil {
+		now = s.Now()
+	}
+	cacheKey := "summary:" + user.ID
+	if s.Cache != nil {
+		if raw, ok := s.Cache.GetCurrent(cacheKey); ok {
+			var cached Summary
+			if json.Unmarshal(raw, &cached) == nil {
+				return cached, nil
+			}
+		}
+	}
+	items, err := s.Hosts.AccessibleHosts(user)
+	if err != nil {
+		return Summary{}, err
+	}
+	result := Summary{Success: true, GeneratedAt: now.UTC(), Availability: Availability{State: "available"}, Prometheus: Availability{State: "not_enabled"}, Grafana: s.Grafana, Alerts: map[string]int{}, Applications: map[string]int{}, Backups: map[string]int{}, Deployments: map[string]int{}}
+	if s.Prometheus != nil {
+		if err := s.Prometheus.Health(ctx); err != nil {
+			result.Prometheus = Availability{State: "unavailable", Reason: "Prometheus health check failed"}
+		} else {
+			result.Prometheus = Availability{State: "available"}
+		}
+	}
+	result.Hosts.Total = len(items)
+	result.Hosts.Items = make([]HostSummary, 0, len(items))
+	var cpu, memory, disk, load, rx, tx []float64
+	for _, host := range items {
+		item := HostSummary{HostID: host.ID, Name: host.Name, Address: host.Address, Status: "offline", MonitoringState: "not_enabled", CollectionMode: collectionMode(host)}
+		if s.Current == nil {
+			item.Reason = "monitoring collector is not configured"
+		} else if sample, collectErr := s.Current.Collect(ctx, user, host.ID); collectErr == nil && !sample.CapturedAt.IsZero() {
+			item.Status, item.MonitoringState = "online", "healthy"
+			captured := sample.CapturedAt.UTC()
+			item.LastSampleAt = &captured
+			item.Metrics = metricsFromSample(sample)
+			appendAvailable(&cpu, item.Metrics.CPU)
+			appendAvailable(&memory, item.Metrics.Memory)
+			appendAvailable(&disk, item.Metrics.Disk)
+			appendAvailable(&load, item.Metrics.Load)
+			appendAvailable(&rx, item.Metrics.NetworkReceive)
+			appendAvailable(&tx, item.Metrics.NetworkTransmit)
+		} else {
+			item.MonitoringState = "offline"
+			item.Reason = "host metrics are unavailable"
+		}
+		if item.Status == "online" {
+			result.Hosts.Online++
+		} else {
+			result.Hosts.Offline++
+		}
+		result.Hosts.Items = append(result.Hosts.Items, item)
+	}
+	result.Metrics = AggregateMetrics{CPU: averageMetric(cpu, now), Memory: averageMetric(memory, now), Disk: averageMetric(disk, now), Load: averageMetric(load, now), NetworkReceive: averageMetric(rx, now), NetworkTransmit: averageMetric(tx, now)}
+	if len(items) == 0 {
+		result.Availability = Availability{State: "no_hosts", Reason: "no accessible hosts"}
+	} else if result.Hosts.Online == 0 && s.Current != nil {
+		result.Availability = Availability{State: "degraded", Reason: "all host metrics are unavailable"}
+	}
+	if s.Cache != nil {
+		if raw, marshalErr := json.Marshal(result); marshalErr == nil {
+			s.Cache.SetCurrent(cacheKey, raw)
+		}
+	}
+	return result, nil
+}
+
+func (s *ObservabilityService) Host(ctx context.Context, user hosts.User, hostID string) (HostSummary, error) {
+	if s == nil || s.Hosts == nil {
+		return HostSummary{}, errors.New("observability host reader is unavailable")
+	}
+	host, err := s.Hosts.AuthorizeHost(user, hostID)
+	if err != nil {
+		return HostSummary{}, err
+	}
+	item := HostSummary{HostID: host.ID, Name: host.Name, Address: host.Address, Status: "offline", MonitoringState: "not_enabled", CollectionMode: collectionMode(host)}
+	if s.Current == nil {
+		item.Reason = "monitoring collector is not configured"
+		return item, nil
+	}
+	sample, err := s.Current.Collect(ctx, user, host.ID)
+	if err != nil || sample.CapturedAt.IsZero() {
+		item.MonitoringState, item.Reason = "offline", "host metrics are unavailable"
+		return item, nil
+	}
+	item.Status, item.MonitoringState, item.Metrics = "online", "healthy", metricsFromSample(sample)
+	captured := sample.CapturedAt.UTC()
+	item.LastSampleAt = &captured
+	return item, nil
+}
+
+func (s *ObservabilityService) Trends(ctx context.Context, user hosts.User, hostID, rawRange string) (Trends, error) {
+	if s == nil || s.Hosts == nil {
+		return Trends{}, errors.New("observability host reader is unavailable")
+	}
+	host, err := s.Hosts.AuthorizeHost(user, hostID)
+	if err != nil {
+		return Trends{}, err
+	}
+	rangeValue := ParseHistoryRange(rawRange)
+	if strings.TrimSpace(rawRange) != "" && rangeValue.Name != strings.TrimSpace(rawRange) {
+		return Trends{}, errors.New("unsupported monitoring range")
+	}
+	result := Trends{Success: true, HostID: host.ID, Range: rangeValue.Name, Availability: Availability{State: "no_data"}, Points: []TrendPoint{}}
+	if s.History == nil || s.History.HistoryDB == nil {
+		result.Availability.Reason = "monitoring history is not configured"
+		return result, nil
+	}
+	points, err := s.History.History(ctx, hostID, rangeValue.Name)
+	if err != nil {
+		return Trends{}, err
+	}
+	for _, point := range points {
+		result.Points = append(result.Points, TrendPoint{CapturedAt: point.CapturedAt, Metric: "cpu", Value: point.CPU.Average}, TrendPoint{CapturedAt: point.CapturedAt, Metric: "memory", Value: point.Memory.Average}, TrendPoint{CapturedAt: point.CapturedAt, Metric: "disk", Value: point.DiskUsage.Average})
+	}
+	if len(result.Points) > 0 {
+		result.Availability = Availability{State: "available"}
+	}
+	return result, nil
+}
+
+func metricsFromSample(sample Sample) HostMetrics {
+	now := sample.CapturedAt.UTC()
+	disk := 0.0
+	for _, item := range sample.Disk {
+		if item.Usage > disk {
+			disk = item.Usage
+		}
+	}
+	var rx, tx float64
+	for _, item := range sample.Network {
+		rx += item.ReceiveRateBytes
+		tx += item.TransmitRateBytes
+	}
+	metrics := HostMetrics{CPU: availableMetric(sample.CPU.Usage, now), Memory: availableMetric(sample.Memory.Usage, now), Load: availableMetric(sample.Load.One, now)}
+	if len(sample.Disk) > 0 {
+		metrics.Disk = availableMetric(disk, now)
+	} else {
+		metrics.Disk = unavailableMetric("no disk sample")
+	}
+	if len(sample.Network) > 0 {
+		metrics.NetworkReceive, metrics.NetworkTransmit = availableMetric(rx, now), availableMetric(tx, now)
+	} else {
+		metrics.NetworkReceive, metrics.NetworkTransmit = unavailableMetric("no network sample"), unavailableMetric("no network sample")
+	}
+	return metrics
+}
+func availableMetric(value float64, captured time.Time) MetricValue {
+	captured = captured.UTC()
+	return MetricValue{Available: true, Value: &value, CapturedAt: &captured}
+}
+func unavailableMetric(reason string) MetricValue {
+	return MetricValue{Available: false, Reason: reason}
+}
+func appendAvailable(values *[]float64, metric MetricValue) {
+	if metric.Available && metric.Value != nil {
+		*values = append(*values, *metric.Value)
+	}
+}
+func averageMetric(values []float64, now time.Time) MetricValue {
+	if len(values) == 0 {
+		return unavailableMetric("no sample")
+	}
+	var total float64
+	for _, value := range values {
+		total += value
+	}
+	average := total / float64(len(values))
+	return availableMetric(average, now)
+}
+func collectionMode(host hosts.Host) string {
+	if strings.EqualFold(host.ConnectionMode, "agent") {
+		return string(CollectionAgent)
+	}
+	return string(CollectionDirect)
+}
+
+func supportedLinuxOS(raw string) bool {
+	value := strings.ToLower(strings.TrimSpace(raw))
+	for _, marker := range []string{"linux", "ubuntu", "debian", "centos", "rocky", "alma", "rhel", "red hat", "fedora", "alinux", "alibaba linux", "anolis"} {
+		if strings.Contains(value, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+type CollectionMode string
+
+const (
+	CollectionAgent  CollectionMode = "agent"
+	CollectionDirect CollectionMode = "direct"
+)
+
+type Component string
+
+const (
+	ComponentPrometheus   Component = "prometheus"
+	ComponentNodeExporter Component = "node_exporter"
+	ComponentCAdvisor     Component = "cadvisor"
+	ComponentGrafana      Component = "grafana"
+)
+
+type ComponentState string
+
+const (
+	ComponentNotEnabled ComponentState = "not_enabled"
+	ComponentInstalling ComponentState = "installing"
+	ComponentHealthy    ComponentState = "healthy"
+	ComponentOffline    ComponentState = "offline"
+	ComponentFailed     ComponentState = "failed"
+	ComponentDisabled   ComponentState = "disabled"
+)
+
+type ComponentStatus struct {
+	HostID    string         `json:"hostId"`
+	Component Component      `json:"component"`
+	State     ComponentState `json:"state"`
+	TaskID    string         `json:"taskId,omitempty"`
+	Reason    string         `json:"reason,omitempty"`
+}
+
+type PreflightOptions struct {
+	Port           int            `json:"port"`
+	Mode           CollectionMode `json:"mode"`
+	EnableCAdvisor bool           `json:"enableCAdvisor"`
+}
+type PreflightCheck struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Detail string `json:"detail,omitempty"`
+}
+type PreflightResult struct {
+	Ready    bool             `json:"ready"`
+	Status   string           `json:"status"`
+	HostID   string           `json:"hostId"`
+	Checks   []PreflightCheck `json:"checks"`
+	Warnings []string         `json:"warnings"`
+	Reason   string           `json:"reason,omitempty"`
+}
+
+type DeploymentRunner interface {
+	StartMonitoring(context.Context, hosts.User, hosts.Host, Component) (string, error)
+}
+type MonitoringStopper interface {
+	StopMonitoring(context.Context, hosts.User, hosts.Host, Component) error
+}
+type ComponentStatusStore interface {
+	Set(ComponentStatus)
+	Get(string, Component) ComponentStatus
+}
+
+type MonitoringDeploymentService struct {
+	Hosts    HostReader
+	Runner   DeploymentRunner
+	Registry ComponentStatusStore
+	Targets  *TargetRegistry
+}
+
+func NewMonitoringDeploymentService(reader HostReader, runner DeploymentRunner) *MonitoringDeploymentService {
+	return &MonitoringDeploymentService{Hosts: reader, Runner: runner, Registry: NewComponentRegistry()}
+}
+func (s *MonitoringDeploymentService) Preflight(ctx context.Context, actor hosts.User, hostID string, options PreflightOptions) (PreflightResult, error) {
+	if s == nil || s.Hosts == nil {
+		return PreflightResult{}, errors.New("monitoring deployment is unavailable")
+	}
+	host, err := s.Hosts.AuthorizeHost(actor, hostID)
+	if err != nil {
+		return PreflightResult{}, err
+	}
+	result := PreflightResult{Ready: true, Status: "pass", HostID: host.ID, Checks: []PreflightCheck{{Name: "host access", Status: "pass"}, {Name: "supported Linux target", Status: "pass"}, {Name: "managed port validation", Status: "pass"}}}
+	if options.Mode != "" && options.Mode != CollectionAgent && options.Mode != CollectionDirect {
+		return PreflightResult{}, errors.New("unsupported monitoring collection mode")
+	}
+	if options.Port == 0 {
+		options.Port = 9100
+	}
+	if options.Port < 1 || options.Port > 65535 {
+		return PreflightResult{}, errors.New("monitoring port must be between 1 and 65535")
+	}
+	if host.OS != "" && !supportedLinuxOS(host.OS) {
+		result.Ready = false
+		result.Status = "blocked"
+		result.Checks[1] = PreflightCheck{Name: "supported Linux target", Status: "blocked", Detail: "target operating system is not Linux"}
+		result.Reason = "monitoring exporter currently supports Linux targets only"
+	} else if strings.TrimSpace(host.OS) == "" {
+		result.Status = "warning"
+		result.Warnings = append(result.Warnings, "target operating system is not recorded; Deployment Engine must verify it before install")
+		result.Checks[1] = PreflightCheck{Name: "supported Linux target", Status: "warning", Detail: "target OS is not recorded"}
+	}
+	return result, nil
+}
+func (s *MonitoringDeploymentService) Enable(ctx context.Context, actor hosts.User, hostID string, component Component, options PreflightOptions) (ComponentStatus, error) {
+	if actor.Role != "admin" {
+		return ComponentStatus{}, errors.New("monitoring deployment requires administrator permission")
+	}
+	if !validComponent(component) {
+		return ComponentStatus{}, errors.New("unsupported monitoring component")
+	}
+	preflight, err := s.Preflight(ctx, actor, hostID, options)
+	if err != nil {
+		return ComponentStatus{}, err
+	}
+	if !preflight.Ready {
+		return ComponentStatus{}, errors.New(preflight.Reason)
+	}
+	if s.Runner == nil {
+		return ComponentStatus{}, errors.New("monitoring deployment engine is unavailable")
+	}
+	host, err := s.Hosts.AuthorizeHost(actor, hostID)
+	if err != nil {
+		return ComponentStatus{}, err
+	}
+	taskID, err := s.Runner.StartMonitoring(ctx, actor, host, component)
+	if err != nil {
+		return ComponentStatus{}, err
+	}
+	if s.Targets != nil && (component == ComponentNodeExporter || component == ComponentCAdvisor) {
+		mode := options.Mode
+		if mode == "" {
+			mode = CollectionAgent
+		}
+		port := options.Port
+		if port == 0 {
+			port = 9100
+		}
+		if err := s.Targets.Register(host, mode, port); err != nil {
+			failed := ComponentStatus{HostID: hostID, Component: component, State: ComponentFailed, TaskID: taskID, Reason: "monitoring target registration failed"}
+			if s.Registry != nil {
+				s.Registry.Set(failed)
+			}
+			return ComponentStatus{}, err
+		}
+	}
+	status := ComponentStatus{HostID: hostID, Component: component, State: ComponentInstalling, TaskID: taskID}
+	if s.Registry != nil {
+		s.Registry.Set(status)
+	}
+	return status, nil
+}
+func (s *MonitoringDeploymentService) Disable(ctx context.Context, actor hosts.User, hostID string, component Component) (ComponentStatus, error) {
+	if actor.Role != "admin" {
+		return ComponentStatus{}, errors.New("monitoring deployment requires administrator permission")
+	}
+	if !validComponent(component) {
+		return ComponentStatus{}, errors.New("unsupported monitoring component")
+	}
+	host, err := s.Hosts.AuthorizeHost(actor, hostID)
+	if err != nil {
+		return ComponentStatus{}, err
+	}
+	if stopper, ok := s.Runner.(MonitoringStopper); ok {
+		if err := stopper.StopMonitoring(ctx, actor, host, component); err != nil {
+			return ComponentStatus{}, err
+		}
+	}
+	if s.Targets != nil && (component == ComponentNodeExporter || component == ComponentCAdvisor) {
+		if err := s.Targets.Unregister(hostID); err != nil {
+			return ComponentStatus{}, err
+		}
+	}
+	status := ComponentStatus{HostID: hostID, Component: component, State: ComponentDisabled, Reason: "target removed from managed discovery"}
+	if s.Registry != nil {
+		s.Registry.Set(status)
+	}
+	return status, nil
+}
+func (s *MonitoringDeploymentService) Status(hostID string, component Component) ComponentStatus {
+	if s == nil || s.Registry == nil {
+		return ComponentStatus{HostID: hostID, Component: component, State: ComponentNotEnabled}
+	}
+	return s.Registry.Get(hostID, component)
+}
+
+// MarkResult is called by a Deployment Engine callback after the component
+// process and its first metric have both been verified. A task returning
+// success alone is intentionally not enough to mark monitoring healthy.
+func (s *MonitoringDeploymentService) MarkResult(hostID string, component Component, taskID string, healthy bool, reason string) ComponentStatus {
+	state := ComponentFailed
+	if healthy {
+		state = ComponentHealthy
+	}
+	status := ComponentStatus{HostID: hostID, Component: component, State: state, TaskID: taskID, Reason: reason}
+	if s != nil && s.Registry != nil {
+		s.Registry.Set(status)
+	}
+	return status
+}
+
+func validComponent(component Component) bool {
+	switch component {
+	case ComponentPrometheus, ComponentNodeExporter, ComponentCAdvisor, ComponentGrafana:
+		return true
+	default:
+		return false
+	}
+}
+
+type ComponentRegistry struct {
+	mu    sync.RWMutex
+	items map[string]ComponentStatus
+}
+
+func NewComponentRegistry() *ComponentRegistry {
+	return &ComponentRegistry{items: map[string]ComponentStatus{}}
+}
+func (r *ComponentRegistry) Set(status ComponentStatus) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.items[status.HostID+":"+string(status.Component)] = status
+}
+func (r *ComponentRegistry) Get(hostID string, component Component) ComponentStatus {
+	if r == nil {
+		return ComponentStatus{HostID: hostID, Component: component, State: ComponentNotEnabled}
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if item, ok := r.items[hostID+":"+string(component)]; ok {
+		return item
+	}
+	return ComponentStatus{HostID: hostID, Component: component, State: ComponentNotEnabled}
+}
+
+type SQLiteComponentStore struct {
+	DB  *sql.DB
+	Now func() time.Time
+}
+
+func NewSQLiteComponentStore(db *sql.DB) *SQLiteComponentStore {
+	return &SQLiteComponentStore{DB: db, Now: time.Now}
+}
+func (s *SQLiteComponentStore) Set(status ComponentStatus) {
+	if s == nil || s.DB == nil || status.HostID == "" || status.Component == "" {
+		return
+	}
+	now := time.Now()
+	if s.Now != nil {
+		now = s.Now()
+	}
+	_, _ = s.DB.Exec(`INSERT INTO monitoring_components (host_id,component,state,task_id,reason,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(host_id,component) DO UPDATE SET state=excluded.state,task_id=excluded.task_id,reason=excluded.reason,updated_at=excluded.updated_at`, status.HostID, status.Component, status.State, status.TaskID, status.Reason, now.UTC().Format(time.RFC3339Nano))
+}
+func (s *SQLiteComponentStore) Get(hostID string, component Component) ComponentStatus {
+	status := ComponentStatus{HostID: hostID, Component: component, State: ComponentNotEnabled}
+	if s == nil || s.DB == nil {
+		return status
+	}
+	var state, taskID, reason string
+	if err := s.DB.QueryRow(`SELECT state,task_id,reason FROM monitoring_components WHERE host_id=? AND component=?`, hostID, component).Scan(&state, &taskID, &reason); err != nil {
+		return status
+	}
+	status.State, status.TaskID, status.Reason = ComponentState(state), taskID, reason
+	return status
+}
+
+type Target struct {
+	Targets []string          `json:"targets"`
+	Labels  map[string]string `json:"labels"`
+}
+type TargetRegistry struct {
+	path    string
+	mu      sync.Mutex
+	targets map[string]Target
+	now     func() time.Time
+}
+
+func NewTargetRegistry(path string) (*TargetRegistry, error) {
+	path = filepath.Clean(path)
+	if path == "." || !filepath.IsAbs(path) {
+		return nil, errors.New("target discovery path must be absolute")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return nil, err
+	}
+	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return nil, errors.New("target discovery path must not be a symlink")
+	}
+	registry := &TargetRegistry{path: path, targets: map[string]Target{}, now: time.Now}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return registry, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var existing []Target
+	if len(data) > 4<<20 || json.Unmarshal(data, &existing) != nil {
+		return nil, errors.New("target discovery file is invalid")
+	}
+	for _, target := range existing {
+		hostID := target.Labels["host_id"]
+		if hostID == "" || len(hostID) > 128 || len(target.Targets) > 1 {
+			return nil, errors.New("target discovery metadata is invalid")
+		}
+		registry.targets[hostID] = target
+	}
+	return registry, nil
+}
+func (r *TargetRegistry) Register(host hosts.Host, mode CollectionMode, port int) error {
+	if r == nil {
+		return errors.New("target registry unavailable")
+	}
+	if port < 1 || port > 65535 {
+		return errors.New("target port is invalid")
+	}
+	if mode != CollectionAgent && mode != CollectionDirect {
+		return errors.New("target collection mode is invalid")
+	}
+	if strings.TrimSpace(host.ID) == "" || strings.TrimSpace(host.Address) == "" || len(host.ID) > 128 || len(host.Name) > 200 || len(host.Address) > 255 || strings.ContainsAny(host.ID+host.Name+host.Address, "\r\n\x00") {
+		return errors.New("target host identity is invalid")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	endpoints := []string{}
+	if mode == CollectionDirect {
+		endpoints = []string{net.JoinHostPort(strings.TrimSpace(host.Address), strconv.Itoa(port))}
+	}
+	now := time.Now()
+	if r.now != nil {
+		now = r.now()
+	}
+	r.targets[host.ID] = Target{Targets: endpoints, Labels: map[string]string{"host_id": host.ID, "host_name": host.Name, "address": host.Address, "exporter_port": strconv.Itoa(port), "enabled": "true", "created_at": now.UTC().Format(time.RFC3339), "last_seen": now.UTC().Format(time.RFC3339), "collection_mode": string(mode), "managed_by": "server-panel"}}
+	return r.writeLocked()
+}
+func (r *TargetRegistry) Unregister(hostID string) error {
+	if r == nil {
+		return errors.New("target registry unavailable")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.targets, hostID)
+	return r.writeLocked()
+}
+func (r *TargetRegistry) writeLocked() error {
+	keys := make([]string, 0, len(r.targets))
+	for key := range r.targets {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	out := make([]Target, 0, len(keys))
+	for _, key := range keys {
+		out = append(out, r.targets[key])
+	}
+	data, err := json.MarshalIndent(out, "", "  ")
+	if err != nil {
+		return err
+	}
+	temporary := r.path + ".tmp"
+	if err := os.WriteFile(temporary, data, 0600); err != nil {
+		return err
+	}
+	return os.Rename(temporary, r.path)
+}

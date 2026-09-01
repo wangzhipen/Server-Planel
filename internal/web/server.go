@@ -74,22 +74,29 @@ import (
 const sessionCookie = "panel_v4_session"
 
 type Services struct {
-	Database            *sql.DB
-	Auth                *auth.Service
-	Credentials         *credentials.Resolver
-	SSH                 *remote.SSHClient
-	HostKey             ssh.HostKeyCallback
-	Hosts               *hosts.AccessResolver
-	HostManager         *hosts.Service
-	Dashboard           *dashboard.Service
-	Operations          *hostoperations.Service
-	Audit               *audit.Service
-	StaticDir           string
-	StaticFS            fs.FS
-	LegacyRoot          string
-	LegacyFS            fs.FS
-	ProxyPolicy         TrustedProxyPolicy
-	Monitor             monitoringCollector
+	Database             *sql.DB
+	Auth                 *auth.Service
+	Credentials          *credentials.Resolver
+	SSH                  *remote.SSHClient
+	HostKey              ssh.HostKeyCallback
+	Hosts                *hosts.AccessResolver
+	HostManager          *hosts.Service
+	Dashboard            *dashboard.Service
+	Operations           *hostoperations.Service
+	Audit                *audit.Service
+	StaticDir            string
+	StaticFS             fs.FS
+	LegacyRoot           string
+	LegacyFS             fs.FS
+	ProxyPolicy          TrustedProxyPolicy
+	Monitor              monitoringCollector
+	Observability        *monitoring.ObservabilityService
+	MonitoringDeployment *monitoring.MonitoringDeploymentService
+	MonitoringSettings   *monitoring.MonitoringSettingsService
+	// MonitoringRunner is the explicit adapter supplied by the Deployment
+	// Engine. It is intentionally not inferred from SSH or shell access.
+	MonitoringRunner    monitoring.DeploymentRunner
+	MonitoringTargets   *monitoring.TargetRegistry
 	Terminal            http.Handler
 	DirectFiles         http.Handler
 	Agents              *agent.Repository
@@ -230,6 +237,38 @@ func NewServer(services Services) *Server {
 	}
 	if services.AppCenter == nil {
 		services.AppCenter = appcenterv8service.NewService(appTemplates, appInstances, appVault, services.Hosts, nil, nil, services.Audit)
+	}
+	if services.Observability == nil && services.Hosts != nil {
+		var current monitoring.Collector
+		if collector, ok := services.Monitor.(monitoring.Collector); ok {
+			current = collector
+		}
+		services.Observability = monitoring.NewObservabilityService(services.Hosts, current, nil)
+		if services.Database != nil {
+			services.Observability.History = monitoring.NewService(current, monitoring.NewSQLiteHistoryRepository(services.Database))
+		}
+	}
+	if services.MonitoringSettings == nil && services.Database != nil {
+		services.MonitoringSettings = monitoring.NewMonitoringSettingsService(monitoring.NewSQLiteSettingsStore(services.Database))
+	}
+	if services.Observability != nil && services.MonitoringSettings != nil {
+		if value, err := services.MonitoringSettings.Get(context.Background()); err == nil && strings.TrimSpace(value.PrometheusURL) != "" {
+			if client, err := monitoring.NewPrometheusClient(value.PrometheusURL, nil); err == nil {
+				services.Observability.Prometheus = client
+			}
+		}
+	}
+	if services.MonitoringDeployment == nil && services.Hosts != nil {
+		// The Deployment Engine is supplied through this explicit seam by
+		// deployments that support monitoring manifests. Leaving the runner nil
+		// reports an actionable unavailable state; it never fakes installation.
+		services.MonitoringDeployment = monitoring.NewMonitoringDeploymentService(services.Hosts, services.MonitoringRunner)
+		if services.Database != nil {
+			services.MonitoringDeployment.Registry = monitoring.NewSQLiteComponentStore(services.Database)
+		}
+	}
+	if services.MonitoringDeployment != nil && services.MonitoringDeployment.Targets == nil {
+		services.MonitoringDeployment.Targets = services.MonitoringTargets
 	}
 	fileWorkspace := &deploymentruntime.AgentFileWorkspace{Sessions: services.AgentSessions, Tunnel: services.AgentTunnel}
 	if services.HostMeta == nil {
@@ -455,6 +494,76 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	service := hostservice.NewHostService(hostrepository.NewAccessAdapter(s.services.Hosts), s.services.HostManager)
 	v8api.RegisterHostRoutes(gateway.API(), v8api.NewHostHandler(service, agentv8service.NewService(s.services.Hosts, s.services.Agents, s.services.Inventory, agentv8service.Options{Operations: s.services.Operations, Audit: s.services.Audit})))
 	v8api.RegisterDashboardRoutes(gateway.API(), v8api.NewDashboardHandler(dashboardv8service.NewService(s.services.Dashboard)))
+	v8api.RegisterMonitoringRoutes(gateway.API(), v8api.NewMonitoringHandler(s.services.Observability, s.services.MonitoringDeployment, s.services.MonitoringSettings, s.services.Alerts, v8api.MonitoringSummaryReaders{
+		Applications: func(ctx context.Context, actor hosts.User) map[string]int {
+			result := map[string]int{}
+			if s.services.AppCenter == nil {
+				return result
+			}
+			items, err := s.services.AppCenter.ListInstances(ctx, actor, "", "", "")
+			if err != nil {
+				result["unavailable"] = 1
+				return result
+			}
+			result["total"] = len(items)
+			result["running"] = 0
+			result["failed"] = 0
+			for _, item := range items {
+				result[item.Status]++
+				if item.Status == "running" {
+					result["running"]++
+				}
+				if item.Status == "failed" {
+					result["failed"]++
+				}
+			}
+			return result
+		},
+		Backups: func(ctx context.Context, _ hosts.User) map[string]int {
+			result := map[string]int{}
+			if s.services.BackupCenter == nil {
+				return result
+			}
+			items, err := s.services.BackupCenter.ListArtifacts(ctx, backupcenter.ArtifactFilter{Limit: 200})
+			if err != nil {
+				result["unavailable"] = 1
+				return result
+			}
+			result["total"] = len(items)
+			result["succeeded"] = 0
+			result["pendingVerification"] = 0
+			result["failed"] = 0
+			for _, item := range items {
+				result[string(item.State)]++
+				if item.State == backupcenter.ArtifactSucceeded {
+					result["succeeded"]++
+				}
+				if item.State == backupcenter.ArtifactVerifying {
+					result["pendingVerification"]++
+				}
+				if item.State == backupcenter.ArtifactFailed {
+					result["failed"]++
+				}
+			}
+			return result
+		},
+		Deployments: func(ctx context.Context, actor hosts.User) map[string]int {
+			result := map[string]int{}
+			if s.services.Deployment == nil {
+				return result
+			}
+			items, err := s.services.Deployment.List(ctx, actor)
+			if err != nil {
+				result["unavailable"] = 1
+				return result
+			}
+			result["total"] = len(items)
+			for _, item := range items {
+				result[string(item.Status)]++
+			}
+			return result
+		},
+	}))
 	v8api.RegisterDockerRoutes(gateway.API(), v8api.NewDockerHandler(dockerv8service.NewService(s.services.DockerController, s.services.Hosts)))
 	v8api.RegisterMCPRoutes(gateway.API(), v8api.NewMCPHandler(mcpv8service.NewService(s.services.MCPRegistry, s.services.MCP)))
 	v8api.RegisterPluginRoutes(gateway.API(), v8api.NewPluginHandler(pluginv8service.NewService(s.services.Plugins, s.services.MCPRegistry, s.services.Audit)))
@@ -489,6 +598,31 @@ func v8RoutePermission(path, method string) (string, bool) {
 	}
 	if path == "/api/v8/dashboard/operations" && method == http.MethodGet {
 		return "authenticated", true
+	}
+	if strings.HasPrefix(path, "/api/v8/monitoring/") {
+		suffix := strings.TrimPrefix(path, "/api/v8/monitoring/")
+		if suffix == "summary" && method == http.MethodGet {
+			return "authenticated", true
+		}
+		if suffix == "settings" && method == http.MethodGet {
+			return "authenticated", true
+		}
+		if suffix == "settings" && method == http.MethodPatch {
+			return "admin", true
+		}
+		parts := strings.Split(suffix, "/")
+		if len(parts) >= 2 && parts[0] == "hosts" {
+			switch {
+			case len(parts) == 2 && method == http.MethodGet:
+				return "host-access", true
+			case len(parts) == 3 && parts[2] == "trends" && method == http.MethodGet:
+				return "host-access", true
+			case len(parts) == 3 && parts[2] == "preflight" && method == http.MethodPost:
+				return "host-access", true
+			case len(parts) == 3 && (parts[2] == "enable" || parts[2] == "disable") && method == http.MethodPost:
+				return "admin", true
+			}
+		}
 	}
 	if path == "/api/v8/backups" && method == http.MethodGet {
 		return "authenticated", true
@@ -719,8 +853,15 @@ func v8RoutePermission(path, method string) (string, bool) {
 }
 
 func v8HostID(path string) string {
-	const prefix = "/api/v8/hosts/"
-	if !strings.HasPrefix(path, prefix) {
+	prefixes := []string{"/api/v8/hosts/", "/api/v8/monitoring/hosts/"}
+	prefix := ""
+	for _, candidate := range prefixes {
+		if strings.HasPrefix(path, candidate) {
+			prefix = candidate
+			break
+		}
+	}
+	if prefix == "" {
 		return ""
 	}
 	remainder := strings.Trim(strings.TrimPrefix(path, prefix), "/")

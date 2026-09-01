@@ -1,0 +1,79 @@
+package monitoring
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+)
+
+type observabilityHosts struct{ items []hosts.Host }
+
+func (r observabilityHosts) AccessibleHosts(hosts.User) ([]hosts.Host, error) { return r.items, nil }
+func (r observabilityHosts) AuthorizeHost(_ hosts.User, id string) (hosts.Host, error) {
+	for _, item := range r.items {
+		if item.ID == id {
+			return item, nil
+		}
+	}
+	return hosts.Host{}, hosts.ErrDenied
+}
+
+type observabilityCollector struct {
+	samples map[string]Sample
+	errors  map[string]error
+}
+
+func (c observabilityCollector) Collect(_ context.Context, _ hosts.User, id string) (Sample, error) {
+	if err := c.errors[id]; err != nil {
+		return Sample{}, err
+	}
+	return c.samples[id], nil
+}
+
+func TestObservabilitySummaryAggregatesHostsAndDoesNotTurnFailuresIntoZero(t *testing.T) {
+	now := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	service := NewObservabilityService(observabilityHosts{items: []hosts.Host{{ID: "online", Name: "Online", Address: "10.0.0.1", Enabled: true}, {ID: "offline", Name: "Offline", Address: "10.0.0.2", Enabled: true}}}, observabilityCollector{
+		samples: map[string]Sample{"online": {CapturedAt: now, CPU: CPUSample{Usage: 42}, Memory: MemorySample{Usage: 12}, Disk: []DiskSample{{Usage: 20}}}},
+		errors:  map[string]error{"offline": errors.New("connection refused")},
+	}, nil)
+	service.Now = func() time.Time { return now }
+	result, err := service.Summary(context.Background(), hosts.User{ID: "u", Role: "member"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Hosts.Total != 2 || result.Hosts.Online != 1 || result.Hosts.Offline != 1 {
+		t.Fatalf("hosts = %#v", result.Hosts)
+	}
+	if result.Hosts.Items[1].Metrics.CPU.Available {
+		t.Fatalf("offline metric = %#v", result.Hosts.Items[1].Metrics.CPU)
+	}
+	if result.Hosts.Items[0].Metrics.CPU.Value == nil || *result.Hosts.Items[0].Metrics.CPU.Value != 42 {
+		t.Fatalf("online metric = %#v", result.Hosts.Items[0].Metrics.CPU)
+	}
+}
+
+func TestTargetRegistryWritesOnlyManagedTargets(t *testing.T) {
+	registry, err := NewTargetRegistry(t.TempDir() + "/targets.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := hosts.Host{ID: "host-1", Name: "web", Address: "192.0.2.1", SSHPort: 22}
+	if err = registry.Register(host, CollectionDirect, 9100); err != nil {
+		t.Fatal(err)
+	}
+	if err = registry.Register(host, CollectionAgent, 9100); err != nil {
+		t.Fatal(err)
+	}
+	if len(registry.targets[host.ID].Targets) != 0 {
+		t.Fatal("agent mode must not expose exporter port")
+	}
+	if err = registry.Unregister("host-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err = registry.Unregister("external"); err != nil {
+		t.Fatal(err)
+	}
+}

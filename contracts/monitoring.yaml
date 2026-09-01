@@ -1,0 +1,150 @@
+version: v8
+name: monitoring
+routes:
+  - name: monitoring.summary
+    method: GET
+    path: /api/v8/monitoring/summary
+    response: V8MonitoringSummary
+    permission: authenticated
+  - name: monitoring.host.detail
+    method: GET
+    path: /api/v8/monitoring/hosts/{hostId}
+    response: V8MonitoringHostResult
+    permission: host-access
+  - name: monitoring.host.trends
+    method: GET
+    path: /api/v8/monitoring/hosts/{hostId}/trends
+    response: V8MonitoringTrends
+    permission: host-access
+  - name: monitoring.host.preflight
+    method: POST
+    path: /api/v8/monitoring/hosts/{hostId}/preflight
+    request: V8MonitoringPreflightRequest
+    response: V8MonitoringPreflightResult
+    permission: host-access
+  - name: monitoring.host.enable
+    method: POST
+    path: /api/v8/monitoring/hosts/{hostId}/enable
+    request: V8MonitoringEnableRequest
+    response: V8MonitoringComponentResult
+    permission: admin
+  - name: monitoring.host.disable
+    method: POST
+    path: /api/v8/monitoring/hosts/{hostId}/disable
+    request: V8MonitoringComponentRequest
+    response: V8MonitoringComponentResult
+    permission: admin
+  - name: monitoring.settings
+    method: GET
+    path: /api/v8/monitoring/settings
+    response: V8MonitoringSettingsResult
+    permission: authenticated
+  - name: monitoring.settings.update
+    method: PATCH
+    path: /api/v8/monitoring/settings
+    request: V8MonitoringSettings
+    response: V8MonitoringSettingsResult
+    permission: admin
+schema:
+  V8MonitoringSummary:
+    fields:
+      success: boolean
+      generatedAt: string
+      availability: V8MonitoringAvailability
+      prometheus: V8MonitoringAvailability
+      grafana: V8MonitoringAvailability
+      hosts: V8MonitoringHosts
+      metrics: V8MonitoringMetrics
+      alerts: object
+      applications: object
+      backups: object
+      deployments: object
+  V8MonitoringAvailability:
+    fields:
+      state: string
+      reason: string?
+  V8MonitoringHosts:
+    fields:
+      total: integer
+      online: integer
+      offline: integer
+      items: V8MonitoringHost[]
+  V8MonitoringHost:
+    fields:
+      hostId: string
+      name: string
+      address: string
+      status: string
+      monitoringState: string
+      collectionMode: string
+      agentState: string?
+      metrics: object
+      lastSampleAt: string?
+      reason: string?
+  V8MonitoringMetrics:
+    fields:
+      cpu: object
+      memory: object
+      disk: object
+      load: object
+      networkReceive: object
+      networkTransmit: object
+  V8MonitoringHostResult:
+    fields:
+      success: boolean
+      host: V8MonitoringHost
+  V8MonitoringTrends:
+    fields:
+      success: boolean
+      hostId: string
+      range: string
+      availability: V8MonitoringAvailability
+      points: object[]
+  V8MonitoringPreflightRequest:
+    fields:
+      port: integer?
+      mode: string?
+      enableCAdvisor: boolean?
+  V8MonitoringPreflightResult:
+    fields:
+      success: boolean
+      ready: boolean
+      status: string
+      hostId: string
+      checks: V8MonitoringPreflightCheck[]
+      warnings: string[]
+      reason: string?
+  V8MonitoringPreflightCheck:
+    fields:
+      name: string
+      status: string
+      detail: string?
+  V8MonitoringComponentRequest:
+    fields:
+      component: string
+  V8MonitoringEnableRequest:
+    fields:
+      component: string
+      port: integer?
+      mode: string?
+      enableCAdvisor: boolean?
+  V8MonitoringComponentResult:
+    fields:
+      success: boolean
+      hostId: string
+      component: string
+      state: string
+      taskId: string?
+      reason: string?
+  V8MonitoringSettings:
+    fields:
+      enabled: boolean
+      retentionDays: integer
+      prometheusURL: string
+      grafanaEnabled: boolean
+      grafanaURL: string?
+      collectionMode: string
+  V8MonitoringSettingsResult:
+    fields:
+      success: boolean
+      settings: V8MonitoringSettings

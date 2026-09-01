@@ -20,7 +20,7 @@ const migrationName = "v3-core-to-v4"
 
 // CurrentSchemaVersion is the schema contract consumed by the V7.1 readiness
 // check.  It advances only when an explicit migration is added.
-const CurrentSchemaVersion = 13
+const CurrentSchemaVersion = 14
 
 type Result struct {
 	Migrated                               bool
@@ -95,7 +95,13 @@ CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT N
 		return err
 	}
 	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS monitoring_samples (host_id TEXT NOT NULL, captured_at INTEGER NOT NULL, cpu_usage REAL NOT NULL, memory_usage REAL NOT NULL, disk_usage REAL NOT NULL, disk_io_read REAL NOT NULL, disk_io_write REAL NOT NULL, network_receive REAL NOT NULL, network_transmit REAL NOT NULL, load_one REAL NOT NULL, process_count INTEGER NOT NULL, PRIMARY KEY (host_id, captured_at));
-CREATE INDEX IF NOT EXISTS monitoring_samples_host_captured_at ON monitoring_samples(host_id, captured_at);`)
+CREATE INDEX IF NOT EXISTS monitoring_samples_host_captured_at ON monitoring_samples(host_id, captured_at);
+CREATE TABLE IF NOT EXISTS monitoring_settings (id INTEGER PRIMARY KEY CHECK (id=1), enabled INTEGER NOT NULL DEFAULT 0, retention_days INTEGER NOT NULL DEFAULT 15, prometheus_url TEXT NOT NULL DEFAULT '', grafana_enabled INTEGER NOT NULL DEFAULT 0, grafana_url TEXT NOT NULL DEFAULT '', collection_mode TEXT NOT NULL DEFAULT 'agent', updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS monitoring_components (host_id TEXT NOT NULL, component TEXT NOT NULL, state TEXT NOT NULL, task_id TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL, PRIMARY KEY (host_id, component), FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS monitoring_targets (host_id TEXT PRIMARY KEY, endpoint TEXT NOT NULL, collection_mode TEXT NOT NULL, managed INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL, FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS monitoring_artifacts (id TEXT PRIMARY KEY, component TEXT NOT NULL, os TEXT NOT NULL, architecture TEXT NOT NULL, filename TEXT NOT NULL, sha256 TEXT NOT NULL, cache_path TEXT NOT NULL, source_region TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS monitoring_components_state ON monitoring_components(state, updated_at DESC);
+CREATE INDEX IF NOT EXISTS monitoring_artifacts_component ON monitoring_artifacts(component, os, architecture);`)
 	if err != nil {
 		return err
 	}

@@ -47,6 +47,14 @@
   function updateHost(hostID, payload, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}", "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
   function deleteHost(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}", "{hostId}", hostID), hostID, Object.assign({}, options, { method: "DELETE" })); }
   function getDashboardOperations(options) { return request("/api/v8/dashboard/operations", options); }
+  function getMonitoringSummary(options) { return request("/api/v8/monitoring/summary", options); }
+  function getMonitoringHost(hostID, options) { return hostRequest(pathWithID("/api/v8/monitoring/hosts/{hostId}", "{hostId}", hostID), hostID, options); }
+  function getMonitoringTrends(hostID, options) { return hostRequest(pathWithID("/api/v8/monitoring/hosts/{hostId}/trends", "{hostId}", hostID) + (options && options.query || ""), hostID, options); }
+  function preflightMonitoring(hostID, payload, options) { return hostRequest(pathWithID("/api/v8/monitoring/hosts/{hostId}/preflight", "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function enableMonitoring(hostID, payload, options) { return hostRequest(pathWithID("/api/v8/monitoring/hosts/{hostId}/enable", "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function disableMonitoring(hostID, payload, options) { return hostRequest(pathWithID("/api/v8/monitoring/hosts/{hostId}/disable", "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function getMonitoringSettings(options) { return request("/api/v8/monitoring/settings", options); }
+  function updateMonitoringSettings(payload, options) { return request("/api/v8/monitoring/settings", jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
   function getHostCapabilities(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/capabilities", "{hostId}", hostID), hostID, options); }
   function listHostServices(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/services", "{hostId}", hostID), hostID, options); }
   function getServiceLogs(hostID, serviceName, options) {
@@ -147,6 +155,9 @@
     getCurrentSession: getCurrentSession, listCredentials: listCredentials,
     listHosts: listHosts, createHost: createHost, getHost: getHost, updateHost: updateHost, deleteHost: deleteHost,
     getDashboardOperations: getDashboardOperations, getHostCapabilities: getHostCapabilities,
+    getMonitoringSummary: getMonitoringSummary, getMonitoringHost: getMonitoringHost, getMonitoringTrends: getMonitoringTrends,
+    preflightMonitoring: preflightMonitoring, enableMonitoring: enableMonitoring, disableMonitoring: disableMonitoring,
+    getMonitoringSettings: getMonitoringSettings, updateMonitoringSettings: updateMonitoringSettings,
     listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService, serviceAction: serviceAction,
     getDockerSnapshot: getDockerSnapshot, getDockerLogs: getDockerLogs, dockerAction: dockerAction,
     getMCPContract: getMCPContract, listMCPTools: listMCPTools, listMCPConnectors: listMCPConnectors, invokeMCP: invokeMCP,
@@ -164,6 +175,6 @@
     getBackupOverview: getBackupOverview, listBackupArtifacts: listBackupArtifacts, getBackupArtifact: getBackupArtifact, downloadBackupArtifact: downloadBackupArtifact, createBackupArtifact: createBackupArtifact, verifyBackupArtifact: verifyBackupArtifact, deleteBackupArtifact: deleteBackupArtifact,
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
-    contractHash: "8a8e3dfcea59eee7ffed259179306a8d3ad1fa19d5415dff1c214d606ff3d992"
+    contractHash: "4f7c94fbded585df9b1f781cc917168a38e36a311fa6d75748b4329cf4d71b84"
   });
 })(globalThis);

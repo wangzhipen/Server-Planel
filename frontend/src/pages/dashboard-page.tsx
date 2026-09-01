@@ -7,6 +7,7 @@ import {
   ShieldAlert,
   Sparkles,
 } from "lucide-react";
+import { useEffect } from "react";
 import { v8Api } from "@/api/v8";
 import { useAsync } from "@/hooks/use-async";
 import { Badge } from "@/components/ui/badge";
@@ -47,23 +48,32 @@ export function DashboardPage({
     [],
     { passSignal: true, dedupKey: "dashboard-operations" },
   );
+  const monitoring = useAsync(
+    (signal) => v8Api.getMonitoringSummary({ signal }),
+    [],
+    { passSignal: true, dedupKey: "monitoring-summary" },
+  );
+  useEffect(() => {
+    const timer = window.setInterval(monitoring.reload, 5000);
+    return () => window.clearInterval(timer);
+  }, [monitoring.reload]);
   const health = result.data?.health;
   const score = health?.score ?? 0;
   const healthy = score >= 80;
   const risks = result.data?.risks || [];
   const dashboard = result.data?.dashboard as
     Record<string, unknown> | undefined;
-  const apps = useAsync((signal) => v8Api.listAppInstances({ signal }), [], {
-    passSignal: true,
-    dedupKey: "dashboard-app-instances",
-  });
-  const appInstances = apps.data?.instances || [];
-  const runningApps = appInstances.filter((item) => item.status === "running").length;
-  const failedApps = appInstances.filter((item) => item.status === "failed").length;
-  const backups = useAsync((signal) => v8Api.getBackupOverview({ signal }), [], {
-    passSignal: true,
-    dedupKey: "dashboard-backup-overview",
-  });
+  const appSummary = monitoring.data?.applications;
+  const backupSummary = monitoring.data?.backups;
+  const metric = (value: unknown) => {
+    if (!value || typeof value !== "object") return "—";
+    const record = value as Record<string, unknown>;
+    return record.available === true && typeof record.value === "number"
+      ? formatPercent(record.value)
+      : "—";
+  };
+  const monitoringMetrics = monitoring.data?.metrics;
+  const monitoringHosts = monitoring.data?.hosts;
 
   return (
     <div className="space-y-6">
@@ -124,39 +134,21 @@ export function DashboardPage({
           },
           {
             label: t("dashboard.cpu"),
-            value: formatPercent(
-              dashboard?.monitoring && typeof dashboard.monitoring === "object"
-                ? ((dashboard.monitoring as Record<string, unknown>).cpuUsage ??
-                    (dashboard.monitoring as Record<string, unknown>).cpu ??
-                    (dashboard.monitoring as Record<string, unknown>).usage)
-                : undefined,
-            ),
+            value: metric(monitoringMetrics?.cpu),
             suffix: "",
             icon: Cpu,
             tone: "text-blue-600",
           },
           {
             label: t("dashboard.memory"),
-            value: formatPercent(
-              dashboard?.monitoring && typeof dashboard.monitoring === "object"
-                ? ((dashboard.monitoring as Record<string, unknown>)
-                    .memoryUsage ??
-                    (dashboard.monitoring as Record<string, unknown>).memory)
-                : undefined,
-            ),
+            value: metric(monitoringMetrics?.memory),
             suffix: "",
             icon: MemoryStick,
             tone: "text-violet-600",
           },
           {
             label: t("dashboard.disk"),
-            value: formatPercent(
-              dashboard?.monitoring && typeof dashboard.monitoring === "object"
-                ? ((dashboard.monitoring as Record<string, unknown>)
-                    .diskUsage ??
-                    (dashboard.monitoring as Record<string, unknown>).disk)
-                : undefined,
-            ),
+            value: metric(monitoringMetrics?.disk),
             suffix: "",
             icon: HardDrive,
             tone: "text-orange-600",
@@ -188,22 +180,15 @@ export function DashboardPage({
         {[
           [
             t("dashboard.hostTotal"),
-            formatNumber(
-              (dashboard?.hosts as Record<string, unknown> | undefined)?.total,
-            ),
+            formatNumber(monitoringHosts?.total),
           ],
           [
             t("dashboard.hostOnline"),
-            formatNumber(
-              (dashboard?.hosts as Record<string, unknown> | undefined)?.online,
-            ),
+            formatNumber(monitoringHosts?.online),
           ],
           [
             t("dashboard.hostOffline"),
-            formatNumber(
-              (dashboard?.hosts as Record<string, unknown> | undefined)
-                ?.offline,
-            ),
+            formatNumber(monitoringHosts?.offline),
           ],
           [
             t("dashboard.agentReady"),
@@ -235,9 +220,9 @@ export function DashboardPage({
             <p className="mt-1 text-sm text-muted-foreground">{t("dashboard.appsDescription")}</p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <Metric label={t("dashboard.installedApps")} value={String(appInstances.length)} />
-            <Metric label={t("dashboard.runningApps")} value={String(runningApps)} />
-            <Metric label={t("dashboard.failedApps")} value={String(failedApps)} />
+            <Metric label={t("dashboard.installedApps")} value={formatNumber(appSummary?.total)} />
+            <Metric label={t("dashboard.runningApps")} value={formatNumber(appSummary?.running)} />
+            <Metric label={t("dashboard.failedApps")} value={formatNumber(appSummary?.failed)} />
             <Button variant="outline" size="sm" onClick={() => onNavigate("/apps/installed")}>{t("apps.installed")}<ArrowUpRight className="h-4 w-4" /></Button>
           </div>
         </CardContent>
@@ -249,9 +234,9 @@ export function DashboardPage({
             <p className="mt-1 text-sm text-muted-foreground">Artifact、完整性校验与恢复安全状态。</p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <Metric label="Artifacts" value={formatNumber(backups.data?.artifactCount)} />
-            <Metric label="待校验" value={formatNumber(backups.data?.pendingVerificationCount)} />
-            <Metric label="失败" value={formatNumber(backups.data?.failedCount)} />
+            <Metric label="Artifacts" value={formatNumber(backupSummary?.total)} />
+            <Metric label="待校验" value={formatNumber(backupSummary?.pendingVerification)} />
+            <Metric label="失败" value={formatNumber(backupSummary?.failed)} />
             <Button variant="outline" size="sm" onClick={() => onNavigate("/backups")}>进入备份中心<ArrowUpRight className="h-4 w-4" /></Button>
           </div>
         </CardContent>

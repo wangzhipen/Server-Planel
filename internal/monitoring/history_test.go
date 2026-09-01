@@ -51,7 +51,7 @@ func TestHistoryRepositoryAggregatesPersistedSamples(t *testing.T) {
 	}
 }
 
-func TestHistoryRepositoryExpiresSamplesOlderThanSevenDays(t *testing.T) {
+func TestHistoryRepositoryExpiresSamplesOlderThanFifteenDays(t *testing.T) {
 	database, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +62,7 @@ func TestHistoryRepositoryExpiresSamplesOlderThanSevenDays(t *testing.T) {
 	}
 	repository := NewSQLiteHistoryRepository(database)
 	now := time.Date(2026, 8, 15, 12, 0, 0, 0, time.UTC)
-	if err = repository.Save(context.Background(), "host-a", Sample{CapturedAt: now.Add(-8 * 24 * time.Hour)}); err != nil {
+	if err = repository.Save(context.Background(), "host-a", Sample{CapturedAt: now.Add(-16 * 24 * time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	if err = repository.Save(context.Background(), "host-a", Sample{CapturedAt: now}); err != nil {

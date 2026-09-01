@@ -24,7 +24,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { coreApi, type CoreHost, type CoreMonitorSample } from "@/api/core";
-import { v8Api } from "@/api/v8";
+import { v8Api, type V8MonitoringSettings } from "@/api/v8";
 import { useAsync } from "@/hooks/use-async";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useAppStore } from "@/stores/app-store";
@@ -842,6 +842,15 @@ export function MonitoringPage({
           : undefined,
     },
   );
+  const overview = useAsync(
+    (signal) => v8Api.getMonitoringSummary({ signal }),
+    [],
+    { passSignal: true, dedupKey: "monitoring-summary" },
+  );
+  useEffect(() => {
+    const timer = window.setInterval(overview.reload, 5000);
+    return () => window.clearInterval(timer);
+  }, [overview.reload]);
   useTaskPolling({
     enabled: Boolean(hostId && hostReady),
     intervalMs: 10000,
@@ -873,6 +882,7 @@ export function MonitoringPage({
           </>
         }
       />
+      <MonitoringOverviewPanel data={overview.data} loading={overview.loading} error={overview.error} />
       {!hostReady && (
         <ReadinessNotice
           state={hostAvailabilityState}
@@ -883,6 +893,7 @@ export function MonitoringPage({
       <div className="flex flex-wrap gap-2">
         {[
           ["realtime", "core.monitoringRealtime"],
+          ["15m", "core.fifteenMinutes"],
           ["1h", "core.oneHour"],
           ["6h", "core.sixHours"],
           ["24h", "core.oneDay"],
@@ -910,6 +921,57 @@ export function MonitoringPage({
     </div>
   );
 }
+
+function MonitoringOverviewPanel({
+  data,
+  loading,
+  error,
+}: {
+  data?: import("@/api/v8").V8MonitoringSummary;
+  loading: boolean;
+  error?: Error;
+}) {
+  const { t } = useI18n();
+  const availability = data?.availability.state || (loading ? "loading" : "unavailable");
+  const hosts = data?.hosts.items || [];
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
+        <div>
+          <CardTitle>{t("monitoring.overviewTitle")}</CardTitle>
+          <CardDescription>{t("monitoring.overviewDescription")}</CardDescription>
+        </div>
+        <Badge variant={availability === "available" ? "default" : "outline"}>
+          {availability === "available" ? t("monitoring.available") : availability}
+        </Badge>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {error ? <p className="text-sm text-amber-700">{t("monitoring.unavailable")}</p> : null}
+        {!error && data?.prometheus.state === "unavailable" ? (
+          <p className="text-sm text-amber-700">{t("monitoring.prometheusUnavailable")}</p>
+        ) : null}
+        {hosts.length ? (
+          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {hosts.slice(0, 6).map((host) => (
+              <div key={host.hostId} className="flex min-w-0 items-center justify-between rounded-lg border p-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium">{host.name || host.hostId}</p>
+                  <p className="truncate text-xs text-muted-foreground">{host.address}</p>
+                </div>
+                <Badge variant={host.status === "online" ? "default" : "outline"}>
+                  {host.status === "online" ? t("monitoring.online") : t("monitoring.offline")}
+                </Badge>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">{t("monitoring.noHosts")}</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 function percentValue(value: unknown) {
   return formatPercent(value, 1);
 }
@@ -2311,6 +2373,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
         </CardContent>
       </Card>
       <SettingsFieldsCard fields={visibleFields} value={value} onChange={setValue} />
+      <MonitoringSettingsCard />
       </>}
       {section === "agent" && <>
       <Card>
@@ -2336,6 +2399,79 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
         </CardHeader>
       </Card>}
     </div>
+  );
+}
+
+function MonitoringSettingsCard() {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const settings = useAsync(() => v8Api.getMonitoringSettings(), [], {
+    dedupKey: "monitoring-settings",
+  });
+  const [value, setValue] = useState<V8MonitoringSettings>({
+    enabled: false,
+    retentionDays: 15,
+    prometheusURL: "",
+    grafanaEnabled: false,
+    grafanaURL: "",
+    collectionMode: "agent",
+  });
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    if (settings.data?.settings) setValue(settings.data.settings);
+  }, [settings.data]);
+  async function saveMonitoring() {
+    setSaving(true);
+    try {
+      await v8Api.updateMonitoringSettings(value);
+      toast(t("settings.monitoringSaved"));
+      settings.reload();
+    } catch (error) {
+      toast(t("core.operationFailed"), errorMessage(error, t));
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("settings.monitoringTitle")}</CardTitle>
+        <CardDescription>{t("settings.monitoringDescription")}</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4 md:grid-cols-2">
+        <label className="flex items-center gap-3 text-sm md:col-span-2">
+          <input type="checkbox" checked={value.enabled} onChange={(event) => setValue((current) => ({ ...current, enabled: event.target.checked }))} />
+          <span>{t("settings.monitoringEnabled")}</span>
+        </label>
+        <label className="space-y-1 text-sm">
+          <span className="text-muted-foreground">{t("settings.monitoringRetention")}</span>
+          <select className="h-10 w-full rounded-md border bg-background px-3" value={value.retentionDays} onChange={(event) => setValue((current) => ({ ...current, retentionDays: Number(event.target.value) }))}>
+            <option value={7}>7d</option><option value={15}>15d</option><option value={30}>30d</option>
+          </select>
+        </label>
+        <label className="space-y-1 text-sm">
+          <span className="text-muted-foreground">{t("settings.monitoringMode")}</span>
+          <select className="h-10 w-full rounded-md border bg-background px-3" value={value.collectionMode} onChange={(event) => setValue((current) => ({ ...current, collectionMode: event.target.value }))}>
+            <option value="agent">{t("settings.monitoringModeAgent")}</option><option value="direct">{t("settings.monitoringModeDirect")}</option>
+          </select>
+        </label>
+        <label className="space-y-1 text-sm md:col-span-2">
+          <span className="text-muted-foreground">{t("settings.monitoringPrometheusURL")}</span>
+          <input className="h-10 w-full rounded-md border bg-background px-3" value={value.prometheusURL} onChange={(event) => setValue((current) => ({ ...current, prometheusURL: event.target.value }))} placeholder="http://127.0.0.1:9090" />
+        </label>
+        <label className="flex items-center gap-3 text-sm md:col-span-2">
+          <input type="checkbox" checked={value.grafanaEnabled} onChange={(event) => setValue((current) => ({ ...current, grafanaEnabled: event.target.checked }))} />
+          <span>{t("settings.monitoringGrafanaEnabled")}</span>
+        </label>
+        <label className="space-y-1 text-sm md:col-span-2">
+          <span className="text-muted-foreground">{t("settings.monitoringGrafanaURL")}</span>
+          <input className="h-10 w-full rounded-md border bg-background px-3" value={value.grafanaURL || ""} onChange={(event) => setValue((current) => ({ ...current, grafanaURL: event.target.value }))} placeholder="https://grafana.internal" />
+        </label>
+        <div className="md:col-span-2">
+          <Button onClick={saveMonitoring} disabled={saving || settings.loading}><CheckCircle2 className="h-4 w-4" />{t("settings.monitoringSave")}</Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
