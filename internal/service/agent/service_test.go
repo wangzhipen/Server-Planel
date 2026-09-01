@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	agentmodel "github.com/dapenginfo/server-panel-v4/internal/agent"
@@ -36,6 +37,18 @@ type fakeAgents struct{}
 
 func (fakeAgents) ByHost(context.Context, string) (agentmodel.Record, error) {
 	return agentmodel.Record{AgentID: "agent-1", HostID: "host-1", Version: "8.1.0", Status: "online", Identity: protocol.Identity{OS: "Linux", OSVersion: "24.04", Kernel: "6.8", Architecture: "amd64", Capabilities: []string{"inventory"}}}, nil
+}
+
+type offlineAgents struct{}
+
+func (offlineAgents) ByHost(context.Context, string) (agentmodel.Record, error) {
+	return agentmodel.Record{AgentID: "agent-offline", Status: "offline"}, nil
+}
+
+type offlineAccess struct{}
+
+func (offlineAccess) AuthorizeHost(_ hosts.User, hostID string) (hosts.Host, error) {
+	return hosts.Host{ID: hostID, ConnectionMode: "agent", Enabled: true}, nil
 }
 
 type fakeInventory struct{}
@@ -152,6 +165,17 @@ func TestAgentCapabilityPermissionTest(t *testing.T) {
 	admin, err := service.ListServices(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "host-1")
 	if err != nil || !admin[0].CanRestart {
 		t.Fatalf("admin services=%#v err=%v", admin, err)
+	}
+}
+
+func TestListServicesReturnsUnavailableBeforeOpeningOfflineAgent(t *testing.T) {
+	service := NewService(offlineAccess{}, offlineAgents{}, nil, Options{Operations: &fakeOperations{}})
+	services, err := service.ListServices(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "host-offline")
+	if !errors.Is(err, hostoperations.ErrUnavailable) {
+		t.Fatalf("offline services error=%v, want ErrUnavailable", err)
+	}
+	if services != nil {
+		t.Fatalf("offline services=%#v, want nil", services)
 	}
 }
 

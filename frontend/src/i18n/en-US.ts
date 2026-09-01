@@ -552,6 +552,17 @@ export const enUS: TranslationTree = {
     architecture: "Architecture",
     os: "Operating system",
     credential: "Credential",
+    credentialKeep: "Keep current credential",
+    createCredential: "New credential",
+    credentialDialogTitle: "New server credential",
+    credentialDialogDescription:
+      "Credentials are encrypted on the server and secret material is never shown again after saving.",
+    credentialUsername: "Username",
+    credentialPassword: "Password",
+    credentialPrivateKey: "Private key (optional)",
+    credentialSave: "Save credential",
+    credentialSaved: "Credential saved and selected",
+    credentialRequired: "Enter a username and a password or private key",
     lastHeartbeat: "Last heartbeat",
     services: "Services",
     capability: "Capability",
@@ -673,6 +684,8 @@ export const enUS: TranslationTree = {
     noDangerousCommands: "No dangerous commands",
     hostReady: "The selected host is ready",
     hostNotReady: "The selected host is not ready",
+    hostOptional:
+      "AI chat works without a host; select one when the question needs host data.",
     historyCount:
       "{count} previous conversations can be queried by the backend.",
     suggestions: "Suggested questions",

@@ -3,9 +3,11 @@ import {
   Activity,
   Cpu,
   HardDrive,
+  KeyRound,
   Loader2,
   MemoryStick,
   Pencil,
+  Plus,
   PlugZap,
   RefreshCw,
   Server,
@@ -78,6 +80,13 @@ export function HostsPage({
   const [editing, setEditing] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
+  const [credentialDialogOpen, setCredentialDialogOpen] = useState(false);
+  const [credentialSaving, setCredentialSaving] = useState(false);
+  const [credentialDraft, setCredentialDraft] = useState({
+    username: "",
+    password: "",
+    privateKey: "",
+  });
   const hosts = useAsync(
     (signal) =>
       v8Api
@@ -174,6 +183,37 @@ export function HostsPage({
       hosts.reload();
     } catch (error) {
       toast(t("core.operationFailed"), errorMessage(error, t));
+    }
+  }
+
+  async function createCredential(event: FormEvent) {
+    event.preventDefault();
+    const username = credentialDraft.username.trim();
+    const password = credentialDraft.password;
+    const privateKey = credentialDraft.privateKey;
+    if (!username || (!password && !privateKey)) {
+      toast(t("hosts.credentialRequired"));
+      return;
+    }
+    setCredentialSaving(true);
+    try {
+      const response = requireSuccess(
+        await v8Api.createCredential({
+          username,
+          ...(password ? { password } : {}),
+          ...(privateKey ? { privateKey } : {}),
+        }),
+        t("core.operationFailed"),
+      );
+      setDraft((value) => ({ ...value, credentialId: response.credential.id }));
+      setCredentialDraft({ username: "", password: "", privateKey: "" });
+      setCredentialDialogOpen(false);
+      credentials.reload();
+      toast(t("hosts.credentialSaved"));
+    } catch (error) {
+      toast(t("core.operationFailed"), errorMessage(error, t));
+    } finally {
+      setCredentialSaving(false);
     }
   }
 
@@ -285,7 +325,7 @@ export function HostsPage({
           </CardHeader>
           <CardContent className="border-b pb-5">
             <form
-              className="grid gap-2 md:grid-cols-[1fr_1fr_auto_auto]"
+              className="grid gap-2 md:grid-cols-[1fr_1fr_1fr]"
               onSubmit={editing ? saveHost : createHost}
             >
               <input
@@ -322,24 +362,37 @@ export function HostsPage({
                 <option value="direct">{t("hosts.directMode")}</option>
               </select>
               {draft.connectionMode === "direct" && (
-                <select
-                  required
-                  value={draft.credentialId}
-                  onChange={(event) =>
-                    setDraft((value) => ({ ...value, credentialId: event.target.value }))
-                  }
-                  aria-label={t("hosts.credential")}
-                  className="h-10 rounded-md border bg-background px-3 text-sm"
-                >
-                  <option value="">{t("hosts.credential")}</option>
-                  {credentials.data?.credentials.map((credential) => (
-                    <option key={credential.id} value={credential.id}>
-                      {credential.displayName || credential.id}
+                <div className="flex gap-2 md:col-span-2">
+                  <select
+                    required={!editing}
+                    value={draft.credentialId}
+                    onChange={(event) =>
+                      setDraft((value) => ({ ...value, credentialId: event.target.value }))
+                    }
+                    aria-label={t("hosts.credential")}
+                    className="h-10 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm"
+                  >
+                    <option value="">
+                      {editing ? t("hosts.credentialKeep") : t("hosts.credential")}
                     </option>
-                  ))}
-                </select>
+                    {credentials.data?.credentials.map((credential) => (
+                      <option key={credential.id} value={credential.id}>
+                        {credential.displayName || credential.id}
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setCredentialDialogOpen(true)}
+                  >
+                    <Plus className="h-4 w-4" />
+                    <KeyRound className="h-4 w-4" />
+                    {t("hosts.createCredential")}
+                  </Button>
+                </div>
               )}
-              <div className="flex gap-2">
+              <div className="flex gap-2 md:justify-end">
                 <Button type="submit">
                   {editing ? t("core.save") : t("core.create")}
                 </Button>
@@ -349,7 +402,7 @@ export function HostsPage({
                     variant="outline"
                     onClick={() => {
                       setEditing(null);
-                       setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "" });
+                      setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "" });
                     }}
                   >
                     {t("common.cancel")}
@@ -523,6 +576,79 @@ export function HostsPage({
               {t("core.delete")}
             </Button>
           </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={credentialDialogOpen}
+        onOpenChange={(open) => {
+          if (!open && !credentialSaving) setCredentialDialogOpen(false);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("hosts.credentialDialogTitle")}</DialogTitle>
+            <DialogDescription>
+              {t("hosts.credentialDialogDescription")}
+            </DialogDescription>
+          </DialogHeader>
+          <form className="space-y-4" onSubmit={createCredential}>
+            <label className="block space-y-1 text-sm">
+              <span>{t("hosts.credentialUsername")}</span>
+              <input
+                required
+                autoComplete="username"
+                value={credentialDraft.username}
+                onChange={(event) =>
+                  setCredentialDraft((value) => ({
+                    ...value,
+                    username: event.target.value,
+                  }))
+                }
+                className="h-10 w-full rounded-md border bg-background px-3"
+              />
+            </label>
+            <label className="block space-y-1 text-sm">
+              <span>{t("hosts.credentialPassword")}</span>
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={credentialDraft.password}
+                onChange={(event) =>
+                  setCredentialDraft((value) => ({
+                    ...value,
+                    password: event.target.value,
+                  }))
+                }
+                className="h-10 w-full rounded-md border bg-background px-3"
+              />
+            </label>
+            <label className="block space-y-1 text-sm">
+              <span>{t("hosts.credentialPrivateKey")}</span>
+              <textarea
+                value={credentialDraft.privateKey}
+                onChange={(event) =>
+                  setCredentialDraft((value) => ({
+                    ...value,
+                    privateKey: event.target.value,
+                  }))
+                }
+                className="min-h-28 w-full rounded-md border bg-background px-3 py-2 font-mono text-xs"
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={credentialSaving}
+                onClick={() => setCredentialDialogOpen(false)}
+              >
+                {t("common.cancel")}
+              </Button>
+              <Button type="submit" disabled={credentialSaving}>
+                {credentialSaving ? t("core.loading") : t("hosts.credentialSave")}
+              </Button>
+            </div>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

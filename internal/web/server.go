@@ -644,7 +644,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterDeploymentRoutes(gateway.API(), v8api.NewDeploymentHandler(s.services.Deployment))
 	v8api.RegisterAppCenterRoutes(gateway.API(), v8api.NewAppCenterHandler(s.services.AppCenter))
 	v8api.RegisterBackupRoutes(gateway.API(), v8api.NewBackupHandler(s.services.BackupCenter))
-	v8api.RegisterCredentialRoutes(gateway.API(), v8api.NewCredentialHandler(s.services.Credentials))
+	v8api.RegisterCredentialRoutes(gateway.API(), v8api.NewCredentialHandler(s.services.Credentials, s.services.Credentials))
 	var aiProviders interface {
 		List(context.Context) []ai.ProviderPublic
 		Get(context.Context, string) (ai.ProviderPublic, bool)
@@ -679,8 +679,19 @@ func v8RoutePermission(path, method string) (string, bool) {
 	if path == "/api/v8/session" && method == http.MethodGet {
 		return "authenticated", true
 	}
-	if path == "/api/v8/credentials" && method == http.MethodGet {
-		return "authenticated", true
+	if path == "/api/v8/credentials" {
+		switch method {
+		case http.MethodGet:
+			return "authenticated", true
+		case http.MethodPost:
+			return "admin", true
+		}
+	}
+	if strings.HasPrefix(path, "/api/v8/credentials/") {
+		credentialID := strings.Trim(strings.TrimPrefix(path, "/api/v8/credentials/"), "/")
+		if credentialID != "" && !strings.Contains(credentialID, "/") && (method == http.MethodPatch || method == http.MethodDelete) {
+			return "admin", true
+		}
 	}
 	if path == "/api/v8/dashboard/operations" && method == http.MethodGet {
 		return "authenticated", true

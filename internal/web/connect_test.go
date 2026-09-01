@@ -76,6 +76,52 @@ func TestCredentialAPIStoresSecretsServerSideAndReturnsReferenceOnly(t *testing.
 	}
 }
 
+func TestV8CredentialLifecyclePassesGatewayPolicy(t *testing.T) {
+	store := auth.NewMemoryStore()
+	store.AddUser(auth.User{ID: "admin", Username: "admin", Role: "admin", Password: "password", Enabled: true})
+	resolver, err := credentials.NewResolver(credentials.NewMemoryRepository(), base64.StdEncoding.EncodeToString(make([]byte, 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	services := Services{Auth: auth.NewService(store, time.Hour), Credentials: resolver, Hosts: hosts.NewAccessResolver(hosts.NewMemoryRepository(), nil)}
+	session, _, err := services.Auth.Login(context.Background(), "admin", "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(services)
+	request := httptest.NewRequest(http.MethodPost, "/api/v8/credentials", strings.NewReader(`{"username":"v8-root","password":"v8-secret"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusCreated || strings.Contains(response.Body.String(), "v8-secret") {
+		t.Fatalf("v8 create response=%d %s", response.Code, response.Body.String())
+	}
+	var body struct {
+		Credential struct {
+			ID string `json:"id"`
+		} `json:"credential"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || body.Credential.ID == "" {
+		t.Fatalf("v8 credential body=%s err=%v", response.Body.String(), err)
+	}
+	request = httptest.NewRequest(http.MethodPatch, "/api/v8/credentials/"+body.Credential.ID, strings.NewReader(`{"username":"v8-root","privateKey":"v8-private"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response = httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "v8-private") {
+		t.Fatalf("v8 update response=%d %s", response.Code, response.Body.String())
+	}
+	request = httptest.NewRequest(http.MethodDelete, "/api/v8/credentials/"+body.Credential.ID, nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response = httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "v8-private") {
+		t.Fatalf("v8 delete response=%d %s", response.Code, response.Body.String())
+	}
+}
+
 func TestServersPageUsesLiveConnectRuntimeControls(t *testing.T) {
 	services := NewTestServices()
 	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")

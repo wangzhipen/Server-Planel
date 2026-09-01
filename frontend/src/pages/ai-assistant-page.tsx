@@ -29,6 +29,7 @@ import { useAsync } from "@/hooks/use-async";
 import { useAppStore } from "@/stores/app-store";
 import { hasCapabilityMatrix } from "@/api/capabilities";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
+import { canSubmitAIChat } from "@/lib/ai-submit";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -416,10 +417,6 @@ export function AIAssistantPage() {
     event.preventDefault();
     const content = input.trim();
     if (!content || sending) return;
-    if (!hostReady) {
-      toast(t("errors.hostOffline"), hostAvailabilityHint || t("core.offlineHint"));
-      return;
-    }
     const providerId = providerID(provider);
     if (!providerId) {
       toast(t("ai.providerMissing"), t("ai.providerMissingDescription"));
@@ -728,7 +725,7 @@ export function AIAssistantPage() {
                     : undefined
                 }
                 disabled={
-                  !sending && (!input.trim() || !provider || !hostReady)
+                  !sending && !canSubmitAIChat(input, provider)
                 }
               >
                 {sending ? (
@@ -753,7 +750,13 @@ export function AIAssistantPage() {
               <p>{t("ai.hostPermission")}</p>
               <p>{t("ai.auditCalls")}</p>
               <p>{t("ai.noDangerousCommands")}</p>
-              <p>{hostReady ? t("ai.hostReady") : hostAvailabilityHint || t("ai.hostNotReady")}</p>
+              <p>
+                {selectedHostId
+                  ? hostReady
+                    ? t("ai.hostReady")
+                    : hostAvailabilityHint || t("ai.hostNotReady")
+                  : t("ai.hostOptional")}
+              </p>
             </CardContent>
           </Card>
           {!provider && (

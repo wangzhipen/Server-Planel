@@ -41,6 +41,9 @@
   }
   function getCurrentSession(options) { return request("/api/v8/session", options); }
   function listCredentials(options) { return request("/api/v8/credentials", options); }
+  function createCredential(payload, options) { return request("/api/v8/credentials", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function updateCredential(credentialID, payload, options) { return request(pathWithID("/api/v8/credentials/{credentialId}", "{credentialId}", credentialID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
+  function deleteCredential(credentialID, options) { return request(pathWithID("/api/v8/credentials/{credentialId}", "{credentialId}", credentialID), Object.assign({}, options, { method: "DELETE" })); }
   function listHosts(options) { return request("/api/v8/hosts", options); }
   function createHost(payload, options) { return request("/api/v8/hosts", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getHost(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}", "{hostId}", hostID), hostID, options); }
@@ -152,7 +155,7 @@
   function saveAICapabilityOverride(providerID, payload, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}/capability-override", "{providerId}", providerID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function deleteAICapabilityOverride(providerID, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}/capability-override", "{providerId}", providerID), Object.assign({}, options, { method: "DELETE" })); }
   root.SERVER_PANEL_V8_API = Object.freeze({
-    getCurrentSession: getCurrentSession, listCredentials: listCredentials,
+    getCurrentSession: getCurrentSession, listCredentials: listCredentials, createCredential: createCredential, updateCredential: updateCredential, deleteCredential: deleteCredential,
     listHosts: listHosts, createHost: createHost, getHost: getHost, updateHost: updateHost, deleteHost: deleteHost,
     getDashboardOperations: getDashboardOperations, getHostCapabilities: getHostCapabilities,
     getMonitoringSummary: getMonitoringSummary, getMonitoringHost: getMonitoringHost, getMonitoringTrends: getMonitoringTrends,
@@ -175,6 +178,6 @@
     getBackupOverview: getBackupOverview, listBackupArtifacts: listBackupArtifacts, getBackupArtifact: getBackupArtifact, downloadBackupArtifact: downloadBackupArtifact, createBackupArtifact: createBackupArtifact, verifyBackupArtifact: verifyBackupArtifact, deleteBackupArtifact: deleteBackupArtifact,
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
-    contractHash: "ce75f01f32ddf02c371693c1a603d71f5e9a7183c879ea2dce8bc9fe799e8525"
+    contractHash: "ec81dabe20e8fc0de2f73e61be2d4c3803172e48905dbc28bcd89dbb9840bf91"
   });
 })(globalThis);

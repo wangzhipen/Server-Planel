@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -232,8 +233,18 @@ func capabilityAdvertised(values map[string]struct{}, name string) bool {
 }
 
 func (s *Service) ListServices(ctx context.Context, actor hosts.User, hostID string) ([]ServiceCapability, error) {
-	if err := s.authorize(actor, hostID); err != nil {
+	host, err := s.authorizedHost(actor, hostID)
+	if err != nil {
 		return nil, err
+	}
+	if strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "agent") && s.agents != nil {
+		record, agentErr := s.agents.ByHost(ctx, hostID)
+		if agentErr != nil && !errors.Is(agentErr, sql.ErrNoRows) {
+			return nil, agentErr
+		}
+		if agentErr != nil || !strings.EqualFold(strings.TrimSpace(record.Status), "online") {
+			return nil, fmt.Errorf("%w: agent is offline", hostoperations.ErrUnavailable)
+		}
 	}
 	if s.operations != nil {
 		result, err := s.operations.Run(ctx, actor, hostID, protocol.OperationRequest{Area: "services", Action: "list"})
@@ -366,11 +377,15 @@ func (s *Service) ServiceAction(ctx context.Context, actor hosts.User, hostID, s
 }
 
 func (s *Service) authorize(actor hosts.User, hostID string) error {
-	if s == nil || s.access == nil || strings.TrimSpace(hostID) == "" {
-		return hosts.ErrDenied
-	}
-	_, err := s.access.AuthorizeHost(actor, hostID)
+	_, err := s.authorizedHost(actor, hostID)
 	return err
+}
+
+func (s *Service) authorizedHost(actor hosts.User, hostID string) (hosts.Host, error) {
+	if s == nil || s.access == nil || strings.TrimSpace(hostID) == "" {
+		return hosts.Host{}, hosts.ErrDenied
+	}
+	return s.access.AuthorizeHost(actor, hostID)
 }
 
 func (s *Service) inventoryServices(ctx context.Context, hostID string) ([]SoftwareCapability, []ServiceCapability) {
