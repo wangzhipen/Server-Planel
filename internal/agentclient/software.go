@@ -18,7 +18,7 @@ const softwareHelperBinary = "/usr/local/bin/server-panel-v4-agent"
 const softwareDefaultTargetDir = "/opt/server-panel/software"
 
 var softwareCatalogIDs = map[string]struct{}{
-	"apache": {}, "php": {}, "java": {}, "python": {}, "nodejs": {}, "nginx": {}, "tomcat": {}, "mysql": {}, "postgresql": {}, "mongodb": {}, "redis": {}, "memcached": {}, "rabbitmq": {}, "kafka": {}, "zookeeper": {}, "elasticsearch": {}, "docker": {},
+	"apache": {}, "php": {}, "java": {}, "python": {}, "nodejs": {}, "nginx": {}, "tomcat": {}, "mysql": {}, "postgresql": {}, "mongodb": {}, "redis": {}, "memcached": {}, "rabbitmq": {}, "kafka": {}, "zookeeper": {}, "elasticsearch": {}, "docker": {}, "node_exporter": {},
 }
 
 func (o *Operations) enqueueSoftware(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
@@ -178,6 +178,7 @@ var softwareInventoryPackages = map[string]softwareInventoryPackageSet{
 	"zookeeper":     {Debian: []string{"zookeeper"}, RPM: []string{"zookeeper"}, Alpine: []string{"zookeeper"}},
 	"elasticsearch": {Debian: []string{"elasticsearch"}, RPM: []string{"elasticsearch"}, Alpine: []string{"elasticsearch"}},
 	"docker":        {Debian: []string{"docker.io", "docker-ce", "docker-ce-cli"}, RPM: []string{"docker-ce", "moby-engine", "docker"}, Alpine: []string{"docker"}},
+	"node_exporter": {Debian: []string{"prometheus-node-exporter"}, RPM: []string{"node_exporter", "node-exporter"}, Alpine: []string{"node-exporter"}},
 }
 
 func softwareInventoryScript(packages softwareInventoryPackageSet) string {
@@ -206,7 +207,7 @@ func fixedSoftwarePackageCommand(request protocol.SoftwareRequest) (string, []st
 		}
 		return "winget", []string{action, "--id", id, "--exact", "--silent", "--accept-source-agreements", "--accept-package-agreements"}, nil
 	}
-	packages := map[string]string{"apache": "apache2", "php": "php", "java": "openjdk", "python": "python3", "nodejs": "nodejs", "nginx": "nginx", "tomcat": "tomcat", "mysql": "mysql-server", "postgresql": "postgresql", "mongodb": "mongodb", "redis": "redis-server", "memcached": "memcached", "rabbitmq": "rabbitmq-server", "kafka": "kafka", "zookeeper": "zookeeper", "elasticsearch": "elasticsearch", "docker": "docker.io"}
+	packages := map[string]string{"apache": "apache2", "php": "php", "java": "openjdk", "python": "python3", "nodejs": "nodejs", "nginx": "nginx", "tomcat": "tomcat", "mysql": "mysql-server", "postgresql": "postgresql", "mongodb": "mongodb", "redis": "redis-server", "memcached": "memcached", "rabbitmq": "rabbitmq-server", "kafka": "kafka", "zookeeper": "zookeeper", "elasticsearch": "elasticsearch", "docker": "docker.io", "node_exporter": "prometheus-node-exporter"}
 	name := packages[strings.TrimSpace(request.Software)]
 	if name == "" {
 		return "", nil, errSoftwareInvalid
@@ -249,7 +250,7 @@ func SoftwareHelperCommand(args []string) (string, []string, error) {
 // SoftwareHelperSudoers returns exact sudoers command entries for the closed
 // software catalog. No wildcard arguments are used.
 func SoftwareHelperSudoers() string {
-	ids := []string{"apache", "php", "java", "python", "nodejs", "nginx", "tomcat", "mysql", "postgresql", "mongodb", "redis", "memcached", "rabbitmq", "kafka", "zookeeper", "elasticsearch", "docker"}
+	ids := []string{"apache", "php", "java", "python", "nodejs", "nginx", "tomcat", "mysql", "postgresql", "mongodb", "redis", "memcached", "rabbitmq", "kafka", "zookeeper", "elasticsearch", "docker", "node_exporter"}
 	parts := make([]string, 0, len(ids)*2)
 	for _, operation := range []string{"install", "uninstall"} {
 		for _, id := range ids {

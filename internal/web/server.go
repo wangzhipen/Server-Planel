@@ -96,6 +96,9 @@ type Services struct {
 	// MonitoringRunner is the explicit adapter supplied by the Deployment
 	// Engine. It is intentionally not inferred from SSH or shell access.
 	MonitoringRunner monitoring.DeploymentRunner
+	// MonitoringEnvironment supplies the same non-secret target facts used by
+	// the Deployment Engine for monitoring preflight checks.
+	MonitoringEnvironment monitoring.EnvironmentInspector
 	// MonitoringPrometheusURL is operator-owned backend configuration. It is
 	// intentionally not part of the browser settings contract.
 	MonitoringPrometheusURL string
@@ -254,11 +257,27 @@ func NewServer(services Services) *Server {
 	if services.MonitoringSettings == nil && services.Database != nil {
 		services.MonitoringSettings = monitoring.NewMonitoringSettingsService(monitoring.NewSQLiteSettingsStore(services.Database))
 	}
+	if services.Observability != nil && services.Observability.History != nil && services.MonitoringSettings != nil {
+		if repository, ok := services.Observability.History.HistoryDB.(*monitoring.SQLiteHistoryRepository); ok {
+			repository.RetentionDays = func() int {
+				value, err := services.MonitoringSettings.Get(context.Background())
+				if err != nil {
+					return 15
+				}
+				return value.RetentionDays
+			}
+		}
+	}
 	if services.Observability != nil {
 		prometheusURL := strings.TrimSpace(services.MonitoringPrometheusURL)
-		if prometheusURL == "" && services.MonitoringSettings != nil {
+		if services.MonitoringSettings != nil {
 			if value, err := services.MonitoringSettings.Get(context.Background()); err == nil {
-				prometheusURL = strings.TrimSpace(value.PrometheusURL)
+				if value.GrafanaEnabled {
+					services.Observability.Grafana = monitoring.Availability{State: "configured"}
+				}
+				if prometheusURL == "" {
+					prometheusURL = strings.TrimSpace(value.PrometheusURL)
+				}
 			}
 		}
 		if prometheusURL != "" {
@@ -278,6 +297,12 @@ func NewServer(services Services) *Server {
 	}
 	if services.MonitoringDeployment != nil && services.MonitoringDeployment.Targets == nil {
 		services.MonitoringDeployment.Targets = services.MonitoringTargets
+	}
+	if services.MonitoringDeployment != nil && services.MonitoringDeployment.Audit == nil {
+		services.MonitoringDeployment.Audit = services.Audit
+	}
+	if services.MonitoringDeployment != nil && services.MonitoringDeployment.Environment == nil && services.MonitoringEnvironment != nil {
+		services.MonitoringDeployment.Environment = services.MonitoringEnvironment
 	}
 	fileWorkspace := &deploymentruntime.AgentFileWorkspace{Sessions: services.AgentSessions, Tunnel: services.AgentTunnel}
 	if services.HostMeta == nil {
@@ -299,11 +324,25 @@ func NewServer(services Services) *Server {
 		if len(composeRoots) == 0 {
 			composeRoots = append([]string(nil), dockerservice.DefaultComposeRoots...)
 		}
-		runtime := deploymentruntime.NewService(services.Hosts, services.Plugins, store, deploymentruntime.AgentEnvironmentDetector{Agents: services.Agents, Docker: services.DockerController}, &deploymentruntime.AgentExecutor{Native: native, Operations: services.Operations, Docker: services.DockerController, Files: fileWorkspace, ComposeRoots: composeRoots, ComposeProvider: services.AppCenter}, services.Audit)
+		environmentDetector := deploymentruntime.AgentEnvironmentDetector{Agents: services.Agents, Docker: services.DockerController}
+		runtime := deploymentruntime.NewService(services.Hosts, services.Plugins, store, environmentDetector, &deploymentruntime.AgentExecutor{Native: native, Operations: services.Operations, Docker: services.DockerController, Files: fileWorkspace, ComposeRoots: composeRoots, ComposeProvider: services.AppCenter}, services.Audit)
 		services.Deployment = deploymentv8service.NewService(runtime)
+		if services.MonitoringDeployment != nil && services.MonitoringDeployment.Environment == nil {
+			services.MonitoringDeployment.Environment = monitoring.NewDeploymentEnvironmentInspector(environmentDetector)
+		}
 		go func() {
 			_, _ = runtime.RecoverInterrupted(context.Background(), hosts.User{ID: "system", Role: "admin"})
 		}()
+	}
+	if services.MonitoringRunner == nil && services.Deployment != nil {
+		services.MonitoringRunner = monitoring.NewDeploymentEngineRunner(services.Deployment)
+	}
+	if services.MonitoringDeployment != nil && services.MonitoringDeployment.Runner == nil {
+		services.MonitoringDeployment.Runner = services.MonitoringRunner
+	}
+	if services.MonitoringDeployment != nil && services.MonitoringDeployment.Environment == nil {
+		environmentDetector := deploymentruntime.AgentEnvironmentDetector{Agents: services.Agents, Docker: services.DockerController}
+		services.MonitoringDeployment.Environment = monitoring.NewDeploymentEnvironmentInspector(environmentDetector)
 	}
 	if services.AppCenter.Deployment == nil {
 		services.AppCenter.Deployment = services.Deployment
@@ -503,7 +542,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	service := hostservice.NewHostService(hostrepository.NewAccessAdapter(s.services.Hosts), s.services.HostManager)
 	v8api.RegisterHostRoutes(gateway.API(), v8api.NewHostHandler(service, agentv8service.NewService(s.services.Hosts, s.services.Agents, s.services.Inventory, agentv8service.Options{Operations: s.services.Operations, Audit: s.services.Audit})))
 	v8api.RegisterDashboardRoutes(gateway.API(), v8api.NewDashboardHandler(dashboardv8service.NewService(s.services.Dashboard)))
-	v8api.RegisterMonitoringRoutes(gateway.API(), v8api.NewMonitoringHandler(s.services.Observability, s.services.MonitoringDeployment, s.services.MonitoringSettings, s.services.Alerts, v8api.MonitoringSummaryReaders{
+	monitoringHandler := v8api.NewMonitoringHandler(s.services.Observability, s.services.MonitoringDeployment, s.services.MonitoringSettings, s.services.Alerts, v8api.MonitoringSummaryReaders{
 		Applications: func(ctx context.Context, actor hosts.User) map[string]int {
 			result := map[string]int{}
 			if s.services.AppCenter == nil {
@@ -572,7 +611,9 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 			}
 			return result
 		},
-	}))
+	})
+	monitoringHandler.Audit = s.services.Audit
+	v8api.RegisterMonitoringRoutes(gateway.API(), monitoringHandler)
 	v8api.RegisterDockerRoutes(gateway.API(), v8api.NewDockerHandler(dockerv8service.NewService(s.services.DockerController, s.services.Hosts)))
 	v8api.RegisterMCPRoutes(gateway.API(), v8api.NewMCPHandler(mcpv8service.NewService(s.services.MCPRegistry, s.services.MCP)))
 	v8api.RegisterPluginRoutes(gateway.API(), v8api.NewPluginHandler(pluginv8service.NewService(s.services.Plugins, s.services.MCPRegistry, s.services.Audit)))

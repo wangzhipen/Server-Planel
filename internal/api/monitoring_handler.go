@@ -8,6 +8,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/gin-gonic/gin"
@@ -18,6 +19,7 @@ type MonitoringHandler struct {
 	Deployment    *monitoring.MonitoringDeploymentService
 	Settings      *monitoring.MonitoringSettingsService
 	Alerts        *alerts.Service
+	Audit         audit.Recorder
 	Readers       MonitoringSummaryReaders
 }
 
@@ -191,8 +193,16 @@ func (h *MonitoringHandler) GetSettings(c *gin.Context) {
 }
 
 func (h *MonitoringHandler) UpdateSettings(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
 	if h == nil || h.Settings == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "monitoring settings unavailable"})
+		return
+	}
+	if actor.Role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "administrator permission required"})
 		return
 	}
 	var input generated.V8MonitoringSettings
@@ -209,6 +219,14 @@ func (h *MonitoringHandler) UpdateSettings(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid monitoring settings"})
 		return
+	}
+	audit.RecordBestEffort(c.Request.Context(), h.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "monitoring.settings.update", Outcome: "success", Message: "monitoring settings updated"})
+	if input.GrafanaEnabled != current.GrafanaEnabled {
+		action := "grafana.disable"
+		if input.GrafanaEnabled {
+			action = "grafana.enable"
+		}
+		audit.RecordBestEffort(c.Request.Context(), h.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: action, Outcome: "success", Message: "Grafana setting updated"})
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "settings": value})
 }

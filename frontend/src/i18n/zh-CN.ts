@@ -395,6 +395,8 @@ export const zhCN = {
     runningApps: "运行中",
     failedApps: "失败",
     recentActivity: "最近活动",
+    monitoringTrend: "监控趋势",
+    monitoringTrendDescription: "按主机展示 CPU、内存、磁盘和网络趋势；仅绘制后端确认有效的采样。",
   },
   monitoring: {
     overviewTitle: "轻量监控总览",
@@ -1014,6 +1016,7 @@ export const zhCN = {
     edit: "编辑",
     chooseHost: "选择主机",
     historyUnavailable: "历史指标暂不可用。",
+    monitoringTrendDescription: "每个系列独立归一化，仅展示后端已确认的有效采样。",
     monitoringRealtime: "实时",
     monitoringHistory: "历史",
     processName: "进程",

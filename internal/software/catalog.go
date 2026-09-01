@@ -69,6 +69,7 @@ var catalog = []Software{
 	{ID: "zookeeper", Name: "Apache ZooKeeper", Icon: "queue", Category: "消息与中间件", Description: "分布式协调与配置服务。", DefaultVersion: "system", Versions: []string{"system", "3.9", "3.8", "3.7"}, Website: "https://zookeeper.apache.org/"},
 	{ID: "elasticsearch", Name: "Elasticsearch", Icon: "search", Category: "搜索与分析", Description: "分布式搜索与分析引擎。", DefaultVersion: "system", Versions: []string{"system", "9.5", "9.4", "9.0", "8.17", "7.17"}, Service: "elasticsearch", Website: "https://www.elastic.co/elasticsearch"},
 	{ID: "docker", Name: "Docker Engine", Icon: "container", Category: "基础工具", Description: "容器运行时与构建工具。", DefaultVersion: "system", Versions: []string{"system", "28", "27", "26", "25", "24"}, Service: "docker", Website: "https://www.docker.com/"},
+	{ID: "node_exporter", Name: "Prometheus Node Exporter", Icon: "monitoring", Category: "监控组件", Description: "由监控部署流程管理的主机基础指标 exporter。", DefaultVersion: "system", Versions: []string{"system"}, Service: "prometheus-node-exporter", Website: "https://prometheus.io/docs/guides/node-exporter/"},
 }
 
 var bundles = []Bundle{

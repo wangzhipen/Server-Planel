@@ -74,6 +74,30 @@ func TestHistoryRepositoryExpiresSamplesOlderThanFifteenDays(t *testing.T) {
 	}
 }
 
+func TestHistoryRepositoryUsesConfiguredRetention(t *testing.T) {
+	database, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if _, err = database.Exec(`CREATE TABLE monitoring_samples (host_id TEXT NOT NULL,captured_at INTEGER NOT NULL,cpu_usage REAL NOT NULL,memory_usage REAL NOT NULL,disk_usage REAL NOT NULL,disk_io_read REAL NOT NULL,disk_io_write REAL NOT NULL,network_receive REAL NOT NULL,network_transmit REAL NOT NULL,load_one REAL NOT NULL,process_count INTEGER NOT NULL, PRIMARY KEY(host_id,captured_at))`); err != nil {
+		t.Fatal(err)
+	}
+	repository := NewSQLiteHistoryRepository(database)
+	repository.RetentionDays = func() int { return 7 }
+	now := time.Date(2026, 8, 15, 12, 0, 0, 0, time.UTC)
+	if err = repository.Save(context.Background(), "host-a", Sample{CapturedAt: now.Add(-8 * 24 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if err = repository.Save(context.Background(), "host-a", Sample{CapturedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err = database.QueryRow("SELECT COUNT(*) FROM monitoring_samples").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("configured retention did not expire old sample: count=%d err=%v", count, err)
+	}
+}
+
 func TestParseHistoryRangeUsesSupportedRanges(t *testing.T) {
 	if got := ParseHistoryRange("7d"); got.Duration != 7*24*time.Hour || got.Bucket != 6*time.Hour {
 		t.Fatalf("range = %#v", got)

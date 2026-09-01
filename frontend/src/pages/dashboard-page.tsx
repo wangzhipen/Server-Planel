@@ -16,6 +16,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { AIRecommendationCard } from "@/components/ai-recommendation-card";
 import { HealthScoreCard } from "@/components/health-score-card";
 import { RiskCard } from "@/components/risk-card";
+import { MonitoringTrendChart } from "@/components/monitoring-trend-chart";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
@@ -57,6 +58,17 @@ export function DashboardPage({
     const timer = window.setInterval(monitoring.reload, 5000);
     return () => window.clearInterval(timer);
   }, [monitoring.reload]);
+  const monitoringMetrics = monitoring.data?.metrics;
+  const monitoringHosts = monitoring.data?.hosts;
+  const trendHostId = monitoringHosts?.items?.[0]?.hostId;
+  const trend = useAsync(
+    (signal) =>
+      trendHostId
+        ? v8Api.getMonitoringTrends(trendHostId, { query: "?range=1h", signal })
+        : Promise.resolve(undefined),
+    [trendHostId],
+    { enabled: Boolean(trendHostId), passSignal: true, dedupKey: trendHostId ? `dashboard-monitoring-trend:${trendHostId}` : undefined },
+  );
   const health = result.data?.health;
   const score = health?.score ?? 0;
   const healthy = score >= 80;
@@ -72,8 +84,6 @@ export function DashboardPage({
       ? formatPercent(record.value)
       : "—";
   };
-  const monitoringMetrics = monitoring.data?.metrics;
-  const monitoringHosts = monitoring.data?.hosts;
 
   return (
     <div className="space-y-6">
@@ -213,6 +223,12 @@ export function DashboardPage({
         <HealthScoreCard health={health} loading={result.loading} />
         <RiskCard risks={risks} />
       </section>
+      <MonitoringTrendChart
+        points={trend.data?.points || []}
+        loading={trend.loading}
+        title={t("dashboard.monitoringTrend")}
+        description={t("dashboard.monitoringTrendDescription")}
+      />
       <Card>
         <CardContent className="flex flex-col gap-4 pt-5 md:flex-row md:items-center md:justify-between">
           <div>

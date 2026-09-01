@@ -338,6 +338,7 @@ func packageCommand(operation, softwareID string) (string, error) {
 		"zookeeper":     "zookeeper",
 		"elasticsearch": "elasticsearch",
 		"docker":        "docker.io",
+		"node_exporter": "prometheus-node-exporter",
 	}
 	packageName := packages[strings.TrimSpace(softwareID)]
 	if packageName == "" {
@@ -392,6 +393,7 @@ var directInventoryPackages = map[string]directInventoryPackageSet{
 	"zookeeper":     {Debian: []string{"zookeeper"}, RPM: []string{"zookeeper"}, Alpine: []string{"zookeeper"}},
 	"elasticsearch": {Debian: []string{"elasticsearch"}, RPM: []string{"elasticsearch"}, Alpine: []string{"elasticsearch"}},
 	"docker":        {Debian: []string{"docker.io", "docker-ce", "docker-ce-cli"}, RPM: []string{"docker-ce", "moby-engine", "docker"}, Alpine: []string{"docker"}},
+	"node_exporter": {Debian: []string{"prometheus-node-exporter"}, RPM: []string{"node_exporter", "node-exporter"}, Alpine: []string{"node-exporter"}},
 }
 
 func directInventoryScript(packages directInventoryPackageSet) string {

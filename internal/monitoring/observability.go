@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
 
@@ -147,11 +148,22 @@ func (s *ObservabilityService) Summary(ctx context.Context, user hosts.User) (Su
 	result.Hosts.Items = make([]HostSummary, 0, len(items))
 	var cpu, memory, disk, load, rx, tx []float64
 	for _, host := range items {
-		item := HostSummary{HostID: host.ID, Name: host.Name, Address: host.Address, Status: "offline", MonitoringState: "not_enabled", CollectionMode: collectionMode(host)}
+		mode := collectionMode(host)
+		agentState := "not_applicable"
+		if mode == string(CollectionAgent) {
+			agentState = "offline"
+		}
+		item := HostSummary{HostID: host.ID, Name: host.Name, Address: host.Address, Status: "offline", MonitoringState: "not_enabled", CollectionMode: mode, AgentState: agentState}
 		if s.Current == nil {
 			item.Reason = "monitoring collector is not configured"
+			if mode == string(CollectionAgent) {
+				item.AgentState = "unavailable"
+			}
 		} else if sample, collectErr := s.Current.Collect(ctx, user, host.ID); collectErr == nil && !sample.CapturedAt.IsZero() {
 			item.Status, item.MonitoringState = "online", "healthy"
+			if mode == string(CollectionAgent) {
+				item.AgentState = "online"
+			}
 			captured := sample.CapturedAt.UTC()
 			item.LastSampleAt = &captured
 			item.Metrics = metricsFromSample(sample)
@@ -162,8 +174,16 @@ func (s *ObservabilityService) Summary(ctx context.Context, user hosts.User) (Su
 			appendAvailable(&rx, item.Metrics.NetworkReceive)
 			appendAvailable(&tx, item.Metrics.NetworkTransmit)
 		} else {
-			item.MonitoringState = "offline"
 			item.Reason = "host metrics are unavailable"
+			if mode == string(CollectionAgent) {
+				item.MonitoringState = "agent_offline"
+				item.Reason = "Agent metrics are unavailable"
+			} else {
+				item.MonitoringState = "host_offline"
+			}
+			if mode == string(CollectionAgent) {
+				item.AgentState = "offline"
+			}
 		}
 		if item.Status == "online" {
 			result.Hosts.Online++
@@ -194,17 +214,36 @@ func (s *ObservabilityService) Host(ctx context.Context, user hosts.User, hostID
 	if err != nil {
 		return HostSummary{}, err
 	}
-	item := HostSummary{HostID: host.ID, Name: host.Name, Address: host.Address, Status: "offline", MonitoringState: "not_enabled", CollectionMode: collectionMode(host)}
+	mode := collectionMode(host)
+	agentState := "not_applicable"
+	if mode == string(CollectionAgent) {
+		agentState = "offline"
+	}
+	item := HostSummary{HostID: host.ID, Name: host.Name, Address: host.Address, Status: "offline", MonitoringState: "not_enabled", CollectionMode: mode, AgentState: agentState}
 	if s.Current == nil {
 		item.Reason = "monitoring collector is not configured"
+		if mode == string(CollectionAgent) {
+			item.AgentState = "unavailable"
+		}
 		return item, nil
 	}
 	sample, err := s.Current.Collect(ctx, user, host.ID)
 	if err != nil || sample.CapturedAt.IsZero() {
-		item.MonitoringState, item.Reason = "offline", "host metrics are unavailable"
+		item.Reason = "host metrics are unavailable"
+		if mode == string(CollectionAgent) {
+			item.MonitoringState, item.Reason = "agent_offline", "Agent metrics are unavailable"
+		} else {
+			item.MonitoringState = "host_offline"
+		}
+		if mode == string(CollectionAgent) {
+			item.AgentState = "offline"
+		}
 		return item, nil
 	}
 	item.Status, item.MonitoringState, item.Metrics = "online", "healthy", metricsFromSample(sample)
+	if mode == string(CollectionAgent) {
+		item.AgentState = "online"
+	}
 	captured := sample.CapturedAt.UTC()
 	item.LastSampleAt = &captured
 	return item, nil
@@ -233,7 +272,7 @@ func (s *ObservabilityService) Trends(ctx context.Context, user hosts.User, host
 		}
 	}
 	if s.Prometheus != nil {
-		for _, metric := range []MetricName{MetricCPU, MetricMemory, MetricDisk} {
+		for _, metric := range []MetricName{MetricCPU, MetricMemory, MetricDisk, MetricNetworkReceive, MetricNetworkTransmit} {
 			series, queryErr := s.Prometheus.QueryRange(ctx, metric, host.ID, rangeValue.Name)
 			if queryErr != nil {
 				result.Availability = Availability{State: "unavailable", Reason: "Prometheus trend query failed"}
@@ -267,7 +306,13 @@ func (s *ObservabilityService) Trends(ctx context.Context, user hosts.User, host
 		return Trends{}, err
 	}
 	for _, point := range points {
-		result.Points = append(result.Points, TrendPoint{CapturedAt: point.CapturedAt, Metric: "cpu", Value: point.CPU.Average}, TrendPoint{CapturedAt: point.CapturedAt, Metric: "memory", Value: point.Memory.Average}, TrendPoint{CapturedAt: point.CapturedAt, Metric: "disk", Value: point.DiskUsage.Average})
+		result.Points = append(result.Points,
+			TrendPoint{CapturedAt: point.CapturedAt, Metric: "cpu", Value: point.CPU.Average},
+			TrendPoint{CapturedAt: point.CapturedAt, Metric: "memory", Value: point.Memory.Average},
+			TrendPoint{CapturedAt: point.CapturedAt, Metric: "disk", Value: point.DiskUsage.Average},
+			TrendPoint{CapturedAt: point.CapturedAt, Metric: string(MetricNetworkReceive), Value: point.NetworkReceive.Average},
+			TrendPoint{CapturedAt: point.CapturedAt, Metric: string(MetricNetworkTransmit), Value: point.NetworkTransmit.Average},
+		)
 	}
 	if len(result.Points) > 0 {
 		result.Availability = Availability{State: "available"}
@@ -412,15 +457,25 @@ type ComponentStatusStore interface {
 }
 
 type MonitoringDeploymentService struct {
-	Hosts    HostReader
-	Runner   DeploymentRunner
-	Registry ComponentStatusStore
-	Targets  *TargetRegistry
+	Hosts       HostReader
+	Runner      DeploymentRunner
+	Registry    ComponentStatusStore
+	Targets     *TargetRegistry
+	Audit       audit.Recorder
+	Environment EnvironmentInspector
 }
 
 func NewMonitoringDeploymentService(reader HostReader, runner DeploymentRunner) *MonitoringDeploymentService {
 	return &MonitoringDeploymentService{Hosts: reader, Runner: runner, Registry: NewComponentRegistry()}
 }
+
+func (s *MonitoringDeploymentService) recordAudit(ctx context.Context, actor hosts.User, action, hostID string, component Component, outcome, message string) {
+	if actor.ID == "" {
+		return
+	}
+	audit.RecordBestEffort(ctx, s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: action, HostID: hostID, Target: string(component), Outcome: outcome, Message: message})
+}
+
 func (s *MonitoringDeploymentService) Preflight(ctx context.Context, actor hosts.User, hostID string, options PreflightOptions) (PreflightResult, error) {
 	if s == nil || s.Hosts == nil {
 		return PreflightResult{}, errors.New("monitoring deployment is unavailable")
@@ -430,6 +485,12 @@ func (s *MonitoringDeploymentService) Preflight(ctx context.Context, actor hosts
 		return PreflightResult{}, err
 	}
 	result := PreflightResult{Ready: true, Status: "pass", HostID: host.ID, Checks: []PreflightCheck{{Name: "host access", Status: "pass"}, {Name: "supported Linux target", Status: "pass"}, {Name: "managed port validation", Status: "pass"}}}
+	if s.Runner == nil {
+		result.Ready = false
+		result.Status = "blocked"
+		result.Checks = append(result.Checks, PreflightCheck{Name: "deployment engine", Status: "blocked", Detail: "the existing Deployment Engine is not configured"})
+		result.Reason = "monitoring deployment engine is unavailable"
+	}
 	if options.Mode != "" && options.Mode != CollectionAgent && options.Mode != CollectionDirect {
 		return PreflightResult{}, errors.New("unsupported monitoring collection mode")
 	}
@@ -443,6 +504,67 @@ func (s *MonitoringDeploymentService) Preflight(ctx context.Context, actor hosts
 	if mode == "" {
 		mode = CollectionAgent
 	}
+	detectedOS := strings.TrimSpace(host.OS)
+	if mode == CollectionAgent && s.Environment != nil {
+		environment, inspectErr := s.Environment.Inspect(ctx, actor, host)
+		if inspectErr != nil {
+			result.Ready = false
+			result.Status = "blocked"
+			result.Checks = append(result.Checks, PreflightCheck{Name: "target environment", Status: "blocked", Detail: "target environment could not be inspected"})
+			result.Reason = "target environment inspection failed"
+			return result, nil
+		}
+		if detectedOS == "" {
+			detectedOS = strings.TrimSpace(environment.OS)
+		}
+		if environment.OnlineKnown && !environment.Online {
+			result.Ready = false
+			result.Status = "blocked"
+			result.Checks = append(result.Checks, PreflightCheck{Name: "agent connection", Status: "blocked", Detail: "monitoring Agent is offline"})
+			result.Reason = "monitoring requires an online Agent"
+		}
+		if architecture := strings.ToLower(strings.TrimSpace(environment.Architecture)); architecture != "" && architecture != "amd64" && architecture != "x86_64" && architecture != "arm64" && architecture != "aarch64" {
+			result.Ready = false
+			result.Status = "blocked"
+			result.Checks = append(result.Checks, PreflightCheck{Name: "supported architecture", Status: "blocked", Detail: "only linux-amd64 and linux-arm64 exporters are supported"})
+			result.Reason = "target architecture is unsupported"
+		} else if strings.TrimSpace(environment.Architecture) == "" {
+			result.Status = "warning"
+			result.Warnings = append(result.Warnings, "target architecture is not recorded; Deployment Engine must verify it before install")
+			result.Checks = append(result.Checks, PreflightCheck{Name: "supported architecture", Status: "warning", Detail: "target architecture is not recorded"})
+		}
+		if environment.SystemdKnown && !environment.Systemd {
+			result.Ready = false
+			result.Status = "blocked"
+			result.Checks = append(result.Checks, PreflightCheck{Name: "systemd", Status: "blocked", Detail: "systemd is required for the managed exporter service"})
+			result.Reason = "target systemd is unavailable"
+		} else if !environment.SystemdKnown {
+			result.Status = "warning"
+			result.Warnings = append(result.Warnings, "systemd capability is not recorded; Deployment Engine must verify it before install")
+			result.Checks = append(result.Checks, PreflightCheck{Name: "systemd", Status: "warning", Detail: "systemd capability is not recorded"})
+		}
+		if environment.DiskBytes > 0 && environment.DiskBytes < 256<<20 {
+			result.Ready = false
+			result.Status = "blocked"
+			result.Checks = append(result.Checks, PreflightCheck{Name: "disk space", Status: "blocked", Detail: "less than 256 MiB free on the target"})
+			result.Reason = "target has insufficient free disk space"
+		}
+		for _, port := range environment.Ports {
+			if port == options.Port {
+				result.Ready = false
+				result.Status = "blocked"
+				result.Checks = append(result.Checks, PreflightCheck{Name: "managed port availability", Status: "blocked", Detail: "the exporter port is already in use"})
+				result.Reason = "monitoring exporter port is occupied"
+				break
+			}
+		}
+		if options.EnableCAdvisor && (!environment.DockerInstalled || !environment.DockerRunning) {
+			result.Ready = false
+			result.Status = "blocked"
+			result.Checks = append(result.Checks, PreflightCheck{Name: "Docker for cAdvisor", Status: "blocked", Detail: "cAdvisor requires a running Docker runtime"})
+			result.Reason = "cAdvisor requires Docker"
+		}
+	}
 	if mode == CollectionDirect {
 		if err := validateDirectAddress(host.Address); err != nil {
 			result.Ready = false
@@ -451,12 +573,12 @@ func (s *MonitoringDeploymentService) Preflight(ctx context.Context, actor hosts
 			result.Reason = "direct monitoring requires a private or loopback target address"
 		}
 	}
-	if host.OS != "" && !supportedLinuxOS(host.OS) {
+	if detectedOS != "" && !supportedLinuxOS(detectedOS) {
 		result.Ready = false
 		result.Status = "blocked"
 		result.Checks[1] = PreflightCheck{Name: "supported Linux target", Status: "blocked", Detail: "target operating system is not Linux"}
 		result.Reason = "monitoring exporter currently supports Linux targets only"
-	} else if strings.TrimSpace(host.OS) == "" {
+	} else if detectedOS == "" {
 		result.Status = "warning"
 		result.Warnings = append(result.Warnings, "target operating system is not recorded; Deployment Engine must verify it before install")
 		result.Checks[1] = PreflightCheck{Name: "supported Linux target", Status: "warning", Detail: "target OS is not recorded"}
@@ -465,30 +587,37 @@ func (s *MonitoringDeploymentService) Preflight(ctx context.Context, actor hosts
 }
 func (s *MonitoringDeploymentService) Enable(ctx context.Context, actor hosts.User, hostID string, component Component, options PreflightOptions) (ComponentStatus, error) {
 	if actor.Role != "admin" {
+		s.recordAudit(ctx, actor, "monitoring.enable", hostID, component, "failed", "administrator permission required")
 		return ComponentStatus{}, errors.New("monitoring deployment requires administrator permission")
 	}
 	if !validComponent(component) {
+		s.recordAudit(ctx, actor, "monitoring.enable", hostID, component, "failed", "unsupported monitoring component")
 		return ComponentStatus{}, errors.New("unsupported monitoring component")
 	}
 	preflight, err := s.Preflight(ctx, actor, hostID, options)
 	if err != nil {
+		s.recordAudit(ctx, actor, "monitoring.enable", hostID, component, "failed", "monitoring preflight failed")
 		return ComponentStatus{}, err
 	}
 	if !preflight.Ready {
+		s.recordAudit(ctx, actor, "monitoring.enable", hostID, component, "failed", "monitoring preflight blocked deployment")
 		return ComponentStatus{}, errors.New(preflight.Reason)
 	}
 	if s.Runner == nil {
+		s.recordAudit(ctx, actor, "monitoring.enable", hostID, component, "failed", "monitoring deployment engine unavailable")
 		return ComponentStatus{}, errors.New("monitoring deployment engine is unavailable")
 	}
 	host, err := s.Hosts.AuthorizeHost(actor, hostID)
 	if err != nil {
+		s.recordAudit(ctx, actor, "monitoring.enable", hostID, component, "failed", "host authorization failed")
 		return ComponentStatus{}, err
 	}
 	taskID, err := s.Runner.StartMonitoring(ctx, actor, host, component)
 	if err != nil {
+		s.recordAudit(ctx, actor, "monitoring.install", hostID, component, "failed", "monitoring deployment task could not start")
 		return ComponentStatus{}, err
 	}
-	if s.Targets != nil && (component == ComponentNodeExporter || component == ComponentCAdvisor) {
+	if s.Targets != nil && component == ComponentNodeExporter {
 		mode := options.Mode
 		if mode == "" {
 			mode = CollectionAgent
@@ -502,6 +631,10 @@ func (s *MonitoringDeploymentService) Enable(ctx context.Context, actor hosts.Us
 			if s.Registry != nil {
 				s.Registry.Set(failed)
 			}
+			if stopper, ok := s.Runner.(MonitoringStopper); ok {
+				_ = stopper.StopMonitoring(ctx, actor, host, component)
+			}
+			s.recordAudit(ctx, actor, "monitoring.install", hostID, component, "failed", "monitoring target registration failed")
 			return ComponentStatus{}, err
 		}
 	}
@@ -509,26 +642,33 @@ func (s *MonitoringDeploymentService) Enable(ctx context.Context, actor hosts.Us
 	if s.Registry != nil {
 		s.Registry.Set(status)
 	}
+	s.recordAudit(ctx, actor, "monitoring.enable", hostID, component, "success", "monitoring deployment task started")
+	s.recordAudit(ctx, actor, "monitoring.install", hostID, component, "success", "monitoring deployment task accepted")
 	return status, nil
 }
 func (s *MonitoringDeploymentService) Disable(ctx context.Context, actor hosts.User, hostID string, component Component) (ComponentStatus, error) {
 	if actor.Role != "admin" {
+		s.recordAudit(ctx, actor, "monitoring.disable", hostID, component, "failed", "administrator permission required")
 		return ComponentStatus{}, errors.New("monitoring deployment requires administrator permission")
 	}
 	if !validComponent(component) {
+		s.recordAudit(ctx, actor, "monitoring.disable", hostID, component, "failed", "unsupported monitoring component")
 		return ComponentStatus{}, errors.New("unsupported monitoring component")
 	}
 	host, err := s.Hosts.AuthorizeHost(actor, hostID)
 	if err != nil {
+		s.recordAudit(ctx, actor, "monitoring.disable", hostID, component, "failed", "host authorization failed")
 		return ComponentStatus{}, err
 	}
 	if stopper, ok := s.Runner.(MonitoringStopper); ok {
 		if err := stopper.StopMonitoring(ctx, actor, host, component); err != nil {
+			s.recordAudit(ctx, actor, "monitoring.disable", hostID, component, "failed", "monitoring stop task failed")
 			return ComponentStatus{}, err
 		}
 	}
-	if s.Targets != nil && (component == ComponentNodeExporter || component == ComponentCAdvisor) {
+	if s.Targets != nil && component == ComponentNodeExporter {
 		if err := s.Targets.Unregister(hostID); err != nil {
+			s.recordAudit(ctx, actor, "monitoring.disable", hostID, component, "failed", "monitoring target removal failed")
 			return ComponentStatus{}, err
 		}
 	}
@@ -536,6 +676,7 @@ func (s *MonitoringDeploymentService) Disable(ctx context.Context, actor hosts.U
 	if s.Registry != nil {
 		s.Registry.Set(status)
 	}
+	s.recordAudit(ctx, actor, "monitoring.disable", hostID, component, "success", "monitoring component disabled")
 	return status, nil
 }
 func (s *MonitoringDeploymentService) Status(hostID string, component Component) ComponentStatus {

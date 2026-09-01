@@ -67,6 +67,7 @@ import {
 } from "@/api/terminal";
 import { hasCapability } from "@/api/capabilities";
 import { useToast } from "@/components/ui/toast";
+import { MonitoringTrendChart } from "@/components/monitoring-trend-chart";
 import { useTheme, type ThemeMode } from "@/themes/theme-provider";
 import {
   NetworkPage,
@@ -933,6 +934,7 @@ export function MonitoringPage({
       ) : (
         <HistoryTable
           points={trendRows(history.data?.points || [])}
+          rawPoints={history.data?.points || []}
           loading={history.loading}
           error={history.error}
         />
@@ -1147,6 +1149,8 @@ function trendRows(points: Array<Record<string, unknown>>) {
     if (metric === "cpu") row.cpu = point.value;
     if (metric === "memory") row.memory = point.value;
     if (metric === "disk") row.disk = point.value;
+    if (metric === "network_receive") row.networkReceive = point.value;
+    if (metric === "network_transmit") row.networkTransmit = point.value;
     rows.set(capturedAt, row);
   }
   return [...rows.values()].sort((left, right) => String(left.capturedAt).localeCompare(String(right.capturedAt)));
@@ -1154,10 +1158,12 @@ function trendRows(points: Array<Record<string, unknown>>) {
 
 function HistoryTable({
   points,
+  rawPoints,
   loading,
   error,
 }: {
   points: Array<Record<string, unknown>>;
+  rawPoints: Array<Record<string, unknown>>;
   loading: boolean;
   error?: Error;
 }) {
@@ -1168,6 +1174,7 @@ function HistoryTable({
         <CardTitle>{t("core.monitoringHistory")}</CardTitle>
       </CardHeader>
       <CardContent>
+        <MonitoringTrendChart points={rawPoints} loading={loading} title={t("core.monitoringHistory")} description={t("core.monitoringTrendDescription")} />
         {loading ? (
           <Loading />
         ) : error ? (
@@ -1182,6 +1189,7 @@ function HistoryTable({
                 <TableHead>{t("core.cpu")}</TableHead>
                 <TableHead>{t("core.memory")}</TableHead>
                 <TableHead>{t("docker.size")}</TableHead>
+                <TableHead>{t("core.networkRxTx")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1195,6 +1203,7 @@ function HistoryTable({
                   <TableCell>{percentValue(point.cpu)}</TableCell>
                   <TableCell>{percentValue(point.memory)}</TableCell>
                   <TableCell>{percentValue(point.disk)}</TableCell>
+                  <TableCell>{formatRatePair(point.networkReceive, point.networkTransmit)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -2514,6 +2523,13 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
       </Card>}
     </div>
   );
+}
+
+function formatRatePair(receive: unknown, transmit: unknown) {
+  const rx = Number(receive);
+  const tx = Number(transmit);
+  if (!Number.isFinite(rx) && !Number.isFinite(tx)) return "—";
+  return `${formatRate(rx)} / ${formatRate(tx)}`;
 }
 
 function MonitoringSettingsCard() {

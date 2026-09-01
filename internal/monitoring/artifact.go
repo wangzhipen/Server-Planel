@@ -26,11 +26,71 @@ type ArtifactSource struct {
 
 type ArtifactRequest struct {
 	Component string
+	Version   string
 	OS        string
 	Arch      string
 	Filename  string
+	Size      int64
 	SHA256    string
 	Sources   []ArtifactSource
+}
+
+// ArtifactManifest is the operator-owned, immutable identity of an artifact.
+// Browser input never supplies a checksum or source list; managed callers
+// select one of these records by component/version/OS/architecture.
+type ArtifactManifest struct {
+	Component string           `json:"component"`
+	Version   string           `json:"version"`
+	OS        string           `json:"os"`
+	Arch      string           `json:"arch"`
+	Filename  string           `json:"filename"`
+	Size      int64            `json:"size"`
+	SHA256    string           `json:"sha256"`
+	Sources   []ArtifactSource `json:"sources"`
+}
+
+type ArtifactCatalog struct {
+	items map[string]ArtifactManifest
+}
+
+func NewArtifactCatalog(manifests []ArtifactManifest) (*ArtifactCatalog, error) {
+	catalog := &ArtifactCatalog{items: map[string]ArtifactManifest{}}
+	for _, manifest := range manifests {
+		request := manifest.request()
+		if manifest.Version == "" || manifest.Size <= 0 || len(manifest.Sources) == 0 || validateArtifactRequest(request) != nil {
+			return nil, errors.New("artifact manifest is invalid")
+		}
+		for _, source := range manifest.Sources {
+			if err := validateSource(source); err != nil {
+				return nil, err
+			}
+		}
+		key := artifactManifestKey(manifest.Component, manifest.Version, manifest.OS, manifest.Arch)
+		if _, exists := catalog.items[key]; exists {
+			return nil, errors.New("duplicate artifact manifest")
+		}
+		catalog.items[key] = manifest
+	}
+	return catalog, nil
+}
+
+func (m ArtifactManifest) request() ArtifactRequest {
+	return ArtifactRequest{Component: m.Component, Version: m.Version, OS: m.OS, Arch: m.Arch, Filename: m.Filename, Size: m.Size, SHA256: m.SHA256, Sources: append([]ArtifactSource(nil), m.Sources...)}
+}
+
+func artifactManifestKey(component, version, osName, arch string) string {
+	return strings.Join([]string{strings.TrimSpace(component), strings.TrimSpace(version), strings.TrimSpace(osName), strings.TrimSpace(arch)}, "\x00")
+}
+
+func (c *ArtifactCatalog) request(component, version, osName, arch string) (ArtifactRequest, error) {
+	if c == nil {
+		return ArtifactRequest{}, errors.New("artifact catalog is unavailable")
+	}
+	manifest, ok := c.items[artifactManifestKey(component, version, osName, arch)]
+	if !ok {
+		return ArtifactRequest{}, errors.New("managed artifact manifest was not found")
+	}
+	return manifest.request(), nil
 }
 
 type ResolvedArtifact struct {
@@ -103,7 +163,7 @@ func (r *ArtifactResolver) Resolve(ctx context.Context, request ArtifactRequest)
 	checksum := strings.ToLower(request.SHA256)
 	path := filepath.Join(r.Root, checksum+"-"+safeArtifactName(request.Filename))
 	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Size() <= maxArtifactSize {
-		if err := verifyFile(path, checksum); err == nil {
+		if (request.Size <= 0 || info.Size() == request.Size) && verifyFile(path, checksum) == nil {
 			return ResolvedArtifact{Component: request.Component, OS: request.OS, Arch: request.Arch, Filename: request.Filename, SHA256: checksum, Path: path, Cached: true}, nil
 		}
 	}
@@ -122,6 +182,14 @@ func (r *ArtifactResolver) Resolve(ctx context.Context, request ArtifactRequest)
 		}
 	}
 	return ResolvedArtifact{}, errors.New("no artifact source produced a verified artifact")
+}
+
+func (r *ArtifactResolver) ResolveManaged(ctx context.Context, catalog *ArtifactCatalog, component, version, osName, arch string) (ResolvedArtifact, error) {
+	request, err := catalog.request(component, version, osName, arch)
+	if err != nil {
+		return ResolvedArtifact{}, err
+	}
+	return r.Resolve(ctx, request)
 }
 
 func (r *ArtifactResolver) writeAndVerify(body io.Reader, path string, request ArtifactRequest, source ArtifactSource) (ResolvedArtifact, error) {
@@ -148,6 +216,9 @@ func (r *ArtifactResolver) writeAndVerify(body io.Reader, path string, request A
 	if written > maxArtifactSize {
 		return ResolvedArtifact{}, errors.New("artifact exceeds size limit")
 	}
+	if request.Size > 0 && written != request.Size {
+		return ResolvedArtifact{}, errors.New("artifact size mismatch")
+	}
 	if err := part.Close(); err != nil {
 		return ResolvedArtifact{}, err
 	}
@@ -166,14 +237,17 @@ func validateArtifactRequest(request ArtifactRequest) error {
 	if request.Component != "prometheus" && request.Component != "node_exporter" && request.Component != "cadvisor" && request.Component != "grafana" {
 		return errors.New("unsupported monitoring artifact")
 	}
-	if request.OS != "linux" && request.OS != "darwin" {
+	if request.OS != "linux" {
 		return errors.New("unsupported monitoring OS")
 	}
-	if request.Arch != "amd64" && request.Arch != "arm64" && request.Arch != "armv7" {
+	if request.Arch != "amd64" && request.Arch != "arm64" {
 		return errors.New("unsupported monitoring architecture")
 	}
 	if request.Filename == "" || filepath.Base(request.Filename) != request.Filename || strings.ContainsAny(request.Filename, "\\/\x00") {
 		return errors.New("artifact filename is unsafe")
+	}
+	if request.Size < 0 || request.Size > maxArtifactSize {
+		return errors.New("artifact size is invalid")
 	}
 	if !sha256Pattern.MatchString(request.SHA256) {
 		return errors.New("artifact SHA256 is required")

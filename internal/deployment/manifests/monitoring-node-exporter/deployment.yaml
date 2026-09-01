@@ -1,0 +1,27 @@
+id: monitoring-node-exporter
+name: Node Exporter
+version: 1.0.0
+description: 通过现有 Agent/Direct 软件部署引擎安装受控 Node Exporter。
+requirements:
+  os:
+    - ubuntu
+    - debian
+    - centos
+    - rocky
+    - alma
+    - rhel
+    - alinux
+  packageManagers:
+    - apt
+    - yum
+install:
+  mode: native-package
+  software: node_exporter
+  version: system
+health:
+  checks:
+    - service.status
+  service: prometheus-node-exporter
+rollback:
+  mode: uninstall
+  description: 仅在部署前状态确认该软件包不存在时卸载。

@@ -116,12 +116,24 @@ func ParseHistoryRange(value string) HistoryRange {
 	}
 }
 
-type SQLiteHistoryRepository struct{ database *sql.DB }
-
-const historyRetention = 15 * 24 * time.Hour
+type SQLiteHistoryRepository struct {
+	database      *sql.DB
+	RetentionDays func() int
+}
 
 func NewSQLiteHistoryRepository(database *sql.DB) *SQLiteHistoryRepository {
 	return &SQLiteHistoryRepository{database: database}
+}
+
+func (r *SQLiteHistoryRepository) retentionDuration() time.Duration {
+	days := 15
+	if r != nil && r.RetentionDays != nil {
+		candidate := r.RetentionDays()
+		if candidate == 7 || candidate == 15 || candidate == 30 {
+			days = candidate
+		}
+	}
+	return time.Duration(days) * 24 * time.Hour
 }
 
 func (r *SQLiteHistoryRepository) Save(ctx context.Context, hostID string, sample Sample) error {
@@ -133,7 +145,7 @@ func (r *SQLiteHistoryRepository) Save(ctx context.Context, hostID string, sampl
 	if err != nil {
 		return err
 	}
-	_, err = r.database.ExecContext(ctx, "DELETE FROM monitoring_samples WHERE captured_at < ?", sample.CapturedAt.UTC().Add(-historyRetention).Unix())
+	_, err = r.database.ExecContext(ctx, "DELETE FROM monitoring_samples WHERE captured_at < ?", sample.CapturedAt.UTC().Add(-r.retentionDuration()).Unix())
 	return err
 }
 

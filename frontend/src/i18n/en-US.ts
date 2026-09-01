@@ -440,6 +440,8 @@ export const enUS: TranslationTree = {
     runningApps: "Running",
     failedApps: "Failed",
     recentActivity: "Recent activity",
+    monitoringTrend: "Monitoring trend",
+    monitoringTrendDescription: "CPU, memory, disk and network trends for the selected host; only confirmed samples are plotted.",
   },
   monitoring: {
     overviewTitle: "Lightweight monitoring overview",
@@ -1101,6 +1103,7 @@ export const enUS: TranslationTree = {
     edit: "Edit",
     chooseHost: "Select a host",
     historyUnavailable: "Historical metrics are unavailable.",
+    monitoringTrendDescription: "Each series is normalized independently; only confirmed samples are shown.",
     monitoringRealtime: "Realtime",
     monitoringHistory: "History",
     processName: "Process",

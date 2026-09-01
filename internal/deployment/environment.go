@@ -170,7 +170,7 @@ func normalizeOS(value string) string {
 		return "ubuntu"
 	case strings.Contains(lower, "debian"):
 		return "debian"
-	case strings.Contains(lower, "centos"), strings.Contains(lower, "rocky"), strings.Contains(lower, "rhel"):
+	case strings.Contains(lower, "centos"), strings.Contains(lower, "rocky"), strings.Contains(lower, "alma"), strings.Contains(lower, "rhel"), strings.Contains(lower, "alinux"), strings.Contains(lower, "anolis"):
 		return "centos"
 	default:
 		return lower

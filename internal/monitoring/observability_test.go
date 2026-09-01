@@ -58,6 +58,20 @@ func TestObservabilitySummaryAggregatesHostsAndDoesNotTurnFailuresIntoZero(t *te
 	}
 }
 
+func TestObservabilityReportsAgentStateSeparatelyFromHostStatus(t *testing.T) {
+	now := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	service := NewObservabilityService(observabilityHosts{items: []hosts.Host{{ID: "agent-host", Name: "agent", Address: "10.0.0.3", ConnectionMode: "agent", Enabled: true}}}, observabilityCollector{
+		samples: map[string]Sample{"agent-host": {CapturedAt: now, CPU: CPUSample{Usage: 20}}},
+	}, nil)
+	result, err := service.Summary(context.Background(), hosts.User{ID: "u", Role: "member"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Hosts.Items) != 1 || result.Hosts.Items[0].CollectionMode != "agent" || result.Hosts.Items[0].AgentState != "online" {
+		t.Fatalf("agent state = %#v", result.Hosts.Items)
+	}
+}
+
 func TestObservabilityTrendsUseFixedPrometheusQueriesAndTrendCache(t *testing.T) {
 	var queries atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -76,15 +90,15 @@ func TestObservabilityTrendsUseFixedPrometheusQueriesAndTrendCache(t *testing.T)
 	}
 	service := NewObservabilityService(observabilityHosts{items: []hosts.Host{{ID: "host-1", Address: "10.0.0.1", Enabled: true}}}, nil, client)
 	first, err := service.Trends(context.Background(), hosts.User{ID: "u", Role: "member"}, "host-1", "15m")
-	if err != nil || first.Availability.State != "available" || len(first.Points) != 3 {
+	if err != nil || first.Availability.State != "available" || len(first.Points) != 5 {
 		t.Fatalf("first trends = %#v, %v", first, err)
 	}
 	second, err := service.Trends(context.Background(), hosts.User{ID: "u", Role: "member"}, "host-1", "15m")
 	if err != nil || len(second.Points) != len(first.Points) {
 		t.Fatalf("cached trends = %#v, %v", second, err)
 	}
-	if got := queries.Load(); got != 3 {
-		t.Fatalf("expected three fixed metric queries with second request cached, got %d", got)
+	if got := queries.Load(); got != 5 {
+		t.Fatalf("expected five fixed metric queries with second request cached, got %d", got)
 	}
 }
 
