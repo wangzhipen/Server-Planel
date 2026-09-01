@@ -13,6 +13,7 @@ Set in `/etc/server-panel.env` (secrets) and the systemd unit (paths/bind).
 | `PANEL_CREDENTIAL_ENCRYPTION_KEY` | base64 32-byte key for credential encryption | generated at install, mode 600 |
 | `PANEL_V4_KNOWN_HOSTS` | known_hosts file for Direct SSH | or use fingerprints |
 | `PANEL_V4_SSH_HOST_KEY_FINGERPRINTS` | pinned `host:port=SHA256:...` list | alternative to known_hosts |
+| `PANEL_V4_PROMETHEUS_URL` | backend-only Prometheus endpoint | optional; never returned to the browser |
 | `PANEL_V4_DIRECT_ALLOWED_ROOTS` | `host=/a|/b` server-owned Direct SFTP roots | disabled until set |
 | `PANEL_V4_TRUSTED_PROXY_CIDRS` | proxies allowed to set X-Forwarded-Proto/For | empty |
 | `PANEL_V3_DB_PATH` | optional v3 DB to migrate once | empty |

@@ -200,7 +200,12 @@ func (h *MonitoringHandler) UpdateSettings(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid monitoring settings"})
 		return
 	}
-	value, err := h.Settings.Save(c.Request.Context(), monitoring.Settings{Enabled: input.Enabled, RetentionDays: input.RetentionDays, PrometheusURL: input.PrometheusURL, GrafanaEnabled: input.GrafanaEnabled, GrafanaURL: input.GrafanaURL, CollectionMode: input.CollectionMode})
+	current, err := h.Settings.Get(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "monitoring settings unavailable"})
+		return
+	}
+	value, err := h.Settings.Save(c.Request.Context(), monitoring.Settings{Enabled: input.Enabled, RetentionDays: input.RetentionDays, PrometheusURL: current.PrometheusURL, GrafanaEnabled: input.GrafanaEnabled, GrafanaURL: input.GrafanaURL, CollectionMode: monitoring.CollectionMode(input.CollectionMode)})
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid monitoring settings"})
 		return

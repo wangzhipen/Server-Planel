@@ -140,7 +140,6 @@ schema:
     fields:
       enabled: boolean
       retentionDays: integer
-      prometheusURL: string
       grafanaEnabled: boolean
       grafanaURL: string?
       collectionMode: string

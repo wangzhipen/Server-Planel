@@ -95,41 +95,44 @@ type Services struct {
 	MonitoringSettings   *monitoring.MonitoringSettingsService
 	// MonitoringRunner is the explicit adapter supplied by the Deployment
 	// Engine. It is intentionally not inferred from SSH or shell access.
-	MonitoringRunner    monitoring.DeploymentRunner
-	MonitoringTargets   *monitoring.TargetRegistry
-	Terminal            http.Handler
-	DirectFiles         http.Handler
-	Agents              *agent.Repository
-	AgentTunnel         *agenttunnel.Manager
-	AgentSessions       *agentsession.Manager
-	Transfers           *transfer.Service
-	TransferCoordinator *transfer.Coordinator
-	RemoteDesktop       *remote.RemoteDesktopService
-	Software            *software.Service
-	Alerts              *alerts.Service
-	Settings            *settings.Service
-	AI                  *ai.Service
-	AIKnowledge         *aiops.KnowledgeStore
-	TaskCenter          *taskcenter.Service
-	LogCenter           *logcenter.Service
-	HealthChecks        *healthcheck.Service
-	Inventory           *inventory.Service
-	Backups             *backup.Service
-	BackupCenter        *backupcenter.Service
-	BackupPolicies      *backup.PolicyStore
-	License             *license.Service
-	Docker              *dockerservice.Service
-	DockerController    *dockerservice.Controller
-	DockerComposeRoots  []string
-	DatabaseService     *databaseservice.Service
-	DatabaseBackups     databaseservice.BackupStore
-	HostMeta            *hostmeta.Service
-	Plugins             *plugin.Service
-	Deployment          *deploymentv8service.Service
-	AppCenter           *appcenterv8service.Service
-	Automation          *automation.Service
-	MCPRegistry         *mcp.Registry
-	MCP                 *mcp.Gateway
+	MonitoringRunner monitoring.DeploymentRunner
+	// MonitoringPrometheusURL is operator-owned backend configuration. It is
+	// intentionally not part of the browser settings contract.
+	MonitoringPrometheusURL string
+	MonitoringTargets       *monitoring.TargetRegistry
+	Terminal                http.Handler
+	DirectFiles             http.Handler
+	Agents                  *agent.Repository
+	AgentTunnel             *agenttunnel.Manager
+	AgentSessions           *agentsession.Manager
+	Transfers               *transfer.Service
+	TransferCoordinator     *transfer.Coordinator
+	RemoteDesktop           *remote.RemoteDesktopService
+	Software                *software.Service
+	Alerts                  *alerts.Service
+	Settings                *settings.Service
+	AI                      *ai.Service
+	AIKnowledge             *aiops.KnowledgeStore
+	TaskCenter              *taskcenter.Service
+	LogCenter               *logcenter.Service
+	HealthChecks            *healthcheck.Service
+	Inventory               *inventory.Service
+	Backups                 *backup.Service
+	BackupCenter            *backupcenter.Service
+	BackupPolicies          *backup.PolicyStore
+	License                 *license.Service
+	Docker                  *dockerservice.Service
+	DockerController        *dockerservice.Controller
+	DockerComposeRoots      []string
+	DatabaseService         *databaseservice.Service
+	DatabaseBackups         databaseservice.BackupStore
+	HostMeta                *hostmeta.Service
+	Plugins                 *plugin.Service
+	Deployment              *deploymentv8service.Service
+	AppCenter               *appcenterv8service.Service
+	Automation              *automation.Service
+	MCPRegistry             *mcp.Registry
+	MCP                     *mcp.Gateway
 }
 
 type monitoringCollector interface {
@@ -251,9 +254,15 @@ func NewServer(services Services) *Server {
 	if services.MonitoringSettings == nil && services.Database != nil {
 		services.MonitoringSettings = monitoring.NewMonitoringSettingsService(monitoring.NewSQLiteSettingsStore(services.Database))
 	}
-	if services.Observability != nil && services.MonitoringSettings != nil {
-		if value, err := services.MonitoringSettings.Get(context.Background()); err == nil && strings.TrimSpace(value.PrometheusURL) != "" {
-			if client, err := monitoring.NewPrometheusClient(value.PrometheusURL, nil); err == nil {
+	if services.Observability != nil {
+		prometheusURL := strings.TrimSpace(services.MonitoringPrometheusURL)
+		if prometheusURL == "" && services.MonitoringSettings != nil {
+			if value, err := services.MonitoringSettings.Get(context.Background()); err == nil {
+				prometheusURL = strings.TrimSpace(value.PrometheusURL)
+			}
+		}
+		if prometheusURL != "" {
+			if client, err := monitoring.NewPrometheusClient(prometheusURL, nil); err == nil {
 				services.Observability.Prometheus = client
 			}
 		}

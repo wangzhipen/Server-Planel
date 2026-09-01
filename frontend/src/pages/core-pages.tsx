@@ -24,7 +24,12 @@ import {
   XCircle,
 } from "lucide-react";
 import { coreApi, type CoreHost, type CoreMonitorSample } from "@/api/core";
-import { v8Api, type V8MonitoringSettings } from "@/api/v8";
+import {
+  v8Api,
+  type V8MonitoringHost,
+  type V8MonitoringPreflightResult,
+  type V8MonitoringSettings,
+} from "@/api/v8";
 import { useAsync } from "@/hooks/use-async";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useAppStore } from "@/stores/app-store";
@@ -803,6 +808,7 @@ export function MonitoringPage({
     canUseCapability,
     readinessMessage,
     hostAvailabilityState,
+    isAdmin,
   } = useCoreHosts(preferredHostId);
   const hostReady = requestedHostReady ?? canUseCapability("monitoring");
   const hostReadyMessage = requestedHostReadyMessage || readinessMessage("monitoring");
@@ -826,11 +832,16 @@ export function MonitoringPage({
   const history = useAsync(
     (signal) =>
       hostId && range !== "realtime"
-        ? coreApi
-            .getMonitorHistory(hostId, range, { signal })
-            .then((response) =>
-              requireSuccess(response, t("core.operationFailed")),
-            )
+        ? v8Api
+            .getMonitoringTrends(hostId, {
+              query: `?range=${encodeURIComponent(range)}`,
+              signal,
+            })
+            .then((response) => {
+              if (response.success !== true)
+                throw new Error(t("core.operationFailed"));
+              return response;
+            })
         : Promise.resolve(undefined),
     [hostId, range, hostReady, t],
     {
@@ -857,6 +868,7 @@ export function MonitoringPage({
     onPoll: current.reload,
   });
   const sample = current.data?.sample;
+  const selectedSummary = overview.data?.hosts.items.find((item) => item.hostId === hostId);
   return (
     <div className="space-y-6">
       <PageHeader
@@ -883,6 +895,13 @@ export function MonitoringPage({
         }
       />
       <MonitoringOverviewPanel data={overview.data} loading={overview.loading} error={overview.error} />
+      <MonitoringSetupCard
+        hostId={hostId}
+        host={selectedSummary}
+        isAdmin={isAdmin}
+        hostReady={hostReady}
+        onRefresh={overview.reload}
+      />
       {!hostReady && (
         <ReadinessNotice
           state={hostAvailabilityState}
@@ -913,12 +932,92 @@ export function MonitoringPage({
         <MonitorSummary sample={sample} />
       ) : (
         <HistoryTable
-          points={history.data?.points || []}
+          points={trendRows(history.data?.points || [])}
           loading={history.loading}
           error={history.error}
         />
       )}
     </div>
+  );
+}
+
+function MonitoringSetupCard({
+  hostId,
+  host,
+  isAdmin,
+  hostReady,
+  onRefresh,
+}: {
+  hostId?: string;
+  host?: V8MonitoringHost;
+  isAdmin: boolean;
+  hostReady: boolean;
+  onRefresh: () => void;
+}) {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const [preflight, setPreflight] = useState<V8MonitoringPreflightResult>();
+  const [busy, setBusy] = useState(false);
+  if (!isAdmin || !hostId || !host || host.monitoringState !== "not_enabled") return null;
+  const selectedHostId = hostId;
+  const mode = host.collectionMode === "direct" ? "direct" : "agent";
+  async function runPreflight() {
+    setBusy(true);
+    try {
+      const result = await v8Api.preflightMonitoring(selectedHostId, { port: 9100, mode, enableCAdvisor: false });
+      if (result.success !== true) throw new Error(t("core.operationFailed"));
+      setPreflight(result);
+      if (result.status === "blocked") toast(t("monitoring.preflightBlocked"), result.reason || "");
+    } catch (error) {
+      toast(t("core.operationFailed"), errorMessage(error, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function enableMonitoring() {
+    setBusy(true);
+    try {
+      const result = await v8Api.enableMonitoring(selectedHostId, { component: "node_exporter", port: 9100, mode, enableCAdvisor: false });
+      if (result.success !== true) throw new Error(t("core.operationFailed"));
+      toast(t("monitoring.taskStarted"), String(result.taskId || ""));
+      onRefresh();
+    } catch (error) {
+      toast(t("core.operationFailed"), errorMessage(error, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("monitoring.setupTitle")}</CardTitle>
+        <CardDescription>{t("monitoring.setupDescription")}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {!hostReady && <p className="text-sm text-muted-foreground">{t("monitoring.setupNeedsHost")}</p>}
+        {preflight && (
+          <div className="rounded-lg border bg-muted/20 p-3 text-sm">
+            <div className="flex items-center justify-between gap-3">
+              <span>{t("monitoring.preflightResult")}</span>
+              <Badge variant={preflight.status === "pass" ? "success" : preflight.status === "warning" ? "warning" : "danger"}>
+                {preflight.status}
+              </Badge>
+            </div>
+            <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+              {preflight.checks.map((check) => <li key={check.name}>{check.name}: {check.status}{check.detail ? ` — ${check.detail}` : ""}</li>)}
+            </ul>
+          </div>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={runPreflight} disabled={busy || !hostReady}>
+            <RefreshCw className="h-4 w-4" />{t("monitoring.runPreflight")}
+          </Button>
+          <Button onClick={enableMonitoring} disabled={busy || !hostReady || !preflight?.ready || preflight.status === "blocked"}>
+            <CheckCircle2 className="h-4 w-4" />{t("monitoring.enableNodeExporter")}
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -1038,6 +1137,21 @@ function MonitorSummary({ sample }: { sample?: CoreMonitorSample }) {
     </section>
   );
 }
+function trendRows(points: Array<Record<string, unknown>>) {
+  const rows = new Map<string, Record<string, unknown>>();
+  for (const point of points) {
+    const capturedAt = String(point.capturedAt || point.timestamp || "");
+    if (!capturedAt) continue;
+    const row = rows.get(capturedAt) || { capturedAt };
+    const metric = String(point.metric || "");
+    if (metric === "cpu") row.cpu = point.value;
+    if (metric === "memory") row.memory = point.value;
+    if (metric === "disk") row.disk = point.value;
+    rows.set(capturedAt, row);
+  }
+  return [...rows.values()].sort((left, right) => String(left.capturedAt).localeCompare(String(right.capturedAt)));
+}
+
 function HistoryTable({
   points,
   loading,
@@ -2411,7 +2525,6 @@ function MonitoringSettingsCard() {
   const [value, setValue] = useState<V8MonitoringSettings>({
     enabled: false,
     retentionDays: 15,
-    prometheusURL: "",
     grafanaEnabled: false,
     grafanaURL: "",
     collectionMode: "agent",
@@ -2455,10 +2568,7 @@ function MonitoringSettingsCard() {
             <option value="agent">{t("settings.monitoringModeAgent")}</option><option value="direct">{t("settings.monitoringModeDirect")}</option>
           </select>
         </label>
-        <label className="space-y-1 text-sm md:col-span-2">
-          <span className="text-muted-foreground">{t("settings.monitoringPrometheusURL")}</span>
-          <input className="h-10 w-full rounded-md border bg-background px-3" value={value.prometheusURL} onChange={(event) => setValue((current) => ({ ...current, prometheusURL: event.target.value }))} placeholder="http://127.0.0.1:9090" />
-        </label>
+        <p className="text-sm text-muted-foreground md:col-span-2">{t("settings.monitoringPrometheusManaged")}</p>
         <label className="flex items-center gap-3 text-sm md:col-span-2">
           <input type="checkbox" checked={value.grafanaEnabled} onChange={(event) => setValue((current) => ({ ...current, grafanaEnabled: event.target.checked }))} />
           <span>{t("settings.monitoringGrafanaEnabled")}</span>

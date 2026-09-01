@@ -10,15 +10,17 @@ import (
 )
 
 type Settings struct {
-	Enabled        bool   `json:"enabled"`
-	RetentionDays  int    `json:"retentionDays"`
-	PrometheusURL  string `json:"prometheusURL"`
-	GrafanaEnabled bool   `json:"grafanaEnabled"`
-	GrafanaURL     string `json:"grafanaURL,omitempty"`
-	CollectionMode string `json:"collectionMode"`
+	Enabled       bool `json:"enabled"`
+	RetentionDays int  `json:"retentionDays"`
+	// PrometheusURL is backend-only configuration. It must never be serialized
+	// into a browser response or accepted from a browser request.
+	PrometheusURL  string         `json:"-"`
+	GrafanaEnabled bool           `json:"grafanaEnabled"`
+	GrafanaURL     string         `json:"grafanaURL,omitempty"`
+	CollectionMode CollectionMode `json:"collectionMode"`
 }
 
-var DefaultSettings = Settings{RetentionDays: 15, CollectionMode: string(CollectionAgent)}
+var DefaultSettings = Settings{RetentionDays: 15, CollectionMode: CollectionAgent}
 
 type SettingsStore interface {
 	Load(context.Context) (Settings, bool, error)
@@ -62,7 +64,7 @@ func ValidateSettings(value Settings) error {
 	if value.RetentionDays != 7 && value.RetentionDays != 15 && value.RetentionDays != 30 {
 		return errors.New("retention must be 7, 15, or 30 days")
 	}
-	if value.CollectionMode != string(CollectionAgent) && value.CollectionMode != string(CollectionDirect) {
+	if value.CollectionMode != CollectionAgent && value.CollectionMode != CollectionDirect {
 		return errors.New("unsupported monitoring collection mode")
 	}
 	if err := validateOptionalURL(value.PrometheusURL); err != nil {
@@ -109,7 +111,7 @@ func (s *SQLiteSettingsStore) Load(ctx context.Context) (Settings, bool, error) 
 	if err != nil {
 		return Settings{}, false, err
 	}
-	value.Enabled, value.GrafanaEnabled, value.CollectionMode = enabled != 0, grafana != 0, mode
+	value.Enabled, value.GrafanaEnabled, value.CollectionMode = enabled != 0, grafana != 0, CollectionMode(mode)
 	return value, true, nil
 }
 func (s *SQLiteSettingsStore) Save(ctx context.Context, value Settings) error {
@@ -120,7 +122,7 @@ func (s *SQLiteSettingsStore) Save(ctx context.Context, value Settings) error {
 	if s.Now != nil {
 		now = s.Now()
 	}
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO monitoring_settings (id,enabled,retention_days,prometheus_url,grafana_enabled,grafana_url,collection_mode,updated_at) VALUES (1,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,retention_days=excluded.retention_days,prometheus_url=excluded.prometheus_url,grafana_enabled=excluded.grafana_enabled,grafana_url=excluded.grafana_url,collection_mode=excluded.collection_mode,updated_at=excluded.updated_at`, boolInt(value.Enabled), value.RetentionDays, value.PrometheusURL, boolInt(value.GrafanaEnabled), value.GrafanaURL, value.CollectionMode, now.UTC().Format(time.RFC3339Nano))
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO monitoring_settings (id,enabled,retention_days,prometheus_url,grafana_enabled,grafana_url,collection_mode,updated_at) VALUES (1,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,retention_days=excluded.retention_days,prometheus_url=excluded.prometheus_url,grafana_enabled=excluded.grafana_enabled,grafana_url=excluded.grafana_url,collection_mode=excluded.collection_mode,updated_at=excluded.updated_at`, boolInt(value.Enabled), value.RetentionDays, value.PrometheusURL, boolInt(value.GrafanaEnabled), value.GrafanaURL, string(value.CollectionMode), now.UTC().Format(time.RFC3339Nano))
 	return err
 }
 func boolInt(value bool) int {

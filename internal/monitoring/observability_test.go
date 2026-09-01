@@ -3,6 +3,9 @@ package monitoring
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -55,12 +58,42 @@ func TestObservabilitySummaryAggregatesHostsAndDoesNotTurnFailuresIntoZero(t *te
 	}
 }
 
+func TestObservabilityTrendsUseFixedPrometheusQueriesAndTrendCache(t *testing.T) {
+	var queries atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/api/v1/query_range" {
+			http.NotFound(writer, request)
+			return
+		}
+		queries.Add(1)
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"host_id":"host-1"},"values":[[1725148800,"42"]]}]}}`))
+	}))
+	defer server.Close()
+	client, err := NewPrometheusClient(server.URL, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := NewObservabilityService(observabilityHosts{items: []hosts.Host{{ID: "host-1", Address: "10.0.0.1", Enabled: true}}}, nil, client)
+	first, err := service.Trends(context.Background(), hosts.User{ID: "u", Role: "member"}, "host-1", "15m")
+	if err != nil || first.Availability.State != "available" || len(first.Points) != 3 {
+		t.Fatalf("first trends = %#v, %v", first, err)
+	}
+	second, err := service.Trends(context.Background(), hosts.User{ID: "u", Role: "member"}, "host-1", "15m")
+	if err != nil || len(second.Points) != len(first.Points) {
+		t.Fatalf("cached trends = %#v, %v", second, err)
+	}
+	if got := queries.Load(); got != 3 {
+		t.Fatalf("expected three fixed metric queries with second request cached, got %d", got)
+	}
+}
+
 func TestTargetRegistryWritesOnlyManagedTargets(t *testing.T) {
 	registry, err := NewTargetRegistry(t.TempDir() + "/targets.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	host := hosts.Host{ID: "host-1", Name: "web", Address: "192.0.2.1", SSHPort: 22}
+	host := hosts.Host{ID: "host-1", Name: "web", Address: "192.168.64.125", SSHPort: 22}
 	if err = registry.Register(host, CollectionDirect, 9100); err != nil {
 		t.Fatal(err)
 	}

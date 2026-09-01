@@ -223,6 +223,41 @@ func (s *ObservabilityService) Trends(ctx context.Context, user hosts.User, host
 		return Trends{}, errors.New("unsupported monitoring range")
 	}
 	result := Trends{Success: true, HostID: host.ID, Range: rangeValue.Name, Availability: Availability{State: "no_data"}, Points: []TrendPoint{}}
+	cacheKey := "trends:" + user.ID + ":" + host.ID + ":" + rangeValue.Name
+	if s.Cache != nil {
+		if raw, ok := s.Cache.GetTrend(cacheKey); ok {
+			var cached Trends
+			if json.Unmarshal(raw, &cached) == nil {
+				return cached, nil
+			}
+		}
+	}
+	if s.Prometheus != nil {
+		for _, metric := range []MetricName{MetricCPU, MetricMemory, MetricDisk} {
+			series, queryErr := s.Prometheus.QueryRange(ctx, metric, host.ID, rangeValue.Name)
+			if queryErr != nil {
+				result.Availability = Availability{State: "unavailable", Reason: "Prometheus trend query failed"}
+				if s.Cache != nil {
+					if raw, marshalErr := json.Marshal(result); marshalErr == nil {
+						s.Cache.SetTrend(cacheKey, raw)
+					}
+				}
+				return result, nil
+			}
+			for _, point := range series.Points {
+				result.Points = append(result.Points, TrendPoint{CapturedAt: time.Unix(point.Timestamp, 0).UTC(), Metric: string(metric), Value: point.Value})
+			}
+		}
+		if len(result.Points) > 0 {
+			result.Availability = Availability{State: "available"}
+		}
+		if s.Cache != nil {
+			if raw, marshalErr := json.Marshal(result); marshalErr == nil {
+				s.Cache.SetTrend(cacheKey, raw)
+			}
+		}
+		return result, nil
+	}
 	if s.History == nil || s.History.HistoryDB == nil {
 		result.Availability.Reason = "monitoring history is not configured"
 		return result, nil
@@ -236,6 +271,11 @@ func (s *ObservabilityService) Trends(ctx context.Context, user hosts.User, host
 	}
 	if len(result.Points) > 0 {
 		result.Availability = Availability{State: "available"}
+	}
+	if s.Cache != nil {
+		if raw, marshalErr := json.Marshal(result); marshalErr == nil {
+			s.Cache.SetTrend(cacheKey, raw)
+		}
 	}
 	return result, nil
 }
@@ -399,6 +439,18 @@ func (s *MonitoringDeploymentService) Preflight(ctx context.Context, actor hosts
 	if options.Port < 1 || options.Port > 65535 {
 		return PreflightResult{}, errors.New("monitoring port must be between 1 and 65535")
 	}
+	mode := options.Mode
+	if mode == "" {
+		mode = CollectionAgent
+	}
+	if mode == CollectionDirect {
+		if err := validateDirectAddress(host.Address); err != nil {
+			result.Ready = false
+			result.Status = "blocked"
+			result.Checks = append(result.Checks, PreflightCheck{Name: "private direct target", Status: "blocked", Detail: err.Error()})
+			result.Reason = "direct monitoring requires a private or loopback target address"
+		}
+	}
 	if host.OS != "" && !supportedLinuxOS(host.OS) {
 		result.Ready = false
 		result.Status = "blocked"
@@ -515,6 +567,18 @@ func validComponent(component Component) bool {
 	default:
 		return false
 	}
+}
+
+func validateDirectAddress(raw string) error {
+	value := strings.TrimSpace(strings.Trim(raw, "[]"))
+	if value == "localhost" {
+		return nil
+	}
+	ip := net.ParseIP(value)
+	if ip == nil || (!ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast()) {
+		return errors.New("direct target address must be private, loopback, or link-local")
+	}
+	return nil
 }
 
 type ComponentRegistry struct {
@@ -636,6 +700,9 @@ func (r *TargetRegistry) Register(host hosts.Host, mode CollectionMode, port int
 	defer r.mu.Unlock()
 	endpoints := []string{}
 	if mode == CollectionDirect {
+		if err := validateDirectAddress(host.Address); err != nil {
+			return err
+		}
 		endpoints = []string{net.JoinHostPort(strings.TrimSpace(host.Address), strconv.Itoa(port))}
 	}
 	now := time.Now()

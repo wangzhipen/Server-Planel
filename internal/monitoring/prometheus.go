@@ -37,7 +37,10 @@ var queryTemplates = map[MetricName]string{
 	MetricNetworkTransmit: `sum by (host_id) (rate(node_network_transmit_bytes_total{host_id="%s",device!~"lo"}[5m]))`,
 	MetricLoad:            `node_load1{host_id="%s"}`,
 	MetricHostUp:          `max by (host_id) (up{host_id="%s"})`,
-	MetricDocker:          `sum by (host_id) (container_last_seen{host_id="%s"})`,
+	// cAdvisor exposes container_last_seen as a timestamp gauge. Counting
+	// non-root container series gives a container cardinality; summing the
+	// timestamps would produce a meaningless and unstable value.
+	MetricDocker: `count(container_last_seen{host_id="%s",id!="/"})`,
 }
 
 var ErrPrometheusUnavailable = errors.New("prometheus is unavailable")

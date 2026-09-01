@@ -15,7 +15,7 @@ func (r deploymentRunnerStub) StartMonitoring(_ context.Context, _ hosts.User, _
 }
 
 func TestMonitoringDeploymentPreflightValidatesPortAndEnableUsesDeploymentEngineSeam(t *testing.T) {
-	host := hosts.Host{ID: "host-1", Name: "web", Address: "192.0.2.1", Enabled: true}
+	host := hosts.Host{ID: "host-1", Name: "web", Address: "192.168.64.125", Enabled: true}
 	service := NewMonitoringDeploymentService(observabilityHosts{items: []hosts.Host{host}}, deploymentRunnerStub{task: "task-1"})
 	registry, err := NewTargetRegistry(t.TempDir() + "/targets.json")
 	if err != nil {
@@ -60,5 +60,17 @@ func TestMonitoringPreflightAcceptsSupportedLinuxDistributions(t *testing.T) {
 		if supportedLinuxOS(value) {
 			t.Fatalf("%q should not be treated as a known Linux distribution", value)
 		}
+	}
+}
+
+func TestMonitoringPreflightBlocksPublicDirectTarget(t *testing.T) {
+	host := hosts.Host{ID: "public-host", Name: "web", Address: "8.8.8.8", OS: "Ubuntu 24.04", Enabled: true}
+	service := NewMonitoringDeploymentService(observabilityHosts{items: []hosts.Host{host}}, deploymentRunnerStub{task: "task-1"})
+	result, err := service.Preflight(context.Background(), hosts.User{ID: "admin", Role: "admin"}, host.ID, PreflightOptions{Mode: CollectionDirect, Port: 9100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Ready || result.Status != "blocked" {
+		t.Fatalf("public direct target must be blocked: %#v", result)
 	}
 }
