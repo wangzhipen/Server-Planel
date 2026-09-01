@@ -2,4 +2,5 @@
 # across Windows and Linux builds.
 contracts/** text eol=lf
 frontend/contracts/** text eol=lf
+frontend/index.html text eol=lf
 web/static/** text eol=lf
