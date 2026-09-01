@@ -1,1 +1,5 @@
-web/static/react/assets/* -whitespace
+# Hashed contract and embedded static assets must keep canonical LF bytes
+# across Windows and Linux builds.
+contracts/** text eol=lf
+frontend/contracts/** text eol=lf
+web/static/** text eol=lf
