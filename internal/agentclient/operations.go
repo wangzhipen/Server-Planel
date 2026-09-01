@@ -29,6 +29,7 @@ type Operations struct {
 	fileSessions     map[string]struct{}
 	softwareSessions map[string]*softwareSession
 	dockerSessions   map[string]*dockerSession
+	databaseSessions map[string]*databaseSession
 	uploads          map[string]*uploadSession
 	desktops         map[string]*desktopSession
 	files            fileaccess.Policy
@@ -63,9 +64,13 @@ type dockerSession struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 }
+type databaseSession struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+}
 
 func NewOperations(policy fileaccess.Policy) *Operations {
-	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, softwareSessions: map[string]*softwareSession{}, dockerSessions: map[string]*dockerSession{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, files: policy}
+	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, softwareSessions: map[string]*softwareSession{}, dockerSessions: map[string]*dockerSession{}, databaseSessions: map[string]*databaseSession{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, files: policy}
 }
 
 func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
@@ -111,6 +116,14 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 			return
 		}
 		if frame.Purpose == string(protocolPurposeDatabase) {
+			databaseContext, cancel := context.WithCancel(parent)
+			session := &databaseSession{ctx: databaseContext, cancel: cancel}
+			o.mu.Lock()
+			if previous := o.databaseSessions[frame.SessionID]; previous != nil {
+				previous.cancel()
+			}
+			o.databaseSessions[frame.SessionID] = session
+			o.mu.Unlock()
 			_ = send(protocol.TunnelFrame{Type: "opened", SessionID: frame.SessionID, Purpose: frame.Purpose})
 			return
 		}
@@ -148,7 +161,7 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 			return
 		}
 		if frame.Purpose == string(protocolPurposeDatabase) {
-			o.database(frame, send)
+			go o.database(frame, send)
 			return
 		}
 		o.file(frame, send)
@@ -757,12 +770,14 @@ func (o *Operations) close(id string) {
 	session := o.sessions[id]
 	software := o.softwareSessions[id]
 	docker := o.dockerSessions[id]
+	database := o.databaseSessions[id]
 	upload := o.uploads[id]
 	desktop := o.desktops[id]
 	delete(o.sessions, id)
 	delete(o.fileSessions, id)
 	delete(o.softwareSessions, id)
 	delete(o.dockerSessions, id)
+	delete(o.databaseSessions, id)
 	delete(o.uploads, id)
 	delete(o.desktops, id)
 	o.mu.Unlock()
@@ -777,6 +792,9 @@ func (o *Operations) close(id string) {
 	}
 	if docker != nil {
 		docker.cancel()
+	}
+	if database != nil {
+		database.cancel()
 	}
 	if upload != nil {
 		_ = upload.file.Close()

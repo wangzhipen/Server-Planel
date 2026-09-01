@@ -2,6 +2,7 @@ package backupcenter
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -73,22 +74,32 @@ func (s *Service) executeApplicationRestore(ctx context.Context, actor hosts.Use
 				job.State = RestoreRolledBack
 				job.Progress = 100
 			} else {
-				job.State = RestoreFailed
+				job.State, job.Phase = RestoreManualIntervention, "manual_intervention"
+				job.RecoveryAction, job.ManualInterventionRequired, job.RollbackAvailable = RecoveryManualIntervention, true, false
 				job.Error = safeError(fmt.Errorf("%v; rollback: %w", err, safetyErr))
 				job.Progress = 0
 			}
 		} else {
-			job.State = RestoreFailed
+			failure := restoreFailure(err, job.State, "")
+			job.State, job.Phase = RestoreFailed, "failed"
+			job.RecoveryAction, job.Retryable = failure.RecoveryAction, failure.Retryable
+			job.FailureCode, job.FailureCategory, job.SafeMessage = failure.Code, failure.Category, failure.SafeMessage
 			job.Error = safeError(err)
 			job.Progress = 0
 		}
 		job.UpdatedAt = s.now()
-		_ = s.Repository.SaveRestoreJob(ctx, job)
+		if saveErr := s.Repository.SaveRestoreJob(context.Background(), job); saveErr != nil {
+			err = errors.Join(err, saveErr)
+		}
 		if task.ID != "" && s.Tasks != nil {
+			var transitionErr error
 			if job.State == RestoreSucceeded || job.State == RestoreRolledBack {
-				_, _ = s.Tasks.Transition(ctx, actor.ID, actor.Role, task.ID, taskcenter.Success, "恢复完成")
+				_, transitionErr = s.Tasks.Transition(context.Background(), actor.ID, actor.Role, task.ID, taskcenter.Success, "恢复完成")
 			} else {
-				_, _ = s.Tasks.Transition(ctx, actor.ID, actor.Role, task.ID, taskcenter.Failed, job.Error)
+				_, transitionErr = s.Tasks.Transition(context.Background(), actor.ID, actor.Role, task.ID, taskcenter.Failed, job.Error)
+			}
+			if transitionErr != nil {
+				err = errors.Join(err, transitionErr)
 			}
 		}
 	}()
@@ -113,7 +124,7 @@ func (s *Service) executeApplicationRestore(ctx context.Context, actor hosts.Use
 	if safetyErr != nil {
 		return job, task, fmt.Errorf("pre-restore safety backup: %w", safetyErr)
 	}
-	if _, _, err = s.VerifyArtifact(ctx, actor, safety.ID); err != nil {
+	if _, err = s.verifyArtifactInline(ctx, actor, safety.ID); err != nil {
 		return job, task, fmt.Errorf("pre-restore safety backup verification: %w", err)
 	}
 	job.SafetyArtifactID = safety.ID

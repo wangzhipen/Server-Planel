@@ -319,8 +319,11 @@ func TestRestoreFailureDecisionDoesNotBlindlyRetryMutation(t *testing.T) {
 	if got := restoreFailure(errors.New("connection reset"), RestoreRestoring, "safety-1"); got.RecoveryAction != RecoveryRollback || got.Retryable {
 		t.Fatalf("post-mutation recovery=%#v", got)
 	}
-	if got := restoreFailure(ErrChecksum, RestoreRestoring, "safety-1"); got.RecoveryAction != RecoveryNone || got.Retryable {
-		t.Fatalf("corruption recovery=%#v", got)
+	if got := restoreFailure(ErrChecksum, RestorePreparing, "safety-1"); got.RecoveryAction != RecoveryNone || got.Retryable {
+		t.Fatalf("pre-mutation corruption recovery=%#v", got)
+	}
+	if got := restoreFailure(ErrChecksum, RestoreRestoring, "safety-1"); got.RecoveryAction != RecoveryRollback || got.Retryable {
+		t.Fatalf("post-mutation corruption recovery=%#v", got)
 	}
 	if got := restoreFailure(errors.New("connection reset"), RestoreRestoring, ""); got.RecoveryAction != RecoveryManualIntervention || got.Retryable {
 		t.Fatalf("no-safety recovery=%#v", got)

@@ -77,3 +77,71 @@ func TestArtifactLockRejectsWrongOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMemoryConditionalStateSavesRejectStaleWriters(t *testing.T) {
+	repository := NewMemoryRepository(t.TempDir())
+	artifact := Artifact{ID: "cas-artifact", Name: "fixture", StorageID: "local", State: ArtifactVerifying}
+	if err := repository.SaveArtifact(context.Background(), artifact); err != nil {
+		t.Fatal(err)
+	}
+	artifact.State = ArtifactSucceeded
+	saved, err := repository.SaveArtifactIfState(context.Background(), artifact, ArtifactRunning)
+	if err != nil || saved {
+		t.Fatalf("stale artifact save saved=%v err=%v", saved, err)
+	}
+	job := BackupJob{ID: "cas-job", ArtifactID: artifact.ID, State: ArtifactVerifying}
+	if err := repository.SaveBackupJob(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	job.State = ArtifactSucceeded
+	saved, err = repository.SaveBackupJobIfState(context.Background(), job, ArtifactRunning)
+	if err != nil || saved {
+		t.Fatalf("stale backup save saved=%v err=%v", saved, err)
+	}
+	restore := RestoreJob{ID: "cas-restore", ArtifactID: artifact.ID, State: RestoreVerifying}
+	if err := repository.SaveRestoreJob(context.Background(), restore); err != nil {
+		t.Fatal(err)
+	}
+	restore.State = RestoreSucceeded
+	saved, err = repository.SaveRestoreJobIfState(context.Background(), restore, RestoreRestoring)
+	if err != nil || saved {
+		t.Fatalf("stale restore save saved=%v err=%v", saved, err)
+	}
+}
+
+func TestSQLiteConditionalStateSavesRejectStaleWriters(t *testing.T) {
+	root := t.TempDir()
+	database, err := migration.Open(filepath.Join(root, "panel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	repository := NewSQLiteRepository(database.Database(), filepath.Join(root, "backups"))
+	artifact := Artifact{ID: "sqlite-cas-artifact", Name: "fixture", StorageID: "local", State: ArtifactVerifying}
+	if err := repository.SaveArtifact(context.Background(), artifact); err != nil {
+		t.Fatal(err)
+	}
+	artifact.State = ArtifactSucceeded
+	saved, err := repository.SaveArtifactIfState(context.Background(), artifact, ArtifactRunning)
+	if err != nil || saved {
+		t.Fatalf("stale sqlite artifact save saved=%v err=%v", saved, err)
+	}
+	job := BackupJob{ID: "sqlite-cas-job", ArtifactID: artifact.ID, State: ArtifactVerifying}
+	if err := repository.SaveBackupJob(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	job.State = ArtifactSucceeded
+	saved, err = repository.SaveBackupJobIfState(context.Background(), job, ArtifactRunning)
+	if err != nil || saved {
+		t.Fatalf("stale sqlite backup save saved=%v err=%v", saved, err)
+	}
+	restore := RestoreJob{ID: "sqlite-cas-restore", ArtifactID: artifact.ID, State: RestoreVerifying}
+	if err := repository.SaveRestoreJob(context.Background(), restore); err != nil {
+		t.Fatal(err)
+	}
+	restore.State = RestoreSucceeded
+	saved, err = repository.SaveRestoreJobIfState(context.Background(), restore, RestoreRestoring)
+	if err != nil || saved {
+		t.Fatalf("stale sqlite restore save saved=%v err=%v", saved, err)
+	}
+}

@@ -129,9 +129,19 @@ func (s *SQLiteStore) Transition(ctx context.Context, id string, status Status, 
 	if status == Success || status == Failed || status == Cancelled || status == Interrupted {
 		finished = now.Format(time.RFC3339Nano)
 	}
-	_, err = s.DB.ExecContext(ctx, `UPDATE tasks SET status=?,message=?,updated_at=?,started_at=CASE WHEN ?='' THEN started_at ELSE ? END,finished_at=CASE WHEN ?='' THEN finished_at ELSE ? END WHERE id=?`, status, message, now.Format(time.RFC3339Nano), started, started, finished, finished, id)
+	result, err := s.DB.ExecContext(ctx, `UPDATE tasks SET status=?,message=?,updated_at=?,started_at=CASE WHEN ?='' THEN started_at ELSE ? END,finished_at=CASE WHEN ?='' THEN finished_at ELSE ? END WHERE id=? AND status=?`, status, message, now.Format(time.RFC3339Nano), started, started, finished, finished, id, current.Status)
 	if err != nil {
 		return Task{}, err
+	}
+	if affected, rowsErr := result.RowsAffected(); rowsErr == nil && affected == 0 {
+		latest, latestErr := s.Get(ctx, id)
+		if latestErr != nil {
+			return Task{}, latestErr
+		}
+		if latest.Status == status {
+			return latest, nil
+		}
+		return Task{}, ErrInvalidTransition
 	}
 	return s.Get(ctx, id)
 }

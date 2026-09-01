@@ -88,6 +88,11 @@ export function BackupCenterPage({
     [activeTaskId],
     { passSignal: true, dedupKey: `v88-backup-task-${activeTaskId || "none"}` },
   );
+  const backupTasks = useAsync<{ tasks?: Array<Record<string, unknown>> }>(
+    (signal) => coreApi.listTasks({ signal, query: { source: "backup", limit: 100, offset: 0 } }),
+    [refresh],
+    { passSignal: true, dedupKey: "v88-backup-task-list" },
+  );
   const restoreDetail = useAsync<V8BackupRestoreResult | undefined>(
     (signal) => activeRestoreJobId
       ? v8Api.getBackupRestore(activeRestoreJobId, { signal })
@@ -141,6 +146,23 @@ export function BackupCenterPage({
   useEffect(() => {
     if (artifactDetail.data) setSelected(artifactDetail.data);
   }, [artifactDetail.data]);
+
+  useEffect(() => {
+    if (activeTaskId || !backupTasks.data) return;
+    const tasks = Array.isArray(backupTasks.data.tasks) ? backupTasks.data.tasks : [];
+    const active = tasks.find((item) => ["queued", "running", "paused", "cancelling"].includes(String(item.status || "").toLowerCase()));
+    const candidate = active || tasks[0];
+    if (!candidate?.id) return;
+    const taskId = String(candidate.id);
+    setActiveTaskId(taskId);
+    try {
+      const source = JSON.parse(String(candidate.sourceId || "")) as { operation?: string; restoreJobId?: string };
+      if (source.operation === "restore" || source.operation === "rollback") setActiveRestoreJobId(String(source.restoreJobId || ""));
+      else setActiveRestoreJobId("");
+    } catch {
+      setActiveRestoreJobId("");
+    }
+  }, [activeTaskId, backupTasks.data]);
 
   const activeTask = taskDetail.data;
   const restoreJob = restoreDetail.data?.restore;
@@ -200,6 +222,8 @@ export function BackupCenterPage({
       const payload: V8BackupCreateRequest = { source: sourceFromForm(), planId: String(backupPlan.id || ""), storageId: "local", policyId: "", confirm: true, idempotencyKey: crypto.randomUUID() };
       const response = await v8Api.createBackupArtifact(payload);
       setActiveTaskId(String(response.task?.id || ""));
+      setActiveRestoreJobId("");
+      setRestorePlan(undefined);
       setBackupJob(response.backupJob);
       toast("备份已创建", "可在 Artifact 详情中执行完整性校验");
       reload();
@@ -257,6 +281,7 @@ export function BackupCenterPage({
     setActing(true);
     try {
       const response = await v8Api.executeBackupRestore(selected.id, { targetPath: restoreTarget, targetDatabase: restoreTargetDatabase, confirm: true, force: false, safetyBackupReady: false, idempotencyKey: crypto.randomUUID() });
+      setBackupJob(undefined);
       setActiveTaskId(String(response.task?.id || ""));
       setActiveRestoreJobId(String(response.restore?.id || ""));
       toast("恢复任务已提交", "可在下方查看阶段、取消与恢复决策");
@@ -334,7 +359,7 @@ export function BackupCenterPage({
         </div>
       </div>
 
-      {(overview.error || artifacts.error || policies.error || artifactDetail.error || backupJobDetail.error || restoreDetail.error || taskDetail.error) && <Card className="border-amber-200 bg-amber-50"><CardContent className="pt-5 text-sm text-amber-800">{errorMessage(overview.error || artifacts.error || policies.error || artifactDetail.error || backupJobDetail.error || restoreDetail.error || taskDetail.error, t)}</CardContent></Card>}
+      {(overview.error || artifacts.error || policies.error || artifactDetail.error || backupJobDetail.error || backupTasks.error || restoreDetail.error || taskDetail.error) && <Card className="border-amber-200 bg-amber-50"><CardContent className="pt-5 text-sm text-amber-800">{errorMessage(overview.error || artifacts.error || policies.error || artifactDetail.error || backupJobDetail.error || backupTasks.error || restoreDetail.error || taskDetail.error, t)}</CardContent></Card>}
       {(activeTaskId || backupJob || restoreJob) && <ReliabilityPanel task={activeTask} backupJob={backupJobDetail.data?.backupJob || backupJob} restoreJob={restoreJob} acting={acting} onCancel={() => void cancelActive()} onRetry={() => void retryActive()} onRollback={() => void rollbackActive()} />}
       {applicationInstanceId && <Card className="border-blue-200 bg-blue-50"><CardContent className="pt-5 text-sm text-blue-900">已从应用实例进入备份中心：{applicationInstanceId}。预检与计划由后端按当前 Agent 能力决定；如果能力不可用，会返回结构化阻断原因，不会伪装成已完成。</CardContent></Card>}
 

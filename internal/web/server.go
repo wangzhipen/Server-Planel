@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"html/template"
 	"io/fs"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -319,7 +320,9 @@ func NewServer(services Services) *Server {
 	services.BackupCenter.Audit = services.Audit
 	if services.TaskCenter != nil && services.Database != nil {
 		go func() {
-			_, _ = services.TaskCenter.RecoverInterrupted(context.Background())
+			if _, err := services.TaskCenter.RecoverInterrupted(context.Background()); err != nil {
+				log.Printf("task center recovery failed: %v", err)
+			}
 		}()
 	}
 	if services.MCPRegistry == nil {

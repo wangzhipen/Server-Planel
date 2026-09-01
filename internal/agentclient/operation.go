@@ -58,12 +58,25 @@ func (o *Operations) docker(frame protocol.TunnelFrame, send func(protocol.Tunne
 }
 
 func (o *Operations) database(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
+	o.mu.Lock()
+	session := o.databaseSessions[frame.SessionID]
+	o.mu.Unlock()
+	if session == nil {
+		_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(protocol.DatabaseResponse{Error: "database session is unavailable"})})
+		return
+	}
 	var request protocol.DatabaseRequest
 	if err := json.Unmarshal(frame.Payload, &request); err != nil || validateAgentDatabaseRequest(request) != nil {
 		_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(protocol.DatabaseResponse{Error: "database request is invalid"})})
 		return
 	}
-	_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(runDatabaseRequest(request))})
+	_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(runDatabaseRequest(session.ctx, request))})
+	o.mu.Lock()
+	if current := o.databaseSessions[frame.SessionID]; current == session {
+		delete(o.databaseSessions, frame.SessionID)
+	}
+	o.mu.Unlock()
+	session.cancel()
 }
 
 func (o *Operations) operationOpen(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {

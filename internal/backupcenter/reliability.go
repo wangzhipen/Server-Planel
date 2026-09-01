@@ -84,12 +84,18 @@ func restoreFailure(err error, state RestoreState, safetyArtifactID string) Fail
 		failure.Code = "RESTORE_CANCELLED"
 		failure.SafeMessage = "恢复已在安全边界停止"
 	}
+	mutated := state == RestoreRestoring || state == RestoreVerifying || state == RestorePartialFailed || state == RestoreRollingBack
 	if failure.Category == FailureCorruption || failure.Category == FailureUnsupported {
-		failure.RecoveryAction = RecoveryNone
-		failure.Retryable = false
+		if mutated && safetyArtifactID != "" && state != RestoreRollingBack {
+			failure.RecoveryAction = RecoveryRollback
+			failure.Retryable = false
+			failure.SafeMessage = "目标可能已部分修改，应先执行安全回滚"
+		} else {
+			failure.RecoveryAction = RecoveryNone
+			failure.Retryable = false
+		}
 		return failure
 	}
-	mutated := state == RestoreRestoring || state == RestoreVerifying || state == RestorePartialFailed || state == RestoreRollingBack
 	if !mutated {
 		failure.RecoveryAction = RecoveryRetry
 		failure.Retryable = true

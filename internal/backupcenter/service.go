@@ -36,6 +36,7 @@ type Service struct {
 	idempotencyMu       sync.Mutex
 	backupCreateMu      sync.Mutex
 	restoreCreateMu     sync.Mutex
+	rollbackMu          sync.Mutex
 	idempotency         map[string]string
 	plans               map[string]BackupPlan
 	activeRestore       map[string]struct{}
@@ -275,6 +276,8 @@ func (s *Service) createBackupSync(ctx context.Context, actor hosts.User, reques
 				return Artifact{}, taskcenter.Task{}, itemErr
 			}
 			return item, taskcenter.Task{}, nil
+		} else if !errors.Is(findErr, ErrNotFound) {
+			return Artifact{}, taskcenter.Task{}, findErr
 		}
 	}
 	plan, err := s.consumePlan(request.PlanID, request.Source, request.StorageID)
@@ -414,6 +417,7 @@ func (s *Service) createBackupSync(ctx context.Context, actor hosts.User, reques
 	}
 	artifact := Artifact{ID: id, Name: normalizeName(request.Source.Name), Source: request.Source, HostID: request.Source.HostID, PolicyID: request.PolicyID, StorageID: storage.ID, Path: destination, Format: format, Size: size, Checksum: checksum, CreatedAt: now, State: ArtifactSucceeded, Verification: VerificationNotVerified, ManifestVersion: manifestVersionValue, Metadata: metadata}
 	if err = s.Repository.SaveArtifact(ctx, artifact); err != nil {
+		s.failCreatedBackup(ctx, actor, task, artifact, BackupJob{}, err)
 		return Artifact{}, task, err
 	}
 	committed = true
@@ -424,9 +428,32 @@ func (s *Service) createBackupSync(ctx context.Context, actor hosts.User, reques
 	}
 	backupJob := BackupJob{ID: uuid.NewString(), UserID: actor.ID, PlanID: request.PlanID, ArtifactID: artifact.ID, TaskID: request.ParentTaskID, StorageID: storage.ID, PolicyID: request.PolicyID, Source: request.Source, State: ArtifactSucceeded, Phase: "completed", Checkpoint: CheckpointCompleted, LastSuccessfulCheckpoint: CheckpointCompleted, Progress: 100, Cancellable: false, Attempt: maxAttempt(request.Attempt), RetryOf: request.RetryOf, IdempotencyKey: request.IdempotencyKey, CreatedAt: now, UpdatedAt: now}
 	if err = s.Repository.SaveBackupJob(ctx, backupJob); err != nil {
+		s.failCreatedBackup(ctx, actor, task, artifact, backupJob, err)
 		return Artifact{}, task, err
 	}
 	return artifact, task, nil
+}
+
+// failCreatedBackup prevents a task created before durable backup records from
+// remaining queued/running when the cross-store write window fails. The
+// repository has no cross-table transaction, so the compensating state is
+// explicit and the task is never left looking executable.
+func (s *Service) failCreatedBackup(ctx context.Context, actor hosts.User, task taskcenter.Task, item Artifact, job BackupJob, cause error) {
+	if item.ID != "" {
+		item.State = ArtifactFailed
+		item.Verification = VerificationFailed
+		_ = s.Repository.SaveArtifact(context.Background(), item)
+	}
+	if job.ID != "" {
+		job.State, job.Phase, job.Progress, job.Cancellable = ArtifactFailed, "failed", 100, false
+		job.Error, job.SafeMessage, job.UpdatedAt = safeError(cause), "备份记录保存失败，任务已停止", s.now()
+		_ = s.Repository.SaveBackupJob(context.Background(), job)
+	}
+	if s.Tasks != nil && task.ID != "" {
+		if _, transitionErr := s.Tasks.Transition(context.Background(), actor.ID, actor.Role, task.ID, taskcenter.Failed, "备份记录保存失败，任务已停止"); transitionErr != nil {
+			_ = s.Tasks.AddLog(context.Background(), actor.ID, actor.Role, task.ID, "error", "备份记录保存失败，任务已停止")
+		}
+	}
 }
 
 func maxAttempt(attempt int) int {
@@ -470,6 +497,8 @@ func (s *Service) createBackupAsync(ctx context.Context, actor hosts.User, reque
 				return Artifact{}, taskcenter.Task{}, itemErr
 			}
 			return item, s.taskForJob(ctx, actor, existing), nil
+		} else if !errors.Is(findErr, ErrNotFound) {
+			return Artifact{}, taskcenter.Task{}, findErr
 		}
 	}
 	if _, err := s.consumePlan(request.PlanID, request.Source, request.StorageID); err != nil {
@@ -500,6 +529,8 @@ func (s *Service) createBackupAsync(ctx context.Context, actor hosts.User, reque
 			return item, s.taskForJob(ctx, actor, existing), ErrConflict
 		}
 		return Artifact{}, taskcenter.Task{}, ErrConflict
+	} else if !errors.Is(conflictErr, ErrNotFound) {
+		return Artifact{}, taskcenter.Task{}, conflictErr
 	}
 	jobID, artifactID := uuid.NewString(), uuid.NewString()
 	partialPath := filepath.Join(storage.Root, artifactID+".partial")
@@ -520,10 +551,12 @@ func (s *Service) createBackupAsync(ctx context.Context, actor hosts.User, reque
 	}
 	job.TaskID = task.ID
 	if err = s.Repository.SaveArtifact(ctx, item); err != nil {
-		return Artifact{}, taskcenter.Task{}, err
+		s.failCreatedBackup(ctx, actor, task, item, job, err)
+		return Artifact{}, task, err
 	}
 	if err = s.Repository.SaveBackupJob(ctx, job); err != nil {
-		return Artifact{}, taskcenter.Task{}, err
+		s.failCreatedBackup(ctx, actor, task, item, job, err)
+		return Artifact{}, task, err
 	}
 	if request.IdempotencyKey != "" {
 		s.mu.Lock()
@@ -537,7 +570,8 @@ func (s *Service) createBackupAsync(ctx context.Context, actor hosts.User, reque
 		return s.runBackupTask(workerCtx, actor, job, finalPath)
 	}); err != nil {
 		s.removeActiveBackup(jobID)
-		return Artifact{}, taskcenter.Task{}, err
+		s.failCreatedBackup(ctx, actor, task, item, job, err)
+		return Artifact{}, task, err
 	}
 	return item, task, nil
 }
@@ -581,20 +615,36 @@ func (s *Service) runBackupTask(ctx context.Context, actor hosts.User, job Backu
 	if job.State != ArtifactCancelling && job.State != ArtifactInterrupted && (job.Checkpoint == CheckpointBackupArchiveReady || job.Phase == "verifying" && item.State == ArtifactVerifying) {
 		return s.resumeBackupVerification(ctx, actor, job, item, finalPath)
 	}
+	renamed := false
 	finish := func(runErr error) error {
 		current, getErr := s.Repository.GetBackupJob(context.Background(), job.ID)
-		if getErr == nil {
-			job = current
+		if getErr != nil {
+			return errors.Join(runErr, getErr)
+		}
+		job = current
+		if runErr == nil {
+			if job.State == ArtifactCancelling {
+				runErr = context.Canceled
+			} else if s.Tasks != nil && job.TaskID != "" {
+				currentTask, taskErr := s.Tasks.Get(context.Background(), actor.ID, actor.Role, job.TaskID)
+				if taskErr != nil {
+					return taskErr
+				}
+				if currentTask.CancelRequested || currentTask.Status == taskcenter.Cancelling {
+					runErr = context.Canceled
+				}
+			}
 		}
 		if runErr == nil {
 			job.State, job.Phase, job.Progress, job.Cancellable, job.Checkpoint = ArtifactSucceeded, "completed", 100, false, CheckpointCompleted
 			job.SafeMessage = "备份完成"
+			expectedItemState := item.State
 			item.State, item.Path = ArtifactSucceeded, finalPath
 			item.Verification = VerificationNotVerified
-			if saveErr := s.Repository.SaveArtifact(context.Background(), item); saveErr != nil {
+			if saveErr := s.saveArtifactIfState(context.Background(), item, expectedItemState); saveErr != nil {
 				return saveErr
 			}
-			if saveErr := s.Repository.SaveBackupJob(context.Background(), job); saveErr != nil {
+			if saveErr := s.saveBackupJobIfState(context.Background(), job, current.State); saveErr != nil {
 				return saveErr
 			}
 			return s.completeBackupTask(actor, job.TaskID, taskcenter.Success, "备份完成")
@@ -610,19 +660,35 @@ func (s *Service) runBackupTask(ctx context.Context, actor hosts.User, job Backu
 			job.State, job.Phase = ArtifactFailed, "failed"
 			item.State = ArtifactFailed
 		}
-		cleanupErr := os.Remove(item.Path)
+		cleanupPath := item.Path
+		if renamed {
+			cleanupPath = finalPath
+			item.Path = finalPath
+		}
+		cleanupErr := os.Remove(cleanupPath)
 		if cleanupErr != nil && !errors.Is(cleanupErr, os.ErrNotExist) {
 			job.CleanupWarning = "Cancelled with cleanup warning"
 			job.SafeMessage += "；临时文件清理存在警告"
 		}
-		_ = s.Repository.SaveArtifact(context.Background(), item)
-		_ = s.Repository.SaveBackupJob(context.Background(), job)
+		var persistenceErr error
+		if saveErr := s.Repository.SaveArtifact(context.Background(), item); saveErr != nil {
+			persistenceErr = errors.Join(persistenceErr, saveErr)
+		}
+		if saveErr := s.Repository.SaveBackupJob(context.Background(), job); saveErr != nil {
+			persistenceErr = errors.Join(persistenceErr, saveErr)
+		}
 		status := taskcenter.Failed
 		message := "备份失败: " + failure.SafeMessage
 		if errors.Is(runErr, context.Canceled) {
 			status, message = taskcenter.Cancelled, "备份已取消"
 		}
-		return s.completeBackupTask(actor, job.TaskID, status, message)
+		if transitionErr := s.completeBackupTask(actor, job.TaskID, status, message); transitionErr != nil {
+			persistenceErr = errors.Join(persistenceErr, transitionErr)
+		}
+		if persistenceErr != nil {
+			return errors.Join(runErr, persistenceErr)
+		}
+		return nil
 	}
 	defer func() {
 		if err != nil {
@@ -703,9 +769,16 @@ func (s *Service) runBackupTask(ctx context.Context, actor hosts.User, job Backu
 	if err = verifyArtifactContext(ctx, item.Path, checksum, format); err != nil {
 		return err
 	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	if err = s.backupCancellationRequested(job); err != nil {
+		return err
+	}
 	if err = os.Rename(item.Path, finalPath); err != nil {
 		return err
 	}
+	renamed = true
 	item.Format, item.Size, item.Checksum, item.Metadata = format, size, checksum, metadata
 	return finish(nil)
 }
@@ -721,6 +794,55 @@ func (s *Service) updateBackup(job *BackupJob, item *Artifact, state ArtifactSta
 		return err
 	}
 	return s.Repository.SaveBackupJob(context.Background(), *job)
+}
+
+func (s *Service) saveArtifactIfState(ctx context.Context, item Artifact, expected ArtifactState) error {
+	if saver, ok := s.Repository.(artifactStateCompareSaver); ok {
+		saved, err := saver.SaveArtifactIfState(ctx, item, expected)
+		if err != nil {
+			return err
+		}
+		if !saved {
+			return ErrConflict
+		}
+		return nil
+	}
+	return s.Repository.SaveArtifact(ctx, item)
+}
+
+func (s *Service) saveBackupJobIfState(ctx context.Context, job BackupJob, expected ArtifactState) error {
+	if saver, ok := s.Repository.(backupJobStateCompareSaver); ok {
+		saved, err := saver.SaveBackupJobIfState(ctx, job, expected)
+		if err != nil {
+			return err
+		}
+		if !saved {
+			return ErrConflict
+		}
+		return nil
+	}
+	return s.Repository.SaveBackupJob(ctx, job)
+}
+
+func (s *Service) backupCancellationRequested(job BackupJob) error {
+	current, err := s.Repository.GetBackupJob(context.Background(), job.ID)
+	if err != nil {
+		return err
+	}
+	if current.State == ArtifactCancelling {
+		return context.Canceled
+	}
+	if s.Tasks == nil || job.TaskID == "" {
+		return nil
+	}
+	task, err := s.Tasks.Get(context.Background(), job.UserID, "admin", job.TaskID)
+	if err != nil {
+		return err
+	}
+	if task.CancelRequested || task.Status == taskcenter.Cancelling {
+		return context.Canceled
+	}
+	return nil
 }
 
 func (s *Service) completeBackupTask(actor hosts.User, taskID string, status taskcenter.Status, message string) error {
@@ -1032,7 +1154,7 @@ func (s *Service) executeRestoreSync(ctx context.Context, actor hosts.User, arti
 		if safetyErr != nil {
 			return job, task, fmt.Errorf("pre-restore safety backup: %w", safetyErr)
 		}
-		if _, _, err = s.VerifyArtifact(ctx, actor, safety.ID); err != nil {
+		if _, err = s.verifyArtifactInline(ctx, actor, safety.ID); err != nil {
 			return job, task, fmt.Errorf("pre-restore safety backup verification: %w", err)
 		}
 		job.SafetyArtifactID = safety.ID
@@ -1048,8 +1170,11 @@ func (s *Service) executeRestoreSync(ctx context.Context, actor hosts.User, arti
 			return job, task, err
 		}
 	}
-	err = restoreArchive(item.Path, plan.TargetPath, request.Force)
+	err = restoreArchiveContext(ctx, item.Path, plan.TargetPath, request.Force)
 	if err != nil {
+		return job, task, err
+	}
+	if err = ctx.Err(); err != nil {
 		return job, task, err
 	}
 	err = verifyRestoredTarget(item.Path, plan.TargetPath)
@@ -1059,7 +1184,9 @@ func (s *Service) executeRestoreSync(ctx context.Context, actor hosts.User, arti
 	job.State = RestoreVerifying
 	job.Progress = 90
 	job.UpdatedAt = s.now()
-	_ = s.Repository.SaveRestoreJob(ctx, job)
+	if err = s.Repository.SaveRestoreJob(ctx, job); err != nil {
+		return job, task, err
+	}
 	if request.IdempotencyKey != "" {
 		key := actor.ID + ":restore:" + request.IdempotencyKey
 		s.mu.Lock()

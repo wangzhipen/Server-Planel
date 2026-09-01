@@ -3,6 +3,7 @@ package taskcenter
 import (
 	"context"
 	"errors"
+	"sort"
 	"testing"
 	"time"
 )
@@ -87,6 +88,49 @@ func TestRecoverInterruptedDelegatesToSourceAdapter(t *testing.T) {
 	items, err := service.RecoverInterrupted(context.Background())
 	if err != nil || len(items) != 1 || !called || items[0].Status != Interrupted {
 		t.Fatalf("recovery items=%#v called=%v err=%v", items, called, err)
+	}
+}
+
+type pagedTaskStore struct{ *memoryStore }
+
+func (s *pagedTaskStore) List(ctx context.Context, filter Filter) ([]Task, int, error) {
+	items, total, err := s.memoryStore.List(ctx, filter)
+	if err != nil {
+		return nil, 0, err
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
+	start := filter.Offset
+	if start > len(items) {
+		start = len(items)
+	}
+	end := len(items)
+	if filter.Limit > 0 && start+filter.Limit < end {
+		end = start + filter.Limit
+	}
+	return items[start:end], total, nil
+}
+
+func TestRecoverInterruptedPagesBeyondStoreLimit(t *testing.T) {
+	store := &pagedTaskStore{memoryStore: newMemoryStore()}
+	service := NewService(store)
+	for i := 0; i < 125; i++ {
+		task, err := service.Create(context.Background(), Task{UserID: "u1", Source: SourceBackup, SourceID: EncodeBackupSource(BackupSource{Operation: "backup", SourceID: "source-1"}), Name: "backup"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = service.Transition(context.Background(), "u1", "admin", task.ID, Running, "running"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service.RegisterSourceAdapter(SourceBackup, sourceAdapterFixture{recover: func(_ context.Context, item Task) (Task, error) {
+		return service.Transition(context.Background(), item.UserID, "admin", item.ID, Interrupted, "recovered as interrupted")
+	}})
+	items, err := service.RecoverInterrupted(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 125 {
+		t.Fatalf("recovered %d tasks, want 125", len(items))
 	}
 }
 

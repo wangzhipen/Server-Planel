@@ -205,12 +205,17 @@ func (s *Service) Run(ctx context.Context, task Task, execute func(context.Conte
 			s.mu.Unlock()
 		}()
 		current, getErr := s.Store.Get(context.Background(), task.ID)
-		if getErr != nil || current.Terminal() {
+		if getErr != nil {
+			s.recordWorkerFailure(task, getErr)
+			return
+		}
+		if current.Terminal() {
 			return
 		}
 		if current.Status == Queued {
 			started, transitionErr := s.Transition(context.Background(), current.UserID, "admin", task.ID, Running, "任务执行中")
 			if transitionErr != nil {
+				s.recordWorkerFailure(current, transitionErr)
 				return
 			}
 			current = started
@@ -218,9 +223,19 @@ func (s *Service) Run(ctx context.Context, task Task, execute func(context.Conte
 		if current.Terminal() {
 			return
 		}
+		if current.CancelRequested {
+			cancel()
+		}
 		err := execute(workerCtx)
+		if err == nil && workerCtx.Err() != nil {
+			err = workerCtx.Err()
+		}
 		current, getErr = s.Store.Get(context.Background(), task.ID)
-		if getErr != nil || current.Terminal() || current.Status == Success || current.Status == Failed || current.Status == Cancelled {
+		if getErr != nil {
+			s.recordWorkerFailure(task, getErr)
+			return
+		}
+		if current.Terminal() || current.Status == Success || current.Status == Failed || current.Status == Cancelled {
 			return
 		}
 		status := Failed
@@ -239,9 +254,32 @@ func (s *Service) Run(ctx context.Context, task Task, execute func(context.Conte
 			status = Success
 			message = "任务完成"
 		}
-		_, _ = s.Transition(context.Background(), current.UserID, "admin", task.ID, status, message)
+		if _, transitionErr := s.Transition(context.Background(), current.UserID, "admin", task.ID, status, message); transitionErr != nil {
+			s.recordWorkerFailure(current, transitionErr)
+		}
 	}()
 	return nil
+}
+
+// recordWorkerFailure keeps an asynchronous worker failure visible when a
+// source callback cannot complete its normal terminal transition. It is
+// deliberately best-effort: if the store itself is unavailable there is no
+// durable state in which to record the failure.
+func (s *Service) recordWorkerFailure(task Task, cause error) {
+	if s == nil || s.Store == nil || task.ID == "" {
+		return
+	}
+	current, err := s.Store.Get(context.Background(), task.ID)
+	if err != nil || current.Terminal() {
+		return
+	}
+	message := "任务生命周期同步失败"
+	if cause != nil {
+		message += ": " + redact(cause.Error())
+	}
+	if _, err = s.Store.Transition(context.Background(), task.ID, Failed, message, s.now()); err != nil {
+		_ = s.Store.AddLog(context.Background(), task.ID, "error", message, s.now())
+	}
 }
 
 // CancelExecution is used by a source adapter after it has passed its own
@@ -346,16 +384,23 @@ func (s *Service) RecoverInterrupted(ctx context.Context) ([]Task, error) {
 	pending := []Task{}
 	seen := map[string]struct{}{}
 	for _, status := range statuses {
-		items, _, err := s.Store.List(ctx, Filter{Status: status, Limit: 1000})
-		if err != nil {
-			return pending, err
-		}
-		for _, item := range items {
-			if _, exists := seen[item.ID]; exists {
-				continue
+		const pageSize = 100
+		for offset := 0; ; {
+			items, total, err := s.Store.List(ctx, Filter{Status: status, Limit: pageSize, Offset: offset})
+			if err != nil {
+				return pending, err
 			}
-			seen[item.ID] = struct{}{}
-			pending = append(pending, item)
+			for _, item := range items {
+				if _, exists := seen[item.ID]; exists {
+					continue
+				}
+				seen[item.ID] = struct{}{}
+				pending = append(pending, item)
+			}
+			if len(items) == 0 || total <= offset+len(items) || len(items) < pageSize {
+				break
+			}
+			offset += len(items)
 		}
 	}
 	result := []Task{}

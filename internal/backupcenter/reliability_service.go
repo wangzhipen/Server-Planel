@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -39,14 +40,15 @@ func (s *Service) Cancel(ctx context.Context, task taskcenter.Task) (taskcenter.
 		if getErr != nil {
 			return taskcenter.Task{}, getErr
 		}
+		expectedItemState, expectedJobState := item.State, job.State
 		item.State = ArtifactCancelling
 		job.FailureStage = job.Phase
 		job.State, job.Phase, job.Cancellable = ArtifactCancelling, "cancelling", false
 		job.UpdatedAt = s.now()
-		if err = s.Repository.SaveArtifact(ctx, item); err != nil {
+		if err = s.saveArtifactIfState(ctx, item, expectedItemState); err != nil {
 			return taskcenter.Task{}, err
 		}
-		if err = s.Repository.SaveBackupJob(ctx, job); err != nil {
+		if err = s.saveBackupJobIfState(ctx, job, expectedJobState); err != nil {
 			return taskcenter.Task{}, err
 		}
 		requested, requestErr := s.Tasks.RequestCancel(ctx, task.UserID, "admin", task.ID)
@@ -80,10 +82,11 @@ func (s *Service) Cancel(ctx context.Context, task taskcenter.Task) (taskcenter.
 		if !job.Cancellable || !canCancelRestore(job.State) {
 			return taskcenter.Task{}, ErrNotCancellable
 		}
+		expectedState := job.State
 		job.FailureStage = job.Phase
 		job.State, job.Phase, job.Cancellable = RestoreCancelling, "cancelling", false
 		job.UpdatedAt = s.now()
-		if err = s.Repository.SaveRestoreJob(ctx, job); err != nil {
+		if err = s.saveRestoreJobIfState(ctx, job, expectedState); err != nil {
 			return taskcenter.Task{}, err
 		}
 		requested, requestErr := s.Tasks.RequestCancel(ctx, task.UserID, "admin", task.ID)
@@ -158,6 +161,8 @@ func (s *Service) Retry(ctx context.Context, task taskcenter.Task) (taskcenter.T
 					return s.taskForJob(ctx, hosts.User{ID: task.UserID, Role: "admin"}, candidate), nil
 				}
 			}
+		} else {
+			return taskcenter.Task{}, listErr
 		}
 		plan, planErr := s.PlanBackupAs(ctx, hosts.User{ID: task.UserID, Role: "admin"}, PreflightRequest{Source: job.Source, StorageID: job.StorageID})
 		if planErr != nil || !plan.CanExecute {
@@ -199,6 +204,8 @@ func (s *Service) Retry(ctx context.Context, task taskcenter.Task) (taskcenter.T
 					return s.taskForRestore(ctx, hosts.User{ID: task.UserID, Role: "admin"}, candidate), nil
 				}
 			}
+		} else {
+			return taskcenter.Task{}, listErr
 		}
 		_, retried, retryErr := s.ExecuteRestore(ctx, hosts.User{ID: task.UserID, Role: "admin"}, job.ArtifactID, RestoreRequest{TargetPath: job.TargetPath, TargetDatabase: job.TargetDatabase, Confirm: true, Force: job.Force, IdempotencyKey: "retry:" + job.ID, Attempt: job.Attempt + 1, RetryOf: job.ID})
 		if retryErr == nil {
@@ -568,8 +575,10 @@ func (s *Service) executeRestoreAsync(ctx context.Context, actor hosts.User, art
 		defer s.idempotencyMu.Unlock()
 	}
 	if request.IdempotencyKey != "" {
-		if existing, err := s.Repository.FindRestoreJobByIdempotency(ctx, actor.ID, request.IdempotencyKey); err == nil {
+		if existing, findErr := s.Repository.FindRestoreJobByIdempotency(ctx, actor.ID, request.IdempotencyKey); findErr == nil {
 			return existing, s.taskForRestore(ctx, actor, existing), nil
+		} else if !errors.Is(findErr, ErrNotFound) {
+			return RestoreJob{}, taskcenter.Task{}, findErr
 		}
 	}
 	plan, err := s.RestorePlanWithTarget(ctx, actor, artifactID, request.TargetPath, request.TargetDatabase)
@@ -591,6 +600,8 @@ func (s *Service) executeRestoreAsync(ctx context.Context, actor hosts.User, art
 	}
 	if existing, activeErr := s.activeRestoreJob(ctx, actor.ID, artifactID); activeErr == nil {
 		return existing, s.taskForRestore(ctx, actor, existing), ErrConflict
+	} else if !errors.Is(activeErr, ErrNotFound) {
+		return RestoreJob{}, taskcenter.Task{}, activeErr
 	}
 	jobID := uuid.NewString()
 	now := s.now()
@@ -605,7 +616,8 @@ func (s *Service) executeRestoreAsync(ctx context.Context, actor hosts.User, art
 	}
 	job.TaskID = task.ID
 	if err = s.Repository.SaveRestoreJob(ctx, job); err != nil {
-		return RestoreJob{}, taskcenter.Task{}, err
+		s.failCreatedRestore(ctx, actor, task, job, err)
+		return RestoreJob{}, task, err
 	}
 	if request.IdempotencyKey != "" {
 		s.mu.Lock()
@@ -615,9 +627,23 @@ func (s *Service) executeRestoreAsync(ctx context.Context, actor hosts.User, art
 	if err = s.Tasks.Run(ctx, task, func(workerCtx context.Context) error {
 		return s.runRestoreTask(workerCtx, actor, job)
 	}); err != nil {
-		return RestoreJob{}, taskcenter.Task{}, err
+		s.failCreatedRestore(ctx, actor, task, job, err)
+		return RestoreJob{}, task, err
 	}
 	return job, task, nil
+}
+
+func (s *Service) failCreatedRestore(ctx context.Context, actor hosts.User, task taskcenter.Task, job RestoreJob, cause error) {
+	job.State, job.Phase, job.Progress, job.Cancellable = RestoreFailed, "failed", 100, false
+	job.Error, job.SafeMessage, job.FailureCode = safeError(cause), "恢复任务记录保存失败，任务已停止", "RESTORE_RECORD_PERSISTENCE_FAILED"
+	job.FailureCategory, job.RecoveryAction, job.Retryable = FailureResource, RecoveryRetry, true
+	job.UpdatedAt = s.now()
+	_ = s.Repository.SaveRestoreJob(context.Background(), job)
+	if s.Tasks != nil && task.ID != "" {
+		if _, transitionErr := s.Tasks.Transition(context.Background(), actor.ID, actor.Role, task.ID, taskcenter.Failed, job.SafeMessage); transitionErr != nil {
+			_ = s.Tasks.AddLog(context.Background(), actor.ID, actor.Role, task.ID, "error", job.SafeMessage)
+		}
+	}
 }
 
 func (s *Service) taskForRestore(ctx context.Context, actor hosts.User, job RestoreJob) taskcenter.Task {
@@ -629,6 +655,67 @@ func (s *Service) taskForRestore(ctx context.Context, actor hosts.User, job Rest
 		return taskcenter.Task{}
 	}
 	return task
+}
+
+// AuthorizeRestoreJob fails closed for legacy rows that predate persisted
+// RestoreJob ownership. Their Task Center owner is the only safe fallback;
+// if that task is missing, a non-admin cannot operate the restore job.
+func (s *Service) AuthorizeRestoreJob(ctx context.Context, actor hosts.User, id string) (RestoreJob, error) {
+	job, err := s.Repository.GetRestoreJob(ctx, id)
+	if err != nil {
+		return RestoreJob{}, err
+	}
+	if actor.Role == "admin" {
+		return job, nil
+	}
+	if strings.TrimSpace(actor.ID) == "" {
+		return RestoreJob{}, ErrRestoreNotAllowed
+	}
+	if job.UserID != "" {
+		if job.UserID != actor.ID {
+			return RestoreJob{}, ErrRestoreNotAllowed
+		}
+		return job, nil
+	}
+	if s.Tasks == nil || job.TaskID == "" {
+		return RestoreJob{}, ErrRestoreNotAllowed
+	}
+	ownerTask, taskErr := s.Tasks.Get(ctx, actor.ID, "admin", job.TaskID)
+	if taskErr != nil || ownerTask.UserID != actor.ID {
+		return RestoreJob{}, ErrRestoreNotAllowed
+	}
+	job.UserID = ownerTask.UserID
+	return job, nil
+}
+
+// verifyArtifactInline is a bounded restore sub-step. It intentionally does
+// not create another Task Center task: the parent restore worker owns the
+// complete cancellation, checkpoint and recovery lifecycle.
+func (s *Service) verifyArtifactInline(ctx context.Context, actor hosts.User, id string) (Artifact, error) {
+	if !actorCanRead(actor) {
+		return Artifact{}, ErrRestoreNotAllowed
+	}
+	item, err := s.Repository.GetArtifact(ctx, id)
+	if err != nil {
+		return Artifact{}, err
+	}
+	verifyErr := verifyArtifactContext(ctx, item.Path, item.Checksum, item.Format)
+	if verifyErr != nil {
+		item.Verification, item.State = VerificationFailed, ArtifactFailed
+		persistCtx := ctx
+		if ctx.Err() != nil {
+			persistCtx = context.Background()
+		}
+		if saveErr := s.Repository.SaveArtifact(persistCtx, item); saveErr != nil {
+			return Artifact{}, errors.Join(verifyErr, saveErr)
+		}
+		return item, verifyErr
+	}
+	item.Verification, item.State = VerificationVerified, ArtifactSucceeded
+	if err = s.Repository.SaveArtifact(ctx, item); err != nil {
+		return Artifact{}, err
+	}
+	return item, nil
 }
 
 func (s *Service) activeRestoreJob(ctx context.Context, userID, artifactID string) (RestoreJob, error) {
@@ -658,7 +745,9 @@ func (s *Service) runRestoreTask(ctx context.Context, actor hosts.User, job Rest
 		return err
 	}
 	defer unlockItem()
-	if latest, getErr := s.Repository.GetRestoreJob(context.Background(), job.ID); getErr == nil {
+	if latest, getErr := s.Repository.GetRestoreJob(context.Background(), job.ID); getErr != nil {
+		return getErr
+	} else {
 		job = latest
 	}
 	if len(job.PreState) == 0 {
@@ -672,7 +761,9 @@ func (s *Service) runRestoreTask(ctx context.Context, actor hosts.User, job Rest
 			return
 		}
 		current, getErr := s.Repository.GetRestoreJob(context.Background(), job.ID)
-		if getErr == nil {
+		if getErr != nil {
+			err = errors.Join(err, getErr)
+		} else {
 			job = current
 		}
 		failure := restoreFailure(err, job.State, job.SafetyArtifactID)
@@ -690,12 +781,16 @@ func (s *Service) runRestoreTask(ctx context.Context, actor hosts.User, job Rest
 			job.State, job.Phase = RestoreFailed, "failed"
 		}
 		job.UpdatedAt = s.now()
-		_ = s.Repository.SaveRestoreJob(context.Background(), job)
+		if saveErr := s.Repository.SaveRestoreJob(context.Background(), job); saveErr != nil {
+			err = errors.Join(err, saveErr)
+		}
 		status := taskcenter.Failed
 		if job.State == RestoreCancelled {
 			status = taskcenter.Cancelled
 		}
-		_ = s.completeBackupTask(actor, job.TaskID, status, failure.SafeMessage)
+		if taskErr := s.completeBackupTask(actor, job.TaskID, status, failure.SafeMessage); taskErr != nil {
+			err = errors.Join(err, taskErr)
+		}
 		s.auditTask(taskcenter.Task{ID: job.TaskID, UserID: actor.ID, HostID: item.HostID}, "restore.failure", "failed", failure.SafeMessage)
 	}()
 	if job.State == RestoreCancelling || errors.Is(ctx.Err(), context.Canceled) {
@@ -735,7 +830,7 @@ func (s *Service) runRestoreTask(ctx context.Context, actor hosts.User, job Rest
 		if err = s.Repository.SaveRestoreJob(context.Background(), job); err != nil {
 			return err
 		}
-		if _, _, err = s.VerifyArtifact(ctx, actor, safety.ID); err != nil {
+		if _, err = s.verifyArtifactInline(ctx, actor, safety.ID); err != nil {
 			return fmt.Errorf("pre-restore safety backup verification: %w", err)
 		}
 		unlockSafety, lockErr := s.lockArtifactOwned(ctx, &safety, "restore:"+job.TaskID+":safety")
@@ -771,6 +866,9 @@ func (s *Service) runRestoreTask(ctx context.Context, actor hosts.User, job Rest
 	if err != nil {
 		return err
 	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
 	if item.Source.Kind == SourceDatabase {
 		job.Checkpoint = CheckpointDatabaseRestored
 	} else {
@@ -794,15 +892,63 @@ func (s *Service) runRestoreTask(ctx context.Context, actor hosts.User, job Rest
 	if err != nil {
 		return err
 	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	if err = s.restoreCancellationRequested(job); err != nil {
+		return err
+	}
 	job.State, job.Phase, job.Progress, job.Cancellable = RestoreSucceeded, "completed", 100, false
 	job.Checkpoint, job.LastSuccessfulCheckpoint = CheckpointCompleted, CheckpointCompleted
 	recordRestoreStep(&job, string(CheckpointHealthVerified), string(CheckpointCompleted))
 	job.RecoveryAction, job.Retryable, job.RollbackAvailable = RecoveryNone, false, false
 	job.SafeMessage, job.UpdatedAt = "恢复完成", s.now()
-	if err = s.Repository.SaveRestoreJob(context.Background(), job); err != nil {
+	if err = s.saveRestoreJobIfState(context.Background(), job, RestoreVerifying); err != nil {
 		return err
 	}
 	return s.completeBackupTask(actor, job.TaskID, taskcenter.Success, "恢复完成")
+}
+
+func (s *Service) saveRestoreJobIfState(ctx context.Context, job RestoreJob, expected RestoreState) error {
+	if saver, ok := s.Repository.(restoreJobStateCompareSaver); ok {
+		saved, err := saver.SaveRestoreJobIfState(ctx, job, expected)
+		if err != nil {
+			return err
+		}
+		if saved {
+			return nil
+		}
+		latest, err := s.Repository.GetRestoreJob(context.Background(), job.ID)
+		if err != nil {
+			return err
+		}
+		if latest.State == RestoreCancelling {
+			return context.Canceled
+		}
+		return ErrConflict
+	}
+	return s.Repository.SaveRestoreJob(ctx, job)
+}
+
+func (s *Service) restoreCancellationRequested(job RestoreJob) error {
+	current, err := s.Repository.GetRestoreJob(context.Background(), job.ID)
+	if err != nil {
+		return err
+	}
+	if current.State == RestoreCancelling {
+		return context.Canceled
+	}
+	if s.Tasks == nil || job.TaskID == "" {
+		return nil
+	}
+	task, err := s.Tasks.Get(context.Background(), job.UserID, "admin", job.TaskID)
+	if err != nil {
+		return err
+	}
+	if task.CancelRequested || task.Status == taskcenter.Cancelling {
+		return context.Canceled
+	}
+	return nil
 }
 
 func (s *Service) updateRestore(job *RestoreJob, state RestoreState, phase string, progress int, checkpoint Checkpoint, step string) error {
@@ -894,12 +1040,11 @@ func (s *Service) RollbackRestore(ctx context.Context, actor hosts.User, restore
 	if !actorCanWrite(actor) {
 		return RestoreJob{}, taskcenter.Task{}, ErrRestoreNotAllowed
 	}
-	job, err := s.Repository.GetRestoreJob(ctx, restoreJobID)
+	s.rollbackMu.Lock()
+	defer s.rollbackMu.Unlock()
+	job, err := s.AuthorizeRestoreJob(ctx, actor, restoreJobID)
 	if err != nil {
 		return RestoreJob{}, taskcenter.Task{}, err
-	}
-	if job.UserID != "" && job.UserID != actor.ID && actor.Role != "admin" {
-		return RestoreJob{}, taskcenter.Task{}, ErrRestoreNotAllowed
 	}
 	if job.State == RestoreRolledBack && job.RollbackTaskID == "" {
 		return job, s.taskForRestore(ctx, actor, job), nil
@@ -910,11 +1055,33 @@ func (s *Service) RollbackRestore(ctx context.Context, actor hosts.User, restore
 	if job.RollbackTaskID != "" {
 		return job, s.taskByID(ctx, actor, job.RollbackTaskID), nil
 	}
+	taskID := uuid.NewString()
+	claimer, hasClaimer := s.Repository.(restoreRollbackClaimer)
+	claimed := false
+	if hasClaimer {
+		claimed, err = claimer.ClaimRestoreRollback(ctx, job.ID, taskID, s.now())
+		if err != nil {
+			return RestoreJob{}, taskcenter.Task{}, err
+		}
+		if !claimed {
+			latest, latestErr := s.Repository.GetRestoreJob(ctx, job.ID)
+			if latestErr != nil {
+				return RestoreJob{}, taskcenter.Task{}, latestErr
+			}
+			if latest.RollbackTaskID != "" {
+				return latest, s.taskByID(ctx, actor, latest.RollbackTaskID), nil
+			}
+			return RestoreJob{}, taskcenter.Task{}, ErrConflict
+		}
+	}
 	job.State, job.Phase, job.Progress, job.Cancellable = RestoreRollingBack, "rollback", 10, false
 	job.RecoveryAction, job.ManualInterventionRequired = RecoveryRollback, false
-	job.Checkpoint, job.CurrentStep, job.RollbackTaskID = CheckpointRollbackStarted, "恢复安全备份", ""
-	task, err := s.Tasks.Create(ctx, taskcenter.Task{UserID: actor.ID, Source: taskcenter.SourceBackup, SourceID: taskcenter.EncodeBackupSource(taskcenter.BackupSource{Operation: "rollback", RestoreJobID: job.ID, ArtifactID: job.ArtifactID}), HostID: "", Name: "回滚恢复 " + job.ID})
+	job.Checkpoint, job.CurrentStep, job.RollbackTaskID = CheckpointRollbackStarted, "恢复安全备份", taskID
+	task, err := s.Tasks.Create(ctx, taskcenter.Task{ID: taskID, UserID: actor.ID, Source: taskcenter.SourceBackup, SourceID: taskcenter.EncodeBackupSource(taskcenter.BackupSource{Operation: "rollback", RestoreJobID: job.ID, ArtifactID: job.ArtifactID}), HostID: "", Name: "回滚恢复 " + job.ID})
 	if err != nil {
+		if claimed {
+			_ = claimer.ReleaseRestoreRollback(context.Background(), job.ID, taskID)
+		}
 		return RestoreJob{}, taskcenter.Task{}, err
 	}
 	// Keep the original restore task addressable for status/cancel/retry. The
@@ -922,9 +1089,19 @@ func (s *Service) RollbackRestore(ctx context.Context, actor hosts.User, restore
 	// own RollbackTaskID.
 	job.RollbackTaskID, job.UpdatedAt = task.ID, s.now()
 	if err = s.Repository.SaveRestoreJob(ctx, job); err != nil {
+		if _, transitionErr := s.Tasks.Transition(context.Background(), actor.ID, actor.Role, task.ID, taskcenter.Failed, "恢复回滚记录保存失败，任务已停止"); transitionErr != nil {
+			_ = s.Tasks.AddLog(context.Background(), actor.ID, actor.Role, task.ID, "error", "恢复回滚记录保存失败，任务已停止")
+		}
+		if claimed {
+			_ = claimer.ReleaseRestoreRollback(context.Background(), job.ID, taskID)
+		}
 		return RestoreJob{}, taskcenter.Task{}, err
 	}
 	if err = s.Tasks.Run(ctx, task, func(workerCtx context.Context) error { return s.runRollbackTask(workerCtx, actor, job) }); err != nil {
+		job.State, job.Phase, job.ManualInterventionRequired, job.RecoveryAction = RestoreManualIntervention, "manual_intervention", true, RecoveryManualIntervention
+		job.SafeMessage, job.UpdatedAt = "回滚任务无法启动，需要人工介入", s.now()
+		_ = s.Repository.SaveRestoreJob(context.Background(), job)
+		_, _ = s.Tasks.Transition(context.Background(), actor.ID, actor.Role, task.ID, taskcenter.Failed, job.SafeMessage)
 		return RestoreJob{}, taskcenter.Task{}, err
 	}
 	s.auditTask(task, "restore.rollback", "success", "restore rollback started")
@@ -961,8 +1138,12 @@ func (s *Service) runRollbackTask(ctx context.Context, actor hosts.User, job Res
 		failure := classifyFailure(err)
 		job.RollbackAvailable, job.Cancellable, job.Error, job.FailureCode, job.SafeMessage = false, false, safeError(err), failure.Code, "回滚失败，需要人工介入"
 		job.UpdatedAt = s.now()
-		_ = s.Repository.SaveRestoreJob(context.Background(), job)
-		_ = s.completeBackupTask(actor, job.RollbackTaskID, taskcenter.Failed, job.SafeMessage)
+		if saveErr := s.Repository.SaveRestoreJob(context.Background(), job); saveErr != nil {
+			err = errors.Join(err, saveErr)
+		}
+		if taskErr := s.completeBackupTask(actor, job.RollbackTaskID, taskcenter.Failed, job.SafeMessage); taskErr != nil {
+			err = errors.Join(err, taskErr)
+		}
 		s.auditTask(taskcenter.Task{ID: job.RollbackTaskID, UserID: actor.ID, HostID: item.HostID}, "restore.manual_intervention", "failed", job.SafeMessage)
 	}()
 	if err = verifyArtifactContext(ctx, safety.Path, safety.Checksum, safety.Format); err != nil {

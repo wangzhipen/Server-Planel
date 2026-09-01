@@ -31,7 +31,10 @@ func validateAgentDatabaseRequest(request protocol.DatabaseRequest) error {
 	return databaseservice.ValidateRequest(request, databaseBackupRoots())
 }
 
-func runDatabaseRequest(request protocol.DatabaseRequest) protocol.DatabaseResponse {
+func runDatabaseRequest(ctx context.Context, request protocol.DatabaseRequest) protocol.DatabaseResponse {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if err := validateAgentDatabaseRequest(request); err != nil {
 		return protocol.DatabaseResponse{Error: "database request is invalid"}
 	}
@@ -40,12 +43,12 @@ func runDatabaseRequest(request protocol.DatabaseRequest) protocol.DatabaseRespo
 		return protocol.DatabaseResponse{Error: "database request is invalid"}
 	}
 	if strings.EqualFold(strings.TrimSpace(request.Action), "backup") {
-		return runDatabaseBackup(request, args)
+		return runDatabaseBackup(ctx, request, args)
 	}
 	if strings.EqualFold(strings.TrimSpace(request.Action), "restore") {
-		return runDatabaseRestore(request, args)
+		return runDatabaseRestore(ctx, request, args)
 	}
-	output, err := runDatabaseCommand(request.AdminPassword, args...)
+	output, err := runDatabaseCommand(ctx, request.AdminPassword, args...)
 	if err != nil {
 		return protocol.DatabaseResponse{Error: "database operation failed"}
 	}
@@ -128,8 +131,8 @@ func databaseArgs(request protocol.DatabaseRequest) []string {
 	}
 }
 
-func runDatabaseCommand(password string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+func runDatabaseCommand(parent context.Context, password string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(parent, 45*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, args[0], args[1:]...)
 	command.Env = append(os.Environ(), databasePasswordEnvironment(args, password))
@@ -145,12 +148,12 @@ func runDatabaseCommand(password string, args ...string) (string, error) {
 	return stdout.String(), nil
 }
 
-func runDatabaseBackup(request protocol.DatabaseRequest, args []string) protocol.DatabaseResponse {
+func runDatabaseBackup(parent context.Context, request protocol.DatabaseRequest, args []string) protocol.DatabaseResponse {
 	if databaseservice.NormalizeEngine(request.Engine) == "postgresql" {
 		if err := os.MkdirAll(filepath.Dir(filepath.Clean(request.BackupPath)), 0700); err != nil {
 			return protocol.DatabaseResponse{Error: "database backup file unavailable"}
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		ctx, cancel := context.WithTimeout(parent, 60*time.Second)
 		defer cancel()
 		command := exec.CommandContext(ctx, args[0], args[1:]...)
 		command.Env = append(os.Environ(), databasePasswordEnvironment(args, request.AdminPassword))
@@ -159,7 +162,7 @@ func runDatabaseBackup(request protocol.DatabaseRequest, args []string) protocol
 		if err := command.Run(); err != nil {
 			return protocol.DatabaseResponse{Error: "database backup failed"}
 		}
-		digest, err := fileSHA256(request.BackupPath)
+		digest, err := fileSHA256Context(ctx, request.BackupPath)
 		if err != nil {
 			return protocol.DatabaseResponse{Error: "database backup checksum failed"}
 		}
@@ -173,7 +176,7 @@ func runDatabaseBackup(request protocol.DatabaseRequest, args []string) protocol
 		return protocol.DatabaseResponse{Error: "database backup file unavailable"}
 	}
 	defer file.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 60*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, args[0], args[1:]...)
 	command.Env = append(os.Environ(), databasePasswordEnvironment(args, request.AdminPassword))
@@ -186,22 +189,22 @@ func runDatabaseBackup(request protocol.DatabaseRequest, args []string) protocol
 	if err := file.Close(); err != nil {
 		return protocol.DatabaseResponse{Error: "database backup file unavailable"}
 	}
-	digest, err := fileSHA256(request.BackupPath)
+	digest, err := fileSHA256Context(ctx, request.BackupPath)
 	if err != nil {
 		return protocol.DatabaseResponse{Error: "database backup checksum failed"}
 	}
 	return protocol.DatabaseResponse{Success: true, Output: "backup created sha256=" + digest}
 }
 
-func runDatabaseRestore(request protocol.DatabaseRequest, args []string) protocol.DatabaseResponse {
+func runDatabaseRestore(parent context.Context, request protocol.DatabaseRequest, args []string) protocol.DatabaseResponse {
 	if _, err := os.Stat(filepath.Clean(request.BackupPath)); err != nil {
 		return protocol.DatabaseResponse{Error: "database restore file unavailable"}
 	}
-	digest, err := fileSHA256(request.BackupPath)
+	digest, err := fileSHA256Context(parent, request.BackupPath)
 	if err != nil || !strings.EqualFold(digest, request.ExpectedSHA256) {
 		return protocol.DatabaseResponse{Error: "database backup checksum mismatch"}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 60*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, args[0], args[1:]...)
 	command.Env = append(os.Environ(), databasePasswordEnvironment(args, request.AdminPassword))
@@ -222,14 +225,33 @@ func runDatabaseRestore(request protocol.DatabaseRequest, args []string) protoco
 }
 
 func fileSHA256(path string) (string, error) {
+	return fileSHA256Context(context.Background(), path)
+}
+
+func fileSHA256Context(ctx context.Context, path string) (string, error) {
 	file, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return "", err
 	}
 	defer file.Close()
 	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
-		return "", err
+	buffer := make([]byte, 64*1024)
+	for {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		read, readErr := file.Read(buffer)
+		if read > 0 {
+			if _, err := hash.Write(buffer[:read]); err != nil {
+				return "", err
+			}
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return "", readErr
+		}
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }

@@ -45,21 +45,45 @@ type artifactOwnerLocker interface {
 	UnlockArtifactOwned(context.Context, string, string) error
 }
 
+// stateCompareSavers close the cancellation/finalization race at the domain
+// boundary. The base Repository stays compatible with older test adapters;
+// the built-in stores use these methods for conditional state transitions.
+type artifactStateCompareSaver interface {
+	SaveArtifactIfState(context.Context, Artifact, ArtifactState) (bool, error)
+}
+
+type backupJobStateCompareSaver interface {
+	SaveBackupJobIfState(context.Context, BackupJob, ArtifactState) (bool, error)
+}
+
+type restoreJobStateCompareSaver interface {
+	SaveRestoreJobIfState(context.Context, RestoreJob, RestoreState) (bool, error)
+}
+
 type lockedArtifactDeleter interface {
 	DeleteLockedArtifact(context.Context, string) error
 }
 
+// restoreRollbackClaimer makes the restore rollback decision idempotent across
+// concurrent panel workers. Implementations must claim before a rollback task
+// is created and release only when task creation fails.
+type restoreRollbackClaimer interface {
+	ClaimRestoreRollback(context.Context, string, string, time.Time) (bool, error)
+	ReleaseRestoreRollback(context.Context, string, string) error
+}
+
 type MemoryRepository struct {
-	mu         sync.RWMutex
-	artifacts  map[string]Artifact
-	policies   map[string]Policy
-	storage    map[string]Storage
-	backupJobs map[string]BackupJob
-	restores   map[string]RestoreJob
+	mu             sync.RWMutex
+	artifacts      map[string]Artifact
+	policies       map[string]Policy
+	storage        map[string]Storage
+	backupJobs     map[string]BackupJob
+	restores       map[string]RestoreJob
+	rollbackClaims map[string]string
 }
 
 func NewMemoryRepository(root string) *MemoryRepository {
-	return &MemoryRepository{artifacts: map[string]Artifact{}, policies: map[string]Policy{}, storage: map[string]Storage{"local": {ID: "local", Name: "本地存储", Kind: StorageLocal, Root: root, Enabled: true}}, backupJobs: map[string]BackupJob{}, restores: map[string]RestoreJob{}}
+	return &MemoryRepository{artifacts: map[string]Artifact{}, policies: map[string]Policy{}, storage: map[string]Storage{"local": {ID: "local", Name: "本地存储", Kind: StorageLocal, Root: root, Enabled: true}}, backupJobs: map[string]BackupJob{}, restores: map[string]RestoreJob{}, rollbackClaims: map[string]string{}}
 }
 
 func (r *MemoryRepository) ListArtifacts(_ context.Context, filter ArtifactFilter) ([]Artifact, error) {
@@ -92,6 +116,19 @@ func (r *MemoryRepository) SaveArtifact(_ context.Context, item Artifact) error 
 	defer r.mu.Unlock()
 	r.artifacts[item.ID] = item
 	return nil
+}
+func (r *MemoryRepository) SaveArtifactIfState(_ context.Context, item Artifact, expected ArtifactState) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	current, ok := r.artifacts[item.ID]
+	if !ok {
+		return false, ErrNotFound
+	}
+	if current.State != expected {
+		return false, nil
+	}
+	r.artifacts[item.ID] = item
+	return true, nil
 }
 func (r *MemoryRepository) DeleteArtifact(_ context.Context, id string) error {
 	r.mu.Lock()
@@ -216,6 +253,19 @@ func (r *MemoryRepository) SaveBackupJob(_ context.Context, item BackupJob) erro
 	r.backupJobs[item.ID] = item
 	return nil
 }
+func (r *MemoryRepository) SaveBackupJobIfState(_ context.Context, item BackupJob, expected ArtifactState) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	current, ok := r.backupJobs[item.ID]
+	if !ok {
+		return false, ErrNotFound
+	}
+	if current.State != expected {
+		return false, nil
+	}
+	r.backupJobs[item.ID] = item
+	return true, nil
+}
 func (r *MemoryRepository) GetBackupJob(_ context.Context, id string) (BackupJob, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -251,6 +301,19 @@ func (r *MemoryRepository) SaveRestoreJob(_ context.Context, item RestoreJob) er
 	r.restores[item.ID] = item
 	return nil
 }
+func (r *MemoryRepository) SaveRestoreJobIfState(_ context.Context, item RestoreJob, expected RestoreState) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	current, ok := r.restores[item.ID]
+	if !ok {
+		return false, ErrNotFound
+	}
+	if current.State != expected {
+		return false, nil
+	}
+	r.restores[item.ID] = item
+	return true, nil
+}
 func (r *MemoryRepository) GetRestoreJob(_ context.Context, id string) (RestoreJob, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -281,12 +344,37 @@ func (r *MemoryRepository) FindRestoreJobByIdempotency(_ context.Context, userID
 	return RestoreJob{}, ErrNotFound
 }
 
+func (r *MemoryRepository) ClaimRestoreRollback(_ context.Context, restoreJobID, taskID string, _ time.Time) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.rollbackClaims == nil {
+		r.rollbackClaims = map[string]string{}
+	}
+	if existing, ok := r.rollbackClaims[restoreJobID]; ok {
+		return existing == taskID, nil
+	}
+	r.rollbackClaims[restoreJobID] = taskID
+	return true, nil
+}
+
+func (r *MemoryRepository) ReleaseRestoreRollback(_ context.Context, restoreJobID, taskID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if existing, ok := r.rollbackClaims[restoreJobID]; ok && existing == taskID {
+		delete(r.rollbackClaims, restoreJobID)
+	}
+	return nil
+}
+
 type SQLiteRepository struct{ DB *sql.DB }
 
 func NewSQLiteRepository(db *sql.DB, localRoot string) *SQLiteRepository {
 	r := &SQLiteRepository{DB: db}
 	if db != nil {
 		_, _ = db.Exec(`CREATE TABLE IF NOT EXISTS v88_backup_storage (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, root TEXT NOT NULL, enabled INTEGER NOT NULL, created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS v88_backup_artifacts (id TEXT PRIMARY KEY, name TEXT NOT NULL, source_json TEXT NOT NULL, host_id TEXT NOT NULL, policy_id TEXT NOT NULL, storage_id TEXT NOT NULL, path TEXT NOT NULL, format TEXT NOT NULL, size INTEGER NOT NULL, checksum TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT, state TEXT NOT NULL, verification TEXT NOT NULL, manifest_version TEXT NOT NULL, metadata_json TEXT NOT NULL, locked INTEGER NOT NULL DEFAULT 0, lock_owner TEXT NOT NULL DEFAULT '', lock_acquired_at TEXT NOT NULL DEFAULT ''); CREATE INDEX IF NOT EXISTS v88_backup_artifacts_created ON v88_backup_artifacts(created_at DESC); CREATE TABLE IF NOT EXISTS v88_backup_policies (id TEXT PRIMARY KEY, name TEXT NOT NULL, source_json TEXT NOT NULL, storage_id TEXT NOT NULL, schedule TEXT NOT NULL, cron TEXT NOT NULL, retention_count INTEGER NOT NULL, max_age_days INTEGER NOT NULL, enabled INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS v88_backup_jobs (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, task_id TEXT NOT NULL, artifact_id TEXT NOT NULL, source_json TEXT NOT NULL, storage_id TEXT NOT NULL, policy_id TEXT NOT NULL, plan_id TEXT NOT NULL, state TEXT NOT NULL, progress INTEGER NOT NULL, cancellable INTEGER NOT NULL, attempt INTEGER NOT NULL, retry_of TEXT NOT NULL DEFAULT '', idempotency_key TEXT NOT NULL DEFAULT '', payload_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS v88_backup_jobs_updated ON v88_backup_jobs(updated_at DESC); CREATE TABLE IF NOT EXISTS v88_restore_jobs (id TEXT PRIMARY KEY, artifact_id TEXT NOT NULL, safety_artifact_id TEXT NOT NULL DEFAULT '', task_id TEXT NOT NULL, plan_id TEXT NOT NULL, target_path TEXT NOT NULL, target_database TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, progress INTEGER NOT NULL, cancellable INTEGER NOT NULL, error TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, reliability_json TEXT NOT NULL DEFAULT '{}')`)
+		_, _ = db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS v88_backup_jobs_idempotency ON v88_backup_jobs(user_id,idempotency_key) WHERE idempotency_key <> ''`)
+		_, _ = db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS v88_restore_jobs_idempotency ON v88_restore_jobs(json_extract(reliability_json,'$.userId'),json_extract(reliability_json,'$.idempotencyKey')) WHERE json_extract(reliability_json,'$.idempotencyKey') IS NOT NULL AND json_extract(reliability_json,'$.idempotencyKey') <> ''`)
+		_, _ = db.Exec(`CREATE TABLE IF NOT EXISTS v88_restore_rollback_claims (restore_job_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, created_at TEXT NOT NULL)`)
 		ensureArtifactLockColumns(db)
 		ensureRestoreSafetyColumn(db)
 		ensureRestoreTargetDatabaseColumn(db)
@@ -399,6 +487,26 @@ func (r *SQLiteRepository) SaveArtifact(ctx context.Context, item Artifact) erro
 	}
 	_, err := r.DB.ExecContext(ctx, `INSERT INTO v88_backup_artifacts(id,name,source_json,host_id,policy_id,storage_id,path,format,size,checksum,created_at,expires_at,state,verification,manifest_version,metadata_json,locked,lock_owner,lock_acquired_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state,verification=excluded.verification,path=excluded.path,size=excluded.size,checksum=excluded.checksum,metadata_json=excluded.metadata_json,locked=excluded.locked,lock_owner=excluded.lock_owner,lock_acquired_at=excluded.lock_acquired_at`, item.ID, item.Name, encodeJSON(item.Source), item.HostID, item.PolicyID, item.StorageID, item.Path, item.Format, item.Size, item.Checksum, item.CreatedAt.UTC().Format(time.RFC3339Nano), formatOptionalTime(item.ExpiresAt), item.State, item.Verification, item.ManifestVersion, encodeJSON(item.Metadata), boolValue(item.Locked), item.LockOwner, formatOptionalTime(item.LockAcquiredAt))
 	return err
+}
+func (r *SQLiteRepository) SaveArtifactIfState(ctx context.Context, item Artifact, expected ArtifactState) (bool, error) {
+	if r == nil || r.DB == nil {
+		return false, ErrUnavailable
+	}
+	result, err := r.DB.ExecContext(ctx, `UPDATE v88_backup_artifacts SET state=?,verification=?,path=?,size=?,checksum=?,metadata_json=?,locked=?,lock_owner=?,lock_acquired_at=? WHERE id=? AND state=?`, item.State, item.Verification, item.Path, item.Size, item.Checksum, encodeJSON(item.Metadata), boolValue(item.Locked), item.LockOwner, formatOptionalTime(item.LockAcquiredAt), item.ID, expected)
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if affected == 1 {
+		return true, nil
+	}
+	if _, err := r.GetArtifact(ctx, item.ID); err != nil {
+		return false, err
+	}
+	return false, nil
 }
 func (r *SQLiteRepository) DeleteArtifact(ctx context.Context, id string) error {
 	result, err := r.DB.ExecContext(ctx, `DELETE FROM v88_backup_artifacts WHERE id=? AND locked=0`, id)
@@ -570,6 +678,27 @@ func (r *SQLiteRepository) SaveBackupJob(ctx context.Context, j BackupJob) error
 	_, err := r.DB.ExecContext(ctx, `INSERT INTO v88_backup_jobs(id,user_id,task_id,artifact_id,source_json,storage_id,policy_id,plan_id,state,progress,cancellable,attempt,retry_of,idempotency_key,payload_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET task_id=excluded.task_id,artifact_id=excluded.artifact_id,state=excluded.state,progress=excluded.progress,cancellable=excluded.cancellable,attempt=excluded.attempt,retry_of=excluded.retry_of,idempotency_key=excluded.idempotency_key,payload_json=excluded.payload_json,updated_at=excluded.updated_at`, j.ID, j.UserID, j.TaskID, j.ArtifactID, encodeJSON(j.Source), j.StorageID, j.PolicyID, j.PlanID, j.State, j.Progress, boolValue(j.Cancellable), j.Attempt, j.RetryOf, j.IdempotencyKey, encodeJSON(record), j.CreatedAt.UTC().Format(time.RFC3339Nano), j.UpdatedAt.UTC().Format(time.RFC3339Nano))
 	return err
 }
+func (r *SQLiteRepository) SaveBackupJobIfState(ctx context.Context, j BackupJob, expected ArtifactState) (bool, error) {
+	if r == nil || r.DB == nil {
+		return false, ErrUnavailable
+	}
+	record := backupJobRecord{Job: j, UserID: j.UserID, IdempotencyKey: j.IdempotencyKey}
+	result, err := r.DB.ExecContext(ctx, `UPDATE v88_backup_jobs SET task_id=?,artifact_id=?,state=?,progress=?,cancellable=?,attempt=?,retry_of=?,idempotency_key=?,payload_json=?,updated_at=? WHERE id=? AND state=?`, j.TaskID, j.ArtifactID, j.State, j.Progress, boolValue(j.Cancellable), j.Attempt, j.RetryOf, j.IdempotencyKey, encodeJSON(record), j.UpdatedAt.UTC().Format(time.RFC3339Nano), j.ID, expected)
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if affected == 1 {
+		return true, nil
+	}
+	if _, err := r.GetBackupJob(ctx, j.ID); err != nil {
+		return false, err
+	}
+	return false, nil
+}
 func (r *SQLiteRepository) GetBackupJob(ctx context.Context, id string) (BackupJob, error) {
 	var j BackupJob
 	var source, payload, created, updated string
@@ -629,6 +758,27 @@ func (r *SQLiteRepository) SaveRestoreJob(ctx context.Context, j RestoreJob) err
 	_, err := r.DB.ExecContext(ctx, `INSERT INTO v88_restore_jobs(id,artifact_id,safety_artifact_id,task_id,plan_id,target_path,target_database,state,progress,cancellable,error,created_at,updated_at,reliability_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET safety_artifact_id=excluded.safety_artifact_id,task_id=excluded.task_id,target_database=excluded.target_database,state=excluded.state,progress=excluded.progress,cancellable=excluded.cancellable,error=excluded.error,reliability_json=excluded.reliability_json,updated_at=excluded.updated_at`, j.ID, j.ArtifactID, j.SafetyArtifactID, j.TaskID, j.PlanID, j.TargetPath, j.TargetDatabase, j.State, j.Progress, boolValue(j.Cancellable), j.Error, j.CreatedAt.UTC().Format(time.RFC3339Nano), j.UpdatedAt.UTC().Format(time.RFC3339Nano), encodeJSON(record))
 	return err
 }
+func (r *SQLiteRepository) SaveRestoreJobIfState(ctx context.Context, j RestoreJob, expected RestoreState) (bool, error) {
+	if r == nil || r.DB == nil {
+		return false, ErrUnavailable
+	}
+	record := restoreJobRecord{Job: j, UserID: j.UserID, Force: j.Force, IdempotencyKey: j.IdempotencyKey}
+	result, err := r.DB.ExecContext(ctx, `UPDATE v88_restore_jobs SET safety_artifact_id=?,task_id=?,target_database=?,state=?,progress=?,cancellable=?,error=?,reliability_json=?,updated_at=? WHERE id=? AND state=?`, j.SafetyArtifactID, j.TaskID, j.TargetDatabase, j.State, j.Progress, boolValue(j.Cancellable), j.Error, encodeJSON(record), j.UpdatedAt.UTC().Format(time.RFC3339Nano), j.ID, expected)
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if affected == 1 {
+		return true, nil
+	}
+	if _, err := r.GetRestoreJob(ctx, j.ID); err != nil {
+		return false, err
+	}
+	return false, nil
+}
 func (r *SQLiteRepository) GetRestoreJob(ctx context.Context, id string) (RestoreJob, error) {
 	var j RestoreJob
 	var created, updated, reliability string
@@ -683,6 +833,29 @@ func (r *SQLiteRepository) FindRestoreJobByIdempotency(ctx context.Context, user
 		}
 	}
 	return RestoreJob{}, ErrNotFound
+}
+
+func (r *SQLiteRepository) ClaimRestoreRollback(ctx context.Context, restoreJobID, taskID string, now time.Time) (bool, error) {
+	if r == nil || r.DB == nil || strings.TrimSpace(restoreJobID) == "" || strings.TrimSpace(taskID) == "" {
+		return false, ErrUnavailable
+	}
+	result, err := r.DB.ExecContext(ctx, `INSERT INTO v88_restore_rollback_claims(restore_job_id,task_id,created_at) VALUES(?,?,?) ON CONFLICT(restore_job_id) DO NOTHING`, restoreJobID, taskID, now.UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return affected == 1, nil
+}
+
+func (r *SQLiteRepository) ReleaseRestoreRollback(ctx context.Context, restoreJobID, taskID string) error {
+	if r == nil || r.DB == nil {
+		return ErrUnavailable
+	}
+	_, err := r.DB.ExecContext(ctx, `DELETE FROM v88_restore_rollback_claims WHERE restore_job_id=? AND task_id=?`, restoreJobID, taskID)
+	return err
 }
 
 func ensureRestoreSafetyColumn(db *sql.DB) {
