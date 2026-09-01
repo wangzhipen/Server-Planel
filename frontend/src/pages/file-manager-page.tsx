@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ChangeEvent,
-} from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
   Archive,
   Download,
@@ -22,7 +16,7 @@ import {
 } from "lucide-react";
 import { coreApi, type CoreHost } from "@/api/core";
 import { v8Api } from "@/api/v8";
-import { hasCapability } from "@/api/capabilities";
+import { hasCapabilityMatrix } from "@/api/capabilities";
 import { useAsync } from "@/hooks/use-async";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useAppStore } from "@/stores/app-store";
@@ -85,12 +79,7 @@ type UploadItem = {
   size: number;
   uploaded: number;
   status:
-    | "pending"
-    | "uploading"
-    | "paused"
-    | "success"
-    | "failed"
-    | "cancelled";
+    "pending" | "uploading" | "paused" | "success" | "failed" | "cancelled";
   source?: "browser" | "server";
   taskId?: string;
   speed?: number;
@@ -181,9 +170,7 @@ function useFileHost(preferredHostId?: string) {
     hostId &&
     capabilities.data &&
     !capabilities.error &&
-    (mode === "direct" || capabilities.data.agent.status === "online") &&
-    (mode === "direct" ||
-      hasCapability(capabilities.data.agent.capabilities, "files")),
+    hasCapabilityMatrix(capabilities.data.capabilityMatrix, "files"),
   );
   const availabilityState = resolveHostAvailability({
     hostsLoaded: hosts.data !== undefined,
@@ -199,7 +186,11 @@ function useFileHost(preferredHostId?: string) {
   const message = capabilities.loading
     ? t("core.loading")
     : capabilities.error
-    ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "files", connectionMode: mode }) || errorMessage(capabilities.error, t)
+      ? hostAvailabilityMessage(availabilityState, t, {
+          isAdmin: true,
+          capability: "files",
+          connectionMode: mode,
+        }) || errorMessage(capabilities.error, t)
       : hostAvailabilityMessage(availabilityState, t, {
           isAdmin: true,
           capability: "files",
@@ -306,9 +297,9 @@ export function FileManagerPage({
                       : "pending";
           const size = Number(task.size || 0);
           const uploaded = Number(task.transferred || 0);
-          const pathName = String(
-            task.destinationPath || task.sourcePath || "",
-          ).split(/[\\/]/).pop();
+          const pathName = String(task.destinationPath || task.sourcePath || "")
+            .split(/[\\/]/)
+            .pop();
           return {
             id: "server-" + String(task.id || index),
             taskId: String(task.id || ""),
@@ -326,10 +317,10 @@ export function FileManagerPage({
   useTaskPolling({
     enabled: Boolean(
       host.hostId &&
-        ready &&
-        recoveredTransfers.some((item) =>
-          ["pending", "uploading", "paused"].includes(item.status),
-        ),
+      ready &&
+      recoveredTransfers.some((item) =>
+        ["pending", "uploading", "paused"].includes(item.status),
+      ),
     ),
     intervalMs: 5000,
     onPoll: () => {
@@ -474,6 +465,19 @@ export function FileManagerPage({
     },
     [],
   );
+  useEffect(() => {
+    rejectPendingFileRequests(t("core.sessionFailed"));
+    socketRef.current?.close();
+    socketRef.current = null;
+    setSocket(null);
+    setRoots([]);
+    setPath("");
+    setEntries([]);
+    setSelected([]);
+    setEditor(null);
+    editorRef.current = null;
+    setError("");
+  }, [host.hostId, host.mode]);
   async function openFile(entry: Entry) {
     if (!entry.path || entry.directory || busy) return;
     setBusy(true);
@@ -874,7 +878,7 @@ export function FileManagerPage({
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
-              {uploadItems.map((item) => (
+            {uploadItems.map((item) => (
               <div key={item.id} className="space-y-1">
                 <div className="flex items-center justify-between gap-3 text-sm">
                   <span className="truncate">{item.name}</span>
@@ -899,49 +903,47 @@ export function FileManagerPage({
                   </span>
                 </div>
                 <div className="text-xs text-muted-foreground">
-                  {formatBytes(item.uploaded)} /{" "}
-                  {formatBytes(item.size)} ·{" "}
+                  {formatBytes(item.uploaded)} / {formatBytes(item.size)} ·{" "}
                   {item.speed ? formatRate(item.speed) : "—"}
                 </div>
-                  <div className="flex flex-wrap gap-2">
-                    {item.source === "server" &&
-                      (item.status === "pending" ||
-                        item.status === "paused") && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => void resumeServerTransfer(item)}
-                          disabled={busy}
-                        >
-                          {t("core.resume")}
-                        </Button>
-                      )}
-                    {item.source === "server" &&
-                      (item.status === "pending" ||
-                        item.status === "uploading" ||
-                        item.status === "paused") && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() =>
-                            setPendingServerCancel(item.taskId || null)
-                          }
-                          disabled={busy || !item.taskId}
-                        >
-                          {t("common.cancel")}
-                        </Button>
-                      )}
-                    {item.source !== "server" && item.status === "failed" && (
+                <div className="flex flex-wrap gap-2">
+                  {item.source === "server" &&
+                    (item.status === "pending" || item.status === "paused") && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void resumeServerTransfer(item)}
+                        disabled={busy}
+                      >
+                        {t("core.resume")}
+                      </Button>
+                    )}
+                  {item.source === "server" &&
+                    (item.status === "pending" ||
+                      item.status === "uploading" ||
+                      item.status === "paused") && (
                       <Button
                         size="sm"
                         variant="ghost"
-                        onClick={() => void retryUpload(item)}
-                        disabled={busy}
+                        onClick={() =>
+                          setPendingServerCancel(item.taskId || null)
+                        }
+                        disabled={busy || !item.taskId}
                       >
-                        {t("core.retry")}
+                        {t("common.cancel")}
                       </Button>
                     )}
-                  </div>
+                  {item.source !== "server" && item.status === "failed" && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void retryUpload(item)}
+                      disabled={busy}
+                    >
+                      {t("core.retry")}
+                    </Button>
+                  )}
+                </div>
                 <div className="h-2 overflow-hidden rounded bg-muted">
                   <div
                     className={`h-full transition-all ${item.status === "failed" ? "bg-destructive" : item.status === "cancelled" ? "bg-amber-500" : "bg-primary"}`}

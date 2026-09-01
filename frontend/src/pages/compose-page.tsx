@@ -9,7 +9,7 @@ import {
   Square,
 } from "lucide-react";
 import { v8Api, type V8DockerAction } from "@/api/v8";
-import { hasCapability } from "@/api/capabilities";
+import { hasCapabilityMatrix } from "@/api/capabilities";
 import { useAsync } from "@/hooks/use-async";
 import { useAppStore } from "@/stores/app-store";
 import { useI18n } from "@/i18n";
@@ -83,14 +83,11 @@ export function ComposePage({
   const connectionMode = String(
     selectedHost?.connectionMode || "agent",
   ).toLowerCase();
-  const agent = capabilities.data?.agent;
   const capabilityReady = Boolean(
     activeHostId &&
     capabilities.data &&
     !capabilities.error &&
-    (connectionMode === "direct" || agent?.status === "online") &&
-    (connectionMode === "direct" ||
-      hasCapability(agent?.capabilities, "docker")),
+    hasCapabilityMatrix(capabilities.data.capabilityMatrix, "compose"),
   );
   const hostReady = requestedReady ?? capabilityReady;
   const availabilityState = resolveHostAvailability({
@@ -100,7 +97,7 @@ export function ComposePage({
     selectedHostExists: Boolean(selectedHost),
     connectionMode,
     hostStatus: readHostStatus(selectedHost),
-    agentStatus: agent?.status,
+    agentStatus: capabilities.data?.agent.status,
     capabilityReady,
     capabilityKnown: Boolean(capabilities.data && !capabilities.error),
   });

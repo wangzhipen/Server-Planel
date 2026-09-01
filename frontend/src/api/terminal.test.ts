@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { normalizeTerminalInput, terminalOutputFromFrame } from "@/api/terminal";
+import {
+  normalizeTerminalInput,
+  terminalOutputFromFrame,
+} from "@/api/terminal";
 
 describe("WebShellInputOutputTest", () => {
   it("terminates a form command for the interactive PTY", () => {
-    expect(normalizeTerminalInput("echo v86-terminal-ok")).toBe("echo v86-terminal-ok\n");
+    expect(normalizeTerminalInput("echo v86-terminal-ok")).toBe(
+      "echo v86-terminal-ok\n",
+    );
   });
 
   it("does not duplicate an existing line terminator", () => {
@@ -12,16 +17,30 @@ describe("WebShellInputOutputTest", () => {
   });
 
   it("renders Agent TunnelFrame data payloads", () => {
-    expect(terminalOutputFromFrame({ type: "data", payload: JSON.stringify("v86-terminal-ok\r\n") })).toBe("v86-terminal-ok\r\n");
-    expect(terminalOutputFromFrame({ type: "data", payload: "v86-terminal-ok\r\n" })).toBe("v86-terminal-ok\r\n");
+    expect(
+      terminalOutputFromFrame({
+        type: "data",
+        payload: JSON.stringify("v86-terminal-ok\r\n"),
+      }),
+    ).toBe("v86-terminal-ok\r\n");
+    expect(
+      terminalOutputFromFrame({ type: "data", payload: "v86-terminal-ok\r\n" }),
+    ).toBe("v86-terminal-ok\r\n");
   });
 
-  it("keeps the legacy direct terminal output envelope compatible", () => {
-    expect(terminalOutputFromFrame({ type: "output", data: "legacy-output" })).toBe("legacy-output");
+  it("keeps the direct terminal output envelope compatible", () => {
+    expect(
+      terminalOutputFromFrame({ type: "output", data: "alternate-output" }),
+    ).toBe("alternate-output");
   });
 
   it("ignores non-output frames", () => {
     expect(terminalOutputFromFrame({ type: "opened" })).toBeUndefined();
-    expect(terminalOutputFromFrame({ type: "data", payload: JSON.stringify({ status: "ok" }) })).toBeUndefined();
+    expect(
+      terminalOutputFromFrame({
+        type: "data",
+        payload: JSON.stringify({ status: "ok" }),
+      }),
+    ).toBeUndefined();
   });
 });

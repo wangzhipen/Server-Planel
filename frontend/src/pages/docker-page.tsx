@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { v8Api, type V8DockerAction } from "@/api/v8";
+import { hasCapabilityMatrix } from "@/api/capabilities";
 import { useAsync } from "@/hooks/use-async";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
@@ -42,7 +43,6 @@ import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
-import { hasCapability } from "@/api/capabilities";
 import {
   hostAvailabilityMessage,
   readHostStatus,
@@ -153,14 +153,11 @@ export function DockerPage({
   const connectionMode = String(
     selectedHost?.connectionMode || "agent",
   ).toLowerCase();
-  const agent = hostCapabilities.data?.agent;
   const capabilityReady = Boolean(
     activeHostId &&
     hostCapabilities.data &&
     !hostCapabilities.error &&
-    (connectionMode === "direct" || agent?.status === "online") &&
-    (connectionMode === "direct" ||
-      hasCapability(agent?.capabilities, "docker")),
+    hasCapabilityMatrix(hostCapabilities.data.capabilityMatrix, "docker"),
   );
   const effectiveHostReady = requestedHostReady ?? capabilityReady;
   const availabilityState = resolveHostAvailability({
@@ -170,7 +167,7 @@ export function DockerPage({
     selectedHostExists: activeHostId ? Boolean(selectedHost) : undefined,
     connectionMode,
     hostStatus: readHostStatus(selectedHost),
-    agentStatus: agent?.status,
+    agentStatus: hostCapabilities.data?.agent.status,
     capabilityReady: effectiveHostReady,
     capabilityKnown: Boolean(hostCapabilities.data && !hostCapabilities.error),
   });

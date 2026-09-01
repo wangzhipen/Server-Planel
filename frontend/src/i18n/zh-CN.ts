@@ -1,7 +1,7 @@
 export const zhCN = {
   app: {
     brand: "服务器管理面板",
-    version: "V8.6 React Core",
+    version: "V8.9 React Core",
     workspace: "工作区",
     settings: "设置",
     help: "帮助中心",
@@ -69,7 +69,8 @@ export const zhCN = {
     preflightBlocked: "阻断",
     install: "安装应用",
     confirmInstall: "确认安装",
-    installDescription: "安装将创建受控 Deployment Task，并在服务端确认后执行。",
+    installDescription:
+      "安装将创建受控 Deployment Task，并在服务端确认后执行。",
     instance: "应用实例",
     instanceDescription: "查看状态、健康度、日志和部署历史。",
     stepHost: "选择主机",
@@ -195,9 +196,11 @@ export const zhCN = {
   },
   hostAvailability: {
     noHostsTitle: "尚未添加主机",
-    noHostsDescription: "添加一台服务器后即可使用监控、终端、文件、Docker 等功能。",
+    noHostsDescription:
+      "添加一台服务器后即可使用监控、终端、文件、Docker 等功能。",
     noHostsMemberTitle: "没有可访问的主机",
-    noHostsMemberDescription: "当前没有可访问的主机，请联系管理员分配主机权限。",
+    noHostsMemberDescription:
+      "当前没有可访问的主机，请联系管理员分配主机权限。",
     addHost: "添加主机",
     noHostsAdmin: "添加一台服务器后即可使用监控、终端、文件、Docker 等功能。",
     noHostsMember: "当前没有可访问的主机，请联系管理员分配主机权限。",
@@ -214,7 +217,13 @@ export const zhCN = {
   },
   settings: {
     navigation: "设置分区",
-    sections: { general: "常规", appearance: "外观", runtime: "运行时", agent: "Agent", ai: "AI" },
+    sections: {
+      general: "常规",
+      appearance: "外观",
+      runtime: "运行时",
+      agent: "Agent",
+      ai: "AI",
+    },
     sectionDescriptions: {
       general: "基础系统设置和通用参数。",
       appearance: "主题、语言和未来的界面偏好。",
@@ -234,7 +243,12 @@ export const zhCN = {
     runtimeStatusUnavailable: "不可用",
     runtimeStatusDevelopment: "开发模式",
     capabilityGroups: "能力分组",
-    capabilityStates: { enabled: "已启用", disabled: "未启用", unavailable: "不可用", experimental: "实验性" },
+    capabilityStates: {
+      enabled: "已启用",
+      disabled: "未启用",
+      unavailable: "不可用",
+      experimental: "实验性",
+    },
     agentTitle: "Agent 与连接",
     agentDescription: "仅展示连接与能力摘要，不会显示密码、令牌或其他 Secret。",
     agentStatus: "Agent 状态",
@@ -250,12 +264,15 @@ export const zhCN = {
     appearanceSettings: "界面偏好",
     appearanceSettingsDescription: "主题和语言保存在当前浏览器中。",
     aiTitle: "Provider Registry",
-    aiDescription: "AI Provider 管理已集中到此分区，可一键查看、测试和维护模型连接。",
+    aiDescription:
+      "AI Provider 管理已集中到此分区，可一键查看、测试和维护模型连接。",
     monitoringTitle: "监控组件",
-    monitoringDescription: "配置 Prometheus、保留周期和可选 Grafana；不会把凭据暴露给浏览器。",
+    monitoringDescription:
+      "配置 Prometheus、保留周期和可选 Grafana；不会把凭据暴露给浏览器。",
     monitoringEnabled: "启用基础监控",
     monitoringRetention: "历史保留周期",
-    monitoringPrometheusManaged: "Prometheus 由服务端安全管理，浏览器不会暴露其地址",
+    monitoringPrometheusManaged:
+      "Prometheus 由服务端安全管理，浏览器不会暴露其地址",
     monitoringGrafanaEnabled: "启用 Grafana",
     monitoringGrafanaURL: "Grafana 地址",
     monitoringMode: "主机采集模式",
@@ -396,19 +413,22 @@ export const zhCN = {
     failedApps: "失败",
     recentActivity: "最近活动",
     monitoringTrend: "监控趋势",
-    monitoringTrendDescription: "按主机展示 CPU、内存、磁盘和网络趋势；仅绘制后端确认有效的采样。",
+    monitoringTrendDescription:
+      "按主机展示 CPU、内存、磁盘和网络趋势；仅绘制后端确认有效的采样。",
   },
   monitoring: {
     overviewTitle: "轻量监控总览",
     overviewDescription: "聚合主机实时指标；Prometheus 与 Grafana 为可选组件。",
     available: "可用",
     unavailable: "监控摘要暂不可用，其他面板功能不受影响。",
-    prometheusUnavailable: "Prometheus 当前不可用，实时基础指标仍按主机采集状态展示。",
+    prometheusUnavailable:
+      "Prometheus 当前不可用，实时基础指标仍按主机采集状态展示。",
     noHosts: "暂无已授权主机。",
     online: "在线",
     offline: "离线",
     setupTitle: "启用主机监控",
-    setupDescription: "先执行环境预检，再创建真实 Deployment Task；任务完成首个指标校验后才会标记健康。",
+    setupDescription:
+      "先执行环境预检，再创建真实 Deployment Task；任务完成首个指标校验后才会标记健康。",
     setupNeedsHost: "当前主机连接未就绪，暂不能执行预检。",
     preflightResult: "预检结果",
     runPreflight: "运行环境预检",
@@ -514,13 +534,15 @@ export const zhCN = {
     volumesDescription: "通过 Agent 获取真实数据；敏感字段由服务端过滤。",
     noVolumes: "暂无数据卷信息",
     composeWorkspace: "Compose 工作台",
-    composeDescription: "仅允许受控 Compose 根目录中的文件，所有变更通过 Agent 协议执行。",
+    composeDescription:
+      "仅允许受控 Compose 根目录中的文件，所有变更通过 Agent 协议执行。",
     validateCompose: "校验配置",
     composeStatus: "查看状态",
     composeUp: "启动 Compose",
     composeDown: "停止 Compose",
     networkDetails: "网络详情",
-    networkDetailsDescription: "来自目标主机 Docker Network Inspect 的结构化摘要。",
+    networkDetailsDescription:
+      "来自目标主机 Docker Network Inspect 的结构化摘要。",
     confirmDescription:
       "该 Docker 操作会改变目标主机状态，网络删除在使用中时会返回明确错误；后端将再次校验权限并写入审计。",
     networks: "Docker 网络",
@@ -734,7 +756,8 @@ export const zhCN = {
   services: {
     title: "服务管理",
     advancedTitle: "高级服务动作",
-    advancedDescription: "重新加载、开机启用和开机禁用均通过 V8 受控服务合同执行，并由后端复核权限与确认。",
+    advancedDescription:
+      "重新加载、开机启用和开机禁用均通过 V8 受控服务合同执行，并由后端复核权限与确认。",
     selectService: "选择服务",
     description: "统一查看服务状态、日志和受保护的生命周期操作。",
     directory: "服务目录",
@@ -952,8 +975,10 @@ export const zhCN = {
     connectionMode: "连接模式",
     refreshData: "刷新数据",
     noCapability: "该主机暂未声明此能力。",
-    agentCronUnavailable: "Linux Agent 当前未声明定时任务能力；请确认 Agent 版本，或切换到 Direct SSH。",
-    agentWebsiteUnavailable: "Linux Agent 当前未声明网站能力；请确认 Agent 版本，或切换到 Direct SSH。",
+    agentCronUnavailable:
+      "Linux Agent 当前未声明定时任务能力；请确认 Agent 版本，或切换到 Direct SSH。",
+    agentWebsiteUnavailable:
+      "Linux Agent 当前未声明网站能力；请确认 Agent 版本，或切换到 Direct SSH。",
     offlineHint: "主机离线或 Agent 尚未连接。",
     hostNotReady: "主机离线或尚未完成能力检查。",
     currentMetric: "实时指标",
@@ -1003,9 +1028,9 @@ export const zhCN = {
     loading: "加载中…",
     serverUnavailable: "面板接口暂不可用。",
     realData: "真实接口数据",
-    legacyBridge: "兼容接口桥接",
-    legacyBridgeDescription:
-      "本页面通过现有 V4/V7 接口加载数据，保持旧客户端兼容。",
+    currentCore: "当前 Core 接口",
+    currentCoreDescription:
+      "本页面使用受保护的 V8 Core 接口，权限与能力判断由服务端统一负责。",
     noData: "暂无数据",
     operationSuccess: "操作已提交",
     operationFailed: "操作失败",
@@ -1016,7 +1041,8 @@ export const zhCN = {
     edit: "编辑",
     chooseHost: "选择主机",
     historyUnavailable: "历史指标暂不可用。",
-    monitoringTrendDescription: "每个系列独立归一化，仅展示后端已确认的有效采样。",
+    monitoringTrendDescription:
+      "每个系列独立归一化，仅展示后端已确认的有效采样。",
     monitoringRealtime: "实时",
     monitoringHistory: "历史",
     processName: "进程",
@@ -1025,13 +1051,15 @@ export const zhCN = {
     userEnabled: "用户已启用",
     passwordReset: "密码已重置",
     userManagementDescription: "管理用户、角色、启停状态、密码和主机访问范围。",
-    userSecurityNote: "密码只发送到受保护接口，不会显示在列表、审计或错误详情中。",
+    userSecurityNote:
+      "密码只发送到受保护接口，不会显示在列表、审计或错误详情中。",
     passwordMinLength: "至少 8 位密码",
     userRole: "用户角色",
     userRoleUpdated: "角色已更新",
     hostPermission: "主机权限",
     resetPassword: "重置密码",
-    userBackendSecurityNote: "Permission / HostAccessResolver / Audit 由后端统一执行。",
+    userBackendSecurityNote:
+      "Permission / HostAccessResolver / Audit 由后端统一执行。",
     hostAccessTitle: "主机访问权限",
     userHostAccessDescription: "{user} 可访问的主机由服务端权限模型最终决定。",
     notAuthorized: "未授权",
@@ -1146,7 +1174,8 @@ export const zhCN = {
     capabilityWebsite: "网站管理",
     capabilityCron: "定时任务",
     capabilityBackup: "备份管理",
-    capabilityDescription: "由服务端运行时清单声明，并受当前权限和环境状态约束。",
+    capabilityDescription:
+      "由服务端运行时清单声明，并受当前权限和环境状态约束。",
     capabilityCategories: {
       host: "主机与连接",
       operations: "运维能力",
@@ -1156,7 +1185,12 @@ export const zhCN = {
       plugins: "插件与扩展",
       system: "系统能力",
     },
-    capabilityStates: { enabled: "已启用", disabled: "未启用", unavailable: "不可用", experimental: "实验性" },
+    capabilityStates: {
+      enabled: "已启用",
+      disabled: "未启用",
+      unavailable: "不可用",
+      experimental: "实验性",
+    },
     capabilityDescriptions: {
       monitoring: "读取主机监控指标和历史趋势。",
       terminal: "通过受控终端连接执行交互式命令。",
@@ -1356,17 +1390,19 @@ export const zhCN = {
       "密码只发送到受保护接口，不会显示在列表或审计详情中。",
     userDeleted: "用户已删除",
     deleteDatabase: "删除",
-    databaseActionConfirm: "该操作会改变主机数据库状态，并由后端执行权限检查和审计。",
+    databaseActionConfirm:
+      "该操作会改变主机数据库状态，并由后端执行权限检查和审计。",
     networkDescription: "查看网卡、路由、DNS、端口与连接状态。",
-    cronLegacyDescription: "管理受限的定时任务；服务端只接受安全的 Cron 字段和命令。",
     cronBackendValidation: "创建后仍由 Agent 和后端权限边界执行最终校验。",
     cronOutputDescription: "当前主机的真实 crontab / cron.d 输出。",
-    websiteLegacyDescription: "管理受控的网站和 Nginx 配置；修改前需要确认并经过服务端校验。",
-    websiteRootProxyValidation: "网站根目录必须位于受控目录；代理地址只接受 HTTP/HTTPS。",
+    websiteRootProxyValidation:
+      "网站根目录必须位于受控目录；代理地址只接受 HTTP/HTTPS。",
     optionalProxyAddress: "可选代理地址",
     websiteConfigDescription: "真实 Nginx 配置目录和状态。",
-    databaseStatusDescription: "查看 MySQL、MariaDB、PostgreSQL 和 Redis 服务状态。",
-    databaseReadOnlyDescription: "当前协议只提供只读状态查询，不伪造数据库 CRUD 能力。",
+    databaseStatusDescription:
+      "查看 MySQL、MariaDB、PostgreSQL 和 Redis 服务状态。",
+    databaseReadOnlyDescription:
+      "当前协议只提供只读状态查询，不伪造数据库 CRUD 能力。",
     securityTitle: "安全检查",
     securityDescription: "查看 SSH、失败服务、监听端口和失败登录摘要。",
     enable: "启用",
@@ -1376,7 +1412,8 @@ export const zhCN = {
     hostAccessDescription: "可访问的主机由服务端权限模型最终决定。",
     unauthorized: "未授权",
     deleteUserDescription: "删除用户后，该用户的登录和主机访问权限都会失效。",
-    permissionBoundaryNote: "Permission / HostAccessResolver / Audit 由后端统一执行",
+    permissionBoundaryNote:
+      "Permission / HostAccessResolver / Audit 由后端统一执行",
     port: "端口",
     localAddress: "本地地址",
     remoteAddress: "远端地址",

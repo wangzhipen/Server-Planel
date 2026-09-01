@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { MainLayout } from "@/layouts/main-layout";
 import {
   APP_ROUTES,
@@ -9,48 +9,163 @@ import {
   settingsSectionFromPath,
   type RouteKey,
 } from "@/app/routes";
-import { DashboardPage } from "@/pages/dashboard-page";
-import { HostsPage } from "@/pages/hosts-page";
-import { DockerPage } from "@/pages/docker-page";
-import { ComposePage } from "@/pages/compose-page";
-import { AIAssistantPage } from "@/pages/ai-assistant-page";
-import { DiagnosticPage } from "@/pages/diagnostic-page";
-import { ServicesPage } from "@/pages/services-page";
-import { SoftwarePage } from "@/pages/software-page";
-import { MCPPage } from "@/pages/mcp-page";
-import { PluginsPage } from "@/pages/plugins-page";
-import { DeploymentsPage } from "@/pages/deployments-page";
-import { ApplicationCenterPage } from "@/pages/application-center-page";
-import {
-  HostWorkspacePage,
-  MonitoringPage,
-  SettingsPage,
-} from "@/pages/core-pages";
-import { TerminalPage } from "@/pages/terminal-page";
-import { FileManagerPage } from "@/pages/file-manager-page";
-import {
-  NetworkPage,
-  PortsPage,
-  ProcessesPage,
-  ProductCronPage,
-  ProductWebsitePage,
-} from "@/pages/operations-pages";
-import {
-  ProductAuditPage,
-  ProductTasksPage,
-  ProductTransfersPage,
-} from "@/pages/control-pages";
-import { SoftwareManagementPage } from "@/pages/software-management-page";
-import { ProviderRegistryPage } from "@/pages/provider-registry-page";
-import { UserManagementPage } from "@/pages/user-management-page";
-import { GlobalSearchPage } from "@/pages/global-search-page";
-import { NotificationsPage } from "@/pages/notifications-page";
-import { BackupCenterPage } from "@/pages/backup-center-page";
+const DashboardPage = lazy(() =>
+  import("@/pages/dashboard-page").then((module) => ({
+    default: module.DashboardPage,
+  })),
+);
+const HostsPage = lazy(() =>
+  import("@/pages/hosts-page").then((module) => ({
+    default: module.HostsPage,
+  })),
+);
+const DockerPage = lazy(() =>
+  import("@/pages/docker-page").then((module) => ({
+    default: module.DockerPage,
+  })),
+);
+const ComposePage = lazy(() =>
+  import("@/pages/compose-page").then((module) => ({
+    default: module.ComposePage,
+  })),
+);
+const AIAssistantPage = lazy(() =>
+  import("@/pages/ai-assistant-page").then((module) => ({
+    default: module.AIAssistantPage,
+  })),
+);
+const DiagnosticPage = lazy(() =>
+  import("@/pages/diagnostic-page").then((module) => ({
+    default: module.DiagnosticPage,
+  })),
+);
+const ServicesPage = lazy(() =>
+  import("@/pages/services-page").then((module) => ({
+    default: module.ServicesPage,
+  })),
+);
+const MCPPage = lazy(() =>
+  import("@/pages/mcp-page").then((module) => ({ default: module.MCPPage })),
+);
+const PluginsPage = lazy(() =>
+  import("@/pages/plugins-page").then((module) => ({
+    default: module.PluginsPage,
+  })),
+);
+const DeploymentsPage = lazy(() =>
+  import("@/pages/deployments-page").then((module) => ({
+    default: module.DeploymentsPage,
+  })),
+);
+const ApplicationCenterPage = lazy(() =>
+  import("@/pages/application-center-page").then((module) => ({
+    default: module.ApplicationCenterPage,
+  })),
+);
+const HostWorkspacePage = lazy(() =>
+  import("@/pages/core-pages").then((module) => ({
+    default: module.HostWorkspacePage,
+  })),
+);
+const MonitoringPage = lazy(() =>
+  import("@/pages/core-pages").then((module) => ({
+    default: module.MonitoringPage,
+  })),
+);
+const SettingsPage = lazy(() =>
+  import("@/pages/core-pages").then((module) => ({
+    default: module.SettingsPage,
+  })),
+);
+const TerminalPage = lazy(() =>
+  import("@/pages/terminal-page").then((module) => ({
+    default: module.TerminalPage,
+  })),
+);
+const FileManagerPage = lazy(() =>
+  import("@/pages/file-manager-page").then((module) => ({
+    default: module.FileManagerPage,
+  })),
+);
+const NetworkPage = lazy(() =>
+  import("@/pages/operations-pages").then((module) => ({
+    default: module.NetworkPage,
+  })),
+);
+const PortsPage = lazy(() =>
+  import("@/pages/operations-pages").then((module) => ({
+    default: module.PortsPage,
+  })),
+);
+const ProcessesPage = lazy(() =>
+  import("@/pages/operations-pages").then((module) => ({
+    default: module.ProcessesPage,
+  })),
+);
+const ProductCronPage = lazy(() =>
+  import("@/pages/operations-pages").then((module) => ({
+    default: module.ProductCronPage,
+  })),
+);
+const ProductWebsitePage = lazy(() =>
+  import("@/pages/operations-pages").then((module) => ({
+    default: module.ProductWebsitePage,
+  })),
+);
+const ProductAuditPage = lazy(() =>
+  import("@/pages/control-pages").then((module) => ({
+    default: module.ProductAuditPage,
+  })),
+);
+const ProductTasksPage = lazy(() =>
+  import("@/pages/control-pages").then((module) => ({
+    default: module.ProductTasksPage,
+  })),
+);
+const ProductTransfersPage = lazy(() =>
+  import("@/pages/control-pages").then((module) => ({
+    default: module.ProductTransfersPage,
+  })),
+);
+const SoftwareManagementPage = lazy(() =>
+  import("@/pages/software-management-page").then((module) => ({
+    default: module.SoftwareManagementPage,
+  })),
+);
+const ProviderRegistryPage = lazy(() =>
+  import("@/pages/provider-registry-page").then((module) => ({
+    default: module.ProviderRegistryPage,
+  })),
+);
+const UserManagementPage = lazy(() =>
+  import("@/pages/user-management-page").then((module) => ({
+    default: module.UserManagementPage,
+  })),
+);
+const GlobalSearchPage = lazy(() =>
+  import("@/pages/global-search-page").then((module) => ({
+    default: module.GlobalSearchPage,
+  })),
+);
+const NotificationsPage = lazy(() =>
+  import("@/pages/notifications-page").then((module) => ({
+    default: module.NotificationsPage,
+  })),
+);
+const BackupCenterPage = lazy(() =>
+  import("@/pages/backup-center-page").then((module) => ({
+    default: module.BackupCenterPage,
+  })),
+);
+const DatabaseManagementPage = lazy(() =>
+  import("@/pages/database-management-page").then((module) => ({
+    default: module.DatabaseManagementPage,
+  })),
+);
 import {
   AppErrorBoundary,
   RouteErrorBoundary,
 } from "@/components/route-error-boundary";
-import { DatabaseManagementPage } from "@/pages/database-management-page";
 import {
   AppStoreProvider,
   reconcileHostSelection,
@@ -63,7 +178,11 @@ import { I18nProvider, useI18n } from "@/i18n";
 import { v8Api } from "@/api/v8";
 import { useAsync } from "@/hooks/use-async";
 
-function pageFor(route: RouteKey, onNavigate: (path: string) => void, pathname = "") {
+function pageFor(
+  route: RouteKey,
+  onNavigate: (path: string) => void,
+  pathname = "",
+) {
   if (route === "hosts") return <HostsPage onNavigate={onNavigate} />;
   if (route === "search") return <GlobalSearchPage onNavigate={onNavigate} />;
   if (route === "notifications")
@@ -77,7 +196,10 @@ function pageFor(route: RouteKey, onNavigate: (path: string) => void, pathname =
   if (route === "mcp") return <MCPPage />;
   if (route === "plugins") return <PluginsPage />;
   if (route === "deployments") return <DeploymentsPage />;
-  if (route === "apps") return <ApplicationCenterPage pathname={pathname} onNavigate={onNavigate} />;
+  if (route === "apps")
+    return (
+      <ApplicationCenterPage pathname={pathname} onNavigate={onNavigate} />
+    );
   if (route === "monitor") return <MonitoringPage />;
   if (route === "terminal") return <TerminalPage />;
   if (route === "files") return <FileManagerPage />;
@@ -88,7 +210,8 @@ function pageFor(route: RouteKey, onNavigate: (path: string) => void, pathname =
   if (route === "network") return <NetworkPage />;
   if (route === "websites") return <ProductWebsitePage />;
   if (route === "database") return <DatabaseManagementPage />;
-  if (route === "backups") return <BackupCenterPage pathname={pathname} onNavigate={onNavigate} />;
+  if (route === "backups")
+    return <BackupCenterPage pathname={pathname} onNavigate={onNavigate} />;
   if (route === "tasks") return <ProductTasksPage />;
   if (route === "audit") return <ProductAuditPage />;
   if (route === "users") return <UserManagementPage />;
@@ -151,7 +274,8 @@ function AppContent() {
         : workspaceRoute;
   const headerMetadata = workspaceMatch
     ? routeMetadata(
-        APP_ROUTES.find((item) => item.key === workspaceRouteKey) || APP_ROUTES[0],
+        APP_ROUTES.find((item) => item.key === workspaceRouteKey) ||
+          APP_ROUTES[0],
         pathname,
       )
     : metadata;
@@ -218,7 +342,7 @@ function AppContent() {
               homeLabel={t("nav.dashboard.label")}
               onHome={() => navigate("/")}
             >
-              {page}
+              <Suspense fallback={<RouteLoading />}>{page}</Suspense>
             </RouteErrorBoundary>
           </MainLayout>
         </ToastProvider>
@@ -227,20 +351,32 @@ function AppContent() {
   );
 }
 
+function RouteLoading() {
+  const { t } = useI18n();
+  return (
+    <div
+      className="flex min-h-48 items-center justify-center text-sm text-muted-foreground"
+      role="status"
+    >
+      {t("common.loading")}
+    </div>
+  );
+}
+
 function HostContextReconciler({ pathname }: { pathname: string }) {
-  const { selectedHostId, setSelectedHostId, invalidateSelectedHost } = useAppStore();
+  const { selectedHostId, setSelectedHostId, invalidateSelectedHost } =
+    useAppStore();
   const workspaceMatch = appRelativePath(pathname).match(/^\/hosts\/([^/]+)/);
   const requestedHostId = workspaceMatch?.[1]
     ? decodeURIComponent(workspaceMatch[1])
     : "";
-  const hosts = useAsync(
-    (signal) => v8Api.listHosts({ signal }),
-    [],
-    { passSignal: true, dedupKey: "hosts-list" },
-  );
+  const hosts = useAsync((signal) => v8Api.listHosts({ signal }), [], {
+    passSignal: true,
+    dedupKey: "hosts-list",
+  });
   const requestedHostAccessible = Boolean(
     requestedHostId &&
-      hosts.data?.hosts.some((host) => host.id === requestedHostId),
+    hosts.data?.hosts.some((host) => host.id === requestedHostId),
   );
   const hostProbe = useAsync(
     (signal) =>
@@ -262,15 +398,19 @@ function HostContextReconciler({ pathname }: { pathname: string }) {
     if (!hosts.data?.hosts) return;
     if (requestedHostId && !requestedHostAccessible) {
       if (hostProbe.loading) return;
-      const status = Number(
-        (hostProbe.error as { status?: unknown } | undefined)?.status,
-      ) === 403
-        ? 403
-        : 404;
+      const status =
+        Number(
+          (hostProbe.error as { status?: unknown } | undefined)?.status,
+        ) === 403
+          ? 403
+          : 404;
       invalidateSelectedHost(requestedHostId, { status });
       return;
     }
-    const next = reconcileHostSelection(selectedHostId, hosts.data.hosts.map((host) => host.id));
+    const next = reconcileHostSelection(
+      selectedHostId,
+      hosts.data.hosts.map((host) => host.id),
+    );
     if (next !== selectedHostId) setSelectedHostId(next);
   }, [
     hostProbe.error,
@@ -291,7 +431,9 @@ function HostAccessNotice() {
   const { toast } = useToast();
   useEffect(() => {
     const listener = (event: Event) => {
-      const status = Number((event as CustomEvent<{ status?: number }>).detail?.status);
+      const status = Number(
+        (event as CustomEvent<{ status?: number }>).detail?.status,
+      );
       toast(
         status === 403
           ? t("hostAvailability.hostNoPermission")
@@ -300,7 +442,8 @@ function HostAccessNotice() {
       );
     };
     window.addEventListener("server-panel:host-invalid", listener);
-    return () => window.removeEventListener("server-panel:host-invalid", listener);
+    return () =>
+      window.removeEventListener("server-panel:host-invalid", listener);
   }, [t, toast]);
   return null;
 }

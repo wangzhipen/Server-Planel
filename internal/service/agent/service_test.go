@@ -21,6 +21,17 @@ func (fakeAccess) AuthorizeHost(_ hosts.User, hostID string) (hosts.Host, error)
 	return hosts.Host{ID: hostID}, nil
 }
 
+type matrixAccess struct{ host hosts.Host }
+
+func (f matrixAccess) AuthorizeHost(_ hosts.User, hostID string) (hosts.Host, error) {
+	if hostID == "denied" {
+		return hosts.Host{}, hosts.ErrDenied
+	}
+	host := f.host
+	host.ID = hostID
+	return host, nil
+}
+
 type fakeAgents struct{}
 
 func (fakeAgents) ByHost(context.Context, string) (agentmodel.Record, error) {
@@ -72,7 +83,7 @@ func TestCapabilitiesUsesAgentIdentityInventoryAndHostPermission(t *testing.T) {
 	if result.Software[0].Name != "docker" || !result.Software[0].Installed || result.Services[0].Name != "nginx" {
 		t.Fatalf("capability details = %#v %#v", result.Software, result.Services)
 	}
-	if !containsCapability(result.Agent.Capabilities, "system.info") || !containsCapability(result.Agent.Capabilities, "software.list") {
+	if !containsCapability(result.Agent.Capabilities, "system.info") || containsCapability(result.Agent.Capabilities, "software.list") {
 		t.Fatalf("normalized capabilities = %#v", result.Agent.Capabilities)
 	}
 	if _, err := service.Capabilities(context.Background(), hosts.User{ID: "member", Role: "member"}, "denied"); err != hosts.ErrDenied {
@@ -90,6 +101,41 @@ func TestAgentCapabilityNormalizeTest(t *testing.T) {
 	if containsCapability(values, "docker.write") {
 		t.Fatalf("unexpected unbounded capability in %#v", values)
 	}
+}
+
+func TestCapabilityMatrixDoesNotAdvertiseUnconfirmedAgentOrDirectFeatures(t *testing.T) {
+	agentService := NewService(matrixAccess{host: hosts.Host{ConnectionMode: "agent", Enabled: true}}, fakeAgents{}, nil)
+	result, err := agentService.Capabilities(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "host-agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := matrixStatus(result.CapabilityMatrix, "inventory"); got != "SUPPORTED" {
+		t.Fatalf("agent inventory status=%q matrix=%#v", got, result.CapabilityMatrix)
+	}
+	if got := matrixStatus(result.CapabilityMatrix, "terminal"); got != "NOT_SUPPORTED" {
+		t.Fatalf("unadvertised terminal status=%q matrix=%#v", got, result.CapabilityMatrix)
+	}
+
+	directService := NewService(matrixAccess{host: hosts.Host{ConnectionMode: "direct", Enabled: true}}, fakeAgents{}, nil, Options{DirectCapabilities: []string{"terminal"}})
+	direct, err := directService.Capabilities(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "host-direct")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := matrixStatus(direct.CapabilityMatrix, "terminal"); got != "SUPPORTED" {
+		t.Fatalf("configured direct terminal status=%q matrix=%#v", got, direct.CapabilityMatrix)
+	}
+	if got := matrixStatus(direct.CapabilityMatrix, "docker"); got != "REQUIRES_DIRECT_SSH" {
+		t.Fatalf("unconfigured direct docker status=%q matrix=%#v", got, direct.CapabilityMatrix)
+	}
+}
+
+func matrixStatus(values []Capability, name string) string {
+	for _, value := range values {
+		if value.Name == name {
+			return value.Status
+		}
+	}
+	return ""
 }
 
 func TestAgentCapabilityPermissionTest(t *testing.T) {

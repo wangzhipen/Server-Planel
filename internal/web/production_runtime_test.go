@@ -118,11 +118,11 @@ func TestFrontendBootstrapRunsBeforeEveryPageRuntime(t *testing.T) {
 	}
 	body := response.Body.String()
 	ordered := []string{
-		`/static/js/frontend-bootstrap.js?v=v7.2.1`,
-		`/static/generated/api-contract.js?v=v7.2.1`,
-		`/static/js/api-client.js?v=v7.2.1`,
-		`/static/js/runtime-sync.js?v=v7.2.1`,
-		`/static/js/production-connect-runtime.js?v=v7.2.1`,
+		`/static/js/frontend-bootstrap.js?v=v8.9.0`,
+		`/static/generated/api-contract.js?v=v8.9.0`,
+		`/static/js/api-client.js?v=v8.9.0`,
+		`/static/js/runtime-sync.js?v=v8.9.0`,
+		`/static/js/production-connect-runtime.js?v=v8.9.0`,
 	}
 	last := -1
 	for _, marker := range ordered {

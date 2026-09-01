@@ -5,7 +5,9 @@ package agent
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"sort"
 	"strings"
 
@@ -34,16 +36,18 @@ type OperationsRunner interface {
 }
 
 type Options struct {
-	Operations OperationsRunner
-	Audit      audit.Recorder
+	Operations         OperationsRunner
+	Audit              audit.Recorder
+	DirectCapabilities []string
 }
 
 type Service struct {
-	access     HostAccess
-	agents     AgentReader
-	inventory  InventoryReader
-	operations OperationsRunner
-	audit      audit.Recorder
+	access             HostAccess
+	agents             AgentReader
+	inventory          InventoryReader
+	operations         OperationsRunner
+	audit              audit.Recorder
+	directCapabilities map[string]struct{}
 }
 
 type AgentStatus struct {
@@ -89,17 +93,31 @@ type ServiceCapability struct {
 }
 
 type Capabilities struct {
-	HostID   string               `json:"hostId"`
-	Agent    AgentStatus          `json:"agent"`
-	System   SystemInfo           `json:"system"`
-	Software []SoftwareCapability `json:"software"`
-	Services []ServiceCapability  `json:"services"`
+	HostID           string               `json:"hostId"`
+	Agent            AgentStatus          `json:"agent"`
+	System           SystemInfo           `json:"system"`
+	Software         []SoftwareCapability `json:"software"`
+	Services         []ServiceCapability  `json:"services"`
+	CapabilityMatrix []Capability         `json:"capabilityMatrix"`
+}
+
+type Capability struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Source string `json:"source"`
+	Reason string `json:"reason,omitempty"`
 }
 
 func NewService(access HostAccess, agents AgentReader, inventoryReader InventoryReader, options ...Options) *Service {
-	service := &Service{access: access, agents: agents, inventory: inventoryReader}
+	service := &Service{access: access, agents: agents, inventory: inventoryReader, directCapabilities: map[string]struct{}{}}
 	if len(options) > 0 {
 		service.operations, service.audit = options[0].Operations, options[0].Audit
+		for _, capability := range options[0].DirectCapabilities {
+			capability = strings.ToLower(strings.TrimSpace(capability))
+			if capability != "" {
+				service.directCapabilities[capability] = struct{}{}
+			}
+		}
 	}
 	return service
 }
@@ -108,23 +126,26 @@ func (s *Service) Capabilities(ctx context.Context, actor hosts.User, hostID str
 	if s == nil || s.access == nil || strings.TrimSpace(hostID) == "" {
 		return Capabilities{}, hosts.ErrDenied
 	}
-	if _, err := s.access.AuthorizeHost(actor, hostID); err != nil {
+	host, err := s.access.AuthorizeHost(actor, hostID)
+	if err != nil {
 		return Capabilities{}, err
 	}
-	result := Capabilities{HostID: hostID, Software: []SoftwareCapability{}, Services: []ServiceCapability{}}
+	result := Capabilities{HostID: hostID, Agent: AgentStatus{Status: "offline"}, Software: []SoftwareCapability{}, Services: []ServiceCapability{}}
 	if s.agents != nil {
-		record, err := s.agents.ByHost(ctx, hostID)
-		if err != nil {
-			return Capabilities{}, err
+		record, agentErr := s.agents.ByHost(ctx, hostID)
+		if agentErr != nil && !errors.Is(agentErr, sql.ErrNoRows) {
+			return Capabilities{}, agentErr
 		}
-		result.Agent = AgentStatus{AgentID: record.AgentID, Version: record.Version, Status: record.Status, Capabilities: NormalizeCapabilities(record.Identity.Capabilities)}
-		if !record.LastHeartbeat.IsZero() {
-			result.Agent.LastHeartbeat = record.LastHeartbeat.UTC().Format("2006-01-02T15:04:05.999999999Z07:00")
-		}
-		result.System = SystemInfo{Hostname: record.Identity.Hostname, OS: record.Identity.OS, OSVersion: record.Identity.OSVersion, Kernel: record.Identity.Kernel, Architecture: record.Identity.Architecture}
-		for _, ip := range record.Identity.IPs {
-			if strings.TrimSpace(ip.Address) != "" {
-				result.System.IPs = append(result.System.IPs, ip.Address)
+		if agentErr == nil {
+			result.Agent = AgentStatus{AgentID: record.AgentID, Version: record.Version, Status: record.Status, Capabilities: NormalizeCapabilities(record.Identity.Capabilities)}
+			if !record.LastHeartbeat.IsZero() {
+				result.Agent.LastHeartbeat = record.LastHeartbeat.UTC().Format("2006-01-02T15:04:05.999999999Z07:00")
+			}
+			result.System = SystemInfo{Hostname: record.Identity.Hostname, OS: record.Identity.OS, OSVersion: record.Identity.OSVersion, Kernel: record.Identity.Kernel, Architecture: record.Identity.Architecture}
+			for _, ip := range record.Identity.IPs {
+				if strings.TrimSpace(ip.Address) != "" {
+					result.System.IPs = append(result.System.IPs, ip.Address)
+				}
 			}
 		}
 	}
@@ -136,7 +157,78 @@ func (s *Service) Capabilities(ctx context.Context, actor hosts.User, hostID str
 		result.Software, result.Services = inventoryCapabilities(items)
 		applySystemInventory(&result.System, items)
 	}
+	result.CapabilityMatrix = buildCapabilityMatrix(host, result.Agent, s.directCapabilities)
 	return result, nil
+}
+
+var capabilityNames = []string{
+	"monitoring", "terminal", "files", "inventory", "transfers", "services", "processes", "ports",
+	"network", "software", "cron", "docker", "compose", "websites", "databases",
+	"applications", "backup", "restore", "monitoring-deployment",
+}
+
+func buildCapabilityMatrix(host hosts.Host, agent AgentStatus, direct map[string]struct{}) []Capability {
+	result := make([]Capability, 0, len(capabilityNames))
+	if !host.Enabled {
+		for _, name := range capabilityNames {
+			result = append(result, Capability{Name: name, Status: "NOT_SUPPORTED", Source: "host", Reason: "host is disabled"})
+		}
+		return result
+	}
+	if strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "agent") {
+		available := map[string]struct{}{}
+		for _, value := range agent.Capabilities {
+			available[strings.ToLower(strings.TrimSpace(value))] = struct{}{}
+		}
+		for _, name := range capabilityNames {
+			status, reason := "NOT_SUPPORTED", "agent did not advertise this capability"
+			if agent.Status != "online" {
+				status, reason = "REQUIRES_AGENT", "agent is not online"
+			} else if capabilityAdvertised(available, name) {
+				status, reason = "SUPPORTED", "agent capability advertised"
+			}
+			result = append(result, Capability{Name: name, Status: status, Source: "agent", Reason: reason})
+		}
+		return result
+	}
+	for _, name := range capabilityNames {
+		status, reason := "REQUIRES_DIRECT_SSH", "direct SSH executor is not configured for this capability"
+		if _, ok := direct[strings.ToLower(name)]; ok {
+			status, reason = "SUPPORTED", "direct executor is configured"
+		}
+		result = append(result, Capability{Name: name, Status: status, Source: "direct-ssh", Reason: reason})
+	}
+	return result
+}
+
+func capabilityAdvertised(values map[string]struct{}, name string) bool {
+	aliases := map[string][]string{
+		"monitoring":            {"monitoring", "monitor.realtime"},
+		"terminal":              {"terminal", "terminal.open"},
+		"files":                 {"files", "files.list", "files.read", "files.write"},
+		"inventory":             {"inventory", "system.info"},
+		"transfers":             {"transfers", "transfer"},
+		"services":              {"services", "systemd", "service.list"},
+		"processes":             {"processes", "process.list"},
+		"ports":                 {"ports", "network.ports"},
+		"network":               {"network", "network.status"},
+		"software":              {"software", "software.list"},
+		"cron":                  {"cron", "cron.read"},
+		"websites":              {"websites", "website", "website.read"},
+		"docker":                {"docker", "docker_management", "docker.read"},
+		"compose":               {"compose", "docker.compose"},
+		"databases":             {"databases", "database", "database_management", "database.read"},
+		"backup":                {"backup"},
+		"restore":               {"restore", "backup.restore"},
+		"applications":          {"applications", "apps"},
+		"monitoring-deployment": {"monitoring-deployment", "monitoring_deployment"},
+	}
+	for _, value := range aliases[name] {
+		if _, ok := values[value]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) ListServices(ctx context.Context, actor hosts.User, hostID string) ([]ServiceCapability, error) {
@@ -163,7 +255,7 @@ func (s *Service) ListServices(ctx context.Context, actor hosts.User, hostID str
 // Agent operation family is present.
 func NormalizeCapabilities(values []string) []string {
 	aliases := map[string][]string{
-		"inventory":           {"system.info", "software.list"},
+		"inventory":           {"system.info"},
 		"monitoring":          {"monitor.realtime", "monitor.history"},
 		"files":               {"files.list", "files.read", "files.write", "files.upload", "files.download"},
 		"terminal":            {"terminal.open", "terminal.resize"},

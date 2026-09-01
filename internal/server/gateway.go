@@ -57,6 +57,7 @@ type Config struct {
 type Gateway struct {
 	engine *gin.Engine
 	group  *gin.RouterGroup
+	ws     *gin.RouterGroup
 	legacy http.Handler
 }
 
@@ -65,8 +66,7 @@ func NewGateway(config Config) *Gateway {
 	engine := gin.New()
 	engine.Use(gin.Recovery())
 	gateway := &Gateway{engine: engine, legacy: config.Legacy}
-	group := engine.Group("/api/v8")
-	group.Use(
+	middleware := []gin.HandlerFunc{
 		RequestIDMiddleware(),
 		AuditMiddleware(config.Audit),
 		AuthMiddleware(config.Authenticate),
@@ -78,10 +78,15 @@ func NewGateway(config Config) *Gateway {
 			APIContractHash:     config.APIContractHash,
 			TrustContractHeader: config.TrustContractHeader,
 		}),
-	)
+	}
+	group := engine.Group("/api/v8")
+	group.Use(middleware...)
 	gateway.group = group
+	ws := engine.Group("/ws/v8")
+	ws.Use(middleware...)
+	gateway.ws = ws
 	engine.NoRoute(func(c *gin.Context) {
-		if strings.HasPrefix(c.Request.URL.Path, "/api/v8/") || c.Request.URL.Path == "/api/v8" {
+		if isGatewayPath(c.Request.URL.Path) {
 			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "V8 route not found"})
 			return
 		}
@@ -98,8 +103,21 @@ func NewGateway(config Config) *Gateway {
 // parsing and response mapping only; business behavior belongs behind it.
 func (g *Gateway) API() *gin.RouterGroup { return g.group }
 
+// WebSocket registers a protected V8 stream. The handler remains an
+// http.Handler because websocket upgrades must reach the concrete transport
+// without being translated into a JSON response by Gin.
+func (g *Gateway) WebSocket(path string, handler http.Handler) {
+	if g == nil || g.ws == nil || handler == nil || path == "" {
+		return
+	}
+	g.ws.GET(path, func(c *gin.Context) {
+		handler.ServeHTTP(c.Writer, c.Request)
+		c.Abort()
+	})
+}
+
 func (g *Gateway) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
-	if !strings.HasPrefix(request.URL.Path, "/api/v8/") && request.URL.Path != "/api/v8" {
+	if !isGatewayPath(request.URL.Path) {
 		if g.legacy != nil {
 			g.legacy.ServeHTTP(writer, request)
 			return
@@ -108,6 +126,10 @@ func (g *Gateway) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	g.engine.ServeHTTP(writer, request)
+}
+
+func isGatewayPath(path string) bool {
+	return strings.HasPrefix(path, "/api/v8/") || path == "/api/v8" || strings.HasPrefix(path, "/ws/v8/") || path == "/ws/v8"
 }
 
 func CurrentPrincipal(c *gin.Context) (Principal, bool) {

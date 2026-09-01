@@ -100,6 +100,13 @@ schema:
       system: V8HostSystemInfo
       software: V8HostSoftwareCapability[]
       services: V8HostServiceCapability[]
+      capabilityMatrix: V8HostCapability[]
+  V8HostCapability:
+    fields:
+      name: string
+      status: string
+      source: string
+      reason: string
   V8HostAgentStatus:
     fields:
       agentId: string

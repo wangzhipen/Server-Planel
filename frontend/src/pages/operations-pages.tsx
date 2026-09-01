@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { coreApi, type CoreHost, type CoreOperationRequest } from "@/api/core";
 import { v8Api } from "@/api/v8";
-import { hasCapability } from "@/api/capabilities";
+import { hasCapabilityMatrix } from "@/api/capabilities";
 import { useAsync } from "@/hooks/use-async";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
@@ -53,7 +53,11 @@ import { actionLabel, statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { formatTimestamp } from "@/lib/formatters";
-import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
+import {
+  hostAvailabilityMessage,
+  readHostStatus,
+  resolveHostAvailability,
+} from "@/lib/host-availability";
 
 type JsonRecord = Record<string, unknown>;
 type ReadyProps = {
@@ -164,9 +168,7 @@ function useOperationHost(
     hostId &&
     capabilities.data &&
     !capabilities.error &&
-    (mode === "direct" || capabilities.data.agent.status === "online") &&
-    (mode === "direct" ||
-      hasCapability(capabilities.data.agent.capabilities, capability)),
+    hasCapabilityMatrix(capabilities.data.capabilityMatrix, capability),
   );
   const availabilityState = resolveHostAvailability({
     hostsLoaded: Boolean(hosts.data),
@@ -182,8 +184,16 @@ function useOperationHost(
   const message = capabilities.loading
     ? t("core.loading")
     : capabilities.error
-      ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability, connectionMode: mode }) || errorMessage(capabilities.error, t)
-      : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability, connectionMode: mode });
+      ? hostAvailabilityMessage(availabilityState, t, {
+          isAdmin: true,
+          capability,
+          connectionMode: mode,
+        }) || errorMessage(capabilities.error, t)
+      : hostAvailabilityMessage(availabilityState, t, {
+          isAdmin: true,
+          capability,
+          connectionMode: mode,
+        });
   return {
     hosts,
     host,
@@ -872,7 +882,9 @@ function NetworkOutputPage({
                       disabled={!state.ready || state.busy}
                       onClick={() => void state.run(action)}
                     >
-                    {action === "connections" ? t("core.connections") : t("core.list")}
+                      {action === "connections"
+                        ? t("core.connections")
+                        : t("core.list")}
                     </Button>
                   ))}
                   <Button
@@ -942,7 +954,7 @@ export function CronPage({
     <Shell
       area="cron"
       title={t("nav.cron.label")}
-      description={t("core.cronLegacyDescription")}
+      description={t("core.cronDescription")}
       preferredHostId={hostId}
       capability="cron"
       requestedReady={hostReady}
@@ -1108,7 +1120,7 @@ export function WebsitePage({
     <Shell
       area="website"
       title={t("nav.websites.label")}
-      description={t("core.websiteLegacyDescription")}
+      description={t("core.websiteDescription")}
       preferredHostId={hostId}
       capability="website"
       requestedReady={hostReady}
@@ -1510,7 +1522,7 @@ export function ProductCronPage({
                     onClick={() => request("enable")}
                     disabled={!state.ready || state.busy || !name}
                   >
-                  {t("core.enable")}
+                    {t("core.enable")}
                   </Button>
                   <Button
                     variant="outline"

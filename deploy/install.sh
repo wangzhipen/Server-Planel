@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install.sh - first-time installation of Server Panel V7.
+# install.sh - first-time installation of Server Panel V8.9.
 #
 # Layout created:
 #   /opt/server-panel/current  -> releases/<release>
@@ -14,7 +14,7 @@
 # /etc/server-panel.env which is generated once with safe defaults.
 set -euo pipefail
 
-RELEASE=${RELEASE:-v7.2.1}
+RELEASE=${RELEASE:-v8.9.0}
 BASE=/opt/server-panel
 DATA=/var/lib/server-panel
 LOG=/var/log/server-panel

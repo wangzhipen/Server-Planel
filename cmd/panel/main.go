@@ -42,6 +42,7 @@ import (
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	"github.com/dapenginfo/server-panel-v4/internal/runtimepath"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
@@ -61,11 +62,30 @@ func main() {
 	var embeddedStaticFS fs.FS
 	var embeddedLegacyFS fs.FS
 	if assetsMode == "filesystem" {
+		paths, pathErr := runtimepath.Resolve(runtimepath.Config{
+			BaseDir:        os.Getenv("PANEL_V4_ROOT_DIR"),
+			StaticDir:      staticDir,
+			LegacyRoot:     legacyRoot,
+			KernelDir:      os.Getenv("PANEL_V4_KERNEL_DIR"),
+			EmbeddedStatic: false,
+		})
+		if pathErr != nil {
+			log.Fatalf("configure runtime paths: %v", pathErr)
+		}
+		staticDir, legacyRoot = paths.StaticDir, paths.LegacyRoot
 		if err := web.ValidateStaticDir(staticDir); err != nil {
 			log.Fatalf("configure static assets: %v", err)
 		}
 		if err := web.ValidateLegacyRoot(legacyRoot); err != nil {
 			log.Fatalf("configure legacy UI assets: %v", err)
+		}
+		if paths.KernelDir != "" {
+			if err := paths.ValidateKernel(); err != nil {
+				log.Fatalf("configure runtime kernel assets: %v", err)
+			}
+		}
+		if err := paths.EnsureWritableRuntimeDirs(); err != nil {
+			log.Fatalf("configure runtime directories: %v", err)
 		}
 	} else {
 		embeddedStaticFS = webassets.StaticFS

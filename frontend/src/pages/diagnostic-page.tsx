@@ -31,7 +31,7 @@ import { useToast } from "@/components/ui/toast";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { createTranslator, useI18n, type Translator } from "@/i18n";
 import { errorMessage } from "@/errors";
-import { hasCapability } from "@/api/capabilities";
+import { hasCapabilityMatrix } from "@/api/capabilities";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { statusLabel } from "@/i18n/status";
 import {
@@ -143,14 +143,14 @@ export function DiagnosticPage({
   const connectionMode = String(
     selectedHost?.connectionMode || "agent",
   ).toLowerCase();
-  const agent = hostCapabilities.data?.agent;
   const capabilityReady = Boolean(
     activeHostId &&
     hostCapabilities.data &&
     !hostCapabilities.error &&
-    (connectionMode === "direct" || agent?.status === "online") &&
-    (connectionMode === "direct" ||
-      hasCapability(agent?.capabilities, "monitoring")),
+    hasCapabilityMatrix(
+      hostCapabilities.data.capabilityMatrix,
+      "monitoring",
+    ),
   );
   const hostReady = requestedHostReady ?? capabilityReady;
   const availabilityState = resolveHostAvailability({
@@ -160,7 +160,7 @@ export function DiagnosticPage({
     selectedHostExists: Boolean(selectedHost),
     connectionMode,
     hostStatus: readHostStatus(selectedHost),
-    agentStatus: agent?.status,
+    agentStatus: hostCapabilities.data?.agent.status,
     capabilityReady,
     capabilityKnown: Boolean(hostCapabilities.data && !hostCapabilities.error),
   });

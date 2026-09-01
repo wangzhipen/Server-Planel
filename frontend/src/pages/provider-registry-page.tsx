@@ -78,7 +78,7 @@ export function providerList(
   data: { managed?: unknown[]; providers?: unknown[] } | undefined,
 ) {
   const seen = new Set<string>();
-  // The same provider may be exposed by the legacy runtime and the managed
+  // The same provider may be exposed by the shell runtime and the managed
   // registry. Prefer the managed projection because it carries browser-safe
   // fields such as hasKey, baseUrl and capability state.
   return [...(data?.managed || []), ...(data?.providers || [])]
@@ -277,9 +277,9 @@ export function ProviderRegistryPage() {
     null,
   );
   const items = useMemo(() => providerList(providers.data), [providers.data]);
-  const providerAdminDenied = Number(
-    (providers.error as { status?: unknown } | undefined)?.status,
-  ) === 403;
+  const providerAdminDenied =
+    Number((providers.error as { status?: unknown } | undefined)?.status) ===
+    403;
 
   function resetForm() {
     setEditing(null);
@@ -403,8 +403,12 @@ export function ProviderRegistryPage() {
     return (
       <section className="space-y-6" data-testid="provider-registry">
         <div>
-          <h2 className="text-xl font-semibold tracking-tight">{t("provider.title")}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">{t("provider.description")}</p>
+          <h2 className="text-xl font-semibold tracking-tight">
+            {t("provider.title")}
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {t("provider.description")}
+          </p>
         </div>
         <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30">
           <CardContent className="pt-5 text-sm text-amber-800 dark:text-amber-200">

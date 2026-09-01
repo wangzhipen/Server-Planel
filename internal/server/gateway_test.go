@@ -80,6 +80,40 @@ func TestGinGatewayRejectsContractMismatchAndPermission(t *testing.T) {
 	}
 }
 
+func TestGinGatewayProtectsV8WebSocketsWithTheSameMiddleware(t *testing.T) {
+	var authorized bool
+	gateway := NewGateway(Config{
+		Authenticate: func(context.Context, *http.Request) (Principal, error) {
+			return Principal{ID: "user-1", Role: "member"}, nil
+		},
+		Authorize: func(_ context.Context, principal Principal, request *http.Request) error {
+			authorized = principal.ID == "user-1" && request.URL.Query().Get("hostId") == "host-1"
+			if !authorized {
+				return ErrPermissionDenied
+			}
+			return nil
+		},
+		APIContractHash: "contract-1",
+		APIVersion:      "v8",
+	})
+	gateway.WebSocket("/probe", http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.WriteHeader(http.StatusNoContent)
+	}))
+
+	record := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/ws/v8/probe?hostId=host-1", nil)
+	gateway.ServeHTTP(record, request)
+	if record.Code != http.StatusNoContent || !authorized || record.Header().Get("X-Request-ID") == "" || record.Header().Get("X-API-Version") != "v8" {
+		t.Fatalf("websocket middleware status=%d authorized=%v headers=%v body=%s", record.Code, authorized, record.Header(), record.Body.String())
+	}
+
+	denied := httptest.NewRecorder()
+	gateway.ServeHTTP(denied, httptest.NewRequest(http.MethodGet, "/ws/v8/probe?hostId=other", nil))
+	if denied.Code != http.StatusForbidden {
+		t.Fatalf("websocket denied status=%d body=%s", denied.Code, denied.Body.String())
+	}
+}
+
 func TestRateLimiterRejectsAfterLimit(t *testing.T) {
 	gateway := NewGateway(Config{
 		Authenticate: func(context.Context, *http.Request) (Principal, error) { return Principal{ID: "u"}, nil },

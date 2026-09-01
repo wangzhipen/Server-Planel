@@ -1,354 +1,366 @@
-version: v8.6
-name: react-core-legacy-bridge
-description: Existing V4/V7 server-management capabilities exposed to the React core.
+version: v8.9
+name: react-core-current
+description: Current V8 server-management capabilities exposed to the React core.
 runtimeHash: excluded-from-v8-runtime
 routes:
   - name: dashboard.snapshot
     method: GET
-    path: /api/v4/dashboard
+    path: /api/v8/core/dashboard
     response: CoreDashboardResponse
     permission: authenticated
   - name: hosts.list
     method: GET
-    path: /api/v4/hosts
+    path: /api/v8/core/hosts
     response: CoreHostListResponse
     permission: authenticated
   - name: hosts.detail
     method: GET
-    path: /api/v4/hosts/{hostId}
+    path: /api/v8/core/hosts/{hostId}
     response: CoreHostResponse
     permission: host-access
   - name: hosts.create
     method: POST
-    path: /api/v4/hosts
+    path: /api/v8/core/hosts
     request: CoreHostInput
     response: CoreHostResponse
     permission: admin
   - name: hosts.update
     method: PATCH
-    path: /api/v4/hosts/{hostId}
+    path: /api/v8/core/hosts/{hostId}
     request: CoreHostInput
     response: CoreHostResponse
     permission: admin
   - name: hosts.delete
     method: DELETE
-    path: /api/v4/hosts/{hostId}
+    path: /api/v8/core/hosts/{hostId}
     response: CoreResult
     permission: admin
   - name: hosts.workspace
     method: GET
-    path: /api/v7/hosts/{hostId}/workspace
+    path: /api/v8/core/hosts/{hostId}/workspace
     response: CoreWorkspaceResponse
     permission: host-access
   - name: hosts.monitor.current
     method: GET
-    path: /api/v4/hosts/{hostId}/monitor/current
+    path: /api/v8/core/hosts/{hostId}/monitor/current
     response: CoreMonitorResponse
     permission: host-access
   - name: hosts.monitor.history
     method: GET
-    path: /api/v4/hosts/{hostId}/monitor/history
+    path: /api/v8/core/hosts/{hostId}/monitor/history
     response: CoreMonitorHistoryResponse
     permission: host-access
   - name: hosts.agent
     method: GET
-    path: /api/v4/hosts/{hostId}/agent
+    path: /api/v8/core/hosts/{hostId}/agent
     response: CoreAgentResponse
     permission: host-access
   - name: hosts.inventory
     method: GET
-    path: /api/v4/hosts/{hostId}/inventory
+    path: /api/v8/core/hosts/{hostId}/inventory
     response: CoreInventoryResponse
     permission: host-access
   - name: hosts.inventory.refresh
     method: POST
-    path: /api/v4/hosts/{hostId}/inventory
+    path: /api/v8/core/hosts/{hostId}/inventory
     response: CoreInventoryResponse
     permission: host-access
   - name: hosts.operations
     method: POST
-    path: /api/v4/hosts/{hostId}/{area}
+    path: /api/v8/core/hosts/{hostId}/{area}
     request: CoreOperationRequest
     response: CoreOperationResponse
     permission: host-access
   - name: tasks.list
     method: GET
-    path: /api/v4/tasks
+    path: /api/v8/core/tasks
     response: CoreTaskListResponse
     permission: authenticated
   - name: tasks.detail
     method: GET
-    path: /api/v4/tasks/{taskId}
+    path: /api/v8/core/tasks/{taskId}
     response: CoreTaskResponse
     permission: authenticated
   - name: tasks.logs
     method: GET
-    path: /api/v4/tasks/{taskId}/logs
+    path: /api/v8/core/tasks/{taskId}/logs
     response: CoreTaskLogsResponse
     permission: authenticated
   - name: tasks.cancel
     method: POST
-    path: /api/v4/tasks/{taskId}/cancel
+    path: /api/v8/core/tasks/{taskId}/cancel
     response: CoreTaskResponse
     permission: authenticated
   - name: tasks.retry
     method: POST
-    path: /api/v4/tasks/{taskId}/retry
+    path: /api/v8/core/tasks/{taskId}/retry
     response: CoreTaskResponse
     permission: authenticated
   - name: transfers.list
     method: GET
-    path: /api/v4/transfers
+    path: /api/v8/core/transfers
     response: CoreTransferListResponse
     permission: authenticated
   - name: transfers.create
     method: POST
-    path: /api/v4/transfers
+    path: /api/v8/core/transfers
     request: CoreTransferInput
     response: CoreTransferResponse
     permission: host-access
   - name: transfers.detail
     method: GET
-    path: /api/v4/transfers/{transferId}
+    path: /api/v8/core/transfers/{transferId}
     response: CoreTransferResponse
     permission: authenticated
   - name: transfers.start
     method: POST
-    path: /api/v4/transfers/{transferId}/start
+    path: /api/v8/core/transfers/{transferId}/start
     response: CoreTransferResponse
     permission: host-access
   - name: transfers.resume
     method: POST
-    path: /api/v4/transfers/{transferId}/resume
+    path: /api/v8/core/transfers/{transferId}/resume
     response: CoreTransferResponse
     permission: host-access
   - name: transfers.cancel
     method: POST
-    path: /api/v4/transfers/{transferId}/cancel
+    path: /api/v8/core/transfers/{transferId}/cancel
     response: CoreTransferResponse
     permission: host-access
   - name: software.catalog
     method: GET
-    path: /api/v4/software/catalog
+    path: /api/v8/core/software/catalog
     response: CoreSoftwareCatalogResponse
     permission: authenticated
   - name: software.installed
     method: GET
-    path: /api/v4/software/installed
+    path: /api/v8/core/software/installed
     response: CoreInstalledSoftwareResponse
     permission: host-access
   - name: software.tasks
     method: GET
-    path: /api/v4/software/tasks
+    path: /api/v8/core/software/tasks
     response: CoreSoftwareTaskListResponse
     permission: authenticated
   - name: software.task.create
     method: POST
-    path: /api/v4/software/tasks
+    path: /api/v8/core/software/tasks
     request: CoreSoftwareTaskInput
     response: CoreSoftwareTaskResponse
     permission: host-access
   - name: software.task.detail
     method: GET
-    path: /api/v4/software/tasks/{taskId}
+    path: /api/v8/core/software/tasks/{taskId}
     response: CoreSoftwareTaskResponse
     permission: authenticated
   - name: software.task.logs
     method: GET
-    path: /api/v4/software/tasks/{taskId}/logs
+    path: /api/v8/core/software/tasks/{taskId}/logs
     response: CoreSoftwareTaskLogsResponse
     permission: authenticated
   - name: audit.list
     method: GET
-    path: /api/v4/audit
+    path: /api/v8/core/audit
     response: CoreAuditListResponse
     permission: authenticated
   - name: users.list
     method: GET
-    path: /api/v4/users
+    path: /api/v8/core/users
     response: CoreUserListResponse
     permission: admin
   - name: users.create
     method: POST
-    path: /api/v4/users
+    path: /api/v8/core/users
     request: CoreUserInput
     response: CoreUserResponse
     permission: admin
   - name: users.update
     method: PUT
-    path: /api/v4/users/{userId}
+    path: /api/v8/core/users/{userId}
     request: CoreUserUpdate
     response: CoreUserResponse
     permission: admin
   - name: users.password
     method: PUT
-    path: /api/v4/users/{userId}/password
+    path: /api/v8/core/users/{userId}/password
     request: CorePasswordInput
     response: CoreResult
     permission: admin
   - name: users.delete
     method: DELETE
-    path: /api/v4/users/{userId}
+    path: /api/v8/core/users/{userId}
     response: CoreResult
     permission: admin
   - name: users.hosts
     method: GET
-    path: /api/v4/users/{userId}/hosts
+    path: /api/v8/core/users/{userId}/hosts
     response: CoreUserHostsResponse
     permission: admin
   - name: users.host.grant
     method: POST
-    path: /api/v4/users/{userId}/hosts
+    path: /api/v8/core/users/{userId}/hosts
     request: CoreHostGrant
     response: CoreResult
     permission: admin
   - name: users.host.revoke
     method: DELETE
-    path: /api/v4/users/{userId}/hosts/{hostId}
+    path: /api/v8/core/users/{userId}/hosts/{hostId}
     response: CoreResult
     permission: admin
   - name: settings.panel
     method: GET
-    path: /api/v4/settings/panel
+    path: /api/v8/core/settings/panel
     response: CoreSettingsResponse
     permission: admin
   - name: settings.panel.update
     method: PUT
-    path: /api/v4/settings/panel
+    path: /api/v8/core/settings/panel
     request: object
     response: CoreSettingsResponse
     permission: admin
   - name: backups.list
     method: GET
-    path: /api/v4/backups
+    path: /api/v8/core/backups
     response: CoreBackupListResponse
     permission: admin
   - name: backups.create
     method: POST
-    path: /api/v4/backups
+    path: /api/v8/core/backups
     request: CoreBackupInput
     response: CoreBackupResponse
     permission: admin
   - name: backups.restore
     method: POST
-    path: /api/v4/backups/{backupId}/restore
+    path: /api/v8/core/backups/{backupId}/restore
     response: CoreBackupResponse
     permission: admin
   - name: backups.host.list
     method: GET
-    path: /api/v4/hosts/{hostId}/backups
+    path: /api/v8/core/hosts/{hostId}/backups
     response: CoreHostBackupListResponse
     permission: host-access
   - name: backups.host.create
     method: POST
-    path: /api/v4/hosts/{hostId}/backups
+    path: /api/v8/core/hosts/{hostId}/backups
     request: CoreDatabaseInput
     response: CoreDatabaseResponse
     permission: admin
   - name: backups.host.status
     method: GET
-    path: /api/v4/hosts/{hostId}/backups/{backupId}/status
+    path: /api/v8/core/hosts/{hostId}/backups/{backupId}/status
     response: CoreHostBackupResponse
     permission: host-access
   - name: backups.host.download
     method: GET
-    path: /api/v4/hosts/{hostId}/backups/{backupId}/download
+    path: /api/v8/core/hosts/{hostId}/backups/{backupId}/download
     response: binary
     permission: host-access
   - name: backups.host.restore
     method: POST
-    path: /api/v4/hosts/{hostId}/backups/{backupId}/restore
+    path: /api/v8/core/hosts/{hostId}/backups/{backupId}/restore
     request: CoreDatabaseInput
     response: CoreDatabaseResponse
     permission: admin
   - name: backups.host.delete
     method: DELETE
-    path: /api/v4/hosts/{hostId}/backups/{backupId}
+    path: /api/v8/core/hosts/{hostId}/backups/{backupId}
     response: CoreResult
     permission: admin
   - name: database.list
     method: GET
-    path: /api/v4/hosts/{hostId}/database
+    path: /api/v8/core/hosts/{hostId}/database
     response: CoreDatabaseResponse
+    permission: host-access
+  - name: database.status
+    method: POST
+    path: /api/v8/core/hosts/{hostId}/database
+    request: CoreOperationRequest
+    response: CoreOperationResponse
     permission: host-access
   - name: database.databases
     method: GET
-    path: /api/v4/hosts/{hostId}/database/databases
+    path: /api/v8/core/hosts/{hostId}/database/databases
     response: CoreDatabaseResponse
     permission: host-access
   - name: database.users
     method: GET
-    path: /api/v4/hosts/{hostId}/database/users
+    path: /api/v8/core/hosts/{hostId}/database/users
     response: CoreDatabaseResponse
     permission: host-access
   - name: database.create
     method: POST
-    path: /api/v4/hosts/{hostId}/database/databases
+    path: /api/v8/core/hosts/{hostId}/database/databases
     request: CoreDatabaseInput
     response: CoreDatabaseResponse
     permission: admin
   - name: database.delete
     method: DELETE
-    path: /api/v4/hosts/{hostId}/database/databases/{database}
+    path: /api/v8/core/hosts/{hostId}/database/databases/{database}
     response: CoreResult
     permission: admin
   - name: database.user.create
     method: POST
-    path: /api/v4/hosts/{hostId}/database/users
+    path: /api/v8/core/hosts/{hostId}/database/users
     request: CoreDatabaseInput
     response: CoreDatabaseResponse
     permission: admin
   - name: database.user.delete
     method: DELETE
-    path: /api/v4/hosts/{hostId}/database/users/{user}
+    path: /api/v8/core/hosts/{hostId}/database/users/{user}
     response: CoreResult
     permission: admin
   - name: database.user.password
     method: PUT
-    path: /api/v4/hosts/{hostId}/database/users/{user}/password
+    path: /api/v8/core/hosts/{hostId}/database/users/{user}/password
     request: CoreDatabasePasswordInput
     response: CoreDatabaseResponse
     permission: admin
   - name: database.user.permissions
     method: GET
-    path: /api/v4/hosts/{hostId}/database/users/{user}/permissions
+    path: /api/v8/core/hosts/{hostId}/database/users/{user}/permissions
     response: CoreDatabaseResponse
     permission: host-access
   - name: database.user.permissions.update
     method: POST
-    path: /api/v4/hosts/{hostId}/database/users/{user}/permissions
+    path: /api/v8/core/hosts/{hostId}/database/users/{user}/permissions
     request: CoreDatabaseInput
     response: CoreDatabaseResponse
     permission: admin
   - name: database.backup
     method: POST
-    path: /api/v4/hosts/{hostId}/database/backup
+    path: /api/v8/core/hosts/{hostId}/database/backup
     request: CoreDatabaseInput
     response: CoreDatabaseResponse
     permission: admin
   - name: database.restore
     method: POST
-    path: /api/v4/hosts/{hostId}/database/restore
+    path: /api/v8/core/hosts/{hostId}/database/restore
     request: CoreDatabaseInput
     response: CoreDatabaseResponse
     permission: admin
   - name: apps.catalog
     method: GET
-    path: /api/v4/apps/catalog
+    path: /api/v8/core/apps/catalog
     response: CoreAppCatalogResponse
     permission: authenticated
   - name: runtime.features
     method: GET
-    path: /api/v7/features
+    path: /api/v8/core/features
     response: CoreFeaturesResponse
+    permission: authenticated
+  - name: session.host.selection
+    method: POST
+    path: /api/v8/core/session/host
+    request: CoreHostSelectionInput
+    response: CoreResult
     permission: authenticated
   - name: terminal.session
     method: WS
-    path: /ws/v4/terminal
+    path: /ws/v8/terminal
     response: TerminalStream
     permission: host-access
   - name: files.session
     method: WS
-    path: /ws/v4/files
+    path: /ws/v8/files
     response: FileStream
     permission: host-access

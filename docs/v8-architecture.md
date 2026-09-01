@@ -102,3 +102,18 @@ The current code-level completion boundary is intentionally explicit:
 database/application executors, object storage, full background cancellation
 and live panel maintenance restore remain `MISSING` or `PARTIAL` until real
 executors and fixtures are available. See `docs/v8.8-final-acceptance.md`.
+
+## V8.9 Product Completion & Hardening
+
+V8.9 keeps the same progressive architecture while closing product-boundary
+risks. React Core now uses the protected `/api/v8/core` contract and `/ws/v8`
+transport aliases; the V8 gateway owns authentication, permission, rate limit,
+contract and audit middleware before delegating to established business
+handlers. The delegation is internal and is not the Gateway Legacy fallback.
+
+Host capabilities expose a server-owned matrix. Agent support is based on
+online Agent declarations; Direct support is based on configured executors;
+unknown capabilities are not advertised. `internal/runtimepath` resolves
+static/kernel/temp/cache/log paths and the release script rebuilds dependencies,
+frontend assets and manifests in a fixed order. See the `docs/v8.9-*` audit and
+acceptance documents for the external-environment limits.

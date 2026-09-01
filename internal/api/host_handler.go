@@ -129,7 +129,7 @@ func (h *HostHandler) Capabilities(c *gin.Context) {
 		writeServiceError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": result.HostID, "agent": result.Agent, "system": result.System, "software": result.Software, "services": result.Services})
+	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": result.HostID, "agent": result.Agent, "system": result.System, "software": result.Software, "services": result.Services, "capabilityMatrix": result.CapabilityMatrix})
 }
 
 func (h *HostHandler) Services(c *gin.Context) {

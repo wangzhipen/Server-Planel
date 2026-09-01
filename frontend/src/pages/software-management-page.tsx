@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { coreApi, type CoreHost } from "@/api/core";
 import { v8Api } from "@/api/v8";
-import { hasCapability } from "@/api/capabilities";
+import { hasCapabilityMatrix } from "@/api/capabilities";
 import { useAsync } from "@/hooks/use-async";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useAppStore } from "@/stores/app-store";
@@ -122,9 +122,7 @@ function useSoftwareHost(preferredHostId?: string) {
     hostId &&
     capabilities.data &&
     !capabilities.error &&
-    (mode === "direct" || capabilities.data.agent.status === "online") &&
-    (mode === "direct" ||
-      hasCapability(capabilities.data.agent.capabilities, "software")),
+    hasCapabilityMatrix(capabilities.data.capabilityMatrix, "software"),
   );
   const availabilityState = resolveHostAvailability({
     hostsLoaded: hosts.data !== undefined,

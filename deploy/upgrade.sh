@@ -8,7 +8,7 @@
 #   * the new release is health-checked; on failure it rolls back automatically.
 set -euo pipefail
 
-RELEASE=${RELEASE:-v7.2.1}
+RELEASE=${RELEASE:-v8.9.0}
 RUNTIME_VERSION=${RUNTIME_VERSION:-$RELEASE}
 BASE=/opt/server-panel
 DATA=/var/lib/server-panel
@@ -18,7 +18,7 @@ AGENT_BIN=${AGENT_BIN:-./server-panel-v4-agent}
 PANELCTL_BIN=${PANELCTL_BIN:-./server-panelctl}
 WEB_DIR=${WEB_DIR:-./web}
 LEGACY_CSS_DIR=${LEGACY_CSS_DIR:-./css}
-SCHEMA_VERSION=${SCHEMA_VERSION:-10}
+SCHEMA_VERSION=14
 HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:8080/health}
 READY_URL=${READY_URL:-http://127.0.0.1:8080/ready}
 AGENT_SERVICE=${AGENT_SERVICE:-server-panel-v4-agent.service}

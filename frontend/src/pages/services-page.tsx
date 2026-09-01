@@ -13,6 +13,7 @@ import {
   Search,
 } from "lucide-react";
 import { v8Api, type V8ServiceActionRequest } from "@/api/v8";
+import { hasCapabilityMatrix } from "@/api/capabilities";
 import { useAsync } from "@/hooks/use-async";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
@@ -45,7 +46,6 @@ import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { useI18n } from "@/i18n";
 import { actionLabel, statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
-import { hasCapability } from "@/api/capabilities";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 
 function statusVariant(status?: string) {
@@ -144,14 +144,11 @@ export function ServicesPage({
   const connectionMode = String(
     selectedHost?.connectionMode || "agent",
   ).toLowerCase();
-  const agent = capabilities.data?.agent;
   const capabilityReady = Boolean(
     activeHostId &&
     capabilities.data &&
     !capabilities.error &&
-    (connectionMode === "direct" || agent?.status === "online") &&
-    (connectionMode === "direct" ||
-      hasCapability(agent?.capabilities, "services")),
+    hasCapabilityMatrix(capabilities.data.capabilityMatrix, "services"),
   );
   const availabilityState = resolveHostAvailability({
     hostsLoaded: Boolean(hosts.data),
@@ -160,7 +157,7 @@ export function ServicesPage({
     selectedHostExists: Boolean(selectedHost),
     connectionMode,
     hostStatus: readHostStatus(selectedHost),
-    agentStatus: agent?.status,
+    agentStatus: capabilities.data?.agent.status,
     capabilityReady,
     capabilityKnown: Boolean(capabilities.data && !capabilities.error),
   });

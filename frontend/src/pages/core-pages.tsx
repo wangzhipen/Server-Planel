@@ -65,7 +65,10 @@ import {
   normalizeTerminalInput,
   terminalOutputFromFrame,
 } from "@/api/terminal";
-import { hasCapability } from "@/api/capabilities";
+import {
+  hasCapabilityMatrix,
+  type CapabilityMatrixEntry,
+} from "@/api/capabilities";
 import { useToast } from "@/components/ui/toast";
 import { MonitoringTrendChart } from "@/components/monitoring-trend-chart";
 import { useTheme, type ThemeMode } from "@/themes/theme-provider";
@@ -115,8 +118,16 @@ type HostReadyProps = HostPageProps & {
 };
 
 function isAdminRole(role: unknown) {
-  return ["admin", "administrator", "owner", "superadmin", "super_admin"].includes(
-    String(role || "").trim().toLowerCase(),
+  return [
+    "admin",
+    "administrator",
+    "owner",
+    "superadmin",
+    "super_admin",
+  ].includes(
+    String(role || "")
+      .trim()
+      .toLowerCase(),
   );
 }
 
@@ -256,7 +267,7 @@ function useCoreHosts(preferredHostId?: string) {
     activeHostId &&
     capabilities.data &&
     !capabilities.error &&
-    (connectionMode === "direct" || agent?.status === "online"),
+    hasCapabilityMatrix(capabilities.data.capabilityMatrix, "inventory"),
   );
   const availabilityState = resolveHostAvailability({
     hostsLoaded: Boolean(hosts.data),
@@ -270,14 +281,18 @@ function useCoreHosts(preferredHostId?: string) {
     capabilityKnown: Boolean(capabilities.data && !capabilities.error),
   });
   const canUseCapability = (name: string) =>
-    connectionMode === "direct"
-      ? hostReady
-      : hostReady && hasCapability(agent?.capabilities, name);
+    hostReady && hasCapabilityMatrix(capabilities.data?.capabilityMatrix, name);
   const hostReadyMessage = capabilities.loading
     ? t("core.loading")
     : capabilities.error
-      ? hostAvailabilityMessage(availabilityState, t, { isAdmin, connectionMode }) || errorMessage(capabilities.error, t)
-      : hostAvailabilityMessage(availabilityState, t, { isAdmin, connectionMode });
+      ? hostAvailabilityMessage(availabilityState, t, {
+          isAdmin,
+          connectionMode,
+        }) || errorMessage(capabilities.error, t)
+      : hostAvailabilityMessage(availabilityState, t, {
+          isAdmin,
+          connectionMode,
+        });
   return {
     hosts,
     host,
@@ -291,9 +306,25 @@ function useCoreHosts(preferredHostId?: string) {
     isAdmin,
     readinessMessage: (name: string) => {
       if (capabilities.loading) return t("core.loading");
-      if (capabilities.error) return hostAvailabilityMessage(availabilityState, t, { isAdmin, capability: name, connectionMode }) || errorMessage(capabilities.error, t);
-      if (!hostReady) return hostAvailabilityMessage(availabilityState, t, { isAdmin, capability: name, connectionMode });
-      return canUseCapability(name) ? "" : hostAvailabilityMessage("CAPABILITY_UNAVAILABLE", t, { capability: name });
+      if (capabilities.error)
+        return (
+          hostAvailabilityMessage(availabilityState, t, {
+            isAdmin,
+            capability: name,
+            connectionMode,
+          }) || errorMessage(capabilities.error, t)
+        );
+      if (!hostReady)
+        return hostAvailabilityMessage(availabilityState, t, {
+          isAdmin,
+          capability: name,
+          connectionMode,
+        });
+      return canUseCapability(name)
+        ? ""
+        : hostAvailabilityMessage("CAPABILITY_UNAVAILABLE", t, {
+            capability: name,
+          });
     },
   };
 }
@@ -422,7 +453,7 @@ export function HostWorkspacePage({
   const hostReadyBase = Boolean(
     capabilities.data &&
     !capabilities.error &&
-    (connectionMode === "direct" || agent?.status === "online"),
+    hasCapabilityMatrix(capabilities.data.capabilityMatrix, "inventory"),
   );
   const availabilityState = resolveHostAvailability({
     hostsLoaded: Boolean(hosts.data),
@@ -438,17 +469,22 @@ export function HostWorkspacePage({
   const hostReadyMessage = capabilities.loading
     ? t("core.loading")
     : capabilities.error
-      ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, connectionMode }) || errorMessage(capabilities.error, t)
-      : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, connectionMode });
+      ? hostAvailabilityMessage(availabilityState, t, {
+          isAdmin: true,
+          connectionMode,
+        }) || errorMessage(capabilities.error, t)
+      : hostAvailabilityMessage(availabilityState, t, {
+          isAdmin: true,
+          connectionMode,
+        });
   const canUseCapability = (name: string) =>
-    connectionMode === "direct"
-      ? hostReadyBase
-      : hostReadyBase && hasCapability(agent?.capabilities, name);
+    hostReadyBase &&
+    hasCapabilityMatrix(capabilities.data?.capabilityMatrix, name);
   const capabilityForSection: Partial<Record<WorkspaceSection, string>> = {
     monitoring: "monitoring",
     terminal: "terminal",
     files: "files",
-    transfers: "files",
+    transfers: "transfers",
     services: "services",
     processes: "processes",
     ports: "network",
@@ -456,16 +492,16 @@ export function HostWorkspacePage({
     cron: "cron",
     network: "network",
     docker: "docker",
-    compose: "docker",
-    websites: "website",
-    database: "database",
+    compose: "compose",
+    websites: "websites",
+    database: "databases",
     diagnostic: "monitoring",
   };
   const sectionReady = (value: WorkspaceSection) =>
     !capabilityForSection[value] ||
     canUseCapability(capabilityForSection[value] as string);
   const readinessMessage = (value: WorkspaceSection) =>
-      !hostReadyBase
+    !hostReadyBase
       ? hostReadyMessage
       : sectionReady(value)
         ? ""
@@ -653,16 +689,79 @@ export function HostWorkspacePage({
           hostReadyMessage={readinessMessage(current)}
         />
       )}
-      {current === "backups" && <BackupCenterPage pathname={`/backups?hostId=${encodeURIComponent(hostId)}`} onNavigate={onNavigate} />}
-      {current === "apps" && <HostApplicationsPage hostId={hostId} onNavigate={onNavigate} />}
+      {current === "backups" && (
+        <BackupCenterPage
+          pathname={`/backups?hostId=${encodeURIComponent(hostId)}`}
+          onNavigate={onNavigate}
+        />
+      )}
+      {current === "apps" && (
+        <HostApplicationsPage hostId={hostId} onNavigate={onNavigate} />
+      )}
     </div>
   );
 }
 
-function HostApplicationsPage({ hostId, onNavigate }: { hostId: string; onNavigate: (path: string) => void }) {
+function HostApplicationsPage({
+  hostId,
+  onNavigate,
+}: {
+  hostId: string;
+  onNavigate: (path: string) => void;
+}) {
   const { t } = useI18n();
-  const applications = useAsync((signal) => v8Api.listAppInstances({ signal, query: `?hostId=${encodeURIComponent(hostId)}` }), [hostId], { passSignal: true, dedupKey: `host-applications:${hostId}` });
-  return <Card><CardHeader><CardTitle>{t("nav.apps.label")}</CardTitle><CardDescription>{t("apps.description")}</CardDescription></CardHeader><CardContent className="space-y-3">{applications.loading && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}{applications.error && <p className="text-sm text-muted-foreground">{applications.error.message}</p>}{!applications.loading && !applications.error && !applications.data?.instances.length && <p className="text-sm text-muted-foreground">{t("apps.noInstances")}</p>}{applications.data?.instances.map((item) => <button type="button" key={item.id} onClick={() => onNavigate(`/apps/instances/${encodeURIComponent(item.id)}`)} className="flex w-full items-center justify-between rounded-lg border p-3 text-left hover:bg-muted"><span><span className="block text-sm font-medium">{item.name}</span><span className="block text-xs text-muted-foreground">{item.templateVersion}</span></span><Badge variant="outline">{item.status}</Badge></button>)}</CardContent></Card>;
+  const applications = useAsync(
+    (signal) =>
+      v8Api.listAppInstances({
+        signal,
+        query: `?hostId=${encodeURIComponent(hostId)}`,
+      }),
+    [hostId],
+    { passSignal: true, dedupKey: `host-applications:${hostId}` },
+  );
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("nav.apps.label")}</CardTitle>
+        <CardDescription>{t("apps.description")}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {applications.loading && (
+          <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
+        )}
+        {applications.error && (
+          <p className="text-sm text-muted-foreground">
+            {applications.error.message}
+          </p>
+        )}
+        {!applications.loading &&
+          !applications.error &&
+          !applications.data?.instances.length && (
+            <p className="text-sm text-muted-foreground">
+              {t("apps.noInstances")}
+            </p>
+          )}
+        {applications.data?.instances.map((item) => (
+          <button
+            type="button"
+            key={item.id}
+            onClick={() =>
+              onNavigate(`/apps/instances/${encodeURIComponent(item.id)}`)
+            }
+            className="flex w-full items-center justify-between rounded-lg border p-3 text-left hover:bg-muted"
+          >
+            <span>
+              <span className="block text-sm font-medium">{item.name}</span>
+              <span className="block text-xs text-muted-foreground">
+                {item.templateVersion}
+              </span>
+            </span>
+            <Badge variant="outline">{item.status}</Badge>
+          </button>
+        ))}
+      </CardContent>
+    </Card>
+  );
 }
 
 function WorkspaceOverview({
@@ -686,6 +785,15 @@ function WorkspaceOverview({
     ["docker", "core.docker"],
     ["diagnostic", "core.aiDiagnosis"],
   ];
+  const capabilityMatrix = Array.isArray(capabilities?.capabilityMatrix)
+    ? (capabilities.capabilityMatrix as CapabilityMatrixEntry[])
+    : undefined;
+  const visibleLinks = links.filter(([name]) =>
+    hasCapabilityMatrix(
+      capabilityMatrix,
+      name === "diagnostic" ? "monitoring" : name,
+    ),
+  );
   const mode = String(
     host?.connectionMode || record(workspace).connectionMode || "agent",
   ).toLowerCase();
@@ -753,7 +861,7 @@ function WorkspaceOverview({
             ))}
           </dl>
           <div className="mt-4 flex flex-wrap gap-2">
-            {links.map(([path, label]) => (
+            {visibleLinks.map(([path, label]) => (
               <Button
                 key={path}
                 variant="outline"
@@ -812,7 +920,8 @@ export function MonitoringPage({
     isAdmin,
   } = useCoreHosts(preferredHostId);
   const hostReady = requestedHostReady ?? canUseCapability("monitoring");
-  const hostReadyMessage = requestedHostReadyMessage || readinessMessage("monitoring");
+  const hostReadyMessage =
+    requestedHostReadyMessage || readinessMessage("monitoring");
   const [range, setRange] = useState("realtime");
   const current = useAsync(
     (signal) =>
@@ -869,7 +978,9 @@ export function MonitoringPage({
     onPoll: current.reload,
   });
   const sample = current.data?.sample;
-  const selectedSummary = overview.data?.hosts.items.find((item) => item.hostId === hostId);
+  const selectedSummary = overview.data?.hosts.items.find(
+    (item) => item.hostId === hostId,
+  );
   return (
     <div className="space-y-6">
       <PageHeader
@@ -895,7 +1006,11 @@ export function MonitoringPage({
           </>
         }
       />
-      <MonitoringOverviewPanel data={overview.data} loading={overview.loading} error={overview.error} />
+      <MonitoringOverviewPanel
+        data={overview.data}
+        loading={overview.loading}
+        error={overview.error}
+      />
       <MonitoringSetupCard
         hostId={hostId}
         host={selectedSummary}
@@ -960,16 +1075,22 @@ function MonitoringSetupCard({
   const { toast } = useToast();
   const [preflight, setPreflight] = useState<V8MonitoringPreflightResult>();
   const [busy, setBusy] = useState(false);
-  if (!isAdmin || !hostId || !host || host.monitoringState !== "not_enabled") return null;
+  if (!isAdmin || !hostId || !host || host.monitoringState !== "not_enabled")
+    return null;
   const selectedHostId = hostId;
   const mode = host.collectionMode === "direct" ? "direct" : "agent";
   async function runPreflight() {
     setBusy(true);
     try {
-      const result = await v8Api.preflightMonitoring(selectedHostId, { port: 9100, mode, enableCAdvisor: false });
+      const result = await v8Api.preflightMonitoring(selectedHostId, {
+        port: 9100,
+        mode,
+        enableCAdvisor: false,
+      });
       if (result.success !== true) throw new Error(t("core.operationFailed"));
       setPreflight(result);
-      if (result.status === "blocked") toast(t("monitoring.preflightBlocked"), result.reason || "");
+      if (result.status === "blocked")
+        toast(t("monitoring.preflightBlocked"), result.reason || "");
     } catch (error) {
       toast(t("core.operationFailed"), errorMessage(error, t));
     } finally {
@@ -979,7 +1100,12 @@ function MonitoringSetupCard({
   async function enableMonitoring() {
     setBusy(true);
     try {
-      const result = await v8Api.enableMonitoring(selectedHostId, { component: "node_exporter", port: 9100, mode, enableCAdvisor: false });
+      const result = await v8Api.enableMonitoring(selectedHostId, {
+        component: "node_exporter",
+        port: 9100,
+        mode,
+        enableCAdvisor: false,
+      });
       if (result.success !== true) throw new Error(t("core.operationFailed"));
       toast(t("monitoring.taskStarted"), String(result.taskId || ""));
       onRefresh();
@@ -996,26 +1122,57 @@ function MonitoringSetupCard({
         <CardDescription>{t("monitoring.setupDescription")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        {!hostReady && <p className="text-sm text-muted-foreground">{t("monitoring.setupNeedsHost")}</p>}
+        {!hostReady && (
+          <p className="text-sm text-muted-foreground">
+            {t("monitoring.setupNeedsHost")}
+          </p>
+        )}
         {preflight && (
           <div className="rounded-lg border bg-muted/20 p-3 text-sm">
             <div className="flex items-center justify-between gap-3">
               <span>{t("monitoring.preflightResult")}</span>
-              <Badge variant={preflight.status === "pass" ? "success" : preflight.status === "warning" ? "warning" : "danger"}>
+              <Badge
+                variant={
+                  preflight.status === "pass"
+                    ? "success"
+                    : preflight.status === "warning"
+                      ? "warning"
+                      : "danger"
+                }
+              >
                 {preflight.status}
               </Badge>
             </div>
             <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
-              {preflight.checks.map((check) => <li key={check.name}>{check.name}: {check.status}{check.detail ? ` — ${check.detail}` : ""}</li>)}
+              {preflight.checks.map((check) => (
+                <li key={check.name}>
+                  {check.name}: {check.status}
+                  {check.detail ? ` — ${check.detail}` : ""}
+                </li>
+              ))}
             </ul>
           </div>
         )}
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={runPreflight} disabled={busy || !hostReady}>
-            <RefreshCw className="h-4 w-4" />{t("monitoring.runPreflight")}
+          <Button
+            variant="outline"
+            onClick={runPreflight}
+            disabled={busy || !hostReady}
+          >
+            <RefreshCw className="h-4 w-4" />
+            {t("monitoring.runPreflight")}
           </Button>
-          <Button onClick={enableMonitoring} disabled={busy || !hostReady || !preflight?.ready || preflight.status === "blocked"}>
-            <CheckCircle2 className="h-4 w-4" />{t("monitoring.enableNodeExporter")}
+          <Button
+            onClick={enableMonitoring}
+            disabled={
+              busy ||
+              !hostReady ||
+              !preflight?.ready ||
+              preflight.status === "blocked"
+            }
+          >
+            <CheckCircle2 className="h-4 w-4" />
+            {t("monitoring.enableNodeExporter")}
           </Button>
         </div>
       </CardContent>
@@ -1033,40 +1190,64 @@ function MonitoringOverviewPanel({
   error?: Error;
 }) {
   const { t } = useI18n();
-  const availability = data?.availability.state || (loading ? "loading" : "unavailable");
+  const availability =
+    data?.availability.state || (loading ? "loading" : "unavailable");
   const hosts = data?.hosts.items || [];
   return (
     <Card>
       <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
         <div>
           <CardTitle>{t("monitoring.overviewTitle")}</CardTitle>
-          <CardDescription>{t("monitoring.overviewDescription")}</CardDescription>
+          <CardDescription>
+            {t("monitoring.overviewDescription")}
+          </CardDescription>
         </div>
         <Badge variant={availability === "available" ? "default" : "outline"}>
-          {availability === "available" ? t("monitoring.available") : availability}
+          {availability === "available"
+            ? t("monitoring.available")
+            : availability}
         </Badge>
       </CardHeader>
       <CardContent className="space-y-4">
-        {error ? <p className="text-sm text-amber-700">{t("monitoring.unavailable")}</p> : null}
+        {error ? (
+          <p className="text-sm text-amber-700">
+            {t("monitoring.unavailable")}
+          </p>
+        ) : null}
         {!error && data?.prometheus.state === "unavailable" ? (
-          <p className="text-sm text-amber-700">{t("monitoring.prometheusUnavailable")}</p>
+          <p className="text-sm text-amber-700">
+            {t("monitoring.prometheusUnavailable")}
+          </p>
         ) : null}
         {hosts.length ? (
           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
             {hosts.slice(0, 6).map((host) => (
-              <div key={host.hostId} className="flex min-w-0 items-center justify-between rounded-lg border p-3">
+              <div
+                key={host.hostId}
+                className="flex min-w-0 items-center justify-between rounded-lg border p-3"
+              >
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{host.name || host.hostId}</p>
-                  <p className="truncate text-xs text-muted-foreground">{host.address}</p>
+                  <p className="truncate text-sm font-medium">
+                    {host.name || host.hostId}
+                  </p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {host.address}
+                  </p>
                 </div>
-                <Badge variant={host.status === "online" ? "default" : "outline"}>
-                  {host.status === "online" ? t("monitoring.online") : t("monitoring.offline")}
+                <Badge
+                  variant={host.status === "online" ? "default" : "outline"}
+                >
+                  {host.status === "online"
+                    ? t("monitoring.online")
+                    : t("monitoring.offline")}
                 </Badge>
               </div>
             ))}
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">{t("monitoring.noHosts")}</p>
+          <p className="text-sm text-muted-foreground">
+            {t("monitoring.noHosts")}
+          </p>
         )}
       </CardContent>
     </Card>
@@ -1153,7 +1334,9 @@ function trendRows(points: Array<Record<string, unknown>>) {
     if (metric === "network_transmit") row.networkTransmit = point.value;
     rows.set(capturedAt, row);
   }
-  return [...rows.values()].sort((left, right) => String(left.capturedAt).localeCompare(String(right.capturedAt)));
+  return [...rows.values()].sort((left, right) =>
+    String(left.capturedAt).localeCompare(String(right.capturedAt)),
+  );
 }
 
 function HistoryTable({
@@ -1174,7 +1357,12 @@ function HistoryTable({
         <CardTitle>{t("core.monitoringHistory")}</CardTitle>
       </CardHeader>
       <CardContent>
-        <MonitoringTrendChart points={rawPoints} loading={loading} title={t("core.monitoringHistory")} description={t("core.monitoringTrendDescription")} />
+        <MonitoringTrendChart
+          points={rawPoints}
+          loading={loading}
+          title={t("core.monitoringHistory")}
+          description={t("core.monitoringTrendDescription")}
+        />
         {loading ? (
           <Loading />
         ) : error ? (
@@ -1203,7 +1391,12 @@ function HistoryTable({
                   <TableCell>{percentValue(point.cpu)}</TableCell>
                   <TableCell>{percentValue(point.memory)}</TableCell>
                   <TableCell>{percentValue(point.disk)}</TableCell>
-                  <TableCell>{formatRatePair(point.networkReceive, point.networkTransmit)}</TableCell>
+                  <TableCell>
+                    {formatRatePair(
+                      point.networkReceive,
+                      point.networkTransmit,
+                    )}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -1231,7 +1424,8 @@ export function TerminalPage({
     hostAvailabilityState,
   } = useCoreHosts(preferredHostId);
   const hostReady = requestedHostReady ?? canUseCapability("terminal");
-  const hostReadyMessage = requestedHostReadyMessage || readinessMessage("terminal");
+  const hostReadyMessage =
+    requestedHostReadyMessage || readinessMessage("terminal");
   const [output, setOutput] = useState("");
   const [input, setInput] = useState("");
   const [connected, setConnected] = useState(false);
@@ -1322,7 +1516,7 @@ export function TerminalPage({
       <Card>
         <CardHeader>
           <CardTitle>{t("core.terminalOutput")}</CardTitle>
-          <CardDescription>{t("core.legacyBridgeDescription")}</CardDescription>
+          <CardDescription>{t("core.currentCoreDescription")}</CardDescription>
         </CardHeader>
         <CardContent>
           <pre className="min-h-72 overflow-auto rounded-lg bg-slate-950 p-4 text-xs leading-6 text-slate-200">
@@ -1372,7 +1566,8 @@ export function FilesPage({
     hostAvailabilityState,
   } = useCoreHosts(preferredHostId);
   const hostReady = requestedHostReady ?? canUseCapability("files");
-  const hostReadyMessage = requestedHostReadyMessage || readinessMessage("files");
+  const hostReadyMessage =
+    requestedHostReadyMessage || readinessMessage("files");
   const [socket, setSocket] = useState<WebSocket | null>(null);
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [roots, setRoots] = useState<string[]>([]);
@@ -1641,7 +1836,8 @@ export function OperationsPage({
               ? "website"
               : "database";
   const hostReady = requestedHostReady ?? canUseCapability(operationCapability);
-  const hostReadyMessage = requestedHostReadyMessage || readinessMessage(operationCapability);
+  const hostReadyMessage =
+    requestedHostReadyMessage || readinessMessage(operationCapability);
   const [output, setOutput] = useState("");
   const [search, setSearch] = useState("");
   const [pending, setPending] = useState<JsonRecord | null>(null);
@@ -1699,7 +1895,7 @@ export function OperationsPage({
     <div className="space-y-6">
       <PageHeader
         title={title}
-        description={t("core.legacyBridgeDescription")}
+        description={t("core.currentCoreDescription")}
         actions={
           <>
             {!preferredHostId && (
@@ -1831,7 +2027,8 @@ export function TransfersPage({
     hostAvailabilityState,
   } = useCoreHosts(hostId);
   const hostReady = requestedHostReady ?? canUseCapability("files");
-  const hostReadyMessage = requestedHostReadyMessage || readinessMessage("files");
+  const hostReadyMessage =
+    requestedHostReadyMessage || readinessMessage("files");
   const transfers = useAsync(
     (signal) =>
       coreApi
@@ -2206,9 +2403,12 @@ export function UsersPage() {
   );
 }
 
-export type SettingsSection = "general" | "appearance" | "runtime" | "agent" | "ai";
+export type SettingsSection =
+  "general" | "appearance" | "runtime" | "agent" | "ai";
 
-export function SettingsPage({ section = "general" }: { section?: SettingsSection } = {}) {
+export function SettingsPage({
+  section = "general",
+}: { section?: SettingsSection } = {}) {
   const { t, language, setLanguage } = useI18n();
   const { toast } = useToast();
   const { mode, setMode } = useTheme();
@@ -2327,13 +2527,33 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
       Number.isInteger(number) && number >= field.min && number <= field.max
     );
   });
-  const visibleFields = section === "general"
-    ? settingFields.filter((field) => ["defaultDir", "toastDuration"].includes(field.key))
-    : section === "agent"
-      ? settingFields.filter((field) => ["terminalFontSize", "softwareTaskMaxConcurrency", "softwareTaskTimeoutSeconds", "softwareTaskRetentionDays", "softwareTaskLogRetentionDays"].includes(field.key))
-      : section === "runtime"
-        ? settingFields.filter((field) => ["monitorInterval", "monitorSampleIntervalSeconds", "monitorRetentionDays", "monitorMaxConcurrency", "alertHistoryRetentionDays", "notificationHistoryRetentionDays"].includes(field.key))
-        : [];
+  const visibleFields =
+    section === "general"
+      ? settingFields.filter((field) =>
+          ["defaultDir", "toastDuration"].includes(field.key),
+        )
+      : section === "agent"
+        ? settingFields.filter((field) =>
+            [
+              "terminalFontSize",
+              "softwareTaskMaxConcurrency",
+              "softwareTaskTimeoutSeconds",
+              "softwareTaskRetentionDays",
+              "softwareTaskLogRetentionDays",
+            ].includes(field.key),
+          )
+        : section === "runtime"
+          ? settingFields.filter((field) =>
+              [
+                "monitorInterval",
+                "monitorSampleIntervalSeconds",
+                "monitorRetentionDays",
+                "monitorMaxConcurrency",
+                "alertHistoryRetentionDays",
+                "notificationHistoryRetentionDays",
+              ].includes(field.key),
+            )
+          : [];
   const settingsSections: Array<{ key: SettingsSection; label: string }> = [
     { key: "general", label: t("settings.sections.general") },
     { key: "appearance", label: t("settings.sections.appearance") },
@@ -2341,17 +2561,27 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
     { key: "agent", label: t("settings.sections.agent") },
     { key: "ai", label: t("settings.sections.ai") },
   ];
-  const runtimeState = runtime.data ? compareRuntimeContract(runtime.data) : undefined;
+  const runtimeState = runtime.data
+    ? compareRuntimeContract(runtime.data)
+    : undefined;
   const runtimeStatusLabel = runtimeState
-    ? ({
-        aligned: t("settings.runtimeStatusAligned"),
-        mismatch: t("settings.runtimeStatusMismatch"),
-        unavailable: t("settings.runtimeStatusUnavailable"),
-        development: t("settings.runtimeStatusDevelopment"),
-      } as const)[runtimeState.status]
+    ? (
+        {
+          aligned: t("settings.runtimeStatusAligned"),
+          mismatch: t("settings.runtimeStatusMismatch"),
+          unavailable: t("settings.runtimeStatusUnavailable"),
+          development: t("settings.runtimeStatusDevelopment"),
+        } as const
+      )[runtimeState.status]
     : t("common.loading");
-  const capabilityGroups = new Map<string, ReturnType<typeof capabilityEntries>>();
-  for (const entry of capabilityEntries((features.data?.features || {}) as Record<string, unknown>, t)) {
+  const capabilityGroups = new Map<
+    string,
+    ReturnType<typeof capabilityEntries>
+  >();
+  for (const entry of capabilityEntries(
+    (features.data?.features || {}) as Record<string, unknown>,
+    t,
+  )) {
     const group = capabilityGroups.get(entry.metadata.category) || [];
     group.push(entry);
     capabilityGroups.set(entry.metadata.category, group);
@@ -2389,138 +2619,268 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
         title={t(`settings.sections.${section}`)}
         description={t(`settings.sectionDescriptions.${section}`)}
         actions={
-          ["general", "runtime", "agent"].includes(section) && <Button onClick={save} disabled={settings.loading || !settings.data}>
-            <CheckCircle2 className="h-4 w-4" />
-            {t("core.save")}
-          </Button>
+          ["general", "runtime", "agent"].includes(section) && (
+            <Button
+              onClick={save}
+              disabled={settings.loading || !settings.data}
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              {t("core.save")}
+            </Button>
+          )
         }
       />
-      <nav aria-label={t("settings.navigation")} className="flex flex-wrap gap-2 rounded-xl border bg-card p-2">
+      <nav
+        aria-label={t("settings.navigation")}
+        className="flex flex-wrap gap-2 rounded-xl border bg-card p-2"
+      >
         {settingsSections.map((item) => (
-          <a key={item.key} href={appPath(`/settings/${item.key}`)} className={`rounded-lg px-3 py-2 text-sm ${section === item.key ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>
+          <a
+            key={item.key}
+            href={appPath(`/settings/${item.key}`)}
+            className={`rounded-lg px-3 py-2 text-sm ${section === item.key ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}
+          >
             {item.label}
           </a>
         ))}
       </nav>
       {settings.error && <ErrorCard error={settings.error} />}
-      {section === "general" && <Card>
-        <CardHeader>
-          <CardTitle>{t("settings.generalSettings")}</CardTitle>
-          <CardDescription>{t("settings.generalSettingsDescription")}</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4 md:grid-cols-2">
-          {visibleFields.map((field) => (
-            <SettingsField key={field.key} field={field} value={value} onChange={setValue} />
-          ))}
-        </CardContent>
-      </Card>}
-      {section === "appearance" && <Card>
-        <CardHeader>
-          <CardTitle>{t("settings.appearanceSettings")}</CardTitle>
-          <CardDescription>{t("settings.appearanceSettingsDescription")}</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4 md:grid-cols-2">
-          <label className="space-y-1 text-sm">
-            <span className="text-muted-foreground">{t("core.themeMode")}</span>
-            <select
-              value={mode}
-              onChange={(event) => setMode(event.target.value as ThemeMode)}
-              className="h-10 w-full rounded-md border bg-background px-3"
-            >
-              <option value="system">{t("core.themeSystem")}</option>
-              <option value="light">{t("core.themeLight")}</option>
-              <option value="dark">{t("core.themeDark")}</option>
-            </select>
-          </label>
-          <label className="space-y-1 text-sm">
-            <span className="text-muted-foreground">
-              {t("core.interfaceLanguage")}
-            </span>
-            <select
-              value={language}
-              onChange={(event) =>
-                setLanguage(event.target.value as "zh-CN" | "en-US")
-              }
-              className="h-10 w-full rounded-md border bg-background px-3"
-            >
-              <option value="zh-CN">{t("core.languageZh")}</option>
-              <option value="en-US">{t("core.languageEn")}</option>
-            </select>
-          </label>
-        </CardContent>
-      </Card>}
-      {section === "runtime" && <>
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("settings.runtimeTitle")}</CardTitle>
-          <CardDescription>{t("settings.runtimeDescription")}</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <SettingsInfoItem label={t("settings.version")} value={runtime.data?.version || "—"} />
-          <SettingsInfoItem label={t("settings.commit")} value={runtime.data?.commit || "—"} mono />
-          <SettingsInfoItem label={t("settings.frontendHash")} value={runtime.data?.builtFrontendHash || runtime.data?.frontendHash || "—"} mono />
-          <SettingsInfoItem label={t("settings.contractHash")} value={runtimeState?.backendHash || runtime.data?.apiContractHash || "—"} mono />
-          <SettingsInfoItem label={t("settings.runtimeStatus")} value={runtimeStatusLabel} />
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("settings.capabilityGroups")}</CardTitle>
-          <CardDescription>{t("core.runtimeCapabilitiesDescription")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {features.loading ? (
-            <Loading />
-          ) : features.error ? (
-            <ErrorCard error={features.error} />
-          ) : (
-            <div className="space-y-6">
-              {[...capabilityGroups.entries()].map(([category, entries]) => (
-                <section key={category}>
-                  <h2 className="mb-3 text-sm font-semibold">{capabilityCategoryLabel(category as Parameters<typeof capabilityCategoryLabel>[0], t)}</h2>
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {entries.map(({ key, name, metadata, state }) => (
-                      <div key={key} className="rounded-lg border bg-muted/20 p-3">
-                        <p className="text-sm font-medium">{name}</p>
-                        <p className="mt-1 text-xs text-muted-foreground">{t(metadata.description)}</p>
-                        <Badge className="mt-2" variant={state === "enabled" ? "success" : state === "unavailable" ? "secondary" : "warning"}>
-                          {capabilityStateLabel(state, t)}
-                        </Badge>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-      <SettingsFieldsCard fields={visibleFields} value={value} onChange={setValue} />
-      <MonitoringSettingsCard />
-      </>}
-      {section === "agent" && <>
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("settings.agentTitle")}</CardTitle>
-          <CardDescription>{t("settings.agentDescription")}</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <SettingsInfoItem label={t("settings.currentHost")} value={agentContext.host?.name || agentContext.host?.address || t("settings.noAgentHost")} />
-          <SettingsInfoItem label={t("settings.agentStatus")} value={statusLabel(agentContext.capabilities.data?.agent?.status, t)} />
-          <SettingsInfoItem label={t("settings.agentVersion")} value={agentContext.capabilities.data?.agent?.version || "—"} />
-          <SettingsInfoItem label={t("settings.protocol")} value="V8" />
-          <SettingsInfoItem label={t("settings.connectionInfo")} value={agentContext.host ? `${agentContext.host.address}:${agentContext.host.sshPort || 22} · ${String(agentContext.host.connectionMode || "agent")}` : t("settings.noAgentData")} mono />
-          <SettingsInfoItem label={t("settings.capabilitySummary")} value={agentContext.capabilities.data?.agent?.capabilities?.length ? String(agentContext.capabilities.data.agent.capabilities.length) : "—"} />
-        </CardContent>
-      </Card>
-      <SettingsFieldsCard fields={visibleFields} value={value} onChange={setValue} />
-      </>}
-      {section === "ai" && <Card>
-        <CardHeader>
-          <CardTitle>{t("settings.aiTitle")}</CardTitle>
-          <CardDescription>{t("settings.aiDescription")}</CardDescription>
-        </CardHeader>
-      </Card>}
+      {section === "general" && (
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("settings.generalSettings")}</CardTitle>
+            <CardDescription>
+              {t("settings.generalSettingsDescription")}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-4 md:grid-cols-2">
+            {visibleFields.map((field) => (
+              <SettingsField
+                key={field.key}
+                field={field}
+                value={value}
+                onChange={setValue}
+              />
+            ))}
+          </CardContent>
+        </Card>
+      )}
+      {section === "appearance" && (
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("settings.appearanceSettings")}</CardTitle>
+            <CardDescription>
+              {t("settings.appearanceSettingsDescription")}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-4 md:grid-cols-2">
+            <label className="space-y-1 text-sm">
+              <span className="text-muted-foreground">
+                {t("core.themeMode")}
+              </span>
+              <select
+                value={mode}
+                onChange={(event) => setMode(event.target.value as ThemeMode)}
+                className="h-10 w-full rounded-md border bg-background px-3"
+              >
+                <option value="system">{t("core.themeSystem")}</option>
+                <option value="light">{t("core.themeLight")}</option>
+                <option value="dark">{t("core.themeDark")}</option>
+              </select>
+            </label>
+            <label className="space-y-1 text-sm">
+              <span className="text-muted-foreground">
+                {t("core.interfaceLanguage")}
+              </span>
+              <select
+                value={language}
+                onChange={(event) =>
+                  setLanguage(event.target.value as "zh-CN" | "en-US")
+                }
+                className="h-10 w-full rounded-md border bg-background px-3"
+              >
+                <option value="zh-CN">{t("core.languageZh")}</option>
+                <option value="en-US">{t("core.languageEn")}</option>
+              </select>
+            </label>
+          </CardContent>
+        </Card>
+      )}
+      {section === "runtime" && (
+        <>
+          <Card>
+            <CardHeader>
+              <CardTitle>{t("settings.runtimeTitle")}</CardTitle>
+              <CardDescription>
+                {t("settings.runtimeDescription")}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <SettingsInfoItem
+                label={t("settings.version")}
+                value={runtime.data?.version || "—"}
+              />
+              <SettingsInfoItem
+                label={t("settings.commit")}
+                value={runtime.data?.commit || "—"}
+                mono
+              />
+              <SettingsInfoItem
+                label={t("settings.frontendHash")}
+                value={
+                  runtime.data?.builtFrontendHash ||
+                  runtime.data?.frontendHash ||
+                  "—"
+                }
+                mono
+              />
+              <SettingsInfoItem
+                label={t("settings.contractHash")}
+                value={
+                  runtimeState?.backendHash ||
+                  runtime.data?.apiContractHash ||
+                  "—"
+                }
+                mono
+              />
+              <SettingsInfoItem
+                label={t("settings.runtimeStatus")}
+                value={runtimeStatusLabel}
+              />
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>{t("settings.capabilityGroups")}</CardTitle>
+              <CardDescription>
+                {t("core.runtimeCapabilitiesDescription")}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {features.loading ? (
+                <Loading />
+              ) : features.error ? (
+                <ErrorCard error={features.error} />
+              ) : (
+                <div className="space-y-6">
+                  {[...capabilityGroups.entries()].map(
+                    ([category, entries]) => (
+                      <section key={category}>
+                        <h2 className="mb-3 text-sm font-semibold">
+                          {capabilityCategoryLabel(
+                            category as Parameters<
+                              typeof capabilityCategoryLabel
+                            >[0],
+                            t,
+                          )}
+                        </h2>
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                          {entries.map(({ key, name, metadata, state }) => (
+                            <div
+                              key={key}
+                              className="rounded-lg border bg-muted/20 p-3"
+                            >
+                              <p className="text-sm font-medium">{name}</p>
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                {t(metadata.description)}
+                              </p>
+                              <Badge
+                                className="mt-2"
+                                variant={
+                                  state === "enabled"
+                                    ? "success"
+                                    : state === "unavailable"
+                                      ? "secondary"
+                                      : "warning"
+                                }
+                              >
+                                {capabilityStateLabel(state, t)}
+                              </Badge>
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    ),
+                  )}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+          <SettingsFieldsCard
+            fields={visibleFields}
+            value={value}
+            onChange={setValue}
+          />
+          <MonitoringSettingsCard />
+        </>
+      )}
+      {section === "agent" && (
+        <>
+          <Card>
+            <CardHeader>
+              <CardTitle>{t("settings.agentTitle")}</CardTitle>
+              <CardDescription>
+                {t("settings.agentDescription")}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <SettingsInfoItem
+                label={t("settings.currentHost")}
+                value={
+                  agentContext.host?.name ||
+                  agentContext.host?.address ||
+                  t("settings.noAgentHost")
+                }
+              />
+              <SettingsInfoItem
+                label={t("settings.agentStatus")}
+                value={statusLabel(
+                  agentContext.capabilities.data?.agent?.status,
+                  t,
+                )}
+              />
+              <SettingsInfoItem
+                label={t("settings.agentVersion")}
+                value={agentContext.capabilities.data?.agent?.version || "—"}
+              />
+              <SettingsInfoItem label={t("settings.protocol")} value="V8" />
+              <SettingsInfoItem
+                label={t("settings.connectionInfo")}
+                value={
+                  agentContext.host
+                    ? `${agentContext.host.address}:${agentContext.host.sshPort || 22} · ${String(agentContext.host.connectionMode || "agent")}`
+                    : t("settings.noAgentData")
+                }
+                mono
+              />
+              <SettingsInfoItem
+                label={t("settings.capabilitySummary")}
+                value={
+                  agentContext.capabilities.data?.agent?.capabilities?.length
+                    ? String(
+                        agentContext.capabilities.data.agent.capabilities
+                          .length,
+                      )
+                    : "—"
+                }
+              />
+            </CardContent>
+          </Card>
+          <SettingsFieldsCard
+            fields={visibleFields}
+            value={value}
+            onChange={setValue}
+          />
+        </>
+      )}
+      {section === "ai" && (
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("settings.aiTitle")}</CardTitle>
+            <CardDescription>{t("settings.aiDescription")}</CardDescription>
+          </CardHeader>
+        </Card>
+      )}
     </div>
   );
 }
@@ -2569,32 +2929,95 @@ function MonitoringSettingsCard() {
       </CardHeader>
       <CardContent className="grid gap-4 md:grid-cols-2">
         <label className="flex items-center gap-3 text-sm md:col-span-2">
-          <input type="checkbox" checked={value.enabled} onChange={(event) => setValue((current) => ({ ...current, enabled: event.target.checked }))} />
+          <input
+            type="checkbox"
+            checked={value.enabled}
+            onChange={(event) =>
+              setValue((current) => ({
+                ...current,
+                enabled: event.target.checked,
+              }))
+            }
+          />
           <span>{t("settings.monitoringEnabled")}</span>
         </label>
         <label className="space-y-1 text-sm">
-          <span className="text-muted-foreground">{t("settings.monitoringRetention")}</span>
-          <select className="h-10 w-full rounded-md border bg-background px-3" value={value.retentionDays} onChange={(event) => setValue((current) => ({ ...current, retentionDays: Number(event.target.value) }))}>
-            <option value={7}>7d</option><option value={15}>15d</option><option value={30}>30d</option>
+          <span className="text-muted-foreground">
+            {t("settings.monitoringRetention")}
+          </span>
+          <select
+            className="h-10 w-full rounded-md border bg-background px-3"
+            value={value.retentionDays}
+            onChange={(event) =>
+              setValue((current) => ({
+                ...current,
+                retentionDays: Number(event.target.value),
+              }))
+            }
+          >
+            <option value={7}>7d</option>
+            <option value={15}>15d</option>
+            <option value={30}>30d</option>
           </select>
         </label>
         <label className="space-y-1 text-sm">
-          <span className="text-muted-foreground">{t("settings.monitoringMode")}</span>
-          <select className="h-10 w-full rounded-md border bg-background px-3" value={value.collectionMode} onChange={(event) => setValue((current) => ({ ...current, collectionMode: event.target.value }))}>
-            <option value="agent">{t("settings.monitoringModeAgent")}</option><option value="direct">{t("settings.monitoringModeDirect")}</option>
+          <span className="text-muted-foreground">
+            {t("settings.monitoringMode")}
+          </span>
+          <select
+            className="h-10 w-full rounded-md border bg-background px-3"
+            value={value.collectionMode}
+            onChange={(event) =>
+              setValue((current) => ({
+                ...current,
+                collectionMode: event.target.value,
+              }))
+            }
+          >
+            <option value="agent">{t("settings.monitoringModeAgent")}</option>
+            <option value="direct">{t("settings.monitoringModeDirect")}</option>
           </select>
         </label>
-        <p className="text-sm text-muted-foreground md:col-span-2">{t("settings.monitoringPrometheusManaged")}</p>
+        <p className="text-sm text-muted-foreground md:col-span-2">
+          {t("settings.monitoringPrometheusManaged")}
+        </p>
         <label className="flex items-center gap-3 text-sm md:col-span-2">
-          <input type="checkbox" checked={value.grafanaEnabled} onChange={(event) => setValue((current) => ({ ...current, grafanaEnabled: event.target.checked }))} />
+          <input
+            type="checkbox"
+            checked={value.grafanaEnabled}
+            onChange={(event) =>
+              setValue((current) => ({
+                ...current,
+                grafanaEnabled: event.target.checked,
+              }))
+            }
+          />
           <span>{t("settings.monitoringGrafanaEnabled")}</span>
         </label>
         <label className="space-y-1 text-sm md:col-span-2">
-          <span className="text-muted-foreground">{t("settings.monitoringGrafanaURL")}</span>
-          <input className="h-10 w-full rounded-md border bg-background px-3" value={value.grafanaURL || ""} onChange={(event) => setValue((current) => ({ ...current, grafanaURL: event.target.value }))} placeholder="https://grafana.internal" />
+          <span className="text-muted-foreground">
+            {t("settings.monitoringGrafanaURL")}
+          </span>
+          <input
+            className="h-10 w-full rounded-md border bg-background px-3"
+            value={value.grafanaURL || ""}
+            onChange={(event) =>
+              setValue((current) => ({
+                ...current,
+                grafanaURL: event.target.value,
+              }))
+            }
+            placeholder="https://grafana.internal"
+          />
         </label>
         <div className="md:col-span-2">
-          <Button onClick={saveMonitoring} disabled={saving || settings.loading}><CheckCircle2 className="h-4 w-4" />{t("settings.monitoringSave")}</Button>
+          <Button
+            onClick={saveMonitoring}
+            disabled={saving || settings.loading}
+          >
+            <CheckCircle2 className="h-4 w-4" />
+            {t("settings.monitoringSave")}
+          </Button>
         </div>
       </CardContent>
     </Card>
@@ -2629,7 +3052,10 @@ function SettingsField({
         step={field.step}
         value={String(value[field.key] ?? "")}
         onChange={(event) =>
-          onChange((current) => ({ ...current, [field.key]: event.target.value }))
+          onChange((current) => ({
+            ...current,
+            [field.key]: event.target.value,
+          }))
         }
         className="h-10 w-full rounded-md border bg-background px-3"
       />
@@ -2651,7 +3077,12 @@ function SettingsFieldsCard({
     <Card>
       <CardContent className="grid gap-4 pt-5 md:grid-cols-2">
         {fields.map((field) => (
-          <SettingsField key={field.key} field={field} value={value} onChange={onChange} />
+          <SettingsField
+            key={field.key}
+            field={field}
+            value={value}
+            onChange={onChange}
+          />
         ))}
       </CardContent>
     </Card>
@@ -2670,7 +3101,11 @@ function SettingsInfoItem({
   return (
     <div className="min-w-0 rounded-lg border bg-muted/20 p-3">
       <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={`mt-1 break-all text-sm font-medium ${mono ? "font-mono" : ""}`}>{value}</p>
+      <p
+        className={`mt-1 break-all text-sm font-medium ${mono ? "font-mono" : ""}`}
+      >
+        {value}
+      </p>
     </div>
   );
 }
@@ -2746,8 +3181,7 @@ export function BackupsPage({ hostId: preferredHostId }: HostPageProps = {}) {
     canUseCapability,
     hostReadyMessage,
     hostAvailabilityState,
-  } =
-    useCoreHosts(preferredHostId);
+  } = useCoreHosts(preferredHostId);
   const hostReady = canUseCapability("database");
   const [engine, setEngine] = useState("mysql");
   const [credentialId, setCredentialId] = useState("");

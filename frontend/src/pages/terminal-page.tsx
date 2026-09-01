@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { coreApi } from "@/api/core";
 import { v8Api } from "@/api/v8";
-import { hasCapability } from "@/api/capabilities";
+import { hasCapabilityMatrix } from "@/api/capabilities";
 import {
   normalizeTerminalInput,
   terminalOutputFromFrame,
@@ -94,9 +94,7 @@ export function TerminalPage({
     hostId &&
     capabilities.data &&
     !capabilities.error &&
-    (mode === "direct" || capabilities.data.agent.status === "online") &&
-    (mode === "direct" ||
-      hasCapability(capabilities.data.agent.capabilities, "terminal")),
+    hasCapabilityMatrix(capabilities.data.capabilityMatrix, "terminal"),
   );
   const ready = requestedReady ?? capabilityReady;
   const availabilityState = resolveHostAvailability({
@@ -115,7 +113,11 @@ export function TerminalPage({
     (capabilities.loading
       ? t("core.loading")
       : capabilities.error
-        ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "terminal", connectionMode: mode }) || errorMessage(capabilities.error, t)
+        ? hostAvailabilityMessage(availabilityState, t, {
+            isAdmin: true,
+            capability: "terminal",
+            connectionMode: mode,
+          }) || errorMessage(capabilities.error, t)
         : hostAvailabilityMessage(availabilityState, t, {
             isAdmin: true,
             capability: "terminal",

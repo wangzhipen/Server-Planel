@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { coreApi } from "@/api/core";
 import { v8Api } from "@/api/v8";
-import { hasCapability } from "@/api/capabilities";
+import { hasCapabilityMatrix } from "@/api/capabilities";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { useAsync } from "@/hooks/use-async";
 import { useAppStore } from "@/stores/app-store";
@@ -136,9 +136,7 @@ export function DatabaseManagementPage({
     hostId &&
     capabilities.data &&
     !capabilities.error &&
-    (mode === "direct" || capabilities.data.agent.status === "online") &&
-    (mode === "direct" ||
-      hasCapability(capabilities.data.agent.capabilities, "database")),
+    hasCapabilityMatrix(capabilities.data.capabilityMatrix, "databases"),
   );
   const ready = requestedReady ?? readyByCapability;
   const availabilityState = resolveHostAvailability({

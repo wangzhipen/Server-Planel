@@ -37,6 +37,7 @@ export interface CoreDatabaseResponse { success: boolean; response?: Record<stri
 export interface CoreUserResponse { success: boolean; user: Record<string, any>; [key: string]: unknown; }
 export interface CoreUserHostsResponse { success: boolean; hostIds: string[]; [key: string]: unknown; }
 export interface CoreHostGrant { hostId: string; }
+export interface CoreHostSelectionInput { hostId: string; }
 export interface CoreSettingsResponse { success: boolean; settings: Record<string, any>; [key: string]: unknown; }
 export interface CoreBackupInput { kind: string; }
 export interface CoreBackupListResponse { success: boolean; backups: Array<Record<string, any>>; [key: string]: unknown; }
@@ -112,6 +113,7 @@ export declare const SERVER_PANEL_CORE_API: {
   restoreDatabase(hostId: string, payload: CoreDatabaseInput, options?: CoreRequestOptions): Promise<CoreDatabaseResponse>;
   listApps(options?: CoreRequestOptions): Promise<CoreAppCatalogResponse>;
   getFeatures(options?: CoreRequestOptions): Promise<CoreFeaturesResponse>;
+  setSelectedHost(hostId: string, options?: CoreRequestOptions): Promise<CoreResult>;
   terminalURL(hostId: string, mode?: string): string;
   fileURL(hostId: string, mode?: string): string;
   contractVersion: string;

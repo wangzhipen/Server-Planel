@@ -27,7 +27,7 @@ import {
 } from "@/api/v8";
 import { useAsync } from "@/hooks/use-async";
 import { useAppStore } from "@/stores/app-store";
-import { hasCapability } from "@/api/capabilities";
+import { hasCapabilityMatrix } from "@/api/capabilities";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -265,17 +265,11 @@ export function AIAssistantPage() {
   );
   const hostReady = Boolean(
     hostCapabilities.data &&
-    !hostCapabilities.error &&
-    (String(
-      hosts.data?.hosts.find((item) => item.id === selectedHostId)
-        ?.connectionMode || "agent",
-    ).toLowerCase() === "direct" ||
-      hostCapabilities.data.agent.status === "online") &&
-    (String(
-      hosts.data?.hosts.find((item) => item.id === selectedHostId)
-        ?.connectionMode || "agent",
-    ).toLowerCase() === "direct" ||
-      hasCapability(hostCapabilities.data.agent.capabilities, "monitoring")),
+      !hostCapabilities.error &&
+      hasCapabilityMatrix(
+        hostCapabilities.data.capabilityMatrix,
+        "monitoring",
+      ),
   );
   const selectedHost = hosts.data?.hosts.find((item) => item.id === selectedHostId);
   const availabilityState = resolveHostAvailability({

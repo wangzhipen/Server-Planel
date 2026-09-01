@@ -508,8 +508,23 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 			if s.services.Hosts == nil {
 				return errors.New("host permission is unavailable")
 			}
-			_, err := s.services.Hosts.AuthorizeHost(actor, v8HostID(path))
-			return err
+			hostIDs := compactHostIDs(v8HostID(path), request.URL.Query().Get("hostId"))
+			if len(hostIDs) == 0 && strings.HasPrefix(path, "/api/v8/core/") {
+				var err error
+				hostIDs, err = s.v8CoreRequestHostIDs(request, principal)
+				if err != nil {
+					return err
+				}
+			}
+			if len(hostIDs) == 0 {
+				return errors.New("host permission is unavailable")
+			}
+			for _, hostID := range hostIDs {
+				if _, err := s.services.Hosts.AuthorizeHost(actor, hostID); err != nil {
+					return err
+				}
+			}
+			return nil
 		default:
 			return errors.New("V8 route permission is not configured")
 		}
@@ -518,9 +533,9 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		if s.services.Audit == nil {
 			return
 		}
-		hostID := ""
-		if strings.HasPrefix(request.URL.Path, "/api/v8/hosts/") {
-			hostID = v8HostID(request.URL.Path)
+		hostID := v8HostID(request.URL.Path)
+		if hostID == "" {
+			hostID = strings.TrimSpace(request.URL.Query().Get("hostId"))
 		}
 		outcome := "success"
 		if status >= http.StatusBadRequest {
@@ -540,7 +555,16 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		TrustContractHeader: true,
 	})
 	service := hostservice.NewHostService(hostrepository.NewAccessAdapter(s.services.Hosts), s.services.HostManager)
-	v8api.RegisterHostRoutes(gateway.API(), v8api.NewHostHandler(service, agentv8service.NewService(s.services.Hosts, s.services.Agents, s.services.Inventory, agentv8service.Options{Operations: s.services.Operations, Audit: s.services.Audit})))
+	if s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
+		gateway.WebSocket("/agent", &agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, Agents: s.services.Agents, Desktop: s.services.RemoteDesktop, Audit: s.services.Audit})
+	}
+	if s.services.Terminal != nil {
+		gateway.WebSocket("/terminal", s.services.Terminal)
+	}
+	if s.services.DirectFiles != nil {
+		gateway.WebSocket("/files", s.services.DirectFiles)
+	}
+	v8api.RegisterHostRoutes(gateway.API(), v8api.NewHostHandler(service, agentv8service.NewService(s.services.Hosts, s.services.Agents, s.services.Inventory, agentv8service.Options{Operations: s.services.Operations, Audit: s.services.Audit, DirectCapabilities: directCapabilityNames(s.services)})))
 	v8api.RegisterDashboardRoutes(gateway.API(), v8api.NewDashboardHandler(dashboardv8service.NewService(s.services.Dashboard)))
 	monitoringHandler := v8api.NewMonitoringHandler(s.services.Observability, s.services.MonitoringDeployment, s.services.MonitoringSettings, s.services.Alerts, v8api.MonitoringSummaryReaders{
 		Applications: func(ctx context.Context, actor hosts.User) map[string]int {
@@ -633,6 +657,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	}
 	v8api.RegisterAIRoutes(gateway.API(), v8api.NewAIHandler(aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit)))
 	v8api.RegisterSessionRoutes(gateway.API(), v8api.NewSessionHandler())
+	registerReactCoreRoutes(gateway.API(), s)
 	return gateway
 }
 
@@ -640,6 +665,17 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 // independent from Gin route registration so the contract coverage test can
 // verify every generated V8 route is fail-closed and authorized.
 func v8RoutePermission(path, method string) (string, bool) {
+	if strings.HasPrefix(path, "/ws/v8/") {
+		switch path {
+		case "/ws/v8/agent", "/ws/v8/terminal", "/ws/v8/files":
+			return "host-access", method == http.MethodGet
+		default:
+			return "", false
+		}
+	}
+	if strings.HasPrefix(path, "/api/v8/core") {
+		return v8CoreRoutePermission(path, method)
+	}
 	if path == "/api/v8/session" && method == http.MethodGet {
 		return "authenticated", true
 	}
@@ -903,7 +939,7 @@ func v8RoutePermission(path, method string) (string, bool) {
 }
 
 func v8HostID(path string) string {
-	prefixes := []string{"/api/v8/hosts/", "/api/v8/monitoring/hosts/"}
+	prefixes := []string{"/api/v8/hosts/", "/api/v8/monitoring/hosts/", "/api/v8/core/hosts/"}
 	prefix := ""
 	for _, candidate := range prefixes {
 		if strings.HasPrefix(path, candidate) {
@@ -2547,42 +2583,50 @@ func (s *Server) ready(writer http.ResponseWriter, request *http.Request) {
 		writer.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	checks := map[string]bool{
-		"database":                     s.services.Database != nil,
-		"auth_session":                 s.services.Auth != nil && s.services.Database != nil,
+	requiredChecks := map[string]bool{
+		"database":          s.services.Database != nil,
+		"auth_session":      s.services.Auth != nil && s.services.Database != nil,
+		"frontend_manifest": s.frontendManifestOK && s.runtimeMeta.FrontendHash != "",
+		"contract_hash":     s.runtimeMeta.APIContractHash != "",
+		"backend_version":   strings.TrimSpace(s.runtimeMeta.ServerVersion) != "",
+		"frontend_version":  strings.TrimSpace(s.runtimeMeta.FrontendVersion) != "" && s.runtimeMeta.FrontendVersion == s.runtimeMeta.ServerVersion,
+		"feature_manifest":  strings.TrimSpace(s.runtimeMeta.FeatureManifestHash) != "",
+		"agent_protocol":    strings.TrimSpace(s.runtimeMeta.AgentProtocolVersion) != "",
+		"schema_compatible": s.runtimeMeta.DatabaseSchemaVersion == runtimecontract.CurrentSchemaVersion,
+	}
+	optionalChecks := map[string]bool{
 		"agent":                        s.services.Agents != nil && s.services.AgentTunnel != nil && s.services.AgentSessions != nil,
 		"monitoring":                   s.services.Monitor != nil,
 		"transfer":                     s.services.Transfers != nil,
 		"remote_desktop":               s.services.RemoteDesktop != nil,
-		"frontend_manifest":            s.frontendManifestOK && s.runtimeMeta.FrontendHash != "",
-		"contract_hash":                s.runtimeMeta.APIContractHash != "",
-		"backend_version":              strings.TrimSpace(s.runtimeMeta.ServerVersion) != "",
-		"frontend_version":             strings.TrimSpace(s.runtimeMeta.FrontendVersion) != "" && s.runtimeMeta.FrontendVersion == s.runtimeMeta.ServerVersion,
-		"feature_manifest":             strings.TrimSpace(s.runtimeMeta.FeatureManifestHash) != "",
-		"agent_protocol":               strings.TrimSpace(s.runtimeMeta.AgentProtocolVersion) != "",
-		"schema_compatible":            s.runtimeMeta.DatabaseSchemaVersion == runtimecontract.CurrentSchemaVersion,
 		"mcp":                          s.services.MCPRegistry != nil && s.services.MCP != nil && s.services.MCPRegistry.InitializationError() == nil,
 		"provider_capability_contract": s.services.AI == nil || strings.TrimSpace(s.currentProviderCapabilityHash()) != "",
 	}
-	if checks["database"] {
+	if requiredChecks["database"] {
 		ctx, cancel := context.WithTimeout(request.Context(), 2*time.Second)
-		checks["database"] = s.services.Database.PingContext(ctx) == nil
+		requiredChecks["database"] = s.services.Database.PingContext(ctx) == nil
 		cancel()
-		checks["auth_session"] = checks["database"] && s.services.Auth != nil
+		requiredChecks["auth_session"] = requiredChecks["database"] && s.services.Auth != nil
 	}
 	ready := true
-	for _, ok := range checks {
+	for _, ok := range requiredChecks {
 		ready = ready && ok
+	}
+	degraded := false
+	for _, ok := range optionalChecks {
+		degraded = degraded || !ok
 	}
 	status := http.StatusOK
 	state := "ready"
 	if !ready {
 		status = http.StatusServiceUnavailable
 		state = "not_ready"
+	} else if degraded {
+		state = "degraded"
 	}
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 	writer.WriteHeader(status)
-	_ = json.NewEncoder(writer).Encode(map[string]any{"status": state, "version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "apiVersionHash": s.runtimeMeta.APIVersionHash, "schemaHash": s.runtimeMeta.SchemaHash, "pluginHash": s.runtimeMeta.PluginHash, "v8ContractHash": s.runtimeMeta.V8ContractHash, "mcpContract": s.currentMCPContractHash(), "providerCapabilityHash": s.currentProviderCapabilityHash(), "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
+	_ = json.NewEncoder(writer).Encode(map[string]any{"status": state, "degraded": degraded, "version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "apiVersionHash": s.runtimeMeta.APIVersionHash, "schemaHash": s.runtimeMeta.SchemaHash, "pluginHash": s.runtimeMeta.PluginHash, "v8ContractHash": s.runtimeMeta.V8ContractHash, "mcpContract": s.currentMCPContractHash(), "providerCapabilityHash": s.currentProviderCapabilityHash(), "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": requiredChecks, "optionalChecks": optionalChecks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
 }
 
 func (s *Server) transferAPI(writer http.ResponseWriter, request *http.Request) {

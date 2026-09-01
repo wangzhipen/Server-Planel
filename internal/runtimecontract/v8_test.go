@@ -3,7 +3,15 @@ package runtimecontract
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/dapenginfo/server-panel-v4/internal/migration"
 )
+
+func TestRuntimeSchemaVersionMatchesLatestMigration(t *testing.T) {
+	if CurrentSchemaVersion != migration.CurrentSchemaVersion {
+		t.Fatalf("runtime schema version=%d migration schema version=%d", CurrentSchemaVersion, migration.CurrentSchemaVersion)
+	}
+}
 
 func TestV8RuntimeManifestContainsVersionSchemaPluginAndContractHashes(t *testing.T) {
 	metadata := NewMetadata("frontend", "plugin", CurrentSchemaVersion)

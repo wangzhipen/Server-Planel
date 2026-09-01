@@ -24,19 +24,22 @@ import (
 
 var (
 	// Release builds inject the target version through deploy/build-release.sh;
-	// retain the historical development default so older fixture tests and
-	// local tooling remain backwards compatible.
-	BuildVersion = "v7.2.1"
+	// the source default remains on the current V8.9 contract so embedded
+	// manifests and local candidate runs have the same identity.
+	BuildVersion = "v8.9.0"
 	BuildCommit  = "dev"
 	BuildTime    = "unknown"
 )
 
 const (
-	APIVersion            = "v4/v6/v7/v8"
-	APIContractVersion    = contract.Version
-	AgentProtocolVersion  = "v4"
-	MinAgentVersion       = "7.0.1"
-	CurrentSchemaVersion  = 13
+	APIVersion           = "v4/v6/v7/v8"
+	APIContractVersion   = contract.Version
+	AgentProtocolVersion = "v4"
+	MinAgentVersion      = "7.0.1"
+	// Keep the runtime readiness contract aligned with the latest forward
+	// migration. A mismatch makes a freshly opened database permanently
+	// report /ready=503 even though migration has completed successfully.
+	CurrentSchemaVersion  = 14
 	RuntimeEventKeepalive = "runtime.ready"
 	// Canonical V7.3 event names. The legacy dotted names remain accepted by
 	// the broker so V7.2 browsers can reconnect during a rolling upgrade.
