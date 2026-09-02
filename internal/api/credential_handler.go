@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -16,12 +17,18 @@ type CredentialReader interface {
 
 type CredentialWriter interface {
 	Store(string, string, string, string) (credentials.Public, error)
+	Update(string, string, string, string) (credentials.Public, error)
 	Delete(string) error
 }
 
+type CredentialReferenceChecker interface {
+	CredentialUsage(string) (int, error)
+}
+
 type CredentialHandler struct {
-	reader CredentialReader
-	writer CredentialWriter
+	reader     CredentialReader
+	writer     CredentialWriter
+	references CredentialReferenceChecker
 }
 
 func NewCredentialHandler(reader CredentialReader, writers ...CredentialWriter) *CredentialHandler {
@@ -30,6 +37,13 @@ func NewCredentialHandler(reader CredentialReader, writers ...CredentialWriter) 
 		handler.writer = writers[0]
 	}
 	return handler
+}
+
+func (h *CredentialHandler) SetReferenceChecker(checker CredentialReferenceChecker) *CredentialHandler {
+	if h != nil {
+		h.references = checker
+	}
+	return h
 }
 
 func RegisterCredentialRoutes(group *gin.RouterGroup, handler *CredentialHandler) {
@@ -88,14 +102,21 @@ func (h *CredentialHandler) save(c *gin.Context, pathID string) {
 	if id == "" {
 		id = "credential-" + uuid.NewString()
 	}
-	public, err := h.writer.Store(id, strings.TrimSpace(input.Username), input.Password, input.PrivateKey)
+	store := h.writer.Store
+	status := http.StatusCreated
+	if pathID != "" {
+		id = strings.TrimSpace(pathID)
+		store = h.writer.Update
+		status = http.StatusOK
+	}
+	public, err := store(id, strings.TrimSpace(input.Username), input.Password, input.PrivateKey)
 	if err != nil {
+		if pathID != "" && errors.Is(err, credentials.ErrNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "credential not found"})
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "credential metadata is invalid"})
 		return
-	}
-	status := http.StatusOK
-	if pathID == "" {
-		status = http.StatusCreated
 	}
 	c.JSON(status, gin.H{"success": true, "credential": publicCredential(public)})
 }
@@ -112,6 +133,17 @@ func (h *CredentialHandler) Delete(c *gin.Context) {
 	if id == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "credential id is required"})
 		return
+	}
+	if h.references != nil {
+		usageCount, err := h.references.CredentialUsage(id)
+		if err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "credential usage unavailable"})
+			return
+		}
+		if usageCount > 0 {
+			c.JSON(http.StatusConflict, gin.H{"success": false, "code": "CREDENTIAL_IN_USE", "message": "credential is referenced by hosts", "usageCount": usageCount})
+			return
+		}
 	}
 	if err := h.writer.Delete(id); err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "credential not found"})

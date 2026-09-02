@@ -644,7 +644,9 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterDeploymentRoutes(gateway.API(), v8api.NewDeploymentHandler(s.services.Deployment))
 	v8api.RegisterAppCenterRoutes(gateway.API(), v8api.NewAppCenterHandler(s.services.AppCenter))
 	v8api.RegisterBackupRoutes(gateway.API(), v8api.NewBackupHandler(s.services.BackupCenter))
-	v8api.RegisterCredentialRoutes(gateway.API(), v8api.NewCredentialHandler(s.services.Credentials, s.services.Credentials))
+	credentialHandler := v8api.NewCredentialHandler(s.services.Credentials, s.services.Credentials)
+	credentialHandler.SetReferenceChecker(s.services.Hosts)
+	v8api.RegisterCredentialRoutes(gateway.API(), credentialHandler)
 	var aiProviders interface {
 		List(context.Context) []ai.ProviderPublic
 		Get(context.Context, string) (ai.ProviderPublic, bool)
@@ -2253,6 +2255,17 @@ func (s *Server) credentialAPI(writer http.ResponseWriter, request *http.Request
 		if id == "" || strings.Contains(id, "/") {
 			writeAPIError(writer, http.StatusBadRequest, "credential id is required")
 			return
+		}
+		if s.services.Hosts != nil {
+			usageCount, err := s.services.Hosts.CredentialUsage(id)
+			if err != nil {
+				writeAPIError(writer, http.StatusServiceUnavailable, "credential usage unavailable")
+				return
+			}
+			if usageCount > 0 {
+				writeAPIError(writer, http.StatusConflict, "CREDENTIAL_IN_USE: credential is referenced by hosts")
+				return
+			}
 		}
 		if err := s.services.Credentials.Delete(id); err != nil {
 			writeAPIError(writer, http.StatusNotFound, "credential not found")

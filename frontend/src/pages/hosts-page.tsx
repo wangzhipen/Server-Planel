@@ -87,6 +87,10 @@ export function HostsPage({
     password: "",
     privateKey: "",
   });
+  function resetCredentialDialog() {
+    setCredentialDialogOpen(false);
+    setCredentialDraft({ username: "", password: "", privateKey: "" });
+  }
   const hosts = useAsync(
     (signal) =>
       v8Api
@@ -206,8 +210,7 @@ export function HostsPage({
         t("core.operationFailed"),
       );
       setDraft((value) => ({ ...value, credentialId: response.credential.id }));
-      setCredentialDraft({ username: "", password: "", privateKey: "" });
-      setCredentialDialogOpen(false);
+      resetCredentialDialog();
       credentials.reload();
       toast(t("hosts.credentialSaved"));
     } catch (error) {
@@ -384,7 +387,10 @@ export function HostsPage({
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => setCredentialDialogOpen(true)}
+                    onClick={() => {
+                      setCredentialDraft({ username: "", password: "", privateKey: "" });
+                      setCredentialDialogOpen(true);
+                    }}
                   >
                     <Plus className="h-4 w-4" />
                     <KeyRound className="h-4 w-4" />
@@ -581,7 +587,7 @@ export function HostsPage({
       <Dialog
         open={credentialDialogOpen}
         onOpenChange={(open) => {
-          if (!open && !credentialSaving) setCredentialDialogOpen(false);
+          if (!open && !credentialSaving) resetCredentialDialog();
         }}
       >
         <DialogContent>
@@ -640,7 +646,7 @@ export function HostsPage({
                 type="button"
                 variant="outline"
                 disabled={credentialSaving}
-                onClick={() => setCredentialDialogOpen(false)}
+                onClick={resetCredentialDialog}
               >
                 {t("common.cancel")}
               </Button>

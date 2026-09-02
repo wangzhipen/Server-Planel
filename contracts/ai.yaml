@@ -120,11 +120,11 @@ schema:
   V8AICreateConversation:
     fields:
       title: string
-      hostId: string
+      hostId: string?
   V8AIConversationUpdate:
     fields:
       title: string
-      hostId: string
+      hostId: string?
   V8AIConversationList:
     fields:
       success: boolean
@@ -145,7 +145,7 @@ schema:
       model: string
       conversationId: string
       messages: object[]
-      hostId: string
+      hostId: string?
       contextType: string
       reasoning: boolean
   V8AIDiagnosticRequest:

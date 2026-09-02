@@ -49,3 +49,15 @@ func TestServiceRejectsDuplicateExplicitID(t *testing.T) {
 		t.Fatalf("duplicate explicit id error=%v", err)
 	}
 }
+
+func TestAccessResolverCountsCredentialReferencesIncludingDisabledHosts(t *testing.T) {
+	resolver := NewAccessResolver(NewMemoryRepository(
+		Host{ID: "active", CredentialID: "credential-1", Enabled: true},
+		Host{ID: "disabled", CredentialID: "credential-1", Enabled: false},
+		Host{ID: "other", CredentialID: "credential-2", Enabled: true},
+	), nil)
+	count, err := resolver.CredentialUsage(" credential-1 ")
+	if err != nil || count != 2 {
+		t.Fatalf("credential usage = %d, %v", count, err)
+	}
+}

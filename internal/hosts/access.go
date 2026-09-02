@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -81,6 +82,30 @@ func (r *AccessResolver) AuthorizeHost(user User, hostID string) (Host, error) {
 		return Host{}, ErrDenied
 	}
 	return host, nil
+}
+
+// CredentialUsage reports how many hosts retain a reference to a credential.
+// It includes disabled hosts because re-enabling one after an unsafe delete
+// would still leave a broken persisted reference.
+func (r *AccessResolver) CredentialUsage(credentialID string) (int, error) {
+	if r == nil || r.repository == nil {
+		return 0, errors.New("host repository unavailable")
+	}
+	credentialID = strings.TrimSpace(credentialID)
+	if credentialID == "" {
+		return 0, nil
+	}
+	items, err := r.repository.List()
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, item := range items {
+		if strings.TrimSpace(item.CredentialID) == credentialID {
+			count++
+		}
+	}
+	return count, nil
 }
 func (r *AccessResolver) allowed(userID, hostID string) (bool, error) {
 	if r.access != nil {

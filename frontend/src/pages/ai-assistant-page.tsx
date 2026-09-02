@@ -29,7 +29,7 @@ import { useAsync } from "@/hooks/use-async";
 import { useAppStore } from "@/stores/app-store";
 import { hasCapabilityMatrix } from "@/api/capabilities";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
-import { canSubmitAIChat } from "@/lib/ai-submit";
+import { canSubmitAIChat, optionalAIHostId } from "@/lib/ai-submit";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -286,10 +286,6 @@ export function AIAssistantPage() {
   });
   const hostAvailabilityHint = hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "monitoring" });
   useEffect(() => {
-    if (!selectedHostId && hosts.data?.hosts[0])
-      setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
-  }, [hosts.data, selectedHostId, setSelectedHostId]);
-  useEffect(() => {
     if (!selectedProviderId && providerOptions[0])
       setSelectedProviderId(providerID(providerOptions[0]));
     if (
@@ -394,7 +390,7 @@ export function AIAssistantPage() {
       if (conversationAction.kind === "rename") {
         const result = await v8Api.updateAIConversation(conversationAction.id, {
           title: conversationAction.title.trim(),
-          hostId: selectedHostId,
+          ...optionalAIHostId(selectedHostId),
         });
         if (result.success !== true) throw new Error(t("ai.requestFailed"));
         toast(t("ai.conversationUpdated"));
@@ -441,7 +437,7 @@ export function AIAssistantPage() {
       if (!activeConversationId) {
         const created = await v8Api.createAIConversation({
           title: content.slice(0, 80),
-          hostId: selectedHostId,
+          ...optionalAIHostId(selectedHostId),
         });
         if (created.success !== true) throw new Error(t("ai.requestFailed"));
         activeConversationId = String(
@@ -456,7 +452,7 @@ export function AIAssistantPage() {
       const payload: V8AIChatRequest = {
         contextType: "ai-assistant",
         conversationId: activeConversationId,
-        hostId: selectedHostId,
+        ...optionalAIHostId(selectedHostId),
         messages: nextMessages.map((message) => ({
           role: message.role,
           content: message.content,

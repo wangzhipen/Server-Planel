@@ -14,6 +14,10 @@ import (
 
 type credentialReaderStub struct{}
 
+type credentialReferenceStub struct{ count int }
+
+func (s credentialReferenceStub) CredentialUsage(string) (int, error) { return s.count, nil }
+
 func (credentialReaderStub) Public() ([]credentials.Public, error) {
 	return []credentials.Public{{
 		ID:          "database-prod",
@@ -93,6 +97,14 @@ func TestCredentialHandlerStoresAndDeletesSecretsOnlyForAdmin(t *testing.T) {
 	}
 
 	record = httptest.NewRecorder()
+	request = httptest.NewRequest(http.MethodPatch, "/api/v8/credentials/missing", strings.NewReader(`{"username":"root","password":"secret"}`))
+	request.Header.Set("Content-Type", "application/json")
+	engine.ServeHTTP(record, request)
+	if record.Code != http.StatusNotFound || !strings.Contains(record.Body.String(), "credential not found") {
+		t.Fatalf("missing credential update response=%d %s", record.Code, record.Body.String())
+	}
+
+	record = httptest.NewRecorder()
 	engine.ServeHTTP(record, httptest.NewRequest(http.MethodDelete, "/api/v8/credentials/"+items[0].ID, nil))
 	if record.Code != http.StatusOK || !strings.Contains(record.Body.String(), `"success":true`) {
 		t.Fatalf("credential delete response=%d %s", record.Code, record.Body.String())
@@ -121,5 +133,45 @@ func TestCredentialHandlerRejectsMemberWrites(t *testing.T) {
 	engine.ServeHTTP(record, request)
 	if record.Code != http.StatusForbidden || !strings.Contains(record.Body.String(), "admin access required") {
 		t.Fatalf("member credential write response=%d %s", record.Code, record.Body.String())
+	}
+}
+
+func TestCredentialHandlerRejectsDeleteWhenCredentialIsReferenced(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	resolver, err := credentials.NewResolver(
+		credentials.NewMemoryRepository(),
+		base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := gin.New()
+	group := engine.Group("/api/v8")
+	group.Use(func(c *gin.Context) {
+		c.Set("server.panel.principal", server.Principal{ID: "admin-1", Role: "admin"})
+		c.Next()
+	})
+	handler := NewCredentialHandler(resolver, resolver).SetReferenceChecker(credentialReferenceStub{count: 2})
+	RegisterCredentialRoutes(group, handler)
+
+	request := httptest.NewRequest(http.MethodPost, "/api/v8/credentials", strings.NewReader(`{"username":"root","password":"secret"}`))
+	request.Header.Set("Content-Type", "application/json")
+	record := httptest.NewRecorder()
+	engine.ServeHTTP(record, request)
+	if record.Code != http.StatusCreated {
+		t.Fatalf("credential create response=%d %s", record.Code, record.Body.String())
+	}
+	items, err := resolver.Public()
+	if err != nil || len(items) != 1 {
+		t.Fatalf("credential metadata=%#v err=%v", items, err)
+	}
+
+	record = httptest.NewRecorder()
+	engine.ServeHTTP(record, httptest.NewRequest(http.MethodDelete, "/api/v8/credentials/"+items[0].ID, nil))
+	if record.Code != http.StatusConflict || !strings.Contains(record.Body.String(), "CREDENTIAL_IN_USE") || !strings.Contains(record.Body.String(), `"usageCount":2`) {
+		t.Fatalf("referenced credential delete response=%d %s", record.Code, record.Body.String())
+	}
+	if _, err := resolver.Resolve(items[0].ID); err != nil {
+		t.Fatalf("referenced credential was deleted: %v", err)
 	}
 }

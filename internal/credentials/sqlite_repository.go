@@ -26,6 +26,9 @@ func (r *sqliteRepository) Get(id string) (Record, error) {
 	var password, privateKey sql.NullString
 	err := r.database.QueryRow(`SELECT id, username, encrypted_password, encrypted_private_key FROM credentials WHERE id = ?`, id).Scan(&row.ID, &row.Username, &password, &privateKey)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Record{}, ErrNotFound
+		}
 		return Record{}, err
 	}
 	row.Password, row.PrivateKey = password.String, privateKey.String
@@ -37,7 +40,7 @@ func (r *sqliteRepository) Delete(id string) error {
 		return err
 	}
 	if changed, _ := result.RowsAffected(); changed == 0 {
-		return errors.New("credential does not exist")
+		return ErrNotFound
 	}
 	return nil
 }

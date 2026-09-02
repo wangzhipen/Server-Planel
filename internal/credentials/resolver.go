@@ -5,6 +5,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,8 @@ type Public struct {
 	ID, Username               string
 	HasPassword, HasPrivateKey bool
 }
+
+var ErrNotFound = errors.New("credential does not exist")
 
 func (p Public) String() string { return p.Username }
 
@@ -50,6 +53,23 @@ func NewResolver(repository Repository, encodedKey string) (*Resolver, error) {
 	return &Resolver{repository: repository, aead: aead}, nil
 }
 func (r *Resolver) Store(id, username, password, privateKey string) (Public, error) {
+	return r.store(id, username, password, privateKey)
+}
+
+func (r *Resolver) Update(id, username, password, privateKey string) (Public, error) {
+	if r == nil || r.repository == nil || id == "" {
+		return Public{}, ErrNotFound
+	}
+	if _, err := r.repository.Get(id); err != nil {
+		if errors.Is(err, ErrNotFound) || errors.Is(err, sql.ErrNoRows) {
+			return Public{}, ErrNotFound
+		}
+		return Public{}, err
+	}
+	return r.store(id, username, password, privateKey)
+}
+
+func (r *Resolver) store(id, username, password, privateKey string) (Public, error) {
 	if id == "" || username == "" || (password == "" && privateKey == "") {
 		return Public{}, errors.New("credential metadata is invalid")
 	}
@@ -197,13 +217,13 @@ func (r *memoryRepository) Put(row Record) error { r.rows[row.ID] = row; return 
 func (r *memoryRepository) Get(id string) (Record, error) {
 	row, ok := r.rows[id]
 	if !ok {
-		return Record{}, errors.New("credential does not exist")
+		return Record{}, ErrNotFound
 	}
 	return row, nil
 }
 func (r *memoryRepository) Delete(id string) error {
 	if _, ok := r.rows[id]; !ok {
-		return errors.New("credential does not exist")
+		return ErrNotFound
 	}
 	delete(r.rows, id)
 	return nil
