@@ -267,6 +267,9 @@ export function DiagnosticPage({
       setRawReport(report);
       setSections(splitDiagnosticReport(report, t));
       setStatus("completed");
+      // Refresh the audit-backed history after a successful run so the
+      // completed diagnostic is immediately available for review and retry.
+      history.reload();
     } catch (error) {
       if (controller.signal.aborted) return;
       setStatus(null);

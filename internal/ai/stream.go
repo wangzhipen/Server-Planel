@@ -23,6 +23,10 @@ const (
 	maxChatMessages = 8
 	maxMessageChars = 2000
 	maxProviderBody = 8 << 20
+	// Hosted reasoning models may spend more than a minute preparing a
+	// response when the read-only host context is attached. Keep streaming
+	// requests bounded without rejecting a healthy, slower provider.
+	providerStreamTimeout = 180 * time.Second
 )
 
 type streamEvent struct {
@@ -126,7 +130,7 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 	}
 	client := s.cfg.HTTPClient
 	if client == nil {
-		client = &http.Client{Timeout: 75 * time.Second}
+		client = &http.Client{Timeout: providerStreamTimeout}
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
@@ -184,7 +188,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	}
 	client := s.cfg.HTTPClient
 	if client == nil {
-		client = &http.Client{Timeout: 75 * time.Second}
+		client = &http.Client{Timeout: providerStreamTimeout}
 	}
 	providerMessages := make([]map[string]any, 0, len(messages)+6)
 	for _, message := range messages {
@@ -298,7 +302,7 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 	}
 	client := s.cfg.HTTPClient
 	if client == nil {
-		client = &http.Client{Timeout: 75 * time.Second}
+		client = &http.Client{Timeout: providerStreamTimeout}
 	}
 	providerMessages := make([]map[string]any, 0, len(messages)+4)
 	for index, message := range messages {

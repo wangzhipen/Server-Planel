@@ -283,7 +283,11 @@ func (s *ProviderStore) Test(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	client := &http.Client{Timeout: 10 * time.Second}
+	// Some hosted reasoning models take longer than ten seconds even for the
+	// one-token connection probe. Keep the probe bounded, but allow the
+	// provider enough time to return a valid response before classifying it as
+	// unavailable.
+	client := &http.Client{Timeout: 45 * time.Second}
 	body := `{"model":` + jsonString(stored.Model) + `,"stream":false,"messages":[{"role":"user","content":"ping"}],"max_tokens":1}`
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(body))
 	if err != nil {

@@ -1,5 +1,7 @@
 import {
   FormEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+  PointerEvent as ReactPointerEvent,
   useCallback,
   useEffect,
   useMemo,
@@ -8,14 +10,18 @@ import {
 } from "react";
 import {
   Bot,
+  GripVertical,
   Loader2,
+  Minimize2,
   MessageSquare,
+  RotateCcw,
   Send,
   ShieldCheck,
   Sparkles,
   Pencil,
   Trash2,
   UserRound,
+  X,
 } from "lucide-react";
 import {
   providerID,
@@ -59,6 +65,20 @@ interface ChatMessage {
   content: string;
   tool?: ToolResult;
 }
+
+type WindowPosition = { x: number; y: number };
+
+type FloatingDragState = {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  origin: WindowPosition;
+  moved: boolean;
+};
+
+const floatingWindowStorageKey = "server-panel-ai-window-position-v2";
+const floatingPanelWidth = 520;
+const floatingPanelHeight = 680;
 
 type StreamPayload = {
   type?: string;
@@ -220,6 +240,21 @@ export function AIAssistantPage() {
   const [conversationActionBusy, setConversationActionBusy] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const loadAbortRef = useRef<AbortController | null>(null);
+  const floatingWindowRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<FloatingDragState | null>(null);
+  const launcherDraggedRef = useRef(false);
+  const [floatingOpen, setFloatingOpen] = useState(false);
+  const [floatingMinimized, setFloatingMinimized] = useState(false);
+  const [launcherPosition, setLauncherPosition] = useState<WindowPosition>({
+    x: 24,
+    y: 88,
+  });
+  const launcherPositionRef = useRef<WindowPosition>({ x: 24, y: 88 });
+  const [floatingPosition, setFloatingPosition] = useState<WindowPosition>({
+    x: 24,
+    y: 88,
+  });
+  const [dragging, setDragging] = useState(false);
   const requestVersion = useRef(0);
   const conversationLoadVersion = useRef(0);
   const providerOptions = useMemo(
@@ -251,7 +286,8 @@ export function AIAssistantPage() {
     () =>
       (conversations.data?.conversations || []).filter(
         (item) =>
-          !selectedHostId || String(item.hostId || "") === selectedHostId,
+          !selectedHostId ||
+          String(item.hostId || item.defaultHostId || "") === selectedHostId,
       ),
     [conversations.data, selectedHostId],
   );
@@ -290,6 +326,136 @@ export function AIAssistantPage() {
     capabilityKnown: Boolean(hostCapabilities.data && !hostCapabilities.error),
   });
   const hostAvailabilityHint = hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "monitoring" });
+  const clampFloatingPosition = useCallback((candidate: WindowPosition, size?: { width: number; height: number }): WindowPosition => {
+    if (typeof window === "undefined") return candidate;
+    const panel = floatingWindowRef.current;
+    const width = size?.width || panel?.offsetWidth || Math.min(floatingPanelWidth, window.innerWidth - 24);
+    const height = size?.height || panel?.offsetHeight || Math.min(floatingPanelHeight, window.innerHeight - 96);
+    return {
+      x: Math.min(Math.max(candidate.x, 12), Math.max(12, window.innerWidth - width - 12)),
+      y: Math.min(Math.max(candidate.y, 64), Math.max(64, window.innerHeight - height - 12)),
+    };
+  }, []);
+  const defaultLauncherPosition = useCallback(
+    () =>
+      typeof window === "undefined"
+        ? { x: 24, y: 88 }
+        : clampFloatingPosition(
+            { x: window.innerWidth - 72, y: window.innerHeight - 144 },
+            { width: 56, height: 56 },
+          ),
+    [clampFloatingPosition],
+  );
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(floatingWindowStorageKey);
+      if (stored) {
+        const parsed = JSON.parse(stored) as Partial<WindowPosition>;
+        if (typeof parsed.x === "number" && typeof parsed.y === "number") {
+          const position = clampFloatingPosition(
+            { x: parsed.x, y: parsed.y },
+            { width: 56, height: 56 },
+          );
+          launcherPositionRef.current = position;
+          setLauncherPosition(position);
+          setFloatingPosition(position);
+        }
+      } else {
+        const position = defaultLauncherPosition();
+        launcherPositionRef.current = position;
+        setLauncherPosition(position);
+        setFloatingPosition(position);
+      }
+    } catch {
+      const position = defaultLauncherPosition();
+      launcherPositionRef.current = position;
+      setLauncherPosition(position);
+      setFloatingPosition(position);
+    }
+  }, [clampFloatingPosition, defaultLauncherPosition]);
+  useEffect(() => {
+    const onResize = () =>
+      floatingOpen
+        ? setFloatingPosition((current) => clampFloatingPosition(current))
+        : setLauncherPosition((current) =>
+            clampFloatingPosition(current, { width: 56, height: 56 }),
+          );
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [clampFloatingPosition, floatingOpen]);
+  useEffect(() => {
+    if (floatingOpen) setFloatingPosition((current) => clampFloatingPosition(current));
+  }, [clampFloatingPosition, floatingOpen]);
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        floatingWindowStorageKey,
+        JSON.stringify(floatingOpen ? floatingPosition : launcherPosition),
+      );
+    } catch {
+      // Storage is optional; dragging remains available when it is disabled.
+    }
+  }, [floatingOpen, floatingPosition, launcherPosition]);
+  function handleFloatingPointerDown(event: ReactPointerEvent<HTMLElement>, allowInteractive = false) {
+    if (event.button !== 0 || (!allowInteractive && (event.target as HTMLElement).closest("button,select,input,textarea,a"))) return;
+    launcherDraggedRef.current = false;
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      origin: floatingOpen ? floatingPosition : launcherPositionRef.current,
+      moved: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragging(true);
+  }
+  function handleFloatingPointerMove(event: ReactPointerEvent<HTMLElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) >= 4) {
+      drag.moved = true;
+      launcherDraggedRef.current = true;
+    }
+    const nextPosition = clampFloatingPosition({
+      x: drag.origin.x + event.clientX - drag.startX,
+      y: drag.origin.y + event.clientY - drag.startY,
+    }, floatingOpen ? undefined : { width: 56, height: 56 });
+    if (floatingOpen) setFloatingPosition(nextPosition);
+    else {
+      launcherPositionRef.current = nextPosition;
+      setLauncherPosition(nextPosition);
+    }
+  }
+  function stopFloatingDrag(event?: ReactPointerEvent<HTMLElement>) {
+    if (event && dragRef.current?.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    setDragging(false);
+  }
+  function handleFloatingKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
+    const distance = event.shiftKey ? 64 : 16;
+    const delta = {
+      ArrowLeft: { x: -distance, y: 0 },
+      ArrowRight: { x: distance, y: 0 },
+      ArrowUp: { x: 0, y: -distance },
+      ArrowDown: { x: 0, y: distance },
+    }[event.key as "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown"];
+    if (!delta) return;
+    event.preventDefault();
+    if (floatingOpen) {
+      setFloatingPosition((current) =>
+        clampFloatingPosition({ x: current.x + delta.x, y: current.y + delta.y }),
+      );
+    } else {
+      setLauncherPosition((current) => {
+        const next = clampFloatingPosition(
+          { x: current.x + delta.x, y: current.y + delta.y },
+          { width: 56, height: 56 },
+        );
+        launcherPositionRef.current = next;
+        return next;
+      });
+    }
+  }
   useEffect(() => {
     if (!selectedHostId && hosts.data?.hosts[0])
       setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
@@ -561,22 +727,134 @@ export function AIAssistantPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
-        <div>
-          <p className="text-2xl font-semibold tracking-tight">
-            {t("ai.title")}
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t("ai.description")}
-          </p>
+    <div className="relative min-h-[calc(100vh-13rem)]">
+      {!floatingOpen ? (
+        <div
+          className="fixed z-50"
+          style={{ left: launcherPosition.x, top: launcherPosition.y }}
+        >
+          <Button
+            type="button"
+            size="icon"
+            className="relative h-14 w-14 rounded-full shadow-xl ring-4 ring-primary/15 transition-transform hover:scale-105"
+            onClick={(event) => {
+              if (launcherDraggedRef.current) {
+                launcherDraggedRef.current = false;
+                event.preventDefault();
+                return;
+              }
+              setFloatingPosition(
+                clampFloatingPosition(launcherPositionRef.current, {
+                  width: Math.min(floatingPanelWidth, window.innerWidth - 24),
+                  height: Math.min(floatingPanelHeight, window.innerHeight - 96),
+                }),
+              );
+              setFloatingOpen(true);
+            }}
+            onPointerDown={(event) => handleFloatingPointerDown(event, true)}
+            onPointerMove={handleFloatingPointerMove}
+            onPointerUp={stopFloatingDrag}
+            onPointerCancel={stopFloatingDrag}
+            onKeyDown={handleFloatingKeyDown}
+            aria-label={t("ai.openWindow")}
+            title={t("ai.openWindow")}
+          >
+            <Bot className="h-6 w-6" />
+            <span
+              className={`absolute right-0.5 top-0.5 h-3 w-3 rounded-full border-2 border-primary ${provider ? "bg-emerald-400" : "bg-amber-400"}`}
+              aria-hidden="true"
+            />
+          </Button>
         </div>
+      ) : (
+        <div
+          ref={floatingWindowRef}
+          role="dialog"
+          aria-label={t("ai.floatingWindow")}
+          className="fixed z-50 flex w-[min(520px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border bg-background/95 shadow-2xl backdrop-blur supports-[backdrop-filter]:bg-background/85"
+          style={{ left: floatingPosition.x, top: floatingPosition.y, maxHeight: "min(680px,calc(100vh - 96px))" }}
+        >
+          <div
+            className={`flex shrink-0 items-center justify-between gap-2 border-b bg-muted/70 px-3 py-2.5 select-none ${dragging ? "cursor-grabbing" : "cursor-grab"}`}
+            onPointerDown={handleFloatingPointerDown}
+            onPointerMove={handleFloatingPointerMove}
+            onPointerUp={stopFloatingDrag}
+            onPointerCancel={stopFloatingDrag}
+            onKeyDown={handleFloatingKeyDown}
+            tabIndex={0}
+            aria-label={t("ai.dragWindow")}
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <GripVertical className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <div className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
+                <Bot className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold">{t("ai.title")}</p>
+                <p className="truncate text-xs text-muted-foreground">{t("ai.description")}</p>
+              </div>
+              <Badge variant={provider ? "success" : "warning"} className="hidden shrink-0 sm:inline-flex">
+                {provider ? t("ai.connected") : t("ai.waitingProvider")}
+              </Badge>
+            </div>
+            <div className="flex shrink-0 items-center gap-1" onPointerDown={(event) => event.stopPropagation()}>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                aria-label={t("ai.resetWindowPosition")}
+                title={t("ai.resetWindowPosition")}
+                onClick={() => setFloatingPosition(clampFloatingPosition({ x: 24, y: 88 }))}
+              >
+                <RotateCcw className="h-4 w-4" />
+              </Button>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                aria-label={floatingMinimized ? t("ai.restoreWindow") : t("ai.minimizeWindow")}
+                title={floatingMinimized ? t("ai.restoreWindow") : t("ai.minimizeWindow")}
+                onClick={() => setFloatingMinimized((value) => !value)}
+              >
+                <Minimize2 className="h-4 w-4" />
+              </Button>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                aria-label={t("ai.closeWindow")}
+                title={t("ai.closeWindow")}
+                onClick={() => {
+                  const nextLauncherPosition = clampFloatingPosition(floatingPosition, {
+                    width: 56,
+                    height: 56,
+                  });
+                  launcherPositionRef.current = nextLauncherPosition;
+                  setLauncherPosition(nextLauncherPosition);
+                  setFloatingOpen(false);
+                }}
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+          {floatingMinimized ? (
+            <div className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+              <span className="truncate text-muted-foreground">{t("ai.minimizedHint")}</span>
+              <Button type="button" size="sm" variant="outline" onClick={() => setFloatingMinimized(false)}>
+                {t("ai.restoreWindow")}
+              </Button>
+            </div>
+          ) : (
+            <div className="min-h-0 overflow-auto p-3">
+      <div className="mb-3 flex flex-col justify-between gap-2">
+        <p className="text-sm text-muted-foreground">{t("ai.description")}</p>
         <div className="flex flex-wrap gap-2">
           <select
             aria-label={t("common.selectHost")}
             value={selectedHostId}
             onChange={(event) => setSelectedHostId(event.target.value)}
-            className="h-10 rounded-md border bg-background px-3 text-sm"
+            className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
           >
             <option value="">{t("common.selectHost")}</option>
             {hosts.data?.hosts.map((host) => (
@@ -592,7 +870,7 @@ export function AIAssistantPage() {
               setSelectedProviderId(event.target.value);
               setModelOverride("");
             }}
-            className="h-10 max-w-56 rounded-md border bg-background px-3 text-sm"
+            className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
             disabled={!providerOptions.length}
           >
             <option value="">{t("ai.provider")}</option>
@@ -610,7 +888,7 @@ export function AIAssistantPage() {
             aria-label={t("ai.model")}
             value={activeModel}
             onChange={(event) => setModelOverride(event.target.value)}
-            className="h-10 max-w-56 rounded-md border bg-background px-3 text-sm"
+            className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
             disabled={!provider}
           >
             <option value="">{t("ai.model")}</option>
@@ -633,8 +911,8 @@ export function AIAssistantPage() {
           </Badge>
         </div>
       </div>
-      <section className="grid gap-6 xl:grid-cols-[1fr_.34fr]">
-        <Card className="min-h-[620px]">
+      <section className="grid gap-3">
+        <Card className="min-h-[420px]">
           <CardHeader>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -655,8 +933,8 @@ export function AIAssistantPage() {
               </Badge>
             </div>
           </CardHeader>
-          <CardContent className="flex min-h-[500px] flex-col">
-            <div className="flex-1 space-y-4 overflow-auto rounded-xl bg-muted/30 p-4">
+          <CardContent className="flex min-h-[340px] flex-col">
+            <div className="flex-1 space-y-3 overflow-auto rounded-xl bg-muted/30 p-3">
               {messages.map((message, index) => (
                 <div
                   key={String(index) + message.role}
@@ -681,7 +959,7 @@ export function AIAssistantPage() {
                   </div>
                   <div
                     className={
-                      "max-w-[80%] rounded-xl px-4 py-3 text-sm leading-6 " +
+                        "max-w-[80%] rounded-xl px-3 py-2 text-sm leading-6 " +
                       (message.role === "user"
                         ? "bg-primary text-primary-foreground"
                         : "bg-card shadow-sm")
@@ -711,7 +989,7 @@ export function AIAssistantPage() {
                 </Button>
               </div>
             )}
-            <form onSubmit={submit} className="mt-4 flex gap-3">
+            <form onSubmit={submit} className="mt-3 flex gap-2">
               <Textarea
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
@@ -746,7 +1024,7 @@ export function AIAssistantPage() {
             </form>
           </CardContent>
         </Card>
-        <div className="space-y-4">
+        <div className="space-y-3">
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
@@ -823,7 +1101,7 @@ export function AIAssistantPage() {
                             {title}
                           </span>
                           <span className="mt-1 block truncate text-muted-foreground">
-                            {String(item.hostId || selectedHostId || "—")} ·{" "}
+                            {String(item.hostId || item.defaultHostId || selectedHostId || "—")} ·{" "}
                             {String(item.providerId || item.provider || "—")} ·{" "}
                             {String(item.updatedAt || item.createdAt || "")}
                           </span>
@@ -939,6 +1217,10 @@ export function AIAssistantPage() {
           </div>
         </DialogContent>
       </Dialog>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

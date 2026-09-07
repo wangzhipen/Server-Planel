@@ -2,12 +2,14 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -421,7 +423,14 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 			if s.services.Hosts == nil {
 				return errors.New("host permission is unavailable")
 			}
-			_, err := s.services.Hosts.AuthorizeHost(actor, v8HostID(path))
+			hostID := v8HostID(path)
+			if path == "/api/v8/ai/diagnostics" {
+				hostID = v8BodyHostID(request)
+			}
+			if hostID == "" {
+				return errors.New("host id is required")
+			}
+			_, err := s.services.Hosts.AuthorizeHost(actor, hostID)
 			return err
 		default:
 			return errors.New("V8 route permission is not configured")
@@ -728,6 +737,25 @@ func v8HostID(path string) string {
 		return ""
 	}
 	return strings.Split(remainder, "/")[0]
+}
+
+func v8BodyHostID(request *http.Request) string {
+	if request == nil || request.Body == nil {
+		return ""
+	}
+	payload, err := io.ReadAll(io.LimitReader(request.Body, 1<<20))
+	if err != nil {
+		return ""
+	}
+	_ = request.Body.Close()
+	request.Body = io.NopCloser(bytes.NewReader(payload))
+	var input struct {
+		HostID string `json:"hostId"`
+	}
+	if json.Unmarshal(payload, &input) != nil {
+		return ""
+	}
+	return strings.TrimSpace(input.HostID)
 }
 
 func (s *Server) currentMCPContractHash() string {
