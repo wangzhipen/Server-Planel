@@ -257,6 +257,19 @@ export function AIAssistantPage() {
   const [dragging, setDragging] = useState(false);
   const requestVersion = useRef(0);
   const conversationLoadVersion = useRef(0);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("floating") !== "1") return;
+    setFloatingOpen(true);
+    params.delete("floating");
+    const nextQuery = params.toString();
+    window.history.replaceState(
+      {},
+      "",
+      `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ""}`,
+    );
+  }, []);
   const providerOptions = useMemo(
     () =>
       [
