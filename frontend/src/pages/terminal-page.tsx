@@ -87,6 +87,7 @@ export function TerminalPage({
       enabled: Boolean(hostId && hosts.data && host),
       passSignal: true,
       dedupKey: hostId ? `terminal-capabilities:${hostId}` : undefined,
+      cacheTtlMs: 5000,
     },
   );
   const mode = String(host?.connectionMode || "agent").toLowerCase();

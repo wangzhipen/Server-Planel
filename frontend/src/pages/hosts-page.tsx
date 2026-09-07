@@ -120,6 +120,7 @@ export function HostsPage({
       dedupKey: selectedHostId
         ? "host-capabilities-" + selectedHostId
         : undefined,
+      cacheTtlMs: 5000,
     },
   );
   const system = capabilities.data?.system;

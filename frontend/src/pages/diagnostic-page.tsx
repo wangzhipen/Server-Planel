@@ -135,6 +135,7 @@ export function DiagnosticPage({
       dedupKey: activeHostId
         ? `diagnostic-capabilities:${activeHostId}`
         : undefined,
+      cacheTtlMs: 5000,
     },
   );
   const selectedHost = hosts.data?.hosts.find(

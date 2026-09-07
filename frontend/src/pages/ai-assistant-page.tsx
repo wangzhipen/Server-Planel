@@ -211,6 +211,7 @@ export function AIAssistantPage() {
       dedupKey: selectedHostId
         ? `ai-host-capabilities:${selectedHostId}`
         : undefined,
+      cacheTtlMs: 5000,
     },
   );
   const conversations = useAsync(

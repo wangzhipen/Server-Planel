@@ -17,6 +17,11 @@ export interface UseAsyncOptions<T> {
   passSignal?: boolean;
   /** Shared key for in-flight request deduplication across hook instances. */
   dedupKey?: string;
+  /**
+   * Optional short-lived response cache for read-only data. A reload always
+   * bypasses this cache; mutations should call the returned reload function.
+   */
+  cacheTtlMs?: number;
   isEmpty?: (data: T) => boolean;
 }
 
@@ -33,6 +38,7 @@ interface InFlightEntry<T> {
 // request alive until the last observer leaves; otherwise unmounting the
 // first observer aborts the shared promise for everyone else.
 const inFlight = new Map<string, InFlightEntry<unknown>>();
+const responseCache = new Map<string, { data: unknown; cachedAt: number }>();
 
 export interface RequestGate {
   begin(): { token: number; signal: AbortSignal };
@@ -121,6 +127,22 @@ export function useAsync<T>(
       error: undefined,
     }));
 
+    const cacheTtlMs = Math.max(0, options.cacheTtlMs ?? 0);
+    if (options.dedupKey && cacheTtlMs > 0 && reloadToken === 0) {
+      const cached = responseCache.get(options.dedupKey);
+      if (cached && Date.now() - cached.cachedAt <= cacheTtlMs) {
+        const empty = options.isEmpty?.(cached.data as T) === true;
+        setState({
+          data: cached.data as T,
+          status: empty ? "empty" : "success",
+          loading: false,
+          refreshing: false,
+        });
+        return () => gate.invalidate();
+      }
+      if (cached) responseCache.delete(options.dedupKey);
+    }
+
     const existing = options.dedupKey
       ? (inFlight.get(options.dedupKey) as InFlightEntry<T> | undefined)
       : undefined;
@@ -146,6 +168,9 @@ export function useAsync<T>(
         if (options.dedupKey && inFlight.get(options.dedupKey) === entry)
           inFlight.delete(options.dedupKey);
         if (!gate.isCurrent(request.token)) return;
+        if (options.dedupKey && cacheTtlMs > 0) {
+          responseCache.set(options.dedupKey, { data, cachedAt: Date.now() });
+        }
         const empty = options.isEmpty?.(data) === true;
         setState({
           data,
@@ -183,6 +208,7 @@ export function useAsync<T>(
     enabled,
     options.passSignal,
     options.dedupKey,
+    options.cacheTtlMs,
   ]);
 
   const reload = useCallback(() => setReloadToken((value) => value + 1), []);

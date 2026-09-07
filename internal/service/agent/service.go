@@ -132,7 +132,8 @@ func (s *Service) Capabilities(ctx context.Context, actor hosts.User, hostID str
 		return Capabilities{}, err
 	}
 	result := Capabilities{HostID: hostID, Software: []SoftwareCapability{}, Services: []ServiceCapability{}}
-	if strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct") {
+	isDirect := strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct")
+	if isDirect {
 		// A direct host has no Agent heartbeat to describe. Probe the same
 		// read-only overview operation used by the workspace so a successful
 		// capabilities request also proves the configured SSH credential and
@@ -193,7 +194,7 @@ func (s *Service) Capabilities(ctx context.Context, actor hosts.User, hostID str
 		result.Services = storedServices
 		applySystemInventory(&result.System, items)
 	}
-	if strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct") && s.software != nil && len(result.Software) == 0 {
+	if isDirect && s.software != nil && len(result.Software) == 0 {
 		// Direct hosts do not have Agent inventory rows. Use the existing
 		// read-only software inventory executor so the V8 software page still
 		// reports real package/service presence instead of an empty list.

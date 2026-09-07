@@ -139,6 +139,7 @@ export function ServicesPage({
       dedupKey: activeHostId
         ? `services-capabilities:${activeHostId}`
         : undefined,
+      cacheTtlMs: 5000,
     },
   );
   const connectionMode = String(

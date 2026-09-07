@@ -21,7 +21,7 @@ export function SoftwarePage({ hostId: preferredHostId, locked = false, hostRead
   const hosts = useAsync(v8Api.listHosts, []);
   useEffect(() => { if (!preferredHostId && !selectedHostId && hosts.data?.hosts[0]) setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false }); }, [hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
   const selectedHost = hosts.data?.hosts.find((host) => host.id === activeHostId);
-  const capabilities = useAsync(() => activeHostId && selectedHost ? v8Api.getHostCapabilities(activeHostId) : Promise.resolve(undefined), [activeHostId, Boolean(selectedHost), t], { enabled: Boolean(activeHostId && hosts.data && selectedHost) });
+  const capabilities = useAsync(() => activeHostId && selectedHost ? v8Api.getHostCapabilities(activeHostId) : Promise.resolve(undefined), [activeHostId, Boolean(selectedHost), t], { enabled: Boolean(activeHostId && hosts.data && selectedHost), dedupKey: activeHostId ? `software-page-capabilities:${activeHostId}` : undefined, cacheTtlMs: 5000 });
   const connectionMode = String(selectedHost?.connectionMode || "agent").toLowerCase();
   const agent = capabilities.data?.agent;
   const capabilityReady = Boolean(activeHostId && capabilities.data && !capabilities.error && (connectionMode === "direct" || agent?.status === "online") && (connectionMode === "direct" || hasCapability(agent?.capabilities, "software")));

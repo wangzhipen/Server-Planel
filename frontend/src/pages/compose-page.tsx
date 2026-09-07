@@ -78,6 +78,7 @@ export function ComposePage({
       dedupKey: activeHostId
         ? `compose-capabilities:${activeHostId}`
         : undefined,
+      cacheTtlMs: 5000,
     },
   );
   const connectionMode = String(

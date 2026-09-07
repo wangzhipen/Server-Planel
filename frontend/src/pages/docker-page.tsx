@@ -148,6 +148,7 @@ export function DockerPage({
       dedupKey: activeHostId
         ? "docker-capabilities-" + activeHostId
         : undefined,
+      cacheTtlMs: 5000,
     },
   );
   const connectionMode = String(

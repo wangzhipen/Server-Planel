@@ -174,6 +174,7 @@ function useFileHost(preferredHostId?: string) {
       enabled: Boolean(hostId && hosts.data && host),
       passSignal: true,
       dedupKey: hostId ? "files-capabilities-" + hostId : undefined,
+      cacheTtlMs: 5000,
     },
   );
   const mode = String(host?.connectionMode || "agent").toLowerCase();

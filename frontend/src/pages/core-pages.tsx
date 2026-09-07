@@ -242,6 +242,7 @@ function useCoreHosts(preferredHostId?: string) {
       enabled: Boolean(activeHostId && hosts.data && host),
       passSignal: true,
       dedupKey: activeHostId ? `host-capabilities:${activeHostId}` : undefined,
+      cacheTtlMs: 5000,
     },
   );
   const connectionMode = String(host?.connectionMode || "agent").toLowerCase();
@@ -409,6 +410,7 @@ export function HostWorkspacePage({
       enabled: Boolean(hosts.data && host),
       passSignal: true,
       dedupKey: "workspace-capabilities-" + hostId,
+      cacheTtlMs: 5000,
     },
   );
   const connectionMode = String(host?.connectionMode || "agent").toLowerCase();

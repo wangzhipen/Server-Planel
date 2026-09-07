@@ -115,6 +115,7 @@ function useSoftwareHost(preferredHostId?: string) {
       enabled: Boolean(hostId && hosts.data && host),
       passSignal: true,
       dedupKey: hostId ? `software-capabilities:${hostId}` : undefined,
+      cacheTtlMs: 5000,
     },
   );
   const mode = String(host?.connectionMode || "agent").toLowerCase();
