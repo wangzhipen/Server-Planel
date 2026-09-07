@@ -282,6 +282,8 @@ export function DockerPage({
         setNetworkDetail(JSON.stringify(response || result, null, 2));
       toast(t("core.operationSuccess"));
       snapshot.reload();
+      if (action === "network_create" || action === "network_remove")
+        networks.reload();
     } catch (error) {
       toast(t("core.operationFailed"), errorMessage(error, t));
     } finally {

@@ -278,7 +278,10 @@ export const APP_ROUTES: AppRoute[] = [
 ];
 
 export const APP_BASE_PATH = (
-  import.meta.env.VITE_APP_BASE_PATH || "/"
+  // The release bundle is served from /app. Keep that prefix in client-side
+  // navigation so a deep-link refresh stays in the V8 React application
+  // instead of falling through to the legacy server-rendered UI.
+  import.meta.env.VITE_APP_BASE_PATH || "/app"
 ).replace(/\/+$/, "");
 
 export function appPath(path: string): string {

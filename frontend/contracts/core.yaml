@@ -153,6 +153,16 @@ routes:
     path: /api/v4/software/tasks/{taskId}
     response: CoreSoftwareTaskResponse
     permission: authenticated
+  - name: software.task.start
+    method: POST
+    path: /api/v4/software/tasks/{taskId}/start
+    response: CoreSoftwareTaskResponse
+    permission: authenticated
+  - name: software.task.cancel
+    method: POST
+    path: /api/v4/software/tasks/{taskId}/cancel
+    response: CoreSoftwareTaskResponse
+    permission: authenticated
   - name: software.task.logs
     method: GET
     path: /api/v4/software/tasks/{taskId}/logs

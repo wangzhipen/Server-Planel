@@ -2,6 +2,7 @@ package software
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -29,6 +30,17 @@ func TestCatalogAndBundlePlanAreAllowlisted(t *testing.T) {
 	}
 	if _, err := ValidateTargetDir("relative/path"); !errors.Is(err, ErrInvalidTargetDir) {
 		t.Fatalf("relative target err=%v", err)
+	}
+}
+
+func TestCatalogJSONUsesCoreContractFieldNames(t *testing.T) {
+	payload, err := json.Marshal(ListCatalog()[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(payload)
+	if !strings.Contains(text, `"id":"apache"`) || strings.Contains(text, `"ID"`) {
+		t.Fatalf("catalog JSON=%s", text)
 	}
 }
 

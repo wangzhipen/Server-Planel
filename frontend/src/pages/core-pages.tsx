@@ -699,7 +699,7 @@ function WorkspaceOverview({
     [t("hosts.architecture"), system.architecture],
     [t("core.cpu"), system.cpuModel || system.cpu],
     [t("core.memory"), memory.totalBytes || memory.total_bytes || memory.total],
-    [t("docker.size"), disk?.mountpoint || disk?.usage || disk?.percent],
+    [t("docker.size"), disk?.usage ?? disk?.percent ?? disk?.mountpoint],
     [t("hosts.lastHeartbeat"), agent.lastHeartbeat],
     ["IP", firstIP],
     ["Agent", agent.version],

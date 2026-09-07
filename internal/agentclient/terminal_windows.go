@@ -41,9 +41,13 @@ func (p *windowsPipe) Write(value []byte) (int, error) {
 func (p *windowsPipe) Close() error { return windows.CloseHandle(p.handle) }
 
 func startTerminal(ctx context.Context, command string, args []string, cols, rows int) (terminalProcess, error) {
+	// PowerShell must remain interactive when attached to a ConPTY.  The
+	// `-Command -` form requires a redirected standard input handle and exits
+	// immediately under a pseudo-console.  Run the UTF-8 setup as the startup
+	// command instead, and keep `-NoExit` so subsequent PTY input is consumed.
 	if strings.EqualFold(filepath.Base(command), "powershell.exe") {
 		const utf8Setup = "$utf8=[Text.UTF8Encoding]::new($false);[Console]::InputEncoding=$utf8;[Console]::OutputEncoding=$utf8;$OutputEncoding=$utf8"
-		args = []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-NoExit", "-Command", utf8Setup}
+		args = []string{"-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-NoExit", "-Command", utf8Setup}
 	}
 	var ptyInput, commandInput windows.Handle
 	if err := windows.CreatePipe(&ptyInput, &commandInput, nil, 0); err != nil {

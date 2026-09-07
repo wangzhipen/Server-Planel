@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 
 	agentmodel "github.com/dapenginfo/server-panel-v4/internal/agent"
@@ -9,7 +10,9 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
+	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
+	softwareservice "github.com/dapenginfo/server-panel-v4/internal/software"
 )
 
 type fakeAccess struct{}
@@ -25,6 +28,18 @@ type fakeAgents struct{}
 
 func (fakeAgents) ByHost(context.Context, string) (agentmodel.Record, error) {
 	return agentmodel.Record{AgentID: "agent-1", HostID: "host-1", Version: "8.1.0", Status: "online", Identity: protocol.Identity{OS: "Linux", OSVersion: "24.04", Kernel: "6.8", Architecture: "amd64", Capabilities: []string{"inventory"}}}, nil
+}
+
+type missingAgents struct{}
+
+func (missingAgents) ByHost(context.Context, string) (agentmodel.Record, error) {
+	return agentmodel.Record{}, sql.ErrNoRows
+}
+
+type directAccess struct{}
+
+func (directAccess) AuthorizeHost(_ hosts.User, hostID string) (hosts.Host, error) {
+	return hosts.Host{ID: hostID, ConnectionMode: "direct"}, nil
 }
 
 type fakeInventory struct{}
@@ -43,6 +58,21 @@ func (fakeInventory) List(context.Context, string) ([]inventory.Item, error) {
 
 type fakeOperations struct {
 	last protocol.OperationRequest
+}
+
+type fakeMonitor struct{ sample monitoring.Sample }
+
+func (f fakeMonitor) Collect(context.Context, hosts.User, string) (monitoring.Sample, error) {
+	return f.sample, nil
+}
+
+type fakeSoftwareInventory struct{}
+
+func (fakeSoftwareInventory) Installed(context.Context, hosts.User, string) ([]softwareservice.Installation, error) {
+	return []softwareservice.Installation{
+		{ID: "docker", Installed: true, Version: "1.13.1", Source: "direct", ServiceStatus: "installed"},
+		{ID: "nginx", Available: true, Installed: false, Source: "direct", ServiceStatus: "absent"},
+	}, nil
 }
 
 type fakeAudit struct{ events []audit.Event }
@@ -90,6 +120,45 @@ func TestAgentCapabilityNormalizeTest(t *testing.T) {
 	if containsCapability(values, "docker.write") {
 		t.Fatalf("unexpected unbounded capability in %#v", values)
 	}
+}
+
+func TestCapabilitiesAllowsDirectHostWithoutAgentRecord(t *testing.T) {
+	service := NewService(directAccess{}, missingAgents{}, nil, Options{Operations: &fakeOperations{}, Monitor: fakeMonitor{sample: monitoring.Sample{Hostname: "web01", OS: "Linux", Kernel: "3.10.0", Architecture: "x86_64", CPU: monitoring.CPUSample{Usage: 12, Cores: 4}, Memory: monitoring.MemorySample{TotalBytes: 2 << 30, UsedBytes: 1 << 30, AvailableBytes: 1 << 30}, Disk: []monitoring.DiskSample{{Mount: "/", Usage: 42}}, Network: []monitoring.NetworkSample{{Interface: "lo", Addresses: []string{"127.0.0.1/8"}}, {Interface: "eth0", Addresses: []string{"192.0.2.10/24"}}}}}})
+	result, err := service.Capabilities(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "direct-host")
+	if err != nil {
+		t.Fatalf("direct host without agent should remain readable: %v", err)
+	}
+	if result.HostID != "direct-host" || result.Agent.Status != "online" || result.Agent.Version != "direct" || result.System.Hostname != "web01" || result.System.Kernel != "3.10.0" || result.System.CPUModel == "" || result.System.Memory["total"] == "" || len(result.System.Disks) != 1 || len(result.System.IPs) != 1 || result.System.IPs[0] != "192.0.2.10/24" {
+		t.Fatalf("unexpected direct capability result: %#v", result)
+	}
+}
+
+func TestApplySystemInventoryPreservesDirectSampleWhenInventoryIsEmpty(t *testing.T) {
+	system := SystemInfo{Memory: map[string]string{"total": "2.0 GiB"}, Disks: []map[string]any{{"mountpoint": "/"}}, Network: []map[string]any{{"interface": "eth0"}}}
+	applySystemInventory(&system, nil)
+	if system.Memory["total"] == "" || len(system.Disks) != 1 || len(system.Network) != 1 {
+		t.Fatalf("direct sample was cleared by empty inventory: %#v", system)
+	}
+}
+
+func TestCapabilitiesUsesDirectSoftwareInventoryWhenAgentInventoryIsEmpty(t *testing.T) {
+	service := NewService(directAccess{}, missingAgents{}, fakeInventoryEmpty{}, Options{
+		Monitor:  fakeMonitor{sample: monitoring.Sample{OS: "Linux"}},
+		Software: fakeSoftwareInventory{},
+	})
+	result, err := service.Capabilities(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "direct-host")
+	if err != nil {
+		t.Fatalf("direct capabilities error: %v", err)
+	}
+	if len(result.Software) != 2 || result.Software[0].Name != "docker" || !result.Software[0].Installed || result.Software[1].Status != "absent" {
+		t.Fatalf("direct software capabilities = %#v", result.Software)
+	}
+}
+
+type fakeInventoryEmpty struct{}
+
+func (fakeInventoryEmpty) List(context.Context, string) ([]inventory.Item, error) {
+	return nil, nil
 }
 
 func TestAgentCapabilityPermissionTest(t *testing.T) {

@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { APP_ROUTES, appPath, routeFromPath, routeMetadata, settingsSectionFromPath } from "./routes";
+import { APP_BASE_PATH, APP_ROUTES, appPath, routeFromPath, routeMetadata, settingsSectionFromPath } from "./routes";
 
 describe("route metadata and compatibility paths", () => {
+  it("keeps V8 navigation under the React application base path", () => {
+    expect(appPath("/hosts")).toBe(`${APP_BASE_PATH}/hosts`);
+  });
+
   it("keeps one canonical dashboard and splits settings sections", () => {
     expect(routeFromPath(appPath("/"))).toBe("dashboard");
     expect(routeFromPath(appPath("/overview"))).toBe("dashboard");
+    expect(routeFromPath(appPath("/apps"))).toBe("apps");
+    expect(routeFromPath(appPath("/apps/installed"))).toBe("apps");
+    expect(routeFromPath(appPath("/apps/instances/demo"))).toBe("apps");
     expect(settingsSectionFromPath(appPath("/settings"))).toBe("general");
     expect(settingsSectionFromPath(appPath("/settings/appearance"))).toBe("appearance");
     expect(settingsSectionFromPath(appPath("/settings/ai"))).toBe("ai");

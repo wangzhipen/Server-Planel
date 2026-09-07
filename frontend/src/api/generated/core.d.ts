@@ -77,6 +77,8 @@ export declare const SERVER_PANEL_CORE_API: {
   listSoftwareTasks(options?: CoreRequestOptions): Promise<CoreSoftwareTaskListResponse>;
   createSoftwareTask(payload: CoreSoftwareTaskInput, options?: CoreRequestOptions): Promise<CoreSoftwareTaskResponse>;
   getSoftwareTask(taskId: string, options?: CoreRequestOptions): Promise<CoreSoftwareTaskResponse>;
+  startSoftwareTask(taskId: string, options?: CoreRequestOptions): Promise<CoreSoftwareTaskResponse>;
+  cancelSoftwareTask(taskId: string, options?: CoreRequestOptions): Promise<CoreSoftwareTaskResponse>;
   getSoftwareTaskLogs(taskId: string, options?: CoreRequestOptions): Promise<CoreSoftwareTaskLogsResponse>;
   listAudit(options?: CoreRequestOptions): Promise<CoreAuditListResponse>;
   listUsers(options?: CoreRequestOptions): Promise<CoreUserListResponse>;

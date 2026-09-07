@@ -260,6 +260,10 @@ export function SoftwareManagementPage({
         targetDir: "/opt/server-panel/software",
       });
       if (response.success !== true) throw new Error(t("core.operationFailed"));
+      const taskId = String((response as { task?: { id?: unknown } }).task?.id || "");
+      if (!taskId) throw new Error(t("core.operationFailed"));
+      const started = await coreApi.startSoftwareTask(taskId);
+      if (started.success !== true) throw new Error(t("core.operationFailed"));
       toast(t("core.operationSuccess"));
       setConfirmOpen(false);
       tasks.reload();
@@ -425,7 +429,7 @@ export function SoftwareManagementPage({
                     <TableCell>{display(item.version)}</TableCell>
                     <TableCell>
                       <Badge variant="success">
-                        {statusLabel(display(item.status), t)}
+                        {statusLabel(display(item.status ?? item.serviceStatus), t)}
                       </Badge>
                     </TableCell>
                     <TableCell>{display(item.source)}</TableCell>
