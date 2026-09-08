@@ -316,6 +316,7 @@ Core facade 的纯 V8 typed service 迁移，以及真实 WebSocket 升级/断�
 - `frontend/src/pages/ai-assistant-page.tsx` 将浮窗内容层从双重滚动改为仅消息区滚动，标题栏、上下文和输入区在小视口保持固定可见；typecheck、69 个前端测试和生产构建通过。
 - `internal/web/server.go` 新增统一 `v8RequestHostID`，同时解析资源路径、GET 查询参数和 JSON 请求体，并恢复请求体供 typed Handler 再次解码；软件已安装列表和任务创建/前置检查不再因 Gateway 漏读 `hostId` 被误拒绝。新进程实测验收主机软件列表与任务列表均返回 HTTP 200。
 - `internal/taskcenter/service.go` 要求 worker 先通过持久化 `queued → running` CAS 才能执行；竞争进程观察到其他 worker 已抢占时直接退出，不再把健康任务记为失败或重复执行。新增双 Service 并发回归测试通过。
+- internal/agentclient/terminal_windows.go 在 ConPTY resize 成功后等待有界事件传播，避免 PowerShell 紧随 resize 读取到旧窗口尺寸；TestTerminalUTF8 focused race 与全量 race 均通过。
 - 重新构建 React 产物并执行 manifest/contract gate；前端 hash 已更新为 `6d190f8e52084b1dc1c340a7857f4d33e94885a522a0ef4008521bf3a8f6fdc4`，与资源和 manifest 一致。
 
 ### Standards / Spec 双轴复核
@@ -326,8 +327,10 @@ Core facade 的纯 V8 typed service 迁移，以及真实 WebSocket 升级/断�
 ### 最终门禁（本补充后）
 
 - 已真实执行：`go test ./... -count=1`、`go vet ./...`、`go build ./...`、前端 `npm run typecheck`、`npm test -- --run`（23 文件/69 测试）、`npm run build:panel`、`go run ./cmd/manifestgen`、`go run ./cmd/contractgate`；均通过。
+- CGO_ENABLED=1 go test -race ./... -count=1 在 ConPTY resize 修复后全量通过。
 - 真实浏览器/主机证据沿用本报告前文：V8 登录、主机概览/监控/服务、终端 WebSocket、数据库依赖缺失 424、软件列表/任务接口主机授权 200、全局 AI 浮层当前页上下文与流式等待/失败重试。
 - 远程主机未执行软件安装、卸载、删除、恢复或回滚；目标主机没有数据库客户端，CRUD/备份恢复未宣称通过。
+
 
 
 
