@@ -4,7 +4,7 @@
 
 本轮以 `feature/v8.8.1-backup-reliability` 的 `e23a37f` 为基线，覆盖 React V8 页面、生成式 V8 Client、Gateway、Handler、Service、Repository/Task Center、SQLite、SSH/Agent 和浏览器入口。V8-only 入口、契约资源和安全边界完成了本轮修复；没有把未执行的远程破坏性操作标记为通过。
 
-系统现在以 `/api/v8/*`、`/ws/v8/*` 和 `/api/v8/runtime` 作为公开新入口。React 资源使用生成式 V8 Client。`/api/v8/core/*` 仍是过渡兼容层，内部尚有旧实现复用，列为剩余架构风险，不能视作已完成的纯 V8 服务拆分。
+系统现在以 `/api/v8/*`、`/ws/v8/*` 和 `/api/v8/runtime` 作为公开新入口。React 资源使用生成式 V8 Client。当前运行时已移除 `/api/v8/core/*` 桥接，未知 Core 路径 fail-closed；旧 V4/V7 mux 仅为 410 兼容和历史测试保留。
 
 ## 模块覆盖
 
@@ -14,13 +14,13 @@
 | 主机与凭据 | Hosts/Credentials V8 handler → HostService/Credential resolver → Host repository/SSH/Agent | 已修复凭据引用校验、删除确认和主机删除审计 |
 | 主机工作区 | 主机切换状态 → host-access policy → Agent/Direct capability service → WS/API | 已检查跨主机缓存命名空间、host resolver、V8 WS admission |
 | 软件/Docker/Compose | React → V8 client → software/docker/deployment services → Task Center → SSH/Agent | 已检查输入校验、任务日志、取消、错误反馈；远程破坏动作未在本轮执行 |
-| 网站/数据库 | V8 页面 → core facade/服务 → SSH/Agent → 状态刷新 | 已检查授权、超时、错误映射；core facade 仍为过渡架构风险 |
+| 网站/数据库 | V8 页面 → typed Handler/Service → SSH/Agent → 状态刷新 | 已检查授权、超时、错误映射；未知 Core 路径 fail-closed |
 | 备份/恢复 | Backup V8 handler → actor-aware BackupCenter → Repository/Task Center → storage/SSH | 已修复资源归属、重试/恢复 actor、备份来源和存储根路径泄露 |
 | 应用中心/部署 | App/Deployment V8 handler → service → SQLite Task/Agent | 已修复部署详情跨用户读取、SQLite 初始化错误传播、任务更新 CAS、创建事务 |
 | 全局 AI | 全局浮窗 → V8 AI client → Gateway → AI service/provider/MCP | 已检查页面/主机上下文、敏感错误映射、MCP 输出上限；工具默认只读由服务端执行层控制 |
 | 任务/审计/通知 | V8 task/notification/audit client → Gateway → Task Center/Audit/SQLite/WS | 已修复取消 RowsAffected 竞态、字段更新 CAS、日志序列竞争；WS admission 统一 |
 | 插件/MCP | V8 plugin/MCP handler → registry/gateway → HostAccessResolver/Audit | 已修复越权入口、静态错误映射、输出大小上限和审计失败语义 |
-| 用户/权限/设置 | V8 session/用户设置页面 → Gateway auth/permission → Auth/SQLite | 已检查 admin policy；敏感 core 兼容路径现在 fail-closed |
+| 用户/权限/设置 | V8 session/用户设置页面 → Gateway auth/permission → Auth/SQLite | 已检查 admin policy；旧 Core 路径不再承载运行时请求 |
 
 ## 已修复问题
 
@@ -32,7 +32,7 @@
 - **P1 主机删除审计缺失**：V8 HostService 删除成功路径没有专用审计事件；新增 service audit seam，记录成功、拒绝和失败（`internal/service/host/service.go`, `internal/web/server.go`）。
 - **P2 部署任务孤儿记录**：部署任务插入和 queued 日志不在同一事务；现在 task 与初始日志原子提交，失败整体回滚（`internal/deployment/sqlite_store.go`）。
 - **P2 可靠性**：限流器清理过期键并限制容量；MCP 输出过滤后超过 1 MiB 拒绝；AI/MCP 错误返回静态安全消息；软件/任务日志采用原子序列写入。
-- **V8 契约**：重新生成 contract/client/manifest，Agent 协议、客户端和 runtime metadata 统一为 V8；敏感 `/api/v8/core/credentials|users|settings` 兼容路径 fail-closed。
+- **V8 契约**：重新生成 contract/client/manifest，Agent 协议、客户端和 runtime metadata 统一为 V8；未知 `/api/v8/core/*` 路径 fail-closed，旧 V4/V7 公开入口返回 410。
 
 ## 验证状态
 
@@ -60,7 +60,7 @@
 
 ## 剩余风险
 
-1. `/api/v8/core/*` 仍把一部分请求内部改写到成熟旧 handler；虽然客户端只看到 V8 且敏感路径已 fail-closed，但纯 V8 架构仍需把这些能力抽到 typed V8 service/handler。
+1. 旧 V4/V7 mux 和历史静态资源仍在代码树中用于 410 兼容与迁移测试；它们不再作为 `/api/v8/*` 业务请求的运行时桥接。
 2. 静态目录仍保留历史兼容资源；V8-only 页面已重定向、旧 API/Agent/WS 公开入口返回 410，但发布包还应在单独迁移变更中清理未引用资源。
 3. Task Center 和部分部署 worker 使用 detached background context；进程关闭恢复依赖持久化扫描，优雅 shutdown 的取消编排仍需专门补强。
 4. 远程安装/删除/恢复和断线重试仍需在隔离主机上做一次可丢弃资源的发布门禁。
@@ -111,7 +111,7 @@
 
 ## Maxwell 最终汇总（2026-09-08）
 
-Maxwell 已完成 Standards 轴复核，以下为最终冻结结果。本轮不再拆分发送，统一留待后续修复批次。
+Maxwell 问题沿用上一轮冻结的 Standards 轴清单；本轮未提供可调用的 Maxwell 插件接口，因此以下以 Codex 代码复核和自动化证据为准，统一集中记录，不拆分发送。
 
 ### 仍存在、待统一修复
 
@@ -148,7 +148,7 @@ Maxwell 已完成 Standards 轴复核，以下为最终冻结结果。本轮不�
 | Maxwell 问题 | 本批次处理 | 当前验证 |
 |---|---|---|
 | WebSocket admission 边界不完整 | WS guard 现在要求 hostId、执行会话/主机授权、限流、请求号和审计；协议 handler 已保留 session/tunnel/socket 的 defer 清理 | Go web/agenttunnel 定向测试通过；真实 WS 升级仍需发布门禁 |
-| Core facade 反向调用 V4/V7 handler | 保留为明确的过渡兼容层并继续限制 allow-list；敏感 credentials/users/settings 已 fail-closed | 架构风险仍存在，不能宣称纯 V8；列入下一次 typed service 迁移 |
+| Core facade 反向调用 V4/V7 handler（历史发现） | Round 2 已删除运行时桥接；未知 `/api/v8/core/*` 返回 404，前端 coreApi 仅为 V8 typed 别名 | 静态路由与浏览器回归通过 |
 | TaskCenter worker 忽略 context | 新增 process lifecycle context、`SetLifecycleContext`/`Shutdown`；请求 context 只控制入队前置检查，避免断开 HTTP 误杀已接受任务 | lifecycle cancellation 回归测试通过 |
 | Backup SQLite initErr/ready 不一致 | 所有 SQLiteRepository 读写、锁、幂等和恢复方法统一走 `ready()`；迁移 helper 错误保留到初始化状态 | backupcenter 全包测试通过 |
 | Backup GetArtifact 1000 条限制 | 改为按 ID 的单行 SQL 查询并复用扫描器 | 1001 条 artifact 回归测试通过 |
@@ -159,13 +159,13 @@ Maxwell 已完成 Standards 轴复核，以下为最终冻结结果。本轮不�
 | AppCenter rollback/cleanup 吞错 | 配置恢复、实例状态同步、密钥清理、回滚记录和取消任务现在传播错误并合并 cleanup failure | appcenter 全包测试通过 |
 | 前端构建资源 base 漂移 | 新增 `frontend npm run build:panel`，默认使用 `/static/react/` 并同步 index/assets；Vite 仍支持显式覆盖 | 生产构建、manifest 重生成和 contract gate 已通过 |
 
-仍未在本批次伪造通过的项目：Core facade 的纯 V8 typed service 迁移、旧静态资源清理、真实 WebSocket 升级/断线背压矩阵，以及远程主机的破坏性安装/卸载/删除/恢复。它们属于代码迁移或受控发布验收项，不定义为环境阻塞。
+仍未在本批次伪造通过的项目：旧静态资源物理清理、真实 WebSocket 升级/断线背压矩阵，以及远程主机的破坏性安装/卸载/删除/恢复。它们属于受控发布验收项，不定义为环境阻塞。
 
 ## Maxwell 问题统一验收结论
 
 Maxwell 报告的 8 项问题已在本批次集中处理并统一验证：TaskCenter 生命周期、Backup readiness 和单行 artifact 查询、部署重试所有权、MCP 服务端 actor 校验、MCP 输出资源上限、运行时旧契约表移除，以及相关 AppCenter 错误传播已完成代码修复和回归测试；WS admission 已完成边界加固。最终 Go 全量、race、vet、build 和前端 typecheck/test/生产构建均通过。
 
-Core facade 的纯 V8 typed service 迁移，以及真实 WebSocket 升级/断线背压矩阵仍是明确的架构验收项；当前已通过 allow-list、敏感路径 fail-closed、旧入口 410 和 WS guard 限制风险，不能表述为纯 V8 拆分或真实升级矩阵已通过。这两项继续集中记录在本报告，不再逐条打断汇报。
+真实 WebSocket 升级/断线背压矩阵仍是明确的发布验收项；当前已通过 V8 WS guard、旧入口 410、未知 Core 路径 404 和资源清理边界限制风险，但压力矩阵尚未宣称通过。本项继续集中记录在本报告，不逐条打断汇报。
 
 ## 本轮继续审查与统一修复（2026-09-08 20:00 后）
 
@@ -175,7 +175,7 @@ Core facade 的纯 V8 typed service 迁移，以及真实 WebSocket 升级/断�
 
 | 编号 | 级别 | 发现与证据 | 统一处理/状态 | 验收方式 |
 |---|---|---|---|---|
-| M-09 | P1 | `/api/v8/core/*` 仍在 `internal/web/server.go` clone 请求后进入旧 mux，运行时不是纯 typed V8 service | 保留 allow-list 和敏感路径 fail-closed；纯 V8 typed 迁移仍是明确剩余架构项，未宣称完成 | 静态路由审查、旧入口 410/敏感路径测试通过；迁移本身未完成 |
+| M-09 | P1（历史发现） | `/api/v8/core/*` 曾在 `internal/web/server.go` clone 请求后进入旧 mux | Round 2 已删除 core bridge，`coreApi` 仅保留 V8 typed 兼容别名；未知路径 fail-closed | 静态路由审查、旧入口 410、未知 Core 404 和前端构建通过 |
 | M-10 | P1 | Agent/AppCenter/备份等后台入口需要独立校验资源归属，不能依赖前端按钮隐藏 | Agent V8 guard、AppCenter 操作锁/失败审计、Backup actor 分页和格式校验已落地；持久化 CAS 仍需后续跨进程实现 | 受影响 Go 包和权限回归通过；跨进程 worker 矩阵未执行 |
 | M-11 | P2 | 前端终端、文件和核心 WS 旧连接事件可覆盖新连接 | 以连接代次/当前连接引用过滤 stale open/message/close/error 事件 | 前端 typecheck、测试和浏览器路由回归通过 |
 | M-12 | P1 | AI 数据库初始化/持久化错误曾被吞掉，readiness 可能假成功 | AI `initErr`、Ready 检查和持久化错误传播已落地；`/ready` 同时检查 AI 与 Backup | AI/Backup/Web readiness 回归测试通过 |
@@ -206,7 +206,7 @@ Core facade 的纯 V8 typed service 迁移，以及真实 WebSocket 升级/断�
 
 本轮已真实执行：前端 typecheck、Vitest（23 个文件/66 个测试）、React 生产构建、manifest 重生成、contract gate、AI/API 定向 Go 测试、浏览器当前页/浮层/AI 流式真实请求。构建产物仍有约 911KB 主 JS 的拆包提示，不影响功能。
 
-本轮继续保留为明确的架构/发布项：`/api/v8/core/*` 的纯 typed V8 迁移、三类 WebSocket 的真实升级/慢消费者背压矩阵、跨进程 AppCenter CAS、物理历史静态资源清理，以及远程主机上真实安装/卸载/删除/恢复/回滚。后者没有在验收主机上执行，以避免破坏测试外资源；这不是环境阻塞，也没有标记为通过。
+本轮继续保留为明确的架构/发布项：三类 WebSocket 的真实升级/慢消费者背压矩阵、跨进程 AppCenter CAS、物理历史静态资源清理，以及远程主机上真实安装/卸载/删除/恢复/回滚。后者没有在验收主机上执行，以避免破坏测试外资源；这不是环境阻塞，也没有标记为通过。
 
 ## 本轮最终门禁与 V8 typed 主机操作补充（2026-09-08 22:00 后）
 
@@ -228,7 +228,7 @@ Core facade 的纯 V8 typed service 迁移，以及真实 WebSocket 升级/断�
 
 ### 仍未执行或未闭环的项目
 
-破坏性远程安装、卸载、删除、恢复和回滚仍未在验收主机执行；真实 WebSocket 慢消费者背压/断线升级矩阵、跨进程 AppCenter CAS、`/api/v8/core/*` 纯 typed service 全迁移及历史静态文件物理清理仍是明确架构发布项。它们均如实列为未执行或剩余风险，不定义为环境阻塞，不宣称已通过。
+破坏性远程安装、卸载、删除、恢复和回滚仍未在验收主机执行；真实 WebSocket 慢消费者背压/断线升级矩阵、跨进程 AppCenter CAS 及历史静态文件物理清理仍是明确架构发布项。它们均如实列为未执行或剩余风险，不定义为环境阻塞，不宣称已通过。
 
 ## V8 Product Function Completion Round 2 — 2026-09-09
 
