@@ -3,7 +3,7 @@
 - 项目：`D:\1\qoder-main-finalization`
 - 基线：`8177731fe5d92a24cf7efc1e5aee2a67e99acc37`
 - 分支：`feature/v8-final-hardening`
-- 本轮代码提交：`cb0674c9a258959e33aeb503d5d3793e36e9b5c1`、`55ef66b955a7884841a851cf52f7e1667ee4f375`
+- 本轮代码提交：`cb0674c9a258959e33aeb503d5d3793e36e9b5c1`、`55ef66b955a7884841a851cf52f7e1667ee4f375`、`3e220ee`。
 - 目标：只做 V8 可靠性收尾，不新增产品模块，不合并 main，不部署生产。
 
 ## 本轮代码修复
@@ -12,6 +12,7 @@
 2. 新增 SQLite 双连接和双 Service 并发回归，覆盖冲突、Release、版本递增、过期回收和陈旧 Release；不再只依赖进程内 mutex。
 3. Agent Tunnel peer 关闭使用 `sync.Once`，避免替换连接、断线 defer 和关闭回调并发关闭同一 `done` channel 导致 panic；已有有界 incoming queue 和写超时继续生效。
 4. 应用中心 schema 通过兼容 `CREATE TABLE IF NOT EXISTS` 迁移新增 Lease 表，旧数据库可直接启动。
+5. 生成式 V8 Client 统一序列化字符串和对象查询参数，并将请求选项收紧为 `V8RequestOptions`；修复备份中心把 `source/limit/offset` 对象拼接成 `[object Object]`、导致 `/api/v8/tasks` 变成 404 的问题。新增前端回归验证请求 URL。
 
 ## Destructive Operation Matrix
 
@@ -67,6 +68,7 @@
 | Login、Dashboard、Hosts、Host Workspace | PASS（真实浏览器） | 已登录临时管理员；主机 `192.168.64.125` 在线，概览和主机上下文真实显示。 |
 | Monitoring、Terminal、Services、Software | PASS（真实浏览器） | 真实指标、终端 V8 WebSocket、服务目录、软件清单和任务列表显示。 |
 | Database / dependency failure | PASS（真实浏览器） | 缺少数据库客户端时返回 HTTP 424，并显示可操作错误。 |
+| Backup center task list query | PASS（代码、生成客户端与回归） | 备份中心任务查询改用 V8 Client 的对象参数序列化；回归断言 `/api/v8/tasks?source=backup&limit=100&offset=0`。当前已运行的嵌入式面板进程仍提供构建前 bundle，刷新该进程前会继续显示旧的 `V8 route not found` 提示。 |
 | Global AI floating assistant | PASS（真实浏览器） | 当前 URL 不跳转；紧凑浮窗、当前页面/主机上下文、等待状态、流式回显、失败重试通过。 |
 | Terminal live connect | PASS（真实浏览器） | 在验收主机页点击连接后显示“Agent/直连受控通道 已连接”，连接按钮和复制/全屏状态同步。 |
 | Files live connect | ENV_LIMITATION（已记录失败） | 本轮点击连接后显示“会话连接失败”；HTTP/WS 进入 V8 Handler，但当前远程 SFTP 根或子系统未能建立，代码层 directfile 集成测试通过，需在可控主机核对 SFTP 服务与允许根后复验。 |
@@ -99,7 +101,7 @@
 - 受影响 Go：`go test ./internal/appcenter ./internal/service/appcenter ./internal/migration -count=1`。
 - WebSocket 定向：`go test ./internal/agenttunnel ./internal/terminal ./internal/directfile -count=1`。
 - 本轮最终 Go 门禁：`go test ./... -count=1`、`CGO_ENABLED=1 go test -race ./... -count=1`、`go vet ./...`、`go build ./...`，全部退出码 0。
-- 本轮前端门禁：`npm ci --dry-run`、`npm run typecheck`、Vitest 23 文件/69 测试、`npm run build:panel`，全部通过；Vite 仅报告既有单 chunk 体积提示。
+- 本轮前端门禁：`npm ci --dry-run`、`npm run typecheck`、Vitest 23 文件/70 测试、`npm run build:panel`，全部通过；Vite 仅报告既有单 chunk 体积提示。构建后需重启使用嵌入式静态资源的本地面板进程才能在浏览器加载新 bundle，本轮未中断现有验收会话。
 - 本轮契约/资源门禁：`go run ./cmd/contractgen`、`go run ./cmd/manifestgen`、`go run ./cmd/contractgate`，Contract gate 输出 `PASS 1bdf8968ad43ece2b8bc3ff0244ffa02884eda9fe4d095ca853f31d7b05bfc6a`。
 - 本轮真实浏览器复验：在验收主机数据库页打开 AI 浮窗后切换到主机概览，URL 保持当前页面，浮窗保留并更新“当前页面”上下文；主机 `192.168.64.125` 在线，概览显示真实主机名、内核、CPU、内存和网络信息。
 - 本轮运行时入口检查：`GET /api/v4/hosts` 和 `GET /api/v7/hosts` 返回 410，`GET /api/v8/core/hosts` 返回 404，未认证 `GET /api/v8/runtime` 返回 401。
