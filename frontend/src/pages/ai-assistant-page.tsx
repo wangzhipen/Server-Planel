@@ -77,8 +77,8 @@ type FloatingDragState = {
 };
 
 const floatingWindowStorageKey = "server-panel-ai-window-position-v2";
-const floatingPanelWidth = 420;
-const floatingPanelHeight = 560;
+const floatingPanelWidth = 360;
+const floatingPanelHeight = 460;
 const hostBoundAIContexts = new Set<RouteKey>([
   "monitor", "terminal", "files", "transfers", "services", "processes", "ports", "software", "cron", "network", "docker", "compose", "websites", "database", "backups", "diagnostic",
 ]);
@@ -800,8 +800,8 @@ export function AIAssistantPage() {
           ref={floatingWindowRef}
           role="dialog"
           aria-label={t("ai.floatingWindow")}
-          className="fixed z-50 flex w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border bg-background/95 shadow-2xl backdrop-blur supports-[backdrop-filter]:bg-background/85"
-          style={{ left: floatingPosition.x, top: floatingPosition.y, maxHeight: "min(560px,calc(100vh - 96px))" }}
+          className="fixed z-50 flex w-[min(360px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border bg-background/95 shadow-2xl backdrop-blur supports-[backdrop-filter]:bg-background/85"
+          style={{ left: floatingPosition.x, top: floatingPosition.y, maxHeight: "min(460px,calc(100vh - 96px))" }}
         >
           <div
             className={`flex shrink-0 items-center justify-between gap-2 border-b bg-muted/70 px-3 py-2.5 select-none ${dragging ? "cursor-grabbing" : "cursor-grab"}`}

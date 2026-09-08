@@ -289,9 +289,11 @@ func (s *Service) Install(ctx context.Context, actor hosts.User, input InstallIn
 	if _, err = s.Instances.AddDeployment(ctx, deployment); err != nil {
 		return s.failInstall(ctx, instance, err)
 	}
-	if updated, updateErr := s.Instances.Update(ctx, instance); updateErr == nil {
-		instance = updated
+	updated, updateErr := s.Instances.Update(ctx, instance)
+	if updateErr != nil {
+		return coreapp.AppInstance{}, deployment, fmt.Errorf("application state sync failed: %w", updateErr)
 	}
+	instance = updated
 	s.record(ctx, actor, "app.install", instance.ID, instance.HostID, "success")
 	return instance, deployment, nil
 }
@@ -329,7 +331,10 @@ func (s *Service) ListInstances(ctx context.Context, actor hosts.User, hostID, s
 			return nil, err
 		}
 		if item.DeploymentTaskID != "" {
-			item, _ = s.syncTask(ctx, actor, item)
+			item, err = s.syncTask(ctx, actor, item)
+			if err != nil {
+				return nil, err
+			}
 		}
 		result = append(result, item)
 	}
@@ -597,41 +602,53 @@ func (s *Service) UpdateConfig(ctx context.Context, actor hosts.User, id string,
 			previousSecrets[key] = value
 		}
 	}
-	restoreConfig := func() {
+	restoreConfig := func() error {
+		var restoreErr error
 		for key := range publicValues {
 			if value, exists := previousConfig.Values[key]; exists {
-				_ = s.Instances.SaveConfig(ctx, item.ID, key, value, false)
+				if err := s.Instances.SaveConfig(ctx, item.ID, key, value, false); err != nil {
+					restoreErr = errors.Join(restoreErr, err)
+				}
 			} else {
-				_ = s.Instances.DeleteConfig(ctx, item.ID, key)
+				if err := s.Instances.DeleteConfig(ctx, item.ID, key); err != nil {
+					restoreErr = errors.Join(restoreErr, err)
+				}
 			}
 		}
 		for key := range secretValues {
 			if value, exists := previousSecrets[key]; exists {
-				_ = s.Vault.Put(ctx, item.ID, key, value)
-				_ = s.Instances.SaveConfig(ctx, item.ID, key, nil, true)
+				if err := s.Vault.Put(ctx, item.ID, key, value); err != nil {
+					restoreErr = errors.Join(restoreErr, err)
+				}
+				if err := s.Instances.SaveConfig(ctx, item.ID, key, nil, true); err != nil {
+					restoreErr = errors.Join(restoreErr, err)
+				}
 			} else {
-				_ = s.Vault.DeleteKey(ctx, item.ID, key)
-				_ = s.Instances.DeleteConfig(ctx, item.ID, key)
+				if err := s.Vault.DeleteKey(ctx, item.ID, key); err != nil {
+					restoreErr = errors.Join(restoreErr, err)
+				}
+				if err := s.Instances.DeleteConfig(ctx, item.ID, key); err != nil {
+					restoreErr = errors.Join(restoreErr, err)
+				}
 			}
 		}
+		return restoreErr
 	}
-	restoreInstance := func() {
-		_, _ = s.Instances.Update(ctx, previousItem)
+	restoreInstance := func() error {
+		_, err := s.Instances.Update(ctx, previousItem)
+		return err
 	}
 	for key, value := range publicValues {
 		if err = s.Instances.SaveConfig(ctx, item.ID, key, value, false); err != nil {
-			restoreConfig()
-			return coreapp.AppInstance{}, err
+			return coreapp.AppInstance{}, errors.Join(err, restoreConfig())
 		}
 	}
 	for key, value := range secretValues {
 		if err = s.Vault.Put(ctx, item.ID, key, value); err != nil {
-			restoreConfig()
-			return coreapp.AppInstance{}, err
+			return coreapp.AppInstance{}, errors.Join(err, restoreConfig())
 		}
 		if err = s.Instances.SaveConfig(ctx, item.ID, key, nil, true); err != nil {
-			restoreConfig()
-			return coreapp.AppInstance{}, err
+			return coreapp.AppInstance{}, errors.Join(err, restoreConfig())
 		}
 	}
 	nextConfiguration := previousConfig
@@ -656,31 +673,27 @@ func (s *Service) UpdateConfig(ctx context.Context, actor hosts.User, id string,
 		task, err = s.createDeploymentTask(ctx, actor, template.CurrentVersion().DeploymentID, item.HostID, item.ID)
 	}
 	if err != nil {
-		restoreConfig()
-		return coreapp.AppInstance{}, err
+		return coreapp.AppInstance{}, errors.Join(err, restoreConfig())
 	}
 	item.Status, item.DeploymentTaskID, item.UpdatedAt = coreapp.InstanceUpdating, task.ID, s.now().UTC().Format(time.RFC3339Nano)
 	item, err = s.Instances.Update(ctx, item)
 	if err != nil {
-		restoreConfig()
+		restoreErr := restoreConfig()
 		s.cancelTask(ctx, actor, task.ID)
-		restoreInstance()
-		return coreapp.AppInstance{}, err
+		return coreapp.AppInstance{}, errors.Join(err, restoreErr, restoreInstance())
 	}
 	if s.Applier == nil {
 		if _, err = s.Deployment.Start(ctx, actor, task.ID); err != nil {
-			restoreConfig()
+			restoreErr := restoreConfig()
 			s.cancelTask(ctx, actor, task.ID)
-			restoreInstance()
-			return coreapp.AppInstance{}, err
+			return coreapp.AppInstance{}, errors.Join(err, restoreErr, restoreInstance())
 		}
 	}
 	_, err = s.Instances.AddDeployment(ctx, coreapp.AppDeployment{InstanceID: item.ID, TaskID: task.ID, Operation: "update_config", FromVersion: item.TemplateVersion, ToVersion: item.TemplateVersion, Status: string(task.Status), CreatedAt: item.UpdatedAt, UpdatedAt: item.UpdatedAt})
 	if err != nil {
-		restoreConfig()
+		restoreErr := restoreConfig()
 		s.cancelTask(ctx, actor, task.ID)
-		restoreInstance()
-		return coreapp.AppInstance{}, err
+		return coreapp.AppInstance{}, errors.Join(err, restoreErr, restoreInstance())
 	}
 	s.record(ctx, actor, "app.update_config", item.ID, item.HostID, "success")
 	return item, nil
@@ -727,13 +740,18 @@ func (s *Service) Upgrade(ctx context.Context, actor hosts.User, id string, conf
 	if err != nil {
 		item.TemplateVersion, item.Status = previousVersion, coreapp.InstanceFailed
 		item.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
-		_, _ = s.Instances.Update(ctx, item)
+		if rollbackErr := func() error { _, updateErr := s.Instances.Update(ctx, item); return updateErr }(); rollbackErr != nil {
+			err = errors.Join(err, rollbackErr)
+		}
 		s.cancelTask(ctx, actor, task.ID)
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
 	}
 	item.DeploymentTaskID = started.ID
 	item.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
-	item, _ = s.Instances.Update(ctx, item)
+	item, err = s.Instances.Update(ctx, item)
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, fmt.Errorf("application upgrade state sync failed: %w", err)
+	}
 	deployment := coreapp.AppDeployment{InstanceID: item.ID, TaskID: started.ID, Operation: "upgrade", FromVersion: previousVersion, ToVersion: latest.Version, Status: string(started.Status), CreatedAt: item.UpdatedAt, UpdatedAt: item.UpdatedAt}
 	deployment, err = s.Instances.AddDeployment(ctx, deployment)
 	if err != nil {
@@ -790,18 +808,24 @@ func (s *Service) Rollback(ctx context.Context, actor hosts.User, id string, con
 		}
 		started, startErr := s.Deployment.Start(ctx, actor, task.ID)
 		if startErr != nil {
-			_, _ = s.Instances.Update(ctx, previousItem)
+			if restoreErr := func() error { _, updateErr := s.Instances.Update(ctx, previousItem); return updateErr }(); restoreErr != nil {
+				startErr = errors.Join(startErr, restoreErr)
+			}
 			s.cancelTask(ctx, actor, task.ID)
 			return coreapp.AppInstance{}, coreapp.AppDeployment{}, startErr
 		}
 		item.DeploymentTaskID, item.UpdatedAt = started.ID, s.now().UTC().Format(time.RFC3339Nano)
-		item, _ = s.Instances.Update(ctx, item)
+		item, err = s.Instances.Update(ctx, item)
+		if err != nil {
+			s.cancelTask(ctx, actor, started.ID)
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, fmt.Errorf("application rollback state sync failed: %w", err)
+		}
 		deployment := coreapp.AppDeployment{InstanceID: item.ID, TaskID: started.ID, Operation: "rollback", FromVersion: previousItem.TemplateVersion, ToVersion: targetVersion, Status: string(started.Status), CreatedAt: item.UpdatedAt, UpdatedAt: item.UpdatedAt}
 		deployment, err = s.Instances.AddDeployment(ctx, deployment)
 		if err != nil {
 			s.cancelTask(ctx, actor, started.ID)
-			_, _ = s.Instances.Update(ctx, previousItem)
-			return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+			_, restoreErr := s.Instances.Update(ctx, previousItem)
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, errors.Join(err, restoreErr)
 		}
 		s.record(ctx, actor, "app.rollback", item.ID, item.HostID, "success")
 		return item, deployment, nil
@@ -812,7 +836,10 @@ func (s *Service) Rollback(ctx context.Context, actor hosts.User, id string, con
 	}
 	item.Status = coreapp.InstanceRollingBack
 	item.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
-	item, _ = s.Instances.Update(ctx, item)
+	item, err = s.Instances.Update(ctx, item)
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, fmt.Errorf("application rollback state sync failed: %w", err)
+	}
 	deployment := coreapp.AppDeployment{InstanceID: item.ID, TaskID: task.ID, Operation: "rollback", FromVersion: item.TemplateVersion, Status: string(task.Status), CreatedAt: item.UpdatedAt, UpdatedAt: item.UpdatedAt}
 	deployment, err = s.Instances.AddDeployment(ctx, deployment)
 	if err != nil {
@@ -879,8 +906,8 @@ func (s *Service) Uninstall(ctx context.Context, actor hosts.User, id string, co
 				item.Status = coreapp.InstanceUninstalling
 				item.Health = coreapp.AppHealth{Status: "unknown", Reason: "应用已停止，但数据删除未完成"}
 				item.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
-				_, _ = s.Instances.Update(ctx, item)
-				return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+				_, stateErr := s.Instances.Update(ctx, item)
+				return coreapp.AppInstance{}, coreapp.AppDeployment{}, errors.Join(err, stateErr)
 			}
 		}
 	}
@@ -896,7 +923,9 @@ func (s *Service) Uninstall(ctx context.Context, actor hosts.User, id string, co
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
 	}
 	if s.Vault != nil {
-		_ = s.Vault.Delete(ctx, item.ID)
+		if vaultErr := s.Vault.Delete(ctx, item.ID); vaultErr != nil {
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, fmt.Errorf("application secret cleanup failed: %w", vaultErr)
+		}
 	}
 	deployment := coreapp.AppDeployment{InstanceID: item.ID, Operation: "uninstall", Status: "completed", FromVersion: item.TemplateVersion, CreatedAt: item.UpdatedAt, UpdatedAt: item.UpdatedAt}
 	deployment, err = s.Instances.AddDeployment(ctx, deployment)
@@ -976,9 +1005,10 @@ func (s *Service) syncTask(ctx context.Context, actor hosts.User, item coreapp.A
 	}
 	item.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
 	updated, updateErr := s.Instances.Update(ctx, item)
-	if updateErr == nil {
-		item = updated
+	if updateErr != nil {
+		return item, updateErr
 	}
+	item = updated
 	return item, nil
 }
 
@@ -1201,7 +1231,9 @@ func (s *Service) record(ctx context.Context, actor hosts.User, action, target, 
 
 func (s *Service) cancelTask(ctx context.Context, actor hosts.User, taskID string) {
 	if canceller, ok := s.Deployment.(DeploymentCanceller); ok && taskID != "" {
-		_, _ = canceller.Cancel(ctx, actor, taskID)
+		if _, err := canceller.Cancel(ctx, actor, taskID); err != nil {
+			s.record(ctx, actor, "app.task_cancel", taskID, "", "failed")
+		}
 	}
 }
 
@@ -1209,7 +1241,9 @@ func (s *Service) failInstall(ctx context.Context, item coreapp.AppInstance, cau
 	item.Status = coreapp.InstanceFailed
 	item.Health = coreapp.AppHealth{Status: "unhealthy", Reason: redact(cause.Error())}
 	item.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
-	_, _ = s.Instances.Update(ctx, item)
+	if updateErr := func() error { _, err := s.Instances.Update(ctx, item); return err }(); updateErr != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, errors.Join(cause, updateErr)
+	}
 	return coreapp.AppInstance{}, coreapp.AppDeployment{}, cause
 }
 func blocked(r *coreapp.PreflightResult, key, detail, suggestion string) coreapp.PreflightResult {

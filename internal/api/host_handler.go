@@ -82,6 +82,11 @@ func (h *HostHandler) Delete(c *gin.Context) {
 	if !ok {
 		return
 	}
+	var input generated.V8HostConfirmRequest
+	if err := c.ShouldBindJSON(&input); err != nil || !input.Confirm {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "host deletion requires confirm=true"})
+		return
+	}
 	if err := h.service.Delete(c.Request.Context(), actor, c.Param("hostId")); err != nil {
 		writeHostError(c, err)
 		return

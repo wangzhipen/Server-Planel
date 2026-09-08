@@ -45,7 +45,7 @@
   function createHost(payload, options) { return request("/api/v8/hosts", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getHost(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}", "{hostId}", hostID), hostID, options); }
   function updateHost(hostID, payload, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}", "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
-  function deleteHost(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}", "{hostId}", hostID), hostID, Object.assign({}, options, { method: "DELETE" })); }
+  function deleteHost(hostID, payload, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}", "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "DELETE" }), payload)); }
   function getDashboardOperations(options) { return request("/api/v8/dashboard/operations", options); }
   function getHostCapabilities(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/capabilities", "{hostId}", hostID), hostID, options); }
   function listHostServices(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/services", "{hostId}", hostID), hostID, options); }
@@ -164,6 +164,6 @@
     getBackupOverview: getBackupOverview, listBackupArtifacts: listBackupArtifacts, getBackupArtifact: getBackupArtifact, downloadBackupArtifact: downloadBackupArtifact, createBackupArtifact: createBackupArtifact, verifyBackupArtifact: verifyBackupArtifact, deleteBackupArtifact: deleteBackupArtifact,
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
-    contractHash: "178498a07c1930590fb1e5a2fa23545012932b1663fd7c405ca55b4ffba3e81e"
+    contractHash: "6257a793c30eef24e1ae12b06154d7f2eb77e409bbf43a97fb112399e57728d7"
   });
 })(globalThis);

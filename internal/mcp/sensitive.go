@@ -9,6 +9,81 @@ import (
 
 const redacted = "[REDACTED]"
 
+const (
+	maxOutputDepth       = 32
+	maxOutputNodes       = 10000
+	maxOutputStringBytes = 64 << 10
+)
+
+// outputWithinLimits rejects pathological connector responses before the
+// sensitive-field filter copies them. This bounds depth, collection fan-out
+// and individual strings in addition to the final serialized byte limit.
+func outputWithinLimits(value any) bool {
+	nodes := 0
+	return checkOutputShape(value, 0, &nodes, make(map[filterVisit]bool))
+}
+
+func checkOutputShape(value any, depth int, nodes *int, active map[filterVisit]bool) bool {
+	if depth > maxOutputDepth {
+		return false
+	}
+	*nodes = *nodes + 1
+	if *nodes > maxOutputNodes {
+		return false
+	}
+	if value == nil {
+		return true
+	}
+	switch current := value.(type) {
+	case string:
+		return len(current) <= maxOutputStringBytes
+	case map[string]any:
+		if len(current) > maxOutputNodes {
+			return false
+		}
+		visit := filterVisit{kind: reflect.Map, typeOf: reflect.TypeOf(current), ptr: reflect.ValueOf(current).Pointer(), length: len(current)}
+		if active[visit] {
+			return false
+		}
+		active[visit] = true
+		defer delete(active, visit)
+		for key, item := range current {
+			if len(key) > maxOutputStringBytes || !checkOutputShape(item, depth+1, nodes, active) {
+				return false
+			}
+		}
+		return true
+	case []any:
+		if len(current) > maxOutputNodes {
+			return false
+		}
+		visit := filterVisit{kind: reflect.Slice, typeOf: reflect.TypeOf(current), ptr: reflect.ValueOf(current).Pointer(), length: len(current)}
+		if active[visit] {
+			return false
+		}
+		active[visit] = true
+		defer delete(active, visit)
+		for _, item := range current {
+			if !checkOutputShape(item, depth+1, nodes, active) {
+				return false
+			}
+		}
+		return true
+	case bool, float32, float64, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+		return true
+	default:
+		data, err := json.Marshal(value)
+		if err != nil || len(data) > maxToolOutputBytes {
+			return false
+		}
+		var generic any
+		if err := json.Unmarshal(data, &generic); err != nil {
+			return false
+		}
+		return checkOutputShape(generic, depth+1, nodes, active)
+	}
+}
+
 // FilterSensitive returns a JSON-shaped defensive copy. It is applied at the
 // Gateway boundary so a connector cannot accidentally expose credential-shaped
 // fields to AI, HTTP, audit or browser consumers.

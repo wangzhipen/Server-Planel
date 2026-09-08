@@ -26,6 +26,7 @@ routes:
   - name: hosts.delete
     method: DELETE
     path: /api/v8/hosts/{hostId}
+    request: V8HostConfirmRequest
     response: V8Result
     permission: admin
   - name: hosts.capabilities
@@ -85,6 +86,9 @@ schema:
     fields:
       success: boolean
       host: V8Host
+  V8HostConfirmRequest:
+    fields:
+      confirm: boolean
   V8Result:
     fields:
       success: boolean

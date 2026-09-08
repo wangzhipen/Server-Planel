@@ -142,7 +142,10 @@ func (s *Service) finalizeQueuedRestoreCancel(ctx context.Context, task taskcent
 // Retry creates a new attempt and leaves the failed/interrupted execution
 // immutable. A fresh plan is generated so storage, credentials and paths are
 // revalidated at the retry boundary.
-func (s *Service) Retry(ctx context.Context, task taskcenter.Task) (taskcenter.Task, error) {
+func (s *Service) Retry(ctx context.Context, actor hosts.User, task taskcenter.Task) (taskcenter.Task, error) {
+	if actor.ID == "" || actor.Role == "" {
+		return taskcenter.Task{}, ErrRestoreNotAllowed
+	}
 	source, err := taskcenter.DecodeBackupSource(task.SourceID)
 	if err != nil {
 		return taskcenter.Task{}, err
@@ -158,13 +161,13 @@ func (s *Service) Retry(ctx context.Context, task taskcenter.Task) (taskcenter.T
 		if jobs, listErr := s.Repository.ListBackupJobs(ctx); listErr == nil {
 			for _, candidate := range jobs {
 				if candidate.RetryOf == job.ID && candidate.TaskID != "" {
-					return s.taskForJob(ctx, hosts.User{ID: task.UserID, Role: "admin"}, candidate), nil
+					return s.taskForJob(ctx, actor, candidate), nil
 				}
 			}
 		} else {
 			return taskcenter.Task{}, listErr
 		}
-		plan, planErr := s.PlanBackupAs(ctx, hosts.User{ID: task.UserID, Role: "admin"}, PreflightRequest{Source: job.Source, StorageID: job.StorageID})
+		plan, planErr := s.PlanBackupAs(ctx, actor, PreflightRequest{Source: job.Source, StorageID: job.StorageID})
 		if planErr != nil || !plan.CanExecute {
 			if planErr == nil {
 				planErr = ErrPreflightBlocked
@@ -172,7 +175,7 @@ func (s *Service) Retry(ctx context.Context, task taskcenter.Task) (taskcenter.T
 			return taskcenter.Task{}, planErr
 		}
 		key := "retry:" + job.ID
-		item, retried, createErr := s.createBackupAsync(ctx, hosts.User{ID: task.UserID, Role: "admin"}, CreateRequest{Source: job.Source, PlanID: plan.ID, PolicyID: job.PolicyID, StorageID: job.StorageID, Confirm: true, IdempotencyKey: key, Attempt: job.Attempt + 1, RetryOf: job.ID})
+		item, retried, createErr := s.createBackupAsync(ctx, actor, CreateRequest{Source: job.Source, PlanID: plan.ID, PolicyID: job.PolicyID, StorageID: job.StorageID, Confirm: true, IdempotencyKey: key, Attempt: job.Attempt + 1, RetryOf: job.ID})
 		if createErr != nil {
 			return taskcenter.Task{}, createErr
 		}
@@ -201,13 +204,13 @@ func (s *Service) Retry(ctx context.Context, task taskcenter.Task) (taskcenter.T
 		if jobs, listErr := s.Repository.ListRestoreJobs(ctx); listErr == nil {
 			for _, candidate := range jobs {
 				if candidate.RetryOf == job.ID && candidate.TaskID != "" {
-					return s.taskForRestore(ctx, hosts.User{ID: task.UserID, Role: "admin"}, candidate), nil
+					return s.taskForRestore(ctx, actor, candidate), nil
 				}
 			}
 		} else {
 			return taskcenter.Task{}, listErr
 		}
-		_, retried, retryErr := s.ExecuteRestore(ctx, hosts.User{ID: task.UserID, Role: "admin"}, job.ArtifactID, RestoreRequest{TargetPath: job.TargetPath, TargetDatabase: job.TargetDatabase, Confirm: true, Force: job.Force, IdempotencyKey: "retry:" + job.ID, Attempt: job.Attempt + 1, RetryOf: job.ID})
+		_, retried, retryErr := s.ExecuteRestore(ctx, actor, job.ArtifactID, RestoreRequest{TargetPath: job.TargetPath, TargetDatabase: job.TargetDatabase, Confirm: true, Force: job.Force, IdempotencyKey: "retry:" + job.ID, Attempt: job.Attempt + 1, RetryOf: job.ID})
 		if retryErr == nil {
 			s.auditTask(task, "restore.resume", "success", fmt.Sprintf("restore retry attempt %d", job.Attempt+1))
 		}
@@ -226,7 +229,7 @@ func backupJobIDFromTask(t taskcenter.Task) string {
 	return source.BackupJobID
 }
 
-func (s *Service) RecoverInterrupted(ctx context.Context, task taskcenter.Task) (taskcenter.Task, error) {
+func (s *Service) RecoverInterrupted(ctx context.Context, actor hosts.User, task taskcenter.Task) (taskcenter.Task, error) {
 	source, err := taskcenter.DecodeBackupSource(task.SourceID)
 	if err != nil {
 		return taskcenter.Task{}, err
@@ -270,6 +273,9 @@ func (s *Service) RecoverInterrupted(ctx context.Context, task taskcenter.Task) 
 			updated, transitionErr := s.Tasks.Transition(ctx, task.UserID, "admin", task.ID, status, job.SafeMessage)
 			return updated, transitionErr
 		}
+		if actor.ID == "system" || actor.ID == "" {
+			return s.markBackupInterrupted(ctx, task, job, item)
+		}
 		if (job.Checkpoint == CheckpointBackupArchiveReady || job.Phase == "verifying") && item.Path != "" && fileExists(item.Path) && item.Format == "zip" {
 			s.auditTask(task, "backup.resume", "success", "backup verification resumed after restart")
 			s.mu.Lock()
@@ -277,7 +283,7 @@ func (s *Service) RecoverInterrupted(ctx context.Context, task taskcenter.Task) 
 			s.mu.Unlock()
 			finalPath := filepath.Join(filepath.Dir(item.Path), job.ArtifactID+".artifact")
 			if err := s.Tasks.Run(ctx, task, func(workerCtx context.Context) error {
-				return s.runBackupTask(workerCtx, hosts.User{ID: task.UserID, Role: "admin"}, job, finalPath)
+				return s.runBackupTask(workerCtx, actor, job, finalPath)
 			}); err != nil {
 				return taskcenter.Task{}, err
 			}
@@ -292,6 +298,9 @@ func (s *Service) RecoverInterrupted(ctx context.Context, task taskcenter.Task) 
 		}
 		if restoreTerminalState(job.State) {
 			return s.reconcileRestoreTerminal(ctx, task, job)
+		}
+		if actor.ID == "system" || actor.ID == "" {
+			return s.markRestoreInterrupted(ctx, task, job)
 		}
 		return s.markRestoreInterrupted(ctx, task, job)
 	}
@@ -663,6 +672,13 @@ func (s *Service) taskForRestore(ctx context.Context, actor hosts.User, job Rest
 func (s *Service) AuthorizeRestoreJob(ctx context.Context, actor hosts.User, id string) (RestoreJob, error) {
 	job, err := s.Repository.GetRestoreJob(ctx, id)
 	if err != nil {
+		return RestoreJob{}, err
+	}
+	artifact, artifactErr := s.Repository.GetArtifact(ctx, job.ArtifactID)
+	if artifactErr != nil {
+		return RestoreJob{}, artifactErr
+	}
+	if err := s.authorizeArtifact(actor, artifact); err != nil {
 		return RestoreJob{}, err
 	}
 	if actor.Role == "admin" {

@@ -13,6 +13,15 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
 
+type backupHostAccess struct{ allowed string }
+
+func (a backupHostAccess) AuthorizeHost(_ hosts.User, id string) (hosts.Host, error) {
+	if id != a.allowed {
+		return hosts.Host{}, hosts.ErrDenied
+	}
+	return hosts.Host{ID: id, Enabled: true}, nil
+}
+
 type databaseExecutorFake struct {
 	backupCalls  int
 	restoreCalls int
@@ -252,5 +261,31 @@ func TestApplicationRestoreUsesSafetyArtifactAndTypedExecutor(t *testing.T) {
 	}
 	if job.State != RestoreSucceeded || job.SafetyArtifactID == "" || executor.backupCalls != 2 || executor.restoreCalls != 1 || executor.verifyCalls != 1 {
 		t.Fatalf("application restore job=%#v executor=%#v", job, executor)
+	}
+}
+
+func TestBackupResourcesRequireCurrentHostAuthorization(t *testing.T) {
+	root := t.TempDir()
+	repository := NewMemoryRepository(filepath.Join(root, "storage"))
+	service := NewService(repository, filepath.Join(root, "storage"), []string{root}, nil)
+	service.SetHostAccess(backupHostAccess{allowed: "host-1"})
+	item := Artifact{ID: "artifact-host-2", Name: "remote", Source: Source{ID: "source-2", Kind: SourceDatabase, Name: "db", HostID: "host-2", Engine: "postgresql", Database: "panel"}, HostID: "host-2", StorageID: "local", State: ArtifactSucceeded, Verification: VerificationVerified, CreatedAt: time.Now().UTC()}
+	if err := repository.SaveArtifact(context.Background(), item); err != nil {
+		t.Fatal(err)
+	}
+	member := hosts.User{ID: "member-1", Role: "member"}
+	if _, err := service.GetArtifactForActor(context.Background(), member, item.ID); !errors.Is(err, ErrRestoreNotAllowed) {
+		t.Fatalf("unauthorized artifact read error = %v", err)
+	}
+	visible, err := service.ListArtifactsForActor(context.Background(), member, ArtifactFilter{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(visible) != 0 {
+		t.Fatalf("unauthorized artifact list = %#v", visible)
+	}
+	status, _, err := service.PreflightAs(context.Background(), member, PreflightRequest{Source: item.Source, StorageID: "local"})
+	if status != PreflightBlocked || !errors.Is(err, ErrRestoreNotAllowed) {
+		t.Fatalf("unauthorized preflight status=%v err=%v", status, err)
 	}
 }

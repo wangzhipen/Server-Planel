@@ -6,6 +6,8 @@ import (
 	"sort"
 	"testing"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
 
 func TestReliabilityStateMachineRequiresCancellationBoundary(t *testing.T) {
@@ -68,6 +70,41 @@ func TestRunCancelStopsCallbackAndPersistsTerminalState(t *testing.T) {
 	}
 	current, _ := service.Get(context.Background(), "u1", "member", task.ID)
 	t.Fatalf("task did not reach cancelled: %#v", current)
+}
+
+func TestRunStopsWorkersWhenLifecycleEnds(t *testing.T) {
+	store := newMemoryStore()
+	service := NewService(store)
+	lifecycle, stop := context.WithCancel(context.Background())
+	service.SetLifecycleContext(lifecycle)
+	task, err := service.Create(context.Background(), Task{UserID: "u1", Source: SourceBackup, SourceID: EncodeBackupSource(BackupSource{Operation: "backup", SourceID: "source-1"}), Name: "backup"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	finished := make(chan error, 1)
+	if err := service.Run(context.Background(), task, func(ctx context.Context) error {
+		close(started)
+		<-ctx.Done()
+		finished <- ctx.Err()
+		return ctx.Err()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("task callback did not start")
+	}
+	stop()
+	select {
+	case err := <-finished:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("callback error=%v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("lifecycle cancellation did not reach callback")
+	}
 }
 
 func TestRecoverInterruptedDelegatesToSourceAdapter(t *testing.T) {
@@ -139,7 +176,9 @@ type sourceAdapterFixture struct {
 }
 
 func (s sourceAdapterFixture) Cancel(_ context.Context, item Task) (Task, error) { return item, nil }
-func (s sourceAdapterFixture) Retry(_ context.Context, item Task) (Task, error)  { return item, nil }
-func (s sourceAdapterFixture) RecoverInterrupted(ctx context.Context, item Task) (Task, error) {
+func (s sourceAdapterFixture) Retry(_ context.Context, _ hosts.User, item Task) (Task, error) {
+	return item, nil
+}
+func (s sourceAdapterFixture) RecoverInterrupted(ctx context.Context, _ hosts.User, item Task) (Task, error) {
 	return s.recover(ctx, item)
 }

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/google/uuid"
 )
 
@@ -17,6 +18,7 @@ var (
 	ErrInvalidTask       = errors.New("task is invalid")
 	ErrNotCancellable    = errors.New("task cannot be cancelled while its source operation is running")
 	ErrAlreadyRunning    = errors.New("task is already running")
+	ErrUnavailable       = errors.New("task cancellation persistence is unavailable")
 )
 
 type Store interface {
@@ -42,14 +44,19 @@ type cancelRequester interface {
 // recovery scanning; adapters only decide how a source reaches a safe state.
 type SourceAdapter interface {
 	Cancel(context.Context, Task) (Task, error)
-	Retry(context.Context, Task) (Task, error)
-	RecoverInterrupted(context.Context, Task) (Task, error)
+	Retry(context.Context, hosts.User, Task) (Task, error)
+	RecoverInterrupted(context.Context, hosts.User, Task) (Task, error)
 }
 
 type Service struct {
 	Store             Store
 	Now               func() time.Time
 	AccessibleHostIDs func(context.Context, string, string) ([]string, error)
+	// lifecycle is owned by the process/server, while request contexts only
+	// govern admission. Durable workers must survive a disconnected HTTP
+	// request but stop when the owning process is shutting down.
+	lifecycle       context.Context
+	lifecycleCancel context.CancelFunc
 	// Source adapters let the shared lifecycle delegate cancel/retry to the
 	// underlying Transfer or Software executor without importing those
 	// packages. A non-empty returned Task is the mirrored source record.
@@ -61,7 +68,45 @@ type Service struct {
 }
 
 func NewService(store Store) *Service {
-	return &Service{Store: store, Now: time.Now, adapters: map[Source]SourceAdapter{}, running: map[string]context.CancelFunc{}}
+	lifecycle, cancel := context.WithCancel(context.Background())
+	return &Service{Store: store, Now: time.Now, lifecycle: lifecycle, lifecycleCancel: cancel, adapters: map[Source]SourceAdapter{}, running: map[string]context.CancelFunc{}}
+}
+
+// SetLifecycleContext binds worker lifetime to the embedding server. It is
+// intentionally separate from Run's request context so accepted durable work
+// is not cancelled merely because an HTTP client disconnected.
+func (s *Service) SetLifecycleContext(ctx context.Context) {
+	if s == nil || ctx == nil {
+		return
+	}
+	s.mu.Lock()
+	if s.lifecycleCancel != nil {
+		s.lifecycleCancel()
+	}
+	s.lifecycle, s.lifecycleCancel = context.WithCancel(ctx)
+	s.mu.Unlock()
+}
+
+// Shutdown stops all durable workers owned by this service. Persisted task
+// state remains available for the normal interrupted-task recovery pass.
+func (s *Service) Shutdown() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	if s.lifecycleCancel != nil {
+		s.lifecycleCancel()
+	}
+	s.mu.Unlock()
+}
+
+func (s *Service) workerLifecycle() context.Context {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lifecycle == nil {
+		s.lifecycle, s.lifecycleCancel = context.WithCancel(context.Background())
+	}
+	return s.lifecycle
 }
 
 func (s *Service) RegisterSourceAdapter(source Source, adapter SourceAdapter) {
@@ -179,8 +224,10 @@ func (s *Service) RequestCancel(ctx context.Context, userID, role, id string) (T
 	if updater, ok := s.Store.(cancelRequester); ok {
 		return updater.RequestCancel(ctx, id, s.now())
 	}
-	task.CancelRequested = true
-	return task, nil
+	// Returning an in-memory flag here used to report success while losing the
+	// cancellation intent on process restart. Every durable store must expose
+	// RequestCancel so workers and recovery see the same state.
+	return Task{}, ErrUnavailable
 }
 
 // Run executes a source operation under the shared Task Center cancellation
@@ -190,12 +237,16 @@ func (s *Service) Run(ctx context.Context, task Task, execute func(context.Conte
 	if s == nil || s.Store == nil || task.ID == "" || execute == nil {
 		return ErrInvalidTask
 	}
+	if ctx != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	lifecycle := s.workerLifecycle()
 	s.mu.Lock()
 	if _, exists := s.running[task.ID]; exists {
 		s.mu.Unlock()
 		return ErrAlreadyRunning
 	}
-	workerCtx, cancel := context.WithCancel(context.Background())
+	workerCtx, cancel := context.WithCancel(lifecycle)
 	s.running[task.ID] = cancel
 	s.mu.Unlock()
 	go func() {
@@ -347,7 +398,7 @@ func (s *Service) Retry(ctx context.Context, userID, role, id string) (Task, err
 	adapter := s.adapters[previous.Source]
 	s.mu.Unlock()
 	if adapter != nil {
-		if retried, err := adapter.Retry(ctx, previous); err != nil {
+		if retried, err := adapter.Retry(ctx, hosts.User{ID: userID, Role: role}, previous); err != nil {
 			return Task{}, err
 		} else if retried.ID != "" {
 			retried.RetryOf = previous.ID
@@ -377,6 +428,14 @@ func (s *Service) Retry(ctx context.Context, userID, role, id string) (Task, err
 // each source adapter classifies the persisted checkpoint and either resumes
 // through Task Center or marks the operation as interrupted/actionable.
 func (s *Service) RecoverInterrupted(ctx context.Context) ([]Task, error) {
+	return s.RecoverInterruptedAs(ctx, hosts.User{ID: "system", Role: "admin"})
+}
+
+// RecoverInterruptedAs carries the actor used by a controlled recovery run
+// into source adapters. Adapters must recheck host access before resuming any
+// remote write; the system actor is intentionally treated as non-resumable by
+// backup/restore adapters when original ownership cannot be revalidated.
+func (s *Service) RecoverInterruptedAs(ctx context.Context, actor hosts.User) ([]Task, error) {
 	if s == nil || s.Store == nil {
 		return nil, ErrInvalidTask
 	}
@@ -411,7 +470,7 @@ func (s *Service) RecoverInterrupted(ctx context.Context) ([]Task, error) {
 		s.mu.Unlock()
 		var updated Task
 		if adapter != nil {
-			updated, err = adapter.RecoverInterrupted(ctx, item)
+			updated, err = adapter.RecoverInterrupted(ctx, actor, item)
 		} else {
 			updated, err = s.Transition(ctx, item.UserID, "admin", item.ID, Interrupted, "任务在系统重启期间中断")
 		}

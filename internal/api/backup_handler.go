@@ -47,12 +47,16 @@ func RegisterBackupRoutes(group *gin.RouterGroup, handler *BackupHandler) {
 }
 
 func (h *BackupHandler) Overview(c *gin.Context) {
-	items, err := h.service.ListArtifacts(c.Request.Context(), backupcenter.ArtifactFilter{Limit: 1000})
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	items, err := h.service.ListArtifactsForActor(c.Request.Context(), actor, backupcenter.ArtifactFilter{Limit: 1000})
 	if err != nil {
 		writeBackupError(c, err)
 		return
 	}
-	storage, err := h.service.ListStorage(c.Request.Context())
+	storage, err := h.service.ListStorageForActor(c.Request.Context(), actor)
 	if err != nil {
 		writeBackupError(c, err)
 		return
@@ -69,7 +73,11 @@ func (h *BackupHandler) Overview(c *gin.Context) {
 }
 
 func (h *BackupHandler) Artifacts(c *gin.Context) {
-	items, err := h.service.ListArtifacts(c.Request.Context(), backupcenter.ArtifactFilter{HostID: c.Query("hostId"), Kind: backupcenter.SourceKind(c.Query("kind")), State: backupcenter.ArtifactState(c.Query("state")), Limit: queryLimit(c.Query("limit"))})
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	items, err := h.service.ListArtifactsForActor(c.Request.Context(), actor, backupcenter.ArtifactFilter{HostID: c.Query("hostId"), Kind: backupcenter.SourceKind(c.Query("kind")), State: backupcenter.ArtifactState(c.Query("state")), Limit: queryLimit(c.Query("limit"))})
 	if err != nil {
 		writeBackupError(c, err)
 		return
@@ -78,7 +86,11 @@ func (h *BackupHandler) Artifacts(c *gin.Context) {
 }
 
 func (h *BackupHandler) Artifact(c *gin.Context) {
-	item, err := h.service.GetArtifact(c.Request.Context(), c.Param("artifactId"))
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	item, err := h.service.GetArtifactForActor(c.Request.Context(), actor, c.Param("artifactId"))
 	if err != nil {
 		writeBackupError(c, err)
 		return
@@ -218,10 +230,10 @@ func (h *BackupHandler) Plan(c *gin.Context) {
 		return
 	}
 	if plan.Status == backupcenter.PreflightBlocked {
-		c.JSON(http.StatusOK, gin.H{"success": false, "plan": plan})
+		c.JSON(http.StatusOK, gin.H{"success": false, "plan": mapBackupPlan(plan)})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "plan": plan})
+	c.JSON(http.StatusOK, gin.H{"success": true, "plan": mapBackupPlan(plan)})
 }
 
 func (h *BackupHandler) RestorePlan(c *gin.Context) {
@@ -376,12 +388,16 @@ func (h *BackupHandler) RollbackRestore(c *gin.Context) {
 }
 
 func (h *BackupHandler) Policies(c *gin.Context) {
-	items, err := h.service.ListPolicies(c.Request.Context())
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	items, err := h.service.ListPoliciesForActor(c.Request.Context(), actor)
 	if err != nil {
 		writeBackupError(c, err)
 		return
 	}
-	artifacts, err := h.service.ListArtifacts(c.Request.Context(), backupcenter.ArtifactFilter{Limit: 1000})
+	artifacts, err := h.service.ListArtifactsForActor(c.Request.Context(), actor, backupcenter.ArtifactFilter{Limit: 1000})
 	if err != nil {
 		writeBackupError(c, err)
 		return
@@ -435,7 +451,7 @@ func (h *BackupHandler) togglePolicy(c *gin.Context, enabled bool) {
 	if !ok {
 		return
 	}
-	item, err := h.service.GetPolicy(c.Request.Context(), c.Param("policyId"))
+	item, err := h.service.GetPolicyForActor(c.Request.Context(), actor, c.Param("policyId"))
 	if err == nil {
 		item.Enabled = enabled
 		item, err = h.service.SavePolicy(c.Request.Context(), actor, item)
@@ -447,7 +463,11 @@ func (h *BackupHandler) togglePolicy(c *gin.Context, enabled bool) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "policy": mapBackupPolicy(item, nil)})
 }
 func (h *BackupHandler) Storage(c *gin.Context) {
-	items, err := h.service.ListStorage(c.Request.Context())
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	items, err := h.service.ListStorageForActor(c.Request.Context(), actor)
 	if err != nil {
 		writeBackupError(c, err)
 		return
@@ -459,7 +479,7 @@ func sourceFromInput(input generated.V8BackupSource) backupcenter.Source {
 	return backupcenter.Source{ID: input.ID, Kind: backupcenter.SourceKind(input.Kind), HostID: input.HostID, Name: input.Name, Path: input.Path, Engine: input.Engine, Port: input.Port, Database: input.Database, CredentialID: input.CredentialId, ApplicationInstanceID: input.ApplicationInstanceId, Includes: input.Includes, Excludes: input.Excludes}
 }
 func mapBackupArtifact(item backupcenter.Artifact) gin.H {
-	return gin.H{"id": item.ID, "name": item.Name, "source": item.Source, "hostId": item.HostID, "policyId": item.PolicyID, "storageId": item.StorageID, "format": item.Format, "size": item.Size, "checksum": item.Checksum, "createdAt": item.CreatedAt.UTC().Format(timeFormat), "expiresAt": optionalTime(item.ExpiresAt), "state": item.State, "verification": item.Verification, "manifestVersion": item.ManifestVersion, "metadata": item.Metadata, "locked": item.Locked}
+	return gin.H{"id": item.ID, "name": item.Name, "source": mapBackupSource(item.Source), "hostId": item.HostID, "policyId": item.PolicyID, "storageId": item.StorageID, "format": item.Format, "size": item.Size, "checksum": item.Checksum, "createdAt": item.CreatedAt.UTC().Format(timeFormat), "expiresAt": optionalTime(item.ExpiresAt), "state": item.State, "verification": item.Verification, "manifestVersion": item.ManifestVersion, "metadata": item.Metadata, "locked": item.Locked}
 }
 
 func (h *BackupHandler) backupJobForArtifact(c *gin.Context, artifactID string) (backupcenter.BackupJob, error) {
@@ -482,7 +502,7 @@ func mapBackupJob(item backupcenter.BackupJob) gin.H {
 	if item.ID == "" {
 		return gin.H{}
 	}
-	return gin.H{"id": item.ID, "artifactId": item.ArtifactID, "taskId": item.TaskID, "planId": item.PlanID, "storageId": item.StorageID, "policyId": item.PolicyID, "source": item.Source, "state": item.State, "phase": item.Phase, "checkpoint": item.Checkpoint, "lastSuccessfulCheckpoint": item.LastSuccessfulCheckpoint, "progress": item.Progress, "cancellable": item.Cancellable, "retryable": item.Retryable, "attempt": item.Attempt, "retryOf": item.RetryOf, "failureCode": item.FailureCode, "failureStage": item.FailureStage, "failureCategory": item.FailureCategory, "safeMessage": item.SafeMessage, "error": item.Error, "cleanupWarning": item.CleanupWarning, "createdAt": item.CreatedAt.UTC().Format(timeFormat), "updatedAt": item.UpdatedAt.UTC().Format(timeFormat)}
+	return gin.H{"id": item.ID, "artifactId": item.ArtifactID, "taskId": item.TaskID, "planId": item.PlanID, "storageId": item.StorageID, "policyId": item.PolicyID, "source": mapBackupSource(item.Source), "state": item.State, "phase": item.Phase, "checkpoint": item.Checkpoint, "lastSuccessfulCheckpoint": item.LastSuccessfulCheckpoint, "progress": item.Progress, "cancellable": item.Cancellable, "retryable": item.Retryable, "attempt": item.Attempt, "retryOf": item.RetryOf, "failureCode": item.FailureCode, "failureStage": item.FailureStage, "failureCategory": item.FailureCategory, "safeMessage": item.SafeMessage, "error": item.Error, "cleanupWarning": item.CleanupWarning, "createdAt": item.CreatedAt.UTC().Format(timeFormat), "updatedAt": item.UpdatedAt.UTC().Format(timeFormat)}
 }
 
 func mapBackupRestoreJob(item backupcenter.RestoreJob) gin.H {
@@ -496,8 +516,12 @@ func mapBackupArtifacts(items []backupcenter.Artifact) []gin.H {
 	}
 	return result
 }
+
+func mapBackupPlan(item backupcenter.BackupPlan) gin.H {
+	return gin.H{"id": item.ID, "source": mapBackupSource(item.Source), "storageId": item.StorageID, "status": item.Status, "checks": item.Checks, "steps": item.Steps, "warnings": item.Warnings, "requiresConfirm": item.RequiresConfirm, "canExecute": item.CanExecute, "cancellable": item.Cancellable, "createdAt": item.CreatedAt.UTC().Format(timeFormat)}
+}
 func mapBackupPolicy(item backupcenter.Policy, artifacts []backupcenter.Artifact) gin.H {
-	result := gin.H{"id": item.ID, "name": item.Name, "source": item.Source, "storageId": item.StorageID, "schedule": item.Schedule, "cron": item.Cron, "retentionCount": item.RetentionCount, "maxAgeDays": item.MaxAgeDays, "enabled": item.Enabled, "createdAt": item.CreatedAt.UTC().Format(timeFormat), "updatedAt": item.UpdatedAt.UTC().Format(timeFormat), "lastRunAt": "", "nextRunAt": "", "lastResult": ""}
+	result := gin.H{"id": item.ID, "name": item.Name, "source": mapBackupSource(item.Source), "storageId": item.StorageID, "schedule": item.Schedule, "cron": item.Cron, "retentionCount": item.RetentionCount, "maxAgeDays": item.MaxAgeDays, "enabled": item.Enabled, "createdAt": item.CreatedAt.UTC().Format(timeFormat), "updatedAt": item.UpdatedAt.UTC().Format(timeFormat), "lastRunAt": "", "nextRunAt": "", "lastResult": ""}
 	for _, artifact := range artifacts {
 		if artifact.PolicyID == item.ID {
 			result["lastRunAt"] = artifact.CreatedAt.UTC().Format(timeFormat)
@@ -520,9 +544,19 @@ func mapBackupPolicies(items []backupcenter.Policy, artifacts []backupcenter.Art
 func mapBackupStorage(items []backupcenter.Storage) []gin.H {
 	result := make([]gin.H, 0, len(items))
 	for _, item := range items {
-		result = append(result, gin.H{"id": item.ID, "name": item.Name, "kind": item.Kind, "root": item.Root, "usedBytes": item.UsedBytes, "freeBytes": item.FreeBytes, "artifactCount": item.ArtifactCount, "writable": item.Writable, "enabled": item.Enabled})
+		// Root is an internal filesystem path. Exposing it to every authenticated
+		// user leaks server layout and can aid path targeting; operations use the
+		// storage id and never require this value in the browser.
+		result = append(result, gin.H{"id": item.ID, "name": item.Name, "kind": item.Kind, "usedBytes": item.UsedBytes, "freeBytes": item.FreeBytes, "artifactCount": item.ArtifactCount, "writable": item.Writable, "enabled": item.Enabled})
 	}
 	return result
+}
+
+// mapBackupSource deliberately returns a presentation DTO. Credential ids,
+// source paths and include/exclude globs are execution metadata and must not be
+// sent to a general authenticated browser response.
+func mapBackupSource(item backupcenter.Source) gin.H {
+	return gin.H{"id": item.ID, "kind": item.Kind, "hostId": item.HostID, "name": item.Name, "engine": item.Engine, "port": item.Port, "database": item.Database, "applicationInstanceId": item.ApplicationInstanceID}
 }
 func mapBackupTask(item taskcenter.Task) gin.H {
 	if item.ID == "" {
@@ -556,7 +590,7 @@ func writeBackupError(c *gin.Context, err error) {
 		message = "备份请求无效或缺少确认"
 	case errors.Is(err, backupcenter.ErrRestoreNotAllowed):
 		status = http.StatusForbidden
-		message = "当前用户没有备份写权限"
+		message = "当前用户没有该备份资源访问权限"
 	case errors.Is(err, backupcenter.ErrUnsafePath), errors.Is(err, backupcenter.ErrConflict), errors.Is(err, backupcenter.ErrPreflightBlocked), errors.Is(err, backupcenter.ErrArtifactLocked):
 		status = http.StatusConflict
 		message = "备份操作被安全策略阻止"

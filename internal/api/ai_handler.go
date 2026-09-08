@@ -372,5 +372,22 @@ func aiErrorMessage(err error) string {
 	if err == nil {
 		return "AI service unavailable"
 	}
-	return err.Error()
+	switch {
+	case errors.Is(err, hosts.ErrDenied):
+		return "host access denied"
+	case errors.Is(err, core.ErrProviderAuth):
+		return "AI provider authentication failed"
+	case errors.Is(err, core.ErrProviderQuota):
+		return "AI provider quota exceeded"
+	case errors.Is(err, core.ErrProviderModel):
+		return "AI provider model unavailable"
+	case errors.Is(err, core.ErrProviderTimeout):
+		return "AI provider request timed out"
+	case errors.Is(err, core.ErrInvalid):
+		return "AI request is invalid"
+	case errors.Is(err, core.ErrProviderUnavailable), errors.Is(err, core.ErrUnavailable):
+		return "AI provider is unavailable"
+	default:
+		return "AI service temporarily unavailable"
+	}
 }

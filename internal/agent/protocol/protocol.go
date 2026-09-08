@@ -3,7 +3,7 @@ package protocol
 
 import "encoding/json"
 
-const Version = "v4"
+const Version = "v8"
 
 const (
 	TransferOpen     = "transfer_open"

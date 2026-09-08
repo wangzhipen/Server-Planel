@@ -64,7 +64,7 @@ func Register(ctx context.Context, c Config, token string, identity protocol.Ide
 		HostID     string `json:"hostId"`
 		Credential string `json:"credential"`
 	}
-	if err = request(ctx, client, c.PanelURL, "/agent/v4/register", "", payload, &response); err != nil {
+	if err = request(ctx, client, c.PanelURL, "/agent/v8/register", "", payload, &response); err != nil {
 		return Config{}, err
 	}
 	if !response.Success || response.AgentID == "" || response.HostID == "" || response.Credential == "" {
@@ -79,7 +79,7 @@ func Heartbeat(ctx context.Context, client *http.Client, c Config, identity prot
 	var response struct {
 		Success bool `json:"success"`
 	}
-	if err := request(ctx, client, c.PanelURL, "/agent/v4/heartbeat", c.Credential, protocol.HeartbeatRequest{Envelope: envelope(c), Identity: identity}, &response); err != nil {
+	if err := request(ctx, client, c.PanelURL, "/agent/v8/heartbeat", c.Credential, protocol.HeartbeatRequest{Envelope: envelope(c), Identity: identity}, &response); err != nil {
 		return err
 	}
 	if !response.Success {
@@ -95,7 +95,7 @@ func Metrics(ctx context.Context, client *http.Client, c Config, sample any) err
 	var response struct {
 		Success bool `json:"success"`
 	}
-	if err = request(ctx, client, c.PanelURL, "/agent/v4/metrics", c.Credential, protocol.MetricsRequest{Envelope: envelope(c), Sample: raw}, &response); err != nil {
+	if err = request(ctx, client, c.PanelURL, "/agent/v8/metrics", c.Credential, protocol.MetricsRequest{Envelope: envelope(c), Sample: raw}, &response); err != nil {
 		return err
 	}
 	if !response.Success {
@@ -108,7 +108,7 @@ func Metrics(ctx context.Context, client *http.Client, c Config, sample any) err
 // response as host_inventory; it never runs discovery commands on this path.
 func Inventory(ctx context.Context, client *http.Client, c Config, items []protocol.InventoryItem) error {
 	var response protocol.InventoryResponse
-	if err := request(ctx, client, c.PanelURL, "/agent/v4/inventory", c.Credential, protocol.InventoryRequest{Envelope: envelope(c), Inventory: items}, &response); err != nil {
+	if err := request(ctx, client, c.PanelURL, "/agent/v8/inventory", c.Credential, protocol.InventoryRequest{Envelope: envelope(c), Inventory: items}, &response); err != nil {
 		return err
 	}
 	if !response.Success {

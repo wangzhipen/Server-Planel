@@ -148,7 +148,7 @@ func generatedClient(hash string) string {
   function createHost(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getHost(hostID, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID), hostID, options); }
   function updateHost(hostID, payload, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
-  function deleteHost(hostID, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID), hostID, Object.assign({}, options, { method: "DELETE" })); }
+  function deleteHost(hostID, payload, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "DELETE" }), payload)); }
   function getDashboardOperations(options) { return request(%q, options); }
   function getHostCapabilities(hostID, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID), hostID, options); }
   function listHostServices(hostID, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID), hostID, options); }
@@ -301,7 +301,7 @@ func generatedTypes(source contractSource) string {
 	b.WriteString("  createHost(payload: V8HostInput, options?: any): Promise<V8HostResult>;\n")
 	b.WriteString("  getHost(hostID: string, options?: any): Promise<V8Host>;\n")
 	b.WriteString("  updateHost(hostID: string, payload: V8HostInput, options?: any): Promise<V8HostResult>;\n")
-	b.WriteString("  deleteHost(hostID: string, options?: any): Promise<V8Result>;\n")
+	b.WriteString("  deleteHost(hostID: string, payload: V8HostConfirmRequest, options?: any): Promise<V8Result>;\n")
 	b.WriteString("  getDashboardOperations(options?: any): Promise<V8DashboardOperations>;\n")
 	b.WriteString("  getHostCapabilities(hostID: string, options?: any): Promise<V8HostCapabilities>;\n")
 	b.WriteString("  listHostServices(hostID: string, options?: any): Promise<V8ServiceList>;\n")

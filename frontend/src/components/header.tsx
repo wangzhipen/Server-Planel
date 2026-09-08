@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Bell, Menu, Moon, Search, Sun } from "lucide-react";
 import { v8Api } from "@/api/v8";
-import { useAsync } from "@/hooks/use-async";
+import { setAsyncCacheNamespace, useAsync } from "@/hooks/use-async";
 import { useAppStore } from "@/stores/app-store";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/themes/theme-provider";
@@ -62,6 +62,9 @@ export function Header({
     { passSignal: true, dedupKey: "current-session" },
   );
   const selectedHost = hosts.data?.hosts.find((host) => host.id === selectedHostId);
+  useEffect(() => {
+    setAsyncCacheNamespace(String(session.data?.user?.id || "anonymous"));
+  }, [session.data?.user?.id]);
   useEffect(() => {
     const hostLabel = selectedHost?.name || selectedHost?.address;
     document.title = hostLabel

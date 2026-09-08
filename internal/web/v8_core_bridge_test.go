@@ -1,6 +1,10 @@
 package web
 
-import "testing"
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
 
 func TestV8CoreLegacyPath(t *testing.T) {
 	tests := []struct {
@@ -25,7 +29,7 @@ func TestV8CoreLegacyPath(t *testing.T) {
 }
 
 func TestIsDeprecatedPanelRoute(t *testing.T) {
-	for _, path := range []string{"/api/v4/hosts", "/api/v7/features", "/api/runtime", "/ws/v4/terminal"} {
+	for _, path := range []string{"/api/v4/hosts", "/api/v6/host-groups", "/api/v7/features", "/api/runtime", "/ws/v4/terminal", "/agent/v4/register"} {
 		if !isDeprecatedPanelRoute(path) {
 			t.Fatalf("expected deprecated route %q", path)
 		}
@@ -33,6 +37,24 @@ func TestIsDeprecatedPanelRoute(t *testing.T) {
 	for _, path := range []string{"/api/v8/runtime", "/api/v8/core/hosts", "/ws/v8/agent", "/app"} {
 		if isDeprecatedPanelRoute(path) {
 			t.Fatalf("unexpected deprecated route %q", path)
+		}
+	}
+}
+
+func TestV8OnlyRedirectsLegacyPagesAndRejectsLegacyAgentAPI(t *testing.T) {
+	services := NewTestServices()
+	services.V8Only = true
+	server := NewServer(services)
+	page := httptest.NewRecorder()
+	server.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/dashboard", nil))
+	if page.Code != http.StatusTemporaryRedirect || page.Header().Get("Location") != "/app/" {
+		t.Fatalf("legacy page redirect status=%d location=%q", page.Code, page.Header().Get("Location"))
+	}
+	for _, path := range []string{"/api/v6/host-groups", "/api/v7/features", "/ws/v4/terminal", "/agent/v4/register"} {
+		record := httptest.NewRecorder()
+		server.ServeHTTP(record, httptest.NewRequest(http.MethodGet, path, nil))
+		if record.Code != http.StatusGone {
+			t.Fatalf("legacy route %s status=%d body=%s", path, record.Code, record.Body.String())
 		}
 	}
 }

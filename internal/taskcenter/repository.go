@@ -154,9 +154,21 @@ func (s *SQLiteStore) RequestCancel(ctx context.Context, id string, now time.Tim
 	if current.Terminal() || current.Status == Success || current.Status == Failed || current.Status == Cancelled {
 		return Task{}, ErrInvalidTransition
 	}
-	_, err = s.DB.ExecContext(ctx, `UPDATE tasks SET cancel_requested=1,updated_at=? WHERE id=? AND status IN ('queued','running','paused','cancelling')`, now.Format(time.RFC3339Nano), id)
+	result, err := s.DB.ExecContext(ctx, `UPDATE tasks SET cancel_requested=1,updated_at=? WHERE id=? AND status IN ('queued','running','paused','cancelling')`, now.Format(time.RFC3339Nano), id)
 	if err != nil {
 		return Task{}, err
+	}
+	if affected, rowsErr := result.RowsAffected(); rowsErr == nil && affected == 0 {
+		latest, latestErr := s.Get(ctx, id)
+		if latestErr != nil {
+			return Task{}, latestErr
+		}
+		// Repeating an already persisted request is idempotent, while a
+		// concurrent terminal transition must be surfaced to the caller.
+		if latest.CancelRequested && !latest.Terminal() {
+			return latest, nil
+		}
+		return Task{}, ErrInvalidTransition
 	}
 	return s.Get(ctx, id)
 }
@@ -185,9 +197,30 @@ func (s *SQLiteStore) UpdateFields(ctx context.Context, id string, status Status
 	if status == Success || status == Failed || status == Cancelled || status == Interrupted {
 		finished = now.Format(time.RFC3339Nano)
 	}
-	_, err = s.DB.ExecContext(ctx, `UPDATE tasks SET status=?,progress=?,message=?,error_message=?,updated_at=?,started_at=CASE WHEN ?='' THEN started_at ELSE ? END,finished_at=CASE WHEN ?='' THEN finished_at ELSE ? END WHERE id=?`, status, progress, message, errorMessage, now.Format(time.RFC3339Nano), started, started, finished, finished, id)
+	result, err := s.DB.ExecContext(ctx, `UPDATE tasks SET status=?,progress=?,message=?,error_message=?,updated_at=?,started_at=CASE WHEN ?='' THEN started_at ELSE ? END,finished_at=CASE WHEN ?='' THEN finished_at ELSE ? END WHERE id=? AND status=?`, status, progress, message, errorMessage, now.Format(time.RFC3339Nano), started, started, finished, finished, id, current.Status)
 	if err != nil {
 		return Task{}, err
+	}
+	if affected, rowsErr := result.RowsAffected(); rowsErr == nil && affected == 0 {
+		latest, latestErr := s.Get(ctx, id)
+		if latestErr != nil {
+			return Task{}, latestErr
+		}
+		if latest.Status != status {
+			return Task{}, ErrInvalidTransition
+		}
+		// Another writer made the same transition. Retry the field update
+		// against the current version so stale workers cannot overwrite a
+		// newer terminal state.
+		result, err = s.DB.ExecContext(ctx, `UPDATE tasks SET progress=?,message=?,error_message=?,updated_at=? WHERE id=? AND status=? AND updated_at=?`, progress, message, errorMessage, now.Format(time.RFC3339Nano), id, latest.Status, latest.UpdatedAt.Format(time.RFC3339Nano))
+		if err != nil {
+			return Task{}, err
+		}
+		if affected, rowsErr := result.RowsAffected(); rowsErr != nil {
+			return Task{}, rowsErr
+		} else if affected == 0 {
+			return Task{}, ErrInvalidTransition
+		}
 	}
 	return s.Get(ctx, id)
 }
@@ -196,19 +229,72 @@ func (s *SQLiteStore) UpdateRetry(ctx context.Context, id, retryOf string, attem
 	if attempt < 1 {
 		attempt = 1
 	}
-	if _, err := s.DB.ExecContext(ctx, "UPDATE tasks SET retry_of=?,attempt=? WHERE id=?", retryOf, attempt, id); err != nil {
+	current, err := s.Get(ctx, id)
+	if err != nil {
 		return Task{}, err
+	}
+	if current.RetryOf == retryOf && current.Attempt == attempt {
+		return current, nil
+	}
+	result, err := s.DB.ExecContext(ctx, "UPDATE tasks SET retry_of=?,attempt=? WHERE id=? AND retry_of=? AND attempt=?", retryOf, attempt, id, current.RetryOf, current.Attempt)
+	if err != nil {
+		return Task{}, err
+	}
+	if affected, rowsErr := result.RowsAffected(); rowsErr == nil && affected == 0 {
+		latest, latestErr := s.Get(ctx, id)
+		if latestErr != nil {
+			return Task{}, latestErr
+		}
+		if latest.RetryOf != retryOf || latest.Attempt != attempt {
+			return Task{}, ErrInvalidTransition
+		}
+		return latest, nil
 	}
 	return s.Get(ctx, id)
 }
 
 func (s *SQLiteStore) AddLog(ctx context.Context, id, stream, message string, now time.Time) error {
-	var exists int
-	if err := s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE id=?", id).Scan(&exists); err != nil || exists == 0 {
-		return ErrNotFound
+	for attempt := 0; attempt < 4; attempt++ {
+		tx, err := s.DB.BeginTx(ctx, nil)
+		if err != nil {
+			if isSQLiteRetryable(err) && attempt < 3 {
+				time.Sleep(time.Duration(attempt+1) * 5 * time.Millisecond)
+				continue
+			}
+			return err
+		}
+		var exists int
+		if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE id=?", id).Scan(&exists); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+		if exists == 0 {
+			_ = tx.Rollback()
+			return ErrNotFound
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO task_logs (task_id,sequence,stream,message,created_at) SELECT ?,COALESCE(MAX(sequence),0)+1,?,?,? FROM task_logs WHERE task_id=?`, id, stream, message, now.Format(time.RFC3339Nano), id)
+		if err == nil {
+			err = tx.Commit()
+		}
+		if err == nil {
+			return nil
+		}
+		_ = tx.Rollback()
+		if isSQLiteRetryable(err) && attempt < 3 {
+			time.Sleep(time.Duration(attempt+1) * 5 * time.Millisecond)
+			continue
+		}
+		return err
 	}
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO task_logs (task_id,sequence,stream,message,created_at) VALUES (?,?,?,?,?)`, id, nextSequence(ctx, s.DB, id), stream, message, now.Format(time.RFC3339Nano))
-	return err
+	return errors.New("task log write failed")
+}
+
+func isSQLiteRetryable(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, "database is locked") || strings.Contains(message, "database is busy") || strings.Contains(message, "unique constraint")
 }
 
 func nextSequence(ctx context.Context, db *sql.DB, id string) int {

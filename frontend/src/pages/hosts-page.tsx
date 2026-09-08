@@ -167,7 +167,7 @@ export function HostsPage({
   async function deleteHost(hostId: string) {
     try {
       requireSuccess(
-        await v8Api.deleteHost(hostId),
+        await v8Api.deleteHost(hostId, { confirm: true }),
         t("core.operationFailed"),
       );
       toast(t("core.hostDeleted"));

@@ -31,6 +31,7 @@ interface InFlightEntry<T> {
   promise: Promise<T>;
   subscribers: number;
   cancel: () => void;
+  signal: AbortSignal;
 }
 
 // A deduplicated request can be observed by more than one page (for example,
@@ -39,6 +40,24 @@ interface InFlightEntry<T> {
 // first observer aborts the shared promise for everyone else.
 const inFlight = new Map<string, InFlightEntry<unknown>>();
 const responseCache = new Map<string, { data: unknown; cachedAt: number }>();
+let cacheNamespace = "anonymous";
+
+/** Session-scope shared reads so account switches cannot reuse host data. */
+export function setAsyncCacheNamespace(namespace: string) {
+  const next = namespace.trim() || "anonymous";
+  if (next === cacheNamespace) return;
+  cacheNamespace = next;
+  for (const entry of inFlight.values()) entry.cancel();
+  inFlight.clear();
+  responseCache.clear();
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("server-panel:async-cache-reset"));
+  }
+}
+
+function scopedKey(key?: string) {
+  return key ? `${cacheNamespace}:${key}` : undefined;
+}
 
 export interface RequestGate {
   begin(): { token: number; signal: AbortSignal };
@@ -128,8 +147,9 @@ export function useAsync<T>(
     }));
 
     const cacheTtlMs = Math.max(0, options.cacheTtlMs ?? 0);
-    if (options.dedupKey && cacheTtlMs > 0 && reloadToken === 0) {
-      const cached = responseCache.get(options.dedupKey);
+    const dedupKey = scopedKey(options.dedupKey);
+    if (dedupKey && cacheTtlMs > 0 && reloadToken === 0) {
+      const cached = responseCache.get(dedupKey);
       if (cached && Date.now() - cached.cachedAt <= cacheTtlMs) {
         const empty = options.isEmpty?.(cached.data as T) === true;
         setState({
@@ -140,36 +160,40 @@ export function useAsync<T>(
         });
         return () => gate.invalidate();
       }
-      if (cached) responseCache.delete(options.dedupKey);
+      if (cached) responseCache.delete(dedupKey);
     }
 
-    const existing = options.dedupKey
-      ? (inFlight.get(options.dedupKey) as InFlightEntry<T> | undefined)
+    const existing = dedupKey
+      ? (inFlight.get(dedupKey) as InFlightEntry<T> | undefined)
       : undefined;
     const entry: InFlightEntry<T> =
       existing ||
       (() => {
+        const sharedController = new AbortController();
         const promise = options.passSignal
-          ? (factory as (signal: AbortSignal) => Promise<T>)(request.signal)
+          ? (factory as (signal: AbortSignal) => Promise<T>)(
+              sharedController.signal,
+            )
           : (factory as () => Promise<T>)();
         const created: InFlightEntry<T> = {
           promise,
           subscribers: 0,
-          cancel: () => gate.cancel(),
+          signal: sharedController.signal,
+          cancel: () => sharedController.abort(),
         };
-        if (options.dedupKey)
-          inFlight.set(options.dedupKey, created as InFlightEntry<unknown>);
+        if (dedupKey)
+          inFlight.set(dedupKey, created as InFlightEntry<unknown>);
         return created;
       })();
     entry.subscribers += 1;
     const promise = entry.promise;
     promise
       .then((data) => {
-        if (options.dedupKey && inFlight.get(options.dedupKey) === entry)
-          inFlight.delete(options.dedupKey);
+        if (dedupKey && inFlight.get(dedupKey) === entry)
+          inFlight.delete(dedupKey);
         if (!gate.isCurrent(request.token)) return;
-        if (options.dedupKey && cacheTtlMs > 0) {
-          responseCache.set(options.dedupKey, { data, cachedAt: Date.now() });
+        if (dedupKey && cacheTtlMs > 0) {
+          responseCache.set(dedupKey, { data, cachedAt: Date.now() });
         }
         const empty = options.isEmpty?.(data) === true;
         setState({
@@ -180,9 +204,9 @@ export function useAsync<T>(
         });
       })
       .catch((error: unknown) => {
-        if (options.dedupKey && inFlight.get(options.dedupKey) === entry)
-          inFlight.delete(options.dedupKey);
-        if (!gate.isCurrent(request.token) || isAbort(error, request.signal))
+        if (dedupKey && inFlight.get(dedupKey) === entry)
+          inFlight.delete(dedupKey);
+        if (!gate.isCurrent(request.token) || isAbort(error, entry.signal))
           return;
         setState({
           status: "error",
@@ -196,8 +220,8 @@ export function useAsync<T>(
       entry.subscribers = Math.max(0, entry.subscribers - 1);
       if (entry.subscribers === 0) {
         entry.cancel();
-        if (options.dedupKey && inFlight.get(options.dedupKey) === entry)
-          inFlight.delete(options.dedupKey);
+        if (dedupKey && inFlight.get(dedupKey) === entry)
+          inFlight.delete(dedupKey);
       }
     };
     // The factory is intentionally supplied by the page seam; dependencies describe its inputs.
@@ -210,6 +234,23 @@ export function useAsync<T>(
     options.dedupKey,
     options.cacheTtlMs,
   ]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const reset = () => {
+      gateRef.current?.cancel();
+      setState((current) => ({
+        ...current,
+        data: undefined,
+        status: enabled ? "loading" : "idle",
+        loading: enabled,
+        refreshing: false,
+        error: undefined,
+      }));
+    };
+    window.addEventListener("server-panel:async-cache-reset", reset);
+    return () => window.removeEventListener("server-panel:async-cache-reset", reset);
+  }, [enabled]);
 
   const reload = useCallback(() => setReloadToken((value) => value + 1), []);
   return { ...state, reload };
