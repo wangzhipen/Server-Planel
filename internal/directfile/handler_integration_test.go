@@ -61,11 +61,11 @@ func TestDirectSFTPWebSocketRoundTripUsesAuthorizedRoot(t *testing.T) {
 	}
 	handler := &Handler{Auth: authService, Direct: remote.NewDirectResolver(hostAccess, credentialResolver), SSH: remote.NewSSHClient(remote.SSHClientOptions{}), HostKey: hostKey, Roots: map[string][]string{"direct": {sftpRoot}}}
 	mux := http.NewServeMux()
-	mux.Handle("/ws/v4/files", handler)
+	mux.Handle("/ws/v8/files", handler)
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	headers := http.Header{"Cookie": []string{(&http.Cookie{Name: sessionCookie, Value: login.Token}).String()}}
-	ws, response, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http")+"/ws/v4/files?hostId=direct", headers)
+	ws, response, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http")+"/ws/v8/files?hostId=direct", headers)
 	if err != nil {
 		if response != nil {
 			t.Fatalf("websocket handshake = %v (%s)", err, response.Status)
@@ -130,6 +130,29 @@ func TestDirectSFTPWebSocketRoundTripUsesAuthorizedRoot(t *testing.T) {
 			t.Fatalf("download completion=%#v bytes=%d", payload, downloaded)
 		}
 		break
+	}
+
+	// Exercise the browser-facing mutation aliases against the same SFTP
+	// session. Direct SFTP uses delete for both files and empty directories;
+	// accepting rmdir keeps the Agent and Direct file contracts compatible.
+	moved := root + "/moved-中文.txt"
+	writeFileRequest(t, ws, protocol.FileRequest{Action: "rename", Path: target, Target: moved})
+	var renamed struct {
+		Path string `json:"path"`
+	}
+	readPayload(t, readFrame(t, ws), &renamed)
+	if path.Clean(renamed.Path) != path.Clean(moved) {
+		t.Fatalf("rename path = %q, want %q", renamed.Path, moved)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.FromSlash(fileRoot), "moved-中文.txt")); err != nil {
+		t.Fatalf("renamed SFTP target missing: %v", err)
+	}
+	writeFileRequest(t, ws, protocol.FileRequest{Action: "delete", Path: moved})
+	readSuccess(t, readFrame(t, ws), "")
+	writeFileRequest(t, ws, protocol.FileRequest{Action: "rmdir", Path: root + "/nested"})
+	readSuccess(t, readFrame(t, ws), "")
+	if _, err := os.Stat(filepath.Join(filepath.FromSlash(fileRoot), "nested")); !os.IsNotExist(err) {
+		t.Fatalf("deleted SFTP directory still exists: %v", err)
 	}
 
 	writeFileRequest(t, ws, protocol.FileRequest{Action: "list", Path: root + "/../../outside"})
