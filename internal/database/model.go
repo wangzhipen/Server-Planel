@@ -16,8 +16,9 @@ var (
 	// ErrNotInstalled distinguishes a reachable host from a host that does not
 	// have the selected database client/server installed. Callers can present
 	// an actionable capability state instead of a generic panel outage.
-	ErrNotInstalled = errors.New("database engine is not installed")
-	ErrDenied       = errors.New("database access denied")
+	ErrNotInstalled   = errors.New("database engine is not installed")
+	ErrDenied         = errors.New("database access denied")
+	ErrBackupNotFound = errors.New("database backup does not exist")
 )
 
 var allowedActions = map[string]struct{}{

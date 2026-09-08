@@ -34,6 +34,9 @@ type DatabaseHandler struct {
 }
 
 func NewDatabaseHandler(service *databaseservice.Service, resolver *credentials.Resolver, backups databaseservice.BackupStore, tasks *taskcenter.Service) *DatabaseHandler {
+	if service != nil && service.Backups == nil {
+		service.SetBackupStore(backups)
+	}
 	return &DatabaseHandler{service: service, credentials: resolver, backups: backups, tasks: tasks}
 }
 
@@ -176,7 +179,7 @@ func (h *DatabaseHandler) mutateWithInput(c *gin.Context, action, pathValue stri
 		}
 		if h.backups != nil {
 			item := databaseservice.Backup{ID: uuid.NewString(), HostID: c.Param("hostId"), Engine: databaseservice.NormalizeEngine(input.Engine), Database: input.Database, Path: request.BackupPath, SHA256: checksum, CreatedAt: time.Now().UTC()}
-			if err := h.backups.Create(c.Request.Context(), item); err != nil {
+			if err := h.service.SaveBackup(c.Request.Context(), item); err != nil {
 				c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "database backup record could not be saved"})
 				return
 			}
@@ -198,8 +201,12 @@ func (h *DatabaseHandler) Restore(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "backupId is required"})
 		return
 	}
-	backup, err := h.backups.Get(c.Request.Context(), input.BackupId)
-	if err != nil || backup.HostID != c.Param("hostId") || backup.Database != input.Database || databaseservice.NormalizeEngine(backup.Engine) != databaseservice.NormalizeEngine(input.Engine) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	backup, err := h.service.GetBackup(c.Request.Context(), actor, c.Param("hostId"), input.BackupId)
+	if err != nil || backup.Database != input.Database || databaseservice.NormalizeEngine(backup.Engine) != databaseservice.NormalizeEngine(input.Engine) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "database backup is invalid"})
 		return
 	}
@@ -215,22 +222,18 @@ func (h *DatabaseHandler) Restore(c *gin.Context) {
 
 func (h *DatabaseHandler) ListBackups(c *gin.Context) {
 	actor, ok := h.actor(c)
-	if !ok || h.backups == nil {
+	if !ok || h.service == nil {
 		if h.backups == nil {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "database backup service unavailable"})
 		}
 		return
 	}
-	if h.service.Hosts == nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "database host authorization unavailable"})
-		return
-	}
-	if _, err := h.service.Hosts.AuthorizeHost(actor, c.Param("hostId")); err != nil {
-		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
-		return
-	}
-	items, err := h.backups.ListByHost(c.Request.Context(), c.Param("hostId"))
+	items, err := h.service.ListBackups(c.Request.Context(), actor, c.Param("hostId"))
 	if err != nil {
+		if errors.Is(err, databaseservice.ErrDenied) {
+			c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "database backups unavailable"})
 		return
 	}
@@ -239,20 +242,12 @@ func (h *DatabaseHandler) ListBackups(c *gin.Context) {
 
 func (h *DatabaseHandler) DownloadBackup(c *gin.Context) {
 	actor, ok := h.actor(c)
-	if !ok || h.backups == nil {
+	if !ok || h.service == nil {
 		return
 	}
-	item, err := h.backups.Get(c.Request.Context(), c.Param("backupId"))
-	if err != nil || item.HostID != c.Param("hostId") {
+	item, err := h.service.GetBackup(c.Request.Context(), actor, c.Param("hostId"), c.Param("backupId"))
+	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "database backup not found"})
-		return
-	}
-	if h.service.Hosts == nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "database host authorization unavailable"})
-		return
-	}
-	if _, err := h.service.Hosts.AuthorizeHost(actor, item.HostID); err != nil || !databaseservice.SafeBackupPath(item.Path, h.service.BackupRoots) {
-		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "database backup access denied"})
 		return
 	}
 	file, err := os.Open(filepath.Clean(item.Path))
@@ -281,7 +276,7 @@ func (h *DatabaseHandler) DownloadBackup(c *gin.Context) {
 
 func (h *DatabaseHandler) DeleteBackup(c *gin.Context) {
 	actor, ok := h.actor(c)
-	if !ok || h.backups == nil {
+	if !ok || h.service == nil {
 		return
 	}
 	if actor.Role != "admin" {
@@ -293,12 +288,15 @@ func (h *DatabaseHandler) DeleteBackup(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "delete confirmation is required"})
 		return
 	}
-	item, err := h.backups.Get(c.Request.Context(), c.Param("backupId"))
-	if err != nil || item.HostID != c.Param("hostId") {
-		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "database backup not found"})
-		return
-	}
-	if err := h.backups.Delete(c.Request.Context(), item.ID); err != nil {
+	if err := h.service.DeleteBackup(c.Request.Context(), actor, c.Param("hostId"), c.Param("backupId")); err != nil {
+		if errors.Is(err, databaseservice.ErrDenied) {
+			c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "database backup access denied"})
+			return
+		}
+		if errors.Is(err, databaseservice.ErrBackupNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "database backup not found"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "database backup could not be deleted"})
 		return
 	}
