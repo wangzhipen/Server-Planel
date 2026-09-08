@@ -304,3 +304,24 @@ Core facade 的纯 V8 typed service 迁移，以及真实 WebSocket 升级/断�
 普通 `go test ./... -count=1` 在第二次完整运行通过；Windows PowerShell 流式测试不再出现超时。数据库页最终浏览器截图状态为“未检测到数据库服务”，列表错误为目标主机缺少数据库引擎的可操作提示，运行时契约为“已对齐”。最终前端资源 hash 为 `09e46b40b6a11b34724f8e4039dd6f1bd50d27e99b81513f888dac565a6ca5d3`，后端 V8 合同 hash 为 `8b96b6355dbe...`，manifest 与运行时一致。
 
 本轮确认的未闭环项只有受控发布/外部条件项：验收主机未安装 MySQL/MariaDB，因此未执行数据库 CRUD/备份恢复；未在远程主机执行软件安装、卸载、删除、恢复或回滚；真实 WebSocket 慢消费者压力矩阵、跨进程 CAS 和历史静态资源物理清理未执行。代码不把这些状态伪装成成功，也不把它们定义为环境阻塞。
+
+## 最终审查补充（2026-09-09 02:40 后）
+
+### 复核后追加修复
+
+- `internal/api/database_handler.go` 现在在任务进入运行态或终态写入失败时返回失败和任务状态，避免数据库操作被误报为成功；备份恢复读取使用请求取消上下文。
+- `internal/software/service.go` 新增带归属校验的日志/事件读取边界，`internal/api/software_handler.go` 不再直接访问软件 Repository。
+- `internal/database/service.go` 统一承载数据库备份列表、归属、路径策略、记录和删除；SQLite backup store 对空数据库连接返回明确不可用错误。
+- `frontend/src/errors/index.ts` 修复 Error 实例丢失服务端安全错误详情的问题，HTTP 424 等依赖缺失现在可操作地显示给用户。
+- 重新构建 React 产物并执行 manifest/contract gate；前端 hash 已更新为 `cf46181e245e455135c2684ab58360b2803566c9a7ff9fd8b92eb807ad64e3ff`，与资源和 manifest 一致。
+
+### Standards / Spec 双轴复核
+
+- Standards：最终提交未发现 AGENTS 标准硬违背；`V8Only: true`、任务生命周期绑定和数据库任务 Transition 错误处理均已保留/修复。仅保留兼容别名 `coreApi`、Workflow Handler 读取流程重复和构造参数 data clump 等判断性 Fowler smell。
+- Spec：真实代码仍明确保留少量发布级风险：旧 mux/历史资源为返回 410 而继续编译挂载；软件非 system 版本的真实制品/SHA 安装验证尚未在远程隔离资源执行；AI Tool Registry/SSE 正式计划与验证事件、跨进程任务 lease、三类 WebSocket 压力矩阵、跨进程 AppCenter CAS 和破坏性远程验收尚未完成。本报告不把它们写成通过，也不归类为环境阻塞。
+
+### 最终门禁（本补充后）
+
+- 已真实执行：`go test ./... -count=1`、`go vet ./...`、`go build ./...`、前端 `npm run typecheck`、`npm test -- --run`（23 文件/69 测试）、`npm run build:panel`、`go run ./cmd/manifestgen`、`go run ./cmd/contractgate`；均通过。
+- 真实浏览器/主机证据沿用本报告前文：V8 登录、主机概览/监控/服务、终端 WebSocket、数据库依赖缺失 424、全局 AI 浮层当前页上下文与流式等待/失败重试。
+- 远程主机未执行软件安装、卸载、删除、恢复或回滚；目标主机没有数据库客户端，CRUD/备份恢复未宣称通过。

@@ -32,7 +32,6 @@ type ErrorLike = { message?: unknown; status?: unknown; body?: unknown };
 
 function errorText(error: unknown) {
   if (typeof error === "string") return error;
-  if (error instanceof Error) return error.message;
   if (!error || typeof error !== "object") return "";
   const candidate = error as ErrorLike;
   const body =
