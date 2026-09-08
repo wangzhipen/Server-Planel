@@ -581,6 +581,7 @@ export const enUS: TranslationTree = {
   ai: {
     title: "AI assistant",
     description: "Use the existing V8 AI Runtime to understand server status.",
+    currentPage: "Current page: {page}",
     systemMessage:
       "The AI assistant is connected to V8 Runtime and analyzes server status in read-only mode by default.",
     conversation: "Operations chat",
@@ -1068,9 +1069,9 @@ export const enUS: TranslationTree = {
     loading: "Loading…",
     serverUnavailable: "The Panel API is unavailable.",
     realData: "Live API data",
-    legacyBridge: "Compatibility API bridge",
+    legacyBridge: "V8 core API",
     legacyBridgeDescription:
-      "This page uses the existing V4/V7 APIs and keeps legacy clients compatible.",
+      "All data and actions on this page use the V8 core API.",
     noData: "No data",
     operationSuccess: "Action submitted",
     operationFailed: "Action failed",

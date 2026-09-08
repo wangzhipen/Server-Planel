@@ -58,7 +58,7 @@ import { errorMessage } from "@/errors";
 import { AIMessageContent, type ToolResult } from "@/components/ai-message";
 import { readSSEStream } from "@/lib/sse";
 import { useHostContextReset } from "@/stores/app-store";
-import { appPath } from "@/app/routes";
+import { APP_ROUTES, appPath, type RouteKey } from "@/app/routes";
 
 interface ChatMessage {
   role: "user" | "assistant" | "system" | "tool";
@@ -77,8 +77,11 @@ type FloatingDragState = {
 };
 
 const floatingWindowStorageKey = "server-panel-ai-window-position-v2";
-const floatingPanelWidth = 520;
-const floatingPanelHeight = 680;
+const floatingPanelWidth = 420;
+const floatingPanelHeight = 560;
+const hostBoundAIContexts = new Set<RouteKey>([
+  "monitor", "terminal", "files", "transfers", "services", "processes", "ports", "software", "cron", "network", "docker", "compose", "websites", "database", "backups", "diagnostic",
+]);
 
 type StreamPayload = {
   type?: string;
@@ -239,6 +242,8 @@ export function AIAssistantPage() {
     title: string;
   } | null>(null);
   const [conversationActionBusy, setConversationActionBusy] = useState(false);
+  const [pageContext, setPageContext] = useState<RouteKey>("ai");
+  const [pageSource, setPageSource] = useState("");
   const abortRef = useRef<AbortController | null>(null);
   const loadAbortRef = useRef<AbortController | null>(null);
   const floatingWindowRef = useRef<HTMLDivElement | null>(null);
@@ -261,9 +266,16 @@ export function AIAssistantPage() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
+    const requestedContext = params.get("context");
+    if (requestedContext && APP_ROUTES.some((item) => item.key === requestedContext)) {
+      setPageContext(requestedContext as RouteKey);
+    }
+    setPageSource(params.get("source") || "");
     if (params.get("floating") !== "1") return;
     setFloatingOpen(true);
     params.delete("floating");
+    params.delete("context");
+    params.delete("source");
     const nextQuery = params.toString();
     window.history.replaceState(
       {},
@@ -306,6 +318,9 @@ export function AIAssistantPage() {
     [conversations.data, selectedHostId],
   );
   const activeModel = modelOverride || providerModel(provider);
+  const pageContextRoute = APP_ROUTES.find((item) => item.key === pageContext);
+  const pageContextLabel = pageContextRoute ? t(pageContextRoute.labelKey) : t("ai.title");
+  const contextNeedsHost = hostBoundAIContexts.has(pageContext);
   const selectedConversation = useMemo(
     () =>
       visibleConversations.find(
@@ -602,7 +617,7 @@ export function AIAssistantPage() {
     event.preventDefault();
     const content = input.trim();
     if (!content || sending) return;
-    if (!hostReady) {
+    if (contextNeedsHost && !hostReady) {
       toast(t("errors.hostOffline"), hostAvailabilityHint || t("core.offlineHint"));
       return;
     }
@@ -643,7 +658,7 @@ export function AIAssistantPage() {
       const controller = new AbortController();
       abortRef.current = controller;
       const payload: V8AIChatRequest = {
-        contextType: "ai-assistant",
+        contextType: pageContext,
         conversationId: activeConversationId,
         hostId: selectedHostId,
         messages: nextMessages.map((message) => ({
@@ -785,8 +800,8 @@ export function AIAssistantPage() {
           ref={floatingWindowRef}
           role="dialog"
           aria-label={t("ai.floatingWindow")}
-          className="fixed z-50 flex w-[min(520px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border bg-background/95 shadow-2xl backdrop-blur supports-[backdrop-filter]:bg-background/85"
-          style={{ left: floatingPosition.x, top: floatingPosition.y, maxHeight: "min(680px,calc(100vh - 96px))" }}
+          className="fixed z-50 flex w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border bg-background/95 shadow-2xl backdrop-blur supports-[backdrop-filter]:bg-background/85"
+          style={{ left: floatingPosition.x, top: floatingPosition.y, maxHeight: "min(560px,calc(100vh - 96px))" }}
         >
           <div
             className={`flex shrink-0 items-center justify-between gap-2 border-b bg-muted/70 px-3 py-2.5 select-none ${dragging ? "cursor-grabbing" : "cursor-grab"}`}
@@ -863,6 +878,11 @@ export function AIAssistantPage() {
             <div className="min-h-0 overflow-auto p-3">
       <div className="mb-3 flex flex-col justify-between gap-2">
         <p className="text-sm text-muted-foreground">{t("ai.description")}</p>
+        <div className="flex min-w-0 items-center gap-2 rounded-lg border bg-primary/5 px-3 py-2 text-xs text-muted-foreground" aria-live="polite">
+          <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+          <span className="truncate">{t("ai.currentPage", { page: pageContextLabel })}</span>
+          {pageSource && <span className="hidden truncate text-[11px] opacity-70 sm:inline">{pageSource}</span>}
+        </div>
         <div className="flex flex-wrap gap-2">
           <select
             aria-label={t("common.selectHost")}
@@ -1026,7 +1046,7 @@ export function AIAssistantPage() {
                     : undefined
                 }
                 disabled={
-                  !sending && (!input.trim() || !provider || !hostReady)
+                  !sending && (!input.trim() || !provider || (contextNeedsHost && !hostReady))
                 }
               >
                 {sending ? (

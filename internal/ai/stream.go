@@ -75,7 +75,7 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	_ = providerReasoning
 	messages := make([]map[string]string, 0, len(input.Messages)+1)
 	system := systemPrompt(input.Reasoning)
-	if input.HostID != "" && s.cfg.Context != nil {
+	if s.cfg.Context != nil && (input.HostID != "" || strings.TrimSpace(input.ContextType) != "") {
 		contextText, contextErr := s.cfg.Context(ctx, input.UserID, input.UserRole, input.HostID, input.ContextType)
 		if contextErr != nil {
 			return contextErr

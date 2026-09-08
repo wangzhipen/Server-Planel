@@ -528,6 +528,7 @@ export const zhCN = {
   ai: {
     title: "AI 助手",
     description: "复用已有 V8 AI Runtime，帮助你理解服务器状态。",
+    currentPage: "当前页面：{page}",
     systemMessage: "AI 助手已接入 V8 Runtime，默认以只读方式分析服务器状态。",
     conversation: "运维对话",
     conversationDescription: "问题分析与建议，不自动执行危险命令。",
@@ -981,9 +982,9 @@ export const zhCN = {
     loading: "加载中…",
     serverUnavailable: "面板接口暂不可用。",
     realData: "真实接口数据",
-    legacyBridge: "兼容接口桥接",
+    legacyBridge: "V8 核心接口",
     legacyBridgeDescription:
-      "本页面通过现有 V4/V7 接口加载数据，保持旧客户端兼容。",
+      "本页面所有数据与操作均通过 V8 核心接口完成。",
     noData: "暂无数据",
     operationSuccess: "操作已提交",
     operationFailed: "操作失败",

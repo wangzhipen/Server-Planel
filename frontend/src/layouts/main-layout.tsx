@@ -4,12 +4,22 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { Sidebar, MobileSidebar } from "@/components/sidebar";
 import { Header } from "@/components/header";
 import { RuntimeContractBanner } from "@/components/runtime-contract-banner";
-import type { RouteKey } from "@/app/routes";
+import { appRelativePath, routeFromPath, type RouteKey } from "@/app/routes";
 import { Drawer, DrawerContent } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 
 const aiLauncherStorageKey = "server-panel-ai-window-position-v2";
+
+function aiContextFromPath(pathname: string, fallback: RouteKey): RouteKey {
+  const relative = appRelativePath(pathname).split("?", 1)[0] || "/";
+  const workspaceMatch = relative.match(/^\/hosts\/[^/]+(?:\/([^/]+))?/);
+  if (!workspaceMatch) return routeFromPath(relative) || fallback;
+  const section = workspaceMatch[1] || "dashboard";
+  const normalized = section === "overview" ? "dashboard" : section === "monitoring" ? "monitor" : section;
+  const valid: RouteKey[] = ["dashboard", "monitor", "terminal", "files", "transfers", "services", "processes", "ports", "software", "cron", "network", "docker", "compose", "websites", "database", "backups", "apps", "diagnostic"];
+  return valid.includes(normalized as RouteKey) ? normalized as RouteKey : fallback;
+}
 
 type LauncherPosition = { x: number; y: number };
 
@@ -92,7 +102,9 @@ function AIGlobalLauncher({ activeRoute, onNavigate }: { activeRoute: RouteKey; 
             event.preventDefault();
             return;
           }
-          onNavigate("/ai?floating=1");
+          const currentPath = typeof window === "undefined" ? "/" : `${window.location.pathname}${window.location.search}`;
+          const context = aiContextFromPath(currentPath, activeRoute);
+          onNavigate(`/ai?floating=1&context=${encodeURIComponent(context)}&source=${encodeURIComponent(currentPath.slice(0, 240))}`);
         }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}

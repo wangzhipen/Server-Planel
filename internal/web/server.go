@@ -1,4 +1,4 @@
-// Package web renders V4 pages from server-owned authentication and Host state.
+// Package web renders the V8 application from server-owned authentication and Host state.
 package web
 
 import (
@@ -69,6 +69,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/transfer"
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/ssh"
 )
@@ -125,6 +126,9 @@ type Services struct {
 	Automation          *automation.Service
 	MCPRegistry         *mcp.Registry
 	MCP                 *mcp.Gateway
+	// V8Only disables externally reachable pre-V8 panel API routes. Tests and
+	// embedded callers can leave it false while the production panel enables it.
+	V8Only bool
 }
 
 type monitoringCollector interface {
@@ -483,14 +487,64 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	}
 	v8api.RegisterAIRoutes(gateway.API(), v8api.NewAIHandler(aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit)))
 	v8api.RegisterSessionRoutes(gateway.API(), v8api.NewSessionHandler())
+	// Runtime metadata is part of the protected V8 surface. Keeping it behind
+	// the same gateway ensures the frontend never needs an unversioned endpoint.
+	gateway.API().GET("/runtime", func(c *gin.Context) { s.runtimeAPI(c.Writer, c.Request) })
+	gateway.API().GET("/runtime/events", func(c *gin.Context) { s.runtimeEventsAPI(c.Writer, c.Request) })
+	// The React application keeps a single V8 API surface. Some mature core
+	// capabilities still use the existing service implementations, so expose
+	// them behind a protected /api/v8/core/* route and translate internally.
+	// This keeps browser traffic version-consistent while preserving the
+	// established authorization and task semantics in those handlers.
+	gateway.API().Any("/core/*path", func(c *gin.Context) {
+		legacyPath := v8CoreLegacyPath(c.Request.URL.Path)
+		if legacyPath == "" {
+			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "V8 core route not found"})
+			return
+		}
+		clone := c.Request.Clone(c.Request.Context())
+		urlCopy := *c.Request.URL
+		urlCopy.Path = legacyPath
+		urlCopy.RawPath = ""
+		clone.URL = &urlCopy
+		s.mux.ServeHTTP(c.Writer, clone)
+	})
 	return gateway
+}
+
+// v8CoreLegacyPath translates the internal implementation path for the V8
+// core facade. The translation never leaves the server; clients only see V8.
+func v8CoreLegacyPath(path string) string {
+	const prefix = "/api/v8/core/"
+	if !strings.HasPrefix(path, prefix) {
+		return ""
+	}
+	remainder := strings.TrimPrefix(path, prefix)
+	if remainder == "" || strings.Contains(remainder, "//") {
+		return ""
+	}
+	// These two read-only capabilities originated in the V7 workspace/runtime
+	// handlers. They remain behind the V8 facade for compatibility with the
+	// React core data model.
+	if strings.HasSuffix(remainder, "/workspace") || remainder == "features" {
+		return "/api/v7/" + remainder
+	}
+	return "/api/v4/" + remainder
 }
 
 // v8RoutePermission is the single Gateway policy table. It is intentionally
 // independent from Gin route registration so the contract coverage test can
 // verify every generated V8 route is fail-closed and authorized.
 func v8RoutePermission(path, method string) (string, bool) {
+	if strings.HasPrefix(path, "/api/v8/core/") {
+		// The bridged handlers retain their own fine-grained admin/host checks;
+		// the gateway still requires an authenticated principal before dispatch.
+		return "authenticated", v8CoreLegacyPath(path) != ""
+	}
 	if path == "/api/v8/session" && method == http.MethodGet {
+		return "authenticated", true
+	}
+	if (path == "/api/v8/runtime" || path == "/api/v8/runtime/events") && method == http.MethodGet {
 		return "authenticated", true
 	}
 	if path == "/api/v8/credentials" && method == http.MethodGet {
@@ -815,11 +869,26 @@ func ValidateLegacyRoot(root string) error {
 
 func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	s.setRuntimeHeaders(writer)
+	if s.services.V8Only && isDeprecatedPanelRoute(request.URL.Path) {
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(http.StatusGone)
+		_, _ = writer.Write([]byte(`{"success":false,"message":"V8 API required"}`))
+		return
+	}
 	if s.v8Gateway != nil {
 		s.v8Gateway.ServeHTTP(writer, request)
 		return
 	}
 	s.mux.ServeHTTP(writer, request)
+}
+
+func isDeprecatedPanelRoute(path string) bool {
+	for _, prefix := range []string{"/api/v4", "/api/v7", "/api/transfers", "/api/users", "/api/runtime", "/ws/v4"} {
+		if path == prefix || strings.HasPrefix(path, prefix+"/") {
+			return true
+		}
+	}
+	return false
 }
 func (s *Server) routes() {
 	if s.staticFS != nil {
@@ -928,12 +997,15 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v6/hosts/", s.hostMetadataAPI)
 	if s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
 		s.mux.Handle("/ws/v4/agent", &agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, Agents: s.services.Agents, Desktop: s.services.RemoteDesktop, Audit: s.services.Audit})
+		s.mux.Handle("/ws/v8/agent", &agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, Agents: s.services.Agents, Desktop: s.services.RemoteDesktop, Audit: s.services.Audit})
 	}
 	if s.services.Terminal != nil {
 		s.mux.Handle("/ws/v4/terminal", s.services.Terminal)
+		s.mux.Handle("/ws/v8/terminal", s.services.Terminal)
 	}
 	if s.services.DirectFiles != nil {
 		s.mux.Handle("/ws/v4/files", s.services.DirectFiles)
+		s.mux.Handle("/ws/v8/files", s.services.DirectFiles)
 	}
 	for _, path := range []string{"/dashboard", "/servers", "/terminal", "/monitor", "/files", "/transfers", "/remote-desktop", "/software", "/docker", "/host-operations", "/services", "/processes", "/ports", "/cron", "/network", "/security", "/database", "/apps", "/websites", "/plugins", "/host-groups", "/automation", "/alerts", "/audit", "/tasks", "/system-logs", "/health-checks", "/backups", "/license", "/ai", "/agents", "/settings", "/diagnostics", "/updates"} {
 		s.mux.HandleFunc(path, s.pagePhase21)

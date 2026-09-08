@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { coreApi, CORE_CONTRACT_VERSION } from "@/api/core";
 
-describe("V8.6 compatibility API client", () => {
+describe("V8 core API client", () => {
   it("exposes the frontend bridge contract version", () => {
-    expect(CORE_CONTRACT_VERSION).toBe("v8.6");
+    expect(CORE_CONTRACT_VERSION).toBe("v8");
   });
 
   it("builds host-scoped WebSocket URLs without credentials", () => {
@@ -32,10 +32,10 @@ describe("V8.6 compatibility API client", () => {
       await coreApi.startTransfer("transfer-1");
       await coreApi.resumeTransfer("transfer-1");
       await coreApi.cancelTransfer("transfer-1");
-      expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/v4/transfers/transfer-1", expect.anything());
-      expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/v4/transfers/transfer-1/start", expect.objectContaining({ method: "POST" }));
-      expect(fetchMock).toHaveBeenNthCalledWith(3, "/api/v4/transfers/transfer-1/resume", expect.objectContaining({ method: "POST" }));
-      expect(fetchMock).toHaveBeenNthCalledWith(4, "/api/v4/transfers/transfer-1/cancel", expect.objectContaining({ method: "POST" }));
+      expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/v8/core/transfers/transfer-1", expect.anything());
+      expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/v8/core/transfers/transfer-1/start", expect.objectContaining({ method: "POST" }));
+      expect(fetchMock).toHaveBeenNthCalledWith(3, "/api/v8/core/transfers/transfer-1/resume", expect.objectContaining({ method: "POST" }));
+      expect(fetchMock).toHaveBeenNthCalledWith(4, "/api/v8/core/transfers/transfer-1/cancel", expect.objectContaining({ method: "POST" }));
     } finally {
       fetchMock.mockRestore();
     }
