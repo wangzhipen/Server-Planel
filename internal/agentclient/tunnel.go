@@ -216,7 +216,7 @@ func tunnelURL(config Config) (string, error) {
 	} else {
 		u.Scheme = "ws"
 	}
-	u.Path = strings.TrimRight(u.Path, "/") + "/agent/v4/tunnel"
+	u.Path = strings.TrimRight(u.Path, "/") + "/agent/v8/tunnel"
 	query := u.Query()
 	query.Set("agentId", config.AgentID)
 	query.Set("hostId", config.HostID)

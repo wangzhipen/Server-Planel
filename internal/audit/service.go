@@ -14,10 +14,20 @@ import (
 var ErrInvalidEvent = errors.New("audit event is invalid")
 
 type Event struct {
-	ID, UserID, Username, Role string
-	Action, HostID, Target     string
-	Outcome, Message           string
-	CreatedAt                  time.Time
+	ID          string     `json:"id"`
+	UserID      string     `json:"userId"`
+	Username    string     `json:"username"`
+	Role        string     `json:"role"`
+	Action      string     `json:"action"`
+	HostID      string     `json:"hostId,omitempty"`
+	Target      string     `json:"target,omitempty"`
+	Outcome     string     `json:"outcome"`
+	Message     string     `json:"message,omitempty"`
+	ProviderID  string     `json:"providerId,omitempty"`
+	Model       string     `json:"model,omitempty"`
+	StartedAt   *time.Time `json:"startedAt,omitempty"`
+	CompletedAt *time.Time `json:"completedAt,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
 }
 
 type Filter struct {
@@ -91,12 +101,12 @@ type sqliteStore struct{ database *sql.DB }
 func NewSQLiteStore(database *sql.DB) Store { return &sqliteStore{database: database} }
 
 func (s *sqliteStore) Record(ctx context.Context, event Event) error {
-	_, err := s.database.ExecContext(ctx, `INSERT INTO audit_events (id,user_id,username,role,action,host_id,target,outcome,message,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)`, event.ID, event.UserID, event.Username, event.Role, event.Action, nullIfEmpty(event.HostID), event.Target, event.Outcome, event.Message, event.CreatedAt.UTC().Format(time.RFC3339Nano))
+	_, err := s.database.ExecContext(ctx, `INSERT INTO audit_events (id,user_id,username,role,action,host_id,target,outcome,message,provider_id,model,started_at,completed_at,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, event.ID, event.UserID, event.Username, event.Role, event.Action, nullIfEmpty(event.HostID), event.Target, event.Outcome, event.Message, nullIfEmpty(event.ProviderID), nullIfEmpty(event.Model), nullableTime(event.StartedAt), nullableTime(event.CompletedAt), event.CreatedAt.UTC().Format(time.RFC3339Nano))
 	return err
 }
 
 func (s *sqliteStore) List(ctx context.Context, filter Filter) ([]Event, error) {
-	query := `SELECT id,user_id,username,role,action,host_id,target,outcome,message,created_at FROM audit_events WHERE 1=1`
+	query := `SELECT id,user_id,username,role,action,host_id,target,outcome,message,provider_id,model,started_at,completed_at,created_at FROM audit_events WHERE 1=1`
 	args := []any{}
 	if filter.UserID != "" {
 		query += " AND user_id=?"
@@ -124,12 +134,28 @@ func (s *sqliteStore) List(ctx context.Context, filter Filter) ([]Event, error) 
 	result := []Event{}
 	for rows.Next() {
 		var event Event
-		var hostID sql.NullString
+		var hostID, providerID, model, startedAt, completedAt sql.NullString
 		var created string
-		if err := rows.Scan(&event.ID, &event.UserID, &event.Username, &event.Role, &event.Action, &hostID, &event.Target, &event.Outcome, &event.Message, &created); err != nil {
+		if err := rows.Scan(&event.ID, &event.UserID, &event.Username, &event.Role, &event.Action, &hostID, &event.Target, &event.Outcome, &event.Message, &providerID, &model, &startedAt, &completedAt, &created); err != nil {
 			return nil, err
 		}
 		event.HostID = hostID.String
+		event.ProviderID = providerID.String
+		event.Model = model.String
+		if startedAt.Valid {
+			parsed, parseErr := time.Parse(time.RFC3339Nano, startedAt.String)
+			if parseErr != nil {
+				return nil, parseErr
+			}
+			event.StartedAt = &parsed
+		}
+		if completedAt.Valid {
+			parsed, parseErr := time.Parse(time.RFC3339Nano, completedAt.String)
+			if parseErr != nil {
+				return nil, parseErr
+			}
+			event.CompletedAt = &parsed
+		}
 		event.CreatedAt, err = time.Parse(time.RFC3339Nano, created)
 		if err != nil {
 			return nil, err
@@ -144,4 +170,11 @@ func nullIfEmpty(value string) any {
 		return nil
 	}
 	return value
+}
+
+func nullableTime(value *time.Time) any {
+	if value == nil || value.IsZero() {
+		return nil
+	}
+	return value.UTC().Format(time.RFC3339Nano)
 }

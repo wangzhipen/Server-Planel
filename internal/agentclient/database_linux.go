@@ -31,7 +31,10 @@ func validateAgentDatabaseRequest(request protocol.DatabaseRequest) error {
 	return databaseservice.ValidateRequest(request, databaseBackupRoots())
 }
 
-func runDatabaseRequest(request protocol.DatabaseRequest) protocol.DatabaseResponse {
+func runDatabaseRequest(ctx context.Context, request protocol.DatabaseRequest) protocol.DatabaseResponse {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if err := validateAgentDatabaseRequest(request); err != nil {
 		return protocol.DatabaseResponse{Error: "database request is invalid"}
 	}
@@ -40,12 +43,12 @@ func runDatabaseRequest(request protocol.DatabaseRequest) protocol.DatabaseRespo
 		return protocol.DatabaseResponse{Error: "database request is invalid"}
 	}
 	if strings.EqualFold(strings.TrimSpace(request.Action), "backup") {
-		return runDatabaseBackup(request, args)
+		return runDatabaseBackup(ctx, request, args)
 	}
 	if strings.EqualFold(strings.TrimSpace(request.Action), "restore") {
-		return runDatabaseRestore(request, args)
+		return runDatabaseRestore(ctx, request, args)
 	}
-	output, err := runDatabaseCommand(request.AdminPassword, args...)
+	output, err := runDatabaseCommand(ctx, request.AdminPassword, args...)
 	if err != nil {
 		return protocol.DatabaseResponse{Error: "database operation failed"}
 	}
@@ -54,8 +57,46 @@ func runDatabaseRequest(request protocol.DatabaseRequest) protocol.DatabaseRespo
 
 func databaseArgs(request protocol.DatabaseRequest) []string {
 	client := "mariadb"
+	engine := databaseservice.NormalizeEngine(request.Engine)
+	if engine == "mysql" {
+		client = "mysql"
+	}
+	if engine == "postgresql" {
+		client = "psql"
+	}
 	if strings.EqualFold(strings.TrimSpace(request.Action), "backup") {
-		client = "mariadb-dump"
+		if engine == "postgresql" {
+			client = "pg_dump"
+		} else if engine == "mysql" {
+			client = "mysqldump"
+		} else {
+			client = "mariadb-dump"
+		}
+	}
+	if engine == "postgresql" {
+		base := []string{"--no-password", "--host=127.0.0.1", "--port=" + strconv.Itoa(request.Port), "--username=" + request.AdminUsername}
+		action := strings.ToLower(strings.TrimSpace(request.Action))
+		database := request.Database
+		if action == "restore" {
+			return append(base, "--dbname="+request.RestoreDatabase, "--file="+request.BackupPath)
+		}
+		if action == "backup" {
+			return append(base, "--format=p", "--file="+request.BackupPath, database)
+		}
+		if database == "" {
+			database = "postgres"
+		}
+		base = append(base, "--dbname="+database, "--tuples-only", "--no-align")
+		switch action {
+		case "status":
+			return append(base, "--command=SELECT version()")
+		case "size":
+			return append(base, "--command=SELECT COALESCE(pg_database_size(current_database()),0)")
+		case "list_databases":
+			return append(base, "--command=SELECT datname FROM pg_database WHERE datistemplate=false ORDER BY datname")
+		default:
+			return nil
+		}
 	}
 	args := []string{"--protocol=tcp", "--host=127.0.0.1", "--port=" + strconv.Itoa(request.Port), "--user=" + request.AdminUsername}
 	queryArgs := append(append([]string{}, args...), "--batch", "--raw", "--skip-column-names")
@@ -90,11 +131,11 @@ func databaseArgs(request protocol.DatabaseRequest) []string {
 	}
 }
 
-func runDatabaseCommand(password string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+func runDatabaseCommand(parent context.Context, password string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(parent, 45*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, args[0], args[1:]...)
-	command.Env = append(os.Environ(), "MYSQL_PWD="+password)
+	command.Env = append(os.Environ(), databasePasswordEnvironment(args, password))
 	var stdout, stderr limitedDatabaseBuffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	err := command.Run()
@@ -107,16 +148,38 @@ func runDatabaseCommand(password string, args ...string) (string, error) {
 	return stdout.String(), nil
 }
 
-func runDatabaseBackup(request protocol.DatabaseRequest, args []string) protocol.DatabaseResponse {
+func runDatabaseBackup(parent context.Context, request protocol.DatabaseRequest, args []string) protocol.DatabaseResponse {
+	if databaseservice.NormalizeEngine(request.Engine) == "postgresql" {
+		if err := os.MkdirAll(filepath.Dir(filepath.Clean(request.BackupPath)), 0700); err != nil {
+			return protocol.DatabaseResponse{Error: "database backup file unavailable"}
+		}
+		ctx, cancel := context.WithTimeout(parent, 60*time.Second)
+		defer cancel()
+		command := exec.CommandContext(ctx, args[0], args[1:]...)
+		command.Env = append(os.Environ(), databasePasswordEnvironment(args, request.AdminPassword))
+		var stdout, stderr limitedDatabaseBuffer
+		command.Stdout, command.Stderr = &stdout, &stderr
+		if err := command.Run(); err != nil {
+			return protocol.DatabaseResponse{Error: "database backup failed"}
+		}
+		digest, err := fileSHA256Context(ctx, request.BackupPath)
+		if err != nil {
+			return protocol.DatabaseResponse{Error: "database backup checksum failed"}
+		}
+		return protocol.DatabaseResponse{Success: true, Output: "backup created sha256=" + digest}
+	}
+	if err := os.MkdirAll(filepath.Dir(filepath.Clean(request.BackupPath)), 0700); err != nil {
+		return protocol.DatabaseResponse{Error: "database backup file unavailable"}
+	}
 	file, err := os.OpenFile(filepath.Clean(request.BackupPath), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
 	if err != nil {
 		return protocol.DatabaseResponse{Error: "database backup file unavailable"}
 	}
 	defer file.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 60*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, args[0], args[1:]...)
-	command.Env = append(os.Environ(), "MYSQL_PWD="+request.AdminPassword)
+	command.Env = append(os.Environ(), databasePasswordEnvironment(args, request.AdminPassword))
 	command.Stdout = file
 	var stderr limitedDatabaseBuffer
 	command.Stderr = &stderr
@@ -126,28 +189,33 @@ func runDatabaseBackup(request protocol.DatabaseRequest, args []string) protocol
 	if err := file.Close(); err != nil {
 		return protocol.DatabaseResponse{Error: "database backup file unavailable"}
 	}
-	digest, err := fileSHA256(request.BackupPath)
+	digest, err := fileSHA256Context(ctx, request.BackupPath)
 	if err != nil {
 		return protocol.DatabaseResponse{Error: "database backup checksum failed"}
 	}
 	return protocol.DatabaseResponse{Success: true, Output: "backup created sha256=" + digest}
 }
 
-func runDatabaseRestore(request protocol.DatabaseRequest, args []string) protocol.DatabaseResponse {
-	file, err := os.Open(filepath.Clean(request.BackupPath))
-	if err != nil {
+func runDatabaseRestore(parent context.Context, request protocol.DatabaseRequest, args []string) protocol.DatabaseResponse {
+	if _, err := os.Stat(filepath.Clean(request.BackupPath)); err != nil {
 		return protocol.DatabaseResponse{Error: "database restore file unavailable"}
 	}
-	defer file.Close()
-	digest, err := fileSHA256(request.BackupPath)
+	digest, err := fileSHA256Context(parent, request.BackupPath)
 	if err != nil || !strings.EqualFold(digest, request.ExpectedSHA256) {
 		return protocol.DatabaseResponse{Error: "database backup checksum mismatch"}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 60*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, args[0], args[1:]...)
-	command.Env = append(os.Environ(), "MYSQL_PWD="+request.AdminPassword)
-	command.Stdin = file
+	command.Env = append(os.Environ(), databasePasswordEnvironment(args, request.AdminPassword))
+	if databaseservice.NormalizeEngine(request.Engine) != "postgresql" {
+		file, openErr := os.Open(filepath.Clean(request.BackupPath))
+		if openErr != nil {
+			return protocol.DatabaseResponse{Error: "database restore file unavailable"}
+		}
+		defer file.Close()
+		command.Stdin = file
+	}
 	var stdout, stderr limitedDatabaseBuffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	if err := command.Run(); err != nil {
@@ -157,19 +225,45 @@ func runDatabaseRestore(request protocol.DatabaseRequest, args []string) protoco
 }
 
 func fileSHA256(path string) (string, error) {
+	return fileSHA256Context(context.Background(), path)
+}
+
+func fileSHA256Context(ctx context.Context, path string) (string, error) {
 	file, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return "", err
 	}
 	defer file.Close()
 	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
-		return "", err
+	buffer := make([]byte, 64*1024)
+	for {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		read, readErr := file.Read(buffer)
+		if read > 0 {
+			if _, err := hash.Write(buffer[:read]); err != nil {
+				return "", err
+			}
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return "", readErr
+		}
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 type limitedDatabaseBuffer struct{ bytes.Buffer }
+
+func databasePasswordEnvironment(args []string, password string) string {
+	if len(args) > 0 && (args[0] == "psql" || args[0] == "pg_dump") {
+		return "PGPASSWORD=" + password
+	}
+	return "MYSQL_PWD=" + password
+}
 
 func (b *limitedDatabaseBuffer) Write(value []byte) (int, error) {
 	if b.Len() >= 2<<20 {

@@ -103,6 +103,8 @@ func (s *Service) History(ctx context.Context, hostID, rawRange string) ([]Histo
 
 func ParseHistoryRange(value string) HistoryRange {
 	switch value {
+	case "15m":
+		return HistoryRange{Name: value, Duration: 15 * time.Minute, Bucket: time.Minute}
 	case "6h":
 		return HistoryRange{Name: value, Duration: 6 * time.Hour, Bucket: 15 * time.Minute}
 	case "24h":

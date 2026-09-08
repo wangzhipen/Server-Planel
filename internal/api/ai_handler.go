@@ -13,6 +13,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	aiservice "github.com/dapenginfo/server-panel-v4/internal/service/ai"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 type AIHandler struct {
@@ -32,6 +33,8 @@ func RegisterAIRoutes(group *gin.RouterGroup, handler *AIHandler) {
 	group.GET(generated.GinPath("ai.conversations"), handler.Conversations)
 	group.POST(generated.GinPath("ai.conversation.create"), handler.CreateConversation)
 	group.GET(generated.GinPath("ai.conversation.detail"), handler.Conversation)
+	group.PATCH(generated.GinPath("ai.conversation.update"), handler.UpdateConversation)
+	group.DELETE(generated.GinPath("ai.conversation.delete"), handler.DeleteConversation)
 	group.POST(generated.GinPath("ai.chat"), handler.Chat)
 	group.POST(generated.GinPath("ai.diagnostic"), handler.Diagnostic)
 	group.GET(generated.GinPath("ai.provider.capability"), handler.Capability)
@@ -146,6 +149,39 @@ func (h *AIHandler) Conversation(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "conversation": conversation, "messages": messages})
 }
 
+func (h *AIHandler) UpdateConversation(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Title  string `json:"title"`
+		HostID string `json:"hostId"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid AI conversation request"})
+		return
+	}
+	conversation, err := h.service.UpdateConversation(c.Request.Context(), actor, c.Param("conversationId"), input.Title, input.HostID)
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "conversation": conversation})
+}
+
+func (h *AIHandler) DeleteConversation(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if err := h.service.DeleteConversation(c.Request.Context(), actor, c.Param("conversationId")); err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
 func (h *AIHandler) Chat(c *gin.Context) {
 	actor, ok := actorFromContext(c)
 	if !ok {
@@ -163,8 +199,19 @@ func (h *AIHandler) Chat(c *gin.Context) {
 	if flusher, ok := c.Writer.(http.Flusher); ok {
 		flusher.Flush()
 	}
-	if err := h.service.Chat(c.Request.Context(), actor, input, c.Writer); err != nil {
-		_ = writeAIEvent(c.Writer, map[string]string{"type": "error", "message": aiErrorMessage(err)})
+	requestID := strings.TrimSpace(c.GetHeader("X-Request-ID"))
+	if value, exists := c.Get("X-Request-ID"); exists && requestID == "" {
+		requestID, _ = value.(string)
+	}
+	if requestID == "" {
+		// Keep trace correlation intact even when this handler is mounted outside
+		// the standard Gateway middleware in a test or embedded deployment.
+		requestID = uuid.NewString()
+	}
+	c.Header("X-Request-ID", requestID)
+	streamContext := core.WithRequestID(c.Request.Context(), requestID)
+	if err := h.service.Chat(streamContext, actor, input, c.Writer); err != nil {
+		_ = writeAIEvent(c.Writer, map[string]any{"type": "error", "status": "failed", "requestId": requestID, "message": aiErrorMessage(err)})
 	}
 	if flusher, ok := c.Writer.(http.Flusher); ok {
 		flusher.Flush()
@@ -337,5 +384,22 @@ func aiErrorMessage(err error) string {
 	if err == nil {
 		return "AI service unavailable"
 	}
-	return err.Error()
+	switch {
+	case errors.Is(err, hosts.ErrDenied):
+		return "host access denied"
+	case errors.Is(err, core.ErrProviderAuth):
+		return "AI provider authentication failed"
+	case errors.Is(err, core.ErrProviderQuota):
+		return "AI provider quota exceeded"
+	case errors.Is(err, core.ErrProviderModel):
+		return "AI provider model unavailable"
+	case errors.Is(err, core.ErrProviderTimeout):
+		return "AI provider request timed out"
+	case errors.Is(err, core.ErrInvalid):
+		return "AI request is invalid"
+	case errors.Is(err, core.ErrProviderUnavailable), errors.Is(err, core.ErrUnavailable):
+		return "AI provider is unavailable"
+	default:
+		return "AI service temporarily unavailable"
+	}
 }

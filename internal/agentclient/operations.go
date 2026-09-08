@@ -29,6 +29,7 @@ type Operations struct {
 	fileSessions     map[string]struct{}
 	softwareSessions map[string]*softwareSession
 	dockerSessions   map[string]*dockerSession
+	databaseSessions map[string]*databaseSession
 	uploads          map[string]*uploadSession
 	desktops         map[string]*desktopSession
 	files            fileaccess.Policy
@@ -63,9 +64,13 @@ type dockerSession struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 }
+type databaseSession struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+}
 
 func NewOperations(policy fileaccess.Policy) *Operations {
-	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, softwareSessions: map[string]*softwareSession{}, dockerSessions: map[string]*dockerSession{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, files: policy}
+	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, softwareSessions: map[string]*softwareSession{}, dockerSessions: map[string]*dockerSession{}, databaseSessions: map[string]*databaseSession{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, files: policy}
 }
 
 func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
@@ -111,6 +116,14 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 			return
 		}
 		if frame.Purpose == string(protocolPurposeDatabase) {
+			databaseContext, cancel := context.WithCancel(parent)
+			session := &databaseSession{ctx: databaseContext, cancel: cancel}
+			o.mu.Lock()
+			if previous := o.databaseSessions[frame.SessionID]; previous != nil {
+				previous.cancel()
+			}
+			o.databaseSessions[frame.SessionID] = session
+			o.mu.Unlock()
 			_ = send(protocol.TunnelFrame{Type: "opened", SessionID: frame.SessionID, Purpose: frame.Purpose})
 			return
 		}
@@ -148,7 +161,7 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 			return
 		}
 		if frame.Purpose == string(protocolPurposeDatabase) {
-			o.database(frame, send)
+			go o.database(frame, send)
 			return
 		}
 		o.file(frame, send)
@@ -236,7 +249,7 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 		return
 	}
 	path := ""
-	if request.Action != "drives" && request.Action != "upload.chunk" && request.Action != "upload.finalize" {
+	if request.Action != "drives" && request.Action != "upload.chunk" && request.Action != "upload.finalize" && request.Action != "upload.cancel" {
 		var resolveErr error
 		path, resolveErr = o.files.Resolve(request.Path)
 		if resolveErr != nil {
@@ -369,6 +382,20 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 			return
 		}
 		result = map[string]bool{"success": true}
+	case "delete_tree":
+		if o.isFileRoot(path) {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "root deletion is denied"})
+			return
+		}
+		if _, statErr := os.Lstat(path); statErr != nil {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "data path does not exist"})
+			return
+		}
+		if err := os.RemoveAll(path); err != nil {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "data deletion failed"})
+			return
+		}
+		result = map[string]bool{"success": true}
 	case "rmdir":
 		if err := os.Remove(path); err != nil {
 			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "directory removal failed"})
@@ -392,6 +419,8 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 		result = o.uploadChunk(frame.SessionID, request)
 	case "upload.finalize":
 		result = o.uploadFinalize(frame.SessionID, request)
+	case "upload.cancel":
+		result = o.uploadCancel(frame.SessionID)
 	case "download":
 		o.download(frame.SessionID, path, request, send)
 		return
@@ -525,6 +554,33 @@ func (o *Operations) uploadFinalize(id string, request protocol.FileRequest) any
 		return map[string]string{"error": "upload size mismatch"}
 	}
 	return map[string]any{"success": true, "action": "upload.finalize", "path": u.path, "size": info.Size(), "checksum": checksum}
+}
+
+func (o *Operations) isFileRoot(candidate string) bool {
+	candidate = filepath.Clean(candidate)
+	for _, root := range o.files.AllowedRoots {
+		if candidate == filepath.Clean(root) {
+			return true
+		}
+	}
+	return false
+}
+
+func (o *Operations) uploadCancel(id string) any {
+	o.mu.Lock()
+	u := o.uploads[id]
+	if u != nil {
+		delete(o.uploads, id)
+	}
+	o.mu.Unlock()
+	if u == nil {
+		return map[string]string{"error": "upload session unavailable"}
+	}
+	_ = u.file.Close()
+	if err := os.Remove(u.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return map[string]string{"error": "upload cancel failed"}
+	}
+	return map[string]any{"success": true, "action": "upload.cancel", "path": u.path}
 }
 
 func (o *Operations) download(id, path string, request protocol.FileRequest, send func(protocol.TunnelFrame) error) {
@@ -714,12 +770,14 @@ func (o *Operations) close(id string) {
 	session := o.sessions[id]
 	software := o.softwareSessions[id]
 	docker := o.dockerSessions[id]
+	database := o.databaseSessions[id]
 	upload := o.uploads[id]
 	desktop := o.desktops[id]
 	delete(o.sessions, id)
 	delete(o.fileSessions, id)
 	delete(o.softwareSessions, id)
 	delete(o.dockerSessions, id)
+	delete(o.databaseSessions, id)
 	delete(o.uploads, id)
 	delete(o.desktops, id)
 	o.mu.Unlock()
@@ -734,6 +792,9 @@ func (o *Operations) close(id string) {
 	}
 	if docker != nil {
 		docker.cancel()
+	}
+	if database != nil {
+		database.cancel()
 	}
 	if upload != nil {
 		_ = upload.file.Close()

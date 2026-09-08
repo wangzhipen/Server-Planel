@@ -140,6 +140,14 @@ func TestDiagnosticUsesReadOnlyWorkflowAndHostPermission(t *testing.T) {
 	}
 }
 
+func TestDiagnosticReportStripsProviderReasoningBlocks(t *testing.T) {
+	raw := `data: {"type":"delta","content":"<think>internal reasoning that must not be shown</think>## 当前状态\n主机正常"}` + "\n\n"
+	result := diagnosticReport(raw)
+	if strings.Contains(result, "<think>") || strings.Contains(result, "internal reasoning") || !strings.Contains(result, "主机正常") {
+		t.Fatalf("diagnostic report leaked provider reasoning: %q", result)
+	}
+}
+
 func TestServiceKeepsProviderAndToolLoopEngineBehindV8Seam(t *testing.T) {
 	service := NewService(fakeEngine{}, fakeProviders{}, fakeHostAccess{})
 	providers, managed, err := service.Providers(context.Background())

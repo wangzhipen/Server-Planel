@@ -74,6 +74,13 @@ func runDockerRequest(ctx context.Context, request protocol.DockerRequest) proto
 		response.Images = parseImages(output)
 	case "volumes":
 		response.Volumes = dockerservice.ParseVolumes(output)
+	case "networks":
+		response.Networks = dockerservice.ParseNetworks(output)
+	case "network_inspect":
+		response.Networks = dockerservice.ParseNetworks(output)
+		if len(response.Networks) == 0 {
+			return protocol.DockerResponse{Error: "docker network inspect response is invalid"}
+		}
 	case "logs":
 		response.Logs = splitDockerLogs(output)
 	case "inspect":
@@ -138,11 +145,18 @@ func runTCPHealth(ctx context.Context, request protocol.DockerRequest) protocol.
 	return protocol.DockerResponse{Success: true}
 }
 
-func safeDockerError(_ string) string {
+func safeDockerError(output string) string {
 	// Docker stderr is uncontrolled host output. Even when it does not contain
 	// a recognizable field name, it may include credentials, registry URLs,
 	// tokens, or vendor-specific secrets. Never reflect it through the Agent
 	// protocol; callers receive a stable, non-sensitive summary instead.
+	lower := strings.ToLower(output)
+	if strings.Contains(lower, "active endpoints") || strings.Contains(lower, "network is in use") {
+		return "docker network is in use; disconnect containers before removal"
+	}
+	if strings.Contains(lower, "no such network") {
+		return "docker network was not found"
+	}
 	return "docker operation failed"
 }
 
@@ -236,6 +250,26 @@ func dockerArgs(request protocol.DockerRequest) []string {
 		return []string{"images", "--format", "{{json .}}"}
 	case "volumes":
 		return []string{"volume", "ls", "--format", "{{json .}}"}
+	case "networks":
+		return []string{"network", "ls", "--format", "{{json .}}"}
+	case "network_inspect":
+		networkID := strings.TrimSpace(request.NetworkID)
+		if networkID == "" {
+			networkID = strings.TrimSpace(request.NetworkName)
+		}
+		return []string{"network", "inspect", "--format", "{{json .}}", networkID}
+	case "network_create":
+		driver := strings.TrimSpace(request.NetworkDriver)
+		if driver == "" {
+			driver = "bridge"
+		}
+		return []string{"network", "create", "--driver", driver, strings.TrimSpace(request.NetworkName)}
+	case "network_remove":
+		networkID := strings.TrimSpace(request.NetworkID)
+		if networkID == "" {
+			networkID = strings.TrimSpace(request.NetworkName)
+		}
+		return []string{"network", "rm", networkID}
 	case "image_remove":
 		return []string{"rmi", strings.TrimSpace(request.ImageID)}
 	case "logs":

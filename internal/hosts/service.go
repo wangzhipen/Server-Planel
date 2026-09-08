@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 var ErrInvalidHost = errors.New("host metadata is invalid")
@@ -27,6 +29,12 @@ type Service struct {
 func NewService(store Store) *Service { return &Service{store: store, now: time.Now} }
 
 func (s *Service) Create(ctx context.Context, host Host) (Host, error) {
+	if s == nil || s.store == nil {
+		return Host{}, ErrDenied
+	}
+	if strings.TrimSpace(host.ID) == "" {
+		host.ID = "host-" + uuid.NewString()
+	}
 	if err := normalize(&host, true); err != nil {
 		return Host{}, err
 	}
@@ -39,6 +47,9 @@ func (s *Service) Create(ctx context.Context, host Host) (Host, error) {
 }
 
 func (s *Service) Update(ctx context.Context, id string, host Host) (Host, error) {
+	if s == nil || s.store == nil {
+		return Host{}, ErrDenied
+	}
 	if id == "" || host.ID != "" && host.ID != id {
 		return Host{}, ErrInvalidHost
 	}
@@ -48,6 +59,9 @@ func (s *Service) Update(ctx context.Context, id string, host Host) (Host, error
 	}
 	host.ID = id
 	host.CreatedAt = existing.CreatedAt
+	if strings.TrimSpace(host.CredentialID) == "" {
+		host.CredentialID = existing.CredentialID
+	}
 	if err := normalize(&host, false); err != nil {
 		return Host{}, err
 	}

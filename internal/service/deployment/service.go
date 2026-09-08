@@ -24,6 +24,10 @@ func (s *Service) Create(ctx context.Context, actor hosts.User, id, hostID strin
 	return s.runtime.Create(ctx, actor, id, hostID, confirm)
 }
 
+func (s *Service) CreateApplication(ctx context.Context, actor hosts.User, id, hostID, applicationInstanceID string, confirm bool) (core.Task, error) {
+	return s.runtime.CreateApplication(ctx, actor, id, hostID, applicationInstanceID, confirm)
+}
+
 func (s *Service) List(ctx context.Context, actor hosts.User) ([]core.Task, error) {
 	return s.runtime.List(ctx, actor)
 }

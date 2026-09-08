@@ -114,6 +114,33 @@ func TestOperationsFileUploadRejectsOutOfOrderAndOversizedChunks(t *testing.T) {
 	}
 }
 
+func TestOperationsFileUploadCancelRemovesPartialFile(t *testing.T) {
+	root := t.TempDir()
+	op := NewOperations(fileaccess.Policy{AllowedRoots: []string{root}})
+	frames := make(chan protocol.TunnelFrame, 8)
+	send := func(frame protocol.TunnelFrame) error { frames <- frame; return nil }
+	ctx := context.Background()
+	op.Handle(ctx, protocol.TunnelFrame{Type: "open", SessionID: "file-1", Purpose: "file"}, send)
+	op.Handle(ctx, protocol.TunnelFrame{Type: "data", SessionID: "file-1", Payload: payload(protocol.FileRequest{Action: "upload.begin", Path: "partial.txt", Size: 10})}, send)
+	<-frames
+	begin := <-frames
+	var beginResult map[string]any
+	if err := json.Unmarshal(begin.Payload, &beginResult); err != nil || beginResult["success"] != true {
+		t.Fatalf("begin result=%s err=%v", begin.Payload, err)
+	}
+	op.Handle(ctx, protocol.TunnelFrame{Type: "data", SessionID: "file-1", Payload: payload(protocol.FileRequest{Action: "upload.chunk", Offset: 0, Sequence: 0, Data: mustJSON([]byte("partial"))})}, send)
+	<-frames
+	op.Handle(ctx, protocol.TunnelFrame{Type: "data", SessionID: "file-1", Payload: payload(protocol.FileRequest{Action: "upload.cancel"})}, send)
+	cancel := <-frames
+	var cancelResult map[string]any
+	if err := json.Unmarshal(cancel.Payload, &cancelResult); err != nil || cancelResult["success"] != true {
+		t.Fatalf("cancel result=%s err=%v", cancel.Payload, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "partial.txt")); !os.IsNotExist(err) {
+		t.Fatalf("partial upload still exists, err=%v", err)
+	}
+}
+
 func payload(value any) json.RawMessage { raw, _ := json.Marshal(value); return raw }
 
 func TestOperationsIgnoreServerControlFrames(t *testing.T) {

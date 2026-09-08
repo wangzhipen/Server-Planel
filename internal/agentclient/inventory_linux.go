@@ -64,7 +64,11 @@ func CollectInventory() ([]protocol.InventoryItem, error) {
 }
 
 func InventoryCapabilities() []string {
-	capabilities := []string{"inventory", "monitoring", "files", "terminal"}
+	// These operation areas are implemented by the Agent operation
+	// protocol as well as the inventory/metrics collectors. Advertise them at
+	// the identity boundary so the React capability gate does not hide working
+	// processes and ports views.
+	capabilities := []string{"inventory", "monitoring", "files", "terminal", "processes", "network", "cron", "website"}
 	if _, err := exec.LookPath("docker"); err == nil {
 		capabilities = append(capabilities, dockerservice.Capability)
 		if _, err := exec.LookPath("docker-compose"); err == nil {
@@ -80,12 +84,23 @@ func InventoryCapabilities() []string {
 			capabilities = append(capabilities, "systemd")
 		}
 	}
-	if _, err := exec.LookPath("mariadb"); err == nil {
-		if _, dumpErr := exec.LookPath("mariadb-dump"); dumpErr == nil {
-			capabilities = append(capabilities, "database_management")
+	for _, pair := range [][2]string{{"mariadb", "mariadb-dump"}, {"mysql", "mysqldump"}, {"psql", "pg_dump"}} {
+		if _, err := exec.LookPath(pair[0]); err == nil {
+			if _, dumpErr := exec.LookPath(pair[1]); dumpErr == nil && !containsCapability(capabilities, "database_management") {
+				capabilities = append(capabilities, "database_management")
+			}
 		}
 	}
 	return capabilities
+}
+
+func containsCapability(capabilities []string, expected string) bool {
+	for _, capability := range capabilities {
+		if capability == expected {
+			return true
+		}
+	}
+	return false
 }
 
 func cpuModel() string {

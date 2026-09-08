@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
@@ -53,5 +54,80 @@ func TestV8HostsAPIDeniesMemberOutsideAssignedHost(t *testing.T) {
 	server.ServeHTTP(record, request)
 	if record.Code != http.StatusForbidden {
 		t.Fatalf("member status=%d body=%s", record.Code, record.Body.String())
+	}
+}
+
+func TestV8SessionIsAuthorizedByGateway(t *testing.T) {
+	services := NewTestServices()
+	server := NewServer(services)
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/api/v8/session", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	server.ServeHTTP(record, request)
+	if record.Code != http.StatusOK || !strings.Contains(record.Body.String(), `"success":true`) || !strings.Contains(record.Body.String(), `"id":"admin-1"`) {
+		t.Fatalf("session status=%d body=%s", record.Code, record.Body.String())
+	}
+}
+
+func TestV8ContractRoutesHaveGatewayPolicy(t *testing.T) {
+	for _, route := range generated.Routes() {
+		path := strings.ReplaceAll(route.Path, "{hostId}", "host-1")
+		path = strings.ReplaceAll(path, "{serviceName}", "service")
+		path = strings.ReplaceAll(path, "{providerId}", "provider-1")
+		path = strings.ReplaceAll(path, "{conversationId}", "conversation-1")
+		path = strings.ReplaceAll(path, "{connectorId}", "connector-1")
+		path = strings.ReplaceAll(path, "{pluginId}", "plugin-1")
+		path = strings.ReplaceAll(path, "{taskId}", "task-1")
+		if permission, ok := v8RoutePermission(path, route.Method); !ok || permission != route.Permission {
+			t.Errorf("route %s %s policy=(%q,%v), contract permission=%q", route.Method, route.Path, permission, ok, route.Permission)
+		}
+	}
+}
+
+func TestV8HostCreateUsesBackendGeneratedID(t *testing.T) {
+	repository := hosts.NewMemoryRepository()
+	services := NewTestServices()
+	services.Hosts = hosts.NewAccessResolver(repository, nil)
+	services.HostManager = hosts.NewService(repository)
+	server := NewServer(services)
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/api/v8/hosts", strings.NewReader(`{"name":"Agent","address":"192.0.2.20","connectionMode":"agent"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	server.ServeHTTP(record, request)
+	if record.Code != http.StatusCreated {
+		t.Fatalf("create status=%d body=%s", record.Code, record.Body.String())
+	}
+	items, err := services.Hosts.AccessibleHosts(hosts.User{ID: "admin", Role: "admin"})
+	if err != nil || len(items) != 1 || !strings.HasPrefix(items[0].ID, "host-") {
+		t.Fatalf("created hosts=%+v err=%v", items, err)
+	}
+}
+
+func TestV8HostCreateRejectsDuplicateExplicitID(t *testing.T) {
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "host-dup", Name: "Existing", Address: "192.0.2.20", Enabled: true})
+	services := NewTestServices()
+	services.Hosts = hosts.NewAccessResolver(repository, nil)
+	services.HostManager = hosts.NewService(repository)
+	server := NewServer(services)
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/api/v8/hosts", strings.NewReader(`{"id":"host-dup","name":"Duplicate","address":"192.0.2.21","connectionMode":"agent"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	server.ServeHTTP(record, request)
+	if record.Code != http.StatusConflict {
+		t.Fatalf("duplicate create status=%d body=%s", record.Code, record.Body.String())
 	}
 }

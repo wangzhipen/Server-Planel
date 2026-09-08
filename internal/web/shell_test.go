@@ -63,7 +63,7 @@ func TestLoginSetsStrictHttpOnlySessionCookie(t *testing.T) {
 func TestHealthIsUnauthenticatedAndIdentifiesV7(t *testing.T) {
 	response := httptest.NewRecorder()
 	NewServer(NewTestServices()).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/health", nil))
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"version":"v7.2.1"`) {
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"version":"v8.8.1"`) {
 		t.Fatalf("health response = %d %s", response.Code, response.Body.String())
 	}
 }
@@ -248,7 +248,7 @@ func TestLegacyLayoutIsTheSingleShellForV4AndPendingPages(t *testing.T) {
 		response := httptest.NewRecorder()
 		server.ServeHTTP(response, request)
 		body := response.Body.String()
-		if response.Code != http.StatusOK || !strings.Contains(body, `id="panelNavigation"`) || !strings.Contains(body, `/legacy/css/v3.css`) || !strings.Contains(body, "服务器管理面板") || !strings.Contains(body, `id="themeToggle"`) || !strings.Contains(body, `id="aiLauncher"`) || !strings.Contains(body, `meta name="panel-app-version" content="v7.2.1"`) {
+		if response.Code != http.StatusOK || !strings.Contains(body, `id="panelNavigation"`) || !strings.Contains(body, `/legacy/css/v3.css`) || !strings.Contains(body, "服务器管理面板") || !strings.Contains(body, `id="themeToggle"`) || !strings.Contains(body, `id="aiLauncher"`) || !strings.Contains(body, `meta name="panel-app-version" content="v8.8.1"`) {
 			t.Fatalf("unified shell %s = %d %s", path, response.Code, body)
 		}
 		if strings.Contains(body, `<header class="top">`) || !strings.Contains(body, `class="topbar"`) || strings.Count(body, `data-panel-route=`) != 10 {
@@ -605,7 +605,7 @@ func TestTerminalPageUsesBackendSelectedAgentShellTransport(t *testing.T) {
 	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
 	response := httptest.NewRecorder()
 	NewServer(services).ServeHTTP(response, request)
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `data-terminal-url="/ws/v4/agent?hostId=linux-agent&amp;purpose=shell"`) || !strings.Contains(response.Body.String(), `data-terminal-transport="agent"`) {
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `data-terminal-url="/ws/v8/agent?hostId=linux-agent&amp;purpose=shell"`) || !strings.Contains(response.Body.String(), `data-terminal-transport="agent"`) {
 		t.Fatalf("agent terminal page = %d %s", response.Code, response.Body.String())
 	}
 }
@@ -622,7 +622,7 @@ func TestFilesPageLoadsAuthorizedAgentFileSession(t *testing.T) {
 	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
 	response := httptest.NewRecorder()
 	NewServer(services).ServeHTTP(response, request)
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `data-files-url="/ws/v4/agent?hostId=agent-host&amp;purpose=file"`) || !strings.Contains(response.Body.String(), `/static/js/files-runtime.js`) {
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `data-files-url="/ws/v8/agent?hostId=agent-host&amp;purpose=file"`) || !strings.Contains(response.Body.String(), `/static/js/files-runtime.js`) {
 		t.Fatalf("agent files page = %d %s", response.Code, response.Body.String())
 	}
 }
@@ -642,7 +642,7 @@ func TestDirectFilesPageOnlyExposesConfiguredSFTPTransport(t *testing.T) {
 	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
 	response := httptest.NewRecorder()
 	NewServer(services).ServeHTTP(response, request)
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `data-files-url="/ws/v4/files?hostId=host-1"`) {
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `data-files-url="/ws/v8/files?hostId=host-1"`) {
 		t.Fatalf("configured direct files page = %d %s", response.Code, response.Body.String())
 	}
 
@@ -665,7 +665,7 @@ func TestTransferPageExposesGoOwnedUploadTransportForSelectedHost(t *testing.T) 
 	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
 	response := httptest.NewRecorder()
 	NewServer(services).ServeHTTP(response, request)
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `data-upload-url="/ws/v4/files?hostId=host-1"`) {
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `data-upload-url="/ws/v8/files?hostId=host-1"`) {
 		t.Fatalf("direct transfer upload transport = %d %s", response.Code, response.Body.String())
 	}
 }

@@ -30,12 +30,68 @@ func NewHostHandler(service *hostservice.HostService, capabilities ...*agentserv
 
 func RegisterHostRoutes(group *gin.RouterGroup, handler *HostHandler) {
 	group.GET(generated.GinPath("hosts.list"), handler.List)
+	group.POST(generated.GinPath("hosts.create"), handler.Create)
 	group.GET(generated.GinPath("hosts.detail"), handler.Get)
+	group.PATCH(generated.GinPath("hosts.update"), handler.Update)
+	group.DELETE(generated.GinPath("hosts.delete"), handler.Delete)
 	group.GET(generated.GinPath("hosts.capabilities"), handler.Capabilities)
 	group.GET(generated.GinPath("hosts.services"), handler.Services)
 	group.GET(generated.GinPath("hosts.service.logs"), handler.ServiceLogs)
 	group.POST(generated.GinPath("hosts.service.restart"), handler.RestartService)
 	group.POST(generated.GinPath("hosts.service.action"), handler.ServiceAction)
+}
+
+func (h *HostHandler) Create(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var input generated.V8HostInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid host request"})
+		return
+	}
+	created, err := h.service.Create(c.Request.Context(), actor, hostFromInput(input))
+	if err != nil {
+		writeHostError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"success": true, "host": mapHost(created)})
+}
+
+func (h *HostHandler) Update(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var input generated.V8HostInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid host request"})
+		return
+	}
+	updated, err := h.service.Update(c.Request.Context(), actor, c.Param("hostId"), hostFromInput(input))
+	if err != nil {
+		writeHostError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "host": mapHost(updated)})
+}
+
+func (h *HostHandler) Delete(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var input generated.V8HostConfirmRequest
+	if err := c.ShouldBindJSON(&input); err != nil || !input.Confirm {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "host deletion requires confirm=true"})
+		return
+	}
+	if err := h.service.Delete(c.Request.Context(), actor, c.Param("hostId")); err != nil {
+		writeHostError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
 func (h *HostHandler) List(c *gin.Context) {
@@ -150,6 +206,10 @@ func (h *HostHandler) ServiceAction(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid service action request"})
 		return
 	}
+	if input.HostID != c.Param("hostId") || input.ServiceName != c.Param("serviceName") {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "service target does not match request path"})
+		return
+	}
 	if err := h.agentService.ServiceAction(c.Request.Context(), actor, c.Param("hostId"), c.Param("serviceName"), input.Action, input.Confirm); err != nil {
 		writeServiceError(c, err)
 		return
@@ -180,6 +240,27 @@ func writeServiceError(c *gin.Context, err error) {
 		return
 	}
 	c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "host service unavailable"})
+}
+
+func writeHostError(c *gin.Context, err error) {
+	if errors.Is(err, hosts.ErrDenied) {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
+		return
+	}
+	if errors.Is(err, hosts.ErrInvalidHost) {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid host request"})
+		return
+	}
+	c.JSON(http.StatusConflict, gin.H{"success": false, "message": "host could not be saved"})
+}
+
+func hostFromInput(input generated.V8HostInput) hosts.Host {
+	return hosts.Host{
+		ID: input.ID, Name: input.Name, Address: input.Address, ConnectionMode: input.ConnectionMode,
+		OS: input.OS, Environment: input.Environment, MonitorType: input.MonitorType,
+		SSHPort: input.SSHPort, RDPPort: input.RDPPort, CredentialID: input.CredentialId,
+		Enabled: input.Enabled,
+	}
 }
 
 func mapHosts(items []hosts.Host) []generated.V8Host {

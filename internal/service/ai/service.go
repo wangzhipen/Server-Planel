@@ -113,6 +113,23 @@ func (s *Service) GetConversation(ctx context.Context, actor hosts.User, id stri
 	return conversation, messages, nil
 }
 
+func (s *Service) UpdateConversation(ctx context.Context, actor hosts.User, id, title, hostID string) (core.Conversation, error) {
+	if s == nil || s.engine == nil {
+		return core.Conversation{}, core.ErrUnavailable
+	}
+	if err := s.authorizeHost(actor, hostID); err != nil {
+		return core.Conversation{}, err
+	}
+	return s.engine.UpdateConversation(ctx, actor.ID, id, title, hostID)
+}
+
+func (s *Service) DeleteConversation(ctx context.Context, actor hosts.User, id string) error {
+	if s == nil || s.engine == nil {
+		return core.ErrUnavailable
+	}
+	return s.engine.DeleteConversation(ctx, actor.ID, id)
+}
+
 func (s *Service) Chat(ctx context.Context, actor hosts.User, input core.ChatRequest, output io.Writer) error {
 	if s == nil || s.engine == nil {
 		return core.ErrUnavailable

@@ -58,12 +58,25 @@ func (o *Operations) docker(frame protocol.TunnelFrame, send func(protocol.Tunne
 }
 
 func (o *Operations) database(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
+	o.mu.Lock()
+	session := o.databaseSessions[frame.SessionID]
+	o.mu.Unlock()
+	if session == nil {
+		_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(protocol.DatabaseResponse{Error: "database session is unavailable"})})
+		return
+	}
 	var request protocol.DatabaseRequest
 	if err := json.Unmarshal(frame.Payload, &request); err != nil || validateAgentDatabaseRequest(request) != nil {
 		_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(protocol.DatabaseResponse{Error: "database request is invalid"})})
 		return
 	}
-	_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(runDatabaseRequest(request))})
+	_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(runDatabaseRequest(session.ctx, request))})
+	o.mu.Lock()
+	if current := o.databaseSessions[frame.SessionID]; current == session {
+		delete(o.databaseSessions, frame.SessionID)
+	}
+	o.mu.Unlock()
+	session.cancel()
 }
 
 func (o *Operations) operationOpen(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
@@ -92,6 +105,8 @@ func (o *Operations) operation(frame protocol.TunnelFrame, send func(protocol.Tu
 	cmd.Stdout, cmd.Stderr = &output, &output
 	err = cmd.Run()
 	response := protocol.OperationResponse{Success: err == nil, Area: request.Area, Action: request.Action, Output: output.String()}
+	response.Processes = hostoperations.ParseProcessOutput(output.String())
+	response.Ports = hostoperations.ParsePortOutput(output.String())
 	if err != nil {
 		if ctx.Err() != nil {
 			response.Error = "operation timed out"
@@ -231,7 +246,7 @@ func fixedWindowsOperation(area, action string, request protocol.OperationReques
 	case "processes":
 		switch action {
 		case "list":
-			command = "Get-Process | Sort CPU -Descending | Select -First 50 Id,ProcessName,CPU,WorkingSet64 | Format-Table -AutoSize"
+			command = hostoperations.WindowsProcessCommand()
 		case "terminate":
 			if request.PID < 1 {
 				return "", nil, errOperationInvalid
@@ -243,7 +258,7 @@ func fixedWindowsOperation(area, action string, request protocol.OperationReques
 	case "ports":
 		switch action {
 		case "list", "connections":
-			command = "Get-NetTCPConnection -ErrorAction SilentlyContinue | Select LocalAddress,LocalPort,RemoteAddress,RemotePort,State,OwningProcess | Format-Table -AutoSize"
+			command = hostoperations.WindowsPortCommand()
 		default:
 			return "", nil, errOperationInvalid
 		}

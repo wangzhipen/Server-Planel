@@ -26,20 +26,20 @@ var (
 	// Release builds inject the target version through deploy/build-release.sh;
 	// retain the historical development default so older fixture tests and
 	// local tooling remain backwards compatible.
-	BuildVersion = "v7.2.1"
+	BuildVersion = "v8.8.1"
 	BuildCommit  = "dev"
 	BuildTime    = "unknown"
 )
 
 const (
-	APIVersion            = "v4/v6/v7/v8"
+	APIVersion            = "v8"
 	APIContractVersion    = contract.Version
-	AgentProtocolVersion  = "v4"
+	AgentProtocolVersion  = "v8"
 	MinAgentVersion       = "7.0.1"
-	CurrentSchemaVersion  = 10
+	CurrentSchemaVersion  = 13
 	RuntimeEventKeepalive = "runtime.ready"
-	// Canonical V7.3 event names. The legacy dotted names remain accepted by
-	// the broker so V7.2 browsers can reconnect during a rolling upgrade.
+	// Canonical V8 event names. The broker keeps aliases only at the event
+	// translation boundary while all public API and client contracts stay V8.
 	RuntimeEventVersionChanged        = "version_changed"
 	RuntimeEventContractChanged       = "contract_changed"
 	RuntimeEventFeatureChanged        = "feature_changed"
@@ -78,8 +78,7 @@ type Metadata struct {
 
 // Manifest returns the stable, intentionally small runtime identity consumed
 // by bootstrap code. Keeping this separate from Metadata lets the HTTP layer
-// expose a backwards-compatible nested object while new clients use the flat
-// V7.3 manifest fields.
+// expose the nested runtime object while new clients use the flat V8 fields.
 func (m Metadata) Manifest() map[string]any {
 	features := feature.Manifest()
 	return map[string]any{

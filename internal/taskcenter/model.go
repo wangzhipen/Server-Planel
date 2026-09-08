@@ -12,12 +12,14 @@ import (
 type Status string
 
 const (
-	Queued    Status = "queued"
-	Running   Status = "running"
-	Paused    Status = "paused"
-	Success   Status = "success"
-	Failed    Status = "failed"
-	Cancelled Status = "cancelled"
+	Queued      Status = "queued"
+	Running     Status = "running"
+	Paused      Status = "paused"
+	Cancelling  Status = "cancelling"
+	Success     Status = "success"
+	Failed      Status = "failed"
+	Cancelled   Status = "cancelled"
+	Interrupted Status = "interrupted"
 )
 
 type Source string
@@ -30,6 +32,7 @@ const (
 	SourceBatch      Source = "batch"
 	SourceAutomation Source = "automation"
 	SourceDatabase   Source = "database"
+	SourceBackup     Source = "backup"
 )
 
 type Task struct {
@@ -63,6 +66,37 @@ type DockerSource struct {
 	HostID     string                 `json:"hostId"`
 	AccessMode string                 `json:"accessMode,omitempty"`
 	Request    protocol.DockerRequest `json:"request"`
+}
+
+// BackupSource is the closed, secret-free task payload used by V8.8 backup
+// and restore work. Paths are validated by Backup Center before persistence;
+// no command, credential or dump content is stored here.
+type BackupSource struct {
+	Operation      string `json:"operation"`
+	BackupJobID    string `json:"backupJobId,omitempty"`
+	SourceID       string `json:"sourceId,omitempty"`
+	ArtifactID     string `json:"artifactId,omitempty"`
+	HostID         string `json:"hostId,omitempty"`
+	StorageID      string `json:"storageId,omitempty"`
+	RestoreJobID   string `json:"restoreJobId,omitempty"`
+	TargetPath     string `json:"targetPath,omitempty"`
+	TargetDatabase string `json:"targetDatabase,omitempty"`
+}
+
+func EncodeBackupSource(source BackupSource) string {
+	payload, _ := json.Marshal(source)
+	return string(payload)
+}
+
+func DecodeBackupSource(value string) (BackupSource, error) {
+	var payload BackupSource
+	if err := json.Unmarshal([]byte(value), &payload); err != nil || (payload.Operation != "backup" && payload.Operation != "restore" && payload.Operation != "verify" && payload.Operation != "rollback") {
+		return BackupSource{}, ErrInvalidTask
+	}
+	if payload.Operation == "backup" && payload.SourceID == "" || (payload.Operation == "restore" || payload.Operation == "verify") && payload.ArtifactID == "" || payload.Operation == "rollback" && payload.RestoreJobID == "" {
+		return BackupSource{}, ErrInvalidTask
+	}
+	return payload, nil
 }
 
 func EncodeDockerSource(hostID string, request protocol.DockerRequest) string {
@@ -119,12 +153,12 @@ type Filter struct {
 }
 
 func (t Task) Terminal() bool {
-	return t.Status == Success || t.Status == Failed || t.Status == Cancelled
+	return t.Status == Success || t.Status == Failed || t.Status == Cancelled || t.Status == Interrupted
 }
 
 func validStatus(status Status) bool {
 	switch status {
-	case Queued, Running, Paused, Success, Failed, Cancelled:
+	case Queued, Running, Paused, Cancelling, Success, Failed, Cancelled, Interrupted:
 		return true
 	default:
 		return false
@@ -137,14 +171,23 @@ func validTransition(from, to Status) bool {
 	}
 	switch from {
 	case Queued:
-		return to == Running || to == Failed || to == Cancelled
+		return to == Running || to == Failed || to == Cancelled || to == Interrupted
 	case Running:
-		return to == Paused || to == Success || to == Failed || to == Cancelled
+		return to == Paused || to == Success || to == Failed || to == Cancelling || to == Interrupted
 	case Paused:
-		return to == Running || to == Failed || to == Cancelled
-	case Failed, Cancelled:
+		return to == Running || to == Failed || to == Cancelling || to == Cancelled || to == Interrupted
+	case Cancelling:
+		return to == Success || to == Cancelled || to == Failed || to == Interrupted
+	case Failed, Cancelled, Interrupted:
 		return false
 	default:
 		return false
 	}
+}
+
+// CanTransition is the public task state-machine guard. Callers must use it
+// before asking the store to persist a lifecycle change; stores repeat the
+// check to protect against stale concurrent writers.
+func CanTransition(from, to Status) bool {
+	return validStatus(from) && validStatus(to) && validTransition(from, to)
 }
