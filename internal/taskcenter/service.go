@@ -263,14 +263,24 @@ func (s *Service) Run(ctx context.Context, task Task, execute func(context.Conte
 		if current.Terminal() {
 			return
 		}
-		if current.Status == Queued {
-			started, transitionErr := s.Transition(context.Background(), current.UserID, "admin", task.ID, Running, "任务执行中")
-			if transitionErr != nil {
-				s.recordWorkerFailure(current, transitionErr)
+		// A durable worker must claim a queued task through the store's
+		// compare-and-set transition before it can execute. A second process
+		// observing the task after that transition has no claim and must leave
+		// the owner's running task untouched; recording a failure here would
+		// corrupt an otherwise healthy operation.
+		if current.Status != Queued {
+			return
+		}
+		started, transitionErr := s.Transition(context.Background(), current.UserID, "admin", task.ID, Running, "任务执行中")
+		if transitionErr != nil {
+			latest, latestErr := s.Store.Get(context.Background(), task.ID)
+			if latestErr == nil && latest.Status != Queued {
 				return
 			}
-			current = started
+			s.recordWorkerFailure(current, transitionErr)
+			return
 		}
+		current = started
 		if current.Terminal() {
 			return
 		}
