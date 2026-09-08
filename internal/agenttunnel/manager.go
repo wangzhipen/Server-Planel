@@ -21,6 +21,11 @@ var (
 	ErrSession = errors.New("agent tunnel session is unavailable")
 )
 
+// dispatchBackpressureTimeout bounds how long a peer can stop consuming a
+// session queue. Once exceeded the peer is closed, which unblocks the HTTP
+// read loop and lets the normal disconnect cleanup release every channel.
+const dispatchBackpressureTimeout = 2 * time.Second
+
 type agentAuthenticator interface {
 	Authenticate(context.Context, string, string, string) (agent.Record, error)
 }
@@ -199,20 +204,30 @@ func (p *peer) write(frame protocol.TunnelFrame) error {
 }
 func (m *Manager) dispatch(agentID string, frame protocol.TunnelFrame) bool {
 	m.mu.RLock()
+	peer, peerOK := m.peers[agentID]
 	item, ok := m.channels[frame.SessionID]
 	m.mu.RUnlock()
-	if !ok || item.session.AgentID != agentID {
+	if !peerOK || peer == nil || !ok || item.session.AgentID != agentID {
 		return false
 	}
 	select {
+	case <-peer.done:
+		return false
 	case <-item.done:
 		return false
 	default:
 	}
+	timer := time.NewTimer(dispatchBackpressureTimeout)
+	defer timer.Stop()
 	select {
 	case item.incoming <- frame:
 		return true
+	case <-peer.done:
+		return false
 	case <-item.done:
+		return false
+	case <-timer.C:
+		peer.close()
 		return false
 	}
 }

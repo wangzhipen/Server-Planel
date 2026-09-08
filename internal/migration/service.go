@@ -166,7 +166,7 @@ CREATE INDEX IF NOT EXISTS audit_events_user_created ON audit_events(user_id, cr
 	host_id TEXT NOT NULL,
 	host_name TEXT NOT NULL,
 	host_address TEXT NOT NULL,
-	operation TEXT NOT NULL CHECK (operation IN ('install', 'uninstall')),
+	operation TEXT NOT NULL CHECK (operation IN ('install', 'upgrade', 'uninstall')),
 	software TEXT NOT NULL,
 	version TEXT NOT NULL,
 	target_dir TEXT NOT NULL,
@@ -206,6 +206,9 @@ CREATE TABLE IF NOT EXISTS software_task_logs (
 );
 CREATE INDEX IF NOT EXISTS software_task_logs_task_sequence ON software_task_logs(task_id, sequence);`)
 	if err != nil {
+		return err
+	}
+	if err = s.ensureSoftwareTaskOperation(ctx); err != nil {
 		return err
 	}
 	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS system_logs (
@@ -552,6 +555,100 @@ SELECT id,user_id,'software',id,host_id,operation || ' ' || software,
 		_, err = s.database.ExecContext(ctx, `INSERT INTO schema_version(version, applied_at) VALUES (?, ?)`, CurrentSchemaVersion, now)
 	}
 	return err
+}
+
+// ensureSoftwareTaskOperation upgrades the original software task table whose
+// operation CHECK only allowed install/uninstall. The service also supports
+// upgrade, so keeping the old constraint would reject a valid request after
+// the task had already been accepted in memory. SQLite cannot alter a CHECK
+// constraint; rebuild the three related tables in one transaction and copy
+// every durable task, event and log row explicitly.
+func (s *Service) ensureSoftwareTaskOperation(ctx context.Context) error {
+	var schema sql.NullString
+	if err := s.database.QueryRowContext(ctx, "SELECT sql FROM sqlite_master WHERE type='table' AND name='software_tasks'").Scan(&schema); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	}
+	if strings.Contains(strings.ToLower(schema.String), "'upgrade'") {
+		return nil
+	}
+	tx, err := s.database.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	statements := []string{
+		`DROP INDEX IF EXISTS software_tasks_user_created`,
+		`DROP INDEX IF EXISTS software_tasks_host_status`,
+		`DROP INDEX IF EXISTS software_task_events_task_created`,
+		`DROP INDEX IF EXISTS software_task_logs_task_sequence`,
+		`ALTER TABLE software_task_events RENAME TO software_task_events_legacy`,
+		`ALTER TABLE software_task_logs RENAME TO software_task_logs_legacy`,
+		`ALTER TABLE software_tasks RENAME TO software_tasks_legacy`,
+		`CREATE TABLE software_tasks (
+ id TEXT PRIMARY KEY,
+ user_id TEXT NOT NULL,
+ host_id TEXT NOT NULL,
+ host_name TEXT NOT NULL,
+ host_address TEXT NOT NULL,
+ operation TEXT NOT NULL CHECK (operation IN ('install', 'upgrade', 'uninstall')),
+ software TEXT NOT NULL,
+ version TEXT NOT NULL,
+ target_dir TEXT NOT NULL,
+ status TEXT NOT NULL CHECK (status IN ('pending', 'running', 'success', 'failed', 'cancelled')),
+ phase TEXT NOT NULL,
+ progress INTEGER NOT NULL DEFAULT 0,
+ attempt INTEGER NOT NULL DEFAULT 0,
+ cancel_requested INTEGER NOT NULL DEFAULT 0,
+ exit_code INTEGER,
+ error_code TEXT NOT NULL DEFAULT '',
+ error_message TEXT NOT NULL DEFAULT '',
+ message TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL,
+ started_at TEXT,
+ finished_at TEXT,
+ worker_heartbeat_at TEXT
+);`,
+		`CREATE INDEX software_tasks_user_created ON software_tasks(user_id, created_at DESC)`,
+		`CREATE INDEX software_tasks_host_status ON software_tasks(host_id, status)`,
+		`CREATE TABLE software_task_events (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ task_id TEXT NOT NULL,
+ event_type TEXT NOT NULL,
+ message TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ FOREIGN KEY (task_id) REFERENCES software_tasks(id) ON DELETE CASCADE
+);`,
+		`CREATE INDEX software_task_events_task_created ON software_task_events(task_id, created_at, id)`,
+		`CREATE TABLE software_task_logs (
+ task_id TEXT NOT NULL,
+ sequence INTEGER NOT NULL,
+ stream TEXT NOT NULL,
+ message TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ PRIMARY KEY (task_id, sequence),
+ FOREIGN KEY (task_id) REFERENCES software_tasks(id) ON DELETE CASCADE
+);`,
+		`CREATE INDEX software_task_logs_task_sequence ON software_task_logs(task_id, sequence)`,
+		`INSERT INTO software_tasks (id,user_id,host_id,host_name,host_address,operation,software,version,target_dir,status,phase,progress,attempt,cancel_requested,exit_code,error_code,error_message,message,created_at,started_at,finished_at,worker_heartbeat_at)
+ SELECT id,user_id,host_id,host_name,host_address,operation,software,version,target_dir,status,phase,progress,attempt,cancel_requested,exit_code,error_code,error_message,message,created_at,started_at,finished_at,worker_heartbeat_at FROM software_tasks_legacy`,
+		`INSERT INTO software_task_events (id,task_id,event_type,message,created_at) SELECT id,task_id,event_type,message,created_at FROM software_task_events_legacy`,
+		`INSERT INTO software_task_logs (task_id,sequence,stream,message,created_at) SELECT task_id,sequence,stream,message,created_at FROM software_task_logs_legacy`,
+		`DROP TABLE software_task_events_legacy`,
+		`DROP TABLE software_task_logs_legacy`,
+		`DROP TABLE software_tasks_legacy`,
+	}
+	for _, statement := range statements {
+		if _, err = tx.ExecContext(ctx, statement); err != nil {
+			return fmt.Errorf("software task schema migration failed at %q: %w", statement, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("software task schema migration commit failed: %w", err)
+	}
+	return nil
 }
 
 func (s *Service) ensureV88BackupSchema(ctx context.Context) error {

@@ -987,15 +987,14 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		}
 	}
 	if s.services.V8Only && isDeprecatedPanelRoute(request.URL.Path) {
-		writer.Header().Set("Content-Type", "application/json")
-		writer.WriteHeader(http.StatusGone)
-		_, _ = writer.Write([]byte(`{"success":false,"message":"V8 API required"}`))
+		// V8 is the only supported runtime. Retired transports are deliberately
+		// indistinguishable from unknown routes so clients cannot keep probing or
+		// infer a compatibility surface from a retirement response.
+		http.NotFound(writer, request)
 		return
 	}
 	if s.services.V8Only && isDeprecatedStaticAsset(request.URL.Path) {
-		writer.Header().Set("Content-Type", "application/json")
-		writer.WriteHeader(http.StatusGone)
-		_, _ = writer.Write([]byte(`{"success":false,"message":"V8 React assets required"}`))
+		http.NotFound(writer, request)
 		return
 	}
 	if s.v8Gateway != nil {
@@ -1097,7 +1096,7 @@ func (s *Server) v8AgentGuard(next http.Handler) http.Handler {
 }
 
 func isDeprecatedPanelRoute(path string) bool {
-	for _, prefix := range []string{"/api/v4", "/api/v6", "/api/v7", "/api/transfers", "/api/users", "/api/runtime", "/ws/v4", "/agent/v4"} {
+	for _, prefix := range []string{"/api/v4", "/api/v6", "/api/v7", "/api/transfers", "/api/users", "/api/runtime", "/ws/v4", "/agent/v4", "/legacy"} {
 		if path == prefix || strings.HasPrefix(path, prefix+"/") {
 			return true
 		}
@@ -1141,18 +1140,20 @@ func (s *Server) routes() {
 	} else {
 		s.mux.Handle("/static/", http.StripPrefix("/static/", revalidatingFileServer(s.services.StaticDir)))
 	}
-	if s.legacyFS != nil {
-		s.mux.Handle("/legacy/css/", http.StripPrefix("/legacy/css/", revalidatingFSFileServer(s.legacyFS)))
-	} else if strings.TrimSpace(s.services.LegacyRoot) != "" {
-		// The legacy shell only consumes its CSS. Keep the configurable root
-		// from becoming a static project-root or legacy business-code mount.
-		prefix := "/legacy/css/"
-		directory := filepath.Join(s.services.LegacyRoot, "css")
-		s.mux.Handle(prefix, http.StripPrefix(prefix, revalidatingFileServer(directory)))
+	if !s.services.V8Only {
+		if s.legacyFS != nil {
+			s.mux.Handle("/legacy/css/", http.StripPrefix("/legacy/css/", revalidatingFSFileServer(s.legacyFS)))
+		} else if strings.TrimSpace(s.services.LegacyRoot) != "" {
+			// The legacy shell only consumes its CSS. Keep the configurable root
+			// from becoming a static project-root or legacy business-code mount.
+			prefix := "/legacy/css/"
+			directory := filepath.Join(s.services.LegacyRoot, "css")
+			s.mux.Handle(prefix, http.StripPrefix(prefix, revalidatingFileServer(directory)))
+		}
+		// Do not let other legacy-looking paths fall through to the application
+		// root handler. This also makes the static boundary explicit to callers.
+		s.mux.HandleFunc("/legacy/", http.NotFound)
 	}
-	// Do not let other legacy-looking paths fall through to the application
-	// root handler. This also makes the static boundary explicit to callers.
-	s.mux.HandleFunc("/legacy/", http.NotFound)
 	s.mux.HandleFunc("/app", s.reactApp)
 	s.mux.HandleFunc("/app/", s.reactApp)
 	s.mux.HandleFunc("/", s.home)
@@ -1160,93 +1161,99 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/ready", s.ready)
 	s.mux.HandleFunc("/login", s.login)
 	s.mux.HandleFunc("/logout", s.logout)
-	s.mux.HandleFunc("/api/v4/hosts", s.hostAPI)
-	s.mux.HandleFunc("/api/v4/hosts/", s.hostAPI)
-	s.mux.HandleFunc("/api/v4/credentials", s.credentialAPI)
-	s.mux.HandleFunc("/api/v4/credentials/", s.credentialAPI)
-	s.mux.HandleFunc("/api/v4/dashboard", s.dashboardAPI)
-	s.mux.HandleFunc("/api/v4/audit", s.auditAPI)
-	s.mux.HandleFunc("/api/v4/tasks", s.taskCenterAPI)
-	s.mux.HandleFunc("/api/v4/tasks/", s.taskCenterAPI)
-	s.mux.HandleFunc("/api/v4/system-logs", s.systemLogsAPI)
-	s.mux.HandleFunc("/api/v4/health-checks", s.healthChecksAPI)
-	s.mux.HandleFunc("/api/v4/health-checks/", s.healthChecksAPI)
-	s.mux.HandleFunc("/api/v4/backups", s.backupsAPI)
-	s.mux.HandleFunc("/api/v4/backups/", s.backupsAPI)
-	s.mux.HandleFunc("/api/v7/backups/policies", s.backupPoliciesAPI)
-	s.mux.HandleFunc("/api/v4/license", s.licenseAPI)
-	s.mux.HandleFunc("/api/v4/transfers", s.transferAPI)
-	s.mux.HandleFunc("/api/v4/transfers/", s.transferAPI)
-	s.mux.HandleFunc("/api/v4/remote-desktop/", s.remoteDesktopAPI)
-	// Keep the established V3 UI contract while the V4 API is adopted.
-	s.mux.HandleFunc("/api/transfers", s.transferAPI)
-	s.mux.HandleFunc("/api/transfers/", s.transferAPI)
-	s.mux.HandleFunc("/api/v4/agent/enrollment-token", s.agentEnrollmentToken)
-	s.mux.HandleFunc("/api/v4/agent/windows/bootstrap.ps1", s.windowsBootstrapScript)
+	if !s.services.V8Only {
+		s.mux.HandleFunc("/api/v4/hosts", s.hostAPI)
+		s.mux.HandleFunc("/api/v4/hosts/", s.hostAPI)
+		s.mux.HandleFunc("/api/v4/credentials", s.credentialAPI)
+		s.mux.HandleFunc("/api/v4/credentials/", s.credentialAPI)
+		s.mux.HandleFunc("/api/v4/dashboard", s.dashboardAPI)
+		s.mux.HandleFunc("/api/v4/audit", s.auditAPI)
+		s.mux.HandleFunc("/api/v4/tasks", s.taskCenterAPI)
+		s.mux.HandleFunc("/api/v4/tasks/", s.taskCenterAPI)
+		s.mux.HandleFunc("/api/v4/system-logs", s.systemLogsAPI)
+		s.mux.HandleFunc("/api/v4/health-checks", s.healthChecksAPI)
+		s.mux.HandleFunc("/api/v4/health-checks/", s.healthChecksAPI)
+		s.mux.HandleFunc("/api/v4/backups", s.backupsAPI)
+		s.mux.HandleFunc("/api/v4/backups/", s.backupsAPI)
+		s.mux.HandleFunc("/api/v7/backups/policies", s.backupPoliciesAPI)
+		s.mux.HandleFunc("/api/v4/license", s.licenseAPI)
+		s.mux.HandleFunc("/api/v4/transfers", s.transferAPI)
+		s.mux.HandleFunc("/api/v4/transfers/", s.transferAPI)
+		s.mux.HandleFunc("/api/v4/remote-desktop/", s.remoteDesktopAPI)
+		// Keep the established V3 UI contract while the V4 API is adopted.
+		s.mux.HandleFunc("/api/transfers", s.transferAPI)
+		s.mux.HandleFunc("/api/transfers/", s.transferAPI)
+		s.mux.HandleFunc("/api/v4/agent/enrollment-token", s.agentEnrollmentToken)
+		s.mux.HandleFunc("/api/v4/agent/windows/bootstrap.ps1", s.windowsBootstrapScript)
+		s.mux.HandleFunc("/agent/v4/register", s.agentRegister)
+		s.mux.HandleFunc("/agent/v4/heartbeat", s.agentHeartbeat)
+		s.mux.HandleFunc("/agent/v4/metrics", s.agentMetrics)
+		s.mux.HandleFunc("/agent/v4/inventory", s.agentInventory)
+		if s.services.AgentTunnel != nil {
+			s.mux.Handle("/agent/v4/tunnel", s.services.AgentTunnel)
+		}
+		s.mux.HandleFunc("/api/v4/software/catalog", s.softwareAPI)
+		s.mux.HandleFunc("/api/v4/software/preflight", s.softwareAPI)
+		s.mux.HandleFunc("/api/v4/software/bundles", s.softwareAPI)
+		s.mux.HandleFunc("/api/v4/software/bundles/plan", s.softwareAPI)
+		s.mux.HandleFunc("/api/v4/software/bundles/deploy", s.softwareAPI)
+		s.mux.HandleFunc("/api/v4/software/tasks", s.softwareAPI)
+		s.mux.HandleFunc("/api/v4/software/tasks/", s.softwareAPI)
+		// Keep every SoftwareService sub-resource inside the Go API namespace so a
+		// newly added endpoint cannot fall through to the page router.
+		s.mux.HandleFunc("/api/v4/software/", s.softwareAPI)
+		s.mux.HandleFunc("/api/v4/alerts", s.alertAPI)
+		s.mux.HandleFunc("/api/v4/alerts/", s.alertAPI)
+		s.mux.HandleFunc("/api/v4/settings/panel", s.settingsAPI)
+		s.mux.HandleFunc("/api/v4/users", s.usersAPI)
+		s.mux.HandleFunc("/api/v4/users/", s.usersAPI)
+		s.mux.HandleFunc("/api/users", s.usersAPI)
+		s.mux.HandleFunc("/api/users/", s.usersAPI)
+		s.mux.HandleFunc("/api/v4/ai/", s.aiAPI)
+		s.mux.HandleFunc("/api/v7/ai/knowledge", s.aiKnowledgeAPI)
+		s.mux.HandleFunc("/api/v7/ai/", s.aiOpsV73API)
+		s.mux.HandleFunc("/api/v4/apps/catalog", s.appCatalogAPI)
+		s.mux.HandleFunc("/api/v7/hosts/overview", s.v74OverviewAPI)
+		s.mux.HandleFunc("/api/v7/hosts/batch", s.v74BatchAPI)
+		s.mux.HandleFunc("/api/v7/apps/manifests", s.appManifestsAPI)
+		s.mux.HandleFunc("/api/v7/notifications", s.notificationsAPI)
+		s.mux.HandleFunc("/api/v7/notifications/", s.notificationsAPI)
+		s.mux.HandleFunc("/api/v7/search", s.globalSearchAPI)
+		s.mux.HandleFunc("/api/v7/quick-actions", s.quickActionsAPI)
+		s.mux.HandleFunc("/api/v7/ai/multihost", s.aiMultiHostAPI)
+		s.mux.HandleFunc("/api/v7/ai/compare", s.aiCompareAPI)
+		s.mux.HandleFunc("/api/v7/ai/app-advice", s.aiAppAdviceAPI)
+		s.mux.HandleFunc("/api/v6/plugins", s.pluginsAPI)
+		s.mux.HandleFunc("/api/v6/plugins/", s.pluginsAPI)
+		s.mux.HandleFunc("/api/v7/plugins", s.pluginsAPI)
+		s.mux.HandleFunc("/api/v7/plugins/", s.pluginsV74Dispatch)
+		s.mux.HandleFunc("/api/v7/automation", s.automationAPI)
+		s.mux.HandleFunc("/api/v7/automation/", s.automationAPI)
+		s.mux.HandleFunc("/api/v7/runtime", s.runtimeAPI)
+		s.mux.HandleFunc("/api/v7/runtime/events", s.runtimeEventsAPI)
+		s.mux.HandleFunc("/api/runtime", s.runtimeAPI)
+		s.mux.HandleFunc("/api/runtime/events", s.runtimeEventsAPI)
+		s.mux.HandleFunc("/api/v7/features", s.featuresAPI)
+		s.mux.HandleFunc("/api/v7/diagnostics", s.diagnosticsAPI)
+		s.mux.HandleFunc("/api/v7/updates", s.updatesAPI)
+		s.mux.HandleFunc("/api/v7/mcp", s.mcpAPI)
+		s.mux.HandleFunc("/api/v7/mcp/", s.mcpAPI)
+		s.mux.HandleFunc("/api/v7/hosts/", s.hostCapabilitiesAPI)
+		s.mux.HandleFunc("/api/v6/host-groups", s.hostGroupsAPI)
+		s.mux.HandleFunc("/api/v6/host-groups/", s.hostGroupsAPI)
+		s.mux.HandleFunc("/api/v6/hosts/", s.hostMetadataAPI)
+	}
+	// V8 Agent protocol remains available in production; every endpoint is
+	// admitted through the V8 method, rate-limit and contract guard.
 	s.mux.HandleFunc("/api/v8/agent/enrollment-token", s.agentEnrollmentToken)
 	s.mux.HandleFunc("/api/v8/agent/windows/bootstrap.ps1", s.windowsBootstrapScript)
-	s.mux.HandleFunc("/agent/v4/register", s.agentRegister)
-	s.mux.HandleFunc("/agent/v4/heartbeat", s.agentHeartbeat)
-	s.mux.HandleFunc("/agent/v4/metrics", s.agentMetrics)
-	s.mux.HandleFunc("/agent/v4/inventory", s.agentInventory)
 	s.mux.Handle("/agent/v8/register", s.v8AgentGuard(http.HandlerFunc(s.agentRegister)))
 	s.mux.Handle("/agent/v8/heartbeat", s.v8AgentGuard(http.HandlerFunc(s.agentHeartbeat)))
 	s.mux.Handle("/agent/v8/metrics", s.v8AgentGuard(http.HandlerFunc(s.agentMetrics)))
 	s.mux.Handle("/agent/v8/inventory", s.v8AgentGuard(http.HandlerFunc(s.agentInventory)))
 	if s.services.AgentTunnel != nil {
-		s.mux.Handle("/agent/v4/tunnel", s.services.AgentTunnel)
 		s.mux.Handle("/agent/v8/tunnel", s.v8AgentGuard(s.services.AgentTunnel))
 	}
-	s.mux.HandleFunc("/api/v4/software/catalog", s.softwareAPI)
-	s.mux.HandleFunc("/api/v4/software/preflight", s.softwareAPI)
-	s.mux.HandleFunc("/api/v4/software/bundles", s.softwareAPI)
-	s.mux.HandleFunc("/api/v4/software/bundles/plan", s.softwareAPI)
-	s.mux.HandleFunc("/api/v4/software/bundles/deploy", s.softwareAPI)
-	s.mux.HandleFunc("/api/v4/software/tasks", s.softwareAPI)
-	s.mux.HandleFunc("/api/v4/software/tasks/", s.softwareAPI)
-	// Keep every SoftwareService sub-resource inside the Go API namespace so a
-	// newly added endpoint cannot fall through to the page router.
-	s.mux.HandleFunc("/api/v4/software/", s.softwareAPI)
-	s.mux.HandleFunc("/api/v4/alerts", s.alertAPI)
-	s.mux.HandleFunc("/api/v4/alerts/", s.alertAPI)
-	s.mux.HandleFunc("/api/v4/settings/panel", s.settingsAPI)
-	s.mux.HandleFunc("/api/v4/users", s.usersAPI)
-	s.mux.HandleFunc("/api/v4/users/", s.usersAPI)
-	s.mux.HandleFunc("/api/users", s.usersAPI)
-	s.mux.HandleFunc("/api/users/", s.usersAPI)
-	s.mux.HandleFunc("/api/v4/ai/", s.aiAPI)
-	s.mux.HandleFunc("/api/v7/ai/knowledge", s.aiKnowledgeAPI)
-	s.mux.HandleFunc("/api/v7/ai/", s.aiOpsV73API)
-	s.mux.HandleFunc("/api/v4/apps/catalog", s.appCatalogAPI)
-	s.mux.HandleFunc("/api/v7/hosts/overview", s.v74OverviewAPI)
-	s.mux.HandleFunc("/api/v7/hosts/batch", s.v74BatchAPI)
-	s.mux.HandleFunc("/api/v7/apps/manifests", s.appManifestsAPI)
-	s.mux.HandleFunc("/api/v7/notifications", s.notificationsAPI)
-	s.mux.HandleFunc("/api/v7/notifications/", s.notificationsAPI)
-	s.mux.HandleFunc("/api/v7/search", s.globalSearchAPI)
-	s.mux.HandleFunc("/api/v7/quick-actions", s.quickActionsAPI)
-	s.mux.HandleFunc("/api/v7/ai/multihost", s.aiMultiHostAPI)
-	s.mux.HandleFunc("/api/v7/ai/compare", s.aiCompareAPI)
-	s.mux.HandleFunc("/api/v7/ai/app-advice", s.aiAppAdviceAPI)
-	s.mux.HandleFunc("/api/v6/plugins", s.pluginsAPI)
-	s.mux.HandleFunc("/api/v6/plugins/", s.pluginsAPI)
-	s.mux.HandleFunc("/api/v7/plugins", s.pluginsAPI)
-	s.mux.HandleFunc("/api/v7/plugins/", s.pluginsV74Dispatch)
-	s.mux.HandleFunc("/api/v7/automation", s.automationAPI)
-	s.mux.HandleFunc("/api/v7/automation/", s.automationAPI)
-	s.mux.HandleFunc("/api/v7/runtime", s.runtimeAPI)
-	s.mux.HandleFunc("/api/v7/runtime/events", s.runtimeEventsAPI)
-	s.mux.HandleFunc("/api/runtime", s.runtimeAPI)
-	s.mux.HandleFunc("/api/runtime/events", s.runtimeEventsAPI)
-	s.mux.HandleFunc("/api/v7/features", s.featuresAPI)
-	s.mux.HandleFunc("/api/v7/diagnostics", s.diagnosticsAPI)
-	s.mux.HandleFunc("/api/v7/updates", s.updatesAPI)
-	s.mux.HandleFunc("/api/v7/mcp", s.mcpAPI)
-	s.mux.HandleFunc("/api/v7/mcp/", s.mcpAPI)
-	s.mux.HandleFunc("/api/v7/hosts/", s.hostCapabilitiesAPI)
-	s.mux.HandleFunc("/api/v6/host-groups", s.hostGroupsAPI)
-	s.mux.HandleFunc("/api/v6/host-groups/", s.hostGroupsAPI)
-	s.mux.HandleFunc("/api/v6/hosts/", s.hostMetadataAPI)
 	if s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
 		s.mux.Handle("/ws/v8/agent", s.v8WebSocketGuard(&agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, Agents: s.services.Agents, Desktop: s.services.RemoteDesktop, Audit: s.services.Audit}))
 	}

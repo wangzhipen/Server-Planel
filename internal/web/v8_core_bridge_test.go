@@ -27,7 +27,7 @@ func TestIsDeprecatedPanelRoute(t *testing.T) {
 	}
 }
 
-func TestV8OnlyRedirectsLegacyPagesAndRejectsLegacyAgentAPI(t *testing.T) {
+func TestV8OnlyRedirectsLegacyPagesAndReturnsNotFoundForLegacyTransport(t *testing.T) {
 	services := NewTestServices()
 	services.V8Only = true
 	server := NewServer(services)
@@ -36,17 +36,17 @@ func TestV8OnlyRedirectsLegacyPagesAndRejectsLegacyAgentAPI(t *testing.T) {
 	if page.Code != http.StatusTemporaryRedirect || page.Header().Get("Location") != "/app/" {
 		t.Fatalf("legacy page redirect status=%d location=%q", page.Code, page.Header().Get("Location"))
 	}
-	for _, path := range []string{"/api/v6/host-groups", "/api/v7/features", "/ws/v4/terminal", "/agent/v4/register"} {
+	for _, path := range []string{"/api/v6/host-groups", "/api/v7/features", "/ws/v4/terminal", "/agent/v4/register", "/legacy/css/v3.css", "/legacy/"} {
 		record := httptest.NewRecorder()
 		server.ServeHTTP(record, httptest.NewRequest(http.MethodGet, path, nil))
-		if record.Code != http.StatusGone {
+		if record.Code != http.StatusNotFound {
 			t.Fatalf("legacy route %s status=%d body=%s", path, record.Code, record.Body.String())
 		}
 	}
 	for _, path := range []string{"/static/js/ai-runtime.js", "/static/generated/api-contract.js", "/static/css/styles.css"} {
 		record := httptest.NewRecorder()
 		server.ServeHTTP(record, httptest.NewRequest(http.MethodGet, path, nil))
-		if record.Code != http.StatusGone {
+		if record.Code != http.StatusNotFound {
 			t.Fatalf("legacy static asset %s status=%d", path, record.Code)
 		}
 	}

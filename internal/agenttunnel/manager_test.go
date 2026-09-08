@@ -143,6 +143,7 @@ func TestTunnelJSONHeartbeatRefreshesReadDeadline(t *testing.T) {
 
 func TestDispatchBackpressuresInsteadOfDroppingFrames(t *testing.T) {
 	manager := New(testAgents{}, &testSessions{})
+	manager.peers["agent-1"] = &peer{agentID: "agent-1", done: make(chan struct{})}
 	item := &channel{session: agentsession.Session{ID: "transfer-1", AgentID: "agent-1"}, incoming: make(chan protocol.TunnelFrame, 1), done: make(chan struct{})}
 	manager.channels["transfer-1"] = item
 	item.incoming <- protocol.TunnelFrame{Type: "data", SessionID: "transfer-1", Sequence: 1}
