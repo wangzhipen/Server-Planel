@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { coreApi, CORE_CONTRACT_VERSION } from "@/api/core";
+import { v8Api } from "@/api/v8";
 
 describe("V8 core API client", () => {
   it("exposes the V8 contract version", () => {
@@ -36,6 +37,19 @@ describe("V8 core API client", () => {
       expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/v8/transfers/transfer-1/start", expect.objectContaining({ method: "POST" }));
       expect(fetchMock).toHaveBeenNthCalledWith(3, "/api/v8/transfers/transfer-1/resume", expect.objectContaining({ method: "POST" }));
       expect(fetchMock).toHaveBeenNthCalledWith(4, "/api/v8/transfers/transfer-1/cancel", expect.objectContaining({ method: "POST" }));
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it("serializes object query options on generated V8 list endpoints", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ success: true, tasks: [] }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    try {
+      await v8Api.listTasks({ query: { source: "backup", limit: 100, offset: 0 } });
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/v8/tasks?source=backup&limit=100&offset=0",
+        expect.objectContaining({ credentials: "include" }),
+      );
     } finally {
       fetchMock.mockRestore();
     }
