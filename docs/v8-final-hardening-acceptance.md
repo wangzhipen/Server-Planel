@@ -30,7 +30,7 @@
 |---|---|---|
 | Agent Tunnel 有界队列、慢消费者阻塞 | PASS | 自动测试覆盖有界 queue=32、满队列背压和消费后恢复；定向 Go 测试通过。 |
 | Agent peer 替换、断线和重复关闭 | PASS | Agent Tunnel 全包测试通过；`sync.Once` 保护 peer close 和 session cleanup。 |
-| Terminal/Files 写超时和断开清理 | PASS（代码与定向测试） | WebSocket 写超时 15s、读取上限和 defer 清理已核对；terminal/directfile 定向测试通过。 |
+| Terminal/Files 写超时和断开清理 | PASS（代码与定向测试） | WebSocket 写超时 15s、读取上限和 defer 清理已核对；terminal/directfile 定向测试通过。终端在验收主机真实建立 V8 通道；文件协议自动化通过。 |
 | 大量连续输出、tail/top、大文件、浏览器暂停读取、长时间 goroutine/内存压力 | ENV_LIMITATION | 本轮未建立可丢弃浏览器压测环境，未伪造峰值内存、goroutine 或 socket 统计。 |
 
 ## AppCenter CAS Matrix
@@ -68,6 +68,8 @@
 | Monitoring、Terminal、Services、Software | PASS（真实浏览器） | 真实指标、终端 V8 WebSocket、服务目录、软件清单和任务列表显示。 |
 | Database / dependency failure | PASS（真实浏览器） | 缺少数据库客户端时返回 HTTP 424，并显示可操作错误。 |
 | Global AI floating assistant | PASS（真实浏览器） | 当前 URL 不跳转；紧凑浮窗、当前页面/主机上下文、等待状态、流式回显、失败重试通过。 |
+| Terminal live connect | PASS（真实浏览器） | 在验收主机页点击连接后显示“Agent/直连受控通道 已连接”，连接按钮和复制/全屏状态同步。 |
+| Files live connect | ENV_LIMITATION（已记录失败） | 本轮点击连接后显示“会话连接失败”；HTTP/WS 进入 V8 Handler，但当前远程 SFTP 根或子系统未能建立，代码层 directfile 集成测试通过，需在可控主机核对 SFTP 服务与允许根后复验。 |
 | Files、Transfer、Docker、Compose、Website、Applications、Backup、Tasks、Audit、Plugins、MCP、Users、Settings 全量新一轮逐页矩阵 | ENV_LIMITATION | 本轮未重新建立独立浏览器压测会话；已有页面入口和自动化回归通过，未将历史页面打开视为本轮全部 PASS。 |
 | Host A → B → A、刷新、会话过期、离线、断线重连、长任务和失败重试 | ENV_LIMITATION | 代码和定向回归覆盖；未在本轮专用浏览器会话中完成每项实测统计。 |
 
