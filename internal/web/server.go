@@ -436,12 +436,9 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 			if s.services.Hosts == nil {
 				return errors.New("host permission is unavailable")
 			}
-			hostID := v8HostID(path)
-			if path == "/api/v8/ai/diagnostics" || path == "/api/v8/mcp/invoke" {
-				hostID = v8BodyHostID(request)
-				if hostID != "" {
-					request.Header.Set("X-V8-Host-ID", hostID)
-				}
+			hostID := v8RequestHostID(request)
+			if hostID != "" {
+				request.Header.Set("X-V8-Host-ID", hostID)
 			}
 			if hostID == "" {
 				return errors.New("host id is required")
@@ -457,11 +454,8 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 			return
 		}
 		hostID := ""
-		if strings.HasPrefix(request.URL.Path, "/api/v8/hosts/") {
-			hostID = v8HostID(request.URL.Path)
-		}
-		if hostID == "" && (request.URL.Path == "/api/v8/ai/diagnostics" || request.URL.Path == "/api/v8/mcp/invoke") {
-			hostID = v8BodyHostID(request)
+		if strings.HasPrefix(request.URL.Path, "/api/v8/hosts/") || strings.HasPrefix(request.URL.Path, "/api/v8/software/") || request.URL.Path == "/api/v8/ai/diagnostics" || request.URL.Path == "/api/v8/mcp/invoke" {
+			hostID = v8RequestHostID(request)
 		}
 		if hostID == "" {
 			hostID = strings.TrimSpace(request.Header.Get("X-V8-Host-ID"))
@@ -886,6 +880,25 @@ func v8HostID(path string) string {
 		return ""
 	}
 	return strings.Split(remainder, "/")[0]
+}
+
+// v8RequestHostID resolves the host scope in the same order used by the
+// generated V8 clients: resource paths first, then a GET query parameter or
+// a JSON body for operations that carry hostId in their payload. Reading the
+// body is bounded and restores it so the typed handler can decode it again.
+func v8RequestHostID(request *http.Request) string {
+	if request == nil {
+		return ""
+	}
+	if hostID := v8HostID(request.URL.Path); hostID != "" {
+		return hostID
+	}
+	if request.Method != http.MethodGet && request.Method != http.MethodHead {
+		if hostID := v8BodyHostID(request); hostID != "" {
+			return hostID
+		}
+	}
+	return strings.TrimSpace(request.URL.Query().Get("hostId"))
 }
 
 func v8BodyHostID(request *http.Request) string {

@@ -1,10 +1,33 @@
 package web
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 )
+
+func TestV8RequestHostIDUsesTypedClientSources(t *testing.T) {
+	pathRequest := httptest.NewRequest(http.MethodGet, "/api/v8/hosts/host-path/capabilities", nil)
+	if got := v8RequestHostID(pathRequest); got != "host-path" {
+		t.Fatalf("path host id=%q, want host-path", got)
+	}
+	queryRequest := httptest.NewRequest(http.MethodGet, "/api/v8/software/installed?hostId=host-query", nil)
+	if got := v8RequestHostID(queryRequest); got != "host-query" {
+		t.Fatalf("query host id=%q, want host-query", got)
+	}
+	bodyRequest := httptest.NewRequest(http.MethodPost, "/api/v8/software/tasks", bytes.NewBufferString(`{"hostId":"host-body"}`))
+	if got := v8RequestHostID(bodyRequest); got != "host-body" {
+		t.Fatalf("body host id=%q, want host-body", got)
+	}
+	decoded := make([]byte, len(`{"hostId":"host-body"}`))
+	if _, err := bodyRequest.Body.Read(decoded); err != nil {
+		t.Fatalf("restored request body read: %v", err)
+	}
+	if string(decoded) != `{"hostId":"host-body"}` {
+		t.Fatalf("restored body=%q, want original JSON", decoded)
+	}
+}
 
 func TestV8GatewayPolicyFailsClosedForUnknownRoutes(t *testing.T) {
 	if _, ok := v8RoutePermission("/api/v8/unknown", http.MethodGet); ok {
