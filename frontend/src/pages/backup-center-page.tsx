@@ -54,7 +54,7 @@ export function BackupCenterPage({
   const overview = useAsync<V8BackupOverview>((signal) => v8Api.getBackupOverview({ signal }), [refresh], { passSignal: true, dedupKey: "v88-backup-overview" });
   const artifacts = useAsync((signal) => v8Api.listBackupArtifacts({ signal, query: hostId ? `?hostId=${encodeURIComponent(hostId)}` : undefined }), [refresh, hostId], { passSignal: true, dedupKey: `v88-backup-artifacts-${hostId || "all"}` });
   const policies = useAsync((signal) => v8Api.listBackupPolicies({ signal }), [refresh], { passSignal: true, dedupKey: "v88-backup-policies" });
-  const hosts = useAsync((signal) => coreApi.listHosts({ signal }), [], { passSignal: true, dedupKey: "v88-backup-hosts" });
+  const hosts = useAsync((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "v88-backup-hosts" });
   const credentials = useAsync((signal) => v8Api.listCredentials({ signal }), [], { passSignal: true, dedupKey: "v88-backup-credentials" });
   const artifactIdFromPath = useMemo(() => {
     const match = pathname.match(/\/backups\/artifacts\/([^/?]+)/);

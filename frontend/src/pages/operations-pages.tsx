@@ -227,7 +227,7 @@ function useHostOperation(
       setBusy(true);
       setError(undefined);
       try {
-        const response = await coreApi.runOperation(
+        const response = await v8Api.runHostOperation(
           hostId,
           area,
           {
@@ -239,13 +239,13 @@ function useHostOperation(
         );
         if (controller.signal.aborted || version !== actionVersionRef.current)
           return false;
-        if (!operationResponseSucceeded(response as JsonRecord, area, action)) {
-          const responseBody = record(response.result || response.task);
+        if (!operationResponseSucceeded(response as unknown as JsonRecord, area, action)) {
+          const responseBody = record(response.result);
           const failure =
             responseBody.error ||
             responseBody.message ||
-            (response as JsonRecord).error ||
-            (response as JsonRecord).message;
+            (response as unknown as JsonRecord).error ||
+            (response as unknown as JsonRecord).message;
           throw new Error(
             typeof failure === "string" && failure.trim()
               ? failure
@@ -255,7 +255,7 @@ function useHostOperation(
         const result = record(response.result);
         setResult(result);
         const value =
-          result.output ?? result.Output ?? response.task ?? response;
+          result.output ?? result.Output ?? response;
         setOutput(
           typeof value === "string" ? value : JSON.stringify(value, null, 2),
         );

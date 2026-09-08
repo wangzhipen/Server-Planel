@@ -1,0 +1,83 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
+	"github.com/gin-gonic/gin"
+)
+
+// HostOperationHandler exposes the closed host-operation vocabulary directly
+// on the V8 gateway. It deliberately calls the Operations service rather than
+// translating a request into a legacy HTTP handler.
+type HostOperationHandler struct {
+	service *hostoperations.Service
+}
+
+func NewHostOperationHandler(service *hostoperations.Service) *HostOperationHandler {
+	return &HostOperationHandler{service: service}
+}
+
+func RegisterHostOperationRoutes(group *gin.RouterGroup, handler *HostOperationHandler) {
+	group.POST(generated.GinPath("hosts.operations"), handler.Run)
+}
+
+func (h *HostOperationHandler) Run(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h == nil || h.service == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "host operation service unavailable"})
+		return
+	}
+	var input generated.V8HostOperationRequest
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid host operation request"})
+		return
+	}
+	area := c.Param("area")
+	if input.Area != area {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "operation area does not match request path"})
+		return
+	}
+	result, err := h.service.Run(c.Request.Context(), actor, c.Param("hostId"), protocol.OperationRequest{
+		Area: input.Area, Action: input.Action, Name: input.Name, PID: input.Pid,
+		Confirm: input.Confirm, Schedule: input.Schedule, Command: input.Command,
+		Scope: input.Scope, User: input.User, Domain: input.Domain, Root: input.Root,
+		Proxy: input.Proxy,
+	})
+	if err != nil {
+		writeHostOperationError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"hostId":  c.Param("hostId"),
+		"area":    result.Area,
+		"action":  result.Action,
+		"result": gin.H{
+			"output":    result.Output,
+			"source":    result.Source,
+			"processes": result.Processes,
+			"ports":     result.Ports,
+		},
+	})
+}
+
+func writeHostOperationError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, hosts.ErrDenied):
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host operation denied"})
+	case errors.Is(err, hostoperations.ErrConfirmation), errors.Is(err, hostoperations.ErrInvalidRequest):
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid host operation request"})
+	case errors.Is(err, hostoperations.ErrUnavailable):
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "host operation unavailable"})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "host operation failed"})
+	}
+}

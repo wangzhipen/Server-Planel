@@ -10,6 +10,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { coreApi } from "@/api/core";
+import { v8Api } from "@/api/v8";
 import { useAsync } from "@/hooks/use-async";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useI18n } from "@/i18n";
@@ -103,7 +104,7 @@ export function ProductTransfersPage() {
   const { toast } = useToast();
   const hosts = useAsync(
     (signal) =>
-      coreApi
+      v8Api
         .listHosts({ signal })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
@@ -885,7 +886,7 @@ export function ProductUsersPage() {
   );
   const hosts = useAsync(
     (signal) =>
-      coreApi
+      v8Api
         .listHosts({ signal })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),

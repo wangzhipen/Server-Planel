@@ -207,3 +207,25 @@ Core facade 的纯 V8 typed service 迁移，以及真实 WebSocket 升级/断�
 本轮已真实执行：前端 typecheck、Vitest（23 个文件/66 个测试）、React 生产构建、manifest 重生成、contract gate、AI/API 定向 Go 测试、浏览器当前页/浮层/AI 流式真实请求。构建产物仍有约 911KB 主 JS 的拆包提示，不影响功能。
 
 本轮继续保留为明确的架构/发布项：`/api/v8/core/*` 的纯 typed V8 迁移、三类 WebSocket 的真实升级/慢消费者背压矩阵、跨进程 AppCenter CAS、物理历史静态资源清理，以及远程主机上真实安装/卸载/删除/恢复/回滚。后者没有在验收主机上执行，以避免破坏测试外资源；这不是环境阻塞，也没有标记为通过。
+
+## 本轮最终门禁与 V8 typed 主机操作补充（2026-09-08 22:00 后）
+
+### 新确认问题与统一修复
+
+| 编号 | 级别 | 根因证据 | 修复位置与结果 | 验证 |
+|---|---|---|---|---|
+| F-01 | P1 | 登录后用户会话命名空间切换取消了共享主机请求；`useAsync` 对 abort 保持 loading，导致主机列表永久显示加载中 | `frontend/src/hooks/use-async.ts` 在缓存命名空间重置后递增 reload token；`frontend/src/components/header.tsx` 避免回退到匿名命名空间，已恢复请求 | 新标签页真实登录后主机列表显示 1 台验收主机；前端测试和 typecheck 通过 |
+| F-02 | P1 | 主机服务/进程等操作仍通过 core facade，无法证明入口是 V8 typed Handler | 新增 `/api/v8/hosts/{hostId}/operations/{area}` 契约、`HostOperationHandler` 与服务层直连；生成 V8 client，服务/进程/数据库/搜索等页面迁移到 `v8Api.runHostOperation` | contract gate、API/Web 全包测试通过；浏览器服务页取得远程 130 项服务清单 |
+| F-03 | P2 | 监控历史图表网络指标和数据源说明存在硬编码英文，和当前语言状态不一致 | `frontend/src/i18n/{zh-CN,en-US}.ts` 增加网络指标与历史数据源文案，图表统一使用 i18n | 前端 typecheck、Vitest、React 生产构建通过 |
+
+### 最终实际执行门禁
+
+- Go：`go test ./... -count=1`、`go test -race ./... -count=1`、`go vet ./...`、`go build ./...` 均通过。
+- 前端：`npm run typecheck`、`npm test -- --run`（23 个文件、68 项测试）、`npm run build:panel` 均通过；Vite 仅提示主 bundle 约 1.2 MB，未改变功能。
+- 契约与资源：`go run ./cmd/contractgen`、`go run ./cmd/manifestgen`、`go run ./cmd/contractgate` 通过，最终契约门禁哈希为 `342bb5206c7da095f113dc7e5a3cbe2ea200d12e9a46f82b533ed7aeb6ec1fa9`。
+- 浏览器真实验收：新标签页重新登录后主机列表稳定显示；主机概览取回 `web01-64.125`、Linux、内核、x86_64、CPU、内存、磁盘和心跳；监控实时/15 分钟历史返回远程指标与 SQLite 样本；终端建立真实 V8 WebSocket SSH 连接；服务模块通过 typed V8 operation route 返回远程服务目录；AI 浮层在监控页保持当前 URL，不跳转，真实 Provider 流式回答完成并保留上下文。
+- AI 失败路径：首个真实请求收到 Provider 暂时不可用后，界面结束等待并显示“请求失败，可重新发送”；点击重试后第二次真实请求在约 16 秒完成，回显 CPU、内存、磁盘、Docker、任务和建议，验证了停止/失败/重试反馈链路没有假成功。
+
+### 仍未执行或未闭环的项目
+
+破坏性远程安装、卸载、删除、恢复和回滚仍未在验收主机执行；真实 WebSocket 慢消费者背压/断线升级矩阵、跨进程 AppCenter CAS、`/api/v8/core/*` 纯 typed service 全迁移及历史静态文件物理清理仍是明确架构发布项。它们均如实列为未执行或剩余风险，不定义为环境阻塞，不宣称已通过。

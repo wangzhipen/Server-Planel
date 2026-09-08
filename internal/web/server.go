@@ -494,6 +494,8 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		s.recordAudit(ctx, auth.User{ID: actor.ID, Role: actor.Role}, action, target, target, outcome, message)
 	})
 	v8api.RegisterHostRoutes(gateway.API(), v8api.NewHostHandler(service, agentv8service.NewService(s.services.Hosts, s.services.Agents, s.services.Inventory, agentv8service.Options{Operations: s.services.Operations, Monitor: s.services.Monitor, Software: s.services.Software, Audit: s.services.Audit})))
+	v8api.RegisterHostOperationRoutes(gateway.API(), v8api.NewHostOperationHandler(s.services.Operations))
+	v8api.RegisterMonitoringRoutes(gateway.API(), v8api.NewMonitoringHandler(s.services.Hosts, s.services.Monitor))
 	v8api.RegisterDashboardRoutes(gateway.API(), v8api.NewDashboardHandler(dashboardv8service.NewService(s.services.Dashboard)))
 	v8api.RegisterDockerRoutes(gateway.API(), v8api.NewDockerHandler(dockerv8service.NewService(s.services.DockerController, s.services.Hosts)))
 	mcpService := mcpv8service.NewService(s.services.MCPRegistry, s.services.MCP)
@@ -724,6 +726,8 @@ func v8RoutePermission(path, method string) (string, bool) {
 		parts := strings.Split(suffix, "/")
 		if len(parts) >= 2 {
 			switch {
+			case len(parts) == 3 && parts[1] == "operations" && method == http.MethodPost:
+				return "host-access", true
 			case len(parts) == 2 && parts[1] == "docker" && method == http.MethodGet:
 				return "host-access", true
 			case len(parts) == 2 && parts[1] == "docker" && method == http.MethodPost:
@@ -731,6 +735,10 @@ func v8RoutePermission(path, method string) (string, bool) {
 			case len(parts) == 3 && parts[1] == "docker" && parts[2] == "logs" && method == http.MethodGet:
 				return "host-access", true
 			case len(parts) == 2 && parts[1] == "capabilities" && method == http.MethodGet:
+				return "host-access", true
+			case len(parts) == 3 && parts[1] == "monitor" && parts[2] == "current" && method == http.MethodGet:
+				return "host-access", true
+			case len(parts) == 3 && parts[1] == "monitor" && parts[2] == "history" && method == http.MethodGet:
 				return "host-access", true
 			case len(parts) == 2 && parts[1] == "services" && method == http.MethodGet:
 				return "host-access", true

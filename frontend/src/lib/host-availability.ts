@@ -11,6 +11,25 @@ export type HostAvailabilityState =
   | "PERMISSION_DENIED"
   | "READY";
 
+/** Canonical connection vocabulary consumed by every host-dependent surface. */
+export type HostConnectionStatus =
+  | "CONNECTING"
+  | "ONLINE"
+  | "DEGRADED"
+  | "OFFLINE"
+  | "AUTH_FAILED"
+  | "HOST_KEY_FAILED"
+  | "TIMEOUT"
+  | "AGENT_OFFLINE"
+  | "SSH_UNAVAILABLE"
+  | "PERMISSION_DENIED";
+
+export interface HostConnectionSnapshot {
+  status: HostConnectionStatus;
+  availability: HostAvailabilityState;
+  reason?: string;
+}
+
 export interface HostAvailabilityInput {
   hostsLoaded?: boolean;
   hostsCount: number;
@@ -58,6 +77,37 @@ export function resolveHostAvailability(
   if (input.capabilityKnown !== true || input.capabilityReady !== true)
     return "CAPABILITY_UNAVAILABLE";
   return "READY";
+}
+
+/** Translate transport/capability inputs into one stable host state. */
+export function deriveHostConnection(
+  input: HostAvailabilityInput & {
+    loading?: boolean;
+    error?: unknown;
+  },
+): HostConnectionSnapshot {
+  const availability = resolveHostAvailability(input);
+  if (input.loading) return { status: "CONNECTING", availability };
+  const message = String(input.error instanceof Error ? input.error.message : input.error || "").toLowerCase();
+  if (message.includes("host key")) return { status: "HOST_KEY_FAILED", availability, reason: String(input.error) };
+  if (message.includes("auth")) return { status: "AUTH_FAILED", availability, reason: String(input.error) };
+  if (message.includes("timeout") || message.includes("timed out")) return { status: "TIMEOUT", availability, reason: String(input.error) };
+  switch (availability) {
+    case "READY":
+      return { status: "ONLINE", availability };
+    case "AGENT_OFFLINE":
+      return { status: "AGENT_OFFLINE", availability };
+    case "DIRECT_SSH_UNAVAILABLE":
+      return { status: "SSH_UNAVAILABLE", availability };
+    case "HOST_OFFLINE":
+    case "NO_HOSTS":
+    case "NO_HOST_SELECTED":
+      return { status: "OFFLINE", availability };
+    case "PERMISSION_DENIED":
+      return { status: "PERMISSION_DENIED", availability };
+    default:
+      return { status: "DEGRADED", availability };
+  }
 }
 
 export function hostAvailabilityMessage(

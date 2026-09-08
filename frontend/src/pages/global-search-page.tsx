@@ -110,8 +110,8 @@ export function GlobalSearchPage({
           v8Api.listAppTemplates({ signal }).then((response) => requireSuccess(response, t("search.sourceFailed"))),
           v8Api.listAppInstances({ signal, query: selectedHostId ? `?hostId=${encodeURIComponent(selectedHostId)}` : "" }).then((response) => requireSuccess(response, t("search.sourceFailed"))),
           selectedHostId
-            ? coreApi
-                .runOperation(
+            ? v8Api
+                .runHostOperation(
                   selectedHostId,
                   "website",
                   { area: "website", action: "list" },

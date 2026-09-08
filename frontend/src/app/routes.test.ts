@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APP_BASE_PATH, APP_ROUTES, aiContextFromPath, appPath, routeFromPath, routeMetadata, settingsSectionFromPath } from "./routes";
+import { APP_BASE_PATH, APP_ROUTES, PRIMARY_NAV_KEYS, aiContextFromPath, appPath, routeFromPath, routeMetadata, settingsSectionFromPath } from "./routes";
 
 describe("route metadata and compatibility paths", () => {
   it("keeps V8 navigation under the React application base path", () => {
@@ -29,6 +29,18 @@ describe("route metadata and compatibility paths", () => {
   it("keeps AI as a direct route while hiding it from primary navigation", () => {
     expect(APP_ROUTES.find((route) => route.key === "ai")?.navHidden).toBe(true);
     expect(routeFromPath(appPath("/ai"))).toBe("ai");
+  });
+
+  it("keeps the primary product navigation compact", () => {
+    expect(PRIMARY_NAV_KEYS).toEqual([
+      "dashboard",
+      "hosts",
+      "apps",
+      "monitor",
+      "tasks",
+      "mcp",
+      "settings",
+    ]);
   });
 
   it("derives host workspace context without changing the current route", () => {

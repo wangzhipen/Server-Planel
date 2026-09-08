@@ -10,15 +10,24 @@ import {
 import {
   Activity,
   ArrowLeft,
+  Boxes,
   CheckCircle2,
   ChevronRight,
+  Clock3,
+  Database,
   File,
   Folder,
   FolderOpen,
+  Gauge,
+  Globe2,
   Loader2,
+  Network,
+  PackageCheck,
   RefreshCw,
   Server,
+  Settings2,
   TerminalSquare,
+  Workflow,
   Trash2,
   Wifi,
   XCircle,
@@ -91,6 +100,7 @@ import {
 } from "@/lib/capability-labels";
 import { appPath } from "@/app/routes";
 import {
+  deriveHostConnection,
   hostAvailabilityMessage,
   resolveHostAvailability,
   type HostAvailabilityState,
@@ -190,15 +200,22 @@ function requireSuccess<T extends { success: boolean }>(
   return response;
 }
 
+function normalizeV8Hosts(response: Awaited<ReturnType<typeof v8Api.listHosts>>): CoreHost[] {
+  return response.hosts.map((host) => ({ ...host })) as CoreHost[];
+}
+
 function useCoreHosts(preferredHostId?: string) {
   const { t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const hosts = useAsync(
     (signal) =>
-      coreApi
+      v8Api
         .listHosts({ signal })
         .then((response) =>
-          requireSuccess(response, t("core.operationFailed")),
+          ({
+            ...requireSuccess(response, t("core.operationFailed")),
+            hosts: normalizeV8Hosts(response),
+          }),
         ),
     [],
     { passSignal: true, dedupKey: "core-hosts" },
@@ -359,8 +376,46 @@ const workspaceSections = [
   "backups",
   "diagnostic",
   "apps",
+  "system",
+  "containers",
+  "data",
 ] as const;
 type WorkspaceSection = (typeof workspaceSections)[number];
+
+const workspacePrimarySections = [
+  "overview",
+  "terminal",
+  "files",
+  "system",
+  "containers",
+  "data",
+  "backups",
+] as const;
+type WorkspacePrimarySection = (typeof workspacePrimarySections)[number];
+
+const workspaceSectionAliases: Record<string, WorkspacePrimarySection> = {
+  overview: "overview",
+  monitoring: "system",
+  terminal: "terminal",
+  files: "files",
+  transfers: "files",
+  services: "system",
+  processes: "system",
+  ports: "system",
+  software: "system",
+  cron: "system",
+  network: "system",
+  diagnostic: "system",
+  docker: "containers",
+  compose: "containers",
+  websites: "data",
+  database: "data",
+  apps: "data",
+  backups: "backups",
+  system: "system",
+  containers: "containers",
+  data: "data",
+};
 
 export function HostWorkspacePage({
   hostId,
@@ -375,29 +430,18 @@ export function HostWorkspacePage({
   const { setSelectedHostId } = useAppStore();
   const hosts = useAsync(
     (signal) =>
-      coreApi
+      v8Api
         .listHosts({ signal })
         .then((response) =>
-          requireSuccess(response, t("core.operationFailed")),
+          ({
+            ...requireSuccess(response, t("core.operationFailed")),
+            hosts: normalizeV8Hosts(response),
+          }),
         ),
     [],
     { passSignal: true, dedupKey: "workspace-hosts" },
   );
   const host = hosts.data?.hosts.find((item) => item.id === hostId);
-  const workspace = useAsync(
-    (signal) =>
-      coreApi
-        .getWorkspace(hostId, { signal })
-        .then((response) =>
-          requireSuccess(response, t("core.operationFailed")),
-        ),
-    [hostId, t],
-    {
-      enabled: Boolean(hosts.data && host),
-      passSignal: true,
-      dedupKey: "workspace-" + hostId,
-    },
-  );
   const capabilities = useAsync(
     (signal) =>
       v8Api
@@ -436,6 +480,19 @@ export function HostWorkspacePage({
     : capabilities.error
       ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, connectionMode }) || errorMessage(capabilities.error, t)
       : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, connectionMode });
+  const connection = deriveHostConnection({
+    hostsLoaded: Boolean(hosts.data),
+    hostsCount: hosts.data?.hosts.length || 0,
+    selectedHostId: hostId,
+    selectedHostExists: Boolean(host),
+    connectionMode,
+    hostStatus: readHostStatus(host),
+    agentStatus: agent?.status,
+    capabilityReady: hostReadyBase,
+    capabilityKnown: Boolean(capabilities.data && !capabilities.error),
+    loading: capabilities.loading || hosts.loading,
+    error: capabilities.error || hosts.error,
+  });
   const canUseCapability = (name: string) =>
     connectionMode === "direct"
       ? hostReadyBase
@@ -473,31 +530,21 @@ export function HostWorkspacePage({
   const current = workspaceSections.includes(section as WorkspaceSection)
     ? (section as WorkspaceSection)
     : "overview";
+  const primaryCurrent = workspaceSectionAliases[current] || "overview";
   useEffect(
     () => setSelectedHostId(hostId, { syncUrl: false }),
     [hostId, setSelectedHostId],
   );
-  const tabs: Array<[WorkspaceSection, string]> = [
+  const tabs: Array<[WorkspacePrimarySection, string]> = [
     ["overview", "core.overview"],
-    ["monitoring", "core.monitoring"],
     ["terminal", "core.terminal"],
     ["files", "core.files"],
-    ["transfers", "core.transfers"],
-    ["services", "core.services"],
-    ["processes", "core.processes"],
-    ["ports", "core.ports"],
-    ["software", "core.software"],
-    ["cron", "core.cron"],
-    ["network", "core.network"],
-    ["docker", "core.docker"],
-    ["compose", "core.compose"],
-    ["websites", "core.website"],
-    ["database", "core.database"],
+    ["system", "core.system"],
+    ["containers", "core.containers"],
+    ["data", "core.websiteAndData"],
     ["backups", "core.backup"],
-    ["diagnostic", "core.aiDiagnosis"],
-    ["apps", "nav.apps.label"],
   ];
-  const go = (value: WorkspaceSection) =>
+  const go = (value: WorkspaceSection | WorkspacePrimarySection) =>
     onNavigate(`/hosts/${encodeURIComponent(hostId)}/${value}`);
   return (
     <div className="space-y-6">
@@ -516,13 +563,22 @@ export function HostWorkspacePage({
           </>
         }
       />
+      <div className="rounded-xl border bg-card/70 p-4">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span className="text-sm font-semibold">{host?.name || host?.address || t("core.workspace")}</span>
+          <span className="text-xs text-muted-foreground">{host?.address || "—"}{host?.sshPort ? `:${host.sshPort}` : ""}</span>
+          <Badge variant={statusVariant(connection.status.toLowerCase())}>{statusLabel(connection.status.toLowerCase(), t)}</Badge>
+          <span className="text-xs text-muted-foreground">{connectionMode === "direct" ? "SSH Direct" : "Agent Tunnel"}</span>
+          <span className="text-xs text-muted-foreground">{agent?.lastHeartbeat ? `${t("hosts.lastHeartbeat")}: ${formatTimestamp(agent.lastHeartbeat)}` : t("core.connectionChecking")}</span>
+        </div>
+      </div>
       <div className="flex gap-2 overflow-x-auto pb-1">
         {tabs.map(([key, label]) => (
           <Button
             key={key}
             size="sm"
-            variant={key === current ? "default" : "outline"}
-            disabled={!sectionReady(key)}
+            variant={key === primaryCurrent ? "default" : "outline"}
+            disabled={key !== "overview" && !hostReadyBase}
             onClick={() => go(key)}
           >
             {t(label)}
@@ -535,13 +591,32 @@ export function HostWorkspacePage({
           message={hostReadyMessage}
         />
       )}
-      {workspace.error && <ErrorCard error={workspace.error} />}
       {current === "overview" && (
         <WorkspaceOverview
           host={host}
-          workspace={workspace.data}
           capabilities={capabilities.data as unknown as JsonRecord | undefined}
           onNavigate={onNavigate}
+        />
+      )}
+      {current === "system" && (
+        <WorkspaceGroupPage
+          group="system"
+          hostReady={hostReadyBase}
+          onNavigate={go}
+        />
+      )}
+      {current === "containers" && (
+        <WorkspaceGroupPage
+          group="containers"
+          hostReady={hostReadyBase}
+          onNavigate={go}
+        />
+      )}
+      {current === "data" && (
+        <WorkspaceGroupPage
+          group="data"
+          hostReady={hostReadyBase}
+          onNavigate={go}
         />
       )}
       {current === "monitoring" && (
@@ -651,6 +726,87 @@ export function HostWorkspacePage({
       )}
       {current === "backups" && <BackupCenterPage pathname={`/backups?hostId=${encodeURIComponent(hostId)}`} onNavigate={onNavigate} />}
       {current === "apps" && <HostApplicationsPage hostId={hostId} onNavigate={onNavigate} />}
+    </div>
+  );
+}
+
+type WorkspaceGroup = "system" | "containers" | "data";
+
+function WorkspaceGroupPage({
+  group,
+  hostReady,
+  onNavigate,
+}: {
+  group: WorkspaceGroup;
+  hostReady: boolean;
+  onNavigate: (path: WorkspaceSection | WorkspacePrimarySection) => void;
+}) {
+  const { t } = useI18n();
+  const groups: Record<WorkspaceGroup, { title: string; description: string; icon: typeof Settings2; entries: Array<{ path: WorkspaceSection; label: string; description: string; icon: typeof Settings2 }> }> = {
+    system: {
+      title: t("core.system"),
+      description: t("core.systemDescription"),
+      icon: Settings2,
+      entries: [
+        { path: "monitoring", label: t("core.monitoring"), description: t("core.monitoringDescription"), icon: Gauge },
+        { path: "services", label: t("core.services"), description: t("core.servicesDescription"), icon: Settings2 },
+        { path: "processes", label: t("core.processes"), description: t("core.processesDescription"), icon: Activity },
+        { path: "ports", label: t("core.ports"), description: t("core.portsDescription"), icon: Network },
+        { path: "network", label: t("core.network"), description: t("core.networkDescription"), icon: Network },
+        { path: "software", label: t("core.software"), description: t("core.softwareDescription"), icon: PackageCheck },
+        { path: "cron", label: t("core.cron"), description: t("core.cronDescription"), icon: Clock3 },
+      ],
+    },
+    containers: {
+      title: t("core.containers"),
+      description: t("core.containersDescription"),
+      icon: Boxes,
+      entries: [
+        { path: "docker", label: t("core.docker"), description: t("core.dockerDescription"), icon: Boxes },
+        { path: "compose", label: t("core.compose"), description: t("core.composeDescription"), icon: Workflow },
+      ],
+    },
+    data: {
+      title: t("core.websiteAndData"),
+      description: t("core.websiteAndDataDescription"),
+      icon: Database,
+      entries: [
+        { path: "websites", label: t("core.website"), description: t("core.websiteDescription"), icon: Globe2 },
+        { path: "database", label: t("core.database"), description: t("core.databaseDescription"), icon: Database },
+      ],
+    },
+  };
+  const value = groups[group];
+  const GroupIcon = value.icon;
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader className="flex flex-row items-start justify-between gap-4">
+          <div>
+            <CardTitle className="flex items-center gap-2"><GroupIcon className="h-5 w-5 text-primary" />{value.title}</CardTitle>
+            <CardDescription>{value.description}</CardDescription>
+          </div>
+          <Badge variant={hostReady ? "success" : "warning"}>{hostReady ? t("core.ready") : t("core.waitingForConnection")}</Badge>
+        </CardHeader>
+        <CardContent className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {value.entries.map((entry) => {
+            const EntryIcon = entry.icon;
+            return (
+              <button
+                key={entry.path}
+                type="button"
+                disabled={!hostReady}
+                onClick={() => onNavigate(entry.path)}
+                className="group rounded-xl border p-4 text-left transition hover:border-primary/50 hover:bg-muted/40 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <div className="flex items-center justify-between gap-3"><EntryIcon className="h-5 w-5 text-primary" /><ChevronRight className="h-4 w-4 text-muted-foreground transition group-hover:translate-x-0.5" /></div>
+                <p className="mt-4 text-sm font-semibold">{entry.label}</p>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">{entry.description}</p>
+              </button>
+            );
+          })}
+        </CardContent>
+      </Card>
     </div>
   );
 }
@@ -812,7 +968,7 @@ export function MonitoringPage({
   const current = useAsync(
     (signal) =>
       hostId
-        ? coreApi
+        ? v8Api
             .getMonitorCurrent(hostId, { signal })
             .then((response) =>
               requireSuccess(response, t("core.operationFailed")),
@@ -828,7 +984,7 @@ export function MonitoringPage({
   const history = useAsync(
     (signal) =>
       hostId && range !== "realtime"
-        ? coreApi
+        ? v8Api
             .getMonitorHistory(hostId, range, { signal })
             .then((response) =>
               requireSuccess(response, t("core.operationFailed")),
@@ -885,6 +1041,7 @@ export function MonitoringPage({
       <div className="flex flex-wrap gap-2">
         {[
           ["realtime", "core.monitoringRealtime"],
+          ["15m", "core.fifteenMinutes"],
           ["1h", "core.oneHour"],
           ["6h", "core.sixHours"],
           ["24h", "core.oneDay"],
@@ -903,7 +1060,7 @@ export function MonitoringPage({
       {range === "realtime" ? (
         <MonitorSummary sample={sample} />
       ) : (
-        <HistoryTable
+        <HistoryCharts
           points={history.data?.points || []}
           loading={history.loading}
           error={history.error}
@@ -931,6 +1088,8 @@ function MonitorSummary({ sample }: { sample?: CoreMonitorSample }) {
     record(load).one ??
     record(load).average1 ??
     record(load).value;
+  const loadFive = record(load).load5 ?? record(load).five ?? record(load).average5;
+  const loadFifteen = record(load).load15 ?? record(load).fifteen ?? record(load).average15;
   const networkValue =
     network.rxRate !== undefined || network.txRate !== undefined
       ? `${formatRate(network.rxRate)} / ${formatRate(network.txRate)}`
@@ -938,7 +1097,8 @@ function MonitorSummary({ sample }: { sample?: CoreMonitorSample }) {
         ? `${formatBytes(network.rxBytes)} / ${formatBytes(network.txBytes)}`
         : "—";
   return (
-    <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <>
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <Metric
         icon={Activity}
         label={t("core.cpu")}
@@ -957,7 +1117,7 @@ function MonitorSummary({ sample }: { sample?: CoreMonitorSample }) {
       <Metric
         icon={Activity}
         label={t("core.systemLoad")}
-        value={stringValue(loadValue)}
+        value={`${stringValue(loadValue)} / ${stringValue(loadFive)} / ${stringValue(loadFifteen)}`}
       />
       <Metric icon={Wifi} label={t("core.networkRxTx")} value={networkValue} />
       <Metric
@@ -973,12 +1133,22 @@ function MonitorSummary({ sample }: { sample?: CoreMonitorSample }) {
       <Metric
         icon={Activity}
         label={t("hosts.lastHeartbeat")}
-        value={stringValue(sample?.capturedAt)}
+        value={formatTimestamp(sample?.capturedAt)}
       />
-    </section>
+      </section>
+      <Card>
+      <CardHeader><CardTitle className="text-sm">{t("core.metricDetails")}</CardTitle><CardDescription>{t("core.metricDetailsDescription")}</CardDescription></CardHeader>
+      <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Metric icon={Activity} label="CPU user / system / IOWait / idle" value={`${percentValue(record(cpu).user)} / ${percentValue(record(cpu).system)} / ${percentValue(record(cpu).iowait)} / ${percentValue(record(cpu).idle)}`} />
+        <Metric icon={Activity} label="Memory total / available / cache" value={`${formatBytes(record(memory).totalBytes)} / ${formatBytes(record(memory).availableBytes)} / ${formatBytes(record(memory).cacheBytes)}`} />
+        <Metric icon={Activity} label="Swap used / total" value={`${formatBytes(record(current.swap).usedBytes)} / ${formatBytes(record(current.swap).totalBytes)}`} />
+        <Metric icon={Wifi} label="Data source" value={`${stringValue(sample?.source, "unknown")} · ${formatTimestamp(sample?.capturedAt)}`} />
+      </CardContent>
+      </Card>
+    </>
   );
 }
-function HistoryTable({
+function HistoryCharts({
   points,
   loading,
   error,
@@ -988,47 +1158,74 @@ function HistoryTable({
   error?: Error;
 }) {
   const { t } = useI18n();
+  const charts: Array<{ metricKey: string; label: string; unit: string; color: string }> = [
+    { metricKey: "cpu", label: t("core.cpu"), unit: "%", color: "#2563eb" },
+    { metricKey: "memory", label: t("core.memory"), unit: "%", color: "#7c3aed" },
+    { metricKey: "diskUsage", label: t("docker.size"), unit: "%", color: "#d97706" },
+    { metricKey: "networkReceive", label: t("core.networkReceive"), unit: "B/s", color: "#059669" },
+    { metricKey: "networkTransmit", label: t("core.networkTransmit"), unit: "B/s", color: "#0f766e" },
+    { metricKey: "load", label: t("core.systemLoad"), unit: "load", color: "#dc2626" },
+  ];
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("core.monitoringHistory")}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        {loading ? (
-          <Loading />
-        ) : error ? (
-          <ErrorCard error={error} />
-        ) : !points.length ? (
-          <Empty label={t("core.historyUnavailable")} />
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("core.createdAt")}</TableHead>
-                <TableHead>{t("core.cpu")}</TableHead>
-                <TableHead>{t("core.memory")}</TableHead>
-                <TableHead>{t("docker.size")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {points.map((point, index) => (
-                <TableRow
-                  key={String(point.timestamp || point.capturedAt || index)}
-                >
-                  <TableCell>
-                    {formatTimestamp(point.timestamp || point.capturedAt)}
-                  </TableCell>
-                  <TableCell>{percentValue(point.cpu)}</TableCell>
-                  <TableCell>{percentValue(point.memory)}</TableCell>
-                  <TableCell>{percentValue(point.disk)}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </CardContent>
-    </Card>
+    <div className="space-y-4">
+      {loading ? <Loading /> : error ? <ErrorCard error={error} /> : !points.length ? <Card><CardContent><Empty label={t("core.historyUnavailable")} /></CardContent></Card> : <>
+        <div className="grid gap-4 lg:grid-cols-2">
+          {charts.map((chart) => <MetricChart key={chart.metricKey} {...chart} points={points} />)}
+        </div>
+        <Card>
+          <CardHeader><CardTitle>{t("core.monitoringHistory")}</CardTitle><CardDescription>{t("core.historySourceDescription")}</CardDescription></CardHeader>
+          <CardContent className="overflow-x-auto">
+            <Table><TableHeader><TableRow><TableHead>{t("core.createdAt")}</TableHead><TableHead>{t("core.cpu")}</TableHead><TableHead>{t("core.memory")}</TableHead><TableHead>{t("docker.size")}</TableHead><TableHead>{t("core.systemLoad")}</TableHead></TableRow></TableHeader><TableBody>{points.map((point, index) => <TableRow key={String(point.capturedAt || index)}><TableCell>{formatTimestamp(point.capturedAt)}</TableCell><TableCell>{formatMetric(point.cpu)}</TableCell><TableCell>{formatMetric(point.memory)}</TableCell><TableCell>{formatMetric(point.diskUsage)}</TableCell><TableCell>{formatMetric(point.load)}</TableCell></TableRow>)}</TableBody></Table>
+          </CardContent>
+        </Card>
+      </>}
+    </div>
   );
+}
+
+function metricRecord(value: unknown) {
+  return record(value);
+}
+
+function metricValue(point: JsonRecord, key: string) {
+  const metric = metricRecord(point[key]);
+  return Number(metric.avg ?? metric.average ?? metric.value ?? 0);
+}
+
+function formatMetric(value: unknown) {
+  const metric = metricRecord(value);
+  const min = Number(metric.min ?? 0);
+  const avg = Number(metric.avg ?? metric.average ?? 0);
+  const max = Number(metric.max ?? 0);
+  return `${min.toFixed(1)} / ${avg.toFixed(1)} / ${max.toFixed(1)}`;
+}
+
+function MetricChart({
+  metricKey,
+  label,
+  unit,
+  color,
+  points,
+}: {
+  metricKey: string;
+  label: string;
+  unit: string;
+  color: string;
+  points: Array<Record<string, unknown>>;
+}) {
+  const values = points.map((point) => metricValue(point, metricKey));
+  const maximum = Math.max(...values, 1);
+  const minimum = Math.min(...values, 0);
+  const spread = maximum - minimum || 1;
+  const width = 640;
+  const height = 180;
+  const path = values.map((value, index) => {
+    const x = values.length === 1 ? width / 2 : (index / (values.length - 1)) * width;
+    const y = height - ((value - minimum) / spread) * (height - 18) - 9;
+    return `${index === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(" ");
+  const average = values.reduce((sum, value) => sum + value, 0) / Math.max(values.length, 1);
+  return <Card><CardHeader className="pb-2"><div className="flex items-center justify-between gap-3"><div><CardTitle className="text-sm">{label}</CardTitle><CardDescription>{unit} · min {minimum.toFixed(1)} · avg {average.toFixed(1)} · max {maximum.toFixed(1)}</CardDescription></div><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: color }} /></div></CardHeader><CardContent><svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} className="h-44 w-full overflow-visible"><path d={`M0,${height - 9} L${width},${height - 9}`} stroke="currentColor" strokeOpacity="0.12" /><path d={path} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />{values.map((value, index) => { const x = values.length === 1 ? width / 2 : (index / (values.length - 1)) * width; const y = height - ((value - minimum) / spread) * (height - 18) - 9; return <circle key={`${index}-${value}`} cx={x} cy={y} r="3.5" fill={color}><title>{`${formatTimestamp(points[index].capturedAt)} · ${value.toFixed(2)} ${unit}`}</title></circle>; })}</svg></CardContent></Card>;
 }
 
 export function TerminalPage({
@@ -1492,7 +1689,7 @@ export function OperationsPage({
     setLoading(true);
     setError(undefined);
     try {
-      const response = await coreApi.runOperation(hostId, area, {
+      const response = await v8Api.runHostOperation(hostId, area, {
         area,
         action,
         ...extra,
@@ -1501,7 +1698,7 @@ export function OperationsPage({
         throw new Error(t("core.operationFailed"));
       }
       const result = record(response.result);
-      const value = result.output ?? result.Output ?? response.task ?? response;
+      const value = result.output ?? result.Output ?? response;
       setOutput(
         typeof value === "string" ? value : JSON.stringify(value, null, 2),
       );
@@ -1956,7 +2153,7 @@ export function AuditPage() {
 export function UsersPage() {
   const { t } = useI18n();
   const users = useAsync(() => coreApi.listUsers(), []);
-  const hosts = useAsync(() => coreApi.listHosts(), []);
+  const hosts = useAsync(() => v8Api.listHosts(), []);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState("member");

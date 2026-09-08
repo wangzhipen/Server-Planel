@@ -48,6 +48,9 @@
   function deleteHost(hostID, payload, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}", "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "DELETE" }), payload)); }
   function getDashboardOperations(options) { return request("/api/v8/dashboard/operations", options); }
   function getHostCapabilities(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/capabilities", "{hostId}", hostID), hostID, options); }
+  function runHostOperation(hostID, area, payload, options) { var path = pathWithID(pathWithID("/api/v8/hosts/{hostId}/operations/{area}", "{hostId}", hostID), "{area}", area); return hostRequest(path, hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function getMonitorCurrent(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/monitor/current", "{hostId}", hostID), hostID, options); }
+  function getMonitorHistory(hostID, range, options) { var path = pathWithID("/api/v8/hosts/{hostId}/monitor/history", "{hostId}", hostID) + "?range=" + encodeURIComponent(range || "1h"); return hostRequest(path, hostID, options); }
   function listHostServices(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/services", "{hostId}", hostID), hostID, options); }
   function getServiceLogs(hostID, serviceName, options) {
     var path = pathWithID(pathWithID("/api/v8/hosts/{hostId}/services/{serviceName}/logs", "{hostId}", hostID), "{serviceName}", serviceName);
@@ -146,7 +149,8 @@
   root.SERVER_PANEL_V8_API = Object.freeze({
     getCurrentSession: getCurrentSession, listCredentials: listCredentials,
     listHosts: listHosts, createHost: createHost, getHost: getHost, updateHost: updateHost, deleteHost: deleteHost,
-    getDashboardOperations: getDashboardOperations, getHostCapabilities: getHostCapabilities,
+    getDashboardOperations: getDashboardOperations, getHostCapabilities: getHostCapabilities, runHostOperation: runHostOperation,
+    getMonitorCurrent: getMonitorCurrent, getMonitorHistory: getMonitorHistory,
     listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService, serviceAction: serviceAction,
     getDockerSnapshot: getDockerSnapshot, getDockerLogs: getDockerLogs, dockerAction: dockerAction,
     getMCPContract: getMCPContract, listMCPTools: listMCPTools, listMCPConnectors: listMCPConnectors, invokeMCP: invokeMCP,
@@ -164,6 +168,6 @@
     getBackupOverview: getBackupOverview, listBackupArtifacts: listBackupArtifacts, getBackupArtifact: getBackupArtifact, downloadBackupArtifact: downloadBackupArtifact, createBackupArtifact: createBackupArtifact, verifyBackupArtifact: verifyBackupArtifact, deleteBackupArtifact: deleteBackupArtifact,
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
-    contractHash: "6257a793c30eef24e1ae12b06154d7f2eb77e409bbf43a97fb112399e57728d7"
+    contractHash: "bd2763317f0d800d2b5e2cb8806884b2986d68b9eb7074158e4d0b84896d8f41"
   });
 })(globalThis);

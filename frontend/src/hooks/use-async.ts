@@ -247,6 +247,10 @@ export function useAsync<T>(
         refreshing: false,
         error: undefined,
       }));
+      // A cache namespace change cancels shared in-flight requests. Start a
+      // fresh request for mounted consumers so a cancelled request cannot
+      // leave a visible page in an endless loading state.
+      setReloadToken((value) => value + 1);
     };
     window.addEventListener("server-panel:async-cache-reset", reset);
     return () => window.removeEventListener("server-panel:async-cache-reset", reset);

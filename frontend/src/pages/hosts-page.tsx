@@ -279,9 +279,11 @@ export function HostsPage({
           <CardHeader>
             <CardTitle>{t("hosts.listTitle")}</CardTitle>
             <CardDescription>
-              {t("hosts.connectedCount", {
-                count: hosts.data?.hosts.length || 0,
-              })}
+              {hosts.loading
+                ? t("core.loading")
+                : t("hosts.connectedCount", {
+                    count: hosts.data?.hosts.length || 0,
+                  })}
             </CardDescription>
           </CardHeader>
           <CardContent className="border-b pb-5">

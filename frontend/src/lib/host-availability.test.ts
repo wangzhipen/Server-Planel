@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveHostAvailability } from "./host-availability";
+import { deriveHostConnection, resolveHostAvailability } from "./host-availability";
 
 describe("HostAvailabilityState", () => {
   it("distinguishes empty inventory and missing selection", () => {
@@ -16,5 +16,11 @@ describe("HostAvailabilityState", () => {
   it("never reports ready without a known successful capability check", () => {
     expect(resolveHostAvailability({ hostsLoaded: true, hostsCount: 1, selectedHostId: "h", connectionMode: "agent", agentStatus: "online", capabilityReady: true, capabilityKnown: true })).toBe("READY");
     expect(resolveHostAvailability({ hostsLoaded: true, hostsCount: 1, selectedHostId: "h", connectionMode: "agent", agentStatus: "online" })).toBe("CAPABILITY_UNAVAILABLE");
+  });
+
+  it("normalizes transport failures for all host pages", () => {
+    expect(deriveHostConnection({ hostsLoaded: true, hostsCount: 1, selectedHostId: "h", selectedHostExists: true, connectionMode: "agent", agentStatus: "online", capabilityReady: true, capabilityKnown: true }).status).toBe("ONLINE");
+    expect(deriveHostConnection({ hostsLoaded: true, hostsCount: 1, selectedHostId: "h", selectedHostExists: true, connectionMode: "direct", capabilityKnown: false, capabilityReady: false, error: new Error("SSH host key verification failed") }).status).toBe("HOST_KEY_FAILED");
+    expect(deriveHostConnection({ hostsLoaded: true, hostsCount: 1, selectedHostId: "h", selectedHostExists: true, connectionMode: "agent", agentStatus: "offline", capabilityKnown: true, capabilityReady: false }).status).toBe("AGENT_OFFLINE");
   });
 });

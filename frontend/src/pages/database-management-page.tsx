@@ -216,8 +216,8 @@ export function DatabaseManagementPage({
   const runtime = useAsync(
     (signal) =>
       hostId && ready && runtimeAction
-        ? coreApi
-            .runOperation(
+        ? v8Api
+            .runHostOperation(
               hostId,
               "database",
               { area: "database", action: runtimeAction },

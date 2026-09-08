@@ -63,7 +63,11 @@ export function Header({
   );
   const selectedHost = hosts.data?.hosts.find((host) => host.id === selectedHostId);
   useEffect(() => {
-    setAsyncCacheNamespace(String(session.data?.user?.id || "anonymous"));
+    const userId = String(session.data?.user?.id || "").trim();
+    // Do not switch back to the anonymous namespace while the session request
+    // is being refreshed after a namespace reset. Doing so would cancel the
+    // replacement request in a loop and keep every page in loading state.
+    if (userId) setAsyncCacheNamespace(userId);
   }, [session.data?.user?.id]);
   useEffect(() => {
     const hostLabel = selectedHost?.name || selectedHost?.address;

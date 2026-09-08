@@ -58,6 +58,18 @@ export type RouteKey =
   | "users"
   | "settings";
 
+/** The stable product navigation. Feature routes remain linkable but do not
+ * compete with the seven primary product areas. */
+export const PRIMARY_NAV_KEYS = [
+  "dashboard",
+  "hosts",
+  "apps",
+  "monitor",
+  "tasks",
+  "mcp",
+  "settings",
+] as const satisfies readonly RouteKey[];
+
 export interface AppRoute {
   key: RouteKey;
   labelKey: string;
@@ -245,8 +257,8 @@ export const APP_ROUTES: AppRoute[] = [
   },
   {
     key: "mcp",
-    labelKey: "nav.mcp.label",
-    descriptionKey: "nav.mcp.description",
+    labelKey: "nav.extensions.label",
+    descriptionKey: "nav.extensions.description",
     path: "/mcp",
     icon: Workflow,
   },

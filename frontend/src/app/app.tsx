@@ -150,6 +150,8 @@ function AppContent() {
       ? "dashboard"
       : workspaceRoute === "monitoring"
         ? "monitor"
+        : workspaceRoute === "system" || workspaceRoute === "containers" || workspaceRoute === "data"
+          ? "hosts"
         : workspaceRoute;
   const headerMetadata = workspaceMatch
     ? routeMetadata(
