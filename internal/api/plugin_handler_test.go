@@ -16,13 +16,13 @@ import (
 
 type pluginHandlerMCP struct{}
 
-func (pluginHandlerMCP) Install(context.Context, coremcp.User, coremcp.Manifest) (coremcp.ConnectorView, error) {
+func (pluginHandlerMCP) Install(context.Context, coremcp.Manifest) (coremcp.ConnectorView, error) {
 	return coremcp.ConnectorView{}, nil
 }
-func (pluginHandlerMCP) SetEnabled(context.Context, coremcp.User, string, bool) (coremcp.ConnectorView, error) {
+func (pluginHandlerMCP) SetEnabled(context.Context, string, bool) (coremcp.ConnectorView, error) {
 	return coremcp.ConnectorView{}, nil
 }
-func (pluginHandlerMCP) Remove(context.Context, coremcp.User, string) error { return nil }
+func (pluginHandlerMCP) Remove(context.Context, string) error { return nil }
 
 func TestPluginHandlerUsesContractAndProtectsLifecycle(t *testing.T) {
 	gin.SetMode(gin.TestMode)

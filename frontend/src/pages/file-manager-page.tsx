@@ -20,8 +20,8 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { coreApi, type CoreHost } from "@/api/core";
-import { v8Api } from "@/api/v8";
+
+import { v8Api, v8FileURL, type V8Host } from "@/api/v8";
 import { hasCapability } from "@/api/capabilities";
 import { useAsync } from "@/hooks/use-async";
 import { useTaskPolling } from "@/hooks/use-task-polling";
@@ -144,7 +144,7 @@ function useFileHost(preferredHostId?: string) {
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const hosts = useAsync(
     (signal) =>
-      coreApi
+      v8Api
         .listHosts({ signal })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
@@ -264,7 +264,7 @@ export function FileManagerPage({
   const serverTransfers = useAsync(
     (signal) =>
       host.hostId
-        ? coreApi
+        ? v8Api
             .listTransfers({ signal })
             .then((response) =>
               requireSuccess(response, t("core.operationFailed")),
@@ -403,7 +403,7 @@ export function FileManagerPage({
     rejectPendingFileRequests(new Error(t("core.disconnected")));
     socketRef.current?.close();
     setError("");
-    const next = new WebSocket(wsURL(coreApi.fileURL(host.hostId, host.mode)));
+    const next = new WebSocket(wsURL(v8FileURL(host.hostId, host.mode)));
     const generation = ++socketGenerationRef.current;
     socketRef.current = next;
     next.onopen = () => {
@@ -705,8 +705,8 @@ export function FileManagerPage({
     try {
       const response =
         item.status === "pending"
-          ? await coreApi.startTransfer(item.taskId)
-          : await coreApi.resumeTransfer(item.taskId);
+          ? await v8Api.startTransfer(item.taskId)
+          : await v8Api.resumeTransfer(item.taskId);
       requireSuccess(response, t("core.operationFailed"));
       serverTransfers.reload();
     } catch (value) {
@@ -721,7 +721,7 @@ export function FileManagerPage({
     setError("");
     try {
       requireSuccess(
-        await coreApi.cancelTransfer(pendingServerCancel),
+        await v8Api.cancelTransfer(pendingServerCancel),
         t("core.operationFailed"),
       );
       setPendingServerCancel(null);
@@ -1268,6 +1268,6 @@ export function FileManagerPage({
   );
 }
 
-export function FileManagerHostSummary({ host }: { host?: CoreHost }) {
+export function FileManagerHostSummary({ host }: { host?: V8Host }) {
   return <span>{host?.name || host?.address || "—"}</span>;
 }

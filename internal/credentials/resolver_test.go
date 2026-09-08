@@ -36,34 +36,6 @@ func TestCredentialResolverDecryptsServerSideWithoutPublicSecret(t *testing.T) {
 	}
 }
 
-func TestCredentialResolverPublicListsMetadataOnlyAndSortsByID(t *testing.T) {
-	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
-	resolver, err := NewResolver(NewMemoryRepository(), key)
-	if err != nil {
-		t.Fatalf("new resolver: %v", err)
-	}
-	if _, err = resolver.Store("credential-z", "deploy", "", "private-key"); err != nil {
-		t.Fatalf("store z: %v", err)
-	}
-	if _, err = resolver.Store("credential-a", "database", "password", ""); err != nil {
-		t.Fatalf("store a: %v", err)
-	}
-	items, err := resolver.Public()
-	if err != nil {
-		t.Fatalf("public: %v", err)
-	}
-	if len(items) != 2 || items[0].ID != "credential-a" || items[1].ID != "credential-z" {
-		t.Fatalf("public order = %#v", items)
-	}
-	if !items[0].HasPassword || items[0].HasPrivateKey || items[1].HasPassword || !items[1].HasPrivateKey {
-		t.Fatalf("public flags = %#v", items)
-	}
-	encoded := items[0].String() + items[1].String()
-	if encoded == "passwordprivate-key" || encoded == "secret-password" {
-		t.Fatal("public listing must not expose credential values")
-	}
-}
-
 func TestSQLiteRepositoryResolvesMigratedV3CredentialEnvelope(t *testing.T) {
 	keyBytes := make([]byte, 32)
 	for index := range keyBytes {

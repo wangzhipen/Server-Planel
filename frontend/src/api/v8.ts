@@ -59,6 +59,12 @@ import type {
   V8BackupSource,
   V8BackupStorage,
   V8BackupStorageList,
+  V8DatabaseBackups,
+  V8DatabaseConfirm,
+  V8DatabasePassword,
+  V8DatabaseRequest,
+  V8DatabaseResponse,
+  V8DatabaseResult,
   V8DockerSnapshot,
   V8DockerAction,
   V8Host,
@@ -147,6 +153,12 @@ export type {
   V8BackupSource,
   V8BackupStorage,
   V8BackupStorageList,
+  V8DatabaseBackups,
+  V8DatabaseConfirm,
+  V8DatabasePassword,
+  V8DatabaseRequest,
+  V8DatabaseResponse,
+  V8DatabaseResult,
   V8DockerSnapshot,
   V8DockerAction,
   V8Host,
@@ -172,6 +184,27 @@ export type {
 
 export const v8Api: V8Client = globalThis.SERVER_PANEL_V8_API;
 export const V8_CONTRACT_HASH = v8Api.contractHash;
+
+// WebSocket endpoints are part of the V8 transport contract as well. Keep
+// URL construction beside the typed client so pages cannot drift back to a
+// removed compatibility transport.
+export function v8TerminalURL(hostId: string, mode?: string) {
+  const encoded = encodeURIComponent(hostId);
+  return String(mode).toLowerCase() === "direct"
+    ? `/ws/v8/terminal?hostId=${encoded}`
+    : `/ws/v8/agent?hostId=${encoded}&purpose=shell`;
+}
+
+export function v8FileURL(hostId: string, mode?: string) {
+  const encoded = encodeURIComponent(hostId);
+  return String(mode).toLowerCase() === "direct"
+    ? `/ws/v8/files?hostId=${encoded}`
+    : `/ws/v8/agent?hostId=${encoded}&purpose=file`;
+}
+
+export function v8DatabaseBackupURL(hostId: string, backupId: string) {
+  return `/api/v8/hosts/${encodeURIComponent(hostId)}/database/backups/${encodeURIComponent(backupId)}/download`;
+}
 
 export type V8AIProviderRecord = Record<string, unknown>;
 

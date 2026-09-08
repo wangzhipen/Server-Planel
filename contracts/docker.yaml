@@ -28,7 +28,6 @@ schema:
       status: string
       installed: boolean
       running: boolean
-      updatedAt: string
   V8DockerContainer:
     fields:
       id: string
@@ -46,14 +45,6 @@ schema:
       repository: string
       tag: string
       size: string
-  V8DockerNetwork:
-    fields:
-      id: string
-      networkId: string
-      name: string
-      driver: string
-      scope: string
-      containers: string[]
   V8DockerSnapshot:
     fields:
       success: boolean
@@ -73,9 +64,6 @@ schema:
       containerId: string
       imageId: string
       volumeName: string
-      networkId: string
-      networkName: string
-      networkDriver: string
       composeFile: string
       tail: integer
       confirm: boolean

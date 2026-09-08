@@ -75,9 +75,6 @@ func TestHistoryRepositoryExpiresSamplesOlderThanSevenDays(t *testing.T) {
 }
 
 func TestParseHistoryRangeUsesSupportedRanges(t *testing.T) {
-	if got := ParseHistoryRange("15m"); got.Duration != 15*time.Minute || got.Bucket != time.Minute {
-		t.Fatalf("15m range = %#v", got)
-	}
 	if got := ParseHistoryRange("7d"); got.Duration != 7*24*time.Hour || got.Bucket != 6*time.Hour {
 		t.Fatalf("range = %#v", got)
 	}

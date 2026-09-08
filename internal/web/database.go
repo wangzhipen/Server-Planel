@@ -23,7 +23,6 @@ type databaseInput struct {
 	Database        string `json:"database"`
 	RestoreDatabase string `json:"restoreDatabase"`
 	User            string `json:"user"`
-	Permission      string `json:"permission"`
 	Password        string `json:"password"`
 	BackupPath      string `json:"backupPath"`
 	BackupID        string `json:"backupId"`
@@ -41,7 +40,7 @@ func (s *Server) databaseAPI(writer http.ResponseWriter, request *http.Request) 
 	}
 	path := strings.Trim(strings.TrimPrefix(request.URL.Path, "/api/v4/hosts/"), "/")
 	parts := strings.Split(path, "/")
-	if len(parts) < 2 || parts[0] == "" || parts[1] != "database" || len(parts) > 5 {
+	if len(parts) < 2 || parts[0] == "" || parts[1] != "database" || len(parts) > 4 {
 		writeAPIError(writer, http.StatusBadRequest, "invalid database path")
 		return
 	}
@@ -87,11 +86,6 @@ func (s *Server) databaseAPI(writer http.ResponseWriter, request *http.Request) 
 	if resource == "backups" && len(parts) == 4 {
 		if request.Method != http.MethodDelete || user.Role != "admin" || s.services.DatabaseBackups == nil {
 			writeAPIError(writer, http.StatusForbidden, "admin access required")
-			return
-		}
-		backup, getErr := s.services.DatabaseBackups.Get(request.Context(), parts[3])
-		if getErr != nil || backup.HostID != hostID {
-			writeAPIError(writer, http.StatusNotFound, "database backup not found")
 			return
 		}
 		if err := s.services.DatabaseBackups.Delete(request.Context(), parts[3]); err != nil {
@@ -147,25 +141,6 @@ func (s *Server) databaseAPI(writer http.ResponseWriter, request *http.Request) 
 			input.Action, input.User = "update_user_password", parts[3]
 			s.databaseMutate(writer, request, user, hostID, input)
 			return
-		}
-		if len(parts) == 5 && parts[4] == "permissions" {
-			if request.Method == http.MethodGet {
-				s.databaseRead(writer, request, user, hostID, databaseInput{Action: "list_permissions", User: parts[3], Engine: request.URL.Query().Get("engine"), Port: queryInt(request, "port", 3306), CredentialID: request.URL.Query().Get("credentialId")})
-				return
-			}
-			if request.Method == http.MethodPost {
-				var input databaseInput
-				if !decodeAgentRequest(writer, request, &input) {
-					return
-				}
-				input.User = parts[3]
-				if input.Action != "grant" && input.Action != "revoke" {
-					writeAPIError(writer, http.StatusBadRequest, "permission action is invalid")
-					return
-				}
-				s.databaseMutate(writer, request, user, hostID, input)
-				return
-			}
 		}
 	}
 	if resource == "backup" && len(parts) == 3 && request.Method == http.MethodPost {
@@ -271,7 +246,7 @@ func (s *Server) databaseMutate(writer http.ResponseWriter, request *http.Reques
 			return
 		}
 		_ = s.services.TaskCenter.AddLog(request.Context(), user.ID, user.Role, task.ID, "error", "database operation failed")
-		s.recordAudit(request.Context(), user, databaseAuditAction(input.Action), hostID, input.Database, "failed", "database operation failed")
+		s.recordAudit(request.Context(), user, "database."+input.Action, hostID, input.Database, "failed", "database operation failed")
 		writeHostJSON(writer, http.StatusBadGateway, map[string]any{"success": false, "task": failed})
 		return
 	}
@@ -281,7 +256,7 @@ func (s *Server) databaseMutate(writer http.ResponseWriter, request *http.Reques
 		return
 	}
 	_ = s.services.TaskCenter.AddLog(request.Context(), user.ID, user.Role, task.ID, "info", "database operation completed")
-	s.recordAudit(request.Context(), user, databaseAuditAction(input.Action), hostID, input.Database, "success", "database operation completed (mode="+mode+")")
+	s.recordAudit(request.Context(), user, "database."+input.Action, hostID, input.Database, "success", "database operation completed (mode="+mode+")")
 	if input.Action == "backup" && s.services.DatabaseBackups != nil {
 		sha := extractSHA256(response.Output)
 		if sha == "" {
@@ -303,7 +278,7 @@ func (s *Server) databaseMutate(writer http.ResponseWriter, request *http.Reques
 }
 
 func (s *Server) prepareDatabaseRequest(input databaseInput) (protocol.DatabaseRequest, func(), error) {
-	request := protocol.DatabaseRequest{Action: strings.ToLower(strings.TrimSpace(input.Action)), Engine: databaseservice.NormalizeEngine(input.Engine), Port: input.Port, Database: strings.TrimSpace(input.Database), RestoreDatabase: strings.TrimSpace(input.RestoreDatabase), User: strings.TrimSpace(input.User), Permission: strings.TrimSpace(input.Permission), BackupPath: strings.TrimSpace(input.BackupPath), Confirm: input.Confirm}
+	request := protocol.DatabaseRequest{Action: strings.ToLower(strings.TrimSpace(input.Action)), Engine: databaseservice.NormalizeEngine(input.Engine), Port: input.Port, Database: strings.TrimSpace(input.Database), RestoreDatabase: strings.TrimSpace(input.RestoreDatabase), User: strings.TrimSpace(input.User), BackupPath: strings.TrimSpace(input.BackupPath), Confirm: input.Confirm}
 	if request.Port == 0 {
 		request.Port = 3306
 	}
@@ -322,21 +297,6 @@ func (s *Server) prepareDatabaseRequest(input databaseInput) (protocol.DatabaseR
 		cleanup = func() { _ = s.services.Credentials.Delete(id) }
 	}
 	return request, cleanup, nil
-}
-
-func databaseAuditAction(action string) string {
-	switch strings.ToLower(strings.TrimSpace(action)) {
-	case "create_user":
-		return "database.user.create"
-	case "delete_user":
-		return "database.user.delete"
-	case "grant":
-		return "database.user.grant"
-	case "revoke":
-		return "database.user.revoke"
-	default:
-		return "database." + strings.ToLower(strings.TrimSpace(action))
-	}
 }
 
 func extractSHA256(value string) string {

@@ -9,8 +9,8 @@ import {
   Wifi,
   XCircle,
 } from "lucide-react";
-import { coreApi } from "@/api/core";
-import { v8Api } from "@/api/v8";
+
+import { v8Api, v8TerminalURL } from "@/api/v8";
 import { hasCapability } from "@/api/capabilities";
 import { terminalOutputFromFrame } from "@/api/terminal";
 import { Terminal as XTerm } from "@xterm/xterm";
@@ -206,7 +206,7 @@ export function TerminalPage({
     disconnect();
     setConnecting(true);
     setError("");
-    const socket = new WebSocket(wsURL(coreApi.terminalURL(hostId, mode)));
+    const socket = new WebSocket(wsURL(v8TerminalURL(hostId, mode)));
     const generation = ++socketGenerationRef.current;
     socketRef.current = socket;
     socket.onopen = () => {

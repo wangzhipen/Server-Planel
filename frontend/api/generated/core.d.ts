@@ -31,7 +31,7 @@ export interface CoreUserListResponse { success: boolean; users: Array<Record<st
 export interface CoreUserInput { username: string; password: string; role: string; [key: string]: unknown; }
 export interface CoreUserUpdate { role?: string; status?: string; [key: string]: unknown; }
 export interface CorePasswordInput { password: string; }
-export interface CoreDatabaseInput { engine?: string; port?: number; credentialId?: string; database?: string; restoreDatabase?: string; user?: string; password?: string; permission?: string; backupPath?: string; backupId?: string; confirm?: boolean; [key: string]: unknown; }
+export interface CoreDatabaseInput { engine?: string; port?: number; credentialId?: string; database?: string; restoreDatabase?: string; user?: string; password?: string; backupPath?: string; backupId?: string; confirm?: boolean; [key: string]: unknown; }
 export interface CoreDatabasePasswordInput { password: string; confirm?: boolean; }
 export interface CoreDatabaseResponse { success: boolean; response?: Record<string, any>; task?: Record<string, any>; source?: string; [key: string]: unknown; }
 export interface CoreUserResponse { success: boolean; user: Record<string, any>; [key: string]: unknown; }
@@ -41,9 +41,6 @@ export interface CoreSettingsResponse { success: boolean; settings: Record<strin
 export interface CoreBackupInput { kind: string; }
 export interface CoreBackupListResponse { success: boolean; backups: Array<Record<string, any>>; [key: string]: unknown; }
 export interface CoreBackupResponse { success: boolean; backup?: Record<string, any>; [key: string]: unknown; }
-export interface CoreHostBackup { id: string; hostId: string; engine: string; database: string; sha256?: string; createdAt?: string; status?: string; canRestore?: boolean; [key: string]: unknown; }
-export interface CoreHostBackupListResponse { success: boolean; backups: CoreHostBackup[]; [key: string]: unknown; }
-export interface CoreHostBackupResponse { success: boolean; backup?: CoreHostBackup; status?: string; canRestore?: boolean; [key: string]: unknown; }
 export interface CoreAppCatalogResponse { success: boolean; templates: Array<Record<string, any>>; [key: string]: unknown; }
 export interface CoreDashboardResponse { success: boolean; dashboard: Record<string, any>; [key: string]: unknown; }
 export interface CoreFeaturesResponse { success: boolean; features: Record<string, any>; [key: string]: unknown; }
@@ -77,8 +74,6 @@ export declare const SERVER_PANEL_CORE_API: {
   listSoftwareTasks(options?: CoreRequestOptions): Promise<CoreSoftwareTaskListResponse>;
   createSoftwareTask(payload: CoreSoftwareTaskInput, options?: CoreRequestOptions): Promise<CoreSoftwareTaskResponse>;
   getSoftwareTask(taskId: string, options?: CoreRequestOptions): Promise<CoreSoftwareTaskResponse>;
-  startSoftwareTask(taskId: string, options?: CoreRequestOptions): Promise<CoreSoftwareTaskResponse>;
-  cancelSoftwareTask(taskId: string, options?: CoreRequestOptions): Promise<CoreSoftwareTaskResponse>;
   getSoftwareTaskLogs(taskId: string, options?: CoreRequestOptions): Promise<CoreSoftwareTaskLogsResponse>;
   listAudit(options?: CoreRequestOptions): Promise<CoreAuditListResponse>;
   listUsers(options?: CoreRequestOptions): Promise<CoreUserListResponse>;
@@ -94,12 +89,6 @@ export declare const SERVER_PANEL_CORE_API: {
   listBackups(options?: CoreRequestOptions): Promise<CoreBackupListResponse>;
   createBackup(payload: CoreBackupInput, options?: CoreRequestOptions): Promise<CoreBackupResponse>;
   restoreBackup(backupId: string, options?: CoreRequestOptions): Promise<CoreBackupResponse>;
-  listHostBackups(hostId: string, options?: CoreRequestOptions): Promise<CoreHostBackupListResponse>;
-  createHostBackup(hostId: string, payload: CoreDatabaseInput, options?: CoreRequestOptions): Promise<CoreDatabaseResponse>;
-  getHostBackupStatus(hostId: string, backupId: string, options?: CoreRequestOptions): Promise<CoreHostBackupResponse>;
-  downloadHostBackup(hostId: string, backupId: string): string;
-  restoreHostBackup(hostId: string, backupId: string, payload: CoreDatabaseInput, options?: CoreRequestOptions): Promise<CoreDatabaseResponse>;
-  deleteHostBackup(hostId: string, backupId: string, options?: CoreRequestOptions): Promise<CoreResult>;
   databaseStatus(hostId: string, payload?: CoreOperationRequest, options?: CoreRequestOptions): Promise<CoreOperationResponse>;
   listDatabases(hostId: string, options?: CoreRequestOptions): Promise<CoreDatabaseResponse>;
   listDatabaseUsers(hostId: string, options?: CoreRequestOptions): Promise<CoreDatabaseResponse>;
@@ -108,8 +97,6 @@ export declare const SERVER_PANEL_CORE_API: {
   createDatabaseUser(hostId: string, payload: CoreDatabaseInput, options?: CoreRequestOptions): Promise<CoreDatabaseResponse>;
   deleteDatabaseUser(hostId: string, user: string, options?: CoreRequestOptions): Promise<CoreResult>;
   updateDatabaseUserPassword(hostId: string, user: string, payload: CoreDatabasePasswordInput, options?: CoreRequestOptions): Promise<CoreDatabaseResponse>;
-  listDatabaseUserPermissions(hostId: string, user: string, options?: CoreRequestOptions): Promise<CoreDatabaseResponse>;
-  updateDatabaseUserPermissions(hostId: string, user: string, payload: CoreDatabaseInput, options?: CoreRequestOptions): Promise<CoreDatabaseResponse>;
   createDatabaseBackup(hostId: string, payload: CoreDatabaseInput, options?: CoreRequestOptions): Promise<CoreDatabaseResponse>;
   restoreDatabase(hostId: string, payload: CoreDatabaseInput, options?: CoreRequestOptions): Promise<CoreDatabaseResponse>;
   listApps(options?: CoreRequestOptions): Promise<CoreAppCatalogResponse>;

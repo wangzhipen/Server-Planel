@@ -45,17 +45,6 @@ routes:
     path: /api/v8/ai/conversations/{conversationId}
     response: V8AIConversationDetail
     permission: authenticated
-  - name: ai.conversation.update
-    method: PATCH
-    path: /api/v8/ai/conversations/{conversationId}
-    request: V8AIConversationUpdate
-    response: V8AIConversationResult
-    permission: authenticated
-  - name: ai.conversation.delete
-    method: DELETE
-    path: /api/v8/ai/conversations/{conversationId}
-    response: V8AIResult
-    permission: authenticated
   - name: ai.chat
     method: POST
     path: /api/v8/ai/chat
@@ -118,10 +107,6 @@ schema:
     fields:
       success: boolean
   V8AICreateConversation:
-    fields:
-      title: string
-      hostId: string
-  V8AIConversationUpdate:
     fields:
       title: string
       hostId: string

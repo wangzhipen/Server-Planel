@@ -3,7 +3,7 @@ package protocol
 
 import "encoding/json"
 
-const Version = "v8"
+const Version = "v4"
 
 const (
 	TransferOpen     = "transfer_open"
@@ -84,41 +84,11 @@ type OperationRequest struct {
 }
 
 type OperationResponse struct {
-	Success   bool           `json:"success"`
-	Area      string         `json:"area"`
-	Action    string         `json:"action"`
-	Output    string         `json:"output,omitempty"`
-	Processes []ProcessEntry `json:"processes,omitempty"`
-	Ports     []PortEntry    `json:"ports,omitempty"`
-	Error     string         `json:"error,omitempty"`
-}
-
-// ProcessEntry is the transport-neutral process shape shared by Direct SSH
-// and Agent operations. Unknown OS fields remain empty instead of being
-// guessed from presentation text.
-type ProcessEntry struct {
-	PID            int     `json:"pid"`
-	User           string  `json:"user,omitempty"`
-	Name           string  `json:"name,omitempty"`
-	Command        string  `json:"command,omitempty"`
-	CPUPercent     float64 `json:"cpuPercent,omitempty"`
-	MemoryPercent  float64 `json:"memoryPercent,omitempty"`
-	StartTime      string  `json:"startTime,omitempty"`
-	ElapsedSeconds int64   `json:"elapsedSeconds,omitempty"`
-}
-
-// PortEntry is the normalized listener/connection shape. It deliberately
-// carries protocol and endpoint fields so React never has to parse ss output.
-type PortEntry struct {
-	Protocol      string `json:"protocol"`
-	LocalAddress  string `json:"localAddress,omitempty"`
-	LocalPort     int    `json:"localPort,omitempty"`
-	State         string `json:"state,omitempty"`
-	PID           int    `json:"pid,omitempty"`
-	Process       string `json:"process,omitempty"`
-	User          string `json:"user,omitempty"`
-	RemoteAddress string `json:"remoteAddress,omitempty"`
-	RemotePort    int    `json:"remotePort,omitempty"`
+	Success bool   `json:"success"`
+	Area    string `json:"area"`
+	Action  string `json:"action"`
+	Output  string `json:"output,omitempty"`
+	Error   string `json:"error,omitempty"`
 }
 
 // SoftwareRequest is a closed, catalog-derived deployment request. The Agent
@@ -199,9 +169,6 @@ type DockerRequest struct {
 	ContainerID    string `json:"containerId,omitempty"`
 	ImageID        string `json:"imageId,omitempty"`
 	VolumeName     string `json:"volumeName,omitempty"`
-	NetworkID      string `json:"networkId,omitempty"`
-	NetworkName    string `json:"networkName,omitempty"`
-	NetworkDriver  string `json:"networkDriver,omitempty"`
 	ComposeFile    string `json:"composeFile,omitempty"`
 	HealthURL      string `json:"healthUrl,omitempty"`
 	HealthMethod   string `json:"healthMethod,omitempty"`
@@ -241,14 +208,6 @@ type DockerVolume struct {
 	Mountpoint string `json:"mountpoint,omitempty"`
 }
 
-type DockerNetwork struct {
-	NetworkID  string   `json:"networkId"`
-	Name       string   `json:"name"`
-	Driver     string   `json:"driver,omitempty"`
-	Scope      string   `json:"scope,omitempty"`
-	Containers []string `json:"containers,omitempty"`
-}
-
 type DockerResponse struct {
 	Success    bool              `json:"success"`
 	Status     DockerStatus      `json:"status,omitempty"`
@@ -256,13 +215,12 @@ type DockerResponse struct {
 	Containers []DockerContainer `json:"containers,omitempty"`
 	Images     []DockerImage     `json:"images,omitempty"`
 	Volumes    []DockerVolume    `json:"volumes,omitempty"`
-	Networks   []DockerNetwork   `json:"networks,omitempty"`
 	Logs       []string          `json:"logs,omitempty"`
 	Output     string            `json:"output,omitempty"`
 	Error      string            `json:"error,omitempty"`
 }
 
-// DatabaseRequest is a closed, structured MySQL/MariaDB/PostgreSQL management protocol.
+// DatabaseRequest is a closed, structured MySQL/MariaDB management protocol.
 // Passwords are transient wire fields only; callers must never persist or log
 // them. Identifiers and backup paths are validated by both Panel and Agent.
 type DatabaseRequest struct {
@@ -274,7 +232,6 @@ type DatabaseRequest struct {
 	Database        string `json:"database,omitempty"`
 	RestoreDatabase string `json:"restoreDatabase,omitempty"`
 	User            string `json:"user,omitempty"`
-	Permission      string `json:"permission,omitempty"`
 	Password        string `json:"password,omitempty"`
 	BackupPath      string `json:"backupPath,omitempty"`
 	ExpectedSHA256  string `json:"expectedSha256,omitempty"`
@@ -290,18 +247,13 @@ type DatabaseUser struct {
 	Host string `json:"host,omitempty"`
 }
 
-type DatabasePermission struct {
-	Name string `json:"name"`
-}
-
 type DatabaseResponse struct {
-	Success     bool                 `json:"success"`
-	Version     string               `json:"version,omitempty"`
-	Databases   []DatabaseEntry      `json:"databases,omitempty"`
-	Users       []DatabaseUser       `json:"users,omitempty"`
-	Permissions []DatabasePermission `json:"permissions,omitempty"`
-	Output      string               `json:"output,omitempty"`
-	Error       string               `json:"error,omitempty"`
+	Success   bool            `json:"success"`
+	Version   string          `json:"version,omitempty"`
+	Databases []DatabaseEntry `json:"databases,omitempty"`
+	Users     []DatabaseUser  `json:"users,omitempty"`
+	Output    string          `json:"output,omitempty"`
+	Error     string          `json:"error,omitempty"`
 }
 
 // TunnelFrame is the single authenticated transport envelope shared by Agent

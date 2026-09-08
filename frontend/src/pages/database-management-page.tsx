@@ -6,7 +6,6 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import { coreApi } from "@/api/core";
 import { v8Api } from "@/api/v8";
 import { hasCapability } from "@/api/capabilities";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
@@ -95,6 +94,22 @@ function requireSuccess<T extends { success: boolean }>(
   return response;
 }
 
+function databaseErrorMessage(error: unknown, t: ReturnType<typeof useI18n>["t"]) {
+  const raw = error instanceof Error ? error.message : String(error || "");
+  if (/database engine is not installed|selected database client is unavailable/i.test(raw))
+    return t("core.databaseEngineUnavailable");
+  return errorMessage(error, t);
+}
+
+function databaseStatusAvailable(value: unknown) {
+  const root = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  const result = root.result && typeof root.result === "object" ? (root.result as Record<string, unknown>) : root;
+  const output = String(result.output || "");
+  // The host operation is a read-only probe. “unknown” is a real no-data
+  // result, not a successful database connection.
+  return Boolean(output.trim()) && !/\b(?:mysql|mariadb|postgresql)\s+unknown\b/i.test(output);
+}
+
 export function DatabaseManagementPage({
   hostId: preferredHostId,
   hostReady: requestedReady,
@@ -105,7 +120,7 @@ export function DatabaseManagementPage({
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const hosts = useAsync(
     (signal) =>
-      coreApi
+      v8Api
         .listHosts({ signal })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
@@ -158,7 +173,7 @@ export function DatabaseManagementPage({
     (capabilities.loading
       ? t("core.loading")
       : capabilities.error
-        ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "database", connectionMode: mode }) || errorMessage(capabilities.error, t)
+        ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "database", connectionMode: mode }) || databaseErrorMessage(capabilities.error, t)
         : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "database", connectionMode: mode }));
   const [engine, setEngine] = useState("mysql");
   const [port, setPort] = useState("3306");
@@ -183,12 +198,8 @@ export function DatabaseManagementPage({
   const status = useAsync(
     (signal) =>
       hostId && ready
-        ? coreApi
-            .databaseStatus(
-              hostId,
-              { area: "database", action: "status" },
-              { signal },
-            )
+        ? v8Api
+            .runHostOperation(hostId, "database", { area: "database", action: "status" }, { signal })
             .then((response) =>
               requireSuccess(response, t("core.operationFailed")),
             )
@@ -240,8 +251,8 @@ export function DatabaseManagementPage({
   const databases = useAsync(
     (signal) =>
       hostId && ready && credentialId && portInput.valid
-        ? coreApi
-            .listDatabases(hostId, { query, signal })
+        ? v8Api
+            .listDatabaseDatabases(hostId, { query: `?engine=${encodeURIComponent(engine)}&credentialId=${encodeURIComponent(credentialId)}&port=${query.port}`, signal })
             .then((response) =>
               requireSuccess(response, t("core.operationFailed")),
             )
@@ -256,8 +267,8 @@ export function DatabaseManagementPage({
   const users = useAsync(
     (signal) =>
       hostId && ready && credentialId && portInput.valid
-        ? coreApi
-            .listDatabaseUsers(hostId, { query, signal })
+        ? v8Api
+            .listDatabaseUsers(hostId, { query: `?engine=${encodeURIComponent(engine)}&credentialId=${encodeURIComponent(credentialId)}&port=${query.port}`, signal })
             .then((response) =>
               requireSuccess(response, t("core.operationFailed")),
             )
@@ -272,11 +283,8 @@ export function DatabaseManagementPage({
   const permissions = useAsync(
     (signal) =>
       hostId && ready && credentialId && permissionUser && portInput.valid
-        ? coreApi
-            .listDatabaseUserPermissions(hostId, permissionUser, {
-              query,
-              signal,
-            })
+        ? v8Api
+            .listDatabasePermissions(hostId, permissionUser, { query: `?engine=${encodeURIComponent(engine)}&credentialId=${encodeURIComponent(credentialId)}&port=${query.port}`, signal })
             .then((response) =>
               requireSuccess(response, t("core.operationFailed")),
             )
@@ -306,17 +314,17 @@ export function DatabaseManagementPage({
       };
       if (pending.kind === "database")
         requireSuccess(
-          await coreApi.deleteDatabase(hostId, pending.name, { query }),
+          await v8Api.deleteDatabase(hostId, pending.name, { confirm: true }, { query: `?engine=${encodeURIComponent(engine)}&credentialId=${encodeURIComponent(credentialId)}&port=${query.port}` }),
           t("core.operationFailed"),
         );
       else if (pending.kind === "user")
         requireSuccess(
-          await coreApi.deleteDatabaseUser(hostId, pending.name, { query }),
+          await v8Api.deleteDatabaseUser(hostId, pending.name, { confirm: true }, { query: `?engine=${encodeURIComponent(engine)}&credentialId=${encodeURIComponent(credentialId)}&port=${query.port}` }),
           t("core.operationFailed"),
         );
       else if (pending.kind === "createDatabase")
         requireSuccess(
-          await coreApi.createDatabase(hostId, {
+          await v8Api.createDatabase(hostId, {
             ...base,
             database: pending.name,
           }),
@@ -324,7 +332,7 @@ export function DatabaseManagementPage({
         );
       else if (pending.kind === "createUser") {
         requireSuccess(
-          await coreApi.createDatabaseUser(hostId, {
+          await v8Api.createDatabaseUser(hostId, {
             ...base,
             user: pending.name,
             password,
@@ -334,16 +342,19 @@ export function DatabaseManagementPage({
         setPassword("");
       } else if (pending.kind === "password") {
         requireSuccess(
-          await coreApi.updateDatabaseUserPassword(hostId, pending.name, {
+          await v8Api.updateDatabaseUserPassword(hostId, pending.name, {
             password,
             confirm: true,
+            engine,
+            port: query.port,
+            credentialId,
           }),
           t("core.operationFailed"),
         );
         setPassword("");
       } else {
         requireSuccess(
-          await coreApi.updateDatabaseUserPermissions(hostId, pending.name, {
+          await v8Api.updateDatabaseUserPermissions(hostId, pending.name, {
             ...base,
             user: pending.name,
             permission,
@@ -461,11 +472,13 @@ export function DatabaseManagementPage({
             )}
           </label>
           <div className="flex items-center gap-2">
-            <Badge variant={status.data ? "success" : "secondary"}>
+            <Badge variant={status.data && databaseStatusAvailable(status.data) ? "success" : "secondary"}>
               {status.loading
                 ? t("common.loading")
-                : status.data
+                : status.data && databaseStatusAvailable(status.data)
                   ? t("core.statusRead")
+                  : status.data
+                    ? t("core.databaseStatusUnavailable")
                   : t("core.awaitingCredential")}
             </Badge>
             <ShieldCheck className="h-4 w-4 text-primary" />
@@ -500,7 +513,7 @@ export function DatabaseManagementPage({
             <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" />
           ) : runtime.error ? (
             <p className="text-sm text-red-600" role="alert">
-              {errorMessage(runtime.error, t)}
+                {databaseErrorMessage(runtime.error, t)}
             </p>
           ) : runtime.data ? (
             <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-lg bg-muted/40 p-3 text-xs">
@@ -542,7 +555,7 @@ export function DatabaseManagementPage({
               <Loader2 className="mx-auto my-8 h-5 w-5 animate-spin" />
             ) : databases.error ? (
               <p className="text-sm text-red-600">
-                {errorMessage(databases.error, t)}
+                {databaseErrorMessage(databases.error, t)}
               </p>
             ) : (
               <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded-lg bg-muted/40 p-3 text-xs">
@@ -608,7 +621,7 @@ export function DatabaseManagementPage({
               <Loader2 className="mx-auto my-8 h-5 w-5 animate-spin" />
             ) : users.error ? (
               <p className="text-sm text-red-600">
-                {errorMessage(users.error, t)}
+                {databaseErrorMessage(users.error, t)}
               </p>
             ) : (
               <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded-lg bg-muted/40 p-3 text-xs">

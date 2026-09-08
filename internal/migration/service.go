@@ -20,7 +20,7 @@ const migrationName = "v3-core-to-v4"
 
 // CurrentSchemaVersion is the schema contract consumed by the V7.1 readiness
 // check.  It advances only when an explicit migration is added.
-const CurrentSchemaVersion = 13
+const CurrentSchemaVersion = 10
 
 type Result struct {
 	Migrated                               bool
@@ -145,19 +145,12 @@ CREATE INDEX IF NOT EXISTS transfer_tasks_user_updated ON transfer_tasks(user_id
 	target TEXT NOT NULL DEFAULT '',
 	outcome TEXT NOT NULL CHECK (outcome IN ('success', 'failed')),
 	message TEXT NOT NULL DEFAULT '',
-	provider_id TEXT,
-	model TEXT,
-	started_at TEXT,
-	completed_at TEXT,
 	created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS audit_events_created ON audit_events(created_at DESC);
 CREATE INDEX IF NOT EXISTS audit_events_user_created ON audit_events(user_id, created_at DESC);
- CREATE INDEX IF NOT EXISTS audit_events_host_created ON audit_events(host_id, created_at DESC);`)
+CREATE INDEX IF NOT EXISTS audit_events_host_created ON audit_events(host_id, created_at DESC);`)
 	if err != nil {
-		return err
-	}
-	if err = s.ensureAuditMetadata(ctx); err != nil {
 		return err
 	}
 	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS software_tasks (
@@ -473,11 +466,11 @@ CREATE INDEX IF NOT EXISTS provider_capability_overrides_expires ON provider_cap
 	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS tasks (
  id TEXT PRIMARY KEY,
  user_id TEXT NOT NULL,
-	 source TEXT NOT NULL CHECK (source IN ('transfer','software','operations','batch','docker','automation','database','backup')),
+ source TEXT NOT NULL CHECK (source IN ('transfer','software','operations','batch','docker','automation','database')),
  source_id TEXT NOT NULL DEFAULT '',
  host_id TEXT NOT NULL DEFAULT '',
  name TEXT NOT NULL,
- status TEXT NOT NULL CHECK (status IN ('queued','running','paused','cancelling','success','failed','cancelled','interrupted')),
+ status TEXT NOT NULL CHECK (status IN ('queued','running','paused','success','failed','cancelled')),
  progress INTEGER NOT NULL DEFAULT 0 CHECK (progress >= 0 AND progress <= 100),
  attempt INTEGER NOT NULL DEFAULT 1,
  retry_of TEXT NOT NULL DEFAULT '',
@@ -525,24 +518,6 @@ SELECT id,user_id,'software',id,host_id,operation || ' ' || software,
 	if err = s.applyUserManagementSchema(ctx); err != nil {
 		return err
 	}
-	if err = s.ensureApplicationCenterSchema(ctx); err != nil {
-		return err
-	}
-	if err = s.ensureV88BackupSchema(ctx); err != nil {
-		return err
-	}
-	if err = s.ensureV88ArtifactLockColumns(ctx); err != nil {
-		return err
-	}
-	if err = s.ensureV88RestoreSafetyColumn(ctx); err != nil {
-		return err
-	}
-	if err = s.ensureV88RestoreTargetDatabaseColumn(ctx); err != nil {
-		return err
-	}
-	if err = s.ensureV88RestoreReliabilityColumn(ctx); err != nil {
-		return err
-	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if existingVersion.Valid {
 		if existingVersion.Int64 < CurrentSchemaVersion {
@@ -554,288 +529,10 @@ SELECT id,user_id,'software',id,host_id,operation || ' ' || software,
 	return err
 }
 
-func (s *Service) ensureV88BackupSchema(ctx context.Context) error {
-	_, err := s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS v88_backup_storage (
- id TEXT PRIMARY KEY,
- name TEXT NOT NULL,
- kind TEXT NOT NULL,
- root TEXT NOT NULL,
- enabled INTEGER NOT NULL DEFAULT 1,
- created_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS v88_backup_artifacts (
- id TEXT PRIMARY KEY,
- name TEXT NOT NULL,
- source_json TEXT NOT NULL,
- host_id TEXT NOT NULL DEFAULT '',
- policy_id TEXT NOT NULL DEFAULT '',
- storage_id TEXT NOT NULL,
- path TEXT NOT NULL,
- format TEXT NOT NULL,
- size INTEGER NOT NULL,
- checksum TEXT NOT NULL,
- created_at TEXT NOT NULL,
- expires_at TEXT,
- state TEXT NOT NULL,
- verification TEXT NOT NULL,
- manifest_version TEXT NOT NULL,
- metadata_json TEXT NOT NULL DEFAULT '{}',
- locked INTEGER NOT NULL DEFAULT 0,
- lock_owner TEXT NOT NULL DEFAULT '',
- lock_acquired_at TEXT NOT NULL DEFAULT ''
-);
-CREATE INDEX IF NOT EXISTS v88_backup_artifacts_created ON v88_backup_artifacts(created_at DESC);
-CREATE TABLE IF NOT EXISTS v88_backup_policies (
- id TEXT PRIMARY KEY,
- name TEXT NOT NULL,
- source_json TEXT NOT NULL,
- storage_id TEXT NOT NULL,
- schedule TEXT NOT NULL,
- cron TEXT NOT NULL DEFAULT '',
- retention_count INTEGER NOT NULL,
- max_age_days INTEGER NOT NULL DEFAULT 0,
- enabled INTEGER NOT NULL DEFAULT 1,
- created_at TEXT NOT NULL,
- updated_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS v88_backup_policies_enabled ON v88_backup_policies(enabled, updated_at DESC);
-CREATE TABLE IF NOT EXISTS v88_backup_jobs (
- id TEXT PRIMARY KEY,
- user_id TEXT NOT NULL,
- task_id TEXT NOT NULL,
- artifact_id TEXT NOT NULL,
- source_json TEXT NOT NULL,
- storage_id TEXT NOT NULL,
- policy_id TEXT NOT NULL DEFAULT '',
- plan_id TEXT NOT NULL,
- state TEXT NOT NULL,
- progress INTEGER NOT NULL DEFAULT 0,
- cancellable INTEGER NOT NULL DEFAULT 0,
- attempt INTEGER NOT NULL DEFAULT 1,
- retry_of TEXT NOT NULL DEFAULT '',
- idempotency_key TEXT NOT NULL DEFAULT '',
- payload_json TEXT NOT NULL DEFAULT '{}',
- created_at TEXT NOT NULL,
- updated_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS v88_backup_jobs_updated ON v88_backup_jobs(updated_at DESC);
-CREATE TABLE IF NOT EXISTS v88_restore_jobs (
- id TEXT PRIMARY KEY,
- artifact_id TEXT NOT NULL,
- safety_artifact_id TEXT NOT NULL DEFAULT '',
- task_id TEXT NOT NULL DEFAULT '',
- plan_id TEXT NOT NULL,
- target_path TEXT NOT NULL,
- target_database TEXT NOT NULL DEFAULT '',
- state TEXT NOT NULL,
- progress INTEGER NOT NULL DEFAULT 0,
- cancellable INTEGER NOT NULL DEFAULT 0,
- error TEXT NOT NULL DEFAULT '',
- created_at TEXT NOT NULL,
- updated_at TEXT NOT NULL,
- reliability_json TEXT NOT NULL DEFAULT '{}'
-);
-CREATE INDEX IF NOT EXISTS v88_restore_jobs_updated ON v88_restore_jobs(updated_at DESC);`)
-	return err
-}
-
-// ensureV88RestoreSafetyColumn upgrades databases created by the first V8.8
-// cut where the restore table did not yet persist the safety artifact link.
-// This is forward-only and safe to run on every startup.
-func (s *Service) ensureV88RestoreSafetyColumn(ctx context.Context) error {
-	rows, err := s.database.QueryContext(ctx, `PRAGMA table_info(v88_restore_jobs)`)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	found := false
-	for rows.Next() {
-		var cid, notNull, primaryKey int
-		var name, columnType string
-		var defaultValue any
-		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
-			return err
-		}
-		if name == "safety_artifact_id" {
-			found = true
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	if !found {
-		_, err = s.database.ExecContext(ctx, `ALTER TABLE v88_restore_jobs ADD COLUMN safety_artifact_id TEXT NOT NULL DEFAULT ''`)
-	}
-	return err
-}
-
-func (s *Service) ensureV88ArtifactLockColumns(ctx context.Context) error {
-	if err := s.ensureV88ArtifactColumn(ctx, "lock_owner", `ALTER TABLE v88_backup_artifacts ADD COLUMN lock_owner TEXT NOT NULL DEFAULT ''`); err != nil {
-		return err
-	}
-	return s.ensureV88ArtifactColumn(ctx, "lock_acquired_at", `ALTER TABLE v88_backup_artifacts ADD COLUMN lock_acquired_at TEXT NOT NULL DEFAULT ''`)
-}
-
-func (s *Service) ensureV88ArtifactColumn(ctx context.Context, wanted, alter string) error {
-	rows, err := s.database.QueryContext(ctx, `PRAGMA table_info(v88_backup_artifacts)`)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	found := false
-	for rows.Next() {
-		var cid, notNull, primaryKey int
-		var name, columnType string
-		var defaultValue any
-		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
-			return err
-		}
-		if name == wanted {
-			found = true
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	if !found {
-		_, err = s.database.ExecContext(ctx, alter)
-	}
-	return err
-}
-
-func (s *Service) ensureV88RestoreTargetDatabaseColumn(ctx context.Context) error {
-	return s.ensureV88RestoreColumn(ctx, "target_database", `ALTER TABLE v88_restore_jobs ADD COLUMN target_database TEXT NOT NULL DEFAULT ''`)
-}
-
-func (s *Service) ensureV88RestoreReliabilityColumn(ctx context.Context) error {
-	return s.ensureV88RestoreColumn(ctx, "reliability_json", `ALTER TABLE v88_restore_jobs ADD COLUMN reliability_json TEXT NOT NULL DEFAULT '{}'`)
-}
-
-func (s *Service) ensureV88RestoreColumn(ctx context.Context, wanted, alter string) error {
-	rows, err := s.database.QueryContext(ctx, `PRAGMA table_info(v88_restore_jobs)`)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	found := false
-	for rows.Next() {
-		var cid, notNull, primaryKey int
-		var name, columnType string
-		var defaultValue any
-		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
-			return err
-		}
-		if name == wanted {
-			found = true
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	if !found {
-		_, err = s.database.ExecContext(ctx, alter)
-	}
-	return err
-}
-
-func (s *Service) ensureApplicationCenterSchema(ctx context.Context) error {
-	_, err := s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS app_templates (
- id TEXT PRIMARY KEY,
- slug TEXT NOT NULL UNIQUE,
- name TEXT NOT NULL,
- description TEXT NOT NULL DEFAULT '',
- category TEXT NOT NULL DEFAULT '',
- publisher TEXT NOT NULL DEFAULT '',
- official INTEGER NOT NULL DEFAULT 0,
- runtime_type TEXT NOT NULL,
- metadata_json TEXT NOT NULL DEFAULT '{}',
- created_at TEXT NOT NULL,
- updated_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS app_templates_category ON app_templates(category, name);
-CREATE TABLE IF NOT EXISTS app_template_versions (
- template_id TEXT NOT NULL,
- version TEXT NOT NULL,
- release_notes TEXT NOT NULL DEFAULT '',
- deployment_id TEXT NOT NULL,
- created_at TEXT NOT NULL,
- PRIMARY KEY (template_id, version),
- FOREIGN KEY (template_id) REFERENCES app_templates(id) ON DELETE CASCADE
-);
-CREATE TABLE IF NOT EXISTS app_instances (
- id TEXT PRIMARY KEY,
- template_id TEXT NOT NULL,
- template_version TEXT NOT NULL,
- name TEXT NOT NULL,
- host_id TEXT NOT NULL,
- deployment_task_id TEXT,
- status TEXT NOT NULL,
- runtime_type TEXT NOT NULL,
- compose_project TEXT NOT NULL DEFAULT '',
- compose_file TEXT NOT NULL DEFAULT '',
- ports_json TEXT NOT NULL DEFAULT '[]',
- volumes_json TEXT NOT NULL DEFAULT '[]',
- health_status TEXT NOT NULL DEFAULT 'unknown',
- health_reason TEXT NOT NULL DEFAULT '',
- health_checked_at TEXT NOT NULL DEFAULT '',
- created_at TEXT NOT NULL,
- updated_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS app_instances_host_status ON app_instances(host_id, status, updated_at DESC);
-CREATE INDEX IF NOT EXISTS app_instances_template ON app_instances(template_id, updated_at DESC);
-CREATE TABLE IF NOT EXISTS app_instance_configs (
- instance_id TEXT NOT NULL,
- key TEXT NOT NULL,
- value_json TEXT NOT NULL DEFAULT '',
- is_secret INTEGER NOT NULL DEFAULT 0,
- updated_at TEXT NOT NULL,
- PRIMARY KEY (instance_id, key),
- FOREIGN KEY (instance_id) REFERENCES app_instances(id) ON DELETE CASCADE
-);
-CREATE TABLE IF NOT EXISTS app_instance_secrets (
- instance_id TEXT NOT NULL,
- key TEXT NOT NULL,
- ciphertext TEXT NOT NULL,
- updated_at TEXT NOT NULL,
- PRIMARY KEY (instance_id, key),
- FOREIGN KEY (instance_id) REFERENCES app_instances(id) ON DELETE CASCADE
-);
-CREATE TABLE IF NOT EXISTS app_deployments (
- id TEXT PRIMARY KEY,
- instance_id TEXT NOT NULL,
- task_id TEXT NOT NULL DEFAULT '',
- operation TEXT NOT NULL,
- from_version TEXT NOT NULL DEFAULT '',
- to_version TEXT NOT NULL DEFAULT '',
- status TEXT NOT NULL,
- error TEXT NOT NULL DEFAULT '',
- created_at TEXT NOT NULL,
- updated_at TEXT NOT NULL,
- FOREIGN KEY (instance_id) REFERENCES app_instances(id) ON DELETE CASCADE
-);
-CREATE INDEX IF NOT EXISTS app_deployments_instance_created ON app_deployments(instance_id, created_at DESC);`)
-	return err
-}
-
 func (s *Service) ensureDockerAccessMode(ctx context.Context) error {
 	_, err := s.database.ExecContext(ctx, "ALTER TABLE docker_hosts ADD COLUMN access_mode TEXT NOT NULL DEFAULT ''")
 	if err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
 		return err
-	}
-	return nil
-}
-
-func (s *Service) ensureAuditMetadata(ctx context.Context) error {
-	for _, column := range []string{
-		"ALTER TABLE audit_events ADD COLUMN provider_id TEXT",
-		"ALTER TABLE audit_events ADD COLUMN model TEXT",
-		"ALTER TABLE audit_events ADD COLUMN started_at TEXT",
-		"ALTER TABLE audit_events ADD COLUMN completed_at TEXT",
-	} {
-		if _, err := s.database.ExecContext(ctx, column); err != nil &&
-			!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
-			return err
-		}
 	}
 	return nil
 }
@@ -865,7 +562,7 @@ func (s *Service) ensureDockerTaskSource(ctx context.Context) error {
 		return err
 	}
 	lowerSchema := strings.ToLower(schema.String)
-	if strings.Contains(lowerSchema, "'docker'") && strings.Contains(lowerSchema, "'automation'") && strings.Contains(lowerSchema, "'database'") && strings.Contains(lowerSchema, "'backup'") && strings.Contains(lowerSchema, "'cancelling'") && strings.Contains(lowerSchema, "'interrupted'") {
+	if strings.Contains(lowerSchema, "'docker'") && strings.Contains(lowerSchema, "'automation'") && strings.Contains(lowerSchema, "'database'") {
 		return nil
 	}
 	tx, err := s.database.BeginTx(ctx, nil)
@@ -876,11 +573,11 @@ func (s *Service) ensureDockerTaskSource(ctx context.Context) error {
 	statements := []string{`DROP INDEX IF EXISTS tasks_user_updated`, `DROP INDEX IF EXISTS tasks_source_updated`, `DROP INDEX IF EXISTS tasks_host_updated`, `DROP INDEX IF EXISTS task_logs_task_sequence`, `ALTER TABLE task_logs RENAME TO task_logs_legacy`, `ALTER TABLE tasks RENAME TO tasks_legacy`, `CREATE TABLE tasks (
  id TEXT PRIMARY KEY,
  user_id TEXT NOT NULL,
- source TEXT NOT NULL CHECK (source IN ('transfer','software','operations','batch','docker','automation','database','backup')),
+ source TEXT NOT NULL CHECK (source IN ('transfer','software','operations','batch','docker','automation','database')),
  source_id TEXT NOT NULL DEFAULT '',
  host_id TEXT NOT NULL DEFAULT '',
  name TEXT NOT NULL,
- status TEXT NOT NULL CHECK (status IN ('queued','running','paused','cancelling','success','failed','cancelled','interrupted')),
+ status TEXT NOT NULL CHECK (status IN ('queued','running','paused','success','failed','cancelled')),
  progress INTEGER NOT NULL DEFAULT 0 CHECK (progress >= 0 AND progress <= 100),
  attempt INTEGER NOT NULL DEFAULT 1,
  retry_of TEXT NOT NULL DEFAULT '',

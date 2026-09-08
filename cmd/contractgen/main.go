@@ -118,8 +118,14 @@ func generatedClient(hash string) string {
       var payload = await response.clone().json();
       if (payload && typeof payload.message === "string" && payload.message.length <= 180 && !/(password|token|secret|credential|api[_-]?key|authorization|private[_-]?key)/i.test(payload.message)) detail = payload.message;
     } catch (_) {}
-    var error = new Error(prefix + ": " + response.status + (detail ? ": " + detail : ""));
+    // Preserve the server's safe, actionable message. The previous prefix
+    // made the UI discard every response detail as a generic request error,
+    // hiding useful states such as a database client missing on the target.
+    var error = new Error(detail || (prefix + ": " + response.status));
     error.status = response.status;
+    if (detail) error.body = { message: detail };
+    var requestID = response.headers && response.headers.get("X-Request-ID");
+    if (requestID) error.requestId = requestID;
     return error;
   }
   async function requestBlob(path, options) {
@@ -249,6 +255,53 @@ func generatedClient(hash string) string {
   function getAICapabilityOverride(providerID, options) { return request(pathWithID(%q, "{providerId}", providerID), options); }
   function saveAICapabilityOverride(providerID, payload, options) { return request(pathWithID(%q, "{providerId}", providerID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function deleteAICapabilityOverride(providerID, options) { return request(pathWithID(%q, "{providerId}", providerID), Object.assign({}, options, { method: "DELETE" })); }
+  function listTasks(options) { return request("/api/v8/tasks" + (options && options.query || ""), options); }
+  function getTask(taskID, options) { return request(pathWithID("/api/v8/tasks/{taskId}", "{taskId}", taskID), options); }
+  function getTaskLogs(taskID, options) { return request(pathWithID("/api/v8/tasks/{taskId}/logs", "{taskId}", taskID) + (options && options.query || ""), options); }
+  function cancelTask(taskID, options) { return request(pathWithID("/api/v8/tasks/{taskId}/cancel", "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
+  function retryTask(taskID, options) { return request(pathWithID("/api/v8/tasks/{taskId}/retry", "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
+  function listTransfers(options) { return request("/api/v8/transfers" + (options && options.query || ""), options); }
+  function createTransfer(payload, options) { return request("/api/v8/transfers", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function getTransfer(transferID, options) { return request(pathWithID("/api/v8/transfers/{transferId}", "{transferId}", transferID), options); }
+  function startTransfer(transferID, options) { return request(pathWithID("/api/v8/transfers/{transferId}/start", "{transferId}", transferID), Object.assign({}, options, { method: "POST" })); }
+  function resumeTransfer(transferID, options) { return request(pathWithID("/api/v8/transfers/{transferId}/resume", "{transferId}", transferID), Object.assign({}, options, { method: "POST" })); }
+  function cancelTransfer(transferID, options) { return request(pathWithID("/api/v8/transfers/{transferId}/cancel", "{transferId}", transferID), Object.assign({}, options, { method: "POST" })); }
+  function listAudit(options) { return request("/api/v8/audit" + (options && options.query || ""), options); }
+  function listUsers(options) { return request("/api/v8/users", options); }
+  function createUser(payload, options) { return request("/api/v8/users", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function updateUser(userID, payload, options) { return request(pathWithID("/api/v8/users/{userId}", "{userId}", userID), jsonOptions(Object.assign({}, options, { method: "PUT" }), payload)); }
+  function resetUserPassword(userID, payload, options) { return request(pathWithID("/api/v8/users/{userId}/password", "{userId}", userID), jsonOptions(Object.assign({}, options, { method: "PUT" }), payload)); }
+  function deleteUser(userID, options) { return request(pathWithID("/api/v8/users/{userId}", "{userId}", userID), Object.assign({}, options, { method: "DELETE" })); }
+  function listUserHosts(userID, options) { return request(pathWithID("/api/v8/users/{userId}/hosts", "{userId}", userID), options); }
+  function grantUserHost(userID, payload, options) { return request(pathWithID("/api/v8/users/{userId}/hosts", "{userId}", userID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function revokeUserHost(userID, hostID, options) { return request(pathWithID(pathWithID("/api/v8/users/{userId}/hosts/{hostId}", "{userId}", userID), "{hostId}", hostID), Object.assign({}, options, { method: "DELETE" })); }
+  function getSettings(options) { return request("/api/v8/settings/panel", options); }
+  function saveSettings(payload, options) { return request("/api/v8/settings/panel", jsonOptions(Object.assign({}, options, { method: "PUT" }), payload)); }
+  function getFeatures(options) { return request("/api/v8/features", options); }
+  function listSoftwareCatalog(options) { return request("/api/v8/software/catalog", options); }
+  function listInstalledSoftware(hostID, options) { return hostRequest("/api/v8/software/installed?hostId=" + encodeURIComponent(hostID), hostID, options); }
+  function preflightSoftware(payload, options) { return hostRequest("/api/v8/software/preflight", payload.hostId, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function listSoftwareTasks(options) { return request("/api/v8/software/tasks" + (options && options.query || ""), options); }
+  function createSoftwareTask(payload, options) { return hostRequest("/api/v8/software/tasks", payload.hostId, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function getSoftwareTask(taskID, options) { return request(pathWithID("/api/v8/software/tasks/{taskId}", "{taskId}", taskID), options); }
+  function startSoftwareTask(taskID, options) { return request(pathWithID("/api/v8/software/tasks/{taskId}/start", "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
+  function cancelSoftwareTask(taskID, options) { return request(pathWithID("/api/v8/software/tasks/{taskId}/cancel", "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
+  function getSoftwareTaskLogs(taskID, options) { return request(pathWithID("/api/v8/software/tasks/{taskId}/logs", "{taskId}", taskID) + (options && options.query || ""), options); }
+  function getSoftwareTaskEvents(taskID, options) { return request(pathWithID("/api/v8/software/tasks/{taskId}/events", "{taskId}", taskID) + (options && options.query || ""), options); }
+  function listDatabaseDatabases(hostID, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/databases" + (options && options.query || ""), hostID, options); }
+  function listDatabaseUsers(hostID, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/users" + (options && options.query || ""), hostID, options); }
+  function listDatabasePermissions(hostID, user, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/users/" + encodeURIComponent(user) + "/permissions" + (options && options.query || ""), hostID, options); }
+  function createDatabase(hostID, payload, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/databases", hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function deleteDatabase(hostID, database, payload, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/databases/" + encodeURIComponent(database) + (options && options.query || ""), hostID, jsonOptions(Object.assign({}, options, { method: "DELETE" }), payload || {})); }
+  function createDatabaseUser(hostID, payload, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/users", hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function deleteDatabaseUser(hostID, user, payload, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/users/" + encodeURIComponent(user) + (options && options.query || ""), hostID, jsonOptions(Object.assign({}, options, { method: "DELETE" }), payload || {})); }
+  function updateDatabaseUserPassword(hostID, user, payload, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/users/" + encodeURIComponent(user) + "/password", hostID, jsonOptions(Object.assign({}, options, { method: "PUT" }), payload)); }
+  function updateDatabaseUserPermissions(hostID, user, payload, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/users/" + encodeURIComponent(user) + "/permissions", hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function createDatabaseBackup(hostID, payload, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/backup", hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function restoreDatabase(hostID, payload, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/restore", hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function listDatabaseBackups(hostID, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/backups" + (options && options.query || ""), hostID, options); }
+  function downloadDatabaseBackup(hostID, backupID, options) { return requestBlob("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/backups/" + encodeURIComponent(backupID) + "/download", options); }
+  function deleteDatabaseBackup(hostID, backupID, payload, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/backups/" + encodeURIComponent(backupID), hostID, jsonOptions(Object.assign({}, options, { method: "DELETE" }), payload || {})); }
   root.SERVER_PANEL_V8_API = Object.freeze({
     getCurrentSession: getCurrentSession, listCredentials: listCredentials,
     listHosts: listHosts, createHost: createHost, getHost: getHost, updateHost: updateHost, deleteHost: deleteHost,
@@ -264,6 +317,18 @@ func generatedClient(hash string) string {
     getAIConversation: getAIConversation, updateAIConversation: updateAIConversation, deleteAIConversation: deleteAIConversation,
     chatAI: chatAI, diagnoseAI: diagnoseAI, getAICapability: getAICapability, testAICapability: testAICapability,
     getAICapabilityOverride: getAICapabilityOverride, saveAICapabilityOverride: saveAICapabilityOverride, deleteAICapabilityOverride: deleteAICapabilityOverride,
+    listTasks: listTasks, getTask: getTask, getTaskLogs: getTaskLogs, cancelTask: cancelTask, retryTask: retryTask,
+    listTransfers: listTransfers, createTransfer: createTransfer, getTransfer: getTransfer, startTransfer: startTransfer, resumeTransfer: resumeTransfer, cancelTransfer: cancelTransfer,
+    listAudit: listAudit, listUsers: listUsers, createUser: createUser, updateUser: updateUser, resetUserPassword: resetUserPassword, deleteUser: deleteUser,
+    listUserHosts: listUserHosts, grantUserHost: grantUserHost, revokeUserHost: revokeUserHost, getSettings: getSettings, saveSettings: saveSettings,
+    getFeatures: getFeatures,
+    listSoftwareCatalog: listSoftwareCatalog, listInstalledSoftware: listInstalledSoftware, preflightSoftware: preflightSoftware,
+    listSoftwareTasks: listSoftwareTasks, createSoftwareTask: createSoftwareTask, getSoftwareTask: getSoftwareTask, startSoftwareTask: startSoftwareTask,
+    cancelSoftwareTask: cancelSoftwareTask, getSoftwareTaskLogs: getSoftwareTaskLogs, getSoftwareTaskEvents: getSoftwareTaskEvents,
+    listDatabaseDatabases: listDatabaseDatabases, listDatabaseUsers: listDatabaseUsers, listDatabasePermissions: listDatabasePermissions,
+    createDatabase: createDatabase, deleteDatabase: deleteDatabase, createDatabaseUser: createDatabaseUser, deleteDatabaseUser: deleteDatabaseUser,
+    updateDatabaseUserPassword: updateDatabaseUserPassword, updateDatabaseUserPermissions: updateDatabaseUserPermissions, createDatabaseBackup: createDatabaseBackup,
+    restoreDatabase: restoreDatabase, listDatabaseBackups: listDatabaseBackups, downloadDatabaseBackup: downloadDatabaseBackup, deleteDatabaseBackup: deleteDatabaseBackup,
     listDeploymentCatalog: listDeploymentCatalog, listDeployments: listDeployments, planDeployment: planDeployment, createDeployment: createDeployment,
      getDeployment: getDeployment, getDeploymentLogs: getDeploymentLogs, startDeployment: startDeployment, rollbackDeployment: rollbackDeployment, cancelDeployment: cancelDeployment, retryDeployment: retryDeployment,
     listAppTemplates: listAppTemplates, getAppTemplate: getAppTemplate, preflightApp: preflightApp, installApp: installApp, listAppInstances: listAppInstances,
@@ -392,6 +457,53 @@ func generatedTypes(source contractSource) string {
 	b.WriteString("  getAICapabilityOverride(providerID: string, options?: any): Promise<V8AIOverrideResult>;\n")
 	b.WriteString("  saveAICapabilityOverride(providerID: string, payload: V8AIOverrideInput, options?: any): Promise<V8AIOverrideResult>;\n")
 	b.WriteString("  deleteAICapabilityOverride(providerID: string, options?: any): Promise<V8AIResult>;\n")
+	b.WriteString("  listTasks(options?: any): Promise<V8TaskList>;\n")
+	b.WriteString("  getTask(taskID: string, options?: any): Promise<V8TaskResult>;\n")
+	b.WriteString("  getTaskLogs(taskID: string, options?: any): Promise<V8TaskLogs>;\n")
+	b.WriteString("  cancelTask(taskID: string, options?: any): Promise<V8TaskResult>;\n")
+	b.WriteString("  retryTask(taskID: string, options?: any): Promise<V8TaskResult>;\n")
+	b.WriteString("  listTransfers(options?: any): Promise<V8TransferList>;\n")
+	b.WriteString("  createTransfer(payload: V8TransferInput, options?: any): Promise<V8TransferResult>;\n")
+	b.WriteString("  getTransfer(transferID: string, options?: any): Promise<V8TransferResult>;\n")
+	b.WriteString("  startTransfer(transferID: string, options?: any): Promise<V8TransferResult>;\n")
+	b.WriteString("  resumeTransfer(transferID: string, options?: any): Promise<V8TransferResult>;\n")
+	b.WriteString("  cancelTransfer(transferID: string, options?: any): Promise<V8TransferResult>;\n")
+	b.WriteString("  listAudit(options?: any): Promise<V8AuditList>;\n")
+	b.WriteString("  listUsers(options?: any): Promise<V8UserList>;\n")
+	b.WriteString("  createUser(payload: V8UserInput, options?: any): Promise<V8UserResult>;\n")
+	b.WriteString("  updateUser(userID: string, payload: V8UserUpdate, options?: any): Promise<V8UserResult>;\n")
+	b.WriteString("  resetUserPassword(userID: string, payload: V8PasswordInput, options?: any): Promise<V8Result>;\n")
+	b.WriteString("  deleteUser(userID: string, options?: any): Promise<V8Result>;\n")
+	b.WriteString("  listUserHosts(userID: string, options?: any): Promise<V8UserHosts>;\n")
+	b.WriteString("  grantUserHost(userID: string, payload: V8HostGrant, options?: any): Promise<V8Result>;\n")
+	b.WriteString("  revokeUserHost(userID: string, hostID: string, options?: any): Promise<V8Result>;\n")
+	b.WriteString("  getSettings(options?: any): Promise<V8SettingsResult>;\n")
+	b.WriteString("  saveSettings(payload: Record<string, unknown>, options?: any): Promise<V8SettingsResult>;\n")
+	b.WriteString("  getFeatures(options?: any): Promise<V8Features>;\n")
+	b.WriteString("  listSoftwareCatalog(options?: any): Promise<V8SoftwareCatalog>;\n")
+	b.WriteString("  listInstalledSoftware(hostID: string, options?: any): Promise<V8SoftwareInstalled>;\n")
+	b.WriteString("  preflightSoftware(payload: V8SoftwarePreflightRequest, options?: any): Promise<V8SoftwarePreflightResult>;\n")
+	b.WriteString("  listSoftwareTasks(options?: any): Promise<V8SoftwareTaskList>;\n")
+	b.WriteString("  createSoftwareTask(payload: V8SoftwareTaskInput, options?: any): Promise<V8SoftwareTaskResult>;\n")
+	b.WriteString("  getSoftwareTask(taskID: string, options?: any): Promise<V8SoftwareTaskResult>;\n")
+	b.WriteString("  startSoftwareTask(taskID: string, options?: any): Promise<V8SoftwareTaskResult>;\n")
+	b.WriteString("  cancelSoftwareTask(taskID: string, options?: any): Promise<V8SoftwareTaskResult>;\n")
+	b.WriteString("  getSoftwareTaskLogs(taskID: string, options?: any): Promise<V8SoftwareTaskLogs>;\n")
+	b.WriteString("  getSoftwareTaskEvents(taskID: string, options?: any): Promise<V8SoftwareTaskEvents>;\n")
+	b.WriteString("  listDatabaseDatabases(hostID: string, options?: any): Promise<V8DatabaseResponse>;\n")
+	b.WriteString("  listDatabaseUsers(hostID: string, options?: any): Promise<V8DatabaseResponse>;\n")
+	b.WriteString("  listDatabasePermissions(hostID: string, user: string, options?: any): Promise<V8DatabaseResponse>;\n")
+	b.WriteString("  createDatabase(hostID: string, payload: V8DatabaseRequest, options?: any): Promise<V8DatabaseResult>;\n")
+	b.WriteString("  deleteDatabase(hostID: string, database: string, payload: V8DatabaseConfirm, options?: any): Promise<V8DatabaseResult>;\n")
+	b.WriteString("  createDatabaseUser(hostID: string, payload: V8DatabaseRequest, options?: any): Promise<V8DatabaseResult>;\n")
+	b.WriteString("  deleteDatabaseUser(hostID: string, user: string, payload: V8DatabaseConfirm, options?: any): Promise<V8DatabaseResult>;\n")
+	b.WriteString("  updateDatabaseUserPassword(hostID: string, user: string, payload: V8DatabasePassword, options?: any): Promise<V8DatabaseResult>;\n")
+	b.WriteString("  updateDatabaseUserPermissions(hostID: string, user: string, payload: V8DatabaseRequest, options?: any): Promise<V8DatabaseResult>;\n")
+	b.WriteString("  createDatabaseBackup(hostID: string, payload: V8DatabaseRequest, options?: any): Promise<V8DatabaseResult>;\n")
+	b.WriteString("  restoreDatabase(hostID: string, payload: V8DatabaseRequest, options?: any): Promise<V8DatabaseResult>;\n")
+	b.WriteString("  listDatabaseBackups(hostID: string, options?: any): Promise<V8DatabaseBackups>;\n")
+	b.WriteString("  downloadDatabaseBackup(hostID: string, backupID: string, options?: any): Promise<Response>;\n")
+	b.WriteString("  deleteDatabaseBackup(hostID: string, backupID: string, payload: V8DatabaseConfirm, options?: any): Promise<V8DatabaseResult>;\n")
 	b.WriteString("  contractHash: string;\n")
 	b.WriteString("};\n")
 	return b.String()

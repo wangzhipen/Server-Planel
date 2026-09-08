@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"time"
 
 	core "github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
@@ -39,7 +38,6 @@ func (s *Service) Diagnose(ctx context.Context, actor hosts.User, input Diagnost
 	if s == nil || s.engine == nil {
 		return DiagnosticResult{}, core.ErrUnavailable
 	}
-	startedAt := time.Now().UTC()
 	kind, err := normalizeDiagnosticKind(input.Kind)
 	if err != nil {
 		return DiagnosticResult{}, err
@@ -48,7 +46,7 @@ func (s *Service) Diagnose(ctx context.Context, actor hosts.User, input Diagnost
 		return DiagnosticResult{}, core.ErrInvalid
 	}
 	if err := s.authorizeHost(actor, input.HostID); err != nil {
-		s.recordDiagnostic(ctx, actor, kind, input.HostID, input.ProviderID, input.Model, "failed", startedAt, time.Now().UTC())
+		s.recordDiagnostic(ctx, actor, kind, input.HostID, "failed")
 		return DiagnosticResult{}, err
 	}
 	serviceName := strings.TrimSpace(input.Service)
@@ -75,15 +73,15 @@ func (s *Service) Diagnose(ctx context.Context, actor hosts.User, input Diagnost
 		Messages:    []core.ChatMessage{{Role: "user", Content: prompt}},
 	}, &stream)
 	if err != nil {
-		s.recordDiagnostic(ctx, actor, kind, input.HostID, input.ProviderID, input.Model, "failed", startedAt, time.Now().UTC())
+		s.recordDiagnostic(ctx, actor, kind, input.HostID, "failed")
 		return DiagnosticResult{}, err
 	}
 	report := diagnosticReport(stream.String())
 	if strings.TrimSpace(report) == "" {
-		s.recordDiagnostic(ctx, actor, kind, input.HostID, input.ProviderID, input.Model, "failed", startedAt, time.Now().UTC())
+		s.recordDiagnostic(ctx, actor, kind, input.HostID, "failed")
 		return DiagnosticResult{}, errors.New("AI diagnostic returned no report")
 	}
-	s.recordDiagnostic(ctx, actor, kind, input.HostID, input.ProviderID, input.Model, "success", startedAt, time.Now().UTC())
+	s.recordDiagnostic(ctx, actor, kind, input.HostID, "success")
 	return DiagnosticResult{Kind: kind, HostID: input.HostID, ReadOnly: true, Report: report}, nil
 }
 
@@ -134,42 +132,17 @@ func diagnosticReport(raw string) string {
 			report.WriteString(event.Content)
 		}
 	}
-	return stripReasoningBlocks(report.String())
+	return strings.TrimSpace(report.String())
 }
 
-// Some compatible providers return hidden reasoning in the normal content
-// stream even when reasoning is disabled. Diagnostic reports are user-facing,
-// so remove those blocks before they reach the API and React UI.
-func stripReasoningBlocks(value string) string {
-	for {
-		lower := strings.ToLower(value)
-		start := strings.Index(lower, "<think>")
-		if start < 0 {
-			value = strings.ReplaceAll(value, "</think>", "")
-			value = strings.ReplaceAll(value, "</analysis>", "")
-			return strings.TrimSpace(value)
-		}
-		end := strings.Index(lower[start+len("<think>"):], "</think>")
-		if end < 0 {
-			return strings.TrimSpace(value[:start])
-		}
-		end += start + len("<think>") + len("</think>")
-		value = value[:start] + value[end:]
-	}
-}
-
-func (s *Service) recordDiagnostic(ctx context.Context, actor hosts.User, kind, hostID, providerID, model, outcome string, startedAt, completedAt time.Time) {
+func (s *Service) recordDiagnostic(ctx context.Context, actor hosts.User, kind, hostID, outcome string) {
 	audit.RecordBestEffort(ctx, s.audit, audit.Event{
-		UserID:      actor.ID,
-		Role:        actor.Role,
-		Action:      "ai.diagnostic." + kind,
-		HostID:      hostID,
-		Target:      "read-only-analysis",
-		Outcome:     outcome,
-		ProviderID:  providerID,
-		Model:       model,
-		StartedAt:   &startedAt,
-		CompletedAt: &completedAt,
-		Message:     "AI diagnostic workflow completed through the V8 AI and MCP seams",
+		UserID:  actor.ID,
+		Role:    actor.Role,
+		Action:  "ai.diagnostic." + kind,
+		HostID:  hostID,
+		Target:  "read-only-analysis",
+		Outcome: outcome,
+		Message: "AI diagnostic workflow completed through the V8 AI and MCP seams",
 	})
 }

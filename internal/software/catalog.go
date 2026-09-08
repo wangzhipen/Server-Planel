@@ -19,30 +19,21 @@ var (
 const DefaultTargetDir = "/opt/server-panel/software"
 
 type Software struct {
-	ID             string   `json:"id"`
-	Name           string   `json:"name"`
-	Icon           string   `json:"icon"`
-	Category       string   `json:"category"`
-	Description    string   `json:"description"`
-	DefaultVersion string   `json:"defaultVersion"`
-	LatestVersion  string   `json:"latestVersion"`
-	Versions       []string `json:"versions"`
-	Service        string   `json:"service"`
-	Website        string   `json:"website"`
+	ID, Name, Icon, Category, Description string
+	DefaultVersion                        string
+	LatestVersion                         string
+	Versions                              []string
+	Service, Website                      string
 }
 
 type Bundle struct {
-	ID           string              `json:"id"`
-	Name         string              `json:"name"`
-	Category     string              `json:"category"`
-	Description  string              `json:"description"`
-	Versions     []string            `json:"versions"`
-	Components   []string            `json:"components"`
-	HealthChecks []string            `json:"healthChecks"`
-	InstallMode  string              `json:"installMode"`
-	Source       string              `json:"source"`
-	Profiles     map[string][]string `json:"profiles"`
-	Requires     []string            `json:"requires"`
+	ID, Name, Category, Description string
+	Versions                        []string
+	Components                      []string
+	HealthChecks                    []string
+	InstallMode, Source             string
+	Profiles                        map[string][]string
+	Requires                        []string
 }
 
 type PlanStep struct {
@@ -53,15 +44,11 @@ type PlanStep struct {
 }
 
 type Plan struct {
-	BundleID     string     `json:"bundleId"`
-	Name         string     `json:"name"`
-	Version      string     `json:"version"`
-	TargetDir    string     `json:"targetDir"`
-	Steps        []PlanStep `json:"steps"`
-	HealthChecks []string   `json:"healthChecks"`
-	Source       string     `json:"source"`
-	InstallMode  string     `json:"installMode"`
-	Requires     []string   `json:"requires"`
+	BundleID, Name, Version, TargetDir string
+	Steps                              []PlanStep
+	HealthChecks                       []string
+	Source, InstallMode                string
+	Requires                           []string
 }
 
 var catalog = []Software{

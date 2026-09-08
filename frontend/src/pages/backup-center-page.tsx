@@ -11,7 +11,7 @@ import {
   Trash2,
   TriangleAlert,
 } from "lucide-react";
-import { coreApi } from "@/api/core";
+
 import {
   v8Api,
   type V8BackupArtifact,
@@ -83,13 +83,13 @@ export function BackupCenterPage({
   );
   const taskDetail = useAsync<Record<string, unknown> | undefined>(
     (signal) => activeTaskId
-      ? coreApi.getTask(activeTaskId, { signal }).then((response) => response.task)
+      ? v8Api.getTask(activeTaskId, { signal }).then((response) => response.task)
       : Promise.resolve(undefined),
     [activeTaskId],
     { passSignal: true, dedupKey: `v88-backup-task-${activeTaskId || "none"}` },
   );
   const backupTasks = useAsync<{ tasks?: Array<Record<string, unknown>> }>(
-    (signal) => coreApi.listTasks({ signal, query: { source: "backup", limit: 100, offset: 0 } }),
+    (signal) => v8Api.listTasks({ signal, query: { source: "backup", limit: 100, offset: 0 } }),
     [refresh],
     { passSignal: true, dedupKey: "v88-backup-task-list" },
   );

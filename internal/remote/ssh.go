@@ -34,13 +34,10 @@ type SSHClient struct{ options SSHClientOptions }
 
 func NewSSHClient(options SSHClientOptions) *SSHClient {
 	if options.ConnectTimeout <= 0 {
-		// Busy managed hosts can take a few seconds before sshd accepts a
-		// connection. Keep the default bounded, but avoid reporting a healthy
-		// host as unavailable during a transient handshake backlog.
-		options.ConnectTimeout = 20 * time.Second
+		options.ConnectTimeout = 10 * time.Second
 	}
 	if options.HandshakeTimeout <= 0 {
-		options.HandshakeTimeout = 20 * time.Second
+		options.HandshakeTimeout = 10 * time.Second
 	}
 	if options.CommandTimeout <= 0 {
 		options.CommandTimeout = 30 * time.Second

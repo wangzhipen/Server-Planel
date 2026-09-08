@@ -9,7 +9,6 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	coremcp "github.com/dapenginfo/server-panel-v4/internal/mcp"
 	pluginregistry "github.com/dapenginfo/server-panel-v4/internal/plugin"
-	mcpservice "github.com/dapenginfo/server-panel-v4/internal/service/mcp"
 )
 
 type auditRecorder struct{ events []audit.Event }
@@ -23,7 +22,7 @@ func TestPluginServiceProtectsLifecycleAndRegistersReadOnlyMCPMetadata(t *testin
 	recorder := &auditRecorder{}
 	registry := pluginregistry.NewService(nil)
 	mcpRegistry := coremcp.NewRegistry(nil)
-	service := NewService(registry, mcpservice.NewService(mcpRegistry, nil), recorder)
+	service := NewService(registry, mcpRegistry, recorder)
 	manifest := pluginregistry.Manifest{
 		Name: "Metrics", Version: "1.0.0", Description: "Read-only metrics", Type: "monitoring", Frontend: true,
 		Permissions: []string{"host.read"}, MCPTools: []pluginregistry.ToolManifest{{Name: "metrics.summary", Description: "Read-only summary", Permission: "host.read", ReadOnly: true}},

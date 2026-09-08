@@ -87,7 +87,6 @@ type Backup struct {
 type BackupStore interface {
 	Create(context.Context, Backup) error
 	Get(context.Context, string) (Backup, error)
-	ListByHost(context.Context, string) ([]Backup, error)
 	Delete(context.Context, string) error
 }
 
@@ -111,24 +110,6 @@ func (s *SQLiteBackupStore) Get(ctx context.Context, id string) (Backup, error) 
 	}
 	item.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
 	return item, nil
-}
-func (s *SQLiteBackupStore) ListByHost(ctx context.Context, hostID string) ([]Backup, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id,host_id,engine,database_name,path,sha256,created_at FROM database_backups WHERE host_id=? ORDER BY created_at DESC`, hostID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := make([]Backup, 0)
-	for rows.Next() {
-		var item Backup
-		var created string
-		if err := rows.Scan(&item.ID, &item.HostID, &item.Engine, &item.Database, &item.Path, &item.SHA256, &created); err != nil {
-			return nil, err
-		}
-		item.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
-		items = append(items, item)
-	}
-	return items, rows.Err()
 }
 func (s *SQLiteBackupStore) Delete(ctx context.Context, id string) error {
 	_, err := s.DB.ExecContext(ctx, `DELETE FROM database_backups WHERE id=?`, id)

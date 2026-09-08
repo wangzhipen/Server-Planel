@@ -469,34 +469,10 @@ func (s *Server) notificationsAPI(writer http.ResponseWriter, request *http.Requ
 		}
 	}
 	if s.services.TaskCenter != nil {
-		for _, status := range []taskcenter.Status{taskcenter.Failed, taskcenter.Cancelled, taskcenter.Interrupted} {
-			tasks, _, taskErr := s.services.TaskCenter.List(request.Context(), user.ID, user.Role, taskcenter.Filter{Status: status, Limit: 20})
-			if taskErr != nil {
-				continue
-			}
+		tasks, _, taskErr := s.services.TaskCenter.List(request.Context(), user.ID, user.Role, taskcenter.Filter{Status: taskcenter.Failed, Limit: 20})
+		if taskErr == nil {
 			for _, task := range tasks {
-				notice := v74Notification{ID: "task-" + string(status) + "-" + task.ID, Type: "task_failed", Severity: "error", HostID: task.HostID, Title: "任务失败", Message: task.Name}
-				if task.Source == taskcenter.SourceBackup {
-					source, decodeErr := taskcenter.DecodeBackupSource(task.SourceID)
-					notice.Type, notice.Title = "backup_failed", "备份任务失败"
-					if status == taskcenter.Cancelled {
-						notice.Type, notice.Title, notice.Severity = "backup_cancelled", "备份任务已取消", "warning"
-					} else if status == taskcenter.Interrupted {
-						notice.Type, notice.Title, notice.Severity = "backup_interrupted", "备份任务在重启期间中断", "warning"
-					}
-					if decodeErr == nil && source.Operation == "restore" {
-						if status == taskcenter.Cancelled {
-							notice.Type, notice.Title, notice.Severity = "restore_cancelled", "恢复任务已取消", "warning"
-						} else if status == taskcenter.Interrupted {
-							notice.Type, notice.Title, notice.Severity = "restore_interrupted", "恢复任务在重启期间中断", "warning"
-						} else if status == taskcenter.Failed {
-							notice.Type, notice.Title = "restore_recovery_required", "恢复任务需要处理"
-						}
-					} else if decodeErr == nil && source.Operation == "rollback" {
-						notice.Type, notice.Title = "restore_rollback_required", "恢复回滚需要处理"
-					}
-				}
-				items = append(items, notice)
+				items = append(items, v74Notification{ID: "task-failed-" + task.ID, Type: "task_failed", Severity: "error", HostID: task.HostID, Title: "任务失败", Message: task.Name})
 			}
 		}
 	}

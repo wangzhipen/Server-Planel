@@ -6,7 +6,6 @@ import {
   type V8MCPContract,
   type V8MCPToolList,
 } from "@/api/v8";
-import { coreApi } from "@/api/core";
 import { useAppStore, useHostContextReset } from "@/stores/app-store";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
@@ -90,7 +89,7 @@ export function MCPPage() {
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const hosts = useAsync(
     (signal) =>
-      coreApi
+      v8Api
         .listHosts({ signal })
         .then((response) => requireSuccess(response, t("mcp.invokeFailed"))),
     [],

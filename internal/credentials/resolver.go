@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"sort"
 )
 
 type Public struct {
@@ -25,9 +24,6 @@ type Repository interface {
 	Put(Record) error
 	Get(string) (Record, error)
 	Delete(string) error
-}
-type publicRepository interface {
-	List() ([]Record, error)
 }
 type Resolver struct {
 	repository Repository
@@ -86,52 +82,6 @@ func (r *Resolver) Delete(id string) error {
 		return errors.New("credential id is required")
 	}
 	return r.repository.Delete(id)
-}
-
-// EncryptSecret and DecryptSecret are the narrow encryption seam used by
-// feature-specific secret vaults. They do not expose credential records.
-func (r *Resolver) EncryptSecret(value string) (string, error) {
-	if r == nil || r.aead == nil {
-		return "", errors.New("credential encryption is unavailable")
-	}
-	return r.seal(value)
-}
-
-func (r *Resolver) DecryptSecret(value string) (string, error) {
-	if r == nil || r.aead == nil {
-		return "", errors.New("credential encryption is unavailable")
-	}
-	return r.open(value)
-}
-
-// Public returns credential metadata only. Secret fields are never included
-// in this representation and remain resolvable only inside backend services.
-func (r *Resolver) Public() ([]Public, error) {
-	if r == nil || r.repository == nil {
-		return nil, errors.New("credential service unavailable")
-	}
-	repository, ok := r.repository.(publicRepository)
-	if !ok {
-		return nil, errors.New("credential listing unavailable")
-	}
-	rows, err := repository.List()
-	if err != nil {
-		return nil, err
-	}
-	result := make([]Public, 0, len(rows))
-	for _, row := range rows {
-		if row.ID == "" || row.Username == "" {
-			continue
-		}
-		result = append(result, Public{
-			ID:            row.ID,
-			Username:      row.Username,
-			HasPassword:   row.Password != "",
-			HasPrivateKey: row.PrivateKey != "",
-		})
-	}
-	sort.Slice(result, func(i, j int) bool { return result[i].ID < result[j].ID })
-	return result, nil
 }
 func (r *Resolver) seal(value string) (string, error) {
 	if value == "" {
@@ -207,13 +157,4 @@ func (r *memoryRepository) Delete(id string) error {
 	}
 	delete(r.rows, id)
 	return nil
-}
-
-func (r *memoryRepository) List() ([]Record, error) {
-	rows := make([]Record, 0, len(r.rows))
-	for _, row := range r.rows {
-		rows = append(rows, row)
-	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
-	return rows, nil
 }

@@ -18,8 +18,7 @@ import {
   Square,
   Trash2,
 } from "lucide-react";
-import { coreApi, type CoreHost, type CoreOperationRequest } from "@/api/core";
-import { v8Api } from "@/api/v8";
+import { v8Api, type V8Host, type V8HostOperationRequest } from "@/api/v8";
 import { hasCapability } from "@/api/capabilities";
 import { useAsync } from "@/hooks/use-async";
 import { useAppStore } from "@/stores/app-store";
@@ -127,7 +126,7 @@ function useOperationHost(
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const hosts = useAsync(
     (signal) =>
-      coreApi
+      v8Api
         .listHosts({ signal })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
@@ -234,7 +233,7 @@ function useHostOperation(
             area,
             action,
             ...extra,
-          } as CoreOperationRequest,
+          } as V8HostOperationRequest,
           { signal: controller.signal },
         );
         if (controller.signal.aborted || version !== actionVersionRef.current)
@@ -331,7 +330,7 @@ function HostSelect({
   onChange,
 }: {
   value: string;
-  hosts: CoreHost[];
+  hosts: V8Host[];
   onChange: (value: string) => void;
 }) {
   const { t } = useI18n();

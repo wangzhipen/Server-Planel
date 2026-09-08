@@ -3,7 +3,6 @@ package taskcenter
 import (
 	"context"
 	"errors"
-	"sync"
 	"testing"
 	"time"
 
@@ -11,7 +10,6 @@ import (
 )
 
 type memoryStore struct {
-	mu    sync.RWMutex
 	tasks map[string]Task
 	logs  map[string][]Log
 }
@@ -20,14 +18,10 @@ func newMemoryStore() *memoryStore {
 	return &memoryStore{tasks: map[string]Task{}, logs: map[string][]Log{}}
 }
 func (m *memoryStore) Create(_ context.Context, task Task) (Task, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.tasks[task.ID] = task
 	return task, nil
 }
 func (m *memoryStore) Get(_ context.Context, id string) (Task, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
 	task, ok := m.tasks[id]
 	if !ok {
 		return Task{}, ErrNotFound
@@ -35,8 +29,6 @@ func (m *memoryStore) Get(_ context.Context, id string) (Task, error) {
 	return task, nil
 }
 func (m *memoryStore) List(_ context.Context, filter Filter) ([]Task, int, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
 	result := []Task{}
 	for _, task := range m.tasks {
 		if filter.UserID != "" && task.UserID != filter.UserID {
@@ -53,19 +45,15 @@ func (m *memoryStore) List(_ context.Context, filter Filter) ([]Task, int, error
 	return result, len(result), nil
 }
 func (m *memoryStore) Transition(_ context.Context, id string, status Status, message string, now time.Time) (Task, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	task, ok := m.tasks[id]
-	if !ok {
-		return Task{}, ErrNotFound
+	task, err := m.Get(context.Background(), id)
+	if err != nil {
+		return Task{}, err
 	}
 	task.Status, task.Message, task.UpdatedAt = status, message, now
 	m.tasks[id] = task
 	return task, nil
 }
 func (m *memoryStore) AddLog(_ context.Context, id, stream, message string, now time.Time) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	if _, ok := m.tasks[id]; !ok {
 		return ErrNotFound
 	}
@@ -73,8 +61,6 @@ func (m *memoryStore) AddLog(_ context.Context, id, stream, message string, now 
 	return nil
 }
 func (m *memoryStore) Logs(_ context.Context, id string, after, limit int) ([]Log, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
 	if _, ok := m.tasks[id]; !ok {
 		return nil, ErrNotFound
 	}

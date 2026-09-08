@@ -1,0 +1,198 @@
+version: v8
+name: workflows
+routes:
+  - name: features.current
+    method: GET
+    path: /api/v8/features
+    response: V8Features
+    permission: authenticated
+  - name: tasks.list
+    method: GET
+    path: /api/v8/tasks
+    response: V8TaskList
+    permission: authenticated
+  - name: tasks.detail
+    method: GET
+    path: /api/v8/tasks/{taskId}
+    response: V8TaskResult
+    permission: authenticated
+  - name: tasks.logs
+    method: GET
+    path: /api/v8/tasks/{taskId}/logs
+    response: V8TaskLogs
+    permission: authenticated
+  - name: tasks.cancel
+    method: POST
+    path: /api/v8/tasks/{taskId}/cancel
+    response: V8TaskResult
+    permission: authenticated
+  - name: tasks.retry
+    method: POST
+    path: /api/v8/tasks/{taskId}/retry
+    response: V8TaskResult
+    permission: authenticated
+  - name: transfers.list
+    method: GET
+    path: /api/v8/transfers
+    response: V8TransferList
+    permission: authenticated
+  - name: transfers.create
+    method: POST
+    path: /api/v8/transfers
+    request: V8TransferInput
+    response: V8TransferResult
+    permission: authenticated
+  - name: transfers.detail
+    method: GET
+    path: /api/v8/transfers/{transferId}
+    response: V8TransferResult
+    permission: authenticated
+  - name: transfers.start
+    method: POST
+    path: /api/v8/transfers/{transferId}/start
+    response: V8TransferResult
+    permission: authenticated
+  - name: transfers.resume
+    method: POST
+    path: /api/v8/transfers/{transferId}/resume
+    response: V8TransferResult
+    permission: authenticated
+  - name: transfers.cancel
+    method: POST
+    path: /api/v8/transfers/{transferId}/cancel
+    response: V8TransferResult
+    permission: authenticated
+  - name: audit.list
+    method: GET
+    path: /api/v8/audit
+    response: V8AuditList
+    permission: authenticated
+  - name: users.list
+    method: GET
+    path: /api/v8/users
+    response: V8UserList
+    permission: admin
+  - name: users.create
+    method: POST
+    path: /api/v8/users
+    request: V8UserInput
+    response: V8UserResult
+    permission: admin
+  - name: users.update
+    method: PUT
+    path: /api/v8/users/{userId}
+    request: V8UserUpdate
+    response: V8UserResult
+    permission: admin
+  - name: users.password
+    method: PUT
+    path: /api/v8/users/{userId}/password
+    request: V8PasswordInput
+    response: V8Result
+    permission: admin
+  - name: users.delete
+    method: DELETE
+    path: /api/v8/users/{userId}
+    response: V8Result
+    permission: admin
+  - name: users.hosts
+    method: GET
+    path: /api/v8/users/{userId}/hosts
+    response: V8UserHosts
+    permission: admin
+  - name: users.host.grant
+    method: POST
+    path: /api/v8/users/{userId}/hosts
+    request: V8HostGrant
+    response: V8Result
+    permission: admin
+  - name: users.host.revoke
+    method: DELETE
+    path: /api/v8/users/{userId}/hosts/{hostId}
+    response: V8Result
+    permission: admin
+  - name: settings.panel
+    method: GET
+    path: /api/v8/settings/panel
+    response: V8SettingsResult
+    permission: admin
+  - name: settings.panel.update
+    method: PUT
+    path: /api/v8/settings/panel
+    request: object
+    response: V8SettingsResult
+    permission: admin
+schema:
+  V8Features:
+    fields:
+      success: boolean
+      version: string
+      hash: string
+      features: object
+  V8TaskList:
+    fields:
+      success: boolean
+      tasks: object[]
+      total: integer
+  V8TaskResult:
+    fields:
+      success: boolean
+      task: object
+  V8TaskLogs:
+    fields:
+      success: boolean
+      logs: object[]
+  V8TransferInput:
+    fields:
+      sourceType: string?
+      sourceHostId: string?
+      sourcePath: string?
+      destinationType: string?
+      destinationHostId: string?
+      destinationPath: string?
+      size: integer?
+      checksum: string?
+  V8TransferList:
+    fields:
+      success: boolean
+      tasks: object[]
+  V8TransferResult:
+    fields:
+      success: boolean
+      task: object
+  V8AuditList:
+    fields:
+      success: boolean
+      events: object[]
+      hasMore: boolean?
+  V8UserList:
+    fields:
+      success: boolean
+      users: object[]
+  V8UserInput:
+    fields:
+      username: string
+      password: string
+      role: string
+  V8UserUpdate:
+    fields:
+      role: string?
+      status: string?
+  V8PasswordInput:
+    fields:
+      password: string
+  V8UserResult:
+    fields:
+      success: boolean
+      user: object
+  V8UserHosts:
+    fields:
+      success: boolean
+      hostIds: string[]
+  V8HostGrant:
+    fields:
+      hostId: string
+  V8SettingsResult:
+    fields:
+      success: boolean
+      settings: object

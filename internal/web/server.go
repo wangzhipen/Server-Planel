@@ -457,11 +457,8 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 			return
 		}
 		hostID := ""
-		if strings.HasPrefix(request.URL.Path, "/api/v8/hosts/") || strings.HasPrefix(request.URL.Path, "/api/v8/core/hosts/") {
+		if strings.HasPrefix(request.URL.Path, "/api/v8/hosts/") {
 			hostID = v8HostID(request.URL.Path)
-			if hostID == "" && strings.HasPrefix(request.URL.Path, "/api/v8/core/hosts/") {
-				hostID = strings.Split(strings.Trim(strings.TrimPrefix(request.URL.Path, "/api/v8/core/hosts/"), "/"), "/")[0]
-			}
 		}
 		if hostID == "" && (request.URL.Path == "/api/v8/ai/diagnostics" || request.URL.Path == "/api/v8/mcp/invoke") {
 			hostID = v8BodyHostID(request)
@@ -517,6 +514,9 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	}
 	v8api.RegisterAIRoutes(gateway.API(), v8api.NewAIHandler(aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit)))
 	v8api.RegisterSessionRoutes(gateway.API(), v8api.NewSessionHandler())
+	v8api.RegisterWorkflowRoutes(gateway.API(), v8api.NewWorkflowHandler(s.services.TaskCenter, s.services.Transfers, s.services.TransferCoordinator, s.services.Auth, s.services.Hosts, s.services.Audit, s.services.Settings))
+	v8api.RegisterSoftwareRoutes(gateway.API(), v8api.NewSoftwareHandler(s.services.Software))
+	v8api.RegisterDatabaseRoutes(gateway.API(), v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter))
 	// Runtime metadata is part of the protected V8 surface. Keeping it behind
 	// the same gateway ensures the frontend never needs an unversioned endpoint.
 	gateway.API().GET("/runtime", func(c *gin.Context) { s.runtimeAPI(c.Writer, c.Request) })
@@ -526,87 +526,62 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	// otherwise the V8-only router would return a misleading 404.
 	gateway.API().POST("/agent/enrollment-token", func(c *gin.Context) { s.agentEnrollmentToken(c.Writer, c.Request) })
 	gateway.API().GET("/agent/windows/bootstrap.ps1", func(c *gin.Context) { s.windowsBootstrapScript(c.Writer, c.Request) })
-	// The React application keeps a single V8 API surface. Some mature core
-	// capabilities still use the existing service implementations, so expose
-	// them behind a protected /api/v8/core/* route and translate internally.
-	// This keeps browser traffic version-consistent while preserving the
-	// established authorization and task semantics in those handlers.
-	gateway.API().Any("/core/*path", func(c *gin.Context) {
-		legacyPath := v8CoreLegacyPath(c.Request.URL.Path)
-		if legacyPath == "" {
-			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "V8 core route not found"})
-			return
-		}
-		clone := c.Request.Clone(c.Request.Context())
-		urlCopy := *c.Request.URL
-		urlCopy.Path = legacyPath
-		urlCopy.RawPath = ""
-		clone.URL = &urlCopy
-		s.mux.ServeHTTP(c.Writer, clone)
-	})
 	return gateway
-}
-
-// v8CoreLegacyPath translates the internal implementation path for the V8
-// core facade. The translation never leaves the server; clients only see V8.
-func v8CoreLegacyPath(path string) string {
-	const prefix = "/api/v8/core/"
-	if !strings.HasPrefix(path, prefix) {
-		return ""
-	}
-	remainder := strings.TrimPrefix(path, prefix)
-	if remainder == "" || strings.Contains(remainder, "//") || !isAllowedV8CoreRemainder(remainder) {
-		return ""
-	}
-	// These two read-only capabilities originated in the V7 workspace/runtime
-	// handlers. They remain behind the V8 facade for compatibility with the
-	// React core data model.
-	if strings.HasSuffix(remainder, "/workspace") || remainder == "features" {
-		return "/api/v7/" + remainder
-	}
-	return "/api/v4/" + remainder
-}
-
-// isAllowedV8CoreRemainder keeps the compatibility facade closed to the
-// mature core routes that the generated React client actually uses. Without
-// this allow-list an authenticated caller could probe arbitrary V4/V7 paths
-// through /api/v8/core/*, bypassing the version boundary's route contract.
-func isAllowedV8CoreRemainder(remainder string) bool {
-	if strings.ContainsAny(remainder, "\\?#") || strings.Contains(remainder, "..") {
-		return false
-	}
-	for _, prefix := range []string{
-		"dashboard", "features", "hosts", "tasks", "transfers", "software",
-		"audit", "alerts", "notifications", "users", "settings", "backups", "database",
-		"apps", "plugins", "credentials", "runtime", "license", "health-checks",
-		"automation", "diagnostics", "updates", "search", "quick-actions",
-	} {
-		if remainder == prefix || strings.HasPrefix(remainder, prefix+"/") {
-			return true
-		}
-	}
-	return false
 }
 
 // v8RoutePermission is the single Gateway policy table. It is intentionally
 // independent from Gin route registration so the contract coverage test can
 // verify every generated V8 route is fail-closed and authorized.
 func v8RoutePermission(path, method string) (string, bool) {
-	if strings.HasPrefix(path, "/api/v8/core/") {
-		// Host-scoped core calls must pass the V8 host resolver before the
-		// compatibility adapter dispatches to a mature service implementation.
-		if strings.HasPrefix(path, "/api/v8/core/hosts/") {
-			return "host-access", v8CoreLegacyPath(path) != ""
+	if path == "/api/v8/tasks" && method == http.MethodGet || path == "/api/v8/audit" && method == http.MethodGet {
+		return "authenticated", true
+	}
+	if strings.HasPrefix(path, "/api/v8/tasks/") {
+		parts := strings.Split(strings.TrimPrefix(path, "/api/v8/tasks/"), "/")
+		if len(parts) == 1 && method == http.MethodGet || len(parts) == 2 && parts[1] == "logs" && method == http.MethodGet || len(parts) == 2 && (parts[1] == "cancel" || parts[1] == "retry") && method == http.MethodPost {
+			return "authenticated", parts[0] != ""
 		}
-		// These domains have identity or secret-bearing mutations in the old
-		// handlers. Do not let the compatibility facade weaken their V8 policy;
-		// callers must use their generated V8 endpoints instead.
-		for _, sensitive := range []string{"credentials", "users", "settings"} {
-			if path == "/api/v8/core/"+sensitive || strings.HasPrefix(path, "/api/v8/core/"+sensitive+"/") {
-				return "", false
-			}
+	}
+	if path == "/api/v8/transfers" && (method == http.MethodGet || method == http.MethodPost) {
+		return "authenticated", true
+	}
+	if strings.HasPrefix(path, "/api/v8/transfers/") {
+		parts := strings.Split(strings.TrimPrefix(path, "/api/v8/transfers/"), "/")
+		if len(parts) == 1 && method == http.MethodGet || len(parts) == 2 && (parts[1] == "start" || parts[1] == "resume" || parts[1] == "cancel") && method == http.MethodPost {
+			return "authenticated", parts[0] != ""
 		}
-		return "authenticated", v8CoreLegacyPath(path) != ""
+	}
+	if path == "/api/v8/users" {
+		if method == http.MethodGet || method == http.MethodPost {
+			return "admin", true
+		}
+	}
+	if strings.HasPrefix(path, "/api/v8/users/") {
+		parts := strings.Split(strings.TrimPrefix(path, "/api/v8/users/"), "/")
+		if len(parts) == 1 && (method == http.MethodPut || method == http.MethodDelete) || len(parts) == 2 && parts[1] == "password" && method == http.MethodPut || len(parts) == 2 && parts[1] == "hosts" && (method == http.MethodGet || method == http.MethodPost) || len(parts) == 3 && parts[1] == "hosts" && method == http.MethodDelete {
+			return "admin", parts[0] != ""
+		}
+	}
+	if path == "/api/v8/settings/panel" && (method == http.MethodGet || method == http.MethodPut) {
+		return "admin", true
+	}
+	if path == "/api/v8/features" && method == http.MethodGet {
+		return "authenticated", true
+	}
+	if path == "/api/v8/software/catalog" && method == http.MethodGet || path == "/api/v8/software/tasks" && method == http.MethodGet {
+		return "authenticated", true
+	}
+	if path == "/api/v8/software/tasks" && method == http.MethodPost || path == "/api/v8/software/installed" && method == http.MethodGet || path == "/api/v8/software/preflight" && method == http.MethodPost {
+		return "host-access", true
+	}
+	if strings.HasPrefix(path, "/api/v8/software/tasks/") {
+		parts := strings.Split(strings.TrimPrefix(path, "/api/v8/software/tasks/"), "/")
+		if len(parts) == 1 && method == http.MethodGet || len(parts) == 2 && parts[1] == "logs" && method == http.MethodGet || len(parts) == 2 && parts[1] == "events" && method == http.MethodGet || len(parts) == 2 && (parts[1] == "start" || parts[1] == "cancel") && method == http.MethodPost {
+			return "authenticated", parts[0] != ""
+		}
+	}
+	if permission, covered := v8DatabaseRoutePermission(path, method); covered {
+		return permission, true
 	}
 	if path == "/api/v8/session" && method == http.MethodGet {
 		return "authenticated", true
@@ -860,11 +835,49 @@ func v8RoutePermission(path, method string) (string, bool) {
 	return "", false
 }
 
+// v8DatabaseRoutePermission mirrors the generated database contract exactly.
+// Keep unknown database paths fail-closed; a broad prefix check would allow a
+// future typo or unsupported verb to bypass the gateway policy table.
+func v8DatabaseRoutePermission(path, method string) (string, bool) {
+	const prefix = "/api/v8/hosts/"
+	if !strings.HasPrefix(path, prefix) {
+		return "", false
+	}
+	parts := strings.Split(strings.TrimPrefix(path, prefix), "/")
+	if len(parts) < 3 || parts[0] == "" || parts[1] != "database" {
+		return "", false
+	}
+	nonEmpty := func(value string) bool { return strings.TrimSpace(value) != "" }
+	switch {
+	case len(parts) == 3 && parts[2] == "databases" && (method == http.MethodGet || method == http.MethodPost):
+		return "host-access", true
+	case len(parts) == 4 && parts[2] == "databases" && method == http.MethodDelete && nonEmpty(parts[3]):
+		return "host-access", true
+	case len(parts) == 3 && parts[2] == "users" && (method == http.MethodGet || method == http.MethodPost):
+		return "host-access", true
+	case len(parts) == 4 && parts[2] == "users" && method == http.MethodDelete && nonEmpty(parts[3]):
+		return "host-access", true
+	case len(parts) == 5 && parts[2] == "users" && nonEmpty(parts[3]) && parts[4] == "password" && method == http.MethodPut:
+		return "host-access", true
+	case len(parts) == 5 && parts[2] == "users" && nonEmpty(parts[3]) && parts[4] == "permissions" && (method == http.MethodGet || method == http.MethodPost):
+		return "host-access", true
+	case len(parts) == 3 && parts[2] == "backup" && method == http.MethodPost:
+		return "host-access", true
+	case len(parts) == 3 && parts[2] == "restore" && method == http.MethodPost:
+		return "host-access", true
+	case len(parts) == 3 && parts[2] == "backups" && method == http.MethodGet:
+		return "host-access", true
+	case len(parts) == 5 && parts[2] == "backups" && nonEmpty(parts[3]) && parts[4] == "download" && method == http.MethodGet:
+		return "host-access", true
+	case len(parts) == 4 && parts[2] == "backups" && nonEmpty(parts[3]) && method == http.MethodDelete:
+		return "host-access", true
+	default:
+		return "", false
+	}
+}
+
 func v8HostID(path string) string {
 	const prefix = "/api/v8/hosts/"
-	if strings.HasPrefix(path, "/api/v8/core/hosts/") {
-		path = strings.Replace(path, "/api/v8/core/hosts/", "/api/v8/hosts/", 1)
-	}
 	if !strings.HasPrefix(path, prefix) {
 		return ""
 	}

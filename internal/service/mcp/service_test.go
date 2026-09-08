@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	core "github.com/dapenginfo/server-panel-v4/internal/mcp"
@@ -41,8 +40,5 @@ func TestServiceUsesRegistryAndGatewaySeams(t *testing.T) {
 	result, err := service.Invoke(context.Background(), core.User{ID: "u1"}, "host-1", "linux.host.info", nil)
 	if err != nil || result.(map[string]any)["ok"] != true {
 		t.Fatalf("unexpected invoke result: %#v %v", result, err)
-	}
-	if _, err := service.Install(context.Background(), core.User{ID: "member", Role: "member"}, core.Manifest{ID: "blocked"}); !errors.Is(err, core.ErrDenied) {
-		t.Fatalf("member install error=%v, want denial", err)
 	}
 }

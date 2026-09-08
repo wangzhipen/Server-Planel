@@ -3,7 +3,6 @@ package ai
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -22,17 +21,7 @@ type Config struct {
 	AllowPrivate bool
 	HTTPClient   *http.Client
 	Context      func(context.Context, string, string, string, string) (string, error)
-	Trace        func(context.Context, TraceEvent)
 	Now          func() time.Time
-}
-
-// TraceEvent is a privacy-safe timing marker for one AI request. It contains
-// no prompt, provider key, host output, or tool payload; callers may use it to
-// correlate the user-visible stream with server-side latency diagnostics.
-type TraceEvent struct {
-	RequestID string
-	Stage     string
-	ElapsedMS int64
 }
 
 // MCPTool is the provider-neutral, JSON-safe projection of a server-owned
@@ -50,11 +39,10 @@ type MCPBridge struct {
 }
 
 type Service struct {
-	db      *sql.DB
-	cfg     Config
-	store   *ProviderStore
-	mcp     MCPBridge
-	initErr error
+	db    *sql.DB
+	cfg   Config
+	store *ProviderStore
+	mcp   MCPBridge
 }
 
 func (s *Service) SetMCPBridge(bridge MCPBridge) {
@@ -90,26 +78,10 @@ func NewService(db *sql.DB, cfg Config) *Service {
 	}
 	service := &Service{db: db, cfg: cfg}
 	if db != nil {
-		service.initErr = ensureSchema(context.Background(), db)
+		_ = ensureSchema(context.Background(), db)
+		_ = ensureCapabilitySchema(context.Background(), db)
 	}
 	return service
-}
-
-func (s *Service) ready() error {
-	if s == nil || s.db == nil {
-		return ErrUnavailable
-	}
-	if s.initErr != nil {
-		return fmt.Errorf("AI storage is unavailable: %w", s.initErr)
-	}
-	return nil
-}
-
-// Ready exposes the storage/schema health used by the runtime readiness
-// endpoint. Callers should not infer readiness from a non-nil service alone:
-// schema initialization can fail while the process is still running.
-func (s *Service) Ready() error {
-	return s.ready()
 }
 
 // Providers returns the browser-safe provider list: registry providers first,
@@ -154,8 +126,8 @@ func (s *Service) resolveProvider(ctx context.Context, providerID string) (baseU
 }
 
 func (s *Service) CreateConversation(ctx context.Context, userID, title, hostID string) (Conversation, error) {
-	if err := s.ready(); err != nil {
-		return Conversation{}, err
+	if s == nil || s.db == nil {
+		return Conversation{}, ErrUnavailable
 	}
 	userID, title, hostID = strings.TrimSpace(userID), strings.TrimSpace(title), strings.TrimSpace(hostID)
 	if userID == "" || title == "" || len(title) > 160 || len(hostID) > 128 {
@@ -170,15 +142,15 @@ func (s *Service) CreateConversation(ctx context.Context, userID, title, hostID 
 }
 
 func (s *Service) ListConversations(ctx context.Context, userID string, limit, offset int) ([]Conversation, int, error) {
-	if err := s.ready(); err != nil {
-		return nil, 0, err
+	if s == nil || s.db == nil {
+		return nil, 0, ErrUnavailable
 	}
 	return listConversations(ctx, s.db, userID, limit, offset)
 }
 
 func (s *Service) GetConversation(ctx context.Context, userID, id string) (Conversation, error) {
-	if err := s.ready(); err != nil {
-		return Conversation{}, err
+	if s == nil || s.db == nil {
+		return Conversation{}, ErrUnavailable
 	}
 	item, err := getConversation(ctx, s.db, userID, id)
 	if err == sql.ErrNoRows {
@@ -188,9 +160,6 @@ func (s *Service) GetConversation(ctx context.Context, userID, id string) (Conve
 }
 
 func (s *Service) UpdateConversation(ctx context.Context, userID, id, title, hostID string) (Conversation, error) {
-	if err := s.ready(); err != nil {
-		return Conversation{}, err
-	}
 	item, err := s.GetConversation(ctx, userID, id)
 	if err != nil {
 		return Conversation{}, err
@@ -212,15 +181,15 @@ func (s *Service) UpdateConversation(ctx context.Context, userID, id, title, hos
 }
 
 func (s *Service) DeleteConversation(ctx context.Context, userID, id string) error {
-	if err := s.ready(); err != nil {
-		return err
+	if s == nil || s.db == nil {
+		return ErrUnavailable
 	}
 	return deleteConversation(ctx, s.db, userID, id)
 }
 
 func (s *Service) AddMessage(ctx context.Context, userID, conversationID string, item Message) (Message, error) {
-	if err := s.ready(); err != nil {
-		return Message{}, err
+	if s == nil || s.db == nil {
+		return Message{}, ErrUnavailable
 	}
 	item.Role, item.Content = strings.TrimSpace(item.Role), strings.TrimSpace(item.Content)
 	if (item.Role != "user" && item.Role != "assistant") || item.Content == "" || len(item.Content) > 12000 {
@@ -230,21 +199,21 @@ func (s *Service) AddMessage(ctx context.Context, userID, conversationID string,
 }
 
 func (s *Service) Messages(ctx context.Context, userID, conversationID string, limit, offset int) ([]Message, error) {
-	if err := s.ready(); err != nil {
-		return nil, err
+	if s == nil || s.db == nil {
+		return nil, ErrUnavailable
 	}
 	return listMessages(ctx, s.db, userID, conversationID, limit, offset)
 }
 func (s *Service) UsageSummary(ctx context.Context, userID string, from time.Time) (UsageSummary, error) {
-	if err := s.ready(); err != nil {
-		return UsageSummary{}, err
+	if s == nil || s.db == nil {
+		return UsageSummary{}, ErrUnavailable
 	}
 	return usageSummary(ctx, s.db, userID, from)
 }
 
 func (s *Service) RecordUsage(ctx context.Context, item usageRecord) error {
-	if err := s.ready(); err != nil {
-		return err
+	if s == nil || s.db == nil {
+		return ErrUnavailable
 	}
 	if item.CreatedAt.IsZero() {
 		item.CreatedAt = s.cfg.Now().UTC()

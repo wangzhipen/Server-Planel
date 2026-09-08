@@ -13,27 +13,17 @@ const (
 )
 
 type Task struct {
-	ID              string    `json:"id"`
-	UserID          string    `json:"userId"`
-	HostID          string    `json:"hostId"`
-	HostName        string    `json:"hostName"`
-	HostAddress     string    `json:"hostAddress"`
-	Operation       string    `json:"operation"`
-	Software        string    `json:"softwareId"`
-	Version         string    `json:"version"`
-	TargetDir       string    `json:"targetDir"`
-	Status          Status    `json:"status"`
-	Phase           string    `json:"phase"`
-	Progress        int       `json:"progress"`
-	Attempt         int       `json:"attempt"`
-	CancelRequested bool      `json:"cancelRequested"`
-	ExitCode        *int      `json:"exitCode,omitempty"`
-	ErrorCode       string    `json:"errorCode,omitempty"`
-	ErrorMessage    string    `json:"errorMessage,omitempty"`
-	Message         string    `json:"message,omitempty"`
-	CreatedAt       time.Time `json:"createdAt"`
-	StartedAt       time.Time `json:"startedAt"`
-	FinishedAt      time.Time `json:"finishedAt"`
+	ID, UserID, HostID, HostName, HostAddress string
+	Operation, Software, Version              string
+	TargetDir                                 string
+	Status                                    Status
+	Phase                                     string
+	Progress                                  int
+	Attempt                                   int
+	CancelRequested                           bool
+	ExitCode                                  *int
+	ErrorCode, ErrorMessage, Message          string
+	CreatedAt, StartedAt, FinishedAt          time.Time
 }
 
 type Log struct {

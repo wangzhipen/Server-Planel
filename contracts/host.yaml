@@ -6,49 +6,15 @@ routes:
     path: /api/v8/hosts
     response: V8HostList
     permission: authenticated
-  - name: hosts.create
-    method: POST
-    path: /api/v8/hosts
-    request: V8HostInput
-    response: V8HostResult
-    permission: admin
   - name: hosts.detail
     method: GET
     path: /api/v8/hosts/{hostId}
     response: V8Host
     permission: host-access
-  - name: hosts.update
-    method: PATCH
-    path: /api/v8/hosts/{hostId}
-    request: V8HostInput
-    response: V8HostResult
-    permission: admin
-  - name: hosts.delete
-    method: DELETE
-    path: /api/v8/hosts/{hostId}
-    request: V8HostConfirmRequest
-    response: V8Result
-    permission: admin
   - name: hosts.capabilities
     method: GET
     path: /api/v8/hosts/{hostId}/capabilities
     response: V8HostCapabilities
-    permission: host-access
-  - name: hosts.operations
-    method: POST
-    path: /api/v8/hosts/{hostId}/operations/{area}
-    request: V8HostOperationRequest
-    response: V8HostOperationResult
-    permission: host-access
-  - name: hosts.monitor.current
-    method: GET
-    path: /api/v8/hosts/{hostId}/monitor/current
-    response: V8MonitorCurrent
-    permission: host-access
-  - name: hosts.monitor.history
-    method: GET
-    path: /api/v8/hosts/{hostId}/monitor/history
-    response: V8MonitorHistory
     permission: host-access
   - name: hosts.services
     method: GET
@@ -73,19 +39,6 @@ routes:
     response: V8ServiceActionResult
     permission: host-access
 schema:
-  V8HostInput:
-    fields:
-      id: string?
-      name: string
-      address: string
-      connectionMode: string
-      os: string
-      environment: string
-      monitorType: string
-      sshPort: integer
-      rdpPort: integer
-      credentialId: string
-      enabled: boolean
   V8Host:
     fields:
       id: string
@@ -98,16 +51,6 @@ schema:
       sshPort: integer
       rdpPort: integer
       enabled: boolean
-  V8HostResult:
-    fields:
-      success: boolean
-      host: V8Host
-  V8HostConfirmRequest:
-    fields:
-      confirm: boolean
-  V8Result:
-    fields:
-      success: boolean
   V8HostList:
     fields:
       success: boolean
@@ -120,36 +63,6 @@ schema:
       system: V8HostSystemInfo
       software: V8HostSoftwareCapability[]
       services: V8HostServiceCapability[]
-  V8HostOperationRequest:
-    fields:
-      area: string
-      action: string
-      name: string?
-      pid: integer?
-      confirm: boolean?
-      schedule: string?
-      command: string?
-      scope: string?
-      user: string?
-      domain: string?
-      root: string?
-      proxy: string?
-  V8HostOperationResult:
-    fields:
-      success: boolean
-      hostId: string
-      area: string
-      action: string
-      result: object
-  V8MonitorCurrent:
-    fields:
-      success: boolean
-      sample: object
-  V8MonitorHistory:
-    fields:
-      success: boolean
-      range: string
-      points: object[]
   V8HostAgentStatus:
     fields:
       agentId: string
@@ -184,9 +97,6 @@ schema:
       canStart: boolean
       canStop: boolean
       canRestart: boolean
-      canReload: boolean
-      canEnable: boolean
-      canDisable: boolean
       restartRequiresConfirmation: boolean
   V8ServiceList:
     fields:
@@ -205,8 +115,6 @@ schema:
       confirm: boolean
   V8ServiceActionRequest:
     fields:
-      hostId: string
-      serviceName: string
       action: string
       confirm: boolean
   V8ServiceActionResult:

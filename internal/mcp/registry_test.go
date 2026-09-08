@@ -134,20 +134,6 @@ func TestSensitiveFilterFailsClosedOnCyclicContainers(t *testing.T) {
 	}
 }
 
-func TestOutputShapeRejectsUnboundedDepthAndFanout(t *testing.T) {
-	deep := any("leaf")
-	for i := 0; i < maxOutputDepth+1; i++ {
-		deep = map[string]any{"next": deep}
-	}
-	if outputWithinLimits(deep) {
-		t.Fatal("deep MCP output was accepted")
-	}
-	wide := make([]any, maxOutputNodes+1)
-	if outputWithinLimits(wide) {
-		t.Fatal("wide MCP output was accepted")
-	}
-}
-
 func TestRegistryContractHashTracksManifestState(t *testing.T) {
 	builtins := NewRegistry(nil)
 	if err := builtins.Register(NewLinuxConnector(nil)); err != nil {

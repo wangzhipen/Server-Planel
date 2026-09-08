@@ -51,13 +51,6 @@ func TestCredentialAPIStoresSecretsServerSideAndReturnsReferenceOnly(t *testing.
 	if err != nil || secret.Password != "secret" || secret.Username != "root" {
 		t.Fatalf("server-side secret=%#v err=%v", secret, err)
 	}
-	publicRequest := httptest.NewRequest(http.MethodGet, "/api/v8/credentials", nil)
-	publicRequest.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
-	publicResponse := httptest.NewRecorder()
-	NewServer(services).ServeHTTP(publicResponse, publicRequest)
-	if publicResponse.Code != http.StatusOK || !strings.Contains(publicResponse.Body.String(), body.Credential.ID) || strings.Contains(publicResponse.Body.String(), "secret") {
-		t.Fatalf("public credential response=%d %s", publicResponse.Code, publicResponse.Body.String())
-	}
 	if len(auditStore.events) != 1 || auditStore.events[0].Action != "credential.create" || auditStore.events[0].Target != "managed-value" || auditStore.events[0].Message != "stored" {
 		t.Fatalf("credential audit=%#v", auditStore.events)
 	}

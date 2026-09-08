@@ -13,13 +13,6 @@ import (
 
 func acceptTestHostKey(string, net.Addr, ssh.PublicKey) error { return nil }
 
-func TestSSHClientBusyHostDefaultsStayBounded(t *testing.T) {
-	client := NewSSHClient(SSHClientOptions{})
-	if client.options.ConnectTimeout != 20*time.Second || client.options.HandshakeTimeout != 20*time.Second || client.options.CommandTimeout != 30*time.Second {
-		t.Fatalf("defaults = %#v", client.options)
-	}
-}
-
 func TestLimitedWriterConsumesInputAfterOutputLimit(t *testing.T) {
 	var output bytes.Buffer
 	writer := &limitedWriter{writer: &output, remaining: 2}

@@ -1,0 +1,100 @@
+version: v8
+name: software
+routes:
+  - name: software.catalog
+    method: GET
+    path: /api/v8/software/catalog
+    response: V8SoftwareCatalog
+    permission: authenticated
+  - name: software.installed
+    method: GET
+    path: /api/v8/software/installed
+    response: V8SoftwareInstalled
+    permission: host-access
+  - name: software.preflight
+    method: POST
+    path: /api/v8/software/preflight
+    request: V8SoftwarePreflightRequest
+    response: V8SoftwarePreflightResult
+    permission: host-access
+  - name: software.tasks
+    method: GET
+    path: /api/v8/software/tasks
+    response: V8SoftwareTaskList
+    permission: authenticated
+  - name: software.task.create
+    method: POST
+    path: /api/v8/software/tasks
+    request: V8SoftwareTaskInput
+    response: V8SoftwareTaskResult
+    permission: host-access
+  - name: software.task.detail
+    method: GET
+    path: /api/v8/software/tasks/{taskId}
+    response: V8SoftwareTaskResult
+    permission: authenticated
+  - name: software.task.start
+    method: POST
+    path: /api/v8/software/tasks/{taskId}/start
+    response: V8SoftwareTaskResult
+    permission: authenticated
+  - name: software.task.cancel
+    method: POST
+    path: /api/v8/software/tasks/{taskId}/cancel
+    response: V8SoftwareTaskResult
+    permission: authenticated
+  - name: software.task.logs
+    method: GET
+    path: /api/v8/software/tasks/{taskId}/logs
+    response: V8SoftwareTaskLogs
+    permission: authenticated
+  - name: software.task.events
+    method: GET
+    path: /api/v8/software/tasks/{taskId}/events
+    response: V8SoftwareTaskEvents
+    permission: authenticated
+schema:
+  V8SoftwareCatalog:
+    fields:
+      success: boolean
+      software: object[]
+  V8SoftwareInstalled:
+    fields:
+      success: boolean
+      installed: object[]
+  V8SoftwarePreflightRequest:
+    fields:
+      hostId: string
+      softwareId: string?
+      version: string?
+      targetDir: string?
+  V8SoftwarePreflightResult:
+    fields:
+      success: boolean
+      preflight: object
+  V8SoftwareTaskInput:
+    fields:
+      hostId: string
+      operation: string
+      softwareId: string
+      version: string?
+      targetDir: string?
+  V8SoftwareTaskList:
+    fields:
+      success: boolean
+      tasks: object[]
+      total: integer
+  V8SoftwareTaskResult:
+    fields:
+      success: boolean
+      task: object
+  V8SoftwareTaskLogs:
+    fields:
+      success: boolean
+      task: object
+      logs: object[]
+  V8SoftwareTaskEvents:
+    fields:
+      success: boolean
+      task: object
+      events: object[]

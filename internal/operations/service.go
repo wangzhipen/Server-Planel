@@ -33,12 +33,9 @@ type Service struct {
 }
 
 type Result struct {
-	Area      string                  `json:"area"`
-	Action    string                  `json:"action"`
-	Output    string                  `json:"output,omitempty"`
-	Source    string                  `json:"source"`
-	Processes []protocol.ProcessEntry `json:"processes,omitempty"`
-	Ports     []protocol.PortEntry    `json:"ports,omitempty"`
+	Area, Action string
+	Output       string
+	Source       string
 }
 
 func (s *Service) Run(ctx context.Context, user hosts.User, hostID string, request protocol.OperationRequest) (Result, error) {
@@ -52,7 +49,7 @@ func (s *Service) Run(ctx context.Context, user hosts.User, hostID string, reque
 	if err := validate(request); err != nil {
 		return Result{}, err
 	}
-	if user.Role != "admin" && IsMutatingOperation(request) {
+	if user.Role != "admin" && mutatingRequest(request) {
 		return Result{}, hosts.ErrDenied
 	}
 	if host.ConnectionMode == "agent" {
@@ -61,9 +58,7 @@ func (s *Service) Run(ctx context.Context, user hosts.User, hostID string, reque
 	return s.runDirect(ctx, user, host, request)
 }
 
-// IsMutatingOperation is the single mutation predicate shared by validation,
-// role enforcement, confirmation requirements, and audit/UI callers.
-func IsMutatingOperation(request protocol.OperationRequest) bool {
+func mutatingRequest(request protocol.OperationRequest) bool {
 	area, action := strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action))
 	if area == "services" {
 		return action == "start" || action == "stop" || action == "restart" || action == "reload" || action == "enable" || action == "disable"
@@ -72,15 +67,13 @@ func IsMutatingOperation(request protocol.OperationRequest) bool {
 		return action == "terminate"
 	}
 	if area == "cron" {
-		return action == "create" || action == "update" || action == "delete" || action == "run" || action == "enable" || action == "disable"
+		return action == "create" || action == "update" || action == "delete" || action == "run"
 	}
 	if area == "website" {
 		return action == "create" || action == "update" || action == "delete" || action == "enable" || action == "disable"
 	}
 	return false
 }
-
-func mutatingRequest(request protocol.OperationRequest) bool { return IsMutatingOperation(request) }
 
 func validate(request protocol.OperationRequest) error {
 	area, action := strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action))
@@ -96,16 +89,18 @@ func validate(request protocol.OperationRequest) error {
 	if request.PID < 0 {
 		return ErrInvalidRequest
 	}
-	mutating := IsMutatingOperation(request)
+	mutating := area == "services" && (action == "start" || action == "stop" || action == "restart" || action == "reload" || action == "enable" || action == "disable") || area == "processes" && action == "terminate"
 	if area == "cron" {
 		if err := validateCronRequest(request); err != nil {
 			return err
 		}
+		mutating = action == "create" || action == "update" || action == "delete" || action == "run"
 	}
 	if area == "website" {
 		if err := validateWebsiteRequest(request); err != nil {
 			return err
 		}
+		mutating = action == "create" || action == "update" || action == "delete"
 	}
 	if area == "logs" && action != "read" {
 		return ErrInvalidRequest
@@ -147,10 +142,6 @@ func validateCronRequest(request protocol.OperationRequest) error {
 			return ErrInvalidRequest
 		}
 	case "delete":
-		if !safeCronName(request.Name) {
-			return ErrInvalidRequest
-		}
-	case "enable", "disable":
 		if !safeCronName(request.Name) {
 			return ErrInvalidRequest
 		}
@@ -236,8 +227,7 @@ func (s *Service) runDirect(ctx context.Context, user hosts.User, host hosts.Hos
 		return Result{}, err
 	}
 	output, err := client.Run(ctx, command)
-	processes, ports := structuredOperation(request.Area, request.Action, output)
-	result := Result{Area: request.Area, Action: request.Action, Output: output, Source: "direct", Processes: processes, Ports: ports}
+	result := Result{Area: request.Area, Action: request.Action, Output: output, Source: "direct"}
 	if err != nil {
 		return result, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
@@ -281,9 +271,9 @@ func (s *Service) runAgent(ctx context.Context, user hosts.User, host hosts.Host
 			if response.Error == "" {
 				return Result{}, ErrUnavailable
 			}
-			return Result{Area: response.Area, Action: response.Action, Output: response.Output, Source: "agent", Processes: response.Processes, Ports: response.Ports}, errors.New(response.Error)
+			return Result{Area: response.Area, Action: response.Action, Output: response.Output, Source: "agent"}, errors.New(response.Error)
 		}
-		return Result{Area: response.Area, Action: response.Action, Output: response.Output, Source: "agent", Processes: response.Processes, Ports: response.Ports}, nil
+		return Result{Area: response.Area, Action: response.Action, Output: response.Output, Source: "agent"}, nil
 	}
 }
 
@@ -388,7 +378,7 @@ func unixCommand(request protocol.OperationRequest) (string, error) {
 	case "processes":
 		switch request.Action {
 		case "list":
-			command = "ps -eo pid=,user=,comm=,%cpu=,%mem=,etimes=,lstart= --sort=-%cpu | head -50"
+			command = "ps -eo pid,user,comm,%cpu,%mem --sort=-%cpu | head -50"
 		case "terminate":
 			command = "sudo -n kill -TERM -- " + pid
 		default:
@@ -429,14 +419,6 @@ func unixCommand(request protocol.OperationRequest) (string, error) {
 		switch request.Action {
 		case "status":
 			command = "for service in mysql mariadb postgresql redis-server; do printf '%s ' \"$service\"; systemctl is-active \"$service\" 2>/dev/null || true; done; (mysql --version 2>/dev/null || true); (redis-server --version 2>/dev/null || true)"
-		case "redis_status":
-			// Read-only, unauthenticated probes only. Redis instances that require
-			// authentication report their availability without exposing a secret.
-			command = "printf '%s\\n' '[redis-service]' ; (systemctl is-active redis-server 2>/dev/null || true); printf '%s\\n' '[redis-version]' ; (redis-server --version 2>/dev/null || true); printf '%s\\n' '[redis-info]' ; (redis-cli -h 127.0.0.1 -p 6379 --no-auth-warning INFO server 2>/dev/null || true); (redis-cli -h 127.0.0.1 -p 6379 --no-auth-warning INFO memory 2>/dev/null || true); (redis-cli -h 127.0.0.1 -p 6379 --no-auth-warning INFO clients 2>/dev/null || true); (redis-cli -h 127.0.0.1 -p 6379 --no-auth-warning INFO persistence 2>/dev/null || true)"
-		case "postgres_status":
-			// Do not attempt a password-bearing connection in the generic
-			// operations surface; this is an installation/readiness probe.
-			command = "printf '%s\\n' '[postgres-service]' ; (systemctl is-active postgresql 2>/dev/null || true); printf '%s\\n' '[postgres-version]' ; (psql --version 2>/dev/null || true); printf '%s\\n' '[postgres-readiness]' ; (pg_isready -h 127.0.0.1 -p 5432 2>/dev/null || true)"
 		default:
 			return "", ErrInvalidRequest
 		}
@@ -532,10 +514,6 @@ func cronCommand(request protocol.OperationRequest) (string, error) {
 			return "printf '%s %s %s # panel:%s\\n' " + shellQuote(request.Schedule) + " " + shellQuote(request.User) + " " + shellQuote(request.Command) + " " + name + " | sudo -n tee " + shellQuote(path) + " >/dev/null && sudo -n chmod 0644 " + shellQuote(path), nil
 		case "delete":
 			return "sudo -n rm -f -- " + shellQuote(path), nil
-		case "disable":
-			return "if sudo -n test -f " + shellQuote(path) + "; then sudo -n mv -- " + shellQuote(path) + " " + shellQuote(path+".disabled") + "; fi", nil
-		case "enable":
-			return "if sudo -n test -f " + shellQuote(path+".disabled") + "; then sudo -n mv -- " + shellQuote(path+".disabled") + " " + shellQuote(path) + "; fi", nil
 		case "run":
 			return request.Command, nil
 		}
@@ -551,10 +529,6 @@ func cronCommand(request protocol.OperationRequest) (string, error) {
 		return "{ crontab -l 2>/dev/null | grep -v -- " + quotedMarker + " || true; printf '%s %s # panel:%s\\n' " + shellQuote(request.Schedule) + " " + shellQuote(request.Command) + " " + name + "; } | crontab -", nil
 	case "delete":
 		return "{ crontab -l 2>/dev/null | grep -v -- " + quotedMarker + " || true; } | crontab -", nil
-	case "disable":
-		return "{ crontab -l 2>/dev/null | awk -v marker=" + quotedMarker + " 'index($0, marker) && $0 !~ / disabled$/ { print \"# \" $0 \" disabled\"; next } { print }' || true; } | crontab -", nil
-	case "enable":
-		return "{ crontab -l 2>/dev/null | awk -v marker=" + shellQuote(marker+" disabled") + " 'index($0, marker) { sub(/^# /, \"\", $0); sub(/ disabled$/, \"\", $0); print; next } { print }' || true; } | crontab -", nil
 	case "run":
 		return request.Command, nil
 	default:
@@ -593,7 +567,7 @@ func windowsCommand(request protocol.OperationRequest) (string, error) {
 	case "processes":
 		switch request.Action {
 		case "list":
-			command = WindowsProcessCommand()
+			command = "Get-Process | Sort CPU -Descending | Select -First 50 Id,ProcessName,CPU,WorkingSet64 | Format-Table -AutoSize"
 		case "terminate":
 			command = "Stop-Process -Id " + pid
 		default:
@@ -608,7 +582,7 @@ func windowsCommand(request protocol.OperationRequest) (string, error) {
 		if request.Action != "list" && request.Action != "connections" {
 			return "", ErrInvalidRequest
 		}
-		command = WindowsPortCommand()
+		command = "Get-NetTCPConnection -ErrorAction SilentlyContinue | Select LocalAddress,LocalPort,RemoteAddress,RemotePort,State,OwningProcess | Format-Table -AutoSize"
 	default:
 		return "", ErrInvalidRequest
 	}

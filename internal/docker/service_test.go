@@ -33,29 +33,11 @@ func TestValidateRequestRejectsShellAndUnsafeTargets(t *testing.T) {
 	if err := ValidateRequestWithRoots(protocol.DockerRequest{Action: "compose_down", ComposeFile: "/srv/panel/compose.yml", Confirm: true}, []string{"/srv/panel"}); err != nil {
 		t.Fatalf("configured compose root rejected: %v", err)
 	}
-	for _, action := range []string{"compose_services", "compose_pull", "compose_start", "compose_stop", "compose_restart"} {
-		request := protocol.DockerRequest{Action: action, ComposeFile: "/srv/panel/compose.yml", Confirm: action != "compose_services"}
-		if err := ValidateRequestWithRoots(request, []string{"/srv/panel"}); err != nil {
-			t.Fatalf("%s validation=%v", action, err)
-		}
-	}
 	if err := ValidateRequest(protocol.DockerRequest{Action: "image_remove", ImageID: "sha256:abc", Confirm: true}); err != nil {
 		t.Fatalf("image removal rejected: %v", err)
 	}
 	if err := ValidateRequest(protocol.DockerRequest{Action: "volumes"}); err != nil {
 		t.Fatalf("volume listing rejected: %v", err)
-	}
-	if err := ValidateRequest(protocol.DockerRequest{Action: "networks"}); err != nil {
-		t.Fatalf("network listing rejected: %v", err)
-	}
-	if err := ValidateRequest(protocol.DockerRequest{Action: "network_create", NetworkName: "panel-net", NetworkDriver: "bridge", Confirm: true}); err != nil {
-		t.Fatalf("network creation rejected: %v", err)
-	}
-	if err := ValidateRequest(protocol.DockerRequest{Action: "network_remove", NetworkID: "panel-net", Confirm: true}); err != nil {
-		t.Fatalf("network removal rejected: %v", err)
-	}
-	if err := ValidateRequest(protocol.DockerRequest{Action: "network_remove", NetworkID: "panel-net"}); err == nil {
-		t.Fatal("network removal without confirmation was accepted")
 	}
 	if err := ValidateRequest(protocol.DockerRequest{Action: "compose_install"}); err == nil {
 		t.Fatal("compose installation without confirmation was accepted")
@@ -80,13 +62,6 @@ func TestValidateRequestRejectsShellAndUnsafeTargets(t *testing.T) {
 		if ValidateRequest(request) == nil {
 			t.Fatalf("unsafe health probe %#v was accepted", request)
 		}
-	}
-}
-
-func TestParseNetworksKeepsDriverScopeAndContainerIDs(t *testing.T) {
-	networks := ParseNetworks(`{"ID":"abc","Name":"panel-net","Driver":"bridge","Scope":"local","Containers":{"container-1":{"Name":"web"}}}`)
-	if len(networks) != 1 || networks[0].NetworkID != "abc" || networks[0].Driver != "bridge" || len(networks[0].Containers) != 1 || networks[0].Containers[0] != "container-1" {
-		t.Fatalf("networks=%#v", networks)
 	}
 }
 

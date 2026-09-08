@@ -13,22 +13,19 @@ import (
 var ErrAgentOnly = errors.New("deployment requires an Agent-connected host")
 
 type Environment struct {
-	OS               string   `json:"os"`
-	OSVersion        string   `json:"osVersion"`
-	Architecture     string   `json:"architecture"`
-	PackageManager   string   `json:"packageManager"`
-	DockerInstalled  bool     `json:"dockerInstalled"`
-	DockerRunning    bool     `json:"dockerRunning"`
-	DockerVersion    string   `json:"dockerVersion"`
-	ComposeAvailable bool     `json:"composeAvailable"`
-	ComposeCommand   string   `json:"composeCommand"`
-	Systemd          bool     `json:"systemd"`
-	Capabilities     []string `json:"capabilities"`
-	Online           bool     `json:"online"`
-	OnlineKnown      bool     `json:"onlineKnown"`
-	DiskBytes        int64    `json:"diskBytes"`
-	MemoryBytes      int64    `json:"memoryBytes"`
-	Ports            []int    `json:"ports"`
+	OS               string `json:"os"`
+	OSVersion        string `json:"osVersion"`
+	Architecture     string `json:"architecture"`
+	PackageManager   string `json:"packageManager"`
+	DockerInstalled  bool   `json:"dockerInstalled"`
+	DockerRunning    bool   `json:"dockerRunning"`
+	DockerVersion    string `json:"dockerVersion"`
+	ComposeAvailable bool   `json:"composeAvailable"`
+	ComposeCommand   string `json:"composeCommand"`
+	Systemd          bool   `json:"systemd"`
+	DiskBytes        int64  `json:"diskBytes"`
+	MemoryBytes      int64  `json:"memoryBytes"`
+	Ports            []int  `json:"ports"`
 }
 
 type PrerequisiteResult struct {
@@ -93,7 +90,7 @@ func (d AgentEnvironmentDetector) Detect(ctx context.Context, user hosts.User, h
 	if strings.ToLower(strings.TrimSpace(host.ConnectionMode)) != "agent" {
 		return Environment{}, ErrAgentOnly
 	}
-	result := Environment{OS: normalizeOS(host.OS), OSVersion: "unknown", PackageManager: packageManagerFor(host.OS), Ports: []int{}, Capabilities: []string{}}
+	result := Environment{OS: normalizeOS(host.OS), OSVersion: "unknown", PackageManager: packageManagerFor(host.OS), Ports: []int{}}
 	if d.Agents == nil {
 		return result, nil
 	}
@@ -101,8 +98,6 @@ func (d AgentEnvironmentDetector) Detect(ctx context.Context, user hosts.User, h
 	if err != nil {
 		return Environment{}, err
 	}
-	result.OnlineKnown = true
-	result.Online = strings.EqualFold(strings.TrimSpace(record.Status), "online")
 	if record.Identity.OS != "" {
 		result.OS = normalizeOS(record.Identity.OS)
 	}
@@ -113,9 +108,6 @@ func (d AgentEnvironmentDetector) Detect(ctx context.Context, user hosts.User, h
 	result.PackageManager = packageManagerFor(result.OS)
 	for _, capability := range record.Identity.Capabilities {
 		capability = strings.TrimSpace(capability)
-		if capability != "" {
-			result.Capabilities = append(result.Capabilities, capability)
-		}
 		if strings.EqualFold(capability, "docker") || strings.EqualFold(capability, "docker_management") {
 			result.DockerInstalled = true
 		}
@@ -131,12 +123,10 @@ func (d AgentEnvironmentDetector) Detect(ctx context.Context, user hosts.User, h
 		if err := d.Docker.ValidateRequest(request); err == nil {
 			if response, err := d.Docker.Execute(ctx, user, host.ID, request); err == nil && response.Success && response.Status.Installed {
 				result.DockerInstalled = true
-				result.Capabilities = appendCapability(result.Capabilities, "docker_management")
 				result.DockerRunning = response.Status.Running
 				result.DockerVersion = response.Status.Version
 				result.ComposeAvailable = strings.TrimSpace(response.Status.ComposeVersion) != ""
 				if result.ComposeAvailable {
-					result.Capabilities = appendCapability(result.Capabilities, "docker_compose")
 					result.ComposeCommand = "docker compose"
 					if strings.Contains(strings.ToLower(response.Status.ComposeVersion), "docker-compose") {
 						result.ComposeCommand = "docker-compose"
@@ -146,15 +136,6 @@ func (d AgentEnvironmentDetector) Detect(ctx context.Context, user hosts.User, h
 		}
 	}
 	return result, nil
-}
-
-func appendCapability(values []string, value string) []string {
-	for _, item := range values {
-		if strings.EqualFold(item, value) {
-			return values
-		}
-	}
-	return append(values, value)
 }
 
 type StaticEnvironmentDetector Environment

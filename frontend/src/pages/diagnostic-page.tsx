@@ -14,7 +14,6 @@ import {
   v8Api,
   type V8AIDiagnosticRequest,
 } from "@/api/v8";
-import { coreApi } from "@/api/core";
 import { useAsync } from "@/hooks/use-async";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
@@ -182,7 +181,7 @@ export function DiagnosticPage({
   );
   const history = useAsync(
     (signal) =>
-      coreApi
+      v8Api
         .listAudit({ signal })
         .then((response) => requireSuccess(response, t("errors.diagnostic"))),
     [t],

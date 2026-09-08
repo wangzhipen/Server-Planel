@@ -1,5 +1,5 @@
-// Package server owns the versioned HTTP gateway. It provides the V8 API seam
-// while the web mux remains the fallback for non-V8 pages and sockets.
+// Package server owns the versioned HTTP gateway. It provides the V8 seam
+// while the legacy web mux remains the fallback for all existing routes.
 package server
 
 import (
@@ -39,7 +39,7 @@ type PermissionChecker func(context.Context, Principal, *http.Request) error
 type Auditor func(context.Context, Principal, *http.Request, int)
 
 // Config describes the gateway seam. Legacy is kept outside Gin's business
-// routes so the V8 surface can evolve independently from page handlers.
+// routes so V4/V7 behavior remains unchanged during the migration.
 type Config struct {
 	Legacy              http.Handler
 	Authenticate        Authenticator
@@ -240,19 +240,6 @@ func (l *RateLimiter) allow(key string) bool {
 	now := time.Now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	// Bound memory for scanners and short-lived clients. Expired entries are
-	// cheap to discard while the lock is held; if the cap is still reached,
-	// fail closed for a new key until an existing window expires.
-	if _, exists := l.items[key]; !exists && len(l.items) >= 4096 {
-		for itemKey, item := range l.items {
-			if item.started.IsZero() || now.Sub(item.started) >= l.window {
-				delete(l.items, itemKey)
-			}
-		}
-		if len(l.items) >= 4096 {
-			return false
-		}
-	}
 	item := l.items[key]
 	if item.started.IsZero() || now.Sub(item.started) >= l.window {
 		l.items[key] = rateWindow{started: now, count: 1}
@@ -264,16 +251,6 @@ func (l *RateLimiter) allow(key string) bool {
 	item.count++
 	l.items[key] = item
 	return true
-}
-
-// Allow exposes the same bounded limiter to the V8 WebSocket boundary. Web
-// sockets do not pass through Gin's HTTP middleware, so they must share the
-// gateway's admission policy explicitly.
-func (l *RateLimiter) Allow(request *http.Request) bool {
-	if l == nil || request == nil {
-		return true
-	}
-	return l.allow(clientKey(request))
 }
 
 func clientKey(request *http.Request) string {

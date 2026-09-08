@@ -9,7 +9,7 @@ import {
   Trash2,
   UserPlus,
 } from "lucide-react";
-import { coreApi } from "@/api/core";
+
 import { v8Api } from "@/api/v8";
 import { useAsync } from "@/hooks/use-async";
 import { useTaskPolling } from "@/hooks/use-task-polling";
@@ -114,7 +114,7 @@ export function ProductTransfersPage() {
   );
   const transfers = useAsync(
     (signal) =>
-      coreApi
+      v8Api
         .listTransfers({ signal })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
@@ -134,7 +134,7 @@ export function ProductTransfersPage() {
   const detail = useAsync(
     (signal) =>
       selectedId
-        ? coreApi
+        ? v8Api
             .getTransfer(selectedId, { signal })
             .then((response) =>
               requireSuccess(response, t("core.operationFailed")),
@@ -177,7 +177,7 @@ export function ProductTransfersPage() {
     setActing(true);
     try {
       requireSuccess(
-        await coreApi.createTransfer({
+        await v8Api.createTransfer({
           sourceHostId,
           destinationHostId,
           sourcePath,
@@ -202,17 +202,17 @@ export function ProductTransfersPage() {
     try {
       if (action === "start")
         requireSuccess(
-          await coreApi.startTransfer(id),
+          await v8Api.startTransfer(id),
           t("core.operationFailed"),
         );
       if (action === "resume")
         requireSuccess(
-          await coreApi.resumeTransfer(id),
+          await v8Api.resumeTransfer(id),
           t("core.operationFailed"),
         );
       if (action === "cancel")
         requireSuccess(
-          await coreApi.cancelTransfer(id),
+          await v8Api.cancelTransfer(id),
           t("core.operationFailed"),
         );
       toast(
@@ -568,7 +568,7 @@ export function ProductTasksPage() {
   const { toast } = useToast();
   const tasks = useAsync(
     (signal) =>
-      coreApi
+      v8Api
         .listTasks({ signal })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
@@ -580,7 +580,7 @@ export function ProductTasksPage() {
   const detail = useAsync(
     (signal) =>
       selectedId
-        ? coreApi
+        ? v8Api
             .getTask(selectedId, { signal })
             .then((response) =>
               requireSuccess(response, t("core.operationFailed")),
@@ -595,7 +595,7 @@ export function ProductTasksPage() {
   const logs = useAsync(
     (signal) =>
       selectedId
-        ? coreApi
+        ? v8Api
             .getTaskLogs(selectedId, { signal })
             .then((response) =>
               requireSuccess(response, t("core.operationFailed")),
@@ -624,12 +624,12 @@ export function ProductTasksPage() {
     try {
       if (action === "cancel")
         requireSuccess(
-          await coreApi.cancelTask(selectedId),
+          await v8Api.cancelTask(selectedId),
           t("core.operationFailed"),
         );
       else
         requireSuccess(
-          await coreApi.retryTask(selectedId),
+          await v8Api.retryTask(selectedId),
           t("core.operationFailed"),
         );
       toast(
@@ -773,7 +773,7 @@ export function ProductAuditPage() {
   const { t } = useI18n();
   const audit = useAsync(
     (signal) =>
-      coreApi
+      v8Api
         .listAudit({ signal })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
@@ -876,7 +876,7 @@ export function ProductUsersPage() {
   const { toast } = useToast();
   const users = useAsync(
     (signal) =>
-      coreApi
+      v8Api
         .listUsers({ signal })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
@@ -905,7 +905,7 @@ export function ProductUsersPage() {
     event.preventDefault();
     try {
       requireSuccess(
-        await coreApi.createUser({ username, password, role }),
+        await v8Api.createUser({ username, password, role }),
         t("core.operationFailed"),
       );
       setUsername("");
@@ -922,7 +922,7 @@ export function ProductUsersPage() {
     setSelected(user);
     try {
       const result = requireSuccess(
-        await coreApi.listUserHosts(id),
+        await v8Api.listUserHosts(id),
         t("core.operationFailed"),
       );
       setAccess(result.hostIds || []);
@@ -936,13 +936,13 @@ export function ProductUsersPage() {
     try {
       if (access.includes(hostId)) {
         requireSuccess(
-          await coreApi.revokeUserHost(id, hostId),
+          await v8Api.revokeUserHost(id, hostId),
           t("core.operationFailed"),
         );
         setAccess((items) => items.filter((item) => item !== hostId));
       } else {
         requireSuccess(
-          await coreApi.grantUserHost(id, { hostId }),
+          await v8Api.grantUserHost(id, { hostId }),
           t("core.operationFailed"),
         );
         setAccess((items) => [...items, hostId]);
@@ -955,7 +955,7 @@ export function ProductUsersPage() {
     if (!pendingDelete) return;
     const id = value(pendingDelete, "id", "userId");
     try {
-      requireSuccess(await coreApi.deleteUser(id), t("core.operationFailed"));
+      requireSuccess(await v8Api.deleteUser(id), t("core.operationFailed"));
       toast(t("core.userDeleted"));
       users.reload();
     } catch (error) {

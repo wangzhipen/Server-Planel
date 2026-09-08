@@ -8,7 +8,6 @@ import {
   Server,
   XCircle,
 } from "lucide-react";
-import { coreApi } from "@/api/core";
 import { v8Api } from "@/api/v8";
 import { useAsync } from "@/hooks/use-async";
 import { useI18n } from "@/i18n";
@@ -66,12 +65,12 @@ export function NotificationsPage({
   const snapshot = useAsync(
     async (signal) => {
       const [hosts, tasks, deployments, backups, applications] = await Promise.allSettled([
-        coreApi
+        v8Api
           .listHosts({ signal })
           .then((response) =>
             requireSuccess(response, t("notifications.sourceFailed")),
           ),
-        coreApi
+        v8Api
           .listTasks({ signal })
           .then((response) =>
             requireSuccess(response, t("notifications.sourceFailed")),
@@ -93,12 +92,7 @@ export function NotificationsPage({
       const alerts: NotificationItem[] = [];
       if (hosts.status === "fulfilled")
         for (const host of hosts.value.hosts) {
-          if (
-            host.enabled !== false &&
-            /offline|error|unknown/i.test(
-              String(host.status || host.connectionStatus || ""),
-            )
-          )
+          if (host.enabled === false)
             alerts.push({
               id: `host:${host.id}`,
               title: t("notifications.hostOffline"),

@@ -214,54 +214,36 @@ func (s *Server) executeAutomationAction(ctx context.Context, user auth.User, ac
 }
 
 func (s *Server) runDueBackupPolicies(ctx context.Context, actor auth.User, now time.Time) {
-	if s == nil {
+	if s == nil || s.services.Backups == nil || s.services.BackupPolicies == nil {
 		return
 	}
-	if s.services.Backups != nil && s.services.BackupPolicies != nil {
-		for _, policy := range s.services.BackupPolicies.List(ctx) {
-			if !policy.Enabled {
-				continue
-			}
-			record, created, err := s.services.Backups.RunPolicy(ctx, policy, now)
-			if err != nil {
-				s.recordAudit(ctx, actor, "backup.policy.run", "", policy.ID, "failed", "scheduled backup policy failed")
-				continue
-			}
-			if !created {
-				continue
-			}
-			var tracked taskcenter.Task
-			if s.services.TaskCenter != nil {
-				tracked, err = s.services.TaskCenter.Create(ctx, taskcenter.Task{ID: uuid.NewString(), UserID: actor.ID, Source: taskcenter.SourceAutomation, SourceID: policy.ID, Name: "Backup policy " + policy.Name})
-				if err == nil {
-					tracked, err = s.services.TaskCenter.Transition(ctx, actor.ID, actor.Role, tracked.ID, taskcenter.Running, "备份策略执行中")
-				}
-				if err == nil {
-					_, err = s.services.TaskCenter.Transition(ctx, actor.ID, actor.Role, tracked.ID, taskcenter.Success, "备份完成: "+record.Name)
-				}
-			}
-			if err != nil {
-				s.recordAudit(ctx, actor, "backup.policy.run", "", policy.ID, "failed", "scheduled backup task tracking failed")
-				continue
-			}
-			s.recordAudit(ctx, actor, "backup.policy.run", "", policy.ID, "success", "scheduled backup policy completed")
+	for _, policy := range s.services.BackupPolicies.List(ctx) {
+		if !policy.Enabled {
+			continue
 		}
-	}
-	if s.services.BackupCenter != nil {
-		policies, err := s.services.BackupCenter.ListPolicies(ctx)
+		record, created, err := s.services.Backups.RunPolicy(ctx, policy, now)
 		if err != nil {
-			return
+			s.recordAudit(ctx, actor, "backup.policy.run", "", policy.ID, "failed", "scheduled backup policy failed")
+			continue
 		}
-		for _, policy := range policies {
-			artifact, _, created, err := s.services.BackupCenter.RunPolicy(ctx, toHostUser(actor), policy, now)
-			if err != nil {
-				s.recordAudit(ctx, actor, "backup.policy.run", "", policy.ID, "failed", "V8.8 scheduled backup policy failed")
-				continue
+		if !created {
+			continue
+		}
+		var tracked taskcenter.Task
+		if s.services.TaskCenter != nil {
+			tracked, err = s.services.TaskCenter.Create(ctx, taskcenter.Task{ID: uuid.NewString(), UserID: actor.ID, Source: taskcenter.SourceAutomation, SourceID: policy.ID, Name: "Backup policy " + policy.Name})
+			if err == nil {
+				tracked, err = s.services.TaskCenter.Transition(ctx, actor.ID, actor.Role, tracked.ID, taskcenter.Running, "备份策略执行中")
 			}
-			if created {
-				s.recordAudit(ctx, actor, "backup.policy.run", "", policy.ID, "success", "V8.8 scheduled backup policy completed: "+artifact.Name)
+			if err == nil {
+				_, err = s.services.TaskCenter.Transition(ctx, actor.ID, actor.Role, tracked.ID, taskcenter.Success, "备份完成: "+record.Name)
 			}
 		}
+		if err != nil {
+			s.recordAudit(ctx, actor, "backup.policy.run", "", policy.ID, "failed", "scheduled backup task tracking failed")
+			continue
+		}
+		s.recordAudit(ctx, actor, "backup.policy.run", "", policy.ID, "success", "scheduled backup policy completed")
 	}
 }
 
@@ -270,7 +252,7 @@ func (s *Server) runDueBackupPolicies(ctx context.Context, actor auth.User, now 
 // as manually triggered workflows. It never evaluates shell text or arbitrary
 // cron commands.
 func (s *Server) StartAutomationScheduler(ctx context.Context, userID string, interval time.Duration) {
-	if s == nil || (s.services.Automation == nil && s.services.BackupPolicies == nil && s.services.BackupCenter == nil) {
+	if s == nil || (s.services.Automation == nil && s.services.BackupPolicies == nil) {
 		return
 	}
 	if interval <= 0 {

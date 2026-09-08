@@ -64,15 +64,6 @@ func TestControllerSelectsDirectSSHExecutorForDirectHost(t *testing.T) {
 	}
 }
 
-func TestControllerAllowsUnknownOSForDirectSSHHost(t *testing.T) {
-	repository := hosts.NewMemoryRepository(hosts.Host{ID: "direct-unknown", Name: "Direct", ConnectionMode: "direct", OS: "unknown", Enabled: true})
-	resolver := hosts.NewAccessResolver(repository, nil)
-	controller := &Controller{Hosts: resolver}
-	if _, err := controller.Execute(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "direct-unknown", protocol.DockerRequest{Action: "status"}); !errors.Is(err, ErrSSHUnavailable) {
-		t.Fatalf("unknown-OS direct Docker error = %v, want %v", err, ErrSSHUnavailable)
-	}
-}
-
 func TestControllerRejectsDockerTaskWhenAccessModeDrifts(t *testing.T) {
 	repository := hosts.NewMemoryRepository(hosts.Host{ID: "direct", Name: "Direct", ConnectionMode: "direct", OS: "linux", Enabled: true})
 	resolver := hosts.NewAccessResolver(repository, nil)

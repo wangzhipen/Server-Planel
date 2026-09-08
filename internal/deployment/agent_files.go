@@ -6,9 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
 	"io/fs"
-	"os"
 	"path"
 	"strings"
 
@@ -19,7 +17,6 @@ import (
 )
 
 const maxComposeFileSize = 256 << 10
-const maxApplicationTransferBytes = int64(20 << 30)
 
 // composeWorkspacePath derives every remote path from a fixed compose root
 // and a validated task identifier. The result is intentionally POSIX based:
@@ -111,14 +108,6 @@ type FileStateReader interface {
 	Exists(context.Context, hosts.User, string, string) (bool, error)
 }
 
-// FileTreeReader is the bounded read-only seam used by application backup.
-// Callers must derive roots from an application template; it is not a
-// general-purpose remote filesystem API.
-type FileTreeReader interface {
-	List(context.Context, hosts.User, string, string) ([]protocol.FileEntry, error)
-	Download(context.Context, hosts.User, string, string, string) (int64, string, error)
-}
-
 // FileOnlyRemover deletes one task-created file without removing its parent
 // directory. It is required when the deployment reuses a pre-existing
 // workspace; the broader Remove operation is reserved for new workspaces.
@@ -130,13 +119,6 @@ type FileOnlyRemover interface {
 // file-removal step and must only remove the now-empty task workspace.
 type DirectoryOnlyRemover interface {
 	RemoveDirectory(context.Context, hosts.User, string, string) error
-}
-
-// DataTreeRemover is intentionally separate from task-workspace cleanup. It
-// is only implemented by the application-owned data path adapter and is never
-// used for the Deployment Engine's rollback workspace.
-type DataTreeRemover interface {
-	RemoveTree(context.Context, hosts.User, string, string) error
 }
 
 // AgentFileWorkspace implements FileWorkspace over the existing purpose-bound
@@ -200,51 +182,6 @@ func (w *AgentFileWorkspace) Upload(ctx context.Context, user hosts.User, hostID
 	})
 }
 
-// UploadFile streams a server-owned staged application file through the same
-// bounded Agent file protocol used by deployment. It is intentionally
-// separate from Upload so compose payload limits cannot be bypassed by callers.
-func (w *AgentFileWorkspace) UploadFile(ctx context.Context, user hosts.User, hostID, remotePath, source string) error {
-	file, err := os.Open(source)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() < 0 || info.Size() > maxApplicationTransferBytes {
-		return ErrInvalidManifest
-	}
-	digest := sha256.New()
-	return w.withChannel(ctx, user, hostID, func(channel *agenttunnel.Channel, sessionID string) error {
-		if err := sendFileRequest(ctx, channel, sessionID, protocol.FileRequest{Action: "upload.begin", Path: remotePath, Size: info.Size()}); err != nil {
-			return err
-		}
-		buffer := make([]byte, 64*1024)
-		var offset, sequence int64
-		for {
-			n, readErr := file.Read(buffer)
-			if n > 0 {
-				chunk := append([]byte(nil), buffer[:n]...)
-				encoded, marshalErr := json.Marshal(chunk)
-				if marshalErr != nil {
-					return marshalErr
-				}
-				_, _ = digest.Write(chunk)
-				if sendErr := sendFileRequest(ctx, channel, sessionID, protocol.FileRequest{Action: "upload.chunk", Offset: offset, Sequence: uint64(sequence), Data: encoded}); sendErr != nil {
-					return sendErr
-				}
-				offset += int64(n)
-				sequence++
-			}
-			if errors.Is(readErr, io.EOF) {
-				return sendFileRequest(ctx, channel, sessionID, protocol.FileRequest{Action: "upload.finalize", Checksum: hex.EncodeToString(digest.Sum(nil)), Size: offset})
-			}
-			if readErr != nil {
-				return readErr
-			}
-		}
-	})
-}
-
 func (w *AgentFileWorkspace) Remove(ctx context.Context, user hosts.User, hostID, workspace, composeFile string) error {
 	return w.withChannel(ctx, user, hostID, func(channel *agenttunnel.Channel, sessionID string) error {
 		if err := sendFileRequest(ctx, channel, sessionID, protocol.FileRequest{Action: "delete", Path: composeFile}); err != nil {
@@ -267,12 +204,6 @@ func (w *AgentFileWorkspace) RemoveDirectory(ctx context.Context, user hosts.Use
 func (w *AgentFileWorkspace) RemoveFile(ctx context.Context, user hosts.User, hostID, remotePath string) error {
 	return w.withChannel(ctx, user, hostID, func(channel *agenttunnel.Channel, sessionID string) error {
 		return sendFileRequest(ctx, channel, sessionID, protocol.FileRequest{Action: "delete", Path: remotePath})
-	})
-}
-
-func (w *AgentFileWorkspace) RemoveTree(ctx context.Context, user hosts.User, hostID, remotePath string) error {
-	return w.withChannel(ctx, user, hostID, func(channel *agenttunnel.Channel, sessionID string) error {
-		return sendFileRequest(ctx, channel, sessionID, protocol.FileRequest{Action: "delete_tree", Path: remotePath})
 	})
 }
 
@@ -309,98 +240,6 @@ func (w *AgentFileWorkspace) Exists(ctx context.Context, user hosts.User, hostID
 		}
 	})
 	return exists, err
-}
-
-func (w *AgentFileWorkspace) List(ctx context.Context, user hosts.User, hostID, remotePath string) ([]protocol.FileEntry, error) {
-	var entries []protocol.FileEntry
-	err := w.withChannel(ctx, user, hostID, func(channel *agenttunnel.Channel, sessionID string) error {
-		payload, err := json.Marshal(protocol.FileRequest{Action: "list", Path: remotePath})
-		if err != nil {
-			return err
-		}
-		if err = channel.Send(protocol.TunnelFrame{Type: "data", SessionID: sessionID, Purpose: string(agentsession.File), Payload: payload}); err != nil {
-			return err
-		}
-		for {
-			frame, receiveErr := channel.Receive(ctx)
-			if receiveErr != nil {
-				return receiveErr
-			}
-			if frame.Type == "error" {
-				return errors.New("file list failed")
-			}
-			if frame.Type != "data" || frame.SessionID != sessionID {
-				continue
-			}
-			if json.Unmarshal(frame.Payload, &entries) != nil {
-				return ErrExecutorUnavailable
-			}
-			return nil
-		}
-	})
-	return entries, err
-}
-
-func (w *AgentFileWorkspace) Download(ctx context.Context, user hosts.User, hostID, remotePath, destination string) (size int64, checksum string, err error) {
-	err = w.withChannel(ctx, user, hostID, func(channel *agenttunnel.Channel, sessionID string) error {
-		payload, marshalErr := json.Marshal(protocol.FileRequest{Action: "download", Path: remotePath, Offset: 0, Length: 64 * 1024})
-		if marshalErr != nil {
-			return marshalErr
-		}
-		if sendErr := channel.Send(protocol.TunnelFrame{Type: "data", SessionID: sessionID, Purpose: string(agentsession.File), Payload: payload}); sendErr != nil {
-			return sendErr
-		}
-		file, openErr := os.OpenFile(destination, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
-		if openErr != nil {
-			return openErr
-		}
-		defer file.Close()
-		hash := sha256.New()
-		var sequence uint64
-		var offset int64
-		for {
-			frame, receiveErr := channel.Receive(ctx)
-			if receiveErr != nil {
-				return receiveErr
-			}
-			if frame.Type == "error" {
-				return errors.New("file download failed")
-			}
-			if frame.Type != "data" || frame.SessionID != sessionID {
-				continue
-			}
-			var message struct {
-				Action   string          `json:"action"`
-				Sequence uint64          `json:"sequence"`
-				Offset   int64           `json:"offset"`
-				Data     json.RawMessage `json:"data"`
-			}
-			if json.Unmarshal(frame.Payload, &message) != nil {
-				return ErrExecutorUnavailable
-			}
-			if message.Action == "download.finalize" {
-				if err = file.Sync(); err != nil {
-					return err
-				}
-				size, checksum = offset, hex.EncodeToString(hash.Sum(nil))
-				return nil
-			}
-			if message.Action != "download.chunk" || message.Sequence != sequence || message.Offset != offset {
-				return errors.New("file download sequence is invalid")
-			}
-			var data []byte
-			if json.Unmarshal(message.Data, &data) != nil || len(data) == 0 || len(data) > 64*1024 {
-				return errors.New("file download chunk is invalid")
-			}
-			if _, err = file.Write(data); err != nil {
-				return err
-			}
-			_, _ = hash.Write(data)
-			sequence++
-			offset += int64(len(data))
-		}
-	})
-	return size, checksum, err
 }
 
 func sendFileRequest(ctx context.Context, channel *agenttunnel.Channel, sessionID string, request protocol.FileRequest) error {

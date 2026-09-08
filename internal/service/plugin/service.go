@@ -19,9 +19,9 @@ var (
 )
 
 type MCPRegistry interface {
-	Install(context.Context, core.User, core.Manifest) (core.ConnectorView, error)
-	SetEnabled(context.Context, core.User, string, bool) (core.ConnectorView, error)
-	Remove(context.Context, core.User, string) error
+	Install(context.Context, core.Manifest) (core.ConnectorView, error)
+	SetEnabled(context.Context, string, bool) (core.ConnectorView, error)
+	Remove(context.Context, string) error
 }
 
 type Contract struct {
@@ -83,7 +83,7 @@ func (s *Service) Install(ctx context.Context, actor hosts.User, manifest plugin
 		s.record(ctx, actor, "plugin.install", item.ID, "failed")
 		return pluginregistry.Plugin{}, err
 	}
-	if err := s.installMCP(ctx, actor, item); err != nil {
+	if err := s.installMCP(ctx, item); err != nil {
 		_ = s.registry.Uninstall(ctx, item.ID)
 		s.record(ctx, actor, "plugin.install", item.ID, "failed")
 		return pluginregistry.Plugin{}, err
@@ -103,7 +103,7 @@ func (s *Service) SetEnabled(ctx context.Context, actor hosts.User, id string, e
 		return pluginregistry.Plugin{}, err
 	}
 	if len(item.MCPTools) > 0 && s.mcp != nil {
-		if _, err := s.mcp.SetEnabled(ctx, core.User{ID: actor.ID, Role: actor.Role}, item.ID, enabled); err != nil {
+		if _, err := s.mcp.SetEnabled(ctx, item.ID, enabled); err != nil {
 			s.record(ctx, actor, lifecycleAction(enabled), item.ID, "failed")
 			return pluginregistry.Plugin{}, err
 		}
@@ -123,7 +123,7 @@ func (s *Service) Uninstall(ctx context.Context, actor hosts.User, id string) er
 		return err
 	}
 	if len(item.MCPTools) > 0 && s.mcp != nil {
-		if err := s.mcp.Remove(ctx, core.User{ID: actor.ID, Role: actor.Role}, item.ID); err != nil && !errors.Is(err, core.ErrConnectorMissing) {
+		if err := s.mcp.Remove(ctx, item.ID); err != nil && !errors.Is(err, core.ErrConnectorMissing) {
 			s.record(ctx, actor, "plugin.uninstall", item.ID, "failed")
 			return err
 		}
@@ -136,7 +136,7 @@ func (s *Service) Uninstall(ctx context.Context, actor hosts.User, id string) er
 	return nil
 }
 
-func (s *Service) installMCP(ctx context.Context, actor hosts.User, item pluginregistry.Plugin) error {
+func (s *Service) installMCP(ctx context.Context, item pluginregistry.Plugin) error {
 	if s.mcp == nil || len(item.MCPTools) == 0 {
 		return nil
 	}
@@ -144,7 +144,7 @@ func (s *Service) installMCP(ctx context.Context, actor hosts.User, item pluginr
 	if err != nil {
 		return err
 	}
-	_, err = s.mcp.Install(ctx, core.User{ID: actor.ID, Role: actor.Role}, manifest)
+	_, err = s.mcp.Install(ctx, manifest)
 	return err
 }
 

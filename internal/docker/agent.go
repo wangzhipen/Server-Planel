@@ -191,11 +191,7 @@ func (c *Controller) executor(ctx context.Context, user hosts.User, hostID strin
 		}
 		return &AgentDockerExecutor{Sessions: c.Sessions, Tunnel: c.Tunnel, User: user, HostID: hostID, ComposeRoots: c.ComposeRoots}, host, nil
 	case "ssh":
-		// Hosts created through the V8 form may legitimately have an
-		// unknown OS until the first direct capability probe. A direct SSH
-		// Docker request can safely perform the same remote command probe;
-		// keep an explicit non-Linux value fail-closed.
-		if !linuxIdentity(host.OS, "") && !strings.EqualFold(strings.TrimSpace(host.OS), "unknown") && strings.TrimSpace(host.OS) != "" {
+		if !linuxIdentity(host.OS, "") {
 			return nil, hosts.Host{}, ErrUnavailable
 		}
 		return &SSHDockerExecutor{Direct: c.Direct, SSH: c.SSH, HostKey: c.HostKey, User: user, HostID: hostID, ComposeRoots: c.ComposeRoots}, host, nil

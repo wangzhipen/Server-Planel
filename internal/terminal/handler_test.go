@@ -68,15 +68,6 @@ func TestWebShellRejectsHostIDThatDiffersFromSessionSelection(t *testing.T) {
 	}
 }
 
-func TestV8WebShellUsesExplicitAuthorizedHostContext(t *testing.T) {
-	if got, err := resolveHostID("/ws/v8/terminal", "", "host-a"); err != nil || got != "host-a" {
-		t.Fatalf("v8 host context = %q, %v", got, err)
-	}
-	if _, err := resolveHostID("/ws/v8/terminal", "host-a", ""); err == nil {
-		t.Fatal("expected missing V8 host id to be rejected")
-	}
-}
-
 func TestWebShellHeartbeatDefaultsToTwentyFiveSeconds(t *testing.T) {
 	if got := (&Handler{}).heartbeatInterval(); got != 25*time.Second {
 		t.Fatalf("heartbeat interval = %v", got)

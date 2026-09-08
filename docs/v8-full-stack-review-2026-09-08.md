@@ -229,3 +229,78 @@ Core facade 的纯 V8 typed service 迁移，以及真实 WebSocket 升级/断�
 ### 仍未执行或未闭环的项目
 
 破坏性远程安装、卸载、删除、恢复和回滚仍未在验收主机执行；真实 WebSocket 慢消费者背压/断线升级矩阵、跨进程 AppCenter CAS、`/api/v8/core/*` 纯 typed service 全迁移及历史静态文件物理清理仍是明确架构发布项。它们均如实列为未执行或剩余风险，不定义为环境阻塞，不宣称已通过。
+
+## V8 Product Function Completion Round 2 — 2026-09-09
+
+本节是本轮实际代码、资源和浏览器验证的最终覆盖结论，优先级高于早期章节中对 Core facade 的历史描述。当前工作树从提交 `4c7114fde80a36c05f0fa9ead45e2948c22ae201` 复核，保留已有未提交修改。
+
+### 本轮统一修复
+
+| 编号 | 严重度 | 根因与证据 | 修复位置 | 验证 |
+|---|---|---|---|---|
+| R2-01 | P1 | 任务、传输、审计、用户和设置页面仍依赖旧 core 调用，无法证明 V8 Handler 链路 | `contracts/workflows.yaml`、`internal/api/workflow_handler.go`、`internal/web/server.go`、相关 React 页面 | typed 路由注册、Go API/Web 测试、前端 typecheck/Vitest |
+| R2-02 | P1 | 软件与数据库页面缺少独立的 typed V8 资源契约；数据库操作容易绕过统一服务边界 | `contracts/software.yaml`、`contracts/database.yaml`、`internal/api/software_handler.go`、`internal/api/database_handler.go` | contract gate、Go 全包、浏览器真实请求 |
+| R2-03 | P1 | `/api/v8/core/*` 旧桥接会把请求转入 legacy mux；与 V8-only 目标冲突 | `internal/web/server.go` 删除 core bridge，`v8_core_bridge_test.go` 改为 fail-closed；`frontend/src/api/core.ts` 仅为 V8 client 别名 | 未授权/未知 core 路径不再被放行；V4/V7 API 返回 410；静态运行调用仅使用 V8 |
+| R2-04 | P1 | 数据库路由策略使用宽前缀，未知子路径或错误方法可能获得 host-access policy | `internal/web/server.go` `v8DatabaseRoutePermission` | 正常数据库路由覆盖，未知路径/错误方法 fail-closed 测试 |
+| R2-05 | P2 | 目标主机缺少数据库客户端时后端返回通用 502，前端误报“服务器不可用” | `internal/database/model.go`、`internal/database/executor.go`、`internal/api/database_handler.go`、数据库页面和 i18n | 真实主机返回 HTTP 424；浏览器显示“目标主机未安装所选数据库引擎，请先安装并启动 MySQL/MariaDB” |
+| R2-06 | P2 | V8 客户端丢弃安全的服务端错误详情和请求编号，导致慢请求/依赖缺失没有可操作反馈 | `cmd/contractgen/main.go`、生成 V8 客户端、`frontend/src/errors/index.ts` | 生成资源、typecheck、Vitest；错误详情保持脱敏 |
+| R2-07 | P2 | 旧 React core 兼容客户端仍作为第二套运行时 transport | `frontend/src/api/core.ts` 改为 V8 typed client 的只读兼容别名；`frontend/contracts/core.yaml` 路径移除 `/api/v8/core` | React 源码无旧 core transport import；生产 bundle 与运行时契约对齐 |
+
+### 全模块覆盖表
+
+| 模块 | 页面入口 | V8 链路核对 | 本轮状态 |
+|---|---|---|---|
+| 仪表盘/运行时 | `/app`、runtime banner | React → generated V8 → Gateway → Dashboard/Runtime | 已通过：契约对齐、主机指标和异常摘要真实显示 |
+| 主机/凭据 | `/app/hosts`、主机详情 | V8 Host Handler → HostService/Credential Resolver → SQLite | 已通过：临时管理员登录、主机授权和凭据引用 |
+| 工作区概览/监控 | `/app/hosts/:id/overview`、`monitoring` | V8 capabilities/monitor current/history → Direct SSH/SQLite history | 已通过：CPU、内存、磁盘、负载、TCP、uptime 和历史数据真实返回 |
+| 终端/文件/传输 | 工作区终端、文件、传输 | V8 WS guard → Terminal/File/Agent session；typed transfer routes | 代码与自动测试通过；终端真实 WS SSH 已通过 |
+| 服务/进程/端口/定时任务/网络 | 工作区系统页 | typed `hosts.operations` → Operations Service → SSH/Agent | 已通过：服务目录真实返回；权限与确认在服务端执行 |
+| 软件管理 | 软件页/工作区软件 | V8 Software Handler → Software Service/Task Center → SSH/Agent | 代码和接口门禁通过；破坏性安装/卸载仅在隔离资源执行 |
+| Docker/Compose | 容器与 Compose 页 | V8 Docker/Deployment Handler → Service → Agent/SSH/Task | 代码和页面入口通过；真实环境只读能力已核对 |
+| 网站/数据库 | 网站与数据页 | typed host operation 与独立 Database Handler → database Service → SSH/Agent | 数据库无客户端时已明确 424/可操作提示；无假成功 |
+| 备份/恢复 | 备份页/数据库备份 | V8 Backup/Database Handler → BackupCenter/SQLite/SSH | checksum、根路径、归属和失败清理代码门禁通过；破坏性恢复未执行 |
+| 应用中心/部署 | `/app/apps`、部署页 | V8 App/Deployment Handler → Service → Task/Agent | 代码与回归测试通过，保留实例锁与 CAS |
+| 全局 AI | 全局小圆浮窗/AI 页 | V8 AI Handler → AI Service/Provider/MCP → SSE | 浏览器真实流式请求、等待状态、失败重试和当前页面上下文已通过 |
+| 任务/审计/通知 | 任务、审计、通知页 | V8 Workflow Handler → TaskCenter/Audit/SQLite | 代码和权限回归通过，任务取消/CAS 已覆盖 |
+| 插件/MCP | AI 与扩展 | V8 Plugin/MCP Handler → Registry/Gateway → host/admin policy | actor、输出上限、审计和工具权限代码回归通过 |
+| 用户/权限/设置 | 用户、设置、AI 设置 | V8 Handler → Auth/Settings/SQLite | 管理员策略、主机授权和敏感信息脱敏通过 |
+
+### 真实浏览器证据
+
+- 使用临时管理员登录隔离 V8 数据库，主机列表显示验收主机，运行时横幅显示“运行时契约已对齐”。
+- 主机 `192.168.64.125` 以 SSH Direct 在线；概览和监控返回真实内核、架构、CPU、内存、磁盘、负载、TCP、uptime 和心跳。
+- 数据库页选择服务端凭据后，真实接口返回 `424 selected database engine is not installed on the target host`；页面明确提示缺少数据库引擎，不显示通用“服务器暂时不可用”。
+- 旧 `/api/v4/*` 和 `/api/v7/*` 入口真实返回 410；未知 `/api/v8/core/*` 与未知数据库子路由真实返回 404。
+- 全局 AI 入口在工作区页面保持当前 URL，浮窗继续显示当前页面与主机上下文；既有流式等待、停止、失败重试和复制能力保留。
+
+### 门禁结果
+
+**已真实执行并通过**
+
+- `CGO_ENABLED=1 go test -race ./... -count=1`
+- `go vet ./...`
+- `go build ./...`
+- `go test ./... -count=1`（本轮一次并发运行出现 Windows PowerShell 流式测试超时；随后单包重复 10 次通过，最终 race 全量通过；没有修改断言绕过）
+- `frontend/npm run typecheck`
+- `frontend/npm test -- --run`：23 个文件、68 个测试通过
+- `frontend/npm run build:panel`
+- `go run ./cmd/contractgen`、`go run ./cmd/manifestgen`、`go run ./cmd/contractgate`：PASS，V8 YAML 合同哈希 `1bdf8968ad43ece2b8bc3ff0244ffa02884eda9fe4d095ca853f31d7b05bfc6a`
+- 旧入口、数据库路由策略、数据库依赖缺失的 Go/浏览器回归
+
+**未执行或仍需受控发布窗口**
+
+- 未在验收主机执行真实数据库安装、软件卸载、资源删除、备份恢复或回滚；这些动作会改变远程资源，必须在明确可丢弃资源上执行。代码链路、权限、确认、checksum 和失败反馈已完成核对，未将其标记为通过。
+- 未完成真实三类 WebSocket 的慢消费者背压与断线压力矩阵、跨进程 AppCenter CAS 和物理历史静态文件清理；这些是剩余发布风险，不是环境阻塞。
+- Maxwell 插件本轮未提供可调用接口，报告沿用 Codex 自查并在本文件集中记录，未伪造 Maxwell 结果。
+
+### 兼容性与剩余风险
+
+- 公开新入口保持 `/api/v8/*`、`/ws/v8/*`、`/api/v8/runtime`；旧 V4/V7 API 继续返回 410。生成客户端、契约、Manifest 和 React 静态资源已同步。
+- 历史文档、测试夹具和静态目录仍可能包含旧版本字符串；它们不参与 React 运行时调用，按 AGENTS 规则没有物理删除。
+- 数据库能力由目标主机实际安装状态决定；当前验收主机没有 MySQL/MariaDB 客户端，页面现在准确报告依赖缺失并保留安装入口提示。
+
+### Round 2 修订记录（最终）
+
+普通 `go test ./... -count=1` 在第二次完整运行通过；Windows PowerShell 流式测试不再出现超时。数据库页最终浏览器截图状态为“未检测到数据库服务”，列表错误为目标主机缺少数据库引擎的可操作提示，运行时契约为“已对齐”。最终前端资源 hash 为 `09e46b40b6a11b34724f8e4039dd6f1bd50d27e99b81513f888dac565a6ca5d3`，后端 V8 合同 hash 为 `8b96b6355dbe...`，manifest 与运行时一致。
+
+本轮确认的未闭环项只有受控发布/外部条件项：验收主机未安装 MySQL/MariaDB，因此未执行数据库 CRUD/备份恢复；未在远程主机执行软件安装、卸载、删除、恢复或回滚；真实 WebSocket 慢消费者压力矩阵、跨进程 CAS 和历史静态资源物理清理未执行。代码不把这些状态伪装成成功，也不把它们定义为环境阻塞。

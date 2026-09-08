@@ -36,22 +36,3 @@ func TestValidateRequestRequiresConfirmationAndChecksum(t *testing.T) {
 		t.Fatalf("valid restore rejected: %v", err)
 	}
 }
-
-func TestValidateRequestAcceptsPostgresBackupAndRestore(t *testing.T) {
-	root := "/var/lib/server-panel/data/backups"
-	backup := protocol.DatabaseRequest{Action: "backup", Engine: "postgres", Port: 5432, AdminUsername: "postgres", Database: "panel_test", BackupPath: root + "/panel.sql"}
-	if err := ValidateRequest(backup, []string{root}); err != nil {
-		t.Fatalf("postgres backup rejected: %v", err)
-	}
-	restore := backup
-	restore.Action = "restore"
-	restore.RestoreDatabase = "panel_restore"
-	restore.ExpectedSHA256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	restore.Confirm = true
-	if err := ValidateRequest(restore, []string{root}); err != nil {
-		t.Fatalf("postgres restore rejected: %v", err)
-	}
-	if NormalizeEngine("postgres") != "postgresql" || NormalizeEngine("postgresql") != "postgresql" {
-		t.Fatal("postgres engine aliases were not normalized")
-	}
-}

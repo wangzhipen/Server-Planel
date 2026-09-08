@@ -46,19 +46,3 @@ func TestDockerSourceRoundTripIsClosedAndDurable(t *testing.T) {
 		t.Fatal("unknown docker access mode unexpectedly accepted")
 	}
 }
-
-func TestBackupSourceRoundTripSupportsVerification(t *testing.T) {
-	for _, original := range []BackupSource{
-		{Operation: "backup", SourceID: "source-1"},
-		{Operation: "verify", ArtifactID: "artifact-1"},
-		{Operation: "restore", ArtifactID: "artifact-1", TargetPath: "/data/restore"},
-	} {
-		decoded, err := DecodeBackupSource(EncodeBackupSource(original))
-		if err != nil || decoded != original {
-			t.Fatalf("backup source=%#v decoded=%#v err=%v", original, decoded, err)
-		}
-	}
-	if _, err := DecodeBackupSource(`{"operation":"verify"}`); err == nil {
-		t.Fatal("verification source without artifact unexpectedly accepted")
-	}
-}

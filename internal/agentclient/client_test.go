@@ -33,8 +33,8 @@ func TestTunnelURLMatchesPanelTransport(t *testing.T) {
 	for _, test := range []struct {
 		panel, want string
 	}{
-		{"http://panel.example/base", "ws://panel.example/base/agent/v8/tunnel?agentId=agent&hostId=host"},
-		{"https://panel.example/base", "wss://panel.example/base/agent/v8/tunnel?agentId=agent&hostId=host"},
+		{"http://panel.example/base", "ws://panel.example/base/agent/v4/tunnel?agentId=agent&hostId=host"},
+		{"https://panel.example/base", "wss://panel.example/base/agent/v4/tunnel?agentId=agent&hostId=host"},
 	} {
 		base.PanelURL = test.panel
 		got, err := tunnelURL(base)
@@ -46,7 +46,7 @@ func TestTunnelURLMatchesPanelTransport(t *testing.T) {
 
 func TestInventoryUsesAuthenticatedAgentRequestResponse(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if request.URL.Path != "/agent/v8/inventory" || request.Header.Get("Authorization") != "Agent credential" {
+		if request.URL.Path != "/agent/v4/inventory" || request.Header.Get("Authorization") != "Agent credential" {
 			t.Fatalf("request path=%s authorization=%q", request.URL.Path, request.Header.Get("Authorization"))
 		}
 		var payload protocol.InventoryRequest

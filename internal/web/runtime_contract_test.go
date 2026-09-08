@@ -18,7 +18,7 @@ func TestRuntimeEndpointAndHeadersExposeOneReleaseIdentity(t *testing.T) {
 	server := NewServer(services)
 	record := httptest.NewRecorder()
 	server.ServeHTTP(record, httptest.NewRequest(http.MethodGet, "/api/v7/runtime", nil))
-	if record.Code != http.StatusOK || !strings.Contains(record.Body.String(), `"serverVersion":"v8.8.1"`) {
+	if record.Code != http.StatusOK || !strings.Contains(record.Body.String(), `"serverVersion":"v7.2.1"`) {
 		t.Fatalf("runtime response=%d %s", record.Code, record.Body.String())
 	}
 	for _, header := range []string{"X-ServerPanel-Version", "X-ServerPanel-Commit", "X-API-Contract", "X-Request-ID"} {

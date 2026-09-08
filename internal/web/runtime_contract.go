@@ -267,9 +267,6 @@ func (s *Server) ShutdownRuntimeEvents() {
 	if s == nil || s.runtimeShutdown == nil {
 		return
 	}
-	if s.services.TaskCenter != nil {
-		s.services.TaskCenter.Shutdown()
-	}
 	s.runtimeShutdownOnce.Do(func() { close(s.runtimeShutdown) })
 }
 

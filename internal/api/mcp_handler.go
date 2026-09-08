@@ -85,16 +85,12 @@ func (h *MCPHandler) Install(c *gin.Context) {
 	if !requireAdmin(c) {
 		return
 	}
-	actor, ok := mcpActorFromContext(c)
-	if !ok {
-		return
-	}
 	var manifest core.Manifest
 	if err := c.ShouldBindJSON(&manifest); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid MCP manifest"})
 		return
 	}
-	connector, err := h.service.Install(c.Request.Context(), actor, manifest)
+	connector, err := h.service.Install(c.Request.Context(), manifest)
 	if err != nil {
 		writeMCPServiceError(c, err)
 		return
@@ -106,10 +102,6 @@ func (h *MCPHandler) Update(c *gin.Context) {
 	if !requireAdmin(c) {
 		return
 	}
-	actor, ok := mcpActorFromContext(c)
-	if !ok {
-		return
-	}
 	var input struct {
 		Enabled *bool  `json:"enabled"`
 		Version string `json:"version"`
@@ -119,7 +111,7 @@ func (h *MCPHandler) Update(c *gin.Context) {
 		return
 	}
 	if input.Enabled != nil {
-		connector, err := h.service.SetEnabled(c.Request.Context(), actor, c.Param("connectorId"), *input.Enabled)
+		connector, err := h.service.SetEnabled(c.Request.Context(), c.Param("connectorId"), *input.Enabled)
 		if err != nil {
 			writeMCPServiceError(c, err)
 			return
@@ -127,7 +119,7 @@ func (h *MCPHandler) Update(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"success": true, "connector": connector})
 		return
 	}
-	connector, err := h.service.Update(c.Request.Context(), actor, c.Param("connectorId"), input.Version)
+	connector, err := h.service.Update(c.Request.Context(), c.Param("connectorId"), input.Version)
 	if err != nil {
 		writeMCPServiceError(c, err)
 		return
@@ -139,11 +131,7 @@ func (h *MCPHandler) Remove(c *gin.Context) {
 	if !requireAdmin(c) {
 		return
 	}
-	actor, ok := mcpActorFromContext(c)
-	if !ok {
-		return
-	}
-	if err := h.service.Remove(c.Request.Context(), actor, c.Param("connectorId")); err != nil {
+	if err := h.service.Remove(c.Request.Context(), c.Param("connectorId")); err != nil {
 		writeMCPServiceError(c, err)
 		return
 	}
@@ -174,29 +162,16 @@ func requireAdmin(c *gin.Context) bool {
 
 func writeMCPServiceError(c *gin.Context, err error) {
 	status := http.StatusBadRequest
-	message := "MCP request failed"
+	message := err.Error()
 	switch {
 	case errors.Is(err, core.ErrDenied):
 		status = http.StatusForbidden
-		message = "MCP tool access denied"
 	case errors.Is(err, core.ErrConnectorMissing), errors.Is(err, core.ErrToolMissing):
 		status = http.StatusNotFound
-		message = "MCP resource not found"
 	case errors.Is(err, core.ErrDisabled):
 		status = http.StatusConflict
-		message = "MCP connector is disabled"
-	case errors.Is(err, core.ErrAuditUnavailable), strings.Contains(strings.ToLower(err.Error()), "unavailable"):
+	case errors.Is(err, core.ErrAuditUnavailable), strings.Contains(strings.ToLower(message), "unavailable"):
 		status = http.StatusServiceUnavailable
-		message = "MCP service unavailable"
-	case errors.Is(err, core.ErrInvalidArguments):
-		status = http.StatusBadRequest
-		message = "MCP tool arguments are invalid"
-	case errors.Is(err, core.ErrOutputTooLarge):
-		status = http.StatusUnprocessableEntity
-		message = "MCP tool output is too large"
-	default:
-		status = http.StatusBadGateway
-		message = "MCP tool execution failed"
 	}
 	c.JSON(status, gin.H{"success": false, "message": message})
 }

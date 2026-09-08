@@ -25,6 +25,14 @@ describe("中文产品化词典", () => {
     expect(errorMessage({ status: 400, message: "invalid host metadata" }, t)).toBe(t("errors.invalidRequest"));
   });
 
+  it("keeps sanitized V8 response details for actionable dependency errors", () => {
+    const error = Object.assign(new Error("V8 request failed: 424"), {
+      status: 424,
+      body: { message: "selected database engine is not installed on the target host" },
+    });
+    expect(errorMessage(error, createTranslator())).toContain("selected database engine is not installed");
+  });
+
   it("classifies structured provider quota errors and transfer states", () => {
     expect(toAppError({ status: 403, body: { error: { code: "insufficient_quota" } } })).toMatchObject({ code: "AI_PROVIDER_QUOTA", status: 403 });
     expect(statusLabel("queued", createTranslator())).toBe("排队中");

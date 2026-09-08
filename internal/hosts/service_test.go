@@ -3,7 +3,6 @@ package hosts
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 )
 
@@ -13,11 +12,11 @@ func TestServiceCreatesValidatedDirectAndAgentHosts(t *testing.T) {
 	if _, err := service.Create(context.Background(), Host{ID: "direct-a", Name: "Direct", Address: "192.0.2.10", ConnectionMode: "direct"}); !errors.Is(err, ErrInvalidHost) {
 		t.Fatalf("direct host without credential = %v", err)
 	}
-	host, err := service.Create(context.Background(), Host{Name: "Agent", Address: "192.0.2.11", ConnectionMode: "agent"})
+	host, err := service.Create(context.Background(), Host{ID: "agent-a", Name: "Agent", Address: "192.0.2.11", ConnectionMode: "agent"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if host.ID == "" || !validID(host.ID) || !strings.HasPrefix(host.ID, "host-") || !host.Enabled || host.SSHPort != 22 || host.RDPPort != 3389 || host.OS != "unknown" || host.CreatedAt.IsZero() {
+	if !host.Enabled || host.SSHPort != 22 || host.RDPPort != 3389 || host.OS != "unknown" || host.CreatedAt.IsZero() {
 		t.Fatalf("normalized agent host = %#v", host)
 	}
 	direct, err := service.Create(context.Background(), Host{ID: "direct-a", Name: "Direct", Address: "192.0.2.10", ConnectionMode: "direct", CredentialID: "credential-a"})
@@ -38,14 +37,5 @@ func TestServiceUpdateAndDeletePreserveStableID(t *testing.T) {
 	}
 	if _, err := store.Get("agent-a"); !errors.Is(err, ErrDenied) {
 		t.Fatalf("deleted host = %v", err)
-	}
-}
-
-func TestServiceRejectsDuplicateExplicitID(t *testing.T) {
-	store := NewMemoryRepository(Host{ID: "explicit-id", Name: "Existing", Address: "192.0.2.10", ConnectionMode: "agent", Enabled: true})
-	service := NewService(store)
-	_, err := service.Create(context.Background(), Host{ID: "explicit-id", Name: "Duplicate", Address: "192.0.2.11", ConnectionMode: "agent"})
-	if err == nil || !strings.Contains(err.Error(), "already exists") {
-		t.Fatalf("duplicate explicit id error=%v", err)
 	}
 }

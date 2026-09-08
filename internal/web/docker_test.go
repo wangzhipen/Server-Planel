@@ -96,14 +96,9 @@ func TestDockerPageEnablesDirectSSHModeForLinuxHost(t *testing.T) {
 }
 
 func TestDockerReadOnlyActionsHavePanelRoutes(t *testing.T) {
-	for _, action := range []string{"compose_ps", "inspect", "networks", "network_inspect"} {
+	for _, action := range []string{"compose_ps", "inspect"} {
 		if !dockerReadOnly(action) || dockerTaskMutating(action) {
 			t.Fatalf("Docker action %q is not classified as a read-only Panel action", action)
-		}
-	}
-	for _, action := range []string{"network_create", "network_remove"} {
-		if !dockerTaskMutating(action) || dockerReadOnly(action) {
-			t.Fatalf("Docker action %q is not classified as a mutating Panel action", action)
 		}
 	}
 }

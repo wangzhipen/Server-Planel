@@ -8,7 +8,8 @@ import {
   Trash2,
   UserPlus,
 } from "lucide-react";
-import { coreApi } from "@/api/core";
+
+import { v8Api } from "@/api/v8";
 import { useAsync } from "@/hooks/use-async";
 import { useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
@@ -78,7 +79,7 @@ export function UserManagementPage() {
   const { toast } = useToast();
   const users = useAsync(
     (signal) =>
-      coreApi
+      v8Api
         .listUsers({ signal })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
@@ -88,7 +89,7 @@ export function UserManagementPage() {
   );
   const hosts = useAsync(
     (signal) =>
-      coreApi
+      v8Api
         .listHosts({ signal })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
@@ -112,7 +113,7 @@ export function UserManagementPage() {
     setActing(true);
     try {
       requireSuccess(
-        await coreApi.createUser({ username, password, role }),
+        await v8Api.createUser({ username, password, role }),
         t("core.operationFailed"),
       );
       setUsername("");
@@ -131,7 +132,7 @@ export function UserManagementPage() {
     setSelected(user);
     try {
       const result = requireSuccess(
-        await coreApi.listUserHosts(id),
+        await v8Api.listUserHosts(id),
         t("core.operationFailed"),
       );
       setAccess(result.hostIds || []);
@@ -145,13 +146,13 @@ export function UserManagementPage() {
     try {
       if (access.includes(hostId)) {
         requireSuccess(
-          await coreApi.revokeUserHost(id, hostId),
+          await v8Api.revokeUserHost(id, hostId),
           t("core.operationFailed"),
         );
         setAccess((items) => items.filter((item) => item !== hostId));
       } else {
         requireSuccess(
-          await coreApi.grantUserHost(id, { hostId }),
+          await v8Api.grantUserHost(id, { hostId }),
           t("core.operationFailed"),
         );
         setAccess((items) => [...items, hostId]);
@@ -166,7 +167,7 @@ export function UserManagementPage() {
     setActing(true);
     try {
       requireSuccess(
-        await coreApi.updateUser(id, {
+        await v8Api.updateUser(id, {
           status: isEnabled(pendingStatus) ? "disabled" : "active",
         }),
         t("core.operationFailed"),
@@ -190,7 +191,7 @@ export function UserManagementPage() {
     setActing(true);
     try {
       requireSuccess(
-        await coreApi.resetUserPassword(id, { password: resetPassword }),
+        await v8Api.resetUserPassword(id, { password: resetPassword }),
         t("core.operationFailed"),
       );
       toast(t("core.passwordReset"));
@@ -207,7 +208,7 @@ export function UserManagementPage() {
     const id = display(pendingDelete, "id", "userId");
     setActing(true);
     try {
-      requireSuccess(await coreApi.deleteUser(id), t("core.operationFailed"));
+      requireSuccess(await v8Api.deleteUser(id), t("core.operationFailed"));
       toast(t("core.userDeleted"));
       users.reload();
     } catch (error) {
@@ -318,7 +319,7 @@ export function UserManagementPage() {
                           aria-label={t("core.userRole")}
                           value={display(user, "role")}
                           onChange={(event) =>
-                            void coreApi
+                            void v8Api
                               .updateUser(id, { role: event.target.value })
                               .then((response) => {
                                 requireSuccess(

@@ -8,8 +8,8 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import { coreApi, type CoreHost } from "@/api/core";
-import { v8Api } from "@/api/v8";
+
+import { v8Api, type V8Host } from "@/api/v8";
 import { hasCapability } from "@/api/capabilities";
 import { useAsync } from "@/hooks/use-async";
 import { useTaskPolling } from "@/hooks/use-task-polling";
@@ -85,7 +85,7 @@ function useSoftwareHost(preferredHostId?: string) {
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const hosts = useAsync(
     (signal) =>
-      coreApi
+      v8Api
         .listHosts({ signal })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
@@ -171,7 +171,7 @@ export function SoftwareManagementPage({
   const message = requestedMessage || host.message;
   const catalog = useAsync(
     (signal) =>
-      coreApi
+      v8Api
         .listSoftwareCatalog({ signal })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
@@ -182,7 +182,7 @@ export function SoftwareManagementPage({
   const installed = useAsync(
     (signal) =>
       host.hostId
-        ? coreApi
+        ? v8Api
             .listInstalledSoftware(host.hostId, { signal })
             .then((response) =>
               requireSuccess(response, t("core.operationFailed")),
@@ -197,7 +197,7 @@ export function SoftwareManagementPage({
   );
   const tasks = useAsync(
     (signal) =>
-      coreApi
+      v8Api
         .listSoftwareTasks({ signal })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
@@ -253,7 +253,7 @@ export function SoftwareManagementPage({
     if (!host.hostId || !selectedId || !ready) return;
     setActing(true);
     try {
-      const response = await coreApi.createSoftwareTask({
+      const response = await v8Api.createSoftwareTask({
         hostId: host.hostId,
         operation,
         softwareId: selectedId,
@@ -263,7 +263,7 @@ export function SoftwareManagementPage({
       if (response.success !== true) throw new Error(t("core.operationFailed"));
       const taskId = String((response as { task?: { id?: unknown } }).task?.id || "");
       if (!taskId) throw new Error(t("core.operationFailed"));
-      const started = await coreApi.startSoftwareTask(taskId);
+      const started = await v8Api.startSoftwareTask(taskId);
       if (started.success !== true) throw new Error(t("core.operationFailed"));
       toast(t("core.operationSuccess"));
       setConfirmOpen(false);
@@ -533,6 +533,6 @@ export function SoftwareManagementPage({
   );
 }
 
-export function SoftwareHostLabel({ host }: { host?: CoreHost }) {
+export function SoftwareHostLabel({ host }: { host?: V8Host }) {
   return <span>{host?.name || host?.address || "—"}</span>;
 }

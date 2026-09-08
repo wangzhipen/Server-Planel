@@ -1,0 +1,200 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/software"
+	"github.com/gin-gonic/gin"
+)
+
+type SoftwareHandler struct{ service *software.Service }
+
+func NewSoftwareHandler(service *software.Service) *SoftwareHandler {
+	return &SoftwareHandler{service: service}
+}
+
+func RegisterSoftwareRoutes(group *gin.RouterGroup, handler *SoftwareHandler) {
+	group.GET(generated.GinPath("software.catalog"), handler.Catalog)
+	group.GET(generated.GinPath("software.installed"), handler.Installed)
+	group.POST(generated.GinPath("software.preflight"), handler.Preflight)
+	group.GET(generated.GinPath("software.tasks"), handler.List)
+	group.POST(generated.GinPath("software.task.create"), handler.Create)
+	group.GET(generated.GinPath("software.task.detail"), handler.Detail)
+	group.POST(generated.GinPath("software.task.start"), handler.Start)
+	group.POST(generated.GinPath("software.task.cancel"), handler.Cancel)
+	group.GET(generated.GinPath("software.task.logs"), handler.Logs)
+	group.GET(generated.GinPath("software.task.events"), handler.Events)
+}
+
+func (h *SoftwareHandler) Catalog(c *gin.Context) {
+	if h.service == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "software unavailable"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "software": h.service.Catalog()})
+}
+
+func (h *SoftwareHandler) Installed(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || h.service == nil {
+		return
+	}
+	hostID := strings.TrimSpace(c.Query("hostId"))
+	if hostID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "hostId required"})
+		return
+	}
+	items, err := h.service.Installed(c.Request.Context(), actor, hostID)
+	if err != nil {
+		h.error(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "installed": items})
+}
+
+func (h *SoftwareHandler) Preflight(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || h.service == nil {
+		return
+	}
+	var input generated.V8SoftwarePreflightRequest
+	if err := c.ShouldBindJSON(&input); err != nil || strings.TrimSpace(input.HostID) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid software preflight request"})
+		return
+	}
+	result, err := h.service.Preflight(c.Request.Context(), actor, input.HostID, input.TargetDir, input.SoftwareId, input.Version)
+	if err != nil {
+		h.error(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "preflight": result})
+}
+
+func (h *SoftwareHandler) List(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || h.service == nil {
+		return
+	}
+	filter := software.Filter{HostID: strings.TrimSpace(c.Query("hostId")), Status: software.Status(strings.TrimSpace(c.Query("status"))), Limit: queryIntValue(c.Query("limit"), 50), Offset: queryIntValue(c.Query("offset"), 0)}
+	items, total, err := h.service.List(c.Request.Context(), actor, filter)
+	if err != nil {
+		h.error(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "tasks": items, "total": total})
+}
+
+func (h *SoftwareHandler) Create(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || h.service == nil {
+		return
+	}
+	var input generated.V8SoftwareTaskInput
+	if err := c.ShouldBindJSON(&input); err != nil || strings.TrimSpace(input.HostID) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid software task request"})
+		return
+	}
+	task, err := h.service.Create(c.Request.Context(), actor, input.HostID, input.Operation, input.SoftwareId, input.Version, input.TargetDir)
+	if err != nil {
+		h.error(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"success": true, "task": task})
+}
+
+func (h *SoftwareHandler) Detail(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || h.service == nil {
+		return
+	}
+	task, err := h.service.Get(c.Request.Context(), actor, c.Param("taskId"))
+	if err != nil {
+		h.error(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "task": task})
+}
+func (h *SoftwareHandler) Start(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || h.service == nil {
+		return
+	}
+	id := c.Param("taskId")
+	if err := h.service.Start(c.Request.Context(), actor, id); err != nil {
+		h.error(c, err)
+		return
+	}
+	task, err := h.service.Get(c.Request.Context(), actor, id)
+	if err != nil {
+		h.error(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "task": task})
+}
+func (h *SoftwareHandler) Cancel(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || h.service == nil {
+		return
+	}
+	task, _, err := h.service.Cancel(c.Request.Context(), actor, c.Param("taskId"))
+	if err != nil {
+		h.error(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "task": task})
+}
+func (h *SoftwareHandler) Logs(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || h.service == nil {
+		return
+	}
+	task, err := h.service.Get(c.Request.Context(), actor, c.Param("taskId"))
+	if err != nil {
+		h.error(c, err)
+		return
+	}
+	logs, err := h.service.Store.Logs(c.Request.Context(), task.ID, queryIntValue(c.Query("after"), 0), queryIntValue(c.Query("limit"), 200))
+	if err != nil {
+		h.error(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "task": task, "logs": logs})
+}
+func (h *SoftwareHandler) Events(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || h.service == nil {
+		return
+	}
+	task, err := h.service.Get(c.Request.Context(), actor, c.Param("taskId"))
+	if err != nil {
+		h.error(c, err)
+		return
+	}
+	events, err := h.service.Store.Events(c.Request.Context(), task.ID)
+	if err != nil {
+		h.error(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "task": task, "events": events})
+}
+
+func (h *SoftwareHandler) error(c *gin.Context, err error) {
+	status, message := http.StatusInternalServerError, "software service unavailable"
+	switch {
+	case errors.Is(err, hosts.ErrDenied):
+		status, message = http.StatusForbidden, "host access denied"
+	case errors.Is(err, software.ErrTaskNotFound):
+		status, message = http.StatusNotFound, "software task not found"
+	case errors.Is(err, software.ErrUnsupportedSoftware), errors.Is(err, software.ErrInvalidVersion), errors.Is(err, software.ErrInvalidTargetDir), errors.Is(err, software.ErrUnsupportedTarget), errors.Is(err, software.ErrInvalidTask):
+		status, message = http.StatusBadRequest, "software request is invalid"
+	case errors.Is(err, software.ErrInvalidTransition):
+		status, message = http.StatusConflict, "software task state does not allow this operation"
+	case errors.Is(err, software.ErrUnavailable):
+		status, message = http.StatusServiceUnavailable, "software deployment unavailable"
+	}
+	c.JSON(status, gin.H{"success": false, "message": message})
+}

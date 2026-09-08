@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, Loader2, RefreshCw, Search } from "lucide-react";
-import { coreApi } from "@/api/core";
 import { v8Api } from "@/api/v8";
 import { useAsync } from "@/hooks/use-async";
 import { useAppStore } from "@/stores/app-store";
@@ -80,12 +79,12 @@ export function GlobalSearchPage({
     async (signal) => {
       const [hosts, tasks, deployments, plugins, services, appTemplates, appInstances, websites] =
         await Promise.allSettled([
-          coreApi
+          v8Api
             .listHosts({ signal })
             .then((response) =>
               requireSuccess(response, t("search.sourceFailed")),
             ),
-          coreApi
+          v8Api
             .listTasks({ signal })
             .then((response) =>
               requireSuccess(response, t("search.sourceFailed")),

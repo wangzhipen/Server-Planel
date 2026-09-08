@@ -1347,6 +1347,8 @@ export const enUS: TranslationTree = {
       "The current contract supports MySQL/MariaDB. Credentials are submitted only as server references and passwords are never echoed.",
     portPlaceholder: "Port",
     statusRead: "Status read",
+    databaseStatusUnavailable: "Database service not detected",
+    databaseEngineUnavailable: "The selected database engine is not installed on the target host. Install and start MySQL/MariaDB first.",
     awaitingCredential: "Waiting for credential",
     runtimeDatabaseDescription:
       "Only reads service, version and local readiness from the target host; no FLUSH, writes or passwords are accessed.",

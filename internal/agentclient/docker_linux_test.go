@@ -91,9 +91,6 @@ func TestSafeDockerErrorIsBoundedAndSecretFree(t *testing.T) {
 			t.Fatalf("sensitive docker error %q was returned as %q", value, got)
 		}
 	}
-	if got := safeDockerError("Error response from daemon: network has active endpoints"); got != "docker network is in use; disconnect containers before removal" {
-		t.Fatalf("in-use network error = %q", got)
-	}
 }
 
 func TestHTTPHealthProbeUsesExpectedStatusWithoutReturningBody(t *testing.T) {

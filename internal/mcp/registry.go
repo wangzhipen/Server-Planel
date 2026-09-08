@@ -39,10 +39,7 @@ var (
 	ErrDenied           = errors.New("mcp permission denied")
 	ErrInvalidArguments = errors.New("mcp tool arguments are invalid")
 	ErrAuditUnavailable = errors.New("mcp audit is unavailable")
-	ErrOutputTooLarge   = errors.New("mcp tool output exceeds the response limit")
 )
-
-const maxToolOutputBytes = 1 << 20
 
 // User carries the authenticated identity into the Gateway. The HostAccess
 // resolver receives only the ID and role; Username is retained for audit.
@@ -509,24 +506,10 @@ func (g *Gateway) Invoke(ctx context.Context, user User, hostID, toolName string
 		}
 		return nil, err
 	}
-	if !outputWithinLimits(value) {
-		if auditErr := g.record(ctx, user, action, hostID, "failed"); auditErr != nil {
-			return nil, auditErr
-		}
-		return nil, ErrOutputTooLarge
-	}
-	safeValue := FilterSensitive(value)
-	encoded, marshalErr := json.Marshal(safeValue)
-	if marshalErr != nil || len(encoded) > maxToolOutputBytes {
-		if auditErr := g.record(ctx, user, action, hostID, "failed"); auditErr != nil {
-			return nil, auditErr
-		}
-		return nil, ErrOutputTooLarge
-	}
 	if err := g.record(ctx, user, action, hostID, "success"); err != nil {
 		return nil, err
 	}
-	return safeValue, nil
+	return FilterSensitive(value), nil
 }
 
 func (g *Gateway) record(ctx context.Context, user User, action, hostID, outcome string) error {

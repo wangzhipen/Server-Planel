@@ -5,7 +5,6 @@ package mcp
 
 import (
 	"context"
-	"strings"
 
 	core "github.com/dapenginfo/server-panel-v4/internal/mcp"
 )
@@ -61,49 +60,30 @@ func (s *Service) Invoke(ctx context.Context, user core.User, hostID, tool strin
 	return s.gateway.Invoke(ctx, user, hostID, tool, arguments)
 }
 
-func requireAdmin(user core.User) error {
-	if strings.EqualFold(strings.TrimSpace(user.Role), "admin") {
-		return nil
-	}
-	return core.ErrDenied
-}
-
-func (s *Service) Install(ctx context.Context, user core.User, manifest core.Manifest) (core.ConnectorView, error) {
+func (s *Service) Install(ctx context.Context, manifest core.Manifest) (core.ConnectorView, error) {
 	if s == nil || s.registry == nil {
 		return core.ConnectorView{}, core.ErrConnectorMissing
-	}
-	if err := requireAdmin(user); err != nil {
-		return core.ConnectorView{}, err
 	}
 	return s.registry.Install(ctx, manifest)
 }
 
-func (s *Service) Remove(ctx context.Context, user core.User, id string) error {
+func (s *Service) Remove(ctx context.Context, id string) error {
 	if s == nil || s.registry == nil {
 		return core.ErrConnectorMissing
-	}
-	if err := requireAdmin(user); err != nil {
-		return err
 	}
 	return s.registry.Remove(ctx, id)
 }
 
-func (s *Service) SetEnabled(ctx context.Context, user core.User, id string, enabled bool) (core.ConnectorView, error) {
+func (s *Service) SetEnabled(ctx context.Context, id string, enabled bool) (core.ConnectorView, error) {
 	if s == nil || s.registry == nil {
 		return core.ConnectorView{}, core.ErrConnectorMissing
-	}
-	if err := requireAdmin(user); err != nil {
-		return core.ConnectorView{}, err
 	}
 	return s.registry.SetEnabled(ctx, id, enabled)
 }
 
-func (s *Service) Update(ctx context.Context, user core.User, id, version string) (core.ConnectorView, error) {
+func (s *Service) Update(ctx context.Context, id, version string) (core.ConnectorView, error) {
 	if s == nil || s.registry == nil {
 		return core.ConnectorView{}, core.ErrConnectorMissing
-	}
-	if err := requireAdmin(user); err != nil {
-		return core.ConnectorView{}, err
 	}
 	return s.registry.Update(ctx, id, version)
 }

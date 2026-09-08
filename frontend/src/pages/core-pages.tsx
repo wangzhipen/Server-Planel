@@ -32,8 +32,7 @@ import {
   Wifi,
   XCircle,
 } from "lucide-react";
-import { coreApi, type CoreHost, type CoreMonitorSample } from "@/api/core";
-import { v8Api } from "@/api/v8";
+import { v8Api, v8DatabaseBackupURL, v8FileURL, v8TerminalURL, type V8Host } from "@/api/v8";
 import { useAsync } from "@/hooks/use-async";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useAppStore } from "@/stores/app-store";
@@ -200,11 +199,13 @@ function requireSuccess<T extends { success: boolean }>(
   return response;
 }
 
-function normalizeV8Hosts(response: Awaited<ReturnType<typeof v8Api.listHosts>>): CoreHost[] {
-  return response.hosts.map((host) => ({ ...host })) as CoreHost[];
+type MonitorSample = Record<string, any> & { source?: string; capturedAt?: string };
+
+function normalizeV8Hosts(response: Awaited<ReturnType<typeof v8Api.listHosts>>): V8Host[] {
+  return response.hosts.map((host) => ({ ...host })) as V8Host[];
 }
 
-function useCoreHosts(preferredHostId?: string) {
+function useV8Hosts(preferredHostId?: string) {
   const { t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const hosts = useAsync(
@@ -317,7 +318,7 @@ function HostPicker({
 }: {
   hostId: string;
   onChange: (id: string) => void;
-  hosts: CoreHost[];
+  hosts: V8Host[];
 }) {
   const { t } = useI18n();
   return (
@@ -823,7 +824,7 @@ function WorkspaceOverview({
   capabilities,
   onNavigate,
 }: {
-  host?: CoreHost;
+  host?: V8Host;
   workspace?: JsonRecord;
   capabilities?: JsonRecord;
   onNavigate: (path: string) => void;
@@ -845,11 +846,7 @@ function WorkspaceOverview({
   const disk = Array.isArray(system.disks)
     ? (system.disks[0] as JsonRecord | undefined)
     : undefined;
-  const firstIP = Array.isArray(system.ips)
-    ? system.ips[0]
-    : Array.isArray(host?.addresses)
-      ? host?.addresses[0]
-      : host?.address;
+  const firstIP = Array.isArray(system.ips) ? system.ips[0] : host?.address;
   const facts: Array<[string, unknown]> = [
     [t("hosts.hostname"), system.hostname || host?.name],
     [t("hosts.os"), system.os || host?.os],
@@ -961,7 +958,7 @@ export function MonitoringPage({
     canUseCapability,
     readinessMessage,
     hostAvailabilityState,
-  } = useCoreHosts(preferredHostId);
+  } = useV8Hosts(preferredHostId);
   const hostReady = requestedHostReady ?? canUseCapability("monitoring");
   const hostReadyMessage = requestedHostReadyMessage || readinessMessage("monitoring");
   const [range, setRange] = useState("realtime");
@@ -1072,7 +1069,7 @@ export function MonitoringPage({
 function percentValue(value: unknown) {
   return formatPercent(value, 1);
 }
-function MonitorSummary({ sample }: { sample?: CoreMonitorSample }) {
+function MonitorSummary({ sample }: { sample?: MonitorSample }) {
   const { t } = useI18n();
   const current = record(sample);
   const cpu = current.cpu;
@@ -1243,7 +1240,7 @@ export function TerminalPage({
     canUseCapability,
     readinessMessage,
     hostAvailabilityState,
-  } = useCoreHosts(preferredHostId);
+  } = useV8Hosts(preferredHostId);
   const hostReady = requestedHostReady ?? canUseCapability("terminal");
   const hostReadyMessage = requestedHostReadyMessage || readinessMessage("terminal");
   const [output, setOutput] = useState("");
@@ -1263,7 +1260,7 @@ export function TerminalPage({
     if (!hostId || !hostReady) return;
     disconnect();
     setError("");
-    const socket = new WebSocket(wsURL(coreApi.terminalURL(hostId, mode)));
+    const socket = new WebSocket(wsURL(v8TerminalURL(hostId, mode)));
     const generation = ++socketGenerationRef.current;
     socketRef.current = socket;
     socket.onopen = () => {
@@ -1395,7 +1392,7 @@ export function FilesPage({
     canUseCapability,
     readinessMessage,
     hostAvailabilityState,
-  } = useCoreHosts(preferredHostId);
+  } = useV8Hosts(preferredHostId);
   const hostReady = requestedHostReady ?? canUseCapability("files");
   const hostReadyMessage = requestedHostReadyMessage || readinessMessage("files");
   const [socket, setSocket] = useState<WebSocket | null>(null);
@@ -1420,7 +1417,7 @@ export function FilesPage({
     if (!hostId || !hostReady) return;
     const generation = ++socketGenerationRef.current;
     socket?.close();
-    const next = new WebSocket(wsURL(coreApi.fileURL(hostId, mode)));
+    const next = new WebSocket(wsURL(v8FileURL(hostId, mode)));
     setError("");
     next.onopen = () => {
       if (generation !== socketGenerationRef.current) return;
@@ -1660,7 +1657,7 @@ export function OperationsPage({
     canUseCapability,
     readinessMessage,
     hostAvailabilityState,
-  } = useCoreHosts(preferredHostId);
+  } = useV8Hosts(preferredHostId);
   const operationCapability =
     area === "processes"
       ? "processes"
@@ -1862,12 +1859,12 @@ export function TransfersPage({
     canUseCapability,
     readinessMessage,
     hostAvailabilityState,
-  } = useCoreHosts(hostId);
+  } = useV8Hosts(hostId);
   const hostReady = requestedHostReady ?? canUseCapability("files");
   const hostReadyMessage = requestedHostReadyMessage || readinessMessage("files");
   const transfers = useAsync(
     (signal) =>
-      coreApi
+      v8Api
         .listTransfers({ signal })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
@@ -1894,7 +1891,7 @@ export function TransfersPage({
       return;
     try {
       requireSuccess(
-        await coreApi.createTransfer({
+        await v8Api.createTransfer({
           sourceHostId: selectedHostId,
           destinationHostId,
           sourcePath,
@@ -1993,15 +1990,15 @@ export function TransfersPage({
 
 export function TasksPage() {
   const { t } = useI18n();
-  const tasks = useAsync(() => coreApi.listTasks(), []);
+  const tasks = useAsync(() => v8Api.listTasks(), []);
   const [selected, setSelected] = useState<string>("");
   const detail = useAsync(
-    () => (selected ? coreApi.getTask(selected) : Promise.resolve(undefined)),
+    () => (selected ? v8Api.getTask(selected) : Promise.resolve(undefined)),
     [selected],
   );
   const logs = useAsync(
     () =>
-      selected ? coreApi.getTaskLogs(selected) : Promise.resolve(undefined),
+      selected ? v8Api.getTaskLogs(selected) : Promise.resolve(undefined),
     [selected],
   );
   const detailView = taskDetailView(selected, detail.error, logs.error);
@@ -2090,7 +2087,7 @@ export function TasksPage() {
 
 export function AuditPage() {
   const { t } = useI18n();
-  const audit = useAsync(() => coreApi.listAudit(), []);
+  const audit = useAsync(() => v8Api.listAudit(), []);
   const events = responseItems(audit.data, "events");
   return (
     <div className="space-y-6">
@@ -2152,7 +2149,7 @@ export function AuditPage() {
 
 export function UsersPage() {
   const { t } = useI18n();
-  const users = useAsync(() => coreApi.listUsers(), []);
+  const users = useAsync(() => v8Api.listUsers(), []);
   const hosts = useAsync(() => v8Api.listHosts(), []);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -2161,7 +2158,7 @@ export function UsersPage() {
   async function create(event: FormEvent) {
     event.preventDefault();
     try {
-      await coreApi.createUser({ username, password, role });
+      await v8Api.createUser({ username, password, role });
       setPassword("");
       setUsername("");
       setMessage(t("core.userCreated"));
@@ -2245,10 +2242,10 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
   const { t, language, setLanguage } = useI18n();
   const { toast } = useToast();
   const { mode, setMode } = useTheme();
-  const settings = useAsync(() => coreApi.getSettings(), []);
-  const features = useAsync(() => coreApi.getFeatures(), []);
+  const settings = useAsync(() => v8Api.getSettings(), []);
+  const features = useAsync(() => v8Api.getFeatures(), []);
   const runtime = useAsync(getRuntimeManifest, []);
-  const agentContext = useCoreHosts();
+  const agentContext = useV8Hosts();
   const [value, setValue] = useState<JsonRecord>({});
   useEffect(() => {
     if (settings.data?.settings) setValue(settings.data.settings);
@@ -2403,7 +2400,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
             : Number(value[field.key]),
         ]),
       );
-      const response = await coreApi.saveSettings(payload);
+      const response = await v8Api.saveSettings(payload);
       if (
         response &&
         typeof response === "object" &&
@@ -2703,7 +2700,7 @@ export function BackupsPage({ hostId: preferredHostId }: HostPageProps = {}) {
     hostReadyMessage,
     hostAvailabilityState,
   } =
-    useCoreHosts(preferredHostId);
+    useV8Hosts(preferredHostId);
   const hostReady = canUseCapability("database");
   const [engine, setEngine] = useState("mysql");
   const [credentialId, setCredentialId] = useState("");
@@ -2715,7 +2712,7 @@ export function BackupsPage({ hostId: preferredHostId }: HostPageProps = {}) {
   const backups = useAsync(
     (signal) =>
       hostId
-        ? coreApi.listHostBackups(hostId, { signal })
+        ? v8Api.listDatabaseBackups(hostId, { signal })
         : Promise.resolve(undefined),
     [hostId, hostReady],
     {
@@ -2748,7 +2745,7 @@ export function BackupsPage({ hostId: preferredHostId }: HostPageProps = {}) {
     if (!hostId || !pending || !hostReady || !storageAvailable) return;
     try {
       if (pending.action === "create") {
-        const response = await coreApi.createHostBackup(hostId, {
+        const response = await v8Api.createDatabaseBackup(hostId, {
           engine,
           credentialId,
           database,
@@ -2762,24 +2759,18 @@ export function BackupsPage({ hostId: preferredHostId }: HostPageProps = {}) {
         );
         if (!item || !backupActionReady(item, pending.action)) return;
         if (pending.action === "restore") {
-          const response = await coreApi.restoreHostBackup(
-            hostId,
-            pending.id || "",
-            {
-              engine: stringValue(item.engine, engine),
-              credentialId,
-              database: stringValue(item.database, database),
-              restoreDatabase: stringValue(item.database, database),
-              confirm: true,
-            },
-          );
+          const response = await v8Api.restoreDatabase(hostId, {
+            engine: stringValue(item.engine, engine),
+            credentialId,
+            database: stringValue(item.database, database),
+            restoreDatabase: stringValue(item.database, database),
+            backupId: pending.id || "",
+            confirm: true,
+          });
           if (response.success !== true)
             throw new Error(t("core.operationFailed"));
         } else {
-          const response = await coreApi.deleteHostBackup(
-            hostId,
-            pending.id || "",
-          );
+          const response = await v8Api.deleteDatabaseBackup(hostId, pending.id || "", { confirm: true });
           if (response.success !== true)
             throw new Error(t("core.operationFailed"));
         }
@@ -2904,7 +2895,7 @@ export function BackupsPage({ hostId: preferredHostId }: HostPageProps = {}) {
               className="inline-flex h-9 items-center rounded-md border px-3 text-sm"
               href={
                 hostId
-                  ? coreApi.downloadHostBackup(hostId, stringValue(item.id, ""))
+                  ? v8DatabaseBackupURL(hostId, stringValue(item.id, ""))
                   : "#"
               }
             >

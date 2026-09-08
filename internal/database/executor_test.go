@@ -40,20 +40,3 @@ func TestParseResponseListsDatabasesAndUsers(t *testing.T) {
 		t.Fatalf("users=%#v", users.Users)
 	}
 }
-
-func TestCommandForSupportsPostgresBackupAndRestoreWithoutSecrets(t *testing.T) {
-	backupRequest := protocol.DatabaseRequest{Action: "backup", Engine: "postgresql", Port: 5432, AdminUsername: "postgres", AdminPassword: "secret-value", Database: "panel_test", BackupPath: "/var/lib/server-panel/data/backups/panel.sql"}
-	backup, err := commandFor(backupRequest)
-	if err != nil || !strings.Contains(backup, "pg_dump") || !strings.Contains(backup, "--format=p") || strings.Contains(backup, backupRequest.AdminPassword) {
-		t.Fatalf("postgres backup command=%q err=%v", backup, err)
-	}
-	restoreRequest := backupRequest
-	restoreRequest.Action = "restore"
-	restoreRequest.RestoreDatabase = "panel_restore"
-	restoreRequest.ExpectedSHA256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	restoreRequest.Confirm = true
-	restore, err := commandFor(restoreRequest)
-	if err != nil || !strings.Contains(restore, "psql") || !strings.Contains(restore, "--file=") || strings.Contains(restore, restoreRequest.AdminPassword) {
-		t.Fatalf("postgres restore command=%q err=%v", restore, err)
-	}
-}

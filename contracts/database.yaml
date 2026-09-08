@@ -1,0 +1,122 @@
+version: v8
+name: database
+routes:
+  - name: database.databases
+    method: GET
+    path: /api/v8/hosts/{hostId}/database/databases
+    response: V8DatabaseResponse
+    permission: host-access
+  - name: database.users
+    method: GET
+    path: /api/v8/hosts/{hostId}/database/users
+    response: V8DatabaseResponse
+    permission: host-access
+  - name: database.permissions
+    method: GET
+    path: /api/v8/hosts/{hostId}/database/users/{user}/permissions
+    response: V8DatabaseResponse
+    permission: host-access
+  - name: database.create
+    method: POST
+    path: /api/v8/hosts/{hostId}/database/databases
+    request: V8DatabaseRequest
+    response: V8DatabaseResult
+    permission: host-access
+  - name: database.delete
+    method: DELETE
+    path: /api/v8/hosts/{hostId}/database/databases/{database}
+    request: V8DatabaseConfirm
+    response: V8DatabaseResult
+    permission: host-access
+  - name: database.user.create
+    method: POST
+    path: /api/v8/hosts/{hostId}/database/users
+    request: V8DatabaseRequest
+    response: V8DatabaseResult
+    permission: host-access
+  - name: database.user.delete
+    method: DELETE
+    path: /api/v8/hosts/{hostId}/database/users/{user}
+    request: V8DatabaseConfirm
+    response: V8DatabaseResult
+    permission: host-access
+  - name: database.user.password
+    method: PUT
+    path: /api/v8/hosts/{hostId}/database/users/{user}/password
+    request: V8DatabasePassword
+    response: V8DatabaseResult
+    permission: host-access
+  - name: database.user.permissions
+    method: POST
+    path: /api/v8/hosts/{hostId}/database/users/{user}/permissions
+    request: V8DatabaseRequest
+    response: V8DatabaseResult
+    permission: host-access
+  - name: database.backup.create
+    method: POST
+    path: /api/v8/hosts/{hostId}/database/backup
+    request: V8DatabaseRequest
+    response: V8DatabaseResult
+    permission: host-access
+  - name: database.restore
+    method: POST
+    path: /api/v8/hosts/{hostId}/database/restore
+    request: V8DatabaseRequest
+    response: V8DatabaseResult
+    permission: host-access
+  - name: database.backups
+    method: GET
+    path: /api/v8/hosts/{hostId}/database/backups
+    response: V8DatabaseBackups
+    permission: host-access
+  - name: database.backup.download
+    method: GET
+    path: /api/v8/hosts/{hostId}/database/backups/{backupId}/download
+    response: binary
+    permission: host-access
+  - name: database.backup.delete
+    method: DELETE
+    path: /api/v8/hosts/{hostId}/database/backups/{backupId}
+    request: V8DatabaseConfirm
+    response: V8DatabaseResult
+    permission: host-access
+schema:
+  V8DatabaseRequest:
+    fields:
+      engine: string
+      port: integer?
+      credentialId: string
+      database: string?
+      restoreDatabase: string?
+      user: string?
+      permission: string?
+      password: string?
+      backupPath: string?
+      backupId: string?
+      action: string?
+      confirm: boolean?
+  V8DatabaseConfirm:
+    fields:
+      confirm: boolean
+  V8DatabasePassword:
+    fields:
+      password: string
+      confirm: boolean
+      engine: string?
+      port: integer?
+      credentialId: string?
+  V8DatabaseResponse:
+    fields:
+      success: boolean
+      response: object
+      source: string
+  V8DatabaseResult:
+    fields:
+      success: boolean
+      response: object?
+      source: string?
+      backup: object?
+  V8DatabaseBackups:
+    fields:
+      success: boolean
+      backups: object[]

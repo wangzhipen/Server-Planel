@@ -1249,6 +1249,8 @@ export const zhCN = {
       "当前合同支持 MySQL/MariaDB；凭据只提交为服务端引用，密码仅在创建或更新用户请求期间使用，不回显。",
     portPlaceholder: "端口",
     statusRead: "状态已读取",
+    databaseStatusUnavailable: "未检测到数据库服务",
+    databaseEngineUnavailable: "目标主机未安装所选数据库引擎，请先安装并启动 MySQL/MariaDB。",
     awaitingCredential: "等待凭据",
     runtimeDatabaseDescription:
       "只读取目标主机服务、版本和本地就绪信息；不会执行 FLUSH、写入或读取密码。",

@@ -22,6 +22,43 @@ func TestV8GatewayPolicyFailsClosedForUnknownRoutes(t *testing.T) {
 	if permission, ok := v8RoutePermission("/api/v8/agent/windows/bootstrap.ps1", http.MethodGet); !ok || permission != "admin" {
 		t.Fatalf("agent bootstrap policy=%q covered=%v, want admin", permission, ok)
 	}
+	for _, test := range []struct{ path, method, permission string }{
+		{"/api/v8/tasks", http.MethodGet, "authenticated"},
+		{"/api/v8/tasks/task-1/cancel", http.MethodPost, "authenticated"},
+		{"/api/v8/transfers", http.MethodPost, "authenticated"},
+		{"/api/v8/users", http.MethodGet, "admin"},
+		{"/api/v8/settings/panel", http.MethodPut, "admin"},
+		{"/api/v8/software/catalog", http.MethodGet, "authenticated"},
+		{"/api/v8/software/installed", http.MethodGet, "host-access"},
+		{"/api/v8/software/tasks/task-1/cancel", http.MethodPost, "authenticated"},
+		{"/api/v8/hosts/host-1/database/databases", http.MethodGet, "host-access"},
+		{"/api/v8/hosts/host-1/database/databases", http.MethodPost, "host-access"},
+		{"/api/v8/hosts/host-1/database/databases/example", http.MethodDelete, "host-access"},
+		{"/api/v8/hosts/host-1/database/users", http.MethodGet, "host-access"},
+		{"/api/v8/hosts/host-1/database/users/alice/password", http.MethodPut, "host-access"},
+		{"/api/v8/hosts/host-1/database/users/alice/permissions", http.MethodGet, "host-access"},
+		{"/api/v8/hosts/host-1/database/users/alice/permissions", http.MethodPost, "host-access"},
+		{"/api/v8/hosts/host-1/database/backup", http.MethodPost, "host-access"},
+		{"/api/v8/hosts/host-1/database/restore", http.MethodPost, "host-access"},
+		{"/api/v8/hosts/host-1/database/backups", http.MethodGet, "host-access"},
+		{"/api/v8/hosts/host-1/database/backups/backup-1/download", http.MethodGet, "host-access"},
+		{"/api/v8/hosts/host-1/database/backups/backup-1", http.MethodDelete, "host-access"},
+	} {
+		if permission, ok := v8RoutePermission(test.path, test.method); !ok || permission != test.permission {
+			t.Fatalf("workflow policy %s %s=%q covered=%v, want %s", test.method, test.path, permission, ok, test.permission)
+		}
+	}
+	for _, test := range []struct{ path, method string }{
+		{"/api/v8/hosts/host-1/database/unknown", http.MethodGet},
+		{"/api/v8/hosts/host-1/database/databases", http.MethodDelete},
+		{"/api/v8/hosts/host-1/database/databases/", http.MethodDelete},
+		{"/api/v8/hosts/host-1/database/users/alice/unknown", http.MethodPost},
+		{"/api/v8/hosts/host-1/database/backups/backup-1", http.MethodGet},
+	} {
+		if _, ok := v8RoutePermission(test.path, test.method); ok {
+			t.Fatalf("unsupported database route %s %s received a Gateway policy", test.method, test.path)
+		}
+	}
 	for _, path := range []string{"/api/v8/core/credentials", "/api/v8/core/users", "/api/v8/core/settings"} {
 		if _, ok := v8RoutePermission(path, http.MethodGet); ok {
 			t.Fatalf("sensitive compatibility route %s must fail closed", path)

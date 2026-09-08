@@ -31,7 +31,7 @@ export interface RuntimeContractState {
 export const FRONTEND_HASH = import.meta.env.VITE_FRONTEND_HASH || "development";
 
 export async function getRuntimeManifest(): Promise<RuntimeManifest> {
-  const response = await fetch("/api/v8/runtime", {
+  const response = await fetch("/api/runtime", {
     credentials: "include",
     cache: "no-store",
     headers: { Accept: "application/json" },

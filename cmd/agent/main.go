@@ -173,7 +173,7 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 	// operator-provided file roots. This keeps the declarative deployment path
 	// usable on newly enrolled Linux Agents without granting arbitrary access.
 	allowedRoots := append([]string(nil), config.AllowedRoots...)
-	for _, root := range []string{"/opt/server-panel/compose", "/etc/server-panel/compose", "/opt/server-panel/apps", "/var/lib/server-panel/data/backups"} {
+	for _, root := range []string{"/opt/server-panel/compose", "/etc/server-panel/compose"} {
 		found := false
 		for _, existing := range allowedRoots {
 			if filepath.Clean(existing) == root {
