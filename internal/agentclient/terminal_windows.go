@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -132,7 +133,15 @@ func pseudoConsoleValue(console windows.Handle) unsafe.Pointer {
 func (t *windowsTerminal) Read(value []byte) (int, error)  { return t.output.Read(value) }
 func (t *windowsTerminal) Write(value []byte) (int, error) { return t.input.Write(value) }
 func (t *windowsTerminal) Resize(cols, rows int) error {
-	return windows.ResizePseudoConsole(t.console, windows.Coord{X: int16(cols), Y: int16(rows)})
+	if err := windows.ResizePseudoConsole(t.console, windows.Coord{X: int16(cols), Y: int16(rows)}); err != nil {
+		return err
+	}
+	// ConPTY delivers the resize as an asynchronous console event. Waiting a
+	// short bounded interval before the next input keeps PowerShell's RawUI
+	// dimensions consistent for callers that resize and immediately submit a
+	// command, including under the race detector.
+	time.Sleep(50 * time.Millisecond)
+	return nil
 }
 func (t *windowsTerminal) Wait() error {
 	result, err := windows.WaitForSingleObject(t.process, windows.INFINITE)
