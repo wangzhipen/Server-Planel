@@ -154,6 +154,13 @@ func (h *DatabaseHandler) mutateWithInput(c *gin.Context, action, pathValue stri
 	defer cleanup()
 	response, source, task, err := h.execute(c, actor, c.Param("hostId"), action, request)
 	if err != nil {
+		if task.ID != "" {
+			// Keep the task and any provider output visible when persistence of the
+			// lifecycle transition fails. This prevents a client from interpreting
+			// an operation with an unknown task state as a safe success/retry.
+			c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "database operation result could not be recorded", "response": response, "source": source, "task": task})
+			return
+		}
 		h.writeError(c, err)
 		return
 	}
@@ -338,9 +345,14 @@ func (h *DatabaseHandler) execute(c *gin.Context, actor hosts.User, hostID, acti
 			return protocol.DatabaseResponse{}, "", task, err
 		}
 		task = created
-		if running, err := h.tasks.Transition(c.Request.Context(), actor.ID, actor.Role, task.ID, taskcenter.Running, "database operation running"); err == nil {
-			task = running
+		running, err := h.tasks.Transition(c.Request.Context(), actor.ID, actor.Role, task.ID, taskcenter.Running, "database operation running")
+		if err != nil {
+			// Do not execute a mutating database operation while its durable task
+			// is still queued. Best-effort failure recording keeps the task honest.
+			_, _ = h.tasks.Transition(c.Request.Context(), actor.ID, actor.Role, task.ID, taskcenter.Failed, "database operation could not start")
+			return protocol.DatabaseResponse{}, "", task, fmt.Errorf("database task could not start: %w", err)
 		}
+		task = running
 	}
 	response, source, err := h.service.Execute(c.Request.Context(), actor, hostID, request)
 	if h.tasks != nil && task.ID != "" {
@@ -349,9 +361,11 @@ func (h *DatabaseHandler) execute(c *gin.Context, actor hosts.User, hostID, acti
 		if err != nil {
 			status, message = taskcenter.Failed, "database operation failed"
 		}
-		if updated, transitionErr := h.tasks.Transition(c.Request.Context(), actor.ID, actor.Role, task.ID, status, message); transitionErr == nil {
-			task = updated
+		updated, transitionErr := h.tasks.Transition(c.Request.Context(), actor.ID, actor.Role, task.ID, status, message)
+		if transitionErr != nil {
+			return response, source, task, fmt.Errorf("database task state could not be recorded: %w", transitionErr)
 		}
+		task = updated
 	}
 	return response, source, task, err
 }
