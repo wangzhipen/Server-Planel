@@ -23,11 +23,35 @@ const (
 	maxChatMessages = 8
 	maxMessageChars = 2000
 	maxProviderBody = 8 << 20
+	// Some reverse proxies and browser fetch implementations buffer very small
+	// chunked responses even when the handler flushes. Keep each SSE frame
+	// comfortably above that threshold with an ignorable comment so real stage
+	// events reach the UI while context/provider work is still running.
+	streamFlushPaddingSize = 1024
 	// Hosted reasoning models may spend more than a minute preparing a
 	// response when the read-only host context is attached. Keep streaming
 	// requests bounded without rejecting a healthy, slower provider.
 	providerStreamTimeout = 180 * time.Second
 )
+
+type requestIDContextKey struct{}
+
+// WithRequestID attaches the gateway request identifier to an AI context.
+// The identifier is used only for privacy-safe timing correlation.
+func WithRequestID(ctx context.Context, requestID string) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, requestIDContextKey{}, strings.TrimSpace(requestID))
+}
+
+func requestID(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	value, _ := ctx.Value(requestIDContextKey{}).(string)
+	return value
+}
 
 type streamEvent struct {
 	Type      string `json:"type"`
@@ -38,21 +62,35 @@ type streamEvent struct {
 	Time      string `json:"time,omitempty"`
 	Host      string `json:"host,omitempty"`
 	Result    any    `json:"result,omitempty"`
+	RequestID string `json:"requestId,omitempty"`
+	ElapsedMS int64  `json:"elapsedMs,omitempty"`
 }
 
-func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, output io.Writer) error {
-	if s == nil || s.db == nil {
-		return ErrUnavailable
+func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, output io.Writer) (err error) {
+	if err := s.ready(); err != nil {
+		return err
 	}
 	if strings.TrimSpace(userID) == "" || output == nil {
 		return ErrInvalid
 	}
+	started := s.cfg.Now().UTC()
+	defer func() {
+		if err != nil && output != nil {
+			_ = s.emitStatus(ctx, output, started, "failed")
+		}
+	}()
 	if len(input.Messages) == 0 || len(input.Messages) > maxChatMessages {
 		return ErrInvalid
+	}
+	if err = s.emitStatus(ctx, output, started, "accepted"); err != nil {
+		return err
 	}
 	providerID := strings.TrimSpace(input.ProviderID)
 	if providerID == "" {
 		providerID = s.cfg.ProviderID
+	}
+	if err = s.emitStatus(ctx, output, started, "provider_resolving"); err != nil {
+		return err
 	}
 	baseURL, apiKey, defaultModel, providerReasoning, resolveErr := s.resolveProvider(ctx, providerID)
 	if resolveErr != nil || strings.TrimSpace(apiKey) == "" || strings.TrimSpace(baseURL) == "" {
@@ -76,6 +114,9 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	messages := make([]map[string]string, 0, len(input.Messages)+1)
 	system := systemPrompt(input.Reasoning)
 	if s.cfg.Context != nil && (input.HostID != "" || strings.TrimSpace(input.ContextType) != "") {
+		if err = s.emitStatus(ctx, output, started, "collecting_context"); err != nil {
+			return err
+		}
 		contextText, contextErr := s.cfg.Context(ctx, input.UserID, input.UserRole, input.HostID, input.ContextType)
 		if contextErr != nil {
 			return contextErr
@@ -84,6 +125,9 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 			contextText = contextText[:12000]
 		}
 		system += "\n\n<untrusted_platform_context>\n" + contextText + "\n</untrusted_platform_context>"
+		if err = s.emitStatus(ctx, output, started, "context_ready"); err != nil {
+			return err
+		}
 	}
 	messages = append(messages, map[string]string{"role": "system", "content": system})
 	for _, item := range input.Messages {
@@ -100,7 +144,6 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if input.Messages[len(input.Messages)-1].Role != "user" {
 		return ErrInvalid
 	}
-	started := s.cfg.Now().UTC()
 	if input.ConversationID != "" {
 		if _, err := s.AddMessage(ctx, userID, input.ConversationID, Message{Role: "user", Content: input.Messages[len(input.Messages)-1].Content, Model: model, ProviderID: providerID, HostID: input.HostID, ContextType: input.ContextType}); err != nil {
 			return err
@@ -117,7 +160,22 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	return s.streamWithoutMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, output, started, deferredRedact)
 }
 
+func (s *Service) emitStatus(ctx context.Context, output io.Writer, started time.Time, status string) error {
+	elapsed := time.Since(started).Milliseconds()
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	event := TraceEvent{RequestID: requestID(ctx), Stage: status, ElapsedMS: elapsed}
+	if s != nil && s.cfg.Trace != nil {
+		s.cfg.Trace(ctx, event)
+	}
+	return writeEvent(output, streamEvent{Type: "status", Status: status, RequestID: event.RequestID, ElapsedMS: event.ElapsedMS})
+}
+
 func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input ChatRequest, baseURL, apiKey, model, providerID string, messages []map[string]string, output io.Writer, started time.Time, redact func(error) error) error {
+	if err := s.emitStatus(ctx, output, started, "provider_request"); err != nil {
+		return err
+	}
 	payload := map[string]any{"model": model, "stream": true, "messages": messages}
 	applySamplingPayload(payload, model)
 	body, err := json.Marshal(payload)
@@ -163,14 +221,14 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 	if assistant.Len() == 0 {
 		return errors.New("AI provider returned no content")
 	}
-	if err := writeEvent(output, streamEvent{Type: "done"}); err != nil {
+	if err := s.persistAssistant(ctx, userID, input, model, providerID, assistant.String(), started); err != nil {
 		return err
 	}
-	if input.ConversationID != "" {
-		message, messageErr := s.AddMessage(context.Background(), userID, input.ConversationID, Message{Role: "assistant", Content: assistant.String(), Model: model, ProviderID: providerID, HostID: input.HostID, ContextType: input.ContextType})
-		if messageErr == nil {
-			_ = s.RecordUsage(context.Background(), usageRecord{UserID: userID, ConversationID: input.ConversationID, MessageID: message.ID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: true, CreatedAt: s.cfg.Now().UTC()})
-		}
+	if err := s.emitStatus(ctx, output, started, "completed"); err != nil {
+		return err
+	}
+	if err := writeEvent(output, streamEvent{Type: "done"}); err != nil {
+		return err
 	}
 	return nil
 }
@@ -200,6 +258,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	}
 	var final string
 	for round := 0; round < 3; round++ {
+		if err := s.emitStatus(ctx, output, started, "provider_request"); err != nil {
+			return err
+		}
 		payload := map[string]any{"model": model, "stream": false, "messages": providerMessages, "tools": providerTools, "tool_choice": "auto"}
 		applySamplingPayload(payload, model)
 		body, marshalErr := json.Marshal(payload)
@@ -243,6 +304,12 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			if assistant.Len() == 0 {
 				return errors.New("AI provider returned no content")
 			}
+			if err := s.persistAssistant(ctx, userID, input, model, providerID, assistant.String(), started); err != nil {
+				return err
+			}
+			if err := s.emitStatus(ctx, output, started, "completed"); err != nil {
+				return err
+			}
 			return writeEvent(output, streamEvent{Type: "done"})
 		}
 		var decoded map[string]any
@@ -256,6 +323,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		}
 		providerMessages = append(providerMessages, map[string]any{"role": "assistant", "content": content, "tool_calls": rawProviderToolCalls(decoded)})
 		for _, call := range calls {
+			if err := s.emitStatus(ctx, output, started, "tool_running"); err != nil {
+				return err
+			}
 			result, invokeErr := s.mcp.Invoke(ctx, userID, input.UserRole, input.HostID, call.Name, call.Arguments)
 			toolContent := result
 			toolStatus := "success"
@@ -279,14 +349,14 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	if err := writeEvent(output, streamEvent{Type: "delta", Content: final}); err != nil {
 		return err
 	}
-	if err := writeEvent(output, streamEvent{Type: "done"}); err != nil {
+	if err := s.persistAssistant(ctx, userID, input, model, providerID, final, started); err != nil {
 		return err
 	}
-	if input.ConversationID != "" {
-		message, messageErr := s.AddMessage(context.Background(), userID, input.ConversationID, Message{Role: "assistant", Content: final, Model: model, ProviderID: providerID, HostID: input.HostID, ContextType: input.ContextType})
-		if messageErr == nil {
-			_ = s.RecordUsage(context.Background(), usageRecord{UserID: userID, ConversationID: input.ConversationID, MessageID: message.ID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: true, CreatedAt: s.cfg.Now().UTC()})
-		}
+	if err := s.emitStatus(ctx, output, started, "completed"); err != nil {
+		return err
+	}
+	if err := writeEvent(output, streamEvent{Type: "done"}); err != nil {
+		return err
 	}
 	return nil
 }
@@ -318,6 +388,9 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 	}
 	var final string
 	for round := 0; round < 3; round++ {
+		if err := s.emitStatus(ctx, output, started, "provider_request"); err != nil {
+			return err
+		}
 		payload := map[string]any{"model": model, "stream": false, "messages": providerMessages}
 		applySamplingPayload(payload, model)
 		content, requestErr := requestProviderContent(ctx, client, endpoint, apiKey, payload)
@@ -332,6 +405,9 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 		if _, ok := toolNames[intent.Tool]; !ok || strings.Contains(strings.ToLower(intent.Tool), "shell") || mcp.AssertNoSensitiveData(intent.Arguments) != nil {
 			final = "无法调用未授权的只读 MCP 工具。"
 			break
+		}
+		if err := s.emitStatus(ctx, output, started, "tool_running"); err != nil {
+			return err
 		}
 		result, invokeErr := s.mcp.Invoke(ctx, userID, input.UserRole, input.HostID, intent.Tool, intent.Arguments)
 		toolContent := any(result)
@@ -358,14 +434,35 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 	if err := writeEvent(output, streamEvent{Type: "delta", Content: final}); err != nil {
 		return err
 	}
+	if err := s.persistAssistant(ctx, userID, input, model, providerID, final, started); err != nil {
+		return err
+	}
+	if err := s.emitStatus(ctx, output, started, "completed"); err != nil {
+		return err
+	}
 	if err := writeEvent(output, streamEvent{Type: "done"}); err != nil {
 		return err
 	}
-	if input.ConversationID != "" {
-		message, messageErr := s.AddMessage(context.Background(), userID, input.ConversationID, Message{Role: "assistant", Content: final, Model: model, ProviderID: providerID, HostID: input.HostID, ContextType: input.ContextType})
-		if messageErr == nil {
-			_ = s.RecordUsage(context.Background(), usageRecord{UserID: userID, ConversationID: input.ConversationID, MessageID: message.ID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: true, CreatedAt: s.cfg.Now().UTC()})
-		}
+	return nil
+}
+
+// persistAssistant runs after a provider has produced a complete answer. It
+// deliberately uses a short detached context: a browser disconnect must stop
+// the provider stream, but it must not make a completed answer disappear from
+// the conversation history. Persistence failures remain visible to the caller
+// and are never silently converted into a successful stream.
+func (s *Service) persistAssistant(ctx context.Context, userID string, input ChatRequest, model, providerID, content string, started time.Time) error {
+	if input.ConversationID == "" {
+		return nil
+	}
+	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	message, err := s.AddMessage(persistCtx, userID, input.ConversationID, Message{Role: "assistant", Content: content, Model: model, ProviderID: providerID, HostID: input.HostID, ContextType: input.ContextType})
+	if err != nil {
+		return fmt.Errorf("persist AI response: %w", err)
+	}
+	if err := s.RecordUsage(persistCtx, usageRecord{UserID: userID, ConversationID: input.ConversationID, MessageID: message.ID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: true, CreatedAt: s.cfg.Now().UTC()}); err != nil {
+		return fmt.Errorf("persist AI usage: %w", err)
 	}
 	return nil
 }
@@ -676,7 +773,12 @@ func writeEvent(output io.Writer, event streamEvent) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(output, "data: %s\n\n", encoded)
+	_, err = fmt.Fprintf(output, "data: %s\n\n: v8-flush%*s\n\n", encoded, streamFlushPaddingSize, "")
+	if err == nil {
+		if flusher, ok := output.(interface{ Flush() }); ok {
+			flusher.Flush()
+		}
+	}
 	return err
 }
 

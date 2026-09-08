@@ -230,6 +230,7 @@ export function FileManagerPage({
   const message = requestedMessage || host.message;
   const [socket, setSocket] = useState<WebSocket | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
+  const socketGenerationRef = useRef(0);
   const pendingRef = useRef<PendingFileRequest[]>([]);
   const editorRef = useRef<{
     path: string;
@@ -398,21 +399,29 @@ export function FileManagerPage({
   }
   function connect() {
     if (!host.hostId || !ready) return;
+    socketGenerationRef.current += 1;
+    rejectPendingFileRequests(new Error(t("core.disconnected")));
     socketRef.current?.close();
     setError("");
     const next = new WebSocket(wsURL(coreApi.fileURL(host.hostId, host.mode)));
+    const generation = ++socketGenerationRef.current;
     socketRef.current = next;
     next.onopen = () => {
+      if (generation !== socketGenerationRef.current || socketRef.current !== next) return;
       setSocket(next);
       send({ action: "drives" });
     };
     next.onclose = () => {
+      if (generation !== socketGenerationRef.current || socketRef.current !== next) return;
       rejectPendingFileRequests(new Error(t("core.sessionFailed")));
       setSocket(null);
       if (socketRef.current === next) socketRef.current = null;
     };
-    next.onerror = () => setError(t("core.sessionFailed"));
+    next.onerror = () => {
+      if (generation === socketGenerationRef.current && socketRef.current === next) setError(t("core.sessionFailed"));
+    };
     next.onmessage = (event) => {
+      if (generation !== socketGenerationRef.current || socketRef.current !== next) return;
       try {
         const frame = object(JSON.parse(event.data));
         if (frame.type === "error") {

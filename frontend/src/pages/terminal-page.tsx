@@ -123,6 +123,7 @@ export function TerminalPage({
             connectionMode: mode,
           }));
   const socketRef = useRef<WebSocket | null>(null);
+  const socketGenerationRef = useRef(0);
   const outputRef = useRef<HTMLPreElement | null>(null);
   const [connected, setConnected] = useState(false);
   const [output, setOutput] = useState("");
@@ -150,6 +151,7 @@ export function TerminalPage({
     sendFrame({ type: "resize", cols: 120, rows: 32 });
   }
   function disconnect() {
+    socketGenerationRef.current += 1;
     socketRef.current?.close();
     socketRef.current = null;
     setConnected(false);
@@ -160,8 +162,10 @@ export function TerminalPage({
     setConnecting(true);
     setError("");
     const socket = new WebSocket(wsURL(coreApi.terminalURL(hostId, mode)));
+    const generation = ++socketGenerationRef.current;
     socketRef.current = socket;
     socket.onopen = () => {
+      if (generation !== socketGenerationRef.current || socketRef.current !== socket) return;
       setConnected(true);
       setConnecting(false);
       setOutput(
@@ -170,6 +174,7 @@ export function TerminalPage({
       resize();
     };
     socket.onmessage = (event) => {
+      if (generation !== socketGenerationRef.current || socketRef.current !== socket) return;
       try {
         const frame = object(JSON.parse(event.data));
         const value = terminalOutputFromFrame(frame);
@@ -181,12 +186,15 @@ export function TerminalPage({
       }
     };
     socket.onerror = () => {
+      if (generation !== socketGenerationRef.current || socketRef.current !== socket) return;
       setConnecting(false);
       setError(t("core.sessionFailed"));
     };
     socket.onclose = () => {
+      if (generation !== socketGenerationRef.current || socketRef.current !== socket) return;
       setConnecting(false);
       setConnected(false);
+      socketRef.current = null;
     };
   }
   function submit(event: FormEvent) {

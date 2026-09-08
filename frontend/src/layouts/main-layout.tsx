@@ -4,26 +4,17 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { Sidebar, MobileSidebar } from "@/components/sidebar";
 import { Header } from "@/components/header";
 import { RuntimeContractBanner } from "@/components/runtime-contract-banner";
-import { appRelativePath, routeFromPath, type RouteKey } from "@/app/routes";
+import { aiContextFromPath, type RouteKey } from "@/app/routes";
 import { Drawer, DrawerContent } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 
 const aiLauncherStorageKey = "server-panel-ai-window-position-v2";
 
-function aiContextFromPath(pathname: string, fallback: RouteKey): RouteKey {
-  const relative = appRelativePath(pathname).split("?", 1)[0] || "/";
-  const workspaceMatch = relative.match(/^\/hosts\/[^/]+(?:\/([^/]+))?/);
-  if (!workspaceMatch) return routeFromPath(relative) || fallback;
-  const section = workspaceMatch[1] || "dashboard";
-  const normalized = section === "overview" ? "dashboard" : section === "monitoring" ? "monitor" : section;
-  const valid: RouteKey[] = ["dashboard", "monitor", "terminal", "files", "transfers", "services", "processes", "ports", "software", "cron", "network", "docker", "compose", "websites", "database", "backups", "apps", "diagnostic"];
-  return valid.includes(normalized as RouteKey) ? normalized as RouteKey : fallback;
-}
 
 type LauncherPosition = { x: number; y: number };
 
-function AIGlobalLauncher({ activeRoute, onNavigate }: { activeRoute: RouteKey; onNavigate: (path: string) => void }) {
+function AIGlobalLauncher({ activeRoute, onOpenAI }: { activeRoute: RouteKey; onOpenAI: (context: RouteKey, source: string) => void }) {
   const { t } = useI18n();
   const [position, setPosition] = useState<LauncherPosition>({ x: 24, y: 88 });
   const dragRef = useRef<{ pointerId: number; startX: number; startY: number; origin: LauncherPosition; moved: boolean } | null>(null);
@@ -104,7 +95,7 @@ function AIGlobalLauncher({ activeRoute, onNavigate }: { activeRoute: RouteKey; 
           }
           const currentPath = typeof window === "undefined" ? "/" : `${window.location.pathname}${window.location.search}`;
           const context = aiContextFromPath(currentPath, activeRoute);
-          onNavigate(`/ai?floating=1&context=${encodeURIComponent(context)}&source=${encodeURIComponent(currentPath.slice(0, 240))}`);
+          onOpenAI(context, currentPath.slice(0, 240));
         }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -118,7 +109,7 @@ function AIGlobalLauncher({ activeRoute, onNavigate }: { activeRoute: RouteKey; 
   );
 }
 
-export function MainLayout({ activeRoute, title, description, onNavigate, children }: { activeRoute: RouteKey; title: string; description: string; onNavigate: (path: string) => void; children: ReactNode }) {
+export function MainLayout({ activeRoute, title, description, onNavigate, onOpenAI, children }: { activeRoute: RouteKey; title: string; description: string; onNavigate: (path: string) => void; onOpenAI: (context: RouteKey, source: string) => void; children: ReactNode }) {
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
   return (
     <div className="min-h-screen bg-background">
@@ -126,7 +117,7 @@ export function MainLayout({ activeRoute, title, description, onNavigate, childr
         <Sidebar activeRoute={activeRoute} onNavigate={onNavigate} />
         <div className="min-w-0 flex-1">
           <Header title={title} description={description} onNavigate={onNavigate} onOpenNavigation={() => setMobileNavigationOpen(true)} />
-          <main className="mx-auto max-w-[1600px] p-5 md:p-8">
+          <main className="mx-auto max-w-[1480px] p-4 md:p-5">
             <RuntimeContractBanner />
             <AnimatePresence mode="wait">
               <motion.div key={activeRoute} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }}>
@@ -141,7 +132,7 @@ export function MainLayout({ activeRoute, title, description, onNavigate, childr
           <MobileSidebar activeRoute={activeRoute} onNavigate={onNavigate} onClose={() => setMobileNavigationOpen(false)} />
         </DrawerContent>
       </Drawer>
-      {activeRoute !== "ai" && <AIGlobalLauncher activeRoute={activeRoute} onNavigate={onNavigate} />}
+      {activeRoute !== "ai" && <AIGlobalLauncher activeRoute={activeRoute} onOpenAI={onOpenAI} />}
     </div>
   );
 }

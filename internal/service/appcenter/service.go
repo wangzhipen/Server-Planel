@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -68,20 +69,42 @@ type ConfigApplier interface {
 }
 
 type Service struct {
-	Templates  coreapp.TemplateRepository
-	Instances  coreapp.InstanceRepository
-	Vault      coreapp.SecretVault
-	Hosts      HostReader
-	Deployment DeploymentRuntime
-	Docker     DockerRuntime
-	Data       DataRemover
-	Applier    ConfigApplier
-	Audit      audit.Recorder
-	Now        func() time.Time
+	Templates   coreapp.TemplateRepository
+	Instances   coreapp.InstanceRepository
+	Vault       coreapp.SecretVault
+	Hosts       HostReader
+	Deployment  DeploymentRuntime
+	Docker      DockerRuntime
+	Data        DataRemover
+	Applier     ConfigApplier
+	Audit       audit.Recorder
+	Now         func() time.Time
+	operationMu sync.Mutex
+	operations  map[string]struct{}
 }
 
 func NewService(templates coreapp.TemplateRepository, instances coreapp.InstanceRepository, vault coreapp.SecretVault, access HostReader, deployment DeploymentRuntime, docker DockerRuntime, recorder audit.Recorder) *Service {
-	return &Service{Templates: templates, Instances: instances, Vault: vault, Hosts: access, Deployment: deployment, Docker: docker, Audit: recorder, Now: time.Now}
+	return &Service{Templates: templates, Instances: instances, Vault: vault, Hosts: access, Deployment: deployment, Docker: docker, Audit: recorder, Now: time.Now, operations: map[string]struct{}{}}
+}
+
+func (s *Service) acquireOperation(id string) (func(), error) {
+	if s == nil || strings.TrimSpace(id) == "" {
+		return func() {}, coreapp.ErrInvalidConfiguration
+	}
+	s.operationMu.Lock()
+	defer s.operationMu.Unlock()
+	if s.operations == nil {
+		s.operations = map[string]struct{}{}
+	}
+	if _, exists := s.operations[id]; exists {
+		return nil, coreapp.ErrConflict
+	}
+	s.operations[id] = struct{}{}
+	return func() {
+		s.operationMu.Lock()
+		delete(s.operations, id)
+		s.operationMu.Unlock()
+	}, nil
 }
 
 // ComposePayload implements the Deployment Engine's declarative rendering
@@ -241,6 +264,11 @@ func (s *Service) Install(ctx context.Context, actor hosts.User, input InstallIn
 	if instanceID == "" {
 		instanceID = uuid.NewString()
 	}
+	release, lockErr := s.acquireOperation(instanceID)
+	if lockErr != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, lockErr
+	}
+	defer release()
 	instance := coreapp.AppInstance{ID: instanceID, TemplateID: template.ID, TemplateVersion: template.CurrentVersion().Version, Name: name, HostID: input.HostID, Status: coreapp.InstanceInstalling, RuntimeType: template.RuntimeType, ComposeProject: template.Deployment.ProjectPrefix + "-" + instanceID, Ports: ports, Volumes: volumes, Configuration: configuration, Health: coreapp.AppHealth{Status: "unknown"}, CreatedAt: now, UpdatedAt: now}
 	if s.Instances == nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrUnsupported
@@ -287,10 +315,13 @@ func (s *Service) Install(ctx context.Context, actor hosts.User, input InstallIn
 	instance.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
 	deployment := coreapp.AppDeployment{InstanceID: instance.ID, TaskID: started.ID, Operation: "install", ToVersion: instance.TemplateVersion, Status: string(started.Status), CreatedAt: now, UpdatedAt: instance.UpdatedAt}
 	if _, err = s.Instances.AddDeployment(ctx, deployment); err != nil {
-		return s.failInstall(ctx, instance, err)
+		s.cancelTask(ctx, actor, started.ID)
+		return s.failInstall(ctx, instance, fmt.Errorf("application install history sync failed: %w", err))
 	}
 	updated, updateErr := s.Instances.Update(ctx, instance)
 	if updateErr != nil {
+		s.cancelTask(ctx, actor, started.ID)
+		s.record(ctx, actor, "app.install.state_sync", instance.ID, instance.HostID, "failed")
 		return coreapp.AppInstance{}, deployment, fmt.Errorf("application state sync failed: %w", updateErr)
 	}
 	instance = updated
@@ -485,6 +516,11 @@ func (s *Service) Action(ctx context.Context, actor hosts.User, id string, input
 	if action != "start" && action != "stop" && action != "restart" {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrInvalidAction
 	}
+	release, lockErr := s.acquireOperation(id)
+	if lockErr != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, lockErr
+	}
+	defer release()
 	item, err := s.GetInstance(ctx, actor, id)
 	if err != nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
@@ -513,7 +549,8 @@ func (s *Service) Action(ctx context.Context, actor hosts.User, id string, input
 	deployment := coreapp.AppDeployment{InstanceID: item.ID, Operation: action, Status: "completed", ToVersion: item.TemplateVersion, CreatedAt: item.UpdatedAt, UpdatedAt: item.UpdatedAt}
 	deployment, err = s.Instances.AddDeployment(ctx, deployment)
 	if err != nil {
-		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+		s.record(ctx, actor, "app."+action+".state_sync", item.ID, item.HostID, "failed")
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, fmt.Errorf("application %s history sync failed: %w", action, err)
 	}
 	s.record(ctx, actor, "app."+action, item.ID, item.HostID, "success")
 	return item, deployment, nil
@@ -526,6 +563,11 @@ func (s *Service) UpdateConfig(ctx context.Context, actor hosts.User, id string,
 	if !input.Confirm {
 		return coreapp.AppInstance{}, coreapp.ErrConfirmation
 	}
+	release, lockErr := s.acquireOperation(id)
+	if lockErr != nil {
+		return coreapp.AppInstance{}, lockErr
+	}
+	defer release()
 	item, err := s.GetInstance(ctx, actor, id)
 	if err != nil {
 		return coreapp.AppInstance{}, err
@@ -706,6 +748,11 @@ func (s *Service) Upgrade(ctx context.Context, actor hosts.User, id string, conf
 	if !confirm {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrConfirmation
 	}
+	release, lockErr := s.acquireOperation(id)
+	if lockErr != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, lockErr
+	}
+	defer release()
 	item, err := s.GetInstance(ctx, actor, id)
 	if err != nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
@@ -750,12 +797,16 @@ func (s *Service) Upgrade(ctx context.Context, actor hosts.User, id string, conf
 	item.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
 	item, err = s.Instances.Update(ctx, item)
 	if err != nil {
+		s.cancelTask(ctx, actor, started.ID)
+		s.record(ctx, actor, "app.upgrade.state_sync", item.ID, item.HostID, "failed")
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, fmt.Errorf("application upgrade state sync failed: %w", err)
 	}
 	deployment := coreapp.AppDeployment{InstanceID: item.ID, TaskID: started.ID, Operation: "upgrade", FromVersion: previousVersion, ToVersion: latest.Version, Status: string(started.Status), CreatedAt: item.UpdatedAt, UpdatedAt: item.UpdatedAt}
 	deployment, err = s.Instances.AddDeployment(ctx, deployment)
 	if err != nil {
-		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+		s.cancelTask(ctx, actor, started.ID)
+		s.record(ctx, actor, "app.upgrade.state_sync", item.ID, item.HostID, "failed")
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, fmt.Errorf("application upgrade history sync failed: %w", err)
 	}
 	s.record(ctx, actor, "app.upgrade", item.ID, item.HostID, "success")
 	return item, deployment, nil
@@ -768,6 +819,11 @@ func (s *Service) Rollback(ctx context.Context, actor hosts.User, id string, con
 	if !confirm {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrConfirmation
 	}
+	release, lockErr := s.acquireOperation(id)
+	if lockErr != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, lockErr
+	}
+	defer release()
 	item, err := s.GetInstance(ctx, actor, id)
 	if err != nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
@@ -875,6 +931,11 @@ func (s *Service) Uninstall(ctx context.Context, actor hosts.User, id string, co
 	if deleteData && !deleteDataConfirm {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrConfirmation
 	}
+	release, lockErr := s.acquireOperation(id)
+	if lockErr != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, lockErr
+	}
+	defer release()
 	item, err := s.GetInstance(ctx, actor, id)
 	if err != nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
@@ -930,7 +991,8 @@ func (s *Service) Uninstall(ctx context.Context, actor hosts.User, id string, co
 	deployment := coreapp.AppDeployment{InstanceID: item.ID, Operation: "uninstall", Status: "completed", FromVersion: item.TemplateVersion, CreatedAt: item.UpdatedAt, UpdatedAt: item.UpdatedAt}
 	deployment, err = s.Instances.AddDeployment(ctx, deployment)
 	if err != nil {
-		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+		s.record(ctx, actor, "app.uninstall.state_sync", item.ID, item.HostID, "failed")
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, fmt.Errorf("application uninstall history sync failed: %w", err)
 	}
 	s.record(ctx, actor, "app.uninstall", item.ID, item.HostID, "success")
 	return item, deployment, nil

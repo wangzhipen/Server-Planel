@@ -97,6 +97,14 @@ func (r *MemoryRepository) ListArtifacts(_ context.Context, filter ArtifactFilte
 		items = append(items, item)
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].CreatedAt.After(items[j].CreatedAt) })
+	start := filter.Offset
+	if start < 0 {
+		start = 0
+	}
+	if start >= len(items) {
+		return []Artifact{}, nil
+	}
+	items = items[start:]
 	if filter.Limit > 0 && len(items) > filter.Limit {
 		items = items[:filter.Limit]
 	}
@@ -418,6 +426,13 @@ func (r *SQLiteRepository) ready() error {
 	return r.initErr
 }
 
+// Ready reports whether the repository completed schema creation and
+// migrations. It is intentionally small so the service/readiness boundary can
+// check the same state used by every repository operation.
+func (r *SQLiteRepository) Ready() error {
+	return r.ready()
+}
+
 type backupJobRecord struct {
 	Job            BackupJob `json:"job"`
 	UserID         string    `json:"userId"`
@@ -488,12 +503,17 @@ func (r *SQLiteRepository) ListArtifacts(ctx context.Context, filter ArtifactFil
 		query += ` AND state=?`
 		args = append(args, filter.State)
 	}
-	query += ` ORDER BY created_at DESC LIMIT ?`
+	query += ` ORDER BY created_at DESC LIMIT ? OFFSET ?`
 	limit := filter.Limit
 	if limit <= 0 || limit > 1000 {
 		limit = 100
 	}
 	args = append(args, limit)
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	args = append(args, offset)
 	rows, err := r.DB.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err

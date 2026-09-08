@@ -57,4 +57,11 @@ func TestV8OnlyRedirectsLegacyPagesAndRejectsLegacyAgentAPI(t *testing.T) {
 			t.Fatalf("legacy route %s status=%d body=%s", path, record.Code, record.Body.String())
 		}
 	}
+	for _, path := range []string{"/static/js/ai-runtime.js", "/static/generated/api-contract.js", "/static/css/styles.css"} {
+		record := httptest.NewRecorder()
+		server.ServeHTTP(record, httptest.NewRequest(http.MethodGet, path, nil))
+		if record.Code != http.StatusGone {
+			t.Fatalf("legacy static asset %s status=%d", path, record.Code)
+		}
+	}
 }

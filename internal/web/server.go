@@ -217,6 +217,7 @@ type Server struct {
 	frontendManifestOK     bool
 	v8Gateway              *v8server.Gateway
 	v8WSRateLimit          *v8server.RateLimiter
+	v8AgentRateLimit       *v8server.RateLimiter
 	notificationMu         sync.RWMutex
 	notificationRead       map[string]bool
 }
@@ -395,7 +396,7 @@ func NewServer(services Services) *Server {
 	layout = strings.Replace(layout, "{{.Scripts}}", `<script src="/static/generated/v8-hosts-api.js?v=__PANEL_VERSION__"></script><script src="/static/js/v8-hosts-runtime.js?v=__PANEL_VERSION__"></script>{{.Scripts}}`, 1)
 	layout = strings.ReplaceAll(layout, "__PANEL_VERSION__", meta.ServerVersion)
 	operationsContent := strings.Replace(productionOperationsContent, "</nav><section", "</nav><div class=\"inline-actions\" data-v5-management-centers><span class=\"connection-note\">Linux 管理中心：</span><a class=\"btn btn-secondary btn-sm\" href=\"/cron\">计划任务</a><a class=\"btn btn-secondary btn-sm\" href=\"/network\">网络</a><a class=\"btn btn-secondary btn-sm\" href=\"/security\">安全</a><a class=\"btn btn-secondary btn-sm\" href=\"/database\">数据库</a><a class=\"btn btn-secondary btn-sm\" href=\"/websites\">网站</a><a class=\"btn btn-secondary btn-sm\" href=\"/apps\">应用中心</a><a class=\"btn btn-secondary btn-sm\" href=\"/plugins\">插件</a><a class=\"btn btn-secondary btn-sm\" href=\"/host-groups\">分组标签</a><a class=\"btn btn-secondary btn-sm\" href=\"/diagnostics\">面板诊断</a><a class=\"btn btn-secondary btn-sm\" href=\"/updates\">更新中心</a></div><section", 1)
-	server := &Server{services: services, mux: http.NewServeMux(), staticFS: staticFS, legacyFS: services.LegacyFS, runtimeMeta: meta, runtimeEvents: runtimecontract.NewBroker(), runtimeShutdown: make(chan struct{}), notificationRead: map[string]bool{}, v8WSRateLimit: v8server.NewRateLimiter(120, time.Minute), frontendManifestOK: validateFrontendManifest(manifestFS, meta), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(layout)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), uploadUnavailableShell: template.Must(template.New("production-upload-unavailable").Parse(productionUploadUnavailableContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(v81DashboardTemplate())), operationsShell: template.Must(template.New("production-operations").Parse(operationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent)), alertsShell: template.Must(template.New("production-alerts").Parse(productionAlertsContent)), settingsShell: template.Must(template.New("production-settings").Parse(productionSettingsContent)), auditShell: template.Must(template.New("production-audit").Parse(productionAuditContent)), taskCenterShell: template.Must(template.New("production-task-center").Parse(productionTaskCenterContent)), systemLogsShell: template.Must(template.New("production-system-logs").Parse(productionSystemLogsContent)), healthChecksShell: template.Must(template.New("production-health-checks").Parse(productionHealthChecksContent)), backupsShell: template.Must(template.New("production-backups").Parse(productionBackupsContent)), licenseShell: template.Must(template.New("production-license").Parse(productionLicenseContent)), dockerShell: template.Must(template.New("production-docker").Parse(productionDockerContent)), linuxToolsShell: template.Must(template.New("production-linux-tools").Parse(productionLinuxToolsContent)), appCenterShell: template.Must(template.New("production-app-center").Parse(productionAppCenterContent)), websiteShell: template.Must(template.New("production-website").Parse(productionWebsiteContent)), pluginsShell: template.Must(template.New("production-plugins").Parse(productionPluginsContent)), hostGroupsShell: template.Must(template.New("production-host-groups").Parse(productionHostGroupsContent)), automationShell: template.Must(template.New("production-automation").Parse(productionAutomationContent)), diagnosticsShell: template.Must(template.New("production-diagnostics").Parse(productionDiagnosticsContent)), updatesShell: template.Must(template.New("production-updates").Parse(productionUpdatesContent))}
+	server := &Server{services: services, mux: http.NewServeMux(), staticFS: staticFS, legacyFS: services.LegacyFS, runtimeMeta: meta, runtimeEvents: runtimecontract.NewBroker(), runtimeShutdown: make(chan struct{}), notificationRead: map[string]bool{}, v8WSRateLimit: v8server.NewRateLimiter(120, time.Minute), v8AgentRateLimit: v8server.NewRateLimiter(240, time.Minute), frontendManifestOK: validateFrontendManifest(manifestFS, meta), monitorShell: template.Must(template.New("monitor").Parse(monitoringTemplatePhase21Fixed)), terminalShell: template.Must(template.New("terminal").Parse(terminalTemplateClean)), filesShell: template.Must(template.New("files").Parse(filesTemplate)), desktopShell: template.Must(template.New("desktop").Parse(productionRemoteDesktopContent)), legacyShell: template.Must(template.New("production-layout").Parse(layout)), serversPage: template.Must(template.New("production-servers").Parse(productionServersContentV2)), uploadShell: template.Must(template.New("production-upload").Parse(productionUploadContent)), uploadUnavailableShell: template.Must(template.New("production-upload-unavailable").Parse(productionUploadUnavailableContent)), dashboardShell: template.Must(template.New("production-dashboard").Parse(v81DashboardTemplate())), operationsShell: template.Must(template.New("production-operations").Parse(operationsContent)), softwareShell: template.Must(template.New("production-software").Parse(productionSoftwareContent)), alertsShell: template.Must(template.New("production-alerts").Parse(productionAlertsContent)), settingsShell: template.Must(template.New("production-settings").Parse(productionSettingsContent)), auditShell: template.Must(template.New("production-audit").Parse(productionAuditContent)), taskCenterShell: template.Must(template.New("production-task-center").Parse(productionTaskCenterContent)), systemLogsShell: template.Must(template.New("production-system-logs").Parse(productionSystemLogsContent)), healthChecksShell: template.Must(template.New("production-health-checks").Parse(productionHealthChecksContent)), backupsShell: template.Must(template.New("production-backups").Parse(productionBackupsContent)), licenseShell: template.Must(template.New("production-license").Parse(productionLicenseContent)), dockerShell: template.Must(template.New("production-docker").Parse(productionDockerContent)), linuxToolsShell: template.Must(template.New("production-linux-tools").Parse(productionLinuxToolsContent)), appCenterShell: template.Must(template.New("production-app-center").Parse(productionAppCenterContent)), websiteShell: template.Must(template.New("production-website").Parse(productionWebsiteContent)), pluginsShell: template.Must(template.New("production-plugins").Parse(productionPluginsContent)), hostGroupsShell: template.Must(template.New("production-host-groups").Parse(productionHostGroupsContent)), automationShell: template.Must(template.New("production-automation").Parse(productionAutomationContent)), diagnosticsShell: template.Must(template.New("production-diagnostics").Parse(productionDiagnosticsContent)), updatesShell: template.Must(template.New("production-updates").Parse(productionUpdatesContent))}
 	server.routes()
 	server.v8Gateway = server.newV8Gateway()
 	return server
@@ -957,6 +958,12 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		_, _ = writer.Write([]byte(`{"success":false,"message":"V8 API required"}`))
 		return
 	}
+	if s.services.V8Only && isDeprecatedStaticAsset(request.URL.Path) {
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(http.StatusGone)
+		_, _ = writer.Write([]byte(`{"success":false,"message":"V8 React assets required"}`))
+		return
+	}
 	if s.v8Gateway != nil {
 		s.v8Gateway.ServeHTTP(writer, request)
 		return
@@ -970,11 +977,19 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 // audit admission are enforced before the protocol-specific handler runs.
 func (s *Server) v8WebSocketGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodGet || !strings.EqualFold(strings.TrimSpace(request.Header.Get("Upgrade")), "websocket") {
+			writer.Header().Set("Allow", http.MethodGet)
+			writeAPIError(writer, http.StatusUpgradeRequired, "V8 WebSocket upgrade required")
+			return
+		}
 		requestID := strings.TrimSpace(request.Header.Get("X-Request-ID"))
 		if requestID == "" {
 			requestID = uuid.NewString()
 		}
 		writer.Header().Set("X-Request-ID", requestID)
+		writer.Header().Set("X-API-Version", "v8")
+		writer.Header().Set("X-API-Version-Hash", runtimecontract.APIVersionHash())
+		writer.Header().Set("X-API-Contract-Hash", contract.Hash())
 		if s.v8WSRateLimit != nil && !s.v8WSRateLimit.Allow(request) {
 			writer.Header().Set("Content-Type", "application/json")
 			writer.WriteHeader(http.StatusTooManyRequests)
@@ -1015,6 +1030,38 @@ func (s *Server) v8WebSocketGuard(next http.Handler) http.Handler {
 	})
 }
 
+// v8AgentGuard is the protocol admission boundary for browser-independent
+// Agent traffic. Agent credentials remain the handler's authentication
+// responsibility, while this guard provides the same bounded request
+// correlation, rate limiting, contract negotiation, and fail-closed method
+// checks as the browser V8 gateway.
+func (s *Server) v8AgentGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodPost && request.URL.Path != "/agent/v8/tunnel" {
+			writer.Header().Set("Allow", http.MethodPost)
+			writeAPIError(writer, http.StatusMethodNotAllowed, "V8 Agent method not allowed")
+			return
+		}
+		requestID := strings.TrimSpace(request.Header.Get("X-Request-ID"))
+		if requestID == "" {
+			requestID = uuid.NewString()
+		}
+		writer.Header().Set("X-Request-ID", requestID)
+		writer.Header().Set("X-API-Version", "v8")
+		writer.Header().Set("X-API-Version-Hash", runtimecontract.APIVersionHash())
+		writer.Header().Set("X-API-Contract-Hash", contract.Hash())
+		if provided := strings.TrimSpace(request.Header.Get("X-API-Contract-Hash")); provided != "" && provided != contract.Hash() {
+			writeAPIError(writer, http.StatusConflict, "API contract mismatch")
+			return
+		}
+		if s.v8AgentRateLimit != nil && !s.v8AgentRateLimit.Allow(request) {
+			writeAPIError(writer, http.StatusTooManyRequests, "rate limit exceeded")
+			return
+		}
+		next.ServeHTTP(writer, request)
+	})
+}
+
 func isDeprecatedPanelRoute(path string) bool {
 	for _, prefix := range []string{"/api/v4", "/api/v6", "/api/v7", "/api/transfers", "/api/users", "/api/runtime", "/ws/v4", "/agent/v4"} {
 		if path == prefix || strings.HasPrefix(path, prefix+"/") {
@@ -1022,6 +1069,13 @@ func isDeprecatedPanelRoute(path string) bool {
 		}
 	}
 	return false
+}
+
+func isDeprecatedStaticAsset(path string) bool {
+	if strings.HasPrefix(path, "/static/react/") {
+		return false
+	}
+	return strings.HasPrefix(path, "/static/js/") || strings.HasPrefix(path, "/static/generated/") || strings.HasPrefix(path, "/static/css/")
 }
 
 // v8PageAlias keeps bookmarked pre-V8 page URLs usable without rendering the
@@ -1101,13 +1155,13 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/agent/v4/heartbeat", s.agentHeartbeat)
 	s.mux.HandleFunc("/agent/v4/metrics", s.agentMetrics)
 	s.mux.HandleFunc("/agent/v4/inventory", s.agentInventory)
-	s.mux.HandleFunc("/agent/v8/register", s.agentRegister)
-	s.mux.HandleFunc("/agent/v8/heartbeat", s.agentHeartbeat)
-	s.mux.HandleFunc("/agent/v8/metrics", s.agentMetrics)
-	s.mux.HandleFunc("/agent/v8/inventory", s.agentInventory)
+	s.mux.Handle("/agent/v8/register", s.v8AgentGuard(http.HandlerFunc(s.agentRegister)))
+	s.mux.Handle("/agent/v8/heartbeat", s.v8AgentGuard(http.HandlerFunc(s.agentHeartbeat)))
+	s.mux.Handle("/agent/v8/metrics", s.v8AgentGuard(http.HandlerFunc(s.agentMetrics)))
+	s.mux.Handle("/agent/v8/inventory", s.v8AgentGuard(http.HandlerFunc(s.agentInventory)))
 	if s.services.AgentTunnel != nil {
 		s.mux.Handle("/agent/v4/tunnel", s.services.AgentTunnel)
-		s.mux.Handle("/agent/v8/tunnel", s.services.AgentTunnel)
+		s.mux.Handle("/agent/v8/tunnel", s.v8AgentGuard(s.services.AgentTunnel))
 	}
 	s.mux.HandleFunc("/api/v4/software/catalog", s.softwareAPI)
 	s.mux.HandleFunc("/api/v4/software/preflight", s.softwareAPI)
@@ -2632,6 +2686,8 @@ func (s *Server) ready(writer http.ResponseWriter, request *http.Request) {
 		"agent_protocol":               strings.TrimSpace(s.runtimeMeta.AgentProtocolVersion) != "",
 		"schema_compatible":            s.runtimeMeta.DatabaseSchemaVersion == runtimecontract.CurrentSchemaVersion,
 		"mcp":                          s.services.MCPRegistry != nil && s.services.MCP != nil && s.services.MCPRegistry.InitializationError() == nil,
+		"ai":                           s.services.AI == nil || s.services.AI.Ready() == nil,
+		"backup":                       s.services.BackupCenter == nil || s.services.BackupCenter.Ready() == nil,
 		"provider_capability_contract": s.services.AI == nil || strings.TrimSpace(s.currentProviderCapabilityHash()) != "",
 	}
 	if checks["database"] {

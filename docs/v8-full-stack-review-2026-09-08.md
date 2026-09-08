@@ -166,3 +166,44 @@ Maxwell 已完成 Standards 轴复核，以下为最终冻结结果。本轮不�
 Maxwell 报告的 8 项问题已在本批次集中处理并统一验证：TaskCenter 生命周期、Backup readiness 和单行 artifact 查询、部署重试所有权、MCP 服务端 actor 校验、MCP 输出资源上限、运行时旧契约表移除，以及相关 AppCenter 错误传播已完成代码修复和回归测试；WS admission 已完成边界加固。最终 Go 全量、race、vet、build 和前端 typecheck/test/生产构建均通过。
 
 Core facade 的纯 V8 typed service 迁移，以及真实 WebSocket 升级/断线背压矩阵仍是明确的架构验收项；当前已通过 allow-list、敏感路径 fail-closed、旧入口 410 和 WS guard 限制风险，不能表述为纯 V8 拆分或真实升级矩阵已通过。这两项继续集中记录在本报告，不再逐条打断汇报。
+
+## 本轮继续审查与统一修复（2026-09-08 20:00 后）
+
+本节承接 Maxwell 的集中清单，记录本轮后续全量核对、前端体验修复和真实浏览器证据。问题仍按“先集中收集、合并确认、统一修改”处理，没有把单条发现拆成中断式汇报。
+
+### Maxwell 全量清单补充与处理状态
+
+| 编号 | 级别 | 发现与证据 | 统一处理/状态 | 验收方式 |
+|---|---|---|---|---|
+| M-09 | P1 | `/api/v8/core/*` 仍在 `internal/web/server.go` clone 请求后进入旧 mux，运行时不是纯 typed V8 service | 保留 allow-list 和敏感路径 fail-closed；纯 V8 typed 迁移仍是明确剩余架构项，未宣称完成 | 静态路由审查、旧入口 410/敏感路径测试通过；迁移本身未完成 |
+| M-10 | P1 | Agent/AppCenter/备份等后台入口需要独立校验资源归属，不能依赖前端按钮隐藏 | Agent V8 guard、AppCenter 操作锁/失败审计、Backup actor 分页和格式校验已落地；持久化 CAS 仍需后续跨进程实现 | 受影响 Go 包和权限回归通过；跨进程 worker 矩阵未执行 |
+| M-11 | P2 | 前端终端、文件和核心 WS 旧连接事件可覆盖新连接 | 以连接代次/当前连接引用过滤 stale open/message/close/error 事件 | 前端 typecheck、测试和浏览器路由回归通过 |
+| M-12 | P1 | AI 数据库初始化/持久化错误曾被吞掉，readiness 可能假成功 | AI `initErr`、Ready 检查和持久化错误传播已落地；`/ready` 同时检查 AI 与 Backup | AI/Backup/Web readiness 回归测试通过 |
+| M-13 | P1 | 旧静态 JS 资源仍含 V4/V7 字符串，V8-only 部署可能被误加载 | 旧面板入口和旧静态资源返回 410；React V8 资源继续由 manifest 提供。物理历史文件保留，避免无依据删除 | V8-only HTTP 测试、manifest/contract gate 通过 |
+| M-14 | P1 | 旧主机备份下载未核验常规文件、符号链接和 SHA256，删除只删数据库记录 | 下载/删除前增加安全根路径、regular non-symlink 和 checksum 校验；文件删除成功后才删除记录 | web 定向测试通过；未在生产主机执行破坏性删除 |
+| M-15 | P2 | Backup artifact SQL 与 ZIP 使用同一校验路径，SQL 下载会被错误 ZIP 校验 | 按 artifact format 选择验证策略，SQL 只做常规文件和 checksum 校验 | backupcenter 定向测试通过 |
+| M-16 | P2 | Backup actor 授权使用固定前 1000 条，旧资源可能误报不存在；统计/保留策略吞分页错误 | 改为 offset 分页、按 ID 单行查询及统一 listAllArtifacts；错误向上返回 | backup 1001 条回归和全包测试通过 |
+| M-17 | P2 | TaskCenter Cancel 可能在执行器仍运行时直接写成 Cancelled | 取消流程区分 request/accepted/running 语义，执行器结束结果不再被提前终态覆盖 | taskcenter 回归及 race gate 通过 |
+| M-18 | P1 | AppCenter 安装/升级/动作/卸载缺少实例级串行保护，远程成功后的状态落库失败可能假成功 | 增加实例操作锁；状态/历史写入失败会取消相关任务并记录失败审计。跨进程持久化 CAS 仍列剩余风险 | appcenter 定向测试通过；跨进程并发未执行 |
+
+### 前端 AI 浮层与响应链路修复
+
+- `frontend/src/layouts/main-layout.tsx` 的全局入口不再调用 `navigate('/ai?...')`，改为向 `AppContent` 发送打开回调；地址栏和当前页面组件保持不变。
+- `frontend/src/app/app.tsx` 持有浮层生命周期和上下文，页面/主机切换时按当前路径重新计算上下文；关闭只卸载浮层，不改变历史记录。
+- `frontend/src/app/routes.ts` 为 AI 保留直接路由但增加 `navHidden`，桌面和移动侧栏统一过滤该标记，左侧 AI 功能入口隐藏。
+- `frontend/src/pages/ai-assistant-page.tsx` 增加 page/floating 两种模式，浮层默认约 `400×520`，保留拖动、最小化、关闭、复制、下载、会话和停止能力；状态事件现在正确解析 `type=status` 的真实 `status` 字段。
+- `internal/api/ai_handler.go` 在非标准嵌入挂载时也会生成并返回 `X-Request-ID`，保证 AI 追踪链路不会出现空请求编号。
+- SSE 每个阶段事件在 flush 后带可忽略的注释填充，避免浏览器或反向代理在上下文/Provider 慢时缓冲掉真实阶段反馈。
+
+### 本轮浏览器验收证据
+
+- 使用临时管理员 `v8-qa-20260908` 登录隔离数据库，访问设置、总览、主机页面；点击全局小圆入口后 URL 分别保持 `/app/settings/ai`、`/app/`、`/app/hosts`，浮层上下文同步显示当前页面。
+- 主导航展开后的菜单包含总览、主机、全局搜索、通知、监控、终端、文件、传输、服务、进程、端口、软件、定时任务、网络、Docker、Compose、网站、数据库、备份、部署、应用、插件、诊断、AI 能力中心、任务、审计、用户和设置；没有 AI 助手菜单项。
+- 真实 Provider `gpt-5.5` 请求：发送后下一次界面更新即显示“请求已接收，准备处理… 已等待 0 秒”，约 4 秒后显示“正在获取当前页面和主机信息…”，随后显示“正在等待模型响应…”，约 17 秒结束并回显主机 CPU、内存、磁盘、Docker、任务和建议。服务端日志包含同一请求编号及 accepted/context/provider/completed 阶段耗时。
+- 本轮浏览器控制台未观察到 error/warn；刷新主机列表后验收主机仍可见，浮层当前主机选择保持一致。
+
+### 本轮门禁与剩余风险
+
+本轮已真实执行：前端 typecheck、Vitest（23 个文件/66 个测试）、React 生产构建、manifest 重生成、contract gate、AI/API 定向 Go 测试、浏览器当前页/浮层/AI 流式真实请求。构建产物仍有约 911KB 主 JS 的拆包提示，不影响功能。
+
+本轮继续保留为明确的架构/发布项：`/api/v8/core/*` 的纯 typed V8 迁移、三类 WebSocket 的真实升级/慢消费者背压矩阵、跨进程 AppCenter CAS、物理历史静态资源清理，以及远程主机上真实安装/卸载/删除/恢复/回滚。后者没有在验收主机上执行，以避免破坏测试外资源；这不是环境阻塞，也没有标记为通过。

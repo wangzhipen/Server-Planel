@@ -1054,8 +1054,10 @@ export function TerminalPage({
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState("");
   const socketRef = useRef<WebSocket | null>(null);
+  const socketGenerationRef = useRef(0);
   const mode = String(host?.connectionMode || "agent");
   function disconnect() {
+    socketGenerationRef.current += 1;
     socketRef.current?.close();
     socketRef.current = null;
     setConnected(false);
@@ -1065,14 +1067,17 @@ export function TerminalPage({
     disconnect();
     setError("");
     const socket = new WebSocket(wsURL(coreApi.terminalURL(hostId, mode)));
+    const generation = ++socketGenerationRef.current;
     socketRef.current = socket;
     socket.onopen = () => {
+      if (generation !== socketGenerationRef.current || socketRef.current !== socket) return;
       setConnected(true);
       setOutput(
         (value) => `${value}${value ? "\n" : ""}[${t("core.connected")}]`,
       );
     };
     socket.onmessage = (event) => {
+      if (generation !== socketGenerationRef.current || socketRef.current !== socket) return;
       try {
         const message = record(JSON.parse(event.data));
         const terminalOutput = terminalOutputFromFrame(message);
@@ -1084,8 +1089,14 @@ export function TerminalPage({
         setOutput((value) => value + event.data);
       }
     };
-    socket.onerror = () => setError(t("core.sessionFailed"));
-    socket.onclose = () => setConnected(false);
+    socket.onerror = () => {
+      if (generation === socketGenerationRef.current && socketRef.current === socket) setError(t("core.sessionFailed"));
+    };
+    socket.onclose = () => {
+      if (generation !== socketGenerationRef.current || socketRef.current !== socket) return;
+      setConnected(false);
+      socketRef.current = null;
+    };
   }
   function send(event: FormEvent) {
     event.preventDefault();
@@ -1197,6 +1208,7 @@ export function FilesPage({
   const [error, setError] = useState("");
   const [pendingDelete, setPendingDelete] = useState<FileEntry | null>(null);
   const mode = String(host?.connectionMode || "agent");
+  const socketGenerationRef = useRef(0);
   function send(request: JsonRecord) {
     if (hostReady && socket?.readyState === WebSocket.OPEN)
       socket.send(JSON.stringify({ type: "file", request }));
@@ -1209,15 +1221,22 @@ export function FilesPage({
   }
   function connect() {
     if (!hostId || !hostReady) return;
+    const generation = ++socketGenerationRef.current;
     socket?.close();
     const next = new WebSocket(wsURL(coreApi.fileURL(hostId, mode)));
-    next.onopen = () =>
-      next.send(
-        JSON.stringify({ type: "file", request: { action: "drives" } }),
-      );
-    next.onerror = () => setError(t("core.sessionFailed"));
-    next.onclose = () => setSocket(null);
+    setError("");
+    next.onopen = () => {
+      if (generation !== socketGenerationRef.current) return;
+      next.send(JSON.stringify({ type: "file", request: { action: "drives" } }));
+    };
+    next.onerror = () => {
+      if (generation === socketGenerationRef.current) setError(t("core.sessionFailed"));
+    };
+    next.onclose = () => {
+      if (generation === socketGenerationRef.current) setSocket(null);
+    };
     next.onmessage = (event) => {
+      if (generation !== socketGenerationRef.current) return;
       try {
         const message = record(JSON.parse(event.data));
         if (message.type === "opened")

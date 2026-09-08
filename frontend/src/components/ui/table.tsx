@@ -19,8 +19,8 @@ export function TableRow({ className, ...props }: HTMLAttributes<HTMLTableRowEle
   return <tr className={cn("border-b transition-colors hover:bg-muted/50", className)} {...props} />;
 }
 export function TableHead({ className, ...props }: ThHTMLAttributes<HTMLTableCellElement>) {
-  return <th className={cn("h-11 px-4 text-left align-middle text-xs font-medium uppercase tracking-wider text-muted-foreground", className)} {...props} />;
+  return <th className={cn("h-10 px-3 text-left align-middle text-xs font-medium uppercase tracking-wider text-muted-foreground", className)} {...props} />;
 }
 export function TableCell({ className, ...props }: TdHTMLAttributes<HTMLTableCellElement>) {
-  return <td className={cn("p-4 align-middle", className)} {...props} />;
+  return <td className={cn("p-3 align-middle", className)} {...props} />;
 }

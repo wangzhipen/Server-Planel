@@ -4,6 +4,7 @@ import {
   APP_ROUTES,
   appPath,
   appRelativePath,
+  aiContextFromPath,
   routeFromPath,
   routeMetadata,
   settingsSectionFromPath,
@@ -70,7 +71,7 @@ function pageFor(route: RouteKey, onNavigate: (path: string) => void, pathname =
     return <NotificationsPage onNavigate={onNavigate} />;
   if (route === "docker") return <DockerPage />;
   if (route === "compose") return <ComposePage />;
-  if (route === "ai") return <AIAssistantPage />;
+  if (route === "ai") return <AIAssistantPage mode="page" />;
   if (route === "diagnostic") return <DiagnosticPage />;
   if (route === "services") return <ServicesPage />;
   if (route === "software") return <SoftwareManagementPage />;
@@ -133,6 +134,7 @@ function AppContent() {
   const { t } = useI18n();
   const [pathname, setPathname] = useState(browserPath);
   const [hostRevision, setHostRevision] = useState(0);
+  const [globalAI, setGlobalAI] = useState<{ context: RouteKey; source: string } | null>(null);
   const route = routeFromPath(pathname);
   const metadata = routeMetadata(
     APP_ROUTES.find((item) => item.key === route) || APP_ROUTES[0],
@@ -182,6 +184,14 @@ function AppContent() {
     };
   }, [pathname, pathWithoutQuery]);
 
+  useEffect(() => {
+    if (!globalAI) return;
+    setGlobalAI((current) => current ? {
+      context: aiContextFromPath(pathname, route),
+      source: pathname.slice(0, 240),
+    } : current);
+  }, [pathname, route]);
+
   function navigate(path: string) {
     const nextPath = appPath(path);
     window.history.pushState({}, "", nextPath);
@@ -209,6 +219,7 @@ function AppContent() {
             title={t(headerMetadata.titleKey || headerMetadata.labelKey)}
             description={t(headerMetadata.descriptionKey)}
             onNavigate={navigate}
+            onOpenAI={(context, source) => setGlobalAI({ context, source })}
           >
             <RouteErrorBoundary
               key={`${route}:${hostRevision}`}
@@ -221,6 +232,14 @@ function AppContent() {
               {page}
             </RouteErrorBoundary>
           </MainLayout>
+          {globalAI && route !== "ai" && (
+            <AIAssistantPage
+              mode="floating"
+              initialContext={globalAI.context}
+              initialSource={globalAI.source}
+              onClose={() => setGlobalAI(null)}
+            />
+          )}
         </ToastProvider>
       </AppStoreProvider>
     </ThemeProvider>

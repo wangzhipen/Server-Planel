@@ -69,6 +69,8 @@ export interface AppRoute {
   requiresHost?: boolean;
   requiresCapability?: string;
   settingsSection?: string;
+  /** Keep feature routes available for direct links while omitting them from primary navigation. */
+  navHidden?: boolean;
 }
 
 export const APP_ROUTES: AppRoute[] = [
@@ -232,6 +234,7 @@ export const APP_ROUTES: AppRoute[] = [
     descriptionKey: "nav.ai.description",
     path: "/ai",
     icon: Bot,
+    navHidden: true,
   },
   {
     key: "diagnostic",
@@ -331,6 +334,21 @@ export function routeFromPath(pathname: string): RouteKey {
   if (pathname.startsWith("/deployments")) return "deployments";
   if (pathname.startsWith("/apps")) return "apps";
   return "dashboard";
+}
+
+/** Resolve the context shown to the global AI assistant without changing the current URL. */
+export function aiContextFromPath(pathname: string, fallback: RouteKey): RouteKey {
+  const relative = appRelativePath(pathname).split("?", 1)[0] || "/";
+  const workspaceMatch = relative.match(/^\/hosts\/[^/]+(?:\/([^/]+))?/);
+  if (!workspaceMatch) return routeFromPath(relative) || fallback;
+  const section = workspaceMatch[1] || "dashboard";
+  const normalized = section === "overview" ? "dashboard" : section === "monitoring" ? "monitor" : section;
+  const valid: RouteKey[] = [
+    "dashboard", "monitor", "terminal", "files", "transfers", "services",
+    "processes", "ports", "software", "cron", "network", "docker", "compose",
+    "websites", "database", "backups", "apps", "diagnostic",
+  ];
+  return valid.includes(normalized as RouteKey) ? normalized as RouteKey : fallback;
 }
 
 export function settingsSectionFromPath(pathname: string) {

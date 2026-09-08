@@ -268,6 +268,7 @@ type ArtifactFilter struct {
 	Kind   SourceKind
 	State  ArtifactState
 	Limit  int
+	Offset int
 }
 
 // BackupPlan is the backend-owned execution plan shown before a destructive

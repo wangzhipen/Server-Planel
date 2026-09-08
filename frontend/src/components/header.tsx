@@ -88,7 +88,7 @@ export function Header({
   );
   const role = String(currentUser.role || t("header.roleUnavailable"));
   return (
-    <header className="flex min-h-20 items-center justify-between gap-4 border-b bg-background/80 px-5 backdrop-blur-xl md:px-8">
+    <header className="sticky top-0 z-40 flex min-h-16 items-center justify-between gap-3 border-b bg-background/90 px-4 backdrop-blur-xl md:px-5">
       <div className="flex min-w-0 items-center gap-3">
         {onOpenNavigation && (
           <Button

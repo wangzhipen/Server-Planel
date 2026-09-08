@@ -372,15 +372,27 @@ func (s *Service) Cancel(ctx context.Context, userID, role, id string) (Task, er
 	}
 	s.mu.Lock()
 	adapter := s.adapters[current.Source]
+	_, running := s.running[current.ID]
 	s.mu.Unlock()
 	if adapter != nil {
-		return adapter.Cancel(ctx, current)
+		updated, cancelErr := adapter.Cancel(ctx, current)
+		if cancelErr != nil {
+			return Task{}, cancelErr
+		}
+		if updated.ID == "" {
+			return Task{}, ErrNotCancellable
+		}
+		return updated, nil
 	}
 	if s != nil && s.CancelSource != nil {
 		if updated, err := s.CancelSource(ctx, current); err != nil {
 			return Task{}, err
 		} else if updated.ID != "" {
 			return updated, nil
+		} else if running {
+			// A source that cannot acknowledge cancellation must not be marked
+			// terminal while its callback is still executing.
+			return Task{}, ErrNotCancellable
 		}
 	}
 	return s.Transition(ctx, userID, role, id, Cancelled, "任务已取消")

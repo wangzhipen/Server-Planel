@@ -337,7 +337,12 @@ func main() {
 	alertService := alerts.NewService(hostResolver, alerts.NewSQLiteRepository(migrations.Database()))
 	settingsService := settings.NewService(settings.NewSQLiteStore(migrations.Database()))
 	aiKnowledge := aiops.NewKnowledgeStoreDB(migrations.Database())
-	aiService := ai.NewService(migrations.Database(), ai.Config{ProviderID: env("PANEL_AI_PROVIDER_ID", "default"), ProviderName: env("PANEL_AI_PROVIDER_NAME", "AI Provider"), BaseURL: env("PANEL_AI_BASE_URL", ""), Model: env("PANEL_AI_MODEL", ""), APIKey: env("PANEL_AI_API_KEY", ""), Reasoning: env("PANEL_AI_REASONING", "false") == "true", Context: func(ctx context.Context, userID, role, hostID, contextType string) (string, error) {
+	aiService := ai.NewService(migrations.Database(), ai.Config{ProviderID: env("PANEL_AI_PROVIDER_ID", "default"), ProviderName: env("PANEL_AI_PROVIDER_NAME", "AI Provider"), BaseURL: env("PANEL_AI_BASE_URL", ""), Model: env("PANEL_AI_MODEL", ""), APIKey: env("PANEL_AI_API_KEY", ""), Reasoning: env("PANEL_AI_REASONING", "false") == "true", Trace: func(ctx context.Context, event ai.TraceEvent) {
+		// Timing markers intentionally contain no prompt, provider key, host
+		// output, or tool payload. The request ID is emitted by the V8 gateway
+		// and SSE stream so slow phases can be correlated without leaking data.
+		log.Printf("ai trace request_id=%s stage=%s elapsed_ms=%d", event.RequestID, event.Stage, event.ElapsedMS)
+	}, Context: func(ctx context.Context, userID, role, hostID, contextType string) (string, error) {
 		user := hosts.User{ID: userID, Role: role}
 		pageGuidance := aiModuleGuidance(contextType)
 		if strings.TrimSpace(hostID) == "" {
@@ -498,6 +503,11 @@ func main() {
 	panelHandler := web.NewServer(services)
 	schedulerContext, schedulerCancel := context.WithCancel(context.Background())
 	defer schedulerCancel()
+	// Durable tasks survive an HTTP disconnect but must stop with the owning
+	// panel process. Binding this lifecycle context prevents shutdown from
+	// leaving remote workers running after the listener has closed.
+	taskCenterService.SetLifecycleContext(schedulerContext)
+	defer taskCenterService.Shutdown()
 	panelHandler.StartAutomationScheduler(schedulerContext, "scheduler", time.Minute)
 	panelHandler.StartAgentLivenessMonitor(schedulerContext, 5*time.Second)
 	server := &http.Server{Addr: address, Handler: panelHandler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}

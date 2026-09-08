@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APP_BASE_PATH, APP_ROUTES, appPath, routeFromPath, routeMetadata, settingsSectionFromPath } from "./routes";
+import { APP_BASE_PATH, APP_ROUTES, aiContextFromPath, appPath, routeFromPath, routeMetadata, settingsSectionFromPath } from "./routes";
 
 describe("route metadata and compatibility paths", () => {
   it("keeps V8 navigation under the React application base path", () => {
@@ -24,5 +24,15 @@ describe("route metadata and compatibility paths", () => {
     expect(metadata.navGroup).toBe("workspace");
     expect(metadata.requiresHost).toBe(true);
     expect(metadata.requiresCapability).toBe("monitoring");
+  });
+
+  it("keeps AI as a direct route while hiding it from primary navigation", () => {
+    expect(APP_ROUTES.find((route) => route.key === "ai")?.navHidden).toBe(true);
+    expect(routeFromPath(appPath("/ai"))).toBe("ai");
+  });
+
+  it("derives host workspace context without changing the current route", () => {
+    expect(aiContextFromPath(appPath("/hosts/demo/monitoring"), "dashboard")).toBe("monitor");
+    expect(aiContextFromPath(appPath("/settings/ai"), "dashboard")).toBe("settings");
   });
 });

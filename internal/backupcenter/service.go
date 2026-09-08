@@ -63,6 +63,20 @@ func NewService(repository Repository, storageRoot string, allowedRoots []string
 	return service
 }
 
+// Ready keeps repository initialization failures visible to the runtime
+// readiness endpoint instead of waiting for the first backup request to fail.
+// Custom repositories remain compatible and are considered ready when they do
+// not expose an initialization check.
+func (s *Service) Ready() error {
+	if s == nil || s.Repository == nil {
+		return ErrUnavailable
+	}
+	if checker, ok := s.Repository.(interface{ Ready() error }); ok {
+		return checker.Ready()
+	}
+	return nil
+}
+
 // SetHostAccess attaches the panel's shared host authorization resolver.  It
 // is a setter instead of a constructor argument to keep existing repository
 // and test seams source-compatible.
@@ -112,17 +126,41 @@ func (s *Service) authorizeArtifact(actor hosts.User, item Artifact) error {
 // query.  This is intentionally done in the service so callers cannot forget
 // the ownership check by supplying a broad filter such as Limit=1000.
 func (s *Service) ListArtifactsForActor(ctx context.Context, actor hosts.User, filter ArtifactFilter) ([]Artifact, error) {
-	items, err := s.ListArtifacts(ctx, filter)
-	if err != nil {
-		return nil, err
-	}
 	if actor.Role == "admin" {
-		return items, nil
+		return s.ListArtifacts(ctx, filter)
 	}
-	visible := make([]Artifact, 0, len(items))
-	for _, item := range items {
-		if s.authorizeArtifact(actor, item) == nil {
-			visible = append(visible, item)
+	unlimited := filter.Limit < 0
+	want := filter.Limit
+	if want <= 0 {
+		want = 100
+	}
+	if unlimited {
+		want = int(^uint(0) >> 1)
+	}
+	visible := make([]Artifact, 0, want)
+	offset := filter.Offset
+	for len(visible) < want {
+		pageFilter := filter
+		pageFilter.Offset = offset
+		pageFilter.Limit = 100
+		items, err := s.ListArtifacts(ctx, pageFilter)
+		if err != nil {
+			return nil, err
+		}
+		if len(items) == 0 {
+			break
+		}
+		for _, item := range items {
+			if s.authorizeArtifact(actor, item) == nil {
+				visible = append(visible, item)
+				if len(visible) >= want {
+					break
+				}
+			}
+		}
+		offset += len(items)
+		if len(items) < pageFilter.Limit {
+			break
 		}
 	}
 	return visible, nil
@@ -980,7 +1018,7 @@ func verifyArtifactContext(ctx context.Context, path, checksum, format string) e
 	if !strings.EqualFold(actual, checksum) {
 		return ErrChecksum
 	}
-	if format == "zip" {
+	if strings.EqualFold(strings.TrimSpace(format), "zip") {
 		return verifyArchiveContext(ctx, path, checksum)
 	}
 	return nil
@@ -1037,17 +1075,7 @@ func (s *Service) VerifyArtifactWithTask(ctx context.Context, actor hosts.User, 
 	if task.ID != "" {
 		defer s.finishTask(ctx, actor, task, &err)
 	}
-	verifyErr := error(nil)
-	if item.Source.Kind == SourceDatabase {
-		actual, size, hashErr := sha256File(item.Path)
-		if hashErr != nil {
-			verifyErr = hashErr
-		} else if size <= 0 || !strings.EqualFold(actual, item.Checksum) {
-			verifyErr = ErrChecksum
-		}
-	} else {
-		verifyErr = verifyArchive(item.Path, item.Checksum)
-	}
+	verifyErr := verifyArtifactContext(ctx, item.Path, item.Checksum, item.Format)
 	if verifyErr != nil {
 		verification.State = VerificationFailed
 		verification.Error = safeError(verifyErr)
@@ -1479,7 +1507,7 @@ func (s *Service) RunPolicy(ctx context.Context, actor hosts.User, policy Policy
 		return Artifact{}, taskcenter.Task{}, false, nil
 	}
 	period := policyPeriodStart(policy, now)
-	items, err := s.Repository.ListArtifacts(ctx, ArtifactFilter{Limit: 1000})
+	items, err := s.listAllArtifacts(ctx, ArtifactFilter{})
 	if err != nil {
 		return Artifact{}, taskcenter.Task{}, false, err
 	}
@@ -1515,7 +1543,7 @@ func (s *Service) prunePolicy(ctx context.Context, actor hosts.User, policyID st
 	}
 	// The just-created artifact is not in the snapshot passed by the caller;
 	// re-read the repository so retention is correct for both memory and SQL.
-	items, err := s.Repository.ListArtifacts(ctx, ArtifactFilter{Limit: 1000})
+	items, err := s.listAllArtifacts(ctx, ArtifactFilter{})
 	if err != nil {
 		return err
 	}
@@ -1572,6 +1600,25 @@ func (s *Service) ListArtifacts(ctx context.Context, filter ArtifactFilter) ([]A
 	}
 	return s.Repository.ListArtifacts(ctx, filter)
 }
+
+func (s *Service) listAllArtifacts(ctx context.Context, filter ArtifactFilter) ([]Artifact, error) {
+	items := make([]Artifact, 0)
+	offset := filter.Offset
+	for {
+		pageFilter := filter
+		pageFilter.Offset = offset
+		pageFilter.Limit = 500
+		page, err := s.ListArtifacts(ctx, pageFilter)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, page...)
+		offset += len(page)
+		if len(page) < pageFilter.Limit {
+			return items, nil
+		}
+	}
+}
 func (s *Service) GetArtifact(ctx context.Context, id string) (Artifact, error) {
 	if s == nil || s.Repository == nil {
 		return Artifact{}, ErrUnavailable
@@ -1617,10 +1664,12 @@ func (s *Service) OpenArtifact(ctx context.Context, actor hosts.User, id string)
 	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
 		return nil, Artifact{}, ErrUnsafePath
 	}
-	if err := verifyArchive(path, item.Checksum); err != nil {
+	if err := verifyArtifactContext(ctx, path, item.Checksum, item.Format); err != nil {
 		item.Verification = VerificationFailed
 		item.State = ArtifactFailed
-		_ = s.Repository.SaveArtifact(ctx, item)
+		if saveErr := s.Repository.SaveArtifact(ctx, item); saveErr != nil {
+			return nil, Artifact{}, errors.Join(err, saveErr)
+		}
 		return nil, Artifact{}, err
 	}
 	file, err := os.Open(path)
@@ -1678,7 +1727,7 @@ func (s *Service) DeletePolicy(ctx context.Context, actor hosts.User, id string,
 	if err := s.authorizeSource(actor, item.Source); err != nil {
 		return err
 	}
-	artifacts, err := s.Repository.ListArtifacts(ctx, ArtifactFilter{Limit: 1000})
+	artifacts, err := s.listAllArtifacts(ctx, ArtifactFilter{})
 	if err != nil {
 		return err
 	}
@@ -1710,10 +1759,10 @@ func (s *Service) listStorage(ctx context.Context, actor *hosts.User) ([]Storage
 	}
 	var artifacts []Artifact
 	if actor == nil {
-		artifacts, _ = s.ListArtifacts(ctx, ArtifactFilter{Limit: 1000})
+		artifacts, _ = s.listAllArtifacts(ctx, ArtifactFilter{})
 	} else {
 		var listErr error
-		artifacts, listErr = s.ListArtifactsForActor(ctx, *actor, ArtifactFilter{Limit: 1000})
+		artifacts, listErr = s.ListArtifactsForActor(ctx, *actor, ArtifactFilter{Limit: -1})
 		if listErr != nil {
 			return nil, listErr
 		}

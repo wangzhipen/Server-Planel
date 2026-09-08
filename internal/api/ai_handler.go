@@ -13,6 +13,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	aiservice "github.com/dapenginfo/server-panel-v4/internal/service/ai"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 type AIHandler struct {
@@ -198,8 +199,19 @@ func (h *AIHandler) Chat(c *gin.Context) {
 	if flusher, ok := c.Writer.(http.Flusher); ok {
 		flusher.Flush()
 	}
-	if err := h.service.Chat(c.Request.Context(), actor, input, c.Writer); err != nil {
-		_ = writeAIEvent(c.Writer, map[string]string{"type": "error", "message": aiErrorMessage(err)})
+	requestID := strings.TrimSpace(c.GetHeader("X-Request-ID"))
+	if value, exists := c.Get("X-Request-ID"); exists && requestID == "" {
+		requestID, _ = value.(string)
+	}
+	if requestID == "" {
+		// Keep trace correlation intact even when this handler is mounted outside
+		// the standard Gateway middleware in a test or embedded deployment.
+		requestID = uuid.NewString()
+	}
+	c.Header("X-Request-ID", requestID)
+	streamContext := core.WithRequestID(c.Request.Context(), requestID)
+	if err := h.service.Chat(streamContext, actor, input, c.Writer); err != nil {
+		_ = writeAIEvent(c.Writer, map[string]any{"type": "error", "status": "failed", "requestId": requestID, "message": aiErrorMessage(err)})
 	}
 	if flusher, ok := c.Writer.(http.Flusher); ok {
 		flusher.Flush()

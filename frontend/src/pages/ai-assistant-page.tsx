@@ -64,6 +64,9 @@ interface ChatMessage {
   role: "user" | "assistant" | "system" | "tool";
   content: string;
   tool?: ToolResult;
+  pending?: boolean;
+  status?: string;
+  elapsedMs?: number;
 }
 
 type WindowPosition = { x: number; y: number };
@@ -77,8 +80,8 @@ type FloatingDragState = {
 };
 
 const floatingWindowStorageKey = "server-panel-ai-window-position-v2";
-const floatingPanelWidth = 360;
-const floatingPanelHeight = 460;
+const floatingPanelWidth = 400;
+const floatingPanelHeight = 520;
 const hostBoundAIContexts = new Set<RouteKey>([
   "monitor", "terminal", "files", "transfers", "services", "processes", "ports", "software", "cron", "network", "docker", "compose", "websites", "database", "backups", "diagnostic",
 ]);
@@ -94,6 +97,8 @@ type StreamPayload = {
   host?: string;
   result?: unknown;
   detail?: unknown;
+  requestId?: string;
+  elapsedMs?: number;
 };
 
 function requireSuccess<T extends { success?: boolean }>(
@@ -126,14 +131,21 @@ function providerModels(provider: Record<string, unknown> | undefined) {
   return Array.from(new Set(current ? [current, ...models] : models));
 }
 
+function lastPendingAssistantIndex(messages: ChatMessage[]) {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index].role === "assistant" && messages[index].pending) return index;
+  }
+  return -1;
+}
+
 async function readStream(
   response: Response,
   onDelta: (content: string) => void,
   onTool: (tool: ToolResult) => void,
-  onStatus: (status: string) => void,
+  onStatus: (status: string, elapsedMs?: number) => void,
 ) {
   let output = "";
-  const result = await readSSEStream(response, (message) => {
+  await readSSEStream(response, (message) => {
     if (message.type === "done") {
       onStatus("completed");
       return;
@@ -164,17 +176,45 @@ async function readStream(
       output += event.content;
       onStatus("generating");
       onDelta(event.content);
-    } else if (
-      ["connecting", "collecting", "analyzing", "generating"].includes(type)
-    )
-      onStatus(type);
+    } else if (type === "status" && event.status) {
+      onStatus(String(event.status).toLowerCase(), event.elapsedMs);
+    } else if ([
+      "accepted",
+      "provider_resolving",
+      "collecting_context",
+      "context_ready",
+      "provider_request",
+      "tool_running",
+      "connecting",
+      "collecting",
+      "analyzing",
+      "generating",
+      "completed",
+      "failed",
+    ].includes(type)) {
+      onStatus(type, event.elapsedMs);
+    }
   });
-  // The shared reader also accumulates raw event data. Prefer the normalized
-  // assistant deltas so tool/status JSON never leaks into the visible answer.
-  return output || result.text;
+  // The shared reader also accumulates raw event data. Never use that raw
+  // buffer as the answer: status/tool JSON must not turn an empty response
+  // into a false success or leave the pending bubble spinning forever.
+  return output;
 }
 
-export function AIAssistantPage() {
+export interface AIAssistantPageProps {
+  mode?: "page" | "floating";
+  initialContext?: RouteKey;
+  initialSource?: string;
+  onClose?: () => void;
+}
+
+export function AIAssistantPage({
+  mode = "page",
+  initialContext = "ai",
+  initialSource = "",
+  onClose,
+}: AIAssistantPageProps) {
+  const floatingOnly = mode === "floating";
   const { t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const { toast } = useToast();
@@ -232,6 +272,8 @@ export function AIAssistantPage() {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [streamStatus, setStreamStatus] = useState("idle");
+  const [streamStartedAt, setStreamStartedAt] = useState<number | null>(null);
+  const [streamElapsedMs, setStreamElapsedMs] = useState(0);
   const [lastFailedPrompt, setLastFailedPrompt] = useState("");
   const [selectedProviderId, setSelectedProviderId] = useState("");
   const [modelOverride, setModelOverride] = useState("");
@@ -242,14 +284,14 @@ export function AIAssistantPage() {
     title: string;
   } | null>(null);
   const [conversationActionBusy, setConversationActionBusy] = useState(false);
-  const [pageContext, setPageContext] = useState<RouteKey>("ai");
-  const [pageSource, setPageSource] = useState("");
+  const [pageContext, setPageContext] = useState<RouteKey>(initialContext);
+  const [pageSource, setPageSource] = useState(initialSource);
   const abortRef = useRef<AbortController | null>(null);
   const loadAbortRef = useRef<AbortController | null>(null);
   const floatingWindowRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<FloatingDragState | null>(null);
   const launcherDraggedRef = useRef(false);
-  const [floatingOpen, setFloatingOpen] = useState(false);
+  const [floatingOpen, setFloatingOpen] = useState(floatingOnly);
   const [floatingMinimized, setFloatingMinimized] = useState(false);
   const [launcherPosition, setLauncherPosition] = useState<WindowPosition>({
     x: 24,
@@ -263,8 +305,36 @@ export function AIAssistantPage() {
   const [dragging, setDragging] = useState(false);
   const requestVersion = useRef(0);
   const conversationLoadVersion = useRef(0);
+
+  const streamStatusLabel = useCallback(
+    (status: string) => {
+      const labels: Record<string, string> = {
+        accepted: t("ai.waitingAccepted"),
+        provider_resolving: t("ai.resolvingProvider"),
+        collecting_context: t("ai.collectingContext"),
+        context_ready: t("ai.contextReady"),
+        provider_request: t("ai.waitingModel"),
+        tool_running: t("ai.runningTool"),
+        connecting: t("ai.waitingModel"),
+        collecting: t("ai.collectingContext"),
+        analyzing: t("ai.analyzing"),
+        generating: t("ai.generating"),
+        completed: t("status.completed"),
+        failed: t("status.failed"),
+        stopped: t("ai.stopped"),
+      };
+      return labels[status] || t("ai.waitingForResponse");
+    },
+    [t],
+  );
   useEffect(() => {
     if (typeof window === "undefined") return;
+    if (floatingOnly) {
+      setPageContext(initialContext);
+      setPageSource(initialSource);
+      setFloatingOpen(true);
+      return;
+    }
     const params = new URLSearchParams(window.location.search);
     const requestedContext = params.get("context");
     if (requestedContext && APP_ROUTES.some((item) => item.key === requestedContext)) {
@@ -282,7 +352,7 @@ export function AIAssistantPage() {
       "",
       `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ""}`,
     );
-  }, []);
+  }, [floatingOnly, initialContext, initialSource]);
   const providerOptions = useMemo(
     () =>
       [
@@ -416,6 +486,13 @@ export function AIAssistantPage() {
     if (floatingOpen) setFloatingPosition((current) => clampFloatingPosition(current));
   }, [clampFloatingPosition, floatingOpen]);
   useEffect(() => {
+    if (!sending || streamStartedAt === null) return;
+    const update = () => setStreamElapsedMs(Math.max(0, Date.now() - streamStartedAt));
+    update();
+    const timer = window.setInterval(update, 250);
+    return () => window.clearInterval(timer);
+  }, [sending, streamStartedAt]);
+  useEffect(() => {
     try {
       window.localStorage.setItem(
         floatingWindowStorageKey,
@@ -508,6 +585,8 @@ export function AIAssistantPage() {
     setSending(false);
     setLoadingConversation(false);
     setStreamStatus("idle");
+    setStreamStartedAt(null);
+    setStreamElapsedMs(0);
     setConversationId("");
     setMessages([{ role: "system", content: t("ai.systemMessage") }]);
     setLastFailedPrompt("");
@@ -632,13 +711,22 @@ export function AIAssistantPage() {
       ),
       { role: "user" as const, content },
     ];
-    setMessages((current) => [...current, { role: "user", content }]);
+    const version = ++requestVersion.current;
+    const requestHostId = selectedHostId;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const startedAt = Date.now();
+    setStreamStartedAt(startedAt);
+    setStreamElapsedMs(0);
+    setMessages((current) => [
+      ...current,
+      { role: "user", content },
+      { role: "assistant", content: "", pending: true, status: "accepted" },
+    ]);
     setInput("");
     setLastFailedPrompt("");
     setSending(true);
-    setStreamStatus("connecting");
-    const version = ++requestVersion.current;
-    const requestHostId = selectedHostId;
+    setStreamStatus("accepted");
     let requestFailed = false;
     try {
       let activeConversationId = conversationId;
@@ -646,7 +734,7 @@ export function AIAssistantPage() {
         const created = await v8Api.createAIConversation({
           title: content.slice(0, 80),
           hostId: selectedHostId,
-        });
+        }, { signal: controller.signal });
         if (created.success !== true) throw new Error(t("ai.requestFailed"));
         activeConversationId = String(
           created.conversation?.id || created.conversation?.ID || "",
@@ -655,8 +743,6 @@ export function AIAssistantPage() {
           throw new Error("AI conversation could not be created");
         setConversationId(activeConversationId);
       }
-      const controller = new AbortController();
-      abortRef.current = controller;
       const payload: V8AIChatRequest = {
         contextType: pageContext,
         conversationId: activeConversationId,
@@ -681,6 +767,15 @@ export function AIAssistantPage() {
           )
             return;
           setMessages((current) => {
+            const pendingIndex = lastPendingAssistantIndex(current);
+            if (pendingIndex >= 0) {
+              const pending = current[pendingIndex];
+              return [
+                ...current.slice(0, pendingIndex),
+                { ...pending, content: pending.content + delta, pending: false, status: "generating" },
+                ...current.slice(pendingIndex + 1),
+              ];
+            }
             const last = current[current.length - 1];
             if (last?.role === "assistant")
               return [
@@ -700,23 +795,36 @@ export function AIAssistantPage() {
               { role: "tool", content: "", tool },
             ]);
         },
-        (status) => {
+        (status, elapsedMs) => {
           if (
             requestVersion.current === version &&
             selectedHostId === requestHostId
-          )
+          ) {
             setStreamStatus(status);
+            if (typeof elapsedMs === "number") setStreamElapsedMs(elapsedMs);
+            setMessages((current) => {
+              const pendingIndex = lastPendingAssistantIndex(current);
+              if (pendingIndex < 0) return current;
+              const pending = current[pendingIndex];
+              return [
+                ...current.slice(0, pendingIndex),
+                { ...pending, status, elapsedMs: typeof elapsedMs === "number" ? elapsedMs : pending.elapsedMs },
+                ...current.slice(pendingIndex + 1),
+              ];
+            });
+          }
         },
       );
       if (!answer)
         setMessages((current) => {
-          const last = current[current.length - 1];
-          return last?.role === "assistant"
-            ? [
-                ...current.slice(0, -1),
-                { ...last, content: t("ai.noResponse") },
-              ]
-            : [...current, { role: "assistant", content: t("ai.noResponse") }];
+          const pendingIndex = lastPendingAssistantIndex(current);
+          if (pendingIndex < 0) return [...current, { role: "assistant", content: t("ai.noResponse") }];
+          const pending = current[pendingIndex];
+          return [
+            ...current.slice(0, pendingIndex),
+            { ...pending, content: t("ai.noResponse"), pending: false, status: "completed" },
+            ...current.slice(pendingIndex + 1),
+          ];
         });
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
@@ -732,32 +840,54 @@ export function AIAssistantPage() {
       )
         setStreamStatus("failed");
       const message = errorMessage(error, t);
-      setMessages((current) => [
-        ...current,
-        { role: "assistant", content: message },
-      ]);
+      setMessages((current) => {
+        const pendingIndex = lastPendingAssistantIndex(current);
+        if (pendingIndex < 0) return [...current, { role: "assistant", content: message }];
+        const pending = current[pendingIndex];
+        return [
+          ...current.slice(0, pendingIndex),
+          { ...pending, content: message, pending: false, status: "failed" },
+          ...current.slice(pendingIndex + 1),
+        ];
+      });
       setLastFailedPrompt(content);
       toast(t("ai.requestFailed"), message);
     } finally {
       if (requestVersion.current === version) {
         abortRef.current = null;
         setSending(false);
+        setStreamStartedAt(null);
         setStreamStatus(requestFailed ? "failed" : "completed");
+        conversations.reload();
       }
     }
   }
 
   function stop() {
+    if (streamStartedAt !== null) {
+      setStreamElapsedMs(Math.max(0, Date.now() - streamStartedAt));
+    }
     requestVersion.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
     setSending(false);
+    setStreamStartedAt(null);
     setStreamStatus("stopped");
+    setMessages((current) => {
+      const pendingIndex = lastPendingAssistantIndex(current);
+      if (pendingIndex < 0) return current;
+      const pending = current[pendingIndex];
+      return [
+        ...current.slice(0, pendingIndex),
+        { ...pending, content: t("ai.stopped"), pending: false, status: "stopped" },
+        ...current.slice(pendingIndex + 1),
+      ];
+    });
   }
 
   return (
     <div className="relative min-h-[calc(100vh-13rem)]">
-      {!floatingOpen ? (
+      {!floatingOpen && !floatingOnly ? (
         <div
           className="fixed z-50"
           style={{ left: launcherPosition.x, top: launcherPosition.y }}
@@ -800,8 +930,8 @@ export function AIAssistantPage() {
           ref={floatingWindowRef}
           role="dialog"
           aria-label={t("ai.floatingWindow")}
-          className="fixed z-50 flex w-[min(360px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border bg-background/95 shadow-2xl backdrop-blur supports-[backdrop-filter]:bg-background/85"
-          style={{ left: floatingPosition.x, top: floatingPosition.y, maxHeight: "min(460px,calc(100vh - 96px))" }}
+          className="fixed z-50 flex h-[min(520px,calc(100vh-96px))] w-[min(400px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border bg-background/95 shadow-2xl backdrop-blur supports-[backdrop-filter]:bg-background/85"
+          style={{ left: floatingPosition.x, top: floatingPosition.y }}
         >
           <div
             className={`flex shrink-0 items-center justify-between gap-2 border-b bg-muted/70 px-3 py-2.5 select-none ${dragging ? "cursor-grabbing" : "cursor-grab"}`}
@@ -860,7 +990,8 @@ export function AIAssistantPage() {
                   });
                   launcherPositionRef.current = nextLauncherPosition;
                   setLauncherPosition(nextLauncherPosition);
-                  setFloatingOpen(false);
+                  if (onClose) onClose();
+                  else setFloatingOpen(false);
                 }}
               >
                 <X className="h-4 w-4" />
@@ -875,9 +1006,9 @@ export function AIAssistantPage() {
               </Button>
             </div>
           ) : (
-            <div className="min-h-0 overflow-auto p-3">
+            <div className="min-h-0 flex-1 overflow-y-auto p-3">
       <div className="mb-3 flex flex-col justify-between gap-2">
-        <p className="text-sm text-muted-foreground">{t("ai.description")}</p>
+        <p className={floatingOpen ? "hidden" : "text-sm text-muted-foreground"}>{t("ai.description")}</p>
         <div className="flex min-w-0 items-center gap-2 rounded-lg border bg-primary/5 px-3 py-2 text-xs text-muted-foreground" aria-live="polite">
           <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
           <span className="truncate">{t("ai.currentPage", { page: pageContextLabel })}</span>
@@ -941,13 +1072,18 @@ export function AIAssistantPage() {
                   : "secondary"
             }
           >
-            {streamStatus || "idle"}
+            {streamStatus === "idle" ? t("status.waiting") : streamStatusLabel(streamStatus)}
           </Badge>
+          {(sending || streamElapsedMs > 0) && (
+            <span className="text-[11px] tabular-nums text-muted-foreground" aria-live="polite">
+              {t("ai.elapsed", { seconds: Math.floor(streamElapsedMs / 1000) })}
+            </span>
+          )}
         </div>
       </div>
-      <section className="grid gap-3">
-        <Card className="min-h-[420px]">
-          <CardHeader>
+      <section className={floatingOpen ? "flex min-h-0 flex-col gap-3" : "grid gap-3"}>
+        <Card className={floatingOpen ? "flex h-[min(380px,calc(100vh-220px))] min-h-0 flex-col" : "min-h-[420px]"}>
+          <CardHeader className={floatingOpen ? "shrink-0 px-3 py-3" : undefined}>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="grid h-10 w-10 place-items-center rounded-xl bg-primary text-primary-foreground">
@@ -967,8 +1103,8 @@ export function AIAssistantPage() {
               </Badge>
             </div>
           </CardHeader>
-          <CardContent className="flex min-h-[340px] flex-col">
-            <div className="flex-1 space-y-3 overflow-auto rounded-xl bg-muted/30 p-3">
+          <CardContent className={floatingOpen ? "flex min-h-0 flex-1 flex-col px-3 pb-3" : "flex min-h-[340px] flex-col"}>
+            <div className={floatingOpen ? "min-h-0 flex-1 space-y-3 overflow-y-auto rounded-xl bg-muted/30 p-3" : "flex-1 space-y-3 overflow-auto rounded-xl bg-muted/30 p-3"}>
               {messages.map((message, index) => (
                 <div
                   key={String(index) + message.role}
@@ -1001,6 +1137,12 @@ export function AIAssistantPage() {
                   >
                     {message.role === "user" ? (
                       <p className="whitespace-pre-wrap">{message.content}</p>
+                    ) : message.pending && !message.content ? (
+                      <div className="flex items-center gap-2 text-muted-foreground" role="status" aria-live="polite">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+                        <span>{streamStatusLabel(message.status || streamStatus)}</span>
+                        <span className="tabular-nums text-[11px]">{t("ai.elapsed", { seconds: Math.floor((message.elapsedMs ?? streamElapsedMs) / 1000) })}</span>
+                      </div>
                     ) : (
                       <AIMessageContent
                         content={message.content}

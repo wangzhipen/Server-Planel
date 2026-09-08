@@ -1,7 +1,12 @@
 package web
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
@@ -48,10 +53,16 @@ func (s *Server) hostBackupAPI(writer http.ResponseWriter, request *http.Request
 		return
 	}
 	if len(parts) == 4 && parts[3] == "download" && request.Method == http.MethodGet {
+		file, info, verifyErr := openVerifiedHostBackup(backup, s.services.DatabaseService)
+		if verifyErr != nil {
+			writeAPIError(writer, http.StatusConflict, "host backup file verification failed")
+			return
+		}
+		defer file.Close()
 		s.recordAudit(request.Context(), user, "database.backup.download", hostID, backup.Database, "success", "host backup download requested")
 		writer.Header().Set("Content-Type", "application/sql")
 		writer.Header().Set("Content-Disposition", `attachment; filename="`+backup.ID+`.sql"`)
-		http.ServeFile(writer, request, backup.Path)
+		http.ServeContent(writer, request, backup.ID+".sql", info.ModTime(), file)
 		return
 	}
 	if len(parts) == 4 && parts[3] == "restore" && request.Method == http.MethodPost {
@@ -75,6 +86,10 @@ func (s *Server) hostBackupAPI(writer http.ResponseWriter, request *http.Request
 			writeAPIError(writer, http.StatusForbidden, "admin access required")
 			return
 		}
+		if err := removeVerifiedHostBackup(backup, s.services.DatabaseService); err != nil && !errors.Is(err, os.ErrNotExist) {
+			writeAPIError(writer, http.StatusConflict, "host backup file cleanup pending")
+			return
+		}
 		if err := s.services.DatabaseBackups.Delete(request.Context(), backup.ID); err != nil {
 			writeAPIError(writer, http.StatusNotFound, "host backup not found")
 			return
@@ -84,6 +99,48 @@ func (s *Server) hostBackupAPI(writer http.ResponseWriter, request *http.Request
 		return
 	}
 	writeAPIError(writer, http.StatusMethodNotAllowed, "host backup method not allowed")
+}
+
+func openVerifiedHostBackup(item databaseservice.Backup, service *databaseservice.Service) (*os.File, os.FileInfo, error) {
+	if service == nil || !databaseservice.SafeBackupPath(item.Path, service.BackupRoots) {
+		return nil, nil, os.ErrPermission
+	}
+	info, err := os.Lstat(item.Path)
+	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return nil, nil, os.ErrNotExist
+	}
+	file, err := os.Open(item.Path)
+	if err != nil {
+		return nil, nil, err
+	}
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		file.Close()
+		return nil, nil, err
+	}
+	if item.SHA256 != "" && !strings.EqualFold(hex.EncodeToString(hash.Sum(nil)), item.SHA256) {
+		file.Close()
+		return nil, nil, errors.New("backup checksum mismatch")
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		file.Close()
+		return nil, nil, err
+	}
+	return file, info, nil
+}
+
+func removeVerifiedHostBackup(item databaseservice.Backup, service *databaseservice.Service) error {
+	if service == nil || !databaseservice.SafeBackupPath(item.Path, service.BackupRoots) {
+		return os.ErrPermission
+	}
+	info, err := os.Lstat(item.Path)
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return os.ErrPermission
+	}
+	return os.Remove(item.Path)
 }
 
 func (s *Server) hostBackupCollection(writer http.ResponseWriter, request *http.Request, user auth.User, hostID string) {
