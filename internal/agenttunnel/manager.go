@@ -45,11 +45,12 @@ func (m *Manager) SetDisconnectHandler(handler func(string)) {
 }
 
 type peer struct {
-	agentID string
-	hostID  string
-	ws      *websocket.Conn
-	writeMu sync.Mutex
-	done    chan struct{}
+	agentID  string
+	hostID   string
+	ws       *websocket.Conn
+	writeMu  sync.Mutex
+	done     chan struct{}
+	doneOnce sync.Once
 }
 type channel struct {
 	session  agentsession.Session
@@ -182,12 +183,13 @@ func (m *Manager) Online(agentID string) bool {
 	return ok
 }
 func (p *peer) close() {
-	select {
-	case <-p.done:
-	default:
+	if p == nil {
+		return
+	}
+	p.doneOnce.Do(func() {
 		close(p.done)
 		_ = p.ws.Close()
-	}
+	})
 }
 func (p *peer) write(frame protocol.TunnelFrame) error {
 	p.writeMu.Lock()

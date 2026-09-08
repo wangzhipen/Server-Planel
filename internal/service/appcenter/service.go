@@ -69,27 +69,47 @@ type ConfigApplier interface {
 }
 
 type Service struct {
-	Templates   coreapp.TemplateRepository
-	Instances   coreapp.InstanceRepository
-	Vault       coreapp.SecretVault
-	Hosts       HostReader
-	Deployment  DeploymentRuntime
-	Docker      DockerRuntime
-	Data        DataRemover
-	Applier     ConfigApplier
-	Audit       audit.Recorder
-	Now         func() time.Time
-	operationMu sync.Mutex
-	operations  map[string]struct{}
+	Templates      coreapp.TemplateRepository
+	Instances      coreapp.InstanceRepository
+	Vault          coreapp.SecretVault
+	Hosts          HostReader
+	Deployment     DeploymentRuntime
+	Docker         DockerRuntime
+	Data           DataRemover
+	Applier        ConfigApplier
+	Audit          audit.Recorder
+	Now            func() time.Time
+	operationMu    sync.Mutex
+	operations     map[string]struct{}
+	operationOwner string
+	operationTTL   time.Duration
 }
 
 func NewService(templates coreapp.TemplateRepository, instances coreapp.InstanceRepository, vault coreapp.SecretVault, access HostReader, deployment DeploymentRuntime, docker DockerRuntime, recorder audit.Recorder) *Service {
-	return &Service{Templates: templates, Instances: instances, Vault: vault, Hosts: access, Deployment: deployment, Docker: docker, Audit: recorder, Now: time.Now, operations: map[string]struct{}{}}
+	return &Service{Templates: templates, Instances: instances, Vault: vault, Hosts: access, Deployment: deployment, Docker: docker, Audit: recorder, Now: time.Now, operations: map[string]struct{}{}, operationOwner: "panel-" + uuid.NewString(), operationTTL: 30 * time.Minute}
 }
 
-func (s *Service) acquireOperation(id string) (func(), error) {
+func (s *Service) acquireOperation(ctx context.Context, id, operation string) (func(), error) {
 	if s == nil || strings.TrimSpace(id) == "" {
 		return func() {}, coreapp.ErrInvalidConfiguration
+	}
+	if store, ok := s.Instances.(coreapp.OperationLeaseStore); ok {
+		s.operationMu.Lock()
+		owner := strings.TrimSpace(s.operationOwner)
+		if owner == "" {
+			owner = "panel-" + uuid.NewString()
+			s.operationOwner = owner
+		}
+		s.operationMu.Unlock()
+		ttl := s.operationTTL
+		if ttl <= 0 {
+			ttl = 30 * time.Minute
+		}
+		version, err := store.ClaimOperation(ctx, id, owner, operation, s.now().UTC(), ttl)
+		if err != nil {
+			return nil, err
+		}
+		return func() { _ = store.ReleaseOperation(context.Background(), id, owner, version) }, nil
 	}
 	s.operationMu.Lock()
 	defer s.operationMu.Unlock()
@@ -264,7 +284,7 @@ func (s *Service) Install(ctx context.Context, actor hosts.User, input InstallIn
 	if instanceID == "" {
 		instanceID = uuid.NewString()
 	}
-	release, lockErr := s.acquireOperation(instanceID)
+	release, lockErr := s.acquireOperation(ctx, instanceID, "install")
 	if lockErr != nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, lockErr
 	}
@@ -516,7 +536,7 @@ func (s *Service) Action(ctx context.Context, actor hosts.User, id string, input
 	if action != "start" && action != "stop" && action != "restart" {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrInvalidAction
 	}
-	release, lockErr := s.acquireOperation(id)
+	release, lockErr := s.acquireOperation(ctx, id, action)
 	if lockErr != nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, lockErr
 	}
@@ -563,7 +583,7 @@ func (s *Service) UpdateConfig(ctx context.Context, actor hosts.User, id string,
 	if !input.Confirm {
 		return coreapp.AppInstance{}, coreapp.ErrConfirmation
 	}
-	release, lockErr := s.acquireOperation(id)
+	release, lockErr := s.acquireOperation(ctx, id, "update_config")
 	if lockErr != nil {
 		return coreapp.AppInstance{}, lockErr
 	}
@@ -748,7 +768,7 @@ func (s *Service) Upgrade(ctx context.Context, actor hosts.User, id string, conf
 	if !confirm {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrConfirmation
 	}
-	release, lockErr := s.acquireOperation(id)
+	release, lockErr := s.acquireOperation(ctx, id, "upgrade")
 	if lockErr != nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, lockErr
 	}
@@ -819,7 +839,7 @@ func (s *Service) Rollback(ctx context.Context, actor hosts.User, id string, con
 	if !confirm {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrConfirmation
 	}
-	release, lockErr := s.acquireOperation(id)
+	release, lockErr := s.acquireOperation(ctx, id, "rollback")
 	if lockErr != nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, lockErr
 	}
@@ -931,7 +951,7 @@ func (s *Service) Uninstall(ctx context.Context, actor hosts.User, id string, co
 	if deleteData && !deleteDataConfirm {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrConfirmation
 	}
-	release, lockErr := s.acquireOperation(id)
+	release, lockErr := s.acquireOperation(ctx, id, "uninstall")
 	if lockErr != nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, lockErr
 	}

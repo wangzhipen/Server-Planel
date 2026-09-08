@@ -814,6 +814,18 @@ CREATE TABLE IF NOT EXISTS app_deployments (
  FOREIGN KEY (instance_id) REFERENCES app_instances(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS app_deployments_instance_created ON app_deployments(instance_id, created_at DESC);`)
+	if err != nil {
+		return err
+	}
+	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS app_operation_leases (
+ instance_id TEXT PRIMARY KEY,
+ owner TEXT NOT NULL,
+ operation TEXT NOT NULL,
+ version INTEGER NOT NULL,
+ lease_until TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ FOREIGN KEY (instance_id) REFERENCES app_instances(id) ON DELETE CASCADE
+); CREATE INDEX IF NOT EXISTS app_operation_leases_expiry ON app_operation_leases(lease_until);`)
 	return err
 }
 
