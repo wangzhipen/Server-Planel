@@ -221,7 +221,7 @@ Core facade 的纯 V8 typed service 迁移，以及真实 WebSocket 升级/断�
 ### 最终实际执行门禁
 
 - Go：`go test ./... -count=1`、`go test -race ./... -count=1`、`go vet ./...`、`go build ./...` 均通过。
-- 前端：`npm run typecheck`、`npm test -- --run`（23 个文件、68 项测试）、`npm run build:panel` 均通过；Vite 仅提示主 bundle 约 1.2 MB，未改变功能。
+- 前端：`npm run typecheck`、`npm test -- --run`（23 个文件、69 项测试）、`npm run build:panel` 均通过；Vite 仅提示主 bundle 约 1.2 MB，未改变功能。
 - 契约与资源：`go run ./cmd/contractgen`、`go run ./cmd/manifestgen`、`go run ./cmd/contractgate` 通过，最终契约门禁哈希为 `342bb5206c7da095f113dc7e5a3cbe2ea200d12e9a46f82b533ed7aeb6ec1fa9`。
 - 浏览器真实验收：新标签页重新登录后主机列表稳定显示；主机概览取回 `web01-64.125`、Linux、内核、x86_64、CPU、内存、磁盘和心跳；监控实时/15 分钟历史返回远程指标与 SQLite 样本；终端建立真实 V8 WebSocket SSH 连接；服务模块通过 typed V8 operation route 返回远程服务目录；AI 浮层在监控页保持当前 URL，不跳转，真实 Provider 流式回答完成并保留上下文。
 - AI 失败路径：首个真实请求收到 Provider 暂时不可用后，界面结束等待并显示“请求失败，可重新发送”；点击重试后第二次真实请求在约 16 秒完成，回显 CPU、内存、磁盘、Docker、任务和建议，验证了停止/失败/重试反馈链路没有假成功。
@@ -282,7 +282,7 @@ Core facade 的纯 V8 typed service 迁移，以及真实 WebSocket 升级/断�
 - `go build ./...`
 - `go test ./... -count=1`（本轮一次并发运行出现 Windows PowerShell 流式测试超时；随后单包重复 10 次通过，最终 race 全量通过；没有修改断言绕过）
 - `frontend/npm run typecheck`
-- `frontend/npm test -- --run`：23 个文件、68 个测试通过
+- `frontend/npm test -- --run`：23 个文件、69 个测试通过
 - `frontend/npm run build:panel`
 - `go run ./cmd/contractgen`、`go run ./cmd/manifestgen`、`go run ./cmd/contractgate`：PASS，V8 YAML 合同哈希 `1bdf8968ad43ece2b8bc3ff0244ffa02884eda9fe4d095ca853f31d7b05bfc6a`
 - 旧入口、数据库路由策略、数据库依赖缺失的 Go/浏览器回归
@@ -301,7 +301,7 @@ Core facade 的纯 V8 typed service 迁移，以及真实 WebSocket 升级/断�
 
 ### Round 2 修订记录（最终）
 
-普通 `go test ./... -count=1` 在第二次完整运行通过；Windows PowerShell 流式测试不再出现超时。数据库页最终浏览器截图状态为“未检测到数据库服务”，列表错误为目标主机缺少数据库引擎的可操作提示，运行时契约为“已对齐”。最终前端资源 hash 为 `09e46b40b6a11b34724f8e4039dd6f1bd50d27e99b81513f888dac565a6ca5d3`，后端 V8 合同 hash 为 `8b96b6355dbe...`，manifest 与运行时一致。
+普通 `go test ./... -count=1` 在第二次完整运行通过；Windows PowerShell 流式测试不再出现超时。数据库页最终浏览器截图状态为“未检测到数据库服务”，列表错误为目标主机缺少数据库引擎的可操作提示，运行时契约为“已对齐”。最终前端资源 hash 为 `cf46181e245e455135c2684ab58360b2803566c9a7ff9fd8b92eb807ad64e3ff`，后端 V8 合同 hash 为 `8b96b6355dbee005953613f422b92a896ff0a60eedcfa265cafdf481171f7163`，重启 V8 服务后浏览器横幅与 manifest 核对一致。
 
 本轮确认的未闭环项只有受控发布/外部条件项：验收主机未安装 MySQL/MariaDB，因此未执行数据库 CRUD/备份恢复；未在远程主机执行软件安装、卸载、删除、恢复或回滚；真实 WebSocket 慢消费者压力矩阵、跨进程 CAS 和历史静态资源物理清理未执行。代码不把这些状态伪装成成功，也不把它们定义为环境阻塞。
 
@@ -325,3 +325,5 @@ Core facade 的纯 V8 typed service 迁移，以及真实 WebSocket 升级/断�
 - 已真实执行：`go test ./... -count=1`、`go vet ./...`、`go build ./...`、前端 `npm run typecheck`、`npm test -- --run`（23 文件/69 测试）、`npm run build:panel`、`go run ./cmd/manifestgen`、`go run ./cmd/contractgate`；均通过。
 - 真实浏览器/主机证据沿用本报告前文：V8 登录、主机概览/监控/服务、终端 WebSocket、数据库依赖缺失 424、全局 AI 浮层当前页上下文与流式等待/失败重试。
 - 远程主机未执行软件安装、卸载、删除、恢复或回滚；目标主机没有数据库客户端，CRUD/备份恢复未宣称通过。
+
+
