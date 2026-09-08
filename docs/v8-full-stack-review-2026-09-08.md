@@ -163,6 +163,6 @@ Maxwell 已完成 Standards 轴复核，以下为最终冻结结果。本轮不�
 
 ## Maxwell 问题统一验收结论
 
-Maxwell 报告的 8 项问题已在本批次集中落地修复并统一验证：WS admission 增强、TaskCenter 生命周期、Backup readiness 和单行 artifact 查询、部署重试所有权、MCP 服务端 actor 校验、MCP 输出资源上限、运行时旧契约表移除，以及相关 AppCenter 错误传播均有代码改动和回归测试。最终 Go 全量、race、vet、build 和前端 typecheck/test/生产构建均通过。
+Maxwell 报告的 8 项问题已在本批次集中处理并统一验证：TaskCenter 生命周期、Backup readiness 和单行 artifact 查询、部署重试所有权、MCP 服务端 actor 校验、MCP 输出资源上限、运行时旧契约表移除，以及相关 AppCenter 错误传播已完成代码修复和回归测试；WS admission 已完成边界加固。最终 Go 全量、race、vet、build 和前端 typecheck/test/生产构建均通过。
 
-报告中明确保留的 Core facade 和历史静态资源属于架构迁移项，当前已通过 allow-list、敏感路径 fail-closed 和旧入口 410 限制风险，但不能表述为“纯 V8 typed service 已完成”；这两项继续作为后续迁移任务跟踪，不再在本轮逐条打断汇报。
+Core facade 的纯 V8 typed service 迁移，以及真实 WebSocket 升级/断线背压矩阵仍是明确的架构验收项；当前已通过 allow-list、敏感路径 fail-closed、旧入口 410 和 WS guard 限制风险，不能表述为纯 V8 拆分或真实升级矩阵已通过。这两项继续集中记录在本报告，不再逐条打断汇报。
