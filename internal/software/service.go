@@ -318,6 +318,41 @@ func (s *Service) Get(ctx context.Context, user hosts.User, id string) (Task, er
 	return task, nil
 }
 
+// Logs returns task logs only after applying the same ownership and host
+// authorization checks as every other task read. Keeping this in the service
+// prevents transport handlers from reaching into the repository directly.
+func (s *Service) Logs(ctx context.Context, user hosts.User, id string, after, limit int) (Task, []Log, error) {
+	task, err := s.Get(ctx, user, id)
+	if err != nil {
+		return Task{}, nil, err
+	}
+	if s.Store == nil {
+		return Task{}, nil, ErrUnavailable
+	}
+	logs, err := s.Store.Logs(ctx, task.ID, after, limit)
+	if err != nil {
+		return Task{}, nil, err
+	}
+	return task, logs, nil
+}
+
+// Events is the service boundary for lifecycle events and applies ownership
+// checks before reading the durable event stream.
+func (s *Service) Events(ctx context.Context, user hosts.User, id string) (Task, []Event, error) {
+	task, err := s.Get(ctx, user, id)
+	if err != nil {
+		return Task{}, nil, err
+	}
+	if s.Store == nil {
+		return Task{}, nil, ErrUnavailable
+	}
+	events, err := s.Store.Events(ctx, task.ID)
+	if err != nil {
+		return Task{}, nil, err
+	}
+	return task, events, nil
+}
+
 func (s *Service) Cancel(ctx context.Context, user hosts.User, id string) (Task, bool, error) {
 	task, err := s.Get(ctx, user, id)
 	if err != nil {

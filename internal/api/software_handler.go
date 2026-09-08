@@ -152,12 +152,7 @@ func (h *SoftwareHandler) Logs(c *gin.Context) {
 	if !ok || h.service == nil {
 		return
 	}
-	task, err := h.service.Get(c.Request.Context(), actor, c.Param("taskId"))
-	if err != nil {
-		h.error(c, err)
-		return
-	}
-	logs, err := h.service.Store.Logs(c.Request.Context(), task.ID, queryIntValue(c.Query("after"), 0), queryIntValue(c.Query("limit"), 200))
+	task, logs, err := h.service.Logs(c.Request.Context(), actor, c.Param("taskId"), queryIntValue(c.Query("after"), 0), queryIntValue(c.Query("limit"), 200))
 	if err != nil {
 		h.error(c, err)
 		return
@@ -169,12 +164,7 @@ func (h *SoftwareHandler) Events(c *gin.Context) {
 	if !ok || h.service == nil {
 		return
 	}
-	task, err := h.service.Get(c.Request.Context(), actor, c.Param("taskId"))
-	if err != nil {
-		h.error(c, err)
-		return
-	}
-	events, err := h.service.Store.Events(c.Request.Context(), task.ID)
+	task, events, err := h.service.Events(c.Request.Context(), actor, c.Param("taskId"))
 	if err != nil {
 		h.error(c, err)
 		return
