@@ -147,7 +147,7 @@ func (h *DatabaseHandler) mutateWithInput(c *gin.Context, action, pathValue stri
 		input.CredentialId = c.Query("credentialId")
 	}
 	if input.Port == 0 {
-		input.Port = intValue(c.Query("port"), 3306)
+		input.Port = intValue(c.Query("port"), databasePort(input.Engine))
 	}
 	request, cleanup, err := h.requestFromInput(c.Request.Context(), input, action, pathValue)
 	if err != nil {
@@ -304,7 +304,8 @@ func (h *DatabaseHandler) DeleteBackup(c *gin.Context) {
 }
 
 func (h *DatabaseHandler) requestFromQuery(c *gin.Context, action, user string) (protocol.DatabaseRequest, func(), error) {
-	return h.requestFromInput(c.Request.Context(), generated.V8DatabaseRequest{Engine: c.Query("engine"), Port: intValue(c.Query("port"), 3306), CredentialId: c.Query("credentialId"), Database: c.Query("database"), User: user}, action, "")
+	engine := c.Query("engine")
+	return h.requestFromInput(c.Request.Context(), generated.V8DatabaseRequest{Engine: engine, Port: intValue(c.Query("port"), databasePort(engine)), CredentialId: c.Query("credentialId"), Database: c.Query("database"), User: user}, action, "")
 }
 
 func (h *DatabaseHandler) requestFromInput(ctx context.Context, input generated.V8DatabaseRequest, action, pathValue string) (protocol.DatabaseRequest, func(), error) {
@@ -395,6 +396,13 @@ func intValue(value string, fallback int) int {
 		return fallback
 	}
 	return n
+}
+
+func databasePort(engine string) int {
+	if databaseservice.NormalizeEngine(engine) == "postgresql" {
+		return 5432
+	}
+	return 3306
 }
 
 func extractSHA256(value string) string {

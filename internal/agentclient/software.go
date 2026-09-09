@@ -206,8 +206,8 @@ var softwareInventoryPackages = map[string]softwareInventoryPackageSet{
 	"docker-compose": {Debian: []string{"docker-compose-plugin", "docker-compose"}, RPM: []string{"docker-compose-plugin", "docker-compose"}, Alpine: []string{"docker-cli-compose"}},
 	"supervisor":     {Debian: []string{"supervisor"}, RPM: []string{"supervisor"}, Alpine: []string{"supervisor"}},
 	"pm2":            {Debian: []string{"pm2"}, RPM: []string{"pm2"}, Alpine: []string{"pm2"}},
-	"node-exporter":  {Debian: []string{"prometheus-node-exporter"}, RPM: []string{"node_exporter"}, Alpine: []string{"node-exporter"}},
-	"prometheus":     {Debian: []string{"prometheus"}, RPM: []string{"prometheus"}, Alpine: []string{"prometheus"}},
+	"node-exporter":  {Debian: []string{"prometheus-node-exporter"}, RPM: []string{"golang-github-prometheus-node-exporter", "node_exporter"}, Alpine: []string{"node-exporter"}},
+	"prometheus":     {Debian: []string{"prometheus"}, RPM: []string{"golang-github-prometheus", "prometheus"}, Alpine: []string{"prometheus"}},
 	"grafana":        {Debian: []string{"grafana"}, RPM: []string{"grafana"}, Alpine: []string{"grafana"}},
 }
 
@@ -249,7 +249,7 @@ func fixedSoftwarePackageCommand(request protocol.SoftwareRequest) (string, []st
 		}
 		return "winget", []string{action, "--id", id, "--exact", "--silent", "--accept-source-agreements", "--accept-package-agreements"}, nil
 	}
-	packages := map[string]string{"apache": "apache2", "openresty": "openresty", "php": "php", "java": "openjdk", "python": "python3", "nodejs": "nodejs", "nginx": "nginx", "tomcat": "tomcat", "mysql": "mysql-server", "mariadb": "mariadb-server", "postgresql": "postgresql", "mongodb": "mongodb", "redis": "redis-server", "memcached": "memcached", "rabbitmq": "rabbitmq-server", "kafka": "kafka", "zookeeper": "zookeeper", "elasticsearch": "elasticsearch", "docker": "docker.io", "go": "golang", "bun": "bun", "git": "git", "docker-compose": "docker-compose-plugin", "supervisor": "supervisor", "pm2": "pm2", "node-exporter": "prometheus-node-exporter", "prometheus": "prometheus", "grafana": "grafana"}
+	packages := map[string]string{"apache": "apache2", "openresty": "openresty", "php": "php", "java": "openjdk", "python": "python3", "nodejs": "nodejs", "nginx": "nginx", "tomcat": "tomcat", "mysql": "mysql-server", "mariadb": "mariadb-server", "postgresql": "postgresql", "mongodb": "mongodb", "redis": "redis-server", "memcached": "memcached", "rabbitmq": "rabbitmq-server", "kafka": "kafka", "zookeeper": "zookeeper", "elasticsearch": "elasticsearch", "docker": "docker.io", "go": "golang", "bun": "bun", "git": "git", "docker-compose": "docker-compose-plugin", "supervisor": "supervisor", "pm2": "pm2", "node-exporter": "golang-github-prometheus-node-exporter", "prometheus": "golang-github-prometheus", "grafana": "grafana"}
 	if request.Version != "system" {
 		artifact, err := (software.ArtifactResolver{}).Resolve(context.Background(), request.Software, request.Version)
 		if err != nil {

@@ -572,7 +572,12 @@ func normalizeToolArguments(toolName string, arguments map[string]any) map[strin
 	for key, value := range arguments {
 		copyArgs[key] = value
 	}
-	if strings.HasPrefix(toolName, "software.") {
+	// The deprecated softwareId alias is part of the task-oriented
+	// install/upgrade/uninstall schemas only.  Adding it to service tools
+	// (start/stop/restart/status) makes strict schema validation reject an
+	// otherwise valid request because those tools intentionally expose only
+	// the canonical `software` field.
+	if toolName == "software.install" || toolName == "software.upgrade" || toolName == "software.uninstall" {
 		if _, ok := copyArgs["softwareId"]; !ok {
 			if value, exists := copyArgs["software"]; exists {
 				copyArgs["softwareId"] = value

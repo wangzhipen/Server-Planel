@@ -132,7 +132,7 @@ var catalog = []Software{
 	{ID: "docker-compose", Name: "Docker Compose", Icon: "container", Category: "基础工具", Description: "Docker Compose 编排工具。", DefaultVersion: "system", Versions: []string{"system", "2.39", "2.38"}, Website: "https://docs.docker.com/compose/"},
 	{ID: "supervisor", Name: "Supervisor", Icon: "tool", Category: "基础工具", Description: "进程守护与管理工具。", DefaultVersion: "system", Versions: []string{"system", "4.2"}, Service: "supervisord", Website: "http://supervisord.org/"},
 	{ID: "pm2", Name: "PM2", Icon: "tool", Category: "基础工具", Description: "Node.js 进程管理器。", DefaultVersion: "system", Versions: []string{"system", "6.0", "5.4"}, Service: "pm2", Website: "https://pm2.keymetrics.io/"},
-	{ID: "node-exporter", Name: "Node Exporter", Icon: "monitoring", Category: "监控", Description: "Prometheus 主机指标采集器。", DefaultVersion: "system", Versions: []string{"system", "1.10", "1.9"}, Service: "node-exporter", Website: "https://prometheus.io/docs/guides/node-exporter/"},
+	{ID: "node-exporter", Name: "Node Exporter", Icon: "monitoring", Category: "监控", Description: "Prometheus 主机指标采集器。", DefaultVersion: "system", Versions: []string{"system", "1.10", "1.9"}, Service: "node_exporter", Website: "https://prometheus.io/docs/guides/node-exporter/"},
 	{ID: "prometheus", Name: "Prometheus", Icon: "monitoring", Category: "监控", Description: "指标采集与时序数据库。", DefaultVersion: "system", Versions: []string{"system", "3.5", "3.4"}, Service: "prometheus", Website: "https://prometheus.io/"},
 	{ID: "grafana", Name: "Grafana", Icon: "monitoring", Category: "监控", Description: "指标可视化与告警平台。", DefaultVersion: "system", Versions: []string{"system", "12.1", "11.6"}, Service: "grafana-server", Website: "https://grafana.com/"},
 }
@@ -163,7 +163,7 @@ func init() {
 	}
 	services := map[string]string{
 		"apache": "httpd", "php": "php-fpm", "java": "", "python": "", "nodejs": "", "nginx": "nginx", "openresty": "openresty", "tomcat": "tomcat",
-		"mysql": "mysql", "mariadb": "mariadb", "postgresql": "postgresql", "mongodb": "mongod", "redis": "redis", "memcached": "memcached", "rabbitmq": "rabbitmq-server", "kafka": "kafka", "zookeeper": "zookeeper", "elasticsearch": "elasticsearch", "docker": "docker", "supervisor": "supervisord", "pm2": "pm2", "node-exporter": "node-exporter", "prometheus": "prometheus", "grafana": "grafana-server",
+		"mysql": "mysql", "mariadb": "mariadb", "postgresql": "postgresql", "mongodb": "mongod", "redis": "redis", "memcached": "memcached", "rabbitmq": "rabbitmq-server", "kafka": "kafka", "zookeeper": "zookeeper", "elasticsearch": "elasticsearch", "docker": "docker", "supervisor": "supervisord", "pm2": "pm2", "node-exporter": "node_exporter", "prometheus": "prometheus", "grafana": "grafana-server",
 	}
 	ports := map[string][]int{"nginx": {80, 443}, "openresty": {80, 443}, "apache": {80, 443}, "tomcat": {8080}, "mysql": {3306}, "mariadb": {3306}, "postgresql": {5432}, "mongodb": {27017}, "redis": {6379}, "memcached": {11211}, "rabbitmq": {5672, 15672}, "kafka": {9092}, "zookeeper": {2181}, "elasticsearch": {9200, 9300}, "docker": {2375}, "node-exporter": {9100}, "prometheus": {9090}, "grafana": {3000}}
 	configs := map[string][]string{"nginx": {"/etc/nginx/nginx.conf"}, "apache": {"/etc/httpd/conf/httpd.conf", "/etc/apache2/apache2.conf"}, "php": {"/etc/php"}, "mysql": {"/etc/my.cnf", "/etc/mysql"}, "postgresql": {"/etc/postgresql"}, "redis": {"/etc/redis/redis.conf"}, "docker": {"/etc/docker/daemon.json"}}

@@ -222,6 +222,13 @@ func TestMutatingToolsRequireAdminConfirmationAndUseServerRunner(t *testing.T) {
 	if value.(map[string]any)["verified"] != true || len(auditor.events) != 3 || auditor.events[2].Outcome != "success" {
 		t.Fatalf("mutation result/audit = %#v / %#v", value, auditor.events)
 	}
+	// Service lifecycle tools expose only the canonical software field. The
+	// install/upgrade/uninstall compatibility alias must not be injected into
+	// these strict schemas, otherwise valid start/stop/restart calls fail
+	// before reaching the server-owned runner.
+	if _, err := gateway.Invoke(context.Background(), User{ID: "admin", Role: "admin"}, "host-a", "software.start", map[string]any{"software": "nginx", "confirm": true}); err != nil {
+		t.Fatalf("service mutation with canonical software argument: %v", err)
+	}
 	if _, err := gateway.Invoke(context.Background(), User{ID: "admin", Role: "admin"}, "host-a", "software.uninstall", map[string]any{"softwareId": "nginx", "confirm": true}); !errors.Is(err, ErrInvalidArguments) {
 		t.Fatalf("L3 schema error = %v, want ErrInvalidArguments", err)
 	}

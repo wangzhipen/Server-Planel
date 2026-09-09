@@ -121,6 +121,14 @@ func TestServiceEnforcesHostAccessAndDirectCommandVocabulary(t *testing.T) {
 	if err != nil || !strings.Contains(upgrade, "--only-upgrade") {
 		t.Fatalf("upgrade command=%q err=%v", upgrade, err)
 	}
+	postgresql, err := packageCommand("install", "postgresql")
+	if err != nil || !strings.Contains(postgresql, "postgresql-server") || !strings.Contains(postgresql, "postgresql-setup initdb") {
+		t.Fatalf("postgresql package command=%q err=%v", postgresql, err)
+	}
+	prometheus, err := packageCommand("install", "prometheus")
+	if err != nil || !strings.Contains(prometheus, "golang-github-prometheus") || !strings.Contains(prometheus, "systemctl enable --now prometheus") {
+		t.Fatalf("prometheus package command=%q err=%v", prometheus, err)
+	}
 }
 
 type blockingExecutor struct{}

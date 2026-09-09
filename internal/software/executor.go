@@ -486,8 +486,8 @@ func packageCommandVersion(operation, softwareID, version string) (string, error
 		"docker-compose": "docker-compose-plugin",
 		"supervisor":     "supervisor",
 		"pm2":            "pm2",
-		"node-exporter":  "prometheus-node-exporter",
-		"prometheus":     "prometheus",
+		"node-exporter":  "golang-github-prometheus-node-exporter",
+		"prometheus":     "golang-github-prometheus",
 		"grafana":        "grafana",
 	}
 	packageName := packages[strings.TrimSpace(softwareID)]
@@ -498,6 +498,14 @@ func packageCommandVersion(operation, softwareID, version string) (string, error
 		return "", ErrInvalidVersion
 	}
 	aptPackage, rpmPackage, apkPackage := packageName, packageName, packageName
+	// PostgreSQL uses a split server/client package on RPM based systems.
+	// Installing the client package alone makes inventory report a false
+	// positive while leaving the database service unavailable (the CentOS 7
+	// acceptance host exposed this exact failure). Keep Debian/Alpine on their
+	// distro-native package name and select the server package for RPM.
+	if softwareID == "postgresql" {
+		rpmPackage = "postgresql-server"
+	}
 	if version != "system" {
 		aptPackage, rpmPackage, apkPackage = packageName+"="+version, packageName+"-"+version, packageName+"="+version
 	}
@@ -511,7 +519,22 @@ func packageCommandVersion(operation, softwareID, version string) (string, error
 	yumPrefix := "$root_cmd yum --setopt=skip_if_unavailable=true"
 	switch operation {
 	case "install":
-		return fmt.Sprintf("%s if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive $root_cmd apt-get update && DEBIAN_FRONTEND=noninteractive $root_cmd apt-get install -y -- %s; elif command -v dnf >/dev/null 2>&1; then $root_cmd dnf install -y -- %s; elif command -v yum >/dev/null 2>&1; then %s install -y -- %s; elif command -v apk >/dev/null 2>&1; then $root_cmd apk add --no-cache %s; else echo 'supported package manager not found' >&2; exit 127; fi", rootPrefix, aptPackage, rpmPackage, yumPrefix, rpmPackage, apkPackage), nil
+		postInstall := ""
+		if softwareID == "postgresql" {
+			// RPM PostgreSQL packages ship an uninitialized data directory. Make
+			// the first install verifiable by initializing it idempotently and
+			// starting the catalog service; Debian packages already perform their
+			// own cluster initialization and do not expose postgresql-setup.
+			postInstall = "; if command -v postgresql-setup >/dev/null 2>&1; then if [ ! -f /var/lib/pgsql/data/PG_VERSION ]; then postgresql-setup initdb; fi; systemctl enable --now postgresql; fi"
+		} else if softwareID == "node-exporter" {
+			// Package names and unit names differ across distributions. Start the
+			// first matching catalog unit when the package provides one, while
+			// keeping the operation idempotent on systems without systemd.
+			postInstall = "; if command -v systemctl >/dev/null 2>&1; then if systemctl cat node_exporter.service >/dev/null 2>&1; then systemctl enable --now node_exporter; elif systemctl cat prometheus-node-exporter.service >/dev/null 2>&1; then systemctl enable --now prometheus-node-exporter; fi; fi"
+		} else if softwareID == "prometheus" {
+			postInstall = "; if command -v systemctl >/dev/null 2>&1 && systemctl cat prometheus.service >/dev/null 2>&1; then systemctl enable --now prometheus; fi"
+		}
+		return fmt.Sprintf("%s if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive $root_cmd apt-get update && DEBIAN_FRONTEND=noninteractive $root_cmd apt-get install -y -- %s; elif command -v dnf >/dev/null 2>&1; then $root_cmd dnf install -y -- %s; elif command -v yum >/dev/null 2>&1; then %s install -y -- %s; elif command -v apk >/dev/null 2>&1; then $root_cmd apk add --no-cache %s; else echo 'supported package manager not found' >&2; exit 127; fi%s", rootPrefix, aptPackage, rpmPackage, yumPrefix, rpmPackage, apkPackage, postInstall), nil
 	case "upgrade":
 		return fmt.Sprintf("%s if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive $root_cmd apt-get install --only-upgrade -y -- %s; elif command -v dnf >/dev/null 2>&1; then $root_cmd dnf upgrade -y -- %s; elif command -v yum >/dev/null 2>&1; then %s update -y -- %s; elif command -v apk >/dev/null 2>&1; then $root_cmd apk upgrade --no-cache %s; else echo 'supported package manager not found' >&2; exit 127; fi", rootPrefix, aptPackage, rpmPackage, yumPrefix, rpmPackage, apkPackage), nil
 	case "uninstall":
@@ -561,8 +584,8 @@ var directInventoryPackages = map[string]directInventoryPackageSet{
 	"docker-compose": {Debian: []string{"docker-compose-plugin", "docker-compose"}, RPM: []string{"docker-compose-plugin", "docker-compose"}, Alpine: []string{"docker-cli-compose"}},
 	"supervisor":     {Debian: []string{"supervisor"}, RPM: []string{"supervisor"}, Alpine: []string{"supervisor"}},
 	"pm2":            {Debian: []string{"pm2"}, RPM: []string{"pm2"}, Alpine: []string{"pm2"}},
-	"node-exporter":  {Debian: []string{"prometheus-node-exporter"}, RPM: []string{"node_exporter"}, Alpine: []string{"node-exporter"}},
-	"prometheus":     {Debian: []string{"prometheus"}, RPM: []string{"prometheus"}, Alpine: []string{"prometheus"}},
+	"node-exporter":  {Debian: []string{"prometheus-node-exporter"}, RPM: []string{"golang-github-prometheus-node-exporter", "node_exporter"}, Alpine: []string{"node-exporter"}},
+	"prometheus":     {Debian: []string{"prometheus"}, RPM: []string{"golang-github-prometheus", "prometheus"}, Alpine: []string{"prometheus"}},
 	"grafana":        {Debian: []string{"grafana"}, RPM: []string{"grafana"}, Alpine: []string{"grafana"}},
 }
 
