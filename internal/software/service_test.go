@@ -126,7 +126,7 @@ func TestServiceEnforcesHostAccessAndDirectCommandVocabulary(t *testing.T) {
 		t.Fatalf("postgresql package command=%q err=%v", postgresql, err)
 	}
 	prometheus, err := packageCommand("install", "prometheus")
-	if err != nil || !strings.Contains(prometheus, "golang-github-prometheus") || !strings.Contains(prometheus, "systemctl enable --now prometheus") {
+	if err != nil || !strings.Contains(prometheus, "golang-github-prometheus") || !strings.Contains(prometheus, "yumdownloader") || !strings.Contains(prometheus, "rpm -Uvh --replacepkgs --nodeps") || !strings.Contains(prometheus, "useradd --system") || !strings.Contains(prometheus, "systemctl enable --now prometheus") {
 		t.Fatalf("prometheus package command=%q err=%v", prometheus, err)
 	}
 }

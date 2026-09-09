@@ -520,6 +520,16 @@ func packageCommandVersion(operation, softwareID, version string) (string, error
 	switch operation {
 	case "install":
 		postInstall := ""
+		rpmInstall := fmt.Sprintf("%s install -y -- %s", yumPrefix, rpmPackage)
+		if softwareID == "prometheus" {
+			// CentOS 7 EPEL's Prometheus RPM declares systemd-sysusers as a
+			// file dependency even though its pre-install script tolerates that
+			// helper being absent. Download the catalog-selected RPM and install
+			// it without dependency resolution only after the normal yum path
+			// fails; the package name remains fixed by the catalog and the
+			// service is still verified by the post-install hook below.
+			rpmInstall = fmt.Sprintf("if %s; then :; else work=$(mktemp -d /tmp/server-panel-prometheus.XXXXXX); trap 'rm -rf -- \"$work\"' EXIT; yumdownloader --destdir=\"$work\" %s; rpm -Uvh --replacepkgs --nodeps \"$work\"/%s-*.rpm; fi", rpmInstall, rpmPackage, rpmPackage)
+		}
 		if softwareID == "postgresql" {
 			// RPM PostgreSQL packages ship an uninitialized data directory. Make
 			// the first install verifiable by initializing it idempotently and
@@ -532,9 +542,9 @@ func packageCommandVersion(operation, softwareID, version string) (string, error
 			// keeping the operation idempotent on systems without systemd.
 			postInstall = "; if command -v systemctl >/dev/null 2>&1; then if systemctl cat node_exporter.service >/dev/null 2>&1; then systemctl enable --now node_exporter; elif systemctl cat prometheus-node-exporter.service >/dev/null 2>&1; then systemctl enable --now prometheus-node-exporter; fi; fi"
 		} else if softwareID == "prometheus" {
-			postInstall = "; if command -v systemctl >/dev/null 2>&1 && systemctl cat prometheus.service >/dev/null 2>&1; then systemctl enable --now prometheus; fi"
+			postInstall = "; if command -v systemctl >/dev/null 2>&1 && systemctl cat prometheus.service >/dev/null 2>&1; then if ! id prometheus >/dev/null 2>&1; then useradd --system --no-create-home --shell /sbin/nologin prometheus; fi; mkdir -p /var/lib/prometheus; chown -R prometheus:prometheus /var/lib/prometheus /etc/prometheus; systemctl enable --now prometheus; fi"
 		}
-		return fmt.Sprintf("%s if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive $root_cmd apt-get update && DEBIAN_FRONTEND=noninteractive $root_cmd apt-get install -y -- %s; elif command -v dnf >/dev/null 2>&1; then $root_cmd dnf install -y -- %s; elif command -v yum >/dev/null 2>&1; then %s install -y -- %s; elif command -v apk >/dev/null 2>&1; then $root_cmd apk add --no-cache %s; else echo 'supported package manager not found' >&2; exit 127; fi%s", rootPrefix, aptPackage, rpmPackage, yumPrefix, rpmPackage, apkPackage, postInstall), nil
+		return fmt.Sprintf("%s if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive $root_cmd apt-get update && DEBIAN_FRONTEND=noninteractive $root_cmd apt-get install -y -- %s; elif command -v dnf >/dev/null 2>&1; then $root_cmd dnf install -y -- %s; elif command -v yum >/dev/null 2>&1; then %s; elif command -v apk >/dev/null 2>&1; then $root_cmd apk add --no-cache %s; else echo 'supported package manager not found' >&2; exit 127; fi%s", rootPrefix, aptPackage, rpmPackage, rpmInstall, apkPackage, postInstall), nil
 	case "upgrade":
 		return fmt.Sprintf("%s if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive $root_cmd apt-get install --only-upgrade -y -- %s; elif command -v dnf >/dev/null 2>&1; then $root_cmd dnf upgrade -y -- %s; elif command -v yum >/dev/null 2>&1; then %s update -y -- %s; elif command -v apk >/dev/null 2>&1; then $root_cmd apk upgrade --no-cache %s; else echo 'supported package manager not found' >&2; exit 127; fi", rootPrefix, aptPackage, rpmPackage, yumPrefix, rpmPackage, apkPackage), nil
 	case "uninstall":
