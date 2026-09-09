@@ -1,78 +1,52 @@
-# V8-only source and build audit (2026-09-09)
+# V8-only source cleanup and build audit (2026-09-09)
 
-## Scope and baseline
+## Scope
 
-- Repository: `D:\1\qoder-main-finalization`
+- Repository: `D:\\1\\qoder-main-finalization`
 - Branch: `feature/v8-final-hardening`
-- Baseline commit: `20297bb fix(v8): enforce software postcondition verification`
-- Go module: `github.com/dapenginfo/server-panel-v4`. This is a module identifier only; current V8 imports still use it, so it was not renamed as part of source cleanup.
-- The worktree contains untracked local artifacts under `build/`, `data/`, `panel.exe`, and report files. They were not modified or deleted.
+- Cleanup baseline: `b3a0c93 chore(v8): add source audit and gated build profiles`
+- Go module path remains `github.com/dapenginfo/server-panel-v4` by design. It is an import identifier, not a V4 runtime.
+- Untracked local `build/`, `data/`, `panel.exe`, `NUL` and report/docx artifacts were preserved.
 
-Commands used for the dependency audit:
+The dependency audit classified every version-looking reference before deletion. History and migration evidence remain available; executable V8 roots contain only the V8 control plane, Agent, contracts, services, repositories, executors and React assets. The V8-only scanner covers `cmd`, `contracts`, `internal`, `frontend/src`, `frontend/api`, `web/static/generated` and `web/static/react`.
 
-```text
-go list ./...
-rg -n '/api/v4|/api/v6|/api/v7|/agent/v4|/ws/v4|LegacyBridge|LegacyAdapter|OldClient|OldWebSocket|OldAgentProtocol' cmd internal frontend/src frontend/api web/static
-npm run assets:check
-```
+## Classification and physical result
 
-## Package and timing baseline
-
-The raw `go list ./...` result is 105 packages. It includes 38 packages from untracked historical release directories under `build/` plus the untracked `data` package. The controlled source scope (`cmd/...`, `contracts`, `css`, `internal/...`, `web`) is 68 packages (including the new `cmd/v8onlygate` command). The 105-package number is therefore a workspace artifact count, not a production dependency count (the baseline before adding the gate command was 104).
-
-| Gate | Before cleanup | After audit instrumentation (no deletion) | Evidence |
-| --- | ---: | ---: | --- |
-| `go list ./...` | 104 packages / 47.14 s | 105 packages / 47.06 s | one package is the new gate command; historical `build/` and `data/` remain pending approval |
-| `go test ./... -count=1` | 59.83 s | 57.42 s | baseline `%TEMP%/v8-baseline-20260909-151001.log`; after `%TEMP%/v8-after-audit-20260909-153459.log` |
-| `go test -race -p 1 ./... -count=1` | 328.16 s | 318.97 s | baseline `%TEMP%/v8-race-baseline-20260909-151416.log`; after `%TEMP%/v8-race-after-audit-20260909-152927.log` |
-| `go build ./...` | 49.99 s | 49.11 s | baseline and after logs above |
-
-The repeatable gate script is `scripts/v8-gates.ps1`. Daily development uses `-Gate fast` (affected Go packages plus React typecheck). `integration` adds normal Go test/vet/build, React tests/build, panel asset checks and contract/manifest gates. `full` adds uncached tests and the serialized race gate. Race is not part of the fast or integration path.
-
-## Dependency classification
-
-| Classification | Verified contents | Evidence and status |
+| Classification | Contents | Result |
 | --- | --- | --- |
-| `CURRENT_RUNTIME` | `cmd/panel`, `cmd/agent`, `internal/agent`, `internal/agent/protocol`, `internal/agentclient`, `internal/agenttunnel`, `internal/api`, `internal/service`, `internal/software`, `internal/runtimecontract`, React source and generated V8 clients | Imported by the V8 panel/agent binaries or registered through `internal/web.newV8Gateway`. Keep. |
-| `MIGRATION_ONLY` | `internal/migration` and schema upgrade fixtures/tests; the `!V8Only` branch in `internal/web.Server.routes` and the generic legacy fallback in `internal/server.Gateway` | V8 production construction sets `V8Only: true`, so old routes are unreachable from the active gateway. They are still compiled and must be removed or moved behind an explicit migration boundary before the V8-only count can be zero. |
-| `TEST_FIXTURE` | `_test.go` files that exercise `/api/v4`, `/api/v6` or `/api/v7`; `deploy/v72-*.cjs`; compatibility smoke tests | Test-only references are excluded from the source gate. Keep only migration/upgrade fixtures; old runtime tests are deletion candidates. |
-| `HISTORY_ONLY` | Untracked `build/release-v7.*`, `build/release-v8.0.0`, `build/v86-*` archives and their embedded `css/web` packages | Not tracked by Git and not imported by `cmd/panel`; they inflate `go list ./...` in this worktree. No deletion was performed. |
-| `DEAD_CODE` | `web/static/js` (39 files), `web/static/css`, `web/static/generated`, legacy `css` embed and the server-rendered legacy shell/templates | V8 `ServeHTTP` rejects `/static/js`, `/static/css`, `/static/generated` and serves React from `/static/react`. These assets remain physically present and are not referenced by the React entry bundle. Deletion requires the explicit approval described below. |
+| CURRENT_RUNTIME | `cmd/*`, `contracts`, `internal/*`, `frontend/src`, `frontend/api`, `web/static/react`, current generated V8 contract/client artifacts | Kept and tested |
+| MIGRATION_ONLY | `internal/migration`, schema upgrade code and fixtures, compatibility parsing at explicit migration boundaries | Kept; no HTTP/WS dispatch |
+| TEST_FIXTURE | migration fixtures and V8-only gate marker fixtures | Kept under test/migration boundaries |
+| HISTORY_ONLY | tracked historical docs and untracked release archives under `build/` | Kept as history; not embedded/imported |
+| DEAD_CODE | Node `server/` runtime and tests, top-level `js/`, old CSS/static/vendor trees, V7.2 smoke scripts, V7.4-only tests, unused app catalog, core compatibility client alias | Physically removed |
 
-The V8 source scanner is implemented in `internal/runtimecontract/v8_only.go` and exposed by `cmd/v8onlygate`. It scans only shippable roots (`cmd`, `internal`, `frontend/src`, `frontend/api`, `web/static/react`), ignores tests, migration/fixture/history/vendor directories, ignores comments, and reports deprecated transport markers. The gate is intentionally failing at this checkpoint because the compiled legacy boundary still contains 98 findings in `internal/web` (old handler implementations and the guarded registration block). That is evidence for the deletion list, not an environment block.
+The current V8 contract files under `web/static/generated/` are retained because deployment and Contract Gate consume the generated V8 registry; the removed `core.*` compatibility clients and old static clients are not regenerated.
 
-## Current deviations requiring one controlled cleanup
+## Package and timing evidence
 
-1. `internal/web/server.go` still contains the guarded V4/V6/V7 mux registrations and old handler dispatch helpers. The V8 gateway is the active path, but the old code is compiled.
-2. `internal/web` still contains the old handler/template files (`ai.go`, `ai_v73.go`, `alerts.go`, `database.go`, `host_backups.go`, `mcp.go`, `settings.go`, `software.go`, `users.go`, `v6_admin.go`, `v7_automation.go`, `v72_maturity.go`, `v74_ecosystem.go`, `runtime_contract.go` and the legacy shell/template files). The React/V8 route registry does not import those handlers.
-3. `cmd/panel/main.go` still embeds the `css` package and carries `LegacyRoot`/`LegacyFS` configuration for the disabled shell. `internal/server.Gateway` still has a generic `Legacy` fallback used by compatibility tests.
-4. The static tree contains 39 old JavaScript files, generated V4/V7 clients and CSS. The React entry currently references only `index.html`, `assets/index.js`, `assets/index.css` and `assets/chunks/addon-fit.js`; `npm run assets:check` reports no missing or unreferenced current React assets.
-5. Untracked historical release folders under `build/` and `data/` are the primary reason `go list ./...` returns 105 packages after adding the gate command (104 at baseline). They are not safe to remove automatically in this Windows worktree.
+`go list ./...` still sees untracked historical release packages in `build/` and the untracked `data` package. The controlled source scope excludes those workspace artifacts.
 
-## V8-only gate output
+| Metric | Before cleanup | After physical cleanup | Evidence |
+| --- | ---: | ---: | --- |
+| Raw package count | 105 | 103 | `go list ./...` |
+| Controlled V8 package count | 68 | 66 | `cmd/... + contracts + internal/... + web` |
+| `go list ./...` | 47.06 s baseline | 47.49 s | measured locally |
+| `go test ./... -count=1` | 57.42 s instrumentation baseline | 62.56 s | measured locally, all tests passed |
+| `go build ./...` | 49.11 s instrumentation baseline | 56.42 s | measured locally |
+| Race test | 318.97 s prior instrumentation | 254.61 s | `CGO_ENABLED=1 go test -race -p 1 ./... -count=1`，全包通过 |
 
-The new gate is run with:
+The package reduction is from removing obsolete Go packages/tests; raw counts remain affected by preserved untracked archives. Daily profiles are in `scripts/v8-gates.ps1`: FAST runs affected Go packages and React typecheck, INTEGRATION adds normal tests/vet/build and frontend checks, FULL adds uncached tests and one serialized race run.
 
-```text
-go run ./cmd/v8onlygate
-```
+## V8-only gate
 
-Current result: **FAIL (98 runtime findings)**, concentrated in the compiled legacy `internal/web` boundary described above. Tests, migration fixtures, comments and the gate's own marker declaration are excluded. After the legacy boundary and old static runtime are removed or moved to the explicitly allowed migration/fixture locations, this command must return `v8-only gate: PASS` and become a required CI/release step.
+`go run ./cmd/v8onlygate` returns **PASS** after cleanup. The scanner covers all shippable source and generated-contract roots, ignores comments/tests/migration/fixture/history/vendor directories, and blocks deprecated API/WS/Agent markers in active runtime code. Retired transport prefixes are centralized in one V8 retirement boundary and return HTTP 410 Gone; no old handler or mux is reachable from `V8Only` server construction.
 
-## Pending physical deletion list
-
-The following groups are the exact cleanup targets identified by the scan. No `Remove-Item`, `git rm`, recursive delete or move was executed in this audit:
-
-- The `!V8Only` registration block and legacy fields/fallback in `internal/web/server.go`, `internal/server/gateway.go`, `cmd/panel/main.go` and `css/assets.go`.
-- The old `internal/web` handler/template source files listed in deviation 2 and their old-only tests after migration fixtures are retained.
-- `web/static/js`, `web/static/css`, `web/static/generated` and old non-React static files; preserve only the React tree and any asset proven to be required by an active V8 page.
-- Untracked `build/release-v7.*`, `build/release-v8.0.0`, `build/v86-*`, `data/` and generated local binaries/reports, after confirming they are disposable workspace artifacts.
-
-The repository rule requires approval before physically deleting files on Windows. Please approve this exact grouped list before the next cleanup pass; until then the audit, gate, scripts and documentation remain the safe, reviewable changes.
+The deployment scripts now stage only `web/static/react` and the generated V8 contract. They no longer require legacy CSS or `/static/js`, and release manifests identify Agent protocol `v8`.
 
 ## Verification state
 
-- **Real execution:** baseline `go list`, normal test and build timings; V8 source scan; React asset check; new gate unit tests.
-- **Static checks:** classification and route/import tracing; V8 gate implementation; FAST/INTEGRATION/FULL gate script.
-- **Pending:** physical deletion, post-cleanup package/timing comparison, final full race/vet/build and browser acceptance after the deletion pass.
-- **External limitation:** Maxwell plugin was unavailable in the previous acceptance round and is recorded as `MAXWELL_UNAVAILABLE`; no Maxwell result is fabricated here.
+- **Real execution:** targeted Go tests; `go test ./... -count=1`; `CGO_ENABLED=1 go test -race -p 1 ./... -count=1`; `go vet ./...`; `go build ./...`; package/timing measurements; frontend typecheck/tests/build/panel build/assets check; `go run ./cmd/contractgen`; `go run ./cmd/manifestgen`; `go run ./cmd/contractgate` (hash `1bdf8968ad43ece2b8bc3ff0244ffa02884eda9fe4d095ca853f31d7b05bfc6a`); `go run ./cmd/v8onlygate`; Nginx 1.20.1 catalog artifact checks.
+- **Static checks:** import/reference audit, deletion dependency review, deploy-script inspection, generated manifest consistency.
+- **Gate result:** Go race/vet/build, frontend typecheck/tests/production build, panel asset check, Contract Gate and V8-only Gate all passed on the current worktree. The serialized race run used `-p 1` to avoid resource contention and completed for every package returned by `go list ./...`.
+- **Not executed:** real browser re-validation in this turn and destructive software lifecycle acceptance on `192.168.64.125`; those require an explicitly disposable target and rollback window. Maxwell remains unavailable.
+- **External limitation:** Maxwell plugin is unavailable in this session (`MAXWELL_UNAVAILABLE`); no Maxwell result is fabricated.

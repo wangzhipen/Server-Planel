@@ -38,10 +38,11 @@ type Authenticator func(context.Context, *http.Request) (Principal, error)
 type PermissionChecker func(context.Context, Principal, *http.Request) error
 type Auditor func(context.Context, Principal, *http.Request, int)
 
-// Config describes the gateway seam. Legacy is kept outside Gin's business
-// routes so the V8 surface can evolve independently from page handlers.
+// Config describes the gateway seam. Public is kept outside Gin's protected
+// API group for the small set of V8 application, authentication and asset
+// endpoints that are served by the panel mux.
 type Config struct {
-	Legacy              http.Handler
+	Public              http.Handler
 	Authenticate        Authenticator
 	Authorize           PermissionChecker
 	Audit               Auditor
@@ -53,18 +54,18 @@ type Config struct {
 }
 
 // Gateway is the V8 HTTP adapter. Callers register only versioned routes;
-// unknown legacy paths are delegated to Legacy.
+// non-API requests are delegated to the V8 public handler.
 type Gateway struct {
 	engine *gin.Engine
 	group  *gin.RouterGroup
-	legacy http.Handler
+	public http.Handler
 }
 
 func NewGateway(config Config) *Gateway {
 	gin.SetMode(gin.ReleaseMode)
 	engine := gin.New()
 	engine.Use(gin.Recovery())
-	gateway := &Gateway{engine: engine, legacy: config.Legacy}
+	gateway := &Gateway{engine: engine, public: config.Public}
 	group := engine.Group("/api/v8")
 	group.Use(
 		RequestIDMiddleware(),
@@ -85,8 +86,8 @@ func NewGateway(config Config) *Gateway {
 			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "V8 route not found"})
 			return
 		}
-		if gateway.legacy != nil {
-			gateway.legacy.ServeHTTP(c.Writer, c.Request)
+		if gateway.public != nil {
+			gateway.public.ServeHTTP(c.Writer, c.Request)
 			return
 		}
 		c.Status(http.StatusNotFound)
@@ -100,8 +101,8 @@ func (g *Gateway) API() *gin.RouterGroup { return g.group }
 
 func (g *Gateway) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	if !strings.HasPrefix(request.URL.Path, "/api/v8/") && request.URL.Path != "/api/v8" {
-		if g.legacy != nil {
-			g.legacy.ServeHTTP(writer, request)
+		if g.public != nil {
+			g.public.ServeHTTP(writer, request)
 			return
 		}
 		http.NotFound(writer, request)

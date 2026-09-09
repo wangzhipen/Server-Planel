@@ -199,11 +199,10 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	}
 }
 
-// resolveHostID keeps the legacy WebShell contract tied to the server-side
-// selected host while allowing the V8 WebSocket guard to pass an explicit,
-// independently authorized host context. Browser V8 clients do not mutate
-// the auth session merely by changing the workspace host; the guard already
-// performs the authoritative host-access check before this handler runs.
+// resolveHostID keeps the WebShell contract tied to the server-side selected
+// host while allowing the V8 WebSocket guard to pass an explicit, independently
+// authorized host context. Browser clients do not mutate the auth session merely
+// by changing the workspace host; the guard performs the authoritative check.
 func resolveHostID(path, selectedHostID, requestedHostID string) (string, error) {
 	selectedHostID = strings.TrimSpace(selectedHostID)
 	requestedHostID = strings.TrimSpace(requestedHostID)

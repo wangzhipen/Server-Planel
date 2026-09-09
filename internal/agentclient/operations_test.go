@@ -237,7 +237,7 @@ func TestLinuxOperationUsesBoundedRootHelper(t *testing.T) {
 
 func TestOperationHelperSudoersIsBounded(t *testing.T) {
 	content := OperationHelperSudoers()
-	if !strings.Contains(content, "/usr/local/bin/server-panel-v4-agent operation-helper *") || strings.Contains(content, "sh -c") {
+	if !strings.Contains(content, "/usr/local/bin/server-panel-agent operation-helper *") || strings.Contains(content, "sh -c") {
 		t.Fatalf("unexpected operation sudoers=%q", content)
 	}
 }

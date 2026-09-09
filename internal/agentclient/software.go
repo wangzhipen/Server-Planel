@@ -15,7 +15,7 @@ import (
 
 var errSoftwareInvalid = errors.New("software request is not allowed")
 
-const softwareHelperBinary = "/usr/local/bin/server-panel-v4-agent"
+const softwareHelperBinary = "/usr/local/bin/server-panel-agent"
 const softwareDefaultTargetDir = "/opt/server-panel/software"
 
 var softwareCatalogIDs = map[string]struct{}{
@@ -314,9 +314,9 @@ func SoftwareHelperSudoers() string {
 		}
 	}
 	parts = append(parts,
-		softwareHelperBinary+" software-helper install nginx 1.30.1",
-		softwareHelperBinary+" software-helper upgrade nginx 1.30.1",
-		softwareHelperBinary+" software-helper uninstall nginx 1.30.1",
+		softwareHelperBinary+" software-helper install nginx 1.20.1",
+		softwareHelperBinary+" software-helper upgrade nginx 1.20.1",
+		softwareHelperBinary+" software-helper uninstall nginx 1.20.1",
 	)
-	return "server-panel-v4-agent ALL=(root) NOPASSWD: " + strings.Join(parts, ", ") + "\n"
+	return "server-panel-agent ALL=(root) NOPASSWD: " + strings.Join(parts, ", ") + "\n"
 }

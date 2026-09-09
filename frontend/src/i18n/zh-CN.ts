@@ -1019,8 +1019,8 @@ export const zhCN = {
     loading: "加载中…",
     serverUnavailable: "面板接口暂不可用。",
     realData: "真实接口数据",
-    legacyBridge: "V8 核心接口",
-    legacyBridgeDescription:
+    coreApi: "V8 核心接口",
+    coreApiDescription:
       "本页面所有数据与操作均通过 V8 核心接口完成。",
     noData: "暂无数据",
     operationSuccess: "操作已提交",

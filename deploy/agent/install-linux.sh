@@ -2,17 +2,17 @@
 # Installs the Linux-only Server Panel Agent without persisting its one-time registration token.
 set -eu
 
-BIN_SOURCE=${1:-./server-panel-v4-agent}
+BIN_SOURCE=${1:-./server-panel-agent}
 PANEL_URL=${PANEL_URL:?Set PANEL_URL to the HTTP or HTTPS panel URL}
 # HOST_ID and AGENT_ID are optional for zero-config enrollment. When omitted the
 # Panel creates/reuses the Host from the Agent machine identity during registration.
 HOST_ID=${HOST_ID:-}
 AGENT_ID=${AGENT_ID:-}
-INSTALL_DIR=/etc/server-panel-v4-agent
-BIN_PATH=/usr/local/bin/server-panel-v4-agent
-SERVICE_NAME=server-panel-v4-agent.service
+INSTALL_DIR=/etc/server-panel-agent
+BIN_PATH=/usr/local/bin/server-panel-agent
+SERVICE_NAME=server-panel-agent.service
 SERVICE_PATH=/etc/systemd/system/$SERVICE_NAME
-SERVICE_USER=server-panel-v4-agent
+SERVICE_USER=server-panel-agent
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "Run as root." >&2
@@ -51,15 +51,15 @@ chmod 600 "$INSTALL_DIR/config.json"
 
 cat > "$SERVICE_PATH" <<'UNIT'
 [Unit]
-Description=Server Panel V4 Linux Agent
+Description=Server Panel V8 Linux Agent
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=server-panel-v4-agent
-Group=server-panel-v4-agent
-ExecStart=/usr/local/bin/server-panel-v4-agent run --config /etc/server-panel-v4-agent/config.json
+User=server-panel-agent
+Group=server-panel-agent
+ExecStart=/usr/local/bin/server-panel-agent run --config /etc/server-panel-agent/config.json
 Restart=always
 RestartSec=5
 NoNewPrivileges=true
@@ -79,5 +79,5 @@ systemctl enable --now "$SERVICE_NAME"
 echo "Installed. Status: systemctl status $SERVICE_NAME"
 echo "Logs: journalctl -u $SERVICE_NAME -f"
 echo "Restart: systemctl restart $SERVICE_NAME"
-echo "Version: server-panel-v4-agent version"
+echo "Version: server-panel-agent version"
 # Uninstall is intentionally manual: stop/disable the service, then remove files after confirming the target paths.

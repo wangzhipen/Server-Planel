@@ -30,7 +30,6 @@ const (
 	SourceOperations Source = "operations"
 	SourceDocker     Source = "docker"
 	SourceBatch      Source = "batch"
-	SourceAutomation Source = "automation"
 	SourceDatabase   Source = "database"
 	SourceBackup     Source = "backup"
 )

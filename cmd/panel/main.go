@@ -15,7 +15,6 @@ import (
 	"syscall"
 	"time"
 
-	legacyassets "github.com/dapenginfo/server-panel-v4/css"
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
@@ -56,20 +55,14 @@ import (
 func main() {
 	databasePath := env("PANEL_V4_DB_PATH", filepath.Join("data", "v4-panel.db"))
 	staticDir := env("PANEL_V4_STATIC_DIR", filepath.Join("web", "static"))
-	legacyRoot := env("PANEL_V4_LEGACY_UI_DIR", ".")
 	assetsMode := strings.ToLower(env("PANEL_V4_ASSETS_MODE", "embed"))
 	var embeddedStaticFS fs.FS
-	var embeddedLegacyFS fs.FS
 	if assetsMode == "filesystem" {
 		if err := web.ValidateStaticDir(staticDir); err != nil {
 			log.Fatalf("configure static assets: %v", err)
 		}
-		if err := web.ValidateLegacyRoot(legacyRoot); err != nil {
-			log.Fatalf("configure legacy UI assets: %v", err)
-		}
 	} else {
 		embeddedStaticFS = webassets.StaticFS
-		embeddedLegacyFS = legacyassets.FS
 	}
 	proxyPolicy, err := web.ParseTrustedProxyPolicy(os.Getenv("PANEL_V4_TRUSTED_PROXY_CIDRS"))
 	if err != nil {
@@ -209,11 +202,6 @@ func main() {
 			// Docker tasks execute as one bounded Agent request; once a task is
 			// running there is no safe cancellation boundary for the Docker API.
 			return taskcenter.Task{}, taskcenter.ErrNotCancellable
-		case taskcenter.SourceAutomation:
-			// Automation actions are executed synchronously as a bounded workflow;
-			// do not let the generic Task Center transition metadata to cancelled
-			// while the source action may still be running.
-			return taskcenter.Task{}, taskcenter.ErrNotCancellable
 		default:
 			return taskcenter.Task{}, nil
 		}
@@ -315,11 +303,6 @@ func main() {
 				return taskcenter.Task{}, transitionErr
 			}
 			return success, nil
-		case taskcenter.SourceAutomation:
-			// A retry must go through the workflow API so authorization and the
-			// fixed action allowlist are applied again; there is no source callback
-			// here that can safely reconstruct that request.
-			return taskcenter.Task{}, taskcenter.ErrNotCancellable
 		default:
 			return taskcenter.Task{}, nil
 		}
@@ -483,7 +466,7 @@ func main() {
 			return "", buildErr
 		} else {
 			contextData.Knowledge = aiKnowledge.List(5)
-			b.WriteString("v7.3Context=")
+			b.WriteString("pageContextData=")
 			b.WriteString(contextData.String())
 			b.WriteByte('\n')
 		}
@@ -504,7 +487,7 @@ func main() {
 	directFileHandler := &directfile.Handler{Auth: authService, Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Roots: parseDirectFileRoots(os.Getenv("PANEL_V4_DIRECT_ALLOWED_ROOTS")), Audit: auditService}
 	databaseBackups := databaseservice.NewSQLiteBackupStore(migrations.Database())
 	databaseService.SetBackupStore(databaseBackups)
-	services := web.Services{Database: migrations.Database(), Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, LegacyRoot: legacyRoot, LegacyFS: embeddedLegacyFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService, V8Only: true}
+	services := web.Services{Database: migrations.Database(), Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService, V8Only: true}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	panelHandler := web.NewServer(services)
 	schedulerContext, schedulerCancel := context.WithCancel(context.Background())
@@ -514,7 +497,6 @@ func main() {
 	// leaving remote workers running after the listener has closed.
 	taskCenterService.SetLifecycleContext(schedulerContext)
 	defer taskCenterService.Shutdown()
-	panelHandler.StartAutomationScheduler(schedulerContext, "scheduler", time.Minute)
 	panelHandler.StartAgentLivenessMonitor(schedulerContext, 5*time.Second)
 	server := &http.Server{Addr: address, Handler: panelHandler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
 	log.Printf("V8 panel HTTP listening on %s", address)

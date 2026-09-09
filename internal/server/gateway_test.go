@@ -10,10 +10,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func TestGinGatewayRunsMiddlewareAndKeepsLegacyFallback(t *testing.T) {
+func TestGinGatewayRunsMiddlewareAndKeepsV8PublicFallback(t *testing.T) {
 	var audited int
 	gateway := NewGateway(Config{
-		Legacy: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		Public: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			writer.WriteHeader(http.StatusTeapot)
 		}),
 		Authenticate: func(context.Context, *http.Request) (Principal, error) {
@@ -42,10 +42,10 @@ func TestGinGatewayRunsMiddlewareAndKeepsLegacyFallback(t *testing.T) {
 		t.Fatalf("audit count=%d want 1", audited)
 	}
 
-	legacy := httptest.NewRecorder()
-	gateway.ServeHTTP(legacy, httptest.NewRequest(http.MethodGet, "/api/v4/hosts", nil))
-	if legacy.Code != http.StatusTeapot {
-		t.Fatalf("legacy status=%d want %d", legacy.Code, http.StatusTeapot)
+	public := httptest.NewRecorder()
+	gateway.ServeHTTP(public, httptest.NewRequest(http.MethodGet, "/app", nil))
+	if public.Code != http.StatusTeapot {
+		t.Fatalf("public status=%d want %d", public.Code, http.StatusTeapot)
 	}
 }
 

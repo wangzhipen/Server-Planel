@@ -6,13 +6,11 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
-	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
 	"github.com/google/uuid"
 )
@@ -42,9 +40,8 @@ func (s *Server) runtimeAPI(writer http.ResponseWriter, request *http.Request) {
 	}
 	runtime := s.currentRuntimeMetadata()
 	manifest := runtime.Manifest()
-	// Keep the V7.2 nested Metadata response while exposing the V7.3 flat
-	// manifest fields. This makes the new endpoint safe for old clients and
-	// gives bootstrap code one canonical shape to validate.
+	// Keep the nested Metadata response while exposing the flat manifest fields.
+	// This gives V8 bootstrap code one canonical shape to validate.
 	manifest["mcpContractHash"] = s.currentMCPContractHash()
 	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "runtime": runtime, "manifest": manifest, "version": manifest["version"], "commit": manifest["commit"], "buildTime": manifest["buildTime"], "apiContractHash": manifest["apiContractHash"], "frontendHash": manifest["frontendHash"], "featureManifestHash": manifest["featureManifestHash"], "mcpContractHash": manifest["mcpContractHash"], "providerCapabilityHash": manifest["providerCapabilityHash"], "apiVersionHash": manifest["apiVersionHash"], "schemaHash": manifest["schemaHash"], "pluginHash": manifest["pluginHash"], "v8ContractHash": manifest["v8ContractHash"], "schemaVersion": manifest["schemaVersion"], "agentProtocolVersion": manifest["agentProtocolVersion"], "featureManifest": manifest["featureManifest"]})
 }
@@ -78,96 +75,6 @@ func (s *Server) featuresAPI(writer http.ResponseWriter, request *http.Request) 
 		}
 	}
 	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "version": s.runtimeMeta.ServerVersion, "hash": s.runtimeMeta.FeatureManifestHash, "features": manifest})
-}
-
-func (s *Server) hostCapabilitiesAPI(writer http.ResponseWriter, request *http.Request) {
-	if strings.Contains(strings.TrimPrefix(request.URL.Path, "/api/v7/hosts/"), "/apps/") {
-		if strings.HasSuffix(request.URL.Path, "/protection") {
-			s.appProtectionAPI(writer, request)
-		} else {
-			s.appLifecycleAPI(writer, request)
-		}
-		return
-	}
-	if strings.HasSuffix(strings.TrimSpace(request.URL.Path), "/workspace") {
-		s.hostWorkspaceAPI(writer, request)
-		return
-	}
-	if request.Method != http.MethodGet || s.services.Hosts == nil || s.services.Auth == nil {
-		writeAPIError(writer, http.StatusServiceUnavailable, "host capability manifest unavailable")
-		return
-	}
-	cookie, err := request.Cookie(sessionCookie)
-	if err != nil {
-		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
-		return
-	}
-	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
-	if err != nil {
-		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
-		return
-	}
-	path := strings.TrimPrefix(request.URL.Path, "/api/v7/hosts/")
-	if !strings.HasSuffix(path, "/capabilities") {
-		writeAPIError(writer, http.StatusBadRequest, "invalid capability path")
-		return
-	}
-	hostID := strings.TrimSuffix(path, "/capabilities")
-	hostID = strings.Trim(hostID, "/")
-	if hostID == "" || strings.Contains(hostID, "/") {
-		writeAPIError(writer, http.StatusBadRequest, "invalid host")
-		return
-	}
-	host, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, hostID)
-	if err != nil {
-		writeAPIError(writer, http.StatusForbidden, "host access denied")
-		return
-	}
-	capabilities := defaultHostCapabilities(host)
-	status, agentVersion, protocolVersion := "offline", "", ""
-	if s.services.Agents != nil {
-		if record, agentErr := s.services.Agents.ByHost(request.Context(), hostID); agentErr == nil {
-			status, agentVersion, protocolVersion = record.Status, record.Version, "v4"
-			if len(record.Identity.Capabilities) > 0 {
-				capabilities = append([]string(nil), record.Identity.Capabilities...)
-			}
-		}
-	}
-	sort.Strings(capabilities)
-	compatible := host.ConnectionMode != "agent" || agentVersion == "" || agentVersionCompatible(agentVersion)
-	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "hostId": hostID, "accessMode": normalizedAccessMode(host.ConnectionMode), "capabilities": uniqueStrings(capabilities), "agentStatus": status, "agentVersion": agentVersion, "protocolVersion": protocolVersion, "protocolCompatible": compatible, "minAgentVersion": runtimecontract.MinAgentVersion})
-}
-
-func defaultHostCapabilities(host hosts.Host) []string {
-	if !strings.EqualFold(host.OS, "linux") && !strings.Contains(strings.ToLower(host.OS), "unix") {
-		return []string{"monitoring", "terminal", "files", "software", "services", "processes", "network", "database", "website"}
-	}
-	return []string{"monitoring", "terminal", "files", "software", "services", "processes", "cron", "network", "docker", "database", "website"}
-}
-
-func normalizedAccessMode(mode string) string {
-	if strings.EqualFold(strings.TrimSpace(mode), "agent") {
-		return "agent"
-	}
-	return "direct"
-}
-
-func uniqueStrings(values []string) []string {
-	seen := map[string]struct{}{}
-	result := make([]string, 0, len(values))
-	for _, value := range values {
-		value = strings.TrimSpace(value)
-		if value == "" {
-			continue
-		}
-		if _, ok := seen[value]; ok {
-			continue
-		}
-		seen[value] = struct{}{}
-		result = append(result, value)
-	}
-	sort.Strings(result)
-	return result
 }
 
 func agentVersionCompatible(value string) bool {

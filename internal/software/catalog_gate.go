@@ -30,7 +30,8 @@ func CatalogGate() error {
 				return fmt.Errorf("%s has no %s strategy", item.ID, field)
 			}
 		}
-		if _, ok := directInventoryPackages[item.ID]; !ok {
+		packages, ok := directInventoryPackages[item.ID]
+		if !ok || !validPackageSet(packages) {
 			return fmt.Errorf("%s has no direct inventory strategy", item.ID)
 		}
 		for version, artifact := range item.Artifacts {
@@ -52,6 +53,24 @@ func CatalogGate() error {
 	return nil
 }
 
+// validPackageSet keeps catalog-derived package manager arguments explicit and
+// shell-safe. The executor treats these values as argv-like tokens inside a
+// fixed script; an empty or malformed entry would turn the generic catalog
+// strategy into a false capability claim or an injection surface.
+func validPackageSet(packages directInventoryPackageSet) bool {
+	all := append(append(append([]string{}, packages.Debian...), packages.RPM...), packages.Alpine...)
+	if len(all) == 0 {
+		return false
+	}
+	for _, name := range all {
+		name = strings.TrimSpace(name)
+		if name == "" || strings.ContainsAny(name, " \t\r\n;|&$`'\"<>\\") {
+			return false
+		}
+	}
+	return true
+}
+
 func CatalogAICoverage() (published, supported int) {
 	for _, item := range catalog {
 		published++
@@ -66,6 +85,6 @@ func catalogToolCapable(item Software) bool {
 	if strings.TrimSpace(item.ID) == "" || strings.TrimSpace(item.Detect) == "" || strings.TrimSpace(item.Install) == "" || strings.TrimSpace(item.Upgrade) == "" || strings.TrimSpace(item.Uninstall) == "" || strings.TrimSpace(item.Start) == "" || strings.TrimSpace(item.Stop) == "" || strings.TrimSpace(item.Restart) == "" || strings.TrimSpace(item.Verify) == "" {
 		return false
 	}
-	_, inventorySupported := directInventoryPackages[item.ID]
-	return inventorySupported
+	packages, inventorySupported := directInventoryPackages[item.ID]
+	return inventorySupported && validPackageSet(packages)
 }

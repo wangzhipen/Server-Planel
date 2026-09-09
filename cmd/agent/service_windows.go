@@ -14,7 +14,7 @@ func runWindowsService(run func(context.Context) error) (bool, error) {
 	if err != nil || interactive {
 		return false, err
 	}
-	return true, svc.Run("ServerPanelV4Agent", &agentService{run: run})
+	return true, svc.Run("ServerPanelAgent", &agentService{run: run})
 }
 
 type agentService struct{ run func(context.Context) error }

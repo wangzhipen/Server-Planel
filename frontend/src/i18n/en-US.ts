@@ -1109,8 +1109,8 @@ export const enUS: TranslationTree = {
     loading: "Loading…",
     serverUnavailable: "The Panel API is unavailable.",
     realData: "Live API data",
-    legacyBridge: "V8 core API",
-    legacyBridgeDescription:
+    coreApi: "V8 core API",
+    coreApiDescription:
       "All data and actions on this page use the V8 core API.",
     noData: "No data",
     operationSuccess: "Action submitted",

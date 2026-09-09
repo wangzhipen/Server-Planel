@@ -61,8 +61,8 @@ func main() {
 	}
 	writeFile(filepath.Join("internal", "api", "generated", "host.go"), []byte(model))
 	writeFile(filepath.Join("internal", "api", "generated", "routes.go"), []byte(routes))
-	// The legacy API contract embeds the generated V8 route registry, so write
-	// it after the generated Go routes. This keeps one contractgen invocation
+	// The browser contract embeds the generated V8 route registry, so write it
+	// after the generated Go routes. This keeps one contractgen invocation
 	// sufficient for the Contract Gate.
 	writeFile(filepath.Join("web", "static", "generated", "api-contract.js"), []byte(contract.JavaScript()))
 }

@@ -114,9 +114,9 @@ func TestServiceVerifyUsesServerObservedInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer migrations.Close()
-	executor := &inventoryTestExecutor{items: []Installation{{ID: "nginx", Installed: true, Version: "1.30.1"}}}
+	executor := &inventoryTestExecutor{items: []Installation{{ID: "nginx", Installed: true, Version: "1.20.1"}}}
 	service := NewService(hosts.NewAccessResolver(repository, nil), NewSQLiteStore(migrations.Database()), executor)
-	installation, err := service.Verify(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "h1", "nginx", "1.30.1", "verify")
+	installation, err := service.Verify(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "h1", "nginx", "1.20.1", "verify")
 	if err != nil || !installation.Installed {
 		t.Fatalf("verify installed=%#v err=%v", installation, err)
 	}

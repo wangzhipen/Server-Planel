@@ -11,7 +11,7 @@ import (
 func TestApplicationCatalogRequiresSessionAndReturnsServerOwnedTemplates(t *testing.T) {
 	server := NewServer(NewTestServices())
 	unauthenticated := httptest.NewRecorder()
-	server.ServeHTTP(unauthenticated, httptest.NewRequest(http.MethodGet, "/api/v4/apps/catalog", nil))
+	server.ServeHTTP(unauthenticated, httptest.NewRequest(http.MethodGet, "/api/v8/apps", nil))
 	if unauthenticated.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated catalog response=%d", unauthenticated.Code)
 	}
@@ -20,11 +20,11 @@ func TestApplicationCatalogRequiresSessionAndReturnsServerOwnedTemplates(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := httptest.NewRequest(http.MethodGet, "/api/v4/apps/catalog", nil)
+	request := httptest.NewRequest(http.MethodGet, "/api/v8/apps", nil)
 	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
 	response := httptest.NewRecorder()
 	NewServer(services).ServeHTTP(response, request)
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "wordpress") || !strings.Contains(response.Body.String(), "/opt/server-panel/compose/apps") {
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "nginx") {
 		t.Fatalf("catalog response=%d body=%s", response.Code, response.Body.String())
 	}
 }

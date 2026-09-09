@@ -322,5 +322,5 @@ func defaultConfigPath() string {
 		}
 		return `C:\ProgramData\ServerPanel\Agent\config.json`
 	}
-	return "/etc/server-panel-v4-agent/config.json"
+	return "/etc/server-panel-agent/config.json"
 }

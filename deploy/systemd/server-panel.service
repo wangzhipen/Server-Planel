@@ -1,5 +1,5 @@
 [Unit]
-Description=Server Panel V4 Go control plane
+Description=Server Panel V8 Go control plane
 After=network-online.target
 Wants=network-online.target
 
@@ -8,10 +8,9 @@ Type=simple
 User=server-panel
 Group=server-panel
 WorkingDirectory=/opt/server-panel/current
-ExecStart=/opt/server-panel/current/server-panel-v4
+ExecStart=/opt/server-panel/current/server-panel
 Environment=PANEL_V4_BIND=127.0.0.1:3000
 Environment=PANEL_V4_STATIC_DIR=/opt/server-panel/current/web/static
-Environment=PANEL_V4_LEGACY_UI_DIR=/opt/server-panel/current
 Environment=PANEL_V4_DB_PATH=/var/lib/server-panel/data/v4-panel.db
 EnvironmentFile=/etc/server-panel.env
 # Boot-time start + automatic recovery on crash.

@@ -33,7 +33,7 @@
 | V8-001 | P1 | Agent 慢消费者发送阻塞导致 Peer/session 泄漏；增加关闭监听和有界背压超时，复用清理路径 | TCP 长断线/压力矩阵 PASS |
 | V8-002 | P1 | `software_tasks` CHECK 未包含 upgrade；事务迁移重建表并保留历史字段 | migration + lifecycle fixture PASS |
 | V8-003 | P1 | Direct SFTP 重启后主机上下文竞态；固定会话上下文并校验授权 | directfile 全包 PASS |
-| V8-004 | P0 | AI 软件写工具缺失；增加 server-owned generic software tools、L1/L2/L3、Task/Verify、通用 source artifact executor 和 Nginx 1.30.1 SHA 固定制品 | Catalog/registry/executor 单测和 contractgate PASS；远端真实写操作未执行 |
+| V8-004 | P0 | AI 软件写工具缺失；增加 server-owned generic software tools、L1/L2/L3、Task/Verify、通用 source artifact executor 和 Nginx 1.20.1 SHA 固定制品 | Catalog/registry/executor 单测和 contractgate PASS；远端真实写操作未执行 |
 | V8-005 | P1 | 远端不可逆验收缺少隔离资源；保留本地可丢弃夹具证据，远端矩阵单列 NOT_EXECUTED | `docs/v8-remote-destructive-matrix-acceptance-2026-09-09.md` |
 | V8-006 | P1 | React 构建输出 hash 漂移和历史资源残留；构建脚本仅清理受控 `web/static/react/assets` 后复制稳定资源并重生成 manifest | `npm run build:panel`、`npm run assets:check` PASS |
 | V8-007 | P1 | Maxwell 接口不在当前会话能力范围；未伪造审查结论 | **MAXWELL_UNAVAILABLE** |
@@ -56,7 +56,7 @@ AI SSE 在提交后立即发送 accepted/provider/context/tool/verification/task
 
 本轮静态检查通过：V8 tool manifest/schema、Catalog 100% gate、权限/确认/审计、Artifact Resolver 与命令白名单、旧入口隔离规则、敏感信息扫描及 `git diff --check`。
 
-仍需外部条件后执行：`CGO_ENABLED=1 go test -race ./...`、`go vet ./...`、`go build ./...` 的最终重复门禁；真实浏览器本轮未重新启动；真实 Provider AI 写操作及 `192.168.64.125` 破坏性安装/卸载/恢复未执行。此前历史浏览器只读验收不能替代本轮记录。
+本轮已真实执行并通过：`CGO_ENABLED=1 go test -race -p 1 ./... -count=1`、`go vet ./...`、`go build ./...`、前端 typecheck/tests/production build、panel build/assets check、Contract Gate 与 V8-only Gate。真实浏览器本轮未重新启动；真实 Provider AI 写操作及 `192.168.64.125` 破坏性安装/卸载/恢复未执行。此前历史浏览器只读验收不能替代本轮记录。
 
 ## Maxwell 与剩余风险
 

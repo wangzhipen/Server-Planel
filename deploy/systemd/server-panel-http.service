@@ -1,5 +1,5 @@
 [Unit]
-Description=Server Panel V4 (HTTP mode, Go control plane)
+Description=Server Panel V8 (HTTP mode, Go control plane)
 After=network-online.target
 Wants=network-online.target
 
@@ -8,7 +8,7 @@ Type=simple
 User=server-panel
 Group=server-panel
 WorkingDirectory=/opt/server-panel/current
-ExecStart=/opt/server-panel/current/server-panel-v4
+ExecStart=/opt/server-panel/current/server-panel
 # HTTP-only production mode. Bind, ports, and paths come from the env file.
 # No TLS / 443 / certificate / CA / SPKI is configured anywhere.
 EnvironmentFile=/etc/server-panel.env

@@ -14,7 +14,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
 
-func TestV8HostsAPIRequiresAuthAndPreservesV4Compatibility(t *testing.T) {
+func TestV8HostsAPIRequiresAuthAndRetiresOldTransport(t *testing.T) {
 	services := NewTestServices()
 	server := NewServer(services)
 	unauthenticated := httptest.NewRecorder()
@@ -27,13 +27,23 @@ func TestV8HostsAPIRequiresAuthAndPreservesV4Compatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/api/v8/hosts", "/api/v4/hosts"} {
-		record := httptest.NewRecorder()
-		request := httptest.NewRequest(http.MethodGet, path, nil)
-		request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
-		server.ServeHTTP(record, request)
-		if record.Code != http.StatusOK || !strings.Contains(record.Body.String(), "host-1") {
-			t.Fatalf("path=%s status=%d body=%s", path, record.Code, record.Body.String())
+	record := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/api/v8/hosts", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	server.ServeHTTP(record, request)
+	if record.Code != http.StatusOK || !strings.Contains(record.Body.String(), "host-1") {
+		t.Fatalf("v8 hosts status=%d body=%s", record.Code, record.Body.String())
+	}
+	retired := httptest.NewRecorder()
+	server.ServeHTTP(retired, httptest.NewRequest(http.MethodGet, "/api/v4/hosts", nil))
+	if retired.Code != http.StatusGone {
+		t.Fatalf("retired transport status=%d body=%s", retired.Code, retired.Body.String())
+	}
+	for _, path := range []string{"/ws/v4/terminal", "/static/js/app.js"} {
+		gone := httptest.NewRecorder()
+		server.ServeHTTP(gone, httptest.NewRequest(http.MethodGet, path, nil))
+		if gone.Code != http.StatusGone {
+			t.Fatalf("retired endpoint %s status=%d body=%s", path, gone.Code, gone.Body.String())
 		}
 	}
 }

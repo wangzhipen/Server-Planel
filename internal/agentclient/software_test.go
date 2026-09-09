@@ -34,7 +34,7 @@ func TestLinuxSoftwareCommandUsesRootOnlyHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if command != "sudo" || strings.Join(args, " ") != "-n /usr/local/bin/server-panel-v4-agent software-helper install nginx system" {
+	if command != "sudo" || strings.Join(args, " ") != "-n /usr/local/bin/server-panel-agent software-helper install nginx system" {
 		t.Fatalf("command=%q args=%q", command, args)
 	}
 }
@@ -116,7 +116,7 @@ func TestSoftwareHelperSudoersHasNoWildcard(t *testing.T) {
 	if strings.Contains(content, "*") || !strings.Contains(content, "software-helper install nginx system") {
 		t.Fatalf("sudoers is not exact: %q", content)
 	}
-	if !strings.Contains(content, "software-helper install nginx 1.30.1") || !strings.Contains(content, "software-helper upgrade nginx 1.30.1") {
+	if !strings.Contains(content, "software-helper install nginx 1.20.1") || !strings.Contains(content, "software-helper upgrade nginx 1.20.1") {
 		t.Fatalf("sudoers is missing pinned nginx artifact entries: %q", content)
 	}
 }
@@ -125,11 +125,11 @@ func TestNginxArtifactHelperCommandIsCatalogDerived(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Linux Agent uses the privileged source-artifact helper")
 	}
-	command, args, err := SoftwareHelperCommand([]string{"install", "nginx", "1.30.1"})
+	command, args, err := SoftwareHelperCommand([]string{"install", "nginx", "1.20.1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if command != "/bin/sh" || len(args) != 2 || !strings.Contains(args[1], "sha256sum -c") || !strings.Contains(args[1], "nginx/1.30.1") {
+	if command != "/bin/sh" || len(args) != 2 || !strings.Contains(args[1], "sha256sum -c") || !strings.Contains(args[1], "nginx/1.20.1") {
 		t.Fatalf("unexpected pinned artifact helper command: %q %q", command, args)
 	}
 }

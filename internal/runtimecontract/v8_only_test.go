@@ -36,3 +36,26 @@ func TestFormatV8OnlyReport(t *testing.T) {
 		t.Fatalf("unexpected pass output: %s", output)
 	}
 }
+
+func TestScanV8OnlyRuntimeCoversContractAndGeneratedRoots(t *testing.T) {
+	root := t.TempDir()
+	for _, path := range []string{"contracts/software.yaml", "web/static/generated/v8-api.js"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, path), []byte(`const retired = "/api/v7/example"`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report, err := ScanV8OnlyRuntime(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, finding := range report.Findings {
+		seen[finding.Path] = true
+	}
+	if !seen["contracts/software.yaml"] || !seen["web/static/generated/v8-api.js"] {
+		t.Fatalf("contract roots were not scanned: %+v", report.Findings)
+	}
+}

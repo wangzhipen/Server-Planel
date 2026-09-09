@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# deploy-http.sh - deploy Server Panel V4 in HTTP-only mode on the production host.
+# deploy-http.sh - deploy Server Panel V8 in HTTP-only mode on the production host.
 #
 # Usage (on the server, as root):
-#   RELEASE=v4.0.0 ./deploy-http.sh
+#   RELEASE=v8.8.1 ./deploy-http.sh
 #
 # Prerequisites on the server:
-#   /root/v42-release.tar.gz   (server-panel-v4, server-panel-v4-agent, web/, css/)
+#   /root/v8-release.tar.gz   (server-panel, server-panel-agent, web/)
 #   /root/server-panel-http.service
 #   /root/server-panel.env.template
 #
@@ -16,7 +16,7 @@
 #   * Existing database is never overwritten.
 set -euo pipefail
 
-RELEASE=${RELEASE:-v4.0.0}
+RELEASE=${RELEASE:-v8.8.1}
 BASE=/opt/server-panel
 REL_DIR="$BASE/releases/$RELEASE"
 BACKUP_DIR="$BASE/backup/deploy-$RELEASE-$(date +%Y%m%d-%H%M%S)"
@@ -34,8 +34,8 @@ echo "backup at $BACKUP_DIR"
 
 echo "== stage release =="
 install -d -m 755 "$REL_DIR"
-tar -xzf /root/v42-release.tar.gz -C "$REL_DIR"
-chmod +x "$REL_DIR/server-panel-v4" "$REL_DIR/server-panel-v4-agent"
+tar -xzf /root/v8-release.tar.gz -C "$REL_DIR"
+chmod +x "$REL_DIR/server-panel" "$REL_DIR/server-panel-agent"
 id -u server-panel >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin server-panel
 install -d -o server-panel -g server-panel -m 750 /var/lib/server-panel/data /var/log/server-panel
 chown -R server-panel:server-panel "$REL_DIR"

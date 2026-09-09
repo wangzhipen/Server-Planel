@@ -37,10 +37,17 @@ var v8OnlyMarkers = []V8OnlyMarker{
 	MarkerOldAgentProto,
 }
 
+// DeprecatedTransportPrefixes is the single allowlisted retirement boundary
+// used by the V8 server. Keeping these values in the gate package prevents a
+// second runtime implementation from reintroducing retired transports.
+func DeprecatedTransportPrefixes() []string {
+	return []string{"/api/v4", "/api/v6", "/api/v7", "/api/transfers", "/api/users", "/api/runtime", "/ws/v4", "/agent/v4", "/legacy"}
+}
+
 // V8OnlyRoots are the source roots that can be shipped as the running panel.
 // Build archives, migration fixtures and tests are intentionally outside this
 // set so a release gate cannot mistake history for a runtime dependency.
-var V8OnlyRoots = []string{"cmd", "internal", "frontend/src", "frontend/api", "web/static/react"}
+var V8OnlyRoots = []string{"cmd", "contracts", "internal", "frontend/src", "frontend/api", "web/static/generated", "web/static/react"}
 
 type V8OnlyFinding struct {
 	Path   string       `json:"path"`

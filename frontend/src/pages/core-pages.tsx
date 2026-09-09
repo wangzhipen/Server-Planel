@@ -1344,7 +1344,7 @@ export function TerminalPage({
       <Card>
         <CardHeader>
           <CardTitle>{t("core.terminalOutput")}</CardTitle>
-          <CardDescription>{t("core.legacyBridgeDescription")}</CardDescription>
+          <CardDescription>{t("core.coreApiDescription")}</CardDescription>
         </CardHeader>
         <CardContent>
           <pre className="min-h-72 overflow-auto rounded-lg bg-slate-950 p-4 text-xs leading-6 text-slate-200">
@@ -1729,7 +1729,7 @@ export function OperationsPage({
     <div className="space-y-6">
       <PageHeader
         title={title}
-        description={t("core.legacyBridgeDescription")}
+        description={t("core.coreApiDescription")}
         actions={
           <>
             {!preferredHostId && (
