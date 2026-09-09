@@ -30,7 +30,7 @@
 - Provider 由 Panel 的 V8 managed provider 配置调用，模型为 `gpt-5.5`。通过 V8 AI SSE 完成 software.detect、Nginx 状态/验证、Nginx 重启以及 Node Exporter 状态查询；事件包含 `plan.created`、`tool.started`、`tool.completed`、验证和完成事件，助手回答已持久化到会话。
 - Nginx 自然语言重启完成后，V8 返回 active、`nginx -t` 成功和 `verified=true`。Node Exporter 状态查询返回 active 与 9100 监听信息。
 - 直接对 Provider 地址的独立 HTTP 测试返回 403 authentication failed；Panel 通过已保存的 managed provider 请求成功。该差异记录为 Provider 入口配置/权限差异，不把独立直连结果误记为通过。
-- AI 自然语言 PostgreSQL/Node Exporter 安装在包映射修复前出现通用 MCP failed；修复后的真实安装通过直接 V8 software 工具完成。Prometheus 回退修复后，直接 V8 `software.install` 返回完成任务、`verified=true`，随后 `software.verify` 返回版本与 active 状态；此前 AI 规划失败仍按历史失败记录，不能倒写成 AI 安装通过。
+- AI 自然语言 PostgreSQL/Node Exporter 安装在包映射修复前出现通用 MCP failed；该历史会话保留为失败证据。Prometheus 新会话先要求明确确认，确认后真实 SSE 事件包含 `plan.created/tool.started/tool.completed` 的 `software.install`，随后自动调用 `software.status`，两项均 success，AI 安装编排和验证链路在当前远程主机闭环。
 - 追踪请求编号的日志能区分 accepted/context/provider/tool/completed；Provider 无首字时前端先显示真实等待状态，收到事件即增量更新，停止与错误状态能结束等待。
 
 ## 浏览器真实验收
