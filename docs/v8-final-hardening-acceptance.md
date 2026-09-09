@@ -40,7 +40,7 @@
 
 ## 软件自动化收口
 
-`internal/software/catalog.go` 是 Software Market 与 AI 的共同 Catalog；`CatalogGate` 遍历所有 published entries，当前 `published=29, aiSupported=29`。通用工具为 `software.search/info/versions/plan/detect/install/status/start/stop/restart/upgrade/uninstall/config/logs/verify`，统一接受 `hostId/software/version/options`（兼容旧 `softwareId` 别名）。Gateway 服务端强制管理员、主机授权、confirm，L3 卸载/恢复类操作还要求 strongConfirm。未知软件、版本、OS/架构、非 HTTPS 制品、SHA 不匹配、端口冲突和验证失败均不会报告成功。
+`internal/software/catalog.go` 是 Software Market 与 AI 的共同 Catalog；`CatalogGate` 遍历所有 published entries，核对版本/兼容性/制品元数据和 direct inventory 策略，当前 `published=29, aiSupported=29`。通用工具为 `software.search/info/versions/plan/detect/install/status/start/stop/restart/upgrade/uninstall/config/logs/verify`，统一接受 `hostId/software/version/options`（兼容旧 `softwareId` 别名）。Gateway 服务端强制管理员、主机授权、confirm，L3 卸载/恢复类操作还要求 strongConfirm。未知软件、版本、OS/架构、非 HTTPS 制品、SHA 不匹配、端口冲突和验证失败均不会报告成功。执行器支持 inventory 时，安装/升级/卸载成功还必须通过服务器实测安装状态与版本后置验证。
 
 AI SSE 在提交后立即发送 accepted/provider/context/tool/verification/task 阶段事件，并关联 requestId 与 elapsedMs；首段 Provider 内容增量输出，取消通过 context 传播并停止专属采集。前端保留消息、等待秒数、停止、重试及工具阶段反馈。详细软件验收见 [`docs/v8-ai-software-automation-acceptance-2026-09-09.md`](v8-ai-software-automation-acceptance-2026-09-09.md)。
 

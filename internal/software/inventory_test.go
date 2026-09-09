@@ -106,3 +106,28 @@ func containsAll(value string, markers ...string) bool {
 	}
 	return true
 }
+
+func TestServiceVerifyUsesServerObservedInventory(t *testing.T) {
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "h1", Name: "test", OS: "linux", ConnectionMode: "agent", Enabled: true})
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "verify.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	executor := &inventoryTestExecutor{items: []Installation{{ID: "nginx", Installed: true, Version: "1.30.1"}}}
+	service := NewService(hosts.NewAccessResolver(repository, nil), NewSQLiteStore(migrations.Database()), executor)
+	installation, err := service.Verify(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "h1", "nginx", "1.30.1", "verify")
+	if err != nil || !installation.Installed {
+		t.Fatalf("verify installed=%#v err=%v", installation, err)
+	}
+	if _, err := service.Verify(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "h1", "nginx", "1.24", "verify"); !errors.Is(err, ErrVerificationFailed) {
+		t.Fatalf("mismatched version err=%v", err)
+	}
+	executor.items = []Installation{{ID: "nginx", Installed: false}}
+	if _, err := service.Verify(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "h1", "nginx", "", "verify"); !errors.Is(err, ErrVerificationFailed) {
+		t.Fatalf("absent software err=%v", err)
+	}
+	if _, err := service.Verify(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "h1", "nginx", "", "uninstall"); err != nil {
+		t.Fatalf("uninstall postcondition err=%v", err)
+	}
+}

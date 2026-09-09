@@ -137,10 +137,11 @@ func (t *windowsTerminal) Resize(cols, rows int) error {
 		return err
 	}
 	// ConPTY delivers the resize as an asynchronous console event. Waiting a
-	// short bounded interval before the next input keeps PowerShell's RawUI
+	// bounded interval before the next input keeps PowerShell's RawUI
 	// dimensions consistent for callers that resize and immediately submit a
-	// command, including under the race detector.
-	time.Sleep(50 * time.Millisecond)
+	// command. A very short delay races the console event on loaded Windows
+	// agents, so keep this at a small but observable quarter second.
+	time.Sleep(250 * time.Millisecond)
 	return nil
 }
 func (t *windowsTerminal) Wait() error {

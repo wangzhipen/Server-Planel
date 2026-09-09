@@ -13,10 +13,14 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/contract"
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
 	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
+	"github.com/dapenginfo/server-panel-v4/internal/software"
 )
 
 func main() {
 	root := "."
+	if err := software.CatalogGate(); err != nil {
+		fail("software catalog AI capability gate", err)
+	}
 	generatedPath := filepath.Join(root, "web", "static", "generated", "api-contract.js")
 	generated, err := os.ReadFile(generatedPath)
 	if err != nil {

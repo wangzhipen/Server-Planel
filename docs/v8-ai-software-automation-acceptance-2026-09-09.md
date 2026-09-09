@@ -23,7 +23,7 @@ Gateway 服务端强制管理员、主机授权、`confirm`；卸载及其他 L3
 | Catalog 单一来源与 100% 覆盖 | `internal/software/catalog.go`, `catalog_gate.go`, `go run ./cmd/contractgate` | PASS，29/29 |
 | 通用工具合同 | `internal/mcp/mutations.go`, `registry.go`, `contracts/mcp.yaml` | PASS，生成合同哈希一致 |
 | 权限、确认、L3 强确认、审计 | `internal/mcp/registry_test.go` 及 Gateway | PASS |
-| Task 生命周期与真实结果 | `internal/mcp/mutations.go`, `internal/software/service.go` | PASS，终态失败返回错误且保留任务 |
+| Task 生命周期与真实结果 | `internal/mcp/mutations.go`, `internal/software/service.go`, `internal/software/inventory.go` | PASS，执行器支持 inventory 时成功终态必须通过服务器实测安装/版本后置验证；终态失败返回错误且保留任务 |
 | 包/制品版本解析 | `internal/software/artifact.go`, `executor.go` | PASS，未知版本、OS/架构、非 HTTPS、错误 SHA 均拒绝 |
 | 通用 source-tarball 执行器 | `artifact_executor_test.go`, `agentclient/software_test.go` | PASS，下载、SHA、编译、服务、版本、端口/HTTP 验证；卸载只移除受管资源 |
 | 安装→升级→失败→重试→卸载 | `go test ./internal/software -tags=integration -run TestSoftwareFixtureLifecycle -count=1 -v` | PASS，本地 SQLite/filesystem fixture |
@@ -44,6 +44,6 @@ Gateway 服务端强制管理员、主机授权、`confirm`；卸载及其他 L3
 | Untrusted URL / SHA mismatch | `ErrArtifactUntrusted`/`ErrArtifactInvalid`，不执行 | 单测 PASS |
 | Download/compile/install failure | 任务 failed，保留错误与日志，不报告成功 | fixture/执行器测试 PASS |
 | Port conflict | 预检失败并保留端口占用者，不 kill 外部进程 | `artifact_executor_test.go` PASS |
-| Service/verification failure | 任务 failed，`verified=false`，允许人工重试 | 代码路径 + fixture PASS |
+| Service/verification failure | 任务 failed，`verified=false`，允许人工重试；inventory 缺失或版本不符不得记成功 | 代码路径 + fixture + `TestServiceVerifyUsesServerObservedInventory` PASS |
 
 最终的真实跨主机写操作、不同软件类型（Redis、PostgreSQL、Node.js、Docker、监控组件）以及浏览器端 AI 自动执行仍需连接可丢弃目标后执行；当前不输出 `V8 AI SOFTWARE AUTOMATION COMPLETE`。

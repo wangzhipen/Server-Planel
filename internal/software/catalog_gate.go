@@ -6,8 +6,9 @@ import (
 )
 
 // CatalogGate verifies that every published software entry can be surfaced to
-// the generic AI software tools. It checks declarative capability metadata;
-// execution still goes through Service and the selected executor.
+// the generic AI software tools and has a concrete inventory/installation
+// strategy in this package. Runtime compatibility is still checked by the
+// selected executor immediately before a task is created or executed.
 func CatalogGate() error {
 	for _, item := range catalog {
 		if strings.TrimSpace(item.ID) == "" || strings.TrimSpace(item.Name) == "" {
@@ -29,8 +30,23 @@ func CatalogGate() error {
 				return fmt.Errorf("%s has no %s strategy", item.ID, field)
 			}
 		}
-		if item.Uninstall == "catalog.uninstall" && item.ID == "" {
-			return fmt.Errorf("%s has no safe uninstall strategy", item.ID)
+		if _, ok := directInventoryPackages[item.ID]; !ok {
+			return fmt.Errorf("%s has no direct inventory strategy", item.ID)
+		}
+		for version, artifact := range item.Artifacts {
+			known := false
+			for _, candidate := range item.Versions {
+				if candidate == version {
+					known = true
+					break
+				}
+			}
+			if !known {
+				return fmt.Errorf("%s artifact version %s is not published", item.ID, version)
+			}
+			if err := ValidateArtifact(artifact); err != nil {
+				return fmt.Errorf("%s artifact %s: %w", item.ID, version, err)
+			}
 		}
 	}
 	return nil
@@ -47,5 +63,9 @@ func CatalogAICoverage() (published, supported int) {
 }
 
 func catalogToolCapable(item Software) bool {
-	return strings.TrimSpace(item.ID) != "" && strings.TrimSpace(item.Detect) != "" && strings.TrimSpace(item.Install) != "" && strings.TrimSpace(item.Upgrade) != "" && strings.TrimSpace(item.Uninstall) != "" && strings.TrimSpace(item.Start) != "" && strings.TrimSpace(item.Stop) != "" && strings.TrimSpace(item.Restart) != "" && strings.TrimSpace(item.Verify) != ""
+	if strings.TrimSpace(item.ID) == "" || strings.TrimSpace(item.Detect) == "" || strings.TrimSpace(item.Install) == "" || strings.TrimSpace(item.Upgrade) == "" || strings.TrimSpace(item.Uninstall) == "" || strings.TrimSpace(item.Start) == "" || strings.TrimSpace(item.Stop) == "" || strings.TrimSpace(item.Restart) == "" || strings.TrimSpace(item.Verify) == "" {
+		return false
+	}
+	_, inventorySupported := directInventoryPackages[item.ID]
+	return inventorySupported
 }

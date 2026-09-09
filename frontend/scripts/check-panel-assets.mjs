@@ -41,4 +41,4 @@ while (queue.length > 0) {
 const unreferenced = all.filter((asset) => !referenced.has(asset) && !referenced.has(path.basename(asset)));
 const missing = [...referenced].filter((asset) => !all.includes(asset) && !all.includes(path.basename(asset)));
 console.log(JSON.stringify({ root, referenced: [...referenced].sort(), unreferenced: unreferenced.sort(), missing: missing.sort() }, null, 2));
-if (missing.length > 0) process.exitCode = 1;
+if (missing.length > 0 || unreferenced.length > 0) process.exitCode = 1;

@@ -189,7 +189,7 @@ func (r *StructuredMutationRunner) Run(ctx context.Context, request Request) (an
 	case "software.status", "software.start", "software.stop", "software.restart":
 		return r.softwareService(ctx, user, request)
 	case "software.config", "software.logs", "software.verify":
-		return r.softwareMetadata(ctx, request)
+		return r.softwareMetadata(ctx, user, request)
 	case "service.status", "service.start", "service.stop", "service.restart", "service.enable", "service.disable":
 		return r.service(ctx, user, request)
 	case "app.install", "app.upgrade", "app.rollback", "app.uninstall":
@@ -280,7 +280,7 @@ func (r *StructuredMutationRunner) softwareService(ctx context.Context, user hos
 	return map[string]any{"software": item.ID, "service": item.Service, "action": action, "source": result.Source, "output": result.Output, "verified": true}, nil
 }
 
-func (r *StructuredMutationRunner) softwareMetadata(_ context.Context, request Request) (any, error) {
+func (r *StructuredMutationRunner) softwareMetadata(ctx context.Context, user hosts.User, request Request) (any, error) {
 	softwareID, _ := request.Arguments["software"].(string)
 	if strings.TrimSpace(softwareID) == "" {
 		softwareID, _ = request.Arguments["softwareId"].(string)
@@ -294,8 +294,18 @@ func (r *StructuredMutationRunner) softwareMetadata(_ context.Context, request R
 		return map[string]any{"software": item.ID, "configPaths": item.ConfigPaths, "verified": true}, nil
 	case "software.logs":
 		return map[string]any{"software": item.ID, "logPaths": item.LogPaths, "verified": true}, nil
+	case "software.verify":
+		if r.Callbacks.Software == nil {
+			return nil, ErrMutationUnavailable
+		}
+		version, _ := request.Arguments["version"].(string)
+		installation, err := r.Callbacks.Software.Verify(ctx, user, request.HostID, item.ID, version, "verify")
+		if err != nil {
+			return map[string]any{"hostId": request.HostID, "software": item.ID, "installation": installation, "verified": false}, err
+		}
+		return map[string]any{"hostId": request.HostID, "software": item.ID, "installation": installation, "verified": true}, nil
 	default:
-		return map[string]any{"software": item.ID, "verify": item.Verify, "healthCheck": item.HealthCheck, "verified": true}, nil
+		return map[string]any{"software": item.ID, "verify": item.Verify, "healthCheck": item.HealthCheck, "verified": false}, nil
 	}
 }
 
@@ -378,7 +388,7 @@ func mutatingManifest() Manifest {
 		{Name: "software.restart", Description: "Restart a catalog software service", Connector: ConnectorV8Operations, Permission: "host.write", Risk: "L2", InputSchema: mutationSchema([]string{"software"}, map[string]SchemaProperty{"software": text("Catalog software identifier")}, false), OutputSchema: Schema{Type: "object"}},
 		{Name: "software.config", Description: "Read catalog configuration paths", Connector: ConnectorV8Operations, Permission: "host.read", ReadOnly: true, Risk: "L1", InputSchema: Schema{Type: "object", Required: []string{"software"}, Properties: map[string]SchemaProperty{"software": text("Catalog software identifier")}}, OutputSchema: Schema{Type: "object"}},
 		{Name: "software.logs", Description: "Read catalog log locations", Connector: ConnectorV8Operations, Permission: "host.read", ReadOnly: true, Risk: "L1", InputSchema: Schema{Type: "object", Required: []string{"software"}, Properties: map[string]SchemaProperty{"software": text("Catalog software identifier")}}, OutputSchema: Schema{Type: "object"}},
-		{Name: "software.verify", Description: "Read catalog verification and health checks", Connector: ConnectorV8Operations, Permission: "host.read", ReadOnly: true, Risk: "L1", InputSchema: Schema{Type: "object", Required: []string{"software"}, Properties: map[string]SchemaProperty{"software": text("Catalog software identifier")}}, OutputSchema: Schema{Type: "object"}},
+		{Name: "software.verify", Description: "Verify installed software against server observed inventory", Connector: ConnectorV8Operations, Permission: "host.read", ReadOnly: true, Risk: "L1", InputSchema: Schema{Type: "object", Required: []string{"software"}, Properties: map[string]SchemaProperty{"software": text("Catalog software identifier"), "version": text("Optional expected catalog version")}}, OutputSchema: Schema{Type: "object"}},
 		{Name: "service.status", Description: "Read a service status through the V8 operations service", Connector: ConnectorV8Operations, Permission: "host.read", ReadOnly: true, Risk: "L1", InputSchema: Schema{Type: "object", Required: []string{"service"}, Properties: map[string]SchemaProperty{"service": text("System service name")}}, OutputSchema: Schema{Type: "object"}},
 	}
 	for _, action := range []string{"start", "stop", "restart", "enable", "disable"} {

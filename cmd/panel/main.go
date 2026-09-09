@@ -141,7 +141,12 @@ func main() {
 	databaseService := databaseservice.NewService(hostResolver, agents, credentialResolver, directResolver, sshClient, hostKeyCallback, agentSessions, agentTunnel)
 	operationService := &hostoperations.Service{Hosts: hostResolver, Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Sessions: agentSessions, Tunnel: agentTunnel}
 	remoteDesktop := remote.NewRemoteDesktopService(hostResolver, agents)
-	softwareService := software.NewService(hostResolver, software.NewSQLiteStore(migrations.Database()), &software.RouterExecutor{Direct: &software.DirectExecutor{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}, Agent: &software.AgentExecutor{Sessions: agentSessions, Tunnel: agentTunnel}})
+	artifactResolver := software.ArtifactResolver{
+		PanelCacheURL:    strings.TrimSpace(os.Getenv("PANEL_V8_ARTIFACT_CACHE_URL")),
+		TrustedMirrorURL: strings.TrimSpace(os.Getenv("PANEL_V8_ARTIFACT_MIRROR_URL")),
+		TrustedHosts:     splitCSV(os.Getenv("PANEL_V8_ARTIFACT_TRUSTED_HOSTS")),
+	}
+	softwareService := software.NewService(hostResolver, software.NewSQLiteStore(migrations.Database()), &software.RouterExecutor{Direct: &software.DirectExecutor{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Artifacts: artifactResolver}, Agent: &software.AgentExecutor{Sessions: agentSessions, Tunnel: agentTunnel, Artifacts: artifactResolver}})
 	if _, err := softwareService.RecoverInterrupted(context.Background()); err != nil {
 		log.Fatalf("recover V4 software tasks: %v", err)
 	}
@@ -485,7 +490,7 @@ func main() {
 		fmt.Fprintf(&b, "website: healthy=%v\n", websiteHealthy)
 		fmt.Fprintf(&b, "database: healthy=%v\n", databaseHealthy)
 		fmt.Fprintf(&b, "pageContext=%s\n%s\n", contextType, pageGuidance)
-		b.WriteString("The assistant is read-only: it must not execute commands or mutate resources; any suggested command requires explicit user confirmation.")
+		b.WriteString("The assistant may use only server-owned structured V8 tools. L1 tools are read-only; L2 changes require confirm=true; L3 destructive changes require confirm=true and strongConfirm=true. Never execute free-form shell, expose credentials, or claim a change succeeded without the returned task and verification result.")
 		return b.String(), nil
 	}})
 	aiSecretBox, aiSecretErr := ai.NewSecretBox(os.Getenv("PANEL_CREDENTIAL_ENCRYPTION_KEY"))
@@ -568,9 +573,9 @@ func aiModuleGuidance(contextType string) string {
 		"deployments": "Focus on deployment plan, task checkpoints, health checks, and rollback readiness.",
 		"apps":        "Focus on application template requirements, instance health, configuration, and lifecycle tasks.",
 		"plugins":     "Focus on plugin contract, permissions, enabled state, and connector health.",
-		"ai":          "Focus on provider connectivity, model capability, context scope, and safe read-only analysis.",
+		"ai":          "Focus on provider connectivity, model capability, context scope, and the safety tier of structured V8 tools.",
 		"diagnostic":  "Focus on evidence-backed diagnosis and a small, ordered set of safe checks.",
-		"mcp":         "Focus on authorized read-only tools, their inputs, and auditability.",
+		"mcp":         "Focus on authorized V8 tools, safety tiers, structured inputs, and auditability.",
 		"tasks":       "Focus on durable task state, checkpoints, logs, cancellation, and retry semantics.",
 		"audit":       "Focus on actor, target, outcome, and correlation when explaining an event.",
 		"users":       "Focus on role, host grants, session scope, and least privilege.",
@@ -735,6 +740,17 @@ func parseDockerComposeRoots(raw string) []string {
 	}
 	return roots
 }
+
+func splitCSV(raw string) []string {
+	values := []string{}
+	for _, value := range strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == ';' || r == '\n' || r == '\r' }) {
+		if value = strings.TrimSpace(value); value != "" {
+			values = append(values, value)
+		}
+	}
+	return values
+}
+
 func env(key, fallback string) string {
 	if value := os.Getenv(key); value != "" {
 		return value

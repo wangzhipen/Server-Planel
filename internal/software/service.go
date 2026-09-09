@@ -12,8 +12,9 @@ import (
 )
 
 var (
-	ErrInvalidTask = errors.New("software task is invalid")
-	ErrUnavailable = errors.New("software deployment is unavailable")
+	ErrInvalidTask        = errors.New("software task is invalid")
+	ErrUnavailable        = errors.New("software deployment is unavailable")
+	ErrVerificationFailed = errors.New("software postcondition verification failed")
 )
 
 type HostReader interface {
@@ -447,6 +448,15 @@ func (s *Service) executeWithContext(ctx context.Context, user hosts.User, task 
 			})
 			if err == nil && logErr != nil {
 				err = logErr
+			}
+			if err == nil {
+				// Router/Direct/Agent executors expose server-observed inventory.
+				// Require that observation before recording a lifecycle task as
+				// successful; test executors without inventory retain their prior
+				// contract and are still useful for unit-level task semantics.
+				if _, inventoryCapable := s.Executor.(InventoryExecutor); inventoryCapable {
+					_, err = s.Verify(ctx, user, task.HostID, task.Software, task.Version, task.Operation)
+				}
 			}
 		}
 	}

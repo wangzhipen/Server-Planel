@@ -3,6 +3,7 @@ package software
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -43,6 +44,57 @@ func (s *Service) Installed(ctx context.Context, user hosts.User, hostID string)
 		return nil, ErrUnavailable
 	}
 	return executor.Inventory(ctx, user, host)
+}
+
+// Verify checks the postcondition of a lifecycle task against server-observed
+// inventory. A successful executor command alone is insufficient: package
+// managers can return before a service is usable, and an uninstall can leave
+// the requested binary behind. The operation is deliberately supplied by the
+// service layer so transports cannot weaken the postcondition.
+func (s *Service) Verify(ctx context.Context, user hosts.User, hostID, softwareID, version, operation string) (Installation, error) {
+	if s == nil || s.Hosts == nil || s.Executor == nil {
+		return Installation{}, ErrUnavailable
+	}
+	host, err := s.Hosts.AuthorizeHost(user, hostID)
+	if err != nil {
+		return Installation{}, hosts.ErrDenied
+	}
+	if !host.Enabled {
+		return Installation{}, ErrUnavailable
+	}
+	executor, ok := s.Executor.(InventoryExecutor)
+	if !ok {
+		return Installation{}, ErrUnavailable
+	}
+	items, err := executor.Inventory(ctx, user, host)
+	if err != nil {
+		return Installation{}, err
+	}
+	softwareID = strings.ToLower(strings.TrimSpace(softwareID))
+	operation = strings.ToLower(strings.TrimSpace(operation))
+	for _, item := range items {
+		if strings.ToLower(strings.TrimSpace(item.ID)) != softwareID {
+			continue
+		}
+		if operation == "uninstall" {
+			if item.Installed {
+				return item, fmt.Errorf("%w: %s remains installed", ErrVerificationFailed, softwareID)
+			}
+			return item, nil
+		}
+		if !item.Installed {
+			return item, fmt.Errorf("%w: %s is not installed", ErrVerificationFailed, softwareID)
+		}
+		version = strings.TrimSpace(version)
+		if version != "" && version != "system" && item.Version != "" && !strings.HasPrefix(item.Version, version) {
+			return item, fmt.Errorf("%w: %s version %q does not match %q", ErrVerificationFailed, softwareID, item.Version, version)
+		}
+		return item, nil
+	}
+	if operation == "uninstall" {
+		return Installation{ID: softwareID, Installed: false}, nil
+	}
+	return Installation{}, fmt.Errorf("%w: %s is missing from inventory", ErrVerificationFailed, softwareID)
 }
 
 func inventoryEntry(item Software, source string, available, installed bool, version string) Installation {

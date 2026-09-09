@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -38,7 +38,11 @@ function collectAssets(directory, prefix = "") {
   }
 }
 collectAssets(distAssets);
-cpSync(path.join(distRoot, "index.html"), path.join(destination, "index.html"));
+// npm on Windows may emit CRLF in dist/index.html. Normalize the embedded
+// resource so generated output is stable across hosts and diff/manifest gates
+// do not report line-ending-only changes on every build.
+const panelIndex = readFileSync(path.join(distRoot, "index.html"), "utf8").replaceAll("\r\n", "\n");
+writeFileSync(path.join(destination, "index.html"), panelIndex, "utf8");
 for (const asset of currentAssets) {
   const source = path.join(distAssets, asset);
   // The release dist directory is Vite-clean and therefore contains only the
