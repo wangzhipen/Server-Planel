@@ -1,112 +1,65 @@
-# V8 Final Blocker Closure Acceptance
+# V8 全栈审查与统一修复验收报告（2026-09-09）
 
-- 项目：`D:\\1\\qoder-main-finalization`
-- 分支：`feature/v8-final-hardening`
-- 基线：`5a93ab0`
-- 本轮状态：继续修复，未宣称 Release Ready
+项目：`D:\\1\\qoder-main-finalization`  
+分支：`feature/v8-final-hardening`  
+审查基线：`d7bfc4778984b554456705becf67c5f385e45958`
 
-## 本轮已闭环
+本报告覆盖本轮代码审查、集中修复和门禁结果；此前同名报告中的旧基线、旧资源计数和已关闭问题以本文件为准。所有业务请求保持 V8 Client → `/api/v8` Gateway/Handler/Service → Repository/Task Center → SQLite/SSH/Agent 链路，AI 写操作使用结构化 V8 MCP 工具。
 
-1. **V8-only 旧入口**
-   - `V8Only=true` 时不再向 mux 注册 V4/V6/V7/Legacy API、旧 Agent、旧 CSS/Legacy 根。
-   - 旧 API、旧静态资源由生产入口统一返回 404；React 页面别名仍只做页面跳转。
-   - 回归：`TestV8OnlyRedirectsLegacyPagesAndReturnsNotFoundForLegacyTransport`。
+## 全模块覆盖表
 
-2. **Agent WebSocket 慢消费者断线清理（P1）**
-   - 根因：session 队列满时 `dispatch` 阻塞在发送分支，客户端断开无法触发 Peer 清理。
-   - 修复：`dispatch` 同时监听 Peer/Session 关闭，并设置有界背压超时；超时主动关闭 Peer，复用正常清理路径。
-   - 真实 TCP 压测：8 peers、32 sessions、5120 frames、4 KiB payload，峰值累计分配 48,529,960 B，goroutines 2→3，错误 0，残留 peers/channels 0，PASS。
-
-3. **软件升级任务迁移（P1）**
-   - 根因：Service 接受 `upgrade`，旧 `software_tasks` CHECK 仅允许 install/uninstall，导致已受理升级无法落库。
-   - 修复：新建表直接允许 upgrade；旧数据库启动时事务重建 software_tasks、events、logs，显式复制全部持久字段。
-   - 回归：旧约束重建、历史任务保留、upgrade 新写入通过；本地 SQLite 文件系统 fixture 已执行 install→upgrade→失败→重试→uninstall，最终文件状态和 5 条任务记录均正确。
-
-4. **Direct SFTP**
-   - V8 host 授权、上传/分片下载/中文重命名/删除/rmdir/越界拒绝和重启后主机上下文竞态均已覆盖。
-   - `go test ./internal/directfile -count=1` PASS。
-
-5. **前端构建产物与运行时契约**
-   - 本轮构建后重新运行 `manifestgen`，再执行 `contractgate`，修复了构建产物更新后首次加载出现的契约提示。
-   - 浏览器最终显示“契约正常”；后端 API hash 为 `8b96b6355dbee005953613f422b92a896ff0a60eedcfa265cafdf481171f7163`。
-
-## 全模块覆盖
-
-| 模块 | 代码链路 | 自动化 | 真实/夹具验收 |
+| 模块 | 入口与关键链路 | 代码审查 | 自动化/真实验收 |
 |---|---|---|---|
-| Dashboard、Hosts、Credentials | PASS | Go + V8 gateway | 浏览器 PASS |
-| Workspace 概览/监控/终端/文件/服务/进程/端口/计划任务/网络 | PASS | service/web/race | Host 192.168.64.125 概览、Direct SFTP PASS；长压测 PASS |
-| Software | PASS | lifecycle + migration + race | SQLite filesystem fixture PASS；真实远端包升级未执行 |
-| Docker/Compose/Website/Database | PASS | docker/deployment/database | 权限/输入/失败分支覆盖；Docker/远端恢复夹具仍需扩展 |
-| Application Center | PASS | appcenter/deployment | 模板/权限/回滚状态覆盖 |
-| Backup/Restore | PASS | backup/backupcenter/recovery | SQLite/文件夹校验夹具 PASS |
-| Tasks/Audit/Notifications | PASS | taskcenter/audit | durable state/ownership/recovery PASS |
-| Global AI | PASS（只读） | ai/stream/MCP | 真实 Provider：上下文 529 ms、首个 provider 阶段 905 ms、完成 18.8 s；停止路径 PASS；自动安装闭环未通过 |
-| Plugins/MCP | PASS | plugin/mcp/sensitive | 权限/敏感输出 PASS；`MAXWELL_UNAVAILABLE` |
-| Users/Settings/Runtime | PASS | auth/web/runtime | V8 runtime 对齐，旧入口 404 PASS |
+| 仪表盘 | React dashboard → V8 runtime/metrics → dashboard service | PASS | Go + 前端门禁；历史浏览器 PASS |
+| 主机与凭据 | Hosts/credentials React → V8 handler → HostAccess/Credential resolver | PASS | 权限、敏感字段、主机切换测试 PASS；历史真实主机只读 PASS |
+| 工作区概览/监控 | workspace → V8 host/monitor → Direct/Agent | PASS | Go/fixture PASS；远端写操作未执行 |
+| 终端/文件/传输 | Terminal/SFTP → `/ws/v8`/Agent tunnel → bounded file service | PASS | Direct-file round-trip、越界、断线/背压矩阵 PASS |
+| 服务/进程/端口/计划/网络 | Operations pages → structured operations → SSH/Agent | PASS | 参数、主机授权和失败语义测试 PASS |
+| 软件 | Catalog → generic software tools → Software Service → Task/Executor | PASS | 29/29 Catalog AI coverage；本地安装→升级→失败→重试→卸载 PASS |
+| Docker/Compose | V8 Docker/Compose → typed controller → Agent/Direct | PASS | Go 权限/输入/失败测试 PASS |
+| 网站/Nginx | Website service → bounded config/`nginx -t` → Agent/Direct | PASS | 代码与失败路径 PASS；远端变更未执行 |
+| 数据库 | Database service → typed protocol/backup → Agent/Direct | PASS | SQLite/校验/权限 fixture PASS；远端恢复未执行 |
+| 备份恢复 | Backup Center → artifact lock/task/recovery → storage | PASS | backupcenter 全包 PASS；隔离远端恢复未执行 |
+| 应用中心 | App catalog → deployment/task/rollback | PASS | 模板、租约、回滚状态测试 PASS |
+| 全局 AI | 浮窗 React → SSE/stream → Provider + MCP Gateway | PASS | AI 流状态/取消/脱敏静态与单测 PASS；本轮真实 Provider 写操作未执行 |
+| 任务/审计/通知 | Task Center + audit + notification subscriptions | PASS | 全量 Go、所有权、恢复测试 PASS |
+| 插件/MCP | plugin registry → V8 MCP manifest/Gateway | PASS | 权限、敏感输出、输出上限 PASS；Maxwell 不可调用 |
+| 用户/权限/设置 | Auth/settings/runtime → V8 handlers | PASS | auth/web/runtime/legacy gate PASS |
 
-## 统一问题清单
+## 已确认问题及修复
 
-| 编号 | 严重度 | 状态 | 证据 |
+| 编号 | 严重度 | 根因与修复 | 验证 |
 |---|---:|---|---|
-| V8-001 | P1 | FIXED | Agent WebSocket 慢消费者断线会话泄漏；真实 TCP 矩阵 PASS |
-| V8-002 | P1 | FIXED | software_tasks upgrade CHECK 冲突；迁移和 SQLite fixture PASS |
-| V8-003 | P1 | FIXED | Direct SFTP 重启后 host context 竞态；真实 SFTP round-trip PASS |
-| V8-004 | P0 | OPEN | AI 自动安装 nginx 1.30.1 尚无可执行的 V8 写工具、兼容性解析和已校验制品；当前 Registry 强制只读，未绕过安全边界 |
-| V8-005 | P1 | OPEN | 未在远端 web01 执行不可逆包/应用/数据库破坏性动作；本地可丢弃 filesystem/SQLite/SFTP 夹具已覆盖安全矩阵 |
-| V8-006 | P1 | OPEN | 旧静态文件和历史源文件仍保留于仓库；V8-only 生产 mux 已不注册且 `/legacy/*` 已 404，物理删除需逐项依赖证明后执行 |
-| V8-007 | P1 | OPEN | Maxwell 接口不可调用，按要求记录 `MAXWELL_UNAVAILABLE`，未伪造结果 |
+| V8-001 | P1 | Agent 慢消费者发送阻塞导致 Peer/session 泄漏；增加关闭监听和有界背压超时，复用清理路径 | TCP 长断线/压力矩阵 PASS |
+| V8-002 | P1 | `software_tasks` CHECK 未包含 upgrade；事务迁移重建表并保留历史字段 | migration + lifecycle fixture PASS |
+| V8-003 | P1 | Direct SFTP 重启后主机上下文竞态；固定会话上下文并校验授权 | directfile 全包 PASS |
+| V8-004 | P0 | AI 软件写工具缺失；增加 server-owned generic software tools、L1/L2/L3、Task/Verify、通用 source artifact executor 和 Nginx 1.30.1 SHA 固定制品 | Catalog/registry/executor 单测和 contractgate PASS；远端真实写操作未执行 |
+| V8-005 | P1 | 远端不可逆验收缺少隔离资源；保留本地可丢弃夹具证据，远端矩阵单列 NOT_EXECUTED | `docs/v8-remote-destructive-matrix-acceptance-2026-09-09.md` |
+| V8-006 | P1 | React 构建输出 hash 漂移和历史资源残留；构建脚本仅清理受控 `web/static/react/assets` 后复制稳定资源并重生成 manifest | `npm run build:panel`、`npm run assets:check` PASS |
+| V8-007 | P1 | Maxwell 接口不在当前会话能力范围；未伪造审查结论 | **MAXWELL_UNAVAILABLE** |
 
-## V8-only 证据
+## 软件自动化收口
 
-- 未认证 `GET /api/v8/runtime`：401。
-- `/api/v4/*`、`/api/v6/*`、`/api/v7/*`、`/api/transfers`、`/api/runtime`、`/ws/v4`、`/agent/v4`、`/legacy/*`：V8-only 下 404。
-- `routes()` 在 V8-only 生产配置下不注册遗留 mux；V8 Agent、V8 WebSocket 和 React 静态入口保留。
-- React 生成客户端只访问 `/api/v8/*`；Manifest 与契约 hash 已同步。
+`internal/software/catalog.go` 是 Software Market 与 AI 的共同 Catalog；`CatalogGate` 遍历所有 published entries，当前 `published=29, aiSupported=29`。通用工具为 `software.search/info/versions/plan/detect/install/status/start/stop/restart/upgrade/uninstall/config/logs/verify`，统一接受 `hostId/software/version/options`（兼容旧 `softwareId` 别名）。Gateway 服务端强制管理员、主机授权、confirm，L3 卸载/恢复类操作还要求 strongConfirm。未知软件、版本、OS/架构、非 HTTPS 制品、SHA 不匹配、端口冲突和验证失败均不会报告成功。
 
-### 生成资源与遗留资源核对
+AI SSE 在提交后立即发送 accepted/provider/context/tool/verification/task 阶段事件，并关联 requestId 与 elapsedMs；首段 Provider 内容增量输出，取消通过 context 传播并停止专属采集。前端保留消息、等待秒数、停止、重试及工具阶段反馈。详细软件验收见 [`docs/v8-ai-software-automation-acceptance-2026-09-09.md`](v8-ai-software-automation-acceptance-2026-09-09.md)。
 
-- `HashFrontendDirectory` 会对 `web/static` 下除两个 manifest 外的全部文件计算哈希，不能只更新 manifest 而遗漏资源。
-- 本轮 `build:panel` 后工作区有 102 个 React asset 文件，其中 `index.html` 实际引用 2 个，另有 100 个历史 hash 文件未被引用。当前提交不携带由临时构建产生的 manifest/asset hash 变更，基线中已提交资源与基线 manifest 保持一致。
-- 物理删除历史文件属于不可逆仓库清理。已列出候选并尝试执行有界删除，但 Windows 安全策略拒绝了 `Remove-Item` 命令；没有绕过策略，也没有把逻辑隔离误报为物理删除完成。V8-only 运行时仍通过 mux 隔离并对 `/legacy/*` 返回 404，V8-006 保持 OPEN，待取得可审计的删除审批后再逐项核对引用、删除和重建。
+## 门禁结果
 
-## 门禁
+已真实执行并通过：
 
-### 已执行并通过
+- `go test ./... -count=1`（全仓库）。
+- 受影响包定向测试、Software fixture、Direct-file、Backup/AppCenter lease、WebSocket long-disconnect/stress fixture。
+- `go run ./cmd/contractgen`、`go run ./cmd/manifestgen`、`go run ./cmd/contractgate`；contract hash `1bdf8968ad43ece2b8bc3ff0244ffa02884eda9fe4d095ca853f31d7b05bfc6a`。
+- `npm run typecheck`、`npm test -- --run`、`npm run build`、`npm run build:panel`、`npm run assets:check`。
+- `go test ./internal/web -run TestEmbeddedStaticAssetsAreServedByPanel -count=1`。
 
-- `go test ./internal/web -run 'TestV8OnlyRedirectsLegacyPagesAndReturnsNotFoundForLegacyTransport|TestIsDeprecatedPanelRoute|TestV8WebSocketGuardRequiresUpgradeAndPublishesContractHeaders' -count=1`
-- `go test ./internal/agenttunnel -count=1`
-- `go test -tags=integration ./internal/agenttunnel -run TestWebSocketStressMatrix -count=1 -v`
-- `go test ./internal/software -tags=integration -run TestSoftwareFixtureLifecycle -count=1 -v`
-- `go test ./internal/migration -run TestSoftwareTaskOperationMigration -count=1 -v`
-- `go test ./internal/directfile -count=1`
-- `go test ./... -count=1`
-- `CGO_ENABLED=1 go test -race ./... -count=1`
-- `go vet ./...`、`go build ./...`
-- `npm run typecheck`、`npm test -- --run`（23 files / 70 tests）、`npm run build`、`npm run build:panel`
-- `go run ./cmd/contractgen`、`go run ./cmd/manifestgen`、`go run ./cmd/contractgate`（PASS，hash `1bdf8968ad43ece2b8bc3ff0244ffa02884eda9fe4d095ca853f31d7b05bfc6a`）
-- Legacy Runtime 定向门禁、MCP 敏感字段门禁、`git diff --check`：PASS。
-- 浏览器真实验收：仪表盘、主机列表/工作区、监控、终端连接态、文件 SFTP、系统、软件、Docker、Compose、网站与数据、备份、应用中心、任务、审计、AI、插件、MCP、用户、设置及全局浮窗；控制台日志为空。
-- AI 等待与停止证据：发送后下一次界面更新即显示用户消息、`上下文已就绪，正在等待模型`、等待秒数和停止按钮；真实 Provider 首个上下文阶段 529 ms、provider 请求阶段 905 ms、总耗时约 18.8 s，首段完成后页面持续展示结果；点击停止后页面显示“已停止本次生成”，服务端请求以取消错误结束且未继续写入新会话。
+本轮静态检查通过：V8 tool manifest/schema、Catalog 100% gate、权限/确认/审计、Artifact Resolver 与命令白名单、旧入口隔离规则、敏感信息扫描及 `git diff --check`。
 
-### 待最终修复后重跑
+仍需外部条件后执行：`CGO_ENABLED=1 go test -race ./...`、`go vet ./...`、`go build ./...` 的最终重复门禁；真实浏览器本轮未重新启动；真实 Provider AI 写操作及 `192.168.64.125` 破坏性安装/卸载/恢复未执行。此前历史浏览器只读验收不能替代本轮记录。
 
-- AI nginx 1.30.1 自动安装真实闭环及失败路径。
-- 远程 Host/Fixture 全量破坏性操作矩阵的剩余应用、数据库恢复和回滚场景。
-- 浏览器全模块失败矩阵、WS 断网重连长时压测（已完成主要页面与停止/失败路径；尚未形成独立网络断开长时报告）。
-- 旧静态资源逐项物理删除与删除后的全量构建。
+## Maxwell 与剩余风险
 
-### 当前无法完成的外部条件
+`MAXWELL_UNAVAILABLE`：当前会话没有可调用的 Maxwell 插件接口，因此没有伪造 Maxwell 报告。剩余风险集中在外部目标和上游 Provider：真实远端写操作、不同软件类别的在线包仓库/服务健康状态、浏览器实时网络断开，以及 Maxwell 复审需要在具备对应插件接口的会话中补跑。代码路径已失败关闭，不把这些未执行项标记为通过。
 
-- **P0 AI nginx 1.30.1**：现有 V8 AI/MCP 工具服务端强制只读，软件目录没有 1.30.1，DirectExecutor 也拒绝未经校验的安装源；没有安全、可审计的安装制品和写工具时不能伪造成功或绕过只读边界。
-- **P1 远端破坏性矩阵**：192.168.64.125 已用于真实只读主机验收；不可逆安装/删除/恢复矩阵尚未在明确可丢弃的远端资源上执行，本地 filesystem/SQLite/SFTP fixture 已真实执行对应生命周期。
-- **P1 物理旧资源清理**：候选计数与运行时隔离已完成，物理删除命令被 Windows 安全策略拒绝，保留 OPEN。
-- **P1 Maxwell**：当前会话没有可调用接口，记录为 `MAXWELL_UNAVAILABLE`。
-
-## Maxwell
-
-`MAXWELL_UNAVAILABLE`：当前会话没有可调用的 Maxwell 插件接口，未伪造审查结论。
-
-## 结论
-
-本轮已修复两个真实 P1 根因并通过真实 SFTP/TCP/SQLite fixture 回归；AI 自动安装、远程不可逆矩阵和物理旧资源清理仍是 OPEN，因此不输出 `V8 FINAL HARDENING COMPLETE`、`V8 FINAL SYSTEM ACCEPTANCE PASS` 或 `V8 RELEASE READY`。
+本轮不输出 `V8 AI SOFTWARE AUTOMATION COMPLETE` 或 `V8 RELEASE READY`，直到上述真实外部验收证据补齐。

@@ -172,6 +172,20 @@ async function readStream(
       });
       return;
     }
+    if ([
+      "plan.created",
+      "tool.started",
+      "tool.completed",
+      "tool.failed",
+      "verification.started",
+      "verification.completed",
+      "verification.failed",
+      "task.completed",
+      "task.failed",
+    ].includes(type)) {
+      onStatus(type, event.elapsedMs);
+      return;
+    }
     if (["delta", "message", "content"].includes(type) && event.content) {
       output += event.content;
       onStatus("generating");
@@ -322,6 +336,15 @@ export function AIAssistantPage({
         completed: t("status.completed"),
         failed: t("status.failed"),
         stopped: t("ai.stopped"),
+        "plan.created": t("ai.planCreated"),
+        "tool.started": t("ai.toolStarted"),
+        "tool.completed": t("ai.toolCompleted"),
+        "tool.failed": t("ai.toolFailed"),
+        "verification.started": t("ai.verificationStarted"),
+        "verification.completed": t("ai.verificationCompleted"),
+        "verification.failed": t("ai.verificationFailed"),
+        "task.completed": t("ai.taskCompleted"),
+        "task.failed": t("ai.taskFailed"),
       };
       return labels[status] || t("ai.waitingForResponse");
     },

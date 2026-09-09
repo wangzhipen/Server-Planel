@@ -116,6 +116,38 @@ func TestSoftwareHelperSudoersHasNoWildcard(t *testing.T) {
 	if strings.Contains(content, "*") || !strings.Contains(content, "software-helper install nginx system") {
 		t.Fatalf("sudoers is not exact: %q", content)
 	}
+	if !strings.Contains(content, "software-helper install nginx 1.30.1") || !strings.Contains(content, "software-helper upgrade nginx 1.30.1") {
+		t.Fatalf("sudoers is missing pinned nginx artifact entries: %q", content)
+	}
+}
+
+func TestNginxArtifactHelperCommandIsCatalogDerived(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux Agent uses the privileged source-artifact helper")
+	}
+	command, args, err := SoftwareHelperCommand([]string{"install", "nginx", "1.30.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if command != "/bin/sh" || len(args) != 2 || !strings.Contains(args[1], "sha256sum -c") || !strings.Contains(args[1], "nginx/1.30.1") {
+		t.Fatalf("unexpected pinned artifact helper command: %q %q", command, args)
+	}
+}
+
+func TestSystemUpgradeUsesUpgradeVerb(t *testing.T) {
+	_, args, err := SoftwareHelperCommand([]string{"upgrade", "nginx", "system"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		if len(args) == 0 || args[0] != "upgrade" {
+			t.Fatalf("Windows system upgrade command is not an upgrade: %q", args)
+		}
+		return
+	}
+	if !strings.Contains(strings.Join(args, " "), "--only-upgrade") && !strings.Contains(strings.Join(args, " "), " upgrade ") {
+		t.Fatalf("system upgrade command is not an upgrade: %q", args)
+	}
 }
 
 func TestSoftwareTunnelHandlerUsesPurposeSession(t *testing.T) {

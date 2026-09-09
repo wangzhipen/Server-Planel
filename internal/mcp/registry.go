@@ -26,20 +26,26 @@ const (
 	ConnectorDocker = "docker"
 	ConnectorCloud  = "cloud"
 	ConnectorPlugin = "plugin"
+	// ConnectorV8Operations is reserved for the in-process V8 service seam.
+	// Metadata-only/plugin connectors can never register mutating tools under
+	// this identity because duplicate connector IDs are rejected by Registry.
+	ConnectorV8Operations = "v8-ops"
 )
 
 var (
-	ErrInvalidManifest  = errors.New("mcp connector manifest is invalid")
-	ErrInvalidTool      = errors.New("mcp tool definition is invalid")
-	ErrSensitiveSchema  = errors.New("mcp schema contains sensitive fields")
-	ErrConnectorExists  = errors.New("mcp connector already exists")
-	ErrConnectorMissing = errors.New("mcp connector not found")
-	ErrToolMissing      = errors.New("mcp tool not found")
-	ErrDisabled         = errors.New("mcp connector is disabled")
-	ErrDenied           = errors.New("mcp permission denied")
-	ErrInvalidArguments = errors.New("mcp tool arguments are invalid")
-	ErrAuditUnavailable = errors.New("mcp audit is unavailable")
-	ErrOutputTooLarge   = errors.New("mcp tool output exceeds the response limit")
+	ErrInvalidManifest    = errors.New("mcp connector manifest is invalid")
+	ErrInvalidTool        = errors.New("mcp tool definition is invalid")
+	ErrSensitiveSchema    = errors.New("mcp schema contains sensitive fields")
+	ErrConnectorExists    = errors.New("mcp connector already exists")
+	ErrConnectorMissing   = errors.New("mcp connector not found")
+	ErrToolMissing        = errors.New("mcp tool not found")
+	ErrDisabled           = errors.New("mcp connector is disabled")
+	ErrDenied             = errors.New("mcp permission denied")
+	ErrConfirmation       = errors.New("mcp mutation confirmation is required")
+	ErrStrongConfirmation = errors.New("mcp strong confirmation is required")
+	ErrInvalidArguments   = errors.New("mcp tool arguments are invalid")
+	ErrAuditUnavailable   = errors.New("mcp audit is unavailable")
+	ErrOutputTooLarge     = errors.New("mcp tool output exceeds the response limit")
 )
 
 const maxToolOutputBytes = 1 << 20
@@ -74,11 +80,15 @@ type SchemaProperty struct {
 }
 
 type ToolDefinition struct {
-	Name         string `json:"name"`
-	Description  string `json:"description"`
-	Permission   string `json:"permission"`
-	Connector    string `json:"connector"`
-	ReadOnly     bool   `json:"readOnly"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Permission  string `json:"permission"`
+	Connector   string `json:"connector"`
+	ReadOnly    bool   `json:"readOnly"`
+	// Risk is the server-owned safety tier for mutating tools. L1 is read-only,
+	// L2 is an ordinary recoverable change, and L3 requires strong confirmation.
+	Risk         string `json:"risk,omitempty"`
+	Confirmation string `json:"confirmation,omitempty"`
 	InputSchema  Schema `json:"inputSchema"`
 	OutputSchema Schema `json:"outputSchema"`
 }
@@ -433,7 +443,7 @@ func (r *Registry) ContractHash() string {
 // BuiltinManifests is the immutable contract advertised before runtime
 // connector implementations are wired by cmd/panel.
 func BuiltinManifests() []Manifest {
-	return []Manifest{linuxManifest(), dockerManifest()}
+	return []Manifest{linuxManifest(), dockerManifest(), mutatingManifest()}
 }
 
 // ContractHash covers connector manifests, tool schemas and permissions. It
@@ -476,11 +486,39 @@ func (g *Gateway) Invoke(ctx context.Context, user User, hostID, toolName string
 		}
 		return nil, err
 	}
+	arguments = normalizeToolArguments(tool.Name, arguments)
 	if err = ValidateArguments(tool.InputSchema, arguments); err != nil {
 		if auditErr := g.record(ctx, user, action, hostID, "failed"); auditErr != nil {
 			return nil, auditErr
 		}
 		return nil, err
+	}
+	if !tool.ReadOnly {
+		// Mutations are server-owned and require an administrator even when a
+		// caller can read the same host. The structured connector performs the
+		// domain authorization again before reaching an executor.
+		if strings.ToLower(strings.TrimSpace(user.Role)) != "admin" {
+			if auditErr := g.record(ctx, user, action, hostID, "failed"); auditErr != nil {
+				return nil, auditErr
+			}
+			return nil, ErrDenied
+		}
+		confirmed, _ := arguments["confirm"].(bool)
+		if !confirmed {
+			if auditErr := g.record(ctx, user, action, hostID, "failed"); auditErr != nil {
+				return nil, auditErr
+			}
+			return nil, ErrConfirmation
+		}
+		if strings.EqualFold(strings.TrimSpace(tool.Risk), "L3") {
+			strong, _ := arguments["strongConfirm"].(bool)
+			if !strong {
+				if auditErr := g.record(ctx, user, action, hostID, "failed"); auditErr != nil {
+					return nil, auditErr
+				}
+				return nil, ErrStrongConfirmation
+			}
+		}
 	}
 	if requiresHost(tool.Permission) {
 		if strings.TrimSpace(hostID) == "" || g.Hosts == nil {
@@ -527,6 +565,26 @@ func (g *Gateway) Invoke(ctx context.Context, user User, hostID, toolName string
 		return nil, err
 	}
 	return safeValue, nil
+}
+
+func normalizeToolArguments(toolName string, arguments map[string]any) map[string]any {
+	copyArgs := make(map[string]any, len(arguments)+2)
+	for key, value := range arguments {
+		copyArgs[key] = value
+	}
+	if strings.HasPrefix(toolName, "software.") {
+		if _, ok := copyArgs["softwareId"]; !ok {
+			if value, exists := copyArgs["software"]; exists {
+				copyArgs["softwareId"] = value
+			}
+		}
+		if _, ok := copyArgs["software"]; !ok {
+			if value, exists := copyArgs["softwareId"]; exists {
+				copyArgs["software"] = value
+			}
+		}
+	}
+	return copyArgs
 }
 
 func (g *Gateway) record(ctx context.Context, user User, action, hostID, outcome string) error {
@@ -578,8 +636,22 @@ func ValidateManifest(manifest Manifest) error {
 }
 
 func validateTool(connectorID string, tool ToolDefinition) error {
-	if !validToolName(tool.Name) || strings.TrimSpace(tool.Description) == "" || len(tool.Description) > 512 || sensitiveMetadataText(tool.Description) || normalizeID(tool.Connector) != normalizeID(connectorID) || !tool.ReadOnly || !validPermission(tool.Permission) {
+	if !validToolName(tool.Name) || strings.TrimSpace(tool.Description) == "" || len(tool.Description) > 512 || sensitiveMetadataText(tool.Description) || normalizeID(tool.Connector) != normalizeID(connectorID) || !validPermission(tool.Permission) {
 		return ErrInvalidTool
+	}
+	if !tool.ReadOnly {
+		if normalizeID(connectorID) != ConnectorV8Operations || !validMutatingToolName(tool.Name) {
+			return ErrInvalidTool
+		}
+		if tool.Risk != "L2" && tool.Risk != "L3" {
+			return ErrInvalidTool
+		}
+		if tool.InputSchema.Properties["confirm"].Type != "boolean" || !contains(tool.InputSchema.Required, "confirm") {
+			return ErrInvalidTool
+		}
+		if tool.Risk == "L3" && (tool.InputSchema.Properties["strongConfirm"].Type != "boolean" || !contains(tool.InputSchema.Required, "strongConfirm")) {
+			return ErrInvalidTool
+		}
 	}
 	if tool.InputSchema.Type != "object" || tool.OutputSchema.Type != "object" && tool.OutputSchema.Type != "array" && tool.OutputSchema.Type != "string" {
 		return ErrInvalidTool
@@ -689,6 +761,28 @@ func validPermission(value string) bool {
 	return true
 }
 
+func contains(values []string, wanted string) bool {
+	for _, value := range values {
+		if value == wanted {
+			return true
+		}
+	}
+	return false
+}
+
+func validMutatingToolName(name string) bool {
+	allowed := map[string]struct{}{
+		"software.detect": {}, "software.install": {}, "software.upgrade": {}, "software.uninstall": {}, "software.start": {}, "software.stop": {}, "software.restart": {},
+		"service.status": {}, "service.start": {}, "service.stop": {}, "service.restart": {}, "service.enable": {}, "service.disable": {},
+		"app.install": {}, "app.upgrade": {}, "app.rollback": {}, "app.uninstall": {},
+		"website.create": {}, "website.update": {}, "website.delete": {},
+		"database.create": {}, "database.backup": {}, "database.restore": {},
+		"file.write": {}, "file.mkdir": {}, "file.move": {}, "file.delete": {},
+	}
+	_, ok := allowed[name]
+	return ok
+}
+
 func sensitiveName(value string) bool {
 	lower := strings.ToLower(strings.TrimSpace(value))
 	for _, part := range []string{"password", "token", "secret", "credential", "private", "api_key", "api-key", "apikey", "authorization", "environment", "env"} {
@@ -709,6 +803,8 @@ func normalizeManifest(value Manifest) Manifest {
 		value.Tools[i].Connector = normalizeID(value.Tools[i].Connector)
 		value.Tools[i].Permission = strings.ToLower(strings.TrimSpace(value.Tools[i].Permission))
 		value.Tools[i].Description = strings.TrimSpace(value.Tools[i].Description)
+		value.Tools[i].Risk = strings.ToUpper(strings.TrimSpace(value.Tools[i].Risk))
+		value.Tools[i].Confirmation = strings.TrimSpace(value.Tools[i].Confirmation)
 	}
 	return value
 }

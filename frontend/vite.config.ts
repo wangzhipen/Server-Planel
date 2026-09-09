@@ -10,6 +10,22 @@ export default defineConfig(({ mode }) => {
   return {
     base: assetBase,
     plugins: [react()],
+    build: {
+      // The panel copies the release bundle into a long-lived embedded
+      // directory. Stable names prevent each build from creating another
+      // unreachable hash asset; the reference gate still reports existing
+      // legacy candidates for an explicit, audited cleanup.
+      rollupOptions: {
+        output: {
+          entryFileNames: "assets/index.js",
+          chunkFileNames: "assets/chunks/[name].js",
+          assetFileNames: (assetInfo) =>
+            assetInfo.name?.endsWith(".css")
+              ? "assets/index.css"
+              : "assets/[name][extname]",
+        },
+      },
+    },
     resolve: {
       alias: {
         "@": path.resolve(__dirname, "src"),

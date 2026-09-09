@@ -345,6 +345,9 @@ func NewServer(services Services) *Server {
 		if err := services.MCPRegistry.Register(mcp.NewDockerConnector(services.Docker, services.DockerController)); err != nil {
 			services.MCPRegistry.RecordInitializationError(err)
 		}
+		if err := services.MCPRegistry.Register(mcp.NewMutatingConnector(newStructuredMutationRunner(services, fileWorkspace))); err != nil {
+			services.MCPRegistry.RecordInitializationError(err)
+		}
 	}
 	if services.MCP == nil {
 		services.MCP = mcp.NewGateway(services.MCPRegistry, services.Hosts, services.Audit)
@@ -355,7 +358,7 @@ func NewServer(services Services) *Server {
 				definitions := services.MCPRegistry.Tools(ctx)
 				result := make([]ai.MCPTool, 0, len(definitions))
 				for _, definition := range definitions {
-					result = append(result, ai.MCPTool{Name: definition.Name, Description: definition.Description, Parameters: definition.InputSchema})
+					result = append(result, ai.MCPTool{Name: definition.Name, Description: definition.Description, Parameters: definition.InputSchema, ReadOnly: definition.ReadOnly, Risk: definition.Risk, Confirmation: definition.Confirmation})
 				}
 				return result
 			},
@@ -466,8 +469,12 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		}
 		s.recordAudit(ctx, auth.User{ID: principal.ID, Username: principal.Username, Role: principal.Role}, "api.v8.request", hostID, request.URL.Path, outcome, request.Method+" "+request.URL.Path)
 	}
+	var legacyFallback http.Handler
+	if !s.services.V8Only {
+		legacyFallback = s.mux
+	}
 	gateway := v8server.NewGateway(v8server.Config{
-		Legacy:              s.mux,
+		Legacy:              legacyFallback,
 		Authenticate:        authenticate,
 		Authorize:           authorize,
 		Audit:               auditRequest,

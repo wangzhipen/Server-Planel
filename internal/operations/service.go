@@ -585,6 +585,10 @@ func windowsCommand(request protocol.OperationRequest) (string, error) {
 				serviceAction = "restart"
 			}
 			command = serviceAction + "-Service -Name " + name
+		case "enable":
+			command = "Set-Service -Name " + name + " -StartupType Automatic"
+		case "disable":
+			command = "Set-Service -Name " + name + " -StartupType Disabled"
 		case "logs":
 			command = "Get-WinEvent -LogName System -MaxEvents 100 | Format-List TimeCreated,Id,ProviderName,Message"
 		default:

@@ -107,7 +107,7 @@ func (r *memoryInstanceRepository) ReleaseOperation(_ context.Context, instanceI
 		return ErrConflict
 	}
 	now := time.Now().UTC()
-	r.leases[instanceID] = memoryOperationLease{version: version + 1, expiresAt: now, updatedAt: now}
+	r.leases[instanceID] = memoryOperationLease{version: version + 1, expiresAt: time.Time{}, updatedAt: now}
 	return nil
 }
 
@@ -303,7 +303,12 @@ func (r *SQLiteInstanceRepository) ReleaseOperation(ctx context.Context, instanc
 		return ErrInvalidConfiguration
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	result, err := r.db.ExecContext(ctx, `UPDATE app_operation_leases SET owner='',operation='',version=version+1,lease_until=?,updated_at=? WHERE instance_id=? AND owner=? AND version=?`, now, now, strings.TrimSpace(instanceID), strings.TrimSpace(owner), version)
+	// Release must be immediately reclaimable even when callers use a logical
+	// clock (fixtures, retries, or recovered tasks). Using the wall clock for
+	// lease_until could leave an explicitly released lease active until a
+	// later wall-clock instant than the caller's next claim.
+	expired := "0001-01-01T00:00:00Z"
+	result, err := r.db.ExecContext(ctx, `UPDATE app_operation_leases SET owner='',operation='',version=version+1,lease_until=?,updated_at=? WHERE instance_id=? AND owner=? AND version=?`, expired, now, strings.TrimSpace(instanceID), strings.TrimSpace(owner), version)
 	if err != nil {
 		return err
 	}

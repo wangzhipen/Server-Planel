@@ -35,13 +35,16 @@ type TraceEvent struct {
 	ElapsedMS int64
 }
 
-// MCPTool is the provider-neutral, JSON-safe projection of a server-owned
-// read-only MCP tool. The bridge deliberately exposes no Agent or shell
-// implementation details.
+// MCPTool is the provider-neutral, JSON-safe projection of a server-owned V8
+// MCP tool. Mutating tools carry an explicit safety tier; no Agent or shell
+// implementation details are exposed to the provider.
 type MCPTool struct {
-	Name        string
-	Description string
-	Parameters  any
+	Name         string
+	Description  string
+	Parameters   any
+	ReadOnly     bool
+	Risk         string
+	Confirmation string
 }
 
 type MCPBridge struct {

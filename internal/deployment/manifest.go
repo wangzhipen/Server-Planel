@@ -16,8 +16,8 @@ import (
 const PluginID = "deployment"
 
 var (
-	ErrInvalidManifest = errors.New("deployment manifest is invalid")
-	ErrUnsupportedMode = errors.New("deployment install mode is unsupported")
+	ErrInvalidManifest        = errors.New("deployment manifest is invalid")
+	ErrUnsupportedMode        = errors.New("deployment install mode is unsupported")
 	ErrDeploymentTargetExists = errors.New("deployment target already exists; refusing to overwrite")
 )
 

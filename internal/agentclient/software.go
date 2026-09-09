@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/software"
 )
 
 var errSoftwareInvalid = errors.New("software request is not allowed")
@@ -18,7 +19,7 @@ const softwareHelperBinary = "/usr/local/bin/server-panel-v4-agent"
 const softwareDefaultTargetDir = "/opt/server-panel/software"
 
 var softwareCatalogIDs = map[string]struct{}{
-	"apache": {}, "php": {}, "java": {}, "python": {}, "nodejs": {}, "nginx": {}, "tomcat": {}, "mysql": {}, "postgresql": {}, "mongodb": {}, "redis": {}, "memcached": {}, "rabbitmq": {}, "kafka": {}, "zookeeper": {}, "elasticsearch": {}, "docker": {},
+	"apache": {}, "openresty": {}, "php": {}, "java": {}, "python": {}, "nodejs": {}, "nginx": {}, "tomcat": {}, "mysql": {}, "mariadb": {}, "postgresql": {}, "mongodb": {}, "redis": {}, "memcached": {}, "rabbitmq": {}, "kafka": {}, "zookeeper": {}, "elasticsearch": {}, "docker": {}, "go": {}, "bun": {}, "git": {}, "docker-compose": {}, "supervisor": {}, "pm2": {}, "node-exporter": {}, "prometheus": {}, "grafana": {},
 }
 
 func (o *Operations) enqueueSoftware(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
@@ -108,8 +109,27 @@ func fixedSoftwareCommand(request protocol.SoftwareRequest) (string, []string, e
 }
 
 func validateSoftwareRequest(request protocol.SoftwareRequest) error {
-	if request.Operation != "install" && request.Operation != "uninstall" && request.Operation != "preflight" && request.Operation != "inventory" || request.Version != "system" {
+	if request.Operation != "install" && request.Operation != "uninstall" && request.Operation != "upgrade" && request.Operation != "preflight" && request.Operation != "inventory" {
 		return errSoftwareInvalid
+	}
+	if request.Version != "system" {
+		item, ok := software.GetSoftware(strings.TrimSpace(request.Software))
+		if !ok || request.Operation == "inventory" {
+			return errSoftwareInvalid
+		}
+		versionSupported := false
+		for _, candidate := range item.Versions {
+			if candidate == request.Version {
+				versionSupported = true
+				break
+			}
+		}
+		if !versionSupported {
+			return errSoftwareInvalid
+		}
+		if _, artifactOK := item.Artifacts[request.Version]; !artifactOK && !strings.Contains(item.InstallMethod, "system-package") {
+			return errSoftwareInvalid
+		}
 	}
 	if target := strings.TrimSpace(request.TargetDir); target != "" && target != softwareDefaultTargetDir {
 		return errSoftwareInvalid
@@ -136,7 +156,7 @@ func fixedSoftwareInventoryCommand(request protocol.SoftwareRequest) (string, []
 		return "", nil, err
 	}
 	if runtime.GOOS == "windows" {
-		patterns := map[string]string{"java": "Java|Temurin|OpenJDK", "python": "Python", "nodejs": "Node.js", "nginx": "nginx", "mysql": "MySQL", "postgresql": "PostgreSQL", "redis": "Redis", "docker": "Docker Desktop"}
+		patterns := map[string]string{"java": "Java|Temurin|OpenJDK", "python": "Python", "nodejs": "Node.js", "nginx": "nginx", "openresty": "OpenResty", "mysql": "MySQL", "mariadb": "MariaDB", "postgresql": "PostgreSQL", "redis": "Redis", "docker": "Docker Desktop", "go": "Go Programming Language", "git": "Git", "docker-compose": "Docker Compose", "supervisor": "Supervisor", "pm2": "PM2", "node-exporter": "Node Exporter", "prometheus": "Prometheus", "grafana": "Grafana"}
 		pattern := patterns[strings.TrimSpace(request.Software)]
 		if pattern == "" {
 			return "", nil, errSoftwareInvalid
@@ -161,23 +181,34 @@ type softwareInventoryPackageSet struct {
 // families use different package names for the same product, especially Java,
 // Apache, MySQL/MariaDB, and Docker.
 var softwareInventoryPackages = map[string]softwareInventoryPackageSet{
-	"apache":        {Debian: []string{"apache2"}, RPM: []string{"httpd"}, Alpine: []string{"apache2"}},
-	"php":           {Debian: []string{"php", "php-fpm"}, RPM: []string{"php", "php-fpm"}, Alpine: []string{"php", "php-fpm"}},
-	"java":          {Debian: []string{"default-jre", "openjdk-21-jre", "openjdk-17-jre", "openjdk-11-jre", "openjdk-8-jre"}, RPM: []string{"java-21-openjdk", "java-17-openjdk", "java-11-openjdk", "java-1.8.0-openjdk"}, Alpine: []string{"openjdk21-jre", "openjdk17-jre", "openjdk11-jre", "openjdk8-jre"}},
-	"python":        {Debian: []string{"python3"}, RPM: []string{"python3"}, Alpine: []string{"python3"}},
-	"nodejs":        {Debian: []string{"nodejs"}, RPM: []string{"nodejs"}, Alpine: []string{"nodejs"}},
-	"nginx":         {Debian: []string{"nginx"}, RPM: []string{"nginx"}, Alpine: []string{"nginx"}},
-	"tomcat":        {Debian: []string{"tomcat10", "tomcat9", "tomcat"}, RPM: []string{"tomcat"}, Alpine: []string{"tomcat"}},
-	"mysql":         {Debian: []string{"mysql-server", "mysql-community-server", "mariadb-server"}, RPM: []string{"mysql-community-server", "mysql-server", "mariadb-server"}, Alpine: []string{"mysql", "mariadb"}},
-	"postgresql":    {Debian: []string{"postgresql"}, RPM: []string{"postgresql-server", "postgresql"}, Alpine: []string{"postgresql"}},
-	"mongodb":       {Debian: []string{"mongodb-org", "mongodb"}, RPM: []string{"mongodb-org", "mongodb"}, Alpine: []string{"mongodb"}},
-	"redis":         {Debian: []string{"redis-server"}, RPM: []string{"redis"}, Alpine: []string{"redis"}},
-	"memcached":     {Debian: []string{"memcached"}, RPM: []string{"memcached"}, Alpine: []string{"memcached"}},
-	"rabbitmq":      {Debian: []string{"rabbitmq-server"}, RPM: []string{"rabbitmq-server"}, Alpine: []string{"rabbitmq-server"}},
-	"kafka":         {Debian: []string{"kafka"}, RPM: []string{"kafka"}, Alpine: []string{"kafka"}},
-	"zookeeper":     {Debian: []string{"zookeeper"}, RPM: []string{"zookeeper"}, Alpine: []string{"zookeeper"}},
-	"elasticsearch": {Debian: []string{"elasticsearch"}, RPM: []string{"elasticsearch"}, Alpine: []string{"elasticsearch"}},
-	"docker":        {Debian: []string{"docker.io", "docker-ce", "docker-ce-cli"}, RPM: []string{"docker-ce", "moby-engine", "docker"}, Alpine: []string{"docker"}},
+	"apache":         {Debian: []string{"apache2"}, RPM: []string{"httpd"}, Alpine: []string{"apache2"}},
+	"openresty":      {Debian: []string{"openresty"}, RPM: []string{"openresty"}, Alpine: []string{"openresty"}},
+	"php":            {Debian: []string{"php", "php-fpm"}, RPM: []string{"php", "php-fpm"}, Alpine: []string{"php", "php-fpm"}},
+	"java":           {Debian: []string{"default-jre", "openjdk-21-jre", "openjdk-17-jre", "openjdk-11-jre", "openjdk-8-jre"}, RPM: []string{"java-21-openjdk", "java-17-openjdk", "java-11-openjdk", "java-1.8.0-openjdk"}, Alpine: []string{"openjdk21-jre", "openjdk17-jre", "openjdk11-jre", "openjdk8-jre"}},
+	"python":         {Debian: []string{"python3"}, RPM: []string{"python3"}, Alpine: []string{"python3"}},
+	"nodejs":         {Debian: []string{"nodejs"}, RPM: []string{"nodejs"}, Alpine: []string{"nodejs"}},
+	"nginx":          {Debian: []string{"nginx"}, RPM: []string{"nginx"}, Alpine: []string{"nginx"}},
+	"tomcat":         {Debian: []string{"tomcat10", "tomcat9", "tomcat"}, RPM: []string{"tomcat"}, Alpine: []string{"tomcat"}},
+	"mysql":          {Debian: []string{"mysql-server", "mysql-community-server", "mariadb-server"}, RPM: []string{"mysql-community-server", "mysql-server", "mariadb-server"}, Alpine: []string{"mysql", "mariadb"}},
+	"mariadb":        {Debian: []string{"mariadb-server"}, RPM: []string{"mariadb-server"}, Alpine: []string{"mariadb"}},
+	"postgresql":     {Debian: []string{"postgresql"}, RPM: []string{"postgresql-server", "postgresql"}, Alpine: []string{"postgresql"}},
+	"mongodb":        {Debian: []string{"mongodb-org", "mongodb"}, RPM: []string{"mongodb-org", "mongodb"}, Alpine: []string{"mongodb"}},
+	"redis":          {Debian: []string{"redis-server"}, RPM: []string{"redis"}, Alpine: []string{"redis"}},
+	"memcached":      {Debian: []string{"memcached"}, RPM: []string{"memcached"}, Alpine: []string{"memcached"}},
+	"rabbitmq":       {Debian: []string{"rabbitmq-server"}, RPM: []string{"rabbitmq-server"}, Alpine: []string{"rabbitmq-server"}},
+	"kafka":          {Debian: []string{"kafka"}, RPM: []string{"kafka"}, Alpine: []string{"kafka"}},
+	"zookeeper":      {Debian: []string{"zookeeper"}, RPM: []string{"zookeeper"}, Alpine: []string{"zookeeper"}},
+	"elasticsearch":  {Debian: []string{"elasticsearch"}, RPM: []string{"elasticsearch"}, Alpine: []string{"elasticsearch"}},
+	"docker":         {Debian: []string{"docker.io", "docker-ce", "docker-ce-cli"}, RPM: []string{"docker-ce", "moby-engine", "docker"}, Alpine: []string{"docker"}},
+	"go":             {Debian: []string{"golang"}, RPM: []string{"golang"}, Alpine: []string{"go"}},
+	"bun":            {Debian: []string{"bun"}, RPM: []string{"bun"}, Alpine: []string{"bun"}},
+	"git":            {Debian: []string{"git"}, RPM: []string{"git"}, Alpine: []string{"git"}},
+	"docker-compose": {Debian: []string{"docker-compose-plugin", "docker-compose"}, RPM: []string{"docker-compose-plugin", "docker-compose"}, Alpine: []string{"docker-cli-compose"}},
+	"supervisor":     {Debian: []string{"supervisor"}, RPM: []string{"supervisor"}, Alpine: []string{"supervisor"}},
+	"pm2":            {Debian: []string{"pm2"}, RPM: []string{"pm2"}, Alpine: []string{"pm2"}},
+	"node-exporter":  {Debian: []string{"prometheus-node-exporter"}, RPM: []string{"node_exporter"}, Alpine: []string{"node-exporter"}},
+	"prometheus":     {Debian: []string{"prometheus"}, RPM: []string{"prometheus"}, Alpine: []string{"prometheus"}},
+	"grafana":        {Debian: []string{"grafana"}, RPM: []string{"grafana"}, Alpine: []string{"grafana"}},
 }
 
 func softwareInventoryScript(packages softwareInventoryPackageSet) string {
@@ -189,13 +220,23 @@ func fixedSoftwarePackageCommand(request protocol.SoftwareRequest) (string, []st
 		return "", nil, err
 	}
 	if request.Operation == "preflight" {
+		if request.Version != "system" {
+			artifact, err := (software.ArtifactResolver{}).Resolve(context.Background(), request.Software, request.Version)
+			if err != nil {
+				return "", nil, errSoftwareInvalid
+			}
+			return "/bin/sh", []string{"-c", software.ArtifactPreflightCommand(artifact)}, nil
+		}
 		if runtime.GOOS == "windows" {
 			return "winget", []string{"--version"}, nil
 		}
 		return "/bin/sh", []string{"-c", "command -v apt-get >/dev/null 2>&1 || command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1 || command -v apk >/dev/null 2>&1"}, nil
 	}
 	if runtime.GOOS == "windows" {
-		ids := map[string]string{"java": "EclipseAdoptium.Temurin.21.JDK", "python": "Python.Python.3.12", "nodejs": "OpenJS.NodeJS.LTS", "nginx": "nginx.nginx", "mysql": "Oracle.MySQL", "postgresql": "PostgreSQL.PostgreSQL", "redis": "Redis.Redis", "docker": "Docker.DockerDesktop"}
+		if request.Version != "system" {
+			return "", nil, errSoftwareInvalid
+		}
+		ids := map[string]string{"java": "EclipseAdoptium.Temurin.21.JDK", "python": "Python.Python.3.12", "nodejs": "OpenJS.NodeJS.LTS", "nginx": "nginx.nginx", "openresty": "OpenResty.OpenResty", "mysql": "Oracle.MySQL", "mariadb": "MariaDB.Server", "postgresql": "PostgreSQL.PostgreSQL", "redis": "Redis.Redis", "docker": "Docker.DockerDesktop", "go": "GoLang.Go", "git": "Git.Git", "docker-compose": "Docker.DockerCompose", "grafana": "GrafanaLabs.Grafana"}
 		id := ids[strings.TrimSpace(request.Software)]
 		if id == "" {
 			return "", nil, errSoftwareInvalid
@@ -203,10 +244,23 @@ func fixedSoftwarePackageCommand(request protocol.SoftwareRequest) (string, []st
 		action := "install"
 		if request.Operation == "uninstall" {
 			action = "uninstall"
+		} else if request.Operation == "upgrade" {
+			action = "upgrade"
 		}
 		return "winget", []string{action, "--id", id, "--exact", "--silent", "--accept-source-agreements", "--accept-package-agreements"}, nil
 	}
-	packages := map[string]string{"apache": "apache2", "php": "php", "java": "openjdk", "python": "python3", "nodejs": "nodejs", "nginx": "nginx", "tomcat": "tomcat", "mysql": "mysql-server", "postgresql": "postgresql", "mongodb": "mongodb", "redis": "redis-server", "memcached": "memcached", "rabbitmq": "rabbitmq-server", "kafka": "kafka", "zookeeper": "zookeeper", "elasticsearch": "elasticsearch", "docker": "docker.io"}
+	packages := map[string]string{"apache": "apache2", "openresty": "openresty", "php": "php", "java": "openjdk", "python": "python3", "nodejs": "nodejs", "nginx": "nginx", "tomcat": "tomcat", "mysql": "mysql-server", "mariadb": "mariadb-server", "postgresql": "postgresql", "mongodb": "mongodb", "redis": "redis-server", "memcached": "memcached", "rabbitmq": "rabbitmq-server", "kafka": "kafka", "zookeeper": "zookeeper", "elasticsearch": "elasticsearch", "docker": "docker.io", "go": "golang", "bun": "bun", "git": "git", "docker-compose": "docker-compose-plugin", "supervisor": "supervisor", "pm2": "pm2", "node-exporter": "prometheus-node-exporter", "prometheus": "prometheus", "grafana": "grafana"}
+	if request.Version != "system" {
+		artifact, err := (software.ArtifactResolver{}).Resolve(context.Background(), request.Software, request.Version)
+		if err != nil {
+			return "", nil, errSoftwareInvalid
+		}
+		command, err := software.ArtifactCommand(request.Operation, request.Software, request.Version, artifact)
+		if err != nil {
+			return "", nil, errSoftwareInvalid
+		}
+		return "/bin/sh", []string{"-c", command}, nil
+	}
 	name := packages[strings.TrimSpace(request.Software)]
 	if name == "" {
 		return "", nil, errSoftwareInvalid
@@ -214,6 +268,9 @@ func fixedSoftwarePackageCommand(request protocol.SoftwareRequest) (string, []st
 	verb := "install"
 	if request.Operation == "uninstall" {
 		verb = "remove"
+	}
+	if request.Operation == "upgrade" {
+		return "/bin/sh", []string{"-c", "if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get install --only-upgrade -y -- " + name + "; elif command -v dnf >/dev/null 2>&1; then dnf upgrade -y -- " + name + "; elif command -v yum >/dev/null 2>&1; then yum update -y -- " + name + "; elif command -v apk >/dev/null 2>&1; then apk upgrade --no-cache " + name + "; else exit 127; fi"}, nil
 	}
 	command := "if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get " + verb + " -y -- " + name + "; elif command -v dnf >/dev/null 2>&1; then dnf " + verb + " -y -- " + name + "; elif command -v yum >/dev/null 2>&1; then yum " + verb + " -y -- " + name + "; elif command -v apk >/dev/null 2>&1; then apk " + map[string]string{"install": "add --no-cache", "remove": "del"}[verb] + " " + name + "; else exit 127; fi"
 	return "/bin/sh", []string{"-c", command}, nil
@@ -249,12 +306,17 @@ func SoftwareHelperCommand(args []string) (string, []string, error) {
 // SoftwareHelperSudoers returns exact sudoers command entries for the closed
 // software catalog. No wildcard arguments are used.
 func SoftwareHelperSudoers() string {
-	ids := []string{"apache", "php", "java", "python", "nodejs", "nginx", "tomcat", "mysql", "postgresql", "mongodb", "redis", "memcached", "rabbitmq", "kafka", "zookeeper", "elasticsearch", "docker"}
+	ids := []string{"apache", "openresty", "php", "java", "python", "nodejs", "nginx", "tomcat", "mysql", "mariadb", "postgresql", "mongodb", "redis", "memcached", "rabbitmq", "kafka", "zookeeper", "elasticsearch", "docker", "go", "bun", "git", "docker-compose", "supervisor", "pm2", "node-exporter", "prometheus", "grafana"}
 	parts := make([]string, 0, len(ids)*2)
-	for _, operation := range []string{"install", "uninstall"} {
+	for _, operation := range []string{"install", "upgrade", "uninstall"} {
 		for _, id := range ids {
 			parts = append(parts, softwareHelperBinary+" software-helper "+operation+" "+id+" system")
 		}
 	}
+	parts = append(parts,
+		softwareHelperBinary+" software-helper install nginx 1.30.1",
+		softwareHelperBinary+" software-helper upgrade nginx 1.30.1",
+		softwareHelperBinary+" software-helper uninstall nginx 1.30.1",
+	)
 	return "server-panel-v4-agent ALL=(root) NOPASSWD: " + strings.Join(parts, ", ") + "\n"
 }

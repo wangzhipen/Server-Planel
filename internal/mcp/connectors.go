@@ -325,6 +325,9 @@ func NewBuiltinRegistry(db *sql.DB, operations OperationsRunner, snapshots Docke
 	if err := registry.Register(NewDockerConnector(snapshots, docker)); err != nil {
 		return nil, err
 	}
+	if err := registry.Register(NewMutatingConnector(nil)); err != nil {
+		return nil, err
+	}
 	return registry, nil
 }
 

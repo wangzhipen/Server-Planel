@@ -7,6 +7,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/software"
 )
 
 func testManifest() Manifest {
@@ -156,6 +157,9 @@ func TestRegistryContractHashTracksManifestState(t *testing.T) {
 	if err := builtins.Register(NewDockerConnector(nil, nil)); err != nil {
 		t.Fatal(err)
 	}
+	if err := builtins.Register(NewMutatingConnector(nil)); err != nil {
+		t.Fatal(err)
+	}
 	if got, want := builtins.ContractHash(), ContractHash(); got != want {
 		t.Fatalf("builtin contract hash = %s, want %s", got, want)
 	}
@@ -189,5 +193,70 @@ func TestGatewayFailsClosedWithoutAudit(t *testing.T) {
 	gateway := NewGateway(registry, nil, nil)
 	if _, err := gateway.Invoke(context.Background(), User{ID: "admin", Role: "admin"}, "host-a", "linux.host.info", nil); !errors.Is(err, ErrAuditUnavailable) {
 		t.Fatalf("missing audit error = %v", err)
+	}
+}
+
+func TestMutatingToolsRequireAdminConfirmationAndUseServerRunner(t *testing.T) {
+	registry := NewRegistry(nil)
+	runner := MutationFunc(func(_ context.Context, request Request) (any, error) {
+		return map[string]any{"operation": request.Tool.Name, "verified": true}, nil
+	})
+	if err := registry.Register(NewMutatingConnector(runner)); err != nil {
+		t.Fatal(err)
+	}
+	resolver := hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "host-a", Enabled: true}), map[string][]string{"member": {"host-a"}})
+	auditor := &testAudit{}
+	gateway := NewGateway(registry, resolver, auditor)
+	args := map[string]any{"softwareId": "nginx", "confirm": true}
+	if _, err := gateway.Invoke(context.Background(), User{ID: "member", Role: "member"}, "host-a", "software.install", args); !errors.Is(err, ErrDenied) {
+		t.Fatalf("member mutation error = %v, want ErrDenied", err)
+	}
+	withoutConfirm := map[string]any{"softwareId": "nginx", "confirm": false}
+	if _, err := gateway.Invoke(context.Background(), User{ID: "admin", Role: "admin"}, "host-a", "software.install", withoutConfirm); !errors.Is(err, ErrConfirmation) {
+		t.Fatalf("missing confirmation error = %v, want ErrConfirmation", err)
+	}
+	value, err := gateway.Invoke(context.Background(), User{ID: "admin", Role: "admin"}, "host-a", "software.install", args)
+	if err != nil {
+		t.Fatalf("admin mutation error = %v", err)
+	}
+	if value.(map[string]any)["verified"] != true || len(auditor.events) != 3 || auditor.events[2].Outcome != "success" {
+		t.Fatalf("mutation result/audit = %#v / %#v", value, auditor.events)
+	}
+	if _, err := gateway.Invoke(context.Background(), User{ID: "admin", Role: "admin"}, "host-a", "software.uninstall", map[string]any{"softwareId": "nginx", "confirm": true}); !errors.Is(err, ErrInvalidArguments) {
+		t.Fatalf("L3 schema error = %v, want ErrInvalidArguments", err)
+	}
+	if _, err := gateway.Invoke(context.Background(), User{ID: "admin", Role: "admin"}, "host-a", "software.uninstall", map[string]any{"softwareId": "nginx", "confirm": true, "strongConfirm": false}); !errors.Is(err, ErrStrongConfirmation) {
+		t.Fatalf("L3 strong confirmation error = %v, want ErrStrongConfirmation", err)
+	}
+}
+
+func TestSoftwarePlanResolvesCatalogDependencies(t *testing.T) {
+	runner := NewStructuredMutationRunner(MutationCallbacks{Software: &software.Service{}})
+	manifest := mutatingManifest()
+	var tool ToolDefinition
+	for _, candidate := range manifest.Tools {
+		if candidate.Name == "software.plan" {
+			tool = candidate
+			break
+		}
+	}
+	result, err := runner.Run(context.Background(), Request{HostID: "host-a", Tool: tool, Arguments: map[string]any{"software": []any{"pm2"}}})
+	if err != nil {
+		t.Fatalf("software plan: %v", err)
+	}
+	steps := result.(map[string]any)["steps"].([]map[string]any)
+	if len(steps) != 2 || steps[0]["software"] != "nodejs" || steps[1]["software"] != "pm2" {
+		t.Fatalf("dependency order = %#v", steps)
+	}
+	result, err = runner.Run(context.Background(), Request{HostID: "host-a", Tool: tool, Arguments: map[string]any{"software": []any{map[string]any{"software": "nodejs", "version": "22"}, map[string]any{"software": "git", "version": "2.51"}}}})
+	if err != nil {
+		t.Fatalf("per software versions plan: %v", err)
+	}
+	steps = result.(map[string]any)["steps"].([]map[string]any)
+	if len(steps) != 2 || steps[0]["version"] != "22" || steps[1]["version"] != "2.51" {
+		t.Fatalf("per software versions = %#v", steps)
+	}
+	if _, err := runner.Run(context.Background(), Request{HostID: "host-a", Tool: tool, Arguments: map[string]any{"software": []any{}}}); !errors.Is(err, ErrInvalidArguments) {
+		t.Fatalf("empty plan error = %v, want ErrInvalidArguments", err)
 	}
 }
