@@ -1,0 +1,38 @@
+package runtimecontract
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestScanV8OnlyRuntimeExcludesTestsAndMigrationFixtures(t *testing.T) {
+	root := t.TempDir()
+	for _, path := range []string{"cmd/panel/main.go", "internal/migration/upgrade.go", "internal/runtimecontract/old_test.go", "frontend/src/app.test.tsx"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		content := `const route = "/api/v7/example"\n`
+		if err := os.WriteFile(filepath.Join(root, path), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report, err := ScanV8OnlyRuntime(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Findings) != 1 || report.Findings[0].Path != "cmd/panel/main.go" {
+		t.Fatalf("unexpected findings: %+v", report.Findings)
+	}
+}
+
+func TestFormatV8OnlyReport(t *testing.T) {
+	report := V8OnlyReport{Findings: []V8OnlyFinding{{Path: "internal/web/routes.go", Line: 10, Marker: MarkerAPIV4}}}
+	if output := FormatV8OnlyReport(report); !strings.Contains(output, "internal/web/routes.go:10") || !strings.Contains(output, string(MarkerAPIV4)) {
+		t.Fatalf("unexpected report: %s", output)
+	}
+	if output := FormatV8OnlyReport(V8OnlyReport{}); output != "v8-only gate: PASS" {
+		t.Fatalf("unexpected pass output: %s", output)
+	}
+}
