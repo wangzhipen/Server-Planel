@@ -76,6 +76,20 @@ func NewService(hosts HostReader, store Store, executor Executor) *Service {
 func (s *Service) Catalog() []Software { return ListCatalog() }
 func (s *Service) Bundles() []Bundle   { return ListBundles() }
 
+// Compatibility is the read-only resolver shared by the React market and AI
+// software tools. It applies host authorization before exposing platform or
+// version metadata so a caller cannot probe an unrelated host.
+func (s *Service) Compatibility(ctx context.Context, user hosts.User, hostID, softwareID, version string) (Compatibility, error) {
+	if s == nil || s.Hosts == nil {
+		return Compatibility{}, ErrUnavailable
+	}
+	host, err := s.Hosts.AuthorizeHost(user, hostID)
+	if err != nil {
+		return Compatibility{}, hosts.ErrDenied
+	}
+	return ResolveCompatibility(host, strings.TrimSpace(softwareID), strings.TrimSpace(version))
+}
+
 func (s *Service) Plan(bundleID, version string, componentVersions map[string]string, targetDir string) (Plan, error) {
 	return BuildBundlePlan(bundleID, version, componentVersions, targetDir)
 }

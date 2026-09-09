@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { v8Api, v8DatabaseBackupURL, v8FileURL, v8TerminalURL, type V8Host } from "@/api/v8";
 import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
@@ -429,70 +430,57 @@ export function HostWorkspacePage({
 }) {
   const { t } = useI18n();
   const { setSelectedHostId } = useAppStore();
-  const hosts = useAsync(
+  const workspace = useV8Query(
+    `workspace:${hostId}`,
     (signal) =>
       v8Api
-        .listHosts({ signal })
-        .then((response) =>
-          ({
-            ...requireSuccess(response, t("core.operationFailed")),
-            hosts: normalizeV8Hosts(response),
-          }),
-        ),
-    [],
-    { passSignal: true, dedupKey: "workspace-hosts" },
-  );
-  const host = hosts.data?.hosts.find((item) => item.id === hostId);
-  const capabilities = useAsync(
-    (signal) =>
-      v8Api
-        .getHostCapabilities(hostId, { signal })
+        .getHostWorkspace(hostId, { signal })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
         ),
     [hostId, t],
     {
-      enabled: Boolean(hosts.data && host),
-      passSignal: true,
-      dedupKey: "workspace-capabilities-" + hostId,
-      cacheTtlMs: 5000,
+      enabled: Boolean(hostId),
+      cacheTtlMs: 10000,
     },
   );
-  const connectionMode = String(host?.connectionMode || "agent").toLowerCase();
-  const agent = capabilities.data?.agent;
+  const host = workspace.data?.host;
+  const capabilities = workspace.data;
+  const connectionMode = String(host?.connectionMode || capabilities?.connection?.mode || "agent").toLowerCase();
+  const agent = capabilities?.agent;
   const hostReadyBase = Boolean(
-    capabilities.data &&
-    !capabilities.error &&
+    workspace.data &&
+    !workspace.error &&
     (connectionMode === "direct" || agent?.status === "online"),
   );
   const availabilityState = resolveHostAvailability({
-    hostsLoaded: Boolean(hosts.data),
-    hostsCount: hosts.data?.hosts.length || 0,
+    hostsLoaded: Boolean(workspace.data),
+    hostsCount: workspace.data ? 1 : 0,
     selectedHostId: hostId,
     selectedHostExists: Boolean(host),
     connectionMode,
     hostStatus: readHostStatus(host),
     agentStatus: agent?.status,
     capabilityReady: hostReadyBase,
-    capabilityKnown: Boolean(capabilities.data && !capabilities.error),
+    capabilityKnown: Boolean(workspace.data && !workspace.error),
   });
-  const hostReadyMessage = capabilities.loading
+  const hostReadyMessage = workspace.loading
     ? t("core.loading")
-    : capabilities.error
-      ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, connectionMode }) || errorMessage(capabilities.error, t)
+    : workspace.error
+      ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, connectionMode }) || errorMessage(workspace.error, t)
       : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, connectionMode });
   const connection = deriveHostConnection({
-    hostsLoaded: Boolean(hosts.data),
-    hostsCount: hosts.data?.hosts.length || 0,
+    hostsLoaded: Boolean(workspace.data),
+    hostsCount: workspace.data ? 1 : 0,
     selectedHostId: hostId,
     selectedHostExists: Boolean(host),
     connectionMode,
     hostStatus: readHostStatus(host),
     agentStatus: agent?.status,
     capabilityReady: hostReadyBase,
-    capabilityKnown: Boolean(capabilities.data && !capabilities.error),
-    loading: capabilities.loading || hosts.loading,
-    error: capabilities.error || hosts.error,
+    capabilityKnown: Boolean(workspace.data && !workspace.error),
+    loading: workspace.loading,
+    error: workspace.error,
   });
   const canUseCapability = (name: string) =>
     connectionMode === "direct"
@@ -595,7 +583,7 @@ export function HostWorkspacePage({
       {current === "overview" && (
         <WorkspaceOverview
           host={host}
-          capabilities={capabilities.data as unknown as JsonRecord | undefined}
+          capabilities={capabilities as unknown as JsonRecord | undefined}
           onNavigate={onNavigate}
         />
       )}

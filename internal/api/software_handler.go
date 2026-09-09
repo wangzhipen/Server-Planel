@@ -19,6 +19,7 @@ func NewSoftwareHandler(service *software.Service) *SoftwareHandler {
 
 func RegisterSoftwareRoutes(group *gin.RouterGroup, handler *SoftwareHandler) {
 	group.GET(generated.GinPath("software.catalog"), handler.Catalog)
+	group.GET(generated.GinPath("software.compatibility"), handler.Compatibility)
 	group.GET(generated.GinPath("software.installed"), handler.Installed)
 	group.POST(generated.GinPath("software.preflight"), handler.Preflight)
 	group.GET(generated.GinPath("software.tasks"), handler.List)
@@ -28,6 +29,25 @@ func RegisterSoftwareRoutes(group *gin.RouterGroup, handler *SoftwareHandler) {
 	group.POST(generated.GinPath("software.task.cancel"), handler.Cancel)
 	group.GET(generated.GinPath("software.task.logs"), handler.Logs)
 	group.GET(generated.GinPath("software.task.events"), handler.Events)
+}
+
+func (h *SoftwareHandler) Compatibility(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || h.service == nil {
+		return
+	}
+	hostID := strings.TrimSpace(c.Query("hostId"))
+	softwareID := strings.TrimSpace(c.Query("softwareId"))
+	if hostID == "" || softwareID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "hostId and softwareId required"})
+		return
+	}
+	result, err := h.service.Compatibility(c.Request.Context(), actor, hostID, softwareID, c.Query("version"))
+	if err != nil {
+		h.error(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "compatibility": result})
 }
 
 func (h *SoftwareHandler) Catalog(c *gin.Context) {

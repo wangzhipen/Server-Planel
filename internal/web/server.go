@@ -513,7 +513,7 @@ func v8RoutePermission(path, method string) (string, bool) {
 	if path == "/api/v8/software/catalog" && method == http.MethodGet || path == "/api/v8/software/tasks" && method == http.MethodGet {
 		return "authenticated", true
 	}
-	if path == "/api/v8/software/tasks" && method == http.MethodPost || path == "/api/v8/software/installed" && method == http.MethodGet || path == "/api/v8/software/preflight" && method == http.MethodPost {
+	if path == "/api/v8/software/tasks" && method == http.MethodPost || path == "/api/v8/software/installed" && method == http.MethodGet || path == "/api/v8/software/preflight" && method == http.MethodPost || path == "/api/v8/software/compatibility" && method == http.MethodGet {
 		return "host-access", true
 	}
 	if strings.HasPrefix(path, "/api/v8/software/tasks/") {
@@ -652,6 +652,8 @@ func v8RoutePermission(path, method string) (string, bool) {
 			case len(parts) == 3 && parts[1] == "docker" && parts[2] == "logs" && method == http.MethodGet:
 				return "host-access", true
 			case len(parts) == 2 && parts[1] == "capabilities" && method == http.MethodGet:
+				return "host-access", true
+			case len(parts) == 2 && parts[1] == "workspace" && method == http.MethodGet:
 				return "host-access", true
 			case len(parts) == 3 && parts[1] == "monitor" && parts[2] == "current" && method == http.MethodGet:
 				return "host-access", true

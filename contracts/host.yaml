@@ -34,6 +34,11 @@ routes:
     path: /api/v8/hosts/{hostId}/capabilities
     response: V8HostCapabilities
     permission: host-access
+  - name: hosts.workspace
+    method: GET
+    path: /api/v8/hosts/{hostId}/workspace
+    response: V8HostWorkspace
+    permission: host-access
   - name: hosts.operations
     method: POST
     path: /api/v8/hosts/{hostId}/operations/{area}
@@ -120,6 +125,19 @@ schema:
       system: V8HostSystemInfo
       software: V8HostSoftwareCapability[]
       services: V8HostServiceCapability[]
+  V8HostWorkspace:
+    fields:
+      success: boolean
+      hostId: string
+      host: V8Host
+      agent: V8HostAgentStatus
+      system: V8HostSystemInfo
+      software: V8HostSoftwareCapability[]
+      services: V8HostServiceCapability[]
+      connection: object
+      platform: object
+      health: object
+      permissions: string[]
   V8HostOperationRequest:
     fields:
       area: string

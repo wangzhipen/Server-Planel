@@ -70,6 +70,7 @@ import type {
   V8Host,
   V8HostInput,
   V8HostCapabilities,
+  V8HostWorkspace,
   V8HostOperationRequest,
   V8HostOperationResult,
   V8HostList,
@@ -86,6 +87,7 @@ import type {
   V8ServiceActionRequest,
   V8ServiceList,
   V8Result,
+  V8SoftwareCompatibility,
 } from "./generated/v8";
 
 type V8Client = typeof SERVER_PANEL_V8_API;
@@ -164,6 +166,7 @@ export type {
   V8Host,
   V8HostInput,
   V8HostCapabilities,
+  V8HostWorkspace,
   V8HostOperationRequest,
   V8HostOperationResult,
   V8HostList,
@@ -180,6 +183,7 @@ export type {
   V8ServiceActionRequest,
   V8ServiceList,
   V8Result,
+  V8SoftwareCompatibility,
 };
 
 export const v8Api: V8Client = globalThis.SERVER_PANEL_V8_API;

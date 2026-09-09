@@ -6,6 +6,11 @@ routes:
     path: /api/v8/software/catalog
     response: V8SoftwareCatalog
     permission: authenticated
+  - name: software.compatibility
+    method: GET
+    path: /api/v8/software/compatibility
+    response: V8SoftwareCompatibility
+    permission: host-access
   - name: software.installed
     method: GET
     path: /api/v8/software/installed
@@ -58,6 +63,10 @@ schema:
     fields:
       success: boolean
       software: object[]
+  V8SoftwareCompatibility:
+    fields:
+      success: boolean
+      compatibility: object
   V8SoftwareInstalled:
     fields:
       success: boolean

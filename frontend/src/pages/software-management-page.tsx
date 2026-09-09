@@ -12,6 +12,7 @@ import {
 import { v8Api, type V8Host } from "@/api/v8";
 import { hasCapability } from "@/api/capabilities";
 import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useAppStore } from "@/stores/app-store";
 import { useI18n } from "@/i18n";
@@ -100,32 +101,32 @@ function useSoftwareHost(preferredHostId?: string) {
     else if (!hostId && hosts.data?.hosts[0])
       setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
   }, [hostId, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
-  const host = hosts.data?.hosts.find((item) => item.id === hostId);
-  const capabilities = useAsync(
+  const workspace = useV8Query(
+    `software-workspace:${hostId || "none"}`,
     (signal) =>
       hostId
         ? v8Api
-            .getHostCapabilities(hostId, { signal })
+            .getHostWorkspace(hostId, { signal })
             .then((response) =>
               requireSuccess(response, t("core.operationFailed")),
             )
         : Promise.resolve(undefined),
     [hostId],
     {
-      enabled: Boolean(hostId && hosts.data && host),
-      passSignal: true,
-      dedupKey: hostId ? `software-capabilities:${hostId}` : undefined,
-      cacheTtlMs: 5000,
+      enabled: Boolean(hostId),
+      cacheTtlMs: 10000,
     },
   );
+  const host = hosts.data?.hosts.find((item) => item.id === hostId) || workspace.data?.host;
+  const capabilities = workspace.data;
   const mode = String(host?.connectionMode || "agent").toLowerCase();
   const ready = Boolean(
     hostId &&
-    capabilities.data &&
-    !capabilities.error &&
-    (mode === "direct" || capabilities.data.agent.status === "online") &&
+    capabilities &&
+    !workspace.error &&
+    (mode === "direct" || capabilities.agent.status === "online") &&
     (mode === "direct" ||
-      hasCapability(capabilities.data.agent.capabilities, "software")),
+      hasCapability(capabilities.agent.capabilities, "software")),
   );
   const availabilityState = resolveHostAvailability({
     hostsLoaded: hosts.data !== undefined,
@@ -134,14 +135,14 @@ function useSoftwareHost(preferredHostId?: string) {
     selectedHostExists: hostId ? Boolean(host) : undefined,
     connectionMode: mode,
     hostStatus: readHostStatus(host),
-    agentStatus: capabilities.data?.agent.status,
+    agentStatus: capabilities?.agent.status,
     capabilityReady: ready,
-    capabilityKnown: Boolean(capabilities.data && !capabilities.error),
+    capabilityKnown: Boolean(capabilities && !workspace.error),
   });
-  const message = capabilities.loading
+  const message = workspace.loading
     ? t("core.loading")
-    : capabilities.error
-      ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "software", connectionMode: mode }) || errorMessage(capabilities.error, t)
+    : workspace.error
+      ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "software", connectionMode: mode }) || errorMessage(workspace.error, t)
       : hostAvailabilityMessage(availabilityState, t, {
           isAdmin: true,
           capability: "software",
@@ -152,7 +153,7 @@ function useSoftwareHost(preferredHostId?: string) {
     host,
     hostId,
     setSelectedHostId,
-    capabilities,
+    capabilities: workspace,
     ready,
     message,
     availabilityState,
@@ -219,7 +220,24 @@ export function SoftwareManagementPage({
       ),
     [catalog.data, selectedId],
   );
-  const versions = Array.isArray(selected?.versions)
+  const compatibility = useV8Query(
+    `software-compatibility:${host.hostId || "none"}:${selectedId || "none"}`,
+    (signal) =>
+      host.hostId && selectedId
+        ? v8Api
+            .getSoftwareCompatibility(host.hostId, selectedId, undefined, { signal })
+            .then((response) => requireSuccess(response, t("core.operationFailed")))
+        : Promise.resolve(undefined),
+    [host.hostId, selectedId, ready],
+    {
+      enabled: Boolean(host.hostId && selectedId && ready),
+      cacheTtlMs: 10000,
+    },
+  );
+  const compatibilityRecord = (compatibility.data?.compatibility || {}) as Record<string, unknown>;
+  const versions = Array.isArray(compatibilityRecord.versions)
+    ? (compatibilityRecord.versions as unknown[])
+    : Array.isArray(selected?.versions)
     ? (selected.versions as unknown[])
     : [];
   const hasActiveTask = rows(tasks.data, "tasks").some(
@@ -232,15 +250,16 @@ export function SoftwareManagementPage({
       setSelectedId(display(rows(catalog.data, "software")[0].id));
   }, [catalog.data, selectedId]);
   useEffect(() => {
-    if (selected)
-      setVersion(
-        display(
-          selected.defaultVersion === undefined
-            ? versions[0]
-            : selected.defaultVersion,
-        ),
-      );
-  }, [selected, versions]);
+    if (!selected) return;
+    const recommended = display(compatibilityRecord.recommended);
+    const catalogDefault = display(selected.defaultVersion);
+    const next = versions.map(String).includes(recommended)
+      ? recommended
+      : versions.map(String).includes(catalogDefault)
+        ? catalogDefault
+        : display(versions[0]);
+    setVersion(next);
+  }, [selected, versions, compatibilityRecord.recommended]);
   useTaskPolling({
     enabled: Boolean(host.hostId && ready && hasActiveTask),
     intervalMs: 3000,
@@ -392,6 +411,17 @@ export function SoftwareManagementPage({
                 {display(selected.description)} · {t("core.source")}:
                 {display(selected.source)}
               </p>
+              {compatibility.data && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {display(compatibilityRecord.platform ? JSON.stringify(compatibilityRecord.platform) : "")}
+                  {compatibilityRecord.recommended ? ` · 推荐 ${display(compatibilityRecord.recommended)}` : ""}
+                </p>
+              )}
+              {compatibility.error && (
+                <p className="mt-2 text-xs text-amber-600" role="status">
+                  {errorMessage(compatibility.error, t)}
+                </p>
+              )}
             </div>
           )}
         </CardContent>

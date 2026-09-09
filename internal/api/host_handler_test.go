@@ -2,13 +2,17 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	agentmodel "github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	v8server "github.com/dapenginfo/server-panel-v4/internal/server"
+	agentservice "github.com/dapenginfo/server-panel-v4/internal/service/agent"
 	hostservice "github.com/dapenginfo/server-panel-v4/internal/service/host"
 	"github.com/gin-gonic/gin"
 )
@@ -16,10 +20,10 @@ import (
 type handlerRepository struct{}
 
 func (handlerRepository) List(context.Context, hosts.User) ([]hosts.Host, error) {
-	return []hosts.Host{{ID: "host-1", Name: "A", Address: "192.0.2.1", CredentialID: "must-not-leak", Enabled: true}}, nil
+	return []hosts.Host{{ID: "host-1", Name: "A", Address: "192.0.2.1", OS: "CentOS 7 x86_64", ConnectionMode: "direct", CredentialID: "must-not-leak", Enabled: true}}, nil
 }
 func (handlerRepository) Get(context.Context, hosts.User, string) (hosts.Host, error) {
-	return hosts.Host{ID: "host-1", Name: "A", Address: "192.0.2.1", CredentialID: "must-not-leak", Enabled: true}, nil
+	return hosts.Host{ID: "host-1", Name: "A", Address: "192.0.2.1", OS: "CentOS 7 x86_64", ConnectionMode: "direct", CredentialID: "must-not-leak", Enabled: true}, nil
 }
 
 type handlerWriter struct {
@@ -85,5 +89,40 @@ func TestHostHandlerRejectsMemberMutation(t *testing.T) {
 	engine.ServeHTTP(record, request)
 	if record.Code != http.StatusForbidden {
 		t.Fatalf("member mutation status=%d body=%s", record.Code, record.Body.String())
+	}
+}
+
+type workspaceAgentAccess struct{}
+
+func (workspaceAgentAccess) AuthorizeHost(_ hosts.User, hostID string) (hosts.Host, error) {
+	return hosts.Host{ID: hostID, Name: "workspace", Address: "192.0.2.1", OS: "CentOS 7 x86_64", ConnectionMode: "direct", Enabled: true}, nil
+}
+
+type workspaceAgents struct{}
+
+func (workspaceAgents) ByHost(context.Context, string) (agentmodel.Record, error) {
+	return agentmodel.Record{}, sql.ErrNoRows
+}
+
+type workspaceMonitor struct{}
+
+func (workspaceMonitor) Collect(context.Context, hosts.User, string) (monitoring.Sample, error) {
+	return monitoring.Sample{Hostname: "workspace", OS: "CentOS", OSVersion: "7", Kernel: "3.10", Architecture: "x86_64"}, nil
+}
+
+func TestHostHandlerWorkspaceReturnsSingleHostContext(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	engine.Use(func(c *gin.Context) {
+		c.Set("server.panel.principal", v8server.Principal{ID: "admin", Role: "admin"})
+		c.Next()
+	})
+	access := workspaceAgentAccess{}
+	agent := agentservice.NewService(access, workspaceAgents{}, nil, agentservice.Options{Monitor: workspaceMonitor{}})
+	RegisterHostRoutes(engine.Group("/api/v8"), NewHostHandler(hostservice.NewHostService(handlerRepository{}), agent))
+	record := httptest.NewRecorder()
+	engine.ServeHTTP(record, httptest.NewRequest(http.MethodGet, "/api/v8/hosts/host-1/workspace", nil))
+	if record.Code != http.StatusOK || !strings.Contains(record.Body.String(), `"platform"`) || !strings.Contains(record.Body.String(), `"packageManager":"yum"`) {
+		t.Fatalf("status=%d body=%s", record.Code, record.Body.String())
 	}
 }

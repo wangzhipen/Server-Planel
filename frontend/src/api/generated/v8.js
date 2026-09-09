@@ -65,6 +65,7 @@
   function deleteHost(hostID, payload, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}", "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "DELETE" }), payload)); }
   function getDashboardOperations(options) { return request("/api/v8/dashboard/operations", options); }
   function getHostCapabilities(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/capabilities", "{hostId}", hostID), hostID, options); }
+  function getHostWorkspace(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/workspace", "{hostId}", hostID), hostID, options); }
   function runHostOperation(hostID, area, payload, options) { var path = pathWithID(pathWithID("/api/v8/hosts/{hostId}/operations/{area}", "{hostId}", hostID), "{area}", area); return hostRequest(path, hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getMonitorCurrent(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/monitor/current", "{hostId}", hostID), hostID, options); }
   function getMonitorHistory(hostID, range, options) { var path = pathWithID("/api/v8/hosts/{hostId}/monitor/history", "{hostId}", hostID) + "?range=" + encodeURIComponent(range || "1h"); return hostRequest(path, hostID, options); }
@@ -187,6 +188,7 @@
   function saveSettings(payload, options) { return request("/api/v8/settings/panel", jsonOptions(Object.assign({}, options, { method: "PUT" }), payload)); }
   function getFeatures(options) { return request("/api/v8/features", options); }
   function listSoftwareCatalog(options) { return request("/api/v8/software/catalog", options); }
+  function getSoftwareCompatibility(hostID, softwareID, version, options) { var query = { hostId: hostID, softwareId: softwareID }; if (version) query.version = version; return hostRequest("/api/v8/software/compatibility" + querySuffix(query), hostID, options); }
   function listInstalledSoftware(hostID, options) { return hostRequest("/api/v8/software/installed?hostId=" + encodeURIComponent(hostID), hostID, options); }
   function preflightSoftware(payload, options) { return hostRequest("/api/v8/software/preflight", payload.hostId, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function listSoftwareTasks(options) { return request("/api/v8/software/tasks" + querySuffix(options && options.query), options); }
@@ -213,7 +215,7 @@
   root.SERVER_PANEL_V8_API = Object.freeze({
     getCurrentSession: getCurrentSession, listCredentials: listCredentials,
     listHosts: listHosts, createHost: createHost, getHost: getHost, updateHost: updateHost, deleteHost: deleteHost,
-    getDashboardOperations: getDashboardOperations, getHostCapabilities: getHostCapabilities, runHostOperation: runHostOperation,
+    getDashboardOperations: getDashboardOperations, getHostCapabilities: getHostCapabilities, getHostWorkspace: getHostWorkspace, runHostOperation: runHostOperation,
     getMonitorCurrent: getMonitorCurrent, getMonitorHistory: getMonitorHistory,
     listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService, serviceAction: serviceAction,
     getDockerSnapshot: getDockerSnapshot, getDockerLogs: getDockerLogs, dockerAction: dockerAction,
@@ -230,7 +232,7 @@
     listAudit: listAudit, listUsers: listUsers, createUser: createUser, updateUser: updateUser, resetUserPassword: resetUserPassword, deleteUser: deleteUser,
     listUserHosts: listUserHosts, grantUserHost: grantUserHost, revokeUserHost: revokeUserHost, getSettings: getSettings, saveSettings: saveSettings,
     getFeatures: getFeatures,
-    listSoftwareCatalog: listSoftwareCatalog, listInstalledSoftware: listInstalledSoftware, preflightSoftware: preflightSoftware,
+    listSoftwareCatalog: listSoftwareCatalog, getSoftwareCompatibility: getSoftwareCompatibility, listInstalledSoftware: listInstalledSoftware, preflightSoftware: preflightSoftware,
     listSoftwareTasks: listSoftwareTasks, createSoftwareTask: createSoftwareTask, getSoftwareTask: getSoftwareTask, startSoftwareTask: startSoftwareTask,
     cancelSoftwareTask: cancelSoftwareTask, getSoftwareTaskLogs: getSoftwareTaskLogs, getSoftwareTaskEvents: getSoftwareTaskEvents,
     listDatabaseDatabases: listDatabaseDatabases, listDatabaseUsers: listDatabaseUsers, listDatabasePermissions: listDatabasePermissions,
@@ -244,6 +246,6 @@
     getBackupOverview: getBackupOverview, listBackupArtifacts: listBackupArtifacts, getBackupArtifact: getBackupArtifact, downloadBackupArtifact: downloadBackupArtifact, createBackupArtifact: createBackupArtifact, verifyBackupArtifact: verifyBackupArtifact, deleteBackupArtifact: deleteBackupArtifact,
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
-    contractHash: "c854bf5a4624523967ddc0a6c3effbe7cdaa5fe509f075739debdece43098ecf"
+    contractHash: "c6910386828ada549bb9ee9ebfdd421177517c92799b9bc76305f9dfed56f24b"
   });
 })(globalThis);

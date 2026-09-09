@@ -97,6 +97,9 @@ func (r *StructuredMutationRunner) Run(ctx context.Context, request Request) (an
 		}
 		steps := make([]map[string]any, 0, len(values))
 		requestedVersion, _ := request.Arguments["version"].(string)
+		if policy, ok := request.Arguments["versionPolicy"].(string); ok && strings.TrimSpace(policy) != "" {
+			requestedVersion = policy
+		}
 		seen := map[string]bool{}
 		var add func(string, string) error
 		add = func(name, version string) error {
@@ -113,19 +116,11 @@ func (r *StructuredMutationRunner) Run(ctx context.Context, request Request) (an
 					return err
 				}
 			}
-			if strings.TrimSpace(version) == "" {
-				version = item.DefaultVersion
+			resolvedVersion, resolveErr := software.ResolveVersion(item, version)
+			if resolveErr != nil {
+				return resolveErr
 			}
-			valid := false
-			for _, candidate := range item.Versions {
-				if candidate == version {
-					valid = true
-					break
-				}
-			}
-			if !valid {
-				return software.ErrInvalidVersion
-			}
+			version = resolvedVersion
 			if itemService := r.Callbacks.Software; itemService != nil && itemService.Hosts != nil && itemService.Store != nil {
 				preflight, err := itemService.Preflight(ctx, user, request.HostID, software.DefaultTargetDir, item.ID, version)
 				if err != nil {
@@ -151,6 +146,9 @@ func (r *StructuredMutationRunner) Run(ctx context.Context, request Request) (an
 				if explicit, ok := typed["version"].(string); ok {
 					version = explicit
 				}
+				if policy, ok := typed["versionPolicy"].(string); ok && strings.TrimSpace(policy) != "" {
+					version = policy
+				}
 			default:
 				return nil, ErrInvalidArguments
 			}
@@ -166,13 +164,22 @@ func (r *StructuredMutationRunner) Run(ctx context.Context, request Request) (an
 		if r.Callbacks.Software == nil {
 			return nil, ErrMutationUnavailable
 		}
-		softwareID := request.Arguments["software"].(string)
+		softwareID, ok := request.Arguments["software"].(string)
+		if !ok || strings.TrimSpace(softwareID) == "" {
+			return nil, ErrInvalidArguments
+		}
 		item, ok := software.GetSoftware(softwareID)
 		if !ok {
 			return nil, software.ErrUnsupportedSoftware
 		}
 		if request.Tool.Name == "software.versions" {
-			return map[string]any{"software": item.ID, "versions": item.Versions, "latestVersion": item.LatestVersion, "verified": true}, nil
+			versions := item.Versions
+			if r.Callbacks.Software.Hosts != nil {
+				if host, err := r.Callbacks.Software.Hosts.AuthorizeHost(user, request.HostID); err == nil {
+					versions = software.SupportedVersions(host, item)
+				}
+			}
+			return map[string]any{"software": item.ID, "versions": versions, "latestVersion": item.LatestVersion, "recommended": item.LatestVersion, "verified": true}, nil
 		}
 		return map[string]any{"software": item, "verified": true}, nil
 	case "software.detect":
@@ -223,6 +230,16 @@ func (r *StructuredMutationRunner) softwareTask(ctx context.Context, user hosts.
 		softwareID, _ = request.Arguments["softwareId"].(string)
 	}
 	version, _ := request.Arguments["version"].(string)
+	if policy, ok := request.Arguments["versionPolicy"].(string); ok && strings.TrimSpace(policy) != "" {
+		version = policy
+	}
+	if item, ok := software.GetSoftware(softwareID); ok {
+		resolved, resolveErr := software.ResolveVersion(item, version)
+		if resolveErr != nil {
+			return nil, resolveErr
+		}
+		version = resolved
+	}
 	targetDir, _ := request.Arguments["targetDir"].(string)
 	if strings.TrimSpace(targetDir) == "" {
 		targetDir = software.DefaultTargetDir
@@ -377,11 +394,11 @@ func mutatingManifest() Manifest {
 		{Name: "software.search", Description: "Search the server owned software catalog", Connector: ConnectorV8Operations, Permission: "host.read", ReadOnly: true, Risk: "L1", InputSchema: Schema{Type: "object", Properties: map[string]SchemaProperty{"query": text("Catalog search text")}}, OutputSchema: Schema{Type: "object"}},
 		{Name: "software.info", Description: "Read one software catalog entry", Connector: ConnectorV8Operations, Permission: "host.read", ReadOnly: true, Risk: "L1", InputSchema: Schema{Type: "object", Required: []string{"software"}, Properties: map[string]SchemaProperty{"software": text("Catalog software identifier")}}, OutputSchema: Schema{Type: "object"}},
 		{Name: "software.versions", Description: "List supported versions from the software catalog", Connector: ConnectorV8Operations, Permission: "host.read", ReadOnly: true, Risk: "L1", InputSchema: Schema{Type: "object", Required: []string{"software"}, Properties: map[string]SchemaProperty{"software": text("Catalog software identifier")}}, OutputSchema: Schema{Type: "object"}},
-		{Name: "software.plan", Description: "Build an ordered multi software plan from the catalog", Connector: ConnectorV8Operations, Permission: "host.read", ReadOnly: true, Risk: "L1", InputSchema: Schema{Type: "object", Required: []string{"software"}, Properties: map[string]SchemaProperty{"software": {Type: "array", Description: "Catalog software identifiers in requested dependency order"}, "version": text("Common catalog version when applicable")}}, OutputSchema: Schema{Type: "object"}},
+		{Name: "software.plan", Description: "Build an ordered multi software plan from the catalog", Connector: ConnectorV8Operations, Permission: "host.read", ReadOnly: true, Risk: "L1", InputSchema: Schema{Type: "object", Required: []string{"software"}, Properties: map[string]SchemaProperty{"software": {Type: "array", Description: "Catalog software identifiers in requested dependency order"}, "version": text("Common catalog version when applicable"), "versionPolicy": text("latest or recommended; stable/lts require catalog channel metadata")}}, OutputSchema: Schema{Type: "object"}},
 		{Name: "software.detect", Description: "Detect installed catalog software and versions", Connector: ConnectorV8Operations, Permission: "host.read", ReadOnly: true, Risk: "L1", InputSchema: Schema{Type: "object"}, OutputSchema: Schema{Type: "object"}},
-		{Name: "software.install", Description: "Install catalog software through the V8 task executor", Connector: ConnectorV8Operations, Permission: "host.write", Risk: "L2", InputSchema: mutationSchema([]string{"software"}, map[string]SchemaProperty{"software": text("Catalog software identifier"), "softwareId": text("Deprecated alias for software"), "version": text("Catalog version"), "options": object("Catalog-owned install options"), "targetDir": text("Validated deployment target")}, false), OutputSchema: Schema{Type: "object"}},
-		{Name: "software.upgrade", Description: "Upgrade catalog software through the V8 task executor", Connector: ConnectorV8Operations, Permission: "host.write", Risk: "L2", InputSchema: mutationSchema([]string{"software"}, map[string]SchemaProperty{"software": text("Catalog software identifier"), "softwareId": text("Deprecated alias for software"), "version": text("Catalog version"), "options": object("Catalog-owned upgrade options"), "targetDir": text("Validated deployment target")}, false), OutputSchema: Schema{Type: "object"}},
-		{Name: "software.uninstall", Description: "Uninstall catalog software through the V8 task executor", Connector: ConnectorV8Operations, Permission: "host.write", Risk: "L3", InputSchema: mutationSchema([]string{"software", "strongConfirm"}, map[string]SchemaProperty{"software": text("Catalog software identifier"), "softwareId": text("Deprecated alias for software"), "version": text("Catalog version"), "options": object("Catalog-owned uninstall options"), "targetDir": text("Validated deployment target")}, true), OutputSchema: Schema{Type: "object"}},
+		{Name: "software.install", Description: "Install catalog software through the V8 task executor", Connector: ConnectorV8Operations, Permission: "host.write", Risk: "L2", InputSchema: mutationSchema([]string{"software"}, map[string]SchemaProperty{"software": text("Catalog software identifier"), "softwareId": text("Deprecated alias for software"), "version": text("Catalog version"), "versionPolicy": text("latest or recommended; stable/lts require catalog channel metadata"), "options": object("Catalog-owned install options"), "targetDir": text("Validated deployment target")}, false), OutputSchema: Schema{Type: "object"}},
+		{Name: "software.upgrade", Description: "Upgrade catalog software through the V8 task executor", Connector: ConnectorV8Operations, Permission: "host.write", Risk: "L2", InputSchema: mutationSchema([]string{"software"}, map[string]SchemaProperty{"software": text("Catalog software identifier"), "softwareId": text("Deprecated alias for software"), "version": text("Catalog version"), "versionPolicy": text("latest or recommended; stable/lts require catalog channel metadata"), "options": object("Catalog-owned upgrade options"), "targetDir": text("Validated deployment target")}, false), OutputSchema: Schema{Type: "object"}},
+		{Name: "software.uninstall", Description: "Uninstall catalog software through the V8 task executor", Connector: ConnectorV8Operations, Permission: "host.write", Risk: "L3", InputSchema: mutationSchema([]string{"software", "strongConfirm"}, map[string]SchemaProperty{"software": text("Catalog software identifier"), "softwareId": text("Deprecated alias for software"), "version": text("Catalog version"), "versionPolicy": text("latest or recommended; stable/lts require catalog channel metadata"), "options": object("Catalog-owned uninstall options"), "targetDir": text("Validated deployment target")}, true), OutputSchema: Schema{Type: "object"}},
 		{Name: "software.status", Description: "Read the catalog software service status", Connector: ConnectorV8Operations, Permission: "host.read", ReadOnly: true, Risk: "L1", InputSchema: Schema{Type: "object", Required: []string{"software"}, Properties: map[string]SchemaProperty{"software": text("Catalog software identifier")}}, OutputSchema: Schema{Type: "object"}},
 		{Name: "software.start", Description: "Start a catalog software service", Connector: ConnectorV8Operations, Permission: "host.write", Risk: "L2", InputSchema: mutationSchema([]string{"software"}, map[string]SchemaProperty{"software": text("Catalog software identifier")}, false), OutputSchema: Schema{Type: "object"}},
 		{Name: "software.stop", Description: "Stop a catalog software service", Connector: ConnectorV8Operations, Permission: "host.write", Risk: "L2", InputSchema: mutationSchema([]string{"software"}, map[string]SchemaProperty{"software": text("Catalog software identifier")}, false), OutputSchema: Schema{Type: "object"}},

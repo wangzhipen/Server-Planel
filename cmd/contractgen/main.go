@@ -168,6 +168,7 @@ func generatedClient(hash string) string {
   function deleteHost(hostID, payload, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "DELETE" }), payload)); }
   function getDashboardOperations(options) { return request(%q, options); }
   function getHostCapabilities(hostID, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID), hostID, options); }
+  function getHostWorkspace(hostID, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID), hostID, options); }
   function runHostOperation(hostID, area, payload, options) { var path = pathWithID(pathWithID(%q, "{hostId}", hostID), "{area}", area); return hostRequest(path, hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getMonitorCurrent(hostID, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID), hostID, options); }
   function getMonitorHistory(hostID, range, options) { var path = pathWithID(%q, "{hostId}", hostID) + "?range=" + encodeURIComponent(range || "1h"); return hostRequest(path, hostID, options); }
@@ -290,6 +291,7 @@ func generatedClient(hash string) string {
   function saveSettings(payload, options) { return request("/api/v8/settings/panel", jsonOptions(Object.assign({}, options, { method: "PUT" }), payload)); }
   function getFeatures(options) { return request("/api/v8/features", options); }
   function listSoftwareCatalog(options) { return request("/api/v8/software/catalog", options); }
+  function getSoftwareCompatibility(hostID, softwareID, version, options) { var query = { hostId: hostID, softwareId: softwareID }; if (version) query.version = version; return hostRequest("/api/v8/software/compatibility" + querySuffix(query), hostID, options); }
   function listInstalledSoftware(hostID, options) { return hostRequest("/api/v8/software/installed?hostId=" + encodeURIComponent(hostID), hostID, options); }
   function preflightSoftware(payload, options) { return hostRequest("/api/v8/software/preflight", payload.hostId, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function listSoftwareTasks(options) { return request("/api/v8/software/tasks" + querySuffix(options && options.query), options); }
@@ -316,7 +318,7 @@ func generatedClient(hash string) string {
   root.SERVER_PANEL_V8_API = Object.freeze({
     getCurrentSession: getCurrentSession, listCredentials: listCredentials,
     listHosts: listHosts, createHost: createHost, getHost: getHost, updateHost: updateHost, deleteHost: deleteHost,
-    getDashboardOperations: getDashboardOperations, getHostCapabilities: getHostCapabilities, runHostOperation: runHostOperation,
+    getDashboardOperations: getDashboardOperations, getHostCapabilities: getHostCapabilities, getHostWorkspace: getHostWorkspace, runHostOperation: runHostOperation,
     getMonitorCurrent: getMonitorCurrent, getMonitorHistory: getMonitorHistory,
     listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService, serviceAction: serviceAction,
     getDockerSnapshot: getDockerSnapshot, getDockerLogs: getDockerLogs, dockerAction: dockerAction,
@@ -333,7 +335,7 @@ func generatedClient(hash string) string {
     listAudit: listAudit, listUsers: listUsers, createUser: createUser, updateUser: updateUser, resetUserPassword: resetUserPassword, deleteUser: deleteUser,
     listUserHosts: listUserHosts, grantUserHost: grantUserHost, revokeUserHost: revokeUserHost, getSettings: getSettings, saveSettings: saveSettings,
     getFeatures: getFeatures,
-    listSoftwareCatalog: listSoftwareCatalog, listInstalledSoftware: listInstalledSoftware, preflightSoftware: preflightSoftware,
+    listSoftwareCatalog: listSoftwareCatalog, getSoftwareCompatibility: getSoftwareCompatibility, listInstalledSoftware: listInstalledSoftware, preflightSoftware: preflightSoftware,
     listSoftwareTasks: listSoftwareTasks, createSoftwareTask: createSoftwareTask, getSoftwareTask: getSoftwareTask, startSoftwareTask: startSoftwareTask,
     cancelSoftwareTask: cancelSoftwareTask, getSoftwareTaskLogs: getSoftwareTaskLogs, getSoftwareTaskEvents: getSoftwareTaskEvents,
     listDatabaseDatabases: listDatabaseDatabases, listDatabaseUsers: listDatabaseUsers, listDatabasePermissions: listDatabasePermissions,
@@ -350,7 +352,7 @@ func generatedClient(hash string) string {
     contractHash: %q
   });
 })(globalThis);
-`, path("session.current"), path("credentials.list"), path("hosts.list"), path("hosts.create"), path("hosts.detail"), path("hosts.update"), path("hosts.delete"), path("dashboard.operations"), path("hosts.capabilities"), path("hosts.operations"), path("hosts.monitor.current"), path("hosts.monitor.history"), path("hosts.services"), path("hosts.service.logs"), path("hosts.service.restart"), path("hosts.service.action"), path("docker.snapshot"), path("docker.logs"), path("docker.action"), path("mcp.contract"), path("mcp.tools"), path("mcp.connectors"), path("mcp.invoke"), path("plugins.list"), path("plugins.detail"), path("plugins.contract"), path("plugins.install"), path("plugins.state"), path("plugins.uninstall"), path("deployments.catalog"), path("deployments.list"), path("deployments.plan"), path("deployments.create"), path("deployments.detail"), path("deployments.logs"), path("deployments.start"), path("deployments.rollback"), path("deployments.cancel"), path("deployments.retry"), path("apps.catalog"), path("apps.detail"), path("apps.preflight"), path("apps.install"), path("apps.instances"), path("apps.instance.detail"), path("apps.instance.logs"), path("apps.instance.action"), path("apps.instance.config"), path("apps.instance.upgrade"), path("apps.instance.rollback"), path("apps.instance.uninstall"), path("apps.instance.deployments"), path("backups.overview"), path("backups.artifacts"), path("backups.artifact.detail"), path("backups.artifact.download"), path("backups.artifact.create"), path("backups.artifact.verify"), path("backups.artifact.delete"), path("backups.preflight"), path("backups.plan"), path("backups.restore.plan"), path("backups.restore.execute"), path("backups.restore.detail"), path("backups.task.cancel"), path("backups.task.retry"), path("backups.restore.cancel"), path("backups.restore.retry"), path("backups.restore.rollback"), path("backups.policies"), path("backups.policy.create"), path("backups.policy.update"), path("backups.policy.delete"), path("backups.policy.enable"), path("backups.policy.disable"), path("backups.storage"), path("ai.providers"), path("ai.provider.create"), path("ai.provider.update"), path("ai.provider.delete"), path("ai.provider.test"), path("ai.conversations"), path("ai.conversation.create"), path("ai.conversation.detail"), path("ai.conversation.update"), path("ai.conversation.delete"), path("ai.chat"), path("ai.diagnostic"), path("ai.provider.capability"), path("ai.provider.capability.test"), path("ai.provider.capability.override"), path("ai.provider.capability.override.save"), path("ai.provider.capability.override.delete"), hash)
+`, path("session.current"), path("credentials.list"), path("hosts.list"), path("hosts.create"), path("hosts.detail"), path("hosts.update"), path("hosts.delete"), path("dashboard.operations"), path("hosts.capabilities"), path("hosts.workspace"), path("hosts.operations"), path("hosts.monitor.current"), path("hosts.monitor.history"), path("hosts.services"), path("hosts.service.logs"), path("hosts.service.restart"), path("hosts.service.action"), path("docker.snapshot"), path("docker.logs"), path("docker.action"), path("mcp.contract"), path("mcp.tools"), path("mcp.connectors"), path("mcp.invoke"), path("plugins.list"), path("plugins.detail"), path("plugins.contract"), path("plugins.install"), path("plugins.state"), path("plugins.uninstall"), path("deployments.catalog"), path("deployments.list"), path("deployments.plan"), path("deployments.create"), path("deployments.detail"), path("deployments.logs"), path("deployments.start"), path("deployments.rollback"), path("deployments.cancel"), path("deployments.retry"), path("apps.catalog"), path("apps.detail"), path("apps.preflight"), path("apps.install"), path("apps.instances"), path("apps.instance.detail"), path("apps.instance.logs"), path("apps.instance.action"), path("apps.instance.config"), path("apps.instance.upgrade"), path("apps.instance.rollback"), path("apps.instance.uninstall"), path("apps.instance.deployments"), path("backups.overview"), path("backups.artifacts"), path("backups.artifact.detail"), path("backups.artifact.download"), path("backups.artifact.create"), path("backups.artifact.verify"), path("backups.artifact.delete"), path("backups.preflight"), path("backups.plan"), path("backups.restore.plan"), path("backups.restore.execute"), path("backups.restore.detail"), path("backups.task.cancel"), path("backups.task.retry"), path("backups.restore.cancel"), path("backups.restore.retry"), path("backups.restore.rollback"), path("backups.policies"), path("backups.policy.create"), path("backups.policy.update"), path("backups.policy.delete"), path("backups.policy.enable"), path("backups.policy.disable"), path("backups.storage"), path("ai.providers"), path("ai.provider.create"), path("ai.provider.update"), path("ai.provider.delete"), path("ai.provider.test"), path("ai.conversations"), path("ai.conversation.create"), path("ai.conversation.detail"), path("ai.conversation.update"), path("ai.conversation.delete"), path("ai.chat"), path("ai.diagnostic"), path("ai.provider.capability"), path("ai.provider.capability.test"), path("ai.provider.capability.override"), path("ai.provider.capability.override.save"), path("ai.provider.capability.override.delete"), hash)
 }
 
 func generatedTypes(source contractSource) string {
@@ -385,6 +387,7 @@ func generatedTypes(source contractSource) string {
 	b.WriteString("  deleteHost(hostID: string, payload: V8HostConfirmRequest, options?: V8RequestOptions): Promise<V8Result>;\n")
 	b.WriteString("  getDashboardOperations(options?: V8RequestOptions): Promise<V8DashboardOperations>;\n")
 	b.WriteString("  getHostCapabilities(hostID: string, options?: V8RequestOptions): Promise<V8HostCapabilities>;\n")
+	b.WriteString("  getHostWorkspace(hostID: string, options?: V8RequestOptions): Promise<V8HostWorkspace>;\n")
 	b.WriteString("  runHostOperation(hostID: string, area: string, payload: V8HostOperationRequest, options?: V8RequestOptions): Promise<V8HostOperationResult>;\n")
 	b.WriteString("  getMonitorCurrent(hostID: string, options?: V8RequestOptions): Promise<V8MonitorCurrent>;\n")
 	b.WriteString("  getMonitorHistory(hostID: string, range: string, options?: V8RequestOptions): Promise<V8MonitorHistory>;\n")
@@ -493,6 +496,7 @@ func generatedTypes(source contractSource) string {
 	b.WriteString("  saveSettings(payload: Record<string, unknown>, options?: V8RequestOptions): Promise<V8SettingsResult>;\n")
 	b.WriteString("  getFeatures(options?: V8RequestOptions): Promise<V8Features>;\n")
 	b.WriteString("  listSoftwareCatalog(options?: V8RequestOptions): Promise<V8SoftwareCatalog>;\n")
+	b.WriteString("  getSoftwareCompatibility(hostID: string, softwareID: string, version?: string, options?: V8RequestOptions): Promise<V8SoftwareCompatibility>;\n")
 	b.WriteString("  listInstalledSoftware(hostID: string, options?: V8RequestOptions): Promise<V8SoftwareInstalled>;\n")
 	b.WriteString("  preflightSoftware(payload: V8SoftwarePreflightRequest, options?: V8RequestOptions): Promise<V8SoftwarePreflightResult>;\n")
 	b.WriteString("  listSoftwareTasks(options?: V8RequestOptions): Promise<V8SoftwareTaskList>;\n")
