@@ -43,6 +43,8 @@ AI 通过结构化 V8 MCP 工具完成查询、计划和生命周期操作：
 
 本轮对该地址只读核验了 SSH 连通性、主机标识、运行进程和磁盘状态：主机名为 `web01-64.125`，存在旧 Node `server.js`、`server-panel-v4-agent`、Redis、Docker 和 MySQL，且 `/opt/server-panel/acceptance/v8/DISPOSABLE` 标记不存在。基于这一证据，继续执行安装/卸载会有误伤风险，故保持写验收未执行。
 
+真实 Provider 的最小无写入请求返回 HTTP 403（认证失败分类），未触发 AI 软件工具或远端写操作；详见 [`v8-real-remote-acceptance-2026-09-09.md`](v8-real-remote-acceptance-2026-09-09.md)。
+
 ## 失败矩阵
 
 | 场景 | 预期语义 | 验证 |
