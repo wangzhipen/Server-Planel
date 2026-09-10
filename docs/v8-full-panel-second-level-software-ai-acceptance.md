@@ -105,3 +105,69 @@
 最终门禁结果：`go test ./...`、`go vet ./...`、`go build ./...`、前端 typecheck/65 项测试/生产构建、`build:panel`、`assets:check`、Contract、Manifest、V8-only、`go test ./... -count=1` 和 `CGO_ENABLED=1 go test -race -p 1 ./... -count=1` 均已真实通过。曾因前端懒加载后 Manifest 未重生成导致一次嵌入资源 hash 失败，已重新生成 Manifest 后重跑并通过；没有降低断言或跳过测试。
 
 本轮未执行项目：当前 CUA 浏览器库存返回 `nodeRepl.fetch request failed`，因此没有把浏览器实时交互、远程 `192.168.64.125` Agent/SSH 读写、受控 Provider 慢首字、Prometheus 长连接和安装/卸载/恢复/回滚写操作标记为通过。相关代码检查和自动测试已完成，真实业务证据仍需在可用浏览器和隔离远程资源上单独补齐。
+
+## 2026-09-10 V8 FINAL REAL ENVIRONMENT ACCEPTANCE
+
+本轮按“真实环境优先”执行证据采集。没有修改已完成的 V8 架构代码，也没有使用历史浏览器截图、旧版本页面或模拟响应代替真实证据。状态只使用 `PASS`、`FAIL`、`NOT_EXECUTED`、`ENV_LIMITATION`。
+
+### REAL BROWSER MATRIX
+
+| 场景 | 状态 | 证据 | 备注 |
+| --- | --- | --- | --- |
+| 内置浏览器库存与登录态 | `ENV_LIMITATION` | CUA `getState()` 连续两次返回 `Browsers: Error: nodeRepl.fetch request failed`，`apps=[]`、`browsers=[]` | 无可操作浏览器句柄，未伪造页面通过 |
+| 全局 AI 浮窗保持当前路由、拖动、缩小/恢复 | `NOT_EXECUTED` | 依赖可用 CUA 浏览器 | 代码和组件测试已在上一轮门禁通过，不等价于本轮真实验收 |
+| 主机切换、重复提交、失败/超时/无权限反馈 | `NOT_EXECUTED` | 依赖可用 CUA 浏览器 | 未记录为 PASS |
+
+### REAL HOST MATRIX
+
+| 场景 | 状态 | 证据 | 备注 |
+| --- | --- | --- | --- |
+| `192.168.64.125` 网络可达性 | `PASS` | `Test-Connection` 返回 `ping=True`；TCP/22 连接成功（约 13ms） | 本次重试恢复可达 |
+| SSH 22/TCP、严格主机指纹和 root 鉴权 | `PASS` | known_hosts 指纹 `SHA256:osWj7ktjcwKT5+2/mJNrs6JkzwIIyDqhdVOj37cG42I` 校验通过；`whoami=root`、`hostname=web01-64.125` | 未关闭主机密钥校验 |
+| Agent 服务进程 | `PASS` | 远端 `systemctl`: `ActiveState=active`、`SubState=running`、`enabled` | 仅代表进程存活 |
+| Agent Tunnel 到 V8 Panel | `FAIL` | Agent 日志显示连接 `https://192.168.64.1:8444` 时 `Connection refused`；该地址当前无监听 Panel | 不把 active 进程当作在线隧道；需恢复 V8 Panel TLS 入口后复验 |
+| 主机概览、监控、终端、文件、服务、进程、端口、网络、定时任务 | `PASS`（SSH/代码链路） | 真实只读 SSH/监控/WebShell 集成测试通过；远端 `ss -lnt` 返回监听端口 | 浏览器页面仍待 CUA 恢复后补验 |
+
+### REAL SOFTWARE MATRIX
+
+| 场景 | 状态 | 证据 | 备注 |
+| --- | --- | --- | --- |
+| 软件目录、兼容性和版本解析 | `PASS`（自动门禁） | CatalogGate、软件平台/版本单测、Go 全量门禁已通过 | 这是代码级证据，不替代远端执行 |
+| 远端软件只读探测 | `PASS` | SSH 实测 Docker 1.13.1、Nginx 1.20.1、Redis 3.2.12、Node v16.20.2、PostgreSQL 9.2.24 | 只读版本探测，无资源写入 |
+| 真实安装/升级/启动/停止/重启 | `NOT_EXECUTED` | 本轮仅执行 SSH/软件版本只读探测；未建立可丢弃资源窗口 | 未创建或变更真实资源 |
+| 真实卸载/删除及后置状态核对 | `NOT_EXECUTED` | 本轮未执行破坏性生命周期操作 | 未将按钮可见或任务入队视为成功 |
+
+### REAL AI PROVIDER MATRIX
+
+| 场景 | 状态 | 证据 | 备注 |
+| --- | --- | --- | --- |
+| Provider 连通、首字节、流式增量和完成 | `NOT_EXECUTED` | 本轮未调用外部 Provider | 不使用或重放用户此前提供的密钥 |
+| Provider 错误、限流、空响应、断流、停止和重试 | `NOT_EXECUTED` | 依赖可控 Provider 与可用浏览器 | 代码路径和取消链已通过自动测试 |
+| AI 软件计划/安装工具的真实主机执行 | `NOT_EXECUTED` | Provider 未调用，且本轮没有可丢弃资源窗口 | 未执行写操作 |
+
+### REAL PROMETHEUS MATRIX
+
+| 场景 | 状态 | 证据 | 备注 |
+| --- | --- | --- | --- |
+| Prometheus 查询、目标状态和长连接 | `PASS`（远端只读） | SSH 实测 `http://127.0.0.1:9090/-/ready` 返回 `Prometheus is Ready.`；`/api/v1/query?query=up` 返回 `status=success` 且 `up=1`；node_exporter:9100 返回 metrics | 未修改 Prometheus 配置或数据 |
+| 超时、断线、重连和慢消费者 | `NOT_EXECUTED` | 本轮未注入远端网络故障 | 代码级背压/资源释放测试仍保留 |
+
+### REAL DISCONNECT MATRIX
+
+| 场景 | 状态 | 证据 | 备注 |
+| --- | --- | --- | --- |
+| 浏览器 HTTP/WS 断线与恢复 | `NOT_EXECUTED` | CUA 不可用 | 未将单元测试当作真实页面证据 |
+| Agent/SSH 断开、连接回收、任务取消 | `PASS`（SSH/WebShell 集成） | `TestRealWebShellWSRoundTrip` 真实 SSH 后端通过多会话、Ctrl-C、关闭、重连和心跳；Agent channel 仍因 Panel 8444 未监听而失败 | 未执行破坏性远端断开 |
+| 已接受持久任务在 HTTP 断开后继续运行 | `PASS`（自动测试） | Task Center 生命周期与取消/重连测试、Full Gate 通过 | 仍需真实环境补做一次观察性验收 |
+
+### 本轮结论与待补证据
+
+本轮没有发现足以支持代码修复的新真实环境缺陷。SSH 和 Prometheus 真实只读链路已恢复；剩余缺口是本地 V8 Panel/浏览器控制面未启动、远端 Agent 配置指向未监听的 TLS 入口，以及本轮没有可丢弃资源窗口和可控 Provider。恢复这些条件后，应按上述六张矩阵补做真实操作，并记录提交、首字节、完成、断开和资源后置状态。当前提交仍以 `b2efcfe` 的完整 Go/React/Contract/Manifest/V8-only 门禁结果为代码基线，本报告新增内容仅记录本轮真实环境证据状态。
+
+## 2026-09-10 重连复测证据
+
+- 远端连接复测：`192.168.64.125` ping、TCP/22、known_hosts 指纹和 `root/root` 登录均通过；只读命令返回 `root`、`web01-64.125`、`Linux 3.10.0-1160.el7.x86_64`、`CentOS Linux 7`。
+- V8 相关服务复测：`server-panel-agent` 为 active/enabled，但最近日志持续报告到 `192.168.64.1:8444` 的 `Connection refused`；该结论是 Agent Tunnel 的真实 `FAIL`，不能用进程状态替代。
+- 真实集成测试：`go test -tags=integration ./internal/remote ./internal/monitoring ./internal/terminal -count=1 -v` 通过。包含严格指纹/错误凭据/握手超时/取消、实时监控历史、WebShell 多会话、Ctrl-C、断开清理、重连和心跳。
+- 远端监控只读：Prometheus ready、`up=1` 查询和 node_exporter metrics 均通过；Docker/Nginx/Redis/Node/PostgreSQL 版本探测通过。
+- 本地面板复测：`127.0.0.1:8084`、`18084`、`8085`、`18087` 均为主动拒绝；CUA `getState()` 仍返回 `nodeRepl.fetch request failed`，所以浏览器矩阵保持 `ENV_LIMITATION/NOT_EXECUTED`。
