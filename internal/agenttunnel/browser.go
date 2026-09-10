@@ -200,6 +200,10 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 			http.Error(writer, "desktop session rejected", http.StatusForbidden)
 			return
 		}
+		// The browser only presents the opaque session id. The server resolves
+		// the loopback target from the capability snapshot and carries it over
+		// the authenticated Agent tunnel.
+		session.Target = desktop.Target
 		defer h.Desktop.Close(desktopID)
 		if h.Agents == nil {
 			http.Error(writer, "desktop capability unavailable", http.StatusServiceUnavailable)
@@ -372,6 +376,12 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 }
 
 func desktopPurposeAvailable(value protocol.RemoteDesktop, purpose agentsession.Purpose) bool {
+	if purpose == agentsession.RDP && value.RDP != nil {
+		return value.RDP.Supported && value.RDP.Listener
+	}
+	if purpose == agentsession.VNC && value.VNC != nil {
+		return value.VNC.Supported && value.VNC.Listener
+	}
 	for _, item := range value.AvailableProtocols {
 		if item == string(purpose) && value.Supported {
 			return true

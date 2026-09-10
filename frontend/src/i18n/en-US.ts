@@ -14,6 +14,7 @@ export const enUS: TranslationTree = {
   nav: {
     dashboard: { label: "Overview", description: "Runtime status and risks" },
     hosts: { label: "Hosts", description: "Hosts and Agent" },
+    desktop: { label: "Remote desktop", description: "Secure RDP / VNC sessions" },
     search: {
       label: "Global search",
       description: "Search hosts, tasks and resources",
@@ -92,6 +93,25 @@ export const enUS: TranslationTree = {
     diagnostics: "Connection diagnostics",
     diagnosticsDescription: "Review Relay, TLS, heartbeat and latency state.",
     diagnosticsEmpty: "No diagnostics yet.",
+  },
+  remoteDesktop: {
+    title: "Remote desktop",
+    description: "Connect to the host's local RDP or VNC service through the protected V8 Agent channel.",
+    host: "Target host",
+    protocol: "Protocol",
+    auto: "Auto select",
+    username: "Username (optional)",
+    password: "Password (this session only)",
+    domain: "Domain (optional)",
+    connect: "Connect",
+    disconnect: "Disconnect",
+    refresh: "Refresh capability",
+    display: "Remote desktop canvas",
+    loading: "Reading desktop capability…",
+    unavailable: "Unavailable",
+    createFailed: "Unable to create remote desktop session",
+    rdpRendererRequired: "The RDP session is ready, but no browser renderer is configured. Use VNC or deploy a trusted RDP gateway.",
+    credentialsRequired: "The VNC service requested credentials. Reconnect with a password.",
   },
   apps: {
     title: "Application center",

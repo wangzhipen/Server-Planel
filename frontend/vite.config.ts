@@ -14,6 +14,10 @@ export default defineConfig(({ mode }) => {
     base: assetBase,
     plugins: [react()],
     build: {
+      // noVNC 1.7 uses top-level await for feature detection. V8 targets
+      // modern Chromium/Firefox/Safari releases where this is supported;
+      // lowering it to ES2020 would make the desktop chunk uncompilable.
+      target: "es2022",
       // The panel copies the release bundle into a long-lived embedded
       // directory. Stable names prevent each build from creating another
       // unreachable hash asset; the reference gate still reports existing

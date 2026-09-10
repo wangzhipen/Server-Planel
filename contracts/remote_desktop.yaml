@@ -1,0 +1,86 @@
+version: v8
+name: remote_desktop
+routes:
+  - name: desktop.capabilities
+    method: GET
+    path: /api/v8/hosts/{hostId}/desktop/capabilities
+    response: V8DesktopCapabilities
+    permission: host-access
+  - name: desktop.sessions.create
+    method: POST
+    path: /api/v8/hosts/{hostId}/desktop/sessions
+    request: V8DesktopSessionRequest
+    response: V8DesktopSessionResult
+    permission: host-access
+  - name: desktop.sessions.detail
+    method: GET
+    path: /api/v8/desktop/sessions/{sessionId}
+    response: V8DesktopSessionResult
+    permission: authenticated
+  - name: desktop.sessions.delete
+    method: DELETE
+    path: /api/v8/desktop/sessions/{sessionId}
+    response: V8Result
+    permission: authenticated
+  - name: desktop.provision
+    method: POST
+    path: /api/v8/hosts/{hostId}/desktop/provision
+    request: V8DesktopProvisionRequest
+    response: V8DesktopProvisionResult
+    permission: host-access
+  - name: desktop.websocket
+    method: GET
+    path: /ws/v8/desktop/{sessionId}
+    response: binary
+    permission: authenticated
+schema:
+  V8DesktopProtocolCapability:
+    fields:
+      supported: boolean
+      enabled: boolean
+      serviceRunning: boolean
+      listener: boolean
+      installed: boolean
+      running: boolean
+      port: integer
+      provider: string
+      reason: string
+  V8DesktopCapabilities:
+    fields:
+      success: boolean
+      hostId: string
+      supported: boolean
+      recommendedProtocol: string
+      protocols: object
+      reason: string
+  V8DesktopSessionRequest:
+    fields:
+      protocol: string
+      username: string
+      password: string
+      domain: string
+      width: integer
+      height: integer
+  V8DesktopSession:
+    fields:
+      id: string
+      hostId: string
+      protocol: string
+      provider: string
+      status: string
+      websocketPath: string
+      createdAt: string
+      expiresAt: string
+  V8DesktopSessionResult:
+    fields:
+      success: boolean
+      session: V8DesktopSession
+  V8DesktopProvisionRequest:
+    fields:
+      provider: string
+      confirm: boolean
+  V8DesktopProvisionResult:
+    fields:
+      success: boolean
+      state: string
+      message: string

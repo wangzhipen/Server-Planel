@@ -15,6 +15,7 @@ import {
   Globe2,
   LayoutDashboard,
   ListTodo,
+  Monitor,
   Network,
   PackageCheck,
   Puzzle,
@@ -52,6 +53,7 @@ export type RouteKey =
   | "apps"
   | "plugins"
   | "ai"
+  | "desktop"
   | "diagnostic"
   | "mcp"
   | "tasks"
@@ -258,6 +260,15 @@ export const APP_ROUTES: AppRoute[] = [
     navHidden: true,
   },
   {
+    key: "desktop",
+    labelKey: "nav.desktop.label",
+    descriptionKey: "nav.desktop.description",
+    path: "/remote-desktop",
+    icon: Monitor,
+    requiresHost: true,
+    requiresCapability: "remote_desktop",
+  },
+  {
     key: "diagnostic",
     labelKey: "nav.diagnostic.label",
     descriptionKey: "nav.diagnostic.description",
@@ -348,6 +359,7 @@ export function routeFromPath(pathname: string): RouteKey {
   if (pathname.startsWith("/users")) return "users";
   if (pathname.startsWith("/settings")) return "settings";
   if (pathname.startsWith("/ai")) return "ai";
+  if (pathname.startsWith("/remote-desktop")) return "desktop";
   if (pathname.startsWith("/diagnostic")) return "diagnostic";
   if (pathname.startsWith("/services")) return "services";
   if (pathname.startsWith("/software")) return "software";
@@ -368,7 +380,7 @@ export function aiContextFromPath(pathname: string, fallback: RouteKey): RouteKe
   const valid: RouteKey[] = [
     "dashboard", "monitor", "terminal", "files", "transfers", "services",
     "processes", "ports", "software", "cron", "network", "docker", "compose",
-    "websites", "database", "backups", "apps", "diagnostic", "penetration",
+    "websites", "database", "backups", "apps", "diagnostic", "penetration", "desktop",
   ];
   return valid.includes(normalized as RouteKey) ? normalized as RouteKey : fallback;
 }
@@ -382,13 +394,13 @@ export function settingsSectionFromPath(pathname: string) {
 
 export function routeMetadata(route: AppRoute, pathname = "") {
   const capabilityByRoute: Partial<Record<RouteKey, string>> = {
-    monitor: "monitoring", terminal: "terminal", files: "files", services: "services", processes: "processes", ports: "network", software: "software", cron: "cron", network: "network", docker: "docker", compose: "docker", websites: "website", database: "database", backups: "backup", diagnostic: "monitoring",
+    monitor: "monitoring", terminal: "terminal", files: "files", services: "services", processes: "processes", ports: "network", software: "software", cron: "cron", network: "network", docker: "docker", compose: "docker", websites: "website", database: "database", backups: "backup", diagnostic: "monitoring", desktop: "remote_desktop",
   };
   return {
     ...route,
     titleKey: route.titleKey || route.labelKey,
     navGroup: route.navGroup || (route.key === "settings" ? "settings" : "workspace"),
-    requiresHost: route.requiresHost ?? ["monitor", "terminal", "files", "services", "processes", "ports", "software", "cron", "network", "docker", "compose", "websites", "database", "backups", "diagnostic"].includes(route.key),
+    requiresHost: route.requiresHost ?? ["monitor", "terminal", "files", "services", "processes", "ports", "software", "cron", "network", "docker", "compose", "websites", "database", "backups", "diagnostic", "desktop"].includes(route.key),
     requiresCapability: route.requiresCapability || capabilityByRoute[route.key],
     settingsSection: route.key === "settings" ? settingsSectionFromPath(pathname) : undefined,
   };

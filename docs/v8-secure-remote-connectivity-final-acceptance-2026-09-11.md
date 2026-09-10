@@ -144,3 +144,64 @@
 - 本报告。
 
 推送目标为 `origin/feature/v8-secure-remote-connectivity`。不合并 main、不创建 tag、不部署生产。
+
+## Remote Desktop RDP + VNC 双协议增量审查（本轮）
+
+本轮在上述 V8 连接基线上补齐远程桌面正式契约和真实数据路径：`React 页面 → typed V8 client → Gateway → DesktopHandler → RemoteDesktopService → Desktop session → Browser/Agent purpose tunnel → localhost RDP/VNC`。浏览器只持有一次性 opaque session id，Agent 才接触由服务端从能力快照推导的回环目标。
+
+### 全模块覆盖与架构偏差
+
+| 模块 | 入口与关键实现 | 审查/验证 | 状态 |
+|---|---|---|---|
+| Capability | `GET /api/v8/hosts/{hostId}/desktop/capabilities` → `RemoteDesktopService.Capability` → Agent Identity | V8 contractgen、Go API/Web 测试；RDP/VNC 结构化 capability 包含 listener、service、port、provider | PASS |
+| Session create/detail/delete | typed client → `DesktopHandler` → owner-bound in-memory session | API handler、remote service、credential non-leak 回归 | PASS |
+| Provider selection | AUTO/RDP/VNC → `RDPProvider`/`VNCProvider` | Windows Home 不暴露 RDP；不可用 provider 返回 409/503，不模拟成功 | PASS |
+| Agent transport | `/ws/v8/desktop/{sessionId}` → path handler → `/ws/v8/agent?purpose=rdp\|vnc` | 认证、session owner、host authorization、purpose 校验；Agent target 只允许 localhost | PASS |
+| VNC probe | Linux/Windows Agent TCP + RFB banner（5900/5901） | `probeVNC` 有连接/读取 deadline；TCP accept 但无 RFB greeting 不计可用 | PASS |
+| RDP renderer | RDP byte stream 可由 Agent 建立；浏览器端 noVNC 仅支持 VNC | UI 明确显示 renderer 未配置，保留会话供受信任网关使用 | ENV_LIMITATION |
+| Provision | `POST .../desktop/provision` | 仅在已有 provider 时返回 `already_ready`；否则返回 `rdp_service_required`/`vnc_server_required`，不自动安装 | PASS |
+
+### RDP provider matrix
+
+| 场景 | 结果 | 证据 |
+|---|---|---|
+| Windows Pro/Server listener + service | NOT_EXECUTED | 本轮没有可丢弃的 Pro/Server 主机；代码按 3389 listener 和 `fDenyTSConnections` 选择 RDP。 |
+| Windows Home | ENV_LIMITATION | 既有真实实体机为 Windows 10 Home；TermService 存在但 3389 无监听，能力接口不会推荐 RDP。 |
+| RDP target policy | PASS | `RDPProvider` 仅接受 `127.0.0.1/::1/localhost:3389`；Agent 对伪造 LAN 目标和跨协议端口拒绝。 |
+| RDP over Relay | NOT_EXECUTED | 无 Pro/Server 目标可做真实浏览器链路；Relay 通道复用既有认证和背压。 |
+
+### VNC provider matrix
+
+| 场景 | 结果 | 证据 |
+|---|---|---|
+| Windows existing VNC | NOT_EXECUTED | 当前实体 Windows 未部署可丢弃 VNC 服务；安装动作保持显式未执行。 |
+| Linux existing VNC | ENV_LIMITATION | `192.168.64.125` 为无 GUI/headless Linux，Agent 明确返回无桌面能力。 |
+| VNC RFB probe | PASS | Agent 对 5900/5901 进行 bounded dial/read，并要求 `RFB ` banner。 |
+| VNC browser rendering | PASS（代码）/ENV_LIMITATION（实测） | `@novnc/novnc@1.7.0` 已纳入 React 懒加载页面，连接 `/ws/v8/desktop/{sessionId}`；内置 CUA 当前不可用，未伪造浏览器点击结果。 |
+| VNC target policy | PASS | `VNCProvider` 仅接受回环 5900/5901；无公网 5900 暴露配置。 |
+
+### 安全、会话与性能核对
+
+| 检查项 | 结果 | 证据 |
+|---|---|---|
+| Credential memory-only | PASS | 密码只在 POST 请求和进程内 `Session.Credential` 短期存在；映射响应 `json:"-"` 且回归测试确认用户名、密码、target 均不出现在响应。 |
+| Session ownership | PASS | Detail/Delete/Get 和 desktop WS 均按当前用户校验 opaque session；host access 在创建和 Agent tunnel 阶段再次校验。 |
+| SSRF/target policy | PASS | 浏览器不能提交 target；目标由 capability port 生成，Agent 再次执行回环和协议端口校验。 |
+| Public VNC exposure | PASS | 代码只拨 Agent localhost；没有新增公网 5900 listener 或端口开放逻辑。 |
+| WS bounds/backpressure | PASS | 复用 V8 Agent frame 1 MiB 上限、写 deadline 和已有 channel 背压；path handler 不创建第二套未受控 socket。 |
+| Reconnect/expiry | PASS（代码） | session 15 分钟过期，关闭时释放 Agent channel；旧页面/主机切换不会复用 session target。真实长时桌面重连待有 VNC 目标后执行。 |
+
+### 本轮门禁与耗时记录
+
+| 门禁 | 结果 | 记录 |
+|---|---|---|
+| Remote desktop FAST | PASS | `go test ./internal/remote ./internal/agentclient ./internal/agenttunnel ./internal/api ./internal/web`；新增 target、provider、credential non-leak 回归通过。 |
+| Go full test | PASS | `go test ./...`。 |
+| Go vet/build | PASS | `go vet ./...`、`go build ./...`。 |
+| Frontend | PASS | `npm run typecheck`、`npm test -- --run`（23 files/69 tests）、`npm run build`。noVNC 顶层 await 通过 ES2022 target。 |
+| Panel assets | PASS | `npm run build:panel`、`npm run assets:check`；引用 16、缺失 0、未引用 0。 |
+| Contract | PASS | `go run ./cmd/contractgen`、`go run ./cmd/manifestgen`、`go run ./cmd/contractgate`；当前 hash `45e609a196170c206be7be453ee045761ccbc403b465aaaaee8b6436be9856a7`。 |
+| Security gates | PASS | `go run ./cmd/v8onlygate`、`scripts/tunnel-security-gate.ps1`、`scripts/sensitive-scan.ps1`、`git diff --check`。 |
+| Race | NOT_EXECUTED | 本轮新增代码尚未重复全包 race；上一轮基线 race 已通过，发布前需按 FULL RELEASE GATE 重跑。 |
+
+本轮没有删除历史静态资源、旧 Agent、生产文件或未跟踪验收产物，符合仓库删除保护规则。新增桌面能力是 V8-only typed contract；没有新增 V4/V6/V7/Legacy 运行时依赖。当前 CUA 浏览器插件仍返回 `nodeRepl.fetch request failed`，因此真实浏览器矩阵和 RDP/VNC 图形交互保留为 `ENV_LIMITATION/NOT_EXECUTED`，未将 API 或自动构建通过冒充真实图形验收。

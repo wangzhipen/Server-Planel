@@ -86,6 +86,11 @@
     var path = pathWithID(pathWithID("/api/v8/hosts/{hostId}/services/{serviceName}/action", "{hostId}", hostID), "{serviceName}", serviceName);
     return hostRequest(path, hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload));
   }
+  function getDesktopCapabilities(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/desktop/capabilities", "{hostId}", hostID), hostID, options); }
+  function createDesktopSession(hostID, payload, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/desktop/sessions", "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function getDesktopSession(sessionID, options) { return request(pathWithID("/api/v8/desktop/sessions/{sessionId}", "{sessionId}", sessionID), options); }
+  function closeDesktopSession(sessionID, options) { return request(pathWithID("/api/v8/desktop/sessions/{sessionId}", "{sessionId}", sessionID), Object.assign({}, options, { method: "DELETE" })); }
+  function provisionDesktop(hostID, payload, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/desktop/provision", "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getDockerSnapshot(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/docker", "{hostId}", hostID), hostID, options); }
   function getDockerLogs(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/docker/logs", "{hostId}", hostID) + querySuffix(options && options.query), hostID, options); }
   function dockerAction(hostID, payload, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/docker", "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
@@ -222,6 +227,7 @@
     getDashboardOperations: getDashboardOperations, getHostCapabilities: getHostCapabilities, getHostWorkspace: getHostWorkspace, issueHostAgentEnrollmentToken: issueHostAgentEnrollmentToken, runHostOperation: runHostOperation,
     getMonitorCurrent: getMonitorCurrent, getMonitorHistory: getMonitorHistory,
     listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService, serviceAction: serviceAction,
+    getDesktopCapabilities: getDesktopCapabilities, createDesktopSession: createDesktopSession, getDesktopSession: getDesktopSession, closeDesktopSession: closeDesktopSession, provisionDesktop: provisionDesktop,
     getDockerSnapshot: getDockerSnapshot, getDockerLogs: getDockerLogs, dockerAction: dockerAction,
     getMCPContract: getMCPContract, listMCPTools: listMCPTools, listMCPConnectors: listMCPConnectors, invokeMCP: invokeMCP,
     listPlugins: listPlugins, getPlugin: getPlugin, getPluginContract: getPluginContract, installPlugin: installPlugin, updatePluginState: updatePluginState, uninstallPlugin: uninstallPlugin,
@@ -250,6 +256,6 @@
     getBackupOverview: getBackupOverview, listBackupArtifacts: listBackupArtifacts, getBackupArtifact: getBackupArtifact, downloadBackupArtifact: downloadBackupArtifact, createBackupArtifact: createBackupArtifact, verifyBackupArtifact: verifyBackupArtifact, deleteBackupArtifact: deleteBackupArtifact,
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
-    contractHash: "730b10b45619932ef51db098ee3a807822911671f754d15e00e956132f5add93"
+    contractHash: "07d404c337bb0f1f351b2ca3f03ddf564b96e74a327b88363afd23073940fd28"
   });
 })(globalThis);

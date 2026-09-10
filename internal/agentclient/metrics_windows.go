@@ -62,11 +62,7 @@ func remoteDesktopCapability(edition string) protocol.RemoteDesktop {
 			_ = listener.Close()
 		}
 	}
-	vnc, vncErr := net.DialTimeout("tcp", "127.0.0.1:5900", time.Second)
-	vncListening := vncErr == nil
-	if vncListening {
-		_ = vnc.Close()
-	}
+	vncPort, vncListening, _ := probeVNC([]int{5900, 5901})
 	rdpEnabled := false
 	if !home {
 		terminalKey, openErr := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\Terminal Server`, registry.QUERY_VALUE)
@@ -76,7 +72,7 @@ func remoteDesktopCapability(edition string) protocol.RemoteDesktop {
 			rdpEnabled = readErr == nil && denied == 0
 		}
 	}
-	return desktopCapabilityFromLocalServices(home, rdpEnabled, rdpListening, vncListening)
+	return desktopCapabilityFromLocalServicesDetailed(home, rdpEnabled, rdpListening, vncListening, vncPort)
 }
 
 // desktopCapabilityFromLocalServices keeps the protocol policy independent of
@@ -84,7 +80,20 @@ func remoteDesktopCapability(edition string) protocol.RemoteDesktop {
 // an unavailable desktop service. Listening and ServiceRunning describe the
 // selected local desktop surface, not just the Windows RDP listener.
 func desktopCapabilityFromLocalServices(home, rdpEnabled, rdpListening, vncListening bool) protocol.RemoteDesktop {
+	return desktopCapabilityFromLocalServicesDetailed(home, rdpEnabled, rdpListening, vncListening, 5900)
+}
+
+func desktopCapabilityFromLocalServicesDetailed(home, rdpEnabled, rdpListening, vncListening bool, vncPort int) protocol.RemoteDesktop {
 	capability := protocol.RemoteDesktop{Listening: rdpListening || vncListening}
+	rdpCap := &protocol.DesktopProtocolCapability{Supported: rdpListening && !home, Enabled: rdpEnabled, ServiceRunning: rdpListening, Listener: rdpListening, Port: 3389, Provider: "windows-rdp"}
+	vncCap := &protocol.DesktopProtocolCapability{Supported: vncListening, Enabled: vncListening, ServiceRunning: vncListening, Listener: vncListening, Installed: vncListening, Running: vncListening, Port: vncPort, Provider: "vnc"}
+	if home {
+		rdpCap.Reason = "Windows Home does not provide a supported RDP server."
+	}
+	if !vncListening {
+		vncCap.Reason = "No localhost VNC service returned an RFB greeting."
+	}
+	capability.RDP, capability.VNC = rdpCap, vncCap
 	if vncListening {
 		capability.AvailableProtocols = append(capability.AvailableProtocols, "vnc")
 	}

@@ -485,12 +485,18 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterWorkflowRoutes(gateway.API(), v8api.NewWorkflowHandler(s.services.TaskCenter, s.services.Transfers, s.services.TransferCoordinator, s.services.Auth, s.services.Hosts, s.services.Audit, s.services.Settings))
 	v8api.RegisterSoftwareRoutes(gateway.API(), v8api.NewSoftwareHandler(s.services.Software))
 	v8api.RegisterDatabaseRoutes(gateway.API(), v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter))
+	v8api.RegisterDesktopRoutes(gateway.API(), v8api.NewDesktopHandler(s.services.RemoteDesktop))
 	// Browser WebSockets use the same protected V8 gateway as HTTP requests.
 	// The protocol guard still owns the upgrade and host admission details,
 	// while Gateway supplies request IDs, contract headers and rate limiting.
+	browserHandler := &agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, Agents: s.services.Agents, Desktop: s.services.RemoteDesktop, Audit: s.services.Audit}
 	if s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
-		gateway.WebSocket("/agent", s.v8WebSocketGuard(&agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, Agents: s.services.Agents, Desktop: s.services.RemoteDesktop, Audit: s.services.Audit}))
+		gateway.WebSocket("/agent", s.v8WebSocketGuard(browserHandler))
 	}
+	// Keep the desktop path registered even in a reduced test/development
+	// server; the handler then returns an explicit unavailable response rather
+	// than a misleading 404 for a valid V8 contract route.
+	gateway.WebSocket("/desktop/:sessionId", s.v8WebSocketGuard(&agenttunnel.DesktopPathHandler{Browser: browserHandler, Auth: s.services.Auth, Desktop: s.services.RemoteDesktop}))
 	if s.services.Terminal != nil {
 		gateway.WebSocket("/terminal", s.v8WebSocketGuard(s.services.Terminal))
 	}
@@ -517,8 +523,21 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 // independent from Gin route registration so the contract coverage test can
 // verify every generated V8 route is fail-closed and authorized.
 func v8RoutePermission(path, method string) (string, bool) {
+	if strings.HasPrefix(path, "/ws/v8/desktop/") && method == http.MethodGet {
+		return "authenticated", true
+	}
 	if strings.HasPrefix(path, "/ws/v8/") && method == http.MethodGet {
 		return "host-access", true
+	}
+	if strings.HasPrefix(path, "/api/v8/hosts/") && (strings.HasSuffix(path, "/desktop/capabilities") || strings.HasSuffix(path, "/desktop/sessions") || strings.HasSuffix(path, "/desktop/provision")) {
+		if method == http.MethodGet || method == http.MethodPost {
+			return "host-access", true
+		}
+	}
+	if strings.HasPrefix(path, "/api/v8/desktop/sessions/") {
+		if method == http.MethodGet || method == http.MethodDelete {
+			return "authenticated", true
+		}
 	}
 	if path == "/api/v8/tasks" && method == http.MethodGet || path == "/api/v8/audit" && method == http.MethodGet {
 		return "authenticated", true
@@ -1032,19 +1051,22 @@ func (s *Server) v8WebSocketGuard(next http.Handler) http.Handler {
 			return
 		}
 		hostID := strings.TrimSpace(request.URL.Query().Get("hostId"))
-		if hostID == "" {
+		desktopPath := strings.HasPrefix(request.URL.Path, "/ws/v8/desktop/")
+		if hostID == "" && !desktopPath {
 			s.recordAudit(request.Context(), user, "ws.v8.connect", hostID, request.URL.Path, "failed", "host id is required")
 			writeAPIError(writer, http.StatusBadRequest, "host id is required")
 			return
 		}
-		if s.services.Hosts == nil {
+		if s.services.Hosts == nil && !desktopPath {
 			writeAPIError(writer, http.StatusServiceUnavailable, "host authorization is unavailable")
 			return
 		}
-		if _, err = s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, hostID); err != nil {
-			s.recordAudit(request.Context(), user, "ws.v8.connect", hostID, request.URL.Path, "failed", "host access denied")
-			writeAPIError(writer, http.StatusForbidden, "host access denied")
-			return
+		if !desktopPath {
+			if _, err = s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, hostID); err != nil {
+				s.recordAudit(request.Context(), user, "ws.v8.connect", hostID, request.URL.Path, "failed", "host access denied")
+				writeAPIError(writer, http.StatusForbidden, "host access denied")
+				return
+			}
 		}
 		s.recordAudit(request.Context(), user, "ws.v8.connect", hostID, request.URL.Path, "success", "V8 WebSocket admitted")
 		next.ServeHTTP(writer, request)

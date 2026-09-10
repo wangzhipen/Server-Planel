@@ -55,7 +55,24 @@ func capabilityFromProtocol(value protocol.RemoteDesktop) Capability {
 	if preferred != ProtocolRDP && preferred != ProtocolVNC && len(protocols) > 0 {
 		preferred = protocols[0]
 	}
-	return Capability{Supported: value.Supported, PreferredProtocol: preferred, AvailableProtocols: protocols, Reason: value.Reason}
+	desktopProtocols := map[DesktopProtocol]ProtocolCapability{}
+	if value.RDP != nil {
+		desktopProtocols[ProtocolRDP] = ProtocolCapability{Supported: value.RDP.Supported, Enabled: value.RDP.Enabled, ServiceRunning: value.RDP.ServiceRunning, Listener: value.RDP.Listener, Installed: value.RDP.Installed, Running: value.RDP.Running, Port: value.RDP.Port, Provider: value.RDP.Provider, Reason: value.RDP.Reason}
+	}
+	if value.VNC != nil {
+		desktopProtocols[ProtocolVNC] = ProtocolCapability{Supported: value.VNC.Supported, Enabled: value.VNC.Enabled, ServiceRunning: value.VNC.ServiceRunning, Listener: value.VNC.Listener, Installed: value.VNC.Installed, Running: value.VNC.Running, Port: value.VNC.Port, Provider: value.VNC.Provider, Reason: value.VNC.Reason}
+	}
+	if len(desktopProtocols) == 0 {
+		for _, item := range protocols {
+			port := 5900
+			provider := "vnc"
+			if item == ProtocolRDP {
+				port, provider = 3389, "windows-rdp"
+			}
+			desktopProtocols[item] = ProtocolCapability{Supported: true, Enabled: true, ServiceRunning: true, Listener: true, Running: true, Port: port, Provider: provider}
+		}
+	}
+	return Capability{Supported: value.Supported, PreferredProtocol: preferred, AvailableProtocols: protocols, Reason: value.Reason, Protocols: desktopProtocols}
 }
 
 func (s *RemoteDesktopService) ConnectAs(ctx context.Context, user hosts.User, hostID string, requested DesktopProtocol, credential Credential) (Session, error) {
@@ -82,4 +99,36 @@ func (s *RemoteDesktopService) Get(userID, id string) (Session, error) {
 		return Session{}, errors.New("remote desktop service unavailable")
 	}
 	return s.desktop.Get(userID, id)
+}
+
+type ProvisionResult struct {
+	State   string
+	Message string
+}
+
+// Provision is fail-closed. Installing a desktop server requires a privileged,
+// platform-specific package workflow and is never silently performed by an
+// API call. Existing providers are reported as ready; otherwise callers get a
+// precise actionable state for the UI.
+func (s *RemoteDesktopService) Provision(ctx context.Context, user hosts.User, hostID string, provider DesktopProtocol, confirm bool) (ProvisionResult, error) {
+	if !confirm {
+		return ProvisionResult{State: "confirmation_required", Message: "desktop provisioning requires confirm=true"}, ErrProvisionUnavailable
+	}
+	if provider != ProtocolAuto && provider != ProtocolRDP && provider != ProtocolVNC {
+		return ProvisionResult{State: "unsupported_provider"}, ErrInvalidProtocol
+	}
+	capability, err := s.Capability(ctx, user, hostID)
+	if err != nil {
+		return ProvisionResult{}, err
+	}
+	if provider == ProtocolAuto {
+		provider = capability.PreferredProtocol
+	}
+	if item, ok := capability.Protocols[provider]; ok && item.Supported && item.Listener {
+		return ProvisionResult{State: "already_ready", Message: "desktop provider is already available"}, nil
+	}
+	if provider == ProtocolRDP {
+		return ProvisionResult{State: "rdp_service_required", Message: "enable an OS-supported RDP service before connecting"}, ErrProvisionUnavailable
+	}
+	return ProvisionResult{State: "vnc_server_required", Message: "install and configure a localhost VNC server, then refresh capabilities"}, ErrProvisionUnavailable
 }

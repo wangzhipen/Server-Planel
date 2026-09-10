@@ -68,6 +68,11 @@ const AIAssistantPage = lazy(() =>
     default: module.AIAssistantPage,
   })),
 );
+const RemoteDesktopPage = lazy(() =>
+  import("@/pages/remote-desktop-page").then((module) => ({
+    default: module.RemoteDesktopPage,
+  })),
+);
 const TerminalPage = lazy(() =>
   import("@/pages/terminal-page").then((module) => ({
     default: module.TerminalPage,
@@ -131,6 +136,7 @@ function pageFor(
   if (route === "docker") return <DockerPage />;
   if (route === "compose") return <ComposePage />;
   if (route === "ai") return <AIAssistantPage mode="page" />;
+  if (route === "desktop") return <RemoteDesktopPage />;
   if (route === "diagnostic") return <DiagnosticPage />;
   if (route === "services") return <ServicesPage />;
   if (route === "software") return <SoftwareManagementPage />;

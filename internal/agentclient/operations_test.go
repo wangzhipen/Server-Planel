@@ -157,6 +157,26 @@ func TestOperationsIgnoreServerControlFrames(t *testing.T) {
 	}
 }
 
+func TestDesktopOperationRejectsForgedTargetsBeforeDial(t *testing.T) {
+	op := NewOperations(fileaccess.Policy{})
+	frames := make(chan protocol.TunnelFrame, 2)
+	send := func(frame protocol.TunnelFrame) error { frames <- frame; return nil }
+	op.Handle(context.Background(), protocol.TunnelFrame{Type: "open", SessionID: "desktop-1", Purpose: "rdp", Payload: payload(struct {
+		Target string `json:"target"`
+	}{Target: "10.0.0.5:3389"})}, send)
+	response := <-frames
+	if response.Type != "error" || !strings.Contains(response.Error, "not allowed") {
+		t.Fatalf("forged desktop target response=%#v", response)
+	}
+	op.Handle(context.Background(), protocol.TunnelFrame{Type: "open", SessionID: "desktop-2", Purpose: "rdp", Payload: payload(struct {
+		Target string `json:"target"`
+	}{Target: "127.0.0.1:5900"})}, send)
+	response = <-frames
+	if response.Type != "error" || !strings.Contains(response.Error, "port") {
+		t.Fatalf("cross-protocol desktop target response=%#v", response)
+	}
+}
+
 func TestOperationsInventoryTunnelCollectsWithoutShell(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux inventory collector is platform-specific")

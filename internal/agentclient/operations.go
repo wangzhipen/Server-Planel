@@ -215,6 +215,10 @@ type tcpOpenRequest struct {
 	Target string `json:"target"`
 }
 
+type desktopOpenRequest struct {
+	Target string `json:"target"`
+}
+
 func (o *Operations) tcpOpen(parent context.Context, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
 	var request tcpOpenRequest
 	if json.Unmarshal(frame.Payload, &request) != nil || strings.TrimSpace(request.Target) == "" {
@@ -424,13 +428,40 @@ func (o *Operations) httpData(parent context.Context, frame protocol.TunnelFrame
 }
 
 func (o *Operations) desktopOpen(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
-	port := "5900"
-	if frame.Purpose == string(protocolPurposeRDP) {
-		port = "3389"
+	request := desktopOpenRequest{}
+	if len(frame.Payload) > 0 && json.Unmarshal(frame.Payload, &request) != nil {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: frame.Purpose, Error: "desktop target is invalid"})
+		return
 	}
-	conn, err := net.DialTimeout("tcp", "127.0.0.1:"+port, 5*time.Second)
+	if strings.TrimSpace(request.Target) == "" {
+		if frame.Purpose == string(protocolPurposeRDP) {
+			request.Target = "127.0.0.1:3389"
+		} else {
+			request.Target = "127.0.0.1:5900"
+		}
+	}
+	target, targetErr := o.targets.ValidateTarget(context.Background(), request.Target)
+	if targetErr != nil || !target.Address.IsLoopback() {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: frame.Purpose, Error: "desktop target is not allowed"})
+		return
+	}
+	if frame.Purpose == string(protocolPurposeRDP) && target.Port != 3389 {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: frame.Purpose, Error: "RDP target port is not allowed"})
+		return
+	}
+	if frame.Purpose == string(protocolPurposeVNC) && target.Port != 5900 && target.Port != 5901 {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: frame.Purpose, Error: "VNC target port is not allowed"})
+		return
+	}
+	conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(context.Background(), "tcp", remote.FormatTarget(target))
 	if err != nil {
-		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: frame.Purpose, Error: "desktop service is unavailable"})
+		message := "DESKTOP_UNAVAILABLE"
+		if frame.Purpose == string(protocolPurposeRDP) {
+			message = "RDP_SERVICE_DOWN"
+		} else {
+			message = "VNC_LISTENER_MISSING"
+		}
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: frame.Purpose, Error: message})
 		return
 	}
 	o.mu.Lock()

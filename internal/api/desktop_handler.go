@@ -1,0 +1,172 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	"github.com/dapenginfo/server-panel-v4/internal/server"
+	"github.com/gin-gonic/gin"
+)
+
+type DesktopHandler struct{ service *remote.RemoteDesktopService }
+
+func NewDesktopHandler(service *remote.RemoteDesktopService) *DesktopHandler {
+	return &DesktopHandler{service: service}
+}
+
+func RegisterDesktopRoutes(group *gin.RouterGroup, handler *DesktopHandler) {
+	group.GET(generated.GinPath("desktop.capabilities"), handler.Capabilities)
+	group.POST(generated.GinPath("desktop.sessions.create"), handler.Create)
+	group.GET(generated.GinPath("desktop.sessions.detail"), handler.Detail)
+	group.DELETE(generated.GinPath("desktop.sessions.delete"), handler.Delete)
+	group.POST(generated.GinPath("desktop.provision"), handler.Provision)
+}
+
+func (h *DesktopHandler) Capabilities(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h == nil || h.service == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "remote desktop service unavailable"})
+		return
+	}
+	hostID := c.Param("hostId")
+	capability, err := h.service.Capability(c.Request.Context(), actor, hostID)
+	if err != nil {
+		writeDesktopError(c, err)
+		return
+	}
+	protocols := map[string]any{}
+	for _, protocol := range []remote.DesktopProtocol{remote.ProtocolRDP, remote.ProtocolVNC} {
+		if value, exists := capability.Protocols[protocol]; exists {
+			protocols[string(protocol)] = value
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": hostID, "supported": capability.Supported, "recommendedProtocol": string(capability.PreferredProtocol), "protocols": protocols, "reason": capability.Reason})
+}
+
+func (h *DesktopHandler) Create(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h == nil || h.service == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "remote desktop service unavailable"})
+		return
+	}
+	var input generated.V8DesktopSessionRequest
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid desktop session request"})
+		return
+	}
+	if len(input.Password) > 512 || len(input.Username) > 256 || len(input.Domain) > 256 {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "desktop credential is too long"})
+		return
+	}
+	protocol := remote.DesktopProtocol(strings.ToLower(strings.TrimSpace(input.Protocol)))
+	if protocol == "" {
+		protocol = remote.ProtocolAuto
+	}
+	if input.Width < 0 || input.Width > 3840 || input.Height < 0 || input.Height > 2160 {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "desktop dimensions are invalid"})
+		return
+	}
+	session, err := h.service.ConnectAs(c.Request.Context(), actor, c.Param("hostId"), protocol, remote.Credential{Username: input.Username, Password: input.Password, Domain: input.Domain})
+	if err != nil {
+		writeDesktopError(c, err)
+		return
+	}
+	// Dimensions are browser hints only; never persist or echo credentials.
+	if input.Width > 0 {
+		session.Width = input.Width
+	}
+	if input.Height > 0 {
+		session.Height = input.Height
+	}
+	c.JSON(http.StatusCreated, gin.H{"success": true, "session": mapDesktopSession(session)})
+}
+
+func (h *DesktopHandler) Detail(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h == nil || h.service == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "remote desktop service unavailable"})
+		return
+	}
+	session, err := h.service.Get(actor.ID, c.Param("sessionId"))
+	if err != nil {
+		writeDesktopError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "session": mapDesktopSession(session)})
+}
+
+func (h *DesktopHandler) Delete(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h == nil || h.service == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "remote desktop service unavailable"})
+		return
+	}
+	if _, err := h.service.Get(actor.ID, c.Param("sessionId")); err != nil {
+		writeDesktopError(c, err)
+		return
+	}
+	h.service.Close(c.Param("sessionId"))
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *DesktopHandler) Provision(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h == nil || h.service == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "remote desktop service unavailable"})
+		return
+	}
+	var input generated.V8DesktopProvisionRequest
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid desktop provision request"})
+		return
+	}
+	result, err := h.service.Provision(c.Request.Context(), actor, c.Param("hostId"), remote.DesktopProtocol(strings.ToLower(strings.TrimSpace(input.Provider))), input.Confirm)
+	if err != nil {
+		c.JSON(http.StatusConflict, gin.H{"success": false, "state": result.State, "message": result.Message})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "state": result.State, "message": result.Message})
+}
+
+func mapDesktopSession(session remote.Session) generated.V8DesktopSession {
+	return generated.V8DesktopSession{ID: session.ID, HostID: session.HostID, Protocol: string(session.Protocol), Provider: session.Provider, Status: session.Status, WebsocketPath: session.WebSocketPath, CreatedAt: session.CreatedAt.UTC().Format("2006-01-02T15:04:05Z07:00"), ExpiresAt: session.ExpiresAt.UTC().Format("2006-01-02T15:04:05Z07:00")}
+}
+
+func writeDesktopError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, remote.ErrInvalidProtocol):
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid desktop protocol"})
+	case errors.Is(err, remote.ErrUnsupportedProtocol):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "desktop protocol unavailable"})
+	case errors.Is(err, remote.ErrUnavailable):
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "desktop provider unavailable"})
+	case errors.Is(err, remote.ErrSessionUnavailable):
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "desktop session unavailable"})
+	default:
+		// Preserve the established host authorization semantics without exposing
+		// provider internals or credentials.
+		if principal, exists := server.CurrentPrincipal(c); !exists || principal.ID == "" {
+			c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": "authentication required"})
+		} else {
+			c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "desktop request denied"})
+		}
+	}
+}
