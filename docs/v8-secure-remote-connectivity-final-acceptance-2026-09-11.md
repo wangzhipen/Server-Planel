@@ -177,7 +177,7 @@
 | Windows existing VNC | NOT_EXECUTED | 当前实体 Windows 未部署可丢弃 VNC 服务；安装动作保持显式未执行。 |
 | Linux existing VNC | ENV_LIMITATION | `192.168.64.125` 为无 GUI/headless Linux，Agent 明确返回无桌面能力。 |
 | VNC RFB probe | PASS | Agent 对 5900/5901 进行 bounded dial/read，并要求 `RFB ` banner。 |
-| VNC browser rendering | PASS（代码）/ENV_LIMITATION（实测） | `@novnc/novnc@1.7.0` 已纳入 React 懒加载页面，连接 `/ws/v8/desktop/{sessionId}`；内置 CUA 当前不可用，未伪造浏览器点击结果。 |
+| VNC browser rendering | ENV_LIMITATION | `@novnc/novnc@1.7.0` 已纳入 React 懒加载页面并连接 `/ws/v8/desktop/{sessionId}`；内置 CUA 当前不可用，未伪造浏览器点击结果。 |
 | VNC target policy | PASS | `VNCProvider` 仅接受回环 5900/5901；无公网 5900 暴露配置。 |
 
 ### 安全、会话与性能核对
