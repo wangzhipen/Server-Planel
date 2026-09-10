@@ -39,6 +39,11 @@ routes:
     path: /api/v8/hosts/{hostId}/workspace
     response: V8HostWorkspace
     permission: host-access
+  - name: hosts.agent.enrollment-token
+    method: POST
+    path: /api/v8/hosts/{hostId}/agent/enrollment-token
+    response: V8AgentEnrollmentToken
+    permission: admin
   - name: hosts.operations
     method: POST
     path: /api/v8/hosts/{hostId}/operations/{area}
@@ -145,6 +150,18 @@ schema:
       platform: object
       health: object
       permissions: string[]
+  V8AgentEnrollmentToken:
+    fields:
+      success: boolean
+      agentId: string
+      hostId: string
+      registrationToken: string
+      expiresInSeconds: integer
+      installCommand: string
+      panelScheme: string
+      panelBaseURL: string
+      websocketScheme: string
+      agentEndpoint: string
   V8HostOperationRequest:
     fields:
       area: string

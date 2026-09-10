@@ -133,6 +133,27 @@ func TestRegistrationTokenIsOneTimeBoundAndHasTTL(t *testing.T) {
 		t.Fatalf("expired=%v", err)
 	}
 }
+
+func TestIssueReenrollmentPreservesAgentIdentityAndAssets(t *testing.T) {
+	repository, database, now := newTestRepository(t)
+	defer database.Close()
+	created := now.Format(time.RFC3339Nano)
+	if _, err := database.Exec(`INSERT INTO agents (agent_id,host_id,version,status,created_at,updated_at) VALUES ('stable-agent','agent-host','v7','offline',?,?)`, created, created); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.Exec(`INSERT INTO agent_assets (agent_id,machine_id,reported_ips_json,observed_remote_ip,updated_at) VALUES ('stable-agent','machine-123','[]','192.0.2.1',?)`, created); err != nil {
+		t.Fatal(err)
+	}
+	record, id, token, err := repository.Issue(context.Background(), agentHost(), time.Minute)
+	if err != nil || id != "stable-agent" || record.AgentID != "stable-agent" || token == "" {
+		t.Fatalf("reenrollment=%#v id=%q tokenPresent=%v err=%v", record, id, token != "", err)
+	}
+	var machine string
+	if err := database.QueryRow("SELECT machine_id FROM agent_assets WHERE agent_id='stable-agent'").Scan(&machine); err != nil || machine != "machine-123" {
+		t.Fatalf("asset identity=%q err=%v", machine, err)
+	}
+}
+
 func TestAgentCredentialHeartbeatMetricsAndOfflineRecovery(t *testing.T) {
 	repository, database, now := newTestRepository(t)
 	defer database.Close()

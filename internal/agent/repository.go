@@ -194,17 +194,38 @@ func (r *Repository) Issue(ctx context.Context, host hosts.Host, ttl time.Durati
 	if ttl <= 0 {
 		ttl = 15 * time.Minute
 	}
-	id, err := secret()
-	if err != nil {
-		return Record{}, "", "", err
-	}
 	token, err := secret()
 	if err != nil {
 		return Record{}, "", "", err
 	}
 	now := r.now().UTC()
-	_, err = r.database.ExecContext(ctx, `INSERT INTO agents (agent_id,host_id,registration_hash,registration_expires_at,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(host_id) DO UPDATE SET agent_id=excluded.agent_id,registration_hash=excluded.registration_hash,registration_expires_at=excluded.registration_expires_at,registration_used_at=NULL,credential_hash=NULL,status='waiting_registration',updated_at=excluded.updated_at`, id, host.ID, hash(token), now.Add(ttl).Format(time.RFC3339Nano), "waiting_registration", now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
+	// Re-enrollment must preserve the existing Agent primary key. Replacing it
+	// through an UPSERT would violate the agent_assets foreign key and would
+	// discard the durable machine inventory. The host-bound token still rotates
+	// the credential, while the stable Agent identity remains unchanged.
+	tx, err := r.database.BeginTx(ctx, nil)
 	if err != nil {
+		return Record{}, "", "", err
+	}
+	defer tx.Rollback()
+	var id string
+	err = tx.QueryRowContext(ctx, "SELECT agent_id FROM agents WHERE host_id=?", host.ID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		id, err = secret()
+	}
+	if err != nil {
+		return Record{}, "", "", err
+	}
+	values := []any{hash(token), now.Add(ttl).Format(time.RFC3339Nano), now.Format(time.RFC3339Nano)}
+	if err = tx.QueryRowContext(ctx, "SELECT agent_id FROM agents WHERE host_id=?", host.ID).Scan(&id); err == nil {
+		_, err = tx.ExecContext(ctx, `UPDATE agents SET registration_hash=?,registration_expires_at=?,registration_used_at=NULL,credential_hash=NULL,status='waiting_registration',updated_at=? WHERE host_id=?`, values[0], values[1], values[2], host.ID)
+	} else if errors.Is(err, sql.ErrNoRows) {
+		_, err = tx.ExecContext(ctx, `INSERT INTO agents (agent_id,host_id,registration_hash,registration_expires_at,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)`, id, host.ID, values[0], values[1], "waiting_registration", values[2], values[2])
+	}
+	if err != nil {
+		return Record{}, "", "", err
+	}
+	if err = tx.Commit(); err != nil {
 		return Record{}, "", "", err
 	}
 	return Record{AgentID: id, HostID: host.ID, Status: "waiting_registration"}, id, token, nil

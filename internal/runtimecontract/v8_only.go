@@ -58,7 +58,7 @@ var v8OnlyMarkers = []V8OnlyMarker{
 func DeprecatedTransportPrefixes() []string {
 	return []string{
 		"/api/v4", "/api/v6", "/api/v7", "/api/transfers", "/api/users", "/api/runtime",
-		"/ws/agent", "/ws/v4", "/ws/v6", "/ws/v7", "/agent/v4", "/agent/v6", "/agent/v7", "/legacy",
+		"/ws/agent", "/ws/v4", "/ws/v6", "/ws/v7", "/agent/v4", "/agent/v6", "/agent/v7", "/legacy", "/api/legacy",
 	}
 }
 

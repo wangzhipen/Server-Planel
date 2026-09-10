@@ -505,6 +505,10 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	// them on the gateway so they share the same V8 admission policy;
 	// otherwise the V8-only router would return a misleading 404.
 	gateway.API().POST("/agent/enrollment-token", func(c *gin.Context) { s.agentEnrollmentToken(c.Writer, c.Request) })
+	// Re-enrollment is host-bound so an administrator can upgrade an existing
+	// legacy Agent without allowing a generic enrollment token to claim a
+	// machine identity already present in the inventory.
+	gateway.API().POST("/hosts/:hostId/agent/enrollment-token", func(c *gin.Context) { s.agentRegistrationToken(c.Writer, c.Request, c.Param("hostId")) })
 	gateway.API().GET("/agent/windows/bootstrap.ps1", func(c *gin.Context) { s.windowsBootstrapScript(c.Writer, c.Request) })
 	return gateway
 }
@@ -695,6 +699,8 @@ func v8RoutePermission(path, method string) (string, bool) {
 		parts := strings.Split(suffix, "/")
 		if len(parts) >= 2 {
 			switch {
+			case len(parts) == 3 && parts[1] == "agent" && parts[2] == "enrollment-token" && method == http.MethodPost:
+				return "admin", true
 			case len(parts) == 3 && parts[1] == "operations" && method == http.MethodPost:
 				return "host-access", true
 			case len(parts) == 2 && parts[1] == "docker" && method == http.MethodGet:

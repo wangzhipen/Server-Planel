@@ -39,7 +39,7 @@ func TestV8HostsAPIRequiresAuthAndRetiresOldTransport(t *testing.T) {
 	if retired.Code != http.StatusGone {
 		t.Fatalf("retired transport status=%d body=%s", retired.Code, retired.Body.String())
 	}
-	for _, path := range []string{"/ws/agent", "/ws/v4/terminal", "/ws/v6/terminal", "/ws/v7/terminal", "/static/js/app.js"} {
+	for _, path := range []string{"/ws/agent", "/ws/v4/terminal", "/ws/v6/terminal", "/ws/v7/terminal", "/api/legacy/hosts", "/static/js/app.js"} {
 		gone := httptest.NewRecorder()
 		server.ServeHTTP(gone, httptest.NewRequest(http.MethodGet, path, nil))
 		if gone.Code != http.StatusGone {
