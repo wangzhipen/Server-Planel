@@ -202,6 +202,6 @@
 | Panel assets | PASS | `npm run build:panel`、`npm run assets:check`；引用 16、缺失 0、未引用 0。 |
 | Contract | PASS | `go run ./cmd/contractgen`、`go run ./cmd/manifestgen`、`go run ./cmd/contractgate`；当前 hash `45e609a196170c206be7be453ee045761ccbc403b465aaaaee8b6436be9856a7`。 |
 | Security gates | PASS | `go run ./cmd/v8onlygate`、`scripts/tunnel-security-gate.ps1`、`scripts/sensitive-scan.ps1`、`git diff --check`。 |
-| Race | NOT_EXECUTED | 本轮新增代码尚未重复全包 race；上一轮基线 race 已通过，发布前需按 FULL RELEASE GATE 重跑。 |
+| Race | PASS | `CGO_ENABLED=1 go test -race -p 1 ./... -count=1`；本轮新增桌面协议相关包及全包均通过。 |
 
 本轮没有删除历史静态资源、旧 Agent、生产文件或未跟踪验收产物，符合仓库删除保护规则。新增桌面能力是 V8-only typed contract；没有新增 V4/V6/V7/Legacy 运行时依赖。当前 CUA 浏览器插件仍返回 `nodeRepl.fetch request failed`，因此真实浏览器矩阵和 RDP/VNC 图形交互保留为 `ENV_LIMITATION/NOT_EXECUTED`，未将 API 或自动构建通过冒充真实图形验收。
