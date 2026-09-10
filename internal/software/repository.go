@@ -262,10 +262,39 @@ func (s *SQLiteStore) AppendLog(ctx context.Context, id, stream, message string,
 	if len(message) > 16<<10 {
 		message = message[:16<<10]
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO software_task_logs (task_id,sequence,stream,message,created_at) VALUES (?,?,?, ?,?)`, id, nextSequence(ctx, s.db, id), stream, message, now.UTC().Format(time.RFC3339Nano))
-	return err
+	for attempt := 0; attempt < 4; attempt++ {
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			if softwareSQLiteRetryable(err) && attempt < 3 {
+				time.Sleep(time.Duration(attempt+1) * 5 * time.Millisecond)
+				continue
+			}
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "INSERT INTO software_task_logs (task_id,sequence,stream,message,created_at) SELECT ?,COALESCE(MAX(sequence),0)+1,?,?,? FROM software_task_logs WHERE task_id=?", id, stream, message, now.UTC().Format(time.RFC3339Nano), id)
+		if err == nil {
+			err = tx.Commit()
+		}
+		if err == nil {
+			return nil
+		}
+		_ = tx.Rollback()
+		if softwareSQLiteRetryable(err) && attempt < 3 {
+			time.Sleep(time.Duration(attempt+1) * 5 * time.Millisecond)
+			continue
+		}
+		return err
+	}
+	return errors.New("software task log write failed")
 }
 
+func softwareSQLiteRetryable(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, "database is locked") || strings.Contains(message, "database is busy") || strings.Contains(message, "unique constraint")
+}
 func nextSequence(ctx context.Context, db *sql.DB, id string) int {
 	var sequence int
 	_ = db.QueryRowContext(ctx, `SELECT COALESCE(MAX(sequence),0)+1 FROM software_task_logs WHERE task_id=?`, id).Scan(&sequence)

@@ -172,6 +172,33 @@ func (w *AgentFileWorkspace) Mkdir(ctx context.Context, user hosts.User, hostID,
 	})
 }
 
+// Write sends one bounded, server-validated write operation through the
+// purpose-bound Agent file channel. It is kept separate from Upload because
+// Upload is reserved for deployment-owned payloads.
+func (w *AgentFileWorkspace) Write(ctx context.Context, user hosts.User, hostID, remotePath string, data []byte) error {
+	if len(data) == 0 || len(data) > 256<<10 {
+		return ErrInvalidManifest
+	}
+	encoded, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
+	return w.withChannel(ctx, user, hostID, func(channel *agenttunnel.Channel, sessionID string) error {
+		return sendFileRequest(ctx, channel, sessionID, protocol.FileRequest{Action: "write", Path: remotePath, Data: encoded})
+	})
+}
+
+// Move is a closed-vocabulary rename operation. Both paths are validated by
+// the caller and the Agent resolver before the request reaches the host.
+func (w *AgentFileWorkspace) Move(ctx context.Context, user hosts.User, hostID, remotePath, target string) error {
+	if strings.TrimSpace(remotePath) == "" || strings.TrimSpace(target) == "" {
+		return ErrInvalidManifest
+	}
+	return w.withChannel(ctx, user, hostID, func(channel *agenttunnel.Channel, sessionID string) error {
+		return sendFileRequest(ctx, channel, sessionID, protocol.FileRequest{Action: "move", Path: remotePath, Target: target})
+	})
+}
+
 func (w *AgentFileWorkspace) Upload(ctx context.Context, user hosts.User, hostID, remotePath string, data []byte) error {
 	if len(data) == 0 || len(data) > maxComposeFileSize {
 		return ErrInvalidManifest

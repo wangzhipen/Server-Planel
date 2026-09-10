@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Clipboard,
   Eraser,
@@ -9,14 +9,13 @@ import {
   Wifi,
   XCircle,
 } from "lucide-react";
-import { coreApi } from "@/api/core";
-import { v8Api } from "@/api/v8";
-import { hasCapabilityMatrix } from "@/api/capabilities";
-import {
-  normalizeTerminalInput,
-  terminalOutputFromFrame,
-} from "@/api/terminal";
-import { useAsync } from "@/hooks/use-async";
+
+import { v8Api, v8TerminalURL } from "@/api/v8";
+import { hasCapability } from "@/api/capabilities";
+import { terminalOutputFromFrame } from "@/api/terminal";
+import { Terminal as XTerm } from "@xterm/xterm";
+import "@xterm/xterm/css/xterm.css";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,10 +35,9 @@ import {
   resolveHostAvailability,
   readHostStatus,
 } from "@/lib/host-availability";
+import { v8WebSocketURL } from "@/lib/network";
 
-function wsURL(path: string) {
-  return `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}${path}`;
-}
+const wsURL = v8WebSocketURL;
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -61,7 +59,7 @@ export function TerminalPage({
   const { t } = useI18n();
   const { toast } = useToast();
   const { selectedHostId, setSelectedHostId } = useAppStore();
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
       v8Api
         .listHosts({ signal })
@@ -73,7 +71,7 @@ export function TerminalPage({
   );
   const hostId = preferredHostId || selectedHostId;
   const host = hosts.data?.hosts.find((item) => item.id === hostId);
-  const capabilities = useAsync(
+  const capabilities = useV8Query(
     (signal) =>
       hostId
         ? v8Api
@@ -87,6 +85,7 @@ export function TerminalPage({
       enabled: Boolean(hostId && hosts.data && host),
       passSignal: true,
       dedupKey: hostId ? `terminal-capabilities:${hostId}` : undefined,
+      cacheTtlMs: 5000,
     },
   );
   const mode = String(host?.connectionMode || "agent").toLowerCase();
@@ -94,7 +93,9 @@ export function TerminalPage({
     hostId &&
     capabilities.data &&
     !capabilities.error &&
-    hasCapabilityMatrix(capabilities.data.capabilityMatrix, "terminal"),
+    (mode === "direct" || capabilities.data.agent.status === "online") &&
+    (mode === "direct" ||
+      hasCapability(capabilities.data.agent.capabilities, "terminal")),
   );
   const ready = requestedReady ?? capabilityReady;
   const availabilityState = resolveHostAvailability({
@@ -113,21 +114,18 @@ export function TerminalPage({
     (capabilities.loading
       ? t("core.loading")
       : capabilities.error
-        ? hostAvailabilityMessage(availabilityState, t, {
-            isAdmin: true,
-            capability: "terminal",
-            connectionMode: mode,
-          }) || errorMessage(capabilities.error, t)
+        ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "terminal", connectionMode: mode }) || errorMessage(capabilities.error, t)
         : hostAvailabilityMessage(availabilityState, t, {
             isAdmin: true,
             capability: "terminal",
             connectionMode: mode,
           }));
   const socketRef = useRef<WebSocket | null>(null);
-  const outputRef = useRef<HTMLPreElement | null>(null);
+  const socketGenerationRef = useRef(0);
+  const terminalContainerRef = useRef<HTMLDivElement | null>(null);
+  const terminalRef = useRef<XTerm | null>(null);
+  const fitAddonRef = useRef<{ fit: () => void } | null>(null);
   const [connected, setConnected] = useState(false);
-  const [output, setOutput] = useState("");
-  const [input, setInput] = useState("");
   const [error, setError] = useState("");
   const [connecting, setConnecting] = useState(false);
   useEffect(() => {
@@ -135,22 +133,69 @@ export function TerminalPage({
       setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
   }, [hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
   useEffect(() => {
-    if (outputRef.current)
-      outputRef.current.scrollTop = outputRef.current.scrollHeight;
-  }, [output]);
+    const container = terminalContainerRef.current;
+    if (!container) return;
+    const terminal = new XTerm({
+      cursorBlink: true,
+      convertEol: true,
+      scrollback: 5000,
+      fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+      fontSize: 13,
+      theme: { background: "#020617", foreground: "#e2e8f0", cursor: "#93c5fd" },
+    });
+    terminal.open(container);
+    terminalRef.current = terminal;
+    let disposed = false;
+    void import("@xterm/addon-fit").then(({ FitAddon }) => {
+      if (disposed) return;
+      const fit = new FitAddon();
+      terminal.loadAddon(fit);
+      fitAddonRef.current = fit;
+      fit.fit();
+    });
+    const resizeObserver = new ResizeObserver(() => {
+      try {
+        fitAddonRef.current?.fit();
+        if (socketRef.current?.readyState === WebSocket.OPEN)
+          socketRef.current.send(JSON.stringify({ type: "resize", cols: terminal.cols, rows: terminal.rows }));
+      } catch {
+        // The terminal may be disposed while a resize event is queued.
+      }
+    });
+    resizeObserver.observe(container);
+    const dataSubscription = terminal.onData((data) => {
+      if (socketRef.current?.readyState === WebSocket.OPEN)
+        socketRef.current.send(JSON.stringify({ type: "input", data }));
+    });
+    return () => {
+      disposed = true;
+      resizeObserver.disconnect();
+      dataSubscription.dispose();
+      terminal.dispose();
+      terminalRef.current = null;
+      fitAddonRef.current = null;
+    };
+  }, [hostId]);
   useEffect(() => {
     disconnect();
-    setOutput("");
     setError("");
+    terminalRef.current?.clear();
   }, [hostId]);
   function sendFrame(frame: Record<string, unknown>) {
     if (socketRef.current?.readyState === WebSocket.OPEN)
       socketRef.current.send(JSON.stringify(frame));
   }
   function resize() {
-    sendFrame({ type: "resize", cols: 120, rows: 32 });
+    try {
+      fitAddonRef.current?.fit();
+    } catch {
+      // A hidden terminal can be measured as zero; the next resize retries.
+    }
+    const terminal = terminalRef.current;
+    if (terminal) sendFrame({ type: "resize", cols: terminal.cols, rows: terminal.rows });
   }
   function disconnect() {
+    socketGenerationRef.current += 1;
     socketRef.current?.close();
     socketRef.current = null;
     setConnected(false);
@@ -160,52 +205,61 @@ export function TerminalPage({
     disconnect();
     setConnecting(true);
     setError("");
-    const socket = new WebSocket(wsURL(coreApi.terminalURL(hostId, mode)));
+    const socket = new WebSocket(wsURL(v8TerminalURL(hostId, mode)));
+    const generation = ++socketGenerationRef.current;
     socketRef.current = socket;
     socket.onopen = () => {
+      if (generation !== socketGenerationRef.current || socketRef.current !== socket) return;
       setConnected(true);
       setConnecting(false);
-      setOutput(
-        (value) => `${value}${value ? "\n" : ""}[${t("core.connected")}]\n`,
-      );
+      terminalRef.current?.writeln(`\r\n[${t("core.connected")}]`);
       resize();
     };
     socket.onmessage = (event) => {
+      if (generation !== socketGenerationRef.current || socketRef.current !== socket) return;
       try {
         const frame = object(JSON.parse(event.data));
         const value = terminalOutputFromFrame(frame);
-        if (value !== undefined) setOutput((current) => current + value);
+        if (value !== undefined) terminalRef.current?.write(value);
         else if (frame.type === "error")
           setError(String(frame.error || t("core.sessionFailed")));
       } catch {
-        setOutput((current) => current + String(event.data));
+        terminalRef.current?.write(String(event.data));
       }
     };
     socket.onerror = () => {
+      if (generation !== socketGenerationRef.current || socketRef.current !== socket) return;
       setConnecting(false);
       setError(t("core.sessionFailed"));
     };
     socket.onclose = () => {
+      if (generation !== socketGenerationRef.current || socketRef.current !== socket) return;
       setConnecting(false);
       setConnected(false);
+      socketRef.current = null;
     };
-  }
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    if (!input) return;
-    sendFrame({ type: "input", data: normalizeTerminalInput(input) });
-    setInput("");
   }
   function interrupt() {
     sendFrame({ type: "input", data: "\u0003" });
   }
   async function copyOutput() {
     try {
-      await navigator.clipboard.writeText(output);
+      const value = terminalRef.current?.getSelection() || "";
+      if (!value) {
+        toast("请先在终端中选择文本", "拖动选择后再复制。");
+        return;
+      }
+      await navigator.clipboard.writeText(value);
       toast("终端内容已复制");
     } catch {
       toast("复制失败", "浏览器未授予剪贴板权限。");
     }
+  }
+  function toggleFullscreen() {
+    const container = terminalContainerRef.current?.parentElement;
+    if (!container) return;
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void container.requestFullscreen();
   }
   useEffect(() => () => disconnect(), []);
   return (
@@ -278,7 +332,7 @@ export function TerminalPage({
         </CardHeader>
         <CardContent>
           <div className="mb-3 flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={() => setOutput("")}>
+            <Button size="sm" variant="outline" onClick={() => terminalRef.current?.clear()}>
               <Eraser className="h-4 w-4" />
               清屏
             </Button>
@@ -286,7 +340,7 @@ export function TerminalPage({
               size="sm"
               variant="outline"
               onClick={() => void copyOutput()}
-              disabled={!output}
+              disabled={!connected}
             >
               <Clipboard className="h-4 w-4" />
               复制
@@ -294,11 +348,11 @@ export function TerminalPage({
             <Button
               size="sm"
               variant="outline"
-              onClick={resize}
+              onClick={toggleFullscreen}
               disabled={!connected}
             >
               <Maximize2 className="h-4 w-4" />
-              调整窗口
+              {t("core.fullscreen")}
             </Button>
             <Button
               size="sm"
@@ -318,24 +372,14 @@ export function TerminalPage({
               重连
             </Button>
           </div>
-          <pre
-            ref={outputRef}
-            className="min-h-96 max-h-[60vh] overflow-auto rounded-lg bg-slate-950 p-4 text-xs leading-6 text-slate-200"
-          >
-            {output || t("core.terminalPlaceholder")}
-          </pre>
-          <form className="mt-4 flex gap-2" onSubmit={submit}>
-            <input
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
-              placeholder={t("core.terminalPlaceholder")}
-              className="h-10 flex-1 rounded-md border bg-background px-3 font-mono text-sm"
-              disabled={!connected}
-            />
-            <Button type="submit" disabled={!connected || !input}>
-              {t("core.send")}
-            </Button>
-          </form>
+          <div
+            ref={terminalContainerRef}
+            role="application"
+            aria-label={t("core.terminalOutput")}
+            className="min-h-96 max-h-[70vh] overflow-hidden rounded-lg bg-slate-950 p-2 focus-within:ring-2 focus-within:ring-primary/50"
+            onClick={() => terminalRef.current?.focus()}
+          />
+          <p className="mt-3 text-xs text-muted-foreground">直接点击终端输入。支持 Tab、方向键、Ctrl+C/Ctrl+D/Ctrl+L、复制粘贴、交互程序和窗口缩放。</p>
         </CardContent>
       </Card>
     </div>

@@ -12,7 +12,7 @@ import (
 	"golang.org/x/crypto/scrypt"
 )
 
-// NewSQLiteStore is the durable adapter for the V4 users and sessions tables.
+// NewSQLiteStore is the durable adapter for the users and sessions tables.
 func NewSQLiteStore(database *sql.DB) Store { return &sqliteStore{database: database} }
 
 type sqliteStore struct{ database *sql.DB }

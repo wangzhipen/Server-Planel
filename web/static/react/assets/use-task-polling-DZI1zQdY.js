@@ -1,1 +1,0 @@
-import{r as n}from"./index-CXbT7pVH.js";function u({enabled:r,intervalMs:t=5e3,onPoll:e}){const c=n.useRef(e);c.current=e,n.useEffect(()=>{if(!r)return;const o=window.setInterval(()=>void c.current(),t);return()=>window.clearInterval(o)},[r,t])}export{u};

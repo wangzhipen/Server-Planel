@@ -32,7 +32,6 @@ type ErrorLike = { message?: unknown; status?: unknown; body?: unknown };
 
 function errorText(error: unknown) {
   if (typeof error === "string") return error;
-  if (error instanceof Error) return error.message;
   if (!error || typeof error !== "object") return "";
   const candidate = error as ErrorLike;
   const body =
@@ -50,9 +49,13 @@ function errorText(error: unknown) {
               "",
           )
         : "";
-  return String(
-    candidate.message || body?.message || bodyText || body?.code || "",
-  );
+  const candidateMessage = String(candidate.message || "");
+  // Generated V8 clients attach the already-sanitized response message to
+  // body. Prefer it when the transport prefix is the only client detail so
+  // actionable target states are visible to the user.
+  if (body?.message && /request failed\b/i.test(candidateMessage))
+    return String(body.message);
+  return String(candidateMessage || body?.message || bodyText || body?.code || "");
 }
 
 function errorStatus(error: unknown, message: string) {

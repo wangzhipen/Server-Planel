@@ -10,8 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { v8Api, type V8DockerAction } from "@/api/v8";
-import { hasCapabilityMatrix } from "@/api/capabilities";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,6 +42,7 @@ import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
+import { hasCapability } from "@/api/capabilities";
 import {
   hostAvailabilityMessage,
   readHostStatus,
@@ -72,7 +72,7 @@ export function DockerPage({
   const { toast } = useToast();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const activeHostId = preferredHostId || selectedHostId;
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
       v8Api
         .listHosts({ signal })
@@ -104,7 +104,7 @@ export function DockerPage({
   const [selectedImage, setSelectedImage] = useState("");
   const [composeFile, setComposeFile] = useState("");
   const [acting, setActing] = useState(false);
-  const logs = useAsync(
+  const logs = useV8Query(
     (signal) =>
       logsContainer && activeHostId
         ? v8Api
@@ -132,7 +132,7 @@ export function DockerPage({
   const selectedHost = hosts.data?.hosts.find(
     (host) => host.id === activeHostId,
   );
-  const hostCapabilities = useAsync(
+  const hostCapabilities = useV8Query(
     (signal) =>
       activeHostId
         ? v8Api
@@ -148,16 +148,20 @@ export function DockerPage({
       dedupKey: activeHostId
         ? "docker-capabilities-" + activeHostId
         : undefined,
+      cacheTtlMs: 5000,
     },
   );
   const connectionMode = String(
     selectedHost?.connectionMode || "agent",
   ).toLowerCase();
+  const agent = hostCapabilities.data?.agent;
   const capabilityReady = Boolean(
     activeHostId &&
     hostCapabilities.data &&
     !hostCapabilities.error &&
-    hasCapabilityMatrix(hostCapabilities.data.capabilityMatrix, "docker"),
+    (connectionMode === "direct" || agent?.status === "online") &&
+    (connectionMode === "direct" ||
+      hasCapability(agent?.capabilities, "docker")),
   );
   const effectiveHostReady = requestedHostReady ?? capabilityReady;
   const availabilityState = resolveHostAvailability({
@@ -167,7 +171,7 @@ export function DockerPage({
     selectedHostExists: activeHostId ? Boolean(selectedHost) : undefined,
     connectionMode,
     hostStatus: readHostStatus(selectedHost),
-    agentStatus: hostCapabilities.data?.agent.status,
+    agentStatus: agent?.status,
     capabilityReady: effectiveHostReady,
     capabilityKnown: Boolean(hostCapabilities.data && !hostCapabilities.error),
   });
@@ -187,7 +191,7 @@ export function DockerPage({
   // particular, do not issue an initial Docker request while capabilities
   // are still loading: that used to turn an offline host into a transient
   // 500/error state before the gate had settled.
-  const snapshot = useAsync(
+  const snapshot = useV8Query(
     (signal) =>
       activeHostId && effectiveHostReady
         ? v8Api
@@ -205,7 +209,7 @@ export function DockerPage({
   );
   const host = snapshot.data?.host;
 
-  const networks = useAsync(
+  const networks = useV8Query(
     (signal) =>
       activeHostId && effectiveHostReady
         ? v8Api
@@ -279,6 +283,8 @@ export function DockerPage({
         setNetworkDetail(JSON.stringify(response || result, null, 2));
       toast(t("core.operationSuccess"));
       snapshot.reload();
+      if (action === "network_create" || action === "network_remove")
+        networks.reload();
     } catch (error) {
       toast(t("core.operationFailed"), errorMessage(error, t));
     } finally {

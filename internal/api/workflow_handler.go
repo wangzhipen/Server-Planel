@@ -1,0 +1,491 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/feature"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/server"
+	"github.com/dapenginfo/server-panel-v4/internal/settings"
+	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
+	"github.com/dapenginfo/server-panel-v4/internal/transfer"
+	"github.com/gin-gonic/gin"
+)
+
+// WorkflowHandler is the typed V8 transport for durable tasks, transfers,
+// audit, users and panel settings. It calls the domain services directly;
+// there is deliberately no dispatch through the legacy HTTP mux.
+type WorkflowHandler struct {
+	tasks       *taskcenter.Service
+	transfers   *transfer.Service
+	coordinator *transfer.Coordinator
+	auth        *auth.Service
+	hosts       *hosts.AccessResolver
+	audit       *audit.Service
+	settings    *settings.Service
+}
+
+func NewWorkflowHandler(tasks *taskcenter.Service, transfers *transfer.Service, coordinator *transfer.Coordinator, authService *auth.Service, hostAccess *hosts.AccessResolver, auditService *audit.Service, settingsService *settings.Service) *WorkflowHandler {
+	return &WorkflowHandler{tasks: tasks, transfers: transfers, coordinator: coordinator, auth: authService, hosts: hostAccess, audit: auditService, settings: settingsService}
+}
+
+func RegisterWorkflowRoutes(group *gin.RouterGroup, handler *WorkflowHandler) {
+	group.GET(generated.GinPath("tasks.list"), handler.ListTasks)
+	group.GET(generated.GinPath("tasks.detail"), handler.GetTask)
+	group.GET(generated.GinPath("tasks.logs"), handler.GetTaskLogs)
+	group.POST(generated.GinPath("tasks.cancel"), handler.CancelTask)
+	group.POST(generated.GinPath("tasks.retry"), handler.RetryTask)
+	group.GET(generated.GinPath("transfers.list"), handler.ListTransfers)
+	group.POST(generated.GinPath("transfers.create"), handler.CreateTransfer)
+	group.GET(generated.GinPath("transfers.detail"), handler.GetTransfer)
+	group.POST(generated.GinPath("transfers.start"), handler.StartTransfer)
+	group.POST(generated.GinPath("transfers.resume"), handler.ResumeTransfer)
+	group.POST(generated.GinPath("transfers.cancel"), handler.CancelTransfer)
+	group.GET(generated.GinPath("audit.list"), handler.ListAudit)
+	group.GET(generated.GinPath("users.list"), handler.ListUsers)
+	group.POST(generated.GinPath("users.create"), handler.CreateUser)
+	group.PUT(generated.GinPath("users.update"), handler.UpdateUser)
+	group.PUT(generated.GinPath("users.password"), handler.ResetPassword)
+	group.DELETE(generated.GinPath("users.delete"), handler.DeleteUser)
+	group.GET(generated.GinPath("users.hosts"), handler.ListUserHosts)
+	group.POST(generated.GinPath("users.host.grant"), handler.GrantUserHost)
+	group.DELETE(generated.GinPath("users.host.revoke"), handler.RevokeUserHost)
+	group.GET(generated.GinPath("settings.panel"), handler.GetSettings)
+	group.PUT(generated.GinPath("settings.panel.update"), handler.SaveSettings)
+	group.GET(generated.GinPath("features.current"), handler.Features)
+}
+
+func (h *WorkflowHandler) actor(c *gin.Context) (server.Principal, hosts.User, bool) {
+	principal, ok := server.CurrentPrincipal(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "message": "authentication required"})
+		return server.Principal{}, hosts.User{}, false
+	}
+	return principal, hosts.User{ID: principal.ID, Role: principal.Role}, true
+}
+
+func (h *WorkflowHandler) ListTasks(c *gin.Context) {
+	principal, actor, ok := h.actor(c)
+	if !ok || h.tasks == nil {
+		if h.tasks == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "task center unavailable"})
+		}
+		return
+	}
+	filter := taskcenter.Filter{HostID: strings.TrimSpace(c.Query("hostId")), Source: taskcenter.Source(strings.TrimSpace(c.Query("source"))), Status: taskcenter.Status(strings.TrimSpace(c.Query("status"))), Limit: queryInt(c.Query("limit"), 50), Offset: queryInt(c.Query("offset"), 0)}
+	if filter.HostID != "" && !h.hostAllowed(actor, filter.HostID) {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
+		return
+	}
+	items, total, err := h.tasks.List(c.Request.Context(), principal.ID, principal.Role, filter)
+	if err != nil {
+		h.taskError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "tasks": items, "total": total})
+}
+
+func (h *WorkflowHandler) GetTask(c *gin.Context) {
+	principal, actor, ok := h.actor(c)
+	if !ok || h.tasks == nil {
+		return
+	}
+	item, err := h.tasks.Get(c.Request.Context(), principal.ID, principal.Role, c.Param("taskId"))
+	if err != nil {
+		h.taskError(c, err)
+		return
+	}
+	if item.HostID != "" && !h.hostAllowed(actor, item.HostID) {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "task": item})
+}
+
+func (h *WorkflowHandler) GetTaskLogs(c *gin.Context) {
+	principal, actor, ok := h.actor(c)
+	if !ok || h.tasks == nil {
+		return
+	}
+	item, err := h.tasks.Get(c.Request.Context(), principal.ID, principal.Role, c.Param("taskId"))
+	if err != nil {
+		h.taskError(c, err)
+		return
+	}
+	if item.HostID != "" && !h.hostAllowed(actor, item.HostID) {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
+		return
+	}
+	logs, err := h.tasks.Logs(c.Request.Context(), principal.ID, principal.Role, c.Param("taskId"), queryInt(c.Query("after"), 0), queryInt(c.Query("limit"), 200))
+	if err != nil {
+		h.taskError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "logs": logs})
+}
+
+func (h *WorkflowHandler) CancelTask(c *gin.Context) { h.taskAction(c, false) }
+func (h *WorkflowHandler) RetryTask(c *gin.Context)  { h.taskAction(c, true) }
+func (h *WorkflowHandler) taskAction(c *gin.Context, retry bool) {
+	principal, actor, ok := h.actor(c)
+	if !ok || h.tasks == nil {
+		return
+	}
+	id := c.Param("taskId")
+	item, err := h.tasks.Get(c.Request.Context(), principal.ID, principal.Role, id)
+	if err != nil {
+		h.taskError(c, err)
+		return
+	}
+	if item.HostID != "" && !h.hostAllowed(actor, item.HostID) {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
+		return
+	}
+	var updated taskcenter.Task
+	if retry {
+		updated, err = h.tasks.Retry(c.Request.Context(), principal.ID, principal.Role, id)
+	} else {
+		updated, err = h.tasks.Cancel(c.Request.Context(), principal.ID, principal.Role, id)
+	}
+	if err != nil {
+		h.taskError(c, err)
+		return
+	}
+	h.record(c, principal, "task."+map[bool]string{true: "retry", false: "cancel"}[retry], updated.HostID, updated.ID, "success")
+	c.JSON(http.StatusOK, gin.H{"success": true, "task": updated})
+}
+
+func (h *WorkflowHandler) ListTransfers(c *gin.Context) {
+	principal, _, ok := h.actor(c)
+	if !ok || h.transfers == nil {
+		return
+	}
+	items, err := h.transfers.List(c.Request.Context(), principal.ID, transfer.Status(strings.TrimSpace(c.Query("status"))))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "transfer list unavailable"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "tasks": items})
+}
+
+func (h *WorkflowHandler) CreateTransfer(c *gin.Context) {
+	principal, actor, ok := h.actor(c)
+	if !ok || h.transfers == nil {
+		return
+	}
+	var input generated.V8TransferInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid transfer request"})
+		return
+	}
+	task := transfer.Task{UserID: principal.ID, SourceType: input.SourceType, SourceHostID: input.SourceHostId, SourcePath: input.SourcePath, DestinationType: input.DestinationType, DestinationHostID: input.DestinationHostId, DestinationPath: input.DestinationPath, Checksum: input.Checksum}
+	task.Size = int64(input.Size)
+	if (task.SourceHostID != "" && !h.hostAllowed(actor, task.SourceHostID)) || (task.DestinationHostID != "" && !h.hostAllowed(actor, task.DestinationHostID)) {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
+		return
+	}
+	created, err := h.transfers.Create(c.Request.Context(), task)
+	if err != nil {
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "transfer could not be created"})
+		return
+	}
+	h.record(c, principal, "transfer.create", created.SourceHostID, created.ID, "success")
+	c.JSON(http.StatusCreated, gin.H{"success": true, "task": created})
+}
+
+func (h *WorkflowHandler) transferAction(c *gin.Context, action string) {
+	principal, actor, ok := h.actor(c)
+	if !ok || h.transfers == nil {
+		return
+	}
+	id := c.Param("transferId")
+	item, err := h.transfers.Get(c.Request.Context(), id)
+	if err != nil || item.UserID != principal.ID {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "transfer not found"})
+		return
+	}
+	if (item.SourceHostID != "" && !h.hostAllowed(actor, item.SourceHostID)) || (item.DestinationHostID != "" && !h.hostAllowed(actor, item.DestinationHostID)) {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
+		return
+	}
+	var updated transfer.Task
+	switch action {
+	case "start":
+		updated, err = h.transfers.Start(id)
+	case "resume":
+		updated, err = h.transfers.Resume(id)
+	case "cancel":
+		updated, err = h.transfers.Cancel(id)
+	}
+	if err != nil {
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "transfer state does not allow this operation"})
+		return
+	}
+	if action != "cancel" && h.coordinator != nil {
+		go h.coordinator.Run(context.Background(), actor, id)
+	}
+	h.record(c, principal, "transfer."+action, updated.SourceHostID, updated.ID, "success")
+	c.JSON(http.StatusOK, gin.H{"success": true, "task": updated})
+}
+
+func (h *WorkflowHandler) GetTransfer(c *gin.Context) {
+	principal, actor, ok := h.actor(c)
+	if !ok || h.transfers == nil {
+		return
+	}
+	item, err := h.transfers.Get(c.Request.Context(), c.Param("transferId"))
+	if err != nil || item.UserID != principal.ID {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "transfer not found"})
+		return
+	}
+	if (item.SourceHostID != "" && !h.hostAllowed(actor, item.SourceHostID)) || (item.DestinationHostID != "" && !h.hostAllowed(actor, item.DestinationHostID)) {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "task": item})
+}
+func (h *WorkflowHandler) StartTransfer(c *gin.Context)  { h.transferAction(c, "start") }
+func (h *WorkflowHandler) ResumeTransfer(c *gin.Context) { h.transferAction(c, "resume") }
+func (h *WorkflowHandler) CancelTransfer(c *gin.Context) { h.transferAction(c, "cancel") }
+
+func (h *WorkflowHandler) ListAudit(c *gin.Context) {
+	principal, _, ok := h.actor(c)
+	if !ok || h.audit == nil {
+		if h.audit == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "audit unavailable"})
+		}
+		return
+	}
+	filter := audit.Filter{HostID: c.Query("hostId"), Action: c.Query("action"), Outcome: c.Query("outcome"), Limit: queryInt(c.Query("limit"), 100), Offset: queryInt(c.Query("offset"), 0)}
+	if principal.Role != "admin" {
+		filter.UserID = principal.ID
+	}
+	items, err := h.audit.List(c.Request.Context(), filter)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "audit unavailable"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "events": items, "hasMore": len(items) == filter.Limit})
+}
+
+func (h *WorkflowHandler) ListUsers(c *gin.Context) {
+	if h.auth == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "user management unavailable"})
+		return
+	}
+	items, err := h.auth.ListUsers(c.Request.Context())
+	if err != nil {
+		h.userError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "users": items})
+}
+func (h *WorkflowHandler) CreateUser(c *gin.Context) {
+	principal, _, ok := h.actor(c)
+	if !ok || h.auth == nil {
+		return
+	}
+	var input generated.V8UserInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid user request"})
+		return
+	}
+	item, err := h.auth.CreateUser(c.Request.Context(), input.Username, input.Password, input.Role)
+	if err != nil {
+		h.userError(c, err)
+		return
+	}
+	h.record(c, principal, "user.create", "", item.ID, "success")
+	c.JSON(http.StatusCreated, gin.H{"success": true, "user": item})
+}
+func (h *WorkflowHandler) UpdateUser(c *gin.Context) {
+	principal, _, ok := h.actor(c)
+	if !ok || h.auth == nil {
+		return
+	}
+	var input generated.V8UserUpdate
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid user request"})
+		return
+	}
+	item, err := h.auth.UpdateUser(c.Request.Context(), c.Param("userId"), input.Role, input.Status)
+	if err != nil {
+		h.userError(c, err)
+		return
+	}
+	h.record(c, principal, "user.update", "", item.ID, "success")
+	c.JSON(http.StatusOK, gin.H{"success": true, "user": item})
+}
+func (h *WorkflowHandler) ResetPassword(c *gin.Context) {
+	principal, _, ok := h.actor(c)
+	if !ok || h.auth == nil {
+		return
+	}
+	var input generated.V8PasswordInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid password request"})
+		return
+	}
+	if err := h.auth.SetPassword(c.Request.Context(), c.Param("userId"), input.Password); err != nil {
+		h.userError(c, err)
+		return
+	}
+	h.record(c, principal, "user.password.change", "", c.Param("userId"), "success")
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+func (h *WorkflowHandler) DeleteUser(c *gin.Context) {
+	principal, _, ok := h.actor(c)
+	if !ok || h.auth == nil {
+		return
+	}
+	if err := h.auth.SoftDeleteUser(c.Request.Context(), c.Param("userId")); err != nil {
+		h.userError(c, err)
+		return
+	}
+	h.record(c, principal, "user.delete", "", c.Param("userId"), "success")
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+func (h *WorkflowHandler) ListUserHosts(c *gin.Context) {
+	if h.auth == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "user management unavailable"})
+		return
+	}
+	ids, err := h.auth.ListUserHosts(c.Request.Context(), c.Param("userId"))
+	if err != nil {
+		h.userError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "hostIds": ids})
+}
+func (h *WorkflowHandler) GrantUserHost(c *gin.Context) {
+	principal, _, ok := h.actor(c)
+	if !ok || h.auth == nil {
+		return
+	}
+	var input generated.V8HostGrant
+	if err := c.ShouldBindJSON(&input); err != nil || strings.TrimSpace(input.HostID) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "hostId required"})
+		return
+	}
+	if err := h.auth.GrantHost(c.Request.Context(), c.Param("userId"), input.HostID); err != nil {
+		h.userError(c, err)
+		return
+	}
+	h.record(c, principal, "user.host.grant", input.HostID, c.Param("userId"), "success")
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+func (h *WorkflowHandler) RevokeUserHost(c *gin.Context) {
+	principal, _, ok := h.actor(c)
+	if !ok || h.auth == nil {
+		return
+	}
+	if err := h.auth.RevokeHost(c.Request.Context(), c.Param("userId"), c.Param("hostId")); err != nil {
+		h.userError(c, err)
+		return
+	}
+	h.record(c, principal, "user.host.remove", c.Param("hostId"), c.Param("userId"), "success")
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *WorkflowHandler) GetSettings(c *gin.Context) {
+	if h.settings == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "settings unavailable"})
+		return
+	}
+	value, err := h.settings.Panel(c.Request.Context())
+	if err != nil {
+		h.settingsError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "settings": value})
+}
+func (h *WorkflowHandler) SaveSettings(c *gin.Context) {
+	if h.settings == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "settings unavailable"})
+		return
+	}
+	var value settings.Panel
+	if err := c.ShouldBindJSON(&value); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid settings"})
+		return
+	}
+	saved, err := h.settings.SavePanel(c.Request.Context(), value)
+	if err != nil {
+		h.settingsError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "settings": saved})
+}
+
+func (h *WorkflowHandler) Features(c *gin.Context) {
+	principal, _, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	manifest := feature.Manifest()
+	if principal.Role != "admin" {
+		for name, item := range manifest {
+			if item.Permission == "admin" {
+				item.Enabled = false
+				manifest[name] = item
+			}
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "features": manifest})
+}
+
+func (h *WorkflowHandler) hostAllowed(actor hosts.User, hostID string) bool {
+	return h.hosts != nil && func() bool { _, err := h.hosts.AuthorizeHost(actor, hostID); return err == nil }()
+}
+func (h *WorkflowHandler) record(c *gin.Context, principal server.Principal, action, hostID, target, outcome string) {
+	if h.audit != nil {
+		_ = h.audit.Record(c.Request.Context(), audit.Event{UserID: principal.ID, Username: principal.Username, Role: principal.Role, Action: action, HostID: hostID, Target: target, Outcome: outcome})
+	}
+}
+func (h *WorkflowHandler) taskError(c *gin.Context, err error) {
+	status, message := http.StatusInternalServerError, "task center unavailable"
+	switch {
+	case errors.Is(err, taskcenter.ErrDenied):
+		status, message = http.StatusForbidden, "task access denied"
+	case errors.Is(err, taskcenter.ErrNotFound):
+		status, message = http.StatusNotFound, "task not found"
+	case errors.Is(err, taskcenter.ErrInvalidTransition), errors.Is(err, taskcenter.ErrNotCancellable):
+		status, message = http.StatusConflict, "task state does not allow this operation"
+	}
+	c.JSON(status, gin.H{"success": false, "message": message})
+}
+func (h *WorkflowHandler) userError(c *gin.Context, err error) {
+	status, message := http.StatusInternalServerError, "user management failed"
+	switch {
+	case errors.Is(err, auth.ErrLastAdmin):
+		status, message = http.StatusConflict, "cannot remove the last active admin"
+	case errors.Is(err, auth.ErrUserNotFound):
+		status, message = http.StatusNotFound, "user not found"
+	case errors.Is(err, auth.ErrUserExists):
+		status, message = http.StatusConflict, "user already exists"
+	case errors.Is(err, auth.ErrUnavailable):
+		status, message = http.StatusServiceUnavailable, "user management unavailable"
+	}
+	c.JSON(status, gin.H{"success": false, "message": message})
+}
+func (h *WorkflowHandler) settingsError(c *gin.Context, err error) {
+	status, message := http.StatusInternalServerError, "settings unavailable"
+	if errors.Is(err, settings.ErrInvalid) {
+		status, message = http.StatusBadRequest, "settings are invalid"
+	}
+	c.JSON(status, gin.H{"success": false, "message": message})
+}
+func queryInt(value string, fallback int) int {
+	parsed, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil || parsed < 0 {
+		return fallback
+	}
+	return parsed
+}

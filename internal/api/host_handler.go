@@ -5,6 +5,8 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strings"
+	"time"
 
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -12,20 +14,29 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/server"
 	agentservice "github.com/dapenginfo/server-panel-v4/internal/service/agent"
 	hostservice "github.com/dapenginfo/server-panel-v4/internal/service/host"
+	softwareservice "github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/gin-gonic/gin"
 )
 
 type HostHandler struct {
 	service      *hostservice.HostService
 	agentService *agentservice.Service
+	platforms    *softwareservice.PlatformSnapshotCache
+	store        softwareservice.PlatformSnapshotStore
 }
 
 func NewHostHandler(service *hostservice.HostService, capabilities ...*agentservice.Service) *HostHandler {
-	handler := &HostHandler{service: service}
+	handler := &HostHandler{service: service, platforms: softwareservice.NewPlatformSnapshotCache(5 * time.Minute)}
 	if len(capabilities) > 0 {
 		handler.agentService = capabilities[0]
 	}
 	return handler
+}
+
+func (h *HostHandler) SetPlatformSnapshotStore(store softwareservice.PlatformSnapshotStore) {
+	if h != nil {
+		h.store = store
+	}
 }
 
 func RegisterHostRoutes(group *gin.RouterGroup, handler *HostHandler) {
@@ -35,6 +46,7 @@ func RegisterHostRoutes(group *gin.RouterGroup, handler *HostHandler) {
 	group.PATCH(generated.GinPath("hosts.update"), handler.Update)
 	group.DELETE(generated.GinPath("hosts.delete"), handler.Delete)
 	group.GET(generated.GinPath("hosts.capabilities"), handler.Capabilities)
+	group.GET(generated.GinPath("hosts.workspace"), handler.Workspace)
 	group.GET(generated.GinPath("hosts.services"), handler.Services)
 	group.GET(generated.GinPath("hosts.service.logs"), handler.ServiceLogs)
 	group.POST(generated.GinPath("hosts.service.restart"), handler.RestartService)
@@ -80,6 +92,11 @@ func (h *HostHandler) Update(c *gin.Context) {
 func (h *HostHandler) Delete(c *gin.Context) {
 	actor, ok := actorFromContext(c)
 	if !ok {
+		return
+	}
+	var input generated.V8HostConfirmRequest
+	if err := c.ShouldBindJSON(&input); err != nil || !input.Confirm {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "host deletion requires confirm=true"})
 		return
 	}
 	if err := h.service.Delete(c.Request.Context(), actor, c.Param("hostId")); err != nil {
@@ -130,6 +147,74 @@ func (h *HostHandler) Capabilities(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": result.HostID, "agent": result.Agent, "system": result.System, "software": result.Software, "services": result.Services, "capabilityMatrix": result.CapabilityMatrix})
+}
+
+// Workspace returns the small, authorization-checked host context consumed by
+// every workspace page. Large histories, files and container lists stay on
+// their own endpoints so a slow detail request cannot block route rendering.
+func (h *HostHandler) Workspace(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h.service == nil || h.agentService == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "host workspace service unavailable"})
+		return
+	}
+	host, err := h.service.Get(c.Request.Context(), actor, c.Param("hostId"))
+	if err != nil {
+		writeServiceError(c, err)
+		return
+	}
+	capabilities, err := h.agentService.Capabilities(c.Request.Context(), actor, host.ID)
+	if err != nil {
+		writeServiceError(c, err)
+		return
+	}
+	connectionStatus := capabilities.Agent.Status
+	if strings.EqualFold(host.ConnectionMode, "direct") && connectionStatus == "" {
+		connectionStatus = "online"
+	}
+	permissions := append([]string(nil), capabilities.Agent.Capabilities...)
+	if strings.EqualFold(host.ConnectionMode, "direct") {
+		permissions = []string{"monitoring", "terminal", "files", "services", "processes", "network", "software", "docker", "database", "website", "cron"}
+	}
+	facts := softwareservice.PlatformFacts{
+		OS:           capabilities.System.OS,
+		OSVersion:    capabilities.System.OSVersion,
+		Architecture: capabilities.System.Architecture,
+		Kernel:       capabilities.System.Kernel,
+	}
+	source := "host"
+	if strings.EqualFold(host.ConnectionMode, "agent") && capabilities.Agent.Status == "online" {
+		source = "agent"
+	} else if strings.EqualFold(host.ConnectionMode, "direct") {
+		source = "ssh"
+	}
+	platform := h.platforms.Resolve(host, facts, source, c.Query("refresh") == "1")
+	if h.store != nil {
+		stored, found, loadErr := h.store.Load(c.Request.Context(), host.ID)
+		storedAt, parseErr := time.Parse(time.RFC3339Nano, stored.CheckedAt)
+		if loadErr == nil && found && c.Query("refresh") != "1" && parseErr == nil && time.Since(storedAt) < 5*time.Minute {
+			platform = stored
+		} else if saveErr := h.store.Save(c.Request.Context(), platform); saveErr != nil {
+			// A cache persistence failure must not hide an otherwise valid host
+			// context; the in-memory snapshot remains authoritative for this call.
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success":     true,
+		"hostId":      host.ID,
+		"host":        mapHost(host),
+		"agent":       capabilities.Agent,
+		"system":      capabilities.System,
+		"software":    capabilities.Software,
+		"services":    capabilities.Services,
+		"connection":  gin.H{"mode": host.ConnectionMode, "status": connectionStatus, "address": host.Address, "sshPort": host.SSHPort},
+		"platform":    platform,
+		"health":      gin.H{"enabled": host.Enabled, "status": connectionStatus, "lastHeartbeat": capabilities.Agent.LastHeartbeat},
+		"permissions": permissions,
+	})
 }
 
 func (h *HostHandler) Services(c *gin.Context) {

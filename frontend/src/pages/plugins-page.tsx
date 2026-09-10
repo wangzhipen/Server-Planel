@@ -19,7 +19,7 @@ import {
   type V8PluginList,
   type V8PluginResult,
 } from "@/api/v8";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
@@ -44,7 +44,7 @@ import {
 export function PluginsPage() {
   const { t } = useI18n();
   const { toast } = useToast();
-  const plugins = useAsync<V8PluginList>(
+  const plugins = useV8Query<V8PluginList>(
     (signal) => v8Api.listPlugins({ signal }),
     [],
     { passSignal: true, dedupKey: "plugins-list" },
@@ -57,7 +57,7 @@ export function PluginsPage() {
   const selected =
     plugins.data?.plugins.find((item) => item.id === selectedId) ||
     plugins.data?.plugins[0];
-  const contract = useAsync<V8PluginContract | undefined>(
+  const contract = useV8Query<V8PluginContract | undefined>(
     (signal) =>
       selected
         ? v8Api.getPluginContract(selected.id, { signal })

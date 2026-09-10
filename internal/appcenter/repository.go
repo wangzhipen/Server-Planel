@@ -29,6 +29,14 @@ type InstanceRepository interface {
 	ListDeployments(context.Context, string) ([]AppDeployment, error)
 }
 
+// OperationLeaseStore coordinates destructive application operations across
+// server processes. Implementations must claim atomically and may reclaim an
+// expired lease after a crashed worker.
+type OperationLeaseStore interface {
+	ClaimOperation(context.Context, string, string, string, time.Time, time.Duration) (int64, error)
+	ReleaseOperation(context.Context, string, string, int64) error
+}
+
 // SecretCipher is intentionally narrow so credentials encryption can be
 // reused without coupling Application Center to credential record schemas.
 type SecretCipher interface {
@@ -49,6 +57,7 @@ type memoryInstanceRepository struct {
 	instances   map[string]AppInstance
 	configs     map[string]map[string]memoryConfig
 	deployments map[string][]AppDeployment
+	leases      map[string]memoryOperationLease
 }
 
 type memoryConfig struct {
@@ -56,8 +65,50 @@ type memoryConfig struct {
 	secret bool
 }
 
+type memoryOperationLease struct {
+	owner     string
+	operation string
+	version   int64
+	expiresAt time.Time
+	updatedAt time.Time
+}
+
 func NewMemoryInstanceRepository() InstanceRepository {
-	return &memoryInstanceRepository{instances: map[string]AppInstance{}, configs: map[string]map[string]memoryConfig{}, deployments: map[string][]AppDeployment{}}
+	return &memoryInstanceRepository{instances: map[string]AppInstance{}, configs: map[string]map[string]memoryConfig{}, deployments: map[string][]AppDeployment{}, leases: map[string]memoryOperationLease{}}
+}
+
+func (r *memoryInstanceRepository) ClaimOperation(_ context.Context, instanceID, owner, operation string, now time.Time, ttl time.Duration) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	instanceID, owner, operation = strings.TrimSpace(instanceID), strings.TrimSpace(owner), strings.TrimSpace(operation)
+	if instanceID == "" || owner == "" || operation == "" || ttl <= 0 {
+		return 0, ErrInvalidConfiguration
+	}
+	if current, ok := r.leases[instanceID]; ok && current.expiresAt.After(now) && current.owner != owner {
+		return 0, ErrConflict
+	}
+	version := int64(1)
+	if current, ok := r.leases[instanceID]; ok {
+		version = current.version + 1
+	}
+	r.leases[instanceID] = memoryOperationLease{owner: owner, operation: operation, version: version, expiresAt: now.Add(ttl), updatedAt: now}
+	return version, nil
+}
+
+func (r *memoryInstanceRepository) ReleaseOperation(_ context.Context, instanceID, owner string, version int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	instanceID = strings.TrimSpace(instanceID)
+	current, ok := r.leases[instanceID]
+	if !ok {
+		return nil
+	}
+	if current.owner != strings.TrimSpace(owner) || current.version != version {
+		return ErrConflict
+	}
+	now := time.Now().UTC()
+	r.leases[instanceID] = memoryOperationLease{version: version + 1, expiresAt: time.Time{}, updatedAt: now}
+	return nil
 }
 
 func (r *memoryInstanceRepository) Create(_ context.Context, item AppInstance) (AppInstance, error) {
@@ -220,6 +271,55 @@ type SQLiteInstanceRepository struct{ db *sql.DB }
 
 func NewSQLiteInstanceRepository(db *sql.DB) InstanceRepository {
 	return &SQLiteInstanceRepository{db: db}
+}
+
+func (r *SQLiteInstanceRepository) ClaimOperation(ctx context.Context, instanceID, owner, operation string, now time.Time, ttl time.Duration) (int64, error) {
+	instanceID, owner, operation = strings.TrimSpace(instanceID), strings.TrimSpace(owner), strings.TrimSpace(operation)
+	if r == nil || r.db == nil || instanceID == "" || owner == "" || operation == "" || ttl <= 0 {
+		return 0, ErrInvalidConfiguration
+	}
+	now = now.UTC()
+	expires := now.Add(ttl)
+	result, err := r.db.ExecContext(ctx, `INSERT INTO app_operation_leases (instance_id,owner,operation,version,lease_until,updated_at) VALUES (?,?,?,1,?,?) ON CONFLICT(instance_id) DO UPDATE SET owner=excluded.owner,operation=excluded.operation,version=app_operation_leases.version+1,lease_until=excluded.lease_until,updated_at=excluded.updated_at WHERE app_operation_leases.lease_until<=excluded.updated_at`, instanceID, owner, operation, expires.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
+	if err != nil {
+		return 0, err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	if count == 0 {
+		return 0, ErrConflict
+	}
+	var version int64
+	if err := r.db.QueryRowContext(ctx, `SELECT version FROM app_operation_leases WHERE instance_id=? AND owner=?`, instanceID, owner).Scan(&version); err != nil {
+		return 0, err
+	}
+	return version, nil
+}
+
+func (r *SQLiteInstanceRepository) ReleaseOperation(ctx context.Context, instanceID, owner string, version int64) error {
+	if r == nil || r.db == nil {
+		return ErrInvalidConfiguration
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	// Release must be immediately reclaimable even when callers use a logical
+	// clock (fixtures, retries, or recovered tasks). Using the wall clock for
+	// lease_until could leave an explicitly released lease active until a
+	// later wall-clock instant than the caller's next claim.
+	expired := "0001-01-01T00:00:00Z"
+	result, err := r.db.ExecContext(ctx, `UPDATE app_operation_leases SET owner='',operation='',version=version+1,lease_until=?,updated_at=? WHERE instance_id=? AND owner=? AND version=?`, expired, now, strings.TrimSpace(instanceID), strings.TrimSpace(owner), version)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count == 0 {
+		return ErrConflict
+	}
+	return nil
 }
 
 func (r *SQLiteInstanceRepository) Create(ctx context.Context, item AppInstance) (AppInstance, error) {

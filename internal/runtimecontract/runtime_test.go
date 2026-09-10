@@ -9,12 +9,12 @@ func TestHashFSExcludingUsesStableRelativePathsAndExcludesManifest(t *testing.T)
 	first := testingfs.MapFS{
 		"api-contract.js":        &testingfs.MapFile{Data: []byte("contract")},
 		"frontend-manifest.json": &testingfs.MapFile{Data: []byte("manifest-v1")},
-		"js/app.js":              &testingfs.MapFile{Data: []byte("app")},
+		"react/app.js":           &testingfs.MapFile{Data: []byte("app")},
 	}
 	second := testingfs.MapFS{
 		"api-contract.js":        &testingfs.MapFile{Data: []byte("contract")},
 		"frontend-manifest.json": &testingfs.MapFile{Data: []byte("manifest-v2")},
-		"js/app.js":              &testingfs.MapFile{Data: []byte("app")},
+		"react/app.js":           &testingfs.MapFile{Data: []byte("app")},
 	}
 	firstHash, err := HashFSExcluding(first, "frontend-manifest.json")
 	if err != nil {

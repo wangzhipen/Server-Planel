@@ -14,8 +14,7 @@ import {
   v8Api,
   type V8AIDiagnosticRequest,
 } from "@/api/v8";
-import { coreApi } from "@/api/core";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -105,7 +104,7 @@ export function DiagnosticPage({
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const activeHostId = preferredHostId || selectedHostId;
   const { toast } = useToast();
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
       v8Api
         .listHosts({ signal })
@@ -116,7 +115,7 @@ export function DiagnosticPage({
       dedupKey: "diagnostic-hosts",
     },
   );
-  const hostCapabilities = useAsync(
+  const hostCapabilities = useV8Query(
     (signal) =>
       activeHostId
         ? v8Api
@@ -135,6 +134,7 @@ export function DiagnosticPage({
       dedupKey: activeHostId
         ? `diagnostic-capabilities:${activeHostId}`
         : undefined,
+      cacheTtlMs: 5000,
     },
   );
   const selectedHost = hosts.data?.hosts.find(
@@ -171,7 +171,7 @@ export function DiagnosticPage({
       : hostCapabilities.error
         ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "monitoring", connectionMode }) || errorMessage(hostCapabilities.error, t)
         : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "monitoring", connectionMode }));
-  const providers = useAsync(
+  const providers = useV8Query(
     (signal) =>
       v8Api
         .listAIProviders({ signal })
@@ -179,9 +179,9 @@ export function DiagnosticPage({
     [],
     { passSignal: true, dedupKey: "diagnostic-providers" },
   );
-  const history = useAsync(
+  const history = useV8Query(
     (signal) =>
-      coreApi
+      v8Api
         .listAudit({ signal })
         .then((response) => requireSuccess(response, t("errors.diagnostic"))),
     [t],
@@ -267,6 +267,9 @@ export function DiagnosticPage({
       setRawReport(report);
       setSections(splitDiagnosticReport(report, t));
       setStatus("completed");
+      // Refresh the audit-backed history after a successful run so the
+      // completed diagnostic is immediately available for review and retry.
+      history.reload();
     } catch (error) {
       if (controller.signal.aborted) return;
       setStatus(null);

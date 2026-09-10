@@ -1,0 +1,132 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { useAsync, type AsyncState, type UseAsyncOptions } from "./use-async";
+
+export { invalidateAsyncCache, setAsyncCacheNamespace } from "./use-async";
+
+type V8Factory<T> = (() => Promise<T>) | ((signal: AbortSignal) => Promise<T>);
+
+type V8QueryOptions<T> = UseAsyncOptions<T> & {
+  /** When true, a cached value is rendered while the request refreshes. */
+  staleWhileRevalidate?: boolean;
+};
+
+/**
+ * Shared V8 read seam. The canonical form is `(key, factory, deps, options)`.
+ * The compatibility overload keeps existing pages source-compatible while
+ * they migrate; both forms still execute through the same V8 request gate.
+ */
+export function useV8Query<T>(
+  key: string,
+  factory: (signal: AbortSignal) => Promise<T>,
+  dependencies?: readonly unknown[],
+  options?: V8QueryOptions<T>,
+): AsyncState<T> & { reload: () => void };
+export function useV8Query<T>(
+  factory: V8Factory<T>,
+  dependencies?: readonly unknown[],
+  options?: V8QueryOptions<T>,
+): AsyncState<T> & { reload: () => void };
+export function useV8Query<T>(
+  keyOrFactory: string | V8Factory<T>,
+  factoryOrDependencies: V8Factory<T> | readonly unknown[] = [],
+  dependenciesOrOptions: readonly unknown[] | V8QueryOptions<T> = [],
+  canonicalOptions: V8QueryOptions<T> = {},
+): AsyncState<T> & { reload: () => void } {
+  const canonical = typeof keyOrFactory === "string";
+  const legacyOptions = canonical
+    ? undefined
+    : (dependenciesOrOptions as V8QueryOptions<T>);
+  const key = canonical ? keyOrFactory : legacyOptions?.dedupKey;
+  const factory = (
+    canonical ? factoryOrDependencies : keyOrFactory
+  ) as V8Factory<T>;
+  const dependencies = (
+    canonical ? dependenciesOrOptions : factoryOrDependencies
+  ) as readonly unknown[];
+  const options = (
+    canonical ? canonicalOptions : dependenciesOrOptions
+  ) as V8QueryOptions<T>;
+  return useAsync(factory, dependencies, {
+    ...options,
+    passSignal: true,
+    dedupKey: key,
+    cacheTtlMs: options.cacheTtlMs ?? 2_000,
+    staleWhileRevalidate: options.staleWhileRevalidate ?? true,
+    timeoutMs: options.timeoutMs ?? defaultTimeoutMs(key),
+    retry: options.retry ?? 1,
+  });
+}
+
+function defaultTimeoutMs(key?: string) {
+  const value = (key || "").toLowerCase();
+  if (
+    /(runtime|permission|capabilit|catalog|compatibility|hosts-list)/.test(
+      value,
+    )
+  )
+    return 2_000;
+  if (
+    /(workspace|dashboard|monitor|software|docker|services|process|network|cron)/.test(
+      value,
+    )
+  )
+    return 5_000;
+  return 8_000;
+}
+
+export function useHostQuery<T>(
+  hostId: string | undefined,
+  key: string,
+  factory: (hostId: string, signal: AbortSignal) => Promise<T>,
+  dependencies: readonly unknown[] = [],
+  options: Omit<UseAsyncOptions<T>, "dedupKey" | "passSignal" | "enabled"> = {},
+) {
+  return useV8Query(
+    `${key}:${hostId || "none"}`,
+    (signal) => factory(hostId!, signal),
+    [hostId, ...dependencies],
+    { ...options, enabled: Boolean(hostId) },
+  );
+}
+
+export interface V8MutationState<T> {
+  data?: T;
+  status: "idle" | "running" | "success" | "error";
+  error?: Error;
+}
+
+/** Mutation seam with cancellation and stale-result protection. */
+export function useV8Mutation<Input, Output>(
+  factory: (input: Input, signal: AbortSignal) => Promise<Output>,
+) {
+  const controller = useRef<AbortController>();
+  const [state, setState] = useState<V8MutationState<Output>>({
+    status: "idle",
+  });
+  useEffect(() => () => controller.current?.abort(), []);
+  const mutate = useCallback(
+    async (input: Input) => {
+      controller.current?.abort();
+      const current = new AbortController();
+      controller.current = current;
+      setState({ status: "running" });
+      try {
+        const data = await factory(input, current.signal);
+        if (!current.signal.aborted && controller.current === current)
+          setState({ status: "success", data });
+        return data;
+      } catch (error) {
+        if (current.signal.aborted || controller.current !== current)
+          throw error;
+        const normalized =
+          error instanceof Error ? error : new Error(String(error));
+        setState({ status: "error", error: normalized });
+        throw normalized;
+      }
+    },
+    [factory],
+  );
+  const cancel = useCallback(() => controller.current?.abort(), []);
+  return { ...state, mutate, cancel };
+}

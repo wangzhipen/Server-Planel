@@ -48,6 +48,7 @@ type MemorySample struct {
 	TotalBytes     int64   `json:"totalBytes"`
 	UsedBytes      int64   `json:"usedBytes"`
 	AvailableBytes int64   `json:"availableBytes"`
+	CacheBytes     int64   `json:"cacheBytes"`
 	Usage          float64 `json:"usage"`
 }
 type SwapSample struct {
@@ -216,6 +217,7 @@ func parseMemory(sample *Sample, raw string) {
 	}
 	sample.Memory.TotalBytes = values["MemTotal"]
 	sample.Memory.AvailableBytes = values["MemAvailable"]
+	sample.Memory.CacheBytes = values["Cached"]
 	sample.Memory.UsedBytes = sample.Memory.TotalBytes - sample.Memory.AvailableBytes
 	if sample.Memory.TotalBytes > 0 {
 		sample.Memory.Usage = clamp(float64(sample.Memory.UsedBytes) * 100 / float64(sample.Memory.TotalBytes))

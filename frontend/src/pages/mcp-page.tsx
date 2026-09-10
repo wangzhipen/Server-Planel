@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import {
   v8Api,
   type V8MCPConnectorList,
   type V8MCPContract,
   type V8MCPToolList,
 } from "@/api/v8";
-import { coreApi } from "@/api/core";
 import { useAppStore, useHostContextReset } from "@/stores/app-store";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
@@ -88,15 +87,15 @@ export function MCPPage() {
   const { t } = useI18n();
   const { toast } = useToast();
   const { selectedHostId, setSelectedHostId } = useAppStore();
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
-      coreApi
+      v8Api
         .listHosts({ signal })
         .then((response) => requireSuccess(response, t("mcp.invokeFailed"))),
     [],
     { passSignal: true, dedupKey: "mcp-hosts" },
   );
-  const tools = useAsync<V8MCPToolList>(
+  const tools = useV8Query<V8MCPToolList>(
     (signal) =>
       v8Api
         .listMCPTools({ signal })
@@ -104,7 +103,7 @@ export function MCPPage() {
     [],
     { passSignal: true, dedupKey: "mcp-tools" },
   );
-  const connectors = useAsync<V8MCPConnectorList>(
+  const connectors = useV8Query<V8MCPConnectorList>(
     (signal) =>
       v8Api
         .listMCPConnectors({ signal })
@@ -112,7 +111,7 @@ export function MCPPage() {
     [],
     { passSignal: true, dedupKey: "mcp-connectors" },
   );
-  const contract = useAsync<V8MCPContract>(
+  const contract = useV8Query<V8MCPContract>(
     (signal) =>
       v8Api
         .getMCPContract({ signal })

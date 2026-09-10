@@ -20,7 +20,7 @@ import {
   type V8AIProviderInput,
   type V8AIProviderRecord,
 } from "@/api/v8";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -261,7 +261,7 @@ function ProviderFormCard({
 export function ProviderRegistryPage() {
   const { t } = useI18n();
   const { toast } = useToast();
-  const providers = useAsync(
+  const providers = useV8Query(
     (signal) =>
       v8Api
         .listAIProviders({ signal })

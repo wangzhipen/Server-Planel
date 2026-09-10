@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -23,6 +24,13 @@ type fakeMonitor struct{}
 
 func (fakeMonitor) Collect(_ context.Context, _ hosts.User, hostID string) (monitoring.Sample, error) {
 	return monitoring.Sample{Hostname: hostID, CPU: monitoring.CPUSample{Usage: 20}, Memory: monitoring.MemorySample{Usage: 40}, Disk: []monitoring.DiskSample{{Usage: 60}}}, nil
+}
+
+type countingMonitor struct{ calls int }
+
+func (m *countingMonitor) Collect(_ context.Context, _ hosts.User, hostID string) (monitoring.Sample, error) {
+	m.calls++
+	return monitoring.Sample{Hostname: hostID}, nil
 }
 
 type fakeTransfers struct{}
@@ -81,6 +89,19 @@ func TestSnapshotDoesNotClaimDirectHostOnlineWithoutSignal(t *testing.T) {
 	}
 	if snapshot.Hosts.Online != 0 || snapshot.Hosts.Unknown != 1 || snapshot.HostDetails[0].Status != "unknown" {
 		t.Fatalf("direct host status = %#v", snapshot.Hosts)
+	}
+}
+
+func TestSnapshotSkipsRemoteFanoutForLargeEstates(t *testing.T) {
+	items := make([]hosts.Host, 0, 500)
+	for index := 0; index < 500; index++ {
+		items = append(items, hosts.Host{ID: fmt.Sprintf("host-%d", index), Name: "host", ConnectionMode: "direct", Enabled: true})
+	}
+	monitor := &countingMonitor{}
+	service := &Service{Hosts: hosts.NewAccessResolver(hosts.NewMemoryRepository(items...), nil), Monitor: monitor}
+	snapshot, err := service.Snapshot(context.Background(), hosts.User{ID: "admin", Role: "admin"})
+	if err != nil || snapshot.Hosts.Total != 500 || !snapshot.RemoteRefreshSkipped || monitor.calls != 0 {
+		t.Fatalf("large dashboard snapshot=%#v monitorCalls=%d err=%v", snapshot, monitor.calls, err)
 	}
 }
 

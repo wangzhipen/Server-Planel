@@ -12,8 +12,9 @@ import (
 )
 
 var (
-	ErrInvalidTask = errors.New("software task is invalid")
-	ErrUnavailable = errors.New("software deployment is unavailable")
+	ErrInvalidTask        = errors.New("software task is invalid")
+	ErrUnavailable        = errors.New("software deployment is unavailable")
+	ErrVerificationFailed = errors.New("software postcondition verification failed")
 )
 
 type HostReader interface {
@@ -74,6 +75,20 @@ func NewService(hosts HostReader, store Store, executor Executor) *Service {
 
 func (s *Service) Catalog() []Software { return ListCatalog() }
 func (s *Service) Bundles() []Bundle   { return ListBundles() }
+
+// Compatibility is the read-only resolver shared by the React market and AI
+// software tools. It applies host authorization before exposing platform or
+// version metadata so a caller cannot probe an unrelated host.
+func (s *Service) Compatibility(ctx context.Context, user hosts.User, hostID, softwareID, version string) (Compatibility, error) {
+	if s == nil || s.Hosts == nil {
+		return Compatibility{}, ErrUnavailable
+	}
+	host, err := s.Hosts.AuthorizeHost(user, hostID)
+	if err != nil {
+		return Compatibility{}, hosts.ErrDenied
+	}
+	return ResolveCompatibility(host, strings.TrimSpace(softwareID), strings.TrimSpace(version))
+}
 
 func (s *Service) Plan(bundleID, version string, componentVersions map[string]string, targetDir string) (Plan, error) {
 	return BuildBundlePlan(bundleID, version, componentVersions, targetDir)
@@ -318,6 +333,41 @@ func (s *Service) Get(ctx context.Context, user hosts.User, id string) (Task, er
 	return task, nil
 }
 
+// Logs returns task logs only after applying the same ownership and host
+// authorization checks as every other task read. Keeping this in the service
+// prevents transport handlers from reaching into the repository directly.
+func (s *Service) Logs(ctx context.Context, user hosts.User, id string, after, limit int) (Task, []Log, error) {
+	task, err := s.Get(ctx, user, id)
+	if err != nil {
+		return Task{}, nil, err
+	}
+	if s.Store == nil {
+		return Task{}, nil, ErrUnavailable
+	}
+	logs, err := s.Store.Logs(ctx, task.ID, after, limit)
+	if err != nil {
+		return Task{}, nil, err
+	}
+	return task, logs, nil
+}
+
+// Events is the service boundary for lifecycle events and applies ownership
+// checks before reading the durable event stream.
+func (s *Service) Events(ctx context.Context, user hosts.User, id string) (Task, []Event, error) {
+	task, err := s.Get(ctx, user, id)
+	if err != nil {
+		return Task{}, nil, err
+	}
+	if s.Store == nil {
+		return Task{}, nil, ErrUnavailable
+	}
+	events, err := s.Store.Events(ctx, task.ID)
+	if err != nil {
+		return Task{}, nil, err
+	}
+	return task, events, nil
+}
+
 func (s *Service) Cancel(ctx context.Context, user hosts.User, id string) (Task, bool, error) {
 	task, err := s.Get(ctx, user, id)
 	if err != nil {
@@ -412,6 +462,15 @@ func (s *Service) executeWithContext(ctx context.Context, user hosts.User, task 
 			})
 			if err == nil && logErr != nil {
 				err = logErr
+			}
+			if err == nil {
+				// Router/Direct/Agent executors expose server-observed inventory.
+				// Require that observation before recording a lifecycle task as
+				// successful; test executors without inventory retain their prior
+				// contract and are still useful for unit-level task semantics.
+				if _, inventoryCapable := s.Executor.(InventoryExecutor); inventoryCapable {
+					_, err = s.Verify(ctx, user, task.HostID, task.Software, task.Version, task.Operation)
+				}
 			}
 		}
 	}

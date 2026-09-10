@@ -17,7 +17,7 @@ import {
   type V8DeploymentTask,
   type V8DeploymentTaskList,
 } from "@/api/v8";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useAppStore } from "@/stores/app-store";
 import { useI18n } from "@/i18n";
@@ -222,7 +222,7 @@ export function DeploymentsPage() {
   const { t } = useI18n();
   const { toast } = useToast();
   const { selectedHostId, setSelectedHostId } = useAppStore();
-  const catalog = useAsync(
+  const catalog = useV8Query(
     (signal) =>
       v8Api.listDeploymentCatalog({ signal }).then((response) => {
         if (response.success !== true)
@@ -232,7 +232,7 @@ export function DeploymentsPage() {
     [t],
     { passSignal: true, dedupKey: "deployment-catalog" },
   );
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
       v8Api.listHosts({ signal }).then((response) => {
         if (response.success !== true)
@@ -245,7 +245,7 @@ export function DeploymentsPage() {
       dedupKey: "deployment-hosts",
     },
   );
-  const tasks = useAsync<V8DeploymentTaskList>(
+  const tasks = useV8Query<V8DeploymentTaskList>(
     (signal) =>
       v8Api
         .listDeployments({ signal })
@@ -266,7 +266,7 @@ export function DeploymentsPage() {
   const selectedTask =
     tasks.data?.tasks.find((item) => item.id === selectedTaskId) ||
     tasks.data?.tasks[0];
-  const logs = useAsync(
+  const logs = useV8Query(
     (signal) =>
       selectedTask
         ? v8Api

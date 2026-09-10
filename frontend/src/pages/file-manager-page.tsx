@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+} from "react";
 import {
   Archive,
   Download,
@@ -14,10 +20,10 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { coreApi, type CoreHost } from "@/api/core";
-import { v8Api } from "@/api/v8";
-import { hasCapabilityMatrix } from "@/api/capabilities";
-import { useAsync } from "@/hooks/use-async";
+
+import { v8Api, v8FileURL, type V8Host } from "@/api/v8";
+import { hasCapability } from "@/api/capabilities";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
@@ -56,6 +62,7 @@ import {
   resolveHostAvailability,
   readHostStatus,
 } from "@/lib/host-availability";
+import { v8WebSocketURL } from "@/lib/network";
 
 type Entry = {
   name?: string;
@@ -79,7 +86,12 @@ type UploadItem = {
   size: number;
   uploaded: number;
   status:
-    "pending" | "uploading" | "paused" | "success" | "failed" | "cancelled";
+    | "pending"
+    | "uploading"
+    | "paused"
+    | "success"
+    | "failed"
+    | "cancelled";
   source?: "browser" | "server";
   taskId?: string;
   speed?: number;
@@ -103,9 +115,7 @@ export function successfulFileResponse(frame: Frame) {
     payload.success !== false
   );
 }
-function wsURL(path: string) {
-  return `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}${path}`;
-}
+const wsURL = v8WebSocketURL;
 function base64(bytes: ArrayBuffer) {
   const data = new Uint8Array(bytes);
   let binary = "";
@@ -131,9 +141,9 @@ function requireSuccess<T extends { success: boolean }>(
 function useFileHost(preferredHostId?: string) {
   const { t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
-      coreApi
+      v8Api
         .listHosts({ signal })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
@@ -149,7 +159,7 @@ function useFileHost(preferredHostId?: string) {
       setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
   }, [hostId, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
   const host = hosts.data?.hosts.find((item) => item.id === hostId);
-  const capabilities = useAsync(
+  const capabilities = useV8Query(
     (signal) =>
       hostId
         ? v8Api
@@ -163,6 +173,7 @@ function useFileHost(preferredHostId?: string) {
       enabled: Boolean(hostId && hosts.data && host),
       passSignal: true,
       dedupKey: hostId ? "files-capabilities-" + hostId : undefined,
+      cacheTtlMs: 5000,
     },
   );
   const mode = String(host?.connectionMode || "agent").toLowerCase();
@@ -170,7 +181,9 @@ function useFileHost(preferredHostId?: string) {
     hostId &&
     capabilities.data &&
     !capabilities.error &&
-    hasCapabilityMatrix(capabilities.data.capabilityMatrix, "files"),
+    (mode === "direct" || capabilities.data.agent.status === "online") &&
+    (mode === "direct" ||
+      hasCapability(capabilities.data.agent.capabilities, "files")),
   );
   const availabilityState = resolveHostAvailability({
     hostsLoaded: hosts.data !== undefined,
@@ -186,11 +199,7 @@ function useFileHost(preferredHostId?: string) {
   const message = capabilities.loading
     ? t("core.loading")
     : capabilities.error
-      ? hostAvailabilityMessage(availabilityState, t, {
-          isAdmin: true,
-          capability: "files",
-          connectionMode: mode,
-        }) || errorMessage(capabilities.error, t)
+    ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "files", connectionMode: mode }) || errorMessage(capabilities.error, t)
       : hostAvailabilityMessage(availabilityState, t, {
           isAdmin: true,
           capability: "files",
@@ -220,6 +229,7 @@ export function FileManagerPage({
   const message = requestedMessage || host.message;
   const [socket, setSocket] = useState<WebSocket | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
+  const socketGenerationRef = useRef(0);
   const pendingRef = useRef<PendingFileRequest[]>([]);
   const editorRef = useRef<{
     path: string;
@@ -250,10 +260,10 @@ export function FileManagerPage({
   const downloadRef = useRef<{ chunks: ArrayBuffer[]; name: string } | null>(
     null,
   );
-  const serverTransfers = useAsync(
+  const serverTransfers = useV8Query(
     (signal) =>
       host.hostId
-        ? coreApi
+        ? v8Api
             .listTransfers({ signal })
             .then((response) =>
               requireSuccess(response, t("core.operationFailed")),
@@ -297,9 +307,9 @@ export function FileManagerPage({
                       : "pending";
           const size = Number(task.size || 0);
           const uploaded = Number(task.transferred || 0);
-          const pathName = String(task.destinationPath || task.sourcePath || "")
-            .split(/[\\/]/)
-            .pop();
+          const pathName = String(
+            task.destinationPath || task.sourcePath || "",
+          ).split(/[\\/]/).pop();
           return {
             id: "server-" + String(task.id || index),
             taskId: String(task.id || ""),
@@ -317,10 +327,10 @@ export function FileManagerPage({
   useTaskPolling({
     enabled: Boolean(
       host.hostId &&
-      ready &&
-      recoveredTransfers.some((item) =>
-        ["pending", "uploading", "paused"].includes(item.status),
-      ),
+        ready &&
+        recoveredTransfers.some((item) =>
+          ["pending", "uploading", "paused"].includes(item.status),
+        ),
     ),
     intervalMs: 5000,
     onPoll: () => {
@@ -388,21 +398,29 @@ export function FileManagerPage({
   }
   function connect() {
     if (!host.hostId || !ready) return;
+    socketGenerationRef.current += 1;
+    rejectPendingFileRequests(new Error(t("core.disconnected")));
     socketRef.current?.close();
     setError("");
-    const next = new WebSocket(wsURL(coreApi.fileURL(host.hostId, host.mode)));
+    const next = new WebSocket(wsURL(v8FileURL(host.hostId, host.mode)));
+    const generation = ++socketGenerationRef.current;
     socketRef.current = next;
     next.onopen = () => {
+      if (generation !== socketGenerationRef.current || socketRef.current !== next) return;
       setSocket(next);
       send({ action: "drives" });
     };
     next.onclose = () => {
+      if (generation !== socketGenerationRef.current || socketRef.current !== next) return;
       rejectPendingFileRequests(new Error(t("core.sessionFailed")));
       setSocket(null);
       if (socketRef.current === next) socketRef.current = null;
     };
-    next.onerror = () => setError(t("core.sessionFailed"));
+    next.onerror = () => {
+      if (generation === socketGenerationRef.current && socketRef.current === next) setError(t("core.sessionFailed"));
+    };
     next.onmessage = (event) => {
+      if (generation !== socketGenerationRef.current || socketRef.current !== next) return;
       try {
         const frame = object(JSON.parse(event.data));
         if (frame.type === "error") {
@@ -465,19 +483,6 @@ export function FileManagerPage({
     },
     [],
   );
-  useEffect(() => {
-    rejectPendingFileRequests(t("core.sessionFailed"));
-    socketRef.current?.close();
-    socketRef.current = null;
-    setSocket(null);
-    setRoots([]);
-    setPath("");
-    setEntries([]);
-    setSelected([]);
-    setEditor(null);
-    editorRef.current = null;
-    setError("");
-  }, [host.hostId, host.mode]);
   async function openFile(entry: Entry) {
     if (!entry.path || entry.directory || busy) return;
     setBusy(true);
@@ -699,8 +704,8 @@ export function FileManagerPage({
     try {
       const response =
         item.status === "pending"
-          ? await coreApi.startTransfer(item.taskId)
-          : await coreApi.resumeTransfer(item.taskId);
+          ? await v8Api.startTransfer(item.taskId)
+          : await v8Api.resumeTransfer(item.taskId);
       requireSuccess(response, t("core.operationFailed"));
       serverTransfers.reload();
     } catch (value) {
@@ -715,7 +720,7 @@ export function FileManagerPage({
     setError("");
     try {
       requireSuccess(
-        await coreApi.cancelTransfer(pendingServerCancel),
+        await v8Api.cancelTransfer(pendingServerCancel),
         t("core.operationFailed"),
       );
       setPendingServerCancel(null);
@@ -878,7 +883,7 @@ export function FileManagerPage({
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
-            {uploadItems.map((item) => (
+              {uploadItems.map((item) => (
               <div key={item.id} className="space-y-1">
                 <div className="flex items-center justify-between gap-3 text-sm">
                   <span className="truncate">{item.name}</span>
@@ -903,47 +908,49 @@ export function FileManagerPage({
                   </span>
                 </div>
                 <div className="text-xs text-muted-foreground">
-                  {formatBytes(item.uploaded)} / {formatBytes(item.size)} ·{" "}
+                  {formatBytes(item.uploaded)} /{" "}
+                  {formatBytes(item.size)} ·{" "}
                   {item.speed ? formatRate(item.speed) : "—"}
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {item.source === "server" &&
-                    (item.status === "pending" || item.status === "paused") && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void resumeServerTransfer(item)}
-                        disabled={busy}
-                      >
-                        {t("core.resume")}
-                      </Button>
-                    )}
-                  {item.source === "server" &&
-                    (item.status === "pending" ||
-                      item.status === "uploading" ||
-                      item.status === "paused") && (
+                  <div className="flex flex-wrap gap-2">
+                    {item.source === "server" &&
+                      (item.status === "pending" ||
+                        item.status === "paused") && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void resumeServerTransfer(item)}
+                          disabled={busy}
+                        >
+                          {t("core.resume")}
+                        </Button>
+                      )}
+                    {item.source === "server" &&
+                      (item.status === "pending" ||
+                        item.status === "uploading" ||
+                        item.status === "paused") && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() =>
+                            setPendingServerCancel(item.taskId || null)
+                          }
+                          disabled={busy || !item.taskId}
+                        >
+                          {t("common.cancel")}
+                        </Button>
+                      )}
+                    {item.source !== "server" && item.status === "failed" && (
                       <Button
                         size="sm"
                         variant="ghost"
-                        onClick={() =>
-                          setPendingServerCancel(item.taskId || null)
-                        }
-                        disabled={busy || !item.taskId}
+                        onClick={() => void retryUpload(item)}
+                        disabled={busy}
                       >
-                        {t("common.cancel")}
+                        {t("core.retry")}
                       </Button>
                     )}
-                  {item.source !== "server" && item.status === "failed" && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => void retryUpload(item)}
-                      disabled={busy}
-                    >
-                      {t("core.retry")}
-                    </Button>
-                  )}
-                </div>
+                  </div>
                 <div className="h-2 overflow-hidden rounded bg-muted">
                   <div
                     className={`h-full transition-all ${item.status === "failed" ? "bg-destructive" : item.status === "cancelled" ? "bg-amber-500" : "bg-primary"}`}
@@ -1260,6 +1267,6 @@ export function FileManagerPage({
   );
 }
 
-export function FileManagerHostSummary({ host }: { host?: CoreHost }) {
+export function FileManagerHostSummary({ host }: { host?: V8Host }) {
   return <span>{host?.name || host?.address || "—"}</span>;
 }

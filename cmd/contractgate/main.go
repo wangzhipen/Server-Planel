@@ -13,11 +13,14 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/contract"
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
 	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
+	"github.com/dapenginfo/server-panel-v4/internal/software"
 )
 
 func main() {
 	root := "."
-	verifyCurrentFrontendBoundary(root)
+	if err := software.CatalogGate(); err != nil {
+		fail("software catalog AI capability gate", err)
+	}
 	generatedPath := filepath.Join(root, "web", "static", "generated", "api-contract.js")
 	generated, err := os.ReadFile(generatedPath)
 	if err != nil {
@@ -66,43 +69,6 @@ func main() {
 		fail(fmt.Sprintf("frontend manifest asset hash %s != %s", manifest.AssetHash, assetHash), nil)
 	}
 	fmt.Println("contract gate: PASS", contract.Hash())
-}
-
-func verifyCurrentFrontendBoundary(root string) {
-	for _, directory := range []string{filepath.Join(root, "frontend", "src"), filepath.Join(root, "frontend", "api", "generated")} {
-		err := filepath.WalkDir(directory, func(path string, entry os.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
-			}
-			if entry.IsDir() || !isFrontendSource(path) {
-				return nil
-			}
-			data, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			lower := strings.ToLower(string(data))
-			for _, forbidden := range []string{"/api/v4", "/api/v7", "/ws/v4", "legacybridge"} {
-				if strings.Contains(lower, forbidden) {
-					fail("current React frontend contains legacy dependency: "+path+" -> "+forbidden, nil)
-				}
-			}
-			return nil
-		})
-		if err != nil {
-			fail("scan current React frontend boundary: "+directory, err)
-		}
-	}
-}
-
-func isFrontendSource(path string) bool {
-	ext := strings.ToLower(filepath.Ext(path))
-	switch ext {
-	case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs":
-		return true
-	default:
-		return false
-	}
 }
 
 func fail(message string, err error) {

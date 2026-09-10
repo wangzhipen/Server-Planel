@@ -41,6 +41,181 @@ tools:
     connector: docker
     permission: host.read
     readOnly: true
+  - name: software.detect
+    connector: v8-ops
+    permission: host.read
+    readOnly: true
+    risk: L1
+  - name: software.search
+    connector: v8-ops
+    permission: host.read
+    readOnly: true
+    risk: L1
+  - name: software.info
+    connector: v8-ops
+    permission: host.read
+    readOnly: true
+    risk: L1
+  - name: software.versions
+    connector: v8-ops
+    permission: host.read
+    readOnly: true
+    risk: L1
+  - name: software.plan
+    connector: v8-ops
+    permission: host.read
+    readOnly: true
+    risk: L1
+  - name: software.install
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L2
+  - name: software.upgrade
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L2
+  - name: software.status
+    connector: v8-ops
+    permission: host.read
+    readOnly: true
+    risk: L1
+  - name: software.start
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L2
+  - name: software.stop
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L2
+  - name: software.restart
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L2
+  - name: software.config
+    connector: v8-ops
+    permission: host.read
+    readOnly: true
+    risk: L1
+  - name: software.logs
+    connector: v8-ops
+    permission: host.read
+    readOnly: true
+    risk: L1
+  - name: software.verify
+    connector: v8-ops
+    permission: host.read
+    readOnly: true
+    risk: L1
+  - name: software.uninstall
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L3
+  - name: service.status
+    connector: v8-ops
+    permission: host.read
+    readOnly: true
+    risk: L1
+  - name: service.start
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L2
+  - name: service.stop
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L2
+  - name: service.restart
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L2
+  - name: service.enable
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L2
+  - name: service.disable
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L2
+  - name: app.install
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L2
+  - name: app.upgrade
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L2
+  - name: app.rollback
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L3
+  - name: app.uninstall
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L3
+  - name: website.create
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L2
+  - name: website.update
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L2
+  - name: website.delete
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L3
+  - name: database.create
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L2
+  - name: database.backup
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L2
+  - name: database.restore
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L3
+  - name: file.write
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L2
+  - name: file.mkdir
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L2
+  - name: file.move
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L2
+  - name: file.delete
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L3
 routes:
   - name: mcp.contract
     method: GET

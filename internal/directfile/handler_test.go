@@ -1,6 +1,11 @@
 package directfile
 
-import "testing"
+import (
+	"errors"
+	"testing"
+
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
+)
 
 func TestConfiguredRootsAreAbsoluteAndHostScoped(t *testing.T) {
 	handler := &Handler{Roots: map[string][]string{
@@ -54,6 +59,39 @@ func TestDirectFileErrorsDoNotExposeRemoteDetails(t *testing.T) {
 	}
 	if got := clientMessage(assertionError("/srv/panel/private")); got != "direct file operation failed" {
 		t.Fatalf("remote error leaked as %q", got)
+	}
+}
+
+func TestDirectFailureStageKeepsTransportDiagnosticsSafe(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{name: "host key", err: remote.ErrSSHHostKey, want: "host-key"},
+		{name: "auth", err: remote.ErrSSHAuth, want: "authentication"},
+		{name: "timeout", err: remote.ErrTimeout, want: "timeout"},
+		{name: "ssh", err: remote.ErrSSHConnect, want: "ssh"},
+		{name: "unknown", err: errors.New("remote secret details"), want: "roots"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := directFailureStage(test.err, "roots"); got != test.want {
+				t.Fatalf("stage = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestSelectHostIDUsesAuthorizedWebSocketContext(t *testing.T) {
+	if got, err := selectHostID("", "host-from-query"); err != nil || got != "host-from-query" {
+		t.Fatalf("query host selection = %q, %v", got, err)
+	}
+	if got, err := selectHostID("host-from-session", "host-from-query"); err == nil || got != "" {
+		t.Fatalf("mismatched host selection = %q, %v", got, err)
+	}
+	if got, err := selectHostID("host-from-session", ""); err != nil || got != "host-from-session" {
+		t.Fatalf("session host selection = %q, %v", got, err)
 	}
 }
 

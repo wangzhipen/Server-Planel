@@ -1,5 +1,5 @@
 import { v8Api } from "@/api/v8";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { appPath } from "@/app/routes";
 import type { HostAvailabilityState } from "@/lib/host-availability";
@@ -33,7 +33,7 @@ export function HostAvailabilityNotice({
   message: string;
 }) {
   const { t } = useI18n();
-  const session = useAsync(
+  const session = useV8Query(
     (signal) =>
       v8Api
         .getCurrentSession({ signal })

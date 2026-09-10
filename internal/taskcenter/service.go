@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/google/uuid"
 )
 
@@ -17,6 +18,7 @@ var (
 	ErrInvalidTask       = errors.New("task is invalid")
 	ErrNotCancellable    = errors.New("task cannot be cancelled while its source operation is running")
 	ErrAlreadyRunning    = errors.New("task is already running")
+	ErrUnavailable       = errors.New("task cancellation persistence is unavailable")
 )
 
 type Store interface {
@@ -42,14 +44,23 @@ type cancelRequester interface {
 // recovery scanning; adapters only decide how a source reaches a safe state.
 type SourceAdapter interface {
 	Cancel(context.Context, Task) (Task, error)
-	Retry(context.Context, Task) (Task, error)
-	RecoverInterrupted(context.Context, Task) (Task, error)
+	Retry(context.Context, hosts.User, Task) (Task, error)
+	RecoverInterrupted(context.Context, hosts.User, Task) (Task, error)
 }
 
 type Service struct {
-	Store             Store
-	Now               func() time.Time
+	Store Store
+	Now   func() time.Time
+	// OnEvent is invoked after a durable lifecycle write. It must be
+	// non-blocking; the web server uses it to publish one authenticated SSE
+	// event for all pages instead of each page polling the same task.
+	OnEvent           func(context.Context, LifecycleEvent)
 	AccessibleHostIDs func(context.Context, string, string) ([]string, error)
+	// lifecycle is owned by the process/server, while request contexts only
+	// govern admission. Durable workers must survive a disconnected HTTP
+	// request but stop when the owning process is shutting down.
+	lifecycle       context.Context
+	lifecycleCancel context.CancelFunc
 	// Source adapters let the shared lifecycle delegate cancel/retry to the
 	// underlying Transfer or Software executor without importing those
 	// packages. A non-empty returned Task is the mirrored source record.
@@ -61,7 +72,45 @@ type Service struct {
 }
 
 func NewService(store Store) *Service {
-	return &Service{Store: store, Now: time.Now, adapters: map[Source]SourceAdapter{}, running: map[string]context.CancelFunc{}}
+	lifecycle, cancel := context.WithCancel(context.Background())
+	return &Service{Store: store, Now: time.Now, lifecycle: lifecycle, lifecycleCancel: cancel, adapters: map[Source]SourceAdapter{}, running: map[string]context.CancelFunc{}}
+}
+
+// SetLifecycleContext binds worker lifetime to the embedding server. It is
+// intentionally separate from Run's request context so accepted durable work
+// is not cancelled merely because an HTTP client disconnected.
+func (s *Service) SetLifecycleContext(ctx context.Context) {
+	if s == nil || ctx == nil {
+		return
+	}
+	s.mu.Lock()
+	if s.lifecycleCancel != nil {
+		s.lifecycleCancel()
+	}
+	s.lifecycle, s.lifecycleCancel = context.WithCancel(ctx)
+	s.mu.Unlock()
+}
+
+// Shutdown stops all durable workers owned by this service. Persisted task
+// state remains available for the normal interrupted-task recovery pass.
+func (s *Service) Shutdown() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	if s.lifecycleCancel != nil {
+		s.lifecycleCancel()
+	}
+	s.mu.Unlock()
+}
+
+func (s *Service) workerLifecycle() context.Context {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lifecycle == nil {
+		s.lifecycle, s.lifecycleCancel = context.WithCancel(context.Background())
+	}
+	return s.lifecycle
 }
 
 func (s *Service) RegisterSourceAdapter(source Source, adapter SourceAdapter) {
@@ -108,11 +157,15 @@ func (s *Service) Create(ctx context.Context, task Task) (Task, error) {
 	if task.Attempt < 1 {
 		task.Attempt = 1
 	}
-	return s.Store.Create(ctx, task)
+	created, err := s.Store.Create(ctx, task)
+	if err == nil {
+		s.emit(ctx, LifecycleEvent{UserID: created.UserID, TaskID: created.ID, HostID: created.HostID, Source: created.Source, Status: created.Status, Progress: created.Progress, Created: true})
+	}
+	return created, err
 }
 
 func validSource(source Source) bool {
-	return source == SourceTransfer || source == SourceSoftware || source == SourceOperations || source == SourceDocker || source == SourceBatch || source == SourceAutomation || source == SourceDatabase || source == SourceBackup
+	return source == SourceTransfer || source == SourceSoftware || source == SourceOperations || source == SourceDocker || source == SourceBatch || source == SourceDatabase || source == SourceBackup
 }
 
 func (s *Service) Get(ctx context.Context, userID, role, id string) (Task, error) {
@@ -162,6 +215,7 @@ func (s *Service) Transition(ctx context.Context, userID, role, id string, statu
 		return Task{}, err
 	}
 	updated.StartedAt, updated.FinishedAt = task.StartedAt, task.FinishedAt
+	s.emit(ctx, LifecycleEvent{UserID: updated.UserID, TaskID: updated.ID, HostID: updated.HostID, Source: updated.Source, Status: updated.Status, Progress: updated.Progress})
 	return updated, nil
 }
 
@@ -179,8 +233,10 @@ func (s *Service) RequestCancel(ctx context.Context, userID, role, id string) (T
 	if updater, ok := s.Store.(cancelRequester); ok {
 		return updater.RequestCancel(ctx, id, s.now())
 	}
-	task.CancelRequested = true
-	return task, nil
+	// Returning an in-memory flag here used to report success while losing the
+	// cancellation intent on process restart. Every durable store must expose
+	// RequestCancel so workers and recovery see the same state.
+	return Task{}, ErrUnavailable
 }
 
 // Run executes a source operation under the shared Task Center cancellation
@@ -190,12 +246,16 @@ func (s *Service) Run(ctx context.Context, task Task, execute func(context.Conte
 	if s == nil || s.Store == nil || task.ID == "" || execute == nil {
 		return ErrInvalidTask
 	}
+	if ctx != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	lifecycle := s.workerLifecycle()
 	s.mu.Lock()
 	if _, exists := s.running[task.ID]; exists {
 		s.mu.Unlock()
 		return ErrAlreadyRunning
 	}
-	workerCtx, cancel := context.WithCancel(context.Background())
+	workerCtx, cancel := context.WithCancel(lifecycle)
 	s.running[task.ID] = cancel
 	s.mu.Unlock()
 	go func() {
@@ -212,14 +272,24 @@ func (s *Service) Run(ctx context.Context, task Task, execute func(context.Conte
 		if current.Terminal() {
 			return
 		}
-		if current.Status == Queued {
-			started, transitionErr := s.Transition(context.Background(), current.UserID, "admin", task.ID, Running, "任务执行中")
-			if transitionErr != nil {
-				s.recordWorkerFailure(current, transitionErr)
+		// A durable worker must claim a queued task through the store's
+		// compare-and-set transition before it can execute. A second process
+		// observing the task after that transition has no claim and must leave
+		// the owner's running task untouched; recording a failure here would
+		// corrupt an otherwise healthy operation.
+		if current.Status != Queued {
+			return
+		}
+		started, transitionErr := s.Transition(context.Background(), current.UserID, "admin", task.ID, Running, "任务执行中")
+		if transitionErr != nil {
+			latest, latestErr := s.Store.Get(context.Background(), task.ID)
+			if latestErr == nil && latest.Status != Queued {
 				return
 			}
-			current = started
+			s.recordWorkerFailure(current, transitionErr)
+			return
 		}
+		current = started
 		if current.Terminal() {
 			return
 		}
@@ -309,9 +379,23 @@ func (s *Service) UpdateFields(ctx context.Context, userID, role, id string, sta
 		if progress < 0 {
 			progress = task.Progress
 		}
-		return updater.UpdateFields(ctx, id, status, progress, redact(message), redact(errorMessage), s.now())
+		updated, updateErr := updater.UpdateFields(ctx, id, status, progress, redact(message), redact(errorMessage), s.now())
+		if updateErr == nil {
+			s.emit(ctx, LifecycleEvent{UserID: updated.UserID, TaskID: updated.ID, HostID: updated.HostID, Source: updated.Source, Status: updated.Status, Progress: updated.Progress})
+		}
+		return updated, updateErr
 	}
 	return s.Transition(ctx, userID, role, id, status, message)
+}
+
+func (s *Service) emit(ctx context.Context, event LifecycleEvent) {
+	if s == nil || s.OnEvent == nil || event.TaskID == "" {
+		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	s.OnEvent(ctx, event)
 }
 
 func (s *Service) Cancel(ctx context.Context, userID, role, id string) (Task, error) {
@@ -321,15 +405,27 @@ func (s *Service) Cancel(ctx context.Context, userID, role, id string) (Task, er
 	}
 	s.mu.Lock()
 	adapter := s.adapters[current.Source]
+	_, running := s.running[current.ID]
 	s.mu.Unlock()
 	if adapter != nil {
-		return adapter.Cancel(ctx, current)
+		updated, cancelErr := adapter.Cancel(ctx, current)
+		if cancelErr != nil {
+			return Task{}, cancelErr
+		}
+		if updated.ID == "" {
+			return Task{}, ErrNotCancellable
+		}
+		return updated, nil
 	}
 	if s != nil && s.CancelSource != nil {
 		if updated, err := s.CancelSource(ctx, current); err != nil {
 			return Task{}, err
 		} else if updated.ID != "" {
 			return updated, nil
+		} else if running {
+			// A source that cannot acknowledge cancellation must not be marked
+			// terminal while its callback is still executing.
+			return Task{}, ErrNotCancellable
 		}
 	}
 	return s.Transition(ctx, userID, role, id, Cancelled, "任务已取消")
@@ -347,7 +443,7 @@ func (s *Service) Retry(ctx context.Context, userID, role, id string) (Task, err
 	adapter := s.adapters[previous.Source]
 	s.mu.Unlock()
 	if adapter != nil {
-		if retried, err := adapter.Retry(ctx, previous); err != nil {
+		if retried, err := adapter.Retry(ctx, hosts.User{ID: userID, Role: role}, previous); err != nil {
 			return Task{}, err
 		} else if retried.ID != "" {
 			retried.RetryOf = previous.ID
@@ -377,6 +473,14 @@ func (s *Service) Retry(ctx context.Context, userID, role, id string) (Task, err
 // each source adapter classifies the persisted checkpoint and either resumes
 // through Task Center or marks the operation as interrupted/actionable.
 func (s *Service) RecoverInterrupted(ctx context.Context) ([]Task, error) {
+	return s.RecoverInterruptedAs(ctx, hosts.User{ID: "system", Role: "admin"})
+}
+
+// RecoverInterruptedAs carries the actor used by a controlled recovery run
+// into source adapters. Adapters must recheck host access before resuming any
+// remote write; the system actor is intentionally treated as non-resumable by
+// backup/restore adapters when original ownership cannot be revalidated.
+func (s *Service) RecoverInterruptedAs(ctx context.Context, actor hosts.User) ([]Task, error) {
 	if s == nil || s.Store == nil {
 		return nil, ErrInvalidTask
 	}
@@ -411,7 +515,7 @@ func (s *Service) RecoverInterrupted(ctx context.Context) ([]Task, error) {
 		s.mu.Unlock()
 		var updated Task
 		if adapter != nil {
-			updated, err = adapter.RecoverInterrupted(ctx, item)
+			updated, err = adapter.RecoverInterrupted(ctx, actor, item)
 		} else {
 			updated, err = s.Transition(ctx, item.UserID, "admin", item.ID, Interrupted, "任务在系统重启期间中断")
 		}

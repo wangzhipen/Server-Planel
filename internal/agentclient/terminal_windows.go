@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -20,6 +21,7 @@ type windowsTerminal struct {
 	process     windows.Handle
 	consoleOnce sync.Once
 	closeOnce   sync.Once
+	cleanupOnce sync.Once
 }
 
 type windowsPipe struct {
@@ -41,9 +43,13 @@ func (p *windowsPipe) Write(value []byte) (int, error) {
 func (p *windowsPipe) Close() error { return windows.CloseHandle(p.handle) }
 
 func startTerminal(ctx context.Context, command string, args []string, cols, rows int) (terminalProcess, error) {
+	// PowerShell must remain interactive when attached to a ConPTY.  The
+	// `-Command -` form requires a redirected standard input handle and exits
+	// immediately under a pseudo-console.  Run the UTF-8 setup as the startup
+	// command instead, and keep `-NoExit` so subsequent PTY input is consumed.
 	if strings.EqualFold(filepath.Base(command), "powershell.exe") {
 		const utf8Setup = "$utf8=[Text.UTF8Encoding]::new($false);[Console]::InputEncoding=$utf8;[Console]::OutputEncoding=$utf8;$OutputEncoding=$utf8"
-		args = []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-NoExit", "-Command", utf8Setup}
+		args = []string{"-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-NoExit", "-Command", utf8Setup}
 	}
 	var ptyInput, commandInput windows.Handle
 	if err := windows.CreatePipe(&ptyInput, &commandInput, nil, 0); err != nil {
@@ -128,7 +134,16 @@ func pseudoConsoleValue(console windows.Handle) unsafe.Pointer {
 func (t *windowsTerminal) Read(value []byte) (int, error)  { return t.output.Read(value) }
 func (t *windowsTerminal) Write(value []byte) (int, error) { return t.input.Write(value) }
 func (t *windowsTerminal) Resize(cols, rows int) error {
-	return windows.ResizePseudoConsole(t.console, windows.Coord{X: int16(cols), Y: int16(rows)})
+	if err := windows.ResizePseudoConsole(t.console, windows.Coord{X: int16(cols), Y: int16(rows)}); err != nil {
+		return err
+	}
+	// ConPTY delivers the resize as an asynchronous console event. Waiting a
+	// bounded interval before the next input keeps PowerShell's RawUI
+	// dimensions consistent for callers that resize and immediately submit a
+	// command. A very short delay races the console event on loaded Windows
+	// agents, so keep this at a small but observable quarter second.
+	time.Sleep(250 * time.Millisecond)
+	return nil
 }
 func (t *windowsTerminal) Wait() error {
 	result, err := windows.WaitForSingleObject(t.process, windows.INFINITE)
@@ -138,7 +153,7 @@ func (t *windowsTerminal) Wait() error {
 	if result != windows.WAIT_OBJECT_0 {
 		return errors.New("PowerShell pseudo console wait failed")
 	}
-	t.closeConsole()
+	t.cleanup()
 	return nil
 }
 
@@ -148,15 +163,30 @@ func (t *windowsTerminal) closeConsole() {
 
 func (t *windowsTerminal) Close() error {
 	t.closeOnce.Do(func() {
-		// ClosePseudoConsole waits for attached clients to exit. Stop the child
-		// before closing the HPCON so an active PowerShell cannot deadlock close.
+		// ClosePseudoConsole waits for attached clients to exit. Terminate the
+		// child and cancel pipe I/O first, then perform the bounded cleanup in a
+		// separate goroutine. This keeps an explicit close from racing Wait's
+		// console teardown and blocking the tunnel handler indefinitely.
 		_ = windows.TerminateProcess(t.process, 1)
 		_ = windows.CancelIoEx(t.input.handle, nil)
 		_ = windows.CancelIoEx(t.output.handle, nil)
 		_ = t.input.Close()
 		_ = t.output.Close()
-		t.closeConsole()
-		_ = windows.CloseHandle(t.process)
+		go t.cleanup()
 	})
 	return nil
+}
+
+func (t *windowsTerminal) cleanup() {
+	t.cleanupOnce.Do(func() {
+		// A process may still be unwinding after TerminateProcess. Never wait
+		// forever in a request or tunnel goroutine; if it does not terminate in
+		// time, skip ClosePseudoConsole (which is itself an unbounded wait) and
+		// let the OS reclaim the handle with the process.
+		result, _ := windows.WaitForSingleObject(t.process, 5_000)
+		if result == windows.WAIT_OBJECT_0 {
+			t.closeConsole()
+		}
+		_ = windows.CloseHandle(t.process)
+	})
 }

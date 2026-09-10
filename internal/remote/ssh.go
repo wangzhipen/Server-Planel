@@ -34,10 +34,13 @@ type SSHClient struct{ options SSHClientOptions }
 
 func NewSSHClient(options SSHClientOptions) *SSHClient {
 	if options.ConnectTimeout <= 0 {
-		options.ConnectTimeout = 10 * time.Second
+		// Busy managed hosts can take a few seconds before sshd accepts a
+		// connection. Keep the default bounded, but avoid reporting a healthy
+		// host as unavailable during a transient handshake backlog.
+		options.ConnectTimeout = 20 * time.Second
 	}
 	if options.HandshakeTimeout <= 0 {
-		options.HandshakeTimeout = 10 * time.Second
+		options.HandshakeTimeout = 20 * time.Second
 	}
 	if options.CommandTimeout <= 0 {
 		options.CommandTimeout = 30 * time.Second
@@ -83,6 +86,7 @@ func NewFingerprintHostKeyCallback(fingerprints map[string]string) ssh.HostKeyCa
 type SSHConnection struct {
 	client  *ssh.Client
 	options SSHClientOptions
+	release func() error
 }
 
 type Terminal struct {
@@ -182,6 +186,12 @@ func authMethods(connection Connection) ([]ssh.AuthMethod, error) {
 func (c *SSHConnection) Close() error {
 	if c == nil || c.client == nil {
 		return nil
+	}
+	if c.release != nil {
+		release := c.release
+		c.release = nil
+		c.client = nil
+		return release()
 	}
 	err := c.client.Close()
 	c.client = nil

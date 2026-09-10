@@ -201,7 +201,7 @@ func OperationHelperCommand(args []string) (string, []string, error) {
 // closed operation helper. The helper performs the final area/action/name/PID
 // validation before executing any fixed command.
 func OperationHelperSudoers() string {
-	return "server-panel-v4-agent ALL=(root) NOPASSWD: " + softwareHelperBinary + " operation-helper *\n"
+	return "server-panel-agent ALL=(root) NOPASSWD: " + softwareHelperBinary + " operation-helper *\n"
 }
 
 func fixedUnixOperation(area, action string, request protocol.OperationRequest) (string, []string, error) {

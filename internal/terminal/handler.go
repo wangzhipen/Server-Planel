@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -85,8 +86,8 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		http.Error(writer, "authentication is required", http.StatusUnauthorized)
 		return
 	}
-	hostID := session.SelectedHostID
-	if hostID == "" || (request.URL.Query().Get("hostId") != "" && request.URL.Query().Get("hostId") != hostID) {
+	hostID, hostErr := resolveHostID(request.URL.Path, session.SelectedHostID, request.URL.Query().Get("hostId"))
+	if hostErr != nil {
 		http.Error(writer, "the selected host is required", http.StatusConflict)
 		return
 	}
@@ -196,6 +197,25 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	case <-outputDone:
 	case <-time.After(16 * time.Second):
 	}
+}
+
+// resolveHostID keeps the WebShell contract tied to the server-side selected
+// host while allowing the V8 WebSocket guard to pass an explicit, independently
+// authorized host context. Browser clients do not mutate the auth session merely
+// by changing the workspace host; the guard performs the authoritative check.
+func resolveHostID(path, selectedHostID, requestedHostID string) (string, error) {
+	selectedHostID = strings.TrimSpace(selectedHostID)
+	requestedHostID = strings.TrimSpace(requestedHostID)
+	if strings.HasPrefix(path, "/ws/v8/") {
+		if requestedHostID == "" {
+			return "", errors.New("host id is required")
+		}
+		return requestedHostID, nil
+	}
+	if selectedHostID == "" || (requestedHostID != "" && requestedHostID != selectedHostID) {
+		return "", errors.New("selected host mismatch")
+	}
+	return selectedHostID, nil
 }
 
 func terminalSize(values url.Values) (int, int) {

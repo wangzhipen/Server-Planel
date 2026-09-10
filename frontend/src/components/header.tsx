@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Bell, Menu, Moon, Search, Sun } from "lucide-react";
 import { v8Api } from "@/api/v8";
-import { useAsync } from "@/hooks/use-async";
+import { setAsyncCacheNamespace, useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/themes/theme-provider";
@@ -41,7 +41,7 @@ export function Header({
   const { language, setLanguage, t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
       v8Api
         .listHosts({ signal })
@@ -51,7 +51,7 @@ export function Header({
     [],
     { passSignal: true, dedupKey: "header-hosts" },
   );
-  const session = useAsync(
+  const session = useV8Query(
     (signal) =>
       v8Api
         .getCurrentSession({ signal })
@@ -62,6 +62,13 @@ export function Header({
     { passSignal: true, dedupKey: "current-session" },
   );
   const selectedHost = hosts.data?.hosts.find((host) => host.id === selectedHostId);
+  useEffect(() => {
+    const userId = String(session.data?.user?.id || "").trim();
+    // Do not switch back to the anonymous namespace while the session request
+    // is being refreshed after a namespace reset. Doing so would cancel the
+    // replacement request in a loop and keep every page in loading state.
+    if (userId) setAsyncCacheNamespace(userId);
+  }, [session.data?.user?.id]);
   useEffect(() => {
     const hostLabel = selectedHost?.name || selectedHost?.address;
     document.title = hostLabel
@@ -85,7 +92,7 @@ export function Header({
   );
   const role = String(currentUser.role || t("header.roleUnavailable"));
   return (
-    <header className="flex min-h-20 items-center justify-between gap-4 border-b bg-background/80 px-5 backdrop-blur-xl md:px-8">
+    <header className="sticky top-0 z-40 flex min-h-16 items-center justify-between gap-3 border-b bg-background/90 px-4 backdrop-blur-xl md:px-5">
       <div className="flex min-w-0 items-center gap-3">
         {onOpenNavigation && (
           <Button

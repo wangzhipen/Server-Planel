@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path"
@@ -47,7 +48,7 @@ var (
 type Handler struct {
 	Auth    *auth.Service
 	Direct  *remote.DirectResolver
-	SSH     *remote.SSHClient
+	SSH     remote.Connector
 	HostKey ssh.HostKeyCallback
 	Roots   map[string][]string
 	Audit   audit.Recorder
@@ -91,26 +92,31 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	}
 	cookie, err := request.Cookie(sessionCookie)
 	if err != nil {
+		directFailureLog("cookie", "")
 		http.Error(writer, "authentication is required", http.StatusUnauthorized)
 		return
 	}
 	user, err := h.Auth.CurrentUser(request.Context(), cookie.Value)
 	if err != nil {
+		directFailureLog("authentication", "")
 		http.Error(writer, "authentication is required", http.StatusUnauthorized)
 		return
 	}
 	authSession, err := h.Auth.Session(request.Context(), cookie.Value)
 	if err != nil {
+		directFailureLog("session", user.ID)
 		http.Error(writer, "authentication is required", http.StatusUnauthorized)
 		return
 	}
-	hostID := authSession.SelectedHostID
-	if requested := request.URL.Query().Get("hostId"); hostID == "" || (requested != "" && requested != hostID) {
+	hostID, selectionErr := selectHostID(authSession.SelectedHostID, request.URL.Query().Get("hostId"))
+	if selectionErr != nil {
+		directFailureLog("host-selection", hostID)
 		http.Error(writer, "the selected host is required", http.StatusConflict)
 		return
 	}
 	roots := normalizedRoots(h.Roots[hostID])
 	if len(roots) == 0 {
+		directFailureLog("configuration", hostID)
 		http.Error(writer, "direct file access is not configured", http.StatusConflict)
 		return
 	}
@@ -120,23 +126,31 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		if errors.Is(err, remote.ErrUnauthorized) || errors.Is(err, hosts.ErrDenied) {
 			status = http.StatusForbidden
 		}
+		directFailureLog("resolve", hostID)
+		record(h.Audit, request.Context(), user, "file.direct.session.failure", hostID, "stage:resolve", "failed", "direct file session failed at host resolution")
 		http.Error(writer, "direct file access is unavailable", status)
 		return
 	}
 	sshConnection, err := h.SSH.Connect(request.Context(), connection, h.HostKey)
 	if err != nil {
+		directFailureLog("ssh-"+directFailureStage(err, "connect"), hostID)
+		record(h.Audit, request.Context(), user, "file.direct.session.failure", hostID, "stage:"+directFailureStage(err, "ssh"), "failed", "direct file session failed at SSH connection")
 		http.Error(writer, "direct file access is unavailable", http.StatusBadGateway)
 		return
 	}
 	defer sshConnection.Close()
 	client, err := sshConnection.OpenSFTP()
 	if err != nil {
+		directFailureLog("sftp", hostID)
+		record(h.Audit, request.Context(), user, "file.direct.session.failure", hostID, "stage:sftp", "failed", "direct file session failed at SFTP subsystem")
 		http.Error(writer, "direct SFTP is unavailable", http.StatusBadGateway)
 		return
 	}
 	defer client.Close()
 	realRoots, err := resolveRoots(client, roots)
 	if err != nil {
+		directFailureLog("roots", hostID)
+		record(h.Audit, request.Context(), user, "file.direct.session.failure", hostID, "stage:roots", "failed", "direct file session failed at configured roots")
 		http.Error(writer, "direct file roots are unavailable", http.StatusConflict)
 		return
 	}
@@ -343,7 +357,7 @@ func (s *session) handle(request protocol.FileRequest, write func(any) error) er
 			return closeErr
 		}
 		return write(map[string]any{"type": "data", "payload": map[string]any{"success": true, "path": to, "size": info.Size()}})
-	case "delete":
+	case "delete", "rmdir":
 		value, err := s.resolve(request.Path, false)
 		if err != nil || s.isRoot(value) {
 			return errPathDenied
@@ -585,6 +599,26 @@ func normalizedRoots(values []string) []string {
 	return roots
 }
 
+// selectHostID prefers the explicit V8 WebSocket host query after the HTTP
+// gateway has authorized it. The browser keeps host context in its V8 store,
+// while the persisted session may legitimately lag after a restart. When both
+// values are present they must agree; Direct.Resolve performs the final host
+// authorization before any SSH material is resolved.
+func selectHostID(sessionHostID, requestedHostID string) (string, error) {
+	sessionHostID = strings.TrimSpace(sessionHostID)
+	requestedHostID = strings.TrimSpace(requestedHostID)
+	if requestedHostID != "" {
+		if sessionHostID != "" && sessionHostID != requestedHostID {
+			return "", errors.New("host selection mismatch")
+		}
+		return requestedHostID, nil
+	}
+	if sessionHostID == "" {
+		return "", errors.New("host selection is missing")
+	}
+	return sessionHostID, nil
+}
+
 func (s *session) isRoot(value string) bool {
 	for _, root := range s.roots {
 		if value == root {
@@ -638,6 +672,30 @@ func clientMessage(err error) string {
 	default:
 		return "direct file operation failed"
 	}
+}
+
+// directFailureStage turns transport errors into a safe, low-cardinality
+// diagnostic label. The label is written to audit metadata instead of the
+// remote error text, which may contain host names or command details.
+func directFailureStage(err error, fallback string) string {
+	switch {
+	case errors.Is(err, remote.ErrSSHHostKey):
+		return "host-key"
+	case errors.Is(err, remote.ErrSSHAuth):
+		return "authentication"
+	case errors.Is(err, remote.ErrTimeout):
+		return "timeout"
+	case errors.Is(err, remote.ErrSSHConnect):
+		return "ssh"
+	default:
+		return fallback
+	}
+}
+
+func directFailureLog(stage, hostID string) {
+	// Keep diagnostics deliberately low-cardinality and free of remote error
+	// text, credentials, paths, or other request data.
+	log.Printf("directfile session failure stage=%s host=%s", stage, hostID)
 }
 
 func record(recorder audit.Recorder, ctx context.Context, user auth.User, action, hostID, target, outcome, message string) {

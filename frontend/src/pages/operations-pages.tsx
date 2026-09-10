@@ -18,10 +18,9 @@ import {
   Square,
   Trash2,
 } from "lucide-react";
-import { coreApi, type CoreHost, type CoreOperationRequest } from "@/api/core";
-import { v8Api } from "@/api/v8";
-import { hasCapabilityMatrix } from "@/api/capabilities";
-import { useAsync } from "@/hooks/use-async";
+import { v8Api, type V8Host, type V8HostOperationRequest } from "@/api/v8";
+import { hasCapability } from "@/api/capabilities";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -53,11 +52,7 @@ import { actionLabel, statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { formatTimestamp } from "@/lib/formatters";
-import {
-  hostAvailabilityMessage,
-  readHostStatus,
-  resolveHostAvailability,
-} from "@/lib/host-availability";
+import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 
 type JsonRecord = Record<string, unknown>;
 type ReadyProps = {
@@ -129,9 +124,9 @@ function useOperationHost(
 ) {
   const { t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
-      coreApi
+      v8Api
         .listHosts({ signal })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
@@ -147,7 +142,7 @@ function useOperationHost(
       setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
   }, [hostId, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
   const host = hosts.data?.hosts.find((item) => item.id === hostId);
-  const capabilities = useAsync(
+  const capabilities = useV8Query(
     (signal) =>
       hostId
         ? v8Api
@@ -161,6 +156,7 @@ function useOperationHost(
       enabled: Boolean(hostId && hosts.data && host),
       passSignal: true,
       dedupKey: hostId ? `operations-capabilities:${hostId}` : undefined,
+      cacheTtlMs: 5000,
     },
   );
   const mode = String(host?.connectionMode || "agent").toLowerCase();
@@ -168,7 +164,9 @@ function useOperationHost(
     hostId &&
     capabilities.data &&
     !capabilities.error &&
-    hasCapabilityMatrix(capabilities.data.capabilityMatrix, capability),
+    (mode === "direct" || capabilities.data.agent.status === "online") &&
+    (mode === "direct" ||
+      hasCapability(capabilities.data.agent.capabilities, capability)),
   );
   const availabilityState = resolveHostAvailability({
     hostsLoaded: Boolean(hosts.data),
@@ -184,16 +182,8 @@ function useOperationHost(
   const message = capabilities.loading
     ? t("core.loading")
     : capabilities.error
-      ? hostAvailabilityMessage(availabilityState, t, {
-          isAdmin: true,
-          capability,
-          connectionMode: mode,
-        }) || errorMessage(capabilities.error, t)
-      : hostAvailabilityMessage(availabilityState, t, {
-          isAdmin: true,
-          capability,
-          connectionMode: mode,
-        });
+      ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability, connectionMode: mode }) || errorMessage(capabilities.error, t)
+      : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability, connectionMode: mode });
   return {
     hosts,
     host,
@@ -236,25 +226,25 @@ function useHostOperation(
       setBusy(true);
       setError(undefined);
       try {
-        const response = await coreApi.runOperation(
+        const response = await v8Api.runHostOperation(
           hostId,
           area,
           {
             area,
             action,
             ...extra,
-          } as CoreOperationRequest,
+          } as V8HostOperationRequest,
           { signal: controller.signal },
         );
         if (controller.signal.aborted || version !== actionVersionRef.current)
           return false;
-        if (!operationResponseSucceeded(response as JsonRecord, area, action)) {
-          const responseBody = record(response.result || response.task);
+        if (!operationResponseSucceeded(response as unknown as JsonRecord, area, action)) {
+          const responseBody = record(response.result);
           const failure =
             responseBody.error ||
             responseBody.message ||
-            (response as JsonRecord).error ||
-            (response as JsonRecord).message;
+            (response as unknown as JsonRecord).error ||
+            (response as unknown as JsonRecord).message;
           throw new Error(
             typeof failure === "string" && failure.trim()
               ? failure
@@ -264,7 +254,7 @@ function useHostOperation(
         const result = record(response.result);
         setResult(result);
         const value =
-          result.output ?? result.Output ?? response.task ?? response;
+          result.output ?? result.Output ?? response;
         setOutput(
           typeof value === "string" ? value : JSON.stringify(value, null, 2),
         );
@@ -340,7 +330,7 @@ function HostSelect({
   onChange,
 }: {
   value: string;
-  hosts: CoreHost[];
+  hosts: V8Host[];
   onChange: (value: string) => void;
 }) {
   const { t } = useI18n();
@@ -882,9 +872,7 @@ function NetworkOutputPage({
                       disabled={!state.ready || state.busy}
                       onClick={() => void state.run(action)}
                     >
-                      {action === "connections"
-                        ? t("core.connections")
-                        : t("core.list")}
+                    {action === "connections" ? t("core.connections") : t("core.list")}
                     </Button>
                   ))}
                   <Button
@@ -954,7 +942,7 @@ export function CronPage({
     <Shell
       area="cron"
       title={t("nav.cron.label")}
-      description={t("core.cronDescription")}
+      description={t("core.cronLegacyDescription")}
       preferredHostId={hostId}
       capability="cron"
       requestedReady={hostReady}
@@ -1120,7 +1108,7 @@ export function WebsitePage({
     <Shell
       area="website"
       title={t("nav.websites.label")}
-      description={t("core.websiteDescription")}
+      description={t("core.websiteLegacyDescription")}
       preferredHostId={hostId}
       capability="website"
       requestedReady={hostReady}
@@ -1522,7 +1510,7 @@ export function ProductCronPage({
                     onClick={() => request("enable")}
                     disabled={!state.ready || state.busy || !name}
                   >
-                    {t("core.enable")}
+                  {t("core.enable")}
                   </Button>
                   <Button
                     variant="outline"

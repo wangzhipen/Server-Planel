@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"sort"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
 
 func TestReliabilityStateMachineRequiresCancellationBoundary(t *testing.T) {
@@ -68,6 +71,92 @@ func TestRunCancelStopsCallbackAndPersistsTerminalState(t *testing.T) {
 	}
 	current, _ := service.Get(context.Background(), "u1", "member", task.ID)
 	t.Fatalf("task did not reach cancelled: %#v", current)
+}
+
+func TestRunStopsWorkersWhenLifecycleEnds(t *testing.T) {
+	store := newMemoryStore()
+	service := NewService(store)
+	lifecycle, stop := context.WithCancel(context.Background())
+	service.SetLifecycleContext(lifecycle)
+	task, err := service.Create(context.Background(), Task{UserID: "u1", Source: SourceBackup, SourceID: EncodeBackupSource(BackupSource{Operation: "backup", SourceID: "source-1"}), Name: "backup"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	finished := make(chan error, 1)
+	if err := service.Run(context.Background(), task, func(ctx context.Context) error {
+		close(started)
+		<-ctx.Done()
+		finished <- ctx.Err()
+		return ctx.Err()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("task callback did not start")
+	}
+	stop()
+	select {
+	case err := <-finished:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("callback error=%v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("lifecycle cancellation did not reach callback")
+	}
+}
+
+type claimingMemoryStore struct{ *memoryStore }
+
+func (s *claimingMemoryStore) Transition(_ context.Context, id string, status Status, message string, now time.Time) (Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	task, ok := s.tasks[id]
+	if !ok {
+		return Task{}, ErrNotFound
+	}
+	if status == Running && task.Status != Queued {
+		return Task{}, ErrInvalidTransition
+	}
+	task.Status, task.Message, task.UpdatedAt = status, message, now
+	s.tasks[id] = task
+	return task, nil
+}
+
+func TestRunUsesDurableClaimForConcurrentWorkers(t *testing.T) {
+	store := &claimingMemoryStore{memoryStore: newMemoryStore()}
+	creator := NewService(store)
+	task, err := creator.Create(context.Background(), Task{UserID: "u1", Source: SourceBackup, SourceID: EncodeBackupSource(BackupSource{Operation: "backup", SourceID: "source-1"}), Name: "backup"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := NewService(store), NewService(store)
+	var executions int32
+	execute := func(context.Context) error {
+		atomic.AddInt32(&executions, 1)
+		return nil
+	}
+	if err := first.Run(context.Background(), task, execute); err != nil {
+		t.Fatal(err)
+	}
+	if err := second.Run(context.Background(), task, execute); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		current, getErr := store.Get(context.Background(), task.ID)
+		if getErr == nil && current.Status == Success {
+			if got := atomic.LoadInt32(&executions); got != 1 {
+				t.Fatalf("concurrent workers executed %d times, want 1", got)
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	current, _ := store.Get(context.Background(), task.ID)
+	t.Fatalf("task did not complete: %#v executions=%d", current, atomic.LoadInt32(&executions))
 }
 
 func TestRecoverInterruptedDelegatesToSourceAdapter(t *testing.T) {
@@ -139,7 +228,9 @@ type sourceAdapterFixture struct {
 }
 
 func (s sourceAdapterFixture) Cancel(_ context.Context, item Task) (Task, error) { return item, nil }
-func (s sourceAdapterFixture) Retry(_ context.Context, item Task) (Task, error)  { return item, nil }
-func (s sourceAdapterFixture) RecoverInterrupted(ctx context.Context, item Task) (Task, error) {
+func (s sourceAdapterFixture) Retry(_ context.Context, _ hosts.User, item Task) (Task, error) {
+	return item, nil
+}
+func (s sourceAdapterFixture) RecoverInterrupted(ctx context.Context, _ hosts.User, item Task) (Task, error) {
 	return s.recover(ctx, item)
 }

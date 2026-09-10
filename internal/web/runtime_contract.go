@@ -3,10 +3,11 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
-	"sort"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
+	v8server "github.com/dapenginfo/server-panel-v4/internal/server"
 	"github.com/google/uuid"
 )
 
@@ -35,18 +37,48 @@ func (s *Server) setRuntimeHeaders(writer http.ResponseWriter) {
 	writer.Header().Set("X-Provider-Capability-Contract", s.currentProviderCapabilityHash())
 }
 
+// runtimeMetadataForRequest binds the public V8 network contract to the
+// authenticated request. The Go listener stays HTTP-only; a trusted reverse
+// proxy may advertise HTTPS, which maps browser sockets to WSS. Provider URLs
+// are deliberately never included here.
+func (s *Server) runtimeMetadataForRequest(request *http.Request) runtimecontract.Metadata {
+	meta := s.currentRuntimeMetadata()
+	meta.PanelScheme = "http"
+	meta.WebsocketScheme = "ws"
+	meta.APIBasePath = "/api/v8"
+	if request == nil {
+		return meta
+	}
+	if s.services.ProxyPolicy.IsHTTPS(request) {
+		meta.PanelScheme = "https"
+		meta.WebsocketScheme = "wss"
+	}
+	host := strings.TrimSpace(request.Host)
+	// Host is request metadata, not an arbitrary URL. Reject delimiters and
+	// userinfo so a malformed/proxied request cannot poison bootstrap links.
+	if host == "" || strings.ContainsAny(host, "\r\n/@?#") {
+		return meta
+	}
+	parsed, err := url.Parse(meta.PanelScheme + "://" + host)
+	if err != nil || parsed.Host != host || parsed.User != nil || parsed.Path != "" {
+		return meta
+	}
+	meta.PanelBaseURL = parsed.Scheme + "://" + parsed.Host
+	meta.AgentEndpoint = meta.WebsocketScheme + "://" + parsed.Host + "/agent/v8/tunnel"
+	return meta
+}
+
 func (s *Server) runtimeAPI(writer http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodGet {
 		writeAPIError(writer, http.StatusMethodNotAllowed, "runtime metadata is read-only")
 		return
 	}
-	runtime := s.currentRuntimeMetadata()
+	runtime := s.runtimeMetadataForRequest(request)
 	manifest := runtime.Manifest()
-	// Keep the V7.2 nested Metadata response while exposing the V7.3 flat
-	// manifest fields. This makes the new endpoint safe for old clients and
-	// gives bootstrap code one canonical shape to validate.
+	// Keep the nested Metadata response while exposing the flat manifest fields.
+	// This gives V8 bootstrap code one canonical shape to validate.
 	manifest["mcpContractHash"] = s.currentMCPContractHash()
-	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "runtime": runtime, "manifest": manifest, "version": manifest["version"], "commit": manifest["commit"], "buildTime": manifest["buildTime"], "apiContractHash": manifest["apiContractHash"], "frontendHash": manifest["frontendHash"], "featureManifestHash": manifest["featureManifestHash"], "mcpContractHash": manifest["mcpContractHash"], "providerCapabilityHash": manifest["providerCapabilityHash"], "apiVersionHash": manifest["apiVersionHash"], "schemaHash": manifest["schemaHash"], "pluginHash": manifest["pluginHash"], "v8ContractHash": manifest["v8ContractHash"], "schemaVersion": manifest["schemaVersion"], "agentProtocolVersion": manifest["agentProtocolVersion"], "featureManifest": manifest["featureManifest"]})
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "runtime": runtime, "manifest": manifest, "version": manifest["version"], "commit": manifest["commit"], "buildTime": manifest["buildTime"], "apiContractHash": manifest["apiContractHash"], "frontendHash": manifest["frontendHash"], "featureManifestHash": manifest["featureManifestHash"], "mcpContractHash": manifest["mcpContractHash"], "providerCapabilityHash": manifest["providerCapabilityHash"], "apiVersionHash": manifest["apiVersionHash"], "schemaHash": manifest["schemaHash"], "pluginHash": manifest["pluginHash"], "v8ContractHash": manifest["v8ContractHash"], "schemaVersion": manifest["schemaVersion"], "agentProtocolVersion": manifest["agentProtocolVersion"], "featureManifest": manifest["featureManifest"], "panelScheme": manifest["panelScheme"], "panelBaseURL": manifest["panelBaseURL"], "apiBasePath": manifest["apiBasePath"], "websocketScheme": manifest["websocketScheme"], "agentEndpoint": manifest["agentEndpoint"]})
 }
 
 func (s *Server) featuresAPI(writer http.ResponseWriter, request *http.Request) {
@@ -78,96 +110,6 @@ func (s *Server) featuresAPI(writer http.ResponseWriter, request *http.Request) 
 		}
 	}
 	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "version": s.runtimeMeta.ServerVersion, "hash": s.runtimeMeta.FeatureManifestHash, "features": manifest})
-}
-
-func (s *Server) hostCapabilitiesAPI(writer http.ResponseWriter, request *http.Request) {
-	if strings.Contains(strings.TrimPrefix(request.URL.Path, "/api/v7/hosts/"), "/apps/") {
-		if strings.HasSuffix(request.URL.Path, "/protection") {
-			s.appProtectionAPI(writer, request)
-		} else {
-			s.appLifecycleAPI(writer, request)
-		}
-		return
-	}
-	if strings.HasSuffix(strings.TrimSpace(request.URL.Path), "/workspace") {
-		s.hostWorkspaceAPI(writer, request)
-		return
-	}
-	if request.Method != http.MethodGet || s.services.Hosts == nil || s.services.Auth == nil {
-		writeAPIError(writer, http.StatusServiceUnavailable, "host capability manifest unavailable")
-		return
-	}
-	cookie, err := request.Cookie(sessionCookie)
-	if err != nil {
-		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
-		return
-	}
-	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
-	if err != nil {
-		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
-		return
-	}
-	path := strings.TrimPrefix(request.URL.Path, "/api/v7/hosts/")
-	if !strings.HasSuffix(path, "/capabilities") {
-		writeAPIError(writer, http.StatusBadRequest, "invalid capability path")
-		return
-	}
-	hostID := strings.TrimSuffix(path, "/capabilities")
-	hostID = strings.Trim(hostID, "/")
-	if hostID == "" || strings.Contains(hostID, "/") {
-		writeAPIError(writer, http.StatusBadRequest, "invalid host")
-		return
-	}
-	host, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, hostID)
-	if err != nil {
-		writeAPIError(writer, http.StatusForbidden, "host access denied")
-		return
-	}
-	capabilities := defaultHostCapabilities(host)
-	status, agentVersion, protocolVersion := "offline", "", ""
-	if s.services.Agents != nil {
-		if record, agentErr := s.services.Agents.ByHost(request.Context(), hostID); agentErr == nil {
-			status, agentVersion, protocolVersion = record.Status, record.Version, "v4"
-			if len(record.Identity.Capabilities) > 0 {
-				capabilities = append([]string(nil), record.Identity.Capabilities...)
-			}
-		}
-	}
-	sort.Strings(capabilities)
-	compatible := host.ConnectionMode != "agent" || agentVersion == "" || agentVersionCompatible(agentVersion)
-	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "hostId": hostID, "accessMode": normalizedAccessMode(host.ConnectionMode), "capabilities": uniqueStrings(capabilities), "agentStatus": status, "agentVersion": agentVersion, "protocolVersion": protocolVersion, "protocolCompatible": compatible, "minAgentVersion": runtimecontract.MinAgentVersion})
-}
-
-func defaultHostCapabilities(host hosts.Host) []string {
-	if !strings.EqualFold(host.OS, "linux") && !strings.Contains(strings.ToLower(host.OS), "unix") {
-		return []string{"monitoring", "terminal", "files", "software", "services", "processes", "network", "database", "website"}
-	}
-	return []string{"monitoring", "terminal", "files", "software", "services", "processes", "cron", "network", "docker", "database", "website"}
-}
-
-func normalizedAccessMode(mode string) string {
-	if strings.EqualFold(strings.TrimSpace(mode), "agent") {
-		return "agent"
-	}
-	return "direct"
-}
-
-func uniqueStrings(values []string) []string {
-	seen := map[string]struct{}{}
-	result := make([]string, 0, len(values))
-	for _, value := range values {
-		value = strings.TrimSpace(value)
-		if value == "" {
-			continue
-		}
-		if _, ok := seen[value]; ok {
-			continue
-		}
-		seen[value] = struct{}{}
-		result = append(result, value)
-	}
-	sort.Strings(result)
-	return result
 }
 
 func agentVersionCompatible(value string) bool {
@@ -228,16 +170,37 @@ func (s *Server) runtimeEventsAPI(writer http.ResponseWriter, request *http.Requ
 	writer.Header().Set("Cache-Control", "no-cache, no-transform")
 	writer.Header().Set("Connection", "keep-alive")
 	writer.WriteHeader(http.StatusOK)
-	channel, cancel := s.runtimeEvents.Subscribe()
+	principal, _ := v8server.PrincipalFromContext(request.Context())
+	var channel <-chan runtimecontract.Event
+	var cancel func()
+	if principal.Role == "admin" || principal.ID == "" {
+		channel, cancel = s.runtimeEvents.Subscribe()
+	} else {
+		channel, cancel = s.runtimeEvents.SubscribeFor(principal.ID)
+	}
 	defer cancel()
+	network := s.runtimeMetadataForRequest(request)
 	write := func(event runtimecontract.Event) bool {
+		// Backend publishers do not have an HTTP request to derive transport
+		// fields from. Bind those fields at the SSE boundary so every event keeps
+		// the same explicit V8 network contract as the initial keepalive.
+		event.Meta.PanelScheme = network.PanelScheme
+		event.Meta.PanelBaseURL = network.PanelBaseURL
+		event.Meta.APIBasePath = network.APIBasePath
+		event.Meta.WebsocketScheme = network.WebsocketScheme
+		event.Meta.AgentEndpoint = network.AgentEndpoint
+		if principal.Role != "admin" && event.UserID == "" && event.HostID != "" && s.services.Hosts != nil {
+			if _, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: principal.ID, Role: principal.Role}, event.HostID); err != nil {
+				return true
+			}
+		}
 		if _, err := fmt.Fprintf(writer, "event: %s\ndata: %s\n\n", event.Type, runtimecontract.EncodeEvent(event)); err != nil {
 			return false
 		}
 		flusher.Flush()
 		return true
 	}
-	if !write(runtimecontract.Event{Type: runtimecontract.RuntimeEventKeepalive, Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Meta: s.currentRuntimeMetadata()}) {
+	if !write(runtimecontract.Event{Type: runtimecontract.RuntimeEventKeepalive, Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Meta: s.runtimeMetadataForRequest(request)}) {
 		return
 	}
 	ticker := time.NewTicker(15 * time.Second)
@@ -253,7 +216,7 @@ func (s *Server) runtimeEventsAPI(writer http.ResponseWriter, request *http.Requ
 				return
 			}
 		case <-ticker.C:
-			if !write(runtimecontract.Event{Type: runtimecontract.RuntimeEventKeepalive, Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Meta: s.currentRuntimeMetadata()}) {
+			if !write(runtimecontract.Event{Type: runtimecontract.RuntimeEventKeepalive, Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Meta: s.runtimeMetadataForRequest(request)}) {
 				return
 			}
 		}
@@ -267,6 +230,9 @@ func (s *Server) ShutdownRuntimeEvents() {
 	if s == nil || s.runtimeShutdown == nil {
 		return
 	}
+	if s.services.TaskCenter != nil {
+		s.services.TaskCenter.Shutdown()
+	}
 	s.runtimeShutdownOnce.Do(func() { close(s.runtimeShutdown) })
 }
 
@@ -274,13 +240,20 @@ func (s *Server) ShutdownRuntimeEvents() {
 // and Host-management services when state changes.  Tests and future callers
 // can publish without coupling those services to HTTP/SSE details.
 func (s *Server) PublishRuntimeEvent(eventType string) {
-	s.publishRuntimeEvent(eventType, "")
+	s.publishRuntimeEventDetailed(runtimecontract.Event{Type: eventType})
 }
 
 // PublishHostRuntimeEvent publishes a host-scoped event. Consumers can update
 // only the affected card/context instead of invalidating every host view.
 func (s *Server) PublishHostRuntimeEvent(hostID, eventType string) {
-	s.publishRuntimeEvent(eventType, strings.TrimSpace(hostID))
+	s.publishRuntimeEventDetailed(runtimecontract.Event{Type: eventType, HostID: strings.TrimSpace(hostID), Resource: "host"})
+}
+
+// PublishResourceEvent is the single backend-to-browser event seam for task,
+// host and module changes. Callers provide identifiers only for resources they
+// already authorized; the SSE stream never carries secrets or full records.
+func (s *Server) PublishResourceEvent(eventType, resource, hostID, taskID, conversationID, requestID string, data map[string]any) {
+	s.publishRuntimeEventDetailed(runtimecontract.Event{Type: eventType, Resource: strings.TrimSpace(resource), HostID: strings.TrimSpace(hostID), TaskID: strings.TrimSpace(taskID), ConversationID: strings.TrimSpace(conversationID), RequestID: strings.TrimSpace(requestID), Data: data})
 }
 
 // StartAgentLivenessMonitor runs the backend-owned Agent liveness loop. It
@@ -301,6 +274,11 @@ func (s *Server) StartAgentLivenessMonitor(ctx context.Context, interval time.Du
 			return
 		}
 		for _, transition := range transitions {
+			if s.services.HostConnections != nil {
+				if record, lookupErr := s.services.Agents.ByHost(ctx, transition.HostID); lookupErr == nil {
+					s.services.HostConnections.ObserveAgent(transition.HostID, record.AgentID, false, 0, errors.New("agent heartbeat expired"))
+				}
+			}
 			s.PublishHostRuntimeEvent(transition.HostID, runtimecontract.RuntimeEventHostOffline)
 		}
 	}
@@ -320,14 +298,20 @@ func (s *Server) StartAgentLivenessMonitor(ctx context.Context, interval time.Du
 }
 
 func (s *Server) publishRuntimeEvent(eventType, hostID string) {
+	s.publishRuntimeEventDetailed(runtimecontract.Event{Type: eventType, HostID: hostID})
+}
+
+func (s *Server) publishRuntimeEventDetailed(event runtimecontract.Event) {
 	if s.runtimeEvents == nil {
 		return
 	}
 	meta := s.currentRuntimeMetadata()
-	event := runtimecontract.Event{Type: eventType, HostID: hostID, Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Meta: meta}
+	event.Timestamp = time.Now().UTC().Format(time.RFC3339Nano)
+	event.Meta = meta
 	s.runtimeEvents.Publish(event)
-	if canonical := canonicalRuntimeEvent(eventType); canonical != "" && canonical != eventType {
-		s.runtimeEvents.Publish(runtimecontract.Event{Type: canonical, HostID: hostID, Timestamp: event.Timestamp, Meta: meta})
+	if canonical := canonicalRuntimeEvent(event.Type); canonical != "" && canonical != event.Type {
+		event.Type = canonical
+		s.runtimeEvents.Publish(event)
 	}
 }
 

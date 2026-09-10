@@ -2,6 +2,7 @@ package backupcenter
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -143,5 +144,27 @@ func TestSQLiteConditionalStateSavesRejectStaleWriters(t *testing.T) {
 	saved, err = repository.SaveRestoreJobIfState(context.Background(), restore, RestoreRestoring)
 	if err != nil || saved {
 		t.Fatalf("stale sqlite restore save saved=%v err=%v", saved, err)
+	}
+}
+
+func TestSQLiteGetArtifactDoesNotDependOnListLimit(t *testing.T) {
+	root := t.TempDir()
+	database, err := migration.Open(filepath.Join(root, "panel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	repository := NewSQLiteRepository(database.Database(), filepath.Join(root, "backups"))
+	for i := 0; i < 1001; i++ {
+		item := Artifact{Name: "fixture", StorageID: "local", State: ArtifactSucceeded, CreatedAt: time.Now().UTC()}
+		// Keep IDs deterministic and unique without relying on UUID generation in
+		// this persistence regression test.
+		item.ID = fmt.Sprintf("artifact-%04d", i)
+		if err := repository.SaveArtifact(context.Background(), item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := repository.GetArtifact(context.Background(), "artifact-0000"); err != nil {
+		t.Fatalf("old artifact lookup failed: %v", err)
 	}
 }

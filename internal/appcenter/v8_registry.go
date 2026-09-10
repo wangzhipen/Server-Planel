@@ -17,8 +17,7 @@ type officialTemplateRepository struct {
 	items map[string]AppTemplate
 }
 
-// NewOfficialTemplateRepository returns the trusted, built-in V8.7 catalog.
-// It is intentionally separate from the legacy V7 catalog in catalog.go.
+// NewOfficialTemplateRepository returns the trusted, built-in V8 application catalog.
 func NewOfficialTemplateRepository() TemplateRepository {
 	items := []AppTemplate{nginxTemplate(), redisTemplate(), postgresTemplate()}
 	result := make(map[string]AppTemplate, len(items))

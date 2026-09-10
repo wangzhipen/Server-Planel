@@ -16,9 +16,16 @@ func TestRuntimeEndpointAndHeadersExposeOneReleaseIdentity(t *testing.T) {
 	services := NewTestServices()
 	services.StaticFS = webassets.StaticFS
 	server := NewServer(services)
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
 	record := httptest.NewRecorder()
-	server.ServeHTTP(record, httptest.NewRequest(http.MethodGet, "/api/v7/runtime", nil))
-	if record.Code != http.StatusOK || !strings.Contains(record.Body.String(), `"serverVersion":"v8.9.0"`) {
+	request := httptest.NewRequest(http.MethodGet, "/api/v8/runtime", nil)
+	request.Host = "panel.example.test"
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	server.ServeHTTP(record, request)
+	if record.Code != http.StatusOK || !strings.Contains(record.Body.String(), `"serverVersion":"v8.8.1"`) {
 		t.Fatalf("runtime response=%d %s", record.Code, record.Body.String())
 	}
 	for _, header := range []string{"X-ServerPanel-Version", "X-ServerPanel-Commit", "X-API-Contract", "X-Request-ID"} {
@@ -29,12 +36,49 @@ func TestRuntimeEndpointAndHeadersExposeOneReleaseIdentity(t *testing.T) {
 	if record.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("runtime cache=%q", record.Header().Get("Cache-Control"))
 	}
+	for _, want := range []string{`"panelScheme":"http"`, `"panelBaseURL":"http://panel.example.test"`, `"apiBasePath":"/api/v8"`, `"websocketScheme":"ws"`, `"agentEndpoint":"ws://panel.example.test/agent/v8/tunnel"`} {
+		if !strings.Contains(record.Body.String(), want) {
+			t.Fatalf("runtime network contract missing %s: %s", want, record.Body.String())
+		}
+	}
+	if strings.Contains(record.Body.String(), `"apiKey"`) {
+		t.Fatalf("runtime contract must not expose provider credentials: %s", record.Body.String())
+	}
+}
+
+func TestRuntimeNetworkContractUsesTrustedForwardedHTTPS(t *testing.T) {
+	services := NewTestServices()
+	policy, err := ParseTrustedProxyPolicy("10.0.0.0/8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	services.ProxyPolicy = policy
+	server := NewServer(services)
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/api/v8/runtime", nil)
+	request.Host = "panel.example.test"
+	request.RemoteAddr = "10.2.3.4:443"
+	request.Header.Set("X-Forwarded-Proto", "https")
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	record := httptest.NewRecorder()
+	server.ServeHTTP(record, request)
+	if record.Code != http.StatusOK {
+		t.Fatalf("runtime status=%d body=%s", record.Code, record.Body.String())
+	}
+	for _, want := range []string{`"panelScheme":"https"`, `"panelBaseURL":"https://panel.example.test"`, `"websocketScheme":"wss"`, `"agentEndpoint":"wss://panel.example.test/agent/v8/tunnel"`} {
+		if !strings.Contains(record.Body.String(), want) {
+			t.Fatalf("https network contract missing %s: %s", want, record.Body.String())
+		}
+	}
 }
 
 func TestFeatureManifestRequiresAuthenticationAndHidesAdminFeatures(t *testing.T) {
 	server := NewServer(NewTestServices())
 	unauthenticated := httptest.NewRecorder()
-	server.ServeHTTP(unauthenticated, httptest.NewRequest(http.MethodGet, "/api/v7/features", nil))
+	server.ServeHTTP(unauthenticated, httptest.NewRequest(http.MethodGet, "/api/v8/features", nil))
 	if unauthenticated.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated features=%d", unauthenticated.Code)
 	}
@@ -44,7 +88,7 @@ func TestFeatureManifestRequiresAuthenticationAndHidesAdminFeatures(t *testing.T
 		t.Fatal(err)
 	}
 	record := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodGet, "/api/v7/features", nil)
+	request := httptest.NewRequest(http.MethodGet, "/api/v8/features", nil)
 	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
 	NewServer(services).ServeHTTP(record, request)
 	if record.Code != http.StatusOK || !strings.Contains(record.Body.String(), `"docker"`) {
@@ -53,15 +97,21 @@ func TestFeatureManifestRequiresAuthenticationAndHidesAdminFeatures(t *testing.T
 }
 
 func TestRuntimeEventsSendsReadyAndReconnectEvents(t *testing.T) {
-	server := NewServer(NewTestServices())
-	httpServer := httptest.NewServer(server)
-	defer httpServer.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, httpServer.URL+"/api/v7/runtime/events", nil)
+	services := NewTestServices()
+	server := NewServer(services)
+	httpServer := httptest.NewServer(server)
+	defer httpServer.Close()
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
 	if err != nil {
 		t.Fatal(err)
 	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, httpServer.URL+"/api/v8/runtime/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)
@@ -85,16 +135,28 @@ func TestRuntimeEventsSendsReadyAndReconnectEvents(t *testing.T) {
 		t.Fatalf("SSE did not send %s: %s", want, data.String())
 	}
 	readEvent("runtime.ready")
+	readEvent("agentEndpoint")
 	server.PublishRuntimeEvent("permissions.changed")
 	readEvent("permissions.changed")
+	readEvent("agentEndpoint")
 	cancel()
 }
 
 func TestRuntimeEventsCloseWhenServerShutdownIsRequested(t *testing.T) {
-	server := NewServer(NewTestServices())
+	services := NewTestServices()
+	server := NewServer(services)
 	httpServer := httptest.NewServer(server)
 	defer httpServer.Close()
-	response, err := http.Get(httpServer.URL + "/api/v7/runtime/events")
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := http.NewRequest(http.MethodGet, httpServer.URL+"/api/v8/runtime/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +190,7 @@ func TestEmbeddedStaticAssetsAreServedByPanel(t *testing.T) {
 	if !server.frontendManifestOK {
 		t.Fatalf("embedded frontend manifest does not match runtime asset hash %s", server.runtimeMeta.FrontendHash)
 	}
-	for _, path := range []string{"/static/js/api-client.js", "/static/generated/api-contract.js", "/static/generated/v8-hosts-api.js", "/static/js/v8-hosts-runtime.js", "/static/css/styles.css"} {
+	for _, path := range []string{"/static/react/"} {
 		record := httptest.NewRecorder()
 		server.ServeHTTP(record, httptest.NewRequest(http.MethodGet, path, nil))
 		if record.Code != http.StatusOK || record.Body.Len() == 0 {

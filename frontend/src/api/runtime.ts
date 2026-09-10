@@ -12,6 +12,11 @@ export interface RuntimeManifest {
   schemaHash?: string;
   pluginHash?: string;
   builtFrontendHash?: string;
+  panelScheme?: "http" | "https";
+  panelBaseURL?: string;
+  apiBasePath?: "/api/v8";
+  websocketScheme?: "ws" | "wss";
+  agentEndpoint?: string;
 }
 
 export interface RuntimeManifestResponse {
@@ -32,7 +37,7 @@ export const FRONTEND_HASH =
   import.meta.env.VITE_FRONTEND_HASH || "development";
 
 export async function getRuntimeManifest(): Promise<RuntimeManifest> {
-  const response = await fetch("/api/runtime", {
+  const response = await fetch("/api/v8/runtime", {
     credentials: "include",
     cache: "no-store",
     headers: { Accept: "application/json" },

@@ -9,8 +9,8 @@ import {
   Square,
 } from "lucide-react";
 import { v8Api, type V8DockerAction } from "@/api/v8";
-import { hasCapabilityMatrix } from "@/api/capabilities";
-import { useAsync } from "@/hooks/use-async";
+import { hasCapability } from "@/api/capabilities";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
@@ -46,7 +46,7 @@ export function ComposePage({
   const { toast } = useToast();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const activeHostId = preferredHostId || selectedHostId;
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
       v8Api
         .listHosts({ signal })
@@ -62,7 +62,7 @@ export function ComposePage({
   const selectedHost = hosts.data?.hosts.find(
     (host) => host.id === activeHostId,
   );
-  const capabilities = useAsync(
+  const capabilities = useV8Query(
     (signal) =>
       activeHostId
         ? v8Api
@@ -78,16 +78,20 @@ export function ComposePage({
       dedupKey: activeHostId
         ? `compose-capabilities:${activeHostId}`
         : undefined,
+      cacheTtlMs: 5000,
     },
   );
   const connectionMode = String(
     selectedHost?.connectionMode || "agent",
   ).toLowerCase();
+  const agent = capabilities.data?.agent;
   const capabilityReady = Boolean(
     activeHostId &&
     capabilities.data &&
     !capabilities.error &&
-    hasCapabilityMatrix(capabilities.data.capabilityMatrix, "compose"),
+    (connectionMode === "direct" || agent?.status === "online") &&
+    (connectionMode === "direct" ||
+      hasCapability(agent?.capabilities, "docker")),
   );
   const hostReady = requestedReady ?? capabilityReady;
   const availabilityState = resolveHostAvailability({
@@ -97,7 +101,7 @@ export function ComposePage({
     selectedHostExists: Boolean(selectedHost),
     connectionMode,
     hostStatus: readHostStatus(selectedHost),
-    agentStatus: capabilities.data?.agent.status,
+    agentStatus: agent?.status,
     capabilityReady,
     capabilityKnown: Boolean(capabilities.data && !capabilities.error),
   });
@@ -108,7 +112,7 @@ export function ComposePage({
       : capabilities.error
         ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "docker", connectionMode }) || errorMessage(capabilities.error, t)
         : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "docker", connectionMode }));
-  const snapshot = useAsync(
+  const snapshot = useV8Query(
     (signal) =>
       activeHostId && hostReady
         ? v8Api

@@ -17,6 +17,18 @@ export interface UseAsyncOptions<T> {
   passSignal?: boolean;
   /** Shared key for in-flight request deduplication across hook instances. */
   dedupKey?: string;
+  /**
+   * Optional short-lived response cache for read-only data. A reload always
+   * bypasses this cache; mutations should call the returned reload function.
+   */
+  cacheTtlMs?: number;
+  /** Render a fresh cache value immediately while refreshing in the background. */
+  staleWhileRevalidate?: boolean;
+  /** Abort slow requests so a failed dependency can never remain pending. */
+  timeoutMs?: number;
+  /** Bounded retries for idempotent read requests. */
+  retry?: number;
+  retryDelayMs?: number;
   isEmpty?: (data: T) => boolean;
 }
 
@@ -26,6 +38,7 @@ interface InFlightEntry<T> {
   promise: Promise<T>;
   subscribers: number;
   cancel: () => void;
+  signal: AbortSignal;
 }
 
 // A deduplicated request can be observed by more than one page (for example,
@@ -33,6 +46,45 @@ interface InFlightEntry<T> {
 // request alive until the last observer leaves; otherwise unmounting the
 // first observer aborts the shared promise for everyone else.
 const inFlight = new Map<string, InFlightEntry<unknown>>();
+const responseCache = new Map<string, { data: unknown; cachedAt: number }>();
+let cacheNamespace = "anonymous";
+
+/** Session-scope shared reads so account switches cannot reuse host data. */
+export function setAsyncCacheNamespace(namespace: string) {
+  const next = namespace.trim() || "anonymous";
+  if (next === cacheNamespace) return;
+  cacheNamespace = next;
+  for (const entry of inFlight.values()) entry.cancel();
+  inFlight.clear();
+  responseCache.clear();
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("server-panel:async-cache-reset"));
+  }
+}
+
+/** Invalidate cached V8 reads by key prefix without touching unrelated users. */
+export function invalidateAsyncCache(
+  matcher?: string | ((key: string) => boolean),
+) {
+  const matches = (key: string) => {
+    if (!matcher) return true;
+    return typeof matcher === "function" ? matcher(key) : key.includes(matcher);
+  };
+  for (const key of responseCache.keys()) {
+    if (matches(key)) responseCache.delete(key);
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent("server-panel:async-cache-invalidated", {
+        detail: { matcher },
+      }),
+    );
+  }
+}
+
+function scopedKey(key?: string) {
+  return key ? `${cacheNamespace}:${key}` : undefined;
+}
 
 export interface RequestGate {
   begin(): { token: number; signal: AbortSignal };
@@ -76,12 +128,80 @@ function asError(error: unknown) {
 }
 
 function isAbort(error: unknown, signal: AbortSignal) {
+  if (error instanceof Error && error.name === "TimeoutError") return false;
   return (
     signal.aborted ||
     (typeof DOMException !== "undefined" &&
       error instanceof DOMException &&
       error.name === "AbortError")
   );
+}
+
+function timeoutError(timeoutMs: number) {
+  const error = new Error(`request timed out after ${timeoutMs}ms`);
+  error.name = "TimeoutError";
+  return error;
+}
+
+function waitForRetry(delayMs: number, signal: AbortSignal) {
+  if (delayMs <= 0) return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    let timer: number;
+    const finish = () => {
+      window.clearTimeout(timer);
+      signal.removeEventListener("abort", abort);
+    };
+    const complete = () => {
+      finish();
+      resolve();
+    };
+    const abort = () => {
+      finish();
+      reject(new DOMException("The operation was aborted", "AbortError"));
+    };
+    timer = window.setTimeout(complete, delayMs);
+    if (signal.aborted) return abort();
+    signal.addEventListener("abort", abort, { once: true });
+  });
+}
+
+async function runBounded<T>(
+  factory: Factory<T>,
+  passSignal: boolean,
+  signal: AbortSignal,
+  cancel: () => void,
+  timeoutMs: number,
+  retries: number,
+  retryDelayMs: number,
+) {
+  for (let attempt = 0; ; attempt += 1) {
+    if (signal.aborted)
+      throw new DOMException("The operation was aborted", "AbortError");
+    let timer: number | undefined;
+    try {
+      const promise = passSignal
+        ? (factory as (signal: AbortSignal) => Promise<T>)(signal)
+        : (factory as () => Promise<T>)();
+      const result =
+        timeoutMs > 0
+          ? await new Promise<T>((resolve, reject) => {
+              timer = window.setTimeout(() => {
+                reject(timeoutError(timeoutMs));
+                // Abort the shared request after propagating a useful timeout
+                // error to subscribers; this also interrupts SSH/HTTP fetches.
+                cancel();
+              }, timeoutMs);
+              promise.then(resolve, reject);
+            })
+          : await promise;
+      return result;
+    } catch (error) {
+      if (signal.aborted || attempt >= retries) throw error;
+      await waitForRetry(retryDelayMs * Math.pow(2, attempt), signal);
+    } finally {
+      if (timer !== undefined) window.clearTimeout(timer);
+    }
+  }
 }
 
 export function useAsync<T>(
@@ -121,31 +241,70 @@ export function useAsync<T>(
       error: undefined,
     }));
 
-    const existing = options.dedupKey
-      ? (inFlight.get(options.dedupKey) as InFlightEntry<T> | undefined)
+    const cacheTtlMs = Math.max(0, options.cacheTtlMs ?? 0);
+    const dedupKey = scopedKey(options.dedupKey);
+    if (dedupKey && cacheTtlMs > 0 && reloadToken === 0) {
+      const cached = responseCache.get(dedupKey);
+      if (cached && Date.now() - cached.cachedAt <= cacheTtlMs) {
+        const empty = options.isEmpty?.(cached.data as T) === true;
+        setState({
+          data: cached.data as T,
+          status: empty ? "empty" : "success",
+          loading: false,
+          refreshing: false,
+        });
+        if (!options.staleWhileRevalidate) return () => gate.invalidate();
+      }
+      if (cached) responseCache.delete(dedupKey);
+    }
+
+    const existing = dedupKey
+      ? (inFlight.get(dedupKey) as InFlightEntry<T> | undefined)
       : undefined;
     const entry: InFlightEntry<T> =
       existing ||
       (() => {
-        const promise = options.passSignal
-          ? (factory as (signal: AbortSignal) => Promise<T>)(request.signal)
-          : (factory as () => Promise<T>)();
+        const sharedController = new AbortController();
+        // Generated V8 clients accept `{ signal }`, while a few legacy
+        // factories accept the signal directly. Expose the same signal in
+        // both shapes during the migration so cancellation remains real.
+        try {
+          Object.defineProperty(sharedController.signal, "signal", {
+            configurable: true,
+            value: sharedController.signal,
+          });
+        } catch {
+          // Native AbortSignal implementations may be non-extensible; direct
+          // signal factories still receive the original signal below.
+        }
+        const promise = runBounded(
+          factory,
+          Boolean(options.passSignal),
+          sharedController.signal,
+          () => sharedController.abort(),
+          Math.max(0, options.timeoutMs ?? 0),
+          Math.min(3, Math.max(0, options.retry ?? 0)),
+          Math.max(0, options.retryDelayMs ?? 250),
+        );
         const created: InFlightEntry<T> = {
           promise,
           subscribers: 0,
-          cancel: () => gate.cancel(),
+          signal: sharedController.signal,
+          cancel: () => sharedController.abort(),
         };
-        if (options.dedupKey)
-          inFlight.set(options.dedupKey, created as InFlightEntry<unknown>);
+        if (dedupKey) inFlight.set(dedupKey, created as InFlightEntry<unknown>);
         return created;
       })();
     entry.subscribers += 1;
     const promise = entry.promise;
     promise
       .then((data) => {
-        if (options.dedupKey && inFlight.get(options.dedupKey) === entry)
-          inFlight.delete(options.dedupKey);
+        if (dedupKey && inFlight.get(dedupKey) === entry)
+          inFlight.delete(dedupKey);
         if (!gate.isCurrent(request.token)) return;
+        if (dedupKey && cacheTtlMs > 0) {
+          responseCache.set(dedupKey, { data, cachedAt: Date.now() });
+        }
         const empty = options.isEmpty?.(data) === true;
         setState({
           data,
@@ -155,9 +314,9 @@ export function useAsync<T>(
         });
       })
       .catch((error: unknown) => {
-        if (options.dedupKey && inFlight.get(options.dedupKey) === entry)
-          inFlight.delete(options.dedupKey);
-        if (!gate.isCurrent(request.token) || isAbort(error, request.signal))
+        if (dedupKey && inFlight.get(dedupKey) === entry)
+          inFlight.delete(dedupKey);
+        if (!gate.isCurrent(request.token) || isAbort(error, entry.signal))
           return;
         setState({
           status: "error",
@@ -171,8 +330,8 @@ export function useAsync<T>(
       entry.subscribers = Math.max(0, entry.subscribers - 1);
       if (entry.subscribers === 0) {
         entry.cancel();
-        if (options.dedupKey && inFlight.get(options.dedupKey) === entry)
-          inFlight.delete(options.dedupKey);
+        if (dedupKey && inFlight.get(dedupKey) === entry)
+          inFlight.delete(dedupKey);
       }
     };
     // The factory is intentionally supplied by the page seam; dependencies describe its inputs.
@@ -183,7 +342,61 @@ export function useAsync<T>(
     enabled,
     options.passSignal,
     options.dedupKey,
+    options.cacheTtlMs,
+    options.staleWhileRevalidate,
+    options.timeoutMs,
+    options.retry,
+    options.retryDelayMs,
   ]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const reset = () => {
+      gateRef.current?.cancel();
+      setState((current) => ({
+        ...current,
+        data: undefined,
+        status: enabled ? "loading" : "idle",
+        loading: enabled,
+        refreshing: false,
+        error: undefined,
+      }));
+      // A cache namespace change cancels shared in-flight requests. Start a
+      // fresh request for mounted consumers so a cancelled request cannot
+      // leave a visible page in an endless loading state.
+      setReloadToken((value) => value + 1);
+    };
+    window.addEventListener("server-panel:async-cache-reset", reset);
+    return () =>
+      window.removeEventListener("server-panel:async-cache-reset", reset);
+  }, [enabled]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !options.dedupKey) return;
+    const onInvalidated = (event: Event) => {
+      const matcher = (
+        event as CustomEvent<{ matcher?: string | ((key: string) => boolean) }>
+      ).detail?.matcher;
+      const key = scopedKey(options.dedupKey);
+      if (
+        !key ||
+        (typeof matcher === "string" && !key.includes(matcher)) ||
+        (typeof matcher === "function" && !matcher(key))
+      )
+        return;
+      responseCache.delete(key);
+      setReloadToken((value) => value + 1);
+    };
+    window.addEventListener(
+      "server-panel:async-cache-invalidated",
+      onInvalidated,
+    );
+    return () =>
+      window.removeEventListener(
+        "server-panel:async-cache-invalidated",
+        onInvalidated,
+      );
+  }, [options.dedupKey]);
 
   const reload = useCallback(() => setReloadToken((value) => value + 1), []);
   return { ...state, reload };

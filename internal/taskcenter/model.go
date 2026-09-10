@@ -30,7 +30,6 @@ const (
 	SourceOperations Source = "operations"
 	SourceDocker     Source = "docker"
 	SourceBatch      Source = "batch"
-	SourceAutomation Source = "automation"
 	SourceDatabase   Source = "database"
 	SourceBackup     Source = "backup"
 )
@@ -53,6 +52,19 @@ type Task struct {
 	StartedAt       time.Time `json:"startedAt,omitempty"`
 	FinishedAt      time.Time `json:"finishedAt,omitempty"`
 	UpdatedAt       time.Time `json:"updatedAt"`
+}
+
+// LifecycleEvent is the small, secret-free task notification sent to the
+// process event bus. Consumers fetch the authoritative task through the V8
+// API instead of receiving a duplicated full record over SSE.
+type LifecycleEvent struct {
+	UserID   string
+	TaskID   string
+	HostID   string
+	Source   Source
+	Status   Status
+	Progress int
+	Created  bool
 }
 
 // OperationSource is the durable, closed request vocabulary used to replay a

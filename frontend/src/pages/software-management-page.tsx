@@ -8,10 +8,10 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import { coreApi, type CoreHost } from "@/api/core";
-import { v8Api } from "@/api/v8";
-import { hasCapabilityMatrix } from "@/api/capabilities";
-import { useAsync } from "@/hooks/use-async";
+
+import { v8Api, type V8Host } from "@/api/v8";
+import { hasCapability } from "@/api/capabilities";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useAppStore } from "@/stores/app-store";
 import { useI18n } from "@/i18n";
@@ -83,9 +83,9 @@ function taskIsActive(value: unknown) {
 function useSoftwareHost(preferredHostId?: string) {
   const { t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
-      coreApi
+      v8Api
         .listHosts({ signal })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
@@ -100,29 +100,32 @@ function useSoftwareHost(preferredHostId?: string) {
     else if (!hostId && hosts.data?.hosts[0])
       setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
   }, [hostId, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
-  const host = hosts.data?.hosts.find((item) => item.id === hostId);
-  const capabilities = useAsync(
+  const workspace = useV8Query(
+    `software-workspace:${hostId || "none"}`,
     (signal) =>
       hostId
         ? v8Api
-            .getHostCapabilities(hostId, { signal })
+            .getHostWorkspace(hostId, { signal })
             .then((response) =>
               requireSuccess(response, t("core.operationFailed")),
             )
         : Promise.resolve(undefined),
     [hostId],
     {
-      enabled: Boolean(hostId && hosts.data && host),
-      passSignal: true,
-      dedupKey: hostId ? `software-capabilities:${hostId}` : undefined,
+      enabled: Boolean(hostId),
+      cacheTtlMs: 10000,
     },
   );
+  const host = hosts.data?.hosts.find((item) => item.id === hostId) || workspace.data?.host;
+  const capabilities = workspace.data;
   const mode = String(host?.connectionMode || "agent").toLowerCase();
   const ready = Boolean(
     hostId &&
-    capabilities.data &&
-    !capabilities.error &&
-    hasCapabilityMatrix(capabilities.data.capabilityMatrix, "software"),
+    capabilities &&
+    !workspace.error &&
+    (mode === "direct" || capabilities.agent.status === "online") &&
+    (mode === "direct" ||
+      hasCapability(capabilities.agent.capabilities, "software")),
   );
   const availabilityState = resolveHostAvailability({
     hostsLoaded: hosts.data !== undefined,
@@ -131,14 +134,14 @@ function useSoftwareHost(preferredHostId?: string) {
     selectedHostExists: hostId ? Boolean(host) : undefined,
     connectionMode: mode,
     hostStatus: readHostStatus(host),
-    agentStatus: capabilities.data?.agent.status,
+    agentStatus: capabilities?.agent.status,
     capabilityReady: ready,
-    capabilityKnown: Boolean(capabilities.data && !capabilities.error),
+    capabilityKnown: Boolean(capabilities && !workspace.error),
   });
-  const message = capabilities.loading
+  const message = workspace.loading
     ? t("core.loading")
-    : capabilities.error
-      ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "software", connectionMode: mode }) || errorMessage(capabilities.error, t)
+    : workspace.error
+      ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "software", connectionMode: mode }) || errorMessage(workspace.error, t)
       : hostAvailabilityMessage(availabilityState, t, {
           isAdmin: true,
           capability: "software",
@@ -149,7 +152,7 @@ function useSoftwareHost(preferredHostId?: string) {
     host,
     hostId,
     setSelectedHostId,
-    capabilities,
+    capabilities: workspace,
     ready,
     message,
     availabilityState,
@@ -166,9 +169,9 @@ export function SoftwareManagementPage({
   const host = useSoftwareHost(preferredHostId);
   const ready = requestedReady ?? host.ready;
   const message = requestedMessage || host.message;
-  const catalog = useAsync(
+  const catalog = useV8Query(
     (signal) =>
-      coreApi
+      v8Api
         .listSoftwareCatalog({ signal })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
@@ -176,10 +179,10 @@ export function SoftwareManagementPage({
     [],
     { passSignal: true, dedupKey: "software-catalog" },
   );
-  const installed = useAsync(
+  const installed = useV8Query(
     (signal) =>
       host.hostId
-        ? coreApi
+        ? v8Api
             .listInstalledSoftware(host.hostId, { signal })
             .then((response) =>
               requireSuccess(response, t("core.operationFailed")),
@@ -192,9 +195,9 @@ export function SoftwareManagementPage({
       dedupKey: host.hostId ? `software-installed:${host.hostId}` : undefined,
     },
   );
-  const tasks = useAsync(
+  const tasks = useV8Query(
     (signal) =>
-      coreApi
+      v8Api
         .listSoftwareTasks({ signal })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
@@ -216,7 +219,24 @@ export function SoftwareManagementPage({
       ),
     [catalog.data, selectedId],
   );
-  const versions = Array.isArray(selected?.versions)
+  const compatibility = useV8Query(
+    `software-compatibility:${host.hostId || "none"}:${selectedId || "none"}`,
+    (signal) =>
+      host.hostId && selectedId
+        ? v8Api
+            .getSoftwareCompatibility(host.hostId, selectedId, undefined, { signal })
+            .then((response) => requireSuccess(response, t("core.operationFailed")))
+        : Promise.resolve(undefined),
+    [host.hostId, selectedId, ready],
+    {
+      enabled: Boolean(host.hostId && selectedId && ready),
+      cacheTtlMs: 10000,
+    },
+  );
+  const compatibilityRecord = (compatibility.data?.compatibility || {}) as Record<string, unknown>;
+  const versions = Array.isArray(compatibilityRecord.versions)
+    ? (compatibilityRecord.versions as unknown[])
+    : Array.isArray(selected?.versions)
     ? (selected.versions as unknown[])
     : [];
   const hasActiveTask = rows(tasks.data, "tasks").some(
@@ -229,15 +249,16 @@ export function SoftwareManagementPage({
       setSelectedId(display(rows(catalog.data, "software")[0].id));
   }, [catalog.data, selectedId]);
   useEffect(() => {
-    if (selected)
-      setVersion(
-        display(
-          selected.defaultVersion === undefined
-            ? versions[0]
-            : selected.defaultVersion,
-        ),
-      );
-  }, [selected, versions]);
+    if (!selected) return;
+    const recommended = display(compatibilityRecord.recommended);
+    const catalogDefault = display(selected.defaultVersion);
+    const next = versions.map(String).includes(recommended)
+      ? recommended
+      : versions.map(String).includes(catalogDefault)
+        ? catalogDefault
+        : display(versions[0]);
+    setVersion(next);
+  }, [selected, versions, compatibilityRecord.recommended]);
   useTaskPolling({
     enabled: Boolean(host.hostId && ready && hasActiveTask),
     intervalMs: 3000,
@@ -250,7 +271,7 @@ export function SoftwareManagementPage({
     if (!host.hostId || !selectedId || !ready) return;
     setActing(true);
     try {
-      const response = await coreApi.createSoftwareTask({
+      const response = await v8Api.createSoftwareTask({
         hostId: host.hostId,
         operation,
         softwareId: selectedId,
@@ -258,6 +279,10 @@ export function SoftwareManagementPage({
         targetDir: "/opt/server-panel/software",
       });
       if (response.success !== true) throw new Error(t("core.operationFailed"));
+      const taskId = String((response as { task?: { id?: unknown } }).task?.id || "");
+      if (!taskId) throw new Error(t("core.operationFailed"));
+      const started = await v8Api.startSoftwareTask(taskId);
+      if (started.success !== true) throw new Error(t("core.operationFailed"));
       toast(t("core.operationSuccess"));
       setConfirmOpen(false);
       tasks.reload();
@@ -385,6 +410,17 @@ export function SoftwareManagementPage({
                 {display(selected.description)} · {t("core.source")}:
                 {display(selected.source)}
               </p>
+              {compatibility.data && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {display(compatibilityRecord.platform ? JSON.stringify(compatibilityRecord.platform) : "")}
+                  {compatibilityRecord.recommended ? ` · 推荐 ${display(compatibilityRecord.recommended)}` : ""}
+                </p>
+              )}
+              {compatibility.error && (
+                <p className="mt-2 text-xs text-amber-600" role="status">
+                  {errorMessage(compatibility.error, t)}
+                </p>
+              )}
             </div>
           )}
         </CardContent>
@@ -423,7 +459,7 @@ export function SoftwareManagementPage({
                     <TableCell>{display(item.version)}</TableCell>
                     <TableCell>
                       <Badge variant="success">
-                        {statusLabel(display(item.status), t)}
+                        {statusLabel(display(item.status ?? item.serviceStatus), t)}
                       </Badge>
                     </TableCell>
                     <TableCell>{display(item.source)}</TableCell>
@@ -526,6 +562,6 @@ export function SoftwareManagementPage({
   );
 }
 
-export function SoftwareHostLabel({ host }: { host?: CoreHost }) {
+export function SoftwareHostLabel({ host }: { host?: V8Host }) {
   return <span>{host?.name || host?.address || "—"}</span>;
 }

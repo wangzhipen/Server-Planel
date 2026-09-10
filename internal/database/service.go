@@ -29,6 +29,16 @@ type Service struct {
 	Sessions    *agentsession.Manager
 	Tunnel      *agenttunnel.Manager
 	BackupRoots []string
+	Backups     BackupStore
+}
+
+// SetBackupStore attaches the durable backup repository after database
+// service construction. This keeps backup ownership and path policy in the
+// service while allowing startup to wire the SQLite dependency once.
+func (s *Service) SetBackupStore(store BackupStore) {
+	if s != nil {
+		s.Backups = store
+	}
 }
 
 func NewService(hostsResolver *hosts.AccessResolver, agents *agent.Repository, credentialResolver *credentials.Resolver, direct *remote.DirectResolver, sshClient *remote.SSHClient, hostKey ssh.HostKeyCallback, sessions *agentsession.Manager, tunnel *agenttunnel.Manager) *Service {
@@ -96,15 +106,21 @@ type SQLiteBackupStore struct{ DB *sql.DB }
 func NewSQLiteBackupStore(db *sql.DB) *SQLiteBackupStore { return &SQLiteBackupStore{DB: db} }
 
 func (s *SQLiteBackupStore) Create(ctx context.Context, item Backup) error {
+	if s == nil || s.DB == nil {
+		return ErrUnavailable
+	}
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO database_backups (id,host_id,engine,database_name,path,sha256,created_at) VALUES (?,?,?,?,?,?,?)`, item.ID, item.HostID, item.Engine, item.Database, item.Path, item.SHA256, item.CreatedAt.UTC().Format(time.RFC3339Nano))
 	return err
 }
 func (s *SQLiteBackupStore) Get(ctx context.Context, id string) (Backup, error) {
+	if s == nil || s.DB == nil {
+		return Backup{}, ErrUnavailable
+	}
 	var item Backup
 	var created string
 	err := s.DB.QueryRowContext(ctx, `SELECT id,host_id,engine,database_name,path,sha256,created_at FROM database_backups WHERE id=?`, id).Scan(&item.ID, &item.HostID, &item.Engine, &item.Database, &item.Path, &item.SHA256, &created)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Backup{}, errors.New("database backup does not exist")
+		return Backup{}, ErrBackupNotFound
 	}
 	if err != nil {
 		return Backup{}, err
@@ -113,6 +129,9 @@ func (s *SQLiteBackupStore) Get(ctx context.Context, id string) (Backup, error) 
 	return item, nil
 }
 func (s *SQLiteBackupStore) ListByHost(ctx context.Context, hostID string) ([]Backup, error) {
+	if s == nil || s.DB == nil {
+		return nil, ErrUnavailable
+	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT id,host_id,engine,database_name,path,sha256,created_at FROM database_backups WHERE host_id=? ORDER BY created_at DESC`, hostID)
 	if err != nil {
 		return nil, err
@@ -131,6 +150,51 @@ func (s *SQLiteBackupStore) ListByHost(ctx context.Context, hostID string) ([]Ba
 	return items, rows.Err()
 }
 func (s *SQLiteBackupStore) Delete(ctx context.Context, id string) error {
+	if s == nil || s.DB == nil {
+		return ErrUnavailable
+	}
 	_, err := s.DB.ExecContext(ctx, `DELETE FROM database_backups WHERE id=?`, id)
 	return err
+}
+
+func (s *Service) ListBackups(ctx context.Context, user hosts.User, hostID string) ([]Backup, error) {
+	if s == nil || s.Hosts == nil || s.Backups == nil {
+		return nil, ErrUnavailable
+	}
+	if _, err := s.Hosts.AuthorizeHost(user, hostID); err != nil {
+		return nil, ErrDenied
+	}
+	return s.Backups.ListByHost(ctx, hostID)
+}
+
+func (s *Service) GetBackup(ctx context.Context, user hosts.User, hostID, backupID string) (Backup, error) {
+	if s == nil || s.Hosts == nil || s.Backups == nil {
+		return Backup{}, ErrUnavailable
+	}
+	if _, err := s.Hosts.AuthorizeHost(user, hostID); err != nil {
+		return Backup{}, ErrDenied
+	}
+	item, err := s.Backups.Get(ctx, backupID)
+	if err != nil || item.HostID != hostID || !SafeBackupPath(item.Path, s.BackupRoots) {
+		return Backup{}, ErrBackupNotFound
+	}
+	return item, nil
+}
+
+func (s *Service) SaveBackup(ctx context.Context, item Backup) error {
+	if s == nil || s.Backups == nil || !SafeBackupPath(item.Path, s.BackupRoots) || item.HostID == "" || item.SHA256 == "" {
+		return ErrInvalid
+	}
+	return s.Backups.Create(ctx, item)
+}
+
+func (s *Service) DeleteBackup(ctx context.Context, user hosts.User, hostID, backupID string) error {
+	if user.Role != "admin" {
+		return ErrDenied
+	}
+	item, err := s.GetBackup(ctx, user, hostID, backupID)
+	if err != nil {
+		return err
+	}
+	return s.Backups.Delete(ctx, item.ID)
 }

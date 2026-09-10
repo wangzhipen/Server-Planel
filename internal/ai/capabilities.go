@@ -218,7 +218,11 @@ func (s *Service) TestProviderCapabilities(ctx context.Context, providerID, mode
 	}
 	client := s.cfg.HTTPClient
 	if client == nil {
-		client = &http.Client{Timeout: 20 * time.Second}
+		// Capability probing exercises several independent protocol surfaces.
+		// Hosted reasoning models can take tens of seconds per request, so a
+		// short client timeout would report false negatives for a healthy
+		// provider. Each probe remains bounded while allowing normal latency.
+		client = NewProviderHTTPClient(45 * time.Second)
 	}
 	report := probeProviderCapabilities(ctx, client, endpoint, apiKey, providerID, model)
 	if err := saveProviderCapability(ctx, s.db, report); err != nil {

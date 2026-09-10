@@ -8,7 +8,7 @@ import (
 )
 
 func TestPolicySeparatesHostRootsAndRejectsTraversal(t *testing.T) {
-	windows := Policy{AllowedRoots: []string{`C:\ServerPanel-V4-Test`}}
+	windows := Policy{AllowedRoots: []string{`C:\ServerPanel-V8-Test`}}
 	linux := Policy{AllowedRoots: []string{`/srv/panel`}}
 	if _, err := windows.Resolve(`D:\data\x`); err == nil {
 		t.Fatal("Windows policy accepted another volume")

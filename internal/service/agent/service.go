@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"sort"
+	"strconv"
 	"strings"
 
 	agentmodel "github.com/dapenginfo/server-panel-v4/internal/agent"
@@ -17,7 +19,9 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
+	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
+	softwareservice "github.com/dapenginfo/server-panel-v4/internal/software"
 )
 
 type HostAccess interface {
@@ -36,8 +40,18 @@ type OperationsRunner interface {
 	Run(context.Context, hosts.User, string, protocol.OperationRequest) (hostoperations.Result, error)
 }
 
+type MonitoringCollector interface {
+	Collect(context.Context, hosts.User, string) (monitoring.Sample, error)
+}
+
+type SoftwareInventoryReader interface {
+	Installed(context.Context, hosts.User, string) ([]softwareservice.Installation, error)
+}
+
 type Options struct {
 	Operations         OperationsRunner
+	Monitor            MonitoringCollector
+	Software           SoftwareInventoryReader
 	Audit              audit.Recorder
 	DirectCapabilities []string
 }
@@ -47,6 +61,8 @@ type Service struct {
 	agents             AgentReader
 	inventory          InventoryReader
 	operations         OperationsRunner
+	monitor            MonitoringCollector
+	software           SoftwareInventoryReader
 	audit              audit.Recorder
 	directCapabilities map[string]struct{}
 }
@@ -112,7 +128,7 @@ type Capability struct {
 func NewService(access HostAccess, agents AgentReader, inventoryReader InventoryReader, options ...Options) *Service {
 	service := &Service{access: access, agents: agents, inventory: inventoryReader, directCapabilities: map[string]struct{}{}}
 	if len(options) > 0 {
-		service.operations, service.audit = options[0].Operations, options[0].Audit
+		service.operations, service.monitor, service.software, service.audit = options[0].Operations, options[0].Monitor, options[0].Software, options[0].Audit
 		for _, capability := range options[0].DirectCapabilities {
 			capability = strings.ToLower(strings.TrimSpace(capability))
 			if capability != "" {
@@ -131,13 +147,45 @@ func (s *Service) Capabilities(ctx context.Context, actor hosts.User, hostID str
 	if err != nil {
 		return Capabilities{}, err
 	}
-	result := Capabilities{HostID: hostID, Agent: AgentStatus{Status: "offline"}, Software: []SoftwareCapability{}, Services: []ServiceCapability{}}
-	if s.agents != nil {
-		record, agentErr := s.agents.ByHost(ctx, hostID)
-		if agentErr != nil && !errors.Is(agentErr, sql.ErrNoRows) {
-			return Capabilities{}, agentErr
+	result := Capabilities{HostID: hostID, Software: []SoftwareCapability{}, Services: []ServiceCapability{}}
+	isDirect := strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct")
+	if isDirect {
+		// A direct host has no Agent heartbeat to describe. Probe the same
+		// read-only overview operation used by the workspace so a successful
+		// capabilities request also proves the configured SSH credential and
+		// host key are usable.
+		if s.monitor == nil && s.operations == nil {
+			return Capabilities{}, hostoperations.ErrUnavailable
 		}
-		if agentErr == nil {
+		if s.monitor != nil {
+			sample, monitorErr := s.monitor.Collect(ctx, actor, hostID)
+			if monitorErr != nil {
+				return Capabilities{}, monitorErr
+			}
+			result.System = systemFromMonitoringSample(sample, host)
+			if !sample.CapturedAt.IsZero() {
+				result.Agent.LastHeartbeat = sample.CapturedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00")
+			}
+		} else {
+			if _, err := s.operations.Run(ctx, actor, hostID, protocol.OperationRequest{Area: "overview", Action: "get"}); err != nil {
+				return Capabilities{}, err
+			}
+			result.System = SystemInfo{Hostname: host.Name, OS: host.OS, IPs: []string{host.Address}}
+		}
+		result.Agent.Status = "online"
+		result.Agent.Version = "direct"
+	}
+	if s.agents != nil {
+		record, err := s.agents.ByHost(ctx, hostID)
+		if err != nil {
+			// Direct SSH hosts are valid without an enrolled Agent. Their
+			// operational capabilities are served by OperationsRunner; an
+			// absent Agent record must not turn the V8 capabilities read model
+			// into a 500 response.
+			if !errors.Is(err, sql.ErrNoRows) || !strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct") {
+				return Capabilities{}, err
+			}
+		} else {
 			result.Agent = AgentStatus{AgentID: record.AgentID, Version: record.Version, Status: record.Status, Capabilities: NormalizeCapabilities(record.Identity.Capabilities)}
 			if !record.LastHeartbeat.IsZero() {
 				result.Agent.LastHeartbeat = record.LastHeartbeat.UTC().Format("2006-01-02T15:04:05.999999999Z07:00")
@@ -155,8 +203,20 @@ func (s *Service) Capabilities(ctx context.Context, actor hosts.User, hostID str
 		if err != nil {
 			return Capabilities{}, err
 		}
-		result.Software, result.Services = inventoryCapabilities(items)
+		storedSoftware, storedServices := inventoryCapabilities(items)
+		if len(storedSoftware) > 0 || len(result.Software) == 0 {
+			result.Software = storedSoftware
+		}
+		result.Services = storedServices
 		applySystemInventory(&result.System, items)
+	}
+	if isDirect && s.software != nil && len(result.Software) == 0 {
+		// Direct hosts do not have Agent inventory rows. Use the existing
+		// read-only software inventory executor so the V8 software page still
+		// reports real package/service presence instead of an empty list.
+		if installed, inventoryErr := s.software.Installed(ctx, actor, hostID); inventoryErr == nil {
+			result.Software = softwareCapabilities(installed)
+		}
 	}
 	result.CapabilityMatrix = buildCapabilityMatrix(host, result.Agent, s.directCapabilities)
 	return result, nil
@@ -232,19 +292,131 @@ func capabilityAdvertised(values map[string]struct{}, name string) bool {
 	return false
 }
 
-func (s *Service) ListServices(ctx context.Context, actor hosts.User, hostID string) ([]ServiceCapability, error) {
-	host, err := s.authorizedHost(actor, hostID)
-	if err != nil {
-		return nil, err
+func softwareCapabilities(items []softwareservice.Installation) []SoftwareCapability {
+	result := make([]SoftwareCapability, 0, len(items))
+	for _, item := range items {
+		name := strings.TrimSpace(item.ID)
+		if name == "" {
+			name = strings.TrimSpace(item.Name)
+		}
+		if name == "" {
+			continue
+		}
+		status := strings.TrimSpace(item.ServiceStatus)
+		if status == "" {
+			if item.Installed {
+				status = "installed"
+			} else if item.Available {
+				status = "absent"
+			} else {
+				status = "unavailable"
+			}
+		}
+		source := strings.TrimSpace(item.Source)
+		if source == "" {
+			source = "direct"
+		}
+		result = append(result, SoftwareCapability{Name: name, Installed: item.Installed, Status: status, Version: strings.TrimSpace(item.Version), Source: source})
 	}
-	if strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "agent") && s.agents != nil {
-		record, agentErr := s.agents.ByHost(ctx, hostID)
-		if agentErr != nil && !errors.Is(agentErr, sql.ErrNoRows) {
-			return nil, agentErr
+	sort.Slice(result, func(i, j int) bool { return result[i].Name < result[j].Name })
+	return result
+}
+
+func systemFromMonitoringSample(sample monitoring.Sample, host hosts.Host) SystemInfo {
+	hostname := strings.TrimSpace(sample.Hostname)
+	if hostname == "" {
+		hostname = host.Name
+	}
+	osName := strings.TrimSpace(sample.OS)
+	if osName == "" {
+		osName = host.OS
+	}
+	ips := make([]string, 0, len(sample.Network)+1)
+	loopbackIPs := make([]string, 0)
+	for _, network := range sample.Network {
+		for _, address := range network.Addresses {
+			if parsed := net.ParseIP(strings.TrimSpace(strings.SplitN(address, "/", 2)[0])); parsed != nil && parsed.IsLoopback() {
+				loopbackIPs = append(loopbackIPs, address)
+				continue
+			}
+			ips = append(ips, address)
 		}
-		if agentErr != nil || !strings.EqualFold(strings.TrimSpace(record.Status), "online") {
-			return nil, fmt.Errorf("%w: agent is offline", hostoperations.ErrUnavailable)
+	}
+	if len(ips) == 0 {
+		ips = append(ips, loopbackIPs...)
+	}
+	if len(ips) == 0 && strings.TrimSpace(host.Address) != "" {
+		ips = append(ips, host.Address)
+	}
+	configuredAddress := strings.TrimSpace(host.Address)
+	if configuredAddress != "" {
+		for index, address := range ips {
+			if strings.EqualFold(strings.TrimSpace(strings.SplitN(address, "/", 2)[0]), configuredAddress) {
+				if index > 0 {
+					ips = append([]string{address}, append(ips[:index], ips[index+1:]...)...)
+				}
+				break
+			}
 		}
+	}
+	memory := map[string]string{}
+	if sample.Memory.TotalBytes > 0 {
+		memory["total"] = formatBytes(sample.Memory.TotalBytes)
+		memory["used"] = formatBytes(sample.Memory.UsedBytes)
+		memory["available"] = formatBytes(sample.Memory.AvailableBytes)
+		memory["usage"] = fmt.Sprintf("%.1f%%", sample.Memory.Usage)
+	}
+	disks := make([]map[string]any, 0, len(sample.Disk))
+	for _, disk := range sample.Disk {
+		disks = append(disks, map[string]any{
+			"filesystem": disk.Filesystem,
+			"mountpoint": disk.Mount,
+			"totalBytes": disk.TotalBytes,
+			"usedBytes":  disk.UsedBytes,
+			"freeBytes":  disk.FreeBytes,
+			"usage":      disk.Usage,
+		})
+	}
+	network := make([]map[string]any, 0, len(sample.Network))
+	for _, item := range sample.Network {
+		network = append(network, map[string]any{
+			"interface":     item.Interface,
+			"addresses":     item.Addresses,
+			"receiveBytes":  item.ReceiveBytes,
+			"transmitBytes": item.TransmitBytes,
+		})
+	}
+	cpuModel := ""
+	if sample.CPU.Cores > 0 || sample.CPU.Usage > 0 {
+		cpuModel = fmt.Sprintf("%.1f%% (%d cores)", sample.CPU.Usage, sample.CPU.Cores)
+	}
+	return SystemInfo{
+		Hostname: hostname, OS: osName, OSVersion: sample.OSVersion, Kernel: sample.Kernel,
+		Architecture: sample.Architecture, IPs: ips, CPUModel: cpuModel,
+		Memory: memory, Disks: disks, Network: network,
+	}
+}
+
+func formatBytes(value int64) string {
+	if value < 0 {
+		value = 0
+	}
+	const unit = int64(1024)
+	if value >= unit*unit*unit {
+		return fmt.Sprintf("%.1f GiB", float64(value)/float64(unit*unit*unit))
+	}
+	if value >= unit*unit {
+		return fmt.Sprintf("%.1f MiB", float64(value)/float64(unit*unit))
+	}
+	if value >= unit {
+		return fmt.Sprintf("%.1f KiB", float64(value)/float64(unit))
+	}
+	return strconv.FormatInt(value, 10) + " B"
+}
+
+func (s *Service) ListServices(ctx context.Context, actor hosts.User, hostID string) ([]ServiceCapability, error) {
+	if err := s.authorize(actor, hostID); err != nil {
+		return nil, err
 	}
 	if s.operations != nil {
 		result, err := s.operations.Run(ctx, actor, hostID, protocol.OperationRequest{Area: "services", Action: "list"})
@@ -266,7 +438,7 @@ func (s *Service) ListServices(ctx context.Context, actor hosts.User, hostID str
 // Agent operation family is present.
 func NormalizeCapabilities(values []string) []string {
 	aliases := map[string][]string{
-		"inventory":           {"system.info"},
+		"inventory":           {"system.info", "software.list"},
 		"monitoring":          {"monitor.realtime", "monitor.history"},
 		"files":               {"files.list", "files.read", "files.write", "files.upload", "files.download"},
 		"terminal":            {"terminal.open", "terminal.resize"},
@@ -377,15 +549,11 @@ func (s *Service) ServiceAction(ctx context.Context, actor hosts.User, hostID, s
 }
 
 func (s *Service) authorize(actor hosts.User, hostID string) error {
-	_, err := s.authorizedHost(actor, hostID)
-	return err
-}
-
-func (s *Service) authorizedHost(actor hosts.User, hostID string) (hosts.Host, error) {
 	if s == nil || s.access == nil || strings.TrimSpace(hostID) == "" {
-		return hosts.Host{}, hosts.ErrDenied
+		return hosts.ErrDenied
 	}
-	return s.access.AuthorizeHost(actor, hostID)
+	_, err := s.access.AuthorizeHost(actor, hostID)
+	return err
 }
 
 func (s *Service) inventoryServices(ctx context.Context, hostID string) ([]SoftwareCapability, []ServiceCapability) {
@@ -430,9 +598,18 @@ func applySystemInventory(system *SystemInfo, items []inventory.Item) {
 	if system == nil {
 		return
 	}
-	system.Memory = map[string]string{}
-	system.Disks = []map[string]any{}
-	system.Network = []map[string]any{}
+	if len(items) == 0 {
+		return
+	}
+	if system.Memory == nil {
+		system.Memory = map[string]string{}
+	}
+	if system.Disks == nil {
+		system.Disks = []map[string]any{}
+	}
+	if system.Network == nil {
+		system.Network = []map[string]any{}
+	}
 	for _, item := range items {
 		category, key := strings.ToLower(strings.TrimSpace(item.Category)), strings.TrimSpace(item.Key)
 		value := strings.TrimSpace(item.Value)

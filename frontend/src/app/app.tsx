@@ -4,21 +4,54 @@ import {
   APP_ROUTES,
   appPath,
   appRelativePath,
+  aiContextFromPath,
   routeFromPath,
   routeMetadata,
   settingsSectionFromPath,
   type RouteKey,
 } from "@/app/routes";
-const DashboardPage = lazy(() =>
-  import("@/pages/dashboard-page").then((module) => ({
-    default: module.DashboardPage,
-  })),
-);
-const HostsPage = lazy(() =>
-  import("@/pages/hosts-page").then((module) => ({
-    default: module.HostsPage,
-  })),
-);
+import { DashboardPage } from "@/pages/dashboard-page";
+import { HostsPage } from "@/pages/hosts-page";
+import { DiagnosticPage } from "@/pages/diagnostic-page";
+import { ServicesPage } from "@/pages/services-page";
+import { SoftwarePage } from "@/pages/software-page";
+import { MCPPage } from "@/pages/mcp-page";
+import { PluginsPage } from "@/pages/plugins-page";
+import { DeploymentsPage } from "@/pages/deployments-page";
+import { ApplicationCenterPage } from "@/pages/application-center-page";
+import {
+  HostWorkspacePage,
+  MonitoringPage,
+  SettingsPage,
+} from "@/pages/core-pages";
+import {
+  ProductAuditPage,
+  ProductTasksPage,
+  ProductTransfersPage,
+} from "@/pages/control-pages";
+import { ProviderRegistryPage } from "@/pages/provider-registry-page";
+import { UserManagementPage } from "@/pages/user-management-page";
+import { GlobalSearchPage } from "@/pages/global-search-page";
+import { NotificationsPage } from "@/pages/notifications-page";
+import {
+  AppErrorBoundary,
+  RouteErrorBoundary,
+} from "@/components/route-error-boundary";
+import {
+  AppStoreProvider,
+  reconcileHostSelection,
+  useAppStore,
+} from "@/stores/app-store";
+import { ThemeProvider } from "@/themes/theme-provider";
+import { ToastProvider } from "@/components/ui/toast";
+import { useToast } from "@/components/ui/toast";
+import { I18nProvider, useI18n } from "@/i18n";
+import { v8Api } from "@/api/v8";
+import { useAsync } from "@/hooks/use-async";
+import { useRuntimeEvents } from "@/hooks/use-runtime-events";
+
+// Keep the first route shell small. Heavy editors, terminal and AI code are
+// fetched only when their route or floating assistant is actually opened.
 const DockerPage = lazy(() =>
   import("@/pages/docker-page").then((module) => ({
     default: module.DockerPage,
@@ -34,49 +67,6 @@ const AIAssistantPage = lazy(() =>
     default: module.AIAssistantPage,
   })),
 );
-const DiagnosticPage = lazy(() =>
-  import("@/pages/diagnostic-page").then((module) => ({
-    default: module.DiagnosticPage,
-  })),
-);
-const ServicesPage = lazy(() =>
-  import("@/pages/services-page").then((module) => ({
-    default: module.ServicesPage,
-  })),
-);
-const MCPPage = lazy(() =>
-  import("@/pages/mcp-page").then((module) => ({ default: module.MCPPage })),
-);
-const PluginsPage = lazy(() =>
-  import("@/pages/plugins-page").then((module) => ({
-    default: module.PluginsPage,
-  })),
-);
-const DeploymentsPage = lazy(() =>
-  import("@/pages/deployments-page").then((module) => ({
-    default: module.DeploymentsPage,
-  })),
-);
-const ApplicationCenterPage = lazy(() =>
-  import("@/pages/application-center-page").then((module) => ({
-    default: module.ApplicationCenterPage,
-  })),
-);
-const HostWorkspacePage = lazy(() =>
-  import("@/pages/core-pages").then((module) => ({
-    default: module.HostWorkspacePage,
-  })),
-);
-const MonitoringPage = lazy(() =>
-  import("@/pages/core-pages").then((module) => ({
-    default: module.MonitoringPage,
-  })),
-);
-const SettingsPage = lazy(() =>
-  import("@/pages/core-pages").then((module) => ({
-    default: module.SettingsPage,
-  })),
-);
 const TerminalPage = lazy(() =>
   import("@/pages/terminal-page").then((module) => ({
     default: module.TerminalPage,
@@ -85,6 +75,21 @@ const TerminalPage = lazy(() =>
 const FileManagerPage = lazy(() =>
   import("@/pages/file-manager-page").then((module) => ({
     default: module.FileManagerPage,
+  })),
+);
+const DatabaseManagementPage = lazy(() =>
+  import("@/pages/database-management-page").then((module) => ({
+    default: module.DatabaseManagementPage,
+  })),
+);
+const SoftwareManagementPage = lazy(() =>
+  import("@/pages/software-management-page").then((module) => ({
+    default: module.SoftwareManagementPage,
+  })),
+);
+const BackupCenterPage = lazy(() =>
+  import("@/pages/backup-center-page").then((module) => ({
+    default: module.BackupCenterPage,
   })),
 );
 const NetworkPage = lazy(() =>
@@ -112,71 +117,6 @@ const ProductWebsitePage = lazy(() =>
     default: module.ProductWebsitePage,
   })),
 );
-const ProductAuditPage = lazy(() =>
-  import("@/pages/control-pages").then((module) => ({
-    default: module.ProductAuditPage,
-  })),
-);
-const ProductTasksPage = lazy(() =>
-  import("@/pages/control-pages").then((module) => ({
-    default: module.ProductTasksPage,
-  })),
-);
-const ProductTransfersPage = lazy(() =>
-  import("@/pages/control-pages").then((module) => ({
-    default: module.ProductTransfersPage,
-  })),
-);
-const SoftwareManagementPage = lazy(() =>
-  import("@/pages/software-management-page").then((module) => ({
-    default: module.SoftwareManagementPage,
-  })),
-);
-const ProviderRegistryPage = lazy(() =>
-  import("@/pages/provider-registry-page").then((module) => ({
-    default: module.ProviderRegistryPage,
-  })),
-);
-const UserManagementPage = lazy(() =>
-  import("@/pages/user-management-page").then((module) => ({
-    default: module.UserManagementPage,
-  })),
-);
-const GlobalSearchPage = lazy(() =>
-  import("@/pages/global-search-page").then((module) => ({
-    default: module.GlobalSearchPage,
-  })),
-);
-const NotificationsPage = lazy(() =>
-  import("@/pages/notifications-page").then((module) => ({
-    default: module.NotificationsPage,
-  })),
-);
-const BackupCenterPage = lazy(() =>
-  import("@/pages/backup-center-page").then((module) => ({
-    default: module.BackupCenterPage,
-  })),
-);
-const DatabaseManagementPage = lazy(() =>
-  import("@/pages/database-management-page").then((module) => ({
-    default: module.DatabaseManagementPage,
-  })),
-);
-import {
-  AppErrorBoundary,
-  RouteErrorBoundary,
-} from "@/components/route-error-boundary";
-import {
-  AppStoreProvider,
-  reconcileHostSelection,
-  useAppStore,
-} from "@/stores/app-store";
-import { ThemeProvider } from "@/themes/theme-provider";
-import { ToastProvider } from "@/components/ui/toast";
-import { useToast } from "@/components/ui/toast";
-import { I18nProvider, useI18n } from "@/i18n";
-import { v8Api } from "@/api/v8";
-import { useAsync } from "@/hooks/use-async";
 
 function pageFor(
   route: RouteKey,
@@ -189,7 +129,7 @@ function pageFor(
     return <NotificationsPage onNavigate={onNavigate} />;
   if (route === "docker") return <DockerPage />;
   if (route === "compose") return <ComposePage />;
-  if (route === "ai") return <AIAssistantPage />;
+  if (route === "ai") return <AIAssistantPage mode="page" />;
   if (route === "diagnostic") return <DiagnosticPage />;
   if (route === "services") return <ServicesPage />;
   if (route === "software") return <SoftwareManagementPage />;
@@ -254,8 +194,13 @@ function AppFrame() {
 
 function AppContent() {
   const { t } = useI18n();
+  useRuntimeEvents();
   const [pathname, setPathname] = useState(browserPath);
   const [hostRevision, setHostRevision] = useState(0);
+  const [globalAI, setGlobalAI] = useState<{
+    context: RouteKey;
+    source: string;
+  } | null>(null);
   const route = routeFromPath(pathname);
   const metadata = routeMetadata(
     APP_ROUTES.find((item) => item.key === route) || APP_ROUTES[0],
@@ -271,7 +216,11 @@ function AppContent() {
       ? "dashboard"
       : workspaceRoute === "monitoring"
         ? "monitor"
-        : workspaceRoute;
+        : workspaceRoute === "system" ||
+            workspaceRoute === "containers" ||
+            workspaceRoute === "data"
+          ? "hosts"
+          : workspaceRoute;
   const headerMetadata = workspaceMatch
     ? routeMetadata(
         APP_ROUTES.find((item) => item.key === workspaceRouteKey) ||
@@ -306,6 +255,18 @@ function AppContent() {
     };
   }, [pathname, pathWithoutQuery]);
 
+  useEffect(() => {
+    if (!globalAI) return;
+    setGlobalAI((current) =>
+      current
+        ? {
+            context: aiContextFromPath(pathname, route),
+            source: pathname.slice(0, 240),
+          }
+        : current,
+    );
+  }, [pathname, route]);
+
   function navigate(path: string) {
     const nextPath = appPath(path);
     window.history.pushState({}, "", nextPath);
@@ -333,6 +294,7 @@ function AppContent() {
             title={t(headerMetadata.titleKey || headerMetadata.labelKey)}
             description={t(headerMetadata.descriptionKey)}
             onNavigate={navigate}
+            onOpenAI={(context, source) => setGlobalAI({ context, source })}
           >
             <RouteErrorBoundary
               key={`${route}:${hostRevision}`}
@@ -342,24 +304,30 @@ function AppContent() {
               homeLabel={t("nav.dashboard.label")}
               onHome={() => navigate("/")}
             >
-              <Suspense fallback={<RouteLoading />}>{page}</Suspense>
+              <Suspense
+                fallback={
+                  <div className="flex min-h-32 items-center justify-center text-sm text-muted-foreground">
+                    Loading…
+                  </div>
+                }
+              >
+                {page}
+              </Suspense>
             </RouteErrorBoundary>
           </MainLayout>
+          {globalAI && route !== "ai" && (
+            <Suspense fallback={null}>
+              <AIAssistantPage
+                mode="floating"
+                initialContext={globalAI.context}
+                initialSource={globalAI.source}
+                onClose={() => setGlobalAI(null)}
+              />
+            </Suspense>
+          )}
         </ToastProvider>
       </AppStoreProvider>
     </ThemeProvider>
-  );
-}
-
-function RouteLoading() {
-  const { t } = useI18n();
-  return (
-    <div
-      className="flex min-h-48 items-center justify-center text-sm text-muted-foreground"
-      role="status"
-    >
-      {t("common.loading")}
-    </div>
   );
 }
 

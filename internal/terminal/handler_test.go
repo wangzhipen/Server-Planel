@@ -47,7 +47,7 @@ func TestWebShellRejectsUnauthorizedHostBeforeSSH(t *testing.T) {
 	}
 }
 
-func TestWebShellRejectsHostIDThatDiffersFromSessionSelection(t *testing.T) {
+func TestV8WebShellRequiresExplicitHostID(t *testing.T) {
 	store := auth.NewMemoryStore()
 	store.AddUser(auth.User{ID: "admin", Username: "admin", Role: "admin", Password: "password", Enabled: true})
 	authService := auth.NewService(store, time.Hour)
@@ -59,12 +59,21 @@ func TestWebShellRejectsHostIDThatDiffersFromSessionSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := &Handler{Auth: authService, Service: &Service{}, Connections: NewConnectionCounter()}
-	request := httptest.NewRequest(http.MethodGet, "/ws/v4/terminal?hostId=host-b", nil)
+	request := httptest.NewRequest(http.MethodGet, "/ws/v8/terminal", nil)
 	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusConflict {
-		t.Fatalf("different selected host = %d", response.Code)
+		t.Fatalf("missing explicit host = %d", response.Code)
+	}
+}
+
+func TestV8WebShellUsesExplicitAuthorizedHostContext(t *testing.T) {
+	if got, err := resolveHostID("/ws/v8/terminal", "", "host-a"); err != nil || got != "host-a" {
+		t.Fatalf("v8 host context = %q, %v", got, err)
+	}
+	if _, err := resolveHostID("/ws/v8/terminal", "host-a", ""); err == nil {
+		t.Fatal("expected missing V8 host id to be rejected")
 	}
 }
 

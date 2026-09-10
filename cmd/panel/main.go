@@ -1,4 +1,4 @@
-// panel starts the isolated V4 server-rendered control plane.
+// panel starts the V8 control plane.
 package main
 
 import (
@@ -15,7 +15,6 @@ import (
 	"syscall"
 	"time"
 
-	legacyassets "github.com/dapenginfo/server-panel-v4/css"
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
@@ -32,6 +31,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/directfile"
 	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/healthcheck"
+	"github.com/dapenginfo/server-panel-v4/internal/hostconnection"
 	"github.com/dapenginfo/server-panel-v4/internal/hostmeta"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
@@ -42,7 +42,6 @@ import (
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
-	"github.com/dapenginfo/server-panel-v4/internal/runtimepath"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
@@ -57,39 +56,14 @@ import (
 func main() {
 	databasePath := env("PANEL_V4_DB_PATH", filepath.Join("data", "v4-panel.db"))
 	staticDir := env("PANEL_V4_STATIC_DIR", filepath.Join("web", "static"))
-	legacyRoot := env("PANEL_V4_LEGACY_UI_DIR", ".")
 	assetsMode := strings.ToLower(env("PANEL_V4_ASSETS_MODE", "embed"))
 	var embeddedStaticFS fs.FS
-	var embeddedLegacyFS fs.FS
 	if assetsMode == "filesystem" {
-		paths, pathErr := runtimepath.Resolve(runtimepath.Config{
-			BaseDir:        os.Getenv("PANEL_V4_ROOT_DIR"),
-			StaticDir:      staticDir,
-			LegacyRoot:     legacyRoot,
-			KernelDir:      os.Getenv("PANEL_V4_KERNEL_DIR"),
-			EmbeddedStatic: false,
-		})
-		if pathErr != nil {
-			log.Fatalf("configure runtime paths: %v", pathErr)
-		}
-		staticDir, legacyRoot = paths.StaticDir, paths.LegacyRoot
 		if err := web.ValidateStaticDir(staticDir); err != nil {
 			log.Fatalf("configure static assets: %v", err)
 		}
-		if err := web.ValidateLegacyRoot(legacyRoot); err != nil {
-			log.Fatalf("configure legacy UI assets: %v", err)
-		}
-		if paths.KernelDir != "" {
-			if err := paths.ValidateKernel(); err != nil {
-				log.Fatalf("configure runtime kernel assets: %v", err)
-			}
-		}
-		if err := paths.EnsureWritableRuntimeDirs(); err != nil {
-			log.Fatalf("configure runtime directories: %v", err)
-		}
 	} else {
 		embeddedStaticFS = webassets.StaticFS
-		embeddedLegacyFS = legacyassets.FS
 	}
 	proxyPolicy, err := web.ParseTrustedProxyPolicy(os.Getenv("PANEL_V4_TRUSTED_PROXY_CIDRS"))
 	if err != nil {
@@ -100,17 +74,6 @@ func main() {
 		log.Fatalf("open V4 storage: %v", err)
 	}
 	defer migrations.Close()
-	monitoringTargetPath := env("PANEL_V4_MONITORING_TARGETS", filepath.Join(filepath.Dir(databasePath), "monitoring", "targets.json"))
-	if !filepath.IsAbs(monitoringTargetPath) {
-		monitoringTargetPath, err = filepath.Abs(monitoringTargetPath)
-		if err != nil {
-			log.Fatalf("configure monitoring targets: %v", err)
-		}
-	}
-	monitoringTargets, err := monitoring.NewTargetRegistry(monitoringTargetPath)
-	if err != nil {
-		log.Fatalf("configure monitoring targets: %v", err)
-	}
 	if source := os.Getenv("PANEL_V3_DB_PATH"); source != "" {
 		result, err := migrations.MigrateV3(context.Background(), source)
 		if err != nil {
@@ -172,7 +135,12 @@ func main() {
 	databaseService := databaseservice.NewService(hostResolver, agents, credentialResolver, directResolver, sshClient, hostKeyCallback, agentSessions, agentTunnel)
 	operationService := &hostoperations.Service{Hosts: hostResolver, Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Sessions: agentSessions, Tunnel: agentTunnel}
 	remoteDesktop := remote.NewRemoteDesktopService(hostResolver, agents)
-	softwareService := software.NewService(hostResolver, software.NewSQLiteStore(migrations.Database()), &software.RouterExecutor{Direct: &software.DirectExecutor{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}, Agent: &software.AgentExecutor{Sessions: agentSessions, Tunnel: agentTunnel}})
+	artifactResolver := software.ArtifactResolver{
+		PanelCacheURL:    strings.TrimSpace(os.Getenv("PANEL_V8_ARTIFACT_CACHE_URL")),
+		TrustedMirrorURL: strings.TrimSpace(os.Getenv("PANEL_V8_ARTIFACT_MIRROR_URL")),
+		TrustedHosts:     splitCSV(os.Getenv("PANEL_V8_ARTIFACT_TRUSTED_HOSTS")),
+	}
+	softwareService := software.NewService(hostResolver, software.NewSQLiteStore(migrations.Database()), &software.RouterExecutor{Direct: &software.DirectExecutor{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Artifacts: artifactResolver}, Agent: &software.AgentExecutor{Sessions: agentSessions, Tunnel: agentTunnel, Artifacts: artifactResolver}})
 	if _, err := softwareService.RecoverInterrupted(context.Background()); err != nil {
 		log.Fatalf("recover V4 software tasks: %v", err)
 	}
@@ -234,11 +202,6 @@ func main() {
 		case taskcenter.SourceDocker:
 			// Docker tasks execute as one bounded Agent request; once a task is
 			// running there is no safe cancellation boundary for the Docker API.
-			return taskcenter.Task{}, taskcenter.ErrNotCancellable
-		case taskcenter.SourceAutomation:
-			// Automation actions are executed synchronously as a bounded workflow;
-			// do not let the generic Task Center transition metadata to cancelled
-			// while the source action may still be running.
 			return taskcenter.Task{}, taskcenter.ErrNotCancellable
 		default:
 			return taskcenter.Task{}, nil
@@ -341,11 +304,6 @@ func main() {
 				return taskcenter.Task{}, transitionErr
 			}
 			return success, nil
-		case taskcenter.SourceAutomation:
-			// A retry must go through the workflow API so authorization and the
-			// fixed action allowlist are applied again; there is no source callback
-			// here that can safely reconstruct that request.
-			return taskcenter.Task{}, taskcenter.ErrNotCancellable
 		default:
 			return taskcenter.Task{}, nil
 		}
@@ -359,7 +317,6 @@ func main() {
 		}
 		_ = auditService.Record(ctx, audit.Event{UserID: user.ID, Role: user.Role, Action: "transfer.relay.complete", HostID: task.SourceHostID, Target: task.ID, Outcome: outcome, Message: message})
 	}
-	agentTunnel.SetDisconnectHandler(transferCoordinator.InterruptAgent)
 	monitorService := monitoring.NewService(&monitoring.RoutingCollector{Hosts: hostResolver, Direct: monitorCollector, Agent: &monitoring.AgentCollector{Hosts: hostResolver, Agents: agents}}, monitoring.NewSQLiteHistoryRepository(migrations.Database()))
 	healthCheckService := healthcheck.NewService(hostResolver, monitorService, healthcheck.NewSQLiteStore(migrations.Database()))
 	// Pass an empty Host set so the scheduler refreshes authorized Hosts on
@@ -368,8 +325,21 @@ func main() {
 	alertService := alerts.NewService(hostResolver, alerts.NewSQLiteRepository(migrations.Database()))
 	settingsService := settings.NewService(settings.NewSQLiteStore(migrations.Database()))
 	aiKnowledge := aiops.NewKnowledgeStoreDB(migrations.Database())
-	aiService := ai.NewService(migrations.Database(), ai.Config{ProviderID: env("PANEL_AI_PROVIDER_ID", "default"), ProviderName: env("PANEL_AI_PROVIDER_NAME", "AI Provider"), BaseURL: env("PANEL_AI_BASE_URL", ""), Model: env("PANEL_AI_MODEL", ""), APIKey: env("PANEL_AI_API_KEY", ""), Reasoning: env("PANEL_AI_REASONING", "false") == "true", Context: func(ctx context.Context, userID, role, hostID, contextType string) (string, error) {
+	aiService := ai.NewService(migrations.Database(), ai.Config{ProviderID: env("PANEL_AI_PROVIDER_ID", "default"), ProviderName: env("PANEL_AI_PROVIDER_NAME", "AI Provider"), BaseURL: env("PANEL_AI_BASE_URL", ""), Model: env("PANEL_AI_MODEL", ""), APIKey: env("PANEL_AI_API_KEY", ""), Reasoning: env("PANEL_AI_REASONING", "false") == "true", Trace: func(ctx context.Context, event ai.TraceEvent) {
+		// Timing markers intentionally contain no prompt, provider key, host
+		// output, or tool payload. The request ID is emitted by the V8 gateway
+		// and SSE stream so slow phases can be correlated without leaking data.
+		log.Printf("ai trace request_id=%s stage=%s elapsed_ms=%d", event.RequestID, event.Stage, event.ElapsedMS)
+	}, Context: func(ctx context.Context, userID, role, hostID, contextType string) (string, error) {
 		user := hosts.User{ID: userID, Role: role}
+		pageGuidance := aiModuleGuidance(contextType)
+		if strings.TrimSpace(hostID) == "" {
+			visible, visibleErr := hostResolver.AccessibleHosts(user)
+			if visibleErr != nil {
+				return "pageContext=" + contextType + "\n" + pageGuidance + "\nvisibleHosts=unavailable", nil
+			}
+			return fmt.Sprintf("pageContext=%s\n%s\nvisibleHosts=%d\n", contextType, pageGuidance, len(visible)), nil
+		}
 		host, err := hostResolver.AuthorizeHost(user, hostID)
 		if err != nil {
 			return "", hosts.ErrDenied
@@ -496,14 +466,14 @@ func main() {
 			return "", buildErr
 		} else {
 			contextData.Knowledge = aiKnowledge.List(5)
-			b.WriteString("v7.3Context=")
+			b.WriteString("pageContextData=")
 			b.WriteString(contextData.String())
 			b.WriteByte('\n')
 		}
 		fmt.Fprintf(&b, "website: healthy=%v\n", websiteHealthy)
 		fmt.Fprintf(&b, "database: healthy=%v\n", databaseHealthy)
-		fmt.Fprintf(&b, "contextType=%s\n", contextType)
-		b.WriteString("The assistant is read-only: it must not execute commands or mutate resources; any suggested command requires explicit user confirmation.")
+		fmt.Fprintf(&b, "pageContext=%s\n%s\n", contextType, pageGuidance)
+		b.WriteString("The assistant may use only server-owned structured V8 tools. L1 tools are read-only; L2 changes require confirm=true; L3 destructive changes require confirm=true and strongConfirm=true. Never execute free-form shell, expose credentials, or claim a change succeeded without the returned task and verification result.")
 		return b.String(), nil
 	}})
 	aiSecretBox, aiSecretErr := ai.NewSecretBox(os.Getenv("PANEL_CREDENTIAL_ENCRYPTION_KEY"))
@@ -513,17 +483,27 @@ func main() {
 	monitorService.Alerts = alertService
 	alertService.Start(context.Background(), monitorService.Collector, time.Minute)
 	dashboardService := &dashboard.Service{Hosts: hostResolver, Agents: agents, Monitor: monitorService, Transfers: transferService, Desktop: remoteDesktop, Inventory: inventoryService, Docker: dockerService}
-	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter(), Audit: auditService}
-	directFileHandler := &directfile.Handler{Auth: authService, Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Roots: parseDirectFileRoots(os.Getenv("PANEL_V4_DIRECT_ALLOWED_ROOTS")), Audit: auditService}
-	services := web.Services{Database: migrations.Database(), Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseservice.NewSQLiteBackupStore(migrations.Database()), HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, LegacyRoot: legacyRoot, LegacyFS: embeddedLegacyFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, MonitoringTargets: monitoringTargets, MonitoringPrometheusURL: env("PANEL_V4_PROMETHEUS_URL", ""), Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService}
+	connectionPool := remote.NewConnectionPool(sshClient, remote.ConnectionPoolOptions{})
+	hostConnections := hostconnection.New(connectionPool, agentSessions, agentTunnel)
+	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{Direct: directResolver, SSH: hostConnections, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter(), Audit: auditService}
+	directFileHandler := &directfile.Handler{Auth: authService, Direct: directResolver, SSH: hostConnections, HostKey: hostKeyCallback, Roots: parseDirectFileRoots(os.Getenv("PANEL_V4_DIRECT_ALLOWED_ROOTS")), Audit: auditService}
+	databaseBackups := databaseservice.NewSQLiteBackupStore(migrations.Database())
+	databaseService.SetBackupStore(databaseBackups)
+	services := web.Services{Database: migrations.Database(), Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, HostConnections: hostConnections, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService, V8Only: true}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	panelHandler := web.NewServer(services)
 	schedulerContext, schedulerCancel := context.WithCancel(context.Background())
 	defer schedulerCancel()
-	panelHandler.StartAutomationScheduler(schedulerContext, "scheduler", time.Minute)
+	defer connectionPool.Close()
+	// Durable tasks survive an HTTP disconnect but must stop with the owning
+	// panel process. Binding this lifecycle context prevents shutdown from
+	// leaving remote workers running after the listener has closed.
+	taskCenterService.SetLifecycleContext(schedulerContext)
+	defer taskCenterService.Shutdown()
+	hostConnections.SetDisconnectHandler(transferCoordinator.InterruptAgent)
 	panelHandler.StartAgentLivenessMonitor(schedulerContext, 5*time.Second)
 	server := &http.Server{Addr: address, Handler: panelHandler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
-	log.Printf("V4 panel HTTP listening on %s", address)
+	log.Printf("V8 panel HTTP listening on %s", address)
 	errCh := make(chan error, 1)
 	go func() { errCh <- server.ListenAndServe() }()
 	signalCh := make(chan os.Signal, 1)
@@ -537,13 +517,13 @@ func main() {
 			log.Fatal(err)
 		}
 	case sig := <-signalCh:
-		log.Printf("V4 panel shutting down on %s", sig)
+		log.Printf("V8 panel shutting down on %s", sig)
 		schedulerCancel()
 		panelHandler.ShutdownRuntimeEvents()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := server.Shutdown(ctx); err != nil {
-			log.Printf("V4 panel graceful shutdown failed: %v", err)
+			log.Printf("V8 panel graceful shutdown failed: %v", err)
 		}
 	}
 }
@@ -555,6 +535,42 @@ func signalForTerminate() os.Signal { return syscall.SIGTERM }
 
 func formatAILogEntry(entry logcenter.Entry) string {
 	return fmt.Sprintf("log: time=%s source=%s level=%s hostId=%s taskId=%s\n", entry.CreatedAt.UTC().Format(time.RFC3339), entry.Source, entry.Level, entry.HostID, entry.TaskID)
+}
+
+func aiModuleGuidance(contextType string) string {
+	guidance := map[string]string{
+		"dashboard":   "Focus on estate health, risk signals, and the safest next read-only checks.",
+		"hosts":       "Focus on host identity, connectivity mode, authorization, and readiness.",
+		"monitor":     "Focus on CPU, memory, disk, network, load, and trend evidence before suggesting remediation.",
+		"terminal":    "Focus on terminal connectivity and explain commands without executing or mutating anything.",
+		"files":       "Focus on file path safety, permissions, and transfer state; never invent paths or claim a write occurred.",
+		"transfers":   "Focus on transfer lifecycle, progress, failures, and retry-safe next steps.",
+		"services":    "Focus on service state, logs, and whether restart/reload requires explicit confirmation.",
+		"processes":   "Focus on process health, resource pressure, and evidence needed before a stop action.",
+		"ports":       "Focus on listening ports, exposure, and least-privilege checks.",
+		"software":    "Focus on package availability, installed state, version drift, and install/uninstall task status.",
+		"cron":        "Focus on schedule validity, command safety, and recent task outcomes.",
+		"network":     "Focus on interface health, routes, DNS, and connection errors.",
+		"docker":      "Focus on daemon health, containers, images, networks, and compose readiness.",
+		"compose":     "Focus on compose project validation, service health, and deployment task state.",
+		"websites":    "Focus on site availability, proxy/root configuration, and health-check evidence.",
+		"database":    "Focus on engine availability, databases, users, permissions, and backup readiness.",
+		"backups":     "Focus on artifact verification, retention, restore preflight, and rollback safety.",
+		"deployments": "Focus on deployment plan, task checkpoints, health checks, and rollback readiness.",
+		"apps":        "Focus on application template requirements, instance health, configuration, and lifecycle tasks.",
+		"plugins":     "Focus on plugin contract, permissions, enabled state, and connector health.",
+		"ai":          "Focus on provider connectivity, model capability, context scope, and the safety tier of structured V8 tools.",
+		"diagnostic":  "Focus on evidence-backed diagnosis and a small, ordered set of safe checks.",
+		"mcp":         "Focus on authorized V8 tools, safety tiers, structured inputs, and auditability.",
+		"tasks":       "Focus on durable task state, checkpoints, logs, cancellation, and retry semantics.",
+		"audit":       "Focus on actor, target, outcome, and correlation when explaining an event.",
+		"users":       "Focus on role, host grants, session scope, and least privilege.",
+		"settings":    "Focus on effective configuration, validation boundaries, and whether a change needs admin approval.",
+	}
+	if value := guidance[strings.ToLower(strings.TrimSpace(contextType))]; value != "" {
+		return "moduleGuidance=" + value
+	}
+	return "moduleGuidance=Identify the current module from the supplied context, cite observed evidence, and provide the next safe read-only action."
 }
 
 func backupCount(service *backup.Service, ctx context.Context) int {
@@ -710,6 +726,17 @@ func parseDockerComposeRoots(raw string) []string {
 	}
 	return roots
 }
+
+func splitCSV(raw string) []string {
+	values := []string{}
+	for _, value := range strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == ';' || r == '\n' || r == '\r' }) {
+		if value = strings.TrimSpace(value); value != "" {
+			values = append(values, value)
+		}
+	}
+	return values
+}
+
 func env(key, fallback string) string {
 	if value := os.Getenv(key); value != "" {
 		return value

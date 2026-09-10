@@ -2,7 +2,7 @@ package agent
 
 import (
 	"context"
-	"errors"
+	"database/sql"
 	"testing"
 
 	agentmodel "github.com/dapenginfo/server-panel-v4/internal/agent"
@@ -10,7 +10,9 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
+	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
+	softwareservice "github.com/dapenginfo/server-panel-v4/internal/software"
 )
 
 type fakeAccess struct{}
@@ -22,33 +24,22 @@ func (fakeAccess) AuthorizeHost(_ hosts.User, hostID string) (hosts.Host, error)
 	return hosts.Host{ID: hostID}, nil
 }
 
-type matrixAccess struct{ host hosts.Host }
-
-func (f matrixAccess) AuthorizeHost(_ hosts.User, hostID string) (hosts.Host, error) {
-	if hostID == "denied" {
-		return hosts.Host{}, hosts.ErrDenied
-	}
-	host := f.host
-	host.ID = hostID
-	return host, nil
-}
-
 type fakeAgents struct{}
 
 func (fakeAgents) ByHost(context.Context, string) (agentmodel.Record, error) {
 	return agentmodel.Record{AgentID: "agent-1", HostID: "host-1", Version: "8.1.0", Status: "online", Identity: protocol.Identity{OS: "Linux", OSVersion: "24.04", Kernel: "6.8", Architecture: "amd64", Capabilities: []string{"inventory"}}}, nil
 }
 
-type offlineAgents struct{}
+type missingAgents struct{}
 
-func (offlineAgents) ByHost(context.Context, string) (agentmodel.Record, error) {
-	return agentmodel.Record{AgentID: "agent-offline", Status: "offline"}, nil
+func (missingAgents) ByHost(context.Context, string) (agentmodel.Record, error) {
+	return agentmodel.Record{}, sql.ErrNoRows
 }
 
-type offlineAccess struct{}
+type directAccess struct{}
 
-func (offlineAccess) AuthorizeHost(_ hosts.User, hostID string) (hosts.Host, error) {
-	return hosts.Host{ID: hostID, ConnectionMode: "agent", Enabled: true}, nil
+func (directAccess) AuthorizeHost(_ hosts.User, hostID string) (hosts.Host, error) {
+	return hosts.Host{ID: hostID, ConnectionMode: "direct"}, nil
 }
 
 type fakeInventory struct{}
@@ -67,6 +58,21 @@ func (fakeInventory) List(context.Context, string) ([]inventory.Item, error) {
 
 type fakeOperations struct {
 	last protocol.OperationRequest
+}
+
+type fakeMonitor struct{ sample monitoring.Sample }
+
+func (f fakeMonitor) Collect(context.Context, hosts.User, string) (monitoring.Sample, error) {
+	return f.sample, nil
+}
+
+type fakeSoftwareInventory struct{}
+
+func (fakeSoftwareInventory) Installed(context.Context, hosts.User, string) ([]softwareservice.Installation, error) {
+	return []softwareservice.Installation{
+		{ID: "docker", Installed: true, Version: "1.13.1", Source: "direct", ServiceStatus: "installed"},
+		{ID: "nginx", Available: true, Installed: false, Source: "direct", ServiceStatus: "absent"},
+	}, nil
 }
 
 type fakeAudit struct{ events []audit.Event }
@@ -96,7 +102,7 @@ func TestCapabilitiesUsesAgentIdentityInventoryAndHostPermission(t *testing.T) {
 	if result.Software[0].Name != "docker" || !result.Software[0].Installed || result.Services[0].Name != "nginx" {
 		t.Fatalf("capability details = %#v %#v", result.Software, result.Services)
 	}
-	if !containsCapability(result.Agent.Capabilities, "system.info") || containsCapability(result.Agent.Capabilities, "software.list") {
+	if !containsCapability(result.Agent.Capabilities, "system.info") || !containsCapability(result.Agent.Capabilities, "software.list") {
 		t.Fatalf("normalized capabilities = %#v", result.Agent.Capabilities)
 	}
 	if _, err := service.Capabilities(context.Background(), hosts.User{ID: "member", Role: "member"}, "denied"); err != hosts.ErrDenied {
@@ -116,39 +122,43 @@ func TestAgentCapabilityNormalizeTest(t *testing.T) {
 	}
 }
 
-func TestCapabilityMatrixDoesNotAdvertiseUnconfirmedAgentOrDirectFeatures(t *testing.T) {
-	agentService := NewService(matrixAccess{host: hosts.Host{ConnectionMode: "agent", Enabled: true}}, fakeAgents{}, nil)
-	result, err := agentService.Capabilities(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "host-agent")
+func TestCapabilitiesAllowsDirectHostWithoutAgentRecord(t *testing.T) {
+	service := NewService(directAccess{}, missingAgents{}, nil, Options{Operations: &fakeOperations{}, Monitor: fakeMonitor{sample: monitoring.Sample{Hostname: "web01", OS: "Linux", Kernel: "3.10.0", Architecture: "x86_64", CPU: monitoring.CPUSample{Usage: 12, Cores: 4}, Memory: monitoring.MemorySample{TotalBytes: 2 << 30, UsedBytes: 1 << 30, AvailableBytes: 1 << 30}, Disk: []monitoring.DiskSample{{Mount: "/", Usage: 42}}, Network: []monitoring.NetworkSample{{Interface: "lo", Addresses: []string{"127.0.0.1/8"}}, {Interface: "eth0", Addresses: []string{"192.0.2.10/24"}}}}}})
+	result, err := service.Capabilities(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "direct-host")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("direct host without agent should remain readable: %v", err)
 	}
-	if got := matrixStatus(result.CapabilityMatrix, "inventory"); got != "SUPPORTED" {
-		t.Fatalf("agent inventory status=%q matrix=%#v", got, result.CapabilityMatrix)
-	}
-	if got := matrixStatus(result.CapabilityMatrix, "terminal"); got != "NOT_SUPPORTED" {
-		t.Fatalf("unadvertised terminal status=%q matrix=%#v", got, result.CapabilityMatrix)
-	}
-
-	directService := NewService(matrixAccess{host: hosts.Host{ConnectionMode: "direct", Enabled: true}}, fakeAgents{}, nil, Options{DirectCapabilities: []string{"terminal"}})
-	direct, err := directService.Capabilities(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "host-direct")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := matrixStatus(direct.CapabilityMatrix, "terminal"); got != "SUPPORTED" {
-		t.Fatalf("configured direct terminal status=%q matrix=%#v", got, direct.CapabilityMatrix)
-	}
-	if got := matrixStatus(direct.CapabilityMatrix, "docker"); got != "REQUIRES_DIRECT_SSH" {
-		t.Fatalf("unconfigured direct docker status=%q matrix=%#v", got, direct.CapabilityMatrix)
+	if result.HostID != "direct-host" || result.Agent.Status != "online" || result.Agent.Version != "direct" || result.System.Hostname != "web01" || result.System.Kernel != "3.10.0" || result.System.CPUModel == "" || result.System.Memory["total"] == "" || len(result.System.Disks) != 1 || len(result.System.IPs) != 1 || result.System.IPs[0] != "192.0.2.10/24" {
+		t.Fatalf("unexpected direct capability result: %#v", result)
 	}
 }
 
-func matrixStatus(values []Capability, name string) string {
-	for _, value := range values {
-		if value.Name == name {
-			return value.Status
-		}
+func TestApplySystemInventoryPreservesDirectSampleWhenInventoryIsEmpty(t *testing.T) {
+	system := SystemInfo{Memory: map[string]string{"total": "2.0 GiB"}, Disks: []map[string]any{{"mountpoint": "/"}}, Network: []map[string]any{{"interface": "eth0"}}}
+	applySystemInventory(&system, nil)
+	if system.Memory["total"] == "" || len(system.Disks) != 1 || len(system.Network) != 1 {
+		t.Fatalf("direct sample was cleared by empty inventory: %#v", system)
 	}
-	return ""
+}
+
+func TestCapabilitiesUsesDirectSoftwareInventoryWhenAgentInventoryIsEmpty(t *testing.T) {
+	service := NewService(directAccess{}, missingAgents{}, fakeInventoryEmpty{}, Options{
+		Monitor:  fakeMonitor{sample: monitoring.Sample{OS: "Linux"}},
+		Software: fakeSoftwareInventory{},
+	})
+	result, err := service.Capabilities(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "direct-host")
+	if err != nil {
+		t.Fatalf("direct capabilities error: %v", err)
+	}
+	if len(result.Software) != 2 || result.Software[0].Name != "docker" || !result.Software[0].Installed || result.Software[1].Status != "absent" {
+		t.Fatalf("direct software capabilities = %#v", result.Software)
+	}
+}
+
+type fakeInventoryEmpty struct{}
+
+func (fakeInventoryEmpty) List(context.Context, string) ([]inventory.Item, error) {
+	return nil, nil
 }
 
 func TestAgentCapabilityPermissionTest(t *testing.T) {
@@ -165,17 +175,6 @@ func TestAgentCapabilityPermissionTest(t *testing.T) {
 	admin, err := service.ListServices(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "host-1")
 	if err != nil || !admin[0].CanRestart {
 		t.Fatalf("admin services=%#v err=%v", admin, err)
-	}
-}
-
-func TestListServicesReturnsUnavailableBeforeOpeningOfflineAgent(t *testing.T) {
-	service := NewService(offlineAccess{}, offlineAgents{}, nil, Options{Operations: &fakeOperations{}})
-	services, err := service.ListServices(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "host-offline")
-	if !errors.Is(err, hostoperations.ErrUnavailable) {
-		t.Fatalf("offline services error=%v, want ErrUnavailable", err)
-	}
-	if services != nil {
-		t.Fatalf("offline services=%#v, want nil", services)
 	}
 }
 

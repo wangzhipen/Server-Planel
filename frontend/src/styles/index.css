@@ -48,6 +48,36 @@ body {
   color: hsl(var(--foreground));
 }
 
+html {
+  overflow-x: hidden;
+}
+
+button,
+select,
+input,
+textarea {
+  min-height: 2.25rem;
+}
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+table {
+  max-width: 100%;
+}
+
+pre,
+code {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 button,
 input,
 textarea {

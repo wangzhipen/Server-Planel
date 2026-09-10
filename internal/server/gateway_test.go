@@ -4,16 +4,17 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
 )
 
-func TestGinGatewayRunsMiddlewareAndKeepsLegacyFallback(t *testing.T) {
+func TestGinGatewayRunsMiddlewareAndKeepsV8PublicFallback(t *testing.T) {
 	var audited int
 	gateway := NewGateway(Config{
-		Legacy: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		Public: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			writer.WriteHeader(http.StatusTeapot)
 		}),
 		Authenticate: func(context.Context, *http.Request) (Principal, error) {
@@ -30,22 +31,25 @@ func TestGinGatewayRunsMiddlewareAndKeepsLegacyFallback(t *testing.T) {
 		APIVersionHash:  "version-1",
 		RateLimit:       NewRateLimiter(2, time.Minute),
 	})
-	gateway.API().GET("/probe", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) })
+	gateway.API().GET("/probe", func(c *gin.Context) {
+		AddServerTiming(c.Request.Context(), "handler", 750*time.Microsecond)
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+	})
 
 	record := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/api/v8/probe", nil)
 	gateway.ServeHTTP(record, request)
-	if record.Code != http.StatusOK || record.Header().Get("X-Request-ID") == "" || record.Header().Get("X-API-Version") != "v8" || record.Header().Get("X-API-Contract-Hash") != "contract-1" {
+	if record.Code != http.StatusOK || record.Header().Get("X-Request-ID") == "" || record.Header().Get("X-API-Version") != "v8" || record.Header().Get("X-API-Contract-Hash") != "contract-1" || !strings.Contains(record.Header().Get("Server-Timing"), "gateway") || !strings.Contains(record.Header().Get("Server-Timing"), "handler") {
 		t.Fatalf("gateway response status=%d headers=%v body=%s", record.Code, record.Header(), record.Body.String())
 	}
 	if audited != 1 {
 		t.Fatalf("audit count=%d want 1", audited)
 	}
 
-	legacy := httptest.NewRecorder()
-	gateway.ServeHTTP(legacy, httptest.NewRequest(http.MethodGet, "/api/v4/hosts", nil))
-	if legacy.Code != http.StatusTeapot {
-		t.Fatalf("legacy status=%d want %d", legacy.Code, http.StatusTeapot)
+	public := httptest.NewRecorder()
+	gateway.ServeHTTP(public, httptest.NewRequest(http.MethodGet, "/app", nil))
+	if public.Code != http.StatusTeapot {
+		t.Fatalf("public status=%d want %d", public.Code, http.StatusTeapot)
 	}
 }
 

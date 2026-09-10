@@ -24,7 +24,15 @@ const backupPlanTTL = 15 * time.Minute
 // safety and restore planning; remote execution is deliberately supplied by a
 // small executor seam so the browser cannot turn this module into a shell.
 type Service struct {
-	Repository          Repository
+	Repository Repository
+	// HostAccess is the single host authorization seam for every remote
+	// backup resource.  The HTTP gateway authenticates the actor, but the
+	// backup service must still re-check the host on reads and background
+	// operations because artifacts and restore jobs outlive the original
+	// request.
+	HostAccess interface {
+		AuthorizeHost(hosts.User, string) (hosts.Host, error)
+	}
 	StorageRoot         string
 	AllowedRoots        []string
 	Tasks               *taskcenter.Service
@@ -53,6 +61,148 @@ func NewService(repository Repository, storageRoot string, allowedRoots []string
 		tasks.RegisterSourceAdapter(taskcenter.SourceBackup, service)
 	}
 	return service
+}
+
+// Ready keeps repository initialization failures visible to the runtime
+// readiness endpoint instead of waiting for the first backup request to fail.
+// Custom repositories remain compatible and are considered ready when they do
+// not expose an initialization check.
+func (s *Service) Ready() error {
+	if s == nil || s.Repository == nil {
+		return ErrUnavailable
+	}
+	if checker, ok := s.Repository.(interface{ Ready() error }); ok {
+		return checker.Ready()
+	}
+	return nil
+}
+
+// SetHostAccess attaches the panel's shared host authorization resolver.  It
+// is a setter instead of a constructor argument to keep existing repository
+// and test seams source-compatible.
+func (s *Service) SetHostAccess(access interface {
+	AuthorizeHost(hosts.User, string) (hosts.Host, error)
+}) {
+	if s != nil {
+		s.HostAccess = access
+	}
+}
+
+func (s *Service) authorizeSource(actor hosts.User, source Source) error {
+	if !actorCanRead(actor) {
+		return ErrRestoreNotAllowed
+	}
+	hostID := strings.TrimSpace(source.HostID)
+	if hostID == "" {
+		// Panel-local artifacts do not carry a host boundary. Keep them private
+		// to administrators/owners rather than allowing a member to enumerate
+		// or restore arbitrary panel files.
+		if !actorCanWrite(actor) {
+			return ErrRestoreNotAllowed
+		}
+		return nil
+	}
+	if actor.Role == "admin" {
+		return nil
+	}
+	if s.HostAccess == nil {
+		return ErrRestoreNotAllowed
+	}
+	if _, err := s.HostAccess.AuthorizeHost(actor, hostID); err != nil {
+		return ErrRestoreNotAllowed
+	}
+	return nil
+}
+
+func (s *Service) authorizeArtifact(actor hosts.User, item Artifact) error {
+	source := item.Source
+	if strings.TrimSpace(source.HostID) == "" {
+		source.HostID = strings.TrimSpace(item.HostID)
+	}
+	return s.authorizeSource(actor, source)
+}
+
+// ListArtifactsForActor filters persisted artifacts after the repository
+// query.  This is intentionally done in the service so callers cannot forget
+// the ownership check by supplying a broad filter such as Limit=1000.
+func (s *Service) ListArtifactsForActor(ctx context.Context, actor hosts.User, filter ArtifactFilter) ([]Artifact, error) {
+	if actor.Role == "admin" {
+		return s.ListArtifacts(ctx, filter)
+	}
+	unlimited := filter.Limit < 0
+	want := filter.Limit
+	if want <= 0 {
+		want = 100
+	}
+	if unlimited {
+		want = int(^uint(0) >> 1)
+	}
+	visible := make([]Artifact, 0, want)
+	offset := filter.Offset
+	for len(visible) < want {
+		pageFilter := filter
+		pageFilter.Offset = offset
+		pageFilter.Limit = 100
+		items, err := s.ListArtifacts(ctx, pageFilter)
+		if err != nil {
+			return nil, err
+		}
+		if len(items) == 0 {
+			break
+		}
+		for _, item := range items {
+			if s.authorizeArtifact(actor, item) == nil {
+				visible = append(visible, item)
+				if len(visible) >= want {
+					break
+				}
+			}
+		}
+		offset += len(items)
+		if len(items) < pageFilter.Limit {
+			break
+		}
+	}
+	return visible, nil
+}
+
+func (s *Service) GetArtifactForActor(ctx context.Context, actor hosts.User, id string) (Artifact, error) {
+	item, err := s.GetArtifact(ctx, id)
+	if err != nil {
+		return Artifact{}, err
+	}
+	if err := s.authorizeArtifact(actor, item); err != nil {
+		return Artifact{}, err
+	}
+	return item, nil
+}
+
+func (s *Service) ListPoliciesForActor(ctx context.Context, actor hosts.User) ([]Policy, error) {
+	items, err := s.ListPolicies(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if actor.Role == "admin" {
+		return items, nil
+	}
+	visible := make([]Policy, 0, len(items))
+	for _, item := range items {
+		if s.authorizeSource(actor, item.Source) == nil {
+			visible = append(visible, item)
+		}
+	}
+	return visible, nil
+}
+
+func (s *Service) GetPolicyForActor(ctx context.Context, actor hosts.User, id string) (Policy, error) {
+	item, err := s.GetPolicy(ctx, id)
+	if err != nil {
+		return Policy{}, err
+	}
+	if err := s.authorizeSource(actor, item.Source); err != nil {
+		return Policy{}, err
+	}
+	return item, nil
 }
 
 func (s *Service) now() time.Time {
@@ -102,7 +252,9 @@ func (s *Service) storage(ctx context.Context, id string) (Storage, error) {
 // local/file sources.  Remote database probing must use PreflightAs so the
 // executor receives the authenticated actor rather than a fabricated user.
 func (s *Service) Preflight(ctx context.Context, request PreflightRequest) (PreflightStatus, []map[string]string, error) {
-	return s.preflight(ctx, hosts.User{}, request)
+	// This non-actor seam is retained for trusted in-process schedulers and
+	// tests. HTTP V8 callers always use PreflightAs with the authenticated user.
+	return s.preflight(ctx, hosts.User{ID: "system", Role: "admin"}, request)
 }
 
 func (s *Service) PreflightAs(ctx context.Context, actor hosts.User, request PreflightRequest) (PreflightStatus, []map[string]string, error) {
@@ -112,6 +264,9 @@ func (s *Service) PreflightAs(ctx context.Context, actor hosts.User, request Pre
 func (s *Service) preflight(ctx context.Context, actor hosts.User, request PreflightRequest) (PreflightStatus, []map[string]string, error) {
 	if s == nil || s.Repository == nil {
 		return PreflightBlocked, nil, ErrUnavailable
+	}
+	if err := s.authorizeSource(actor, request.Source); err != nil {
+		return PreflightBlocked, []map[string]string{{"key": "authorization", "status": "BLOCKED", "detail": "当前用户没有该备份源的主机权限"}}, err
 	}
 	if err := request.Source.Validate(); err != nil {
 		return PreflightBlocked, []map[string]string{{"key": "source", "status": "BLOCKED", "detail": "备份源参数不完整"}}, err
@@ -182,7 +337,9 @@ func (s *Service) preflight(ctx context.Context, actor hosts.User, request Prefl
 // informational and short-lived: execution never trusts a plan or a browser
 // boolean as proof that a safety check passed.
 func (s *Service) PlanBackup(ctx context.Context, request PreflightRequest) (BackupPlan, error) {
-	return s.planBackup(ctx, hosts.User{}, request)
+	// Trusted in-process callers use the actor-aware PlanBackupAs seam at the
+	// HTTP boundary. Keep this compatibility seam administrator-scoped.
+	return s.planBackup(ctx, hosts.User{ID: "system", Role: "admin"}, request)
 }
 
 func (s *Service) PlanBackupAs(ctx context.Context, actor hosts.User, request PreflightRequest) (BackupPlan, error) {
@@ -861,7 +1018,7 @@ func verifyArtifactContext(ctx context.Context, path, checksum, format string) e
 	if !strings.EqualFold(actual, checksum) {
 		return ErrChecksum
 	}
-	if format == "zip" {
+	if strings.EqualFold(strings.TrimSpace(format), "zip") {
 		return verifyArchiveContext(ctx, path, checksum)
 	}
 	return nil
@@ -907,6 +1064,9 @@ func (s *Service) VerifyArtifactWithTask(ctx context.Context, actor hosts.User, 
 	if err != nil {
 		return Artifact{}, Verification{}, taskcenter.Task{}, err
 	}
+	if err = s.authorizeArtifact(actor, item); err != nil {
+		return Artifact{}, Verification{}, taskcenter.Task{}, err
+	}
 	verification = Verification{ID: uuid.NewString(), ArtifactID: id, State: VerificationVerifying}
 	task, err = s.beginTask(ctx, actor, "校验 "+item.Name, taskcenter.EncodeBackupSource(taskcenter.BackupSource{Operation: "verify", ArtifactID: id}))
 	if err != nil {
@@ -915,17 +1075,7 @@ func (s *Service) VerifyArtifactWithTask(ctx context.Context, actor hosts.User, 
 	if task.ID != "" {
 		defer s.finishTask(ctx, actor, task, &err)
 	}
-	verifyErr := error(nil)
-	if item.Source.Kind == SourceDatabase {
-		actual, size, hashErr := sha256File(item.Path)
-		if hashErr != nil {
-			verifyErr = hashErr
-		} else if size <= 0 || !strings.EqualFold(actual, item.Checksum) {
-			verifyErr = ErrChecksum
-		}
-	} else {
-		verifyErr = verifyArchive(item.Path, item.Checksum)
-	}
+	verifyErr := verifyArtifactContext(ctx, item.Path, item.Checksum, item.Format)
 	if verifyErr != nil {
 		verification.State = VerificationFailed
 		verification.Error = safeError(verifyErr)
@@ -960,6 +1110,9 @@ func (s *Service) RestorePlanWithTarget(ctx context.Context, actor hosts.User, a
 	}
 	item, err := s.Repository.GetArtifact(ctx, artifactID)
 	if err != nil {
+		return RestorePlan{}, err
+	}
+	if err := s.authorizeArtifact(actor, item); err != nil {
 		return RestorePlan{}, err
 	}
 	if item.Source.Kind == SourceDatabase {
@@ -1061,6 +1214,9 @@ func (s *Service) executeRestoreSync(ctx context.Context, actor hosts.User, arti
 	}
 	item, err := s.Repository.GetArtifact(ctx, artifactID)
 	if err != nil {
+		return RestoreJob{}, taskcenter.Task{}, err
+	}
+	if err = s.authorizeArtifact(actor, item); err != nil {
 		return RestoreJob{}, taskcenter.Task{}, err
 	}
 	if !plan.CanExecute {
@@ -1276,6 +1432,9 @@ func (s *Service) DeleteArtifact(ctx context.Context, actor hosts.User, id strin
 	if err != nil {
 		return err
 	}
+	if err := s.authorizeArtifact(actor, item); err != nil {
+		return err
+	}
 	if item.Locked {
 		return ErrArtifactLocked
 	}
@@ -1348,7 +1507,7 @@ func (s *Service) RunPolicy(ctx context.Context, actor hosts.User, policy Policy
 		return Artifact{}, taskcenter.Task{}, false, nil
 	}
 	period := policyPeriodStart(policy, now)
-	items, err := s.Repository.ListArtifacts(ctx, ArtifactFilter{Limit: 1000})
+	items, err := s.listAllArtifacts(ctx, ArtifactFilter{})
 	if err != nil {
 		return Artifact{}, taskcenter.Task{}, false, err
 	}
@@ -1384,7 +1543,7 @@ func (s *Service) prunePolicy(ctx context.Context, actor hosts.User, policyID st
 	}
 	// The just-created artifact is not in the snapshot passed by the caller;
 	// re-read the repository so retention is correct for both memory and SQL.
-	items, err := s.Repository.ListArtifacts(ctx, ArtifactFilter{Limit: 1000})
+	items, err := s.listAllArtifacts(ctx, ArtifactFilter{})
 	if err != nil {
 		return err
 	}
@@ -1441,6 +1600,25 @@ func (s *Service) ListArtifacts(ctx context.Context, filter ArtifactFilter) ([]A
 	}
 	return s.Repository.ListArtifacts(ctx, filter)
 }
+
+func (s *Service) listAllArtifacts(ctx context.Context, filter ArtifactFilter) ([]Artifact, error) {
+	items := make([]Artifact, 0)
+	offset := filter.Offset
+	for {
+		pageFilter := filter
+		pageFilter.Offset = offset
+		pageFilter.Limit = 500
+		page, err := s.ListArtifacts(ctx, pageFilter)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, page...)
+		offset += len(page)
+		if len(page) < pageFilter.Limit {
+			return items, nil
+		}
+	}
+}
 func (s *Service) GetArtifact(ctx context.Context, id string) (Artifact, error) {
 	if s == nil || s.Repository == nil {
 		return Artifact{}, ErrUnavailable
@@ -1456,6 +1634,9 @@ func (s *Service) OpenArtifact(ctx context.Context, actor hosts.User, id string)
 	}
 	item, err := s.GetArtifact(ctx, id)
 	if err != nil {
+		return nil, Artifact{}, err
+	}
+	if err := s.authorizeArtifact(actor, item); err != nil {
 		return nil, Artifact{}, err
 	}
 	if item.Verification != VerificationVerified {
@@ -1483,10 +1664,12 @@ func (s *Service) OpenArtifact(ctx context.Context, actor hosts.User, id string)
 	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
 		return nil, Artifact{}, ErrUnsafePath
 	}
-	if err := verifyArchive(path, item.Checksum); err != nil {
+	if err := verifyArtifactContext(ctx, path, item.Checksum, item.Format); err != nil {
 		item.Verification = VerificationFailed
 		item.State = ArtifactFailed
-		_ = s.Repository.SaveArtifact(ctx, item)
+		if saveErr := s.Repository.SaveArtifact(ctx, item); saveErr != nil {
+			return nil, Artifact{}, errors.Join(err, saveErr)
+		}
 		return nil, Artifact{}, err
 	}
 	file, err := os.Open(path)
@@ -1515,6 +1698,9 @@ func (s *Service) SavePolicy(ctx context.Context, actor hosts.User, item Policy)
 	if item.ID == "" {
 		item.ID = uuid.NewString()
 	}
+	if err := s.authorizeSource(actor, item.Source); err != nil {
+		return Policy{}, err
+	}
 	if item.CreatedAt.IsZero() {
 		item.CreatedAt = s.now()
 	}
@@ -1534,10 +1720,14 @@ func (s *Service) DeletePolicy(ctx context.Context, actor hosts.User, id string,
 	if !confirm {
 		return ErrConfirmation
 	}
-	if _, err := s.Repository.GetPolicy(ctx, id); err != nil {
+	item, err := s.Repository.GetPolicy(ctx, id)
+	if err != nil {
 		return err
 	}
-	artifacts, err := s.Repository.ListArtifacts(ctx, ArtifactFilter{Limit: 1000})
+	if err := s.authorizeSource(actor, item.Source); err != nil {
+		return err
+	}
+	artifacts, err := s.listAllArtifacts(ctx, ArtifactFilter{})
 	if err != nil {
 		return err
 	}
@@ -1549,6 +1739,17 @@ func (s *Service) DeletePolicy(ctx context.Context, actor hosts.User, id string,
 	return s.Repository.DeletePolicy(ctx, id)
 }
 func (s *Service) ListStorage(ctx context.Context) ([]Storage, error) {
+	return s.listStorage(ctx, nil)
+}
+
+// ListStorageForActor keeps storage metadata visible while calculating
+// artifact counts only from resources the actor can access. The storage root
+// itself is intentionally never returned by the API mapper.
+func (s *Service) ListStorageForActor(ctx context.Context, actor hosts.User) ([]Storage, error) {
+	return s.listStorage(ctx, &actor)
+}
+
+func (s *Service) listStorage(ctx context.Context, actor *hosts.User) ([]Storage, error) {
 	if s == nil || s.Repository == nil {
 		return nil, ErrUnavailable
 	}
@@ -1556,7 +1757,16 @@ func (s *Service) ListStorage(ctx context.Context) ([]Storage, error) {
 	if err != nil {
 		return nil, err
 	}
-	artifacts, _ := s.ListArtifacts(ctx, ArtifactFilter{Limit: 1000})
+	var artifacts []Artifact
+	if actor == nil {
+		artifacts, _ = s.listAllArtifacts(ctx, ArtifactFilter{})
+	} else {
+		var listErr error
+		artifacts, listErr = s.ListArtifactsForActor(ctx, *actor, ArtifactFilter{Limit: -1})
+		if listErr != nil {
+			return nil, listErr
+		}
+	}
 	for i := range items {
 		for _, item := range artifacts {
 			if item.StorageID == items[i].ID {

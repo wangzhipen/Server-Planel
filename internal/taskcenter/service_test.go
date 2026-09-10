@@ -91,6 +91,8 @@ func TestTaskCenterPersistsLifecycleAndRedactsLogs(t *testing.T) {
 	now := time.Date(2026, 8, 21, 0, 0, 0, 0, time.UTC)
 	service := NewService(newMemoryStore())
 	service.Now = func() time.Time { return now }
+	events := make([]LifecycleEvent, 0, 3)
+	service.OnEvent = func(_ context.Context, event LifecycleEvent) { events = append(events, event) }
 	task, err := service.Create(context.Background(), Task{UserID: "user-1", Source: SourceOperations, SourceID: "op-1", HostID: "host-1", Name: "系统巡检"})
 	if err != nil || task.Status != Queued || task.ID == "" {
 		t.Fatalf("create = %#v, %v", task, err)
@@ -114,6 +116,9 @@ func TestTaskCenterPersistsLifecycleAndRedactsLogs(t *testing.T) {
 	}
 	if _, err := service.Cancel(context.Background(), "user-1", "member", retry.ID); err != nil {
 		t.Fatal(err)
+	}
+	if len(events) < 4 || !events[0].Created || events[1].Status != Running || events[2].Status != Failed {
+		t.Fatalf("lifecycle events=%#v", events)
 	}
 	if _, err := service.Transition(context.Background(), "other", "member", task.ID, Running, "越权"); !errors.Is(err, ErrDenied) {
 		t.Fatalf("cross-user transition = %v", err)

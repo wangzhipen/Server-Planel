@@ -1,10 +1,11 @@
-// Package server owns the versioned HTTP gateway. It provides the V8 seam
-// while the legacy web mux remains the fallback for all existing routes.
+// Package server owns the versioned HTTP gateway. It provides the V8 API seam
+// while the web mux remains the fallback for non-V8 pages and sockets.
 package server
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -19,6 +20,8 @@ const (
 	requestIDHeader = "X-Request-ID"
 	principalKey    = "server.panel.principal"
 )
+
+type principalContextKey struct{}
 
 var (
 	ErrAuthenticationRequired = errors.New("authentication required")
@@ -38,10 +41,11 @@ type Authenticator func(context.Context, *http.Request) (Principal, error)
 type PermissionChecker func(context.Context, Principal, *http.Request) error
 type Auditor func(context.Context, Principal, *http.Request, int)
 
-// Config describes the gateway seam. Legacy is kept outside Gin's business
-// routes so V4/V7 behavior remains unchanged during the migration.
+// Config describes the gateway seam. Public is kept outside Gin's protected
+// API group for the small set of V8 application, authentication and asset
+// endpoints that are served by the panel mux.
 type Config struct {
-	Legacy              http.Handler
+	Public              http.Handler
 	Authenticate        Authenticator
 	Authorize           PermissionChecker
 	Audit               Auditor
@@ -53,21 +57,22 @@ type Config struct {
 }
 
 // Gateway is the V8 HTTP adapter. Callers register only versioned routes;
-// unknown legacy paths are delegated to Legacy.
+// non-API requests are delegated to the V8 public handler.
 type Gateway struct {
 	engine *gin.Engine
 	group  *gin.RouterGroup
 	ws     *gin.RouterGroup
-	legacy http.Handler
+	public http.Handler
 }
 
 func NewGateway(config Config) *Gateway {
 	gin.SetMode(gin.ReleaseMode)
 	engine := gin.New()
 	engine.Use(gin.Recovery())
-	gateway := &Gateway{engine: engine, legacy: config.Legacy}
+	gateway := &Gateway{engine: engine, public: config.Public}
 	middleware := []gin.HandlerFunc{
 		RequestIDMiddleware(),
+		ServerTimingMiddleware(),
 		AuditMiddleware(config.Audit),
 		AuthMiddleware(config.Authenticate),
 		PermissionMiddleware(config.Authorize),
@@ -90,8 +95,8 @@ func NewGateway(config Config) *Gateway {
 			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "V8 route not found"})
 			return
 		}
-		if gateway.legacy != nil {
-			gateway.legacy.ServeHTTP(c.Writer, c.Request)
+		if gateway.public != nil {
+			gateway.public.ServeHTTP(c.Writer, c.Request)
 			return
 		}
 		c.Status(http.StatusNotFound)
@@ -99,15 +104,89 @@ func NewGateway(config Config) *Gateway {
 	return gateway
 }
 
+type serverTimingKey struct{}
+
+type timingPart struct {
+	name string
+	dur  time.Duration
+}
+
+type timingCollector struct {
+	mu    sync.Mutex
+	parts []timingPart
+}
+
+// AddServerTiming records a named backend phase for the current request. It is
+// safe for handlers and services to call from nested contexts; the gateway
+// emits the collected phases before the first response byte is written.
+func AddServerTiming(ctx context.Context, name string, duration time.Duration) {
+	if ctx == nil || strings.TrimSpace(name) == "" || duration < 0 {
+		return
+	}
+	collector, _ := ctx.Value(serverTimingKey{}).(*timingCollector)
+	if collector == nil {
+		return
+	}
+	collector.mu.Lock()
+	collector.parts = append(collector.parts, timingPart{name: strings.TrimSpace(name), dur: duration})
+	collector.mu.Unlock()
+}
+
+type timingResponseWriter struct {
+	gin.ResponseWriter
+	started   time.Time
+	collector *timingCollector
+	committed bool
+}
+
+func (w *timingResponseWriter) commit() {
+	if w.committed {
+		return
+	}
+	w.committed = true
+	parts := []string{fmt.Sprintf("gateway;dur=%.1f", float64(time.Since(w.started).Microseconds())/1000)}
+	if w.collector != nil {
+		w.collector.mu.Lock()
+		for _, part := range w.collector.parts {
+			parts = append(parts, fmt.Sprintf("%s;dur=%.1f", part.name, float64(part.dur.Microseconds())/1000))
+		}
+		w.collector.mu.Unlock()
+	}
+	w.Header().Set("Server-Timing", strings.Join(parts, ", "))
+}
+
+func (w *timingResponseWriter) WriteHeader(code int) { w.commit(); w.ResponseWriter.WriteHeader(code) }
+func (w *timingResponseWriter) WriteHeaderNow()      { w.commit(); w.ResponseWriter.WriteHeaderNow() }
+func (w *timingResponseWriter) Write(value []byte) (int, error) {
+	w.commit()
+	return w.ResponseWriter.Write(value)
+}
+func (w *timingResponseWriter) WriteString(value string) (int, error) {
+	w.commit()
+	return w.ResponseWriter.WriteString(value)
+}
+func (w *timingResponseWriter) Flush() { w.commit(); w.ResponseWriter.Flush() }
+
+// ServerTimingMiddleware adds an observable first-byte budget without
+// buffering responses. Named phase timings can be appended by deeper layers.
+func ServerTimingMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		collector := &timingCollector{}
+		request := c.Request.WithContext(context.WithValue(c.Request.Context(), serverTimingKey{}, collector))
+		c.Request = request
+		c.Writer = &timingResponseWriter{ResponseWriter: c.Writer, started: time.Now(), collector: collector}
+		c.Next()
+	}
+}
+
 // API returns the protected /api/v8 route group. Handlers should contain
 // parsing and response mapping only; business behavior belongs behind it.
 func (g *Gateway) API() *gin.RouterGroup { return g.group }
 
-// WebSocket registers a protected V8 stream. The handler remains an
-// http.Handler because websocket upgrades must reach the concrete transport
-// without being translated into a JSON response by Gin.
+// WebSocket registers a protected V8 stream. The concrete handler owns the
+// upgrade and stream lifecycle; Gin only supplies the authenticated request.
 func (g *Gateway) WebSocket(path string, handler http.Handler) {
-	if g == nil || g.ws == nil || handler == nil || path == "" {
+	if g == nil || g.ws == nil || handler == nil || strings.TrimSpace(path) == "" {
 		return
 	}
 	g.ws.GET(path, func(c *gin.Context) {
@@ -118,8 +197,8 @@ func (g *Gateway) WebSocket(path string, handler http.Handler) {
 
 func (g *Gateway) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	if !isGatewayPath(request.URL.Path) {
-		if g.legacy != nil {
-			g.legacy.ServeHTTP(writer, request)
+		if g.public != nil {
+			g.public.ServeHTTP(writer, request)
 			return
 		}
 		http.NotFound(writer, request)
@@ -165,8 +244,17 @@ func AuthMiddleware(authenticate Authenticator) gin.HandlerFunc {
 			return
 		}
 		c.Set(principalKey, principal)
+		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), principalContextKey{}, principal))
 		c.Next()
 	}
+}
+
+func PrincipalFromContext(ctx context.Context) (Principal, bool) {
+	if ctx == nil {
+		return Principal{}, false
+	}
+	principal, ok := ctx.Value(principalContextKey{}).(Principal)
+	return principal, ok
 }
 
 func PermissionMiddleware(authorize PermissionChecker) gin.HandlerFunc {
@@ -262,6 +350,19 @@ func (l *RateLimiter) allow(key string) bool {
 	now := time.Now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	// Bound memory for scanners and short-lived clients. Expired entries are
+	// cheap to discard while the lock is held; if the cap is still reached,
+	// fail closed for a new key until an existing window expires.
+	if _, exists := l.items[key]; !exists && len(l.items) >= 4096 {
+		for itemKey, item := range l.items {
+			if item.started.IsZero() || now.Sub(item.started) >= l.window {
+				delete(l.items, itemKey)
+			}
+		}
+		if len(l.items) >= 4096 {
+			return false
+		}
+	}
 	item := l.items[key]
 	if item.started.IsZero() || now.Sub(item.started) >= l.window {
 		l.items[key] = rateWindow{started: now, count: 1}
@@ -273,6 +374,16 @@ func (l *RateLimiter) allow(key string) bool {
 	item.count++
 	l.items[key] = item
 	return true
+}
+
+// Allow exposes the same bounded limiter to the V8 WebSocket boundary. Web
+// sockets do not pass through Gin's HTTP middleware, so they must share the
+// gateway's admission policy explicitly.
+func (l *RateLimiter) Allow(request *http.Request) bool {
+	if l == nil || request == nil {
+		return true
+	}
+	return l.allow(clientKey(request))
 }
 
 func clientKey(request *http.Request) string {

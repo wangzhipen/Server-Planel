@@ -7,16 +7,14 @@ import {
   ShieldAlert,
   Sparkles,
 } from "lucide-react";
-import { useEffect } from "react";
 import { v8Api } from "@/api/v8";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { AIRecommendationCard } from "@/components/ai-recommendation-card";
 import { HealthScoreCard } from "@/components/health-score-card";
 import { RiskCard } from "@/components/risk-card";
-import { MonitoringTrendChart } from "@/components/monitoring-trend-chart";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
@@ -39,7 +37,7 @@ export function DashboardPage({
   onNavigate: (path: string) => void;
 }) {
   const { t } = useI18n();
-  const result = useAsync(
+  const result = useV8Query(
     (signal) =>
       v8Api.getDashboardOperations({ signal }).then((response) => {
         if (response.success !== true)
@@ -49,41 +47,23 @@ export function DashboardPage({
     [],
     { passSignal: true, dedupKey: "dashboard-operations" },
   );
-  const monitoring = useAsync(
-    (signal) => v8Api.getMonitoringSummary({ signal }),
-    [],
-    { passSignal: true, dedupKey: "monitoring-summary" },
-  );
-  useEffect(() => {
-    const timer = window.setInterval(monitoring.reload, 5000);
-    return () => window.clearInterval(timer);
-  }, [monitoring.reload]);
-  const monitoringMetrics = monitoring.data?.metrics;
-  const monitoringHosts = monitoring.data?.hosts;
-  const trendHostId = monitoringHosts?.items?.[0]?.hostId;
-  const trend = useAsync(
-    (signal) =>
-      trendHostId
-        ? v8Api.getMonitoringTrends(trendHostId, { query: "?range=1h", signal })
-        : Promise.resolve(undefined),
-    [trendHostId],
-    { enabled: Boolean(trendHostId), passSignal: true, dedupKey: trendHostId ? `dashboard-monitoring-trend:${trendHostId}` : undefined },
-  );
   const health = result.data?.health;
   const score = health?.score ?? 0;
   const healthy = score >= 80;
   const risks = result.data?.risks || [];
   const dashboard = result.data?.dashboard as
     Record<string, unknown> | undefined;
-  const appSummary = monitoring.data?.applications;
-  const backupSummary = monitoring.data?.backups;
-  const metric = (value: unknown) => {
-    if (!value || typeof value !== "object") return "—";
-    const record = value as Record<string, unknown>;
-    return record.available === true && typeof record.value === "number"
-      ? formatPercent(record.value)
-      : "—";
-  };
+  const apps = useV8Query((signal) => v8Api.listAppInstances({ signal }), [], {
+    passSignal: true,
+    dedupKey: "dashboard-app-instances",
+  });
+  const appInstances = apps.data?.instances || [];
+  const runningApps = appInstances.filter((item) => item.status === "running").length;
+  const failedApps = appInstances.filter((item) => item.status === "failed").length;
+  const backups = useV8Query((signal) => v8Api.getBackupOverview({ signal }), [], {
+    passSignal: true,
+    dedupKey: "dashboard-backup-overview",
+  });
 
   return (
     <div className="space-y-6">
@@ -144,21 +124,39 @@ export function DashboardPage({
           },
           {
             label: t("dashboard.cpu"),
-            value: metric(monitoringMetrics?.cpu),
+            value: formatPercent(
+              dashboard?.monitoring && typeof dashboard.monitoring === "object"
+                ? ((dashboard.monitoring as Record<string, unknown>).cpuUsage ??
+                    (dashboard.monitoring as Record<string, unknown>).cpu ??
+                    (dashboard.monitoring as Record<string, unknown>).usage)
+                : undefined,
+            ),
             suffix: "",
             icon: Cpu,
             tone: "text-blue-600",
           },
           {
             label: t("dashboard.memory"),
-            value: metric(monitoringMetrics?.memory),
+            value: formatPercent(
+              dashboard?.monitoring && typeof dashboard.monitoring === "object"
+                ? ((dashboard.monitoring as Record<string, unknown>)
+                    .memoryUsage ??
+                    (dashboard.monitoring as Record<string, unknown>).memory)
+                : undefined,
+            ),
             suffix: "",
             icon: MemoryStick,
             tone: "text-violet-600",
           },
           {
             label: t("dashboard.disk"),
-            value: metric(monitoringMetrics?.disk),
+            value: formatPercent(
+              dashboard?.monitoring && typeof dashboard.monitoring === "object"
+                ? ((dashboard.monitoring as Record<string, unknown>)
+                    .diskUsage ??
+                    (dashboard.monitoring as Record<string, unknown>).disk)
+                : undefined,
+            ),
             suffix: "",
             icon: HardDrive,
             tone: "text-orange-600",
@@ -190,15 +188,22 @@ export function DashboardPage({
         {[
           [
             t("dashboard.hostTotal"),
-            formatNumber(monitoringHosts?.total),
+            formatNumber(
+              (dashboard?.hosts as Record<string, unknown> | undefined)?.total,
+            ),
           ],
           [
             t("dashboard.hostOnline"),
-            formatNumber(monitoringHosts?.online),
+            formatNumber(
+              (dashboard?.hosts as Record<string, unknown> | undefined)?.online,
+            ),
           ],
           [
             t("dashboard.hostOffline"),
-            formatNumber(monitoringHosts?.offline),
+            formatNumber(
+              (dashboard?.hosts as Record<string, unknown> | undefined)
+                ?.offline,
+            ),
           ],
           [
             t("dashboard.agentReady"),
@@ -223,12 +228,6 @@ export function DashboardPage({
         <HealthScoreCard health={health} loading={result.loading} />
         <RiskCard risks={risks} />
       </section>
-      <MonitoringTrendChart
-        points={trend.data?.points || []}
-        loading={trend.loading}
-        title={t("dashboard.monitoringTrend")}
-        description={t("dashboard.monitoringTrendDescription")}
-      />
       <Card>
         <CardContent className="flex flex-col gap-4 pt-5 md:flex-row md:items-center md:justify-between">
           <div>
@@ -236,9 +235,9 @@ export function DashboardPage({
             <p className="mt-1 text-sm text-muted-foreground">{t("dashboard.appsDescription")}</p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <Metric label={t("dashboard.installedApps")} value={formatNumber(appSummary?.total)} />
-            <Metric label={t("dashboard.runningApps")} value={formatNumber(appSummary?.running)} />
-            <Metric label={t("dashboard.failedApps")} value={formatNumber(appSummary?.failed)} />
+            <Metric label={t("dashboard.installedApps")} value={String(appInstances.length)} />
+            <Metric label={t("dashboard.runningApps")} value={String(runningApps)} />
+            <Metric label={t("dashboard.failedApps")} value={String(failedApps)} />
             <Button variant="outline" size="sm" onClick={() => onNavigate("/apps/installed")}>{t("apps.installed")}<ArrowUpRight className="h-4 w-4" /></Button>
           </div>
         </CardContent>
@@ -250,9 +249,9 @@ export function DashboardPage({
             <p className="mt-1 text-sm text-muted-foreground">Artifact、完整性校验与恢复安全状态。</p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <Metric label="Artifacts" value={formatNumber(backupSummary?.total)} />
-            <Metric label="待校验" value={formatNumber(backupSummary?.pendingVerification)} />
-            <Metric label="失败" value={formatNumber(backupSummary?.failed)} />
+            <Metric label="Artifacts" value={formatNumber(backups.data?.artifactCount)} />
+            <Metric label="待校验" value={formatNumber(backups.data?.pendingVerificationCount)} />
+            <Metric label="失败" value={formatNumber(backups.data?.failedCount)} />
             <Button variant="outline" size="sm" onClick={() => onNavigate("/backups")}>进入备份中心<ArrowUpRight className="h-4 w-4" /></Button>
           </div>
         </CardContent>

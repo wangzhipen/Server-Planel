@@ -7,23 +7,23 @@ import (
 	"context"
 	"errors"
 
-	legacydashboard "github.com/dapenginfo/server-panel-v4/internal/dashboard"
+	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
 
 var ErrUnavailable = errors.New("dashboard service unavailable")
 
 type Service struct {
-	dashboard *legacydashboard.Service
+	dashboard *dashboard.Service
 }
 
-func NewService(dashboard *legacydashboard.Service) *Service {
+func NewService(dashboard *dashboard.Service) *Service {
 	return &Service{dashboard: dashboard}
 }
 
-func (s *Service) Operations(ctx context.Context, actor hosts.User) (legacydashboard.Snapshot, error) {
+func (s *Service) Operations(ctx context.Context, actor hosts.User) (dashboard.Snapshot, error) {
 	if s == nil || s.dashboard == nil {
-		return legacydashboard.Snapshot{}, ErrUnavailable
+		return dashboard.Snapshot{}, ErrUnavailable
 	}
 	return s.dashboard.Snapshot(ctx, actor)
 }

@@ -2,6 +2,7 @@ package software
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -29,6 +30,17 @@ func TestCatalogAndBundlePlanAreAllowlisted(t *testing.T) {
 	}
 	if _, err := ValidateTargetDir("relative/path"); !errors.Is(err, ErrInvalidTargetDir) {
 		t.Fatalf("relative target err=%v", err)
+	}
+}
+
+func TestCatalogJSONUsesCoreContractFieldNames(t *testing.T) {
+	payload, err := json.Marshal(ListCatalog()[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(payload)
+	if !strings.Contains(text, `"id":"apache"`) || strings.Contains(text, `"ID"`) {
+		t.Fatalf("catalog JSON=%s", text)
 	}
 }
 
@@ -108,6 +120,14 @@ func TestServiceEnforcesHostAccessAndDirectCommandVocabulary(t *testing.T) {
 	upgrade, err := packageCommand("upgrade", "nginx")
 	if err != nil || !strings.Contains(upgrade, "--only-upgrade") {
 		t.Fatalf("upgrade command=%q err=%v", upgrade, err)
+	}
+	postgresql, err := packageCommand("install", "postgresql")
+	if err != nil || !strings.Contains(postgresql, "postgresql-server") || !strings.Contains(postgresql, "postgresql-setup initdb") {
+		t.Fatalf("postgresql package command=%q err=%v", postgresql, err)
+	}
+	prometheus, err := packageCommand("install", "prometheus")
+	if err != nil || !strings.Contains(prometheus, "golang-github-prometheus") || !strings.Contains(prometheus, "yumdownloader") || !strings.Contains(prometheus, "rpm -Uvh --replacepkgs --nodeps") || !strings.Contains(prometheus, "useradd --system") || !strings.Contains(prometheus, "systemctl enable --now prometheus") {
+		t.Fatalf("prometheus package command=%q err=%v", prometheus, err)
 	}
 }
 

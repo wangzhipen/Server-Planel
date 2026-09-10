@@ -31,11 +31,11 @@ func setupPrivilegedSoftware() error {
 
 func configurePrivilegedSoftware() error {
 	const (
-		sudoersPath          = "/etc/sudoers.d/server-panel-v4-agent-software"
-		operationSudoersPath = "/etc/sudoers.d/server-panel-v4-agent-operations"
-		dropInPath           = "/etc/systemd/system/server-panel-v4-agent.service.d/software.conf"
+		sudoersPath          = "/etc/sudoers.d/server-panel-agent-software"
+		operationSudoersPath = "/etc/sudoers.d/server-panel-agent-operations"
+		dropInPath           = "/etc/systemd/system/server-panel-agent.service.d/software.conf"
 	)
-	if err := validateAgentBinaryForPrivilege("/usr/local/bin/server-panel-v4-agent"); err != nil {
+	if err := validateAgentBinaryForPrivilege("/usr/local/bin/server-panel-agent"); err != nil {
 		return err
 	}
 	if err := writeRootFile(sudoersPath, []byte(agentclientSoftwareSudoers()), 0440); err != nil {
@@ -56,7 +56,7 @@ func configurePrivilegedSoftware() error {
 	if err := exec.Command("systemctl", "daemon-reload").Run(); err != nil {
 		return err
 	}
-	return exec.Command("systemctl", "restart", "server-panel-v4-agent.service").Run()
+	return exec.Command("systemctl", "restart", "server-panel-agent.service").Run()
 }
 
 func validateSudoers(path string) error { return exec.Command("visudo", "-cf", path).Run() }

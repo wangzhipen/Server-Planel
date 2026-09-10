@@ -26,12 +26,34 @@ routes:
   - name: hosts.delete
     method: DELETE
     path: /api/v8/hosts/{hostId}
+    request: V8HostConfirmRequest
     response: V8Result
     permission: admin
   - name: hosts.capabilities
     method: GET
     path: /api/v8/hosts/{hostId}/capabilities
     response: V8HostCapabilities
+    permission: host-access
+  - name: hosts.workspace
+    method: GET
+    path: /api/v8/hosts/{hostId}/workspace
+    response: V8HostWorkspace
+    permission: host-access
+  - name: hosts.operations
+    method: POST
+    path: /api/v8/hosts/{hostId}/operations/{area}
+    request: V8HostOperationRequest
+    response: V8HostOperationResult
+    permission: host-access
+  - name: hosts.monitor.current
+    method: GET
+    path: /api/v8/hosts/{hostId}/monitor/current
+    response: V8MonitorCurrent
+    permission: host-access
+  - name: hosts.monitor.history
+    method: GET
+    path: /api/v8/hosts/{hostId}/monitor/history
+    response: V8MonitorHistory
     permission: host-access
   - name: hosts.services
     method: GET
@@ -85,6 +107,9 @@ schema:
     fields:
       success: boolean
       host: V8Host
+  V8HostConfirmRequest:
+    fields:
+      confirm: boolean
   V8Result:
     fields:
       success: boolean
@@ -107,6 +132,49 @@ schema:
       status: string
       source: string
       reason: string
+  V8HostWorkspace:
+    fields:
+      success: boolean
+      hostId: string
+      host: V8Host
+      agent: V8HostAgentStatus
+      system: V8HostSystemInfo
+      software: V8HostSoftwareCapability[]
+      services: V8HostServiceCapability[]
+      connection: object
+      platform: object
+      health: object
+      permissions: string[]
+  V8HostOperationRequest:
+    fields:
+      area: string
+      action: string
+      name: string?
+      pid: integer?
+      confirm: boolean?
+      schedule: string?
+      command: string?
+      scope: string?
+      user: string?
+      domain: string?
+      root: string?
+      proxy: string?
+  V8HostOperationResult:
+    fields:
+      success: boolean
+      hostId: string
+      area: string
+      action: string
+      result: object
+  V8MonitorCurrent:
+    fields:
+      success: boolean
+      sample: object
+  V8MonitorHistory:
+    fields:
+      success: boolean
+      range: string
+      points: object[]
   V8HostAgentStatus:
     fields:
       agentId: string

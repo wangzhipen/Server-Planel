@@ -3,7 +3,7 @@ import type { TranslationTree } from "./index";
 export const enUS: TranslationTree = {
   app: {
     brand: "Server Panel",
-    version: "V8.9 React Core",
+    version: "V8.6 React Core",
     workspace: "Workspace",
     settings: "Settings",
     help: "Capability center",
@@ -35,15 +35,16 @@ export const enUS: TranslationTree = {
       label: "AI capabilities",
       description: "Read-only capabilities and connections",
     },
+    extensions: {
+      label: "AI & extensions",
+      description: "AI capabilities, plugins and MCP extensions",
+    },
     plugins: { label: "Plugins", description: "Plugin runtime and extensions" },
     deployments: {
       label: "Deployment center",
       description: "Declarative deployment and rollback",
     },
-    apps: {
-      label: "Application center",
-      description: "Official templates and instance lifecycle",
-    },
+    apps: { label: "Application center", description: "Official templates and instance lifecycle" },
     monitor: {
       label: "Monitoring",
       description: "Realtime and historical host metrics",
@@ -77,8 +78,7 @@ export const enUS: TranslationTree = {
   },
   apps: {
     title: "Application center",
-    description:
-      "Discover, install and manage applications from trusted templates.",
+    description: "Discover, install and manage applications from trusted templates.",
     catalog: "Catalog",
     installed: "Installed apps",
     templates: "Official templates",
@@ -106,8 +106,7 @@ export const enUS: TranslationTree = {
     preflightBlocked: "Blocked",
     install: "Install app",
     confirmInstall: "Confirm installation",
-    installDescription:
-      "Installation creates a controlled Deployment Task and executes only after server confirmation.",
+    installDescription: "Installation creates a controlled Deployment Task and executes only after server confirmation.",
     instance: "App instance",
     instanceDescription: "Review status, health, logs and deployment history.",
     stepHost: "Choose host",
@@ -118,8 +117,7 @@ export const enUS: TranslationTree = {
     previous: "Previous",
     next: "Next",
     noHosts: "No usable hosts are available. Add and authorize a host first.",
-    volumeSafety:
-      "Data paths must stay under the safe roots declared by the template.",
+    volumeSafety: "Data paths must stay under the safe roots declared by the template.",
     instances: "Instances",
     status: "Instance status",
     healthStatus: "Health status",
@@ -131,14 +129,12 @@ export const enUS: TranslationTree = {
     stop: "Stop",
     restart: "Restart",
     rollback: "Rollback",
-    confirmConfig:
-      "Submit this configuration change? A deployment task and health check will run.",
+    confirmConfig: "Submit this configuration change? A deployment task and health check will run.",
     upgrade: "Upgrade",
     uninstall: "Uninstall",
     retainData: "Retain data directory",
     deleteData: "Delete persistent data",
-    deleteDataWarning:
-      "Deleted data cannot be recovered. Confirm that the application data directory should be removed.",
+    deleteDataWarning: "Deleted data cannot be recovered. Confirm that the application data directory should be removed.",
     uninstallConfirm: "Confirm uninstall",
     noTemplates: "No matching official templates",
     noInstances: "No application instances",
@@ -154,11 +150,9 @@ export const enUS: TranslationTree = {
     unhealthy: "Unhealthy",
     detailHint: "Review requirements, configuration and versions",
     secretConfigured: "Configured",
-    secretNeverShown:
-      "Secret values never appear in the page, URL, logs or audit records.",
+    secretNeverShown: "Secret values never appear in the page, URL, logs or audit records.",
     unsupportedConfig: "This template has no mutable configuration fields.",
-    envLimitation:
-      "Real hosts, image pulls and destructive uninstall require controlled acceptance testing.",
+    envLimitation: "Real hosts, image pulls and destructive uninstall require controlled acceptance testing.",
   },
   header: {
     search: "Search",
@@ -192,6 +186,7 @@ export const enUS: TranslationTree = {
     loading: "Loading…",
     readOnly: "Read-only",
     unknown: "Unknown",
+    absent: "Not found",
     unavailable: "Unavailable",
     installed: "Installed",
     notFound: "Not found",
@@ -238,52 +233,35 @@ export const enUS: TranslationTree = {
   },
   hostAvailability: {
     noHostsTitle: "No hosts have been added",
-    noHostsDescription:
-      "Add a server to use monitoring, terminal, files, Docker and other features.",
+    noHostsDescription: "Add a server to use monitoring, terminal, files, Docker and other features.",
     noHostsMemberTitle: "No accessible hosts",
-    noHostsMemberDescription:
-      "There are no accessible hosts. Contact an administrator to assign host access.",
+    noHostsMemberDescription: "There are no accessible hosts. Contact an administrator to assign host access.",
     addHost: "Add host",
-    noHostsAdmin:
-      "Add a server to use monitoring, terminal, files, Docker and other features.",
-    noHostsMember:
-      "There are no accessible hosts. Contact an administrator to assign host access.",
+    noHostsAdmin: "Add a server to use monitoring, terminal, files, Docker and other features.",
+    noHostsMember: "There are no accessible hosts. Contact an administrator to assign host access.",
     noHostSelected: "Select a host to continue.",
     hostOffline: "The host is offline. Check the host status.",
-    hostOfflineDirect:
-      "The host is offline. Check SSH networking and credentials.",
-    hostOfflineAgent:
-      "The host is offline. Check the Agent or server network status.",
+    hostOfflineDirect: "The host is offline. Check SSH networking and credentials.",
+    hostOfflineAgent: "The host is offline. Check the Agent or server network status.",
     agentOffline: "The Agent is offline. Check the Agent connection.",
-    directSSHUnavailable:
-      "Direct SSH is unavailable. Check the address, port and credentials.",
-    capabilityUnavailable:
-      "The selected host does not provide the “{capability}” capability.",
-    permissionDenied:
-      "This host is no longer accessible. The host context was cleared.",
+    directSSHUnavailable: "Direct SSH is unavailable. Check the address, port and credentials.",
+    capabilityUnavailable: "The selected host does not provide the “{capability}” capability.",
+    permissionDenied: "This host is no longer accessible. The host context was cleared.",
     hostNotFound: "This host does not exist or has been deleted.",
     hostNoPermission: "You do not have permission to access this host.",
   },
   settings: {
     navigation: "Settings sections",
-    sections: {
-      general: "General",
-      appearance: "Appearance",
-      runtime: "Runtime",
-      agent: "Agent",
-      ai: "AI",
-    },
+    sections: { general: "General", appearance: "Appearance", runtime: "Runtime", agent: "Agent", ai: "AI" },
     sectionDescriptions: {
       general: "Basic system settings and shared parameters.",
       appearance: "Theme, language and future interface preferences.",
       runtime: "Version, contract consistency and runtime capabilities.",
-      agent:
-        "Current host Agent status, connection information and operations settings.",
+      agent: "Current host Agent status, connection information and operations settings.",
       ai: "Providers, model connections and capability probes.",
     },
     runtimeTitle: "Runtime information",
-    runtimeDescription:
-      "Traceable server and frontend build information; credentials are never shown.",
+    runtimeDescription: "Traceable server and frontend build information; credentials are never shown.",
     version: "Version",
     commit: "Commit",
     frontendHash: "Frontend hash",
@@ -294,15 +272,9 @@ export const enUS: TranslationTree = {
     runtimeStatusUnavailable: "Unavailable",
     runtimeStatusDevelopment: "Development",
     capabilityGroups: "Capability groups",
-    capabilityStates: {
-      enabled: "Enabled",
-      disabled: "Not enabled",
-      unavailable: "Unavailable",
-      experimental: "Experimental",
-    },
+    capabilityStates: { enabled: "Enabled", disabled: "Not enabled", unavailable: "Unavailable", experimental: "Experimental" },
     agentTitle: "Agent and connection",
-    agentDescription:
-      "Only connection and capability summaries are shown; passwords, tokens and other secrets are excluded.",
+    agentDescription: "Only connection and capability summaries are shown; passwords, tokens and other secrets are excluded.",
     agentStatus: "Agent status",
     agentVersion: "Agent version",
     protocol: "Protocol",
@@ -312,27 +284,11 @@ export const enUS: TranslationTree = {
     noAgentHost: "No accessible host is selected.",
     noAgentData: "Agent information for the current host is unavailable.",
     generalSettings: "Basic system settings",
-    generalSettingsDescription:
-      "Configure shared parameters required by the panel.",
+    generalSettingsDescription: "Configure shared parameters required by the panel.",
     appearanceSettings: "Interface preferences",
     appearanceSettingsDescription: "Theme and language stay in this browser.",
     aiTitle: "Provider Registry",
-    aiDescription:
-      "AI Provider management is centralized here so model connections can be discovered, tested and maintained in one click.",
-    monitoringTitle: "Monitoring components",
-    monitoringDescription:
-      "Configure Prometheus, retention and optional Grafana without exposing credentials to the browser.",
-    monitoringEnabled: "Enable basic monitoring",
-    monitoringRetention: "History retention",
-    monitoringPrometheusManaged:
-      "Prometheus is managed securely by the server and is never exposed to the browser",
-    monitoringGrafanaEnabled: "Enable Grafana",
-    monitoringGrafanaURL: "Grafana URL",
-    monitoringMode: "Host collection mode",
-    monitoringModeAgent: "Agent tunnel (recommended)",
-    monitoringModeDirect: "Private-network direct",
-    monitoringSave: "Save monitoring settings",
-    monitoringSaved: "Monitoring settings saved",
+    aiDescription: "AI Provider management is centralized here so model connections can be discovered, tested and maintained in one click.",
   },
   status: {
     online: "Online",
@@ -349,6 +305,7 @@ export const enUS: TranslationTree = {
     success: "Success",
     error: "Error",
     unknown: "Unknown",
+    absent: "Not found",
     collecting: "Collecting",
     analyzing: "Analyzing",
     completed: "Completed",
@@ -477,32 +434,6 @@ export const enUS: TranslationTree = {
     runningApps: "Running",
     failedApps: "Failed",
     recentActivity: "Recent activity",
-    monitoringTrend: "Monitoring trend",
-    monitoringTrendDescription:
-      "CPU, memory, disk and network trends for the selected host; only confirmed samples are plotted.",
-  },
-  monitoring: {
-    overviewTitle: "Lightweight monitoring overview",
-    overviewDescription:
-      "Aggregated host metrics; Prometheus and Grafana are optional components.",
-    available: "Available",
-    unavailable:
-      "Monitoring summary is unavailable; other panel features continue to work.",
-    prometheusUnavailable:
-      "Prometheus is unavailable; host collection status remains visible.",
-    noHosts: "No accessible hosts.",
-    online: "Online",
-    offline: "Offline",
-    setupTitle: "Enable host monitoring",
-    setupDescription:
-      "Run a preflight first, then create a real Deployment Task. Health is reported only after the first metric is verified.",
-    setupNeedsHost:
-      "The selected host connection is not ready for a preflight.",
-    preflightResult: "Preflight result",
-    runPreflight: "Run preflight",
-    enableNodeExporter: "Enable Node Exporter",
-    taskStarted: "Monitoring deployment task created",
-    preflightBlocked: "Monitoring preflight blocked",
   },
   health: {
     title: "Host health score",
@@ -552,17 +483,6 @@ export const enUS: TranslationTree = {
     architecture: "Architecture",
     os: "Operating system",
     credential: "Credential",
-    credentialKeep: "Keep current credential",
-    createCredential: "New credential",
-    credentialDialogTitle: "New server credential",
-    credentialDialogDescription:
-      "Credentials are encrypted on the server and secret material is never shown again after saving.",
-    credentialUsername: "Username",
-    credentialPassword: "Password",
-    credentialPrivateKey: "Private key (optional)",
-    credentialSave: "Save credential",
-    credentialSaved: "Credential saved and selected",
-    credentialRequired: "Enter a username and a password or private key",
     lastHeartbeat: "Last heartbeat",
     services: "Services",
     capability: "Capability",
@@ -665,6 +585,7 @@ export const enUS: TranslationTree = {
   ai: {
     title: "AI assistant",
     description: "Use the existing V8 AI Runtime to understand server status.",
+    currentPage: "Current page: {page}",
     systemMessage:
       "The AI assistant is connected to V8 Runtime and analyzes server status in read-only mode by default.",
     conversation: "Operations chat",
@@ -684,8 +605,6 @@ export const enUS: TranslationTree = {
     noDangerousCommands: "No dangerous commands",
     hostReady: "The selected host is ready",
     hostNotReady: "The selected host is not ready",
-    hostOptional:
-      "AI chat works without a host; select one when the question needs host data.",
     historyCount:
       "{count} previous conversations can be queried by the backend.",
     suggestions: "Suggested questions",
@@ -726,6 +645,34 @@ export const enUS: TranslationTree = {
       "The conversation and its messages cannot be restored from this Panel after deletion.",
     conversationUpdated: "Conversation updated",
     conversationDeleted: "Conversation deleted",
+    floatingWindow: "AI assistant floating window",
+    dragWindow: "Drag the AI assistant window; arrow keys also move it",
+    minimizeWindow: "Minimize AI assistant",
+    restoreWindow: "Restore AI assistant",
+    resetWindowPosition: "Reset window position",
+    closeWindow: "Close floating window",
+    openWindow: "Open AI assistant",
+    minimizedHint: "The AI assistant is minimized; the current conversation is preserved.",
+    waitingAccepted: "Request accepted; preparing…",
+    resolvingProvider: "Connecting to the AI provider…",
+    collectingContext: "Collecting the current page and host context…",
+    contextReady: "Context ready; waiting for the model…",
+    waitingModel: "Waiting for the model response…",
+    runningTool: "Calling a V8 structured tool…",
+    planCreated: "Execution plan created…",
+    toolStarted: "Tool execution started…",
+    toolCompleted: "Tool execution completed",
+    toolFailed: "Tool execution failed",
+    verificationStarted: "Verifying the actual result…",
+    verificationCompleted: "Actual result verified",
+    verificationFailed: "Actual result verification failed",
+    taskCompleted: "Task completed",
+    taskFailed: "Task failed",
+    analyzing: "Analyzing…",
+    generating: "Generating the answer…",
+    waitingForResponse: "Waiting for a response…",
+    elapsed: "Waiting {seconds} seconds",
+    stopped: "This generation was stopped; you can send it again.",
     conversationHostMismatch:
       "This conversation belongs to another host and was not loaded.",
     evidence: "Evidence",
@@ -860,8 +807,7 @@ export const enUS: TranslationTree = {
   services: {
     title: "Service management",
     advancedTitle: "Advanced service actions",
-    advancedDescription:
-      "Reload, enable and disable use the controlled V8 service contract with backend permission and confirmation checks.",
+    advancedDescription: "Reload, enable and disable use the controlled V8 service contract with backend permission and confirmation checks.",
     selectService: "Select service",
     description:
       "View service status, logs and protected lifecycle operations.",
@@ -1074,6 +1020,21 @@ export const enUS: TranslationTree = {
     workspaceDescription:
       "View host capabilities and enter controlled operations from one workspace.",
     overview: "Overview",
+    system: "System",
+    systemDescription: "Services, processes, ports, network, software and scheduled tasks.",
+    containers: "Containers",
+    containersDescription: "Containers, Compose projects, images, networks and volumes.",
+    websiteAndData: "Websites & data",
+    websiteAndDataDescription: "Websites, reverse proxies, databases and data health.",
+    monitoringDescription: "Realtime metrics, history and host health.",
+    servicesDescription: "Service status, lifecycle controls and logs.",
+    processesDescription: "Process list, resource usage and controlled termination.",
+    portsDescription: "Listening ports, protocols and access state.",
+    dockerDescription: "Containers, images, networks and volumes.",
+    composeDescription: "Compose deployment, status and logs.",
+    connectionChecking: "Checking connection…",
+    waitingForConnection: "Waiting for connection",
+    ready: "Ready",
     monitoring: "Monitoring",
     terminal: "Terminal",
     files: "Files",
@@ -1095,10 +1056,8 @@ export const enUS: TranslationTree = {
     connectionMode: "Connection mode",
     refreshData: "Refresh data",
     noCapability: "This host has not declared this capability.",
-    agentCronUnavailable:
-      "This Linux Agent has not declared Cron support; check the Agent version or use Direct SSH.",
-    agentWebsiteUnavailable:
-      "This Linux Agent has not declared website support; check the Agent version or use Direct SSH.",
+    agentCronUnavailable: "This Linux Agent has not declared Cron support; check the Agent version or use Direct SSH.",
+    agentWebsiteUnavailable: "This Linux Agent has not declared website support; check the Agent version or use Direct SSH.",
     offlineHint: "The host is offline or its Agent is not connected.",
     hostNotReady: "The host is offline or capability checks are incomplete.",
     currentMetric: "Realtime metrics",
@@ -1106,6 +1065,7 @@ export const enUS: TranslationTree = {
     reconnect: "Reconnect",
     disconnect: "Disconnect",
     connect: "Connect",
+    fullscreen: "Fullscreen",
     download: "Download",
     backupsDescription:
       "Only database backups for the current host are shown; actions are gated by host readiness, capability, storage and backup state.",
@@ -1149,9 +1109,9 @@ export const enUS: TranslationTree = {
     loading: "Loading…",
     serverUnavailable: "The Panel API is unavailable.",
     realData: "Live API data",
-    currentCore: "Current Core API",
-    currentCoreDescription:
-      "This page uses the protected V8 Core API with server-owned authorization and capability checks.",
+    coreApi: "V8 core API",
+    coreApiDescription:
+      "All data and actions on this page use the V8 core API.",
     noData: "No data",
     operationSuccess: "Action submitted",
     operationFailed: "Action failed",
@@ -1162,10 +1122,10 @@ export const enUS: TranslationTree = {
     edit: "Edit",
     chooseHost: "Select a host",
     historyUnavailable: "Historical metrics are unavailable.",
-    monitoringTrendDescription:
-      "Each series is normalized independently; only confirmed samples are shown.",
     monitoringRealtime: "Realtime",
     monitoringHistory: "History",
+    metricDetails: "Metric details",
+    metricDetailsDescription: "Source, units and capture time come from the current host sample.",
     processName: "Process",
     pid: "PID",
     userDisabled: "User disabled",
@@ -1197,6 +1157,9 @@ export const enUS: TranslationTree = {
     memory: "Memory",
     systemLoad: "System load",
     networkRxTx: "Network RX / TX",
+    networkReceive: "Network RX",
+    networkTransmit: "Network TX",
+    historySourceDescription: "SQLite sample history · min / avg / max · raw values stay server-side.",
     uptime: "Uptime",
     tcpConnections: "TCP connections",
     command: "Command",
@@ -1301,8 +1264,7 @@ export const enUS: TranslationTree = {
     capabilityWebsite: "Website management",
     capabilityCron: "Scheduled tasks",
     capabilityBackup: "Backup management",
-    capabilityDescription:
-      "Declared by the server runtime manifest and constrained by current permission and environment state.",
+    capabilityDescription: "Declared by the server runtime manifest and constrained by current permission and environment state.",
     capabilityCategories: {
       host: "Host and connection",
       operations: "Operations",
@@ -1312,19 +1274,13 @@ export const enUS: TranslationTree = {
       plugins: "Plugins and extensions",
       system: "System capabilities",
     },
-    capabilityStates: {
-      enabled: "Enabled",
-      disabled: "Not enabled",
-      unavailable: "Unavailable",
-      experimental: "Experimental",
-    },
+    capabilityStates: { enabled: "Enabled", disabled: "Not enabled", unavailable: "Unavailable", experimental: "Experimental" },
     capabilityDescriptions: {
       monitoring: "Read host monitoring metrics and historical trends.",
       terminal: "Open a controlled interactive terminal session.",
       files: "Browse, read and manage host files.",
       transfer: "Transfer files between hosts.",
-      software:
-        "Inspect software inventory and run controlled installation tasks.",
+      software: "Inspect software inventory and run controlled installation tasks.",
       services: "Inspect and manage host service state.",
       processes: "Inspect processes and run controlled process operations.",
       cron: "Inspect and manage scheduled tasks.",
@@ -1335,8 +1291,7 @@ export const enUS: TranslationTree = {
       compose: "Manage Docker Compose application stacks.",
       backup: "Create, inspect and restore host backups.",
       backupPolicies: "Configure backup retention and execution policies.",
-      runtimeConsistency:
-        "Check frontend, backend and contract version alignment.",
+      runtimeConsistency: "Check frontend, backend and contract version alignment.",
       multiHost: "Manage multiple hosts from one panel.",
       hostGroups: "Organize hosts by business or environment.",
       batchOperations: "Run controlled operations across multiple hosts.",
@@ -1350,8 +1305,7 @@ export const enUS: TranslationTree = {
       updates: "Inspect and run controlled system updates.",
       ai: "Provide a permission-controlled AI operations assistant.",
       aiHealthInspector: "Use AI to analyze and diagnose host state read-only.",
-      aiIncidentAnalysis:
-        "Summarize incident context and suggest investigation steps with AI.",
+      aiIncidentAnalysis: "Summarize incident context and suggest investigation steps with AI.",
       aiKnowledge: "Access controlled operations knowledge and context.",
       aiMultiHost: "Analyze context from multiple hosts with AI.",
       aiAppAssistant: "Assist application and deployment workflows with AI.",
@@ -1359,11 +1313,9 @@ export const enUS: TranslationTree = {
       plugins: "Manage panel plugins and their lifecycle.",
       pluginFramework: "Load and constrain runtime plugin extensions.",
       appMarketplace: "Browse and install supported application templates.",
-      appLifecycle:
-        "Manage application installation, enablement, disablement and removal.",
+      appLifecycle: "Manage application installation, enablement, disablement and removal.",
       pluginMarketplace: "Browse and install supported plugins.",
-      pluginContract:
-        "Validate the capability contract between plugins and the panel.",
+      pluginContract: "Validate the capability contract between plugins and the panel.",
       automation: "Manage controlled automation tasks and triggers.",
       mcpConnectors: "Connect trusted MCP tools and data sources.",
     },
@@ -1404,6 +1356,8 @@ export const enUS: TranslationTree = {
       "The current contract supports MySQL/MariaDB. Credentials are submitted only as server references and passwords are never echoed.",
     portPlaceholder: "Port",
     statusRead: "Status read",
+    databaseStatusUnavailable: "Database service not detected",
+    databaseEngineUnavailable: "The selected database engine is not installed on the target host. Install and start MySQL/MariaDB first.",
     awaitingCredential: "Waiting for credential",
     runtimeDatabaseDescription:
       "Only reads service, version and local readiness from the target host; no FLUSH, writes or passwords are accessed.",
@@ -1511,8 +1465,8 @@ export const enUS: TranslationTree = {
       "This changes the target host Nginx configuration and writes an audit entry after backend validation.",
     websiteListDescription:
       "Live Nginx site list, status and configuration output.",
-    fifteenMinutes: "15 minutes",
     oneHour: "1 hour",
+    fifteenMinutes: "15 minutes",
     sixHours: "6 hours",
     oneDay: "1 day",
     sevenDays: "7 days",
@@ -1536,35 +1490,27 @@ export const enUS: TranslationTree = {
       "Passwords are sent only to the protected API and never shown in lists or audit details.",
     userDeleted: "User deleted",
     deleteDatabase: "Delete",
-    databaseActionConfirm:
-      "This operation changes host database state and is checked and audited by the backend.",
-    networkDescription:
-      "View network interfaces, routes, DNS, ports and connection status.",
-    cronBackendValidation:
-      "The Agent and backend permission boundary perform the final validation after creation.",
+    databaseActionConfirm: "This operation changes host database state and is checked and audited by the backend.",
+    networkDescription: "View network interfaces, routes, DNS, ports and connection status.",
+    cronLegacyDescription: "Manage controlled scheduled tasks; the server accepts only safe Cron fields and commands.",
+    cronBackendValidation: "The Agent and backend permission boundary perform the final validation after creation.",
     cronOutputDescription: "The current host's real crontab / cron.d output.",
-    websiteRootProxyValidation:
-      "The site root must be within controlled directories; proxy URLs accept only HTTP/HTTPS.",
+    websiteLegacyDescription: "Manage controlled websites and Nginx configuration; changes require confirmation and backend validation.",
+    websiteRootProxyValidation: "The site root must be within controlled directories; proxy URLs accept only HTTP/HTTPS.",
     optionalProxyAddress: "Optional proxy URL",
     websiteConfigDescription: "Live Nginx configuration directory and status.",
-    databaseStatusDescription:
-      "View MySQL, MariaDB, PostgreSQL and Redis service status.",
-    databaseReadOnlyDescription:
-      "The current protocol provides read-only status queries and does not fake database CRUD.",
+    databaseStatusDescription: "View MySQL, MariaDB, PostgreSQL and Redis service status.",
+    databaseReadOnlyDescription: "The current protocol provides read-only status queries and does not fake database CRUD.",
     securityTitle: "Security checks",
-    securityDescription:
-      "View SSH, failed services, listening ports and failed login summaries.",
+    securityDescription: "View SSH, failed services, listening ports and failed login summaries.",
     enable: "Enable",
     checkStatus: "Check status",
     hostAccess: "Host access",
     hostAccessDialogTitle: "Host access permissions",
-    hostAccessDescription:
-      "The server-side permission model determines which hosts are accessible.",
+    hostAccessDescription: "The server-side permission model determines which hosts are accessible.",
     unauthorized: "Not authorized",
-    deleteUserDescription:
-      "Deleting the user invalidates login and host access permissions.",
-    permissionBoundaryNote:
-      "Permission / HostAccessResolver / Audit are enforced by the backend",
+    deleteUserDescription: "Deleting the user invalidates login and host access permissions.",
+    permissionBoundaryNote: "Permission / HostAccessResolver / Audit are enforced by the backend",
     port: "Port",
     localAddress: "Local address",
     remoteAddress: "Remote address",

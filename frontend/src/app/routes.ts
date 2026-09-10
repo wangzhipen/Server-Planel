@@ -58,6 +58,18 @@ export type RouteKey =
   | "users"
   | "settings";
 
+/** The stable product navigation. Feature routes remain linkable but do not
+ * compete with the seven primary product areas. */
+export const PRIMARY_NAV_KEYS = [
+  "dashboard",
+  "hosts",
+  "apps",
+  "monitor",
+  "tasks",
+  "mcp",
+  "settings",
+] as const satisfies readonly RouteKey[];
+
 export interface AppRoute {
   key: RouteKey;
   labelKey: string;
@@ -69,6 +81,8 @@ export interface AppRoute {
   requiresHost?: boolean;
   requiresCapability?: string;
   settingsSection?: string;
+  /** Keep feature routes available for direct links while omitting them from primary navigation. */
+  navHidden?: boolean;
 }
 
 export const APP_ROUTES: AppRoute[] = [
@@ -232,6 +246,7 @@ export const APP_ROUTES: AppRoute[] = [
     descriptionKey: "nav.ai.description",
     path: "/ai",
     icon: Bot,
+    navHidden: true,
   },
   {
     key: "diagnostic",
@@ -242,8 +257,8 @@ export const APP_ROUTES: AppRoute[] = [
   },
   {
     key: "mcp",
-    labelKey: "nav.mcp.label",
-    descriptionKey: "nav.mcp.description",
+    labelKey: "nav.extensions.label",
+    descriptionKey: "nav.extensions.description",
     path: "/mcp",
     icon: Workflow,
   },
@@ -278,7 +293,10 @@ export const APP_ROUTES: AppRoute[] = [
 ];
 
 export const APP_BASE_PATH = (
-  import.meta.env.VITE_APP_BASE_PATH || "/"
+  // The release bundle is served from /app. Keep that prefix in client-side
+  // navigation so a deep-link refresh stays in the V8 React application
+  // instead of falling through to the legacy server-rendered UI.
+  import.meta.env.VITE_APP_BASE_PATH || "/app"
 ).replace(/\/+$/, "");
 
 export function appPath(path: string): string {
@@ -328,6 +346,21 @@ export function routeFromPath(pathname: string): RouteKey {
   if (pathname.startsWith("/deployments")) return "deployments";
   if (pathname.startsWith("/apps")) return "apps";
   return "dashboard";
+}
+
+/** Resolve the context shown to the global AI assistant without changing the current URL. */
+export function aiContextFromPath(pathname: string, fallback: RouteKey): RouteKey {
+  const relative = appRelativePath(pathname).split("?", 1)[0] || "/";
+  const workspaceMatch = relative.match(/^\/hosts\/[^/]+(?:\/([^/]+))?/);
+  if (!workspaceMatch) return routeFromPath(relative) || fallback;
+  const section = workspaceMatch[1] || "dashboard";
+  const normalized = section === "overview" ? "dashboard" : section === "monitoring" ? "monitor" : section;
+  const valid: RouteKey[] = [
+    "dashboard", "monitor", "terminal", "files", "transfers", "services",
+    "processes", "ports", "software", "cron", "network", "docker", "compose",
+    "websites", "database", "backups", "apps", "diagnostic",
+  ];
+  return valid.includes(normalized as RouteKey) ? normalized as RouteKey : fallback;
 }
 
 export function settingsSectionFromPath(pathname: string) {

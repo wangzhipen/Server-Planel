@@ -13,8 +13,7 @@ import {
   Search,
 } from "lucide-react";
 import { v8Api, type V8ServiceActionRequest } from "@/api/v8";
-import { hasCapabilityMatrix } from "@/api/capabilities";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -46,6 +45,7 @@ import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { useI18n } from "@/i18n";
 import { actionLabel, statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
+import { hasCapability } from "@/api/capabilities";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 
 function statusVariant(status?: string) {
@@ -87,7 +87,7 @@ export function ServicesPage({
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const activeHostId = preferredHostId || selectedHostId;
   const { toast } = useToast();
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
       v8Api
         .listHosts({ signal })
@@ -107,7 +107,7 @@ export function ServicesPage({
   const selectedHost = hosts.data?.hosts.find(
     (host) => host.id === activeHostId,
   );
-  const services = useAsync(
+  const services = useV8Query(
     (signal) =>
       activeHostId
         ? v8Api
@@ -123,7 +123,7 @@ export function ServicesPage({
       dedupKey: activeHostId ? `services-list:${activeHostId}` : undefined,
     },
   );
-  const capabilities = useAsync(
+  const capabilities = useV8Query(
     (signal) =>
       activeHostId
         ? v8Api
@@ -139,16 +139,20 @@ export function ServicesPage({
       dedupKey: activeHostId
         ? `services-capabilities:${activeHostId}`
         : undefined,
+      cacheTtlMs: 5000,
     },
   );
   const connectionMode = String(
     selectedHost?.connectionMode || "agent",
   ).toLowerCase();
+  const agent = capabilities.data?.agent;
   const capabilityReady = Boolean(
     activeHostId &&
     capabilities.data &&
     !capabilities.error &&
-    hasCapabilityMatrix(capabilities.data.capabilityMatrix, "services"),
+    (connectionMode === "direct" || agent?.status === "online") &&
+    (connectionMode === "direct" ||
+      hasCapability(agent?.capabilities, "services")),
   );
   const availabilityState = resolveHostAvailability({
     hostsLoaded: Boolean(hosts.data),
@@ -157,7 +161,7 @@ export function ServicesPage({
     selectedHostExists: Boolean(selectedHost),
     connectionMode,
     hostStatus: readHostStatus(selectedHost),
-    agentStatus: capabilities.data?.agent.status,
+    agentStatus: agent?.status,
     capabilityReady,
     capabilityKnown: Boolean(capabilities.data && !capabilities.error),
   });
@@ -170,7 +174,7 @@ export function ServicesPage({
       ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "services", connectionMode }) || errorMessage(capabilities.error, t)
         : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "services", connectionMode }));
   const [logsService, setLogsService] = useState<string | null>(null);
-  const logs = useAsync(
+  const logs = useV8Query(
     (signal) =>
       logsService && activeHostId
         ? v8Api

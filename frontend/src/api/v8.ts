@@ -8,17 +8,6 @@ import type {
   V8AIProviderList,
   V8AIProviderResult,
   V8DashboardOperations,
-  V8MonitoringComponentRequest,
-  V8MonitoringComponentResult,
-  V8MonitoringEnableRequest,
-  V8MonitoringHost,
-  V8MonitoringHostResult,
-  V8MonitoringPreflightRequest,
-  V8MonitoringPreflightResult,
-  V8MonitoringSettings,
-  V8MonitoringSettingsResult,
-  V8MonitoringSummary,
-  V8MonitoringTrends,
   V8DeploymentCatalog,
   V8DeploymentConfirmRequest,
   V8DeploymentCreateRequest,
@@ -70,11 +59,20 @@ import type {
   V8BackupSource,
   V8BackupStorage,
   V8BackupStorageList,
+  V8DatabaseBackups,
+  V8DatabaseConfirm,
+  V8DatabasePassword,
+  V8DatabaseRequest,
+  V8DatabaseResponse,
+  V8DatabaseResult,
   V8DockerSnapshot,
   V8DockerAction,
   V8Host,
   V8HostInput,
   V8HostCapabilities,
+  V8HostWorkspace,
+  V8HostOperationRequest,
+  V8HostOperationResult,
   V8HostList,
   V8HostResult,
   V8CredentialInput,
@@ -92,6 +90,7 @@ import type {
   V8ServiceActionRequest,
   V8ServiceList,
   V8Result,
+  V8SoftwareCompatibility,
 } from "./generated/v8";
 
 type V8Client = typeof SERVER_PANEL_V8_API;
@@ -108,17 +107,6 @@ export type {
   V8AIProviderList,
   V8AIProviderResult,
   V8DashboardOperations,
-  V8MonitoringComponentRequest,
-  V8MonitoringComponentResult,
-  V8MonitoringEnableRequest,
-  V8MonitoringHost,
-  V8MonitoringHostResult,
-  V8MonitoringPreflightRequest,
-  V8MonitoringPreflightResult,
-  V8MonitoringSettings,
-  V8MonitoringSettingsResult,
-  V8MonitoringSummary,
-  V8MonitoringTrends,
   V8DeploymentCatalog,
   V8DeploymentConfirmRequest,
   V8DeploymentCreateRequest,
@@ -170,11 +158,20 @@ export type {
   V8BackupSource,
   V8BackupStorage,
   V8BackupStorageList,
+  V8DatabaseBackups,
+  V8DatabaseConfirm,
+  V8DatabasePassword,
+  V8DatabaseRequest,
+  V8DatabaseResponse,
+  V8DatabaseResult,
   V8DockerSnapshot,
   V8DockerAction,
   V8Host,
   V8HostInput,
   V8HostCapabilities,
+  V8HostWorkspace,
+  V8HostOperationRequest,
+  V8HostOperationResult,
   V8HostList,
   V8HostResult,
   V8CredentialInput,
@@ -192,10 +189,32 @@ export type {
   V8ServiceActionRequest,
   V8ServiceList,
   V8Result,
+  V8SoftwareCompatibility,
 };
 
 export const v8Api: V8Client = globalThis.SERVER_PANEL_V8_API;
 export const V8_CONTRACT_HASH = v8Api.contractHash;
+
+// WebSocket endpoints are part of the V8 transport contract as well. Keep
+// URL construction beside the typed client so pages cannot drift back to a
+// removed compatibility transport.
+export function v8TerminalURL(hostId: string, mode?: string) {
+  const encoded = encodeURIComponent(hostId);
+  return String(mode).toLowerCase() === "direct"
+    ? `/ws/v8/terminal?hostId=${encoded}`
+    : `/ws/v8/agent?hostId=${encoded}&purpose=shell`;
+}
+
+export function v8FileURL(hostId: string, mode?: string) {
+  const encoded = encodeURIComponent(hostId);
+  return String(mode).toLowerCase() === "direct"
+    ? `/ws/v8/files?hostId=${encoded}`
+    : `/ws/v8/agent?hostId=${encoded}&purpose=file`;
+}
+
+export function v8DatabaseBackupURL(hostId: string, backupId: string) {
+  return `/api/v8/hosts/${encodeURIComponent(hostId)}/database/backups/${encodeURIComponent(backupId)}/download`;
+}
 
 export type V8AIProviderRecord = Record<string, unknown>;
 

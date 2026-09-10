@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, Loader2, RefreshCw, Search } from "lucide-react";
-import { coreApi } from "@/api/core";
 import { v8Api } from "@/api/v8";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
@@ -76,16 +75,16 @@ export function GlobalSearchPage({
   const [query, setQuery] = useState(
     () => new URLSearchParams(window.location.search).get("q") || "",
   );
-  const snapshot = useAsync(
+  const snapshot = useV8Query(
     async (signal) => {
       const [hosts, tasks, deployments, plugins, services, appTemplates, appInstances, websites] =
         await Promise.allSettled([
-          coreApi
+          v8Api
             .listHosts({ signal })
             .then((response) =>
               requireSuccess(response, t("search.sourceFailed")),
             ),
-          coreApi
+          v8Api
             .listTasks({ signal })
             .then((response) =>
               requireSuccess(response, t("search.sourceFailed")),
@@ -110,8 +109,8 @@ export function GlobalSearchPage({
           v8Api.listAppTemplates({ signal }).then((response) => requireSuccess(response, t("search.sourceFailed"))),
           v8Api.listAppInstances({ signal, query: selectedHostId ? `?hostId=${encodeURIComponent(selectedHostId)}` : "" }).then((response) => requireSuccess(response, t("search.sourceFailed"))),
           selectedHostId
-            ? coreApi
-                .runOperation(
+            ? v8Api
+                .runHostOperation(
                   selectedHostId,
                   "website",
                   { area: "website", action: "list" },

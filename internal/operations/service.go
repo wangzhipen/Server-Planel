@@ -239,6 +239,13 @@ func (s *Service) runDirect(ctx context.Context, user hosts.User, host hosts.Hos
 	processes, ports := structuredOperation(request.Area, request.Action, output)
 	result := Result{Area: request.Area, Action: request.Action, Output: output, Source: "direct", Processes: processes, Ports: ports}
 	if err != nil {
+		// `systemctl status` deliberately exits non-zero for an inactive or
+		// failed unit. Preserve that diagnostic as a successful read so callers
+		// can render the real service state instead of misclassifying it as an
+		// unavailable host operation.
+		if request.Area == "services" && request.Action == "status" && strings.TrimSpace(output) != "" {
+			return result, nil
+		}
 		return result, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	return result, nil
@@ -585,6 +592,10 @@ func windowsCommand(request protocol.OperationRequest) (string, error) {
 				serviceAction = "restart"
 			}
 			command = serviceAction + "-Service -Name " + name
+		case "enable":
+			command = "Set-Service -Name " + name + " -StartupType Automatic"
+		case "disable":
+			command = "Set-Service -Name " + name + " -StartupType Disabled"
 		case "logs":
 			command = "Get-WinEvent -LogName System -MaxEvents 100 | Format-List TimeCreated,Id,ProviderName,Message"
 		default:

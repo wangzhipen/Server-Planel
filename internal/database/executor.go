@@ -120,6 +120,13 @@ func (e *SSHExecutor) Execute(ctx context.Context, request protocol.DatabaseRequ
 		output, err = client.Run(ctx, "export "+environmentName+"="+shellQuote(request.AdminPassword)+"; "+command)
 	}
 	if err != nil {
+		// SSH execution errors are deliberately classified without returning
+		// remote stderr verbatim. A missing client is a normal capability state
+		// on a host and must not be shown as an unexplained server failure.
+		failure := strings.ToLower(err.Error() + "\n" + output)
+		if strings.Contains(failure, "command not found") || strings.Contains(failure, "not found") || strings.Contains(failure, "no such file or directory") {
+			return protocol.DatabaseResponse{}, fmt.Errorf("%w: selected database client is unavailable", ErrNotInstalled)
+		}
 		return protocol.DatabaseResponse{}, fmt.Errorf("database operation failed: %w", err)
 	}
 	return ParseResponse(request, output), nil

@@ -21,6 +21,11 @@ var (
 	ErrSession = errors.New("agent tunnel session is unavailable")
 )
 
+// dispatchBackpressureTimeout bounds how long a peer can stop consuming a
+// session queue. Once exceeded the peer is closed, which unblocks the HTTP
+// read loop and lets the normal disconnect cleanup release every channel.
+const dispatchBackpressureTimeout = 2 * time.Second
+
 type agentAuthenticator interface {
 	Authenticate(context.Context, string, string, string) (agent.Record, error)
 }
@@ -35,6 +40,7 @@ type Manager struct {
 	peers      map[string]*peer
 	channels   map[string]*channel
 	disconnect func(string)
+	state      func(string, string, bool)
 	upgrader   websocket.Upgrader
 }
 
@@ -44,12 +50,26 @@ func (m *Manager) SetDisconnectHandler(handler func(string)) {
 	m.mu.Unlock()
 }
 
+// SetStateHandler reports authenticated peer replacement and disconnects with
+// the Agent and Host identity. It is deliberately separate from the legacy
+// interruption callback so connection state can be observed without changing
+// task cancellation semantics.
+func (m *Manager) SetStateHandler(handler func(agentID, hostID string, online bool)) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.state = handler
+	m.mu.Unlock()
+}
+
 type peer struct {
-	agentID string
-	hostID  string
-	ws      *websocket.Conn
-	writeMu sync.Mutex
-	done    chan struct{}
+	agentID  string
+	hostID   string
+	ws       *websocket.Conn
+	writeMu  sync.Mutex
+	done     chan struct{}
+	doneOnce sync.Once
 }
 type channel struct {
 	session  agentsession.Session
@@ -131,6 +151,7 @@ func (m *Manager) replace(next *peer) {
 	}
 	m.peers[next.agentID] = next
 	handler := m.disconnect
+	state := m.state
 	m.mu.Unlock()
 	if previous != nil {
 		previous.close()
@@ -140,6 +161,12 @@ func (m *Manager) replace(next *peer) {
 		if handler != nil {
 			handler(next.agentID)
 		}
+		if state != nil {
+			state(previous.agentID, previous.hostID, false)
+		}
+	}
+	if state != nil {
+		state(next.agentID, next.hostID, true)
 	}
 }
 func (m *Manager) remove(value *peer) {
@@ -153,12 +180,16 @@ func (m *Manager) remove(value *peer) {
 		m.closeAgentChannelsLocked(value.agentID)
 	}
 	handler := m.disconnect
+	state := m.state
 	m.mu.Unlock()
 	if current && m.sessions != nil {
 		m.sessions.CloseAgent(value.agentID)
 	}
 	if current && handler != nil {
 		handler(value.agentID)
+	}
+	if current && state != nil {
+		state(value.agentID, value.hostID, false)
 	}
 	value.close()
 }
@@ -182,12 +213,13 @@ func (m *Manager) Online(agentID string) bool {
 	return ok
 }
 func (p *peer) close() {
-	select {
-	case <-p.done:
-	default:
+	if p == nil {
+		return
+	}
+	p.doneOnce.Do(func() {
 		close(p.done)
 		_ = p.ws.Close()
-	}
+	})
 }
 func (p *peer) write(frame protocol.TunnelFrame) error {
 	p.writeMu.Lock()
@@ -197,20 +229,30 @@ func (p *peer) write(frame protocol.TunnelFrame) error {
 }
 func (m *Manager) dispatch(agentID string, frame protocol.TunnelFrame) bool {
 	m.mu.RLock()
+	peer, peerOK := m.peers[agentID]
 	item, ok := m.channels[frame.SessionID]
 	m.mu.RUnlock()
-	if !ok || item.session.AgentID != agentID {
+	if !peerOK || peer == nil || !ok || item.session.AgentID != agentID {
 		return false
 	}
 	select {
+	case <-peer.done:
+		return false
 	case <-item.done:
 		return false
 	default:
 	}
+	timer := time.NewTimer(dispatchBackpressureTimeout)
+	defer timer.Stop()
 	select {
 	case item.incoming <- frame:
 		return true
+	case <-peer.done:
+		return false
 	case <-item.done:
+		return false
+	case <-timer.C:
+		peer.close()
 		return false
 	}
 }
@@ -230,7 +272,15 @@ func (m *Manager) Open(session agentsession.Session) (*Channel, error) {
 	item := &channel{session: session, incoming: make(chan protocol.TunnelFrame, 32), done: make(chan struct{})}
 	m.channels[session.ID] = item
 	m.mu.Unlock()
-	if err := peer.write(protocol.TunnelFrame{Type: "open", SessionID: session.ID, Purpose: string(session.Purpose)}); err != nil {
+	requestID := session.RequestID
+	if requestID == "" {
+		requestID = session.ID
+	}
+	channelType := session.ChannelType
+	if channelType == "" {
+		channelType = string(session.Purpose)
+	}
+	if err := peer.write(protocol.TunnelFrame{Type: "open", SessionID: session.ID, RequestID: requestID, ChannelType: channelType, Purpose: string(session.Purpose)}); err != nil {
 		m.Close(session.ID)
 		return nil, err
 	}
@@ -258,6 +308,12 @@ func (c *Channel) Send(frame protocol.TunnelFrame) error {
 	c.manager.mu.RUnlock()
 	if peer == nil {
 		return ErrOffline
+	}
+	if frame.RequestID == "" {
+		frame.RequestID = c.value.session.RequestID
+	}
+	if frame.ChannelType == "" {
+		frame.ChannelType = c.value.session.ChannelType
 	}
 	return peer.write(frame)
 }

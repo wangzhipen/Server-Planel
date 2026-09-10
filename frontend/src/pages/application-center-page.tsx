@@ -18,7 +18,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { v8Api, type V8AppInstance, type V8AppTemplate } from "@/api/v8";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { useToast } from "@/components/ui/toast";
 import { PageHeader } from "@/components/page-header";
@@ -120,7 +120,7 @@ function CatalogView({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
-  const catalog = useAsync(
+  const catalog = useV8Query(
     (signal) =>
       v8Api.listAppTemplates({
         signal,
@@ -255,12 +255,12 @@ function TemplateView({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(1);
-  const template = useAsync(
+  const template = useV8Query(
     (signal) => v8Api.getAppTemplate(id, { signal }),
     [id],
     { passSignal: true, dedupKey: `app-template:${id}` },
   );
-  const hosts = useAsync((signal) => v8Api.listHosts({ signal }), [], {
+  const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], {
     passSignal: true,
     dedupKey: "app-hosts",
   });
@@ -718,7 +718,7 @@ function InstalledView({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [hostId, setHostId] = useState("");
   const [status, setStatus] = useState("");
   const [category, setCategory] = useState("");
-  const hosts = useAsync((signal) => v8Api.listHosts({ signal }), [], {
+  const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], {
     passSignal: true,
     dedupKey: "app-installed-hosts",
   });
@@ -727,7 +727,7 @@ function InstalledView({ onNavigate }: { onNavigate: (path: string) => void }) {
   if (status) query.set("status", status);
   if (category) query.set("category", category);
   const queryString = query.toString();
-  const instances = useAsync(
+  const instances = useV8Query(
     (signal) =>
       v8Api.listAppInstances({
         signal,
@@ -832,13 +832,13 @@ function InstanceView({
   const [uninstallOpen, setUninstallOpen] = useState(false);
   const [deleteData, setDeleteData] = useState(false);
   const [pendingAction, setPendingAction] = useState("");
-  const instance = useAsync(
+  const instance = useV8Query(
     (signal) => v8Api.getAppInstance(id, { signal }),
     [id],
     { passSignal: true, dedupKey: `app-instance:${id}` },
   );
   const item = instance.data?.instance;
-  const task = useAsync(
+  const task = useV8Query(
     (signal) =>
       item?.deploymentTaskId
         ? v8Api.getDeployment(item.deploymentTaskId, { signal })
@@ -852,7 +852,7 @@ function InstanceView({
         : undefined,
     },
   );
-  const template = useAsync(
+  const template = useV8Query(
     (signal) =>
       item?.templateId
         ? v8Api.getAppTemplate(item.templateId, { signal })
@@ -866,12 +866,12 @@ function InstanceView({
         : undefined,
     },
   );
-  const logs = useAsync(
+  const logs = useV8Query(
     (signal) => v8Api.getAppLogs(id, { signal, query: "?tail=500" }),
     [id],
     { passSignal: true, dedupKey: `app-logs:${id}` },
   );
-  const history = useAsync(
+  const history = useV8Query(
     (signal) => v8Api.listAppDeployments(id, { signal }),
     [id],
     { passSignal: true, dedupKey: `app-deployments:${id}` },
@@ -1304,7 +1304,7 @@ function ConfigurationCard({
       }),
     ),
   );
-  const template = useAsync(
+  const template = useV8Query(
     (signal) => v8Api.getAppTemplate(instance.templateId, { signal }),
     [instance.templateId],
     {

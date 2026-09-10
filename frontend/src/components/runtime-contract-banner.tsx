@@ -1,5 +1,5 @@
 import { AlertTriangle, CheckCircle2, RefreshCw, ShieldCheck } from "lucide-react";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { compareRuntimeContract, getRuntimeManifest } from "@/api/runtime";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,7 @@ import { useI18n } from "@/i18n";
 
 export function RuntimeContractBanner() {
   const { t } = useI18n();
-  const runtime = useAsync(getRuntimeManifest, []);
+  const runtime = useV8Query(getRuntimeManifest, []);
   const state = runtime.data ? compareRuntimeContract(runtime.data) : undefined;
   if (runtime.loading) return <div className="mb-6 h-11 animate-pulse rounded-xl bg-muted" />;
 
