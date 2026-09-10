@@ -12,7 +12,16 @@ try {
     $changed = @()
     $gitErrorAction = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    $changed += @(git diff --name-only HEAD -- '*.go' 'go.mod' 'go.sum' 2>$null)
+    $upstream = @(git rev-parse --verify --quiet '@{upstream}' 2>$null | Select-Object -First 1)
+    $mergeBase = $null
+    if ($upstream.Count -gt 0 -and $upstream[0]) {
+        $mergeBase = @(git merge-base HEAD $upstream[0] 2>$null | Select-Object -First 1)
+    }
+    if ($mergeBase) {
+        $changed += @(git diff --name-only "$mergeBase...HEAD" -- '*.go' 'go.mod' 'go.sum' 2>$null)
+    } else {
+        $changed += @(git diff --name-only HEAD -- '*.go' 'go.mod' 'go.sum' 2>$null)
+    }
     $changed += @(git diff --cached --name-only -- '*.go' 'go.mod' 'go.sum' 2>$null)
     $changed += @(git ls-files --others --exclude-standard -- '*.go' 'go.mod' 'go.sum' 2>$null)
     $ErrorActionPreference = $gitErrorAction

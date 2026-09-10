@@ -20,6 +20,81 @@ try {
         $timer.Stop()
         Write-Host ("{0}: PASS ({1:n2}s, cache={2})" -f $Name, $timer.Elapsed.TotalSeconds, $CacheMode)
     }
+    function Invoke-ParallelGoSteps {
+        param([string]$CacheMode = 'normal')
+
+        # Go test, vet and release-target compilation share read-only source and
+        # cache inputs. Running these independent checks together removes the
+        # serial wait while preserving every command and its failure semantics.
+        $cpuCount = [Environment]::ProcessorCount
+        $freeMemoryGB = $null
+        try {
+            $freeMemoryKB = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).FreePhysicalMemory
+            if ($freeMemoryKB) { $freeMemoryGB = [double]$freeMemoryKB / 1MB }
+        } catch {
+            # Non-Windows shells may not expose Win32_OperatingSystem; CPU-only
+            # gating still provides a conservative fallback.
+        }
+        if ($cpuCount -lt 4 -or ($null -ne $freeMemoryGB -and $freeMemoryGB -lt 2)) {
+            Write-Host ("parallel Go steps disabled (cpu={0}, freeMemoryGB={1}); using bounded serial execution" -f $cpuCount, $freeMemoryGB)
+            Invoke-Step 'go test' { & go test ./... } $CacheMode
+            Invoke-Step 'go vet' { & go vet ./... } $CacheMode
+            Invoke-Step 'release binaries (panel, agent, panelctl)' { & go build ./cmd/panel ./cmd/agent ./cmd/panelctl } $CacheMode
+            return
+        }
+        $jobs = @(
+            (Start-Job -ArgumentList @($repo, 'go test', 'test') -ScriptBlock {
+                param($root, $step, $kind)
+                $timer = [Diagnostics.Stopwatch]::StartNew()
+                Set-Location $root
+                $output = & go test ./... 2>&1
+                $exitCode = $LASTEXITCODE
+                $timer.Stop()
+                [pscustomobject]@{ Step = $step; Kind = $kind; ExitCode = $exitCode; Seconds = $timer.Elapsed.TotalSeconds; Output = ($output | Out-String) }
+            })
+            (Start-Job -ArgumentList @($repo, 'go vet', 'vet') -ScriptBlock {
+                param($root, $step, $kind)
+                $timer = [Diagnostics.Stopwatch]::StartNew()
+                Set-Location $root
+                $output = & go vet ./... 2>&1
+                $exitCode = $LASTEXITCODE
+                $timer.Stop()
+                [pscustomobject]@{ Step = $step; Kind = $kind; ExitCode = $exitCode; Seconds = $timer.Elapsed.TotalSeconds; Output = ($output | Out-String) }
+            })
+            (Start-Job -ArgumentList @($repo, 'release binaries (panel, agent, panelctl)', 'build') -ScriptBlock {
+                param($root, $step, $kind)
+                $timer = [Diagnostics.Stopwatch]::StartNew()
+                Set-Location $root
+                $output = & go build ./cmd/panel ./cmd/agent ./cmd/panelctl 2>&1
+                $exitCode = $LASTEXITCODE
+                $timer.Stop()
+                [pscustomobject]@{ Step = $step; Kind = $kind; ExitCode = $exitCode; Seconds = $timer.Elapsed.TotalSeconds; Output = ($output | Out-String) }
+            })
+        )
+        $completed = @(Wait-Job -Job $jobs -Timeout 900)
+        $pending = @($jobs | Where-Object { $_.State -notin @('Completed', 'Failed', 'Stopped') })
+        if ($pending.Count -gt 0) {
+            $pending | Stop-Job -Force -ErrorAction SilentlyContinue
+            $pending | Remove-Job -Force -ErrorAction SilentlyContinue
+            $jobs | Where-Object { $_ -notin $pending } | Remove-Job -Force -ErrorAction SilentlyContinue
+            throw ("parallel Go steps timed out after 900s: " + (($pending | ForEach-Object Name) -join ', '))
+        }
+        $failed = @()
+        foreach ($job in $jobs) {
+            $result = @(Receive-Job -Job $job) | Where-Object { $_.PSObject.Properties.Name -contains 'ExitCode' } | Select-Object -Last 1
+            if (-not $result) {
+                $failed += $job.Name
+                Write-Host ("{0}: FAIL (no result)" -f $job.Name)
+            } elseif ($result.ExitCode -ne 0) {
+                $failed += $result.Step
+                Write-Host ("{0}: FAIL ({1:n2}s, cache={2})`n{3}" -f $result.Step, $result.Seconds, $CacheMode, $result.Output)
+            } else {
+                Write-Host ("{0}: PASS ({1:n2}s, cache={2})" -f $result.Step, $result.Seconds, $CacheMode)
+            }
+            Remove-Job -Job $job -Force
+        }
+        if ($failed.Count -gt 0) { throw ("parallel Go steps failed: " + ($failed -join ', ')) }
+    }
     function Get-ChangedPaths() {
         $paths = @()
         $gitErrorAction = $ErrorActionPreference
@@ -35,6 +110,15 @@ try {
     }
     function Test-FrontendChanged([string[]]$Paths) {
         return @($Paths | Where-Object { $_ -match '^frontend/' }).Count -gt 0
+    }
+    function Get-AffectedRacePackages {
+        $resolved = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts/resolve-go-packages.ps1'))
+        if ($LASTEXITCODE -ne 0) { throw 'affected Go package resolver failed while selecting targeted race packages' }
+        if ($resolved -contains './...') {
+            $raceRoots = @('./internal/agentclient', './internal/agenttunnel', './internal/hostconnection', './internal/relay', './internal/remote', './internal/taskcenter', './internal/terminal')
+            return @($raceRoots | Where-Object { Test-Path (Join-Path $repo $_) })
+        }
+        return @($resolved | Where-Object { $_ -match '^\./internal/(hostconnection|agenttunnel|agentclient|relay|runtimeevent|taskcenter|remote|terminal)(/|$)' } | Sort-Object -Unique)
     }
 
     if ($Gate -eq 'fast') {
@@ -70,11 +154,17 @@ try {
         return
     }
 
-    Invoke-Step 'go test' { & go test ./... }
-    Invoke-Step 'go vet' { & go vet ./... }
-    # Tests/vet cover library correctness. Build only shippable command
-    # targets so Integration does not compile every library package twice.
-    Invoke-Step 'release binaries (panel, agent, panelctl)' { & go build ./cmd/panel ./cmd/agent ./cmd/panelctl }
+    Invoke-ParallelGoSteps
+
+    if ($Gate -eq 'integration') {
+        $racePackages = @(Get-AffectedRacePackages)
+        if ($racePackages.Count -gt 0) {
+            $env:CGO_ENABLED = '1'
+            Invoke-Step ('targeted race (' + ($racePackages -join ', ') + ')') { & go test -race -p 1 @racePackages -count=1 } 'uncached+races'
+        } else {
+            Write-Host '[targeted race] SKIP (no high-risk Go package changed)'
+        }
+    }
 
     Push-Location frontend
     try {
