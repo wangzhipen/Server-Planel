@@ -42,7 +42,10 @@ func runTunnelOnceWithFallback(ctx context.Context, config Config, handle Tunnel
 	if err != nil {
 		return err
 	}
-	attempts := []TunnelAttempt{{Transport: DirectPanelTransport, Endpoint: direct}}
+	attempts := make([]TunnelAttempt, 0, 1+len(config.RelayEndpoints)*2)
+	if !config.RelayOnly {
+		attempts = append(attempts, TunnelAttempt{Transport: DirectPanelTransport, Endpoint: direct})
+	}
 	for _, raw := range config.RelayEndpoints {
 		parsed, parseErr := remote.ValidateRelayEndpoint(raw)
 		if parseErr != nil {

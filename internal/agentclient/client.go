@@ -32,9 +32,13 @@ type Config struct {
 	// config provider without putting them in URLs.
 	RelayEndpoints  []string `json:"relayEndpoints,omitempty"`
 	RelayCredential string   `json:"relayCredential,omitempty"`
-	ProxyURL        string   `json:"proxyUrl,omitempty"`
-	NoProxy         []string `json:"noProxy,omitempty"`
-	TrustedCAPEM    string   `json:"trustedCaPem,omitempty"`
+	// RelayOnly disables the direct Panel tunnel attempt. It is required for
+	// hosts behind NAT when acceptance or production policy mandates that all
+	// interactive traffic uses the Relay path.
+	RelayOnly    bool     `json:"relayOnly,omitempty"`
+	ProxyURL     string   `json:"proxyUrl,omitempty"`
+	NoProxy      []string `json:"noProxy,omitempty"`
+	TrustedCAPEM string   `json:"trustedCaPem,omitempty"`
 }
 
 func (c Config) ValidateRegistered() error {
