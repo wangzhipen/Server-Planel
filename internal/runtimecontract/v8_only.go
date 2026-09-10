@@ -41,7 +41,10 @@ var v8OnlyMarkers = []V8OnlyMarker{
 // used by the V8 server. Keeping these values in the gate package prevents a
 // second runtime implementation from reintroducing retired transports.
 func DeprecatedTransportPrefixes() []string {
-	return []string{"/api/v4", "/api/v6", "/api/v7", "/api/transfers", "/api/users", "/api/runtime", "/ws/v4", "/agent/v4", "/legacy"}
+	return []string{
+		"/api/v4", "/api/v6", "/api/v7", "/api/transfers", "/api/users", "/api/runtime",
+		"/ws/agent", "/ws/v4", "/ws/v6", "/ws/v7", "/agent/v4", "/agent/v6", "/agent/v7", "/legacy",
+	}
 }
 
 // V8OnlyRoots are the source roots that can be shipped as the running panel.

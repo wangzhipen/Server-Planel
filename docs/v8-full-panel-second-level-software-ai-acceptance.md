@@ -194,3 +194,58 @@
 该 Agent 不是本仓库当前 V8 Go Agent，不能通过修改 Panel 协议代码自动兼容。迁移必须在 Panel 正式 HTTP/WS 监听并完成 V8 Enrollment 后，用当前 `server-panel-agent` 二进制和注册凭据替换远端 unit，再重启并验证 `/agent/v8/tunnel`、心跳、能力和心跳过期；本轮没有在端点未监听时执行会中断现有服务的远端写配置。
 
 最终 SSE 边界修复后的 Full Gate 复跑：Go test 50.27s、vet 47.73s、build 50.24s、uncached test 55.59s、`CGO_ENABLED=1 go test -race -p 1 ./... -count=1` 302.39s；前端 typecheck 7.89s、65 项测试、生产构建、Panel/资源/Contract/Manifest/V8-only 均再次通过。最终提交为 `b67c067`，文档补充提交随后推送到 `feature/v8-final-hardening`。
+
+## 2026-09-10 V8 GO AGENT CONTROLLED MIGRATION
+
+本轮以 `9de6812` 为源码基线，先在隔离数据库和隔离端口启动当前 Go
+Panel，再进行一次完整的本地 Go Agent Enrollment/隧道验收。隔离资源位于
+本机 `127.0.0.1:18090`，不代表远端生产监听；所有凭据和一次性 token 均未写入
+报告。远端 `192.168.64.125` 只执行只读审计，没有覆盖 unit、配置或二进制。
+
+| 项目 | 状态 | 证据与边界 |
+| --- | --- | --- |
+| 隔离 Panel HTTP listener | `PASS` | 当前 Go Panel 绑定 `127.0.0.1:18090`，`/health` HTTP 200，数据库/MCP 检查为 true |
+| `/api/v8/runtime` | `PASS` | 临时管理员认证后 HTTP 200；返回 `panelScheme=http`、`panelBaseURL=http://127.0.0.1:18090`、`apiBasePath=/api/v8`、`websocketScheme=ws`、`agentEndpoint=ws://127.0.0.1:18090/agent/v8/tunnel` |
+| `/ready` | `PASS` | HTTP 200，agent、agent protocol、monitoring、transfer、manifest、contract 等检查均为 true |
+| Runtime SSE | `PASS` | `curl --no-buffer` 收到 `runtime.ready`、`agent.changed` 和完整网络元数据；`text/event-stream` 正常 flush |
+| `/agent/v8/tunnel` | `PASS` | 当前 Go Agent 通过该端点建立出站 WS，Panel Agent 状态为 `online`；未引入旧路径 |
+| 旧 `/ws/agent` | `PASS` | 当前 V8 Panel 返回 HTTP 410；`/ws/v4/*`、`/ws/v6/*`、`/ws/v7/*` 同样返回 410 |
+| 当前 Go Agent 构建 | `PASS` | `server-panel-agent` v8.8.1，协议 `v8`，源码 `9de6812f43c1b17875bc0566caa369ffd03d627f`，Linux amd64 SHA-256 `29fb54619fa061825c6f378c6d17d13586f80e6537846f389f207982dbb8b266` |
+| V8 Enrollment | `PASS` | 隔离 Panel `POST /api/v8/agent/enrollment-token` 后，当前 Go Agent 注册成功并生成仅含 Panel URL/Agent ID/Host ID/凭据/版本的配置 |
+| Agent Auth / Heartbeat | `PASS` | Panel capabilities 返回 Agent `online`、版本 v8.8.1 和新鲜 `lastHeartbeat`；错误凭据路径仍由现有测试拒绝 |
+| Platform Facts | `PASS` | Agent 实际返回本机 Windows hostname、OS、版本、kernel、amd64 和 IP；监控采样 source=`agent` |
+| Agent Multiplex | `PASS` | 同一 Agent 主连接同时打开两个 shell session，均收到 `opened` 与 `pong`；关闭 A 后 B 仍收到 Agent 数据帧 |
+| HostConnectionManager | `PASS` | `/api/v8/hosts/{hostId}/capabilities`、`monitor/current` 与两路浏览器 session 均经同一 Agent 连接边界完成 |
+| Agent disconnect → offline | `PASS` | 停止隔离 Go Agent 后超过 60 秒 liveness 窗口，Panel 持久状态变为 `offline` |
+| Agent restart → recovery | `PASS` | 使用同一注册配置重新启动后，状态恢复 `online`，版本和心跳更新时间刷新 |
+| Agent → SSH failover | `NOT_EXECUTED` | 隔离主机是 Agent-only 且没有 Direct SSH 授权；不能把未配置的回退路径标记为通过 |
+| SSH → Agent recovery | `NOT_EXECUTED` | 本地隔离验收没有同时建立 Direct SSH transport |
+| 192.168.64.125 旧 Agent 只读审计 | `PASS` | CentOS 7.9、x86_64；systemd `ExecStart=/opt/server-panel-agent/agent-runtime.py`，`SERVER=https://111.230.247.203`，历史 `config.json` 为 `https://192.168.64.1:8444`；进程 active/enabled |
+| 192.168.64.125 远端 Go Agent 迁移 | `ENV_LIMITATION` | 从远端到 `192.168.64.1` 的 8080/3000/8084/8085/18084/18087/8444 均无监听，无法获得正式 V8 Enrollment；未修改旧服务以保留回滚能力 |
+| 远端旧 Python 清理 | `NOT_EXECUTED` | 只有远端 Go Agent 稳定上线、Tunnel/Failover/Restart 全部通过后才允许清理；本轮不满足前置条件 |
+| Live CentOS platform snapshot | `NOT_EXECUTED` | 远端旧 Agent 未迁移，不能用旧数据库字段替代 Agent 实际返回 |
+| 软件市场只读 | `NOT_EXECUTED` | 远端未接入当前 Go Agent；没有把 Catalog 静态条目当作 CentOS 兼容性证据 |
+| 软件安装/升级/卸载/删除/恢复写操作 | `NOT_EXECUTED` | `192.168.64.125` 不是已确认可丢弃主机，未执行破坏性操作 |
+| AI Host Context 只读 | `NOT_EXECUTED` | 本轮没有可用真实 Provider 会话；未伪造 AI 结果 |
+| AI 真实写操作 | `NOT_EXECUTED` | 没有 `DISPOSABLE=true` 主机，未执行安装或卸载 |
+| 浏览器逐模块补验 | `ENV_LIMITATION` | CUA `getState()` 仍返回 `nodeRepl.fetch request failed`；API/SSE/WS 证据不能冒充浏览器 UI 验收 |
+
+### 受控迁移结论
+
+仓库当前 V8 Agent 及 Panel 的本地隔离链路已通过 Enrollment、WS、认证、心跳、
+平台事实、Multiplex、liveness offline/recovery 和旧端点退休门禁。远端切换仍需在
+`192.168.64.1` 启动正式 V8 HTTP Panel 后重新执行：管理员获取一次性 Enrollment
+token → 在 `192.168.64.125` 的迁移目录备份 unit/env/config/runtime → 上传当前
+Go Agent 并前台预验收 → 原子更新 systemd 并重启 → 核对 Tunnel ONLINE、心跳、
+HostConnectionSnapshot、Failover/Recovery/Restart。任何一步失败都应保留旧 Python
+unit 和备份，不得直接删除或把 active 进程状态当作在线隧道。
+
+因此本轮不能输出 `V8 GO AGENT MIGRATION PASS`、`V8 FINAL SYSTEM ACCEPTANCE PASS`
+或 `V8 RELEASE READY`；这些结论需要远端 V8 Enrollment、浏览器和必要的真实业务
+矩阵补齐后才能成立。
+
+最终 Full Gate（加入旧 Agent 路径 410 门禁后的复跑）全部通过：Go test 75.65s、
+vet 48.44s、build 60.66s、uncached test 91.17s、`CGO_ENABLED=1 go test -race
+-p 1 ./... -count=1` 399.90s；前端 typecheck 10.33s、22 个测试文件/65 项测试
+7.76s、生产构建 17.29s、Panel build 16.83s；assets、Contract、Manifest 和
+V8-only gate 均通过。此次仅修改退休路径门禁和验收文档，未改变 V8 Agent 协议。
