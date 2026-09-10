@@ -367,4 +367,5 @@ V8 WebSocket guard 继续负责升级、主机准入和浏览器/Agent 协议边
 最终 Full Release Gate 也通过：未缓存 Go test `56.67s`、`CGO_ENABLED=1 go test -race
 -p 1 ./... -count=1` `314.97s`，并完成同一轮前端、Contract、Manifest 与 V8-only 检查。
 CUA 浏览器通道仍不可用，192.168.64.125 继续保持 Legacy Test Host，未执行远端切换或
-生产部署。
+生产部署。对当前可发布源码根目录执行定向敏感扫描，未发现真实 API key、私钥或长凭据
+字面量；测试哨兵与文档历史值未纳入扫描结果。
