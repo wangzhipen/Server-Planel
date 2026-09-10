@@ -221,6 +221,7 @@ Panel，再进行一次完整的本地 Go Agent Enrollment/隧道验收。隔离
 | Agent → SSH failover | `NOT_EXECUTED` | 隔离主机是 Agent-only 且没有 Direct SSH 授权；不能把未配置的回退路径标记为通过 |
 | SSH → Agent recovery | `NOT_EXECUTED` | 本地隔离验收没有同时建立 Direct SSH transport |
 | 192.168.64.125 旧 Agent 只读审计 | `PASS` | CentOS 7.9、x86_64；systemd `ExecStart=/opt/server-panel-agent/agent-runtime.py`，`SERVER=https://111.230.247.203`，历史 `config.json` 为 `https://192.168.64.1:8444`；进程 active/enabled |
+| 可达远程 Panel `111.230.247.203:8080` | `FAIL` | `/health` 虽返回 v8.9.6，但 `X-Api-Version` 仍为 `v4/v6/v7/v8`；`/api/v8/runtime` 返回 404，`/agent/v8/tunnel` 和旧 `/ws/agent` 均仅返回登录跳转，不满足本分支 V8-only 运行契约 |
 | 192.168.64.125 远端 Go Agent 迁移 | `ENV_LIMITATION` | 从远端到 `192.168.64.1` 的 8080/3000/8084/8085/18084/18087/8444 均无监听，无法获得正式 V8 Enrollment；未修改旧服务以保留回滚能力 |
 | 远端旧 Python 清理 | `NOT_EXECUTED` | 只有远端 Go Agent 稳定上线、Tunnel/Failover/Restart 全部通过后才允许清理；本轮不满足前置条件 |
 | Live CentOS platform snapshot | `NOT_EXECUTED` | 远端旧 Agent 未迁移，不能用旧数据库字段替代 Agent 实际返回 |
