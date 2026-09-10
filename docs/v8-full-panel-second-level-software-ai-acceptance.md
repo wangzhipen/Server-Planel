@@ -322,3 +322,34 @@ Core 合并或 Secure Remote Connectivity 的发布前置条件。下一阶段�
 Transport。禁止恢复 `/ws/agent`、8444、Legacy Adapter 或 Python Agent
 compatibility。当前分支完成 V8 Core 门禁后，才可从最新 `main` 创建
 `feature/v8-secure-remote-connectivity`；本节本身不执行合并、创建新分支或生产部署。
+
+## 2026-09-10 V8 CORE MERGE & SECURE REMOTE CONNECTIVITY HANDOFF
+
+本轮已完成 `feature/v8-final-hardening` → `main` 的非快进合并，合并提交为
+`8fe9bf4a6edc8fa77e2aacdfd0d02e2a986ed1f0`。合并保留 V8 当前 React、Contract、
+Gateway、Service、Repository、Executor、Go Agent、V8 WS/SSE 与迁移目录，物理移除
+无运行时依赖的旧静态资源、旧 generated core client、旧 React Core contract、旧
+V4/V6/V7/Legacy 测试及旧监控总览契约。旧入口继续由 V8 退休边界返回 `410 Gone`。
+
+合并后补齐的实际修复：
+
+- Gateway 增加受保护的 `/ws/v8` 路由注册和统一 V8 路径识别，保留原生 WebSocket
+  handler 的升级责任。
+- Agent capabilities 返回稳定 `capabilityMatrix`，区分 Agent 广告能力和 Direct SSH
+  能力，供主机与诊断页面一致消费。
+- Credential V8 contract、Go routes、前端生成客户端同步提供 list/create/update/delete，
+  并将 list 权限纠正为 `authenticated`、写操作保留 `admin`。
+- 清理前端对已退休 `coreApi` 的引用，主机选择只依赖当前 V8 React 状态；面板构建清理
+  staging 目录后只复制当前引用资源，manifest 与嵌入资源哈希已复核一致。
+
+| 验收项 | 结果 | 证据 |
+| --- | --- | --- |
+| Integration Gate | `PASS` | Go test/vet/build；前端 typecheck、69 项测试、生产构建、Panel build、assets check；Contract/Manifest/V8-only gate |
+| Full Release Gate | `PASS` | 未缓存 Go test `56.33s`；`CGO_ENABLED=1 go test -race -p 1 ./... -count=1` `389.95s` |
+| V8-only runtime | `PASS` | `go run ./cmd/v8onlygate`；旧 Agent、8444、V4/V6/V7/Legacy 运行时标记无发现 |
+| 浏览器与远端真实业务 | `未执行/环境限制` | CUA 浏览器通道仍返回 `nodeRepl.fetch request failed`；192.168.64.125 保持 Legacy Test Host，未停止或覆盖旧 Python Agent |
+| 生产部署 | `未执行` | 本轮只合并并推送代码，不部署生产 |
+
+`main` 已完成本地合并验证并将在本轮推送；随后从最新 `main` 创建并推送
+`feature/v8-secure-remote-connectivity`，用于 Panel outbound + Agent outbound → Relay
+的后续实现。远端 `192.168.64.125` 不做任何修改。
