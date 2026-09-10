@@ -33,6 +33,7 @@ import { ProviderRegistryPage } from "@/pages/provider-registry-page";
 import { UserManagementPage } from "@/pages/user-management-page";
 import { GlobalSearchPage } from "@/pages/global-search-page";
 import { NotificationsPage } from "@/pages/notifications-page";
+import { PenetrationPage } from "@/pages/penetration-page";
 import {
   AppErrorBoundary,
   RouteErrorBoundary,
@@ -148,6 +149,7 @@ function pageFor(
   if (route === "ports") return <PortsPage />;
   if (route === "cron") return <ProductCronPage />;
   if (route === "network") return <NetworkPage />;
+  if (route === "penetration") return <PenetrationPage />;
   if (route === "websites") return <ProductWebsitePage />;
   if (route === "database") return <DatabaseManagementPage />;
   if (route === "backups")

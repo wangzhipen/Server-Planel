@@ -152,9 +152,10 @@ type RegisterRequest struct {
 	Identity          Identity `json:"identity"`
 }
 type RegisterResponse struct {
-	AgentID    string `json:"agentId"`
-	HostID     string `json:"hostId"`
-	Credential string `json:"credential"`
+	AgentID        string `json:"agentId"`
+	HostID         string `json:"hostId"`
+	Credential     string `json:"credential"`
+	RelayCredential string `json:"relayCredential,omitempty"`
 }
 type HeartbeatRequest struct {
 	Envelope `json:"envelope"`

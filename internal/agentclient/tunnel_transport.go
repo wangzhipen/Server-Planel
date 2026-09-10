@@ -2,7 +2,6 @@ package agentclient
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/binary"
@@ -50,8 +49,8 @@ func runTunnelOnceWithFallback(ctx context.Context, config Config, handle Tunnel
 			attempts = append(attempts, TunnelAttempt{Transport: RelayWSSTransport, Endpoint: raw, Code: remote.RelayUnavailable})
 			continue
 		}
-		wsURL := relayURL(parsed, "/relay/v8/agent/tunnel", "wss")
-		httpURL := relayURL(parsed, "/relay/v8/agent/stream", "https")
+		wsURL := relayAgentURL(parsed, "/relay/v8/agent/tunnel", "wss", config)
+		httpURL := relayAgentURL(parsed, "/relay/v8/agent/stream", "https", config)
 		attempts = append(attempts, TunnelAttempt{Transport: RelayWSSTransport, Endpoint: wsURL}, TunnelAttempt{Transport: RelayHTTPTransport, Endpoint: httpURL})
 	}
 	var last error
@@ -84,9 +83,32 @@ func relayURL(endpoint url.URL, path, scheme string) string {
 	return endpoint.String()
 }
 
+func relayAgentURL(endpoint url.URL, path, scheme string, config Config) string {
+	value := relayURL(endpoint, path, scheme)
+	u, err := url.Parse(value)
+	if err != nil {
+		return value
+	}
+	query := u.Query()
+	query.Set("agentId", config.AgentID)
+	query.Set("hostId", config.HostID)
+	u.RawQuery = query.Encode()
+	return u.String()
+}
+
+func relayCredential(config Config) string {
+	if strings.TrimSpace(config.RelayCredential) != "" {
+		return config.RelayCredential
+	}
+	// Older enrolled Agents have only one credential. Keep them operational
+	// during migration; new enrollment responses always carry a Relay-only
+	// credential and production policy can require this field at rollout.
+	return config.Credential
+}
+
 func runTunnelWebSocket(ctx context.Context, config Config, endpoint string, handle TunnelHandler, onConnected func()) error {
 	header := http.Header{}
-	header.Set("Authorization", "Agent "+config.Credential)
+	header.Set("Authorization", "Agent "+relayCredential(config))
 	header.Set("X-V8-Actor", "agent")
 	header.Set("X-V8-Audience", "relay-agent")
 	header.Set("X-V8-Scope", "tunnel:agent")
@@ -174,13 +196,16 @@ func serveTunnelWebSocket(ctx context.Context, config Config, ws *websocket.Conn
 func runTunnelHTTPStream(ctx context.Context, config Config, endpoint string, handle TunnelHandler, onConnected func()) error {
 	initial, _ := json.Marshal(protocol.TunnelFrame{Type: "hello", RequestID: tunnelRequestID(), ChannelType: "agent", Purpose: "agent"})
 	initial = append(initial, '\n')
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(initial))
+	pipeReader, pipeWriter := io.Pipe()
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, pipeReader)
 	if err != nil {
+		_ = pipeReader.Close()
+		_ = pipeWriter.Close()
 		return err
 	}
 	request.Header.Set("Content-Type", "application/x-ndjson")
 	request.Header.Set("Accept", "application/x-ndjson")
-	request.Header.Set("Authorization", "Agent "+config.Credential)
+	request.Header.Set("Authorization", "Agent "+relayCredential(config))
 	request.Header.Set("X-V8-Actor", "agent")
 	request.Header.Set("X-V8-Audience", "relay-agent")
 	request.Header.Set("X-V8-Scope", "tunnel:agent")
@@ -188,14 +213,42 @@ func runTunnelHTTPStream(ctx context.Context, config Config, endpoint string, ha
 	if err != nil {
 		return err
 	}
+	var pipeOnce sync.Once
+	stopWriter := make(chan struct{})
+	closePipe := func(pipeErr error) {
+		pipeOnce.Do(func() {
+			if pipeErr != nil {
+				_ = pipeWriter.CloseWithError(pipeErr)
+			} else {
+				_ = pipeWriter.Close()
+			}
+		})
+	}
+	go func() {
+		if _, writeErr := pipeWriter.Write(initial); writeErr != nil {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			closePipe(ctx.Err())
+		case <-stopWriter:
+			closePipe(nil)
+		}
+	}()
 	response, err := client.Do(request)
 	if err != nil {
+		close(stopWriter)
+		closePipe(err)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		return &remote.NetworkError{Code: remote.NetworkCode(err), Err: err}
 	}
 	defer response.Body.Close()
+	defer func() {
+		close(stopWriter)
+		closePipe(nil)
+	}()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		if response.StatusCode == http.StatusUpgradeRequired || response.StatusCode == http.StatusMethodNotAllowed {
 			return &remote.NetworkError{Code: remote.WSBlocked, Err: errors.New("stream fallback rejected")}
@@ -217,22 +270,29 @@ func runTunnelHTTPStream(ctx context.Context, config Config, endpoint string, ha
 			return marshalErr
 		}
 		payload = append(payload, '\n')
-		followup, requestErr := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
-		if requestErr != nil {
-			return requestErr
-		}
-		followup.Header = request.Header.Clone()
-		result, requestErr := client.Do(followup)
-		if requestErr != nil {
-			return requestErr
-		}
-		defer result.Body.Close()
-		if result.StatusCode < 200 || result.StatusCode >= 300 {
-			return fmt.Errorf("stream frame status %d", result.StatusCode)
-		}
-		return nil
+		_, writeErr := pipeWriter.Write(payload)
+		return writeErr
 	}
-	scanner := bufio.NewScanner(io.LimitReader(response.Body, 32<<20))
+	heartbeatStop := make(chan struct{})
+	defer close(heartbeatStop)
+	go func() {
+		ticker := time.NewTicker(25 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-heartbeatStop:
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := write(protocol.TunnelFrame{Type: "ping"}); err != nil {
+					closePipe(err)
+					return
+				}
+			}
+		}
+	}()
+	scanner := bufio.NewScanner(response.Body)
 	scanner.Buffer(make([]byte, 4<<10), 1<<20)
 	for scanner.Scan() {
 		var frame protocol.TunnelFrame

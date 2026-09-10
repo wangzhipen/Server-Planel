@@ -129,6 +129,24 @@ func main() {
 	agents := agent.NewRepository(migrations.Database())
 	agentSessions := agentsession.New(hostResolver, agents)
 	agentTunnel := agenttunnel.New(agents, agentSessions)
+	relayRegisterURL := strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_REGISTER_URL"))
+	if relayRegisterURL == "" {
+		endpoints := splitCSV(os.Getenv("PANEL_V8_RELAY_ENDPOINTS"))
+		if len(endpoints) > 0 {
+			relayRegisterURL = endpoints[0]
+		}
+	}
+	if relayRaw := strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_ENDPOINTS")); relayRaw != "" {
+		relayCredential := strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_CREDENTIAL"))
+		if relayCredential == "" {
+			log.Fatalf("PANEL_V8_RELAY_CREDENTIAL is required when PANEL_V8_RELAY_ENDPOINTS is configured")
+		}
+		relayClient, relayErr := agenttunnel.NewRelayClient(agenttunnel.RelayClientConfig{Endpoints: splitCSV(relayRaw), Credential: relayCredential})
+		if relayErr != nil {
+			log.Fatalf("configure V8 Relay client: %v", relayErr)
+		}
+		agentTunnel.SetRelayConnector(relayClient)
+	}
 	dockerService := dockerservice.NewService(dockerservice.NewSQLiteStore(migrations.Database()))
 	dockerComposeRoots := parseDockerComposeRoots(os.Getenv("PANEL_V4_DOCKER_COMPOSE_ROOTS"))
 	dockerController := &dockerservice.Controller{Hosts: hostResolver, Agents: agents, Sessions: agentSessions, Tunnel: agentTunnel, Store: dockerService, ComposeRoots: dockerComposeRoots, Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}
@@ -489,7 +507,7 @@ func main() {
 	directFileHandler := &directfile.Handler{Auth: authService, Direct: directResolver, SSH: hostConnections, HostKey: hostKeyCallback, Roots: parseDirectFileRoots(os.Getenv("PANEL_V4_DIRECT_ALLOWED_ROOTS")), Audit: auditService}
 	databaseBackups := databaseservice.NewSQLiteBackupStore(migrations.Database())
 	databaseService.SetBackupStore(databaseBackups)
-	services := web.Services{Database: migrations.Database(), Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, HostConnections: hostConnections, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService, V8Only: true}
+	services := web.Services{Database: migrations.Database(), Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, HostConnections: hostConnections, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService, RelayRegisterURL: relayRegisterURL, RelayPanelCredential: strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_CREDENTIAL")), V8Only: true}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	panelHandler := web.NewServer(services)
 	schedulerContext, schedulerCancel := context.WithCancel(context.Background())

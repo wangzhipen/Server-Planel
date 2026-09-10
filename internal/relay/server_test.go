@@ -1,0 +1,77 @@
+package relay
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
+	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	"github.com/gorilla/websocket"
+)
+
+func TestRelayWebSocketBridgesPanelAndAgentWithActorIsolation(t *testing.T) {
+	broker, err := NewBroker(Limits{IdleTimeout: time.Minute, MaxLifetime: time.Hour}, remote.DefaultTargetPolicy(), []Endpoint{{NodeID: "primary", URL: "https://relay.example"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = broker.RegisterAgent("agent-1", "host-1", "machine-1", "agent-secret", "primary"); err != nil {
+		t.Fatal(err)
+	}
+	server, err := NewServer(ServerConfig{Broker: broker, PanelCredential: "panel-secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpServer := httptest.NewTLSServer(server)
+	defer httpServer.Close()
+	dialer := websocket.Dialer{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
+	agentURL := "wss" + httpServer.URL[len("https"):] + agentTunnelPath + "?agentId=agent-1&hostId=host-1"
+	agentWS, response, err := dialer.Dial(agentURL, authHeaders("Agent agent-secret", "agent", "relay-agent", "tunnel:agent"))
+	if err != nil {
+		t.Fatalf("agent dial status=%v: %v", response, err)
+	}
+	defer agentWS.Close()
+	client, err := agenttunnel.NewRelayClient(agenttunnel.RelayClientConfig{Endpoints: []string{httpServer.URL}, Credential: "panel-secret", TestMode: true, Dialer: &dialer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	channel, err := client.Open(context.Background(), agentsession.Session{ID: "panel-session", UserID: "user-1", HostID: "host-1", AgentID: "agent-1", RequestID: "req-1", ChannelType: "terminal", Purpose: agentsession.Shell})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var open protocol.TunnelFrame
+	_ = agentWS.SetReadDeadline(time.Now().Add(time.Second))
+	if err = agentWS.ReadJSON(&open); err != nil || open.Type != "open" {
+		t.Fatalf("agent open=%#v err=%v", open, err)
+	}
+	if err = channel.Send(protocol.TunnelFrame{Type: "data", SessionID: "panel-session", Payload: json.RawMessage(`{"input":"hostname"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	var inbound protocol.TunnelFrame
+	_ = agentWS.SetReadDeadline(time.Now().Add(time.Second))
+	if err = agentWS.ReadJSON(&inbound); err != nil || inbound.Type != "data" || inbound.SessionID != open.SessionID {
+		t.Fatalf("agent inbound=%#v err=%v", inbound, err)
+	}
+	if err = agentWS.WriteJSON(protocol.TunnelFrame{Type: "data", SessionID: open.SessionID, Payload: json.RawMessage(`{"output":"node"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	got, err := channel.Receive(ctx)
+	if err != nil || string(got.Payload) != `{"output":"node"}` || got.SessionID != "panel-session" {
+		t.Fatalf("panel inbound=%#v err=%v", got, err)
+	}
+	if err = channel.Send(protocol.TunnelFrame{Type: "data", SessionID: "other-session", Payload: []byte("no")}); err == nil {
+		t.Fatal("channel accepted a foreign session id")
+	}
+}
+
+func authHeaders(auth, actor, audience, scope string) http.Header {
+	return http.Header{"Authorization": []string{auth}, "X-V8-Actor": []string{actor}, "X-V8-Audience": []string{audience}, "X-V8-Scope": []string{scope}}
+}

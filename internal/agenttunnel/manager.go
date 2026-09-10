@@ -31,6 +31,15 @@ type agentAuthenticator interface {
 }
 type sessionCloser interface{ CloseAgent(string) }
 
+// RelayConnector is the production fallback used when an Agent is not
+// directly connected to Panel. Implementations own their outbound Relay
+// connection and return the same purpose-bound Channel abstraction.
+type RelayConnector interface {
+	Open(context.Context, agentsession.Session) (*Channel, error)
+	Close(string)
+	Online(string) bool
+}
+
 // Manager keeps one outbound connection per authenticated Agent identity.
 // Any replacement atomically closes the old peer before accepting traffic.
 type Manager struct {
@@ -41,6 +50,7 @@ type Manager struct {
 	channels   map[string]*channel
 	disconnect func(string)
 	state      func(string, string, bool)
+	relay      RelayConnector
 	upgrader   websocket.Upgrader
 }
 
@@ -63,6 +73,15 @@ func (m *Manager) SetStateHandler(handler func(agentID, hostID string, online bo
 	m.mu.Unlock()
 }
 
+func (m *Manager) SetRelayConnector(connector RelayConnector) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.relay = connector
+	m.mu.Unlock()
+}
+
 type peer struct {
 	agentID  string
 	hostID   string
@@ -82,7 +101,10 @@ type channel struct {
 type Channel struct {
 	manager *Manager
 	value   *channel
+	relay   *relayChannel
 }
+
+func (c *Channel) IsRelay() bool { return c != nil && c.relay != nil }
 
 func New(agents agentAuthenticator, sessions sessionCloser) *Manager {
 	return &Manager{agents: agents, sessions: sessions, peers: map[string]*peer{}, channels: map[string]*channel{}, upgrader: websocket.Upgrader{ReadBufferSize: 4096, WriteBufferSize: 4096, CheckOrigin: agentOrigin}}
@@ -208,9 +230,10 @@ func (m *Manager) closeAgentChannelsLocked(agentID string) {
 }
 func (m *Manager) Online(agentID string) bool {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
 	_, ok := m.peers[agentID]
-	return ok
+	relay := m.relay
+	m.mu.RUnlock()
+	return ok || relay != nil && relay.Online(agentID)
 }
 func (p *peer) close() {
 	if p == nil {
@@ -259,10 +282,24 @@ func (m *Manager) dispatch(agentID string, frame protocol.TunnelFrame) bool {
 
 // Open binds a pre-authorized Agent session to the currently connected Agent.
 func (m *Manager) Open(session agentsession.Session) (*Channel, error) {
+	return m.OpenContext(context.Background(), session)
+}
+
+func (m *Manager) OpenContext(ctx context.Context, session agentsession.Session) (*Channel, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	m.mu.Lock()
 	peer := m.peers[session.AgentID]
+	relay := m.relay
 	if peer == nil {
 		m.mu.Unlock()
+		if relay != nil {
+			return relay.Open(ctx, session)
+		}
 		return nil, ErrOffline
 	}
 	if _, exists := m.channels[session.ID]; exists {
@@ -280,15 +317,39 @@ func (m *Manager) Open(session agentsession.Session) (*Channel, error) {
 	if channelType == "" {
 		channelType = string(session.Purpose)
 	}
-	if err := peer.write(protocol.TunnelFrame{Type: "open", SessionID: session.ID, RequestID: requestID, ChannelType: channelType, Purpose: string(session.Purpose)}); err != nil {
+	openFrame := protocol.TunnelFrame{Type: "open", SessionID: session.ID, RequestID: requestID, ChannelType: channelType, Purpose: string(session.Purpose)}
+	if session.Target != "" {
+		openFrame.Payload = MarshalPayload(struct {
+			Target string `json:"target"`
+			Scheme string `json:"scheme,omitempty"`
+		}{Target: session.Target, Scheme: session.TargetScheme})
+	}
+	if err := peer.write(openFrame); err != nil {
 		m.Close(session.ID)
+		if relay != nil {
+			if fallback, fallbackErr := relay.Open(ctx, session); fallbackErr == nil {
+				return fallback, nil
+			} else {
+				return nil, errors.Join(err, fallbackErr)
+			}
+		}
 		return nil, err
 	}
 	return &Channel{manager: m, value: item}, nil
 }
 func (c *Channel) Receive(ctx context.Context) (protocol.TunnelFrame, error) {
-	if c == nil || c.value == nil {
+	if c == nil || c.value == nil && c.relay == nil {
 		return protocol.TunnelFrame{}, ErrSession
+	}
+	if c.relay != nil {
+		select {
+		case <-ctx.Done():
+			return protocol.TunnelFrame{}, ctx.Err()
+		case <-c.relay.done:
+			return protocol.TunnelFrame{}, ErrSession
+		case frame := <-c.relay.incoming:
+			return frame, nil
+		}
 	}
 	select {
 	case <-ctx.Done():
@@ -300,7 +361,22 @@ func (c *Channel) Receive(ctx context.Context) (protocol.TunnelFrame, error) {
 	}
 }
 func (c *Channel) Send(frame protocol.TunnelFrame) error {
-	if c == nil || c.value == nil || frame.SessionID != c.value.session.ID {
+	if c == nil || c.value == nil && c.relay == nil {
+		return ErrSession
+	}
+	if c.relay != nil {
+		if frame.SessionID != c.relay.session.ID {
+			return ErrSession
+		}
+		if frame.RequestID == "" {
+			frame.RequestID = c.relay.session.RequestID
+		}
+		if frame.ChannelType == "" {
+			frame.ChannelType = c.relay.session.ChannelType
+		}
+		return c.relay.write(frame)
+	}
+	if frame.SessionID != c.value.session.ID {
 		return ErrSession
 	}
 	c.manager.mu.RLock()
@@ -331,6 +407,14 @@ func (m *Manager) Close(sessionID string) {
 	m.mu.Unlock()
 	if item != nil && peer != nil {
 		_ = peer.write(protocol.TunnelFrame{Type: "close", SessionID: sessionID})
+	}
+	if m != nil {
+		m.mu.RLock()
+		relay := m.relay
+		m.mu.RUnlock()
+		if relay != nil {
+			relay.Close(sessionID)
+		}
 	}
 }
 func agentCredential(request *http.Request) string {

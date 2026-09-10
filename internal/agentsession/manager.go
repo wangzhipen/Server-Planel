@@ -34,6 +34,8 @@ const (
 	Database   Purpose = "database"
 	RDP        Purpose = "rdp"
 	VNC        Purpose = "vnc"
+	TCP        Purpose = "tcp"
+	HTTP       Purpose = "http"
 )
 
 type hostAuthorizer interface {
@@ -44,6 +46,8 @@ type agentReader interface {
 }
 type Session struct {
 	ID, UserID, HostID, AgentID string
+	Target                      string
+	TargetScheme                string
 	RequestID                   string
 	ChannelType                 string
 	Purpose                     Purpose
@@ -126,7 +130,7 @@ func (m *Manager) Sweep() {
 }
 func validPurpose(value Purpose) bool {
 	switch value {
-	case Shell, PowerShell, File, Transfer, Operations, Software, Inventory, Docker, Database, RDP, VNC:
+	case Shell, PowerShell, File, Transfer, Operations, Software, Inventory, Docker, Database, RDP, VNC, TCP, HTTP:
 		return true
 	default:
 		return false

@@ -106,8 +106,8 @@ type agentState struct {
 
 type sessionState struct {
 	session      Session
-	panelToAgent chan []byte
-	agentToPanel chan []byte
+	panelToAgent *WeightedPriorityQueue
+	agentToPanel *WeightedPriorityQueue
 	closed       chan struct{}
 	closeOnce    sync.Once
 }
@@ -306,7 +306,7 @@ func (b *Broker) OpenSession(ctx context.Context, actor Actor, userID, hostID, a
 		return Session{}, err
 	}
 	session := Session{SessionID: sessionID, TunnelID: tunnelID, UserID: userID, HostID: hostID, AgentID: agentID, ChannelType: channelType, Target: target, Transport: transport, RelayNodeID: agent.registration.NodeID, ConnectionGeneration: agent.generation, State: hostconnection.LeaseConnecting, CreatedAt: now, LastActivityAt: now, LastHeartbeatAt: now, ExpiresAt: now.Add(b.limits.MaxLifetime)}
-	b.sessions[sessionID] = &sessionState{session: session, panelToAgent: make(chan []byte, b.limits.QueueSize), agentToPanel: make(chan []byte, b.limits.QueueSize), closed: make(chan struct{})}
+	b.sessions[sessionID] = &sessionState{session: session, panelToAgent: NewWeightedPriorityQueue(b.limits.QueueSize), agentToPanel: NewWeightedPriorityQueue(b.limits.QueueSize), closed: make(chan struct{})}
 	return session, nil
 }
 
@@ -340,6 +340,25 @@ func (b *Broker) Heartbeat(actor Actor, userID, sessionID string) error {
 	return nil
 }
 
+// HeartbeatAgent refreshes every session carried by one currently attached
+// Agent generation. Transport-level ping/pong frames do not carry a session
+// ID, so the server uses this method to keep otherwise idle sessions from
+// expiring while the Agent socket is healthy.
+func (b *Broker) HeartbeatAgent(agentID string, generation uint64) {
+	if b == nil || agentID == "" || generation == 0 {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	now := b.now().UTC()
+	for _, state := range b.sessions {
+		if state.session.AgentID == agentID && state.session.ConnectionGeneration == generation {
+			state.session.LastActivityAt = now
+			state.session.LastHeartbeatAt = now
+		}
+	}
+}
+
 func (b *Broker) Send(actor Actor, userID, sessionID string, payload []byte) error {
 	if len(payload) == 0 {
 		return nil
@@ -361,8 +380,7 @@ func (b *Broker) Send(actor Actor, userID, sessionID string, payload []byte) err
 	// deliberately non-blocking, so a slow consumer cannot hold the lock or
 	// grow memory without bound. Accounting is committed only after admission;
 	// rejected frames must not make the session appear to have transferred data.
-	select {
-	case channel <- append([]byte(nil), payload...):
+	if channel.Enqueue(framePriority(payload), payload) {
 		now := b.now().UTC()
 		state.session.LastActivityAt = now
 		if actor == ActorPanel {
@@ -371,6 +389,8 @@ func (b *Broker) Send(actor Actor, userID, sessionID string, payload []byte) err
 			state.session.RXBytes += uint64(len(payload))
 		}
 		return nil
+	}
+	select {
 	case <-state.closed:
 		return ErrSessionExpired
 	default:
@@ -391,12 +411,11 @@ func (b *Broker) Receive(ctx context.Context, actor Actor, userID, sessionID str
 	}
 	closed := state.closed
 	b.mu.Unlock()
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-closed:
-		return nil, ErrSessionExpired
-	case payload := <-channel:
+	payload, receiveErr := channel.Receive(ctx, closed)
+	if receiveErr != nil {
+		return nil, receiveErr
+	}
+	{
 		b.mu.Lock()
 		current, ok := b.sessions[sessionID]
 		if !ok || current != state {
@@ -432,6 +451,21 @@ func (b *Broker) Sessions() []Session {
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].SessionID < result[j].SessionID })
 	return result
+}
+
+// QueueDepth reports the number of frames currently buffered across all
+// sessions. It is used only for low-cardinality relay telemetry.
+func (b *Broker) QueueDepth() uint64 {
+	if b == nil {
+		return 0
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var total uint64
+	for _, state := range b.sessions {
+		total += uint64(state.panelToAgent.Len() + state.agentToPanel.Len())
+	}
+	return total
 }
 
 func (b *Broker) Endpoint(attempt int) (Endpoint, error) {

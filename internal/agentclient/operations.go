@@ -1,14 +1,17 @@
 package agentclient
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"hash"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -19,6 +22,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
 )
 
 // Operations is the Agent-side implementation of fixed shell sessions. It
@@ -32,7 +36,10 @@ type Operations struct {
 	databaseSessions map[string]*databaseSession
 	uploads          map[string]*uploadSession
 	desktops         map[string]*desktopSession
+	tcpSessions      map[string]*tcpSession
+	httpSessions     map[string]httpSession
 	files            fileaccess.Policy
+	targets          remote.TargetPolicy
 }
 type processSession struct {
 	cancel   context.CancelFunc
@@ -56,6 +63,13 @@ type desktopSession struct {
 	conn    net.Conn
 	purpose string
 }
+type tcpSession struct {
+	conn net.Conn
+}
+type httpSession struct {
+	baseURL string
+	target  remote.ResolvedTarget
+}
 type softwareSession struct {
 	cancel context.CancelFunc
 	queue  chan protocol.TunnelFrame
@@ -70,7 +84,7 @@ type databaseSession struct {
 }
 
 func NewOperations(policy fileaccess.Policy) *Operations {
-	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, softwareSessions: map[string]*softwareSession{}, dockerSessions: map[string]*dockerSession{}, databaseSessions: map[string]*databaseSession{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, files: policy}
+	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, softwareSessions: map[string]*softwareSession{}, dockerSessions: map[string]*dockerSession{}, databaseSessions: map[string]*databaseSession{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, tcpSessions: map[string]*tcpSession{}, httpSessions: map[string]httpSession{}, files: policy, targets: remote.DefaultTargetPolicy()}
 }
 
 func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
@@ -79,6 +93,14 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 	}
 	switch frame.Type {
 	case "open":
+		if frame.Purpose == "http" {
+			o.httpOpen(parent, frame, send)
+			return
+		}
+		if frame.Purpose == "tcp" {
+			o.tcpOpen(parent, frame, send)
+			return
+		}
 		if frame.Purpose == "file" || frame.Purpose == "transfer" {
 			o.mu.Lock()
 			o.fileSessions[frame.SessionID] = struct{}{}
@@ -141,6 +163,12 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 	case "resize":
 		o.resize(frame, send)
 	case "data":
+		if o.httpData(parent, frame, send) {
+			return
+		}
+		if o.tcpData(frame, send) {
+			return
+		}
 		if o.desktopData(frame, send) {
 			return
 		}
@@ -167,6 +195,7 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 		o.file(frame, send)
 	case "close":
 		o.close(frame.SessionID)
+		o.tcpClose(frame.SessionID)
 	case "error", "closed", "opened", "pong":
 		return
 	default:
@@ -181,6 +210,218 @@ const (
 	protocolPurposeVNC        desktopPurpose = "vnc"
 	protocolPurposeOperations desktopPurpose = "operations"
 )
+
+type tcpOpenRequest struct {
+	Target string `json:"target"`
+}
+
+func (o *Operations) tcpOpen(parent context.Context, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
+	var request tcpOpenRequest
+	if json.Unmarshal(frame.Payload, &request) != nil || strings.TrimSpace(request.Target) == "" {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: "tcp", Error: "tcp target is required"})
+		return
+	}
+	target, err := o.targets.ValidateTarget(parent, request.Target)
+	if err != nil {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: "tcp", Error: "tcp target denied"})
+		return
+	}
+	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	conn, err := dialer.DialContext(parent, "tcp", remote.FormatTarget(target))
+	if err != nil {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: "tcp", Error: "tcp target unavailable"})
+		return
+	}
+	state := &tcpSession{conn: conn}
+	o.mu.Lock()
+	if old := o.tcpSessions[frame.SessionID]; old != nil {
+		_ = old.conn.Close()
+	}
+	o.tcpSessions[frame.SessionID] = state
+	o.mu.Unlock()
+	if err := send(protocol.TunnelFrame{Type: "opened", SessionID: frame.SessionID, Purpose: "tcp"}); err != nil {
+		o.tcpCloseIf(frame.SessionID, state)
+		return
+	}
+	go func() {
+		buf := make([]byte, 64*1024)
+		for {
+			n, readErr := conn.Read(buf)
+			if n > 0 {
+				if send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: "tcp", Binary: append([]byte(nil), buf[:n]...)}) != nil {
+					break
+				}
+			}
+			if readErr != nil {
+				break
+			}
+		}
+		o.tcpCloseIf(frame.SessionID, state)
+		_ = send(protocol.TunnelFrame{Type: "closed", SessionID: frame.SessionID, Purpose: "tcp"})
+	}()
+}
+
+func (o *Operations) tcpData(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) bool {
+	o.mu.Lock()
+	state := o.tcpSessions[frame.SessionID]
+	o.mu.Unlock()
+	if state == nil || state.conn == nil {
+		return false
+	}
+	payload := frame.Binary
+	if len(payload) == 0 {
+		payload = frame.Payload
+	}
+	if len(payload) == 0 {
+		return true
+	}
+	if _, err := state.conn.Write(payload); err != nil {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: "tcp", Error: "tcp write failed"})
+		o.tcpCloseIf(frame.SessionID, state)
+	}
+	return true
+}
+
+func (o *Operations) tcpClose(sessionID string) {
+	o.mu.Lock()
+	state := o.tcpSessions[sessionID]
+	delete(o.tcpSessions, sessionID)
+	o.mu.Unlock()
+	if state != nil && state.conn != nil {
+		_ = state.conn.Close()
+	}
+}
+
+// tcpCloseIf prevents a reader from an older connection from closing a newer
+// connection that reused the same logical session ID.
+func (o *Operations) tcpCloseIf(sessionID string, expected *tcpSession) {
+	o.mu.Lock()
+	if o.tcpSessions[sessionID] != expected {
+		o.mu.Unlock()
+		return
+	}
+	delete(o.tcpSessions, sessionID)
+	o.mu.Unlock()
+	if expected != nil && expected.conn != nil {
+		_ = expected.conn.Close()
+	}
+}
+
+type httpOpenRequest struct {
+	Target string `json:"target"`
+	Scheme string `json:"scheme,omitempty"`
+}
+type httpRequest struct {
+	Method  string            `json:"method"`
+	Path    string            `json:"path,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+	Body    []byte            `json:"body,omitempty"`
+}
+
+func (o *Operations) httpOpen(parent context.Context, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
+	var request httpOpenRequest
+	if json.Unmarshal(frame.Payload, &request) != nil || strings.TrimSpace(request.Target) == "" {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: "http", Error: "http target is required"})
+		return
+	}
+	resolved, err := o.targets.ValidateTarget(parent, request.Target)
+	if err != nil {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: "http", Error: "http target denied"})
+		return
+	}
+	scheme := strings.ToLower(strings.TrimSpace(request.Scheme))
+	if scheme == "" {
+		scheme = "http"
+	}
+	if scheme != "http" && scheme != "https" {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: "http", Error: "http scheme is not allowed"})
+		return
+	}
+	o.mu.Lock()
+	o.httpSessions[frame.SessionID] = httpSession{baseURL: scheme + "://" + request.Target, target: resolved}
+	o.mu.Unlock()
+	_ = send(protocol.TunnelFrame{Type: "opened", SessionID: frame.SessionID, Purpose: "http"})
+}
+
+func (o *Operations) httpData(parent context.Context, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) bool {
+	o.mu.Lock()
+	session := o.httpSessions[frame.SessionID]
+	o.mu.Unlock()
+	if session.baseURL == "" || !session.target.Address.IsValid() {
+		return false
+	}
+	var request httpRequest
+	if json.Unmarshal(frame.Payload, &request) != nil {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: "http", Error: "invalid http request"})
+		return true
+	}
+	method := strings.ToUpper(strings.TrimSpace(request.Method))
+	switch method {
+	case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodHead, http.MethodOptions:
+	default:
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: "http", Error: "http method is not allowed"})
+		return true
+	}
+	path := request.Path
+	if path == "" {
+		path = "/"
+	}
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	req, err := http.NewRequestWithContext(parent, method, session.baseURL+path, bytes.NewReader(request.Body))
+	if err != nil {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: "http", Error: "http request is invalid"})
+		return true
+	}
+	for key, value := range request.Headers {
+		if strings.EqualFold(key, "Host") || strings.EqualFold(key, "Authorization") || strings.EqualFold(key, "Cookie") {
+			continue
+		}
+		req.Header.Set(key, value)
+	}
+	// Pin the request to the address validated during open. Using the hostname
+	// in the URL preserves HTTP Host and HTTPS SNI while the custom dialer
+	// prevents a second DNS lookup from defeating the rebinding check.
+	transport := &http.Transport{
+		ForceAttemptHTTP2: true,
+		TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", remote.FormatTarget(session.target))
+		},
+	}
+	response, err := (&http.Client{
+		Timeout:       30 * time.Second,
+		Transport:     transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}).Do(req)
+	if err != nil {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: "http", Error: "http target unavailable"})
+		return true
+	}
+	defer response.Body.Close()
+	headers := map[string]string{}
+	for key, values := range response.Header {
+		if len(values) > 0 {
+			headers[key] = values[0]
+		}
+	}
+	_ = send(protocol.TunnelFrame{Type: "headers", SessionID: frame.SessionID, Purpose: "http", Payload: protocolPayload(map[string]any{"status": response.StatusCode, "headers": headers})})
+	buf := make([]byte, 64*1024)
+	for {
+		n, readErr := response.Body.Read(buf)
+		if n > 0 {
+			if send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: "http", Binary: append([]byte(nil), buf[:n]...)}) != nil {
+				break
+			}
+		}
+		if readErr != nil {
+			break
+		}
+	}
+	_ = send(protocol.TunnelFrame{Type: "end", SessionID: frame.SessionID, Purpose: "http"})
+	return true
+}
 
 func (o *Operations) desktopOpen(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
 	port := "5900"
@@ -773,6 +1014,7 @@ func (o *Operations) close(id string) {
 	database := o.databaseSessions[id]
 	upload := o.uploads[id]
 	desktop := o.desktops[id]
+	delete(o.httpSessions, id)
 	delete(o.sessions, id)
 	delete(o.fileSessions, id)
 	delete(o.softwareSessions, id)

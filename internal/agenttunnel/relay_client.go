@@ -1,0 +1,243 @@
+package agenttunnel
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	"github.com/gorilla/websocket"
+)
+
+// RelayClient is a Panel-side outbound client. One authenticated WebSocket is
+// opened per purpose-bound session; this keeps ownership and cancellation
+// local to the request while the Relay remains stateless at the Panel edge.
+// A future connection pool can implement the same RelayConnector seam.
+type RelayClientConfig struct {
+	Endpoints  []string
+	Credential string
+	TestMode   bool
+	Dialer     *websocket.Dialer
+}
+
+type RelayClient struct {
+	endpoints  []string
+	credential string
+	testMode   bool
+	dialer     websocket.Dialer
+	mu         sync.Mutex
+	channels   map[string]*relayChannel
+}
+
+type relayChannel struct {
+	session        agentsession.Session
+	relaySessionID string
+	ws             *websocket.Conn
+	incoming       chan protocol.TunnelFrame
+	done           chan struct{}
+	heartbeatStop  chan struct{}
+	stopContext    func() bool
+	once           sync.Once
+	writeMu        sync.Mutex
+}
+
+func NewRelayClient(config RelayClientConfig) (*RelayClient, error) {
+	if strings.TrimSpace(config.Credential) == "" {
+		return nil, errors.New("relay credential is required")
+	}
+	if len(config.Endpoints) == 0 {
+		return nil, errors.New("relay endpoint is required")
+	}
+	for _, endpoint := range config.Endpoints {
+		if config.TestMode {
+			if _, err := url.Parse(endpoint); err != nil {
+				return nil, err
+			}
+		} else if _, err := remote.ValidateRelayEndpoint(endpoint); err != nil {
+			return nil, err
+		}
+	}
+	dialer := websocket.Dialer{HandshakeTimeout: 15 * time.Second}
+	if config.Dialer != nil {
+		dialer = *config.Dialer
+	}
+	return &RelayClient{endpoints: append([]string(nil), config.Endpoints...), credential: config.Credential, testMode: config.TestMode, dialer: dialer, channels: map[string]*relayChannel{}}, nil
+}
+
+func (r *RelayClient) Online(string) bool { return r != nil && len(r.endpoints) > 0 }
+
+func (r *RelayClient) Open(ctx context.Context, session agentsession.Session) (*Channel, error) {
+	if r == nil || len(r.endpoints) == 0 {
+		return nil, ErrOffline
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var last error
+	for _, endpoint := range r.endpoints {
+		ws, err := r.dial(ctx, endpoint)
+		if err != nil {
+			last = err
+			continue
+		}
+		value := &relayChannel{session: session, ws: ws, incoming: make(chan protocol.TunnelFrame, 32), done: make(chan struct{})}
+		value.heartbeatStop = make(chan struct{})
+		value.stopContext = context.AfterFunc(ctx, func() { _ = ws.Close() })
+		requestID := session.RequestID
+		if requestID == "" {
+			requestID = session.ID
+		}
+		payload, _ := json.Marshal(struct {
+			UserID      string `json:"userId"`
+			HostID      string `json:"hostId"`
+			AgentID     string `json:"agentId"`
+			ChannelType string `json:"channelType"`
+			Target      string `json:"target,omitempty"`
+			Scheme      string `json:"scheme,omitempty"`
+			Transport   string `json:"transport,omitempty"`
+		}{UserID: session.UserID, HostID: session.HostID, AgentID: session.AgentID, ChannelType: session.ChannelType, Target: session.Target, Scheme: session.TargetScheme, Transport: "relay-wss"})
+		_ = ws.SetWriteDeadline(time.Now().Add(15 * time.Second))
+		if err = ws.WriteJSON(protocol.TunnelFrame{Type: "open", RequestID: requestID, ChannelType: session.ChannelType, Purpose: string(session.Purpose), Payload: payload}); err != nil {
+			_ = ws.Close()
+			last = err
+			continue
+		}
+		_ = ws.SetReadDeadline(time.Now().Add(15 * time.Second))
+		var ack protocol.TunnelFrame
+		if err = ws.ReadJSON(&ack); err != nil || ack.Type == "error" || ack.SessionID == "" {
+			if value.stopContext != nil {
+				value.stopContext()
+			}
+			_ = ws.Close()
+			if err == nil {
+				err = errors.New(ack.Error)
+			}
+			last = err
+			continue
+		}
+		value.relaySessionID = ack.SessionID
+		_ = ws.SetReadDeadline(time.Time{})
+		r.mu.Lock()
+		r.channels[session.ID] = value
+		r.mu.Unlock()
+		go r.read(value)
+		go r.heartbeat(value)
+		return &Channel{relay: value}, nil
+	}
+	if last == nil {
+		last = ErrOffline
+	}
+	return nil, last
+}
+
+func (r *RelayClient) dial(ctx context.Context, endpoint string) (*websocket.Conn, error) {
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return nil, err
+	}
+	if u.Scheme == "https" || u.Scheme == "http" {
+		if u.Scheme == "https" {
+			u.Scheme = "wss"
+		} else {
+			u.Scheme = "ws"
+		}
+	}
+	u.Path = strings.TrimRight(u.Path, "/") + "/relay/v8/panel/tunnel"
+	u.RawQuery = ""
+	header := http.Header{"Authorization": []string{"Bearer " + r.credential}, "X-V8-Actor": []string{"panel"}, "X-V8-Audience": []string{"relay-panel"}, "X-V8-Scope": []string{"tunnel:panel"}}
+	ws, response, err := r.dialer.DialContext(ctx, u.String(), header)
+	if response != nil && response.Body != nil {
+		_ = response.Body.Close()
+	}
+	return ws, err
+}
+
+func (r *RelayClient) read(value *relayChannel) {
+	defer func() {
+		value.close()
+		r.mu.Lock()
+		if current := r.channels[value.session.ID]; current == value {
+			delete(r.channels, value.session.ID)
+		}
+		r.mu.Unlock()
+	}()
+	for {
+		var frame protocol.TunnelFrame
+		if err := value.ws.ReadJSON(&frame); err != nil {
+			return
+		}
+		if frame.Type == "pong" {
+			continue
+		}
+		frame.SessionID = value.session.ID
+		select {
+		case value.incoming <- frame:
+		case <-value.done:
+			return
+		}
+	}
+}
+
+func (r *RelayClient) heartbeat(value *relayChannel) {
+	ticker := time.NewTicker(25 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-value.heartbeatStop:
+			return
+		case <-value.done:
+			return
+		case <-ticker.C:
+			if err := value.write(protocol.TunnelFrame{Type: "ping", SessionID: value.session.ID}); err != nil {
+				value.close()
+				return
+			}
+		}
+	}
+}
+
+func (value *relayChannel) write(frame protocol.TunnelFrame) error {
+	value.writeMu.Lock()
+	defer value.writeMu.Unlock()
+	select {
+	case <-value.done:
+		return ErrSession
+	default:
+	}
+	frame.SessionID = value.relaySessionID
+	_ = value.ws.SetWriteDeadline(time.Now().Add(15 * time.Second))
+	return value.ws.WriteJSON(frame)
+}
+func (value *relayChannel) close() {
+	value.once.Do(func() {
+		close(value.done)
+		if value.heartbeatStop != nil {
+			close(value.heartbeatStop)
+		}
+		if value.stopContext != nil {
+			value.stopContext()
+		}
+		_ = value.ws.Close()
+	})
+}
+
+func (r *RelayClient) Close(sessionID string) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	value := r.channels[sessionID]
+	delete(r.channels, sessionID)
+	r.mu.Unlock()
+	if value != nil {
+		_ = value.write(protocol.TunnelFrame{Type: "close", SessionID: sessionID})
+		value.close()
+	}
+}

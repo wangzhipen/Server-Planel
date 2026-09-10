@@ -42,6 +42,7 @@ export type RouteKey =
   | "software"
   | "cron"
   | "network"
+  | "penetration"
   | "docker"
   | "compose"
   | "websites"
@@ -183,6 +184,14 @@ export const APP_ROUTES: AppRoute[] = [
     descriptionKey: "nav.network.description",
     path: "/network",
     icon: Network,
+  },
+  {
+    key: "penetration",
+    labelKey: "nav.penetration.label",
+    descriptionKey: "nav.penetration.description",
+    path: "/penetration",
+    icon: Network,
+    navHidden: true,
   },
   {
     key: "docker",
@@ -328,6 +337,7 @@ export function routeFromPath(pathname: string): RouteKey {
   if (pathname.startsWith("/ports")) return "ports";
   if (pathname.startsWith("/cron")) return "cron";
   if (pathname.startsWith("/network")) return "network";
+  if (pathname.startsWith("/penetration")) return "penetration";
   if (pathname.startsWith("/docker")) return "docker";
   if (pathname.startsWith("/compose")) return "compose";
   if (pathname.startsWith("/websites")) return "websites";
@@ -358,7 +368,7 @@ export function aiContextFromPath(pathname: string, fallback: RouteKey): RouteKe
   const valid: RouteKey[] = [
     "dashboard", "monitor", "terminal", "files", "transfers", "services",
     "processes", "ports", "software", "cron", "network", "docker", "compose",
-    "websites", "database", "backups", "apps", "diagnostic",
+    "websites", "database", "backups", "apps", "diagnostic", "penetration",
   ];
   return valid.includes(normalized as RouteKey) ? normalized as RouteKey : fallback;
 }

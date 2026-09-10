@@ -353,7 +353,7 @@ func NewHTTPTransport(proxyConfig ProxyConfig) (*http.Transport, error) {
 			return nil, errors.New("trusted CA bundle is invalid")
 		}
 	}
-	return &http.Transport{Proxy: proxy, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: rootCAs}}, nil
+	return &http.Transport{Proxy: proxy, ForceAttemptHTTP2: true, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: rootCAs}}, nil
 }
 
 func proxyMatches(target *url.URL, entries []string) bool {

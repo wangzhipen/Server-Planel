@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html/template"
 	"io"
 	"io/fs"
@@ -76,54 +77,56 @@ import (
 const sessionCookie = "panel_v4_session"
 
 type Services struct {
-	Database            *sql.DB
-	Auth                *auth.Service
-	Credentials         *credentials.Resolver
-	SSH                 *remote.SSHClient
-	HostKey             ssh.HostKeyCallback
-	Hosts               *hosts.AccessResolver
-	HostManager         *hosts.Service
-	Dashboard           *dashboard.Service
-	Operations          *hostoperations.Service
-	Audit               *audit.Service
-	StaticDir           string
-	StaticFS            fs.FS
-	ProxyPolicy         TrustedProxyPolicy
-	Monitor             monitoringCollector
-	Terminal            http.Handler
-	DirectFiles         http.Handler
-	Agents              *agent.Repository
-	AgentTunnel         *agenttunnel.Manager
-	AgentSessions       *agentsession.Manager
-	HostConnections     *hostconnection.Manager
-	Transfers           *transfer.Service
-	TransferCoordinator *transfer.Coordinator
-	RemoteDesktop       *remote.RemoteDesktopService
-	Software            *software.Service
-	Alerts              *alerts.Service
-	Settings            *settings.Service
-	AI                  *ai.Service
-	AIKnowledge         *aiops.KnowledgeStore
-	TaskCenter          *taskcenter.Service
-	LogCenter           *logcenter.Service
-	HealthChecks        *healthcheck.Service
-	Inventory           *inventory.Service
-	Backups             *backup.Service
-	BackupCenter        *backupcenter.Service
-	BackupPolicies      *backup.PolicyStore
-	License             *license.Service
-	Docker              *dockerservice.Service
-	DockerController    *dockerservice.Controller
-	DockerComposeRoots  []string
-	DatabaseService     *databaseservice.Service
-	DatabaseBackups     databaseservice.BackupStore
-	HostMeta            *hostmeta.Service
-	Plugins             *plugin.Service
-	Deployment          *deploymentv8service.Service
-	AppCenter           *appcenterv8service.Service
-	MCPRegistry         *mcp.Registry
-	MCP                 *mcp.Gateway
-	V8Only              bool
+	Database             *sql.DB
+	Auth                 *auth.Service
+	Credentials          *credentials.Resolver
+	SSH                  *remote.SSHClient
+	HostKey              ssh.HostKeyCallback
+	Hosts                *hosts.AccessResolver
+	HostManager          *hosts.Service
+	Dashboard            *dashboard.Service
+	Operations           *hostoperations.Service
+	Audit                *audit.Service
+	StaticDir            string
+	StaticFS             fs.FS
+	ProxyPolicy          TrustedProxyPolicy
+	Monitor              monitoringCollector
+	Terminal             http.Handler
+	DirectFiles          http.Handler
+	Agents               *agent.Repository
+	AgentTunnel          *agenttunnel.Manager
+	AgentSessions        *agentsession.Manager
+	HostConnections      *hostconnection.Manager
+	Transfers            *transfer.Service
+	TransferCoordinator  *transfer.Coordinator
+	RemoteDesktop        *remote.RemoteDesktopService
+	Software             *software.Service
+	Alerts               *alerts.Service
+	Settings             *settings.Service
+	AI                   *ai.Service
+	AIKnowledge          *aiops.KnowledgeStore
+	TaskCenter           *taskcenter.Service
+	LogCenter            *logcenter.Service
+	HealthChecks         *healthcheck.Service
+	Inventory            *inventory.Service
+	Backups              *backup.Service
+	BackupCenter         *backupcenter.Service
+	BackupPolicies       *backup.PolicyStore
+	License              *license.Service
+	Docker               *dockerservice.Service
+	DockerController     *dockerservice.Controller
+	DockerComposeRoots   []string
+	DatabaseService      *databaseservice.Service
+	DatabaseBackups      databaseservice.BackupStore
+	HostMeta             *hostmeta.Service
+	Plugins              *plugin.Service
+	RelayRegisterURL     string
+	RelayPanelCredential string
+	Deployment           *deploymentv8service.Service
+	AppCenter            *appcenterv8service.Service
+	MCPRegistry          *mcp.Registry
+	MCP                  *mcp.Gateway
+	V8Only               bool
 }
 
 type monitoringCollector interface {
@@ -1481,9 +1484,18 @@ func (s *Server) agentRegister(writer http.ResponseWriter, request *http.Request
 			writeAPIError(writer, http.StatusUnauthorized, "agent enrollment rejected")
 			return
 		}
+		relayCredential, relayErr := s.registerRelayAgent(request.Context(), result, payload.Identity)
+		if relayErr != nil {
+			writeAPIError(writer, http.StatusBadGateway, "relay registration failed")
+			return
+		}
 		writer.Header().Set("Cache-Control", "no-store")
 		writer.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "agentId": result.AgentID, "hostId": result.HostID, "credential": result.Credential, "host": map[string]any{"name": host.Name, "address": host.Address, "connectionMode": "agent"}})
+		response := map[string]any{"success": true, "agentId": result.AgentID, "hostId": result.HostID, "credential": result.Credential, "host": map[string]any{"name": host.Name, "address": host.Address, "connectionMode": "agent"}}
+		if relayCredential != "" {
+			response["relayCredential"] = relayCredential
+		}
+		_ = json.NewEncoder(writer).Encode(response)
 		return
 	}
 	host, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: "agent", Role: "admin"}, payload.HostID)
@@ -1496,9 +1508,69 @@ func (s *Server) agentRegister(writer http.ResponseWriter, request *http.Request
 		writeAPIError(writer, http.StatusUnauthorized, "agent registration rejected")
 		return
 	}
+	relayCredential, relayErr := s.registerRelayAgent(request.Context(), result, payload.Identity)
+	if relayErr != nil {
+		writeAPIError(writer, http.StatusBadGateway, "relay registration failed")
+		return
+	}
 	writer.Header().Set("Cache-Control", "no-store")
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "agentId": result.AgentID, "hostId": result.HostID, "credential": result.Credential})
+	response := map[string]any{"success": true, "agentId": result.AgentID, "hostId": result.HostID, "credential": result.Credential}
+	if relayCredential != "" {
+		response["relayCredential"] = relayCredential
+	}
+	_ = json.NewEncoder(writer).Encode(response)
+}
+
+func (s *Server) registerRelayAgent(ctx context.Context, result protocol.RegisterResponse, identity protocol.Identity) (string, error) {
+	if s == nil || strings.TrimSpace(s.services.RelayRegisterURL) == "" || strings.TrimSpace(s.services.RelayPanelCredential) == "" || result.AgentID == "" || result.HostID == "" || identity.MachineID == "" {
+		if s != nil && (strings.TrimSpace(s.services.RelayRegisterURL) != "" || strings.TrimSpace(s.services.RelayPanelCredential) != "") {
+			return "", errors.New("relay registration configuration is incomplete")
+		}
+		return "", nil
+	}
+	body, err := json.Marshal(map[string]string{"agentId": result.AgentID, "hostId": result.HostID, "machineId": identity.MachineID})
+	if err != nil {
+		return "", err
+	}
+	relayEndpoint, err := remote.ValidateRelayEndpoint(strings.TrimSpace(s.services.RelayRegisterURL))
+	if err != nil {
+		return "", err
+	}
+	// Registration is an HTTPS request even when the same Relay endpoint is
+	// advertised as WSS for tunnel upgrades.
+	relayEndpoint.Scheme = "https"
+	relayEndpoint.Path = strings.TrimRight(relayEndpoint.Path, "/") + "/relay/v8/agent/register"
+	relayEndpoint.RawQuery = ""
+	relayEndpoint.Fragment = ""
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, relayEndpoint.String(), bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+s.services.RelayPanelCredential)
+	req.Header.Set("X-V8-Actor", "panel")
+	req.Header.Set("X-V8-Audience", "relay-panel")
+	req.Header.Set("X-V8-Scope", "tunnel:panel")
+	client := &http.Client{Timeout: 15 * time.Second}
+	response, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return "", fmt.Errorf("relay registration rejected: %s", response.Status)
+	}
+	var decoded struct {
+		RelayCredential string `json:"relayCredential"`
+	}
+	if json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&decoded) != nil {
+		return "", errors.New("relay registration response is invalid")
+	}
+	if strings.TrimSpace(decoded.RelayCredential) == "" {
+		return "", errors.New("relay registration returned no credential")
+	}
+	return strings.TrimSpace(decoded.RelayCredential), nil
 }
 func (s *Server) authenticatedAgent(request *http.Request, envelope protocol.Envelope) (hosts.Host, bool) {
 	host, _, ok := s.authenticatedAgentRecord(request, envelope)

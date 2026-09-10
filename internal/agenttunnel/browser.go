@@ -22,7 +22,8 @@ import (
 const browserSessionCookie = "panel_v4_session"
 
 // BrowserHandler bridges an authenticated browser to a single purpose-bound
-// Agent channel. It does not expose arbitrary Agent TCP forwarding.
+// Agent channel. TCP and HTTP targets are checked by the server policy before
+// an Agent can open the local connection.
 type BrowserHandler struct {
 	Auth     *auth.Service
 	Sessions *agentsession.Manager
@@ -34,7 +35,8 @@ type BrowserHandler struct {
 		Get(string, string) (remote.Session, error)
 		Close(string)
 	}
-	Audit audit.Recorder
+	TargetPolicy remote.TargetPolicy
+	Audit        audit.Recorder
 }
 
 func browserSessionAuditAction(purpose agentsession.Purpose) string {
@@ -53,6 +55,8 @@ func browserSessionAuditAction(purpose agentsession.Purpose) string {
 		return "software.agent.session"
 	case agentsession.RDP, agentsession.VNC:
 		return "remote_desktop.session"
+	case agentsession.TCP:
+		return "network.tunnel.session"
 	default:
 		return ""
 	}
@@ -155,10 +159,34 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 		http.Error(writer, "software sessions are service-owned", http.StatusBadRequest)
 		return
 	}
+	if purpose == agentsession.TCP {
+		policy := h.TargetPolicy
+		if policy.Resolver == nil && len(policy.AllowedCIDRs) == 0 && len(policy.BlockedCIDRs) == 0 && len(policy.AllowedPorts) == 0 && len(policy.BlockedPorts) == 0 {
+			policy = remote.DefaultTargetPolicy()
+		}
+		if _, targetErr := policy.ValidateTarget(request.Context(), request.URL.Query().Get("target")); targetErr != nil {
+			http.Error(writer, "tcp target rejected", http.StatusForbidden)
+			return
+		}
+	}
+	if purpose == agentsession.HTTP {
+		policy := h.TargetPolicy
+		if policy.Resolver == nil && len(policy.AllowedCIDRs) == 0 && len(policy.BlockedCIDRs) == 0 && len(policy.AllowedPorts) == 0 && len(policy.BlockedPorts) == 0 {
+			policy = remote.DefaultTargetPolicy()
+		}
+		if _, targetErr := policy.ValidateTarget(request.Context(), request.URL.Query().Get("target")); targetErr != nil {
+			http.Error(writer, "http target rejected", http.StatusForbidden)
+			return
+		}
+	}
 	session, err := h.Sessions.Open(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, hostID, purpose)
 	if err != nil {
 		http.Error(writer, browserError(err), browserStatus(err))
 		return
+	}
+	if purpose == agentsession.TCP || purpose == agentsession.HTTP {
+		session.Target = request.URL.Query().Get("target")
+		session.TargetScheme = request.URL.Query().Get("scheme")
 	}
 	defer h.Sessions.Close(session.ID)
 	if purpose == agentsession.RDP || purpose == agentsession.VNC {
@@ -183,7 +211,7 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 			return
 		}
 	}
-	channel, err := h.Tunnel.Open(session)
+	channel, err := h.Tunnel.OpenContext(request.Context(), session)
 	if err != nil {
 		http.Error(writer, "agent tunnel is unavailable", http.StatusServiceUnavailable)
 		return
@@ -228,7 +256,7 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 					audit.RecordBestEffort(request.Context(), h.Audit, audit.Event{UserID: user.ID, Username: user.Username, Role: user.Role, Action: pending.action, HostID: hostID, Target: session.ID, Outcome: outcome, Message: message})
 				}
 			}
-			if frame.Purpose == string(agentsession.RDP) || frame.Purpose == string(agentsession.VNC) {
+			if frame.Purpose == string(agentsession.RDP) || frame.Purpose == string(agentsession.VNC) || frame.Purpose == string(agentsession.TCP) {
 				if frame.Type == "data" {
 					if writeBinary(ws, &writeMu, frame.Binary) != nil {
 						return
@@ -247,7 +275,7 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 			return
 		}
 		_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
-		if messageType == websocket.BinaryMessage && (session.Purpose == agentsession.RDP || session.Purpose == agentsession.VNC) {
+		if messageType == websocket.BinaryMessage && (session.Purpose == agentsession.RDP || session.Purpose == agentsession.VNC || session.Purpose == agentsession.TCP) {
 			if err := channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Purpose: string(session.Purpose), Binary: append([]byte(nil), body...)}); err != nil {
 				return
 			}
@@ -273,6 +301,24 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 				return
 			}
 			if err := channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Purpose: string(session.Purpose), Binary: payload}); err != nil {
+				return
+			}
+		case "tcp":
+			if session.Purpose != agentsession.TCP {
+				return
+			}
+			payload, decodeErr := base64.StdEncoding.DecodeString(message.Data)
+			if decodeErr != nil {
+				return
+			}
+			if err := channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Purpose: string(session.Purpose), Binary: payload}); err != nil {
+				return
+			}
+		case "http":
+			if session.Purpose != agentsession.HTTP || len(message.Request) == 0 {
+				return
+			}
+			if err := channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Purpose: string(session.Purpose), Payload: message.Request}); err != nil {
 				return
 			}
 		case "input":

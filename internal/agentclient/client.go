@@ -30,10 +30,11 @@ type Config struct {
 	// intentionally separate from Panel credentials at the protocol boundary;
 	// deployments may inject them through the process environment or a secure
 	// config provider without putting them in URLs.
-	RelayEndpoints []string `json:"relayEndpoints,omitempty"`
-	ProxyURL       string   `json:"proxyUrl,omitempty"`
-	NoProxy        []string `json:"noProxy,omitempty"`
-	TrustedCAPEM   string   `json:"trustedCaPem,omitempty"`
+	RelayEndpoints  []string `json:"relayEndpoints,omitempty"`
+	RelayCredential string   `json:"relayCredential,omitempty"`
+	ProxyURL        string   `json:"proxyUrl,omitempty"`
+	NoProxy         []string `json:"noProxy,omitempty"`
+	TrustedCAPEM    string   `json:"trustedCaPem,omitempty"`
 }
 
 func (c Config) ValidateRegistered() error {
@@ -77,10 +78,11 @@ func Register(ctx context.Context, c Config, token string, identity protocol.Ide
 	}
 	payload := protocol.RegisterRequest{Envelope: envelope(c), RegistrationToken: token, Identity: identity}
 	var response struct {
-		Success    bool   `json:"success"`
-		AgentID    string `json:"agentId"`
-		HostID     string `json:"hostId"`
-		Credential string `json:"credential"`
+		Success         bool   `json:"success"`
+		AgentID         string `json:"agentId"`
+		HostID          string `json:"hostId"`
+		Credential      string `json:"credential"`
+		RelayCredential string `json:"relayCredential"`
 	}
 	if err = request(ctx, client, c.PanelURL, "/agent/v8/register", "", payload, &response); err != nil {
 		return Config{}, err
@@ -90,6 +92,9 @@ func Register(ctx context.Context, c Config, token string, identity protocol.Ide
 	}
 	c.AgentID, c.HostID = response.AgentID, response.HostID
 	c.Credential = response.Credential
+	if strings.TrimSpace(response.RelayCredential) != "" {
+		c.RelayCredential = response.RelayCredential
+	}
 	return c, nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -27,9 +28,15 @@ func TestRelayURLUsesWSSAndHTTPS443Paths(t *testing.T) {
 }
 
 func TestHTTPStreamFallbackCarriesFramesAndReportsConnected(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.Header.Get("Authorization") != "Agent credential" || request.Header.Get("X-V8-Audience") != "relay-agent" {
 			t.Fatalf("headers auth=%q audience=%q", request.Header.Get("Authorization"), request.Header.Get("X-V8-Audience"))
+		}
+		// Consume the initial hello before returning the long-lived response,
+		// matching the Relay handler's NDJSON handshake.
+		scanner := bufio.NewScanner(request.Body)
+		if !scanner.Scan() {
+			t.Fatal("missing stream hello")
 		}
 		writer.Header().Set("Content-Type", "application/x-ndjson")
 		writer.WriteHeader(http.StatusOK)
@@ -40,16 +47,16 @@ func TestHTTPStreamFallbackCarriesFramesAndReportsConnected(t *testing.T) {
 		if flusher, ok := writer.(http.Flusher); ok {
 			flusher.Flush()
 		}
-		// Consume the initial hello so the request body remains a real stream.
-		scanner := bufio.NewScanner(request.Body)
-		_ = scanner.Scan()
 	}))
+	server.EnableHTTP2 = true
+	server.StartTLS()
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
+	trustedCAPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
 	connected := false
 	frames := 0
-	err := runTunnelHTTPStream(ctx, Config{PanelURL: server.URL, AgentID: "agent", HostID: "host", Credential: "credential", AgentVersion: "v8"}, server.URL, func(_ context.Context, frame protocol.TunnelFrame, _ func(protocol.TunnelFrame) error) {
+	err := runTunnelHTTPStream(ctx, Config{PanelURL: server.URL, AgentID: "agent", HostID: "host", Credential: "credential", AgentVersion: "v8", TrustedCAPEM: string(trustedCAPEM)}, server.URL, func(_ context.Context, frame protocol.TunnelFrame, _ func(protocol.TunnelFrame) error) {
 		frames++
 		if frame.SessionID == "s1" {
 			cancel()
