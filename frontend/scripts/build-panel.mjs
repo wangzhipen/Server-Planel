@@ -48,6 +48,18 @@ for (const asset of currentAssets) {
   // current build. Stable output names prevent future hash accumulation in
   // the long-lived embedded directory; existing candidates are reported by
   // check-panel-assets.mjs for an explicit audited cleanup.
-  cpSync(source, path.join(destinationAssets, asset), { recursive: true });
+  const target = path.join(destinationAssets, asset);
+  mkdirSync(path.dirname(target), { recursive: true });
+  if (/\.(?:css|html|js|map)$/i.test(asset)) {
+    // Keep generated text stable across Vite/OS combinations. Vite can leave
+    // spaces on otherwise empty lines in a bundle; they change the manifest
+    // hash without changing runtime behaviour and caused needless dirty builds.
+    const text = readFileSync(source, "utf8")
+      .replaceAll("\r\n", "\n")
+      .replace(/^[ \t]+$/gm, "");
+    writeFileSync(target, text, "utf8");
+  } else {
+    cpSync(source, target, { recursive: true });
+  }
 }
 console.log(`Panel assets copied to ${destination}`);
