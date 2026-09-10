@@ -74,7 +74,7 @@
 | FAST | `go test ./internal/agent ./cmd/agent ./internal/relay ./internal/remote ./internal/hostconnection ./internal/agentclient -count=1` | PASS |
 | Tunnel/Relay Security Gate | `scripts/tunnel-security-gate.ps1`（受影响包测试、TLS/firewall 静态隔离） | PASS |
 | V8-only source gate | `go run ./cmd/v8onlygate` | PASS |
-| Integration | Go test/vet/build、前端 typecheck/test/build、contract/manifest gate；`TOTAL INTEGRATION TIME: 240.46s` | PASS |
+| Integration | Go test/vet/build、前端 typecheck/test/build、contract/manifest gate；并行 Go steps，`TOTAL INTEGRATION TIME: 77.20s` | PASS |
 | Full | uncached Go test、CGO race、前端生产构建、敏感信息和 diff 检查 | PASS（优化前已完成，本轮按要求未重复 race） |
 
 ## 未闭环与真实验收条件

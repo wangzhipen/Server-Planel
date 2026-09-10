@@ -41,7 +41,26 @@
 | Contract generation | 0s | SKIP，输入未变化 |
 | Integration 总计 | **240.46s** | **PASS** |
 
-最终 FAST 复核输出 `TOTAL FAST TIME: 77.00s`；其受影响包为 `cmd/panel`、`internal/api`、`internal/web`，前端类型检查、Contract dirty check 和 V8-only changed-surface gate 均通过。
+并行门禁改造前的 FAST 复核输出 `TOTAL FAST TIME: 77.00s`；其受影响包为 `cmd/panel`、`internal/api`、`internal/web`，前端类型检查、Contract dirty check 和 V8-only changed-surface gate 均通过。
+
+## 并行 Go Gate 最终实测
+
+提交 `55a7e48` 并推送后，Integration 将互不依赖的 Go test、Go vet 和 release target build 以有界 Job 并行执行，并根据 CPU/可用内存不足时自动降级为串行。最终命令输出：
+
+| 步骤 | 实测耗时 | 结果 |
+|---|---:|---|
+| Go test `./...` | 51.95s | PASS，正常 cache |
+| Go vet `./...` | 50.87s | PASS，正常 cache |
+| Release targets（panel/agent/panelctl） | 45.49s | PASS，正常 cache |
+| Targeted race | 0s | SKIP，无高风险 Go 包变更；Full race 证据保留 |
+| Frontend typecheck | 0.84s | PASS，incremental |
+| Frontend tests | 6.30s | PASS，23 files / 69 tests |
+| Frontend production build | 8.63s | PASS |
+| Panel staging / assets | 1.65s | PASS |
+| Manifest / Contract / V8-only / Security | 3.89s | PASS |
+| Integration 总计 | **77.20s** | **PASS，低于 180s 目标** |
+
+最终 FAST 在保留用户未跟踪 `internal/api/database_handler_test.go` 的验收工作树上实测为 `50.93s`（受影响包测试 45.16s）；没有 Go 改动的普通工作树会跳过 Go test。该差异已如实保留，没有把跳过测试冒充为执行。
 
 Full Gate（优化前启动、优化前脚本）实际结果：Go test 59.10s、vet 55.45s、release 前的全包 build 57.18s、未缓存 test 69.75s、`CGO_ENABLED=1 go test -race -p 1 ./... -count=1` 778.01s，全部 PASS。该 race 结果保留为本轮 Full 证据；优化后未重复执行 Full。
 
@@ -62,6 +81,7 @@ Full Gate（优化前启动、优化前脚本）实际结果：Go test 59.10s、
 - `cmd/contractgen` 和 `cmd/manifestgen` 在内容相同的情况下不重写文件；本轮重复运行的生成输出 SHA-256 保持一致，`NOOP_CONTENT_IDENTICAL=True`。
 - V8-only 扫描从每个 root 多次 WalkDir 改为仓库单次遍历，并在非 runtime 分支尽早 `SkipDir`；CURRENT_RUNTIME roots 未缩减。
 - Tunnel/Relay Integration Gate 不重复运行四个 Go 包测试（它们已在同轮 `go test ./...` 中覆盖）；Full/单独运行时仍执行完整受影响包测试。
+- `frontend/tsconfig.app.json` 显式启用 `incremental` 并固定 `tsBuildInfoFile`；缓存文件由现有 `.gitignore` 排除，不进入提交。
 
 ## 安全与覆盖
 
@@ -73,12 +93,64 @@ Full Gate（优化前启动、优化前脚本）实际结果：Go test 59.10s、
 
 没有把 10/100/500 Agent 压测伪装成单元测试结果；该项仍需隔离 Relay、Linux/Windows Agent 和可丢弃网络环境。
 
+本轮 `go test -json ./...` 实测（正常 cache，56.70s）记录的 Top 20 package：
+
+| 秒 | package |
+|---:|---|
+| 4.89 | internal/agentclient |
+| 4.63 | internal/backupcenter |
+| 3.17 | internal/migration |
+| 2.69 | cmd/panelctl |
+| 2.06 | cmd/panel |
+| 1.71 | internal/api |
+| 1.55 | internal/software |
+| 1.16 | internal/alerts |
+| 1.03 | internal/auth |
+| 0.88 | internal/runtimecontract |
+| 0.82 | internal/mcp |
+| 0.74 | internal/agent |
+| 0.74 | internal/monitoring |
+| 0.65 | internal/dashboard |
+| 0.56 | internal/credentials |
+| 0.52 | internal/runtimepath |
+| 0.49 | cmd/contractgen |
+| 0.48 | internal/backup |
+| 0.41 | internal/relay |
+| 0.39 | internal/deployment |
+
+Top 20 test cases：
+
+| 秒 | test |
+|---:|---|
+| 1.92 | backupcenter::TestSQLiteGetArtifactDoesNotDependOnListLimit |
+| 1.81 | agentclient::TestWindowsPowerShellOperationUsesFixedExecutableAndStreamsOutput |
+| 1.44 | agentclient::TestTerminalDrainsFinalOutputBeforeClosed |
+| 1.08 | agentclient::TestTerminalUTF8 |
+| 0.87 | panelctl::TestAdminCreateReadsPasswordOnlyFromStandardInputAndIsIdempotent |
+| 0.56 | panelctl::TestAdminResetPasswordRejectsMemberAndSetPasswordClearsConsumedMarker |
+| 0.55 | alerts::TestRuleLifecyclePendingFiringResolved |
+| 0.51 | migration::TestSchemaIncludesSecretFreeAuditEvents |
+| 0.51 | agent::TestAgentRecoveryAfterPanelRestartWithoutReEnrollment |
+| 0.46 | migration::TestSchemaIncludesExtensibleHostInventory |
+| 0.42 | mcp::TestRegistryPersistsConnectorLifecycleInSQLite |
+| 0.41 | panelctl::TestAdminResetPasswordIssuesSingleUsePasswordAndAudit |
+| 0.40 | panelctl::TestEnrollmentCreatePrintsOnceAndPersistsOnlyHash |
+| 0.40 | alerts::TestEvaluateAllMarksUnavailableAgentAndResolvesOnRecovery |
+| 0.39 | auth::TestSQLiteSessionsPersistOnlyTheTokenHash |
+| 0.37 | migration::TestV3MigrationBacksUpSourceAndImportsCoreRecordsIdempotent |
+| 0.29 | migration::TestSchemaIncludesV6GroupsTagsAndPlugins |
+| 0.25 | auth::TestUserHostPermissions |
+| 0.24 | backupcenter::TestSQLiteConditionalStateSavesRejectStaleWriters |
+| 0.23 | auth::TestUserCRUDAndLastAdminProtection |
+
 ## 最终状态
 
 - Test Coverage Not Reduced：PASS
 - Security Gates Not Reduced：PASS
 - Contract Gate / V8-only Gate：PASS
 - Production Build：PASS
+- FAST Pipeline：PASS（功能门禁通过；受保护未跟踪测试文件使本机本轮 FAST 为 50.93s，预算 `<40s` 未达）
+- Integration Pipeline：PASS（77.20s，预算 `<180s` 达成）
 - Duplicate Frontend Build：0（`build:panel` 不再运行 Vite）
 - Unnecessary `go build ./...`：0（Integration 使用 release targets）
 - Full race：PASS（优化前本轮唯一一次）
