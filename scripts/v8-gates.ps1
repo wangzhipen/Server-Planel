@@ -35,7 +35,7 @@ try {
             # Non-Windows shells may not expose Win32_OperatingSystem; CPU-only
             # gating still provides a conservative fallback.
         }
-        if ($cpuCount -lt 4 -or ($null -ne $freeMemoryGB -and $freeMemoryGB -lt 2)) {
+        if ($cpuCount -lt 4 -or $null -eq $freeMemoryGB -or $freeMemoryGB -lt 2) {
             Write-Host ("parallel Go steps disabled (cpu={0}, freeMemoryGB={1}); using bounded serial execution" -f $cpuCount, $freeMemoryGB)
             Invoke-Step 'go test' { & go test ./... } $CacheMode
             Invoke-Step 'go vet' { & go vet ./... } $CacheMode
@@ -74,7 +74,7 @@ try {
         $completed = @(Wait-Job -Job $jobs -Timeout 900)
         $pending = @($jobs | Where-Object { $_.State -notin @('Completed', 'Failed', 'Stopped') })
         if ($pending.Count -gt 0) {
-            $pending | Stop-Job -Force -ErrorAction SilentlyContinue
+            $pending | Stop-Job -ErrorAction SilentlyContinue
             $pending | Remove-Job -Force -ErrorAction SilentlyContinue
             $jobs | Where-Object { $_ -notin $pending } | Remove-Job -Force -ErrorAction SilentlyContinue
             throw ("parallel Go steps timed out after 900s: " + (($pending | ForEach-Object Name) -join ', '))

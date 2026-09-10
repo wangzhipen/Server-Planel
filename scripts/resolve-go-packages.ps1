@@ -19,9 +19,10 @@ try {
     }
     if ($mergeBase) {
         $changed += @(git diff --name-only "$mergeBase...HEAD" -- '*.go' 'go.mod' 'go.sum' 2>$null)
-    } else {
-        $changed += @(git diff --name-only HEAD -- '*.go' 'go.mod' 'go.sum' 2>$null)
     }
+    # Always include the current working tree, including unstaged edits, in
+    # addition to committed branch changes from the merge-base.
+    $changed += @(git diff --name-only HEAD -- '*.go' 'go.mod' 'go.sum' 2>$null)
     $changed += @(git diff --cached --name-only -- '*.go' 'go.mod' 'go.sum' 2>$null)
     $changed += @(git ls-files --others --exclude-standard -- '*.go' 'go.mod' 'go.sum' 2>$null)
     $ErrorActionPreference = $gitErrorAction
