@@ -63,3 +63,21 @@ func TestInventoryUsesAuthenticatedAgentRequestResponse(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRefreshRelayCredentialUsesPanelAgentCredential(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/agent/v8/relay-credential" || request.Header.Get("Authorization") != "Agent credential" {
+			t.Fatalf("request path=%s authorization=%q", request.URL.Path, request.Header.Get("Authorization"))
+		}
+		var payload protocol.HeartbeatRequest
+		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil || payload.AgentID != "agent" || payload.HostID != "host" {
+			t.Fatalf("payload=%#v err=%v", payload, err)
+		}
+		_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "relayCredential": "relay-secret"})
+	}))
+	defer server.Close()
+	credential, err := RefreshRelayCredential(context.Background(), server.Client(), Config{PanelURL: server.URL, AgentID: "agent", HostID: "host", Credential: "credential", AgentVersion: "v8"}, protocol.Identity{MachineID: "machine"})
+	if err != nil || credential != "relay-secret" {
+		t.Fatalf("credential=%q err=%v", credential, err)
+	}
+}

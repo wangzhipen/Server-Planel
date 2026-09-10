@@ -114,6 +114,24 @@ func Heartbeat(ctx context.Context, client *http.Client, c Config, identity prot
 	}
 	return nil
 }
+
+// RefreshRelayCredential asks the Panel to re-register this Agent with the
+// in-memory Relay after a Relay restart. The Panel credential remains the
+// authentication root; the returned secret is scoped to Relay transport only.
+func RefreshRelayCredential(ctx context.Context, client *http.Client, c Config, identity protocol.Identity) (string, error) {
+	var response struct {
+		Success         bool   `json:"success"`
+		RelayCredential string `json:"relayCredential"`
+	}
+	if err := request(ctx, client, c.PanelURL, "/agent/v8/relay-credential", c.Credential, protocol.HeartbeatRequest{Envelope: envelope(c), Identity: identity}, &response); err != nil {
+		return "", err
+	}
+	if !response.Success || strings.TrimSpace(response.RelayCredential) == "" {
+		return "", errors.New("relay credential refresh response is invalid")
+	}
+	return strings.TrimSpace(response.RelayCredential), nil
+}
+
 func Metrics(ctx context.Context, client *http.Client, c Config, sample any) error {
 	raw, err := json.Marshal(sample)
 	if err != nil {

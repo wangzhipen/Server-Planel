@@ -103,7 +103,19 @@ func (s *TunnelSupervisor) run(ctx context.Context) error {
 		}
 		s.lastError.Store(string(remoteCode(err)))
 		if isAuthenticationError(err) {
-			s.status.Store(TunnelAuthenticationFail)
+			// Relay credentials are volatile because the standalone Relay keeps
+			// its broker in memory. Recover them through the authenticated Panel
+			// path before treating the Agent as permanently unauthenticated.
+			if len(s.config.RelayEndpoints) > 0 {
+				if refreshErr := s.refreshRelayCredential(ctx); refreshErr == nil {
+					s.lastError.Store("relay credential refreshed")
+					s.status.Store(TunnelBackoff)
+				} else {
+					s.status.Store(TunnelAuthenticationFail)
+				}
+			} else {
+				s.status.Store(TunnelAuthenticationFail)
+			}
 		} else {
 			s.status.Store(TunnelBackoff)
 		}
@@ -119,6 +131,23 @@ func (s *TunnelSupervisor) run(ctx context.Context) error {
 			}
 		}
 	}
+}
+
+func (s *TunnelSupervisor) refreshRelayCredential(ctx context.Context) error {
+	identity, err := Identity()
+	if err != nil {
+		return err
+	}
+	client, err := NewHTTPClient(s.config)
+	if err != nil {
+		return err
+	}
+	credential, err := RefreshRelayCredential(ctx, client, s.config, identity)
+	if err != nil {
+		return err
+	}
+	s.config.RelayCredential = credential
+	return nil
 }
 
 func isAuthenticationError(err error) bool {

@@ -1136,6 +1136,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v8/agent/windows/bootstrap.ps1", s.windowsBootstrapScript)
 	s.mux.Handle("/agent/v8/register", s.v8AgentGuard(http.HandlerFunc(s.agentRegister)))
 	s.mux.Handle("/agent/v8/heartbeat", s.v8AgentGuard(http.HandlerFunc(s.agentHeartbeat)))
+	s.mux.Handle("/agent/v8/relay-credential", s.v8AgentGuard(http.HandlerFunc(s.agentRelayCredential)))
 	s.mux.Handle("/agent/v8/metrics", s.v8AgentGuard(http.HandlerFunc(s.agentMetrics)))
 	s.mux.Handle("/agent/v8/inventory", s.v8AgentGuard(http.HandlerFunc(s.agentInventory)))
 	if s.services.AgentTunnel != nil {
@@ -1651,6 +1652,41 @@ func (s *Server) agentHeartbeat(writer http.ResponseWriter, request *http.Reques
 	}
 	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "status": record.Status, "agentVersion": record.Version, "protocolVersion": protocol.Version, "protocolCompatible": agentVersionCompatible(record.Version)})
 }
+
+// agentRelayCredential lets an already authenticated Agent recover a volatile
+// Relay credential after the Relay process restarts. Relay registration is
+// intentionally in-memory, so the Agent must be able to refresh this
+// transport-only secret without consuming a new enrollment token or changing
+// its durable Panel credential/identity.
+func (s *Server) agentRelayCredential(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var payload protocol.HeartbeatRequest
+	if !decodeAgentRequest(writer, request, &payload) || !validEnvelope(payload.Envelope) {
+		writeAPIError(writer, http.StatusBadRequest, "invalid relay credential envelope")
+		return
+	}
+	host, record, ok := s.authenticatedAgentRecord(request, payload.Envelope)
+	if !ok {
+		writeAPIError(writer, http.StatusUnauthorized, "agent credential rejected")
+		return
+	}
+	credential, err := s.registerRelayAgent(request.Context(), protocol.RegisterResponse{AgentID: record.AgentID, HostID: host.ID}, payload.Identity)
+	if err != nil {
+		writeAPIError(writer, http.StatusBadGateway, "relay credential refresh failed")
+		return
+	}
+	if strings.TrimSpace(credential) == "" {
+		writeAPIError(writer, http.StatusServiceUnavailable, "relay is not configured")
+		return
+	}
+	writer.Header().Set("Cache-Control", "no-store")
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "relayCredential": credential, "agentId": record.AgentID, "hostId": host.ID})
+}
+
 func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodPost {
 		writer.WriteHeader(http.StatusMethodNotAllowed)
