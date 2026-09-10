@@ -192,3 +192,5 @@
 | 远端 Agent V8 Tunnel | `FAIL（部署配置）` | `systemd` 当前运行 `/opt/server-panel-agent/agent-runtime.py`，其 `agent.env` 使用 `SERVER=https://111.230.247.203`，脚本实际连接旧 `/ws/agent`；历史 `config.json` 仍为 `https://192.168.64.1:8444`，面板端点均拒绝连接 |
 
 该 Agent 不是本仓库当前 V8 Go Agent，不能通过修改 Panel 协议代码自动兼容。迁移必须在 Panel 正式 HTTP/WS 监听并完成 V8 Enrollment 后，用当前 `server-panel-agent` 二进制和注册凭据替换远端 unit，再重启并验证 `/agent/v8/tunnel`、心跳、能力和心跳过期；本轮没有在端点未监听时执行会中断现有服务的远端写配置。
+
+最终 SSE 边界修复后的 Full Gate 复跑：Go test 50.27s、vet 47.73s、build 50.24s、uncached test 55.59s、`CGO_ENABLED=1 go test -race -p 1 ./... -count=1` 302.39s；前端 typecheck 7.89s、65 项测试、生产构建、Panel/资源/Contract/Manifest/V8-only 均再次通过。最终提交为 `b67c067`，文档补充提交随后推送到 `feature/v8-final-hardening`。
