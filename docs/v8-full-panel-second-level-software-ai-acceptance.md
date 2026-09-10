@@ -171,3 +171,24 @@
 - 真实集成测试：`go test -tags=integration ./internal/remote ./internal/monitoring ./internal/terminal -count=1 -v` 通过。包含严格指纹/错误凭据/握手超时/取消、实时监控历史、WebShell 多会话、Ctrl-C、断开清理、重连和心跳。
 - 远端监控只读：Prometheus ready、`up=1` 查询和 node_exporter metrics 均通过；Docker/Nginx/Redis/Node/PostgreSQL 版本探测通过。
 - 本地面板复测：`127.0.0.1:8084`、`18084`、`8085`、`18087` 均为主动拒绝；CUA `getState()` 仍返回 `nodeRepl.fetch request failed`，所以浏览器矩阵保持 `ENV_LIMITATION/NOT_EXECUTED`。
+
+## 2026-09-10 V8 NETWORK PROTOCOL ALIGNMENT
+
+- Runtime Contract 新增 `panelScheme`、`panelBaseURL`、`apiBasePath`、`websocketScheme` 和 `agentEndpoint`。Runtime API 与 SSE keepalive 都按当前请求生成网络描述：直连 Panel HTTP 使用 `ws`，可信反向代理声明 HTTPS 使用 `wss`；不接受不安全 Host 字符串，且不把 Provider 地址放入 Runtime Contract。
+- SSE 发布事件也在流边界补齐同一网络字段，避免后台事件因没有原始 HTTP 请求而携带空的 Agent/WebSocket 端点。
+- Agent 注册/Enrollment 响应复用同一网络描述，安装命令从 `panelBaseURL` 生成；Agent 客户端继续从 Panel URL 派生正式 `/agent/v8/tunnel`，不会把历史 `:8444` 或 Provider URL 当作隧道地址。
+- Provider Registry 默认拒绝 HTTP、查询参数、片段和用户信息；AI Service、能力探测和 Provider 健康检查复用共享连接池，启用 keep-alive、HTTP/2、连接/响应头/TLS 超时和上下文取消，TLS 校验未关闭。仅隔离测试通过显式 `NewProviderStoreWithPolicy` 放宽本地 HTTP/私网策略。
+- AI Provider Trace 增加隐私安全的 `provider_dns`、`provider_connect`、`provider_tls`、`provider_ttfb` 和 `provider_first_token` 阶段，仍只记录请求编号与耗时，不记录 URL、密钥、提示词、主机数据或工具结果。
+- 前端三个 V8 WebSocket 页面统一使用 `frontend/src/lib/network.ts` 的同源 URL 构造器，避免各页重复维护协议映射；Runtime 类型同步网络字段。
+- 本轮新增/更新回归：Runtime HTTP/可信转发 HTTPS 网络契约、Provider 默认 HTTPS 拒绝、流式首 token 与 TTFB Trace。`go test ./internal/runtimecontract ./internal/web ./internal/ai`、`go test ./...`、前端 typecheck 与 65 项测试均通过；真实远端 Agent 仍需在 Panel 正式监听端点恢复后复验。
+
+### 协议对齐最终验收
+
+| 门禁/验收 | 状态 | 证据 |
+| --- | --- | --- |
+| Integration Gate | `PASS` | `scripts/v8-gates.ps1 -Gate integration`：Go test 49.72s、vet 47.56s、build 50.11s；前端 typecheck、65 tests、生产构建、Panel build、assets、Contract、Manifest、V8-only 均通过 |
+| Full Release Gate | `PASS` | `scripts/v8-gates.ps1 -Gate full`：uncached Go test 55.28s；`CGO_ENABLED=1 go test -race -p 1 ./... -count=1` 315.49s；其余 Integration 项复跑通过 |
+| 真实远端只读/连接验收 | `PASS` | `go test -tags=integration ./internal/remote ./internal/monitoring ./internal/terminal -count=1 -v`：SSH 指纹/鉴权、Direct、监控、WebShell 多会话/Ctrl-C/关闭/重连/心跳全部通过 |
+| 远端 Agent V8 Tunnel | `FAIL（部署配置）` | `systemd` 当前运行 `/opt/server-panel-agent/agent-runtime.py`，其 `agent.env` 使用 `SERVER=https://111.230.247.203`，脚本实际连接旧 `/ws/agent`；历史 `config.json` 仍为 `https://192.168.64.1:8444`，面板端点均拒绝连接 |
+
+该 Agent 不是本仓库当前 V8 Go Agent，不能通过修改 Panel 协议代码自动兼容。迁移必须在 Panel 正式 HTTP/WS 监听并完成 V8 Enrollment 后，用当前 `server-panel-agent` 二进制和注册凭据替换远端 unit，再重启并验证 `/agent/v8/tunnel`、心跳、能力和心跳过期；本轮没有在端点未监听时执行会中断现有服务的远端写配置。

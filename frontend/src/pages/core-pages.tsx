@@ -152,6 +152,7 @@ import { PageHeader } from "@/components/page-header";
 import { readHostStatus } from "@/lib/host-availability";
 import { compareRuntimeContract, getRuntimeManifest } from "@/api/runtime";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
+import { v8WebSocketURL } from "@/lib/network";
 
 type JsonRecord = Record<string, unknown>;
 type HostPageProps = { hostId?: string };
@@ -205,9 +206,7 @@ function statusVariant(value?: string) {
       ? ("danger" as const)
       : ("warning" as const);
 }
-function wsURL(path: string) {
-  return `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}${path}`;
-}
+const wsURL = v8WebSocketURL;
 export function operationResponseSucceeded(
   response: JsonRecord,
   area: string,

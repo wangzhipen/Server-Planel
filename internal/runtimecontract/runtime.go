@@ -92,6 +92,13 @@ type Metadata struct {
 	AgentProtocolVersion   string `json:"agentProtocolVersion"`
 	MinAgentVersion        string `json:"minAgentVersion"`
 	DeployedAt             string `json:"deployedAt"`
+	// Network describes the active V8 panel transport. Provider URLs are
+	// intentionally absent: the browser never connects to an AI provider.
+	PanelScheme     string `json:"panelScheme"`
+	PanelBaseURL    string `json:"panelBaseURL"`
+	APIBasePath     string `json:"apiBasePath"`
+	WebsocketScheme string `json:"websocketScheme"`
+	AgentEndpoint   string `json:"agentEndpoint"`
 }
 
 // Manifest returns the stable, intentionally small runtime identity consumed
@@ -116,6 +123,11 @@ func (m Metadata) Manifest() map[string]any {
 		"agentProtocolVersion":   m.AgentProtocolVersion,
 		"featureManifest":        features,
 		"frontendVersion":        m.FrontendVersion,
+		"panelScheme":            m.PanelScheme,
+		"panelBaseURL":           m.PanelBaseURL,
+		"apiBasePath":            m.APIBasePath,
+		"websocketScheme":        m.WebsocketScheme,
+		"agentEndpoint":          m.AgentEndpoint,
 	}
 }
 

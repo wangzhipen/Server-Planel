@@ -1315,7 +1315,8 @@ func (s *Server) agentRegistrationToken(writer http.ResponseWriter, request *htt
 	_ = record
 	writer.Header().Set("Cache-Control", "no-store")
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "agentId": id, "hostId": host.ID, "registrationToken": token, "expiresInSeconds": 900, "installCommand": s.windowsInstallCommand(request, token)})
+	network := s.runtimeMetadataForRequest(request)
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "agentId": id, "hostId": host.ID, "registrationToken": token, "expiresInSeconds": 900, "installCommand": s.windowsInstallCommand(request, token), "panelScheme": network.PanelScheme, "panelBaseURL": network.PanelBaseURL, "websocketScheme": network.WebsocketScheme, "agentEndpoint": network.AgentEndpoint})
 }
 
 // agentEnrollmentToken issues a one-time capability without requiring a pre-created Host.
@@ -1345,15 +1346,16 @@ func (s *Server) agentEnrollmentToken(writer http.ResponseWriter, request *http.
 	}
 	writer.Header().Set("Cache-Control", "no-store")
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "registrationToken": token, "expiresAt": enrollment.ExpiresAt, "installCommand": s.windowsInstallCommand(request, token)})
+	network := s.runtimeMetadataForRequest(request)
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "registrationToken": token, "expiresAt": enrollment.ExpiresAt, "installCommand": s.windowsInstallCommand(request, token), "panelScheme": network.PanelScheme, "panelBaseURL": network.PanelBaseURL, "websocketScheme": network.WebsocketScheme, "agentEndpoint": network.AgentEndpoint})
 }
 
 func (s *Server) windowsInstallCommand(request *http.Request, token string) string {
-	panelScheme := "http"
-	if s.services.ProxyPolicy.IsHTTPS(request) {
-		panelScheme = "https"
+	network := s.runtimeMetadataForRequest(request)
+	panelURL := network.PanelBaseURL
+	if panelURL == "" {
+		return ""
 	}
-	panelURL := panelScheme + "://" + request.Host
 	agentURI, agentSHA := strings.TrimSpace(os.Getenv("PANEL_V4_WINDOWS_AGENT_URI")), strings.TrimSpace(os.Getenv("PANEL_V4_WINDOWS_AGENT_SHA256"))
 	if !validArtifactURL(agentURI) || !validSHA256(agentSHA) {
 		return ""

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
 	"time"
 
@@ -91,11 +92,55 @@ func NewService(db *sql.DB, cfg Config) *Service {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
+	if cfg.HTTPClient == nil {
+		cfg.HTTPClient = NewProviderHTTPClient(providerStreamTimeout)
+	}
 	service := &Service{db: db, cfg: cfg}
 	if db != nil {
 		service.initErr = ensureSchema(context.Background(), db)
 	}
 	return service
+}
+
+func (s *Service) providerClient() *http.Client {
+	if s != nil && s.cfg.HTTPClient != nil {
+		return s.cfg.HTTPClient
+	}
+	return NewProviderHTTPClient(providerStreamTimeout)
+}
+
+// providerTraceContext records transport timing without including provider
+// URLs, credentials or payloads. The request ID remains the only correlation
+// value exposed to logs and metrics.
+func (s *Service) providerTraceContext(ctx context.Context, started time.Time) context.Context {
+	if s == nil || s.cfg.Trace == nil {
+		return ctx
+	}
+	emit := func(stage string) {
+		elapsed := time.Since(started).Milliseconds()
+		if elapsed < 0 {
+			elapsed = 0
+		}
+		s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: stage, ElapsedMS: elapsed})
+	}
+	trace := &httptrace.ClientTrace{
+		DNSStart:             func(httptrace.DNSStartInfo) { emit("provider_dns") },
+		ConnectStart:         func(_, _ string) { emit("provider_connect") },
+		TLSHandshakeStart:    func() { emit("provider_tls") },
+		GotFirstResponseByte: func() { emit("provider_ttfb") },
+	}
+	return httptrace.WithClientTrace(ctx, trace)
+}
+
+func (s *Service) emitProviderTrace(ctx context.Context, started time.Time, stage string) {
+	if s == nil || s.cfg.Trace == nil {
+		return
+	}
+	elapsed := time.Since(started).Milliseconds()
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: stage, ElapsedMS: elapsed})
 }
 
 func (s *Service) ready() error {

@@ -62,6 +62,7 @@ import {
   resolveHostAvailability,
   readHostStatus,
 } from "@/lib/host-availability";
+import { v8WebSocketURL } from "@/lib/network";
 
 type Entry = {
   name?: string;
@@ -114,9 +115,7 @@ export function successfulFileResponse(frame: Frame) {
     payload.success !== false
   );
 }
-function wsURL(path: string) {
-  return `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}${path}`;
-}
+const wsURL = v8WebSocketURL;
 function base64(bytes: ArrayBuffer) {
   const data = new Uint8Array(bytes);
   let binary = "";

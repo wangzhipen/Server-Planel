@@ -22,6 +22,7 @@ func TestRuntimeEndpointAndHeadersExposeOneReleaseIdentity(t *testing.T) {
 	}
 	record := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/api/v8/runtime", nil)
+	request.Host = "panel.example.test"
 	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
 	server.ServeHTTP(record, request)
 	if record.Code != http.StatusOK || !strings.Contains(record.Body.String(), `"serverVersion":"v8.8.1"`) {
@@ -34,6 +35,43 @@ func TestRuntimeEndpointAndHeadersExposeOneReleaseIdentity(t *testing.T) {
 	}
 	if record.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("runtime cache=%q", record.Header().Get("Cache-Control"))
+	}
+	for _, want := range []string{`"panelScheme":"http"`, `"panelBaseURL":"http://panel.example.test"`, `"apiBasePath":"/api/v8"`, `"websocketScheme":"ws"`, `"agentEndpoint":"ws://panel.example.test/agent/v8/tunnel"`} {
+		if !strings.Contains(record.Body.String(), want) {
+			t.Fatalf("runtime network contract missing %s: %s", want, record.Body.String())
+		}
+	}
+	if strings.Contains(record.Body.String(), `"apiKey"`) {
+		t.Fatalf("runtime contract must not expose provider credentials: %s", record.Body.String())
+	}
+}
+
+func TestRuntimeNetworkContractUsesTrustedForwardedHTTPS(t *testing.T) {
+	services := NewTestServices()
+	policy, err := ParseTrustedProxyPolicy("10.0.0.0/8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	services.ProxyPolicy = policy
+	server := NewServer(services)
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/api/v8/runtime", nil)
+	request.Host = "panel.example.test"
+	request.RemoteAddr = "10.2.3.4:443"
+	request.Header.Set("X-Forwarded-Proto", "https")
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	record := httptest.NewRecorder()
+	server.ServeHTTP(record, request)
+	if record.Code != http.StatusOK {
+		t.Fatalf("runtime status=%d body=%s", record.Code, record.Body.String())
+	}
+	for _, want := range []string{`"panelScheme":"https"`, `"panelBaseURL":"https://panel.example.test"`, `"websocketScheme":"wss"`, `"agentEndpoint":"wss://panel.example.test/agent/v8/tunnel"`} {
+		if !strings.Contains(record.Body.String(), want) {
+			t.Fatalf("https network contract missing %s: %s", want, record.Body.String())
+		}
 	}
 }
 
@@ -97,8 +135,10 @@ func TestRuntimeEventsSendsReadyAndReconnectEvents(t *testing.T) {
 		t.Fatalf("SSE did not send %s: %s", want, data.String())
 	}
 	readEvent("runtime.ready")
+	readEvent("agentEndpoint")
 	server.PublishRuntimeEvent("permissions.changed")
 	readEvent("permissions.changed")
+	readEvent("agentEndpoint")
 	cancel()
 }
 

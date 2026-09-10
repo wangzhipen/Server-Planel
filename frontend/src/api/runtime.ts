@@ -12,6 +12,11 @@ export interface RuntimeManifest {
   schemaHash?: string;
   pluginHash?: string;
   builtFrontendHash?: string;
+  panelScheme?: "http" | "https";
+  panelBaseURL?: string;
+  apiBasePath?: "/api/v8";
+  websocketScheme?: "ws" | "wss";
+  agentEndpoint?: string;
 }
 
 export interface RuntimeManifestResponse {

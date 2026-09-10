@@ -112,6 +112,15 @@ func TestStreamEmitsFlushableStageEvents(t *testing.T) {
 	if len(trace) < len(want) {
 		t.Fatalf("trace events=%#v", trace)
 	}
+	seenTiming := map[string]bool{}
+	for _, event := range trace {
+		seenTiming[event.Stage] = true
+	}
+	for _, stage := range []string{"provider_ttfb", "provider_first_token"} {
+		if !seenTiming[stage] {
+			t.Fatalf("missing provider timing stage %q in %#v", stage, trace)
+		}
+	}
 }
 
 func TestStreamCancellationStopsProviderRequest(t *testing.T) {

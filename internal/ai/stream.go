@@ -186,11 +186,8 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 	if err != nil {
 		return redact(err)
 	}
-	client := s.cfg.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: providerStreamTimeout}
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	client := s.providerClient()
+	request, err := http.NewRequestWithContext(s.providerTraceContext(ctx, started), http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return redact(err)
 	}
@@ -208,11 +205,18 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 		return redact(fmt.Errorf("AI provider rejected request (HTTP %d): %s", response.StatusCode, strings.TrimSpace(string(detail))))
 	}
 	var assistant strings.Builder
+	firstToken := false
+	onFirstToken := func() {
+		if !firstToken {
+			firstToken = true
+			s.emitProviderTrace(ctx, started, "provider_first_token")
+		}
+	}
 	var streamErr error
 	if strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
-		streamErr = consumeSSE(response.Body, output, &assistant)
+		streamErr = consumeSSEWithCallback(response.Body, output, &assistant, onFirstToken)
 	} else {
-		streamErr = consumeJSON(response.Body, output, &assistant)
+		streamErr = consumeJSONWithCallback(response.Body, output, &assistant, onFirstToken)
 	}
 	if streamErr != nil {
 		_ = s.RecordUsage(context.Background(), usageRecord{UserID: userID, ConversationID: input.ConversationID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: false, ErrorCode: "AI_PROVIDER_STREAM_FAILED", CreatedAt: s.cfg.Now().UTC()})
@@ -244,10 +248,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	if err != nil {
 		return redact(err)
 	}
-	client := s.cfg.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: providerStreamTimeout}
-	}
+	client := s.providerClient()
 	providerMessages := make([]map[string]any, 0, len(messages)+6)
 	for _, message := range messages {
 		providerMessages = append(providerMessages, map[string]any{"role": message["role"], "content": message["content"]})
@@ -267,7 +268,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		if marshalErr != nil {
 			return marshalErr
 		}
-		request, requestErr := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+		request, requestErr := http.NewRequestWithContext(s.providerTraceContext(ctx, started), http.MethodPost, endpoint, bytes.NewReader(body))
 		if requestErr != nil {
 			return redact(requestErr)
 		}
@@ -298,7 +299,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		// contract; tool-capable JSON responses continue through the loop below.
 		if strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
 			var assistant strings.Builder
-			if err := consumeSSE(bytes.NewReader(data), output, &assistant); err != nil {
+			if err := consumeSSEWithCallback(bytes.NewReader(data), output, &assistant, func() { s.emitProviderTrace(ctx, started, "provider_first_token") }); err != nil {
 				return err
 			}
 			if assistant.Len() == 0 {
@@ -411,10 +412,7 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 	if err != nil {
 		return redact(err)
 	}
-	client := s.cfg.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: providerStreamTimeout}
-	}
+	client := s.providerClient()
 	providerMessages := make([]map[string]any, 0, len(messages)+4)
 	for index, message := range messages {
 		content := message["content"]
@@ -434,9 +432,12 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 		}
 		payload := map[string]any{"model": model, "stream": false, "messages": providerMessages}
 		applySamplingPayload(payload, model)
-		content, requestErr := requestProviderContent(ctx, client, endpoint, apiKey, payload)
+		content, requestErr := requestProviderContent(s.providerTraceContext(ctx, started), client, endpoint, apiKey, payload)
 		if requestErr != nil {
 			return redact(requestErr)
+		}
+		if strings.TrimSpace(content) != "" {
+			s.emitProviderTrace(ctx, started, "provider_first_token")
 		}
 		intent, isIntent := fallbackToolIntent(content)
 		if !isIntent {
@@ -689,6 +690,10 @@ func rawProviderToolCalls(payload map[string]any) []any {
 }
 
 func consumeSSE(reader io.Reader, output io.Writer, assistant *strings.Builder) error {
+	return consumeSSEWithCallback(reader, output, assistant, nil)
+}
+
+func consumeSSEWithCallback(reader io.Reader, output io.Writer, assistant *strings.Builder, onContent func()) error {
 	scanner := bufio.NewScanner(io.LimitReader(reader, maxProviderBody))
 	scanner.Buffer(make([]byte, 4096), 1<<20)
 	filter := reasoningFilter{}
@@ -710,6 +715,9 @@ func consumeSSE(reader io.Reader, output io.Writer, assistant *strings.Builder) 
 		if content == "" {
 			continue
 		}
+		if onContent != nil {
+			onContent()
+		}
 		assistant.WriteString(content)
 		if err := writeEvent(output, streamEvent{Type: "delta", Content: content}); err != nil {
 			return err
@@ -719,6 +727,9 @@ func consumeSSE(reader io.Reader, output io.Writer, assistant *strings.Builder) 
 		return err
 	}
 	if tail := filter.Flush(); tail != "" {
+		if onContent != nil {
+			onContent()
+		}
 		assistant.WriteString(tail)
 		if err := writeEvent(output, streamEvent{Type: "delta", Content: tail}); err != nil {
 			return err
@@ -728,6 +739,10 @@ func consumeSSE(reader io.Reader, output io.Writer, assistant *strings.Builder) 
 }
 
 func consumeJSON(reader io.Reader, output io.Writer, assistant *strings.Builder) error {
+	return consumeJSONWithCallback(reader, output, assistant, nil)
+}
+
+func consumeJSONWithCallback(reader io.Reader, output io.Writer, assistant *strings.Builder, onContent func()) error {
 	body, err := io.ReadAll(io.LimitReader(reader, maxProviderBody))
 	if err != nil {
 		return err
@@ -740,6 +755,9 @@ func consumeJSON(reader io.Reader, output io.Writer, assistant *strings.Builder)
 	content = reasoningFilter{}.Strip(content)
 	if content == "" {
 		return errors.New("AI provider returned no content")
+	}
+	if onContent != nil {
+		onContent()
 	}
 	assistant.WriteString(content)
 	return writeEvent(output, streamEvent{Type: "delta", Content: content})

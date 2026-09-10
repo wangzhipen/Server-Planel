@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -74,12 +75,22 @@ type ProviderInput struct {
 
 // ProviderStore persists providers with encrypted API keys.
 type ProviderStore struct {
-	db  *sql.DB
-	box *SecretBox
+	db           *sql.DB
+	box          *SecretBox
+	client       *http.Client
+	allowHTTP    bool
+	allowPrivate bool
 }
 
 func NewProviderStore(db *sql.DB, box *SecretBox) *ProviderStore {
-	store := &ProviderStore{db: db, box: box}
+	return NewProviderStoreWithPolicy(db, box, false, false)
+}
+
+// NewProviderStoreWithPolicy is intended for isolated development/test
+// providers. Production construction should use NewProviderStore so registry
+// URLs remain HTTPS-only and cannot target private networks.
+func NewProviderStoreWithPolicy(db *sql.DB, box *SecretBox, allowHTTP, allowPrivate bool) *ProviderStore {
+	store := &ProviderStore{db: db, box: box, client: NewProviderHTTPClient(45 * time.Second), allowHTTP: allowHTTP, allowPrivate: allowPrivate}
 	if db != nil {
 		_ = store.ensureSchema(context.Background())
 	}
@@ -124,6 +135,9 @@ func (s *ProviderStore) Save(ctx context.Context, id string, input ProviderInput
 	model := strings.TrimSpace(input.Model)
 	if name == "" || baseURL == "" || model == "" {
 		return ProviderPublic{}, ErrInvalid
+	}
+	if err := validateProviderBaseURL(baseURL, s.allowHTTP); err != nil {
+		return ProviderPublic{}, err
 	}
 	kind := strings.TrimSpace(input.Kind)
 	if kind == "" {
@@ -279,7 +293,7 @@ func (s *ProviderStore) Test(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	endpoint, err := providerEndpoint(stored.BaseURL, true, true)
+	endpoint, err := providerEndpoint(stored.BaseURL, s.allowHTTP, s.allowPrivate)
 	if err != nil {
 		return err
 	}
@@ -287,7 +301,10 @@ func (s *ProviderStore) Test(ctx context.Context, id string) error {
 	// one-token connection probe. Keep the probe bounded, but allow the
 	// provider enough time to return a valid response before classifying it as
 	// unavailable.
-	client := &http.Client{Timeout: 45 * time.Second}
+	client := s.client
+	if client == nil {
+		client = NewProviderHTTPClient(45 * time.Second)
+	}
 	body := `{"model":` + jsonString(stored.Model) + `,"stream":false,"messages":[{"role":"user","content":"ping"}],"max_tokens":1}`
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(body))
 	if err != nil {
@@ -306,6 +323,17 @@ func (s *ProviderStore) Test(ctx context.Context, id string) error {
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
 		return classifyProviderFailure(response.StatusCode, string(body))
+	}
+	return nil
+}
+
+func validateProviderBaseURL(raw string, allowHTTP bool) error {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return ErrInvalid
+	}
+	if parsed.Scheme != "https" && !(allowHTTP && parsed.Scheme == "http") {
+		return errors.New("AI provider base URL must use HTTPS")
 	}
 	return nil
 }

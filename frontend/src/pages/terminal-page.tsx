@@ -35,10 +35,9 @@ import {
   resolveHostAvailability,
   readHostStatus,
 } from "@/lib/host-availability";
+import { v8WebSocketURL } from "@/lib/network";
 
-function wsURL(path: string) {
-  return `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}${path}`;
-}
+const wsURL = v8WebSocketURL;
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)

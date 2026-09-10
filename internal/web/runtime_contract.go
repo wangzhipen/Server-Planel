@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -36,17 +37,48 @@ func (s *Server) setRuntimeHeaders(writer http.ResponseWriter) {
 	writer.Header().Set("X-Provider-Capability-Contract", s.currentProviderCapabilityHash())
 }
 
+// runtimeMetadataForRequest binds the public V8 network contract to the
+// authenticated request. The Go listener stays HTTP-only; a trusted reverse
+// proxy may advertise HTTPS, which maps browser sockets to WSS. Provider URLs
+// are deliberately never included here.
+func (s *Server) runtimeMetadataForRequest(request *http.Request) runtimecontract.Metadata {
+	meta := s.currentRuntimeMetadata()
+	meta.PanelScheme = "http"
+	meta.WebsocketScheme = "ws"
+	meta.APIBasePath = "/api/v8"
+	if request == nil {
+		return meta
+	}
+	if s.services.ProxyPolicy.IsHTTPS(request) {
+		meta.PanelScheme = "https"
+		meta.WebsocketScheme = "wss"
+	}
+	host := strings.TrimSpace(request.Host)
+	// Host is request metadata, not an arbitrary URL. Reject delimiters and
+	// userinfo so a malformed/proxied request cannot poison bootstrap links.
+	if host == "" || strings.ContainsAny(host, "\r\n/@?#") {
+		return meta
+	}
+	parsed, err := url.Parse(meta.PanelScheme + "://" + host)
+	if err != nil || parsed.Host != host || parsed.User != nil || parsed.Path != "" {
+		return meta
+	}
+	meta.PanelBaseURL = parsed.Scheme + "://" + parsed.Host
+	meta.AgentEndpoint = meta.WebsocketScheme + "://" + parsed.Host + "/agent/v8/tunnel"
+	return meta
+}
+
 func (s *Server) runtimeAPI(writer http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodGet {
 		writeAPIError(writer, http.StatusMethodNotAllowed, "runtime metadata is read-only")
 		return
 	}
-	runtime := s.currentRuntimeMetadata()
+	runtime := s.runtimeMetadataForRequest(request)
 	manifest := runtime.Manifest()
 	// Keep the nested Metadata response while exposing the flat manifest fields.
 	// This gives V8 bootstrap code one canonical shape to validate.
 	manifest["mcpContractHash"] = s.currentMCPContractHash()
-	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "runtime": runtime, "manifest": manifest, "version": manifest["version"], "commit": manifest["commit"], "buildTime": manifest["buildTime"], "apiContractHash": manifest["apiContractHash"], "frontendHash": manifest["frontendHash"], "featureManifestHash": manifest["featureManifestHash"], "mcpContractHash": manifest["mcpContractHash"], "providerCapabilityHash": manifest["providerCapabilityHash"], "apiVersionHash": manifest["apiVersionHash"], "schemaHash": manifest["schemaHash"], "pluginHash": manifest["pluginHash"], "v8ContractHash": manifest["v8ContractHash"], "schemaVersion": manifest["schemaVersion"], "agentProtocolVersion": manifest["agentProtocolVersion"], "featureManifest": manifest["featureManifest"]})
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "runtime": runtime, "manifest": manifest, "version": manifest["version"], "commit": manifest["commit"], "buildTime": manifest["buildTime"], "apiContractHash": manifest["apiContractHash"], "frontendHash": manifest["frontendHash"], "featureManifestHash": manifest["featureManifestHash"], "mcpContractHash": manifest["mcpContractHash"], "providerCapabilityHash": manifest["providerCapabilityHash"], "apiVersionHash": manifest["apiVersionHash"], "schemaHash": manifest["schemaHash"], "pluginHash": manifest["pluginHash"], "v8ContractHash": manifest["v8ContractHash"], "schemaVersion": manifest["schemaVersion"], "agentProtocolVersion": manifest["agentProtocolVersion"], "featureManifest": manifest["featureManifest"], "panelScheme": manifest["panelScheme"], "panelBaseURL": manifest["panelBaseURL"], "apiBasePath": manifest["apiBasePath"], "websocketScheme": manifest["websocketScheme"], "agentEndpoint": manifest["agentEndpoint"]})
 }
 
 func (s *Server) featuresAPI(writer http.ResponseWriter, request *http.Request) {
@@ -147,7 +179,16 @@ func (s *Server) runtimeEventsAPI(writer http.ResponseWriter, request *http.Requ
 		channel, cancel = s.runtimeEvents.SubscribeFor(principal.ID)
 	}
 	defer cancel()
+	network := s.runtimeMetadataForRequest(request)
 	write := func(event runtimecontract.Event) bool {
+		// Backend publishers do not have an HTTP request to derive transport
+		// fields from. Bind those fields at the SSE boundary so every event keeps
+		// the same explicit V8 network contract as the initial keepalive.
+		event.Meta.PanelScheme = network.PanelScheme
+		event.Meta.PanelBaseURL = network.PanelBaseURL
+		event.Meta.APIBasePath = network.APIBasePath
+		event.Meta.WebsocketScheme = network.WebsocketScheme
+		event.Meta.AgentEndpoint = network.AgentEndpoint
 		if principal.Role != "admin" && event.UserID == "" && event.HostID != "" && s.services.Hosts != nil {
 			if _, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: principal.ID, Role: principal.Role}, event.HostID); err != nil {
 				return true
@@ -159,7 +200,7 @@ func (s *Server) runtimeEventsAPI(writer http.ResponseWriter, request *http.Requ
 		flusher.Flush()
 		return true
 	}
-	if !write(runtimecontract.Event{Type: runtimecontract.RuntimeEventKeepalive, Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Meta: s.currentRuntimeMetadata()}) {
+	if !write(runtimecontract.Event{Type: runtimecontract.RuntimeEventKeepalive, Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Meta: s.runtimeMetadataForRequest(request)}) {
 		return
 	}
 	ticker := time.NewTicker(15 * time.Second)
@@ -175,7 +216,7 @@ func (s *Server) runtimeEventsAPI(writer http.ResponseWriter, request *http.Requ
 				return
 			}
 		case <-ticker.C:
-			if !write(runtimecontract.Event{Type: runtimecontract.RuntimeEventKeepalive, Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Meta: s.currentRuntimeMetadata()}) {
+			if !write(runtimecontract.Event{Type: runtimecontract.RuntimeEventKeepalive, Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Meta: s.runtimeMetadataForRequest(request)}) {
 				return
 			}
 		}

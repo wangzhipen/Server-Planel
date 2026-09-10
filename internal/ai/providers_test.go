@@ -89,6 +89,19 @@ func TestProviderStoreSaveListRedacted(t *testing.T) {
 	}
 }
 
+func TestProviderStoreRequiresHTTPSByDefault(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	box, _ := NewSecretBox(testKey())
+	store := NewProviderStore(db, box)
+	if _, err := store.Save(context.Background(), "", ProviderInput{Name: "insecure", BaseURL: "http://provider.example", Model: "model", APIKey: "secret"}); err == nil || !strings.Contains(err.Error(), "HTTPS") {
+		t.Fatalf("HTTP provider should be rejected, got %v", err)
+	}
+}
+
 func jsonMarshalProvider(v ProviderPublic) (string, error) {
 	b, err := json.Marshal(v)
 	return string(b), err
@@ -153,7 +166,7 @@ func TestStreamUsesRegistryProviderAndRedactsKey(t *testing.T) {
 	}
 	defer db.Close()
 	box, _ := NewSecretBox(testKey())
-	store := NewProviderStore(db, box)
+	store := NewProviderStoreWithPolicy(db, box, true, true)
 	pub, err := store.Save(context.Background(), "", ProviderInput{Name: "reg", Kind: KindOpenAI, BaseURL: upstream.URL, Model: "test-model", APIKey: secret})
 	if err != nil {
 		t.Fatal(err)
