@@ -8,7 +8,7 @@
 
 本轮完成了 V8 远程连接的安全核心和生产数据路径代码：统一传输选择、独立 Relay HTTPS/WSS 监听器、Panel/Agent 双向 Relay 会话、注册/健康/指标、目标地址策略、DNS rebinding 防护、代理/TLS 策略、租约与 generation 竞态保护、WSS 被阻断后的 HTTPS 流式回退、凭据轮换/撤销、加权调度、Happy Eyeballs、受 ACL 约束的 TCP/HTTP 转发及独立桌面 Gateway 适配器。默认 Agent 心跳路径不再安装桌面组件或修改防火墙。
 
-当前结论是 `IMPLEMENTATION_BASELINE_READY_WITH_REAL_ACCEPTANCE_PENDING`。本机没有可用的已部署 V8 Relay、Linux/Windows 两类真实 Agent、RDP Gateway、企业代理/TLS Inspection 或 192.168.64.125 的授权验收窗口，因此这些项目如实标记为 `NOT_EXECUTED` 或 `ENV_LIMITATION`，没有用单元测试替代真实验收。
+当前结论是 `IMPLEMENTATION_BASELINE_READY_WITH_REAL_ACCEPTANCE_PENDING`。本机没有可用的已部署 V8 Relay、Linux/Windows 两类真实 Agent、RDP Gateway 或企业代理/TLS Inspection；已按授权对 `192.168.64.125` 做只读探测，但该主机当前未部署 V8 Relay/Agent，因此这些项目如实标记为 `NOT_EXECUTED` 或 `ENV_LIMITATION`，没有用单元测试替代真实验收。
 
 ## 实际架构与修改
 
