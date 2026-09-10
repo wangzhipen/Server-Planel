@@ -19,6 +19,8 @@ func TestRegisteredConfigRequiresHTTPAndCredential(t *testing.T) {
 		{"complete HTTP", Config{PanelURL: "http://panel.example", AgentID: "agent", HostID: "host", Credential: "credential", AgentVersion: "0.1"}, true},
 		{"complete HTTPS", Config{PanelURL: "https://panel.example", AgentID: "agent", HostID: "host", Credential: "credential", AgentVersion: "0.1"}, true},
 		{"missing credential", Config{PanelURL: "http://panel.example", AgentID: "agent", HostID: "host", AgentVersion: "0.1"}, false},
+		{"invalid relay", Config{PanelURL: "http://panel.example", AgentID: "agent", HostID: "host", Credential: "credential", AgentVersion: "0.1", RelayEndpoints: []string{"http://relay.example"}}, false},
+		{"proxy and relay", Config{PanelURL: "http://panel.example", AgentID: "agent", HostID: "host", Credential: "credential", AgentVersion: "0.1", RelayEndpoints: []string{"https://relay.example"}, ProxyURL: "https://proxy.example", NoProxy: []string{"localhost"}}, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if err := test.config.ValidateRegistered(); (err == nil) != test.valid {

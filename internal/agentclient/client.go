@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
 )
 
 type Config struct {
@@ -25,6 +26,14 @@ type Config struct {
 	Credential   string   `json:"credential"`
 	AgentVersion string   `json:"agentVersion"`
 	AllowedRoots []string `json:"allowedRoots,omitempty"`
+	// RelayEndpoints are ordered HTTPS/WSS endpoints. Relay credentials are
+	// intentionally separate from Panel credentials at the protocol boundary;
+	// deployments may inject them through the process environment or a secure
+	// config provider without putting them in URLs.
+	RelayEndpoints []string `json:"relayEndpoints,omitempty"`
+	ProxyURL       string   `json:"proxyUrl,omitempty"`
+	NoProxy        []string `json:"noProxy,omitempty"`
+	TrustedCAPEM   string   `json:"trustedCaPem,omitempty"`
 }
 
 func (c Config) ValidateRegistered() error {
@@ -35,11 +44,20 @@ func (c Config) ValidateRegistered() error {
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return errors.New("panel URL must use HTTP or HTTPS")
 	}
+	for _, endpoint := range c.RelayEndpoints {
+		if _, err := remote.ValidateRelayEndpoint(endpoint); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
 func NewHTTPClient(c Config) (*http.Client, error) {
-	return &http.Client{Timeout: 20 * time.Second}, nil
+	transport, err := remote.NewHTTPTransport(remote.ProxyConfig{URL: c.ProxyURL, NoProxy: c.NoProxy, TrustedCAPEM: c.TrustedCAPEM})
+	if err != nil {
+		return nil, err
+	}
+	return &http.Client{Timeout: 20 * time.Second, Transport: transport}, nil
 }
 
 func Register(ctx context.Context, c Config, token string, identity protocol.Identity) (Config, error) {

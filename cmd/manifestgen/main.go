@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -44,7 +45,7 @@ func main() {
 		panic(err)
 	}
 	data = append(data, '\n')
-	if err := os.WriteFile(filepath.Join(root, "frontend-manifest.json"), data, 0o644); err != nil {
+	if err := writeIfChanged(filepath.Join(root, "frontend-manifest.json"), data); err != nil {
 		panic(err)
 	}
 	if info, statErr := os.Stat(filepath.Join(root, "react", "index.html")); statErr == nil && !info.IsDir() {
@@ -53,10 +54,17 @@ func main() {
 			panic(marshalErr)
 		}
 		reactData = append(reactData, '\n')
-		if writeErr := os.WriteFile(filepath.Join(root, "react", "frontend-manifest.json"), reactData, 0o644); writeErr != nil {
+		if writeErr := writeIfChanged(filepath.Join(root, "react", "frontend-manifest.json"), reactData); writeErr != nil {
 			panic(writeErr)
 		}
 	}
+}
+
+func writeIfChanged(path string, data []byte) error {
+	if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, data) {
+		return nil
+	}
+	return os.WriteFile(path, data, 0o644)
 }
 
 func env(key, fallback string) string {

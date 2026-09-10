@@ -1,0 +1,524 @@
+// Package relay contains the stateful, transport-neutral core of the V8
+// outbound Relay. It intentionally owns routing and leases only: users,
+// Hosts, Tasks and software truth remain in Panel services.
+package relay
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"errors"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/hostconnection"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
+)
+
+type Actor string
+
+const (
+	ActorPanel Actor = "panel"
+	ActorAgent Actor = "agent"
+)
+
+type Registration struct {
+	AgentID    string
+	HostID     string
+	MachineID  string
+	NodeID     string
+	Credential string
+	Audience   string
+	Scope      string
+	Revoked    bool
+	Generation uint64
+	LastSeenAt time.Time
+}
+
+type Endpoint struct {
+	NodeID string
+	URL    string
+}
+
+type Session struct {
+	SessionID            string                       `json:"sessionId"`
+	TunnelID             string                       `json:"tunnelId"`
+	UserID               string                       `json:"userId"`
+	HostID               string                       `json:"hostId"`
+	AgentID              string                       `json:"agentId"`
+	ChannelType          string                       `json:"channelType"`
+	Target               string                       `json:"target,omitempty"`
+	Transport            hostconnection.TransportKind `json:"transport"`
+	RelayNodeID          string                       `json:"relayNodeId"`
+	ConnectionGeneration uint64                       `json:"connectionGeneration"`
+	State                hostconnection.LeaseState    `json:"state"`
+	CreatedAt            time.Time                    `json:"createdAt"`
+	ExpiresAt            time.Time                    `json:"expiresAt"`
+	LastActivityAt       time.Time                    `json:"lastActivityAt"`
+	LastHeartbeatAt      time.Time                    `json:"lastHeartbeatAt"`
+	RXBytes              uint64                       `json:"rxBytes"`
+	TXBytes              uint64                       `json:"txBytes"`
+}
+
+type Limits struct {
+	IdleTimeout time.Duration
+	MaxLifetime time.Duration
+	PerUser     int
+	PerHost     int
+	PerAgent    int
+	PerRelay    int
+	QueueSize   int
+	MaxBytes    uint64
+}
+
+var (
+	ErrInvalidRegistration = errors.New("relay registration is invalid")
+	ErrDuplicateIdentity   = errors.New("DUPLICATE_DEVICE_IDENTITY")
+	ErrCredentialRejected  = errors.New("relay credential rejected")
+	ErrRevoked             = errors.New("relay device is revoked")
+	ErrRelayUnavailable    = errors.New("relay agent is unavailable")
+	ErrSessionOwnership    = errors.New("relay session ownership denied")
+	ErrSessionLimit        = errors.New("relay session limit reached")
+	ErrSessionExpired      = errors.New("relay session expired")
+	ErrFlowControl         = errors.New("relay flow control limit reached")
+)
+
+type Broker struct {
+	mu        sync.Mutex
+	limits    Limits
+	now       func() time.Time
+	policy    remote.TargetPolicy
+	agents    map[string]*agentState
+	sessions  map[string]*sessionState
+	gen       map[string]uint64
+	endpoints []Endpoint
+}
+
+type agentState struct {
+	registration   Registration
+	credentialHash [32]byte
+	online         bool
+	generation     uint64
+}
+
+type sessionState struct {
+	session      Session
+	panelToAgent chan []byte
+	agentToPanel chan []byte
+	closed       chan struct{}
+	closeOnce    sync.Once
+}
+
+func NewBroker(limits Limits, policy remote.TargetPolicy, endpoints []Endpoint) (*Broker, error) {
+	if limits.IdleTimeout <= 0 {
+		limits.IdleTimeout = 10 * time.Minute
+	}
+	if limits.MaxLifetime <= 0 {
+		limits.MaxLifetime = 30 * time.Minute
+	}
+	if limits.PerUser <= 0 {
+		limits.PerUser = 8
+	}
+	if limits.PerHost <= 0 {
+		limits.PerHost = 16
+	}
+	if limits.PerAgent <= 0 {
+		limits.PerAgent = 32
+	}
+	if limits.PerRelay <= 0 {
+		limits.PerRelay = 128
+	}
+	if limits.QueueSize <= 0 {
+		limits.QueueSize = 64
+	}
+	if limits.MaxBytes == 0 {
+		limits.MaxBytes = 1 << 30
+	}
+	for _, endpoint := range endpoints {
+		if _, err := remote.ValidateRelayEndpoint(endpoint.URL); err != nil {
+			return nil, err
+		}
+		if endpoint.NodeID == "" {
+			return nil, errors.New("relay endpoint node id is required")
+		}
+	}
+	return &Broker{limits: limits, now: time.Now, policy: policy, agents: map[string]*agentState{}, sessions: map[string]*sessionState{}, gen: map[string]uint64{}, endpoints: append([]Endpoint(nil), endpoints...)}, nil
+}
+
+// RegisterAgent creates a Relay-only identity. Only a hash is retained by the
+// broker; the clear credential is returned to the caller through no API and
+// must be held by the Agent's secure config provider.
+func (b *Broker) RegisterAgent(agentID, hostID, machineID, credential, nodeID string) error {
+	if b == nil || agentID == "" || hostID == "" || machineID == "" || credential == "" {
+		return ErrInvalidRegistration
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, item := range b.agents {
+		if item.registration.MachineID == machineID && item.registration.AgentID != agentID && !item.registration.Revoked {
+			return ErrDuplicateIdentity
+		}
+	}
+	if nodeID == "" {
+		nodeID = b.primaryNodeLocked()
+	}
+	hash := sha256.Sum256([]byte(credential))
+	state := b.agents[agentID]
+	if state != nil && state.registration.HostID != hostID {
+		return ErrDuplicateIdentity
+	}
+	if state != nil && state.registration.Revoked {
+		return ErrRevoked
+	}
+	if state == nil {
+		state = &agentState{}
+		b.agents[agentID] = state
+	}
+	state.registration = Registration{AgentID: agentID, HostID: hostID, MachineID: machineID, NodeID: nodeID, Audience: "relay-agent", Scope: "tunnel:agent", Generation: state.generation}
+	state.credentialHash = hash
+	state.online = false
+	return nil
+}
+
+func (b *Broker) RotateAgentCredential(agentID, hostID string) (string, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	state, ok := b.agents[agentID]
+	if !ok || state.registration.HostID != hostID || state.registration.Revoked {
+		return "", ErrCredentialRejected
+	}
+	credential, err := randomSecret()
+	if err != nil {
+		return "", err
+	}
+	state.credentialHash = sha256.Sum256([]byte(credential))
+	return credential, nil
+}
+
+func (b *Broker) RevokeAgent(agentID, hostID string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	state, ok := b.agents[agentID]
+	if !ok || state.registration.HostID != hostID {
+		return ErrCredentialRejected
+	}
+	state.registration.Revoked = true
+	state.online = false
+	for id, session := range b.sessions {
+		if session.session.AgentID == agentID {
+			session.closeOnce.Do(func() { close(session.closed) })
+			delete(b.sessions, id)
+		}
+	}
+	return nil
+}
+
+func (b *Broker) AuthenticateAgent(agentID, hostID, credential string) (Registration, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	state, ok := b.agents[agentID]
+	if !ok || state.registration.HostID != hostID {
+		return Registration{}, ErrCredentialRejected
+	}
+	if state.registration.Revoked {
+		return Registration{}, ErrRevoked
+	}
+	hash := sha256.Sum256([]byte(credential))
+	if subtle.ConstantTimeCompare(hash[:], state.credentialHash[:]) != 1 {
+		return Registration{}, ErrCredentialRejected
+	}
+	state.registration.LastSeenAt = b.now().UTC()
+	return state.registration, nil
+}
+
+func (b *Broker) AttachAgent(agentID, hostID, credential string) (uint64, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	state, ok := b.agents[agentID]
+	if !ok || state.registration.HostID != hostID {
+		return 0, ErrCredentialRejected
+	}
+	if state.registration.Revoked {
+		return 0, ErrRevoked
+	}
+	hash := sha256.Sum256([]byte(credential))
+	if subtle.ConstantTimeCompare(hash[:], state.credentialHash[:]) != 1 {
+		return 0, ErrCredentialRejected
+	}
+	state.generation++
+	state.online = true
+	state.registration.Generation = state.generation
+	state.registration.LastSeenAt = b.now().UTC()
+	return state.generation, nil
+}
+
+// DetachAgent is generation-aware. A delayed close from an old socket cannot
+// take a newer connection offline.
+func (b *Broker) DetachAgent(agentID string, generation uint64) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	state, ok := b.agents[agentID]
+	if !ok || state.generation != generation {
+		return false
+	}
+	state.online = false
+	for id, session := range b.sessions {
+		if session.session.AgentID == agentID && session.session.ConnectionGeneration == generation {
+			session.closeOnce.Do(func() { close(session.closed) })
+			delete(b.sessions, id)
+		}
+	}
+	return true
+}
+
+func (b *Broker) OpenSession(ctx context.Context, actor Actor, userID, hostID, agentID, channelType, target string, transport hostconnection.TransportKind) (Session, error) {
+	if err := ctx.Err(); err != nil {
+		return Session{}, err
+	}
+	if actor != ActorPanel || userID == "" || hostID == "" || agentID == "" || channelType == "" {
+		return Session{}, ErrSessionOwnership
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.sweepLocked(b.now())
+	agent, ok := b.agents[agentID]
+	if !ok || agent.registration.HostID != hostID || agent.registration.Revoked || !agent.online {
+		return Session{}, ErrRelayUnavailable
+	}
+	if b.countLocked(func(s Session) bool { return s.UserID == userID }) >= b.limits.PerUser || b.countLocked(func(s Session) bool { return s.HostID == hostID }) >= b.limits.PerHost || b.countLocked(func(s Session) bool { return s.AgentID == agentID }) >= b.limits.PerAgent || b.countLocked(func(s Session) bool { return s.RelayNodeID == agent.registration.NodeID }) >= b.limits.PerRelay {
+		return Session{}, ErrSessionLimit
+	}
+	if target != "" {
+		if _, err := b.policy.ValidateTarget(ctx, target); err != nil {
+			return Session{}, err
+		}
+	}
+	now := b.now().UTC()
+	sessionID, err := randomSecret()
+	if err != nil {
+		return Session{}, err
+	}
+	tunnelID, err := randomSecret()
+	if err != nil {
+		return Session{}, err
+	}
+	session := Session{SessionID: sessionID, TunnelID: tunnelID, UserID: userID, HostID: hostID, AgentID: agentID, ChannelType: channelType, Target: target, Transport: transport, RelayNodeID: agent.registration.NodeID, ConnectionGeneration: agent.generation, State: hostconnection.LeaseConnecting, CreatedAt: now, LastActivityAt: now, LastHeartbeatAt: now, ExpiresAt: now.Add(b.limits.MaxLifetime)}
+	b.sessions[sessionID] = &sessionState{session: session, panelToAgent: make(chan []byte, b.limits.QueueSize), agentToPanel: make(chan []byte, b.limits.QueueSize), closed: make(chan struct{})}
+	return session, nil
+}
+
+func (b *Broker) Transition(actor Actor, userID, sessionID string, next hostconnection.LeaseState) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	state, err := b.authorizeSessionLocked(actor, userID, sessionID)
+	if err != nil {
+		return err
+	}
+	if !validTransition(state.session.State, next) {
+		return errors.New("invalid relay session state")
+	}
+	state.session.State = next
+	state.session.LastActivityAt = b.now().UTC()
+	return nil
+}
+
+// Heartbeat refreshes the session lease without transferring application
+// bytes. It is actor- and ownership-checked just like data and state calls.
+func (b *Broker) Heartbeat(actor Actor, userID, sessionID string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	state, err := b.authorizeSessionLocked(actor, userID, sessionID)
+	if err != nil {
+		return err
+	}
+	now := b.now().UTC()
+	state.session.LastActivityAt = now
+	state.session.LastHeartbeatAt = now
+	return nil
+}
+
+func (b *Broker) Send(actor Actor, userID, sessionID string, payload []byte) error {
+	if len(payload) == 0 {
+		return nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	state, err := b.authorizeSessionLocked(actor, userID, sessionID)
+	if err != nil {
+		return err
+	}
+	if state.session.RXBytes+state.session.TXBytes+uint64(len(payload)) > b.limits.MaxBytes {
+		return ErrFlowControl
+	}
+	channel := state.agentToPanel
+	if actor == ActorPanel {
+		channel = state.panelToAgent
+	}
+	// Queue admission and accounting happen under the broker lock. The send is
+	// deliberately non-blocking, so a slow consumer cannot hold the lock or
+	// grow memory without bound. Accounting is committed only after admission;
+	// rejected frames must not make the session appear to have transferred data.
+	select {
+	case channel <- append([]byte(nil), payload...):
+		now := b.now().UTC()
+		state.session.LastActivityAt = now
+		if actor == ActorPanel {
+			state.session.TXBytes += uint64(len(payload))
+		} else {
+			state.session.RXBytes += uint64(len(payload))
+		}
+		return nil
+	case <-state.closed:
+		return ErrSessionExpired
+	default:
+		return ErrFlowControl
+	}
+}
+
+func (b *Broker) Receive(ctx context.Context, actor Actor, userID, sessionID string) ([]byte, error) {
+	b.mu.Lock()
+	state, err := b.authorizeSessionLocked(actor, userID, sessionID)
+	if err != nil {
+		b.mu.Unlock()
+		return nil, err
+	}
+	channel := state.panelToAgent
+	if actor == ActorPanel {
+		channel = state.agentToPanel
+	}
+	closed := state.closed
+	b.mu.Unlock()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-closed:
+		return nil, ErrSessionExpired
+	case payload := <-channel:
+		b.mu.Lock()
+		current, ok := b.sessions[sessionID]
+		if !ok || current != state {
+			b.mu.Unlock()
+			return nil, ErrSessionExpired
+		}
+		now := b.now().UTC()
+		state.session.LastActivityAt = now
+		b.mu.Unlock()
+		return payload, nil
+	}
+}
+
+func (b *Broker) Close(actor Actor, userID, sessionID string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	state, err := b.authorizeSessionLocked(actor, userID, sessionID)
+	if err != nil {
+		return err
+	}
+	state.closeOnce.Do(func() { close(state.closed) })
+	delete(b.sessions, sessionID)
+	return nil
+}
+
+func (b *Broker) Sessions() []Session {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.sweepLocked(b.now())
+	result := make([]Session, 0, len(b.sessions))
+	for _, item := range b.sessions {
+		result = append(result, item.session)
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].SessionID < result[j].SessionID })
+	return result
+}
+
+func (b *Broker) Endpoint(attempt int) (Endpoint, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.endpoints) == 0 {
+		return Endpoint{}, ErrRelayUnavailable
+	}
+	if attempt < 0 {
+		attempt = 0
+	}
+	return b.endpoints[attempt%len(b.endpoints)], nil
+}
+
+func (b *Broker) authorizeSessionLocked(actor Actor, userID, sessionID string) (*sessionState, error) {
+	state, ok := b.sessions[sessionID]
+	if !ok {
+		return nil, ErrSessionExpired
+	}
+	if actor != ActorPanel && actor != ActorAgent {
+		return nil, ErrSessionOwnership
+	}
+	if actor == ActorPanel && (state.session.UserID != userID || userID == "") {
+		return nil, ErrSessionOwnership
+	}
+	if actor == ActorAgent && (state.session.AgentID != userID || userID == "") {
+		return nil, ErrSessionOwnership
+	}
+	if b.expiredLocked(state.session) {
+		state.closeOnce.Do(func() { close(state.closed) })
+		delete(b.sessions, sessionID)
+		return nil, ErrSessionExpired
+	}
+	return state, nil
+}
+
+func (b *Broker) expiredLocked(session Session) bool {
+	now := b.now()
+	return !now.Before(session.ExpiresAt) || now.Sub(session.LastActivityAt) > b.limits.IdleTimeout
+}
+func (b *Broker) sweepLocked(now time.Time) {
+	for id, state := range b.sessions {
+		if !now.Before(state.session.ExpiresAt) || now.Sub(state.session.LastActivityAt) > b.limits.IdleTimeout {
+			state.closeOnce.Do(func() { close(state.closed) })
+			delete(b.sessions, id)
+		}
+	}
+}
+func (b *Broker) countLocked(predicate func(Session) bool) int {
+	count := 0
+	for _, item := range b.sessions {
+		if predicate(item.session) {
+			count++
+		}
+	}
+	return count
+}
+func (b *Broker) primaryNodeLocked() string {
+	if len(b.endpoints) > 0 {
+		return b.endpoints[0].NodeID
+	}
+	return "relay-primary"
+}
+
+func randomSecret() (string, error) {
+	raw := make([]byte, 24)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(raw), nil
+}
+
+func validTransition(from, to hostconnection.LeaseState) bool {
+	if from == to {
+		return true
+	}
+	switch from {
+	case hostconnection.LeaseConnecting:
+		return to == hostconnection.LeaseOnline || to == hostconnection.LeaseFallback || to == hostconnection.LeaseFailed || to == hostconnection.LeaseClosed
+	case hostconnection.LeaseOnline:
+		return to == hostconnection.LeaseDegraded || to == hostconnection.LeaseReconnecting || to == hostconnection.LeaseClosed || to == hostconnection.LeaseFailed
+	case hostconnection.LeaseFallback:
+		return to == hostconnection.LeaseOnline || to == hostconnection.LeaseReconnecting || to == hostconnection.LeaseFailed || to == hostconnection.LeaseClosed
+	case hostconnection.LeaseReconnecting:
+		return to == hostconnection.LeaseOnline || to == hostconnection.LeaseFallback || to == hostconnection.LeaseFailed || to == hostconnection.LeaseClosed
+	case hostconnection.LeaseDegraded:
+		return to == hostconnection.LeaseOnline || to == hostconnection.LeaseReconnecting || to == hostconnection.LeaseFailed || to == hostconnection.LeaseClosed
+	}
+	return false
+}

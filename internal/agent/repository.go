@@ -251,12 +251,52 @@ func (r *Repository) Authenticate(ctx context.Context, agentID, credential, host
 	if err != nil || record.HostID != hostID {
 		return Record{}, ErrUnauthorized
 	}
-	var stored string
+	var stored sql.NullString
 	err = r.database.QueryRowContext(ctx, "SELECT credential_hash FROM agents WHERE agent_id=?", agentID).Scan(&stored)
-	if err != nil || stored == "" || stored != hash(credential) {
+	if err != nil || !stored.Valid || stored.String == "" || stored.String != hash(credential) {
 		return Record{}, ErrUnauthorized
 	}
 	return record, nil
+}
+
+// RotateCredential replaces an Agent device credential atomically and returns
+// the new secret exactly once. The previous credential becomes invalid before
+// the method returns; callers must deliver the result through a secure Agent
+// channel and never persist it in audit or task logs.
+func (r *Repository) RotateCredential(ctx context.Context, agentID, hostID string) (string, error) {
+	if r == nil || strings.TrimSpace(agentID) == "" || strings.TrimSpace(hostID) == "" {
+		return "", ErrUnauthorized
+	}
+	credential, err := secret()
+	if err != nil {
+		return "", err
+	}
+	result, err := r.database.ExecContext(ctx, "UPDATE agents SET credential_hash=?,status='online',updated_at=? WHERE agent_id=? AND host_id=? AND status <> 'revoked'", hash(credential), r.now().UTC().Format(time.RFC3339Nano), agentID, hostID)
+	if err != nil {
+		return "", err
+	}
+	changed, err := result.RowsAffected()
+	if err != nil || changed != 1 {
+		return "", ErrUnauthorized
+	}
+	return credential, nil
+}
+
+// RevokeCredential makes all existing sessions fail authentication. It keeps
+// the Agent row for audit/re-enrollment and does not delete device history.
+func (r *Repository) RevokeCredential(ctx context.Context, agentID, hostID string) error {
+	if r == nil || strings.TrimSpace(agentID) == "" || strings.TrimSpace(hostID) == "" {
+		return ErrUnauthorized
+	}
+	result, err := r.database.ExecContext(ctx, "UPDATE agents SET credential_hash='',status='revoked',updated_at=? WHERE agent_id=? AND host_id=?", r.now().UTC().Format(time.RFC3339Nano), agentID, hostID)
+	if err != nil {
+		return err
+	}
+	changed, err := result.RowsAffected()
+	if err != nil || changed != 1 {
+		return ErrUnauthorized
+	}
+	return nil
 }
 func (r *Repository) Heartbeat(ctx context.Context, request protocol.HeartbeatRequest) (Record, error) {
 	if !validEnvelope(request.Envelope) {

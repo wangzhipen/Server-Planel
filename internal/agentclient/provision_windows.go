@@ -23,7 +23,19 @@ func (RemoteDesktopProvisioner) Provision(ctx context.Context) ProvisionResult {
 	return ProvisionRemoteDesktop(ctx)
 }
 
-func ProvisionRemoteDesktop(ctx context.Context) ProvisionResult {
+// ProvisionRemoteDesktop is intentionally side-effect free. Installing a
+// desktop server or changing the host firewall requires an explicit,
+// audited operation from the Panel; the Agent heartbeat must never trigger
+// that work implicitly.
+func ProvisionRemoteDesktop(context.Context) ProvisionResult {
+	return ProvisionResult{State: "requires_confirmation"}
+}
+
+// ProvisionRemoteDesktopConfirmed is the privileged operation seam. Callers
+// must perform the user permission/confirmation and audit checks before
+// invoking it. Keeping the mutating implementation behind this explicit name
+// prevents accidental use from bootstrap and reporting paths.
+func ProvisionRemoteDesktopConfirmed(ctx context.Context) ProvisionResult {
 	identity, err := Identity()
 	if err != nil {
 		return ProvisionResult{State: "failed"}

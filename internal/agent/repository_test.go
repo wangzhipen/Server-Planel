@@ -173,6 +173,38 @@ func TestAgentCredentialHeartbeatMetricsAndOfflineRecovery(t *testing.T) {
 	}
 }
 
+func TestAgentCredentialRotationAndRevocation(t *testing.T) {
+	repository, database, _ := newTestRepository(t)
+	defer database.Close()
+	_, id, token, err := repository.Issue(context.Background(), agentHost(), time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registered, err := repository.Register(context.Background(), registration(id, "agent-host", token), agentHost())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rotated, err := repository.RotateCredential(context.Background(), id, "agent-host")
+	if err != nil || rotated == registered.Credential || rotated == "" {
+		t.Fatalf("rotated=%q err=%v", rotated, err)
+	}
+	if _, err := repository.Authenticate(context.Background(), id, registered.Credential, "agent-host"); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("old credential accepted: %v", err)
+	}
+	if _, err := repository.Authenticate(context.Background(), id, rotated, "agent-host"); err != nil {
+		t.Fatalf("rotated credential rejected: %v", err)
+	}
+	if err := repository.RevokeCredential(context.Background(), id, "agent-host"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.Authenticate(context.Background(), id, rotated, "agent-host"); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("revoked credential accepted: %v", err)
+	}
+	if _, err := repository.RotateCredential(context.Background(), id, "agent-host"); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("revoked agent credential rotated: %v", err)
+	}
+}
+
 func TestMarkOfflineTransitionsOnceAndPersistsStatus(t *testing.T) {
 	repository, database, now := newTestRepository(t)
 	defer database.Close()

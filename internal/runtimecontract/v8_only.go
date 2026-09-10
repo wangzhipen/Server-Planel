@@ -85,35 +85,41 @@ func (r V8OnlyReport) OK() bool { return len(r.Findings) == 0 }
 // registration. The returned paths are stable and sorted for CI output.
 func ScanV8OnlyRuntime(root string) (V8OnlyReport, error) {
 	var report V8OnlyReport
+	// Walk the repository once and skip directories that cannot contain a
+	// configured runtime root. The previous per-root walks revisited nested
+	// paths and made the V8-only gate increasingly expensive as assets grew.
+	targets := make([]string, 0, len(V8OnlyRoots))
 	for _, relativeRoot := range V8OnlyRoots {
-		path := filepath.Join(root, filepath.FromSlash(relativeRoot))
-		if _, err := os.Stat(path); err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			return report, err
+		targets = append(targets, filepath.ToSlash(filepath.Clean(relativeRoot)))
+	}
+	err := filepath.WalkDir(root, func(filePath string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
 		}
-		err := filepath.WalkDir(path, func(filePath string, entry fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
+		relative, relErr := filepath.Rel(root, filePath)
+		if relErr != nil {
+			return relErr
+		}
+		relative = filepath.ToSlash(relative)
+		if relative == "." {
+			return nil
+		}
+		if entry.IsDir() {
+			if isV8OnlyExcludedDir(filePath, root) {
+				return filepath.SkipDir
 			}
-			if entry.IsDir() {
-				if isV8OnlyExcludedDir(filePath, root) {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if isV8OnlyExcludedFile(filePath) {
-				return nil
-			}
-			if err := scanV8OnlyFile(filePath, root, &report); err != nil {
-				return err
+			if !runtimePathPrefix(relative, targets) {
+				return filepath.SkipDir
 			}
 			return nil
-		})
-		if err != nil {
-			return report, err
 		}
+		if !runtimePath(relative, targets) || isV8OnlyExcludedFile(filePath) {
+			return nil
+		}
+		return scanV8OnlyFile(filePath, root, &report)
+	})
+	if err != nil {
+		return report, err
 	}
 	sort.Slice(report.Findings, func(i, j int) bool {
 		if report.Findings[i].Path != report.Findings[j].Path {
@@ -125,6 +131,24 @@ func ScanV8OnlyRuntime(root string) (V8OnlyReport, error) {
 		return report.Findings[i].Marker < report.Findings[j].Marker
 	})
 	return report, nil
+}
+
+func runtimePath(path string, targets []string) bool {
+	for _, target := range targets {
+		if path == target || strings.HasPrefix(path, target+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func runtimePathPrefix(path string, targets []string) bool {
+	for _, target := range targets {
+		if target == path || strings.HasPrefix(target, path+"/") || strings.HasPrefix(path, target+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 func scanV8OnlyFile(path, root string, report *V8OnlyReport) error {

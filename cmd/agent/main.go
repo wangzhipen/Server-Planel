@@ -164,10 +164,6 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 	// The enrolled IDs and credential are durable, but the reported version
 	// belongs to the running binary and must change after an in-place upgrade.
 	config.AgentVersion = version
-	client, err := agentclient.NewHTTPClient(config)
-	if err != nil {
-		log.Fatal(err)
-	}
 	collector := &agentclient.LinuxCollector{}
 	// Compose deployments use a narrow, fixed workspace in addition to any
 	// operator-provided file roots. This keeps the declarative deployment path
@@ -189,20 +185,22 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 	tunnel := agentclient.NewTunnelSupervisor(config, operations.Handle)
 	tunnel.Start(ctx)
 	defer tunnel.Stop()
-	// Start the Agent tunnel before the optional Windows desktop provisioner.
-	// Provisioning invokes PowerShell and may be slow or unavailable in a
-	// non-interactive Service session; it must not prevent the core channel
-	// from accepting authorized sessions.
-	provision := agentclient.ProvisionResult{State: "pending"}
+	// Desktop provisioning is an explicit, audited operation. Heartbeat and
+	// bootstrap paths must never install software or change a host firewall.
+	provision := agentclient.ProvisionResult{State: "requires_confirmation"}
 	lastTunnelStatus := tunnel.Status()
 	report := func() {
-		// Windows CIM/PowerShell startup can take several seconds on Home
-		// editions; keep the report deadline above the combined identity and
-		// metrics collection time while still bounding a stuck collector.
+		// Keep the report deadline above the combined identity and metrics
+		// collection time while still bounding a stuck collector.
 		reportCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 		defer cancel()
-		if provision.State != "ready" {
-			provision = agentclient.ProvisionRemoteDesktop(reportCtx)
+		// Rebuild the HTTP client for every report so HTTP(S)_PROXY and
+		// NO_PROXY changes after Wi-Fi/VPN transitions take effect without
+		// reusing a stale socket or proxy configuration.
+		client, clientErr := agentclient.NewHTTPClient(config)
+		if clientErr != nil {
+			log.Printf("agent HTTP client unavailable: %v", clientErr)
+			return
 		}
 		identity, err := agentclient.Identity()
 		identity.RemoteDesktop.ProvisionState = provision.State
