@@ -112,7 +112,10 @@ func runTunnelWebSocket(ctx context.Context, config Config, endpoint string, han
 	header.Set("X-V8-Actor", "agent")
 	header.Set("X-V8-Audience", "relay-agent")
 	header.Set("X-V8-Scope", "tunnel:agent")
-	dialer := websocket.Dialer{HandshakeTimeout: 15 * time.Second}
+	dialer, dialerErr := relayWebSocketDialer(config)
+	if dialerErr != nil {
+		return dialerErr
+	}
 	ws, response, err := dialer.DialContext(ctx, endpoint, header)
 	if response != nil && response.Body != nil {
 		_ = response.Body.Close()
@@ -124,6 +127,17 @@ func runTunnelWebSocket(ctx context.Context, config Config, endpoint string, han
 		return &remote.NetworkError{Code: remote.NetworkCode(err), Err: err}
 	}
 	return serveTunnelWebSocket(ctx, config, ws, handle, onConnected)
+}
+
+// relayWebSocketDialer mirrors the Agent HTTP transport's proxy and explicit
+// trust policy. This keeps WSS and HTTPS fallback on the same TLS boundary;
+// TrustedCAPEM extends the trust store without ever disabling verification.
+func relayWebSocketDialer(config Config) (websocket.Dialer, error) {
+	transport, err := remote.NewHTTPTransport(remote.ProxyConfig{URL: config.ProxyURL, NoProxy: config.NoProxy, TrustedCAPEM: config.TrustedCAPEM})
+	if err != nil {
+		return websocket.Dialer{}, err
+	}
+	return websocket.Dialer{HandshakeTimeout: 15 * time.Second, Proxy: transport.Proxy, TLSClientConfig: transport.TLSClientConfig}, nil
 }
 
 func serveTunnelWebSocket(ctx context.Context, config Config, ws *websocket.Conn, handle TunnelHandler, onConnected func()) error {
