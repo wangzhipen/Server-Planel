@@ -250,3 +250,40 @@ vet 48.44s、build 60.66s、uncached test 91.17s、`CGO_ENABLED=1 go test -race
 -p 1 ./... -count=1` 399.90s；前端 typecheck 10.33s、22 个测试文件/65 项测试
 7.76s、生产构建 17.29s、Panel build 16.83s；assets、Contract、Manifest 和
 V8-only gate 均通过。此次仅修改退休路径门禁和验收文档，未改变 V8 Agent 协议。
+## 2026-09-10 REMOTE GO AGENT MIGRATION FINAL MATRIX
+
+本轮基线为 `fd51692`。按照远端迁移要求，先在 Windows `192.168.64.1` 启动当前
+HEAD 的 Go Panel LAN 验收实例（HTTP `0.0.0.0:8080`，隔离数据库），再从
+`192.168.64.125` 做严格只读可达性检查。远端服务在整个过程中没有被覆盖、停止或
+删除。
+
+| 项目 | 状态 | 证据与边界 |
+| --- | --- | --- |
+| Panel LAN Listener | `PASS` | 当前 HEAD Go Panel 绑定 `0.0.0.0:8080`；本机 `/health`、`/ready` HTTP 200，Runtime/Contract/Agent 检查均为 true |
+| Runtime Network Contract | `PASS` | 隔离 Panel 使用 HTTP，契约生成 `panelScheme=http`、`websocketScheme=ws`；正式 Agent 端点形状为 `ws://192.168.64.1:8080/agent/v8/tunnel` |
+| Remote → Panel TCP/HTTP | `ENV_LIMITATION` | 远端到 `192.168.64.1:8080` TCP 超时；尝试添加仅 `192.168.64.0/24` 的 Windows 防火墙规则时返回“拒绝访问”，无权限改变入站策略 |
+| V8 Enrollment | `NOT_EXECUTED` | Remote→Panel 未通过，未生成或传输远端 Enrollment Token |
+| New Go Agent Binary | `PASS` | 从当前 `fd516923a5d79fe140cf891d3c9eb5b78df4ce1a` 构建 linux/amd64，版本 v8.8.1、协议 v8、SHA-256 `6ef9b5fc82308b9c459d4aeb1ea3a1f3fd7fdfad8d65dc3b290a523c7575c6d0` |
+| Remote Agent Auth / Tunnel / Heartbeat | `NOT_EXECUTED` | 未获得正式 V8 Enrollment，未在远端启动第二个 Agent |
+| CentOS Live Platform Facts | `NOT_EXECUTED` | 旧 Python Agent 未迁移，不能将旧数据库或旧运行时字段当作新 Agent 事实 |
+| Remote Multiplex | `NOT_EXECUTED` | 需要远端新 Go Agent ONLINE；本轮没有并行启动旧/新正式 Agent |
+| Remote HostConnectionManager | `NOT_EXECUTED` | 需要当前 V8 Panel 与远端 Agent 同时在线 |
+| Agent Stop / Offline | `NOT_EXECUTED` | 未切换远端 systemd，未停止现有服务 |
+| Direct SSH Failover | `NOT_EXECUTED` | 远端 Agent 未迁移，未进入 Agent→SSH 回退窗口 |
+| SSH → Agent Recovery | `NOT_EXECUTED` | 远端 Agent 未切换 |
+| Restart ×5 | `NOT_EXECUTED` | 远端 systemd 未修改，未执行重启矩阵 |
+| Old Python Agent Active Runtime | `PASS`（审计） | 远端 `server-panel-agent` 仍 active/enabled，`ExecStart=/opt/server-panel-agent/agent-runtime.py`；配置仍使用旧 SERVER 与历史 8444 |
+| Old `/ws/agent` Runtime Dependency | `PASS`（当前源码） | 当前分支旧路径显式返回 410；远端旧 Python 进程仍属于未迁移的外部部署，未宣称已清理 |
+| Old 8444 Runtime Dependency | `FAIL`（远端部署） | 远端 `/etc/server-panel-agent/config.json` 仍指向 `https://192.168.64.1:8444`；迁移前不得篡改以保留回滚 |
+| Software read-only | `NOT_EXECUTED` | 新 Agent 未上线；没有把静态 Catalog 当作 CentOS 兼容性证据 |
+| Browser supplementary acceptance | `ENV_LIMITATION` | CUA 仍不可用；不能用 API 证据冒充浏览器全模块通过 |
+
+### 迁移停止条件
+
+由于远端 TCP 8080 仍被 Windows 防火墙阻断且当前会话无法创建最小 LAN 规则，
+本轮没有继续获取 Enrollment、备份远端 unit/env/config、上传二进制或修改
+`server-panel-agent.service`。远端旧服务保持原样，满足可回滚要求。恢复管理员权限
+后，应重新按顺序执行：放行限定 LAN 端口 → 创建短时单次 Enrollment → 远端受控目录
+备份 → Go Agent 前台预验收 → 原子切换 systemd → Tunnel/Heartbeat/Platform/
+Multiplex/Failover/Restart 验收；所有步骤通过后才允许标记旧 Python 为
+HISTORY/ROLLBACK ONLY。
