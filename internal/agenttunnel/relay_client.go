@@ -2,6 +2,8 @@ package agenttunnel
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -23,8 +25,12 @@ import (
 type RelayClientConfig struct {
 	Endpoints  []string
 	Credential string
-	TestMode   bool
-	Dialer     *websocket.Dialer
+	// TrustedCAPEM is an explicitly configured test/enterprise CA bundle.
+	// TLS verification remains enabled; an empty value uses the system trust
+	// store.
+	TrustedCAPEM string
+	TestMode     bool
+	Dialer       *websocket.Dialer
 }
 
 type RelayClient struct {
@@ -67,6 +73,16 @@ func NewRelayClient(config RelayClientConfig) (*RelayClient, error) {
 	dialer := websocket.Dialer{HandshakeTimeout: 15 * time.Second}
 	if config.Dialer != nil {
 		dialer = *config.Dialer
+	}
+	if strings.TrimSpace(config.TrustedCAPEM) != "" && dialer.TLSClientConfig == nil {
+		roots, err := x509.SystemCertPool()
+		if err != nil || roots == nil {
+			roots = x509.NewCertPool()
+		}
+		if !roots.AppendCertsFromPEM([]byte(config.TrustedCAPEM)) {
+			return nil, errors.New("trusted relay CA bundle is invalid")
+		}
+		dialer.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
 	}
 	return &RelayClient{endpoints: append([]string(nil), config.Endpoints...), credential: config.Credential, testMode: config.TestMode, dialer: dialer, channels: map[string]*relayChannel{}}, nil
 }

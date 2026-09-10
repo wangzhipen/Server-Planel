@@ -122,6 +122,7 @@ type Services struct {
 	Plugins              *plugin.Service
 	RelayRegisterURL     string
 	RelayPanelCredential string
+	RelayTrustedCAPEM    string
 	Deployment           *deploymentv8service.Service
 	AppCenter            *appcenterv8service.Service
 	MCPRegistry          *mcp.Registry
@@ -1552,7 +1553,11 @@ func (s *Server) registerRelayAgent(ctx context.Context, result protocol.Registe
 	req.Header.Set("X-V8-Actor", "panel")
 	req.Header.Set("X-V8-Audience", "relay-panel")
 	req.Header.Set("X-V8-Scope", "tunnel:panel")
-	client := &http.Client{Timeout: 15 * time.Second}
+	transport, err := remote.NewHTTPTransport(remote.ProxyConfig{TrustedCAPEM: s.services.RelayTrustedCAPEM})
+	if err != nil {
+		return "", err
+	}
+	client := &http.Client{Timeout: 15 * time.Second, Transport: transport}
 	response, err := client.Do(req)
 	if err != nil {
 		return "", err
