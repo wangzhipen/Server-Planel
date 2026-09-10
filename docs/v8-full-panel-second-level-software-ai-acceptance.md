@@ -350,6 +350,20 @@ V4/V6/V7/Legacy 测试及旧监控总览契约。旧入口继续由 V8 退休边
 | 浏览器与远端真实业务 | `未执行/环境限制` | CUA 浏览器通道仍返回 `nodeRepl.fetch request failed`；192.168.64.125 保持 Legacy Test Host，未停止或覆盖旧 Python Agent |
 | 生产部署 | `未执行` | 本轮只合并并推送代码，不部署生产 |
 
-`main` 已完成本地合并验证并将在本轮推送；随后从最新 `main` 创建并推送
-`feature/v8-secure-remote-connectivity`，用于 Panel outbound + Agent outbound → Relay
-的后续实现。远端 `192.168.64.125` 不做任何修改。
+`main` 已推送到 `9d8a06f28dcf4b0f78e9381f32d8c132969b99f5`；
+`feature/v8-secure-remote-connectivity` 已推送到 `84cdf9829d5a407dc23750bdacc3f0101dab29fd`，
+用于 Panel outbound + Agent outbound → Relay 的后续实现。远端 `192.168.64.125`
+不做任何修改。
+
+## 2026-09-10 V8 WS GATE CLOSURE
+
+合并后复审发现 Gateway 接管 `/ws/v8` 后必须显式注册浏览器的 agent、terminal 和
+files 三类 WebSocket handler；已在 `internal/web/server.go` 完成路由接线，并分别由
+`84cdf98`（secure remote 分支）和 `9d8a06f`（main）提交。旧 raw mux 注册已移除，
+V8 WebSocket guard 继续负责升级、主机准入和浏览器/Agent 协议边界。
+
+本次接线后的 Integration Gate 已重新执行并通过：Go test/vet/build，前端 typecheck、
+69 项测试、生产构建、Panel build、assets check、Contract/Manifest/V8-only gate。此前
+Full Release Gate 的代码验证已通过；本次变更仅补齐同一 V8 Gateway 的 WebSocket 注册，
+并由受影响 Go 包与集成门禁复核。CUA 浏览器通道仍不可用，192.168.64.125 继续保持
+Legacy Test Host，未执行远端切换或生产部署。
