@@ -39,7 +39,7 @@ func TestFormatV8OnlyReport(t *testing.T) {
 
 func TestScanV8OnlyRuntimeCoversContractAndGeneratedRoots(t *testing.T) {
 	root := t.TempDir()
-	for _, path := range []string{"contracts/software.yaml", "web/static/generated/v8-api.js"} {
+	for _, path := range []string{"contracts/software.yaml", "deploy/http/server-panel.env.template", "web/static/generated/v8-api.js"} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -55,7 +55,49 @@ func TestScanV8OnlyRuntimeCoversContractAndGeneratedRoots(t *testing.T) {
 	for _, finding := range report.Findings {
 		seen[finding.Path] = true
 	}
-	if !seen["contracts/software.yaml"] || !seen["web/static/generated/v8-api.js"] {
+	if !seen["contracts/software.yaml"] || !seen["deploy/http/server-panel.env.template"] || !seen["web/static/generated/v8-api.js"] {
 		t.Fatalf("contract roots were not scanned: %+v", report.Findings)
+	}
+}
+
+func TestScanV8OnlyRuntimeRejectsLegacyAgentDeploymentDependencies(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "cmd", "panel", "main.go")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`const legacy = "wss://panel.example:8444/ws/agent agent-runtime.py old tunnel python agent old enrollment"`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report, err := ScanV8OnlyRuntime(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[V8OnlyMarker]bool{}
+	for _, finding := range report.Findings {
+		seen[finding.Marker] = true
+	}
+	for _, marker := range []V8OnlyMarker{MarkerLegacyAgentPath, MarkerLegacyPort8444, MarkerLegacyAgentRuntime, MarkerLegacyPythonAgent, MarkerLegacyEnrollment, MarkerLegacyTunnel} {
+		if !seen[marker] {
+			t.Fatalf("legacy deployment marker %q was not reported: %+v", marker, report.Findings)
+		}
+	}
+}
+
+func TestScanV8OnlyRuntimeAllowsLegacyDeploymentEvidenceOutsideRuntimeRoots(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "migration", "legacy-agent.md")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`legacy Python Agent used :8444 and /ws/agent`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report, err := ScanV8OnlyRuntime(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Findings) != 0 {
+		t.Fatalf("migration evidence leaked into runtime scan: %+v", report.Findings)
 	}
 }

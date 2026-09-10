@@ -24,6 +24,15 @@ const (
 	MarkerOldClient     V8OnlyMarker = "OldClient"
 	MarkerOldWebSocket  V8OnlyMarker = "OldWebSocket"
 	MarkerOldAgentProto V8OnlyMarker = "OldAgentProtocol"
+	// These deployment markers are forbidden in shippable runtime roots. The
+	// historical Python Agent and its 8444 endpoint remain valid only in
+	// migration/history evidence, which is excluded from the runtime scan.
+	MarkerLegacyAgentPath    V8OnlyMarker = "/ws/agent"
+	MarkerLegacyPort8444     V8OnlyMarker = "8444"
+	MarkerLegacyAgentRuntime V8OnlyMarker = "agent-runtime.py"
+	MarkerLegacyPythonAgent  V8OnlyMarker = "python agent"
+	MarkerLegacyEnrollment   V8OnlyMarker = "old enrollment"
+	MarkerLegacyTunnel       V8OnlyMarker = "old tunnel"
 )
 
 var v8OnlyMarkers = []V8OnlyMarker{
@@ -35,6 +44,12 @@ var v8OnlyMarkers = []V8OnlyMarker{
 	MarkerOldClient,
 	MarkerOldWebSocket,
 	MarkerOldAgentProto,
+	MarkerLegacyAgentPath,
+	MarkerLegacyPort8444,
+	MarkerLegacyAgentRuntime,
+	MarkerLegacyPythonAgent,
+	MarkerLegacyEnrollment,
+	MarkerLegacyTunnel,
 }
 
 // DeprecatedTransportPrefixes is the single allowlisted retirement boundary
@@ -47,10 +62,11 @@ func DeprecatedTransportPrefixes() []string {
 	}
 }
 
-// V8OnlyRoots are the source roots that can be shipped as the running panel.
-// Build archives, migration fixtures and tests are intentionally outside this
-// set so a release gate cannot mistake history for a runtime dependency.
-var V8OnlyRoots = []string{"cmd", "contracts", "internal", "frontend/src", "frontend/api", "web/static/generated", "web/static/react"}
+// V8OnlyRoots are the source and deployment roots that can participate in the
+// running V8 release. Build archives, migration fixtures and tests are
+// intentionally outside this set so a release gate cannot mistake history for
+// a runtime dependency.
+var V8OnlyRoots = []string{"cmd", "contracts", "internal", "deploy", "frontend/src", "frontend/api", "web/static/generated", "web/static/react"}
 
 type V8OnlyFinding struct {
 	Path   string       `json:"path"`
@@ -132,8 +148,9 @@ func scanV8OnlyFile(path, root string, report *V8OnlyReport) error {
 		if isSourceComment(line) {
 			continue
 		}
+		lowerLine := strings.ToLower(line)
 		for _, marker := range v8OnlyMarkers {
-			if strings.Contains(line, string(marker)) {
+			if strings.Contains(lowerLine, strings.ToLower(string(marker))) {
 				report.Findings = append(report.Findings, V8OnlyFinding{Path: relative, Line: lineNumber, Marker: marker})
 			}
 		}

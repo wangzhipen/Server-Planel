@@ -287,3 +287,38 @@ HEAD 的 Go Panel LAN 验收实例（HTTP `0.0.0.0:8080`，隔离数据库），
 备份 → Go Agent 前台预验收 → 原子切换 systemd → Tunnel/Heartbeat/Platform/
 Multiplex/Failover/Restart 验收；所有步骤通过后才允许标记旧 Python 为
 HISTORY/ROLLBACK ONLY。
+
+## 2026-09-10 V8 LEGACY AGENT RETIREMENT & SECURE REMOTE CONNECTIVITY HANDOFF
+
+### 远端迁移策略变更
+
+Remote Legacy Agent Migration: `NOT_REQUIRED` (`MIGRATION_NOT_REQUIRED`).
+
+`192.168.64.125` 上的旧 Python Agent 保留为 Legacy Test Host，不再作为 V8
+Core 合并或 Secure Remote Connectivity 的发布前置条件。下一阶段采用
+`Panel outbound + Agent outbound → Relay`，不再恢复 Panel LAN 入站 8080、8444、
+`/ws/agent` 或旧 systemd 迁移链路。此前章节中的远端连接失败和旧配置内容是
+历史验收证据，本节不改写它们，也不把未执行迁移标记为 PASS。
+
+### 当前运行时审计与退休契约
+
+| 检查 | 状态 | 证据与边界 |
+| --- | --- | --- |
+| Current Legacy Runtime Dependency | `PASS` | `go run ./cmd/v8onlygate` 扫描当前可发布运行时根目录；旧 Agent 路径、8444、旧 enrollment/tunnel 标记均无发现 |
+| Current `/ws/agent` implementation | `PASS` | 当前 V8 Server 只保留统一退休边界，旧 `/ws/agent`、`/ws/v4`、`/ws/v6`、`/ws/v7` 返回 HTTP 410；回归测试覆盖 |
+| Current `8444` dependency | `PASS` | V8-only gate 已将 `8444` 纳入运行时扫描；当前 `cmd`、`internal`、`contracts`、React 与生成资源无正式依赖 |
+| 410 Retirement Tombstones | `PASS` | `internal/web/v8_api_test.go` 验证旧 API/WS 路径返回 `410 Gone`；退休边界属于 V8 Contract，不是 Legacy Runtime |
+| Current Go Agent / V8 Tunnel | `PASS` | `/agent/v8/tunnel`、Enrollment、Multiplex、Heartbeat、Platform Facts、HostConnectionManager、Runtime SSE 与 offline/recovery 的隔离验收证据保留 |
+| Remote Python Agent retirement | `NOT_REQUIRED` | 未停止、删除或覆盖 `192.168.64.125` 的旧服务；远端现状作为历史/回滚测试主机保留 |
+
+本轮代码门禁新增了旧部署依赖扫描回归，覆盖 `agent-runtime.py`、`:8444`、
+`/ws/agent`、旧 enrollment 和旧 tunnel 文本标记；扫描只作用于正式运行时根目录，
+`migration/`、`fixtures/`、`history/`、测试和文档不会被误判为运行时依赖。
+
+### Secure Remote Connectivity 交接边界
+
+下一阶段正式实现只允许 `HostConnectionManager` 选择 Direct SSH、Direct Agent
+或 Relay Agent，并使用当前 V8 Go Agent、V8 Protocol、V8 Enrollment 和 Relay
+Transport。禁止恢复 `/ws/agent`、8444、Legacy Adapter 或 Python Agent
+compatibility。当前分支完成 V8 Core 门禁后，才可从最新 `main` 创建
+`feature/v8-secure-remote-connectivity`；本节本身不执行合并、创建新分支或生产部署。
