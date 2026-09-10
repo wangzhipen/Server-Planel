@@ -21,7 +21,27 @@
 | Manifest/gates/security | 50.97s | 46.04s | Integration security tests 后续由总 Go test 覆盖，静态 gate 保留 |
 | Integration 总计 | 389.99s | 320.98s | 诊断轮约 17.7% 下降；优化后仍受脏 generator 和首次编译影响 |
 
-优化后正常缓存工作树（无 contract 输入修改）会跳过 contract generation，且 Tunnel/Relay Integration Gate 只做静态隔离检查；完整测试已由 `go test ./...` 覆盖。后续一次干净缓存的 Integration 应以脚本输出的 `TOTAL INTEGRATION TIME` 为准，不使用历史估算冒充实测。
+提交后正常缓存工作树（无 contract 输入修改）已实测跳过 contract generation，且 Tunnel/Relay Integration Gate 只做静态隔离检查；完整测试由同轮 `go test ./...` 覆盖。最终脚本输出的 `TOTAL INTEGRATION TIME` 作为本轮实测值，未用估算替代。
+
+## 提交后缓存 Integration 实测
+
+提交 `76db344` 后，在跟踪文件干净、保留既有未跟踪验收产物的工作树上执行：
+`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\v8-gates.ps1 -Gate integration`
+
+| 步骤 | 实测耗时 | 结果 |
+|---|---:|---|
+| Go test `./...` | 59.00s | PASS，正常 cache |
+| Go vet `./...` | 55.65s | PASS，正常 cache |
+| Release targets（panel/agent/panelctl） | 47.75s | PASS，正常 cache |
+| Frontend typecheck | 18.14s | PASS，incremental |
+| Frontend tests | 11.45s | PASS，23 files / 69 tests |
+| Frontend production build | 36.21s | PASS |
+| Panel staging | 1.76s | PASS，消费既有 dist |
+| Assets / Manifest / Contract / V8-only / Security | 9.61s | PASS |
+| Contract generation | 0s | SKIP，输入未变化 |
+| Integration 总计 | **240.46s** | **PASS** |
+
+最终 FAST 复核输出 `TOTAL FAST TIME: 77.00s`；其受影响包为 `cmd/panel`、`internal/api`、`internal/web`，前端类型检查、Contract dirty check 和 V8-only changed-surface gate 均通过。
 
 Full Gate（优化前启动、优化前脚本）实际结果：Go test 59.10s、vet 55.45s、release 前的全包 build 57.18s、未缓存 test 69.75s、`CGO_ENABLED=1 go test -race -p 1 ./... -count=1` 778.01s，全部 PASS。该 race 结果保留为本轮 Full 证据；优化后未重复执行 Full。
 
