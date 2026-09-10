@@ -9,7 +9,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { v8Api } from "@/api/v8";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { Badge } from "@/components/ui/badge";
@@ -62,7 +62,7 @@ export function NotificationsPage({
   onNavigate: (path: string) => void;
 }) {
   const { t } = useI18n();
-  const snapshot = useAsync(
+  const snapshot = useV8Query(
     async (signal) => {
       const [hosts, tasks, deployments, backups, applications] = await Promise.allSettled([
         v8Api

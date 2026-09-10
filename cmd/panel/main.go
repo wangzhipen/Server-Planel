@@ -483,8 +483,9 @@ func main() {
 	monitorService.Alerts = alertService
 	alertService.Start(context.Background(), monitorService.Collector, time.Minute)
 	dashboardService := &dashboard.Service{Hosts: hostResolver, Agents: agents, Monitor: monitorService, Transfers: transferService, Desktop: remoteDesktop, Inventory: inventoryService, Docker: dockerService}
-	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter(), Audit: auditService}
-	directFileHandler := &directfile.Handler{Auth: authService, Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Roots: parseDirectFileRoots(os.Getenv("PANEL_V4_DIRECT_ALLOWED_ROOTS")), Audit: auditService}
+	connectionPool := remote.NewConnectionPool(sshClient, remote.ConnectionPoolOptions{})
+	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{Direct: directResolver, SSH: connectionPool, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter(), Audit: auditService}
+	directFileHandler := &directfile.Handler{Auth: authService, Direct: directResolver, SSH: connectionPool, HostKey: hostKeyCallback, Roots: parseDirectFileRoots(os.Getenv("PANEL_V4_DIRECT_ALLOWED_ROOTS")), Audit: auditService}
 	databaseBackups := databaseservice.NewSQLiteBackupStore(migrations.Database())
 	databaseService.SetBackupStore(databaseBackups)
 	services := web.Services{Database: migrations.Database(), Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService, V8Only: true}
@@ -492,6 +493,7 @@ func main() {
 	panelHandler := web.NewServer(services)
 	schedulerContext, schedulerCancel := context.WithCancel(context.Background())
 	defer schedulerCancel()
+	defer connectionPool.Close()
 	// Durable tasks survive an HTTP disconnect but must stop with the owning
 	// panel process. Binding this lifecycle context prevents shutdown from
 	// leaving remote workers running after the listener has closed.

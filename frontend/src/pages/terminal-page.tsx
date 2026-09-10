@@ -15,7 +15,7 @@ import { hasCapability } from "@/api/capabilities";
 import { terminalOutputFromFrame } from "@/api/terminal";
 import { Terminal as XTerm } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -60,7 +60,7 @@ export function TerminalPage({
   const { t } = useI18n();
   const { toast } = useToast();
   const { selectedHostId, setSelectedHostId } = useAppStore();
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
       v8Api
         .listHosts({ signal })
@@ -72,7 +72,7 @@ export function TerminalPage({
   );
   const hostId = preferredHostId || selectedHostId;
   const host = hosts.data?.hosts.find((item) => item.id === hostId);
-  const capabilities = useAsync(
+  const capabilities = useV8Query(
     (signal) =>
       hostId
         ? v8Api

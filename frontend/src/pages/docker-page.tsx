@@ -10,7 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { v8Api, type V8DockerAction } from "@/api/v8";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -72,7 +72,7 @@ export function DockerPage({
   const { toast } = useToast();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const activeHostId = preferredHostId || selectedHostId;
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
       v8Api
         .listHosts({ signal })
@@ -104,7 +104,7 @@ export function DockerPage({
   const [selectedImage, setSelectedImage] = useState("");
   const [composeFile, setComposeFile] = useState("");
   const [acting, setActing] = useState(false);
-  const logs = useAsync(
+  const logs = useV8Query(
     (signal) =>
       logsContainer && activeHostId
         ? v8Api
@@ -132,7 +132,7 @@ export function DockerPage({
   const selectedHost = hosts.data?.hosts.find(
     (host) => host.id === activeHostId,
   );
-  const hostCapabilities = useAsync(
+  const hostCapabilities = useV8Query(
     (signal) =>
       activeHostId
         ? v8Api
@@ -191,7 +191,7 @@ export function DockerPage({
   // particular, do not issue an initial Docker request while capabilities
   // are still loading: that used to turn an offline host into a transient
   // 500/error state before the gate had settled.
-  const snapshot = useAsync(
+  const snapshot = useV8Query(
     (signal) =>
       activeHostId && effectiveHostReady
         ? v8Api
@@ -209,7 +209,7 @@ export function DockerPage({
   );
   const host = snapshot.data?.host;
 
-  const networks = useAsync(
+  const networks = useV8Query(
     (signal) =>
       activeHostId && effectiveHostReady
         ? v8Api

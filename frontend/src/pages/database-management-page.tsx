@@ -9,7 +9,7 @@ import {
 import { v8Api } from "@/api/v8";
 import { hasCapability } from "@/api/capabilities";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
@@ -118,7 +118,7 @@ export function DatabaseManagementPage({
   const { t } = useI18n();
   const { toast } = useToast();
   const { selectedHostId, setSelectedHostId } = useAppStore();
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
       v8Api
         .listHosts({ signal })
@@ -130,7 +130,7 @@ export function DatabaseManagementPage({
   );
   const hostId = preferredHostId || selectedHostId;
   const host = hosts.data?.hosts.find((item) => item.id === hostId);
-  const capabilities = useAsync(
+  const capabilities = useV8Query(
     (signal) =>
       hostId
         ? v8Api
@@ -195,7 +195,7 @@ export function DatabaseManagementPage({
     nullable: true,
   });
   const query = { engine, credentialId, port: portInput.value ?? 3306 };
-  const status = useAsync(
+  const status = useV8Query(
     (signal) =>
       hostId && ready
         ? v8Api
@@ -211,7 +211,7 @@ export function DatabaseManagementPage({
       dedupKey: hostId ? "database-status-" + hostId : undefined,
     },
   );
-  const credentials = useAsync(
+  const credentials = useV8Query(
     (signal) =>
       v8Api
         .listCredentials({ signal })
@@ -224,7 +224,7 @@ export function DatabaseManagementPage({
   const [runtimeAction, setRuntimeAction] = useState<
     "redis_status" | "postgres_status" | null
   >(null);
-  const runtime = useAsync(
+  const runtime = useV8Query(
     (signal) =>
       hostId && ready && runtimeAction
         ? v8Api
@@ -248,7 +248,7 @@ export function DatabaseManagementPage({
           : undefined,
     },
   );
-  const databases = useAsync(
+  const databases = useV8Query(
     (signal) =>
       hostId && ready && credentialId && portInput.valid
         ? v8Api
@@ -264,7 +264,7 @@ export function DatabaseManagementPage({
       dedupKey: hostId ? "databases-" + hostId : undefined,
     },
   );
-  const users = useAsync(
+  const users = useV8Query(
     (signal) =>
       hostId && ready && credentialId && portInput.valid
         ? v8Api
@@ -280,7 +280,7 @@ export function DatabaseManagementPage({
       dedupKey: hostId ? "database-users-" + hostId : undefined,
     },
   );
-  const permissions = useAsync(
+  const permissions = useV8Query(
     (signal) =>
       hostId && ready && credentialId && permissionUser && portInput.valid
         ? v8Api

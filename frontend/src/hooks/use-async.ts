@@ -22,6 +22,11 @@ export interface UseAsyncOptions<T> {
    * bypasses this cache; mutations should call the returned reload function.
    */
   cacheTtlMs?: number;
+  /** Abort slow requests so a failed dependency can never remain pending. */
+  timeoutMs?: number;
+  /** Bounded retries for idempotent read requests. */
+  retry?: number;
+  retryDelayMs?: number;
   isEmpty?: (data: T) => boolean;
 }
 
@@ -101,12 +106,78 @@ function asError(error: unknown) {
 }
 
 function isAbort(error: unknown, signal: AbortSignal) {
+  if (error instanceof Error && error.name === "TimeoutError") return false;
   return (
     signal.aborted ||
     (typeof DOMException !== "undefined" &&
       error instanceof DOMException &&
       error.name === "AbortError")
   );
+}
+
+function timeoutError(timeoutMs: number) {
+  const error = new Error(`request timed out after ${timeoutMs}ms`);
+  error.name = "TimeoutError";
+  return error;
+}
+
+function waitForRetry(delayMs: number, signal: AbortSignal) {
+  if (delayMs <= 0) return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    let timer: number;
+    const finish = () => {
+      window.clearTimeout(timer);
+      signal.removeEventListener("abort", abort);
+    };
+    const complete = () => {
+      finish();
+      resolve();
+    };
+    const abort = () => {
+      finish();
+      reject(new DOMException("The operation was aborted", "AbortError"));
+    };
+    timer = window.setTimeout(complete, delayMs);
+    if (signal.aborted) return abort();
+    signal.addEventListener("abort", abort, { once: true });
+  });
+}
+
+async function runBounded<T>(
+  factory: Factory<T>,
+  passSignal: boolean,
+  signal: AbortSignal,
+  cancel: () => void,
+  timeoutMs: number,
+  retries: number,
+  retryDelayMs: number,
+) {
+  for (let attempt = 0; ; attempt += 1) {
+    if (signal.aborted) throw new DOMException("The operation was aborted", "AbortError");
+    let timer: number | undefined;
+    try {
+      const promise = passSignal
+        ? (factory as (signal: AbortSignal) => Promise<T>)(signal)
+        : (factory as () => Promise<T>)();
+      const result = timeoutMs > 0
+        ? await new Promise<T>((resolve, reject) => {
+            timer = window.setTimeout(() => {
+              reject(timeoutError(timeoutMs));
+              // Abort the shared request after propagating a useful timeout
+              // error to subscribers; this also interrupts SSH/HTTP fetches.
+              cancel();
+            }, timeoutMs);
+            promise.then(resolve, reject);
+          })
+        : await promise;
+      return result;
+    } catch (error) {
+      if (signal.aborted || attempt >= retries) throw error;
+      await waitForRetry(retryDelayMs * Math.pow(2, attempt), signal);
+    } finally {
+      if (timer !== undefined) window.clearTimeout(timer);
+    }
+  }
 }
 
 export function useAsync<T>(
@@ -170,11 +241,27 @@ export function useAsync<T>(
       existing ||
       (() => {
         const sharedController = new AbortController();
-        const promise = options.passSignal
-          ? (factory as (signal: AbortSignal) => Promise<T>)(
-              sharedController.signal,
-            )
-          : (factory as () => Promise<T>)();
+        // Generated V8 clients accept `{ signal }`, while a few legacy
+        // factories accept the signal directly. Expose the same signal in
+        // both shapes during the migration so cancellation remains real.
+        try {
+          Object.defineProperty(sharedController.signal, "signal", {
+            configurable: true,
+            value: sharedController.signal,
+          });
+        } catch {
+          // Native AbortSignal implementations may be non-extensible; direct
+          // signal factories still receive the original signal below.
+        }
+        const promise = runBounded(
+          factory,
+          Boolean(options.passSignal),
+          sharedController.signal,
+          () => sharedController.abort(),
+          Math.max(0, options.timeoutMs ?? 0),
+          Math.min(3, Math.max(0, options.retry ?? 0)),
+          Math.max(0, options.retryDelayMs ?? 250),
+        );
         const created: InFlightEntry<T> = {
           promise,
           subscribers: 0,
@@ -233,6 +320,9 @@ export function useAsync<T>(
     options.passSignal,
     options.dedupKey,
     options.cacheTtlMs,
+    options.timeoutMs,
+    options.retry,
+    options.retryDelayMs,
   ]);
 
   useEffect(() => {

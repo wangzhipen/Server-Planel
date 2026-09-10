@@ -21,6 +21,7 @@ type windowsTerminal struct {
 	process     windows.Handle
 	consoleOnce sync.Once
 	closeOnce   sync.Once
+	cleanupOnce sync.Once
 }
 
 type windowsPipe struct {
@@ -152,7 +153,7 @@ func (t *windowsTerminal) Wait() error {
 	if result != windows.WAIT_OBJECT_0 {
 		return errors.New("PowerShell pseudo console wait failed")
 	}
-	t.closeConsole()
+	t.cleanup()
 	return nil
 }
 
@@ -162,15 +163,30 @@ func (t *windowsTerminal) closeConsole() {
 
 func (t *windowsTerminal) Close() error {
 	t.closeOnce.Do(func() {
-		// ClosePseudoConsole waits for attached clients to exit. Stop the child
-		// before closing the HPCON so an active PowerShell cannot deadlock close.
+		// ClosePseudoConsole waits for attached clients to exit. Terminate the
+		// child and cancel pipe I/O first, then perform the bounded cleanup in a
+		// separate goroutine. This keeps an explicit close from racing Wait's
+		// console teardown and blocking the tunnel handler indefinitely.
 		_ = windows.TerminateProcess(t.process, 1)
 		_ = windows.CancelIoEx(t.input.handle, nil)
 		_ = windows.CancelIoEx(t.output.handle, nil)
 		_ = t.input.Close()
 		_ = t.output.Close()
-		t.closeConsole()
-		_ = windows.CloseHandle(t.process)
+		go t.cleanup()
 	})
 	return nil
+}
+
+func (t *windowsTerminal) cleanup() {
+	t.cleanupOnce.Do(func() {
+		// A process may still be unwinding after TerminateProcess. Never wait
+		// forever in a request or tunnel goroutine; if it does not terminate in
+		// time, skip ClosePseudoConsole (which is itself an unbounded wait) and
+		// let the OS reclaim the handle with the process.
+		result, _ := windows.WaitForSingleObject(t.process, 5_000)
+		if result == windows.WAIT_OBJECT_0 {
+			t.closeConsole()
+		}
+		_ = windows.CloseHandle(t.process)
+	})
 }

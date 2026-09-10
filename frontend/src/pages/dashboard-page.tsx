@@ -8,7 +8,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { v8Api } from "@/api/v8";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -37,7 +37,7 @@ export function DashboardPage({
   onNavigate: (path: string) => void;
 }) {
   const { t } = useI18n();
-  const result = useAsync(
+  const result = useV8Query(
     (signal) =>
       v8Api.getDashboardOperations({ signal }).then((response) => {
         if (response.success !== true)
@@ -53,14 +53,14 @@ export function DashboardPage({
   const risks = result.data?.risks || [];
   const dashboard = result.data?.dashboard as
     Record<string, unknown> | undefined;
-  const apps = useAsync((signal) => v8Api.listAppInstances({ signal }), [], {
+  const apps = useV8Query((signal) => v8Api.listAppInstances({ signal }), [], {
     passSignal: true,
     dedupKey: "dashboard-app-instances",
   });
   const appInstances = apps.data?.instances || [];
   const runningApps = appInstances.filter((item) => item.status === "running").length;
   const failedApps = appInstances.filter((item) => item.status === "failed").length;
-  const backups = useAsync((signal) => v8Api.getBackupOverview({ signal }), [], {
+  const backups = useV8Query((signal) => v8Api.getBackupOverview({ signal }), [], {
     passSignal: true,
     dedupKey: "dashboard-backup-overview",
   });

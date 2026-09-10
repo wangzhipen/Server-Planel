@@ -86,6 +86,7 @@ func NewFingerprintHostKeyCallback(fingerprints map[string]string) ssh.HostKeyCa
 type SSHConnection struct {
 	client  *ssh.Client
 	options SSHClientOptions
+	release func() error
 }
 
 type Terminal struct {
@@ -185,6 +186,12 @@ func authMethods(connection Connection) ([]ssh.AuthMethod, error) {
 func (c *SSHConnection) Close() error {
 	if c == nil || c.client == nil {
 		return nil
+	}
+	if c.release != nil {
+		release := c.release
+		c.release = nil
+		c.client = nil
+		return release()
 	}
 	err := c.client.Close()
 	c.client = nil

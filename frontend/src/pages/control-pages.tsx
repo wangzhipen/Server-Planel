@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
@@ -102,7 +102,7 @@ export function taskDetailView(
 export function ProductTransfersPage() {
   const { t } = useI18n();
   const { toast } = useToast();
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
       v8Api
         .listHosts({ signal })
@@ -112,7 +112,7 @@ export function ProductTransfersPage() {
     [],
     { passSignal: true, dedupKey: "transfers-hosts" },
   );
-  const transfers = useAsync(
+  const transfers = useV8Query(
     (signal) =>
       v8Api
         .listTransfers({ signal })
@@ -131,7 +131,7 @@ export function ProductTransfersPage() {
   const [message, setMessage] = useState("");
   const [acting, setActing] = useState(false);
   const [pendingCancel, setPendingCancel] = useState("");
-  const detail = useAsync(
+  const detail = useV8Query(
     (signal) =>
       selectedId
         ? v8Api
@@ -566,7 +566,7 @@ function Detail({ label, value: content }: { label: string; value: string }) {
 export function ProductTasksPage() {
   const { t } = useI18n();
   const { toast } = useToast();
-  const tasks = useAsync(
+  const tasks = useV8Query(
     (signal) =>
       v8Api
         .listTasks({ signal })
@@ -577,7 +577,7 @@ export function ProductTasksPage() {
     { passSignal: true, dedupKey: "tasks-list" },
   );
   const [selectedId, setSelectedId] = useState("");
-  const detail = useAsync(
+  const detail = useV8Query(
     (signal) =>
       selectedId
         ? v8Api
@@ -592,7 +592,7 @@ export function ProductTasksPage() {
       dedupKey: selectedId ? "task-detail-" + selectedId : undefined,
     },
   );
-  const logs = useAsync(
+  const logs = useV8Query(
     (signal) =>
       selectedId
         ? v8Api
@@ -771,7 +771,7 @@ export function ProductTasksPage() {
 
 export function ProductAuditPage() {
   const { t } = useI18n();
-  const audit = useAsync(
+  const audit = useV8Query(
     (signal) =>
       v8Api
         .listAudit({ signal })
@@ -874,7 +874,7 @@ export function ProductAuditPage() {
 export function ProductUsersPage() {
   const { t } = useI18n();
   const { toast } = useToast();
-  const users = useAsync(
+  const users = useV8Query(
     (signal) =>
       v8Api
         .listUsers({ signal })
@@ -884,7 +884,7 @@ export function ProductUsersPage() {
     [],
     { passSignal: true, dedupKey: "users-list" },
   );
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
       v8Api
         .listHosts({ signal })

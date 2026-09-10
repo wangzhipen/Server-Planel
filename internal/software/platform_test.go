@@ -1,9 +1,13 @@
 package software
 
 import (
+	"context"
+	"database/sql"
 	"testing"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	_ "modernc.org/sqlite"
 )
 
 func TestDetectPlatformNormalizesSupportedDistributions(t *testing.T) {
@@ -64,5 +68,46 @@ func TestResolveCompatibilityRejectsUnknownPlatform(t *testing.T) {
 	}
 	if result.Supported || len(result.Versions) != 0 {
 		t.Fatalf("unknown platform must not be reported compatible: %+v", result)
+	}
+}
+
+func TestPlatformSnapshotCacheUsesLiveFactsAndRefresh(t *testing.T) {
+	cache := NewPlatformSnapshotCache(time.Hour)
+	host := hosts.Host{ID: "h1", OS: "CentOS 7 x86_64"}
+	first := cache.Resolve(host, PlatformFacts{OS: "Rocky Linux", OSVersion: "9", Architecture: "aarch64", Kernel: "5.14"}, "agent", false)
+	if first.Distribution != "rocky" || first.DistributionVersion != "9" || first.Architecture != "arm64" || first.Source != "agent" {
+		t.Fatalf("live platform facts were not normalized: %+v", first)
+	}
+	second := cache.Resolve(host, PlatformFacts{OS: "Ubuntu", OSVersion: "22.04", Architecture: "x86_64"}, "agent", false)
+	if second.Distribution != "rocky" {
+		t.Fatalf("cached snapshot was not reused: %+v", second)
+	}
+	refreshed := cache.Resolve(host, PlatformFacts{OS: "Ubuntu", OSVersion: "22.04", Architecture: "x86_64"}, "agent", true)
+	if refreshed.Distribution != "ubuntu" || refreshed.PackageManager != "apt" {
+		t.Fatalf("forced refresh did not replace snapshot: %+v", refreshed)
+	}
+}
+
+func TestSQLitePlatformSnapshotStoreRoundTrip(t *testing.T) {
+	db, err := sql.Open("sqlite", "file:platform-snapshot-test?mode=memory&cache=shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`CREATE TABLE host_platform_snapshots (host_id TEXT PRIMARY KEY, distribution TEXT NOT NULL, distribution_version TEXT NOT NULL, architecture TEXT NOT NULL, package_manager TEXT NOT NULL, kernel TEXT NOT NULL, init_system TEXT NOT NULL, container_runtime TEXT NOT NULL, checked_at TEXT NOT NULL, source TEXT NOT NULL)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewSQLitePlatformSnapshotStore(db)
+	want := Platform{HostID: "h1", Distribution: "rocky", DistributionVersion: "9", Architecture: "arm64", PackageManager: "dnf", Kernel: "5.14", InitSystem: "systemd", Source: "agent", CheckedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	if err := store.Save(context.Background(), want); err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := store.Load(context.Background(), "h1")
+	if err != nil || !found {
+		t.Fatalf("load snapshot found=%v err=%v", found, err)
+	}
+	if got.Distribution != want.Distribution || got.Architecture != want.Architecture || got.OSFamily != "linux" || got.Source != want.Source {
+		t.Fatalf("snapshot=%+v", got)
 	}
 }

@@ -31,7 +31,7 @@ import {
   v8Api,
   type V8AIChatRequest,
 } from "@/api/v8";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { hasCapability } from "@/api/capabilities";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
@@ -232,7 +232,7 @@ export function AIAssistantPage({
   const { t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const { toast } = useToast();
-  const providers = useAsync(
+  const providers = useV8Query(
     (signal) =>
       v8Api
         .listAIProviders({ signal })
@@ -240,7 +240,7 @@ export function AIAssistantPage({
     [],
     { passSignal: true, dedupKey: "ai-providers" },
   );
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
       v8Api
         .listHosts({ signal })
@@ -251,7 +251,7 @@ export function AIAssistantPage({
       dedupKey: "ai-hosts",
     },
   );
-  const hostCapabilities = useAsync(
+  const hostCapabilities = useV8Query(
     (signal) =>
       selectedHostId
         ? v8Api
@@ -271,7 +271,7 @@ export function AIAssistantPage({
       cacheTtlMs: 5000,
     },
   );
-  const conversations = useAsync(
+  const conversations = useV8Query(
     (signal) =>
       v8Api
         .listAIConversations({ signal })

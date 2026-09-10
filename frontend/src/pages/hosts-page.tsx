@@ -12,7 +12,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { v8Api, type V8HostCapabilities } from "@/api/v8";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { reconcileHostSelection, useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -78,7 +78,7 @@ export function HostsPage({
   const [editing, setEditing] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
       v8Api
         .listHosts({ signal })
@@ -88,7 +88,7 @@ export function HostsPage({
     [],
     { passSignal: true, dedupKey: "hosts-list" },
   );
-  const credentials = useAsync(
+  const credentials = useV8Query(
     (signal) => v8Api.listCredentials({ signal }),
     [],
     { passSignal: true, dedupKey: "credentials-list" },
@@ -104,7 +104,7 @@ export function HostsPage({
   const selectedHost = hosts.data?.hosts.find(
     (host) => host.id === selectedHostId,
   );
-  const capabilities = useAsync(
+  const capabilities = useV8Query(
     (signal) =>
       selectedHostId
         ? v8Api

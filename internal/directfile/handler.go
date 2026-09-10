@@ -48,7 +48,7 @@ var (
 type Handler struct {
 	Auth    *auth.Service
 	Direct  *remote.DirectResolver
-	SSH     *remote.SSHClient
+	SSH     remote.Connector
 	HostKey ssh.HostKeyCallback
 	Roots   map[string][]string
 	Audit   audit.Recorder

@@ -24,7 +24,7 @@ import {
   type V8BackupRestoreJob,
   type V8BackupSource,
 } from "@/api/v8";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useToast } from "@/components/ui/toast";
 import { Badge } from "@/components/ui/badge";
@@ -51,11 +51,11 @@ export function BackupCenterPage({
     const query = pathname.split("?", 2)[1] || "";
     return new URLSearchParams(query).get("hostId") || "";
   }, [pathname]);
-  const overview = useAsync<V8BackupOverview>((signal) => v8Api.getBackupOverview({ signal }), [refresh], { passSignal: true, dedupKey: "v88-backup-overview" });
-  const artifacts = useAsync((signal) => v8Api.listBackupArtifacts({ signal, query: hostId ? `?hostId=${encodeURIComponent(hostId)}` : undefined }), [refresh, hostId], { passSignal: true, dedupKey: `v88-backup-artifacts-${hostId || "all"}` });
-  const policies = useAsync((signal) => v8Api.listBackupPolicies({ signal }), [refresh], { passSignal: true, dedupKey: "v88-backup-policies" });
-  const hosts = useAsync((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "v88-backup-hosts" });
-  const credentials = useAsync((signal) => v8Api.listCredentials({ signal }), [], { passSignal: true, dedupKey: "v88-backup-credentials" });
+  const overview = useV8Query<V8BackupOverview>((signal) => v8Api.getBackupOverview({ signal }), [refresh], { passSignal: true, dedupKey: "v88-backup-overview" });
+  const artifacts = useV8Query((signal) => v8Api.listBackupArtifacts({ signal, query: hostId ? `?hostId=${encodeURIComponent(hostId)}` : undefined }), [refresh, hostId], { passSignal: true, dedupKey: `v88-backup-artifacts-${hostId || "all"}` });
+  const policies = useV8Query((signal) => v8Api.listBackupPolicies({ signal }), [refresh], { passSignal: true, dedupKey: "v88-backup-policies" });
+  const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "v88-backup-hosts" });
+  const credentials = useV8Query((signal) => v8Api.listCredentials({ signal }), [], { passSignal: true, dedupKey: "v88-backup-credentials" });
   const artifactIdFromPath = useMemo(() => {
     const match = pathname.match(/\/backups\/artifacts\/([^/?]+)/);
     return match ? decodeURIComponent(match[1]) : "";
@@ -64,7 +64,7 @@ export function BackupCenterPage({
     const query = pathname.split("?", 2)[1] || "";
     return new URLSearchParams(query).get("applicationInstanceId") || "";
   }, [pathname]);
-  const artifactDetail = useAsync<V8BackupArtifact | undefined>(
+  const artifactDetail = useV8Query<V8BackupArtifact | undefined>(
     (signal) => artifactIdFromPath
       ? v8Api.getBackupArtifact(artifactIdFromPath, { signal }).then((response) => response.artifact)
       : Promise.resolve(undefined),
@@ -74,26 +74,26 @@ export function BackupCenterPage({
   const [activeTaskId, setActiveTaskId] = useState("");
   const [activeRestoreJobId, setActiveRestoreJobId] = useState("");
   const [backupJob, setBackupJob] = useState<V8BackupJob>();
-  const backupJobDetail = useAsync<V8BackupArtifactResult | undefined>(
+  const backupJobDetail = useV8Query<V8BackupArtifactResult | undefined>(
     (signal) => backupJob?.artifactId
       ? v8Api.getBackupArtifact(backupJob.artifactId, { signal })
       : Promise.resolve(undefined),
     [backupJob?.artifactId, refresh],
     { passSignal: true, dedupKey: `v88-backup-job-${backupJob?.artifactId || "none"}` },
   );
-  const taskDetail = useAsync<Record<string, unknown> | undefined>(
+  const taskDetail = useV8Query<Record<string, unknown> | undefined>(
     (signal) => activeTaskId
       ? v8Api.getTask(activeTaskId, { signal }).then((response) => response.task)
       : Promise.resolve(undefined),
     [activeTaskId],
     { passSignal: true, dedupKey: `v88-backup-task-${activeTaskId || "none"}` },
   );
-  const backupTasks = useAsync<{ tasks?: Array<Record<string, unknown>> }>(
+  const backupTasks = useV8Query<{ tasks?: Array<Record<string, unknown>> }>(
     (signal) => v8Api.listTasks({ signal, query: { source: "backup", limit: 100, offset: 0 } }),
     [refresh],
     { passSignal: true, dedupKey: "v88-backup-task-list" },
   );
-  const restoreDetail = useAsync<V8BackupRestoreResult | undefined>(
+  const restoreDetail = useV8Query<V8BackupRestoreResult | undefined>(
     (signal) => activeRestoreJobId
       ? v8Api.getBackupRestore(activeRestoreJobId, { signal })
       : Promise.resolve(undefined),

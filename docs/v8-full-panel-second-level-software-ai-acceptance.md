@@ -65,8 +65,22 @@
 
 - 本轮启动的本地隔离面板无法建立远程 Agent/SSH 通道，因此没有把安装、升级、卸载、删除、备份恢复和回滚写操作标记为通过。此前远程主机验收证据保留在 [`docs/v8-real-remote-acceptance-2026-09-09.md`](./v8-real-remote-acceptance-2026-09-09.md)，不替代本轮新接口的远端证据。
 - 平台解析目前使用已授权主机保存的 OS 字段；Agent 实时 `/etc/os-release`、包管理器和 CPU 探测仍是后续增强项。未知平台现在会保守返回不可用，不会假成功。
-- `useV8Query` 已用于工作区和软件页，但全量页面尚未统一迁移；已有页面仍使用 `useAsync`。传输复用、所有模块的 SSE 背压和全局 HostConnectionManager 还没有在本轮重写。
+- 所有正式 React 页面和共享组件已统一通过 `useV8Query` 请求入口（底层仍复用 `useAsync` 的实现）；传输复用已覆盖 Terminal 与 Direct Files。Agent 多路复用、所有模块的 SSE 背压和全局 HostConnectionManager 仍属于后续增强范围。
 - 没有执行 10/100/500 主机规模基准，也没有人为控制 Provider 首字延迟进行 AI 流式基准；本轮验证的是等待态、上下文和浮窗生命周期，不承诺不可控的上游固定耗时。
 - 工作区仍保留历史构建目录和未跟踪验收产物。按照仓库规则没有执行物理删除或清理命令；这些文件未纳入本次提交。
 
 本报告对应的代码变更在完成最终门禁后提交到 `feature/v8-final-hardening`，不合并、不打标签、不部署生产。
+
+## 2026-09-09 二级体验完成轮补充
+
+- 正式 React 页面和共享组件的请求入口已统一改用 `useV8Query` 名称；旧 `useAsync` 只保留在底层实现和请求单测中，业务页面不再直接引用。
+- Query Layer 现在统一传递可取消信号，兼容 `{ signal }` 形式的生成客户端；V8 查询默认拥有 30 秒超时和一次有界重试，超时会中止底层请求并退出等待态。
+- 新增 `remote.ConnectionPool`，按 Host、地址、端口、用户名和认证材料摘要复用 Direct SSH Transport，支持空闲回收、最长寿命、并发 Session 上限和关闭清理。Terminal 与 Direct Files 共用该池，各自仍创建独立 PTY/SFTP Session。
+- 平台解析新增 live Agent/SSH facts 入口、进程内 `PlatformSnapshotCache` 和 SQLite `host_platform_snapshots` 持久化，工作区优先使用 Agent 系统身份字段，支持手工 `?refresh=1` 强制刷新；未知平台继续保守判定为不可兼容。
+- 本补充轮快速门禁已真实执行：正式页面 `useAsync` 引用计数为 0，前端 typecheck 和 65 项测试通过，受影响 Go 包测试通过。Integration Gate 已通过；Full Gate 的首次 race 运行暴露 Windows ConPTY 关闭死锁，修复后完整 `go test -race -p 1 ./... -count=1` 已重新通过。
+
+## 2026-09-10 最终门禁补充
+
+- 修复 `internal/agentclient/terminal_windows.go` 的 ConPTY 关闭竞态：关闭动作先终止进程并取消管道 I/O，清理使用 `sync.Once` 和 5 秒有界等待，避免 `ClosePseudoConsole` 与 `Wait` 互锁；PowerShell 测试及 `internal/agentclient` race 回归通过。
+- Full Gate 已真实执行：Go test/vet/build、前端 typecheck/test/build、panel build、资源检查、契约生成/校验、Manifest 和 V8-only 全部通过；无缓存 Go 测试通过，最终 race 全包通过。
+- 本轮仍未宣称 Agent 多路复用、所有页面的实时 SSE 单总线以及 10/100/500 主机性能目标；远程写操作与受控 Provider 延迟测试仍需在已授权远程环境中单独验收。

@@ -12,7 +12,7 @@ import (
 // Service owns the Direct SSH-to-PTY lifecycle used by all terminal transports.
 type Service struct {
 	Direct  *remote.DirectResolver
-	SSH     *remote.SSHClient
+	SSH     remote.Connector
 	HostKey ssh.HostKeyCallback
 }
 

@@ -20,7 +20,7 @@ const migrationName = "v3-core-to-v4"
 
 // CurrentSchemaVersion is the schema contract consumed by the V7.1 readiness
 // check.  It advances only when an explicit migration is added.
-const CurrentSchemaVersion = 13
+const CurrentSchemaVersion = 14
 
 type Result struct {
 	Migrated                               bool
@@ -546,6 +546,9 @@ SELECT id,user_id,'software',id,host_id,operation || ' ' || software,
 	if err = s.ensureV88RestoreReliabilityColumn(ctx); err != nil {
 		return err
 	}
+	if err = s.ensureHostPlatformSnapshotSchema(ctx); err != nil {
+		return err
+	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if existingVersion.Valid {
 		if existingVersion.Int64 < CurrentSchemaVersion {
@@ -554,6 +557,23 @@ SELECT id,user_id,'software',id,host_id,operation || ' ' || software,
 	} else {
 		_, err = s.database.ExecContext(ctx, `INSERT INTO schema_version(version, applied_at) VALUES (?, ?)`, CurrentSchemaVersion, now)
 	}
+	return err
+}
+
+func (s *Service) ensureHostPlatformSnapshotSchema(ctx context.Context) error {
+	_, err := s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS host_platform_snapshots (
+host_id TEXT PRIMARY KEY,
+distribution TEXT NOT NULL DEFAULT '',
+distribution_version TEXT NOT NULL DEFAULT '',
+architecture TEXT NOT NULL DEFAULT '',
+package_manager TEXT NOT NULL DEFAULT '',
+kernel TEXT NOT NULL DEFAULT '',
+init_system TEXT NOT NULL DEFAULT '',
+container_runtime TEXT NOT NULL DEFAULT '',
+checked_at TEXT NOT NULL,
+source TEXT NOT NULL DEFAULT '',
+FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE CASCADE
+);`)
 	return err
 }
 

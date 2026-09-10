@@ -2,17 +2,59 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useAsync, type AsyncState, type UseAsyncOptions } from "./use-async";
 
-/** Shared V8 read seam. Pages provide a generated-client factory only. */
+export { setAsyncCacheNamespace } from "./use-async";
+
+type V8Factory<T> =
+  | (() => Promise<T>)
+  | ((signal: AbortSignal) => Promise<T>);
+
+type V8QueryOptions<T> = UseAsyncOptions<T> & {
+  /** When true, a cached value is rendered while the request refreshes. */
+  staleWhileRevalidate?: boolean;
+};
+
+/**
+ * Shared V8 read seam. The canonical form is `(key, factory, deps, options)`.
+ * The compatibility overload keeps existing pages source-compatible while
+ * they migrate; both forms still execute through the same V8 request gate.
+ */
 export function useV8Query<T>(
   key: string,
   factory: (signal: AbortSignal) => Promise<T>,
-  dependencies: readonly unknown[] = [],
-  options: Omit<UseAsyncOptions<T>, "dedupKey" | "passSignal"> = {},
+  dependencies?: readonly unknown[],
+  options?: V8QueryOptions<T>,
+): AsyncState<T> & { reload: () => void };
+export function useV8Query<T>(
+  factory: V8Factory<T>,
+  dependencies?: readonly unknown[],
+  options?: V8QueryOptions<T>,
+): AsyncState<T> & { reload: () => void };
+export function useV8Query<T>(
+  keyOrFactory: string | V8Factory<T>,
+  factoryOrDependencies: V8Factory<T> | readonly unknown[] = [],
+  dependenciesOrOptions: readonly unknown[] | V8QueryOptions<T> = [],
+  canonicalOptions: V8QueryOptions<T> = {},
 ): AsyncState<T> & { reload: () => void } {
+  const canonical = typeof keyOrFactory === "string";
+  const legacyOptions = canonical
+    ? undefined
+    : (dependenciesOrOptions as V8QueryOptions<T>);
+  const key = canonical
+    ? keyOrFactory
+    : legacyOptions?.dedupKey;
+  const factory = (canonical ? factoryOrDependencies : keyOrFactory) as V8Factory<T>;
+  const dependencies = (canonical
+    ? dependenciesOrOptions
+    : factoryOrDependencies) as readonly unknown[];
+  const options = (canonical
+    ? canonicalOptions
+    : dependenciesOrOptions) as V8QueryOptions<T>;
   return useAsync(factory, dependencies, {
     ...options,
     passSignal: true,
     dedupKey: key,
+    timeoutMs: options.timeoutMs ?? 30_000,
+    retry: options.retry ?? 1,
   });
 }
 

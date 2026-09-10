@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Bell, Menu, Moon, Search, Sun } from "lucide-react";
 import { v8Api } from "@/api/v8";
-import { setAsyncCacheNamespace, useAsync } from "@/hooks/use-async";
+import { setAsyncCacheNamespace, useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/themes/theme-provider";
@@ -41,7 +41,7 @@ export function Header({
   const { language, setLanguage, t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
       v8Api
         .listHosts({ signal })
@@ -51,7 +51,7 @@ export function Header({
     [],
     { passSignal: true, dedupKey: "header-hosts" },
   );
-  const session = useAsync(
+  const session = useV8Query(
     (signal) =>
       v8Api
         .getCurrentSession({ signal })

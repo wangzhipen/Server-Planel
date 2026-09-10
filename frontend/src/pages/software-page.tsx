@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Box, Loader2, RefreshCw, Server, ShieldCheck } from "lucide-react";
 import { v8Api } from "@/api/v8";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,10 +18,10 @@ export function SoftwarePage({ hostId: preferredHostId, locked = false, hostRead
   const { t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const activeHostId = preferredHostId || selectedHostId;
-  const hosts = useAsync(v8Api.listHosts, []);
+  const hosts = useV8Query(v8Api.listHosts, []);
   useEffect(() => { if (!preferredHostId && !selectedHostId && hosts.data?.hosts[0]) setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false }); }, [hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
   const selectedHost = hosts.data?.hosts.find((host) => host.id === activeHostId);
-  const capabilities = useAsync(() => activeHostId && selectedHost ? v8Api.getHostCapabilities(activeHostId) : Promise.resolve(undefined), [activeHostId, Boolean(selectedHost), t], { enabled: Boolean(activeHostId && hosts.data && selectedHost), dedupKey: activeHostId ? `software-page-capabilities:${activeHostId}` : undefined, cacheTtlMs: 5000 });
+  const capabilities = useV8Query(() => activeHostId && selectedHost ? v8Api.getHostCapabilities(activeHostId) : Promise.resolve(undefined), [activeHostId, Boolean(selectedHost), t], { enabled: Boolean(activeHostId && hosts.data && selectedHost), dedupKey: activeHostId ? `software-page-capabilities:${activeHostId}` : undefined, cacheTtlMs: 5000 });
   const connectionMode = String(selectedHost?.connectionMode || "agent").toLowerCase();
   const agent = capabilities.data?.agent;
   const capabilityReady = Boolean(activeHostId && capabilities.data && !capabilities.error && (connectionMode === "direct" || agent?.status === "online") && (connectionMode === "direct" || hasCapability(agent?.capabilities, "software")));

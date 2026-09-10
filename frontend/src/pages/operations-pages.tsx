@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { v8Api, type V8Host, type V8HostOperationRequest } from "@/api/v8";
 import { hasCapability } from "@/api/capabilities";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -124,7 +124,7 @@ function useOperationHost(
 ) {
   const { t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
       v8Api
         .listHosts({ signal })
@@ -142,7 +142,7 @@ function useOperationHost(
       setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
   }, [hostId, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
   const host = hosts.data?.hosts.find((item) => item.id === hostId);
-  const capabilities = useAsync(
+  const capabilities = useV8Query(
     (signal) =>
       hostId
         ? v8Api

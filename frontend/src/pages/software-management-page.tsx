@@ -11,7 +11,6 @@ import {
 
 import { v8Api, type V8Host } from "@/api/v8";
 import { hasCapability } from "@/api/capabilities";
-import { useAsync } from "@/hooks/use-async";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useAppStore } from "@/stores/app-store";
@@ -84,7 +83,7 @@ function taskIsActive(value: unknown) {
 function useSoftwareHost(preferredHostId?: string) {
   const { t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
       v8Api
         .listHosts({ signal })
@@ -170,7 +169,7 @@ export function SoftwareManagementPage({
   const host = useSoftwareHost(preferredHostId);
   const ready = requestedReady ?? host.ready;
   const message = requestedMessage || host.message;
-  const catalog = useAsync(
+  const catalog = useV8Query(
     (signal) =>
       v8Api
         .listSoftwareCatalog({ signal })
@@ -180,7 +179,7 @@ export function SoftwareManagementPage({
     [],
     { passSignal: true, dedupKey: "software-catalog" },
   );
-  const installed = useAsync(
+  const installed = useV8Query(
     (signal) =>
       host.hostId
         ? v8Api
@@ -196,7 +195,7 @@ export function SoftwareManagementPage({
       dedupKey: host.hostId ? `software-installed:${host.hostId}` : undefined,
     },
   );
-  const tasks = useAsync(
+  const tasks = useV8Query(
     (signal) =>
       v8Api
         .listSoftwareTasks({ signal })

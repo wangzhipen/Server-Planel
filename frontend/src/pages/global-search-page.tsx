@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, Loader2, RefreshCw, Search } from "lucide-react";
 import { v8Api } from "@/api/v8";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
@@ -75,7 +75,7 @@ export function GlobalSearchPage({
   const [query, setQuery] = useState(
     () => new URLSearchParams(window.location.search).get("q") || "",
   );
-  const snapshot = useAsync(
+  const snapshot = useV8Query(
     async (signal) => {
       const [hosts, tasks, deployments, plugins, services, appTemplates, appInstances, websites] =
         await Promise.allSettled([

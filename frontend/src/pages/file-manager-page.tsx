@@ -23,7 +23,7 @@ import {
 
 import { v8Api, v8FileURL, type V8Host } from "@/api/v8";
 import { hasCapability } from "@/api/capabilities";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
@@ -142,7 +142,7 @@ function requireSuccess<T extends { success: boolean }>(
 function useFileHost(preferredHostId?: string) {
   const { t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
       v8Api
         .listHosts({ signal })
@@ -160,7 +160,7 @@ function useFileHost(preferredHostId?: string) {
       setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
   }, [hostId, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
   const host = hosts.data?.hosts.find((item) => item.id === hostId);
-  const capabilities = useAsync(
+  const capabilities = useV8Query(
     (signal) =>
       hostId
         ? v8Api
@@ -261,7 +261,7 @@ export function FileManagerPage({
   const downloadRef = useRef<{ chunks: ArrayBuffer[]; name: string } | null>(
     null,
   );
-  const serverTransfers = useAsync(
+  const serverTransfers = useV8Query(
     (signal) =>
       host.hostId
         ? v8Api

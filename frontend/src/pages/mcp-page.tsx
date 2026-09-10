@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import {
   v8Api,
   type V8MCPConnectorList,
@@ -87,7 +87,7 @@ export function MCPPage() {
   const { t } = useI18n();
   const { toast } = useToast();
   const { selectedHostId, setSelectedHostId } = useAppStore();
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
       v8Api
         .listHosts({ signal })
@@ -95,7 +95,7 @@ export function MCPPage() {
     [],
     { passSignal: true, dedupKey: "mcp-hosts" },
   );
-  const tools = useAsync<V8MCPToolList>(
+  const tools = useV8Query<V8MCPToolList>(
     (signal) =>
       v8Api
         .listMCPTools({ signal })
@@ -103,7 +103,7 @@ export function MCPPage() {
     [],
     { passSignal: true, dedupKey: "mcp-tools" },
   );
-  const connectors = useAsync<V8MCPConnectorList>(
+  const connectors = useV8Query<V8MCPConnectorList>(
     (signal) =>
       v8Api
         .listMCPConnectors({ signal })
@@ -111,7 +111,7 @@ export function MCPPage() {
     [],
     { passSignal: true, dedupKey: "mcp-connectors" },
   );
-  const contract = useAsync<V8MCPContract>(
+  const contract = useV8Query<V8MCPContract>(
     (signal) =>
       v8Api
         .getMCPContract({ signal })

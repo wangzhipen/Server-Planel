@@ -1,16 +1,24 @@
 package software
 
 import (
+	"context"
+	"database/sql"
+	"errors"
 	"regexp"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
+
+var ErrPlatformSnapshotUnavailable = errors.New("platform snapshot store is unavailable")
 
 // Platform is the normalized target description used by software resolution.
 // Keeping this model in the software domain prevents OS-specific branches from
 // leaking into HTTP handlers, React or the AI planner.
 type Platform struct {
+	HostID              string `json:"hostId,omitempty"`
 	OSFamily            string `json:"osFamily"`
 	Distribution        string `json:"distribution"`
 	DistributionVersion string `json:"distributionVersion"`
@@ -19,6 +27,20 @@ type Platform struct {
 	Kernel              string `json:"kernel,omitempty"`
 	InitSystem          string `json:"initSystem,omitempty"`
 	ContainerRuntime    string `json:"containerRuntime,omitempty"`
+	CheckedAt           string `json:"checkedAt,omitempty"`
+	Source              string `json:"source,omitempty"`
+}
+
+// PlatformFacts is the small live identity payload supplied by an Agent or a
+// bounded SSH probe. It intentionally excludes inventories and command output.
+type PlatformFacts struct {
+	OS               string
+	OSVersion        string
+	Architecture     string
+	Kernel           string
+	PackageManager   string
+	InitSystem       string
+	ContainerRuntime string
 }
 
 var versionPattern = regexp.MustCompile(`(?:stream\s*)?(\d+(?:\.\d+)?)`)
@@ -27,7 +49,17 @@ var versionPattern = regexp.MustCompile(`(?:stream\s*)?(\d+(?:\.\d+)?)`)
 // identity can enrich this value later; the resolver is deterministic when a
 // host only has its persisted OS string, which keeps catalog rendering fast.
 func DetectPlatform(host hosts.Host) Platform {
-	raw := strings.TrimSpace(host.OS)
+	return DetectPlatformFromFacts(host, PlatformFacts{}, "host")
+}
+
+func DetectPlatformFromFacts(host hosts.Host, facts PlatformFacts, source string) Platform {
+	raw := strings.TrimSpace(facts.OS)
+	if raw == "" {
+		raw = strings.TrimSpace(host.OS)
+	}
+	if strings.TrimSpace(facts.OSVersion) != "" && !strings.Contains(strings.ToLower(raw), strings.ToLower(strings.TrimSpace(facts.OSVersion))) {
+		raw += " " + strings.TrimSpace(facts.OSVersion)
+	}
 	lower := strings.ToLower(raw)
 	p := Platform{OSFamily: "unknown", Distribution: "unknown", Architecture: "unknown", PackageManager: "unknown", InitSystem: "unknown"}
 	switch {
@@ -73,7 +105,137 @@ func DetectPlatform(host hosts.Host) Platform {
 	} else if strings.Contains(lower, "x86_64") || strings.Contains(lower, "amd64") {
 		p.Architecture = "amd64"
 	}
+	if strings.TrimSpace(facts.Architecture) != "" {
+		arch := strings.ToLower(strings.TrimSpace(facts.Architecture))
+		if strings.Contains(arch, "aarch64") || strings.Contains(arch, "arm64") {
+			p.Architecture = "arm64"
+		} else if strings.Contains(arch, "x86_64") || strings.Contains(arch, "amd64") || strings.Contains(arch, "x86") {
+			p.Architecture = "amd64"
+		}
+	}
+	if strings.TrimSpace(facts.PackageManager) != "" {
+		p.PackageManager = strings.ToLower(strings.TrimSpace(facts.PackageManager))
+	}
+	if strings.TrimSpace(facts.Kernel) != "" {
+		p.Kernel = strings.TrimSpace(facts.Kernel)
+	}
+	if strings.TrimSpace(facts.InitSystem) != "" {
+		p.InitSystem = strings.TrimSpace(facts.InitSystem)
+	}
+	if strings.TrimSpace(facts.ContainerRuntime) != "" {
+		p.ContainerRuntime = strings.TrimSpace(facts.ContainerRuntime)
+	}
+	p.HostID = host.ID
+	p.Source = strings.TrimSpace(source)
+	if p.Source == "" {
+		p.Source = "host"
+	}
+	p.CheckedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	return p
+}
+
+type platformSnapshot struct {
+	value     Platform
+	checkedAt time.Time
+}
+
+// PlatformSnapshotCache avoids repeating OS identity probes while a user moves
+// between Software, Docker and workspace pages. Callers can force a refresh
+// after reconnect or an explicit operator refresh action.
+type PlatformSnapshotCache struct {
+	mu    sync.Mutex
+	ttl   time.Duration
+	items map[string]platformSnapshot
+}
+
+// PlatformSnapshotStore persists the last bounded platform probe so a process
+// restart does not force every Software page to probe the same host again.
+type PlatformSnapshotStore interface {
+	Load(context.Context, string) (Platform, bool, error)
+	Save(context.Context, Platform) error
+}
+
+type SQLitePlatformSnapshotStore struct{ db *sql.DB }
+
+func NewSQLitePlatformSnapshotStore(db *sql.DB) *SQLitePlatformSnapshotStore {
+	return &SQLitePlatformSnapshotStore{db: db}
+}
+
+func (s *SQLitePlatformSnapshotStore) Load(ctx context.Context, hostID string) (Platform, bool, error) {
+	if s == nil || s.db == nil {
+		return Platform{}, false, ErrPlatformSnapshotUnavailable
+	}
+	var value Platform
+	var checkedAt, source string
+	err := s.db.QueryRowContext(ctx, `SELECT distribution, distribution_version, architecture, package_manager, kernel, init_system, container_runtime, checked_at, source FROM host_platform_snapshots WHERE host_id=?`, strings.TrimSpace(hostID)).Scan(&value.Distribution, &value.DistributionVersion, &value.Architecture, &value.PackageManager, &value.Kernel, &value.InitSystem, &value.ContainerRuntime, &checkedAt, &source)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Platform{}, false, nil
+	}
+	if err != nil {
+		return Platform{}, false, err
+	}
+	value.HostID = strings.TrimSpace(hostID)
+	value.CheckedAt = checkedAt
+	value.Source = source
+	value.OSFamily = platformFamily(value.Distribution)
+	return value, true, nil
+}
+
+func (s *SQLitePlatformSnapshotStore) Save(ctx context.Context, value Platform) error {
+	if s == nil || s.db == nil {
+		return ErrPlatformSnapshotUnavailable
+	}
+	if strings.TrimSpace(value.HostID) == "" {
+		return ErrPlatformSnapshotUnavailable
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO host_platform_snapshots(host_id, distribution, distribution_version, architecture, package_manager, kernel, init_system, container_runtime, checked_at, source) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(host_id) DO UPDATE SET distribution=excluded.distribution, distribution_version=excluded.distribution_version, architecture=excluded.architecture, package_manager=excluded.package_manager, kernel=excluded.kernel, init_system=excluded.init_system, container_runtime=excluded.container_runtime, checked_at=excluded.checked_at, source=excluded.source`, value.HostID, value.Distribution, value.DistributionVersion, value.Architecture, value.PackageManager, value.Kernel, value.InitSystem, value.ContainerRuntime, value.CheckedAt, value.Source)
+	return err
+}
+
+func platformFamily(distribution string) string {
+	if strings.EqualFold(distribution, "windows") {
+		return "windows"
+	}
+	for _, linux := range []string{"ubuntu", "debian", "rocky", "almalinux", "alibaba-cloud-linux", "rhel", "centos"} {
+		if strings.EqualFold(distribution, linux) {
+			return "linux"
+		}
+	}
+	return "unknown"
+}
+
+func NewPlatformSnapshotCache(ttl time.Duration) *PlatformSnapshotCache {
+	if ttl <= 0 {
+		ttl = 5 * time.Minute
+	}
+	return &PlatformSnapshotCache{ttl: ttl, items: map[string]platformSnapshot{}}
+}
+
+func (c *PlatformSnapshotCache) Resolve(host hosts.Host, facts PlatformFacts, source string, refresh bool) Platform {
+	if c == nil {
+		return DetectPlatformFromFacts(host, facts, source)
+	}
+	now := time.Now()
+	c.mu.Lock()
+	if !refresh {
+		if item, ok := c.items[host.ID]; ok && now.Sub(item.checkedAt) < c.ttl {
+			c.mu.Unlock()
+			return item.value
+		}
+	}
+	value := DetectPlatformFromFacts(host, facts, source)
+	c.items[host.ID] = platformSnapshot{value: value, checkedAt: now}
+	c.mu.Unlock()
+	return value
+}
+
+func (c *PlatformSnapshotCache) Invalidate(hostID string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	delete(c.items, strings.TrimSpace(hostID))
+	c.mu.Unlock()
 }
 
 // SupportedVersions returns catalog versions that are valid for the detected

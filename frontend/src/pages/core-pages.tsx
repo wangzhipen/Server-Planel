@@ -33,7 +33,6 @@ import {
   XCircle,
 } from "lucide-react";
 import { v8Api, v8DatabaseBackupURL, v8FileURL, v8TerminalURL, type V8Host } from "@/api/v8";
-import { useAsync } from "@/hooks/use-async";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useAppStore } from "@/stores/app-store";
@@ -209,7 +208,7 @@ function normalizeV8Hosts(response: Awaited<ReturnType<typeof v8Api.listHosts>>)
 function useV8Hosts(preferredHostId?: string) {
   const { t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
       v8Api
         .listHosts({ signal })
@@ -222,7 +221,7 @@ function useV8Hosts(preferredHostId?: string) {
     [],
     { passSignal: true, dedupKey: "core-hosts" },
   );
-  const session = useAsync(
+  const session = useV8Query(
     (signal) =>
       v8Api
         .getCurrentSession({ signal })
@@ -247,7 +246,7 @@ function useV8Hosts(preferredHostId?: string) {
     setSelectedHostId,
   ]);
   const host = hosts.data?.hosts.find((item) => item.id === activeHostId);
-  const capabilities = useAsync(
+  const capabilities = useV8Query(
     (signal) =>
       activeHostId && host
         ? v8Api
@@ -802,7 +801,7 @@ function WorkspaceGroupPage({
 
 function HostApplicationsPage({ hostId, onNavigate }: { hostId: string; onNavigate: (path: string) => void }) {
   const { t } = useI18n();
-  const applications = useAsync((signal) => v8Api.listAppInstances({ signal, query: `?hostId=${encodeURIComponent(hostId)}` }), [hostId], { passSignal: true, dedupKey: `host-applications:${hostId}` });
+  const applications = useV8Query((signal) => v8Api.listAppInstances({ signal, query: `?hostId=${encodeURIComponent(hostId)}` }), [hostId], { passSignal: true, dedupKey: `host-applications:${hostId}` });
   return <Card><CardHeader><CardTitle>{t("nav.apps.label")}</CardTitle><CardDescription>{t("apps.description")}</CardDescription></CardHeader><CardContent className="space-y-3">{applications.loading && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}{applications.error && <p className="text-sm text-muted-foreground">{applications.error.message}</p>}{!applications.loading && !applications.error && !applications.data?.instances.length && <p className="text-sm text-muted-foreground">{t("apps.noInstances")}</p>}{applications.data?.instances.map((item) => <button type="button" key={item.id} onClick={() => onNavigate(`/apps/instances/${encodeURIComponent(item.id)}`)} className="flex w-full items-center justify-between rounded-lg border p-3 text-left hover:bg-muted"><span><span className="block text-sm font-medium">{item.name}</span><span className="block text-xs text-muted-foreground">{item.templateVersion}</span></span><Badge variant="outline">{item.status}</Badge></button>)}</CardContent></Card>;
 }
 
@@ -950,7 +949,7 @@ export function MonitoringPage({
   const hostReady = requestedHostReady ?? canUseCapability("monitoring");
   const hostReadyMessage = requestedHostReadyMessage || readinessMessage("monitoring");
   const [range, setRange] = useState("realtime");
-  const current = useAsync(
+  const current = useV8Query(
     (signal) =>
       hostId
         ? v8Api
@@ -966,7 +965,7 @@ export function MonitoringPage({
       dedupKey: hostId ? `monitor-current:${hostId}` : undefined,
     },
   );
-  const history = useAsync(
+  const history = useV8Query(
     (signal) =>
       hostId && range !== "realtime"
         ? v8Api
@@ -1850,7 +1849,7 @@ export function TransfersPage({
   } = useV8Hosts(hostId);
   const hostReady = requestedHostReady ?? canUseCapability("files");
   const hostReadyMessage = requestedHostReadyMessage || readinessMessage("files");
-  const transfers = useAsync(
+  const transfers = useV8Query(
     (signal) =>
       v8Api
         .listTransfers({ signal })
@@ -1978,13 +1977,13 @@ export function TransfersPage({
 
 export function TasksPage() {
   const { t } = useI18n();
-  const tasks = useAsync(() => v8Api.listTasks(), []);
+  const tasks = useV8Query(() => v8Api.listTasks(), []);
   const [selected, setSelected] = useState<string>("");
-  const detail = useAsync(
+  const detail = useV8Query(
     () => (selected ? v8Api.getTask(selected) : Promise.resolve(undefined)),
     [selected],
   );
-  const logs = useAsync(
+  const logs = useV8Query(
     () =>
       selected ? v8Api.getTaskLogs(selected) : Promise.resolve(undefined),
     [selected],
@@ -2075,7 +2074,7 @@ export function TasksPage() {
 
 export function AuditPage() {
   const { t } = useI18n();
-  const audit = useAsync(() => v8Api.listAudit(), []);
+  const audit = useV8Query(() => v8Api.listAudit(), []);
   const events = responseItems(audit.data, "events");
   return (
     <div className="space-y-6">
@@ -2137,8 +2136,8 @@ export function AuditPage() {
 
 export function UsersPage() {
   const { t } = useI18n();
-  const users = useAsync(() => v8Api.listUsers(), []);
-  const hosts = useAsync(() => v8Api.listHosts(), []);
+  const users = useV8Query(() => v8Api.listUsers(), []);
+  const hosts = useV8Query(() => v8Api.listHosts(), []);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState("member");
@@ -2230,9 +2229,9 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
   const { t, language, setLanguage } = useI18n();
   const { toast } = useToast();
   const { mode, setMode } = useTheme();
-  const settings = useAsync(() => v8Api.getSettings(), []);
-  const features = useAsync(() => v8Api.getFeatures(), []);
-  const runtime = useAsync(getRuntimeManifest, []);
+  const settings = useV8Query(() => v8Api.getSettings(), []);
+  const features = useV8Query(() => v8Api.getFeatures(), []);
+  const runtime = useV8Query(getRuntimeManifest, []);
   const agentContext = useV8Hosts();
   const [value, setValue] = useState<JsonRecord>({});
   useEffect(() => {
@@ -2697,7 +2696,7 @@ export function BackupsPage({ hostId: preferredHostId }: HostPageProps = {}) {
     action: "create" | "restore" | "delete";
     id?: string;
   } | null>(null);
-  const backups = useAsync(
+  const backups = useV8Query(
     (signal) =>
       hostId
         ? v8Api.listDatabaseBackups(hostId, { signal })
@@ -2709,7 +2708,7 @@ export function BackupsPage({ hostId: preferredHostId }: HostPageProps = {}) {
       dedupKey: hostId ? `host-backups:${hostId}` : undefined,
     },
   );
-  const credentials = useAsync(
+  const credentials = useV8Query(
     (signal) =>
       v8Api
         .listCredentials({ signal })

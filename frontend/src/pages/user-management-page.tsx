@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
@@ -77,7 +77,7 @@ function requireSuccess<T extends { success: boolean }>(
 export function UserManagementPage() {
   const { t } = useI18n();
   const { toast } = useToast();
-  const users = useAsync(
+  const users = useV8Query(
     (signal) =>
       v8Api
         .listUsers({ signal })
@@ -87,7 +87,7 @@ export function UserManagementPage() {
     [],
     { passSignal: true, dedupKey: "user-management-users" },
   );
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
       v8Api
         .listHosts({ signal })

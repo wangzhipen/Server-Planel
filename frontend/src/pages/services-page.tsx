@@ -13,7 +13,7 @@ import {
   Search,
 } from "lucide-react";
 import { v8Api, type V8ServiceActionRequest } from "@/api/v8";
-import { useAsync } from "@/hooks/use-async";
+import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -87,7 +87,7 @@ export function ServicesPage({
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const activeHostId = preferredHostId || selectedHostId;
   const { toast } = useToast();
-  const hosts = useAsync(
+  const hosts = useV8Query(
     (signal) =>
       v8Api
         .listHosts({ signal })
@@ -107,7 +107,7 @@ export function ServicesPage({
   const selectedHost = hosts.data?.hosts.find(
     (host) => host.id === activeHostId,
   );
-  const services = useAsync(
+  const services = useV8Query(
     (signal) =>
       activeHostId
         ? v8Api
@@ -123,7 +123,7 @@ export function ServicesPage({
       dedupKey: activeHostId ? `services-list:${activeHostId}` : undefined,
     },
   );
-  const capabilities = useAsync(
+  const capabilities = useV8Query(
     (signal) =>
       activeHostId
         ? v8Api
@@ -174,7 +174,7 @@ export function ServicesPage({
       ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "services", connectionMode }) || errorMessage(capabilities.error, t)
         : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "services", connectionMode }));
   const [logsService, setLogsService] = useState<string | null>(null);
-  const logs = useAsync(
+  const logs = useV8Query(
     (signal) =>
       logsService && activeHostId
         ? v8Api
