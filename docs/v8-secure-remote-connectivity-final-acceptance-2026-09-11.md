@@ -1,0 +1,146 @@
+# V8 Secure Remote Connectivity 最终真实验收报告
+
+- 项目：`D:\1\qoder-main-finalization`
+- 分支：`feature/v8-secure-remote-connectivity`
+- 验收日期：2026-09-11（Asia/Shanghai）
+- 生产目标：`111.230.247.203`
+- 访问方式：用户授权的 SSH 私钥 `C:\Users\root\.ssh\id_rsa`；报告不记录私钥、口令、Token、Cookie 或证书内容。
+- 结论口径：仅使用 `PASS`、`FAIL`、`NOT_EXECUTED`、`ENV_LIMITATION`。历史验收不替代本轮证据。
+
+## 验收结论
+
+本轮 V8 远程连接数据路径已在真实 Tencent Cloud 生产服务器、真实 LAN Linux 主机和本地实体 Windows 主机上完成可执行范围内的闭环验证。生产 Panel 当前运行 release `v8.9.7-secure-r5`（commit `6a80efe`），`/ready` 返回 `ready` 且数据库、Agent、Relay、静态资源和运行时检查均为 true；V8 API、Agent WebSocket、文件通道、操作通道和 Relay 重启恢复均有真实响应证据。
+
+未把不具备前置条件的动作伪装成通过：Linux 验收机没有可用数据库服务，因此数据库实际操作标记 `ENV_LIMITATION`；实体 Windows 为 Home 版且没有 3389 监听，因此 RDP 标记 `ENV_LIMITATION`；浏览器 CUA 初始化返回 `nodeRepl.fetch request failed`，浏览器页面操作标记 `ENV_LIMITATION`；生产回滚、跨代理、规模压测、恢复写入和破坏性安装卸载均标记 `NOT_EXECUTED`。
+
+## 代码审查与修复证据
+
+| 编号 | 严重度 | 根因与影响 | 修改位置 | 结果与验证 |
+|---|---|---|---|---|
+| V8-REMOTE-001 | High | 主机重新注册会替换 `agent_id`，导致 `agent_assets` 外键与已登记资源断裂。 | `contracts/host.yaml`、`internal/web/server.go`、`internal/agent/repository.go` | 增加主机绑定 enrollment-token V8 合约和权限；重新注册保留已有 Agent 身份。`go test ./internal/agent`、无缓存全量测试和 race 均 PASS。 |
+| V8-REMOTE-002 | High | LAN Agent 的固定操作 Helper 实际仍是旧二进制，V8 operation 请求出现 command not found。 | 远程 `/usr/local/bin/server-panel-agent`；V8 Agent 构建与安装流程 | 旧 Helper 备份至远程 acceptance backup，安装 V8 Agent Helper；真实 `services list` 返回 133 个 systemd 服务。PASS。 |
+| V8-REMOTE-003 | High | `/api/legacy/*` 未进入退休拦截，可能形成旧入口旁路。 | `internal/runtimecontract/v8_only.go`、`internal/web/v8_api_test.go` | `DeprecatedTransportPrefixes` 增加 `/api/legacy`；生产 `/api/legacy/hosts` 返回 HTTP 410。PASS。 |
+| V8-REMOTE-004 | High | Relay 重启清空临时 broker 后，在线 Agent 旧凭据被永久判定为认证失败，需要重新 enrollment。 | `internal/web/server.go`、`internal/agentclient/client.go`、`internal/agentclient/tunnel.go` | Agent 在认证失败时调用专用 relay-credential，重新建立 Relay-only 会话；真实重启 Relay 后 active agents 恢复为 1。PASS。 |
+| V8-REMOTE-005 | Medium | Relay systemd 的启动限制字段位于 `[Service]`，产生 unit warning。 | 远程 `/etc/systemd/system/server-panel-relay.service` | 调整到 `[Unit]`，旧 unit 备份至远程 acceptance backup；重载并重启后无 warning。PASS。 |
+| V8-REMOTE-006 | Medium | 本地验收构建曾将 Windows 二进制误部署到 Linux Panel，systemd 报 `Exec format error`。 | 远程 release 构建与部署脚本 | 增加明确 Linux 交叉编译步骤并重新部署 r5；`server-panel-v8.service` active，`/ready` PASS。作为真实验收事故记录，不隐藏。 |
+| V8-REMOTE-007 | Low | 生产示例缺少 Relay HTTPS/WSS、注册地址、凭据和显式 CA 的配置说明。 | `.env.production.example` | 增加 `PANEL_V8_RELAY_ENDPOINTS`、`PANEL_V8_RELAY_REGISTER_URL`、`PANEL_V8_RELAY_CREDENTIAL`、`PANEL_V8_RELAY_TRUSTED_CA_FILE` 示例，敏感扫描 PASS。 |
+
+## 真实环境矩阵
+
+| 矩阵 | 结果 | 证据 |
+|---|---|---|
+| TENCENT CLOUD DEPLOYMENT MATRIX | PASS | SSH 私钥登录 `111.230.247.203`；Panel `0.0.0.0:8080` active；r5 `/ready` 所有检查 true；旧 release、数据库、TLS、Relay 配置均保留备份。 |
+| PANEL UPGRADE MATRIX | PASS | 从旧 release 切换到显式 Linux 构建的 `release-v8.9.7-secure-r5`；服务启动、健康检查、V8 API 和静态资源均成功。 |
+| REAL RELAY MATRIX | PASS | Relay `*:443` active；Agent 注册成功；重启后指标 `v8_relay_active_agents 1`、connect failures 0，并产生一次可恢复的 auth failure。 |
+| REAL CROSS-NAT MATRIX | PASS | LAN `192.168.64.125` 的 V8 Agent 通过 Relay-only 连接生产 Panel；Relay 重启后自动刷新凭据并恢复 connected。 |
+| REAL LINUX LAN MATRIX | PASS | CentOS 7 x86_64 `web01-64.125`；主机、capabilities、workspace、monitor、services、service logs、Docker、software inventory 和 operation channel 均有真实 200 响应。 |
+| REAL WINDOWS PHYSICAL MATRIX | PASS | 本地实体 `DESKTOP-J1GIM5Q` Windows 10 Home China 19045；V8 Agent 注册、capabilities、workspace、monitor/current 均成功，Agent 上报 Windows/hostname。 |
+| REAL RDP MATRIX | ENV_LIMITATION | Windows Home 不提供可用 RDP host；TermService 存在但 TCP 3389 无监听。未修改系统版本、防火墙或生产设置。 |
+| REAL FALLBACK MATRIX | NOT_EXECUTED | 未在本轮对生产路径强制切换 SSH Direct fallback，避免在 Relay 已可用时对生产连接做无必要扰动。 |
+| REAL PROXY MATRIX | NOT_EXECUTED | 未建立独立 HTTP/SOCKS 代理环境。 |
+| REAL TLS MATRIX | PASS | Relay 使用 HTTPS/WSS；Panel/Agent 使用显式 trusted CA 验证自签名 IP SAN 证书；隧道安全门禁 PASS。 |
+| REAL SCHEDULER MATRIX | NOT_EXECUTED | 未在生产环境触发计划任务、睡眠唤醒或长时间断线恢复。 |
+| REAL SCALE MATRIX | NOT_EXECUTED | 未进行多 Agent/多租户压力或慢消费者压测。 |
+| REAL RESOURCE MATRIX | PASS | 真实 host、workspace、monitor、services、files、Docker 和 operation 读取成功；数据库能力缺失单独记录为 ENV_LIMITATION。 |
+| ROLLBACK MATRIX | NOT_EXECUTED | 已创建并核对旧 release、数据库、TLS 和 Relay unit 备份，但未在生产执行回滚写入。 |
+| BROWSER MATRIX | ENV_LIMITATION | 内置 CUA 首次 `getState` 返回 `nodeRepl.fetch request failed`；未伪造页面点击结果，使用真实 HTTP/WebSocket 协议探针替代并单独标记。 |
+
+## V8 API、WebSocket 与主机结果
+
+| 路径/操作 | 结果 | 说明 |
+|---|---|---|
+| `/api/v8/hosts/{id}` | PASS | LAN 主机详情真实返回 200。 |
+| `/api/v8/hosts/{id}/capabilities` | PASS | Linux 与 Windows Agent 均真实返回能力集合。 |
+| `/api/v8/hosts/{id}/workspace` | PASS | Linux/Windows 真实返回工作区上下文。 |
+| `/api/v8/hosts/{id}/monitor/current` | PASS | Linux/Windows 真实采集成功。 |
+| `/api/v8/hosts/{id}/monitor/history` | PASS | Linux 真实返回历史监控响应。 |
+| `/api/v8/hosts/{id}/services`、service logs | PASS | Linux 返回服务列表和日志；服务列表 133 项。 |
+| `POST /api/v8/hosts/{id}/operations/services` | PASS | `services/list` 通过 V8 Agent Helper 返回真实 systemd 数据。 |
+| restart mutation guard | PASS | `confirm=false` 返回 HTTP 400；本轮未执行危险重启。 |
+| Agent operations WebSocket | PASS | `/ws/v8/agent?...purpose=operations` 使用 `{"type":"operation","request":...}` 返回真实数据。 |
+| Agent shell WebSocket | PASS | `/ws/v8/agent?...purpose=shell` 完成真实升级和打开。 |
+| Agent file WebSocket | PASS | `/ws/v8/agent?...purpose=file` 使用 `{"type":"file","request":...}` 列出 `/opt/server-panel/compose`。 |
+| direct `/ws/v8/terminal` | ENV_LIMITATION | Agent-mode 主机按设计使用 Agent WebSocket；SSH-direct terminal endpoint 对该主机返回 409，属于能力选择而非伪造成功。 |
+| `/api/v8/database/*` | ENV_LIMITATION | 目标 Linux 主机没有可用数据库能力，databases/users 返回 502 `database operation unavailable`；`database/backups` 读取仍为 200。 |
+| `/api/v8/docker` | PASS | 返回 200，目标无容器时为空集合是实际状态。 |
+| `/api/v8/software/installed` | PASS | 返回 200；本轮只读盘点，安装/卸载写入流程未执行。 |
+| `/api/v4/*`、`/api/v7/*`、`/api/legacy/*` | PASS | 生产旧入口均返回 HTTP 410 `V8 endpoint retired`；V8-only 代码门禁 PASS。 |
+
+## 全模块覆盖表
+
+| 模块 | 代码链路核对 | 自动验证 | 真实业务验收 | 备注 |
+|---|---|---|---|---|
+| 仪表盘 | PASS | PASS | NOT_EXECUTED | Dashboard service/API 已纳入全量 Go 与前端测试；本轮未通过浏览器点击。 |
+| 主机与凭据 | PASS | PASS | PASS | 主机详情、enrollment、能力和权限链路真实验证。 |
+| 工作区概览 | PASS | PASS | PASS | Linux/Windows workspace 真实返回。 |
+| 监控 | PASS | PASS | PASS | current/history 真实读取；长时调度未执行。 |
+| 终端 | PASS | PASS | PASS | Agent shell WS 升级成功；直接 SSH terminal 对 Agent 主机为能力不适用。 |
+| 文件 | PASS | PASS | PASS | Agent file WS 真实列目录；传输写入未执行。 |
+| 传输 | PASS | PASS | NOT_EXECUTED | 未在生产写入或下载大文件。 |
+| 服务 | PASS | PASS | PASS | 真实 services list、logs 和 operation helper。 |
+| 进程/端口/网络 | PASS | PASS | NOT_EXECUTED | 代码与权限链路已核对；本轮未触发所有写操作。 |
+| 定时任务 | PASS | PASS | NOT_EXECUTED | 未建立或修改生产 cron。 |
+| 软件管理 | PASS | PASS | NOT_EXECUTED | installed 盘点 PASS；安装、卸载、删除隔离写入未执行。 |
+| Docker/Compose | PASS | PASS | PASS | Docker 读取和 Compose 目录文件通道 PASS；Compose 部署未执行。 |
+| 网站/Nginx | PASS | PASS | NOT_EXECUTED | 代码、V8 contract、权限和错误链路覆盖；未改生产站点。 |
+| 数据库及用户 | PASS | PASS | ENV_LIMITATION | Linux 目标无数据库 capability；服务端拒绝并保留明确 502。 |
+| 备份恢复 | PASS | PASS | NOT_EXECUTED | 备份列表/存储路径链路已测；恢复写入未执行。 |
+| 应用中心 | PASS | PASS | NOT_EXECUTED | 自动测试覆盖；未在生产安装应用。 |
+| 全局 AI | PASS | PASS | NOT_EXECUTED | Provider/AI service、取消和工具权限自动测试覆盖；本轮未调用外部模型。 |
+| 任务、审计、通知 | PASS | PASS | NOT_EXECUTED | 任务状态、审计权限和通知链路自动测试覆盖；未在生产造成功能任务。 |
+| 插件/MCP | PASS | PASS | NOT_EXECUTED | 权限、超时、输出边界自动测试覆盖；未执行第三方工具。 |
+| 用户、权限、设置 | PASS | PASS | NOT_EXECUTED | 临时验收账号已停用；未在生产修改正式用户权限。 |
+
+## 认证、授权与安全核对
+
+- Host-bound enrollment token 由 V8 Handler/Service 发放并绑定 host，不再让前端直接拼接旧 HTTP 请求。
+- Agent heartbeat 使用已有 Agent credential；Relay credential 刷新走专用 Agent 认证入口，刷新失败不会把任务伪装成成功。
+- Agent WebSocket 的 purpose（operations/shell/file）和主机上下文均在服务端解析；浏览器直连 terminal 对 Agent-mode 主机拒绝 409。
+- 危险 service mutation 的确认字段由服务端检查；本轮仅验证拒绝分支。
+- Relay WSS 使用显式 CA；隧道安全门禁确认 privileged firewall 标记只存在于 Windows provision 文件，不在运行时任意执行。
+- 旧 API 不作为回退链路，生产 V4/V7/Legacy 入口统一 410；Go module 名称仍含 `server-panel-v4`，属于模块路径历史名称，未把它误判为运行时旧版本，也未在本轮做大范围 module rename。
+- 远程验收中的旧 Python Agent 进程和旧 v4 unit 仍保留，作为回滚安全边界；没有强制删除。新 V8 Agent 已独立部署并验证。
+
+## 门禁结果
+
+| 门禁 | 结果 | 真实执行记录 |
+|---|---|---|
+| FAST backend | PASS | `go test ./internal/agentclient ./internal/web ./internal/runtimecontract ./internal/agent ./internal/service/agent`（包含在本轮全量包结果中）。 |
+| Integration backend | PASS | `go test ./...`、`go vet ./...`、`go build ./...` 均 PASS。 |
+| Frontend typecheck | PASS | `npm run typecheck` PASS。 |
+| Frontend tests | PASS | `npm test`：23 files，69 tests PASS。首次误带 `--runInBand` 被 Vitest 拒绝，随后按原生脚本重跑 PASS，不计为代码失败。 |
+| Frontend production build | PASS | `npm run build` PASS；Vite 仅给出 chunk size warning。 |
+| Panel build/assets | PASS | `npm run build:panel`、`npm run assets:check` PASS，referenced 14、missing 0、unreferenced 0。 |
+| Contract gate | PASS | `go run ./cmd/contractgen`、`go run ./cmd/contractgate`，contract hash `5f022da98d4b2d6cb01f4f9bbc77995c681096a3f4b5ae2b2fe44a068f5b7009`。 |
+| V8-only gate | PASS | `go run ./cmd/v8onlygate`。 |
+| Tunnel security gate | PASS | Relay/remote/hostconnection/agentclient 测试及 runtime firewall isolation PASS。 |
+| Sensitive scan | PASS | `scripts/sensitive-scan.ps1` 无高置信密钥、私钥或凭据字面量。 |
+| No-cache backend | PASS | `go test ./... -count=1`，约 57.5 秒。 |
+| Race backend | PASS | `CGO_ENABLED=1 go test -race -p 1 ./... -count=1`，约 6 分 24 秒。 |
+| diff check | PASS | `git diff --check`。 |
+| Browser CUA | ENV_LIMITATION | CUA `getState` fetch 失败；未伪造浏览器 PASS。 |
+
+## 构建与包树观察
+
+本轮没有删除任何历史源码、测试、远程文件或未跟踪验收产物，遵守仓库删除保护规则。`go list ./...` 当前参与包为 V8 运行时仍引用的包集合；模块路径 `github.com/dapenginfo/server-panel-v4` 保留为兼容性名称，未做与本轮连接修复无关的全局 rename。前端构建后已执行 `go run ./cmd/manifestgen` 恢复开发清单（`v8.8.1`/`dev`），release 构建仍通过环境变量生成版本化 staging manifest，避免把生产 hash 资源写回源码树。
+
+## 未闭环项与剩余风险
+
+1. 生产实际回滚、数据库恢复、软件安装/卸载/删除、Compose 部署、站点变更和应用安装均未执行，原因是目标为真实生产服务器且本轮没有可丢弃资源；这些保持 `NOT_EXECUTED`，不能视为功能通过。
+2. Linux 验收主机不提供数据库 capability，数据库页面的可用性只能确认服务端明确失败语义，不能替代真实数据库成功路径；需要另一个装有 MySQL/PostgreSQL 的隔离 Linux 主机复验。
+3. Windows Home 无 RDP host 能力，需要 Windows Pro/Server 或独立远程桌面服务才能复验 RDP；Agent 管理路径本身已 PASS。
+4. 未完成代理网络、双栈、规模、慢消费者背压和睡眠唤醒等环境专项；代码门禁覆盖取消、超时和 Relay 断线恢复，但真实长时压力仍需专用环境。
+5. 远程旧 Python Agent/v4 unit 保留用于回滚保护；后续正式切换应安排维护窗口，由运维确认后再停用和清理，不能在本报告中宣称已删除。
+
+## 版本与交付
+
+本轮提交应包含：
+
+- `internal/agent/repository.go` 及 enrollment 合约/Handler 改动（已在历史提交中）；
+- `internal/runtimecontract/v8_only.go` 遗留入口退休修复（已在历史提交中）；
+- `internal/agentclient/client.go`、`internal/agentclient/tunnel.go` Relay 重启恢复修复（已在历史提交中）；
+- `.env.production.example` Relay 配置说明；
+- `web/static/frontend-manifest.json`、`web/static/react/frontend-manifest.json` 恢复为开发源清单；
+- 本报告。
+
+推送目标为 `origin/feature/v8-secure-remote-connectivity`。不合并 main、不创建 tag、不部署生产。
