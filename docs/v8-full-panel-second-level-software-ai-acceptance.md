@@ -363,7 +363,8 @@ files 三类 WebSocket handler；已在 `internal/web/server.go` 完成路由接
 V8 WebSocket guard 继续负责升级、主机准入和浏览器/Agent 协议边界。
 
 本次接线后的 Integration Gate 已重新执行并通过：Go test/vet/build，前端 typecheck、
-69 项测试、生产构建、Panel build、assets check、Contract/Manifest/V8-only gate。此前
-Full Release Gate 的代码验证已通过；本次变更仅补齐同一 V8 Gateway 的 WebSocket 注册，
-并由受影响 Go 包与集成门禁复核。CUA 浏览器通道仍不可用，192.168.64.125 继续保持
-Legacy Test Host，未执行远端切换或生产部署。
+69 项测试、生产构建、Panel build、assets check、Contract/Manifest/V8-only gate。随后
+最终 Full Release Gate 也通过：未缓存 Go test `56.67s`、`CGO_ENABLED=1 go test -race
+-p 1 ./... -count=1` `314.97s`，并完成同一轮前端、Contract、Manifest 与 V8-only 检查。
+CUA 浏览器通道仍不可用，192.168.64.125 继续保持 Legacy Test Host，未执行远端切换或
+生产部署。
