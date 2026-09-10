@@ -44,6 +44,8 @@ type agentReader interface {
 }
 type Session struct {
 	ID, UserID, HostID, AgentID string
+	RequestID                   string
+	ChannelType                 string
 	Purpose                     Purpose
 	CreatedAt, LastActivity     time.Time
 }
@@ -79,7 +81,7 @@ func (m *Manager) Open(ctx context.Context, user hosts.User, hostID string, purp
 		return Session{}, err
 	}
 	now := m.now().UTC()
-	session := Session{ID: id, UserID: user.ID, HostID: host.ID, AgentID: record.AgentID, Purpose: purpose, CreatedAt: now, LastActivity: now}
+	session := Session{ID: id, UserID: user.ID, HostID: host.ID, AgentID: record.AgentID, RequestID: id, ChannelType: string(purpose), Purpose: purpose, CreatedAt: now, LastActivity: now}
 	m.mu.Lock()
 	m.sessions[id] = session
 	m.mu.Unlock()

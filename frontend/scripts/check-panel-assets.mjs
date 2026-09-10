@@ -28,17 +28,24 @@ while (queue.length > 0) {
   const absolute = path.join(assetsRoot, file);
   try {
     const source = readFileSync(absolute, "utf8");
-    for (const match of source.matchAll(/(?:\.\/|assets\/)([^"'?#]+\.(?:js|css))/g)) {
-      if (!referenced.has(match[1])) {
-        referenced.add(match[1]);
-        queue.push(match[1]);
+    for (const match of source.matchAll(/["'](\.\/|assets\/)([^"'?#]+\.(?:js|css))/g)) {
+      // Vite emits dynamic imports such as "./addon-fit.js" from a chunk
+      // directory. Resolve those relative to the importing asset instead of
+      // comparing only basenames, which could both report false failures and
+      // hide an actually missing sibling asset.
+      const dependency = match[1] === "./"
+        ? path.posix.normalize(path.posix.join(path.posix.dirname(file), match[2]))
+        : path.posix.normalize(match[2]);
+      if (!referenced.has(dependency)) {
+        referenced.add(dependency);
+        queue.push(dependency);
       }
     }
   } catch {
     // Missing files are reported below and make the gate fail.
   }
 }
-const unreferenced = all.filter((asset) => !referenced.has(asset) && !referenced.has(path.basename(asset)));
-const missing = [...referenced].filter((asset) => !all.includes(asset) && !all.includes(path.basename(asset)));
+const unreferenced = all.filter((asset) => !referenced.has(asset));
+const missing = [...referenced].filter((asset) => !all.includes(asset));
 console.log(JSON.stringify({ root, referenced: [...referenced].sort(), unreferenced: unreferenced.sort(), missing: missing.sort() }, null, 2));
 if (missing.length > 0 || unreferenced.length > 0) process.exitCode = 1;

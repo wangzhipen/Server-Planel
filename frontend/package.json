@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build --config vite.config.ts",
     "build:panel": "node scripts/build-panel.mjs",
     "assets:check": "node scripts/check-panel-assets.mjs",
+    "performance:gate": "node scripts/v8-performance-gate.mjs",
     "preview": "vite preview",
     "typecheck": "tsc -b --pretty false",
     "test": "vitest run",

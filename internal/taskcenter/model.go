@@ -54,6 +54,19 @@ type Task struct {
 	UpdatedAt       time.Time `json:"updatedAt"`
 }
 
+// LifecycleEvent is the small, secret-free task notification sent to the
+// process event bus. Consumers fetch the authoritative task through the V8
+// API instead of receiving a duplicated full record over SSE.
+type LifecycleEvent struct {
+	UserID   string
+	TaskID   string
+	HostID   string
+	Source   Source
+	Status   Status
+	Progress int
+	Created  bool
+}
+
 // OperationSource is the durable, closed request vocabulary used to replay a
 // Host Operations task. It deliberately contains no shell command or secret.
 type OperationSource struct {

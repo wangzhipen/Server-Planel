@@ -49,8 +49,12 @@ type SourceAdapter interface {
 }
 
 type Service struct {
-	Store             Store
-	Now               func() time.Time
+	Store Store
+	Now   func() time.Time
+	// OnEvent is invoked after a durable lifecycle write. It must be
+	// non-blocking; the web server uses it to publish one authenticated SSE
+	// event for all pages instead of each page polling the same task.
+	OnEvent           func(context.Context, LifecycleEvent)
 	AccessibleHostIDs func(context.Context, string, string) ([]string, error)
 	// lifecycle is owned by the process/server, while request contexts only
 	// govern admission. Durable workers must survive a disconnected HTTP
@@ -153,7 +157,11 @@ func (s *Service) Create(ctx context.Context, task Task) (Task, error) {
 	if task.Attempt < 1 {
 		task.Attempt = 1
 	}
-	return s.Store.Create(ctx, task)
+	created, err := s.Store.Create(ctx, task)
+	if err == nil {
+		s.emit(ctx, LifecycleEvent{UserID: created.UserID, TaskID: created.ID, HostID: created.HostID, Source: created.Source, Status: created.Status, Progress: created.Progress, Created: true})
+	}
+	return created, err
 }
 
 func validSource(source Source) bool {
@@ -207,6 +215,7 @@ func (s *Service) Transition(ctx context.Context, userID, role, id string, statu
 		return Task{}, err
 	}
 	updated.StartedAt, updated.FinishedAt = task.StartedAt, task.FinishedAt
+	s.emit(ctx, LifecycleEvent{UserID: updated.UserID, TaskID: updated.ID, HostID: updated.HostID, Source: updated.Source, Status: updated.Status, Progress: updated.Progress})
 	return updated, nil
 }
 
@@ -370,9 +379,23 @@ func (s *Service) UpdateFields(ctx context.Context, userID, role, id string, sta
 		if progress < 0 {
 			progress = task.Progress
 		}
-		return updater.UpdateFields(ctx, id, status, progress, redact(message), redact(errorMessage), s.now())
+		updated, updateErr := updater.UpdateFields(ctx, id, status, progress, redact(message), redact(errorMessage), s.now())
+		if updateErr == nil {
+			s.emit(ctx, LifecycleEvent{UserID: updated.UserID, TaskID: updated.ID, HostID: updated.HostID, Source: updated.Source, Status: updated.Status, Progress: updated.Progress})
+		}
+		return updated, updateErr
 	}
 	return s.Transition(ctx, userID, role, id, status, message)
+}
+
+func (s *Service) emit(ctx context.Context, event LifecycleEvent) {
+	if s == nil || s.OnEvent == nil || event.TaskID == "" {
+		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	s.OnEvent(ctx, event)
 }
 
 func (s *Service) Cancel(ctx context.Context, userID, role, id string) (Task, error) {

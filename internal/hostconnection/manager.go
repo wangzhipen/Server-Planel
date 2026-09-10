@@ -1,0 +1,261 @@
+// Package hostconnection provides the single transport boundary used by V8
+// remote features. It combines the reusable SSH connector with the Agent
+// session/tunnel managers and keeps a small, secret-free host state snapshot.
+package hostconnection
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
+	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	"golang.org/x/crypto/ssh"
+)
+
+var (
+	ErrUnavailable = errors.New("host connection manager is unavailable")
+	ErrAgentClosed = errors.New("agent channel closed")
+)
+
+// Status is intentionally small and stable because it is consumed by UI
+// status badges and diagnostics. It never contains credentials or command
+// output.
+type Status string
+
+const (
+	Online   Status = "ONLINE"
+	Degraded Status = "DEGRADED"
+	Offline  Status = "OFFLINE"
+)
+
+// Snapshot describes the last observed transport state for one host. A zero
+// snapshot means the host has not been observed by this process yet.
+type Snapshot struct {
+	HostID        string    `json:"hostId"`
+	Status        Status    `json:"status"`
+	AgentStatus   Status    `json:"agentStatus"`
+	SSHStatus     Status    `json:"sshStatus"`
+	AgentID       string    `json:"agentId,omitempty"`
+	LatencyMS     int64     `json:"latencyMs,omitempty"`
+	LastSuccessAt time.Time `json:"lastSuccessAt,omitempty"`
+	LastFailureAt time.Time `json:"lastFailureAt,omitempty"`
+	UpdatedAt     time.Time `json:"updatedAt"`
+	LastErrorCode string    `json:"lastErrorCode,omitempty"`
+}
+
+// Manager is the only transport seam required by long-lived V8 channels.
+// Connect satisfies remote.Connector so terminal and Direct Files can share
+// the SSH pool without knowing how pooling is implemented. Agent operations
+// remain explicitly session-bound and therefore preserve host/user checks in
+// agentsession.Manager.
+type Manager struct {
+	SSH      remote.Connector
+	Sessions *agentsession.Manager
+	Tunnel   *agenttunnel.Manager
+
+	mu           sync.RWMutex
+	states       map[string]Snapshot
+	agentHosts   map[string]string
+	onDisconnect func(string)
+}
+
+func New(sshConnector remote.Connector, sessions *agentsession.Manager, tunnel *agenttunnel.Manager) *Manager {
+	m := &Manager{SSH: sshConnector, Sessions: sessions, Tunnel: tunnel, states: map[string]Snapshot{}, agentHosts: map[string]string{}}
+	if tunnel != nil {
+		tunnel.SetStateHandler(func(agentID, hostID string, online bool) {
+			m.ObserveAgent(hostID, agentID, online, 0, nil)
+		})
+	}
+	return m
+}
+
+// Connect delegates to the configured SSH connector and records only timing
+// and outcome. The returned connection remains owned by the caller.
+func (m *Manager) Connect(ctx context.Context, connection remote.Connection, hostKeyCallback ssh.HostKeyCallback) (*remote.SSHConnection, error) {
+	if m == nil || m.SSH == nil {
+		return nil, ErrUnavailable
+	}
+	started := time.Now()
+	connected, err := m.SSH.Connect(ctx, connection, hostKeyCallback)
+	m.recordSSH(connection.HostID, time.Since(started), err)
+	return connected, err
+}
+
+// OpenAgent authorizes and opens one multiplexed Agent channel. The caller
+// must close the returned channel/session using CloseAgent when finished.
+func (m *Manager) OpenAgent(ctx context.Context, user hosts.User, hostID string, purpose agentsession.Purpose) (agentsession.Session, *agenttunnel.Channel, error) {
+	if m == nil || m.Sessions == nil || m.Tunnel == nil {
+		return agentsession.Session{}, nil, ErrUnavailable
+	}
+	started := time.Now()
+	session, err := m.Sessions.Open(ctx, user, hostID, purpose)
+	if err != nil {
+		m.recordAgent(hostID, "", time.Since(started), false, err)
+		return agentsession.Session{}, nil, err
+	}
+	m.mu.Lock()
+	m.agentHosts[session.AgentID] = hostID
+	m.mu.Unlock()
+	channel, err := m.Tunnel.Open(session)
+	if err != nil {
+		m.Sessions.Close(session.ID)
+		m.recordAgent(hostID, session.AgentID, time.Since(started), false, err)
+		return agentsession.Session{}, nil, err
+	}
+	m.recordAgent(hostID, session.AgentID, time.Since(started), true, nil)
+	return session, channel, nil
+}
+
+func (m *Manager) CloseAgent(sessionID string) {
+	if m == nil {
+		return
+	}
+	if m.Tunnel != nil {
+		m.Tunnel.Close(sessionID)
+	}
+	if m.Sessions != nil {
+		m.Sessions.Close(sessionID)
+	}
+}
+
+// ObserveAgent records heartbeat/tunnel state without probing the host. This
+// is used by the existing liveness and Agent admission paths, so page modules
+// can consume one consistent snapshot instead of opening duplicate checks.
+func (m *Manager) ObserveAgent(hostID, agentID string, online bool, latency time.Duration, cause error) {
+	if online {
+		m.recordAgent(hostID, agentID, latency, true, nil)
+		return
+	}
+	m.recordAgent(hostID, agentID, latency, false, cause)
+}
+
+func (m *Manager) Snapshot(hostID string) Snapshot {
+	if m == nil {
+		return Snapshot{}
+	}
+	m.mu.RLock()
+	value := m.states[hostID]
+	m.mu.RUnlock()
+	return value
+}
+
+func (m *Manager) Snapshots() []Snapshot {
+	if m == nil {
+		return nil
+	}
+	m.mu.RLock()
+	result := make([]Snapshot, 0, len(m.states))
+	for _, value := range m.states {
+		result = append(result, value)
+	}
+	m.mu.RUnlock()
+	return result
+}
+
+// SetDisconnectHandler chains the existing transfer interruption callback to
+// the unified state recorder. The callback receives the Agent ID, matching the
+// agenttunnel contract.
+func (m *Manager) SetDisconnectHandler(handler func(string)) {
+	if m == nil || m.Tunnel == nil {
+		return
+	}
+	m.mu.Lock()
+	m.onDisconnect = handler
+	m.mu.Unlock()
+	m.Tunnel.SetDisconnectHandler(func(agentID string) {
+		m.mu.RLock()
+		hostID := m.agentHosts[agentID]
+		callback := m.onDisconnect
+		m.mu.RUnlock()
+		if hostID != "" {
+			m.ObserveAgent(hostID, agentID, false, 0, ErrAgentClosed)
+		}
+		if callback != nil {
+			callback(agentID)
+		}
+	})
+}
+
+func (m *Manager) recordSSH(hostID string, latency time.Duration, err error) {
+	if hostID == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	value := m.states[hostID]
+	value.HostID = hostID
+	value.SSHStatus = Online
+	value.UpdatedAt = time.Now().UTC()
+	value.LatencyMS = latency.Milliseconds()
+	if err != nil {
+		value.SSHStatus = Offline
+		value.LastFailureAt = value.UpdatedAt
+		value.LastErrorCode = transportError(err)
+	} else {
+		value.LastSuccessAt = value.UpdatedAt
+		value.LastErrorCode = ""
+	}
+	value.Status = combine(value.AgentStatus, value.SSHStatus)
+	m.states[hostID] = value
+}
+
+func (m *Manager) recordAgent(hostID, agentID string, latency time.Duration, online bool, err error) {
+	if hostID == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if agentID != "" {
+		m.agentHosts[agentID] = hostID
+	}
+	value := m.states[hostID]
+	value.HostID = hostID
+	if agentID != "" {
+		value.AgentID = agentID
+	}
+	if online {
+		value.AgentStatus = Online
+		value.LastSuccessAt = time.Now().UTC()
+		value.LastErrorCode = ""
+	} else {
+		value.AgentStatus = Offline
+		value.LastFailureAt = time.Now().UTC()
+		value.LastErrorCode = transportError(err)
+	}
+	value.UpdatedAt = time.Now().UTC()
+	if latency > 0 {
+		value.LatencyMS = latency.Milliseconds()
+	}
+	value.Status = combine(value.AgentStatus, value.SSHStatus)
+	m.states[hostID] = value
+}
+
+func combine(agentStatus, sshStatus Status) Status {
+	if agentStatus == Online || sshStatus == Online {
+		if agentStatus == Offline || sshStatus == Offline {
+			return Degraded
+		}
+		return Online
+	}
+	if agentStatus == Offline || sshStatus == Offline {
+		return Offline
+	}
+	return Degraded
+}
+
+func transportError(err error) string {
+	if err == nil {
+		return ""
+	}
+	if errors.Is(err, context.Canceled) {
+		return "cancelled"
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout"
+	}
+	return "transport_error"
+}

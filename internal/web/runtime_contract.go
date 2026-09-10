@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -11,7 +12,9 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
+	v8server "github.com/dapenginfo/server-panel-v4/internal/server"
 	"github.com/google/uuid"
 )
 
@@ -135,9 +138,21 @@ func (s *Server) runtimeEventsAPI(writer http.ResponseWriter, request *http.Requ
 	writer.Header().Set("Cache-Control", "no-cache, no-transform")
 	writer.Header().Set("Connection", "keep-alive")
 	writer.WriteHeader(http.StatusOK)
-	channel, cancel := s.runtimeEvents.Subscribe()
+	principal, _ := v8server.PrincipalFromContext(request.Context())
+	var channel <-chan runtimecontract.Event
+	var cancel func()
+	if principal.Role == "admin" || principal.ID == "" {
+		channel, cancel = s.runtimeEvents.Subscribe()
+	} else {
+		channel, cancel = s.runtimeEvents.SubscribeFor(principal.ID)
+	}
 	defer cancel()
 	write := func(event runtimecontract.Event) bool {
+		if principal.Role != "admin" && event.UserID == "" && event.HostID != "" && s.services.Hosts != nil {
+			if _, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: principal.ID, Role: principal.Role}, event.HostID); err != nil {
+				return true
+			}
+		}
 		if _, err := fmt.Fprintf(writer, "event: %s\ndata: %s\n\n", event.Type, runtimecontract.EncodeEvent(event)); err != nil {
 			return false
 		}
@@ -184,13 +199,20 @@ func (s *Server) ShutdownRuntimeEvents() {
 // and Host-management services when state changes.  Tests and future callers
 // can publish without coupling those services to HTTP/SSE details.
 func (s *Server) PublishRuntimeEvent(eventType string) {
-	s.publishRuntimeEvent(eventType, "")
+	s.publishRuntimeEventDetailed(runtimecontract.Event{Type: eventType})
 }
 
 // PublishHostRuntimeEvent publishes a host-scoped event. Consumers can update
 // only the affected card/context instead of invalidating every host view.
 func (s *Server) PublishHostRuntimeEvent(hostID, eventType string) {
-	s.publishRuntimeEvent(eventType, strings.TrimSpace(hostID))
+	s.publishRuntimeEventDetailed(runtimecontract.Event{Type: eventType, HostID: strings.TrimSpace(hostID), Resource: "host"})
+}
+
+// PublishResourceEvent is the single backend-to-browser event seam for task,
+// host and module changes. Callers provide identifiers only for resources they
+// already authorized; the SSE stream never carries secrets or full records.
+func (s *Server) PublishResourceEvent(eventType, resource, hostID, taskID, conversationID, requestID string, data map[string]any) {
+	s.publishRuntimeEventDetailed(runtimecontract.Event{Type: eventType, Resource: strings.TrimSpace(resource), HostID: strings.TrimSpace(hostID), TaskID: strings.TrimSpace(taskID), ConversationID: strings.TrimSpace(conversationID), RequestID: strings.TrimSpace(requestID), Data: data})
 }
 
 // StartAgentLivenessMonitor runs the backend-owned Agent liveness loop. It
@@ -211,6 +233,11 @@ func (s *Server) StartAgentLivenessMonitor(ctx context.Context, interval time.Du
 			return
 		}
 		for _, transition := range transitions {
+			if s.services.HostConnections != nil {
+				if record, lookupErr := s.services.Agents.ByHost(ctx, transition.HostID); lookupErr == nil {
+					s.services.HostConnections.ObserveAgent(transition.HostID, record.AgentID, false, 0, errors.New("agent heartbeat expired"))
+				}
+			}
 			s.PublishHostRuntimeEvent(transition.HostID, runtimecontract.RuntimeEventHostOffline)
 		}
 	}
@@ -230,14 +257,20 @@ func (s *Server) StartAgentLivenessMonitor(ctx context.Context, interval time.Du
 }
 
 func (s *Server) publishRuntimeEvent(eventType, hostID string) {
+	s.publishRuntimeEventDetailed(runtimecontract.Event{Type: eventType, HostID: hostID})
+}
+
+func (s *Server) publishRuntimeEventDetailed(event runtimecontract.Event) {
 	if s.runtimeEvents == nil {
 		return
 	}
 	meta := s.currentRuntimeMetadata()
-	event := runtimecontract.Event{Type: eventType, HostID: hostID, Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Meta: meta}
+	event.Timestamp = time.Now().UTC().Format(time.RFC3339Nano)
+	event.Meta = meta
 	s.runtimeEvents.Publish(event)
-	if canonical := canonicalRuntimeEvent(eventType); canonical != "" && canonical != eventType {
-		s.runtimeEvents.Publish(runtimecontract.Event{Type: canonical, HostID: hostID, Timestamp: event.Timestamp, Meta: meta})
+	if canonical := canonicalRuntimeEvent(event.Type); canonical != "" && canonical != event.Type {
+		event.Type = canonical
+		s.runtimeEvents.Publish(event)
 	}
 }
 

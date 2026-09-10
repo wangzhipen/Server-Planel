@@ -1,4 +1,5 @@
 import {
+  lazy,
   useEffect,
   useRef,
   useState,
@@ -71,19 +72,61 @@ import {
 import { hasCapability } from "@/api/capabilities";
 import { useToast } from "@/components/ui/toast";
 import { useTheme, type ThemeMode } from "@/themes/theme-provider";
-import {
-  NetworkPage,
-  PortsPage,
-  ProcessesPage,
-  ProductCronPage,
-  ProductWebsitePage,
-} from "@/pages/operations-pages";
-import { FileManagerPage } from "@/pages/file-manager-page";
-import { TerminalPage as ProductTerminalPage } from "@/pages/terminal-page";
-import { SoftwareManagementPage } from "@/pages/software-management-page";
-import { DatabaseManagementPage } from "@/pages/database-management-page";
-import { ComposePage } from "@/pages/compose-page";
-import { BackupCenterPage } from "@/pages/backup-center-page";
+const NetworkPage = lazy(() =>
+  import("@/pages/operations-pages").then((module) => ({
+    default: module.NetworkPage,
+  })),
+);
+const PortsPage = lazy(() =>
+  import("@/pages/operations-pages").then((module) => ({
+    default: module.PortsPage,
+  })),
+);
+const ProcessesPage = lazy(() =>
+  import("@/pages/operations-pages").then((module) => ({
+    default: module.ProcessesPage,
+  })),
+);
+const ProductCronPage = lazy(() =>
+  import("@/pages/operations-pages").then((module) => ({
+    default: module.ProductCronPage,
+  })),
+);
+const ProductWebsitePage = lazy(() =>
+  import("@/pages/operations-pages").then((module) => ({
+    default: module.ProductWebsitePage,
+  })),
+);
+const FileManagerPage = lazy(() =>
+  import("@/pages/file-manager-page").then((module) => ({
+    default: module.FileManagerPage,
+  })),
+);
+const ProductTerminalPage = lazy(() =>
+  import("@/pages/terminal-page").then((module) => ({
+    default: module.TerminalPage,
+  })),
+);
+const SoftwareManagementPage = lazy(() =>
+  import("@/pages/software-management-page").then((module) => ({
+    default: module.SoftwareManagementPage,
+  })),
+);
+const DatabaseManagementPage = lazy(() =>
+  import("@/pages/database-management-page").then((module) => ({
+    default: module.DatabaseManagementPage,
+  })),
+);
+const ComposePage = lazy(() =>
+  import("@/pages/compose-page").then((module) => ({
+    default: module.ComposePage,
+  })),
+);
+const BackupCenterPage = lazy(() =>
+  import("@/pages/backup-center-page").then((module) => ({
+    default: module.BackupCenterPage,
+  })),
+);
 import { ErrorNotice } from "@/components/error-notice";
 import {
   formatBytes,
@@ -3031,7 +3074,11 @@ function ListCard({
 
 import { ServicesPage } from "@/pages/services-page";
 import { SoftwarePage } from "@/pages/software-page";
-import { DockerPage } from "@/pages/docker-page";
+const DockerPage = lazy(() =>
+  import("@/pages/docker-page").then((module) => ({
+    default: module.DockerPage,
+  })),
+);
 import { DiagnosticPage } from "@/pages/diagnostic-page";
 
 function ReadinessNotice({

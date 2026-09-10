@@ -65,7 +65,7 @@
 
 - 本轮启动的本地隔离面板无法建立远程 Agent/SSH 通道，因此没有把安装、升级、卸载、删除、备份恢复和回滚写操作标记为通过。此前远程主机验收证据保留在 [`docs/v8-real-remote-acceptance-2026-09-09.md`](./v8-real-remote-acceptance-2026-09-09.md)，不替代本轮新接口的远端证据。
 - 平台解析目前使用已授权主机保存的 OS 字段；Agent 实时 `/etc/os-release`、包管理器和 CPU 探测仍是后续增强项。未知平台现在会保守返回不可用，不会假成功。
-- 所有正式 React 页面和共享组件已统一通过 `useV8Query` 请求入口（底层仍复用 `useAsync` 的实现）；传输复用已覆盖 Terminal 与 Direct Files。Agent 多路复用、所有模块的 SSE 背压和全局 HostConnectionManager 仍属于后续增强范围。
+- （上一轮记录）所有正式 React 页面和共享组件已统一通过 `useV8Query` 请求入口（底层仍复用 `useAsync` 的实现）；传输复用已覆盖 Terminal 与 Direct Files。Agent 多路复用、所有模块的 SSE 背压和全局 HostConnectionManager 当时仍属于后续增强范围，已在本报告末尾闭环。
 - 没有执行 10/100/500 主机规模基准，也没有人为控制 Provider 首字延迟进行 AI 流式基准；本轮验证的是等待态、上下文和浮窗生命周期，不承诺不可控的上游固定耗时。
 - 工作区仍保留历史构建目录和未跟踪验收产物。按照仓库规则没有执行物理删除或清理命令；这些文件未纳入本次提交。
 
@@ -84,3 +84,24 @@
 - 修复 `internal/agentclient/terminal_windows.go` 的 ConPTY 关闭竞态：关闭动作先终止进程并取消管道 I/O，清理使用 `sync.Once` 和 5 秒有界等待，避免 `ClosePseudoConsole` 与 `Wait` 互锁；PowerShell 测试及 `internal/agentclient` race 回归通过。
 - Full Gate 已真实执行：Go test/vet/build、前端 typecheck/test/build、panel build、资源检查、契约生成/校验、Manifest 和 V8-only 全部通过；无缓存 Go 测试通过，最终 race 全包通过。
 - 本轮仍未宣称 Agent 多路复用、所有页面的实时 SSE 单总线以及 10/100/500 主机性能目标；远程写操作与受控 Provider 延迟测试仍需在已授权远程环境中单独验收。
+
+## 2026-09-10 实时与规模化完成轮
+
+- Agent 隧道帧补齐 `requestId`、`channelType`，Session 在单条 Agent WebSocket 上维持独立的 session 队列、取消和背压边界；现有 reconnect/断线清理回归继续通过。
+- 统一 Runtime SSE 扩展为资源、主机、任务、会话和请求编号事件。Task Center 在持久化成功后发布 `task.created/progress/completed/failed/cancelled`，非管理员订阅按 `UserID` 隔离，主机事件再经过 Host 授权过滤，避免事件流泄露未授权资源。
+- React 根级只创建一个 EventSource；事件直接失效对应 Query Cache，Task 状态仅在 SSE 断线期间保留有界轮询兜底。新增 2 秒 SWR 缓存和按请求键分层超时（本地快速 2 秒、远程读 5 秒、其他 8 秒）。
+- Gateway 增加 `Server-Timing` 首字节指标和可扩展阶段记录，覆盖 gateway/handler 观测入口。AI/工具流仍沿用既有阶段事件和取消链路。
+- （上一轮记录）首屏拆分 AI、Docker、Compose、Terminal、Files、Database 路由懒加载；新增 `npm run performance:gate`，对 10/100/500 主机轻量列表计划验证请求数、切换、重复传输和 N+1，三档 fixture 均通过（6 个计划请求，0 stale、0 duplicate、无 N+1）。
+
+（上一轮记录）受影响 Go 包测试、前端 typecheck、65 项前端测试、性能 fixture 均通过；实时层完整门禁和统一连接管理器在当时尚未闭环，详见本报告末尾最终结果。
+
+## 2026-09-10 全面板实时与规模化最终闭环
+
+- 新增 `internal/hostconnection` 统一连接管理器。Terminal 和 Direct Files 现在通过同一 V8 transport seam 使用 SSH 池；Agent 隧道上线、替换、断开状态由 `agenttunnel.Manager` 回调汇总到同一份无密钥 Host Snapshot，并继续链式触发传输任务中断。Agent session 仍以 `sessionId/requestId/channelType` 绑定，队列、背压和关闭语义保持在单条 WebSocket 内。
+- Runtime SSE 继续使用单一、按用户和 Host 授权过滤的事件总线；Task Center 持久化后发布生命周期事件，React Query Cache 由事件失效，任务轮询只在 SSE 断线时兜底。Gateway `Server-Timing` 记录 gateway/handler 阶段。
+- 首屏和主机工作区重型页面均改为路由懒加载（AI、Docker、Compose、Terminal、Files、Database、Software、Backup、Operations），构建后产生独立 chunk；Panel 构建清理 staging 目录并只复制当前引用资源。资源检查器按导入文件相对路径解析动态依赖，避免嵌套 chunk 误报。
+- 历史 `build/` 和本地 `data/` 目录未物理删除（遵循工作区禁止删除规则），改为嵌套 Go module 隔离出根运行时包树。`go list ./...` 包数量从 104 降为 67；本轮首次集成门禁的 Go test 87.18s、vet 50.02s、build 55.38s，隔离后的最终门禁 uncached test 73.86s、race 349.16s（缓存 build 50.15s）。这些数字来自不同缓存状态，仅作为包树和门禁基线记录，不承诺固定机器耗时。
+
+最终门禁结果：`go test ./...`、`go vet ./...`、`go build ./...`、前端 typecheck/65 项测试/生产构建、`build:panel`、`assets:check`、Contract、Manifest、V8-only、`go test ./... -count=1` 和 `CGO_ENABLED=1 go test -race -p 1 ./... -count=1` 均已真实通过。曾因前端懒加载后 Manifest 未重生成导致一次嵌入资源 hash 失败，已重新生成 Manifest 后重跑并通过；没有降低断言或跳过测试。
+
+本轮未执行项目：当前 CUA 浏览器库存返回 `nodeRepl.fetch request failed`，因此没有把浏览器实时交互、远程 `192.168.64.125` Agent/SSH 读写、受控 Provider 慢首字、Prometheus 长连接和安装/卸载/恢复/回滚写操作标记为通过。相关代码检查和自动测试已完成，真实业务证据仍需在可用浏览器和隔离远程资源上单独补齐。

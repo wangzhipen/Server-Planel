@@ -52,21 +52,25 @@ type Service struct {
 	Inventory inventoryReader
 	Docker    dockerReader
 	Now       func() time.Time
+	// MaxRemoteFanout prevents opening one remote connection per host from a
+	// dashboard request. Detailed pages refresh the selected host separately.
+	MaxRemoteFanout int
 }
 
 type Snapshot struct {
-	CapturedAt    time.Time         `json:"capturedAt"`
-	Hosts         HostAggregate     `json:"hosts"`
-	Monitoring    MetricAggregate   `json:"monitoring"`
-	Transfers     TransferAggregate `json:"transfers"`
-	AgentStatus   StatusAggregate   `json:"agentStatus"`
-	TunnelStatus  StatusAggregate   `json:"tunnelStatus"`
-	RemoteDesktop StatusAggregate   `json:"remoteDesktopStatus"`
-	HostDetails   []HostDetail      `json:"hostDetails"`
-	RecentTasks   []RecentItem      `json:"recentTasks"`
-	RecentAlerts  []RecentItem      `json:"recentAlerts"`
-	RecentBackups []RecentItem      `json:"recentBackups"`
-	Health        HealthSummary     `json:"health"`
+	CapturedAt           time.Time         `json:"capturedAt"`
+	Hosts                HostAggregate     `json:"hosts"`
+	Monitoring           MetricAggregate   `json:"monitoring"`
+	Transfers            TransferAggregate `json:"transfers"`
+	AgentStatus          StatusAggregate   `json:"agentStatus"`
+	TunnelStatus         StatusAggregate   `json:"tunnelStatus"`
+	RemoteDesktop        StatusAggregate   `json:"remoteDesktopStatus"`
+	RemoteRefreshSkipped bool              `json:"remoteRefreshSkipped"`
+	HostDetails          []HostDetail      `json:"hostDetails"`
+	RecentTasks          []RecentItem      `json:"recentTasks"`
+	RecentAlerts         []RecentItem      `json:"recentAlerts"`
+	RecentBackups        []RecentItem      `json:"recentBackups"`
+	Health               HealthSummary     `json:"health"`
 }
 
 type HealthSummary struct {
@@ -162,6 +166,14 @@ func (s *Service) Snapshot(ctx context.Context, user hosts.User) (Snapshot, erro
 		now = s.Now().UTC()
 	}
 	result := Snapshot{CapturedAt: now, HostDetails: make([]HostDetail, 0, len(items)), RecentTasks: []RecentItem{}, RecentAlerts: []RecentItem{}, RecentBackups: []RecentItem{}}
+	maxRemote := s.MaxRemoteFanout
+	if maxRemote <= 0 {
+		maxRemote = 32
+	}
+	allowRemote := len(items) <= maxRemote
+	if !allowRemote {
+		result.RemoteRefreshSkipped = true
+	}
 	result.Hosts.Total = len(items)
 	for _, host := range items {
 		detail := HostDetail{ID: host.ID, Name: host.Name, Address: host.Address, Mode: host.ConnectionMode, OS: host.OS, Status: "offline", Monitoring: "unavailable", Tunnel: "unavailable", RemoteDesktop: "unavailable"}
@@ -198,7 +210,7 @@ func (s *Service) Snapshot(ctx context.Context, user hosts.User) (Snapshot, erro
 			result.Hosts.Unknown++
 			detail.Status, detail.Tunnel = "unknown", "direct"
 		}
-		if s.Monitor != nil {
+		if allowRemote && s.Monitor != nil {
 			if sample, collectErr := s.Monitor.Collect(ctx, user, host.ID); collectErr == nil {
 				if host.ConnectionMode == "direct" {
 					result.Hosts.Unknown--
@@ -220,12 +232,12 @@ func (s *Service) Snapshot(ctx context.Context, user hosts.User) (Snapshot, erro
 				detail.Monitoring = "unavailable"
 			}
 		}
-		if s.Inventory != nil {
+		if allowRemote && s.Inventory != nil {
 			if items, inventoryErr := s.Inventory.List(ctx, host.ID); inventoryErr == nil {
 				applyInventory(&detail, items)
 			}
 		}
-		if s.Docker != nil {
+		if allowRemote && s.Docker != nil {
 			if snapshot, dockerErr := s.Docker.Snapshot(ctx, host.ID); dockerErr == nil {
 				if snapshot.Host.Installed {
 					detail.Docker = snapshot.Host.Status
@@ -240,7 +252,7 @@ func (s *Service) Snapshot(ctx context.Context, user hosts.User) (Snapshot, erro
 				}
 			}
 		}
-		if s.Desktop != nil {
+		if allowRemote && s.Desktop != nil {
 			if capability, capabilityErr := s.Desktop.Capability(ctx, user, host.ID); capabilityErr == nil && capability.Supported {
 				detail.RemoteDesktop = "ready"
 				result.RemoteDesktop.Ready++

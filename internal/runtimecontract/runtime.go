@@ -52,6 +52,24 @@ const (
 	RuntimeEventHostOffline           = "host.offline"
 	RuntimeEventHostMetricsChanged    = "host.metrics_changed"
 	RuntimeEventHostPermissionChanged = "host.permission_changed"
+	RuntimeEventTaskCreated           = "task.created"
+	RuntimeEventTaskProgress          = "task.progress"
+	RuntimeEventTaskCompleted         = "task.completed"
+	RuntimeEventTaskFailed            = "task.failed"
+	RuntimeEventTaskCancelled         = "task.cancelled"
+	RuntimeEventSoftwareChanged       = "software.changed"
+	RuntimeEventApplicationChanged    = "application.changed"
+	RuntimeEventDeploymentChanged     = "deployment.changed"
+	RuntimeEventBackupChanged         = "backup.changed"
+	RuntimeEventRestoreChanged        = "restore.changed"
+	RuntimeEventNotificationCreated   = "notification.created"
+	RuntimeEventAIAccepted            = "ai.accepted"
+	RuntimeEventAIContext             = "ai.context"
+	RuntimeEventAIProvider            = "ai.provider"
+	RuntimeEventAITool                = "ai.tool"
+	RuntimeEventAIVerification        = "ai.verification"
+	RuntimeEventAICompleted           = "ai.completed"
+	RuntimeEventAIFailed              = "ai.failed"
 )
 
 type Metadata struct {
@@ -204,23 +222,53 @@ func osDirFS(path string) fs.FS {
 }
 
 type Event struct {
-	Type      string   `json:"type"`
-	HostID    string   `json:"hostId,omitempty"`
-	Timestamp string   `json:"timestamp,omitempty"`
-	Meta      Metadata `json:"meta,omitempty"`
+	UserID         string         `json:"-"`
+	Type           string         `json:"type"`
+	Resource       string         `json:"resource,omitempty"`
+	HostID         string         `json:"hostId,omitempty"`
+	TaskID         string         `json:"taskId,omitempty"`
+	ConversationID string         `json:"conversationId,omitempty"`
+	RequestID      string         `json:"requestId,omitempty"`
+	Timestamp      string         `json:"timestamp,omitempty"`
+	Data           map[string]any `json:"data,omitempty"`
+	Meta           Metadata       `json:"meta,omitempty"`
 }
 
 type Broker struct {
 	mu          sync.RWMutex
-	subscribers map[chan Event]struct{}
+	subscribers map[chan Event]subscription
+	buffer      int
 }
 
-func NewBroker() *Broker { return &Broker{subscribers: map[chan Event]struct{}{}} }
+type subscription struct {
+	channel chan Event
+	userID  string
+}
+
+func NewBroker() *Broker { return NewBrokerWithBuffer(64) }
+
+func NewBrokerWithBuffer(buffer int) *Broker {
+	if buffer < 8 {
+		buffer = 8
+	}
+	return &Broker{subscribers: map[chan Event]subscription{}, buffer: buffer}
+}
 
 func (b *Broker) Subscribe() (<-chan Event, func()) {
-	channel := make(chan Event, 8)
+	return b.SubscribeFor("")
+}
+
+// SubscribeFor scopes user-owned events to one account. Events without a
+// UserID remain broadcast (for example host liveness changes visible to every
+// user who is separately authorized by the API).
+func (b *Broker) SubscribeFor(userID string) (<-chan Event, func()) {
+	buffer := 64
+	if b != nil && b.buffer > 0 {
+		buffer = b.buffer
+	}
+	channel := make(chan Event, buffer)
 	b.mu.Lock()
-	b.subscribers[channel] = struct{}{}
+	b.subscribers[channel] = subscription{channel: channel, userID: userID}
 	b.mu.Unlock()
 	return channel, func() {
 		b.mu.Lock()
@@ -235,7 +283,10 @@ func (b *Broker) Subscribe() (<-chan Event, func()) {
 func (b *Broker) Publish(event Event) {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	for channel := range b.subscribers {
+	for channel, subscriber := range b.subscribers {
+		if event.UserID != "" && subscriber.userID != "" && event.UserID != subscriber.userID {
+			continue
+		}
 		select {
 		case channel <- event:
 		default:

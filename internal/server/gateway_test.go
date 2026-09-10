@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,12 +31,15 @@ func TestGinGatewayRunsMiddlewareAndKeepsV8PublicFallback(t *testing.T) {
 		APIVersionHash:  "version-1",
 		RateLimit:       NewRateLimiter(2, time.Minute),
 	})
-	gateway.API().GET("/probe", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) })
+	gateway.API().GET("/probe", func(c *gin.Context) {
+		AddServerTiming(c.Request.Context(), "handler", 750*time.Microsecond)
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+	})
 
 	record := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/api/v8/probe", nil)
 	gateway.ServeHTTP(record, request)
-	if record.Code != http.StatusOK || record.Header().Get("X-Request-ID") == "" || record.Header().Get("X-API-Version") != "v8" || record.Header().Get("X-API-Contract-Hash") != "contract-1" {
+	if record.Code != http.StatusOK || record.Header().Get("X-Request-ID") == "" || record.Header().Get("X-API-Version") != "v8" || record.Header().Get("X-API-Contract-Hash") != "contract-1" || !strings.Contains(record.Header().Get("Server-Timing"), "gateway") || !strings.Contains(record.Header().Get("Server-Timing"), "handler") {
 		t.Fatalf("gateway response status=%d headers=%v body=%s", record.Code, record.Header(), record.Body.String())
 	}
 	if audited != 1 {

@@ -41,6 +41,7 @@ import (
 	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
 	"github.com/dapenginfo/server-panel-v4/internal/healthcheck"
+	"github.com/dapenginfo/server-panel-v4/internal/hostconnection"
 	"github.com/dapenginfo/server-panel-v4/internal/hostmeta"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
@@ -94,6 +95,7 @@ type Services struct {
 	Agents              *agent.Repository
 	AgentTunnel         *agenttunnel.Manager
 	AgentSessions       *agentsession.Manager
+	HostConnections     *hostconnection.Manager
 	Transfers           *transfer.Service
 	TransferCoordinator *transfer.Coordinator
 	RemoteDesktop       *remote.RemoteDesktopService
@@ -345,6 +347,24 @@ func NewServer(services Services) *Server {
 		manifestFS = os.DirFS(services.StaticDir)
 	}
 	server := &Server{services: services, mux: http.NewServeMux(), staticFS: staticFS, runtimeMeta: meta, runtimeEvents: runtimecontract.NewBroker(), runtimeShutdown: make(chan struct{}), notificationRead: map[string]bool{}, v8WSRateLimit: v8server.NewRateLimiter(120, time.Minute), v8AgentRateLimit: v8server.NewRateLimiter(240, time.Minute), frontendManifestOK: validateFrontendManifest(manifestFS, meta)}
+	if services.TaskCenter != nil {
+		services.TaskCenter.OnEvent = func(ctx context.Context, event taskcenter.LifecycleEvent) {
+			eventType := runtimecontract.RuntimeEventTaskProgress
+			if event.Created {
+				eventType = runtimecontract.RuntimeEventTaskCreated
+			} else {
+				switch event.Status {
+				case taskcenter.Success:
+					eventType = runtimecontract.RuntimeEventTaskCompleted
+				case taskcenter.Failed, taskcenter.Interrupted:
+					eventType = runtimecontract.RuntimeEventTaskFailed
+				case taskcenter.Cancelled:
+					eventType = runtimecontract.RuntimeEventTaskCancelled
+				}
+			}
+			server.publishRuntimeEventDetailed(runtimecontract.Event{UserID: event.UserID, Type: eventType, Resource: string(event.Source), HostID: event.HostID, TaskID: event.TaskID, Data: map[string]any{"status": event.Status, "progress": event.Progress}})
+		}
+	}
 	server.routes()
 	server.v8Gateway = server.newV8Gateway()
 	return server
@@ -1512,6 +1532,9 @@ func (s *Server) agentHeartbeat(writer http.ResponseWriter, request *http.Reques
 		writeAPIError(writer, http.StatusBadGateway, "heartbeat failed")
 		return
 	}
+	if s.services.HostConnections != nil {
+		s.services.HostConnections.ObserveAgent(payload.HostID, payload.AgentID, true, 0, nil)
+	}
 	if s.services.Alerts != nil {
 		// A successful authenticated heartbeat is the authoritative recovery
 		// signal for Agent-offline rules; no browser timer is involved.
@@ -1548,6 +1571,9 @@ func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request)
 	if err != nil {
 		writeAPIError(writer, http.StatusBadGateway, "metrics failed")
 		return
+	}
+	if s.services.HostConnections != nil {
+		s.services.HostConnections.ObserveAgent(payload.HostID, payload.AgentID, true, 0, nil)
 	}
 	if s.services.LogCenter != nil {
 		_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "agent", Level: "info", HostID: payload.HostID, Message: "agent metrics received"})

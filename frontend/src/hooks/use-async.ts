@@ -22,6 +22,8 @@ export interface UseAsyncOptions<T> {
    * bypasses this cache; mutations should call the returned reload function.
    */
   cacheTtlMs?: number;
+  /** Render a fresh cache value immediately while refreshing in the background. */
+  staleWhileRevalidate?: boolean;
   /** Abort slow requests so a failed dependency can never remain pending. */
   timeoutMs?: number;
   /** Bounded retries for idempotent read requests. */
@@ -57,6 +59,26 @@ export function setAsyncCacheNamespace(namespace: string) {
   responseCache.clear();
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("server-panel:async-cache-reset"));
+  }
+}
+
+/** Invalidate cached V8 reads by key prefix without touching unrelated users. */
+export function invalidateAsyncCache(
+  matcher?: string | ((key: string) => boolean),
+) {
+  const matches = (key: string) => {
+    if (!matcher) return true;
+    return typeof matcher === "function" ? matcher(key) : key.includes(matcher);
+  };
+  for (const key of responseCache.keys()) {
+    if (matches(key)) responseCache.delete(key);
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent("server-panel:async-cache-invalidated", {
+        detail: { matcher },
+      }),
+    );
   }
 }
 
@@ -153,23 +175,25 @@ async function runBounded<T>(
   retryDelayMs: number,
 ) {
   for (let attempt = 0; ; attempt += 1) {
-    if (signal.aborted) throw new DOMException("The operation was aborted", "AbortError");
+    if (signal.aborted)
+      throw new DOMException("The operation was aborted", "AbortError");
     let timer: number | undefined;
     try {
       const promise = passSignal
         ? (factory as (signal: AbortSignal) => Promise<T>)(signal)
         : (factory as () => Promise<T>)();
-      const result = timeoutMs > 0
-        ? await new Promise<T>((resolve, reject) => {
-            timer = window.setTimeout(() => {
-              reject(timeoutError(timeoutMs));
-              // Abort the shared request after propagating a useful timeout
-              // error to subscribers; this also interrupts SSH/HTTP fetches.
-              cancel();
-            }, timeoutMs);
-            promise.then(resolve, reject);
-          })
-        : await promise;
+      const result =
+        timeoutMs > 0
+          ? await new Promise<T>((resolve, reject) => {
+              timer = window.setTimeout(() => {
+                reject(timeoutError(timeoutMs));
+                // Abort the shared request after propagating a useful timeout
+                // error to subscribers; this also interrupts SSH/HTTP fetches.
+                cancel();
+              }, timeoutMs);
+              promise.then(resolve, reject);
+            })
+          : await promise;
       return result;
     } catch (error) {
       if (signal.aborted || attempt >= retries) throw error;
@@ -229,7 +253,7 @@ export function useAsync<T>(
           loading: false,
           refreshing: false,
         });
-        return () => gate.invalidate();
+        if (!options.staleWhileRevalidate) return () => gate.invalidate();
       }
       if (cached) responseCache.delete(dedupKey);
     }
@@ -268,8 +292,7 @@ export function useAsync<T>(
           signal: sharedController.signal,
           cancel: () => sharedController.abort(),
         };
-        if (dedupKey)
-          inFlight.set(dedupKey, created as InFlightEntry<unknown>);
+        if (dedupKey) inFlight.set(dedupKey, created as InFlightEntry<unknown>);
         return created;
       })();
     entry.subscribers += 1;
@@ -320,6 +343,7 @@ export function useAsync<T>(
     options.passSignal,
     options.dedupKey,
     options.cacheTtlMs,
+    options.staleWhileRevalidate,
     options.timeoutMs,
     options.retry,
     options.retryDelayMs,
@@ -343,8 +367,36 @@ export function useAsync<T>(
       setReloadToken((value) => value + 1);
     };
     window.addEventListener("server-panel:async-cache-reset", reset);
-    return () => window.removeEventListener("server-panel:async-cache-reset", reset);
+    return () =>
+      window.removeEventListener("server-panel:async-cache-reset", reset);
   }, [enabled]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !options.dedupKey) return;
+    const onInvalidated = (event: Event) => {
+      const matcher = (
+        event as CustomEvent<{ matcher?: string | ((key: string) => boolean) }>
+      ).detail?.matcher;
+      const key = scopedKey(options.dedupKey);
+      if (
+        !key ||
+        (typeof matcher === "string" && !key.includes(matcher)) ||
+        (typeof matcher === "function" && !matcher(key))
+      )
+        return;
+      responseCache.delete(key);
+      setReloadToken((value) => value + 1);
+    };
+    window.addEventListener(
+      "server-panel:async-cache-invalidated",
+      onInvalidated,
+    );
+    return () =>
+      window.removeEventListener(
+        "server-panel:async-cache-invalidated",
+        onInvalidated,
+      );
+  }, [options.dedupKey]);
 
   const reload = useCallback(() => setReloadToken((value) => value + 1), []);
   return { ...state, reload };

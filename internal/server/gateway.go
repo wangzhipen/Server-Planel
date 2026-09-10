@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -19,6 +20,8 @@ const (
 	requestIDHeader = "X-Request-ID"
 	principalKey    = "server.panel.principal"
 )
+
+type principalContextKey struct{}
 
 var (
 	ErrAuthenticationRequired = errors.New("authentication required")
@@ -69,6 +72,7 @@ func NewGateway(config Config) *Gateway {
 	group := engine.Group("/api/v8")
 	group.Use(
 		RequestIDMiddleware(),
+		ServerTimingMiddleware(),
 		AuditMiddleware(config.Audit),
 		AuthMiddleware(config.Authenticate),
 		PermissionMiddleware(config.Authorize),
@@ -93,6 +97,81 @@ func NewGateway(config Config) *Gateway {
 		c.Status(http.StatusNotFound)
 	})
 	return gateway
+}
+
+type serverTimingKey struct{}
+
+type timingPart struct {
+	name string
+	dur  time.Duration
+}
+
+type timingCollector struct {
+	mu    sync.Mutex
+	parts []timingPart
+}
+
+// AddServerTiming records a named backend phase for the current request. It is
+// safe for handlers and services to call from nested contexts; the gateway
+// emits the collected phases before the first response byte is written.
+func AddServerTiming(ctx context.Context, name string, duration time.Duration) {
+	if ctx == nil || strings.TrimSpace(name) == "" || duration < 0 {
+		return
+	}
+	collector, _ := ctx.Value(serverTimingKey{}).(*timingCollector)
+	if collector == nil {
+		return
+	}
+	collector.mu.Lock()
+	collector.parts = append(collector.parts, timingPart{name: strings.TrimSpace(name), dur: duration})
+	collector.mu.Unlock()
+}
+
+type timingResponseWriter struct {
+	gin.ResponseWriter
+	started   time.Time
+	collector *timingCollector
+	committed bool
+}
+
+func (w *timingResponseWriter) commit() {
+	if w.committed {
+		return
+	}
+	w.committed = true
+	parts := []string{fmt.Sprintf("gateway;dur=%.1f", float64(time.Since(w.started).Microseconds())/1000)}
+	if w.collector != nil {
+		w.collector.mu.Lock()
+		for _, part := range w.collector.parts {
+			parts = append(parts, fmt.Sprintf("%s;dur=%.1f", part.name, float64(part.dur.Microseconds())/1000))
+		}
+		w.collector.mu.Unlock()
+	}
+	w.Header().Set("Server-Timing", strings.Join(parts, ", "))
+}
+
+func (w *timingResponseWriter) WriteHeader(code int) { w.commit(); w.ResponseWriter.WriteHeader(code) }
+func (w *timingResponseWriter) WriteHeaderNow()      { w.commit(); w.ResponseWriter.WriteHeaderNow() }
+func (w *timingResponseWriter) Write(value []byte) (int, error) {
+	w.commit()
+	return w.ResponseWriter.Write(value)
+}
+func (w *timingResponseWriter) WriteString(value string) (int, error) {
+	w.commit()
+	return w.ResponseWriter.WriteString(value)
+}
+func (w *timingResponseWriter) Flush() { w.commit(); w.ResponseWriter.Flush() }
+
+// ServerTimingMiddleware adds an observable first-byte budget without
+// buffering responses. Named phase timings can be appended by deeper layers.
+func ServerTimingMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		collector := &timingCollector{}
+		request := c.Request.WithContext(context.WithValue(c.Request.Context(), serverTimingKey{}, collector))
+		c.Request = request
+		c.Writer = &timingResponseWriter{ResponseWriter: c.Writer, started: time.Now(), collector: collector}
+		c.Next()
+	}
 }
 
 // API returns the protected /api/v8 route group. Handlers should contain
@@ -144,8 +223,17 @@ func AuthMiddleware(authenticate Authenticator) gin.HandlerFunc {
 			return
 		}
 		c.Set(principalKey, principal)
+		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), principalContextKey{}, principal))
 		c.Next()
 	}
+}
+
+func PrincipalFromContext(ctx context.Context) (Principal, bool) {
+	if ctx == nil {
+		return Principal{}, false
+	}
+	principal, ok := ctx.Value(principalContextKey{}).(Principal)
+	return principal, ok
 }
 
 func PermissionMiddleware(authorize PermissionChecker) gin.HandlerFunc {

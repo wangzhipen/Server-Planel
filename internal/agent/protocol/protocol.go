@@ -308,11 +308,13 @@ type DatabaseResponse struct {
 // shell, file, transfer, and remote-desktop operations. Targets are never
 // supplied by a browser: the Panel creates purpose-bound session IDs first.
 type TunnelFrame struct {
-	Type      string          `json:"type"`
-	SessionID string          `json:"sessionId,omitempty"`
-	Purpose   string          `json:"purpose,omitempty"`
-	Sequence  uint64          `json:"sequence,omitempty"`
-	Payload   json.RawMessage `json:"payload,omitempty"`
-	Binary    []byte          `json:"binary,omitempty"`
-	Error     string          `json:"error,omitempty"`
+	Type        string          `json:"type"`
+	SessionID   string          `json:"sessionId,omitempty"`
+	RequestID   string          `json:"requestId,omitempty"`
+	ChannelType string          `json:"channelType,omitempty"`
+	Purpose     string          `json:"purpose,omitempty"`
+	Sequence    uint64          `json:"sequence,omitempty"`
+	Payload     json.RawMessage `json:"payload,omitempty"`
+	Binary      []byte          `json:"binary,omitempty"`
+	Error       string          `json:"error,omitempty"`
 }

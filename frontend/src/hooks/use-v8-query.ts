@@ -2,11 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useAsync, type AsyncState, type UseAsyncOptions } from "./use-async";
 
-export { setAsyncCacheNamespace } from "./use-async";
+export { invalidateAsyncCache, setAsyncCacheNamespace } from "./use-async";
 
-type V8Factory<T> =
-  | (() => Promise<T>)
-  | ((signal: AbortSignal) => Promise<T>);
+type V8Factory<T> = (() => Promise<T>) | ((signal: AbortSignal) => Promise<T>);
 
 type V8QueryOptions<T> = UseAsyncOptions<T> & {
   /** When true, a cached value is rendered while the request refreshes. */
@@ -39,23 +37,42 @@ export function useV8Query<T>(
   const legacyOptions = canonical
     ? undefined
     : (dependenciesOrOptions as V8QueryOptions<T>);
-  const key = canonical
-    ? keyOrFactory
-    : legacyOptions?.dedupKey;
-  const factory = (canonical ? factoryOrDependencies : keyOrFactory) as V8Factory<T>;
-  const dependencies = (canonical
-    ? dependenciesOrOptions
-    : factoryOrDependencies) as readonly unknown[];
-  const options = (canonical
-    ? canonicalOptions
-    : dependenciesOrOptions) as V8QueryOptions<T>;
+  const key = canonical ? keyOrFactory : legacyOptions?.dedupKey;
+  const factory = (
+    canonical ? factoryOrDependencies : keyOrFactory
+  ) as V8Factory<T>;
+  const dependencies = (
+    canonical ? dependenciesOrOptions : factoryOrDependencies
+  ) as readonly unknown[];
+  const options = (
+    canonical ? canonicalOptions : dependenciesOrOptions
+  ) as V8QueryOptions<T>;
   return useAsync(factory, dependencies, {
     ...options,
     passSignal: true,
     dedupKey: key,
-    timeoutMs: options.timeoutMs ?? 30_000,
+    cacheTtlMs: options.cacheTtlMs ?? 2_000,
+    staleWhileRevalidate: options.staleWhileRevalidate ?? true,
+    timeoutMs: options.timeoutMs ?? defaultTimeoutMs(key),
     retry: options.retry ?? 1,
   });
+}
+
+function defaultTimeoutMs(key?: string) {
+  const value = (key || "").toLowerCase();
+  if (
+    /(runtime|permission|capabilit|catalog|compatibility|hosts-list)/.test(
+      value,
+    )
+  )
+    return 2_000;
+  if (
+    /(workspace|dashboard|monitor|software|docker|services|process|network|cron)/.test(
+      value,
+    )
+  )
+    return 5_000;
+  return 8_000;
 }
 
 export function useHostQuery<T>(
@@ -84,24 +101,32 @@ export function useV8Mutation<Input, Output>(
   factory: (input: Input, signal: AbortSignal) => Promise<Output>,
 ) {
   const controller = useRef<AbortController>();
-  const [state, setState] = useState<V8MutationState<Output>>({ status: "idle" });
+  const [state, setState] = useState<V8MutationState<Output>>({
+    status: "idle",
+  });
   useEffect(() => () => controller.current?.abort(), []);
-  const mutate = useCallback(async (input: Input) => {
-    controller.current?.abort();
-    const current = new AbortController();
-    controller.current = current;
-    setState({ status: "running" });
-    try {
-      const data = await factory(input, current.signal);
-      if (!current.signal.aborted && controller.current === current) setState({ status: "success", data });
-      return data;
-    } catch (error) {
-      if (current.signal.aborted || controller.current !== current) throw error;
-      const normalized = error instanceof Error ? error : new Error(String(error));
-      setState({ status: "error", error: normalized });
-      throw normalized;
-    }
-  }, [factory]);
+  const mutate = useCallback(
+    async (input: Input) => {
+      controller.current?.abort();
+      const current = new AbortController();
+      controller.current = current;
+      setState({ status: "running" });
+      try {
+        const data = await factory(input, current.signal);
+        if (!current.signal.aborted && controller.current === current)
+          setState({ status: "success", data });
+        return data;
+      } catch (error) {
+        if (current.signal.aborted || controller.current !== current)
+          throw error;
+        const normalized =
+          error instanceof Error ? error : new Error(String(error));
+        setState({ status: "error", error: normalized });
+        throw normalized;
+      }
+    },
+    [factory],
+  );
   const cancel = useCallback(() => controller.current?.abort(), []);
   return { ...state, mutate, cancel };
 }
