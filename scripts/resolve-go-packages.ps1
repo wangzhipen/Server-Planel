@@ -31,7 +31,8 @@ try {
     foreach ($file in $files) {
         $dir = $file.DirectoryName
         if (-not $packageByDir.ContainsKey($dir)) {
-            $relative = [IO.Path]::GetRelativePath($repo, $dir).Replace('\', '/')
+            $relative = $dir.Substring($repo.Length).TrimStart('\', '/').Replace('\', '/')
+            if ($relative -eq '') { $relative = '.' }
             $packageByDir[$dir] = if ($relative -eq '.') { $module } else { "$module/$relative" }
             $importsByPackage[$packageByDir[$dir]] = [Collections.Generic.HashSet[string]]::new()
         }
