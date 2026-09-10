@@ -481,6 +481,18 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterWorkflowRoutes(gateway.API(), v8api.NewWorkflowHandler(s.services.TaskCenter, s.services.Transfers, s.services.TransferCoordinator, s.services.Auth, s.services.Hosts, s.services.Audit, s.services.Settings))
 	v8api.RegisterSoftwareRoutes(gateway.API(), v8api.NewSoftwareHandler(s.services.Software))
 	v8api.RegisterDatabaseRoutes(gateway.API(), v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter))
+	// Browser WebSockets use the same protected V8 gateway as HTTP requests.
+	// The protocol guard still owns the upgrade and host admission details,
+	// while Gateway supplies request IDs, contract headers and rate limiting.
+	if s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
+		gateway.WebSocket("/agent", s.v8WebSocketGuard(&agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, Agents: s.services.Agents, Desktop: s.services.RemoteDesktop, Audit: s.services.Audit}))
+	}
+	if s.services.Terminal != nil {
+		gateway.WebSocket("/terminal", s.v8WebSocketGuard(s.services.Terminal))
+	}
+	if s.services.DirectFiles != nil {
+		gateway.WebSocket("/files", s.v8WebSocketGuard(s.services.DirectFiles))
+	}
 	// Runtime metadata is part of the protected V8 surface. Keeping it behind
 	// the same gateway ensures the frontend never needs an unversioned endpoint.
 	gateway.API().GET("/runtime", func(c *gin.Context) { s.runtimeAPI(c.Writer, c.Request) })
@@ -497,6 +509,9 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 // independent from Gin route registration so the contract coverage test can
 // verify every generated V8 route is fail-closed and authorized.
 func v8RoutePermission(path, method string) (string, bool) {
+	if strings.HasPrefix(path, "/ws/v8/") && method == http.MethodGet {
+		return "host-access", true
+	}
 	if path == "/api/v8/tasks" && method == http.MethodGet || path == "/api/v8/audit" && method == http.MethodGet {
 		return "authenticated", true
 	}
@@ -1115,15 +1130,6 @@ func (s *Server) routes() {
 	s.mux.Handle("/agent/v8/inventory", s.v8AgentGuard(http.HandlerFunc(s.agentInventory)))
 	if s.services.AgentTunnel != nil {
 		s.mux.Handle("/agent/v8/tunnel", s.v8AgentGuard(s.services.AgentTunnel))
-	}
-	if s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
-		s.mux.Handle("/ws/v8/agent", s.v8WebSocketGuard(&agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, Agents: s.services.Agents, Desktop: s.services.RemoteDesktop, Audit: s.services.Audit}))
-	}
-	if s.services.Terminal != nil {
-		s.mux.Handle("/ws/v8/terminal", s.v8WebSocketGuard(s.services.Terminal))
-	}
-	if s.services.DirectFiles != nil {
-		s.mux.Handle("/ws/v8/files", s.v8WebSocketGuard(s.services.DirectFiles))
 	}
 }
 
