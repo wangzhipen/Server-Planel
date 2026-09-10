@@ -152,7 +152,7 @@ func (s *TunnelSupervisor) refreshRelayCredential(ctx context.Context) error {
 
 func isAuthenticationError(err error) bool {
 	value := strings.ToLower(err.Error())
-	return strings.Contains(value, "401") || strings.Contains(value, "unauthorized") || strings.Contains(value, "credential rejected")
+	return strings.Contains(value, "401") || strings.Contains(value, "unauthorized") || strings.Contains(value, "credential rejected") || strings.Contains(value, "auth_failed") || strings.Contains(value, "authentication rejected")
 }
 
 func RunTunnel(ctx context.Context, config Config, handle TunnelHandler) error {

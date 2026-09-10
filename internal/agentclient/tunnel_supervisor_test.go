@@ -11,12 +11,19 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"github.com/gorilla/websocket"
 )
 
 func jsonPayload(value any) json.RawMessage {
 	payload, _ := json.Marshal(value)
 	return payload
+}
+
+func TestAuthenticationErrorRecognizesStableNetworkCode(t *testing.T) {
+	if !isAuthenticationError(&remote.NetworkError{Code: remote.AuthFailed}) {
+		t.Fatal("AUTH_FAILED network code must trigger relay credential refresh")
+	}
 }
 
 func TestTunnelSupervisorRejectsInvalidConfig(t *testing.T) {
