@@ -45,7 +45,7 @@
 
 ## 并行 Go Gate 最终实测
 
-提交 `55a7e48` 并推送后，Integration 将互不依赖的 Go test、Go vet 和 release target build 以有界 Job 并行执行，并根据 CPU/可用内存不足时自动降级为串行。最终命令输出：
+提交 `b971ce1`（基于 `55a7e48`）并推送后，Integration 将互不依赖的 Go test、Go vet 和 release target build 以有界 Job 并行执行，并根据 CPU/可用内存不足时自动降级为串行；Job 有 900 秒上限，超时会停止并回收。最终命令输出：
 
 | 步骤 | 实测耗时 | 结果 |
 |---|---:|---|
@@ -82,6 +82,7 @@ Full Gate（优化前启动、优化前脚本）实际结果：Go test 59.10s、
 - V8-only 扫描从每个 root 多次 WalkDir 改为仓库单次遍历，并在非 runtime 分支尽早 `SkipDir`；CURRENT_RUNTIME roots 未缩减。
 - Tunnel/Relay Integration Gate 不重复运行四个 Go 包测试（它们已在同轮 `go test ./...` 中覆盖）；Full/单独运行时仍执行完整受影响包测试。
 - `frontend/tsconfig.app.json` 显式启用 `incremental` 并固定 `tsBuildInfoFile`；缓存文件由现有 `.gitignore` 排除，不进入提交。
+- FAST resolver 同时合并 upstream merge-base、未暂存/已暂存差异和未跟踪 Go 文件；高风险远程包受影响时 Integration 才运行 targeted race。
 
 ## 安全与覆盖
 
