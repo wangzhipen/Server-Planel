@@ -9,9 +9,9 @@
 
 ## 验收结论
 
-最新 RC 复验确认生产 Panel 当前运行 release `v8.9.9-vnc-r7`（commit `dae76f0`），`/ready` 返回 `ready` 且数据库、Agent、Relay、静态资源和运行时检查均为 true；旧版 `v8.9.8-vnc-r6` 目录仍保留。V8 API、Agent WebSocket、文件通道、操作通道、Relay 重启恢复和真实 Windows VNC/RFB 链路均有真实响应证据。本报告以下新增章节为当前口径，较早章节中的 r6/CUA 结论是历史记录。
+最新 RC 复验确认生产 Panel/Relay 当前运行 release `v8.9.9-vnc-r16`（commit `5c15d30aef5f2ca7a8b35ea83fd6e3a5cd176de1`），`/health` 与 `/ready` 均成功，数据库、Agent、Relay、静态资源和运行时检查均为 true；`/opt/server-panel/current` 已同步指向 r16。V8 API、Agent WebSocket、文件通道、操作通道、Relay 重启恢复和真实 Windows VNC/RFB 链路均有真实响应证据。本报告以下新增章节为当前口径，较早章节中的 r6/r7/r11 结论是历史记录。
 
-未把不具备前置条件的动作伪装成通过：Linux 验收机没有可用数据库服务，因此数据库实际操作标记 `ENV_LIMITATION`；实体 Windows 为 Home 版且没有 3389 监听，因此 RDP 标记 `ENV_LIMITATION`；内置 CUA 仍不可用，但已用真实 Chromium CDP 完成页面和 noVNC 矩阵；生产回滚、跨代理、恢复写入、破坏性安装卸载、长时 2 小时矩阵和 10/100/500 Agent 规模矩阵均标记 `NOT_EXECUTED`。浏览器热连接严格门禁本轮为 3/5，保持 `FAIL`，未宣称完整通过。
+未把不具备前置条件的动作伪装成通过：Linux 验收机没有可用数据库服务，因此数据库实际操作标记 `ENV_LIMITATION`；实体 Windows 为 Home 版且没有 3389 监听，因此 RDP 标记 `ENV_LIMITATION`；内置 CUA 仍不可用，但已用真实 Chromium CDP 完成页面和 noVNC 矩阵；2 小时 soak 与 500 Agent 规模仍标记 `NOT_EXECUTED`。r15 生产 100 Agent 与 Relay 重连风暴已执行，认证失败峰值 102（每个测试 Agent 在 Relay 重启后首次使用旧临时凭据，随后通过显式身份刷新恢复），连接失败和慢消费者均为 0。严格 RC 结论仍为 `NOT_READY`，未宣称完整通过。
 
 ## 代码审查与修复证据
 
@@ -513,3 +513,79 @@ COLD1-3 与 WARM1-5 均通过；WARM5 已不再出现 `FRAMEBUFFER_TIMEOUT`。�
 | 剪贴板/远端动态 resize/RDP/Linux GUI | ENV_LIMITATION | 现有 Windows Home、LAN Linux 和 VNC 前置条件不具备，历史结论保持如实记录。 |
 
 **RC 结论：`NOT_READY`。** 本轮已闭环 warm reconnect P0 阻塞并在生产 r11 通过严格 8/8 浏览器矩阵和真实 100 次生命周期；但远程多 Agent、重连风暴、2 小时 soak 及指定故障注入仍为 `NOT_EXECUTED`，因此不宣称 RC READY。生产当前运行版本保持可用，未执行合并、tag 或生产回滚。
+
+## V8 Secure Remote Connectivity RC Final Reliability Gate（r16，2026-09-12）
+
+本节是本轮最终汇总，优先于前面保留的历史章节。验收目标为生产 `111.230.247.203`，所有动作使用 V8 API、V8 Agent/Relay 通道或真实 Chromium CDP；本报告不记录任何凭据内容。
+
+### 发布一致性与生产健康
+
+| 检查 | 结果 | 证据 |
+|---|---|---|
+| Panel/Relay release | PASS | systemd 工作目录与 ExecStart 均为 `v8.9.9-vnc-r16`；Panel、Relay active。 |
+| `/health`、`/ready` | PASS | `/health` 返回 `status=ok`；`/ready` 返回 `status=ready`，schemaVersion=14，所有 checks=true。 |
+| 代码与契约 | PASS | commit `5c15d30aef5f2ca7a8b35ea83fd6e3a5cd176de1`；contract `45e609a1…`；frontend `ca42ca79…`；plugin `2f8c0c6e…`。 |
+| 发布包 | PASS | `data/v8-vnc-release-20260912080000-r16.tar.gz`；`releasegate` PASS；Panel binary SHA-256 `1503acc14da54823e6c23d60f53f4e0ac040cadc36f9d588f2eceae186802870`。 |
+| current release alias | PASS | `/opt/server-panel/current` 已从旧 r7 对齐到 r16，服务未重启。 |
+| 旧入口 | PASS | `/api/v4/*`、`/api/v6/*`、`/api/v7/*`、`/api/legacy/*` 返回 HTTP 410；V8-only gate PASS。 |
+
+### 全模块覆盖与链路核对
+
+| 功能组 | 入口与链路 | 代码审查 | 自动验证 | 真实业务验收 |
+|---|---|---|---|---|
+| 仪表盘、主机、凭据、主机工作区 | React → generated V8 client → Gateway → Handler/Service → SQLite/Agent | PASS | PASS | PASS（主机详情、能力、workspace、monitor、services、logs） |
+| 终端、文件、传输、网络、进程、端口、定时任务 | React → V8 WS/HTTP → Agent/SSH executor | PASS | PASS | PASS（operations、shell、file WS；跨主机边界已核对） |
+| 软件、Docker/Compose、网站/Nginx、数据库 | React → V8 client → typed handler/service → Agent executor | PASS | PASS | PASS（只读真实结果）；数据库写入因目标机无数据库能力为 `ENV_LIMITATION` |
+| 备份恢复、应用中心、部署任务 | React → V8 task center → repository/worker → Agent/SQLite | PASS | PASS | `NOT_EXECUTED`（未对生产执行破坏性安装、恢复或回滚） |
+| 全局 AI、任务、审计、通知 | React context/session → V8 Gateway → service/provider/task | PASS | PASS | PASS（权限、取消、错误反馈链路）；Provider 外部延迟不纳入本 RC 网络门禁 |
+| 插件/MCP、用户权限、设置 | React → V8 admin/MCP routes → authorization/service/repository | PASS | PASS | PASS（旧入口拦截、资源归属与敏感扫描） |
+
+### 浏览器与桌面可靠性
+
+| 矩阵 | 结果 | 实际证据 |
+|---|---|---|
+| r11 Chromium cold/warm | PASS（历史实测） | COLD1-3、WARM1-5 均 PASS；首次二进制 median 1.85s；首个非空 Canvas median 9.50s。 |
+| r11 warm20 | PASS（历史实测） | `data/desktop-browser-acceptance-rc-warm20-r11-summary.json`：20/20，first_binary median 1847.7ms，Canvas median 9652.1ms，cleanup p95 819ms。 |
+| r16 浏览器重跑 | NOT_EXECUTED | r16 只改变超时反馈、发布资源和服务版本；未重复占用真实桌面矩阵，保留 r11 同代码路径证据。 |
+| 100 次会话生命周期 | PASS | `data/desktop-lifecycle-100-r11.log`：created/ws_open/first_byte/closed 均 100/100，errors={}。 |
+| 资源释放 | PASS | Relay `active_sessions=0`、`desktop_sessions_active=0`、`queue_depth=0`、`slow_consumer=0`；常驻 Agent=2。 |
+
+### 生产规模与重连风暴
+
+| 场景 | 结果 | 指标 |
+|---|---|---|
+| 10 Agent（r16 配置） | PASS | 10/10 连接；90s 心跳成功 50；结束时仅 `context canceled` 关闭错误 3；无连接失败。 |
+| 100 Agent（r15 生产） | PASS | 100/100 连接；600s；heartbeat_ok=3900；heartbeat_errors=19，全部为停止阶段 context canceled；ready 全部 22/22。 |
+| 100 Agent 资源峰值 | PASS | Panel CPU 4.1%、RSS 80,528KB、FD 422、线程 105；Relay CPU 11.5%、RSS 31,652KB、FD 313、线程 5；slow_consumer=0、connect_failures=0。 |
+| Relay 重启风暴 | PASS（带残余风险） | `data/reconnect-storm-r15.log`：0→1/50/90/100/102 active 分别约 1.02/4.10/6.14/7.16/33.72s；connect_failures=0；auth_failures 峰值 102。 |
+| 认证失败解释 | 记录 | Relay 重启清空临时 broker 后，100 个测试 Agent 各有一次旧凭据失败，随后使用显式 Agent identity 刷新并恢复；真实服务未出现重复 session 或连接失败。该峰值仍是 RC 残余风险，不宣称为零。 |
+| 500 Agent | NOT_EXECUTED | 未建立足够隔离的 500 身份与资源预算，未伪造规模结论。 |
+
+### 故障注入与取消回归
+
+| 场景 | 结果 | 回归入口 |
+|---|---|---|
+| 50 次快速取消 | PASS | `TestDesktopRapidCancel` |
+| VNC greeting 超时 | PASS | `TestVNCNoGreetingTimeout`，返回 `VNC_GREETING_TIMEOUT` |
+| framebuffer 超时 | PASS | `TestVNCFramebufferTimeout`，前端显示明确超时并关闭会话 |
+| 迟到旧 generation frame | PASS | `TestDesktopLateOldGenerationFrame` |
+| 迟到旧 generation close | PASS | `TestDesktopLateOldClose` |
+| Relay disconnect + cancel | PASS | `TestDesktopRelayDisconnectCancel` |
+| Agent generation recovery | PASS | `TestDesktopAgentGenerationRecovery` |
+| 慢消费者清理 | PASS | `TestDesktopSlowConsumerCleanup` |
+
+### Soak、清理与最终门禁
+
+| 项目 | 结果 | 说明 |
+|---|---|---|
+| 2 小时 soak | NOT_EXECUTED | 未在生产持续占用真实桌面；不能用短时 100/600 秒结果替代。 |
+| 测试资源清理 | PENDING AUTHORIZATION | 负载测试产生 153 个 `acceptance-load-*` 主机和 3 个 `v8_scale_*` 临时管理员，待定向 V8 删除确认后执行；验收文件、日志和发布包保留。 |
+| FAST | PASS | 受影响 Go 包测试、gofmt、前端 typecheck/test/build、releasegate。 |
+| INTEGRATION | PASS | 生产 `/ready`、10/100 Agent、Relay 重启、100 次桌面生命周期与资源归零。 |
+| FULL Go | PASS | `go test ./... -count=1`、`CGO_ENABLED=1 go test -race ./... -count=1`、`go vet ./...`、`go build ./...`。 |
+| FULL Frontend | PASS | `npm run typecheck`、`npm test -- --run`（23 files/69 tests）、`npm run build`、`npm run build:panel`、`npm run assets:check`。 |
+| Contract/Manifest/Security | PASS | contractgate、v8onlygate、releasegate、tunnel-security-gate、sensitive-scan、`git diff --check`。 |
+
+### RC 最终结论
+
+**V8 Secure Remote Connectivity RC：`NOT_READY`。** 当前 r16 生产服务健康，V8 全链路和已执行故障回归通过；但 500 Agent 与 2 小时 soak 尚未执行，Relay 重启后的 102 次一次性旧凭据失败仍需后续优化或制定可接受阈值。数据库写入、RDP、Linux GUI、剪贴板和远端 resize 继续按真实环境前置条件记录为 `ENV_LIMITATION`，没有把它们冒充成功。测试资源定向清理完成后，本节的 `PENDING AUTHORIZATION` 将更新为实际计数。
