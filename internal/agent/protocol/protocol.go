@@ -329,6 +329,7 @@ type TunnelFrame struct {
 	Type        string          `json:"type"`
 	SessionID   string          `json:"sessionId,omitempty"`
 	RequestID   string          `json:"requestId,omitempty"`
+	Generation  uint64          `json:"generation,omitempty"`
 	ChannelType string          `json:"channelType,omitempty"`
 	Purpose     string          `json:"purpose,omitempty"`
 	Sequence    uint64          `json:"sequence,omitempty"`

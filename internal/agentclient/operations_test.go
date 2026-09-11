@@ -5,11 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
@@ -174,6 +176,108 @@ func TestDesktopOperationRejectsForgedTargetsBeforeDial(t *testing.T) {
 	response = <-frames
 	if response.Type != "error" || !strings.Contains(response.Error, "port") {
 		t.Fatalf("cross-protocol desktop target response=%#v", response)
+	}
+}
+
+func TestDesktopCloseClosesProviderSocket(t *testing.T) {
+	op := NewOperations(fileaccess.Policy{})
+	provider, peer := net.Pipe()
+	defer peer.Close()
+	op.desktopDial = func(context.Context, string) (net.Conn, error) { return provider, nil }
+	frames := make(chan protocol.TunnelFrame, 4)
+	send := func(frame protocol.TunnelFrame) error { frames <- frame; return nil }
+	op.Handle(context.Background(), protocol.TunnelFrame{Type: "open", SessionID: "desktop-close", Purpose: "vnc", Payload: payload(struct {
+		Target string `json:"target"`
+	}{Target: "127.0.0.1:5900"})}, send)
+	opened := <-frames
+	if opened.Type != "opened" {
+		t.Fatalf("desktop open=%#v", opened)
+	}
+	op.Handle(context.Background(), protocol.TunnelFrame{Type: "close", SessionID: "desktop-close", Purpose: "vnc"}, send)
+	_ = peer.SetReadDeadline(time.Now().Add(time.Second))
+	var probe [1]byte
+	if _, err := peer.Read(probe[:]); err == nil {
+		t.Fatal("provider socket remained open after desktop close")
+	}
+	op.mu.Lock()
+	_, retained := op.desktops["desktop-close"]
+	op.mu.Unlock()
+	if retained {
+		t.Fatal("desktop session retained after provider close")
+	}
+}
+
+func TestDesktopParentCancellationClosesProviderSocket(t *testing.T) {
+	op := NewOperations(fileaccess.Policy{})
+	provider, peer := net.Pipe()
+	defer peer.Close()
+	op.desktopDial = func(context.Context, string) (net.Conn, error) { return provider, nil }
+	frames := make(chan protocol.TunnelFrame, 4)
+	send := func(frame protocol.TunnelFrame) error { frames <- frame; return nil }
+	ctx, cancel := context.WithCancel(context.Background())
+	op.Handle(ctx, protocol.TunnelFrame{Type: "open", SessionID: "desktop-context", Purpose: "vnc", Payload: payload(struct {
+		Target string `json:"target"`
+	}{Target: "127.0.0.1:5900"})}, send)
+	if opened := <-frames; opened.Type != "opened" {
+		t.Fatalf("desktop open=%#v", opened)
+	}
+	cancel()
+	_ = peer.SetReadDeadline(time.Now().Add(time.Second))
+	var probe [1]byte
+	if _, err := peer.Read(probe[:]); err == nil {
+		t.Fatal("provider socket remained open after parent cancellation")
+	}
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		op.mu.Lock()
+		_, retained := op.desktops["desktop-context"]
+		op.mu.Unlock()
+		if !retained {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("desktop session retained after parent cancellation")
+}
+
+func TestDesktopOldGenerationCloseDoesNotKillNewSession(t *testing.T) {
+	op := NewOperations(fileaccess.Policy{})
+	peers := make([]net.Conn, 0, 2)
+	op.desktopDial = func(context.Context, string) (net.Conn, error) {
+		provider, peer := net.Pipe()
+		peers = append(peers, peer)
+		return provider, nil
+	}
+	defer func() {
+		for _, peer := range peers {
+			_ = peer.Close()
+		}
+	}()
+	frames := make(chan protocol.TunnelFrame, 8)
+	send := func(frame protocol.TunnelFrame) error { frames <- frame; return nil }
+	open := func(generation uint64) {
+		op.Handle(context.Background(), protocol.TunnelFrame{Type: "open", SessionID: "desktop-generation", Generation: generation, Purpose: "vnc", Payload: payload(struct {
+			Target string `json:"target"`
+		}{Target: "127.0.0.1:5900"})}, send)
+		if frame := <-frames; frame.Type != "opened" || frame.Generation != generation {
+			t.Fatalf("desktop open generation=%d frame=%#v", generation, frame)
+		}
+	}
+	open(1)
+	open(2)
+	op.Handle(context.Background(), protocol.TunnelFrame{Type: "close", SessionID: "desktop-generation", Generation: 1, Purpose: "vnc"}, send)
+	op.mu.Lock()
+	current := op.desktops["desktop-generation"]
+	op.mu.Unlock()
+	if current == nil || current.generation != 2 {
+		t.Fatalf("stale close removed replacement desktop session: %#v", current)
+	}
+	op.Handle(context.Background(), protocol.TunnelFrame{Type: "close", SessionID: "desktop-generation", Generation: 2, Purpose: "vnc"}, send)
+	op.mu.Lock()
+	_, retained := op.desktops["desktop-generation"]
+	op.mu.Unlock()
+	if retained {
+		t.Fatal("current generation did not close")
 	}
 }
 

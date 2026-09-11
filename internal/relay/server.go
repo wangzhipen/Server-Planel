@@ -349,9 +349,18 @@ func (s *Server) pumpSession(ctx context.Context, actor Actor, owner, sessionID 
 	started := time.Now()
 	firstDesktopByte := false
 	desktopSession := s.broker.IsDesktopSession(sessionID)
+	generation := s.broker.SessionGeneration(sessionID)
 	for {
 		raw, err := s.broker.Receive(ctx, actor, owner, sessionID)
 		if err != nil {
+			// A Panel close removes the broker lease immediately. The Agent still
+			// owns the local provider socket, so explicitly forward the close
+			// control frame before ending the pump. Without this, a Relay-backed
+			// VNC socket could survive the browser disconnect and poison the next
+			// warm reconnect with a stale TightVNC viewer.
+			if actor == ActorAgent && errors.Is(err, ErrSessionExpired) {
+				_ = write(protocol.TunnelFrame{Type: "close", SessionID: sessionID, Generation: generation})
+			}
 			if desktopSession && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 				s.metrics.desktopSessionErrors.Add(1)
 			}
@@ -441,7 +450,7 @@ func (s *Server) panelWebSocket(w http.ResponseWriter, r *http.Request) {
 				_ = write(protocol.TunnelFrame{Type: "error", RequestID: frame.RequestID, Error: "invalid relay open request"})
 				continue
 			}
-			session, openErr := s.broker.OpenSession(ctx, ActorPanel, req.UserID, req.HostID, req.AgentID, req.ChannelType, req.Target, transportKind(req.Transport))
+			session, openErr := s.broker.OpenSessionWithGeneration(ctx, ActorPanel, req.UserID, req.HostID, req.AgentID, req.ChannelType, req.Target, transportKind(req.Transport), frame.Generation)
 			if openErr != nil {
 				_ = write(protocol.TunnelFrame{Type: "error", RequestID: frame.RequestID, Error: openErr.Error()})
 				continue
@@ -474,7 +483,7 @@ func (s *Server) panelWebSocket(w http.ResponseWriter, r *http.Request) {
 					s.metrics.desktopSessions.Add(^uint64(0))
 				}
 			}(desktop)
-			if write(protocol.TunnelFrame{Type: "open", SessionID: session.SessionID, RequestID: frame.RequestID, ChannelType: req.ChannelType, Purpose: frame.Purpose}) != nil {
+			if write(protocol.TunnelFrame{Type: "open", SessionID: session.SessionID, RequestID: frame.RequestID, Generation: session.Generation, ChannelType: req.ChannelType, Purpose: frame.Purpose}) != nil {
 				return
 			}
 			continue
@@ -491,7 +500,7 @@ func (s *Server) panelWebSocket(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if frame.Type == "close" {
-			_ = s.broker.Close(ActorPanel, userID, frame.SessionID)
+			_ = s.broker.CloseWithGeneration(ActorPanel, userID, frame.SessionID, frame.Generation)
 			ownedMu.Lock()
 			delete(owned, frame.SessionID)
 			ownedMu.Unlock()

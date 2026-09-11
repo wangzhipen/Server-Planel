@@ -99,6 +99,50 @@ func TestRelayMetricsExposeAggregateDesktopSeries(t *testing.T) {
 	}
 }
 
+func TestRelayDesktopCloseForwardsToAgentProvider(t *testing.T) {
+	broker, err := NewBroker(Limits{IdleTimeout: time.Minute, MaxLifetime: time.Hour}, remote.DefaultTargetPolicy(), []Endpoint{{NodeID: "primary", URL: "https://relay.example"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = broker.RegisterAgent("agent-1", "host-1", "machine-1", "agent-secret", "primary"); err != nil {
+		t.Fatal(err)
+	}
+	server, err := NewServer(ServerConfig{Broker: broker, PanelCredential: "panel-secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpServer := httptest.NewTLSServer(server)
+	defer httpServer.Close()
+	dialer := websocket.Dialer{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
+	agentURL := "wss" + httpServer.URL[len("https"):] + agentTunnelPath + "?agentId=agent-1&hostId=host-1"
+	agentWS, response, err := dialer.Dial(agentURL, authHeaders("Agent agent-secret", "agent", "relay-agent", "tunnel:agent"))
+	if err != nil {
+		t.Fatalf("agent dial status=%v: %v", response, err)
+	}
+	defer agentWS.Close()
+	client, err := agenttunnel.NewRelayClient(agenttunnel.RelayClientConfig{Endpoints: []string{httpServer.URL}, Credential: "panel-secret", TestMode: true, Dialer: &dialer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = client.Open(context.Background(), agentsession.Session{ID: "desktop-session", Generation: 7, UserID: "user-1", HostID: "host-1", AgentID: "agent-1", RequestID: "desktop-request", ChannelType: "vnc", Purpose: agentsession.VNC, Target: "127.0.0.1:5900"}); err != nil {
+		t.Fatal(err)
+	}
+	var open protocol.TunnelFrame
+	_ = agentWS.SetReadDeadline(time.Now().Add(time.Second))
+	if err = agentWS.ReadJSON(&open); err != nil || open.Type != "open" || open.SessionID == "" || open.Generation != 7 {
+		t.Fatalf("agent desktop open=%#v err=%v", open, err)
+	}
+	client.Close("desktop-session")
+	var closeFrame protocol.TunnelFrame
+	_ = agentWS.SetReadDeadline(time.Now().Add(time.Second))
+	if err = agentWS.ReadJSON(&closeFrame); err != nil || closeFrame.Type != "close" || closeFrame.SessionID != open.SessionID || closeFrame.Generation != 7 {
+		t.Fatalf("agent desktop close=%#v err=%v", closeFrame, err)
+	}
+	if got := len(broker.Sessions()); got != 0 {
+		t.Fatalf("desktop relay session retained after close: %d", got)
+	}
+}
+
 func authHeaders(auth, actor, audience, scope string) http.Header {
 	return http.Header{"Authorization": []string{auth}, "X-V8-Actor": []string{actor}, "X-V8-Audience": []string{audience}, "X-V8-Scope": []string{scope}}
 }

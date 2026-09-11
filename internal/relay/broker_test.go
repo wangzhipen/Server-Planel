@@ -88,6 +88,23 @@ func TestBrokerGenerationAndSessionOwnership(t *testing.T) {
 	}
 }
 
+func TestBrokerCloseRejectsStaleDesktopSessionGeneration(t *testing.T) {
+	broker := newTestBroker(t)
+	first, err := broker.OpenSessionWithGeneration(context.Background(), ActorPanel, "user-1", "host-1", "agent-1", "vnc", "127.0.0.1:5900", hostconnection.TransportRelayWSS, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := broker.CloseWithGeneration(ActorPanel, "user-1", first.SessionID, 2); !errors.Is(err, ErrSessionOwnership) {
+		t.Fatalf("stale generation close=%v", err)
+	}
+	if got := len(broker.Sessions()); got != 1 {
+		t.Fatalf("stale generation removed active session: %d", got)
+	}
+	if err := broker.CloseWithGeneration(ActorPanel, "user-1", first.SessionID, 1); err != nil {
+		t.Fatalf("current generation close=%v", err)
+	}
+}
+
 func TestBrokerBlocksTargetPolicyAndFlowOverflow(t *testing.T) {
 	broker := newTestBroker(t)
 	if _, err := broker.OpenSession(context.Background(), ActorPanel, "user-1", "host-1", "agent-1", "tcp", "169.254.169.254:80", hostconnection.TransportRelayWSS); remote.NetworkCode(err) != remote.ACLDenied {

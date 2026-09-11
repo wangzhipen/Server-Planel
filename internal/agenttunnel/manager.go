@@ -321,7 +321,7 @@ func (m *Manager) OpenContext(ctx context.Context, session agentsession.Session)
 	if channelType == "" {
 		channelType = string(session.Purpose)
 	}
-	openFrame := protocol.TunnelFrame{Type: "open", SessionID: session.ID, RequestID: requestID, ChannelType: channelType, Purpose: string(session.Purpose)}
+	openFrame := protocol.TunnelFrame{Type: "open", SessionID: session.ID, RequestID: requestID, Generation: session.Generation, ChannelType: channelType, Purpose: string(session.Purpose)}
 	if session.Target != "" {
 		openFrame.Payload = MarshalPayload(struct {
 			Target string `json:"target"`
@@ -372,6 +372,9 @@ func (c *Channel) Send(frame protocol.TunnelFrame) error {
 		if frame.SessionID != c.relay.session.ID {
 			return ErrSession
 		}
+		if frame.Generation == 0 {
+			frame.Generation = c.relay.session.Generation
+		}
 		if frame.RequestID == "" {
 			frame.RequestID = c.relay.session.RequestID
 		}
@@ -382,6 +385,9 @@ func (c *Channel) Send(frame protocol.TunnelFrame) error {
 	}
 	if frame.SessionID != c.value.session.ID {
 		return ErrSession
+	}
+	if frame.Generation == 0 {
+		frame.Generation = c.value.session.Generation
 	}
 	c.manager.mu.RLock()
 	peer := c.manager.peers[c.value.session.AgentID]
@@ -410,7 +416,7 @@ func (m *Manager) Close(sessionID string) {
 	}
 	m.mu.Unlock()
 	if item != nil && peer != nil {
-		_ = peer.write(protocol.TunnelFrame{Type: "close", SessionID: sessionID})
+		_ = peer.write(protocol.TunnelFrame{Type: "close", SessionID: sessionID, Generation: item.session.Generation})
 	}
 	if m != nil {
 		m.mu.RLock()

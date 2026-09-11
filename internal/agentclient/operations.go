@@ -36,10 +36,14 @@ type Operations struct {
 	databaseSessions map[string]*databaseSession
 	uploads          map[string]*uploadSession
 	desktops         map[string]*desktopSession
+	desktopLeases    map[string]*desktopLease
 	tcpSessions      map[string]*tcpSession
 	httpSessions     map[string]httpSession
 	files            fileaccess.Policy
 	targets          remote.TargetPolicy
+	// desktopDial is injectable only for lifecycle tests; production uses a
+	// bounded net.Dialer so every provider socket is owned by the session.
+	desktopDial func(context.Context, string) (net.Conn, error)
 }
 type processSession struct {
 	cancel   context.CancelFunc
@@ -60,9 +64,24 @@ type uploadSession struct {
 	nextSequence uint64
 }
 type desktopSession struct {
-	conn    net.Conn
-	purpose string
+	conn       net.Conn
+	purpose    string
+	generation uint64
+	targetKey  string
+	lease      *desktopLease
+	cancel     context.CancelFunc
 }
+type desktopLease struct {
+	done chan struct{}
+	once sync.Once
+}
+
+func (l *desktopLease) release() {
+	if l != nil {
+		l.once.Do(func() { close(l.done) })
+	}
+}
+
 type tcpSession struct {
 	conn net.Conn
 }
@@ -86,7 +105,7 @@ type databaseSession struct {
 const desktopChunkSize = 256 * 1024
 
 func NewOperations(policy fileaccess.Policy) *Operations {
-	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, softwareSessions: map[string]*softwareSession{}, dockerSessions: map[string]*dockerSession{}, databaseSessions: map[string]*databaseSession{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, tcpSessions: map[string]*tcpSession{}, httpSessions: map[string]httpSession{}, files: policy, targets: remote.DefaultTargetPolicy()}
+	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, softwareSessions: map[string]*softwareSession{}, dockerSessions: map[string]*dockerSession{}, databaseSessions: map[string]*databaseSession{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, desktopLeases: map[string]*desktopLease{}, tcpSessions: map[string]*tcpSession{}, httpSessions: map[string]httpSession{}, files: policy, targets: remote.DefaultTargetPolicy()}
 }
 
 func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
@@ -152,7 +171,7 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 			return
 		}
 		if frame.Purpose == string(protocolPurposeRDP) || frame.Purpose == string(protocolPurposeVNC) {
-			o.desktopOpen(frame, send)
+			o.desktopOpen(parent, frame, send)
 			return
 		}
 		if frame.Purpose == string(protocolPurposeOperations) {
@@ -196,7 +215,7 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 		}
 		o.file(frame, send)
 	case "close":
-		o.close(frame.SessionID)
+		o.closeWithGeneration(frame.SessionID, frame.Generation)
 		o.tcpClose(frame.SessionID)
 	case "error", "closed", "opened", "pong":
 		return
@@ -429,10 +448,13 @@ func (o *Operations) httpData(parent context.Context, frame protocol.TunnelFrame
 	return true
 }
 
-func (o *Operations) desktopOpen(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
+func (o *Operations) desktopOpen(parent context.Context, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
+	if parent == nil {
+		parent = context.Background()
+	}
 	request := desktopOpenRequest{}
 	if len(frame.Payload) > 0 && json.Unmarshal(frame.Payload, &request) != nil {
-		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: frame.Purpose, Error: "desktop target is invalid"})
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Generation: frame.Generation, Purpose: frame.Purpose, Error: "desktop target is invalid"})
 		return
 	}
 	if strings.TrimSpace(request.Target) == "" {
@@ -442,46 +464,78 @@ func (o *Operations) desktopOpen(frame protocol.TunnelFrame, send func(protocol.
 			request.Target = "127.0.0.1:5900"
 		}
 	}
-	target, targetErr := o.targets.ValidateTarget(context.Background(), request.Target)
+	target, targetErr := o.targets.ValidateTarget(parent, request.Target)
 	if targetErr != nil || !target.Address.IsLoopback() {
-		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: frame.Purpose, Error: "desktop target is not allowed"})
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Generation: frame.Generation, Purpose: frame.Purpose, Error: "desktop target is not allowed"})
 		return
 	}
 	if frame.Purpose == string(protocolPurposeRDP) && target.Port != 3389 {
-		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: frame.Purpose, Error: "RDP target port is not allowed"})
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Generation: frame.Generation, Purpose: frame.Purpose, Error: "RDP target port is not allowed"})
 		return
 	}
 	if frame.Purpose == string(protocolPurposeVNC) && target.Port != 5900 && target.Port != 5901 {
-		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: frame.Purpose, Error: "VNC target port is not allowed"})
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Generation: frame.Generation, Purpose: frame.Purpose, Error: "VNC target port is not allowed"})
 		return
 	}
-	conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(context.Background(), "tcp", remote.FormatTarget(target))
+	ctx, cancel := context.WithCancel(parent)
+	targetKey := frame.Purpose + "\x00" + remote.FormatTarget(target)
+	// Re-opening the same session ID is an explicit replacement. Close its
+	// previous provider before waiting on the per-target lease.
+	o.mu.Lock()
+	previous := o.desktops[frame.SessionID]
+	o.mu.Unlock()
+	if previous != nil {
+		o.close(frame.SessionID)
+	}
+	lease, leaseErr := o.acquireDesktopLease(ctx, targetKey)
+	if leaseErr != nil {
+		cancel()
+		if ctx.Err() == nil {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Generation: frame.Generation, Purpose: frame.Purpose, Error: "DESKTOP_BUSY"})
+		}
+		return
+	}
+	dial := o.desktopDial
+	if dial == nil {
+		dialer := &net.Dialer{Timeout: 5 * time.Second}
+		dial = func(ctx context.Context, address string) (net.Conn, error) {
+			return dialer.DialContext(ctx, "tcp", address)
+		}
+	}
+	conn, err := dial(ctx, remote.FormatTarget(target))
 	if err != nil {
+		lease.release()
+		cancel()
 		message := "DESKTOP_UNAVAILABLE"
 		if frame.Purpose == string(protocolPurposeRDP) {
 			message = "RDP_SERVICE_DOWN"
 		} else {
 			message = "VNC_LISTENER_MISSING"
 		}
-		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: frame.Purpose, Error: message})
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Generation: frame.Generation, Purpose: frame.Purpose, Error: message})
 		return
 	}
 	o.mu.Lock()
-	if old := o.desktops[frame.SessionID]; old != nil {
-		_ = old.conn.Close()
-	}
-	o.desktops[frame.SessionID] = &desktopSession{conn: conn, purpose: frame.Purpose}
+	o.desktops[frame.SessionID] = &desktopSession{conn: conn, purpose: frame.Purpose, generation: frame.Generation, targetKey: targetKey, lease: lease, cancel: cancel}
 	o.mu.Unlock()
-	if err := send(protocol.TunnelFrame{Type: "opened", SessionID: frame.SessionID, Purpose: frame.Purpose}); err != nil {
-		o.close(frame.SessionID)
+	if err := send(protocol.TunnelFrame{Type: "opened", SessionID: frame.SessionID, Generation: frame.Generation, Purpose: frame.Purpose}); err != nil {
+		o.closeWithGeneration(frame.SessionID, frame.Generation)
 		return
 	}
 	go func() {
+		finished := make(chan struct{})
+		go func() {
+			select {
+			case <-ctx.Done():
+				_ = conn.Close()
+			case <-finished:
+			}
+		}()
 		buf := make([]byte, desktopChunkSize)
 		for {
 			n, readErr := conn.Read(buf)
 			if n > 0 {
-				if send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Binary: append([]byte(nil), buf[:n]...)}) != nil {
+				if send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Generation: frame.Generation, Purpose: frame.Purpose, Binary: append([]byte(nil), buf[:n]...)}) != nil {
 					break
 				}
 			}
@@ -489,8 +543,9 @@ func (o *Operations) desktopOpen(frame protocol.TunnelFrame, send func(protocol.
 				break
 			}
 		}
-		o.close(frame.SessionID)
-		_ = send(protocol.TunnelFrame{Type: "closed", SessionID: frame.SessionID, Purpose: frame.Purpose})
+		close(finished)
+		o.closeWithGeneration(frame.SessionID, frame.Generation)
+		_ = send(protocol.TunnelFrame{Type: "closed", SessionID: frame.SessionID, Generation: frame.Generation, Purpose: frame.Purpose})
 	}()
 }
 func (o *Operations) desktopData(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) bool {
@@ -500,13 +555,39 @@ func (o *Operations) desktopData(frame protocol.TunnelFrame, send func(protocol.
 	if session == nil {
 		return false
 	}
+	if frame.Generation != 0 && session.generation != 0 && frame.Generation != session.generation {
+		return true
+	}
 	if len(frame.Binary) == 0 {
 		return true
 	}
 	if _, err := session.conn.Write(frame.Binary); err != nil {
-		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: session.purpose, Error: "desktop write failed"})
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Generation: session.generation, Purpose: session.purpose, Error: "desktop write failed"})
 	}
 	return true
+}
+
+func (o *Operations) acquireDesktopLease(ctx context.Context, targetKey string) (*desktopLease, error) {
+	for {
+		o.mu.Lock()
+		if o.desktopLeases == nil {
+			o.desktopLeases = map[string]*desktopLease{}
+		}
+		lease := o.desktopLeases[targetKey]
+		if lease == nil {
+			lease = &desktopLease{done: make(chan struct{})}
+			o.desktopLeases[targetKey] = lease
+			o.mu.Unlock()
+			return lease, nil
+		}
+		wait := lease.done
+		o.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-wait:
+		}
+	}
 }
 
 func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
@@ -1040,6 +1121,10 @@ func (o *Operations) failOpen(id string, send func(protocol.TunnelFrame) error) 
 	o.finish(id, send, nil)
 }
 func (o *Operations) close(id string) {
+	o.closeWithGeneration(id, 0)
+}
+
+func (o *Operations) closeWithGeneration(id string, generation uint64) {
 	o.mu.Lock()
 	session := o.sessions[id]
 	software := o.softwareSessions[id]
@@ -1047,6 +1132,10 @@ func (o *Operations) close(id string) {
 	database := o.databaseSessions[id]
 	upload := o.uploads[id]
 	desktop := o.desktops[id]
+	if generation != 0 && (desktop == nil || desktop.generation != 0 && desktop.generation != generation) {
+		o.mu.Unlock()
+		return
+	}
 	delete(o.httpSessions, id)
 	delete(o.sessions, id)
 	delete(o.fileSessions, id)
@@ -1055,6 +1144,9 @@ func (o *Operations) close(id string) {
 	delete(o.databaseSessions, id)
 	delete(o.uploads, id)
 	delete(o.desktops, id)
+	if desktop != nil && desktop.lease != nil && o.desktopLeases[desktop.targetKey] == desktop.lease {
+		delete(o.desktopLeases, desktop.targetKey)
+	}
 	o.mu.Unlock()
 	if session.terminal != nil {
 		_ = session.terminal.Close()
@@ -1075,7 +1167,13 @@ func (o *Operations) close(id string) {
 		_ = upload.file.Close()
 	}
 	if desktop != nil {
+		if desktop.cancel != nil {
+			desktop.cancel()
+		}
 		_ = desktop.conn.Close()
+		if desktop.lease != nil {
+			desktop.lease.release()
+		}
 	}
 }
 func protocolPayload(value any) json.RawMessage { raw, _ := json.Marshal(value); return raw }

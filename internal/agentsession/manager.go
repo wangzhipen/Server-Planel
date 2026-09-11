@@ -49,21 +49,23 @@ type Session struct {
 	Target                      string
 	TargetScheme                string
 	RequestID                   string
+	Generation                  uint64
 	ChannelType                 string
 	Purpose                     Purpose
 	CreatedAt, LastActivity     time.Time
 }
 type Manager struct {
-	hosts    hostAuthorizer
-	agents   agentReader
-	now      func() time.Time
-	timeout  time.Duration
-	mu       sync.Mutex
-	sessions map[string]Session
+	hosts       hostAuthorizer
+	agents      agentReader
+	now         func() time.Time
+	timeout     time.Duration
+	mu          sync.Mutex
+	sessions    map[string]Session
+	generations map[string]uint64
 }
 
 func New(hosts hostAuthorizer, agents agentReader) *Manager {
-	return &Manager{hosts: hosts, agents: agents, now: time.Now, timeout: 10 * time.Minute, sessions: map[string]Session{}}
+	return &Manager{hosts: hosts, agents: agents, now: time.Now, timeout: 10 * time.Minute, sessions: map[string]Session{}, generations: map[string]uint64{}}
 }
 func (m *Manager) Open(ctx context.Context, user hosts.User, hostID string, purpose Purpose) (Session, error) {
 	if !validPurpose(purpose) {
@@ -85,8 +87,10 @@ func (m *Manager) Open(ctx context.Context, user hosts.User, hostID string, purp
 		return Session{}, err
 	}
 	now := m.now().UTC()
-	session := Session{ID: id, UserID: user.ID, HostID: host.ID, AgentID: record.AgentID, RequestID: id, ChannelType: string(purpose), Purpose: purpose, CreatedAt: now, LastActivity: now}
 	m.mu.Lock()
+	key := host.ID + "\x00" + record.AgentID
+	m.generations[key]++
+	session := Session{ID: id, UserID: user.ID, HostID: host.ID, AgentID: record.AgentID, RequestID: id, Generation: m.generations[key], ChannelType: string(purpose), Purpose: purpose, CreatedAt: now, LastActivity: now}
 	m.sessions[id] = session
 	m.mu.Unlock()
 	return session, nil

@@ -47,6 +47,7 @@ type Endpoint struct {
 type Session struct {
 	SessionID            string                       `json:"sessionId"`
 	TunnelID             string                       `json:"tunnelId"`
+	Generation           uint64                       `json:"generation,omitempty"`
 	UserID               string                       `json:"userId"`
 	HostID               string                       `json:"hostId"`
 	AgentID              string                       `json:"agentId"`
@@ -278,6 +279,13 @@ func (b *Broker) DetachAgent(agentID string, generation uint64) bool {
 }
 
 func (b *Broker) OpenSession(ctx context.Context, actor Actor, userID, hostID, agentID, channelType, target string, transport hostconnection.TransportKind) (Session, error) {
+	return b.OpenSessionWithGeneration(ctx, actor, userID, hostID, agentID, channelType, target, transport, 0)
+}
+
+// OpenSessionWithGeneration preserves the Panel's purpose-session generation
+// across the Relay hop. It lets the Agent ignore a delayed close from an older
+// browser attempt even if a caller accidentally reuses a session identifier.
+func (b *Broker) OpenSessionWithGeneration(ctx context.Context, actor Actor, userID, hostID, agentID, channelType, target string, transport hostconnection.TransportKind, generation uint64) (Session, error) {
 	if err := ctx.Err(); err != nil {
 		return Session{}, err
 	}
@@ -308,7 +316,7 @@ func (b *Broker) OpenSession(ctx context.Context, actor Actor, userID, hostID, a
 	if err != nil {
 		return Session{}, err
 	}
-	session := Session{SessionID: sessionID, TunnelID: tunnelID, UserID: userID, HostID: hostID, AgentID: agentID, ChannelType: channelType, Target: target, Transport: transport, RelayNodeID: agent.registration.NodeID, ConnectionGeneration: agent.generation, State: hostconnection.LeaseConnecting, CreatedAt: now, LastActivityAt: now, LastHeartbeatAt: now, ExpiresAt: now.Add(b.limits.MaxLifetime)}
+	session := Session{SessionID: sessionID, TunnelID: tunnelID, Generation: generation, UserID: userID, HostID: hostID, AgentID: agentID, ChannelType: channelType, Target: target, Transport: transport, RelayNodeID: agent.registration.NodeID, ConnectionGeneration: agent.generation, State: hostconnection.LeaseConnecting, CreatedAt: now, LastActivityAt: now, LastHeartbeatAt: now, ExpiresAt: now.Add(b.limits.MaxLifetime)}
 	queueSize := b.limits.QueueSize
 	// A real VNC framebuffer can be several megabytes even when the Agent
 	// chunks each read to 64 KiB. Keep the queue bounded, but give desktop
@@ -320,6 +328,23 @@ func (b *Broker) OpenSession(ctx context.Context, actor Actor, userID, hostID, a
 	}
 	b.sessions[sessionID] = &sessionState{session: session, panelToAgent: NewWeightedPriorityQueue(queueSize), agentToPanel: NewWeightedPriorityQueue(queueSize), closed: make(chan struct{})}
 	return session, nil
+}
+
+// CloseWithGeneration is the generation-aware form of Close. A zero
+// generation preserves compatibility for non-desktop callers.
+func (b *Broker) CloseWithGeneration(actor Actor, userID, sessionID string, generation uint64) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	state, err := b.authorizeSessionLocked(actor, userID, sessionID)
+	if err != nil {
+		return err
+	}
+	if generation != 0 && state.session.Generation != generation {
+		return ErrSessionOwnership
+	}
+	state.closeOnce.Do(func() { close(state.closed) })
+	delete(b.sessions, sessionID)
+	return nil
 }
 
 func (b *Broker) Transition(actor Actor, userID, sessionID string, next hostconnection.LeaseState) error {
@@ -442,15 +467,7 @@ func (b *Broker) Receive(ctx context.Context, actor Actor, userID, sessionID str
 }
 
 func (b *Broker) Close(actor Actor, userID, sessionID string) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	state, err := b.authorizeSessionLocked(actor, userID, sessionID)
-	if err != nil {
-		return err
-	}
-	state.closeOnce.Do(func() { close(state.closed) })
-	delete(b.sessions, sessionID)
-	return nil
+	return b.CloseWithGeneration(actor, userID, sessionID, 0)
 }
 
 func (b *Broker) Sessions() []Session {
@@ -506,6 +523,20 @@ func (b *Broker) IsDesktopSession(sessionID string) bool {
 	defer b.mu.Unlock()
 	state, ok := b.sessions[sessionID]
 	return ok && desktopChannel(state.session.ChannelType)
+}
+
+// SessionGeneration returns the purpose-session generation captured at open.
+// A zero result means the caller is using a legacy/non-generation session.
+func (b *Broker) SessionGeneration(sessionID string) uint64 {
+	if b == nil || sessionID == "" {
+		return 0
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if state, ok := b.sessions[sessionID]; ok {
+		return state.session.Generation
+	}
+	return 0
 }
 
 func desktopChannel(channelType string) bool {

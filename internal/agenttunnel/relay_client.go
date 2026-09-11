@@ -129,7 +129,7 @@ func (r *RelayClient) Open(ctx context.Context, session agentsession.Session) (*
 			Transport   string `json:"transport,omitempty"`
 		}{UserID: session.UserID, HostID: session.HostID, AgentID: session.AgentID, ChannelType: session.ChannelType, Target: session.Target, Scheme: session.TargetScheme, Transport: "relay-wss"})
 		_ = ws.SetWriteDeadline(time.Now().Add(15 * time.Second))
-		if err = ws.WriteJSON(protocol.TunnelFrame{Type: "open", RequestID: requestID, ChannelType: session.ChannelType, Purpose: string(session.Purpose), Payload: payload}); err != nil {
+		if err = ws.WriteJSON(protocol.TunnelFrame{Type: "open", RequestID: requestID, Generation: session.Generation, ChannelType: session.ChannelType, Purpose: string(session.Purpose), Payload: payload}); err != nil {
 			_ = ws.Close()
 			last = err
 			continue
@@ -262,7 +262,7 @@ func (r *RelayClient) Close(sessionID string) {
 	delete(r.channels, sessionID)
 	r.mu.Unlock()
 	if value != nil {
-		_ = value.write(protocol.TunnelFrame{Type: "close", SessionID: sessionID})
+		_ = value.write(protocol.TunnelFrame{Type: "close", SessionID: sessionID, Generation: value.session.Generation})
 		value.close()
 	}
 }
