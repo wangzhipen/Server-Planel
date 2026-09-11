@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -292,13 +293,19 @@ func TestDesktopLeaseWaitDoesNotBlockTunnelClose(t *testing.T) {
 func TestDesktopOldGenerationCloseDoesNotKillNewSession(t *testing.T) {
 	op := NewOperations(fileaccess.Policy{})
 	peers := make([]net.Conn, 0, 2)
+	var peersMu sync.Mutex
 	op.desktopDial = func(context.Context, string) (net.Conn, error) {
 		provider, peer := net.Pipe()
+		peersMu.Lock()
 		peers = append(peers, peer)
+		peersMu.Unlock()
 		return provider, nil
 	}
 	defer func() {
-		for _, peer := range peers {
+		peersMu.Lock()
+		deferredPeers := append([]net.Conn(nil), peers...)
+		peersMu.Unlock()
+		for _, peer := range deferredPeers {
 			_ = peer.Close()
 		}
 	}()
