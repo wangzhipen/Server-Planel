@@ -386,6 +386,22 @@ func (l *RateLimiter) Allow(request *http.Request) bool {
 	return l.allow(clientKey(request))
 }
 
+// AllowKey applies the same bounded limiter with an authenticated-protocol
+// identity when one is available. Agent traffic can legitimately originate
+// from a shared NAT address; keying every heartbeat by source IP would make a
+// healthy fleet hit the per-client budget even though each Agent is distinct.
+// Callers must still perform protocol authentication separately.
+func (l *RateLimiter) AllowKey(request *http.Request, key string) bool {
+	if l == nil {
+		return true
+	}
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return l.Allow(request)
+	}
+	return l.allow(key)
+}
+
 func clientKey(request *http.Request) string {
 	if host, _, err := net.SplitHostPort(request.RemoteAddr); err == nil && host != "" {
 		return host

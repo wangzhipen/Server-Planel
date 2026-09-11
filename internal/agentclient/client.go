@@ -177,6 +177,9 @@ func request(ctx context.Context, client *http.Client, base, path, credential st
 		return err
 	}
 	request.Header.Set("Content-Type", "application/json")
+	if agentID := strings.TrimSpace(payloadAgentID(payload)); agentID != "" {
+		request.Header.Set("X-V8-Agent-ID", agentID)
+	}
 	if credential != "" {
 		request.Header.Set("Authorization", "Agent "+credential)
 	}
@@ -190,4 +193,23 @@ func request(ctx context.Context, client *http.Client, base, path, credential st
 		return fmt.Errorf("panel request rejected: %s", response.Status)
 	}
 	return json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(destination)
+}
+
+// payloadAgentID extracts the protocol envelope identity without coupling the
+// transport helper to one concrete request type. The header is used solely
+// for per-Agent rate-limit partitioning; the handler still validates the full
+// envelope and credential before accepting the operation.
+func payloadAgentID(payload any) string {
+	switch value := payload.(type) {
+	case protocol.RegisterRequest:
+		return value.Envelope.AgentID
+	case protocol.HeartbeatRequest:
+		return value.AgentID
+	case protocol.MetricsRequest:
+		return value.AgentID
+	case protocol.InventoryRequest:
+		return value.Envelope.AgentID
+	default:
+		return ""
+	}
 }

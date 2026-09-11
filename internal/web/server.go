@@ -1097,7 +1097,13 @@ func (s *Server) v8AgentGuard(next http.Handler) http.Handler {
 			writeAPIError(writer, http.StatusConflict, "API contract mismatch")
 			return
 		}
-		if s.v8AgentRateLimit != nil && !s.v8AgentRateLimit.Allow(request) {
+		rateKey := ""
+		if agentID := strings.TrimSpace(request.Header.Get("X-V8-Agent-ID")); agentID != "" {
+			rateKey = "agent:" + agentID
+		} else if agentID := strings.TrimSpace(request.URL.Query().Get("agentId")); agentID != "" {
+			rateKey = "agent:" + agentID
+		}
+		if s.v8AgentRateLimit != nil && !s.v8AgentRateLimit.AllowKey(request, rateKey) {
 			writeAPIError(writer, http.StatusTooManyRequests, "rate limit exceeded")
 			return
 		}

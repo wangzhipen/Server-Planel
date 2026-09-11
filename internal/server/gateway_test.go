@@ -132,3 +132,18 @@ func TestRateLimiterRejectsAfterLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestRateLimiterPartitionsSharedAgentAddressByIdentity(t *testing.T) {
+	limiter := NewRateLimiter(1, time.Minute)
+	request := httptest.NewRequest(http.MethodPost, "/agent/v8/heartbeat", nil)
+	request.RemoteAddr = "192.0.2.10:443"
+	if !limiter.AllowKey(request, "agent:first") {
+		t.Fatal("first Agent identity was rejected")
+	}
+	if limiter.AllowKey(request, "agent:first") {
+		t.Fatal("same Agent identity exceeded its budget")
+	}
+	if !limiter.AllowKey(request, "agent:second") {
+		t.Fatal("shared source address incorrectly coupled distinct Agent identities")
+	}
+}

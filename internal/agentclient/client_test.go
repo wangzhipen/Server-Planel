@@ -48,8 +48,8 @@ func TestTunnelURLMatchesPanelTransport(t *testing.T) {
 
 func TestInventoryUsesAuthenticatedAgentRequestResponse(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if request.URL.Path != "/agent/v8/inventory" || request.Header.Get("Authorization") != "Agent credential" {
-			t.Fatalf("request path=%s authorization=%q", request.URL.Path, request.Header.Get("Authorization"))
+		if request.URL.Path != "/agent/v8/inventory" || request.Header.Get("Authorization") != "Agent credential" || request.Header.Get("X-V8-Agent-ID") != "agent" {
+			t.Fatalf("request path=%s authorization=%q agent-id=%q", request.URL.Path, request.Header.Get("Authorization"), request.Header.Get("X-V8-Agent-ID"))
 		}
 		var payload protocol.InventoryRequest
 		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil || len(payload.Inventory) != 1 || payload.Inventory[0].Key != "hostname" {
@@ -66,8 +66,8 @@ func TestInventoryUsesAuthenticatedAgentRequestResponse(t *testing.T) {
 
 func TestRefreshRelayCredentialUsesPanelAgentCredential(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if request.URL.Path != "/agent/v8/relay-credential" || request.Header.Get("Authorization") != "Agent credential" {
-			t.Fatalf("request path=%s authorization=%q", request.URL.Path, request.Header.Get("Authorization"))
+		if request.URL.Path != "/agent/v8/relay-credential" || request.Header.Get("Authorization") != "Agent credential" || request.Header.Get("X-V8-Agent-ID") != "agent" {
+			t.Fatalf("request path=%s authorization=%q agent-id=%q", request.URL.Path, request.Header.Get("Authorization"), request.Header.Get("X-V8-Agent-ID"))
 		}
 		var payload protocol.HeartbeatRequest
 		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil || payload.AgentID != "agent" || payload.HostID != "host" {
