@@ -134,9 +134,17 @@ func (s *TunnelSupervisor) run(ctx context.Context) error {
 }
 
 func (s *TunnelSupervisor) refreshRelayCredential(ctx context.Context) error {
-	identity, err := Identity()
-	if err != nil {
-		return err
+	var (
+		identity protocol.Identity
+		err      error
+	)
+	if s.config.Identity != nil {
+		identity = *s.config.Identity
+	} else {
+		identity, err = Identity()
+		if err != nil {
+			return err
+		}
 	}
 	client, err := NewHTTPClient(s.config)
 	if err != nil {

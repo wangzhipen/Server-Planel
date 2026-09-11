@@ -39,6 +39,11 @@ type Config struct {
 	ProxyURL     string   `json:"proxyUrl,omitempty"`
 	NoProxy      []string `json:"noProxy,omitempty"`
 	TrustedCAPEM string   `json:"trustedCaPem,omitempty"`
+	// Identity optionally pins the stable device identity used for relay
+	// credential refresh. Production Agents leave it empty and collect the
+	// local platform identity; isolated load Agents provide a unique identity
+	// so reconnects cannot refresh another device's credential.
+	Identity *protocol.Identity `json:"identity,omitempty"`
 }
 
 func (c Config) ValidateRegistered() error {
