@@ -115,3 +115,23 @@ func TestBrokerBlocksTargetPolicyAndFlowOverflow(t *testing.T) {
 		t.Fatal("heartbeat was not recorded")
 	}
 }
+
+func TestBrokerDesktopQueueAccommodatesFullFramebufferBurst(t *testing.T) {
+	broker := newTestBroker(t)
+	session, err := broker.OpenSession(context.Background(), ActorPanel, "user-1", "host-1", "agent-1", "vnc", "127.0.0.1:5900", hostconnection.TransportRelayWSS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk := make([]byte, 64*1024)
+	for i := 0; i < 128; i++ {
+		if err := broker.Send(ActorAgent, "agent-1", session.SessionID, chunk); err != nil {
+			t.Fatalf("frame %d rejected during framebuffer burst: %v", i, err)
+		}
+	}
+	if err := broker.Send(ActorAgent, "agent-1", session.SessionID, chunk); err != nil {
+		t.Fatalf("desktop queue rejected the next bounded frame: %v", err)
+	}
+	if got := broker.QueueDepth(); got != 129 {
+		t.Fatalf("queue depth=%d want 129", got)
+	}
+}

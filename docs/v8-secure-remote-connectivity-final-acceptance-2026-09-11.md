@@ -9,7 +9,7 @@
 
 ## 验收结论
 
-本轮 V8 远程连接数据路径已在真实 Tencent Cloud 生产服务器、真实 LAN Linux 主机和本地实体 Windows 主机上完成可执行范围内的闭环验证。生产 Panel 当前运行 release `v8.9.7-secure-r5`（commit `6a80efe`），`/ready` 返回 `ready` 且数据库、Agent、Relay、静态资源和运行时检查均为 true；V8 API、Agent WebSocket、文件通道、操作通道和 Relay 重启恢复均有真实响应证据。
+本轮 V8 远程连接数据路径已在真实 Tencent Cloud 生产服务器、真实 LAN Linux 主机和本地实体 Windows 主机上完成可执行范围内的闭环验证。生产 Panel 当前运行 release `v8.9.8-vnc-r6`（commit `v8-vnc-20260911180500`），`/ready` 返回 `ready` 且数据库、Agent、Relay、静态资源和运行时检查均为 true；V8 API、Agent WebSocket、文件通道、操作通道、Relay 重启恢复和真实 Windows VNC/RFB 链路均有真实响应证据。
 
 未把不具备前置条件的动作伪装成通过：Linux 验收机没有可用数据库服务，因此数据库实际操作标记 `ENV_LIMITATION`；实体 Windows 为 Home 版且没有 3389 监听，因此 RDP 标记 `ENV_LIMITATION`；浏览器 CUA 初始化返回 `nodeRepl.fetch request failed`，浏览器页面操作标记 `ENV_LIMITATION`；生产回滚、跨代理、规模压测、恢复写入和破坏性安装卸载均标记 `NOT_EXECUTED`。
 
@@ -29,8 +29,8 @@
 
 | 矩阵 | 结果 | 证据 |
 |---|---|---|
-| TENCENT CLOUD DEPLOYMENT MATRIX | PASS | SSH 私钥登录 `111.230.247.203`；Panel `0.0.0.0:8080` active；r5 `/ready` 所有检查 true；旧 release、数据库、TLS、Relay 配置均保留备份。 |
-| PANEL UPGRADE MATRIX | PASS | 从旧 release 切换到显式 Linux 构建的 `release-v8.9.7-secure-r5`；服务启动、健康检查、V8 API 和静态资源均成功。 |
+| TENCENT CLOUD DEPLOYMENT MATRIX | PASS | SSH 私钥登录 `111.230.247.203`；Panel `0.0.0.0:8080` active；r6 `/ready` 所有检查 true；旧 release、数据库、TLS、Relay 配置均保留备份。 |
+| PANEL UPGRADE MATRIX | PASS | 从旧 release 切换到显式 Linux 构建的 `v8.9.8-vnc-r6`；服务启动、健康检查、V8 API 和静态资源均成功。 |
 | REAL RELAY MATRIX | PASS | Relay `*:443` active；Agent 注册成功；重启后指标 `v8_relay_active_agents 1`、connect failures 0，并产生一次可恢复的 auth failure。 |
 | REAL CROSS-NAT MATRIX | PASS | LAN `192.168.64.125` 的 V8 Agent 通过 Relay-only 连接生产 Panel；Relay 重启后自动刷新凭据并恢复 connected。 |
 | REAL LINUX LAN MATRIX | PASS | CentOS 7 x86_64 `web01-64.125`；主机、capabilities、workspace、monitor、services、service logs、Docker、software inventory 和 operation channel 均有真实 200 响应。 |
@@ -174,7 +174,7 @@
 
 | 场景 | 结果 | 证据 |
 |---|---|---|
-| Windows existing VNC | NOT_EXECUTED | 当前实体 Windows 未部署可丢弃 VNC 服务；安装动作保持显式未执行。 |
+| Windows existing VNC | PASS | 本轮已在实体 Windows 安装官方 TightVNC 并完成服务、localhost 监听、RFB 和输入验收；详见“Windows VNC 最终真实验收补充”。 |
 | Linux existing VNC | ENV_LIMITATION | `192.168.64.125` 为无 GUI/headless Linux，Agent 明确返回无桌面能力。 |
 | VNC RFB probe | PASS | Agent 对 5900/5901 进行 bounded dial/read，并要求 `RFB ` banner。 |
 | VNC browser rendering | ENV_LIMITATION | `@novnc/novnc@1.7.0` 已纳入 React 懒加载页面并连接 `/ws/v8/desktop/{sessionId}`；内置 CUA 当前不可用，未伪造浏览器点击结果。 |
@@ -205,3 +205,83 @@
 | Race | PASS | `CGO_ENABLED=1 go test -race -p 1 ./... -count=1`；本轮新增桌面协议相关包及全包均通过。 |
 
 本轮没有删除历史静态资源、旧 Agent、生产文件或未跟踪验收产物，符合仓库删除保护规则。新增桌面能力是 V8-only typed contract；没有新增 V4/V6/V7/Legacy 运行时依赖。当前 CUA 浏览器插件仍返回 `nodeRepl.fetch request failed`，因此真实浏览器矩阵和 RDP/VNC 图形交互保留为 `ENV_LIMITATION/NOT_EXECUTED`，未将 API 或自动构建通过冒充真实图形验收。
+
+## Windows VNC 最终真实验收补充（2026-09-11）
+
+本节覆盖本轮实际执行的 Windows VNC 安装、服务、RFB、浏览器 WebSocket、输入交互、权限隔离和故障恢复。它更新此前“未部署 VNC”的历史矩阵；此前结论保留作为时间线记录。
+
+### 安装、服务与暴露面
+
+| 检查项 | 状态 | 证据 |
+|---|---|---|
+| Windows edition | ENV_LIMITATION | 实体验收机为 Windows 10 Home 19045；Windows RDP 3389 不具备可用监听。 |
+| TightVNC installation | PASS | 官方 GlavSoft TightVNC 2.8.88 已安装；安装包和 `tvnserver.exe` Authenticode 签名验证通过，哈希已在本地验收记录保存。 |
+| VNC service | PASS | `tvnserver` 停止/启动恢复实测通过；最终状态 Running。 |
+| V8 Agent service | PASS | `ServerPanelV8Agent` 使用 V8 二进制和 Relay-only 配置，最终状态 Running。 |
+| listener policy | PASS | 唯一桌面监听为 `127.0.0.1:5900`；5901、5902、3389 无监听。 |
+| public exposure | PASS | Windows 入站 TCP 5900 block 规则启用；公网 `111.230.247.203:5900` 探测失败，未开放公网 VNC。 |
+| Linux 192.168.64.125 GUI | ENV_LIMITATION | 目标为 headless Linux，未安装或伪造桌面服务。 |
+
+### Provider、RFB 与浏览器通道
+
+| 检查项 | 状态 | 证据 |
+|---|---|---|
+| `desktop/capabilities` | PASS | 真实 API 返回 `recommended=vnc`、provider `vnc`、端口 5900。 |
+| AUTO → VNC | PASS | 真实创建桌面会话 HTTP 201，服务端选择 VNC；opaque session 未泄露 target 或凭据。 |
+| RFB authentication | PASS | 原始 RFB 握手收到 `RFB 003.008`, VNC 认证 status 0，服务初始化成功。错误口令明确分类为 `VNC_AUTH_FAILED`。 |
+| RFB first frame | PASS | 通过生产 Panel → Relay → V8 Agent → `127.0.0.1:5900` 收到首帧；分辨率 1920×1080，完整帧约 8.3 MB。代表性首字节耗时约 57.8 s，总认证/初始化观测约 64.0 s；这是当前 WAN 实测值，不承诺固定上游 SLO。 |
+| browser WebSocket/noVNC binary path | PASS | `/ws/v8/desktop/{sessionId}` 向浏览器转发原始二进制 RFB，控制帧不会混入 RFB 流；原始首帧验证通过。 |
+| noVNC GUI screenshot | ENV_LIMITATION | 内置 CUA 在本轮返回 `nodeRepl.fetch request failed`，未伪造可视化点击结果；协议级浏览器通道已单独 PASS。 |
+
+### 输入、会话和权限
+
+| 检查项 | 状态 | 证据 |
+|---|---|---|
+| keyboard/mouse | PASS | 真实 RFB 键盘和鼠标事件送达 Windows；使用临时 Notepad 标记验证后关闭，未遗留进程。 |
+| clipboard | ENV_LIMITATION | 当前 V8 桌面传输没有 clipboard bridge；UI 保留明确能力提示，没有假成功。 |
+| resize | ENV_LIMITATION | TightVNC provider 未声明动态 resize；保持远端固定分辨率，不冒充可调整成功。 |
+| session disconnect/reconnect | PASS | 关闭旧桌面会话后，旧 session 不可继续访问；新会话可重新完成 RFB 握手和首帧。 |
+| unauthenticated access | PASS | 未登录桌面会话返回 HTTP 401。 |
+| forged session | PASS | 伪造 session id 返回 HTTP 404。 |
+| cross-user ownership | PASS | 临时 User B 对 User A 会话 GET/DELETE 均返回 404；测试用户已删除。 |
+| target/protocol isolation | PASS | 伪造目标返回 404；跨协议 RDP 操作返回 409；Agent 目标策略只允许回环 5900/5901。 |
+| credential handling | PASS | 临时管理员已删除；口令仅用于本地脚本和进程内 VNC 认证，未写入报告、URL、日志或 Git。 |
+
+### 故障恢复与性能修复
+
+| 场景 | 状态 | 证据 |
+|---|---|---|
+| VNC service stop | PASS | 服务停止期间创建会话失败并明确结束等待；恢复服务后监听回归 127.0.0.1:5900。 |
+| VNC service restart | PASS | 提权脚本观测到 Stopped → Running，监听恢复。 |
+| Agent restart | PASS | Agent 重启后在线、可创建 VNC 会话并完成 RFB banner、认证和 server-init。 |
+| Relay restart | PASS | 活跃会话关闭符合预期；Agent 自动恢复注册，新桌面会话可重新创建并完成握手。 |
+| frame burst/backpressure | PASS | Relay、Panel Agent tunnel、Agent desktop reader 对桌面通道使用有界 256 槽队列和 256 KiB 读取块；新增回归测试覆盖 129 个 64 KiB 帧的完整突发，不再因默认 32/64 KiB 队列截断首帧。 |
+
+本轮 VNC 真实验收的最终结果为：核心安装、localhost 监听、V8 provider 选择、RFB 认证/server-init/首帧、输入、认证失败分类、归属校验、断线恢复和 Relay/Agent/VNC 重启均 `PASS`。Windows RDP、无 GUI Linux、clipboard、动态 resize 和 CUA 图形截图属于 `ENV_LIMITATION`；未把这些条件不足标记为环境阻塞，也未将其伪装成通过。剩余主要风险是 TightVNC 未压缩全屏帧在当前 WAN 上首帧约 58 秒，以及 provider 尚无 clipboard/resize 扩展。
+
+## 最终交付修复
+
+- `internal/agenttunnel/browser.go`：桌面浏览器通道只转发原始二进制 data，忽略内部 opened 控制帧，避免 noVNC 在 RFB banner 前收到 JSON。
+- `internal/agenttunnel/manager.go`、`internal/agenttunnel/relay_client.go`、`internal/relay/broker.go`：桌面通道采用有界 256 槽队列，保留交互优先级并容纳完整 framebuffer burst。
+- `internal/agentclient/operations.go`：桌面读取块提升到 256 KiB，降低大帧分片和队列压力；HTTP/TCP 普通通道保持原边界。
+- `internal/agenttunnel/browser_test.go`、`internal/relay/broker_test.go`：新增桌面原始二进制转发和完整帧突发回归测试。
+
+生产 `v8.9.8-vnc-r6` 已部署并重启 Panel/Relay；`/ready` 全部检查为 true。完整门禁和本轮真实脚本的执行结果在交付时更新到“门禁结果”表，临时验收管理员已清理。
+
+### 最终门禁执行记录（本轮实测）
+
+| 门禁 | 状态 | 实际执行结果 |
+|---|---|---|
+| FAST desktop packages | PASS | `go test ./internal/relay ./internal/agenttunnel ./internal/remote ./internal/agentclient`；桌面帧转发、队列和 RFB 回归通过。 |
+| Go integration test | PASS | `go test ./... -count=1`，全包通过，约 58.02 s。首次运行发现嵌入 manifest 失配，重新生成当前资源 manifest 后复跑通过；该失败已闭环。 |
+| Go vet/build | PASS | `go vet ./...`、`go build ./...`。 |
+| Frontend | PASS | `npm run typecheck`、`npm test -- --run`（23 files/69 tests）、`npm run build`。 |
+| Panel assets | PASS | `npm run build:panel`、`npm run assets:check`；当前引用 16、缺失 0、未引用 0。 |
+| Contract/V8-only | PASS | `go run ./cmd/contractgen`、`go run ./cmd/manifestgen`、`go run ./cmd/contractgate`、`go run ./cmd/v8onlygate`；contract hash `45e609a196170c206be7be453ee045761ccbc403b465aaaaee8b6436be9856a7`。 |
+| Tunnel security | PASS | `scripts/tunnel-security-gate.ps1`；remote/hostconnection/relay/agentclient 测试及 firewall isolation 均通过。 |
+| Sensitive scan | PASS | `scripts/sensitive-scan.ps1`；无高置信密钥、私钥或凭据字面量。 |
+| Race | PASS | `CGO_ENABLED=1 go test -race -p 1 ./... -count=1`，全包通过，约 373.69 s。 |
+| Diff check | PASS | `git diff --check`。 |
+| Production readiness | PASS | 生产 `111.230.247.203` `/ready` status `ready`，Panel/Relay systemd 均 active，全部 readiness checks true。 |
+
+本轮最终门禁没有待修复的代码失败。CUA 图形截图、Windows RDP、clipboard、动态 resize、headless Linux GUI 继续按上文记录为 `ENV_LIMITATION`，不是被测试遗漏的 `PASS`。

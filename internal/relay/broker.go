@@ -112,6 +112,8 @@ type sessionState struct {
 	closeOnce    sync.Once
 }
 
+const desktopQueueSize = 256
+
 func NewBroker(limits Limits, policy remote.TargetPolicy, endpoints []Endpoint) (*Broker, error) {
 	if limits.IdleTimeout <= 0 {
 		limits.IdleTimeout = 10 * time.Minute
@@ -306,7 +308,16 @@ func (b *Broker) OpenSession(ctx context.Context, actor Actor, userID, hostID, a
 		return Session{}, err
 	}
 	session := Session{SessionID: sessionID, TunnelID: tunnelID, UserID: userID, HostID: hostID, AgentID: agentID, ChannelType: channelType, Target: target, Transport: transport, RelayNodeID: agent.registration.NodeID, ConnectionGeneration: agent.generation, State: hostconnection.LeaseConnecting, CreatedAt: now, LastActivityAt: now, LastHeartbeatAt: now, ExpiresAt: now.Add(b.limits.MaxLifetime)}
-	b.sessions[sessionID] = &sessionState{session: session, panelToAgent: NewWeightedPriorityQueue(b.limits.QueueSize), agentToPanel: NewWeightedPriorityQueue(b.limits.QueueSize), closed: make(chan struct{})}
+	queueSize := b.limits.QueueSize
+	// A real VNC framebuffer can be several megabytes even when the Agent
+	// chunks each read to 64 KiB. Keep the queue bounded, but give desktop
+	// sessions enough slots for one complete burst so the first frame cannot
+	// be mistaken for a slow-consumer failure. Interactive input remains P0
+	// and is still serviced ahead of framebuffer data.
+	if channelType == "vnc" || channelType == "rdp" {
+		queueSize = desktopQueueSize
+	}
+	b.sessions[sessionID] = &sessionState{session: session, panelToAgent: NewWeightedPriorityQueue(queueSize), agentToPanel: NewWeightedPriorityQueue(queueSize), closed: make(chan struct{})}
 	return session, nil
 }
 

@@ -54,6 +54,8 @@ type relayChannel struct {
 	writeMu        sync.Mutex
 }
 
+const desktopRelayQueueSize = 256
+
 func NewRelayClient(config RelayClientConfig) (*RelayClient, error) {
 	if strings.TrimSpace(config.Credential) == "" {
 		return nil, errors.New("relay credential is required")
@@ -103,7 +105,14 @@ func (r *RelayClient) Open(ctx context.Context, session agentsession.Session) (*
 			last = err
 			continue
 		}
-		value := &relayChannel{session: session, ws: ws, incoming: make(chan protocol.TunnelFrame, 32), done: make(chan struct{})}
+		queueSize := 32
+		if session.Purpose == agentsession.RDP || session.Purpose == agentsession.VNC {
+			// A real framebuffer is delivered as a burst of 64 KiB Agent
+			// chunks. Keep the browser-side queue bounded while allowing one
+			// complete desktop frame to cross Relay without truncation.
+			queueSize = desktopRelayQueueSize
+		}
+		value := &relayChannel{session: session, ws: ws, incoming: make(chan protocol.TunnelFrame, queueSize), done: make(chan struct{})}
 		value.heartbeatStop = make(chan struct{})
 		value.stopContext = context.AfterFunc(ctx, func() { _ = ws.Close() })
 		requestID := session.RequestID

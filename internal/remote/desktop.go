@@ -140,18 +140,69 @@ func (d *Desktop) Open(ctx context.Context, user hosts.User, hostID string, requ
 		return Session{}, err
 	}
 	now := d.now().UTC()
-	s := Session{ID: base64.RawURLEncoding.EncodeToString(b), UserID: user.ID, HostID: hostID, Protocol: protocol, Provider: provider.Name(), Status: "connecting", WebSocketPath: "/ws/v8/desktop/" + base64.RawURLEncoding.EncodeToString(b), Target: target, Credential: cred, Width: 1280, Height: 720, CreatedAt: now, ExpiresAt: now.Add(15 * time.Minute)}
 	d.mu.Lock()
+	d.cleanupExpiredLocked(now)
+	// The browser performs VNC authentication on the RFB stream. The panel
+	// only needs the credential long enough to create the request and must not
+	// retain it in the server-side session map.
+	_ = cred
+	s := Session{ID: base64.RawURLEncoding.EncodeToString(b), UserID: user.ID, HostID: hostID, Protocol: protocol, Provider: provider.Name(), Status: "connecting", WebSocketPath: "/ws/v8/desktop/" + base64.RawURLEncoding.EncodeToString(b), Target: target, Width: 1280, Height: 720, CreatedAt: now, ExpiresAt: now.Add(15 * time.Minute)}
 	d.sessions[s.ID] = s
 	d.mu.Unlock()
 	return s, nil
 }
-func (d *Desktop) Close(id string) { d.mu.Lock(); delete(d.sessions, id); d.mu.Unlock() }
+
+// SweepExpired removes expired sessions and their sensitive in-memory
+// references. It is intentionally explicit so callers can run it from their
+// existing request/task lifecycle without introducing an unbounded goroutine.
+func (d *Desktop) SweepExpired() int {
+	if d == nil {
+		return 0
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.cleanupExpiredLocked(d.now())
+}
+
+func (d *Desktop) cleanupExpiredLocked(now time.Time) int {
+	removed := 0
+	for id, session := range d.sessions {
+		if !now.Before(session.ExpiresAt) {
+			// Zero sensitive fields before deleting the value so a future map
+			// reuse cannot retain credentials or an agent target.
+			session.Credential = Credential{}
+			session.Target = ""
+			d.sessions[id] = session
+			delete(d.sessions, id)
+			removed++
+		}
+	}
+	return removed
+}
+
+func (d *Desktop) Close(id string) {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	if session, ok := d.sessions[id]; ok {
+		session.Credential = Credential{}
+		session.Target = ""
+		d.sessions[id] = session
+		delete(d.sessions, id)
+	}
+	d.mu.Unlock()
+}
 func (d *Desktop) Get(userID, id string) (Session, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.cleanupExpiredLocked(d.now())
 	s, ok := d.sessions[id]
 	if !ok || s.UserID != userID || !d.now().Before(s.ExpiresAt) {
+		if ok {
+			s.Credential = Credential{}
+			s.Target = ""
+		}
 		delete(d.sessions, id)
 		return Session{}, ErrSessionUnavailable
 	}

@@ -76,6 +76,7 @@ export const zhCN = {
     createFailed: "远程桌面会话创建失败",
     rdpRendererRequired: "RDP 会话已建立，但浏览器渲染器尚未配置；请使用 VNC 或部署受信任的 RDP 网关。",
     credentialsRequired: "VNC 服务要求凭据，请重新连接并填写密码。",
+    vncAuthFailed: "VNC_AUTH_FAILED：VNC 凭据无效，Agent 与 Relay 仍保持在线。",
   },
   apps: {
     title: "应用中心",

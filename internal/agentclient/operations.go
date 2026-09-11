@@ -83,6 +83,8 @@ type databaseSession struct {
 	cancel context.CancelFunc
 }
 
+const desktopChunkSize = 256 * 1024
+
 func NewOperations(policy fileaccess.Policy) *Operations {
 	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, softwareSessions: map[string]*softwareSession{}, dockerSessions: map[string]*dockerSession{}, databaseSessions: map[string]*databaseSession{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, tcpSessions: map[string]*tcpSession{}, httpSessions: map[string]httpSession{}, files: policy, targets: remote.DefaultTargetPolicy()}
 }
@@ -475,7 +477,7 @@ func (o *Operations) desktopOpen(frame protocol.TunnelFrame, send func(protocol.
 		return
 	}
 	go func() {
-		buf := make([]byte, 64*1024)
+		buf := make([]byte, desktopChunkSize)
 		for {
 			n, readErr := conn.Read(buf)
 			if n > 0 {

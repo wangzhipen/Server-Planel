@@ -112,6 +112,7 @@ export const enUS: TranslationTree = {
     createFailed: "Unable to create remote desktop session",
     rdpRendererRequired: "The RDP session is ready, but no browser renderer is configured. Use VNC or deploy a trusted RDP gateway.",
     credentialsRequired: "The VNC service requested credentials. Reconnect with a password.",
+    vncAuthFailed: "VNC_AUTH_FAILED: the VNC credentials were rejected; the Agent and Relay remain online.",
   },
   apps: {
     title: "Application center",

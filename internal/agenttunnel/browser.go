@@ -260,6 +260,24 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 					audit.RecordBestEffort(request.Context(), h.Audit, audit.Event{UserID: user.ID, Username: user.Username, Role: user.Role, Action: pending.action, HostID: hostID, Target: session.ID, Outcome: outcome, Message: message})
 				}
 			}
+			if session.Purpose == agentsession.RDP || session.Purpose == agentsession.VNC {
+				if frame.Type == "data" {
+					if writeBinary(ws, &writeMu, frame.Binary) != nil {
+						return
+					}
+					continue
+				}
+				// Desktop clients (RDP/VNC) speak a raw byte protocol. Internal
+				// Agent control frames such as "opened" must never be serialized
+				// onto that stream or noVNC will reject the connection before the
+				// RFB greeting. Terminal control frames close the stream; an
+				// opened acknowledgement is intentionally ignored while the raw
+				// protocol continues over the same channel.
+				if frame.Type == "error" || frame.Type == "closed" {
+					return
+				}
+				continue
+			}
 			if frame.Purpose == string(agentsession.RDP) || frame.Purpose == string(agentsession.VNC) || frame.Purpose == string(agentsession.TCP) {
 				if frame.Type == "data" {
 					if writeBinary(ws, &writeMu, frame.Binary) != nil {

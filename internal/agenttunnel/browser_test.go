@@ -378,10 +378,12 @@ func TestBrowserDesktopSessionClosesWhenBrowserWebSocketCloses(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer agentWS.Close()
+	openSeen := make(chan string, 1)
 	go func() {
 		var open protocol.TunnelFrame
 		if agentWS.ReadJSON(&open) == nil {
-			_ = agentWS.WriteJSON(protocol.TunnelFrame{Type: "opened", SessionID: open.SessionID})
+			_ = agentWS.WriteJSON(protocol.TunnelFrame{Type: "opened", SessionID: open.SessionID, Purpose: string(agentsession.VNC)})
+			openSeen <- open.SessionID
 		}
 	}()
 	login, _, err := authService.Login(context.Background(), "operator", "password")
@@ -393,10 +395,24 @@ func TestBrowserDesktopSessionClosesWhenBrowserWebSocketCloses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var opened protocol.TunnelFrame
-	if err = browserWS.ReadJSON(&opened); err != nil || opened.Type != "opened" {
+	var sessionID string
+	select {
+	case sessionID = <-openSeen:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Agent did not receive desktop open")
+	}
+	// Desktop control frames are internal and must not be sent as JSON to a
+	// raw RFB/noVNC client. The first browser message is the Agent's binary
+	// protocol data.
+	if err = agentWS.WriteJSON(protocol.TunnelFrame{Type: "data", SessionID: sessionID, Purpose: string(agentsession.VNC), Binary: []byte("RFB 003.008\n")}); err != nil {
 		browserWS.Close()
-		t.Fatalf("opened=%#v err=%v", opened, err)
+		t.Fatalf("agent data write error=%v", err)
+	}
+	_ = browserWS.SetReadDeadline(time.Now().Add(2 * time.Second))
+	messageType, body, readErr := browserWS.ReadMessage()
+	if readErr != nil || messageType != websocket.BinaryMessage || string(body) != "RFB 003.008\n" {
+		browserWS.Close()
+		t.Fatalf("desktop data type=%d body=%q err=%v", messageType, body, readErr)
 	}
 	_ = browserWS.Close()
 	deadline := time.Now().Add(2 * time.Second)

@@ -79,8 +79,21 @@ export function RemoteDesktopPage() {
     const rfb = new RFB(target, path ? new URL(path, window.location.origin).toString().replace(/^http/, "ws") : v8DesktopWebSocketURL(sessionId), { credentials: credential?.password ? credential : undefined });
     rfb.scaleViewport = true; rfb.resizeSession = true; rfb.showDotCursor = true;
     rfb.addEventListener("connect", () => setConnection("connected"));
-    rfb.addEventListener("disconnect", () => setConnection("closed"));
-    rfb.addEventListener("credentialsrequired", () => setMessage(t("remoteDesktop.credentialsRequired")));
+    rfb.addEventListener("disconnect", () => setConnection((current) => current === "error" ? current : "closed"));
+    rfb.addEventListener("credentialsrequired", () => {
+      setConnection("error");
+      setMessage(t("remoteDesktop.credentialsRequired"));
+    });
+    rfb.addEventListener("securityfailure", (event) => {
+      const detail = (event as CustomEvent<{ status?: number; reason?: string }>).detail;
+      // TightVNC reports failed VNC authentication as an RFB security
+      // failure. Keep the provider-specific classification in the UI so a
+      // bad password is never mistaken for an Agent or Relay outage.
+      if (detail?.status !== undefined || detail?.reason) {
+        setConnection("error");
+        setMessage(t("remoteDesktop.vncAuthFailed"));
+      }
+    });
     rfbRef.current = rfb;
   }
 

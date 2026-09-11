@@ -306,7 +306,11 @@ func (m *Manager) OpenContext(ctx context.Context, session agentsession.Session)
 		m.mu.Unlock()
 		return nil, ErrSession
 	}
-	item := &channel{session: session, incoming: make(chan protocol.TunnelFrame, 32), done: make(chan struct{})}
+	queueSize := 32
+	if session.Purpose == agentsession.RDP || session.Purpose == agentsession.VNC {
+		queueSize = desktopRelayQueueSize
+	}
+	item := &channel{session: session, incoming: make(chan protocol.TunnelFrame, queueSize), done: make(chan struct{})}
 	m.channels[session.ID] = item
 	m.mu.Unlock()
 	requestID := session.RequestID
