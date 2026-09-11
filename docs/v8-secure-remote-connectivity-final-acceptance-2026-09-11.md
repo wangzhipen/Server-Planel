@@ -447,3 +447,69 @@ Relay 的 `desktop_sessions_active`、`desktop_queue_depth`、RX/TX bytes、首�
 ### RC 结论
 
 V8 远程连接代码、生产 r7 发布一致性、100 次真实桌面生命周期、Relay 规模夹具和失败清理路径已闭环。RC 仍为 `NOT_READY`：严格热连接矩阵为 `3/5`，远程多 Agent `10/100/500` 与 2 小时长稳未执行，且剪贴板、动态 resize、RDP、Linux GUI 受真实环境前置条件限制。WARM3/WARM5 的失败证据已保留，后续应在可控制的 TightVNC 配置或多 Agent 隔离环境复验；本轮没有通过增加重试、隐藏失败或替换模型来掩盖上游延迟。
+
+## RC Blocker Closure：Warm Reconnect Reliability（2026-09-12）
+
+本节为本轮 r11 实际代码、生产部署和浏览器验收的最终记录，优先级高于前文 r7/r10 历史记录。
+
+### 已确认根因与统一修复
+
+| 编号 | 严重度 | 根因 | 修复与证据 | 验证 |
+|---|---|---|---|---|
+| RC-01 | P0 | Relay 在 Panel 已关闭桌面会话后收到迟到 Agent frame 时，把已建立的 Agent relay 连接整体关闭；后续请求出现 `agent tunnel is unavailable`/503，造成热连接失败。 | `internal/relay/server.go` 对已过期 Broker session 的 `ErrSessionExpired` 迟到帧直接丢弃并保持 Agent transport；`internal/relay/server_test.go` 增加迟到帧回归。 | 生产 r11 真实 100 次生命周期 `ws_open=100/100`、`first_byte=100/100`、`closed=100/100`，无当前运行错误。 |
+| RC-02 | P0 | Desktop open/close 与 generation、lease、provider socket 的生命周期边界不完整，旧 generation 可能清理新会话或断线后残留 provider 连接。 | generation 贯穿 Panel→Relay→Agent；按 target 的 desktop lease；pending open 异步等待；旧 generation 关闭保护；Agent provider socket 使用连接上下文；Agent websocket/HTTP stream 使用 child context；面板关闭后迟到帧隔离。 | `go test -race ./... -count=1` PASS；生产活动 session、队列和已建立 provider socket 均归零。 |
+| RC-03 | P1 | 验收脚本将诊断输出混入结果、重复写入同一输出文件，并未保证一次尝试只使用一个单调 T0。 | 每次尝试使用唯一 attemptId 与单调 `performance.now()` T0；固定输出 8 行（COLD1-3/WARM1-5）；诊断单独记录；真实 20 次脚本的结果解析与汇总独立于日志写入。 | final9 结果严格 8 行；warm20 解析 20/20 PASS。warm20 结束时发生日志文件写入碰撞 traceback，但此前 20 行已完整落盘，未影响服务或结果采集，作为 harness 缺陷记录。 |
+
+### r11 生产版本与健康检查
+
+| 项目 | 结果 |
+|---|---|
+| Panel/Relay/Agent | PASS：生产运行 `v8.9.9-vnc-r11`，运行时修复提交 `56f1fb767c0cf22cfc21567af24d5c5784982d70`。 |
+| `/ready` | PASS：schemaVersion=14，contract/frontend hashes 与发布包一致，所有 ready checks=true。 |
+| 发布包 | PASS：`data/v8-vnc-release-20260912032000-r11.tar.gz`，SHA-256 `f48652effe7302e7b4dad4e14dc48e708f7d062e7ad7822c2012b956ccf91419`；releasegate PASS。 |
+| Windows Agent | PASS：服务运行中，版本 r11；保留旧二进制备份，未删除生产文件。 |
+
+### 浏览器真实验收
+
+`data/desktop-browser-acceptance-rc-final9.log` 严格包含 8 行且全部 PASS，诊断列表为空：
+
+| 指标 | n | median | p95 | max |
+|---|---:|---:|---:|---:|
+| session_create | 8 | 713.2 ms | 726.4 ms | 726.6 ms |
+| first_binary | 8 | 1851.2 ms | 1864.2 ms | 1880.8 ms |
+| first_nonempty_canvas | 8 | 9504.0 ms | 12403.8 ms | 12603.3 ms |
+| disconnect_cleanup | 8 | 727.7 ms | 814.8 ms | 824.9 ms |
+
+COLD1-3 与 WARM1-5 均通过；WARM5 已不再出现 `FRAMEBUFFER_TIMEOUT`。这些时间来自同一模型、同一生产 VNC 和同一浏览器流程，分别记录了创建、首个二进制、首个非空 Canvas 和关闭清理。
+
+### 真实生命周期、稳定性与资源释放
+
+| 检查 | 结果 | 证据 |
+|---|---|---|
+| 真实 100 次创建→WS→首字节→关闭 | PASS | `data/desktop-lifecycle-100-r11.log`：`attempted=100, created=100, ws_open=100, first_byte=100, closed=100, errors={}`。 |
+| 真实 warm20 | PASS | `data/desktop-browser-acceptance-rc-warm20-r11-summary.json`：20/20 PASS；first_binary median 1847.7 ms、p95 1879.3 ms、max 2180.1 ms；Canvas median 9652.1 ms、p95 12702.6 ms、max 13601.6 ms。 |
+| 生产资源释放 | PASS | warm20 后 `active_agents=2`（Panel/Relay/Agent 常驻连接）、`active_panels=0`、`active_sessions=0`、`desktop_sessions_active=0`、`queue_depth=0`、`slow_consumer=0`、`connect_failures=0`、`fallback=0`；无已建立 provider socket。 |
+| 历史错误计数 | PASS | `desktop_session_errors_total=256` 为此前探针累计值，未被清零或伪装；本轮 100 次与 warm20 均无新增当前错误。 |
+
+### 本轮代码与发布门禁
+
+| 门禁 | 结果 | 实际执行 |
+|---|---|---|
+| Go normal | PASS | `go test ./... -count=1`。 |
+| Go race | PASS | `CGO_ENABLED=1 go test -race ./... -count=1`，全包通过。 |
+| Go vet/build | PASS | `go vet ./...`、`go build ./...`。 |
+| Frontend | PASS | `npm run typecheck`、`npm test -- --run`（23 files/69 tests）、`npm run build`。 |
+| Contract/V8-only/Manifest | PASS | `go run ./cmd/contractgate`、`go run ./cmd/v8onlygate`、r11 `releasegate`。 |
+| Diff/security | PASS | `git diff --check`、敏感信息扫描无跟踪文件命中；测试日志与临时凭据均未纳入提交。 |
+
+### 未执行项与 RC 状态
+
+| 项目 | 状态 | 原因与边界 |
+|---|---|---|
+| 远程多 Agent 10/100/500 | NOT_EXECUTED | 生产当前只有一个可授权 Windows VNC Agent；没有伪造多租户规模结果。 |
+| 重连风暴 | NOT_EXECUTED | 本轮未对生产发起高并发风暴，避免影响真实租户；单 Agent 100 次顺序生命周期已通过。 |
+| 2 小时 soak | NOT_EXECUTED | 未在生产持续占用真实桌面两小时。 |
+| 50 次取消、无 greeting、受控 framebuffer timeout | NOT_EXECUTED | 需要隔离的可控故障注入环境，本轮未伪造通过。 |
+| 剪贴板/远端动态 resize/RDP/Linux GUI | ENV_LIMITATION | 现有 Windows Home、LAN Linux 和 VNC 前置条件不具备，历史结论保持如实记录。 |
+
+**RC 结论：`NOT_READY`。** 本轮已闭环 warm reconnect P0 阻塞并在生产 r11 通过严格 8/8 浏览器矩阵和真实 100 次生命周期；但远程多 Agent、重连风暴、2 小时 soak 及指定故障注入仍为 `NOT_EXECUTED`，因此不宣称 RC READY。生产当前运行版本保持可用，未执行合并、tag 或生产回滚。
