@@ -128,6 +128,8 @@ export const enUS: TranslationTree = {
     phaseStopping: "Stopping connection",
     phaseError: "Connection failed",
     timeout: "The remote desktop connection timed out. Check the Agent, Relay and VNC service.",
+    greetingTimeout: "VNC_GREETING_TIMEOUT: the VNC service did not return an RFB handshake in time.",
+    framebufferTimeout: "VNC_FRAMEBUFFER_TIMEOUT: the VNC service connected but did not return a valid framebuffer.",
     elapsed: "Waiting {value}",
     canvas: "Canvas {value}",
     firstVisible: "First frame {value}",

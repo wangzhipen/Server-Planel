@@ -241,6 +241,39 @@ func TestDesktopParentCancellationClosesProviderSocket(t *testing.T) {
 	t.Fatal("desktop session retained after parent cancellation")
 }
 
+func TestVNCFramebufferTimeout(t *testing.T) {
+	op := NewOperations(fileaccess.Policy{})
+	provider, peer := net.Pipe()
+	defer peer.Close()
+	op.desktopDial = func(context.Context, string) (net.Conn, error) { return provider, nil }
+	frames := make(chan protocol.TunnelFrame, 4)
+	send := func(frame protocol.TunnelFrame) error { frames <- frame; return nil }
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	op.Handle(ctx, protocol.TunnelFrame{Type: "open", SessionID: "desktop-framebuffer-timeout", Purpose: "vnc", Payload: payload(struct {
+		Target string `json:"target"`
+	}{Target: "127.0.0.1:5900"})}, send)
+	if opened := <-frames; opened.Type != "opened" {
+		t.Fatalf("desktop open=%#v", opened)
+	}
+	_ = peer.SetReadDeadline(time.Now().Add(time.Second))
+	var probe [1]byte
+	if _, err := peer.Read(probe[:]); err == nil {
+		t.Fatal("provider socket remained open after framebuffer timeout")
+	}
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		op.mu.Lock()
+		_, retained := op.desktops["desktop-framebuffer-timeout"]
+		op.mu.Unlock()
+		if !retained {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("framebuffer timeout retained desktop session")
+}
+
 func TestDesktopLeaseWaitDoesNotBlockTunnelClose(t *testing.T) {
 	op := NewOperations(fileaccess.Policy{})
 	peers := make([]net.Conn, 0, 2)

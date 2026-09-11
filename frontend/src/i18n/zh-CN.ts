@@ -92,6 +92,8 @@ export const zhCN = {
     phaseStopping: "正在停止连接",
     phaseError: "连接失败",
     timeout: "远程桌面连接超时，请检查 Agent、Relay 和 VNC 服务。",
+    greetingTimeout: "VNC_GREETING_TIMEOUT：VNC 服务未在时限内返回 RFB 握手。",
+    framebufferTimeout: "VNC_FRAMEBUFFER_TIMEOUT：VNC 服务已连接但未返回有效画面。",
     elapsed: "已等待 {value}",
     canvas: "画布 {value}",
     firstVisible: "首帧 {value}",

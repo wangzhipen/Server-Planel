@@ -27,6 +27,9 @@ func probeVNC(ports []int) (int, bool, string) {
 		if readErr == nil && strings.HasPrefix(banner, "RFB ") {
 			return port, true, banner
 		}
+		if timeoutErr, ok := readErr.(net.Error); ok && timeoutErr.Timeout() {
+			return 0, false, "VNC_GREETING_TIMEOUT"
+		}
 	}
 	return 0, false, ""
 }

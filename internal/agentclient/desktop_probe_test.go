@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 )
@@ -39,6 +40,41 @@ func TestRFBHandshakeRequired(t *testing.T) {
 				t.Fatalf("probe=(%d,%v), want port=%d ok=%v", gotPort, gotOK, port, tc.wantOK)
 			}
 		})
+	}
+}
+
+func TestVNCNoGreetingTimeout(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	accepted := make(chan struct{})
+	go func() {
+		conn, acceptErr := listener.Accept()
+		if acceptErr != nil {
+			return
+		}
+		close(accepted)
+		defer conn.Close()
+		// Deliberately keep the TCP socket open without sending RFB greeting.
+		time.Sleep(2 * time.Second)
+	}()
+	_, portText, _ := net.SplitHostPort(listener.Addr().String())
+	var port int
+	_, _ = fmt.Sscanf(portText, "%d", &port)
+	started := time.Now()
+	_, ok, reason := probeVNC([]int{port})
+	if ok || reason != "VNC_GREETING_TIMEOUT" {
+		t.Fatalf("probe=(%v,%q), want timeout", ok, reason)
+	}
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Fatalf("greeting timeout took %s", elapsed)
+	}
+	select {
+	case <-accepted:
+	case <-time.After(time.Second):
+		t.Fatal("probe did not reach fixture")
 	}
 }
 

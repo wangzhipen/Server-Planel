@@ -60,6 +60,8 @@ export function RemoteDesktopPage() {
   const attemptRef = useRef(0);
   const canvasWatchRef = useRef<number | null>(null);
   const connectTimeoutRef = useRef<number | null>(null);
+  const framebufferTimeoutRef = useRef<number | null>(null);
+  const framebufferReadyRef = useRef(false);
 
   const stopCanvasWatch = useCallback(() => {
     if (canvasWatchRef.current !== null) window.clearInterval(canvasWatchRef.current);
@@ -71,6 +73,11 @@ export function RemoteDesktopPage() {
     connectTimeoutRef.current = null;
   }, []);
 
+  const stopFramebufferTimeout = useCallback(() => {
+    if (framebufferTimeoutRef.current !== null) window.clearTimeout(framebufferTimeoutRef.current);
+    framebufferTimeoutRef.current = null;
+  }, []);
+
   const closeSession = useCallback(async () => {
     const current = session;
     attemptRef.current += 1;
@@ -78,6 +85,7 @@ export function RemoteDesktopPage() {
     abortRef.current = null;
     stopCanvasWatch();
     stopConnectTimeout();
+    stopFramebufferTimeout();
     setBusy(false);
     setPhase(current ? "stopping" : "idle");
     rfbRef.current?.disconnect();
@@ -86,14 +94,15 @@ export function RemoteDesktopPage() {
     setSession(null);
     setConnection("closed");
     setPhase("idle");
-  }, [session, stopCanvasWatch, stopConnectTimeout]);
+  }, [session, stopCanvasWatch, stopConnectTimeout, stopFramebufferTimeout]);
 
   useEffect(() => () => {
     abortRef.current?.abort();
     stopCanvasWatch();
     stopConnectTimeout();
+    stopFramebufferTimeout();
     rfbRef.current?.disconnect();
-  }, [stopCanvasWatch, stopConnectTimeout]);
+  }, [stopCanvasWatch, stopConnectTimeout, stopFramebufferTimeout]);
 
   useEffect(() => {
     if (!startedAt || (!busy && phase !== "connecting" && phase !== "authenticating" && phase !== "initializing" && phase !== "receiving")) return;
@@ -112,6 +121,7 @@ export function RemoteDesktopPage() {
 
   function watchCanvas(attempt: number, started: number) {
     stopCanvasWatch();
+    framebufferReadyRef.current = false;
     canvasWatchRef.current = window.setInterval(() => {
       if (!isCurrent(attempt)) return;
       const canvas = displayRef.current?.querySelector("canvas");
@@ -121,6 +131,8 @@ export function RemoteDesktopPage() {
       try {
         const pixels = canvas.getContext("2d")?.getImageData(0, 0, Math.min(64, canvas.width), Math.min(64, canvas.height)).data;
         if (pixels && Array.from(pixels).some((value) => value !== 0)) {
+          framebufferReadyRef.current = true;
+          stopFramebufferTimeout();
           setFirstVisibleMs((previous) => previous ?? Math.max(0, performance.now() - started));
           setPhase((current) => current === "receiving" ? "connected" : current);
         }
@@ -142,6 +154,7 @@ export function RemoteDesktopPage() {
     setElapsedMs(0);
     setCanvasSize(null);
     setFirstVisibleMs(null);
+    framebufferReadyRef.current = false;
     setBusy(true);
     setMessage("");
     setConnection("connecting");
@@ -195,10 +208,24 @@ export function RemoteDesktopPage() {
       setConnection("connected");
       setPhase("initializing");
       watchCanvas(attempt, started);
+      stopFramebufferTimeout();
+      framebufferTimeoutRef.current = window.setTimeout(() => {
+        if (!isCurrent(attempt) || framebufferReadyRef.current) return;
+        rfb.disconnect();
+        stopCanvasWatch();
+        setBusy(false);
+        setConnection("error");
+        setPhase("error");
+        setMessage(t("remoteDesktop.framebufferTimeout"));
+        setSession((current) => current?.id === sessionId ? null : current);
+        rfbRef.current = null;
+        void v8Api.closeDesktopSession(sessionId).catch(() => undefined);
+      }, 30_000);
     });
     rfb.addEventListener("disconnect", () => {
       if (!isCurrent(attempt)) return;
       stopConnectTimeout();
+      stopFramebufferTimeout();
       stopCanvasWatch();
       setBusy(false);
       setConnection((current) => current === "error" ? current : "closed");
@@ -214,6 +241,7 @@ export function RemoteDesktopPage() {
       const detail = (event as CustomEvent<{ status?: number; reason?: string }>).detail;
       if (detail?.status !== undefined || detail?.reason) {
         stopConnectTimeout();
+        stopFramebufferTimeout();
         stopCanvasWatch();
         setBusy(false);
         setConnection("error");
@@ -232,7 +260,7 @@ export function RemoteDesktopPage() {
       setBusy(false);
       setConnection("error");
       setPhase("error");
-      setMessage(t("remoteDesktop.timeout"));
+      setMessage(t("remoteDesktop.greetingTimeout"));
       setSession((current) => current?.id === sessionId ? null : current);
       rfbRef.current = null;
       void v8Api.closeDesktopSession(sessionId).catch(() => undefined);
