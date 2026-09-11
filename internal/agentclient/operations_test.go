@@ -348,8 +348,18 @@ func TestDesktopOldGenerationCloseDoesNotKillNewSession(t *testing.T) {
 		op.Handle(context.Background(), protocol.TunnelFrame{Type: "open", SessionID: "desktop-generation", Generation: generation, Purpose: "vnc", Payload: payload(struct {
 			Target string `json:"target"`
 		}{Target: "127.0.0.1:5900"})}, send)
-		if frame := <-frames; frame.Type != "opened" || frame.Generation != generation {
-			t.Fatalf("desktop open generation=%d frame=%#v", generation, frame)
+		deadline := time.After(time.Second)
+		for {
+			select {
+			case frame := <-frames:
+				// Closing the previous generation is asynchronous and may be
+				// queued before the replacement's opened acknowledgement.
+				if frame.Type == "opened" && frame.Generation == generation {
+					return
+				}
+			case <-deadline:
+				t.Fatalf("desktop open generation=%d did not complete", generation)
+			}
 		}
 	}
 	open(1)

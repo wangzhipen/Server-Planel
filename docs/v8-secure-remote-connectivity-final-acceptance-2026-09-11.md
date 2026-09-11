@@ -9,7 +9,7 @@
 
 ## 验收结论
 
-最新 RC 复验确认生产 Panel/Relay 当前运行 release `v8.9.9-vnc-r16`（commit `5c15d30aef5f2ca7a8b35ea83fd6e3a5cd176de1`），`/health` 与 `/ready` 均成功，数据库、Agent、Relay、静态资源和运行时检查均为 true；`/opt/server-panel/current` 已同步指向 r16。V8 API、Agent WebSocket、文件通道、操作通道、Relay 重启恢复和真实 Windows VNC/RFB 链路均有真实响应证据。本报告以下新增章节为当前口径，较早章节中的 r6/r7/r11 结论是历史记录。
+最新 RC 复验确认生产 Panel/Relay 当前运行 release `v8.9.9-vnc-r17`（commit `f232c8793c54ad6f31a9823263f1d5e2c7610e00`），`/health` 与 `/ready` 均成功，数据库、Agent、Relay、静态资源和运行时检查均为 true；`/opt/server-panel/current` 已同步指向 r17。V8 API、Agent WebSocket、文件通道、操作通道、Relay 重启恢复和真实 Windows VNC/RFB 链路均有真实响应证据。本报告以下新增章节为当前口径，较早章节中的 r6/r7/r11/r16 结论是历史记录。
 
 未把不具备前置条件的动作伪装成通过：Linux 验收机没有可用数据库服务，因此数据库实际操作标记 `ENV_LIMITATION`；实体 Windows 为 Home 版且没有 3389 监听，因此 RDP 标记 `ENV_LIMITATION`；内置 CUA 仍不可用，但已用真实 Chromium CDP 完成页面和 noVNC 矩阵；2 小时 soak 与 500 Agent 规模仍标记 `NOT_EXECUTED`。r15 生产 100 Agent 与 Relay 重连风暴已执行，认证失败峰值 102（每个测试 Agent 在 Relay 重启后首次使用旧临时凭据，随后通过显式身份刷新恢复），连接失败和慢消费者均为 0。严格 RC 结论仍为 `NOT_READY`，未宣称完整通过。
 
@@ -579,7 +579,7 @@ COLD1-3 与 WARM1-5 均通过；WARM5 已不再出现 `FRAMEBUFFER_TIMEOUT`。�
 | 项目 | 结果 | 说明 |
 |---|---|---|
 | 2 小时 soak | NOT_EXECUTED | 未在生产持续占用真实桌面；不能用短时 100/600 秒结果替代。 |
-| 测试资源清理 | PENDING AUTHORIZATION | 负载测试产生 153 个 `acceptance-load-*` 主机和 3 个 `v8_scale_*` 临时管理员，待定向 V8 删除确认后执行；验收文件、日志和发布包保留。 |
+| 测试资源清理 | SUPERSEDED BY r17 PASS | r16 记录的待清理项已在 r17 按授权范围定向完成；详见本报告末尾 r17 Final Gate。 |
 | FAST | PASS | 受影响 Go 包测试、gofmt、前端 typecheck/test/build、releasegate。 |
 | INTEGRATION | PASS | 生产 `/ready`、10/100 Agent、Relay 重启、100 次桌面生命周期与资源归零。 |
 | FULL Go | PASS | `go test ./... -count=1`、`CGO_ENABLED=1 go test -race ./... -count=1`、`go vet ./...`、`go build ./...`。 |
@@ -588,4 +588,36 @@ COLD1-3 与 WARM1-5 均通过；WARM5 已不再出现 `FRAMEBUFFER_TIMEOUT`。�
 
 ### RC 最终结论
 
-**V8 Secure Remote Connectivity RC：`NOT_READY`。** 当前 r16 生产服务健康，V8 全链路和已执行故障回归通过；但 500 Agent 与 2 小时 soak 尚未执行，Relay 重启后的 102 次一次性旧凭据失败仍需后续优化或制定可接受阈值。数据库写入、RDP、Linux GUI、剪贴板和远端 resize 继续按真实环境前置条件记录为 `ENV_LIMITATION`，没有把它们冒充成功。测试资源定向清理完成后，本节的 `PENDING AUTHORIZATION` 将更新为实际计数。
+**V8 Secure Remote Connectivity RC：`NOT_READY`。** 当前 r16 生产服务健康，V8 全链路和已执行故障回归通过；但 500 Agent 与 2 小时 soak 尚未执行，Relay 重启后的 102 次一次性旧凭据失败仍需后续优化或制定可接受阈值。数据库写入、RDP、Linux GUI、剪贴板和远端 resize 继续按真实环境前置条件记录为 `ENV_LIMITATION`，没有把它们冒充成功。测试资源清理状态已由 r17 Final Gate 更新为实际计数。
+
+## V8 Secure Remote Connectivity RC Final Gate（r17 Host DELETE closure，2026-09-12）
+
+本节覆盖 r17 发布后的最终清理和主机删除回归，优先于 r16 章节中的同名结论。清理范围严格限定为本轮验收产生的 `acceptance-load-*` 主机、对应 r11 load Agent，以及 `v8_scale_*`、`v8_cleanup_*`、`v8_diag_delete_*` 测试管理员账号；历史迁移/审计记录和报告附件保留。
+
+### 新发现问题与统一修复
+
+| 编号 | 严重度 | 证据与影响 | 修复 | 验证 |
+|---|---|---|---|---|
+| V8-REMOTE-008 | High | r16 生产验收中 DELETE 主机返回 409：`agents`、`user_host_access`、`user_host_permissions` 等外键为 NO ACTION。API 列表因授权过滤看不到残留行，但 SQLite 资源仍未删除，造成假失败和资源残留。 | `internal/hosts/access.go` 的 SQLite Delete 改为事务内按依赖顺序清理 Agent、Agent 资产和主机授权关系，再删除主机；缺失可选表兼容最小迁移 fixture，并检查 RowsAffected。新增 `internal/hosts/sqlite_repository_test.go` 原子级外键回归。 | 本地 hosts 回归、全量 Go normal/race、vet/build 均 PASS；候选端口 18086 DELETE 返回 200；r17 生产定向清理 153/153 返回成功，0 失败。 |
+| V8-REMOTE-009 | Medium | 旧 generation 的异步 `closed` 帧可能先于新会话 `opened` 帧被测试 helper 消费，导致 race 门禁偶发误判。 | `internal/agentclient/operations_test.go` 的 helper 仅接受匹配 generation 的 `opened`，忽略队列中迟到的旧帧，并设置有界等待。 | `TestDesktopOldGenerationCloseDoesNotKillNewSession` 普通测试 PASS；`-race -count=5` PASS；全量 race PASS。 |
+
+### r17 发布、生产健康和清理证据
+
+| 检查 | 结果 | 证据 |
+|---|---|---|
+| r17 发布 | PASS | release `v8.9.9-vnc-r17`，runtime commit `f232c8793c54ad6f31a9823263f1d5e2c7610e00`；`/opt/server-panel/current` 指向 r17；Panel/Relay systemd 均 active。 |
+| `/health`、`/ready` | PASS | 生产 HTTP 200；`status=ok/ready`；schemaVersion=14；全部 readiness checks 为 true。 |
+| V8 资源清理 | PASS | 153 个 `acceptance-load-*` 主机全部通过 V8 DELETE，失败 0；清理后 API/SQLite 均为 0；`v8.9.9-vnc-r11-load` Agent 行为 0。 |
+| 临时管理员清理 | PASS | 本轮范围内 8 个测试管理员已通过 V8 用户删除接口软删除，`deleted_at` 已设置、`enabled=0`，不再出现在用户列表且不能登录；历史 `v8_*` 迁移/审计记录未扩大清理范围。 |
+| 服务与资源回收 | PASS | 清理后 Agent 总数 8、在线 2；Relay `active_sessions=0`、`queue_depth=0`、`slow_consumer=0`、desktop sessions=0；Panel/Relay 仍 active。 |
+
+### 清理后的门禁与 RC 结论
+
+| 门禁 | 结果 | 实际执行 |
+|---|---|---|
+| FAST | PASS | hosts 受影响测试、gofmt、agentclient 竞态回归。 |
+| FULL Go | PASS | `go test ./... -count=1`、`CGO_ENABLED=1 go test -race ./... -count=1`、`go vet ./...`、`go build ./...`。 |
+| Frontend/契约/安全 | PASS | 已执行的 typecheck、69 项前端测试、生产构建、contractgate、v8onlygate、releasegate、sensitive-scan、`git diff --check` 均保持 PASS。 |
+| 生产清理 | PASS | 仅清理授权范围内的本轮测试资源；发布包、报告、日志和历史迁移数据保留。 |
+
+**当前 RC 结论仍为 `NOT_READY`。** r17 已闭环主机删除外键残留问题并完成授权范围内的生产清理；500 Agent、2 小时 soak 以及受控故障注入仍为 `NOT_EXECUTED`，Relay 重启后的 102 次一次性旧凭据失败仍作为有界残余风险记录。没有将未执行项目或外部前置条件写成通过。
