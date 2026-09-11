@@ -607,7 +607,7 @@ COLD1-3 与 WARM1-5 均通过；WARM5 已不再出现 `FRAMEBUFFER_TIMEOUT`。�
 |---|---|---|
 | r17 发布 | PASS | release `v8.9.9-vnc-r17`，runtime commit `f232c8793c54ad6f31a9823263f1d5e2c7610e00`；`/opt/server-panel/current` 指向 r17；Panel/Relay systemd 均 active。 |
 | `/health`、`/ready` | PASS | 生产 HTTP 200；`status=ok/ready`；schemaVersion=14；全部 readiness checks 为 true。 |
-| V8 资源清理 | PASS | 153 个 `acceptance-load-*` 主机全部通过 V8 DELETE，失败 0；清理后 API/SQLite 均为 0；`v8.9.9-vnc-r11-load` Agent 行为 0。 |
+| V8 资源清理 | PASS | 153 个 `acceptance-load-*` 主机全部通过 V8 DELETE，失败 0；清理后 API/SQLite 均为 0；`v8.9.9-vnc-r11-load` Agent 记录为 0。 |
 | 临时管理员清理 | PASS | 本轮范围内 8 个测试管理员已通过 V8 用户删除接口软删除，`deleted_at` 已设置、`enabled=0`，不再出现在用户列表且不能登录；历史 `v8_*` 迁移/审计记录未扩大清理范围。 |
 | 服务与资源回收 | PASS | 清理后 Agent 总数 8、在线 2；Relay `active_sessions=0`、`queue_depth=0`、`slow_consumer=0`、desktop sessions=0；Panel/Relay 仍 active。 |
 
