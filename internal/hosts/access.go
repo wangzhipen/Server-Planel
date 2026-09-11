@@ -217,14 +217,45 @@ func (r *sqliteRepository) Update(ctx context.Context, host Host) error {
 	return nil
 }
 func (r *sqliteRepository) Delete(ctx context.Context, id string) error {
-	result, err := r.database.ExecContext(ctx, "DELETE FROM hosts WHERE id=?", id)
+	if r == nil || r.database == nil {
+		return ErrDenied
+	}
+	tx, err := r.database.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// A host can own an Agent record and user grants. These tables predate the
+	// host repository and their foreign keys intentionally remain compatible with
+	// existing databases, so clean the dependants in the same transaction before
+	// removing the host. Optional deletes keep the small repository test fixture
+	// (which only creates hosts) valid while production migrations always create
+	// all three tables.
+	for _, statement := range []string{
+		"DELETE FROM agent_assets WHERE agent_id IN (SELECT agent_id FROM agents WHERE host_id=?)",
+		"DELETE FROM agents WHERE host_id=?",
+		"DELETE FROM user_host_access WHERE host_id=?",
+		"DELETE FROM user_host_permissions WHERE host_id=?",
+	} {
+		if _, err = tx.ExecContext(ctx, statement, id); err != nil && !isMissingSQLiteTable(err) {
+			return err
+		}
+	}
+	result, err := tx.ExecContext(ctx, "DELETE FROM hosts WHERE id=?", id)
 	if err != nil {
 		return err
 	}
 	if changed, _ := result.RowsAffected(); changed != 1 {
 		return ErrDenied
 	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
 	return nil
+}
+
+func isMissingSQLiteTable(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "no such table")
 }
 func nullIfEmpty(value string) any {
 	if value == "" {
