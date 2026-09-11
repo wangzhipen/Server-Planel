@@ -219,6 +219,8 @@ export function RemoteDesktopPage() {
         setConnection("error");
         setPhase("error");
         setMessage(t("remoteDesktop.vncAuthFailed"));
+        setSession((current) => current?.id === sessionId ? null : current);
+        rfbRef.current = null;
         void v8Api.closeDesktopSession(sessionId).catch(() => undefined);
       }
     });
@@ -231,6 +233,8 @@ export function RemoteDesktopPage() {
       setConnection("error");
       setPhase("error");
       setMessage(t("remoteDesktop.timeout"));
+      setSession((current) => current?.id === sessionId ? null : current);
+      rfbRef.current = null;
       void v8Api.closeDesktopSession(sessionId).catch(() => undefined);
     }, 60_000);
   }
