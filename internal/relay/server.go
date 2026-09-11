@@ -296,6 +296,15 @@ func (s *Server) agentWebSocket(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if err := s.broker.Send(ActorAgent, agentID, frame.SessionID, marshalFrame(frame)); err != nil {
+			// A browser close removes the broker lease immediately, while the
+			// Agent's provider reader can still be unwinding and emit one final
+			// `closed`/`error` frame. That frame belongs to an expired session and
+			// must not tear down the Agent's transport; otherwise one normal
+			// desktop disconnect poisons every following reconnect until the
+			// Agent establishes a new tunnel.
+			if errors.Is(err, ErrSessionExpired) {
+				continue
+			}
 			if desktopTunnelFrame(frame) {
 				s.metrics.desktopSessionErrors.Add(1)
 			}
