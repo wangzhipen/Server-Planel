@@ -340,3 +340,40 @@ Relay 继续不解析 RFB。桌面队列仍是有界 256 槽，Agent 桌面读�
 | 用户反馈 | 静态 connecting | 阶段、等待秒数、canvas/首帧、停止按钮 |
 
 上述 Before/After 对比区分了 RAW 强制编码和 noVNC 压缩增量路径，不能解读为把上游固定响应时间承诺为 14.2 s。
+
+## VNC 低延迟与真实浏览器最终复验（r7，2026-09-11）
+
+### 发布闭环
+
+- 发布版本：`v8.9.9-vnc-r7`；最终代码提交：`dae76f0`；生产路径：`/opt/server-panel/releases/v8.9.9-vnc-r7`；旧版 `v8.9.8-vnc-r6` 保留用于回退。
+- 首次重打包时发现发布包静态资源树哈希没有随 React 增量构建更新，生产 `/ready` 正确返回 503；按 `HashFrontendFS` 规则重建 manifest、重新打包并重启后，`/ready` 恢复 `ready`，所有 readiness checks 为 true。这次失败作为发布门禁回归保留。
+- 生产 Relay/Panel systemd 均 active；`PANEL_V4_ASSETS_MODE=filesystem` 使用版本化 release 静态目录，未关闭 TLS/认证，VNC 仍只监听 Windows `127.0.0.1:5900`。
+
+### 根因与实际指标
+
+原始 `data/v8-real-rfb-accept.py` 强制 Raw encoding，约 57.8 s 首字节和约 8.3 MB 全屏属于 `RAW_PROTOCOL_BASELINE`。Wire 观测确认 noVNC 真实浏览器先发送 RFB greeting（首字节 82）、`SetEncodings`（2）、`SetPixelFormat`（0）、`FramebufferUpdateRequest`（3），Relay 只搬运字节；未发生完整 framebuffer 聚合。生产 Relay 指标快照为 `desktop_first_byte_seconds=1.038103`、`desktop_queue_depth=0`、`desktop_bytes_rx_total=513422`、`desktop_bytes_tx_total=513422`。
+
+部署后同一 Windows VNC 主机的真实 Chromium/noVNC 样本如下，所有样本均为真实生产请求，未保存桌面截图、密码或 storage state：
+
+| profile | 点击→首个二进制 | 点击→首个非空 Canvas | Canvas | 接收字节/消息 | 结果 |
+|---|---:|---:|---|---:|---|
+| AUTO/BALANCED（r7） | 2.21–3.53 s | 21.3–33.9 s | 1920×1080 | 236–263 KB / 12–16 | WS、Canvas、异常检查 PASS |
+| LOW_BANDWIDTH（r7） | 2.26 s | 17.6 s | 1920×1080 | 140,833 / 10 | WS、Canvas、异常检查 PASS |
+| RAW（旧脚本） | — | 约 64.0 s | 1920×1080 | 约 8.3 MB | 仅作协议基线 |
+
+AUTO/BALANCED 的点击→首个二进制中位数约 2.2 s，首个非空 Canvas 中位数约 29.4 s；LOW profile 明显减少首屏流量和等待。首个非空 Canvas 仍受生产 Windows TightVNC 的首屏矩形输出节奏影响，未达到正常宽带 `<3 s` 目标，因此该目标保留为性能风险；传输层已从 RAW 58 s 根因中解耦，后续若要继续压缩需在隔离 Windows VNC 配置上调优并做同口径复验，不能把上游响应时间承诺为固定值。
+
+### 真实交互与矩阵状态
+
+- noVNC 真实键盘路径已发送 `V8RFB`，Canvas 在输入前后保持 1920×1080 且无异常；原始 RFB 验收已验证 Keyboard/Mouse 到达 Windows。当前专用 headless Chromium 的单页冷/热矩阵脚本在多标签清理和第三次冷连接出现控件未就绪/无 WS，故严格要求的 `3 cold + 5 warm` 本轮标记 `NOT_EXECUTED/PARTIAL`，不得伪造为完整 PASS。
+- Clipboard 与动态远端 resize 继续 `ENV_LIMITATION`：TightVNC/Windows Home 组合未提供可可靠验证的双向剪贴板和远端分辨率改变；产品使用文本外能力不变，UI 使用 `scaleViewport=true`、`resizeSession=false` 明确区分本地缩放和远端 resize。
+- API 只读矩阵验证了核心 `/api/v8/*` 页面入口、旧 `/api/v4/*`、`/api/v7/*`、`/api/legacy/*` 统一 410；离线 Linux 主机的服务/Docker/软件/数据库远程操作返回明确 500/502 并保留为环境验收结果，不标为性能 PASS。
+
+### 最终门禁（修复后）
+
+- `npm run typecheck`、`npm test -- --run`（23 files/69 tests）、`npm run build`、`npm run build:panel`、`npm run assets:check`：PASS。
+- `go test ./... -count=1`、`go vet ./...`、`go build ./...`、`CGO_ENABLED=1 go test -race -p 1 ./... -count=1`：PASS。
+- `go run ./cmd/contractgen`、`manifestgen`、`contractgate`、`v8onlygate`、`scripts/tunnel-security-gate.ps1`、`scripts/sensitive-scan.ps1`、`git diff --check`：PASS。
+- 生产复验：`/ready` `status=ready`，version `v8.9.9-vnc-r7`，commit `dae76f0`，frontend hash `14a9ef3f823d...`；Panel/Relay active，旧 r6 目录未改动。
+
+本节追加记录了 r7 的真实发布修复、Wire 级 encoding 证据、浏览器性能分布和未完成矩阵；旧版 r6 的历史数据保持不变。
