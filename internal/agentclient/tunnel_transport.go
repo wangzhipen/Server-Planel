@@ -147,6 +147,8 @@ func serveTunnelWebSocket(ctx context.Context, config Config, ws *websocket.Conn
 	if ws == nil {
 		return &remote.NetworkError{Code: remote.TCPFailed, Err: errors.New("tunnel connection is nil")}
 	}
+	connectionCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	defer ws.Close()
 	if onConnected != nil {
 		onConnected()
@@ -166,7 +168,7 @@ func serveTunnelWebSocket(ctx context.Context, config Config, ws *websocket.Conn
 	go func() {
 		for {
 			select {
-			case <-ctx.Done():
+			case <-connectionCtx.Done():
 				_ = ws.Close()
 				return
 			case <-stopHeartbeat:
@@ -182,14 +184,14 @@ func serveTunnelWebSocket(ctx context.Context, config Config, ws *websocket.Conn
 	for {
 		_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
 		select {
-		case <-ctx.Done():
-			return ctx.Err()
+		case <-connectionCtx.Done():
+			return connectionCtx.Err()
 		default:
 		}
 		var frame protocol.TunnelFrame
 		if err := ws.ReadJSON(&frame); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
+			if connectionCtx.Err() != nil {
+				return connectionCtx.Err()
 			}
 			return &remote.NetworkError{Code: remote.NetworkCode(err), Err: err}
 		}
@@ -202,7 +204,7 @@ func serveTunnelWebSocket(ctx context.Context, config Config, ws *websocket.Conn
 			}
 			continue
 		}
-		handle(ctx, frame, write)
+		handle(connectionCtx, frame, write)
 	}
 }
 
@@ -211,10 +213,12 @@ func serveTunnelWebSocket(ctx context.Context, config Config, ws *websocket.Conn
 // response open and emit one TunnelFrame per line while the request body
 // carries Agent frames in the opposite direction.
 func runTunnelHTTPStream(ctx context.Context, config Config, endpoint string, handle TunnelHandler, onConnected func()) error {
+	connectionCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	initial, _ := json.Marshal(protocol.TunnelFrame{Type: "hello", RequestID: tunnelRequestID(), ChannelType: "agent", Purpose: "agent"})
 	initial = append(initial, '\n')
 	pipeReader, pipeWriter := io.Pipe()
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, pipeReader)
+	request, err := http.NewRequestWithContext(connectionCtx, http.MethodPost, endpoint, pipeReader)
 	if err != nil {
 		_ = pipeReader.Close()
 		_ = pipeWriter.Close()
@@ -246,8 +250,8 @@ func runTunnelHTTPStream(ctx context.Context, config Config, endpoint string, ha
 			return
 		}
 		select {
-		case <-ctx.Done():
-			closePipe(ctx.Err())
+		case <-connectionCtx.Done():
+			closePipe(connectionCtx.Err())
 		case <-stopWriter:
 			closePipe(nil)
 		}
@@ -256,8 +260,8 @@ func runTunnelHTTPStream(ctx context.Context, config Config, endpoint string, ha
 	if err != nil {
 		close(stopWriter)
 		closePipe(err)
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if connectionCtx.Err() != nil {
+			return connectionCtx.Err()
 		}
 		return &remote.NetworkError{Code: remote.NetworkCode(err), Err: err}
 	}
@@ -299,7 +303,7 @@ func runTunnelHTTPStream(ctx context.Context, config Config, endpoint string, ha
 			select {
 			case <-heartbeatStop:
 				return
-			case <-ctx.Done():
+			case <-connectionCtx.Done():
 				return
 			case <-ticker.C:
 				if err := write(protocol.TunnelFrame{Type: "ping"}); err != nil {
@@ -325,7 +329,7 @@ func runTunnelHTTPStream(ctx context.Context, config Config, endpoint string, ha
 			}
 			continue
 		}
-		handle(ctx, frame, write)
+		handle(connectionCtx, frame, write)
 	}
 	if err := scanner.Err(); err != nil {
 		return &remote.NetworkError{Code: remote.TCPFailed, Err: err}
