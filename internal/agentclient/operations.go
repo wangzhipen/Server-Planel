@@ -37,6 +37,7 @@ type Operations struct {
 	uploads          map[string]*uploadSession
 	desktops         map[string]*desktopSession
 	desktopLeases    map[string]*desktopLease
+	desktopPending   map[string]*pendingDesktop
 	tcpSessions      map[string]*tcpSession
 	httpSessions     map[string]httpSession
 	files            fileaccess.Policy
@@ -76,6 +77,11 @@ type desktopLease struct {
 	once sync.Once
 }
 
+type pendingDesktop struct {
+	cancel     context.CancelFunc
+	generation uint64
+}
+
 func (l *desktopLease) release() {
 	if l != nil {
 		l.once.Do(func() { close(l.done) })
@@ -105,7 +111,7 @@ type databaseSession struct {
 const desktopChunkSize = 256 * 1024
 
 func NewOperations(policy fileaccess.Policy) *Operations {
-	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, softwareSessions: map[string]*softwareSession{}, dockerSessions: map[string]*dockerSession{}, databaseSessions: map[string]*databaseSession{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, desktopLeases: map[string]*desktopLease{}, tcpSessions: map[string]*tcpSession{}, httpSessions: map[string]httpSession{}, files: policy, targets: remote.DefaultTargetPolicy()}
+	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, softwareSessions: map[string]*softwareSession{}, dockerSessions: map[string]*dockerSession{}, databaseSessions: map[string]*databaseSession{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, desktopLeases: map[string]*desktopLease{}, desktopPending: map[string]*pendingDesktop{}, tcpSessions: map[string]*tcpSession{}, httpSessions: map[string]httpSession{}, files: policy, targets: remote.DefaultTargetPolicy()}
 }
 
 func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
@@ -452,6 +458,37 @@ func (o *Operations) desktopOpen(parent context.Context, frame protocol.TunnelFr
 	if parent == nil {
 		parent = context.Background()
 	}
+	ctx, cancel := context.WithCancel(parent)
+	pending := &pendingDesktop{cancel: cancel, generation: frame.Generation}
+	o.mu.Lock()
+	previousPending := o.desktopPending[frame.SessionID]
+	previousDesktop := o.desktops[frame.SessionID]
+	o.mu.Unlock()
+	if previousPending != nil {
+		previousPending.cancel()
+	}
+	if previousDesktop != nil {
+		o.close(frame.SessionID)
+	}
+	o.mu.Lock()
+	if o.desktopPending == nil {
+		o.desktopPending = map[string]*pendingDesktop{}
+	}
+	o.desktopPending[frame.SessionID] = pending
+	o.mu.Unlock()
+	go func() {
+		defer func() {
+			o.mu.Lock()
+			if o.desktopPending[frame.SessionID] == pending {
+				delete(o.desktopPending, frame.SessionID)
+			}
+			o.mu.Unlock()
+		}()
+		o.desktopOpenWithContext(ctx, cancel, frame, send)
+	}()
+}
+
+func (o *Operations) desktopOpenWithContext(ctx context.Context, cancel context.CancelFunc, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
 	request := desktopOpenRequest{}
 	if len(frame.Payload) > 0 && json.Unmarshal(frame.Payload, &request) != nil {
 		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Generation: frame.Generation, Purpose: frame.Purpose, Error: "desktop target is invalid"})
@@ -464,7 +501,7 @@ func (o *Operations) desktopOpen(parent context.Context, frame protocol.TunnelFr
 			request.Target = "127.0.0.1:5900"
 		}
 	}
-	target, targetErr := o.targets.ValidateTarget(parent, request.Target)
+	target, targetErr := o.targets.ValidateTarget(ctx, request.Target)
 	if targetErr != nil || !target.Address.IsLoopback() {
 		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Generation: frame.Generation, Purpose: frame.Purpose, Error: "desktop target is not allowed"})
 		return
@@ -477,16 +514,7 @@ func (o *Operations) desktopOpen(parent context.Context, frame protocol.TunnelFr
 		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Generation: frame.Generation, Purpose: frame.Purpose, Error: "VNC target port is not allowed"})
 		return
 	}
-	ctx, cancel := context.WithCancel(parent)
 	targetKey := frame.Purpose + "\x00" + remote.FormatTarget(target)
-	// Re-opening the same session ID is an explicit replacement. Close its
-	// previous provider before waiting on the per-target lease.
-	o.mu.Lock()
-	previous := o.desktops[frame.SessionID]
-	o.mu.Unlock()
-	if previous != nil {
-		o.close(frame.SessionID)
-	}
 	lease, leaseErr := o.acquireDesktopLease(ctx, targetKey)
 	if leaseErr != nil {
 		cancel()
@@ -513,6 +541,12 @@ func (o *Operations) desktopOpen(parent context.Context, frame protocol.TunnelFr
 			message = "VNC_LISTENER_MISSING"
 		}
 		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Generation: frame.Generation, Purpose: frame.Purpose, Error: message})
+		return
+	}
+	if ctx.Err() != nil {
+		_ = conn.Close()
+		lease.release()
+		cancel()
 		return
 	}
 	o.mu.Lock()
@@ -1132,7 +1166,23 @@ func (o *Operations) closeWithGeneration(id string, generation uint64) {
 	database := o.databaseSessions[id]
 	upload := o.uploads[id]
 	desktop := o.desktops[id]
-	if generation != 0 && (desktop == nil || desktop.generation != 0 && desktop.generation != generation) {
+	pending := o.desktopPending[id]
+	if generation != 0 {
+		if desktop != nil && desktop.generation != 0 && desktop.generation != generation {
+			o.mu.Unlock()
+			return
+		}
+		if desktop == nil && (pending == nil || pending.generation != 0 && pending.generation != generation) {
+			o.mu.Unlock()
+			return
+		}
+	}
+	var cancelPending *pendingDesktop
+	if pending != nil && (generation == 0 || pending.generation == 0 || pending.generation == generation) {
+		delete(o.desktopPending, id)
+		cancelPending = pending
+	}
+	if generation != 0 && desktop == nil && cancelPending == nil {
 		o.mu.Unlock()
 		return
 	}
@@ -1174,6 +1224,9 @@ func (o *Operations) closeWithGeneration(id string, generation uint64) {
 		if desktop.lease != nil {
 			desktop.lease.release()
 		}
+	}
+	if cancelPending != nil {
+		cancelPending.cancel()
 	}
 }
 func protocolPayload(value any) json.RawMessage { raw, _ := json.Marshal(value); return raw }

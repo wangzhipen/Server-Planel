@@ -240,6 +240,55 @@ func TestDesktopParentCancellationClosesProviderSocket(t *testing.T) {
 	t.Fatal("desktop session retained after parent cancellation")
 }
 
+func TestDesktopLeaseWaitDoesNotBlockTunnelClose(t *testing.T) {
+	op := NewOperations(fileaccess.Policy{})
+	peers := make([]net.Conn, 0, 2)
+	op.desktopDial = func(context.Context, string) (net.Conn, error) {
+		provider, peer := net.Pipe()
+		peers = append(peers, peer)
+		return provider, nil
+	}
+	defer func() {
+		for _, peer := range peers {
+			_ = peer.Close()
+		}
+	}()
+	frames := make(chan protocol.TunnelFrame, 8)
+	send := func(frame protocol.TunnelFrame) error { frames <- frame; return nil }
+	open := func(id string) {
+		op.Handle(context.Background(), protocol.TunnelFrame{Type: "open", SessionID: id, Purpose: "vnc", Payload: payload(struct {
+			Target string `json:"target"`
+		}{Target: "127.0.0.1:5900"})}, send)
+	}
+	open("desktop-lease-a")
+	select {
+	case frame := <-frames:
+		if frame.Type != "opened" {
+			t.Fatalf("first desktop open=%#v", frame)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("first desktop open did not complete")
+	}
+	started := time.Now()
+	open("desktop-lease-b")
+	if elapsed := time.Since(started); elapsed > 100*time.Millisecond {
+		t.Fatalf("second desktop open blocked tunnel handler for %s", elapsed)
+	}
+	op.Handle(context.Background(), protocol.TunnelFrame{Type: "close", SessionID: "desktop-lease-a", Purpose: "vnc"}, send)
+	deadline := time.After(time.Second)
+	for {
+		select {
+		case frame := <-frames:
+			if frame.Type == "opened" && frame.SessionID == "desktop-lease-b" {
+				op.Handle(context.Background(), protocol.TunnelFrame{Type: "close", SessionID: "desktop-lease-b", Purpose: "vnc"}, send)
+				return
+			}
+		case <-deadline:
+			t.Fatal("second desktop open did not proceed after first close")
+		}
+	}
+}
+
 func TestDesktopOldGenerationCloseDoesNotKillNewSession(t *testing.T) {
 	op := NewOperations(fileaccess.Policy{})
 	peers := make([]net.Conn, 0, 2)
