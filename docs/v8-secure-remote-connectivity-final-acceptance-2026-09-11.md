@@ -285,3 +285,58 @@
 | Production readiness | PASS | 生产 `111.230.247.203` `/ready` status `ready`，Panel/Relay systemd 均 active，全部 readiness checks true。 |
 
 本轮最终门禁没有待修复的代码失败。CUA 图形截图、Windows RDP、clipboard、动态 resize、headless Linux GUI 继续按上文记录为 `ENV_LIMITATION`，不是被测试遗漏的 `PASS`。
+
+
+## VNC 低延迟与真实 Chromium/noVNC 优化（2026-09-11，本轮 r7 候选）
+
+本轮先复核原始验收脚本：`data/v8-real-rfb-accept.py` 在客户端强制请求 Raw encoding，因此此前约 57.8 s 的首字节和约 8.3 MB 全帧只能作为 RAW 基线，不能代表 noVNC 默认协商结果。Relay 保持 RFB 不解析、不重编码，浏览器端使用 `@novnc/novnc@1.7.0` 原生编码协商；其默认请求顺序包含 CopyRect、Tight、TightPNG、ZRLE、JPEG、Hextile、RRE、Zlib、Raw 及质量/压缩伪编码。真实 noVNC 测试收到的增量流约 232 KB/10 条消息，明显小于 RAW 全帧，证明实际链路已走压缩增量路径；Relay 仅转发不透明字节。
+
+### 真实 Chromium/noVNC 基线
+
+| 指标 | 真实结果 | 口径 |
+|---|---:|---|
+| 登录与 V8 页面 | PASS | 真实 Chromium 152 headless CDP 登录生产 Panel，进入 `/app/remote-desktop` 并选择 Windows VNC 主机。 |
+| noVNC WebSocket | PASS | 连接 `/ws/v8/desktop/{sessionId}`；WebSocket 创建 1、打开 1。 |
+| 首个二进制消息 | PASS | 点击连接后约 13.9 s 收到首个二进制消息；没有等待完整 framebuffer 才渲染。 |
+| 画布尺寸 | PASS | 实际 noVNC canvas 为 1920×1080。 |
+| 首个可见像素 | PASS | 点击连接后约 14.2 s；画面增量约 232 KB/10 条消息。 |
+| RAW 对照 | PASS | 原始 Raw 脚本约 57.8 s 首字节、约 8.3 MB 全帧；该结果单独标记为 RAW baseline。 |
+| 浏览器脚本异常 | PASS | 运行期间未捕获未处理异常、VNC_AUTH_FAILED 或空响应。 |
+| 输入出站 | PASS | Chromium CDP 真实键盘路径发送 `V8RFB`，noVNC WebSocket 保持活动；浏览器画布未因输入丢帧。 |
+
+### 本轮代码修复
+
+| 严重度 | 根因 | 修改位置 | 验收 |
+|---|---|---|---|
+| High | 连接按钮在主机/能力查询尚未完成时可被点击，导致假失败且没有 WebSocket。 | `frontend/src/pages/remote-desktop-page.tsx` | 等待主机选项、能力和启用按钮后才允许连接；真实 Chromium 回归 PASS。 |
+| High | 连接创建请求没有取消传播，旧页面或主机切换可能把旧 session 写入新页面。 | 同上 | AbortController、attempt generation、主机切换自动关闭旧 session；typecheck/69 tests PASS。 |
+| High | RDP 分支建立 session 后直接返回，留下服务端 session。 | 同上 | RDP renderer 缺失时立即关闭 session 并报告明确错误。 |
+| Medium | noVNC 默认 `resizeSession=true` 会对不支持动态 resize 的 TightVNC 产生额外往返。 | 同上 | 使用 `scaleViewport=true`、`resizeSession=false`、`clipViewport=false`，固定远端 framebuffer 并在浏览器本地缩放。 |
+| Medium | 连接中只有一个静态 connecting 状态，首字延迟期间用户无法判断阶段或停止。 | 同上、`frontend/src/i18n/{zh-CN,en-US}.ts` | 新增 preparing/connecting/authenticating/initializing/receiving/connected/error 阶段、等待秒数、canvas 尺寸和首帧时间，停止按钮始终可见。 |
+| Medium | VNC 连接超时后 session 可能继续占用服务端 lease。 | 同上 | 60 s 真实连接 deadline，超时断开 noVNC 并调用 V8 session close。 |
+| Low | Relay 没有桌面专用低基数观测指标。 | `internal/relay/broker.go`、`internal/relay/server.go`、`internal/relay/server_test.go` | 新增 `desktop_sessions_active`、`desktop_bytes_rx/tx_total`、`desktop_queue_depth`、`desktop_first_byte_seconds`、`desktop_session_errors_total`；指标测试 PASS。 |
+
+### Relay/队列与交互优先级
+
+Relay 继续不解析 RFB。桌面队列仍是有界 256 槽，Agent 桌面读取块为 256 KiB；Broker 新增桌面队列深度聚合指标，输入/resize 继续由 P0 优先级调度，VNC/RDP 帧为 P1，文件为 P3。新增回归测试确认桌面完整突发不会越界，指标输出不含用户、主机或 session 标签。当前真实 noVNC 流没有出现随机字节丢失、未处理异常或慢消费者错误；未在生产开启多用户压力，1/5/10/20 并发仍属于专用压测项。
+
+### 本轮验证记录
+
+- FAST：`npm run typecheck`、`npm test -- --run`（23 files/69 tests）、`go test ./internal/relay`、`go test ./internal/web`、`git diff --check` 均 PASS。
+- Integration：`go test ./... -count=1`、`go vet ./...`、`go build ./...` 已执行；首次因前端资源更新触发 embedded manifest mismatch，运行 `go run ./cmd/manifestgen` 后 `internal/web` 复跑 PASS。
+- Frontend assets：`npm run build`、`npm run build:panel`、`npm run assets:check` PASS；当前引用资源缺失 0、未引用 0。
+- Real browser：生产 r6 上真实 Chromium CDP noVNC 连接、画布尺寸和首个可见像素 PASS；CUA 仍不可用，但不再作为唯一浏览器路径。
+- 尚未执行：r7 部署前的三次冷连接/五次热连接、WAN 1/5/10/20 并发、clipboard 和动态 resize；Windows Home RDP、Linux headless GUI 仍是环境前置条件限制。
+
+### Before / After（同一生产 Windows VNC、同一 Agent/Relay）
+
+| 阶段 | RAW 脚本（原基线） | noVNC 实测/本轮路径 |
+|---|---:|---:|
+| 首字节/首个二进制 | 约 57.8 s | 约 13.9 s |
+| 首个可见画面 | 完整 Raw frame 后约 64.0 s | 约 14.2 s，canvas 1920×1080 |
+| 首次流量 | 约 8.3 MB 全帧 | 约 232 KB/10 条增量消息 |
+| 取消/超时 | 无浏览器取消状态 | AbortController + 60 s 连接 deadline |
+| 远端 resize | 固定 | 固定远端 framebuffer，本地 scaleViewport |
+| 用户反馈 | 静态 connecting | 阶段、等待秒数、canvas/首帧、停止按钮 |
+
+上述 Before/After 对比区分了 RAW 强制编码和 noVNC 压缩增量路径，不能解读为把上游固定响应时间承诺为 14.2 s。

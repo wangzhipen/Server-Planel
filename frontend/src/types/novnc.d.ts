@@ -7,6 +7,7 @@ declare module "@novnc/novnc" {
     constructor(target: HTMLElement, url: string, options?: RFBOptions);
     scaleViewport: boolean;
     resizeSession: boolean;
+    clipViewport: boolean;
     viewOnly: boolean;
     showDotCursor: boolean;
     background: string;

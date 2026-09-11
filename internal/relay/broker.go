@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -477,6 +478,43 @@ func (b *Broker) QueueDepth() uint64 {
 		total += uint64(state.panelToAgent.Len() + state.agentToPanel.Len())
 	}
 	return total
+}
+
+// DesktopQueueDepth reports only RDP/VNC frames. It intentionally keeps the
+// metric aggregate so session IDs and host IDs never become metric labels.
+func (b *Broker) DesktopQueueDepth() uint64 {
+	if b == nil {
+		return 0
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var total uint64
+	for _, state := range b.sessions {
+		if !desktopChannel(state.session.ChannelType) {
+			continue
+		}
+		total += uint64(state.panelToAgent.Len() + state.agentToPanel.Len())
+	}
+	return total
+}
+
+func (b *Broker) IsDesktopSession(sessionID string) bool {
+	if b == nil || sessionID == "" {
+		return false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	state, ok := b.sessions[sessionID]
+	return ok && desktopChannel(state.session.ChannelType)
+}
+
+func desktopChannel(channelType string) bool {
+	switch strings.ToLower(strings.TrimSpace(channelType)) {
+	case "vnc", "rdp", "desktop", "remote-desktop":
+		return true
+	default:
+		return false
+	}
 }
 
 func (b *Broker) Endpoint(attempt int) (Endpoint, error) {

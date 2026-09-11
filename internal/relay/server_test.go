@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,6 +70,32 @@ func TestRelayWebSocketBridgesPanelAndAgentWithActorIsolation(t *testing.T) {
 	}
 	if err = channel.Send(protocol.TunnelFrame{Type: "data", SessionID: "other-session", Payload: []byte("no")}); err == nil {
 		t.Fatal("channel accepted a foreign session id")
+	}
+}
+
+func TestRelayMetricsExposeAggregateDesktopSeries(t *testing.T) {
+	broker, err := NewBroker(Limits{}, remote.DefaultTargetPolicy(), []Endpoint{{NodeID: "primary", URL: "https://relay.example"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := NewServer(ServerConfig{Broker: broker, PanelCredential: "panel-secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	server.metricsHandler(recorder, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	body := recorder.Body.String()
+	for _, metric := range []string{
+		"v8_relay_desktop_sessions_active",
+		"v8_relay_desktop_bytes_rx_total",
+		"v8_relay_desktop_bytes_tx_total",
+		"v8_relay_desktop_queue_depth",
+		"v8_relay_desktop_first_byte_seconds",
+		"v8_relay_desktop_session_errors_total",
+	} {
+		if !strings.Contains(body, metric+" ") {
+			t.Fatalf("metrics missing %s: %s", metric, body)
+		}
 	}
 }
 

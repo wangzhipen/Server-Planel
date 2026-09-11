@@ -42,6 +42,8 @@ type ServerConfig struct {
 type relayMetrics struct {
 	authFailures, connectFailures, fallbackTotal, slowConsumers              atomic.Uint64
 	rxBytes, txBytes, activeAgents, activePanels, activeSessions, queueDepth atomic.Uint64
+	desktopSessions, desktopBytesRX, desktopBytesTX, desktopQueueDepth,
+	desktopFirstByteMicros, desktopSessionErrors atomic.Uint64
 }
 
 // Server is safe to mount below an existing HTTPS server. The standalone
@@ -192,6 +194,16 @@ func (s *Server) metricsHandler(w http.ResponseWriter, _ *http.Request) {
 	f("active_panels", m.activePanels.Load())
 	f("active_sessions", m.activeSessions.Load())
 	f("queue_depth", m.queueDepth.Load())
+	f("desktop_sessions_active", m.desktopSessions.Load())
+	f("desktop_bytes_rx_total", m.desktopBytesRX.Load())
+	f("desktop_bytes_tx_total", m.desktopBytesTX.Load())
+	f("desktop_queue_depth", m.desktopQueueDepth.Load())
+	if micros := m.desktopFirstByteMicros.Load(); micros > 0 {
+		_, _ = fmt.Fprintf(w, "v8_relay_desktop_first_byte_seconds %.6f\n", float64(micros)/1_000_000)
+	} else {
+		_, _ = fmt.Fprintln(w, "v8_relay_desktop_first_byte_seconds 0")
+	}
+	f("desktop_session_errors_total", m.desktopSessionErrors.Load())
 }
 
 func (s *Server) authenticateAgent(r *http.Request) (string, string, error) {
@@ -284,11 +296,18 @@ func (s *Server) agentWebSocket(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if err := s.broker.Send(ActorAgent, agentID, frame.SessionID, marshalFrame(frame)); err != nil {
+			if desktopTunnelFrame(frame) {
+				s.metrics.desktopSessionErrors.Add(1)
+			}
 			_ = write(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: err.Error()})
 			return
 		}
 		s.metrics.queueDepth.Store(s.broker.QueueDepth())
+		s.metrics.desktopQueueDepth.Store(s.broker.DesktopQueueDepth())
 		s.metrics.rxBytes.Add(uint64(len(frame.Payload) + len(frame.Binary)))
+		if desktopTunnelFrame(frame) {
+			s.metrics.desktopBytesRX.Add(uint64(len(frame.Payload) + len(frame.Binary)))
+		}
 	}
 }
 
@@ -327,17 +346,34 @@ func (s *Server) pumpAgent(ctx context.Context, agentID string, write func(proto
 }
 
 func (s *Server) pumpSession(ctx context.Context, actor Actor, owner, sessionID string, write func(protocol.TunnelFrame) error) {
+	started := time.Now()
+	firstDesktopByte := false
+	desktopSession := s.broker.IsDesktopSession(sessionID)
 	for {
 		raw, err := s.broker.Receive(ctx, actor, owner, sessionID)
 		if err != nil {
+			if desktopSession && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+				s.metrics.desktopSessionErrors.Add(1)
+			}
 			return
 		}
 		s.metrics.queueDepth.Store(s.broker.QueueDepth())
+		s.metrics.desktopQueueDepth.Store(s.broker.DesktopQueueDepth())
 		var frame protocol.TunnelFrame
 		if json.Unmarshal(raw, &frame) != nil {
 			frame = protocol.TunnelFrame{Type: "data", SessionID: sessionID, Payload: append([]byte(nil), raw...)}
 		}
+		if desktopSession && desktopTunnelFrame(frame) && frame.Type == "data" {
+			if !firstDesktopByte {
+				firstDesktopByte = true
+				s.metrics.desktopFirstByteMicros.Store(uint64(time.Since(started).Microseconds()))
+			}
+			s.metrics.desktopBytesTX.Add(uint64(len(frame.Payload) + len(frame.Binary)))
+		}
 		if write(frame) != nil {
+			if desktopSession && desktopTunnelFrame(frame) {
+				s.metrics.desktopSessionErrors.Add(1)
+			}
 			return
 		}
 	}
@@ -414,6 +450,10 @@ func (s *Server) panelWebSocket(w http.ResponseWriter, r *http.Request) {
 			owned[session.SessionID] = req.UserID
 			ownedMu.Unlock()
 			s.metrics.activeSessions.Add(1)
+			desktop := desktopChannel(req.ChannelType) || strings.EqualFold(req.Transport, "vnc") || strings.EqualFold(req.Transport, "rdp")
+			if desktop {
+				s.metrics.desktopSessions.Add(1)
+			}
 			// Forward the purpose-bound open to the Agent through the broker. The
 			// Panel receives its own acknowledgement below; the Agent must see the
 			// generated Relay session ID so both directions share one lease.
@@ -427,10 +467,13 @@ func (s *Server) panelWebSocket(w http.ResponseWriter, r *http.Request) {
 				_ = write(protocol.TunnelFrame{Type: "error", RequestID: frame.RequestID, Error: err.Error()})
 				continue
 			}
-			go func() {
+			go func(desktop bool) {
 				s.pumpSession(ctx, ActorPanel, req.UserID, session.SessionID, write)
 				s.metrics.activeSessions.Add(^uint64(0))
-			}()
+				if desktop {
+					s.metrics.desktopSessions.Add(^uint64(0))
+				}
+			}(desktop)
 			if write(protocol.TunnelFrame{Type: "open", SessionID: session.SessionID, RequestID: frame.RequestID, ChannelType: req.ChannelType, Purpose: frame.Purpose}) != nil {
 				return
 			}
@@ -455,11 +498,18 @@ func (s *Server) panelWebSocket(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if err := s.broker.Send(ActorPanel, userID, frame.SessionID, marshalFrame(frame)); err != nil {
+			if desktopTunnelFrame(frame) {
+				s.metrics.desktopSessionErrors.Add(1)
+			}
 			_ = write(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: err.Error()})
 			return
 		}
 		s.metrics.queueDepth.Store(s.broker.QueueDepth())
+		s.metrics.desktopQueueDepth.Store(s.broker.DesktopQueueDepth())
 		s.metrics.rxBytes.Add(uint64(len(frame.Payload) + len(frame.Binary)))
+		if desktopTunnelFrame(frame) {
+			s.metrics.desktopBytesRX.Add(uint64(len(frame.Payload) + len(frame.Binary)))
+		}
 	}
 }
 
@@ -562,3 +612,7 @@ func validRelayFrame(frame protocol.TunnelFrame) bool {
 	return frame.SessionID != "" && frame.Type != "" && len(frame.Payload) <= 1<<20 && len(frame.Binary) <= 1<<20
 }
 func marshalFrame(frame protocol.TunnelFrame) []byte { raw, _ := json.Marshal(frame); return raw }
+
+func desktopTunnelFrame(frame protocol.TunnelFrame) bool {
+	return desktopChannel(frame.ChannelType) || strings.EqualFold(frame.Purpose, "vnc") || strings.EqualFold(frame.Purpose, "rdp")
+}
