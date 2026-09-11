@@ -1,6 +1,6 @@
 {
-  "frontendVersion": "v8.9.9-vnc-r14",
-  "buildCommit": "933af83495207bf989e554090bab8eb5e6588244",
+  "frontendVersion": "v8.8.1",
+  "buildCommit": "dev",
   "apiContractHash": "45e609a196170c206be7be453ee045761ccbc403b465aaaaee8b6436be9856a7",
   "assetHash": "ca42ca7948743d365278001854384aa4f2fa9a053ae1903733d53f8c08bccfe7",
   "featureManifestHash": "2f8c0c6eb713aae866821a59ce26e3b38307d96e9f15274595c2010d00ca9008",
