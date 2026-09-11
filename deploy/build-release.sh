@@ -16,6 +16,7 @@ test -f frontend/dist/index.html
 mkdir -p web/static/react
 cp -R frontend/dist/. web/static/react/
 SERVER_PANEL_VERSION="$VERSION" SERVER_PANEL_COMMIT="$COMMIT" SERVER_PANEL_BUILD_TIME="$BUILD_TIME" go run ./cmd/manifestgen
+go run ./cmd/contractgate
 FRONTEND_HASH=$(sed -n 's/.*"assetHash": *"\([^"]*\)".*/\1/p' web/static/frontend-manifest.json)
 CONTRACT_HASH=$(sed -n 's/.*"apiContractHash": *"\([^"]*\)".*/\1/p' web/static/frontend-manifest.json)
 FEATURE_HASH=$(sed -n 's/.*"featureManifestHash": *"\([^"]*\)".*/\1/p' web/static/frontend-manifest.json)
@@ -30,4 +31,5 @@ cp -R web "$OUT/web"
 sha256sum "$OUT/server-panel" "$OUT/server-panel-agent" "$OUT/server-panelctl" > "$OUT/SHA256SUMS"
 printf '%s\n' "$VERSION" > "$OUT/VERSION"
 printf '{"version":"%s","commit":"%s","buildTime":"%s","binaryHash":"%s","frontendHash":"%s","contractHash":"%s","featureManifestHash":"%s","schemaVersion":%s,"agentProtocol":"v8"}\n' "$VERSION" "$COMMIT" "$BUILD_TIME" "$(sha256sum "$OUT/server-panel" | awk '{print $1}')" "$FRONTEND_HASH" "$CONTRACT_HASH" "$FEATURE_HASH" "$SCHEMA_VERSION" > "$OUT/release-manifest.json"
+go run ./cmd/releasegate -root "$OUT"
 echo "release built at $OUT"

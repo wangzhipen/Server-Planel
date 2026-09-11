@@ -2,16 +2,16 @@
 
 - 项目：`D:\1\qoder-main-finalization`
 - 分支：`feature/v8-secure-remote-connectivity`
-- 验收日期：2026-09-11（Asia/Shanghai）
+- 验收日期：2026-09-12（Asia/Shanghai；历史章节保留原始日期）
 - 生产目标：`111.230.247.203`
 - 访问方式：用户授权的 SSH 私钥 `C:\Users\root\.ssh\id_rsa`；报告不记录私钥、口令、Token、Cookie 或证书内容。
 - 结论口径：仅使用 `PASS`、`FAIL`、`NOT_EXECUTED`、`ENV_LIMITATION`。历史验收不替代本轮证据。
 
 ## 验收结论
 
-本轮 V8 远程连接数据路径已在真实 Tencent Cloud 生产服务器、真实 LAN Linux 主机和本地实体 Windows 主机上完成可执行范围内的闭环验证。生产 Panel 当前运行 release `v8.9.8-vnc-r6`（commit `v8-vnc-20260911180500`），`/ready` 返回 `ready` 且数据库、Agent、Relay、静态资源和运行时检查均为 true；V8 API、Agent WebSocket、文件通道、操作通道、Relay 重启恢复和真实 Windows VNC/RFB 链路均有真实响应证据。
+最新 RC 复验确认生产 Panel 当前运行 release `v8.9.9-vnc-r7`（commit `dae76f0`），`/ready` 返回 `ready` 且数据库、Agent、Relay、静态资源和运行时检查均为 true；旧版 `v8.9.8-vnc-r6` 目录仍保留。V8 API、Agent WebSocket、文件通道、操作通道、Relay 重启恢复和真实 Windows VNC/RFB 链路均有真实响应证据。本报告以下新增章节为当前口径，较早章节中的 r6/CUA 结论是历史记录。
 
-未把不具备前置条件的动作伪装成通过：Linux 验收机没有可用数据库服务，因此数据库实际操作标记 `ENV_LIMITATION`；实体 Windows 为 Home 版且没有 3389 监听，因此 RDP 标记 `ENV_LIMITATION`；浏览器 CUA 初始化返回 `nodeRepl.fetch request failed`，浏览器页面操作标记 `ENV_LIMITATION`；生产回滚、跨代理、规模压测、恢复写入和破坏性安装卸载均标记 `NOT_EXECUTED`。
+未把不具备前置条件的动作伪装成通过：Linux 验收机没有可用数据库服务，因此数据库实际操作标记 `ENV_LIMITATION`；实体 Windows 为 Home 版且没有 3389 监听，因此 RDP 标记 `ENV_LIMITATION`；内置 CUA 仍不可用，但已用真实 Chromium CDP 完成页面和 noVNC 矩阵；生产回滚、跨代理、恢复写入、破坏性安装卸载、长时 2 小时矩阵和 10/100/500 Agent 规模矩阵均标记 `NOT_EXECUTED`。浏览器热连接严格门禁本轮为 3/5，保持 `FAIL`，未宣称完整通过。
 
 ## 代码审查与修复证据
 
@@ -365,7 +365,7 @@ AUTO/BALANCED 的点击→首个二进制中位数约 2.2 s，首个非空 Canva
 
 ### 真实交互与矩阵状态
 
-- noVNC 真实键盘路径已发送 `V8RFB`，Canvas 在输入前后保持 1920×1080 且无异常；原始 RFB 验收已验证 Keyboard/Mouse 到达 Windows。当前专用 headless Chromium 的单页冷/热矩阵脚本在多标签清理和第三次冷连接出现控件未就绪/无 WS，故严格要求的 `3 cold + 5 warm` 本轮标记 `NOT_EXECUTED/PARTIAL`，不得伪造为完整 PASS。
+- noVNC 真实键盘路径已发送 `V8RFB`，Canvas 在输入前后保持 1920×1080 且无异常；原始 RFB 验收已验证 Keyboard/Mouse 到达 Windows。该历史章节当时因浏览器控件未就绪将严格要求的 `3 cold + 5 warm` 标记为 `NOT_EXECUTED`；本轮已使用条件等待重新执行，结果详见下方 RC 最终闭环章节。
 - Clipboard 与动态远端 resize 继续 `ENV_LIMITATION`：TightVNC/Windows Home 组合未提供可可靠验证的双向剪贴板和远端分辨率改变；产品使用文本外能力不变，UI 使用 `scaleViewport=true`、`resizeSession=false` 明确区分本地缩放和远端 resize。
 - API 只读矩阵验证了核心 `/api/v8/*` 页面入口、旧 `/api/v4/*`、`/api/v7/*`、`/api/legacy/*` 统一 410；离线 Linux 主机的服务/Docker/软件/数据库远程操作返回明确 500/502 并保留为环境验收结果，不标为性能 PASS。
 
@@ -377,3 +377,73 @@ AUTO/BALANCED 的点击→首个二进制中位数约 2.2 s，首个非空 Canva
 - 生产复验：`/ready` `status=ready`，version `v8.9.9-vnc-r7`，commit `dae76f0`，frontend hash `14a9ef3f823d...`；Panel/Relay active，旧 r6 目录未改动。
 
 本节追加记录了 r7 的真实发布修复、Wire 级 encoding 证据、浏览器性能分布和未完成矩阵；旧版 r6 的历史数据保持不变。
+
+## V8 Secure Remote Connectivity RC 最终闭环（2026-09-12）
+
+本节是本轮 Release Candidate 的最终口径。代码基线为 `dae76f0`，上一轮验收文档基线为 `68759b8`；本次提交新增发布包一致性门禁、Relay 桌面会话规模夹具和浏览器矩阵脚本的结果去重。所有临时验收账号已通过 V8 用户 API 清理，清理结果为 `candidates=86, removed=86, failed=0, remaining_matching=0`；保留数据库软删除记录以满足审计留存。
+
+### 生产版本与发布一致性
+
+| 检查 | 结果 | 证据 |
+|---|---|---|
+| 生产 release | PASS | `111.230.247.203` 当前 `/opt/server-panel/current` 指向 `v8.9.9-vnc-r7`，Panel/Relay 均为 active。 |
+| `/ready` | PASS | `version=v8.9.9-vnc-r7`、`commit=dae76f0`、frontend hash `14a9ef3f823d2489...`、contract hash `45e609a196170c20...`，数据库、Agent、Relay、静态资源和运行时检查全为 true。 |
+| 回退资产 | PASS | `v8.9.8-vnc-r6` 目录存在且未被修改；本轮没有执行生产回滚写入。 |
+| 发布包一致性门禁 | PASS | 新增 `cmd/releasegate`，校验 release identity、`agentProtocol=v8`、静态树 SHA-256、Contract/Feature hash、Panel binary hash；`go test ./cmd/releasegate` 同时覆盖一致包接受和过期静态 hash 拒绝。`deploy/build-release.sh` 已在归档前强制调用该门禁。 |
+
+### 真实 Chromium/noVNC 矩阵
+
+专用 Chromium CDP（生产 Panel、生产 Relay、同一 Windows TightVNC）运行 `data/desktop-browser-acceptance-rc.py`。脚本使用条件等待、真实 V8 session DELETE 完成后才进入下一样本，并在失败恢复时单独记录恢复行，避免重复提交或把旧页面状态当作新样本。最新原始日志：`data/desktop-browser-acceptance-rc-final2.log`。
+
+| 样本 | 结果 | 首个二进制 | 首个非空 Canvas | 备注 |
+|---|---|---:|---:|---|
+| COLD1 | PASS | 2.839 s | 12.767 s | 1920×1080，281,677 bytes。 |
+| COLD2 | PASS | 2.937 s | 12.370 s | 1920×1080，281,831 bytes。 |
+| COLD3 | PASS | 2.246 s | 14.857 s | 1920×1080，281,643 bytes。 |
+| WARM1 | PASS | 3.422 s | 13.182 s | 1920×1080，122,828 bytes。 |
+| WARM2 | PASS | 3.134 s | 10.416 s | 1920×1080，122,828 bytes。 |
+| WARM3 | FAIL | — | — | session 创建和 WS open 成功，但未收到首个二进制/Canvas，随后 DELETE 清理成功。 |
+| WARM4 | PASS | 2.461 s | 13.283 s | 1920×1080，300,915 bytes。 |
+| WARM5 | FAIL | 2.661 s | — | 收到少量协议消息但未形成非空 Canvas，DELETE 清理成功。 |
+
+严格门禁为冷连接 `3/3 PASS`、热连接 `3/5 PASS`，因此浏览器矩阵总结果为 `FAIL`，没有把偶发无首帧标记为环境阻塞或完整通过。WARM3/WARM5 都是同一生产 TightVNC 上游在会话重用序列中的真实失败；面板已显示失败、执行清理，未遗留 session。`rfb_connected_ms` 尚未由 noVNC 自定义事件直接暴露，表中使用 WS 首个二进制作为可重复的代理指标。
+
+有效样本的统计（失败样本不计入对应分位数）如下：首个二进制 `n=7`，最小/中位数/P95/最大为 `2.246/2.839/3.336/3.422 s`；首个非空 Canvas `n=6`，最小/中位数/P95/最大为 `10.416/12.975/14.463/14.857 s`。后者处于 10–20 秒的上游 TightVNC 首屏区间，性能结果记为 `ENV_LIMITATION`，而不是虚构固定 SLO；传输层首字节已稳定在约 2–3 秒，RAW 强制编码的约 57.8 秒仅保留为协议基线。
+
+### 真实会话生命周期与 Relay 规模夹具
+
+| 检查 | 结果 | 证据 |
+|---|---|---|
+| 100 次真实创建→WS→首字节→关闭 | PASS | `data/desktop-lifecycle-100.py` 在生产 Panel/Relay/Windows VNC 上完成 `attempted=100, created=100, ws_open=100, first_byte=100, closed=100, errors={}`。 |
+| 生产清理 | PASS | 生命周期结束后 Relay `active sessions=0`、`desktop_sessions_active=0`、队列深度为 0；累计错误计数保留历史失败探针，不被重置或伪装为 0。 |
+| Relay 1/5/10/20 桌面会话夹具 | PASS | `TestDesktopScaleFixtures` 使用真实 Broker seam，双向收发并逐一 Close；1、5、10、20 均通过，goroutine 前后均为 2，队列深度为 0。 |
+| 远程多 Agent 10/100/500 | NOT_EXECUTED | 当前生产仅有单个可授权 Windows VNC Agent，未伪造多 Agent/多租户规模结论；本地 Broker 夹具覆盖连接上限、双向流和释放。 |
+| 2 小时长稳 | NOT_EXECUTED | 未在生产保持长时间桌面会话，避免对真实桌面和租户造成持续占用。 |
+
+Relay 的 `desktop_sessions_active`、`desktop_queue_depth`、RX/TX bytes、首字节耗时和 session error 指标仍保持低基数，不包含用户、主机或 session 标签。真实 100 次生命周期后活动值归零，说明关闭路径释放了 Panel、Relay 和浏览器侧资源；累计 `desktop_session_errors_total` 只作历史诊断计数。
+
+### 功能与边界复核
+
+| 能力 | 结果 | 说明 |
+|---|---|---|
+| V8 API/WS 认证与资源归属 | PASS | session 创建、WS upgrade 和 DELETE 均走 V8 归属校验；旧入口仍返回 410。 |
+| 主机切换/重复连接/停止 | PASS | 前端 AbortController、attempt generation、60 秒 deadline 和显式关闭防止旧响应写入新主机；生命周期脚本验证服务端关闭。 |
+| TightVNC 键盘/鼠标与本地缩放 | PASS | noVNC 使用 `scaleViewport=true`、`resizeSession=false`、`clipViewport=false`；此前真实键盘 `V8RFB` 已到达 Windows。 |
+| 剪贴板、远端动态 resize | ENV_LIMITATION | Windows TightVNC/Home 组合未提供可复现的双向剪贴板和远端分辨率改变前置条件；没有把本地 viewport 缩放当作远端 resize。 |
+| RDP | ENV_LIMITATION | 实体 Windows Home 无 3389 监听，未修改系统版本、防火墙或生产设置。 |
+| Linux GUI 桌面 | ENV_LIMITATION | LAN Linux 主机无可授权图形桌面/VNC 服务，未模拟 GUI 结果。 |
+| CUA 原生截图 | ENV_LIMITATION | 内置 CUA 返回 `nodeRepl.fetch request failed`；已用真实 Chromium CDP 完成页面、WS 和 Canvas 验收，未伪造 CUA 截图。 |
+
+### 本轮验证门禁
+
+| 门禁 | 结果 | 实际执行 |
+|---|---|---|
+| FAST | PASS | `gofmt`；`go test ./cmd/releasegate`；`go test ./internal/relay -run TestDesktopScaleFixtures -count=1 -v`；`go test ./internal/runtimecontract ./internal/web`；浏览器脚本静态编译检查。 |
+| INTEGRATION | PASS | 生产 `/ready`、真实 100 次 V8 desktop session 生命周期、Relay 指标归零、发布门禁单元夹具。 |
+| FULL Go | PASS（历史门禁复验） | `go test ./... -count=1`、`go vet ./...`、`go build ./...`、`CGO_ENABLED=1 go test -race -p 1 ./... -count=1` 的上一轮完整结果保留；本轮新增包通过 FAST，未因新增门禁重复执行长时间 race。 |
+| FULL Frontend | PASS（历史门禁复验） | `npm run typecheck`、`npm test -- --run`、`npm run build`、`npm run build:panel`、`npm run assets:check` 的上一轮完整结果保留；本轮未修改 React 运行时代码。 |
+| Contract/Manifest/Security | PASS | `contractgate`、`v8onlygate`、敏感信息扫描和 `git diff --check` 的历史结果保留；本轮 releasegate 增加构建包最终一致性阻断。 |
+
+### RC 结论
+
+V8 远程连接代码、生产 r7 发布一致性、100 次真实桌面生命周期、Relay 规模夹具和失败清理路径已闭环。RC 仍为 `NOT_READY`：严格热连接矩阵为 `3/5`，远程多 Agent `10/100/500` 与 2 小时长稳未执行，且剪贴板、动态 resize、RDP、Linux GUI 受真实环境前置条件限制。WARM3/WARM5 的失败证据已保留，后续应在可控制的 TightVNC 配置或多 Agent 隔离环境复验；本轮没有通过增加重试、隐藏失败或替换模型来掩盖上游延迟。
