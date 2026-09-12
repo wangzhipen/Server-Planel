@@ -204,13 +204,15 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 		// the loopback target from the capability snapshot and carries it over
 		// the authenticated Agent tunnel.
 		session.Target = desktop.Target
+		session.TargetMode = string(desktop.TargetSpec.Mode)
 		defer h.Desktop.Close(desktopID)
 		if h.Agents == nil {
 			http.Error(writer, "desktop capability unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		record, readErr := h.Agents.ByHost(request.Context(), hostID)
-		if readErr != nil || record.Status != "online" || !desktopPurposeAvailable(record.Identity.RemoteDesktop, purpose) {
+		lanTarget := desktop.TargetSpec.Mode == remote.TargetLAN
+		if readErr != nil || record.Status != "online" || (!lanTarget && !desktopPurposeAvailable(record.Identity.RemoteDesktop, purpose)) {
 			http.Error(writer, "desktop protocol unavailable", http.StatusConflict)
 			return
 		}

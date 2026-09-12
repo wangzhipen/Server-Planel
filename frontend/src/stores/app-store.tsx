@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useMemo, useState, useEffect, t
 import { appPath, appRelativePath } from "@/app/routes";
 
 const HOST_STORAGE_KEY = "server-panel-selected-host";
-const HOST_SECTIONS = new Set(["monitor", "terminal", "files", "transfers", "services", "processes", "ports", "software", "cron", "network", "docker", "compose", "websites", "database", "backups", "diagnostic"]);
+const HOST_SECTIONS = new Set(["monitor", "terminal", "files", "transfers", "services", "processes", "ports", "software", "cron", "network", "docker", "compose", "websites", "database", "backups", "diagnostic", "remote-desktop"]);
 
 export interface HostContextResetDetail { previousHostId: string; currentHostId: string; status?: number; }
 export interface SetHostOptions { syncUrl?: boolean; }
@@ -97,6 +97,18 @@ function syncHostUrl(hostId: string) {
   }
   const workspaceMatch = relative.match(/^\/hosts\/[^/]+(?:\/([^/]+))?/);
   const globalSection = relative.match(/^\/([^/]+)$/);
+  // Remote desktop is a global product route with a selected host. Keep the
+  // route stable while synchronizing the host in the query string; converting
+  // it to /hosts/:id/overview would unmount the desktop UI before it can load.
+  if (!workspaceMatch && globalSection?.[1] === "remote-desktop") {
+    const url = new URL(window.location.href);
+    url.searchParams.set("hostId", hostId);
+    if (url.href !== window.location.href) {
+      window.history.replaceState({}, "", url.href);
+      window.dispatchEvent(new CustomEvent<{ path: string }>("server-panel:navigate", { detail: { path: url.pathname + url.search } }));
+    }
+    return;
+  }
   const section = workspaceMatch?.[1] || (globalSection && HOST_SECTIONS.has(globalSection[1]) ? globalSection[1] : "overview");
   const nextRelative = `/hosts/${encodeURIComponent(hostId)}/${section}`;
   const nextPath = appPath(nextRelative);

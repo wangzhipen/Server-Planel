@@ -87,6 +87,7 @@
     return hostRequest(path, hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload));
   }
   function getDesktopCapabilities(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/desktop/capabilities", "{hostId}", hostID), hostID, options); }
+  function getDesktopStatus(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/desktop/status", "{hostId}", hostID) + querySuffix(options && options.query), hostID, options); }
   function createDesktopSession(hostID, payload, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/desktop/sessions", "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getDesktopSession(sessionID, options) { return request(pathWithID("/api/v8/desktop/sessions/{sessionId}", "{sessionId}", sessionID), options); }
   function closeDesktopSession(sessionID, options) { return request(pathWithID("/api/v8/desktop/sessions/{sessionId}", "{sessionId}", sessionID), Object.assign({}, options, { method: "DELETE" })); }
@@ -256,6 +257,6 @@
     getBackupOverview: getBackupOverview, listBackupArtifacts: listBackupArtifacts, getBackupArtifact: getBackupArtifact, downloadBackupArtifact: downloadBackupArtifact, createBackupArtifact: createBackupArtifact, verifyBackupArtifact: verifyBackupArtifact, deleteBackupArtifact: deleteBackupArtifact,
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
-    contractHash: "07d404c337bb0f1f351b2ca3f03ddf564b96e74a327b88363afd23073940fd28"
+    contractHash: "dcdc95938e05c4213d511c5ff45bc79a798dfbf179a25450f2d3160e4f1d76c9"
   });
 })(globalThis);

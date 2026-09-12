@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +15,56 @@ import (
 )
 
 type DesktopProtocol string
+
+type DesktopTargetMode string
+
+const (
+	TargetLocal DesktopTargetMode = "local"
+	TargetLAN   DesktopTargetMode = "lan"
+)
+
+// DesktopTarget is the user-visible target selector. The resolved address is
+// kept only in the short-lived server session; the browser never chooses a
+// socket address directly.
+type DesktopTarget struct {
+	Mode DesktopTargetMode `json:"mode"`
+	Host string            `json:"host,omitempty"`
+	Port int               `json:"port"`
+}
+
+const (
+	ReasonDesktopReady       = "DESKTOP_READY"
+	ReasonAgentOffline       = "AGENT_OFFLINE"
+	ReasonRelayOffline       = "RELAY_OFFLINE"
+	ReasonTargetInvalid      = "TARGET_INVALID"
+	ReasonTargetUnreachable  = "TARGET_UNREACHABLE"
+	ReasonVNCNotInstalled    = "VNC_NOT_INSTALLED"
+	ReasonVNCServiceStopped  = "VNC_SERVICE_STOPPED"
+	ReasonVNCListenerMissing = "VNC_LISTENER_MISSING"
+	ReasonVNCRFBFailed       = "VNC_RFB_FAILED"
+	ReasonVNCCredential      = "VNC_CREDENTIAL_MISSING"
+	ReasonVNCAuthFailed      = "VNC_AUTH_FAILED"
+	ReasonRDPUnsupported     = "RDP_UNSUPPORTED"
+	ReasonNoGUI              = "NO_GUI"
+)
+
+// RemoteDesktopStatus is the single backend truth consumed by the product UI.
+type RemoteDesktopStatus struct {
+	HostID              string
+	AgentOnline         bool
+	Transport           string
+	RelayOnline         bool
+	RecommendedProtocol DesktopProtocol
+	Target              DesktopTarget
+	VNC                 ProtocolCapability
+	RDP                 ProtocolCapability
+	DesktopReady        bool
+	State               string
+	ReasonCode          string
+	Reason              string
+	UpdatedAt           time.Time
+	Revision            int64
+}
 
 const (
 	ProtocolAuto DesktopProtocol = "auto"
@@ -38,6 +89,7 @@ type Session struct {
 	Status        string          `json:"status"`
 	WebSocketPath string          `json:"websocketPath"`
 	Target        string          `json:"-"`
+	TargetSpec    DesktopTarget   `json:"-"`
 	Width         int             `json:"width,omitempty"`
 	Height        int             `json:"height,omitempty"`
 	Credential    Credential      `json:"-"`
@@ -63,6 +115,7 @@ var (
 	ErrInvalidProtocol      = errors.New("invalid desktop protocol")
 	ErrSessionUnavailable   = errors.New("desktop session unavailable")
 	ErrProvisionUnavailable = errors.New("desktop provisioning unavailable")
+	ErrInvalidTarget        = errors.New("desktop target is invalid")
 )
 
 type Desktop struct {
@@ -103,6 +156,10 @@ func SelectCapability(osName string, rdp, vnc bool) Capability {
 	return Capability{Reason: "no local desktop service"}
 }
 func (d *Desktop) Open(ctx context.Context, user hosts.User, hostID string, requested DesktopProtocol, cap Capability, cred Credential) (Session, error) {
+	return d.OpenWithTarget(ctx, user, hostID, requested, cap, cred, DesktopTarget{Mode: TargetLocal})
+}
+
+func (d *Desktop) OpenWithTarget(ctx context.Context, user hosts.User, hostID string, requested DesktopProtocol, cap Capability, cred Credential, target DesktopTarget) (Session, error) {
 	if ctx != nil {
 		if err := ctx.Err(); err != nil {
 			return Session{}, err
@@ -122,18 +179,25 @@ func (d *Desktop) Open(ctx context.Context, user hosts.User, hostID string, requ
 		protocol = requested
 	}
 	allowed := false
-	for _, p := range cap.AvailableProtocols {
-		if p == protocol {
-			allowed = true
+	if target.Mode == TargetLAN {
+		allowed = protocol == ProtocolRDP || protocol == ProtocolVNC
+	} else {
+		for _, p := range cap.AvailableProtocols {
+			if p == protocol {
+				allowed = true
+			}
 		}
 	}
-	if !cap.Supported || !allowed || protocol == ProtocolAuto {
+	if (!cap.Supported && target.Mode != TargetLAN) || !allowed || protocol == ProtocolAuto {
 		return Session{}, ErrUnsupportedProtocol
 	}
 	provider := providerFor(protocol)
-	target := targetFor(protocol, cap)
-	if provider == nil || provider.ValidateTarget(target) != nil {
+	resolved, targetErr := ResolveDesktopTarget(ctx, target, protocol, cap)
+	if provider == nil {
 		return Session{}, ErrUnavailable
+	}
+	if targetErr != nil {
+		return Session{}, targetErr
 	}
 	b := make([]byte, 18)
 	if _, err := rand.Read(b); err != nil {
@@ -146,10 +210,60 @@ func (d *Desktop) Open(ctx context.Context, user hosts.User, hostID string, requ
 	// only needs the credential long enough to create the request and must not
 	// retain it in the server-side session map.
 	_ = cred
-	s := Session{ID: base64.RawURLEncoding.EncodeToString(b), UserID: user.ID, HostID: hostID, Protocol: protocol, Provider: provider.Name(), Status: "connecting", WebSocketPath: "/ws/v8/desktop/" + base64.RawURLEncoding.EncodeToString(b), Target: target, Width: 1280, Height: 720, CreatedAt: now, ExpiresAt: now.Add(15 * time.Minute)}
+	if target.Mode == "" {
+		target.Mode = TargetLocal
+	}
+	s := Session{ID: base64.RawURLEncoding.EncodeToString(b), UserID: user.ID, HostID: hostID, Protocol: protocol, Provider: provider.Name(), Status: "connecting", WebSocketPath: "/ws/v8/desktop/" + base64.RawURLEncoding.EncodeToString(b), Target: resolved, TargetSpec: target, Width: 1280, Height: 720, CreatedAt: now, ExpiresAt: now.Add(15 * time.Minute)}
 	d.sessions[s.ID] = s
 	d.mu.Unlock()
 	return s, nil
+}
+
+// ResolveDesktopTarget applies the protocol port policy and network ACL
+// before a session is created. LAN mode resolves DNS once and stores the
+// concrete address for the short-lived session, preventing a later DNS
+// rebinding from changing the destination.
+func ResolveDesktopTarget(ctx context.Context, target DesktopTarget, protocol DesktopProtocol, cap Capability) (string, error) {
+	if target.Mode == "" {
+		target.Mode = TargetLocal
+	}
+	port := target.Port
+	if port == 0 {
+		if protocol == ProtocolRDP {
+			port = 3389
+		} else {
+			port = 5900
+			if item, ok := cap.Protocols[ProtocolVNC]; ok && item.Port > 0 {
+				port = item.Port
+			}
+		}
+	}
+	switch protocol {
+	case ProtocolRDP:
+		if port != 3389 {
+			return "", ErrInvalidTarget
+		}
+	case ProtocolVNC:
+		if port != 5900 && port != 5901 {
+			return "", ErrInvalidTarget
+		}
+	default:
+		return "", ErrInvalidTarget
+	}
+	if target.Mode == TargetLocal {
+		return net.JoinHostPort("127.0.0.1", fmt.Sprint(port)), nil
+	}
+	if target.Mode != TargetLAN || strings.TrimSpace(target.Host) == "" {
+		return "", ErrInvalidTarget
+	}
+	policy := DefaultTargetPolicy()
+	policy.AllowPrivate = true
+	policy.AllowedPorts = []PortRange{{Min: port, Max: port}}
+	resolved, err := policy.ValidateTarget(ctx, net.JoinHostPort(strings.TrimSpace(target.Host), fmt.Sprint(port)))
+	if err != nil || !resolved.Address.IsPrivate() || resolved.Address.IsLoopback() {
+		return "", ErrInvalidTarget
+	}
+	return FormatTarget(resolved), nil
 }
 
 // SweepExpired removes expired sessions and their sensitive in-memory

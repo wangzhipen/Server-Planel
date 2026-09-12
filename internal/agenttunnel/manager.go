@@ -326,7 +326,8 @@ func (m *Manager) OpenContext(ctx context.Context, session agentsession.Session)
 		openFrame.Payload = MarshalPayload(struct {
 			Target string `json:"target"`
 			Scheme string `json:"scheme,omitempty"`
-		}{Target: session.Target, Scheme: session.TargetScheme})
+			Mode   string `json:"mode,omitempty"`
+		}{Target: session.Target, Scheme: session.TargetScheme, Mode: session.TargetMode})
 	}
 	if err := peer.write(openFrame); err != nil {
 		m.Close(session.ID)

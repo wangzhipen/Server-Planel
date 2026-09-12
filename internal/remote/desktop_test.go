@@ -1,10 +1,28 @@
 package remote
 
 import (
+	"context"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"testing"
 	"time"
 )
+
+func TestResolveDesktopTargetLocalAndLAN(t *testing.T) {
+	local, err := ResolveDesktopTarget(context.Background(), DesktopTarget{Mode: TargetLocal}, ProtocolVNC, Capability{})
+	if err != nil || local != "127.0.0.1:5900" {
+		t.Fatalf("local target=%q err=%v", local, err)
+	}
+	lan, err := ResolveDesktopTarget(context.Background(), DesktopTarget{Mode: TargetLAN, Host: "10.20.30.40", Port: 5900}, ProtocolVNC, Capability{})
+	if err != nil || lan != "10.20.30.40:5900" {
+		t.Fatalf("LAN target=%q err=%v", lan, err)
+	}
+	if _, err := ResolveDesktopTarget(context.Background(), DesktopTarget{Mode: DesktopTargetMode("public"), Host: "10.20.30.40", Port: 5900}, ProtocolVNC, Capability{}); err == nil {
+		t.Fatal("unknown target mode accepted")
+	}
+	if _, err := ResolveDesktopTarget(context.Background(), DesktopTarget{Mode: TargetLAN, Host: "169.254.169.254", Port: 5900}, ProtocolVNC, Capability{}); err == nil {
+		t.Fatal("metadata target accepted")
+	}
+}
 
 type desktopHosts struct{}
 

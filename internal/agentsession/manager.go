@@ -48,6 +48,7 @@ type Session struct {
 	ID, UserID, HostID, AgentID string
 	Target                      string
 	TargetScheme                string
+	TargetMode                  string
 	RequestID                   string
 	Generation                  uint64
 	ChannelType                 string

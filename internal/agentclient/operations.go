@@ -42,6 +42,7 @@ type Operations struct {
 	httpSessions     map[string]httpSession
 	files            fileaccess.Policy
 	targets          remote.TargetPolicy
+	desktopTargets   remote.TargetPolicy
 	// desktopDial is injectable only for lifecycle tests; production uses a
 	// bounded net.Dialer so every provider socket is owned by the session.
 	desktopDial func(context.Context, string) (net.Conn, error)
@@ -111,7 +112,13 @@ type databaseSession struct {
 const desktopChunkSize = 256 * 1024
 
 func NewOperations(policy fileaccess.Policy) *Operations {
-	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, softwareSessions: map[string]*softwareSession{}, dockerSessions: map[string]*dockerSession{}, databaseSessions: map[string]*databaseSession{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, desktopLeases: map[string]*desktopLease{}, desktopPending: map[string]*pendingDesktop{}, tcpSessions: map[string]*tcpSession{}, httpSessions: map[string]httpSession{}, files: policy, targets: remote.DefaultTargetPolicy()}
+	desktopPolicy := remote.DefaultTargetPolicy()
+	// Desktop LAN mode is still bounded to private addresses and the fixed
+	// RDP/VNC ports; it is separate from the generic TCP policy so opening a
+	// desktop cannot become an arbitrary browser TCP proxy.
+	desktopPolicy.AllowPrivate = true
+	desktopPolicy.AllowedPorts = []remote.PortRange{{Min: 3389, Max: 3389}, {Min: 5900, Max: 5901}}
+	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, softwareSessions: map[string]*softwareSession{}, dockerSessions: map[string]*dockerSession{}, databaseSessions: map[string]*databaseSession{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, desktopLeases: map[string]*desktopLease{}, desktopPending: map[string]*pendingDesktop{}, tcpSessions: map[string]*tcpSession{}, httpSessions: map[string]httpSession{}, files: policy, targets: remote.DefaultTargetPolicy(), desktopTargets: desktopPolicy}
 }
 
 func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
@@ -244,6 +251,7 @@ type tcpOpenRequest struct {
 
 type desktopOpenRequest struct {
 	Target string `json:"target"`
+	Mode   string `json:"mode,omitempty"`
 }
 
 func (o *Operations) tcpOpen(parent context.Context, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
@@ -501,8 +509,12 @@ func (o *Operations) desktopOpenWithContext(ctx context.Context, cancel context.
 			request.Target = "127.0.0.1:5900"
 		}
 	}
-	target, targetErr := o.targets.ValidateTarget(ctx, request.Target)
-	if targetErr != nil || !target.Address.IsLoopback() {
+	policy := o.targets
+	if strings.EqualFold(strings.TrimSpace(request.Mode), "lan") {
+		policy = o.desktopTargets
+	}
+	target, targetErr := policy.ValidateTarget(ctx, request.Target)
+	if targetErr != nil {
 		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Generation: frame.Generation, Purpose: frame.Purpose, Error: "desktop target is not allowed"})
 		return
 	}

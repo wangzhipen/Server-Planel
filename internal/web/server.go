@@ -529,7 +529,10 @@ func v8RoutePermission(path, method string) (string, bool) {
 	if strings.HasPrefix(path, "/ws/v8/") && method == http.MethodGet {
 		return "host-access", true
 	}
-	if strings.HasPrefix(path, "/api/v8/hosts/") && (strings.HasSuffix(path, "/desktop/capabilities") || strings.HasSuffix(path, "/desktop/sessions") || strings.HasSuffix(path, "/desktop/provision")) {
+	if strings.HasPrefix(path, "/api/v8/hosts/") && strings.HasSuffix(path, "/desktop/provision") && method == http.MethodPost {
+		return "admin", true
+	}
+	if strings.HasPrefix(path, "/api/v8/hosts/") && (strings.HasSuffix(path, "/desktop/capabilities") || strings.HasSuffix(path, "/desktop/status") || strings.HasSuffix(path, "/desktop/sessions")) {
 		if method == http.MethodGet || method == http.MethodPost {
 			return "host-access", true
 		}

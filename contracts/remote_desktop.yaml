@@ -6,6 +6,11 @@ routes:
     path: /api/v8/hosts/{hostId}/desktop/capabilities
     response: V8DesktopCapabilities
     permission: host-access
+  - name: desktop.status
+    method: GET
+    path: /api/v8/hosts/{hostId}/desktop/status
+    response: V8RemoteDesktopStatus
+    permission: host-access
   - name: desktop.sessions.create
     method: POST
     path: /api/v8/hosts/{hostId}/desktop/sessions
@@ -27,7 +32,7 @@ routes:
     path: /api/v8/hosts/{hostId}/desktop/provision
     request: V8DesktopProvisionRequest
     response: V8DesktopProvisionResult
-    permission: host-access
+    permission: admin
   - name: desktop.websocket
     method: GET
     path: /ws/v8/desktop/{sessionId}
@@ -53,6 +58,27 @@ schema:
       recommendedProtocol: string
       protocols: object
       reason: string
+  DesktopTarget:
+    fields:
+      mode: string
+      host: string?
+      port: integer
+  V8RemoteDesktopStatus:
+    fields:
+      hostId: string
+      agentOnline: boolean
+      transport: string
+      relayOnline: boolean
+      recommendedProtocol: string
+      target: DesktopTarget
+      vnc: object
+      rdp: object
+      desktopReady: boolean
+      state: string
+      reasonCode: string
+      reason: string
+      updatedAt: string
+      revision: integer
   V8DesktopSessionRequest:
     fields:
       protocol: string
@@ -61,6 +87,7 @@ schema:
       domain: string
       width: integer
       height: integer
+      target: DesktopTarget?
   V8DesktopSession:
     fields:
       id: string

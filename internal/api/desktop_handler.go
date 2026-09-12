@@ -2,8 +2,10 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
@@ -19,10 +21,37 @@ func NewDesktopHandler(service *remote.RemoteDesktopService) *DesktopHandler {
 
 func RegisterDesktopRoutes(group *gin.RouterGroup, handler *DesktopHandler) {
 	group.GET(generated.GinPath("desktop.capabilities"), handler.Capabilities)
+	group.GET(generated.GinPath("desktop.status"), handler.Status)
 	group.POST(generated.GinPath("desktop.sessions.create"), handler.Create)
 	group.GET(generated.GinPath("desktop.sessions.detail"), handler.Detail)
 	group.DELETE(generated.GinPath("desktop.sessions.delete"), handler.Delete)
 	group.POST(generated.GinPath("desktop.provision"), handler.Provision)
+}
+
+func (h *DesktopHandler) Status(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h == nil || h.service == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "remote desktop service unavailable"})
+		return
+	}
+	target := remote.DesktopTarget{Mode: remote.DesktopTargetMode(strings.ToLower(strings.TrimSpace(c.Query("targetMode")))), Host: strings.TrimSpace(c.Query("targetHost"))}
+	if value := strings.TrimSpace(c.Query("targetPort")); value != "" {
+		var port int
+		if _, err := fmt.Sscanf(value, "%d", &port); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "desktop target port is invalid"})
+			return
+		}
+		target.Port = port
+	}
+	status, err := h.service.Status(c.Request.Context(), actor, c.Param("hostId"), target)
+	if err != nil {
+		writeDesktopError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, mapDesktopStatus(status))
 }
 
 func (h *DesktopHandler) Capabilities(c *gin.Context) {
@@ -75,7 +104,11 @@ func (h *DesktopHandler) Create(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "desktop dimensions are invalid"})
 		return
 	}
-	session, err := h.service.ConnectAs(c.Request.Context(), actor, c.Param("hostId"), protocol, remote.Credential{Username: input.Username, Password: input.Password, Domain: input.Domain})
+	target := remote.DesktopTarget{Mode: remote.TargetLocal}
+	if input.Target.Mode != "" {
+		target = remote.DesktopTarget{Mode: remote.DesktopTargetMode(strings.ToLower(strings.TrimSpace(input.Target.Mode))), Host: strings.TrimSpace(input.Target.Host), Port: input.Target.Port}
+	}
+	session, err := h.service.ConnectAsWithTarget(c.Request.Context(), actor, c.Param("hostId"), protocol, remote.Credential{Username: input.Username, Password: input.Password, Domain: input.Domain}, target)
 	if err != nil {
 		writeDesktopError(c, err)
 		return
@@ -129,6 +162,10 @@ func (h *DesktopHandler) Provision(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if actor.Role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "desktop provisioning requires administrator access"})
+		return
+	}
 	if h == nil || h.service == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "remote desktop service unavailable"})
 		return
@@ -150,8 +187,14 @@ func mapDesktopSession(session remote.Session) generated.V8DesktopSession {
 	return generated.V8DesktopSession{ID: session.ID, HostID: session.HostID, Protocol: string(session.Protocol), Provider: session.Provider, Status: session.Status, WebsocketPath: session.WebSocketPath, CreatedAt: session.CreatedAt.UTC().Format("2006-01-02T15:04:05Z07:00"), ExpiresAt: session.ExpiresAt.UTC().Format("2006-01-02T15:04:05Z07:00")}
 }
 
+func mapDesktopStatus(status remote.RemoteDesktopStatus) gin.H {
+	return gin.H{"success": true, "hostId": status.HostID, "agentOnline": status.AgentOnline, "transport": status.Transport, "relayOnline": status.RelayOnline, "recommendedProtocol": string(status.RecommendedProtocol), "target": status.Target, "vnc": status.VNC, "rdp": status.RDP, "desktopReady": status.DesktopReady, "state": status.State, "reasonCode": status.ReasonCode, "reason": status.Reason, "updatedAt": status.UpdatedAt.UTC().Format(time.RFC3339Nano), "revision": status.Revision}
+}
+
 func writeDesktopError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, remote.ErrInvalidTarget):
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "desktop target is invalid"})
 	case errors.Is(err, remote.ErrInvalidProtocol):
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid desktop protocol"})
 	case errors.Is(err, remote.ErrUnsupportedProtocol):
