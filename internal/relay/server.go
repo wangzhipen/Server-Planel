@@ -182,6 +182,9 @@ func (s *Server) ready(w http.ResponseWriter, _ *http.Request) {
 }
 func (s *Server) metricsHandler(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+	// Teardown is asynchronous; refresh gauges at scrape time as well as on
+	// send/close paths so a scrape can never expose a stale backlog sample.
+	s.refreshQueueMetrics()
 	m := &s.metrics
 	f := func(name string, value uint64) { _, _ = fmt.Fprintf(w, "v8_relay_%s %d\n", name, value) }
 	f("auth_failures_total", m.authFailures.Load())
