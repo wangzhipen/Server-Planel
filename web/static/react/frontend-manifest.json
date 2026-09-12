@@ -1,7 +1,7 @@
 {
-  "frontendHash": "984f8d08ada487ab1064efc7934265a881e8ca7fcae97987d90a71562273c57f",
-  "frontendVersion": "v8.9.9-vnc-r18",
-  "buildCommit": "f481be44af3f8403518bf449447bda721e4fe200",
+  "frontendHash": "cf07b069fcaa75f02accc39cc7aca96982d11e36a010dd2993d5226060c0180c",
+  "frontendVersion": "v8.8.1",
+  "buildCommit": "dev",
   "apiContractHash": "6314c2993bb2c55dc61f738b9a17cf94c59fd2ebf80632ce0cd8f89b01efbf8a",
   "v8ContractHash": "dcdc95938e05c4213d511c5ff45bc79a798dfbf179a25450f2d3160e4f1d76c9"
 }

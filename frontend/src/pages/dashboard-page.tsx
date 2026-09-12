@@ -4,6 +4,7 @@ import {
   HardDrive,
   MemoryStick,
   RefreshCw,
+  Server,
   ShieldAlert,
   Sparkles,
 } from "lucide-react";
@@ -67,31 +68,24 @@ export function DashboardPage({
 
   return (
     <div className="space-y-6">
-      <section className="relative overflow-hidden rounded-2xl bg-slate-950 p-6 text-white shadow-2xl shadow-slate-950/10 md:p-8">
-        <div className="absolute -right-16 -top-24 h-64 w-64 rounded-full bg-blue-500/30 blur-3xl" />
-        <div className="absolute bottom-0 right-1/4 h-32 w-32 rounded-full bg-cyan-400/20 blur-3xl" />
-        <div className="relative flex flex-col justify-between gap-8 md:flex-row md:items-end">
-          <div className="max-w-2xl">
-            <Badge
-              className="border-white/20 bg-white/10 text-blue-100"
-              variant="outline"
-            >
+      <section className="rounded-xl border bg-card p-5 shadow-sm md:p-6">
+        <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
+          <div className="min-w-0">
+            <Badge variant="outline">
               <Sparkles className="mr-1 h-3.5 w-3.5" />
               {t("dashboard.badge")}
             </Badge>
-            <h2 className="mt-5 text-3xl font-semibold tracking-tight md:text-4xl">
+            <h2 className="mt-3 text-2xl font-semibold tracking-tight md:text-3xl">
               {t("dashboard.titleStart")}
-              <span className="text-blue-300">
-                {t("dashboard.titleEmphasis")}
-              </span>
+              <span className="text-primary">{t("dashboard.titleEmphasis")}</span>
             </h2>
-            <p className="mt-3 max-w-xl text-sm leading-6 text-slate-300">
+            <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
               {t("dashboard.intro")}
             </p>
           </div>
-          <Button variant="secondary" onClick={() => onNavigate("/ai")}>
-            <Sparkles className="h-4 w-4" />
-            {t("dashboard.openAssistant")}
+          <Button variant="outline" onClick={() => onNavigate("/hosts")}>
+            <Server className="h-4 w-4" />
+            {t("dashboard.openHosts")}
             <ArrowUpRight className="h-4 w-4" />
           </Button>
         </div>
@@ -249,10 +243,10 @@ export function DashboardPage({
             <p className="mt-1 text-sm text-muted-foreground">Artifact、完整性校验与恢复安全状态。</p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <Metric label="Artifacts" value={formatNumber(backups.data?.artifactCount)} />
-            <Metric label="待校验" value={formatNumber(backups.data?.pendingVerificationCount)} />
-            <Metric label="失败" value={formatNumber(backups.data?.failedCount)} />
-            <Button variant="outline" size="sm" onClick={() => onNavigate("/backups")}>进入备份中心<ArrowUpRight className="h-4 w-4" /></Button>
+            <Metric label={t("dashboard.artifacts")} value={formatNumber(backups.data?.artifactCount)} />
+            <Metric label={t("dashboard.pendingVerification")} value={formatNumber(backups.data?.pendingVerificationCount)} />
+            <Metric label={t("dashboard.failedBackups")} value={formatNumber(backups.data?.failedCount)} />
+            <Button variant="outline" size="sm" onClick={() => onNavigate("/backups")}>{t("dashboard.openBackups")}<ArrowUpRight className="h-4 w-4" /></Button>
           </div>
         </CardContent>
       </Card>

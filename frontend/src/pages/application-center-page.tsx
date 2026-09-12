@@ -21,6 +21,7 @@ import { v8Api, type V8AppInstance, type V8AppTemplate } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { useToast } from "@/components/ui/toast";
+import { normalizeTaskProgress } from "@/lib/task-progress";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -990,9 +991,7 @@ function InstanceView({
   const filteredLogs = (logs.data?.logs || []).filter((line) =>
     line.toLowerCase().includes(logQuery.toLowerCase()),
   );
-  const progress = Number(
-    task.data?.task?.progress || (item.status === "running" ? 100 : 0),
-  );
+  const progress = normalizeTaskProgress(task.data?.task?.progress);
   return (
     <main className="space-y-5">
       <PageHeader
@@ -1105,7 +1104,11 @@ function InstanceView({
             <div className="space-y-2">
               <div className="flex justify-between text-sm">
                 <span>{t("apps.deploymentTask")}</span>
-                <span>{progress}%</span>
+                <span>
+                  {progress === undefined
+                    ? t("apps.progressUnavailable")
+                    : `${progress}%`}
+                </span>
               </div>
               <Progress value={progress} />
             </div>

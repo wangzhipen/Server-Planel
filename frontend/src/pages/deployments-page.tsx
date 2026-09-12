@@ -42,6 +42,7 @@ import {
 } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { formatTimestamp } from "@/lib/formatters";
+import { normalizeTaskProgress } from "@/lib/task-progress";
 
 export function deploymentResponseSucceeded(response: Record<string, unknown>) {
   return (
@@ -73,6 +74,11 @@ function statusValue(value: unknown) {
   return String(value || "unknown").toLowerCase();
 }
 
+function deploymentProgressAvailable(task: V8DeploymentTask) {
+  return (task as V8DeploymentTask & { progressAvailable?: unknown })
+    .progressAvailable !== false;
+}
+
 function stringArray(value: unknown) {
   return Array.isArray(value) ? value.map((item) => String(item)) : [];
 }
@@ -93,8 +99,11 @@ function normalizeStep(value: unknown) {
 }
 
 /** Normalize runtime compatibility payloads before they reach JSX. */
-export function normalizeDeploymentTask(value: unknown): V8DeploymentTask {
+export function normalizeDeploymentTask(
+  value: unknown,
+): V8DeploymentTask & { progressAvailable: boolean } {
   const data = record(value);
+  const normalizedProgress = normalizeTaskProgress(data.progress);
   const preState = record(data.preState);
   const packageState = record(preState.package);
   const serviceState = record(preState.service);
@@ -151,7 +160,11 @@ export function normalizeDeploymentTask(value: unknown): V8DeploymentTask {
         running: booleanValue(serviceState.running),
       },
     },
-    progress: Math.max(0, Math.min(100, numberValue(data.progress))),
+    // Keep the contract's numeric field for compatibility while exposing
+    // whether the backend actually supplied a finite progress value. The UI
+    // uses this marker to avoid presenting a fabricated 0% state.
+    progress: normalizedProgress ?? 0,
+    progressAvailable: normalizedProgress !== undefined,
     recoveryState: stringValue(data.recoveryState),
     retryOf: stringValue(data.retryOf),
     rollbackAvailable: booleanValue(data.rollbackAvailable),
@@ -855,9 +868,9 @@ function TaskCard({
                 </div>
                 <StatusBadge status={task.status} t={t} />
               </div>
-              <Progress value={task.progress} className="mt-3" />
+              <Progress value={deploymentProgressAvailable(task) ? task.progress : undefined} className="mt-3" />
               <div className="mt-2 flex justify-between gap-3 text-xs text-muted-foreground">
-                <span>{task.progress}%</span>
+                <span>{deploymentProgressAvailable(task) ? `${task.progress}%` : "等待后端进度"}</span>
                 <span className="truncate">
                   {deploymentError(task.error, t) ||
                     t("deployments.safeBoundary")}

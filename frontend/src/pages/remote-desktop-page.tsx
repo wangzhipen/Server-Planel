@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Monitor, RefreshCw, Settings2, ShieldCheck, Square } from "lucide-react";
-import RFB from "@novnc/novnc";
+import type RFB from "@novnc/novnc";
 import { v8Api, v8DesktopWebSocketURL, type DesktopTarget, type V8RemoteDesktopStatus } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
@@ -11,6 +11,13 @@ import { Card, CardContent } from "@/components/ui/card";
 type DesktopProtocol = "auto" | "rdp" | "vnc";
 type DesktopQuality = "auto" | "balanced" | "low" | "high";
 type DesktopPhase = "idle" | "preparing" | "connecting" | "authenticating" | "receiving" | "connected" | "stopping" | "error";
+
+// Import noVNC through an explicit file glob so Vite serves its native ESM
+// entry directly in development. A bare package import is pre-bundled by
+// esbuild before Vite applies the ES2022 target and fails on noVNC's optional
+// top-level await feature detection.
+const noVncModules = import.meta.glob("/node_modules/@novnc/novnc/core/rfb.js", { eager: true, import: "default" }) as Record<string, typeof RFB>;
+const RFBConstructor = noVncModules["/node_modules/@novnc/novnc/core/rfb.js"];
 
 function capability(value: unknown) { return value && typeof value === "object" ? value as Record<string, unknown> : {}; }
 function qualitySettings(mode: DesktopQuality) {
@@ -120,7 +127,8 @@ export function RemoteDesktopPage() {
   const connectVNC = useCallback(async (created: { id: string; websocketPath?: string }, credential: { username: string; password: string; domain: string }, attempt: number, started: number) => {
     const target = displayRef.current; if (!target || attemptRef.current !== attempt) return;
     target.replaceChildren(); const settings = qualitySettings(quality);
-    const rfb = new RFB(target, created.websocketPath ? new URL(created.websocketPath, window.location.origin).toString().replace(/^http/, "ws") : v8DesktopWebSocketURL(created.id), { credentials: credential.password ? credential : undefined });
+    if (!RFBConstructor) throw new Error(t("remoteDesktop.createFailed"));
+    const rfb = new RFBConstructor(target, created.websocketPath ? new URL(created.websocketPath, window.location.origin).toString().replace(/^http/, "ws") : v8DesktopWebSocketURL(created.id), { credentials: credential.password ? credential : undefined });
     rfb.scaleViewport = true; rfb.resizeSession = false; rfb.showDotCursor = true; rfb.qualityLevel = settings.qualityLevel; rfb.compressionLevel = settings.compressionLevel;
     rfb.addEventListener("connect", () => { if (attemptRef.current !== attempt) return; if (connectTimeoutRef.current !== null) window.clearTimeout(connectTimeoutRef.current); setConnection("connected"); setPhase("receiving"); watchCanvas(attempt, started); framebufferTimeoutRef.current = window.setTimeout(() => { if (attemptRef.current !== attempt || framebufferReadyRef.current) return; setMessage(t("remoteDesktop.framebufferTimeout")); setConnection("error"); setPhase("error"); void closeSession(); }, 30_000); });
     rfb.addEventListener("credentialsrequired", () => { if (attemptRef.current === attempt) { setPhase("authenticating"); setMessage(t("remoteDesktop.credentialsRequired")); } });
