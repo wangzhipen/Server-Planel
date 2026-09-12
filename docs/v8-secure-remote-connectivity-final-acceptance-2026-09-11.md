@@ -11,7 +11,7 @@
 
 最新 RC 复验确认生产 Panel/Relay 当前运行 release `v8.9.9-vnc-r17`（commit `f232c8793c54ad6f31a9823263f1d5e2c7610e00`），`/health` 与 `/ready` 均成功，数据库、Agent、Relay、静态资源和运行时检查均为 true；`/opt/server-panel/current` 已同步指向 r17。V8 API、Agent WebSocket、文件通道、操作通道、Relay 重启恢复和真实 Windows VNC/RFB 链路均有真实响应证据。本报告以下新增章节为当前口径，较早章节中的 r6/r7/r11/r16 结论是历史记录。
 
-未把不具备前置条件的动作伪装成通过：Linux 验收机没有可用数据库服务，因此数据库实际操作标记 `ENV_LIMITATION`；实体 Windows 为 Home 版且没有 3389 监听，因此 RDP 标记 `ENV_LIMITATION`；内置 CUA 仍不可用，但已用真实 Chromium CDP 完成页面和 noVNC 矩阵；2 小时 soak 与 500 Agent 规模仍标记 `NOT_EXECUTED`。r15 生产 100 Agent 与 Relay 重连风暴已执行，认证失败峰值 102（每个测试 Agent 在 Relay 重启后首次使用旧临时凭据，随后通过显式身份刷新恢复），连接失败和慢消费者均为 0。严格 RC 结论仍为 `NOT_READY`，未宣称完整通过。
+未把不具备前置条件的动作伪装成通过：Linux 验收机没有可用数据库服务，因此数据库实际操作标记 `ENV_LIMITATION`；实体 Windows 为 Home 版且没有 3389 监听，因此 RDP 标记 `ENV_LIMITATION`；内置 CUA 仍不可用，但已用真实 Chromium CDP 完成页面和 noVNC 矩阵。500 Agent、500 并发重连和 2 小时隔离 soak 的当前结果见文末 `RC Final Gate（2026-09-13）`，会覆盖本段较早的 `NOT_EXECUTED` 历史记录。生产当前运行版本保持可用，未执行合并、tag 或生产回滚。
 
 ## 代码审查与修复证据
 
@@ -621,3 +621,69 @@ COLD1-3 与 WARM1-5 均通过；WARM5 已不再出现 `FRAMEBUFFER_TIMEOUT`。�
 | 生产清理 | PASS | 仅清理授权范围内的本轮测试资源；发布包、报告、日志和历史迁移数据保留。 |
 
 **当前 RC 结论仍为 `NOT_READY`。** r17 已闭环主机删除外键残留问题并完成授权范围内的生产清理；500 Agent、2 小时 soak 以及受控故障注入仍为 `NOT_EXECUTED`，Relay 重启后的 102 次一次性旧凭据失败仍作为有界残余风险记录。没有将未执行项目或外部前置条件写成通过。
+
+## V8 Secure Remote Connectivity RC Final Gate（Credential Restart + 500 Agent + 2h Soak，2026-09-13）
+
+本节是当前权威结论，覆盖前述 r17/r16 历史章节中的规模与 soak 空缺。代码、候选包和隔离负载均使用 V8 Relay/Agent 协议；生产 `111.230.247.203` 仅做只读健康检查，仍运行 `v8.9.9-vnc-r17`，没有在生产执行发布或破坏性操作。
+
+### 本轮统一修复
+
+| 编号 | 严重度 | 根因与影响 | 修改与证据 | 结果 |
+|---|---|---|---|---|
+| V8-REMOTE-010 | High | Relay 重启会丢失内存 broker，旧 opaque credential 导致在线 Agent 批量认证失败。 | `internal/relay/credential.go`、`broker.go`、`server.go`：Panel credential 派生 HMAC 根；短期签名 capability 包含 agent/host/machine、audience、scope、generation、nonce 和 5 分钟 TTL；Relay 重启后可重建 Relay-only 路由；Agent 在到期前 1 分钟主动刷新。 | `TestRelayCredentialSurvivesBrokerRestartAndBindsDevice`、`TestRelayCredentialExpiryClockSkewAndRevoke`、500 并发重连均 PASS；新凭据重启认证失败增量 0。 |
+| V8-REMOTE-011 | Medium | 异步 teardown 后 queue gauge 仍保留旧值，运维指标会误报积压。 | `internal/relay/server.go`：发送、关闭、pump 和 `/metrics` scrape 均刷新 queue/desktop queue；新增回归测试。 | Relay race 回归 PASS；2h soak 每分钟 queue=0。 |
+| V8-REMOTE-012 | High | 浏览器/Panel WS 非协议断开时，所属 session 未全部关闭，造成队列和资源残留。 | `internal/relay/server.go`：`panelWebSocket` defer 快照并关闭该 Panel 拥有的所有 session；新增断开清理回归。 | `TestRelayPanelDisconnectClosesOwnedSessions`、`TestRelayQueueMetricsRefreshAfterSessionCleanup` PASS；2h soak 结束 active panels/sessions/queue 全为 0。 |
+| V8-REMOTE-013 | Low | Windows PowerShell ConPTY 测试在负载下固定 10 秒等待，产生误失败。 | `internal/agentclient/operations_windows_test.go`：改为有界 30 秒等待，仍保留输出与退出断言。 | Agentclient 全量 normal/race PASS。 |
+
+### 500 Agent 与并发重连
+
+证据文件：`data/relay-scale-rc-20260912080549.json`。测试是隔离的真实 TLS/WSS handler，逐级建立 10/50/100/200/300/400/500 Agent，保持 15 分钟，再创建新 Relay 实例（同一 Panel 派生 HMAC 根、丢弃旧 routing map）并让 500 个 Agent 并发重连。
+
+| 指标 | 实测结果 |
+|---|---:|
+| 注册 / 首次认证 | 500 / 500 |
+| 稳态保持时长 | 2160.86s（约 36 分钟，含 15 分钟 hold） |
+| 心跳成功 / 错误 | 4679 / 0 |
+| 连接 P50 / P95 / 最大值 | 2.593ms / 5.403ms / 6.933ms |
+| 重启后认证失败增量 | 0 |
+| 并发重连失败 | 0 |
+| 结束 active / queue / slow consumer | 0 / 0 / 0 |
+| `/health` + `/ready` | PASS |
+
+恢复耗时字段在进程内测试中为亚毫秒（被毫秒精度截断为 0），不将其外推为生产网络延迟承诺；连接失败和认证失败增量是本门禁的硬断言。
+
+### 2 小时隔离 soak
+
+证据文件：`data/relay-soak-rc-20260913011819.json`。测试使用 100 个真实 TLS/WSS Agent 和生产 Relay handler 的 in-process broker，不访问 Panel 数据库、SSH 主机或生产 endpoint；T+30s 执行 Relay 重启并 100 个 Agent 重连，T+60s 执行 10% 断开/重连，T+90s 执行有界慢消费者写入，随后持续会话练习直到 7200 秒。
+
+| 指标 | 实测结果 |
+|---|---:|
+| 实际时长 | 7200.77s（2h） |
+| 注册 / 认证 | 100 / 100 |
+| 心跳成功 / 错误 | 71990 / 0 |
+| 重连次数 / 重连失败 | 110 / 0 |
+| Relay 重启次数 | 1 |
+| terminal/file/vnc 会话练习 / 错误 | 477 / 0 |
+| 慢消费者测试 | PASS |
+| 全部分钟样本 | active agents=100、auth/connect/expired/clock-skew=0、queue=0、slow=0、goroutines=405 |
+| 结束状态 | active agents/panels/sessions/queue=0/0/0/0，goroutines=5，health/ready=PASS |
+
+### 最终门禁
+
+| 门禁 | 状态 | 证据口径 |
+|---|---|---|
+| 受影响包 FAST | PASS | Relay/Agent normal 与 race 回归、gofmt。 |
+| Go normal | PASS | `go test ./... -count=1` 已执行。 |
+| Go race | PASS | `CGO_ENABLED=1 go test -race -p 1 ./... -count=1` 已执行并正常退出。 |
+| Go vet/build | PASS | `go vet ./...`、`go build ./...` 已执行。 |
+| Frontend | PASS | typecheck、23 files/69 tests、生产 build、build:panel、assets:check 已执行；候选包再次 build。 |
+| Contract/V8-only/Sensitive/Tunnel | PASS | contract hash `45e609a196170c206be7be453ee045761ccbc403b465aaaaee8b6436be9856a7`；`v8onlygate`、sensitive scan、tunnel-security gate 均通过。 |
+| Release candidate | PASS | `build/v8.9.9-vnc-r18-5b514c5/release-manifest.json`；包含 Linux `server-panel-relay`；releasegate PASS。 |
+| 生产只读健康 | PASS | 重新探测 `111.230.247.203`：r17 Panel/Relay active，`/ready` HTTP 200、所有 checks=true，Relay queue/desktop queue=0。 |
+| 生产 r18 部署 | NOT_EXECUTED | 按要求保留 r17，等待用户最终批准，不擅自发布。 |
+
+### 当前结论与剩余边界
+
+`V8 Secure Remote Connectivity RC = READY_FOR_USER_APPROVAL`：Relay credential restart、500 Agent 并发重连和 2 小时隔离 soak 均已取得真实 PASS 证据，候选发布包自洽且所有本地门禁通过。生产仍保持 r17，只有在用户明确批准后才进行 r18 rollout。
+
+剩余边界如实保留：签名 capability 在 Relay 进程丢失全部撤销状态时，旧 token 在 5 分钟 TTL 内仍可能被接受；这是有界设计边界，不是无限期凭据。数据库写入、Windows Home RDP、Linux GUI、剪贴板/动态 resize 等既有前置条件仍按历史章节标记 `ENV_LIMITATION`，本轮没有伪造这些能力。Go module path `server-panel-v4` 仍是历史模块名，本轮未做无关的 rename；未新增 V4/V7/Legacy runtime 入口。
