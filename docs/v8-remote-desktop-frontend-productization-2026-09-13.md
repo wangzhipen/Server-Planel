@@ -53,3 +53,41 @@ No new P0/P1 issue was found by the gates. Remaining operational risk is the ava
 ## Compatibility and delivery
 
 Only additive V8 contract/client fields and the global desktop route behavior changed. Existing V8 desktop session and WebSocket routes remain in place. Generated clients, manifests and hashes were regenerated. Production was not changed, merged, tagged or deployed in this round. Delivery commit and push status are reported with the final response.
+
+
+## REAL POSITIVE PATH ACCEPTANCE
+
+Acceptance date: 2026-09-13. The isolated candidate was rebuilt from source HEAD `77de2ab14c49b67400e93233c16df4bb53ff0e9e` with release identity `v8.9.9-vnc-r18`; the candidate Panel listened only on `127.0.0.1:18088` and used `data/v8-acceptance.db`. Production `111.230.247.203` was not contacted or changed.
+
+### Defect closed before acceptance
+
+`V8-FE-001` was reproduced with the candidate browser: `window.SERVER_PANEL_V8_API.getDesktopStatus` was undefined even though the generated function existed, so the remote desktop page could not issue its status request. The root cause was the missing export in `cmd/contractgen/main.go`. The export was added, all generated clients/static API files were regenerated, the React bundle and Panel assets were rebuilt, and the browser regression below observed a real `/api/v8/hosts/<id>/desktop/status` request and `DESKTOP_READY` feedback.
+
+### Candidate and browser evidence
+
+| Path | Result | Evidence |
+| --- | --- | --- |
+| `/health` and `/ready` | PASS (real) | Both HTTP 200. Every ready check was true, including `remote_desktop`, `agent`, `agent_protocol`, `frontend_manifest`, `frontend_version`, `contract_hash`, `schema_compatible`, `monitoring`, `transfer`, `backup` and `ai`. Runtime reported `v8.9.9-vnc-r18`, commit `77de2ab14c49b67400e93233c16df4bb53ff0e9e`, schema 14 and Agent protocol v8. |
+| Windows Agent status sync | PASS (real) | Isolated Agent PID was stopped; after the heartbeat TTL the status endpoint returned `agentOnline=false`, `desktopReady=false`, `relayOnline=false`, `reasonCode=AGENT_OFFLINE`. The same Agent binary/config was restarted and status returned `DESKTOP_READY` with both Agent and Relay online. The installed Windows service was left untouched. |
+| Windows capability sync | PASS (real) | V8 capabilities returned HTTP 200; Windows Home correctly reported RDP unsupported and TightVNC installed/running/listening on port 5900. |
+| Local VNC API/RFB | PASS (real) | `POST /api/v8/hosts/<agent-host>/desktop/sessions` returned 201 with protocol/provider `vnc`; browser WebSocket received `RFB 003.008`, VNC security type 2, auth status 0, ServerInit 1920×1080 and a non-empty framebuffer. |
+| Credential boundary | PASS (real) | A wrong VNC password received a non-zero RFB auth status while Agent/Relay status stayed ready. The correct password then completed the RFB path. No password was written to the report or API response. |
+| Chromium positive path | PASS (real) | Headless Chromium CDP used the candidate route `/app/remote-desktop?hostId=...`; the compact page stayed on that route, `getDesktopStatus` was a function, status showed ready, canvas readback was 1920×1080 with non-zero pixels, real mouse and F15 keyboard events were dispatched, disconnect removed the active control, and the session cleaned up. Screenshot: `data/desktop-candidate-positive-final.png`. |
+| Host switch | PASS (real) | Chromium switched from the Agent host to the direct `192.168.64.125` host and observed the direct host offline status, then switched back and observed the Agent host ready status. Resource entries showed status requests for both host IDs, with no stale host session retained. |
+| Member authorization | PASS (real) | A disposable member created through the V8 API could log in, but `POST /api/v8/hosts/<agent-host>/desktop/sessions` returned HTTP 403. The disposable user was removed from the candidate database. |
+| Session cleanup | PASS (real) | Browser disconnect completed, the active disconnect control disappeared, and subsequent API/RFB cleanup left no active desktop session. |
+| LAN VNC positive path | NOT EXECUTED | The authorized RFC1918 host `192.168.64.125` was checked read-only over SSH; it had no VNC process/listener (`5900` closed) and is therefore not a valid positive VNC fixture. No production or existing service was altered and no fake VNC server was introduced. |
+| Linux NO_GUI positive/negative path | NOT EXECUTED | No disposable Linux Agent connected to the isolated candidate Panel was available. The existing LAN host and its services were inspected read-only only; its production-connected Agent was not repointed. |
+| Standalone external Relay smoke | NOT EXECUTED | The isolated Windows machine's TCP 443 is occupied by VMware Hostd. The candidate Agent transport reported `relayOnline=true` and the end-to-end desktop path passed; replacing the host service to force a standalone Relay would violate isolation. |
+
+### Observable counters and limits
+
+No candidate `/metrics` endpoint was exposed on the isolated Panel (the `/metrics` path serves the authenticated SPA), so counters were recorded from real API, WebSocket and browser state rather than invented metrics. After the generated-client fix: `FRONTEND_READY_BACKEND_FAIL=0`, `BACKEND_READY_FRONTEND_NOT_READY=0`, active browser WebSockets after disconnect `0`, desktop sessions after cleanup `0`, queue `0`.
+
+### Verification gates
+
+- FAST: affected Go packages passed; `npm run typecheck` passed; 23 frontend test files and 69 tests passed.
+- INTEGRATION/FULL: `go test ./... -count=1`, `CGO_ENABLED=1 go test -race ./... -count=1 -p 1`, `go vet ./...`, `go build ./...`, `npm run build`, `npm run build:panel`, `npm run assets:check`, `go run ./cmd/contractgate`, `go run ./cmd/v8onlygate`, tunnel security gate, sensitive scan and `git diff --check` all passed.
+- Remaining unexecuted items are the missing real LAN VNC fixture, isolated Linux NO_GUI Agent and standalone external Relay process. They are recorded as not executed, not as code or production blockers.
+
+Final acceptance state for the requested frontend positive path: READY_FOR_FRONTEND_VISUAL_REVIEW. Production remains unchanged.

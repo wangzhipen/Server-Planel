@@ -332,7 +332,7 @@ func generatedClient(hash string) string {
     getDashboardOperations: getDashboardOperations, getHostCapabilities: getHostCapabilities, getHostWorkspace: getHostWorkspace, issueHostAgentEnrollmentToken: issueHostAgentEnrollmentToken, runHostOperation: runHostOperation,
     getMonitorCurrent: getMonitorCurrent, getMonitorHistory: getMonitorHistory,
     listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService, serviceAction: serviceAction,
-    getDesktopCapabilities: getDesktopCapabilities, createDesktopSession: createDesktopSession, getDesktopSession: getDesktopSession, closeDesktopSession: closeDesktopSession, provisionDesktop: provisionDesktop,
+    getDesktopCapabilities: getDesktopCapabilities, getDesktopStatus: getDesktopStatus, createDesktopSession: createDesktopSession, getDesktopSession: getDesktopSession, closeDesktopSession: closeDesktopSession, provisionDesktop: provisionDesktop,
     getDockerSnapshot: getDockerSnapshot, getDockerLogs: getDockerLogs, dockerAction: dockerAction,
     getMCPContract: getMCPContract, listMCPTools: listMCPTools, listMCPConnectors: listMCPConnectors, invokeMCP: invokeMCP,
     listPlugins: listPlugins, getPlugin: getPlugin, getPluginContract: getPluginContract, installPlugin: installPlugin, updatePluginState: updatePluginState, uninstallPlugin: uninstallPlugin,
