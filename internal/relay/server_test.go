@@ -137,6 +137,54 @@ func TestRelayQueueMetricsRefreshAfterSessionCleanup(t *testing.T) {
 	}
 }
 
+func TestRelayPanelDisconnectClosesOwnedSessions(t *testing.T) {
+	broker, err := NewBroker(Limits{IdleTimeout: time.Minute, MaxLifetime: time.Hour}, remote.DefaultTargetPolicy(), []Endpoint{{NodeID: "primary", URL: "https://relay.example"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = broker.RegisterAgent("agent-1", "host-1", "machine-1", "agent-secret", "primary"); err != nil {
+		t.Fatal(err)
+	}
+	server, err := NewServer(ServerConfig{Broker: broker, PanelCredential: "panel-secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpServer := httptest.NewTLSServer(server)
+	defer httpServer.Close()
+	dialer := websocket.Dialer{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
+	agentURL := "wss" + httpServer.URL[len("https"):] + agentTunnelPath + "?agentId=agent-1&hostId=host-1"
+	agentWS, response, err := dialer.Dial(agentURL, authHeaders("Agent agent-secret", "agent", "relay-agent", "tunnel:agent"))
+	if err != nil {
+		t.Fatalf("agent dial status=%v: %v", response, err)
+	}
+	defer agentWS.Close()
+	panelWS, response, err := dialer.Dial("wss"+httpServer.URL[len("https"):]+panelTunnelPath, authHeaders("Bearer panel-secret", "panel", "relay-panel", "tunnel:panel"))
+	if err != nil {
+		t.Fatalf("panel dial status=%v: %v", response, err)
+	}
+	payload, _ := json.Marshal(openRequest{UserID: "user-1", HostID: "host-1", AgentID: "agent-1", ChannelType: "vnc", Target: "127.0.0.1:5900", Transport: "relay-wss"})
+	if err = panelWS.WriteJSON(protocol.TunnelFrame{Type: "open", RequestID: "disconnect-test", Purpose: "vnc", ChannelType: "vnc", Payload: payload}); err != nil {
+		t.Fatal(err)
+	}
+	_ = panelWS.SetReadDeadline(time.Now().Add(time.Second))
+	var opened protocol.TunnelFrame
+	if err = panelWS.ReadJSON(&opened); err != nil || opened.Type != "open" {
+		t.Fatalf("panel open=%#v err=%v", opened, err)
+	}
+	// Simulate a browser/tab loss: no protocol close frame is sent.
+	_ = panelWS.Close()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && len(broker.Sessions()) != 0 {
+		time.Sleep(25 * time.Millisecond)
+	}
+	if got := len(broker.Sessions()); got != 0 {
+		t.Fatalf("panel disconnect retained %d relay sessions", got)
+	}
+	if got := broker.QueueDepth(); got != 0 {
+		t.Fatalf("panel disconnect retained %d queued frames", got)
+	}
+}
+
 func TestRelayDesktopCloseForwardsToAgentProvider(t *testing.T) {
 	broker, err := NewBroker(Limits{IdleTimeout: time.Minute, MaxLifetime: time.Hour}, remote.DefaultTargetPolicy(), []Endpoint{{NodeID: "primary", URL: "https://relay.example"}})
 	if err != nil {

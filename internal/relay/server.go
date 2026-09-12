@@ -485,6 +485,22 @@ func (s *Server) panelWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	owned := map[string]string{}
 	var ownedMu sync.Mutex
+	defer func() {
+		// A browser/tab can disappear without sending a protocol close frame.
+		// Release every session owned by this Panel socket so queued data cannot
+		// survive the transport and be mistaken for an active lease.
+		ownedMu.Lock()
+		ownedSessions := make(map[string]string, len(owned))
+		for sessionID, userID := range owned {
+			ownedSessions[sessionID] = userID
+		}
+		owned = map[string]string{}
+		ownedMu.Unlock()
+		for sessionID, userID := range ownedSessions {
+			_ = s.broker.Close(ActorPanel, userID, sessionID)
+		}
+		s.refreshQueueMetrics()
+	}()
 	ws.SetReadLimit(s.readLimit)
 	_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
 	ws.SetPongHandler(func(string) error { return ws.SetReadDeadline(time.Now().Add(90 * time.Second)) })
