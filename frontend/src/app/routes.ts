@@ -66,6 +66,7 @@ export type RouteKey =
 export const PRIMARY_NAV_KEYS = [
   "dashboard",
   "hosts",
+  "desktop",
   "apps",
   "monitor",
   "tasks",
@@ -263,6 +264,7 @@ export const APP_ROUTES: AppRoute[] = [
     key: "desktop",
     labelKey: "nav.desktop.label",
     descriptionKey: "nav.desktop.description",
+    titleKey: "remoteDesktop.title",
     path: "/remote-desktop",
     icon: Monitor,
     requiresHost: true,

@@ -24,6 +24,7 @@ describe("route metadata and compatibility paths", () => {
     expect(metadata.navGroup).toBe("workspace");
     expect(metadata.requiresHost).toBe(true);
     expect(metadata.requiresCapability).toBe("monitoring");
+    expect(routeMetadata(APP_ROUTES.find((route) => route.key === "desktop")!, "/app/remote-desktop").titleKey).toBe("remoteDesktop.title");
   });
 
   it("keeps AI as a direct route while hiding it from primary navigation", () => {
@@ -35,6 +36,7 @@ describe("route metadata and compatibility paths", () => {
     expect(PRIMARY_NAV_KEYS).toEqual([
       "dashboard",
       "hosts",
+      "desktop",
       "apps",
       "monitor",
       "tasks",

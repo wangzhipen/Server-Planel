@@ -126,3 +126,49 @@ The candidate Panel was rebuilt from the same V8 source and served on `127.0.0.1
 - **Repository hygiene:** `git diff --check` PASS. No Go source, API contract, WebSocket contract, Agent binary, Relay configuration or production data was changed in this pass.
 
 Final visual state: READY_FOR_VISUAL_REVIEW. Production remains unchanged.
+## FINAL UI INFORMATION ARCHITECTURE POLISH
+
+Acceptance date: 2026-09-13. This final pass is frontend-only. It does not change the V8 API contract, Gateway, Handler, Service, Repository, Agent, Relay, desktop session or permission semantics. The isolated candidate Panel remained on 127.0.0.1:18088; production 111.230.247.203 was not contacted.
+
+### Delivered information architecture
+
+- The primary navigation now reads 总览 → 主机 → 远程连接 → 应用中心 → 监控 → 任务 → AI 与扩展 → 设置. The navigation label is 远程连接; the global Header title is 远程桌面 with 安全连接 Windows / Linux 设备.
+- The remote desktop page no longer renders an inner host selector. The Header host selector is the only host context control. Changing it keeps /app/remote-desktop in place and refetches status under the existing V8 query cancellation and request-generation guard.
+- Normal runtime alignment is silent. A compact expandable 系统组件版本不一致 / 查看详情 disclosure is shown only when the runtime endpoint fails or hashes mismatch; version, runtime and hashes remain in the details.
+- The sidebar brand is 服务器管理面板 / 轻量运维平台; the engineering/runtime copy and the bottom-left AI status card were removed.
+- READY is one status row (● 已就绪, VNC · 安全连接). Connected mode uses a compact host/session header with wait time, first frame, canvas size, fullscreen, disconnect, settings and a compact diagnostics disclosure. The noVNC canvas is immediately below and expands to the available width.
+- Unconnected mode uses the LOCAL / LAN segmented control. LOCAL has no address/port fields; LAN exposes address/port and a user-facing 地址有效 state. Protocol reads 自动, with a subdued 当前推荐：VNC; unavailable RDP remains neutral and disabled. Credentials and quality stay under collapsed 连接设置, with 用户名 [可选], 域 [可选], 密码 [仅本次连接] and 凭据仅用于本次连接，不会保存明文.
+- Offline mode reads ● 主机离线, Agent 未连接, 暂时无法建立远程桌面连接; the connect action is disabled. Provider/reason codes are mapped to user-facing messages and are not rendered in the primary page.
+- The global AI entry remains a draggable 48px circle. Its position is persisted, revalidated after layout changes and moved away from marked CTAs, diagnostics and the desktop canvas. Clicking it opens the assistant over the current route without navigating to /ai.
+
+### Real Chromium matrix
+
+| State | Result | Evidence |
+| --- | --- | --- |
+| READY, 1920×1080 | PASS (real) | data/remote-desktop-final-ui-ready-1920.png; Header title/description, single global host selector, active 远程连接, silent runtime banner, LOCAL/LAN, and 已就绪 were observed. scrollWidth=1920, AI/blocker intersection false. |
+| LOCAL settings, 1440×900 | PASS (real) | data/remote-desktop-final-ui-local-1440.png; credential and quality fields visible, no LAN fields; scrollWidth=1440, AI/blocker intersection false. |
+| LAN, 1280×800 | PASS (real) | data/remote-desktop-final-ui-lan-1280.png; 192.168.64.125:5900, 地址有效, RDP · 当前不可用; scrollWidth=1280, AI/blocker intersection false. |
+| CONNECTED, 1440×900 | PASS (real) | data/remote-desktop-final-ui-connected-1440.png; real VNC session, canvas 1920×1080, non-zero readback, first frame 0.3s, compact header and no duplicate connect button. scrollWidth=1425. |
+| Diagnostics expanded, 1440×900 | PASS (real) | data/remote-desktop-final-ui-diagnostics-1440.png; host connection, secure channel, VNC service, protocol, credential scope and last checked time were visible. |
+| OFFLINE, 1280×800 | PASS (real) | data/remote-desktop-final-ui-offline-1280.png; 主机离线, Agent 未连接, disabled connect, no horizontal overflow (scrollWidth=1280). |
+
+### Functional regression
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Global host context | PASS (real) | Chromium changed the Header host from the connected host to the direct offline host and back. URL stayed /app/remote-desktop?hostId=...; the page observed offline then READY status with only the global host selector. |
+| AI global entry | PASS (real) | Clicking the floating button opened the assistant while preserving the remote desktop URL; the assistant was visible without route navigation. |
+| READY/LOCAL/LAN/AUTO | PASS (real) | Real V8 status requests and DOM state showed READY, LOCAL hiding target fields, LAN address/port, AUTO and recommended VNC. |
+| Session/connect/stop | PASS (real) | Existing V8 Agent/Relay/VNC fixture produced a real noVNC canvas and first frame; disconnect removed the canvas and the active session UI. |
+| RDP unavailable | PASS (real) | The protocol selector rendered RDP · 当前不可用 as disabled for the connected host in LOCAL and LAN views. |
+| Offline/error feedback | PASS (real) | Direct host returned backend AGENT_OFFLINE; UI rendered mapped offline copy and disabled the connect action. |
+
+### Gates and limits
+
+- Executed: npm run typecheck; npm test -- --run (23 files, 69 tests); npm run build; npm run build:panel; npm run assets:check (no missing/unreferenced assets); git diff --check; serialized Chromium CDP matrix above.
+- Static/source: only frontend route metadata, i18n, layout/sidebar/runtime banner and remote desktop page/assets changed. No Go/API/contract/Agent/Relay/production files changed.
+- Not executed: Go/contract gates were not rerun because this pass changed no Go source or contract. Full production smoke and deployment were intentionally not performed.
+- Production: unchanged. No production remote access or configuration was used.
+- P0/P1: 0 / 0 for this frontend pass. The isolated browser checks did not reveal a remaining UI or lifecycle defect.
+
+Final state: READY_FOR_PRD_REVIEW. The frontend information architecture and remote desktop presentation are ready for product review.
