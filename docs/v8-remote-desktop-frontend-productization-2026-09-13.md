@@ -91,3 +91,38 @@ No candidate `/metrics` endpoint was exposed on the isolated Panel (the `/metric
 - Remaining unexecuted items are the missing real LAN VNC fixture, isolated Linux NO_GUI Agent and standalone external Relay process. They are recorded as not executed, not as code or production blockers.
 
 Final acceptance state for the requested frontend positive path: READY_FOR_FRONTEND_VISUAL_REVIEW. Production remains unchanged.
+
+## FRONTEND VISUAL POLISH ONLY
+
+Acceptance date: 2026-09-13. This pass changes presentation and browser-only affordances; the V8 API, WebSocket, Agent, Relay, session, credential and permission semantics are unchanged.
+
+### UI changes
+
+- `frontend/src/pages/remote-desktop-page.tsx` now presents one compact workspace with a subdued RDP/VNC subtitle, 42/28/30 host/mode/protocol proportions, LOCAL/LAN segmented control, a small state dot, one-line transport metadata, folded credentials/quality settings, expandable diagnostics, and a session header with fullscreen/disconnect controls.
+- `frontend/src/components/runtime-contract-banner.tsx` is a compact expandable status strip; hashes remain available in the expanded detail instead of consuming the page above every workspace.
+- `frontend/src/layouts/main-layout.tsx` keeps the global AI launcher as a draggable 48px circle, resets stale positions under a new storage key, and avoids marked controls, diagnostics, the runtime strip and the active desktop surface using live DOM geometry.
+- Chinese labels remain the primary copy; English keys were added for the new status, credential, diagnostics and fullscreen labels.
+
+### Real Chromium visual matrix
+
+| State | Result | Screenshot | Browser evidence |
+| --- | --- | --- | --- |
+| READY idle, 1920×1080 | PASS (real) | `data/remote-desktop-visual-ready-1920.png` | ready dot, compact banner, collapsed settings and AI launcher visible; no horizontal overflow |
+| LOCAL settings, 1440×900 | PASS (real) | `data/remote-desktop-visual-local-1440.png` | credential row and quality selector expanded; current-host mode hides LAN address/port |
+| LAN settings, 1280×720 | PASS (real) | `data/remote-desktop-visual-lan-1280.png` | segmented LAN selected; `192.168.64.125` and port `5900` fields rendered; no horizontal overflow |
+| CONNECTED Canvas, 1440×900 | PASS (real) | `data/remote-desktop-visual-connected-1440.png` | real VNC canvas `1920×1080`, non-zero readback, keyboard path, session header, diagnostics and disconnect cleanup |
+| OFFLINE/error, 1280×720 | PASS (real) | `data/remote-desktop-visual-offline-1280.png` | direct host showed `Agent 当前离线`; connect action was disabled and status used the gray offline tone |
+
+AI launcher geometry was measured in each state after DOM updates. All five screenshots had `noHorizontalOverflow=true` and `aiBlockerIntersect=false`; the mutation observer repositions the circle when settings, LAN fields, diagnostics or the canvas appear. The 1920, 1440 and 1280 viewport checks were executed against the real Chromium CDP page, not a mocked DOM.
+
+### Functional regression after visual changes
+
+The candidate Panel was rebuilt from the same V8 source and served on `127.0.0.1:18088` with the isolated acceptance database. Real Chromium verified the READY status request, enabled Connect, LOCAL/LAN switching, LAN address/port entry, request-scoped password input, VNC session creation, 1920×1080 framebuffer readback, keyboard dispatch, diagnostics expansion, disconnect and zero residual canvas. Switching to the direct host produced the expected offline status and disabled Connect. Production `111.230.247.203` was not contacted.
+
+### Gates
+
+- **FAST / frontend:** `npm run typecheck` PASS; `npm test -- --run` PASS (23 files, 69 tests).
+- **Build / assets:** `npm run build` PASS; `npm run build:panel` PASS; `npm run assets:check` PASS (no missing or unreferenced current assets); manifests regenerated from the current asset tree and V8 contract hash remained unchanged.
+- **Repository hygiene:** `git diff --check` PASS. No Go source, API contract, WebSocket contract, Agent binary, Relay configuration or production data was changed in this pass.
+
+Final visual state: READY_FOR_VISUAL_REVIEW. Production remains unchanged.

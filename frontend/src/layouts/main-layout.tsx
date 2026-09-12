@@ -9,7 +9,7 @@ import { Drawer, DrawerContent } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 
-const aiLauncherStorageKey = "server-panel-ai-window-position-v2";
+const aiLauncherStorageKey = "server-panel-ai-window-position-v3";
 
 
 type LauncherPosition = { x: number; y: number };
@@ -30,24 +30,48 @@ function AIGlobalLauncher({ activeRoute, onOpenAI }: { activeRoute: RouteKey; on
     () =>
       typeof window === "undefined"
         ? { x: 24, y: 88 }
-        : clamp({ x: window.innerWidth - 72, y: window.innerHeight - 144 }),
+        : clamp({ x: window.innerWidth - 72, y: window.innerHeight - 88 }),
     [clamp],
   );
+  const safePosition = useCallback((candidate: LauncherPosition): LauncherPosition => {
+    if (typeof window === "undefined") return candidate;
+    const alternatives = [
+      clamp(candidate),
+      clamp({ x: window.innerWidth - 72, y: window.innerHeight - 88 }),
+      clamp({ x: window.innerWidth - 72, y: 140 }),
+      clamp({ x: window.innerWidth - 72, y: 76 }),
+      clamp({ x: 20, y: window.innerHeight - 88 }),
+      clamp({ x: 20, y: 76 }),
+    ];
+    const blockers = Array.from(document.querySelectorAll<HTMLElement>("[data-ai-avoid-ai]"));
+    const intersects = (position: LauncherPosition) => {
+      const launcher = { left: position.x, top: position.y, right: position.x + 56, bottom: position.y + 56 };
+      return blockers.some((element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && launcher.left < rect.right && launcher.right > rect.left && launcher.top < rect.bottom && launcher.bottom > rect.top;
+      });
+    };
+    return alternatives.find((position) => !intersects(position)) || alternatives[0];
+  }, [clamp]);
   useEffect(() => {
     try {
       const raw = window.localStorage.getItem(aiLauncherStorageKey);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<LauncherPosition>;
         if (typeof parsed.x === "number" && typeof parsed.y === "number") {
-          setPosition(clamp({ x: parsed.x, y: parsed.y }));
+          setPosition(safePosition({ x: parsed.x, y: parsed.y }));
           return;
         }
       }
     } catch {
       // Position storage is optional.
     }
-    setPosition(defaultPosition());
-  }, [activeRoute, clamp, defaultPosition]);
+    setPosition(safePosition(defaultPosition()));
+  }, [activeRoute, defaultPosition, safePosition]);
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => setPosition((current) => safePosition(current)));
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeRoute, safePosition]);
   useEffect(() => {
     try {
       window.localStorage.setItem(aiLauncherStorageKey, JSON.stringify(position));
@@ -56,10 +80,20 @@ function AIGlobalLauncher({ activeRoute, onOpenAI }: { activeRoute: RouteKey; on
     }
   }, [position]);
   useEffect(() => {
-    const onResize = () => setPosition((current) => clamp(current));
+    const onResize = () => setPosition((current) => safePosition(current));
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, [clamp]);
+  }, [safePosition]);
+  useEffect(() => {
+    const observer = new MutationObserver(() => {
+      setPosition((current) => {
+        const next = safePosition(current);
+        return next.x === current.x && next.y === current.y ? current : next;
+      });
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [safePosition]);
   function onPointerDown(event: ReactPointerEvent<HTMLElement>) {
     if (event.button !== 0) return;
     draggedRef.current = false;
@@ -78,13 +112,14 @@ function AIGlobalLauncher({ activeRoute, onOpenAI }: { activeRoute: RouteKey; on
   function onPointerUp(event: ReactPointerEvent<HTMLElement>) {
     if (dragRef.current?.pointerId !== event.pointerId) return;
     dragRef.current = null;
+    setPosition((current) => safePosition(current));
   }
   return (
-    <div className="fixed z-50" style={{ left: position.x, top: position.y }}>
+    <div className="pointer-events-auto fixed z-50" style={{ left: position.x, top: position.y }}>
       <Button
         type="button"
         size="icon"
-        className="relative h-14 w-14 rounded-full shadow-xl ring-4 ring-primary/15 transition-transform hover:scale-105"
+        className="relative h-12 w-12 rounded-full shadow-lg ring-4 ring-primary/10 transition-transform hover:scale-105"
         aria-label={t("ai.openWindow")}
         title={t("ai.openWindow")}
         onClick={(event) => {
@@ -102,8 +137,8 @@ function AIGlobalLauncher({ activeRoute, onOpenAI }: { activeRoute: RouteKey; on
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
       >
-        <Bot className="h-6 w-6" />
-        <span className="absolute right-0.5 top-0.5 h-3 w-3 rounded-full border-2 border-primary bg-emerald-400" aria-hidden="true" />
+        <Bot className="h-5 w-5" />
+        <span className="absolute right-0.5 top-0.5 h-2.5 w-2.5 rounded-full border-2 border-primary bg-emerald-400" aria-hidden="true" />
       </Button>
     </div>
   );
