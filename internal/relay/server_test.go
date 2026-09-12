@@ -13,6 +13,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
+	"github.com/dapenginfo/server-panel-v4/internal/hostconnection"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"github.com/gorilla/websocket"
 )
@@ -96,6 +97,43 @@ func TestRelayMetricsExposeAggregateDesktopSeries(t *testing.T) {
 		if !strings.Contains(body, metric+" ") {
 			t.Fatalf("metrics missing %s: %s", metric, body)
 		}
+	}
+}
+
+func TestRelayQueueMetricsRefreshAfterSessionCleanup(t *testing.T) {
+	broker, err := NewBroker(Limits{IdleTimeout: time.Minute, MaxLifetime: time.Hour}, remote.DefaultTargetPolicy(), []Endpoint{{NodeID: "primary", URL: "https://relay.example"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = broker.RegisterAgent("agent-1", "host-1", "machine-1", "agent-secret", "primary"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = broker.AttachAgent("agent-1", "host-1", "agent-secret"); err != nil {
+		t.Fatal(err)
+	}
+	server, err := NewServer(ServerConfig{Broker: broker, PanelCredential: "panel-secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := broker.OpenSession(context.Background(), ActorPanel, "user-1", "host-1", "agent-1", "vnc", "127.0.0.1:5900", hostconnection.TransportRelayWSS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = broker.Send(ActorAgent, "agent-1", session.SessionID, []byte(`{"probe":"queued"}`)); err != nil {
+		t.Fatal(err)
+	}
+	server.refreshQueueMetrics()
+	if got := server.metrics.queueDepth.Load(); got == 0 {
+		t.Fatal("queue gauge did not observe admitted frame")
+	}
+	if err = broker.Close(ActorPanel, "user-1", session.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	// Cleanup can happen without a final data frame. The gauge must be reset
+	// from broker state instead of retaining its previous non-zero sample.
+	server.refreshQueueMetrics()
+	if got := server.metrics.queueDepth.Load(); got != 0 {
+		t.Fatalf("queue gauge retained stale value %d", got)
 	}
 }
 

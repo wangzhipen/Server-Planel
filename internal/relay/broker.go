@@ -27,16 +27,17 @@ const (
 )
 
 type Registration struct {
-	AgentID    string
-	HostID     string
-	MachineID  string
-	NodeID     string
-	Credential string
-	Audience   string
-	Scope      string
-	Revoked    bool
-	Generation uint64
-	LastSeenAt time.Time
+	AgentID              string
+	HostID               string
+	MachineID            string
+	NodeID               string
+	Credential           string
+	Audience             string
+	Scope                string
+	Revoked              bool
+	Generation           uint64
+	CredentialGeneration uint64
+	LastSeenAt           time.Time
 }
 
 type Endpoint struct {
@@ -89,21 +90,25 @@ var (
 )
 
 type Broker struct {
-	mu        sync.Mutex
-	limits    Limits
-	now       func() time.Time
-	policy    remote.TargetPolicy
-	agents    map[string]*agentState
-	sessions  map[string]*sessionState
-	gen       map[string]uint64
-	endpoints []Endpoint
+	mu            sync.Mutex
+	limits        Limits
+	now           func() time.Time
+	policy        remote.TargetPolicy
+	agents        map[string]*agentState
+	sessions      map[string]*sessionState
+	gen           map[string]uint64
+	endpoints     []Endpoint
+	credentialKey []byte
 }
 
 type agentState struct {
-	registration   Registration
-	credentialHash [32]byte
-	online         bool
-	generation     uint64
+	registration         Registration
+	credentialHash       [32]byte
+	signedCredential     bool
+	credentialGeneration uint64
+	credentialNonce      string
+	online               bool
+	generation           uint64
 }
 
 type sessionState struct {
@@ -152,39 +157,125 @@ func NewBroker(limits Limits, policy remote.TargetPolicy, endpoints []Endpoint) 
 	return &Broker{limits: limits, now: time.Now, policy: policy, agents: map[string]*agentState{}, sessions: map[string]*sessionState{}, gen: map[string]uint64{}, endpoints: append([]Endpoint(nil), endpoints...)}, nil
 }
 
-// RegisterAgent creates a Relay-only identity. Only a hash is retained by the
-// broker; the clear credential is returned to the caller through no API and
-// must be held by the Agent's secure config provider.
+// NewBrokerWithCredentialKey configures a deterministic signing root for a
+// Relay process. It is used by production startup and restart-continuity
+// tests; the key itself never leaves the process.
+func NewBrokerWithCredentialKey(limits Limits, policy remote.TargetPolicy, endpoints []Endpoint, key []byte) (*Broker, error) {
+	b, err := NewBroker(limits, policy, endpoints)
+	if err != nil {
+		return nil, err
+	}
+	if err := b.SetCredentialKey(key); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+// SetCredentialKey sets the restart-stable HMAC root derived from the Panel's
+// protected credential. A test broker may leave it unset and receive a
+// process-local random key when it first issues a signed credential.
+func (b *Broker) SetCredentialKey(key []byte) error {
+	if b == nil || len(key) < 32 {
+		return ErrCredentialMalformed
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.credentialKey) > 0 {
+		if subtle.ConstantTimeCompare(b.credentialKey, key) != 1 {
+			return ErrCredentialMalformed
+		}
+		return nil
+	}
+	b.credentialKey = append([]byte(nil), key...)
+	return nil
+}
+
+func (b *Broker) SetCredentialKeyIfUnset(key []byte) error {
+	if b == nil || len(key) < 32 {
+		return ErrCredentialMalformed
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.credentialKey) > 0 {
+		return nil
+	}
+	b.credentialKey = append([]byte(nil), key...)
+	return nil
+}
+
+func (b *Broker) ensureCredentialKeyLocked() error {
+	if len(b.credentialKey) > 0 {
+		return nil
+	}
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return err
+	}
+	b.credentialKey = raw
+	return nil
+}
+
+// RegisterAgent keeps the explicit-secret API for protocol fixtures and
+// migration tests. Production registration uses RegisterAgentWithCredential
+// with an empty credential to receive a signed, restart-stable V8 token.
 func (b *Broker) RegisterAgent(agentID, hostID, machineID, credential, nodeID string) error {
-	if b == nil || agentID == "" || hostID == "" || machineID == "" || credential == "" {
-		return ErrInvalidRegistration
+	_, err := b.RegisterAgentWithCredential(agentID, hostID, machineID, credential, nodeID)
+	return err
+}
+
+// RegisterAgentWithCredential returns the credential that must be held by the
+// Agent. An empty credential issues a short-lived signed capability; an
+// explicit value remains a legacy opaque credential for compatibility fixtures.
+func (b *Broker) RegisterAgentWithCredential(agentID, hostID, machineID, credential, nodeID string) (string, error) {
+	if b == nil || agentID == "" || hostID == "" || machineID == "" {
+		return "", ErrInvalidRegistration
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, item := range b.agents {
 		if item.registration.MachineID == machineID && item.registration.AgentID != agentID && !item.registration.Revoked {
-			return ErrDuplicateIdentity
+			return "", ErrDuplicateIdentity
 		}
 	}
 	if nodeID == "" {
 		nodeID = b.primaryNodeLocked()
 	}
-	hash := sha256.Sum256([]byte(credential))
 	state := b.agents[agentID]
 	if state != nil && state.registration.HostID != hostID {
-		return ErrDuplicateIdentity
+		return "", ErrDuplicateIdentity
 	}
 	if state != nil && state.registration.Revoked {
-		return ErrRevoked
+		return "", ErrRevoked
 	}
 	if state == nil {
 		state = &agentState{}
 		b.agents[agentID] = state
 	}
-	state.registration = Registration{AgentID: agentID, HostID: hostID, MachineID: machineID, NodeID: nodeID, Audience: "relay-agent", Scope: "tunnel:agent", Generation: state.generation}
-	state.credentialHash = hash
+	registration := Registration{AgentID: agentID, HostID: hostID, MachineID: machineID, NodeID: nodeID, Audience: "relay-agent", Scope: "tunnel:agent", Generation: state.generation, CredentialGeneration: state.credentialGeneration}
+	signed := strings.TrimSpace(credential) == ""
+	if signed {
+		if err := b.ensureCredentialKeyLocked(); err != nil {
+			return "", err
+		}
+		state.credentialGeneration++
+		var err error
+		state.credentialNonce, err = randomSecret()
+		if err != nil {
+			return "", err
+		}
+		registration.CredentialGeneration = state.credentialGeneration
+		credential, err = issueRelayCredential(b.credentialKey, registration, b.now(), state.credentialGeneration, state.credentialNonce)
+		if err != nil {
+			return "", err
+		}
+	} else {
+		state.credentialNonce = ""
+	}
+	state.registration = registration
+	state.credentialHash = sha256.Sum256([]byte(credential))
+	state.signedCredential = signed
 	state.online = false
-	return nil
+	return credential, nil
 }
 
 func (b *Broker) RotateAgentCredential(agentID, hostID string) (string, error) {
@@ -197,6 +288,21 @@ func (b *Broker) RotateAgentCredential(agentID, hostID string) (string, error) {
 	credential, err := randomSecret()
 	if err != nil {
 		return "", err
+	}
+	if state.signedCredential {
+		if err := b.ensureCredentialKeyLocked(); err != nil {
+			return "", err
+		}
+		state.credentialGeneration++
+		state.credentialNonce, err = randomSecret()
+		if err != nil {
+			return "", err
+		}
+		state.registration.CredentialGeneration = state.credentialGeneration
+		credential, err = issueRelayCredential(b.credentialKey, state.registration, b.now(), state.credentialGeneration, state.credentialNonce)
+		if err != nil {
+			return "", err
+		}
 	}
 	state.credentialHash = sha256.Sum256([]byte(credential))
 	return credential, nil
@@ -221,37 +327,69 @@ func (b *Broker) RevokeAgent(agentID, hostID string) error {
 }
 
 func (b *Broker) AuthenticateAgent(agentID, hostID, credential string) (Registration, error) {
+	return b.AuthenticateAgentWithDevice(agentID, hostID, credential, "")
+}
+
+func (b *Broker) AuthenticateAgentWithDevice(agentID, hostID, credential, machineID string) (Registration, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	return b.authenticateAgentLocked(agentID, hostID, credential, machineID)
+}
+
+func (b *Broker) authenticateAgentLocked(agentID, hostID, credential, machineID string) (Registration, error) {
 	state, ok := b.agents[agentID]
-	if !ok || state.registration.HostID != hostID {
-		return Registration{}, ErrCredentialRejected
-	}
-	if state.registration.Revoked {
+	if ok && state.registration.Revoked {
 		return Registration{}, ErrRevoked
 	}
-	hash := sha256.Sum256([]byte(credential))
-	if subtle.ConstantTimeCompare(hash[:], state.credentialHash[:]) != 1 {
+	if ok && state.registration.HostID != hostID {
 		return Registration{}, ErrCredentialRejected
+	}
+	if ok && state.signedCredential {
+		claims, err := verifyRelayCredential(b.credentialKey, credential, b.now(), machineID)
+		if err != nil {
+			return Registration{}, err
+		}
+		if machineID == "" || claims.AgentID != agentID || claims.HostID != hostID || claims.Generation != state.credentialGeneration || claims.Nonce != state.credentialNonce {
+			return Registration{}, ErrCredentialRejected
+		}
+	} else if ok {
+		hash := sha256.Sum256([]byte(credential))
+		if subtle.ConstantTimeCompare(hash[:], state.credentialHash[:]) != 1 {
+			return Registration{}, ErrCredentialRejected
+		}
+	} else {
+		// A Relay restart discards only routing state. A valid signed
+		// capability reconstructs the Relay-only identity without consulting
+		// Panel business tables.
+		claims, err := verifyRelayCredential(b.credentialKey, credential, b.now(), machineID)
+		if err != nil {
+			return Registration{}, err
+		}
+		if machineID == "" || claims.AgentID != agentID || claims.HostID != hostID {
+			return Registration{}, ErrCredentialRejected
+		}
+		state = &agentState{
+			registration:   Registration{AgentID: claims.AgentID, HostID: claims.HostID, MachineID: claims.MachineID, NodeID: claims.NodeID, Audience: claims.Audience, Scope: claims.Scope, CredentialGeneration: claims.Generation},
+			credentialHash: sha256.Sum256([]byte(credential)), signedCredential: true,
+			credentialGeneration: claims.Generation, credentialNonce: claims.Nonce,
+		}
+		b.agents[agentID] = state
 	}
 	state.registration.LastSeenAt = b.now().UTC()
 	return state.registration, nil
 }
 
 func (b *Broker) AttachAgent(agentID, hostID, credential string) (uint64, error) {
+	return b.AttachAgentWithDevice(agentID, hostID, credential, "")
+}
+
+func (b *Broker) AttachAgentWithDevice(agentID, hostID, credential, machineID string) (uint64, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	state, ok := b.agents[agentID]
-	if !ok || state.registration.HostID != hostID {
-		return 0, ErrCredentialRejected
+	if _, err := b.authenticateAgentLocked(agentID, hostID, credential, machineID); err != nil {
+		return 0, err
 	}
-	if state.registration.Revoked {
-		return 0, ErrRevoked
-	}
-	hash := sha256.Sum256([]byte(credential))
-	if subtle.ConstantTimeCompare(hash[:], state.credentialHash[:]) != 1 {
-		return 0, ErrCredentialRejected
-	}
+	state := b.agents[agentID]
 	state.generation++
 	state.online = true
 	state.registration.Generation = state.generation

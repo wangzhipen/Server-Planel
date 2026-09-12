@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/relay"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 )
 
@@ -20,6 +21,8 @@ import (
 type TunnelHandler func(context.Context, protocol.TunnelFrame, func(protocol.TunnelFrame) error)
 
 type TunnelStatus string
+
+const relayCredentialRefreshWindow = time.Minute
 
 const (
 	TunnelDisconnected       TunnelStatus = "disconnected"
@@ -96,6 +99,14 @@ func (s *TunnelSupervisor) run(ctx context.Context) error {
 	}
 	delay := time.Second
 	for {
+		if len(s.config.RelayEndpoints) > 0 && relayCredentialNeedsRefresh(s.config.RelayCredential, time.Now().UTC()) {
+			if err := s.refreshRelayCredential(ctx); err != nil {
+				s.lastError.Store(string(remoteCode(err)))
+				s.status.Store(TunnelAuthenticationFail)
+				return err
+			}
+			s.lastError.Store("relay credential refreshed")
+		}
 		s.status.Store(TunnelConnecting)
 		err := runTunnelOnce(ctx, s.config, s.handle, func() { s.status.Store(TunnelConnected) })
 		if err == nil || errors.Is(err, context.Canceled) {
@@ -103,9 +114,9 @@ func (s *TunnelSupervisor) run(ctx context.Context) error {
 		}
 		s.lastError.Store(string(remoteCode(err)))
 		if isAuthenticationError(err) {
-			// Relay credentials are volatile because the standalone Relay keeps
-			// its broker in memory. Recover them through the authenticated Panel
-			// path before treating the Agent as permanently unauthenticated.
+			// Signed Relay credentials survive a broker restart and are refreshed
+			// proactively near expiry. A 401 remains a bounded recovery path for
+			// revoked, rotated, or legacy opaque credentials.
 			if len(s.config.RelayEndpoints) > 0 {
 				if refreshErr := s.refreshRelayCredential(ctx); refreshErr == nil {
 					s.lastError.Store("relay credential refreshed")
@@ -131,6 +142,11 @@ func (s *TunnelSupervisor) run(ctx context.Context) error {
 			}
 		}
 	}
+}
+
+func relayCredentialNeedsRefresh(value string, now time.Time) bool {
+	expires, ok := relay.CredentialExpiry(value)
+	return ok && !now.Add(relayCredentialRefreshWindow).Before(expires)
 }
 
 func (s *TunnelSupervisor) refreshRelayCredential(ctx context.Context) error {

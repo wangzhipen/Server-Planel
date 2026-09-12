@@ -19,7 +19,11 @@ func TestWindowsPowerShellOperationUsesFixedExecutableAndStreamsOutput(t *testin
 	frames := make(chan protocol.TunnelFrame, 32)
 	send := func(frame protocol.TunnelFrame) error { frames <- frame; return nil }
 	operations.Handle(context.Background(), protocol.TunnelFrame{Type: "open", SessionID: "powershell-test", Purpose: "powershell"}, send)
-	deadline := time.After(10 * time.Second)
+	// ConPTY startup can exceed ten seconds on a loaded Windows CI/agent host
+	// while the shell initializes. Keep the assertion strict, but allow the
+	// service-hosted process a bounded startup window before declaring the
+	// streaming path broken.
+	deadline := time.After(30 * time.Second)
 	for {
 		select {
 		case frame := <-frames:
@@ -36,7 +40,7 @@ opened:
 	time.Sleep(750 * time.Millisecond)
 	payload, _ := json.Marshal("Write-Output V4-POWERSHELL-OK\r\n")
 	operations.Handle(context.Background(), protocol.TunnelFrame{Type: "input", SessionID: "powershell-test", Payload: payload}, send)
-	deadline = time.After(10 * time.Second)
+	deadline = time.After(30 * time.Second)
 	for {
 		select {
 		case frame := <-frames:

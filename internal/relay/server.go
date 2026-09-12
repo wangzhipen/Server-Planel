@@ -40,7 +40,8 @@ type ServerConfig struct {
 }
 
 type relayMetrics struct {
-	authFailures, connectFailures, fallbackTotal, slowConsumers              atomic.Uint64
+	authFailures, credentialRefresh, credentialExpired, credentialClockSkew,
+	connectFailures, fallbackTotal, slowConsumers atomic.Uint64
 	rxBytes, txBytes, activeAgents, activePanels, activeSessions, queueDepth atomic.Uint64
 	desktopSessions, desktopBytesRX, desktopBytesTX, desktopQueueDepth,
 	desktopFirstByteMicros, desktopSessionErrors atomic.Uint64
@@ -76,6 +77,9 @@ func NewServer(config ServerConfig) (*Server, error) {
 	}
 	if config.NodeID == "" {
 		config.NodeID = "relay-primary"
+	}
+	if err := config.Broker.SetCredentialKeyIfUnset(DeriveCredentialKey(config.PanelCredential)); err != nil {
+		return nil, err
 	}
 	return &Server{
 		broker: config.Broker, panelCredential: config.PanelCredential, nodeID: config.NodeID,
@@ -133,7 +137,8 @@ type registerRequest struct {
 }
 
 // registerAgent is Panel-to-Relay control traffic. It is separate from the
-// Agent data socket and returns a Relay-only credential exactly once.
+// Agent data socket and returns a Panel-rooted, Relay-only credential to the
+// authenticated Panel caller. Re-registration is the explicit refresh path.
 func (s *Server) registerAgent(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost || s.authenticatePanel(r) != nil {
 		s.metrics.authFailures.Add(1)
@@ -145,22 +150,17 @@ func (s *Server) registerAgent(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid registration", http.StatusBadRequest)
 		return
 	}
-	credential := request.Credential
-	if credential == "" {
-		var err error
-		credential, err = randomSecret()
-		if err != nil {
-			http.Error(w, "credential generation failed", http.StatusInternalServerError)
-			return
-		}
-	}
-	if err := s.broker.RegisterAgent(request.AgentID, request.HostID, request.MachineID, credential, request.NodeID); err != nil {
+	credential, err := s.broker.RegisterAgentWithCredential(request.AgentID, request.HostID, request.MachineID, request.Credential, request.NodeID)
+	if err != nil {
 		status := http.StatusConflict
 		if errors.Is(err, ErrCredentialRejected) || errors.Is(err, ErrRevoked) {
 			status = http.StatusForbidden
 		}
 		http.Error(w, err.Error(), status)
 		return
+	}
+	if strings.TrimSpace(request.Credential) == "" {
+		s.metrics.credentialRefresh.Add(1)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
@@ -185,6 +185,9 @@ func (s *Server) metricsHandler(w http.ResponseWriter, _ *http.Request) {
 	m := &s.metrics
 	f := func(name string, value uint64) { _, _ = fmt.Fprintf(w, "v8_relay_%s %d\n", name, value) }
 	f("auth_failures_total", m.authFailures.Load())
+	f("credential_refresh_total", m.credentialRefresh.Load())
+	f("credential_expired_total", m.credentialExpired.Load())
+	f("credential_clock_skew_total", m.credentialClockSkew.Load())
 	f("connect_failures_total", m.connectFailures.Load())
 	f("fallback_total", m.fallbackTotal.Load())
 	f("slow_consumer_total", m.slowConsumers.Load())
@@ -206,6 +209,18 @@ func (s *Server) metricsHandler(w http.ResponseWriter, _ *http.Request) {
 	f("desktop_session_errors_total", m.desktopSessionErrors.Load())
 }
 
+// refreshQueueMetrics keeps aggregate gauges accurate after an asynchronous
+// session/connection teardown. A send updates the gauges on its fast path, but
+// cleanup can happen without another frame; leaving the last value visible
+// would make an empty Relay look backlogged to operators and autoscalers.
+func (s *Server) refreshQueueMetrics() {
+	if s == nil || s.broker == nil {
+		return
+	}
+	s.metrics.queueDepth.Store(s.broker.QueueDepth())
+	s.metrics.desktopQueueDepth.Store(s.broker.DesktopQueueDepth())
+}
+
 func (s *Server) authenticateAgent(r *http.Request) (string, string, error) {
 	if r.Header.Get("X-V8-Actor") != "agent" || r.Header.Get("X-V8-Audience") != "relay-agent" || r.Header.Get("X-V8-Scope") != "tunnel:agent" {
 		return "", "", ErrCredentialRejected
@@ -216,10 +231,35 @@ func (s *Server) authenticateAgent(r *http.Request) (string, string, error) {
 	if agentID == "" || hostID == "" || !strings.HasPrefix(auth, prefix) || len(auth) == len(prefix) {
 		return "", "", ErrCredentialRejected
 	}
-	if _, err := s.broker.AuthenticateAgent(agentID, hostID, strings.TrimPrefix(auth, prefix)); err != nil {
+	machineID := strings.TrimSpace(r.Header.Get("X-V8-Device-ID"))
+	if _, err := s.broker.AuthenticateAgentWithDevice(agentID, hostID, strings.TrimPrefix(auth, prefix), machineID); err != nil {
 		return "", "", err
 	}
 	return agentID, hostID, nil
+}
+
+func (s *Server) recordAgentCredentialError(err error) {
+	if errors.Is(err, ErrCredentialExpired) {
+		s.metrics.credentialExpired.Add(1)
+		return
+	}
+	if errors.Is(err, ErrCredentialClockSkew) {
+		s.metrics.credentialClockSkew.Add(1)
+		return
+	}
+	s.metrics.authFailures.Add(1)
+}
+
+func (s *Server) rejectAgentCredential(writer http.ResponseWriter, err error) {
+	s.recordAgentCredentialError(err)
+	message := "agent credential rejected"
+	switch {
+	case errors.Is(err, ErrCredentialExpired):
+		message = "RELAY_CREDENTIAL_EXPIRED"
+	case errors.Is(err, ErrCredentialClockSkew):
+		message = "CLOCK_SKEW"
+	}
+	http.Error(writer, message, http.StatusUnauthorized)
 }
 func (s *Server) authenticatePanel(r *http.Request) error {
 	if r.Header.Get("X-V8-Actor") != "panel" || r.Header.Get("X-V8-Audience") != "relay-panel" || r.Header.Get("X-V8-Scope") != "tunnel:panel" {
@@ -243,14 +283,12 @@ func (s *Server) agentWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	agentID, _, err := s.authenticateAgent(r)
 	if err != nil {
-		s.metrics.authFailures.Add(1)
-		http.Error(w, "agent credential rejected", http.StatusUnauthorized)
+		s.rejectAgentCredential(w, err)
 		return
 	}
-	generation, err := s.broker.AttachAgent(agentID, r.URL.Query().Get("hostId"), strings.TrimPrefix(r.Header.Get("Authorization"), "Agent "))
+	generation, err := s.broker.AttachAgentWithDevice(agentID, r.URL.Query().Get("hostId"), strings.TrimPrefix(r.Header.Get("Authorization"), "Agent "), strings.TrimSpace(r.Header.Get("X-V8-Device-ID")))
 	if err != nil {
-		s.metrics.authFailures.Add(1)
-		http.Error(w, "agent credential rejected", http.StatusUnauthorized)
+		s.rejectAgentCredential(w, err)
 		return
 	}
 	ws, err := s.upgrader.Upgrade(w, r, nil)
@@ -277,7 +315,10 @@ func (s *Server) agentWebSocket(w http.ResponseWriter, r *http.Request) {
 	ws.SetReadLimit(s.readLimit)
 	_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
 	ws.SetPongHandler(func(string) error { return ws.SetReadDeadline(time.Now().Add(90 * time.Second)) })
-	defer s.broker.DetachAgent(agentID, generation)
+	defer func() {
+		s.broker.DetachAgent(agentID, generation)
+		s.refreshQueueMetrics()
+	}()
 	for {
 		var frame protocol.TunnelFrame
 		if err := ws.ReadJSON(&frame); err != nil {
@@ -307,6 +348,9 @@ func (s *Server) agentWebSocket(w http.ResponseWriter, r *http.Request) {
 			}
 			if desktopTunnelFrame(frame) {
 				s.metrics.desktopSessionErrors.Add(1)
+			}
+			if errors.Is(err, ErrFlowControl) {
+				s.metrics.slowConsumers.Add(1)
 			}
 			_ = write(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: err.Error()})
 			return
@@ -355,6 +399,7 @@ func (s *Server) pumpAgent(ctx context.Context, agentID string, write func(proto
 }
 
 func (s *Server) pumpSession(ctx context.Context, actor Actor, owner, sessionID string, write func(protocol.TunnelFrame) error) {
+	defer s.refreshQueueMetrics()
 	started := time.Now()
 	firstDesktopByte := false
 	desktopSession := s.broker.IsDesktopSession(sessionID)
@@ -389,6 +434,9 @@ func (s *Server) pumpSession(ctx context.Context, actor Actor, owner, sessionID 
 			s.metrics.desktopBytesTX.Add(uint64(len(frame.Payload) + len(frame.Binary)))
 		}
 		if write(frame) != nil {
+			if !errors.Is(ctx.Err(), context.Canceled) {
+				s.metrics.slowConsumers.Add(1)
+			}
 			if desktopSession && desktopTunnelFrame(frame) {
 				s.metrics.desktopSessionErrors.Add(1)
 			}
@@ -422,6 +470,7 @@ func (s *Server) panelWebSocket(w http.ResponseWriter, r *http.Request) {
 	s.metrics.activePanels.Add(1)
 	defer s.metrics.activePanels.Add(^uint64(0))
 	defer ws.Close()
+	defer s.refreshQueueMetrics()
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	var writeMu sync.Mutex
@@ -516,6 +565,9 @@ func (s *Server) panelWebSocket(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if err := s.broker.Send(ActorPanel, userID, frame.SessionID, marshalFrame(frame)); err != nil {
+			if errors.Is(err, ErrFlowControl) {
+				s.metrics.slowConsumers.Add(1)
+			}
 			if desktopTunnelFrame(frame) {
 				s.metrics.desktopSessionErrors.Add(1)
 			}
@@ -538,8 +590,7 @@ func (s *Server) agentStream(w http.ResponseWriter, r *http.Request) {
 	}
 	agentID, hostID, err := s.authenticateAgent(r)
 	if err != nil {
-		s.metrics.authFailures.Add(1)
-		http.Error(w, "agent credential rejected", http.StatusUnauthorized)
+		s.rejectAgentCredential(w, err)
 		return
 	}
 	// This request is intentionally long-lived. Scanner's per-line buffer
@@ -568,12 +619,15 @@ func (s *Server) agentStream(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	generation, err := s.broker.AttachAgent(agentID, hostID, strings.TrimPrefix(r.Header.Get("Authorization"), "Agent "))
+	generation, err := s.broker.AttachAgentWithDevice(agentID, hostID, strings.TrimPrefix(r.Header.Get("Authorization"), "Agent "), strings.TrimSpace(r.Header.Get("X-V8-Device-ID")))
 	if err != nil {
-		http.Error(w, "agent credential rejected", http.StatusUnauthorized)
+		s.rejectAgentCredential(w, err)
 		return
 	}
-	defer s.broker.DetachAgent(agentID, generation)
+	defer func() {
+		s.broker.DetachAgent(agentID, generation)
+		s.refreshQueueMetrics()
+	}()
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Cache-Control", "no-store")
 	// Keep request-body scanning and response flushing concurrent for HTTP/1.1
@@ -611,7 +665,10 @@ func (s *Server) agentStream(w http.ResponseWriter, r *http.Request) {
 		if !validRelayFrame(frame) {
 			continue
 		}
-		if s.broker.Send(ActorAgent, agentID, frame.SessionID, marshalFrame(frame)) != nil {
+		if err := s.broker.Send(ActorAgent, agentID, frame.SessionID, marshalFrame(frame)); err != nil {
+			if errors.Is(err, ErrFlowControl) {
+				s.metrics.slowConsumers.Add(1)
+			}
 			return
 		}
 		s.metrics.queueDepth.Store(s.broker.QueueDepth())

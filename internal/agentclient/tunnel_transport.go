@@ -109,12 +109,38 @@ func relayCredential(config Config) string {
 	return config.Credential
 }
 
+func relayDeviceID(config Config) (string, error) {
+	if config.Identity != nil && strings.TrimSpace(config.Identity.MachineID) != "" {
+		return strings.TrimSpace(config.Identity.MachineID), nil
+	}
+	identity, err := Identity()
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(identity.MachineID) == "" {
+		return "", errors.New("relay device identity is unavailable")
+	}
+	return strings.TrimSpace(identity.MachineID), nil
+}
+
+func relayEndpointURL(endpoint string) bool {
+	parsed, err := url.Parse(endpoint)
+	return err == nil && strings.Contains(parsed.Path, "/relay/v8/")
+}
+
 func runTunnelWebSocket(ctx context.Context, config Config, endpoint string, handle TunnelHandler, onConnected func()) error {
 	header := http.Header{}
 	header.Set("Authorization", "Agent "+relayCredential(config))
 	header.Set("X-V8-Actor", "agent")
 	header.Set("X-V8-Audience", "relay-agent")
 	header.Set("X-V8-Scope", "tunnel:agent")
+	if strings.TrimSpace(config.RelayCredential) != "" && relayEndpointURL(endpoint) {
+		deviceID, err := relayDeviceID(config)
+		if err != nil {
+			return err
+		}
+		header.Set("X-V8-Device-ID", deviceID)
+	}
 	dialer, dialerErr := relayWebSocketDialer(config)
 	if dialerErr != nil {
 		return dialerErr
@@ -230,6 +256,13 @@ func runTunnelHTTPStream(ctx context.Context, config Config, endpoint string, ha
 	request.Header.Set("X-V8-Actor", "agent")
 	request.Header.Set("X-V8-Audience", "relay-agent")
 	request.Header.Set("X-V8-Scope", "tunnel:agent")
+	if strings.TrimSpace(config.RelayCredential) != "" && relayEndpointURL(endpoint) {
+		deviceID, err := relayDeviceID(config)
+		if err != nil {
+			return err
+		}
+		request.Header.Set("X-V8-Device-ID", deviceID)
+	}
 	client, err := NewHTTPClient(config)
 	if err != nil {
 		return err
