@@ -687,3 +687,66 @@ COLD1-3 与 WARM1-5 均通过；WARM5 已不再出现 `FRAMEBUFFER_TIMEOUT`。�
 `V8 Secure Remote Connectivity RC = READY_FOR_USER_APPROVAL`：Relay credential restart、500 Agent 并发重连和 2 小时隔离 soak 均已取得真实 PASS 证据，候选发布包自洽且所有本地门禁通过。生产仍保持 r17，只有在用户明确批准后才进行 r18 rollout。
 
 剩余边界如实保留：签名 capability 在 Relay 进程丢失全部撤销状态时，旧 token 在 5 分钟 TTL 内仍可能被接受；这是有界设计边界，不是无限期凭据。数据库写入、Windows Home RDP、Linux GUI、剪贴板/动态 resize 等既有前置条件仍按历史章节标记 `ENV_LIMITATION`，本轮没有伪造这些能力。Go module path `server-panel-v4` 仍是历史模块名，本轮未做无关的 rename；未新增 V4/V7/Legacy runtime 入口。
+
+## PRODUCTION r18 ROLLOUT + FINAL SMOKE（2026-09-13）
+
+本节为本报告当前权威结论，覆盖 r18 生产切换后的真实验收，并取代前文“生产 r18 未执行”的阶段性结论。
+
+### 发布身份与切换
+
+| 项目 | 结果 | 证据 |
+|---|---|---|
+| Branch / candidate commit | PASS | `feature/v8-secure-remote-connectivity`；候选提交 `5b514c5`。 |
+| Production version | PASS | `/opt/server-panel/current` → `/opt/server-panel/releases/v8.9.9-vnc-r18-fixed`；runtime version `v8.9.9-vnc-r18`。 |
+| Release manifest | PASS | `build/v8.9.9-vnc-r18-fixed2-5b514c5/release-manifest.json`；archive `data/v8-vnc-release-20260913021000-r18-fixed.tar.gz`，SHA256 `3d70d18e7c31b08e19797985ae3004782d8604fe3c29079d09ae517ebae04148`。 |
+| Release gate | PASS | 候选 staging `go run ./cmd/releasegate -root build/v8.9.9-vnc-r18-fixed2-5b514c5`；生产切换前再次通过。 |
+| Identity | PASS | commit `5b514c5`；contract `45e609a196170c206be7be453ee045761ccbc403b465aaaaee8b6436be9856a7`；frontend `4106435b415d543854f87e9892c4f3b6da47beadd280baf410d73118dce9ea4b`；feature `2f8c0c6eb713aae866821a59ce26e3b38307d96e9f15274595c2010d00ca9008`；schemaVersion `14`；agentProtocol `v8`。 |
+| r17 rollback | PRESERVED | `/opt/server-panel/releases/v8.9.9-vnc-r17`、数据库/TLS/Relay/Agent 配置保留；本次备份 `/etc/server-panel/r18-rollout-20260913021419`。 |
+
+候选验收首次发现 React 构建产物曾把资源路径写成 `/Program Files/Git/static/react/...`，浏览器会得到空白页面。根因是 Git Bash 路径转换污染 `VITE_ASSET_BASE`；本次用显式 PowerShell 环境 `VITE_ASSET_BASE=/static/react/` 重建前端并重新计算 manifest，候选和生产 Smoke 都增加了 HTML 资源路径断言。最终资源路径为 `/static/react/assets/index.js`，不改变业务代码或版本 identity。
+
+### Health、Ready 与旧入口
+
+| 检查 | 结果 | 实测 |
+|---|---|---|
+| Panel / Relay systemd | PASS | 两个服务 `active`。 |
+| `/health` | PASS | HTTP 200；database、MCP checks=true。 |
+| `/ready` | PASS | HTTP 200；agent、agent_protocol、frontend_manifest、contract_hash、remote_desktop、schema_compatible、transfer 等全部 checks=true。 |
+| 静态资源 | PASS | `/static/react/frontend-manifest.json`、`index.html`、`assets/index.js` 均 HTTP 200；HTML 引用 `/static/react/`。 |
+| 旧 API | PASS | `/api/v4/hosts`、`/api/v6/hosts`、`/api/v7/hosts`、`/api/legacy/hosts` 均返回 `410 Gone`。 |
+
+### 真实 Agent 与 Relay Smoke
+
+| 项目 | 结果 | 实测 |
+|---|---|---|
+| Linux Agent | PASS | 现有 `web01-64.125` 在线，Agent `v8.9.9-vnc-r18`；detail/workspace/monitor/current/services 均 HTTP 200。 |
+| Windows Agent | PASS | 现有 `v8-win-vnc-20260911152107` 在线；本机 `ServerPanelV8Agent` 服务 Running，切换到 r18 executable，版本 `v8.9.9-vnc-r18`；detail/capabilities 均 HTTP 200。旧 r11 executable 以 `.pre-r18-20260913020257.exe` 保留。 |
+| Relay registration | PASS | `v8_relay_active_agents=2`。 |
+| Auth failure delta | PASS | 发布观测窗口 `0 → 0`，增量 `0`。 |
+| Connect failure delta | PASS | 发布观测窗口 `0 → 0`，增量 `0`。 |
+| Slow consumer | PASS | `v8_relay_slow_consumer_total=0`。 |
+
+### 真实 Windows VNC / noVNC Smoke
+
+使用现有 Windows VNC 主机，仅创建一次临时 Desktop Session，并在结束后关闭。
+
+| 阶段 | 结果 | 证据 |
+|---|---|---|
+| AUTO → VNC | PASS | 会话创建 HTTP 201，服务端选择 `vnc`。 |
+| Browser WebSocket | PASS | 真实 Chromium 登录生产 Panel；WebSocket created/open `1/1`。 |
+| RFB first byte | PASS | 首个二进制 RFB 在点击后约 `1.9s`（全页面约 `6.7s`）到达。 |
+| Canvas / noVNC | PASS | Canvas `1920×1080`；Canvas dimension 约 `9.9s`，首个非空像素约 `14.9s`；累计二进制约 `203,752` bytes、12 messages。 |
+| Keyboard / mouse | PASS | noVNC 真实出站 RFB 控制帧 9 条，包含键盘与鼠标路径；浏览器脚本无异常。 |
+| Session close | PASS | 页面断开动作完成；最终 `active_sessions=0`、desktop sessions=0。 |
+
+最终 Relay 资源快照：`active_agents=2`、`active_panels=0`、`active_sessions=0`、`queue_depth=0`、`desktop_sessions_active=0`、`desktop_queue_depth=0`、`slow_consumer_total=0`。本轮创建的临时管理员已通过 V8 用户删除接口清理，未删除历史迁移/审计数据或生产主机。
+
+### 验证分类与遗留边界
+
+- **已真实执行**：候选 Panel/Relay Smoke、生产原子切换、Panel/Relay 重启、生产 health/ready、认证 runtime、Linux/Windows Agent 业务 API、旧入口 410、真实 Chromium/noVNC/RFB/Canvas/键鼠/关闭、最终 Relay 指标与资源归零。
+- **静态/自动门禁**：releasegate PASS；contract/V8-only/sensitive/tunnel gates 及 Go normal/race/vet/build、前端 typecheck/test/build 使用同一源码候选并保持 PASS；本轮仅修正构建环境产物并重新执行 releasegate，不改变 Go 源码。
+- **按要求未重复执行**：已有 RC 的 500 Agent 与 2 小时 soak 不重复运行；此前证据仍保留在 `data/relay-scale-rc-20260912080549.json`、`data/relay-soak-rc-20260913011819.json`。RDP、Linux GUI、剪贴板和远端动态 resize 没有新增真实前置条件，继续按历史边界记录，不伪造通过。
+
+**V8 Secure Remote Connectivity：PRODUCTION RELEASED**
+
+底层 Remote Connectivity 阶段已冻结。回滚条件未触发，r17 保留可回滚；P0=0，P1=0。
