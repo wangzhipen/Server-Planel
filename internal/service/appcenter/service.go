@@ -1052,7 +1052,10 @@ func (s *Service) syncTask(ctx context.Context, actor hosts.User, item coreapp.A
 	if s.Deployment == nil {
 		return item, nil
 	}
-	if item.Status == coreapp.InstanceRemoved {
+	// Uninstall is synchronous and may be retried after the compose task has
+	// already been removed from the task center. Do not dereference the stale
+	// install task while completing that durable state transition.
+	if item.Status == coreapp.InstanceRemoved || item.Status == coreapp.InstanceUninstalling {
 		return item, nil
 	}
 	task, err := s.Deployment.Get(ctx, actor, item.DeploymentTaskID)
@@ -1095,6 +1098,14 @@ func (s *Service) syncTask(ctx context.Context, actor hosts.User, item coreapp.A
 		return item, updateErr
 	}
 	item = updated
+	if updater, ok := s.Instances.(coreapp.DeploymentStatusUpdater); ok && task.ID != "" {
+		// Deployment history is part of the user-visible lifecycle contract;
+		// reconcile it whenever the task is observed so it cannot remain in
+		// the initial checking state after the worker has completed.
+		if historyErr := updater.UpdateDeploymentStatus(ctx, item.ID, task.ID, string(task.Status), task.Error); historyErr != nil && !errors.Is(historyErr, coreapp.ErrInstanceNotFound) {
+			return item, historyErr
+		}
+	}
 	return item, nil
 }
 

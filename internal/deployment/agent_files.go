@@ -299,7 +299,14 @@ func (w *AgentFileWorkspace) RemoveFile(ctx context.Context, user hosts.User, ho
 
 func (w *AgentFileWorkspace) RemoveTree(ctx context.Context, user hosts.User, hostID, remotePath string) error {
 	return w.withChannel(ctx, user, hostID, func(channel *agenttunnel.Channel, sessionID string) error {
-		return sendFileRequest(ctx, channel, sessionID, protocol.FileRequest{Action: "delete_tree", Path: remotePath})
+		err := sendFileRequest(ctx, channel, sessionID, protocol.FileRequest{Action: "delete_tree", Path: remotePath})
+		// Data cleanup is intentionally idempotent. A previous uninstall may
+		// have removed the directory before the request was acknowledged; a
+		// retry must still be able to finish the instance state transition.
+		if err != nil && err.Error() == "data path does not exist" {
+			return nil
+		}
+		return err
 	})
 }
 
