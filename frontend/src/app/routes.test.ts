@@ -36,11 +36,9 @@ describe("route metadata and compatibility paths", () => {
     expect(PRIMARY_NAV_KEYS).toEqual([
       "dashboard",
       "hosts",
-      "desktop",
       "apps",
       "monitor",
       "tasks",
-      "mcp",
       "settings",
     ]);
   });

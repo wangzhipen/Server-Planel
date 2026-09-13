@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   AlertTriangle,
   Bell,
@@ -90,17 +90,9 @@ export function NotificationsPage({
           .then((response) => requireSuccess(response, t("notifications.sourceFailed"))),
       ]);
       const alerts: NotificationItem[] = [];
-      if (hosts.status === "fulfilled")
-        for (const host of hosts.value.hosts) {
-          if (host.enabled === false)
-            alerts.push({
-              id: `host:${host.id}`,
-              title: t("notifications.hostOffline"),
-              detail: host.name || host.address,
-              severity: "warning",
-              path: "/hosts",
-            });
-        }
+      // listHosts is a configuration inventory and does not expose live state.
+      // Do not infer an outage from enabled=false; live health belongs to the
+      // dashboard/monitor contracts and is intentionally not duplicated here.
       if (tasks.status === "fulfilled")
         for (const task of tasks.value.tasks) {
           const data = record(task);
@@ -162,6 +154,8 @@ export function NotificationsPage({
     { passSignal: true, dedupKey: "notifications" },
   );
   const alerts = useMemo(() => snapshot.data?.alerts || [], [snapshot.data]);
+  const [readIds, setReadIds] = useState<Set<string>>(new Set());
+  const unreadCount = alerts.filter((alert) => !readIds.has(alert.id)).length;
 
   return (
     <div className="space-y-6">
@@ -184,12 +178,22 @@ export function NotificationsPage({
           <CardTitle className="flex items-center gap-2">
             <Bell className="h-5 w-5" />
             {t("notifications.currentTitle")}
+            <Badge variant={unreadCount ? "warning" : "secondary"} className="ml-auto">
+              {unreadCount ? `${unreadCount} ${t("notifications.unread")}` : t("notifications.allRead")}
+            </Badge>
           </CardTitle>
           <CardDescription>
             {t("notifications.currentDescription")}
           </CardDescription>
         </CardHeader>
         <CardContent>
+          {alerts.length > 0 && unreadCount > 0 && (
+            <div className="mb-3 flex justify-end">
+              <Button variant="ghost" size="sm" onClick={() => setReadIds(new Set(alerts.map((alert) => alert.id)))}>
+                {t("notifications.markAllRead")}
+              </Button>
+            </div>
+          )}
           {snapshot.loading ? (
             <div className="flex justify-center py-8">
               <Loader2
@@ -212,8 +216,11 @@ export function NotificationsPage({
                 <button
                   key={alert.id}
                   type="button"
-                  onClick={() => onNavigate(alert.path)}
-                  className="flex min-h-14 w-full items-center gap-3 rounded-lg border p-3 text-left hover:bg-muted"
+                  onClick={() => {
+                    setReadIds((current) => new Set(current).add(alert.id));
+                    onNavigate(alert.path);
+                  }}
+                  className={`flex min-h-14 w-full items-center gap-3 rounded-lg border p-3 text-left hover:bg-muted ${readIds.has(alert.id) ? "opacity-70" : ""}`}
                 >
                   <span
                     className={

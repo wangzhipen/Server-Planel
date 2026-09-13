@@ -224,6 +224,8 @@ function AppContent() {
       ? "dashboard"
       : workspaceRoute === "monitoring"
         ? "monitor"
+        : workspaceRoute === "remote-desktop"
+          ? "desktop"
         : workspaceRoute === "system" ||
             workspaceRoute === "containers" ||
             workspaceRoute === "data"

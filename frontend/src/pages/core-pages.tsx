@@ -127,6 +127,11 @@ const BackupCenterPage = lazy(() =>
     default: module.BackupCenterPage,
   })),
 );
+const RemoteDesktopPage = lazy(() =>
+  import("@/pages/remote-desktop-page").then((module) => ({
+    default: module.RemoteDesktopPage,
+  })),
+);
 import { ErrorNotice } from "@/components/error-notice";
 import {
   formatBytes,
@@ -422,6 +427,7 @@ const workspaceSections = [
   "system",
   "containers",
   "data",
+  "remote-desktop",
 ] as const;
 type WorkspaceSection = (typeof workspaceSections)[number];
 
@@ -433,6 +439,7 @@ const workspacePrimarySections = [
   "containers",
   "data",
   "backups",
+  "remote-desktop",
 ] as const;
 type WorkspacePrimarySection = (typeof workspacePrimarySections)[number];
 
@@ -458,6 +465,7 @@ const workspaceSectionAliases: Record<string, WorkspacePrimarySection> = {
   system: "system",
   containers: "containers",
   data: "data",
+  "remote-desktop": "remote-desktop",
 };
 
 export function HostWorkspacePage({
@@ -543,6 +551,7 @@ export function HostWorkspacePage({
     websites: "website",
     database: "database",
     diagnostic: "monitoring",
+    "remote-desktop": "remote_desktop",
   };
   const sectionReady = (value: WorkspaceSection) =>
     !capabilityForSection[value] ||
@@ -573,6 +582,7 @@ export function HostWorkspacePage({
     ["containers", "core.containers"],
     ["data", "core.websiteAndData"],
     ["backups", "core.backup"],
+    ["remote-desktop", "remoteDesktop.title"],
   ];
   const go = (value: WorkspaceSection | WorkspacePrimarySection) =>
     onNavigate(`/hosts/${encodeURIComponent(hostId)}/${value}`);
@@ -755,6 +765,7 @@ export function HostWorkspacePage({
         />
       )}
       {current === "backups" && <BackupCenterPage pathname={`/backups?hostId=${encodeURIComponent(hostId)}`} onNavigate={onNavigate} />}
+      {current === "remote-desktop" && <RemoteDesktopPage />}
       {current === "apps" && <HostApplicationsPage hostId={hostId} onNavigate={onNavigate} />}
     </div>
   );
@@ -778,7 +789,6 @@ function WorkspaceGroupPage({
       description: t("core.systemDescription"),
       icon: Settings2,
       entries: [
-        { path: "monitoring", label: t("core.monitoring"), description: t("core.monitoringDescription"), icon: Gauge },
         { path: "services", label: t("core.services"), description: t("core.servicesDescription"), icon: Settings2 },
         { path: "processes", label: t("core.processes"), description: t("core.processesDescription"), icon: Activity },
         { path: "ports", label: t("core.ports"), description: t("core.portsDescription"), icon: Network },
@@ -849,12 +859,10 @@ function HostApplicationsPage({ hostId, onNavigate }: { hostId: string; onNaviga
 
 function WorkspaceOverview({
   host,
-  workspace,
   capabilities,
   onNavigate,
 }: {
   host?: V8Host;
-  workspace?: JsonRecord;
   capabilities?: JsonRecord;
   onNavigate: (path: string) => void;
 }) {
@@ -862,15 +870,11 @@ function WorkspaceOverview({
   const system = record(record(capabilities).system);
   const agent = record(record(capabilities).agent);
   const links: Array<[string, string]> = [
-    ["monitoring", "core.monitoring"],
     ["terminal", "core.terminal"],
     ["files", "core.files"],
     ["docker", "core.docker"],
-    ["diagnostic", "core.aiDiagnosis"],
+    ["remote-desktop", "remoteDesktop.title"],
   ];
-  const mode = String(
-    host?.connectionMode || record(workspace).connectionMode || "agent",
-  ).toLowerCase();
   const memory = record(system.memory);
   const disk = Array.isArray(system.disks)
     ? (system.disks[0] as JsonRecord | undefined)
@@ -886,32 +890,39 @@ function WorkspaceOverview({
     [t("docker.size"), disk?.usage ?? disk?.percent ?? disk?.mountpoint],
     [t("hosts.lastHeartbeat"), agent.lastHeartbeat],
     ["IP", firstIP],
-    ["Agent", agent.version],
   ];
+  const memoryUsage = memory.usedPercent ?? memory.percent ?? memory.used_percentage;
+  const diskUsage = disk?.usagePercent ?? disk?.percent ?? disk?.usage;
+  const networkValue = Array.isArray(system.network)
+    ? `${system.network.length} ${t("core.networkInterfaces")}`
+    : stringValue(system.network || null);
   return (
     <div className="space-y-4">
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <Metric
-          icon={Server}
-          label={t("core.connectionMode")}
-          value={
-            mode === "direct" ? t("hosts.directMode") : t("hosts.agentMode")
-          }
+          icon={Gauge}
+          label={t("dashboard.cpu")}
+          value={stringValue((system.cpuUsage ?? system.cpuPercent ?? system.cpuModel) || null)}
+        />
+        <Metric
+          icon={Activity}
+          label={t("dashboard.memory")}
+          value={stringValue(memoryUsage)}
+        />
+        <Metric
+          icon={Boxes}
+          label={t("dashboard.disk")}
+          value={stringValue(diskUsage)}
+        />
+        <Metric
+          icon={Network}
+          label={t("core.network")}
+          value={networkValue}
         />
         <Metric
           icon={Wifi}
           label={t("core.agentState")}
           value={statusLabel(stringValue(agent.status, "unknown"), t)}
-        />
-        <Metric
-          icon={Activity}
-          label={t("hosts.hostname")}
-          value={stringValue(system.hostname || host?.name)}
-        />
-        <Metric
-          icon={TerminalSquare}
-          label={t("hosts.kernel")}
-          value={stringValue(system.kernel)}
         />
       </section>
       <Card>
@@ -945,6 +956,15 @@ function WorkspaceOverview({
                 <ChevronRight className="h-4 w-4" />
               </Button>
             ))}
+          </div>
+          <div className="mt-3 border-t pt-3">
+            <Button
+              variant="ghost"
+              onClick={() => onNavigate(`/monitor?hostId=${encodeURIComponent(host?.id || "")}`)}
+            >
+              {t("core.viewDetailedMonitoring")}
+              <ChevronRight className="h-4 w-4" />
+            </Button>
           </div>
         </CardContent>
       </Card>
@@ -2265,7 +2285,7 @@ export function UsersPage() {
   );
 }
 
-export type SettingsSection = "general" | "appearance" | "runtime" | "agent" | "ai";
+export type SettingsSection = "general" | "appearance" | "members" | "credentials" | "notifications" | "security" | "advanced" | "about" | "runtime" | "agent" | "ai";
 
 export function SettingsPage({ section = "general" }: { section?: SettingsSection } = {}) {
   const { t, language, setLanguage } = useI18n();
@@ -2275,6 +2295,8 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
   const features = useV8Query(() => v8Api.getFeatures(), []);
   const runtime = useV8Query(getRuntimeManifest, []);
   const agentContext = useV8Hosts();
+  const isAdmin = agentContext.isAdmin;
+  const currentSection: SettingsSection = section === "advanced" && !isAdmin ? "general" : section;
   const [value, setValue] = useState<JsonRecord>({});
   useEffect(() => {
     if (settings.data?.settings) setValue(settings.data.settings);
@@ -2386,19 +2408,23 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
       Number.isInteger(number) && number >= field.min && number <= field.max
     );
   });
-  const visibleFields = section === "general"
+  const visibleFields = currentSection === "general"
     ? settingFields.filter((field) => ["defaultDir", "toastDuration"].includes(field.key))
-    : section === "agent"
+    : currentSection === "agent"
       ? settingFields.filter((field) => ["terminalFontSize", "softwareTaskMaxConcurrency", "softwareTaskTimeoutSeconds", "softwareTaskRetentionDays", "softwareTaskLogRetentionDays"].includes(field.key))
-      : section === "runtime"
+      : currentSection === "runtime"
         ? settingFields.filter((field) => ["monitorInterval", "monitorSampleIntervalSeconds", "monitorRetentionDays", "monitorMaxConcurrency", "alertHistoryRetentionDays", "notificationHistoryRetentionDays"].includes(field.key))
         : [];
   const settingsSections: Array<{ key: SettingsSection; label: string }> = [
     { key: "general", label: t("settings.sections.general") },
     { key: "appearance", label: t("settings.sections.appearance") },
-    { key: "runtime", label: t("settings.sections.runtime") },
-    { key: "agent", label: t("settings.sections.agent") },
+    { key: "members", label: t("settings.sections.members") },
+    { key: "credentials", label: t("settings.sections.credentials") },
     { key: "ai", label: t("settings.sections.ai") },
+    { key: "notifications", label: t("settings.sections.notifications") },
+    { key: "security", label: t("settings.sections.security") },
+    ...(isAdmin ? [{ key: "advanced" as const, label: t("settings.sections.advanced") }] : []),
+    { key: "about", label: t("settings.sections.about") },
   ];
   const runtimeState = runtime.data ? compareRuntimeContract(runtime.data) : undefined;
   const runtimeStatusLabel = runtimeState
@@ -2445,10 +2471,10 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
   return (
     <div className="space-y-6">
       <PageHeader
-        title={t(`settings.sections.${section}`)}
-        description={t(`settings.sectionDescriptions.${section}`)}
+        title={t(`settings.sections.${currentSection}`)}
+        description={t(`settings.sectionDescriptions.${currentSection}`)}
         actions={
-          ["general", "runtime", "agent"].includes(section) && <Button onClick={save} disabled={settings.loading || !settings.data}>
+          ["general", "runtime", "agent"].includes(currentSection) && <Button onClick={save} disabled={settings.loading || !settings.data}>
             <CheckCircle2 className="h-4 w-4" />
             {t("core.save")}
           </Button>
@@ -2456,13 +2482,13 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
       />
       <nav aria-label={t("settings.navigation")} className="flex flex-wrap gap-2 rounded-xl border bg-card p-2">
         {settingsSections.map((item) => (
-          <a key={item.key} href={appPath(`/settings/${item.key}`)} className={`rounded-lg px-3 py-2 text-sm ${section === item.key ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>
+          <a key={item.key} href={appPath(`/settings/${item.key}`)} className={`rounded-lg px-3 py-2 text-sm ${currentSection === item.key ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>
             {item.label}
           </a>
         ))}
       </nav>
       {settings.error && <ErrorCard error={settings.error} />}
-      {section === "general" && <Card>
+      {currentSection === "general" && <Card>
         <CardHeader>
           <CardTitle>{t("settings.generalSettings")}</CardTitle>
           <CardDescription>{t("settings.generalSettingsDescription")}</CardDescription>
@@ -2473,7 +2499,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           ))}
         </CardContent>
       </Card>}
-      {section === "appearance" && <Card>
+      {currentSection === "appearance" && <Card>
         <CardHeader>
           <CardTitle>{t("settings.appearanceSettings")}</CardTitle>
           <CardDescription>{t("settings.appearanceSettingsDescription")}</CardDescription>
@@ -2508,7 +2534,64 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           </label>
         </CardContent>
       </Card>}
-      {section === "runtime" && <>
+      {currentSection === "members" && <Card>
+        <CardHeader>
+          <CardTitle>{t("settings.sections.members")}</CardTitle>
+          <CardDescription>{t("settings.sectionDescriptions.members")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <a className="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground" href={appPath("/users")}>{t("settings.openMembers")}</a>
+        </CardContent>
+      </Card>}
+      {currentSection === "credentials" && <Card>
+        <CardHeader>
+          <CardTitle>{t("settings.sections.credentials")}</CardTitle>
+          <CardDescription>{t("settings.credentialsDescription")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <a className="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground" href={appPath("/hosts")}>{t("settings.openHostCredentials")}</a>
+        </CardContent>
+      </Card>}
+      {currentSection === "notifications" && <Card>
+        <CardHeader>
+          <CardTitle>{t("settings.sections.notifications")}</CardTitle>
+          <CardDescription>{t("settings.sectionDescriptions.notifications")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <a className="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground" href={appPath("/notifications")}>{t("settings.openNotifications")}</a>
+        </CardContent>
+      </Card>}
+      {currentSection === "security" && <Card>
+        <CardHeader>
+          <CardTitle>{t("settings.sections.security")}</CardTitle>
+          <CardDescription>{t("settings.securityDescription")}</CardDescription>
+        </CardHeader>
+        <CardContent className="text-sm text-muted-foreground">{t("settings.securityDescription")}</CardContent>
+      </Card>}
+      {currentSection === "advanced" && isAdmin && <Card>
+        <CardHeader>
+          <CardTitle>{t("settings.sections.advanced")}</CardTitle>
+          <CardDescription>{t("settings.sectionDescriptions.advanced")}</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap gap-2">
+          <a className="inline-flex h-10 items-center rounded-md border px-4 text-sm font-medium hover:bg-muted" href={appPath("/plugins")}>{t("settings.openPlugins")}</a>
+          <a className="inline-flex h-10 items-center rounded-md border px-4 text-sm font-medium hover:bg-muted" href={appPath("/mcp")}>{t("settings.openMcp")}</a>
+          <a className="inline-flex h-10 items-center rounded-md border px-4 text-sm font-medium hover:bg-muted" href={appPath("/settings/runtime")}>{t("settings.openRuntime")}</a>
+          <a className="inline-flex h-10 items-center rounded-md border px-4 text-sm font-medium hover:bg-muted" href={appPath("/settings/agent")}>{t("settings.openConnectionDetails")}</a>
+        </CardContent>
+      </Card>}
+      {currentSection === "about" && <Card>
+        <CardHeader>
+          <CardTitle>{t("settings.sections.about")}</CardTitle>
+          <CardDescription>{t("settings.sectionDescriptions.about")}</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-3 sm:grid-cols-2">
+          <SettingsInfoItem label={t("settings.productName")} value="Server Panel V8" />
+          <SettingsInfoItem label={t("settings.version")} value={runtime.data?.version || "—"} />
+          <p className="text-sm text-muted-foreground sm:col-span-2">{t("settings.aboutTechnicalHint")}</p>
+        </CardContent>
+      </Card>}
+      {currentSection === "runtime" && <>
       <Card>
         <CardHeader>
           <CardTitle>{t("settings.runtimeTitle")}</CardTitle>
@@ -2556,7 +2639,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
       </Card>
       <SettingsFieldsCard fields={visibleFields} value={value} onChange={setValue} />
       </>}
-      {section === "agent" && <>
+      {currentSection === "agent" && <>
       <Card>
         <CardHeader>
           <CardTitle>{t("settings.agentTitle")}</CardTitle>
@@ -2573,7 +2656,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
       </Card>
       <SettingsFieldsCard fields={visibleFields} value={value} onChange={setValue} />
       </>}
-      {section === "ai" && <Card>
+      {currentSection === "ai" && <Card>
         <CardHeader>
           <CardTitle>{t("settings.aiTitle")}</CardTitle>
           <CardDescription>{t("settings.aiDescription")}</CardDescription>

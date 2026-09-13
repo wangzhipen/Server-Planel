@@ -62,15 +62,13 @@ export type RouteKey =
   | "settings";
 
 /** The stable product navigation. Feature routes remain linkable but do not
- * compete with the seven primary product areas. */
+ * compete with the six primary product areas. */
 export const PRIMARY_NAV_KEYS = [
   "dashboard",
   "hosts",
-  "desktop",
   "apps",
   "monitor",
   "tasks",
-  "mcp",
   "settings",
 ] as const satisfies readonly RouteKey[];
 
@@ -269,6 +267,7 @@ export const APP_ROUTES: AppRoute[] = [
     icon: Monitor,
     requiresHost: true,
     requiresCapability: "remote_desktop",
+    navHidden: true,
   },
   {
     key: "diagnostic",
@@ -283,6 +282,7 @@ export const APP_ROUTES: AppRoute[] = [
     descriptionKey: "nav.extensions.description",
     path: "/mcp",
     icon: Workflow,
+    navHidden: true,
   },
   {
     key: "tasks",
@@ -391,7 +391,7 @@ export function settingsSectionFromPath(pathname: string) {
   const relative = appRelativePath(pathname);
   const match = relative.match(/^\/settings(?:\/([^/]+))?/);
   const section = match?.[1];
-  return section === "appearance" || section === "runtime" || section === "agent" || section === "ai" ? section : "general";
+  return section === "appearance" || section === "runtime" || section === "agent" || section === "ai" || section === "members" || section === "credentials" || section === "notifications" || section === "security" || section === "advanced" || section === "about" ? section : "general";
 }
 
 export function routeMetadata(route: AppRoute, pathname = "") {
