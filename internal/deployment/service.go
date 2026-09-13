@@ -205,8 +205,14 @@ func (s *Service) Start(ctx context.Context, actor hosts.User, id string) (Task,
 		return Task{}, ErrInvalidTask
 	}
 	task.Status, task.Phase, task.Progress, task.RecoveryState, task.UpdatedAt = Checking, "checking", 5, RecoveryRecoverable, s.now()
-	if _, err = s.Store.Update(ctx, task); err != nil {
+	if updated, updateErr := s.Store.Update(ctx, task); updateErr != nil {
+		err = updateErr
 		return Task{}, err
+	} else {
+		// Pass the store's returned version to the worker. The in-memory task
+		// still carries the pre-transition CAS token otherwise, so the first
+		// worker update would be rejected as a concurrent change.
+		task = updated
 	}
 	s.record(ctx, actor, "deployment.start", task.DeploymentID, "success")
 	workerContext, cancel := context.WithCancel(context.Background())
