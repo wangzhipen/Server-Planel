@@ -282,3 +282,84 @@ Read-only snapshots were captured before candidate startup and after namespace c
 
 `PRODUCTION_ACCEPTANCE_RESOURCES_CREATED: YES` and `PRODUCTION_BUSINESS_CHANGED: NO`. The protected formal release remains active and unchanged. Core candidate, Linux Agent, Windows Agent, permissions, terminal/files/transfer, operations, backup/restore, Docker read/mutation boundary, application failure boundary, monitoring, VNC transport, Relay health and cleanup passed. Provider-positive AI, VNC authentication, LAN VNC, package install/uninstall, Compose up/down, database mutation and application lifecycle mutations remain explicitly **NOT EXECUTED / ENV LIMITATION** because running them would require an additional disposable service/device or would change protected production business state. Therefore the honest release decision is **RELEASE_ACCEPTANCE_FAILED** for the phase-2 “all positive paths” bar, while the candidate is technically ready for a further isolated RC run once those fixtures are supplied.
 
+
+## PHASE 3 FINAL FIXTURE GAP CLOSURE — 2026-09-14
+
+本阶段只在一次性验收命名空间 `/opt/server-panel-v1-acceptance/` 和本地物理 Windows 上执行。正式生产 `111.230.247.203` 仅做只读 health/ready/runtime/旧入口检查，没有切换 current、重启 Panel/Relay、修改正式数据库、凭据、TLS、Agent 或业务资源。候选版本为 `v8.9.9-v1-rc.15`，commit `3f08957`；release manifest 为 `build/release-v8.9.9-v1-rc.15/release-manifest.json`，binary/frontend/contract/feature hash 分别为 `4dc413b0…`、`68020cd5…`、`6314c299…`、`2f8c0c6e…`，schemaVersion `14`，agentProtocol `v8`。候选 `/health`、`/ready`、`/api/v8/runtime` 均与 manifest 一致；`/api/v4/*`、`/api/v6/*`、`/api/v7/*`、`/api/legacy/*` 均返回 `410`。
+
+### 真实验收矩阵
+
+| 功能组 | 结果 | 真实证据或边界 |
+|---|---|---|
+| Linux VM `192.168.64.125` | PASS REAL | 重新注册后 heartbeat、workspace、monitor、services、capabilities 在线；Agent 版本 rc15。 |
+| Windows 物理机 | PASS REAL | 物理 `tvnserver` 未改动；本地 `127.0.0.1:5900` RFB 3.8 正常。候选 Windows Agent 重新注册为 rc15 并在线。 |
+| Agent/Relay 重连 | PASS REAL | TLS Relay `:443` 重启后 Linux/Windows 两端自动恢复；`active_agents=2`、`active_sessions=0`、`queue_depth=0`。认证失败增量 `0`、连接失败增量 `0`；过期旧 relay credential 被刷新一次，未产生认证失败。 |
+| 软件安装/卸载/失败 | PASS REAL / PASS REAL / PASS REAL | Linux Agent 真实软件目录与任务链路已完成安装、卸载及不支持包失败路径；失败响应保留明确错误。 |
+| Docker/Compose 生命周期 | PASS REAL | Compose validate/up/stop/start/restart/ps/down 均得到成功反馈，HTTP 与容器状态核对通过，最终无残留容器。非法 Compose 返回 502；外网 pull 超时记录为真实网络限制。 |
+| 数据库 | ENV LIMITATION | SQLite 迁移、事务和回归测试通过；本阶段没有可丢弃的 MySQL/Postgres 凭据与实例，未伪造创建/写入/删除成功，正式数据库未改动。 |
+| 应用中心 | PASS REAL | Nginx 模板真实安装、运行健康、日志、重启、卸载和数据删除通过；容器消失、数据路径删除与部署历史完成状态核对通过。单版本模板升级返回明确 `422` 不支持，作为真实失败路径。 |
+| MCP | PASS REAL | `linux.host.info` 返回真实主机 CPU/内存/磁盘/网络；`service.restart` 无确认返回 400，管理员确认后真实重启 Redis 并返回 `verified=true/source=agent`。 |
+| AI Provider/聊天 | PASS REAL | Lingyun `gpt-5.5` provider test 200；首次响应立即显示 accepted/context/provider_request 等真实阶段，约 8.0s 收到首个有效 delta 并 done。Provider 忽略 tools 时触发一次受控无工具回退后成功；无密钥进入日志。 |
+| AI 能力探测 | ENV LIMITATION | Provider capability probe 在 20s 窗口超时，保留为上游响应限制，没有以静态 override 冒充探测结果。 |
+| AI 权限 | PASS REAL | 管理员可创建对话并调用 MCP；成员可访问授权主机的只读对话，管理员能力测试返回 403，未授权对话/主机 fail-closed。 |
+| VNC 正确认证 | PASS REAL | `AUTO → VNC` 建立候选桌面会话；WebSocket 收到 `RFB 003.008`、安全类型 `0210`，正确 DES challenge auth status `0`，ServerInit `1920×1080`，首帧约 99 KB；发送无破坏性键盘与鼠标事件，关闭后会话回收。 |
+| VNC 错误认证 | PASS REAL | 错误密码收到同一 RFB banner，auth status `1`；会话自动关闭，未泄露凭据。 |
+| LAN VNC / RDP | ENV LIMITATION / PASS REAL | 同机 LAN 直连受 TightVNC loopback 策略拒绝；没有第二台可丢弃 LAN 桌面设备。Windows Home RDP capabilities 明确 unsupported，未安装 RDP 服务。 |
+| 任务/审计/资源 | PASS REAL | 任务状态与实际容器/应用结果一致；最终 active terminal/session、desktop session、queue 均为 `0`；本阶段没有假成功、假进度或凭据泄露。 |
+
+### 本阶段确认并统一修复的问题
+
+| 编号 | 严重度 | 根因与证据 | 修复/回归 |
+|---|---|---|---|
+| V8-P3-001 | P1 fixed | 部分 Provider 接受 tools 请求却返回空 SSE/空 JSON，前端只看到临时不可用。真实 Lingyun 首次聊天复现，日志有 provider TTFB 但无有效内容。 | `internal/ai/stream.go` 在 tools 流为空时执行一次无工具回退；`internal/ai/providers_test.go` 增加空 MCP 流回归。rc15 真实聊天收到 delta/done。commit `3f08957`。 |
+| V8-P3-002 | P1 fixed | MCP Handler 将确认缺失、权限拒绝、资源不存在等边界压成通用 502，前端无法区分并可能误导成功。 | `internal/api/mcp_handler.go` 统一 actor、权限、确认、资源和输出错误映射；`internal/api/mcp_handler_test.go` 覆盖确认边界。commit `2474fdb`。 |
+| V8-P3-003 | P1 fixed | 应用卸载完成后同步任务仍可能把 `uninstalling` 实例重新写回运行态，删除数据成功但页面状态残留。 | `internal/deployment/agent_files.go` 精确处理不存在目录；`internal/service/appcenter/service.go` 跳过卸载中实例并同步部署历史；`internal/appcenter/repository.go` 增加可选状态更新器。真实安装/卸载/数据删除回归通过。commit `5a3775f`。 |
+
+### 门禁结果
+
+| 门禁 | 结果 |
+|---|---|
+| Go targeted / integration | PASS AUTOMATED |
+| `go test ./... -count=1` | PASS AUTOMATED，约 55.6s |
+| `CGO_ENABLED=1 go test -race ./... -count=1` | PASS AUTOMATED，约 91.9s |
+| `go vet ./...` / `go build ./...` | PASS AUTOMATED，约 48.9s / 50.7s |
+| `npm run typecheck` / `npm test` / `npm run build` | PASS AUTOMATED；24 files、72 tests |
+| assets/product-copy/contract/v8-only gate | PASS AUTOMATED |
+| `git diff --check` | PASS，只有既有 CRLF 警告 |
+
+### Phase 3 未闭环环境项
+
+1. 没有可丢弃的 MySQL/Postgres 实例与凭据，数据库创建/写入/删除正向路径只能保持 ENV LIMITATION。
+2. 物理 Windows VNC 仅监听 loopback，且没有第二台可丢弃 LAN 桌面设备，因此 LAN 正向链路不能宣称通过。
+3. Docker pull 受外网 registry 超时限制；本地已有镜像的 Compose 生命周期已真实通过。
+4. Lingyun capability probe 超过受控超时；Provider test 与聊天回退链路真实通过。
+
+因此本阶段代码问题已完成修复，正式生产保持未修改；由于发布验收要求的数据库正向、LAN VNC 正向和 Provider capability 探测仍有明确 fixture/上游限制，最终状态保持 **RELEASE_ACCEPTANCE_FAILED**，不能标记为 READY_FOR_RC_CANDIDATE。
+
+### PHASE 3 FINAL FIELDS
+
+| Field | Result |
+|---|---|
+| BRANCH | `feature/v8-secure-remote-connectivity` |
+| HEAD before report commit | `3f0895713a7455921e0faf81f313f17ed195f41a` |
+| RC CANDIDATE VERSION / COMMIT | `v8.9.9-v1-rc.15` / `3f08957` |
+| LINUX VM | PASS REAL |
+| WINDOWS PHYSICAL | PASS REAL |
+| ACCEPTANCE RELAY | PASS REAL — TLS 443 and full reconnect |
+| LINUX AGENT / WINDOWS AGENT | PASS REAL / PASS REAL, both rc15 |
+| AGENT RESTART / RELAY FULL RECONNECT | PASS REAL / PASS REAL |
+| SOFTWARE INSTALL / UNINSTALL / FAILURE | PASS REAL / PASS REAL / PASS REAL |
+| DOCKER / COMPOSE / FAILURE | PASS REAL / PASS REAL / PASS REAL; registry pull ENV LIMITATION |
+| DATABASE | ENV LIMITATION; SQLite automated gates PASS |
+| APP INSTALL / UPGRADE / UNINSTALL / FAILURE | PASS REAL / PASS REAL NEGATIVE / PASS REAL / PASS REAL |
+| VNC CORRECT / WRONG AUTH | PASS REAL / PASS REAL |
+| LAN VNC / RDP | ENV LIMITATION / PASS REAL unsupported |
+| AI PROVIDER / CHAT / MCP / PERMISSION | PASS REAL; capability probe ENV LIMITATION |
+| TASK CONSISTENCY | PASS REAL |
+| ACTIVE SESSIONS / DESKTOP SESSIONS / QUEUE | `0 / 0 / 0` |
+| AUTH FAILURE DELTA / CONNECT FAILURE DELTA | `0 / 0` |
+| CREDENTIAL LEAK / FAKE DATA / FAKE PROGRESS | `0 / 0 / 0` |
+| P0 / P1 | `0 / 0` confirmed remaining |
+| OFFICIAL PRODUCTION CHANGED | `NO` |
+| REPORT PATH | `docs/v8-v1-release-acceptance-2026-09-14.md` |
+| FINAL | `RELEASE_ACCEPTANCE_FAILED` — only explicit fixture/upstream gaps remain |
