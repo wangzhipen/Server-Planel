@@ -51,6 +51,9 @@ func (r *ComposeRenderer) ComposePayload(ctx context.Context, _ hosts.User, host
 	if err = yaml.Unmarshal(data, &document); err != nil || len(document.Services) == 0 {
 		return nil, ErrInvalidTemplate
 	}
+	if strings.TrimSpace(document.Version) == "" {
+		document.Version = "3.3"
+	}
 	serviceName := composeServiceName(instance.TemplateID)
 	service, ok := document.Services[serviceName]
 	if !ok {
@@ -89,6 +92,10 @@ func (r *ComposeRenderer) ComposePayload(ctx context.Context, _ hosts.User, host
 }
 
 type composeDocument struct {
+	// Compose v1 (used by the supported CentOS 7 fixture) requires an
+	// explicit schema version. Compose v2 accepts the field for backwards
+	// compatibility and only emits a deprecation warning.
+	Version  string                    `yaml:"version,omitempty"`
 	Name     string                    `yaml:"name,omitempty"`
 	Services map[string]composeService `yaml:"services"`
 }

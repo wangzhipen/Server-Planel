@@ -87,4 +87,7 @@ func TestComposeRendererKeepsComposeV1CompatibleDocument(t *testing.T) {
 	if strings.Contains(string(rendered), "\nname:") {
 		t.Fatalf("Compose v1 incompatible top-level name was emitted:\n%s", rendered)
 	}
+	if !strings.Contains(string(rendered), "version: \"3.3\"") {
+		t.Fatalf("Compose v1 schema version was not emitted:\n%s", rendered)
+	}
 }
