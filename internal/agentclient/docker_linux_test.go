@@ -25,6 +25,10 @@ func TestDockerRequestUsesClosedArgumentVocabulary(t *testing.T) {
 		{name: "logs", in: protocol.DockerRequest{Action: "logs", ContainerID: "web-1", Tail: 50}, want: []string{"logs", "--tail", "50", "web-1"}},
 		{name: "inspect", in: protocol.DockerRequest{Action: "inspect", ContainerID: "web-1"}, want: []string{"inspect", "--format", "{{json .}}", "web-1"}},
 		{name: "compose", in: protocol.DockerRequest{Action: "compose_ps", ComposeFile: "/opt/server-panel/compose/deployments/task-1/compose.yml"}, want: []string{"-f", "/opt/server-panel/compose/deployments/task-1/compose.yml", "ps"}},
+		{name: "compose pull", in: protocol.DockerRequest{Action: "compose_pull", ComposeFile: "/opt/server-panel/compose/deployments/task-1/compose.yml", Confirm: true}, want: []string{"-f", "/opt/server-panel/compose/deployments/task-1/compose.yml", "pull"}},
+		{name: "compose start", in: protocol.DockerRequest{Action: "compose_start", ComposeFile: "/opt/server-panel/compose/deployments/task-1/compose.yml", Confirm: true}, want: []string{"-f", "/opt/server-panel/compose/deployments/task-1/compose.yml", "start"}},
+		{name: "compose stop", in: protocol.DockerRequest{Action: "compose_stop", ComposeFile: "/opt/server-panel/compose/deployments/task-1/compose.yml", Confirm: true}, want: []string{"-f", "/opt/server-panel/compose/deployments/task-1/compose.yml", "stop"}},
+		{name: "compose restart", in: protocol.DockerRequest{Action: "compose_restart", ComposeFile: "/opt/server-panel/compose/deployments/task-1/compose.yml", Confirm: true}, want: []string{"-f", "/opt/server-panel/compose/deployments/task-1/compose.yml", "restart"}},
 	}
 	for _, testCase := range cases {
 		if err := dockerservice.ValidateRequest(testCase.in); err != nil {

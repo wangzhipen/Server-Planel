@@ -196,7 +196,7 @@ func agentComposeRoots() []string {
 
 func agentComposePathValid(request protocol.DockerRequest) bool {
 	action := strings.ToLower(strings.TrimSpace(request.Action))
-	if action != "compose_validate" && action != "compose_ps" && action != "compose_up" && action != "compose_down" {
+	if action != "compose_validate" && action != "compose_ps" && action != "compose_up" && action != "compose_down" && action != "compose_pull" && action != "compose_start" && action != "compose_stop" && action != "compose_restart" {
 		return true
 	}
 	resolved, err := filepath.EvalSymlinks(request.ComposeFile)
@@ -290,6 +290,14 @@ func dockerArgs(request protocol.DockerRequest) []string {
 		return []string{"-f", request.ComposeFile, "up", "-d"}
 	case "compose_down":
 		return []string{"-f", request.ComposeFile, "down"}
+	case "compose_pull":
+		return []string{"-f", request.ComposeFile, "pull"}
+	case "compose_start":
+		return []string{"-f", request.ComposeFile, "start"}
+	case "compose_stop":
+		return []string{"-f", request.ComposeFile, "stop"}
+	case "compose_restart":
+		return []string{"-f", request.ComposeFile, "restart"}
 	case "compose_validate":
 		return []string{"-f", request.ComposeFile, "config"}
 	default:
@@ -338,7 +346,7 @@ func composeCommand(ctx context.Context) (string, error) {
 
 func isComposeAction(action string) bool {
 	switch strings.ToLower(strings.TrimSpace(action)) {
-	case "compose_validate", "compose_ps", "compose_up", "compose_down":
+	case "compose_validate", "compose_ps", "compose_up", "compose_down", "compose_pull", "compose_start", "compose_stop", "compose_restart":
 		return true
 	default:
 		return false
