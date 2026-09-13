@@ -363,3 +363,9 @@ Read-only snapshots were captured before candidate startup and after namespace c
 | OFFICIAL PRODUCTION CHANGED | `NO` |
 | REPORT PATH | `docs/v8-v1-release-acceptance-2026-09-14.md` |
 | FINAL | `RELEASE_ACCEPTANCE_FAILED` — only explicit fixture/upstream gaps remain |
+
+### Cleanup and formal production recheck
+
+After the positive paths, the candidate test hosts, test Provider and disposable member were removed through V8 administrative endpoints. The acceptance app/container/Compose resources were already removed by their own lifecycle paths; `docker ps -a` showed no `v8-phase3` or `server-panel-v1-acceptance` container. Candidate Panel and Relay were stopped, the local rc15 Windows Agent was stopped, the Linux Agent was stopped, and the temporary VM SSH public key was revoked. The isolated candidate binaries, SQLite WAL/SHM, logs and manifests remain only as review evidence under the acceptance namespace; they are not running business resources. Final local checks: candidate TCP `18139=closed`, acceptance Relay TCP `443=closed`, Windows Agent process absent, TightVNC process still present and unchanged.
+
+A final read-only production check after cleanup returned Panel `/health=200`, `/ready=200` with every readiness check true, runtime `v8.9.9-vnc-r18` commit `5b514c5`, schema `14`; old V4/V6/V7/Legacy runtime paths remained `410`. The formal current symlink, Panel/Relay processes, listeners, database and business data were not modified.
