@@ -519,7 +519,14 @@ func (s *Service) rollback(ctx context.Context, actor hosts.User, host hosts.Hos
 				}
 			}
 			task.UpdatedAt = s.now()
-			_, err := s.Store.Update(ctx, *task)
+			updated, err := s.Store.Update(ctx, *task)
+			if err == nil {
+				// Keep the optimistic-concurrency token returned by the store. A
+				// rollback reports several skipped/applied steps in sequence; using
+				// the pre-update task for the next report makes the second write look
+				// concurrent and leaves the task stuck in rollback.
+				*task = updated
+			}
 			return err
 		}
 		return executor.RollbackSteps(ctx, actor, host, *task, log, report)
@@ -558,8 +565,10 @@ func (s *Service) RecoverInterrupted(ctx context.Context, actor hosts.User) (int
 			recoveryState = RecoveryRollbackRequired
 		}
 		task.Status, task.Phase, task.Error, task.Progress, task.RecoveryState, task.UpdatedAt = Rollback, "rollback", "检测到中断任务，正在恢复已执行步骤", 90, recoveryState, s.now()
-		if _, updateErr := s.Store.Update(context.Background(), task); updateErr != nil {
+		if updated, updateErr := s.Store.Update(context.Background(), task); updateErr != nil {
 			return recovered, updateErr
+		} else {
+			task = updated
 		}
 		rollbackContext, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		var rollbackErr error
