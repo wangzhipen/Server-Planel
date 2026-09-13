@@ -149,7 +149,7 @@ func operationCommand(request protocol.OperationRequest) (string, []string, erro
 	if runtime.GOOS != "linux" {
 		return fixedOperationCommand(request)
 	}
-	args := []string{"-n", softwareHelperBinary, "operation-helper", strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action)), strings.TrimSpace(request.Name), strconv.Itoa(request.PID), strconv.FormatBool(request.Confirm)}
+	args := []string{"-n", helperBinaryPath(), "operation-helper", strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action)), strings.TrimSpace(request.Name), strconv.Itoa(request.PID), strconv.FormatBool(request.Confirm)}
 	if request.Schedule != "" || request.Command != "" || request.Scope != "" || request.User != "" || request.Domain != "" || request.Root != "" || request.Proxy != "" {
 		args = append(args, request.Schedule, request.Command, request.Scope, request.User, request.Domain, request.Root, request.Proxy)
 	}

@@ -458,6 +458,22 @@ func TestLinuxOperationUsesBoundedRootHelper(t *testing.T) {
 	}
 }
 
+func TestLinuxOperationUsesConfiguredAcceptanceHelper(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux Agent service uses the privileged helper")
+	}
+	t.Setenv("SERVER_PANEL_AGENT_HELPER_BINARY", "/opt/server-panel-acceptance/candidate/server-panel-agent")
+	command, args, err := operationCommand(protocol.OperationRequest{Area: "services", Action: "logs", Name: "sshd"})
+	if err != nil || command != "sudo" || len(args) < 2 || args[1] != "/opt/server-panel-acceptance/candidate/server-panel-agent" {
+		t.Fatalf("configured operation helper command = %q %#v err=%v", command, args, err)
+	}
+	t.Setenv("SERVER_PANEL_AGENT_HELPER_BINARY", "relative/server-panel-agent")
+	_, fallbackArgs, err := operationCommand(protocol.OperationRequest{Area: "services", Action: "logs", Name: "sshd"})
+	if err != nil || len(fallbackArgs) < 2 || fallbackArgs[1] != softwareHelperBinary {
+		t.Fatalf("invalid configured helper did not fall back safely: %#v err=%v", fallbackArgs, err)
+	}
+}
+
 func TestOperationHelperSudoersIsBounded(t *testing.T) {
 	content := OperationHelperSudoers()
 	if !strings.Contains(content, "/usr/local/bin/server-panel-agent operation-helper *") || strings.Contains(content, "sh -c") {
