@@ -166,3 +166,119 @@ The host was probed for Hyper-V, VirtualBox, QEMU, Multipass, libvirt, Docker, a
 | Acceptance result | **RELEASE_ACCEPTANCE_FAILED** — mandatory Linux/Windows agent, Relay, VNC/RDP, Docker/database/package, and external AI paths remain unavailable in this environment |
 
 The candidate panel was stopped after the final checks. No production release, restart, merge, tag, or deployment was performed.
+
+## PRODUCTION-LINUX / PHYSICAL-WINDOWS ACCEPTANCE — 2026-09-14
+
+### Scope and protection
+
+This phase used a fresh candidate panel and temporary agents in the isolated namespace `/opt/server-panel-acceptance/` on production Linux `111.230.247.203`. The candidate listened only on `18129`, used a fresh SQLite database and separate logs/static/backups, and was removed after the run. A temporary Windows physical fixture agent was connected only to the candidate and was stopped before cleanup. The formal release `v8.9.9-vnc-r18`, its `current` symlink, formal database/users/hosts/credentials, nginx, TLS, relay on `:443`, system services, firewall and pre-existing Docker resources were not changed or restarted.
+
+All result labels below are explicit: **PASS REAL** means the live candidate, Linux fixture, Windows fixture or protected-production read-only endpoint was exercised; **PASS AUTOMATED** means a repository/gate command; **NOT EXECUTED / ENV LIMITATION** means the requested mutation could not be safely run with the available fixture or would change protected business state. No unavailable path is presented as a pass.
+
+### Candidate identity and gate
+
+| Field | Value | Result |
+|---|---|---|
+| Candidate | `v8.9.9-v1-acceptance.4` | PASS REAL |
+| Candidate commit | `f04bc1275f1f1a98fc6b24cd071f8c82e9046c5f` | PASS REAL |
+| Candidate endpoint | `http://127.0.0.1:18129` | PASS REAL — isolated high port |
+| Release manifest | `build/release-v8.9.9-v1-acceptance.4/release-manifest.json` | PASS AUTOMATED |
+| Binary / frontend / contract / feature hashes | `924db4f8…` / `68020cd5…` / `6314c299…` / `2f8c0c6e…` | PASS AUTOMATED — releasegate |
+| Schema / Agent protocol | `14` / `v8` | PASS REAL — `/ready` |
+| Health / ready | HTTP `200` / HTTP `200` | PASS REAL — every ready check true |
+| Old APIs | `/api/v4/*`, `/api/v6/*`, `/api/v7/*`, `/api/legacy/*` | PASS REAL — all `410 Gone` |
+
+### Full module coverage
+
+| Module and chain | Result | Evidence and limitation |
+|---|---|---|
+| Dashboard, host list, host workspace | PASS REAL | Candidate React pages and V8 APIs rendered; Linux and Windows fixture hosts remained correctly scoped after Panel restart. |
+| Credentials, users and permissions | PASS REAL | Admin saw both fixture hosts; member saw only Linux; member `/users` and Windows workspace returned `403`; member could not read an admin-owned AI conversation (`404`, fail-closed). |
+| Linux Agent enrollment, heartbeat, restart, workspace | PASS REAL | Independent `.4` Agent connected; stop for more than the 60-second offline threshold produced `offline`; restart returned `online`; Panel restart preserved host records. |
+| Windows physical Agent enrollment, heartbeat, restart, capabilities | PASS REAL | Independent `.3` Agent was stopped/restarted without touching the formal Windows Agent; capability and online state recovered. |
+| Terminal | PASS REAL | Browser terminal executed `pwd`, `whoami`, `uname -a` and an acceptance marker through the V8 Agent tunnel. |
+| Files | PASS REAL | V8 file WS listed, created, wrote, read, renamed, moved, deleted and removed an acceptance fixture; checksum and mode were checked. |
+| Transfer and cancellation | PASS REAL | 100 MiB upload completed with SHA-256/stat verification; a second upload cancelled after one chunk and left no target file. Control frames were bounded to 32 KiB under the 64 KiB gateway limit. |
+| Services, processes, ports, network | PASS REAL | `list/status`, process list, port list and network status returned live Linux data through V8 operations. |
+| Cron | PASS REAL | Cron list and logs returned live data; no schedule mutation was made. |
+| Software inventory/catalog/preflight | PASS REAL | Catalog, installed inventory and unsupported-platform failure (`git`) returned explicit V8 results. |
+| Software install/uninstall | NOT EXECUTED / ENV LIMITATION | Installing or removing a package on the protected production OS would be a business change; no safe disposable package root was available. |
+| Docker | PASS REAL | Live Docker snapshot read; acceptance network create/inspect/remove succeeded and was deleted. Existing `v7-accept*` containers were read-only and unchanged. |
+| Compose | PASS REAL (read/validate); NOT EXECUTED / ENV LIMITATION (up/down) | Acceptance compose file validated and `ps` was read; `up/down` was withheld because the project name would collide with the formal pre-existing `compose` project. |
+| Websites/Nginx | PASS REAL (read/status); NOT EXECUTED / ENV LIMITATION (mutation) | Website list/status returned live data; formal nginx configuration was not edited. |
+| Database services | PASS REAL (status); NOT EXECUTED / ENV LIMITATION (create/delete/backup) | Database status path returned live unavailable-service state; no formal MySQL/MariaDB/Postgres service was created or modified. |
+| Backup | PASS REAL | Isolated file source completed preflight, plan, async Task Center job, artifact creation, SHA-256 verification, download and API deletion. |
+| Restore, conflict and failure | PASS REAL | Restore into an isolated target completed and content was verified; existing-target conflict returned `409`; nonexistent artifact returned `404`; no formal path was touched. |
+| Application center | PASS REAL (catalog/preflight/failure); NOT EXECUTED / ENV LIMITATION (install/upgrade/uninstall) | Three templates and detail loaded; Linux preflight was `BLOCKED` by runtime capability; invalid install returned `404`; Docker project mutation was withheld. |
+| Monitoring and offline | PASS REAL | Live Linux monitor sample returned agent source/CPU/memory/disk/network; Agent stop produced offline state and restart recovered it. |
+| Tasks and audit | PASS REAL | Backup/verify/restore tasks reached `success`; final task list had no running task; transfer/software/deployment queues were empty. |
+| Notifications/subscriptions | NOT EXECUTED / ENV LIMITATION | No long-lived notification subscription was created in the protected production fixture. |
+| Plugins/MCP | PASS AUTOMATED / NOT EXECUTED (mutating connector) | V8 contract and registry tests passed; no untrusted plugin or mutating MCP connector was installed. |
+| AI providers/conversations/chat | PASS REAL (boundary); NOT EXECUTED / ENV LIMITATION (provider positive path) | Providers list was empty; conversation create/detail/delete worked; member conversation access failed closed; diagnostic against ungranted Windows host returned `403`; no-provider diagnostic returned `503`; chat returned HTTP `200` SSE with an explicit error event, not fake success. External Provider credentials were not placed in the candidate. |
+| Local VNC | PASS REAL (transport); NOT EXECUTED / ENV LIMITATION (authentication) | Windows capability/status reported VNC ready; a VNC session returned `RFB 003.008` over `/ws/v8/desktop/{sessionId}`. A complete RFB authentication exchange could not be completed without the fixture VNC password; no password was guessed or changed. Session close left zero active desktop sessions. |
+| RDP boundary | PASS REAL | Windows Home capability correctly reported RDP unsupported (`409` when requested); no RDP service was installed. |
+| LAN VNC same-host | NOT EXECUTED / ENV LIMITATION | No second disposable LAN desktop target was available; the formal Windows target was not changed. |
+| LAN VNC cross-device | NOT EXECUTED / ENV LIMITATION | No second LAN device was available, as required by the acceptance rule. |
+| Relay | PASS REAL (isolated health/restart); NOT EXECUTED / ENV LIMITATION (Panel/Agent reconnect) | Temporary TLS Relay on `127.0.0.1:18443` returned `/health` and `/ready` `200`, metrics showed auth/connect failure deltas and queues at `0`, and restart recovered. Full candidate Agent reconnect was not forced because the production validator requires Relay port `443`, which is owned by the formal relay; formal relay was not touched. |
+
+### Fixed issue found during real acceptance
+
+| ID | Severity | Evidence and root cause | Fix and verification |
+|---|---|---|---|
+| V8-PROD-ACCEPT-001 | P1, fixed | Linux operation/software calls initially returned `500`: the Agent hard-coded `/usr/local/bin/server-panel-agent`, so an isolated Agent copy could not dispatch its privileged helper. | Added the constrained `SERVER_PANEL_AGENT_HELPER_BINARY` resolver in `internal/agentclient/software.go:23-35`, used it by Linux operations in `internal/agentclient/operation.go:152`, and added path/fallback regression coverage in `internal/agentclient/operations_test.go:465`. Rebuilt candidate `.4`; all services/processes/ports/network/cron and software inventory paths then returned `200` live, and focused Go tests passed. Production default remains `/usr/local/bin/server-panel-agent`. |
+
+No P0 or remaining P1 was present after the fix. No fake success, fake progress or credential leak was observed. The first transfer attempt exceeded the gateway's documented JSON frame limit; the test was rerun with bounded 32 KiB chunks and passed, so it is recorded as a protocol limit rather than a functional failure.
+
+### Formal production before/after evidence
+
+Read-only snapshots were captured before candidate startup and after namespace cleanup. The formal `current` symlink remained `/opt/server-panel/releases/v8.9.9-vnc-r18-fixed`; formal Panel PID/executable, Relay PID/executable, listeners on `:80`, `:443`, `:8080`, `:18080`, nginx state and all four pre-existing Docker resources were unchanged. Formal `/health` remained `200`. The candidate processes and temporary Relay were outside this comparison and were removed. Snapshot files: `data/production-linux-acceptance-before-20260914.txt`, `data/production-linux-acceptance-before-runtime-20260914.txt`, `data/production-linux-acceptance-after-cleanup-20260914.txt`.
+
+### Required final fields
+
+| Field | Result |
+|---|---|
+| BRANCH | `feature/v8-secure-remote-connectivity` — PASS REAL |
+| HEAD | `f04bc1275f1f1a98fc6b24cd071f8c82e9046c5f` — PASS REAL |
+| CANDIDATE VERSION / COMMIT | `.4` / `f04bc1275f1f1a98fc6b24cd071f8c82e9046c5f` — PASS REAL |
+| PRODUCTION LINUX FIXTURE | `111.230.247.203` — PASS REAL (read-only formal checks + isolated namespace) |
+| WINDOWS PHYSICAL FIXTURE | Temporary candidate Agent/desktop probe — PASS REAL |
+| ACCEPTANCE RELAY | TLS health/restart PASS REAL; full reconnect NOT EXECUTED / ENV LIMITATION |
+| LINUX AGENT / WINDOWS AGENT | PASS REAL / PASS REAL |
+| AGENT RESTART / PANEL RESTART | PASS REAL / PASS REAL |
+| RELAY RESTART | PASS REAL (isolated high port) |
+| ADMIN / MEMBER / HOST ACCESS | PASS REAL / PASS REAL / PASS REAL |
+| TERMINAL / FILES / TRANSFER / TRANSFER CANCEL | PASS REAL / PASS REAL / PASS REAL / PASS REAL |
+| SERVICE / PROCESS / PORT / CRON | PASS REAL / PASS REAL / PASS REAL / PASS REAL |
+| SOFTWARE INSTALL / UNINSTALL | NOT EXECUTED / ENV LIMITATION / NOT EXECUTED / ENV LIMITATION |
+| SOFTWARE FAILURE | PASS REAL — unsupported package returned explicit failure |
+| DOCKER / DOCKER FAILURE | PASS REAL / NOT EXECUTED / ENV LIMITATION | Network create/inspect/remove passed; no destructive container failure was injected because formal containers were protected. |
+| COMPOSE | PASS REAL (validate/ps); up/down NOT EXECUTED / ENV LIMITATION |
+| WEBSITE / DATABASE | PASS REAL (read/status); mutation NOT EXECUTED / ENV LIMITATION / PASS REAL (status) |
+| BACKUP / RESTORE / RESTORE CONFLICT / RESTORE FAILURE | PASS REAL / PASS REAL / PASS REAL / PASS REAL |
+| APP INSTALL / UPGRADE / UNINSTALL / FAILURE | NOT EXECUTED / ENV LIMITATION / NOT EXECUTED / ENV LIMITATION / NOT EXECUTED / ENV LIMITATION / PASS REAL (invalid install) |
+| TASK CONSISTENCY | PASS REAL — terminal task state success; running count `0` |
+| MONITORING / MONITORING OFFLINE | PASS REAL / PASS REAL |
+| LOCAL VNC | PASS REAL — session + RFB greeting |
+| VNC AUTH | NOT EXECUTED / ENV LIMITATION — fixture password unavailable |
+| LAN VNC SAME-HOST / CROSS-DEVICE | NOT EXECUTED / ENV LIMITATION / NOT EXECUTED / ENV LIMITATION |
+| LAN NEGATIVE | NOT EXECUTED / ENV LIMITATION |
+| RDP BOUNDARY | PASS REAL — Windows Home unsupported |
+| AI / AI READ TOOL / AI WRITE TOOL | NOT EXECUTED / ENV LIMITATION — no external provider; NOT EXECUTED / ENV LIMITATION; NOT EXECUTED / ENV LIMITATION |
+| AI PERMISSION | PASS REAL — host/conversation ownership denied |
+| SESSION OWNERSHIP | PASS REAL — member isolation and desktop session user binding |
+| OFFICIAL PANEL / RELAY / CURRENT SYMLINK / BUSINESS DATA UNCHANGED | PASS REAL / PASS REAL / PASS REAL / PASS REAL |
+| ACTIVE TERMINAL SESSIONS / DESKTOP SESSIONS | `0` / `0` — PASS REAL after cleanup |
+| QUEUE DEPTH / TEST TASKS RUNNING | `0` / `0` — PASS REAL |
+| TEMP RESOURCE COUNT | `0` under `/opt/server-panel-acceptance` — PASS REAL |
+| DATABASE INTEGRITY | PASS AUTOMATED (SQLite/backupcenter tests); formal DB unchanged PASS REAL; direct candidate PRAGMA check NOT EXECUTED after cleanup |
+| CREDENTIAL LEAK COUNT / FAKE DATA COUNT / FAKE PROGRESS COUNT | `0` / `0` / `0` — PASS REAL/AUTOMATED |
+| FRONTEND_SUCCESS_BACKEND_FAIL / BACKEND_SUCCESS_FRONTEND_FAIL | `0` / `0` — PASS REAL for exercised flows |
+| P0 / P1 / P2 / P3 | `0` / `0` / `0` / `0` after V8-PROD-ACCEPT-001 closure |
+| PRODUCTION_ACCEPTANCE_RESOURCES_CREATED | `YES`, then fully cleaned — PASS REAL |
+| PRODUCTION_BUSINESS_CHANGED | `NO` — PASS REAL |
+| REPORT PATH | `docs/v8-v1-release-acceptance-2026-09-14.md` |
+
+### Final decision
+
+`PRODUCTION_ACCEPTANCE_RESOURCES_CREATED: YES` and `PRODUCTION_BUSINESS_CHANGED: NO`. The protected formal release remains active and unchanged. Core candidate, Linux Agent, Windows Agent, permissions, terminal/files/transfer, operations, backup/restore, Docker read/mutation boundary, application failure boundary, monitoring, VNC transport, Relay health and cleanup passed. Provider-positive AI, VNC authentication, LAN VNC, package install/uninstall, Compose up/down, database mutation and application lifecycle mutations remain explicitly **NOT EXECUTED / ENV LIMITATION** because running them would require an additional disposable service/device or would change protected production business state. Therefore the honest release decision is **RELEASE_ACCEPTANCE_FAILED** for the phase-2 “all positive paths” bar, while the candidate is technically ready for a further isolated RC run once those fixtures are supplied.
+
