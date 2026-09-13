@@ -16,7 +16,7 @@ func TestComposeRendererUsesInstanceBindingsAndSecretOnlyAtRenderTime(t *testing
 	instance, err := instances.Create(ctx, AppInstance{
 		ID: "app-instance-1", TemplateID: "postgresql", TemplateVersion: "16", Name: "Database", HostID: "host-1",
 		Status: InstanceInstalling, RuntimeType: "docker-compose", DeploymentTaskID: "task-1",
-		Ports: []PortBinding{{Name: "postgres", Protocol: "tcp", ContainerPort: 5432, HostPort: 25432}},
+		Ports:   []PortBinding{{Name: "postgres", Protocol: "tcp", ContainerPort: 5432, HostPort: 25432}},
 		Volumes: []VolumeBinding{{Name: "data", ContainerPath: "/var/lib/postgresql/data", HostPath: "/opt/server-panel/apps/postgresql/custom", Persistent: true}},
 	})
 	if err != nil {
@@ -67,5 +67,24 @@ func TestComposeRendererRejectsTaskHostMismatch(t *testing.T) {
 	_, err := NewComposeRenderer(NewOfficialTemplateRepository(), instances, nil).ComposePayload(ctx, hosts.User{}, hosts.Host{ID: "host-2"}, manifest, "task-2")
 	if err != ErrConflict {
 		t.Fatalf("expected host mismatch conflict, got %v", err)
+	}
+}
+
+func TestComposeRendererKeepsComposeV1CompatibleDocument(t *testing.T) {
+	ctx := context.Background()
+	instances := NewMemoryInstanceRepository()
+	if _, err := instances.Create(ctx, AppInstance{ID: "app-instance-v1", TemplateID: "nginx", TemplateVersion: "1.27.1", HostID: "host-1", Status: InstanceInstalling, DeploymentTaskID: "task-v1", ComposeProject: "panel-nginx-app-instance-v1"}); err != nil {
+		t.Fatal(err)
+	}
+	manifest, ok := coredeployment.Find("app-nginx")
+	if !ok {
+		t.Fatal("nginx deployment manifest missing")
+	}
+	rendered, err := NewComposeRenderer(NewOfficialTemplateRepository(), instances, nil).ComposePayload(ctx, hosts.User{}, hosts.Host{ID: "host-1"}, manifest, "task-v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(rendered), "\nname:") {
+		t.Fatalf("Compose v1 incompatible top-level name was emitted:\n%s", rendered)
 	}
 }

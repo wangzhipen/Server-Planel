@@ -69,7 +69,10 @@ func (r *ComposeRenderer) ComposePayload(ctx context.Context, _ hosts.User, host
 	if project == "" || strings.HasPrefix(project, "-") {
 		return nil, ErrInvalidConfiguration
 	}
-	document.Name = project
+	// Compose v1 (still supported on CentOS 7 fixtures) rejects the modern
+	// top-level `name` key. The project remains represented by the trusted
+	// instance metadata and labels; the CLI derives its project name from the
+	// task workspace directory, so the file stays valid across Compose v1/v2.
 	if service.Labels == nil {
 		service.Labels = map[string]string{}
 	}

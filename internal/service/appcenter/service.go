@@ -284,11 +284,6 @@ func (s *Service) Install(ctx context.Context, actor hosts.User, input InstallIn
 	if instanceID == "" {
 		instanceID = uuid.NewString()
 	}
-	release, lockErr := s.acquireOperation(ctx, instanceID, "install")
-	if lockErr != nil {
-		return coreapp.AppInstance{}, coreapp.AppDeployment{}, lockErr
-	}
-	defer release()
 	instance := coreapp.AppInstance{ID: instanceID, TemplateID: template.ID, TemplateVersion: template.CurrentVersion().Version, Name: name, HostID: input.HostID, Status: coreapp.InstanceInstalling, RuntimeType: template.RuntimeType, ComposeProject: template.Deployment.ProjectPrefix + "-" + instanceID, Ports: ports, Volumes: volumes, Configuration: configuration, Health: coreapp.AppHealth{Status: "unknown"}, CreatedAt: now, UpdatedAt: now}
 	if s.Instances == nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrUnsupported
@@ -297,6 +292,15 @@ func (s *Service) Install(ctx context.Context, actor hosts.User, input InstallIn
 	if err != nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
 	}
+	// The durable lease table is foreign-keyed to app_instances. Acquire the
+	// install lease only after the new instance exists; claiming it before the
+	// insert makes every SQLite-backed install fail with a misleading
+	// "application instance does not exist" error.
+	release, lockErr := s.acquireOperation(ctx, instance.ID, "install")
+	if lockErr != nil {
+		return s.failInstall(ctx, instance, lockErr)
+	}
+	defer release()
 	for key, value := range configuration.Values {
 		if err = s.Instances.SaveConfig(ctx, instance.ID, key, value, false); err != nil {
 			return s.failInstall(ctx, instance, err)

@@ -2,12 +2,14 @@ package appcenter
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	coreapp "github.com/dapenginfo/server-panel-v4/internal/appcenter"
 	coredeployment "github.com/dapenginfo/server-panel-v4/internal/deployment"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/migration"
 )
 
 type appHostAccess struct{ host hosts.Host }
@@ -83,6 +85,19 @@ func TestInstallStoresOnlySecretMetadata(t *testing.T) {
 	}
 	if len(instance.Configuration.SecretKeys) != 1 {
 		t.Fatalf("configuration=%+v", instance.Configuration)
+	}
+}
+
+func TestInstallClaimsDurableLeaseAfterCreatingInstance(t *testing.T) {
+	database, err := migration.Open(filepath.Join(t.TempDir(), "panel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	deployment := &appDeploymentStub{env: coredeployment.Environment{DockerInstalled: true, DockerRunning: true, ComposeAvailable: true, ComposeCommand: "docker compose"}}
+	service := NewService(coreapp.NewOfficialTemplateRepository(), coreapp.NewSQLiteInstanceRepository(database.Database()), coreapp.NewSQLiteSecretVault(database.Database(), nil), appHostAccess{host: hosts.Host{ID: "host-1", Enabled: true}}, deployment, appDockerStub{}, nil)
+	if _, _, err := service.Install(context.Background(), hosts.User{ID: "admin", Role: "admin"}, InstallInput{TemplateID: "nginx", HostID: "host-1", Confirm: true}); err != nil {
+		t.Fatalf("durable SQLite install failed before deployment: %v", err)
 	}
 }
 
