@@ -319,3 +319,45 @@ func TestStreamFallsBackWhenProviderRejectsMCPTools(t *testing.T) {
 		t.Fatalf("expected MCP rejection fallback, request=%v output=%q", toolRequest, out.String())
 	}
 }
+
+func TestStreamFallsBackWhenProviderReturnsEmptyMCPStream(t *testing.T) {
+	var calls int
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		calls++
+		if _, hasTools := payload["tools"]; hasTools {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\ndata: [DONE]\n\n"))
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"stream fallback\"}}]}\n\ndata: [DONE]\n\n"))
+	}))
+	defer upstream.Close()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	service := NewService(db, Config{ProviderID: "test", BaseURL: upstream.URL, Model: "test-model", APIKey: "key", AllowHTTP: true, AllowPrivate: true})
+	if err := service.SaveProviderCapability(context.Background(), CapabilityReport{Provider: "test", Model: "test-model", Chat: true, Stream: true, Tools: true}); err != nil {
+		t.Fatal(err)
+	}
+	service.SetMCPBridge(MCPBridge{
+		Tools: func(context.Context) []MCPTool {
+			return []MCPTool{{Name: "linux.host.info", Description: "read host", Parameters: map[string]any{"type": "object"}}}
+		},
+		Invoke: func(context.Context, string, string, string, string, map[string]any) (any, error) {
+			t.Fatal("empty tools response must not invoke an MCP tool")
+			return nil, nil
+		},
+	})
+	var output strings.Builder
+	if err := service.Stream(context.Background(), "user-1", ChatRequest{ProviderID: "test", Model: "test-model", HostID: "host-1", UserRole: "member", Messages: []ChatMessage{{Role: "user", Content: "check"}}}, &output); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 || !strings.Contains(output.String(), "fallback") || !strings.Contains(output.String(), `"type":"done"`) {
+		t.Fatalf("empty tools fallback calls=%d output=%q", calls, output.String())
+	}
+}

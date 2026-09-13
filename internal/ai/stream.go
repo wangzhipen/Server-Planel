@@ -303,7 +303,11 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				return err
 			}
 			if assistant.Len() == 0 {
-				return errors.New("AI provider returned no content")
+				// A few OpenAI-compatible gateways accept the tools envelope but
+				// return an empty or non-standard SSE stream instead of rejecting
+				// it. Treat that as an unsupported tools response and retry once
+				// through the ordinary streaming path so chat remains usable.
+				return s.streamWithoutMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, output, started, redact)
 			}
 			if err := s.persistAssistant(ctx, userID, input, model, providerID, assistant.String(), started); err != nil {
 				return err
@@ -386,7 +390,10 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	}
 	final = reasoningFilter{}.Strip(final)
 	if strings.TrimSpace(final) == "" {
-		return errors.New("AI provider returned no content")
+		// Keep the same compatibility fallback for gateways that respond with
+		// HTTP 2xx JSON but omit both content and tool calls when tools are
+		// present. The no-tools retry is bounded to this single request.
+		return s.streamWithoutMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, output, started, redact)
 	}
 	if err := writeEvent(output, streamEvent{Type: "delta", Content: final}); err != nil {
 		return err
