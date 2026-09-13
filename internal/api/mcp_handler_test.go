@@ -61,3 +61,21 @@ func TestMCPHandlerUsesUnifiedToolService(t *testing.T) {
 		t.Fatalf("unexpected MCP invoke response: %d %s", invokeRecord.Code, invokeRecord.Body.String())
 	}
 }
+
+func TestMCPHandlerReportsConfirmationBoundary(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, test := range []struct {
+		err  error
+		want string
+	}{
+		{core.ErrConfirmation, "MCP mutation requires confirmation"},
+		{core.ErrStrongConfirmation, "MCP destructive mutation requires strong confirmation"},
+	} {
+		record := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(record)
+		writeMCPServiceError(ctx, test.err)
+		if record.Code != http.StatusBadRequest || !strings.Contains(record.Body.String(), test.want) {
+			t.Fatalf("err=%v status=%d body=%s", test.err, record.Code, record.Body.String())
+		}
+	}
+}

@@ -191,6 +191,12 @@ func writeMCPServiceError(c *gin.Context, err error) {
 	case errors.Is(err, core.ErrInvalidArguments):
 		status = http.StatusBadRequest
 		message = "MCP tool arguments are invalid"
+	case errors.Is(err, core.ErrConfirmation):
+		status = http.StatusBadRequest
+		message = "MCP mutation requires confirmation"
+	case errors.Is(err, core.ErrStrongConfirmation):
+		status = http.StatusBadRequest
+		message = "MCP destructive mutation requires strong confirmation"
 	case errors.Is(err, core.ErrOutputTooLarge):
 		status = http.StatusUnprocessableEntity
 		message = "MCP tool output is too large"
