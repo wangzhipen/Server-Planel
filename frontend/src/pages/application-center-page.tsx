@@ -18,6 +18,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { v8Api, type V8AppInstance, type V8AppTemplate } from "@/api/v8";
+import { errorMessage } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { useToast } from "@/components/ui/toast";
@@ -184,7 +185,7 @@ function CatalogView({ onNavigate }: { onNavigate: (path: string) => void }) {
       {catalog.loading && <LoadingState />}
       {catalog.error && (
         <ErrorState
-          message={catalog.error.message}
+          message={errorMessage(catalog.error, t)}
           onRetry={() => catalog.reload()}
         />
       )}
@@ -310,7 +311,7 @@ function TemplateView({
       setPreflight(record(response.preflight));
     } catch (error) {
       toast(
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error, t),
         t("apps.preflight"),
       );
     } finally {
@@ -336,7 +337,7 @@ function TemplateView({
       onNavigate(`/apps/instances/${encodeURIComponent(response.instance.id)}`);
     } catch (error) {
       toast(
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error, t),
         t("apps.install"),
       );
     } finally {
@@ -347,7 +348,7 @@ function TemplateView({
   if (template.error || !item)
     return (
       <ErrorState
-        message={template.error?.message || t("common.notFound")}
+        message={template.error ? errorMessage(template.error, t) : t("common.notFound")}
         onRetry={() => template.reload()}
       />
     );
@@ -721,7 +722,7 @@ function InstalledView({ onNavigate }: { onNavigate: (path: string) => void }) {
       {instances.loading && <LoadingState />}
       {instances.error && (
         <ErrorState
-          message={instances.error.message}
+          message={errorMessage(instances.error, t)}
           onRetry={() => instances.reload()}
         />
       )}
@@ -824,7 +825,7 @@ function InstanceView({
       await instance.reload();
     } catch (error) {
       toast(
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error, t),
         t("apps.actions"),
       );
     } finally {
@@ -847,7 +848,7 @@ function InstanceView({
       await instance.reload();
     } catch (error) {
       toast(
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error, t),
         t("apps.uninstall"),
       );
     } finally {
@@ -864,7 +865,7 @@ function InstanceView({
       await instance.reload();
     } catch (error) {
       toast(
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error, t),
         t("apps.rollback"),
       );
     } finally {
@@ -881,7 +882,7 @@ function InstanceView({
       await instance.reload();
     } catch (error) {
       toast(
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error, t),
         t("apps.upgrade"),
       );
     } finally {
@@ -910,7 +911,7 @@ function InstanceView({
   if (instance.error || !item)
     return (
       <ErrorState
-        message={instance.error?.message || t("common.notFound")}
+        message={instance.error ? errorMessage(instance.error, t) : t("common.notFound")}
         onRetry={() => instance.reload()}
       />
     );
@@ -1078,7 +1079,7 @@ function InstanceView({
             />
             {logs.error ? (
               <p className="text-sm text-muted-foreground">
-                {logs.error.message}
+                {errorMessage(logs.error, t)}
               </p>
             ) : (
               <pre className="max-h-80 overflow-auto rounded-lg bg-slate-950 p-3 text-xs leading-5 text-slate-100">
@@ -1293,7 +1294,7 @@ function ConfigurationCard({
       onUpdated();
     } catch (error) {
       toast(
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error, t),
         t("apps.configuration"),
       );
     } finally {

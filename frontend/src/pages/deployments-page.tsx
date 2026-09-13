@@ -772,7 +772,7 @@ function CatalogCard({
         {loading ? (
           <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
         ) : error ? (
-          <p className="text-sm text-red-600">{error.message}</p>
+          <p className="text-sm text-red-600">{errorMessage(error, t)}</p>
         ) : (
           catalog.map((item) => (
             <div key={item.id} className="rounded-lg border p-3">
@@ -847,7 +847,7 @@ function TaskCard({
           <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
         )}
         {!loading && error ? (
-          <p className="text-sm text-red-600">{error.message}</p>
+          <p className="text-sm text-red-600">{errorMessage(error, t)}</p>
         ) : (
           tasks.map((task) => (
             <button
@@ -957,7 +957,7 @@ function LogCard({
         {loading ? (
           <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
         ) : error ? (
-          <p className="text-sm text-red-600">{error.message}</p>
+          <p className="text-sm text-red-600">{errorMessage(error, t)}</p>
         ) : !logs.length ? (
           <p className="py-8 text-center text-sm text-muted-foreground">
             {t("deployments.noLogs")}

@@ -16,7 +16,7 @@
 #   * Existing database is never overwritten.
 set -euo pipefail
 
-RELEASE=${RELEASE:-v8.8.1}
+RELEASE=${RELEASE:-development}
 BASE=/opt/server-panel
 REL_DIR="$BASE/releases/$RELEASE"
 BACKUP_DIR="$BASE/backup/deploy-$RELEASE-$(date +%Y%m%d-%H%M%S)"

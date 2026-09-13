@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createRequestGate } from "./use-async";
+import { createRequestGate, isRateLimitedError } from "./use-async";
 
 describe("request gate", () => {
   it("invalidates an older request when a newer request starts", () => {
@@ -17,5 +17,11 @@ describe("request gate", () => {
     gate.cancel();
     expect(request.signal.aborted).toBe(true);
     expect(gate.isCurrent(request.token)).toBe(false);
+  });
+
+  it("recognizes rate limits without treating unrelated server errors as limits", () => {
+    expect(isRateLimitedError({ status: 429 })).toBe(true);
+    expect(isRateLimitedError(new Error("rate limit exceeded"))).toBe(true);
+    expect(isRateLimitedError({ status: 500, message: "server error" })).toBe(false);
   });
 });

@@ -68,6 +68,25 @@ func TestVerifyAcceptsConsistentArtifact(t *testing.T) {
 	}
 }
 
+func TestVerifyRejectsDevelopmentIdentity(t *testing.T) {
+	root := t.TempDir()
+	static := filepath.Join(root, "web", "static")
+	if err := os.MkdirAll(filepath.Join(static, "generated"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(static, "generated", "api-contract.js"), []byte("contract"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "server-panel"), []byte("panel"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeJSON(t, filepath.Join(static, "frontend-manifest.json"), frontendManifest{FrontendVersion: "development", BuildCommit: "abc123", APIContractHash: contract.Hash(), AssetHash: runtimecontract.HashFrontendDirectory(static), FeatureManifestHash: feature.Hash()})
+	writeJSON(t, filepath.Join(root, "release-manifest.json"), releaseManifest{Version: "development", Commit: "abc123", BinaryHash: "abc", FrontendHash: "abc", ContractHash: contract.Hash(), FeatureManifestHash: feature.Hash(), AgentProtocol: "v8"})
+	if err := verify(root); err == nil {
+		t.Fatal("verify accepted a development identity")
+	}
+}
+
 func writeJSON(t *testing.T, path string, value any) {
 	t.Helper()
 	data, err := json.Marshal(value)

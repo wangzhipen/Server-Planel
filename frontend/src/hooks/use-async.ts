@@ -143,6 +143,19 @@ function timeoutError(timeoutMs: number) {
   return error;
 }
 
+/** Rate limits are a real server response, not a transient transport error.
+ * Retrying them from every mounted query creates a request storm and hides
+ * the actionable retry guidance from the user.
+ */
+export function isRateLimitedError(error: unknown) {
+  if (error && typeof error === "object") {
+    const status = Number((error as { status?: unknown }).status);
+    if (status === 429) return true;
+  }
+  const message = error instanceof Error ? error.message : String(error || "");
+  return /\b429\b|rate\s*limit|too\s*many\s*requests/i.test(message);
+}
+
 function waitForRetry(delayMs: number, signal: AbortSignal) {
   if (delayMs <= 0) return Promise.resolve();
   return new Promise<void>((resolve, reject) => {
@@ -196,7 +209,7 @@ async function runBounded<T>(
           : await promise;
       return result;
     } catch (error) {
-      if (signal.aborted || attempt >= retries) throw error;
+      if (signal.aborted || attempt >= retries || isRateLimitedError(error)) throw error;
       await waitForRetry(retryDelayMs * Math.pow(2, attempt), signal);
     } finally {
       if (timer !== undefined) window.clearTimeout(timer);
@@ -253,7 +266,11 @@ export function useAsync<T>(
           loading: false,
           refreshing: false,
         });
-        if (!options.staleWhileRevalidate) return () => gate.invalidate();
+        // A valid cache entry is already fresh for this query's TTL. Return it
+        // without starting a second request on every remounted page; callers
+        // can use reload/invalidateAsyncCache when an explicit refresh is
+        // required. This keeps rapid navigation from creating a request storm.
+        return () => gate.invalidate();
       }
       if (cached) responseCache.delete(dedupKey);
     }

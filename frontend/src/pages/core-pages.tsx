@@ -608,7 +608,7 @@ export function HostWorkspacePage({
           <span className="text-sm font-semibold">{host?.name || host?.address || t("core.workspace")}</span>
           <span className="text-xs text-muted-foreground">{host?.address || "—"}{host?.sshPort ? `:${host.sshPort}` : ""}</span>
           <Badge variant={statusVariant(connection.status.toLowerCase())}>{statusLabel(connection.status.toLowerCase(), t)}</Badge>
-          <span className="text-xs text-muted-foreground">{connectionMode === "direct" ? "SSH Direct" : "Agent Tunnel"}</span>
+          <span className="text-xs text-muted-foreground">{connectionMode === "direct" ? "SSH 直连" : "安全连接"}</span>
           <span className="text-xs text-muted-foreground">{agent?.lastHeartbeat ? `${t("hosts.lastHeartbeat")}: ${formatTimestamp(agent.lastHeartbeat)}` : t("core.connectionChecking")}</span>
         </div>
       </div>
@@ -854,7 +854,7 @@ function WorkspaceGroupPage({
 function HostApplicationsPage({ hostId, onNavigate }: { hostId: string; onNavigate: (path: string) => void }) {
   const { t } = useI18n();
   const applications = useV8Query((signal) => v8Api.listAppInstances({ signal, query: `?hostId=${encodeURIComponent(hostId)}` }), [hostId], { passSignal: true, dedupKey: `host-applications:${hostId}` });
-  return <Card><CardHeader><CardTitle>{t("nav.apps.label")}</CardTitle><CardDescription>{t("apps.description")}</CardDescription></CardHeader><CardContent className="space-y-3">{applications.loading && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}{applications.error && <p className="text-sm text-muted-foreground">{applications.error.message}</p>}{!applications.loading && !applications.error && !applications.data?.instances.length && <p className="text-sm text-muted-foreground">{t("apps.noInstances")}</p>}{applications.data?.instances.map((item) => <button type="button" key={item.id} onClick={() => onNavigate(`/apps/instances/${encodeURIComponent(item.id)}`)} className="flex w-full items-center justify-between rounded-lg border p-3 text-left hover:bg-muted"><span><span className="block text-sm font-medium">{item.name}</span><span className="block text-xs text-muted-foreground">{item.templateVersion}</span></span><Badge variant="outline">{item.status}</Badge></button>)}</CardContent></Card>;
+  return <Card><CardHeader><CardTitle>{t("nav.apps.label")}</CardTitle><CardDescription>{t("apps.description")}</CardDescription></CardHeader><CardContent className="space-y-3">{applications.loading && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}{applications.error && <p className="text-sm text-muted-foreground">{errorMessage(applications.error, t)}</p>}{!applications.loading && !applications.error && !applications.data?.instances.length && <p className="text-sm text-muted-foreground">{t("apps.noInstances")}</p>}{applications.data?.instances.map((item) => <button type="button" key={item.id} onClick={() => onNavigate(`/apps/instances/${encodeURIComponent(item.id)}`)} className="flex w-full items-center justify-between rounded-lg border p-3 text-left hover:bg-muted"><span><span className="block text-sm font-medium">{item.name}</span><span className="block text-xs text-muted-foreground">{item.templateVersion}</span></span><Badge variant="outline">{item.status}</Badge></button>)}</CardContent></Card>;
 }
 
 function WorkspaceOverview({
@@ -2293,7 +2293,12 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
   const { mode, setMode } = useTheme();
   const settings = useV8Query(() => v8Api.getSettings(), []);
   const features = useV8Query(() => v8Api.getFeatures(), []);
-  const runtime = useV8Query(getRuntimeManifest, []);
+  const runtime = useV8Query(
+    "runtime-contract",
+    (signal) => getRuntimeManifest(signal),
+    [],
+    { cacheTtlMs: 10_000, staleWhileRevalidate: false, retry: 0, timeoutMs: 3_000 },
+  );
   const agentContext = useV8Hosts();
   const isAdmin = agentContext.isAdmin;
   const currentSection: SettingsSection = section === "advanced" && !isAdmin ? "general" : section;

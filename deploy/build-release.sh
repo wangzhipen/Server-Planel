@@ -3,15 +3,17 @@
 # embedded under web/static/react and copied alongside the binaries.
 set -euo pipefail
 
-VERSION=${VERSION:-v8.8.1}
+VERSION=${VERSION:-development}
 COMMIT=${COMMIT:-$(git rev-parse --short=12 HEAD 2>/dev/null || printf 'unknown')}
 BUILD_TIME=${BUILD_TIME:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
 OUT=${OUT:-build/release-$VERSION}
 
 case "$VERSION" in (*[!A-Za-z0-9._-]*|'') echo "invalid version" >&2; exit 1;; esac
+case "$VERSION" in (development|dev) echo "release VERSION must be explicit (development is not publishable)" >&2; exit 1;; esac
+case "$COMMIT" in (''|dev|unknown) echo "release COMMIT must identify the candidate" >&2; exit 1;; esac
 mkdir -p "$OUT"
 go run ./cmd/contractgen
-(cd frontend && VITE_APP_BASE_PATH=/app/ VITE_ASSET_BASE=/static/react/ npm run build)
+(cd frontend && MSYS_NO_PATHCONV=1 VITE_APP_BASE_PATH=/app/ VITE_ASSET_BASE=/static/react/ npm run build)
 test -f frontend/dist/index.html
 mkdir -p web/static/react
 cp -R frontend/dist/. web/static/react/
@@ -21,7 +23,7 @@ FRONTEND_HASH=$(sed -n 's/.*"assetHash": *"\([^"]*\)".*/\1/p' web/static/fronten
 CONTRACT_HASH=$(sed -n 's/.*"apiContractHash": *"\([^"]*\)".*/\1/p' web/static/frontend-manifest.json)
 FEATURE_HASH=$(sed -n 's/.*"featureManifestHash": *"\([^"]*\)".*/\1/p' web/static/frontend-manifest.json)
 [ -n "$FRONTEND_HASH" ] && [ -n "$CONTRACT_HASH" ] && [ -n "$FEATURE_HASH" ] || { echo "frontend manifest is incomplete" >&2; exit 1; }
-SCHEMA_VERSION=${SCHEMA_VERSION:-10}
+SCHEMA_VERSION=${SCHEMA_VERSION:-14}
 
 LDFLAGS="-X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildVersion=$VERSION -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildCommit=$COMMIT -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildTime=$BUILD_TIME"
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o "$OUT/server-panel" ./cmd/panel

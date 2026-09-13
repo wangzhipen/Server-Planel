@@ -67,6 +67,9 @@ func verify(root string) error {
 	if release.Version == "" || release.Commit == "" || release.BinaryHash == "" || release.FrontendHash == "" || release.ContractHash == "" || release.FeatureManifestHash == "" || release.AgentProtocol != "v8" {
 		return fmt.Errorf("release manifest is incomplete or not V8")
 	}
+	if release.Version == "development" || release.Version == "dev" || release.Commit == "development" || release.Commit == "dev" || release.Commit == "unknown" {
+		return fmt.Errorf("release identity must be an explicit candidate or release")
+	}
 	if frontend.FrontendVersion != release.Version || frontend.BuildCommit != release.Commit {
 		return fmt.Errorf("release identity %s/%s does not match frontend %s/%s", release.Version, release.Commit, frontend.FrontendVersion, frontend.BuildCommit)
 	}

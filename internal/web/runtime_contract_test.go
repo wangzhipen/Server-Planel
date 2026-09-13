@@ -25,7 +25,7 @@ func TestRuntimeEndpointAndHeadersExposeOneReleaseIdentity(t *testing.T) {
 	request.Host = "panel.example.test"
 	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
 	server.ServeHTTP(record, request)
-	if record.Code != http.StatusOK || !strings.Contains(record.Body.String(), `"serverVersion":"v8.8.1"`) {
+	if record.Code != http.StatusOK || !strings.Contains(record.Body.String(), `"serverVersion":"development"`) {
 		t.Fatalf("runtime response=%d %s", record.Code, record.Body.String())
 	}
 	for _, header := range []string{"X-ServerPanel-Version", "X-ServerPanel-Commit", "X-API-Contract", "X-Request-ID"} {
