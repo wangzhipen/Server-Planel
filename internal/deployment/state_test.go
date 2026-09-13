@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -72,6 +73,32 @@ func TestAppliedStepPersistence(t *testing.T) {
 	}
 	if len(stored.AppliedSteps) != 1 || stored.AppliedSteps[0].Type != "package_installed" || !stored.PreState.Package.Known {
 		t.Fatalf("state was not persisted: %+v", stored)
+	}
+}
+
+func TestSQLiteStorePersistsStatusTransitionUsingReadVersion(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	store := NewSQLiteStore(db)
+	task, err := store.Create(context.Background(), Task{ID: "transition-task", UserID: "admin", DeploymentID: "nginx-agent", DeploymentName: "Nginx", HostID: "host-a", Status: Pending, Phase: "queued"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.Status, task.Phase, task.Progress, task.UpdatedAt = Checking, "checking", 5, task.UpdatedAt.Add(time.Second)
+	updated, err := store.Update(context.Background(), task)
+	if err != nil {
+		t.Fatalf("status transition failed: %v", err)
+	}
+	if updated.Status != Checking || updated.Phase != "checking" || updated.Progress != 5 {
+		t.Fatalf("unexpected transitioned task: %+v", updated)
+	}
+	stale := task
+	stale.Status, stale.Phase, stale.UpdatedAt = Installing, "installing", stale.UpdatedAt.Add(2*time.Second)
+	if _, err := store.Update(context.Background(), stale); !errors.Is(err, ErrTaskConflict) {
+		t.Fatalf("stale transition error = %v, want %v", err, ErrTaskConflict)
 	}
 }
 
