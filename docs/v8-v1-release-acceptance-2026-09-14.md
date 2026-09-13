@@ -102,3 +102,67 @@ All items below were executed on the current source/candidate unless marked as a
 ## Final status
 
 The V8 candidate is internally consistent and passes all available automated gates, browser checks, authorization checks, V8-only checks, and the disposable backup lifecycle. The release acceptance cannot be declared complete for the unavailable external/remote fixtures listed above; the honest result is **RELEASE_ACCEPTANCE_FAILED** until those fixtures are supplied. The production server remains untouched and r17 was not replaced.
+
+## PHASE 2 DISPOSABLE FIXTURE ACCEPTANCE
+
+Phase 2 was run from the required branch at source commit `d801f7762b932fdbe80de7d301a62e5f69c36fc0`. A new candidate was built instead of reusing acceptance.2:
+
+| Field | Value | Result |
+|---|---|---|
+| Candidate | `v8.9.9-v1-acceptance.3` | PASS — independently built |
+| Candidate source commit | `d801f7762b932fdbe80de7d301a62e5f69c36fc0` | PASS |
+| Candidate panel | `http://127.0.0.1:18129` | PASS — isolated high port |
+| Release manifest | `build/release-v8.9.9-v1-acceptance.3/release-manifest.json` | PASS — `releasegate` |
+| Binary hash (manifest) | `b61e892404c402aa563c7e121e3f6c82c3c7bbbbadad711f74a4d92b04a94767` | PASS |
+| Frontend hash | `68020cd54481f29a258a524905842957ed6b3948e592cb5e2f952dc6e4d34a7c` | PASS |
+| Contract hash | `6314c2993bb2c55dc61f738b9a17cf94c59fd2ebf80632ce0cd8f89b01efbf8a` | PASS |
+| Feature manifest hash | `2f8c0c6eb713aae866821a59ce26e3b38307d96e9f15274595c2010d00ca9008` | PASS |
+| Schema / agent protocol | `14` / `v8` | PASS |
+
+### Fixture lab result
+
+The host was probed for Hyper-V, VirtualBox, QEMU, Multipass, libvirt, Docker, and WSL. Hyper-V was not present (`HypervisorPresent=False`); Docker was unavailable; WSL had no usable distribution and reported that its optional component was not installed. No disposable Linux VM, Windows VM, Relay, VNC, RDP, or external database/package fixture could therefore be created. The existing Windows agent process was left untouched and was not repointed to the candidate. These paths are **ENV LIMITATION**, never a simulated pass. Production `111.230.247.203` was not contacted.
+
+### Real candidate paths completed
+
+- **Health and identity — PASS REAL.** `/health` and `/ready` returned HTTP 200. Every ready check was true, including backend version, contract/frontend/feature hashes, schema compatibility, agent protocol, backup, transfer, remote desktop, and monitoring checks. `/api/v8/runtime` matched the candidate manifest (`v8.9.9-v1-acceptance.3`, commit `d801f776`, schema `14`, protocol `v8`).
+- **Legacy boundary — PASS REAL.** `/api/v4/health`, `/api/v6/health`, `/api/v7/health`, `/api/legacy/health`, and `/ws/legacy/test` each returned HTTP 410.
+- **Browser and permissions — PASS REAL.** The in-app browser logged in as a temporary member, reached the granted host workspace without a route redirect, and displayed the expected offline/connection-gated state. The member session could not use admin-only surfaces. The synthetic host, member grant, and member account were then removed through V8 API calls; the deleted account remains only as the normal database tombstone.
+- **Panel restart — PASS REAL.** The candidate was stopped and restarted from the same fresh SQLite database. The synthetic host, member grant visibility, and runtime identity were present after restart; the final API host list and active grant list were empty after cleanup.
+- **Backup/restore — PASS REAL.** A disposable file source completed preflight, plan, backup task, artifact creation, verification (`verified`), restore plan, restore execution, and SHA-256/content comparison. A pre-existing target returned `canExecute=false` with one conflict. A target below a file parent produced a failed/manual-intervention task and left the source unchanged. The artifact was deleted through the V8 API.
+- **Database integrity — PASS REAL.** After cleanup, `PRAGMA integrity_check` returned `ok`, `PRAGMA foreign_key_check` returned no rows, active hosts were `0`, host grants were `0`, active agents were `0`, and running tasks were `0`. Candidate login session rows were cleared from the disposable database; no production database was touched.
+
+### Phase 2 coverage matrix
+
+| Path | Result | Evidence / reason |
+|---|---|---|
+| Linux agent enrollment, heartbeat, restart, workspace and remote operations | ENV LIMITATION | No disposable Linux fixture or Docker/WSL runtime. |
+| Windows agent enrollment, heartbeat, restart and capabilities | ENV LIMITATION | No disposable Windows VM; existing agent was not modified. |
+| Candidate Relay startup/restart, reconnect, queue/backpressure | ENV LIMITATION | No isolated Relay fixture was available. |
+| Terminal, files, transfer, cancel, services, processes, ports, cron | NOT EXECUTED | Requires a disposable connected agent; UI/API gating was covered previously. |
+| Software install/uninstall/failure | NOT EXECUTED | Requires disposable OS/package manager. |
+| Docker/Compose and website/Nginx | ENV LIMITATION | Docker and Linux fixture unavailable. |
+| Database service operations | ENV LIMITATION | No disposable MySQL/MariaDB fixture. |
+| Application install/upgrade/uninstall/failure | ENV LIMITATION | Requires Docker/agent fixture. |
+| Monitoring online/offline and task cancellation/retry | NOT EXECUTED | No connected agent or long-lived task fixture in this phase. |
+| Local/LAN VNC, VNC auth, negative VNC and RDP boundary | ENV LIMITATION | No disposable Windows VNC/RDP fixture. |
+| AI provider streaming, read/write tools and member policy | ENV LIMITATION | Candidate had no external provider credential and no connected host. |
+
+### Phase 2 gates
+
+- `go run ./cmd/releasegate -root build/release-v8.9.9-v1-acceptance.3` — **PASS AUTOMATED** (`release gate: PASS`).
+- Candidate `/health`, `/ready`, `/api/v8/runtime`, legacy 410 checks, browser member login, restart persistence, backup/restore/conflict/failure, and SQLite integrity — **PASS REAL** as listed above.
+- Full Go/frontend/contract/security gates remain as recorded in the acceptance.2 section; no source code was changed in Phase 2.
+- Maxwell/remote fixture paths could not be run because the required isolated VMs and Relay were unavailable; no result was fabricated.
+
+### Final Phase 2 status
+
+| Item | Status |
+|---|---|
+| Production changed | **NO** |
+| Temporary active API resources | `0` hosts, `0` grants, `0` backup artifacts, `0` active agents |
+| Residual disposable evidence | Fresh candidate DB/log/release evidence retained under `data/v8-release-acceptance-20260914-r3`; no production state |
+| P0 / P1 findings | `0 / 0` |
+| Acceptance result | **RELEASE_ACCEPTANCE_FAILED** — mandatory Linux/Windows agent, Relay, VNC/RDP, Docker/database/package, and external AI paths remain unavailable in this environment |
+
+The candidate panel was stopped after the final checks. No production release, restart, merge, tag, or deployment was performed.
