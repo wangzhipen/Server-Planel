@@ -231,13 +231,20 @@ func NewServer(services Services) *Server {
 			composeRoots = append([]string(nil), dockerservice.DefaultComposeRoots...)
 		}
 		runtime := deploymentruntime.NewService(services.Hosts, services.Plugins, store, deploymentruntime.AgentEnvironmentDetector{Agents: services.Agents, Docker: services.DockerController}, &deploymentruntime.AgentExecutor{Native: native, Operations: services.Operations, Docker: services.DockerController, Files: fileWorkspace, ComposeRoots: composeRoots, ComposeProvider: services.AppCenter}, services.Audit)
-		services.Deployment = deploymentv8service.NewService(runtime)
+		services.Deployment = deploymentv8service.NewService(runtime, services.TaskCenter)
+		if services.TaskCenter != nil {
+			services.TaskCenter.RegisterSourceAdapter(taskcenter.SourceDeployment, deploymentv8service.TaskCenterAdapter{Runtime: services.Deployment})
+		}
 		go func() {
 			_, _ = runtime.RecoverInterrupted(context.Background(), hosts.User{ID: "system", Role: "admin"})
 		}()
 	}
 	if services.AppCenter.Deployment == nil {
 		services.AppCenter.Deployment = services.Deployment
+	}
+	if services.TaskCenter != nil && services.Deployment != nil {
+		services.Deployment.SetTaskCenter(services.TaskCenter)
+		services.TaskCenter.RegisterSourceAdapter(taskcenter.SourceDeployment, deploymentv8service.TaskCenterAdapter{Runtime: services.Deployment})
 	}
 	if services.AppCenter.Docker == nil {
 		services.AppCenter.Docker = &appCenterDockerAdapter{service: dockerv8service.NewService(services.DockerController, services.Hosts)}
@@ -549,6 +556,9 @@ func v8RoutePermission(path, method string) (string, bool) {
 		return "authenticated", true
 	}
 	if path == "/api/v8/diagnostics/sqlite" && method == http.MethodGet {
+		return "admin", true
+	}
+	if (path == "/api/v8/audit/retention" && method == http.MethodGet) || (path == "/api/v8/audit/retention/prune" && method == http.MethodPost) {
 		return "admin", true
 	}
 	if path == "/api/v8/notifications/read-state" && method == http.MethodGet || path == "/api/v8/notifications/read" && method == http.MethodPost || path == "/api/v8/notifications/read-all" && method == http.MethodPost {

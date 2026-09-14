@@ -72,6 +72,17 @@ routes:
     path: /api/v8/audit
     response: V8AuditList
     permission: authenticated
+  - name: audit.retention
+    method: GET
+    path: /api/v8/audit/retention
+    response: V8AuditRetentionResult
+    permission: admin
+  - name: audit.retention.prune
+    method: POST
+    path: /api/v8/audit/retention/prune
+    request: V8AuditRetentionRequest
+    response: V8AuditRetentionResult
+    permission: admin
   - name: users.list
     method: GET
     path: /api/v8/users
@@ -192,6 +203,22 @@ schema:
       success: boolean
       events: object[]
       hasMore: boolean?
+  V8AuditRetentionRequest:
+    fields:
+      dryRun: boolean
+      batchSize: integer?
+  V8AuditRetentionResult:
+    fields:
+      success: boolean
+      cutoff: string
+      oldestRecord: string?
+      candidates: integer
+      deleted: integer
+      retentionDays: integer
+      lastRunAt: string?
+      lastCandidates: integer
+      lastDeleted: integer
+      lastError: string?
   V8UserList:
     fields:
       success: boolean
@@ -243,7 +270,11 @@ schema:
       walBytes: integer
       shmBytes: integer
       walAutoCheckpointPages: integer
+      walCheckpointBusy: integer
+      walCheckpointLogFrames: integer
+      walCheckpointedFrames: integer
       auditRows: integer
       monitorRows: integer
       taskRows: integer
       aiConversationRows: integer
+      aiMessageRows: integer

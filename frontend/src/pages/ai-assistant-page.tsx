@@ -319,6 +319,7 @@ export function AIAssistantPage({
   const [dragging, setDragging] = useState(false);
   const requestVersion = useRef(0);
   const conversationLoadVersion = useRef(0);
+  const floatingContextRef = useRef({ context: initialContext, source: initialSource });
 
   const streamStatusLabel = useCallback(
     (status: string) => {
@@ -361,6 +362,21 @@ export function AIAssistantPage({
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (floatingOnly) {
+      const contextChanged =
+        floatingContextRef.current.context !== initialContext ||
+        floatingContextRef.current.source !== initialSource;
+      floatingContextRef.current = { context: initialContext, source: initialSource };
+      if (contextChanged) {
+        // The floating assistant remains mounted while the host page changes.
+        // Invalidate and abort an in-flight request before publishing the new
+        // page context so an old stream cannot update the new page.
+        requestVersion.current += 1;
+        abortRef.current?.abort();
+        abortRef.current = null;
+        setSending(false);
+        setStreamStartedAt(null);
+        setStreamStatus("idle");
+      }
       setPageContext(initialContext);
       setPageSource(initialSource);
       setFloatingOpen(true);

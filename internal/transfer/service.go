@@ -45,7 +45,9 @@ func (s *Service) Create(ctx context.Context, t Task) (Task, error) {
 			return Task{}, err
 		}
 	}
-	t.ID = uuid.NewString()
+	if t.ID == "" {
+		t.ID = uuid.NewString()
+	}
 	t.Status = Queued
 	t.CreatedAt = s.now().UTC()
 	t.UpdatedAt = t.CreatedAt

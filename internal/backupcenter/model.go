@@ -403,6 +403,7 @@ type RestoreRequest struct {
 	IdempotencyKey    string `json:"idempotencyKey,omitempty"`
 	Attempt           int    `json:"-"`
 	RetryOf           string `json:"-"`
+	ParentTaskID      string `json:"-"`
 }
 
 func (s Source) Validate() error {

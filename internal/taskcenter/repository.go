@@ -68,6 +68,50 @@ func (s *SQLiteStore) FindRetry(ctx context.Context, parentID, userID string) (T
 	return s.Get(ctx, id)
 }
 
+// CreateRetry serializes the durable parent lookup and child insert with an
+// IMMEDIATE SQLite transaction. This remains idempotent on legacy databases
+// where migration cannot add a unique index without rewriting duplicate rows.
+func (s *SQLiteStore) CreateRetry(ctx context.Context, task Task) (Task, error) {
+	if s == nil || s.DB == nil {
+		return Task{}, errors.New("task store is unavailable")
+	}
+	connection, err := s.DB.Conn(ctx)
+	if err != nil {
+		return Task{}, err
+	}
+	defer connection.Close()
+	if _, err = connection.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return Task{}, err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = connection.ExecContext(context.Background(), "ROLLBACK")
+		}
+	}()
+	var existingID string
+	lookupErr := connection.QueryRowContext(ctx, `SELECT id FROM tasks WHERE retry_of=? AND user_id=? ORDER BY attempt DESC,created_at ASC,id ASC LIMIT 1`, task.RetryOf, task.UserID).Scan(&existingID)
+	if lookupErr == nil {
+		if _, err = connection.ExecContext(ctx, "COMMIT"); err != nil {
+			return Task{}, err
+		}
+		committed = true
+		return s.Get(ctx, existingID)
+	}
+	if !errors.Is(lookupErr, sql.ErrNoRows) {
+		return Task{}, lookupErr
+	}
+	_, err = connection.ExecContext(ctx, `INSERT INTO tasks (id,user_id,source,source_id,host_id,name,status,progress,attempt,retry_of,cancel_requested,message,error_message,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, task.ID, task.UserID, task.Source, task.SourceID, task.HostID, task.Name, task.Status, task.Progress, task.Attempt, task.RetryOf, task.CancelRequested, task.Message, task.ErrorMessage, task.CreatedAt.Format(time.RFC3339Nano), task.UpdatedAt.Format(time.RFC3339Nano))
+	if err != nil {
+		return Task{}, err
+	}
+	if _, err = connection.ExecContext(ctx, "COMMIT"); err != nil {
+		return Task{}, err
+	}
+	committed = true
+	return task, nil
+}
+
 func (s *SQLiteStore) List(ctx context.Context, filter Filter) ([]Task, int, error) {
 	where, args := []string{"1=1"}, []any{}
 	if filter.UserID != "" {
@@ -267,6 +311,16 @@ func (s *SQLiteStore) UpdateRetry(ctx context.Context, id, retryOf string, attem
 			return Task{}, ErrInvalidTransition
 		}
 		return latest, nil
+	}
+	return s.Get(ctx, id)
+}
+
+func (s *SQLiteStore) UpdateRetryMetadata(ctx context.Context, id, sourceID, hostID, name string) (Task, error) {
+	if s == nil || s.DB == nil {
+		return Task{}, errors.New("task store is unavailable")
+	}
+	if _, err := s.DB.ExecContext(ctx, `UPDATE tasks SET source_id=?,host_id=?,name=?,updated_at=? WHERE id=?`, sourceID, hostID, name, time.Now().UTC().Format(time.RFC3339Nano), id); err != nil {
+		return Task{}, err
 	}
 	return s.Get(ctx, id)
 }

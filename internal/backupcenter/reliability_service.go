@@ -142,7 +142,7 @@ func (s *Service) finalizeQueuedRestoreCancel(ctx context.Context, task taskcent
 // Retry creates a new attempt and leaves the failed/interrupted execution
 // immutable. A fresh plan is generated so storage, credentials and paths are
 // revalidated at the retry boundary.
-func (s *Service) Retry(ctx context.Context, actor hosts.User, task taskcenter.Task) (taskcenter.Task, error) {
+func (s *Service) Retry(ctx context.Context, actor hosts.User, task, reserved taskcenter.Task) (taskcenter.Task, error) {
 	if actor.ID == "" || actor.Role == "" {
 		return taskcenter.Task{}, ErrRestoreNotAllowed
 	}
@@ -175,7 +175,7 @@ func (s *Service) Retry(ctx context.Context, actor hosts.User, task taskcenter.T
 			return taskcenter.Task{}, planErr
 		}
 		key := "retry:" + job.ID
-		item, retried, createErr := s.createBackupAsync(ctx, actor, CreateRequest{Source: job.Source, PlanID: plan.ID, PolicyID: job.PolicyID, StorageID: job.StorageID, Confirm: true, IdempotencyKey: key, Attempt: job.Attempt + 1, RetryOf: job.ID})
+		item, retried, createErr := s.createBackupAsync(ctx, actor, CreateRequest{Source: job.Source, PlanID: plan.ID, PolicyID: job.PolicyID, StorageID: job.StorageID, Confirm: true, IdempotencyKey: key, Attempt: job.Attempt + 1, RetryOf: job.ID, ParentTaskID: reserved.ID})
 		if createErr != nil {
 			return taskcenter.Task{}, createErr
 		}
@@ -210,7 +210,7 @@ func (s *Service) Retry(ctx context.Context, actor hosts.User, task taskcenter.T
 		} else {
 			return taskcenter.Task{}, listErr
 		}
-		_, retried, retryErr := s.ExecuteRestore(ctx, actor, job.ArtifactID, RestoreRequest{TargetPath: job.TargetPath, TargetDatabase: job.TargetDatabase, Confirm: true, Force: job.Force, IdempotencyKey: "retry:" + job.ID, Attempt: job.Attempt + 1, RetryOf: job.ID})
+		_, retried, retryErr := s.ExecuteRestore(ctx, actor, job.ArtifactID, RestoreRequest{TargetPath: job.TargetPath, TargetDatabase: job.TargetDatabase, Confirm: true, Force: job.Force, IdempotencyKey: "retry:" + job.ID, Attempt: job.Attempt + 1, RetryOf: job.ID, ParentTaskID: reserved.ID})
 		if retryErr == nil {
 			s.auditTask(task, "restore.resume", "success", fmt.Sprintf("restore retry attempt %d", job.Attempt+1))
 		}

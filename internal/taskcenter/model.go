@@ -32,6 +32,7 @@ const (
 	SourceBatch      Source = "batch"
 	SourceDatabase   Source = "database"
 	SourceBackup     Source = "backup"
+	SourceDeployment Source = "deployment"
 )
 
 type Task struct {

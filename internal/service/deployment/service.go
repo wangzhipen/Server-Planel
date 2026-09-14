@@ -8,11 +8,32 @@ import (
 
 	core "github.com/dapenginfo/server-panel-v4/internal/deployment"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 )
 
-type Service struct{ runtime *core.Service }
+type Service struct {
+	runtime *core.Service
+	tasks   *taskcenter.Service
+}
 
-func NewService(runtime *core.Service) *Service { return &Service{runtime: runtime} }
+func NewService(runtime *core.Service, tasks ...*taskcenter.Service) *Service {
+	service := &Service{runtime: runtime}
+	if len(tasks) > 0 && runtime != nil {
+		service.tasks = tasks[0]
+		runtime.SetTaskCenter(service.tasks)
+	}
+	return service
+}
+
+func (s *Service) SetTaskCenter(tasks *taskcenter.Service) {
+	if s == nil {
+		return
+	}
+	s.tasks = tasks
+	if s.runtime != nil {
+		s.runtime.SetTaskCenter(tasks)
+	}
+}
 
 func (s *Service) Catalog() []core.Manifest { return s.runtime.Catalog() }
 
@@ -49,9 +70,77 @@ func (s *Service) Rollback(ctx context.Context, actor hosts.User, id string, con
 }
 
 func (s *Service) Cancel(ctx context.Context, actor hosts.User, id string) (core.Task, error) {
+	if s.tasks != nil && actor.Role == "admin" {
+		item, err := s.tasks.Cancel(ctx, actor.ID, actor.Role, id)
+		if err != nil {
+			return core.Task{}, err
+		}
+		// The deployment adapter performs the source cancellation. Read the
+		// runtime row again so the HTTP response reflects the executor's
+		// acknowledged state instead of the Task Center mirror alone.
+		return s.runtime.Get(ctx, actor, item.ID)
+	}
 	return s.runtime.Cancel(ctx, actor, id)
 }
 
 func (s *Service) Retry(ctx context.Context, actor hosts.User, id string) (core.Task, error) {
+	if s.tasks != nil {
+		item, err := s.tasks.Retry(ctx, actor.ID, actor.Role, id)
+		if err != nil {
+			return core.Task{}, err
+		}
+		return s.runtime.Get(ctx, actor, item.ID)
+	}
 	return s.runtime.Retry(ctx, actor, id)
+}
+
+// TaskCenterAdapter executes a reserved deployment retry under the shared
+// lifecycle. The durable reservation is created before this adapter is
+// called, so duplicate HTTP requests cannot repeat deployment side effects.
+type TaskCenterAdapter struct{ Runtime *Service }
+
+func (a TaskCenterAdapter) Cancel(ctx context.Context, item taskcenter.Task) (taskcenter.Task, error) {
+	if a.Runtime == nil {
+		return taskcenter.Task{}, taskcenter.ErrInvalidTask
+	}
+	updated, err := a.Runtime.runtime.Cancel(ctx, hosts.User{ID: item.UserID, Role: "admin"}, item.ID)
+	if err != nil {
+		return taskcenter.Task{}, err
+	}
+	return toTaskCenter(updated), nil
+}
+
+func (a TaskCenterAdapter) Retry(ctx context.Context, actor hosts.User, previous, reserved taskcenter.Task) (taskcenter.Task, error) {
+	if a.Runtime == nil {
+		return taskcenter.Task{}, taskcenter.ErrInvalidTask
+	}
+	updated, err := a.Runtime.runtime.RetryWithID(ctx, actor, previous.ID, reserved.ID)
+	if err != nil {
+		return taskcenter.Task{}, err
+	}
+	return toTaskCenter(updated), nil
+}
+
+func (a TaskCenterAdapter) RecoverInterrupted(ctx context.Context, actor hosts.User, item taskcenter.Task) (taskcenter.Task, error) {
+	if a.Runtime != nil && a.Runtime.runtime != nil {
+		if current, err := a.Runtime.runtime.Get(ctx, actor, item.ID); err == nil {
+			return toTaskCenter(current), nil
+		}
+	}
+	return item, nil
+}
+
+func toTaskCenter(item core.Task) taskcenter.Task {
+	status := taskcenter.Queued
+	switch item.Status {
+	case core.Checking, core.Installing, core.Deploying, core.HealthCheck, core.Rollback:
+		status = taskcenter.Running
+	case core.Completed:
+		status = taskcenter.Success
+	case core.Failed:
+		status = taskcenter.Failed
+	case core.Cancelled:
+		status = taskcenter.Cancelled
+	}
+	return taskcenter.Task{ID: item.ID, UserID: item.UserID, Source: taskcenter.SourceDeployment, SourceID: item.ID, HostID: item.HostID, Name: item.DeploymentName, Status: status, Progress: item.Progress, Attempt: item.Attempt, RetryOf: item.RetryOf, Message: item.Error}
 }

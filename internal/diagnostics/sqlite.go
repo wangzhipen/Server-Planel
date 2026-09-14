@@ -18,6 +18,9 @@ type SQLiteSnapshot struct {
 	WALBytes               int64            `json:"walBytes"`
 	SHMBytes               int64            `json:"shmBytes"`
 	WALAutoCheckpointPages int64            `json:"walAutoCheckpointPages"`
+	WALCheckpointBusy      int64            `json:"walCheckpointBusy"`
+	WALCheckpointLogFrames int64            `json:"walCheckpointLogFrames"`
+	WALCheckpointedFrames  int64            `json:"walCheckpointedFrames"`
 	Rows                   map[string]int64 `json:"rows"`
 }
 
@@ -38,8 +41,12 @@ func SQLite(ctx context.Context, db *sql.DB, databasePath string) (SQLiteSnapsho
 	if err := db.QueryRowContext(ctx, `PRAGMA wal_autocheckpoint`).Scan(&result.WALAutoCheckpointPages); err != nil {
 		return result, err
 	}
-	result.Rows = make(map[string]int64, 4)
-	for _, table := range []string{"audit_events", "monitoring_samples", "tasks", "ai_conversations"} {
+	// SQLite exposes checkpoint counters through wal_checkpoint(), which is a
+	// maintenance operation even in PASSIVE mode. Diagnostics stays strictly
+	// read-only: -1 means the driver intentionally did not execute that pragma.
+	result.WALCheckpointBusy, result.WALCheckpointLogFrames, result.WALCheckpointedFrames = -1, -1, -1
+	result.Rows = make(map[string]int64, 5)
+	for _, table := range []string{"audit_events", "monitoring_samples", "tasks", "ai_conversations", "ai_messages"} {
 		var count int64
 		if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table).Scan(&count); err != nil {
 			return result, err
@@ -59,6 +66,10 @@ func SQLite(ctx context.Context, db *sql.DB, databasePath string) (SQLiteSnapsho
 					result.SHMBytes = info.Size()
 				}
 			}
+		}
+		if result.PageSize > 0 && result.WALBytes > 0 {
+			// This is a bounded size-derived estimate, not a checkpoint result.
+			result.WALCheckpointLogFrames = result.WALBytes / result.PageSize
 		}
 	}
 	return result, nil

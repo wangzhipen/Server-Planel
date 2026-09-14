@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,6 +19,66 @@ import (
 type flushCapture struct {
 	bytes.Buffer
 	flushes int
+}
+
+type eventWriter struct {
+	mu     sync.Mutex
+	buffer bytes.Buffer
+	events chan string
+}
+
+type stagedBody struct {
+	first   []byte
+	release <-chan struct{}
+	second  []byte
+	stage   int
+}
+
+func (r *stagedBody) Read(p []byte) (int, error) {
+	if r.stage == 0 {
+		r.stage = 1
+		n := copy(p, r.first)
+		r.first = r.first[n:]
+		if len(r.first) > 0 {
+			r.stage = 0
+		}
+		return n, nil
+	}
+	if r.stage == 1 {
+		<-r.release
+		r.stage = 2
+		n := copy(p, r.second)
+		r.second = r.second[n:]
+		if len(r.second) == 0 {
+			return n, io.EOF
+		}
+		return n, nil
+	}
+	return 0, io.EOF
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
+
+func (w *eventWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	w.buffer.Write(p)
+	w.mu.Unlock()
+	if w.events != nil {
+		w.events <- string(p)
+	}
+	return len(p), nil
+}
+
+func (w *eventWriter) Flush() {}
+
+func (w *eventWriter) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buffer.String()
 }
 
 func (w *flushCapture) Flush() { w.flushes++ }
@@ -173,5 +234,59 @@ func TestStreamCancellationStopsProviderRequest(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("stream did not stop after cancellation")
+	}
+}
+
+func TestMCPStreamEmitsSSEDeltaBeforeProviderCompletes(t *testing.T) {
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseProvider := func() { releaseOnce.Do(func() { close(release) }) }
+	defer releaseProvider()
+	client := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+			Body: io.NopCloser(&stagedBody{
+				first:   []byte("data: {\"choices\":[{\"delta\":{\"content\":\"early-content\"}}]}\n\n"),
+				release: release,
+				second:  []byte("data: [DONE]\n\n"),
+			}),
+			Request: request,
+		}, nil
+	})}
+	service := NewService(streamTestDB(t), Config{
+		ProviderID: "test", BaseURL: "https://192.0.2.1/v1/chat/completions", Model: "gpt-test", APIKey: "secret",
+		AllowHTTP: false, AllowPrivate: false, HTTPClient: client,
+	})
+	service.SetMCPBridge(MCPBridge{
+		Tools: func(context.Context) []MCPTool { return []MCPTool{{Name: "readonly", Parameters: map[string]any{}}} },
+		Invoke: func(context.Context, string, string, string, string, map[string]any) (any, error) {
+			return map[string]any{}, nil
+		},
+	})
+	writer := &eventWriter{events: make(chan string, 16)}
+	done := make(chan error, 1)
+	go func() {
+		done <- service.Stream(context.Background(), "user-1", ChatRequest{
+			ProviderID: "test", Model: "gpt-test", UserID: "user-1", HostID: "host-1",
+			Messages: []ChatMessage{{Role: "user", Content: "status?"}},
+		}, writer)
+	}()
+	deadline := time.After(time.Second)
+	for !strings.Contains(writer.String(), `"type":"delta"`) {
+		select {
+		case <-writer.events:
+		case <-deadline:
+			t.Fatalf("provider SSE delta was buffered until completion; output=%s", writer.String())
+		}
+	}
+	releaseProvider()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("MCP stream did not complete")
 	}
 }

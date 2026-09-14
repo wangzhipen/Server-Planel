@@ -11,6 +11,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	pluginregistry "github.com/dapenginfo/server-panel-v4/internal/plugin"
+	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 )
 
 var (
@@ -52,11 +53,14 @@ type Service struct {
 	Prerequisites DeploymentPrerequisiteResolver
 	Executor      Executor
 	Audit         audit.Recorder
+	Tasks         *taskcenter.Service
 	Now           func() time.Time
 	mu            sync.Mutex
 	running       map[string]context.CancelFunc
 	cancelled     map[string]bool
 }
+
+func (s *Service) SetTaskCenter(tasks *taskcenter.Service) { s.Tasks = tasks }
 
 func NewService(hostsReader HostReader, plugins PluginReader, store Store, detector EnvironmentDetector, executor Executor, recorder audit.Recorder) *Service {
 	return &Service{Hosts: hostsReader, Plugins: plugins, Store: store, Detector: detector, Executor: executor, Audit: recorder, Now: time.Now, running: map[string]context.CancelFunc{}, cancelled: map[string]bool{}}
@@ -147,9 +151,42 @@ func (s *Service) create(ctx context.Context, actor hosts.User, deploymentID, ho
 	task := Task{UserID: actor.ID, DeploymentID: manifest.ID, DeploymentName: manifest.Name, ApplicationInstanceID: applicationInstanceID, HostID: hostID, Manifest: manifest, Status: Pending, Phase: "queued", Progress: 0, RollbackAvailable: true, PreState: initialPreState(manifest), RollbackSteps: rollbackPlan(manifest, ""), AppliedSteps: []AppliedStep{}, CreatedAt: now, UpdatedAt: now}
 	created, err := s.Store.Create(ctx, task)
 	if err == nil {
+		if mirrorErr := s.mirrorTask(ctx, created); mirrorErr != nil {
+			s.record(ctx, actor, "deployment.create", manifest.ID, "failed")
+			return created, mirrorErr
+		}
 		s.record(ctx, actor, "deployment.create", manifest.ID, "success")
 	}
 	return created, err
+}
+
+func (s *Service) mirrorTask(ctx context.Context, item Task) error {
+	if s == nil || s.Tasks == nil || item.ID == "" {
+		return nil
+	}
+	status := taskcenter.Queued
+	switch item.Status {
+	case Checking, Installing, Deploying, HealthCheck, Rollback:
+		status = taskcenter.Running
+	case Completed:
+		status = taskcenter.Success
+	case Failed:
+		status = taskcenter.Failed
+	case Cancelled:
+		status = taskcenter.Cancelled
+	}
+	_, err := s.Tasks.SyncMirror(ctx, taskcenter.Task{ID: item.ID, UserID: item.UserID, Source: taskcenter.SourceDeployment, SourceID: item.ID, HostID: item.HostID, Name: item.DeploymentName, Status: status, Progress: item.Progress, Attempt: item.Attempt, RetryOf: item.RetryOf, Message: item.Phase, ErrorMessage: item.Error})
+	return err
+}
+
+func (s *Service) updateTask(ctx context.Context, task Task) (Task, error) {
+	updated, err := s.Store.Update(ctx, task)
+	if err == nil {
+		if mirrorErr := s.mirrorTask(ctx, updated); mirrorErr != nil {
+			return updated, mirrorErr
+		}
+	}
+	return updated, err
 }
 
 func (s *Service) List(ctx context.Context, actor hosts.User) ([]Task, error) {
@@ -205,7 +242,7 @@ func (s *Service) Start(ctx context.Context, actor hosts.User, id string) (Task,
 		return Task{}, ErrInvalidTask
 	}
 	task.Status, task.Phase, task.Progress, task.RecoveryState, task.UpdatedAt = Checking, "checking", 5, RecoveryRecoverable, s.now()
-	if updated, updateErr := s.Store.Update(ctx, task); updateErr != nil {
+	if updated, updateErr := s.updateTask(ctx, task); updateErr != nil {
 		err = updateErr
 		return Task{}, err
 	} else {
@@ -274,7 +311,7 @@ func (s *Service) execute(ctx context.Context, actor hosts.User, task Task) {
 		task.PreState = sanitizePreState(preState)
 		task.RollbackSteps = rollbackPlan(task.Manifest, task.ID)
 		task.UpdatedAt = s.now()
-		if updated, updateErr := s.Store.Update(context.Background(), task); updateErr == nil {
+		if updated, updateErr := s.updateTask(context.Background(), task); updateErr == nil {
 			task = updated
 		} else {
 			s.fail(ctx, actor, task, updateErr)
@@ -283,7 +320,7 @@ func (s *Service) execute(ctx context.Context, actor hosts.User, task Task) {
 	}
 	composePrerequisite := task.Manifest.Install.Mode == "docker-compose" && !env.ComposeAvailable
 	task.Status, task.Phase, task.Progress, task.UpdatedAt = Installing, "installing", 25, s.now()
-	if updated, updateErr := s.Store.Update(ctx, task); updateErr != nil {
+	if updated, updateErr := s.updateTask(ctx, task); updateErr != nil {
 		s.fail(ctx, actor, task, updateErr)
 		return
 	} else {
@@ -302,7 +339,7 @@ func (s *Service) execute(ctx context.Context, actor hosts.User, task Task) {
 		task.RollbackAvailable = true
 		task.RecoveryState = RecoveryRollbackRequired
 		task.UpdatedAt = s.now()
-		updated, updateErr := s.Store.Update(context.Background(), task)
+		updated, updateErr := s.updateTask(context.Background(), task)
 		if updateErr != nil {
 			return updateErr
 		}
@@ -333,14 +370,14 @@ func (s *Service) execute(ctx context.Context, actor hosts.User, task Task) {
 		return
 	}
 	task.Status, task.Phase, task.Progress, task.UpdatedAt = Deploying, "deploying", 70, s.now()
-	if updated, updateErr := s.Store.Update(ctx, task); updateErr != nil {
+	if updated, updateErr := s.updateTask(ctx, task); updateErr != nil {
 		s.fail(ctx, actor, task, updateErr)
 		return
 	} else {
 		task = updated
 	}
 	task.Status, task.Phase, task.Progress, task.UpdatedAt = HealthCheck, "health_check", 85, s.now()
-	if updated, updateErr := s.Store.Update(ctx, task); updateErr != nil {
+	if updated, updateErr := s.updateTask(ctx, task); updateErr != nil {
 		s.fail(ctx, actor, task, updateErr)
 		return
 	} else {
@@ -359,7 +396,7 @@ func (s *Service) execute(ctx context.Context, actor hosts.User, task Task) {
 		return
 	}
 	task.Status, task.Phase, task.Progress, task.RollbackAvailable, task.RecoveryState, task.UpdatedAt = Completed, "completed", 100, false, "", s.now()
-	if _, updateErr := s.Store.Update(ctx, task); updateErr != nil {
+	if _, updateErr := s.updateTask(ctx, task); updateErr != nil {
 		s.record(ctx, actor, "deployment.completed", task.DeploymentID, "failed")
 		_ = s.appendLog(ctx, task.ID, task.Phase, "error", "部署完成状态保存失败")
 		return
@@ -386,7 +423,7 @@ func (s *Service) Rollback(ctx context.Context, actor hosts.User, id string, con
 		return Task{}, err
 	}
 	task.Status, task.Phase, task.Progress, task.UpdatedAt = Rollback, "rollback", 90, s.now()
-	if updated, updateErr := s.Store.Update(ctx, task); updateErr != nil {
+	if updated, updateErr := s.updateTask(ctx, task); updateErr != nil {
 		return Task{}, updateErr
 	} else {
 		task = updated
@@ -398,7 +435,7 @@ func (s *Service) Rollback(ctx context.Context, actor hosts.User, id string, con
 		task.Error, task.RollbackAvailable = "", false
 	}
 	task.Status, task.Phase, task.Progress, task.UpdatedAt = Failed, "failed", 100, s.now()
-	updated, updateErr := s.Store.Update(ctx, task)
+	updated, updateErr := s.updateTask(ctx, task)
 	if updateErr != nil {
 		s.record(ctx, actor, "deployment.rollback", task.DeploymentID, "failed")
 		return Task{}, updateErr
@@ -408,6 +445,17 @@ func (s *Service) Rollback(ctx context.Context, actor hosts.User, id string, con
 }
 
 func (s *Service) Retry(ctx context.Context, actor hosts.User, id string) (Task, error) {
+	return s.retry(ctx, actor, id, "")
+}
+
+// RetryWithID lets the shared Task Center reserve the visible task identity
+// before any deployment executor work starts. It keeps retries idempotent
+// across panel processes while preserving the Deployment Engine state model.
+func (s *Service) RetryWithID(ctx context.Context, actor hosts.User, id, reservedID string) (Task, error) {
+	return s.retry(ctx, actor, id, reservedID)
+}
+
+func (s *Service) retry(ctx context.Context, actor hosts.User, id, reservedID string) (Task, error) {
 	if !isAdmin(actor) {
 		return Task{}, ErrPermissionDenied
 	}
@@ -426,8 +474,15 @@ func (s *Service) Retry(ctx context.Context, actor hosts.User, id string) (Task,
 	// The actor is recorded separately in the audit event below, so ownership
 	// filters continue to show the retried task to its original user.
 	task := Task{UserID: previous.UserID, DeploymentID: previous.DeploymentID, DeploymentName: previous.DeploymentName, ApplicationInstanceID: previous.ApplicationInstanceID, HostID: previous.HostID, Manifest: previous.Manifest, Status: Pending, Phase: "queued", Progress: 0, RollbackAvailable: true, RetryOf: previous.ID, Attempt: previous.Attempt + 1, PreState: initialPreState(previous.Manifest), RollbackSteps: rollbackPlan(previous.Manifest, ""), AppliedSteps: []AppliedStep{}, CreatedAt: now, UpdatedAt: now}
+	if strings.TrimSpace(reservedID) != "" {
+		task.ID = strings.TrimSpace(reservedID)
+	}
 	created, err := s.Store.Create(ctx, task)
 	if err == nil {
+		if mirrorErr := s.mirrorTask(ctx, created); mirrorErr != nil {
+			s.record(ctx, actor, "deployment.retry", previous.DeploymentID, "failed")
+			return created, mirrorErr
+		}
 		s.record(ctx, actor, "deployment.retry", previous.DeploymentID, "success")
 	}
 	return created, err
@@ -445,7 +500,7 @@ func (s *Service) Cancel(ctx context.Context, actor hosts.User, id string) (Task
 		task.Status, task.Phase, task.Error, task.Progress, task.RollbackAvailable, task.UpdatedAt = Cancelled, "cancelled", "任务已取消", 100, false, s.now()
 		_ = s.appendLog(ctx, task.ID, task.Phase, "info", task.Error)
 		s.record(ctx, actor, "deployment.cancel", task.DeploymentID, "success")
-		return s.Store.Update(ctx, task)
+		return s.updateTask(ctx, task)
 	}
 	if task.Status != Checking && task.Status != Installing && task.Status != Deploying && task.Status != HealthCheck {
 		return Task{}, ErrInvalidTask
@@ -462,14 +517,14 @@ func (s *Service) Cancel(ctx context.Context, actor hosts.User, id string) (Task
 	}
 	stop()
 	task.Status, task.Phase, task.Error, task.Progress, task.UpdatedAt = Rollback, "rollback", "任务取消，正在清理已执行步骤", 90, s.now()
-	updated, updateErr := s.Store.Update(ctx, task)
+	updated, updateErr := s.updateTask(ctx, task)
 	s.record(ctx, actor, "deployment.cancel", task.DeploymentID, outcome(updateErr))
 	return updated, updateErr
 }
 
 func (s *Service) rollbackAfterFailure(ctx context.Context, actor hosts.User, task Task, host hosts.Host, cause error) {
 	task.Status, task.Phase, task.Progress, task.UpdatedAt = Rollback, "rollback", 90, s.now()
-	if updated, updateErr := s.Store.Update(ctx, task); updateErr == nil {
+	if updated, updateErr := s.updateTask(ctx, task); updateErr == nil {
 		task = updated
 	} else {
 		s.record(ctx, actor, "deployment.rollback", task.DeploymentID, "failed")
@@ -482,7 +537,7 @@ func (s *Service) rollbackAfterFailure(ctx context.Context, actor hosts.User, ta
 	if rollbackErr != nil {
 		task.Error = fmt.Sprintf("%s；自动回滚失败", task.Error)
 	}
-	if _, updateErr := s.Store.Update(ctx, task); updateErr != nil {
+	if _, updateErr := s.updateTask(ctx, task); updateErr != nil {
 		_ = s.appendLog(ctx, task.ID, task.Phase, "error", "部署失败状态保存失败")
 	}
 	s.record(ctx, actor, "deployment.failed", task.DeploymentID, "failed")
@@ -499,7 +554,7 @@ func (s *Service) cancelAfterFailure(actor hosts.User, task Task, host hosts.Hos
 	if rollbackErr != nil {
 		task.Error = "任务已取消；清理失败"
 	}
-	if _, updateErr := s.Store.Update(context.Background(), task); updateErr != nil {
+	if _, updateErr := s.updateTask(context.Background(), task); updateErr != nil {
 		_ = s.appendLog(context.Background(), task.ID, task.Phase, "error", "取消状态保存失败")
 	}
 	s.record(context.Background(), actor, "deployment.cancel", task.DeploymentID, outcome(rollbackErr))
@@ -519,7 +574,7 @@ func (s *Service) rollback(ctx context.Context, actor hosts.User, host hosts.Hos
 				}
 			}
 			task.UpdatedAt = s.now()
-			updated, err := s.Store.Update(ctx, *task)
+			updated, err := s.updateTask(ctx, *task)
 			if err == nil {
 				// Keep the optimistic-concurrency token returned by the store. A
 				// rollback reports several skipped/applied steps in sequence; using
@@ -553,7 +608,7 @@ func (s *Service) RecoverInterrupted(ctx context.Context, actor hosts.User) (int
 		host, hostErr := s.authorizeHost(actor, task.HostID)
 		if hostErr != nil {
 			task.Status, task.Phase, task.Progress, task.Error, task.RollbackAvailable, task.RecoveryState, task.UpdatedAt = Failed, "failed", 100, "任务因主机授权失败而停止，未执行恢复", true, RecoveryFailed, s.now()
-			if _, updateErr := s.Store.Update(context.Background(), task); updateErr != nil {
+			if _, updateErr := s.updateTask(context.Background(), task); updateErr != nil {
 				return recovered, updateErr
 			}
 			s.record(context.Background(), actor, "deployment.recovered", task.DeploymentID, "failed")
@@ -565,7 +620,7 @@ func (s *Service) RecoverInterrupted(ctx context.Context, actor hosts.User) (int
 			recoveryState = RecoveryRollbackRequired
 		}
 		task.Status, task.Phase, task.Error, task.Progress, task.RecoveryState, task.UpdatedAt = Rollback, "rollback", "检测到中断任务，正在恢复已执行步骤", 90, recoveryState, s.now()
-		if updated, updateErr := s.Store.Update(context.Background(), task); updateErr != nil {
+		if updated, updateErr := s.updateTask(context.Background(), task); updateErr != nil {
 			return recovered, updateErr
 		} else {
 			task = updated
@@ -588,7 +643,7 @@ func (s *Service) RecoverInterrupted(ctx context.Context, actor hosts.User) (int
 			task.Error = "任务因进程中断停止；恢复失败"
 			task.RecoveryState = RecoveryFailed
 		}
-		if _, updateErr := s.Store.Update(context.Background(), task); updateErr != nil {
+		if _, updateErr := s.updateTask(context.Background(), task); updateErr != nil {
 			return recovered, updateErr
 		}
 		s.record(context.Background(), actor, "deployment.recovered", task.DeploymentID, outcome(rollbackErr))
@@ -599,7 +654,7 @@ func (s *Service) RecoverInterrupted(ctx context.Context, actor hosts.User) (int
 
 func (s *Service) finishCancelled(actor hosts.User, task Task, cleanup bool) {
 	task.Status, task.Phase, task.Progress, task.Error, task.RollbackAvailable, task.UpdatedAt = Cancelled, "cancelled", 100, "任务已取消", cleanup, s.now()
-	if _, err := s.Store.Update(context.Background(), task); err != nil {
+	if _, err := s.updateTask(context.Background(), task); err != nil {
 		_ = s.appendLog(context.Background(), task.ID, task.Phase, "error", "取消状态保存失败")
 		s.record(context.Background(), actor, "deployment.cancel", task.DeploymentID, "failed")
 		return
@@ -609,7 +664,7 @@ func (s *Service) finishCancelled(actor hosts.User, task Task, cleanup bool) {
 
 func (s *Service) fail(ctx context.Context, actor hosts.User, task Task, err error) {
 	task.Status, task.Phase, task.Progress, task.Error, task.RollbackAvailable, task.UpdatedAt = Failed, "failed", 100, sanitizeError(err.Error()), false, s.now()
-	if _, updateErr := s.Store.Update(ctx, task); updateErr != nil {
+	if _, updateErr := s.updateTask(ctx, task); updateErr != nil {
 		_ = s.appendLog(ctx, task.ID, task.Phase, "error", "失败状态保存失败")
 	}
 	_ = s.appendLog(ctx, task.ID, task.Phase, "error", task.Error)

@@ -36,9 +36,19 @@ type fieldUpdater interface {
 type retryUpdater interface {
 	UpdateRetry(context.Context, string, string, int) (Task, error)
 }
+type retryMetadataUpdater interface {
+	UpdateRetryMetadata(context.Context, string, string, string, string) (Task, error)
+}
 
 type retryLookup interface {
 	FindRetry(context.Context, string, string) (Task, error)
+}
+
+// retryCreator performs the parent lookup and child insert under one durable
+// write lock. It protects retry idempotency across multiple panel processes,
+// including databases that predate the unique retry index.
+type retryCreator interface {
+	CreateRetry(context.Context, Task) (Task, error)
 }
 type cancelRequester interface {
 	RequestCancel(context.Context, string, time.Time) (Task, error)
@@ -53,7 +63,7 @@ type retentionStore interface {
 // recovery scanning; adapters only decide how a source reaches a safe state.
 type SourceAdapter interface {
 	Cancel(context.Context, Task) (Task, error)
-	Retry(context.Context, hosts.User, Task) (Task, error)
+	Retry(context.Context, hosts.User, Task, Task) (Task, error)
 	RecoverInterrupted(context.Context, hosts.User, Task) (Task, error)
 }
 
@@ -71,10 +81,10 @@ type Service struct {
 	lifecycle       context.Context
 	lifecycleCancel context.CancelFunc
 	// Source adapters let the shared lifecycle delegate cancel/retry to the
-	// underlying Transfer or Software executor without importing those
-	// packages. A non-empty returned Task is the mirrored source record.
+	// underlying executor without importing source packages. Retry receives a
+	// durable reservation created by Task Center before any source side effect.
 	CancelSource func(context.Context, Task) (Task, error)
-	RetrySource  func(context.Context, Task) (Task, error)
+	RetrySource  func(context.Context, Task, Task) (Task, error)
 	mu           sync.Mutex
 	adapters     map[Source]SourceAdapter
 	running      map[string]context.CancelFunc
@@ -147,6 +157,80 @@ func (s *Service) Create(ctx context.Context, task Task) (Task, error) {
 	if s == nil || s.Store == nil {
 		return Task{}, errors.New("task center is unavailable")
 	}
+	var err error
+	if task, err = s.prepareCreate(task); err != nil {
+		return Task{}, err
+	}
+	created, err := s.Store.Create(ctx, task)
+	if err != nil && task.ID != "" {
+		// Source services mirror their durable task through OnCreate. A retry
+		// reservation already owns this ID, so the mirror write is an
+		// idempotent read when it carries the same owner/source identity.
+		if existing, getErr := s.Store.Get(ctx, task.ID); getErr == nil && existing.UserID == task.UserID && existing.Source == task.Source {
+			return existing, nil
+		}
+	}
+	if err == nil {
+		s.emit(ctx, LifecycleEvent{UserID: created.UserID, TaskID: created.ID, HostID: created.HostID, Source: created.Source, Status: created.Status, Progress: created.Progress, Created: true})
+	}
+	return created, err
+}
+
+// SyncMirror keeps a source-specific task projection aligned with the shared
+// lifecycle. It is intentionally best-effort at the call site, but applies
+// the same transition guard and durable store semantics as normal updates.
+// A terminal mirror is never regressed by a late source callback.
+func (s *Service) SyncMirror(ctx context.Context, item Task) (Task, error) {
+	if s == nil || s.Store == nil || item.ID == "" {
+		return Task{}, ErrInvalidTask
+	}
+	existing, err := s.Store.Get(ctx, item.ID)
+	if errors.Is(err, ErrNotFound) {
+		seed := item
+		if seed.Status != Queued {
+			seed.Status = Queued
+			seed.Progress = 0
+		}
+		created, createErr := s.Create(ctx, seed)
+		if createErr != nil || item.Status == Queued {
+			return created, createErr
+		}
+		return s.SyncMirror(ctx, item)
+	}
+	if err != nil {
+		return Task{}, err
+	}
+	if existing.UserID != item.UserID || existing.Source != item.Source {
+		return Task{}, ErrDenied
+	}
+	if existing.Terminal() && existing.Status != item.Status {
+		return existing, nil
+	}
+	if existing.Status != item.Status {
+		if !validTransition(existing.Status, item.Status) {
+			return existing, nil
+		}
+		updated, transitionErr := s.Transition(ctx, existing.UserID, "admin", existing.ID, item.Status, item.Message)
+		if transitionErr != nil {
+			return Task{}, transitionErr
+		}
+		existing = updated
+	}
+	if updater, ok := s.Store.(fieldUpdater); ok {
+		progress := item.Progress
+		if progress < 0 {
+			progress = existing.Progress
+		}
+		updated, updateErr := updater.UpdateFields(ctx, existing.ID, existing.Status, progress, redact(item.Message), redact(item.ErrorMessage), s.now())
+		if updateErr != nil {
+			return Task{}, updateErr
+		}
+		return updated, nil
+	}
+	return existing, nil
+}
+
+func (s *Service) prepareCreate(task Task) (Task, error) {
 	if task.UserID == "" || task.Source == "" || task.Name == "" {
 		return Task{}, ErrInvalidTask
 	}
@@ -168,15 +252,11 @@ func (s *Service) Create(ctx context.Context, task Task) (Task, error) {
 	if task.Attempt < 1 {
 		task.Attempt = 1
 	}
-	created, err := s.Store.Create(ctx, task)
-	if err == nil {
-		s.emit(ctx, LifecycleEvent{UserID: created.UserID, TaskID: created.ID, HostID: created.HostID, Source: created.Source, Status: created.Status, Progress: created.Progress, Created: true})
-	}
-	return created, err
+	return task, nil
 }
 
 func validSource(source Source) bool {
-	return source == SourceTransfer || source == SourceSoftware || source == SourceOperations || source == SourceDocker || source == SourceBatch || source == SourceDatabase || source == SourceBackup
+	return source == SourceTransfer || source == SourceSoftware || source == SourceOperations || source == SourceDocker || source == SourceBatch || source == SourceDatabase || source == SourceBackup || source == SourceDeployment
 }
 
 func (s *Service) Get(ctx context.Context, userID, role, id string) (Task, error) {
@@ -453,6 +533,25 @@ func (s *Service) Retry(ctx context.Context, userID, role, id string) (Task, err
 	if err != nil {
 		return Task{}, err
 	}
+	if role != "admin" && previous.HostID != "" {
+		if s.AccessibleHostIDs == nil {
+			return Task{}, ErrDenied
+		}
+		hostIDs, accessErr := s.AccessibleHostIDs(ctx, userID, role)
+		if accessErr != nil {
+			return Task{}, accessErr
+		}
+		allowed := false
+		for _, hostID := range hostIDs {
+			if hostID == previous.HostID {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return Task{}, ErrDenied
+		}
+	}
 	if previous.Status != Failed && previous.Status != Cancelled && previous.Status != Interrupted {
 		return Task{}, ErrInvalidTransition
 	}
@@ -473,12 +572,39 @@ func (s *Service) Retry(ctx context.Context, userID, role, id string) (Task, err
 	s.mu.Lock()
 	adapter := s.adapters[previous.Source]
 	s.mu.Unlock()
+	candidate, prepareErr := s.prepareCreate(Task{UserID: previous.UserID, Source: previous.Source, SourceID: previous.SourceID, HostID: previous.HostID, Name: previous.Name, RetryOf: previous.ID, Attempt: previous.Attempt + 1})
+	if prepareErr != nil {
+		return Task{}, prepareErr
+	}
+	// Reserve the retry child before invoking any source executor. This is the
+	// idempotency boundary for transfers, software, Docker and operations: a
+	// second panel process observes the durable child and returns it without
+	// repeating a remote mutation.
+	reserved, reserveErr := s.createRetryReservation(ctx, candidate)
+	if reserveErr != nil {
+		if lookup, ok := s.Store.(retryLookup); ok {
+			if existing, lookupErr := lookup.FindRetry(ctx, previous.ID, previous.UserID); lookupErr == nil && existing.ID != "" {
+				s.retryCache[previous.ID] = existing
+				return existing, nil
+			}
+		}
+		return Task{}, reserveErr
+	}
 	if adapter != nil {
-		if retried, err := adapter.Retry(ctx, hosts.User{ID: userID, Role: role}, previous); err != nil {
+		if retried, err := adapter.Retry(ctx, hosts.User{ID: userID, Role: role}, previous, reserved); err != nil {
+			s.failRetryReservation(ctx, reserved, err)
 			return Task{}, err
 		} else if retried.ID != "" {
+			if retried.ID != reserved.ID {
+				retried.ID = reserved.ID
+			}
 			retried.RetryOf = previous.ID
 			retried.Attempt = previous.Attempt + 1
+			if metadata, ok := s.Store.(retryMetadataUpdater); ok {
+				if updated, metadataErr := metadata.UpdateRetryMetadata(ctx, reserved.ID, retried.SourceID, retried.HostID, retried.Name); metadataErr == nil {
+					retried = updated
+				}
+			}
 			if updater, ok := s.Store.(retryUpdater); ok {
 				updated, updateErr := updater.UpdateRetry(ctx, retried.ID, retried.RetryOf, retried.Attempt)
 				if updateErr == nil {
@@ -491,11 +617,20 @@ func (s *Service) Retry(ctx context.Context, userID, role, id string) (Task, err
 		}
 	}
 	if s != nil && s.RetrySource != nil {
-		if retried, err := s.RetrySource(ctx, previous); err != nil {
+		if retried, err := s.RetrySource(ctx, previous, reserved); err != nil {
+			s.failRetryReservation(ctx, reserved, err)
 			return Task{}, err
 		} else if retried.ID != "" {
+			if retried.ID != reserved.ID {
+				retried.ID = reserved.ID
+			}
 			retried.RetryOf = previous.ID
 			retried.Attempt = previous.Attempt + 1
+			if metadata, ok := s.Store.(retryMetadataUpdater); ok {
+				if updated, metadataErr := metadata.UpdateRetryMetadata(ctx, reserved.ID, retried.SourceID, retried.HostID, retried.Name); metadataErr == nil {
+					retried = updated
+				}
+			}
 			if updater, ok := s.Store.(retryUpdater); ok {
 				updated, updateErr := updater.UpdateRetry(ctx, retried.ID, retried.RetryOf, retried.Attempt)
 				if updateErr == nil {
@@ -507,21 +642,50 @@ func (s *Service) Retry(ctx context.Context, userID, role, id string) (Task, err
 			return retried, nil
 		}
 	}
-	created, createErr := s.Create(ctx, Task{UserID: previous.UserID, Source: previous.Source, SourceID: previous.SourceID, HostID: previous.HostID, Name: previous.Name, RetryOf: previous.ID, Attempt: previous.Attempt + 1})
-	if createErr == nil {
-		s.retryCache[previous.ID] = created
-		return created, nil
-	}
-	// A concurrent process may have won the unique retry index between our
-	// lookup and insert. Re-read the authoritative child before surfacing the
-	// insert error so a retried HTTP request remains idempotent.
-	if lookup, ok := s.Store.(retryLookup); ok {
-		if existing, lookupErr := lookup.FindRetry(ctx, previous.ID, previous.UserID); lookupErr == nil && existing.ID != "" {
-			s.retryCache[previous.ID] = existing
-			return existing, nil
+	return reserved, nil
+}
+
+func (s *Service) createRetryReservation(ctx context.Context, candidate Task) (Task, error) {
+	if creator, ok := s.Store.(retryCreator); ok {
+		created, err := creator.CreateRetry(ctx, candidate)
+		if err == nil {
+			s.retryCache[candidate.RetryOf] = created
+			s.emit(ctx, LifecycleEvent{UserID: created.UserID, TaskID: created.ID, HostID: created.HostID, Source: created.Source, Status: created.Status, Progress: created.Progress, Created: true})
 		}
+		return created, err
 	}
-	return created, createErr
+	created, err := s.Store.Create(ctx, candidate)
+	if err == nil {
+		s.retryCache[candidate.RetryOf] = created
+		s.emit(ctx, LifecycleEvent{UserID: created.UserID, TaskID: created.ID, HostID: created.HostID, Source: created.Source, Status: created.Status, Progress: created.Progress, Created: true})
+	}
+	return created, err
+}
+
+func (s *Service) failRetryReservation(ctx context.Context, reserved Task, cause error) {
+	if s == nil || reserved.ID == "" || s.Store == nil {
+		return
+	}
+	message := "retry source failed"
+	if cause != nil {
+		message = redact(cause.Error())
+	}
+	// The source callback may return context.Canceled/deadline exceeded. Do
+	// not reuse that request context for the durable failure write: otherwise a
+	// cancelled HTTP request leaves a queued reservation that every later
+	// retry incorrectly treats as already accepted.
+	persistCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	failed, err := s.Transition(persistCtx, reserved.UserID, "admin", reserved.ID, Failed, message)
+	if err != nil {
+		// A source may have already persisted a terminal state. Never overwrite
+		// it or claim success; the durable task remains the source of truth.
+		return
+	}
+	// Retry holds retryMu while invoking the source adapter. Update the
+	// in-process idempotency result as well as the durable row so a subsequent
+	// request cannot keep returning the stale queued reservation.
+	s.retryCache[reserved.RetryOf] = failed
 }
 
 // RecoverInterrupted scans durable active tasks. No task is silently resumed:
@@ -576,6 +740,16 @@ func (s *Service) RecoverInterruptedAs(ctx context.Context, actor hosts.User) ([
 		}
 		if err != nil {
 			return result, err
+		}
+		if adapter != nil && updated.ID != "" {
+			// Recovery adapters may only classify the source row. Persist the
+			// resulting projection as well so a previously stale mirror cannot
+			// remain queued after restart.
+			mirrored, mirrorErr := s.SyncMirror(ctx, updated)
+			if mirrorErr != nil {
+				return result, mirrorErr
+			}
+			updated = mirrored
 		}
 		result = append(result, updated)
 	}

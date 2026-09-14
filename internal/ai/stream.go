@@ -294,13 +294,12 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		if requestErr != nil {
 			return redact(fmt.Errorf("AI provider request failed: %w", requestErr))
 		}
-		bodyReader := &firstByteReader{Reader: response.Body, OnByte: func() { _ = s.emitStatus(ctx, output, started, "provider_first_byte") }}
-		data, readErr := io.ReadAll(io.LimitReader(bodyReader, maxProviderBody))
-		response.Body.Close()
-		if readErr != nil {
-			return readErr
-		}
 		if response.StatusCode < 200 || response.StatusCode >= 300 {
+			data, readErr := io.ReadAll(io.LimitReader(response.Body, maxProviderBody))
+			response.Body.Close()
+			if readErr != nil {
+				return readErr
+			}
 			// Some OpenAI-compatible gateways expose chat completions but reject
 			// the optional tools envelope. Preserve a usable read-only AI path by
 			// retrying without tools; providers that support tools still use the
@@ -310,14 +309,24 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			}
 			return redact(fmt.Errorf("AI provider rejected request (HTTP %d): %s", response.StatusCode, strings.TrimSpace(string(data))))
 		}
+		bodyReader := &firstByteReader{Reader: response.Body, OnByte: func() { _ = s.emitStatus(ctx, output, started, "provider_first_byte") }}
 		// Some compatible gateways ignore the tools field and continue to emit
 		// SSE. Preserve that provider behavior and the existing browser stream
 		// contract; tool-capable JSON responses continue through the loop below.
 		if strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
 			var assistant strings.Builder
-			if err := consumeSSEWithCallback(bytes.NewReader(data), output, &assistant, func() { s.emitProviderTrace(ctx, started, "provider_first_token") }); err != nil {
+			firstDelta := false
+			if err := consumeSSEWithCallback(io.LimitReader(bodyReader, maxProviderBody), output, &assistant, func() {
+				s.emitProviderTrace(ctx, started, "provider_first_token")
+				if !firstDelta {
+					firstDelta = true
+					_ = s.emitStatus(ctx, output, started, "first_delta")
+				}
+			}); err != nil {
+				response.Body.Close()
 				return err
 			}
+			response.Body.Close()
 			if assistant.Len() == 0 {
 				// A few OpenAI-compatible gateways accept the tools envelope but
 				// return an empty or non-standard SSE stream instead of rejecting
@@ -325,8 +334,10 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				// through the ordinary streaming path so chat remains usable.
 				return s.streamWithoutMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, output, started, redact)
 			}
-			if err := s.emitStatus(ctx, output, started, "first_delta"); err != nil {
-				return err
+			if !firstDelta {
+				if err := s.emitStatus(ctx, output, started, "first_delta"); err != nil {
+					return err
+				}
 			}
 			if err := s.persistAssistant(ctx, userID, input, model, providerID, assistant.String(), started); err != nil {
 				return err
@@ -338,6 +349,11 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				return err
 			}
 			return writeEvent(output, streamEvent{Type: "done"})
+		}
+		data, readErr := io.ReadAll(io.LimitReader(bodyReader, maxProviderBody))
+		response.Body.Close()
+		if readErr != nil {
+			return readErr
 		}
 		var decoded map[string]any
 		if err := json.Unmarshal(data, &decoded); err != nil {

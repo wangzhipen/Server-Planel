@@ -702,7 +702,7 @@ func (s *Service) createBackupAsync(ctx context.Context, actor hosts.User, reque
 		attempt = 1
 	}
 	job := BackupJob{ID: jobID, UserID: actor.ID, PlanID: request.PlanID, ArtifactID: artifactID, Source: request.Source, StorageID: storage.ID, PolicyID: request.PolicyID, State: ArtifactPending, Phase: "preparing", Progress: 0, Cancellable: true, Attempt: attempt, RetryOf: request.RetryOf, IdempotencyKey: request.IdempotencyKey, CreatedAt: now, UpdatedAt: now}
-	task, err := s.Tasks.Create(ctx, taskcenter.Task{UserID: actor.ID, Source: taskcenter.SourceBackup, SourceID: taskcenter.EncodeBackupSource(taskcenter.BackupSource{Operation: "backup", BackupJobID: jobID, SourceID: request.Source.ID, HostID: request.Source.HostID, StorageID: storage.ID}), HostID: request.Source.HostID, Name: "备份 " + request.Source.Name, Attempt: attempt, RetryOf: request.RetryOf})
+	task, err := s.Tasks.Create(ctx, taskcenter.Task{ID: request.ParentTaskID, UserID: actor.ID, Source: taskcenter.SourceBackup, SourceID: taskcenter.EncodeBackupSource(taskcenter.BackupSource{Operation: "backup", BackupJobID: jobID, SourceID: request.Source.ID, HostID: request.Source.HostID, StorageID: storage.ID}), HostID: request.Source.HostID, Name: "备份 " + request.Source.Name, Attempt: attempt, RetryOf: request.RetryOf})
 	if err != nil {
 		return Artifact{}, taskcenter.Task{}, err
 	}
@@ -1024,11 +1024,15 @@ func verifyArtifactContext(ctx context.Context, path, checksum, format string) e
 	return nil
 }
 
-func (s *Service) beginTask(ctx context.Context, actor hosts.User, name, sourceID string) (taskcenter.Task, error) {
+func (s *Service) beginTask(ctx context.Context, actor hosts.User, name, sourceID string, reservedID ...string) (taskcenter.Task, error) {
 	if s.Tasks == nil {
 		return taskcenter.Task{}, nil
 	}
-	item, err := s.Tasks.Create(ctx, taskcenter.Task{UserID: actor.ID, Source: taskcenter.SourceBackup, SourceID: sourceID, HostID: "", Name: name})
+	itemID := ""
+	if len(reservedID) > 0 {
+		itemID = reservedID[0]
+	}
+	item, err := s.Tasks.Create(ctx, taskcenter.Task{ID: itemID, UserID: actor.ID, Source: taskcenter.SourceBackup, SourceID: sourceID, HostID: "", Name: name})
 	if err != nil {
 		return taskcenter.Task{}, err
 	}
@@ -1240,7 +1244,7 @@ func (s *Service) executeRestoreSync(ctx context.Context, actor hosts.User, arti
 		return RestoreJob{}, taskcenter.Task{}, lockErr
 	}
 	defer unlockItem()
-	task, err = s.beginTask(ctx, actor, "恢复 "+item.Name, taskcenter.EncodeBackupSource(taskcenter.BackupSource{Operation: "restore", ArtifactID: artifactID, TargetPath: plan.TargetPath}))
+	task, err = s.beginTask(ctx, actor, "恢复 "+item.Name, taskcenter.EncodeBackupSource(taskcenter.BackupSource{Operation: "restore", ArtifactID: artifactID, TargetPath: plan.TargetPath}), request.ParentTaskID)
 	if err != nil {
 		return RestoreJob{}, taskcenter.Task{}, err
 	}

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +13,40 @@ import (
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 )
+
+type matrixTaskStore struct{ task taskcenter.Task }
+
+func (s *matrixTaskStore) Create(_ context.Context, item taskcenter.Task) (taskcenter.Task, error) {
+	s.task = item
+	return item, nil
+}
+func (s *matrixTaskStore) Get(_ context.Context, id string) (taskcenter.Task, error) {
+	if s.task.ID != id {
+		return taskcenter.Task{}, taskcenter.ErrNotFound
+	}
+	return s.task, nil
+}
+func (s *matrixTaskStore) List(_ context.Context, _ taskcenter.Filter) ([]taskcenter.Task, int, error) {
+	if s.task.ID == "" {
+		return nil, 0, nil
+	}
+	return []taskcenter.Task{s.task}, 1, nil
+}
+func (s *matrixTaskStore) Transition(_ context.Context, id string, status taskcenter.Status, message string, now time.Time) (taskcenter.Task, error) {
+	if s.task.ID != id {
+		return taskcenter.Task{}, taskcenter.ErrNotFound
+	}
+	s.task.Status, s.task.Message, s.task.UpdatedAt = status, message, now
+	return s.task, nil
+}
+func (s *matrixTaskStore) AddLog(context.Context, string, string, string, time.Time) error {
+	return nil
+}
+func (s *matrixTaskStore) Logs(context.Context, string, int, int) ([]taskcenter.Log, error) {
+	return nil, nil
+}
 
 func TestV8HostsAPIRequiresAuthAndRetiresOldTransport(t *testing.T) {
 	services := NewTestServices()
@@ -50,6 +84,7 @@ func TestV8HostsAPIRequiresAuthAndRetiresOldTransport(t *testing.T) {
 
 func TestV8HostsAPIDeniesMemberOutsideAssignedHost(t *testing.T) {
 	store := auth.NewMemoryStore()
+	store.AddUser(auth.User{ID: "admin-1", Username: "admin", Role: "admin", Password: "correct-password", Enabled: true})
 	store.AddUser(auth.User{ID: "member-1", Username: "member-1", Role: "member", Password: "member-password", Enabled: true})
 	repository := hosts.NewMemoryRepository(hosts.Host{ID: "host-1", Name: "演示主机", Address: "192.168.64.125", Enabled: true})
 	services := Services{Auth: auth.NewService(store, time.Hour), Hosts: hosts.NewAccessResolver(repository, map[string][]string{}), HostManager: hosts.NewService(repository), StaticDir: filepath.Join("web", "static")}
@@ -80,6 +115,99 @@ func TestV8SessionIsAuthorizedByGateway(t *testing.T) {
 	server.ServeHTTP(record, request)
 	if record.Code != http.StatusOK || !strings.Contains(record.Body.String(), `"success":true`) || !strings.Contains(record.Body.String(), `"id":"admin-1"`) {
 		t.Fatalf("session status=%d body=%s", record.Code, record.Body.String())
+	}
+}
+
+func TestV8CrossEntryAuthorizationMatrix(t *testing.T) {
+	store := auth.NewMemoryStore()
+	store.AddUser(auth.User{ID: "admin-1", Username: "admin", Role: "admin", Password: "correct-password", Enabled: true})
+	store.AddUser(auth.User{ID: "member-a", Username: "member-a", Role: "member", Password: "member-password", Enabled: true})
+	store.AddUser(auth.User{ID: "member-b", Username: "member-b", Role: "member", Password: "member-password", Enabled: true})
+	repository := hosts.NewMemoryRepository(
+		hosts.Host{ID: "host-a", Name: "A", Address: "192.0.2.10", Enabled: true},
+		hosts.Host{ID: "host-b", Name: "B", Address: "192.0.2.11", Enabled: true},
+	)
+	taskStore := &matrixTaskStore{task: taskcenter.Task{ID: "task-b", UserID: "member-b", Source: taskcenter.SourceOperations, HostID: "host-b", Name: "host-b task", Status: taskcenter.Queued}}
+	services := Services{Auth: auth.NewService(store, time.Hour), Hosts: hosts.NewAccessResolver(repository, map[string][]string{"member-a": {"host-a"}, "member-b": {"host-b"}}), HostManager: hosts.NewService(repository), TaskCenter: taskcenter.NewService(taskStore), Terminal: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusSwitchingProtocols) }), DirectFiles: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusSwitchingProtocols) }), StaticDir: filepath.Join("web", "static")}
+	server := NewServer(services)
+	memberSession, _, err := services.Auth.Login(context.Background(), "member-a", "member-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminSession, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := func(method, path string, session auth.Session) int {
+		record := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, nil)
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+		if strings.HasPrefix(path, "/ws/") {
+			req.Header.Set("Upgrade", "websocket")
+		}
+		server.ServeHTTP(record, req)
+		return record.Code
+	}
+	requestBody := func(method, path string, session auth.Session, body string) int {
+		record := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+		server.ServeHTTP(record, req)
+		return record.Code
+	}
+	for _, item := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/v8/diagnostics/sqlite"},
+		{http.MethodGet, "/api/v8/audit/retention"},
+		{http.MethodPost, "/api/v8/audit/retention/prune"},
+	} {
+		if code := request(item.method, item.path, memberSession); code != http.StatusForbidden {
+			t.Fatalf("member admin route %s %s status=%d", item.method, item.path, code)
+		}
+	}
+	for _, path := range []string{"/api/v8/hosts/host-b", "/api/v8/hosts/host-b/monitor/current", "/api/v8/hosts/host-b/database/backups", "/api/v8/hosts/host-b/database/backups/backup-b/download", "/api/v8/hosts/host-b/desktop/status", "/api/v8/tasks/task-b", "/ws/v8/terminal?hostId=host-b", "/ws/v8/files?hostId=host-b"} {
+		if code := request(http.MethodGet, path, memberSession); code != http.StatusForbidden {
+			t.Fatalf("member cross-host entry %s status=%d", path, code)
+		}
+	}
+	for _, item := range []struct{ method, path, body string }{
+		{http.MethodPost, "/api/v8/ai/diagnostics", `{"hostId":"host-b"}`},
+		{http.MethodPost, "/api/v8/mcp/invoke", `{"hostId":"host-b","tool":"readonly"}`},
+	} {
+		if code := requestBody(item.method, item.path, memberSession, item.body); code != http.StatusForbidden {
+			t.Fatalf("member cross-host body entry %s status=%d", item.path, code)
+		}
+	}
+	if code := request(http.MethodPost, "/api/v8/credentials", memberSession); code != http.StatusForbidden {
+		t.Fatalf("member admin credential entry status=%d", code)
+	}
+	memberBSession, _, err := services.Auth.Login(context.Background(), "member-b", "member-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := request(http.MethodGet, "/api/v8/hosts/host-b", memberBSession); code != http.StatusOK {
+		t.Fatalf("assigned host access status=%d", code)
+	}
+	for _, path := range []string{"/api/v8/ai/providers", "/api/v8/runtime/events"} {
+		unauthenticated := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		server.ServeHTTP(unauthenticated, req)
+		if unauthenticated.Code != http.StatusUnauthorized {
+			t.Fatalf("unauthenticated %s status=%d", path, unauthenticated.Code)
+		}
+	}
+	unauthenticatedWS := httptest.NewRecorder()
+	unauthWSReq := httptest.NewRequest(http.MethodGet, "/ws/v8/terminal?hostId=host-a", nil)
+	unauthWSReq.Header.Set("Upgrade", "websocket")
+	server.ServeHTTP(unauthenticatedWS, unauthWSReq)
+	if unauthenticatedWS.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated websocket status=%d", unauthenticatedWS.Code)
+	}
+	if code := request(http.MethodGet, "/api/v8/diagnostics/sqlite", adminSession); code == http.StatusForbidden || code == http.StatusUnauthorized {
+		t.Fatalf("admin diagnostics unexpectedly denied status=%d", code)
 	}
 }
 

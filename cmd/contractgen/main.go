@@ -297,6 +297,8 @@ func generatedClient(hash string) string {
   function resumeTransfer(transferID, options) { return request(pathWithID("/api/v8/transfers/{transferId}/resume", "{transferId}", transferID), Object.assign({}, options, { method: "POST" })); }
   function cancelTransfer(transferID, options) { return request(pathWithID("/api/v8/transfers/{transferId}/cancel", "{transferId}", transferID), Object.assign({}, options, { method: "POST" })); }
   function listAudit(options) { return request("/api/v8/audit" + querySuffix(options && options.query), options); }
+  function getAuditRetention(options) { return request("/api/v8/audit/retention", options); }
+  function pruneAuditRetention(payload, options) { return request("/api/v8/audit/retention/prune", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function listUsers(options) { return request("/api/v8/users", options); }
   function createUser(payload, options) { return request("/api/v8/users", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function updateUser(userID, payload, options) { return request(pathWithID("/api/v8/users/{userId}", "{userId}", userID), jsonOptions(Object.assign({}, options, { method: "PUT" }), payload)); }
@@ -353,7 +355,7 @@ func generatedClient(hash string) string {
     getSQLiteDiagnostics: getSQLiteDiagnostics,
     getNotificationReadState: getNotificationReadState, markNotificationRead: markNotificationRead, markAllNotificationsRead: markAllNotificationsRead, markNotificationUnread: markNotificationUnread,
     listTransfers: listTransfers, createTransfer: createTransfer, getTransfer: getTransfer, startTransfer: startTransfer, resumeTransfer: resumeTransfer, cancelTransfer: cancelTransfer,
-    listAudit: listAudit, listUsers: listUsers, createUser: createUser, updateUser: updateUser, resetUserPassword: resetUserPassword, deleteUser: deleteUser,
+    listAudit: listAudit, getAuditRetention: getAuditRetention, pruneAuditRetention: pruneAuditRetention, listUsers: listUsers, createUser: createUser, updateUser: updateUser, resetUserPassword: resetUserPassword, deleteUser: deleteUser,
     listUserHosts: listUserHosts, grantUserHost: grantUserHost, revokeUserHost: revokeUserHost, getSettings: getSettings, saveSettings: saveSettings,
     getFeatures: getFeatures,
     listSoftwareCatalog: listSoftwareCatalog, getSoftwareCompatibility: getSoftwareCompatibility, listInstalledSoftware: listInstalledSoftware, preflightSoftware: preflightSoftware,
@@ -520,6 +522,8 @@ func generatedTypes(source contractSource) string {
 	b.WriteString("  resumeTransfer(transferID: string, options?: V8RequestOptions): Promise<V8TransferResult>;\n")
 	b.WriteString("  cancelTransfer(transferID: string, options?: V8RequestOptions): Promise<V8TransferResult>;\n")
 	b.WriteString("  listAudit(options?: V8RequestOptions): Promise<V8AuditList>;\n")
+	b.WriteString("  getAuditRetention(options?: V8RequestOptions): Promise<V8AuditRetentionResult>;\n")
+	b.WriteString("  pruneAuditRetention(payload: V8AuditRetentionRequest, options?: V8RequestOptions): Promise<V8AuditRetentionResult>;\n")
 	b.WriteString("  listUsers(options?: V8RequestOptions): Promise<V8UserList>;\n")
 	b.WriteString("  createUser(payload: V8UserInput, options?: V8RequestOptions): Promise<V8UserResult>;\n")
 	b.WriteString("  updateUser(userID: string, payload: V8UserUpdate, options?: V8RequestOptions): Promise<V8UserResult>;\n")

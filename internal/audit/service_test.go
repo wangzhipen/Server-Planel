@@ -35,6 +35,13 @@ func TestSQLiteRetentionDryRunAndBoundedDelete(t *testing.T) {
 	if err != nil || preview.Candidates != 3 || preview.Deleted != 0 {
 		t.Fatalf("preview=%+v err=%v", preview, err)
 	}
+	if preview.Oldest == nil || !preview.Oldest.Equal(old) {
+		t.Fatalf("preview oldest=%v, want %v", preview.Oldest, old)
+	}
+	status := service.RetentionStatus()
+	if status.Candidates != 3 || status.Deleted != 0 || status.LastRunAt.IsZero() {
+		t.Fatalf("retention status after dry run=%+v", status)
+	}
 	result, err := service.Prune(context.Background(), 24*time.Hour, 2, false)
 	if err != nil || result.Deleted != 2 {
 		t.Fatalf("result=%+v err=%v", result, err)
@@ -42,6 +49,10 @@ func TestSQLiteRetentionDryRunAndBoundedDelete(t *testing.T) {
 	items, err := service.List(context.Background(), Filter{Limit: 10})
 	if err != nil || len(items) != 1 {
 		t.Fatalf("remaining=%d err=%v", len(items), err)
+	}
+	status = service.RetentionStatus()
+	if status.Deleted != 2 || status.Candidates != 3 || status.LastError != "" {
+		t.Fatalf("retention status after delete=%+v", status)
 	}
 }
 func (m *memoryStore) List(_ context.Context, _ Filter) ([]Event, error) {

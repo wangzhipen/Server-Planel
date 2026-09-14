@@ -171,6 +171,24 @@ func (s *Service) Create(ctx context.Context, user hosts.User, hostID, operation
 	if err != nil {
 		return Task{}, err
 	}
+	return s.create(ctx, task)
+}
+
+// CreateWithID is used by Task Center retry reservations so the source task
+// and the user-visible lifecycle task share one durable identity.
+func (s *Service) CreateWithID(ctx context.Context, user hosts.User, hostID, operation, softwareID, version, targetDir, id string) (Task, error) {
+	task, err := s.newTask(user, hostID, operation, softwareID, version, targetDir)
+	if err != nil {
+		return Task{}, err
+	}
+	task.ID = strings.TrimSpace(id)
+	if task.ID == "" {
+		return Task{}, ErrInvalidTask
+	}
+	return s.create(ctx, task)
+}
+
+func (s *Service) create(ctx context.Context, task Task) (Task, error) {
 	created, err := s.Store.Create(ctx, task)
 	if err == nil && s.OnCreate != nil {
 		s.OnCreate(ctx, created)

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -42,9 +43,17 @@ type Store interface {
 }
 
 type RetentionReport struct {
-	Cutoff     time.Time `json:"cutoff"`
-	Candidates int       `json:"candidates"`
-	Deleted    int       `json:"deleted"`
+	Cutoff     time.Time  `json:"cutoff"`
+	Oldest     *time.Time `json:"oldestRecord,omitempty"`
+	Candidates int        `json:"candidates"`
+	Deleted    int        `json:"deleted"`
+}
+
+type RetentionStatus struct {
+	LastRunAt  time.Time
+	Candidates int
+	Deleted    int
+	LastError  string
 }
 
 type retentionStore interface {
@@ -64,7 +73,13 @@ func RecordBestEffort(ctx context.Context, recorder Recorder, event Event) {
 	}
 }
 
-type Service struct{ store Store }
+type Service struct {
+	store      Store
+	metricsMu  sync.RWMutex
+	lastRunAt  time.Time
+	lastReport RetentionReport
+	lastRunErr string
+}
 
 func NewService(store Store) *Service { return &Service{store: store} }
 
@@ -113,7 +128,25 @@ func (s *Service) Prune(ctx context.Context, keepFor time.Duration, batchSize in
 	if !ok {
 		return RetentionReport{}, errors.New("audit retention is unavailable")
 	}
-	return store.Prune(ctx, time.Now().UTC().Add(-keepFor), batchSize, dryRun)
+	report, err := store.Prune(ctx, time.Now().UTC().Add(-keepFor), batchSize, dryRun)
+	s.metricsMu.Lock()
+	s.lastRunAt = time.Now().UTC()
+	s.lastReport = report
+	s.lastRunErr = ""
+	if err != nil {
+		s.lastRunErr = err.Error()
+	}
+	s.metricsMu.Unlock()
+	return report, err
+}
+
+func (s *Service) RetentionStatus() RetentionStatus {
+	if s == nil {
+		return RetentionStatus{}
+	}
+	s.metricsMu.RLock()
+	defer s.metricsMu.RUnlock()
+	return RetentionStatus{LastRunAt: s.lastRunAt, Candidates: s.lastReport.Candidates, Deleted: s.lastReport.Deleted, LastError: s.lastRunErr}
 }
 
 func containsSecret(value string) bool {
@@ -208,7 +241,16 @@ func (s *sqliteStore) Prune(ctx context.Context, cutoff time.Time, batchSize int
 	if err := s.database.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_events WHERE created_at < ?`, cutoffValue).Scan(&candidates); err != nil {
 		return RetentionReport{}, err
 	}
+	var oldest sql.NullString
+	if err := s.database.QueryRowContext(ctx, `SELECT MIN(created_at) FROM audit_events`).Scan(&oldest); err != nil {
+		return RetentionReport{}, err
+	}
 	report := RetentionReport{Cutoff: cutoff, Candidates: candidates}
+	if oldest.Valid && strings.TrimSpace(oldest.String) != "" {
+		if parsed, parseErr := time.Parse(time.RFC3339Nano, oldest.String); parseErr == nil {
+			report.Oldest = &parsed
+		}
+	}
 	if dryRun || candidates == 0 {
 		return report, nil
 	}

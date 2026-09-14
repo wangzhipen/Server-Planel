@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/migration"
+	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 )
@@ -20,6 +22,27 @@ const (
 	RealPass      = "PASS REAL"
 	EnvLimitation = "ENV LIMITATION"
 )
+
+type matrixHosts struct{ items []hosts.Host }
+
+func (r matrixHosts) AccessibleHosts(hosts.User) ([]hosts.Host, error) { return r.items, nil }
+func (r matrixHosts) AuthorizeHost(_ hosts.User, id string) (hosts.Host, error) {
+	for _, item := range r.items {
+		if item.ID == id {
+			return item, nil
+		}
+	}
+	return hosts.Host{}, hosts.ErrDenied
+}
+
+type matrixCollector struct{ sample monitoring.Sample }
+
+func (c matrixCollector) Collect(ctx context.Context, _ hosts.User, _ string) (monitoring.Sample, error) {
+	if err := ctx.Err(); err != nil {
+		return monitoring.Sample{}, err
+	}
+	return c.sample, nil
+}
 
 func TestDisposableV11FixtureLifecycle(t *testing.T) {
 	databasePath := filepath.Join(t.TempDir(), "fixture.db")
@@ -85,6 +108,37 @@ func TestDisposableV11FixtureLifecycle(t *testing.T) {
 		preview, err := auditService.Prune(context.Background(), 24*time.Hour, 10, true)
 		if err != nil || preview.Candidates < 1 || preview.Deleted != 0 {
 			t.Fatalf("audit dry-run=%+v err=%v", preview, err)
+		}
+	})
+	t.Run("task-authorization-and-cancel-truth", func(t *testing.T) {
+		store := taskcenter.NewSQLiteStore(db.Database())
+		service := taskcenter.NewService(store)
+		item, err := service.Create(context.Background(), taskcenter.Task{UserID: "fixture-user", Source: taskcenter.SourceOperations, Name: "auth fixture"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = service.Get(context.Background(), "other-user", "member", item.ID); err != taskcenter.ErrDenied {
+			t.Fatalf("cross-user task read error=%v", err)
+		}
+		if _, err = service.Transition(context.Background(), "fixture-user", "admin", item.ID, taskcenter.Running, "running"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = service.Cancel(context.Background(), "fixture-user", "admin", item.ID); err != taskcenter.ErrNotCancellable {
+			t.Fatalf("running cancellation error=%v", err)
+		}
+	})
+	t.Run("monitoring-stale-and-context-cancel", func(t *testing.T) {
+		now := time.Date(2026, 9, 15, 0, 0, 0, 0, time.UTC)
+		service := monitoring.NewObservabilityService(matrixHosts{items: []hosts.Host{{ID: "stale", Name: "stale", Enabled: true}}}, matrixCollector{sample: monitoring.Sample{CapturedAt: now.Add(-6 * time.Minute), CPU: monitoring.CPUSample{Usage: 90}}}, nil)
+		service.Now = func() time.Time { return now }
+		result, err := service.Summary(context.Background(), hosts.User{ID: "fixture-user", Role: "admin"})
+		if err != nil || len(result.Hosts.Items) != 1 || result.Hosts.Items[0].MonitoringState != "stale" {
+			t.Fatalf("stale monitoring result=%+v err=%v", result, err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		if _, err = (matrixCollector{sample: monitoring.Sample{}}).Collect(ctx, hosts.User{ID: "fixture-user", Role: "admin"}, "stale"); err == nil {
+			t.Fatal("cancelled monitoring collection unexpectedly succeeded")
 		}
 	})
 	// The assertion itself is intentionally local and deterministic; remote

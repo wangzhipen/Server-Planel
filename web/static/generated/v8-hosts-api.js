@@ -193,6 +193,8 @@
   function resumeTransfer(transferID, options) { return request(pathWithID("/api/v8/transfers/{transferId}/resume", "{transferId}", transferID), Object.assign({}, options, { method: "POST" })); }
   function cancelTransfer(transferID, options) { return request(pathWithID("/api/v8/transfers/{transferId}/cancel", "{transferId}", transferID), Object.assign({}, options, { method: "POST" })); }
   function listAudit(options) { return request("/api/v8/audit" + querySuffix(options && options.query), options); }
+  function getAuditRetention(options) { return request("/api/v8/audit/retention", options); }
+  function pruneAuditRetention(payload, options) { return request("/api/v8/audit/retention/prune", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function listUsers(options) { return request("/api/v8/users", options); }
   function createUser(payload, options) { return request("/api/v8/users", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function updateUser(userID, payload, options) { return request(pathWithID("/api/v8/users/{userId}", "{userId}", userID), jsonOptions(Object.assign({}, options, { method: "PUT" }), payload)); }
@@ -249,7 +251,7 @@
     getSQLiteDiagnostics: getSQLiteDiagnostics,
     getNotificationReadState: getNotificationReadState, markNotificationRead: markNotificationRead, markAllNotificationsRead: markAllNotificationsRead, markNotificationUnread: markNotificationUnread,
     listTransfers: listTransfers, createTransfer: createTransfer, getTransfer: getTransfer, startTransfer: startTransfer, resumeTransfer: resumeTransfer, cancelTransfer: cancelTransfer,
-    listAudit: listAudit, listUsers: listUsers, createUser: createUser, updateUser: updateUser, resetUserPassword: resetUserPassword, deleteUser: deleteUser,
+    listAudit: listAudit, getAuditRetention: getAuditRetention, pruneAuditRetention: pruneAuditRetention, listUsers: listUsers, createUser: createUser, updateUser: updateUser, resetUserPassword: resetUserPassword, deleteUser: deleteUser,
     listUserHosts: listUserHosts, grantUserHost: grantUserHost, revokeUserHost: revokeUserHost, getSettings: getSettings, saveSettings: saveSettings,
     getFeatures: getFeatures,
     listSoftwareCatalog: listSoftwareCatalog, getSoftwareCompatibility: getSoftwareCompatibility, listInstalledSoftware: listInstalledSoftware, preflightSoftware: preflightSoftware,
@@ -266,6 +268,6 @@
     getBackupOverview: getBackupOverview, listBackupArtifacts: listBackupArtifacts, getBackupArtifact: getBackupArtifact, downloadBackupArtifact: downloadBackupArtifact, createBackupArtifact: createBackupArtifact, verifyBackupArtifact: verifyBackupArtifact, deleteBackupArtifact: deleteBackupArtifact,
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
-    contractHash: "ce65c805f6434d137f8426d0223d0a676ca90b42a3e8ac303578e81fc209a036"
+    contractHash: "2d5f7f05ca82d452aaf2b86acbb5fd79c67b94acffcd2cbf3490cf43f5b7edf2"
   });
 })(globalThis);

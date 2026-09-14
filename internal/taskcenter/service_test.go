@@ -91,6 +91,7 @@ func TestTaskCenterPersistsLifecycleAndRedactsLogs(t *testing.T) {
 	now := time.Date(2026, 8, 21, 0, 0, 0, 0, time.UTC)
 	service := NewService(newMemoryStore())
 	service.Now = func() time.Time { return now }
+	service.AccessibleHostIDs = func(context.Context, string, string) ([]string, error) { return []string{"host-1"}, nil }
 	events := make([]LifecycleEvent, 0, 3)
 	service.OnEvent = func(_ context.Context, event LifecycleEvent) { events = append(events, event) }
 	task, err := service.Create(context.Background(), Task{UserID: "user-1", Source: SourceOperations, SourceID: "op-1", HostID: "host-1", Name: "系统巡检"})
@@ -168,6 +169,7 @@ func TestTaskCenterRejectsInvalidTransitionsAndFiltersByOwner(t *testing.T) {
 func TestSourceAdaptersDriveCancelAndRetry(t *testing.T) {
 	store := newMemoryStore()
 	service := NewService(store)
+	service.AccessibleHostIDs = func(context.Context, string, string) ([]string, error) { return []string{"host-1"}, nil }
 	task, err := service.Create(context.Background(), Task{UserID: "member", Source: SourceTransfer, SourceID: "transfer-1", HostID: "host-1", Name: "transfer"})
 	if err != nil {
 		t.Fatal(err)
@@ -175,14 +177,15 @@ func TestSourceAdaptersDriveCancelAndRetry(t *testing.T) {
 	if _, err := service.Transition(context.Background(), "member", "member", task.ID, Failed, "source failed"); err != nil {
 		t.Fatal(err)
 	}
-	cancelCalled, retryCalled := false, false
+	cancelCalled, retryCalled, reservedID := false, false, ""
 	service.CancelSource = func(_ context.Context, item Task) (Task, error) {
 		cancelCalled = true
 		return Task{ID: item.ID, UserID: item.UserID, Source: item.Source, SourceID: item.SourceID, HostID: item.HostID, Name: item.Name, Status: Cancelled}, nil
 	}
-	service.RetrySource = func(_ context.Context, item Task) (Task, error) {
+	service.RetrySource = func(_ context.Context, item Task, reserved Task) (Task, error) {
 		retryCalled = true
-		return Task{ID: "transfer-2", UserID: item.UserID, Source: item.Source, SourceID: "transfer-2", HostID: item.HostID, Name: item.Name, RetryOf: item.ID, Attempt: item.Attempt + 1, Status: Queued}, nil
+		reservedID = reserved.ID
+		return Task{ID: reserved.ID, UserID: item.UserID, Source: item.Source, SourceID: "transfer-2", HostID: item.HostID, Name: item.Name, RetryOf: item.ID, Attempt: item.Attempt + 1, Status: Queued}, nil
 	}
 	if _, err := service.Cancel(context.Background(), "member", "member", task.ID); err != nil {
 		t.Fatal(err)
@@ -194,14 +197,125 @@ func TestSourceAdaptersDriveCancelAndRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !retryCalled || retry.ID != "transfer-2" || retry.RetryOf != task.ID {
+	if !retryCalled || retry.ID != reservedID || retry.RetryOf != task.ID {
 		t.Fatalf("retry adapter result = %#v called=%v", retry, retryCalled)
+	}
+}
+
+func TestRetrySourceFailureMarksReservationFailed(t *testing.T) {
+	store := newMemoryStore()
+	service := NewService(store)
+	service.AccessibleHostIDs = func(context.Context, string, string) ([]string, error) { return []string{"host-1"}, nil }
+	parent, err := service.Create(context.Background(), Task{UserID: "member", Source: SourceTransfer, Name: "retry failure"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Transition(context.Background(), "member", "member", parent.ID, Failed, "source failed"); err != nil {
+		t.Fatal(err)
+	}
+	service.RetrySource = func(context.Context, Task, Task) (Task, error) {
+		return Task{}, errors.New("provider unavailable")
+	}
+	if _, err := service.Retry(context.Background(), "member", "member", parent.ID); err == nil {
+		t.Fatal("retry unexpectedly succeeded")
+	}
+	failed, err := store.Get(context.Background(), parent.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, _, err := store.List(context.Background(), Filter{UserID: "member", Limit: 10})
+	if err != nil || len(child) != 2 {
+		t.Fatalf("retry rows = %#v err=%v", child, err)
+	}
+	var reservation Task
+	for _, item := range child {
+		if item.RetryOf == parent.ID {
+			reservation = item
+		}
+	}
+	if reservation.Status != Failed || failed.Status != Failed {
+		t.Fatalf("parent=%+v reservation=%+v", failed, reservation)
+	}
+	second, err := service.Retry(context.Background(), "member", "member", parent.ID)
+	if err != nil || second.ID != reservation.ID || second.Status != Failed {
+		t.Fatalf("second retry = %+v err=%v", second, err)
+	}
+}
+
+func TestRetryRechecksHostAuthorization(t *testing.T) {
+	store := newMemoryStore()
+	service := NewService(store)
+	service.AccessibleHostIDs = func(context.Context, string, string) ([]string, error) { return []string{"host-a"}, nil }
+	parent, err := service.Create(context.Background(), Task{UserID: "member", Source: SourceOperations, HostID: "host-b", Name: "revoked host"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Transition(context.Background(), "member", "member", parent.ID, Failed, "source failed"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Retry(context.Background(), "member", "member", parent.ID); !errors.Is(err, ErrDenied) {
+		t.Fatalf("retry after host revoke = %v", err)
+	}
+	items, _, err := store.List(context.Background(), Filter{UserID: "member", Limit: 10})
+	if err != nil || len(items) != 1 {
+		t.Fatalf("retry created child after denial: items=%+v err=%v", items, err)
+	}
+}
+
+func TestRetryCancellationStillPersistsFailedReservation(t *testing.T) {
+	store := newMemoryStore()
+	service := NewService(store)
+	parent, err := service.Create(context.Background(), Task{UserID: "member", Source: SourceTransfer, Name: "cancelled retry"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Transition(context.Background(), "member", "member", parent.ID, Failed, "source failed"); err != nil {
+		t.Fatal(err)
+	}
+	service.RetrySource = func(context.Context, Task, Task) (Task, error) { return Task{}, context.Canceled }
+	if _, err := service.Retry(context.Background(), "member", "member", parent.ID); !errors.Is(err, context.Canceled) {
+		t.Fatalf("retry cancellation error = %v", err)
+	}
+	items, _, err := store.List(context.Background(), Filter{UserID: "member", Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range items {
+		if item.RetryOf == parent.ID && item.Status != Failed {
+			t.Fatalf("cancelled retry reservation remained nonterminal: %+v", item)
+		}
+	}
+}
+
+func TestSyncMirrorProjectsLifecycleWithoutRegressingTerminalState(t *testing.T) {
+	store := newMemoryStore()
+	service := NewService(store)
+	queued := Task{ID: "deployment-1", UserID: "admin", Source: SourceDeployment, Name: "deployment", Status: Queued}
+	if _, err := service.SyncMirror(context.Background(), queued); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SyncMirror(context.Background(), Task{ID: queued.ID, UserID: queued.UserID, Source: queued.Source, Name: queued.Name, Status: Running, Progress: 40}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SyncMirror(context.Background(), Task{ID: queued.ID, UserID: queued.UserID, Source: queued.Source, Name: queued.Name, Status: Success, Progress: 100}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SyncMirror(context.Background(), Task{ID: queued.ID, UserID: queued.UserID, Source: queued.Source, Name: queued.Name, Status: Running, Progress: 60}); err != nil {
+		t.Fatal(err)
+	}
+	current, err := store.Get(context.Background(), queued.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.Status != Success {
+		t.Fatalf("terminal mirror regressed: %+v", current)
 	}
 }
 
 func TestDockerTaskUsesDurableLifecycleAndSecretFreeSource(t *testing.T) {
 	store := newMemoryStore()
 	service := NewService(store)
+	service.AccessibleHostIDs = func(context.Context, string, string) ([]string, error) { return []string{"host-1"}, nil }
 	task, err := service.Create(context.Background(), Task{UserID: "member", Source: SourceDocker, SourceID: EncodeDockerSourceWithMode("host-1", "ssh", protocol.DockerRequest{Action: "stop", ContainerID: "web-1"}), HostID: "host-1", Name: "Docker stop"})
 	if err != nil {
 		t.Fatal(err)

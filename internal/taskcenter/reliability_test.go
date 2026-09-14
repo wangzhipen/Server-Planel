@@ -228,7 +228,7 @@ type sourceAdapterFixture struct {
 }
 
 func (s sourceAdapterFixture) Cancel(_ context.Context, item Task) (Task, error) { return item, nil }
-func (s sourceAdapterFixture) Retry(_ context.Context, _ hosts.User, item Task) (Task, error) {
+func (s sourceAdapterFixture) Retry(_ context.Context, _ hosts.User, item Task, _ Task) (Task, error) {
 	return item, nil
 }
 func (s sourceAdapterFixture) RecoverInterrupted(ctx context.Context, _ hosts.User, item Task) (Task, error) {

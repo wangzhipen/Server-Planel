@@ -46,9 +46,13 @@ func (h *DiagnosticsHandler) SQLite(c *gin.Context) {
 		WalBytes:               int(snapshot.WALBytes),
 		ShmBytes:               int(snapshot.SHMBytes),
 		WalAutoCheckpointPages: int(snapshot.WALAutoCheckpointPages),
+		WalCheckpointBusy:      int(snapshot.WALCheckpointBusy),
+		WalCheckpointLogFrames: int(snapshot.WALCheckpointLogFrames),
+		WalCheckpointedFrames:  int(snapshot.WALCheckpointedFrames),
 		AuditRows:              int(snapshot.Rows["audit_events"]),
 		MonitorRows:            int(snapshot.Rows["monitoring_samples"]),
 		TaskRows:               int(snapshot.Rows["tasks"]),
 		AiConversationRows:     int(snapshot.Rows["ai_conversations"]),
+		AiMessageRows:          int(snapshot.Rows["ai_messages"]),
 	})
 }

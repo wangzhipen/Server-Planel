@@ -172,7 +172,9 @@ func main() {
 	auditService := audit.NewService(audit.NewSQLiteStore(migrations.Database()))
 	notificationService := notification.NewService(notification.NewSQLiteStore(migrations.Database()))
 	transferService.OnCreate = func(ctx context.Context, item transfer.Task) {
-		_, _ = taskCenterService.Create(ctx, taskcenter.Task{ID: item.ID, UserID: item.UserID, Source: taskcenter.SourceTransfer, SourceID: item.ID, HostID: item.SourceHostID, Name: "文件传输 " + item.SourcePath})
+		if _, mirrorErr := taskCenterService.Create(ctx, taskcenter.Task{ID: item.ID, UserID: item.UserID, Source: taskcenter.SourceTransfer, SourceID: item.ID, HostID: item.SourceHostID, Name: "文件传输 " + item.SourcePath}); mirrorErr != nil {
+			log.Printf("task mirror create failed source=transfer task=%s: %v", item.ID, mirrorErr)
+		}
 		_ = logCenterService.Record(ctx, logcenter.Entry{Source: "task", Level: "info", UserID: item.UserID, HostID: item.SourceHostID, TaskID: item.ID, Message: "transfer task queued"})
 	}
 	transferService.OnUpdate = func(ctx context.Context, item transfer.Task) {
@@ -180,7 +182,9 @@ func main() {
 		if item.Size > 0 {
 			progress = int(item.Transferred * 100 / item.Size)
 		}
-		mirrorTaskUpdate(ctx, taskCenterService, item.UserID, item.ID, taskcenter.SourceTransfer, transferTaskStatus(item.Status), progress, "transfer status: "+string(item.Status), "")
+		if mirrorErr := mirrorTaskUpdate(ctx, taskCenterService, item.UserID, item.ID, taskcenter.SourceTransfer, transferTaskStatus(item.Status), progress, "transfer status: "+string(item.Status), ""); mirrorErr != nil {
+			log.Printf("task mirror sync failed source=transfer task=%s: %v", item.ID, mirrorErr)
+		}
 		level := "info"
 		if item.Status == transfer.Failed || item.Status == transfer.Interrupted {
 			level = "error"
@@ -188,11 +192,15 @@ func main() {
 		_ = logCenterService.Record(ctx, logcenter.Entry{Source: "task", Level: level, UserID: item.UserID, HostID: item.SourceHostID, TaskID: item.ID, Message: "transfer status: " + string(item.Status)})
 	}
 	softwareService.OnCreate = func(ctx context.Context, item software.Task) {
-		_, _ = taskCenterService.Create(ctx, taskcenter.Task{ID: item.ID, UserID: item.UserID, Source: taskcenter.SourceSoftware, SourceID: item.ID, HostID: item.HostID, Name: item.Operation + " " + item.Software})
+		if _, mirrorErr := taskCenterService.Create(ctx, taskcenter.Task{ID: item.ID, UserID: item.UserID, Source: taskcenter.SourceSoftware, SourceID: item.ID, HostID: item.HostID, Name: item.Operation + " " + item.Software}); mirrorErr != nil {
+			log.Printf("task mirror create failed source=software task=%s: %v", item.ID, mirrorErr)
+		}
 		_ = logCenterService.Record(ctx, logcenter.Entry{Source: "task", Level: "info", UserID: item.UserID, HostID: item.HostID, TaskID: item.ID, Message: "software task queued"})
 	}
 	softwareService.OnUpdate = func(ctx context.Context, item software.Task) {
-		mirrorTaskUpdate(ctx, taskCenterService, item.UserID, item.ID, taskcenter.SourceSoftware, softwareTaskStatus(item.Status), item.Progress, item.Message, item.ErrorMessage)
+		if mirrorErr := mirrorTaskUpdate(ctx, taskCenterService, item.UserID, item.ID, taskcenter.SourceSoftware, softwareTaskStatus(item.Status), item.Progress, item.Message, item.ErrorMessage); mirrorErr != nil {
+			log.Printf("task mirror sync failed source=software task=%s: %v", item.ID, mirrorErr)
+		}
 		level := "info"
 		if item.Status == software.Failed {
 			level = "error"
@@ -234,14 +242,14 @@ func main() {
 		}
 		return taskcenter.Task{}, nil
 	}
-	taskCenterService.RetrySource = func(ctx context.Context, previous taskcenter.Task) (taskcenter.Task, error) {
+	taskCenterService.RetrySource = func(ctx context.Context, previous, reserved taskcenter.Task) (taskcenter.Task, error) {
 		switch previous.Source {
 		case taskcenter.SourceTransfer:
 			original, err := transferService.Get(ctx, previous.SourceID)
 			if err != nil {
 				return taskcenter.Task{}, err
 			}
-			original.ID, original.Status, original.Transferred, original.Checksum = "", transfer.Queued, 0, ""
+			original.ID, original.Status, original.Transferred, original.Checksum = reserved.ID, transfer.Queued, 0, ""
 			created, err := transferService.Create(ctx, original)
 			if err != nil {
 				return taskcenter.Task{}, err
@@ -256,7 +264,7 @@ func main() {
 			if err != nil {
 				return taskcenter.Task{}, err
 			}
-			created, err := softwareService.Create(ctx, hosts.User{ID: previous.UserID, Role: "admin"}, original.HostID, original.Operation, original.Software, original.Version, original.TargetDir)
+			created, err := softwareService.CreateWithID(ctx, hosts.User{ID: previous.UserID, Role: "admin"}, original.HostID, original.Operation, original.Software, original.Version, original.TargetDir, reserved.ID)
 			if err != nil {
 				return taskcenter.Task{}, err
 			}
@@ -281,7 +289,7 @@ func main() {
 			if mode == "" {
 				mode = "auto"
 			}
-			created, err := taskCenterService.Create(ctx, taskcenter.Task{UserID: previous.UserID, Source: taskcenter.SourceDocker, SourceID: previous.SourceID, HostID: dockerSource.HostID, Name: previous.Name, RetryOf: previous.ID, Attempt: previous.Attempt + 1})
+			created, err := taskCenterService.Get(ctx, previous.UserID, "admin", reserved.ID)
 			if err != nil {
 				return taskcenter.Task{}, err
 			}
@@ -305,7 +313,7 @@ func main() {
 			if err != nil {
 				return taskcenter.Task{}, err
 			}
-			created, err := taskCenterService.Create(ctx, taskcenter.Task{UserID: previous.UserID, Source: taskcenter.SourceOperations, SourceID: previous.SourceID, HostID: operation.HostID, Name: previous.Name, RetryOf: previous.ID, Attempt: previous.Attempt + 1})
+			created, err := taskCenterService.Get(ctx, previous.UserID, "admin", reserved.ID)
 			if err != nil {
 				return taskcenter.Task{}, err
 			}
@@ -738,24 +746,29 @@ func softwareTaskStatus(status software.Status) taskcenter.Status {
 	}
 }
 
-func mirrorTaskUpdate(ctx context.Context, center *taskcenter.Service, userID, id string, source taskcenter.Source, status taskcenter.Status, progress int, message, errorMessage string) {
+func mirrorTaskUpdate(ctx context.Context, center *taskcenter.Service, userID, id string, source taskcenter.Source, status taskcenter.Status, progress int, message, errorMessage string) error {
 	if center == nil {
-		return
+		return nil
 	}
 	current, err := center.Get(ctx, userID, "admin", id)
 	if err != nil {
 		// A task may have been created before the mirror callback was attached;
 		// create it lazily so recovery remains lossless after upgrades.
-		_, _ = center.Create(ctx, taskcenter.Task{ID: id, UserID: userID, Source: source, SourceID: id, Name: string(source) + " " + id})
+		if _, createErr := center.Create(ctx, taskcenter.Task{ID: id, UserID: userID, Source: source, SourceID: id, Name: string(source) + " " + id}); createErr != nil {
+			return createErr
+		}
 		current, err = center.Get(ctx, userID, "admin", id)
 	}
 	if err != nil {
-		return
+		return err
 	}
 	if current.Status == taskcenter.Queued && status == taskcenter.Success {
-		_, _ = center.UpdateFields(ctx, userID, "admin", id, taskcenter.Running, progress, "开始执行", "")
+		if _, updateErr := center.UpdateFields(ctx, userID, "admin", id, taskcenter.Running, progress, "开始执行", ""); updateErr != nil {
+			return updateErr
+		}
 	}
-	_, _ = center.UpdateFields(ctx, userID, "admin", id, status, progress, message, errorMessage)
+	_, err = center.UpdateFields(ctx, userID, "admin", id, status, progress, message, errorMessage)
+	return err
 }
 
 func parseHostKeyFingerprints(raw string) map[string]string {

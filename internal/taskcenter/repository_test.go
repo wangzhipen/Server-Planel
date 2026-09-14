@@ -3,6 +3,7 @@ package taskcenter
 import (
 	"context"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -122,5 +123,55 @@ func TestRetryIsIdempotentAcrossReconnect(t *testing.T) {
 	}
 	if count != 1 {
 		t.Fatalf("retry children=%d, want 1", count)
+	}
+}
+
+func TestRetryIsIdempotentWhenLegacyDuplicatesDisableIndex(t *testing.T) {
+	database, err := migration.Open(filepath.Join(t.TempDir(), "legacy-retry.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if _, err := database.Database().Exec(`INSERT INTO users (id,username,role,password_salt,password_hash,enabled,created_at,updated_at) VALUES ('u-legacy','legacy','member','salt','hash',1,'2026-01-01','2026-01-01')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.Database().Exec(`DROP INDEX IF EXISTS tasks_retry_parent`); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"legacy-child-a", "legacy-child-b"} {
+		if _, err := database.Database().Exec(`INSERT INTO tasks (id,user_id,source,name,status,attempt,retry_of,created_at,updated_at) VALUES (?,?,'batch','legacy', 'queued',1,'legacy-parent','2025-01-01','2025-01-01')`, id, "u-legacy"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := NewSQLiteStore(database.Database())
+	service := NewService(store)
+	parent, err := service.Create(context.Background(), Task{UserID: "u-legacy", Source: SourceBatch, Name: "new retryable"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Transition(context.Background(), "u-legacy", "member", parent.ID, Failed, "failed"); err != nil {
+		t.Fatal(err)
+	}
+	services := []*Service{NewService(NewSQLiteStore(database.Database())), NewService(NewSQLiteStore(database.Database()))}
+	results := make([]Task, len(services))
+	errs := make([]error, len(services))
+	var wait sync.WaitGroup
+	for index, item := range services {
+		wait.Add(1)
+		go func(index int, item *Service) {
+			defer wait.Done()
+			results[index], errs[index] = item.Retry(context.Background(), "u-legacy", "member", parent.ID)
+		}(index, item)
+	}
+	wait.Wait()
+	if errs[0] != nil || errs[1] != nil || results[0].ID == "" || results[0].ID != results[1].ID {
+		t.Fatalf("concurrent retry results=%+v errors=%v", results, errs)
+	}
+	var count int
+	if err := database.Database().QueryRow(`SELECT COUNT(*) FROM tasks WHERE retry_of=?`, parent.ID).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("new-parent retry children=%d, want 1", count)
 	}
 }

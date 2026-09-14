@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
@@ -49,6 +50,8 @@ func RegisterWorkflowRoutes(group *gin.RouterGroup, handler *WorkflowHandler) {
 	group.POST(generated.GinPath("transfers.resume"), handler.ResumeTransfer)
 	group.POST(generated.GinPath("transfers.cancel"), handler.CancelTransfer)
 	group.GET(generated.GinPath("audit.list"), handler.ListAudit)
+	group.GET(generated.GinPath("audit.retention"), handler.GetAuditRetention)
+	group.POST(generated.GinPath("audit.retention.prune"), handler.PruneAuditRetention)
 	group.GET(generated.GinPath("users.list"), handler.ListUsers)
 	group.POST(generated.GinPath("users.create"), handler.CreateUser)
 	group.PUT(generated.GinPath("users.update"), handler.UpdateUser)
@@ -275,6 +278,83 @@ func (h *WorkflowHandler) ListAudit(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "events": items, "hasMore": len(items) == filter.Limit})
 }
 
+func (h *WorkflowHandler) GetAuditRetention(c *gin.Context) {
+	_, actor, ok := h.actor(c)
+	if !ok || actor.Role != "admin" || h.audit == nil || h.settings == nil {
+		if ok && actor.Role != "admin" {
+			c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		} else {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "audit retention unavailable"})
+		}
+		return
+	}
+	value, err := h.settings.Panel(c.Request.Context())
+	if err != nil {
+		h.settingsError(c, err)
+		return
+	}
+	if value.AuditHistoryRetentionDays <= 0 {
+		c.JSON(http.StatusOK, retentionResponse(false, audit.RetentionReport{}, value.AuditHistoryRetentionDays, h.audit.RetentionStatus()))
+		return
+	}
+	report, err := h.audit.Prune(c.Request.Context(), time.Duration(value.AuditHistoryRetentionDays)*24*time.Hour, 500, true)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "audit retention unavailable"})
+		return
+	}
+	c.JSON(http.StatusOK, retentionResponse(true, report, value.AuditHistoryRetentionDays, h.audit.RetentionStatus()))
+}
+
+func (h *WorkflowHandler) PruneAuditRetention(c *gin.Context) {
+	principal, actor, ok := h.actor(c)
+	if !ok || actor.Role != "admin" || h.audit == nil || h.settings == nil {
+		if ok && actor.Role != "admin" {
+			c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		} else {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "audit retention unavailable"})
+		}
+		return
+	}
+	var input generated.V8AuditRetentionRequest
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid retention request"})
+		return
+	}
+	value, err := h.settings.Panel(c.Request.Context())
+	if err != nil {
+		h.settingsError(c, err)
+		return
+	}
+	if value.AuditHistoryRetentionDays <= 0 {
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "audit retention is disabled"})
+		return
+	}
+	report, err := h.audit.Prune(c.Request.Context(), time.Duration(value.AuditHistoryRetentionDays)*24*time.Hour, input.BatchSize, input.DryRun)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "audit retention failed"})
+		return
+	}
+	h.record(c, principal, "audit.retention.prune", "", strconv.Itoa(report.Deleted), "success")
+	c.JSON(http.StatusOK, retentionResponse(true, report, value.AuditHistoryRetentionDays, h.audit.RetentionStatus()))
+}
+
+func retentionResponse(success bool, report audit.RetentionReport, retentionDays int, status audit.RetentionStatus) gin.H {
+	response := gin.H{
+		"success": success, "cutoff": report.Cutoff.UTC().Format(time.RFC3339Nano), "candidates": report.Candidates,
+		"deleted": report.Deleted, "retentionDays": retentionDays, "lastCandidates": status.Candidates, "lastDeleted": status.Deleted,
+	}
+	if report.Oldest != nil {
+		response["oldestRecord"] = report.Oldest.UTC().Format(time.RFC3339Nano)
+	}
+	if !status.LastRunAt.IsZero() {
+		response["lastRunAt"] = status.LastRunAt.UTC().Format(time.RFC3339Nano)
+	}
+	if status.LastError != "" {
+		response["lastError"] = "retention run failed"
+	}
+	return response
+}
+
 func (h *WorkflowHandler) ListUsers(c *gin.Context) {
 	if h.auth == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "user management unavailable"})
@@ -416,10 +496,15 @@ func (h *WorkflowHandler) SaveSettings(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid settings"})
 		return
 	}
+	principal, hasPrincipal := server.CurrentPrincipal(c)
+	previous, previousErr := h.settings.Panel(c.Request.Context())
 	saved, err := h.settings.SavePanel(c.Request.Context(), value)
 	if err != nil {
 		h.settingsError(c, err)
 		return
+	}
+	if hasPrincipal && previousErr == nil && previous.AuditHistoryRetentionDays != saved.AuditHistoryRetentionDays {
+		h.record(c, principal, "settings.audit-retention.update", "", strconv.Itoa(saved.AuditHistoryRetentionDays), "success")
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "settings": saved})
 }
