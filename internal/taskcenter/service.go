@@ -206,6 +206,16 @@ func (s *Service) SyncMirror(ctx context.Context, item Task) (Task, error) {
 	if existing.Terminal() && existing.Status != item.Status {
 		return existing, nil
 	}
+	if existing.Status == Queued && item.Status == Success {
+		// A source may have completed while the panel was down. Preserve the
+		// lifecycle invariant by recording the implicit running phase before
+		// projecting the terminal success state.
+		updated, transitionErr := s.Transition(ctx, existing.UserID, "admin", existing.ID, Running, "source completed while panel was offline")
+		if transitionErr != nil {
+			return Task{}, transitionErr
+		}
+		existing = updated
+	}
 	if existing.Status != item.Status {
 		if !validTransition(existing.Status, item.Status) {
 			return existing, nil

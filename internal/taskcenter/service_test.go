@@ -294,6 +294,13 @@ func TestSyncMirrorProjectsLifecycleWithoutRegressingTerminalState(t *testing.T)
 	if _, err := service.SyncMirror(context.Background(), queued); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := service.SyncMirror(context.Background(), Task{ID: "deployment-fast", UserID: "admin", Source: SourceDeployment, Name: "fast deployment", Status: Success, Progress: 100}); err != nil {
+		t.Fatal(err)
+	}
+	fast, err := store.Get(context.Background(), "deployment-fast")
+	if err != nil || fast.Status != Success {
+		t.Fatalf("offline completed mirror = %+v err=%v", fast, err)
+	}
 	if _, err := service.SyncMirror(context.Background(), Task{ID: queued.ID, UserID: queued.UserID, Source: queued.Source, Name: queued.Name, Status: Running, Progress: 40}); err != nil {
 		t.Fatal(err)
 	}
