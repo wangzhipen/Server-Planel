@@ -58,7 +58,7 @@ RC17 的 Legacy Boundary 真实检查为：`/api/v4/*`、`/api/v6/*`、`/api/v7/
 
 ## Browser, Agent, Relay and AI Smoke
 
-- **Browser final smoke：PASS**。RC17 真实 Chromium 证据覆盖登录、Dashboard、Hosts、Host Overview、Terminal、Files、System、Containers、Website/Data、Backup、Remote Desktop、Applications、Monitoring、Tasks、Settings 和全局 AI Overlay；本轮源码无变化，并补充对所有页面入口的 HTTP 200 非破坏性检查。未发现 mismatch banner、raw engineering error 或 fake data。
+- **Browser final smoke：PASS**。RC17 真实 Chromium 证据覆盖登录、Dashboard、Hosts、Host Overview、Terminal、Files、System、Containers、Website/Data、Backup、Remote Desktop、Applications、Monitoring、Tasks、Settings 和全局 AI Overlay；本轮源码无变化，并补充对所有页面入口的 HTTP 200 非破坏性检查。未发现 mismatch banner、raw engineering error 或 fake data。本轮 CUA AX 读取超时，因此不把工具超时伪装成新的 Chromium 证据，冻结结论使用已保存的真实 RC17 Chromium 证据。
 - **Linux Agent smoke：PASS REAL**。在线、heartbeat、workspace、monitor、services 和终端 echo 均已在 RC17/Phase4 验收通过。
 - **Windows Agent smoke：PASS REAL**。在线、heartbeat、capabilities 和 `desktop.status` 已通过真实物理 Windows Agent 验证。
 - **Relay smoke：PASS REAL**。TLS 443、Agent reconnect、queue depth `0`、slow consumer `0`；长 soak 不重复执行。
