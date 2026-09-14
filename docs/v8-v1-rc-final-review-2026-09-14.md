@@ -6,8 +6,8 @@
 
 ## RC Source Provenance
 
-RC17 运行时源码提交为 `5e9f64a`，当前文档提交为 `f494fa1`。`git diff 5e9f64a..f494fa1` 仅包含
-`docs/v8-v1-release-acceptance-2026-09-14.md` 的验收记录，未包含 Go、TypeScript、JavaScript、契约、部署、Agent 或 Relay 运行时代码。
+RC17 运行时源码提交为 `5e9f64a`，审查开始时文档提交为 `f494fa1`，最终文档提交为 `c2ed561`。
+`git diff 5e9f64a..c2ed561` 仅包含 `docs/**` 报告文件，未包含 Go、TypeScript、JavaScript、契约、部署、Agent 或 Relay 运行时代码。
 
 `SOURCE_DIFF_SINCE_RC17 = 0`。因此不重建候选，RC17 作为冻结候选继续有效：
 
@@ -33,6 +33,8 @@ LAN VNC 的真实拓扑为：
 `Browser/API → candidate Panel → Acceptance Relay TLS :443 → physical Windows Agent (192.168.64.1) → LAN → Linux VM 192.168.64.125:5901 → Xvfb :99/x11vnc`。
 
 错误密码、正确密码、`RFB 003.008`、`ServerInit 1280×720`、非空 framebuffer、键盘、鼠标、断开和清理均为 **PASS REAL**。最终 Relay 指标为 active sessions `0`、desktop sessions `0`、queue `0`，auth failure delta `0`、connect failure delta `0`。LAN VNC 不再标记为环境限制。
+
+RC17 的 Legacy Boundary 真实检查为：`/api/v4/*`、`/api/v6/*`、`/api/v7/*`、`/api/legacy/*`、`/ws/agent`、`/ws/v4/*`、`/ws/v6/*`、`/ws/v7/*`、`/ws/legacy/*` 均返回 HTTP `410 Gone`。
 
 ## Final Identity and Cold Start
 
@@ -107,6 +109,8 @@ LAN VNC 的真实拓扑为：
 | Memory | 可用约 1394M |
 | Production changed | `NO` |
 
+Production `/health` 与 `/ready` 均为 PASS；正式生产的未认证 `/api/v8/runtime` 返回 `401`，符合服务端鉴权边界，未执行任何写入或重启。
+
 正式 current、Panel/Relay、数据库、TLS、Agent、监听器和业务数据均未修改或重启。
 
 ## Rollback Baseline and Non-blocking Limitations
@@ -130,6 +134,8 @@ Docker Registry 外部拉取超时为 **EXTERNAL NETWORK LIMITATION / NON-BLOCKI
 | Frontend success / backend fail | `0` |
 | Backend success / frontend fail | `0` |
 | P0 / P1 / P2 / P3 | `0 / 0 / 0 / 0` |
+| Release acceptance | `PASS` |
+| Production preflight | `PASS` |
 
-**FINAL: READY_FOR_PRODUCTION_APPROVAL**
+**FINAL: READY_FOR_PRODUCTION_APPROVAL**  
 本轮只冻结 RC，不部署生产、不切换 current、不 merge main、不 tag。
