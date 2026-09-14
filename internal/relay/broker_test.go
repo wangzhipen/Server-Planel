@@ -133,6 +133,23 @@ func TestBrokerBlocksTargetPolicyAndFlowOverflow(t *testing.T) {
 	}
 }
 
+func TestBrokerLANDesktopTargetPolicy(t *testing.T) {
+	broker := newTestBroker(t)
+	if _, err := broker.OpenSessionWithGenerationMode(context.Background(), ActorPanel, "user-1", "host-1", "agent-1", "vnc", "192.168.64.125:5901", "", hostconnection.TransportRelayWSS, 1); remote.NetworkCode(err) != remote.ACLDenied {
+		t.Fatalf("private target accepted without LAN mode: %v", err)
+	}
+	session, err := broker.OpenSessionWithGenerationMode(context.Background(), ActorPanel, "user-1", "host-1", "agent-1", "vnc", "192.168.64.125:5901", "lan", hostconnection.TransportRelayWSS, 1)
+	if err != nil {
+		t.Fatalf("LAN desktop target rejected: %v", err)
+	}
+	if err := broker.Close(ActorPanel, "user-1", session.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := broker.OpenSessionWithGenerationMode(context.Background(), ActorPanel, "user-1", "host-1", "agent-1", "vnc", "192.168.64.125:22", "lan", hostconnection.TransportRelayWSS, 1); remote.NetworkCode(err) != remote.ACLDenied {
+		t.Fatalf("non-desktop port accepted for LAN VNC: %v", err)
+	}
+}
+
 func TestBrokerDesktopQueueAccommodatesFullFramebufferBurst(t *testing.T) {
 	broker := newTestBroker(t)
 	session, err := broker.OpenSession(context.Background(), ActorPanel, "user-1", "host-1", "agent-1", "vnc", "127.0.0.1:5900", hostconnection.TransportRelayWSS)

@@ -454,6 +454,7 @@ type openRequest struct {
 	AgentID     string `json:"agentId"`
 	ChannelType string `json:"channelType"`
 	Target      string `json:"target,omitempty"`
+	Mode        string `json:"mode,omitempty"`
 	Transport   string `json:"transport,omitempty"`
 }
 
@@ -527,7 +528,7 @@ func (s *Server) panelWebSocket(w http.ResponseWriter, r *http.Request) {
 				_ = write(protocol.TunnelFrame{Type: "error", RequestID: frame.RequestID, Error: "invalid relay open request"})
 				continue
 			}
-			session, openErr := s.broker.OpenSessionWithGeneration(ctx, ActorPanel, req.UserID, req.HostID, req.AgentID, req.ChannelType, req.Target, transportKind(req.Transport), frame.Generation)
+			session, openErr := s.broker.OpenSessionWithGenerationMode(ctx, ActorPanel, req.UserID, req.HostID, req.AgentID, req.ChannelType, req.Target, req.Mode, transportKind(req.Transport), frame.Generation)
 			if openErr != nil {
 				_ = write(protocol.TunnelFrame{Type: "error", RequestID: frame.RequestID, Error: openErr.Error()})
 				continue

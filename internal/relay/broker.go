@@ -10,6 +10,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"net"
 	"sort"
 	"strings"
 	"sync"
@@ -417,13 +418,21 @@ func (b *Broker) DetachAgent(agentID string, generation uint64) bool {
 }
 
 func (b *Broker) OpenSession(ctx context.Context, actor Actor, userID, hostID, agentID, channelType, target string, transport hostconnection.TransportKind) (Session, error) {
-	return b.OpenSessionWithGeneration(ctx, actor, userID, hostID, agentID, channelType, target, transport, 0)
+	return b.OpenSessionWithGenerationMode(ctx, actor, userID, hostID, agentID, channelType, target, "", transport, 0)
 }
 
 // OpenSessionWithGeneration preserves the Panel's purpose-session generation
 // across the Relay hop. It lets the Agent ignore a delayed close from an older
 // browser attempt even if a caller accidentally reuses a session identifier.
 func (b *Broker) OpenSessionWithGeneration(ctx context.Context, actor Actor, userID, hostID, agentID, channelType, target string, transport hostconnection.TransportKind, generation uint64) (Session, error) {
+	return b.OpenSessionWithGenerationMode(ctx, actor, userID, hostID, agentID, channelType, target, "", transport, generation)
+}
+
+// OpenSessionWithGenerationMode carries the already-authenticated desktop
+// target mode across the Relay hop. LAN desktop sessions are allowed to use
+// private addresses, but remain constrained to the fixed desktop port set;
+// generic TCP and local sessions keep the default fail-closed policy.
+func (b *Broker) OpenSessionWithGenerationMode(ctx context.Context, actor Actor, userID, hostID, agentID, channelType, target, targetMode string, transport hostconnection.TransportKind, generation uint64) (Session, error) {
 	if err := ctx.Err(); err != nil {
 		return Session{}, err
 	}
@@ -441,7 +450,25 @@ func (b *Broker) OpenSessionWithGeneration(ctx context.Context, actor Actor, use
 		return Session{}, ErrSessionLimit
 	}
 	if target != "" {
-		if _, err := b.policy.ValidateTarget(ctx, target); err != nil {
+		policy := b.policy
+		if strings.EqualFold(strings.TrimSpace(targetMode), "lan") {
+			// The Panel has already resolved and bounded this target. Reapply
+			// the same private-address and fixed-port policy at the Relay so a
+			// forged Panel frame cannot turn the Relay into an open proxy.
+			policy.AllowPrivate = true
+			if _, _, splitErr := net.SplitHostPort(target); splitErr != nil {
+				return Session{}, splitErr
+			}
+			switch strings.ToLower(strings.TrimSpace(channelType)) {
+			case "vnc", "desktop", "remote-desktop":
+				policy.AllowedPorts = []remote.PortRange{{Min: 5900, Max: 5901}}
+			case "rdp":
+				policy.AllowedPorts = []remote.PortRange{{Min: 3389, Max: 3389}}
+			default:
+				return Session{}, errors.New("LAN target is limited to desktop channels")
+			}
+		}
+		if _, err := policy.ValidateTarget(ctx, target); err != nil {
 			return Session{}, err
 		}
 	}
