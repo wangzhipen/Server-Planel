@@ -2,6 +2,7 @@ import type { Translator } from "@/i18n";
 
 export type AppErrorCode =
   | "NETWORK_ERROR"
+  | "RATE_LIMITED"
   | "UNAUTHORIZED"
   | "PERMISSION_DENIED"
   | "NOT_FOUND"
@@ -100,6 +101,7 @@ function safeReason(message: string, fallback: string) {
     !sanitized ||
     sanitized.length > 240 ||
     /<html|<!doctype|stack trace| at [\w./\\-]+:\d+/i.test(sanitized) ||
+    /\b429\b|rate\s*limit|too\s*many\s*requests/i.test(sanitized) ||
     /^(?:v8|core|api) request failed\b/i.test(sanitized) ||
     /^(?:permission denied|authentication required|invalid host metadata|invalid host request|host access denied|host could not be saved)$/i.test(
       sanitized,
@@ -120,6 +122,8 @@ export function toAppError(error: unknown): AppError {
     lower.includes("invalid_api_key")
   )
     return { code: "AI_PROVIDER_AUTH", status, message };
+  if (status === 429 || lower.includes("rate limit") || lower.includes("too many requests"))
+    return { code: "RATE_LIMITED", status: 429, message };
   if (
     lower.includes("provider quota") ||
     lower.includes("quota exceeded") ||
@@ -162,6 +166,7 @@ export function errorMessage(error: unknown, t: Translator) {
   const appError = toAppError(error);
   const messages: Record<AppErrorCode, string> = {
     NETWORK_ERROR: t("errors.network"),
+    RATE_LIMITED: t("errors.rateLimited"),
     UNAUTHORIZED: t("errors.unauthorized"),
     PERMISSION_DENIED: t("errors.forbidden"),
     NOT_FOUND: t("errors.notFound"),
@@ -178,7 +183,7 @@ export function errorMessage(error: unknown, t: Translator) {
   };
   const generic = messages[appError.code];
   const reason =
-    appError.code === "NETWORK_ERROR"
+    appError.code === "NETWORK_ERROR" || appError.code === "RATE_LIMITED"
       ? ""
       : safeReason(appError.message || "", "");
   return reason && reason !== generic ? `${generic}: ${reason}` : generic;

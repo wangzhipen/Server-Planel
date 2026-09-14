@@ -51,6 +51,9 @@ func (r *ComposeRenderer) ComposePayload(ctx context.Context, _ hosts.User, host
 	if err = yaml.Unmarshal(data, &document); err != nil || len(document.Services) == 0 {
 		return nil, ErrInvalidTemplate
 	}
+	if strings.TrimSpace(document.Version) == "" {
+		document.Version = "3.3"
+	}
 	serviceName := composeServiceName(instance.TemplateID)
 	service, ok := document.Services[serviceName]
 	if !ok {
@@ -69,7 +72,10 @@ func (r *ComposeRenderer) ComposePayload(ctx context.Context, _ hosts.User, host
 	if project == "" || strings.HasPrefix(project, "-") {
 		return nil, ErrInvalidConfiguration
 	}
-	document.Name = project
+	// Compose v1 (still supported on CentOS 7 fixtures) rejects the modern
+	// top-level `name` key. The project remains represented by the trusted
+	// instance metadata and labels; the CLI derives its project name from the
+	// task workspace directory, so the file stays valid across Compose v1/v2.
 	if service.Labels == nil {
 		service.Labels = map[string]string{}
 	}
@@ -86,6 +92,10 @@ func (r *ComposeRenderer) ComposePayload(ctx context.Context, _ hosts.User, host
 }
 
 type composeDocument struct {
+	// Compose v1 (used by the supported CentOS 7 fixture) requires an
+	// explicit schema version. Compose v2 accepts the field for backwards
+	// compatibility and only emits a deprecation warning.
+	Version  string                    `yaml:"version,omitempty"`
 	Name     string                    `yaml:"name,omitempty"`
 	Services map[string]composeService `yaml:"services"`
 }

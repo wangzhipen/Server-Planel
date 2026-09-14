@@ -8,7 +8,7 @@
 #   * the new release is health-checked; on failure it rolls back automatically.
 set -euo pipefail
 
-RELEASE=${RELEASE:-v8.8.1}
+RELEASE=${RELEASE:-development}
 RUNTIME_VERSION=${RUNTIME_VERSION:-$RELEASE}
 BASE=/opt/server-panel
 DATA=/var/lib/server-panel

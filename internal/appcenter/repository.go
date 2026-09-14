@@ -29,6 +29,13 @@ type InstanceRepository interface {
 	ListDeployments(context.Context, string) ([]AppDeployment, error)
 }
 
+// DeploymentStatusUpdater is optional so older injected repositories remain
+// source compatible while durable repositories can reconcile task outcomes
+// into the application deployment history.
+type DeploymentStatusUpdater interface {
+	UpdateDeploymentStatus(context.Context, string, string, string, string) error
+}
+
 // OperationLeaseStore coordinates destructive application operations across
 // server processes. Implementations must claim atomically and may reclaim an
 // expired lease after a crashed worker.
@@ -265,6 +272,22 @@ func (r *memoryInstanceRepository) ListDeployments(_ context.Context, instanceID
 	result := append([]AppDeployment(nil), r.deployments[instanceID]...)
 	sort.Slice(result, func(i, j int) bool { return result[i].CreatedAt > result[j].CreatedAt })
 	return result, nil
+}
+
+func (r *memoryInstanceRepository) UpdateDeploymentStatus(_ context.Context, instanceID, taskID, status, taskError string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.instances[instanceID]; !exists {
+		return ErrInstanceNotFound
+	}
+	for index := range r.deployments[instanceID] {
+		if r.deployments[instanceID][index].TaskID == taskID {
+			r.deployments[instanceID][index].Status = status
+			r.deployments[instanceID][index].Error = taskError
+			r.deployments[instanceID][index].UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+		}
+	}
+	return nil
 }
 
 type SQLiteInstanceRepository struct{ db *sql.DB }
@@ -516,6 +539,22 @@ func (r *SQLiteInstanceRepository) ListDeployments(ctx context.Context, instance
 		result = append(result, item)
 	}
 	return result, rows.Err()
+}
+
+func (r *SQLiteInstanceRepository) UpdateDeploymentStatus(ctx context.Context, instanceID, taskID, status, taskError string) error {
+	if r == nil || r.db == nil || strings.TrimSpace(instanceID) == "" || strings.TrimSpace(taskID) == "" {
+		return ErrInvalidConfiguration
+	}
+	result, err := r.db.ExecContext(ctx, `UPDATE app_deployments SET status=?,error=?,updated_at=? WHERE instance_id=? AND task_id=?`, status, taskError, time.Now().UTC().Format(time.RFC3339Nano), instanceID, taskID)
+	if err != nil {
+		return err
+	}
+	if count, countErr := result.RowsAffected(); countErr != nil {
+		return countErr
+	} else if count == 0 {
+		return ErrInstanceNotFound
+	}
+	return nil
 }
 
 type rowScanner interface{ Scan(...any) error }

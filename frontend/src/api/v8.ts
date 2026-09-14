@@ -91,6 +91,13 @@ import type {
   V8ServiceList,
   V8Result,
   V8SoftwareCompatibility,
+  DesktopTarget,
+  V8DesktopCapabilities,
+  V8RemoteDesktopStatus,
+  V8DesktopSessionRequest,
+  V8DesktopSessionResult,
+  V8DesktopProvisionRequest,
+  V8DesktopProvisionResult,
 } from "./generated/v8";
 
 type V8Client = typeof SERVER_PANEL_V8_API;
@@ -190,6 +197,13 @@ export type {
   V8ServiceList,
   V8Result,
   V8SoftwareCompatibility,
+  DesktopTarget,
+  V8DesktopCapabilities,
+  V8RemoteDesktopStatus,
+  V8DesktopSessionRequest,
+  V8DesktopSessionResult,
+  V8DesktopProvisionRequest,
+  V8DesktopProvisionResult,
 };
 
 export const v8Api: V8Client = globalThis.SERVER_PANEL_V8_API;
@@ -214,6 +228,11 @@ export function v8FileURL(hostId: string, mode?: string) {
 
 export function v8DatabaseBackupURL(hostId: string, backupId: string) {
   return `/api/v8/hosts/${encodeURIComponent(hostId)}/database/backups/${encodeURIComponent(backupId)}/download`;
+}
+
+export function v8DesktopWebSocketURL(sessionId: string) {
+  const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${scheme}//${window.location.host}/ws/v8/desktop/${encodeURIComponent(sessionId)}`;
 }
 
 export type V8AIProviderRecord = Record<string, unknown>;

@@ -1347,15 +1347,6 @@ export function AIAssistantPage({
               ) : null}
             </CardContent>
           </Card>
-          <Card className="border bg-muted/30">
-            <CardContent className="pt-5">
-              <Sparkles className="h-5 w-5 text-primary" />
-              <p className="mt-3 text-sm font-medium">{t("ai.clientTitle")}</p>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                {t("ai.clientDescription")}
-              </p>
-            </CardContent>
-          </Card>
         </div>
       </section>
       <Dialog

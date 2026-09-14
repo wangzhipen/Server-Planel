@@ -69,6 +69,7 @@
   function getDashboardOperations(options) { return request("/api/v8/dashboard/operations", options); }
   function getHostCapabilities(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/capabilities", "{hostId}", hostID), hostID, options); }
   function getHostWorkspace(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/workspace", "{hostId}", hostID), hostID, options); }
+  function issueHostAgentEnrollmentToken(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/agent/enrollment-token", "{hostId}", hostID), hostID, Object.assign({}, options, { method: "POST" })); }
   function runHostOperation(hostID, area, payload, options) { var path = pathWithID(pathWithID("/api/v8/hosts/{hostId}/operations/{area}", "{hostId}", hostID), "{area}", area); return hostRequest(path, hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getMonitorCurrent(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/monitor/current", "{hostId}", hostID), hostID, options); }
   function getMonitorHistory(hostID, range, options) { var path = pathWithID("/api/v8/hosts/{hostId}/monitor/history", "{hostId}", hostID) + "?range=" + encodeURIComponent(range || "1h"); return hostRequest(path, hostID, options); }
@@ -85,6 +86,12 @@
     var path = pathWithID(pathWithID("/api/v8/hosts/{hostId}/services/{serviceName}/action", "{hostId}", hostID), "{serviceName}", serviceName);
     return hostRequest(path, hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload));
   }
+  function getDesktopCapabilities(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/desktop/capabilities", "{hostId}", hostID), hostID, options); }
+  function getDesktopStatus(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/desktop/status", "{hostId}", hostID) + querySuffix(options && options.query), hostID, options); }
+  function createDesktopSession(hostID, payload, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/desktop/sessions", "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function getDesktopSession(sessionID, options) { return request(pathWithID("/api/v8/desktop/sessions/{sessionId}", "{sessionId}", sessionID), options); }
+  function closeDesktopSession(sessionID, options) { return request(pathWithID("/api/v8/desktop/sessions/{sessionId}", "{sessionId}", sessionID), Object.assign({}, options, { method: "DELETE" })); }
+  function provisionDesktop(hostID, payload, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/desktop/provision", "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getDockerSnapshot(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/docker", "{hostId}", hostID), hostID, options); }
   function getDockerLogs(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/docker/logs", "{hostId}", hostID) + querySuffix(options && options.query), hostID, options); }
   function dockerAction(hostID, payload, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/docker", "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
@@ -218,9 +225,10 @@
   root.SERVER_PANEL_V8_API = Object.freeze({
     getCurrentSession: getCurrentSession, listCredentials: listCredentials, createCredential: createCredential, updateCredential: updateCredential, deleteCredential: deleteCredential,
     listHosts: listHosts, createHost: createHost, getHost: getHost, updateHost: updateHost, deleteHost: deleteHost,
-    getDashboardOperations: getDashboardOperations, getHostCapabilities: getHostCapabilities, getHostWorkspace: getHostWorkspace, runHostOperation: runHostOperation,
+    getDashboardOperations: getDashboardOperations, getHostCapabilities: getHostCapabilities, getHostWorkspace: getHostWorkspace, issueHostAgentEnrollmentToken: issueHostAgentEnrollmentToken, runHostOperation: runHostOperation,
     getMonitorCurrent: getMonitorCurrent, getMonitorHistory: getMonitorHistory,
     listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService, serviceAction: serviceAction,
+    getDesktopCapabilities: getDesktopCapabilities, getDesktopStatus: getDesktopStatus, createDesktopSession: createDesktopSession, getDesktopSession: getDesktopSession, closeDesktopSession: closeDesktopSession, provisionDesktop: provisionDesktop,
     getDockerSnapshot: getDockerSnapshot, getDockerLogs: getDockerLogs, dockerAction: dockerAction,
     getMCPContract: getMCPContract, listMCPTools: listMCPTools, listMCPConnectors: listMCPConnectors, invokeMCP: invokeMCP,
     listPlugins: listPlugins, getPlugin: getPlugin, getPluginContract: getPluginContract, installPlugin: installPlugin, updatePluginState: updatePluginState, uninstallPlugin: uninstallPlugin,
@@ -249,6 +257,6 @@
     getBackupOverview: getBackupOverview, listBackupArtifacts: listBackupArtifacts, getBackupArtifact: getBackupArtifact, downloadBackupArtifact: downloadBackupArtifact, createBackupArtifact: createBackupArtifact, verifyBackupArtifact: verifyBackupArtifact, deleteBackupArtifact: deleteBackupArtifact,
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
-    contractHash: "41e965d01238307ca7e142870c6b45d8ab71658d641da32e4bf5496805bc6833"
+    contractHash: "dcdc95938e05c4213d511c5ff45bc79a798dfbf179a25450f2d3160e4f1d76c9"
   });
 })(globalThis);

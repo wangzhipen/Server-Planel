@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
 )
 
 type Config struct {
@@ -25,6 +26,24 @@ type Config struct {
 	Credential   string   `json:"credential"`
 	AgentVersion string   `json:"agentVersion"`
 	AllowedRoots []string `json:"allowedRoots,omitempty"`
+	// RelayEndpoints are ordered HTTPS/WSS endpoints. Relay credentials are
+	// intentionally separate from Panel credentials at the protocol boundary;
+	// deployments may inject them through the process environment or a secure
+	// config provider without putting them in URLs.
+	RelayEndpoints  []string `json:"relayEndpoints,omitempty"`
+	RelayCredential string   `json:"relayCredential,omitempty"`
+	// RelayOnly disables the direct Panel tunnel attempt. It is required for
+	// hosts behind NAT when acceptance or production policy mandates that all
+	// interactive traffic uses the Relay path.
+	RelayOnly    bool     `json:"relayOnly,omitempty"`
+	ProxyURL     string   `json:"proxyUrl,omitempty"`
+	NoProxy      []string `json:"noProxy,omitempty"`
+	TrustedCAPEM string   `json:"trustedCaPem,omitempty"`
+	// Identity optionally pins the stable device identity used for relay
+	// credential refresh. Production Agents leave it empty and collect the
+	// local platform identity; isolated load Agents provide a unique identity
+	// so reconnects cannot refresh another device's credential.
+	Identity *protocol.Identity `json:"identity,omitempty"`
 }
 
 func (c Config) ValidateRegistered() error {
@@ -35,11 +54,20 @@ func (c Config) ValidateRegistered() error {
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return errors.New("panel URL must use HTTP or HTTPS")
 	}
+	for _, endpoint := range c.RelayEndpoints {
+		if _, err := remote.ValidateRelayEndpoint(endpoint); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
 func NewHTTPClient(c Config) (*http.Client, error) {
-	return &http.Client{Timeout: 20 * time.Second}, nil
+	transport, err := remote.NewHTTPTransport(remote.ProxyConfig{URL: c.ProxyURL, NoProxy: c.NoProxy, TrustedCAPEM: c.TrustedCAPEM})
+	if err != nil {
+		return nil, err
+	}
+	return &http.Client{Timeout: 20 * time.Second, Transport: transport}, nil
 }
 
 func Register(ctx context.Context, c Config, token string, identity protocol.Identity) (Config, error) {
@@ -59,10 +87,11 @@ func Register(ctx context.Context, c Config, token string, identity protocol.Ide
 	}
 	payload := protocol.RegisterRequest{Envelope: envelope(c), RegistrationToken: token, Identity: identity}
 	var response struct {
-		Success    bool   `json:"success"`
-		AgentID    string `json:"agentId"`
-		HostID     string `json:"hostId"`
-		Credential string `json:"credential"`
+		Success         bool   `json:"success"`
+		AgentID         string `json:"agentId"`
+		HostID          string `json:"hostId"`
+		Credential      string `json:"credential"`
+		RelayCredential string `json:"relayCredential"`
 	}
 	if err = request(ctx, client, c.PanelURL, "/agent/v8/register", "", payload, &response); err != nil {
 		return Config{}, err
@@ -72,6 +101,9 @@ func Register(ctx context.Context, c Config, token string, identity protocol.Ide
 	}
 	c.AgentID, c.HostID = response.AgentID, response.HostID
 	c.Credential = response.Credential
+	if strings.TrimSpace(response.RelayCredential) != "" {
+		c.RelayCredential = response.RelayCredential
+	}
 	return c, nil
 }
 
@@ -87,6 +119,24 @@ func Heartbeat(ctx context.Context, client *http.Client, c Config, identity prot
 	}
 	return nil
 }
+
+// RefreshRelayCredential asks the Panel to re-register this Agent with the
+// in-memory Relay after a Relay restart. The Panel credential remains the
+// authentication root; the returned secret is scoped to Relay transport only.
+func RefreshRelayCredential(ctx context.Context, client *http.Client, c Config, identity protocol.Identity) (string, error) {
+	var response struct {
+		Success         bool   `json:"success"`
+		RelayCredential string `json:"relayCredential"`
+	}
+	if err := request(ctx, client, c.PanelURL, "/agent/v8/relay-credential", c.Credential, protocol.HeartbeatRequest{Envelope: envelope(c), Identity: identity}, &response); err != nil {
+		return "", err
+	}
+	if !response.Success || strings.TrimSpace(response.RelayCredential) == "" {
+		return "", errors.New("relay credential refresh response is invalid")
+	}
+	return strings.TrimSpace(response.RelayCredential), nil
+}
+
 func Metrics(ctx context.Context, client *http.Client, c Config, sample any) error {
 	raw, err := json.Marshal(sample)
 	if err != nil {
@@ -132,6 +182,9 @@ func request(ctx context.Context, client *http.Client, base, path, credential st
 		return err
 	}
 	request.Header.Set("Content-Type", "application/json")
+	if agentID := strings.TrimSpace(payloadAgentID(payload)); agentID != "" {
+		request.Header.Set("X-V8-Agent-ID", agentID)
+	}
 	if credential != "" {
 		request.Header.Set("Authorization", "Agent "+credential)
 	}
@@ -145,4 +198,23 @@ func request(ctx context.Context, client *http.Client, base, path, credential st
 		return fmt.Errorf("panel request rejected: %s", response.Status)
 	}
 	return json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(destination)
+}
+
+// payloadAgentID extracts the protocol envelope identity without coupling the
+// transport helper to one concrete request type. The header is used solely
+// for per-Agent rate-limit partitioning; the handler still validates the full
+// envelope and credential before accepting the operation.
+func payloadAgentID(payload any) string {
+	switch value := payload.(type) {
+	case protocol.RegisterRequest:
+		return value.Envelope.AgentID
+	case protocol.HeartbeatRequest:
+		return value.AgentID
+	case protocol.MetricsRequest:
+		return value.AgentID
+	case protocol.InventoryRequest:
+		return value.Envelope.AgentID
+	default:
+		return ""
+	}
 }

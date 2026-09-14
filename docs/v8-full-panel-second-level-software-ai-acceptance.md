@@ -369,3 +369,7 @@ V8 WebSocket guard 继续负责升级、主机准入和浏览器/Agent 协议边
 CUA 浏览器通道仍不可用，192.168.64.125 继续保持 Legacy Test Host，未执行远端切换或
 生产部署。对当前可发布源码根目录执行定向敏感扫描，未发现真实 API key、私钥或长凭据
 字面量；测试哨兵与文档历史值未纳入扫描结果。
+
+# 关联验收报告
+
+本轮 Secure Remote Connectivity 的实现、代码证据、真实环境限制和剩余验收条件统一记录在 [V8 Secure Remote Connectivity 验收与安全审查](v8-secure-remote-connectivity-acceptance.md)。

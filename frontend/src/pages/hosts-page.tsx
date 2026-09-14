@@ -78,6 +78,7 @@ export function HostsPage({
   const [editing, setEditing] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
+  const [hostActionBusy, setHostActionBusy] = useState<"save" | "delete" | null>(null);
   const hosts = useV8Query(
     (signal) =>
       v8Api
@@ -138,7 +139,8 @@ export function HostsPage({
 
   async function createHost(event: FormEvent) {
     event.preventDefault();
-    if (!draft.address.trim()) return;
+    if (!draft.address.trim() || hostActionBusy) return;
+    setHostActionBusy("save");
     try {
       const response = requireSuccess(
         await v8Api.createHost({
@@ -161,10 +163,14 @@ export function HostsPage({
       hosts.reload();
     } catch (error) {
       toast(t("core.operationFailed"), errorMessage(error, t));
+    } finally {
+      setHostActionBusy(null);
     }
   }
 
   async function deleteHost(hostId: string) {
+    if (hostActionBusy) return;
+    setHostActionBusy("delete");
     try {
       requireSuccess(
         await v8Api.deleteHost(hostId, { confirm: true }),
@@ -175,6 +181,8 @@ export function HostsPage({
       hosts.reload();
     } catch (error) {
       toast(t("core.operationFailed"), errorMessage(error, t));
+    } finally {
+      setHostActionBusy(null);
     }
   }
 
@@ -191,7 +199,8 @@ export function HostsPage({
 
   async function saveHost(event: FormEvent) {
     event.preventDefault();
-    if (!editing || !draft.address.trim()) return;
+    if (!editing || !draft.address.trim() || hostActionBusy) return;
+    setHostActionBusy("save");
     try {
       requireSuccess(
         await v8Api.updateHost(editing, {
@@ -214,6 +223,8 @@ export function HostsPage({
       hosts.reload();
     } catch (error) {
       toast(t("core.operationFailed"), errorMessage(error, t));
+    } finally {
+      setHostActionBusy(null);
     }
   }
 
@@ -343,7 +354,8 @@ export function HostsPage({
                 </select>
               )}
               <div className="flex gap-2">
-                <Button type="submit">
+                <Button type="submit" disabled={hostActionBusy === "save"}>
+                  {hostActionBusy === "save" && <Loader2 className="h-4 w-4 animate-spin" />}
                   {editing ? t("core.save") : t("core.create")}
                 </Button>
                 {editing && (
@@ -427,6 +439,7 @@ export function HostsPage({
                   <Button
                     size="sm"
                     variant="ghost"
+                    disabled={hostActionBusy !== null}
                     onClick={() => setPendingDelete(host.id)}
                   >
                     {t("core.delete")}
@@ -518,11 +531,13 @@ export function HostsPage({
             </Button>
             <Button
               variant="destructive"
+              disabled={hostActionBusy === "delete"}
               onClick={() => {
-                if (pendingDelete) void deleteHost(pendingDelete);
-                setPendingDelete(null);
+                if (!pendingDelete) return;
+                void deleteHost(pendingDelete).finally(() => setPendingDelete(null));
               }}
             >
+              {hostActionBusy === "delete" && <Loader2 className="h-4 w-4 animate-spin" />}
               {t("core.delete")}
             </Button>
           </div>

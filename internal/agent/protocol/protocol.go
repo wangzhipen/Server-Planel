@@ -31,15 +31,32 @@ type NetworkAddress struct {
 	Address   string `json:"address"`
 }
 type RemoteDesktop struct {
-	Supported          bool     `json:"supported"`
-	Enabled            bool     `json:"enabled"`
-	ServiceRunning     bool     `json:"serviceRunning"`
-	Listening          bool     `json:"listening"`
-	PreferredProtocol  string   `json:"preferredProtocol,omitempty"`
-	AvailableProtocols []string `json:"availableProtocols,omitempty"`
-	ProvisionState     string   `json:"provisionState,omitempty"`
-	ManagedByPanel     bool     `json:"managedByPanel,omitempty"`
-	Reason             string   `json:"reason,omitempty"`
+	Supported          bool                       `json:"supported"`
+	Enabled            bool                       `json:"enabled"`
+	ServiceRunning     bool                       `json:"serviceRunning"`
+	Listening          bool                       `json:"listening"`
+	PreferredProtocol  string                     `json:"preferredProtocol,omitempty"`
+	AvailableProtocols []string                   `json:"availableProtocols,omitempty"`
+	ProvisionState     string                     `json:"provisionState,omitempty"`
+	ManagedByPanel     bool                       `json:"managedByPanel,omitempty"`
+	Reason             string                     `json:"reason,omitempty"`
+	RDP                *DesktopProtocolCapability `json:"rdp,omitempty"`
+	VNC                *DesktopProtocolCapability `json:"vnc,omitempty"`
+}
+
+// DesktopProtocolCapability is the agent's bounded, local observation for one
+// remote desktop protocol. It intentionally contains no credentials or target
+// addresses; the panel derives the loopback target from the reported port.
+type DesktopProtocolCapability struct {
+	Supported      bool   `json:"supported"`
+	Enabled        bool   `json:"enabled"`
+	ServiceRunning bool   `json:"serviceRunning"`
+	Listener       bool   `json:"listener"`
+	Installed      bool   `json:"installed"`
+	Running        bool   `json:"running"`
+	Port           int    `json:"port,omitempty"`
+	Provider       string `json:"provider,omitempty"`
+	Reason         string `json:"reason,omitempty"`
 }
 
 // FileRequest is a capability-scoped file operation carried only inside an
@@ -152,9 +169,10 @@ type RegisterRequest struct {
 	Identity          Identity `json:"identity"`
 }
 type RegisterResponse struct {
-	AgentID    string `json:"agentId"`
-	HostID     string `json:"hostId"`
-	Credential string `json:"credential"`
+	AgentID         string `json:"agentId"`
+	HostID          string `json:"hostId"`
+	Credential      string `json:"credential"`
+	RelayCredential string `json:"relayCredential,omitempty"`
 }
 type HeartbeatRequest struct {
 	Envelope `json:"envelope"`
@@ -311,6 +329,7 @@ type TunnelFrame struct {
 	Type        string          `json:"type"`
 	SessionID   string          `json:"sessionId,omitempty"`
 	RequestID   string          `json:"requestId,omitempty"`
+	Generation  uint64          `json:"generation,omitempty"`
 	ChannelType string          `json:"channelType,omitempty"`
 	Purpose     string          `json:"purpose,omitempty"`
 	Sequence    uint64          `json:"sequence,omitempty"`

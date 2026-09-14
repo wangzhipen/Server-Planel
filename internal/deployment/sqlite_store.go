@@ -161,8 +161,21 @@ func (s *SQLiteStore) Update(ctx context.Context, task Task) (Task, error) {
 	if err := s.ready(); err != nil {
 		return Task{}, err
 	}
-	expectedUpdated := task.UpdatedAt
-	hasCAS := !expectedUpdated.IsZero()
+	// Callers advance status and UpdatedAt before persisting the transition.
+	// The store records the persisted CAS values on every read. They survive a
+	// caller changing status and UpdatedAt in memory, while still rejecting a
+	// concurrent writer. For callers that construct a Task directly, fall back
+	// to one read before the atomic update.
+	expectedStatus := task.expectedStatus
+	expectedUpdated := task.expectedUpdatedAt
+	if expectedStatus == "" || expectedUpdated.IsZero() {
+		current, currentErr := s.Get(ctx, task.ID)
+		if currentErr != nil {
+			return Task{}, currentErr
+		}
+		expectedStatus = current.Status
+		expectedUpdated = current.UpdatedAt
+	}
 	if task.UpdatedAt.IsZero() {
 		task.UpdatedAt = time.Now().UTC()
 	}
@@ -174,11 +187,8 @@ func (s *SQLiteStore) Update(ctx context.Context, task Task) (Task, error) {
 	// UpdatedAt is the optimistic-concurrency token read by the caller. A
 	// stale worker must not overwrite a newer terminal result or rollback.
 	query := `UPDATE deployment_tasks SET status=?,phase=?,progress=?,error=?,rollback_available=?,recovery_state=?,pre_state=?,applied_steps=?,rollback_steps=?,updated_at=? WHERE id=? AND status=?`
-	args := []any{task.Status, task.Phase, task.Progress, task.Error, boolInt(task.RollbackAvailable), task.RecoveryState, preState, appliedSteps, rollbackSteps, task.UpdatedAt.Format(time.RFC3339Nano), task.ID, task.Status}
-	if hasCAS {
-		query += ` AND updated_at=?`
-		args = append(args, expectedUpdated.Format(time.RFC3339Nano))
-	}
+	args := []any{task.Status, task.Phase, task.Progress, task.Error, boolInt(task.RollbackAvailable), task.RecoveryState, preState, appliedSteps, rollbackSteps, task.UpdatedAt.Format(time.RFC3339Nano), task.ID, expectedStatus, expectedUpdated.Format(time.RFC3339Nano)}
+	query += ` AND updated_at=?`
 	result, err := s.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return Task{}, err
@@ -188,7 +198,7 @@ func (s *SQLiteStore) Update(ctx context.Context, task Task) (Task, error) {
 		if latestErr != nil {
 			return Task{}, latestErr
 		}
-		if latest.Status != task.Status || (hasCAS && !latest.UpdatedAt.Equal(expectedUpdated)) {
+		if latest.Status != task.Status || !latest.UpdatedAt.Equal(expectedUpdated) {
 			return Task{}, ErrTaskConflict
 		}
 		return latest, ErrTaskConflict
@@ -267,6 +277,8 @@ func scanDeploymentTask(row scanner) (Task, error) {
 	}
 	task.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
 	task.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updated)
+	task.expectedStatus = task.Status
+	task.expectedUpdatedAt = task.UpdatedAt
 	_ = json.Unmarshal([]byte(preStateJSON), &task.PreState)
 	_ = json.Unmarshal([]byte(appliedStepsJSON), &task.AppliedSteps)
 	_ = json.Unmarshal([]byte(rollbackStepsJSON), &task.RollbackSteps)

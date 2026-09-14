@@ -2,15 +2,17 @@ package agentclient
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"net/url"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
-	"github.com/gorilla/websocket"
+	"github.com/dapenginfo/server-panel-v4/internal/relay"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
 )
 
 // RunTunnel establishes the Agent-owned WS connection and reconnects with a
@@ -19,6 +21,8 @@ import (
 type TunnelHandler func(context.Context, protocol.TunnelFrame, func(protocol.TunnelFrame) error)
 
 type TunnelStatus string
+
+const relayCredentialRefreshWindow = time.Minute
 
 const (
 	TunnelDisconnected       TunnelStatus = "disconnected"
@@ -95,21 +99,41 @@ func (s *TunnelSupervisor) run(ctx context.Context) error {
 	}
 	delay := time.Second
 	for {
+		if len(s.config.RelayEndpoints) > 0 && relayCredentialNeedsRefresh(s.config.RelayCredential, time.Now().UTC()) {
+			if err := s.refreshRelayCredential(ctx); err != nil {
+				s.lastError.Store(string(remoteCode(err)))
+				s.status.Store(TunnelAuthenticationFail)
+				return err
+			}
+			s.lastError.Store("relay credential refreshed")
+		}
 		s.status.Store(TunnelConnecting)
 		err := runTunnelOnce(ctx, s.config, s.handle, func() { s.status.Store(TunnelConnected) })
 		if err == nil || errors.Is(err, context.Canceled) {
 			return err
 		}
-		s.lastError.Store(err.Error())
+		s.lastError.Store(string(remoteCode(err)))
 		if isAuthenticationError(err) {
-			s.status.Store(TunnelAuthenticationFail)
+			// Signed Relay credentials survive a broker restart and are refreshed
+			// proactively near expiry. A 401 remains a bounded recovery path for
+			// revoked, rotated, or legacy opaque credentials.
+			if len(s.config.RelayEndpoints) > 0 {
+				if refreshErr := s.refreshRelayCredential(ctx); refreshErr == nil {
+					s.lastError.Store("relay credential refreshed")
+					s.status.Store(TunnelBackoff)
+				} else {
+					s.status.Store(TunnelAuthenticationFail)
+				}
+			} else {
+				s.status.Store(TunnelAuthenticationFail)
+			}
 		} else {
 			s.status.Store(TunnelBackoff)
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(delay):
+		case <-time.After(backoffDelay(delay)):
 		}
 		if delay < 30*time.Second {
 			delay *= 2
@@ -120,9 +144,39 @@ func (s *TunnelSupervisor) run(ctx context.Context) error {
 	}
 }
 
+func relayCredentialNeedsRefresh(value string, now time.Time) bool {
+	expires, ok := relay.CredentialExpiry(value)
+	return ok && !now.Add(relayCredentialRefreshWindow).Before(expires)
+}
+
+func (s *TunnelSupervisor) refreshRelayCredential(ctx context.Context) error {
+	var (
+		identity protocol.Identity
+		err      error
+	)
+	if s.config.Identity != nil {
+		identity = *s.config.Identity
+	} else {
+		identity, err = Identity()
+		if err != nil {
+			return err
+		}
+	}
+	client, err := NewHTTPClient(s.config)
+	if err != nil {
+		return err
+	}
+	credential, err := RefreshRelayCredential(ctx, client, s.config, identity)
+	if err != nil {
+		return err
+	}
+	s.config.RelayCredential = credential
+	return nil
+}
+
 func isAuthenticationError(err error) bool {
 	value := strings.ToLower(err.Error())
-	return strings.Contains(value, "401") || strings.Contains(value, "unauthorized") || strings.Contains(value, "credential rejected")
+	return strings.Contains(value, "401") || strings.Contains(value, "unauthorized") || strings.Contains(value, "credential rejected") || strings.Contains(value, "auth_failed") || strings.Contains(value, "authentication rejected")
 }
 
 func RunTunnel(ctx context.Context, config Config, handle TunnelHandler) error {
@@ -134,76 +188,23 @@ func RunTunnel(ctx context.Context, config Config, handle TunnelHandler) error {
 }
 
 func runTunnelOnce(ctx context.Context, config Config, handle TunnelHandler, onConnected func()) error {
-	endpoint, err := tunnelURL(config)
-	if err != nil {
-		return err
+	return runTunnelOnceWithFallback(ctx, config, handle, onConnected)
+}
+
+func remoteCode(err error) remote.NetworkErrorCode {
+	return remote.NetworkCode(err)
+}
+
+func backoffDelay(delay time.Duration) time.Duration {
+	if delay <= 0 {
+		return time.Second
 	}
-	header := make(map[string][]string)
-	header["Authorization"] = []string{"Agent " + config.Credential}
-	dialer := websocket.Dialer{HandshakeTimeout: 15 * time.Second}
-	ws, response, err := dialer.DialContext(ctx, endpoint, header)
-	if response != nil && response.Body != nil {
-		_ = response.Body.Close()
+	var raw [8]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return delay
 	}
-	if err != nil {
-		return err
-	}
-	if onConnected != nil {
-		onConnected()
-	}
-	defer ws.Close()
-	ws.SetReadLimit(1 << 20)
-	var writeMu sync.Mutex
-	write := func(frame protocol.TunnelFrame) error {
-		writeMu.Lock()
-		defer writeMu.Unlock()
-		_ = ws.SetWriteDeadline(time.Now().Add(15 * time.Second))
-		return ws.WriteJSON(frame)
-	}
-	ticker := time.NewTicker(25 * time.Second)
-	defer ticker.Stop()
-	stopHeartbeat := make(chan struct{})
-	defer close(stopHeartbeat)
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				_ = ws.Close()
-				return
-			case <-stopHeartbeat:
-				return
-			case <-ticker.C:
-				if write(protocol.TunnelFrame{Type: "ping"}) != nil {
-					_ = ws.Close()
-					return
-				}
-			}
-		}
-	}()
-	for {
-		_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
-		var frame protocol.TunnelFrame
-		if err := ws.ReadJSON(&frame); err != nil {
-			return err
-		}
-		if frame.Type == "pong" {
-			continue
-		}
-		if handle == nil {
-			if err := write(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "agent operation handler is unavailable"}); err != nil {
-				return err
-			}
-			continue
-		}
-		// A tunnel is an ordered protocol stream. File open/begin/chunk/finalize
-		// frames share session-local state and must be dispatched in wire order.
-		handle(ctx, frame, write)
-	}
+	value := float64(binary.BigEndian.Uint64(raw[:])%1000) / 1000
+	return time.Duration(float64(delay) * (0.875 + value*0.25))
 }
 
 func tunnelURL(config Config) (string, error) {

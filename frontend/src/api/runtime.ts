@@ -36,10 +36,11 @@ export interface RuntimeContractState {
 export const FRONTEND_HASH =
   import.meta.env.VITE_FRONTEND_HASH || "development";
 
-export async function getRuntimeManifest(): Promise<RuntimeManifest> {
+export async function getRuntimeManifest(signal?: AbortSignal): Promise<RuntimeManifest> {
   const response = await fetch("/api/v8/runtime", {
     credentials: "include",
     cache: "no-store",
+    signal,
     headers: { Accept: "application/json" },
   });
   if (!response.ok)
@@ -53,6 +54,7 @@ export async function getRuntimeManifest(): Promise<RuntimeManifest> {
       {
         credentials: "include",
         cache: "no-store",
+        signal,
         headers: { Accept: "application/json" },
       },
     );

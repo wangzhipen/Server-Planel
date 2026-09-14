@@ -133,6 +133,27 @@ func TestRegistrationTokenIsOneTimeBoundAndHasTTL(t *testing.T) {
 		t.Fatalf("expired=%v", err)
 	}
 }
+
+func TestIssueReenrollmentPreservesAgentIdentityAndAssets(t *testing.T) {
+	repository, database, now := newTestRepository(t)
+	defer database.Close()
+	created := now.Format(time.RFC3339Nano)
+	if _, err := database.Exec(`INSERT INTO agents (agent_id,host_id,version,status,created_at,updated_at) VALUES ('stable-agent','agent-host','v7','offline',?,?)`, created, created); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.Exec(`INSERT INTO agent_assets (agent_id,machine_id,reported_ips_json,observed_remote_ip,updated_at) VALUES ('stable-agent','machine-123','[]','192.0.2.1',?)`, created); err != nil {
+		t.Fatal(err)
+	}
+	record, id, token, err := repository.Issue(context.Background(), agentHost(), time.Minute)
+	if err != nil || id != "stable-agent" || record.AgentID != "stable-agent" || token == "" {
+		t.Fatalf("reenrollment=%#v id=%q tokenPresent=%v err=%v", record, id, token != "", err)
+	}
+	var machine string
+	if err := database.QueryRow("SELECT machine_id FROM agent_assets WHERE agent_id='stable-agent'").Scan(&machine); err != nil || machine != "machine-123" {
+		t.Fatalf("asset identity=%q err=%v", machine, err)
+	}
+}
+
 func TestAgentCredentialHeartbeatMetricsAndOfflineRecovery(t *testing.T) {
 	repository, database, now := newTestRepository(t)
 	defer database.Close()
@@ -170,6 +191,38 @@ func TestAgentCredentialHeartbeatMetricsAndOfflineRecovery(t *testing.T) {
 	record, err = repository.ByHost(context.Background(), "agent-host")
 	if err != nil || record.Status != "online" {
 		t.Fatalf("reconnect=%#v %v", record, err)
+	}
+}
+
+func TestAgentCredentialRotationAndRevocation(t *testing.T) {
+	repository, database, _ := newTestRepository(t)
+	defer database.Close()
+	_, id, token, err := repository.Issue(context.Background(), agentHost(), time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registered, err := repository.Register(context.Background(), registration(id, "agent-host", token), agentHost())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rotated, err := repository.RotateCredential(context.Background(), id, "agent-host")
+	if err != nil || rotated == registered.Credential || rotated == "" {
+		t.Fatalf("rotated=%q err=%v", rotated, err)
+	}
+	if _, err := repository.Authenticate(context.Background(), id, registered.Credential, "agent-host"); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("old credential accepted: %v", err)
+	}
+	if _, err := repository.Authenticate(context.Background(), id, rotated, "agent-host"); err != nil {
+		t.Fatalf("rotated credential rejected: %v", err)
+	}
+	if err := repository.RevokeCredential(context.Background(), id, "agent-host"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.Authenticate(context.Background(), id, rotated, "agent-host"); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("revoked credential accepted: %v", err)
+	}
+	if _, err := repository.RotateCredential(context.Background(), id, "agent-host"); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("revoked agent credential rotated: %v", err)
 	}
 }
 

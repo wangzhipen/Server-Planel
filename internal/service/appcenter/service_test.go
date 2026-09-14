@@ -2,12 +2,14 @@ package appcenter
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	coreapp "github.com/dapenginfo/server-panel-v4/internal/appcenter"
 	coredeployment "github.com/dapenginfo/server-panel-v4/internal/deployment"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/migration"
 )
 
 type appHostAccess struct{ host hosts.Host }
@@ -86,10 +88,78 @@ func TestInstallStoresOnlySecretMetadata(t *testing.T) {
 	}
 }
 
+func TestInstallClaimsDurableLeaseAfterCreatingInstance(t *testing.T) {
+	database, err := migration.Open(filepath.Join(t.TempDir(), "panel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	deployment := &appDeploymentStub{env: coredeployment.Environment{DockerInstalled: true, DockerRunning: true, ComposeAvailable: true, ComposeCommand: "docker compose"}}
+	service := NewService(coreapp.NewOfficialTemplateRepository(), coreapp.NewSQLiteInstanceRepository(database.Database()), coreapp.NewSQLiteSecretVault(database.Database(), nil), appHostAccess{host: hosts.Host{ID: "host-1", Enabled: true}}, deployment, appDockerStub{}, nil)
+	if _, _, err := service.Install(context.Background(), hosts.User{ID: "admin", Role: "admin"}, InstallInput{TemplateID: "nginx", HostID: "host-1", Confirm: true}); err != nil {
+		t.Fatalf("durable SQLite install failed before deployment: %v", err)
+	}
+}
+
 func TestActionRequiresConfirmation(t *testing.T) {
 	service := NewService(coreapp.NewOfficialTemplateRepository(), coreapp.NewMemoryInstanceRepository(), coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "host-1", Enabled: true}}, &appDeploymentStub{env: coredeployment.Environment{}}, appDockerStub{}, nil)
 	_, _, err := service.Action(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "missing", ActionInput{Action: "restart"})
 	if err != coreapp.ErrConfirmation {
 		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestGetInstanceDoesNotDereferenceTaskDuringUninstall(t *testing.T) {
+	repository := coreapp.NewMemoryInstanceRepository()
+	_, err := repository.Create(context.Background(), coreapp.AppInstance{
+		ID:               "instance-uninstalling",
+		TemplateID:       "nginx",
+		TemplateVersion:  "1.27.1",
+		HostID:           "host-1",
+		Status:           coreapp.InstanceUninstalling,
+		DeploymentTaskID: "task-already-removed",
+		RuntimeType:      "docker-compose",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(coreapp.NewOfficialTemplateRepository(), repository, coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "host-1", Enabled: true}}, &appDeploymentStub{env: coredeployment.Environment{}}, appDockerStub{}, nil)
+	item, err := service.GetInstance(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "instance-uninstalling")
+	if err != nil {
+		t.Fatalf("uninstalling instance should remain readable after its task is gone: %v", err)
+	}
+	if item.Status != coreapp.InstanceUninstalling {
+		t.Fatalf("status=%q", item.Status)
+	}
+}
+
+func TestGetInstanceReconcilesDeploymentHistory(t *testing.T) {
+	repository := coreapp.NewMemoryInstanceRepository()
+	instance, err := repository.Create(context.Background(), coreapp.AppInstance{
+		ID:               "instance-history",
+		TemplateID:       "nginx",
+		TemplateVersion:  "1.27.1",
+		HostID:           "host-1",
+		Status:           coreapp.InstanceInstalling,
+		DeploymentTaskID: "task-completed",
+		RuntimeType:      "docker-compose",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = repository.AddDeployment(context.Background(), coreapp.AppDeployment{InstanceID: instance.ID, TaskID: "task-completed", Operation: "install", Status: string(coredeployment.Checking)}); err != nil {
+		t.Fatal(err)
+	}
+	deployment := &appDeploymentStub{env: coredeployment.Environment{}, task: coredeployment.Task{ID: "task-completed", Status: coredeployment.Completed}}
+	service := NewService(coreapp.NewOfficialTemplateRepository(), repository, coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "host-1", Enabled: true}}, deployment, appDockerStub{}, nil)
+	if _, err = service.GetInstance(context.Background(), hosts.User{ID: "admin", Role: "admin"}, instance.ID); err != nil {
+		t.Fatal(err)
+	}
+	history, err := repository.ListDeployments(context.Background(), instance.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(history) != 1 || history[0].Status != string(coredeployment.Completed) {
+		t.Fatalf("history=%+v", history)
 	}
 }

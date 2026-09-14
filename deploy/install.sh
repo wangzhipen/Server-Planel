@@ -14,7 +14,7 @@
 # /etc/server-panel.env which is generated once with safe defaults.
 set -euo pipefail
 
-RELEASE=${RELEASE:-v8.8.1}
+RELEASE=${RELEASE:-development}
 BASE=/opt/server-panel
 DATA=/var/lib/server-panel
 LOG=/var/log/server-panel

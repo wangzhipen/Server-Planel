@@ -15,6 +15,7 @@ import {
   Globe2,
   LayoutDashboard,
   ListTodo,
+  Monitor,
   Network,
   PackageCheck,
   Puzzle,
@@ -42,6 +43,7 @@ export type RouteKey =
   | "software"
   | "cron"
   | "network"
+  | "penetration"
   | "docker"
   | "compose"
   | "websites"
@@ -51,6 +53,7 @@ export type RouteKey =
   | "apps"
   | "plugins"
   | "ai"
+  | "desktop"
   | "diagnostic"
   | "mcp"
   | "tasks"
@@ -59,14 +62,13 @@ export type RouteKey =
   | "settings";
 
 /** The stable product navigation. Feature routes remain linkable but do not
- * compete with the seven primary product areas. */
+ * compete with the six primary product areas. */
 export const PRIMARY_NAV_KEYS = [
   "dashboard",
   "hosts",
   "apps",
   "monitor",
   "tasks",
-  "mcp",
   "settings",
 ] as const satisfies readonly RouteKey[];
 
@@ -185,6 +187,14 @@ export const APP_ROUTES: AppRoute[] = [
     icon: Network,
   },
   {
+    key: "penetration",
+    labelKey: "nav.penetration.label",
+    descriptionKey: "nav.penetration.description",
+    path: "/penetration",
+    icon: Network,
+    navHidden: true,
+  },
+  {
     key: "docker",
     labelKey: "nav.docker.label",
     descriptionKey: "nav.docker.description",
@@ -249,6 +259,17 @@ export const APP_ROUTES: AppRoute[] = [
     navHidden: true,
   },
   {
+    key: "desktop",
+    labelKey: "nav.desktop.label",
+    descriptionKey: "nav.desktop.description",
+    titleKey: "remoteDesktop.title",
+    path: "/remote-desktop",
+    icon: Monitor,
+    requiresHost: true,
+    requiresCapability: "remote_desktop",
+    navHidden: true,
+  },
+  {
     key: "diagnostic",
     labelKey: "nav.diagnostic.label",
     descriptionKey: "nav.diagnostic.description",
@@ -261,6 +282,7 @@ export const APP_ROUTES: AppRoute[] = [
     descriptionKey: "nav.extensions.description",
     path: "/mcp",
     icon: Workflow,
+    navHidden: true,
   },
   {
     key: "tasks",
@@ -328,6 +350,7 @@ export function routeFromPath(pathname: string): RouteKey {
   if (pathname.startsWith("/ports")) return "ports";
   if (pathname.startsWith("/cron")) return "cron";
   if (pathname.startsWith("/network")) return "network";
+  if (pathname.startsWith("/penetration")) return "penetration";
   if (pathname.startsWith("/docker")) return "docker";
   if (pathname.startsWith("/compose")) return "compose";
   if (pathname.startsWith("/websites")) return "websites";
@@ -338,6 +361,7 @@ export function routeFromPath(pathname: string): RouteKey {
   if (pathname.startsWith("/users")) return "users";
   if (pathname.startsWith("/settings")) return "settings";
   if (pathname.startsWith("/ai")) return "ai";
+  if (pathname.startsWith("/remote-desktop")) return "desktop";
   if (pathname.startsWith("/diagnostic")) return "diagnostic";
   if (pathname.startsWith("/services")) return "services";
   if (pathname.startsWith("/software")) return "software";
@@ -358,7 +382,7 @@ export function aiContextFromPath(pathname: string, fallback: RouteKey): RouteKe
   const valid: RouteKey[] = [
     "dashboard", "monitor", "terminal", "files", "transfers", "services",
     "processes", "ports", "software", "cron", "network", "docker", "compose",
-    "websites", "database", "backups", "apps", "diagnostic",
+    "websites", "database", "backups", "apps", "diagnostic", "penetration", "desktop",
   ];
   return valid.includes(normalized as RouteKey) ? normalized as RouteKey : fallback;
 }
@@ -367,18 +391,18 @@ export function settingsSectionFromPath(pathname: string) {
   const relative = appRelativePath(pathname);
   const match = relative.match(/^\/settings(?:\/([^/]+))?/);
   const section = match?.[1];
-  return section === "appearance" || section === "runtime" || section === "agent" || section === "ai" ? section : "general";
+  return section === "appearance" || section === "runtime" || section === "agent" || section === "ai" || section === "members" || section === "credentials" || section === "notifications" || section === "security" || section === "advanced" || section === "about" ? section : "general";
 }
 
 export function routeMetadata(route: AppRoute, pathname = "") {
   const capabilityByRoute: Partial<Record<RouteKey, string>> = {
-    monitor: "monitoring", terminal: "terminal", files: "files", services: "services", processes: "processes", ports: "network", software: "software", cron: "cron", network: "network", docker: "docker", compose: "docker", websites: "website", database: "database", backups: "backup", diagnostic: "monitoring",
+    monitor: "monitoring", terminal: "terminal", files: "files", services: "services", processes: "processes", ports: "network", software: "software", cron: "cron", network: "network", docker: "docker", compose: "docker", websites: "website", database: "database", backups: "backup", diagnostic: "monitoring", desktop: "remote_desktop",
   };
   return {
     ...route,
     titleKey: route.titleKey || route.labelKey,
     navGroup: route.navGroup || (route.key === "settings" ? "settings" : "workspace"),
-    requiresHost: route.requiresHost ?? ["monitor", "terminal", "files", "services", "processes", "ports", "software", "cron", "network", "docker", "compose", "websites", "database", "backups", "diagnostic"].includes(route.key),
+    requiresHost: route.requiresHost ?? ["monitor", "terminal", "files", "services", "processes", "ports", "software", "cron", "network", "docker", "compose", "websites", "database", "backups", "diagnostic", "desktop"].includes(route.key),
     requiresCapability: route.requiresCapability || capabilityByRoute[route.key],
     settingsSection: route.key === "settings" ? settingsSectionFromPath(pathname) : undefined,
   };

@@ -31,6 +31,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import { normalizeTaskProgress } from "@/lib/task-progress";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { formatNumber, formatTimestamp } from "@/lib/formatters";
@@ -424,7 +425,7 @@ function ReliabilityPanel({
   const job = (restoreJob || backupJob) as unknown as Record<string, unknown> | undefined;
   const status = String(task?.status || job?.state || "pending");
   const phase = String(job?.phase || task?.phase || status);
-  const progress = Number(job?.progress ?? task?.progress ?? 0);
+  const progress = normalizeTaskProgress(job?.progress ?? task?.progress);
   const active = ["queued", "pending", "preparing", "running", "uploading", "verifying", "backing_up_current", "restoring", "cancelling", "rolling_back"].includes(status.toLowerCase());
   const cancellable = job?.cancellable === true && active && status.toLowerCase() !== "cancelling";
   const retryable = job?.retryable === true;
@@ -434,7 +435,7 @@ function ReliabilityPanel({
   const completedSteps = Array.isArray(restoreJob?.completedSteps) ? restoreJob.completedSteps.map(String).join(" → ") : "";
   return <Card className={manual ? "border-red-300 bg-red-50" : "border-blue-200 bg-blue-50"}>
     <CardHeader className="pb-3"><CardTitle className="flex items-center justify-between gap-3 text-base"><span>可靠性任务状态</span><StatusBadge status={status} /></CardTitle><CardDescription>共享 Task Center 执行；取消只在安全边界生效，重试创建新 Attempt，旧任务保持只读。</CardDescription></CardHeader>
-    <CardContent className="space-y-3 text-sm"><div className="flex items-center justify-between gap-3"><span>当前阶段：{phase}</span><span className="font-medium">Attempt {attempt} · {Math.max(0, Math.min(100, progress))}%</span></div><Progress value={progress} />
+    <CardContent className="space-y-3 text-sm"><div className="flex items-center justify-between gap-3"><span>当前阶段：{phase}</span><span className="font-medium">Attempt {attempt} · {progress === undefined ? "等待后端进度" : `${progress}%`}</span></div><Progress value={progress} />
       {Boolean(job?.currentStep) && <p className="text-muted-foreground">当前步骤：{String(job?.currentStep)}</p>}
       {completedSteps && <p className="text-muted-foreground">已完成步骤：{completedSteps}</p>}
       {Boolean(job?.safeMessage) && <p>{String(job?.safeMessage)}</p>}

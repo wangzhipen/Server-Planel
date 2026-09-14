@@ -35,16 +35,22 @@ const (
 // Snapshot describes the last observed transport state for one host. A zero
 // snapshot means the host has not been observed by this process yet.
 type Snapshot struct {
-	HostID        string    `json:"hostId"`
-	Status        Status    `json:"status"`
-	AgentStatus   Status    `json:"agentStatus"`
-	SSHStatus     Status    `json:"sshStatus"`
-	AgentID       string    `json:"agentId,omitempty"`
-	LatencyMS     int64     `json:"latencyMs,omitempty"`
-	LastSuccessAt time.Time `json:"lastSuccessAt,omitempty"`
-	LastFailureAt time.Time `json:"lastFailureAt,omitempty"`
-	UpdatedAt     time.Time `json:"updatedAt"`
-	LastErrorCode string    `json:"lastErrorCode,omitempty"`
+	HostID          string        `json:"hostId"`
+	Status          Status        `json:"status"`
+	AgentStatus     Status        `json:"agentStatus"`
+	SSHStatus       Status        `json:"sshStatus"`
+	AgentID         string        `json:"agentId,omitempty"`
+	LatencyMS       int64         `json:"latencyMs,omitempty"`
+	LastSuccessAt   time.Time     `json:"lastSuccessAt,omitempty"`
+	LastFailureAt   time.Time     `json:"lastFailureAt,omitempty"`
+	UpdatedAt       time.Time     `json:"updatedAt"`
+	LastErrorCode   string        `json:"lastErrorCode,omitempty"`
+	ConnectionPath  string        `json:"connectionPath,omitempty"`
+	Transport       TransportKind `json:"transport,omitempty"`
+	RelayNode       string        `json:"relayNode,omitempty"`
+	LastHeartbeatAt time.Time     `json:"lastHeartbeatAt,omitempty"`
+	Generation      uint64        `json:"generation,omitempty"`
+	FallbackReason  string        `json:"fallbackReason,omitempty"`
 }
 
 // Manager is the only transport seam required by long-lived V8 channels.
@@ -56,6 +62,11 @@ type Manager struct {
 	SSH      remote.Connector
 	Sessions *agentsession.Manager
 	Tunnel   *agenttunnel.Manager
+	// Connectivity and Leases are the shared decision/state seams for new V8
+	// remote channels. Existing SSH and Agent fields remain for compatibility
+	// with the mature handlers, while callers converge on this Manager.
+	Connectivity *AgentConnectionManager
+	Leases       *LeaseManager
 
 	mu           sync.RWMutex
 	states       map[string]Snapshot
@@ -64,13 +75,40 @@ type Manager struct {
 }
 
 func New(sshConnector remote.Connector, sessions *agentsession.Manager, tunnel *agenttunnel.Manager) *Manager {
-	m := &Manager{SSH: sshConnector, Sessions: sessions, Tunnel: tunnel, states: map[string]Snapshot{}, agentHosts: map[string]string{}}
+	m := &Manager{SSH: sshConnector, Sessions: sessions, Tunnel: tunnel, Connectivity: NewAgentConnectionManager(), Leases: NewLeaseManager(LeaseLimits{}), states: map[string]Snapshot{}, agentHosts: map[string]string{}}
 	if tunnel != nil {
 		tunnel.SetStateHandler(func(agentID, hostID string, online bool) {
 			m.ObserveAgent(hostID, agentID, online, 0, nil)
 		})
 	}
 	return m
+}
+
+// TransportPlan is the single plan entry point for terminal, files, desktop
+// and TCP callers. It records the decision without probing or opening a
+// second connection; execution remains owned by the selected channel layer.
+func (m *Manager) TransportPlan(hostID string, directAgent, directSSH bool, relayEndpoints []string) (TransportPlan, error) {
+	if m == nil || m.Connectivity == nil {
+		return TransportPlan{}, ErrUnavailable
+	}
+	return m.Connectivity.Plan(hostID, directAgent, directSSH, relayEndpoints)
+}
+
+// AcquireLease reserves a bounded, user/host/Agent-owned tunnel before any
+// transport is opened. Handlers can release it on failure or heartbeat it
+// while the underlying session is active.
+func (m *Manager) AcquireLease(ctx context.Context, userID, hostID, agentID, channelType, target string, transport TransportKind) (TunnelLease, error) {
+	if m == nil || m.Leases == nil {
+		return TunnelLease{}, ErrUnavailable
+	}
+	return m.Leases.Acquire(ctx, userID, hostID, agentID, channelType, target, transport)
+}
+
+func (m *Manager) CloseLease(userID, sessionID string) error {
+	if m == nil || m.Leases == nil {
+		return ErrUnavailable
+	}
+	return m.Leases.Close(userID, sessionID)
 }
 
 // Connect delegates to the configured SSH connector and records only timing
@@ -100,13 +138,16 @@ func (m *Manager) OpenAgent(ctx context.Context, user hosts.User, hostID string,
 	m.mu.Lock()
 	m.agentHosts[session.AgentID] = hostID
 	m.mu.Unlock()
-	channel, err := m.Tunnel.Open(session)
+	channel, err := m.Tunnel.OpenContext(ctx, session)
 	if err != nil {
 		m.Sessions.Close(session.ID)
 		m.recordAgent(hostID, session.AgentID, time.Since(started), false, err)
 		return agentsession.Session{}, nil, err
 	}
 	m.recordAgent(hostID, session.AgentID, time.Since(started), true, nil)
+	if channel.IsRelay() {
+		m.recordRelay(hostID, session.AgentID, channel)
+	}
 	return session, channel, nil
 }
 
@@ -219,6 +260,8 @@ func (m *Manager) recordAgent(hostID, agentID string, latency time.Duration, onl
 	}
 	if online {
 		value.AgentStatus = Online
+		value.ConnectionPath = "agent"
+		value.Transport = TransportDirectAgent
 		value.LastSuccessAt = time.Now().UTC()
 		value.LastErrorCode = ""
 	} else {
@@ -231,6 +274,20 @@ func (m *Manager) recordAgent(hostID, agentID string, latency time.Duration, onl
 		value.LatencyMS = latency.Milliseconds()
 	}
 	value.Status = combine(value.AgentStatus, value.SSHStatus)
+	m.states[hostID] = value
+}
+
+func (m *Manager) recordRelay(hostID, agentID string, channel *agenttunnel.Channel) {
+	if hostID == "" || channel == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	value := m.states[hostID]
+	value.HostID, value.AgentID = hostID, agentID
+	value.AgentStatus, value.Status = Online, combine(Online, value.SSHStatus)
+	value.ConnectionPath, value.Transport = "relay", TransportRelayWSS
+	value.LastHeartbeatAt, value.UpdatedAt = time.Now().UTC(), time.Now().UTC()
 	m.states[hostID] = value
 }
 

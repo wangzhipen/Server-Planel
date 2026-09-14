@@ -3,6 +3,8 @@ package remote
 import (
 	"context"
 	"errors"
+	"strings"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -18,7 +20,8 @@ type RemoteDesktopService struct {
 	agents interface {
 		ByHost(context.Context, string) (agent.Record, error)
 	}
-	desktop *Desktop
+	desktop   *Desktop
+	transport interface{ Online(string) bool }
 }
 
 func NewRemoteDesktopService(authorizer interface {
@@ -43,6 +46,165 @@ func (s *RemoteDesktopService) Capability(ctx context.Context, user hosts.User, 
 	return capabilityFromProtocol(record.Identity.RemoteDesktop), nil
 }
 
+// SetTransportStatus wires the live Agent/Relay manager into the status
+// service. It is intentionally a tiny interface so the domain service does not
+// depend on the tunnel implementation.
+func (s *RemoteDesktopService) SetTransportStatus(value interface{ Online(string) bool }) {
+	if s != nil {
+		s.transport = value
+	}
+}
+
+func (s *RemoteDesktopService) Status(ctx context.Context, user hosts.User, hostID string, target DesktopTarget) (RemoteDesktopStatus, error) {
+	if s == nil || s.hosts == nil || s.agents == nil {
+		return RemoteDesktopStatus{}, errors.New("remote desktop service unavailable")
+	}
+	host, err := s.hosts.AuthorizeHost(user, hostID)
+	if err != nil {
+		return RemoteDesktopStatus{}, err
+	}
+	if target.Mode == "" {
+		target.Mode = TargetLocal
+	}
+	if target.Mode != TargetLocal && target.Mode != TargetLAN {
+		return RemoteDesktopStatus{HostID: hostID, Transport: strings.ToLower(strings.TrimSpace(host.ConnectionMode)), Target: target, State: "blocked", ReasonCode: ReasonTargetInvalid, Reason: "目标模式不符合桌面连接策略", UpdatedAt: time.Now().UTC()}, nil
+	}
+	// Validate an explicitly requested LAN target before reading the Agent
+	// record. This keeps malformed or unsafe destinations actionable even when
+	// the host is offline and the capability snapshot is unavailable.
+	portExplicit := target.Port > 0
+	status := RemoteDesktopStatus{HostID: hostID, Transport: strings.ToLower(strings.TrimSpace(host.ConnectionMode)), Target: target, State: "offline", ReasonCode: ReasonAgentOffline, UpdatedAt: time.Now().UTC()}
+	if target.Mode == TargetLocal {
+		status.Target.Host = "127.0.0.1"
+	}
+	if target.Mode == TargetLAN {
+		probe := target
+		if probe.Port == 0 {
+			probe.Port = 5900
+		}
+		probeProtocol := ProtocolVNC
+		if probe.Port == 3389 {
+			probeProtocol = ProtocolRDP
+		}
+		if _, targetErr := ResolveDesktopTarget(ctx, probe, probeProtocol, Capability{}); targetErr != nil {
+			status.State = "blocked"
+			status.ReasonCode = ReasonTargetInvalid
+			status.Reason = "目标地址或端口不符合桌面连接策略"
+			return status, nil
+		}
+	}
+	record, readErr := s.agents.ByHost(ctx, hostID)
+	if readErr != nil {
+		if !portExplicit {
+			status.Target.Port = 5900
+		}
+		return status, nil
+	}
+	status.AgentOnline = strings.EqualFold(record.Status, "online")
+	status.UpdatedAt = record.LastHeartbeat.UTC()
+	if status.UpdatedAt.IsZero() {
+		status.UpdatedAt = time.Now().UTC()
+	}
+	status.Revision = status.UpdatedAt.UnixNano()
+	if s.transport != nil {
+		status.RelayOnline = status.AgentOnline && s.transport.Online(record.AgentID)
+	}
+	capability := capabilityFromProtocol(record.Identity.RemoteDesktop)
+	status.RDP = capability.Protocols[ProtocolRDP]
+	status.VNC = capability.Protocols[ProtocolVNC]
+	status.RecommendedProtocol = capability.PreferredProtocol
+	if status.RecommendedProtocol == "" && target.Mode == TargetLAN {
+		status.RecommendedProtocol = ProtocolVNC
+	}
+	if status.RecommendedProtocol == "" {
+		status.RecommendedProtocol = ProtocolVNC
+	}
+	if target.Port == 3389 {
+		status.RecommendedProtocol = ProtocolRDP
+	} else if target.Port == 5900 || target.Port == 5901 {
+		status.RecommendedProtocol = ProtocolVNC
+	}
+	if target.Port == 0 {
+		target.Port = defaultDesktopPort(status.RecommendedProtocol, capability)
+		status.Target.Port = target.Port
+	}
+	if _, targetErr := ResolveDesktopTarget(ctx, target, status.RecommendedProtocol, capability); targetErr != nil {
+		status.State = "blocked"
+		status.ReasonCode = ReasonTargetInvalid
+		status.Reason = "目标地址或端口不符合桌面连接策略"
+		return status, nil
+	}
+	if !status.AgentOnline {
+		status.ReasonCode = ReasonAgentOffline
+		status.Reason = "Agent 当前不在线"
+		return status, nil
+	}
+	if !status.RelayOnline {
+		status.ReasonCode = ReasonRelayOffline
+		status.Reason = "Agent 通道当前不可用"
+		return status, nil
+	}
+	if target.Mode == TargetLAN {
+		status.DesktopReady = true
+		status.State = "ready"
+		status.ReasonCode = ReasonDesktopReady
+		status.Reason = "LAN 目标已通过服务端校验"
+		return status, nil
+	}
+	item, supported := capability.Protocols[status.RecommendedProtocol]
+	if !supported || !item.Supported {
+		status.ReasonCode, status.Reason = capabilityReason(capability, status.RecommendedProtocol)
+		return status, nil
+	}
+	if !item.Listener || !item.ServiceRunning {
+		status.ReasonCode = ReasonVNCListenerMissing
+		if status.RecommendedProtocol == ProtocolRDP {
+			status.ReasonCode = ReasonRDPUnsupported
+		}
+		status.Reason = item.Reason
+		return status, nil
+	}
+	status.DesktopReady = true
+	status.State = "ready"
+	status.ReasonCode = ReasonDesktopReady
+	status.Reason = "桌面服务已就绪"
+	return status, nil
+}
+
+func defaultDesktopPort(protocol DesktopProtocol, capability Capability) int {
+	if item, ok := capability.Protocols[protocol]; ok && item.Port > 0 {
+		return item.Port
+	}
+	if protocol == ProtocolRDP {
+		return 3389
+	}
+	return 5900
+}
+
+func capabilityReason(capability Capability, protocol DesktopProtocol) (string, string) {
+	if protocol == ProtocolRDP {
+		if item, ok := capability.Protocols[ProtocolRDP]; ok && item.Reason != "" {
+			return ReasonRDPUnsupported, item.Reason
+		}
+		return ReasonRDPUnsupported, "RDP 在当前主机上不可用"
+	}
+	if item, ok := capability.Protocols[ProtocolVNC]; ok {
+		if !item.Installed {
+			return ReasonVNCNotInstalled, item.Reason
+		}
+		if !item.ServiceRunning {
+			return ReasonVNCServiceStopped, item.Reason
+		}
+		if item.Reason != "" {
+			return ReasonVNCRFBFailed, item.Reason
+		}
+	}
+	if strings.Contains(strings.ToLower(capability.Reason), "gui") {
+		return ReasonNoGUI, capability.Reason
+	}
+	return ReasonVNCListenerMissing, capability.Reason
+}
+
 func capabilityFromProtocol(value protocol.RemoteDesktop) Capability {
 	protocols := make([]DesktopProtocol, 0, len(value.AvailableProtocols))
 	for _, item := range value.AvailableProtocols {
@@ -55,15 +217,70 @@ func capabilityFromProtocol(value protocol.RemoteDesktop) Capability {
 	if preferred != ProtocolRDP && preferred != ProtocolVNC && len(protocols) > 0 {
 		preferred = protocols[0]
 	}
-	return Capability{Supported: value.Supported, PreferredProtocol: preferred, AvailableProtocols: protocols, Reason: value.Reason}
+	desktopProtocols := map[DesktopProtocol]ProtocolCapability{}
+	if value.RDP != nil {
+		desktopProtocols[ProtocolRDP] = ProtocolCapability{Supported: value.RDP.Supported, Enabled: value.RDP.Enabled, ServiceRunning: value.RDP.ServiceRunning, Listener: value.RDP.Listener, Installed: value.RDP.Installed, Running: value.RDP.Running, Port: value.RDP.Port, Provider: value.RDP.Provider, Reason: value.RDP.Reason}
+	}
+	if value.VNC != nil {
+		desktopProtocols[ProtocolVNC] = ProtocolCapability{Supported: value.VNC.Supported, Enabled: value.VNC.Enabled, ServiceRunning: value.VNC.ServiceRunning, Listener: value.VNC.Listener, Installed: value.VNC.Installed, Running: value.VNC.Running, Port: value.VNC.Port, Provider: value.VNC.Provider, Reason: value.VNC.Reason}
+	}
+	if len(desktopProtocols) == 0 {
+		for _, item := range protocols {
+			port := 5900
+			provider := "vnc"
+			if item == ProtocolRDP {
+				port, provider = 3389, "windows-rdp"
+			}
+			desktopProtocols[item] = ProtocolCapability{Supported: true, Enabled: true, ServiceRunning: true, Listener: true, Running: true, Port: port, Provider: provider}
+		}
+	}
+	return Capability{Supported: value.Supported, PreferredProtocol: preferred, AvailableProtocols: protocols, Reason: value.Reason, Protocols: desktopProtocols}
 }
 
 func (s *RemoteDesktopService) ConnectAs(ctx context.Context, user hosts.User, hostID string, requested DesktopProtocol, credential Credential) (Session, error) {
+	return s.ConnectAsWithTarget(ctx, user, hostID, requested, credential, DesktopTarget{Mode: TargetLocal})
+}
+
+func (s *RemoteDesktopService) ConnectAsWithTarget(ctx context.Context, user hosts.User, hostID string, requested DesktopProtocol, credential Credential, target DesktopTarget) (Session, error) {
+	if s == nil || s.agents == nil {
+		return Session{}, ErrUnavailable
+	}
+	if target.Mode != "" && target.Mode != TargetLocal && target.Mode != TargetLAN {
+		return Session{}, ErrInvalidTarget
+	}
+	// Reject an unsafe LAN destination before checking liveness so callers get
+	// a deterministic 400 instead of an offline transport error.
+	if target.Mode == TargetLAN {
+		probeProtocol := requested
+		if probeProtocol == ProtocolAuto {
+			probeProtocol = ProtocolVNC
+			if target.Port == 3389 {
+				probeProtocol = ProtocolRDP
+			}
+		}
+		if _, targetErr := ResolveDesktopTarget(ctx, target, probeProtocol, Capability{}); targetErr != nil {
+			return Session{}, targetErr
+		}
+	}
+	record, err := s.agents.ByHost(ctx, hostID)
+	if err != nil || !strings.EqualFold(record.Status, "online") {
+		return Session{}, ErrUnavailable
+	}
+	if s.transport != nil && !s.transport.Online(record.AgentID) {
+		return Session{}, ErrUnavailable
+	}
 	capability, err := s.Capability(ctx, user, hostID)
 	if err != nil {
 		return Session{}, err
 	}
-	return s.desktop.Open(ctx, user, hostID, requested, capability, credential)
+	if target.Mode == TargetLAN && requested == ProtocolAuto {
+		if target.Port == 3389 {
+			capability.PreferredProtocol = ProtocolRDP
+		} else {
+			capability.PreferredProtocol = ProtocolVNC
+		}
+	}
+	return s.desktop.OpenWithTarget(ctx, user, hostID, requested, capability, credential, target)
 }
 
 // Connect is the minimal user-id entry point. Callers that have a role should
@@ -82,4 +299,36 @@ func (s *RemoteDesktopService) Get(userID, id string) (Session, error) {
 		return Session{}, errors.New("remote desktop service unavailable")
 	}
 	return s.desktop.Get(userID, id)
+}
+
+type ProvisionResult struct {
+	State   string
+	Message string
+}
+
+// Provision is fail-closed. Installing a desktop server requires a privileged,
+// platform-specific package workflow and is never silently performed by an
+// API call. Existing providers are reported as ready; otherwise callers get a
+// precise actionable state for the UI.
+func (s *RemoteDesktopService) Provision(ctx context.Context, user hosts.User, hostID string, provider DesktopProtocol, confirm bool) (ProvisionResult, error) {
+	if !confirm {
+		return ProvisionResult{State: "confirmation_required", Message: "desktop provisioning requires confirm=true"}, ErrProvisionUnavailable
+	}
+	if provider != ProtocolAuto && provider != ProtocolRDP && provider != ProtocolVNC {
+		return ProvisionResult{State: "unsupported_provider"}, ErrInvalidProtocol
+	}
+	capability, err := s.Capability(ctx, user, hostID)
+	if err != nil {
+		return ProvisionResult{}, err
+	}
+	if provider == ProtocolAuto {
+		provider = capability.PreferredProtocol
+	}
+	if item, ok := capability.Protocols[provider]; ok && item.Supported && item.Listener {
+		return ProvisionResult{State: "already_ready", Message: "desktop provider is already available"}, nil
+	}
+	if provider == ProtocolRDP {
+		return ProvisionResult{State: "rdp_service_required", Message: "enable an OS-supported RDP service before connecting"}, ErrProvisionUnavailable
+	}
+	return ProvisionResult{State: "vnc_server_required", Message: "install and configure a localhost VNC server, then refresh capabilities"}, ErrProvisionUnavailable
 }

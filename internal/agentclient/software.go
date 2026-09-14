@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -17,6 +19,21 @@ var errSoftwareInvalid = errors.New("software request is not allowed")
 
 const softwareHelperBinary = "/usr/local/bin/server-panel-agent"
 const softwareDefaultTargetDir = "/opt/server-panel/software"
+
+// helperBinaryPath returns the executable used for privileged self-dispatch.
+// Production keeps the stable /usr/local/bin path, while isolated Agent
+// instances (for example an acceptance fixture) can point at their own copy
+// without changing the global host filesystem. The value is deliberately
+// restricted to an absolute path whose basename is server-panel-agent so an
+// ambient environment cannot turn the sudo boundary into an arbitrary binary
+// launcher.
+func helperBinaryPath() string {
+	configured := strings.TrimSpace(os.Getenv("SERVER_PANEL_AGENT_HELPER_BINARY"))
+	if configured == "" || !filepath.IsAbs(configured) || filepath.Base(configured) != "server-panel-agent" || strings.ContainsAny(configured, "\r\n\t") {
+		return softwareHelperBinary
+	}
+	return filepath.Clean(configured)
+}
 
 var softwareCatalogIDs = map[string]struct{}{
 	"apache": {}, "openresty": {}, "php": {}, "java": {}, "python": {}, "nodejs": {}, "nginx": {}, "tomcat": {}, "mysql": {}, "mariadb": {}, "postgresql": {}, "mongodb": {}, "redis": {}, "memcached": {}, "rabbitmq": {}, "kafka": {}, "zookeeper": {}, "elasticsearch": {}, "docker": {}, "go": {}, "bun": {}, "git": {}, "docker-compose": {}, "supervisor": {}, "pm2": {}, "node-exporter": {}, "prometheus": {}, "grafana": {},
@@ -99,7 +116,7 @@ func softwareCommand(request protocol.SoftwareRequest) (string, []string, error)
 		return fixedSoftwarePackageCommand(request)
 	}
 	if runtime.GOOS == "linux" {
-		return "sudo", []string{"-n", softwareHelperBinary, "software-helper", request.Operation, strings.TrimSpace(request.Software), request.Version}, nil
+		return "sudo", []string{"-n", helperBinaryPath(), "software-helper", request.Operation, strings.TrimSpace(request.Software), request.Version}, nil
 	}
 	return fixedSoftwarePackageCommand(request)
 }

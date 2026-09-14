@@ -52,9 +52,9 @@ func linuxDesktopCapability() protocol.RemoteDesktop {
 		cap.Reason = "Linux GUI session is unavailable"
 		return cap
 	}
-	conn, err := net.DialTimeout("tcp", "127.0.0.1:5900", time.Second)
-	if err == nil {
-		_ = conn.Close()
+	vncPort, ready, _ := probeVNC([]int{5900, 5901})
+	cap.VNC = &protocol.DesktopProtocolCapability{Supported: ready, Enabled: ready, ServiceRunning: ready, Listener: ready, Installed: ready, Running: ready, Port: vncPort, Provider: "vnc"}
+	if ready {
 		cap.Supported = true
 		cap.Enabled = true
 		cap.ServiceRunning = true
@@ -63,7 +63,8 @@ func linuxDesktopCapability() protocol.RemoteDesktop {
 		cap.AvailableProtocols = []string{"vnc"}
 		return cap
 	}
-	cap.Reason = "No localhost VNC service is listening"
+	cap.Reason = "No localhost VNC service returned an RFB greeting"
+	cap.VNC.Reason = cap.Reason
 	return cap
 }
 

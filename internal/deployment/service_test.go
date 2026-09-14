@@ -2,6 +2,7 @@ package deployment
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"sync"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	pluginregistry "github.com/dapenginfo/server-panel-v4/internal/plugin"
+	_ "modernc.org/sqlite"
 )
 
 type fakeHostReader struct{ host hosts.Host }
@@ -99,6 +101,22 @@ type blockingExecutor struct {
 	rollback chan struct{}
 }
 
+// structuredRollbackExecutor exercises the persisted per-step rollback path.
+// SQLite uses optimistic concurrency, so every report must advance the task
+// version returned by Store.Update before the next report is written.
+type structuredRollbackExecutor struct{ fakeExecutor }
+
+func (e *structuredRollbackExecutor) RollbackSteps(_ context.Context, _ hosts.User, _ hosts.Host, task Task, _ func(string, string) error, report func(RollbackStep) error) error {
+	for _, step := range task.RollbackSteps {
+		step.Status = StepSkipped
+		step.Result = "test"
+		if err := report(step); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (e *blockingExecutor) Install(ctx context.Context, _ hosts.User, _ hosts.Host, _ Manifest, _ string, _ func(string, string) error) error {
 	close(e.started)
 	<-ctx.Done()
@@ -164,6 +182,45 @@ func TestDeploymentFailureAutomaticallyRollsBack(t *testing.T) {
 	_, rolledBack := executor.snapshot()
 	if terminal.Status != Failed || terminal.RollbackAvailable || !rolledBack {
 		t.Fatalf("automatic rollback did not complete: %+v", terminal)
+	}
+}
+
+func TestStructuredRollbackPersistsAllStepReportsWithSQLiteCAS(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	service := NewService(
+		fakeHostReader{host: hosts.Host{ID: "host-a", OS: "Ubuntu 24.04", ConnectionMode: "agent", Enabled: true}},
+		fakePluginReader{},
+		NewSQLiteStore(db),
+		StaticEnvironmentDetector{OS: "ubuntu", OSVersion: "24.04", PackageManager: "apt"},
+		&structuredRollbackExecutor{fakeExecutor: fakeExecutor{failInstall: true}},
+		nil,
+	)
+	task, err := service.Create(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "nginx-agent", "host-a", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.Start(context.Background(), hosts.User{ID: "admin", Role: "admin"}, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(150 * time.Millisecond)
+	terminal, getErr := service.Store.Get(context.Background(), task.ID)
+	if getErr != nil {
+		t.Fatal(getErr)
+	}
+	if terminal.Status != Failed || terminal.Phase != "failed" {
+		t.Fatalf("structured rollback did not reach terminal failure: %+v", terminal)
+	}
+	if len(terminal.RollbackSteps) == 0 {
+		t.Fatal("rollback steps were not persisted")
+	}
+	for _, step := range terminal.RollbackSteps {
+		if step.Status != StepSkipped {
+			t.Fatalf("rollback step %s was not persisted: %+v", step.ID, terminal.RollbackSteps)
+		}
 	}
 }
 

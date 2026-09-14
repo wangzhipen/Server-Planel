@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html/template"
 	"io"
 	"io/fs"
@@ -76,54 +77,57 @@ import (
 const sessionCookie = "panel_v4_session"
 
 type Services struct {
-	Database            *sql.DB
-	Auth                *auth.Service
-	Credentials         *credentials.Resolver
-	SSH                 *remote.SSHClient
-	HostKey             ssh.HostKeyCallback
-	Hosts               *hosts.AccessResolver
-	HostManager         *hosts.Service
-	Dashboard           *dashboard.Service
-	Operations          *hostoperations.Service
-	Audit               *audit.Service
-	StaticDir           string
-	StaticFS            fs.FS
-	ProxyPolicy         TrustedProxyPolicy
-	Monitor             monitoringCollector
-	Terminal            http.Handler
-	DirectFiles         http.Handler
-	Agents              *agent.Repository
-	AgentTunnel         *agenttunnel.Manager
-	AgentSessions       *agentsession.Manager
-	HostConnections     *hostconnection.Manager
-	Transfers           *transfer.Service
-	TransferCoordinator *transfer.Coordinator
-	RemoteDesktop       *remote.RemoteDesktopService
-	Software            *software.Service
-	Alerts              *alerts.Service
-	Settings            *settings.Service
-	AI                  *ai.Service
-	AIKnowledge         *aiops.KnowledgeStore
-	TaskCenter          *taskcenter.Service
-	LogCenter           *logcenter.Service
-	HealthChecks        *healthcheck.Service
-	Inventory           *inventory.Service
-	Backups             *backup.Service
-	BackupCenter        *backupcenter.Service
-	BackupPolicies      *backup.PolicyStore
-	License             *license.Service
-	Docker              *dockerservice.Service
-	DockerController    *dockerservice.Controller
-	DockerComposeRoots  []string
-	DatabaseService     *databaseservice.Service
-	DatabaseBackups     databaseservice.BackupStore
-	HostMeta            *hostmeta.Service
-	Plugins             *plugin.Service
-	Deployment          *deploymentv8service.Service
-	AppCenter           *appcenterv8service.Service
-	MCPRegistry         *mcp.Registry
-	MCP                 *mcp.Gateway
-	V8Only              bool
+	Database             *sql.DB
+	Auth                 *auth.Service
+	Credentials          *credentials.Resolver
+	SSH                  *remote.SSHClient
+	HostKey              ssh.HostKeyCallback
+	Hosts                *hosts.AccessResolver
+	HostManager          *hosts.Service
+	Dashboard            *dashboard.Service
+	Operations           *hostoperations.Service
+	Audit                *audit.Service
+	StaticDir            string
+	StaticFS             fs.FS
+	ProxyPolicy          TrustedProxyPolicy
+	Monitor              monitoringCollector
+	Terminal             http.Handler
+	DirectFiles          http.Handler
+	Agents               *agent.Repository
+	AgentTunnel          *agenttunnel.Manager
+	AgentSessions        *agentsession.Manager
+	HostConnections      *hostconnection.Manager
+	Transfers            *transfer.Service
+	TransferCoordinator  *transfer.Coordinator
+	RemoteDesktop        *remote.RemoteDesktopService
+	Software             *software.Service
+	Alerts               *alerts.Service
+	Settings             *settings.Service
+	AI                   *ai.Service
+	AIKnowledge          *aiops.KnowledgeStore
+	TaskCenter           *taskcenter.Service
+	LogCenter            *logcenter.Service
+	HealthChecks         *healthcheck.Service
+	Inventory            *inventory.Service
+	Backups              *backup.Service
+	BackupCenter         *backupcenter.Service
+	BackupPolicies       *backup.PolicyStore
+	License              *license.Service
+	Docker               *dockerservice.Service
+	DockerController     *dockerservice.Controller
+	DockerComposeRoots   []string
+	DatabaseService      *databaseservice.Service
+	DatabaseBackups      databaseservice.BackupStore
+	HostMeta             *hostmeta.Service
+	Plugins              *plugin.Service
+	RelayRegisterURL     string
+	RelayPanelCredential string
+	RelayTrustedCAPEM    string
+	Deployment           *deploymentv8service.Service
+	AppCenter            *appcenterv8service.Service
+	MCPRegistry          *mcp.Registry
+	MCP                  *mcp.Gateway
+	V8Only               bool
 }
 
 type monitoringCollector interface {
@@ -465,7 +469,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterDeploymentRoutes(gateway.API(), v8api.NewDeploymentHandler(s.services.Deployment))
 	v8api.RegisterAppCenterRoutes(gateway.API(), v8api.NewAppCenterHandler(s.services.AppCenter))
 	v8api.RegisterBackupRoutes(gateway.API(), v8api.NewBackupHandler(s.services.BackupCenter))
-	v8api.RegisterCredentialRoutes(gateway.API(), v8api.NewCredentialHandler(s.services.Credentials))
+	v8api.RegisterCredentialRoutes(gateway.API(), v8api.NewCredentialHandler(s.services.Credentials, s.services.Credentials))
 	var aiProviders interface {
 		List(context.Context) []ai.ProviderPublic
 		Get(context.Context, string) (ai.ProviderPublic, bool)
@@ -481,12 +485,18 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterWorkflowRoutes(gateway.API(), v8api.NewWorkflowHandler(s.services.TaskCenter, s.services.Transfers, s.services.TransferCoordinator, s.services.Auth, s.services.Hosts, s.services.Audit, s.services.Settings))
 	v8api.RegisterSoftwareRoutes(gateway.API(), v8api.NewSoftwareHandler(s.services.Software))
 	v8api.RegisterDatabaseRoutes(gateway.API(), v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter))
+	v8api.RegisterDesktopRoutes(gateway.API(), v8api.NewDesktopHandler(s.services.RemoteDesktop))
 	// Browser WebSockets use the same protected V8 gateway as HTTP requests.
 	// The protocol guard still owns the upgrade and host admission details,
 	// while Gateway supplies request IDs, contract headers and rate limiting.
+	browserHandler := &agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, Agents: s.services.Agents, Desktop: s.services.RemoteDesktop, Audit: s.services.Audit}
 	if s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
-		gateway.WebSocket("/agent", s.v8WebSocketGuard(&agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, Agents: s.services.Agents, Desktop: s.services.RemoteDesktop, Audit: s.services.Audit}))
+		gateway.WebSocket("/agent", s.v8WebSocketGuard(browserHandler))
 	}
+	// Keep the desktop path registered even in a reduced test/development
+	// server; the handler then returns an explicit unavailable response rather
+	// than a misleading 404 for a valid V8 contract route.
+	gateway.WebSocket("/desktop/:sessionId", s.v8WebSocketGuard(&agenttunnel.DesktopPathHandler{Browser: browserHandler, Auth: s.services.Auth, Desktop: s.services.RemoteDesktop}))
 	if s.services.Terminal != nil {
 		gateway.WebSocket("/terminal", s.v8WebSocketGuard(s.services.Terminal))
 	}
@@ -501,6 +511,10 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	// them on the gateway so they share the same V8 admission policy;
 	// otherwise the V8-only router would return a misleading 404.
 	gateway.API().POST("/agent/enrollment-token", func(c *gin.Context) { s.agentEnrollmentToken(c.Writer, c.Request) })
+	// Re-enrollment is host-bound so an administrator can upgrade an existing
+	// legacy Agent without allowing a generic enrollment token to claim a
+	// machine identity already present in the inventory.
+	gateway.API().POST("/hosts/:hostId/agent/enrollment-token", func(c *gin.Context) { s.agentRegistrationToken(c.Writer, c.Request, c.Param("hostId")) })
 	gateway.API().GET("/agent/windows/bootstrap.ps1", func(c *gin.Context) { s.windowsBootstrapScript(c.Writer, c.Request) })
 	return gateway
 }
@@ -509,8 +523,24 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 // independent from Gin route registration so the contract coverage test can
 // verify every generated V8 route is fail-closed and authorized.
 func v8RoutePermission(path, method string) (string, bool) {
+	if strings.HasPrefix(path, "/ws/v8/desktop/") && method == http.MethodGet {
+		return "authenticated", true
+	}
 	if strings.HasPrefix(path, "/ws/v8/") && method == http.MethodGet {
 		return "host-access", true
+	}
+	if strings.HasPrefix(path, "/api/v8/hosts/") && strings.HasSuffix(path, "/desktop/provision") && method == http.MethodPost {
+		return "admin", true
+	}
+	if strings.HasPrefix(path, "/api/v8/hosts/") && (strings.HasSuffix(path, "/desktop/capabilities") || strings.HasSuffix(path, "/desktop/status") || strings.HasSuffix(path, "/desktop/sessions")) {
+		if method == http.MethodGet || method == http.MethodPost {
+			return "host-access", true
+		}
+	}
+	if strings.HasPrefix(path, "/api/v8/desktop/sessions/") {
+		if method == http.MethodGet || method == http.MethodDelete {
+			return "authenticated", true
+		}
 	}
 	if path == "/api/v8/tasks" && method == http.MethodGet || path == "/api/v8/audit" && method == http.MethodGet {
 		return "authenticated", true
@@ -691,6 +721,8 @@ func v8RoutePermission(path, method string) (string, bool) {
 		parts := strings.Split(suffix, "/")
 		if len(parts) >= 2 {
 			switch {
+			case len(parts) == 3 && parts[1] == "agent" && parts[2] == "enrollment-token" && method == http.MethodPost:
+				return "admin", true
 			case len(parts) == 3 && parts[1] == "operations" && method == http.MethodPost:
 				return "host-access", true
 			case len(parts) == 2 && parts[1] == "docker" && method == http.MethodGet:
@@ -1022,19 +1054,22 @@ func (s *Server) v8WebSocketGuard(next http.Handler) http.Handler {
 			return
 		}
 		hostID := strings.TrimSpace(request.URL.Query().Get("hostId"))
-		if hostID == "" {
+		desktopPath := strings.HasPrefix(request.URL.Path, "/ws/v8/desktop/")
+		if hostID == "" && !desktopPath {
 			s.recordAudit(request.Context(), user, "ws.v8.connect", hostID, request.URL.Path, "failed", "host id is required")
 			writeAPIError(writer, http.StatusBadRequest, "host id is required")
 			return
 		}
-		if s.services.Hosts == nil {
+		if s.services.Hosts == nil && !desktopPath {
 			writeAPIError(writer, http.StatusServiceUnavailable, "host authorization is unavailable")
 			return
 		}
-		if _, err = s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, hostID); err != nil {
-			s.recordAudit(request.Context(), user, "ws.v8.connect", hostID, request.URL.Path, "failed", "host access denied")
-			writeAPIError(writer, http.StatusForbidden, "host access denied")
-			return
+		if !desktopPath {
+			if _, err = s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, hostID); err != nil {
+				s.recordAudit(request.Context(), user, "ws.v8.connect", hostID, request.URL.Path, "failed", "host access denied")
+				writeAPIError(writer, http.StatusForbidden, "host access denied")
+				return
+			}
 		}
 		s.recordAudit(request.Context(), user, "ws.v8.connect", hostID, request.URL.Path, "success", "V8 WebSocket admitted")
 		next.ServeHTTP(writer, request)
@@ -1065,7 +1100,13 @@ func (s *Server) v8AgentGuard(next http.Handler) http.Handler {
 			writeAPIError(writer, http.StatusConflict, "API contract mismatch")
 			return
 		}
-		if s.v8AgentRateLimit != nil && !s.v8AgentRateLimit.Allow(request) {
+		rateKey := ""
+		if agentID := strings.TrimSpace(request.Header.Get("X-V8-Agent-ID")); agentID != "" {
+			rateKey = "agent:" + agentID
+		} else if agentID := strings.TrimSpace(request.URL.Query().Get("agentId")); agentID != "" {
+			rateKey = "agent:" + agentID
+		}
+		if s.v8AgentRateLimit != nil && !s.v8AgentRateLimit.AllowKey(request, rateKey) {
 			writeAPIError(writer, http.StatusTooManyRequests, "rate limit exceeded")
 			return
 		}
@@ -1126,6 +1167,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v8/agent/windows/bootstrap.ps1", s.windowsBootstrapScript)
 	s.mux.Handle("/agent/v8/register", s.v8AgentGuard(http.HandlerFunc(s.agentRegister)))
 	s.mux.Handle("/agent/v8/heartbeat", s.v8AgentGuard(http.HandlerFunc(s.agentHeartbeat)))
+	s.mux.Handle("/agent/v8/relay-credential", s.v8AgentGuard(http.HandlerFunc(s.agentRelayCredential)))
 	s.mux.Handle("/agent/v8/metrics", s.v8AgentGuard(http.HandlerFunc(s.agentMetrics)))
 	s.mux.Handle("/agent/v8/inventory", s.v8AgentGuard(http.HandlerFunc(s.agentInventory)))
 	if s.services.AgentTunnel != nil {
@@ -1481,9 +1523,18 @@ func (s *Server) agentRegister(writer http.ResponseWriter, request *http.Request
 			writeAPIError(writer, http.StatusUnauthorized, "agent enrollment rejected")
 			return
 		}
+		relayCredential, relayErr := s.registerRelayAgent(request.Context(), result, payload.Identity)
+		if relayErr != nil {
+			writeAPIError(writer, http.StatusBadGateway, "relay registration failed")
+			return
+		}
 		writer.Header().Set("Cache-Control", "no-store")
 		writer.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "agentId": result.AgentID, "hostId": result.HostID, "credential": result.Credential, "host": map[string]any{"name": host.Name, "address": host.Address, "connectionMode": "agent"}})
+		response := map[string]any{"success": true, "agentId": result.AgentID, "hostId": result.HostID, "credential": result.Credential, "host": map[string]any{"name": host.Name, "address": host.Address, "connectionMode": "agent"}}
+		if relayCredential != "" {
+			response["relayCredential"] = relayCredential
+		}
+		_ = json.NewEncoder(writer).Encode(response)
 		return
 	}
 	host, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: "agent", Role: "admin"}, payload.HostID)
@@ -1496,9 +1547,73 @@ func (s *Server) agentRegister(writer http.ResponseWriter, request *http.Request
 		writeAPIError(writer, http.StatusUnauthorized, "agent registration rejected")
 		return
 	}
+	relayCredential, relayErr := s.registerRelayAgent(request.Context(), result, payload.Identity)
+	if relayErr != nil {
+		writeAPIError(writer, http.StatusBadGateway, "relay registration failed")
+		return
+	}
 	writer.Header().Set("Cache-Control", "no-store")
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "agentId": result.AgentID, "hostId": result.HostID, "credential": result.Credential})
+	response := map[string]any{"success": true, "agentId": result.AgentID, "hostId": result.HostID, "credential": result.Credential}
+	if relayCredential != "" {
+		response["relayCredential"] = relayCredential
+	}
+	_ = json.NewEncoder(writer).Encode(response)
+}
+
+func (s *Server) registerRelayAgent(ctx context.Context, result protocol.RegisterResponse, identity protocol.Identity) (string, error) {
+	if s == nil || strings.TrimSpace(s.services.RelayRegisterURL) == "" || strings.TrimSpace(s.services.RelayPanelCredential) == "" || result.AgentID == "" || result.HostID == "" || identity.MachineID == "" {
+		if s != nil && (strings.TrimSpace(s.services.RelayRegisterURL) != "" || strings.TrimSpace(s.services.RelayPanelCredential) != "") {
+			return "", errors.New("relay registration configuration is incomplete")
+		}
+		return "", nil
+	}
+	body, err := json.Marshal(map[string]string{"agentId": result.AgentID, "hostId": result.HostID, "machineId": identity.MachineID})
+	if err != nil {
+		return "", err
+	}
+	relayEndpoint, err := remote.ValidateRelayEndpoint(strings.TrimSpace(s.services.RelayRegisterURL))
+	if err != nil {
+		return "", err
+	}
+	// Registration is an HTTPS request even when the same Relay endpoint is
+	// advertised as WSS for tunnel upgrades.
+	relayEndpoint.Scheme = "https"
+	relayEndpoint.Path = strings.TrimRight(relayEndpoint.Path, "/") + "/relay/v8/agent/register"
+	relayEndpoint.RawQuery = ""
+	relayEndpoint.Fragment = ""
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, relayEndpoint.String(), bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+s.services.RelayPanelCredential)
+	req.Header.Set("X-V8-Actor", "panel")
+	req.Header.Set("X-V8-Audience", "relay-panel")
+	req.Header.Set("X-V8-Scope", "tunnel:panel")
+	transport, err := remote.NewHTTPTransport(remote.ProxyConfig{TrustedCAPEM: s.services.RelayTrustedCAPEM})
+	if err != nil {
+		return "", err
+	}
+	client := &http.Client{Timeout: 15 * time.Second, Transport: transport}
+	response, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return "", fmt.Errorf("relay registration rejected: %s", response.Status)
+	}
+	var decoded struct {
+		RelayCredential string `json:"relayCredential"`
+	}
+	if json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&decoded) != nil {
+		return "", errors.New("relay registration response is invalid")
+	}
+	if strings.TrimSpace(decoded.RelayCredential) == "" {
+		return "", errors.New("relay registration returned no credential")
+	}
+	return strings.TrimSpace(decoded.RelayCredential), nil
 }
 func (s *Server) authenticatedAgent(request *http.Request, envelope protocol.Envelope) (hosts.Host, bool) {
 	host, _, ok := s.authenticatedAgentRecord(request, envelope)
@@ -1568,6 +1683,41 @@ func (s *Server) agentHeartbeat(writer http.ResponseWriter, request *http.Reques
 	}
 	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "status": record.Status, "agentVersion": record.Version, "protocolVersion": protocol.Version, "protocolCompatible": agentVersionCompatible(record.Version)})
 }
+
+// agentRelayCredential lets an already authenticated Agent recover a volatile
+// Relay credential after the Relay process restarts. Relay registration is
+// intentionally in-memory, so the Agent must be able to refresh this
+// transport-only secret without consuming a new enrollment token or changing
+// its durable Panel credential/identity.
+func (s *Server) agentRelayCredential(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var payload protocol.HeartbeatRequest
+	if !decodeAgentRequest(writer, request, &payload) || !validEnvelope(payload.Envelope) {
+		writeAPIError(writer, http.StatusBadRequest, "invalid relay credential envelope")
+		return
+	}
+	host, record, ok := s.authenticatedAgentRecord(request, payload.Envelope)
+	if !ok {
+		writeAPIError(writer, http.StatusUnauthorized, "agent credential rejected")
+		return
+	}
+	credential, err := s.registerRelayAgent(request.Context(), protocol.RegisterResponse{AgentID: record.AgentID, HostID: host.ID}, payload.Identity)
+	if err != nil {
+		writeAPIError(writer, http.StatusBadGateway, "relay credential refresh failed")
+		return
+	}
+	if strings.TrimSpace(credential) == "" {
+		writeAPIError(writer, http.StatusServiceUnavailable, "relay is not configured")
+		return
+	}
+	writer.Header().Set("Cache-Control", "no-store")
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "relayCredential": credential, "agentId": record.AgentID, "hostId": host.ID})
+}
+
 func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodPost {
 		writer.WriteHeader(http.StatusMethodNotAllowed)

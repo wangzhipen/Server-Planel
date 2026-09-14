@@ -52,3 +52,18 @@ func TestOpenRejectsOfflineAndInvalidPurpose(t *testing.T) {
 		t.Fatalf("purpose=%v", err)
 	}
 }
+
+func TestDesktopGenerationIncrementsPerHostAgent(t *testing.T) {
+	m := New(testHosts{host: hosts.Host{ID: "h", ConnectionMode: "agent", Enabled: true}}, testAgents{record: agent.Record{AgentID: "a", Status: "online"}})
+	first, err := m.Open(context.Background(), hosts.User{ID: "u"}, "h", VNC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := m.Open(context.Background(), hosts.User{ID: "u"}, "h", VNC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Generation != 1 || second.Generation != 2 {
+		t.Fatalf("desktop generations=%d,%d", first.Generation, second.Generation)
+	}
+}

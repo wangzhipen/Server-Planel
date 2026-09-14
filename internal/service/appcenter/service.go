@@ -284,11 +284,6 @@ func (s *Service) Install(ctx context.Context, actor hosts.User, input InstallIn
 	if instanceID == "" {
 		instanceID = uuid.NewString()
 	}
-	release, lockErr := s.acquireOperation(ctx, instanceID, "install")
-	if lockErr != nil {
-		return coreapp.AppInstance{}, coreapp.AppDeployment{}, lockErr
-	}
-	defer release()
 	instance := coreapp.AppInstance{ID: instanceID, TemplateID: template.ID, TemplateVersion: template.CurrentVersion().Version, Name: name, HostID: input.HostID, Status: coreapp.InstanceInstalling, RuntimeType: template.RuntimeType, ComposeProject: template.Deployment.ProjectPrefix + "-" + instanceID, Ports: ports, Volumes: volumes, Configuration: configuration, Health: coreapp.AppHealth{Status: "unknown"}, CreatedAt: now, UpdatedAt: now}
 	if s.Instances == nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrUnsupported
@@ -297,6 +292,15 @@ func (s *Service) Install(ctx context.Context, actor hosts.User, input InstallIn
 	if err != nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
 	}
+	// The durable lease table is foreign-keyed to app_instances. Acquire the
+	// install lease only after the new instance exists; claiming it before the
+	// insert makes every SQLite-backed install fail with a misleading
+	// "application instance does not exist" error.
+	release, lockErr := s.acquireOperation(ctx, instance.ID, "install")
+	if lockErr != nil {
+		return s.failInstall(ctx, instance, lockErr)
+	}
+	defer release()
 	for key, value := range configuration.Values {
 		if err = s.Instances.SaveConfig(ctx, instance.ID, key, value, false); err != nil {
 			return s.failInstall(ctx, instance, err)
@@ -1048,7 +1052,10 @@ func (s *Service) syncTask(ctx context.Context, actor hosts.User, item coreapp.A
 	if s.Deployment == nil {
 		return item, nil
 	}
-	if item.Status == coreapp.InstanceRemoved {
+	// Uninstall is synchronous and may be retried after the compose task has
+	// already been removed from the task center. Do not dereference the stale
+	// install task while completing that durable state transition.
+	if item.Status == coreapp.InstanceRemoved || item.Status == coreapp.InstanceUninstalling {
 		return item, nil
 	}
 	task, err := s.Deployment.Get(ctx, actor, item.DeploymentTaskID)
@@ -1091,6 +1098,14 @@ func (s *Service) syncTask(ctx context.Context, actor hosts.User, item coreapp.A
 		return item, updateErr
 	}
 	item = updated
+	if updater, ok := s.Instances.(coreapp.DeploymentStatusUpdater); ok && task.ID != "" {
+		// Deployment history is part of the user-visible lifecycle contract;
+		// reconcile it whenever the task is observed so it cannot remain in
+		// the initial checking state after the worker has completed.
+		if historyErr := updater.UpdateDeploymentStatus(ctx, item.ID, task.ID, string(task.Status), task.Error); historyErr != nil && !errors.Is(historyErr, coreapp.ErrInstanceNotFound) {
+			return item, historyErr
+		}
+	}
 	return item, nil
 }
 

@@ -187,7 +187,7 @@ export function SoftwareManagementPage({
             .then((response) =>
               requireSuccess(response, t("core.operationFailed")),
             )
-        : Promise.resolve({ success: true, installed: [] }),
+        : Promise.resolve({ success: false, installed: [] }),
     [host.hostId, ready],
     {
       enabled: Boolean(host.hostId && ready),

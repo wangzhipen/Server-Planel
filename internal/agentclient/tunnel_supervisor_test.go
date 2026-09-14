@@ -2,7 +2,9 @@ package agentclient
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,12 +13,31 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"github.com/gorilla/websocket"
 )
 
 func jsonPayload(value any) json.RawMessage {
 	payload, _ := json.Marshal(value)
 	return payload
+}
+
+func TestAuthenticationErrorRecognizesStableNetworkCode(t *testing.T) {
+	if !isAuthenticationError(&remote.NetworkError{Code: remote.AuthFailed}) {
+		t.Fatal("AUTH_FAILED network code must trigger relay credential refresh")
+	}
+}
+
+func TestRelayCredentialNeedsRefreshNearExpiry(t *testing.T) {
+	now := time.Date(2026, 9, 12, 8, 0, 0, 0, time.UTC)
+	payload := base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf(`{"v":1,"exp":%d}`, now.Add(30*time.Second).Unix())))
+	if !relayCredentialNeedsRefresh(payload+".signature", now) {
+		t.Fatal("credential expiring within the refresh window was not selected")
+	}
+	farPayload := base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf(`{"v":1,"exp":%d}`, now.Add(5*time.Minute).Add(time.Second).Unix())))
+	if relayCredentialNeedsRefresh(farPayload+".signature", now) {
+		t.Fatal("long-lived credential was refreshed prematurely")
+	}
 }
 
 func TestTunnelSupervisorRejectsInvalidConfig(t *testing.T) {

@@ -23,10 +23,10 @@ import (
 )
 
 var (
-	// Release builds inject the target version through deploy/build-release.sh;
-	// retain the historical development default so older fixture tests and
-	// local tooling remain backwards compatible.
-	BuildVersion = "v8.8.1"
+	// Release builds inject an explicit candidate/release version through the
+	// release pipeline. Development and test binaries must never advertise a
+	// historical formal release as their identity.
+	BuildVersion = "development"
 	BuildCommit  = "dev"
 	BuildTime    = "unknown"
 )

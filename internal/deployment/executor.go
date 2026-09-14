@@ -621,7 +621,7 @@ func (e *ComposeExecutor) prepareComposeWithReport(ctx context.Context, user hos
 		return "", err
 	}
 	if err := e.Files.Mkdir(ctx, user, host.ID, workspace); err != nil {
-		return "", err
+		return "", fmt.Errorf("compose workspace mkdir failed: %w", err)
 	}
 	if report != nil {
 		if err := report(AppliedStep{ID: "directory-created", Type: "directory_created", Executor: "file", Target: workspace, Action: "mkdir"}); err != nil {
@@ -629,7 +629,7 @@ func (e *ComposeExecutor) prepareComposeWithReport(ctx context.Context, user hos
 		}
 	}
 	if err := e.Files.Upload(ctx, user, host.ID, composeFile, data); err != nil {
-		return "", err
+		return "", fmt.Errorf("compose file upload failed: %w", err)
 	}
 	if report != nil {
 		if err := report(AppliedStep{ID: "compose-created", Type: "compose_created", Executor: "file", Target: composeFile, Action: "create", Payload: map[string]string{"workspace": workspace}}); err != nil {

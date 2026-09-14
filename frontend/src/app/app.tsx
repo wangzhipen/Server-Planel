@@ -33,6 +33,7 @@ import { ProviderRegistryPage } from "@/pages/provider-registry-page";
 import { UserManagementPage } from "@/pages/user-management-page";
 import { GlobalSearchPage } from "@/pages/global-search-page";
 import { NotificationsPage } from "@/pages/notifications-page";
+import { PenetrationPage } from "@/pages/penetration-page";
 import {
   AppErrorBoundary,
   RouteErrorBoundary,
@@ -65,6 +66,11 @@ const ComposePage = lazy(() =>
 const AIAssistantPage = lazy(() =>
   import("@/pages/ai-assistant-page").then((module) => ({
     default: module.AIAssistantPage,
+  })),
+);
+const RemoteDesktopPage = lazy(() =>
+  import("@/pages/remote-desktop-page").then((module) => ({
+    default: module.RemoteDesktopPage,
   })),
 );
 const TerminalPage = lazy(() =>
@@ -130,6 +136,7 @@ function pageFor(
   if (route === "docker") return <DockerPage />;
   if (route === "compose") return <ComposePage />;
   if (route === "ai") return <AIAssistantPage mode="page" />;
+  if (route === "desktop") return <RemoteDesktopPage />;
   if (route === "diagnostic") return <DiagnosticPage />;
   if (route === "services") return <ServicesPage />;
   if (route === "software") return <SoftwareManagementPage />;
@@ -148,6 +155,7 @@ function pageFor(
   if (route === "ports") return <PortsPage />;
   if (route === "cron") return <ProductCronPage />;
   if (route === "network") return <NetworkPage />;
+  if (route === "penetration") return <PenetrationPage />;
   if (route === "websites") return <ProductWebsitePage />;
   if (route === "database") return <DatabaseManagementPage />;
   if (route === "backups")
@@ -216,6 +224,8 @@ function AppContent() {
       ? "dashboard"
       : workspaceRoute === "monitoring"
         ? "monitor"
+        : workspaceRoute === "remote-desktop"
+          ? "desktop"
         : workspaceRoute === "system" ||
             workspaceRoute === "containers" ||
             workspaceRoute === "data"

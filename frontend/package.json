@@ -8,12 +8,14 @@
     "build": "tsc -b && vite build --config vite.config.ts",
     "build:panel": "node scripts/build-panel.mjs",
     "assets:check": "node scripts/check-panel-assets.mjs",
+    "product:copy:check": "node ../scripts/check-v8-product-copy.mjs",
     "performance:gate": "node scripts/v8-performance-gate.mjs",
     "preview": "vite preview",
     "typecheck": "tsc -b --pretty false",
     "test": "vitest run"
   },
   "dependencies": {
+    "@novnc/novnc": "^1.7.0",
     "@radix-ui/react-dialog": "^1.1.2",
     "@radix-ui/react-tabs": "^1.1.1",
     "@radix-ui/react-toast": "^1.2.2",

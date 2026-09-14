@@ -3,11 +3,60 @@ package remote
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
+
+type serviceTransport struct{ online bool }
+
+func (t serviceTransport) Online(string) bool { return t.online }
+
+func TestRemoteDesktopStatusIsBackendTruth(t *testing.T) {
+	service := NewRemoteDesktopService(NewDesktopTestHosts(), serviceAgentReader{record: agent.Record{AgentID: "agent-1", Status: "online", LastHeartbeat: time.Now().UTC(), Identity: protocol.Identity{RemoteDesktop: protocol.RemoteDesktop{Supported: true, PreferredProtocol: "vnc", AvailableProtocols: []string{"vnc"}, VNC: &protocol.DesktopProtocolCapability{Supported: true, Enabled: true, ServiceRunning: true, Listener: true, Installed: true, Running: true, Port: 5900, Provider: "vnc"}}}}})
+	service.SetTransportStatus(serviceTransport{online: true})
+	status, err := service.Status(context.Background(), hosts.User{ID: "member", Role: "member"}, "host", DesktopTarget{Mode: TargetLocal})
+	if err != nil || !status.DesktopReady || status.ReasonCode != ReasonDesktopReady || status.Target.Host != "127.0.0.1" || status.Target.Port != 5900 {
+		t.Fatalf("status=%+v err=%v", status, err)
+	}
+	lan, err := service.Status(context.Background(), hosts.User{ID: "member", Role: "member"}, "host", DesktopTarget{Mode: TargetLAN, Host: "10.0.0.8", Port: 5900})
+	if err != nil || !lan.DesktopReady || lan.Target.Mode != TargetLAN {
+		t.Fatalf("LAN status=%+v err=%v", lan, err)
+	}
+}
+
+func TestRemoteDesktopStatusUsesRDPDefaultWhenPortIsImplicit(t *testing.T) {
+	service := NewRemoteDesktopService(NewDesktopTestHosts(), serviceAgentReader{record: agent.Record{AgentID: "agent-rdp", Status: "online", LastHeartbeat: time.Now().UTC(), Identity: protocol.Identity{RemoteDesktop: protocol.RemoteDesktop{Supported: true, PreferredProtocol: "rdp", AvailableProtocols: []string{"rdp"}, RDP: &protocol.DesktopProtocolCapability{Supported: true, Enabled: true, ServiceRunning: true, Listener: true, Installed: true, Running: true, Port: 3389, Provider: "rdp"}}}}})
+	service.SetTransportStatus(serviceTransport{online: true})
+	status, err := service.Status(context.Background(), hosts.User{ID: "member", Role: "member"}, "host", DesktopTarget{Mode: TargetLocal})
+	if err != nil || !status.DesktopReady || status.RecommendedProtocol != ProtocolRDP || status.Target.Port != 3389 {
+		t.Fatalf("RDP default status=%+v err=%v", status, err)
+	}
+}
+
+func TestRemoteDesktopStatusOfflineIsActionable(t *testing.T) {
+	service := NewRemoteDesktopService(NewDesktopTestHosts(), serviceAgentReader{record: agent.Record{AgentID: "agent-1", Status: "offline"}})
+	status, err := service.Status(context.Background(), hosts.User{ID: "member", Role: "member"}, "host", DesktopTarget{Mode: TargetLocal})
+	if err != nil || status.DesktopReady || status.ReasonCode != ReasonAgentOffline {
+		t.Fatalf("offline status=%+v err=%v", status, err)
+	}
+}
+
+func TestRemoteDesktopStatusRejectsUnsafeTargetBeforeAgentLookup(t *testing.T) {
+	service := NewRemoteDesktopService(NewDesktopTestHosts(), serviceAgentReader{record: agent.Record{AgentID: "agent-1", Status: "offline"}})
+	status, err := service.Status(context.Background(), hosts.User{ID: "member", Role: "member"}, "host", DesktopTarget{Mode: TargetLAN, Host: "127.0.0.1", Port: 5900})
+	if err != nil || status.DesktopReady || status.ReasonCode != ReasonTargetInvalid || status.State != "blocked" {
+		t.Fatalf("unsafe target status=%+v err=%v", status, err)
+	}
+	if _, err := service.ConnectAsWithTarget(context.Background(), hosts.User{ID: "member", Role: "member"}, "host", ProtocolVNC, Credential{}, DesktopTarget{Mode: TargetLAN, Host: "10.0.0.8", Port: 5900}); err != ErrUnavailable {
+		t.Fatalf("offline LAN connection error=%v, want ErrUnavailable", err)
+	}
+	if _, err := service.ConnectAsWithTarget(context.Background(), hosts.User{ID: "member", Role: "member"}, "host", ProtocolVNC, Credential{}, DesktopTarget{Mode: TargetLAN, Host: "127.0.0.1", Port: 5900}); err != ErrInvalidTarget {
+		t.Fatalf("unsafe LAN connection error=%v, want ErrInvalidTarget", err)
+	}
+}
 
 type serviceAgentReader struct{ record agent.Record }
 

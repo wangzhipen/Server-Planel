@@ -7,7 +7,7 @@ describe("中文产品化词典", () => {
   it("defaults to simplified Chinese and interpolates values", () => {
     const t = createTranslator();
     expect(LANGUAGE_MANIFEST.defaultLanguage).toBe("zh-CN");
-    expect(t("services.capabilityCount", { count: 3 })).toBe("3 项 Agent 能力");
+    expect(t("services.capabilityCount", { count: 3 })).toBe("3 项 主机连接 能力");
     expect(statusLabel("running", t)).toBe("运行中");
   });
 
@@ -23,6 +23,8 @@ describe("中文产品化词典", () => {
     const t = createTranslator();
     expect(errorMessage(new Error("V8 request failed: 403: permission denied"), t)).toBe(t("errors.forbidden"));
     expect(errorMessage({ status: 400, message: "invalid host metadata" }, t)).toBe(t("errors.invalidRequest"));
+    expect(toAppError({ status: 429, message: "rate limit exceeded" })).toMatchObject({ code: "RATE_LIMITED", status: 429 });
+    expect(errorMessage({ status: 429, message: "rate limit exceeded" }, t)).toBe("请求过于频繁，请稍后重试。");
   });
 
   it("keeps sanitized V8 response details for actionable dependency errors", () => {

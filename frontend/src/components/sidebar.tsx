@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { Activity, ChevronRight, Sparkles } from "lucide-react";
+import { Activity, ChevronRight } from "lucide-react";
 import { APP_ROUTES, PRIMARY_NAV_KEYS, type RouteKey } from "@/app/routes";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n";
@@ -36,13 +36,7 @@ export function Sidebar({ activeRoute, onNavigate }: { activeRoute: RouteKey; on
         })}
       </nav>
 
-      <div className="mt-auto space-y-1 border-t pt-4">
-        <div className="mt-4 rounded-xl border bg-muted/30 p-4">
-          <Sparkles className="h-4 w-4 text-primary" />
-          <p className="mt-3 text-sm font-medium">{t("app.aiReady")}</p>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">{t("app.aiReadyDescription")}</p>
-        </div>
-      </div>
+      <div className="mt-auto border-t pt-4" />
     </aside>
   );
 }

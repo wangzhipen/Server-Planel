@@ -18,9 +18,11 @@ import {
   Trash2,
 } from "lucide-react";
 import { v8Api, type V8AppInstance, type V8AppTemplate } from "@/api/v8";
+import { errorMessage } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { useToast } from "@/components/ui/toast";
+import { normalizeTaskProgress } from "@/lib/task-progress";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -183,7 +185,7 @@ function CatalogView({ onNavigate }: { onNavigate: (path: string) => void }) {
       {catalog.loading && <LoadingState />}
       {catalog.error && (
         <ErrorState
-          message={catalog.error.message}
+          message={errorMessage(catalog.error, t)}
           onRetry={() => catalog.reload()}
         />
       )}
@@ -269,10 +271,8 @@ function TemplateView({
     record,
   );
   const steps = [
-    t("apps.stepHost"),
-    t("apps.stepPreflight"),
-    t("apps.stepConfig"),
-    t("apps.stepResources"),
+    t("apps.stepApplication"),
+    t("apps.stepHostPreflight"),
     t("apps.stepConfirm"),
   ];
   const checks = Array.isArray(preflight?.checks)
@@ -311,7 +311,7 @@ function TemplateView({
       setPreflight(record(response.preflight));
     } catch (error) {
       toast(
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error, t),
         t("apps.preflight"),
       );
     } finally {
@@ -337,7 +337,7 @@ function TemplateView({
       onNavigate(`/apps/instances/${encodeURIComponent(response.instance.id)}`);
     } catch (error) {
       toast(
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error, t),
         t("apps.install"),
       );
     } finally {
@@ -348,7 +348,7 @@ function TemplateView({
   if (template.error || !item)
     return (
       <ErrorState
-        message={template.error?.message || t("common.notFound")}
+        message={template.error ? errorMessage(template.error, t) : t("common.notFound")}
         onRetry={() => template.reload()}
       />
     );
@@ -366,7 +366,7 @@ function TemplateView({
       />
       <nav
         aria-label={t("apps.install")}
-        className="grid grid-cols-2 gap-2 md:grid-cols-5"
+        className="grid grid-cols-1 gap-2 sm:grid-cols-3"
       >
         {steps.map((label, index) => (
           <button
@@ -417,42 +417,38 @@ function TemplateView({
                   .join(", ") || t("common.none")
               }
             />
-            <div className="sm:col-span-2">
-              <label className="block space-y-1.5">
-                <span className="text-sm font-medium">{t("apps.host")}</span>
-                <select
-                  value={hostId}
-                  onChange={(event) => {
-                    setHostId(event.target.value);
-                    setPreflight(undefined);
-                  }}
-                  className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                  aria-label={t("apps.chooseHost")}
-                >
-                  <option value="">{t("apps.chooseHost")}</option>
-                  {hosts.data?.hosts.map((host) => (
-                    <option key={host.id} value={host.id}>
-                      {host.name} · {host.address}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {!hosts.loading && !hosts.error && !hosts.data?.hosts.length && (
-                <p className="mt-2 text-sm text-muted-foreground">
-                  {t("apps.noHosts")}
-                </p>
-              )}
-            </div>
           </CardContent>
         </Card>
       )}
       {step === 2 && (
         <Card>
           <CardHeader>
-            <CardTitle>{t("apps.preflight")}</CardTitle>
+            <CardTitle>{t("apps.stepHostPreflight")}</CardTitle>
             <CardDescription>{t("apps.installDescription")}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            <label className="block space-y-1.5">
+              <span className="text-sm font-medium">{t("apps.host")}</span>
+              <select
+                value={hostId}
+                onChange={(event) => {
+                  setHostId(event.target.value);
+                  setPreflight(undefined);
+                }}
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+                aria-label={t("apps.chooseHost")}
+              >
+                <option value="">{t("apps.chooseHost")}</option>
+                {hosts.data?.hosts.map((host) => (
+                  <option key={host.id} value={host.id}>
+                    {host.name} · {host.address}
+                  </option>
+                ))}
+              </select>
+              {!hosts.loading && !hosts.error && !hosts.data?.hosts.length && (
+                <span className="mt-2 block text-sm text-muted-foreground">{t("apps.noHosts")}</span>
+              )}
+            </label>
             <Button
               variant="outline"
               disabled={!hostId || busy}
@@ -466,133 +462,66 @@ function TemplateView({
               {t("apps.preflight")}
             </Button>
             {preflight && <PreflightPanel value={preflight} checks={checks} />}
+            <details className="rounded-lg border p-3">
+              <summary className="cursor-pointer text-sm font-medium">{t("apps.advancedSettings")}</summary>
+              <div className="mt-4 space-y-5">
+                <div className="space-y-3">
+                  <h3 className="text-sm font-medium">{t("apps.configuration")}</h3>
+                  <p className="text-xs text-muted-foreground">{t("apps.secretNeverShown")}</p>
+                  {fields.length ? fields.map((field) => (
+                    <label key={text(field.key)} className="block space-y-1.5">
+                      <span className="text-sm font-medium">
+                        {text(field.label, text(field.key))}{field.required ? " *" : ""}
+                      </span>
+                      {field.type === "enum" ? (
+                        <select
+                          value={values[text(field.key)] || ""}
+                          onChange={(event) => setValues((current) => ({ ...current, [text(field.key)]: event.target.value }))}
+                          className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+                        >
+                          <option value="">{t("common.choose")}</option>
+                          {list(field.options).map((option) => <option key={option}>{option}</option>)}
+                        </select>
+                      ) : (
+                        <input
+                          type={["password", "secret", "token"].includes(text(field.type)) ? "password" : "text"}
+                          value={values[text(field.key)] || ""}
+                          onChange={(event) => setValues((current) => ({ ...current, [text(field.key)]: event.target.value }))}
+                          placeholder={["password", "secret", "token"].includes(text(field.type)) ? t("apps.secretConfigured") : text(field.default)}
+                          className="h-10 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+                        />
+                      )}
+                    </label>
+                  )) : <p className="text-sm text-muted-foreground">{t("common.noData")}</p>}
+                </div>
+                <div className="space-y-3">
+                  <h3 className="text-sm font-medium">{t("apps.resources")}</h3>
+                  <p className="text-xs text-muted-foreground">{t("apps.volumeSafety")}</p>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {item.ports.map((port) => {
+                      const value = record(port);
+                      const key = text(value.name);
+                      return <label key={key} className="block space-y-1.5">
+                        <span className="text-sm font-medium">{text(value.description, key)}</span>
+                        <input inputMode="numeric" value={ports[key] || ""} placeholder={text(value.defaultPort)} onChange={(event) => { setPorts((current) => ({ ...current, [key]: event.target.value })); setPreflight(undefined); }} className="h-10 w-full rounded-md border bg-background px-3 text-sm" />
+                      </label>;
+                    })}
+                    {item.volumes.map((volume) => {
+                      const value = record(volume);
+                      const key = text(value.name);
+                      return <label key={key} className="block space-y-1.5">
+                        <span className="text-sm font-medium">{key}</span>
+                        <input value={volumes[key] || ""} placeholder={text(value.defaultPath)} onChange={(event) => { setVolumes((current) => ({ ...current, [key]: event.target.value })); setPreflight(undefined); }} className="h-10 w-full rounded-md border bg-background px-3 text-sm" />
+                      </label>;
+                    })}
+                  </div>
+                </div>
+              </div>
+            </details>
           </CardContent>
         </Card>
       )}
       {step === 3 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("apps.configuration")}</CardTitle>
-            <CardDescription>{t("apps.secretNeverShown")}</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {fields.length ? (
-              fields.map((field) => (
-                <label key={text(field.key)} className="block space-y-1.5">
-                  <span className="text-sm font-medium">
-                    {text(field.label, text(field.key))}
-                    {field.required ? " *" : ""}
-                  </span>
-                  {field.type === "enum" ? (
-                    <select
-                      value={values[text(field.key)] || ""}
-                      onChange={(event) =>
-                        setValues((current) => ({
-                          ...current,
-                          [text(field.key)]: event.target.value,
-                        }))
-                      }
-                      className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                    >
-                      <option value="">{t("common.choose")}</option>
-                      {list(field.options).map((option) => (
-                        <option key={option}>{option}</option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      type={
-                        ["password", "secret", "token"].includes(
-                          text(field.type),
-                        )
-                          ? "password"
-                          : "text"
-                      }
-                      value={values[text(field.key)] || ""}
-                      onChange={(event) =>
-                        setValues((current) => ({
-                          ...current,
-                          [text(field.key)]: event.target.value,
-                        }))
-                      }
-                      placeholder={
-                        ["password", "secret", "token"].includes(
-                          text(field.type),
-                        )
-                          ? t("apps.secretConfigured")
-                          : text(field.default)
-                      }
-                      className="h-10 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring"
-                    />
-                  )}
-                </label>
-              ))
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                {t("common.noData")}
-              </p>
-            )}
-          </CardContent>
-        </Card>
-      )}
-      {step === 4 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("apps.resources")}</CardTitle>
-            <CardDescription>{t("apps.volumeSafety")}</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              {item.ports.map((port) => {
-                const value = record(port);
-                const key = text(value.name);
-                return (
-                  <label key={key} className="block space-y-1.5">
-                    <span className="text-sm font-medium">
-                      {text(value.description, key)}
-                    </span>
-                    <input
-                      inputMode="numeric"
-                      value={ports[key] || ""}
-                      placeholder={text(value.defaultPort)}
-                      onChange={(event) => {
-                        setPorts((current) => ({
-                          ...current,
-                          [key]: event.target.value,
-                        }));
-                        setPreflight(undefined);
-                      }}
-                      className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                    />
-                  </label>
-                );
-              })}
-              {item.volumes.map((volume) => {
-                const value = record(volume);
-                const key = text(value.name);
-                return (
-                  <label key={key} className="block space-y-1.5">
-                    <span className="text-sm font-medium">{key}</span>
-                    <input
-                      value={volumes[key] || ""}
-                      placeholder={text(value.defaultPath)}
-                      onChange={(event) => {
-                        setVolumes((current) => ({
-                          ...current,
-                          [key]: event.target.value,
-                        }));
-                        setPreflight(undefined);
-                      }}
-                      className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                    />
-                  </label>
-                );
-              })}
-            </div>
-          </CardContent>
-        </Card>
-      )}
-      {step === 5 && (
         <Card>
           <CardHeader>
             <CardTitle>{t("apps.confirmInstall")}</CardTitle>
@@ -643,15 +572,14 @@ function TemplateView({
         >
           {t("apps.previous")}
         </Button>
-        {step < 5 ? (
+        {step < 3 ? (
           <Button
             disabled={
-              (step === 1 && !hostId) ||
-              (step === 2 && (!preflight || preflightBlocked))
+              step === 2 && (!hostId || busy || Boolean(preflight && preflightBlocked))
             }
             onClick={() => {
               if (step === 2 && !preflight) void runPreflight();
-              else setStep((current) => Math.min(5, current + 1));
+              else setStep((current) => Math.min(3, current + 1));
             }}
           >
             {t("apps.next")}
@@ -794,7 +722,7 @@ function InstalledView({ onNavigate }: { onNavigate: (path: string) => void }) {
       {instances.loading && <LoadingState />}
       {instances.error && (
         <ErrorState
-          message={instances.error.message}
+          message={errorMessage(instances.error, t)}
           onRetry={() => instances.reload()}
         />
       )}
@@ -897,7 +825,7 @@ function InstanceView({
       await instance.reload();
     } catch (error) {
       toast(
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error, t),
         t("apps.actions"),
       );
     } finally {
@@ -920,7 +848,7 @@ function InstanceView({
       await instance.reload();
     } catch (error) {
       toast(
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error, t),
         t("apps.uninstall"),
       );
     } finally {
@@ -937,7 +865,7 @@ function InstanceView({
       await instance.reload();
     } catch (error) {
       toast(
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error, t),
         t("apps.rollback"),
       );
     } finally {
@@ -954,7 +882,7 @@ function InstanceView({
       await instance.reload();
     } catch (error) {
       toast(
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error, t),
         t("apps.upgrade"),
       );
     } finally {
@@ -983,16 +911,14 @@ function InstanceView({
   if (instance.error || !item)
     return (
       <ErrorState
-        message={instance.error?.message || t("common.notFound")}
+        message={instance.error ? errorMessage(instance.error, t) : t("common.notFound")}
         onRetry={() => instance.reload()}
       />
     );
   const filteredLogs = (logs.data?.logs || []).filter((line) =>
     line.toLowerCase().includes(logQuery.toLowerCase()),
   );
-  const progress = Number(
-    task.data?.task?.progress || (item.status === "running" ? 100 : 0),
-  );
+  const progress = normalizeTaskProgress(task.data?.task?.progress);
   return (
     <main className="space-y-5">
       <PageHeader
@@ -1105,7 +1031,11 @@ function InstanceView({
             <div className="space-y-2">
               <div className="flex justify-between text-sm">
                 <span>{t("apps.deploymentTask")}</span>
-                <span>{progress}%</span>
+                <span>
+                  {progress === undefined
+                    ? t("apps.progressUnavailable")
+                    : `${progress}%`}
+                </span>
               </div>
               <Progress value={progress} />
             </div>
@@ -1149,7 +1079,7 @@ function InstanceView({
             />
             {logs.error ? (
               <p className="text-sm text-muted-foreground">
-                {logs.error.message}
+                {errorMessage(logs.error, t)}
               </p>
             ) : (
               <pre className="max-h-80 overflow-auto rounded-lg bg-slate-950 p-3 text-xs leading-5 text-slate-100">
@@ -1364,7 +1294,7 @@ function ConfigurationCard({
       onUpdated();
     } catch (error) {
       toast(
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error, t),
         t("apps.configuration"),
       );
     } finally {

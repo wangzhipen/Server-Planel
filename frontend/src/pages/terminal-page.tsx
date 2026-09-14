@@ -270,7 +270,7 @@ export function TerminalPage({
             {t("nav.terminal.label")}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            真实 WebSocket WebShell，支持输入、Ctrl+C、resize、复制和重连。
+            真实交互式终端，支持输入、Ctrl+C、调整大小、复制和重连。
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -322,7 +322,7 @@ export function TerminalPage({
               </CardTitle>
               <CardDescription>
                 {host?.name || host?.address || t("core.chooseHost")} ·
-                Agent/直连受控通道
+                安全连接通道
               </CardDescription>
             </div>
             <Badge variant={connected ? "success" : "secondary"}>

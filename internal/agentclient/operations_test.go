@@ -5,11 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
@@ -157,6 +160,226 @@ func TestOperationsIgnoreServerControlFrames(t *testing.T) {
 	}
 }
 
+func TestDesktopOperationRejectsForgedTargetsBeforeDial(t *testing.T) {
+	op := NewOperations(fileaccess.Policy{})
+	frames := make(chan protocol.TunnelFrame, 2)
+	send := func(frame protocol.TunnelFrame) error { frames <- frame; return nil }
+	op.Handle(context.Background(), protocol.TunnelFrame{Type: "open", SessionID: "desktop-1", Purpose: "rdp", Payload: payload(struct {
+		Target string `json:"target"`
+	}{Target: "10.0.0.5:3389"})}, send)
+	response := <-frames
+	if response.Type != "error" || !strings.Contains(response.Error, "not allowed") {
+		t.Fatalf("forged desktop target response=%#v", response)
+	}
+	op.Handle(context.Background(), protocol.TunnelFrame{Type: "open", SessionID: "desktop-2", Purpose: "rdp", Payload: payload(struct {
+		Target string `json:"target"`
+	}{Target: "127.0.0.1:5900"})}, send)
+	response = <-frames
+	if response.Type != "error" || !strings.Contains(response.Error, "port") {
+		t.Fatalf("cross-protocol desktop target response=%#v", response)
+	}
+}
+
+func TestDesktopCloseClosesProviderSocket(t *testing.T) {
+	op := NewOperations(fileaccess.Policy{})
+	provider, peer := net.Pipe()
+	defer peer.Close()
+	op.desktopDial = func(context.Context, string) (net.Conn, error) { return provider, nil }
+	frames := make(chan protocol.TunnelFrame, 4)
+	send := func(frame protocol.TunnelFrame) error { frames <- frame; return nil }
+	op.Handle(context.Background(), protocol.TunnelFrame{Type: "open", SessionID: "desktop-close", Purpose: "vnc", Payload: payload(struct {
+		Target string `json:"target"`
+	}{Target: "127.0.0.1:5900"})}, send)
+	opened := <-frames
+	if opened.Type != "opened" {
+		t.Fatalf("desktop open=%#v", opened)
+	}
+	op.Handle(context.Background(), protocol.TunnelFrame{Type: "close", SessionID: "desktop-close", Purpose: "vnc"}, send)
+	_ = peer.SetReadDeadline(time.Now().Add(time.Second))
+	var probe [1]byte
+	if _, err := peer.Read(probe[:]); err == nil {
+		t.Fatal("provider socket remained open after desktop close")
+	}
+	op.mu.Lock()
+	_, retained := op.desktops["desktop-close"]
+	op.mu.Unlock()
+	if retained {
+		t.Fatal("desktop session retained after provider close")
+	}
+}
+
+func TestDesktopParentCancellationClosesProviderSocket(t *testing.T) {
+	op := NewOperations(fileaccess.Policy{})
+	provider, peer := net.Pipe()
+	defer peer.Close()
+	op.desktopDial = func(context.Context, string) (net.Conn, error) { return provider, nil }
+	frames := make(chan protocol.TunnelFrame, 4)
+	send := func(frame protocol.TunnelFrame) error { frames <- frame; return nil }
+	ctx, cancel := context.WithCancel(context.Background())
+	op.Handle(ctx, protocol.TunnelFrame{Type: "open", SessionID: "desktop-context", Purpose: "vnc", Payload: payload(struct {
+		Target string `json:"target"`
+	}{Target: "127.0.0.1:5900"})}, send)
+	if opened := <-frames; opened.Type != "opened" {
+		t.Fatalf("desktop open=%#v", opened)
+	}
+	cancel()
+	_ = peer.SetReadDeadline(time.Now().Add(time.Second))
+	var probe [1]byte
+	if _, err := peer.Read(probe[:]); err == nil {
+		t.Fatal("provider socket remained open after parent cancellation")
+	}
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		op.mu.Lock()
+		_, retained := op.desktops["desktop-context"]
+		op.mu.Unlock()
+		if !retained {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("desktop session retained after parent cancellation")
+}
+
+func TestVNCFramebufferTimeout(t *testing.T) {
+	op := NewOperations(fileaccess.Policy{})
+	provider, peer := net.Pipe()
+	defer peer.Close()
+	op.desktopDial = func(context.Context, string) (net.Conn, error) { return provider, nil }
+	frames := make(chan protocol.TunnelFrame, 4)
+	send := func(frame protocol.TunnelFrame) error { frames <- frame; return nil }
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	op.Handle(ctx, protocol.TunnelFrame{Type: "open", SessionID: "desktop-framebuffer-timeout", Purpose: "vnc", Payload: payload(struct {
+		Target string `json:"target"`
+	}{Target: "127.0.0.1:5900"})}, send)
+	if opened := <-frames; opened.Type != "opened" {
+		t.Fatalf("desktop open=%#v", opened)
+	}
+	_ = peer.SetReadDeadline(time.Now().Add(time.Second))
+	var probe [1]byte
+	if _, err := peer.Read(probe[:]); err == nil {
+		t.Fatal("provider socket remained open after framebuffer timeout")
+	}
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		op.mu.Lock()
+		_, retained := op.desktops["desktop-framebuffer-timeout"]
+		op.mu.Unlock()
+		if !retained {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("framebuffer timeout retained desktop session")
+}
+
+func TestDesktopLeaseWaitDoesNotBlockTunnelClose(t *testing.T) {
+	op := NewOperations(fileaccess.Policy{})
+	peers := make([]net.Conn, 0, 2)
+	op.desktopDial = func(context.Context, string) (net.Conn, error) {
+		provider, peer := net.Pipe()
+		peers = append(peers, peer)
+		return provider, nil
+	}
+	defer func() {
+		for _, peer := range peers {
+			_ = peer.Close()
+		}
+	}()
+	frames := make(chan protocol.TunnelFrame, 8)
+	send := func(frame protocol.TunnelFrame) error { frames <- frame; return nil }
+	open := func(id string) {
+		op.Handle(context.Background(), protocol.TunnelFrame{Type: "open", SessionID: id, Purpose: "vnc", Payload: payload(struct {
+			Target string `json:"target"`
+		}{Target: "127.0.0.1:5900"})}, send)
+	}
+	open("desktop-lease-a")
+	select {
+	case frame := <-frames:
+		if frame.Type != "opened" {
+			t.Fatalf("first desktop open=%#v", frame)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("first desktop open did not complete")
+	}
+	started := time.Now()
+	open("desktop-lease-b")
+	if elapsed := time.Since(started); elapsed > 100*time.Millisecond {
+		t.Fatalf("second desktop open blocked tunnel handler for %s", elapsed)
+	}
+	op.Handle(context.Background(), protocol.TunnelFrame{Type: "close", SessionID: "desktop-lease-a", Purpose: "vnc"}, send)
+	deadline := time.After(time.Second)
+	for {
+		select {
+		case frame := <-frames:
+			if frame.Type == "opened" && frame.SessionID == "desktop-lease-b" {
+				op.Handle(context.Background(), protocol.TunnelFrame{Type: "close", SessionID: "desktop-lease-b", Purpose: "vnc"}, send)
+				return
+			}
+		case <-deadline:
+			t.Fatal("second desktop open did not proceed after first close")
+		}
+	}
+}
+
+func TestDesktopOldGenerationCloseDoesNotKillNewSession(t *testing.T) {
+	op := NewOperations(fileaccess.Policy{})
+	peers := make([]net.Conn, 0, 2)
+	var peersMu sync.Mutex
+	op.desktopDial = func(context.Context, string) (net.Conn, error) {
+		provider, peer := net.Pipe()
+		peersMu.Lock()
+		peers = append(peers, peer)
+		peersMu.Unlock()
+		return provider, nil
+	}
+	defer func() {
+		peersMu.Lock()
+		deferredPeers := append([]net.Conn(nil), peers...)
+		peersMu.Unlock()
+		for _, peer := range deferredPeers {
+			_ = peer.Close()
+		}
+	}()
+	frames := make(chan protocol.TunnelFrame, 8)
+	send := func(frame protocol.TunnelFrame) error { frames <- frame; return nil }
+	open := func(generation uint64) {
+		op.Handle(context.Background(), protocol.TunnelFrame{Type: "open", SessionID: "desktop-generation", Generation: generation, Purpose: "vnc", Payload: payload(struct {
+			Target string `json:"target"`
+		}{Target: "127.0.0.1:5900"})}, send)
+		deadline := time.After(time.Second)
+		for {
+			select {
+			case frame := <-frames:
+				// Closing the previous generation is asynchronous and may be
+				// queued before the replacement's opened acknowledgement.
+				if frame.Type == "opened" && frame.Generation == generation {
+					return
+				}
+			case <-deadline:
+				t.Fatalf("desktop open generation=%d did not complete", generation)
+			}
+		}
+	}
+	open(1)
+	open(2)
+	op.Handle(context.Background(), protocol.TunnelFrame{Type: "close", SessionID: "desktop-generation", Generation: 1, Purpose: "vnc"}, send)
+	op.mu.Lock()
+	current := op.desktops["desktop-generation"]
+	op.mu.Unlock()
+	if current == nil || current.generation != 2 {
+		t.Fatalf("stale close removed replacement desktop session: %#v", current)
+	}
+	op.Handle(context.Background(), protocol.TunnelFrame{Type: "close", SessionID: "desktop-generation", Generation: 2, Purpose: "vnc"}, send)
+	op.mu.Lock()
+	_, retained := op.desktops["desktop-generation"]
+	op.mu.Unlock()
+	if retained {
+		t.Fatal("current generation did not close")
+	}
+}
+
 func TestOperationsInventoryTunnelCollectsWithoutShell(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux inventory collector is platform-specific")
@@ -232,6 +455,22 @@ func TestLinuxOperationUsesBoundedRootHelper(t *testing.T) {
 	request, err := ValidateOperationHelperArgs([]string{"services", "logs", "sshd", "0", "false"})
 	if err != nil || request.Name != "sshd" {
 		t.Fatalf("valid helper args rejected: %#v err=%v", request, err)
+	}
+}
+
+func TestLinuxOperationUsesConfiguredAcceptanceHelper(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux Agent service uses the privileged helper")
+	}
+	t.Setenv("SERVER_PANEL_AGENT_HELPER_BINARY", "/opt/server-panel-acceptance/candidate/server-panel-agent")
+	command, args, err := operationCommand(protocol.OperationRequest{Area: "services", Action: "logs", Name: "sshd"})
+	if err != nil || command != "sudo" || len(args) < 2 || args[1] != "/opt/server-panel-acceptance/candidate/server-panel-agent" {
+		t.Fatalf("configured operation helper command = %q %#v err=%v", command, args, err)
+	}
+	t.Setenv("SERVER_PANEL_AGENT_HELPER_BINARY", "relative/server-panel-agent")
+	_, fallbackArgs, err := operationCommand(protocol.OperationRequest{Area: "services", Action: "logs", Name: "sshd"})
+	if err != nil || len(fallbackArgs) < 2 || fallbackArgs[1] != softwareHelperBinary {
+		t.Fatalf("invalid configured helper did not fall back safely: %#v err=%v", fallbackArgs, err)
 	}
 }
 

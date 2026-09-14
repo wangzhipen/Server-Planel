@@ -22,6 +22,7 @@ func TestContractRegistryPathsHaveMuxCoverage(t *testing.T) {
 		path = strings.ReplaceAll(path, "{backupId}", "contract-test-backup")
 		path = strings.ReplaceAll(path, "{userId}", "contract-test-user")
 		path = strings.ReplaceAll(path, "{workflowId}", "contract-test-workflow")
+		path = strings.ReplaceAll(path, "{sessionId}", "contract-test-session")
 		method := route.Method
 		if method == "WS" {
 			method = http.MethodGet
