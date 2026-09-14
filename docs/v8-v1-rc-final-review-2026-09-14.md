@@ -6,8 +6,8 @@
 
 ## RC Source Provenance
 
-RC17 运行时源码提交为 `5e9f64a`，审查开始时文档提交为 `f494fa1`，最终文档提交为 `c2ed561`。
-`git diff 5e9f64a..c2ed561` 仅包含 `docs/**` 报告文件，未包含 Go、TypeScript、JavaScript、契约、部署、Agent 或 Relay 运行时代码。
+RC17 运行时源码提交为 `5e9f64a`，审查开始时 HEAD 为 `f494fa1`；当前 HEAD 相对 RC17 的差异仅包含 `docs/**` 报告文件。
+未包含 Go、TypeScript、JavaScript、契约、部署、Agent 或 Relay 运行时代码。
 
 `SOURCE_DIFF_SINCE_RC17 = 0`。因此不重建候选，RC17 作为冻结候选继续有效：
 
