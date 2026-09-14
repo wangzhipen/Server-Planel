@@ -50,6 +50,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/mcp"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
+	"github.com/dapenginfo/server-panel-v4/internal/notification"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
@@ -106,6 +107,7 @@ type Services struct {
 	AI                   *ai.Service
 	AIKnowledge          *aiops.KnowledgeStore
 	TaskCenter           *taskcenter.Service
+	Notifications        *notification.Service
 	LogCenter            *logcenter.Service
 	HealthChecks         *healthcheck.Service
 	Inventory            *inventory.Service
@@ -188,8 +190,6 @@ type Server struct {
 	v8Gateway           *v8server.Gateway
 	v8WSRateLimit       *v8server.RateLimiter
 	v8AgentRateLimit    *v8server.RateLimiter
-	notificationMu      sync.RWMutex
-	notificationRead    map[string]bool
 }
 
 func NewServer(services Services) *Server {
@@ -350,7 +350,7 @@ func NewServer(services Services) *Server {
 	if manifestFS == nil && strings.TrimSpace(services.StaticDir) != "" {
 		manifestFS = os.DirFS(services.StaticDir)
 	}
-	server := &Server{services: services, mux: http.NewServeMux(), staticFS: staticFS, runtimeMeta: meta, runtimeEvents: runtimecontract.NewBroker(), runtimeShutdown: make(chan struct{}), notificationRead: map[string]bool{}, v8WSRateLimit: v8server.NewRateLimiter(120, time.Minute), v8AgentRateLimit: v8server.NewRateLimiter(240, time.Minute), frontendManifestOK: validateFrontendManifest(manifestFS, meta)}
+	server := &Server{services: services, mux: http.NewServeMux(), staticFS: staticFS, runtimeMeta: meta, runtimeEvents: runtimecontract.NewBroker(), runtimeShutdown: make(chan struct{}), v8WSRateLimit: v8server.NewRateLimiter(120, time.Minute), v8AgentRateLimit: v8server.NewRateLimiter(240, time.Minute), frontendManifestOK: validateFrontendManifest(manifestFS, meta)}
 	if services.TaskCenter != nil {
 		services.TaskCenter.OnEvent = func(ctx context.Context, event taskcenter.LifecycleEvent) {
 			eventType := runtimecontract.RuntimeEventTaskProgress
@@ -483,6 +483,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterAIRoutes(gateway.API(), v8api.NewAIHandler(aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit)))
 	v8api.RegisterSessionRoutes(gateway.API(), v8api.NewSessionHandler())
 	v8api.RegisterWorkflowRoutes(gateway.API(), v8api.NewWorkflowHandler(s.services.TaskCenter, s.services.Transfers, s.services.TransferCoordinator, s.services.Auth, s.services.Hosts, s.services.Audit, s.services.Settings))
+	v8api.RegisterNotificationRoutes(gateway.API(), v8api.NewNotificationHandler(s.services.Notifications))
 	v8api.RegisterSoftwareRoutes(gateway.API(), v8api.NewSoftwareHandler(s.services.Software))
 	v8api.RegisterDatabaseRoutes(gateway.API(), v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter))
 	v8api.RegisterDesktopRoutes(gateway.API(), v8api.NewDesktopHandler(s.services.RemoteDesktop))
@@ -544,6 +545,12 @@ func v8RoutePermission(path, method string) (string, bool) {
 	}
 	if path == "/api/v8/tasks" && method == http.MethodGet || path == "/api/v8/audit" && method == http.MethodGet {
 		return "authenticated", true
+	}
+	if path == "/api/v8/notifications/read-state" && method == http.MethodGet || path == "/api/v8/notifications/read" && method == http.MethodPost || path == "/api/v8/notifications/read-all" && method == http.MethodPost {
+		return "authenticated", true
+	}
+	if strings.HasPrefix(path, "/api/v8/notifications/read/") && method == http.MethodDelete {
+		return "authenticated", strings.TrimPrefix(path, "/api/v8/notifications/read/") != ""
 	}
 	if strings.HasPrefix(path, "/api/v8/tasks/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/api/v8/tasks/"), "/")

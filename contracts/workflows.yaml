@@ -122,6 +122,28 @@ routes:
     request: object
     response: V8SettingsResult
     permission: admin
+  - name: notifications.read-state
+    method: GET
+    path: /api/v8/notifications/read-state
+    response: V8NotificationReadState
+    permission: authenticated
+  - name: notifications.mark-read
+    method: POST
+    path: /api/v8/notifications/read
+    request: V8NotificationReadRequest
+    response: V8NotificationReadState
+    permission: authenticated
+  - name: notifications.mark-all-read
+    method: POST
+    path: /api/v8/notifications/read-all
+    request: V8NotificationReadAllRequest
+    response: V8NotificationReadState
+    permission: authenticated
+  - name: notifications.mark-unread
+    method: DELETE
+    path: /api/v8/notifications/read/{notificationId}
+    response: V8NotificationReadState
+    permission: authenticated
 schema:
   V8Features:
     fields:
@@ -196,3 +218,13 @@ schema:
     fields:
       success: boolean
       settings: object
+  V8NotificationReadState:
+    fields:
+      success: boolean
+      readIds: string[]
+  V8NotificationReadRequest:
+    fields:
+      notificationId: string
+  V8NotificationReadAllRequest:
+    fields:
+      notificationIds: string[]

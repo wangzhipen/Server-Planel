@@ -28,16 +28,17 @@ func (s *failingStore) SetMany(context.Context, map[string]string) error {
 func TestPanelSettingsUseDefaultsAndRejectInvalidValues(t *testing.T) {
 	service := NewService(&memoryStore{values: map[string]string{}})
 	value, err := service.Panel(context.Background())
-	if err != nil || value.TerminalFontSize != 14 || value.SoftwareTaskTimeoutSeconds != 1800 {
+	if err != nil || value.TerminalFontSize != 14 || value.SoftwareTaskTimeoutSeconds != 1800 || value.AuditHistoryRetentionDays != 0 {
 		t.Fatalf("defaults=%#v err=%v", value, err)
 	}
 	value.DefaultDir = "/srv/apps"
 	value.MonitorMaxConcurrency = 10
+	value.AuditHistoryRetentionDays = 3650
 	if _, err := service.SavePanel(context.Background(), value); err != nil {
 		t.Fatal(err)
 	}
 	loaded, err := service.Panel(context.Background())
-	if err != nil || loaded.DefaultDir != "/srv/apps" || loaded.MonitorMaxConcurrency != 10 {
+	if err != nil || loaded.DefaultDir != "/srv/apps" || loaded.MonitorMaxConcurrency != 10 || loaded.AuditHistoryRetentionDays != 3650 {
 		t.Fatalf("loaded=%#v err=%v", loaded, err)
 	}
 	value.DefaultDir = "relative"

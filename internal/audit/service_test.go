@@ -3,7 +3,11 @@ package audit
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/migration"
 )
 
 type memoryStore struct{ events []Event }
@@ -11,6 +15,34 @@ type memoryStore struct{ events []Event }
 func (m *memoryStore) Record(_ context.Context, event Event) error {
 	m.events = append(m.events, event)
 	return nil
+}
+
+func TestSQLiteRetentionDryRunAndBoundedDelete(t *testing.T) {
+	db, err := migration.Open(filepath.Join(t.TempDir(), "audit.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	store := NewSQLiteStore(db.Database())
+	service := NewService(store)
+	old := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i := 0; i < 3; i++ {
+		if err := service.Record(context.Background(), Event{ID: string(rune('a' + i)), UserID: "u", Action: "test", Outcome: "success", CreatedAt: old}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	preview, err := service.Prune(context.Background(), 24*time.Hour, 2, true)
+	if err != nil || preview.Candidates != 3 || preview.Deleted != 0 {
+		t.Fatalf("preview=%+v err=%v", preview, err)
+	}
+	result, err := service.Prune(context.Background(), 24*time.Hour, 2, false)
+	if err != nil || result.Deleted != 2 {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+	items, err := service.List(context.Background(), Filter{Limit: 10})
+	if err != nil || len(items) != 1 {
+		t.Fatalf("remaining=%d err=%v", len(items), err)
+	}
 }
 func (m *memoryStore) List(_ context.Context, _ Filter) ([]Event, error) {
 	return append([]Event(nil), m.events...), nil

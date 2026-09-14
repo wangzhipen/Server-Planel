@@ -2373,6 +2373,14 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
       step: 1,
     },
     {
+      key: "auditHistoryRetentionDays",
+      label: t("core.settingAuditHistoryRetentionDays"),
+      type: "number",
+      min: 0,
+      max: 3650,
+      step: 1,
+    },
+    {
       key: "softwareTaskMaxConcurrency",
       label: t("core.settingSoftwareTaskMaxConcurrency"),
       type: "number",

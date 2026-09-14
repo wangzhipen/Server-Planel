@@ -324,6 +324,14 @@ export function AIAssistantPage({
     (status: string) => {
       const labels: Record<string, string> = {
         accepted: t("ai.waitingAccepted"),
+        context_prepare: t("ai.collectingContext"),
+        tool_plan: t("ai.analyzing"),
+        tool_execute: t("ai.runningTool"),
+        provider_connect: t("ai.resolvingProvider"),
+        provider_first_byte: t("ai.waitingModel"),
+        first_delta: t("ai.generating"),
+        verify: t("ai.verificationStarted"),
+        done: t("status.completed"),
         provider_resolving: t("ai.resolvingProvider"),
         collecting_context: t("ai.collectingContext"),
         context_ready: t("ai.contextReady"),

@@ -179,6 +179,11 @@
   function getTaskLogs(taskID, options) { return request(pathWithID("/api/v8/tasks/{taskId}/logs", "{taskId}", taskID) + querySuffix(options && options.query), options); }
   function cancelTask(taskID, options) { return request(pathWithID("/api/v8/tasks/{taskId}/cancel", "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
   function retryTask(taskID, options) { return request(pathWithID("/api/v8/tasks/{taskId}/retry", "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
+
+  function getNotificationReadState(options) { return request("/api/v8/notifications/read-state", options); }
+  function markNotificationRead(payload, options) { return request("/api/v8/notifications/read", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function markAllNotificationsRead(payload, options) { return request("/api/v8/notifications/read-all", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function markNotificationUnread(notificationID, options) { return request(pathWithID("/api/v8/notifications/read/{notificationId}", "{notificationId}", notificationID), Object.assign({}, options, { method: "DELETE" })); }
   function listTransfers(options) { return request("/api/v8/transfers" + querySuffix(options && options.query), options); }
   function createTransfer(payload, options) { return request("/api/v8/transfers", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getTransfer(transferID, options) { return request(pathWithID("/api/v8/transfers/{transferId}", "{transferId}", transferID), options); }
@@ -239,6 +244,7 @@
     chatAI: chatAI, diagnoseAI: diagnoseAI, getAICapability: getAICapability, testAICapability: testAICapability,
     getAICapabilityOverride: getAICapabilityOverride, saveAICapabilityOverride: saveAICapabilityOverride, deleteAICapabilityOverride: deleteAICapabilityOverride,
     listTasks: listTasks, getTask: getTask, getTaskLogs: getTaskLogs, cancelTask: cancelTask, retryTask: retryTask,
+    getNotificationReadState: getNotificationReadState, markNotificationRead: markNotificationRead, markAllNotificationsRead: markAllNotificationsRead, markNotificationUnread: markNotificationUnread,
     listTransfers: listTransfers, createTransfer: createTransfer, getTransfer: getTransfer, startTransfer: startTransfer, resumeTransfer: resumeTransfer, cancelTransfer: cancelTransfer,
     listAudit: listAudit, listUsers: listUsers, createUser: createUser, updateUser: updateUser, resetUserPassword: resetUserPassword, deleteUser: deleteUser,
     listUserHosts: listUserHosts, grantUserHost: grantUserHost, revokeUserHost: revokeUserHost, getSettings: getSettings, saveSettings: saveSettings,
@@ -257,6 +263,6 @@
     getBackupOverview: getBackupOverview, listBackupArtifacts: listBackupArtifacts, getBackupArtifact: getBackupArtifact, downloadBackupArtifact: downloadBackupArtifact, createBackupArtifact: createBackupArtifact, verifyBackupArtifact: verifyBackupArtifact, deleteBackupArtifact: deleteBackupArtifact,
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
-    contractHash: "dcdc95938e05c4213d511c5ff45bc79a798dfbf179a25450f2d3160e4f1d76c9"
+    contractHash: "7b613b2a713757b1a80d6dc5e31e137d01ec74111e6ccc58ab05d0963636ffeb"
   });
 })(globalThis);

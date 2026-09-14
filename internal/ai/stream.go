@@ -85,6 +85,9 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if err = s.emitStatus(ctx, output, started, "accepted"); err != nil {
 		return err
 	}
+	if err = s.emitStatus(ctx, output, started, "context_prepare"); err != nil {
+		return err
+	}
 	providerID := strings.TrimSpace(input.ProviderID)
 	if providerID == "" {
 		providerID = s.cfg.ProviderID
@@ -194,11 +197,17 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 	request.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "text/event-stream")
+	if err := s.emitStatus(ctx, output, started, "provider_connect"); err != nil {
+		return err
+	}
 	response, err := client.Do(request)
 	if err != nil {
 		return redact(fmt.Errorf("AI provider request failed: %w", err))
 	}
 	defer response.Body.Close()
+	if err := s.emitStatus(ctx, output, started, "provider_first_byte"); err != nil {
+		return err
+	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		detail, _ := io.ReadAll(io.LimitReader(response.Body, 8192))
 		_ = s.RecordUsage(context.Background(), usageRecord{UserID: userID, ConversationID: input.ConversationID, ProviderID: providerID, Model: model, Success: false, ErrorCode: "AI_PROVIDER_HTTP_" + strconv.Itoa(response.StatusCode), CreatedAt: s.cfg.Now().UTC()})
@@ -209,6 +218,7 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 	onFirstToken := func() {
 		if !firstToken {
 			firstToken = true
+			_ = s.emitStatus(ctx, output, started, "first_delta")
 			s.emitProviderTrace(ctx, started, "provider_first_token")
 		}
 	}
@@ -229,6 +239,9 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 		return err
 	}
 	if err := s.emitStatus(ctx, output, started, "completed"); err != nil {
+		return err
+	}
+	if err := s.emitStatus(ctx, output, started, "done"); err != nil {
 		return err
 	}
 	if err := writeEvent(output, streamEvent{Type: "done"}); err != nil {
@@ -275,9 +288,16 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		request.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("Accept", "application/json")
+		if err := s.emitStatus(ctx, output, started, "provider_connect"); err != nil {
+			return err
+		}
 		response, requestErr := client.Do(request)
 		if requestErr != nil {
 			return redact(fmt.Errorf("AI provider request failed: %w", requestErr))
+		}
+		if err := s.emitStatus(ctx, output, started, "provider_first_byte"); err != nil {
+			response.Body.Close()
+			return err
 		}
 		data, readErr := io.ReadAll(io.LimitReader(response.Body, maxProviderBody))
 		response.Body.Close()
@@ -315,6 +335,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			if err := s.emitStatus(ctx, output, started, "completed"); err != nil {
 				return err
 			}
+			if err := s.emitStatus(ctx, output, started, "done"); err != nil {
+				return err
+			}
 			return writeEvent(output, streamEvent{Type: "done"})
 		}
 		var decoded map[string]any
@@ -331,6 +354,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			if err := s.emitStatus(ctx, output, started, "tool_running"); err != nil {
 				return err
 			}
+			if err := s.emitStatus(ctx, output, started, "tool_plan"); err != nil {
+				return err
+			}
 			if err := writeLifecycleEvent(output, ctx, started, call.Name, "plan.created", ""); err != nil {
 				return err
 			}
@@ -340,6 +366,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			// The tool is now running and the stream is waiting for its result.
 			// This is a truthful progress marker without a fabricated percentage.
 			if err := writeLifecycleEvent(output, ctx, started, call.Name, "tool.progress", "running"); err != nil {
+				return err
+			}
+			if err := s.emitStatus(ctx, output, started, "tool_execute"); err != nil {
 				return err
 			}
 			result, invokeErr := s.mcp.Invoke(ctx, userID, input.UserRole, input.HostID, call.Name, call.Arguments)
@@ -360,6 +389,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			}
 			if invokeErr == nil {
 				if verified, ok := verifiedResult(toolContent); ok {
+					if err := s.emitStatus(ctx, output, started, "verify"); err != nil {
+						return err
+					}
 					if err := writeLifecycleEvent(output, ctx, started, call.Name, "verification.started", ""); err != nil {
 						return err
 					}
@@ -404,6 +436,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	if err := s.emitStatus(ctx, output, started, "completed"); err != nil {
 		return err
 	}
+	if err := s.emitStatus(ctx, output, started, "done"); err != nil {
+		return err
+	}
 	if err := writeEvent(output, streamEvent{Type: "done"}); err != nil {
 		return err
 	}
@@ -439,9 +474,15 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 		}
 		payload := map[string]any{"model": model, "stream": false, "messages": providerMessages}
 		applySamplingPayload(payload, model)
+		if err := s.emitStatus(ctx, output, started, "provider_connect"); err != nil {
+			return err
+		}
 		content, requestErr := requestProviderContent(s.providerTraceContext(ctx, started), client, endpoint, apiKey, payload)
 		if requestErr != nil {
 			return redact(requestErr)
+		}
+		if err := s.emitStatus(ctx, output, started, "provider_first_byte"); err != nil {
+			return err
 		}
 		if strings.TrimSpace(content) != "" {
 			s.emitProviderTrace(ctx, started, "provider_first_token")
@@ -458,6 +499,9 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 		if err := s.emitStatus(ctx, output, started, "tool_running"); err != nil {
 			return err
 		}
+		if err := s.emitStatus(ctx, output, started, "tool_plan"); err != nil {
+			return err
+		}
 		if err := writeLifecycleEvent(output, ctx, started, intent.Tool, "plan.created", ""); err != nil {
 			return err
 		}
@@ -465,6 +509,9 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 			return err
 		}
 		if err := writeLifecycleEvent(output, ctx, started, intent.Tool, "tool.progress", "running"); err != nil {
+			return err
+		}
+		if err := s.emitStatus(ctx, output, started, "tool_execute"); err != nil {
 			return err
 		}
 		result, invokeErr := s.mcp.Invoke(ctx, userID, input.UserRole, input.HostID, intent.Tool, intent.Arguments)
@@ -526,6 +573,9 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 		return err
 	}
 	if err := s.emitStatus(ctx, output, started, "completed"); err != nil {
+		return err
+	}
+	if err := s.emitStatus(ctx, output, started, "done"); err != nil {
 		return err
 	}
 	if err := writeEvent(output, streamEvent{Type: "done"}); err != nil {

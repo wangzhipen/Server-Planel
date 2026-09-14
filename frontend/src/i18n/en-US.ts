@@ -1367,6 +1367,8 @@ export const enUS: TranslationTree = {
     settingAlertHistoryRetentionDays: "Alert history retention days",
     settingNotificationHistoryRetentionDays:
       "Notification history retention days",
+    settingAuditHistoryRetentionDays:
+      "Audit history retention days (0 disables automatic cleanup)",
     settingSoftwareTaskMaxConcurrency: "Software task max concurrency",
     settingSoftwareTaskTimeout: "Software task timeout",
     settingSoftwareTaskRetentionDays: "Software task retention days",

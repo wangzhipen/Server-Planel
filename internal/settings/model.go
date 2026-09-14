@@ -10,6 +10,7 @@ type Panel struct {
 	MonitorMaxConcurrency            int    `json:"monitorMaxConcurrency"`
 	AlertHistoryRetentionDays        int    `json:"alertHistoryRetentionDays"`
 	NotificationHistoryRetentionDays int    `json:"notificationHistoryRetentionDays"`
+	AuditHistoryRetentionDays        int    `json:"auditHistoryRetentionDays"`
 	SoftwareTaskMaxConcurrency       int    `json:"softwareTaskMaxConcurrency"`
 	SoftwareTaskTimeoutSeconds       int    `json:"softwareTaskTimeoutSeconds"`
 	SoftwareTaskRetentionDays        int    `json:"softwareTaskRetentionDays"`

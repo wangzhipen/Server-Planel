@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/migration"
 )
@@ -47,5 +48,38 @@ func TestSQLiteStorePersistsTaskAndLogs(t *testing.T) {
 	visible, total, err := service.List(context.Background(), "u1", "member", Filter{})
 	if err != nil || total != 1 || len(visible) != 1 || visible[0].HostID != "h1" {
 		t.Fatalf("authorized task filter visible=%+v total=%d err=%v", visible, total, err)
+	}
+}
+
+func TestRetentionDryRunAndPruneNeverTouchesRunning(t *testing.T) {
+	database, err := migration.Open(filepath.Join(t.TempDir(), "retention.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if _, err := database.Database().Exec(`INSERT INTO users (id,username,role,password_salt,password_hash,enabled,created_at,updated_at) VALUES ('u-ret','ret','admin','salt','hash',1,'2026-01-01','2026-01-01')`); err != nil {
+		t.Fatal(err)
+	}
+	store := NewSQLiteStore(database.Database())
+	old := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, item := range []Task{
+		{ID: "done-old", UserID: "u-ret", Source: SourceBatch, Name: "old", Status: Success, Attempt: 1, CreatedAt: old, UpdatedAt: old},
+		{ID: "running-old", UserID: "u-ret", Source: SourceBatch, Name: "running", Status: Running, Attempt: 1, CreatedAt: old, UpdatedAt: old},
+	} {
+		if _, err := store.Create(context.Background(), item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service := NewService(store)
+	preview, err := service.Prune(context.Background(), RetentionPolicy{KeepFor: 24 * time.Hour, DryRun: true})
+	if err != nil || preview.Candidates != 1 || preview.Deleted != 0 {
+		t.Fatalf("preview=%+v err=%v", preview, err)
+	}
+	result, err := service.Prune(context.Background(), RetentionPolicy{KeepFor: 24 * time.Hour, BatchSize: 10})
+	if err != nil || result.Deleted != 1 {
+		t.Fatalf("prune=%+v err=%v", result, err)
+	}
+	if _, err := store.Get(context.Background(), "running-old"); err != nil {
+		t.Fatalf("running task removed: %v", err)
 	}
 }

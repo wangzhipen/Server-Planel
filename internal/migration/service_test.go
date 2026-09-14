@@ -157,6 +157,42 @@ func TestSchemaVersionIsExplicitAndCurrent(t *testing.T) {
 	}
 }
 
+func TestSchema14FixtureUpgradesNotificationStateIdempotently(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "schema14.db")
+	service, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Database().Exec(`INSERT INTO users (id,username,role,password_salt,password_hash,enabled,created_at,updated_at) VALUES ('schema14-user','schema14','admin','salt','hash',1,'2026-01-01','2026-01-01'); UPDATE schema_version SET version=14; DROP TABLE notification_read_state;`); err != nil {
+		service.Close()
+		t.Fatal(err)
+	}
+	if err := service.Close(); err != nil {
+		t.Fatal(err)
+	}
+	service, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	var version int
+	if err := service.Database().QueryRow(`SELECT version FROM schema_version ORDER BY applied_at DESC LIMIT 1`).Scan(&version); err != nil || version != CurrentSchemaVersion {
+		t.Fatalf("upgraded schema=%d err=%v", version, err)
+	}
+	var user string
+	if err := service.Database().QueryRow(`SELECT username FROM users WHERE id='schema14-user'`).Scan(&user); err != nil || user != "schema14" {
+		t.Fatalf("existing user lost: %q err=%v", user, err)
+	}
+	var integrity string
+	if err := service.Database().QueryRow(`PRAGMA integrity_check`).Scan(&integrity); err != nil || integrity != "ok" {
+		t.Fatalf("integrity=%q err=%v", integrity, err)
+	}
+	var foreignKeys int
+	if err := service.Database().QueryRow(`SELECT COUNT(*) FROM pragma_foreign_key_check`).Scan(&foreignKeys); err != nil || foreignKeys != 0 {
+		t.Fatalf("foreign key violations=%d err=%v", foreignKeys, err)
+	}
+}
+
 func TestOpenRejectsNewerSchemaInsteadOfRewritingIt(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "newer-schema.db")
 	database, err := sql.Open("sqlite", path)

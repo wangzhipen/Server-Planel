@@ -1272,6 +1272,7 @@ export const zhCN = {
     settingMonitorMaxConcurrency: "监控最大并发数",
     settingAlertHistoryRetentionDays: "告警历史保留天数",
     settingNotificationHistoryRetentionDays: "通知历史保留天数",
+    settingAuditHistoryRetentionDays: "审计历史保留天数（0 表示不自动清理）",
     settingSoftwareTaskMaxConcurrency: "软件任务最大并发数",
     settingSoftwareTaskTimeout: "软件任务超时时间",
     settingSoftwareTaskRetentionDays: "软件任务保留天数",

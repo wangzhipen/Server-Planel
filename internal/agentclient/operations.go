@@ -1065,7 +1065,16 @@ func (o *Operations) open(parent context.Context, frame protocol.TunnelFrame, se
 	}()
 	go func() {
 		err := terminal.Wait()
-		<-outputDone
+		// A PTY is not guaranteed to report EOF when its child exits (Linux may
+		// keep the master read blocked until the descriptor is closed). Give the
+		// reader a bounded drain window so final bytes are emitted, then close
+		// the descriptor to unblock it and release the session deterministically.
+		select {
+		case <-outputDone:
+		case <-time.After(2 * time.Second):
+			_ = terminal.Close()
+			<-outputDone
+		}
 		o.finish(frame.SessionID, send, err)
 	}()
 }

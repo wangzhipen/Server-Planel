@@ -164,6 +164,20 @@ type Filter struct {
 	Limit, Offset  int
 }
 
+// RetentionPolicy is explicit and opt-in. A zero KeepFor is rejected by the
+// service so completed work is never silently deleted by a default worker.
+type RetentionPolicy struct {
+	KeepFor   time.Duration
+	BatchSize int
+	DryRun    bool
+}
+
+type RetentionReport struct {
+	Cutoff     time.Time `json:"cutoff"`
+	Candidates int       `json:"candidates"`
+	Deleted    int       `json:"deleted"`
+}
+
 func (t Task) Terminal() bool {
 	return t.Status == Success || t.Status == Failed || t.Status == Cancelled || t.Status == Interrupted
 }

@@ -19,6 +19,7 @@ var (
 	ErrNotCancellable    = errors.New("task cannot be cancelled while its source operation is running")
 	ErrAlreadyRunning    = errors.New("task is already running")
 	ErrUnavailable       = errors.New("task cancellation persistence is unavailable")
+	ErrInvalidRetention  = errors.New("task retention policy is invalid")
 )
 
 type Store interface {
@@ -37,6 +38,10 @@ type retryUpdater interface {
 }
 type cancelRequester interface {
 	RequestCancel(context.Context, string, time.Time) (Task, error)
+}
+
+type retentionStore interface {
+	Prune(context.Context, time.Time, int, bool) (RetentionReport, error)
 }
 
 // SourceAdapter is the single extension seam used by source-specific long
@@ -542,6 +547,26 @@ func (s *Service) Logs(ctx context.Context, userID, role, id string, after, limi
 		limit = 200
 	}
 	return s.Store.Logs(ctx, id, after, limit)
+}
+
+// Prune removes only terminal tasks older than the explicit cutoff. Running,
+// queued, paused and cancelling tasks are never candidates. DryRun reports
+// the same bounded candidate set without mutating the database.
+func (s *Service) Prune(ctx context.Context, policy RetentionPolicy) (RetentionReport, error) {
+	if s == nil || s.Store == nil {
+		return RetentionReport{}, ErrUnavailable
+	}
+	if policy.KeepFor <= 0 || policy.KeepFor > 10*365*24*time.Hour {
+		return RetentionReport{}, ErrInvalidRetention
+	}
+	if policy.BatchSize <= 0 || policy.BatchSize > 1000 {
+		policy.BatchSize = 100
+	}
+	store, ok := s.Store.(retentionStore)
+	if !ok {
+		return RetentionReport{}, ErrUnavailable
+	}
+	return store.Prune(ctx, s.now().Add(-policy.KeepFor), policy.BatchSize, policy.DryRun)
 }
 
 func redact(value string) string {

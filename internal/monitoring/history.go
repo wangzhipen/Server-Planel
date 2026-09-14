@@ -121,8 +121,29 @@ type SQLiteHistoryRepository struct {
 	RetentionDays func() int
 }
 
+type RetentionSummary struct {
+	RetentionDays int   `json:"retentionDays"`
+	Rows          int64 `json:"rows"`
+	OldestUnix    int64 `json:"oldestUnix"`
+}
+
 func NewSQLiteHistoryRepository(database *sql.DB) *SQLiteHistoryRepository {
 	return &SQLiteHistoryRepository{database: database}
+}
+
+// RetentionSummary reports the effective cleanup policy and current storage
+// footprint without mutating samples. It is used by diagnostics and long-run
+// acceptance checks to prove that configured retention is actually applied.
+func (r *SQLiteHistoryRepository) RetentionSummary(ctx context.Context) (RetentionSummary, error) {
+	if r == nil || r.database == nil {
+		return RetentionSummary{}, errors.New("monitoring history database is not configured")
+	}
+	retentionDays := int(r.retentionDuration() / (24 * time.Hour))
+	var rows, oldest sql.NullInt64
+	if err := r.database.QueryRowContext(ctx, `SELECT COUNT(*), MIN(captured_at) FROM monitoring_samples`).Scan(&rows, &oldest); err != nil {
+		return RetentionSummary{}, err
+	}
+	return RetentionSummary{RetentionDays: retentionDays, Rows: rows.Int64, OldestUnix: oldest.Int64}, nil
 }
 
 func (r *SQLiteHistoryRepository) retentionDuration() time.Duration {

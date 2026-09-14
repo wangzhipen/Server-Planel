@@ -32,9 +32,10 @@ import (
 )
 
 const (
-	sessionCookie   = "panel_v4_session"
-	maxChunkBytes   = 64 * 1024
-	maxMessageBytes = 192 * 1024
+	sessionCookie    = "panel_v4_session"
+	maxChunkBytes    = 64 * 1024
+	maxMessageBytes  = 192 * 1024
+	maxTransferBytes = 256 << 20
 )
 
 var (
@@ -498,9 +499,19 @@ func (s *session) download(request protocol.FileRequest, write func(any) error) 
 	if length <= 0 || length > maxChunkBytes {
 		length = maxChunkBytes
 	}
+	remaining := int64(maxTransferBytes)
+	if request.Length > 0 && int64(request.Length) < remaining {
+		remaining = int64(request.Length)
+	}
 	buffer := make([]byte, length)
 	offset, sequence := request.Offset, request.Sequence
 	for {
+		if remaining <= 0 {
+			return write(map[string]any{"type": "data", "payload": map[string]any{"action": "download.finalize", "sequence": sequence, "limited": true}})
+		}
+		if int64(len(buffer)) > remaining {
+			buffer = buffer[:int(remaining)]
+		}
 		count, readErr := file.Read(buffer)
 		if count > 0 {
 			encoded, err := json.Marshal(buffer[:count])
@@ -513,6 +524,7 @@ func (s *session) download(request protocol.FileRequest, write func(any) error) 
 			}
 			offset += int64(count)
 			sequence++
+			remaining -= int64(count)
 		}
 		if errors.Is(readErr, io.EOF) {
 			return write(map[string]any{"type": "data", "payload": map[string]any{"action": "download.finalize", "sequence": sequence}})

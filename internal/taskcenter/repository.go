@@ -329,6 +329,58 @@ func (s *SQLiteStore) Logs(ctx context.Context, id string, after, limit int) ([]
 	return logs, rows.Err()
 }
 
+func (s *SQLiteStore) Prune(ctx context.Context, cutoff time.Time, batchSize int, dryRun bool) (RetentionReport, error) {
+	if s == nil || s.DB == nil {
+		return RetentionReport{}, errors.New("task store is unavailable")
+	}
+	if batchSize <= 0 || batchSize > 1000 {
+		batchSize = 100
+	}
+	cutoffValue := cutoff.UTC().Format(time.RFC3339Nano)
+	var candidates int
+	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM tasks WHERE status IN ('success','failed','cancelled','interrupted') AND updated_at < ?`, cutoffValue).Scan(&candidates); err != nil {
+		return RetentionReport{}, err
+	}
+	report := RetentionReport{Cutoff: cutoff.UTC(), Candidates: candidates}
+	if dryRun || candidates == 0 {
+		return report, nil
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT id FROM tasks WHERE status IN ('success','failed','cancelled','interrupted') AND updated_at < ? ORDER BY updated_at ASC,id ASC LIMIT ?`, cutoffValue, batchSize)
+	if err != nil {
+		return report, err
+	}
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return report, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Close(); err != nil {
+		return report, err
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return report, err
+	}
+	defer tx.Rollback()
+	for _, id := range ids {
+		result, err := tx.ExecContext(ctx, `DELETE FROM tasks WHERE id=? AND status IN ('success','failed','cancelled','interrupted') AND updated_at < ?`, id, cutoffValue)
+		if err != nil {
+			return report, err
+		}
+		if affected, _ := result.RowsAffected(); affected > 0 {
+			report.Deleted += int(affected)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return report, err
+	}
+	return report, nil
+}
+
 func parseTime(value sql.NullString) time.Time {
 	if !value.Valid || value.String == "" {
 		return time.Time{}

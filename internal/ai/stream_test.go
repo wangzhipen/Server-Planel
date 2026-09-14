@@ -104,6 +104,21 @@ func TestStreamEmitsFlushableStageEvents(t *testing.T) {
 			t.Fatalf("missing status %q in %v", expected, statuses)
 		}
 	}
+	canonical := []string{"accepted", "context_prepare", "provider_connect", "provider_first_byte", "first_delta", "done"}
+	last := -1
+	for _, expected := range canonical {
+		found := -1
+		for index, actual := range statuses {
+			if index > last && actual == expected {
+				found = index
+				break
+			}
+		}
+		if found < 0 {
+			t.Fatalf("canonical status %q missing or out of order in %v", expected, statuses)
+		}
+		last = found
+	}
 	if !strings.Contains(output.String(), "hello") {
 		t.Fatalf("stream output=%q", output.String())
 	}

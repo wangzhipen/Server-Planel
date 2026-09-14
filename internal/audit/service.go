@@ -12,6 +12,7 @@ import (
 )
 
 var ErrInvalidEvent = errors.New("audit event is invalid")
+var ErrInvalidRetention = errors.New("audit retention is invalid")
 
 type Event struct {
 	ID          string     `json:"id"`
@@ -38,6 +39,16 @@ type Filter struct {
 type Store interface {
 	Record(context.Context, Event) error
 	List(context.Context, Filter) ([]Event, error)
+}
+
+type RetentionReport struct {
+	Cutoff     time.Time `json:"cutoff"`
+	Candidates int       `json:"candidates"`
+	Deleted    int       `json:"deleted"`
+}
+
+type retentionStore interface {
+	Prune(context.Context, time.Time, int, bool) (RetentionReport, error)
 }
 
 // Recorder is the narrow audit dependency used at transport boundaries.
@@ -84,6 +95,25 @@ func (s *Service) List(ctx context.Context, filter Filter) ([]Event, error) {
 		filter.Offset = 0
 	}
 	return s.store.List(ctx, filter)
+}
+
+// Prune is explicit and dry-run capable. Retention is never applied merely
+// because a default setting exists; callers must provide a positive duration.
+func (s *Service) Prune(ctx context.Context, keepFor time.Duration, batchSize int, dryRun bool) (RetentionReport, error) {
+	if s == nil || s.store == nil {
+		return RetentionReport{}, errors.New("audit service is not configured")
+	}
+	if keepFor <= 0 || keepFor > 10*365*24*time.Hour {
+		return RetentionReport{}, ErrInvalidRetention
+	}
+	if batchSize <= 0 || batchSize > 1000 {
+		batchSize = 100
+	}
+	store, ok := s.store.(retentionStore)
+	if !ok {
+		return RetentionReport{}, errors.New("audit retention is unavailable")
+	}
+	return store.Prune(ctx, time.Now().UTC().Add(-keepFor), batchSize, dryRun)
 }
 
 func containsSecret(value string) bool {
@@ -163,6 +193,59 @@ func (s *sqliteStore) List(ctx context.Context, filter Filter) ([]Event, error) 
 		result = append(result, event)
 	}
 	return result, rows.Err()
+}
+
+func (s *sqliteStore) Prune(ctx context.Context, cutoff time.Time, batchSize int, dryRun bool) (RetentionReport, error) {
+	if s == nil || s.database == nil {
+		return RetentionReport{}, errors.New("audit store is unavailable")
+	}
+	if batchSize <= 0 || batchSize > 1000 {
+		batchSize = 100
+	}
+	cutoff = cutoff.UTC()
+	cutoffValue := cutoff.Format(time.RFC3339Nano)
+	var candidates int
+	if err := s.database.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_events WHERE created_at < ?`, cutoffValue).Scan(&candidates); err != nil {
+		return RetentionReport{}, err
+	}
+	report := RetentionReport{Cutoff: cutoff, Candidates: candidates}
+	if dryRun || candidates == 0 {
+		return report, nil
+	}
+	rows, err := s.database.QueryContext(ctx, `SELECT id FROM audit_events WHERE created_at < ? ORDER BY created_at ASC,id ASC LIMIT ?`, cutoffValue, batchSize)
+	if err != nil {
+		return report, err
+	}
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return report, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Close(); err != nil {
+		return report, err
+	}
+	tx, err := s.database.BeginTx(ctx, nil)
+	if err != nil {
+		return report, err
+	}
+	defer tx.Rollback()
+	for _, id := range ids {
+		result, err := tx.ExecContext(ctx, `DELETE FROM audit_events WHERE id=? AND created_at < ?`, id, cutoffValue)
+		if err != nil {
+			return report, err
+		}
+		if affected, _ := result.RowsAffected(); affected > 0 {
+			report.Deleted += int(affected)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return report, err
+	}
+	return report, nil
 }
 
 func nullIfEmpty(value string) any {

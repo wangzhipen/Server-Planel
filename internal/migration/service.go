@@ -20,7 +20,7 @@ const migrationName = "v3-core-to-v4"
 
 // CurrentSchemaVersion is the schema contract consumed by the V7.1 readiness
 // check.  It advances only when an explicit migration is added.
-const CurrentSchemaVersion = 14
+const CurrentSchemaVersion = 15
 
 type Result struct {
 	Migrated                               bool
@@ -555,6 +555,9 @@ SELECT id,user_id,'software',id,host_id,operation || ' ' || software,
 	if err = s.ensureHostPlatformSnapshotSchema(ctx); err != nil {
 		return err
 	}
+	if err = s.ensureV11Phase1Schema(ctx); err != nil {
+		return err
+	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if existingVersion.Valid {
 		if existingVersion.Int64 < CurrentSchemaVersion {
@@ -563,6 +566,21 @@ SELECT id,user_id,'software',id,host_id,operation || ' ' || software,
 	} else {
 		_, err = s.database.ExecContext(ctx, `INSERT INTO schema_version(version, applied_at) VALUES (?, ?)`, CurrentSchemaVersion, now)
 	}
+	return err
+}
+
+// ensureV11Phase1Schema adds only additive, idempotent V1.1 state. Existing
+// databases remain readable and all rows are protected by the owning user
+// foreign key so deleting a user cannot leave acknowledgement data behind.
+func (s *Service) ensureV11Phase1Schema(ctx context.Context) error {
+	_, err := s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS notification_read_state (
+ user_id TEXT NOT NULL,
+ notification_id TEXT NOT NULL,
+ read_at TEXT NOT NULL,
+ PRIMARY KEY (user_id, notification_id),
+ FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS notification_read_state_user_read ON notification_read_state(user_id, read_at DESC);`)
 	return err
 }
 

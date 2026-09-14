@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Bell,
@@ -64,7 +64,7 @@ export function NotificationsPage({
   const { t } = useI18n();
   const snapshot = useV8Query(
     async (signal) => {
-      const [hosts, tasks, deployments, backups, applications] = await Promise.allSettled([
+      const [hosts, tasks, deployments, backups, applications, readState] = await Promise.allSettled([
         v8Api
           .listHosts({ signal })
           .then((response) =>
@@ -87,6 +87,9 @@ export function NotificationsPage({
           ),
         v8Api
           .listAppInstances({ signal })
+          .then((response) => requireSuccess(response, t("notifications.sourceFailed"))),
+        v8Api
+          .getNotificationReadState({ signal })
           .then((response) => requireSuccess(response, t("notifications.sourceFailed"))),
       ]);
       const alerts: NotificationItem[] = [];
@@ -143,19 +146,51 @@ export function NotificationsPage({
               path: `/apps/instances/${encodeURIComponent(application.id)}`,
             });
         }
-      const sourceErrors = [hosts, tasks, deployments, backups, applications]
+      const sourceErrors = [hosts, tasks, deployments, backups, applications, readState]
         .filter((result) => result.status === "rejected")
         .map((result) =>
           result.status === "rejected" ? result.reason : undefined,
         );
-      return { alerts, sourceErrors };
+      return { alerts, sourceErrors, readIds: readState.status === "fulfilled" ? readState.value.readIds : [] };
     },
     [],
     { passSignal: true, dedupKey: "notifications" },
   );
   const alerts = useMemo(() => snapshot.data?.alerts || [], [snapshot.data]);
   const [readIds, setReadIds] = useState<Set<string>>(new Set());
+  const [mutationError, setMutationError] = useState<unknown>(null);
+  useEffect(() => {
+    if (snapshot.data) setReadIds(new Set(snapshot.data.readIds));
+  }, [snapshot.data]);
   const unreadCount = alerts.filter((alert) => !readIds.has(alert.id)).length;
+
+  const markRead = async (notificationId: string) => {
+    setMutationError(null);
+    const previous = readIds;
+    setReadIds((current) => new Set(current).add(notificationId));
+    try {
+      const response = await v8Api.markNotificationRead({ notificationId });
+      requireSuccess(response, t("notifications.sourceFailed"));
+      setReadIds(new Set(response.readIds));
+    } catch (error) {
+      setReadIds(previous);
+      setMutationError(error);
+    }
+  };
+
+  const markAllRead = async () => {
+    setMutationError(null);
+    const previous = readIds;
+    setReadIds(new Set(alerts.map((alert) => alert.id)));
+    try {
+      const response = await v8Api.markAllNotificationsRead({ notificationIds: alerts.map((alert) => alert.id) });
+      requireSuccess(response, t("notifications.sourceFailed"));
+      setReadIds(new Set(response.readIds));
+    } catch (error) {
+      setReadIds(previous);
+      setMutationError(error);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -189,7 +224,7 @@ export function NotificationsPage({
         <CardContent>
           {alerts.length > 0 && unreadCount > 0 && (
             <div className="mb-3 flex justify-end">
-              <Button variant="ghost" size="sm" onClick={() => setReadIds(new Set(alerts.map((alert) => alert.id)))}>
+              <Button variant="ghost" size="sm" onClick={() => void markAllRead()}>
                 {t("notifications.markAllRead")}
               </Button>
             </div>
@@ -217,7 +252,7 @@ export function NotificationsPage({
                   key={alert.id}
                   type="button"
                   onClick={() => {
-                    setReadIds((current) => new Set(current).add(alert.id));
+                    void markRead(alert.id);
                     onNavigate(alert.path);
                   }}
                   className={`flex min-h-14 w-full items-center gap-3 rounded-lg border p-3 text-left hover:bg-muted ${readIds.has(alert.id) ? "opacity-70" : ""}`}
@@ -270,6 +305,9 @@ export function NotificationsPage({
             </span>
           </CardContent>
         </Card>
+      ) : null}
+      {mutationError ? (
+        <p className="text-sm text-red-600">{errorMessage(mutationError, t)}</p>
       ) : null}
     </div>
   );
