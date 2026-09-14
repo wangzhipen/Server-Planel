@@ -137,5 +137,5 @@ Docker Registry 外部拉取超时为 **EXTERNAL NETWORK LIMITATION / NON-BLOCKI
 | Release acceptance | `PASS` |
 | Production preflight | `PASS` |
 
-**FINAL: READY_FOR_PRODUCTION_APPROVAL**  
+**FINAL: READY_FOR_PRODUCTION_APPROVAL**
 本轮只冻结 RC，不部署生产、不切换 current、不 merge main、不 tag。
