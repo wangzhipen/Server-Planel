@@ -434,3 +434,57 @@ Confirmed code findings at close: `P0=0 / P1=0 / P2=0 / P3=0`. The four remainin
 | OFFICIAL PRODUCTION CHANGED | `NO` |
 | REPORT PATH | `docs/v8-v1-release-acceptance-2026-09-14.md` |
 | FINAL | `RELEASE_ACCEPTANCE_FAILED` — LAN VNC cross-device fixture、Provider capability upstream timeout、registry pull network limit remain |
+
+## PHASE 4 CROSS-DEVICE LAN VNC CLOSURE — 2026-09-14
+
+本阶段补齐上一节唯一未能在同一验收链路完成的 LAN VNC 正向场景。测试在隔离命名空间
+`/opt/server-panel-v1-acceptance/phase4-rc17` 完成，未切换生产 `current`，未重启或修改正式 Panel、Relay、数据库、TLS、Agent 或业务资源。
+候选由源码 commit `5e9f64a` 重建为 `v8.9.9-v1-rc.17`，release manifest 为
+`data/phase4-release-rc17/release-manifest.json`，`releasegate: PASS`；schemaVersion `14`，agentProtocol `v8`。
+
+### 真实跨设备拓扑
+
+`V8 Browser/API → candidate Panel :18139 → acceptance Relay TLS :443 → physical Windows Agent (source 192.168.64.1) → LAN → Linux VM 192.168.64.125:5901 (Xvfb :99 + x11vnc)`。
+
+Linux VM 上的 Xvfb/x11vnc、临时 VNC 密码和只允许 `192.168.64.1` 的 `iptables` 规则均为一次性资源；验收结束后已停止进程、删除密码和日志、移除规则并确认 `:5901` 无监听。临时 Windows Agent 和测试主机 `phase4-win-source-ec5eada440c4` 已通过 V8 API 停止/删除，候选 Panel/Relay 也已停止。
+
+### 结果
+
+| 检查 | 结果 | 证据 |
+|---|---|---|
+| Desktop status | PASS REAL | `200`, `state=ready`, `reasonCode=DESKTOP_READY`, target `192.168.64.125:5901` |
+| Wrong VNC password | PASS REAL | Session created, RFB security type `02`, authentication result `1`, connection rejected |
+| Correct VNC password | PASS REAL | Session created, authentication result `0` |
+| RFB handshake | PASS REAL | Banner `RFB 003.008`, ServerInit `1280x720`, name length `15` |
+| Framebuffer | PASS REAL | First server message type `0`, accumulated `13,144` bytes; x11vnc raw framebuffer `921,612` bytes |
+| Keyboard/mouse | PASS REAL | Safe key and pointer events sent and accepted on the authenticated session |
+| Disconnect/cleanup | PASS REAL | Purpose-bound session closed by handler; final Relay active sessions, desktop sessions and queues all `0` |
+| Relay deltas | PASS REAL | Final run `auth failure delta=0`, `connect failure delta=0`; no fallback or slow-consumer increase |
+| LAN target policy | PASS REAL | Loopback, metadata address and non-desktop port all returned HTTP `400 desktop target is invalid` |
+
+### 代码修复
+
+发现 Relay 的 `openRequest` 未携带 Panel 传入的 `Mode`，导致合法私网桌面目标在 broker 默认策略下被拒绝。`internal/relay/server.go` 现在透传 `Mode`，
+`internal/relay/broker.go` 新增 `OpenSessionWithGenerationMode`，仅对 `lan` 桌面通道重新执行私网和固定桌面端口（VNC `5900/5901`、RDP `3389`）校验；
+`internal/relay/broker_test.go` 增加 LAN 允许/拒绝回归测试。`go test ./internal/relay ./internal/agenttunnel -count=1` 和候选 `releasegate` 均通过，源码提交为 `5e9f64a`。
+
+此前报告中的 “LAN VNC cross-device = ENV LIMITATION” 已由本阶段真实跨设备链路结果取代。Docker registry pull 和 Provider capability 上游超时仍是既有环境限制，与本 VNC 闭环无关；不构成新的产品缺陷。P0/P1/P2/P3 均为 `0`。
+
+### PHASE 4 FINAL FIELDS
+
+| Field | Result |
+|---|---|
+| CANDIDATE VERSION / COMMIT | `v8.9.9-v1-rc.17` / `5e9f64a` |
+| RELEASE MANIFEST | `data/phase4-release-rc17/release-manifest.json` — `releasegate PASS` |
+| LINUX VM VNC | PASS REAL — `192.168.64.125:5901`, display `:99` |
+| PHYSICAL WINDOWS AGENT | PASS REAL — source `192.168.64.1` |
+| ACCEPTANCE RELAY | PASS REAL — TLS `443` |
+| VNC WRONG / CORRECT AUTH | PASS REAL / PASS REAL |
+| RFB / SERVER INIT / FRAMEBUFFER / INPUT | PASS REAL / `1280x720` / `13,144 bytes` / PASS REAL |
+| ACTIVE SESSIONS / DESKTOP SESSIONS / QUEUE | `0 / 0 / 0` after cleanup |
+| AUTH FAILURE DELTA / CONNECT FAILURE DELTA | `0 / 0` |
+| TEMP RESOURCE / CREDENTIAL LEAK | `0 / 0` |
+| PRODUCTION CHANGED | `NO` |
+| ROLLBACK NEEDED | `NO` |
+| P0 / P1 / P2 / P3 | `0 / 0 / 0 / 0` |
+| FINAL | `READY_FOR_RC_CANDIDATE` |
