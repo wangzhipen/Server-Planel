@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -108,5 +109,53 @@ func TestNotificationSchemaForeignKey(t *testing.T) {
 	}
 	if version != migration.CurrentSchemaVersion {
 		t.Fatalf("schema=%d want=%d", version, migration.CurrentSchemaVersion)
+	}
+}
+
+func TestReadStateSurvivesDatabaseReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "restart.db")
+	first, err := migration.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.Database().Exec(`INSERT INTO users (id,username,role,password_salt,password_hash,enabled,created_at,updated_at) VALUES ('restart-user','restart','member','salt','hash',1,'2026-01-01','2026-01-01')`); err != nil {
+		first.Close()
+		t.Fatal(err)
+	}
+	if err := NewService(NewSQLiteStore(first.Database())).MarkRead(context.Background(), "restart-user", "restart:1", time.Now().UTC()); err != nil {
+		first.Close()
+		t.Fatal(err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	second, err := migration.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	states, err := NewService(NewSQLiteStore(second.Database())).List(context.Background(), "restart-user")
+	if err != nil || len(states) != 1 || states[0].NotificationID != "restart:1" {
+		t.Fatalf("reopened state=%#v err=%v", states, err)
+	}
+}
+
+func TestConcurrentMarksRemainIdempotent(t *testing.T) {
+	store := testStore(t)
+	service := NewService(store)
+	var group sync.WaitGroup
+	for i := 0; i < 16; i++ {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			if err := service.MarkRead(context.Background(), "user-a", "concurrent:1", time.Now().UTC()); err != nil {
+				t.Errorf("mark read: %v", err)
+			}
+		}()
+	}
+	group.Wait()
+	states, err := service.List(context.Background(), "user-a")
+	if err != nil || len(states) != 1 || states[0].NotificationID != "concurrent:1" {
+		t.Fatalf("concurrent state=%#v err=%v", states, err)
 	}
 }

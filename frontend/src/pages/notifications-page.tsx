@@ -64,12 +64,7 @@ export function NotificationsPage({
   const { t } = useI18n();
   const snapshot = useV8Query(
     async (signal) => {
-      const [hosts, tasks, deployments, backups, applications, readState] = await Promise.allSettled([
-        v8Api
-          .listHosts({ signal })
-          .then((response) =>
-            requireSuccess(response, t("notifications.sourceFailed")),
-          ),
+      const [tasks, deployments, backups, applications, readState] = await Promise.allSettled([
         v8Api
           .listTasks({ signal })
           .then((response) =>
@@ -146,7 +141,7 @@ export function NotificationsPage({
               path: `/apps/instances/${encodeURIComponent(application.id)}`,
             });
         }
-      const sourceErrors = [hosts, tasks, deployments, backups, applications, readState]
+      const sourceErrors = [tasks, deployments, backups, applications, readState]
         .filter((result) => result.status === "rejected")
         .map((result) =>
           result.status === "rejected" ? result.reason : undefined,
