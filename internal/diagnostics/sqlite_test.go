@@ -19,7 +19,7 @@ func TestSQLiteSnapshotReportsDurableTables(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snapshot.PageCount == 0 || snapshot.PageSize == 0 {
+	if snapshot.PageCount == 0 || snapshot.PageSize == 0 || snapshot.DatabaseBytes == 0 || snapshot.WALAutoCheckpointPages <= 0 {
 		t.Fatalf("invalid page metrics: %+v", snapshot)
 	}
 	for _, name := range []string{"audit_events", "monitoring_samples", "tasks", "ai_conversations"} {

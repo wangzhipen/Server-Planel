@@ -150,7 +150,7 @@ func (r *SQLiteHistoryRepository) retentionDuration() time.Duration {
 	days := 15
 	if r != nil && r.RetentionDays != nil {
 		candidate := r.RetentionDays()
-		if candidate == 7 || candidate == 15 || candidate == 30 {
+		if candidate >= 1 && candidate <= 90 {
 			days = candidate
 		}
 	}

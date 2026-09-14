@@ -180,6 +180,8 @@
   function cancelTask(taskID, options) { return request(pathWithID("/api/v8/tasks/{taskId}/cancel", "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
   function retryTask(taskID, options) { return request(pathWithID("/api/v8/tasks/{taskId}/retry", "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
 
+  function getSQLiteDiagnostics(options) { return request("/api/v8/diagnostics/sqlite", options); }
+
   function getNotificationReadState(options) { return request("/api/v8/notifications/read-state", options); }
   function markNotificationRead(payload, options) { return request("/api/v8/notifications/read", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function markAllNotificationsRead(payload, options) { return request("/api/v8/notifications/read-all", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
@@ -244,6 +246,7 @@
     chatAI: chatAI, diagnoseAI: diagnoseAI, getAICapability: getAICapability, testAICapability: testAICapability,
     getAICapabilityOverride: getAICapabilityOverride, saveAICapabilityOverride: saveAICapabilityOverride, deleteAICapabilityOverride: deleteAICapabilityOverride,
     listTasks: listTasks, getTask: getTask, getTaskLogs: getTaskLogs, cancelTask: cancelTask, retryTask: retryTask,
+    getSQLiteDiagnostics: getSQLiteDiagnostics,
     getNotificationReadState: getNotificationReadState, markNotificationRead: markNotificationRead, markAllNotificationsRead: markAllNotificationsRead, markNotificationUnread: markNotificationUnread,
     listTransfers: listTransfers, createTransfer: createTransfer, getTransfer: getTransfer, startTransfer: startTransfer, resumeTransfer: resumeTransfer, cancelTransfer: cancelTransfer,
     listAudit: listAudit, listUsers: listUsers, createUser: createUser, updateUser: updateUser, resetUserPassword: resetUserPassword, deleteUser: deleteUser,
@@ -263,6 +266,6 @@
     getBackupOverview: getBackupOverview, listBackupArtifacts: listBackupArtifacts, getBackupArtifact: getBackupArtifact, downloadBackupArtifact: downloadBackupArtifact, createBackupArtifact: createBackupArtifact, verifyBackupArtifact: verifyBackupArtifact, deleteBackupArtifact: deleteBackupArtifact,
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
-    contractHash: "7b613b2a713757b1a80d6dc5e31e137d01ec74111e6ccc58ab05d0963636ffeb"
+    contractHash: "ce65c805f6434d137f8426d0223d0a676ca90b42a3e8ac303578e81fc209a036"
   });
 })(globalThis);

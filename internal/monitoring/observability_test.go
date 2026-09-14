@@ -63,12 +63,28 @@ func TestObservabilityReportsAgentStateSeparatelyFromHostStatus(t *testing.T) {
 	service := NewObservabilityService(observabilityHosts{items: []hosts.Host{{ID: "agent-host", Name: "agent", Address: "10.0.0.3", ConnectionMode: "agent", Enabled: true}}}, observabilityCollector{
 		samples: map[string]Sample{"agent-host": {CapturedAt: now, CPU: CPUSample{Usage: 20}}},
 	}, nil)
+	service.Now = func() time.Time { return now }
 	result, err := service.Summary(context.Background(), hosts.User{ID: "u", Role: "member"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(result.Hosts.Items) != 1 || result.Hosts.Items[0].CollectionMode != "agent" || result.Hosts.Items[0].AgentState != "online" {
 		t.Fatalf("agent state = %#v", result.Hosts.Items)
+	}
+}
+
+func TestObservabilityMarksOldSamplesStale(t *testing.T) {
+	now := time.Date(2026, 9, 1, 0, 10, 0, 0, time.UTC)
+	service := NewObservabilityService(observabilityHosts{items: []hosts.Host{{ID: "stale-host", Name: "stale", Address: "10.0.0.4", Enabled: true}}}, observabilityCollector{
+		samples: map[string]Sample{"stale-host": {CapturedAt: now.Add(-staleSampleAfter - time.Second), CPU: CPUSample{Usage: 90}}},
+	}, nil)
+	service.Now = func() time.Time { return now }
+	result, err := service.Summary(context.Background(), hosts.User{ID: "u", Role: "member"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Hosts.Items) != 1 || result.Hosts.Items[0].Status != "stale" || result.Hosts.Items[0].MonitoringState != "stale" {
+		t.Fatalf("stale summary=%+v", result.Hosts.Items)
 	}
 }
 

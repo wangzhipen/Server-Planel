@@ -531,6 +531,9 @@ SELECT id,user_id,'software',id,host_id,operation || ' ' || software,
 	if err != nil {
 		return err
 	}
+	if err = s.ensureTaskRetryIndex(ctx); err != nil {
+		return err
+	}
 	if err = s.applyUserManagementSchema(ctx); err != nil {
 		return err
 	}
@@ -566,6 +569,23 @@ SELECT id,user_id,'software',id,host_id,operation || ' ' || software,
 	} else {
 		_, err = s.database.ExecContext(ctx, `INSERT INTO schema_version(version, applied_at) VALUES (?, ?)`, CurrentSchemaVersion, now)
 	}
+	return err
+}
+
+// ensureTaskRetryIndex prevents two concurrent callers from creating a second
+// child for the same retryable task. Legacy databases may already contain
+// duplicate retry rows; keep those rows intact and leave the index absent so
+// migration remains non-destructive, while new installations get the durable
+// uniqueness guarantee.
+func (s *Service) ensureTaskRetryIndex(ctx context.Context) error {
+	var duplicates int
+	if err := s.database.QueryRowContext(ctx, `SELECT COUNT(*) FROM (SELECT retry_of FROM tasks WHERE retry_of <> '' GROUP BY retry_of HAVING COUNT(*) > 1)`).Scan(&duplicates); err != nil {
+		return err
+	}
+	if duplicates > 0 {
+		return nil
+	}
+	_, err := s.database.ExecContext(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS tasks_retry_parent ON tasks(retry_of) WHERE retry_of <> ''`)
 	return err
 }
 

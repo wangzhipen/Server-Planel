@@ -83,3 +83,44 @@ func TestRetentionDryRunAndPruneNeverTouchesRunning(t *testing.T) {
 		t.Fatalf("running task removed: %v", err)
 	}
 }
+
+func TestRetryIsIdempotentAcrossReconnect(t *testing.T) {
+	database, err := migration.Open(filepath.Join(t.TempDir(), "retry.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if _, err := database.Database().Exec(`INSERT INTO users (id,username,role,password_salt,password_hash,enabled,created_at,updated_at) VALUES ('u-retry','retry','member','salt','hash',1,'2026-01-01','2026-01-01')`); err != nil {
+		t.Fatal(err)
+	}
+	store := NewSQLiteStore(database.Database())
+	service := NewService(store)
+	parent, err := service.Create(context.Background(), Task{UserID: "u-retry", Source: SourceBatch, Name: "retryable"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Transition(context.Background(), "u-retry", "member", parent.ID, Failed, "failed"); err != nil {
+		t.Fatal(err)
+	}
+	first, err := service.Retry(context.Background(), "u-retry", "member", parent.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := service.Retry(context.Background(), "u-retry", "member", parent.ID)
+	if err != nil || second.ID != first.ID {
+		t.Fatalf("same-process retry = first=%+v second=%+v err=%v", first, second, err)
+	}
+	// A fresh service has no in-memory cache; the repository lookup must still
+	// return the original child instead of creating a duplicate task.
+	reconnected, err := NewService(NewSQLiteStore(database.Database())).Retry(context.Background(), "u-retry", "member", parent.ID)
+	if err != nil || reconnected.ID != first.ID {
+		t.Fatalf("reconnected retry = %+v err=%v first=%s", reconnected, err, first.ID)
+	}
+	var count int
+	if err := database.Database().QueryRow(`SELECT COUNT(*) FROM tasks WHERE retry_of=?`, parent.ID).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("retry children=%d, want 1", count)
+	}
+}

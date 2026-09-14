@@ -126,10 +126,20 @@ func TestDirectSFTPWebSocketRoundTripUsesAuthorizedRoot(t *testing.T) {
 			downloaded += len(payload.Data)
 			continue
 		}
-		if payload.Action != "download.finalize" || downloaded != 5 {
+	if payload.Action != "download.finalize" || downloaded != 5 {
 			t.Fatalf("download completion=%#v bytes=%d", payload, downloaded)
 		}
 		break
+	}
+	// The protocol rejects an explicitly oversized transfer before reading any
+	// bytes, instead of returning a successful but truncated download.
+	writeFileRequest(t, ws, protocol.FileRequest{Action: "download", Path: target, Length: maxTransferBytes + 1})
+	if frame := readFrame(t, ws); frame.Type != "error" || frame.Error != "download exceeds maximum size" {
+		t.Fatalf("oversized download rejection = %#v", frame)
+	}
+	writeFileRequest(t, ws, protocol.FileRequest{Action: "upload.begin", Path: root + "/too-large.bin", Size: maxTransferBytes + 1})
+	if frame := readFrame(t, ws); frame.Type != "error" || frame.Error != "upload exceeds maximum size" {
+		t.Fatalf("oversized upload rejection = %#v", frame)
 	}
 
 	// Exercise the browser-facing mutation aliases against the same SFTP

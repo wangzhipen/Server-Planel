@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Bell,
@@ -40,6 +40,14 @@ function text(value: unknown, fallback = "—") {
   return value === undefined || value === null || value === ""
     ? fallback
     : String(value);
+}
+
+function stableID(value: unknown): string | undefined {
+  if (typeof value === "string" || typeof value === "number") {
+    const normalized = String(value).trim();
+    return normalized ? normalized : undefined;
+  }
+  return undefined;
 }
 
 function isFailure(value: unknown) {
@@ -95,9 +103,10 @@ export function NotificationsPage({
         for (const task of tasks.value.tasks) {
           const data = record(task);
           const status = data.status ?? data.state;
-          if (isFailure(status))
+          const id = stableID(data.id ?? data.ID);
+          if (isFailure(status) && id)
             alerts.push({
-              id: `task:${text(data.id ?? data.ID)}`,
+              id: `task:${id}`,
               title: t("notifications.taskFailed"),
               detail: `${text(data.name ?? data.title ?? data.id)} · ${text(status)}`,
               severity: "danger",
@@ -108,9 +117,10 @@ export function NotificationsPage({
         for (const task of deployments.value.tasks) {
           const data = record(task);
           const status = data.status ?? data.state ?? data.phase;
-          if (isFailure(status))
+          const id = stableID(data.id ?? data.ID);
+          if (isFailure(status) && id)
             alerts.push({
-              id: `deployment:${text(data.id ?? data.ID)}`,
+              id: `deployment:${id}`,
               title: t("notifications.deploymentFailed"),
               detail: `${text(data.name ?? data.project ?? data.id)} · ${text(status)}`,
               severity: "danger",
@@ -121,9 +131,10 @@ export function NotificationsPage({
         for (const backup of backups.value.artifacts) {
           const data = record(backup);
           const status = data.status ?? data.state;
-          if (isFailure(status))
+          const id = stableID(data.id ?? data.ID);
+          if (isFailure(status) && id)
             alerts.push({
-              id: `backup:${text(data.id ?? data.ID)}`,
+              id: `backup:${id}`,
               title: t("notifications.backupFailed"),
               detail: `${text(data.name ?? data.id)} · ${text(status)}`,
               severity: "danger",
@@ -132,13 +143,14 @@ export function NotificationsPage({
         }
       if (applications.status === "fulfilled")
         for (const application of applications.value.instances) {
-          if (isFailure(application.status) || /degraded|unhealthy/i.test(String(application.health?.status || "")))
+          const id = stableID(application.id);
+          if (id && (isFailure(application.status) || /degraded|unhealthy/i.test(String(application.health?.status || ""))))
             alerts.push({
-              id: `application:${application.id}`,
+              id: `application:${id}`,
               title: t("notifications.applicationUnhealthy"),
               detail: `${application.name} · ${text(application.status)}`,
               severity: "danger",
-              path: `/apps/instances/${encodeURIComponent(application.id)}`,
+              path: `/apps/instances/${encodeURIComponent(id)}`,
             });
         }
       const sourceErrors = [tasks, deployments, backups, applications, readState]
@@ -154,36 +166,42 @@ export function NotificationsPage({
   const alerts = useMemo(() => snapshot.data?.alerts || [], [snapshot.data]);
   const [readIds, setReadIds] = useState<Set<string>>(new Set());
   const [mutationError, setMutationError] = useState<unknown>(null);
+  const mutationVersion = useRef(0);
   useEffect(() => {
-    if (snapshot.data) setReadIds(new Set(snapshot.data.readIds));
+    if (snapshot.data) {
+      mutationVersion.current += 1;
+      setReadIds(new Set(snapshot.data.readIds));
+    }
   }, [snapshot.data]);
   const unreadCount = alerts.filter((alert) => !readIds.has(alert.id)).length;
 
   const markRead = async (notificationId: string) => {
     setMutationError(null);
+    const version = ++mutationVersion.current;
     const previous = readIds;
     setReadIds((current) => new Set(current).add(notificationId));
     try {
       const response = await v8Api.markNotificationRead({ notificationId });
       requireSuccess(response, t("notifications.sourceFailed"));
-      setReadIds(new Set(response.readIds));
+      if (mutationVersion.current === version) setReadIds(new Set(response.readIds));
     } catch (error) {
-      setReadIds(previous);
-      setMutationError(error);
+      if (mutationVersion.current === version) setReadIds(previous);
+      if (mutationVersion.current === version) setMutationError(error);
     }
   };
 
   const markAllRead = async () => {
     setMutationError(null);
+    const version = ++mutationVersion.current;
     const previous = readIds;
     setReadIds(new Set(alerts.map((alert) => alert.id)));
     try {
       const response = await v8Api.markAllNotificationsRead({ notificationIds: alerts.map((alert) => alert.id) });
       requireSuccess(response, t("notifications.sourceFailed"));
-      setReadIds(new Set(response.readIds));
+      if (mutationVersion.current === version) setReadIds(new Set(response.readIds));
     } catch (error) {
-      setReadIds(previous);
-      setMutationError(error);
+      if (mutationVersion.current === version) setReadIds(previous);
+      if (mutationVersion.current === version) setMutationError(error);
     }
   };
 

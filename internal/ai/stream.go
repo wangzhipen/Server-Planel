@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/mcp"
@@ -205,11 +206,9 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 		return redact(fmt.Errorf("AI provider request failed: %w", err))
 	}
 	defer response.Body.Close()
-	if err := s.emitStatus(ctx, output, started, "provider_first_byte"); err != nil {
-		return err
-	}
+	bodyReader := &firstByteReader{Reader: response.Body, OnByte: func() { _ = s.emitStatus(ctx, output, started, "provider_first_byte") }}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		detail, _ := io.ReadAll(io.LimitReader(response.Body, 8192))
+		detail, _ := io.ReadAll(io.LimitReader(bodyReader, 8192))
 		_ = s.RecordUsage(context.Background(), usageRecord{UserID: userID, ConversationID: input.ConversationID, ProviderID: providerID, Model: model, Success: false, ErrorCode: "AI_PROVIDER_HTTP_" + strconv.Itoa(response.StatusCode), CreatedAt: s.cfg.Now().UTC()})
 		return redact(fmt.Errorf("AI provider rejected request (HTTP %d): %s", response.StatusCode, strings.TrimSpace(string(detail))))
 	}
@@ -224,9 +223,9 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 	}
 	var streamErr error
 	if strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
-		streamErr = consumeSSEWithCallback(response.Body, output, &assistant, onFirstToken)
+		streamErr = consumeSSEWithCallback(bodyReader, output, &assistant, onFirstToken)
 	} else {
-		streamErr = consumeJSONWithCallback(response.Body, output, &assistant, onFirstToken)
+		streamErr = consumeJSONWithCallback(bodyReader, output, &assistant, onFirstToken)
 	}
 	if streamErr != nil {
 		_ = s.RecordUsage(context.Background(), usageRecord{UserID: userID, ConversationID: input.ConversationID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: false, ErrorCode: "AI_PROVIDER_STREAM_FAILED", CreatedAt: s.cfg.Now().UTC()})
@@ -295,11 +294,8 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		if requestErr != nil {
 			return redact(fmt.Errorf("AI provider request failed: %w", requestErr))
 		}
-		if err := s.emitStatus(ctx, output, started, "provider_first_byte"); err != nil {
-			response.Body.Close()
-			return err
-		}
-		data, readErr := io.ReadAll(io.LimitReader(response.Body, maxProviderBody))
+		bodyReader := &firstByteReader{Reader: response.Body, OnByte: func() { _ = s.emitStatus(ctx, output, started, "provider_first_byte") }}
+		data, readErr := io.ReadAll(io.LimitReader(bodyReader, maxProviderBody))
 		response.Body.Close()
 		if readErr != nil {
 			return readErr
@@ -328,6 +324,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				// it. Treat that as an unsupported tools response and retry once
 				// through the ordinary streaming path so chat remains usable.
 				return s.streamWithoutMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, output, started, redact)
+			}
+			if err := s.emitStatus(ctx, output, started, "first_delta"); err != nil {
+				return err
 			}
 			if err := s.persistAssistant(ctx, userID, input, model, providerID, assistant.String(), started); err != nil {
 				return err
@@ -427,6 +426,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		// present. The no-tools retry is bounded to this single request.
 		return s.streamWithoutMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, output, started, redact)
 	}
+	if err := s.emitStatus(ctx, output, started, "first_delta"); err != nil {
+		return err
+	}
 	if err := writeEvent(output, streamEvent{Type: "delta", Content: final}); err != nil {
 		return err
 	}
@@ -477,12 +479,9 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 		if err := s.emitStatus(ctx, output, started, "provider_connect"); err != nil {
 			return err
 		}
-		content, requestErr := requestProviderContent(s.providerTraceContext(ctx, started), client, endpoint, apiKey, payload)
+		content, requestErr := requestProviderContent(s.providerTraceContext(ctx, started), client, endpoint, apiKey, payload, func() { _ = s.emitStatus(ctx, output, started, "provider_first_byte") })
 		if requestErr != nil {
 			return redact(requestErr)
-		}
-		if err := s.emitStatus(ctx, output, started, "provider_first_byte"); err != nil {
-			return err
 		}
 		if strings.TrimSpace(content) != "" {
 			s.emitProviderTrace(ctx, started, "provider_first_token")
@@ -565,6 +564,9 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 	final = reasoningFilter{}.Strip(final)
 	if strings.TrimSpace(final) == "" {
 		return redact(errors.New("AI provider returned no final content"))
+	}
+	if err := s.emitStatus(ctx, output, started, "first_delta"); err != nil {
+		return err
 	}
 	if err := writeEvent(output, streamEvent{Type: "delta", Content: final}); err != nil {
 		return err
@@ -649,7 +651,7 @@ func fallbackToolIntent(content string) (fallbackIntent, bool) {
 	return fallbackIntent{}, false
 }
 
-func requestProviderContent(ctx context.Context, client *http.Client, endpoint, apiKey string, payload map[string]any) (string, error) {
+func requestProviderContent(ctx context.Context, client *http.Client, endpoint, apiKey string, payload map[string]any, onFirstByte func()) (string, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return "", err
@@ -666,7 +668,8 @@ func requestProviderContent(ctx context.Context, client *http.Client, endpoint, 
 		return "", fmt.Errorf("AI provider request failed: %w", err)
 	}
 	defer response.Body.Close()
-	data, readErr := io.ReadAll(io.LimitReader(response.Body, maxProviderBody))
+	bodyReader := &firstByteReader{Reader: response.Body, OnByte: onFirstByte}
+	data, readErr := io.ReadAll(io.LimitReader(bodyReader, maxProviderBody))
 	if readErr != nil {
 		return "", readErr
 	}
@@ -688,6 +691,23 @@ func requestProviderContent(ctx context.Context, client *http.Client, endpoint, 
 		return "", errors.New("AI provider returned no content")
 	}
 	return content, nil
+}
+
+// firstByteReader makes provider_first_byte a real body-read marker rather
+// than a headers-received approximation. It invokes the callback exactly once
+// and never exposes response data to tracing.
+type firstByteReader struct {
+	Reader io.Reader
+	OnByte func()
+	once   sync.Once
+}
+
+func (r *firstByteReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if n > 0 && r.OnByte != nil {
+		r.once.Do(r.OnByte)
+	}
+	return n, err
 }
 
 // GPT-5-family compatible endpoints reject the legacy temperature/max_tokens

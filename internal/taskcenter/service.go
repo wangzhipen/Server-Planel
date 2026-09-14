@@ -36,6 +36,10 @@ type fieldUpdater interface {
 type retryUpdater interface {
 	UpdateRetry(context.Context, string, string, int) (Task, error)
 }
+
+type retryLookup interface {
+	FindRetry(context.Context, string, string) (Task, error)
+}
 type cancelRequester interface {
 	RequestCancel(context.Context, string, time.Time) (Task, error)
 }
@@ -74,11 +78,13 @@ type Service struct {
 	mu           sync.Mutex
 	adapters     map[Source]SourceAdapter
 	running      map[string]context.CancelFunc
+	retryMu      sync.Mutex
+	retryCache   map[string]Task
 }
 
 func NewService(store Store) *Service {
 	lifecycle, cancel := context.WithCancel(context.Background())
-	return &Service{Store: store, Now: time.Now, lifecycle: lifecycle, lifecycleCancel: cancel, adapters: map[Source]SourceAdapter{}, running: map[string]context.CancelFunc{}}
+	return &Service{Store: store, Now: time.Now, lifecycle: lifecycle, lifecycleCancel: cancel, adapters: map[Source]SourceAdapter{}, running: map[string]context.CancelFunc{}, retryCache: map[string]Task{}}
 }
 
 // SetLifecycleContext binds worker lifetime to the embedding server. It is
@@ -433,6 +439,12 @@ func (s *Service) Cancel(ctx context.Context, userID, role, id string) (Task, er
 			return Task{}, ErrNotCancellable
 		}
 	}
+	if current.Status == Running || current.Status == Cancelling {
+		// Without a source adapter there is no executor acknowledgement. Keep
+		// the durable task non-terminal instead of claiming cancellation while
+		// the remote operation may still be mutating resources.
+		return Task{}, ErrNotCancellable
+	}
 	return s.Transition(ctx, userID, role, id, Cancelled, "任务已取消")
 }
 
@@ -444,6 +456,20 @@ func (s *Service) Retry(ctx context.Context, userID, role, id string) (Task, err
 	if previous.Status != Failed && previous.Status != Cancelled && previous.Status != Interrupted {
 		return Task{}, ErrInvalidTransition
 	}
+	s.retryMu.Lock()
+	defer s.retryMu.Unlock()
+	if s.retryCache == nil {
+		s.retryCache = make(map[string]Task)
+	}
+	if cached, ok := s.retryCache[previous.ID]; ok {
+		return cached, nil
+	}
+	if lookup, ok := s.Store.(retryLookup); ok {
+		if existing, lookupErr := lookup.FindRetry(ctx, previous.ID, previous.UserID); lookupErr == nil && existing.ID != "" {
+			s.retryCache[previous.ID] = existing
+			return existing, nil
+		}
+	}
 	s.mu.Lock()
 	adapter := s.adapters[previous.Source]
 	s.mu.Unlock()
@@ -454,8 +480,13 @@ func (s *Service) Retry(ctx context.Context, userID, role, id string) (Task, err
 			retried.RetryOf = previous.ID
 			retried.Attempt = previous.Attempt + 1
 			if updater, ok := s.Store.(retryUpdater); ok {
-				return updater.UpdateRetry(ctx, retried.ID, retried.RetryOf, retried.Attempt)
+				updated, updateErr := updater.UpdateRetry(ctx, retried.ID, retried.RetryOf, retried.Attempt)
+				if updateErr == nil {
+					s.retryCache[previous.ID] = updated
+				}
+				return updated, updateErr
 			}
+			s.retryCache[previous.ID] = retried
 			return retried, nil
 		}
 	}
@@ -466,12 +497,31 @@ func (s *Service) Retry(ctx context.Context, userID, role, id string) (Task, err
 			retried.RetryOf = previous.ID
 			retried.Attempt = previous.Attempt + 1
 			if updater, ok := s.Store.(retryUpdater); ok {
-				return updater.UpdateRetry(ctx, retried.ID, retried.RetryOf, retried.Attempt)
+				updated, updateErr := updater.UpdateRetry(ctx, retried.ID, retried.RetryOf, retried.Attempt)
+				if updateErr == nil {
+					s.retryCache[previous.ID] = updated
+				}
+				return updated, updateErr
 			}
+			s.retryCache[previous.ID] = retried
 			return retried, nil
 		}
 	}
-	return s.Create(ctx, Task{UserID: previous.UserID, Source: previous.Source, SourceID: previous.SourceID, HostID: previous.HostID, Name: previous.Name, RetryOf: previous.ID, Attempt: previous.Attempt + 1})
+	created, createErr := s.Create(ctx, Task{UserID: previous.UserID, Source: previous.Source, SourceID: previous.SourceID, HostID: previous.HostID, Name: previous.Name, RetryOf: previous.ID, Attempt: previous.Attempt + 1})
+	if createErr == nil {
+		s.retryCache[previous.ID] = created
+		return created, nil
+	}
+	// A concurrent process may have won the unique retry index between our
+	// lookup and insert. Re-read the authoritative child before surfacing the
+	// insert error so a retried HTTP request remains idempotent.
+	if lookup, ok := s.Store.(retryLookup); ok {
+		if existing, lookupErr := lookup.FindRetry(ctx, previous.ID, previous.UserID); lookupErr == nil && existing.ID != "" {
+			s.retryCache[previous.ID] = existing
+			return existing, nil
+		}
+	}
+	return created, createErr
 }
 
 // RecoverInterrupted scans durable active tasks. No task is silently resumed:

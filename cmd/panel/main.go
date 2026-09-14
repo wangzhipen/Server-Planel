@@ -339,13 +339,24 @@ func main() {
 		}
 		_ = auditService.Record(ctx, audit.Event{UserID: user.ID, Role: user.Role, Action: "transfer.relay.complete", HostID: task.SourceHostID, Target: task.ID, Outcome: outcome, Message: message})
 	}
-	monitorService := monitoring.NewService(&monitoring.RoutingCollector{Hosts: hostResolver, Direct: monitorCollector, Agent: &monitoring.AgentCollector{Hosts: hostResolver, Agents: agents}}, monitoring.NewSQLiteHistoryRepository(migrations.Database()))
+	settingsService := settings.NewService(settings.NewSQLiteStore(migrations.Database()))
+	historyRepository := monitoring.NewSQLiteHistoryRepository(migrations.Database())
+	historyRepository.RetentionDays = func() int {
+		value, err := settingsService.Panel(context.Background())
+		if err != nil {
+			return 15
+		}
+		// Monitoring accepts only its documented retention values. Returning
+		// the persisted value here makes cleanup follow the live panel setting
+		// without requiring a process restart.
+		return value.MonitorRetentionDays
+	}
+	monitorService := monitoring.NewService(&monitoring.RoutingCollector{Hosts: hostResolver, Direct: monitorCollector, Agent: &monitoring.AgentCollector{Hosts: hostResolver, Agents: agents}}, historyRepository)
 	healthCheckService := healthcheck.NewService(hostResolver, monitorService, healthcheck.NewSQLiteStore(migrations.Database()))
 	// Pass an empty Host set so the scheduler refreshes authorized Hosts on
 	// every run; adding or revoking a Host no longer requires a panel restart.
 	healthCheckService.StartScheduler(context.Background(), hosts.User{ID: "scheduler", Role: "admin"}, nil, time.Hour)
 	alertService := alerts.NewService(hostResolver, alerts.NewSQLiteRepository(migrations.Database()))
-	settingsService := settings.NewService(settings.NewSQLiteStore(migrations.Database()))
 	aiKnowledge := aiops.NewKnowledgeStoreDB(migrations.Database())
 	aiService := ai.NewService(migrations.Database(), ai.Config{ProviderID: env("PANEL_AI_PROVIDER_ID", "default"), ProviderName: env("PANEL_AI_PROVIDER_NAME", "AI Provider"), BaseURL: env("PANEL_AI_BASE_URL", ""), Model: env("PANEL_AI_MODEL", ""), APIKey: env("PANEL_AI_API_KEY", ""), Reasoning: env("PANEL_AI_REASONING", "false") == "true", Trace: func(ctx context.Context, event ai.TraceEvent) {
 		// Timing markers intentionally contain no prompt, provider key, host
@@ -511,7 +522,7 @@ func main() {
 	directFileHandler := &directfile.Handler{Auth: authService, Direct: directResolver, SSH: hostConnections, HostKey: hostKeyCallback, Roots: parseDirectFileRoots(os.Getenv("PANEL_V4_DIRECT_ALLOWED_ROOTS")), Audit: auditService}
 	databaseBackups := databaseservice.NewSQLiteBackupStore(migrations.Database())
 	databaseService.SetBackupStore(databaseBackups)
-	services := web.Services{Database: migrations.Database(), Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, Notifications: notificationService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, HostConnections: hostConnections, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService, RelayRegisterURL: relayRegisterURL, RelayPanelCredential: strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_CREDENTIAL")), RelayTrustedCAPEM: relayTrustedCAPEM, V8Only: true}
+	services := web.Services{Database: migrations.Database(), DatabasePath: databasePath, Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, Notifications: notificationService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, HostConnections: hostConnections, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService, RelayRegisterURL: relayRegisterURL, RelayPanelCredential: strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_CREDENTIAL")), RelayTrustedCAPEM: relayTrustedCAPEM, V8Only: true}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	panelHandler := web.NewServer(services)
 	schedulerContext, schedulerCancel := context.WithCancel(context.Background())
@@ -522,6 +533,7 @@ func main() {
 	// leaving remote workers running after the listener has closed.
 	taskCenterService.SetLifecycleContext(schedulerContext)
 	defer taskCenterService.Shutdown()
+	startAuditRetentionWorker(schedulerContext, settingsService, auditService)
 	hostConnections.SetDisconnectHandler(transferCoordinator.InterruptAgent)
 	panelHandler.StartAgentLivenessMonitor(schedulerContext, 5*time.Second)
 	server := &http.Server{Addr: address, Handler: panelHandler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
@@ -548,6 +560,43 @@ func main() {
 			log.Printf("V8 panel graceful shutdown failed: %v", err)
 		}
 	}
+}
+
+// startAuditRetentionWorker applies the explicitly configured audit history
+// policy on a bounded cadence. The default is zero (disabled), so existing
+// installations never lose history until an administrator opts in through
+// Settings. A cancelled scheduler context stops the worker during shutdown.
+func startAuditRetentionWorker(ctx context.Context, settingsService *settings.Service, auditService *audit.Service) {
+	if ctx == nil || settingsService == nil || auditService == nil {
+		return
+	}
+	go func() {
+		run := func() {
+			value, err := settingsService.Panel(ctx)
+			if err != nil || value.AuditHistoryRetentionDays <= 0 {
+				return
+			}
+			report, pruneErr := auditService.Prune(ctx, time.Duration(value.AuditHistoryRetentionDays)*24*time.Hour, 500, false)
+			if pruneErr != nil {
+				log.Printf("audit retention prune failed: %v", pruneErr)
+				return
+			}
+			if report.Deleted > 0 {
+				log.Printf("audit retention pruned deleted=%d candidates=%d", report.Deleted, report.Candidates)
+			}
+		}
+		run()
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				run()
+			}
+		}
+	}()
 }
 
 // signalForTerminate is isolated for Windows builds, where syscall.SIGTERM

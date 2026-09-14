@@ -39,8 +39,10 @@ const (
 )
 
 var (
-	errPathDenied = errors.New("file path is denied")
-	errFileAction = errors.New("file operation is unsupported")
+	errPathDenied       = errors.New("file path is denied")
+	errFileAction       = errors.New("file operation is unsupported")
+	errUploadTooLarge   = errors.New("upload exceeds maximum size")
+	errDownloadTooLarge = errors.New("download exceeds maximum size")
 )
 
 // Handler keeps Direct SFTP separate from Agent tunnels while applying the
@@ -406,7 +408,10 @@ func (s *session) handle(request protocol.FileRequest, write func(any) error) er
 }
 
 func (s *session) beginUpload(request protocol.FileRequest, write func(any) error) error {
-	if request.Size < 0 || request.Offset != 0 || s.upload != nil {
+	if request.Size < 0 || request.Size > maxTransferBytes || request.Offset != 0 || s.upload != nil {
+		if request.Size > maxTransferBytes {
+			return errUploadTooLarge
+		}
 		return errors.New("upload parameters are invalid")
 	}
 	final, err := s.resolve(request.Path, true)
@@ -437,7 +442,14 @@ func (s *session) writeUpload(request protocol.FileRequest, write func(any) erro
 	if len(request.Data) == 0 || json.Unmarshal(request.Data, &data) != nil || len(data) > maxChunkBytes {
 		return errors.New("upload chunk is invalid")
 	}
-	if next := upload.written + int64(len(data)); next < upload.written || (upload.size > 0 && next > upload.size) {
+	next := upload.written + int64(len(data))
+	if next < upload.written || next > maxTransferBytes {
+		_ = upload.file.Close()
+		_ = s.client.Remove(upload.temporary)
+		s.upload = nil
+		return errUploadTooLarge
+	}
+	if upload.size > 0 && next > upload.size {
 		return errors.New("upload size is invalid")
 	}
 	if _, err := upload.file.Write(data); err != nil {
@@ -460,6 +472,10 @@ func (s *session) finalizeUpload(request protocol.FileRequest, write func(any) e
 		return err
 	}
 	checksum := hex.EncodeToString(upload.hash.Sum(nil))
+	if upload.written > maxTransferBytes {
+		_ = s.client.Remove(upload.temporary)
+		return errUploadTooLarge
+	}
 	if (upload.size > 0 && upload.written != upload.size) || (request.Checksum != "" && !strings.EqualFold(strings.TrimSpace(request.Checksum), checksum)) {
 		_ = s.client.Remove(upload.temporary)
 		return errors.New("upload checksum or size is invalid")
@@ -492,6 +508,16 @@ func (s *session) download(request protocol.FileRequest, write func(any) error) 
 		return err
 	}
 	defer file.Close()
+	info, err := s.client.Stat(value)
+	if err != nil {
+		return err
+	}
+	if request.Offset > info.Size() {
+		return errors.New("download offset is invalid")
+	}
+	if request.Length > maxTransferBytes || request.Length <= 0 && info.Size()-request.Offset > maxTransferBytes {
+		return errDownloadTooLarge
+	}
 	if _, err := file.Seek(request.Offset, io.SeekStart); err != nil {
 		return err
 	}
@@ -499,15 +525,15 @@ func (s *session) download(request protocol.FileRequest, write func(any) error) 
 	if length <= 0 || length > maxChunkBytes {
 		length = maxChunkBytes
 	}
-	remaining := int64(maxTransferBytes)
-	if request.Length > 0 && int64(request.Length) < remaining {
-		remaining = int64(request.Length)
+	remaining := info.Size() - request.Offset
+	if request.Length > 0 && request.Length < remaining {
+		remaining = request.Length
 	}
 	buffer := make([]byte, length)
 	offset, sequence := request.Offset, request.Sequence
 	for {
 		if remaining <= 0 {
-			return write(map[string]any{"type": "data", "payload": map[string]any{"action": "download.finalize", "sequence": sequence, "limited": true}})
+			return write(map[string]any{"type": "data", "payload": map[string]any{"action": "download.finalize", "sequence": sequence}})
 		}
 		if int64(len(buffer)) > remaining {
 			buffer = buffer[:int(remaining)]
@@ -681,6 +707,10 @@ func clientMessage(err error) string {
 		return "file path is denied"
 	case errors.Is(err, errFileAction):
 		return "file operation is unsupported"
+	case errors.Is(err, errUploadTooLarge):
+		return "upload exceeds maximum size"
+	case errors.Is(err, errDownloadTooLarge):
+		return "download exceeds maximum size"
 	default:
 		return "direct file operation failed"
 	}

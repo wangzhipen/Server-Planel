@@ -160,19 +160,27 @@ func (s *ObservabilityService) Summary(ctx context.Context, user hosts.User) (Su
 				item.AgentState = "unavailable"
 			}
 		} else if sample, collectErr := s.Current.Collect(ctx, user, host.ID); collectErr == nil && !sample.CapturedAt.IsZero() {
-			item.Status, item.MonitoringState = "online", "healthy"
-			if mode == string(CollectionAgent) {
-				item.AgentState = "online"
-			}
 			captured := sample.CapturedAt.UTC()
 			item.LastSampleAt = &captured
-			item.Metrics = metricsFromSample(sample)
-			appendAvailable(&cpu, item.Metrics.CPU)
-			appendAvailable(&memory, item.Metrics.Memory)
-			appendAvailable(&disk, item.Metrics.Disk)
-			appendAvailable(&load, item.Metrics.Load)
-			appendAvailable(&rx, item.Metrics.NetworkReceive)
-			appendAvailable(&tx, item.Metrics.NetworkTransmit)
+			if sampleFresh(captured, now) {
+				item.Status, item.MonitoringState = "online", "healthy"
+				if mode == string(CollectionAgent) {
+					item.AgentState = "online"
+				}
+				item.Metrics = metricsFromSample(sample)
+				appendAvailable(&cpu, item.Metrics.CPU)
+				appendAvailable(&memory, item.Metrics.Memory)
+				appendAvailable(&disk, item.Metrics.Disk)
+				appendAvailable(&load, item.Metrics.Load)
+				appendAvailable(&rx, item.Metrics.NetworkReceive)
+				appendAvailable(&tx, item.Metrics.NetworkTransmit)
+			} else {
+				item.Status, item.MonitoringState = "stale", "stale"
+				item.Reason = "host metrics sample is stale"
+				if mode == string(CollectionAgent) {
+					item.AgentState = "stale"
+				}
+			}
 		} else {
 			item.Reason = "host metrics are unavailable"
 			if mode == string(CollectionAgent) {
@@ -214,6 +222,10 @@ func (s *ObservabilityService) Host(ctx context.Context, user hosts.User, hostID
 	if err != nil {
 		return HostSummary{}, err
 	}
+	now := time.Now()
+	if s.Now != nil {
+		now = s.Now()
+	}
 	mode := collectionMode(host)
 	agentState := "not_applicable"
 	if mode == string(CollectionAgent) {
@@ -240,13 +252,31 @@ func (s *ObservabilityService) Host(ctx context.Context, user hosts.User, hostID
 		}
 		return item, nil
 	}
+	captured := sample.CapturedAt.UTC()
+	item.LastSampleAt = &captured
+	if !sampleFresh(captured, now) {
+		item.Status, item.MonitoringState = "stale", "stale"
+		item.Reason = "host metrics sample is stale"
+		if mode == string(CollectionAgent) {
+			item.AgentState = "stale"
+		}
+		return item, nil
+	}
 	item.Status, item.MonitoringState, item.Metrics = "online", "healthy", metricsFromSample(sample)
 	if mode == string(CollectionAgent) {
 		item.AgentState = "online"
 	}
-	captured := sample.CapturedAt.UTC()
-	item.LastSampleAt = &captured
 	return item, nil
+}
+
+const staleSampleAfter = 5 * time.Minute
+
+func sampleFresh(captured, now time.Time) bool {
+	if captured.IsZero() {
+		return false
+	}
+	age := now.UTC().Sub(captured.UTC())
+	return age >= -time.Minute && age <= staleSampleAfter
 }
 
 func (s *ObservabilityService) Trends(ctx context.Context, user hosts.User, hostID, rawRange string) (Trends, error) {

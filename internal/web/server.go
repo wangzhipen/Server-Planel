@@ -79,6 +79,7 @@ const sessionCookie = "panel_v4_session"
 
 type Services struct {
 	Database             *sql.DB
+	DatabasePath         string
 	Auth                 *auth.Service
 	Credentials          *credentials.Resolver
 	SSH                  *remote.SSHClient
@@ -483,6 +484,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterAIRoutes(gateway.API(), v8api.NewAIHandler(aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit)))
 	v8api.RegisterSessionRoutes(gateway.API(), v8api.NewSessionHandler())
 	v8api.RegisterWorkflowRoutes(gateway.API(), v8api.NewWorkflowHandler(s.services.TaskCenter, s.services.Transfers, s.services.TransferCoordinator, s.services.Auth, s.services.Hosts, s.services.Audit, s.services.Settings))
+	v8api.RegisterDiagnosticsRoutes(gateway.API(), v8api.NewDiagnosticsHandler(s.services.Database, s.services.DatabasePath))
 	v8api.RegisterNotificationRoutes(gateway.API(), v8api.NewNotificationHandler(s.services.Notifications))
 	v8api.RegisterSoftwareRoutes(gateway.API(), v8api.NewSoftwareHandler(s.services.Software))
 	v8api.RegisterDatabaseRoutes(gateway.API(), v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter))
@@ -545,6 +547,9 @@ func v8RoutePermission(path, method string) (string, bool) {
 	}
 	if path == "/api/v8/tasks" && method == http.MethodGet || path == "/api/v8/audit" && method == http.MethodGet {
 		return "authenticated", true
+	}
+	if path == "/api/v8/diagnostics/sqlite" && method == http.MethodGet {
+		return "admin", true
 	}
 	if path == "/api/v8/notifications/read-state" && method == http.MethodGet || path == "/api/v8/notifications/read" && method == http.MethodPost || path == "/api/v8/notifications/read-all" && method == http.MethodPost {
 		return "authenticated", true

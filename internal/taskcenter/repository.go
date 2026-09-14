@@ -50,6 +50,24 @@ func (s *SQLiteStore) Get(ctx context.Context, id string) (Task, error) {
 	return task, nil
 }
 
+// FindRetry returns the durable child created for a parent task.  Retry
+// requests can be repeated after a browser reconnect or process restart; the
+// parent/user predicate prevents another user from observing a retry record.
+func (s *SQLiteStore) FindRetry(ctx context.Context, parentID, userID string) (Task, error) {
+	if s == nil || s.DB == nil || strings.TrimSpace(parentID) == "" || strings.TrimSpace(userID) == "" {
+		return Task{}, ErrNotFound
+	}
+	var id string
+	err := s.DB.QueryRowContext(ctx, `SELECT id FROM tasks WHERE retry_of=? AND user_id=? ORDER BY attempt DESC,created_at ASC,id ASC LIMIT 1`, parentID, userID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Task{}, ErrNotFound
+	}
+	if err != nil {
+		return Task{}, err
+	}
+	return s.Get(ctx, id)
+}
+
 func (s *SQLiteStore) List(ctx context.Context, filter Filter) ([]Task, int, error) {
 	where, args := []string{"1=1"}, []any{}
 	if filter.UserID != "" {

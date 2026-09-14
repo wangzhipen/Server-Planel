@@ -109,7 +109,10 @@ type databaseSession struct {
 	cancel context.CancelFunc
 }
 
-const desktopChunkSize = 256 * 1024
+const (
+	desktopChunkSize      = 256 * 1024
+	maxAgentTransferBytes = 256 << 20
+)
 
 func NewOperations(policy fileaccess.Policy) *Operations {
 	desktopPolicy := remote.DefaultTargetPolicy()
@@ -840,6 +843,9 @@ func (o *Operations) drives() []string {
 func (o *Operations) uploadBegin(id, path string, request protocol.FileRequest) any {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if request.Size < 0 || request.Size > maxAgentTransferBytes || request.Offset < 0 || request.Offset > maxAgentTransferBytes {
+		return map[string]string{"error": "upload size is invalid"}
+	}
 	if old := o.uploads[id]; old != nil {
 		_ = old.file.Close()
 		delete(o.uploads, id)
@@ -913,7 +919,10 @@ func (o *Operations) uploadChunk(id string, request protocol.FileRequest) any {
 		return map[string]string{"error": "upload chunk exceeds protocol limit"}
 	}
 	next := request.Offset + int64(len(data))
-	if next < request.Offset || (u.size > 0 && next > u.size) {
+	if next < request.Offset || next > maxAgentTransferBytes || (u.size > 0 && next > u.size) {
+		_ = u.file.Close()
+		_ = os.Remove(u.path)
+		delete(o.uploads, id)
 		return map[string]string{"error": "upload size is invalid"}
 	}
 	if _, err := u.file.Write(data); err != nil {
@@ -999,6 +1008,15 @@ func (o *Operations) download(id, path string, request protocol.FileRequest, sen
 		_ = send(protocol.TunnelFrame{Type: "error", SessionID: id, Error: "download seek failed"})
 		return
 	}
+	info, statErr := f.Stat()
+	if statErr != nil {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: id, Error: "download stat failed"})
+		return
+	}
+	if request.Offset > info.Size() || info.Size()-request.Offset > maxAgentTransferBytes {
+		_ = send(protocol.TunnelFrame{Type: "error", SessionID: id, Error: "download exceeds maximum size"})
+		return
+	}
 	length := request.Length
 	if length <= 0 || length > 64*1024 {
 		length = 64 * 1024
@@ -1006,7 +1024,15 @@ func (o *Operations) download(id, path string, request protocol.FileRequest, sen
 	buf := make([]byte, length)
 	sequence := request.Sequence
 	offset := request.Offset
+	remaining := info.Size() - request.Offset
 	for {
+		if remaining <= 0 {
+			_ = send(protocol.TunnelFrame{Type: "data", SessionID: id, Payload: protocolPayload(map[string]any{"action": "download.finalize", "sequence": sequence})})
+			return
+		}
+		if int64(len(buf)) > remaining {
+			buf = buf[:int(remaining)]
+		}
 		n, readErr := f.Read(buf)
 		if n > 0 {
 			payload := protocol.FileRequest{Action: "download.chunk", Sequence: sequence, Offset: offset, Data: mustJSON(buf[:n])}
@@ -1015,6 +1041,7 @@ func (o *Operations) download(id, path string, request protocol.FileRequest, sen
 			}
 			sequence++
 			offset += int64(n)
+			remaining -= int64(n)
 		}
 		if errors.Is(readErr, io.EOF) {
 			_ = send(protocol.TunnelFrame{Type: "data", SessionID: id, Payload: protocolPayload(map[string]any{"action": "download.finalize", "sequence": sequence})})
