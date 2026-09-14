@@ -371,3 +371,66 @@ After the positive paths, the candidate test hosts, test Provider and disposable
 A final read-only production check after cleanup returned Panel `/health=200`, `/ready=200` with every readiness check true, runtime `v8.9.9-vnc-r18` commit `5b514c5`, schema `14`; old V4/V6/V7/Legacy runtime paths remained `410`. The formal current symlink, Panel/Relay processes, listeners, database and business data were not modified.
 
 Confirmed code findings at close: `P0=0 / P1=0 / P2=0 / P3=0`. The four remaining entries are explicitly classified fixture/upstream ENV LIMITATION, not product defects.
+
+## PHASE 3 RC16 DATABASE CLOSURE & FINAL GATE — 2026-09-14
+
+本节修订上一节的候选身份和数据库结果。候选从包含凭据写入修复的源码重建为 `v8.9.9-v1-rc.16`，commit `5e8da40`；候选 release manifest 位于 `data/phase3-release-rc16/release-manifest.json`，`releasegate: PASS`。binary hash `b2b29fc062eaa2f32f63cbcb8e70f43e8bb23b0aa4c76d8233a832ee8842d110`，frontend hash `68020cd54481f29a258a524905842957ed6b3948e592cb5e2f952dc6e4d34a7c`，contract hash `6314c2993bb2c55dc61f738b9a17cf94c59fd2ebf80632ce0cd8f89b01efbf8a`，feature hash `2f8c0c6eb713aae866821a59ce26e3b38307d96e9f15274595c2010d00ca9008`，schemaVersion `14`，agentProtocol `v8`。候选 `/health=200`、`/ready=200`（全部 readiness checks true），V8 runtime 与 manifest 一致，旧入口继续 `410`。
+
+### 数据库正向与失败路径（真实）
+
+- 通过 V8 凭据 API 创建临时 MySQL 凭据，候选原先的 `503 credential writing unavailable` 已修复；创建/更新响应 `201/200`，响应与日志均未包含秘密。
+- 通过 V8 Database API 在 `192.168.64.125` 的 MySQL 上真实执行 create database、create user、grant；三项均返回成功任务。
+- 通过 V8 `/ws/v8/agent` 终端正式路径执行 `CREATE TABLE`、`INSERT`、`SELECT`，真实返回写入值；随后通过同一终端删表，再通过 V8 Database API 删除用户和数据库，均返回成功任务。
+- 重复删除已删除数据库得到 HTTP `502`、`success=false`、durable task `failed`，确认失败路径没有假成功。测试数据库、用户、表、凭据、测试主机和 Agent 均已清理；MySQL `phase3_*` 数据库/用户查询为空。
+
+### 本阶段新增代码问题与修复
+
+| 编号 | 严重度 | 根因与修复 | 验证 |
+|---|---|---|---|
+| V8-P3-004 | P1 fixed | `internal/web/server.go` 已配置 `credentials.Resolver` 却只作为 reader 传给 `NewCredentialHandler`，导致所有 V8 凭据写入返回 503；现同时注入 reader/writer。 | `internal/web/credential_wiring_test.go` 集成回归；候选真实创建/更新凭据 `201/200`；commit `5e8da40`。 |
+
+### 最终门禁（rc16 工作树）
+
+| 门禁 | 结果 |
+|---|---|
+| `go test ./... -count=1` | PASS，56.99s |
+| `CGO_ENABLED=1 go test -race ./... -count=1` | PASS，86.52s |
+| `go vet ./...` / `go build ./...` | PASS，48.46s / 50.66s |
+| `npm run typecheck` / `npm test` / `npm run build` | PASS；24 files、72 tests |
+| assets / product-copy / contractgate / v8onlygate | PASS |
+| sensitive scan / tunnel security gate | PASS |
+| `git diff --check` | PASS |
+
+### Phase 3 修订结论
+
+数据库 create/write/delete/failure 现为 **PASS REAL**。Linux VM、物理 Windows、两个 Agent、TLS Relay 443 完整重连、软件、Compose、本地 VNC 正确/错误认证、应用中心、MCP、AI Provider/聊天/读写工具/权限均保持上一节真实通过结果。物理 Windows TightVNC 仍只监听 loopback，VM 到 Windows LAN `192.168.64.1:5900` 连接超时；当前用户 shell 为中等完整性且 HKLM/服务配置拒绝写入，没有第二台可丢弃 LAN 桌面设备，因此 LAN VNC 正向路径仍记录为 **ENV LIMITATION**，未伪造通过。Lingyun capability probe 仍是上游超时；Docker registry pull 仍是外网超时，本地 Compose 生命周期真实通过。
+
+清理后候选 Panel `18139`、Relay `443`、临时 Agent 均已停止；临时 VNC 凭据包装脚本已移除。正式生产 `111.230.247.203` 只读复核仍为 `/health=200`、`/ready=200`，运行 `v8.9.9-vnc-r18` / commit `5b514c5`，正式 current、Panel/Relay、数据库、TLS、Agent 和业务数据均未修改。
+
+### PHASE 3 FINAL FIELDS — RC16 REVISION
+
+| Field | Result |
+|---|---|
+| BRANCH | `feature/v8-secure-remote-connectivity` |
+| HEAD | `5e8da40`（报告提交后继续更新） |
+| RC CANDIDATE VERSION / COMMIT | `v8.9.9-v1-rc.16` / `5e8da40` |
+| LINUX VM / WINDOWS PHYSICAL | PASS REAL / PASS REAL |
+| ACCEPTANCE RELAY / LINUX AGENT / WINDOWS AGENT | PASS REAL / PASS REAL / PASS REAL |
+| AGENT RESTART / RELAY FULL RECONNECT | PASS REAL / PASS REAL |
+| SOFTWARE INSTALL / UNINSTALL / FAILURE | PASS REAL / PASS REAL / PASS REAL |
+| DOCKER / COMPOSE UP / DOWN / FAILURE | PASS REAL / PASS REAL / PASS REAL / PASS REAL；registry pull ENV LIMITATION |
+| DATABASE CREATE / WRITE / DELETE / FAILURE | PASS REAL / PASS REAL / PASS REAL / PASS REAL |
+| APP INSTALL / UPGRADE / UNINSTALL / FAILURE | PASS REAL / PASS REAL NEGATIVE / PASS REAL / PASS REAL |
+| VNC LOCAL / WRONG PASSWORD / CORRECT PASSWORD | PASS REAL / PASS REAL / PASS REAL |
+| LAN VNC CROSS-DEVICE / LAN NEGATIVE | ENV LIMITATION / PASS REAL NEGATIVE |
+| AI PROVIDER / CHAT / READ TOOL / WRITE TOOL / PERMISSION | PASS REAL / PASS REAL / PASS REAL / PASS REAL / PASS REAL；capability probe ENV LIMITATION |
+| TASK CONSISTENCY | PASS REAL |
+| ACTIVE TERMINAL / DESKTOP SESSIONS / QUEUE / TEST TASKS | `0 / 0 / 0 / 0` |
+| TEMP RESOURCE COUNT | `0` running business resources; evidence files retained |
+| DATABASE INTEGRITY | PASS AUTOMATED + real MySQL mutation/list/cleanup |
+| CREDENTIAL LEAK / FAKE DATA / FAKE PROGRESS | `0 / 0 / 0` |
+| FRONTEND_SUCCESS_BACKEND_FAIL / BACKEND_SUCCESS_FRONTEND_FAIL | `0 / 0` |
+| P0 / P1 / P2 / P3 | `0 / 0 / 0 / 0` |
+| OFFICIAL PRODUCTION CHANGED | `NO` |
+| REPORT PATH | `docs/v8-v1-release-acceptance-2026-09-14.md` |
+| FINAL | `RELEASE_ACCEPTANCE_FAILED` — LAN VNC cross-device fixture、Provider capability upstream timeout、registry pull network limit remain |
