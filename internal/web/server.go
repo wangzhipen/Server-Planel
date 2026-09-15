@@ -357,6 +357,9 @@ func NewServer(services Services) *Server {
 	if services.MCP == nil {
 		services.MCP = mcp.NewGateway(services.MCPRegistry, services.Hosts, services.Audit)
 	}
+	if services.MCP != nil {
+		services.MCP.Metrics = services.Metrics
+	}
 	if services.AI != nil && services.MCPRegistry != nil && services.MCP != nil {
 		bridge := ai.MCPBridge{
 			Tools: func(ctx context.Context) []ai.MCPTool {

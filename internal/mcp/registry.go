@@ -56,6 +56,13 @@ var (
 
 const maxToolOutputBytes = 1 << 20
 
+// MetricsRecorder is deliberately tiny so MCP runtime metrics can bind to the
+// panel registry without importing the monitoring package (which would create
+// a package cycle). Implementations must enforce their own bounded label set.
+type MetricsRecorder interface {
+	Add(string, float64, map[string]string) error
+}
+
 // User carries the authenticated identity into the Gateway. The HostAccess
 // resolver receives only the ID and role; Username is retained for audit.
 type User struct {
@@ -521,6 +528,7 @@ type Gateway struct {
 	Registry *Registry
 	Hosts    HostAuthorizer
 	Audit    audit.Recorder
+	Metrics  MetricsRecorder
 	now      func() time.Time
 }
 
@@ -528,7 +536,21 @@ func NewGateway(registry *Registry, resolver HostAuthorizer, recorder audit.Reco
 	return &Gateway{Registry: registry, Hosts: resolver, Audit: recorder, now: time.Now}
 }
 
-func (g *Gateway) Invoke(ctx context.Context, user User, hostID, toolName string, arguments map[string]any) (any, error) {
+func (g *Gateway) Invoke(ctx context.Context, user User, hostID, toolName string, arguments map[string]any) (value any, err error) {
+	started := time.Now()
+	defer func() {
+		if g == nil || g.Metrics == nil {
+			return
+		}
+		_ = g.Metrics.Add("server_panel_mcp_calls_total", 1, nil)
+		_ = g.Metrics.Add("server_panel_mcp_call_duration_seconds", time.Since(started).Seconds(), nil)
+		if err != nil {
+			_ = g.Metrics.Add("server_panel_mcp_failures_total", 1, nil)
+			if errors.Is(err, ErrToolTimeout) {
+				_ = g.Metrics.Add("server_panel_mcp_timeouts_total", 1, nil)
+			}
+		}
+	}()
 	if g == nil || g.Registry == nil {
 		return nil, ErrToolMissing
 	}
@@ -603,7 +625,7 @@ func (g *Gateway) Invoke(ctx context.Context, user User, hostID, toolName string
 		callCtx, cancel = context.WithTimeout(ctx, time.Duration(tool.Timeout)*time.Second)
 		defer cancel()
 	}
-	value, err := connector.Call(callCtx, Request{User: user, HostID: hostID, Tool: tool, Arguments: arguments})
+	value, err = connector.Call(callCtx, Request{User: user, HostID: hostID, Tool: tool, Arguments: arguments})
 	if err != nil {
 		if errors.Is(callCtx.Err(), context.DeadlineExceeded) {
 			err = ErrToolTimeout

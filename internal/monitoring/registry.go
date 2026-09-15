@@ -69,6 +69,8 @@ var metricHelp = map[string]struct {
 	"server_panel_ai_request_duration_seconds":       {"AI request duration", "histogram"},
 	"server_panel_mcp_calls_total":                   {"MCP calls", "counter"},
 	"server_panel_mcp_call_duration_seconds":         {"MCP call duration", "histogram"},
+	"server_panel_mcp_failures_total":                {"Failed MCP calls", "counter"},
+	"server_panel_mcp_timeouts_total":                {"Timed out MCP calls", "counter"},
 }
 
 func NewMetricRegistry() *MetricRegistry {
