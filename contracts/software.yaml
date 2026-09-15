@@ -63,6 +63,9 @@ schema:
     fields:
       success: boolean
       software: object[]
+      total: integer
+      page: integer
+      pageSize: integer
   V8SoftwareCompatibility:
     fields:
       success: boolean

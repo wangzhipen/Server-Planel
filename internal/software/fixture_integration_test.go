@@ -31,7 +31,7 @@ type fixtureSoftwareExecutor struct {
 }
 
 func (e *fixtureSoftwareExecutor) Validate(host hosts.Host, softwareID, version, targetDir string) error {
-	if host.ConnectionMode != "direct" || !host.Enabled || softwareID != "nginx" || version != "system" || targetDir != DefaultTargetDir {
+	if host.ConnectionMode != "direct" || !host.Enabled || (softwareID != "nginx" && softwareID != "python") || version != "system" || targetDir != DefaultTargetDir {
 		return ErrUnavailable
 	}
 	return nil
@@ -46,11 +46,11 @@ func (e *fixtureSoftwareExecutor) Execute(_ context.Context, _ hosts.User, _ hos
 		return errors.New("fixture package download failed")
 	}
 	if log != nil {
-		if err := log("stdout", task.Operation+" nginx"); err != nil {
+		if err := log("stdout", task.Operation+" "+task.Software); err != nil {
 			return err
 		}
 	}
-	state := filepath.Join(e.root, "nginx.version")
+	state := filepath.Join(e.root, task.Software+".version")
 	switch task.Operation {
 	case "install", "upgrade":
 		return os.WriteFile(state, []byte(task.Version), 0600)
@@ -107,6 +107,16 @@ func TestSoftwareFixtureLifecycle(t *testing.T) {
 	if content, readErr := os.ReadFile(filepath.Join(root, "nginx.version")); readErr != nil || string(content) != "system" {
 		t.Fatalf("installed fixture state=%q err=%v", content, readErr)
 	}
+	pythonTask, createErr := service.Create(context.Background(), actor, host.ID, "install", "python", "system", DefaultTargetDir)
+	if createErr != nil {
+		t.Fatal(createErr)
+	}
+	if startErr := service.Start(context.Background(), actor, pythonTask.ID); startErr != nil {
+		t.Fatal(startErr)
+	}
+	if task := waitFixtureTask(t, service, actor, pythonTask.ID); task.Status != Success {
+		t.Fatalf("python install task=%+v", task)
+	}
 	if task := start("upgrade"); task.Status != Success {
 		t.Fatalf("upgrade task=%+v", task)
 	}
@@ -128,8 +138,18 @@ func TestSoftwareFixtureLifecycle(t *testing.T) {
 	if _, statErr := os.Stat(filepath.Join(root, "nginx.version")); !os.IsNotExist(statErr) {
 		t.Fatalf("fixture package remains after uninstall: %v", statErr)
 	}
+	pythonRemove, createErr := service.Create(context.Background(), actor, host.ID, "uninstall", "python", "system", DefaultTargetDir)
+	if createErr != nil {
+		t.Fatal(createErr)
+	}
+	if startErr := service.Start(context.Background(), actor, pythonRemove.ID); startErr != nil {
+		t.Fatal(startErr)
+	}
+	if task := waitFixtureTask(t, service, actor, pythonRemove.ID); task.Status != Success {
+		t.Fatalf("python uninstall task=%+v", task)
+	}
 	items, total, listErr := service.List(context.Background(), actor, Filter{HostID: host.ID, Limit: 20})
-	if listErr != nil || total != 5 || len(items) != 5 {
+	if listErr != nil || total != 7 || len(items) != 7 {
 		t.Fatalf("durable lifecycle tasks=%d/%d err=%v", len(items), total, listErr)
 	}
 }

@@ -67,6 +67,12 @@
   function updateHost(hostID, payload, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}", "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
   function deleteHost(hostID, payload, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}", "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "DELETE" }), payload)); }
   function getDashboardOperations(options) { return request("/api/v8/dashboard/operations", options); }
+  function getMonitoringStatus(options) { return request("/api/v8/monitoring/status", options); }
+  function getMonitoringPrometheusStatus(options) { return request("/api/v8/monitoring/prometheus/status", options); }
+  function getMonitoringCurrent(options) { return request("/api/v8/monitoring/current" + querySuffix(options && options.query), options); }
+  function getMonitoringRange(options) { return request("/api/v8/monitoring/range" + querySuffix(options && options.query), options); }
+  function getMonitoringOverview(options) { return request("/api/v8/monitoring/overview", options); }
+  function listMonitoringAlerts(options) { return request("/api/v8/monitoring/alerts" + querySuffix(options && options.query), options); }
   function getHostCapabilities(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/capabilities", "{hostId}", hostID), hostID, options); }
   function getHostWorkspace(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/workspace", "{hostId}", hostID), hostID, options); }
   function issueHostAgentEnrollmentToken(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/agent/enrollment-token", "{hostId}", hostID), hostID, Object.assign({}, options, { method: "POST" })); }
@@ -234,7 +240,8 @@
   root.SERVER_PANEL_V8_API = Object.freeze({
     getCurrentSession: getCurrentSession, listCredentials: listCredentials, createCredential: createCredential, updateCredential: updateCredential, deleteCredential: deleteCredential,
     listHosts: listHosts, createHost: createHost, getHost: getHost, updateHost: updateHost, deleteHost: deleteHost,
-    getDashboardOperations: getDashboardOperations, getHostCapabilities: getHostCapabilities, getHostWorkspace: getHostWorkspace, issueHostAgentEnrollmentToken: issueHostAgentEnrollmentToken, runHostOperation: runHostOperation,
+    getDashboardOperations: getDashboardOperations, getMonitoringStatus: getMonitoringStatus, getMonitoringPrometheusStatus: getMonitoringPrometheusStatus, getMonitoringCurrent: getMonitoringCurrent, getMonitoringRange: getMonitoringRange, getMonitoringOverview: getMonitoringOverview, listMonitoringAlerts: listMonitoringAlerts,
+    getHostCapabilities: getHostCapabilities, getHostWorkspace: getHostWorkspace, issueHostAgentEnrollmentToken: issueHostAgentEnrollmentToken, runHostOperation: runHostOperation,
     getMonitorCurrent: getMonitorCurrent, getMonitorHistory: getMonitorHistory,
     listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService, serviceAction: serviceAction,
     getDesktopCapabilities: getDesktopCapabilities, getDesktopStatus: getDesktopStatus, createDesktopSession: createDesktopSession, getDesktopSession: getDesktopSession, closeDesktopSession: closeDesktopSession, provisionDesktop: provisionDesktop,
@@ -268,6 +275,6 @@
     getBackupOverview: getBackupOverview, listBackupArtifacts: listBackupArtifacts, getBackupArtifact: getBackupArtifact, downloadBackupArtifact: downloadBackupArtifact, createBackupArtifact: createBackupArtifact, verifyBackupArtifact: verifyBackupArtifact, deleteBackupArtifact: deleteBackupArtifact,
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
-    contractHash: "2d5f7f05ca82d452aaf2b86acbb5fd79c67b94acffcd2cbf3490cf43f5b7edf2"
+    contractHash: "d7b74369e989c99ee005d96f3563aec8ccbff68028faf07a59b1a5f74c3218f2"
   });
 })(globalThis);

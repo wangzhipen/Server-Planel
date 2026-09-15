@@ -73,8 +73,9 @@ func NewService(hosts HostReader, store Store, executor Executor) *Service {
 	return &Service{Hosts: hosts, Store: store, Executor: executor, Now: time.Now, Timeout: 30 * time.Minute, running: map[string]context.CancelFunc{}}
 }
 
-func (s *Service) Catalog() []Software { return ListCatalog() }
-func (s *Service) Bundles() []Bundle   { return ListBundles() }
+func (s *Service) Catalog() []Software                              { return ListCatalog() }
+func (s *Service) SearchCatalog(filter CatalogFilter) CatalogResult { return SearchCatalog(filter) }
+func (s *Service) Bundles() []Bundle                                { return ListBundles() }
 
 // Compatibility is the read-only resolver shared by the React market and AI
 // software tools. It applies host authorization before exposing platform or

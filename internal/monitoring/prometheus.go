@@ -44,6 +44,80 @@ var queryTemplates = map[MetricName]string{
 }
 
 var ErrPrometheusUnavailable = errors.New("prometheus is unavailable")
+var ErrPrometheusQueryDenied = errors.New("Prometheus query is restricted")
+
+type RestrictedQueryOptions struct {
+	Start, End            time.Time
+	Step                  time.Duration
+	MaxSeries, MaxSamples int
+}
+
+// QueryRestricted is the explicit admin seam for diagnostics. Normal panel
+// routes must use the closed MetricName APIs above; arbitrary PromQL is never
+// accepted from an ordinary user.
+func (c *PrometheusClient) QueryRestricted(ctx context.Context, role, query string, options RestrictedQueryOptions) (json.RawMessage, error) {
+	if !strings.EqualFold(strings.TrimSpace(role), "admin") {
+		return nil, ErrPrometheusQueryDenied
+	}
+	query = strings.TrimSpace(query)
+	if query == "" || len(query) > 2048 || strings.ContainsAny(query, "\r\n;") {
+		return nil, ErrPrometheusQueryDenied
+	}
+	if options.MaxSeries <= 0 {
+		options.MaxSeries = 500
+	}
+	if options.MaxSamples <= 0 {
+		options.MaxSamples = 100000
+	}
+	if !options.Start.IsZero() || !options.End.IsZero() {
+		if options.Start.IsZero() || options.End.IsZero() || !options.End.After(options.Start) || options.End.Sub(options.Start) > 31*24*time.Hour || options.Step < time.Second {
+			return nil, ErrPrometheusQueryDenied
+		}
+		data, err := c.get(ctx, "/api/v1/query_range", url.Values{"query": []string{query}, "start": []string{strconv.FormatInt(options.Start.Unix(), 10)}, "end": []string{strconv.FormatInt(options.End.Unix(), 10)}, "step": []string{strconv.FormatInt(int64(options.Step.Seconds()), 10)}})
+		if err != nil {
+			return nil, err
+		}
+		if err := validatePrometheusPayload(data, options.MaxSeries, options.MaxSamples); err != nil {
+			return nil, err
+		}
+		return json.RawMessage(data), nil
+	}
+	data, err := c.get(ctx, "/api/v1/query", url.Values{"query": []string{query}})
+	if err != nil {
+		return nil, err
+	}
+	if err := validatePrometheusPayload(data, options.MaxSeries, options.MaxSamples); err != nil {
+		return nil, err
+	}
+	return json.RawMessage(data), nil
+}
+
+func validatePrometheusPayload(raw []byte, maxSeries, maxSamples int) error {
+	var data struct {
+		ResultType string `json:"resultType"`
+		Result     []struct {
+			Values [][]json.RawMessage `json:"values"`
+			Value  []json.RawMessage   `json:"value"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return fmt.Errorf("decode Prometheus result: %w", err)
+	}
+	if len(data.Result) > maxSeries {
+		return errors.New("Prometheus result exceeds series limit")
+	}
+	samples := 0
+	for _, series := range data.Result {
+		samples += len(series.Values)
+		if len(series.Value) > 0 {
+			samples++
+		}
+		if samples > maxSamples {
+			return errors.New("Prometheus result exceeds sample limit")
+		}
+	}
+	return nil
+}
 
 type PrometheusPoint struct {
 	Timestamp int64
@@ -68,6 +142,8 @@ type PrometheusClient struct {
 }
 
 const maxPrometheusResponseSize int64 = 8 << 20
+const maxPrometheusSeries = 500
+const maxPrometheusSamples = 100000
 
 func NewPrometheusClient(rawURL string, client *http.Client) (*PrometheusClient, error) {
 	parsed, err := url.Parse(strings.TrimSpace(rawURL))
@@ -122,6 +198,14 @@ func (c *PrometheusClient) QueryRange(ctx context.Context, metric MetricName, ho
 }
 
 func (c *PrometheusClient) Health(ctx context.Context) error {
+	if c == nil {
+		return ErrPrometheusUnavailable
+	}
+	_, err := c.rawGet(ctx, "/-/healthy", nil)
+	return err
+}
+
+func (c *PrometheusClient) Ready(ctx context.Context) error {
 	if c == nil {
 		return ErrPrometheusUnavailable
 	}
@@ -255,8 +339,16 @@ func parseMatrix(raw []byte) (PrometheusRange, error) {
 	if data.ResultType != "matrix" || len(data.Result) == 0 {
 		return PrometheusRange{}, errors.New("Prometheus matrix has no usable samples")
 	}
+	if len(data.Result) > maxPrometheusSeries {
+		return PrometheusRange{}, errors.New("Prometheus matrix exceeds series limit")
+	}
 	out := PrometheusRange{Points: make([]PrometheusPoint, 0, len(data.Result[0].Values))}
+	samples := 0
 	for _, values := range data.Result[0].Values {
+		samples++
+		if samples > maxPrometheusSamples {
+			return PrometheusRange{}, errors.New("Prometheus matrix exceeds sample limit")
+		}
 		point, err := decodePoint(values)
 		if err != nil {
 			return PrometheusRange{}, err

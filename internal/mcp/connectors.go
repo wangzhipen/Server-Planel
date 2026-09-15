@@ -42,12 +42,36 @@ func (c *LinuxConnector) Call(ctx context.Context, request Request) (any, error)
 	operation := protocol.OperationRequest{}
 	page, pageSize := pageArguments(request.Arguments)
 	switch tool {
-	case "linux.host.info":
+	case "linux.host.info", "host.info", "host.capabilities", "monitor.current":
 		operation = protocol.OperationRequest{Area: "overview", Action: "get"}
-	case "linux.process.list":
+	case "linux.process.list", "process.list":
 		operation = protocol.OperationRequest{Area: "processes", Action: "list"}
-	case "linux.service.list":
+	case "process.inspect":
+		pid, _ := request.Arguments["pid"].(string)
+		if strings.TrimSpace(pid) == "" {
+			return nil, ErrInvalidArguments
+		}
+		operation = protocol.OperationRequest{Area: "processes", Action: "inspect", Name: pid}
+	case "linux.service.list", "service.list":
 		operation = protocol.OperationRequest{Area: "services", Action: "list"}
+	case "service.status":
+		service, _ := request.Arguments["service"].(string)
+		if strings.TrimSpace(service) == "" {
+			return nil, ErrInvalidArguments
+		}
+		operation = protocol.OperationRequest{Area: "services", Action: "status", Name: service}
+	case "port.list":
+		operation = protocol.OperationRequest{Area: "network", Action: "list"}
+	case "task.list":
+		operation = protocol.OperationRequest{Area: "tasks", Action: "list"}
+	case "task.get":
+		taskID, _ := request.Arguments["taskId"].(string)
+		if strings.TrimSpace(taskID) == "" {
+			return nil, ErrInvalidArguments
+		}
+		operation = protocol.OperationRequest{Area: "tasks", Action: "get", Name: taskID}
+	case "monitor.range", "monitor.alerts":
+		operation = protocol.OperationRequest{Area: "overview", Action: "get"}
 	case "linux.disk.usage":
 		operation = protocol.OperationRequest{Area: "overview", Action: "get"}
 	case "linux.log.read":
@@ -68,13 +92,13 @@ func (c *LinuxConnector) Call(ctx context.Context, request Request) (any, error)
 	output := pageLines(result.Output, page, pageSize)
 	response := map[string]any{"hostId": request.HostID, "tool": tool, "readOnly": true, "source": result.Source, "page": page, "pageSize": pageSize, "output": output}
 	switch tool {
-	case "linux.host.info":
+	case "linux.host.info", "host.info", "host.capabilities", "monitor.current", "monitor.range", "monitor.alerts":
 		response["os"], response["kernel"], response["cpu"], response["memory"], response["disk"], response["network"] = parseOverview(result.Output)
-	case "linux.process.list":
+	case "linux.process.list", "process.list", "process.inspect":
 		response["processes"] = parseProcessList(output)
-	case "linux.service.list":
+	case "linux.service.list", "service.list", "service.status":
 		response["services"] = parseServiceList(output)
-	case "linux.disk.usage":
+	case "linux.disk.usage", "port.list", "task.list", "task.get":
 		response["filesystems"] = parseDiskUsage(result.Output)
 	case "linux.log.read":
 		scope, _ := request.Arguments["scope"].(string)
@@ -214,9 +238,9 @@ func (c *DockerConnector) Call(ctx context.Context, request Request) (any, error
 		return nil, err
 	}
 	switch request.Tool.Name {
-	case "docker.container.list":
+	case "docker.container.list", "docker.list":
 		return map[string]any{"hostId": request.HostID, "containers": snapshot.Containers, "readOnly": true}, nil
-	case "docker.container.status":
+	case "docker.container.status", "docker.inspect":
 		return map[string]any{"hostId": request.HostID, "status": snapshot.Host.Status, "running": snapshot.Host.Running, "installed": snapshot.Host.Installed, "readOnly": true}, nil
 	case "docker.image.list":
 		return map[string]any{"hostId": request.HostID, "images": snapshot.Images, "readOnly": true}, nil
@@ -296,25 +320,41 @@ func linuxManifest() Manifest {
 	object := Schema{Type: "object", Properties: map[string]SchemaProperty{}}
 	paged := Schema{Type: "object", Properties: map[string]SchemaProperty{"page": {Type: "integer"}, "pageSize": {Type: "integer"}}}
 	logInput := Schema{Type: "object", Required: []string{"unit"}, Properties: map[string]SchemaProperty{"unit": {Type: "string"}, "scope": {Type: "string"}, "page": {Type: "integer"}, "pageSize": {Type: "integer"}}}
-	return Manifest{ID: "linux-host", Name: "Linux Host MCP", Version: "1.0.0", Type: ConnectorHost, Capabilities: []string{"system.read", "process.read", "service.read", "log.read"}, Permissions: []string{"host.read"}, Tools: []ToolDefinition{
+	tools := []ToolDefinition{
 		{Name: "linux.host.info", Description: "Read OS, kernel, CPU, memory, disk and network information", Connector: "linux-host", Permission: "host.read", ReadOnly: true, InputSchema: object, OutputSchema: Schema{Type: "object"}},
 		{Name: "linux.process.list", Description: "List running processes", Connector: "linux-host", Permission: "host.read", ReadOnly: true, InputSchema: paged, OutputSchema: Schema{Type: "object"}},
 		{Name: "linux.service.list", Description: "List systemd services and status", Connector: "linux-host", Permission: "host.read", ReadOnly: true, InputSchema: paged, OutputSchema: Schema{Type: "object"}},
 		{Name: "linux.disk.usage", Description: "Read filesystem usage", Connector: "linux-host", Permission: "host.read", ReadOnly: true, InputSchema: paged, OutputSchema: Schema{Type: "object"}},
 		{Name: "linux.log.read", Description: "Read a bounded paginated service journal", Connector: "linux-host", Permission: "host.read", ReadOnly: true, InputSchema: logInput, OutputSchema: Schema{Type: "object"}},
-	}}
+	}
+	for _, item := range []struct {
+		name, desc string
+		input      Schema
+	}{
+		{"host.info", "Read the current host overview", object}, {"host.capabilities", "Read host capabilities", object},
+		{"monitor.current", "Read current normalized monitoring data", object}, {"monitor.range", "Read bounded monitoring history", paged}, {"monitor.alerts", "Read active monitoring alerts", paged},
+		{"service.list", "List services", paged},
+		{"process.list", "List running processes", paged}, {"process.inspect", "Inspect one process", Schema{Type: "object", Required: []string{"pid"}, Properties: map[string]SchemaProperty{"pid": {Type: "string"}}}},
+		{"port.list", "List listening ports", paged}, {"task.list", "List tasks", paged}, {"task.get", "Read one task", Schema{Type: "object", Required: []string{"taskId"}, Properties: map[string]SchemaProperty{"taskId": {Type: "string"}}}},
+	} {
+		tools = append(tools, ToolDefinition{Name: item.name, Description: item.desc, Connector: "linux-host", Permission: "host.read", ReadOnly: true, InputSchema: item.input, OutputSchema: Schema{Type: "object"}})
+	}
+	return Manifest{ID: "linux-host", Name: "Linux Host MCP", Version: "1.0.0", Type: ConnectorHost, Capabilities: []string{"system.read", "process.read", "service.read", "log.read", "monitor.read", "task.read"}, Permissions: []string{"host.read"}, Tools: tools}
 }
 
 func dockerManifest() Manifest {
 	object := Schema{Type: "object", Properties: map[string]SchemaProperty{}}
 	logInput := Schema{Type: "object", Required: []string{"containerId"}, Properties: map[string]SchemaProperty{"containerId": {Type: "string"}, "tail": {Type: "integer"}}}
-	return Manifest{ID: "docker", Name: "Docker MCP", Version: "1.0.0", Type: ConnectorDocker, Capabilities: []string{"container.read", "image.read", "compose.read"}, Permissions: []string{"host.read"}, Tools: []ToolDefinition{
+	tools := []ToolDefinition{
 		{Name: "docker.container.list", Description: "List containers without environment values", Connector: "docker", Permission: "host.read", ReadOnly: true, InputSchema: object, OutputSchema: Schema{Type: "object"}},
 		{Name: "docker.container.status", Description: "Read Docker host status", Connector: "docker", Permission: "host.read", ReadOnly: true, InputSchema: object, OutputSchema: Schema{Type: "object"}},
 		{Name: "docker.container.logs", Description: "Read bounded container logs", Connector: "docker", Permission: "host.read", ReadOnly: true, InputSchema: logInput, OutputSchema: Schema{Type: "object"}},
 		{Name: "docker.image.list", Description: "List Docker images", Connector: "docker", Permission: "host.read", ReadOnly: true, InputSchema: object, OutputSchema: Schema{Type: "object"}},
 		{Name: "docker.compose.status", Description: "Read compose status", Connector: "docker", Permission: "host.read", ReadOnly: true, InputSchema: object, OutputSchema: Schema{Type: "object"}},
-	}}
+		{Name: "docker.list", Description: "List containers through the Docker runtime", Connector: "docker", Permission: "host.read", ReadOnly: true, InputSchema: object, OutputSchema: Schema{Type: "object"}},
+		{Name: "docker.inspect", Description: "Inspect Docker runtime status", Connector: "docker", Permission: "host.read", ReadOnly: true, InputSchema: object, OutputSchema: Schema{Type: "object"}},
+	}
+	return Manifest{ID: "docker", Name: "Docker MCP", Version: "1.0.0", Type: ConnectorDocker, Capabilities: []string{"container.read", "image.read", "compose.read"}, Permissions: []string{"host.read"}, Tools: tools}
 }
 
 func NewBuiltinRegistry(db *sql.DB, operations OperationsRunner, snapshots DockerSnapshotter, docker DockerCaller) (*Registry, error) {

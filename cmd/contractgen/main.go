@@ -171,6 +171,12 @@ func generatedClient(hash string) string {
   function updateHost(hostID, payload, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
   function deleteHost(hostID, payload, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID), hostID, jsonOptions(Object.assign({}, options, { method: "DELETE" }), payload)); }
   function getDashboardOperations(options) { return request(%q, options); }
+  function getMonitoringStatus(options) { return request("/api/v8/monitoring/status", options); }
+  function getMonitoringPrometheusStatus(options) { return request("/api/v8/monitoring/prometheus/status", options); }
+  function getMonitoringCurrent(options) { return request("/api/v8/monitoring/current" + querySuffix(options && options.query), options); }
+  function getMonitoringRange(options) { return request("/api/v8/monitoring/range" + querySuffix(options && options.query), options); }
+  function getMonitoringOverview(options) { return request("/api/v8/monitoring/overview", options); }
+  function listMonitoringAlerts(options) { return request("/api/v8/monitoring/alerts" + querySuffix(options && options.query), options); }
   function getHostCapabilities(hostID, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID), hostID, options); }
   function getHostWorkspace(hostID, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID), hostID, options); }
   function issueHostAgentEnrollmentToken(hostID, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID), hostID, Object.assign({}, options, { method: "POST" })); }
@@ -338,7 +344,8 @@ func generatedClient(hash string) string {
   root.SERVER_PANEL_V8_API = Object.freeze({
     getCurrentSession: getCurrentSession, listCredentials: listCredentials, createCredential: createCredential, updateCredential: updateCredential, deleteCredential: deleteCredential,
     listHosts: listHosts, createHost: createHost, getHost: getHost, updateHost: updateHost, deleteHost: deleteHost,
-    getDashboardOperations: getDashboardOperations, getHostCapabilities: getHostCapabilities, getHostWorkspace: getHostWorkspace, issueHostAgentEnrollmentToken: issueHostAgentEnrollmentToken, runHostOperation: runHostOperation,
+    getDashboardOperations: getDashboardOperations, getMonitoringStatus: getMonitoringStatus, getMonitoringPrometheusStatus: getMonitoringPrometheusStatus, getMonitoringCurrent: getMonitoringCurrent, getMonitoringRange: getMonitoringRange, getMonitoringOverview: getMonitoringOverview, listMonitoringAlerts: listMonitoringAlerts,
+    getHostCapabilities: getHostCapabilities, getHostWorkspace: getHostWorkspace, issueHostAgentEnrollmentToken: issueHostAgentEnrollmentToken, runHostOperation: runHostOperation,
     getMonitorCurrent: getMonitorCurrent, getMonitorHistory: getMonitorHistory,
     listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService, serviceAction: serviceAction,
     getDesktopCapabilities: getDesktopCapabilities, getDesktopStatus: getDesktopStatus, createDesktopSession: createDesktopSession, getDesktopSession: getDesktopSession, closeDesktopSession: closeDesktopSession, provisionDesktop: provisionDesktop,
@@ -412,6 +419,12 @@ func generatedTypes(source contractSource) string {
 	b.WriteString("  updateHost(hostID: string, payload: V8HostInput, options?: V8RequestOptions): Promise<V8HostResult>;\n")
 	b.WriteString("  deleteHost(hostID: string, payload: V8HostConfirmRequest, options?: V8RequestOptions): Promise<V8Result>;\n")
 	b.WriteString("  getDashboardOperations(options?: V8RequestOptions): Promise<V8DashboardOperations>;\n")
+	b.WriteString("  getMonitoringStatus(options?: V8RequestOptions): Promise<V8MonitoringStatus>;\n")
+	b.WriteString("  getMonitoringPrometheusStatus(options?: V8RequestOptions): Promise<V8MonitoringStatus>;\n")
+	b.WriteString("  getMonitoringCurrent(options?: V8RequestOptions): Promise<V8MonitoringCurrent>;\n")
+	b.WriteString("  getMonitoringRange(options?: V8RequestOptions): Promise<V8MonitoringRange>;\n")
+	b.WriteString("  getMonitoringOverview(options?: V8RequestOptions): Promise<V8MonitoringOverview>;\n")
+	b.WriteString("  listMonitoringAlerts(options?: V8RequestOptions): Promise<V8MonitoringAlerts>;\n")
 	b.WriteString("  getHostCapabilities(hostID: string, options?: V8RequestOptions): Promise<V8HostCapabilities>;\n")
 	b.WriteString("  getHostWorkspace(hostID: string, options?: V8RequestOptions): Promise<V8HostWorkspace>;\n")
 	b.WriteString("  issueHostAgentEnrollmentToken(hostID: string, options?: V8RequestOptions): Promise<V8AgentEnrollmentToken>;\n")

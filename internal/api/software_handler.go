@@ -55,7 +55,12 @@ func (h *SoftwareHandler) Catalog(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "software unavailable"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "software": h.service.Catalog()})
+	result := h.service.SearchCatalog(software.CatalogFilter{
+		Query: c.Query("q"), Category: c.Query("category"), Tag: c.Query("tag"),
+		Platform: c.Query("platform"), Architecture: c.Query("architecture"),
+		Page: queryIntValue(c.Query("page"), 1), PageSize: queryIntValue(c.Query("pageSize"), 24),
+	})
+	c.JSON(http.StatusOK, gin.H{"success": true, "software": result.Items, "total": result.Total, "page": result.Page, "pageSize": result.PageSize})
 }
 
 func (h *SoftwareHandler) Installed(c *gin.Context) {

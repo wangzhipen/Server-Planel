@@ -48,6 +48,16 @@ type Software struct {
 	Restart        string              `json:"restart"`
 	Verify         string              `json:"verify"`
 	HealthCheck    string              `json:"healthCheck"`
+	// Tags and platform metadata are server-owned discovery fields. Installable
+	// is derived from the executor allowlist and prevents the UI from offering
+	// catalog-only entries as executable deployments.
+	Tags             []string `json:"tags"`
+	Platforms        []string `json:"platforms"`
+	Architectures    []string `json:"architectures"`
+	Installable      bool     `json:"installable"`
+	InstallAdapter   string   `json:"installAdapter,omitempty"`
+	UpgradeAdapter   string   `json:"upgradeAdapter,omitempty"`
+	UninstallAdapter string   `json:"uninstallAdapter,omitempty"`
 }
 
 // Artifact is a fully pinned, non-shell installation description. Executors
@@ -138,6 +148,7 @@ var catalog = []Software{
 }
 
 func init() {
+	installable := map[string]struct{}{"java": {}, "python": {}, "nodejs": {}, "nginx": {}, "openresty": {}, "mysql": {}, "mariadb": {}, "postgresql": {}, "redis": {}, "docker": {}, "go": {}, "git": {}, "docker-compose": {}, "supervisor": {}, "pm2": {}, "node-exporter": {}, "prometheus": {}, "grafana": {}}
 	for index := range catalog {
 		item := &catalog[index]
 		if item.LatestVersion == "" {
@@ -146,6 +157,10 @@ func init() {
 		item.SupportedOS = []string{"linux", "windows"}
 		item.OSVersions = []string{"all-supported-releases"}
 		item.SupportedArch = []string{"amd64", "x86_64", "arm64", "aarch64"}
+		item.Platforms = append([]string(nil), item.SupportedOS...)
+		item.Architectures = append([]string(nil), item.SupportedArch...)
+		item.Tags = catalogTags(item)
+		_, item.Installable = installable[item.ID]
 		item.InstallMethod = "system-package"
 		item.Repository = item.Website
 		item.Dependencies = []string{}
@@ -160,6 +175,9 @@ func init() {
 		item.Restart = "catalog.restart"
 		item.Verify = "catalog.verify"
 		item.HealthCheck = "service.status"
+		if item.Installable {
+			item.InstallAdapter, item.UpgradeAdapter, item.UninstallAdapter = "v8.software.install", "v8.software.upgrade", "v8.software.uninstall"
+		}
 	}
 	services := map[string]string{
 		"apache": "httpd", "php": "php-fpm", "java": "", "python": "", "nodejs": "", "nginx": "nginx", "openresty": "openresty", "tomcat": "tomcat",
@@ -178,11 +196,33 @@ func init() {
 		item.ConfigPaths = append([]string(nil), configs[item.ID]...)
 		item.LogPaths = append([]string(nil), logs[item.ID]...)
 		item.Dependencies = append([]string(nil), dependencies[item.ID]...)
+		item.Tags = catalogTags(item)
 		if item.ID == "nginx" {
 			item.InstallMethod = "catalog-artifact-or-system-package"
 			item.HealthCheck = "system.active+port+http"
 		}
 	}
+}
+
+func catalogTags(item *Software) []string {
+	tags := []string{strings.ToLower(strings.TrimSpace(item.Category)), strings.ToLower(strings.TrimSpace(item.Icon))}
+	if item.Service != "" {
+		tags = append(tags, "service")
+	}
+	if len(item.Artifacts) > 0 {
+		tags = append(tags, "artifact")
+	}
+	seen := map[string]struct{}{}
+	out := make([]string, 0, len(tags))
+	for _, tag := range tags {
+		if tag != "" {
+			if _, ok := seen[tag]; !ok {
+				seen[tag] = struct{}{}
+				out = append(out, tag)
+			}
+		}
+	}
+	return out
 }
 
 var bundles = []Bundle{
@@ -196,6 +236,82 @@ var bundles = []Bundle{
 
 func ListCatalog() []Software { return append([]Software(nil), catalog...) }
 func ListBundles() []Bundle   { return append([]Bundle(nil), bundles...) }
+
+type CatalogFilter struct {
+	Query, Category, Tag, Platform, Architecture string
+	Page, PageSize                               int
+}
+
+type CatalogResult struct {
+	Items    []Software `json:"software"`
+	Total    int        `json:"total"`
+	Page     int        `json:"page"`
+	PageSize int        `json:"pageSize"`
+}
+
+func SearchCatalog(filter CatalogFilter) CatalogResult {
+	page, pageSize := filter.Page, filter.PageSize
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 24
+	}
+	if pageSize > 100 {
+		pageSize = 100
+	}
+	query := strings.ToLower(strings.TrimSpace(filter.Query))
+	category := strings.ToLower(strings.TrimSpace(filter.Category))
+	tag := strings.ToLower(strings.TrimSpace(filter.Tag))
+	platform := strings.ToLower(strings.TrimSpace(filter.Platform))
+	arch := strings.ToLower(strings.TrimSpace(filter.Architecture))
+	items := make([]Software, 0)
+	for _, item := range catalog {
+		if query != "" && !strings.Contains(strings.ToLower(item.ID+" "+item.Name+" "+item.Description), query) {
+			continue
+		}
+		if category != "" && strings.ToLower(item.Category) != category {
+			continue
+		}
+		if tag != "" && !containsString(item.Tags, tag) {
+			continue
+		}
+		if platform != "" && !containsStringFold(item.Platforms, platform) {
+			continue
+		}
+		if arch != "" && !containsStringFold(item.Architectures, arch) {
+			continue
+		}
+		items = append(items, item)
+	}
+	total := len(items)
+	start := (page - 1) * pageSize
+	if start > total {
+		start = total
+	}
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+	return CatalogResult{Items: items[start:end], Total: total, Page: page, PageSize: pageSize}
+}
+
+func containsString(values []string, value string) bool {
+	for _, item := range values {
+		if item == value {
+			return true
+		}
+	}
+	return false
+}
+func containsStringFold(values []string, value string) bool {
+	for _, item := range values {
+		if strings.EqualFold(item, value) {
+			return true
+		}
+	}
+	return false
+}
 
 func GetSoftware(id string) (Software, bool) {
 	for _, item := range catalog {

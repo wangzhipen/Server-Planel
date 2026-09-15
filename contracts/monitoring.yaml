@@ -1,0 +1,59 @@
+version: v8
+name: monitoring
+routes:
+  - name: monitoring.status
+    method: GET
+    path: /api/v8/monitoring/status
+    response: V8MonitoringStatus
+    permission: authenticated
+  - name: monitoring.current
+    method: GET
+    path: /api/v8/monitoring/current
+    response: V8MonitoringCurrent
+    permission: host-access
+  - name: monitoring.range
+    method: GET
+    path: /api/v8/monitoring/range
+    response: V8MonitoringRange
+    permission: host-access
+  - name: monitoring.overview
+    method: GET
+    path: /api/v8/monitoring/overview
+    response: V8MonitoringOverview
+    permission: authenticated
+  - name: monitoring.alerts
+    method: GET
+    path: /api/v8/monitoring/alerts
+    response: V8MonitoringAlerts
+    permission: authenticated
+  - name: monitoring.prometheus.status
+    method: GET
+    path: /api/v8/monitoring/prometheus/status
+    response: V8MonitoringStatus
+    permission: authenticated
+schema:
+  V8MonitoringStatus:
+    fields:
+      success: boolean
+      prometheus: object
+  V8MonitoringCurrent:
+    fields:
+      success: boolean
+      hostId: string
+      sample: object
+      monitoringState: string
+  V8MonitoringRange:
+    fields:
+      success: boolean
+      hostId: string
+      range: string
+      points: object[]
+      monitoringState: string
+  V8MonitoringOverview:
+    fields:
+      success: boolean
+      overview: object
+  V8MonitoringAlerts:
+    fields:
+      success: boolean
+      alerts: object[]

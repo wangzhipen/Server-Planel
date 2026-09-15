@@ -46,6 +46,12 @@ var (
 	ErrInvalidArguments   = errors.New("mcp tool arguments are invalid")
 	ErrAuditUnavailable   = errors.New("mcp audit is unavailable")
 	ErrOutputTooLarge     = errors.New("mcp tool output exceeds the response limit")
+	// Stable MCP error aliases used by V8 clients; legacy names above remain
+	// for source compatibility with existing handlers and tests.
+	ErrInvalidInput      = ErrInvalidArguments
+	ErrPermissionDenied  = ErrDenied
+	ErrConnectorDegraded = errors.New("mcp connector is degraded")
+	ErrToolTimeout       = errors.New("mcp tool timed out")
 )
 
 const maxToolOutputBytes = 1 << 20
@@ -80,11 +86,19 @@ type SchemaProperty struct {
 }
 
 type ToolDefinition struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Permission  string `json:"permission"`
-	Connector   string `json:"connector"`
-	ReadOnly    bool   `json:"readOnly"`
+	ID                   string `json:"id,omitempty"`
+	Name                 string `json:"name"`
+	Version              string `json:"version,omitempty"`
+	Category             string `json:"category,omitempty"`
+	Description          string `json:"description"`
+	Permission           string `json:"permission"`
+	Connector            string `json:"connector"`
+	ReadOnly             bool   `json:"readOnly"`
+	HostRequired         bool   `json:"hostRequired"`
+	Timeout              int    `json:"timeout,omitempty"`
+	MaxOutput            int    `json:"maxOutput,omitempty"`
+	Capability           string `json:"capability,omitempty"`
+	RequiresConfirmation bool   `json:"requiresConfirmation"`
 	// Risk is the server-owned safety tier for mutating tools. L1 is read-only,
 	// L2 is an ordinary recoverable change, and L3 requires strong confirmation.
 	Risk         string `json:"risk,omitempty"`
@@ -162,6 +176,35 @@ func (r *Registry) InitializationError() error {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.initErr
+}
+
+// ToolStatus exposes a stable status vocabulary for the UI and AI planner.
+// A persisted connector without a live implementation is unavailable rather
+// than silently treated as healthy.
+func (r *Registry) ToolStatus(name string) string {
+	if r == nil {
+		return "UNAVAILABLE"
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	id, ok := r.tools[normalizeID(name)]
+	if !ok {
+		return "UNAVAILABLE"
+	}
+	item, ok := r.connectors[id]
+	if !ok || item.connector == nil {
+		return "UNAVAILABLE"
+	}
+	switch strings.ToLower(item.status) {
+	case "enabled":
+		return "AVAILABLE"
+	case "degraded":
+		return "DEGRADED"
+	case "disabled":
+		return "PERMISSION_DENIED"
+	default:
+		return "UNAVAILABLE"
+	}
 }
 
 func (r *Registry) loadSQLite(ctx context.Context) error {
@@ -443,7 +486,7 @@ func (r *Registry) ContractHash() string {
 // BuiltinManifests is the immutable contract advertised before runtime
 // connector implementations are wired by cmd/panel.
 func BuiltinManifests() []Manifest {
-	return []Manifest{linuxManifest(), dockerManifest(), mutatingManifest()}
+	return []Manifest{normalizeManifest(linuxManifest()), normalizeManifest(dockerManifest()), normalizeManifest(mutatingManifest())}
 }
 
 // ContractHash covers connector manifests, tool schemas and permissions. It
@@ -540,8 +583,17 @@ func (g *Gateway) Invoke(ctx context.Context, user User, hostID, toolName string
 		}
 		return nil, ErrConnectorMissing
 	}
-	value, err := connector.Call(ctx, Request{User: user, HostID: hostID, Tool: tool, Arguments: arguments})
+	callCtx := ctx
+	var cancel context.CancelFunc
+	if tool.Timeout > 0 {
+		callCtx, cancel = context.WithTimeout(ctx, time.Duration(tool.Timeout)*time.Second)
+		defer cancel()
+	}
+	value, err := connector.Call(callCtx, Request{User: user, HostID: hostID, Tool: tool, Arguments: arguments})
 	if err != nil {
+		if errors.Is(callCtx.Err(), context.DeadlineExceeded) {
+			err = ErrToolTimeout
+		}
 		if auditErr := g.record(ctx, user, action, hostID, "failed"); auditErr != nil {
 			return nil, auditErr
 		}
@@ -555,7 +607,11 @@ func (g *Gateway) Invoke(ctx context.Context, user User, hostID, toolName string
 	}
 	safeValue := FilterSensitive(value)
 	encoded, marshalErr := json.Marshal(safeValue)
-	if marshalErr != nil || len(encoded) > maxToolOutputBytes {
+	maxOutput := tool.MaxOutput
+	if maxOutput <= 0 || maxOutput > maxToolOutputBytes {
+		maxOutput = maxToolOutputBytes
+	}
+	if marshalErr != nil || len(encoded) > maxOutput {
 		if auditErr := g.record(ctx, user, action, hostID, "failed"); auditErr != nil {
 			return nil, auditErr
 		}
@@ -641,7 +697,7 @@ func ValidateManifest(manifest Manifest) error {
 }
 
 func validateTool(connectorID string, tool ToolDefinition) error {
-	if !validToolName(tool.Name) || strings.TrimSpace(tool.Description) == "" || len(tool.Description) > 512 || sensitiveMetadataText(tool.Description) || normalizeID(tool.Connector) != normalizeID(connectorID) || !validPermission(tool.Permission) {
+	if !validID(tool.ID) || !validToolName(tool.Name) || strings.TrimSpace(tool.Description) == "" || len(tool.Description) > 512 || sensitiveMetadataText(tool.Description) || normalizeID(tool.Connector) != normalizeID(connectorID) || !validPermission(tool.Permission) {
 		return ErrInvalidTool
 	}
 	if !tool.ReadOnly {
@@ -659,6 +715,9 @@ func validateTool(connectorID string, tool ToolDefinition) error {
 		}
 	}
 	if tool.InputSchema.Type != "object" || tool.OutputSchema.Type != "object" && tool.OutputSchema.Type != "array" && tool.OutputSchema.Type != "string" {
+		return ErrInvalidTool
+	}
+	if tool.Timeout < 0 || tool.Timeout > 300 || tool.MaxOutput < 0 || tool.MaxOutput > 8<<20 || strings.TrimSpace(tool.Category) == "" || strings.TrimSpace(tool.Capability) == "" {
 		return ErrInvalidTool
 	}
 	if schemaHasSensitiveFields(tool.InputSchema) || schemaHasSensitiveFields(tool.OutputSchema) || schemaHasSensitiveDescriptions(tool.InputSchema) || schemaHasSensitiveDescriptions(tool.OutputSchema) {
@@ -804,14 +863,64 @@ func normalizeManifest(value Manifest) Manifest {
 	value.Capabilities = normalizeList(value.Capabilities)
 	value.Permissions = normalizeList(value.Permissions)
 	for i := range value.Tools {
+		if value.Tools[i].ID == "" {
+			value.Tools[i].ID = strings.ToLower(strings.TrimSpace(value.Tools[i].Name))
+		}
 		value.Tools[i].Name = strings.ToLower(strings.TrimSpace(value.Tools[i].Name))
+		value.Tools[i].ID = normalizeID(value.Tools[i].ID)
+		if value.Tools[i].Version == "" {
+			value.Tools[i].Version = value.Version
+		}
+		if value.Tools[i].Category == "" {
+			value.Tools[i].Category = connectorCategory(value.ID, value.Tools[i].Name)
+		}
 		value.Tools[i].Connector = normalizeID(value.Tools[i].Connector)
 		value.Tools[i].Permission = strings.ToLower(strings.TrimSpace(value.Tools[i].Permission))
+		value.Tools[i].HostRequired = value.Tools[i].HostRequired || requiresHost(value.Tools[i].Permission)
+		if value.Tools[i].Timeout == 0 {
+			value.Tools[i].Timeout = 30
+		}
+		if value.Tools[i].MaxOutput == 0 {
+			value.Tools[i].MaxOutput = 256 << 10
+		}
+		if value.Tools[i].Capability == "" {
+			if len(value.Capabilities) > 0 {
+				value.Tools[i].Capability = value.Capabilities[0]
+			} else {
+				value.Tools[i].Capability = "read"
+			}
+		}
+		value.Tools[i].RequiresConfirmation = value.Tools[i].RequiresConfirmation || !value.Tools[i].ReadOnly
 		value.Tools[i].Description = strings.TrimSpace(value.Tools[i].Description)
 		value.Tools[i].Risk = strings.ToUpper(strings.TrimSpace(value.Tools[i].Risk))
 		value.Tools[i].Confirmation = strings.TrimSpace(value.Tools[i].Confirmation)
 	}
 	return value
+}
+
+func connectorCategory(connector, tool string) string {
+	if strings.HasPrefix(tool, "monitor.") || strings.Contains(tool, "metric") {
+		return "monitoring"
+	}
+	if strings.HasPrefix(tool, "docker.") {
+		return "docker"
+	}
+	if strings.HasPrefix(tool, "service.") {
+		return "services"
+	}
+	if strings.HasPrefix(tool, "software.") {
+		return "software"
+	}
+	if strings.HasPrefix(tool, "task.") {
+		return "tasks"
+	}
+	if strings.HasPrefix(tool, "host.") || strings.HasPrefix(tool, "linux.") {
+		return "host"
+	}
+	if connector == ConnectorV8Operations {
+		return "operations"
+	}
+	return "system"
 }
 
 func normalizeList(values []string) []string {

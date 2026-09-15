@@ -18,6 +18,7 @@ import (
 )
 
 var ErrMutationUnavailable = errors.New("v8 structured mutation is unavailable")
+var ErrMutationVerification = errors.New("v8 structured mutation verification failed")
 
 type MutationRunner interface {
 	Run(context.Context, Request) (any, error)
@@ -370,6 +371,13 @@ func (r *StructuredMutationRunner) service(ctx context.Context, user hosts.User,
 	result, err := r.Callbacks.Operations.Run(ctx, user, request.HostID, operation)
 	if err != nil {
 		return map[string]any{"hostId": request.HostID, "service": serviceName, "action": action, "verified": false}, err
+	}
+	if action == "restart" {
+		status, verifyErr := r.Callbacks.Operations.Run(ctx, user, request.HostID, protocol.OperationRequest{Area: "services", Action: "status", Name: serviceName})
+		if verifyErr != nil {
+			return map[string]any{"hostId": request.HostID, "service": serviceName, "action": action, "source": result.Source, "output": result.Output, "verified": false}, fmt.Errorf("%w: %v", ErrMutationVerification, verifyErr)
+		}
+		return map[string]any{"hostId": request.HostID, "service": serviceName, "action": action, "source": result.Source, "output": result.Output, "status": status.Output, "verified": true}, nil
 	}
 	return map[string]any{"hostId": request.HostID, "service": serviceName, "action": action, "source": result.Source, "output": result.Output, "verified": true}, nil
 }

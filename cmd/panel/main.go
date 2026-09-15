@@ -127,6 +127,21 @@ func main() {
 		hostKeyCallback = remote.NewFingerprintHostKeyCallback(fingerprints)
 	}
 	monitorCollector := monitoring.NewDirectCollector(directResolver, sshClient, hostKeyCallback)
+	// Prometheus is the sole V1.1 monitoring history backend. The panel keeps
+	// a bounded scrape registry for Agent/direct telemetry and queries the
+	// configured Prometheus endpoint for ranges. A missing backend degrades
+	// monitoring only; host and task control paths remain available.
+	metricsRegistry := monitoring.NewMetricRegistry()
+	prometheusURL := strings.TrimSpace(os.Getenv("PANEL_PROMETHEUS_URL"))
+	if prometheusURL == "" {
+		prometheusURL = "http://127.0.0.1:9090"
+	}
+	prometheusClient, prometheusErr := monitoring.NewPrometheusClient(prometheusURL, &http.Client{Timeout: 12 * time.Second})
+	if prometheusErr != nil {
+		log.Printf("configure Prometheus client: %v", prometheusErr)
+		prometheusClient = nil
+	}
+	prometheusManager, _ := monitoring.NewPrometheusManager(monitoring.PrometheusManaged, prometheusURL, prometheusClient)
 	agents := agent.NewRepository(migrations.Database())
 	agentSessions := agentsession.New(hostResolver, agents)
 	agentTunnel := agenttunnel.New(agents, agentSessions)
@@ -348,17 +363,7 @@ func main() {
 		_ = auditService.Record(ctx, audit.Event{UserID: user.ID, Role: user.Role, Action: "transfer.relay.complete", HostID: task.SourceHostID, Target: task.ID, Outcome: outcome, Message: message})
 	}
 	settingsService := settings.NewService(settings.NewSQLiteStore(migrations.Database()))
-	historyRepository := monitoring.NewSQLiteHistoryRepository(migrations.Database())
-	historyRepository.RetentionDays = func() int {
-		value, err := settingsService.Panel(context.Background())
-		if err != nil {
-			return 15
-		}
-		// Monitoring accepts only its documented retention values. Returning
-		// the persisted value here makes cleanup follow the live panel setting
-		// without requiring a process restart.
-		return value.MonitorRetentionDays
-	}
+	historyRepository := monitoring.NewPrometheusHistoryRepository(prometheusClient, metricsRegistry)
 	monitorService := monitoring.NewService(&monitoring.RoutingCollector{Hosts: hostResolver, Direct: monitorCollector, Agent: &monitoring.AgentCollector{Hosts: hostResolver, Agents: agents}}, historyRepository)
 	healthCheckService := healthcheck.NewService(hostResolver, monitorService, healthcheck.NewSQLiteStore(migrations.Database()))
 	// Pass an empty Host set so the scheduler refreshes authorized Hosts on
@@ -530,7 +535,7 @@ func main() {
 	directFileHandler := &directfile.Handler{Auth: authService, Direct: directResolver, SSH: hostConnections, HostKey: hostKeyCallback, Roots: parseDirectFileRoots(os.Getenv("PANEL_V4_DIRECT_ALLOWED_ROOTS")), Audit: auditService}
 	databaseBackups := databaseservice.NewSQLiteBackupStore(migrations.Database())
 	databaseService.SetBackupStore(databaseBackups)
-	services := web.Services{Database: migrations.Database(), DatabasePath: databasePath, Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, Notifications: notificationService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, HostConnections: hostConnections, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService, RelayRegisterURL: relayRegisterURL, RelayPanelCredential: strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_CREDENTIAL")), RelayTrustedCAPEM: relayTrustedCAPEM, V8Only: true}
+	services := web.Services{Database: migrations.Database(), DatabasePath: databasePath, Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, Notifications: notificationService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Metrics: metricsRegistry, Prometheus: prometheusManager, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, HostConnections: hostConnections, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService, RelayRegisterURL: relayRegisterURL, RelayPanelCredential: strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_CREDENTIAL")), RelayTrustedCAPEM: relayTrustedCAPEM, V8Only: true}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	panelHandler := web.NewServer(services)
 	schedulerContext, schedulerCancel := context.WithCancel(context.Background())

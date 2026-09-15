@@ -44,6 +44,17 @@ func TestCatalogJSONUsesCoreContractFieldNames(t *testing.T) {
 	}
 }
 
+func TestSearchCatalogFiltersAndMarksExecutorSupport(t *testing.T) {
+	result := SearchCatalog(CatalogFilter{Query: "nginx", Page: 1, PageSize: 10})
+	if result.Total < 1 || len(result.Items) < 1 || result.Items[0].ID != "nginx" || !result.Items[0].Installable {
+		t.Fatalf("catalog search=%+v", result)
+	}
+	result = SearchCatalog(CatalogFilter{Category: "数据库", Page: 1, PageSize: 2})
+	if result.Total < 3 || len(result.Items) != 2 {
+		t.Fatalf("database pagination=%+v", result)
+	}
+}
+
 func TestTaskLifecycleAndRecovery(t *testing.T) {
 	migrations, err := migration.Open(filepath.Join(t.TempDir(), "software.db"))
 	if err != nil {

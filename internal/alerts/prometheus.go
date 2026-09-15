@@ -1,0 +1,58 @@
+package alerts
+
+import (
+	"context"
+	"strings"
+
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
+)
+
+// EvaluatePrometheus evaluates rules from the Prometheus projection. It is
+// intentionally opt-in so deployments can migrate from Agent samples without
+// changing the durable alert state machine or notification sink.
+func (s *Service) EvaluatePrometheus(ctx context.Context, user hosts.User, hostID string, client *monitoring.PrometheusClient) error {
+	if s == nil || client == nil || s.Hosts == nil || s.Store == nil {
+		return ErrUnavailable
+	}
+	host, err := s.Hosts.AuthorizeHost(user, strings.TrimSpace(hostID))
+	if err != nil {
+		return hosts.ErrDenied
+	}
+	rules, err := s.Store.ListRules(ctx, host.ID)
+	if err != nil {
+		return err
+	}
+	for _, rule := range rules {
+		if !rule.Enabled {
+			continue
+		}
+		metric, ok := prometheusMetric(rule.Metric)
+		if !ok {
+			continue
+		}
+		point, queryErr := client.Query(ctx, metric, host.ID)
+		if queryErr != nil {
+			continue
+		}
+		if err := s.evaluateRule(ctx, rule, host, "", point.Value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func prometheusMetric(metric string) (monitoring.MetricName, bool) {
+	switch metric {
+	case "cpu_percent":
+		return monitoring.MetricCPU, true
+	case "memory_percent":
+		return monitoring.MetricMemory, true
+	case "load_1":
+		return monitoring.MetricLoad, true
+	case "host_up", "agent_offline":
+		return monitoring.MetricHostUp, true
+	default:
+		return "", false
+	}
+}

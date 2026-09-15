@@ -1046,6 +1046,11 @@ export function MonitoringPage({
           : undefined,
     },
   );
+  const monitoringStatus = useV8Query(
+    (signal) => v8Api.getMonitoringStatus({ signal }),
+    [],
+    { passSignal: true, dedupKey: "monitoring-status", cacheTtlMs: 5000 },
+  );
   useTaskPolling({
     enabled: Boolean(hostId && hostReady),
     intervalMs: 10000,
@@ -1083,6 +1088,14 @@ export function MonitoringPage({
           message={hostReadyMessage || t("core.offlineHint")}
         />
       )}
+      <Card>
+        <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+          <span className="text-muted-foreground">Prometheus 监控后端</span>
+          <Badge variant={monitoringStatus.error ? "danger" : "success"}>
+            {monitoringStatus.loading ? "检查中" : monitoringStatus.error ? "不可用" : String((monitoringStatus.data?.prometheus as Record<string, unknown> | undefined)?.state || "已连接")}
+          </Badge>
+        </CardContent>
+      </Card>
       {current.error && <ErrorCard error={current.error} />}
       <div className="flex flex-wrap gap-2">
         {[

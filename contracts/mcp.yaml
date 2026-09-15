@@ -21,6 +21,50 @@ tools:
     connector: linux-host
     permission: host.read
     readOnly: true
+  - name: host.info
+    connector: linux-host
+    permission: host.read
+    readOnly: true
+  - name: host.capabilities
+    connector: linux-host
+    permission: host.read
+    readOnly: true
+  - name: monitor.current
+    connector: linux-host
+    permission: host.read
+    readOnly: true
+  - name: monitor.range
+    connector: linux-host
+    permission: host.read
+    readOnly: true
+  - name: monitor.alerts
+    connector: linux-host
+    permission: host.read
+    readOnly: true
+  - name: service.list
+    connector: linux-host
+    permission: host.read
+    readOnly: true
+  - name: process.list
+    connector: linux-host
+    permission: host.read
+    readOnly: true
+  - name: process.inspect
+    connector: linux-host
+    permission: host.read
+    readOnly: true
+  - name: port.list
+    connector: linux-host
+    permission: host.read
+    readOnly: true
+  - name: task.list
+    connector: linux-host
+    permission: host.read
+    readOnly: true
+  - name: task.get
+    connector: linux-host
+    permission: host.read
+    readOnly: true
   - name: docker.container.list
     connector: docker
     permission: host.read
@@ -38,6 +82,14 @@ tools:
     permission: host.read
     readOnly: true
   - name: docker.compose.status
+    connector: docker
+    permission: host.read
+    readOnly: true
+  - name: docker.list
+    connector: docker
+    permission: host.read
+    readOnly: true
+  - name: docker.inspect
     connector: docker
     permission: host.read
     readOnly: true

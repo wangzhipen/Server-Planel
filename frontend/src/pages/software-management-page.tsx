@@ -169,15 +169,16 @@ export function SoftwareManagementPage({
   const host = useSoftwareHost(preferredHostId);
   const ready = requestedReady ?? host.ready;
   const message = requestedMessage || host.message;
+  const [catalogQuery, setCatalogQuery] = useState("");
   const catalog = useV8Query(
     (signal) =>
       v8Api
-        .listSoftwareCatalog({ signal })
+        .listSoftwareCatalog({ signal, query: { q: catalogQuery, page: 1, pageSize: 100 } })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
         ),
-    [],
-    { passSignal: true, dedupKey: "software-catalog" },
+    [catalogQuery],
+    { passSignal: true, dedupKey: `software-catalog:${catalogQuery}` },
   );
   const installed = useV8Query(
     (signal) =>
@@ -353,6 +354,13 @@ export function SoftwareManagementPage({
             </p>
           )}
           <div className="grid gap-3 md:grid-cols-[1fr_1fr_auto_auto]">
+            <input
+              aria-label="搜索软件"
+              value={catalogQuery}
+              onChange={(event) => setCatalogQuery(event.target.value)}
+              placeholder="搜索名称、ID或描述"
+              className="h-10 rounded-md border bg-background px-3 text-sm md:col-span-2"
+            />
             <select
               aria-label={t("core.selectSoftware")}
               value={selectedId}

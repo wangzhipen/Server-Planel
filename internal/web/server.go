@@ -78,21 +78,26 @@ import (
 const sessionCookie = "panel_v4_session"
 
 type Services struct {
-	Database             *sql.DB
-	DatabasePath         string
-	Auth                 *auth.Service
-	Credentials          *credentials.Resolver
-	SSH                  *remote.SSHClient
-	HostKey              ssh.HostKeyCallback
-	Hosts                *hosts.AccessResolver
-	HostManager          *hosts.Service
-	Dashboard            *dashboard.Service
-	Operations           *hostoperations.Service
-	Audit                *audit.Service
-	StaticDir            string
-	StaticFS             fs.FS
-	ProxyPolicy          TrustedProxyPolicy
-	Monitor              monitoringCollector
+	Database     *sql.DB
+	DatabasePath string
+	Auth         *auth.Service
+	Credentials  *credentials.Resolver
+	SSH          *remote.SSHClient
+	HostKey      ssh.HostKeyCallback
+	Hosts        *hosts.AccessResolver
+	HostManager  *hosts.Service
+	Dashboard    *dashboard.Service
+	Operations   *hostoperations.Service
+	Audit        *audit.Service
+	StaticDir    string
+	StaticFS     fs.FS
+	ProxyPolicy  TrustedProxyPolicy
+	Monitor      monitoringCollector
+	// Metrics is the bounded Prometheus scrape registry. It is separate from
+	// the user-facing monitoring service so an unavailable Prometheus backend
+	// cannot block login, hosts, terminal or task operations.
+	Metrics              *monitoring.MetricRegistry
+	Prometheus           *monitoring.PrometheusManager
 	Terminal             http.Handler
 	DirectFiles          http.Handler
 	Agents               *agent.Repository
@@ -194,6 +199,18 @@ type Server struct {
 }
 
 func NewServer(services Services) *Server {
+	if services.Metrics == nil {
+		services.Metrics = monitoring.NewMetricRegistry()
+	}
+	if services.Prometheus == nil {
+		prometheusURL := strings.TrimSpace(os.Getenv("PANEL_PROMETHEUS_URL"))
+		if prometheusURL == "" {
+			prometheusURL = "http://127.0.0.1:9090"
+		}
+		if client, err := monitoring.NewPrometheusClient(prometheusURL, nil); err == nil {
+			services.Prometheus, _ = monitoring.NewPrometheusManager(monitoring.PrometheusManaged, prometheusURL, client)
+		}
+	}
 	appTemplates := appcenter.NewOfficialTemplateRepository()
 	var appInstances appcenter.InstanceRepository = appcenter.NewMemoryInstanceRepository()
 	var appVault appcenter.SecretVault = appcenter.NewMemorySecretVault()
@@ -469,6 +486,26 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterHostRoutes(gateway.API(), hostHandler)
 	v8api.RegisterHostOperationRoutes(gateway.API(), v8api.NewHostOperationHandler(s.services.Operations))
 	v8api.RegisterMonitoringRoutes(gateway.API(), v8api.NewMonitoringHandler(s.services.Hosts, s.services.Monitor))
+	var monitoringHistory interface {
+		History(context.Context, string, string) ([]monitoring.HistoryPoint, error)
+	}
+	if historian, ok := s.services.Monitor.(interface {
+		History(context.Context, string, string) ([]monitoring.HistoryPoint, error)
+	}); ok {
+		monitoringHistory = historian
+	}
+	var observability *monitoring.ObservabilityService
+	if s.services.Hosts != nil {
+		var prometheusClient *monitoring.PrometheusClient
+		if s.services.Prometheus != nil {
+			prometheusClient = s.services.Prometheus.Client
+		}
+		observability = monitoring.NewObservabilityService(s.services.Hosts, s.services.Monitor, prometheusClient)
+		if history, ok := s.services.Monitor.(*monitoring.Service); ok {
+			observability.History = history
+		}
+	}
+	v8api.RegisterMonitoringV8Routes(gateway.API(), &v8api.MonitoringV8Handler{Access: s.services.Hosts, Monitor: s.services.Monitor, History: monitoringHistory, Observability: observability, Prometheus: s.services.Prometheus, Alerts: s.services.Alerts})
 	v8api.RegisterDashboardRoutes(gateway.API(), v8api.NewDashboardHandler(dashboardv8service.NewService(s.services.Dashboard)))
 	v8api.RegisterDockerRoutes(gateway.API(), v8api.NewDockerHandler(dockerv8service.NewService(s.services.DockerController, s.services.Hosts)))
 	mcpService := mcpv8service.NewService(s.services.MCPRegistry, s.services.MCP)
@@ -533,6 +570,12 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 // independent from Gin route registration so the contract coverage test can
 // verify every generated V8 route is fail-closed and authorized.
 func v8RoutePermission(path, method string) (string, bool) {
+	if strings.HasPrefix(path, "/api/v8/monitoring/") && method == http.MethodGet {
+		if strings.HasSuffix(path, "/current") || strings.HasSuffix(path, "/range") {
+			return "host-access", true
+		}
+		return "authenticated", true
+	}
 	if strings.HasPrefix(path, "/ws/v8/desktop/") && method == http.MethodGet {
 		return "authenticated", true
 	}
@@ -1183,6 +1226,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/", s.home)
 	s.mux.HandleFunc("/health", s.health)
 	s.mux.HandleFunc("/ready", s.ready)
+	// Prometheus scrapes this bounded, secret-free endpoint directly. It is
+	// intentionally outside the browser API gateway because a Prometheus
+	// server cannot present a panel session cookie.
+	if s.services.Metrics != nil {
+		s.mux.Handle("/metrics", s.services.Metrics.Handler())
+	}
 	s.mux.HandleFunc("/login", s.login)
 	s.mux.HandleFunc("/logout", s.logout)
 	s.mux.HandleFunc("/api/v8/agent/enrollment-token", s.agentEnrollmentToken)
@@ -1754,6 +1803,11 @@ func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request)
 		writeAPIError(writer, http.StatusUnauthorized, "agent credential rejected")
 		return
 	}
+	var normalizedSample monitoring.Sample
+	if err := json.Unmarshal(payload.Sample, &normalizedSample); err != nil {
+		writeAPIError(writer, http.StatusBadRequest, "metrics sample is invalid")
+		return
+	}
 	previousStatus := ""
 	if previous, readErr := s.services.Agents.ByHost(request.Context(), payload.HostID); readErr == nil {
 		previousStatus = previous.Status
@@ -1762,6 +1816,21 @@ func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request)
 	if err != nil {
 		writeAPIError(writer, http.StatusBadGateway, "metrics failed")
 		return
+	}
+	// The Agent payload is the V8 telemetry ingress. Normalize it into the
+	// bounded Prometheus registry after durable Agent liveness is updated;
+	// monitoring_samples remains migration-only and is never written here.
+	if s.services.Metrics != nil {
+		hostName := ""
+		if host, hostErr := s.services.Hosts.AuthorizeHost(hosts.User{ID: "agent", Role: "admin"}, payload.HostID); hostErr == nil {
+			hostName = host.Name
+		}
+		normalizedSample.Source = "agent"
+		normalizedSample.ConnectionStatus = record.Status
+		if ingestErr := s.services.Metrics.RecordSample(payload.HostID, hostName, normalizedSample); ingestErr != nil {
+			writeAPIError(writer, http.StatusBadGateway, "metrics normalization failed")
+			return
+		}
 	}
 	if s.services.HostConnections != nil {
 		s.services.HostConnections.ObserveAgent(payload.HostID, payload.AgentID, true, 0, nil)
