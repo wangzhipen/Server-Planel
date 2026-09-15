@@ -46,7 +46,7 @@ func (h *MCPHandler) Contract(c *gin.Context) {
 }
 
 func (h *MCPHandler) Tools(c *gin.Context) {
-	hash, tools, err := h.service.Tools(c.Request.Context())
+	hash, tools, err := h.service.ToolList(c.Request.Context())
 	if err != nil {
 		writeMCPServiceError(c, err)
 		return
@@ -175,34 +175,52 @@ func requireAdmin(c *gin.Context) bool {
 func writeMCPServiceError(c *gin.Context, err error) {
 	status := http.StatusBadRequest
 	message := "MCP request failed"
+	errorCode := "MCP_REQUEST_FAILED"
 	switch {
 	case errors.Is(err, core.ErrDenied):
 		status = http.StatusForbidden
 		message = "MCP tool access denied"
+		errorCode = "MCP_PERMISSION_DENIED"
 	case errors.Is(err, core.ErrConnectorMissing), errors.Is(err, core.ErrToolMissing):
 		status = http.StatusNotFound
 		message = "MCP resource not found"
+		errorCode = "MCP_RESOURCE_NOT_FOUND"
 	case errors.Is(err, core.ErrDisabled):
 		status = http.StatusConflict
 		message = "MCP connector is disabled"
+		errorCode = "MCP_CONNECTOR_DISABLED"
+	case errors.Is(err, core.ErrConnectorDegraded):
+		status = http.StatusServiceUnavailable
+		message = "MCP connector is degraded"
+		errorCode = "MCP_CONNECTOR_DEGRADED"
+	case errors.Is(err, core.ErrToolTimeout):
+		status = http.StatusGatewayTimeout
+		message = "MCP tool timed out"
+		errorCode = "MCP_TOOL_TIMEOUT"
 	case errors.Is(err, core.ErrAuditUnavailable), strings.Contains(strings.ToLower(err.Error()), "unavailable"):
 		status = http.StatusServiceUnavailable
 		message = "MCP service unavailable"
+		errorCode = "MCP_UNAVAILABLE"
 	case errors.Is(err, core.ErrInvalidArguments):
 		status = http.StatusBadRequest
 		message = "MCP tool arguments are invalid"
+		errorCode = "MCP_INVALID_INPUT"
 	case errors.Is(err, core.ErrConfirmation):
 		status = http.StatusBadRequest
 		message = "MCP mutation requires confirmation"
+		errorCode = "MCP_CONFIRMATION_REQUIRED"
 	case errors.Is(err, core.ErrStrongConfirmation):
 		status = http.StatusBadRequest
 		message = "MCP destructive mutation requires strong confirmation"
+		errorCode = "MCP_STRONG_CONFIRMATION_REQUIRED"
 	case errors.Is(err, core.ErrOutputTooLarge):
 		status = http.StatusUnprocessableEntity
 		message = "MCP tool output is too large"
+		errorCode = "MCP_OUTPUT_TOO_LARGE"
 	default:
 		status = http.StatusBadGateway
 		message = "MCP tool execution failed"
+		errorCode = "MCP_TOOL_FAILED"
 	}
-	c.JSON(status, gin.H{"success": false, "message": message})
+	c.JSON(status, gin.H{"success": false, "message": message, "errorCode": errorCode})
 }

@@ -1015,7 +1015,7 @@ export function MonitoringPage({
     (signal) =>
       hostId
         ? v8Api
-            .getMonitorCurrent(hostId, { signal })
+            .getMonitoringCurrent({ query: { hostId }, signal })
             .then((response) =>
               requireSuccess(response, t("core.operationFailed")),
             )
@@ -1031,7 +1031,7 @@ export function MonitoringPage({
     (signal) =>
       hostId && range !== "realtime"
         ? v8Api
-            .getMonitorHistory(hostId, range, { signal })
+            .getMonitoringRange({ query: { hostId, range }, signal })
             .then((response) =>
               requireSuccess(response, t("core.operationFailed")),
             )

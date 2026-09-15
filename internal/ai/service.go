@@ -54,17 +54,33 @@ type MCPBridge struct {
 }
 
 type Service struct {
-	db      *sql.DB
-	cfg     Config
-	store   *ProviderStore
-	mcp     MCPBridge
-	initErr error
+	db         *sql.DB
+	cfg        Config
+	store      *ProviderStore
+	mcp        MCPBridge
+	inspection *InspectionEngine
+	initErr    error
 }
 
 func (s *Service) SetMCPBridge(bridge MCPBridge) {
 	if s != nil {
 		s.mcp = bridge
 	}
+}
+
+// SetInspectionEngine attaches the bounded server-side read-only inspection
+// workflow used by the V8 diagnostic service.
+func (s *Service) SetInspectionEngine(engine *InspectionEngine) {
+	if s != nil {
+		s.inspection = engine
+	}
+}
+
+func (s *Service) InspectHost(ctx context.Context, userID, role, hostID string) InspectionResult {
+	if s == nil || s.inspection == nil {
+		return InspectionResult{HostID: strings.TrimSpace(hostID), Status: "ERROR", Findings: []InspectionFinding{{Severity: "error", Status: "unavailable", Evidence: "inspection engine is unavailable"}}, Tools: []string{}}
+	}
+	return s.inspection.InspectHost(ctx, userID, role, hostID)
 }
 
 // SetProviderStore attaches the server-side provider registry (encrypted keys).

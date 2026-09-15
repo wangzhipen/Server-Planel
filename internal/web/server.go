@@ -322,7 +322,29 @@ func NewServer(services Services) *Server {
 	}
 	if services.MCPRegistry == nil {
 		services.MCPRegistry = mcp.NewRegistry(services.Database)
-		if err := services.MCPRegistry.Register(mcp.NewLinuxConnector(services.Operations)); err != nil {
+		linuxConnector := mcp.NewLinuxConnector(services.Operations)
+		if monitor, ok := services.Monitor.(interface {
+			Current(context.Context, hosts.User, string) (monitoring.Sample, error)
+			History(context.Context, string, string) ([]monitoring.HistoryPoint, error)
+		}); ok {
+			linuxConnector.MonitoringCurrent = func(ctx context.Context, actor mcp.User, hostID string) (any, error) {
+				return monitor.Current(ctx, hosts.User{ID: actor.ID, Role: actor.Role}, hostID)
+			}
+			linuxConnector.MonitoringHistory = func(ctx context.Context, actor mcp.User, hostID, rawRange string) (any, error) {
+				return monitor.History(ctx, hostID, rawRange)
+			}
+		}
+		if services.Alerts != nil {
+			linuxConnector.AlertsList = func(ctx context.Context, actor mcp.User, hostID, state string, limit, offset int) (any, int, error) {
+				return services.Alerts.List(ctx, hosts.User{ID: actor.ID, Role: actor.Role}, alerts.Filter{HostID: hostID, State: state, Limit: limit, Offset: offset})
+			}
+		}
+		if services.Prometheus != nil {
+			linuxConnector.PrometheusStatus = func(ctx context.Context) (any, error) {
+				return services.Prometheus.Status(ctx), nil
+			}
+		}
+		if err := services.MCPRegistry.Register(linuxConnector); err != nil {
 			services.MCPRegistry.RecordInitializationError(err)
 		}
 		if err := services.MCPRegistry.Register(mcp.NewDockerConnector(services.Docker, services.DockerController)); err != nil {
@@ -336,7 +358,7 @@ func NewServer(services Services) *Server {
 		services.MCP = mcp.NewGateway(services.MCPRegistry, services.Hosts, services.Audit)
 	}
 	if services.AI != nil && services.MCPRegistry != nil && services.MCP != nil {
-		services.AI.SetMCPBridge(ai.MCPBridge{
+		bridge := ai.MCPBridge{
 			Tools: func(ctx context.Context) []ai.MCPTool {
 				definitions := services.MCPRegistry.Tools(ctx)
 				result := make([]ai.MCPTool, 0, len(definitions))
@@ -348,7 +370,9 @@ func NewServer(services Services) *Server {
 			Invoke: func(ctx context.Context, userID, role, hostID, tool string, arguments map[string]any) (any, error) {
 				return services.MCP.Invoke(ctx, mcp.User{ID: userID, Role: role}, hostID, tool, arguments)
 			},
-		})
+		}
+		services.AI.SetMCPBridge(bridge)
+		services.AI.SetInspectionEngine(ai.NewInspectionEngine(bridge))
 	}
 	staticFS := services.StaticFS
 	if staticFS != nil {
@@ -1822,8 +1846,10 @@ func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request)
 	// monitoring_samples remains migration-only and is never written here.
 	if s.services.Metrics != nil {
 		hostName := ""
-		if host, hostErr := s.services.Hosts.AuthorizeHost(hosts.User{ID: "agent", Role: "admin"}, payload.HostID); hostErr == nil {
-			hostName = host.Name
+		if s.services.Hosts != nil {
+			if host, hostErr := s.services.Hosts.AuthorizeHost(hosts.User{ID: "agent", Role: "admin"}, payload.HostID); hostErr == nil {
+				hostName = host.Name
+			}
 		}
 		normalizedSample.Source = "agent"
 		normalizedSample.ConnectionStatus = record.Status

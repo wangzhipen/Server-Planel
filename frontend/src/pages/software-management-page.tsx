@@ -220,6 +220,7 @@ export function SoftwareManagementPage({
       ),
     [catalog.data, selectedId],
   );
+  const selectedInstallable = selected?.installable === true;
   const compatibility = useV8Query(
     `software-compatibility:${host.hostId || "none"}:${selectedId || "none"}`,
     (signal) =>
@@ -392,7 +393,7 @@ export function SoftwareManagementPage({
                 setOperation("install");
                 setConfirmOpen(true);
               }}
-              disabled={!ready || !selectedId}
+              disabled={!ready || !selectedId || !selectedInstallable}
             >
               <CheckCircle2 className="h-4 w-4" />
               {t("core.install")}
@@ -403,7 +404,7 @@ export function SoftwareManagementPage({
                 setOperation("uninstall");
                 setConfirmOpen(true);
               }}
-              disabled={!ready || !selectedId}
+              disabled={!ready || !selectedId || !selectedInstallable}
             >
               <Trash2 className="h-4 w-4" />
               {t("core.uninstall")}
@@ -412,7 +413,10 @@ export function SoftwareManagementPage({
           {selected && (
             <div className="rounded-lg border bg-muted/30 p-4 text-sm">
               <p className="font-medium">
-                {display(selected.name || selected.id)}
+                <span>{display(selected.name || selected.id)}</span>{" "}
+                <Badge variant={selectedInstallable ? "success" : "warning"}>
+                  {selectedInstallable ? "可安装" : "仅目录"}
+                </Badge>
               </p>
               <p className="mt-1 text-muted-foreground">
                 {display(selected.description)} · {t("core.source")}:

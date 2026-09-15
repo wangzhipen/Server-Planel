@@ -25,9 +25,10 @@ type AccessibleHostReader interface {
 }
 
 type Service struct {
-	Hosts HostReader
-	Store Repository
-	Now   func() time.Time
+	Hosts      HostReader
+	Store      Repository
+	Now        func() time.Time
+	Prometheus *monitoring.PrometheusClient
 }
 
 func NewService(hostReader HostReader, store Repository) *Service {
@@ -227,7 +228,7 @@ func (s *Service) EvaluateAvailability(ctx context.Context, user hosts.User, hos
 // Start runs the server-side evaluation loop. Browser refreshes only read the
 // resulting state; they never drive alert transitions.
 func (s *Service) Start(ctx context.Context, collector monitoring.Collector, interval time.Duration) {
-	if s == nil || collector == nil || interval <= 0 {
+	if s == nil || (collector == nil && s.Prometheus == nil) || interval <= 0 {
 		return
 	}
 	go func() {
@@ -255,6 +256,16 @@ func (s *Service) evaluateAll(ctx context.Context, collector monitoring.Collecto
 		return
 	}
 	for _, host := range visible {
+		if s.Prometheus != nil {
+			// Prometheus is the V1.1 source of truth when configured. A failed
+			// query is reported by EvaluatePrometheus instead of silently
+			// falling back to a potentially stale Agent sample.
+			_ = s.EvaluatePrometheus(ctx, hosts.User{ID: "alert-engine", Role: "admin"}, host.ID, s.Prometheus)
+			continue
+		}
+		if collector == nil {
+			continue
+		}
 		sample, collectErr := collector.Collect(ctx, hosts.User{ID: "alert-engine", Role: "admin"}, host.ID)
 		if collectErr != nil {
 			_ = s.EvaluateAvailability(ctx, hosts.User{ID: "alert-engine", Role: "admin"}, host.ID, "collection_failed", false)

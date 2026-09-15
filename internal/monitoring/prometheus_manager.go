@@ -124,7 +124,19 @@ func (m *PrometheusManager) command(ctx context.Context, action string) error {
 	return err
 }
 
-func (m *PrometheusManager) Install(ctx context.Context) error { return m.command(ctx, "enable") }
+func (m *PrometheusManager) Install(ctx context.Context) error {
+	if m == nil || m.Runner == nil {
+		return errors.New("managed Prometheus lifecycle is unavailable")
+	}
+	unit := strings.TrimSpace(m.UnitName)
+	if unit == "" {
+		unit = "prometheus"
+	}
+	// Install is only valid for a server-owned systemd unit. Enabling without
+	// starting it used to report success while the panel still had no metrics.
+	_, err := m.Runner.Run(ctx, "systemctl", "enable", "--now", unit)
+	return err
+}
 func (m *PrometheusManager) Start(ctx context.Context) error   { return m.command(ctx, "start") }
 func (m *PrometheusManager) Stop(ctx context.Context) error    { return m.command(ctx, "stop") }
 func (m *PrometheusManager) Restart(ctx context.Context) error { return m.command(ctx, "restart") }

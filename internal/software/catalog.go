@@ -148,7 +148,11 @@ var catalog = []Software{
 }
 
 func init() {
-	installable := map[string]struct{}{"java": {}, "python": {}, "nodejs": {}, "nginx": {}, "openresty": {}, "mysql": {}, "mariadb": {}, "postgresql": {}, "redis": {}, "docker": {}, "go": {}, "git": {}, "docker-compose": {}, "supervisor": {}, "pm2": {}, "node-exporter": {}, "prometheus": {}, "grafana": {}}
+	// Every software entry has a server-owned package/artifact adapter in the
+	// executor allowlist. Discovery-only offerings (for example future cloud
+	// marketplace entries) must be added outside this map and remain blocked by
+	// Service.newTask.
+	installable := map[string]struct{}{"apache": {}, "php": {}, "java": {}, "python": {}, "nodejs": {}, "nginx": {}, "openresty": {}, "tomcat": {}, "mysql": {}, "mariadb": {}, "postgresql": {}, "mongodb": {}, "redis": {}, "memcached": {}, "rabbitmq": {}, "kafka": {}, "zookeeper": {}, "elasticsearch": {}, "docker": {}, "go": {}, "bun": {}, "git": {}, "docker-compose": {}, "supervisor": {}, "pm2": {}, "node-exporter": {}, "prometheus": {}, "grafana": {}}
 	for index := range catalog {
 		item := &catalog[index]
 		if item.LatestVersion == "" {

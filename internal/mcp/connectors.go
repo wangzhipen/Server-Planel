@@ -26,7 +26,13 @@ type DockerCaller interface {
 	Execute(context.Context, hosts.User, string, protocol.DockerRequest) (protocol.DockerResponse, error)
 }
 
-type LinuxConnector struct{ Operations OperationsRunner }
+type LinuxConnector struct {
+	Operations        OperationsRunner
+	MonitoringCurrent func(context.Context, User, string) (any, error)
+	MonitoringHistory func(context.Context, User, string, string) (any, error)
+	AlertsList        func(context.Context, User, string, string, int, int) (any, int, error)
+	PrometheusStatus  func(context.Context) (any, error)
+}
 
 func NewLinuxConnector(operations OperationsRunner) *LinuxConnector {
 	return &LinuxConnector{Operations: operations}
@@ -35,12 +41,48 @@ func NewLinuxConnector(operations OperationsRunner) *LinuxConnector {
 func (c *LinuxConnector) Manifest() Manifest { return linuxManifest() }
 
 func (c *LinuxConnector) Call(ctx context.Context, request Request) (any, error) {
-	if c == nil || c.Operations == nil || strings.TrimSpace(request.HostID) == "" {
+	if c == nil || (strings.TrimSpace(request.HostID) == "" && request.Tool.Name != "monitor.prometheus.status") {
 		return nil, errors.New("linux connector unavailable")
 	}
 	tool := request.Tool.Name
 	operation := protocol.OperationRequest{}
 	page, pageSize := pageArguments(request.Arguments)
+	if tool == "monitor.current" && c.MonitoringCurrent != nil {
+		sample, err := c.MonitoringCurrent(ctx, request.User, request.HostID)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"hostId": request.HostID, "tool": tool, "readOnly": true, "sample": sample}, nil
+	}
+	if tool == "monitor.range" && c.MonitoringHistory != nil {
+		rawRange, _ := request.Arguments["range"].(string)
+		if strings.TrimSpace(rawRange) == "" {
+			rawRange = "1h"
+		}
+		points, err := c.MonitoringHistory(ctx, request.User, request.HostID, rawRange)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"hostId": request.HostID, "tool": tool, "readOnly": true, "range": rawRange, "points": points}, nil
+	}
+	if tool == "monitor.alerts" && c.AlertsList != nil {
+		state, _ := request.Arguments["state"].(string)
+		items, total, err := c.AlertsList(ctx, request.User, request.HostID, state, pageSize, (page-1)*pageSize)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"hostId": request.HostID, "tool": tool, "readOnly": true, "page": page, "pageSize": pageSize, "total": total, "alerts": items}, nil
+	}
+	if tool == "monitor.prometheus.status" && c.PrometheusStatus != nil {
+		status, err := c.PrometheusStatus(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"tool": tool, "readOnly": true, "prometheus": status}, nil
+	}
+	if c.Operations == nil {
+		return nil, errors.New("linux connector unavailable")
+	}
 	switch tool {
 	case "linux.host.info", "host.info", "host.capabilities", "monitor.current":
 		operation = protocol.OperationRequest{Area: "overview", Action: "get"}
@@ -71,7 +113,7 @@ func (c *LinuxConnector) Call(ctx context.Context, request Request) (any, error)
 		}
 		operation = protocol.OperationRequest{Area: "tasks", Action: "get", Name: taskID}
 	case "monitor.range", "monitor.alerts":
-		operation = protocol.OperationRequest{Area: "overview", Action: "get"}
+		return nil, errors.New("monitoring connector unavailable")
 	case "linux.disk.usage":
 		operation = protocol.OperationRequest{Area: "overview", Action: "get"}
 	case "linux.log.read":
@@ -98,8 +140,12 @@ func (c *LinuxConnector) Call(ctx context.Context, request Request) (any, error)
 		response["processes"] = parseProcessList(output)
 	case "linux.service.list", "service.list", "service.status":
 		response["services"] = parseServiceList(output)
-	case "linux.disk.usage", "port.list", "task.list", "task.get":
+	case "linux.disk.usage":
 		response["filesystems"] = parseDiskUsage(result.Output)
+	case "port.list":
+		response["ports"] = parseLineRecords(output)
+	case "task.list", "task.get":
+		response["tasks"] = parseLineRecords(output)
 	case "linux.log.read":
 		scope, _ := request.Arguments["scope"].(string)
 		if strings.TrimSpace(scope) == "" {
@@ -110,6 +156,15 @@ func (c *LinuxConnector) Call(ctx context.Context, request Request) (any, error)
 		response["output"] = output
 	}
 	return response, nil
+}
+
+func parseLineRecords(value string) []map[string]any {
+	lines := nonEmptyLines(value)
+	result := make([]map[string]any, 0, len(lines))
+	for _, line := range lines {
+		result = append(result, map[string]any{"value": line})
+	}
+	return result
 }
 
 func parseOverview(value string) (string, string, []map[string]any, []map[string]any, []map[string]any, []map[string]any) {
@@ -339,6 +394,7 @@ func linuxManifest() Manifest {
 	} {
 		tools = append(tools, ToolDefinition{Name: item.name, Description: item.desc, Connector: "linux-host", Permission: "host.read", ReadOnly: true, InputSchema: item.input, OutputSchema: Schema{Type: "object"}})
 	}
+	tools = append(tools, ToolDefinition{Name: "monitor.prometheus.status", Description: "Read Prometheus runtime status", Connector: "linux-host", Permission: "monitor.read", ReadOnly: true, HostRequired: false, InputSchema: object, OutputSchema: Schema{Type: "object"}})
 	return Manifest{ID: "linux-host", Name: "Linux Host MCP", Version: "1.0.0", Type: ConnectorHost, Capabilities: []string{"system.read", "process.read", "service.read", "log.read", "monitor.read", "task.read"}, Permissions: []string{"host.read"}, Tools: tools}
 }
 

@@ -30,26 +30,34 @@ func NewInspectionEngine(bridge MCPBridge) *InspectionEngine {
 }
 
 func (e *InspectionEngine) InspectHost(ctx context.Context, userID, role, hostID string) InspectionResult {
-	result := InspectionResult{HostID: strings.TrimSpace(hostID), Status: "PARTIAL", Findings: []InspectionFinding{}, Tools: []string{}}
+	result := InspectionResult{HostID: strings.TrimSpace(hostID), Status: "WARNING", Findings: []InspectionFinding{}, Tools: []string{}}
 	if e == nil || e.Bridge.Tools == nil || e.Bridge.Invoke == nil || result.HostID == "" {
-		result.Status = "UNAVAILABLE"
+		result.Status = "ERROR"
 		result.Findings = append(result.Findings, InspectionFinding{Severity: "error", Status: "unavailable", Evidence: "inspection bridge is unavailable"})
 		return result
 	}
-	allow := map[string]struct{}{"host.info": {}, "monitor.current": {}, "service.list": {}, "process.list": {}, "port.list": {}, "docker.list": {}, "task.list": {}, "monitor.alerts": {}}
+	allow := map[string][]string{
+		"host.info": {"host.info", "linux.host.info"}, "monitor.current": {"monitor.current"},
+		"service.list": {"service.list", "linux.service.list"}, "process.list": {"process.list", "linux.process.list"},
+		"port.list": {"port.list"}, "docker.list": {"docker.list", "docker.container.list"},
+		"task.list": {"task.list"}, "monitor.alerts": {"monitor.alerts"},
+	}
 	available := map[string]MCPTool{}
 	for _, tool := range e.Bridge.Tools(ctx) {
 		if tool.ReadOnly {
 			available[tool.Name] = tool
 		}
 	}
-	for name := range allow {
-		if _, ok := available[name]; ok {
-			result.Tools = append(result.Tools, name)
+	for _, candidates := range allow {
+		for _, candidate := range candidates {
+			if _, ok := available[candidate]; ok {
+				result.Tools = append(result.Tools, candidate)
+				break
+			}
 		}
 	}
 	if len(result.Tools) == 0 {
-		result.Status = "UNAVAILABLE"
+		result.Status = "ERROR"
 		result.Findings = append(result.Findings, InspectionFinding{Severity: "error", Status: "unavailable", Evidence: "no authorized read-only inspection tools"})
 		return result
 	}
@@ -70,7 +78,7 @@ func (e *InspectionEngine) InspectHost(ctx context.Context, userID, role, hostID
 	if allGood {
 		result.Status = "HEALTHY"
 	} else {
-		result.Status = "DEGRADED"
+		result.Status = "WARNING"
 	}
 	return result
 }

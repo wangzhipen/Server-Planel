@@ -2,6 +2,7 @@ package alerts
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -33,7 +34,7 @@ func (s *Service) EvaluatePrometheus(ctx context.Context, user hosts.User, hostI
 		}
 		point, queryErr := client.Query(ctx, metric, host.ID)
 		if queryErr != nil {
-			continue
+			return fmt.Errorf("query Prometheus metric %s: %w", rule.Metric, queryErr)
 		}
 		if err := s.evaluateRule(ctx, rule, host, "", point.Value); err != nil {
 			return err

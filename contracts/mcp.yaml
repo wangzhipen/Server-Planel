@@ -41,6 +41,10 @@ tools:
     connector: linux-host
     permission: host.read
     readOnly: true
+  - name: monitor.prometheus.status
+    connector: linux-host
+    permission: monitor.read
+    readOnly: true
   - name: service.list
     connector: linux-host
     permission: host.read

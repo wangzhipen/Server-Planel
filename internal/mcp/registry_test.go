@@ -185,6 +185,19 @@ func TestRegistryContractHashTracksManifestState(t *testing.T) {
 	}
 }
 
+func TestToolStatusReportsDegradedConnectorWithoutRuntimeBinding(t *testing.T) {
+	registry := NewRegistry(nil)
+	if err := registry.Register(NewLinuxConnector(nil)); err != nil {
+		t.Fatal(err)
+	}
+	if got := registry.ToolStatus("linux.host.info"); got != "DEGRADED" {
+		t.Fatalf("status=%s", got)
+	}
+	if got := registry.ToolStatus("missing.tool"); got != "UNAVAILABLE" {
+		t.Fatalf("missing status=%s", got)
+	}
+}
+
 func TestGatewayFailsClosedWithoutAudit(t *testing.T) {
 	registry := NewRegistry(nil)
 	if err := registry.Register(testConnector{manifest: testManifest()}); err != nil {

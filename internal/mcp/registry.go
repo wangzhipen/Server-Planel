@@ -195,6 +195,20 @@ func (r *Registry) ToolStatus(name string) string {
 	if !ok || item.connector == nil {
 		return "UNAVAILABLE"
 	}
+	switch concrete := item.connector.(type) {
+	case *LinuxConnector:
+		if concrete.Operations == nil {
+			return "DEGRADED"
+		}
+	case *DockerConnector:
+		if concrete.Snapshots == nil {
+			return "DEGRADED"
+		}
+	case *MutatingConnector:
+		if concrete.runner == nil {
+			return "DEGRADED"
+		}
+	}
 	switch strings.ToLower(item.status) {
 	case "enabled":
 		return "AVAILABLE"

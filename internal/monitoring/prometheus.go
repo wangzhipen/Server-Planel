@@ -30,17 +30,17 @@ const (
 )
 
 var queryTemplates = map[MetricName]string{
-	MetricCPU:             `100 - (avg by (host_id) (rate(node_cpu_seconds_total{mode="idle",host_id="%s"}[5m])) * 100)`,
-	MetricMemory:          `100 * (1 - (node_memory_MemAvailable_bytes{host_id="%s"} / node_memory_MemTotal_bytes{host_id="%s"}))`,
-	MetricDisk:            `100 * (1 - (max by (host_id) (node_filesystem_avail_bytes{host_id="%s",fstype!~"tmpfs|overlay|squashfs"}) / max by (host_id) (node_filesystem_size_bytes{host_id="%s",fstype!~"tmpfs|overlay|squashfs"})))`,
-	MetricNetworkReceive:  `sum by (host_id) (rate(node_network_receive_bytes_total{host_id="%s",device!~"lo"}[5m]))`,
-	MetricNetworkTransmit: `sum by (host_id) (rate(node_network_transmit_bytes_total{host_id="%s",device!~"lo"}[5m]))`,
-	MetricLoad:            `node_load1{host_id="%s"}`,
-	MetricHostUp:          `max by (host_id) (up{host_id="%s"})`,
-	// cAdvisor exposes container_last_seen as a timestamp gauge. Counting
-	// non-root container series gives a container cardinality; summing the
-	// timestamps would produce a meaningless and unstable value.
-	MetricDocker: `count(container_last_seen{host_id="%s",id!="/"})`,
+	// These queries intentionally target the panel's own bounded projection.
+	// Agent and direct collectors write the same names to /metrics, so history,
+	// alerts and the UI read the values that were actually accepted by V8.
+	MetricCPU:             `server_panel_host_cpu_usage_percent{host_id="%s"}`,
+	MetricMemory:          `server_panel_host_memory_usage_percent{host_id="%s"}`,
+	MetricDisk:            `server_panel_host_disk_usage_percent{host_id="%s"}`,
+	MetricNetworkReceive:  `sum(rate(server_panel_host_network_receive_bytes_total{host_id="%s",device!="lo"}[5m]))`,
+	MetricNetworkTransmit: `sum(rate(server_panel_host_network_transmit_bytes_total{host_id="%s",device!="lo"}[5m]))`,
+	MetricLoad:            `server_panel_host_load1{host_id="%s"}`,
+	MetricHostUp:          `server_panel_host_online{host_id="%s"}`,
+	MetricDocker:          `server_panel_container_running{host_id="%s"}`,
 }
 
 var ErrPrometheusUnavailable = errors.New("prometheus is unavailable")

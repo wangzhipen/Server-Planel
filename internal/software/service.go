@@ -208,6 +208,9 @@ func (s *Service) newTask(user hosts.User, hostID, operation, softwareID, versio
 	if !ok {
 		return Task{}, ErrUnsupportedSoftware
 	}
+	if !item.Installable {
+		return Task{}, fmt.Errorf("%w: catalog entry is discovery-only", ErrUnsupportedSoftware)
+	}
 	version = strings.TrimSpace(version)
 	if version == "" {
 		version = item.DefaultVersion

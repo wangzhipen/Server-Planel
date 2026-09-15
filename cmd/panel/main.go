@@ -370,6 +370,7 @@ func main() {
 	// every run; adding or revoking a Host no longer requires a panel restart.
 	healthCheckService.StartScheduler(context.Background(), hosts.User{ID: "scheduler", Role: "admin"}, nil, time.Hour)
 	alertService := alerts.NewService(hostResolver, alerts.NewSQLiteRepository(migrations.Database()))
+	alertService.Prometheus = prometheusClient
 	aiKnowledge := aiops.NewKnowledgeStoreDB(migrations.Database())
 	aiService := ai.NewService(migrations.Database(), ai.Config{ProviderID: env("PANEL_AI_PROVIDER_ID", "default"), ProviderName: env("PANEL_AI_PROVIDER_NAME", "AI Provider"), BaseURL: env("PANEL_AI_BASE_URL", ""), Model: env("PANEL_AI_MODEL", ""), APIKey: env("PANEL_AI_API_KEY", ""), Reasoning: env("PANEL_AI_REASONING", "false") == "true", Trace: func(ctx context.Context, event ai.TraceEvent) {
 		// Timing markers intentionally contain no prompt, provider key, host
