@@ -55,6 +55,17 @@ type Task struct {
 	UpdatedAt       time.Time `json:"updatedAt"`
 }
 
+type Stage struct {
+	TaskID     string    `json:"taskId"`
+	Sequence   int       `json:"sequence"`
+	Name       string    `json:"name"`
+	Status     string    `json:"status"`
+	Progress   int       `json:"progress"`
+	Message    string    `json:"message,omitempty"`
+	StartedAt  time.Time `json:"startedAt,omitempty"`
+	FinishedAt time.Time `json:"finishedAt,omitempty"`
+}
+
 // LifecycleEvent is the small, secret-free task notification sent to the
 // process event bus. Consumers fetch the authoritative task through the V8
 // API instead of receiving a duplicated full record over SSE.

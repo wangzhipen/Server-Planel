@@ -275,6 +275,6 @@
     getBackupOverview: getBackupOverview, listBackupArtifacts: listBackupArtifacts, getBackupArtifact: getBackupArtifact, downloadBackupArtifact: downloadBackupArtifact, createBackupArtifact: createBackupArtifact, verifyBackupArtifact: verifyBackupArtifact, deleteBackupArtifact: deleteBackupArtifact,
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
-    contractHash: "44cadf8a10a7c431506054426b4c82a76a1fd92a5f4af70011c957f722314259"
+    contractHash: "75601855c2d4d0211899a0859f549256060a12e8d9276b1c2b0de2fd3f3b7716"
   });
 })(globalThis);

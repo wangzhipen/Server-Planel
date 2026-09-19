@@ -32,6 +32,100 @@ func (s *SQLiteStore) Create(ctx context.Context, task Task) (Task, error) {
 	return task, nil
 }
 
+func (s *SQLiteStore) SetStage(ctx context.Context, stage Stage) (Stage, error) {
+	if s == nil || s.DB == nil {
+		return Stage{}, ErrUnavailable
+	}
+	if stage.Status == "" {
+		stage.Status = "queued"
+	}
+	if stage.Sequence < 0 || stage.Name == "" {
+		return Stage{}, ErrInvalidTask
+	}
+	now := s.now().UTC()
+	if stage.StartedAt.IsZero() && stage.Status == "running" {
+		stage.StartedAt = now
+	}
+	if stage.FinishedAt.IsZero() && (stage.Status == "success" || stage.Status == "failed" || stage.Status == "cancelled" || stage.Status == "skipped") {
+		stage.FinishedAt = now
+	}
+	var currentStatus string
+	var currentStarted, currentFinished sql.NullString
+	lookupErr := s.DB.QueryRowContext(ctx, `SELECT status,started_at,finished_at FROM task_stages WHERE task_id=? AND sequence=?`, stage.TaskID, stage.Sequence).Scan(&currentStatus, &currentStarted, &currentFinished)
+	exists := lookupErr == nil
+	if lookupErr != nil && !errors.Is(lookupErr, sql.ErrNoRows) {
+		return Stage{}, lookupErr
+	}
+	if exists {
+		if !validStageTransition(currentStatus, stage.Status) {
+			return Stage{}, ErrInvalidTransition
+		}
+		if stage.StartedAt.IsZero() {
+			stage.StartedAt = parseTime(currentStarted)
+		}
+		if stage.FinishedAt.IsZero() {
+			stage.FinishedAt = parseTime(currentFinished)
+		}
+		_, err := s.DB.ExecContext(ctx, `UPDATE task_stages SET name=?,status=?,progress=?,message=?,started_at=COALESCE(?,started_at),finished_at=COALESCE(?,finished_at) WHERE task_id=? AND sequence=?`, stage.Name, stage.Status, stage.Progress, stage.Message, nullableTaskTime(stage.StartedAt), nullableTaskTime(stage.FinishedAt), stage.TaskID, stage.Sequence)
+		if err != nil {
+			return Stage{}, err
+		}
+	} else {
+		_, err := s.DB.ExecContext(ctx, `INSERT INTO task_stages (task_id,sequence,name,status,progress,message,started_at,finished_at) VALUES (?,?,?,?,?,?,?,?)`, stage.TaskID, stage.Sequence, stage.Name, stage.Status, stage.Progress, stage.Message, nullableTaskTime(stage.StartedAt), nullableTaskTime(stage.FinishedAt))
+		if err != nil {
+			return Stage{}, err
+		}
+		return stage, nil
+	}
+	var started, finished sql.NullString
+	err := s.DB.QueryRowContext(ctx, `SELECT task_id,sequence,name,status,progress,message,started_at,finished_at FROM task_stages WHERE task_id=? AND sequence=?`, stage.TaskID, stage.Sequence).Scan(&stage.TaskID, &stage.Sequence, &stage.Name, &stage.Status, &stage.Progress, &stage.Message, &started, &finished)
+	if err != nil {
+		return Stage{}, err
+	}
+	stage.StartedAt, stage.FinishedAt = parseTime(started), parseTime(finished)
+	return stage, nil
+}
+
+func validStageTransition(current, next string) bool {
+	if current == "" || current == next {
+		return true
+	}
+	switch current {
+	case "queued":
+		return next == "running" || next == "success" || next == "failed" || next == "cancelled" || next == "skipped"
+	case "running":
+		return next == "success" || next == "failed" || next == "cancelled"
+	default:
+		return false
+	}
+}
+
+func (s *SQLiteStore) Stages(ctx context.Context, taskID string) ([]Stage, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT task_id,sequence,name,status,progress,message,started_at,finished_at FROM task_stages WHERE task_id=? ORDER BY sequence ASC`, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Stage{}
+	for rows.Next() {
+		var item Stage
+		var started, finished sql.NullString
+		if err := rows.Scan(&item.TaskID, &item.Sequence, &item.Name, &item.Status, &item.Progress, &item.Message, &started, &finished); err != nil {
+			return nil, err
+		}
+		item.StartedAt, item.FinishedAt = parseTime(started), parseTime(finished)
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+func nullableTaskTime(value time.Time) any {
+	if value.IsZero() {
+		return nil
+	}
+	return value.UTC().Format(time.RFC3339Nano)
+}
+
 func (s *SQLiteStore) Get(ctx context.Context, id string) (Task, error) {
 	var task Task
 	var status, source, created, updated, started, finished sql.NullString

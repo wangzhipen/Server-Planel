@@ -20,7 +20,7 @@ const migrationName = "v3-core-to-v4"
 
 // CurrentSchemaVersion is the schema contract consumed by the V7.1 readiness
 // check.  It advances only when an explicit migration is added.
-const CurrentSchemaVersion = 15
+const CurrentSchemaVersion = 16
 
 type Result struct {
 	Migrated                               bool
@@ -561,6 +561,9 @@ SELECT id,user_id,'software',id,host_id,operation || ' ' || software,
 	if err = s.ensureV11Phase1Schema(ctx); err != nil {
 		return err
 	}
+	if err = s.ensureV11Phase2Schema(ctx); err != nil {
+		return err
+	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if existingVersion.Valid {
 		if existingVersion.Int64 < CurrentSchemaVersion {
@@ -569,6 +572,121 @@ SELECT id,user_id,'software',id,host_id,operation || ' ' || software,
 	} else {
 		_, err = s.database.ExecContext(ctx, `INSERT INTO schema_version(version, applied_at) VALUES (?, ?)`, CurrentSchemaVersion, now)
 	}
+	return err
+}
+
+// ensureV11Phase2Schema adds the durable V1.1 product seams that were
+// previously represented only by in-process catalog/memory values. The
+// records are deliberately append/update friendly so a future PostgreSQL
+// runtime can migrate them without changing the API contract. SQLite keeps
+// these tables for fixtures and upgrade compatibility only.
+func (s *Service) ensureV11Phase2Schema(ctx context.Context) error {
+	_, err := s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS ai_memory_entries (
+ id TEXT PRIMARY KEY,
+ user_id TEXT NOT NULL,
+ scope TEXT NOT NULL CHECK (scope IN ('conversation','user','host','project','task','decision')),
+ host_id TEXT NOT NULL DEFAULT '',
+ project_id TEXT NOT NULL DEFAULT '',
+ task_id TEXT NOT NULL DEFAULT '',
+ memory_key TEXT NOT NULL,
+ value TEXT NOT NULL,
+ confidence REAL NOT NULL DEFAULT 1 CHECK (confidence >= 0 AND confidence <= 1),
+ expires_at TEXT,
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS ai_memory_user_scope_updated ON ai_memory_entries(user_id, scope, updated_at DESC);
+CREATE INDEX IF NOT EXISTS ai_memory_host_updated ON ai_memory_entries(user_id, host_id, updated_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS ai_memory_scope_key ON ai_memory_entries(user_id, scope, host_id, project_id, task_id, memory_key);
+CREATE TABLE IF NOT EXISTS ai_tool_runs (
+ id TEXT PRIMARY KEY,
+ user_id TEXT NOT NULL,
+ host_id TEXT NOT NULL DEFAULT '',
+ conversation_id TEXT NOT NULL DEFAULT '',
+ tool_name TEXT NOT NULL,
+ status TEXT NOT NULL CHECK (status IN ('planned','running','success','failed','cancelled')),
+ request_id TEXT NOT NULL DEFAULT '',
+ started_at TEXT NOT NULL,
+ finished_at TEXT,
+ error_code TEXT NOT NULL DEFAULT '',
+ FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS ai_tool_runs_user_started ON ai_tool_runs(user_id, started_at DESC);
+CREATE TABLE IF NOT EXISTS software_catalog_items (
+ id TEXT PRIMARY KEY,
+ name TEXT NOT NULL,
+ category TEXT NOT NULL DEFAULT '',
+ description TEXT NOT NULL DEFAULT '',
+ status TEXT NOT NULL CHECK (status IN ('INSTALLABLE','CATALOG_ONLY','BLOCKED','UNSUPPORTED')),
+ manifest_json TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS software_catalog_versions (
+ catalog_id TEXT NOT NULL,
+ version TEXT NOT NULL,
+ channel TEXT NOT NULL DEFAULT 'stable',
+ status TEXT NOT NULL CHECK (status IN ('INSTALLABLE','CATALOG_ONLY','BLOCKED','UNSUPPORTED')),
+ manifest_json TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ PRIMARY KEY (catalog_id, version),
+ FOREIGN KEY (catalog_id) REFERENCES software_catalog_items(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS software_dependencies (
+ catalog_id TEXT NOT NULL,
+ version TEXT NOT NULL DEFAULT '',
+ dependency_id TEXT NOT NULL,
+ constraint_text TEXT NOT NULL DEFAULT '',
+ optional INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY (catalog_id, version, dependency_id),
+ FOREIGN KEY (catalog_id) REFERENCES software_catalog_items(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS software_artifacts (
+ id TEXT PRIMARY KEY,
+ catalog_id TEXT NOT NULL,
+ version TEXT NOT NULL,
+ os TEXT NOT NULL,
+ architecture TEXT NOT NULL,
+ url TEXT NOT NULL,
+ sha256 TEXT NOT NULL,
+ size_bytes INTEGER NOT NULL DEFAULT 0,
+ mirror_id TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL,
+ FOREIGN KEY (catalog_id) REFERENCES software_catalog_items(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS software_artifacts_lookup ON software_artifacts(catalog_id, version, os, architecture);
+CREATE TABLE IF NOT EXISTS software_mirrors (
+ id TEXT PRIMARY KEY,
+ name TEXT NOT NULL,
+ url TEXT NOT NULL,
+ region TEXT NOT NULL DEFAULT '',
+ priority INTEGER NOT NULL DEFAULT 100,
+ enabled INTEGER NOT NULL DEFAULT 1,
+ health TEXT NOT NULL DEFAULT 'unknown',
+ updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS software_blueprints (
+ id TEXT PRIMARY KEY,
+ name TEXT NOT NULL,
+ kind TEXT NOT NULL,
+ version TEXT NOT NULL,
+ manifest_json TEXT NOT NULL,
+ status TEXT NOT NULL CHECK (status IN ('INSTALLABLE','CATALOG_ONLY','BLOCKED','UNSUPPORTED')),
+ updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS task_stages (
+ task_id TEXT NOT NULL,
+ sequence INTEGER NOT NULL,
+ name TEXT NOT NULL,
+ status TEXT NOT NULL CHECK (status IN ('queued','running','success','failed','cancelled','skipped')),
+ progress INTEGER NOT NULL DEFAULT 0 CHECK (progress >= 0 AND progress <= 100),
+ message TEXT NOT NULL DEFAULT '',
+ started_at TEXT,
+ finished_at TEXT,
+ PRIMARY KEY (task_id, sequence),
+ FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS task_stages_task_sequence ON task_stages(task_id, sequence);`)
 	return err
 }
 

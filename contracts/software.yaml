@@ -63,6 +63,7 @@ schema:
     fields:
       success: boolean
       software: object[]
+      blueprints: object[]
       total: integer
       page: integer
       pageSize: integer

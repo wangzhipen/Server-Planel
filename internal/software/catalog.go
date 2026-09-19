@@ -55,6 +55,7 @@ type Software struct {
 	Platforms        []string `json:"platforms"`
 	Architectures    []string `json:"architectures"`
 	Installable      bool     `json:"installable"`
+	Availability     string   `json:"availability"`
 	InstallAdapter   string   `json:"installAdapter,omitempty"`
 	UpgradeAdapter   string   `json:"upgradeAdapter,omitempty"`
 	UninstallAdapter string   `json:"uninstallAdapter,omitempty"`
@@ -165,6 +166,11 @@ func init() {
 		item.Architectures = append([]string(nil), item.SupportedArch...)
 		item.Tags = catalogTags(item)
 		_, item.Installable = installable[item.ID]
+		if item.Installable {
+			item.Availability = "INSTALLABLE"
+		} else {
+			item.Availability = "CATALOG_ONLY"
+		}
 		item.InstallMethod = "system-package"
 		item.Repository = item.Website
 		item.Dependencies = []string{}

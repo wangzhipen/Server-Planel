@@ -16,3 +16,22 @@ func TestAIContextEnvelopeCarriesBoundedScopeAndEvidence(t *testing.T) {
 		t.Fatalf("unexpected context envelope: %s", encoded[:min(len(encoded), 180)])
 	}
 }
+
+func TestAIContextExtractsCapabilityAndResourceScopeWithoutLeakingControlChars(t *testing.T) {
+	evidence := "host=web-01 os=linux currentTaskId=task-42 currentAlertId=alert-7 currentAppId=app-3 currentContainerId=container-9\n" +
+		"agent: status=online version=1.0\nagent capability: remoteDesktopSupported=true protocols=[vnc,rdp]\n"
+	value := newAIContext("u1\nsecret", "admin", "h1", "docker", evidence, time.Now())
+	if value.UserID != "u1secret" || value.HostName != "web-01" || value.HostOS != "linux" || value.HostOnline == nil || !*value.HostOnline {
+		t.Fatalf("identity fields = %#v", value)
+	}
+	if value.CurrentTaskID != "task-42" || value.CurrentAlertID != "alert-7" || value.CurrentAppID != "app-3" || value.CurrentContainerID != "container-9" {
+		t.Fatalf("resource scope = %#v", value)
+	}
+	want := map[string]bool{"remote_desktop": true, "remote_desktop:vnc": true, "remote_desktop:rdp": true}
+	for _, capability := range value.HostCapabilities {
+		delete(want, capability)
+	}
+	if len(want) != 0 {
+		t.Fatalf("capabilities = %#v missing %#v", value.HostCapabilities, want)
+	}
+}

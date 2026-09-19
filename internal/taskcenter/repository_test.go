@@ -2,6 +2,7 @@ package taskcenter
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -49,6 +50,38 @@ func TestSQLiteStorePersistsTaskAndLogs(t *testing.T) {
 	visible, total, err := service.List(context.Background(), "u1", "member", Filter{})
 	if err != nil || total != 1 || len(visible) != 1 || visible[0].HostID != "h1" {
 		t.Fatalf("authorized task filter visible=%+v total=%d err=%v", visible, total, err)
+	}
+}
+
+func TestSQLiteStorePersistsBoundedTaskStages(t *testing.T) {
+	database, err := migration.Open(filepath.Join(t.TempDir(), "stages.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if _, err := database.Database().Exec(`INSERT INTO users (id,username,role,password_salt,password_hash,enabled,created_at,updated_at) VALUES ('u-stage','stage','member','salt','hash',1,'2026-01-01','2026-01-01')`); err != nil {
+		t.Fatal(err)
+	}
+	store := NewSQLiteStore(database.Database())
+	service := NewService(store)
+	task, err := service.Create(context.Background(), Task{UserID: "u-stage", Source: SourceSoftware, Name: "install"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, err := service.SetStage(context.Background(), "u-stage", "member", Stage{TaskID: task.ID, Sequence: 0, Name: "download", Status: "running", Progress: 25, Message: "fetching"})
+	if err != nil || started.StartedAt.IsZero() || started.Status != "running" {
+		t.Fatalf("started stage=%+v err=%v", started, err)
+	}
+	finished, err := service.SetStage(context.Background(), "u-stage", "member", Stage{TaskID: task.ID, Sequence: 0, Name: "download", Status: "success", Progress: 100, Message: "done"})
+	if err != nil || finished.StartedAt.IsZero() || finished.FinishedAt.IsZero() || finished.Progress != 100 {
+		t.Fatalf("finished stage=%+v err=%v", finished, err)
+	}
+	items, err := service.Stages(context.Background(), "u-stage", "member", task.ID)
+	if err != nil || len(items) != 1 || items[0].Status != "success" {
+		t.Fatalf("stages=%+v err=%v", items, err)
+	}
+	if _, err := service.SetStage(context.Background(), "u-stage", "member", Stage{TaskID: task.ID, Sequence: 0, Name: "download", Status: "unknown", Progress: 1}); !errors.Is(err, ErrInvalidTask) {
+		t.Fatalf("invalid stage status err=%v", err)
 	}
 }
 

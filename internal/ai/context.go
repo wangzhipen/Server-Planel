@@ -30,11 +30,15 @@ type AIContext struct {
 
 func newAIContext(userID, role, hostID, page, evidence string, now time.Time) AIContext {
 	page = strings.TrimSpace(page)
-	value := AIContext{UserID: strings.TrimSpace(userID), Role: strings.TrimSpace(role), CurrentPage: page, CurrentModule: page, HostID: strings.TrimSpace(hostID), Route: page, Timestamp: now.UTC(), Evidence: truncate(evidence, 12000)}
+	value := AIContext{UserID: safeContextValue(userID, 128), Role: safeContextValue(role, 64), CurrentPage: safeContextValue(page, 128), CurrentModule: safeContextValue(page, 128), HostID: safeContextValue(hostID, 128), Route: safeContextValue(page, 256), Timestamp: now.UTC(), Evidence: truncate(evidence, 12000)}
 	// The service context callback keeps its transport-neutral text format;
 	// extract only stable identity fields into the typed envelope and leave all
 	// remaining text as untrusted evidence.
 	for _, line := range strings.Split(evidence, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
 		if strings.HasPrefix(strings.TrimSpace(line), "agent:") {
 			for _, field := range strings.Fields(line) {
 				parts := strings.SplitN(field, "=", 2)
@@ -44,23 +48,87 @@ func newAIContext(userID, role, hostID, page, evidence string, now time.Time) AI
 				}
 			}
 		}
+		if strings.HasPrefix(line, "agent capability:") {
+			// Capability names are intentionally treated as a closed, bounded
+			// list. They are useful for tool selection but are never copied from
+			// arbitrary provider content.
+			for _, field := range strings.Fields(strings.TrimPrefix(line, "agent capability:")) {
+				parts := strings.SplitN(field, "=", 2)
+				if len(parts) != 2 {
+					continue
+				}
+				name, raw := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+				switch name {
+				case "remoteDesktopSupported":
+					if strings.EqualFold(raw, "true") {
+						value.HostCapabilities = appendBoundedCapability(value.HostCapabilities, "remote_desktop")
+					}
+				case "protocols":
+					for _, protocol := range strings.FieldsFunc(raw, func(r rune) bool { return r == '[' || r == ']' || r == ',' || r == '"' }) {
+						protocol = safeContextValue(protocol, 32)
+						if protocol != "" {
+							value.HostCapabilities = appendBoundedCapability(value.HostCapabilities, "remote_desktop:"+protocol)
+						}
+					}
+				}
+			}
+		}
 		for _, field := range strings.Fields(line) {
 			parts := strings.SplitN(field, "=", 2)
 			if len(parts) != 2 {
 				continue
 			}
-			switch parts[0] {
+			name, raw := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+			switch name {
 			case "host":
-				value.HostName = strings.TrimSpace(parts[1])
+				value.HostName = safeContextValue(raw, 160)
 			case "os":
-				value.HostOS = strings.TrimSpace(parts[1])
+				value.HostOS = safeContextValue(raw, 80)
 			case "agent":
-				status := strings.EqualFold(strings.TrimSpace(parts[1]), "online")
+				status := strings.EqualFold(raw, "online")
 				value.HostOnline = &status
+			case "currentTaskId", "taskId":
+				value.CurrentTaskID = safeContextValue(raw, 128)
+			case "currentAlertId", "alertId":
+				value.CurrentAlertID = safeContextValue(raw, 128)
+			case "currentAppId", "appId", "instanceId":
+				value.CurrentAppID = safeContextValue(raw, 128)
+			case "currentContainerId", "containerId":
+				value.CurrentContainerID = safeContextValue(raw, 160)
 			}
 		}
 	}
 	return value
+}
+
+func safeContextValue(value string, limit int) string {
+	value = strings.TrimSpace(value)
+	if limit <= 0 {
+		limit = 128
+	}
+	value = strings.Map(func(r rune) rune {
+		if r == '\r' || r == '\n' || r == '\x00' {
+			return -1
+		}
+		return r
+	}, value)
+	if len(value) > limit {
+		value = value[:limit]
+	}
+	return value
+}
+
+func appendBoundedCapability(values []string, capability string) []string {
+	capability = safeContextValue(capability, 64)
+	if capability == "" || len(values) >= 16 {
+		return values
+	}
+	for _, existing := range values {
+		if existing == capability {
+			return values
+		}
+	}
+	return append(values, capability)
 }
 
 func encodeAIContext(value AIContext) (string, error) {

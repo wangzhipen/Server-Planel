@@ -109,7 +109,17 @@ func (h *WorkflowHandler) GetTask(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "task": item})
+	// Stages are part of the durable task projection. Older in-memory stores
+	// used by lightweight tests may not implement the optional stage store; in
+	// that case return an explicit empty list rather than manufacturing stage
+	// progress or failing an otherwise readable task.
+	stages := []taskcenter.Stage{}
+	if h.tasks != nil {
+		if projected, stageErr := h.tasks.Stages(c.Request.Context(), principal.ID, principal.Role, item.ID); stageErr == nil {
+			stages = projected
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "task": item, "stages": stages})
 }
 
 func (h *WorkflowHandler) GetTaskLogs(c *gin.Context) {

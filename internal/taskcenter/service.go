@@ -30,6 +30,10 @@ type Store interface {
 	AddLog(context.Context, string, string, string, time.Time) error
 	Logs(context.Context, string, int, int) ([]Log, error)
 }
+type stageStore interface {
+	SetStage(context.Context, Stage) (Stage, error)
+	Stages(context.Context, string) ([]Stage, error)
+}
 type fieldUpdater interface {
 	UpdateFields(context.Context, string, Status, int, string, string, time.Time) (Task, error)
 }
@@ -174,6 +178,52 @@ func (s *Service) Create(ctx context.Context, task Task) (Task, error) {
 		s.emit(ctx, LifecycleEvent{UserID: created.UserID, TaskID: created.ID, HostID: created.HostID, Source: created.Source, Status: created.Status, Progress: created.Progress, Created: true})
 	}
 	return created, err
+}
+
+// SetStage persists one bounded stage transition for a durable task. Sources
+// may emit stages opportunistically; Task Center remains the authorization and
+// persistence boundary and never reports a stage for another user's task.
+func (s *Service) SetStage(ctx context.Context, userID, role string, stage Stage) (Stage, error) {
+	if s == nil || s.Store == nil {
+		return Stage{}, ErrUnavailable
+	}
+	stage.TaskID = strings.TrimSpace(stage.TaskID)
+	stage.Name = strings.TrimSpace(stage.Name)
+	stage.Message = strings.TrimSpace(stage.Message)
+	if stage.Sequence < 0 || stage.Sequence > 1000 || len(stage.Name) > 128 || len(stage.Message) > 2048 || stage.TaskID == "" || stage.Name == "" || stage.Progress < 0 || stage.Progress > 100 || !validStageStatus(stage.Status) {
+		return Stage{}, ErrInvalidTask
+	}
+	if _, err := s.Get(ctx, userID, role, stage.TaskID); err != nil {
+		return Stage{}, err
+	}
+	store, ok := s.Store.(stageStore)
+	if !ok {
+		return Stage{}, ErrUnavailable
+	}
+	return store.SetStage(ctx, stage)
+}
+
+func validStageStatus(status string) bool {
+	switch status {
+	case "", "queued", "running", "success", "failed", "cancelled", "skipped":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Service) Stages(ctx context.Context, userID, role, taskID string) ([]Stage, error) {
+	if s == nil || s.Store == nil {
+		return nil, ErrUnavailable
+	}
+	if _, err := s.Get(ctx, userID, role, taskID); err != nil {
+		return nil, err
+	}
+	store, ok := s.Store.(stageStore)
+	if !ok {
+		return nil, ErrUnavailable
+	}
+	return store.Stages(ctx, taskID)
 }
 
 // SyncMirror keeps a source-specific task projection aligned with the shared

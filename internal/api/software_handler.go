@@ -60,7 +60,11 @@ func (h *SoftwareHandler) Catalog(c *gin.Context) {
 		Platform: c.Query("platform"), Architecture: c.Query("architecture"),
 		Page: queryIntValue(c.Query("page"), 1), PageSize: queryIntValue(c.Query("pageSize"), 24),
 	})
-	c.JSON(http.StatusOK, gin.H{"success": true, "software": result.Items, "total": result.Total, "page": result.Page, "pageSize": result.PageSize})
+	// The catalog response carries executable software and declarative
+	// blueprints together. Catalog-only entries remain visible for planning,
+	// while the service refuses to execute them until artifacts and a verified
+	// acceptance path exist.
+	c.JSON(http.StatusOK, gin.H{"success": true, "software": result.Items, "blueprints": h.service.Blueprints(), "total": result.Total, "page": result.Page, "pageSize": result.PageSize})
 }
 
 func (h *SoftwareHandler) Installed(c *gin.Context) {

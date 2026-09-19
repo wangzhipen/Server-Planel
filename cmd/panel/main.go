@@ -385,7 +385,36 @@ func main() {
 			if visibleErr != nil {
 				return "pageContext=" + contextType + "\n" + pageGuidance + "\nvisibleHosts=unavailable", nil
 			}
-			return fmt.Sprintf("pageContext=%s\n%s\nvisibleHosts=%d\n", contextType, pageGuidance, len(visible)), nil
+			// Global mode deliberately stays bounded and read-only. It provides
+			// estate-level evidence without silently selecting a host or probing
+			// every remote machine on each prompt.
+			var b strings.Builder
+			fmt.Fprintf(&b, "pageContext=%s\n%s\nvisibleHosts=%d\n", contextType, pageGuidance, len(visible))
+			for index, item := range visible {
+				if index >= 32 {
+					fmt.Fprintf(&b, "visibleHostsTruncated=true total=%d\n", len(visible))
+					break
+				}
+				fmt.Fprintf(&b, "hostSummary: id=%s name=%s os=%s connectionMode=%s enabled=%v\n", safeContextField(item.ID, 128), safeContextField(item.Name, 160), safeContextField(item.OS, 80), safeContextField(item.ConnectionMode, 32), item.Enabled)
+			}
+			if tasks, _, taskErr := taskCenterService.List(ctx, userID, role, taskcenter.Filter{Limit: 50}); taskErr == nil {
+				counts := map[taskcenter.Status]int{}
+				for _, task := range tasks {
+					counts[task.Status]++
+				}
+				fmt.Fprintf(&b, "tasks: total=%d queued=%d running=%d failed=%d\n", len(tasks), counts[taskcenter.Queued], counts[taskcenter.Running], counts[taskcenter.Failed])
+			}
+			if alertService != nil {
+				if firing, _, alertErr := alertService.List(ctx, user, alerts.Filter{State: "firing", Limit: 50}); alertErr == nil {
+					fmt.Fprintf(&b, "alerts: firing=%d\n", len(firing))
+				}
+			}
+			if prometheusManager != nil {
+				status := prometheusManager.Status(ctx)
+				fmt.Fprintf(&b, "prometheus: mode=%s state=%s ready=%v health=%v\n", status.Mode, status.State, status.Ready, status.Health)
+			}
+			b.WriteString("Global context is host-neutral. Do not infer or choose a target host for mutations; ask the user to select and confirm an authorized host first.\n")
+			return b.String(), nil
 		}
 		host, err := hostResolver.AuthorizeHost(user, hostID)
 		if err != nil {
@@ -523,6 +552,7 @@ func main() {
 		b.WriteString("The assistant may use only server-owned structured V8 tools. L1 tools are read-only; L2 changes require confirm=true; L3 destructive changes require confirm=true and strongConfirm=true. Never execute free-form shell, expose credentials, or claim a change succeeded without the returned task and verification result.")
 		return b.String(), nil
 	}})
+	aiService.SetMemoryStore(ai.NewMemoryStore(migrations.Database()))
 	aiSecretBox, aiSecretErr := ai.NewSecretBox(os.Getenv("PANEL_CREDENTIAL_ENCRYPTION_KEY"))
 	if aiSecretErr == nil {
 		aiService.SetProviderStore(ai.NewProviderStore(migrations.Database(), aiSecretBox))
@@ -716,6 +746,23 @@ func safeAIDockerValue(value string) string {
 		if strings.Contains(lower, marker) {
 			return "[REDACTED]"
 		}
+	}
+	return value
+}
+
+func safeContextField(value string, limit int) string {
+	value = strings.TrimSpace(value)
+	value = strings.Map(func(r rune) rune {
+		if r == '\r' || r == '\n' || r == '\x00' {
+			return -1
+		}
+		return r
+	}, value)
+	if limit <= 0 {
+		limit = 128
+	}
+	if len(value) > limit {
+		value = value[:limit]
 	}
 	return value
 }

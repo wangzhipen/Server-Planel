@@ -73,6 +73,7 @@ type Service struct {
 	db         *sql.DB
 	cfg        Config
 	store      *ProviderStore
+	memory     *MemoryStore
 	mcp        MCPBridge
 	inspection *InspectionEngine
 	initErr    error
@@ -104,6 +105,22 @@ func (s *Service) SetProviderStore(store *ProviderStore) {
 	if s != nil {
 		s.store = store
 	}
+}
+
+// SetMemoryStore attaches the bounded, secret-free memory repository used by
+// V1.1 summaries and decisions. The provider stream never receives raw memory
+// rows unless the caller explicitly includes a redacted value in context.
+func (s *Service) SetMemoryStore(store *MemoryStore) {
+	if s != nil {
+		s.memory = store
+	}
+}
+
+func (s *Service) MemoryStore() *MemoryStore {
+	if s == nil {
+		return nil
+	}
+	return s.memory
 }
 
 // ProviderStore returns the attached registry, or nil when none is configured.

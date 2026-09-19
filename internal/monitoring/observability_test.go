@@ -88,6 +88,24 @@ func TestObservabilityMarksOldSamplesStale(t *testing.T) {
 	}
 }
 
+func TestObservabilityDoesNotMarkFreshHostReadyWithoutPrometheus(t *testing.T) {
+	now := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	service := NewObservabilityService(observabilityHosts{items: []hosts.Host{{ID: "host-1", Name: "web", Enabled: true}}}, observabilityCollector{
+		samples: map[string]Sample{"host-1": {CapturedAt: now, CPU: CPUSample{Usage: 12}}},
+	}, nil)
+	service.Now = func() time.Time { return now }
+	result, err := service.Summary(context.Background(), hosts.User{ID: "u", Role: "member"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result.Hosts.Items[0].Readiness; got != ReadinessMonitoringPending {
+		t.Fatalf("readiness=%q want=%q", got, ReadinessMonitoringPending)
+	}
+	if result.Availability.State != "degraded" {
+		t.Fatalf("availability=%#v", result.Availability)
+	}
+}
+
 func TestObservabilityTrendsUseFixedPrometheusQueriesAndTrendCache(t *testing.T) {
 	var queries atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {

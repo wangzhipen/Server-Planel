@@ -89,6 +89,24 @@ func TestSchemaIncludesSecretFreeAuditEvents(t *testing.T) {
 	}
 }
 
+func TestSchemaIncludesV11Phase2MemoryCatalogAndTaskStages(t *testing.T) {
+	service, err := Open(filepath.Join(t.TempDir(), "v11-phase2.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	for _, name := range []string{"ai_memory_entries", "ai_tool_runs", "software_catalog_items", "software_catalog_versions", "software_dependencies", "software_artifacts", "software_mirrors", "software_blueprints", "task_stages"} {
+		var table string
+		if err := service.Database().QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&table); err != nil || table != name {
+			t.Fatalf("V1.1 phase2 table %q missing: %v", name, err)
+		}
+	}
+	var version int
+	if err := service.Database().QueryRow(`SELECT version FROM schema_version ORDER BY applied_at DESC LIMIT 1`).Scan(&version); err != nil || version != CurrentSchemaVersion {
+		t.Fatalf("phase2 schema version=%d err=%v want=%d", version, err, CurrentSchemaVersion)
+	}
+}
+
 func TestSchemaIncludesExtensibleHostInventory(t *testing.T) {
 	service, err := Open(filepath.Join(t.TempDir(), "v4-panel.db"))
 	if err != nil {

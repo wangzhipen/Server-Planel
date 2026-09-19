@@ -50,12 +50,21 @@ type HostSummary struct {
 	Address         string      `json:"address"`
 	Status          string      `json:"status"`
 	MonitoringState string      `json:"monitoringState"`
+	Readiness       string      `json:"readiness"`
 	CollectionMode  string      `json:"collectionMode"`
 	AgentState      string      `json:"agentState,omitempty"`
 	Metrics         HostMetrics `json:"metrics"`
 	LastSampleAt    *time.Time  `json:"lastSampleAt,omitempty"`
 	Reason          string      `json:"reason,omitempty"`
 }
+
+const (
+	ReadinessConnected         = "CONNECTED"
+	ReadinessMonitoringPending = "MONITORING_PENDING"
+	ReadinessReady             = "READY"
+	ReadinessDegraded          = "DEGRADED"
+	ReadinessOffline           = "OFFLINE"
+)
 
 type HostCounts struct {
 	Total   int           `json:"total"`
@@ -137,11 +146,17 @@ func (s *ObservabilityService) Summary(ctx context.Context, user hosts.User) (Su
 		return Summary{}, err
 	}
 	result := Summary{Success: true, GeneratedAt: now.UTC(), Availability: Availability{State: "available"}, Prometheus: Availability{State: "not_enabled"}, Grafana: s.Grafana, Alerts: map[string]int{}, Applications: map[string]int{}, Backups: map[string]int{}, Deployments: map[string]int{}}
+	prometheusReady := false
 	if s.Prometheus != nil {
 		if err := s.Prometheus.Health(ctx); err != nil {
 			result.Prometheus = Availability{State: "unavailable", Reason: "Prometheus health check failed"}
 		} else {
-			result.Prometheus = Availability{State: "available"}
+			if err := s.Prometheus.Ready(ctx); err != nil {
+				result.Prometheus = Availability{State: "starting", Reason: "Prometheus is not ready"}
+			} else {
+				prometheusReady = true
+				result.Prometheus = Availability{State: "available"}
+			}
 		}
 	}
 	result.Hosts.Total = len(items)
@@ -153,9 +168,10 @@ func (s *ObservabilityService) Summary(ctx context.Context, user hosts.User) (Su
 		if mode == string(CollectionAgent) {
 			agentState = "offline"
 		}
-		item := HostSummary{HostID: host.ID, Name: host.Name, Address: host.Address, Status: "offline", MonitoringState: "not_enabled", CollectionMode: mode, AgentState: agentState}
+		item := HostSummary{HostID: host.ID, Name: host.Name, Address: host.Address, Status: "offline", MonitoringState: "not_enabled", Readiness: ReadinessOffline, CollectionMode: mode, AgentState: agentState}
 		if s.Current == nil {
 			item.Reason = "monitoring collector is not configured"
+			item.Readiness = ReadinessMonitoringPending
 			if mode == string(CollectionAgent) {
 				item.AgentState = "unavailable"
 			}
@@ -164,6 +180,13 @@ func (s *ObservabilityService) Summary(ctx context.Context, user hosts.User) (Su
 			item.LastSampleAt = &captured
 			if sampleFresh(captured, now) {
 				item.Status, item.MonitoringState = "online", "healthy"
+				item.Readiness = ReadinessConnected
+				if prometheusReady {
+					item.Readiness = ReadinessReady
+				} else {
+					item.Readiness = ReadinessMonitoringPending
+					item.Reason = "Prometheus is not ready"
+				}
 				if mode == string(CollectionAgent) {
 					item.AgentState = "online"
 				}
@@ -176,12 +199,17 @@ func (s *ObservabilityService) Summary(ctx context.Context, user hosts.User) (Su
 				appendAvailable(&tx, item.Metrics.NetworkTransmit)
 			} else {
 				item.Status, item.MonitoringState = "stale", "stale"
+				item.Readiness = ReadinessDegraded
+				if !prometheusReady {
+					item.Readiness = ReadinessMonitoringPending
+				}
 				item.Reason = "host metrics sample is stale"
 				if mode == string(CollectionAgent) {
 					item.AgentState = "stale"
 				}
 			}
 		} else {
+			item.Readiness = ReadinessOffline
 			item.Reason = "host metrics are unavailable"
 			if mode == string(CollectionAgent) {
 				item.MonitoringState = "agent_offline"
@@ -205,6 +233,9 @@ func (s *ObservabilityService) Summary(ctx context.Context, user hosts.User) (Su
 		result.Availability = Availability{State: "no_hosts", Reason: "no accessible hosts"}
 	} else if result.Hosts.Online == 0 && s.Current != nil {
 		result.Availability = Availability{State: "degraded", Reason: "all host metrics are unavailable"}
+	}
+	if s.Prometheus == nil || !prometheusReady {
+		result.Availability = Availability{State: "degraded", Reason: "Prometheus is not ready; host monitoring cannot be marked READY"}
 	}
 	if s.Cache != nil {
 		if raw, marshalErr := json.Marshal(result); marshalErr == nil {
@@ -231,15 +262,17 @@ func (s *ObservabilityService) Host(ctx context.Context, user hosts.User, hostID
 	if mode == string(CollectionAgent) {
 		agentState = "offline"
 	}
-	item := HostSummary{HostID: host.ID, Name: host.Name, Address: host.Address, Status: "offline", MonitoringState: "not_enabled", CollectionMode: mode, AgentState: agentState}
+	item := HostSummary{HostID: host.ID, Name: host.Name, Address: host.Address, Status: "offline", MonitoringState: "not_enabled", Readiness: ReadinessOffline, CollectionMode: mode, AgentState: agentState}
 	if s.Current == nil {
 		item.Reason = "monitoring collector is not configured"
+		item.Readiness = ReadinessMonitoringPending
 		if mode == string(CollectionAgent) {
 			item.AgentState = "unavailable"
 		}
 		return item, nil
 	}
 	sample, err := s.Current.Collect(ctx, user, host.ID)
+	prometheusReady := s.Prometheus != nil && s.Prometheus.Health(ctx) == nil && s.Prometheus.Ready(ctx) == nil
 	if err != nil || sample.CapturedAt.IsZero() {
 		item.Reason = "host metrics are unavailable"
 		if mode == string(CollectionAgent) {
@@ -250,12 +283,17 @@ func (s *ObservabilityService) Host(ctx context.Context, user hosts.User, hostID
 		if mode == string(CollectionAgent) {
 			item.AgentState = "offline"
 		}
+		item.Readiness = ReadinessOffline
 		return item, nil
 	}
 	captured := sample.CapturedAt.UTC()
 	item.LastSampleAt = &captured
 	if !sampleFresh(captured, now) {
 		item.Status, item.MonitoringState = "stale", "stale"
+		item.Readiness = ReadinessDegraded
+		if !prometheusReady {
+			item.Readiness = ReadinessMonitoringPending
+		}
 		item.Reason = "host metrics sample is stale"
 		if mode == string(CollectionAgent) {
 			item.AgentState = "stale"
@@ -263,6 +301,13 @@ func (s *ObservabilityService) Host(ctx context.Context, user hosts.User, hostID
 		return item, nil
 	}
 	item.Status, item.MonitoringState, item.Metrics = "online", "healthy", metricsFromSample(sample)
+	item.Readiness = ReadinessConnected
+	if prometheusReady {
+		item.Readiness = ReadinessReady
+	} else {
+		item.Readiness = ReadinessMonitoringPending
+		item.Reason = "Prometheus is not ready"
+	}
 	if mode == string(CollectionAgent) {
 		item.AgentState = "online"
 	}
@@ -327,26 +372,10 @@ func (s *ObservabilityService) Trends(ctx context.Context, user hosts.User, host
 		}
 		return result, nil
 	}
-	if s.History == nil || s.History.HistoryDB == nil {
-		result.Availability.Reason = "monitoring history is not configured"
-		return result, nil
-	}
-	points, err := s.History.History(ctx, hostID, rangeValue.Name)
-	if err != nil {
-		return Trends{}, err
-	}
-	for _, point := range points {
-		result.Points = append(result.Points,
-			TrendPoint{CapturedAt: point.CapturedAt, Metric: "cpu", Value: point.CPU.Average},
-			TrendPoint{CapturedAt: point.CapturedAt, Metric: "memory", Value: point.Memory.Average},
-			TrendPoint{CapturedAt: point.CapturedAt, Metric: "disk", Value: point.DiskUsage.Average},
-			TrendPoint{CapturedAt: point.CapturedAt, Metric: string(MetricNetworkReceive), Value: point.NetworkReceive.Average},
-			TrendPoint{CapturedAt: point.CapturedAt, Metric: string(MetricNetworkTransmit), Value: point.NetworkTransmit.Average},
-		)
-	}
-	if len(result.Points) > 0 {
-		result.Availability = Availability{State: "available"}
-	}
+	// Prometheus is the sole runtime history authority. SQLite history is
+	// retained only for migration/fixture compatibility and must never be
+	// surfaced as a successful trend in a live panel.
+	result.Availability = Availability{State: "unavailable", Reason: "Prometheus trend backend is not configured"}
 	if s.Cache != nil {
 		if raw, marshalErr := json.Marshal(result); marshalErr == nil {
 			s.Cache.SetTrend(cacheKey, raw)
