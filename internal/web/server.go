@@ -361,18 +361,56 @@ func NewServer(services Services) *Server {
 		services.MCP.Metrics = services.Metrics
 	}
 	if services.AI != nil && services.MCPRegistry != nil && services.MCP != nil {
+		gateway := services.MCP
 		bridge := ai.MCPBridge{
 			Tools: func(ctx context.Context) []ai.MCPTool {
 				definitions := services.MCPRegistry.Tools(ctx)
 				result := make([]ai.MCPTool, 0, len(definitions))
 				for _, definition := range definitions {
-					result = append(result, ai.MCPTool{Name: definition.Name, Description: definition.Description, Parameters: definition.InputSchema, ReadOnly: definition.ReadOnly, Risk: definition.Risk, Confirmation: definition.Confirmation})
+					status := services.MCPRegistry.ToolStatus(definition.Name)
+					if status != "AVAILABLE" {
+						continue
+					}
+					result = append(result, ai.MCPTool{Name: definition.Name, Description: definition.Description, Parameters: definition.InputSchema, ReadOnly: definition.ReadOnly, Risk: definition.Risk, Confirmation: definition.Confirmation, Status: status})
+				}
+				return result
+			},
+			ToolsFor: func(ctx context.Context, userID, role, hostID, contextType string) []ai.MCPTool {
+				definitions := services.MCPRegistry.Tools(ctx)
+				result := make([]ai.MCPTool, 0, len(definitions))
+				for _, definition := range definitions {
+					if services.MCPRegistry.ToolStatus(definition.Name) != "AVAILABLE" || (definition.HostRequired && strings.TrimSpace(hostID) == "") {
+						continue
+					}
+					if !definition.ReadOnly && !strings.EqualFold(strings.TrimSpace(role), "admin") {
+						continue
+					}
+					if requiresHostPermission(definition.Permission) {
+						if gateway == nil || gateway.Hosts == nil || strings.TrimSpace(hostID) == "" {
+							continue
+						}
+						if _, err := gateway.Hosts.AuthorizeHost(hosts.User{ID: userID, Role: role}, hostID); err != nil {
+							continue
+						}
+					}
+					// Keep the provider payload focused on the current module while
+					// retaining common host/monitor/task evidence tools.
+					if !aiToolRelevant(contextType, definition.Name) {
+						continue
+					}
+					result = append(result, ai.MCPTool{Name: definition.Name, Description: definition.Description, Parameters: definition.InputSchema, ReadOnly: definition.ReadOnly, Risk: definition.Risk, Confirmation: definition.Confirmation, Status: "AVAILABLE"})
 				}
 				return result
 			},
 			Invoke: func(ctx context.Context, userID, role, hostID, tool string, arguments map[string]any) (any, error) {
 				return services.MCP.Invoke(ctx, mcp.User{ID: userID, Role: role}, hostID, tool, arguments)
 			},
+		}
+		if gateway != nil {
+			bridge.Plan = func(ctx context.Context, userID, role, hostID, tool string, arguments map[string]any) (ai.MCPConfirmation, error) {
+				plan, err := gateway.Plan(ctx, mcp.User{ID: userID, Role: role}, hostID, tool, arguments)
+				return ai.MCPConfirmation{Token: plan.Token, Tool: plan.Tool, HostID: plan.HostID, Risk: plan.Risk, ExpiresAt: plan.ExpiresAt}, err
+			}
 		}
 		services.AI.SetMCPBridge(bridge)
 		services.AI.SetInspectionEngine(ai.NewInspectionEngine(bridge))
@@ -424,6 +462,35 @@ func NewServer(services Services) *Server {
 	server.routes()
 	server.v8Gateway = server.newV8Gateway()
 	return server
+}
+
+func aiToolRelevant(contextType, tool string) bool {
+	contextType = strings.ToLower(strings.TrimSpace(contextType))
+	tool = strings.ToLower(strings.TrimSpace(tool))
+	if contextType == "" || contextType == "dashboard" || contextType == "ai" || contextType == "diagnostic" || strings.HasPrefix(contextType, "ai-diagnostic.") {
+		return true
+	}
+	if strings.HasPrefix(tool, "host.") || strings.HasPrefix(tool, "monitor.") || strings.HasPrefix(tool, "task.") {
+		return true
+	}
+	prefixes := map[string][]string{
+		"docker": {"docker."}, "compose": {"docker.compose", "compose."},
+		"software": {"software."}, "services": {"service."},
+		"processes": {"process."}, "ports": {"port."}, "network": {"network."},
+		"websites": {"website."}, "database": {"database."}, "backups": {"backup."},
+		"apps": {"app."}, "files": {"file."}, "terminal": {"terminal."},
+	}
+	for _, prefix := range prefixes[contextType] {
+		if strings.HasPrefix(tool, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func requiresHostPermission(permission string) bool {
+	permission = strings.ToLower(strings.TrimSpace(permission))
+	return permission == "host.read" || permission == "host.write" || strings.HasPrefix(permission, "host.")
 }
 
 func (s *Server) newV8Gateway() *v8server.Gateway {

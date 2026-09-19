@@ -4,15 +4,19 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 )
 
 // InspectionFinding is evidence from a server-owned read-only MCP tool. The
 // engine never invents a healthy result when a tool is missing or failed.
 type InspectionFinding struct {
 	Tool           string `json:"tool"`
+	SourceTool     string `json:"sourceTool,omitempty"`
 	Severity       string `json:"severity"`
 	Status         string `json:"status"`
+	EvidenceClass  string `json:"evidenceClass"`
 	Evidence       string `json:"evidence,omitempty"`
+	Reason         string `json:"reason,omitempty"`
 	Recommendation string `json:"recommendation,omitempty"`
 }
 
@@ -36,12 +40,7 @@ func (e *InspectionEngine) InspectHost(ctx context.Context, userID, role, hostID
 		result.Findings = append(result.Findings, InspectionFinding{Severity: "error", Status: "unavailable", Evidence: "inspection bridge is unavailable"})
 		return result
 	}
-	allow := map[string][]string{
-		"host.info": {"host.info", "linux.host.info"}, "monitor.current": {"monitor.current"},
-		"service.list": {"service.list", "linux.service.list"}, "process.list": {"process.list", "linux.process.list"},
-		"port.list": {"port.list"}, "docker.list": {"docker.list", "docker.container.list"},
-		"task.list": {"task.list"}, "monitor.alerts": {"monitor.alerts"},
-	}
+	allow := [][]string{{"host.info", "linux.host.info"}, {"host.health"}, {"monitor.current"}, {"monitor.range"}, {"monitor.alerts"}, {"service.list", "linux.service.list"}, {"process.list", "linux.process.list"}, {"port.list"}, {"docker.list", "docker.container.list"}, {"task.list"}}
 	available := map[string]MCPTool{}
 	for _, tool := range e.Bridge.Tools(ctx) {
 		if tool.ReadOnly {
@@ -61,14 +60,31 @@ func (e *InspectionEngine) InspectHost(ctx context.Context, userID, role, hostID
 		result.Findings = append(result.Findings, InspectionFinding{Severity: "error", Status: "unavailable", Evidence: "no authorized read-only inspection tools"})
 		return result
 	}
-	for _, name := range result.Tools {
-		value, err := e.Bridge.Invoke(ctx, userID, role, result.HostID, name, map[string]any{})
-		if err != nil {
-			result.Findings = append(result.Findings, InspectionFinding{Tool: name, Severity: "warning", Status: "error", Evidence: boundedError(err)})
-			continue
-		}
-		result.Findings = append(result.Findings, evidenceFinding(name, value))
+	findings := make([]InspectionFinding, len(result.Tools))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
+	for index, name := range result.Tools {
+		index, name := index, name
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				findings[index] = InspectionFinding{Tool: name, SourceTool: name, Severity: "warning", Status: "unknown", EvidenceClass: "UNKNOWN", Reason: ctx.Err().Error()}
+				return
+			}
+			defer func() { <-sem }()
+			value, err := e.Bridge.Invoke(ctx, userID, role, result.HostID, name, map[string]any{})
+			if err != nil {
+				findings[index] = InspectionFinding{Tool: name, SourceTool: name, Severity: "warning", Status: "error", EvidenceClass: "UNKNOWN", Evidence: boundedError(err), Reason: "read-only tool failed"}
+				return
+			}
+			findings[index] = evidenceFinding(name, value)
+		}()
 	}
+	wg.Wait()
+	result.Findings = findings
 	allGood := len(result.Findings) == len(result.Tools)
 	for _, finding := range result.Findings {
 		if finding.Status != "ok" {
@@ -86,9 +102,9 @@ func (e *InspectionEngine) InspectHost(ctx context.Context, userID, role, hostID
 func evidenceFinding(tool string, value any) InspectionFinding {
 	text := fmt.Sprintf("%v", value)
 	if strings.TrimSpace(text) == "" || text == "<nil>" {
-		return InspectionFinding{Tool: tool, Severity: "warning", Status: "empty", Recommendation: "collect the read-only tool result again"}
+		return InspectionFinding{Tool: tool, SourceTool: tool, Severity: "warning", Status: "empty", EvidenceClass: "UNKNOWN", Reason: "tool returned no evidence", Recommendation: "collect the read-only tool result again"}
 	}
-	return InspectionFinding{Tool: tool, Severity: "info", Status: "ok", Evidence: truncate(text, 512)}
+	return InspectionFinding{Tool: tool, SourceTool: tool, Severity: "info", Status: "ok", EvidenceClass: "OBSERVED", Evidence: truncate(text, 512), Reason: "server-owned read-only result"}
 }
 
 func boundedError(err error) string {

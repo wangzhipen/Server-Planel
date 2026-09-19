@@ -117,7 +117,11 @@ func filterValue(value any, active map[filterVisit]bool) any {
 		defer delete(active, visit)
 		result := make(map[string]any, len(current))
 		for key, item := range current {
-			if sensitiveName(key) {
+			// Confirmation tokens are short-lived, server-generated capabilities,
+			// intentionally exposed to the browser so the user can approve the
+			// exact pending operation. They are never accepted from provider
+			// output; all other credential-shaped fields remain redacted.
+			if sensitiveName(key) && strings.ToLower(strings.TrimSpace(key)) != "confirmationtoken" {
 				result[key] = redacted
 				continue
 			}

@@ -41,6 +41,20 @@ func TestConversationOwnershipAndMessagePersistence(t *testing.T) {
 	}
 }
 
+func TestConversationHostBindingRejectsCrossHostReuse(t *testing.T) {
+	service := NewService(testDB(t), Config{})
+	created, err := service.CreateConversation(context.Background(), "u1", "First", "host-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.validateConversationHost(context.Background(), "u1", created.ID, "host-2"); err != ErrConversationHostMismatch {
+		t.Fatalf("cross-host conversation err=%v", err)
+	}
+	if err := service.validateConversationHost(context.Background(), "u1", created.ID, "host-1"); err != nil {
+		t.Fatalf("same-host conversation err=%v", err)
+	}
+}
+
 func TestProviderPublicMetadataNeverIncludesSecret(t *testing.T) {
 	service := NewService(testDB(t), Config{ProviderID: "test", ProviderName: "Test", Model: "model", BaseURL: "https://example.invalid", APIKey: "secret-key", Now: func() time.Time { return time.Unix(10, 0) }})
 	items := service.Providers()

@@ -229,7 +229,7 @@ func TestStreamInvokesReadOnlyMCPToolLoop(t *testing.T) {
 	}
 	service.SetMCPBridge(MCPBridge{
 		Tools: func(context.Context) []MCPTool {
-			return []MCPTool{{Name: "linux.host.info", Description: "read host", Parameters: map[string]any{"type": "object"}}}
+			return []MCPTool{{Name: "linux.host.info", Description: "read host", ReadOnly: true, Parameters: map[string]any{"type": "object"}}}
 		},
 		Invoke: func(_ context.Context, userID, role, hostID, name string, args map[string]any) (any, error) {
 			if userID != "user-1" || role != "member" || hostID != "host-1" || name != "linux.host.info" || args == nil {
@@ -266,7 +266,7 @@ func TestGPT5MCPPayloadUsesCompletionTokens(t *testing.T) {
 	defer db.Close()
 	service := NewService(db, Config{ProviderID: "test", BaseURL: upstream.URL, Model: "gpt-5.5", APIKey: "key", AllowHTTP: true, AllowPrivate: true})
 	service.SetMCPBridge(MCPBridge{Tools: func(context.Context) []MCPTool {
-		return []MCPTool{{Name: "linux.host.info", Description: "read host", Parameters: map[string]any{"type": "object"}}}
+		return []MCPTool{{Name: "linux.host.info", Description: "read host", ReadOnly: true, Parameters: map[string]any{"type": "object"}}}
 	}, Invoke: func(context.Context, string, string, string, string, map[string]any) (any, error) {
 		return nil, nil
 	}})
@@ -307,7 +307,7 @@ func TestStreamFallsBackWhenProviderRejectsMCPTools(t *testing.T) {
 	defer db.Close()
 	service := NewService(db, Config{ProviderID: "test", BaseURL: upstream.URL, Model: "test-model", APIKey: "key", AllowHTTP: true, AllowPrivate: true})
 	service.SetMCPBridge(MCPBridge{Tools: func(context.Context) []MCPTool {
-		return []MCPTool{{Name: "linux.host.info", Description: "read host", Parameters: map[string]any{"type": "object"}}}
+		return []MCPTool{{Name: "linux.host.info", Description: "read host", ReadOnly: true, Parameters: map[string]any{"type": "object"}}}
 	}, Invoke: func(context.Context, string, string, string, string, map[string]any) (any, error) {
 		return map[string]any{"cpu": "2"}, nil
 	}})
@@ -346,7 +346,7 @@ func TestStreamFallsBackWhenProviderReturnsEmptyMCPStream(t *testing.T) {
 	}
 	service.SetMCPBridge(MCPBridge{
 		Tools: func(context.Context) []MCPTool {
-			return []MCPTool{{Name: "linux.host.info", Description: "read host", Parameters: map[string]any{"type": "object"}}}
+			return []MCPTool{{Name: "linux.host.info", Description: "read host", ReadOnly: true, Parameters: map[string]any{"type": "object"}}}
 		},
 		Invoke: func(context.Context, string, string, string, string, map[string]any) (any, error) {
 			t.Fatal("empty tools response must not invoke an MCP tool")

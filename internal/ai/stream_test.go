@@ -259,7 +259,7 @@ func TestMCPStreamEmitsSSEDeltaBeforeProviderCompletes(t *testing.T) {
 		AllowHTTP: false, AllowPrivate: false, HTTPClient: client,
 	})
 	service.SetMCPBridge(MCPBridge{
-		Tools: func(context.Context) []MCPTool { return []MCPTool{{Name: "readonly", Parameters: map[string]any{}}} },
+		Tools: func(context.Context) []MCPTool { return []MCPTool{{Name: "readonly", ReadOnly: true, Parameters: map[string]any{}}} },
 		Invoke: func(context.Context, string, string, string, string, map[string]any) (any, error) {
 			return map[string]any{}, nil
 		},

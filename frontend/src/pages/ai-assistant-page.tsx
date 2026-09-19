@@ -177,11 +177,13 @@ async function readStream(
       "tool.started",
       "tool.completed",
       "tool.failed",
+      "task.started",
       "verification.started",
       "verification.completed",
       "verification.failed",
       "task.completed",
       "task.failed",
+      "confirmation_required",
     ].includes(type)) {
       onStatus(type, event.elapsedMs);
       return;
@@ -349,6 +351,7 @@ export function AIAssistantPage({
         "tool.started": t("ai.toolStarted"),
         "tool.completed": t("ai.toolCompleted"),
         "tool.failed": t("ai.toolFailed"),
+        "task.started": t("ai.runningTool"),
         "verification.started": t("ai.verificationStarted"),
         "verification.completed": t("ai.verificationCompleted"),
         "verification.failed": t("ai.verificationFailed"),
@@ -932,6 +935,26 @@ export function AIAssistantPage({
     });
   }
 
+  async function confirmTool(token: string, tool: string, risk?: string, hostId?: string) {
+    if (!token || !tool || sending) return;
+    if (risk?.toUpperCase() === "L3" && typeof window !== "undefined" && !window.confirm(t("ai.strongConfirmationPrompt"))) return;
+    try {
+      const targetHostId = hostId || selectedHostId;
+      const result = await v8Api.invokeMCP({ hostId: targetHostId, tool, arguments: { confirmationToken: token } });
+      if (result.success !== true) throw new Error(t("ai.confirmationFailed"));
+      const confirmed = result.result && typeof result.result === "object" ? result.result as Record<string, unknown> : {};
+      const verified = confirmed.verified === true;
+      const taskValue = confirmed.task;
+      const taskId = typeof confirmed.taskId === "string" ? confirmed.taskId : taskValue && typeof taskValue === "object" && typeof (taskValue as Record<string, unknown>).id === "string" ? String((taskValue as Record<string, unknown>).id) : "";
+      const status = verified ? "success" : taskId ? "accepted" : "verification_failed";
+      setMessages((current) => [...current, { role: "tool", content: "", tool: { toolName: tool, status, host: targetHostId, result: result.result } }]);
+      if (!verified && !taskId) throw new Error(t("ai.verificationFailed"));
+      toast(t("ai.confirmationCompleted"));
+    } catch (error) {
+      toast(t("ai.confirmationFailed"), errorMessage(error, t));
+    }
+  }
+
   return (
     <div className="relative min-h-[calc(100vh-13rem)]">
       {!floatingOpen && !floatingOnly ? (
@@ -1194,6 +1217,7 @@ export function AIAssistantPage({
                       <AIMessageContent
                         content={message.content}
                         tool={message.tool}
+                        onConfirm={confirmTool}
                       />
                     )}
                   </div>

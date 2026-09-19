@@ -24,6 +24,9 @@ export type ToolResultViewModel = {
   warnings: string[];
   errors: string[];
   raw: string;
+  confirmationToken?: string;
+  hostId?: string;
+  risk?: string;
 };
 
 export function redactSensitive(value: unknown, key = ""): unknown {
@@ -74,6 +77,9 @@ export function toToolResultViewModel(value: unknown): ToolResultViewModel {
       : [];
   const warnings = listValue(source.warnings ?? detailRecord.warnings);
   const errors = listValue(source.errors ?? detailRecord.errors);
+  const confirmationToken = typeof source.confirmationToken === "string"
+    ? source.confirmationToken
+    : typeof detailRecord.confirmationToken === "string" ? detailRecord.confirmationToken : undefined;
   const fields = Object.entries(detailRecord)
     .filter(([key]) => !/^(summary|status|success|message|error|warnings|errors|metrics|output|raw|duration|durationMs)$/i.test(key))
     .map(([key, item]) => [key, stringValue(redactSensitive(item, key))] as [string, string]);
@@ -88,10 +94,13 @@ export function toToolResultViewModel(value: unknown): ToolResultViewModel {
     warnings,
     errors,
     raw: typeof detail === "string" ? redactText(detail) : safeJson(detail),
+    confirmationToken,
+    hostId: typeof source.hostId === "string" ? source.hostId : typeof detailRecord.hostId === "string" ? detailRecord.hostId : undefined,
+    risk: typeof source.risk === "string" ? source.risk : typeof detailRecord.risk === "string" ? detailRecord.risk : undefined,
   };
 }
 
-export function ToolResultRenderer({ value }: { value: unknown }) {
+export function ToolResultRenderer({ value, onConfirm }: { value: unknown; onConfirm?: (token: string, tool: string, risk?: string, hostId?: string) => void }) {
   const { t } = useI18n();
   const model = toToolResultViewModel(value);
   const [copied, setCopied] = useState(false);
@@ -128,6 +137,12 @@ export function ToolResultRenderer({ value }: { value: unknown }) {
       {model.fields.length > 0 && <section className="mt-3"><p className="text-xs font-semibold text-muted-foreground">{t("ai.details")}</p><dl className="mt-1 grid gap-1 sm:grid-cols-2">{model.fields.map(([key, item]) => <div key={key} className="rounded border bg-background px-2 py-1"><dt className="text-xs text-muted-foreground">{key}</dt><dd className="mt-1 break-words whitespace-pre-wrap text-xs">{item}</dd></div>)}</dl></section>}
       {model.warnings.length > 0 && <section className="mt-3 rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900"><p className="font-semibold">{t("ai.warnings")}</p><ul className="mt-1 list-disc pl-4">{model.warnings.map((item, index) => <li key={index}>{item}</li>)}</ul></section>}
       {model.errors.length > 0 && <section className="mt-3 rounded border border-red-300 bg-red-50 p-2 text-xs text-red-900"><p className="font-semibold">{t("ai.errors")}</p><ul className="mt-1 list-disc pl-4">{model.errors.map((item, index) => <li key={index}>{item}</li>)}</ul></section>}
+      {model.confirmationToken && model.status.toLowerCase() === "confirmation_required" && onConfirm && (
+        <div className="mt-3 flex items-center justify-between gap-2 rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
+          <span>{t("ai.confirmationPending")}</span>
+          <Button type="button" size="sm" onClick={() => onConfirm(model.confirmationToken!, model.title, model.risk, model.hostId)}>{t("ai.confirmOperation")}</Button>
+        </div>
+      )}
       <details className="mt-3 rounded border bg-background p-2">
         <summary className="cursor-pointer text-xs font-semibold text-muted-foreground">{t("ai.rawOutput")}</summary>
         <div className="mt-2 flex gap-1">

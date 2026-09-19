@@ -57,14 +57,15 @@ type ChatRequest struct {
 }
 
 var (
-	ErrUnavailable         = errorText("AI service unavailable")
-	ErrNotFound            = errorText("AI conversation not found")
-	ErrInvalid             = errorText("AI request is invalid")
-	ErrProviderUnavailable = errorText("AI provider is unavailable")
-	ErrProviderAuth        = errorText("AI provider authentication failed")
-	ErrProviderQuota       = errorText("AI provider quota exceeded")
-	ErrProviderModel       = errorText("AI provider model unavailable")
-	ErrProviderTimeout     = errorText("AI provider request timed out")
+	ErrUnavailable              = errorText("AI service unavailable")
+	ErrNotFound                 = errorText("AI conversation not found")
+	ErrInvalid                  = errorText("AI request is invalid")
+	ErrProviderUnavailable      = errorText("AI provider is unavailable")
+	ErrProviderAuth             = errorText("AI provider authentication failed")
+	ErrProviderQuota            = errorText("AI provider quota exceeded")
+	ErrProviderModel            = errorText("AI provider model unavailable")
+	ErrProviderTimeout          = errorText("AI provider request timed out")
+	ErrConversationHostMismatch = errorText("AI conversation is bound to a different host")
 )
 
 type errorText string

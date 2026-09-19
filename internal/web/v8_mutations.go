@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	coreapp "github.com/dapenginfo/server-panel-v4/internal/appcenter"
 	deploymentruntime "github.com/dapenginfo/server-panel-v4/internal/deployment"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	mcpservice "github.com/dapenginfo/server-panel-v4/internal/mcp"
@@ -24,17 +25,19 @@ func newStructuredMutationRunner(services Services, files *deploymentruntime.Age
 			case "app.install":
 				input := appcenterv8service.InstallInput{TemplateID: stringArg(args, "templateId"), HostID: hostID, InstanceID: stringArg(args, "instanceId"), Name: stringArg(args, "name"), Ports: intMapArg(args, "ports"), Confirm: true}
 				instance, deployment, err := services.AppCenter.Install(ctx, actor, input)
-				return map[string]any{"instance": instance, "deployment": deployment, "verified": err == nil}, err
+				return appMutationResult(instance, deployment, "install", err), err
 			case "app.upgrade":
 				instance, deployment, err := services.AppCenter.Upgrade(ctx, actor, stringArg(args, "instanceId"), true)
-				return map[string]any{"instance": instance, "deployment": deployment, "verified": err == nil}, err
+				return appMutationResult(instance, deployment, "upgrade", err), err
 			case "app.rollback":
 				instance, deployment, err := services.AppCenter.Rollback(ctx, actor, stringArg(args, "instanceId"), true)
-				return map[string]any{"instance": instance, "deployment": deployment, "verified": err == nil}, err
+				return appMutationResult(instance, deployment, "rollback", err), err
 			case "app.uninstall":
 				deleteData, _ := args["deleteData"].(bool)
 				instance, deployment, err := services.AppCenter.Uninstall(ctx, actor, stringArg(args, "instanceId"), true, deleteData, deleteData)
-				return map[string]any{"instance": instance, "deployment": deployment, "verified": err == nil, "dataDeleted": deleteData}, err
+				result := appMutationResult(instance, deployment, "uninstall", err)
+				result["dataDeleted"] = deleteData
+				return result, err
 			default:
 				return nil, mcpservice.ErrMutationUnavailable
 			}
@@ -54,7 +57,7 @@ func newStructuredMutationRunner(services Services, files *deploymentruntime.Age
 				return nil, mcpservice.ErrMutationUnavailable
 			}
 			response, source, err := services.DatabaseService.Execute(ctx, actor, hostID, request)
-			return map[string]any{"response": response, "source": source, "verified": err == nil}, err
+			return map[string]any{"response": response, "source": source, "verified": err == nil && response.Success}, err
 		}
 	}
 	if services.Operations != nil {
@@ -62,7 +65,18 @@ func newStructuredMutationRunner(services Services, files *deploymentruntime.Age
 			action := strings.TrimPrefix(tool, "website.")
 			request := protocol.OperationRequest{Area: "website", Action: action, Domain: stringArg(args, "domain"), Root: stringArg(args, "root"), Proxy: stringArg(args, "proxy"), Confirm: true}
 			result, err := services.Operations.Run(ctx, actor, hostID, request)
-			return map[string]any{"action": action, "source": result.Source, "output": result.Output, "verified": err == nil}, err
+			verified := err == nil
+			verification := "operation acknowledged"
+			if err == nil {
+				status, statusErr := services.Operations.Run(ctx, actor, hostID, protocol.OperationRequest{Area: "website", Action: "status", Domain: request.Domain})
+				if statusErr != nil {
+					verified = false
+					verification = "status check failed"
+				} else {
+					verification = strings.TrimSpace(status.Output)
+				}
+			}
+			return map[string]any{"action": action, "source": result.Source, "output": result.Output, "verified": verified, "verification": verification}, err
 		}
 	}
 	if files != nil {
@@ -92,7 +106,24 @@ func newStructuredMutationRunner(services Services, files *deploymentruntime.Age
 			default:
 				return nil, mcpservice.ErrMutationUnavailable
 			}
-			return map[string]any{"path": remotePath, "operation": tool, "verified": err == nil}, err
+			verified := err == nil
+			if verified {
+				reader, ok := any(files).(deploymentruntime.FileStateReader)
+				if !ok {
+					verified = false
+				} else if tool == "file.delete" {
+					exists, verifyErr := reader.Exists(ctx, actor, hostID, remotePath)
+					verified = verifyErr == nil && !exists
+				} else if tool == "file.move" {
+					sourceExists, sourceErr := reader.Exists(ctx, actor, hostID, remotePath)
+					targetExists, targetErr := reader.Exists(ctx, actor, hostID, stringArg(args, "target"))
+					verified = sourceErr == nil && targetErr == nil && !sourceExists && targetExists
+				} else {
+					exists, verifyErr := reader.Exists(ctx, actor, hostID, remotePath)
+					verified = verifyErr == nil && exists
+				}
+			}
+			return map[string]any{"path": remotePath, "operation": tool, "verified": verified}, err
 		}
 	}
 	return mcpservice.NewStructuredMutationRunner(callbacks)
@@ -117,6 +148,25 @@ func intMapArg(args map[string]any, key string) map[string]int {
 				result[name] = number
 			}
 		}
+	}
+	return result
+}
+
+func appMutationResult(instance coreapp.AppInstance, deployment coreapp.AppDeployment, operation string, err error) map[string]any {
+	result := map[string]any{"instance": instance, "deployment": deployment, "verified": false, "operation": operation}
+	if err != nil {
+		return result
+	}
+	status := strings.ToLower(strings.TrimSpace(deployment.Status))
+	instanceStatus := strings.ToLower(strings.TrimSpace(instance.Status))
+	if operation == "uninstall" {
+		result["verified"] = status == "completed" && instanceStatus == coreapp.InstanceRemoved
+	} else {
+		result["verified"] = status == "completed" && (instanceStatus == coreapp.InstanceRunning || instanceStatus == coreapp.InstanceDegraded)
+	}
+	if !result["verified"].(bool) && strings.TrimSpace(deployment.TaskID) != "" {
+		result["pending"] = true
+		result["taskId"] = deployment.TaskID
 	}
 	return result
 }

@@ -102,7 +102,7 @@ func TestFallbackToolLoopUsesMCPAndReturnsFinalAnswer(t *testing.T) {
 	var invoked bool
 	service.SetMCPBridge(MCPBridge{
 		Tools: func(context.Context) []MCPTool {
-			return []MCPTool{{Name: "linux.host.info", Description: "read host", Parameters: map[string]any{"type": "object"}}}
+			return []MCPTool{{Name: "linux.host.info", Description: "read host", ReadOnly: true, Parameters: map[string]any{"type": "object"}}}
 		},
 		Invoke: func(_ context.Context, userID, role, hostID, name string, arguments map[string]any) (any, error) {
 			if userID != "user-1" || role != "member" || hostID != "host-1" || name != "linux.host.info" || arguments == nil {
@@ -148,7 +148,7 @@ func TestFallbackToolLoopFiltersSensitiveToolOutput(t *testing.T) {
 	}
 	service.SetMCPBridge(MCPBridge{
 		Tools: func(context.Context) []MCPTool {
-			return []MCPTool{{Name: "linux.host.info", Description: "read host", Parameters: map[string]any{"type": "object"}}}
+			return []MCPTool{{Name: "linux.host.info", Description: "read host", ReadOnly: true, Parameters: map[string]any{"type": "object"}}}
 		},
 		Invoke: func(context.Context, string, string, string, string, map[string]any) (any, error) {
 			return map[string]any{"password": "secret-value", "status": "ok"}, nil
@@ -191,7 +191,7 @@ func TestPermissionFallbackDoesNotBypassMCPAuthorization(t *testing.T) {
 	var invoked bool
 	service.SetMCPBridge(MCPBridge{
 		Tools: func(context.Context) []MCPTool {
-			return []MCPTool{{Name: "linux.host.info", Description: "read host", Parameters: map[string]any{"type": "object"}}}
+			return []MCPTool{{Name: "linux.host.info", Description: "read host", ReadOnly: true, Parameters: map[string]any{"type": "object"}}}
 		},
 		Invoke: func(context.Context, string, string, string, string, map[string]any) (any, error) {
 			invoked = true
@@ -204,5 +204,96 @@ func TestPermissionFallbackDoesNotBypassMCPAuthorization(t *testing.T) {
 	}
 	if !invoked || !sawDeniedResult || !strings.Contains(output.String(), "权限已保留") {
 		t.Fatalf("permission fallback failed: invoked=%v sawDenied=%v output=%q", invoked, sawDeniedResult, output.String())
+	}
+}
+
+func TestFallbackMutationCreatesConfirmationPlanBeforeExecution(t *testing.T) {
+	var calls int
+	var providerBody strings.Builder
+	upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		body, _ := io.ReadAll(request.Body)
+		providerBody.Write(body)
+		var payload map[string]any
+		_ = json.Unmarshal(body, &payload)
+		messages, _ := payload["messages"].([]any)
+		writer.Header().Set("Content-Type", "application/json")
+		if calls == 0 {
+			_, _ = writer.Write([]byte(`{"choices":[{"message":{"content":"{\"tool\":\"service.restart\",\"arguments\":{\"service\":\"nginx\"}}"}}]}`))
+		} else {
+			_, _ = writer.Write([]byte(`{"choices":[{"message":{"content":"等待管理员确认"}}]}`))
+			_ = messages
+		}
+		calls++
+	}))
+	defer upstream.Close()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	service := NewService(db, Config{ProviderID: "test", BaseURL: upstream.URL, Model: "test-model", APIKey: "key", AllowHTTP: true, AllowPrivate: true})
+	if err := service.SaveProviderCapability(context.Background(), CapabilityReport{Provider: "test", Model: "test-model", Chat: true, Stream: true, Tools: false}); err != nil {
+		t.Fatal(err)
+	}
+	var planned, invoked bool
+	service.SetMCPBridge(MCPBridge{
+		Tools: func(context.Context) []MCPTool {
+			return []MCPTool{{Name: "service.restart", Description: "restart service", ReadOnly: false, Parameters: map[string]any{"type": "object"}, Risk: "L2"}}
+		},
+		Plan: func(context.Context, string, string, string, string, map[string]any) (MCPConfirmation, error) {
+			planned = true
+			return MCPConfirmation{Token: "plan-token", Tool: "service.restart", HostID: "host-1", Risk: "L2"}, nil
+		},
+		Invoke: func(context.Context, string, string, string, string, map[string]any) (any, error) {
+			invoked = true
+			return map[string]any{"verified": true}, nil
+		},
+	})
+	var output strings.Builder
+	if err := service.Stream(context.Background(), "user-1", ChatRequest{ProviderID: "test", Model: "test-model", HostID: "host-1", UserRole: "admin", Messages: []ChatMessage{{Role: "user", Content: "restart nginx"}}}, &output); err != nil {
+		t.Fatal(err)
+	}
+	if !planned || invoked || !strings.Contains(output.String(), "plan-token") || !strings.Contains(output.String(), "confirmation_required") || strings.Contains(providerBody.String(), "plan-token") {
+		t.Fatalf("confirmation flow planned=%v invoked=%v output=%q", planned, invoked, output.String())
+	}
+}
+
+func TestMutationFailsClosedWithoutConfirmationPlanner(t *testing.T) {
+	var providerCalls int
+	upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		providerCalls++
+		writer.Header().Set("Content-Type", "application/json")
+		if providerCalls == 1 {
+			_, _ = writer.Write([]byte(`{"choices":[{"message":{"content":"{\"tool\":\"service.restart\",\"arguments\":{\"service\":\"nginx\"}}"}}]}`))
+			return
+		}
+		_, _ = writer.Write([]byte(`{"choices":[{"message":{"content":"未执行，需要管理员确认"}}]}`))
+	}))
+	defer upstream.Close()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	service := NewService(db, Config{ProviderID: "test", BaseURL: upstream.URL, Model: "test-model", APIKey: "key", AllowHTTP: true, AllowPrivate: true})
+	if err := service.SaveProviderCapability(context.Background(), CapabilityReport{Provider: "test", Model: "test-model", Chat: true, Stream: true, Tools: false}); err != nil {
+		t.Fatal(err)
+	}
+	invoked := false
+	service.SetMCPBridge(MCPBridge{
+		Tools: func(context.Context) []MCPTool {
+			return []MCPTool{{Name: "service.restart", Description: "restart service", ReadOnly: false, Parameters: map[string]any{"type": "object"}, Risk: "L2"}}
+		},
+		Invoke: func(context.Context, string, string, string, string, map[string]any) (any, error) {
+			invoked = true
+			return map[string]any{"verified": true}, nil
+		},
+	})
+	var output strings.Builder
+	if err := service.Stream(context.Background(), "user-1", ChatRequest{ProviderID: "test", Model: "test-model", HostID: "host-1", UserRole: "admin", Messages: []ChatMessage{{Role: "user", Content: "restart nginx"}}}, &output); err != nil {
+		t.Fatal(err)
+	}
+	if invoked || !strings.Contains(output.String(), "CONFIRMATION_REQUIRED") {
+		t.Fatalf("mutation bypassed confirmation: invoked=%v output=%q", invoked, output.String())
 	}
 }

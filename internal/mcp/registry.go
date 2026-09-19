@@ -54,6 +54,38 @@ var (
 	ErrToolTimeout       = errors.New("mcp tool timed out")
 )
 
+// ErrorCode maps gateway failures to the stable V8 vocabulary consumed by
+// the AI stream and browser clients. Callers must not expose wrapped error
+// text because connector output can contain untrusted data.
+func ErrorCode(err error) string {
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, ErrInvalidArguments):
+		return "INVALID_INPUT"
+	case errors.Is(err, ErrDenied):
+		return "FORBIDDEN"
+	case errors.Is(err, ErrConnectorMissing), errors.Is(err, ErrToolMissing):
+		return "NOT_FOUND"
+	case errors.Is(err, ErrConfirmation), errors.Is(err, ErrStrongConfirmation):
+		return "CONFIRMATION_REQUIRED"
+	case errors.Is(err, ErrToolTimeout):
+		return "TIMEOUT"
+	case errors.Is(err, ErrConnectorDegraded), errors.Is(err, ErrDisabled):
+		return "CAPABILITY_UNAVAILABLE"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "TIMEOUT"
+	case errors.Is(err, ErrAuditUnavailable):
+		return "UPSTREAM_ERROR"
+	case errors.Is(err, ErrOutputTooLarge):
+		return "OUTPUT_TOO_LARGE"
+	case errors.Is(err, ErrMutationVerification):
+		return "VERIFY_FAILED"
+	default:
+		return "EXECUTION_FAILED"
+	}
+}
+
 const maxToolOutputBytes = 1 << 20
 
 // MetricsRecorder is deliberately tiny so MCP runtime metrics can bind to the
@@ -119,6 +151,29 @@ type Request struct {
 	HostID    string
 	Tool      ToolDefinition
 	Arguments map[string]any
+}
+
+// ConfirmationPlan is a short lived, server issued capability for one
+// mutating MCP operation. The raw arguments never leave the server; callers
+// must present the opaque token to Confirm, which rechecks the actor and host
+// before executing the stored operation.
+type ConfirmationPlan struct {
+	Token     string    `json:"confirmationToken"`
+	Tool      string    `json:"tool"`
+	HostID    string    `json:"hostId"`
+	Risk      string    `json:"risk"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+type confirmationRecord struct {
+	Plan      ConfirmationPlan
+	User      User
+	Arguments map[string]any
+	Digest    string
+	Consumed  bool
+	Done      chan struct{}
+	Result    any
+	Err       error
 }
 
 type Connector interface {
@@ -525,15 +580,141 @@ type HostAuthorizer interface {
 }
 
 type Gateway struct {
-	Registry *Registry
-	Hosts    HostAuthorizer
-	Audit    audit.Recorder
-	Metrics  MetricsRecorder
-	now      func() time.Time
+	Registry      *Registry
+	Hosts         HostAuthorizer
+	Audit         audit.Recorder
+	Metrics       MetricsRecorder
+	now           func() time.Time
+	confirmMu     sync.Mutex
+	confirmations map[string]*confirmationRecord
 }
 
 func NewGateway(registry *Registry, resolver HostAuthorizer, recorder audit.Recorder) *Gateway {
-	return &Gateway{Registry: registry, Hosts: resolver, Audit: recorder, now: time.Now}
+	return &Gateway{Registry: registry, Hosts: resolver, Audit: recorder, now: time.Now, confirmations: map[string]*confirmationRecord{}}
+}
+
+// Plan creates a confirmation token without executing a mutation. It is used
+// by AI so a model can propose an action while the human remains the actor
+// who explicitly confirms it.
+func (g *Gateway) Plan(ctx context.Context, user User, hostID, toolName string, arguments map[string]any) (ConfirmationPlan, error) {
+	if g == nil || g.Registry == nil {
+		return ConfirmationPlan{}, ErrToolMissing
+	}
+	if g.Audit == nil {
+		return ConfirmationPlan{}, ErrAuditUnavailable
+	}
+	tool, _, err := g.Registry.Tool(toolName)
+	if err != nil {
+		return ConfirmationPlan{}, err
+	}
+	if tool.ReadOnly {
+		return ConfirmationPlan{}, ErrInvalidArguments
+	}
+	if strings.ToLower(strings.TrimSpace(user.Role)) != "admin" {
+		return ConfirmationPlan{}, ErrDenied
+	}
+	if requiresHost(tool.Permission) {
+		if strings.TrimSpace(hostID) == "" || g.Hosts == nil {
+			return ConfirmationPlan{}, ErrDenied
+		}
+		if _, err := g.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, hostID); err != nil {
+			return ConfirmationPlan{}, ErrDenied
+		}
+	}
+	prepared := normalizeToolArguments(tool.Name, arguments)
+	prepared["confirm"] = true
+	if strings.EqualFold(strings.TrimSpace(tool.Risk), "L3") {
+		prepared["strongConfirm"] = true
+	}
+	if err := ValidateArguments(tool.InputSchema, prepared); err != nil {
+		return ConfirmationPlan{}, err
+	}
+	digest := argumentsDigest(tool.Name, hostID, prepared)
+	now := g.now().UTC()
+	plan := ConfirmationPlan{Token: uuid.NewString(), Tool: tool.Name, HostID: hostID, Risk: tool.Risk, ExpiresAt: now.Add(5 * time.Minute)}
+	g.confirmMu.Lock()
+	if g.confirmations == nil {
+		g.confirmations = map[string]*confirmationRecord{}
+	}
+	// Keep the in-memory capability store bounded and discard expired plans.
+	for token, item := range g.confirmations {
+		if item == nil || item.Plan.ExpiresAt.Before(now) {
+			delete(g.confirmations, token)
+		}
+	}
+	g.confirmations[plan.Token] = &confirmationRecord{Plan: plan, User: user, Arguments: prepared, Digest: digest}
+	g.confirmMu.Unlock()
+	if err := g.record(ctx, user, "mcp.tool."+tool.Name+".planned", hostID, "planned"); err != nil {
+		g.confirmMu.Lock()
+		delete(g.confirmations, plan.Token)
+		g.confirmMu.Unlock()
+		return ConfirmationPlan{}, err
+	}
+	return plan, nil
+}
+
+// Confirm consumes a plan exactly once. A replay returns the original result
+// (or original error) and never invokes the underlying operation twice.
+func (g *Gateway) Confirm(ctx context.Context, user User, token string) (any, error) {
+	if g == nil {
+		return nil, ErrToolMissing
+	}
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return nil, ErrConfirmation
+	}
+	g.confirmMu.Lock()
+	record, ok := g.confirmations[token]
+	if !ok || record == nil {
+		g.confirmMu.Unlock()
+		return nil, ErrConfirmation
+	}
+	if record.Plan.ExpiresAt.Before(g.now().UTC()) {
+		delete(g.confirmations, token)
+		g.confirmMu.Unlock()
+		return nil, ErrConfirmation
+	}
+	if record.User.ID != user.ID || !strings.EqualFold(record.User.Role, user.Role) {
+		g.confirmMu.Unlock()
+		return nil, ErrDenied
+	}
+	if record.Digest == "" || record.Digest != argumentsDigest(record.Plan.Tool, record.Plan.HostID, record.Arguments) {
+		g.confirmMu.Unlock()
+		return nil, ErrConfirmation
+	}
+	if record.Consumed {
+		done := record.Done
+		result, err := record.Result, record.Err
+		g.confirmMu.Unlock()
+		if done != nil {
+			select {
+			case <-done:
+				g.confirmMu.Lock()
+				result, err = record.Result, record.Err
+				g.confirmMu.Unlock()
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		return result, err
+	}
+	record.Consumed = true
+	record.Done = make(chan struct{})
+	g.confirmMu.Unlock()
+	// Re-resolve authorization and execute through the ordinary Gateway path.
+	result, err := g.Invoke(ctx, user, record.Plan.HostID, record.Plan.Tool, record.Arguments)
+	g.confirmMu.Lock()
+	record.Result, record.Err = result, err
+	close(record.Done)
+	g.confirmMu.Unlock()
+	return result, err
+}
+
+func argumentsDigest(tool, hostID string, arguments map[string]any) string {
+	canonical := map[string]any{"tool": tool, "hostId": hostID, "arguments": arguments}
+	data, _ := json.Marshal(canonical)
+	hash := sha256.Sum256(data)
+	return hex.EncodeToString(hash[:])
 }
 
 func (g *Gateway) Invoke(ctx context.Context, user User, hostID, toolName string, arguments map[string]any) (value any, err error) {
@@ -564,6 +745,9 @@ func (g *Gateway) Invoke(ctx context.Context, user User, hostID, toolName string
 			return nil, auditErr
 		}
 		return nil, err
+	}
+	if token, _ := arguments["confirmationToken"].(string); strings.TrimSpace(token) != "" {
+		return g.Confirm(ctx, user, token)
 	}
 	arguments = normalizeToolArguments(tool.Name, arguments)
 	if err = ValidateArguments(tool.InputSchema, arguments); err != nil {
@@ -635,6 +819,12 @@ func (g *Gateway) Invoke(ctx context.Context, user User, hostID, toolName string
 		}
 		return nil, err
 	}
+	if !tool.ReadOnly && !mutationVerified(value) {
+		if auditErr := g.record(ctx, user, action, hostID, "failed"); auditErr != nil {
+			return nil, auditErr
+		}
+		return nil, ErrMutationVerification
+	}
 	if !outputWithinLimits(value) {
 		if auditErr := g.record(ctx, user, action, hostID, "failed"); auditErr != nil {
 			return nil, auditErr
@@ -657,6 +847,23 @@ func (g *Gateway) Invoke(ctx context.Context, user User, hostID, toolName string
 		return nil, err
 	}
 	return safeValue, nil
+}
+
+func mutationVerified(value any) bool {
+	object, ok := value.(map[string]any)
+	if !ok {
+		return false
+	}
+	verified, ok := object["verified"].(bool)
+	if ok && verified {
+		return true
+	}
+	// Asynchronous task backed mutations are accepted only when the service
+	// returns a durable task identifier and explicitly marks the result
+	// pending. They are never presented as final success to the AI/UI.
+	pending, pendingOK := object["pending"].(bool)
+	_, taskOK := object["taskId"].(string)
+	return pendingOK && pending && taskOK
 }
 
 func normalizeToolArguments(toolName string, arguments map[string]any) map[string]any {
@@ -692,7 +899,13 @@ func (g *Gateway) record(ctx context.Context, user User, action, hostID, outcome
 	if username == "" {
 		username = user.ID
 	}
-	if err := g.Audit.Record(ctx, audit.Event{ID: uuid.NewString(), UserID: user.ID, Username: username, Role: user.Role, Action: action, HostID: hostID, Target: strings.TrimPrefix(action, "mcp.tool."), Outcome: outcome, Message: map[bool]string{true: "MCP tool invocation completed", false: "MCP tool invocation denied"}[outcome == "success"], CreatedAt: g.now().UTC()}); err != nil {
+	message := "MCP tool invocation denied"
+	if outcome == "success" {
+		message = "MCP tool invocation completed"
+	} else if outcome == "planned" {
+		message = "MCP tool invocation planned; awaiting confirmation"
+	}
+	if err := g.Audit.Record(ctx, audit.Event{ID: uuid.NewString(), UserID: user.ID, Username: username, Role: user.Role, Action: action, HostID: hostID, Target: strings.TrimPrefix(action, "mcp.tool."), Outcome: outcome, Message: message, CreatedAt: g.now().UTC()}); err != nil {
 		return fmt.Errorf("%w: %v", ErrAuditUnavailable, err)
 	}
 	return nil

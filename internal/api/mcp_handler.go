@@ -217,6 +217,10 @@ func writeMCPServiceError(c *gin.Context, err error) {
 		status = http.StatusUnprocessableEntity
 		message = "MCP tool output is too large"
 		errorCode = "MCP_OUTPUT_TOO_LARGE"
+	case errors.Is(err, core.ErrMutationVerification):
+		status = http.StatusConflict
+		message = "MCP tool verification failed"
+		errorCode = "MCP_VERIFY_FAILED"
 	default:
 		status = http.StatusBadGateway
 		message = "MCP tool execution failed"

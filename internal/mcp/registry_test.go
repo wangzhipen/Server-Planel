@@ -3,7 +3,9 @@ package mcp
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -247,6 +249,111 @@ func TestMutatingToolsRequireAdminConfirmationAndUseServerRunner(t *testing.T) {
 	}
 	if _, err := gateway.Invoke(context.Background(), User{ID: "admin", Role: "admin"}, "host-a", "software.uninstall", map[string]any{"softwareId": "nginx", "confirm": true, "strongConfirm": false}); !errors.Is(err, ErrStrongConfirmation) {
 		t.Fatalf("L3 strong confirmation error = %v, want ErrStrongConfirmation", err)
+	}
+}
+
+func TestMutatingToolRequiresVerifiedOutcome(t *testing.T) {
+	registry := NewRegistry(nil)
+	runner := MutationFunc(func(_ context.Context, _ Request) (any, error) {
+		return map[string]any{"verified": false}, nil
+	})
+	if err := registry.Register(NewMutatingConnector(runner)); err != nil {
+		t.Fatal(err)
+	}
+	resolver := hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "host-a", Enabled: true}), nil)
+	gateway := NewGateway(registry, resolver, &testAudit{})
+	_, err := gateway.Invoke(context.Background(), User{ID: "admin", Role: "admin"}, "host-a", "software.install", map[string]any{"software": "nginx", "confirm": true})
+	if !errors.Is(err, ErrMutationVerification) {
+		t.Fatalf("verification error = %v", err)
+	}
+}
+
+func TestConfirmationPlanBindsActorAndPreventsReplay(t *testing.T) {
+	var calls int
+	runner := MutationFunc(func(_ context.Context, request Request) (any, error) {
+		calls++
+		return map[string]any{"verified": true, "calls": calls}, nil
+	})
+	registry := NewRegistry(nil)
+	if err := registry.Register(NewMutatingConnector(runner)); err != nil {
+		t.Fatal(err)
+	}
+	resolver := hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "host-a", Enabled: true}), nil)
+	gateway := NewGateway(registry, resolver, &testAudit{})
+	plan, err := gateway.Plan(context.Background(), User{ID: "admin", Role: "admin"}, "host-a", "service.restart", map[string]any{"service": "nginx"})
+	if err != nil || plan.Token == "" {
+		t.Fatalf("plan err=%v plan=%+v", err, plan)
+	}
+	value, err := gateway.Confirm(context.Background(), User{ID: "admin", Role: "admin"}, plan.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value.(map[string]any)["verified"] != true || calls != 1 {
+		t.Fatalf("unexpected result=%v calls=%d", value, calls)
+	}
+	replayed, replayErr := gateway.Confirm(context.Background(), User{ID: "admin", Role: "admin"}, plan.Token)
+	if replayErr != nil || replayed.(map[string]any)["calls"] != 1 || calls != 1 {
+		t.Fatalf("replay executed mutation: result=%v err=%v calls=%d", replayed, replayErr, calls)
+	}
+	if _, err := gateway.Confirm(context.Background(), User{ID: "other", Role: "admin"}, plan.Token); !errors.Is(err, ErrDenied) {
+		t.Fatalf("cross-user confirmation err=%v", err)
+	}
+}
+
+func TestConfirmationReplayWaitsForInFlightExecution(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var startOnce sync.Once
+	runner := MutationFunc(func(_ context.Context, _ Request) (any, error) {
+		startOnce.Do(func() { close(started) })
+		<-release
+		return map[string]any{"verified": true}, nil
+	})
+	registry := NewRegistry(nil)
+	if err := registry.Register(NewMutatingConnector(runner)); err != nil {
+		t.Fatal(err)
+	}
+	resolver := hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "host-a", Enabled: true}), nil)
+	gateway := NewGateway(registry, resolver, &testAudit{})
+	plan, err := gateway.Plan(context.Background(), User{ID: "admin", Role: "admin"}, "host-a", "service.restart", map[string]any{"service": "nginx"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	type outcome struct {
+		value any
+		err   error
+	}
+	first := make(chan outcome, 1)
+	go func() {
+		value, invokeErr := gateway.Confirm(context.Background(), User{ID: "admin", Role: "admin"}, plan.Token)
+		first <- outcome{value: value, err: invokeErr}
+	}()
+	<-started
+	second := make(chan outcome, 1)
+	go func() {
+		value, invokeErr := gateway.Confirm(context.Background(), User{ID: "admin", Role: "admin"}, plan.Token)
+		second <- outcome{value: value, err: invokeErr}
+	}()
+	select {
+	case result := <-second:
+		t.Fatalf("replay returned before execution completed: %#v", result)
+	case <-time.After(25 * time.Millisecond):
+	}
+	close(release)
+	for _, result := range []outcome{<-first, <-second} {
+		if result.err != nil {
+			t.Fatalf("confirmation result error: %v", result.err)
+		}
+		if result.value.(map[string]any)["verified"] != true {
+			t.Fatalf("unexpected confirmation result: %#v", result.value)
+		}
+	}
+}
+
+func TestFilterSensitiveOnlyAllowsServerConfirmationToken(t *testing.T) {
+	value := FilterSensitive(map[string]any{"confirmationToken": "opaque", "token": "secret"}).(map[string]any)
+	if value["confirmationToken"] != "opaque" || value["token"] == "secret" {
+		t.Fatalf("unexpected filtered values: %#v", value)
 	}
 }
 

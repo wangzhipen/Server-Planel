@@ -46,11 +46,27 @@ type MCPTool struct {
 	ReadOnly     bool
 	Risk         string
 	Confirmation string
+	Status       string
+}
+
+// MCPConfirmation is the browser-safe result of a server-side action plan.
+// Only the opaque token and display metadata are exposed; arguments remain in
+// the MCP gateway until the user confirms.
+type MCPConfirmation struct {
+	Token     string    `json:"confirmationToken"`
+	Tool      string    `json:"tool"`
+	HostID    string    `json:"hostId"`
+	Risk      string    `json:"risk"`
+	ExpiresAt time.Time `json:"expiresAt"`
 }
 
 type MCPBridge struct {
-	Tools  func(context.Context) []MCPTool
-	Invoke func(context.Context, string, string, string, string, map[string]any) (any, error)
+	Tools func(context.Context) []MCPTool
+	// ToolsFor may narrow the tool set using the authenticated actor and page
+	// context. Tools remains as a compatibility fallback for embedded callers.
+	ToolsFor func(context.Context, string, string, string, string) []MCPTool
+	Invoke   func(context.Context, string, string, string, string, map[string]any) (any, error)
+	Plan     func(context.Context, string, string, string, string, map[string]any) (MCPConfirmation, error)
 }
 
 type Service struct {

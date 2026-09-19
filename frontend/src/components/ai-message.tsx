@@ -566,16 +566,18 @@ function StructuredResultCard({ result }: { result: StructuredAIResult }) {
   );
 }
 
-export function ToolResultCard({ value }: { value: ToolResult }) {
-  return <ToolResultRenderer value={value} />;
+export function ToolResultCard({ value, onConfirm }: { value: ToolResult; onConfirm?: (token: string, tool: string, risk?: string, hostId?: string) => void }) {
+  return <ToolResultRenderer value={value} onConfirm={onConfirm} />;
 }
 
 export function AIMessageContent({
   content,
   tool,
+  onConfirm,
 }: {
   content: string;
   tool?: ToolResult;
+  onConfirm?: (token: string, tool: string, risk?: string, hostId?: string) => void;
 }) {
   const { t } = useI18n();
   const [showRaw, setShowRaw] = useState(false);
@@ -597,7 +599,7 @@ export function AIMessageContent({
     anchor.click();
     URL.revokeObjectURL(url);
   }
-  if (tool) return <ToolResultCard value={tool} />;
+  if (tool) return <ToolResultCard value={tool} onConfirm={onConfirm} />;
   return (
     <div className="ai-markdown max-w-5xl">
       <div className="mb-2 flex flex-wrap justify-end gap-1 border-b pb-2">

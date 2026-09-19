@@ -21,4 +21,15 @@ describe("tool result view model", () => {
     expect(model.raw).not.toContain("\"p\"");
     expect(model.raw).toContain("[redacted]");
   });
+
+  it("keeps a server confirmation capability available to the action card", () => {
+    const model = toToolResultViewModel({
+      toolName: "service.restart",
+      status: "confirmation_required",
+      result: { confirmationToken: "opaque-plan", risk: "L2", hostId: "host-1" },
+    });
+    expect(model.confirmationToken).toBe("opaque-plan");
+    expect(model.risk).toBe("L2");
+    expect(model.raw).not.toContain("opaque-plan");
+  });
 });
