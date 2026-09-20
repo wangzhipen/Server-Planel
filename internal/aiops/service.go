@@ -128,6 +128,19 @@ func (s *Service) Plan(ctx context.Context, actor hosts.User, input PlanInput) (
 		if s.readiness != nil && !s.readiness.ToolAvailable(ctx, actor.ID, actor.Role, step.TargetHostID, tool) {
 			return Plan{}, ErrReadiness
 		}
+		if step.Verification != "" {
+			step.Verification = strings.ToLower(strings.TrimSpace(step.Verification))
+			verificationTool, _, verificationErr := s.registry.Tool(step.Verification)
+			if verificationErr != nil || !verificationTool.ReadOnly {
+				return Plan{}, ErrInvalidPlan
+			}
+			if verificationTool.HostRequired && step.TargetHostID == "" {
+				return Plan{}, ErrTargetRequired
+			}
+			if s.readiness != nil && !s.readiness.ToolAvailable(ctx, actor.ID, actor.Role, step.TargetHostID, verificationTool) {
+				return Plan{}, ErrReadiness
+			}
+		}
 		if !tool.ReadOnly {
 			hasWrite = true
 			if !strings.EqualFold(actor.Role, "admin") {
@@ -346,9 +359,25 @@ func (s *Service) Observe(ctx context.Context, actor hosts.User, id string) (Pla
 		}
 		switch task.Status {
 		case taskcenter.Success:
-			// A task reaching success is not enough: a verifier must observe the
-			// desired resource state before Ops can report SUCCESS.
-			step.Status, step.Evidence, step.ErrorCode = "VERIFYING", Unknown, "VERIFICATION_REQUIRED"
+			// A task reaching success is not enough. When the plan carries a
+			// server-validated read-only verifier, execute it now; otherwise keep
+			// the plan in VERIFYING until an explicit verifier is supplied.
+			if step.Verification == "" {
+				step.Status, step.Evidence, step.ErrorCode = "VERIFYING", Unknown, "VERIFICATION_REQUIRED"
+				continue
+			}
+			verificationTool, _, verificationErr := s.registry.Tool(step.Verification)
+			if verificationErr != nil || !verificationTool.ReadOnly || (s.readiness != nil && !s.readiness.ToolAvailable(ctx, actor.ID, actor.Role, step.TargetHostID, verificationTool)) {
+				step.Status, step.Evidence, step.ErrorCode, step.Recovery = "FAILED", Unknown, "VERIFICATION_UNAVAILABLE", Manual
+				continue
+			}
+			verification, invokeErr := s.gateway.Invoke(ctx, mcp.User{ID: actor.ID, Username: actor.ID, Role: actor.Role}, step.TargetHostID, step.Verification, cloneMap(step.Arguments))
+			if invokeErr != nil || !verifiedResult(verification) {
+				step.Status, step.Evidence, step.ErrorCode, step.Recovery = "FAILED", Unknown, "VERIFY_FAILED", Manual
+				continue
+			}
+			step.Result = map[string]any{"task": step.Result, "verification": verification}
+			step.Status, step.Evidence, step.ErrorCode = "SUCCESS", Observed, ""
 		case taskcenter.Failed, taskcenter.Cancelled, taskcenter.Interrupted:
 			step.Status, step.Evidence, step.ErrorCode, step.Recovery = "FAILED", Unknown, "TASK_FAILED", Manual
 		}

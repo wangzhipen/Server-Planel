@@ -68,7 +68,7 @@ func (g *fakeGateway) Confirm(context.Context, mcp.User, string) (any, error) {
 	return map[string]any{"verified": true}, nil
 }
 func (g *fakeGateway) Invoke(context.Context, mcp.User, string, string, map[string]any) (any, error) {
-	return map[string]any{"observed": true}, nil
+	return map[string]any{"observed": true, "verified": true}, nil
 }
 
 type pendingGateway struct{ fakeGateway }
@@ -197,5 +197,27 @@ func TestAcceptedTaskNeverBecomesSuccessWithoutVerification(t *testing.T) {
 	}
 	if observed.State != Verifying || observed.Steps[0].Status != "VERIFYING" {
 		t.Fatalf("task success must still require verification: %#v", observed)
+	}
+}
+
+func TestAcceptedTaskRunsValidatedReadOnlyVerifier(t *testing.T) {
+	service, _ := testService()
+	pending := &pendingGateway{}
+	service.gateway = pending
+	service.tasks = fakeTaskReader{status: string(taskcenter.Success)}
+	plan, err := service.Plan(context.Background(), hosts.User{ID: "u1", Role: "admin"}, PlanInput{Goal: Goal{Intent: "restart", TargetType: "service", HostIDs: []string{"host-1"}}, Steps: []Step{{Tool: "service.restart", Verification: "host.info", Arguments: map[string]any{"service": "nginx"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted, err := service.Execute(context.Background(), hosts.User{ID: "u1", Role: "admin"}, plan.PlanID, plan.ConfirmationToken)
+	if err != nil || accepted.State != WaitingTask {
+		t.Fatalf("expected accepted task: %#v err=%v", accepted, err)
+	}
+	verified, err := service.Observe(context.Background(), hosts.User{ID: "u1", Role: "admin"}, plan.PlanID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verified.State != Success || verified.Steps[0].Status != "SUCCESS" || verified.Steps[0].Evidence != Observed {
+		t.Fatalf("expected verified success: %#v", verified)
 	}
 }
