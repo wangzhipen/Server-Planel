@@ -143,7 +143,10 @@ func (s *Service) Register(ctx context.Context, item Plugin) error {
 	if s.db != nil {
 		contractJSON, _ := json.Marshal(item.Contract)
 		toolsJSON, _ := json.Marshal(item.MCPTools)
-		_, err := s.db.ExecContext(ctx, `INSERT INTO plugins (id,name,version,author,description,type,frontend,backend,dependencies,capabilities,permissions,mcp_tools,source,status,enabled,built_in,installed,contract_json,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, item.ID, item.Name, item.Version, item.Author, item.Description, item.Type, boolValue(item.Frontend), boolValue(item.Backend), strings.Join(item.Dependencies, ","), strings.Join(item.Capabilities, ","), strings.Join(item.Permissions, ","), string(toolsJSON), item.Source, item.Status, boolValue(item.Enabled), boolValue(item.BuiltIn), boolValue(item.Installed), string(contractJSON), item.UpdatedAt.Format(time.RFC3339Nano))
+		dependenciesJSON, _ := json.Marshal(item.Dependencies)
+		capabilitiesJSON, _ := json.Marshal(item.Capabilities)
+		permissionsJSON, _ := json.Marshal(item.Permissions)
+		_, err := s.db.ExecContext(ctx, `INSERT INTO plugins (id,name,version,author,description,type,frontend,backend,dependencies,capabilities,permissions,mcp_tools,source,status,enabled,built_in,installed,contract_json,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, item.ID, item.Name, item.Version, item.Author, item.Description, item.Type, boolValue(item.Frontend), boolValue(item.Backend), string(dependenciesJSON), string(capabilitiesJSON), string(permissionsJSON), string(toolsJSON), item.Source, item.Status, boolValue(item.Enabled), boolValue(item.BuiltIn), boolValue(item.Installed), string(contractJSON), item.UpdatedAt.Format(time.RFC3339Nano))
 		if err != nil {
 			if strings.Contains(strings.ToLower(err.Error()), "unique") {
 				return ErrExists
@@ -425,9 +428,9 @@ func listSQLite(ctx context.Context, db *sql.DB) ([]Plugin, error) {
 		}
 		item.Frontend, item.Backend = frontend != 0, backend != 0
 		item.Enabled, item.BuiltIn, item.Installed, item.Status = enabled != 0, builtIn != 0, installed != 0, normalizeStatus(status, installed != 0, enabled != 0)
-		item.Dependencies = normalizeDependencies(strings.Split(dependencies, ","))
-		item.Capabilities = normalizeCapabilities(strings.Split(capabilities, ","))
-		item.Permissions = normalizeCapabilities(strings.Split(permissions, ","))
+		item.Dependencies = decodeStringSlice(dependencies)
+		item.Capabilities = decodeStringSlice(capabilities)
+		item.Permissions = decodeStringSlice(permissions)
 		_ = json.Unmarshal([]byte(toolsJSON), &item.MCPTools)
 		item.MCPTools = normalizeTools(item.MCPTools)
 		_ = json.Unmarshal([]byte(contractJSON), &item.Contract)
@@ -436,6 +439,18 @@ func listSQLite(ctx context.Context, db *sql.DB) ([]Plugin, error) {
 		items = append(items, item)
 	}
 	return items, rows.Err()
+}
+
+func decodeStringSlice(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	var values []string
+	if json.Unmarshal([]byte(raw), &values) == nil {
+		return normalizeCapabilities(values)
+	}
+	return normalizeCapabilities(strings.Split(raw, ","))
 }
 
 func normalizeDependencies(items []string) []string {

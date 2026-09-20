@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS sessions (token_hash text PRIMARY KEY, user_id text N
 CREATE TABLE IF NOT EXISTS credentials (id text PRIMARY KEY, name text NOT NULL, type text NOT NULL, username text NOT NULL, encrypted_password text, encrypted_private_key text, encryption_version integer NOT NULL, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS hosts (id text PRIMARY KEY, name text NOT NULL, address text NOT NULL, ssh_port integer NOT NULL, rdp_port integer NOT NULL, os text NOT NULL, environment text NOT NULL, monitor_type text NOT NULL, connection_mode text NOT NULL, credential_id text REFERENCES credentials(id), enabled boolean NOT NULL, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS user_host_access (user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE, host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, created_at timestamptz NOT NULL, PRIMARY KEY(user_id,host_id));
-CREATE TABLE IF NOT EXISTS tasks (id text PRIMARY KEY, user_id text NOT NULL REFERENCES users(id), source text NOT NULL, source_id text NOT NULL DEFAULT '', host_id text NOT NULL DEFAULT '', name text NOT NULL, status text NOT NULL, progress integer NOT NULL DEFAULT 0, attempt integer NOT NULL DEFAULT 1, retry_of text NOT NULL DEFAULT '', cancel_requested boolean NOT NULL DEFAULT false, message text NOT NULL DEFAULT '', error_message text NOT NULL DEFAULT '', created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL, started_at timestamptz, finished_at timestamptz);
+CREATE TABLE IF NOT EXISTS tasks (id text PRIMARY KEY, user_id text NOT NULL REFERENCES users(id), source text NOT NULL, source_id text NOT NULL DEFAULT '', host_id text NOT NULL DEFAULT '', name text NOT NULL, status text NOT NULL, progress integer NOT NULL DEFAULT 0, attempt integer NOT NULL DEFAULT 1, retry_of text NOT NULL DEFAULT '', cancel_requested boolean NOT NULL DEFAULT false, lease_owner text NOT NULL DEFAULT '', lease_expires_at timestamptz, message text NOT NULL DEFAULT '', error_message text NOT NULL DEFAULT '', created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL, started_at timestamptz, finished_at timestamptz);
 CREATE TABLE IF NOT EXISTS task_stages (task_id text NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, sequence integer NOT NULL, name text NOT NULL, status text NOT NULL, progress integer NOT NULL DEFAULT 0, message text NOT NULL DEFAULT '', started_at timestamptz, finished_at timestamptz, PRIMARY KEY(task_id,sequence));
 CREATE TABLE IF NOT EXISTS task_events (id bigserial PRIMARY KEY, task_id text NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, event_type text NOT NULL, payload jsonb NOT NULL DEFAULT '{}'::jsonb, created_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS audit_events (id text PRIMARY KEY, user_id text NOT NULL, username text NOT NULL, role text NOT NULL, action text NOT NULL, host_id text, target text NOT NULL DEFAULT '', outcome text NOT NULL, message text NOT NULL DEFAULT '', provider_id text, model text, started_at timestamptz, completed_at timestamptz, created_at timestamptz NOT NULL);
@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS ai_messages (id text PRIMARY KEY, conversation_id tex
 CREATE TABLE IF NOT EXISTS ai_usage_records (id text PRIMARY KEY, conversation_id text, message_id text, provider_id text NOT NULL DEFAULT '', model text NOT NULL DEFAULT '', prompt_tokens bigint, completion_tokens bigint, total_tokens bigint, latency_ms bigint, streaming boolean NOT NULL DEFAULT false, success boolean NOT NULL DEFAULT false, error_code text NOT NULL DEFAULT '', user_id text NOT NULL REFERENCES users(id), created_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS ai_memory_entries (id text PRIMARY KEY, user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE, scope text NOT NULL, host_id text NOT NULL DEFAULT '', project_id text NOT NULL DEFAULT '', task_id text NOT NULL DEFAULT '', memory_key text NOT NULL, value text NOT NULL, confidence numeric NOT NULL DEFAULT 1, expires_at timestamptz, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL, UNIQUE(user_id,scope,host_id,project_id,task_id,memory_key));
 CREATE TABLE IF NOT EXISTS ai_tool_runs (id text PRIMARY KEY, user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE, host_id text NOT NULL DEFAULT '', conversation_id text NOT NULL DEFAULT '', tool_name text NOT NULL, status text NOT NULL, request_id text NOT NULL DEFAULT '', started_at timestamptz NOT NULL, finished_at timestamptz, error_code text NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS ai_knowledge (id text PRIMARY KEY, problem text NOT NULL, solution text NOT NULL, analysis text NOT NULL, created_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS software_catalog_items (id text PRIMARY KEY, name text NOT NULL, category text NOT NULL DEFAULT '', description text NOT NULL DEFAULT '', status text NOT NULL, manifest_json jsonb NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS software_catalog_versions (catalog_id text NOT NULL REFERENCES software_catalog_items(id) ON DELETE CASCADE, version text NOT NULL, channel text NOT NULL DEFAULT 'stable', status text NOT NULL, manifest_json jsonb NOT NULL, updated_at timestamptz NOT NULL, PRIMARY KEY(catalog_id,version));
 CREATE TABLE IF NOT EXISTS software_dependencies (catalog_id text NOT NULL REFERENCES software_catalog_items(id) ON DELETE CASCADE, version text NOT NULL DEFAULT '', dependency_id text NOT NULL, constraint_text text NOT NULL DEFAULT '', optional boolean NOT NULL DEFAULT false, PRIMARY KEY(catalog_id,version,dependency_id));
@@ -50,11 +51,21 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS message text NOT NULL DEFAULT '';
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS error_message text NOT NULL DEFAULT '';
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS started_at timestamptz;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS finished_at timestamptz;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS lease_owner text NOT NULL DEFAULT '';
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS lease_expires_at timestamptz;
 ALTER TABLE task_events ADD COLUMN IF NOT EXISTS payload jsonb NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE alert_rules ADD COLUMN IF NOT EXISTS duration_seconds integer NOT NULL DEFAULT 0;
 ALTER TABLE alert_rules ADD COLUMN IF NOT EXISTS recovery_duration_seconds integer NOT NULL DEFAULT 0;
 ALTER TABLE alert_rules ADD COLUMN IF NOT EXISTS cooldown_seconds integer NOT NULL DEFAULT 0;
 ALTER TABLE alert_rules ADD COLUMN IF NOT EXISTS channel_id text;
+ALTER TABLE plugins ADD COLUMN IF NOT EXISTS type text NOT NULL DEFAULT '';
+ALTER TABLE plugins ADD COLUMN IF NOT EXISTS frontend boolean NOT NULL DEFAULT false;
+ALTER TABLE plugins ADD COLUMN IF NOT EXISTS backend boolean NOT NULL DEFAULT false;
+ALTER TABLE plugins ADD COLUMN IF NOT EXISTS capabilities jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE plugins ADD COLUMN IF NOT EXISTS permissions jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE plugins ADD COLUMN IF NOT EXISTS mcp_tools jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE plugins ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'installed';
+ALTER TABLE plugins ADD COLUMN IF NOT EXISTS contract_json jsonb NOT NULL DEFAULT '{}'::jsonb;
 
 CREATE TABLE IF NOT EXISTS host_groups (
  id text PRIMARY KEY, name text NOT NULL UNIQUE, description text NOT NULL DEFAULT '',
@@ -253,6 +264,11 @@ CREATE TABLE IF NOT EXISTS plugins (
  id text PRIMARY KEY, name text NOT NULL, version text NOT NULL, author text NOT NULL DEFAULT '',
  description text NOT NULL DEFAULT '', dependencies text NOT NULL DEFAULT '', source text NOT NULL DEFAULT '',
  enabled boolean NOT NULL, built_in boolean NOT NULL, installed boolean NOT NULL DEFAULT true, updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS backup_policies (
+ id text PRIMARY KEY, name text NOT NULL, kind text NOT NULL, frequency text NOT NULL,
+ retention integer NOT NULL, storage text NOT NULL, target text NOT NULL DEFAULT '',
+ enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
 );
 CREATE TABLE IF NOT EXISTS mcp_connectors (
  id text PRIMARY KEY, name text NOT NULL, version text NOT NULL, type text NOT NULL, status text NOT NULL,

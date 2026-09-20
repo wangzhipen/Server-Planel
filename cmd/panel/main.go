@@ -37,11 +37,11 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
 	"github.com/dapenginfo/server-panel-v4/internal/license"
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
-	"github.com/dapenginfo/server-panel-v4/internal/migration"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
+	"github.com/dapenginfo/server-panel-v4/internal/postgres"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
@@ -55,13 +55,21 @@ import (
 )
 
 func main() {
-	// Never silently ignore a PostgreSQL runtime configuration while wiring a
-	// SQLite-only composition root. Until every repository is pgx-backed,
-	// fail closed instead of running a mixed database mode that can split state.
-	if dsn := strings.TrimSpace(os.Getenv("PANEL_DATABASE_URL")); dsn != "" {
-		log.Fatalf("PANEL_DATABASE_URL is configured but V1.1 panel repositories are not fully PostgreSQL-backed; run panel-migrate first and keep the panel in SQLite fixture mode")
+	dataDir := env("PANEL_DATA_DIR", "data")
+	databaseURL := strings.TrimSpace(os.Getenv("PANEL_DATABASE_URL"))
+	if databaseURL == "" {
+		log.Fatalf("DATABASE_CONFIGURATION_REQUIRED: PANEL_DATABASE_URL must point to the PostgreSQL runtime")
 	}
-	databasePath := env("PANEL_V4_DB_PATH", filepath.Join("data", "v4-panel.db"))
+	databaseSchema := postgres.NormalizeSchemaPath(os.Getenv("PANEL_POSTGRES_SCHEMA_PATH"))
+	startupContext, startupCancel := context.WithTimeout(context.Background(), 20*time.Second)
+	runtimeDB, err := postgres.OpenRuntime(startupContext, databaseURL, databaseSchema, strings.EqualFold(os.Getenv("PANEL_DATABASE_ALLOW_REMOTE"), "true"))
+	startupCancel()
+	if err != nil {
+		log.Fatalf("PostgreSQL runtime startup failed: %v", err)
+	}
+	defer runtimeDB.Close()
+	database := runtimeDB.DB
+	databasePath := "postgresql"
 	staticDir := env("PANEL_V4_STATIC_DIR", filepath.Join("web", "static"))
 	assetsMode := strings.ToLower(env("PANEL_V4_ASSETS_MODE", "embed"))
 	var embeddedStaticFS fs.FS
@@ -76,39 +84,25 @@ func main() {
 	if err != nil {
 		log.Fatalf("configure trusted proxies: %v", err)
 	}
-	migrations, err := migration.Open(databasePath)
-	if err != nil {
-		log.Fatalf("open V4 storage: %v", err)
-	}
-	defer migrations.Close()
-	if source := os.Getenv("PANEL_V3_DB_PATH"); source != "" {
-		result, err := migrations.MigrateV3(context.Background(), source)
-		if err != nil {
-			log.Fatalf("migrate V3 database: %v", err)
-		}
-		if result.Migrated {
-			log.Printf("V3 core migration completed: users=%d credentials=%d hosts=%d access=%d", result.Users, result.Credentials, result.Hosts, result.Assignments)
-		}
-	}
-	credentialResolver, err := credentials.NewResolver(credentials.NewSQLiteRepository(migrations.Database()), os.Getenv("PANEL_CREDENTIAL_ENCRYPTION_KEY"))
+	credentialResolver, err := credentials.NewResolver(credentials.NewPostgresRepository(database), os.Getenv("PANEL_CREDENTIAL_ENCRYPTION_KEY"))
 	if err != nil {
 		log.Fatalf("configure credential resolver: %v", err)
 	}
-	authService := auth.NewService(auth.NewSQLiteStore(migrations.Database()), 2*time.Hour)
-	taskCenterService := taskcenter.NewService(taskcenter.NewSQLiteStore(migrations.Database()))
-	logCenterService := logcenter.NewService(logcenter.NewSQLiteStore(migrations.Database()))
+	authService := auth.NewService(auth.NewPostgresStore(database), 2*time.Hour)
+	taskCenterStore := taskcenter.NewPostgresStore(database)
+	taskCenterService := taskcenter.NewService(taskCenterStore)
+	logCenterService := logcenter.NewService(logcenter.NewPostgresStore(database))
 	_ = logCenterService.Record(context.Background(), logcenter.Entry{Source: "panel", Level: "info", Message: "panel service initialized"})
 	// Keep backups beside the persistent database by default. Release directories
 	// are replaced during upgrades and may be read-only; using a relative
 	// `data/backups` path there silently breaks backup creation after deployment.
-	defaultBackupDir := filepath.Join(filepath.Dir(databasePath), "backups")
-	backupService := backup.NewService(backup.NewSQLiteStore(migrations.Database()), env("PANEL_V4_BACKUP_DIR", defaultBackupDir), map[backup.Kind]string{backup.Database: databasePath, backup.Configuration: env("PANEL_V4_CONFIG_PATH", filepath.Join("data", "panel.config")), backup.AgentConfig: env("PANEL_V4_AGENT_CONFIG_PATH", filepath.Join("data", "agent.config"))})
-	backupService.Database = migrations.Database()
-	licenseService := license.NewService(license.NewSQLiteStore(migrations.Database()))
-	hostMetaService := hostmeta.NewService(migrations.Database())
-	pluginService := plugin.NewService(migrations.Database())
-	inventoryService := inventory.NewService(inventory.NewSQLiteStore(migrations.Database()))
-	hostResolver := hosts.NewSQLiteAccessResolver(migrations.Database())
+	defaultBackupDir := filepath.Join(dataDir, "backups")
+	backupService := backup.NewPostgresService(backup.NewPostgresStore(database), env("PANEL_V4_BACKUP_DIR", defaultBackupDir), databaseURL)
+	licenseService := license.NewService(license.NewPostgresStore(database))
+	hostMetaService := hostmeta.NewPostgresService(database)
+	pluginService := plugin.NewPostgresService(database)
+	inventoryService := inventory.NewService(inventory.NewPostgresStore(database))
+	hostResolver := hosts.NewPostgresAccessResolver(database)
 	taskCenterService.AccessibleHostIDs = func(ctx context.Context, userID, role string) ([]string, error) {
 		visible, err := hostResolver.AccessibleHosts(hosts.User{ID: userID, Role: role})
 		if err != nil {
@@ -120,7 +114,7 @@ func main() {
 		}
 		return ids, nil
 	}
-	hostManager := hosts.NewSQLiteService(migrations.Database())
+	hostManager := hosts.NewPostgresService(database)
 	directResolver := remote.NewDirectResolver(hostResolver, credentialResolver)
 	sshClient := remote.NewSSHClient(remote.SSHClientOptions{})
 	var hostKeyCallback ssh.HostKeyCallback
@@ -148,7 +142,7 @@ func main() {
 		prometheusClient = nil
 	}
 	prometheusManager, _ := monitoring.NewPrometheusManager(monitoring.PrometheusManaged, prometheusURL, prometheusClient)
-	agents := agent.NewRepository(migrations.Database())
+	agents := agent.NewPostgresRepository(database)
 	agentSessions := agentsession.New(hostResolver, agents)
 	agentTunnel := agenttunnel.New(agents, agentSessions)
 	relayTrustedCAPEM := readRelayTrustedCA()
@@ -170,7 +164,7 @@ func main() {
 		}
 		agentTunnel.SetRelayConnector(relayClient)
 	}
-	dockerService := dockerservice.NewService(dockerservice.NewSQLiteStore(migrations.Database()))
+	dockerService := dockerservice.NewService(dockerservice.NewPostgresStore(database))
 	dockerComposeRoots := parseDockerComposeRoots(os.Getenv("PANEL_V4_DOCKER_COMPOSE_ROOTS"))
 	dockerController := &dockerservice.Controller{Hosts: hostResolver, Agents: agents, Sessions: agentSessions, Tunnel: agentTunnel, Store: dockerService, ComposeRoots: dockerComposeRoots, Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}
 	databaseService := databaseservice.NewService(hostResolver, agents, credentialResolver, directResolver, sshClient, hostKeyCallback, agentSessions, agentTunnel)
@@ -182,16 +176,16 @@ func main() {
 		TrustedMirrorURL: strings.TrimSpace(os.Getenv("PANEL_V8_ARTIFACT_MIRROR_URL")),
 		TrustedHosts:     splitCSV(os.Getenv("PANEL_V8_ARTIFACT_TRUSTED_HOSTS")),
 	}
-	softwareService := software.NewService(hostResolver, software.NewSQLiteStore(migrations.Database()), &software.RouterExecutor{Direct: &software.DirectExecutor{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Artifacts: artifactResolver}, Agent: &software.AgentExecutor{Sessions: agentSessions, Tunnel: agentTunnel, Artifacts: artifactResolver}})
+	softwareService := software.NewService(hostResolver, software.NewPostgresStore(database), &software.RouterExecutor{Direct: &software.DirectExecutor{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Artifacts: artifactResolver}, Agent: &software.AgentExecutor{Sessions: agentSessions, Tunnel: agentTunnel, Artifacts: artifactResolver}})
 	if _, err := softwareService.RecoverInterrupted(context.Background()); err != nil {
 		log.Fatalf("recover V4 software tasks: %v", err)
 	}
-	transferService := transfer.NewWithStore(nil, transfer.NewRepository(migrations.Database()))
+	transferService := transfer.NewWithStore(nil, transfer.NewPostgresRepository(database))
 	if err := transferService.RecoverInterrupted(context.Background()); err != nil {
 		log.Fatalf("recover V4 transfers: %v", err)
 	}
-	auditService := audit.NewService(audit.NewSQLiteStore(migrations.Database()))
-	notificationService := notification.NewService(notification.NewSQLiteStore(migrations.Database()))
+	auditService := audit.NewService(audit.NewPostgresStore(database))
+	notificationService := notification.NewService(notification.NewPostgresStore(database))
 	transferService.OnCreate = func(ctx context.Context, item transfer.Task) {
 		if _, mirrorErr := taskCenterService.Create(ctx, taskcenter.Task{ID: item.ID, UserID: item.UserID, Source: taskcenter.SourceTransfer, SourceID: item.ID, HostID: item.SourceHostID, Name: "文件传输 " + item.SourcePath}); mirrorErr != nil {
 			log.Printf("task mirror create failed source=transfer task=%s: %v", item.ID, mirrorErr)
@@ -368,17 +362,17 @@ func main() {
 		}
 		_ = auditService.Record(ctx, audit.Event{UserID: user.ID, Role: user.Role, Action: "transfer.relay.complete", HostID: task.SourceHostID, Target: task.ID, Outcome: outcome, Message: message})
 	}
-	settingsService := settings.NewService(settings.NewSQLiteStore(migrations.Database()))
+	settingsService := settings.NewService(settings.NewPostgresStore(database))
 	historyRepository := monitoring.NewPrometheusHistoryRepository(prometheusClient, metricsRegistry)
 	monitorService := monitoring.NewService(&monitoring.RoutingCollector{Hosts: hostResolver, Direct: monitorCollector, Agent: &monitoring.AgentCollector{Hosts: hostResolver, Agents: agents}}, historyRepository)
-	healthCheckService := healthcheck.NewService(hostResolver, monitorService, healthcheck.NewSQLiteStore(migrations.Database()))
+	healthCheckService := healthcheck.NewService(hostResolver, monitorService, healthcheck.NewPostgresStore(database))
 	// Pass an empty Host set so the scheduler refreshes authorized Hosts on
 	// every run; adding or revoking a Host no longer requires a panel restart.
 	healthCheckService.StartScheduler(context.Background(), hosts.User{ID: "scheduler", Role: "admin"}, nil, time.Hour)
-	alertService := alerts.NewService(hostResolver, alerts.NewSQLiteRepository(migrations.Database()))
+	alertService := alerts.NewService(hostResolver, alerts.NewPostgresRepository(database))
 	alertService.Prometheus = prometheusClient
-	aiKnowledge := aiops.NewKnowledgeStoreDB(migrations.Database())
-	aiService := ai.NewService(migrations.Database(), ai.Config{ProviderID: env("PANEL_AI_PROVIDER_ID", "default"), ProviderName: env("PANEL_AI_PROVIDER_NAME", "AI Provider"), BaseURL: env("PANEL_AI_BASE_URL", ""), Model: env("PANEL_AI_MODEL", ""), APIKey: env("PANEL_AI_API_KEY", ""), Reasoning: env("PANEL_AI_REASONING", "false") == "true", Trace: func(ctx context.Context, event ai.TraceEvent) {
+	aiKnowledge := aiops.NewPostgresKnowledgeStore(database)
+	aiService := ai.NewPostgresService(database, ai.Config{ProviderID: env("PANEL_AI_PROVIDER_ID", "default"), ProviderName: env("PANEL_AI_PROVIDER_NAME", "AI Provider"), BaseURL: env("PANEL_AI_BASE_URL", ""), Model: env("PANEL_AI_MODEL", ""), APIKey: env("PANEL_AI_API_KEY", ""), Reasoning: env("PANEL_AI_REASONING", "false") == "true", Trace: func(ctx context.Context, event ai.TraceEvent) {
 		// Timing markers intentionally contain no prompt, provider key, host
 		// output, or tool payload. The request ID is emitted by the V8 gateway
 		// and SSE stream so slow phases can be correlated without leaking data.
@@ -511,9 +505,9 @@ func main() {
 			websiteHealthy = websiteErr == nil
 		}
 		databaseHealthy := false
-		if migrations.Database() != nil {
+		if database != nil {
 			databaseContext, cancel := context.WithTimeout(ctx, 2*time.Second)
-			databaseHealthy = migrations.Database().PingContext(databaseContext) == nil
+			databaseHealthy = database.PingContext(databaseContext) == nil
 			cancel()
 		}
 		structured := map[string]map[string]any{
@@ -558,10 +552,10 @@ func main() {
 		b.WriteString("The assistant may use only server-owned structured V8 tools. L1 tools are read-only; L2 changes require confirm=true; L3 destructive changes require confirm=true and strongConfirm=true. Never execute free-form shell, expose credentials, or claim a change succeeded without the returned task and verification result.")
 		return b.String(), nil
 	}})
-	aiService.SetMemoryStore(ai.NewMemoryStore(migrations.Database()))
+	aiService.SetMemoryStore(ai.NewPostgresMemoryStore(database))
 	aiSecretBox, aiSecretErr := ai.NewSecretBox(os.Getenv("PANEL_CREDENTIAL_ENCRYPTION_KEY"))
 	if aiSecretErr == nil {
-		aiService.SetProviderStore(ai.NewProviderStore(migrations.Database(), aiSecretBox))
+		aiService.SetProviderStore(ai.NewPostgresProviderStore(database, aiSecretBox))
 	}
 	monitorService.Alerts = alertService
 	alertService.Start(context.Background(), monitorService.Collector, time.Minute)
@@ -570,9 +564,9 @@ func main() {
 	hostConnections := hostconnection.New(connectionPool, agentSessions, agentTunnel)
 	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{Direct: directResolver, SSH: hostConnections, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter(), Audit: auditService}
 	directFileHandler := &directfile.Handler{Auth: authService, Direct: directResolver, SSH: hostConnections, HostKey: hostKeyCallback, Roots: parseDirectFileRoots(os.Getenv("PANEL_V4_DIRECT_ALLOWED_ROOTS")), Audit: auditService}
-	databaseBackups := databaseservice.NewSQLiteBackupStore(migrations.Database())
+	databaseBackups := databaseservice.NewPostgresBackupStore(database)
 	databaseService.SetBackupStore(databaseBackups)
-	services := web.Services{Database: migrations.Database(), DatabasePath: databasePath, Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, Notifications: notificationService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Metrics: metricsRegistry, Prometheus: prometheusManager, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, HostConnections: hostConnections, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService, RelayRegisterURL: relayRegisterURL, RelayPanelCredential: strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_CREDENTIAL")), RelayTrustedCAPEM: relayTrustedCAPEM, V8Only: true}
+	services := web.Services{Database: database, DatabasePath: databasePath, Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, Notifications: notificationService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Metrics: metricsRegistry, Prometheus: prometheusManager, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, HostConnections: hostConnections, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService, RelayRegisterURL: relayRegisterURL, RelayPanelCredential: strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_CREDENTIAL")), RelayTrustedCAPEM: relayTrustedCAPEM, V8Only: true}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	panelHandler := web.NewServer(services)
 	schedulerContext, schedulerCancel := context.WithCancel(context.Background())

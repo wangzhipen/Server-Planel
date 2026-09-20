@@ -1,0 +1,324 @@
+package postgres
+
+// compatdb provides the narrow database/sql bridge used while the domain
+// packages converge on repository-specific pgx implementations. The bridge
+// is backed by pgx/pgxpool; it only translates legacy placeholder and
+// case-insensitive SQL syntax so existing repository interfaces can be wired
+// to PostgreSQL without opening a SQLite connection.
+
+import (
+	"context"
+	"database/sql"
+	"database/sql/driver"
+	"fmt"
+	"io"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+)
+
+type compatConnector struct{ inner driver.Connector }
+
+// OpenSQLDB exposes the bounded pgxpool through database/sql for legacy
+// repository interfaces. Callers must close the returned *sql.DB before the
+// pool; the SQL DB does not create a second network pool.
+func OpenSQLDB(pool *pgxpool.Pool) *sql.DB {
+	if pool == nil {
+		return nil
+	}
+	return sql.OpenDB(&compatConnector{inner: stdlib.GetPoolConnector(pool)})
+}
+
+func (c *compatConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	conn, err := c.inner.Connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &compatConn{Conn: conn}, nil
+}
+func (c *compatConnector) Driver() driver.Driver { return c.inner.Driver() }
+
+type compatConn struct{ driver.Conn }
+
+func (c *compatConn) Prepare(query string) (driver.Stmt, error) {
+	stmt, err := c.Conn.Prepare(rewriteSQL(query))
+	if err != nil {
+		return nil, err
+	}
+	return &compatStmt{Stmt: stmt}, nil
+}
+func (c *compatConn) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
+	if p, ok := c.Conn.(driver.ConnPrepareContext); ok {
+		stmt, err := p.PrepareContext(ctx, rewriteSQL(query))
+		if err != nil {
+			return nil, err
+		}
+		return &compatStmt{Stmt: stmt}, nil
+	}
+	return c.Prepare(query)
+}
+func (c *compatConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	if e, ok := c.Conn.(driver.ExecerContext); ok {
+		rewritten := rewriteSQL(query)
+		return e.ExecContext(ctx, rewritten, normalizeArgs(rewritten, args))
+	}
+	return nil, driver.ErrSkip
+}
+func (c *compatConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	if q, ok := c.Conn.(driver.QueryerContext); ok {
+		rewritten := rewriteSQL(query)
+		rows, err := q.QueryContext(ctx, rewritten, normalizeArgs(rewritten, args))
+		if err != nil {
+			return nil, err
+		}
+		return &compatRows{Rows: rows}, nil
+	}
+	return nil, driver.ErrSkip
+}
+func (c *compatConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
+	if b, ok := c.Conn.(driver.ConnBeginTx); ok {
+		return b.BeginTx(ctx, opts)
+	}
+	return c.Conn.Begin()
+}
+func (c *compatConn) Ping(ctx context.Context) error {
+	if p, ok := c.Conn.(driver.Pinger); ok {
+		return p.Ping(ctx)
+	}
+	return nil
+}
+func (c *compatConn) ResetSession(ctx context.Context) error {
+	if r, ok := c.Conn.(driver.SessionResetter); ok {
+		return r.ResetSession(ctx)
+	}
+	return nil
+}
+func (c *compatConn) IsValid() bool {
+	if v, ok := c.Conn.(driver.Validator); ok {
+		return v.IsValid()
+	}
+	return true
+}
+func (c *compatConn) CheckNamedValue(value *driver.NamedValue) error {
+	if checker, ok := c.Conn.(driver.NamedValueChecker); ok {
+		return checker.CheckNamedValue(value)
+	}
+	return driver.ErrSkip
+}
+
+type compatStmt struct{ driver.Stmt }
+
+func (s *compatStmt) Exec(args []driver.Value) (driver.Result, error) { return s.Stmt.Exec(args) }
+func (s *compatStmt) Query(args []driver.Value) (driver.Rows, error) {
+	rows, err := s.Stmt.Query(args)
+	if err != nil {
+		return nil, err
+	}
+	return &compatRows{Rows: rows}, nil
+}
+func (s *compatStmt) ExecContext(ctx context.Context, args []driver.NamedValue) (driver.Result, error) {
+	if e, ok := s.Stmt.(driver.StmtExecContext); ok {
+		return e.ExecContext(ctx, normalizeArgs("", args))
+	}
+	return nil, driver.ErrSkip
+}
+func (s *compatStmt) QueryContext(ctx context.Context, args []driver.NamedValue) (driver.Rows, error) {
+	if q, ok := s.Stmt.(driver.StmtQueryContext); ok {
+		rows, err := q.QueryContext(ctx, normalizeArgs("", args))
+		if err != nil {
+			return nil, err
+		}
+		return &compatRows{Rows: rows}, nil
+	}
+	return nil, driver.ErrSkip
+}
+
+type compatRows struct{ driver.Rows }
+
+func (r *compatRows) Next(dest []driver.Value) error {
+	if err := r.Rows.Next(dest); err != nil {
+		return err
+	}
+	for i, value := range dest {
+		switch typed := value.(type) {
+		case bool:
+			// Existing repository contracts historically scanned SQLite booleans
+			// into ints. Preserve that contract while PostgreSQL stores BOOLEAN.
+			if typed {
+				dest[i] = int64(1)
+			} else {
+				dest[i] = int64(0)
+			}
+		case time.Time:
+			// Existing stores parse RFC3339 strings. PostgreSQL values are UTC
+			// timestamptz; keep the instant and expose a canonical string.
+			dest[i] = typed.UTC().Format(time.RFC3339Nano)
+		}
+	}
+	return nil
+}
+
+var noCaseEquality = regexp.MustCompile(`(?i)([a-z_][a-z0-9_.]*)\s*=\s*(\$[0-9]+)\s+COLLATE\s+NOCASE`)
+var noCaseOrder = regexp.MustCompile(`(?i)([a-z_][a-z0-9_.]*)\s+COLLATE\s+NOCASE`)
+var boolLiteral = regexp.MustCompile(`(?i)\b(enabled|installed|built_in|frontend|backend|cancel_requested|locked|cancellable|managed|official|healthy|optional|secret|streaming|success|rollback_available)\s*(=|<>|!=)\s*([01])\b`)
+var nullTimestampLiteral = regexp.MustCompile(`(?i)\b(lock_acquired_at)\s*=\s*''`)
+
+// rewriteSQL handles the small, audited compatibility surface shared by the
+// pre-cutover repositories. It never interpolates a user value.
+func rewriteSQL(query string) string {
+	query = strings.TrimSpace(query)
+	query = nullTimestampLiteral.ReplaceAllString(query, "$1 = NULL")
+	query = replaceQuestionPlaceholders(query)
+	query = rewriteOutsideQuotes(query, func(segment string) string {
+		segment = noCaseEquality.ReplaceAllString(segment, "LOWER($1) = LOWER($2)")
+		segment = noCaseOrder.ReplaceAllString(segment, "LOWER($1)")
+		segment = boolLiteral.ReplaceAllStringFunc(segment, func(value string) string {
+			parts := boolLiteral.FindStringSubmatch(value)
+			literal := strings.TrimSpace(parts[3])
+			if literal == "1" {
+				literal = "TRUE"
+			} else {
+				literal = "FALSE"
+			}
+			return parts[1] + " " + parts[2] + " " + literal
+		})
+		return segment
+	})
+	lower := strings.ToLower(query)
+	if strings.HasPrefix(lower, "insert or ignore") {
+		query = query[len("insert or ignore"):]
+		query = "INSERT" + query
+		if !strings.Contains(strings.ToLower(query), " on conflict") {
+			query = appendConflictDoNothing(query)
+		}
+	}
+	if strings.HasPrefix(strings.ToLower(query), "pragma ") {
+		return "SELECT 1 WHERE FALSE"
+	}
+	return query
+}
+
+func rewriteOutsideQuotes(query string, rewrite func(string) string) string {
+	var b strings.Builder
+	start := 0
+	inSingle, inDouble := false, false
+	for i := 0; i < len(query); i++ {
+		ch := query[i]
+		if ch == '\'' && !inDouble {
+			if !inSingle {
+				b.WriteString(rewrite(query[start:i]))
+				start = i
+				inSingle = true
+			} else if i+1 < len(query) && query[i+1] == '\'' {
+				i++
+			} else {
+				inSingle = false
+				b.WriteString(query[start : i+1])
+				start = i + 1
+			}
+		} else if ch == '"' && !inSingle {
+			if !inDouble {
+				b.WriteString(rewrite(query[start:i]))
+				start = i
+				inDouble = true
+			} else if i+1 < len(query) && query[i+1] == '"' {
+				i++
+			} else {
+				inDouble = false
+				b.WriteString(query[start : i+1])
+				start = i + 1
+			}
+		}
+	}
+	if start < len(query) {
+		b.WriteString(rewrite(query[start:]))
+	}
+	return b.String()
+}
+
+func appendConflictDoNothing(query string) string {
+	semi := strings.LastIndex(query, ";")
+	if semi < 0 {
+		return query + " ON CONFLICT DO NOTHING"
+	}
+	return query[:semi] + " ON CONFLICT DO NOTHING" + query[semi:]
+}
+
+func replaceQuestionPlaceholders(query string) string {
+	var b strings.Builder
+	index := 0
+	inSingle, inDouble := false, false
+	for i := 0; i < len(query); i++ {
+		ch := query[i]
+		if ch == '\'' && !inDouble {
+			if i+1 < len(query) && query[i+1] == '\'' {
+				b.WriteByte(ch)
+				b.WriteByte(query[i+1])
+				i++
+				continue
+			}
+			inSingle = !inSingle
+		}
+		if ch == '"' && !inSingle {
+			inDouble = !inDouble
+		}
+		if ch == '?' && !inSingle && !inDouble {
+			index++
+			b.WriteString(fmt.Sprintf("$%d", index))
+			continue
+		}
+		b.WriteByte(ch)
+	}
+	return b.String()
+}
+
+func normalizeArgs(query string, args []driver.NamedValue) []driver.NamedValue {
+	// PostgreSQL accepts bool parameters for BOOLEAN columns. Legacy stores
+	// encode booleans as 0/1, so convert only when the SQL context names a
+	// known boolean column; numeric progress/ports remain integers.
+	lower := strings.ToLower(query)
+	known := []string{"enabled", "cancel_requested", "password_reset_required", "optional", "secret", "read_only", "streaming", "success", "built_in", "installed", "managed", "healthy"}
+	for i := range args {
+		value, ok := args[i].Value.(int)
+		if !ok || (value != 0 && value != 1) {
+			continue
+		}
+		marker := fmt.Sprintf("$%d", args[i].Ordinal)
+		pos := strings.Index(lower, marker)
+		if pos < 0 {
+			continue
+		}
+		window := lower[max(0, pos-64):min(len(lower), pos+64)]
+		for _, name := range known {
+			if strings.Contains(window, name) {
+				args[i].Value = value == 1
+				break
+			}
+		}
+	}
+	return args
+}
+
+func max(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+var _ driver.Connector = (*compatConnector)(nil)
+var _ driver.Conn = (*compatConn)(nil)
+var _ driver.ExecerContext = (*compatConn)(nil)
+var _ driver.QueryerContext = (*compatConn)(nil)
+var _ driver.ConnBeginTx = (*compatConn)(nil)
+var _ driver.Rows = (*compatRows)(nil)
+var _ = io.EOF

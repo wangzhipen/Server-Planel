@@ -58,6 +58,10 @@ func NewMemoryStore(db *sql.DB) *MemoryStore {
 	return store
 }
 
+func NewPostgresMemoryStore(db *sql.DB) *MemoryStore {
+	return &MemoryStore{DB: db, Now: time.Now}
+}
+
 func (s *MemoryStore) Put(ctx context.Context, entry MemoryEntry) (MemoryEntry, error) {
 	if s == nil || s.DB == nil || strings.TrimSpace(entry.UserID) == "" || !validMemoryScope(entry.Scope) || strings.TrimSpace(entry.Key) == "" || strings.TrimSpace(entry.Value) == "" || len(entry.Key) > 160 || len(entry.Value) > 4000 {
 		return MemoryEntry{}, ErrMemoryInvalid

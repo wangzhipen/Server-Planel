@@ -215,13 +215,13 @@ func NewServer(services Services) *Server {
 	var appInstances appcenter.InstanceRepository = appcenter.NewMemoryInstanceRepository()
 	var appVault appcenter.SecretVault = appcenter.NewMemorySecretVault()
 	if services.Database != nil {
-		appInstances = appcenter.NewSQLiteInstanceRepository(services.Database)
+		appInstances = appcenter.NewPostgresInstanceRepository(services.Database)
 		// A durable database without the configured encryption resolver must
 		// fail closed for secret-bearing templates; never silently downgrade to
 		// an in-memory vault that loses credentials on restart.
 		appVault = nil
 		if services.Credentials != nil {
-			appVault = appcenter.NewSQLiteSecretVault(services.Database, services.Credentials)
+			appVault = appcenter.NewPostgresSecretVault(services.Database, services.Credentials)
 		}
 	}
 	if services.AppCenter == nil {
@@ -229,10 +229,10 @@ func NewServer(services Services) *Server {
 	}
 	fileWorkspace := &deploymentruntime.AgentFileWorkspace{Sessions: services.AgentSessions, Tunnel: services.AgentTunnel}
 	if services.HostMeta == nil {
-		services.HostMeta = hostmeta.NewService(services.Database)
+		services.HostMeta = hostmeta.NewPostgresService(services.Database)
 	}
 	if services.Plugins == nil {
-		services.Plugins = plugin.NewService(services.Database)
+		services.Plugins = plugin.NewPostgresService(services.Database)
 	}
 	if services.Deployment == nil {
 		var native software.Executor
@@ -241,7 +241,7 @@ func NewServer(services Services) *Server {
 		}
 		var store deploymentruntime.Store = deploymentruntime.NewMemoryStore()
 		if services.Database != nil {
-			store = deploymentruntime.NewSQLiteStore(services.Database)
+			store = deploymentruntime.NewPostgresStore(services.Database)
 		}
 		composeRoots := append([]string(nil), services.DockerComposeRoots...)
 		if len(composeRoots) == 0 {
@@ -271,13 +271,13 @@ func NewServer(services Services) *Server {
 	}
 	if services.AIKnowledge == nil {
 		if services.Database != nil {
-			services.AIKnowledge = aiops.NewKnowledgeStoreDB(services.Database)
+			services.AIKnowledge = aiops.NewPostgresKnowledgeStore(services.Database)
 		} else {
 			services.AIKnowledge = aiops.NewKnowledgeStore()
 		}
 	}
 	if services.BackupPolicies == nil {
-		services.BackupPolicies = backup.NewPolicyStore(services.Database)
+		services.BackupPolicies = backup.NewPostgresPolicyStore(services.Database)
 	}
 	if services.BackupCenter == nil {
 		backupRoot := strings.TrimSpace(os.Getenv("PANEL_V8_BACKUP_DIR"))
@@ -286,7 +286,7 @@ func NewServer(services Services) *Server {
 		}
 		var backupRepository backupcenter.Repository
 		if services.Database != nil {
-			backupRepository = backupcenter.NewSQLiteRepository(services.Database, backupRoot)
+			backupRepository = backupcenter.NewPostgresRepository(services.Database, backupRoot)
 		} else {
 			backupRepository = backupcenter.NewMemoryRepository(backupRoot)
 		}
@@ -321,7 +321,7 @@ func NewServer(services Services) *Server {
 		}()
 	}
 	if services.MCPRegistry == nil {
-		services.MCPRegistry = mcp.NewRegistry(services.Database)
+		services.MCPRegistry = mcp.NewPostgresRegistry(services.Database)
 		linuxConnector := mcp.NewLinuxConnector(services.Operations)
 		if monitor, ok := services.Monitor.(interface {
 			Current(context.Context, hosts.User, string) (monitoring.Sample, error)
@@ -576,7 +576,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		s.recordAudit(ctx, auth.User{ID: actor.ID, Role: actor.Role}, action, target, target, outcome, message)
 	})
 	hostHandler := v8api.NewHostHandler(service, agentv8service.NewService(s.services.Hosts, s.services.Agents, s.services.Inventory, agentv8service.Options{Operations: s.services.Operations, Monitor: s.services.Monitor, Software: s.services.Software, Audit: s.services.Audit}))
-	hostHandler.SetPlatformSnapshotStore(software.NewSQLitePlatformSnapshotStore(s.services.Database))
+	hostHandler.SetPlatformSnapshotStore(software.NewPostgresPlatformSnapshotStore(s.services.Database))
 	v8api.RegisterHostRoutes(gateway.API(), hostHandler)
 	v8api.RegisterHostOperationRoutes(gateway.API(), v8api.NewHostOperationHandler(s.services.Operations))
 	v8api.RegisterMonitoringRoutes(gateway.API(), v8api.NewMonitoringHandler(s.services.Hosts, s.services.Monitor))

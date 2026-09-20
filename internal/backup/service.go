@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/postgres"
 	"github.com/google/uuid"
 	sqlite "modernc.org/sqlite"
 )
@@ -38,19 +39,25 @@ type Service struct {
 	// Database enables a transaction-consistent SQLite snapshot and integrity
 	// validation. Other source kinds continue to use their configured files.
 	Database *sql.DB
-	Now      func() time.Time
+	// DatabaseURL enables PostgreSQL custom-format dumps/restores. When set,
+	// database backups never copy a SQLite file or call VACUUM INTO.
+	DatabaseURL string
+	Now         func() time.Time
 }
 
 func NewService(store Store, directory string, sources map[Kind]string) *Service {
 	return &Service{Store: store, Directory: directory, Sources: sources, Now: time.Now}
 }
 
+func NewPostgresService(store Store, directory, databaseURL string) *Service {
+	return &Service{Store: store, Directory: directory, DatabaseURL: strings.TrimSpace(databaseURL), Now: time.Now}
+}
+
 func (s *Service) Create(ctx context.Context, kind Kind) (Record, error) {
 	if s == nil || s.Store == nil || strings.TrimSpace(s.Directory) == "" {
 		return Record{}, ErrUnavailable
 	}
-	source := s.Sources[kind]
-	if source == "" || !validKind(kind) {
+	if !validKind(kind) {
 		return Record{}, ErrInvalid
 	}
 	if err := os.MkdirAll(s.Directory, 0o750); err != nil {
@@ -60,6 +67,22 @@ func (s *Service) Create(ctx context.Context, kind Kind) (Record, error) {
 	id := uuid.NewString()
 	name := fmt.Sprintf("%s-%s-%s.bak", kind, now.Format("20060102T150405Z"), id)
 	destination := filepath.Join(s.Directory, name)
+	if kind == Database && s.DatabaseURL != "" {
+		metadata, err := postgres.RunDump(ctx, s.DatabaseURL, postgres.BackupOptions{Output: destination, SchemaVersion: postgres.CurrentSchemaVersion})
+		if err != nil {
+			return Record{}, err
+		}
+		record := Record{ID: id, Kind: string(kind), Name: name, Path: destination, SHA256: metadata.SHA256, Size: metadata.Size, CreatedAt: now}
+		if err := s.Store.Create(ctx, record); err != nil {
+			_ = os.Remove(destination)
+			return Record{}, err
+		}
+		return record, nil
+	}
+	source := s.Sources[kind]
+	if source == "" {
+		return Record{}, ErrInvalid
+	}
 	input, cleanup, err := s.openSource(ctx, kind, source, destination)
 	if err != nil {
 		return Record{}, err
@@ -200,6 +223,15 @@ func (s *Service) Restore(ctx context.Context, id string) (Record, error) {
 		return Record{}, ErrNotFound
 	}
 	source := s.Sources[Kind(record.Kind)]
+	if Kind(record.Kind) == Database && s.DatabaseURL != "" {
+		if err := postgres.VerifyBackup(record.Path, record.SHA256, record.Size); err != nil {
+			return Record{}, err
+		}
+		if err := postgres.RunRestore(ctx, s.DatabaseURL, record.Path); err != nil {
+			return Record{}, err
+		}
+		return record, nil
+	}
 	if source == "" {
 		return Record{}, ErrInvalid
 	}

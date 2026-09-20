@@ -1,0 +1,115 @@
+package taskcenter
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+)
+
+// PostgresStore adds PostgreSQL lease semantics to the shared Store methods.
+// The embedded implementation stays behind the Store interface so handlers
+// and services do not know the storage engine.
+type PostgresStore struct{ *SQLiteStore }
+
+func NewPostgresStore(db *sql.DB) *PostgresStore {
+	return &PostgresStore{SQLiteStore: NewSQLiteStore(db)}
+}
+
+func (s *PostgresStore) Get(ctx context.Context, id string) (Task, error) {
+	var task Task
+	var status, source, created, updated, started, finished, leaseOwner, leaseExpires sql.NullString
+	err := s.DB.QueryRowContext(ctx, `SELECT id,user_id,source,source_id,host_id,name,status,progress,attempt,retry_of,cancel_requested,lease_owner,lease_expires_at,message,error_message,created_at,updated_at,started_at,finished_at FROM tasks WHERE id=$1`, id).Scan(&task.ID, &task.UserID, &source, &task.SourceID, &task.HostID, &task.Name, &status, &task.Progress, &task.Attempt, &task.RetryOf, &task.CancelRequested, &leaseOwner, &leaseExpires, &task.Message, &task.ErrorMessage, &created, &updated, &started, &finished)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Task{}, ErrNotFound
+	}
+	if err != nil {
+		return Task{}, err
+	}
+	task.Source, task.Status = Source(source.String), Status(status.String)
+	task.CreatedAt, task.UpdatedAt = parseTime(created), parseTime(updated)
+	task.StartedAt, task.FinishedAt = parseTime(started), parseTime(finished)
+	task.LeaseOwner, task.LeaseExpiresAt = leaseOwner.String, parseTime(leaseExpires)
+	return task, nil
+}
+
+type LeaseStore interface {
+	ClaimNext(context.Context, string, time.Duration) (Task, error)
+	HeartbeatLease(context.Context, string, string, time.Duration) error
+	ReleaseLease(context.Context, string, string) error
+	RecoverExpiredLeases(context.Context, time.Time) (int64, error)
+}
+
+func (s *PostgresStore) ClaimNext(ctx context.Context, worker string, ttl time.Duration) (Task, error) {
+	if s == nil || s.DB == nil || worker == "" || ttl <= 0 {
+		return Task{}, ErrUnavailable
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return Task{}, err
+	}
+	defer tx.Rollback()
+	var id string
+	err = tx.QueryRowContext(ctx, `SELECT id FROM tasks
+WHERE status='queued' OR (status IN ('running','cancelling') AND lease_expires_at IS NOT NULL AND lease_expires_at <= CURRENT_TIMESTAMP)
+ORDER BY created_at ASC,id ASC
+FOR UPDATE SKIP LOCKED LIMIT 1`).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Task{}, ErrNotFound
+	}
+	if err != nil {
+		return Task{}, err
+	}
+	now := time.Now().UTC()
+	_, err = tx.ExecContext(ctx, `UPDATE tasks SET status='running',lease_owner=$1,lease_expires_at=CURRENT_TIMESTAMP + ($2 * INTERVAL '1 microsecond'),started_at=COALESCE(started_at,$3),updated_at=$3 WHERE id=$4`, worker, ttl.Microseconds(), now, id)
+	if err != nil {
+		return Task{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return Task{}, err
+	}
+	return s.Get(ctx, id)
+}
+
+func (s *PostgresStore) HeartbeatLease(ctx context.Context, id, worker string, ttl time.Duration) error {
+	if s == nil || s.DB == nil || id == "" || worker == "" || ttl <= 0 {
+		return ErrUnavailable
+	}
+	result, err := s.DB.ExecContext(ctx, `UPDATE tasks SET lease_expires_at=CURRENT_TIMESTAMP + ($1 * INTERVAL '1 microsecond'),updated_at=CURRENT_TIMESTAMP WHERE id=$2 AND lease_owner=$3 AND status IN ('running','cancelling')`, ttl.Microseconds(), id, worker)
+	if err != nil {
+		return err
+	}
+	changed, _ := result.RowsAffected()
+	if changed != 1 {
+		return ErrDenied
+	}
+	return nil
+}
+
+func (s *PostgresStore) ReleaseLease(ctx context.Context, id, worker string) error {
+	if s == nil || s.DB == nil || id == "" || worker == "" {
+		return ErrUnavailable
+	}
+	result, err := s.DB.ExecContext(ctx, `UPDATE tasks SET lease_owner='',lease_expires_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND lease_owner=$2`, id, worker)
+	if err != nil {
+		return err
+	}
+	changed, _ := result.RowsAffected()
+	if changed != 1 {
+		return ErrDenied
+	}
+	return nil
+}
+
+func (s *PostgresStore) RecoverExpiredLeases(ctx context.Context, now time.Time) (int64, error) {
+	if s == nil || s.DB == nil {
+		return 0, ErrUnavailable
+	}
+	result, err := s.DB.ExecContext(ctx, `UPDATE tasks SET status=CASE WHEN source IN ('transfer','software','docker','backup','deployment') THEN 'queued' ELSE 'interrupted' END,lease_owner='',lease_expires_at=NULL,updated_at=$1 WHERE status IN ('running','cancelling') AND lease_expires_at IS NOT NULL AND lease_expires_at <= $1`, now.UTC())
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+var _ LeaseStore = (*PostgresStore)(nil)

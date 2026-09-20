@@ -132,6 +132,16 @@ func (s *Service) ProviderStore() *ProviderStore {
 }
 
 func NewService(db *sql.DB, cfg Config) *Service {
+	return newService(db, cfg, true)
+}
+
+// NewPostgresService builds the AI service against the already-migrated
+// PostgreSQL schema. It deliberately skips SQLite DDL bootstrap.
+func NewPostgresService(db *sql.DB, cfg Config) *Service {
+	return newService(db, cfg, false)
+}
+
+func newService(db *sql.DB, cfg Config, initializeSchema bool) *Service {
 	if cfg.ProviderID == "" {
 		cfg.ProviderID = "default"
 	}
@@ -145,7 +155,7 @@ func NewService(db *sql.DB, cfg Config) *Service {
 		cfg.HTTPClient = NewProviderHTTPClient(providerStreamTimeout)
 	}
 	service := &Service{db: db, cfg: cfg}
-	if db != nil {
+	if db != nil && initializeSchema {
 		service.initErr = ensureSchema(context.Background(), db)
 	}
 	return service

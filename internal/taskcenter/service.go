@@ -62,6 +62,53 @@ type retentionStore interface {
 	Prune(context.Context, time.Time, int, bool) (RetentionReport, error)
 }
 
+// ClaimNext delegates durable worker ownership to the PostgreSQL lease store.
+// It is intentionally unavailable for fixture stores so tests cannot silently
+// exercise a weaker claim protocol.
+func (s *Service) ClaimNext(ctx context.Context, worker string, ttl time.Duration) (Task, error) {
+	if s == nil || s.Store == nil {
+		return Task{}, ErrUnavailable
+	}
+	store, ok := s.Store.(LeaseStore)
+	if !ok {
+		return Task{}, ErrUnavailable
+	}
+	return store.ClaimNext(ctx, worker, ttl)
+}
+
+func (s *Service) HeartbeatLease(ctx context.Context, taskID, worker string, ttl time.Duration) error {
+	if s == nil || s.Store == nil {
+		return ErrUnavailable
+	}
+	store, ok := s.Store.(LeaseStore)
+	if !ok {
+		return ErrUnavailable
+	}
+	return store.HeartbeatLease(ctx, taskID, worker, ttl)
+}
+
+func (s *Service) ReleaseLease(ctx context.Context, taskID, worker string) error {
+	if s == nil || s.Store == nil {
+		return ErrUnavailable
+	}
+	store, ok := s.Store.(LeaseStore)
+	if !ok {
+		return ErrUnavailable
+	}
+	return store.ReleaseLease(ctx, taskID, worker)
+}
+
+func (s *Service) RecoverExpiredLeases(ctx context.Context, now time.Time) (int64, error) {
+	if s == nil || s.Store == nil {
+		return 0, ErrUnavailable
+	}
+	store, ok := s.Store.(LeaseStore)
+	if !ok {
+		return 0, ErrUnavailable
+	}
+	return store.RecoverExpiredLeases(ctx, now)
+}
+
 // SourceAdapter is the single extension seam used by source-specific long
 // operations. Task Center still owns persistence, cancellation contexts and
 // recovery scanning; adapters only decide how a source reaches a safe state.

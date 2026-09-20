@@ -86,6 +86,12 @@ func NewProviderStore(db *sql.DB, box *SecretBox) *ProviderStore {
 	return NewProviderStoreWithPolicy(db, box, false, false)
 }
 
+// NewPostgresProviderStore uses the schema applied by panel-migrate and does
+// not execute SQLite CREATE/ALTER statements at runtime.
+func NewPostgresProviderStore(db *sql.DB, box *SecretBox) *ProviderStore {
+	return &ProviderStore{db: db, box: box, client: NewProviderHTTPClient(45 * time.Second)}
+}
+
 // NewProviderStoreWithPolicy is intended for isolated development/test
 // providers. Production construction should use NewProviderStore so registry
 // URLs remain HTTPS-only and cannot target private networks.

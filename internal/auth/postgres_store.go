@@ -1,0 +1,251 @@
+package auth
+
+import (
+	"context"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/base64"
+	"errors"
+	"time"
+
+	"golang.org/x/crypto/scrypt"
+)
+
+type postgresStore struct{ *sqliteStore }
+
+// NewPostgresStore keeps auth on PostgreSQL while preserving the service
+// contract. PostgreSQL stores lifecycle timestamps as NULL instead of the
+// empty strings used by the historical SQLite adapter.
+func NewPostgresStore(database *sql.DB) Store {
+	return &postgresStore{sqliteStore: &sqliteStore{database: database}}
+}
+
+func (s *postgresStore) Authenticate(ctx context.Context, username, password string) (User, error) {
+	var user User
+	var salt, hash, status, resetExpires string
+	var enabled, resetRequired int
+	err := s.database.QueryRowContext(ctx, `SELECT id,username,role,password_salt,password_hash,enabled,status,password_reset_required,COALESCE(password_reset_expires_at::text,'') FROM users WHERE LOWER(username)=LOWER($1) AND deleted_at IS NULL`, username).Scan(&user.ID, &user.Username, &user.Role, &salt, &hash, &enabled, &status, &resetRequired, &resetExpires)
+	if err != nil || enabled == 0 || status != "active" || resetRequired == 2 {
+		return User{}, ErrUnauthorized
+	}
+	if resetRequired != 0 {
+		expiresAt, parseErr := time.Parse(time.RFC3339Nano, resetExpires)
+		if parseErr != nil || !expiresAt.After(time.Now().UTC()) {
+			return User{}, ErrUnauthorized
+		}
+	}
+	saltBytes, err := base64.StdEncoding.DecodeString(salt)
+	if err != nil {
+		return User{}, ErrUnauthorized
+	}
+	derived, err := scrypt.Key([]byte(password), saltBytes, 16384, 8, 1, 64)
+	if err != nil {
+		return User{}, err
+	}
+	expected, err := base64.StdEncoding.DecodeString(hash)
+	if err != nil || subtle.ConstantTimeCompare(derived, expected) != 1 {
+		return User{}, ErrUnauthorized
+	}
+	if resetRequired != 0 {
+		result, updateErr := s.database.ExecContext(ctx, `UPDATE users SET password_reset_required=2,password_reset_expires_at=NULL,updated_at=$1 WHERE id=$2 AND password_reset_required=1`, time.Now().UTC(), user.ID)
+		if updateErr != nil {
+			return User{}, updateErr
+		}
+		if n, _ := result.RowsAffected(); n != 1 {
+			return User{}, ErrUnauthorized
+		}
+	}
+	user.Enabled = true
+	return user, nil
+}
+
+func (s *postgresStore) CreateUser(ctx context.Context, user User) error {
+	salt, hash, err := hashPassword(user.Password)
+	if err != nil {
+		return err
+	}
+	result, err := s.database.ExecContext(ctx, `INSERT INTO users (id,username,role,password_salt,password_hash,enabled,status,last_login_at,deleted_at,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,'active',NULL,NULL,$7,$7) ON CONFLICT(username) DO NOTHING`, user.ID, user.Username, user.Role, salt, hash, user.Enabled, time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	if n, _ := result.RowsAffected(); n != 1 {
+		return ErrUserExists
+	}
+	return nil
+}
+
+func (s *postgresStore) User(ctx context.Context, id string) (User, error) {
+	var user User
+	var enabled int
+	err := s.database.QueryRowContext(ctx, `SELECT id,username,role,enabled FROM users WHERE id=$1 AND deleted_at IS NULL`, id).Scan(&user.ID, &user.Username, &user.Role, &enabled)
+	if err != nil {
+		return User{}, err
+	}
+	user.Enabled = enabled != 0
+	return user, nil
+}
+
+func (s *postgresStore) UserByUsername(ctx context.Context, username string) (User, error) {
+	var user User
+	var enabled int
+	err := s.database.QueryRowContext(ctx, `SELECT id,username,role,enabled FROM users WHERE LOWER(username)=LOWER($1) AND deleted_at IS NULL`, username).Scan(&user.ID, &user.Username, &user.Role, &enabled)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, ErrUnauthorized
+	}
+	if err != nil {
+		return User{}, err
+	}
+	user.Enabled = enabled != 0
+	return user, nil
+}
+
+func (s *postgresStore) listUsers(ctx context.Context) ([]ManagedUser, error) {
+	rows, err := s.database.QueryContext(ctx, `SELECT id,username,role,status,COALESCE(last_login_at::text,''),COALESCE(created_at::text,'') FROM users WHERE deleted_at IS NULL ORDER BY created_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []ManagedUser{}
+	for rows.Next() {
+		var user ManagedUser
+		if err := rows.Scan(&user.ID, &user.Username, &user.Role, &user.Status, &user.LastLoginAt, &user.CreatedAt); err != nil {
+			return nil, err
+		}
+		result = append(result, user)
+	}
+	return result, rows.Err()
+}
+
+func (s *postgresStore) createUserManaged(ctx context.Context, username, password, role string) (ManagedUser, error) {
+	if username == "" || password == "" {
+		return ManagedUser{}, errors.New("username and password are required")
+	}
+	if role != "admin" && role != "member" {
+		return ManagedUser{}, errors.New("role must be admin or member")
+	}
+	salt, hash, err := hashPassword(password)
+	if err != nil {
+		return ManagedUser{}, err
+	}
+	id := "user:" + tokenKey(username+nowISO())
+	now := time.Now().UTC()
+	_, err = s.database.ExecContext(ctx, `INSERT INTO users (id,username,role,password_salt,password_hash,enabled,status,last_login_at,deleted_at,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,true,'active',NULL,NULL,$6,$6)`, id, username, role, salt, hash, now)
+	if err != nil {
+		return ManagedUser{}, ErrUserExists
+	}
+	return ManagedUser{ID: id, Username: username, Role: role, Status: "active", CreatedAt: now.Format(time.RFC3339Nano)}, nil
+}
+
+func (s *postgresStore) countActiveAdmins(ctx context.Context) (int, error) {
+	var count int
+	err := s.database.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE role='admin' AND enabled=true AND status='active' AND deleted_at IS NULL`).Scan(&count)
+	return count, err
+}
+
+func (s *postgresStore) updateUser(ctx context.Context, id, role, status string) (ManagedUser, error) {
+	var current ManagedUser
+	var enabled int
+	err := s.database.QueryRowContext(ctx, `SELECT id,username,role,status,COALESCE(last_login_at::text,''),COALESCE(created_at::text,''),enabled FROM users WHERE id=$1 AND deleted_at IS NULL`, id).Scan(&current.ID, &current.Username, &current.Role, &current.Status, &current.LastLoginAt, &current.CreatedAt, &enabled)
+	if err != nil {
+		return ManagedUser{}, ErrUserNotFound
+	}
+	newRole, newStatus := current.Role, current.Status
+	if role != "" {
+		if role != "admin" && role != "member" {
+			return ManagedUser{}, errors.New("role must be admin or member")
+		}
+		newRole = role
+	}
+	if status != "" {
+		newStatus = status
+	}
+	if current.Role == "admin" && (newRole != "admin" || newStatus != "active") {
+		count, err := s.countActiveAdmins(ctx)
+		if err != nil {
+			return ManagedUser{}, err
+		}
+		if count <= 1 {
+			return ManagedUser{}, ErrLastAdmin
+		}
+	}
+	if _, err := s.database.ExecContext(ctx, `UPDATE users SET role=$1,status=$2,enabled=$3,updated_at=$4 WHERE id=$5 AND deleted_at IS NULL`, newRole, newStatus, newStatus == "active", time.Now().UTC(), id); err != nil {
+		return ManagedUser{}, err
+	}
+	current.Role, current.Status = newRole, newStatus
+	return current, nil
+}
+
+func (s *postgresStore) setPassword(ctx context.Context, id, password string) error {
+	if password == "" {
+		return errors.New("password is required")
+	}
+	salt, hash, err := hashPassword(password)
+	if err != nil {
+		return err
+	}
+	result, err := s.database.ExecContext(ctx, `UPDATE users SET password_salt=$1,password_hash=$2,password_reset_required=false,password_reset_expires_at=NULL,updated_at=$3 WHERE id=$4 AND deleted_at IS NULL`, salt, hash, time.Now().UTC(), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := result.RowsAffected(); n != 1 {
+		return ErrUserNotFound
+	}
+	return nil
+}
+
+func (s *postgresStore) resetAdminPassword(ctx context.Context, id, password, expiresAt string) (ManagedUser, error) {
+	if password == "" || expiresAt == "" {
+		return ManagedUser{}, errors.New("password and expiry are required")
+	}
+	salt, hash, err := hashPassword(password)
+	if err != nil {
+		return ManagedUser{}, err
+	}
+	result, err := s.database.ExecContext(ctx, `UPDATE users SET password_salt=$1,password_hash=$2,password_reset_required=true,password_reset_expires_at=$3,updated_at=$4 WHERE id=$5 AND role='admin' AND enabled=true AND status='active' AND deleted_at IS NULL`, salt, hash, expiresAt, time.Now().UTC(), id)
+	if err != nil {
+		return ManagedUser{}, err
+	}
+	if n, _ := result.RowsAffected(); n != 1 {
+		return ManagedUser{}, ErrUserNotFound
+	}
+	var user ManagedUser
+	err = s.database.QueryRowContext(ctx, `SELECT id,username,role,status,COALESCE(last_login_at::text,''),COALESCE(created_at::text,'') FROM users WHERE id=$1`, id).Scan(&user.ID, &user.Username, &user.Role, &user.Status, &user.LastLoginAt, &user.CreatedAt)
+	if err != nil {
+		return ManagedUser{}, ErrUserNotFound
+	}
+	return user, nil
+}
+
+func (s *postgresStore) softDeleteUser(ctx context.Context, id string) error {
+	var role, status string
+	var enabled int
+	if err := s.database.QueryRowContext(ctx, `SELECT role,status,enabled FROM users WHERE id=$1 AND deleted_at IS NULL`, id).Scan(&role, &status, &enabled); err != nil {
+		return ErrUserNotFound
+	}
+	if role == "admin" && enabled != 0 && status == "active" {
+		count, err := s.countActiveAdmins(ctx)
+		if err != nil {
+			return err
+		}
+		if count <= 1 {
+			return ErrLastAdmin
+		}
+	}
+	tx, err := s.database.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET deleted_at=$1,enabled=false,updated_at=$1 WHERE id=$2`, time.Now().UTC(), id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id=$1`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *postgresStore) touchLogin(ctx context.Context, id string) error {
+	_, err := s.database.ExecContext(ctx, `UPDATE users SET last_login_at=$1 WHERE id=$2`, time.Now().UTC(), id)
+	return err
+}

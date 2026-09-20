@@ -49,6 +49,8 @@ type Task struct {
 	Progress        int       `json:"progress"`
 	Attempt         int       `json:"attempt"`
 	CancelRequested bool      `json:"cancelRequested"`
+	LeaseOwner      string    `json:"-"`
+	LeaseExpiresAt  time.Time `json:"-"`
 	CreatedAt       time.Time `json:"createdAt"`
 	StartedAt       time.Time `json:"startedAt,omitempty"`
 	FinishedAt      time.Time `json:"finishedAt,omitempty"`
