@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -456,13 +457,27 @@ func parseTime(value string) time.Time {
 	result, _ := time.Parse(time.RFC3339Nano, value)
 	return result
 }
+func timestampString(value any) string {
+	switch typed := value.(type) {
+	case nil:
+		return ""
+	case time.Time:
+		return typed.UTC().Format(time.RFC3339Nano)
+	case []byte:
+		return string(typed)
+	case string:
+		return typed
+	default:
+		return fmt.Sprint(typed)
+	}
+}
 func encodeJSON(value any) string { data, _ := json.Marshal(value); return string(data) }
 
 func scanArtifact(scanner backupRowScanner) (Artifact, error) {
 	var item Artifact
-	var source, metadata, created, expires string
+	var source, metadata, created string
+	var expires, acquired any
 	var locked int
-	var acquired string
 	if err := scanner.Scan(&item.ID, &item.Name, &source, &item.HostID, &item.PolicyID, &item.StorageID, &item.Path, &item.Format, &item.Size, &item.Checksum, &created, &expires, &item.State, &item.Verification, &item.ManifestVersion, &metadata, &locked, &item.LockOwner, &acquired); err != nil {
 		return Artifact{}, err
 	}
@@ -473,13 +488,13 @@ func scanArtifact(scanner backupRowScanner) (Artifact, error) {
 		return Artifact{}, err
 	}
 	item.CreatedAt = parseTime(created)
-	if expires != "" {
-		value := parseTime(expires)
+	if value := timestampString(expires); value != "" {
+		value := parseTime(value)
 		item.ExpiresAt = &value
 	}
 	item.Locked = locked != 0
-	if acquired != "" {
-		value := parseTime(acquired)
+	if value := timestampString(acquired); value != "" {
+		value := parseTime(value)
 		item.LockAcquiredAt = &value
 	}
 	return item, nil
@@ -489,7 +504,7 @@ func (r *SQLiteRepository) ListArtifacts(ctx context.Context, filter ArtifactFil
 	if err := r.ready(); err != nil {
 		return nil, err
 	}
-	query := `SELECT id,name,source_json,host_id,policy_id,storage_id,path,format,size,checksum,created_at,COALESCE(expires_at,''),state,verification,manifest_version,metadata_json,locked,lock_owner,lock_acquired_at FROM v88_backup_artifacts WHERE 1=1`
+	query := `SELECT id,name,source_json,host_id,policy_id,storage_id,path,format,size,checksum,created_at,expires_at,state,verification,manifest_version,metadata_json,locked,lock_owner,lock_acquired_at FROM v88_backup_artifacts WHERE 1=1`
 	args := []any{}
 	if filter.HostID != "" {
 		query += ` AND host_id=?`
@@ -533,7 +548,7 @@ func (r *SQLiteRepository) GetArtifact(ctx context.Context, id string) (Artifact
 	if err := r.ready(); err != nil {
 		return Artifact{}, err
 	}
-	row := r.DB.QueryRowContext(ctx, `SELECT id,name,source_json,host_id,policy_id,storage_id,path,format,size,checksum,created_at,COALESCE(expires_at,''),state,verification,manifest_version,metadata_json,locked,lock_owner,lock_acquired_at FROM v88_backup_artifacts WHERE id=?`, id)
+	row := r.DB.QueryRowContext(ctx, `SELECT id,name,source_json,host_id,policy_id,storage_id,path,format,size,checksum,created_at,expires_at,state,verification,manifest_version,metadata_json,locked,lock_owner,lock_acquired_at FROM v88_backup_artifacts WHERE id=?`, id)
 	item, err := scanArtifact(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Artifact{}, ErrNotFound
