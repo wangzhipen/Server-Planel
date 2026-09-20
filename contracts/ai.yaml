@@ -56,6 +56,16 @@ routes:
     path: /api/v8/ai/conversations/{conversationId}
     response: V8AIResult
     permission: authenticated
+  - name: ai.memory.list
+    method: GET
+    path: /api/v8/ai/memory
+    response: V8AIMemoryList
+    permission: authenticated
+  - name: ai.memory.delete
+    method: DELETE
+    path: /api/v8/ai/memory/{memoryId}
+    response: V8AIResult
+    permission: authenticated
   - name: ai.chat
     method: POST
     path: /api/v8/ai/chat
@@ -139,8 +149,14 @@ schema:
       success: boolean
       conversation: object
       messages: object[]
+  V8AIMemoryList:
+    fields:
+      success: boolean
+      memories: object[]
+      total: integer
   V8AIChatRequest:
     fields:
+      requestId: string?
       providerId: string
       model: string
       conversationId: string

@@ -45,6 +45,7 @@ type ChatMessage struct {
 }
 
 type ChatRequest struct {
+	RequestID      string        `json:"requestId,omitempty"`
 	ProviderID     string        `json:"providerId"`
 	Model          string        `json:"model"`
 	ConversationID string        `json:"conversationId"`
@@ -66,6 +67,7 @@ var (
 	ErrProviderModel            = errorText("AI provider model unavailable")
 	ErrProviderTimeout          = errorText("AI provider request timed out")
 	ErrConversationHostMismatch = errorText("AI conversation is bound to a different host")
+	ErrDuplicateRequest         = errorText("AI request is already in progress")
 )
 
 type errorText string

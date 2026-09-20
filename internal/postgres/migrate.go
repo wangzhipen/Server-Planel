@@ -55,7 +55,7 @@ var CoreTableOrder = []string{
 	"agents", "agent_enrollments", "agent_assets", "transfer_tasks",
 	"tasks", "task_stages", "task_logs", "task_events", "audit_events", "notifications", "notification_read_state",
 	"system_logs", "health_checks",
-	"ai_conversations", "ai_messages", "ai_usage_records", "ai_memory_entries", "ai_tool_runs", "ai_providers", "provider_capabilities", "provider_capability_overrides",
+	"ai_conversations", "ai_conversation_summaries", "ai_messages", "ai_usage_records", "ai_memory_entries", "ai_tool_runs", "ai_providers", "provider_capabilities", "provider_capability_overrides",
 	"software_catalog_items", "software_catalog_versions", "software_dependencies", "software_artifacts", "software_mirrors", "software_blueprints", "software_tasks", "software_task_events", "software_task_logs",
 	"deployments", "deployment_steps", "deployment_tasks", "deployment_task_logs", "backups", "backup_policies", "database_backups", "settings", "prometheus_configs", "monitoring_configs", "alert_rules", "alert_instances", "alert_events",
 	"host_platform_snapshots", "licenses", "plugins", "mcp_connectors", "automation_workflows", "automation_runs",
@@ -100,7 +100,8 @@ var migrationColumns = map[string][]string{
 	"ai_knowledge":                  {"id", "problem", "solution", "analysis", "created_at"},
 	"ai_messages":                   {"id", "conversation_id", "role", "content", "model", "provider_id", "host_id", "context_type", "created_at"},
 	"ai_usage_records":              {"id", "conversation_id", "message_id", "provider_id", "model", "prompt_tokens", "completion_tokens", "total_tokens", "latency_ms", "streaming", "success", "error_code", "user_id", "created_at"},
-	"ai_memory_entries":             {"id", "user_id", "scope", "host_id", "project_id", "task_id", "memory_key", "value", "confidence", "expires_at", "created_at", "updated_at"},
+	"ai_conversation_summaries":     {"id", "user_id", "conversation_id", "summary", "version", "created_at", "updated_at"},
+	"ai_memory_entries":             {"id", "user_id", "scope", "scope_id", "memory_type", "host_id", "project_id", "task_id", "memory_key", "value", "source_type", "source_id", "importance", "confidence", "evidence_class", "expires_at", "last_used_at", "deleted_at", "created_at", "updated_at"},
 	"ai_tool_runs":                  {"id", "user_id", "host_id", "conversation_id", "tool_name", "status", "request_id", "started_at", "finished_at", "error_code"},
 	"ai_providers":                  {"id", "name", "kind", "base_url", "model", "reasoning", "enabled", "api_key_enc", "created_at", "updated_at"},
 	"provider_capabilities":         {"provider", "model", "supports_chat", "supports_tools", "supports_stream", "supports_json_mode", "supports_vision", "updated_at"},
@@ -443,7 +444,7 @@ func isTimestampColumn(column string) bool {
 
 func ownershipColumnCount(table string) int {
 	switch table {
-	case "users", "tasks", "audit_events", "notifications", "ai_conversations", "ai_messages", "ai_usage_records", "ai_memory_entries", "ai_tool_runs", "user_host_access", "user_host_permissions", "sessions", "provider_capability_overrides", "software_tasks", "deployment_tasks", "health_checks", "automation_runs", "v88_backup_jobs":
+	case "users", "tasks", "audit_events", "notifications", "ai_conversations", "ai_conversation_summaries", "ai_messages", "ai_usage_records", "ai_memory_entries", "ai_tool_runs", "user_host_access", "user_host_permissions", "sessions", "provider_capability_overrides", "software_tasks", "deployment_tasks", "health_checks", "automation_runs", "v88_backup_jobs":
 		return 1
 	default:
 		return 0
@@ -458,6 +459,7 @@ var ownershipQueries = map[string]string{
 	"audit_events":                  `SELECT COUNT(*) FROM audit_events a LEFT JOIN users u ON u.id=a.user_id WHERE u.id IS NULL`,
 	"notifications":                 `SELECT COUNT(*) FROM notifications n LEFT JOIN users u ON u.id=n.user_id WHERE u.id IS NULL`,
 	"ai_conversations":              `SELECT COUNT(*) FROM ai_conversations c LEFT JOIN users u ON u.id=c.user_id WHERE u.id IS NULL`,
+	"ai_conversation_summaries":     `SELECT COUNT(*) FROM ai_conversation_summaries s LEFT JOIN users u ON u.id=s.user_id LEFT JOIN ai_conversations c ON c.id=s.conversation_id WHERE u.id IS NULL OR c.id IS NULL`,
 	"ai_messages":                   `SELECT COUNT(*) FROM ai_messages m LEFT JOIN ai_conversations c ON c.id=m.conversation_id WHERE c.id IS NULL`,
 	"ai_usage_records":              `SELECT COUNT(*) FROM ai_usage_records r LEFT JOIN users u ON u.id=r.user_id WHERE u.id IS NULL`,
 	"ai_memory_entries":             `SELECT COUNT(*) FROM ai_memory_entries m LEFT JOIN users u ON u.id=m.user_id WHERE u.id IS NULL`,

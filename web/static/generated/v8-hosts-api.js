@@ -168,6 +168,8 @@
   function getAIConversation(conversationID, options) { return request(pathWithID("/api/v8/ai/conversations/{conversationId}", "{conversationId}", conversationID), options); }
   function updateAIConversation(conversationID, payload, options) { return request(pathWithID("/api/v8/ai/conversations/{conversationId}", "{conversationId}", conversationID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
   function deleteAIConversation(conversationID, options) { return request(pathWithID("/api/v8/ai/conversations/{conversationId}", "{conversationId}", conversationID), Object.assign({}, options, { method: "DELETE" })); }
+  function listAIMemory(options) { return request("/api/v8/ai/memory" + querySuffix(options && options.query), options); }
+  function deleteAIMemory(memoryID, options) { return request(pathWithID("/api/v8/ai/memory/{memoryId}", "{memoryId}", memoryID), Object.assign({}, options, { method: "DELETE" })); }
   async function chatAI(payload, options) {
     options = jsonOptions(Object.assign({}, options, { method: "POST" }), payload);
     var response = await fetch((options.baseURL || "") + "/api/v8/ai/chat", Object.assign({}, options, { credentials: "include" }));
@@ -253,6 +255,7 @@
     testAIProvider: testAIProvider,
     listAIConversations: listAIConversations, createAIConversation: createAIConversation,
     getAIConversation: getAIConversation, updateAIConversation: updateAIConversation, deleteAIConversation: deleteAIConversation,
+    listAIMemory: listAIMemory, deleteAIMemory: deleteAIMemory,
     chatAI: chatAI, diagnoseAI: diagnoseAI, getAICapability: getAICapability, testAICapability: testAICapability,
     getAICapabilityOverride: getAICapabilityOverride, saveAICapabilityOverride: saveAICapabilityOverride, deleteAICapabilityOverride: deleteAICapabilityOverride,
     listTasks: listTasks, getTask: getTask, getTaskLogs: getTaskLogs, cancelTask: cancelTask, retryTask: retryTask,
@@ -276,6 +279,6 @@
     getBackupOverview: getBackupOverview, listBackupArtifacts: listBackupArtifacts, getBackupArtifact: getBackupArtifact, downloadBackupArtifact: downloadBackupArtifact, createBackupArtifact: createBackupArtifact, verifyBackupArtifact: verifyBackupArtifact, deleteBackupArtifact: deleteBackupArtifact,
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
-    contractHash: "828d4eec116e069c4ca54c0015bb55f6bab7e001a57f472ee354c76cfdac91b2"
+    contractHash: "358debc24e123183ad10e61d82288b6d6c4c828891cb188111ca1cfcb6b8186c"
   });
 })(globalThis);

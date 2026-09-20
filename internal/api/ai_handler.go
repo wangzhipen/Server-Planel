@@ -35,6 +35,8 @@ func RegisterAIRoutes(group *gin.RouterGroup, handler *AIHandler) {
 	group.GET(generated.GinPath("ai.conversation.detail"), handler.Conversation)
 	group.PATCH(generated.GinPath("ai.conversation.update"), handler.UpdateConversation)
 	group.DELETE(generated.GinPath("ai.conversation.delete"), handler.DeleteConversation)
+	group.GET(generated.GinPath("ai.memory.list"), handler.Memory)
+	group.DELETE(generated.GinPath("ai.memory.delete"), handler.DeleteMemory)
 	group.POST(generated.GinPath("ai.chat"), handler.Chat)
 	group.POST(generated.GinPath("ai.diagnostic"), handler.Diagnostic)
 	group.GET(generated.GinPath("ai.provider.capability"), handler.Capability)
@@ -176,6 +178,36 @@ func (h *AIHandler) DeleteConversation(c *gin.Context) {
 		return
 	}
 	if err := h.service.DeleteConversation(c.Request.Context(), actor, c.Param("conversationId")); err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *AIHandler) Memory(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	items, err := h.service.ListMemory(c.Request.Context(), actor, c.Query("hostId"), queryIntValue(c.Query("limit"), 20))
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	memories := make([]gin.H, 0, len(items))
+	for _, item := range items {
+		// Keep the UI useful without exposing internal IDs, ranking or raw JSON.
+		memories = append(memories, gin.H{"id": item.ID, "type": item.Type, "scope": item.Scope, "source": item.Source, "hostId": item.HostID, "projectId": item.ProjectID, "taskId": item.TaskID, "key": item.Key, "value": item.Value, "updatedAt": item.UpdatedAt})
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "memories": memories, "total": len(memories)})
+}
+
+func (h *AIHandler) DeleteMemory(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if err := h.service.DeleteMemory(c.Request.Context(), actor, c.Param("memoryId")); err != nil {
 		writeAIServiceError(c, err)
 		return
 	}
@@ -372,6 +404,8 @@ func writeAIServiceError(c *gin.Context, err error) {
 		status, message = http.StatusNotFound, "AI conversation not found"
 	case errors.Is(err, core.ErrInvalid):
 		status, message = http.StatusBadRequest, "AI request is invalid"
+	case errors.Is(err, core.ErrDuplicateRequest):
+		status, message = http.StatusConflict, "AI request is already in progress"
 	case errors.Is(err, core.ErrProviderUnavailable):
 		status, message = http.StatusServiceUnavailable, "AI provider is unavailable"
 	case errors.Is(err, core.ErrUnavailable):
@@ -397,6 +431,8 @@ func aiErrorMessage(err error) string {
 		return "AI provider request timed out"
 	case errors.Is(err, core.ErrInvalid):
 		return "AI request is invalid"
+	case errors.Is(err, core.ErrDuplicateRequest):
+		return "AI request is already in progress"
 	case errors.Is(err, core.ErrProviderUnavailable), errors.Is(err, core.ErrUnavailable):
 		return "AI provider is unavailable"
 	default:

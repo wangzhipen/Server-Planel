@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS notifications (id text PRIMARY KEY, user_id text NOT 
 CREATE TABLE IF NOT EXISTS ai_conversations (id text PRIMARY KEY, title text NOT NULL, user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE, default_host_id text NOT NULL DEFAULT '', created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS ai_messages (id text PRIMARY KEY, conversation_id text NOT NULL REFERENCES ai_conversations(id) ON DELETE CASCADE, role text NOT NULL, content text NOT NULL, model text NOT NULL DEFAULT '', provider_id text NOT NULL DEFAULT '', host_id text NOT NULL DEFAULT '', context_type text NOT NULL DEFAULT '', created_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS ai_usage_records (id text PRIMARY KEY, conversation_id text, message_id text, provider_id text NOT NULL DEFAULT '', model text NOT NULL DEFAULT '', prompt_tokens bigint, completion_tokens bigint, total_tokens bigint, latency_ms bigint, streaming boolean NOT NULL DEFAULT false, success boolean NOT NULL DEFAULT false, error_code text NOT NULL DEFAULT '', user_id text NOT NULL REFERENCES users(id), created_at timestamptz NOT NULL);
-CREATE TABLE IF NOT EXISTS ai_memory_entries (id text PRIMARY KEY, user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE, scope text NOT NULL, host_id text NOT NULL DEFAULT '', project_id text NOT NULL DEFAULT '', task_id text NOT NULL DEFAULT '', memory_key text NOT NULL, value text NOT NULL, confidence numeric NOT NULL DEFAULT 1, expires_at timestamptz, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL, UNIQUE(user_id,scope,host_id,project_id,task_id,memory_key));
+CREATE TABLE IF NOT EXISTS ai_memory_entries (id text PRIMARY KEY, user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE, scope text NOT NULL, scope_id text NOT NULL DEFAULT '', memory_type text NOT NULL DEFAULT 'fact', host_id text NOT NULL DEFAULT '', project_id text NOT NULL DEFAULT '', task_id text NOT NULL DEFAULT '', memory_key text NOT NULL, value text NOT NULL, source_type text NOT NULL DEFAULT 'user_explicit', source_id text NOT NULL DEFAULT '', importance numeric NOT NULL DEFAULT 0.5, confidence numeric NOT NULL DEFAULT 1, evidence_class text NOT NULL DEFAULT 'observed', expires_at timestamptz, last_used_at timestamptz, deleted_at timestamptz, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL, UNIQUE(user_id,scope,scope_id,host_id,project_id,task_id,memory_key));
 CREATE TABLE IF NOT EXISTS ai_tool_runs (id text PRIMARY KEY, user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE, host_id text NOT NULL DEFAULT '', conversation_id text NOT NULL DEFAULT '', tool_name text NOT NULL, status text NOT NULL, request_id text NOT NULL DEFAULT '', started_at timestamptz NOT NULL, finished_at timestamptz, error_code text NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS ai_knowledge (id text PRIMARY KEY, problem text NOT NULL, solution text NOT NULL, analysis text NOT NULL, created_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS software_catalog_items (id text PRIMARY KEY, name text NOT NULL, category text NOT NULL DEFAULT '', description text NOT NULL DEFAULT '', status text NOT NULL, manifest_json jsonb NOT NULL, updated_at timestamptz NOT NULL);
@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS settings (key text PRIMARY KEY, value text NOT NULL, 
 CREATE TABLE IF NOT EXISTS prometheus_configs (id text PRIMARY KEY, mode text NOT NULL, url text NOT NULL, config_json jsonb NOT NULL, enabled boolean NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS alert_rules (id text PRIMARY KEY, name text NOT NULL, host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, metric text NOT NULL, operator text NOT NULL, threshold numeric NOT NULL, severity text NOT NULL, enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS schema_version (version integer PRIMARY KEY, applied_at timestamptz NOT NULL);
-INSERT INTO schema_version(version, applied_at) VALUES (16, now()) ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_version(version, applied_at) VALUES (17, now()) ON CONFLICT (version) DO NOTHING;
 COMMIT;
 
 
@@ -356,6 +356,31 @@ CREATE TABLE IF NOT EXISTS app_operation_leases (
  instance_id text PRIMARY KEY REFERENCES app_instances(id) ON DELETE CASCADE, owner text NOT NULL,
  operation text NOT NULL, version bigint NOT NULL, lease_until timestamptz NOT NULL, updated_at timestamptz NOT NULL
 );
-INSERT INTO schema_version(version, applied_at) VALUES (16, now())
+-- AI memory/context additions are forward-compatible with existing V1.1 data.
+ALTER TABLE ai_memory_entries ADD COLUMN IF NOT EXISTS scope_id text NOT NULL DEFAULT '';
+ALTER TABLE ai_memory_entries ADD COLUMN IF NOT EXISTS memory_type text NOT NULL DEFAULT 'fact';
+ALTER TABLE ai_memory_entries ADD COLUMN IF NOT EXISTS source_type text NOT NULL DEFAULT 'user_explicit';
+ALTER TABLE ai_memory_entries ADD COLUMN IF NOT EXISTS source_id text NOT NULL DEFAULT '';
+ALTER TABLE ai_memory_entries ADD COLUMN IF NOT EXISTS importance numeric NOT NULL DEFAULT 0.5;
+ALTER TABLE ai_memory_entries ADD COLUMN IF NOT EXISTS evidence_class text NOT NULL DEFAULT 'observed';
+ALTER TABLE ai_memory_entries ADD COLUMN IF NOT EXISTS last_used_at timestamptz;
+ALTER TABLE ai_memory_entries ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+CREATE INDEX IF NOT EXISTS ai_memory_user_scope_updated ON ai_memory_entries(user_id, scope, updated_at DESC);
+CREATE INDEX IF NOT EXISTS ai_memory_scope_target_updated ON ai_memory_entries(user_id, scope, host_id, project_id, task_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS ai_memory_expiry ON ai_memory_entries(user_id, expires_at, deleted_at);
+DROP INDEX IF EXISTS ai_memory_scope_key;
+CREATE UNIQUE INDEX IF NOT EXISTS ai_memory_scope_key ON ai_memory_entries(user_id, scope, scope_id, host_id, project_id, task_id, memory_key);
+CREATE TABLE IF NOT EXISTS ai_conversation_summaries (
+ id text PRIMARY KEY,
+ user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ conversation_id text NOT NULL REFERENCES ai_conversations(id) ON DELETE CASCADE,
+ summary text NOT NULL,
+ version integer NOT NULL DEFAULT 1,
+ created_at timestamptz NOT NULL,
+ updated_at timestamptz NOT NULL,
+ UNIQUE(user_id, conversation_id)
+);
+CREATE INDEX IF NOT EXISTS ai_summary_user_updated ON ai_conversation_summaries(user_id, updated_at DESC);
+INSERT INTO schema_version(version, applied_at) VALUES (17, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;

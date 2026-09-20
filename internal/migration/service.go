@@ -20,7 +20,7 @@ const migrationName = "v3-core-to-v4"
 
 // CurrentSchemaVersion is the schema contract consumed by the V7.1 readiness
 // check.  It advances only when an explicit migration is added.
-const CurrentSchemaVersion = 16
+const CurrentSchemaVersion = 17
 
 type Result struct {
 	Migrated                               bool
@@ -585,20 +585,44 @@ func (s *Service) ensureV11Phase2Schema(ctx context.Context) error {
  id TEXT PRIMARY KEY,
  user_id TEXT NOT NULL,
  scope TEXT NOT NULL CHECK (scope IN ('conversation','user','host','project','task','decision')),
+ scope_id TEXT NOT NULL DEFAULT '',
+ memory_type TEXT NOT NULL DEFAULT 'fact',
  host_id TEXT NOT NULL DEFAULT '',
  project_id TEXT NOT NULL DEFAULT '',
  task_id TEXT NOT NULL DEFAULT '',
  memory_key TEXT NOT NULL,
  value TEXT NOT NULL,
+ source_type TEXT NOT NULL DEFAULT 'user_explicit',
+ source_id TEXT NOT NULL DEFAULT '',
+ importance REAL NOT NULL DEFAULT .5,
  confidence REAL NOT NULL DEFAULT 1 CHECK (confidence >= 0 AND confidence <= 1),
+ evidence_class TEXT NOT NULL DEFAULT 'observed',
  expires_at TEXT,
+ last_used_at TEXT,
+ deleted_at TEXT,
  created_at TEXT NOT NULL,
  updated_at TEXT NOT NULL,
  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS ai_memory_user_scope_updated ON ai_memory_entries(user_id, scope, updated_at DESC);
 CREATE INDEX IF NOT EXISTS ai_memory_host_updated ON ai_memory_entries(user_id, host_id, updated_at DESC);
-CREATE UNIQUE INDEX IF NOT EXISTS ai_memory_scope_key ON ai_memory_entries(user_id, scope, host_id, project_id, task_id, memory_key);
+CREATE INDEX IF NOT EXISTS ai_memory_scope_target_updated ON ai_memory_entries(user_id, scope, host_id, project_id, task_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS ai_memory_expiry ON ai_memory_entries(user_id, expires_at, deleted_at);
+DROP INDEX IF EXISTS ai_memory_scope_key;
+CREATE UNIQUE INDEX IF NOT EXISTS ai_memory_scope_key ON ai_memory_entries(user_id, scope, scope_id, host_id, project_id, task_id, memory_key);
+CREATE TABLE IF NOT EXISTS ai_conversation_summaries (
+ id TEXT PRIMARY KEY,
+ user_id TEXT NOT NULL,
+ conversation_id TEXT NOT NULL,
+ summary TEXT NOT NULL,
+ version INTEGER NOT NULL DEFAULT 1,
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ UNIQUE(user_id, conversation_id),
+ FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+ FOREIGN KEY (conversation_id) REFERENCES ai_conversations(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS ai_summary_user_updated ON ai_conversation_summaries(user_id, updated_at DESC);
 CREATE TABLE IF NOT EXISTS ai_tool_runs (
  id TEXT PRIMARY KEY,
  user_id TEXT NOT NULL,
@@ -687,7 +711,18 @@ CREATE TABLE IF NOT EXISTS task_stages (
  FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS task_stages_task_sequence ON task_stages(task_id, sequence);`)
-	return err
+	if err != nil {
+		return err
+	}
+	for _, column := range []string{"scope_id TEXT NOT NULL DEFAULT ''", "memory_type TEXT NOT NULL DEFAULT 'fact'", "source_type TEXT NOT NULL DEFAULT 'user_explicit'", "source_id TEXT NOT NULL DEFAULT ''", "importance REAL NOT NULL DEFAULT .5", "evidence_class TEXT NOT NULL DEFAULT 'observed'", "last_used_at TEXT", "deleted_at TEXT"} {
+		if _, alterErr := s.database.ExecContext(ctx, "ALTER TABLE ai_memory_entries ADD COLUMN "+column); alterErr != nil {
+			lower := strings.ToLower(alterErr.Error())
+			if !strings.Contains(lower, "duplicate column") && !strings.Contains(lower, "already exists") {
+				return alterErr
+			}
+		}
+	}
+	return nil
 }
 
 // ensureTaskRetryIndex prevents two concurrent callers from creating a second

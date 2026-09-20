@@ -40,6 +40,11 @@ type ProviderRegistry interface {
 	Test(context.Context, string) error
 }
 
+type MemoryEngine interface {
+	ListMemory(context.Context, string, string, int) ([]core.MemoryEntry, error)
+	DeleteMemory(context.Context, string, string) error
+}
+
 type HostAccess interface {
 	AuthorizeHost(hosts.User, string) (hosts.Host, error)
 }
@@ -128,6 +133,37 @@ func (s *Service) DeleteConversation(ctx context.Context, actor hosts.User, id s
 		return core.ErrUnavailable
 	}
 	return s.engine.DeleteConversation(ctx, actor.ID, id)
+}
+
+func (s *Service) ListMemory(ctx context.Context, actor hosts.User, hostID string, limit int) ([]core.MemoryEntry, error) {
+	if s == nil || s.engine == nil {
+		return nil, core.ErrUnavailable
+	}
+	if err := s.authorizeHost(actor, hostID); err != nil {
+		return nil, err
+	}
+	engine, ok := s.engine.(MemoryEngine)
+	if !ok {
+		return []core.MemoryEntry{}, nil
+	}
+	return engine.ListMemory(ctx, actor.ID, hostID, limit)
+}
+
+func (s *Service) DeleteMemory(ctx context.Context, actor hosts.User, id string) error {
+	if s == nil || s.engine == nil {
+		return core.ErrUnavailable
+	}
+	engine, ok := s.engine.(MemoryEngine)
+	if !ok {
+		return core.ErrUnavailable
+	}
+	err := engine.DeleteMemory(ctx, actor.ID, id)
+	outcome := "success"
+	if err != nil {
+		outcome = "failed"
+	}
+	audit.RecordBestEffort(ctx, s.audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "ai.memory.delete", Target: id, Outcome: outcome, Message: "AI memory deletion"})
+	return err
 }
 
 func (s *Service) Chat(ctx context.Context, actor hosts.User, input core.ChatRequest, output io.Writer) error {

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,7 +25,11 @@ type Config struct {
 	HTTPClient   *http.Client
 	Context      func(context.Context, string, string, string, string) (string, error)
 	Trace        func(context.Context, TraceEvent)
-	Now          func() time.Time
+	// Metric accepts only the pre-declared, low-cardinality metric names owned
+	// by the panel registry. Request IDs and host/provider values must never be
+	// passed as labels.
+	Metric func(name string, value float64, labels map[string]string, add bool) error
+	Now    func() time.Time
 }
 
 // TraceEvent is a privacy-safe timing marker for one AI request. It contains
@@ -74,9 +79,12 @@ type Service struct {
 	cfg        Config
 	store      *ProviderStore
 	memory     *MemoryStore
+	summary    *SummaryStore
 	mcp        MCPBridge
 	inspection *InspectionEngine
 	initErr    error
+	requestMu  sync.Mutex
+	activeReqs map[string]time.Time
 }
 
 func (s *Service) SetMCPBridge(bridge MCPBridge) {
@@ -116,11 +124,60 @@ func (s *Service) SetMemoryStore(store *MemoryStore) {
 	}
 }
 
+// SetSummaryStore attaches the bounded conversation summary repository. A
+// summary is an optimization and is never required for a successful chat.
+func (s *Service) SetSummaryStore(store *SummaryStore) {
+	if s != nil {
+		s.summary = store
+	}
+}
+
+func (s *Service) SummaryStore() *SummaryStore {
+	if s == nil {
+		return nil
+	}
+	return s.summary
+}
+
 func (s *Service) MemoryStore() *MemoryStore {
 	if s == nil {
 		return nil
 	}
 	return s.memory
+}
+
+// RememberExplicit stores only an explicit, secret-free user instruction.
+// Callers should treat ErrMemorySensitive as a degraded memory result, not as
+// a failed chat response.
+func (s *Service) RememberExplicit(ctx context.Context, userID, hostID, content string) (MemoryEntry, error) {
+	if s == nil || s.memory == nil {
+		return MemoryEntry{}, ErrUnavailable
+	}
+	entry, err := ExtractExplicitMemory(userID, hostID, content, s.cfg.Now().UTC())
+	if err != nil {
+		return MemoryEntry{}, err
+	}
+	return s.memory.Put(ctx, entry)
+}
+
+func (s *Service) ListMemory(ctx context.Context, userID, hostID string, limit int) ([]MemoryEntry, error) {
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	if s.memory == nil {
+		return []MemoryEntry{}, nil
+	}
+	return s.memory.Retrieve(ctx, MemoryQuery{UserID: userID, HostID: hostID, Limit: limit})
+}
+
+func (s *Service) DeleteMemory(ctx context.Context, userID, id string) error {
+	if err := s.ready(); err != nil {
+		return err
+	}
+	if s.memory == nil {
+		return ErrUnavailable
+	}
+	return s.memory.Delete(ctx, userID, id)
 }
 
 // ProviderStore returns the attached registry, or nil when none is configured.
@@ -157,6 +214,10 @@ func newService(db *sql.DB, cfg Config, initializeSchema bool) *Service {
 	service := &Service{db: db, cfg: cfg}
 	if db != nil && initializeSchema {
 		service.initErr = ensureSchema(context.Background(), db)
+		service.memory = NewMemoryStore(db)
+		service.summary = NewSummaryStore(db)
+	} else if db != nil {
+		service.summary = NewPostgresSummaryStore(db)
 	}
 	return service
 }
@@ -210,6 +271,48 @@ func (s *Service) ready() error {
 		return fmt.Errorf("AI storage is unavailable: %w", s.initErr)
 	}
 	return nil
+}
+
+func (s *Service) metric(name string, value float64, add bool) {
+	if s == nil || s.cfg.Metric == nil {
+		return
+	}
+	_ = s.cfg.Metric(name, value, nil, add)
+}
+
+// beginRequest prevents a browser retry from running the same chat request
+// concurrently. The entry is process-local and short-lived; it is a
+// concurrency guard, not a durable task record.
+func (s *Service) beginRequest(id string) bool {
+	id = strings.TrimSpace(id)
+	if s == nil || id == "" {
+		return true
+	}
+	now := time.Now()
+	s.requestMu.Lock()
+	defer s.requestMu.Unlock()
+	if s.activeReqs == nil {
+		s.activeReqs = map[string]time.Time{}
+	}
+	for key, started := range s.activeReqs {
+		if now.Sub(started) > 10*time.Minute {
+			delete(s.activeReqs, key)
+		}
+	}
+	if _, exists := s.activeReqs[id]; exists {
+		return false
+	}
+	s.activeReqs[id] = now
+	return true
+}
+
+func (s *Service) endRequest(id string) {
+	if s == nil || strings.TrimSpace(id) == "" {
+		return
+	}
+	s.requestMu.Lock()
+	delete(s.activeReqs, strings.TrimSpace(id))
+	s.requestMu.Unlock()
 }
 
 // Ready exposes the storage/schema health used by the runtime readiness
