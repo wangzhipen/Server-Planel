@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -358,6 +359,20 @@ func classifyProviderFailure(status int, body string) error {
 	default:
 		return ErrProviderUnavailable
 	}
+}
+
+// classifyProviderTransportFailure keeps provider transport details out of
+// browser responses while preserving the actionable timeout distinction for
+// the gateway and SSE error mapping.
+func classifyProviderTransportFailure(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return ErrProviderTimeout
+	}
+	var networkErr net.Error
+	if errors.As(err, &networkErr) && networkErr.Timeout() {
+		return ErrProviderTimeout
+	}
+	return ErrProviderUnavailable
 }
 
 func (p StoredProvider) public(box *SecretBox) ProviderPublic {

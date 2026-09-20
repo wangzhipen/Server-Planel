@@ -83,8 +83,12 @@ type Service struct {
 	mcp        MCPBridge
 	inspection *InspectionEngine
 	initErr    error
-	requestMu  sync.Mutex
-	activeReqs map[string]time.Time
+	// schemaBootstrap is enabled only for the isolated SQLite/test
+	// constructor. Production PostgreSQL must be prepared by panel-migrate;
+	// request paths must never issue DDL.
+	schemaBootstrap bool
+	requestMu       sync.Mutex
+	activeReqs      map[string]time.Time
 }
 
 func (s *Service) SetMCPBridge(bridge MCPBridge) {
@@ -211,7 +215,7 @@ func newService(db *sql.DB, cfg Config, initializeSchema bool) *Service {
 	if cfg.HTTPClient == nil {
 		cfg.HTTPClient = NewProviderHTTPClient(providerStreamTimeout)
 	}
-	service := &Service{db: db, cfg: cfg}
+	service := &Service{db: db, cfg: cfg, schemaBootstrap: initializeSchema}
 	if db != nil && initializeSchema {
 		service.initErr = ensureSchema(context.Background(), db)
 		service.memory = NewMemoryStore(db)

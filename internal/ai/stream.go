@@ -185,6 +185,14 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		if err == nil {
 			return nil
 		}
+		for _, safe := range []error{ErrProviderUnavailable, ErrProviderAuth, ErrProviderQuota, ErrProviderModel, ErrProviderTimeout, ErrInvalid, ErrUnavailable, ErrDuplicateRequest} {
+			if errors.Is(err, safe) {
+				return safe
+			}
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
 		return errors.New(redact(err.Error(), apiKey))
 	}
 	model := strings.TrimSpace(input.Model)
@@ -199,8 +207,18 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		return err
 	}
 	toolsForContext := s.availableTools(ctx, userID, input)
+	// Tool schemas and tool-planning requests are expensive and change the
+	// provider protocol. Keep ordinary assistance on the streaming chat path;
+	// enter the MCP loop only for an explicit operational request. The current
+	// page/host context is still collected below, so a question about the page
+	// does not need a speculative remote tool invocation.
+	useMCP := requiresMCPTool(input, toolsForContext)
+	contextTools := []MCPTool(nil)
+	if useMCP {
+		contextTools = toolsForContext
+	}
 	builder := AIContextBuilder{Memory: s.memory, Summary: s.summary, Budget: DefaultContextBudget, Context: s.cfg.Context}
-	built, buildErr := builder.Build(ctx, AIContextBuildRequest{UserID: input.UserID, Role: input.UserRole, HostID: input.HostID, Page: input.ContextType, Messages: input.Messages, ConversationID: input.ConversationID, Query: input.Messages[len(input.Messages)-1].Content, Reasoning: input.Reasoning, Tools: toolsForContext})
+	built, buildErr := builder.Build(ctx, AIContextBuildRequest{UserID: input.UserID, Role: input.UserRole, HostID: input.HostID, Page: input.ContextType, Messages: input.Messages, ConversationID: input.ConversationID, Query: input.Messages[len(input.Messages)-1].Content, Reasoning: input.Reasoning, Tools: contextTools})
 	if buildErr != nil {
 		return buildErr
 	}
@@ -227,7 +245,7 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if _, rememberErr := s.RememberExplicit(context.WithoutCancel(ctx), userID, input.HostID, input.Messages[len(input.Messages)-1].Content); rememberErr != nil && s.cfg.Trace != nil {
 		s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "memory_degraded", ElapsedMS: time.Since(started).Milliseconds()})
 	}
-	if s.mcp.Invoke != nil {
+	if useMCP && s.mcp.Invoke != nil {
 		if err = s.emitStatus(ctx, output, started, "capability_check"); err != nil {
 			return err
 		}
@@ -235,13 +253,41 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 			if err = s.emitStatus(ctx, output, started, "tools_running"); err != nil {
 				return err
 			}
-			if capability, known := s.ProviderCapability(ctx, providerID, model); known && !capability.Tools {
-				return s.streamWithFallbackMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, deferredRedact)
+			if capability, known := s.ProviderCapability(ctx, providerID, model); known && capability.Tools {
+				return s.streamWithMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, deferredRedact)
 			}
-			return s.streamWithMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, deferredRedact)
+			// Unknown capability is treated conservatively as tools-unsupported.
+			// This avoids sending a full tool envelope for an unverified provider;
+			// explicit operations still go through the server-enforced fallback.
+			return s.streamWithFallbackMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, deferredRedact)
 		}
 	}
 	return s.streamWithoutMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, output, started, deferredRedact)
+}
+
+// requiresMCPTool recognizes an explicit request to operate on a managed
+// resource. It is intentionally conservative: page context answers ordinary
+// status questions without opening a tool loop, while potentially mutating
+// requests and direct inspection requests retain the server-owned MCP path.
+// Authorization, confirmation and tool validation remain enforced by MCP; the
+// classifier only selects the provider protocol and bounded context shape.
+func requiresMCPTool(input ChatRequest, tools []MCPTool) bool {
+	if len(tools) == 0 || len(input.Messages) == 0 {
+		return false
+	}
+	message := strings.ToLower(strings.TrimSpace(input.Messages[len(input.Messages)-1].Content))
+	if message == "" {
+		return false
+	}
+	for _, marker := range []string{
+		"restart", "install", "uninstall", "delete", "restore", "deploy", "start ", "stop ", "run ", "execute", "check cpu", "check disk", "read file", "list files",
+		"重启", "安装", "卸载", "删除", "恢复", "部署", "启动", "停止", "执行", "运行命令", "读取文件", "列出文件", "检查cpu", "检查 cpu", "检查磁盘",
+	} {
+		if strings.Contains(message, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) validateConversationHost(ctx context.Context, userID, conversationID, hostID string) error {
@@ -315,14 +361,17 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return redact(fmt.Errorf("AI provider request failed: %w", err))
+		s.emitProviderTrace(ctx, started, "provider_transport_failed")
+		_ = s.RecordUsage(context.Background(), usageRecord{UserID: userID, ConversationID: input.ConversationID, ProviderID: providerID, Model: model, Success: false, ErrorCode: "AI_PROVIDER_TRANSPORT_FAILED", CreatedAt: s.cfg.Now().UTC()})
+		return redact(classifyProviderTransportFailure(err))
 	}
 	defer response.Body.Close()
 	bodyReader := &firstByteReader{Reader: response.Body, OnByte: func() { _ = s.emitStatus(ctx, output, started, "provider_first_byte") }}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		detail, _ := io.ReadAll(io.LimitReader(bodyReader, 8192))
+		s.emitProviderTrace(ctx, started, "provider_http_"+strconv.Itoa(response.StatusCode))
 		_ = s.RecordUsage(context.Background(), usageRecord{UserID: userID, ConversationID: input.ConversationID, ProviderID: providerID, Model: model, Success: false, ErrorCode: "AI_PROVIDER_HTTP_" + strconv.Itoa(response.StatusCode), CreatedAt: s.cfg.Now().UTC()})
-		return redact(fmt.Errorf("AI provider rejected request (HTTP %d): %s", response.StatusCode, strings.TrimSpace(string(detail))))
+		return redact(classifyProviderFailure(response.StatusCode, string(detail)))
 	}
 	var assistant strings.Builder
 	firstToken := false
@@ -405,7 +454,8 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		}
 		response, requestErr := client.Do(request)
 		if requestErr != nil {
-			return redact(fmt.Errorf("AI provider request failed: %w", requestErr))
+			s.emitProviderTrace(ctx, started, "provider_transport_failed")
+			return redact(classifyProviderTransportFailure(requestErr))
 		}
 		if response.StatusCode < 200 || response.StatusCode >= 300 {
 			data, readErr := io.ReadAll(io.LimitReader(response.Body, maxProviderBody))
@@ -420,7 +470,8 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			if round == 0 && (response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity) {
 				return s.streamWithFallbackMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, redact)
 			}
-			return redact(fmt.Errorf("AI provider rejected request (HTTP %d): %s", response.StatusCode, strings.TrimSpace(string(data))))
+			s.emitProviderTrace(ctx, started, "provider_http_"+strconv.Itoa(response.StatusCode))
+			return redact(classifyProviderFailure(response.StatusCode, string(data)))
 		}
 		bodyReader := &firstByteReader{Reader: response.Body, OnByte: func() { _ = s.emitStatus(ctx, output, started, "provider_first_byte") }}
 		// Some compatible gateways ignore the tools field and continue to emit
@@ -854,7 +905,7 @@ func requestProviderContent(ctx context.Context, client *http.Client, endpoint, 
 	request.Header.Set("Accept", "application/json, text/event-stream")
 	response, err := client.Do(request)
 	if err != nil {
-		return "", fmt.Errorf("AI provider request failed: %w", err)
+		return "", classifyProviderTransportFailure(err)
 	}
 	defer response.Body.Close()
 	bodyReader := &firstByteReader{Reader: response.Body, OnByte: onFirstByte}
@@ -863,7 +914,7 @@ func requestProviderContent(ctx context.Context, client *http.Client, endpoint, 
 		return "", readErr
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return "", fmt.Errorf("AI provider rejected request (HTTP %d)", response.StatusCode)
+		return "", classifyProviderFailure(response.StatusCode, string(data))
 	}
 	if strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
 		var content strings.Builder

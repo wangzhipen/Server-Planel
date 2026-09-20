@@ -87,8 +87,10 @@ func (s *Service) CreateProviderCapabilityOverride(ctx context.Context, provider
 	if provider == "" || model == "" || len(provider) > 160 || len(model) > 160 || reason == "" || len(reason) > 500 || createdBy == "" || len(createdBy) > 160 || ttl <= 0 || ttl > MaxProviderCapabilityOverrideTTL {
 		return ProviderCapabilityOverride{}, ErrInvalid
 	}
-	if err := ensureProviderCapabilityOverrideSchema(ctx, s.db); err != nil {
-		return ProviderCapabilityOverride{}, err
+	if s.schemaBootstrap {
+		if err := ensureProviderCapabilityOverrideSchema(ctx, s.db); err != nil {
+			return ProviderCapabilityOverride{}, err
+		}
 	}
 	now := s.cfg.Now().UTC()
 	item := ProviderCapabilityOverride{
@@ -115,8 +117,10 @@ func (s *Service) DeleteProviderCapabilityOverride(ctx context.Context, provider
 	if provider == "" || model == "" || len(provider) > 160 || len(model) > 160 {
 		return ErrInvalid
 	}
-	if err := ensureProviderCapabilityOverrideSchema(ctx, s.db); err != nil {
-		return err
+	if s.schemaBootstrap {
+		if err := ensureProviderCapabilityOverrideSchema(ctx, s.db); err != nil {
+			return err
+		}
 	}
 	result, err := s.db.ExecContext(ctx, `DELETE FROM provider_capability_overrides WHERE provider_id=? AND model=?`, provider, model)
 	if err != nil {

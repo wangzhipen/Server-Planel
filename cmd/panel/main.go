@@ -329,7 +329,12 @@ func main() {
 				return failed, nil
 			}
 			if _, refreshErr := dockerController.RefreshWithMode(ctx, actor, dockerSource.HostID, dockerSource.AccessMode); refreshErr != nil {
-				_ = taskCenterService.AddLog(ctx, actor.ID, actor.Role, created.ID, "warn", "Docker 操作成功，但状态刷新失败 (mode="+mode+")")
+				_ = taskCenterService.AddLog(ctx, actor.ID, actor.Role, created.ID, "error", "Docker 操作执行后无法刷新验证状态 (mode="+mode+")")
+				failed, transitionErr := taskCenterService.Transition(ctx, actor.ID, actor.Role, created.ID, taskcenter.Failed, "Docker 操作结果无法验证 (mode="+mode+")")
+				if transitionErr != nil {
+					return taskcenter.Task{}, transitionErr
+				}
+				return failed, nil
 			}
 			return taskCenterService.Transition(ctx, actor.ID, actor.Role, created.ID, taskcenter.Success, "Docker 操作完成 (mode="+mode+")")
 		case taskcenter.SourceOperations:

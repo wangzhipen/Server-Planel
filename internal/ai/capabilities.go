@@ -80,7 +80,7 @@ func readProviderCapability(ctx context.Context, db *sql.DB, provider, model str
 	return capabilityReport(record), true
 }
 
-func saveProviderCapability(ctx context.Context, db *sql.DB, report CapabilityReport) error {
+func saveProviderCapability(ctx context.Context, db *sql.DB, report CapabilityReport, bootstrapSchema bool) error {
 	if db == nil {
 		return ErrUnavailable
 	}
@@ -88,8 +88,10 @@ func saveProviderCapability(ctx context.Context, db *sql.DB, report CapabilityRe
 	if provider == "" || model == "" || len(provider) > 160 || len(model) > 160 {
 		return ErrInvalid
 	}
-	if err := ensureCapabilitySchema(ctx, db); err != nil {
-		return err
+	if bootstrapSchema {
+		if err := ensureCapabilitySchema(ctx, db); err != nil {
+			return err
+		}
 	}
 	stamp := report.UpdatedAt.UTC()
 	if stamp.IsZero() {
@@ -121,7 +123,7 @@ func (s *Service) SaveProviderCapability(ctx context.Context, report CapabilityR
 	if s == nil || s.db == nil {
 		return ErrUnavailable
 	}
-	return saveProviderCapability(ctx, s.db, report)
+	return saveProviderCapability(ctx, s.db, report, s.schemaBootstrap)
 }
 
 // ProviderCapabilityContractHash is the stable hash of all verified provider
@@ -225,7 +227,7 @@ func (s *Service) TestProviderCapabilities(ctx context.Context, providerID, mode
 		client = NewProviderHTTPClient(45 * time.Second)
 	}
 	report := probeProviderCapabilities(ctx, client, endpoint, apiKey, providerID, model)
-	if err := saveProviderCapability(ctx, s.db, report); err != nil {
+	if err := saveProviderCapability(ctx, s.db, report, s.schemaBootstrap); err != nil {
 		return CapabilityReport{}, err
 	}
 	return report, nil

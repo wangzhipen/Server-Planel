@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -51,5 +52,18 @@ func TestCheckedInSchemaIncludesDatabaseBackupTable(t *testing.T) {
 	}
 	if !strings.Contains(string(body), "CREATE TABLE IF NOT EXISTS database_backups") {
 		t.Fatal("PostgreSQL runtime schema is missing database_backups")
+	}
+}
+
+func TestCompatibilityBooleanRegistryCoversPostgresSchema(t *testing.T) {
+	body, err := os.ReadFile("../../internal/migration/postgres_schema.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	booleanColumn := regexp.MustCompile(`(?im)\b([a-z_][a-z0-9_]*)\s+boolean\b`)
+	for _, match := range booleanColumn.FindAllStringSubmatch(string(body), -1) {
+		if !isBooleanColumn(match[1]) {
+			t.Fatalf("PostgreSQL boolean column %q is missing from the compatibility registry", match[1])
+		}
 	}
 }

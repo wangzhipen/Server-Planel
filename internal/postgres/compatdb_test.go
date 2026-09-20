@@ -58,3 +58,25 @@ func TestNormalizeArgsMapsAIProviderBooleanColumns(t *testing.T) {
 		t.Fatalf("enabled argument was not converted to true bool: %#v", args[6].Value)
 	}
 }
+
+func TestNormalizeArgsMapsProviderCapabilityBooleanColumns(t *testing.T) {
+	query := rewriteSQL(`INSERT INTO provider_capabilities (provider,model,supports_chat,supports_tools,supports_stream,supports_json_mode,supports_vision,updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(provider,model) DO UPDATE SET supports_chat=excluded.supports_chat,supports_tools=excluded.supports_tools,supports_stream=excluded.supports_stream,supports_json_mode=excluded.supports_json_mode,supports_vision=excluded.supports_vision,updated_at=excluded.updated_at`)
+	args := make([]driver.NamedValue, 8)
+	for i := range args {
+		args[i] = driver.NamedValue{Ordinal: i + 1, Value: 0}
+	}
+	args[2].Value = 1
+	args[4].Value = 1
+	normalizeArgs(query, args)
+	for _, ordinal := range []int{3, 4, 5, 6, 7} {
+		if _, ok := args[ordinal-1].Value.(bool); !ok {
+			t.Fatalf("capability argument %d was not converted to bool: %#v", ordinal, args[ordinal-1].Value)
+		}
+	}
+	if value := args[2].Value.(bool); !value {
+		t.Fatalf("supports_chat = %v, want true", value)
+	}
+	if value := args[4].Value.(bool); !value {
+		t.Fatalf("supports_stream = %v, want true", value)
+	}
+}

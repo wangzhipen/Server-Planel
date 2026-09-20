@@ -164,7 +164,49 @@ func (r *compatRows) Next(dest []driver.Value) error {
 
 var noCaseEquality = regexp.MustCompile(`(?i)([a-z_][a-z0-9_.]*)\s*=\s*(\$[0-9]+)\s+COLLATE\s+NOCASE`)
 var noCaseOrder = regexp.MustCompile(`(?i)([a-z_][a-z0-9_.]*)\s+COLLATE\s+NOCASE`)
-var boolLiteral = regexp.MustCompile(`(?i)\b(enabled|installed|built_in|frontend|backend|cancel_requested|locked|cancellable|managed|official|healthy|optional|secret|streaming|success|rollback_available)\s*(=|<>|!=)\s*([01])\b`)
+
+// booleanColumns is the compatibility contract for repositories that still
+// expose SQLite-era 0/1 values through database/sql. It is deliberately kept
+// as a single registry: both literal rewriting and bound-parameter conversion
+// use it, and schema_contract_test verifies it covers every PostgreSQL BOOLEAN
+// column in the checked-in migration.
+//
+// A few historical names (healthy, read_only and secret) remain here because
+// the compatibility bridge can still receive queries for retained data during
+// an upgrade. They do not weaken the conversion: only an explicitly named
+// column is ever converted.
+var booleanColumns = map[string]struct{}{
+	"backend":                 {},
+	"built_in":                {},
+	"cancel_requested":        {},
+	"cancellable":             {},
+	"enabled":                 {},
+	"frontend":                {},
+	"grafana_enabled":         {},
+	"healthy":                 {},
+	"installed":               {},
+	"is_secret":               {},
+	"locked":                  {},
+	"managed":                 {},
+	"official":                {},
+	"optional":                {},
+	"password_reset_required": {},
+	"read_only":               {},
+	"reasoning":               {},
+	"rollback_available":      {},
+	"running":                 {},
+	"secret":                  {},
+	"streaming":               {},
+	"success":                 {},
+	"supports_chat":           {},
+	"supports_json_mode":      {},
+	"supports_stream":         {},
+	"supports_tools":          {},
+	"supports_tools_override": {},
+	"supports_vision":         {},
+}
+
+var boolLiteral = regexp.MustCompile(`(?i)\b([a-z_][a-z0-9_]*)\s*(=|<>|!=)\s*([01])\b`)
 var nullTimestampLiteral = regexp.MustCompile(`(?i)\b(lock_acquired_at)\s*=\s*''`)
 var insertColumns = regexp.MustCompile(`(?is)\binsert\s+into\s+[^\s(]+\s*\(([^)]*)\)\s*values\s*\(([^)]*)\)`)
 var assignmentParameter = regexp.MustCompile(`(?i)\b([a-z_][a-z0-9_]*)\s*=\s*\$(\d+)`)
@@ -180,6 +222,9 @@ func rewriteSQL(query string) string {
 		segment = noCaseOrder.ReplaceAllString(segment, "LOWER($1)")
 		segment = boolLiteral.ReplaceAllStringFunc(segment, func(value string) string {
 			parts := boolLiteral.FindStringSubmatch(value)
+			if len(parts) != 4 || !isBooleanColumn(parts[1]) {
+				return value
+			}
 			literal := strings.TrimSpace(parts[3])
 			if literal == "1" {
 				literal = "TRUE"
@@ -282,8 +327,7 @@ func normalizeArgs(query string, args []driver.NamedValue) []driver.NamedValue {
 	// PostgreSQL accepts bool parameters for BOOLEAN columns. Legacy stores
 	// encode booleans as 0/1, so convert only when the SQL context names a
 	// known boolean column; numeric progress/ports remain integers.
-	known := []string{"enabled", "reasoning", "cancel_requested", "password_reset_required", "optional", "secret", "read_only", "streaming", "success", "built_in", "installed", "managed", "healthy", "frontend", "backend", "cancellable", "official", "rollback_available"}
-	boolOrdinals := boolParameterOrdinals(query, known)
+	boolOrdinals := boolParameterOrdinals(query, booleanColumns)
 	for i := range args {
 		value, ok := args[i].Value.(int)
 		if !ok || (value != 0 && value != 1) {
@@ -302,11 +346,7 @@ func normalizeArgs(query string, args []driver.NamedValue) []driver.NamedValue {
 // that made PostgreSQL reject an otherwise valid legacy 0/1 value. Keep the
 // conversion restricted to the audited boolean column list so ports/counts
 // remain numeric.
-func boolParameterOrdinals(query string, known []string) map[int]bool {
-	knownSet := make(map[string]bool, len(known))
-	for _, name := range known {
-		knownSet[strings.ToLower(name)] = true
-	}
+func boolParameterOrdinals(query string, known map[string]struct{}) map[int]bool {
 	result := map[int]bool{}
 	if match := insertColumns.FindStringSubmatch(query); len(match) == 3 {
 		columns := strings.Split(match[1], ",")
@@ -314,7 +354,7 @@ func boolParameterOrdinals(query string, known []string) map[int]bool {
 		for i := 0; i < len(columns) && i < len(values); i++ {
 			column := strings.ToLower(strings.TrimSpace(columns[i]))
 			marker := strings.TrimSpace(values[i])
-			if !knownSet[column] || !strings.HasPrefix(marker, "$") {
+			if !isKnownBooleanColumn(known, column) || !strings.HasPrefix(marker, "$") {
 				continue
 			}
 			if ordinal, err := strconv.Atoi(strings.TrimPrefix(marker, "$")); err == nil {
@@ -323,13 +363,22 @@ func boolParameterOrdinals(query string, known []string) map[int]bool {
 		}
 	}
 	for _, match := range assignmentParameter.FindAllStringSubmatch(query, -1) {
-		if knownSet[strings.ToLower(match[1])] {
+		if isKnownBooleanColumn(known, match[1]) {
 			if ordinal, err := strconv.Atoi(match[2]); err == nil {
 				result[ordinal] = true
 			}
 		}
 	}
 	return result
+}
+
+func isBooleanColumn(column string) bool {
+	return isKnownBooleanColumn(booleanColumns, column)
+}
+
+func isKnownBooleanColumn(known map[string]struct{}, column string) bool {
+	_, ok := known[strings.ToLower(strings.TrimSpace(column))]
+	return ok
 }
 
 func max(a, b int) int {

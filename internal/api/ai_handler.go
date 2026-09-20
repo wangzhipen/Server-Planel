@@ -347,7 +347,7 @@ func (h *AIHandler) Chat(c *gin.Context) {
 	c.Header("X-Request-ID", requestID)
 	streamContext := core.WithRequestID(c.Request.Context(), requestID)
 	if err := h.service.Chat(streamContext, actor, input, c.Writer); err != nil {
-		_ = writeAIEvent(c.Writer, map[string]any{"type": "error", "status": "failed", "requestId": requestID, "message": aiErrorMessage(err)})
+		_ = writeAIEvent(c.Writer, map[string]any{"type": "error", "status": "failed", "requestId": requestID, "code": aiErrorCode(err), "message": aiErrorMessage(err)})
 	}
 	if flusher, ok := c.Writer.(http.Flusher); ok {
 		flusher.Flush()
@@ -515,7 +515,7 @@ func writeAIServiceError(c *gin.Context, err error) {
 	case errors.Is(err, core.ErrUnavailable):
 		status, message = http.StatusServiceUnavailable, "AI service unavailable"
 	}
-	c.JSON(status, gin.H{"success": false, "message": message})
+	c.JSON(status, gin.H{"success": false, "code": aiErrorCode(err), "message": message})
 }
 
 func writeAIOpsError(c *gin.Context, err error) {
@@ -565,5 +565,33 @@ func aiErrorMessage(err error) string {
 		return "AI provider is unavailable"
 	default:
 		return "AI service temporarily unavailable"
+	}
+}
+
+// aiErrorCode is stable, safe to expose and intentionally contains no
+// provider response, endpoint or credential data. The browser can distinguish
+// retryable upstream failures from invalid input without parsing a message.
+func aiErrorCode(err error) string {
+	switch {
+	case errors.Is(err, hosts.ErrDenied):
+		return "AI_HOST_ACCESS_DENIED"
+	case errors.Is(err, core.ErrProviderAuth):
+		return "AI_PROVIDER_AUTH"
+	case errors.Is(err, core.ErrProviderQuota):
+		return "AI_PROVIDER_QUOTA"
+	case errors.Is(err, core.ErrProviderModel):
+		return "AI_PROVIDER_MODEL"
+	case errors.Is(err, core.ErrProviderTimeout):
+		return "AI_PROVIDER_TIMEOUT"
+	case errors.Is(err, core.ErrProviderUnavailable):
+		return "AI_PROVIDER_UNAVAILABLE"
+	case errors.Is(err, core.ErrDuplicateRequest):
+		return "AI_DUPLICATE_REQUEST"
+	case errors.Is(err, core.ErrInvalid):
+		return "AI_INVALID_REQUEST"
+	case errors.Is(err, core.ErrUnavailable):
+		return "AI_UNAVAILABLE"
+	default:
+		return "AI_INTERNAL_ERROR"
 	}
 }
