@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -624,7 +625,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		APIContractHash:     contract.Hash(),
 		APIVersion:          "v8",
 		APIVersionHash:      runtimecontract.APIVersionHash(),
-		RateLimit:           v8server.NewRateLimiter(120, time.Minute),
+		RateLimit:           v8server.NewRateLimiter(apiRateLimit(), time.Minute),
 		TrustContractHeader: true,
 	})
 	service := hostservice.NewHostService(hostrepository.NewAccessAdapter(s.services.Hosts), s.services.HostManager)
@@ -718,6 +719,18 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	gateway.API().POST("/hosts/:hostId/agent/enrollment-token", func(c *gin.Context) { s.agentRegistrationToken(c.Writer, c.Request, c.Param("hostId")) })
 	gateway.API().GET("/agent/windows/bootstrap.ps1", func(c *gin.Context) { s.windowsBootstrapScript(c.Writer, c.Request) })
 	return gateway
+}
+
+// apiRateLimit keeps the gateway safe by default while allowing a controlled
+// acceptance or reverse-proxy deployment to account for the burst of API
+// reads caused by route transitions. Invalid values fail closed to the
+// conservative default rather than silently disabling admission control.
+func apiRateLimit() int {
+	value, err := strconv.Atoi(strings.TrimSpace(os.Getenv("PANEL_V8_API_RATE_LIMIT")))
+	if err != nil || value < 1 || value > 10000 {
+		return 120
+	}
+	return value
 }
 
 // v8RoutePermission is the single Gateway policy table. It is intentionally

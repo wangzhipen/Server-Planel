@@ -179,7 +179,13 @@ try {
         const hasNoDataState = /no data|暂无数据|stale|无数据/.test(body);
         record("NO_DATA", hasNoDataState ? "PASS_REAL" : "ENV_LIMITATION", hasNoDataState ? "Real page exposes an explicit no-data/stale state." : "No explicit no-data state was available on the visited real route.", hasNoDataState ? "" : "NO_DATA_NOT_OBSERVED");
 
-        const aiButton = page.locator('button[aria-label*="ai" i], button').filter({ hasText: /AI助手|AI assistant|assistant/i }).first();
+        // The launcher is icon-only in the compact UI and its localized
+        // aria-label may not contain the Latin word "assistant".  Match the
+        // stable title/aria-label marker before falling back to visible text.
+        let aiButton = page.locator('button[aria-label*="AI"], button[title*="AI"], button[data-testid*="ai" i]').first();
+        if (!(await aiButton.isVisible().catch(() => false))) {
+          aiButton = page.locator('button').filter({ hasText: /AI助手|AI 助手|AI assistant|assistant/i }).first();
+        }
         if (await aiButton.isVisible().catch(() => false)) {
           const before = page.url();
           await aiButton.click();
@@ -215,7 +221,14 @@ try {
           if (viewport[0] === 768) record("RESPONSIVE", "PASS_REAL", "Navigation and content stayed within the viewport matrix (1920/1366/1280/768).", "");
         }
 
-        const logout = page.locator('button').filter({ hasText: /logout|退出登录|退出/i }).first();
+        let logout = page.locator('button').filter({ hasText: /logout|退出登录|退出/i }).first();
+        if (!(await logout.isVisible().catch(() => false))) {
+          const userMenu = page.locator('button[aria-label*="用户"], button[aria-label*="user" i]').first();
+          if (await userMenu.isVisible().catch(() => false)) {
+            await userMenu.click();
+            logout = page.locator('button, [role="menuitem"]').filter({ hasText: /logout|退出登录|退出/i }).first();
+          }
+        }
         if (await logout.isVisible().catch(() => false)) {
           await logout.click();
           await page.waitForTimeout(200);

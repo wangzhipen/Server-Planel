@@ -2,6 +2,8 @@
 Description=Server Panel V8 (HTTP mode, Go control plane)
 After=network-online.target
 Wants=network-online.target
+StartLimitInterval=300
+StartLimitBurst=10
 
 [Service]
 Type=simple
@@ -14,8 +16,6 @@ ExecStart=/opt/server-panel/current/server-panel
 EnvironmentFile=/etc/server-panel.env
 Restart=on-failure
 RestartSec=3
-StartLimitIntervalSec=300
-StartLimitBurst=10
 TimeoutStopSec=15
 # Normalized logging to the journal.
 StandardOutput=journal
@@ -25,15 +25,9 @@ SyslogIdentifier=server-panel
 NoNewPrivileges=true
 PrivateTmp=true
 PrivateDevices=true
-ProtectSystem=strict
+ProtectSystem=full
 ProtectHome=true
-ProtectKernelTunables=true
-ProtectKernelModules=true
-ProtectControlGroups=true
-RestrictSUIDSGID=true
-LockPersonality=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-ReadWritePaths=/var/lib/server-panel /var/log/server-panel /etc/server-panel
 
 [Install]
 WantedBy=multi-user.target
