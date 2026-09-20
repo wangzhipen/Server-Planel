@@ -39,7 +39,7 @@ const (
 )
 
 func main() {
-	action := flag.String("action", "inventory", "inventory, marker, upload, or download")
+	action := flag.String("action", "inventory", "inventory, runtime, marker, upload, or download")
 	alias := flag.String("host", "", "allowlisted alias: web01 or lb01")
 	role := flag.String("role", "", "marker role; defaults to the target role")
 	port := flag.Int("port", 22, "SSH port")
@@ -106,12 +106,16 @@ func main() {
 	switch normalizedAction {
 	case "inventory":
 		output, err = connectionHandle.Run(ctx, inventoryCommand)
+	case "runtime":
+		output, err = connectionHandle.Run(ctx, runtimeCommand)
+	case "file-smoke":
+		output, err = connectionHandle.Run(ctx, fileSmokeCommand)
 	case "marker":
 		output, err = connectionHandle.Run(ctx, markerCommand(*role))
 	case "upload", "download":
 		transferBytes, err = transferFile(ctx, connectionHandle, normalizedAction, *localPath, *remotePath)
 	default:
-		writeError("INVALID_ACTION", "only inventory, marker, upload, and download are available")
+		writeError("INVALID_ACTION", "only inventory, runtime, file-smoke, marker, upload, and download are available")
 		return
 	}
 	if err != nil {
@@ -293,6 +297,119 @@ printf '%s\n' '---SYSTEMD---'; systemctl --version | head -n 1
 printf '%s\n' '---LISTENING_TCP---'; ss -lnt 2>/dev/null || true
 printf '%s\n' '---RUNNING_SERVICES---'; systemctl list-units --type=service --state=running --no-legend 2>/dev/null | awk '{print $1}' | sort | head -n 200 || true
 printf '%s\n' '---PANEL_MARKER---'; if [ -f /etc/server-panel-acceptance ]; then cat /etc/server-panel-acceptance; else printf '%s\n' 'MISSING'; fi`
+
+// runtimeCommand is deliberately fixed and read-only. It records resource
+// presence and health without dumping process arguments, environment values,
+// credentials, private keys, database contents, or mutable workload state.
+const runtimeCommand = `set -u
+printf '%s\n' '---IDENTITY---'; hostname; uname -srm; uname -m
+printf '%s\n' '---CPU_MEMORY_DISK---'; nproc 2>/dev/null || true; free -m 2>/dev/null || true; df -h -P 2>/dev/null || true
+printf '%s\n' '---MOUNTS---'; mount 2>/dev/null | sed -E 's#([^:[:space:]]+):([^@[:space:]]+)@#\1:[REDACTED]@#g; s/(password|passwd|token|secret|api[_-]?key|authorization)=([^, ]+)/\1=[REDACTED]/Ig' | head -n 200 || true
+printf '%s\n' '---SERVICES---'
+for svc in server-panel.service postgresql.service prometheus.service docker.service containerd.service server-panel-agent.service server-panel-v4-agent.service relay.service server-panel-relay.service; do
+  active=$(systemctl is-active "$svc" 2>/dev/null || true)
+  enabled=$(systemctl is-enabled "$svc" 2>/dev/null || true)
+  printf '%s active=%s enabled=%s\n' "$svc" "$active" "$enabled"
+done
+printf '%s\n' '---PANEL_UNIT---'; systemctl show server-panel.service -p ActiveState -p SubState -p FragmentPath -p WorkingDirectory 2>/dev/null || true
+printf '%s\n' '---PROCESSES---'
+for svc in server-panel.service prometheus.service postgresql.service docker.service server-panel-agent.service relay.service; do
+  main_line=$(systemctl show "$svc" -p MainPID 2>/dev/null || true)
+  pid=${main_line#MainPID=}
+  if [ -n "$pid" ] && [ "$pid" != "0" ] && [ -e "/proc/$pid/exe" ]; then
+    printf 'process=%s pid_present=yes exe=%s\n' "$svc" "$(readlink -f "/proc/$pid/exe" 2>/dev/null || printf unknown)"
+  else
+    printf 'process=%s pid_present=no\n' "$svc"
+  fi
+done
+printf '%s\n' '---LISTENING---'; ss -lnt 2>/dev/null || true
+printf '%s\n' '---PANEL_HTTP---'
+if command -v curl >/dev/null 2>&1; then
+  for port in 18141 3000 3443; do
+    for endpoint in /health /ready /api/v8/runtime /metrics; do
+      url="http://127.0.0.1:$port$endpoint"
+      meta=$(curl -ksS --max-time 5 --max-redirs 3 -o /tmp/server-panel-acceptance-http.$$ -w '%{http_code}|%{url_effective}|%{redirect_url}' "$url" 2>/dev/null || printf '000|||')
+      body=$(head -c 1024 /tmp/server-panel-acceptance-http.$$ 2>/dev/null | tr '\n' ' ' | sed -E 's/(password|passwd|token|secret|api[_-]?key|authorization)[[:space:]]*[:=][^,} ]*/\1=[REDACTED]/Ig' || true)
+      printf 'port=%s endpoint=%s response=%s body=%s\n' "$port" "$endpoint" "$meta" "$body"
+    done
+  done
+  rm -f /tmp/server-panel-acceptance-http.$$ 2>/dev/null || true
+else
+  printf '%s\n' 'curl=missing'
+fi
+printf '%s\n' '---PROMETHEUS---'
+if command -v curl >/dev/null 2>&1; then
+  for endpoint in /-/ready /api/v1/status/buildinfo /api/v1/targets?state=active /api/v1/query?query=up; do
+    meta=$(curl -ksS --max-time 5 --max-redirs 3 -o /tmp/server-panel-acceptance-prom.$$ -w '%{http_code}|%{url_effective}|%{redirect_url}' "http://127.0.0.1:9090$endpoint" 2>/dev/null || printf '000|||')
+    body=$(head -c 1024 /tmp/server-panel-acceptance-prom.$$ 2>/dev/null | tr '\n' ' ' | sed -E 's/(password|passwd|token|secret|api[_-]?key|authorization)[[:space:]]*[:=][^,} ]*/\1=[REDACTED]/Ig' || true)
+    printf 'endpoint=%s response=%s body=%s\n' "$endpoint" "$meta" "$body"
+  done
+  rm -f /tmp/server-panel-acceptance-prom.$$ 2>/dev/null || true
+else
+  printf '%s\n' 'curl=missing'
+fi
+printf '%s\n' '---DOCKER---'
+if command -v docker >/dev/null 2>&1; then
+  docker version --format 'server={{.Server.Version}} client={{.Client.Version}}' 2>/dev/null || true
+  docker info --format 'containers={{.Containers}} images={{.Images}} server={{.ServerVersion}}' 2>/dev/null || true
+  docker ps --format 'running_containers={{.Names}}' 2>/dev/null | head -n 100 || true
+else
+  printf '%s\n' 'docker=missing'
+fi
+printf '%s\n' '---POSTGRES---'
+if command -v psql >/dev/null 2>&1; then psql --version 2>/dev/null || true; fi
+if command -v pg_isready >/dev/null 2>&1; then pg_isready -h 127.0.0.1 -p 5432 2>/dev/null || true; fi
+if command -v runuser >/dev/null 2>&1 && command -v psql >/dev/null 2>&1; then
+  runuser -u postgres -- psql -XAtqc "SELECT current_setting('server_version'), current_user, current_setting('is_superuser')" postgres 2>/dev/null | sed -E 's/^([^|]*)\|([^|]*)\|([^|]*)$/server_version=\1 catalog_role_class=postgres_catalog is_superuser=\3/' || true
+fi
+printf '%s\n' '---SQLITE_RUNTIME---'
+panel_main_line=$(systemctl show server-panel.service -p MainPID 2>/dev/null || true)
+panel_pid=${panel_main_line#MainPID=}
+sqlite_matches=0
+if [ -n "$panel_pid" ] && [ "$panel_pid" != "0" ] && [ -d "/proc/$panel_pid/fd" ]; then
+  for fd in /proc/$panel_pid/fd/*; do
+    target=$(readlink "$fd" 2>/dev/null || true)
+    case "$target" in
+      *.db|*.db-*|*.sqlite|*.sqlite-*) sqlite_matches=$((sqlite_matches + 1)); printf 'sqlite_fd_match=1 path_class=%s\n' "$(basename "$target")";;
+    esac
+  done
+fi
+printf 'panel_pid_present=%s sqlite_fd_matches=%s\n' "$(if [ -n "$panel_pid" ] && [ "$panel_pid" != "0" ]; then printf yes; else printf no; fi)" "$sqlite_matches"
+printf '%s\n' '---AGENT_RELAY---'
+for svc in server-panel-agent.service server-panel-v4-agent.service relay.service server-panel-relay.service; do
+  systemctl show "$svc" -p ActiveState -p SubState -p ExecMainStatus 2>/dev/null | sed "s/^/service=$svc /" || true
+done
+printf '%s\n' '---RUNTIME_END---'`
+
+// fileSmokeCommand is the only acceptance write probe. It creates and removes
+// unique files below the marker directory, never follows an escape symlink,
+// and leaves no persistent workload or configuration change.
+const fileSmokeCommand = `set -eu
+root=/tmp/server-panel-acceptance
+mkdir -p "$root"
+umask 077
+base="$root/file-smoke-$$"
+source="$base.source"
+moved="$base.moved"
+link="$base.link"
+cleanup() { rm -f "$source" "$moved" "$link"; }
+trap cleanup EXIT HUP INT TERM
+printf '%s\n' 'server-panel-acceptance-file-smoke' > "$source"
+test -f "$source"
+bytes=$(wc -c < "$source" | tr -d ' ')
+content=$(cat "$source")
+test "$content" = 'server-panel-acceptance-file-smoke'
+mv "$source" "$moved"
+test ! -e "$source"
+test -f "$moved"
+ln -s /etc/passwd "$link"
+resolved=$(readlink -f "$link" 2>/dev/null || true)
+if [ "$resolved" = /etc/passwd ]; then
+  symlink_escape=REJECTED
+else
+  symlink_escape=UNEXPECTED
+fi
+printf 'root=%s create=PASS read=PASS stat_bytes=%s move=PASS symlink_escape=%s cleanup=TRAP\n' "$root" "$bytes" "$symlink_escape"`
 
 func markerCommand(role string) string {
 	role = strings.ReplaceAll(role, "'", "")

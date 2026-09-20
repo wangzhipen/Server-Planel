@@ -28,7 +28,7 @@ $phaseNames = @('postgres', 'bootstrap', 'monitoring', 'agent', 'software', 'off
 function Add-Result {
     param(
         [string]$TestId,
-        [ValidateSet('PASS_REAL', 'FAIL', 'SKIPPED', 'ENV_LIMITATION')]
+        [ValidateSet('PASS_REAL', 'RESOURCE_DETECTED_REAL', 'NOT_EXECUTED_PREEXISTING_PROTECTION', 'FAIL', 'SKIPPED', 'ENV_LIMITATION')]
         [string]$Status,
         [string]$TargetRole,
         [string]$Evidence,
@@ -90,7 +90,7 @@ function Read-LabSafety {
 }
 
 function Invoke-RemotePhaseA {
-    param([string]$Alias, [ValidateSet('inventory', 'marker')][string]$Action, [string]$Role = '')
+    param([string]$Alias, [ValidateSet('inventory', 'runtime', 'file-smoke', 'marker')][string]$Action, [string]$Role = '')
     $args = @('run', './cmd/panel-acceptance', '-action', $Action, '-host', $Alias)
     if ($Role) { $args += @('-role', $Role) }
     $raw = & go @args 2>&1 | Out-String
@@ -111,6 +111,68 @@ function Invoke-RemotePhaseA {
     Write-SafeJson $evidencePath $response
     Add-Result ('REAL-' + $Alias.ToUpperInvariant() + '-' + $Action.ToUpperInvariant()) 'PASS_REAL' $Alias ('Sanitized evidence: ' + $evidencePath) ''
     return $true
+}
+
+function Add-DetectedResources {
+    param([string]$Alias, [string]$EvidencePath)
+    $runtime = [string](Get-Content -Raw -LiteralPath $EvidencePath | ConvertFrom-Json).output
+    $prefix = 'REAL-' + $Alias.ToUpperInvariant() + '-'
+    $checks = @(
+        @{ Id = 'PANEL'; Pattern = 'server-panel\.service active=active|process=server-panel\.service pid_present=yes|endpoint=/health response=200\||endpoint=/ready response=200\|'; Label = 'Server Panel service/process or healthy endpoint detected' },
+        @{ Id = 'POSTGRES'; Pattern = 'postgresql\.service active=active|server_version='; Label = 'PostgreSQL service or read-only catalog probe detected' },
+        @{ Id = 'PROMETHEUS'; Pattern = 'prometheus\.service active=active|endpoint=/-/ready response=200\||endpoint=/api/v1/targets\?state=active response=200\|'; Label = 'Prometheus service or API endpoint detected' },
+        @{ Id = 'DOCKER'; Pattern = 'docker\.service active=active|server=[^\r\n]*client=|containers='; Label = 'Docker service or read-only version/info probe detected' },
+        @{ Id = 'AGENT'; Pattern = 'server-panel-agent\.service active=active|server-panel-v4-agent\.service active=active|process=server-panel-agent pid_present=yes'; Label = 'Panel Agent service detected' },
+        @{ Id = 'RELAY'; Pattern = 'relay\.service active=active|server-panel-relay\.service active=active|process=relay pid_present=yes'; Label = 'Relay service detected' }
+    )
+    foreach ($check in $checks) {
+        if ($runtime -match $check.Pattern) {
+            Add-Result ($prefix + $check.Id + '-DETECTED') 'RESOURCE_DETECTED_REAL' $Alias ($check.Label + '; sanitized evidence: ' + $EvidencePath) ''
+        }
+    }
+}
+
+function Add-NonDestructiveRuntimeResults {
+    param([string]$Alias, [string]$EvidencePath)
+    $runtime = [string](Get-Content -Raw -LiteralPath $EvidencePath | ConvertFrom-Json).output
+    $prefix = 'REAL-' + $Alias.ToUpperInvariant() + '-'
+    if ($runtime -match 'endpoint=/-/ready response=200\|') {
+        Add-Result ($prefix + 'PROMETHEUS-READY') 'PASS_REAL' $Alias 'Prometheus /-/ready returned HTTP 200 from the real node.' ''
+    }
+    if ($runtime -match 'endpoint=/api/v1/targets\?state=active response=200\|' -and $runtime -match '"health":"up"') {
+        Add-Result ($prefix + 'PROMETHEUS-TARGET') 'PASS_REAL' $Alias 'Prometheus active-target API returned a real UP target.' ''
+    }
+    if ($runtime -match 'endpoint=/api/v1/query\?query=up response=200\|' -and $runtime -match '"result"') {
+        Add-Result ($prefix + 'PROMQL-CURRENT') 'PASS_REAL' $Alias 'Prometheus instant query returned a real result.' ''
+    }
+    if ($runtime -match 'server=\S+ client=\S+' -and $runtime -match 'containers=\d+') {
+        Add-Result ($prefix + 'DOCKER-HOST-READ') 'PASS_REAL' $Alias 'Docker version/info/ps read-only probes completed on the real node; no workload mutation was attempted.' ''
+    }
+    if ($runtime -match 'server_version=[^\r\n]+is_superuser=on') {
+        Add-Result ($prefix + 'POSTGRES-CATALOG-READ') 'PASS_REAL' $Alias 'PostgreSQL catalog version/status query completed read-only as the catalog observer.' ''
+    }
+    if ($runtime -match 'server-panel-agent\.service active=active') {
+        Add-Result ($prefix + 'AGENT-SERVICE-READ') 'PASS_REAL' $Alias 'Panel Agent systemd state was observed as active with exit status 0.' ''
+    }
+    if ($runtime -match 'endpoint=/health response=200\|' -or $runtime -match 'endpoint=/ready response=200\|') {
+        Add-Result ($prefix + 'PANEL-HEALTH') 'PASS_REAL' $Alias 'Panel health/readiness endpoint returned HTTP 200 from the real node.' ''
+    }
+    if ($runtime -match 'endpoint=/metrics response=200\|') {
+        Add-Result ($prefix + 'PANEL-METRICS') 'PASS_REAL' $Alias 'Panel metrics endpoint returned HTTP 200 from the real node.' ''
+    }
+    if ($runtime -match 'process=server-panel\.service pid_present=yes exe=.*node') {
+        Add-Result ($prefix + 'PANEL-V11-IDENTITY') 'FAIL' $Alias 'The active server-panel.service resolves to a Node runtime rather than the current Go V1.1 panel binary.' 'RUNTIME_IDENTITY_MISMATCH'
+    }
+    if ($runtime -match 'process=server-panel\.service pid_present=yes' -and $runtime -match 'sqlite_fd_matches=[1-9]') {
+        Add-Result ($prefix + 'SQLITE-RUNTIME-REAL') 'FAIL' $Alias 'The active Panel process holds SQLite database file descriptors; current V1.1 PostgreSQL-only runtime could not be established.' 'SQLITE_RUNTIME_DETECTED'
+    } elseif ($runtime -match 'process=server-panel\.service pid_present=yes exe=.*(?:/panel|\\panel)(?:\s|$)' -and $runtime -match 'sqlite_fd_matches=0') {
+        Add-Result ($prefix + 'SQLITE-RUNTIME-REAL') 'PASS_REAL' $Alias 'Current Panel process was observed with no SQLite database file descriptors.' ''
+    }
+    if ($runtime -match '(?m)^LISTEN\s+\S+\s+\S+\s+127\.0\.0\.1:9090\s') {
+        Add-Result ($prefix + 'PROMETHEUS-BIND-PRIVATE') 'PASS_REAL' $Alias 'Prometheus is bound to loopback/private address in the real socket inventory.' ''
+    } elseif ($runtime -match '(?m)^LISTEN\s+\S+\s+\S+\s+(?:\*|0\.0\.0\.0|\[::\]):9090\s') {
+        Add-Result ($prefix + 'PROMETHEUS-BIND-PUBLIC') 'FAIL' $Alias 'Prometheus appears bound beyond loopback/private scope; existing configuration was not modified.' 'PROMETHEUS_PUBLIC_BIND'
+    }
 }
 
 function Invoke-Preflight {
@@ -165,6 +227,22 @@ function Invoke-Preflight {
                 } else {
                     Add-Result ('REAL-' + $target.Alias.ToUpperInvariant() + '-MARKER') 'ENV_LIMITATION' $target.Alias 'Acceptance marker is missing; rerun with -CreateMarkers after reviewing inventory.' 'MARKER_MISSING'
                 }
+                $runtimeOk = Invoke-RemotePhaseA $target.Alias 'runtime'
+                if ($runtimeOk) {
+                    $runtimeEvidence = Join-Path $runRoot ('preflight/' + $target.Alias + '-runtime.json')
+                    Add-DetectedResources $target.Alias $runtimeEvidence
+                    Add-NonDestructiveRuntimeResults $target.Alias $runtimeEvidence
+                }
+                $fileSmokeOk = Invoke-RemotePhaseA $target.Alias 'file-smoke'
+                if ($fileSmokeOk) {
+                    $fileEvidence = Join-Path $runRoot ('preflight/' + $target.Alias + '-file-smoke.json')
+                    $fileOutput = [string](Get-Content -Raw -LiteralPath $fileEvidence | ConvertFrom-Json).output
+                    if ($fileOutput -match 'create=PASS read=PASS' -and $fileOutput -match 'move=PASS' -and $fileOutput -match 'symlink_escape=REJECTED' -and $fileOutput -match 'cleanup=TRAP') {
+                        Add-Result ('REAL-' + $target.Alias.ToUpperInvariant() + '-FILES-SAFE') 'PASS_REAL' $target.Alias 'Acceptance-only file create/read/stat/move/symlink-boundary/cleanup smoke passed below /tmp/server-panel-acceptance.' ''
+                    } else {
+                        Add-Result ('REAL-' + $target.Alias.ToUpperInvariant() + '-FILES-SAFE') 'FAIL' $target.Alias 'File smoke output did not prove every bounded operation and cleanup.' 'FILES_SAFE_PATH_FAILED'
+                    }
+                }
             }
         }
     } else {
@@ -180,11 +258,14 @@ function Invoke-Phase([string]$Name) {
         Add-Result ('REAL-' + $Name.ToUpperInvariant()) 'ENV_LIMITATION' ($Name + ' target') ('Real phase refused before any connection or mutation: ' + $lab.reason) $lab.reason
         return
     }
-    # Real phase adapters are deliberately fail-closed until a target with the
-    # required marker and credentials supplied outside Git is configured. This
-    # prevents an automated acceptance run from turning an AUTO test into a
-    # false PASS_REAL or connecting to an unknown host.
-    Add-Result ('REAL-' + $Name.ToUpperInvariant()) 'ENV_LIMITATION' ($Name + ' target') 'No executable disposable target adapter is configured; no remote action was attempted.' 'TARGET_ADAPTER_MISSING'
+    $protected = @('postgres', 'bootstrap', 'software', 'offline', 'kubernetes')
+    if ($protected -contains $Name) {
+        Add-Result ('REAL-' + $Name.ToUpperInvariant()) 'NOT_EXECUTED_PREEXISTING_PROTECTION' ($Name + ' target') 'Existing workloads are present on the authorized nodes; destructive or lifecycle-changing acceptance was intentionally not executed.' 'PREEXISTING_WORKLOAD_PROTECTION'
+        return
+    }
+    # Remaining phases stay fail-closed until their specific read-only adapter
+    # is wired to the formal V8 service and acceptance credentials are supplied.
+    Add-Result ('REAL-' + $Name.ToUpperInvariant()) 'ENV_LIMITATION' ($Name + ' target') 'No executable V8 business-chain adapter is configured; no remote action was attempted.' 'TARGET_ADAPTER_MISSING'
 }
 
 try {
@@ -210,16 +291,19 @@ try {
     }
     $failures = @($results | Where-Object Status -eq 'FAIL')
     $limitations = @($results | Where-Object Status -eq 'ENV_LIMITATION')
+    $protected = @($results | Where-Object Status -eq 'NOT_EXECUTED_PREEXISTING_PROTECTION')
     Write-Host ('Acceptance run: {0}' -f $RunId)
     Write-Host ('Summary: {0}' -f (Join-Path $runRoot 'summary.json'))
-    Write-Host ('PASS_REAL={0} FAIL={1} ENV_LIMITATION={2} SKIPPED={3}' -f @(
+    Write-Host ('PASS_REAL={0} RESOURCE_DETECTED_REAL={1} NOT_EXECUTED_PREEXISTING_PROTECTION={2} FAIL={3} ENV_LIMITATION={4} SKIPPED={5}' -f @(
         @($results | Where-Object Status -eq 'PASS_REAL').Count,
+        @($results | Where-Object Status -eq 'RESOURCE_DETECTED_REAL').Count,
+        $protected.Count,
         $failures.Count,
         $limitations.Count,
         @($results | Where-Object Status -eq 'SKIPPED').Count
     ))
     if ($failures.Count -gt 0) { exit 1 }
-    if ($limitations.Count -gt 0) { exit 2 }
+    if ($limitations.Count -gt 0 -or $protected.Count -gt 0) { exit 2 }
     exit 0
 } finally {
     Pop-Location

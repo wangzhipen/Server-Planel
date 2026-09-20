@@ -21,7 +21,14 @@ inventories, pass `-CreateMarkers` explicitly to write the role marker on the
 two allowlisted disposable hosts; no other destructive operation is implied.
 
 The acceptance-only Go transport (`cmd/panel-acceptance`) supports `inventory`,
-`marker`, `upload`, and `download`. File transfer is restricted to regular
+`runtime`, `file-smoke`, `marker`, `upload`, and `download`. The `runtime` action
+is a fixed read-only probe for service health, local Panel/Prometheus endpoints, Docker,
+PostgreSQL catalog status, Agent state, and SQLite file-descriptor evidence.
+`file-smoke` is the only bounded write probe: it creates, reads, stats, moves,
+and cleans up unique files below `/tmp/server-panel-acceptance`, and records an
+outside-root symlink rejection check.
+
+File transfer is restricted to regular
 files below `/tmp/server-panel-acceptance`, rejects traversal and symbolic-link
 targets, and enforces a 64 MiB limit. Credentials are read only from the
 short-lived `SP_ACCEPT_<ALIAS>_USER` and `SP_ACCEPT_<ALIAS>_PASSWORD`
@@ -30,8 +37,11 @@ environment variables; they are never written to evidence.
 The runner never connects to an unlisted target and refuses destructive phases
 unless the lab configuration explicitly states `isProduction: false` and
 requires an acceptance marker. A result is `PASS_REAL` only when a real lab
-probe has executed; missing tools, missing resources, missing marker, or
-missing lab configuration are `ENV_LIMITATION`, never automatic success.
+probe has executed. Resource presence is reported separately as
+`RESOURCE_DETECTED_REAL`; tests intentionally protected by existing workloads
+use `NOT_EXECUTED_PREEXISTING_PROTECTION`. Missing tools, missing resources,
+missing marker, or missing lab configuration remain `ENV_LIMITATION`, never
+automatic success.
 
 Exit codes:
 

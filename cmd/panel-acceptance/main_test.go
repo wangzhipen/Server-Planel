@@ -35,3 +35,26 @@ func TestValidateRemotePathKeepsTransfersInsideAcceptanceRoot(t *testing.T) {
 		}
 	}
 }
+
+func TestRuntimeCommandUsesUnitMainPIDWithoutDumpingProcessSecrets(t *testing.T) {
+	for _, expected := range []string{
+		"systemctl show \"$svc\" -p MainPID",
+		"/-/ready",
+		"/api/v1/targets?state=active",
+		"/api/v1/query?query=up",
+		"sqlite_fd_matches",
+		"/tmp/server-panel-acceptance",
+	} {
+		if !strings.Contains(runtimeCommand, expected) {
+			t.Fatalf("runtime command missing %q", expected)
+		}
+	}
+	if !strings.Contains(fileSmokeCommand, "symlink_escape=REJECTED") || !strings.Contains(fileSmokeCommand, "cleanup=TRAP") {
+		t.Fatalf("file smoke command does not prove cleanup and symlink escape handling")
+	}
+	for _, forbidden := range []string{"/proc/$pid/cmdline", "/proc/$pid/environ", "shadow", "PRIVATE KEY"} {
+		if strings.Contains(runtimeCommand, forbidden) {
+			t.Fatalf("runtime command would expose forbidden source %q", forbidden)
+		}
+	}
+}
