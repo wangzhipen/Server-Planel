@@ -27,6 +27,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/aiops"
+	"github.com/dapenginfo/server-panel-v4/internal/aireadiness"
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
 	v8api "github.com/dapenginfo/server-panel-v4/internal/api"
 	"github.com/dapenginfo/server-panel-v4/internal/appcenter"
@@ -196,6 +197,7 @@ type Server struct {
 	v8Gateway           *v8server.Gateway
 	v8WSRateLimit       *v8server.RateLimiter
 	v8AgentRateLimit    *v8server.RateLimiter
+	moduleReadiness     *aireadiness.Registry
 }
 
 func NewServer(services Services) *Server {
@@ -364,6 +366,48 @@ func NewServer(services Services) *Server {
 	if services.MCP != nil {
 		services.MCP.Metrics = services.Metrics
 	}
+	// The readiness registry is the single server-side source for AI module
+	// availability. It is intentionally built from typed service bindings and
+	// the Agent capability read model; the browser cache never participates in
+	// this decision.
+	agentCapabilities := agentv8service.NewService(services.Hosts, services.Agents, services.Inventory, agentv8service.Options{Operations: services.Operations, Monitor: services.Monitor, Software: services.Software, Audit: services.Audit})
+	serviceBindings := map[string]bool{
+		"host":           services.Hosts != nil,
+		"terminal":       services.Terminal != nil || services.Operations != nil,
+		"files":          services.DirectFiles != nil || (services.AgentSessions != nil && services.AgentTunnel != nil),
+		"system":         services.Operations != nil,
+		"docker":         services.Docker != nil || services.DockerController != nil,
+		"compose":        services.Docker != nil || services.DockerController != nil,
+		"website":        services.Deployment != nil,
+		"database":       services.DatabaseService != nil,
+		"backup":         services.BackupCenter != nil,
+		"software":       services.Software != nil,
+		"monitoring":     services.Monitor != nil || services.Prometheus != nil,
+		"alerts":         services.Alerts != nil,
+		"task":           services.TaskCenter != nil,
+		"applications":   services.AppCenter != nil,
+		"blueprint":      services.AppCenter != nil || services.Software != nil,
+		"remote_desktop": services.RemoteDesktop != nil,
+		"ai_mcp":         services.MCPRegistry != nil && services.MCP != nil,
+	}
+	readiness := aireadiness.NewRegistry(services.MCPRegistry, aireadiness.Options{
+		Services: serviceBindings,
+		Audit:    services.Audit != nil,
+		Runtime:  services.MCPRegistry != nil && services.MCP != nil,
+		Probe: func(ctx context.Context, userID, role, hostID string) (aireadiness.HostSnapshot, error) {
+			capabilities, err := agentCapabilities.Capabilities(ctx, hosts.User{ID: userID, Role: role}, hostID)
+			if err != nil {
+				return aireadiness.HostSnapshot{Present: true, Online: false, Reason: "HOST_OFFLINE"}, err
+			}
+			available := map[string]bool{}
+			for _, capability := range capabilities.CapabilityMatrix {
+				if strings.EqualFold(strings.TrimSpace(capability.Status), "SUPPORTED") {
+					available[strings.ToLower(strings.TrimSpace(capability.Name))] = true
+				}
+			}
+			return aireadiness.HostSnapshot{Present: true, Online: strings.EqualFold(capabilities.Agent.Status, "online"), Capabilities: available}, nil
+		},
+	})
 	if services.AI != nil && services.MCPRegistry != nil && services.MCP != nil {
 		gateway := services.MCP
 		bridge := ai.MCPBridge{
@@ -383,7 +427,7 @@ func NewServer(services Services) *Server {
 				definitions := services.MCPRegistry.Tools(ctx)
 				result := make([]ai.MCPTool, 0, len(definitions))
 				for _, definition := range definitions {
-					if services.MCPRegistry.ToolStatus(definition.Name) != "AVAILABLE" || (definition.HostRequired && strings.TrimSpace(hostID) == "") {
+					if !readiness.ToolAvailable(ctx, userID, role, hostID, definition) {
 						continue
 					}
 					if !definition.ReadOnly && !strings.EqualFold(strings.TrimSpace(role), "admin") {
@@ -444,7 +488,7 @@ func NewServer(services Services) *Server {
 	if manifestFS == nil && strings.TrimSpace(services.StaticDir) != "" {
 		manifestFS = os.DirFS(services.StaticDir)
 	}
-	server := &Server{services: services, mux: http.NewServeMux(), staticFS: staticFS, runtimeMeta: meta, runtimeEvents: runtimecontract.NewBroker(), runtimeShutdown: make(chan struct{}), v8WSRateLimit: v8server.NewRateLimiter(120, time.Minute), v8AgentRateLimit: v8server.NewRateLimiter(240, time.Minute), frontendManifestOK: validateFrontendManifest(manifestFS, meta)}
+	server := &Server{services: services, mux: http.NewServeMux(), staticFS: staticFS, runtimeMeta: meta, runtimeEvents: runtimecontract.NewBroker(), runtimeShutdown: make(chan struct{}), v8WSRateLimit: v8server.NewRateLimiter(120, time.Minute), v8AgentRateLimit: v8server.NewRateLimiter(240, time.Minute), frontendManifestOK: validateFrontendManifest(manifestFS, meta), moduleReadiness: readiness}
 	if services.TaskCenter != nil {
 		services.TaskCenter.OnEvent = func(ctx context.Context, event taskcenter.LifecycleEvent) {
 			eventType := runtimecontract.RuntimeEventTaskProgress
@@ -651,6 +695,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	// Runtime metadata is part of the protected V8 surface. Keeping it behind
 	// the same gateway ensures the frontend never needs an unversioned endpoint.
 	gateway.API().GET("/runtime", func(c *gin.Context) { s.runtimeAPI(c.Writer, c.Request) })
+	gateway.API().GET("/runtime/modules", func(c *gin.Context) { s.moduleReadinessAPI(c.Writer, c.Request) })
 	gateway.API().GET("/runtime/events", func(c *gin.Context) { s.runtimeEventsAPI(c.Writer, c.Request) })
 	// Agent enrollment and bootstrap are protected V8 operations too. Register
 	// them on the gateway so they share the same V8 admission policy;
@@ -668,6 +713,9 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 // independent from Gin route registration so the contract coverage test can
 // verify every generated V8 route is fail-closed and authorized.
 func v8RoutePermission(path, method string) (string, bool) {
+	if path == "/api/v8/runtime/modules" && method == http.MethodGet {
+		return "authenticated", true
+	}
 	if strings.HasPrefix(path, "/api/v8/monitoring/") && method == http.MethodGet {
 		if strings.HasSuffix(path, "/current") || strings.HasSuffix(path, "/range") {
 			return "host-access", true

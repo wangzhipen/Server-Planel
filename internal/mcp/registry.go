@@ -1125,7 +1125,13 @@ func normalizeManifest(value Manifest) Manifest {
 		}
 		value.Tools[i].Connector = normalizeID(value.Tools[i].Connector)
 		value.Tools[i].Permission = strings.ToLower(strings.TrimSpace(value.Tools[i].Permission))
-		value.Tools[i].HostRequired = value.Tools[i].HostRequired || requiresHost(value.Tools[i].Permission)
+		// Catalog and platform discovery tools are intentionally global. Their
+		// permission namespace is retained for audit/policy purposes, but they
+		// must remain usable before a host is attached. All execution and
+		// inventory tools keep the normal host inference.
+		if !globalTool(value.Tools[i].Name) {
+			value.Tools[i].HostRequired = value.Tools[i].HostRequired || requiresHost(value.Tools[i].Permission)
+		}
 		if value.Tools[i].Timeout == 0 {
 			value.Tools[i].Timeout = 30
 		}
@@ -1143,8 +1149,24 @@ func normalizeManifest(value Manifest) Manifest {
 		value.Tools[i].Description = strings.TrimSpace(value.Tools[i].Description)
 		value.Tools[i].Risk = strings.ToUpper(strings.TrimSpace(value.Tools[i].Risk))
 		value.Tools[i].Confirmation = strings.TrimSpace(value.Tools[i].Confirmation)
+		if !value.Tools[i].ReadOnly && value.Tools[i].Confirmation == "" {
+			if value.Tools[i].Risk == "L3" {
+				value.Tools[i].Confirmation = "strongConfirm"
+			} else {
+				value.Tools[i].Confirmation = "confirm"
+			}
+		}
 	}
 	return value
+}
+
+func globalTool(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "software.search", "software.info", "software.versions", "software.dependencies", "software.plan", "host.list":
+		return true
+	default:
+		return false
+	}
 }
 
 func connectorCategory(connector, tool string) string {

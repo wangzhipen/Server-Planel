@@ -81,6 +81,37 @@ func (s *Server) runtimeAPI(writer http.ResponseWriter, request *http.Request) {
 	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "runtime": runtime, "manifest": manifest, "version": manifest["version"], "commit": manifest["commit"], "buildTime": manifest["buildTime"], "apiContractHash": manifest["apiContractHash"], "frontendHash": manifest["frontendHash"], "featureManifestHash": manifest["featureManifestHash"], "mcpContractHash": manifest["mcpContractHash"], "providerCapabilityHash": manifest["providerCapabilityHash"], "apiVersionHash": manifest["apiVersionHash"], "schemaHash": manifest["schemaHash"], "pluginHash": manifest["pluginHash"], "v8ContractHash": manifest["v8ContractHash"], "schemaVersion": manifest["schemaVersion"], "agentProtocolVersion": manifest["agentProtocolVersion"], "featureManifest": manifest["featureManifest"], "panelScheme": manifest["panelScheme"], "panelBaseURL": manifest["panelBaseURL"], "apiBasePath": manifest["apiBasePath"], "websocketScheme": manifest["websocketScheme"], "agentEndpoint": manifest["agentEndpoint"]})
 }
 
+// moduleReadinessAPI exposes bounded readiness facts for the current
+// principal. It deliberately returns reasons and capability names only; host
+// command output, credentials and provider context are never included.
+func (s *Server) moduleReadinessAPI(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
+		writeAPIError(writer, http.StatusMethodNotAllowed, "module readiness is read-only")
+		return
+	}
+	if s == nil || s.moduleReadiness == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "module readiness unavailable")
+		return
+	}
+	principal, ok := v8server.PrincipalFromContext(request.Context())
+	if !ok || strings.TrimSpace(principal.ID) == "" {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	hostID := strings.TrimSpace(request.Header.Get("X-V8-Host-ID"))
+	if hostID == "" {
+		hostID = strings.TrimSpace(request.URL.Query().Get("hostId"))
+	}
+	if hostID != "" && s.services.Hosts != nil {
+		if _, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: principal.ID, Role: principal.Role}, hostID); err != nil {
+			writeAPIError(writer, http.StatusForbidden, "host access denied")
+			return
+		}
+	}
+	items := s.moduleReadiness.ForUser(request.Context(), principal.ID, principal.Role, hostID)
+	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "hostId": hostID, "modules": items})
+}
+
 func (s *Server) featuresAPI(writer http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodGet {
 		writeAPIError(writer, http.StatusMethodNotAllowed, "feature manifest is read-only")

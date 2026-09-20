@@ -35,14 +35,23 @@ func NewInspectionEngine(bridge MCPBridge) *InspectionEngine {
 
 func (e *InspectionEngine) InspectHost(ctx context.Context, userID, role, hostID string) InspectionResult {
 	result := InspectionResult{HostID: strings.TrimSpace(hostID), Status: "WARNING", Findings: []InspectionFinding{}, Tools: []string{}}
-	if e == nil || e.Bridge.Tools == nil || e.Bridge.Invoke == nil || result.HostID == "" {
+	if e == nil || (e.Bridge.Tools == nil && e.Bridge.ToolsFor == nil) || e.Bridge.Invoke == nil || result.HostID == "" {
 		result.Status = "ERROR"
 		result.Findings = append(result.Findings, InspectionFinding{Severity: "error", Status: "unavailable", Evidence: "inspection bridge is unavailable"})
 		return result
 	}
 	allow := [][]string{{"host.info", "linux.host.info"}, {"host.health"}, {"monitor.current"}, {"monitor.range"}, {"monitor.alerts"}, {"service.list", "linux.service.list"}, {"process.list", "linux.process.list"}, {"port.list"}, {"docker.list", "docker.container.list"}, {"task.list"}}
 	available := map[string]MCPTool{}
-	for _, tool := range e.Bridge.Tools(ctx) {
+	tools := []MCPTool{}
+	if e.Bridge.ToolsFor != nil {
+		// Diagnostics must use the same principal/host readiness gate as a
+		// provider request; the broad Tools fallback is only for embedded
+		// callers that do not have an actor context.
+		tools = e.Bridge.ToolsFor(ctx, userID, role, result.HostID, "diagnostic")
+	} else if e.Bridge.Tools != nil {
+		tools = e.Bridge.Tools(ctx)
+	}
+	for _, tool := range tools {
 		if tool.ReadOnly {
 			available[tool.Name] = tool
 		}

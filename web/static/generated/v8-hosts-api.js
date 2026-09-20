@@ -212,6 +212,7 @@
   function getSettings(options) { return request("/api/v8/settings/panel", options); }
   function saveSettings(payload, options) { return request("/api/v8/settings/panel", jsonOptions(Object.assign({}, options, { method: "PUT" }), payload)); }
   function getFeatures(options) { return request("/api/v8/features", options); }
+  function getRuntimeModules(options) { return request("/api/v8/runtime/modules" + querySuffix(options && options.query), options); }
   function listSoftwareCatalog(options) { return request("/api/v8/software/catalog", options); }
   function getSoftwareCompatibility(hostID, softwareID, version, options) { var query = { hostId: hostID, softwareId: softwareID }; if (version) query.version = version; return hostRequest("/api/v8/software/compatibility" + querySuffix(query), hostID, options); }
   function listInstalledSoftware(hostID, options) { return hostRequest("/api/v8/software/installed?hostId=" + encodeURIComponent(hostID), hostID, options); }
@@ -260,7 +261,7 @@
     listTransfers: listTransfers, createTransfer: createTransfer, getTransfer: getTransfer, startTransfer: startTransfer, resumeTransfer: resumeTransfer, cancelTransfer: cancelTransfer,
     listAudit: listAudit, getAuditRetention: getAuditRetention, pruneAuditRetention: pruneAuditRetention, listUsers: listUsers, createUser: createUser, updateUser: updateUser, resetUserPassword: resetUserPassword, deleteUser: deleteUser,
     listUserHosts: listUserHosts, grantUserHost: grantUserHost, revokeUserHost: revokeUserHost, getSettings: getSettings, saveSettings: saveSettings,
-    getFeatures: getFeatures,
+    getFeatures: getFeatures, getRuntimeModules: getRuntimeModules,
     listSoftwareCatalog: listSoftwareCatalog, getSoftwareCompatibility: getSoftwareCompatibility, listInstalledSoftware: listInstalledSoftware, preflightSoftware: preflightSoftware,
     listSoftwareTasks: listSoftwareTasks, createSoftwareTask: createSoftwareTask, getSoftwareTask: getSoftwareTask, startSoftwareTask: startSoftwareTask,
     cancelSoftwareTask: cancelSoftwareTask, getSoftwareTaskLogs: getSoftwareTaskLogs, getSoftwareTaskEvents: getSoftwareTaskEvents,
@@ -275,6 +276,6 @@
     getBackupOverview: getBackupOverview, listBackupArtifacts: listBackupArtifacts, getBackupArtifact: getBackupArtifact, downloadBackupArtifact: downloadBackupArtifact, createBackupArtifact: createBackupArtifact, verifyBackupArtifact: verifyBackupArtifact, deleteBackupArtifact: deleteBackupArtifact,
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
-    contractHash: "e9a3c3014eb73f0d61273b6ca295e64ba2ed44d2968005b6436f505cf156c64b"
+    contractHash: "828d4eec116e069c4ca54c0015bb55f6bab7e001a57f472ee354c76cfdac91b2"
   });
 })(globalThis);

@@ -1,0 +1,14 @@
+version: v8
+name: runtime
+routes:
+  - name: runtime.modules
+    method: GET
+    path: /api/v8/runtime/modules
+    response: V8ModuleReadinessList
+    permission: authenticated
+schema:
+  V8ModuleReadinessList:
+    fields:
+      success: boolean
+      hostId: string
+      modules: object[]
