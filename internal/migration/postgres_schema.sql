@@ -368,6 +368,7 @@ ALTER TABLE ai_memory_entries ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
 CREATE INDEX IF NOT EXISTS ai_memory_user_scope_updated ON ai_memory_entries(user_id, scope, updated_at DESC);
 CREATE INDEX IF NOT EXISTS ai_memory_scope_target_updated ON ai_memory_entries(user_id, scope, host_id, project_id, task_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS ai_memory_expiry ON ai_memory_entries(user_id, expires_at, deleted_at);
+ALTER TABLE ai_memory_entries DROP CONSTRAINT IF EXISTS ai_memory_entries_user_id_scope_host_id_project_id_task_id_memory_key_key;
 DROP INDEX IF EXISTS ai_memory_scope_key;
 CREATE UNIQUE INDEX IF NOT EXISTS ai_memory_scope_key ON ai_memory_entries(user_id, scope, scope_id, host_id, project_id, task_id, memory_key);
 CREATE TABLE IF NOT EXISTS ai_conversation_summaries (
