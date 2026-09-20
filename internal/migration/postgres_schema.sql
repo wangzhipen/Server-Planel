@@ -39,6 +39,14 @@ COMMIT;
 
 -- V1.1 runtime expansion: tables and invariants required by all active modules.
 BEGIN;
+-- The plugin table is referenced by the compatibility columns below.  Keep
+-- its base definition before those ALTER statements so a fresh PostgreSQL
+-- database can apply the schema in one transaction.
+CREATE TABLE IF NOT EXISTS plugins (
+ id text PRIMARY KEY, name text NOT NULL, version text NOT NULL, author text NOT NULL DEFAULT '',
+ description text NOT NULL DEFAULT '', dependencies text NOT NULL DEFAULT '', source text NOT NULL DEFAULT '',
+ enabled boolean NOT NULL, built_in boolean NOT NULL, installed boolean NOT NULL DEFAULT true, updated_at timestamptz NOT NULL
+);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'active';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_required boolean NOT NULL DEFAULT false;

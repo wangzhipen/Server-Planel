@@ -19,3 +19,16 @@ func TestCheckedInSchemaMatchesRuntimeVersionAndAIPlanTable(t *testing.T) {
 		t.Fatalf("PostgreSQL schema does not record runtime version %d", CurrentSchemaVersion)
 	}
 }
+
+func TestCheckedInSchemaCreatesPluginTableBeforeCompatibilityAlterations(t *testing.T) {
+	body, err := os.ReadFile("../../internal/migration/postgres_schema.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := string(body)
+	create := strings.Index(schema, "CREATE TABLE IF NOT EXISTS plugins")
+	alter := strings.Index(schema, "ALTER TABLE plugins ADD COLUMN IF NOT EXISTS")
+	if create < 0 || alter < 0 || create > alter {
+		t.Fatal("plugins base table must be created before compatibility ALTER statements")
+	}
+}
