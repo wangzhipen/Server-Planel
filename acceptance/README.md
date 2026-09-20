@@ -16,6 +16,17 @@ Available phases are `preflight`, `postgres`, `bootstrap`, `monitoring`,
 `security`, and `all`. The runner writes a run-scoped `summary.json` and
 sanitized evidence under `<OutputRoot>/<run-id>/`.
 
+Phase A only performs read-only inventory by default. After reviewing both
+inventories, pass `-CreateMarkers` explicitly to write the role marker on the
+two allowlisted disposable hosts; no other destructive operation is implied.
+
+The acceptance-only Go transport (`cmd/panel-acceptance`) supports `inventory`,
+`marker`, `upload`, and `download`. File transfer is restricted to regular
+files below `/tmp/server-panel-acceptance`, rejects traversal and symbolic-link
+targets, and enforces a 64 MiB limit. Credentials are read only from the
+short-lived `SP_ACCEPT_<ALIAS>_USER` and `SP_ACCEPT_<ALIAS>_PASSWORD`
+environment variables; they are never written to evidence.
+
 The runner never connects to an unlisted target and refuses destructive phases
 unless the lab configuration explicitly states `isProduction: false` and
 requires an acceptance marker. A result is `PASS_REAL` only when a real lab

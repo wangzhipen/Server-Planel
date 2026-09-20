@@ -4,7 +4,8 @@ param(
     [string]$Phase = 'preflight',
     [string]$ConfigPath = '',
     [string]$OutputRoot = '',
-    [string]$RunId = ''
+    [string]$RunId = '',
+    [switch]$CreateMarkers
 )
 
 $ErrorActionPreference = 'Stop'
@@ -88,6 +89,30 @@ function Read-LabSafety {
     return [ordered]@{ exists = $true; safe = $true; reason = '' }
 }
 
+function Invoke-RemotePhaseA {
+    param([string]$Alias, [ValidateSet('inventory', 'marker')][string]$Action, [string]$Role = '')
+    $args = @('run', './cmd/panel-acceptance', '-action', $Action, '-host', $Alias)
+    if ($Role) { $args += @('-role', $Role) }
+    $raw = & go @args 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) {
+        Add-Result ('REAL-' + $Alias.ToUpperInvariant() + '-' + $Action.ToUpperInvariant()) 'FAIL' $Alias 'Acceptance transport process failed without recording command output.' 'TRANSPORT_PROCESS_FAILED'
+        return $false
+    }
+    try { $response = $raw | ConvertFrom-Json } catch {
+        Add-Result ('REAL-' + $Alias.ToUpperInvariant() + '-' + $Action.ToUpperInvariant()) 'FAIL' $Alias 'Acceptance transport returned invalid JSON.' 'TRANSPORT_INVALID_OUTPUT'
+        return $false
+    }
+    if ($response.status -ne 'PASS_REAL') {
+        $code = if ($response.errorCode) { [string]$response.errorCode } else { 'TRANSPORT_FAILED' }
+        Add-Result ('REAL-' + $Alias.ToUpperInvariant() + '-' + $Action.ToUpperInvariant()) 'FAIL' $Alias ('Acceptance transport failed: ' + $code) $code
+        return $false
+    }
+    $evidencePath = Join-Path $runRoot ('preflight/' + $Alias + '-' + $Action + '.json')
+    Write-SafeJson $evidencePath $response
+    Add-Result ('REAL-' + $Alias.ToUpperInvariant() + '-' + $Action.ToUpperInvariant()) 'PASS_REAL' $Alias ('Sanitized evidence: ' + $evidencePath) ''
+    return $true
+}
+
 function Invoke-Preflight {
     $names = @('docker', 'podman', 'wsl', 'wsl.exe', 'ssh', 'scp', 'postgres', 'psql', 'pg_dump', 'pg_restore', 'prometheus', 'kubectl', 'kind', 'minikube', 'vboxmanage', 'vmrun')
     foreach ($name in $names) {
@@ -118,6 +143,34 @@ function Invoke-Preflight {
             'Command discovered by Get-Command: ' + $entry.Value.source
         }
         Add-Result ('PRE-CAP-' + $entry.Key.Replace('.', '-')) $status 'local build host' $evidence $errorCode
+    }
+    $credentialsPresent = @('WEB01', 'LB01' | ForEach-Object {
+        [bool][Environment]::GetEnvironmentVariable(("SP_ACCEPT_{0}_USER" -f $_)) -and [bool][Environment]::GetEnvironmentVariable(("SP_ACCEPT_{0}_PASSWORD" -f $_))
+    })
+    if ($lab.safe -and ($credentialsPresent -contains $true)) {
+        foreach ($target in @(@{Alias='web01'; Role='PANEL_NODE'}, @{Alias='lb01'; Role='MANAGED_LINUX_NODE'})) {
+            if (-not [bool][Environment]::GetEnvironmentVariable(("SP_ACCEPT_{0}_PASSWORD" -f $target.Alias.ToUpperInvariant()))) {
+                Add-Result ('REAL-' + $target.Alias.ToUpperInvariant() + '-CONNECTIVITY') 'ENV_LIMITATION' $target.Alias 'Credential environment variable is missing; no connection attempted.' 'CREDENTIAL_MISSING'
+                continue
+            }
+            $inventoryOk = Invoke-RemotePhaseA $target.Alias 'inventory'
+            if ($inventoryOk) {
+                $inventoryPath = Join-Path $runRoot ('preflight/' + $target.Alias + '-inventory.json')
+                $inventory = Get-Content -Raw -LiteralPath $inventoryPath | ConvertFrom-Json
+                $markerPresent = $inventory.output -match '---PANEL_MARKER---\s*SERVER_PANEL_ACCEPTANCE_ONLY'
+                if ($markerPresent) {
+                    Add-Result ('REAL-' + $target.Alias.ToUpperInvariant() + '-MARKER') 'PASS_REAL' $target.Alias 'Acceptance marker was present in read-only inventory.' ''
+                } elseif ($CreateMarkers) {
+                    [void](Invoke-RemotePhaseA $target.Alias 'marker' $target.Role)
+                } else {
+                    Add-Result ('REAL-' + $target.Alias.ToUpperInvariant() + '-MARKER') 'ENV_LIMITATION' $target.Alias 'Acceptance marker is missing; rerun with -CreateMarkers after reviewing inventory.' 'MARKER_MISSING'
+                }
+            }
+        }
+    } else {
+        foreach ($target in @('web01', 'lb01')) {
+            Add-Result ('REAL-' + $target.ToUpperInvariant() + '-CONNECTIVITY') 'ENV_LIMITATION' $target 'Disposable lab credentials were not supplied through environment; no connection attempted.' 'CREDENTIAL_MISSING'
+        }
     }
 }
 
