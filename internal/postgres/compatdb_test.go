@@ -1,6 +1,9 @@
 package postgres
 
-import "testing"
+import (
+	"database/sql/driver"
+	"testing"
+)
 
 func TestRewriteSQLTranslatesLegacyDialectLiterals(t *testing.T) {
 	query := rewriteSQL(`UPDATE v88_backup_artifacts SET locked=0,lock_acquired_at='' WHERE id=? AND locked=1`)
@@ -20,5 +23,22 @@ func TestRewriteSQLNumbersPlaceholdersAcrossQuotedSegments(t *testing.T) {
 	query := rewriteSQL(`INSERT INTO tasks(name,message,source) VALUES(?, 'literal ?', ?)`)
 	if query != `INSERT INTO tasks(name,message,source) VALUES($1, 'literal ?', $2)` {
 		t.Fatalf("rewritten placeholders=%q", query)
+	}
+}
+
+func TestNormalizeArgsMapsWideInsertBooleanColumns(t *testing.T) {
+	query := rewriteSQL(`INSERT INTO hosts (id,name,address,ssh_port,rdp_port,os,environment,monitor_type,connection_mode,credential_id,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+	args := make([]driver.NamedValue, 13)
+	for i := range args {
+		args[i] = driver.NamedValue{Ordinal: i + 1, Value: i}
+	}
+	args[10].Value = 1
+	args[2].Value = 1 // address is deliberately numeric here; it must stay numeric.
+	normalizeArgs(query, args)
+	if enabled, ok := args[10].Value.(bool); !ok || !enabled {
+		t.Fatalf("enabled argument was not converted to bool: %#v", args[10].Value)
+	}
+	if address, ok := args[2].Value.(int); !ok || address != 1 {
+		t.Fatalf("non-boolean argument was converted unexpectedly: %#v", args[2].Value)
 	}
 }

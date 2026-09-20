@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -165,6 +166,8 @@ var noCaseEquality = regexp.MustCompile(`(?i)([a-z_][a-z0-9_.]*)\s*=\s*(\$[0-9]+
 var noCaseOrder = regexp.MustCompile(`(?i)([a-z_][a-z0-9_.]*)\s+COLLATE\s+NOCASE`)
 var boolLiteral = regexp.MustCompile(`(?i)\b(enabled|installed|built_in|frontend|backend|cancel_requested|locked|cancellable|managed|official|healthy|optional|secret|streaming|success|rollback_available)\s*(=|<>|!=)\s*([01])\b`)
 var nullTimestampLiteral = regexp.MustCompile(`(?i)\b(lock_acquired_at)\s*=\s*''`)
+var insertColumns = regexp.MustCompile(`(?is)\binsert\s+into\s+[^\s(]+\s*\(([^)]*)\)\s*values\s*\(([^)]*)\)`)
+var assignmentParameter = regexp.MustCompile(`(?i)\b([a-z_][a-z0-9_]*)\s*=\s*\$(\d+)`)
 
 // rewriteSQL handles the small, audited compatibility surface shared by the
 // pre-cutover repositories. It never interpolates a user value.
@@ -279,27 +282,54 @@ func normalizeArgs(query string, args []driver.NamedValue) []driver.NamedValue {
 	// PostgreSQL accepts bool parameters for BOOLEAN columns. Legacy stores
 	// encode booleans as 0/1, so convert only when the SQL context names a
 	// known boolean column; numeric progress/ports remain integers.
-	lower := strings.ToLower(query)
-	known := []string{"enabled", "cancel_requested", "password_reset_required", "optional", "secret", "read_only", "streaming", "success", "built_in", "installed", "managed", "healthy"}
+	known := []string{"enabled", "cancel_requested", "password_reset_required", "optional", "secret", "read_only", "streaming", "success", "built_in", "installed", "managed", "healthy", "frontend", "backend", "cancellable", "official", "rollback_available"}
+	boolOrdinals := boolParameterOrdinals(query, known)
 	for i := range args {
 		value, ok := args[i].Value.(int)
 		if !ok || (value != 0 && value != 1) {
 			continue
 		}
-		marker := fmt.Sprintf("$%d", args[i].Ordinal)
-		pos := strings.Index(lower, marker)
-		if pos < 0 {
-			continue
-		}
-		window := lower[max(0, pos-64):min(len(lower), pos+64)]
-		for _, name := range known {
-			if strings.Contains(window, name) {
-				args[i].Value = value == 1
-				break
-			}
+		if boolOrdinals[args[i].Ordinal] {
+			args[i].Value = value == 1
 		}
 	}
 	return args
+}
+
+// boolParameterOrdinals identifies positional parameters that target boolean
+// columns. The previous context-window heuristic failed for wide INSERTs
+// where the column name was more than 64 bytes away from its VALUES marker;
+// that made PostgreSQL reject an otherwise valid legacy 0/1 value. Keep the
+// conversion restricted to the audited boolean column list so ports/counts
+// remain numeric.
+func boolParameterOrdinals(query string, known []string) map[int]bool {
+	knownSet := make(map[string]bool, len(known))
+	for _, name := range known {
+		knownSet[strings.ToLower(name)] = true
+	}
+	result := map[int]bool{}
+	if match := insertColumns.FindStringSubmatch(query); len(match) == 3 {
+		columns := strings.Split(match[1], ",")
+		values := strings.Split(match[2], ",")
+		for i := 0; i < len(columns) && i < len(values); i++ {
+			column := strings.ToLower(strings.TrimSpace(columns[i]))
+			marker := strings.TrimSpace(values[i])
+			if !knownSet[column] || !strings.HasPrefix(marker, "$") {
+				continue
+			}
+			if ordinal, err := strconv.Atoi(strings.TrimPrefix(marker, "$")); err == nil {
+				result[ordinal] = true
+			}
+		}
+	}
+	for _, match := range assignmentParameter.FindAllStringSubmatch(query, -1) {
+		if knownSet[strings.ToLower(match[1])] {
+			if ordinal, err := strconv.Atoi(match[2]); err == nil {
+				result[ordinal] = true
+			}
+		}
+	}
+	return result
 }
 
 func max(a, b int) int {
