@@ -34,9 +34,10 @@ LDFLAGS="-X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.Build
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o "$OUT/server-panel" ./cmd/panel
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o "$OUT/server-panel-agent" ./cmd/agent
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$OUT/server-panel-migrate" ./cmd/panel-migrate
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$OUT/server-panel-admin" ./cmd/panel-admin
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$OUT/server-panelctl" ./cmd/panelctl
 cp -R web "$OUT/web"
-sha256sum "$OUT/server-panel" "$OUT/server-panel-agent" "$OUT/server-panel-migrate" "$OUT/server-panelctl" > "$OUT/SHA256SUMS"
+sha256sum "$OUT/server-panel" "$OUT/server-panel-agent" "$OUT/server-panel-migrate" "$OUT/server-panel-admin" "$OUT/server-panelctl" > "$OUT/SHA256SUMS"
 printf '%s\n' "$VERSION" > "$OUT/VERSION"
 printf '{"version":"%s","commit":"%s","buildTime":"%s","binaryHash":"%s","frontendHash":"%s","contractHash":"%s","featureManifestHash":"%s","schemaVersion":%s,"agentProtocol":"v8"}\n' "$VERSION" "$COMMIT" "$BUILD_TIME" "$(sha256sum "$OUT/server-panel" | awk '{print $1}')" "$FRONTEND_HASH" "$CONTRACT_HASH" "$FEATURE_HASH" "$SCHEMA_VERSION" > "$OUT/release-manifest.json"
 go run ./cmd/releasegate -root "$OUT"
