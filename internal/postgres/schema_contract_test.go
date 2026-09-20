@@ -43,3 +43,13 @@ func TestCheckedInSchemaIncludesRuntimeHostPermissionTable(t *testing.T) {
 		t.Fatal("PostgreSQL runtime schema is missing user_host_permissions")
 	}
 }
+
+func TestCheckedInSchemaIncludesDatabaseBackupTable(t *testing.T) {
+	body, err := os.ReadFile("../../internal/migration/postgres_schema.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), "CREATE TABLE IF NOT EXISTS database_backups") {
+		t.Fatal("PostgreSQL runtime schema is missing database_backups")
+	}
+}
