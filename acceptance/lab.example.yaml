@@ -1,0 +1,34 @@
+# Copy to lab.local.yaml. This file is metadata only; never add secrets.
+isProduction: false
+acceptanceMarkerRequired: true
+
+panel:
+  address: http://127.0.0.1:18141
+
+postgres:
+  mode: disposable
+  address: 127.0.0.1:5432
+
+prometheus:
+  mode: disposable
+  address: http://127.0.0.1:9090
+
+linuxHosts:
+  - role: agent
+    acceptanceMarker: /etc/server-panel-acceptance
+  - role: ssh-only
+    acceptanceMarker: /etc/server-panel-acceptance
+
+offlineHost:
+  enabled: false
+
+provider:
+  enabled: false
+
+browser:
+  enabled: false
+
+kubernetes:
+  enabled: false
+
+# Secrets belong in environment variables or a secret manager, never here.

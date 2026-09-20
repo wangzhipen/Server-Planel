@@ -22,3 +22,5 @@ __pycache__/
 *.pyc
 .ui-review-diff.txt
 tmp-server-panel-agent-*
+acceptance-results/**
+acceptance/lab.local.yaml

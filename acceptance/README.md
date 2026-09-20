@@ -1,0 +1,32 @@
+# V1.1 Acceptance Lab
+
+This directory defines the disposable, non-production acceptance contract. It
+does not contain credentials or a preconfigured target. Copy
+`lab.example.yaml` to `lab.local.yaml`, set only non-secret lab metadata, and
+provide secrets through the environment or an approved secret store.
+
+Run the reusable harness from the repository root:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run-v1.1-real-acceptance.ps1 -Phase preflight -OutputRoot $env:TEMP\server-panel-acceptance
+```
+
+Available phases are `preflight`, `postgres`, `bootstrap`, `monitoring`,
+`agent`, `software`, `offline`, `ai`, `ai-ops`, `kubernetes`, `browser`,
+`security`, and `all`. The runner writes a run-scoped `summary.json` and
+sanitized evidence under `<OutputRoot>/<run-id>/`.
+
+The runner never connects to an unlisted target and refuses destructive phases
+unless the lab configuration explicitly states `isProduction: false` and
+requires an acceptance marker. A result is `PASS_REAL` only when a real lab
+probe has executed; missing tools, missing resources, missing marker, or
+missing lab configuration are `ENV_LIMITATION`, never automatic success.
+
+Exit codes:
+
+- `0`: every requested probe is `PASS_REAL`.
+- `1`: at least one probe is `FAIL`.
+- `2`: the requested phase could not run because the lab is unavailable or unsafe.
+
+The example topology is intentionally Linux-first. Windows, multi-node
+Kubernetes, and Maxwell remain optional and must be reported separately.
