@@ -197,6 +197,9 @@ async function readStream(
     } else if ([
       "accepted",
       "provider_resolving",
+      "memory_loading",
+      "capability_check",
+      "tools_running",
       "collecting_context",
       "context_ready",
       "provider_request",
@@ -281,6 +284,21 @@ export function AIAssistantPage({
     [],
     { passSignal: true, dedupKey: "ai-conversations" },
   );
+  const memories = useV8Query(
+    (signal) =>
+      v8Api
+        .listAIMemory({
+          query: { hostId: selectedHostId || undefined, limit: 20 },
+          signal,
+        })
+        .then((response) => requireSuccess(response, t("ai.requestFailed"))),
+    [selectedHostId],
+    {
+      passSignal: true,
+      dedupKey: `ai-memory:${selectedHostId || "all"}`,
+      cacheTtlMs: 5000,
+    },
+  );
   const [messages, setMessages] = useState<ChatMessage[]>([
     { role: "system", content: t("ai.systemMessage") },
   ]);
@@ -300,6 +318,7 @@ export function AIAssistantPage({
     title: string;
   } | null>(null);
   const [conversationActionBusy, setConversationActionBusy] = useState(false);
+  const [memoryActionBusy, setMemoryActionBusy] = useState("");
   const [pageContext, setPageContext] = useState<RouteKey>(initialContext);
   const [pageSource, setPageSource] = useState(initialSource);
   const abortRef = useRef<AbortController | null>(null);
@@ -338,6 +357,9 @@ export function AIAssistantPage({
         provider_resolving: t("ai.resolvingProvider"),
         collecting_context: t("ai.collectingContext"),
         context_ready: t("ai.contextReady"),
+        memory_loading: t("ai.loadingMemory"),
+        capability_check: t("ai.checkingCapabilities"),
+        tools_running: t("ai.runningTool"),
         provider_request: t("ai.waitingModel"),
         tool_running: t("ai.runningTool"),
         connecting: t("ai.waitingModel"),
@@ -804,6 +826,10 @@ export function AIAssistantPage({
         model: activeModel,
         providerId,
         reasoning: false,
+        requestId:
+          typeof globalThis.crypto?.randomUUID === "function"
+            ? globalThis.crypto.randomUUID()
+            : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
       };
       const response = await v8Api.chatAI(payload, {
         signal: controller.signal,
@@ -933,6 +959,21 @@ export function AIAssistantPage({
         ...current.slice(pendingIndex + 1),
       ];
     });
+  }
+
+  async function deleteMemory(memoryID: string) {
+    if (!memoryID || memoryActionBusy) return;
+    setMemoryActionBusy(memoryID);
+    try {
+      const response = await v8Api.deleteAIMemory(memoryID);
+      requireSuccess(response, t("ai.memoryDeleteFailed"));
+      toast(t("ai.memoryDeleted"));
+      memories.reload();
+    } catch (error) {
+      toast(t("ai.memoryDeleteFailed"), errorMessage(error, t));
+    } finally {
+      setMemoryActionBusy("");
+    }
   }
 
   async function confirmTool(token: string, tool: string, risk?: string, hostId?: string) {
@@ -1393,6 +1434,41 @@ export function AIAssistantPage({
                   })}
                 </p>
               ) : null}
+              <div className="mt-4 space-y-2 border-t pt-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-medium">{t("ai.memoryTitle")}</p>
+                    <p className="text-[11px] text-muted-foreground">{t("ai.memoryDescription")}</p>
+                  </div>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => memories.reload()} disabled={Boolean(memories.loading)}>
+                    {memories.loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
+                    <span className="sr-only">{t("actions.reload")}</span>
+                  </Button>
+                </div>
+                {memories.error ? (
+                  <p className="text-xs text-amber-700">{t("ai.memoryUnavailable")}</p>
+                ) : (memories.data?.memories || []).length === 0 ? (
+                  <p className="text-xs text-muted-foreground">{t("ai.memoryEmpty")}</p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {(memories.data?.memories || []).slice(0, 8).map((item) => {
+                      const id = String(item.id || item.ID || "");
+                      return (
+                        <div key={id} className="flex items-start gap-2 rounded-md border px-2 py-1.5 text-xs">
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-medium">{String(item.key || item.type || t("ai.memoryItem"))}</p>
+                            <p className="break-words text-muted-foreground">{String(item.value || "")}</p>
+                            <p className="mt-0.5 text-[10px] text-muted-foreground">{String(item.scope || "")} · {String(item.source || "")}</p>
+                          </div>
+                          <Button type="button" size="icon" variant="ghost" className="h-7 w-7 shrink-0" aria-label={t("ai.memoryDelete")} onClick={() => void deleteMemory(id)} disabled={!id || Boolean(memoryActionBusy)}>
+                            {memoryActionBusy === id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5 text-red-600" />}
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </CardContent>
           </Card>
         </div>

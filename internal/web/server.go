@@ -984,12 +984,18 @@ func v8RoutePermission(path, method string) (string, bool) {
 			if method == http.MethodGet || method == http.MethodPost {
 				return "authenticated", true
 			}
+		case "/api/v8/ai/memory":
+			if method == http.MethodGet { return "authenticated", true }
 		}
 		if strings.HasPrefix(path, "/api/v8/ai/conversations/") {
 			parts := strings.Split(strings.TrimPrefix(path, "/api/v8/ai/conversations/"), "/")
 			if len(parts) == 1 && (method == http.MethodGet || method == http.MethodPatch || method == http.MethodDelete) {
 				return "authenticated", true
 			}
+		}
+		if strings.HasPrefix(path, "/api/v8/ai/memory/") {
+			parts := strings.Split(strings.TrimPrefix(path, "/api/v8/ai/memory/"), "/")
+			if len(parts) == 1 && parts[0] != "" && method == http.MethodDelete { return "authenticated", true }
 		}
 		if strings.HasPrefix(path, "/api/v8/ai/providers/") {
 			parts := strings.Split(strings.TrimPrefix(path, "/api/v8/ai/providers/"), "/")

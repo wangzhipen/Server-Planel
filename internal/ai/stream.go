@@ -65,6 +65,59 @@ type streamEvent struct {
 	Result    any    `json:"result,omitempty"`
 	RequestID string `json:"requestId,omitempty"`
 	ElapsedMS int64  `json:"elapsedMs,omitempty"`
+	Stage     string `json:"stage,omitempty"`
+}
+
+// streamSink serializes SSE writes and emits a transport-level keepalive while
+// a slow read tool or provider holds the request open. Keepalives contain no
+// assistant content and stop as soon as the request context is canceled.
+type streamSink struct {
+	mu   sync.Mutex
+	w    io.Writer
+	ctx  context.Context
+	done chan struct{}
+}
+
+func newStreamSink(ctx context.Context, w io.Writer) *streamSink {
+	s := &streamSink{w: w, ctx: ctx, done: make(chan struct{})}
+	go func() {
+		ticker := time.NewTicker(15 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				s.mu.Lock()
+				_, _ = io.WriteString(s.w, ": v8-ping\n\n")
+				if flusher, ok := s.w.(interface{ Flush() }); ok {
+					flusher.Flush()
+				}
+				s.mu.Unlock()
+			case <-ctx.Done():
+				return
+			case <-s.done:
+				return
+			}
+		}
+	}()
+	return s
+}
+
+func (s *streamSink) Close() {
+	if s != nil {
+		close(s.done)
+	}
+}
+func (s *streamSink) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.w.Write(p)
+}
+func (s *streamSink) Flush() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if flusher, ok := s.w.(interface{ Flush() }); ok {
+		flusher.Flush()
+	}
 }
 
 func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, output io.Writer) (err error) {
@@ -74,10 +127,28 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if strings.TrimSpace(userID) == "" || output == nil {
 		return ErrInvalid
 	}
+	input.UserID = userID
 	started := s.cfg.Now().UTC()
+	sink := newStreamSink(ctx, output)
+	defer sink.Close()
+	output = sink
+	if strings.TrimSpace(input.RequestID) == "" {
+		input.RequestID = requestID(ctx)
+	}
+	if requestID(ctx) == "" && strings.TrimSpace(input.RequestID) != "" {
+		ctx = WithRequestID(ctx, input.RequestID)
+	}
+	if !s.beginRequest(input.RequestID) {
+		return ErrDuplicateRequest
+	}
+	defer s.endRequest(input.RequestID)
 	defer func() {
 		if err != nil && output != nil {
-			_ = s.emitStatus(ctx, output, started, "failed")
+			status := "failed"
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				status = "canceled"
+			}
+			_ = s.emitStatus(ctx, output, started, status)
 		}
 	}()
 	if len(input.Messages) == 0 || len(input.Messages) > maxChatMessages {
@@ -86,7 +157,16 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if err = s.emitStatus(ctx, output, started, "accepted"); err != nil {
 		return err
 	}
+	s.metric("server_panel_ai_requests_total", 1, true)
+	defer func() {
+		if s.cfg.Metric != nil {
+			_ = s.cfg.Metric("server_panel_ai_request_duration_seconds", time.Since(started).Seconds(), nil, false)
+		}
+	}()
 	if err = s.emitStatus(ctx, output, started, "context_prepare"); err != nil {
+		return err
+	}
+	if err = s.emitStatus(ctx, output, started, "memory_loading"); err != nil {
 		return err
 	}
 	providerID := strings.TrimSpace(input.ProviderID)
@@ -115,36 +195,18 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		return ErrInvalid
 	}
 	_ = providerReasoning
-	messages := make([]map[string]string, 0, len(input.Messages)+1)
-	system := systemPrompt(input.Reasoning)
-	if s.cfg.Context != nil && (input.HostID != "" || strings.TrimSpace(input.ContextType) != "") {
-		if err = s.emitStatus(ctx, output, started, "collecting_context"); err != nil {
-			return err
-		}
-		contextText, contextErr := s.cfg.Context(ctx, input.UserID, input.UserRole, input.HostID, input.ContextType)
-		if contextErr != nil {
-			return contextErr
-		}
-		envelope, encodeErr := encodeAIContext(newAIContext(input.UserID, input.UserRole, input.HostID, input.ContextType, contextText, s.cfg.Now()))
-		if encodeErr != nil {
-			return encodeErr
-		}
-		system += "\n\n<untrusted_platform_context>\n" + envelope + "\n</untrusted_platform_context>"
-		if err = s.emitStatus(ctx, output, started, "context_ready"); err != nil {
-			return err
-		}
+	if err = s.emitStatus(ctx, output, started, "collecting_context"); err != nil {
+		return err
 	}
-	messages = append(messages, map[string]string{"role": "system", "content": system})
-	for _, item := range input.Messages {
-		role := strings.TrimSpace(item.Role)
-		if role != "user" && role != "assistant" {
-			return ErrInvalid
-		}
-		content := strings.TrimSpace(item.Content)
-		if content == "" || len(content) > maxMessageChars {
-			return ErrInvalid
-		}
-		messages = append(messages, map[string]string{"role": role, "content": content})
+	toolsForContext := s.availableTools(ctx, userID, input)
+	builder := AIContextBuilder{Memory: s.memory, Summary: s.summary, Budget: DefaultContextBudget, Context: s.cfg.Context}
+	built, buildErr := builder.Build(ctx, AIContextBuildRequest{UserID: input.UserID, Role: input.UserRole, HostID: input.HostID, Page: input.ContextType, Messages: input.Messages, ConversationID: input.ConversationID, Query: input.Messages[len(input.Messages)-1].Content, Reasoning: input.Reasoning, Tools: toolsForContext})
+	if buildErr != nil {
+		return buildErr
+	}
+	messages := built.Messages
+	if err = s.emitStatus(ctx, output, started, "context_ready"); err != nil {
+		return err
 	}
 	if input.Messages[len(input.Messages)-1].Role != "user" {
 		return ErrInvalid
@@ -153,12 +215,26 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		if err := s.validateConversationHost(ctx, userID, input.ConversationID, input.HostID); err != nil {
 			return err
 		}
-		if _, err := s.AddMessage(ctx, userID, input.ConversationID, Message{Role: "user", Content: input.Messages[len(input.Messages)-1].Content, Model: model, ProviderID: providerID, HostID: input.HostID, ContextType: input.ContextType}); err != nil {
-			return err
+		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		_, persistErr := s.AddMessage(persistCtx, userID, input.ConversationID, Message{Role: "user", Content: input.Messages[len(input.Messages)-1].Content, Model: model, ProviderID: providerID, HostID: input.HostID, ContextType: input.ContextType})
+		cancel()
+		if persistErr != nil {
+			return persistErr
 		}
 	}
+	// Explicit memory is best-effort and policy-checked. A rejected secret or a
+	// storage outage must never turn an otherwise valid chat into a failure.
+	if _, rememberErr := s.RememberExplicit(context.WithoutCancel(ctx), userID, input.HostID, input.Messages[len(input.Messages)-1].Content); rememberErr != nil && s.cfg.Trace != nil {
+		s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "memory_degraded", ElapsedMS: time.Since(started).Milliseconds()})
+	}
 	if s.mcp.Invoke != nil {
-		if tools := s.availableTools(ctx, userID, input); len(tools) > 0 {
+		if err = s.emitStatus(ctx, output, started, "capability_check"); err != nil {
+			return err
+		}
+		if tools := toolsForContext; len(tools) > 0 {
+			if err = s.emitStatus(ctx, output, started, "tools_running"); err != nil {
+				return err
+			}
 			if capability, known := s.ProviderCapability(ctx, providerID, model); known && !capability.Tools {
 				return s.streamWithFallbackMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, deferredRedact)
 			}
@@ -209,7 +285,7 @@ func (s *Service) emitStatus(ctx context.Context, output io.Writer, started time
 	if s != nil && s.cfg.Trace != nil {
 		s.cfg.Trace(ctx, event)
 	}
-	return writeEvent(output, streamEvent{Type: "status", Status: status, RequestID: event.RequestID, ElapsedMS: event.ElapsedMS})
+	return writeEvent(output, streamEvent{Type: "status", Status: status, Stage: strings.ToUpper(status), RequestID: event.RequestID, ElapsedMS: event.ElapsedMS})
 }
 
 func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input ChatRequest, baseURL, apiKey, model, providerID string, messages []map[string]string, output io.Writer, started time.Time, redact func(error) error) error {
@@ -443,6 +519,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			} else {
 				toolContent = mcp.FilterSensitive(result)
 			}
+			toolContent = boundedToolResult(toolContent, 12000)
 			lifecycle := "tool.completed"
 			if confirmation.Token != "" {
 				lifecycle = "confirmation_required"
@@ -609,6 +686,7 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 		} else {
 			toolContent = mcp.FilterSensitive(result)
 		}
+		toolContent = boundedToolResult(toolContent, 12000)
 		lifecycle := "tool.completed"
 		if confirmation.Token != "" {
 			lifecycle = "confirmation_required"
@@ -701,6 +779,19 @@ func (s *Service) persistAssistant(ctx context.Context, userID string, input Cha
 	}
 	if err := s.RecordUsage(persistCtx, usageRecord{UserID: userID, ConversationID: input.ConversationID, MessageID: message.ID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: true, CreatedAt: s.cfg.Now().UTC()}); err != nil {
 		return fmt.Errorf("persist AI usage: %w", err)
+	}
+	// Summaries are an optimization layer. A summary failure is traced as
+	// degraded but never changes an already successful provider response.
+	if s.summary != nil {
+		if messages, listErr := listMessages(persistCtx, s.db, userID, input.ConversationID, 40, 0); listErr == nil {
+			if summary := BuildBoundedSummary(messages, input.HostID); summary != "" {
+				if _, summaryErr := s.summary.Upsert(persistCtx, ConversationSummary{UserID: userID, ConversationID: input.ConversationID, Summary: summary, Version: 1}); summaryErr != nil && s.cfg.Trace != nil {
+					s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "summary_degraded", ElapsedMS: time.Since(started).Milliseconds()})
+				}
+			}
+		} else if s.cfg.Trace != nil {
+			s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "summary_degraded", ElapsedMS: time.Since(started).Milliseconds()})
+		}
 	}
 	return nil
 }
@@ -1075,6 +1166,20 @@ func providerSafeToolContent(value any) any {
 		return copyValue
 	}
 	return value
+}
+
+func boundedToolResult(value any, limit int) any {
+	if limit <= 0 {
+		limit = 12000
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil || len(encoded) <= limit {
+		return value
+	}
+	// Keep the marker machine-readable and make it explicit to the model that
+	// the evidence is incomplete; never silently present a prefix as a full
+	// command/log result.
+	return map[string]any{"truncated": true, "output": string(encoded[:limit]), "originalBytes": len(encoded)}
 }
 
 // invokeTool keeps AI writes in the human-confirmed plan path. A provider can

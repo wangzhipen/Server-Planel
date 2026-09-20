@@ -1,0 +1,162 @@
+package ai
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"time"
+)
+
+// ContextBudget is deliberately smaller than any provider window. It prevents
+// a long-running conversation or an unexpectedly large tool result from
+// becoming an unbounded provider request.
+type ContextBudget struct {
+	SystemChars     int
+	RecentChars     int
+	SummaryChars    int
+	MemoryChars     int
+	ToolSchemaChars int
+	EvidenceChars   int
+}
+
+var DefaultContextBudget = ContextBudget{SystemChars: 6000, RecentChars: 12000, SummaryChars: 7600, MemoryChars: 6000, ToolSchemaChars: 12000, EvidenceChars: 12000}
+
+type AIContextBuildRequest struct {
+	UserID         string
+	Role           string
+	HostID         string
+	ProjectID      string
+	TaskID         string
+	Page           string
+	Evidence       string
+	Messages       []ChatMessage
+	ConversationID string
+	Query          string
+	Reasoning      bool
+	Tools          []MCPTool
+}
+
+type AIContextBuildResult struct {
+	Messages          []map[string]string
+	MemoryCount       int
+	RecentCount       int
+	ToolCount         int
+	SummaryLoaded     bool
+	SummaryDegraded   bool
+	MemoryDegraded    bool
+	EvidenceTruncated bool
+}
+
+type AIContextBuilder struct {
+	Memory  *MemoryStore
+	Summary *SummaryStore
+	Budget  ContextBudget
+	Context func(context.Context, string, string, string, string) (string, error)
+}
+
+func (b *AIContextBuilder) Build(ctx context.Context, request AIContextBuildRequest) (AIContextBuildResult, error) {
+	budget := b.Budget
+	if budget.SystemChars <= 0 {
+		budget = DefaultContextBudget
+	}
+	system := truncate(systemPrompt(request.Reasoning), budget.SystemChars)
+	result := AIContextBuildResult{}
+	if b.Context != nil && (strings.TrimSpace(request.HostID) != "" || strings.TrimSpace(request.Page) != "") {
+		evidence, err := b.Context(ctx, request.UserID, request.Role, request.HostID, request.Page)
+		if err != nil {
+			return result, err
+		}
+		bounded := truncate(evidence, budget.EvidenceChars)
+		result.EvidenceTruncated = len(bounded) < len(evidence)
+		envelope, err := encodeAIContext(newAIContext(request.UserID, request.Role, request.HostID, request.Page, bounded, nowUTC()))
+		if err != nil {
+			return result, err
+		}
+		system += "\n\n<untrusted_platform_context>\n" + envelope + "\n</untrusted_platform_context>"
+	}
+	if b.Summary != nil && request.ConversationID != "" {
+		if summary, ok, err := b.Summary.Get(ctx, request.UserID, request.ConversationID); err != nil {
+			// Summary is an optimization and must never make chat unavailable.
+			// Keep the request usable when a migration is still in progress or
+			// the summary store is temporarily unavailable.
+			result.SummaryDegraded = true
+		} else if ok {
+			system += "\n\n<untrusted_conversation_summary>\n" + truncate(summary.Summary, budget.SummaryChars) + "\n</untrusted_conversation_summary>"
+			result.SummaryLoaded = true
+		}
+	}
+	if b.Memory != nil {
+		items, err := b.Memory.Retrieve(ctx, MemoryQuery{UserID: request.UserID, HostID: request.HostID, ProjectID: request.ProjectID, TaskID: request.TaskID, ConversationID: request.ConversationID, Query: request.Query, Limit: 12})
+		if err != nil {
+			// Memory is optional context. Do not turn a stale/missing memory
+			// table into a failed chat request.
+			result.MemoryDegraded = true
+		} else if len(items) > 0 {
+			var memory strings.Builder
+			for _, item := range items {
+				line := "- " + string(item.Type) + " [" + string(item.Evidence) + "]: " + item.Key + " = " + truncate(item.Value, 420) + "\n"
+				if memory.Len()+len(line) > budget.MemoryChars {
+					break
+				}
+				memory.WriteString(line)
+				result.MemoryCount++
+			}
+			if memory.Len() > 0 {
+				system += "\n\n<untrusted_relevant_memory>\n" + memory.String() + "</untrusted_relevant_memory>"
+			}
+		}
+	}
+	if len(request.Tools) > 0 {
+		var schemas strings.Builder
+		for _, tool := range request.Tools {
+			if result.ToolCount >= 16 {
+				break
+			}
+			encoded, _ := json.Marshal(tool.Parameters)
+			line := tool.Name + ": " + truncate(providerToolDescription(tool), 260) + " parameters=" + string(encoded) + "\n"
+			if schemas.Len()+len(line) > budget.ToolSchemaChars {
+				break
+			}
+			schemas.WriteString(line)
+			result.ToolCount++
+		}
+		if schemas.Len() > 0 {
+			system += "\n\n<authorized_v8_tools>\n" + schemas.String() + "</authorized_v8_tools>"
+		}
+	}
+	result.Messages = append(result.Messages, map[string]string{"role": "system", "content": truncate(system, budget.SystemChars+budget.SummaryChars+budget.MemoryChars+budget.ToolSchemaChars+budget.EvidenceChars)})
+	recent := boundedRecentMessages(request.Messages, budget.RecentChars)
+	result.RecentCount = len(recent)
+	result.Messages = append(result.Messages, recent...)
+	return result, nil
+}
+
+func boundedRecentMessages(messages []ChatMessage, budget int) []map[string]string {
+	if budget <= 0 {
+		budget = DefaultContextBudget.RecentChars
+	}
+	out := make([]map[string]string, 0, len(messages))
+	used := 0
+	for i := len(messages) - 1; i >= 0; i-- {
+		role := strings.TrimSpace(messages[i].Role)
+		if role != "user" && role != "assistant" {
+			continue
+		}
+		content := strings.TrimSpace(messages[i].Content)
+		if content == "" {
+			continue
+		}
+		content = truncate(content, maxMessageChars)
+		if used+len(content) > budget {
+			break
+		}
+		out = append(out, map[string]string{"role": role, "content": content})
+		used += len(content)
+	}
+	for left, right := 0, len(out)-1; left < right; left, right = left+1, right-1 {
+		out[left], out[right] = out[right], out[left]
+	}
+	return out
+}
+
+func nowUTC() (value time.Time) { return time.Now().UTC() }

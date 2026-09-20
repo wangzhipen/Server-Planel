@@ -150,6 +150,9 @@ try {
         Invoke-Step 'contract dirty check' { & go run ./cmd/contractgate }
         Invoke-Step 'V8-only source gate (changed surface)' { & go run ./cmd/v8onlygate }
         Invoke-Step 'module AI readiness gate (changed surface)' { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts/module-ai-readiness-gate.ps1') }
+        Invoke-Step 'AI memory security gate (changed surface)' { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts/ai-memory-security-gate.ps1') }
+        Invoke-Step 'AI context budget gate (changed surface)' { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts/ai-context-budget-gate.ps1') }
+        Invoke-Step 'AI streaming contract gate (changed surface)' { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts/ai-streaming-contract-gate.ps1') }
         Invoke-Step 'SQLite runtime gate (changed surface)' { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts/check-sqlite-runtime.ps1') }
         $gateTimer.Stop()
         Write-Host ("TOTAL FAST TIME: {0:n2}s" -f $gateTimer.Elapsed.TotalSeconds)
@@ -188,6 +191,9 @@ try {
     Invoke-Step 'contract gate' { & go run ./cmd/contractgate }
     Invoke-Step 'V8-only source gate' { & go run ./cmd/v8onlygate }
     Invoke-Step 'module AI readiness gate' { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts/module-ai-readiness-gate.ps1') }
+    Invoke-Step 'AI memory security gate' { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts/ai-memory-security-gate.ps1') }
+    Invoke-Step 'AI context budget gate' { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts/ai-context-budget-gate.ps1') }
+    Invoke-Step 'AI streaming contract gate' { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts/ai-streaming-contract-gate.ps1') }
     Invoke-Step 'SQLite runtime gate' { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts/check-sqlite-runtime.ps1') }
     Invoke-Step 'bootstrap security gate' { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts/bootstrap-security-gate.ps1') }
     $tunnelGateArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'scripts/tunnel-security-gate.ps1'))
