@@ -200,7 +200,15 @@ func MigrateSQLite(ctx context.Context, source *sql.DB, pool *pgxpool.Pool, sour
 			return report, err
 		}
 		if item.SourceRows > 0 && item.Verified {
-			report.OwnershipChecks += ownershipColumnCount(table)
+			if ownershipColumnCount(table) > 0 {
+				if ownershipErr := verifyOwnership(ctx, tx, table); ownershipErr != nil {
+					err = ownershipErr
+					report.Error = ownershipErr.Error()
+					report.FinishedAt = time.Now().UTC()
+					return report, err
+				}
+				report.OwnershipChecks++
+			}
 		}
 	}
 	if beforeDigest != "" {
@@ -433,9 +441,44 @@ func isTimestampColumn(column string) bool {
 
 func ownershipColumnCount(table string) int {
 	switch table {
-	case "users", "tasks", "audit_events", "notifications", "ai_conversations", "ai_messages", "ai_usage_records", "ai_memory_entries", "ai_tool_runs", "user_host_access":
+	case "users", "tasks", "audit_events", "notifications", "ai_conversations", "ai_messages", "ai_usage_records", "ai_memory_entries", "ai_tool_runs", "user_host_access", "user_host_permissions", "sessions", "provider_capability_overrides", "software_tasks", "deployment_tasks", "health_checks", "automation_runs", "v88_backup_jobs":
 		return 1
 	default:
 		return 0
 	}
+}
+
+var ownershipQueries = map[string]string{
+	"user_host_access":              `SELECT COUNT(*) FROM user_host_access a LEFT JOIN users u ON u.id=a.user_id LEFT JOIN hosts h ON h.id=a.host_id WHERE u.id IS NULL OR h.id IS NULL`,
+	"user_host_permissions":         `SELECT COUNT(*) FROM user_host_permissions a LEFT JOIN users u ON u.id=a.user_id LEFT JOIN hosts h ON h.id=a.host_id WHERE u.id IS NULL OR h.id IS NULL`,
+	"sessions":                      `SELECT COUNT(*) FROM sessions s LEFT JOIN users u ON u.id=s.user_id WHERE u.id IS NULL`,
+	"tasks":                         `SELECT COUNT(*) FROM tasks t LEFT JOIN users u ON u.id=t.user_id WHERE u.id IS NULL`,
+	"audit_events":                  `SELECT COUNT(*) FROM audit_events a LEFT JOIN users u ON u.id=a.user_id WHERE u.id IS NULL`,
+	"notifications":                 `SELECT COUNT(*) FROM notifications n LEFT JOIN users u ON u.id=n.user_id WHERE u.id IS NULL`,
+	"ai_conversations":              `SELECT COUNT(*) FROM ai_conversations c LEFT JOIN users u ON u.id=c.user_id WHERE u.id IS NULL`,
+	"ai_messages":                   `SELECT COUNT(*) FROM ai_messages m LEFT JOIN ai_conversations c ON c.id=m.conversation_id WHERE c.id IS NULL`,
+	"ai_usage_records":              `SELECT COUNT(*) FROM ai_usage_records r LEFT JOIN users u ON u.id=r.user_id WHERE u.id IS NULL`,
+	"ai_memory_entries":             `SELECT COUNT(*) FROM ai_memory_entries m LEFT JOIN users u ON u.id=m.user_id WHERE u.id IS NULL`,
+	"ai_tool_runs":                  `SELECT COUNT(*) FROM ai_tool_runs r LEFT JOIN users u ON u.id=r.user_id WHERE u.id IS NULL`,
+	"provider_capability_overrides": `SELECT COUNT(*) FROM provider_capability_overrides r LEFT JOIN users u ON u.id=r.created_by WHERE u.id IS NULL`,
+	"software_tasks":                `SELECT COUNT(*) FROM software_tasks t LEFT JOIN users u ON u.id=t.user_id LEFT JOIN hosts h ON h.id=t.host_id WHERE u.id IS NULL OR h.id IS NULL`,
+	"deployment_tasks":              `SELECT COUNT(*) FROM deployment_tasks t LEFT JOIN users u ON u.id=t.user_id LEFT JOIN hosts h ON h.id=t.host_id WHERE u.id IS NULL OR h.id IS NULL`,
+	"health_checks":                 `SELECT COUNT(*) FROM health_checks h LEFT JOIN users u ON u.id=h.user_id LEFT JOIN hosts host ON host.id=h.host_id WHERE u.id IS NULL OR host.id IS NULL`,
+	"automation_runs":               `SELECT COUNT(*) FROM automation_runs r LEFT JOIN users u ON u.id=r.user_id WHERE u.id IS NULL`,
+	"v88_backup_jobs":               `SELECT COUNT(*) FROM v88_backup_jobs j LEFT JOIN users u ON u.id=j.user_id WHERE u.id IS NULL`,
+}
+
+func verifyOwnership(ctx context.Context, tx pgx.Tx, table string) error {
+	query, ok := ownershipQueries[table]
+	if !ok {
+		return nil
+	}
+	var orphaned int
+	if err := tx.QueryRow(ctx, query).Scan(&orphaned); err != nil {
+		return fmt.Errorf("verify ownership for %s: %w", table, err)
+	}
+	if orphaned != 0 {
+		return fmt.Errorf("ownership verification failed for %s: %d orphaned rows", table, orphaned)
+	}
+	return nil
 }

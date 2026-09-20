@@ -17,6 +17,14 @@ func TestBackupArgumentsNeverContainDSN(t *testing.T) {
 	}
 }
 
+func TestFilteredPGEnvironmentRemovesInheritedCredentials(t *testing.T) {
+	for _, item := range filteredPGEnvironment() {
+		if strings.HasPrefix(item, "PGPASSWORD=") || strings.HasPrefix(item, "PANEL_DATABASE_URL=") {
+			t.Fatalf("inherited credential leaked to pg command: %q", item)
+		}
+	}
+}
+
 func TestComputeAndVerifyBackupMetadata(t *testing.T) {
 	path := t.TempDir() + string(os.PathSeparator) + "panel.dump"
 	if err := os.WriteFile(path, []byte("fixture-backup"), 0600); err != nil {

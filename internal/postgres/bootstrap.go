@@ -104,14 +104,18 @@ func BootstrapDatabase(ctx context.Context, adminDSN string, plan BootstrapPlan)
 	if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname=$1)`, plan.Options.User).Scan(&roleExists); err != nil {
 		return err
 	}
-	if !roleExists {
-		var statement string
-		if err := pool.QueryRow(ctx, `SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', $1, $2)`, plan.Options.User, plan.Secret).Scan(&statement); err != nil {
+	var roleStatement string
+	if roleExists {
+		if err := pool.QueryRow(ctx, `SELECT format('ALTER ROLE %I LOGIN PASSWORD %L', $1, $2)`, plan.Options.User, plan.Secret).Scan(&roleStatement); err != nil {
 			return err
 		}
-		if _, err := pool.Exec(ctx, statement); err != nil {
-			return fmt.Errorf("create panel role: %w", err)
+	} else {
+		if err := pool.QueryRow(ctx, `SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', $1, $2)`, plan.Options.User, plan.Secret).Scan(&roleStatement); err != nil {
+			return err
 		}
+	}
+	if _, err := pool.Exec(ctx, roleStatement); err != nil {
+		return fmt.Errorf("provision panel role: %w", err)
 	}
 	var databaseExists bool
 	if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_database WHERE datname=$1)`, plan.Options.Database).Scan(&databaseExists); err != nil {

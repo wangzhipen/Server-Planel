@@ -89,7 +89,7 @@ func RunDump(ctx context.Context, dsn string, options BackupOptions) (BackupMeta
 		return BackupMetadata{}, err
 	}
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = append(filteredPGEnvironment(), env...)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		_ = output // pg_dump output is intentionally not returned: it may contain DSN details.
 		return BackupMetadata{}, fmt.Errorf("pg_dump failed: %w", err)
@@ -146,10 +146,22 @@ func RunRestore(ctx context.Context, dsn, backupPath string) error {
 		database = parsed.Query().Get("dbname")
 	}
 	cmd := exec.CommandContext(ctx, "pg_restore", "--clean", "--if-exists", "--no-owner", "--no-privileges", "--dbname", database, backupPath)
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = append(filteredPGEnvironment(), env...)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		_ = output
 		return fmt.Errorf("pg_restore failed: %w", err)
 	}
 	return nil
+}
+
+func filteredPGEnvironment() []string {
+	result := make([]string, 0, len(os.Environ())+6)
+	for _, item := range os.Environ() {
+		upper := strings.ToUpper(item)
+		if strings.HasPrefix(upper, "PGHOST=") || strings.HasPrefix(upper, "PGPORT=") || strings.HasPrefix(upper, "PGDATABASE=") || strings.HasPrefix(upper, "PGUSER=") || strings.HasPrefix(upper, "PGPASSWORD=") || strings.HasPrefix(upper, "PGSSLMODE=") || strings.HasPrefix(upper, "PANEL_DATABASE_URL=") {
+			continue
+		}
+		result = append(result, item)
+	}
+	return result
 }
