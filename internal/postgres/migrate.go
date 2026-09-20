@@ -1,0 +1,441 @@
+package postgres
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	_ "modernc.org/sqlite"
+)
+
+var identifierPattern = regexp.MustCompile(`^[a-z_][a-z0-9_]*$`)
+
+// MigrationReport is safe to persist as JSON. It contains counts and error
+// state only; credentials and row contents are never included.
+type MigrationReport struct {
+	StartedAt       time.Time        `json:"startedAt"`
+	FinishedAt      time.Time        `json:"finishedAt"`
+	Source          string           `json:"source"`
+	SourceMutated   bool             `json:"sourceMutated"`
+	Committed       bool             `json:"committed"`
+	Tables          []TableMigration `json:"tables"`
+	OwnershipChecks int              `json:"ownershipChecks"`
+	Error           string           `json:"error,omitempty"`
+}
+
+type TableMigration struct {
+	Table            string `json:"table"`
+	SourceRows       int    `json:"sourceRows"`
+	TargetRows       int    `json:"targetRows"`
+	TargetRowsBefore int    `json:"targetRowsBefore"`
+	TargetRowsAfter  int    `json:"targetRowsAfter"`
+	InsertedRows     int    `json:"insertedRows"`
+	Conflicts        int    `json:"conflicts"`
+	Skipped          bool   `json:"skipped"`
+	Verified         bool   `json:"verified"`
+}
+
+// CoreTableOrder preserves foreign-key dependencies. Tables not present in a
+// historical SQLite source are skipped; the target schema remains untouched
+// until the complete transaction commits.
+var CoreTableOrder = []string{
+	"users", "credentials", "hosts", "host_groups", "host_group_bindings", "host_tags", "host_tag_bindings", "host_inventory",
+	"docker_hosts", "docker_containers", "docker_images", "user_host_access", "user_host_permissions", "sessions",
+	"monitoring_samples", "monitoring_settings", "monitoring_components", "monitoring_targets", "monitoring_artifacts",
+	"agents", "agent_enrollments", "agent_assets", "transfer_tasks",
+	"tasks", "task_stages", "task_logs", "task_events", "audit_events", "notifications", "notification_read_state",
+	"system_logs", "health_checks",
+	"ai_conversations", "ai_messages", "ai_usage_records", "ai_memory_entries", "ai_tool_runs", "ai_providers", "provider_capabilities", "provider_capability_overrides",
+	"software_catalog_items", "software_catalog_versions", "software_dependencies", "software_artifacts", "software_mirrors", "software_blueprints", "software_tasks", "software_task_events", "software_task_logs",
+	"deployments", "deployment_steps", "deployment_tasks", "deployment_task_logs", "backups", "database_backups", "settings", "prometheus_configs", "monitoring_configs", "alert_rules", "alert_instances", "alert_events",
+	"host_platform_snapshots", "licenses", "plugins", "mcp_connectors", "automation_workflows", "automation_runs",
+	"v88_backup_storage", "v88_backup_artifacts", "v88_backup_policies", "v88_backup_jobs", "v88_restore_jobs",
+	"app_templates", "app_template_versions", "app_instances", "app_instance_configs", "app_instance_secrets", "app_deployments", "app_operation_leases",
+}
+
+var migrationColumns = map[string][]string{
+	"users":                         {"id", "username", "role", "password_salt", "password_hash", "enabled", "status", "deleted_at", "password_reset_required", "password_reset_expires_at", "last_login_at", "created_at", "updated_at"},
+	"credentials":                   {"id", "name", "type", "username", "encrypted_password", "encrypted_private_key", "encryption_version", "created_at", "updated_at"},
+	"hosts":                         {"id", "name", "address", "ssh_port", "rdp_port", "os", "environment", "monitor_type", "connection_mode", "credential_id", "enabled", "migration_source_id", "created_at", "updated_at"},
+	"host_groups":                   {"id", "name", "description", "created_at", "updated_at"},
+	"host_group_bindings":           {"host_id", "group_id", "updated_at"},
+	"host_tags":                     {"id", "name", "color", "created_at", "updated_at"},
+	"host_tag_bindings":             {"host_id", "tag_id", "updated_at"},
+	"host_inventory":                {"id", "host_id", "category", "key", "value", "updated_at"},
+	"docker_hosts":                  {"id", "host_id", "docker_version", "compose_version", "access_mode", "installed", "running", "status", "updated_at"},
+	"docker_containers":             {"id", "host_id", "container_id", "name", "image", "status", "ports", "created_at"},
+	"docker_images":                 {"id", "host_id", "image_id", "repository", "tag", "size", "created_at"},
+	"user_host_access":              {"user_id", "host_id", "created_at"},
+	"user_host_permissions":         {"id", "user_id", "host_id", "created_at"},
+	"sessions":                      {"token_hash", "user_id", "selected_host_id", "expires_at", "created_at"},
+	"monitoring_samples":            {"host_id", "captured_at", "cpu_usage", "memory_usage", "disk_usage", "disk_io_read", "disk_io_write", "network_receive", "network_transmit", "load_one", "process_count"},
+	"monitoring_settings":           {"id", "enabled", "retention_days", "prometheus_url", "grafana_enabled", "grafana_url", "collection_mode", "updated_at"},
+	"monitoring_components":         {"host_id", "component", "state", "task_id", "reason", "updated_at"},
+	"monitoring_targets":            {"host_id", "endpoint", "collection_mode", "managed", "updated_at"},
+	"monitoring_artifacts":          {"id", "component", "os", "architecture", "filename", "sha256", "cache_path", "source_region", "created_at"},
+	"agents":                        {"agent_id", "host_id", "credential_hash", "registration_hash", "registration_expires_at", "registration_used_at", "version", "last_heartbeat_at", "status", "identity_json", "latest_sample_json", "created_at", "updated_at"},
+	"agent_enrollments":             {"token_hash", "expires_at", "used_at", "created_by", "created_at"},
+	"agent_assets":                  {"agent_id", "machine_id", "reported_ips_json", "observed_remote_ip", "updated_at"},
+	"transfer_tasks":                {"id", "user_id", "source_type", "source_host_id", "source_path", "destination_type", "destination_host_id", "destination_path", "size", "transferred", "checksum", "status", "created_at", "updated_at"},
+	"tasks":                         {"id", "user_id", "source", "source_id", "host_id", "name", "status", "progress", "attempt", "retry_of", "cancel_requested", "message", "error_message", "created_at", "updated_at", "started_at", "finished_at"},
+	"task_stages":                   {"task_id", "sequence", "name", "status", "progress", "message", "started_at", "finished_at"},
+	"task_logs":                     {"id", "task_id", "sequence", "stream", "message", "created_at"},
+	"task_events":                   {"id", "task_id", "event_type", "payload", "created_at"},
+	"audit_events":                  {"id", "user_id", "username", "role", "action", "host_id", "target", "outcome", "message", "provider_id", "model", "started_at", "completed_at", "created_at"},
+	"notifications":                 {"id", "user_id", "kind", "title", "body", "read_at", "created_at"},
+	"notification_read_state":       {"user_id", "notification_id", "read_at"},
+	"system_logs":                   {"id", "source", "level", "user_id", "host_id", "task_id", "message", "created_at"},
+	"health_checks":                 {"id", "user_id", "host_id", "score", "status", "items_json", "created_at"},
+	"ai_conversations":              {"id", "title", "user_id", "default_host_id", "created_at", "updated_at"},
+	"ai_messages":                   {"id", "conversation_id", "role", "content", "model", "provider_id", "host_id", "context_type", "created_at"},
+	"ai_usage_records":              {"id", "conversation_id", "message_id", "provider_id", "model", "prompt_tokens", "completion_tokens", "total_tokens", "latency_ms", "streaming", "success", "error_code", "user_id", "created_at"},
+	"ai_memory_entries":             {"id", "user_id", "scope", "host_id", "project_id", "task_id", "memory_key", "value", "confidence", "expires_at", "created_at", "updated_at"},
+	"ai_tool_runs":                  {"id", "user_id", "host_id", "conversation_id", "tool_name", "status", "request_id", "started_at", "finished_at", "error_code"},
+	"ai_providers":                  {"id", "name", "kind", "base_url", "model", "reasoning", "enabled", "api_key_enc", "created_at", "updated_at"},
+	"provider_capabilities":         {"provider", "model", "supports_chat", "supports_tools", "supports_stream", "supports_json_mode", "supports_vision", "updated_at"},
+	"provider_capability_overrides": {"provider_id", "model", "supports_tools_override", "reason", "created_by", "expires_at", "created_at"},
+	"software_catalog_items":        {"id", "name", "category", "description", "status", "manifest_json", "updated_at"},
+	"software_catalog_versions":     {"catalog_id", "version", "channel", "status", "manifest_json", "updated_at"},
+	"software_dependencies":         {"catalog_id", "version", "dependency_id", "constraint_text", "optional"},
+	"software_artifacts":            {"id", "catalog_id", "version", "os", "architecture", "url", "sha256", "size_bytes", "mirror_id", "created_at"},
+	"software_mirrors":              {"id", "name", "url", "region", "priority", "enabled", "health", "updated_at"},
+	"software_blueprints":           {"id", "name", "kind", "version", "manifest_json", "status", "updated_at"},
+	"software_tasks":                {"id", "user_id", "host_id", "host_name", "host_address", "operation", "software", "version", "target_dir", "status", "phase", "progress", "attempt", "cancel_requested", "exit_code", "error_code", "error_message", "message", "created_at", "started_at", "finished_at", "worker_heartbeat_at"},
+	"software_task_events":          {"id", "task_id", "event_type", "message", "created_at"},
+	"software_task_logs":            {"task_id", "sequence", "stream", "message", "created_at"},
+	"deployments":                   {"id", "user_id", "host_id", "name", "status", "metadata", "created_at", "updated_at"},
+	"deployment_steps":              {"id", "deployment_id", "sequence", "name", "status", "metadata", "created_at", "updated_at"},
+	"deployment_tasks":              {"id", "user_id", "deployment_id", "deployment_name", "application_instance_id", "host_id", "status", "phase", "progress", "error", "rollback_available", "recovery_state", "retry_of", "attempt", "pre_state", "applied_steps", "rollback_steps", "created_at", "updated_at"},
+	"deployment_task_logs":          {"id", "task_id", "phase", "message", "level", "created_at"},
+	"backups":                       {"id", "kind", "name", "path", "sha256", "size", "created_at"},
+	"database_backups":              {"id", "host_id", "engine", "database_name", "path", "sha256", "created_at"},
+	"settings":                      {"key", "value", "updated_at"},
+	"prometheus_configs":            {"id", "mode", "url", "config_json", "enabled", "updated_at"},
+	"monitoring_configs":            {"id", "mode", "url", "config_json", "enabled", "updated_at"},
+	"alert_rules":                   {"id", "name", "host_id", "metric", "operator", "threshold", "severity", "duration_seconds", "recovery_duration_seconds", "cooldown_seconds", "channel_id", "enabled", "created_at", "updated_at"},
+	"alert_instances":               {"id", "rule_id", "host_id", "mount_point", "state", "host_name_snapshot", "host_address_snapshot", "rule_name_snapshot", "metric", "operator", "threshold", "severity", "first_observed_at", "fired_at", "last_observed_at", "normal_observed_at", "resolved_at", "resolved_reason", "current_value", "peak_value", "created_at", "updated_at"},
+	"alert_events":                  {"id", "alert_instance_id", "event_type", "message", "occurred_at", "created_at"},
+	"host_platform_snapshots":       {"host_id", "distribution", "distribution_version", "architecture", "package_manager", "kernel", "init_system", "container_runtime", "checked_at", "source"},
+	"licenses":                      {"id", "version", "edition", "features", "expires_at", "max_agents", "max_users", "issued_at"},
+	"plugins":                       {"id", "name", "version", "author", "description", "dependencies", "source", "enabled", "built_in", "installed", "updated_at"},
+	"mcp_connectors":                {"id", "name", "version", "type", "status", "manifest", "created_at", "updated_at"},
+	"automation_workflows":          {"id", "name", "trigger", "schedule", "actions", "enabled", "created_at", "updated_at"},
+	"automation_runs":               {"id", "workflow_id", "user_id", "status", "message", "created_at", "finished_at"},
+	"v88_backup_storage":            {"id", "name", "kind", "root", "enabled", "created_at"},
+	"v88_backup_artifacts":          {"id", "name", "source_json", "host_id", "policy_id", "storage_id", "path", "format", "size", "checksum", "created_at", "expires_at", "state", "verification", "manifest_version", "metadata_json", "locked", "lock_owner", "lock_acquired_at"},
+	"v88_backup_policies":           {"id", "name", "source_json", "storage_id", "schedule", "cron", "retention_count", "max_age_days", "enabled", "created_at", "updated_at"},
+	"v88_backup_jobs":               {"id", "user_id", "task_id", "artifact_id", "source_json", "storage_id", "policy_id", "plan_id", "state", "progress", "cancellable", "attempt", "retry_of", "idempotency_key", "payload_json", "created_at", "updated_at"},
+	"v88_restore_jobs":              {"id", "artifact_id", "safety_artifact_id", "task_id", "plan_id", "target_path", "target_database", "state", "progress", "cancellable", "error", "created_at", "updated_at", "reliability_json"},
+	"app_templates":                 {"id", "slug", "name", "description", "category", "publisher", "official", "runtime_type", "metadata_json", "created_at", "updated_at"},
+	"app_template_versions":         {"template_id", "version", "release_notes", "deployment_id", "created_at"},
+	"app_instances":                 {"id", "template_id", "template_version", "name", "host_id", "deployment_task_id", "status", "runtime_type", "compose_project", "compose_file", "ports_json", "volumes_json", "health_status", "health_reason", "health_checked_at", "created_at", "updated_at"},
+	"app_instance_configs":          {"instance_id", "key", "value_json", "is_secret", "updated_at"},
+	"app_instance_secrets":          {"instance_id", "key", "ciphertext", "updated_at"},
+	"app_deployments":               {"id", "instance_id", "task_id", "operation", "from_version", "to_version", "status", "error", "created_at", "updated_at"},
+	"app_operation_leases":          {"instance_id", "owner", "operation", "version", "lease_until", "updated_at"},
+}
+
+// OpenSQLiteSource opens the historical database read-only. No migration
+// path writes to this handle, and the source file is never deleted or renamed.
+func OpenSQLiteSource(path string) (*sql.DB, error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return nil, errors.New("SQLite source path is required")
+	}
+	db, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)&mode=ro")
+	if err != nil {
+		return nil, err
+	}
+	if err := db.Ping(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("open SQLite source: %w", err)
+	}
+	return db, nil
+}
+
+func MigrateSQLite(ctx context.Context, source *sql.DB, pool *pgxpool.Pool, sourceLabel string) (report MigrationReport, err error) {
+	report.StartedAt = time.Now().UTC()
+	report.Source = sourceLabel
+	if source == nil || pool == nil {
+		err = errors.New("source and PostgreSQL pool are required")
+		report.Error = err.Error()
+		report.FinishedAt = time.Now().UTC()
+		return report, err
+	}
+	beforeDigest, digestErr := sourceDigest(sourceLabel)
+	if digestErr != nil {
+		report.Error = digestErr.Error()
+		report.FinishedAt = time.Now().UTC()
+		return report, digestErr
+	}
+	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		report.Error = err.Error()
+		report.FinishedAt = time.Now().UTC()
+		return report, err
+	}
+	defer func() {
+		if rollbackErr := tx.Rollback(ctx); err == nil && rollbackErr != nil && !errors.Is(rollbackErr, pgx.ErrTxClosed) {
+			err = rollbackErr
+			report.Error = rollbackErr.Error()
+		}
+	}()
+	for _, table := range CoreTableOrder {
+		item, copyErr := migrateTable(ctx, source, tx, table)
+		report.Tables = append(report.Tables, item)
+		if copyErr != nil {
+			err = copyErr
+			report.Error = copyErr.Error()
+			report.FinishedAt = time.Now().UTC()
+			return report, err
+		}
+		if item.SourceRows > 0 && item.Verified {
+			report.OwnershipChecks += ownershipColumnCount(table)
+		}
+	}
+	if beforeDigest != "" {
+		afterDigest, digestErr := sourceDigest(sourceLabel)
+		if digestErr != nil {
+			err = digestErr
+			report.Error = digestErr.Error()
+			report.FinishedAt = time.Now().UTC()
+			return report, err
+		}
+		if afterDigest != beforeDigest {
+			report.SourceMutated = true
+			err = errors.New("SQLite source changed during migration")
+			report.Error = err.Error()
+			report.FinishedAt = time.Now().UTC()
+			return report, err
+		}
+	}
+	if err = tx.Commit(ctx); err != nil {
+		report.Error = err.Error()
+		report.FinishedAt = time.Now().UTC()
+		return report, err
+	}
+	report.Committed = true
+	report.SourceMutated = false
+	report.FinishedAt = time.Now().UTC()
+	return report, nil
+}
+
+func sourceDigest(path string) (string, error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return "", nil
+	}
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func migrateTable(ctx context.Context, source *sql.DB, tx pgx.Tx, table string) (TableMigration, error) {
+	result := TableMigration{Table: table}
+	if !identifierPattern.MatchString(table) {
+		return result, fmt.Errorf("unsafe table identifier %q", table)
+	}
+	var targetName sql.NullString
+	if err := tx.QueryRow(ctx, `SELECT to_regclass($1)`, table).Scan(&targetName); err != nil {
+		return result, fmt.Errorf("check PostgreSQL table %s: %w", table, err)
+	}
+	if !targetName.Valid {
+		return result, fmt.Errorf("PostgreSQL target table %s is missing from the bootstrap schema", table)
+	}
+	var exists string
+	if err := source.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
+		result.Skipped = true
+		result.Verified = true
+		return result, nil
+	} else if err != nil {
+		return result, err
+	}
+	sourceColumns, err := sqliteColumns(ctx, source, table)
+	if err != nil {
+		return result, err
+	}
+	columns := intersectColumns(migrationColumns[table], sourceColumns)
+	if len(columns) == 0 {
+		result.Skipped = true
+		result.Verified = true
+		return result, nil
+	}
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM `+table).Scan(&result.TargetRowsBefore); err != nil {
+		return result, fmt.Errorf("count PostgreSQL target %s: %w", table, err)
+	}
+	rows, err := source.QueryContext(ctx, `SELECT `+joinIdentifiers(columns)+` FROM `+table)
+	if err != nil {
+		return result, err
+	}
+	defer rows.Close()
+	placeholders := make([]string, len(columns))
+	for i := range columns {
+		placeholders[i] = fmt.Sprintf("$%d", i+1)
+	}
+	insert := `INSERT INTO ` + table + ` (` + joinIdentifiers(columns) + `) VALUES (` + strings.Join(placeholders, ",") + `) ON CONFLICT DO NOTHING`
+	for rows.Next() {
+		values := make([]any, len(columns))
+		pointers := make([]any, len(columns))
+		for i := range values {
+			pointers[i] = &values[i]
+		}
+		if err := rows.Scan(pointers...); err != nil {
+			return result, err
+		}
+		for i, column := range columns {
+			values[i] = normalizeValue(column, values[i])
+		}
+		commandTag, err := tx.Exec(ctx, insert, values...)
+		if err != nil {
+			return result, fmt.Errorf("migrate %s: %w", table, err)
+		}
+		if commandTag.RowsAffected() == 1 {
+			result.InsertedRows++
+		} else {
+			result.Conflicts++
+		}
+		result.SourceRows++
+	}
+	if err := rows.Err(); err != nil {
+		return result, err
+	}
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM `+table).Scan(&result.TargetRowsAfter); err != nil {
+		return result, err
+	}
+	result.TargetRows = result.TargetRowsAfter
+	result.Verified = result.TargetRowsAfter >= result.SourceRows && result.InsertedRows+result.Conflicts == result.SourceRows
+	if result.TargetRowsBefore == 0 && result.InsertedRows != result.SourceRows {
+		result.Verified = false
+	}
+	if !result.Verified {
+		return result, fmt.Errorf("migration verification failed for %s: source=%d inserted=%d conflicts=%d targetBefore=%d targetAfter=%d", table, result.SourceRows, result.InsertedRows, result.Conflicts, result.TargetRowsBefore, result.TargetRowsAfter)
+	}
+	return result, nil
+}
+
+func sqliteColumns(ctx context.Context, db *sql.DB, table string) (map[string]bool, error) {
+	rows, err := db.QueryContext(ctx, `PRAGMA table_info(`+table+`)`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := map[string]bool{}
+	for rows.Next() {
+		var cid int
+		var name, columnType string
+		var notNull, primaryKey int
+		var defaultValue sql.NullString
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+			return nil, err
+		}
+		result[name] = true
+	}
+	return result, rows.Err()
+}
+
+func intersectColumns(expected []string, available map[string]bool) []string {
+	result := make([]string, 0, len(expected))
+	for _, item := range expected {
+		if available[item] {
+			result = append(result, item)
+		}
+	}
+	return result
+}
+
+func joinIdentifiers(values []string) string {
+	for _, value := range values {
+		if !identifierPattern.MatchString(value) {
+			panic("unsafe SQL identifier")
+		}
+	}
+	return strings.Join(values, ",")
+}
+
+func normalizeValue(column string, value any) any {
+	if value == nil {
+		return nil
+	}
+	switch column {
+	case "enabled", "cancel_requested", "password_reset_required", "optional", "streaming", "success", "reasoning", "supports_chat", "supports_tools", "supports_stream", "supports_json_mode", "supports_vision", "supports_tools_override", "installed", "running", "managed", "grafana_enabled", "locked", "cancellable", "rollback_available", "official", "built_in", "is_secret":
+		switch number := value.(type) {
+		case int64:
+			return number != 0
+		case int:
+			return number != 0
+		}
+	}
+	if isJSONColumn(column) {
+		if text, ok := value.(string); ok {
+			text = strings.TrimSpace(text)
+			if text == "" {
+				if strings.Contains(column, "steps") || strings.Contains(column, "ports") || strings.Contains(column, "volumes") || strings.Contains(column, "features") {
+					return "[]"
+				}
+				return "{}"
+			}
+			if strings.HasPrefix(text, "{") || strings.HasPrefix(text, "[") || text == "null" || text == "true" || text == "false" {
+				return text
+			}
+		}
+	}
+	if isTimestampColumn(column) {
+		if text, ok := value.(string); ok {
+			for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02 15:04:05.999999999-07:00", "2006-01-02 15:04:05"} {
+				if parsed, err := time.Parse(layout, text); err == nil {
+					return parsed
+				}
+			}
+		}
+	}
+	return value
+}
+
+func isJSONColumn(column string) bool {
+	return strings.HasSuffix(column, "_json") || column == "payload" || column == "metadata" || column == "pre_state" || column == "applied_steps" || column == "rollback_steps" || column == "actions" || column == "manifest" || column == "features"
+}
+
+func isTimestampColumn(column string) bool {
+	switch column {
+	case "created_at", "updated_at", "started_at", "finished_at", "expires_at", "deleted_at", "password_reset_expires_at", "last_login_at", "read_at":
+		return true
+	default:
+		return false
+	}
+}
+
+func ownershipColumnCount(table string) int {
+	switch table {
+	case "users", "tasks", "audit_events", "notifications", "ai_conversations", "ai_messages", "ai_usage_records", "ai_memory_entries", "ai_tool_runs", "user_host_access":
+		return 1
+	default:
+		return 0
+	}
+}

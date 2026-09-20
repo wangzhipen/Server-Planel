@@ -55,6 +55,12 @@ import (
 )
 
 func main() {
+	// Never silently ignore a PostgreSQL runtime configuration while wiring a
+	// SQLite-only composition root. Until every repository is pgx-backed,
+	// fail closed instead of running a mixed database mode that can split state.
+	if dsn := strings.TrimSpace(os.Getenv("PANEL_DATABASE_URL")); dsn != "" {
+		log.Fatalf("PANEL_DATABASE_URL is configured but V1.1 panel repositories are not fully PostgreSQL-backed; run panel-migrate first and keep the panel in SQLite fixture mode")
+	}
 	databasePath := env("PANEL_V4_DB_PATH", filepath.Join("data", "v4-panel.db"))
 	staticDir := env("PANEL_V4_STATIC_DIR", filepath.Join("web", "static"))
 	assetsMode := strings.ToLower(env("PANEL_V4_ASSETS_MODE", "embed"))

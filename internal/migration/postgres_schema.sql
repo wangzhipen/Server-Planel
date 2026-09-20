@@ -1,5 +1,5 @@
 -- Server Panel V1.1 PostgreSQL business schema bootstrap.
--- This file is applied by cmd/panel-migrate through psql. SQLite remains
+-- This file is applied by cmd/panel-migrate through pgx. SQLite remains
 -- migration/fixture-only; the panel runtime must switch all repositories to
 -- this schema before PANEL_DATABASE_URL is enabled in production.
 BEGIN;
@@ -30,4 +30,316 @@ CREATE TABLE IF NOT EXISTS prometheus_configs (id text PRIMARY KEY, mode text NO
 CREATE TABLE IF NOT EXISTS alert_rules (id text PRIMARY KEY, name text NOT NULL, host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, metric text NOT NULL, operator text NOT NULL, threshold numeric NOT NULL, severity text NOT NULL, enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS schema_version (version integer PRIMARY KEY, applied_at timestamptz NOT NULL);
 INSERT INTO schema_version(version, applied_at) VALUES (16, now()) ON CONFLICT (version) DO NOTHING;
+COMMIT;
+
+
+-- V1.1 runtime expansion: tables and invariants required by all active modules.
+BEGIN;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'active';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_required boolean NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_expires_at timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at timestamptz;
+ALTER TABLE hosts ADD COLUMN IF NOT EXISTS migration_source_id text;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS source_id text NOT NULL DEFAULT '';
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS host_id text NOT NULL DEFAULT '';
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS attempt integer NOT NULL DEFAULT 1;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS retry_of text NOT NULL DEFAULT '';
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS cancel_requested boolean NOT NULL DEFAULT false;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS message text NOT NULL DEFAULT '';
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS error_message text NOT NULL DEFAULT '';
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS started_at timestamptz;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS finished_at timestamptz;
+ALTER TABLE task_events ADD COLUMN IF NOT EXISTS payload jsonb NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE alert_rules ADD COLUMN IF NOT EXISTS duration_seconds integer NOT NULL DEFAULT 0;
+ALTER TABLE alert_rules ADD COLUMN IF NOT EXISTS recovery_duration_seconds integer NOT NULL DEFAULT 0;
+ALTER TABLE alert_rules ADD COLUMN IF NOT EXISTS cooldown_seconds integer NOT NULL DEFAULT 0;
+ALTER TABLE alert_rules ADD COLUMN IF NOT EXISTS channel_id text;
+
+CREATE TABLE IF NOT EXISTS host_groups (
+ id text PRIMARY KEY, name text NOT NULL UNIQUE, description text NOT NULL DEFAULT '',
+ created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS host_group_bindings (
+ host_id text PRIMARY KEY REFERENCES hosts(id) ON DELETE CASCADE,
+ group_id text NOT NULL REFERENCES host_groups(id) ON DELETE CASCADE, updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS host_tags (
+ id text PRIMARY KEY, name text NOT NULL UNIQUE, color text NOT NULL DEFAULT '',
+ created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS host_tag_bindings (
+ host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+ tag_id text NOT NULL REFERENCES host_tags(id) ON DELETE CASCADE, updated_at timestamptz NOT NULL,
+ PRIMARY KEY(host_id, tag_id)
+);
+CREATE TABLE IF NOT EXISTS host_inventory (
+ id text PRIMARY KEY, host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+ category text NOT NULL, key text NOT NULL, value text NOT NULL, updated_at timestamptz NOT NULL,
+ UNIQUE(host_id, category, key)
+);
+CREATE TABLE IF NOT EXISTS docker_hosts (
+ id text PRIMARY KEY, host_id text NOT NULL UNIQUE REFERENCES hosts(id) ON DELETE CASCADE,
+ docker_version text NOT NULL DEFAULT '', compose_version text NOT NULL DEFAULT '',
+ access_mode text NOT NULL DEFAULT '', installed boolean NOT NULL DEFAULT false,
+ running boolean NOT NULL DEFAULT false, status text NOT NULL, updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS docker_containers (
+ id text PRIMARY KEY, host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+ container_id text NOT NULL, name text NOT NULL, image text NOT NULL, status text NOT NULL,
+ ports text NOT NULL DEFAULT '', created_at timestamptz NOT NULL, UNIQUE(host_id, container_id)
+);
+CREATE TABLE IF NOT EXISTS docker_images (
+ id text PRIMARY KEY, host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+ image_id text NOT NULL, repository text NOT NULL, tag text NOT NULL, size text NOT NULL DEFAULT '',
+ created_at timestamptz NOT NULL, UNIQUE(host_id, image_id)
+);
+CREATE TABLE IF NOT EXISTS monitoring_samples (
+ host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, captured_at bigint NOT NULL,
+ cpu_usage double precision NOT NULL, memory_usage double precision NOT NULL, disk_usage double precision NOT NULL,
+ disk_io_read double precision NOT NULL, disk_io_write double precision NOT NULL,
+ network_receive double precision NOT NULL, network_transmit double precision NOT NULL,
+ load_one double precision NOT NULL, process_count integer NOT NULL, PRIMARY KEY(host_id, captured_at)
+);
+CREATE TABLE IF NOT EXISTS monitoring_settings (
+ id integer PRIMARY KEY CHECK(id=1), enabled boolean NOT NULL DEFAULT false,
+ retention_days integer NOT NULL DEFAULT 15, prometheus_url text NOT NULL DEFAULT '',
+ grafana_enabled boolean NOT NULL DEFAULT false, grafana_url text NOT NULL DEFAULT '',
+ collection_mode text NOT NULL DEFAULT 'agent', updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS monitoring_components (
+ host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, component text NOT NULL,
+ state text NOT NULL, task_id text NOT NULL DEFAULT '', reason text NOT NULL DEFAULT '',
+ updated_at timestamptz NOT NULL, PRIMARY KEY(host_id, component)
+);
+CREATE TABLE IF NOT EXISTS monitoring_targets (
+ host_id text PRIMARY KEY REFERENCES hosts(id) ON DELETE CASCADE, endpoint text NOT NULL,
+ collection_mode text NOT NULL, managed boolean NOT NULL DEFAULT true, updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS monitoring_artifacts (
+ id text PRIMARY KEY, component text NOT NULL, os text NOT NULL, architecture text NOT NULL,
+ filename text NOT NULL, sha256 text NOT NULL, cache_path text NOT NULL,
+ source_region text NOT NULL DEFAULT '', created_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS agents (
+ agent_id text PRIMARY KEY, host_id text NOT NULL UNIQUE REFERENCES hosts(id) ON DELETE CASCADE,
+ credential_hash text, registration_hash text, registration_expires_at timestamptz,
+ registration_used_at timestamptz, version text NOT NULL DEFAULT '', last_heartbeat_at timestamptz,
+ status text NOT NULL DEFAULT 'waiting_registration', identity_json jsonb, latest_sample_json jsonb,
+ created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS agent_enrollments (
+ token_hash text PRIMARY KEY, expires_at timestamptz NOT NULL, used_at timestamptz,
+ created_by text NOT NULL REFERENCES users(id), created_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS agent_assets (
+ agent_id text PRIMARY KEY REFERENCES agents(agent_id) ON DELETE CASCADE, machine_id text NOT NULL UNIQUE,
+ reported_ips_json jsonb NOT NULL DEFAULT '[]'::jsonb, observed_remote_ip text NOT NULL DEFAULT '',
+ updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS transfer_tasks (
+ id text PRIMARY KEY, user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ source_type text NOT NULL, source_host_id text REFERENCES hosts(id) ON DELETE SET NULL,
+ source_path text NOT NULL, destination_type text NOT NULL,
+ destination_host_id text REFERENCES hosts(id) ON DELETE SET NULL, destination_path text NOT NULL,
+ size bigint NOT NULL DEFAULT 0, transferred bigint NOT NULL DEFAULT 0, checksum text NOT NULL DEFAULT '',
+ status text NOT NULL, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS task_logs (
+ id bigserial PRIMARY KEY, task_id text NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+ sequence integer NOT NULL, stream text NOT NULL, message text NOT NULL, created_at timestamptz NOT NULL,
+ UNIQUE(task_id, sequence)
+);
+CREATE TABLE IF NOT EXISTS software_tasks (
+ id text PRIMARY KEY, user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, host_name text NOT NULL, host_address text NOT NULL,
+ operation text NOT NULL CHECK(operation IN ('install','upgrade','uninstall')), software text NOT NULL, version text NOT NULL,
+ target_dir text NOT NULL, status text NOT NULL CHECK(status IN ('pending','running','success','failed','cancelled')),
+ phase text NOT NULL, progress integer NOT NULL DEFAULT 0, attempt integer NOT NULL DEFAULT 0,
+ cancel_requested boolean NOT NULL DEFAULT false, exit_code integer, error_code text NOT NULL DEFAULT '',
+ error_message text NOT NULL DEFAULT '', message text NOT NULL DEFAULT '', created_at timestamptz NOT NULL,
+ started_at timestamptz, finished_at timestamptz, worker_heartbeat_at timestamptz
+);
+CREATE TABLE IF NOT EXISTS software_task_events (
+ id bigserial PRIMARY KEY, task_id text NOT NULL REFERENCES software_tasks(id) ON DELETE CASCADE,
+ event_type text NOT NULL, message text NOT NULL, created_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS software_task_logs (
+ task_id text NOT NULL REFERENCES software_tasks(id) ON DELETE CASCADE, sequence integer NOT NULL,
+ stream text NOT NULL, message text NOT NULL, created_at timestamptz NOT NULL, PRIMARY KEY(task_id, sequence)
+);
+CREATE TABLE IF NOT EXISTS notification_read_state (
+ user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ notification_id text NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+ read_at timestamptz NOT NULL, PRIMARY KEY(user_id, notification_id)
+);
+CREATE TABLE IF NOT EXISTS ai_providers (
+ id text PRIMARY KEY, name text NOT NULL, kind text NOT NULL DEFAULT 'openai', base_url text NOT NULL,
+ model text NOT NULL, reasoning boolean NOT NULL DEFAULT false, enabled boolean NOT NULL DEFAULT true,
+ api_key_enc text NOT NULL DEFAULT '', created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS provider_capabilities (
+ provider text NOT NULL, model text NOT NULL, supports_chat boolean NOT NULL DEFAULT false,
+ supports_tools boolean NOT NULL DEFAULT false, supports_stream boolean NOT NULL DEFAULT false,
+ supports_json_mode boolean NOT NULL DEFAULT false, supports_vision boolean NOT NULL DEFAULT false,
+ updated_at timestamptz NOT NULL, PRIMARY KEY(provider, model)
+);
+CREATE TABLE IF NOT EXISTS provider_capability_overrides (
+ provider_id text NOT NULL, model text NOT NULL, supports_tools_override boolean NOT NULL,
+ reason text NOT NULL, created_by text NOT NULL REFERENCES users(id), expires_at timestamptz NOT NULL,
+ created_at timestamptz NOT NULL, PRIMARY KEY(provider_id, model)
+);
+CREATE TABLE IF NOT EXISTS deployments (
+ id text PRIMARY KEY, user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, name text NOT NULL, status text NOT NULL,
+ metadata jsonb NOT NULL DEFAULT '{}'::jsonb, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS deployment_steps (
+ id text PRIMARY KEY, deployment_id text NOT NULL REFERENCES deployments(id) ON DELETE CASCADE,
+ sequence integer NOT NULL, name text NOT NULL, status text NOT NULL, metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+ created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL, UNIQUE(deployment_id, sequence)
+);
+CREATE TABLE IF NOT EXISTS deployment_tasks (
+ id text PRIMARY KEY, user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE, deployment_id text NOT NULL,
+ deployment_name text NOT NULL, host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+ application_instance_id text NOT NULL DEFAULT '', status text NOT NULL, phase text NOT NULL,
+ progress integer NOT NULL DEFAULT 0, error text NOT NULL DEFAULT '', rollback_available boolean NOT NULL DEFAULT false,
+ recovery_state text NOT NULL DEFAULT '', retry_of text NOT NULL DEFAULT '', attempt integer NOT NULL DEFAULT 0,
+ pre_state jsonb NOT NULL DEFAULT '{}'::jsonb, applied_steps jsonb NOT NULL DEFAULT '[]'::jsonb,
+ rollback_steps jsonb NOT NULL DEFAULT '[]'::jsonb, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS deployment_task_logs (
+ id text PRIMARY KEY, task_id text NOT NULL REFERENCES deployment_tasks(id) ON DELETE CASCADE,
+ phase text NOT NULL, message text NOT NULL, level text NOT NULL, created_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS health_checks (
+ id text PRIMARY KEY, user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, score integer NOT NULL,
+ status text NOT NULL CHECK(status IN ('normal','warning','critical')), items_json jsonb NOT NULL DEFAULT '[]'::jsonb,
+ created_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS monitoring_configs (
+ id text PRIMARY KEY, mode text NOT NULL, url text NOT NULL, config_json jsonb NOT NULL,
+ enabled boolean NOT NULL DEFAULT true, updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS alert_instances (
+ id text PRIMARY KEY, rule_id text NOT NULL REFERENCES alert_rules(id) ON DELETE CASCADE,
+ host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, mount_point text NOT NULL DEFAULT '',
+ state text NOT NULL CHECK(state IN ('pending','firing','resolved')), host_name_snapshot text NOT NULL,
+ host_address_snapshot text NOT NULL, rule_name_snapshot text NOT NULL, metric text NOT NULL, operator text NOT NULL,
+ threshold numeric NOT NULL, severity text NOT NULL, first_observed_at timestamptz NOT NULL, fired_at timestamptz,
+ last_observed_at timestamptz NOT NULL, normal_observed_at timestamptz, resolved_at timestamptz,
+ resolved_reason text, current_value double precision NOT NULL DEFAULT 0, peak_value double precision NOT NULL DEFAULT 0,
+ created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS alert_active_instance_idx ON alert_instances(rule_id, host_id, mount_point) WHERE state IN ('pending','firing');
+CREATE TABLE IF NOT EXISTS alert_events (
+ id bigserial PRIMARY KEY, alert_instance_id text NOT NULL REFERENCES alert_instances(id) ON DELETE CASCADE,
+ event_type text NOT NULL CHECK(event_type IN ('pending','firing','resolved')), message text NOT NULL,
+ occurred_at timestamptz NOT NULL, created_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS host_platform_snapshots (
+ host_id text PRIMARY KEY REFERENCES hosts(id) ON DELETE CASCADE, distribution text NOT NULL DEFAULT '',
+ distribution_version text NOT NULL DEFAULT '', architecture text NOT NULL DEFAULT '', package_manager text NOT NULL DEFAULT '',
+ kernel text NOT NULL DEFAULT '', init_system text NOT NULL DEFAULT '', container_runtime text NOT NULL DEFAULT '',
+ checked_at timestamptz NOT NULL, source text NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS licenses (
+ id text PRIMARY KEY, version text NOT NULL, edition text NOT NULL DEFAULT 'community',
+ features jsonb NOT NULL DEFAULT '[]'::jsonb, expires_at timestamptz NOT NULL, max_agents integer NOT NULL,
+ max_users integer NOT NULL, issued_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS plugins (
+ id text PRIMARY KEY, name text NOT NULL, version text NOT NULL, author text NOT NULL DEFAULT '',
+ description text NOT NULL DEFAULT '', dependencies text NOT NULL DEFAULT '', source text NOT NULL DEFAULT '',
+ enabled boolean NOT NULL, built_in boolean NOT NULL, installed boolean NOT NULL DEFAULT true, updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mcp_connectors (
+ id text PRIMARY KEY, name text NOT NULL, version text NOT NULL, type text NOT NULL, status text NOT NULL,
+ manifest jsonb NOT NULL, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS automation_workflows (
+ id text PRIMARY KEY, name text NOT NULL, trigger text NOT NULL CHECK(trigger IN ('manual','schedule')),
+ schedule text NOT NULL DEFAULT '', actions jsonb NOT NULL, enabled boolean NOT NULL DEFAULT true,
+ created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS automation_runs (
+ id text PRIMARY KEY, workflow_id text NOT NULL REFERENCES automation_workflows(id) ON DELETE CASCADE,
+ user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ status text NOT NULL CHECK(status IN ('queued','running','success','failed','cancelled')),
+ message text NOT NULL DEFAULT '', created_at timestamptz NOT NULL, finished_at timestamptz
+);
+CREATE TABLE IF NOT EXISTS v88_backup_storage (
+ id text PRIMARY KEY, name text NOT NULL, kind text NOT NULL, root text NOT NULL,
+ enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS v88_backup_artifacts (
+ id text PRIMARY KEY, name text NOT NULL, source_json jsonb NOT NULL, host_id text NOT NULL DEFAULT '',
+ policy_id text NOT NULL DEFAULT '', storage_id text NOT NULL, path text NOT NULL, format text NOT NULL,
+ size bigint NOT NULL, checksum text NOT NULL, created_at timestamptz NOT NULL, expires_at timestamptz,
+ state text NOT NULL, verification text NOT NULL, manifest_version text NOT NULL,
+ metadata_json jsonb NOT NULL DEFAULT '{}'::jsonb, locked boolean NOT NULL DEFAULT false,
+ lock_owner text NOT NULL DEFAULT '', lock_acquired_at timestamptz
+);
+CREATE TABLE IF NOT EXISTS v88_backup_policies (
+ id text PRIMARY KEY, name text NOT NULL, source_json jsonb NOT NULL, storage_id text NOT NULL,
+ schedule text NOT NULL, cron text NOT NULL DEFAULT '', retention_count integer NOT NULL,
+ max_age_days integer NOT NULL DEFAULT 0, enabled boolean NOT NULL DEFAULT true,
+ created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS v88_backup_jobs (
+ id text PRIMARY KEY, user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE, task_id text NOT NULL,
+ artifact_id text NOT NULL, source_json jsonb NOT NULL, storage_id text NOT NULL, policy_id text NOT NULL DEFAULT '',
+ plan_id text NOT NULL, state text NOT NULL, progress integer NOT NULL DEFAULT 0,
+ cancellable boolean NOT NULL DEFAULT false, attempt integer NOT NULL DEFAULT 1, retry_of text NOT NULL DEFAULT '',
+ idempotency_key text NOT NULL DEFAULT '', payload_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+ created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS v88_backup_jobs_idempotency_idx ON v88_backup_jobs(user_id, idempotency_key) WHERE idempotency_key <> '';
+CREATE TABLE IF NOT EXISTS v88_restore_jobs (
+ id text PRIMARY KEY, artifact_id text NOT NULL, safety_artifact_id text NOT NULL DEFAULT '', task_id text NOT NULL DEFAULT '',
+ plan_id text NOT NULL, target_path text NOT NULL, target_database text NOT NULL DEFAULT '', state text NOT NULL,
+ progress integer NOT NULL DEFAULT 0, cancellable boolean NOT NULL DEFAULT false, error text NOT NULL DEFAULT '',
+ created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL, reliability_json jsonb NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE TABLE IF NOT EXISTS app_templates (
+ id text PRIMARY KEY, slug text NOT NULL UNIQUE, name text NOT NULL, description text NOT NULL DEFAULT '',
+ category text NOT NULL DEFAULT '', publisher text NOT NULL DEFAULT '', official boolean NOT NULL DEFAULT false,
+ runtime_type text NOT NULL, metadata_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+ created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS app_template_versions (
+ template_id text NOT NULL REFERENCES app_templates(id) ON DELETE CASCADE, version text NOT NULL,
+ release_notes text NOT NULL DEFAULT '', deployment_id text NOT NULL, created_at timestamptz NOT NULL,
+ PRIMARY KEY(template_id, version)
+);
+CREATE TABLE IF NOT EXISTS app_instances (
+ id text PRIMARY KEY, template_id text NOT NULL REFERENCES app_templates(id), template_version text NOT NULL,
+ name text NOT NULL, host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, deployment_task_id text,
+ status text NOT NULL, runtime_type text NOT NULL, compose_project text NOT NULL DEFAULT '', compose_file text NOT NULL DEFAULT '',
+ ports_json jsonb NOT NULL DEFAULT '[]'::jsonb, volumes_json jsonb NOT NULL DEFAULT '[]'::jsonb,
+ health_status text NOT NULL DEFAULT 'unknown', health_reason text NOT NULL DEFAULT '', health_checked_at timestamptz,
+ created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS app_instance_configs (
+ instance_id text NOT NULL REFERENCES app_instances(id) ON DELETE CASCADE, key text NOT NULL,
+ value_json jsonb NOT NULL DEFAULT '""'::jsonb, is_secret boolean NOT NULL DEFAULT false,
+ updated_at timestamptz NOT NULL, PRIMARY KEY(instance_id, key)
+);
+CREATE TABLE IF NOT EXISTS app_instance_secrets (
+ instance_id text NOT NULL REFERENCES app_instances(id) ON DELETE CASCADE, key text NOT NULL,
+ ciphertext text NOT NULL, updated_at timestamptz NOT NULL, PRIMARY KEY(instance_id, key)
+);
+CREATE TABLE IF NOT EXISTS app_deployments (
+ id text PRIMARY KEY, instance_id text NOT NULL REFERENCES app_instances(id) ON DELETE CASCADE,
+ task_id text NOT NULL DEFAULT '', operation text NOT NULL, from_version text NOT NULL DEFAULT '',
+ to_version text NOT NULL DEFAULT '', status text NOT NULL, error text NOT NULL DEFAULT '',
+ created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS app_operation_leases (
+ instance_id text PRIMARY KEY REFERENCES app_instances(id) ON DELETE CASCADE, owner text NOT NULL,
+ operation text NOT NULL, version bigint NOT NULL, lease_until timestamptz NOT NULL, updated_at timestamptz NOT NULL
+);
+INSERT INTO schema_version(version, applied_at) VALUES (16, now())
+ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;
