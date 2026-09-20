@@ -387,4 +387,4 @@ CREATE TABLE IF NOT EXISTS ai_conversation_summaries (
 CREATE INDEX IF NOT EXISTS ai_summary_user_updated ON ai_conversation_summaries(user_id, updated_at DESC);
 INSERT INTO schema_version(version, applied_at) VALUES (18, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
-COMMIT;\n
+COMMIT;
