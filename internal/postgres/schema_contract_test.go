@@ -32,3 +32,14 @@ func TestCheckedInSchemaCreatesPluginTableBeforeCompatibilityAlterations(t *test
 		t.Fatal("plugins base table must be created before compatibility ALTER statements")
 	}
 }
+
+func TestCheckedInSchemaIncludesRuntimeHostPermissionTable(t *testing.T) {
+	body, err := os.ReadFile("../../internal/migration/postgres_schema.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := string(body)
+	if !strings.Contains(schema, "CREATE TABLE IF NOT EXISTS user_host_permissions") {
+		t.Fatal("PostgreSQL runtime schema is missing user_host_permissions")
+	}
+}
