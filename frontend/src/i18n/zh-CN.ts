@@ -1511,6 +1511,7 @@ export const zhCN = {
     sixHours: "6 小时",
     oneDay: "1 天",
     sevenDays: "7 天",
+    thirtyDays: "30 天",
     backupCreateConfirm: "将为当前主机创建数据库备份，并写入审计。",
     backupRestoreConfirm: "将把选定备份恢复到当前主机数据库；这是高风险操作。",
     backupDeleteConfirm:

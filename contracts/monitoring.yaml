@@ -41,14 +41,27 @@ schema:
       success: boolean
       hostId: string
       sample: object
+      data: object
       monitoringState: string
+      status: string
+      sampleTime: string
+      source: string
+      noData: boolean
+      stale: boolean
+      errorCode: string
   V8MonitoringRange:
     fields:
       success: boolean
       hostId: string
       range: string
       points: object[]
+      data: object[]
       monitoringState: string
+      status: string
+      source: string
+      noData: boolean
+      stale: boolean
+      errorCode: string
   V8MonitoringOverview:
     fields:
       success: boolean

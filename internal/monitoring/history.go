@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -54,14 +55,80 @@ type HistoryRepository interface {
 
 // Service makes Current and History consume exactly one normalized MonitoringSample model.
 type Service struct {
-	Collector Collector
-	HistoryDB HistoryRepository
-	Alerts    AlertSink
-	Now       func() time.Time
+	Collector     Collector
+	HistoryDB     HistoryRepository
+	Alerts        AlertSink
+	Hosts         HostReader
+	Now           func() time.Time
+	mu            sync.Mutex
+	samplerCancel context.CancelFunc
+	samplerDone   chan struct{}
 }
 
 func NewService(collector Collector, history HistoryRepository) *Service {
 	return &Service{Collector: collector, HistoryDB: history, Now: time.Now}
+}
+
+// StartSampler continuously refreshes the process-local telemetry registry
+// through the same Current path used by the API. It keeps Direct SSH and
+// Agent hosts on one bounded sampling cadence so Prometheus remains the only
+// historical authority while the panel still receives fresh samples when no
+// browser is open.
+func (s *Service) StartSampler(ctx context.Context, user hosts.User, interval time.Duration) {
+	if s == nil || s.Hosts == nil || s.Collector == nil {
+		return
+	}
+	if interval <= 0 {
+		interval = 15 * time.Second
+	}
+	s.StopSampler()
+	samplerCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	s.mu.Lock()
+	s.samplerCancel, s.samplerDone = cancel, done
+	s.mu.Unlock()
+	go func() {
+		defer close(done)
+		run := func() {
+			visible, err := s.Hosts.AccessibleHosts(user)
+			if err != nil {
+				return
+			}
+			for _, host := range visible {
+				if samplerCtx.Err() != nil {
+					return
+				}
+				_, _ = s.Current(samplerCtx, user, host.ID)
+			}
+		}
+		run()
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-samplerCtx.Done():
+				return
+			case <-ticker.C:
+				run()
+			}
+		}
+	}()
+}
+
+func (s *Service) StopSampler() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	cancel, done := s.samplerCancel, s.samplerDone
+	s.samplerCancel, s.samplerDone = nil, nil
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		<-done
+	}
 }
 
 // Collect keeps the existing web collector seam while delegating to the transactional Current path.
@@ -103,6 +170,8 @@ func (s *Service) History(ctx context.Context, hostID, rawRange string) ([]Histo
 
 func ParseHistoryRange(value string) HistoryRange {
 	switch value {
+	case "1h":
+		return HistoryRange{Name: value, Duration: time.Hour, Bucket: 5 * time.Minute}
 	case "15m":
 		return HistoryRange{Name: value, Duration: 15 * time.Minute, Bucket: time.Minute}
 	case "6h":
@@ -111,6 +180,10 @@ func ParseHistoryRange(value string) HistoryRange {
 		return HistoryRange{Name: value, Duration: 24 * time.Hour, Bucket: time.Hour}
 	case "7d":
 		return HistoryRange{Name: value, Duration: 7 * 24 * time.Hour, Bucket: 6 * time.Hour}
+	case "30d":
+		// Keep the response bounded (~60 points) while retaining enough detail
+		// for capacity and incident review over a month.
+		return HistoryRange{Name: value, Duration: 30 * 24 * time.Hour, Bucket: 12 * time.Hour}
 	default:
 		return HistoryRange{Name: "1h", Duration: time.Hour, Bucket: 5 * time.Minute}
 	}

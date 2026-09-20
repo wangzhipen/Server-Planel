@@ -68,3 +68,19 @@ func TestPrometheusRangeRejectsInvalidRange(t *testing.T) {
 		t.Fatal("unsupported range must fail before network")
 	}
 }
+
+func TestPrometheusRangeTreatsEmptyResultAsNoData(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[]}}`))
+	}))
+	defer server.Close()
+	client, err := NewPrometheusClient(server.URL, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := client.QueryRange(context.Background(), MetricCPU, "host-1", "30d")
+	if err != nil || len(result.Points) != 0 {
+		t.Fatalf("empty range = %#v, err=%v", result, err)
+	}
+}

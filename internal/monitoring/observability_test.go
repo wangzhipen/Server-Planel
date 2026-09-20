@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -103,6 +104,52 @@ func TestObservabilityDoesNotMarkFreshHostReadyWithoutPrometheus(t *testing.T) {
 	}
 	if result.Availability.State != "degraded" {
 		t.Fatalf("availability=%#v", result.Availability)
+	}
+}
+
+func TestObservabilityRequiresPrometheusFirstSampleBeforeReady(t *testing.T) {
+	now := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	var firstSample atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/-/healthy", "/-/ready":
+			_, _ = w.Write([]byte("Prometheus is Ready.\n"))
+		case "/api/v1/query":
+			if firstSample.Load() {
+				stamp := strconv.FormatInt(now.Unix(), 10)
+				_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"vector","result":[{"value":[` + stamp + `,"` + stamp + `"]}]}}`))
+			} else {
+				_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"vector","result":[]}}`))
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	client, err := NewPrometheusClient(server.URL, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := NewObservabilityService(observabilityHosts{items: []hosts.Host{{ID: "host-1", Name: "web", Enabled: true}}}, observabilityCollector{
+		samples: map[string]Sample{"host-1": {CapturedAt: now, CPU: CPUSample{Usage: 12}}},
+	}, client)
+	service.Now = func() time.Time { return now }
+	result, err := service.Summary(context.Background(), hosts.User{ID: "u", Role: "member"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result.Hosts.Items[0].Readiness; got != ReadinessMonitoringPending {
+		t.Fatalf("without first sample readiness=%q", got)
+	}
+	service.Cache = NewMetricsCache(nil)
+	firstSample.Store(true)
+	result, err = service.Summary(context.Background(), hosts.User{ID: "u2", Role: "member"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result.Hosts.Items[0].Readiness; got != ReadinessReady {
+		t.Fatalf("with first sample readiness=%q", got)
 	}
 }
 

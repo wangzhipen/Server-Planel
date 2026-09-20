@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"sort"
 	"strconv"
@@ -35,6 +36,7 @@ type MetricSeries struct {
 var (
 	ErrMetricLabel = errors.New("unsupported or unsafe metric label")
 	ErrMetricLimit = errors.New("metric series limit exceeded")
+	ErrMetricValue = errors.New("metric value is invalid")
 )
 
 var allowedMetricLabels = map[string]struct{}{
@@ -46,6 +48,7 @@ var metricHelp = map[string]struct {
 	typ  string
 }{
 	"server_panel_host_online":                       {"Whether the host is currently online", "gauge"},
+	"server_panel_host_sample_timestamp_seconds":     {"Unix timestamp of the latest accepted host sample", "gauge"},
 	"server_panel_agent_heartbeat_age_seconds":       {"Age of the latest Agent heartbeat", "gauge"},
 	"server_panel_host_cpu_usage_percent":            {"Host CPU usage percentage", "gauge"},
 	"server_panel_host_memory_usage_percent":         {"Host memory usage percentage", "gauge"},
@@ -99,6 +102,13 @@ func (r *MetricRegistry) write(name string, value float64, labels map[string]str
 	descriptor, ok := metricHelp[name]
 	if !ok || strings.ContainsAny(name, "{}\r\n") {
 		return ErrMetricLabel
+	}
+	// Prometheus must never receive NaN, Inf, or negative values from an
+	// untrusted Agent payload. Returning an error keeps the ingest request
+	// fail-closed instead of silently turning malformed telemetry into a
+	// plausible dashboard value.
+	if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
+		return ErrMetricValue
 	}
 	maxLabel := r.maxLabel
 	if maxLabel <= 0 {
@@ -181,6 +191,12 @@ func seriesKey(name string, labels map[string]string) string {
 // direct collection paths. The registry keeps totals as totals and rates as
 // gauges, matching Prometheus semantics.
 func (r *MetricRegistry) RecordSample(hostID, hostName string, sample Sample) error {
+	if strings.TrimSpace(hostID) == "" || sample.CapturedAt.IsZero() {
+		return ErrMetricValue
+	}
+	if err := validateSample(sample); err != nil {
+		return err
+	}
 	labels := map[string]string{"host_id": hostID}
 	if strings.TrimSpace(hostName) != "" {
 		labels["host_name"] = hostName
@@ -189,7 +205,7 @@ func (r *MetricRegistry) RecordSample(hostID, hostName string, sample Sample) er
 		labels["os"] = sample.OS
 	}
 	online := 1.0
-	if strings.EqualFold(sample.ConnectionStatus, "offline") || strings.EqualFold(sample.ConnectionStatus, "error") {
+	if strings.EqualFold(sample.ConnectionStatus, "offline") || strings.EqualFold(sample.ConnectionStatus, "error") || time.Since(sample.CapturedAt.UTC()) > staleSampleAfter {
 		online = 0
 	}
 	if err := r.Set("server_panel_host_online", online, labels); err != nil {
@@ -200,14 +216,15 @@ func (r *MetricRegistry) RecordSample(hostID, hostName string, sample Sample) er
 		age = 0
 	}
 	for name, value := range map[string]float64{
-		"server_panel_agent_heartbeat_age_seconds": age,
-		"server_panel_host_cpu_usage_percent":      sample.CPU.Usage,
-		"server_panel_host_memory_usage_percent":   sample.Memory.Usage,
-		"server_panel_host_memory_used_bytes":      float64(sample.Memory.UsedBytes),
-		"server_panel_host_memory_total_bytes":     float64(sample.Memory.TotalBytes),
-		"server_panel_host_load1":                  sample.Load.One,
-		"server_panel_host_load5":                  sample.Load.Five,
-		"server_panel_host_load15":                 sample.Load.Fifteen,
+		"server_panel_agent_heartbeat_age_seconds":   age,
+		"server_panel_host_sample_timestamp_seconds": float64(sample.CapturedAt.UTC().Unix()),
+		"server_panel_host_cpu_usage_percent":        sample.CPU.Usage,
+		"server_panel_host_memory_usage_percent":     sample.Memory.Usage,
+		"server_panel_host_memory_used_bytes":        float64(sample.Memory.UsedBytes),
+		"server_panel_host_memory_total_bytes":       float64(sample.Memory.TotalBytes),
+		"server_panel_host_load1":                    sample.Load.One,
+		"server_panel_host_load5":                    sample.Load.Five,
+		"server_panel_host_load15":                   sample.Load.Fifteen,
 	} {
 		if err := r.Set(name, value, labels); err != nil {
 			return err
@@ -219,12 +236,19 @@ func (r *MetricRegistry) RecordSample(hostID, hostName string, sample Sample) er
 			diskUsage, diskUsed, diskTotal = disk.Usage, float64(disk.UsedBytes), float64(disk.TotalBytes)
 		}
 	}
-	for name, value := range map[string]float64{"server_panel_host_disk_usage_percent": diskUsage, "server_panel_host_disk_used_bytes": diskUsed, "server_panel_host_disk_total_bytes": diskTotal} {
-		if err := r.Set(name, value, labels); err != nil {
-			return err
+	if len(sample.Disk) > 0 {
+		for name, value := range map[string]float64{"server_panel_host_disk_usage_percent": diskUsage, "server_panel_host_disk_used_bytes": diskUsed, "server_panel_host_disk_total_bytes": diskTotal} {
+			if err := r.Set(name, value, labels); err != nil {
+				return err
+			}
 		}
 	}
 	for _, network := range sample.Network {
+		if network.ReceiveBytes == 0 && network.TransmitBytes == 0 && network.ReceivePackets == 0 && network.TransmitPackets == 0 && network.ReceiveRateBytes == 0 && network.TransmitRateBytes == 0 {
+			// Some collectors can report interface identity before counters are
+			// available. Do not publish that as a real zero-throughput sample.
+			continue
+		}
 		deviceLabels := map[string]string{"host_id": hostID, "device": network.Interface}
 		if err := r.Set("server_panel_host_network_receive_bytes_total", float64(network.ReceiveBytes), deviceLabels); err != nil {
 			return err
@@ -235,6 +259,42 @@ func (r *MetricRegistry) RecordSample(hostID, hostName string, sample Sample) er
 	}
 	return nil
 }
+
+func validateSample(sample Sample) error {
+	values := []float64{
+		sample.CPU.Usage, sample.CPU.User, sample.CPU.System, sample.CPU.Idle, sample.CPU.IOWait,
+		sample.Memory.Usage, sample.Load.One, sample.Load.Five, sample.Load.Fifteen,
+	}
+	for _, value := range values {
+		if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
+			return ErrMetricValue
+		}
+	}
+	if sample.CPU.Usage > 100 || sample.CPU.User > 100 || sample.CPU.System > 100 || sample.CPU.Idle > 100 || sample.CPU.IOWait > 100 || sample.Memory.Usage > 100 {
+		return ErrMetricValue
+	}
+	for _, disk := range sample.Disk {
+		if disk.TotalBytes < 0 || disk.UsedBytes < 0 || disk.FreeBytes < 0 || disk.Usage < 0 || disk.Usage > 100 {
+			return ErrMetricValue
+		}
+	}
+	for _, network := range sample.Network {
+		if network.ReceiveBytes < 0 || network.TransmitBytes < 0 || network.ReceiveRateBytes < 0 || network.TransmitRateBytes < 0 {
+			return ErrMetricValue
+		}
+	}
+	for _, disk := range sample.DiskIO {
+		if disk.ReadBytes < 0 || disk.WriteBytes < 0 || disk.ReadRateBytes < 0 || disk.WriteRateBytes < 0 {
+			return ErrMetricValue
+		}
+	}
+	return nil
+}
+
+// ValidateSample is the ingress guard shared by Agent HTTP handlers and the
+// Prometheus registry. Callers should validate before durable persistence so a
+// malformed telemetry payload cannot poison the latest sample in storage.
+func ValidateSample(sample Sample) error { return validateSample(sample) }
 
 func (r *MetricRegistry) Snapshot() []MetricSeries {
 	if r == nil {

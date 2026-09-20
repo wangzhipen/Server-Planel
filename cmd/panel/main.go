@@ -126,7 +126,8 @@ func main() {
 	} else if fingerprints := parseHostKeyFingerprints(os.Getenv("PANEL_V4_SSH_HOST_KEY_FINGERPRINTS")); len(fingerprints) > 0 {
 		hostKeyCallback = remote.NewFingerprintHostKeyCallback(fingerprints)
 	}
-	monitorCollector := monitoring.NewDirectCollector(directResolver, sshClient, hostKeyCallback)
+	connectionPool := remote.NewConnectionPool(sshClient, remote.ConnectionPoolOptions{})
+	monitorCollector := monitoring.NewDirectCollector(directResolver, connectionPool, hostKeyCallback)
 	// Prometheus is the sole V1.1 monitoring history backend. The panel keeps
 	// a bounded scrape registry for Agent/direct telemetry and queries the
 	// configured Prometheus endpoint for ranges. A missing backend degrades
@@ -141,7 +142,15 @@ func main() {
 		log.Printf("configure Prometheus client: %v", prometheusErr)
 		prometheusClient = nil
 	}
-	prometheusManager, _ := monitoring.NewPrometheusManager(monitoring.PrometheusManaged, prometheusURL, prometheusClient)
+	prometheusMode := monitoring.PrometheusMode(strings.ToUpper(strings.TrimSpace(os.Getenv("PANEL_PROMETHEUS_MODE"))))
+	if prometheusMode == "" {
+		prometheusMode = monitoring.PrometheusManaged
+	}
+	prometheusManager, prometheusManagerErr := monitoring.NewPrometheusManager(prometheusMode, prometheusURL, prometheusClient)
+	if prometheusManagerErr != nil {
+		log.Printf("configure Prometheus manager: %v", prometheusManagerErr)
+		prometheusManager = nil
+	}
 	agents := agent.NewPostgresRepository(database)
 	agentSessions := agentsession.New(hostResolver, agents)
 	agentTunnel := agenttunnel.New(agents, agentSessions)
@@ -365,6 +374,7 @@ func main() {
 	settingsService := settings.NewService(settings.NewPostgresStore(database))
 	historyRepository := monitoring.NewPrometheusHistoryRepository(prometheusClient, metricsRegistry)
 	monitorService := monitoring.NewService(&monitoring.RoutingCollector{Hosts: hostResolver, Direct: monitorCollector, Agent: &monitoring.AgentCollector{Hosts: hostResolver, Agents: agents}}, historyRepository)
+	monitorService.Hosts = hostResolver
 	healthCheckService := healthcheck.NewService(hostResolver, monitorService, healthcheck.NewPostgresStore(database))
 	// Pass an empty Host set so the scheduler refreshes authorized Hosts on
 	// every run; adding or revoking a Host no longer requires a panel restart.
@@ -560,7 +570,6 @@ func main() {
 	monitorService.Alerts = alertService
 	alertService.Start(context.Background(), monitorService.Collector, time.Minute)
 	dashboardService := &dashboard.Service{Hosts: hostResolver, Agents: agents, Monitor: monitorService, Transfers: transferService, Desktop: remoteDesktop, Inventory: inventoryService, Docker: dockerService}
-	connectionPool := remote.NewConnectionPool(sshClient, remote.ConnectionPoolOptions{})
 	hostConnections := hostconnection.New(connectionPool, agentSessions, agentTunnel)
 	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{Direct: directResolver, SSH: hostConnections, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter(), Audit: auditService}
 	directFileHandler := &directfile.Handler{Auth: authService, Direct: directResolver, SSH: hostConnections, HostKey: hostKeyCallback, Roots: parseDirectFileRoots(os.Getenv("PANEL_V4_DIRECT_ALLOWED_ROOTS")), Audit: auditService}
@@ -571,6 +580,8 @@ func main() {
 	panelHandler := web.NewServer(services)
 	schedulerContext, schedulerCancel := context.WithCancel(context.Background())
 	defer schedulerCancel()
+	monitorService.StartSampler(schedulerContext, hosts.User{ID: "monitoring-sampler", Role: "admin"}, 15*time.Second)
+	defer monitorService.StopSampler()
 	defer connectionPool.Close()
 	// Durable tasks survive an HTTP disconnect but must stop with the owning
 	// panel process. Binding this lifecycle context prevents shutdown from

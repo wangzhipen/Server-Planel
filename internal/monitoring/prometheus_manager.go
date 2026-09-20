@@ -25,14 +25,16 @@ const (
 )
 
 type PrometheusStatus struct {
-	Mode      PrometheusMode  `json:"mode"`
-	URL       string          `json:"url,omitempty"`
-	State     PrometheusState `json:"state"`
-	Version   string          `json:"version,omitempty"`
-	Health    bool            `json:"health"`
-	Ready     bool            `json:"ready"`
-	Reason    string          `json:"reason,omitempty"`
-	CheckedAt time.Time       `json:"checkedAt"`
+	Mode           PrometheusMode  `json:"mode"`
+	URL            string          `json:"url,omitempty"`
+	State          PrometheusState `json:"state"`
+	Version        string          `json:"version,omitempty"`
+	Health         bool            `json:"health"`
+	Ready          bool            `json:"ready"`
+	TargetCount    int             `json:"targetCount"`
+	HealthyTargets int             `json:"healthyTargets"`
+	Reason         string          `json:"reason,omitempty"`
+	CheckedAt      time.Time       `json:"checkedAt"`
 }
 
 // PrometheusCommandRunner is intentionally injected. Production wiring may
@@ -95,6 +97,19 @@ func (m *PrometheusManager) Status(ctx context.Context) PrometheusStatus {
 		return result
 	}
 	result.Ready, result.State = true, PrometheusRunning
+	// Target discovery is observability metadata, not a prerequisite for the
+	// process itself to be healthy. A zero-target disposable instance remains
+	// RUNNING, while callers can still show the concrete target counts.
+	targetCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if targets, err := m.Client.Targets(targetCtx); err == nil {
+		result.TargetCount = len(targets)
+		for _, target := range targets {
+			if strings.EqualFold(strings.TrimSpace(target.Health), "up") {
+				result.HealthyTargets++
+			}
+		}
+	}
 	return result
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -70,11 +71,24 @@ func (h *MonitoringV8Handler) Current(c *gin.Context) {
 		writeMonitoringError(c, err)
 		return
 	}
-	state := string(monitoring.PrometheusRunning)
+	state := string(monitoring.PrometheusNotConfigured)
 	if h.Prometheus != nil {
 		state = string(h.Prometheus.Status(c.Request.Context()).State)
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": hostID, "sample": sample, "monitoringState": state})
+	quality := monitoringDataQuality(sample, state, time.Now().UTC())
+	sampleTime := ""
+	if quality.SampleTime != nil {
+		sampleTime = quality.SampleTime.Format(time.RFC3339)
+	}
+	// Keep the historical `sample` field for generated clients while exposing
+	// a typed data-quality envelope. Consumers can distinguish no-data and
+	// stale values without using `value == 0` as a sentinel.
+	c.JSON(http.StatusOK, gin.H{
+		"success": true, "hostId": hostID, "sample": sample, "data": sample,
+		"monitoringState": state, "status": quality.Status, "sampleTime": sampleTime,
+		"source": quality.Source, "noData": quality.NoData, "stale": quality.Stale,
+		"errorCode": quality.ErrorCode,
+	})
 }
 
 func (h *MonitoringV8Handler) Range(c *gin.Context) {
@@ -97,7 +111,9 @@ func (h *MonitoringV8Handler) Range(c *gin.Context) {
 			writeMonitoringError(c, err)
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"success": true, "hostId": hostID, "range": trends.Range, "points": trends.Points, "monitoringState": trends.Availability.State})
+		noData := len(trends.Points) == 0
+		status := strings.ToUpper(trends.Availability.State)
+		c.JSON(http.StatusOK, gin.H{"success": true, "hostId": hostID, "range": trends.Range, "points": trends.Points, "data": trends.Points, "monitoringState": trends.Availability.State, "status": status, "source": "prometheus", "noData": noData, "stale": trends.Availability.State == "stale", "errorCode": monitoringTrendErrorCode(trends.Availability.State)})
 		return
 	}
 	if h.History == nil {
@@ -109,7 +125,50 @@ func (h *MonitoringV8Handler) Range(c *gin.Context) {
 		writeMonitoringError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": hostID, "range": monitoring.ParseHistoryRange(rawRange).Name, "points": points, "monitoringState": string(monitoring.PrometheusRunning)})
+	noData := len(points) == 0
+	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": hostID, "range": monitoring.ParseHistoryRange(rawRange).Name, "points": points, "data": points, "monitoringState": string(monitoring.PrometheusRunning), "status": "AVAILABLE", "source": "prometheus", "noData": noData, "stale": false, "errorCode": map[bool]string{true: "MONITORING_NO_DATA", false: ""}[noData]})
+}
+
+type monitoringQuality struct {
+	Status     string
+	SampleTime *time.Time
+	Source     string
+	NoData     bool
+	Stale      bool
+	ErrorCode  string
+}
+
+func monitoringDataQuality(sample monitoring.Sample, prometheusState string, now time.Time) monitoringQuality {
+	quality := monitoringQuality{Status: "NO_DATA", Source: strings.TrimSpace(sample.Source), NoData: true, ErrorCode: "MONITORING_NO_DATA"}
+	if sample.CapturedAt.IsZero() {
+		return quality
+	}
+	captured := sample.CapturedAt.UTC()
+	quality.SampleTime = &captured
+	quality.NoData = false
+	quality.Status = "AVAILABLE"
+	quality.ErrorCode = ""
+	if now.Sub(captured) > 5*time.Minute {
+		quality.Status, quality.Stale, quality.ErrorCode = "STALE", true, "MONITORING_STALE"
+	}
+	if strings.EqualFold(prometheusState, string(monitoring.PrometheusNotConfigured)) || strings.EqualFold(prometheusState, string(monitoring.PrometheusStarting)) {
+		quality.Status, quality.ErrorCode = "MONITORING_PENDING", "PROMETHEUS_NOT_READY"
+	}
+	if strings.EqualFold(prometheusState, string(monitoring.PrometheusDegraded)) || strings.EqualFold(prometheusState, string(monitoring.PrometheusError)) {
+		quality.Status, quality.ErrorCode = "DEGRADED", "PROMETHEUS_UNAVAILABLE"
+	}
+	return quality
+}
+
+func monitoringTrendErrorCode(state string) string {
+	switch strings.ToLower(strings.TrimSpace(state)) {
+	case "no_data":
+		return "MONITORING_NO_DATA"
+	case "unavailable":
+		return "PROMETHEUS_UNAVAILABLE"
+	default:
+		return ""
+	}
 }
 
 func (h *MonitoringV8Handler) Overview(c *gin.Context) {

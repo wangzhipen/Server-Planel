@@ -147,7 +147,7 @@ function pageFor(
     return (
       <ApplicationCenterPage pathname={pathname} onNavigate={onNavigate} />
     );
-  if (route === "monitor") return <MonitoringPage />;
+  if (route === "monitor") return <MonitoringPage global={!pathname.includes("/hosts/") && !pathname.includes("hostId=")} />;
   if (route === "terminal") return <TerminalPage />;
   if (route === "files") return <FileManagerPage />;
   if (route === "transfers") return <ProductTransfersPage />;

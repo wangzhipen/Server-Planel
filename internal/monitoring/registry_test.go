@@ -1,6 +1,7 @@
 package monitoring
 
 import (
+	"math"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -46,5 +47,28 @@ func TestMetricRegistryRecordSampleUsesPrometheusNamesAndNoDynamicLabels(t *test
 		if strings.Contains(text, forbidden) {
 			t.Fatalf("forbidden dynamic label %s present", forbidden)
 		}
+	}
+}
+
+func TestMetricRegistryRejectsInvalidTelemetryAndDoesNotInventDiskData(t *testing.T) {
+	registry := NewMetricRegistry()
+	invalid := Sample{CapturedAt: time.Now().UTC(), CPU: CPUSample{Usage: math.NaN()}}
+	if err := registry.RecordSample("host-1", "node", invalid); err != ErrMetricValue {
+		t.Fatalf("NaN sample error=%v", err)
+	}
+	negative := Sample{CapturedAt: time.Now().UTC(), CPU: CPUSample{Usage: -1}}
+	if err := registry.RecordSample("host-1", "node", negative); err != ErrMetricValue {
+		t.Fatalf("negative sample error=%v", err)
+	}
+	valid := Sample{CapturedAt: time.Now().UTC(), CPU: CPUSample{Usage: 0}, Memory: MemorySample{Usage: 0}}
+	if err := registry.RecordSample("host-1", "node", valid); err != nil {
+		t.Fatal(err)
+	}
+	text := registry.PrometheusText()
+	if strings.Contains(text, `server_panel_host_disk_usage_percent{host_id="host-1"}`) {
+		t.Fatal("missing disk sample must not be emitted as a zero-valued disk")
+	}
+	if !strings.Contains(text, "server_panel_host_sample_timestamp_seconds") {
+		t.Fatal("sample timestamp metric missing")
 	}
 }

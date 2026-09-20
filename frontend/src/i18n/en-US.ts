@@ -1616,6 +1616,7 @@ export const enUS: TranslationTree = {
     sixHours: "6 hours",
     oneDay: "1 day",
     sevenDays: "7 days",
+    thirtyDays: "30 days",
     backupCreateConfirm:
       "This creates a database backup for the current host and writes an audit entry.",
     backupRestoreConfirm:

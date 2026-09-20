@@ -26,6 +26,7 @@ const (
 	MetricNetworkTransmit MetricName = "network_transmit"
 	MetricLoad            MetricName = "load"
 	MetricHostUp          MetricName = "host_up"
+	MetricHostSampleTime  MetricName = "host_sample_timestamp"
 	MetricDocker          MetricName = "docker"
 )
 
@@ -40,6 +41,7 @@ var queryTemplates = map[MetricName]string{
 	MetricNetworkTransmit: `sum(rate(server_panel_host_network_transmit_bytes_total{host_id="%s",device!="lo"}[5m]))`,
 	MetricLoad:            `server_panel_host_load1{host_id="%s"}`,
 	MetricHostUp:          `server_panel_host_online{host_id="%s"}`,
+	MetricHostSampleTime:  `server_panel_host_sample_timestamp_seconds{host_id="%s"}`,
 	MetricDocker:          `server_panel_container_running{host_id="%s"}`,
 }
 
@@ -336,8 +338,14 @@ func parseMatrix(raw []byte) (PrometheusRange, error) {
 	if err := json.Unmarshal(raw, &data); err != nil {
 		return PrometheusRange{}, fmt.Errorf("decode Prometheus matrix: %w", err)
 	}
-	if data.ResultType != "matrix" || len(data.Result) == 0 {
+	if data.ResultType != "matrix" {
 		return PrometheusRange{}, errors.New("Prometheus matrix has no usable samples")
+	}
+	// An empty result is a valid Prometheus response. It means the target has
+	// not produced a sample for this host/range, which the API exposes as
+	// no_data instead of converting it into a gateway error or zero values.
+	if len(data.Result) == 0 {
+		return PrometheusRange{Points: []PrometheusPoint{}}, nil
 	}
 	if len(data.Result) > maxPrometheusSeries {
 		return PrometheusRange{}, errors.New("Prometheus matrix exceeds series limit")
@@ -356,7 +364,7 @@ func parseMatrix(raw []byte) (PrometheusRange, error) {
 		out.Points = append(out.Points, point)
 	}
 	if len(out.Points) == 0 {
-		return PrometheusRange{}, errors.New("Prometheus matrix has no usable samples")
+		return PrometheusRange{Points: []PrometheusPoint{}}, nil
 	}
 	return out, nil
 }

@@ -207,8 +207,12 @@ func NewServer(services Services) *Server {
 		if prometheusURL == "" {
 			prometheusURL = "http://127.0.0.1:9090"
 		}
+		prometheusMode := monitoring.PrometheusMode(strings.ToUpper(strings.TrimSpace(os.Getenv("PANEL_PROMETHEUS_MODE"))))
+		if prometheusMode == "" {
+			prometheusMode = monitoring.PrometheusManaged
+		}
 		if client, err := monitoring.NewPrometheusClient(prometheusURL, nil); err == nil {
-			services.Prometheus, _ = monitoring.NewPrometheusManager(monitoring.PrometheusManaged, prometheusURL, client)
+			services.Prometheus, _ = monitoring.NewPrometheusManager(prometheusMode, prometheusURL, client)
 		}
 	}
 	appTemplates := appcenter.NewOfficialTemplateRepository()
@@ -1899,6 +1903,10 @@ func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request)
 	}
 	var normalizedSample monitoring.Sample
 	if err := json.Unmarshal(payload.Sample, &normalizedSample); err != nil {
+		writeAPIError(writer, http.StatusBadRequest, "metrics sample is invalid")
+		return
+	}
+	if err := monitoring.ValidateSample(normalizedSample); err != nil {
 		writeAPIError(writer, http.StatusBadRequest, "metrics sample is invalid")
 		return
 	}

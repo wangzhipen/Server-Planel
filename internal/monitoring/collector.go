@@ -13,7 +13,7 @@ import (
 
 type DirectCollector struct {
 	Resolver *remote.DirectResolver
-	SSH      *remote.SSHClient
+	SSH      remote.Connector
 	HostKey  ssh.HostKeyCallback
 	Now      func() time.Time
 	mu       sync.Mutex
@@ -26,7 +26,7 @@ type networkSnapshot struct {
 	disks      map[string]DiskIOSample
 }
 
-func NewDirectCollector(resolver *remote.DirectResolver, client *remote.SSHClient, hostKey ssh.HostKeyCallback) *DirectCollector {
+func NewDirectCollector(resolver *remote.DirectResolver, client remote.Connector, hostKey ssh.HostKeyCallback) *DirectCollector {
 	return &DirectCollector{Resolver: resolver, SSH: client, HostKey: hostKey, Now: time.Now, previous: map[string]networkSnapshot{}}
 }
 
