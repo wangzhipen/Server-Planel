@@ -166,7 +166,7 @@
 
 ## 2026-09-10 重连复测证据
 
-- 远端连接复测：`192.168.64.125` ping、TCP/22、known_hosts 指纹和 `root/root` 登录均通过；只读命令返回 `root`、`web01-64.125`、`Linux 3.10.0-1160.el7.x86_64`、`CentOS Linux 7`。
+- 远端连接复测：`192.168.64.125` ping、TCP/22、known_hosts 指纹和授权 SSH 登录均通过；只读命令返回 `root`、`web01-64.125`、`Linux 3.10.0-1160.el7.x86_64`、`CentOS Linux 7`。凭据不写入文档。
 - V8 相关服务复测：`server-panel-agent` 为 active/enabled，但最近日志持续报告到 `192.168.64.1:8444` 的 `Connection refused`；该结论是 Agent Tunnel 的真实 `FAIL`，不能用进程状态替代。
 - 真实集成测试：`go test -tags=integration ./internal/remote ./internal/monitoring ./internal/terminal -count=1 -v` 通过。包含严格指纹/错误凭据/握手超时/取消、实时监控历史、WebShell 多会话、Ctrl-C、断开清理、重连和心跳。
 - 远端监控只读：Prometheus ready、`up=1` 查询和 node_exporter metrics 均通过；Docker/Nginx/Redis/Node/PostgreSQL 版本探测通过。
