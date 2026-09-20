@@ -258,6 +258,10 @@ function Invoke-Phase([string]$Name) {
         Add-Result ('REAL-' + $Name.ToUpperInvariant()) 'ENV_LIMITATION' ($Name + ' target') ('Real phase refused before any connection or mutation: ' + $lab.reason) $lab.reason
         return
     }
+    if ($Name -eq 'browser') {
+        Invoke-BrowserPhase
+        return
+    }
     $protected = @('postgres', 'bootstrap', 'software', 'offline', 'kubernetes')
     if ($protected -contains $Name) {
         Add-Result ('REAL-' + $Name.ToUpperInvariant()) 'NOT_EXECUTED_PREEXISTING_PROTECTION' ($Name + ' target') 'Existing workloads are present on the authorized nodes; destructive or lifecycle-changing acceptance was intentionally not executed.' 'PREEXISTING_WORKLOAD_PROTECTION'
@@ -268,9 +272,69 @@ function Invoke-Phase([string]$Name) {
     Add-Result ('REAL-' + $Name.ToUpperInvariant()) 'ENV_LIMITATION' ($Name + ' target') 'No executable V8 business-chain adapter is configured; no remote action was attempted.' 'TARGET_ADAPTER_MISSING'
 }
 
+function Invoke-BrowserPhase {
+    $browserOutput = Join-Path $runRoot 'browser'
+    New-Item -ItemType Directory -Path $browserOutput -Force | Out-Null
+    $baseUrl = [Environment]::GetEnvironmentVariable('PANEL_ACCEPTANCE_BASE_URL')
+    # Derive the URL only from the real web01 runtime evidence collected in
+    # this run. No default localhost or guessed port may produce PASS_REAL.
+    if ([string]::IsNullOrWhiteSpace($baseUrl)) {
+        $runtimePath = Join-Path $runRoot 'preflight/web01-runtime.json'
+        $labRaw = if (Test-Path -LiteralPath $ConfigPath) { Get-Content -Raw -LiteralPath $ConfigPath } else { '' }
+        $hostMatch = [regex]::Match($labRaw, '(?im)^\s*host\s*:\s*([^\s#]+)\s*$')
+        if (Test-Path -LiteralPath $runtimePath -and $hostMatch.Success) {
+            $runtimeOutput = [string](Get-Content -Raw -LiteralPath $runtimePath | ConvertFrom-Json).output
+            $redirect = [regex]::Match($runtimeOutput, 'port=\d+\s+endpoint=/health\s+response=308\|[^|]+\|(?<location>https?://[^/|]+)')
+            $listen = [regex]::Match($runtimeOutput, '(?m)^LISTEN\s+\S+\s+\S+\s+\*:(?<port>\d+)\s')
+            if ($redirect.Success) {
+                try {
+                    $redirectUrl = [uri]$redirect.Groups['location'].Value
+                    $baseUrl = '{0}://{1}:{2}' -f $redirectUrl.Scheme, $hostMatch.Groups[1].Value, $redirectUrl.Port
+                } catch { $baseUrl = '' }
+            } elseif ($listen.Success) {
+                $baseUrl = 'http://{0}:{1}' -f $hostMatch.Groups[1].Value, $listen.Groups['port'].Value
+            }
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($baseUrl)) {
+        Add-Result 'BROWSER-LAUNCH' 'ENV_LIMITATION' 'web01' 'No PANEL_ACCEPTANCE_BASE_URL was supplied and the current run did not expose a runtime-derived Panel listener.' 'PANEL_URL_MISSING'
+        return
+    }
+    try { [void]([uri]$baseUrl) } catch {
+        Add-Result 'BROWSER-LAUNCH' 'FAIL' 'web01' 'PANEL_ACCEPTANCE_BASE_URL is not a valid absolute URL; no browser connection was attempted.' 'PANEL_URL_INVALID'
+        return
+    }
+    $runner = Join-Path $repo 'acceptance/browser/run-browser-acceptance.mjs'
+    if (-not (Test-Path -LiteralPath $runner) -or -not (Test-Path -LiteralPath (Join-Path $repo 'frontend/node_modules/playwright'))) {
+        Add-Result 'BROWSER-LAUNCH' 'ENV_LIMITATION' 'web01' 'Playwright runner or dependency is not installed; no browser connection was attempted.' 'PLAYWRIGHT_MISSING'
+        return
+    }
+    $raw = & node $runner '--base-url' $baseUrl '--output' $browserOutput 2>&1 | Out-String
+    $exitCode = $LASTEXITCODE
+    $summaryPath = Join-Path $browserOutput 'summary.json'
+    if (-not (Test-Path -LiteralPath $summaryPath)) {
+        Add-Result 'BROWSER-LAUNCH' 'FAIL' 'web01' 'Browser runner did not produce a sanitized summary.' 'BROWSER_SUMMARY_MISSING'
+        return
+    }
+    try { $browserSummary = Get-Content -Raw -LiteralPath $summaryPath | ConvertFrom-Json } catch {
+        Add-Result 'BROWSER-LAUNCH' 'FAIL' 'web01' 'Browser runner summary is invalid JSON.' 'BROWSER_SUMMARY_INVALID'
+        return
+    }
+    foreach ($item in @($browserSummary.results)) {
+        $status = [string]$item.status
+        if ($status -notin @('PASS_REAL', 'FAIL', 'ENV_LIMITATION', 'SKIPPED')) { $status = 'FAIL' }
+        $evidence = [string]$item.evidence
+        if ($browserSummary.baseURL) { $evidence = $evidence + ' base_origin=' + [string]$browserSummary.baseURL }
+        Add-Result ('BROWSER-' + [string]$item.testId) $status 'web01' $evidence ([string]$item.errorCode)
+    }
+    if (@($browserSummary.results).Count -eq 0) {
+        Add-Result 'BROWSER-LAUNCH' 'FAIL' 'web01' 'Browser runner returned an empty result set.' 'BROWSER_EMPTY_RESULTS'
+    }
+}
+
 try {
     Push-Location $repo
-    if ($Phase -eq 'preflight' -or $Phase -eq 'all') { Invoke-Preflight }
+    if ($Phase -eq 'preflight' -or $Phase -eq 'all' -or $Phase -eq 'browser') { Invoke-Preflight }
     $requested = if ($Phase -eq 'all') { $phaseNames } elseif ($Phase -eq 'preflight') { @() } else { @($Phase) }
     foreach ($name in $requested) { Invoke-Phase $name }
     $finishedAt = (Get-Date).ToUniversalTime()

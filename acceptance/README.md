@@ -51,3 +51,29 @@ Exit codes:
 
 The example topology is intentionally Linux-first. Windows, multi-node
 Kubernetes, and Maxwell remain optional and must be reported separately.
+
+## Browser REAL Acceptance
+
+The browser phase uses the repository's Playwright runner at
+`acceptance/browser/run-browser-acceptance.mjs`. It prefers an already installed
+Chrome or Edge executable and does not require the ChatGPT Computer Use kernel.
+Set `PANEL_ACCEPTANCE_BASE_URL` to the URL derived from the real web01 runtime,
+or let `run-v1.1-real-acceptance.ps1 -Phase browser` derive it from the same
+run's sanitized runtime evidence. The runner never guesses a localhost URL or
+port. Supply `SP_ACCEPT_WEB01_USER` and `SP_ACCEPT_WEB01_PASSWORD` only through
+the process environment; they are never written to summaries, screenshots, or
+traces. Without them, the login and authenticated-page checks remain
+`ENV_LIMITATION`.
+
+Run the browser phase through the acceptance harness:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run-v1.1-real-acceptance.ps1 -Phase browser -OutputRoot $env:TEMP\server-panel-acceptance
+```
+
+The browser summary records `PASS_REAL`, `FAIL`, and `ENV_LIMITATION` per
+business route, checks retired API namespaces, browser console/5xx errors,
+credential-like storage names, AI floating UI, and the 1920/1366/1280/768
+viewport matrix. It does not mutate hosts, containers, software, files, or
+databases. Failure screenshots are redacted before capture and are kept only
+under the run-scoped output directory.
