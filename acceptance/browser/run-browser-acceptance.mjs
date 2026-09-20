@@ -189,8 +189,11 @@ try {
         if (await aiButton.isVisible().catch(() => false)) {
           const before = page.url();
           await aiButton.click();
-          const dialog = page.locator('[role="dialog"], [data-testid*="ai" i]').first();
-          const opened = await dialog.isVisible().catch(() => false);
+          // React mounts the global overlay on the next render tick. Wait for
+          // the semantic dialog instead of sampling immediately; otherwise a
+          // healthy click is reported as a false negative on slower hosts.
+          const dialog = page.locator('[role="dialog"][aria-label*="AI"], [role="dialog"]').first();
+          const opened = await dialog.waitFor({ state: "visible", timeout: 3000 }).then(() => true).catch(() => false);
           if (opened) {
             const box = await dialog.boundingBox();
             if (box) {
@@ -201,6 +204,14 @@ try {
             }
           }
           record("AI_UI", opened && page.url() === before ? "PASS_REAL" : "FAIL", opened ? "AI floating assistant opened in place and remained on the current route." : "AI floating assistant was not rendered after the real click.", opened ? "" : "AI_UI_NOT_OPEN");
+          if (opened) {
+            // Close the overlay before testing the header menu; the floating
+            // window intentionally sits above page content and would
+            // otherwise intercept the logout link in a real browser.
+            const closeAI = dialog.locator('button[aria-label*="关闭"], button[aria-label*="close" i]').first();
+            await closeAI.click().catch(() => {});
+            await page.waitForTimeout(100);
+          }
         } else {
           record("AI_UI", "FAIL", "AI floating assistant launcher was not found on the real page.", "AI_LAUNCHER_MISSING");
         }
@@ -221,12 +232,12 @@ try {
           if (viewport[0] === 768) record("RESPONSIVE", "PASS_REAL", "Navigation and content stayed within the viewport matrix (1920/1366/1280/768).", "");
         }
 
-        let logout = page.locator('button').filter({ hasText: /logout|退出登录|退出/i }).first();
+        let logout = page.locator('button, a[href="/logout"]').filter({ hasText: /logout|退出登录|退出/i }).first();
         if (!(await logout.isVisible().catch(() => false))) {
           const userMenu = page.locator('button[aria-label*="用户"], button[aria-label*="user" i]').first();
           if (await userMenu.isVisible().catch(() => false)) {
             await userMenu.click();
-            logout = page.locator('button, [role="menuitem"]').filter({ hasText: /logout|退出登录|退出/i }).first();
+            logout = page.locator('button, a[href="/logout"], [role="menuitem"]').filter({ hasText: /logout|退出登录|退出/i }).first();
           }
         }
         if (await logout.isVisible().catch(() => false)) {

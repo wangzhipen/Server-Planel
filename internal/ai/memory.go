@@ -249,7 +249,11 @@ func (s *MemoryStore) Retrieve(ctx context.Context, query MemoryQuery) ([]Memory
 		now = s.Now().UTC()
 	}
 	hostID, projectID, taskID := strings.TrimSpace(query.HostID), strings.TrimSpace(query.ProjectID), strings.TrimSpace(query.TaskID)
-	where := `(user_id=? AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at='' OR expires_at>?))`
+	// Runtime PostgreSQL stores expiry as timestamptz; comparing it with an
+	// empty string makes PostgreSQL attempt an invalid timestamp cast and turns
+	// the read-only memory panel into HTTP 500. SQLite migration fixtures use
+	// NULL for an unset expiry as well, so the typed NULL check is sufficient.
+	where := `(user_id=? AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>?))`
 	args := []any{strings.TrimSpace(query.UserID), formatTime(now)}
 	conversationID := strings.TrimSpace(query.ConversationID)
 	scopeParts := []string{"scope IN ('user','decision')"}
