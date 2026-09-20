@@ -182,6 +182,11 @@
   function getAICapabilityOverride(providerID, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}/capability-override", "{providerId}", providerID), options); }
   function saveAICapabilityOverride(providerID, payload, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}/capability-override", "{providerId}", providerID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function deleteAICapabilityOverride(providerID, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}/capability-override", "{providerId}", providerID), Object.assign({}, options, { method: "DELETE" })); }
+  function planAIOps(payload, options) { return request("/api/v8/ai/ops/plans", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function getAIOpsPlan(planID, options) { return request(pathWithID("/api/v8/ai/ops/plans/{planId}", "{planId}", planID), options); }
+  function executeAIOpsPlan(planID, payload, options) { return request(pathWithID("/api/v8/ai/ops/plans/{planId}/execute", "{planId}", planID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload || {})); }
+  function observeAIOpsPlan(planID, options) { return request(pathWithID("/api/v8/ai/ops/plans/{planId}/observe", "{planId}", planID), Object.assign({}, options, { method: "POST" })); }
+  function cancelAIOpsPlan(planID, options) { return request(pathWithID("/api/v8/ai/ops/plans/{planId}/cancel", "{planId}", planID), Object.assign({}, options, { method: "POST" })); }
   function listTasks(options) { return request("/api/v8/tasks" + querySuffix(options && options.query), options); }
   function getTask(taskID, options) { return request(pathWithID("/api/v8/tasks/{taskId}", "{taskId}", taskID), options); }
   function getTaskLogs(taskID, options) { return request(pathWithID("/api/v8/tasks/{taskId}/logs", "{taskId}", taskID) + querySuffix(options && options.query), options); }
@@ -258,6 +263,7 @@
     listAIMemory: listAIMemory, deleteAIMemory: deleteAIMemory,
     chatAI: chatAI, diagnoseAI: diagnoseAI, getAICapability: getAICapability, testAICapability: testAICapability,
     getAICapabilityOverride: getAICapabilityOverride, saveAICapabilityOverride: saveAICapabilityOverride, deleteAICapabilityOverride: deleteAICapabilityOverride,
+    planAIOps: planAIOps, getAIOpsPlan: getAIOpsPlan, executeAIOpsPlan: executeAIOpsPlan, observeAIOpsPlan: observeAIOpsPlan, cancelAIOpsPlan: cancelAIOpsPlan,
     listTasks: listTasks, getTask: getTask, getTaskLogs: getTaskLogs, cancelTask: cancelTask, retryTask: retryTask,
     getSQLiteDiagnostics: getSQLiteDiagnostics,
     getNotificationReadState: getNotificationReadState, markNotificationRead: markNotificationRead, markAllNotificationsRead: markAllNotificationsRead, markNotificationUnread: markNotificationUnread,
@@ -279,6 +285,6 @@
     getBackupOverview: getBackupOverview, listBackupArtifacts: listBackupArtifacts, getBackupArtifact: getBackupArtifact, downloadBackupArtifact: downloadBackupArtifact, createBackupArtifact: createBackupArtifact, verifyBackupArtifact: verifyBackupArtifact, deleteBackupArtifact: deleteBackupArtifact,
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
-    contractHash: "358debc24e123183ad10e61d82288b6d6c4c828891cb188111ca1cfcb6b8186c"
+    contractHash: "ccc6bc194d66080a0681b93c98d753a204a1869e04a93457e358c9d4fa43466e"
   });
 })(globalThis);

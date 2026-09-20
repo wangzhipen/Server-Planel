@@ -112,6 +112,7 @@ type Services struct {
 	Alerts               *alerts.Service
 	Settings             *settings.Service
 	AI                   *ai.Service
+	AIOps                *aiops.Service
 	AIKnowledge          *aiops.KnowledgeStore
 	TaskCenter           *taskcenter.Service
 	Notifications        *notification.Service
@@ -408,6 +409,16 @@ func NewServer(services Services) *Server {
 			return aireadiness.HostSnapshot{Present: true, Online: strings.EqualFold(capabilities.Agent.Status, "online"), Capabilities: available}, nil
 		},
 	})
+	var opsService *aiops.Service
+	if services.Database != nil && services.MCPRegistry != nil && services.MCP != nil {
+		var err error
+		opsService, err = aiops.NewServiceWithPlanStore(context.Background(), services.Database, aiops.Config{Registry: services.MCPRegistry, Gateway: services.MCP, Readiness: readiness, Tasks: services.TaskCenter, Audit: services.Audit})
+		if err != nil {
+			log.Printf("AI Ops plan schema unavailable: %v", err)
+			opsService = nil
+		}
+		services.AIOps = opsService
+	}
 	if services.AI != nil && services.MCPRegistry != nil && services.MCP != nil {
 		gateway := services.MCP
 		bridge := ai.MCPBridge{
@@ -667,7 +678,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	if s.services.AI != nil {
 		aiProviders = s.services.AI.ProviderStore()
 	}
-	v8api.RegisterAIRoutes(gateway.API(), v8api.NewAIHandler(aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit)))
+	v8api.RegisterAIRoutes(gateway.API(), v8api.NewAIHandler(aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), s.services.AIOps))
 	v8api.RegisterSessionRoutes(gateway.API(), v8api.NewSessionHandler())
 	v8api.RegisterWorkflowRoutes(gateway.API(), v8api.NewWorkflowHandler(s.services.TaskCenter, s.services.Transfers, s.services.TransferCoordinator, s.services.Auth, s.services.Hosts, s.services.Audit, s.services.Settings))
 	v8api.RegisterDiagnosticsRoutes(gateway.API(), v8api.NewDiagnosticsHandler(s.services.Database, s.services.DatabasePath))
@@ -985,7 +996,22 @@ func v8RoutePermission(path, method string) (string, bool) {
 				return "authenticated", true
 			}
 		case "/api/v8/ai/memory":
-			if method == http.MethodGet { return "authenticated", true }
+			if method == http.MethodGet {
+				return "authenticated", true
+			}
+		case "/api/v8/ai/ops/plans":
+			if method == http.MethodPost {
+				return "authenticated", true
+			}
+		}
+		if strings.HasPrefix(path, "/api/v8/ai/ops/plans/") {
+			parts := strings.Split(strings.TrimPrefix(path, "/api/v8/ai/ops/plans/"), "/")
+			if len(parts) == 1 && parts[0] != "" && method == http.MethodGet {
+				return "authenticated", true
+			}
+			if len(parts) == 2 && parts[0] != "" && (parts[1] == "execute" || parts[1] == "observe" || parts[1] == "cancel") && method == http.MethodPost {
+				return "authenticated", true
+			}
 		}
 		if strings.HasPrefix(path, "/api/v8/ai/conversations/") {
 			parts := strings.Split(strings.TrimPrefix(path, "/api/v8/ai/conversations/"), "/")
@@ -995,7 +1021,9 @@ func v8RoutePermission(path, method string) (string, bool) {
 		}
 		if strings.HasPrefix(path, "/api/v8/ai/memory/") {
 			parts := strings.Split(strings.TrimPrefix(path, "/api/v8/ai/memory/"), "/")
-			if len(parts) == 1 && parts[0] != "" && method == http.MethodDelete { return "authenticated", true }
+			if len(parts) == 1 && parts[0] != "" && method == http.MethodDelete {
+				return "authenticated", true
+			}
 		}
 		if strings.HasPrefix(path, "/api/v8/ai/providers/") {
 			parts := strings.Split(strings.TrimPrefix(path, "/api/v8/ai/providers/"), "/")

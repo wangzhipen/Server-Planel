@@ -67,6 +67,13 @@ interface ChatMessage {
   pending?: boolean;
   status?: string;
   elapsedMs?: number;
+  ops?: OpsCard;
+}
+
+interface OpsCard {
+  kind: "plan" | "task" | "verification" | "failure" | "partial";
+  status: string;
+  title: string;
 }
 
 type WindowPosition = { x: number; y: number };
@@ -136,6 +143,15 @@ function lastPendingAssistantIndex(messages: ChatMessage[]) {
     if (messages[index].role === "assistant" && messages[index].pending) return index;
   }
   return -1;
+}
+
+function opsCardForStatus(status: string, title: string): OpsCard | undefined {
+  const normalized = status.toLowerCase();
+  if (normalized === "plan.created" || normalized === "confirmation_required") return { kind: "plan", status: normalized, title };
+  if (normalized.startsWith("task.")) return { kind: normalized.endsWith("failed") ? "failure" : "task", status: normalized, title };
+  if (normalized.startsWith("verification.")) return { kind: normalized.endsWith("failed") ? "failure" : "verification", status: normalized, title };
+  if (normalized === "partial_success" || normalized === "partial.success") return { kind: "partial", status: normalized, title };
+  return undefined;
 }
 
 async function readStream(
@@ -882,11 +898,13 @@ export function AIAssistantPage({
               const pendingIndex = lastPendingAssistantIndex(current);
               if (pendingIndex < 0) return current;
               const pending = current[pendingIndex];
-              return [
+              const next = [
                 ...current.slice(0, pendingIndex),
                 { ...pending, status, elapsedMs: typeof elapsedMs === "number" ? elapsedMs : pending.elapsedMs },
                 ...current.slice(pendingIndex + 1),
               ];
+              const card = opsCardForStatus(status, streamStatusLabel(status));
+              return card ? [...next, { role: "system", content: "", ops: card }] : next;
             });
           }
         },
@@ -1248,6 +1266,19 @@ export function AIAssistantPage({
                   >
                     {message.role === "user" ? (
                       <p className="whitespace-pre-wrap">{message.content}</p>
+                    ) : message.ops ? (
+                      <div className="flex items-center gap-2 rounded-lg border border-primary/15 bg-primary/5 px-2.5 py-2 text-xs" role="status" aria-live="polite">
+                        {message.ops.kind === "failure" ? (
+                          <X className="h-3.5 w-3.5 shrink-0 text-red-500" />
+                        ) : message.ops.kind === "verification" ? (
+                          <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                        ) : message.ops.kind === "task" ? (
+                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-primary" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
+                        )}
+                        <span className="font-medium">{message.ops.title}</span>
+                      </div>
                     ) : message.pending && !message.content ? (
                       <div className="flex items-center gap-2 text-muted-foreground" role="status" aria-live="polite">
                         <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />

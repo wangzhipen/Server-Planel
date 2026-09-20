@@ -105,6 +105,33 @@ routes:
     path: /api/v8/ai/providers/{providerId}/capability-override
     response: V8AIResult
     permission: admin
+  - name: ai.ops.plan
+    method: POST
+    path: /api/v8/ai/ops/plans
+    request: V8AIOpsPlanInput
+    response: V8AIOpsPlanResult
+    permission: authenticated
+  - name: ai.ops.detail
+    method: GET
+    path: /api/v8/ai/ops/plans/{planId}
+    response: V8AIOpsPlanResult
+    permission: authenticated
+  - name: ai.ops.execute
+    method: POST
+    path: /api/v8/ai/ops/plans/{planId}/execute
+    request: V8AIOpsExecuteInput
+    response: V8AIOpsPlanResult
+    permission: authenticated
+  - name: ai.ops.observe
+    method: POST
+    path: /api/v8/ai/ops/plans/{planId}/observe
+    response: V8AIOpsPlanResult
+    permission: authenticated
+  - name: ai.ops.cancel
+    method: POST
+    path: /api/v8/ai/ops/plans/{planId}/cancel
+    response: V8AIOpsPlanResult
+    permission: authenticated
 schema:
   V8AIProviderList:
     fields:
@@ -198,3 +225,14 @@ schema:
     fields:
       success: boolean
       override: object
+  V8AIOpsPlanInput:
+    fields:
+      goal: object
+      steps: object[]
+  V8AIOpsExecuteInput:
+    fields:
+      confirmationToken: string
+  V8AIOpsPlanResult:
+    fields:
+      success: boolean
+      plan: object

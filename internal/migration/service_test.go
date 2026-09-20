@@ -95,7 +95,7 @@ func TestSchemaIncludesV11Phase2MemoryCatalogAndTaskStages(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer service.Close()
-	for _, name := range []string{"ai_memory_entries", "ai_tool_runs", "software_catalog_items", "software_catalog_versions", "software_dependencies", "software_artifacts", "software_mirrors", "software_blueprints", "task_stages"} {
+	for _, name := range []string{"ai_memory_entries", "ai_tool_runs", "ai_execution_plans", "software_catalog_items", "software_catalog_versions", "software_dependencies", "software_artifacts", "software_mirrors", "software_blueprints", "task_stages"} {
 		var table string
 		if err := service.Database().QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&table); err != nil || table != name {
 			t.Fatalf("V1.1 phase2 table %q missing: %v", name, err)

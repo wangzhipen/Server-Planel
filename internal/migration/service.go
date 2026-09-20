@@ -20,7 +20,7 @@ const migrationName = "v3-core-to-v4"
 
 // CurrentSchemaVersion is the schema contract consumed by the V7.1 readiness
 // check.  It advances only when an explicit migration is added.
-const CurrentSchemaVersion = 17
+const CurrentSchemaVersion = 18
 
 type Result struct {
 	Migrated                               bool
@@ -637,6 +637,20 @@ CREATE TABLE IF NOT EXISTS ai_tool_runs (
  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS ai_tool_runs_user_started ON ai_tool_runs(user_id, started_at DESC);
+CREATE TABLE IF NOT EXISTS ai_execution_plans (
+ plan_id TEXT PRIMARY KEY,
+ user_id TEXT NOT NULL,
+ state TEXT NOT NULL,
+ version INTEGER NOT NULL,
+ digest TEXT NOT NULL,
+ expires_at TEXT NOT NULL,
+ payload TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS ai_execution_plans_user_updated ON ai_execution_plans(user_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS ai_execution_plans_expiry ON ai_execution_plans(expires_at);
 CREATE TABLE IF NOT EXISTS software_catalog_items (
  id TEXT PRIMARY KEY,
  name TEXT NOT NULL,

@@ -9,8 +9,10 @@ import (
 	"time"
 
 	core "github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/aiops"
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/mcp"
 	aiservice "github.com/dapenginfo/server-panel-v4/internal/service/ai"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -18,10 +20,15 @@ import (
 
 type AIHandler struct {
 	service *aiservice.Service
+	ops     *aiops.Service
 }
 
-func NewAIHandler(service *aiservice.Service) *AIHandler {
-	return &AIHandler{service: service}
+func NewAIHandler(service *aiservice.Service, ops ...*aiops.Service) *AIHandler {
+	var operationService *aiops.Service
+	if len(ops) > 0 {
+		operationService = ops[0]
+	}
+	return &AIHandler{service: service, ops: operationService}
 }
 
 func RegisterAIRoutes(group *gin.RouterGroup, handler *AIHandler) {
@@ -44,6 +51,103 @@ func RegisterAIRoutes(group *gin.RouterGroup, handler *AIHandler) {
 	group.GET(generated.GinPath("ai.provider.capability.override"), handler.CapabilityOverride)
 	group.POST(generated.GinPath("ai.provider.capability.override.save"), handler.CapabilityOverride)
 	group.DELETE(generated.GinPath("ai.provider.capability.override.delete"), handler.CapabilityOverride)
+	group.POST(generated.GinPath("ai.ops.plan"), handler.PlanOps)
+	group.GET(generated.GinPath("ai.ops.detail"), handler.OpsDetail)
+	group.POST(generated.GinPath("ai.ops.execute"), handler.ExecuteOps)
+	group.POST(generated.GinPath("ai.ops.observe"), handler.ObserveOps)
+	group.POST(generated.GinPath("ai.ops.cancel"), handler.CancelOps)
+}
+
+func (h *AIHandler) PlanOps(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || h.ops == nil {
+		if h.ops == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "AI Ops service unavailable"})
+		}
+		return
+	}
+	var input aiops.PlanInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid AI Ops plan"})
+		return
+	}
+	plan, err := h.ops.Plan(c.Request.Context(), actor, input)
+	if err != nil {
+		writeAIOpsError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"success": true, "plan": plan})
+}
+
+func (h *AIHandler) OpsDetail(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || h.ops == nil {
+		if h.ops == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "AI Ops service unavailable"})
+		}
+		return
+	}
+	plan, err := h.ops.Get(c.Request.Context(), actor, c.Param("planId"))
+	if err != nil {
+		writeAIOpsError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "plan": plan})
+}
+
+func (h *AIHandler) ExecuteOps(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || h.ops == nil {
+		if h.ops == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "AI Ops service unavailable"})
+		}
+		return
+	}
+	var input struct {
+		ConfirmationToken string `json:"confirmationToken"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil && c.Request.ContentLength != 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid AI Ops confirmation"})
+		return
+	}
+	plan, err := h.ops.Execute(c.Request.Context(), actor, c.Param("planId"), input.ConfirmationToken)
+	if err != nil {
+		writeAIOpsError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "plan": plan})
+}
+
+func (h *AIHandler) ObserveOps(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || h.ops == nil {
+		if h.ops == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "AI Ops service unavailable"})
+		}
+		return
+	}
+	plan, err := h.ops.Observe(c.Request.Context(), actor, c.Param("planId"))
+	if err != nil {
+		writeAIOpsError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "plan": plan})
+}
+
+func (h *AIHandler) CancelOps(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || h.ops == nil {
+		if h.ops == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "AI Ops service unavailable"})
+		}
+		return
+	}
+	plan, err := h.ops.Cancel(c.Request.Context(), actor, c.Param("planId"))
+	if err != nil {
+		writeAIOpsError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "plan": plan})
 }
 
 func (h *AIHandler) Providers(c *gin.Context) {
@@ -410,6 +514,30 @@ func writeAIServiceError(c *gin.Context, err error) {
 		status, message = http.StatusServiceUnavailable, "AI provider is unavailable"
 	case errors.Is(err, core.ErrUnavailable):
 		status, message = http.StatusServiceUnavailable, "AI service unavailable"
+	}
+	c.JSON(status, gin.H{"success": false, "message": message})
+}
+
+func writeAIOpsError(c *gin.Context, err error) {
+	status := http.StatusInternalServerError
+	message := "AI Ops operation failed"
+	switch {
+	case errors.Is(err, aiops.ErrNotFound):
+		status, message = http.StatusNotFound, "AI Ops plan not found"
+	case errors.Is(err, aiops.ErrDenied), errors.Is(err, hosts.ErrDenied), errors.Is(err, mcp.ErrDenied):
+		status, message = http.StatusForbidden, "AI Ops access denied"
+	case errors.Is(err, mcp.ErrToolMissing):
+		status, message = http.StatusNotFound, "AI Ops tool unavailable"
+	case errors.Is(err, aiops.ErrTargetRequired), errors.Is(err, aiops.ErrConfirmation), errors.Is(err, aiops.ErrInvalidPlan), errors.Is(err, aiops.ErrInvalidState):
+		status, message = http.StatusBadRequest, "AI Ops plan is invalid or needs confirmation"
+	case errors.Is(err, aiops.ErrExpired):
+		status, message = http.StatusGone, "AI Ops plan has expired"
+	case errors.Is(err, aiops.ErrReadiness):
+		status, message = http.StatusServiceUnavailable, "AI Ops capability is not ready"
+	case errors.Is(err, aiops.ErrTaskAccepted):
+		status, message = http.StatusConflict, "task is still running; cancel the task explicitly"
+	case errors.Is(err, aiops.ErrVerification):
+		status, message = http.StatusBadGateway, "AI Ops verification failed"
 	}
 	c.JSON(status, gin.H{"success": false, "message": message})
 }
