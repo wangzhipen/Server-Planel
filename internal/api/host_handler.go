@@ -4,6 +4,7 @@ package api
 
 import (
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -323,6 +324,13 @@ func writeServiceError(c *gin.Context, err error) {
 }
 
 func writeHostError(c *gin.Context, err error) {
+	// Keep the API contract generic so database/credential details never reach
+	// the browser, but retain a server-side diagnostic for real acceptance and
+	// operator troubleshooting. The request ID in the gateway log correlates
+	// this line without exposing secret values.
+	if err != nil {
+		log.Printf("v8 host mutation failed: %v", err)
+	}
 	if errors.Is(err, hosts.ErrDenied) {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
 		return
