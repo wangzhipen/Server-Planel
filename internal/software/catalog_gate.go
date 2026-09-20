@@ -49,6 +49,15 @@ func CatalogGate() error {
 				return fmt.Errorf("%s artifact %s: %w", item.ID, version, err)
 			}
 		}
+		manifest := BuildManifest(item)
+		if err := ValidateManifest(manifest); err != nil {
+			return fmt.Errorf("%s manifest: %w", item.ID, err)
+		}
+		adapter, registered := PackageAdapterFor(item.ID)
+		shouldInstall := registered && containsString(adapter.Operations, "install") && len(adapter.HealthChecks) > 0
+		if item.Installable != shouldInstall {
+			return fmt.Errorf("%s availability is not backed by a registered adapter", item.ID)
+		}
 	}
 	return nil
 }

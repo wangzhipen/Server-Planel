@@ -70,7 +70,11 @@ func NewStructuredMutationRunner(callbacks MutationCallbacks) *StructuredMutatio
 }
 
 func (r *StructuredMutationRunner) Run(ctx context.Context, request Request) (any, error) {
-	if r == nil || strings.TrimSpace(request.HostID) == "" {
+	if r == nil {
+		return nil, ErrMutationUnavailable
+	}
+	hostRequired := request.Tool.Name != "software.search" && request.Tool.Name != "software.info" && request.Tool.Name != "software.versions" && request.Tool.Name != "software.dependencies"
+	if hostRequired && strings.TrimSpace(request.HostID) == "" {
 		return nil, ErrMutationUnavailable
 	}
 	user := hosts.User{ID: request.User.ID, Role: request.User.Role}
@@ -80,14 +84,10 @@ func (r *StructuredMutationRunner) Run(ctx context.Context, request Request) (an
 			return nil, ErrMutationUnavailable
 		}
 		query, _ := request.Arguments["query"].(string)
-		query = strings.ToLower(strings.TrimSpace(query))
-		items := []software.Software{}
-		for _, item := range r.Callbacks.Software.Catalog() {
-			if query == "" || strings.Contains(strings.ToLower(item.ID), query) || strings.Contains(strings.ToLower(item.Name), query) || strings.Contains(strings.ToLower(item.Category), query) {
-				items = append(items, item)
-			}
-		}
-		return map[string]any{"query": query, "software": items, "verified": true}, nil
+		page, _ := request.Arguments["page"].(int)
+		pageSize, _ := request.Arguments["pageSize"].(int)
+		result := r.Callbacks.Software.SearchCatalog(software.CatalogFilter{Query: query, Page: page, PageSize: pageSize})
+		return map[string]any{"query": strings.TrimSpace(query), "software": result.Items, "total": result.Total, "page": result.Page, "pageSize": result.PageSize, "verified": true}, nil
 	case "software.plan":
 		if r.Callbacks.Software == nil {
 			return nil, ErrMutationUnavailable
@@ -161,7 +161,7 @@ func (r *StructuredMutationRunner) Run(ctx context.Context, request Request) (an
 			}
 		}
 		return map[string]any{"hostId": request.HostID, "steps": steps, "verified": true}, nil
-	case "software.info", "software.versions":
+	case "software.info", "software.versions", "software.dependencies":
 		if r.Callbacks.Software == nil {
 			return nil, ErrMutationUnavailable
 		}
@@ -173,6 +173,15 @@ func (r *StructuredMutationRunner) Run(ctx context.Context, request Request) (an
 		if !ok {
 			return nil, software.ErrUnsupportedSoftware
 		}
+		if request.Tool.Name == "software.dependencies" {
+			graph := software.DefaultDependencyGraph()
+			manifest, _ := software.ManifestFor(item.ID)
+			resolution, err := graph.Resolve(item.ID, manifest.RecommendedVersion, nil)
+			if err != nil {
+				return map[string]any{"software": item.ID, "dependencies": resolution, "verified": false}, err
+			}
+			return map[string]any{"software": item.ID, "dependencies": resolution, "verified": true}, nil
+		}
 		if request.Tool.Name == "software.versions" {
 			versions := item.Versions
 			if r.Callbacks.Software.Hosts != nil {
@@ -182,7 +191,8 @@ func (r *StructuredMutationRunner) Run(ctx context.Context, request Request) (an
 			}
 			return map[string]any{"software": item.ID, "versions": versions, "latestVersion": item.LatestVersion, "recommended": item.LatestVersion, "verified": true}, nil
 		}
-		return map[string]any{"software": item, "verified": true}, nil
+		manifest, _ := software.ManifestFor(item.ID)
+		return map[string]any{"software": item, "manifest": manifest, "verified": true}, nil
 	case "software.detect":
 		if r.Callbacks.Software == nil {
 			return nil, ErrMutationUnavailable
@@ -253,11 +263,10 @@ func (r *StructuredMutationRunner) softwareTask(ctx context.Context, user hosts.
 	if err = r.Callbacks.Software.Start(ctx, user, task.ID); err != nil {
 		return map[string]any{"hostId": request.HostID, "task": task, "verified": false}, err
 	}
-	result, waitErr := r.waitSoftwareTask(ctx, user, task.ID)
-	if waitErr != nil {
-		return result, waitErr
-	}
-	return result, nil
+	// Software installs are durable long-running tasks. The MCP call returns
+	// once the Task Center accepted the work; callers follow the same task via
+	// software.status/events instead of treating acceptance as success.
+	return map[string]any{"hostId": request.HostID, "taskId": task.ID, "task": task, "status": "ACCEPTED", "pending": true}, nil
 }
 
 func (r *StructuredMutationRunner) softwareService(ctx context.Context, user hosts.User, request Request) (any, error) {
@@ -402,6 +411,7 @@ func mutatingManifest() Manifest {
 		{Name: "software.search", Description: "Search the server owned software catalog", Connector: ConnectorV8Operations, Permission: "host.read", ReadOnly: true, Risk: "L1", InputSchema: Schema{Type: "object", Properties: map[string]SchemaProperty{"query": text("Catalog search text")}}, OutputSchema: Schema{Type: "object"}},
 		{Name: "software.info", Description: "Read one software catalog entry", Connector: ConnectorV8Operations, Permission: "host.read", ReadOnly: true, Risk: "L1", InputSchema: Schema{Type: "object", Required: []string{"software"}, Properties: map[string]SchemaProperty{"software": text("Catalog software identifier")}}, OutputSchema: Schema{Type: "object"}},
 		{Name: "software.versions", Description: "List supported versions from the software catalog", Connector: ConnectorV8Operations, Permission: "host.read", ReadOnly: true, Risk: "L1", InputSchema: Schema{Type: "object", Required: []string{"software"}, Properties: map[string]SchemaProperty{"software": text("Catalog software identifier")}}, OutputSchema: Schema{Type: "object"}},
+		{Name: "software.dependencies", Description: "Resolve catalog dependencies without executing changes", Connector: ConnectorV8Operations, Permission: "host.read", ReadOnly: true, Risk: "L1", InputSchema: Schema{Type: "object", Required: []string{"software"}, Properties: map[string]SchemaProperty{"software": text("Catalog software identifier")}}, OutputSchema: Schema{Type: "object"}},
 		{Name: "software.plan", Description: "Build an ordered multi software plan from the catalog", Connector: ConnectorV8Operations, Permission: "host.read", ReadOnly: true, Risk: "L1", InputSchema: Schema{Type: "object", Required: []string{"software"}, Properties: map[string]SchemaProperty{"software": {Type: "array", Description: "Catalog software identifiers in requested dependency order"}, "version": text("Common catalog version when applicable"), "versionPolicy": text("latest or recommended; stable/lts require catalog channel metadata")}}, OutputSchema: Schema{Type: "object"}},
 		{Name: "software.detect", Description: "Detect installed catalog software and versions", Connector: ConnectorV8Operations, Permission: "host.read", ReadOnly: true, Risk: "L1", InputSchema: Schema{Type: "object"}, OutputSchema: Schema{Type: "object"}},
 		{Name: "software.install", Description: "Install catalog software through the V8 task executor", Connector: ConnectorV8Operations, Permission: "host.write", Risk: "L2", InputSchema: mutationSchema([]string{"software"}, map[string]SchemaProperty{"software": text("Catalog software identifier"), "softwareId": text("Deprecated alias for software"), "version": text("Catalog version"), "versionPolicy": text("latest or recommended; stable/lts require catalog channel metadata"), "options": object("Catalog-owned install options"), "targetDir": text("Validated deployment target")}, false), OutputSchema: Schema{Type: "object"}},

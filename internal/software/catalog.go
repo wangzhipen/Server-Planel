@@ -21,6 +21,8 @@ const DefaultTargetDir = "/opt/server-panel/software"
 type Software struct {
 	ID             string              `json:"id"`
 	Name           string              `json:"name"`
+	DisplayName    string              `json:"displayName"`
+	Aliases        []string            `json:"aliases"`
 	Icon           string              `json:"icon"`
 	Category       string              `json:"category"`
 	Description    string              `json:"description"`
@@ -153,9 +155,10 @@ func init() {
 	// executor allowlist. Discovery-only offerings (for example future cloud
 	// marketplace entries) must be added outside this map and remain blocked by
 	// Service.newTask.
-	installable := map[string]struct{}{"apache": {}, "php": {}, "java": {}, "python": {}, "nodejs": {}, "nginx": {}, "openresty": {}, "tomcat": {}, "mysql": {}, "mariadb": {}, "postgresql": {}, "mongodb": {}, "redis": {}, "memcached": {}, "rabbitmq": {}, "kafka": {}, "zookeeper": {}, "elasticsearch": {}, "docker": {}, "go": {}, "bun": {}, "git": {}, "docker-compose": {}, "supervisor": {}, "pm2": {}, "node-exporter": {}, "prometheus": {}, "grafana": {}}
 	for index := range catalog {
 		item := &catalog[index]
+		item.DisplayName = item.Name
+		item.Aliases = catalogAliases(item.ID, item.Name)
 		if item.LatestVersion == "" {
 			item.LatestVersion = item.DefaultVersion
 		}
@@ -165,7 +168,8 @@ func init() {
 		item.Platforms = append([]string(nil), item.SupportedOS...)
 		item.Architectures = append([]string(nil), item.SupportedArch...)
 		item.Tags = catalogTags(item)
-		_, item.Installable = installable[item.ID]
+		adapter, registered := PackageAdapterFor(item.ID)
+		item.Installable = registered && containsString(adapter.Operations, "install") && len(adapter.HealthChecks) > 0
 		if item.Installable {
 			item.Availability = "INSTALLABLE"
 		} else {
@@ -214,6 +218,35 @@ func init() {
 	}
 }
 
+func catalogAliases(id, name string) []string {
+	aliases := []string{strings.ToLower(strings.TrimSpace(id)), strings.ToLower(strings.TrimSpace(name))}
+	if id == "apache" {
+		aliases = append(aliases, "apache2", "httpd")
+	}
+	if id == "postgresql" {
+		aliases = append(aliases, "postgres", "pgsql")
+	}
+	if id == "nodejs" {
+		aliases = append(aliases, "node", "npm")
+	}
+	if id == "docker-compose" {
+		aliases = append(aliases, "compose")
+	}
+	seen := map[string]struct{}{}
+	result := make([]string, 0, len(aliases))
+	for _, alias := range aliases {
+		if alias == "" {
+			continue
+		}
+		if _, ok := seen[alias]; ok {
+			continue
+		}
+		seen[alias] = struct{}{}
+		result = append(result, alias)
+	}
+	return result
+}
+
 func catalogTags(item *Software) []string {
 	tags := []string{strings.ToLower(strings.TrimSpace(item.Category)), strings.ToLower(strings.TrimSpace(item.Icon))}
 	if item.Service != "" {
@@ -248,8 +281,8 @@ func ListCatalog() []Software { return append([]Software(nil), catalog...) }
 func ListBundles() []Bundle   { return append([]Bundle(nil), bundles...) }
 
 type CatalogFilter struct {
-	Query, Category, Tag, Platform, Architecture string
-	Page, PageSize                               int
+	Query, Category, Tag, Platform, Architecture, Availability string
+	Page, PageSize                                             int
 }
 
 type CatalogResult struct {
@@ -275,9 +308,11 @@ func SearchCatalog(filter CatalogFilter) CatalogResult {
 	tag := strings.ToLower(strings.TrimSpace(filter.Tag))
 	platform := strings.ToLower(strings.TrimSpace(filter.Platform))
 	arch := strings.ToLower(strings.TrimSpace(filter.Architecture))
+	availability := strings.ToUpper(strings.TrimSpace(filter.Availability))
 	items := make([]Software, 0)
 	for _, item := range catalog {
-		if query != "" && !strings.Contains(strings.ToLower(item.ID+" "+item.Name+" "+item.Description), query) {
+		searchText := strings.ToLower(strings.Join(append([]string{item.ID, item.Name, item.Description, item.Category}, item.Aliases...), " "))
+		if query != "" && !strings.Contains(searchText, query) {
 			continue
 		}
 		if category != "" && strings.ToLower(item.Category) != category {
@@ -290,6 +325,9 @@ func SearchCatalog(filter CatalogFilter) CatalogResult {
 			continue
 		}
 		if arch != "" && !containsStringFold(item.Architectures, arch) {
+			continue
+		}
+		if availability != "" && !strings.EqualFold(item.Availability, availability) {
 			continue
 		}
 		items = append(items, item)

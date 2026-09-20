@@ -47,7 +47,7 @@ func (h *SoftwareHandler) Compatibility(c *gin.Context) {
 		h.error(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "compatibility": result})
+	c.JSON(http.StatusOK, gin.H{"success": true, "compatibility": result, "status": result.Status, "checks": result.Checks, "remediations": result.Remediations})
 }
 
 func (h *SoftwareHandler) Catalog(c *gin.Context) {
@@ -58,7 +58,8 @@ func (h *SoftwareHandler) Catalog(c *gin.Context) {
 	result := h.service.SearchCatalog(software.CatalogFilter{
 		Query: c.Query("q"), Category: c.Query("category"), Tag: c.Query("tag"),
 		Platform: c.Query("platform"), Architecture: c.Query("architecture"),
-		Page: queryIntValue(c.Query("page"), 1), PageSize: queryIntValue(c.Query("pageSize"), 24),
+		Availability: c.Query("availability"),
+		Page:         queryIntValue(c.Query("page"), 1), PageSize: queryIntValue(c.Query("pageSize"), 24),
 	})
 	// The catalog response carries executable software and declarative
 	// blueprints together. Catalog-only entries remain visible for planning,
@@ -100,7 +101,7 @@ func (h *SoftwareHandler) Preflight(c *gin.Context) {
 		h.error(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "preflight": result})
+	c.JSON(http.StatusOK, gin.H{"success": true, "preflight": result, "status": result.Status, "errorCode": result.ErrorCode})
 }
 
 func (h *SoftwareHandler) List(c *gin.Context) {
@@ -208,8 +209,10 @@ func (h *SoftwareHandler) error(c *gin.Context, err error) {
 		status, message = http.StatusForbidden, "host access denied"
 	case errors.Is(err, software.ErrTaskNotFound):
 		status, message = http.StatusNotFound, "software task not found"
-	case errors.Is(err, software.ErrUnsupportedSoftware), errors.Is(err, software.ErrInvalidVersion), errors.Is(err, software.ErrInvalidTargetDir), errors.Is(err, software.ErrUnsupportedTarget), errors.Is(err, software.ErrInvalidTask):
+	case errors.Is(err, software.ErrUnsupportedSoftware), errors.Is(err, software.ErrInvalidVersion), errors.Is(err, software.ErrInvalidTargetDir), errors.Is(err, software.ErrUnsupportedTarget), errors.Is(err, software.ErrInvalidTask), errors.Is(err, software.ErrDependencyMissing), errors.Is(err, software.ErrDependencyConflict), errors.Is(err, software.ErrDependencyCycle), errors.Is(err, software.ErrArtifactSourceForbidden):
 		status, message = http.StatusBadRequest, "software request is invalid"
+	case errors.Is(err, software.ErrArtifactChecksumMismatch), errors.Is(err, software.ErrDependencyIncompatible), errors.Is(err, software.ErrArtifactDownloadFailed):
+		status, message = http.StatusUnprocessableEntity, "software artifact or dependency verification failed"
 	case errors.Is(err, software.ErrInvalidTransition):
 		status, message = http.StatusConflict, "software task state does not allow this operation"
 	case errors.Is(err, software.ErrUnavailable):

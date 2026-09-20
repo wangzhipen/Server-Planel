@@ -350,6 +350,9 @@ func artifactCommand(operation, softwareID, version string, artifact Artifact) (
 	if operation == "uninstall" {
 		return "set -eu; if [ ! -f " + shellQuote(unitPath) + " ] || ! grep -F -- " + shellQuote(marker) + " " + shellQuote(unitPath) + " >/dev/null 2>&1; then echo 'managed software service was not found' >&2; exit 1; fi; systemctl disable --now " + shellQuote(artifact.ServiceName) + " >/dev/null 2>&1 || true; rm -rf -- " + shellQuote(prefix) + "; rm -f -- " + shellQuote(unitPath) + "; systemctl daemon-reload", nil
 	}
+	if operation == "repair" {
+		operation = "install"
+	}
 	if operation != "install" && operation != "upgrade" {
 		return "", ErrInvalidTask
 	}
@@ -460,6 +463,11 @@ func packageCommand(operation, softwareID string) (string, error) {
 var catalogVersionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_-]{0,31}$`)
 
 func packageCommandVersion(operation, softwareID, version string) (string, error) {
+	if operation == "repair" {
+		// Repair is deliberately idempotent: the adapter re-runs the allowlisted
+		// package install and the normal inventory/health verification follows.
+		operation = "install"
+	}
 	packages := map[string]string{
 		"apache":         "apache2",
 		"openresty":      "openresty",

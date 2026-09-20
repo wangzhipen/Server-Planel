@@ -67,10 +67,14 @@ schema:
       total: integer
       page: integer
       pageSize: integer
+      availability: string?
   V8SoftwareCompatibility:
     fields:
       success: boolean
       compatibility: object
+      status: string
+      checks: object[]
+      remediations: string[]
   V8SoftwareInstalled:
     fields:
       success: boolean
@@ -85,6 +89,8 @@ schema:
     fields:
       success: boolean
       preflight: object
+      status: string
+      errorCode: string?
   V8SoftwareTaskInput:
     fields:
       hostId: string
@@ -101,6 +107,8 @@ schema:
     fields:
       success: boolean
       task: object
+      phase: string
+      errorCode: string?
   V8SoftwareTaskLogs:
     fields:
       success: boolean

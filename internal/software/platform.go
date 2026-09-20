@@ -276,15 +276,19 @@ func containsPlatform(values []string, wanted string) bool {
 }
 
 type Compatibility struct {
-	HostID         string   `json:"hostId"`
-	Platform       Platform `json:"platform"`
-	SoftwareID     string   `json:"softwareId,omitempty"`
-	Supported      bool     `json:"supported"`
-	Versions       []string `json:"versions"`
-	Recommended    string   `json:"recommended,omitempty"`
-	Reason         string   `json:"reason,omitempty"`
-	InstallMethod  string   `json:"installMethod,omitempty"`
-	ArtifactSource string   `json:"artifactSource,omitempty"`
+	HostID         string               `json:"hostId"`
+	Platform       Platform             `json:"platform"`
+	SoftwareID     string               `json:"softwareId,omitempty"`
+	Supported      bool                 `json:"supported"`
+	Status         Availability         `json:"status"`
+	Checks         []CompatibilityCheck `json:"checks,omitempty"`
+	Remediations   []string             `json:"remediations,omitempty"`
+	NetworkMode    string               `json:"networkMode,omitempty"`
+	Versions       []string             `json:"versions"`
+	Recommended    string               `json:"recommended,omitempty"`
+	Reason         string               `json:"reason,omitempty"`
+	InstallMethod  string               `json:"installMethod,omitempty"`
+	ArtifactSource string               `json:"artifactSource,omitempty"`
 }
 
 // ResolveVersion turns user-facing policies into a catalog version. The
@@ -316,9 +320,11 @@ func ResolveCompatibility(host hosts.Host, softwareID, requestedVersion string) 
 	if !ok {
 		return Compatibility{}, ErrUnsupportedSoftware
 	}
-	result := Compatibility{HostID: host.ID, SoftwareID: item.ID, Platform: DetectPlatform(host), InstallMethod: item.InstallMethod}
+	platform := DetectPlatform(host)
+	result := Compatibility{HostID: host.ID, SoftwareID: item.ID, Platform: platform, InstallMethod: item.InstallMethod, NetworkMode: "ONLINE"}
 	result.Versions = SupportedVersions(host, item)
 	if len(result.Versions) == 0 {
+		result.Status = AvailabilityUnsupported
 		result.Reason = "software is not published for this platform"
 		return result, nil
 	}
@@ -326,16 +332,16 @@ func ResolveCompatibility(host hosts.Host, softwareID, requestedVersion string) 
 	if result.Recommended == "" {
 		result.Recommended = item.DefaultVersion
 	}
-	if strings.TrimSpace(requestedVersion) != "" {
-		for _, version := range result.Versions {
-			if version == strings.TrimSpace(requestedVersion) {
-				result.Supported = true
-				return result, nil
-			}
-		}
-		result.Reason = "requested version is not published for this platform"
-		return result, nil
+	selected := strings.TrimSpace(requestedVersion)
+	if selected == "" {
+		selected = result.Recommended
 	}
-	result.Supported = true
+	facts := HostFacts{OSFamily: platform.OSFamily, Distribution: platform.Distribution, DistributionVersion: platform.DistributionVersion, Kernel: platform.Kernel, Architecture: platform.Architecture, PackageManager: platform.PackageManager, NetworkMode: "ONLINE"}
+	report := EvaluateCompatibility(BuildManifest(item), selected, facts)
+	result.Status, result.Checks, result.Remediations, result.NetworkMode = report.Status, report.Checks, report.Remediations, report.NetworkMode
+	result.Supported = report.Status == AvailabilityInstallable
+	if !result.Supported && result.Reason == "" {
+		result.Reason = "software compatibility checks did not pass"
+	}
 	return result, nil
 }

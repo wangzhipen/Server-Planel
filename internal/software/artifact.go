@@ -3,6 +3,7 @@ package software
 import (
 	"context"
 	"errors"
+	"net"
 	"net/url"
 	"strings"
 )
@@ -103,10 +104,17 @@ func validateArtifactURL(raw string, trustedHosts []string) error {
 	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
 		return ErrArtifactUntrusted
 	}
+	hostname := strings.ToLower(parsed.Hostname())
+	if hostname == "localhost" || strings.HasSuffix(hostname, ".localhost") || hostname == "metadata.google.internal" {
+		return ErrArtifactUntrusted
+	}
+	if ip := net.ParseIP(hostname); ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified()) {
+		return ErrArtifactUntrusted
+	}
 	if len(trustedHosts) == 0 {
 		trustedHosts = []string{"nginx.org"}
 	}
-	host := strings.ToLower(parsed.Hostname())
+	host := hostname
 	for _, allowed := range trustedHosts {
 		allowed = strings.ToLower(strings.TrimSpace(allowed))
 		if allowed != "" && (host == allowed || strings.HasSuffix(host, "."+allowed)) {

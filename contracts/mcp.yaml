@@ -117,6 +117,11 @@ tools:
     permission: host.read
     readOnly: true
     risk: L1
+  - name: software.dependencies
+    connector: v8-ops
+    permission: host.read
+    readOnly: true
+    risk: L1
   - name: software.plan
     connector: v8-ops
     permission: host.read

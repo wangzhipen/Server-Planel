@@ -1,6 +1,9 @@
 package software
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 type Status string
 
@@ -11,6 +14,59 @@ const (
 	Failed    Status = "failed"
 	Cancelled Status = "cancelled"
 )
+
+// Workflow stages are persisted in Task.Phase and are shared by UI, AI and
+// Task Center. A stage is descriptive; terminal Status remains authoritative.
+type Stage string
+
+const (
+	StageQueued                Stage = "queued"
+	StagePreflight             Stage = "preflight"
+	StageResolvingDependencies Stage = "resolving_dependencies"
+	StageDownloading           Stage = "downloading"
+	StageVerifyingArtifact     Stage = "verifying_artifact"
+	StageTransferring          Stage = "transferring"
+	StageVerifyingTransfer     Stage = "verifying_transfer"
+	StageInstalling            Stage = "installing"
+	StageConfiguring           Stage = "configuring"
+	StageStarting              Stage = "starting"
+	StageHealthCheck           Stage = "health_check"
+	StageVerifyingRuntime      Stage = "verifying_runtime"
+	StageSuccess               Stage = "success"
+	StageFailed                Stage = "failed"
+	StageCanceled              Stage = "canceled"
+	StageCancelPending         Stage = "cancel_pending"
+)
+
+var workflowOrder = []Stage{StageQueued, StagePreflight, StageResolvingDependencies, StageDownloading, StageVerifyingArtifact, StageTransferring, StageVerifyingTransfer, StageInstalling, StageConfiguring, StageStarting, StageHealthCheck, StageVerifyingRuntime, StageSuccess}
+
+func ValidStage(value string) bool {
+	for _, stage := range workflowOrder {
+		if string(stage) == strings.ToLower(strings.TrimSpace(value)) {
+			return true
+		}
+	}
+	return strings.EqualFold(value, string(StageFailed)) || strings.EqualFold(value, string(StageCanceled)) || strings.EqualFold(value, string(StageCancelPending))
+}
+
+func StageTransitionAllowed(from, to string) bool {
+	from, to = strings.ToLower(strings.TrimSpace(from)), strings.ToLower(strings.TrimSpace(to))
+	if from == to {
+		return true
+	}
+	if to == string(StageFailed) || to == string(StageCancelPending) || to == string(StageCanceled) {
+		return true
+	}
+	for index, stage := range workflowOrder {
+		if string(stage) == from {
+			if index+1 < len(workflowOrder) && string(workflowOrder[index+1]) == to {
+				return true
+			}
+			return false
+		}
+	}
+	return from == "running" && to == string(StagePreflight)
+}
 
 type Task struct {
 	ID              string    `json:"id"`

@@ -236,6 +236,8 @@ export function SoftwareManagementPage({
     },
   );
   const compatibilityRecord = (compatibility.data?.compatibility || {}) as Record<string, unknown>;
+  const compatibilityStatus = String(compatibilityRecord.status || "").toUpperCase();
+  const compatibilityAllowsAction = !compatibility.data || compatibilityStatus === "INSTALLABLE";
   const versions = Array.isArray(compatibilityRecord.versions)
     ? (compatibilityRecord.versions as unknown[])
     : Array.isArray(selected?.versions)
@@ -393,7 +395,7 @@ export function SoftwareManagementPage({
                 setOperation("install");
                 setConfirmOpen(true);
               }}
-              disabled={!ready || !selectedId || !selectedInstallable}
+              disabled={!ready || !selectedId || !selectedInstallable || !compatibilityAllowsAction}
             >
               <CheckCircle2 className="h-4 w-4" />
               {t("core.install")}
@@ -404,7 +406,7 @@ export function SoftwareManagementPage({
                 setOperation("uninstall");
                 setConfirmOpen(true);
               }}
-              disabled={!ready || !selectedId || !selectedInstallable}
+              disabled={!ready || !selectedId || !selectedInstallable || !compatibilityAllowsAction}
             >
               <Trash2 className="h-4 w-4" />
               {t("core.uninstall")}
@@ -418,6 +420,13 @@ export function SoftwareManagementPage({
                   {selectedInstallable ? "可安装" : "仅目录"}
                 </Badge>
               </p>
+              {compatibilityStatus && (
+                <p className="mt-2 text-xs">
+                  <Badge variant={compatibilityStatus === "INSTALLABLE" ? "success" : compatibilityStatus === "BLOCKED" ? "warning" : "danger"}>
+                    {compatibilityStatus}
+                  </Badge>
+                </p>
+              )}
               <p className="mt-1 text-muted-foreground">
                 {display(selected.description)} · {t("core.source")}:
                 {display(selected.source)}
@@ -427,6 +436,13 @@ export function SoftwareManagementPage({
                   {display(compatibilityRecord.platform ? JSON.stringify(compatibilityRecord.platform) : "")}
                   {compatibilityRecord.recommended ? ` · 推荐 ${display(compatibilityRecord.recommended)}` : ""}
                 </p>
+              )}
+              {Array.isArray(compatibilityRecord.checks) && compatibilityRecord.checks.length > 0 && (
+                <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+                  {(compatibilityRecord.checks as Array<Record<string, unknown>>).slice(0, 6).map((check) => (
+                    <li key={String(check.id || check.name)}>{String(check.name || check.id)}: {String(check.status || "—")} {check.reason ? `· ${String(check.reason)}` : ""}</li>
+                  ))}
+                </ul>
               )}
               {compatibility.error && (
                 <p className="mt-2 text-xs text-amber-600" role="status">

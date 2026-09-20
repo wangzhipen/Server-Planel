@@ -54,12 +54,17 @@ type Service struct {
 // is created. It performs the same HostAccess, target and executor capability
 // checks as Create, but does not persist a task or contact the target host.
 type Preflight struct {
-	HostID         string   `json:"hostId"`
-	ConnectionMode string   `json:"connectionMode"`
-	OS             string   `json:"os"`
-	Available      bool     `json:"available"`
-	Reason         string   `json:"reason,omitempty"`
-	Software       []string `json:"software"`
+	HostID         string                `json:"hostId"`
+	ConnectionMode string                `json:"connectionMode"`
+	OS             string                `json:"os"`
+	Available      bool                  `json:"available"`
+	Status         Availability          `json:"status"`
+	Reason         string                `json:"reason,omitempty"`
+	ErrorCode      string                `json:"errorCode,omitempty"`
+	NetworkMode    string                `json:"networkMode,omitempty"`
+	Checks         []CompatibilityCheck  `json:"checks,omitempty"`
+	Dependencies   *DependencyResolution `json:"dependencies,omitempty"`
+	Software       []string              `json:"software"`
 }
 
 // BundleDeployment is a submitted allowlisted plan. The child tasks remain
@@ -104,9 +109,10 @@ func (s *Service) Preflight(ctx context.Context, user hosts.User, hostID, target
 	if err != nil {
 		return Preflight{}, hosts.ErrDenied
 	}
-	result := Preflight{HostID: host.ID, ConnectionMode: host.ConnectionMode, OS: host.OS}
+	result := Preflight{HostID: host.ID, ConnectionMode: host.ConnectionMode, OS: host.OS, Status: AvailabilityBlocked, NetworkMode: "ONLINE"}
 	if !host.Enabled {
 		result.Reason = "target host is disabled"
+		result.ErrorCode = "HOST_DISABLED"
 		return result, nil
 	}
 	targetDir, err = ValidateTargetDir(targetDir)
@@ -115,6 +121,7 @@ func (s *Service) Preflight(ctx context.Context, user hosts.User, hostID, target
 	}
 	if targetDir != DefaultTargetDir {
 		result.Reason = "target directory is unsupported"
+		result.ErrorCode = "TARGET_UNSUPPORTED"
 		return result, nil
 	}
 	if len(requested) > 0 && strings.TrimSpace(requested[0]) != "" {
@@ -147,7 +154,26 @@ func (s *Service) Preflight(ctx context.Context, user hosts.User, hostID, target
 				return result, nil
 			}
 		}
+		if platform := DetectPlatform(host); platform.Architecture != "unknown" && platform.PackageManager != "unknown" {
+			compatibility := ResolveCompatibilityForHost(host, item.ID, version)
+			result.Status, result.Checks, result.Reason = compatibility.Status, compatibility.Checks, compatibility.Reason
+			result.NetworkMode = compatibility.NetworkMode
+			if compatibility.Status != AvailabilityInstallable {
+				result.ErrorCode = availabilityErrorCode(compatibility.Status)
+				return result, nil
+			}
+			resolution, dependencyErr := DefaultDependencyGraph().Resolve(item.ID, version, nil)
+			result.Dependencies = &resolution
+			if dependencyErr != nil {
+				result.Available = false
+				result.Status = AvailabilityBlocked
+				result.ErrorCode = dependencyErrorCode(dependencyErr)
+				result.Reason = dependencyErr.Error()
+				return result, nil
+			}
+		}
 		result.Available = true
+		result.Status = AvailabilityInstallable
 		return result, nil
 	}
 	validator, ok := s.Executor.(CapabilityValidator)
@@ -162,10 +188,43 @@ func (s *Service) Preflight(ctx context.Context, user hosts.User, hostID, target
 	}
 	if len(result.Software) == 0 {
 		result.Reason = "no supported software deployment capability"
+		result.ErrorCode = "SOFTWARE_UNSUPPORTED"
 		return result, nil
 	}
 	result.Available = true
+	result.Status = AvailabilityInstallable
 	return result, nil
+}
+
+func ResolveCompatibilityForHost(host hosts.Host, softwareID, version string) Compatibility {
+	result, _ := ResolveCompatibility(host, softwareID, version)
+	return result
+}
+
+func availabilityErrorCode(status Availability) string {
+	switch status {
+	case AvailabilityUnsupported:
+		return "SOFTWARE_UNSUPPORTED"
+	case AvailabilityBlocked:
+		return "SOFTWARE_BLOCKED"
+	case AvailabilityCatalogOnly:
+		return "SOFTWARE_CATALOG_ONLY"
+	default:
+		return ""
+	}
+}
+
+func dependencyErrorCode(err error) string {
+	switch {
+	case errors.Is(err, ErrDependencyCycle):
+		return "DEPENDENCY_CYCLE"
+	case errors.Is(err, ErrDependencyConflict):
+		return "DEPENDENCY_CONFLICT"
+	case errors.Is(err, ErrDependencyIncompatible):
+		return "DEPENDENCY_VERIFY_FAILED"
+	default:
+		return "DEPENDENCY_MISSING"
+	}
 }
 
 func (s *Service) Create(ctx context.Context, user hosts.User, hostID, operation, softwareID, version, targetDir string) (Task, error) {
@@ -202,7 +261,7 @@ func (s *Service) newTask(user hosts.User, hostID, operation, softwareID, versio
 	if s == nil || s.Hosts == nil || s.Store == nil {
 		return Task{}, ErrUnavailable
 	}
-	if operation != "install" && operation != "uninstall" && operation != "upgrade" {
+	if operation != "install" && operation != "uninstall" && operation != "upgrade" && operation != "repair" {
 		return Task{}, ErrInvalidTask
 	}
 	item, ok := GetSoftware(softwareID)
@@ -211,6 +270,9 @@ func (s *Service) newTask(user hosts.User, hostID, operation, softwareID, versio
 	}
 	if !item.Installable {
 		return Task{}, fmt.Errorf("%w: catalog entry is discovery-only", ErrUnsupportedSoftware)
+	}
+	if adapter, ok := PackageAdapterFor(item.ID); !ok || !containsString(adapter.Operations, operation) {
+		return Task{}, fmt.Errorf("%w: operation %s is not supported", ErrUnsupportedSoftware, operation)
 	}
 	version = strings.TrimSpace(version)
 	if version == "" {
@@ -466,9 +528,15 @@ func (s *Service) executeWithContext(ctx context.Context, user hosts.User, task 
 	}
 	if err == nil {
 		var progressed Task
-		progressed, err = s.Store.UpdateProgress(context.Background(), task.ID, "preflight", 10, s.now())
+		progressed, err = s.Store.UpdateProgress(context.Background(), task.ID, string(StagePreflight), 10, s.now())
 		if err == nil && s.OnUpdate != nil {
 			s.OnUpdate(context.Background(), progressed)
+		}
+		if err == nil {
+			progressed, err = s.Store.UpdateProgress(context.Background(), task.ID, string(StageInstalling), 55, s.now())
+			if err == nil && s.OnUpdate != nil {
+				s.OnUpdate(context.Background(), progressed)
+			}
 		}
 		if err == nil {
 			var logErr error
@@ -485,6 +553,12 @@ func (s *Service) executeWithContext(ctx context.Context, user hosts.User, task 
 			})
 			if err == nil && logErr != nil {
 				err = logErr
+			}
+			if err == nil {
+				progressed, err = s.Store.UpdateProgress(context.Background(), task.ID, string(StageVerifyingRuntime), 90, s.now())
+				if err == nil && s.OnUpdate != nil {
+					s.OnUpdate(context.Background(), progressed)
+				}
 			}
 			if err == nil {
 				// Router/Direct/Agent executors expose server-observed inventory.
