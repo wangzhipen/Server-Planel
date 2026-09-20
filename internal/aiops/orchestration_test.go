@@ -156,7 +156,10 @@ func TestSQLitePlanStorePersistsOwnerAndVersionedPayload(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	store := NewSQLiteStore(db)
+	store := NewPlanStore(db)
+	if err := EnsurePlanSchema(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
 	now := time.Unix(100, 0).UTC()
 	plan := Plan{PlanID: "plan-1", Goal: Goal{GoalID: "goal-1", UserID: "user-1", Intent: "inspect", TargetType: "host", CreatedAt: now}, Version: 1, Digest: "digest", State: Ready, ExpiresAt: now.Add(time.Minute), CreatedAt: now, UpdatedAt: now}
 	if _, err := store.Create(context.Background(), plan); err != nil {

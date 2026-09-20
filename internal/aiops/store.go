@@ -28,32 +28,31 @@ type Store interface {
 	Save(context.Context, Plan) (Plan, error)
 }
 
-// SQLiteStore stores the complete versioned plan as JSON while indexing owner,
-// state and expiry. This keeps migrations additive and prevents step fields
-// from drifting between SQLite and Postgres compatibility drivers.
-type SQLiteStore struct {
+// PlanStore stores the complete versioned plan as JSON while indexing owner,
+// state and expiry. The production constructor receives the already-migrated
+// PostgreSQL database/sql bridge; it never opens SQLite or applies DDL.
+type PlanStore struct {
 	DB  *sql.DB
 	Now func() time.Time
 }
 
-func NewSQLiteStore(db *sql.DB) *SQLiteStore { return &SQLiteStore{DB: db, Now: time.Now} }
+func NewPlanStore(db *sql.DB) *PlanStore { return &PlanStore{DB: db, Now: time.Now} }
 
-// NewServiceWithPlanStore wires the V8 AI Ops plan store and applies its additive
-// schema before the service is exposed to the HTTP layer. Keeping the
-// constructor inside the aiops package prevents web/server wiring from
-// depending on a storage implementation and makes schema failure fail closed.
+// NewServiceWithPlanStore wires the V8 AI Ops plan store to the already
+// migrated runtime database. Schema application belongs to panel-migrate, so
+// startup cannot silently create or mutate production tables.
 func NewServiceWithPlanStore(ctx context.Context, db *sql.DB, cfg Config) (*Service, error) {
 	if db == nil {
 		return nil, ErrInvalidPlan
 	}
-	if err := EnsureSchema(ctx, db); err != nil {
-		return nil, err
-	}
-	cfg.Store = NewSQLiteStore(db)
+	_ = ctx
+	cfg.Store = NewPlanStore(db)
 	return NewService(cfg), nil
 }
 
-func EnsureSchema(ctx context.Context, db *sql.DB) error {
+// EnsurePlanSchema is reserved for isolated migration/fixture setup. The
+// production panel uses the versioned PostgreSQL migration and never calls it.
+func EnsurePlanSchema(ctx context.Context, db *sql.DB) error {
 	if db == nil {
 		return errors.New("AI Ops plan store is unavailable")
 	}
@@ -72,12 +71,9 @@ FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 	return err
 }
 
-func (s *SQLiteStore) Create(ctx context.Context, plan Plan) (Plan, error) {
+func (s *PlanStore) Create(ctx context.Context, plan Plan) (Plan, error) {
 	if s == nil || s.DB == nil {
 		return Plan{}, ErrInvalidPlan
-	}
-	if err := EnsureSchema(ctx, s.DB); err != nil {
-		return Plan{}, err
 	}
 	data, err := json.Marshal(plan)
 	if err != nil {
@@ -90,7 +86,7 @@ func (s *SQLiteStore) Create(ctx context.Context, plan Plan) (Plan, error) {
 	return plan, nil
 }
 
-func (s *SQLiteStore) Get(ctx context.Context, userID, planID string) (Plan, error) {
+func (s *PlanStore) Get(ctx context.Context, userID, planID string) (Plan, error) {
 	if s == nil || s.DB == nil {
 		return Plan{}, ErrNotFound
 	}
@@ -108,7 +104,7 @@ func (s *SQLiteStore) Get(ctx context.Context, userID, planID string) (Plan, err
 	return plan, nil
 }
 
-func (s *SQLiteStore) Save(ctx context.Context, plan Plan) (Plan, error) {
+func (s *PlanStore) Save(ctx context.Context, plan Plan) (Plan, error) {
 	if s == nil || s.DB == nil {
 		return Plan{}, ErrNotFound
 	}
