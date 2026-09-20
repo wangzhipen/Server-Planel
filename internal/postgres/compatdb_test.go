@@ -42,3 +42,19 @@ func TestNormalizeArgsMapsWideInsertBooleanColumns(t *testing.T) {
 		t.Fatalf("non-boolean argument was converted unexpectedly: %#v", args[2].Value)
 	}
 }
+
+func TestNormalizeArgsMapsAIProviderBooleanColumns(t *testing.T) {
+	query := rewriteSQL(`INSERT INTO ai_providers (id,name,kind,base_url,model,reasoning,enabled,api_key_enc,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)`)
+	args := make([]driver.NamedValue, 10)
+	for i := range args {
+		args[i] = driver.NamedValue{Ordinal: i + 1, Value: 0}
+	}
+	args[6].Value = 1
+	normalizeArgs(query, args)
+	if reasoning, ok := args[5].Value.(bool); !ok || reasoning {
+		t.Fatalf("reasoning argument was not converted to false bool: %#v", args[5].Value)
+	}
+	if enabled, ok := args[6].Value.(bool); !ok || !enabled {
+		t.Fatalf("enabled argument was not converted to true bool: %#v", args[6].Value)
+	}
+}

@@ -282,7 +282,7 @@ func normalizeArgs(query string, args []driver.NamedValue) []driver.NamedValue {
 	// PostgreSQL accepts bool parameters for BOOLEAN columns. Legacy stores
 	// encode booleans as 0/1, so convert only when the SQL context names a
 	// known boolean column; numeric progress/ports remain integers.
-	known := []string{"enabled", "cancel_requested", "password_reset_required", "optional", "secret", "read_only", "streaming", "success", "built_in", "installed", "managed", "healthy", "frontend", "backend", "cancellable", "official", "rollback_available"}
+	known := []string{"enabled", "reasoning", "cancel_requested", "password_reset_required", "optional", "secret", "read_only", "streaming", "success", "built_in", "installed", "managed", "healthy", "frontend", "backend", "cancellable", "official", "rollback_available"}
 	boolOrdinals := boolParameterOrdinals(query, known)
 	for i := range args {
 		value, ok := args[i].Value.(int)
