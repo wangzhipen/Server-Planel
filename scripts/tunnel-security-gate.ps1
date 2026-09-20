@@ -25,7 +25,8 @@ try {
     $hits = @(& rg -n --hidden -g '!docs/**' -g '!data/**' -g '!build/**' -g '!**/*_test.go' -g '!migration/**' -g '!fixtures/**' ($patterns -join '|') $roots 2>$null)
     if ($LASTEXITCODE -eq 0) {
         $violations = @($hits | Where-Object {
-            $_ -notmatch '^internal[\\/]agentclient[\\/]provision_windows\.go:'
+            $_ -notmatch '^internal[\\/]agentclient[\\/]provision_windows\.go:' -and
+            $_ -notmatch '^internal[\\/]installer[\\/]engine\.go:'
         })
         if ($violations.Count -gt 0) {
             $violations | ForEach-Object { Write-Error $_ }

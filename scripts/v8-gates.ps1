@@ -187,6 +187,7 @@ try {
     Invoke-Step 'contract gate' { & go run ./cmd/contractgate }
     Invoke-Step 'V8-only source gate' { & go run ./cmd/v8onlygate }
     Invoke-Step 'SQLite runtime gate' { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts/check-sqlite-runtime.ps1') }
+    Invoke-Step 'bootstrap security gate' { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts/bootstrap-security-gate.ps1') }
     $tunnelGateArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'scripts/tunnel-security-gate.ps1'))
     if ($Gate -eq 'integration') { $tunnelGateArgs += '-SkipTests' }
     Invoke-Step 'tunnel/relay security gate' { & powershell @tunnelGateArgs }
