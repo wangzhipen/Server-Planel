@@ -178,6 +178,37 @@ func TestSQLitePlanStorePersistsOwnerAndVersionedPayload(t *testing.T) {
 	}
 }
 
+func TestSQLitePlanStorePersistsStepConfirmationToken(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	store := NewPlanStore(db)
+	if err := EnsurePlanSchema(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(100, 0).UTC()
+	plan := Plan{
+		PlanID:    "plan-token",
+		Goal:      Goal{GoalID: "goal-token", UserID: "user-token", Intent: "restart", TargetType: "service", CreatedAt: now},
+		Version:   1,
+		State:     Ready,
+		Steps:     []Step{{StepID: "step-token", Tool: "service.restart", ConfirmationToken: "opaque-step-token"}},
+		ExpiresAt: now.Add(time.Minute), CreatedAt: now, UpdatedAt: now,
+	}
+	if _, err := store.Create(context.Background(), plan); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.Get(context.Background(), "user-token", "plan-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := loaded.Steps[0].ConfirmationToken; got != "opaque-step-token" {
+		t.Fatalf("step confirmation token was not persisted: %q", got)
+	}
+}
+
 func TestAcceptedTaskNeverBecomesSuccessWithoutVerification(t *testing.T) {
 	service, _ := testService()
 	pending := &pendingGateway{}

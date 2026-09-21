@@ -53,26 +53,30 @@ type Goal struct {
 }
 
 type Step struct {
-	StepID            string         `json:"stepId"`
-	Module            string         `json:"module"`
-	Tool              string         `json:"tool"`
-	Action            string         `json:"action"`
-	TargetHostID      string         `json:"targetHostId,omitempty"`
-	Arguments         map[string]any `json:"arguments,omitempty"`
-	ReadOnly          bool           `json:"readOnly"`
-	Destructive       bool           `json:"destructive"`
-	Dependencies      []string       `json:"dependencies,omitempty"`
-	Verification      string         `json:"verification,omitempty"`
-	RollbackHint      string         `json:"rollbackHint,omitempty"`
-	TaskBacked        bool           `json:"taskBacked"`
-	Status            string         `json:"status"`
-	Evidence          EvidenceClass  `json:"evidence"`
-	TaskID            string         `json:"taskId,omitempty"`
-	ErrorCode         string         `json:"errorCode,omitempty"`
-	ErrorMessage      string         `json:"errorMessage,omitempty"`
-	Recovery          RecoveryClass  `json:"recovery,omitempty"`
-	Result            any            `json:"result,omitempty"`
-	ConfirmationToken string         `json:"-"`
+	StepID       string         `json:"stepId"`
+	Module       string         `json:"module"`
+	Tool         string         `json:"tool"`
+	Action       string         `json:"action"`
+	TargetHostID string         `json:"targetHostId,omitempty"`
+	Arguments    map[string]any `json:"arguments,omitempty"`
+	ReadOnly     bool           `json:"readOnly"`
+	Destructive  bool           `json:"destructive"`
+	Dependencies []string       `json:"dependencies,omitempty"`
+	Verification string         `json:"verification,omitempty"`
+	RollbackHint string         `json:"rollbackHint,omitempty"`
+	TaskBacked   bool           `json:"taskBacked"`
+	Status       string         `json:"status"`
+	Evidence     EvidenceClass  `json:"evidence"`
+	TaskID       string         `json:"taskId,omitempty"`
+	ErrorCode    string         `json:"errorCode,omitempty"`
+	ErrorMessage string         `json:"errorMessage,omitempty"`
+	Recovery     RecoveryClass  `json:"recovery,omitempty"`
+	Result       any            `json:"result,omitempty"`
+	// The step token is persisted inside the server-owned plan payload so a
+	// plan created by one HTTP request can be executed by a later request.
+	// publicPlan clears it before returning a response; it must never cross the
+	// API boundary.
+	ConfirmationToken string `json:"confirmationToken,omitempty"`
 }
 
 type OpsReport struct {
