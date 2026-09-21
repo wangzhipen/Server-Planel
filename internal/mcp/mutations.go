@@ -58,6 +58,10 @@ type MutationCallbacks struct {
 	Database   func(context.Context, hosts.User, string, string, map[string]any) (any, error)
 	Website    func(context.Context, hosts.User, string, string, map[string]any) (any, error)
 	File       func(context.Context, hosts.User, string, string, map[string]any) (any, error)
+	// Docker is a typed V8 service callback. It must return an accepted Task
+	// whose worker performs the remote refresh, verification and audit write;
+	// MCP never falls back to terminal or arbitrary Docker CLI execution.
+	Docker func(context.Context, hosts.User, string, string, map[string]any) (any, error)
 }
 
 type StructuredMutationRunner struct {
@@ -230,6 +234,11 @@ func (r *StructuredMutationRunner) Run(ctx context.Context, request Request) (an
 			return nil, ErrMutationUnavailable
 		}
 		return r.Callbacks.File(ctx, user, request.Tool.Name, request.HostID, request.Arguments)
+	case "docker.container.create", "docker.container.start", "docker.container.restart", "docker.container.stop", "docker.container.remove":
+		if r.Callbacks.Docker == nil {
+			return nil, ErrMutationUnavailable
+		}
+		return r.Callbacks.Docker(ctx, user, request.Tool.Name, request.HostID, request.Arguments)
 	default:
 		return nil, ErrToolMissing
 	}
@@ -430,6 +439,11 @@ func mutatingManifest() Manifest {
 		tools = append(tools, ToolDefinition{Name: "service." + action, Description: "Run a structured service lifecycle operation", Connector: ConnectorV8Operations, Permission: "host.write", Risk: "L2", InputSchema: mutationSchema([]string{"service"}, map[string]SchemaProperty{"service": text("System service name")}, false), OutputSchema: Schema{Type: "object"}})
 	}
 	tools = append(tools,
+		ToolDefinition{Name: "docker.container.create", Description: "Create one low-privilege acceptance Docker container through the V8 Docker task service", Connector: ConnectorV8Operations, Permission: "host.write", Risk: "L2", InputSchema: mutationSchema([]string{"containerName", "imageRef", "cpuMilli", "memoryMiB"}, map[string]SchemaProperty{"containerName": text("server-panel-acceptance-* container name"), "imageRef": text("Approved Alpine or BusyBox image"), "cpuMilli": {Type: "integer", Description: "Bounded CPU limit in millicores"}, "memoryMiB": {Type: "integer", Description: "Bounded memory limit in MiB"}}, false), OutputSchema: Schema{Type: "object"}},
+		ToolDefinition{Name: "docker.container.start", Description: "Start a Docker container through the V8 Docker task service", Connector: ConnectorV8Operations, Permission: "host.write", Risk: "L2", InputSchema: mutationSchema([]string{"containerId"}, map[string]SchemaProperty{"containerId": text("Authorized Docker container identifier")}, false), OutputSchema: Schema{Type: "object"}},
+		ToolDefinition{Name: "docker.container.restart", Description: "Restart a Docker container through the V8 Docker task service", Connector: ConnectorV8Operations, Permission: "host.write", Risk: "L2", InputSchema: mutationSchema([]string{"containerId"}, map[string]SchemaProperty{"containerId": text("Authorized Docker container identifier")}, false), OutputSchema: Schema{Type: "object"}},
+		ToolDefinition{Name: "docker.container.stop", Description: "Stop a Docker container through the V8 Docker task service", Connector: ConnectorV8Operations, Permission: "host.write", Risk: "L2", InputSchema: mutationSchema([]string{"containerId"}, map[string]SchemaProperty{"containerId": text("Authorized Docker container identifier")}, false), OutputSchema: Schema{Type: "object"}},
+		ToolDefinition{Name: "docker.container.remove", Description: "Remove a Docker container after strong confirmation through the V8 Docker task service", Connector: ConnectorV8Operations, Permission: "host.write", Risk: "L3", InputSchema: mutationSchema([]string{"containerId"}, map[string]SchemaProperty{"containerId": text("Authorized Docker container identifier")}, true), OutputSchema: Schema{Type: "object"}},
 		ToolDefinition{Name: "app.install", Description: "Install an application template through the V8 application service", Connector: ConnectorV8Operations, Permission: "host.write", Risk: "L2", InputSchema: mutationSchema([]string{"templateId"}, map[string]SchemaProperty{"templateId": text("Application catalog template"), "instanceId": text("Optional instance identifier"), "name": text("Optional instance name"), "ports": object("Validated port bindings")}, false), OutputSchema: Schema{Type: "object"}},
 		ToolDefinition{Name: "app.upgrade", Description: "Upgrade an application instance through the V8 application service", Connector: ConnectorV8Operations, Permission: "host.write", Risk: "L2", InputSchema: mutationSchema([]string{"instanceId"}, map[string]SchemaProperty{"instanceId": text("Application instance identifier")}, false), OutputSchema: Schema{Type: "object"}},
 		ToolDefinition{Name: "app.rollback", Description: "Rollback an application instance through the V8 application service", Connector: ConnectorV8Operations, Permission: "host.write", Risk: "L3", InputSchema: mutationSchema([]string{"instanceId"}, map[string]SchemaProperty{"instanceId": text("Application instance identifier")}, true), OutputSchema: Schema{Type: "object"}},
@@ -445,5 +459,5 @@ func mutatingManifest() Manifest {
 		ToolDefinition{Name: "file.move", Description: "Move a validated file through the V8 file service", Connector: ConnectorV8Operations, Permission: "host.write", Risk: "L2", InputSchema: mutationSchema([]string{"path", "target"}, map[string]SchemaProperty{"path": text("Validated source path"), "target": text("Validated destination path")}, false), OutputSchema: Schema{Type: "object"}},
 		ToolDefinition{Name: "file.delete", Description: "Delete a validated file through the V8 file service", Connector: ConnectorV8Operations, Permission: "host.write", Risk: "L3", InputSchema: mutationSchema([]string{"path"}, map[string]SchemaProperty{"path": text("Validated file path")}, true), OutputSchema: Schema{Type: "object"}},
 	)
-	return Manifest{ID: ConnectorV8Operations, Name: "V8 Structured Operations", Version: "1.0.0", Type: ConnectorHost, Capabilities: []string{"software.write", "service.write", "application.write", "website.write", "database.write", "file.write"}, Permissions: []string{"host.read", "host.write"}, Tools: tools}
+	return Manifest{ID: ConnectorV8Operations, Name: "V8 Structured Operations", Version: "1.0.0", Type: ConnectorHost, Capabilities: []string{"docker.write", "software.write", "service.write", "application.write", "website.write", "database.write", "file.write"}, Permissions: []string{"host.read", "host.write"}, Tools: tools}
 }

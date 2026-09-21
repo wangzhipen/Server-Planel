@@ -20,6 +20,18 @@ func TestDockerExecutorUsesClosedStructuredActions(t *testing.T) {
 	if _, err := executor.Status(context.Background()); !errors.Is(err, ErrSSHUnavailable) {
 		t.Fatalf("missing SSH configuration error = %v, want %v", err, ErrSSHUnavailable)
 	}
+	if err := ValidateRequest(protocol.DockerRequest{Action: "create", ContainerName: "server-panel-acceptance-safe", ImageRef: "alpine:3.20", CommandProfile: AcceptanceCommandProfile, CPUMilli: 100, MemoryMiB: 64, Confirm: true}); err != nil {
+		t.Fatalf("safe acceptance create rejected: %v", err)
+	}
+	for _, request := range []protocol.DockerRequest{
+		{Action: "create", ContainerName: "business-container", ImageRef: "alpine:3.20", CommandProfile: AcceptanceCommandProfile, CPUMilli: 100, MemoryMiB: 64, Confirm: true},
+		{Action: "create", ContainerName: "server-panel-acceptance-safe", ImageRef: "registry.example/x:1", CommandProfile: AcceptanceCommandProfile, CPUMilli: 100, MemoryMiB: 64, Confirm: true},
+		{Action: "create", ContainerName: "server-panel-acceptance-safe", ImageRef: "alpine:3.20", CommandProfile: "shell", CPUMilli: 100, MemoryMiB: 64, Confirm: true},
+	} {
+		if ValidateRequest(request) == nil {
+			t.Fatalf("unsafe acceptance create accepted: %#v", request)
+		}
+	}
 }
 
 func TestSSHExecutorInspectAndLogsRemainSecretFreeAndBounded(t *testing.T) {
@@ -40,6 +52,9 @@ func TestExecuteRequestDispatchesThroughDockerExecutorInterface(t *testing.T) {
 	fake := &recordingExecutor{}
 	if _, err := executeRequest(context.Background(), fake, protocol.DockerRequest{Action: "status"}); err != nil || fake.last != "status" {
 		t.Fatalf("status dispatch = %q, %v", fake.last, err)
+	}
+	if _, err := executeRequest(context.Background(), fake, protocol.DockerRequest{Action: "create", ContainerName: "server-panel-acceptance-test", ImageRef: "alpine:3.20", CommandProfile: AcceptanceCommandProfile, CPUMilli: 100, MemoryMiB: 64, Confirm: true}); err != nil || fake.last != "create" {
+		t.Fatalf("create dispatch = %q, %v", fake.last, err)
 	}
 	if _, err := executeRequest(context.Background(), fake, protocol.DockerRequest{Action: "compose_ps", ComposeFile: "/opt/server-panel/compose/app.yml"}); err != nil || fake.last != "compose_ps" {
 		t.Fatalf("compose dispatch = %q, %v", fake.last, err)
@@ -67,6 +82,9 @@ func (r *recordingExecutor) ListContainers(context.Context) (protocol.DockerResp
 }
 func (r *recordingExecutor) InspectContainer(context.Context, string) (protocol.DockerResponse, error) {
 	return r.response("inspect")
+}
+func (r *recordingExecutor) CreateContainer(context.Context, protocol.DockerRequest) (protocol.DockerResponse, error) {
+	return r.response("create")
 }
 func (r *recordingExecutor) StartContainer(context.Context, string) (protocol.DockerResponse, error) {
 	return r.response("start")

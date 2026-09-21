@@ -93,6 +93,11 @@ export function DockerPage({
   const [pendingAction, setPendingAction] = useState<{
     action: string;
     containerId?: string;
+	containerName?: string;
+	imageRef?: string;
+	commandProfile?: string;
+	cpuMilli?: number;
+	memoryMiB?: number;
     imageId?: string;
     networkId?: string;
     networkName?: string;
@@ -103,6 +108,11 @@ export function DockerPage({
   const [networkDetail, setNetworkDetail] = useState("");
   const [selectedImage, setSelectedImage] = useState("");
   const [composeFile, setComposeFile] = useState("");
+  const [acceptanceName, setAcceptanceName] = useState("");
+  const [acceptanceImage, setAcceptanceImage] = useState("alpine:3.20");
+  const [acceptanceCPU, setAcceptanceCPU] = useState(100);
+  const [acceptanceMemory, setAcceptanceMemory] = useState(64);
+  const [activeTaskId, setActiveTaskId] = useState("");
   const [acting, setActing] = useState(false);
   const logs = useV8Query(
     (signal) =>
@@ -218,6 +228,11 @@ export function DockerPage({
               {
                 action: "networks",
                 containerId: "",
+				containerName: "",
+				imageRef: "",
+				commandProfile: "",
+				cpuMilli: 0,
+				memoryMiB: 0,
                 imageId: "",
                 networkId: "",
                 networkName: "",
@@ -248,6 +263,11 @@ export function DockerPage({
     action: string,
     identifiers: {
       containerId?: string;
+		containerName?: string;
+		imageRef?: string;
+		commandProfile?: string;
+		cpuMilli?: number;
+		memoryMiB?: number;
       imageId?: string;
       networkId?: string;
       networkName?: string;
@@ -261,6 +281,11 @@ export function DockerPage({
       const payload: V8DockerAction = {
         action,
         containerId: identifiers.containerId || "",
+		containerName: identifiers.containerName || "",
+		imageRef: identifiers.imageRef || "",
+		commandProfile: identifiers.commandProfile || "",
+		cpuMilli: identifiers.cpuMilli || 0,
+		memoryMiB: identifiers.memoryMiB || 0,
         imageId: identifiers.imageId || "",
         networkId: identifiers.networkId || "",
         networkName: identifiers.networkName || "",
@@ -281,10 +306,19 @@ export function DockerPage({
         setVolumes(JSON.stringify(response || result, null, 2));
       if (action === "network_inspect")
         setNetworkDetail(JSON.stringify(response || result, null, 2));
-      toast(t("core.operationSuccess"));
-      snapshot.reload();
+		const taskID = String((result.task as { id?: unknown } | undefined)?.id || "");
+		if (taskID) {
+			setActiveTaskId(taskID);
+			toast("Docker 任务已提交", "任务会在远端状态刷新并验证后才显示成功。");
+			const completed = await waitForDockerTask(taskID);
+			if (completed.status !== "success") throw new Error(completed.errorMessage || completed.message || "Docker task failed");
+			toast(t("core.operationSuccess"));
+		} else {
+			toast(t("core.operationSuccess"));
+		}
+		await Promise.resolve(snapshot.reload());
       if (action === "network_create" || action === "network_remove")
-        networks.reload();
+		await Promise.resolve(networks.reload());
     } catch (error) {
       toast(t("core.operationFailed"), errorMessage(error, t));
     } finally {
@@ -292,6 +326,26 @@ export function DockerPage({
       setPendingAction(null);
     }
   }
+
+	async function waitForDockerTask(taskID: string) {
+		const deadline = Date.now() + 90_000;
+		for (;;) {
+			const result = await v8Api.getTask(taskID);
+			const task = result.task as {
+				status?: string;
+				message?: string;
+				errorMessage?: string;
+			};
+			const status = String(task?.status || "").toLowerCase();
+			if (["success", "failed", "cancelled", "interrupted"].includes(status)) {
+				return { status, message: String(task?.message || ""), errorMessage: String(task?.errorMessage || "") };
+			}
+			if (Date.now() >= deadline) {
+				throw new Error("Docker task is still running; check Task Center for the verified outcome");
+			}
+			await new Promise((resolve) => window.setTimeout(resolve, 700));
+		}
+	}
 
   return (
     <div className="space-y-6">
@@ -355,6 +409,27 @@ export function DockerPage({
           value={snapshot.data ? String(snapshot.data.images.length) : "—"}
         />
       </section>
+		<Card>
+		  <CardHeader>
+			<CardTitle>受控验收容器</CardTitle>
+			<CardDescription>仅创建 server-panel-acceptance-* 容器。固定为低权限、只读、无宿主机挂载和无端口暴露的 hold profile。</CardDescription>
+		  </CardHeader>
+		  <CardContent className="space-y-3">
+			<div className="grid gap-2 md:grid-cols-4">
+			  <input aria-label="验收容器名称" value={acceptanceName} onChange={(event) => setAcceptanceName(event.target.value)} placeholder="server-panel-acceptance-docker" className="h-10 rounded-md border bg-background px-3 text-sm" />
+			  <select aria-label="验收容器镜像" value={acceptanceImage} onChange={(event) => setAcceptanceImage(event.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm">
+				<option value="alpine:3.20">alpine:3.20</option>
+				<option value="busybox:1.36">busybox:1.36</option>
+			  </select>
+			  <input aria-label="CPU 毫核" type="number" min={10} max={1000} value={acceptanceCPU} onChange={(event) => setAcceptanceCPU(Number(event.target.value))} className="h-10 rounded-md border bg-background px-3 text-sm" />
+			  <input aria-label="内存 MiB" type="number" min={16} max={512} value={acceptanceMemory} onChange={(event) => setAcceptanceMemory(Number(event.target.value))} className="h-10 rounded-md border bg-background px-3 text-sm" />
+			</div>
+			<div className="flex flex-wrap items-center gap-2">
+			  <Button disabled={!effectiveHostReady || acting || !acceptanceName.trim()} onClick={() => setPendingAction({ action: "create", containerName: acceptanceName.trim(), imageRef: acceptanceImage, commandProfile: "acceptance-hold", cpuMilli: acceptanceCPU, memoryMiB: acceptanceMemory })}>创建验收容器</Button>
+			  {activeTaskId && <span className="text-xs text-muted-foreground">当前 Docker 任务：{activeTaskId}</span>}
+			</div>
+		  </CardContent>
+		</Card>
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
@@ -739,6 +814,11 @@ export function DockerPage({
                   pendingAction.action,
                   {
                     containerId: pendingAction.containerId,
+					containerName: pendingAction.containerName,
+					imageRef: pendingAction.imageRef,
+					commandProfile: pendingAction.commandProfile,
+					cpuMilli: pendingAction.cpuMilli,
+					memoryMiB: pendingAction.memoryMiB,
                     imageId: pendingAction.imageId,
                     networkId: pendingAction.networkId,
                     networkName: pendingAction.networkName,

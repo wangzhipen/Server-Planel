@@ -23,9 +23,15 @@ var (
 )
 
 const (
-	Capability  = "docker_management"
-	MaxLogLines = 5000
-	MaxLogBytes = 512 << 10
+	Capability                = "docker_management"
+	MaxLogLines               = 5000
+	MaxLogBytes               = 512 << 10
+	AcceptanceContainerPrefix = "server-panel-acceptance-"
+	AcceptanceCommandProfile  = "acceptance-hold"
+	MinAcceptanceCPUMilli     = 10
+	MaxAcceptanceCPUMilli     = 1000
+	MinAcceptanceMemoryMiB    = 16
+	MaxAcceptanceMemoryMiB    = 512
 )
 
 var DefaultComposeRoots = []string{"/opt/server-panel/compose", "/etc/server-panel/compose"}
@@ -165,6 +171,12 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 	if request.ContainerID != "" && !safeIdentifier(request.ContainerID) {
 		return ErrInvalid
 	}
+	if request.ContainerName != "" && !safeIdentifier(request.ContainerName) {
+		return ErrInvalid
+	}
+	if request.ImageRef != "" && !safeImageReference(request.ImageRef) {
+		return ErrInvalid
+	}
 	if request.ImageID != "" && !safeImageIdentifier(request.ImageID) {
 		return ErrInvalid
 	}
@@ -218,6 +230,8 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 		return nil
 	case "logs", "inspect":
 		return requireContainer(request)
+	case "create":
+		return validateAcceptanceCreate(request)
 	case "start", "stop", "restart":
 		return requireContainer(request)
 	case "remove":
@@ -242,6 +256,20 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 	default:
 		return ErrInvalid
 	}
+}
+
+// validateAcceptanceCreate deliberately supports a single, disposable
+// container profile. It has no bind, device, network, capability, privileged,
+// environment or arbitrary-command fields, so those dangerous Docker options
+// cannot cross either the V8 API or Agent protocol.
+func validateAcceptanceCreate(request protocol.DockerRequest) error {
+	if !request.Confirm || !strings.HasPrefix(request.ContainerName, AcceptanceContainerPrefix) || !safeIdentifier(request.ContainerName) || !safeImageReference(request.ImageRef) || request.CommandProfile != AcceptanceCommandProfile {
+		return ErrInvalid
+	}
+	if request.CPUMilli < MinAcceptanceCPUMilli || request.CPUMilli > MaxAcceptanceCPUMilli || request.MemoryMiB < MinAcceptanceMemoryMiB || request.MemoryMiB > MaxAcceptanceMemoryMiB {
+		return ErrInvalid
+	}
+	return nil
 }
 
 func validateHTTPHealthRequest(request protocol.DockerRequest) error {
@@ -344,6 +372,20 @@ func safeImageIdentifier(value string) bool {
 		}
 	}
 	return true
+}
+
+func safeImageReference(value string) bool {
+	// The acceptance profile may only use an official Alpine or BusyBox image.
+	// A closed image set prevents registry credential URLs, mutable arbitrary
+	// registries and unreviewed images from becoming a host-write primitive.
+	value = strings.ToLower(strings.TrimSpace(value))
+	for _, prefix := range []string{"alpine:", "busybox:", "docker.io/library/alpine:", "docker.io/library/busybox:"} {
+		if strings.HasPrefix(value, prefix) {
+			tag := strings.TrimPrefix(value, prefix)
+			return tag != "" && safeImageIdentifier(tag)
+		}
+	}
+	return false
 }
 
 func safeComposePath(value string) bool {

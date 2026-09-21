@@ -10,8 +10,8 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	core "github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
-	dockerservice "github.com/dapenginfo/server-panel-v4/internal/service/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
+	dockerservice "github.com/dapenginfo/server-panel-v4/internal/service/docker"
 	"github.com/gin-gonic/gin"
 )
 
@@ -23,6 +23,12 @@ func (dockerHandlerController) Execute(context.Context, hosts.User, string, prot
 }
 func (dockerHandlerController) Refresh(context.Context, hosts.User, string) (core.Snapshot, error) {
 	return core.Snapshot{Host: core.Host{HostID: "host-1", AccessMode: "agent", Status: "running", Running: true}}, nil
+}
+func (dockerHandlerController) ExecuteWithMode(ctx context.Context, user hosts.User, hostID, _ string, request protocol.DockerRequest) (protocol.DockerResponse, error) {
+	return dockerHandlerController{}.Execute(ctx, user, hostID, request)
+}
+func (dockerHandlerController) RefreshWithMode(ctx context.Context, user hosts.User, hostID, _ string) (core.Snapshot, error) {
+	return dockerHandlerController{}.Refresh(ctx, user, hostID)
 }
 
 type dockerHandlerAccess struct{}
@@ -39,7 +45,7 @@ func TestDockerHandlerUsesV8ContractShapes(t *testing.T) {
 		c.Set("server.panel.principal", server.Principal{ID: "user-1", Role: "member"})
 		c.Next()
 	})
-	RegisterDockerRoutes(group, NewDockerHandler(dockerservice.NewService(dockerHandlerController{}, dockerHandlerAccess{})))
+	RegisterDockerRoutes(group, NewDockerHandler(dockerservice.NewService(dockerHandlerController{}, dockerHandlerAccess{}, nil, nil)))
 
 	record := httptest.NewRecorder()
 	engine.ServeHTTP(record, httptest.NewRequest(http.MethodGet, "/api/v8/hosts/host-1/docker", nil))

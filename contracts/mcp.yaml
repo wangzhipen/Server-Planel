@@ -97,6 +97,31 @@ tools:
     connector: docker
     permission: host.read
     readOnly: true
+  - name: docker.container.create
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L2
+  - name: docker.container.start
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L2
+  - name: docker.container.restart
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L2
+  - name: docker.container.stop
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L2
+  - name: docker.container.remove
+    connector: v8-ops
+    permission: host.write
+    readOnly: false
+    risk: L3
   - name: software.detect
     connector: v8-ops
     permission: host.read

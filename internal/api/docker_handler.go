@@ -11,6 +11,7 @@ import (
 	core "github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	dockerservice "github.com/dapenginfo/server-panel-v4/internal/service/docker"
+	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 	"github.com/gin-gonic/gin"
 )
 
@@ -73,12 +74,27 @@ func (h *DockerHandler) Action(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid Docker request"})
 		return
 	}
+	if dockerservice.IsTrackedMutation(request.Action) {
+		task, err := h.service.SubmitMutation(c.Request.Context(), actor, c.Param("hostId"), request)
+		if err != nil {
+			writeDockerServiceError(c, err)
+			return
+		}
+		// This means the durable work was accepted, never that the Docker
+		// operation has completed. Task Center owns the final verified outcome.
+		c.JSON(http.StatusAccepted, generated.V8DockerActionResult{Success: true, Response: map[string]any{"accepted": true}, Task: mapDockerTask(task)})
+		return
+	}
 	response, err := h.service.Action(c.Request.Context(), actor, c.Param("hostId"), request)
 	if err != nil {
 		writeDockerServiceError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, generated.V8DockerActionResult{Success: true, Response: map[string]any{"docker": response}})
+	c.JSON(http.StatusOK, generated.V8DockerActionResult{Success: true, Response: map[string]any{"docker": response}, Task: map[string]any{}})
+}
+
+func mapDockerTask(task taskcenter.Task) map[string]any {
+	return map[string]any{"id": task.ID, "source": task.Source, "hostId": task.HostID, "name": task.Name, "status": task.Status, "progress": task.Progress, "message": task.Message, "createdAt": task.CreatedAt}
 }
 
 func mapDockerSnapshot(snapshot core.Snapshot) generated.V8DockerSnapshot {

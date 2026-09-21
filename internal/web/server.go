@@ -272,7 +272,7 @@ func NewServer(services Services) *Server {
 		services.TaskCenter.RegisterSourceAdapter(taskcenter.SourceDeployment, deploymentv8service.TaskCenterAdapter{Runtime: services.Deployment})
 	}
 	if services.AppCenter.Docker == nil {
-		services.AppCenter.Docker = &appCenterDockerAdapter{service: dockerv8service.NewService(services.DockerController, services.Hosts)}
+		services.AppCenter.Docker = &appCenterDockerAdapter{service: dockerv8service.NewService(services.DockerController, services.Hosts, services.TaskCenter, services.Audit)}
 	}
 	if services.AppCenter.Data == nil {
 		services.AppCenter.Data = &appCenterDataAdapter{workspace: fileWorkspace}
@@ -661,7 +661,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	}
 	v8api.RegisterMonitoringV8Routes(gateway.API(), &v8api.MonitoringV8Handler{Access: s.services.Hosts, Monitor: s.services.Monitor, History: monitoringHistory, Observability: observability, Prometheus: s.services.Prometheus, Alerts: s.services.Alerts})
 	v8api.RegisterDashboardRoutes(gateway.API(), v8api.NewDashboardHandler(dashboardv8service.NewService(s.services.Dashboard)))
-	v8api.RegisterDockerRoutes(gateway.API(), v8api.NewDockerHandler(dockerv8service.NewService(s.services.DockerController, s.services.Hosts)))
+	v8api.RegisterDockerRoutes(gateway.API(), v8api.NewDockerHandler(dockerv8service.NewService(s.services.DockerController, s.services.Hosts, s.services.TaskCenter, s.services.Audit)))
 	mcpService := mcpv8service.NewService(s.services.MCPRegistry, s.services.MCP)
 	v8api.RegisterMCPRoutes(gateway.API(), v8api.NewMCPHandler(mcpService))
 	v8api.RegisterPluginRoutes(gateway.API(), v8api.NewPluginHandler(pluginv8service.NewService(s.services.Plugins, mcpService, s.services.Audit)))

@@ -29,6 +29,7 @@ type DockerExecutor interface {
 	Status(context.Context) (protocol.DockerResponse, error)
 	ListContainers(context.Context) (protocol.DockerResponse, error)
 	InspectContainer(context.Context, string) (protocol.DockerResponse, error)
+	CreateContainer(context.Context, protocol.DockerRequest) (protocol.DockerResponse, error)
 	StartContainer(context.Context, string) (protocol.DockerResponse, error)
 	StopContainer(context.Context, string) (protocol.DockerResponse, error)
 	RestartContainer(context.Context, string) (protocol.DockerResponse, error)
@@ -116,6 +117,9 @@ func (e *AgentDockerExecutor) ListContainers(ctx context.Context) (protocol.Dock
 }
 func (e *AgentDockerExecutor) InspectContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
 	return e.request(ctx, protocol.DockerRequest{Action: "inspect", ContainerID: id})
+}
+func (e *AgentDockerExecutor) CreateContainer(ctx context.Context, request protocol.DockerRequest) (protocol.DockerResponse, error) {
+	return e.request(ctx, request)
 }
 func (e *AgentDockerExecutor) StartContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
 	return e.request(ctx, protocol.DockerRequest{Action: "start", ContainerID: id})
@@ -255,6 +259,28 @@ func (e *SSHDockerExecutor) InspectContainer(ctx context.Context, id string) (pr
 	output = SanitizeInspect(output)
 	if output == "" {
 		return protocol.DockerResponse{}, errors.New("docker inspect response is invalid")
+	}
+	return protocol.DockerResponse{Success: true, Output: output}, nil
+}
+func (e *SSHDockerExecutor) CreateContainer(ctx context.Context, request protocol.DockerRequest) (protocol.DockerResponse, error) {
+	if ValidateRequestWithRoots(request, e.ComposeRoots) != nil {
+		return protocol.DockerResponse{}, ErrInvalid
+	}
+	// Every element is either a server-owned constant, a bounded integer, or a
+	// validated identifier/image reference. There is no caller-provided shell
+	// fragment, mount, device, capability, network, or environment option.
+	cpu := strconv.FormatFloat(float64(request.CPUMilli)/1000, 'f', 3, 64)
+	memory := strconv.Itoa(request.MemoryMiB) + "m"
+	const hold = "trap 'exit 0' TERM INT; while :; do sleep 3600; done"
+	command := "docker create --name " + shellQuote(request.ContainerName) +
+		" --cpus " + shellQuote(cpu) +
+		" --memory " + shellQuote(memory) +
+		" --pids-limit 128 --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m" +
+		" --security-opt no-new-privileges:true --cap-drop ALL --user 65534:65534" +
+		" --entrypoint /bin/sh " + shellQuote(request.ImageRef) + " -c " + shellQuote(hold)
+	output, err := e.run(ctx, command)
+	if err != nil {
+		return protocol.DockerResponse{}, err
 	}
 	return protocol.DockerResponse{Success: true, Output: output}, nil
 }
@@ -580,6 +606,8 @@ func executeRequest(ctx context.Context, executor DockerExecutor, request protoc
 		return executor.ListContainers(ctx)
 	case "inspect":
 		return executor.InspectContainer(ctx, request.ContainerID)
+	case "create":
+		return executor.CreateContainer(ctx, request)
 	case "start":
 		return executor.StartContainer(ctx, request.ContainerID)
 	case "stop":

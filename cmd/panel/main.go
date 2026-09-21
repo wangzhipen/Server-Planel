@@ -43,6 +43,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/postgres"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	dockerv8service "github.com/dapenginfo/server-panel-v4/internal/service/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
@@ -300,7 +301,8 @@ func main() {
 				}
 				return failed, nil
 			}
-			if _, refreshErr := dockerController.RefreshWithMode(ctx, actor, dockerSource.HostID, dockerSource.AccessMode); refreshErr != nil {
+			snapshot, refreshErr := dockerController.RefreshWithMode(ctx, actor, dockerSource.HostID, dockerSource.AccessMode)
+			if refreshErr != nil || dockerv8service.VerifyMutation(snapshot, dockerSource.Request) != nil {
 				_ = taskCenterService.AddLog(ctx, actor.ID, actor.Role, created.ID, "error", "Docker 操作执行后无法刷新验证状态 (mode="+mode+")")
 				failed, transitionErr := taskCenterService.Transition(ctx, actor.ID, actor.Role, created.ID, taskcenter.Failed, "Docker 操作结果无法验证 (mode="+mode+")")
 				if transitionErr != nil {

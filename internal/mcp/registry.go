@@ -1091,6 +1091,7 @@ func validMutatingToolName(name string) bool {
 		"website.create": {}, "website.update": {}, "website.delete": {},
 		"database.create": {}, "database.backup": {}, "database.restore": {},
 		"file.write": {}, "file.mkdir": {}, "file.move": {}, "file.delete": {},
+		"docker.container.create": {}, "docker.container.start": {}, "docker.container.restart": {}, "docker.container.stop": {}, "docker.container.remove": {},
 	}
 	_, ok := allowed[name]
 	return ok

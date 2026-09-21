@@ -12,6 +12,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	mcpservice "github.com/dapenginfo/server-panel-v4/internal/mcp"
 	appcenterv8service "github.com/dapenginfo/server-panel-v4/internal/service/appcenter"
+	dockerv8service "github.com/dapenginfo/server-panel-v4/internal/service/docker"
 )
 
 // newStructuredMutationRunner connects MCP intent to typed V8 services. Each
@@ -126,6 +127,25 @@ func newStructuredMutationRunner(services Services, files *deploymentruntime.Age
 			return map[string]any{"path": remotePath, "operation": tool, "verified": verified}, err
 		}
 	}
+	if services.DockerController != nil && services.TaskCenter != nil {
+		callbacks.Docker = func(ctx context.Context, actor hosts.User, tool, hostID string, args map[string]any) (any, error) {
+			action := strings.TrimPrefix(tool, "docker.container.")
+			request := protocol.DockerRequest{Action: action, ContainerID: stringArg(args, "containerId"), Confirm: true}
+			if action == "create" {
+				request.ContainerName = stringArg(args, "containerName")
+				request.ImageRef = stringArg(args, "imageRef")
+				request.CommandProfile = "acceptance-hold"
+				request.CPUMilli = intArg(args, "cpuMilli")
+				request.MemoryMiB = intArg(args, "memoryMiB")
+			}
+			service := dockerv8service.NewService(services.DockerController, services.Hosts, services.TaskCenter, services.Audit)
+			task, err := service.SubmitMutation(ctx, actor, hostID, request)
+			if err != nil {
+				return map[string]any{"hostId": hostID, "operation": action, "verified": false}, err
+			}
+			return map[string]any{"hostId": hostID, "operation": action, "taskId": task.ID, "task": task, "status": "ACCEPTED", "pending": true, "verified": false}, nil
+		}
+	}
 	return mcpservice.NewStructuredMutationRunner(callbacks)
 }
 
@@ -150,6 +170,22 @@ func intMapArg(args map[string]any, key string) map[string]int {
 		}
 	}
 	return result
+}
+
+func intArg(args map[string]any, key string) int {
+	value, ok := args[key]
+	if !ok {
+		return 0
+	}
+	switch number := value.(type) {
+	case int:
+		return number
+	case float64:
+		if number == float64(int(number)) {
+			return int(number)
+		}
+	}
+	return 0
 }
 
 func appMutationResult(instance coreapp.AppInstance, deployment coreapp.AppDeployment, operation string, err error) map[string]any {

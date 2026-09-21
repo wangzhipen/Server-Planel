@@ -71,6 +71,11 @@ schema:
     fields:
       action: string
       containerId: string
+      containerName: string
+      imageRef: string
+      commandProfile: string
+      cpuMilli: integer
+      memoryMiB: integer
       imageId: string
       volumeName: string
       networkId: string

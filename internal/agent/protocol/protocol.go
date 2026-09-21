@@ -213,8 +213,16 @@ type InventoryCommand struct {
 // compose paths are validated by both Panel and Agent; no shell text crosses
 // the tunnel.
 type DockerRequest struct {
-	Action         string `json:"action"`
-	ContainerID    string `json:"containerId,omitempty"`
+	Action      string `json:"action"`
+	ContainerID string `json:"containerId,omitempty"`
+	// Create is intentionally restricted to a named, acceptance-only profile.
+	// These fields are not a general docker run argument bag: the server and
+	// Agent derive every runtime option from this closed vocabulary.
+	ContainerName  string `json:"containerName,omitempty"`
+	ImageRef       string `json:"imageRef,omitempty"`
+	CommandProfile string `json:"commandProfile,omitempty"`
+	CPUMilli       int    `json:"cpuMilli,omitempty"`
+	MemoryMiB      int    `json:"memoryMiB,omitempty"`
 	ImageID        string `json:"imageId,omitempty"`
 	VolumeName     string `json:"volumeName,omitempty"`
 	NetworkID      string `json:"networkId,omitempty"`
