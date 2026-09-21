@@ -290,6 +290,14 @@ func NewServer(services Services) *Server {
 	if services.BackupCenter == nil {
 		backupRoot := strings.TrimSpace(os.Getenv("PANEL_V8_BACKUP_DIR"))
 		if backupRoot == "" {
+			// V8 shares the persistent backup volume with the existing panel
+			// deployment when no V8-specific override is supplied. Falling back
+			// to the release working directory makes ProtectSystem=full and
+			// atomic release swaps turn every backup into a false unavailable
+			// state.
+			backupRoot = strings.TrimSpace(os.Getenv("PANEL_V4_BACKUP_DIR"))
+		}
+		if backupRoot == "" {
 			backupRoot = filepath.Join("data", "v8-backups")
 		}
 		var backupRepository backupcenter.Repository

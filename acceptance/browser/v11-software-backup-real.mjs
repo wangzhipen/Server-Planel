@@ -85,6 +85,10 @@ try {
   const items = Array.isArray(catalog.body.software) ? catalog.body.software : [];
   note("software catalog", "PASS", `${items.length} entries; installed ${installed.length}`);
   note("software inventory", "INFO", installed.map((item) => `${item.id || item.softwareId}:${item.installed}`).join(", "));
+  if (installed.some((item) => String(item.id || item.softwareId || "") === "memcached" && item.installed === true)) {
+    note("cleanup prior failed memcached install", "INFO");
+    await softwareTask("uninstall", "memcached", "system");
+  }
   const candidates = ["memcached", "supervisor", "git", "python", "nodejs", "redis"];
   let selected;
   for (const id of candidates) {
@@ -112,13 +116,13 @@ try {
   if ((afterRemove.body?.installed || []).some((item) => String(item.id || item.softwareId || "") === selected.id && item.installed === true)) throw new Error("software remains installed after uninstall SUCCESS");
   note("software uninstall verify", "PASS", selected.id);
 
-  const storage = await json("/api/v8/backups/storage"); note("backup storage", storage.status === 200 && storage.body?.success === true ? "PASS" : "FAIL", String(storage.status));
-  const sourcePaths = ["/opt/server-panel/data", "/tmp/server-panel-acceptance"];
+  const storage = await json("/api/v8/backups/storage"); note("backup storage", storage.status === 200 && storage.body?.success === true ? "PASS" : "FAIL", `${storage.status} ${JSON.stringify(storage.body?.storage || []).slice(0, 900)}`);
+  const sourcePaths = ["/opt/server-panel/current/data/acceptance-source", "/opt/server-panel/data", "/tmp/server-panel-acceptance"];
   let sourcePath = ""; let plan;
   for (const candidate of sourcePaths) {
     const source = { id: `acceptance-files-${Date.now()}`, kind: "files", hostId: "", name: "V1.1 acceptance files", path: candidate, engine: "", port: 0, database: "", credentialId: "", applicationInstanceId: "", includes: [], excludes: [] };
     const preflight = await json("/api/v8/backups/preflight", { method: "POST", body: JSON.stringify({ source, storageId: "local" }) });
-    note(`backup preflight ${candidate}`, preflight.status === 200 && preflight.body?.success === true ? "PASS" : "SKIP", String(preflight.body?.status || preflight.status));
+    note(`backup preflight ${candidate}`, preflight.status === 200 && preflight.body?.success === true ? "PASS" : "SKIP", `${preflight.body?.status || preflight.status} ${JSON.stringify(preflight.body?.checks || []).slice(0, 800)}`);
     if (preflight.status === 200 && preflight.body?.success === true && String(preflight.body.status).toUpperCase() !== "BLOCKED") {
       const planned = await json("/api/v8/backups/plans", { method: "POST", body: JSON.stringify({ source, storageId: "local" }) });
       if (planned.status === 200 && planned.body?.success === true && planned.body.plan?.canExecute === true) { sourcePath = candidate; plan = { source, plan: planned.body.plan }; break; }
