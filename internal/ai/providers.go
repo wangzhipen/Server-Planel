@@ -365,6 +365,9 @@ func classifyProviderFailure(status int, body string) error {
 // browser responses while preserving the actionable timeout distinction for
 // the gateway and SSE error mapping.
 func classifyProviderTransportFailure(err error) error {
+	if errors.Is(err, context.Canceled) {
+		return context.Canceled
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return ErrProviderTimeout
 	}

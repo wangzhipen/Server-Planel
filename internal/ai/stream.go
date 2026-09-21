@@ -253,13 +253,16 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 			if err = s.emitStatus(ctx, output, started, "tools_running"); err != nil {
 				return err
 			}
-			if capability, known := s.ProviderCapability(ctx, providerID, model); known && capability.Tools {
-				return s.streamWithMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, deferredRedact)
+			// Explicit operations enter the structured V8 tool path. A persisted
+			// capability report that explicitly disables native tools selects the
+			// bounded JSON-intent protocol; an unknown provider is attempted once
+			// with the native envelope and streamWithMCP falls back on rejection.
+			// Ordinary assistance never reaches this branch and therefore carries
+			// no MCP schemas.
+			if capability, known := s.ProviderCapability(ctx, providerID, model); known && !capability.Tools {
+				return s.streamWithFallbackMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, deferredRedact)
 			}
-			// Unknown capability is treated conservatively as tools-unsupported.
-			// This avoids sending a full tool envelope for an unverified provider;
-			// explicit operations still go through the server-enforced fallback.
-			return s.streamWithFallbackMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, deferredRedact)
+			return s.streamWithMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, deferredRedact)
 		}
 	}
 	return s.streamWithoutMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, output, started, deferredRedact)
@@ -280,7 +283,7 @@ func requiresMCPTool(input ChatRequest, tools []MCPTool) bool {
 		return false
 	}
 	for _, marker := range []string{
-		"restart", "install", "uninstall", "delete", "restore", "deploy", "start ", "stop ", "run ", "execute", "check cpu", "check disk", "read file", "list files",
+		"restart", "install", "uninstall", "delete", "restore", "deploy", "start ", "stop ", "run ", "execute", "check", "check cpu", "check disk", "read file", "list files",
 		"重启", "安装", "卸载", "删除", "恢复", "部署", "启动", "停止", "执行", "运行命令", "读取文件", "列出文件", "检查cpu", "检查 cpu", "检查磁盘",
 	} {
 		if strings.Contains(message, marker) {
