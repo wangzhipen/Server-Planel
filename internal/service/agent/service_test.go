@@ -39,7 +39,7 @@ func (missingAgents) ByHost(context.Context, string) (agentmodel.Record, error) 
 type directAccess struct{}
 
 func (directAccess) AuthorizeHost(_ hosts.User, hostID string) (hosts.Host, error) {
-	return hosts.Host{ID: hostID, ConnectionMode: "direct"}, nil
+	return hosts.Host{ID: hostID, ConnectionMode: "direct", Enabled: true}, nil
 }
 
 type fakeInventory struct{}
@@ -123,13 +123,20 @@ func TestAgentCapabilityNormalizeTest(t *testing.T) {
 }
 
 func TestCapabilitiesAllowsDirectHostWithoutAgentRecord(t *testing.T) {
-	service := NewService(directAccess{}, missingAgents{}, nil, Options{Operations: &fakeOperations{}, Monitor: fakeMonitor{sample: monitoring.Sample{Hostname: "web01", OS: "Linux", Kernel: "3.10.0", Architecture: "x86_64", CPU: monitoring.CPUSample{Usage: 12, Cores: 4}, Memory: monitoring.MemorySample{TotalBytes: 2 << 30, UsedBytes: 1 << 30, AvailableBytes: 1 << 30}, Disk: []monitoring.DiskSample{{Mount: "/", Usage: 42}}, Network: []monitoring.NetworkSample{{Interface: "lo", Addresses: []string{"127.0.0.1/8"}}, {Interface: "eth0", Addresses: []string{"192.0.2.10/24"}}}}}})
+	service := NewService(directAccess{}, missingAgents{}, nil, Options{Operations: &fakeOperations{}, DirectCapabilities: []string{"services", "processes", "ports"}, Monitor: fakeMonitor{sample: monitoring.Sample{Hostname: "web01", OS: "Linux", Kernel: "3.10.0", Architecture: "x86_64", CPU: monitoring.CPUSample{Usage: 12, Cores: 4}, Memory: monitoring.MemorySample{TotalBytes: 2 << 30, UsedBytes: 1 << 30, AvailableBytes: 1 << 30}, Disk: []monitoring.DiskSample{{Mount: "/", Usage: 42}}, Network: []monitoring.NetworkSample{{Interface: "lo", Addresses: []string{"127.0.0.1/8"}}, {Interface: "eth0", Addresses: []string{"192.0.2.10/24"}}}}}})
 	result, err := service.Capabilities(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "direct-host")
 	if err != nil {
 		t.Fatalf("direct host without agent should remain readable: %v", err)
 	}
 	if result.HostID != "direct-host" || result.Agent.Status != "online" || result.Agent.Version != "direct" || result.System.Hostname != "web01" || result.System.Kernel != "3.10.0" || result.System.CPUModel == "" || result.System.Memory["total"] == "" || len(result.System.Disks) != 1 || len(result.System.IPs) != 1 || result.System.IPs[0] != "192.0.2.10/24" {
 		t.Fatalf("unexpected direct capability result: %#v", result)
+	}
+	for _, name := range []string{"services", "processes", "ports"} {
+		for _, capability := range result.CapabilityMatrix {
+			if capability.Name == name && capability.Status != "SUPPORTED" {
+				t.Fatalf("direct capability %s was not advertised: %#v", name, capability)
+			}
+		}
 	}
 }
 

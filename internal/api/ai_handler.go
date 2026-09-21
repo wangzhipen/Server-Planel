@@ -521,25 +521,43 @@ func writeAIServiceError(c *gin.Context, err error) {
 func writeAIOpsError(c *gin.Context, err error) {
 	status := http.StatusInternalServerError
 	message := "AI Ops operation failed"
+	errorCode := "AI_OPS_FAILED"
 	switch {
 	case errors.Is(err, aiops.ErrNotFound):
 		status, message = http.StatusNotFound, "AI Ops plan not found"
+		errorCode = "AI_OPS_NOT_FOUND"
 	case errors.Is(err, aiops.ErrDenied), errors.Is(err, hosts.ErrDenied), errors.Is(err, mcp.ErrDenied):
 		status, message = http.StatusForbidden, "AI Ops access denied"
+		errorCode = "AI_OPS_FORBIDDEN"
 	case errors.Is(err, mcp.ErrToolMissing):
 		status, message = http.StatusNotFound, "AI Ops tool unavailable"
+		errorCode = "AI_OPS_TOOL_UNAVAILABLE"
 	case errors.Is(err, aiops.ErrTargetRequired), errors.Is(err, aiops.ErrConfirmation), errors.Is(err, aiops.ErrInvalidPlan), errors.Is(err, aiops.ErrInvalidState):
 		status, message = http.StatusBadRequest, "AI Ops plan is invalid or needs confirmation"
+		errorCode = "AI_OPS_INVALID_PLAN"
 	case errors.Is(err, aiops.ErrExpired):
 		status, message = http.StatusGone, "AI Ops plan has expired"
+		errorCode = "AI_OPS_EXPIRED"
 	case errors.Is(err, aiops.ErrReadiness):
 		status, message = http.StatusServiceUnavailable, "AI Ops capability is not ready"
+		errorCode = "AI_OPS_NOT_READY"
 	case errors.Is(err, aiops.ErrTaskAccepted):
 		status, message = http.StatusConflict, "task is still running; cancel the task explicitly"
+		errorCode = "AI_OPS_TASK_ACCEPTED"
 	case errors.Is(err, aiops.ErrVerification):
 		status, message = http.StatusBadGateway, "AI Ops verification failed"
+		errorCode = "AI_OPS_VERIFY_FAILED"
+	case errors.Is(err, mcp.ErrAuditUnavailable):
+		status, message = http.StatusServiceUnavailable, "AI Ops audit service unavailable"
+		errorCode = "AI_OPS_AUDIT_UNAVAILABLE"
+	case errors.Is(err, mcp.ErrInvalidArguments):
+		status, message = http.StatusBadRequest, "AI Ops tool arguments are invalid"
+		errorCode = "AI_OPS_INVALID_ARGUMENTS"
+	case errors.Is(err, mcp.ErrConnectorMissing), errors.Is(err, mcp.ErrConnectorDegraded):
+		status, message = http.StatusServiceUnavailable, "AI Ops connector unavailable"
+		errorCode = "AI_OPS_CONNECTOR_UNAVAILABLE"
 	}
-	c.JSON(status, gin.H{"success": false, "message": message})
+	c.JSON(status, gin.H{"success": false, "message": message, "errorCode": errorCode})
 }
 
 func aiErrorMessage(err error) string {

@@ -380,7 +380,15 @@ func NewServer(services Services) *Server {
 	// availability. It is intentionally built from typed service bindings and
 	// the Agent capability read model; the browser cache never participates in
 	// this decision.
-	agentCapabilities := agentv8service.NewService(services.Hosts, services.Agents, services.Inventory, agentv8service.Options{Operations: services.Operations, Monitor: services.Monitor, Software: services.Software, Audit: services.Audit})
+	// Direct hosts use the same closed Operations vocabulary as Agent-backed
+	// hosts. Advertise only the families that are actually implemented by the
+	// Operations runner so readiness and AI Ops do not reject a safe service
+	// mutation merely because no Agent capability row exists.
+	directCapabilities := []string{}
+	if services.Operations != nil {
+		directCapabilities = append(directCapabilities, "services", "processes", "ports")
+	}
+	agentCapabilities := agentv8service.NewService(services.Hosts, services.Agents, services.Inventory, agentv8service.Options{Operations: services.Operations, Monitor: services.Monitor, Software: services.Software, Audit: services.Audit, DirectCapabilities: directCapabilities})
 	serviceBindings := map[string]bool{
 		"host":           services.Hosts != nil,
 		"terminal":       services.Terminal != nil || services.Operations != nil,
