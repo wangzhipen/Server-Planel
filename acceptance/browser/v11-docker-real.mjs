@@ -1,0 +1,118 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { createRequire } from "node:module";
+import process from "node:process";
+
+const require = createRequire(import.meta.url);
+const { chromium } = require(require.resolve("playwright", { paths: [path.resolve("frontend")] }));
+
+const baseURL = (process.env.PANEL_ACCEPTANCE_BASE_URL || "http://192.168.64.125:3000").replace(/\/$/, "");
+const hostId = process.env.PANEL_ACCEPTANCE_HOST_ID || "host-769da43e-61de-4a1e-9a5b-6160a1fc2afa";
+const credPath = process.env.PANEL_ACCEPTANCE_CREDENTIAL_FILE || path.join(process.env.LOCALAPPDATA || "", "Temp", "v11_acceptance_admin.txt");
+const lines = (await fs.readFile(credPath, "utf8")).split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+if (lines.length < 2) throw new Error("acceptance credentials are missing");
+const [username, password] = lines;
+const browserPath = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+const browser = await chromium.launch({ headless: true, executablePath: browserPath });
+const context = await browser.newContext({ ignoreHTTPSErrors: true });
+const page = await context.newPage();
+const result = { steps: [], tasks: [], containerId: "" };
+function note(step, status, detail = "") { result.steps.push({ step, status, detail }); console.log(`${step}: ${status}${detail ? ` (${detail})` : ""}`); }
+async function json(pathname, options = {}) {
+  return page.evaluate(async ({ pathname, options }) => {
+    const response = await fetch(pathname, { credentials: "include", ...options, headers: { "content-type": "application/json", ...(options.headers || {}) } });
+    const text = await response.text();
+    let body; try { body = JSON.parse(text); } catch { body = { raw: text }; }
+    return { status: response.status, body };
+  }, { pathname, options });
+}
+async function waitTask(taskId, label) {
+  for (let i = 0; i < 120; i += 1) {
+    const r = await json(`/api/v8/tasks/${encodeURIComponent(taskId)}`);
+    const t = r.body?.task || r.body?.data || r.body;
+    const state = String(t?.status || t?.state || "").toLowerCase();
+    if (["success", "succeeded", "completed", "failed", "cancelled", "canceled", "interrupted", "unverified"].includes(state)) {
+      result.tasks.push({ label, id: taskId, status: state });
+      if (!["success", "succeeded", "completed"].includes(state)) {
+        const logs = await json(`/api/v8/tasks/${encodeURIComponent(taskId)}/logs`);
+        throw new Error(`${label} task ${state}: ${JSON.stringify(t).slice(0, 1000)} logs=${JSON.stringify(logs.body).slice(0, 2000)}`);
+      }
+      return t;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  }
+  throw new Error(`${label} task timeout`);
+}
+async function dockerSnapshot(label) {
+  const r = await json(`/api/v8/hosts/${encodeURIComponent(hostId)}/docker`);
+  if (r.status !== 200 || !r.body?.success) throw new Error(`${label} snapshot HTTP ${r.status}`);
+  note(label, "PASS", `${r.body.containers?.length || 0} containers`);
+  return r.body;
+}
+async function action(label, payload) {
+  const r = await json(`/api/v8/hosts/${encodeURIComponent(hostId)}/docker`, { method: "POST", body: JSON.stringify(payload) });
+  if (![200, 202].includes(r.status) || !r.body?.success) throw new Error(`${label} HTTP ${r.status}`);
+  const task = r.body.task || {};
+  const taskId = task.id || task.taskId;
+  if (!taskId) throw new Error(`${label} missing task`);
+  note(label, "ACCEPTED", String(taskId));
+  await waitTask(taskId, label);
+  await dockerSnapshot(`${label} refresh`);
+}
+
+try {
+  await page.goto(`${baseURL}/login`, { waitUntil: "domcontentloaded", timeout: 20000 });
+  const pass = page.locator('input[type="password"]').first();
+  if (!(await pass.isVisible())) throw new Error("login form missing");
+  await page.locator('input[name="username"], input[autocomplete="username"], input[type="email"], input:not([type])').first().fill(username);
+  await pass.fill(password);
+  await page.locator('button[type="submit"], button').filter({ hasText: /sign in|login|登录|登陆/i }).first().click();
+  await page.waitForTimeout(500);
+  if (await page.locator('input[type="password"]').first().isVisible().catch(() => false)) throw new Error("login rejected");
+  note("login", "PASS");
+  const initial = await dockerSnapshot("initial snapshot");
+  note("available images", "INFO", (initial.images || []).map((item) => `${item.repository}:${item.tag}`).join(", "));
+  const suffix = `838a9c8-${Date.now().toString(36).slice(-5)}`;
+  const name = `server-panel-acceptance-${suffix}`;
+  const create = { action: "create", containerId: "", containerName: name, imageRef: "redis:7-alpine", commandProfile: "acceptance-hold", cpuMilli: 100, memoryMiB: 64, imageId: "", volumeName: "", networkId: "", networkName: "", networkDriver: "", composeFile: "", tail: 100, confirm: true };
+  await action("create", create);
+  let snap = await dockerSnapshot("create final snapshot");
+  let container = (snap.containers || []).find((item) => item.name === name || item.name === `/${name}`);
+  if (!container) throw new Error("created container not present after verified task");
+  result.containerId = container.containerId;
+  note("create verify", "PASS", container.containerId);
+  await action("start", { action: "start", containerId: container.containerId, confirm: true });
+  snap = await dockerSnapshot("start final snapshot");
+  container = (snap.containers || []).find((item) => item.containerId === result.containerId);
+  if (!container || !/up|running/i.test(container.status || "")) throw new Error("container not running after start");
+  note("start verify", "PASS", container.status);
+  const logs = await json(`/api/v8/hosts/${encodeURIComponent(hostId)}/docker/logs?containerId=${encodeURIComponent(result.containerId)}&tail=100`);
+  if (logs.status !== 200 || !logs.body?.success) throw new Error(`logs HTTP ${logs.status}`);
+  note("logs", "PASS");
+  await action("restart", { action: "restart", containerId: result.containerId, confirm: true });
+  snap = await dockerSnapshot("restart final snapshot");
+  container = (snap.containers || []).find((item) => item.containerId === result.containerId);
+  if (!container || !/up|running/i.test(container.status || "")) throw new Error("container not running after restart");
+  note("restart verify", "PASS", container.status);
+  await action("stop", { action: "stop", containerId: result.containerId, confirm: true });
+  snap = await dockerSnapshot("stop final snapshot");
+  container = (snap.containers || []).find((item) => item.containerId === result.containerId);
+  if (!container || !/exited|created|stopped/i.test(container.status || "")) throw new Error("container not stopped after stop");
+  note("stop verify", "PASS", container.status);
+  await action("remove", { action: "remove", containerId: result.containerId, confirm: true });
+  snap = await dockerSnapshot("remove final snapshot");
+  if ((snap.containers || []).some((item) => item.containerId === result.containerId || item.name === name || item.name === `/${name}`)) throw new Error("container remains after remove");
+  note("remove verify", "PASS", "container absent");
+  const tasks = await json(`/api/v8/tasks?source=docker&hostId=${encodeURIComponent(hostId)}`);
+  note("task list", tasks.status === 200 ? "PASS" : "FAIL", String(tasks.status));
+  const tools = await json("/api/v8/mcp/tools");
+  const toolText = JSON.stringify(tools.body || {});
+  note("mcp docker tools", /docker\.container\.(create|start|restart|stop|remove)/.test(toolText) ? "PASS" : "FAIL");
+  console.log(JSON.stringify(result));
+} catch (error) {
+  note("acceptance", "FAIL", String(error?.message || error));
+  console.log(JSON.stringify(result));
+  process.exitCode = 1;
+} finally {
+  await browser.close();
+}

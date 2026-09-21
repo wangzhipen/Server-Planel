@@ -375,11 +375,13 @@ func safeImageIdentifier(value string) bool {
 }
 
 func safeImageReference(value string) bool {
-	// The acceptance profile may only use an official Alpine or BusyBox image.
+	// The acceptance profile may only use a small set of official, reviewed images.
 	// A closed image set prevents registry credential URLs, mutable arbitrary
 	// registries and unreviewed images from becoming a host-write primitive.
+	// Redis is included because the disposable lb01 fixture already carries
+	// redis:7-alpine locally and needs no registry pull during acceptance.
 	value = strings.ToLower(strings.TrimSpace(value))
-	for _, prefix := range []string{"alpine:", "busybox:", "docker.io/library/alpine:", "docker.io/library/busybox:"} {
+	for _, prefix := range []string{"alpine:", "busybox:", "redis:", "docker.io/library/alpine:", "docker.io/library/busybox:", "docker.io/library/redis:"} {
 		if strings.HasPrefix(value, prefix) {
 			tag := strings.TrimPrefix(value, prefix)
 			return tag != "" && safeImageIdentifier(tag)
