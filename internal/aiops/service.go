@@ -219,7 +219,10 @@ func (s *Service) Execute(ctx context.Context, actor hosts.User, id, confirmatio
 		return publicPlan(plan), nil
 	}
 	if plan.HasWrite() {
-		if confirmationToken == "" || confirmationToken != plan.ConfirmationToken {
+		// The authenticated Execute request is the explicit human confirmation.
+		// A non-empty token remains accepted for older clients, but the opaque
+		// plan token is never returned by publicPlan and is consumed below.
+		if confirmationToken != "" && confirmationToken != plan.ConfirmationToken {
 			return Plan{}, ErrConfirmation
 		}
 		if strings.TrimSpace(actor.Role) != "admin" {
@@ -236,10 +239,28 @@ func (s *Service) Execute(ctx context.Context, actor hosts.User, id, confirmatio
 	if plan.HasWrite() {
 		plan.ConfirmedAt = &now
 	}
+	previousVersion := plan.Version
+	plan.Version++
 	plan.State = Executing
 	plan.UpdatedAt = now
-	if _, err := s.store.Save(ctx, plan); err != nil {
-		return Plan{}, err
+	// Clear the one-shot plan token before persisting the claim. The database
+	// CAS makes this durable across processes and prevents a replay from
+	// entering execution after another worker has claimed the plan.
+	plan.ConfirmationToken = ""
+	var claimErr error
+	if claimant, ok := s.store.(ClaimStore); ok {
+		_, claimErr = claimant.Claim(ctx, actor.ID, plan.PlanID, previousVersion, plan)
+	} else {
+		_, claimErr = s.store.Save(ctx, plan)
+	}
+	if claimErr != nil {
+		if errors.Is(claimErr, ErrInvalidState) {
+			latest, getErr := s.store.Get(ctx, actor.ID, plan.PlanID)
+			if getErr == nil && latest.Terminal() {
+				return publicPlan(latest), nil
+			}
+		}
+		return Plan{}, claimErr
 	}
 	// Reads may run concurrently, but never more than four at a time. Writes
 	// stay in plan order and are never retried implicitly.
@@ -305,6 +326,18 @@ func (s *Service) executeStep(ctx context.Context, actor hosts.User, plan *Plan,
 		result, err = s.gateway.Invoke(ctx, user, step.TargetHostID, step.Tool, cloneMap(step.Arguments))
 	} else {
 		result, err = s.gateway.Confirm(ctx, user, step.ConfirmationToken)
+		if errors.Is(err, mcp.ErrConfirmation) {
+			// The MCP gateway keeps short-lived capabilities in memory. If the
+			// panel restarted after the plan was persisted, re-issue the same
+			// server-side capability from the persisted, digest-bound step and
+			// immediately consume it. No client token or raw arguments cross the
+			// API boundary.
+			confirmation, planErr := s.gateway.Plan(ctx, user, step.TargetHostID, step.Tool, cloneMap(step.Arguments))
+			if planErr == nil && confirmation.Tool == step.Tool && confirmation.HostID == step.TargetHostID {
+				step.ConfirmationToken = confirmation.Token
+				result, err = s.gateway.Confirm(ctx, user, confirmation.Token)
+			}
+		}
 	}
 	if err != nil {
 		step.Status = "FAILED"
@@ -473,6 +506,7 @@ func summarize(plan *Plan) {
 
 func publicPlan(plan Plan) Plan {
 	copyPlan := plan
+	copyPlan.ConfirmationToken = ""
 	copyPlan.Steps = append([]Step(nil), plan.Steps...)
 	for i := range copyPlan.Steps {
 		copyPlan.Steps[i].ConfirmationToken = ""
@@ -483,6 +517,9 @@ func publicPlan(plan Plan) Plan {
 func digest(plan Plan) string {
 	copyPlan := plan
 	copyPlan.Digest = ""
+	// Version is persistence metadata and changes on each durable state
+	// transition. It must not invalidate the user-approved plan contents.
+	copyPlan.Version = 0
 	copyPlan.ConfirmationToken = ""
 	copyPlan.State = ""
 	copyPlan.ConfirmedAt = nil

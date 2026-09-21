@@ -231,7 +231,7 @@ schema:
       steps: object[]
   V8AIOpsExecuteInput:
     fields:
-      confirmationToken: string
+      confirmationToken: string?
   V8AIOpsPlanResult:
     fields:
       success: boolean

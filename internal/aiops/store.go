@@ -28,6 +28,14 @@ type Store interface {
 	Save(context.Context, Plan) (Plan, error)
 }
 
+// ClaimStore atomically claims a write plan before any side effect starts.
+// Production uses this CAS hook so two panel instances cannot consume the
+// same confirmation concurrently. Test and in-memory stores may fall back to
+// Save, but the PostgreSQL PlanStore always implements the compare-and-swap.
+type ClaimStore interface {
+	Claim(context.Context, string, string, int, Plan) (Plan, error)
+}
+
 // PlanStore stores the complete versioned plan as JSON while indexing owner,
 // state and expiry. The production constructor receives the already-migrated
 // PostgreSQL database/sql bridge; it never opens SQLite or applies DDL.
@@ -118,6 +126,24 @@ func (s *PlanStore) Save(ctx context.Context, plan Plan) (Plan, error) {
 	}
 	if affected, _ := result.RowsAffected(); affected != 1 {
 		return Plan{}, ErrNotFound
+	}
+	return plan, nil
+}
+
+func (s *PlanStore) Claim(ctx context.Context, userID, planID string, expectedVersion int, plan Plan) (Plan, error) {
+	if s == nil || s.DB == nil {
+		return Plan{}, ErrNotFound
+	}
+	data, err := json.Marshal(plan)
+	if err != nil {
+		return Plan{}, err
+	}
+	result, err := s.DB.ExecContext(ctx, `UPDATE ai_execution_plans SET state=?,version=?,digest=?,expires_at=?,payload=?,updated_at=? WHERE plan_id=? AND user_id=? AND version=?`, plan.State, plan.Version, plan.Digest, plan.ExpiresAt.UTC().Format(time.RFC3339Nano), string(data), plan.UpdatedAt.UTC().Format(time.RFC3339Nano), plan.PlanID, plan.Goal.UserID, expectedVersion)
+	if err != nil {
+		return Plan{}, err
+	}
+	if affected, _ := result.RowsAffected(); affected != 1 {
+		return Plan{}, ErrInvalidState
 	}
 	return plan, nil
 }

@@ -1,8 +1,10 @@
 package aiops
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
@@ -17,6 +19,20 @@ import (
 type memoryPlanStore struct {
 	mu    sync.Mutex
 	items map[string]Plan
+}
+
+func (s *memoryPlanStore) Claim(_ context.Context, userID, id string, expectedVersion int, plan Plan) (Plan, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item, ok := s.items[id]
+	if !ok || item.Goal.UserID != userID {
+		return Plan{}, ErrNotFound
+	}
+	if item.Version != expectedVersion {
+		return Plan{}, ErrInvalidState
+	}
+	s.items[id] = plan
+	return plan, nil
 }
 
 func newMemoryPlanStore() *memoryPlanStore { return &memoryPlanStore{items: map[string]Plan{}} }
@@ -107,13 +123,13 @@ func TestPlanExecuteRequiresBoundConfirmationAndVerifiesWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.State != WaitingConfirmation || plan.ConfirmationToken == "" {
+	if plan.State != WaitingConfirmation || plan.ConfirmationToken != "" {
 		t.Fatalf("expected confirmation state: %#v", plan)
 	}
 	if _, err := service.Execute(context.Background(), hosts.User{ID: "u1", Role: "admin"}, plan.PlanID, "old-token"); !errors.Is(err, ErrConfirmation) {
 		t.Fatalf("expected confirmation binding, got %v", err)
 	}
-	result, err := service.Execute(context.Background(), hosts.User{ID: "u1", Role: "admin"}, plan.PlanID, plan.ConfirmationToken)
+	result, err := service.Execute(context.Background(), hosts.User{ID: "u1", Role: "admin"}, plan.PlanID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,6 +139,24 @@ func TestPlanExecuteRequiresBoundConfirmationAndVerifiesWrite(t *testing.T) {
 	second, err := service.Execute(context.Background(), hosts.User{ID: "u1", Role: "admin"}, plan.PlanID, plan.ConfirmationToken)
 	if err != nil || second.State != Success || gateway.calls != 1 {
 		t.Fatalf("expected idempotent terminal read: %#v calls=%d err=%v", second, gateway.calls, err)
+	}
+}
+
+func TestPublicPlanDoesNotExposeConfirmationToken(t *testing.T) {
+	service, _ := testService()
+	plan, err := service.Plan(context.Background(), hosts.User{ID: "u1", Role: "admin"}, PlanInput{Goal: Goal{Intent: "restart", TargetType: "service", HostIDs: []string{"host-1"}}, Steps: []Step{{Tool: "service.restart"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.ConfirmationToken != "" || plan.Steps[0].ConfirmationToken != "" {
+		t.Fatalf("public plan leaked confirmation material: %#v", plan)
+	}
+	body, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) == "" || bytes.Contains(body, []byte("confirmationToken")) {
+		t.Fatalf("public plan JSON leaked confirmation material: %s", body)
 	}
 }
 
