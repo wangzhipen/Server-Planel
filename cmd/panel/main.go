@@ -117,7 +117,11 @@ func main() {
 	}
 	hostManager := hosts.NewPostgresService(database)
 	directResolver := remote.NewDirectResolver(hostResolver, credentialResolver)
-	sshClient := remote.NewSSHClient(remote.SSHClientOptions{})
+	// Package-manager and verified artifact operations can legitimately exceed the
+	// short interactive SSH default while remaining bounded by the software task
+	// timeout and cancellation context. Keep one shared client so every direct
+	// long-running operation receives the same explicit command deadline.
+	sshClient := remote.NewSSHClient(remote.SSHClientOptions{CommandTimeout: 10 * time.Minute})
 	var hostKeyCallback ssh.HostKeyCallback
 	if knownHostsPath := os.Getenv("PANEL_V4_KNOWN_HOSTS"); knownHostsPath != "" {
 		hostKeyCallback, err = knownhosts.New(knownHostsPath)
