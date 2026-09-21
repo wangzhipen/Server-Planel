@@ -117,7 +117,7 @@ try {
   note("software uninstall verify", "PASS", selected.id);
 
   const storage = await json("/api/v8/backups/storage"); note("backup storage", storage.status === 200 && storage.body?.success === true ? "PASS" : "FAIL", `${storage.status} ${JSON.stringify(storage.body?.storage || []).slice(0, 900)}`);
-  const sourcePaths = ["/opt/server-panel/current/data/acceptance-source", "/opt/server-panel/data", "/tmp/server-panel-acceptance"];
+  const sourcePaths = ["/var/lib/server-panel/backups/acceptance-source", "/opt/server-panel/current/data/acceptance-source", "/opt/server-panel/data", "/tmp/server-panel-acceptance"];
   let sourcePath = ""; let plan;
   for (const candidate of sourcePaths) {
     const source = { id: `acceptance-files-${Date.now()}`, kind: "files", hostId: "", name: "V1.1 acceptance files", path: candidate, engine: "", port: 0, database: "", credentialId: "", applicationInstanceId: "", includes: [], excludes: [] };
@@ -130,7 +130,11 @@ try {
   }
   if (!plan) throw new Error("no allowed local backup source path passed preflight");
   const create = await json("/api/v8/backups/artifacts", { method: "POST", body: JSON.stringify({ source: plan.source, planId: String(plan.plan.id), storageId: "local", policyId: "", confirm: true, idempotencyKey: `acceptance-${Date.now()}` }) });
-  if (create.status !== 201 && create.status !== 202 || create.body?.success !== true) throw new Error(`backup create HTTP ${create.status}: ${JSON.stringify(create.body).slice(0, 1200)}`);
+  if ((create.status !== 201 && create.status !== 202) || create.body?.success !== true) {
+    const failedTasks = await json("/api/v8/tasks?source=backup&limit=10");
+    const failedArtifacts = await json("/api/v8/backups/artifacts?limit=10");
+    throw new Error(`backup create HTTP ${create.status}: ${JSON.stringify(create.body).slice(0, 1200)} tasks=${JSON.stringify(failedTasks.body).slice(0, 2200)} artifacts=${JSON.stringify(failedArtifacts.body).slice(0, 1800)}`);
+  }
   const artifact = create.body.artifact; const taskId = create.body.task?.id;
   if (!artifact?.id || !taskId) throw new Error("backup response missing artifact/task");
   note("backup accepted", "PASS", `${artifact.id} task=${taskId} source=${sourcePath}`);

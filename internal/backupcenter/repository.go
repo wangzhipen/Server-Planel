@@ -378,6 +378,8 @@ func (r *MemoryRepository) ReleaseRestoreRollback(_ context.Context, restoreJobI
 type SQLiteRepository struct {
 	DB      *sql.DB
 	initErr error
+	// postgres selects PostgreSQL placeholder rebinding for the shared SQL.
+	postgres bool
 }
 
 type backupRowScanner interface {
@@ -418,6 +420,52 @@ func NewSQLiteRepository(db *sql.DB, localRoot string) *SQLiteRepository {
 		}
 	}
 	return r
+}
+
+// bind converts the shared repository's SQLite-compatible '?' placeholders to
+// PostgreSQL's $n placeholders. SQL in this repository does not contain '?'
+// inside quoted literals, so a sequential conversion is sufficient and keeps
+// dialect handling at the repository boundary.
+func (r *SQLiteRepository) bind(query string) string {
+	if r == nil || !r.postgres || !strings.Contains(query, "?") {
+		return query
+	}
+	var b strings.Builder
+	b.Grow(len(query) + 8)
+	index := 0
+	inSingle, inDouble := false, false
+	for i := 0; i < len(query); i++ {
+		ch := query[i]
+		if ch == '\'' && !inDouble {
+			if inSingle && i+1 < len(query) && query[i+1] == '\'' {
+				b.WriteByte(ch)
+				b.WriteByte(query[i+1])
+				i++
+				continue
+			}
+			inSingle = !inSingle
+			b.WriteByte(ch)
+			continue
+		}
+		if ch == '"' && !inSingle {
+			if inDouble && i+1 < len(query) && query[i+1] == '"' {
+				b.WriteByte(ch)
+				b.WriteByte(query[i+1])
+				i++
+				continue
+			}
+			inDouble = !inDouble
+			b.WriteByte(ch)
+			continue
+		}
+		if ch == '?' && !inSingle && !inDouble {
+			index++
+			b.WriteString(fmt.Sprintf("$%d", index))
+			continue
+		}
+		b.WriteByte(ch)
+	}
+	return b.String()
 }
 
 func (r *SQLiteRepository) ready() error {
@@ -529,7 +577,7 @@ func (r *SQLiteRepository) ListArtifacts(ctx context.Context, filter ArtifactFil
 		offset = 0
 	}
 	args = append(args, offset)
-	rows, err := r.DB.QueryContext(ctx, query, args...)
+	rows, err := r.DB.QueryContext(ctx, r.bind(query), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -548,7 +596,7 @@ func (r *SQLiteRepository) GetArtifact(ctx context.Context, id string) (Artifact
 	if err := r.ready(); err != nil {
 		return Artifact{}, err
 	}
-	row := r.DB.QueryRowContext(ctx, `SELECT id,name,source_json,host_id,policy_id,storage_id,path,format,size,checksum,created_at,expires_at,state,verification,manifest_version,metadata_json,locked,lock_owner,lock_acquired_at FROM v88_backup_artifacts WHERE id=?`, id)
+	row := r.DB.QueryRowContext(ctx, r.bind(`SELECT id,name,source_json,host_id,policy_id,storage_id,path,format,size,checksum,created_at,expires_at,state,verification,manifest_version,metadata_json,locked,lock_owner,lock_acquired_at FROM v88_backup_artifacts WHERE id=?`), id)
 	item, err := scanArtifact(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Artifact{}, ErrNotFound
@@ -559,14 +607,14 @@ func (r *SQLiteRepository) SaveArtifact(ctx context.Context, item Artifact) erro
 	if err := r.ready(); err != nil {
 		return err
 	}
-	_, err := r.DB.ExecContext(ctx, `INSERT INTO v88_backup_artifacts(id,name,source_json,host_id,policy_id,storage_id,path,format,size,checksum,created_at,expires_at,state,verification,manifest_version,metadata_json,locked,lock_owner,lock_acquired_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state,verification=excluded.verification,path=excluded.path,size=excluded.size,checksum=excluded.checksum,metadata_json=excluded.metadata_json,locked=excluded.locked,lock_owner=excluded.lock_owner,lock_acquired_at=excluded.lock_acquired_at`, item.ID, item.Name, encodeJSON(item.Source), item.HostID, item.PolicyID, item.StorageID, item.Path, item.Format, item.Size, item.Checksum, item.CreatedAt.UTC().Format(time.RFC3339Nano), formatOptionalTime(item.ExpiresAt), item.State, item.Verification, item.ManifestVersion, encodeJSON(item.Metadata), boolValue(item.Locked), item.LockOwner, formatOptionalTime(item.LockAcquiredAt))
+	_, err := r.DB.ExecContext(ctx, r.bind(`INSERT INTO v88_backup_artifacts(id,name,source_json,host_id,policy_id,storage_id,path,format,size,checksum,created_at,expires_at,state,verification,manifest_version,metadata_json,locked,lock_owner,lock_acquired_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state,verification=excluded.verification,path=excluded.path,size=excluded.size,checksum=excluded.checksum,metadata_json=excluded.metadata_json,locked=excluded.locked,lock_owner=excluded.lock_owner,lock_acquired_at=excluded.lock_acquired_at`), item.ID, item.Name, encodeJSON(item.Source), item.HostID, item.PolicyID, item.StorageID, item.Path, item.Format, item.Size, item.Checksum, item.CreatedAt.UTC().Format(time.RFC3339Nano), formatOptionalTime(item.ExpiresAt), item.State, item.Verification, item.ManifestVersion, encodeJSON(item.Metadata), boolValue(item.Locked), item.LockOwner, formatOptionalTime(item.LockAcquiredAt))
 	return err
 }
 func (r *SQLiteRepository) SaveArtifactIfState(ctx context.Context, item Artifact, expected ArtifactState) (bool, error) {
 	if err := r.ready(); err != nil {
 		return false, err
 	}
-	result, err := r.DB.ExecContext(ctx, `UPDATE v88_backup_artifacts SET state=?,verification=?,path=?,size=?,checksum=?,metadata_json=?,locked=?,lock_owner=?,lock_acquired_at=? WHERE id=? AND state=?`, item.State, item.Verification, item.Path, item.Size, item.Checksum, encodeJSON(item.Metadata), boolValue(item.Locked), item.LockOwner, formatOptionalTime(item.LockAcquiredAt), item.ID, expected)
+	result, err := r.DB.ExecContext(ctx, r.bind(`UPDATE v88_backup_artifacts SET state=?,verification=?,path=?,size=?,checksum=?,metadata_json=?,locked=?,lock_owner=?,lock_acquired_at=? WHERE id=? AND state=?`), item.State, item.Verification, item.Path, item.Size, item.Checksum, encodeJSON(item.Metadata), boolValue(item.Locked), item.LockOwner, formatOptionalTime(item.LockAcquiredAt), item.ID, expected)
 	if err != nil {
 		return false, err
 	}
@@ -586,7 +634,7 @@ func (r *SQLiteRepository) DeleteArtifact(ctx context.Context, id string) error 
 	if err := r.ready(); err != nil {
 		return err
 	}
-	result, err := r.DB.ExecContext(ctx, `DELETE FROM v88_backup_artifacts WHERE id=? AND locked=0`, id)
+	result, err := r.DB.ExecContext(ctx, r.bind(`DELETE FROM v88_backup_artifacts WHERE id=? AND locked=0`), id)
 	if err != nil {
 		return err
 	}
@@ -604,7 +652,7 @@ func (r *SQLiteRepository) DeleteLockedArtifact(ctx context.Context, id string) 
 	if err := r.ready(); err != nil {
 		return err
 	}
-	result, err := r.DB.ExecContext(ctx, `DELETE FROM v88_backup_artifacts WHERE id=? AND locked=1`, id)
+	result, err := r.DB.ExecContext(ctx, r.bind(`DELETE FROM v88_backup_artifacts WHERE id=? AND locked=1`), id)
 	if err != nil {
 		return err
 	}
@@ -625,7 +673,7 @@ func (r *SQLiteRepository) TryLockArtifactOwned(ctx context.Context, id, owner s
 		return false, err
 	}
 	acquired := time.Now().UTC().Format(time.RFC3339Nano)
-	result, err := r.DB.ExecContext(ctx, `UPDATE v88_backup_artifacts SET locked=1,lock_owner=?,lock_acquired_at=? WHERE id=? AND locked=0`, owner, acquired, id)
+	result, err := r.DB.ExecContext(ctx, r.bind(`UPDATE v88_backup_artifacts SET locked=1,lock_owner=?,lock_acquired_at=? WHERE id=? AND locked=0`), owner, acquired, id)
 	if err != nil {
 		return false, err
 	}
@@ -648,7 +696,7 @@ func (r *SQLiteRepository) UnlockArtifactOwned(ctx context.Context, id, owner st
 	if err := r.ready(); err != nil {
 		return err
 	}
-	result, err := r.DB.ExecContext(ctx, `UPDATE v88_backup_artifacts SET locked=0,lock_owner='',lock_acquired_at='' WHERE id=? AND (locked=0 OR lock_owner=?)`, id, owner)
+	result, err := r.DB.ExecContext(ctx, r.bind(`UPDATE v88_backup_artifacts SET locked=0,lock_owner='',lock_acquired_at='' WHERE id=? AND (locked=0 OR lock_owner=?)`), id, owner)
 	if err != nil {
 		return err
 	}
@@ -670,7 +718,7 @@ func (r *SQLiteRepository) ListPolicies(ctx context.Context) ([]Policy, error) {
 	if err := r.ready(); err != nil {
 		return nil, err
 	}
-	rows, err := r.DB.QueryContext(ctx, `SELECT id,name,source_json,storage_id,schedule,cron,retention_count,max_age_days,enabled,created_at,updated_at FROM v88_backup_policies ORDER BY name`)
+	rows, err := r.DB.QueryContext(ctx, r.bind(`SELECT id,name,source_json,storage_id,schedule,cron,retention_count,max_age_days,enabled,created_at,updated_at FROM v88_backup_policies ORDER BY name`))
 	if err != nil {
 		return nil, err
 	}
@@ -709,14 +757,14 @@ func (r *SQLiteRepository) SavePolicy(ctx context.Context, p Policy) error {
 	if err := r.ready(); err != nil {
 		return err
 	}
-	_, err := r.DB.ExecContext(ctx, `INSERT INTO v88_backup_policies(id,name,source_json,storage_id,schedule,cron,retention_count,max_age_days,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,source_json=excluded.source_json,storage_id=excluded.storage_id,schedule=excluded.schedule,cron=excluded.cron,retention_count=excluded.retention_count,max_age_days=excluded.max_age_days,enabled=excluded.enabled,updated_at=excluded.updated_at`, p.ID, p.Name, encodeJSON(p.Source), p.StorageID, p.Schedule, p.Cron, p.RetentionCount, p.MaxAgeDays, boolValue(p.Enabled), p.CreatedAt.UTC().Format(time.RFC3339Nano), p.UpdatedAt.UTC().Format(time.RFC3339Nano))
+	_, err := r.DB.ExecContext(ctx, r.bind(`INSERT INTO v88_backup_policies(id,name,source_json,storage_id,schedule,cron,retention_count,max_age_days,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,source_json=excluded.source_json,storage_id=excluded.storage_id,schedule=excluded.schedule,cron=excluded.cron,retention_count=excluded.retention_count,max_age_days=excluded.max_age_days,enabled=excluded.enabled,updated_at=excluded.updated_at`), p.ID, p.Name, encodeJSON(p.Source), p.StorageID, p.Schedule, p.Cron, p.RetentionCount, p.MaxAgeDays, boolValue(p.Enabled), p.CreatedAt.UTC().Format(time.RFC3339Nano), p.UpdatedAt.UTC().Format(time.RFC3339Nano))
 	return err
 }
 func (r *SQLiteRepository) DeletePolicy(ctx context.Context, id string) error {
 	if err := r.ready(); err != nil {
 		return err
 	}
-	result, err := r.DB.ExecContext(ctx, `DELETE FROM v88_backup_policies WHERE id=?`, id)
+	result, err := r.DB.ExecContext(ctx, r.bind(`DELETE FROM v88_backup_policies WHERE id=?`), id)
 	if err != nil {
 		return err
 	}
@@ -730,7 +778,7 @@ func (r *SQLiteRepository) ListStorage(ctx context.Context) ([]Storage, error) {
 	if err := r.ready(); err != nil {
 		return nil, err
 	}
-	rows, err := r.DB.QueryContext(ctx, `SELECT id,name,kind,root,enabled FROM v88_backup_storage ORDER BY name`)
+	rows, err := r.DB.QueryContext(ctx, r.bind(`SELECT id,name,kind,root,enabled FROM v88_backup_storage ORDER BY name`))
 	if err != nil {
 		return nil, err
 	}
@@ -764,7 +812,7 @@ func (r *SQLiteRepository) SaveBackupJob(ctx context.Context, j BackupJob) error
 		return err
 	}
 	record := backupJobRecord{Job: j, UserID: j.UserID, IdempotencyKey: j.IdempotencyKey}
-	_, err := r.DB.ExecContext(ctx, `INSERT INTO v88_backup_jobs(id,user_id,task_id,artifact_id,source_json,storage_id,policy_id,plan_id,state,progress,cancellable,attempt,retry_of,idempotency_key,payload_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET task_id=excluded.task_id,artifact_id=excluded.artifact_id,state=excluded.state,progress=excluded.progress,cancellable=excluded.cancellable,attempt=excluded.attempt,retry_of=excluded.retry_of,idempotency_key=excluded.idempotency_key,payload_json=excluded.payload_json,updated_at=excluded.updated_at`, j.ID, j.UserID, j.TaskID, j.ArtifactID, encodeJSON(j.Source), j.StorageID, j.PolicyID, j.PlanID, j.State, j.Progress, boolValue(j.Cancellable), j.Attempt, j.RetryOf, j.IdempotencyKey, encodeJSON(record), j.CreatedAt.UTC().Format(time.RFC3339Nano), j.UpdatedAt.UTC().Format(time.RFC3339Nano))
+	_, err := r.DB.ExecContext(ctx, r.bind(`INSERT INTO v88_backup_jobs(id,user_id,task_id,artifact_id,source_json,storage_id,policy_id,plan_id,state,progress,cancellable,attempt,retry_of,idempotency_key,payload_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET task_id=excluded.task_id,artifact_id=excluded.artifact_id,state=excluded.state,progress=excluded.progress,cancellable=excluded.cancellable,attempt=excluded.attempt,retry_of=excluded.retry_of,idempotency_key=excluded.idempotency_key,payload_json=excluded.payload_json,updated_at=excluded.updated_at`), j.ID, j.UserID, j.TaskID, j.ArtifactID, encodeJSON(j.Source), j.StorageID, j.PolicyID, j.PlanID, j.State, j.Progress, boolValue(j.Cancellable), j.Attempt, j.RetryOf, j.IdempotencyKey, encodeJSON(record), j.CreatedAt.UTC().Format(time.RFC3339Nano), j.UpdatedAt.UTC().Format(time.RFC3339Nano))
 	return err
 }
 func (r *SQLiteRepository) SaveBackupJobIfState(ctx context.Context, j BackupJob, expected ArtifactState) (bool, error) {
@@ -772,7 +820,7 @@ func (r *SQLiteRepository) SaveBackupJobIfState(ctx context.Context, j BackupJob
 		return false, err
 	}
 	record := backupJobRecord{Job: j, UserID: j.UserID, IdempotencyKey: j.IdempotencyKey}
-	result, err := r.DB.ExecContext(ctx, `UPDATE v88_backup_jobs SET task_id=?,artifact_id=?,state=?,progress=?,cancellable=?,attempt=?,retry_of=?,idempotency_key=?,payload_json=?,updated_at=? WHERE id=? AND state=?`, j.TaskID, j.ArtifactID, j.State, j.Progress, boolValue(j.Cancellable), j.Attempt, j.RetryOf, j.IdempotencyKey, encodeJSON(record), j.UpdatedAt.UTC().Format(time.RFC3339Nano), j.ID, expected)
+	result, err := r.DB.ExecContext(ctx, r.bind(`UPDATE v88_backup_jobs SET task_id=?,artifact_id=?,state=?,progress=?,cancellable=?,attempt=?,retry_of=?,idempotency_key=?,payload_json=?,updated_at=? WHERE id=? AND state=?`), j.TaskID, j.ArtifactID, j.State, j.Progress, boolValue(j.Cancellable), j.Attempt, j.RetryOf, j.IdempotencyKey, encodeJSON(record), j.UpdatedAt.UTC().Format(time.RFC3339Nano), j.ID, expected)
 	if err != nil {
 		return false, err
 	}
@@ -795,7 +843,7 @@ func (r *SQLiteRepository) GetBackupJob(ctx context.Context, id string) (BackupJ
 	var j BackupJob
 	var source, payload, created, updated string
 	var cancellable int
-	err := r.DB.QueryRowContext(ctx, `SELECT id,user_id,task_id,artifact_id,source_json,storage_id,policy_id,plan_id,state,progress,cancellable,attempt,retry_of,idempotency_key,payload_json,created_at,updated_at FROM v88_backup_jobs WHERE id=?`, id).Scan(&j.ID, &j.UserID, &j.TaskID, &j.ArtifactID, &source, &j.StorageID, &j.PolicyID, &j.PlanID, &j.State, &j.Progress, &cancellable, &j.Attempt, &j.RetryOf, &j.IdempotencyKey, &payload, &created, &updated)
+	err := r.DB.QueryRowContext(ctx, r.bind(`SELECT id,user_id,task_id,artifact_id,source_json,storage_id,policy_id,plan_id,state,progress,cancellable,attempt,retry_of,idempotency_key,payload_json,created_at,updated_at FROM v88_backup_jobs WHERE id=?`), id).Scan(&j.ID, &j.UserID, &j.TaskID, &j.ArtifactID, &source, &j.StorageID, &j.PolicyID, &j.PlanID, &j.State, &j.Progress, &cancellable, &j.Attempt, &j.RetryOf, &j.IdempotencyKey, &payload, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return BackupJob{}, ErrNotFound
 	}
@@ -818,7 +866,7 @@ func (r *SQLiteRepository) ListBackupJobs(ctx context.Context) ([]BackupJob, err
 	if err := r.ready(); err != nil {
 		return nil, err
 	}
-	rows, err := r.DB.QueryContext(ctx, `SELECT id FROM v88_backup_jobs ORDER BY updated_at DESC`)
+	rows, err := r.DB.QueryContext(ctx, r.bind(`SELECT id FROM v88_backup_jobs ORDER BY updated_at DESC`))
 	if err != nil {
 		return nil, err
 	}
@@ -842,7 +890,7 @@ func (r *SQLiteRepository) FindBackupJobByIdempotency(ctx context.Context, userI
 		return BackupJob{}, err
 	}
 	var id string
-	err := r.DB.QueryRowContext(ctx, `SELECT id FROM v88_backup_jobs WHERE user_id=? AND idempotency_key=? ORDER BY updated_at DESC LIMIT 1`, userID, key).Scan(&id)
+	err := r.DB.QueryRowContext(ctx, r.bind(`SELECT id FROM v88_backup_jobs WHERE user_id=? AND idempotency_key=? ORDER BY updated_at DESC LIMIT 1`), userID, key).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return BackupJob{}, ErrNotFound
 	}
@@ -856,7 +904,7 @@ func (r *SQLiteRepository) SaveRestoreJob(ctx context.Context, j RestoreJob) err
 		return err
 	}
 	record := restoreJobRecord{Job: j, UserID: j.UserID, Force: j.Force, IdempotencyKey: j.IdempotencyKey}
-	_, err := r.DB.ExecContext(ctx, `INSERT INTO v88_restore_jobs(id,artifact_id,safety_artifact_id,task_id,plan_id,target_path,target_database,state,progress,cancellable,error,created_at,updated_at,reliability_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET safety_artifact_id=excluded.safety_artifact_id,task_id=excluded.task_id,target_database=excluded.target_database,state=excluded.state,progress=excluded.progress,cancellable=excluded.cancellable,error=excluded.error,reliability_json=excluded.reliability_json,updated_at=excluded.updated_at`, j.ID, j.ArtifactID, j.SafetyArtifactID, j.TaskID, j.PlanID, j.TargetPath, j.TargetDatabase, j.State, j.Progress, boolValue(j.Cancellable), j.Error, j.CreatedAt.UTC().Format(time.RFC3339Nano), j.UpdatedAt.UTC().Format(time.RFC3339Nano), encodeJSON(record))
+	_, err := r.DB.ExecContext(ctx, r.bind(`INSERT INTO v88_restore_jobs(id,artifact_id,safety_artifact_id,task_id,plan_id,target_path,target_database,state,progress,cancellable,error,created_at,updated_at,reliability_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET safety_artifact_id=excluded.safety_artifact_id,task_id=excluded.task_id,target_database=excluded.target_database,state=excluded.state,progress=excluded.progress,cancellable=excluded.cancellable,error=excluded.error,reliability_json=excluded.reliability_json,updated_at=excluded.updated_at`), j.ID, j.ArtifactID, j.SafetyArtifactID, j.TaskID, j.PlanID, j.TargetPath, j.TargetDatabase, j.State, j.Progress, boolValue(j.Cancellable), j.Error, j.CreatedAt.UTC().Format(time.RFC3339Nano), j.UpdatedAt.UTC().Format(time.RFC3339Nano), encodeJSON(record))
 	return err
 }
 func (r *SQLiteRepository) SaveRestoreJobIfState(ctx context.Context, j RestoreJob, expected RestoreState) (bool, error) {
@@ -864,7 +912,7 @@ func (r *SQLiteRepository) SaveRestoreJobIfState(ctx context.Context, j RestoreJ
 		return false, err
 	}
 	record := restoreJobRecord{Job: j, UserID: j.UserID, Force: j.Force, IdempotencyKey: j.IdempotencyKey}
-	result, err := r.DB.ExecContext(ctx, `UPDATE v88_restore_jobs SET safety_artifact_id=?,task_id=?,target_database=?,state=?,progress=?,cancellable=?,error=?,reliability_json=?,updated_at=? WHERE id=? AND state=?`, j.SafetyArtifactID, j.TaskID, j.TargetDatabase, j.State, j.Progress, boolValue(j.Cancellable), j.Error, encodeJSON(record), j.UpdatedAt.UTC().Format(time.RFC3339Nano), j.ID, expected)
+	result, err := r.DB.ExecContext(ctx, r.bind(`UPDATE v88_restore_jobs SET safety_artifact_id=?,task_id=?,target_database=?,state=?,progress=?,cancellable=?,error=?,reliability_json=?,updated_at=? WHERE id=? AND state=?`), j.SafetyArtifactID, j.TaskID, j.TargetDatabase, j.State, j.Progress, boolValue(j.Cancellable), j.Error, encodeJSON(record), j.UpdatedAt.UTC().Format(time.RFC3339Nano), j.ID, expected)
 	if err != nil {
 		return false, err
 	}
@@ -887,7 +935,7 @@ func (r *SQLiteRepository) GetRestoreJob(ctx context.Context, id string) (Restor
 	var j RestoreJob
 	var created, updated, reliability string
 	var cancellable int
-	err := r.DB.QueryRowContext(ctx, `SELECT id,artifact_id,safety_artifact_id,task_id,plan_id,target_path,target_database,state,progress,cancellable,error,created_at,updated_at,reliability_json FROM v88_restore_jobs WHERE id=?`, id).Scan(&j.ID, &j.ArtifactID, &j.SafetyArtifactID, &j.TaskID, &j.PlanID, &j.TargetPath, &j.TargetDatabase, &j.State, &j.Progress, &cancellable, &j.Error, &created, &updated, &reliability)
+	err := r.DB.QueryRowContext(ctx, r.bind(`SELECT id,artifact_id,safety_artifact_id,task_id,plan_id,target_path,target_database,state,progress,cancellable,error,created_at,updated_at,reliability_json FROM v88_restore_jobs WHERE id=?`), id).Scan(&j.ID, &j.ArtifactID, &j.SafetyArtifactID, &j.TaskID, &j.PlanID, &j.TargetPath, &j.TargetDatabase, &j.State, &j.Progress, &cancellable, &j.Error, &created, &updated, &reliability)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RestoreJob{}, ErrNotFound
 	}
@@ -910,7 +958,7 @@ func (r *SQLiteRepository) ListRestoreJobs(ctx context.Context) ([]RestoreJob, e
 	if err := r.ready(); err != nil {
 		return nil, err
 	}
-	rows, err := r.DB.QueryContext(ctx, `SELECT id FROM v88_restore_jobs ORDER BY updated_at DESC`)
+	rows, err := r.DB.QueryContext(ctx, r.bind(`SELECT id FROM v88_restore_jobs ORDER BY updated_at DESC`))
 	if err != nil {
 		return nil, err
 	}
@@ -952,7 +1000,7 @@ func (r *SQLiteRepository) ClaimRestoreRollback(ctx context.Context, restoreJobI
 	if strings.TrimSpace(restoreJobID) == "" || strings.TrimSpace(taskID) == "" {
 		return false, ErrInvalid
 	}
-	result, err := r.DB.ExecContext(ctx, `INSERT INTO v88_restore_rollback_claims(restore_job_id,task_id,created_at) VALUES(?,?,?) ON CONFLICT(restore_job_id) DO NOTHING`, restoreJobID, taskID, now.UTC().Format(time.RFC3339Nano))
+	result, err := r.DB.ExecContext(ctx, r.bind(`INSERT INTO v88_restore_rollback_claims(restore_job_id,task_id,created_at) VALUES(?,?,?) ON CONFLICT(restore_job_id) DO NOTHING`), restoreJobID, taskID, now.UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return false, err
 	}
@@ -967,7 +1015,7 @@ func (r *SQLiteRepository) ReleaseRestoreRollback(ctx context.Context, restoreJo
 	if err := r.ready(); err != nil {
 		return err
 	}
-	_, err := r.DB.ExecContext(ctx, `DELETE FROM v88_restore_rollback_claims WHERE restore_job_id=? AND task_id=?`, restoreJobID, taskID)
+	_, err := r.DB.ExecContext(ctx, r.bind(`DELETE FROM v88_restore_rollback_claims WHERE restore_job_id=? AND task_id=?`), restoreJobID, taskID)
 	return err
 }
 

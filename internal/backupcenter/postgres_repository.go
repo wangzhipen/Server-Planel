@@ -10,7 +10,7 @@ import (
 )
 
 func NewPostgresRepository(db *sql.DB, localRoot string) *SQLiteRepository {
-	r := &SQLiteRepository{DB: db}
+	r := &SQLiteRepository{DB: db, postgres: true}
 	if db == nil {
 		r.initErr = ErrUnavailable
 		return r
