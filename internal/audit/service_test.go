@@ -68,8 +68,11 @@ func TestServiceRejectsSecretsAndStoresSafeEvents(t *testing.T) {
 	if err := service.Record(context.Background(), Event{UserID: "u", Username: "admin", Role: "admin", Action: "host.create", HostID: "host-1", Target: "Linux", Outcome: "success"}); err != nil {
 		t.Fatal(err)
 	}
+	if err := service.Record(context.Background(), Event{UserID: "u", Username: "admin", Role: "admin", Action: "mcp.tool.service.restart.planned", HostID: "host-1", Target: "service.restart", Outcome: "planned", Message: "MCP tool invocation planned; awaiting confirmation"}); err != nil {
+		t.Fatalf("planned audit event = %v", err)
+	}
 	items, err := service.List(context.Background(), Filter{Limit: 10})
-	if err != nil || len(items) != 1 || items[0].Action != "host.create" || items[0].CreatedAt.IsZero() {
+	if err != nil || len(items) != 2 || items[0].Action != "host.create" || items[0].CreatedAt.IsZero() {
 		t.Fatalf("audit events = %#v, %v", items, err)
 	}
 }

@@ -90,13 +90,25 @@ func (s *Service) Record(ctx context.Context, event Event) error {
 	if event.ID == "" {
 		event.ID = uuid.NewString()
 	}
-	if event.UserID == "" || strings.TrimSpace(event.Action) == "" || (event.Outcome != "success" && event.Outcome != "failed") || containsSecret(event.Target) || containsSecret(event.Message) {
+	// Planning is a first-class, non-terminal audit outcome used by the
+	// server-owned AI Ops confirmation boundary. It must be persisted so a
+	// plan can be traced without treating it as an executed mutation.
+	if event.UserID == "" || strings.TrimSpace(event.Action) == "" || !validOutcome(event.Outcome) || containsSecret(event.Target) || containsSecret(event.Message) {
 		return ErrInvalidEvent
 	}
 	if event.CreatedAt.IsZero() {
 		event.CreatedAt = time.Now().UTC()
 	}
 	return s.store.Record(ctx, event)
+}
+
+func validOutcome(outcome string) bool {
+	switch strings.ToLower(strings.TrimSpace(outcome)) {
+	case "success", "failed", "planned":
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *Service) List(ctx context.Context, filter Filter) ([]Event, error) {
