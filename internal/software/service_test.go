@@ -12,6 +12,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/migration"
+	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 )
 
 func TestCatalogAndBundlePlanAreAllowlisted(t *testing.T) {
@@ -30,6 +31,47 @@ func TestCatalogAndBundlePlanAreAllowlisted(t *testing.T) {
 	}
 	if _, err := ValidateTargetDir("relative/path"); !errors.Is(err, ErrInvalidTargetDir) {
 		t.Fatalf("relative target err=%v", err)
+	}
+}
+
+func TestServiceUsesTaskCenterAsTheLifecycleRecord(t *testing.T) {
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "linux", Name: "Linux", OS: "linux", ConnectionMode: "agent", Enabled: true})
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "software-task-center.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err = migrations.Database().Exec(`INSERT INTO users (id,username,role,password_salt,password_hash,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)`, "admin", "admin", "admin", "salt", "hash", 1, now, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = migrations.Database().Exec(`INSERT INTO hosts (id,name,address,ssh_port,rdp_port,os,environment,monitor_type,connection_mode,credential_id,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, "linux", "Linux", "192.0.2.10", 22, 3389, "linux", "test", "agent", "agent", nil, 1, now, now); err != nil {
+		t.Fatal(err)
+	}
+	center := taskcenter.NewService(taskcenter.NewSQLiteStore(migrations.Database()))
+	service := NewService(hosts.NewAccessResolver(repository, nil), NewSQLiteStore(migrations.Database()), preflightExecutor{})
+	service.TaskCenter = center
+	item, err := service.Create(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "linux", "install", "python", "system", DefaultTargetDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	central, err := center.Get(context.Background(), "admin", "admin", item.ID)
+	if err != nil || central.Source != taskcenter.SourceSoftware || central.Status != taskcenter.Queued {
+		t.Fatalf("central create=%+v err=%v", central, err)
+	}
+	if err := service.Start(context.Background(), hosts.User{ID: "admin", Role: "admin"}, item.ID); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		central, err = center.Get(context.Background(), "admin", "admin", item.ID)
+		if err == nil && central.Terminal() {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err != nil || central.Status != taskcenter.Success || central.Progress != 100 {
+		t.Fatalf("central finish=%+v err=%v", central, err)
 	}
 }
 

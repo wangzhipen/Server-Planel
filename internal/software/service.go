@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
+	"github.com/google/uuid"
 )
 
 var (
@@ -41,13 +43,14 @@ type Service struct {
 	Executor Executor
 	Now      func() time.Time
 	Timeout  time.Duration
+	// TaskCenter is the authoritative durable lifecycle. software_tasks keeps
+	// operation checkpoints and catalog-specific evidence only; it must never
+	// be presented as an independent success state.
+	TaskCenter *taskcenter.Service
 
 	mu      sync.Mutex
 	running map[string]context.CancelFunc
-	// OnCreate and OnUpdate mirror software lifecycle events into Task Center.
-	OnCreate func(context.Context, Task)
-	OnUpdate func(context.Context, Task)
-	OnLog    func(context.Context, Task, string, string)
+	OnLog   func(context.Context, Task, string, string)
 }
 
 // Preflight is the server-owned availability check shown before a deployment
@@ -250,11 +253,55 @@ func (s *Service) CreateWithID(ctx context.Context, user hosts.User, hostID, ope
 }
 
 func (s *Service) create(ctx context.Context, task Task) (Task, error) {
+	if task.ID == "" {
+		task.ID = uuid.NewString()
+	}
+	if err := s.createLifecycle(ctx, task); err != nil {
+		return Task{}, err
+	}
 	created, err := s.Store.Create(ctx, task)
-	if err == nil && s.OnCreate != nil {
-		s.OnCreate(ctx, created)
+	if err != nil {
+		s.failLifecycle(context.Background(), task, "软件任务记录创建失败")
 	}
 	return created, err
+}
+
+func (s *Service) createLifecycle(ctx context.Context, task Task) error {
+	if s == nil || s.TaskCenter == nil {
+		return nil
+	}
+	_, err := s.TaskCenter.Create(ctx, taskcenter.Task{ID: task.ID, UserID: task.UserID, Source: taskcenter.SourceSoftware, SourceID: task.ID, HostID: task.HostID, Name: task.Operation + " " + task.Software})
+	return err
+}
+
+func softwareLifecycleStatus(status Status) taskcenter.Status {
+	switch status {
+	case Running:
+		return taskcenter.Running
+	case Success:
+		return taskcenter.Success
+	case Failed:
+		return taskcenter.Failed
+	case Cancelled:
+		return taskcenter.Cancelled
+	default:
+		return taskcenter.Queued
+	}
+}
+
+func (s *Service) syncLifecycle(ctx context.Context, task Task) error {
+	if s == nil || s.TaskCenter == nil {
+		return nil
+	}
+	_, err := s.TaskCenter.UpdateFields(ctx, task.UserID, "admin", task.ID, softwareLifecycleStatus(task.Status), task.Progress, task.Message, task.ErrorMessage)
+	return err
+}
+
+func (s *Service) failLifecycle(ctx context.Context, task Task, message string) {
+	if s == nil || s.TaskCenter == nil || task.ID == "" {
+		return
+	}
+	_, _ = s.TaskCenter.UpdateFields(ctx, task.UserID, "admin", task.ID, taskcenter.Failed, task.Progress, message, message)
 }
 
 func (s *Service) newTask(user hosts.User, hostID, operation, softwareID, version, targetDir string) (Task, error) {
@@ -330,6 +377,10 @@ func (s *Service) DeployBundle(ctx context.Context, user hosts.User, hostID, bun
 		if taskErr != nil {
 			return BundleDeployment{}, taskErr
 		}
+		task.ID = uuid.NewString()
+		if err := s.createLifecycle(ctx, task); err != nil {
+			return BundleDeployment{}, err
+		}
 		prepared = append(prepared, task)
 	}
 	batch, ok := s.Store.(BatchCreator)
@@ -338,12 +389,10 @@ func (s *Service) DeployBundle(ctx context.Context, user hosts.User, hostID, bun
 	}
 	created, createErr := batch.CreateBatch(ctx, prepared)
 	if createErr != nil {
-		return BundleDeployment{}, createErr
-	}
-	if s.OnCreate != nil {
-		for _, task := range created {
-			s.OnCreate(ctx, task)
+		for _, task := range prepared {
+			s.failLifecycle(context.Background(), task, "软件任务记录创建失败")
 		}
+		return BundleDeployment{}, createErr
 	}
 	deployment := BundleDeployment{Plan: plan, Tasks: created}
 	go s.executeBundle(context.Background(), user, deployment.Tasks)
@@ -459,8 +508,8 @@ func (s *Service) Cancel(ctx context.Context, user hosts.User, id string) (Task,
 		return Task{}, false, err
 	}
 	task, running, err := s.Store.Cancel(ctx, task.ID, s.now())
-	if err == nil && s.OnUpdate != nil {
-		s.OnUpdate(ctx, task)
+	if err == nil {
+		err = s.syncLifecycle(ctx, task)
 	}
 	if err == nil && running {
 		s.mu.Lock()
@@ -489,8 +538,11 @@ func (s *Service) Start(ctx context.Context, user hosts.User, id string) error {
 		cleanup()
 		return err
 	}
-	if s.OnUpdate != nil {
-		s.OnUpdate(ctx, task)
+	if err := s.syncLifecycle(ctx, task); err != nil {
+		_, _ = s.Store.Finish(context.Background(), task.ID, Failed, "lifecycle", "TASK_LIFECYCLE_SYNC", "任务中心状态同步失败", "软件部署未完成", nil, s.now())
+		s.failLifecycle(context.Background(), task, "任务中心状态同步失败")
+		cleanup()
+		return err
 	}
 	go func() {
 		defer cleanup()
@@ -529,13 +581,13 @@ func (s *Service) executeWithContext(ctx context.Context, user hosts.User, task 
 	if err == nil {
 		var progressed Task
 		progressed, err = s.Store.UpdateProgress(context.Background(), task.ID, string(StagePreflight), 10, s.now())
-		if err == nil && s.OnUpdate != nil {
-			s.OnUpdate(context.Background(), progressed)
+		if err == nil {
+			err = s.syncLifecycle(context.Background(), progressed)
 		}
 		if err == nil {
 			progressed, err = s.Store.UpdateProgress(context.Background(), task.ID, string(StageInstalling), 55, s.now())
-			if err == nil && s.OnUpdate != nil {
-				s.OnUpdate(context.Background(), progressed)
+			if err == nil {
+				err = s.syncLifecycle(context.Background(), progressed)
 			}
 		}
 		if err == nil {
@@ -556,8 +608,8 @@ func (s *Service) executeWithContext(ctx context.Context, user hosts.User, task 
 			}
 			if err == nil {
 				progressed, err = s.Store.UpdateProgress(context.Background(), task.ID, string(StageVerifyingRuntime), 90, s.now())
-				if err == nil && s.OnUpdate != nil {
-					s.OnUpdate(context.Background(), progressed)
+				if err == nil {
+					err = s.syncLifecycle(context.Background(), progressed)
 				}
 			}
 			if err == nil {
@@ -585,15 +637,15 @@ func (s *Service) executeWithContext(ctx context.Context, user hosts.User, task 
 			// The task remains running when the terminal state cannot be persisted;
 			// startup recovery will mark it interrupted instead of claiming success.
 			return
-		} else if s.OnUpdate != nil {
-			s.OnUpdate(context.Background(), finished)
+		} else if syncErr := s.syncLifecycle(context.Background(), finished); syncErr != nil {
+			s.failLifecycle(context.Background(), finished, "任务中心状态同步失败")
 		}
 		return
 	}
 	if finished, finishErr := s.Store.Finish(context.Background(), task.ID, Success, "completed", "", "", "软件部署与验证完成", nil, s.now()); finishErr != nil {
 		return
-	} else if s.OnUpdate != nil {
-		s.OnUpdate(context.Background(), finished)
+	} else if syncErr := s.syncLifecycle(context.Background(), finished); syncErr != nil {
+		s.failLifecycle(context.Background(), finished, "任务中心状态同步失败")
 	}
 }
 
@@ -602,6 +654,33 @@ func (s *Service) RecoverInterrupted(ctx context.Context) (int, error) {
 		return 0, ErrUnavailable
 	}
 	return s.Store.RecoverInterrupted(ctx, s.now())
+}
+
+// ReconcileLifecycle imports the durable checkpoints created before Task
+// Center became mandatory.  It is a compatibility migration, not a second
+// runtime state machine: every record is written through Task Center's
+// guarded state transitions and is safe to rerun on startup.
+func (s *Service) ReconcileLifecycle(ctx context.Context) error {
+	if s == nil || s.Store == nil || s.TaskCenter == nil {
+		return nil
+	}
+	for offset := 0; ; offset += 100 {
+		items, total, err := s.Store.List(ctx, Filter{Limit: 100, Offset: offset})
+		if err != nil {
+			return err
+		}
+		for _, item := range items {
+			if err := s.createLifecycle(ctx, item); err != nil {
+				return err
+			}
+			if _, err := s.TaskCenter.SyncMirror(ctx, taskcenter.Task{ID: item.ID, UserID: item.UserID, Source: taskcenter.SourceSoftware, SourceID: item.ID, HostID: item.HostID, Name: item.Operation + " " + item.Software, Status: softwareLifecycleStatus(item.Status), Progress: item.Progress, Message: item.Message, ErrorMessage: item.ErrorMessage}); err != nil {
+				return err
+			}
+		}
+		if offset+len(items) >= total || len(items) == 0 {
+			return nil
+		}
+	}
 }
 
 func (s *Service) now() time.Time {

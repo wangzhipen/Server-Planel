@@ -24,6 +24,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/hostconnection"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"github.com/gorilla/websocket"
@@ -49,12 +50,13 @@ var (
 // same HostAccess and server-side credential boundaries. Roots are supplied
 // from Panel configuration, never from a browser or host record.
 type Handler struct {
-	Auth    *auth.Service
-	Direct  *remote.DirectResolver
-	SSH     remote.Connector
-	HostKey ssh.HostKeyCallback
-	Roots   map[string][]string
-	Audit   audit.Recorder
+	Auth            *auth.Service
+	HostConnections *hostconnection.Manager
+	Direct          *remote.DirectResolver
+	SSH             remote.Connector
+	HostKey         ssh.HostKeyCallback
+	Roots           map[string][]string
+	Audit           audit.Recorder
 }
 
 // Available reports whether this Direct host has at least one server-side
@@ -123,7 +125,18 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		http.Error(writer, "direct file access is not configured", http.StatusConflict)
 		return
 	}
-	connection, err := h.Direct.Resolve(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, hostID)
+	actor := hosts.User{ID: user.ID, Role: user.Role}
+	var sshConnection *remote.SSHConnection
+	if h.HostConnections != nil {
+		sshConnection, err = h.HostConnections.ConnectDirect(request.Context(), actor, hostID, h.HostKey)
+	} else {
+		connection, resolveErr := h.Direct.Resolve(request.Context(), actor, hostID)
+		if resolveErr == nil {
+			sshConnection, err = h.SSH.Connect(request.Context(), connection, h.HostKey)
+		} else {
+			err = resolveErr
+		}
+	}
 	if err != nil {
 		status := http.StatusBadGateway
 		if errors.Is(err, remote.ErrUnauthorized) || errors.Is(err, hosts.ErrDenied) {
@@ -132,13 +145,6 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		directFailureLog("resolve", hostID)
 		record(h.Audit, request.Context(), user, "file.direct.session.failure", hostID, "stage:resolve", "failed", "direct file session failed at host resolution")
 		http.Error(writer, "direct file access is unavailable", status)
-		return
-	}
-	sshConnection, err := h.SSH.Connect(request.Context(), connection, h.HostKey)
-	if err != nil {
-		directFailureLog("ssh-"+directFailureStage(err, "connect"), hostID)
-		record(h.Audit, request.Context(), user, "file.direct.session.failure", hostID, "stage:"+directFailureStage(err, "ssh"), "failed", "direct file session failed at SSH connection")
-		http.Error(writer, "direct file access is unavailable", http.StatusBadGateway)
 		return
 	}
 	defer sshConnection.Close()

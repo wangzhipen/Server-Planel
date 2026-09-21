@@ -690,7 +690,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	// Browser WebSockets use the same protected V8 gateway as HTTP requests.
 	// The protocol guard still owns the upgrade and host admission details,
 	// while Gateway supplies request IDs, contract headers and rate limiting.
-	browserHandler := &agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, Agents: s.services.Agents, Desktop: s.services.RemoteDesktop, Audit: s.services.Audit}
+	browserHandler := &agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, HostConnections: s.services.HostConnections, Agents: s.services.Agents, Desktop: s.services.RemoteDesktop, Audit: s.services.Audit}
 	if s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
 		gateway.WebSocket("/agent", s.v8WebSocketGuard(browserHandler))
 	}
@@ -698,10 +698,16 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	// server; the handler then returns an explicit unavailable response rather
 	// than a misleading 404 for a valid V8 contract route.
 	gateway.WebSocket("/desktop/:sessionId", s.v8WebSocketGuard(&agenttunnel.DesktopPathHandler{Browser: browserHandler, Auth: s.services.Auth, Desktop: s.services.RemoteDesktop}))
-	if s.services.Terminal != nil {
+	if s.services.Terminal != nil && s.services.HostConnections != nil && s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
+		gateway.WebSocket("/terminal", s.v8WebSocketGuard(&hostWebSocket{Auth: s.services.Auth, Connections: s.services.HostConnections, Direct: s.services.Terminal, Agent: browserHandler, Purpose: string(agentsession.Shell)}))
+	} else if s.services.Terminal != nil {
+		// Reduced fixture servers retain the direct handler, while the real
+		// runtime always installs the unified connection entrypoint above.
 		gateway.WebSocket("/terminal", s.v8WebSocketGuard(s.services.Terminal))
 	}
-	if s.services.DirectFiles != nil {
+	if s.services.DirectFiles != nil && s.services.HostConnections != nil && s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
+		gateway.WebSocket("/files", s.v8WebSocketGuard(&hostWebSocket{Auth: s.services.Auth, Connections: s.services.HostConnections, Direct: s.services.DirectFiles, Agent: browserHandler, Purpose: string(agentsession.File)}))
+	} else if s.services.DirectFiles != nil {
 		gateway.WebSocket("/files", s.v8WebSocketGuard(s.services.DirectFiles))
 	}
 	// Runtime metadata is part of the protected V8 surface. Keeping it behind

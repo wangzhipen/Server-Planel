@@ -3,6 +3,7 @@ package postgres
 import (
 	"os"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -18,6 +19,51 @@ func TestCheckedInSchemaMatchesRuntimeVersionAndAIPlanTable(t *testing.T) {
 	}
 	if !strings.Contains(schema, "VALUES (18, now())") {
 		t.Fatalf("PostgreSQL schema does not record runtime version %d", CurrentSchemaVersion)
+	}
+}
+
+// TestSchemaMigrationMappingContract makes schema-18 additions fail fast when
+// the SQLite-to-PostgreSQL migrator has no column mapping.  The test is
+// intentionally schema-driven: a newly added field cannot silently disappear
+// merely because a repository still uses a wide legacy INSERT.
+func TestSchemaMigrationMappingContract(t *testing.T) {
+	body, err := os.ReadFile("../../internal/migration/postgres_schema.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := string(body)
+	create := regexp.MustCompile(`(?is)CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+([a-z_][a-z0-9_]*)\s*\((.*?)\);`)
+	column := regexp.MustCompile(`(?im)^\s*([a-z_][a-z0-9_]*)\s+(boolean|jsonb|timestamptz)\b`)
+	missing := []string{}
+	for _, table := range create.FindAllStringSubmatch(schema, -1) {
+		mapped := make(map[string]bool, len(migrationColumns[table[1]]))
+		for _, name := range migrationColumns[table[1]] {
+			mapped[name] = true
+		}
+		for _, field := range column.FindAllStringSubmatch(table[2], -1) {
+			name, kind := field[1], strings.ToLower(field[2])
+			if !mapped[name] {
+				missing = append(missing, table[1]+"."+name)
+			}
+			switch kind {
+			case "boolean":
+				if !isBooleanColumn(name) {
+					missing = append(missing, "boolean:"+table[1]+"."+name)
+				}
+			case "jsonb":
+				if !isJSONColumn(name) {
+					missing = append(missing, "json:"+table[1]+"."+name)
+				}
+			case "timestamptz":
+				if !isTimestampColumn(name) {
+					missing = append(missing, "time:"+table[1]+"."+name)
+				}
+			}
+		}
+	}
+	if len(missing) > 0 {
+		sort.Strings(missing)
+		t.Fatalf("PostgreSQL schema fields are not covered by migration/type mapping: %s", strings.Join(missing, ", "))
 	}
 }
 

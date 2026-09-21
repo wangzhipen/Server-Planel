@@ -25,10 +25,14 @@ const browserSessionCookie = "panel_v4_session"
 // Agent channel. TCP and HTTP targets are checked by the server policy before
 // an Agent can open the local connection.
 type BrowserHandler struct {
-	Auth     *auth.Service
-	Sessions *agentsession.Manager
-	Tunnel   *Manager
-	Agents   interface {
+	Auth            *auth.Service
+	Sessions        *agentsession.Manager
+	Tunnel          *Manager
+	HostConnections interface {
+		OpenAgent(context.Context, hosts.User, string, agentsession.Purpose) (agentsession.Session, *Channel, error)
+		CloseAgent(string)
+	}
+	Agents interface {
 		ByHost(context.Context, string) (agent.Record, error)
 	}
 	Desktop interface {
@@ -179,7 +183,13 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 			return
 		}
 	}
-	session, err := h.Sessions.Open(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, hostID, purpose)
+	var session agentsession.Session
+	var channel *Channel
+	if h.HostConnections != nil {
+		session, channel, err = h.HostConnections.OpenAgent(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, hostID, purpose)
+	} else {
+		session, err = h.Sessions.Open(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, hostID, purpose)
+	}
 	if err != nil {
 		http.Error(writer, browserError(err), browserStatus(err))
 		return
@@ -188,7 +198,11 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 		session.Target = request.URL.Query().Get("target")
 		session.TargetScheme = request.URL.Query().Get("scheme")
 	}
-	defer h.Sessions.Close(session.ID)
+	if h.HostConnections != nil {
+		defer h.HostConnections.CloseAgent(session.ID)
+	} else {
+		defer h.Sessions.Close(session.ID)
+	}
 	if purpose == agentsession.RDP || purpose == agentsession.VNC {
 		if h.Desktop == nil {
 			http.Error(writer, "desktop session unavailable", http.StatusServiceUnavailable)
@@ -217,12 +231,16 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 			return
 		}
 	}
-	channel, err := h.Tunnel.OpenContext(request.Context(), session)
+	if h.HostConnections == nil {
+		channel, err = h.Tunnel.OpenContext(request.Context(), session)
+	}
 	if err != nil {
 		http.Error(writer, "agent tunnel is unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	defer h.Tunnel.Close(session.ID)
+	if h.HostConnections == nil {
+		defer h.Tunnel.Close(session.ID)
+	}
 	upgrader := websocket.Upgrader{ReadBufferSize: 4096, WriteBufferSize: 4096, CheckOrigin: browserOrigin}
 	ws, err := upgrader.Upgrade(writer, request, nil)
 	if err != nil {

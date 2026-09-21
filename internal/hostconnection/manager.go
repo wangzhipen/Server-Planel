@@ -62,6 +62,13 @@ type Manager struct {
 	SSH      remote.Connector
 	Sessions *agentsession.Manager
 	Tunnel   *agenttunnel.Manager
+	// Hosts and Direct are configured once during panel bootstrap.  They keep
+	// host mode, authorization and credential resolution behind this module so
+	// terminal/files callers cannot make their own Agent-versus-SSH decision.
+	Hosts interface {
+		AuthorizeHost(hosts.User, string) (hosts.Host, error)
+	}
+	Direct *remote.DirectResolver
 	// Connectivity and Leases are the shared decision/state seams for new V8
 	// remote channels. Existing SSH and Agent fields remain for compatibility
 	// with the mature handlers, while callers converge on this Manager.
@@ -74,6 +81,14 @@ type Manager struct {
 	onDisconnect func(string)
 }
 
+// HostContext is the secret-free result of the one authoritative host
+// selection.  It deliberately exposes no credentials or Agent internals.
+type HostContext struct {
+	HostID         string
+	ConnectionMode string
+	Transport      TransportKind
+}
+
 func New(sshConnector remote.Connector, sessions *agentsession.Manager, tunnel *agenttunnel.Manager) *Manager {
 	m := &Manager{SSH: sshConnector, Sessions: sessions, Tunnel: tunnel, Connectivity: NewAgentConnectionManager(), Leases: NewLeaseManager(LeaseLimits{}), states: map[string]Snapshot{}, agentHosts: map[string]string{}}
 	if tunnel != nil {
@@ -82,6 +97,72 @@ func New(sshConnector remote.Connector, sessions *agentsession.Manager, tunnel *
 		})
 	}
 	return m
+}
+
+// ConfigureHostAccess binds the manager to the same resolver used by V8
+// handlers.  Keeping it explicit preserves the lightweight test constructor.
+func (m *Manager) ConfigureHostAccess(resolver interface {
+	AuthorizeHost(hosts.User, string) (hosts.Host, error)
+}, direct *remote.DirectResolver) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.Hosts, m.Direct = resolver, direct
+	m.mu.Unlock()
+}
+
+// Select authorizes the user and selects the only configured transport for a
+// host.  It never probes or falls back: a direct host cannot silently become
+// an Agent host (and vice versa), which prevents repeated write operations on
+// an ambiguous transport.
+func (m *Manager) Select(ctx context.Context, user hosts.User, hostID string) (HostContext, error) {
+	if err := ctx.Err(); err != nil {
+		return HostContext{}, err
+	}
+	if m == nil {
+		return HostContext{}, ErrUnavailable
+	}
+	m.mu.RLock()
+	resolver := m.Hosts
+	m.mu.RUnlock()
+	if resolver == nil {
+		return HostContext{}, ErrUnavailable
+	}
+	host, err := resolver.AuthorizeHost(user, hostID)
+	if err != nil {
+		return HostContext{}, err
+	}
+	context := HostContext{HostID: host.ID, ConnectionMode: host.ConnectionMode}
+	switch host.ConnectionMode {
+	case "agent":
+		context.Transport = TransportDirectAgent
+	case "direct":
+		context.Transport = TransportDirectSSH
+	default:
+		return HostContext{}, remote.ErrDirectModeInvalid
+	}
+	return context, nil
+}
+
+// ConnectDirect resolves an authorized Direct SSH connection and records its
+// outcome.  Direct terminal and SFTP share this operation rather than each
+// resolving credentials and choosing the transport independently.
+func (m *Manager) ConnectDirect(ctx context.Context, user hosts.User, hostID string, hostKeyCallback ssh.HostKeyCallback) (*remote.SSHConnection, error) {
+	if _, err := m.Select(ctx, user, hostID); err != nil {
+		return nil, err
+	}
+	m.mu.RLock()
+	direct := m.Direct
+	m.mu.RUnlock()
+	if direct == nil {
+		return nil, ErrUnavailable
+	}
+	connection, err := direct.Resolve(ctx, user, hostID)
+	if err != nil {
+		return nil, err
+	}
+	return m.Connect(ctx, connection, hostKeyCallback)
 }
 
 // TransportPlan is the single plan entry point for terminal, files, desktop

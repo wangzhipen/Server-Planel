@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/migration"
+	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 )
 
 type testAuth struct{ err error }
@@ -33,6 +34,45 @@ func TestServiceAuthorizesBothHostsAndProtectsTerminalState(t *testing.T) {
 	}
 	if _, err := New(testAuth{err: errors.New("denied")}).Create(context.Background(), Task{UserID: "u", SourceHostID: "a", DestinationHostID: "b"}); err == nil {
 		t.Fatal("unauthorized transfer accepted")
+	}
+}
+
+func TestServicePersistsOneAuthoritativeTaskCenterLifecycle(t *testing.T) {
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "transfer-task-center.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err = migrations.Database().Exec(`INSERT INTO users (id,username,role,password_salt,password_hash,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)`, "u", "u", "admin", "salt", "hash", 1, now, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = migrations.Database().Exec(`INSERT INTO hosts (id,name,address,ssh_port,rdp_port,os,environment,monitor_type,connection_mode,credential_id,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, "a", "a", "192.0.2.1", 22, 3389, "linux", "test", "agent", "agent", nil, 1, now, now); err != nil {
+		t.Fatal(err)
+	}
+	center := taskcenter.NewService(taskcenter.NewSQLiteStore(migrations.Database()))
+	service := NewWithStore(testAuth{}, NewRepository(migrations.Database()))
+	service.TaskCenter = center
+	item, err := service.Create(context.Background(), Task{UserID: "u", SourceHostID: "a", DestinationHostID: "b", SourcePath: "/a", DestinationPath: "/b", Size: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	central, err := center.Get(context.Background(), "u", "admin", item.ID)
+	if err != nil || central.Source != taskcenter.SourceTransfer || central.Status != taskcenter.Queued {
+		t.Fatalf("central create=%+v err=%v", central, err)
+	}
+	if _, err = service.Start(item.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.Progress(item.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.Finalize(item.ID, "checksum"); err != nil {
+		t.Fatal(err)
+	}
+	central, err = center.Get(context.Background(), "u", "admin", item.ID)
+	if err != nil || central.Status != taskcenter.Success || central.Progress != 100 {
+		t.Fatalf("central finish=%+v err=%v", central, err)
 	}
 }
 

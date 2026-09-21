@@ -15,6 +15,18 @@ func TestMigrationColumnIntersectionAndValueNormalization(t *testing.T) {
 	}
 }
 
+func TestMigrationNormalizationHandlesSchemaTypedValues(t *testing.T) {
+	if normalizeValue("identity_json", "") != "{}" {
+		t.Fatal("empty JSON object was not normalized")
+	}
+	if !isTimestampColumn("worker_heartbeat_at") || !isTimestampColumn("lease_until") {
+		t.Fatal("schema timestamps are not recognized")
+	}
+	if normalizeValue("supports_tools", int64(1)) != true || normalizeValue("supports_tools", int64(0)) != false {
+		t.Fatal("provider capability boolean normalization failed")
+	}
+}
+
 func TestJoinIdentifiersRejectsUnsafeNames(t *testing.T) {
 	defer func() {
 		if recover() == nil {

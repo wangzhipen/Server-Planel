@@ -3,6 +3,7 @@ package transfer
 import (
 	"context"
 	"errors"
+	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 	"github.com/google/uuid"
 	"sync"
 	"time"
@@ -23,16 +24,18 @@ type Store interface {
 type recoveryStore interface {
 	RecoverRunning(context.Context, time.Time) error
 }
+type lifecycleStore interface {
+	ListAll(context.Context) ([]Task, error)
+}
 type Service struct {
 	mu    sync.Mutex
 	tasks map[string]Task
 	now   func() time.Time
 	auth  Authorizer
 	store Store
-	// OnCreate and OnUpdate mirror durable transfer lifecycle events into the
-	// unified Task Center without changing the transfer API contract.
-	OnCreate func(context.Context, Task)
-	OnUpdate func(context.Context, Task)
+	// TaskCenter is the authoritative durable lifecycle. transfer_tasks stores
+	// resumable offsets/checksums only and cannot independently claim success.
+	TaskCenter *taskcenter.Service
 }
 
 func New(auth Authorizer) *Service {
@@ -51,19 +54,19 @@ func (s *Service) Create(ctx context.Context, t Task) (Task, error) {
 	t.Status = Queued
 	t.CreatedAt = s.now().UTC()
 	t.UpdatedAt = t.CreatedAt
+	if err := s.createLifecycle(ctx, t); err != nil {
+		return Task{}, err
+	}
 	if s.store != nil {
 		created, err := s.store.Create(ctx, t)
-		if err == nil && s.OnCreate != nil {
-			s.OnCreate(ctx, created)
+		if err != nil {
+			s.failLifecycle(context.Background(), t, "传输任务记录创建失败")
 		}
 		return created, err
 	}
 	s.mu.Lock()
 	s.tasks[t.ID] = t
 	s.mu.Unlock()
-	if s.OnCreate != nil {
-		s.OnCreate(ctx, t)
-	}
 	return t, nil
 }
 func (s *Service) Get(ctx context.Context, id string) (Task, error) {
@@ -111,6 +114,41 @@ func (s *Service) RecoverInterrupted(ctx context.Context) error {
 	}
 	return nil
 }
+
+// ReconcileLifecycle imports existing transfer checkpoints into Task Center
+// during an upgrade.  It never changes transfer offsets or resumes work.
+func (s *Service) ReconcileLifecycle(ctx context.Context) error {
+	if s == nil || s.TaskCenter == nil {
+		return nil
+	}
+	items := []Task{}
+	if store, ok := s.store.(lifecycleStore); ok {
+		loaded, err := store.ListAll(ctx)
+		if err != nil {
+			return err
+		}
+		items = loaded
+	} else {
+		s.mu.Lock()
+		for _, item := range s.tasks {
+			items = append(items, item)
+		}
+		s.mu.Unlock()
+	}
+	for _, item := range items {
+		if err := s.createLifecycle(ctx, item); err != nil {
+			return err
+		}
+		progress := 0
+		if item.Size > 0 {
+			progress = int(item.Transferred * 100 / item.Size)
+		}
+		if _, err := s.TaskCenter.SyncMirror(ctx, taskcenter.Task{ID: item.ID, UserID: item.UserID, Source: taskcenter.SourceTransfer, SourceID: item.ID, HostID: item.SourceHostID, Name: "文件传输 " + item.SourcePath, Status: transferLifecycleStatus(item.Status), Progress: progress, Message: "transfer status: " + string(item.Status)}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 func (s *Service) Update(id string, n Status, bytes int64, checksum string) (Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -150,10 +188,61 @@ func (s *Service) Update(id string, n Status, bytes int64, checksum string) (Tas
 	} else {
 		s.tasks[id] = t
 	}
-	if s.OnUpdate != nil {
-		s.OnUpdate(context.Background(), t)
+	if err := s.syncLifecycle(context.Background(), t); err != nil {
+		s.failLifecycle(context.Background(), t, "任务中心状态同步失败")
+		return Task{}, err
 	}
 	return t, nil
+}
+
+func transferLifecycleStatus(status Status) taskcenter.Status {
+	switch status {
+	case Running:
+		return taskcenter.Running
+	case Paused:
+		return taskcenter.Paused
+	case Success:
+		return taskcenter.Success
+	case Failed:
+		return taskcenter.Failed
+	case Cancelled:
+		return taskcenter.Cancelled
+	case Interrupted:
+		return taskcenter.Interrupted
+	default:
+		return taskcenter.Queued
+	}
+}
+
+func (s *Service) createLifecycle(ctx context.Context, task Task) error {
+	if s == nil || s.TaskCenter == nil {
+		return nil
+	}
+	_, err := s.TaskCenter.Create(ctx, taskcenter.Task{ID: task.ID, UserID: task.UserID, Source: taskcenter.SourceTransfer, SourceID: task.ID, HostID: task.SourceHostID, Name: "文件传输 " + task.SourcePath})
+	return err
+}
+
+func (s *Service) syncLifecycle(ctx context.Context, task Task) error {
+	if s == nil || s.TaskCenter == nil {
+		return nil
+	}
+	progress := 0
+	if task.Size > 0 {
+		progress = int(task.Transferred * 100 / task.Size)
+	}
+	_, err := s.TaskCenter.UpdateFields(ctx, task.UserID, "admin", task.ID, transferLifecycleStatus(task.Status), progress, "transfer status: "+string(task.Status), "")
+	return err
+}
+
+func (s *Service) failLifecycle(ctx context.Context, task Task, message string) {
+	if s == nil || s.TaskCenter == nil || task.ID == "" {
+		return
+	}
+	progress := 0
+	if task.Size > 0 {
+		progress = int(task.Transferred * 100 / task.Size)
+	}
+	_, _ = s.TaskCenter.UpdateFields(ctx, task.UserID, "admin", task.ID, taskcenter.Failed, progress, message, message)
 }
 
 func validTransition(from, to Status) bool {

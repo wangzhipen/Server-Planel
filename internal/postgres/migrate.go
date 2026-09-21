@@ -395,8 +395,7 @@ func normalizeValue(column string, value any) any {
 	if value == nil {
 		return nil
 	}
-	switch column {
-	case "enabled", "cancel_requested", "password_reset_required", "optional", "streaming", "success", "reasoning", "supports_chat", "supports_tools", "supports_stream", "supports_json_mode", "supports_vision", "supports_tools_override", "installed", "running", "managed", "grafana_enabled", "locked", "cancellable", "rollback_available", "official", "built_in", "is_secret":
+	if isBooleanColumn(column) {
 		switch number := value.(type) {
 		case int64:
 			return number != 0
@@ -431,16 +430,19 @@ func normalizeValue(column string, value any) any {
 }
 
 func isJSONColumn(column string) bool {
-	return strings.HasSuffix(column, "_json") || column == "payload" || column == "metadata" || column == "pre_state" || column == "applied_steps" || column == "rollback_steps" || column == "actions" || column == "manifest" || column == "features"
-}
-
-func isTimestampColumn(column string) bool {
+	if strings.HasSuffix(column, "_json") {
+		return true
+	}
 	switch column {
-	case "created_at", "updated_at", "started_at", "finished_at", "expires_at", "deleted_at", "password_reset_expires_at", "last_login_at", "read_at":
+	case "payload", "metadata", "pre_state", "applied_steps", "rollback_steps", "actions", "manifest", "features", "capabilities", "permissions", "mcp_tools", "contract_json":
 		return true
 	default:
 		return false
 	}
+}
+
+func isTimestampColumn(column string) bool {
+	return strings.HasSuffix(column, "_at") || column == "lease_until"
 }
 
 func ownershipColumnCount(table string) int {

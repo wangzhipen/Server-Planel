@@ -3,6 +3,7 @@ import {
   normalizeTerminalInput,
   terminalOutputFromFrame,
 } from "@/api/terminal";
+import { v8FileURL, v8TerminalURL } from "@/api/v8";
 
 describe("WebShellInputOutputTest", () => {
   it("terminates a form command for the interactive PTY", () => {
@@ -42,5 +43,14 @@ describe("WebShellInputOutputTest", () => {
         payload: JSON.stringify({ status: "ok" }),
       }),
     ).toBeUndefined();
+  });
+});
+
+describe("unified host socket URLs", () => {
+  it("does not let the page select direct versus Agent transport", () => {
+    expect(v8TerminalURL("host/a", "direct")).toBe("/ws/v8/terminal?hostId=host%2Fa");
+    expect(v8TerminalURL("host/a", "agent")).toBe("/ws/v8/terminal?hostId=host%2Fa");
+    expect(v8FileURL("host/a", "direct")).toBe("/ws/v8/files?hostId=host%2Fa");
+    expect(v8FileURL("host/a", "agent")).toBe("/ws/v8/files?hostId=host%2Fa");
   });
 });

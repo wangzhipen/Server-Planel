@@ -190,46 +190,18 @@ func main() {
 		log.Fatalf("recover V4 software tasks: %v", err)
 	}
 	transferService := transfer.NewWithStore(nil, transfer.NewPostgresRepository(database))
+	transferService.TaskCenter = taskCenterService
 	if err := transferService.RecoverInterrupted(context.Background()); err != nil {
 		log.Fatalf("recover V4 transfers: %v", err)
 	}
 	auditService := audit.NewService(audit.NewPostgresStore(database))
 	notificationService := notification.NewService(notification.NewPostgresStore(database))
-	transferService.OnCreate = func(ctx context.Context, item transfer.Task) {
-		if _, mirrorErr := taskCenterService.Create(ctx, taskcenter.Task{ID: item.ID, UserID: item.UserID, Source: taskcenter.SourceTransfer, SourceID: item.ID, HostID: item.SourceHostID, Name: "文件传输 " + item.SourcePath}); mirrorErr != nil {
-			log.Printf("task mirror create failed source=transfer task=%s: %v", item.ID, mirrorErr)
-		}
-		_ = logCenterService.Record(ctx, logcenter.Entry{Source: "task", Level: "info", UserID: item.UserID, HostID: item.SourceHostID, TaskID: item.ID, Message: "transfer task queued"})
+	softwareService.TaskCenter = taskCenterService
+	if err := softwareService.ReconcileLifecycle(context.Background()); err != nil {
+		log.Fatalf("reconcile software task lifecycle: %v", err)
 	}
-	transferService.OnUpdate = func(ctx context.Context, item transfer.Task) {
-		progress := 0
-		if item.Size > 0 {
-			progress = int(item.Transferred * 100 / item.Size)
-		}
-		if mirrorErr := mirrorTaskUpdate(ctx, taskCenterService, item.UserID, item.ID, taskcenter.SourceTransfer, transferTaskStatus(item.Status), progress, "transfer status: "+string(item.Status), ""); mirrorErr != nil {
-			log.Printf("task mirror sync failed source=transfer task=%s: %v", item.ID, mirrorErr)
-		}
-		level := "info"
-		if item.Status == transfer.Failed || item.Status == transfer.Interrupted {
-			level = "error"
-		}
-		_ = logCenterService.Record(ctx, logcenter.Entry{Source: "task", Level: level, UserID: item.UserID, HostID: item.SourceHostID, TaskID: item.ID, Message: "transfer status: " + string(item.Status)})
-	}
-	softwareService.OnCreate = func(ctx context.Context, item software.Task) {
-		if _, mirrorErr := taskCenterService.Create(ctx, taskcenter.Task{ID: item.ID, UserID: item.UserID, Source: taskcenter.SourceSoftware, SourceID: item.ID, HostID: item.HostID, Name: item.Operation + " " + item.Software}); mirrorErr != nil {
-			log.Printf("task mirror create failed source=software task=%s: %v", item.ID, mirrorErr)
-		}
-		_ = logCenterService.Record(ctx, logcenter.Entry{Source: "task", Level: "info", UserID: item.UserID, HostID: item.HostID, TaskID: item.ID, Message: "software task queued"})
-	}
-	softwareService.OnUpdate = func(ctx context.Context, item software.Task) {
-		if mirrorErr := mirrorTaskUpdate(ctx, taskCenterService, item.UserID, item.ID, taskcenter.SourceSoftware, softwareTaskStatus(item.Status), item.Progress, item.Message, item.ErrorMessage); mirrorErr != nil {
-			log.Printf("task mirror sync failed source=software task=%s: %v", item.ID, mirrorErr)
-		}
-		level := "info"
-		if item.Status == software.Failed {
-			level = "error"
-		}
-		_ = logCenterService.Record(ctx, logcenter.Entry{Source: "task", Level: level, UserID: item.UserID, HostID: item.HostID, TaskID: item.ID, Message: "software status: " + string(item.Status)})
+	if err := transferService.ReconcileLifecycle(context.Background()); err != nil {
+		log.Fatalf("reconcile transfer task lifecycle: %v", err)
 	}
 	softwareService.OnLog = func(ctx context.Context, item software.Task, stream, message string) {
 		_ = taskCenterService.AddLog(ctx, item.UserID, "admin", item.ID, stream, message)
@@ -582,8 +554,9 @@ func main() {
 	alertService.Start(context.Background(), monitorService.Collector, time.Minute)
 	dashboardService := &dashboard.Service{Hosts: hostResolver, Agents: agents, Monitor: monitorService, Transfers: transferService, Desktop: remoteDesktop, Inventory: inventoryService, Docker: dockerService}
 	hostConnections := hostconnection.New(connectionPool, agentSessions, agentTunnel)
-	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{Direct: directResolver, SSH: hostConnections, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter(), Audit: auditService}
-	directFileHandler := &directfile.Handler{Auth: authService, Direct: directResolver, SSH: hostConnections, HostKey: hostKeyCallback, Roots: parseDirectFileRoots(os.Getenv("PANEL_V4_DIRECT_ALLOWED_ROOTS")), Audit: auditService}
+	hostConnections.ConfigureHostAccess(hostResolver, directResolver)
+	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{HostConnections: hostConnections, Direct: directResolver, SSH: hostConnections, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter(), Audit: auditService}
+	directFileHandler := &directfile.Handler{Auth: authService, HostConnections: hostConnections, Direct: directResolver, SSH: hostConnections, HostKey: hostKeyCallback, Roots: parseDirectFileRoots(os.Getenv("PANEL_V4_DIRECT_ALLOWED_ROOTS")), Audit: auditService}
 	databaseBackups := databaseservice.NewPostgresBackupStore(database)
 	databaseService.SetBackupStore(databaseBackups)
 	services := web.Services{Database: database, DatabasePath: databasePath, Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, Notifications: notificationService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Metrics: metricsRegistry, Prometheus: prometheusManager, Terminal: terminalHandler, DirectFiles: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, HostConnections: hostConnections, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService, RelayRegisterURL: relayRegisterURL, RelayPanelCredential: strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_CREDENTIAL")), RelayTrustedCAPEM: relayTrustedCAPEM, V8Only: true}

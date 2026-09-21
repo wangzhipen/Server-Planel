@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/dapenginfo/server-panel-v4/internal/hostconnection"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"golang.org/x/crypto/ssh"
@@ -11,9 +12,10 @@ import (
 
 // Service owns the Direct SSH-to-PTY lifecycle used by all terminal transports.
 type Service struct {
-	Direct  *remote.DirectResolver
-	SSH     remote.Connector
-	HostKey ssh.HostKeyCallback
+	HostConnections *hostconnection.Manager
+	Direct          *remote.DirectResolver
+	SSH             remote.Connector
+	HostKey         ssh.HostKeyCallback
 }
 
 type LiveSession struct {
@@ -25,11 +27,17 @@ func (s *Service) Open(ctx context.Context, user hosts.User, hostID string, colu
 	if s == nil || s.Direct == nil || s.SSH == nil || s.HostKey == nil {
 		return nil, fmt.Errorf("terminal service is not configured")
 	}
-	connection, err := s.Direct.Resolve(ctx, user, hostID)
-	if err != nil {
-		return nil, err
+	var sshConnection *remote.SSHConnection
+	var err error
+	if s.HostConnections != nil {
+		sshConnection, err = s.HostConnections.ConnectDirect(ctx, user, hostID, s.HostKey)
+	} else {
+		connection, resolveErr := s.Direct.Resolve(ctx, user, hostID)
+		if resolveErr != nil {
+			return nil, resolveErr
+		}
+		sshConnection, err = s.SSH.Connect(ctx, connection, s.HostKey)
 	}
-	sshConnection, err := s.SSH.Connect(ctx, connection, s.HostKey)
 	if err != nil {
 		return nil, err
 	}

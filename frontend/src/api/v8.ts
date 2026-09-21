@@ -238,18 +238,14 @@ export const V8_CONTRACT_HASH = v8Api.contractHash;
 // WebSocket endpoints are part of the V8 transport contract as well. Keep
 // URL construction beside the typed client so pages cannot drift back to a
 // removed compatibility transport.
-export function v8TerminalURL(hostId: string, mode?: string) {
-  const encoded = encodeURIComponent(hostId);
-  return String(mode).toLowerCase() === "direct"
-    ? `/ws/v8/terminal?hostId=${encoded}`
-    : `/ws/v8/agent?hostId=${encoded}&purpose=shell`;
+export function v8TerminalURL(hostId: string, _mode?: string) {
+	const encoded = encodeURIComponent(hostId);
+  return `/ws/v8/terminal?hostId=${encoded}`;
 }
 
-export function v8FileURL(hostId: string, mode?: string) {
-  const encoded = encodeURIComponent(hostId);
-  return String(mode).toLowerCase() === "direct"
-    ? `/ws/v8/files?hostId=${encoded}`
-    : `/ws/v8/agent?hostId=${encoded}&purpose=file`;
+export function v8FileURL(hostId: string, _mode?: string) {
+	const encoded = encodeURIComponent(hostId);
+  return `/ws/v8/files?hostId=${encoded}`;
 }
 
 export function v8DatabaseBackupURL(hostId: string, backupId: string) {
