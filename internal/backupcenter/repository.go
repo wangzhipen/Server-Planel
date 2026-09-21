@@ -607,14 +607,14 @@ func (r *SQLiteRepository) SaveArtifact(ctx context.Context, item Artifact) erro
 	if err := r.ready(); err != nil {
 		return err
 	}
-	_, err := r.DB.ExecContext(ctx, r.bind(`INSERT INTO v88_backup_artifacts(id,name,source_json,host_id,policy_id,storage_id,path,format,size,checksum,created_at,expires_at,state,verification,manifest_version,metadata_json,locked,lock_owner,lock_acquired_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state,verification=excluded.verification,path=excluded.path,size=excluded.size,checksum=excluded.checksum,metadata_json=excluded.metadata_json,locked=excluded.locked,lock_owner=excluded.lock_owner,lock_acquired_at=excluded.lock_acquired_at`), item.ID, item.Name, encodeJSON(item.Source), item.HostID, item.PolicyID, item.StorageID, item.Path, item.Format, item.Size, item.Checksum, item.CreatedAt.UTC().Format(time.RFC3339Nano), formatOptionalTime(item.ExpiresAt), item.State, item.Verification, item.ManifestVersion, encodeJSON(item.Metadata), boolValue(item.Locked), item.LockOwner, formatOptionalTime(item.LockAcquiredAt))
+	_, err := r.DB.ExecContext(ctx, r.bind(`INSERT INTO v88_backup_artifacts(id,name,source_json,host_id,policy_id,storage_id,path,format,size,checksum,created_at,expires_at,state,verification,manifest_version,metadata_json,locked,lock_owner,lock_acquired_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state,verification=excluded.verification,path=excluded.path,size=excluded.size,checksum=excluded.checksum,metadata_json=excluded.metadata_json,locked=excluded.locked,lock_owner=excluded.lock_owner,lock_acquired_at=excluded.lock_acquired_at`), item.ID, item.Name, encodeJSON(item.Source), item.HostID, item.PolicyID, item.StorageID, item.Path, item.Format, item.Size, item.Checksum, item.CreatedAt.UTC().Format(time.RFC3339Nano), r.optionalTime(item.ExpiresAt), item.State, item.Verification, item.ManifestVersion, encodeJSON(item.Metadata), boolValue(item.Locked), item.LockOwner, r.optionalTime(item.LockAcquiredAt))
 	return err
 }
 func (r *SQLiteRepository) SaveArtifactIfState(ctx context.Context, item Artifact, expected ArtifactState) (bool, error) {
 	if err := r.ready(); err != nil {
 		return false, err
 	}
-	result, err := r.DB.ExecContext(ctx, r.bind(`UPDATE v88_backup_artifacts SET state=?,verification=?,path=?,size=?,checksum=?,metadata_json=?,locked=?,lock_owner=?,lock_acquired_at=? WHERE id=? AND state=?`), item.State, item.Verification, item.Path, item.Size, item.Checksum, encodeJSON(item.Metadata), boolValue(item.Locked), item.LockOwner, formatOptionalTime(item.LockAcquiredAt), item.ID, expected)
+	result, err := r.DB.ExecContext(ctx, r.bind(`UPDATE v88_backup_artifacts SET state=?,verification=?,path=?,size=?,checksum=?,metadata_json=?,locked=?,lock_owner=?,lock_acquired_at=? WHERE id=? AND state=?`), item.State, item.Verification, item.Path, item.Size, item.Checksum, encodeJSON(item.Metadata), boolValue(item.Locked), item.LockOwner, r.optionalTime(item.LockAcquiredAt), item.ID, expected)
 	if err != nil {
 		return false, err
 	}
@@ -672,8 +672,8 @@ func (r *SQLiteRepository) TryLockArtifactOwned(ctx context.Context, id, owner s
 	if err := r.ready(); err != nil {
 		return false, err
 	}
-	acquired := time.Now().UTC().Format(time.RFC3339Nano)
-	result, err := r.DB.ExecContext(ctx, r.bind(`UPDATE v88_backup_artifacts SET locked=1,lock_owner=?,lock_acquired_at=? WHERE id=? AND locked=0`), owner, acquired, id)
+	acquiredAt := time.Now().UTC()
+	result, err := r.DB.ExecContext(ctx, r.bind(`UPDATE v88_backup_artifacts SET locked=1,lock_owner=?,lock_acquired_at=? WHERE id=? AND locked=0`), owner, r.optionalTime(&acquiredAt), id)
 	if err != nil {
 		return false, err
 	}
@@ -696,7 +696,7 @@ func (r *SQLiteRepository) UnlockArtifactOwned(ctx context.Context, id, owner st
 	if err := r.ready(); err != nil {
 		return err
 	}
-	result, err := r.DB.ExecContext(ctx, r.bind(`UPDATE v88_backup_artifacts SET locked=0,lock_owner='',lock_acquired_at='' WHERE id=? AND (locked=0 OR lock_owner=?)`), id, owner)
+	result, err := r.DB.ExecContext(ctx, r.bind(`UPDATE v88_backup_artifacts SET locked=0,lock_owner='',lock_acquired_at=? WHERE id=? AND (locked=0 OR lock_owner=?)`), r.optionalTime(nil), id, owner)
 	if err != nil {
 		return err
 	}
@@ -713,6 +713,15 @@ func formatOptionalTime(value *time.Time) string {
 		return ""
 	}
 	return value.UTC().Format(time.RFC3339Nano)
+}
+
+// optionalTime keeps SQLite's historical empty-string representation while
+// sending SQL NULL for nullable timestamptz columns on PostgreSQL.
+func (r *SQLiteRepository) optionalTime(value *time.Time) any {
+	if value == nil && r != nil && r.postgres {
+		return nil
+	}
+	return formatOptionalTime(value)
 }
 func (r *SQLiteRepository) ListPolicies(ctx context.Context) ([]Policy, error) {
 	if err := r.ready(); err != nil {

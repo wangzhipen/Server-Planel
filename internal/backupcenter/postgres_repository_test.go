@@ -18,3 +18,14 @@ func TestSQLiteRepositoryKeepsQuestionPlaceholders(t *testing.T) {
 		t.Fatalf("sqlite query=%q, want unchanged", got)
 	}
 }
+
+func TestPostgresRepositoryUsesNullForOptionalTimestamps(t *testing.T) {
+	pg := &SQLiteRepository{postgres: true}
+	if got := pg.optionalTime(nil); got != nil {
+		t.Fatalf("postgres optional time=%#v, want nil", got)
+	}
+	sqlite := &SQLiteRepository{}
+	if got := sqlite.optionalTime(nil); got != "" {
+		t.Fatalf("sqlite optional time=%#v, want empty string", got)
+	}
+}
