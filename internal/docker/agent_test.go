@@ -117,3 +117,14 @@ func TestDockerAuditActionsStoreOnlySecretFreeMetadata(t *testing.T) {
 		}
 	}
 }
+
+func TestLinuxIdentityAcceptsConcreteDistributions(t *testing.T) {
+	for _, value := range []string{"CentOS 7 x86_64", "Ubuntu 24.04", "Rocky Linux 9", "Alpine 3.20"} {
+		if !linuxIdentity(value, "") {
+			t.Fatalf("linuxIdentity(%q) = false", value)
+		}
+	}
+	if linuxIdentity("Windows Server 2022", "") {
+		t.Fatal("Windows identity must not be treated as Linux")
+	}
+}

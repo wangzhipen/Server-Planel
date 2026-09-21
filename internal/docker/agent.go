@@ -224,7 +224,24 @@ func hasCapability(values []string, wanted string) bool {
 }
 
 func linuxIdentity(hostOS, agentOS string) bool {
-	return strings.Contains(strings.ToLower(strings.TrimSpace(hostOS)), "linux") || strings.Contains(strings.ToLower(strings.TrimSpace(agentOS)), "linux")
+	return isLinuxOS(hostOS) || isLinuxOS(agentOS)
+}
+
+// isLinuxOS accepts the distribution labels persisted by the host capability
+// probe (for example "CentOS 7 x86_64"), not only the generic "linux" label.
+// Docker and other Linux-only executors must not become unavailable merely
+// because the probe returned a concrete distribution name.
+func isLinuxOS(value string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(value))
+	if normalized == "" {
+		return false
+	}
+	for _, token := range []string{"linux", "alpine", "amazon", "arch", "centos", "debian", "fedora", "opensuse", "oracle", "rhel", "rocky", "suse", "ubuntu", "almalinux"} {
+		if strings.Contains(normalized, token) {
+			return true
+		}
+	}
+	return false
 }
 
 func requiresContainer(action string) bool {
