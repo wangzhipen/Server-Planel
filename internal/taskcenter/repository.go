@@ -275,23 +275,17 @@ func (s *SQLiteStore) Transition(ctx context.Context, id string, status Status, 
 	if !validTransition(current.Status, status) {
 		return Task{}, ErrInvalidTransition
 	}
-	started, finished := "", ""
-	if !current.StartedAt.IsZero() {
-		started = current.StartedAt.Format(time.RFC3339Nano)
-	}
-	if status == Running && started == "" {
-		started = now.Format(time.RFC3339Nano)
+	var started, finished any
+	if status == Running && current.StartedAt.IsZero() {
+		started = now.UTC()
 	}
 	if status == Success || status == Failed || status == Cancelled || status == Interrupted {
-		finished = now.Format(time.RFC3339Nano)
+		finished = now.UTC()
 	}
-	// Keep the optional timestamp parameters type-safe for PostgreSQL as well
-	// as SQLite.  A CASE expression that compares an untyped empty string to a
-	// timestamptz parameter can be accepted by SQLite but rejected by pgx while
-	// a source task is being cancelled or completed.  NULLIF + COALESCE lets
-	// the target column provide the timestamp type and retains the old value
-	// when no lifecycle boundary is reached.
-	result, err := s.DB.ExecContext(ctx, `UPDATE tasks SET status=?,message=?,updated_at=?,started_at=COALESCE(NULLIF(?,''),started_at),finished_at=COALESCE(NULLIF(?,''),finished_at) WHERE id=? AND status=?`, status, message, now.Format(time.RFC3339Nano), started, finished, id, current.Status)
+	// Bind either a real time.Time or NULL. This is accepted by PostgreSQL
+	// timestamptz columns and SQLite alike, while preserving the existing
+	// timestamp when the transition does not cross that lifecycle boundary.
+	result, err := s.DB.ExecContext(ctx, `UPDATE tasks SET status=?,message=?,updated_at=?,started_at=COALESCE(?,started_at),finished_at=COALESCE(?,finished_at) WHERE id=? AND status=?`, status, message, now.Format(time.RFC3339Nano), started, finished, id, current.Status)
 	if err != nil {
 		return Task{}, err
 	}
@@ -349,17 +343,14 @@ func (s *SQLiteStore) UpdateFields(ctx context.Context, id string, status Status
 	if progress > 100 {
 		progress = 100
 	}
-	started, finished := "", ""
-	if !current.StartedAt.IsZero() {
-		started = current.StartedAt.Format(time.RFC3339Nano)
-	}
-	if status == Running && started == "" {
-		started = now.Format(time.RFC3339Nano)
+	var started, finished any
+	if status == Running && current.StartedAt.IsZero() {
+		started = now.UTC()
 	}
 	if status == Success || status == Failed || status == Cancelled || status == Interrupted {
-		finished = now.Format(time.RFC3339Nano)
+		finished = now.UTC()
 	}
-	result, err := s.DB.ExecContext(ctx, `UPDATE tasks SET status=?,progress=?,message=?,error_message=?,updated_at=?,started_at=COALESCE(NULLIF(?,''),started_at),finished_at=COALESCE(NULLIF(?,''),finished_at) WHERE id=? AND status=?`, status, progress, message, errorMessage, now.Format(time.RFC3339Nano), started, finished, id, current.Status)
+	result, err := s.DB.ExecContext(ctx, `UPDATE tasks SET status=?,progress=?,message=?,error_message=?,updated_at=?,started_at=COALESCE(?,started_at),finished_at=COALESCE(?,finished_at) WHERE id=? AND status=?`, status, progress, message, errorMessage, now.Format(time.RFC3339Nano), started, finished, id, current.Status)
 	if err != nil {
 		return Task{}, err
 	}
