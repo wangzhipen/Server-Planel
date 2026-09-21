@@ -7,6 +7,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require(require.resolve("playwright", { paths: [path.resolve("frontend")] }));
 const baseURL = (process.env.PANEL_ACCEPTANCE_BASE_URL || "http://192.168.64.125:3000").replace(/\/$/, "");
 const hostId = process.env.PANEL_ACCEPTANCE_HOST_ID || "host-769da43e-61de-4a1e-9a5b-6160a1fc2afa";
+const acceptanceCredentialId = (process.env.PANEL_ACCEPTANCE_CREDENTIAL_ID || "").trim();
 const credPath = process.env.PANEL_ACCEPTANCE_CREDENTIAL_FILE || path.join(process.env.LOCALAPPDATA || "", "Temp", "v11_acceptance_admin.txt");
 const lines = (await fs.readFile(credPath, "utf8")).split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
 if (lines.length < 2) throw new Error("acceptance credentials are missing");
@@ -74,7 +75,8 @@ try {
   const hostResult = await json(`/api/v8/hosts/${encodeURIComponent(hostId)}`);
   const host = hostResult.body?.host;
   if (!host) throw new Error("host detail unavailable");
-  const hostUpdate = await json(`/api/v8/hosts/${encodeURIComponent(hostId)}`, { method: "PATCH", body: JSON.stringify({ id: host.id, name: host.name, address: host.address, connectionMode: host.connectionMode, os: "CentOS 7 x86_64", environment: host.environment, monitorType: host.monitorType, sshPort: host.sshPort, rdpPort: host.rdpPort, credentialId: "", enabled: host.enabled }) });
+  if (!acceptanceCredentialId) throw new Error("PANEL_ACCEPTANCE_CREDENTIAL_ID is required to preserve the host credential reference");
+  const hostUpdate = await json(`/api/v8/hosts/${encodeURIComponent(hostId)}`, { method: "PATCH", body: JSON.stringify({ id: host.id, name: host.name, address: host.address, connectionMode: host.connectionMode, os: "CentOS 7 x86_64", environment: host.environment, monitorType: host.monitorType, sshPort: host.sshPort, rdpPort: host.rdpPort, credentialId: acceptanceCredentialId, enabled: host.enabled }) });
   if (hostUpdate.status !== 200 || hostUpdate.body?.success !== true) throw new Error(`host platform metadata update HTTP ${hostUpdate.status}`);
   note("host platform metadata", "PASS", "CentOS 7 x86_64 from authorized SSH probe");
   const catalog = await json("/api/v8/software/catalog?page=1&pageSize=100");
