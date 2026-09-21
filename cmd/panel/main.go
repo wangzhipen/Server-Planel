@@ -200,6 +200,7 @@ func main() {
 		log.Fatalf("recover V4 transfers: %v", err)
 	}
 	auditService := audit.NewService(audit.NewPostgresStore(database))
+	softwareService.Audit = auditService
 	notificationService := notification.NewService(notification.NewPostgresStore(database))
 	softwareService.TaskCenter = taskCenterService
 	if err := softwareService.ReconcileLifecycle(context.Background()); err != nil {

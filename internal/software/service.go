@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 	"github.com/google/uuid"
@@ -47,6 +48,7 @@ type Service struct {
 	// operation checkpoints and catalog-specific evidence only; it must never
 	// be presented as an independent success state.
 	TaskCenter *taskcenter.Service
+	Audit      audit.Recorder
 
 	mu      sync.Mutex
 	running map[string]context.CancelFunc
@@ -572,6 +574,17 @@ func (s *Service) executionContext(parent context.Context) (context.Context, con
 	return context.WithTimeout(parent, timeout)
 }
 
+func (s *Service) recordAudit(task Task, outcome, message string) {
+	if s == nil || s.Audit == nil {
+		return
+	}
+	action := "software." + strings.ToLower(strings.TrimSpace(task.Operation))
+	if action == "software." {
+		action = "software.task"
+	}
+	audit.RecordBestEffort(context.Background(), s.Audit, audit.Event{UserID: task.UserID, Role: "admin", Action: action, HostID: task.HostID, Target: task.ID, Outcome: outcome, Message: message})
+}
+
 func (s *Service) executeWithContext(ctx context.Context, user hosts.User, task Task) {
 	var host hosts.Host
 	err := ErrUnavailable
@@ -636,16 +649,24 @@ func (s *Service) executeWithContext(ctx context.Context, user hosts.User, task 
 		if finished, finishErr := s.Store.Finish(context.Background(), task.ID, status, phase, code, message, "软件部署未完成", nil, s.now()); finishErr != nil {
 			// The task remains running when the terminal state cannot be persisted;
 			// startup recovery will mark it interrupted instead of claiming success.
+			s.recordAudit(task, "failed", "软件任务终态持久化失败")
 			return
 		} else if syncErr := s.syncLifecycle(context.Background(), finished); syncErr != nil {
 			s.failLifecycle(context.Background(), finished, "任务中心状态同步失败")
+			s.recordAudit(task, "failed", "任务中心状态同步失败")
+		} else {
+			s.recordAudit(task, string(status), message)
 		}
 		return
 	}
 	if finished, finishErr := s.Store.Finish(context.Background(), task.ID, Success, "completed", "", "", "软件部署与验证完成", nil, s.now()); finishErr != nil {
+		s.recordAudit(task, "failed", "软件任务终态持久化失败")
 		return
 	} else if syncErr := s.syncLifecycle(context.Background(), finished); syncErr != nil {
 		s.failLifecycle(context.Background(), finished, "任务中心状态同步失败")
+		s.recordAudit(task, "failed", "任务中心状态同步失败")
+	} else {
+		s.recordAudit(task, "success", "软件部署与验证完成")
 	}
 }
 

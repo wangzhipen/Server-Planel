@@ -1006,8 +1006,25 @@ func (s *Service) completeBackupTask(actor hosts.User, taskID string, status tas
 	if s.Tasks == nil || taskID == "" {
 		return nil
 	}
-	_, err := s.Tasks.Transition(context.Background(), actor.ID, actor.Role, taskID, status, message)
-	return err
+	task, err := s.Tasks.Get(context.Background(), actor.ID, actor.Role, taskID)
+	if err != nil {
+		return err
+	}
+	updated, err := s.Tasks.Transition(context.Background(), actor.ID, actor.Role, taskID, status, message)
+	if err != nil {
+		return err
+	}
+	if s.Audit != nil {
+		action := "backup."
+		if task.Source == taskcenter.SourceBackup {
+			if source, decodeErr := taskcenter.DecodeBackupSource(task.SourceID); decodeErr == nil && (source.Operation == "restore" || source.Operation == "verify" || source.Operation == "rollback") {
+				action = "restore."
+			}
+		}
+		outcome := string(status)
+		audit.RecordBestEffort(context.Background(), s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: action + outcome, HostID: task.HostID, Target: updated.ID, Outcome: outcome, Message: message})
+	}
+	return nil
 }
 
 func verifyArtifactContext(ctx context.Context, path, checksum, format string) error {
