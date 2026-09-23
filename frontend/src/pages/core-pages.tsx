@@ -1144,7 +1144,7 @@ export function MonitoringPage({
         ))}
       </div>
       {range === "realtime" ? (
-        <MonitorSummary sample={sample} />
+        <MonitorSummary sample={dataStatus === "AVAILABLE" ? sample : undefined} />
       ) : (
         <HistoryCharts
           points={history.data?.points || []}

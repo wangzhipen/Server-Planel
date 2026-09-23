@@ -80,12 +80,16 @@ func (h *MonitoringV8Handler) Current(c *gin.Context) {
 	if quality.SampleTime != nil {
 		sampleTime = quality.SampleTime.Format(time.RFC3339)
 	}
+	monitoringState := state
+	if quality.ErrorCode == "AGENT_OFFLINE" {
+		monitoringState = "OFFLINE"
+	}
 	// Keep the historical `sample` field for generated clients while exposing
 	// a typed data-quality envelope. Consumers can distinguish no-data and
 	// stale values without using `value == 0` as a sentinel.
 	c.JSON(http.StatusOK, gin.H{
-		"success": true, "hostId": hostID, "sample": sample, "data": sample,
-		"monitoringState": state, "status": quality.Status, "sampleTime": sampleTime,
+		"success": true, "hostId": hostID, "sample": monitoringCurrentSample(sample, quality), "data": monitoringCurrentSample(sample, quality),
+		"monitoringState": monitoringState, "status": quality.Status, "sampleTime": sampleTime,
 		"source": quality.Source, "noData": quality.NoData, "stale": quality.Stale,
 		"errorCode": quality.ErrorCode,
 	})
@@ -148,6 +152,10 @@ func monitoringDataQuality(sample monitoring.Sample, prometheusState string, now
 	quality.NoData = false
 	quality.Status = "AVAILABLE"
 	quality.ErrorCode = ""
+	if strings.EqualFold(strings.TrimSpace(sample.Source), "agent") && strings.EqualFold(strings.TrimSpace(sample.ConnectionStatus), "offline") {
+		quality.Status, quality.Stale, quality.NoData, quality.ErrorCode = "DEGRADED", true, true, "AGENT_OFFLINE"
+		return quality
+	}
 	if now.Sub(captured) > 5*time.Minute {
 		quality.Status, quality.Stale, quality.ErrorCode = "STALE", true, "MONITORING_STALE"
 	}
@@ -158,6 +166,15 @@ func monitoringDataQuality(sample monitoring.Sample, prometheusState string, now
 		quality.Status, quality.ErrorCode = "DEGRADED", "PROMETHEUS_UNAVAILABLE"
 	}
 	return quality
+}
+
+func monitoringCurrentSample(sample monitoring.Sample, quality monitoringQuality) any {
+	if quality.ErrorCode == "AGENT_OFFLINE" {
+		// Retain the source/liveness signal but never expose old metric values as
+		// current telemetry after the Agent heartbeat has expired.
+		return map[string]any{"source": sample.Source, "connectionStatus": sample.ConnectionStatus}
+	}
+	return sample
 }
 
 func monitoringTrendErrorCode(state string) string {
