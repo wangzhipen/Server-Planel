@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/dapenginfo/server-panel-v4/internal/contract"
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
@@ -25,6 +27,7 @@ func TestVerifyRejectsStaleArtifactHash(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(static, "generated", "api-contract.js"), []byte("contract"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	schemaPath := writeSchemaFixture(t, root)
 	panel := []byte("panel")
 	if err := os.WriteFile(filepath.Join(root, "server-panel"), panel, 0o755); err != nil {
 		t.Fatal(err)
@@ -33,7 +36,7 @@ func TestVerifyRejectsStaleArtifactHash(t *testing.T) {
 	binaryHash := sha256.Sum256(panel)
 	frontend := frontendManifest{FrontendVersion: "v8-test", BuildCommit: "abc123", APIContractHash: contract.Hash(), AssetHash: assetHash, FeatureManifestHash: feature.Hash()}
 	writeJSON(t, filepath.Join(static, "frontend-manifest.json"), frontend)
-	release := releaseManifest{Version: "v8-test", Commit: "abc123", BinaryHash: hex.EncodeToString(binaryHash[:]), FrontendHash: "stale", ContractHash: contract.Hash(), FeatureManifestHash: feature.Hash(), AgentProtocol: "v8", SchemaVersion: runtimecontract.CurrentSchemaVersion}
+	release := releaseManifest{Version: "v8-test", Commit: "abc123", BinaryHash: hex.EncodeToString(binaryHash[:]), FrontendHash: "stale", ContractHash: contract.Hash(), FeatureManifestHash: feature.Hash(), AgentProtocol: "v8", SchemaVersion: runtimecontract.CurrentSchemaVersion, PostgresSchemaHash: hashFixture(t, schemaPath)}
 	writeJSON(t, filepath.Join(root, "release-manifest.json"), release)
 	if err := verify(root); err == nil {
 		t.Fatal("verify accepted a stale frontend hash")
@@ -52,6 +55,7 @@ func TestVerifyAcceptsConsistentArtifactAndRejectsSchemaMismatch(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(static, "generated", "api-contract.js"), []byte("contract"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	schemaPath := writeSchemaFixture(t, root)
 	panel := []byte("panel")
 	panelPath := filepath.Join(root, "server-panel")
 	if err := os.WriteFile(panelPath, panel, 0o755); err != nil {
@@ -61,7 +65,7 @@ func TestVerifyAcceptsConsistentArtifactAndRejectsSchemaMismatch(t *testing.T) {
 	binaryHash := sha256.Sum256(panel)
 	frontend := frontendManifest{FrontendVersion: "v8-test", BuildCommit: "abc123", APIContractHash: contract.Hash(), AssetHash: assetHash, FeatureManifestHash: feature.Hash()}
 	writeJSON(t, filepath.Join(static, "frontend-manifest.json"), frontend)
-	release := releaseManifest{Version: "v8-test", Commit: "abc123", BinaryHash: hex.EncodeToString(binaryHash[:]), FrontendHash: assetHash, ContractHash: contract.Hash(), FeatureManifestHash: feature.Hash(), AgentProtocol: "v8", SchemaVersion: runtimecontract.CurrentSchemaVersion}
+	release := releaseManifest{Version: "v8-test", Commit: "abc123", BinaryHash: hex.EncodeToString(binaryHash[:]), FrontendHash: assetHash, ContractHash: contract.Hash(), FeatureManifestHash: feature.Hash(), AgentProtocol: "v8", SchemaVersion: runtimecontract.CurrentSchemaVersion, PostgresSchemaHash: hashFixture(t, schemaPath)}
 	writeJSON(t, filepath.Join(root, "release-manifest.json"), release)
 	if err := verify(root); err != nil {
 		t.Fatalf("verify rejected consistent artifact: %v", err)
@@ -71,6 +75,14 @@ func TestVerifyAcceptsConsistentArtifactAndRejectsSchemaMismatch(t *testing.T) {
 	writeJSON(t, filepath.Join(root, "release-manifest.json"), release)
 	if err := verify(root); err == nil {
 		t.Fatal("verify accepted a release manifest with a stale database schema version")
+	}
+	release.SchemaVersion = runtimecontract.CurrentSchemaVersion
+	if err := os.WriteFile(schemaPath, []byte("changed schema"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeJSON(t, filepath.Join(root, "release-manifest.json"), release)
+	if err := verify(root); err == nil {
+		t.Fatal("verify accepted a PostgreSQL schema that differs from the release hash")
 	}
 }
 
@@ -83,14 +95,50 @@ func TestVerifyRejectsDevelopmentIdentity(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(static, "generated", "api-contract.js"), []byte("contract"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	schemaPath := writeSchemaFixture(t, root)
 	if err := os.WriteFile(filepath.Join(root, "server-panel"), []byte("panel"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	writeJSON(t, filepath.Join(static, "frontend-manifest.json"), frontendManifest{FrontendVersion: "development", BuildCommit: "abc123", APIContractHash: contract.Hash(), AssetHash: runtimecontract.HashFrontendDirectory(static), FeatureManifestHash: feature.Hash()})
-	writeJSON(t, filepath.Join(root, "release-manifest.json"), releaseManifest{Version: "development", Commit: "abc123", BinaryHash: "abc", FrontendHash: "abc", ContractHash: contract.Hash(), FeatureManifestHash: feature.Hash(), AgentProtocol: "v8", SchemaVersion: runtimecontract.CurrentSchemaVersion})
-	if err := verify(root); err == nil {
+	writeJSON(t, filepath.Join(root, "release-manifest.json"), releaseManifest{Version: "development", Commit: "abc123", BinaryHash: "abc", FrontendHash: "abc", ContractHash: contract.Hash(), FeatureManifestHash: feature.Hash(), AgentProtocol: "v8", SchemaVersion: runtimecontract.CurrentSchemaVersion, PostgresSchemaHash: hashFixture(t, schemaPath)})
+	if err := verify(root); err == nil || !strings.Contains(err.Error(), "explicit candidate") {
 		t.Fatal("verify accepted a development identity")
 	}
+}
+
+func TestVerifyEmbeddedFrontendHash(t *testing.T) {
+	assets := fstest.MapFS{"index.js": &fstest.MapFile{Data: []byte("staged bundle")}}
+	hash, err := runtimecontract.HashFrontendFS(assets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyEmbeddedFrontendHash(hash, assets); err != nil {
+		t.Fatalf("verify accepted embedded hash mismatch: %v", err)
+	}
+	if err := verifyEmbeddedFrontendHash("stale", assets); err == nil {
+		t.Fatal("verify accepted an embedded frontend that differs from the release manifest")
+	}
+}
+
+func writeSchemaFixture(t *testing.T, root string) string {
+	t.Helper()
+	path := filepath.Join(root, "internal", "migration", "postgres_schema.sql")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("CREATE TABLE schema_version(version integer); INSERT INTO schema_version VALUES (18);"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func hashFixture(t *testing.T, path string) string {
+	t.Helper()
+	hash, err := sha256File(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hash
 }
 
 func writeJSON(t *testing.T, path string, value any) {

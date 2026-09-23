@@ -1,46 +1,97 @@
 #!/usr/bin/env bash
-# Build one self-consistent V8 Panel/Agent release. The React bundle is
-# embedded under web/static/react and copied alongside the binaries.
+# Build a self-consistent V8 release from an immutable committed source tree.
+# Staging directories are intentionally never overwritten or removed.
 set -euo pipefail
 
+REPO_ROOT=$(git rev-parse --show-toplevel)
+cd "$REPO_ROOT"
+
 VERSION=${VERSION:-development}
-COMMIT=${COMMIT:-$(git rev-parse --short=12 HEAD 2>/dev/null || printf 'unknown')}
-BUILD_TIME=${BUILD_TIME:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
+COMMIT=${COMMIT:-$(git rev-parse HEAD)}
+BUILD_TIME=${BUILD_TIME:-$(git show -s --format=%cI "$COMMIT")}
 OUT=${OUT:-build/release-$VERSION}
+SOURCE_DIR=${SOURCE_DIR:-build/release-source-$VERSION}
 
 case "$VERSION" in (*[!A-Za-z0-9._-]*|'') echo "invalid version" >&2; exit 1;; esac
 case "$VERSION" in (development|dev) echo "release VERSION must be explicit (development is not publishable)" >&2; exit 1;; esac
 case "$COMMIT" in (''|dev|unknown) echo "release COMMIT must identify the candidate" >&2; exit 1;; esac
+git cat-file -e "$COMMIT^{commit}" 2>/dev/null || { echo "release COMMIT is not a commit: $COMMIT" >&2; exit 1; }
+[ -n "$BUILD_TIME" ] || { echo "release BUILD_TIME could not be resolved from the commit" >&2; exit 1; }
 [ ! -e "$OUT" ] || { echo "release output already exists: $OUT" >&2; exit 1; }
-mkdir -p "$OUT"
-OUT_ABS=$(cd "$OUT" && pwd)
-go run ./cmd/contractgen
-mkdir -p "$OUT/web"
-tar -C web --exclude='./static/react' --exclude='./static/react/*' -cf - . | tar -C "$OUT/web" -xf -
-mkdir -p "$OUT/web/static"
-(cd frontend && npm run typecheck && MSYS_NO_PATHCONV=1 VITE_APP_BASE_PATH=/app/ VITE_ASSET_BASE=/static/react/ npx vite build --outDir "$OUT_ABS/web/static/react" --emptyOutDir)
-test -f "$OUT/web/static/react/index.html"
-# The Go runtime applies the checked-in PostgreSQL schema at first startup.
-# Keep the schema beside the release so a deployed binary never falls back to
-# a developer checkout or silently starts without the migration contract.
-mkdir -p "$OUT/internal/migration"
-cp internal/migration/postgres_schema.sql "$OUT/internal/migration/postgres_schema.sql"
-SERVER_PANEL_STATIC_ROOT="$OUT_ABS/web/static" SERVER_PANEL_VERSION="$VERSION" SERVER_PANEL_COMMIT="$COMMIT" SERVER_PANEL_BUILD_TIME="$BUILD_TIME" go run ./cmd/manifestgen
-go run ./cmd/contractgate
-FRONTEND_HASH=$(sed -n 's/.*"assetHash": *"\([^"]*\)".*/\1/p' "$OUT/web/static/frontend-manifest.json")
-CONTRACT_HASH=$(sed -n 's/.*"apiContractHash": *"\([^"]*\)".*/\1/p' "$OUT/web/static/frontend-manifest.json")
-FEATURE_HASH=$(sed -n 's/.*"featureManifestHash": *"\([^"]*\)".*/\1/p' "$OUT/web/static/frontend-manifest.json")
-[ -n "$FRONTEND_HASH" ] && [ -n "$CONTRACT_HASH" ] && [ -n "$FEATURE_HASH" ] || { echo "frontend manifest is incomplete" >&2; exit 1; }
-SCHEMA_VERSION=${SCHEMA_VERSION:-18}
+[ ! -e "$SOURCE_DIR" ] || { echo "release source staging already exists: $SOURCE_DIR" >&2; exit 1; }
+[ "$OUT" != "$SOURCE_DIR" ] || { echo "release output and source staging must be different paths" >&2; exit 1; }
+
+mkdir -p "$(dirname "$OUT")" "$(dirname "$SOURCE_DIR")"
+OUT_POSIX="$(cd "$(dirname "$OUT")" && pwd)/$(basename "$OUT")"
+SOURCE_POSIX="$(cd "$(dirname "$SOURCE_DIR")" && pwd)/$(basename "$SOURCE_DIR")"
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*)
+    command -v cygpath >/dev/null 2>&1 || { echo "cygpath is required under Windows-compatible Bash" >&2; exit 1; }
+    OUT_NATIVE=$(cygpath -am "$OUT_POSIX")
+    SOURCE_NATIVE=$(cygpath -am "$SOURCE_POSIX")
+    ;;
+  *)
+    OUT_NATIVE=$OUT_POSIX
+    SOURCE_NATIVE=$SOURCE_POSIX
+    ;;
+esac
+case "$SOURCE_POSIX/" in "$OUT_POSIX/"*) echo "release source staging cannot be inside the output directory" >&2; exit 1;; esac
+case "$OUT_POSIX/" in "$SOURCE_POSIX/"*) echo "release output cannot be inside the source staging directory" >&2; exit 1;; esac
+# mkdir (without -p) reserves each leaf atomically; parallel candidate builds
+# cannot share a staging directory or empty one another's Vite output.
+mkdir "$OUT_POSIX"
+mkdir "$SOURCE_POSIX"
+
+# Archive only committed source, avoiding untracked developer files. Omit the
+# previous React output: the candidate bundle is generated fresh below.
+git archive --format=tar "$COMMIT" \
+  | tar --exclude='web/static/react' --exclude='web/static/react/*' -xf - -C "$SOURCE_POSIX"
+
+# Build React into the isolated source staging tree. This is deliberately done
+# before manifest generation because the manifest hashes the complete bundle.
+(cd "$SOURCE_POSIX/frontend" && npm ci && npm run typecheck && MSYS_NO_PATHCONV=1 VITE_APP_BASE_PATH=/app/ VITE_ASSET_BASE=/static/react/ npx vite build --outDir "$SOURCE_NATIVE/web/static/react" --emptyOutDir)
+test -f "$SOURCE_POSIX/web/static/react/index.html"
+
+(
+  cd "$SOURCE_POSIX"
+  SERVER_PANEL_VERSION="$VERSION" \
+  SERVER_PANEL_COMMIT="$COMMIT" \
+  SERVER_PANEL_BUILD_TIME="$BUILD_TIME" \
+  go run ./cmd/manifestgen
+  go run ./cmd/contractgate
+  go test ./internal/postgres -run '^(TestCheckedInSchemaMatchesRuntimeVersionAndAIPlanTable|TestSchemaMigrationMappingContract)$'
+)
+
+mkdir -p "$OUT_POSIX/web" "$OUT_POSIX/internal/migration"
+cp -a "$SOURCE_POSIX/web/." "$OUT_POSIX/web/"
+cp "$SOURCE_POSIX/internal/migration/postgres_schema.sql" "$OUT_POSIX/internal/migration/postgres_schema.sql"
+
+FRONTEND_HASH=$(sed -n 's/.*"assetHash": *"\([^"]*\)".*/\1/p' "$OUT_POSIX/web/static/frontend-manifest.json")
+CONTRACT_HASH=$(sed -n 's/.*"apiContractHash": *"\([^"]*\)".*/\1/p' "$OUT_POSIX/web/static/frontend-manifest.json")
+FEATURE_HASH=$(sed -n 's/.*"featureManifestHash": *"\([^"]*\)".*/\1/p' "$OUT_POSIX/web/static/frontend-manifest.json")
+SCHEMA_HASH=$(sha256sum "$OUT_POSIX/internal/migration/postgres_schema.sql" | awk '{print $1}')
+[ -n "$FRONTEND_HASH" ] && [ -n "$CONTRACT_HASH" ] && [ -n "$FEATURE_HASH" ] && [ -n "$SCHEMA_HASH" ] || { echo "release artifacts or manifest are incomplete" >&2; exit 1; }
+SCHEMA_VERSION=$(cd "$SOURCE_POSIX" && go run ./cmd/releasegate -print-schema-version)
 
 LDFLAGS="-X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildVersion=$VERSION -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildCommit=$COMMIT -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildTime=$BUILD_TIME"
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o "$OUT/server-panel" ./cmd/panel
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o "$OUT/server-panel-agent" ./cmd/agent
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$OUT/server-panel-migrate" ./cmd/panel-migrate
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$OUT/server-panel-admin" ./cmd/panel-admin
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$OUT/server-panelctl" ./cmd/panelctl
-sha256sum "$OUT/server-panel" "$OUT/server-panel-agent" "$OUT/server-panel-migrate" "$OUT/server-panel-admin" "$OUT/server-panelctl" > "$OUT/SHA256SUMS"
-printf '%s\n' "$VERSION" > "$OUT/VERSION"
-printf '{"version":"%s","commit":"%s","buildTime":"%s","binaryHash":"%s","frontendHash":"%s","contractHash":"%s","featureManifestHash":"%s","schemaVersion":%s,"agentProtocol":"v8"}\n' "$VERSION" "$COMMIT" "$BUILD_TIME" "$(sha256sum "$OUT/server-panel" | awk '{print $1}')" "$FRONTEND_HASH" "$CONTRACT_HASH" "$FEATURE_HASH" "$SCHEMA_VERSION" > "$OUT/release-manifest.json"
-go run ./cmd/releasegate -root "$OUT"
-echo "release built at $OUT"
+(
+  cd "$SOURCE_POSIX"
+  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o "$OUT_NATIVE/server-panel" ./cmd/panel
+  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o "$OUT_NATIVE/server-panel-agent" ./cmd/agent
+  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$OUT_NATIVE/server-panel-migrate" ./cmd/panel-migrate
+  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$OUT_NATIVE/server-panel-admin" ./cmd/panel-admin
+  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$OUT_NATIVE/server-panelctl" ./cmd/panelctl
+)
+
+sha256sum "$OUT_POSIX/server-panel" "$OUT_POSIX/server-panel-agent" "$OUT_POSIX/server-panel-migrate" "$OUT_POSIX/server-panel-admin" "$OUT_POSIX/server-panelctl" > "$OUT_POSIX/SHA256SUMS"
+printf '%s\n' "$VERSION" > "$OUT_POSIX/VERSION"
+printf '{"version":"%s","commit":"%s","buildTime":"%s","binaryHash":"%s","frontendHash":"%s","contractHash":"%s","featureManifestHash":"%s","schemaVersion":%s,"postgresSchemaHash":"%s","agentProtocol":"v8"}\n' \
+  "$VERSION" "$COMMIT" "$BUILD_TIME" "$(sha256sum "$OUT_POSIX/server-panel" | awk '{print $1}')" \
+  "$FRONTEND_HASH" "$CONTRACT_HASH" "$FEATURE_HASH" "$SCHEMA_VERSION" "$SCHEMA_HASH" \
+  > "$OUT_POSIX/release-manifest.json"
+
+(
+  cd "$SOURCE_POSIX"
+  go run ./cmd/releasegate -root "$OUT_NATIVE"
+)
+echo "release built at $OUT_POSIX"

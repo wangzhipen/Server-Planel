@@ -4,8 +4,11 @@ import (
 	"os"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
+
+	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
 )
 
 func TestCheckedInSchemaMatchesRuntimeVersionAndAIPlanTable(t *testing.T) {
@@ -17,8 +20,18 @@ func TestCheckedInSchemaMatchesRuntimeVersionAndAIPlanTable(t *testing.T) {
 	if !strings.Contains(schema, "CREATE TABLE IF NOT EXISTS ai_execution_plans") {
 		t.Fatal("PostgreSQL schema is missing ai_execution_plans")
 	}
-	if !strings.Contains(schema, "VALUES (18, now())") {
-		t.Fatalf("PostgreSQL schema does not record runtime version %d", CurrentSchemaVersion)
+	if CurrentSchemaVersion != runtimecontract.CurrentSchemaVersion {
+		t.Fatalf("PostgreSQL repository schema version=%d runtime contract version=%d", CurrentSchemaVersion, runtimecontract.CurrentSchemaVersion)
+	}
+	versionRows := regexp.MustCompile(`(?i)INSERT\s+INTO\s+schema_version\s*\(\s*version\s*,\s*applied_at\s*\)\s*VALUES\s*\(\s*([0-9]+)\s*,`).FindAllStringSubmatch(schema, -1)
+	if len(versionRows) == 0 {
+		t.Fatal("PostgreSQL schema does not seed schema_version")
+	}
+	for _, row := range versionRows {
+		version, parseErr := strconv.Atoi(row[1])
+		if parseErr != nil || version != runtimecontract.CurrentSchemaVersion {
+			t.Fatalf("PostgreSQL schema seed version=%q runtime contract version=%d", row[1], runtimecontract.CurrentSchemaVersion)
+		}
 	}
 }
 

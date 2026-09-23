@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 
 	v8contracts "github.com/dapenginfo/server-panel-v4/contracts"
 	"github.com/dapenginfo/server-panel-v4/internal/contract"
@@ -36,11 +35,7 @@ type reactManifest struct {
 }
 
 func main() {
-	root := strings.TrimSpace(os.Getenv("SERVER_PANEL_STATIC_ROOT"))
-	if root == "" {
-		root = filepath.Join("web", "static")
-	}
-	root = filepath.Clean(root)
+	root := filepath.Join("web", "static")
 	frontendVersion := env("SERVER_PANEL_VERSION", runtimecontract.BuildVersion)
 	buildCommit := env("SERVER_PANEL_COMMIT", runtimecontract.BuildCommit)
 	assetHash := runtimecontract.HashFrontendDirectory(root)
