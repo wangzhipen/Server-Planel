@@ -419,10 +419,12 @@ func NewServer(services Services) *Server {
 			}
 			available := map[string]bool{}
 			for _, capability := range capabilities.CapabilityMatrix {
-				if strings.EqualFold(strings.TrimSpace(capability.Status), "SUPPORTED") {
-					available[strings.ToLower(strings.TrimSpace(capability.Name))] = true
+				name := strings.ToLower(strings.TrimSpace(capability.Name))
+				if strings.EqualFold(strings.TrimSpace(capability.Status), "SUPPORTED") && name != "docker" && name != "compose" {
+					available[name] = true
 				}
 			}
+			applyDockerReadiness(ctx, services.DockerController, hosts.User{ID: userID, Role: role}, hostID, available)
 			return aireadiness.HostSnapshot{Present: true, Online: strings.EqualFold(capabilities.Agent.Status, "online"), Capabilities: available}, nil
 		},
 	})

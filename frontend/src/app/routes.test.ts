@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APP_BASE_PATH, APP_ROUTES, PRIMARY_NAV_KEYS, aiContextFromPath, appPath, routeFromPath, routeMetadata, settingsSectionFromPath } from "./routes";
+import { APP_BASE_PATH, APP_ROUTES, PRIMARY_NAV_KEYS, aiContextFromPath, appPath, hostIdFromPath, routeFromPath, routeMetadata, settingsSectionFromPath } from "./routes";
 
 describe("route metadata and compatibility paths", () => {
   it("keeps V8 navigation under the React application base path", () => {
@@ -46,5 +46,12 @@ describe("route metadata and compatibility paths", () => {
   it("derives host workspace context without changing the current route", () => {
     expect(aiContextFromPath(appPath("/hosts/demo/monitoring"), "dashboard")).toBe("monitor");
     expect(aiContextFromPath(appPath("/settings/ai"), "dashboard")).toBe("settings");
+  });
+
+  it("preserves an explicit host context on deep-linked monitoring pages", () => {
+    expect(hostIdFromPath("/app/monitor?hostId=host-123")).toBe("host-123");
+    expect(hostIdFromPath("/app/monitor?range=1h&hostId=host%2F123")).toBe("host/123");
+    expect(hostIdFromPath("/app/monitor?hostId=")).toBeUndefined();
+    expect(hostIdFromPath("/app/monitor")).toBeUndefined();
   });
 });

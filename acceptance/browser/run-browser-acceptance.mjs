@@ -33,6 +33,8 @@ try {
 }
 const outputDir = path.resolve(arg("--output", path.join("acceptance-results", "browser")));
 const appBasePath = (process.env.PANEL_ACCEPTANCE_APP_BASE_PATH || "/app").replace(/\/$/, "");
+const expectedManifestPath = process.env.PANEL_ACCEPTANCE_RELEASE_MANIFEST || "";
+const acceptanceAgentHostId = process.env.PANEL_ACCEPTANCE_AGENT_HOST_ID || "host-7c863366-a9c8-49f2-95a8-d8b6dabb8a16";
 const username = process.env.SP_ACCEPT_WEB01_USER || "";
 const password = process.env.SP_ACCEPT_WEB01_PASSWORD || "";
 const results = [];
@@ -164,6 +166,34 @@ try {
       }
 
       if (loggedIn) {
+        try {
+          const runtimeResponse = await page.evaluate(async () => {
+            const response = await fetch("/api/v8/runtime", { credentials: "include", cache: "no-store" });
+            return { status: response.status, body: await response.json().catch(() => ({})) };
+          });
+          const runtime = runtimeResponse.body;
+          const manifest = expectedManifestPath
+            ? JSON.parse(await fs.readFile(path.resolve(expectedManifestPath), "utf8"))
+            : null;
+          const identity = {
+            version: runtime?.version,
+            commit: runtime?.commit,
+            frontendHash: runtime?.frontendHash,
+            contractHash: runtime?.apiContractHash,
+            featureManifestHash: runtime?.featureManifestHash,
+            schemaVersion: runtime?.schemaVersion,
+            agentProtocol: runtime?.agentProtocolVersion,
+          };
+          const fields = Object.keys(identity);
+          const mismatches = manifest ? fields.filter((field) => String(identity[field] ?? "") !== String(manifest[field] ?? "")) : fields;
+          record("RUNTIME_IDENTITY", runtimeResponse.status === 200 && manifest && mismatches.length === 0 ? "PASS_REAL" : "FAIL",
+            runtimeResponse.status === 200 && manifest && mismatches.length === 0
+              ? `Authenticated runtime identity matches ${manifest.version}/${manifest.commit} and its release manifest.`
+              : `Runtime identity did not match the release manifest; HTTP ${runtimeResponse.status}; mismatches=${mismatches.join(",") || "manifest missing"}.`,
+            runtimeResponse.status === 200 && manifest && mismatches.length === 0 ? "" : "RUNTIME_IDENTITY_MISMATCH");
+        } catch {
+          record("RUNTIME_IDENTITY", "FAIL", "Authenticated runtime identity could not be compared with the release manifest.", "RUNTIME_IDENTITY_CHECK_FAILED");
+        }
         for (const [id, pathname] of expectedRoutes) {
           try {
             const response = await page.goto(route(`${appBasePath}${pathname}`), { waitUntil: "domcontentloaded", timeout: 15000 });
@@ -175,9 +205,18 @@ try {
             await screenshotOnFailure(page, id.toLowerCase());
           }
         }
-        const body = (await page.locator("body").innerText().catch(() => "")).toLowerCase();
-        const hasNoDataState = /no data|暂无数据|stale|无数据/.test(body);
-        record("NO_DATA", hasNoDataState ? "PASS_REAL" : "ENV_LIMITATION", hasNoDataState ? "Real page exposes an explicit no-data/stale state." : "No explicit no-data state was available on the visited real route.", hasNoDataState ? "" : "NO_DATA_NOT_OBSERVED");
+        try {
+          const monitorResponse = await page.goto(route(`${appBasePath}/monitor?hostId=${encodeURIComponent(acceptanceAgentHostId)}`), { waitUntil: "domcontentloaded", timeout: 15000 });
+          await page.getByText(/数据\s*：\s*(实时|已过期|已降级|暂无)|data\s*:\s*(available|stale|degraded|none)/i).first().waitFor({ state: "visible", timeout: 5000 });
+          const monitorText = (await page.locator("body").innerText()).toLowerCase();
+          const stateVisible = /数据\s*：\s*(实时|已过期|已降级|暂无)|data\s*:\s*(available|stale|degraded|none)/i.test(monitorText);
+          const monitorStatus = monitorResponse?.status() ?? 0;
+          record("MONITORING_AGENT_STATE", monitorStatus >= 200 && monitorStatus < 500 && stateVisible ? "PASS_REAL" : "FAIL",
+            `HTTP ${monitorStatus || "no response"}; ${stateVisible ? "explicit realtime/stale/degraded/no-data state rendered." : "no explicit data-quality state rendered."}`,
+            stateVisible ? "" : "MONITORING_QUALITY_NOT_VISIBLE");
+        } catch {
+          record("MONITORING_AGENT_STATE", "FAIL", "The current Agent host monitoring state could not be verified in the browser.", "MONITORING_QUALITY_NOT_VISIBLE");
+        }
 
         // The launcher is icon-only in the compact UI and its localized
         // aria-label may not contain the Latin word "assistant".  Match the

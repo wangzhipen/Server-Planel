@@ -337,6 +337,13 @@ export function appRelativePath(pathname: string): string {
   return pathname || "/";
 }
 
+export function hostIdFromPath(pathname: string): string | undefined {
+  const queryIndex = pathname.indexOf("?");
+  if (queryIndex < 0) return undefined;
+  const hostId = new URLSearchParams(pathname.slice(queryIndex + 1)).get("hostId")?.trim();
+  return hostId || undefined;
+}
+
 export function routeFromPath(pathname: string): RouteKey {
   pathname = appRelativePath(pathname);
   if (pathname.startsWith("/hosts")) return "hosts";

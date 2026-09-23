@@ -5,6 +5,7 @@ import {
   appPath,
   appRelativePath,
   aiContextFromPath,
+  hostIdFromPath,
   routeFromPath,
   routeMetadata,
   settingsSectionFromPath,
@@ -147,7 +148,10 @@ function pageFor(
     return (
       <ApplicationCenterPage pathname={pathname} onNavigate={onNavigate} />
     );
-  if (route === "monitor") return <MonitoringPage global={!pathname.includes("/hosts/") && !pathname.includes("hostId=")} />;
+  if (route === "monitor") {
+    const hostId = hostIdFromPath(pathname);
+    return <MonitoringPage hostId={hostId} global={!pathname.includes("/hosts/") && !hostId} />;
+  }
   if (route === "terminal") return <TerminalPage />;
   if (route === "files") return <FileManagerPage />;
   if (route === "transfers") return <ProductTransfersPage />;
