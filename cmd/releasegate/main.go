@@ -34,6 +34,7 @@ type releaseManifest struct {
 	ContractHash        string `json:"contractHash"`
 	FeatureManifestHash string `json:"featureManifestHash"`
 	AgentProtocol       string `json:"agentProtocol"`
+	SchemaVersion       int    `json:"schemaVersion"`
 }
 
 func main() {
@@ -69,6 +70,9 @@ func verify(root string) error {
 	}
 	if release.Version == "development" || release.Version == "dev" || release.Commit == "development" || release.Commit == "dev" || release.Commit == "unknown" {
 		return fmt.Errorf("release identity must be an explicit candidate or release")
+	}
+	if release.SchemaVersion != runtimecontract.CurrentSchemaVersion {
+		return fmt.Errorf("release schema version mismatch: release=%d runtime=%d", release.SchemaVersion, runtimecontract.CurrentSchemaVersion)
 	}
 	if frontend.FrontendVersion != release.Version || frontend.BuildCommit != release.Commit {
 		return fmt.Errorf("release identity %s/%s does not match frontend %s/%s", release.Version, release.Commit, frontend.FrontendVersion, frontend.BuildCommit)
