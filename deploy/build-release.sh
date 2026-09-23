@@ -83,7 +83,11 @@ LDFLAGS="-X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.Build
   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$OUT_NATIVE/server-panelctl" ./cmd/panelctl
 )
 
-sha256sum "$OUT_POSIX/server-panel" "$OUT_POSIX/server-panel-agent" "$OUT_POSIX/server-panel-migrate" "$OUT_POSIX/server-panel-admin" "$OUT_POSIX/server-panelctl" > "$OUT_POSIX/SHA256SUMS"
+(
+  cd "$OUT_POSIX"
+  sha256sum server-panel server-panel-agent server-panel-migrate server-panel-admin server-panelctl > SHA256SUMS
+  sha256sum -c SHA256SUMS
+)
 printf '%s\n' "$VERSION" > "$OUT_POSIX/VERSION"
 printf '{"version":"%s","commit":"%s","buildTime":"%s","binaryHash":"%s","frontendHash":"%s","contractHash":"%s","featureManifestHash":"%s","schemaVersion":%s,"postgresSchemaHash":"%s","agentProtocol":"v8"}\n' \
   "$VERSION" "$COMMIT" "$BUILD_TIME" "$(sha256sum "$OUT_POSIX/server-panel" | awk '{print $1}')" \
