@@ -294,6 +294,20 @@ func (c *DockerConnector) Call(ctx context.Context, request Request) (any, error
 	}
 	switch request.Tool.Name {
 	case "docker.container.list", "docker.list":
+		if raw, requested := request.Arguments["containerName"]; requested {
+			name, ok := raw.(string)
+			name = strings.TrimSpace(name)
+			if !ok || name == "" {
+				return nil, ErrInvalidArguments
+			}
+			matched := make([]dockerservice.Container, 0, 1)
+			for _, container := range snapshot.Containers {
+				if strings.TrimPrefix(strings.TrimSpace(container.Name), "/") == strings.TrimPrefix(name, "/") {
+					matched = append(matched, container)
+				}
+			}
+			return map[string]any{"hostId": request.HostID, "containers": matched, "verified": len(matched) == 1, "readOnly": true}, nil
+		}
 		return map[string]any{"hostId": request.HostID, "containers": snapshot.Containers, "readOnly": true}, nil
 	case "docker.container.status", "docker.inspect":
 		return map[string]any{"hostId": request.HostID, "status": snapshot.Host.Status, "running": snapshot.Host.Running, "installed": snapshot.Host.Installed, "readOnly": true}, nil
@@ -400,14 +414,15 @@ func linuxManifest() Manifest {
 
 func dockerManifest() Manifest {
 	object := Schema{Type: "object", Properties: map[string]SchemaProperty{}}
+	listInput := Schema{Type: "object", Properties: map[string]SchemaProperty{"containerName": {Type: "string"}}}
 	logInput := Schema{Type: "object", Required: []string{"containerId"}, Properties: map[string]SchemaProperty{"containerId": {Type: "string"}, "tail": {Type: "integer"}}}
 	tools := []ToolDefinition{
-		{Name: "docker.container.list", Description: "List containers without environment values", Connector: "docker", Permission: "host.read", ReadOnly: true, InputSchema: object, OutputSchema: Schema{Type: "object"}},
+		{Name: "docker.container.list", Description: "List containers or verify one named container without environment values", Connector: "docker", Permission: "host.read", ReadOnly: true, InputSchema: listInput, OutputSchema: Schema{Type: "object"}},
 		{Name: "docker.container.status", Description: "Read Docker host status", Connector: "docker", Permission: "host.read", ReadOnly: true, InputSchema: object, OutputSchema: Schema{Type: "object"}},
 		{Name: "docker.container.logs", Description: "Read bounded container logs", Connector: "docker", Permission: "host.read", ReadOnly: true, InputSchema: logInput, OutputSchema: Schema{Type: "object"}},
 		{Name: "docker.image.list", Description: "List Docker images", Connector: "docker", Permission: "host.read", ReadOnly: true, InputSchema: object, OutputSchema: Schema{Type: "object"}},
 		{Name: "docker.compose.status", Description: "Read compose status", Connector: "docker", Permission: "host.read", ReadOnly: true, InputSchema: object, OutputSchema: Schema{Type: "object"}},
-		{Name: "docker.list", Description: "List containers through the Docker runtime", Connector: "docker", Permission: "host.read", ReadOnly: true, InputSchema: object, OutputSchema: Schema{Type: "object"}},
+		{Name: "docker.list", Description: "List containers through the Docker runtime", Connector: "docker", Permission: "host.read", ReadOnly: true, InputSchema: listInput, OutputSchema: Schema{Type: "object"}},
 		{Name: "docker.inspect", Description: "Inspect Docker runtime status", Connector: "docker", Permission: "host.read", ReadOnly: true, InputSchema: object, OutputSchema: Schema{Type: "object"}},
 	}
 	return Manifest{ID: "docker", Name: "Docker MCP", Version: "1.0.0", Type: ConnectorDocker, Capabilities: []string{"container.read", "image.read", "compose.read"}, Permissions: []string{"host.read"}, Tools: tools}

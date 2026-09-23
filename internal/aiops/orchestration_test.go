@@ -74,7 +74,12 @@ func (r fakeRegistry) Tool(name string) (mcp.ToolDefinition, mcp.Connector, erro
 	return tool, nil, nil
 }
 
-type fakeGateway struct{ calls int }
+type fakeGateway struct {
+	calls      int
+	invokeTool string
+	invokeHost string
+	invokeArgs map[string]any
+}
 
 func (g *fakeGateway) Plan(context.Context, mcp.User, string, string, map[string]any) (mcp.ConfirmationPlan, error) {
 	return mcp.ConfirmationPlan{Token: "step-confirm", Tool: "service.restart", HostID: "host-1", Risk: "L2", ExpiresAt: time.Now().Add(time.Minute)}, nil
@@ -83,7 +88,9 @@ func (g *fakeGateway) Confirm(context.Context, mcp.User, string) (any, error) {
 	g.calls++
 	return map[string]any{"verified": true}, nil
 }
-func (g *fakeGateway) Invoke(context.Context, mcp.User, string, string, map[string]any) (any, error) {
+
+func (g *fakeGateway) Invoke(_ context.Context, _ mcp.User, hostID, tool string, arguments map[string]any) (any, error) {
+	g.invokeTool, g.invokeHost, g.invokeArgs = tool, hostID, cloneMap(arguments)
 	return map[string]any{"observed": true, "verified": true}, nil
 }
 
@@ -103,7 +110,7 @@ func testService() (*Service, *fakeGateway) {
 	store := newMemoryPlanStore()
 	gw := &fakeGateway{}
 	reg := fakeRegistry{tools: map[string]mcp.ToolDefinition{
-		"host.info":       {Name: "host.info", ReadOnly: true, HostRequired: true, Permission: "host.read"},
+		"host.info":       {Name: "host.info", ReadOnly: true, HostRequired: true, Permission: "host.read", InputSchema: mcp.Schema{Type: "object", Properties: map[string]mcp.SchemaProperty{}}},
 		"service.restart": {Name: "service.restart", ReadOnly: false, HostRequired: true, Permission: "host.write", Risk: "L2"},
 	}}
 	return NewService(Config{Store: store, Registry: reg, Gateway: gw, Now: func() time.Time { return time.Unix(100, 0) }}), gw
@@ -287,5 +294,68 @@ func TestAcceptedTaskRunsValidatedReadOnlyVerifier(t *testing.T) {
 	}
 	if verified.State != Success || verified.Steps[0].Status != "SUCCESS" || verified.Steps[0].Evidence != Observed {
 		t.Fatalf("expected verified success: %#v", verified)
+	}
+}
+
+func TestAcceptedTaskUsesSeparateValidatedVerifierArguments(t *testing.T) {
+	service, _ := testService()
+	service.registry = fakeRegistry{tools: map[string]mcp.ToolDefinition{
+		"service.restart":       {Name: "service.restart", ReadOnly: false, HostRequired: true, Permission: "host.write", Risk: "L2"},
+		"docker.container.list": {Name: "docker.container.list", ReadOnly: true, HostRequired: true, Permission: "host.read", InputSchema: mcp.Schema{Type: "object", Properties: map[string]mcp.SchemaProperty{"containerName": {Type: "string"}}}},
+	}}
+	pending := &pendingGateway{}
+	service.gateway = pending
+	service.tasks = fakeTaskReader{status: string(taskcenter.Success)}
+	plan, err := service.Plan(context.Background(), hosts.User{ID: "u1", Role: "admin"}, PlanInput{
+		Goal:  Goal{Intent: "create acceptance container", TargetType: "docker", HostIDs: []string{"host-1"}},
+		Steps: []Step{{Tool: "service.restart", Arguments: map[string]any{"service": "nginx"}, Verification: "docker.container.list", VerificationArguments: map[string]any{"containerName": "server-panel-acceptance-ai-check"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted, err := service.Execute(context.Background(), hosts.User{ID: "u1", Role: "admin"}, plan.PlanID, plan.ConfirmationToken)
+	if err != nil || accepted.State != WaitingTask {
+		t.Fatalf("expected accepted task: %#v err=%v", accepted, err)
+	}
+	verified, err := service.Observe(context.Background(), hosts.User{ID: "u1", Role: "admin"}, plan.PlanID)
+	if err != nil || verified.State != Success {
+		t.Fatalf("expected task to complete after independent verification: %#v err=%v", verified, err)
+	}
+	if pending.invokeTool != "docker.container.list" || pending.invokeHost != "host-1" || pending.invokeArgs["containerName"] != "server-panel-acceptance-ai-check" {
+		t.Fatalf("verifier did not receive its own arguments: tool=%q host=%q args=%#v", pending.invokeTool, pending.invokeHost, pending.invokeArgs)
+	}
+}
+
+func TestPlanRejectsInvalidVerifierArguments(t *testing.T) {
+	service, _ := testService()
+	service.registry = fakeRegistry{tools: map[string]mcp.ToolDefinition{
+		"service.restart":       {Name: "service.restart", ReadOnly: false, HostRequired: true, Permission: "host.write", Risk: "L2"},
+		"docker.container.list": {Name: "docker.container.list", ReadOnly: true, HostRequired: true, Permission: "host.read", InputSchema: mcp.Schema{Type: "object", Properties: map[string]mcp.SchemaProperty{"containerName": {Type: "string"}}}},
+	}}
+	_, err := service.Plan(context.Background(), hosts.User{ID: "u1", Role: "admin"}, PlanInput{
+		Goal:  Goal{Intent: "create acceptance container", TargetType: "docker", HostIDs: []string{"host-1"}},
+		Steps: []Step{{Tool: "service.restart", Arguments: map[string]any{"service": "nginx"}, Verification: "docker.container.list", VerificationArguments: map[string]any{"containerId": "arbitrary"}}},
+	})
+	if !errors.Is(err, ErrInvalidPlan) {
+		t.Fatalf("expected invalid verifier arguments to be rejected, got %v", err)
+	}
+}
+
+func TestPlanInfersOnlySharedVerifierArguments(t *testing.T) {
+	service, _ := testService()
+	service.registry = fakeRegistry{tools: map[string]mcp.ToolDefinition{
+		"service.restart":       {Name: "service.restart", ReadOnly: false, HostRequired: true, Permission: "host.write", Risk: "L2"},
+		"docker.container.list": {Name: "docker.container.list", ReadOnly: true, HostRequired: true, Permission: "host.read", InputSchema: mcp.Schema{Type: "object", Properties: map[string]mcp.SchemaProperty{"containerName": {Type: "string"}}}},
+	}}
+	plan, err := service.Plan(context.Background(), hosts.User{ID: "u1", Role: "admin"}, PlanInput{
+		Goal:  Goal{Intent: "create acceptance container", TargetType: "docker", HostIDs: []string{"host-1"}},
+		Steps: []Step{{Tool: "service.restart", Arguments: map[string]any{"service": "nginx", "containerName": "server-panel-acceptance-ai-check", "imageRef": "busybox"}, Verification: "docker.container.list"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := plan.Steps[0].VerificationArguments
+	if len(args) != 1 || args["containerName"] != "server-panel-acceptance-ai-check" {
+		t.Fatalf("verifier arguments should contain only fields accepted by its schema: %#v", args)
 	}
 }

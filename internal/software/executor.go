@@ -21,10 +21,11 @@ import (
 // DirectExecutor runs only catalog-derived package-manager commands. It does
 // not accept command, script, shell, or installer fields from the request.
 type DirectExecutor struct {
-	Direct    *remote.DirectResolver
-	SSH       *remote.SSHClient
-	HostKey   ssh.HostKeyCallback
-	Artifacts ArtifactResolver
+	Direct        *remote.DirectResolver
+	SSH           *remote.SSHClient
+	HostKey       ssh.HostKeyCallback
+	Artifacts     ArtifactResolver
+	ArtifactCache *ArtifactManager
 }
 
 func (e *DirectExecutor) Validate(host hosts.Host, softwareID, version, targetDir string) error {
@@ -115,9 +116,11 @@ func (e *DirectExecutor) Inventory(ctx context.Context, user hosts.User, host ho
 // AgentExecutor sends a catalog-derived request over a purpose-bound Agent
 // session. It cannot address arbitrary ports or submit shell text.
 type AgentExecutor struct {
-	Sessions  *agentsession.Manager
-	Tunnel    *agenttunnel.Manager
-	Artifacts ArtifactResolver
+	Sessions      *agentsession.Manager
+	Tunnel        *agenttunnel.Manager
+	Artifacts     ArtifactResolver
+	ArtifactCache *ArtifactManager
+	ArtifactFiles ArtifactStager
 }
 
 func (e *AgentExecutor) Validate(host hosts.Host, softwareID, version, targetDir string) error {
@@ -302,6 +305,17 @@ func (e *DirectExecutor) Execute(ctx context.Context, user hosts.User, host host
 			if compatibilityErr != nil {
 				return compatibilityErr
 			}
+			if task.Operation != "uninstall" {
+				if log != nil {
+					_ = log("system", "正在由面板下载并校验固定版本 Artifact")
+				}
+				if _, err = stageDirectArtifact(ctx, client, e.ArtifactCache, task.ID, task.Software, task.Version, resolved); err != nil {
+					return err
+				}
+				if log != nil {
+					_ = log("system", "Artifact 已通过目标端 SHA256 校验")
+				}
+			}
 			command, err = artifactCommand(task.Operation, task.Software, task.Version, resolved)
 		} else {
 			command, err = packageCommandVersion(task.Operation, task.Software, task.Version)
@@ -340,8 +354,16 @@ func artifactCommand(operation, softwareID, version string, artifact Artifact) (
 	if err := ValidateArtifact(artifact); err != nil {
 		return "", err
 	}
+	archivePath, err := ArtifactRemotePath(artifact.SHA256)
+	if err != nil {
+		return "", err
+	}
 	if !catalogVersionPattern.MatchString(artifact.ServiceName) || !catalogVersionPattern.MatchString(artifact.BinaryPath) || !catalogVersionPattern.MatchString(artifact.SourceDirectory) {
 		return "", ErrArtifactInvalid
+	}
+	archCheck, err := artifactArchitectureCheck(artifact.SupportedArch)
+	if err != nil {
+		return "", err
 	}
 	prefix := path.Join(DefaultTargetDir, softwareID, version)
 	unitPath := "/etc/systemd/system/" + artifact.ServiceName + ".service"
@@ -397,7 +419,7 @@ WantedBy=multi-user.target
 	}
 	// A listener on port 80 is never killed or adopted. The operation fails
 	// before download/build and asks the caller to resolve the conflict.
-	return "set -eu; if [ \"$(id -u)\" -ne 0 ]; then echo 'root privileges are required for verified artifacts' >&2; exit 1; fi; " + ports + "work=$(mktemp -d /tmp/server-panel-artifact.XXXXXX); trap 'rm -rf -- \"$work\"' EXIT; archive=\"$work/artifact.tar.gz\"; curl --fail --location --proto '=https' --tlsv1.2 --max-time 300 --output \"$archive\" " + shellQuote(artifact.ArtifactURL) + "; printf '%s  %s\\n' " + shellQuote(strings.ToLower(artifact.SHA256)) + " \"$archive\" | sha256sum -c -; tar -xzf \"$archive\" -C \"$work\"; src=\"$work/" + artifact.SourceDirectory + "\"; test -d \"$src\"; command -v gcc >/dev/null 2>&1; command -v make >/dev/null 2>&1; mkdir -p -- " + shellQuote(prefix) + " " + shellQuote(path.Dir(artifact.ConfigPath)) + " " + shellQuote(artifact.LogPath) + "; cd \"$src\"; " + configure + "; make -j1; make install; " + configWrite + "printf '%s' " + shellQuote(unit) + " > " + shellQuote(unitPath) + "; systemctl daemon-reload; " + configTest + "systemctl enable --now " + shellQuote(artifact.ServiceName) + "; systemctl is-active --quiet " + shellQuote(artifact.ServiceName) + "; " + binary + " -v 2>&1 | grep -F -- " + shellQuote(version) + "; " + portVerify + "true", nil
+	return "set -eu; if [ \"$(id -u)\" -ne 0 ]; then echo 'root privileges are required for verified artifacts' >&2; exit 1; fi; " + archCheck + ports + "archive=" + shellQuote(archivePath) + "; test -f \"$archive\"; " + checksumCommand(archivePath, artifact.SHA256) + "; work=$(mktemp -d /tmp/server-panel-artifact.XXXXXX); trap 'rm -rf -- \"$work\"' EXIT; tar -tzf \"$archive\" >/dev/null; tar -xzf \"$archive\" -C \"$work\"; src=\"$work/" + artifact.SourceDirectory + "\"; test -d \"$src\"; command -v gcc >/dev/null 2>&1; command -v make >/dev/null 2>&1; mkdir -p -- " + shellQuote(prefix) + " " + shellQuote(path.Dir(artifact.ConfigPath)) + " " + shellQuote(artifact.LogPath) + "; cd \"$src\"; " + configure + "; make -j1; make install; " + configWrite + "printf '%s' " + shellQuote(unit) + " > " + shellQuote(unitPath) + "; systemctl daemon-reload; " + configTest + "systemctl enable --now " + shellQuote(artifact.ServiceName) + "; systemctl is-active --quiet " + shellQuote(artifact.ServiceName) + "; " + binary + " -v 2>&1 | grep -F -- " + shellQuote(version) + "; " + portVerify + "true", nil
 }
 
 // ArtifactCommand returns the catalog-derived installer used by the direct
@@ -413,6 +435,25 @@ func shellQuote(value string) string {
 func (e *AgentExecutor) Execute(ctx context.Context, user hosts.User, host hosts.Host, task Task, log func(string, string) error) error {
 	if e == nil || e.Sessions == nil || e.Tunnel == nil || host.ConnectionMode != "agent" {
 		return ErrUnavailable
+	}
+	if task.Version != "system" && task.Operation != "uninstall" {
+		item, found := GetSoftware(task.Software)
+		_, artifactOK := item.Artifacts[task.Version]
+		if found && artifactOK {
+			resolved, resolveErr := e.Artifacts.ResolveForHost(ctx, host.OS, task.Software, task.Version)
+			if resolveErr != nil {
+				return resolveErr
+			}
+			if log != nil {
+				_ = log("system", "正在由面板下载并校验固定版本 Artifact")
+			}
+			if err := stageAgentArtifact(ctx, e.ArtifactFiles, e.ArtifactCache, user, host.ID, task.ID, task.Software, task.Version, resolved); err != nil {
+				return err
+			}
+			if log != nil {
+				_ = log("system", "Artifact 已通过 Agent 传输校验并进入目标端 SHA256 校验")
+			}
+		}
 	}
 	session, err := e.Sessions.Open(ctx, user, host.ID, agentsession.Software)
 	if err != nil {

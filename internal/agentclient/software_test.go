@@ -129,8 +129,11 @@ func TestNginxArtifactHelperCommandIsCatalogDerived(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if command != "/bin/sh" || len(args) != 2 || !strings.Contains(args[1], "sha256sum -c") || !strings.Contains(args[1], "nginx/1.20.1") {
+	if command != "/bin/sh" || len(args) != 2 || !strings.Contains(args[1], "sha256sum -c") || !strings.Contains(args[1], "nginx/1.20.1") || !strings.Contains(args[1], "/opt/server-panel/apps/.server-panel-software-artifacts/e462e11533d5c30baa05df7652160ff5979591d291736cfa5edb9fd2edb48c49.artifact") {
 		t.Fatalf("unexpected pinned artifact helper command: %q %q", command, args)
+	}
+	if strings.Contains(args[1], "https://nginx.org/download/nginx-1.20.1.tar.gz") || strings.Contains(args[1], "curl --fail --location") || strings.Contains(args[1], "wget ") {
+		t.Fatalf("Agent helper must consume the Panel-staged artifact without public target downloads: %q", args[1])
 	}
 }
 

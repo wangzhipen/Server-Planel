@@ -13,6 +13,7 @@ BIN_PATH=/usr/local/bin/server-panel-agent
 SERVICE_NAME=server-panel-agent.service
 SERVICE_PATH=/etc/systemd/system/$SERVICE_NAME
 SERVICE_USER=server-panel-agent
+ARTIFACT_CACHE_DIR=/opt/server-panel/apps/.server-panel-software-artifacts
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "Run as root." >&2
@@ -28,6 +29,7 @@ if ! id -u "$SERVICE_USER" >/dev/null 2>&1; then
   useradd --system --no-create-home --shell /usr/sbin/nologin "$SERVICE_USER"
 fi
 install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 750 "$INSTALL_DIR"
+install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 750 "$ARTIFACT_CACHE_DIR"
 install -m 755 "$BIN_SOURCE" "$BIN_PATH"
 if [ -f "$INSTALL_DIR/config.json" ]; then
   "$BIN_PATH" update-panel-url --panel-url "$PANEL_URL" --config "$INSTALL_DIR/config.json"
@@ -66,6 +68,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
 ProtectSystem=full
+ReadWritePaths=/etc/server-panel-agent /opt/server-panel/apps/.server-panel-software-artifacts
 
 [Install]
 WantedBy=multi-user.target

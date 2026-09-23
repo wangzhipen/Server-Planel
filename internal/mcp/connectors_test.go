@@ -28,7 +28,7 @@ func (f *operationFake) Run(_ context.Context, user hosts.User, hostID string, r
 type dockerFake struct{}
 
 func (dockerFake) Snapshot(context.Context, string) (dockerservice.Snapshot, error) {
-	return dockerservice.Snapshot{Host: dockerservice.Host{Status: "running", Running: true, ComposeVersion: "2"}, Containers: []dockerservice.Container{{ContainerID: "c1", Name: "web", Image: "busybox", Status: "Up", Ports: "80/tcp"}}, Images: []dockerservice.Image{{ImageID: "i1", Repository: "busybox", Tag: "latest", Size: "1MB"}}}, nil
+	return dockerservice.Snapshot{Host: dockerservice.Host{Status: "running", Running: true, ComposeVersion: "2"}, Containers: []dockerservice.Container{{ContainerID: "c1", Name: "/server-panel-acceptance-ai-check", Image: "busybox", Status: "Up", Ports: "80/tcp"}}, Images: []dockerservice.Image{{ImageID: "i1", Repository: "busybox", Tag: "latest", Size: "1MB"}}}, nil
 }
 
 func TestLinuxConnectorUsesClosedOperationVocabularyAndPagination(t *testing.T) {
@@ -91,5 +91,24 @@ func TestDockerManifestExcludesEnvironmentAndConnectorReturnsSnapshotOnly(t *tes
 	result := value.(map[string]any)
 	if len(result["containers"].([]dockerservice.Container)) != 1 {
 		t.Fatalf("container result = %#v", result)
+	}
+}
+
+func TestDockerContainerListVerifiesNamedAcceptanceContainer(t *testing.T) {
+	connector := NewDockerConnector(dockerFake{}, nil)
+	tool := connector.Manifest().Tools[0]
+	value, err := connector.Call(context.Background(), Request{HostID: "h1", Tool: tool, Arguments: map[string]any{"containerName": "missing"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value.(map[string]any)["verified"] != false {
+		t.Fatalf("missing acceptance container was incorrectly verified: %#v", value)
+	}
+	value, err = connector.Call(context.Background(), Request{HostID: "h1", Tool: tool, Arguments: map[string]any{"containerName": "server-panel-acceptance-ai-check"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value.(map[string]any)["verified"] != true {
+		t.Fatalf("observed acceptance container was not verified: %#v", value)
 	}
 }

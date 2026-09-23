@@ -97,6 +97,8 @@ func (s *Service) Plan(ctx context.Context, actor hosts.User, input PlanInput) (
 	hasWrite := false
 	for i, proposed := range input.Steps {
 		step := proposed
+		step.Arguments = cloneOptionalMap(proposed.Arguments)
+		step.VerificationArguments = cloneOptionalMap(proposed.VerificationArguments)
 		step.StepID = uuid.NewString()
 		step.Tool = strings.ToLower(strings.TrimSpace(step.Tool))
 		step.Action = strings.TrimSpace(step.Action)
@@ -134,8 +136,21 @@ func (s *Service) Plan(ctx context.Context, actor hosts.User, input PlanInput) (
 			if verificationErr != nil || !verificationTool.ReadOnly {
 				return Plan{}, ErrInvalidPlan
 			}
-			if verificationTool.HostRequired && step.TargetHostID == "" {
+			if step.VerificationArguments == nil {
+				// Keep plans concise when a write and its verifier share fields,
+				// while excluding write-only arguments the verifier does not accept.
+				step.VerificationArguments = map[string]any{}
+				for name, value := range step.Arguments {
+					if _, accepted := verificationTool.InputSchema.Properties[name]; accepted {
+						step.VerificationArguments[name] = value
+					}
+				}
+			}
+			if (verificationTool.HostRequired || requiresHost(verificationTool.Permission)) && step.TargetHostID == "" {
 				return Plan{}, ErrTargetRequired
+			}
+			if err := mcp.ValidateArguments(verificationTool.InputSchema, step.VerificationArguments); err != nil {
+				return Plan{}, ErrInvalidPlan
 			}
 			if s.readiness != nil && !s.readiness.ToolAvailable(ctx, actor.ID, actor.Role, step.TargetHostID, verificationTool) {
 				return Plan{}, ErrReadiness
@@ -404,7 +419,13 @@ func (s *Service) Observe(ctx context.Context, actor hosts.User, id string) (Pla
 				step.Status, step.Evidence, step.ErrorCode, step.Recovery = "FAILED", Unknown, "VERIFICATION_UNAVAILABLE", Manual
 				continue
 			}
-			verification, invokeErr := s.gateway.Invoke(ctx, mcp.User{ID: actor.ID, Username: actor.ID, Role: actor.Role}, step.TargetHostID, step.Verification, cloneMap(step.Arguments))
+			verificationArguments := step.VerificationArguments
+			if verificationArguments == nil {
+				// Plans persisted before verificationArguments was introduced used
+				// the action arguments for their verifier.
+				verificationArguments = step.Arguments
+			}
+			verification, invokeErr := s.gateway.Invoke(ctx, mcp.User{ID: actor.ID, Username: actor.ID, Role: actor.Role}, step.TargetHostID, step.Verification, cloneMap(verificationArguments))
 			if invokeErr != nil || !verifiedResult(verification) {
 				step.Status, step.Evidence, step.ErrorCode, step.Recovery = "FAILED", Unknown, "VERIFY_FAILED", Manual
 				continue
@@ -510,6 +531,8 @@ func publicPlan(plan Plan) Plan {
 	copyPlan.Steps = append([]Step(nil), plan.Steps...)
 	for i := range copyPlan.Steps {
 		copyPlan.Steps[i].ConfirmationToken = ""
+		copyPlan.Steps[i].Arguments = cloneOptionalMap(copyPlan.Steps[i].Arguments)
+		copyPlan.Steps[i].VerificationArguments = cloneOptionalMap(copyPlan.Steps[i].VerificationArguments)
 	}
 	return copyPlan
 }
@@ -577,6 +600,12 @@ func cloneMap(input map[string]any) map[string]any {
 		result[key] = value
 	}
 	return result
+}
+func cloneOptionalMap(input map[string]any) map[string]any {
+	if input == nil {
+		return nil
+	}
+	return cloneMap(input)
 }
 func pendingTask(result any) (bool, string) {
 	item, ok := result.(map[string]any)

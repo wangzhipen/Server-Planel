@@ -29,7 +29,7 @@ ProtectKernelModules=true
 ProtectControlGroups=true
 RestrictSUIDSGID=true
 LockPersonality=true
-ReadWritePaths=/etc/server-panel-agent
+ReadWritePaths=/etc/server-panel-agent /opt/server-panel/apps/.server-panel-software-artifacts
 
 [Install]
 WantedBy=multi-user.target

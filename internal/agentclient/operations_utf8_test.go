@@ -52,6 +52,9 @@ func TestTerminalDrainsFinalOutputBeforeClosed(t *testing.T) {
 				if !strings.Contains(output.String(), "FINAL-BEFORE-CLOSE") {
 					t.Fatalf("terminal closed before final output was drained: %q", output.String())
 				}
+				if strings.Contains(output.String(), "__SERVER_PANEL_TERMINAL_READY_") {
+					t.Fatalf("internal terminal startup marker leaked to the terminal client: %q", output.String())
+				}
 				return
 			}
 		case <-deadline:

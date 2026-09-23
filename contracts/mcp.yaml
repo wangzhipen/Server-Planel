@@ -73,6 +73,8 @@ tools:
     connector: docker
     permission: host.read
     readOnly: true
+    inputSchema:
+      containerName: string?
   - name: docker.container.status
     connector: docker
     permission: host.read
@@ -93,6 +95,8 @@ tools:
     connector: docker
     permission: host.read
     readOnly: true
+    inputSchema:
+      containerName: string?
   - name: docker.inspect
     connector: docker
     permission: host.read

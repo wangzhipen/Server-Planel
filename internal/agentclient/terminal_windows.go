@@ -3,8 +3,10 @@
 package agentclient
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -17,6 +19,8 @@ import (
 type windowsTerminal struct {
 	input       *windowsPipe
 	output      *windowsPipe
+	initial     []byte
+	readErr     error
 	console     windows.Handle
 	process     windows.Handle
 	consoleOnce sync.Once
@@ -48,7 +52,7 @@ func startTerminal(ctx context.Context, command string, args []string, cols, row
 	// immediately under a pseudo-console.  Run the UTF-8 setup as the startup
 	// command instead, and keep `-NoExit` so subsequent PTY input is consumed.
 	if strings.EqualFold(filepath.Base(command), "powershell.exe") {
-		const utf8Setup = "$utf8=[Text.UTF8Encoding]::new($false);[Console]::InputEncoding=$utf8;[Console]::OutputEncoding=$utf8;$OutputEncoding=$utf8"
+		const utf8Setup = `$utf8=[Text.UTF8Encoding]::new($false);[Console]::InputEncoding=$utf8;[Console]::OutputEncoding=$utf8;$OutputEncoding=$utf8;$global:serverPanelPromptReady=$false;function global:prompt { if (-not $global:serverPanelPromptReady) { [Console]::Write('__SERVER_PANEL_TERMINAL_READY_51D6C2A8__'); $global:serverPanelPromptReady=$true }; "PS $($executionContext.SessionState.Path.CurrentLocation)> " }`
 		args = []string{"-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-NoExit", "-Command", utf8Setup}
 	}
 	var ptyInput, commandInput windows.Handle
@@ -117,6 +121,14 @@ func startTerminal(ctx context.Context, command string, args []string, cols, row
 		console: console,
 		process: process.Process,
 	}
+	if strings.EqualFold(filepath.Base(command), "powershell.exe") {
+		readyContext, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		if err := terminal.waitReady(readyContext); err != nil {
+			_ = terminal.Close()
+			return nil, fmt.Errorf("PowerShell pseudo console did not reach its input prompt: %w", err)
+		}
+	}
 	go func() {
 		<-ctx.Done()
 		_ = terminal.Close()
@@ -131,7 +143,100 @@ func pseudoConsoleValue(console windows.Handle) unsafe.Pointer {
 	return *(*unsafe.Pointer)(unsafe.Pointer(&console))
 }
 
-func (t *windowsTerminal) Read(value []byte) (int, error)  { return t.output.Read(value) }
+const terminalReadyMarker = "__SERVER_PANEL_TERMINAL_READY_51D6C2A8__"
+
+func (t *windowsTerminal) waitReady(ctx context.Context) error {
+	result := make(chan error, 1)
+	go func() { result <- t.readUntilReady() }()
+	select {
+	case err := <-result:
+		return err
+	case <-ctx.Done():
+		_ = t.Close()
+		return ctx.Err()
+	}
+}
+
+func (t *windowsTerminal) readUntilReady() error {
+	marker := []byte(terminalReadyMarker)
+	collected := make([]byte, 0, 4096)
+	chunk := make([]byte, 4096)
+	for {
+		n, err := t.output.Read(chunk)
+		if n > 0 {
+			collected = append(collected, chunk[:n]...)
+			if index := bytes.Index(collected, marker); index >= 0 {
+				t.initial = make([]byte, 0, len(collected)-len(marker))
+				t.initial = append(t.initial, collected[:index]...)
+				t.initial = append(t.initial, collected[index+len(marker):]...)
+				return nil
+			}
+			if len(collected) > 64*1024 {
+				return errors.New("PowerShell startup output exceeded the readiness bound")
+			}
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
+func (t *windowsTerminal) Read(value []byte) (int, error) {
+	if len(value) == 0 {
+		return 0, nil
+	}
+	marker := []byte(terminalReadyMarker)
+	for {
+		if index := bytes.Index(t.initial, marker); index >= 0 {
+			if index == 0 {
+				t.initial = t.initial[len(marker):]
+				continue
+			}
+			length := index
+			if length > len(value) {
+				length = len(value)
+			}
+			n := copy(value, t.initial[:length])
+			t.initial = t.initial[n:]
+			return n, nil
+		}
+		hold := 0
+		maxHold := len(marker) - 1
+		if maxHold > len(t.initial) {
+			maxHold = len(t.initial)
+		}
+		for size := maxHold; size > 0; size-- {
+			if bytes.Equal(t.initial[len(t.initial)-size:], marker[:size]) {
+				hold = size
+				break
+			}
+		}
+		ready := len(t.initial) - hold
+		if ready > 0 {
+			if ready > len(value) {
+				ready = len(value)
+			}
+			n := copy(value, t.initial[:ready])
+			t.initial = t.initial[n:]
+			return n, nil
+		}
+		if t.readErr != nil {
+			return 0, t.readErr
+		}
+		chunk := make([]byte, 4096)
+		n, err := t.output.Read(chunk)
+		if n > 0 {
+			t.initial = append(t.initial, chunk[:n]...)
+		}
+		if err != nil {
+			t.readErr = err
+		}
+		if n == 0 && err == nil {
+			continue
+		}
+	}
+}
+
 func (t *windowsTerminal) Write(value []byte) (int, error) { return t.input.Write(value) }
 func (t *windowsTerminal) Resize(cols, rows int) error {
 	if err := windows.ResizePseudoConsole(t.console, windows.Coord{X: int16(cols), Y: int16(rows)}); err != nil {
