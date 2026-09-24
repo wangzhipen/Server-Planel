@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -322,5 +323,103 @@ func TestStreamKeepsOrdinaryQuestionOnStreamingChatPath(t *testing.T) {
 	}
 	if payload["stream"] != true || !strings.Contains(output.String(), "ready") || !strings.Contains(output.String(), `"type":"delta"`) {
 		t.Fatalf("ordinary chat did not stream: payload=%#v output=%q", payload, output.String())
+	}
+}
+
+type errorAfterBody struct {
+	data string
+	err  error
+	sent bool
+}
+
+func (body *errorAfterBody) Read(value []byte) (int, error) {
+	if !body.sent {
+		body.sent = true
+		return copy(value, body.data), nil
+	}
+	return 0, body.err
+}
+
+func (*errorAfterBody) Close() error { return nil }
+
+func TestConsumeSSERejectsInterruptedProviderStreamAndPreservesDelta(t *testing.T) {
+	var emitted strings.Builder
+	var assistant strings.Builder
+	err := consumeSSE(strings.NewReader("data: {\"choices\":[{\"delta\":{\"content\":\"partial answer\"}}]}\n\n"), &emitted, &assistant)
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("stream without terminal marker error=%v", err)
+	}
+	if assistant.String() != "partial answer" || !strings.Contains(emitted.String(), "parti") || !strings.Contains(emitted.String(), "al answer") {
+		t.Fatalf("partial response was lost: assistant=%q events=%q", assistant.String(), emitted.String())
+	}
+}
+
+func TestStreamClassifiesProviderHTTPFailuresWithoutLeakingDetails(t *testing.T) {
+	cases := []struct {
+		name string
+		code int
+		want error
+	}{
+		{name: "authentication", code: http.StatusUnauthorized, want: ErrProviderAuth},
+		{name: "rate limit", code: http.StatusTooManyRequests, want: ErrProviderQuota},
+		{name: "upstream failure", code: http.StatusBadGateway, want: ErrProviderUnavailable},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+				writer.WriteHeader(test.code)
+				_, _ = io.WriteString(writer, "{\"error\":\"provider-secret-detail\"}")
+			}))
+			defer upstream.Close()
+			service := NewService(streamTestDB(t), Config{ProviderID: "test", BaseURL: upstream.URL, Model: "test-model", APIKey: "sk-provider-secret", AllowHTTP: true, AllowPrivate: true, HTTPClient: upstream.Client()})
+			var output strings.Builder
+			err := service.Stream(context.Background(), "user-1", ChatRequest{ProviderID: "test", Model: "test-model", Messages: []ChatMessage{{Role: "user", Content: "hello"}}}, &output)
+			if !errors.Is(err, test.want) {
+				t.Fatalf("error=%v want %v", err, test.want)
+			}
+			if strings.Contains(err.Error(), "provider-secret") {
+				t.Fatalf("provider detail leaked: %v", err)
+			}
+		})
+	}
+}
+
+func TestStreamClassifiesProviderFirstByteTimeout(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		<-request.Context().Done()
+		return nil, request.Context().Err()
+	}), Timeout: 30 * time.Millisecond}
+	service := NewService(streamTestDB(t), Config{ProviderID: "test", BaseURL: "https://192.0.2.1/v1", Model: "test-model", APIKey: "key", AllowPrivate: true, HTTPClient: client})
+	var output strings.Builder
+	err := service.Stream(context.Background(), "user-1", ChatRequest{ProviderID: "test", Model: "test-model", Messages: []ChatMessage{{Role: "user", Content: "wait"}}}, &output)
+	if !errors.Is(err, ErrProviderTimeout) {
+		t.Fatalf("first-byte timeout error=%v", err)
+	}
+}
+
+func TestStreamMapsMidResponseDisconnectToSafeFailure(t *testing.T) {
+	const partial = "partial provider response"
+	client := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+			Body: &errorAfterBody{
+				data: "data: {\"choices\":[{\"delta\":{\"content\":\"" + partial + "\"}}]}\n\n",
+				err:  errors.New("connection reset with private provider detail"),
+			},
+			Request: request,
+		}, nil
+	})}
+	service := NewService(streamTestDB(t), Config{ProviderID: "test", BaseURL: "https://192.0.2.1/v1", Model: "test-model", APIKey: "sk-private-provider-key", AllowPrivate: true, HTTPClient: client})
+	var output strings.Builder
+	err := service.Stream(context.Background(), "user-1", ChatRequest{ProviderID: "test", Model: "test-model", Messages: []ChatMessage{{Role: "user", Content: "hello"}}}, &output)
+	if !errors.Is(err, ErrProviderUnavailable) {
+		t.Fatalf("disconnect error=%v", err)
+	}
+	if strings.Contains(err.Error(), "private provider detail") || strings.Contains(err.Error(), "sk-private-provider-key") {
+		t.Fatalf("provider transport details leaked: %v", err)
+	}
+	if !strings.Contains(output.String(), "partial provider") || !strings.Contains(output.String(), " response") {
+		t.Fatalf("incremental content disappeared before failure: %q", output.String())
 	}
 }

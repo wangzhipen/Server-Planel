@@ -45,6 +45,7 @@ type Host struct {
 	Status         string    `json:"status"`
 	Installed      bool      `json:"installed"`
 	Running        bool      `json:"running"`
+	WriteReady     bool      `json:"writeReady"`
 	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
@@ -55,6 +56,7 @@ type Container struct {
 	Name        string    `json:"name"`
 	Image       string    `json:"image"`
 	Status      string    `json:"status"`
+	Managed     bool      `json:"managed"`
 	Ports       string    `json:"ports"`
 	CreatedAt   time.Time `json:"createdAt"`
 }

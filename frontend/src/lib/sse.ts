@@ -98,16 +98,26 @@ export async function readSSEStream(response: Response, onEvent: (event: SSEMess
     output += event.data;
     onEvent({ type: "event", ...event });
   };
-  while (true) {
-    const chunk = await reader.read();
-    if (chunk.done) break;
-    for (const event of parser.feed(decoder.decode(chunk.value, { stream: true }))) consume(event);
-    if (done) await reader.cancel();
-    if (done) break;
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      for (const event of parser.feed(decoder.decode(chunk.value, { stream: true }))) consume(event);
+      if (done) break;
+    }
+    if (!done) {
+      for (const event of parser.feed(decoder.decode())) consume(event);
+      for (const event of parser.finish()) consume(event);
+    }
+    return { text: output, done };
+  } finally {
+    // Callback errors (including a provider error event) must not leave the
+    // response body locked or the network stream draining in the background.
+    try {
+      await reader.cancel();
+    } catch {
+      // Preserve the original stream/callback error if the stream is already aborted.
+    }
+    reader.releaseLock();
   }
-  if (!done) {
-    for (const event of parser.feed(decoder.decode())) consume(event);
-    for (const event of parser.finish()) consume(event);
-  }
-  return { text: output, done };
 }

@@ -2406,9 +2406,29 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
   const isAdmin = agentContext.isAdmin;
   const currentSection: SettingsSection = section === "advanced" && !isAdmin ? "general" : section;
   const [value, setValue] = useState<JsonRecord>({});
+  const [webhookEndpoint, setWebhookEndpoint] = useState("");
+  const [webhookEnabled, setWebhookEnabled] = useState(false);
+  const [webhookBusy, setWebhookBusy] = useState(false);
+  const [webhookStatus, setWebhookStatus] = useState("");
+  const [webhookError, setWebhookError] = useState("");
   useEffect(() => {
     if (settings.data?.settings) setValue(settings.data.settings);
   }, [settings.data]);
+  useEffect(() => {
+    if (currentSection !== "notifications" || !isAdmin) return;
+    const controller = new AbortController();
+    void v8Api.getNotificationWebhook({ signal: controller.signal }).then((response) => {
+      if (response?.success && response.settings) {
+        setWebhookEndpoint(response.settings.endpoint || "");
+        setWebhookEnabled(Boolean(response.settings.enabled));
+        setWebhookStatus(response.settings.lastDeliveryStatus || "");
+        setWebhookError(response.settings.lastDeliveryError || "");
+      }
+    }).catch((error) => {
+      if (!controller.signal.aborted) toast(t("settings.webhookLoadFailed"), errorMessage(error, t));
+    });
+    return () => controller.abort();
+  }, [currentSection, isAdmin]);
   const settingFields = [
     { key: "defaultDir", label: t("core.settingDefaultDir"), type: "text" },
     {
@@ -2584,6 +2604,36 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
       toast(t("core.operationFailed"), errorMessage(error, t));
     }
   }
+  async function saveWebhook() {
+    setWebhookBusy(true);
+    try {
+      const response = await v8Api.saveNotificationWebhook({ enabled: webhookEnabled, endpoint: webhookEndpoint.trim() });
+      if (!response?.success) throw new Error(t("core.operationFailed"));
+      setWebhookStatus(response.settings?.lastDeliveryStatus || "");
+      setWebhookError(response.settings?.lastDeliveryError || "");
+      toast(t("settings.webhookSaved"));
+    } catch (error) {
+      toast(t("core.operationFailed"), errorMessage(error, t));
+    } finally {
+      setWebhookBusy(false);
+    }
+  }
+  async function testWebhook() {
+    setWebhookBusy(true);
+    try {
+      const response = await v8Api.testNotificationWebhook();
+      if (!response?.success) throw new Error(t("core.operationFailed"));
+      setWebhookStatus(response.settings?.lastDeliveryStatus || "success");
+      setWebhookError(response.settings?.lastDeliveryError || "");
+      toast(t("settings.webhookTestSuccess"));
+    } catch (error) {
+      setWebhookStatus("failed");
+      setWebhookError(errorMessage(error, t));
+      toast(t("settings.webhookTestFailed"), errorMessage(error, t));
+    } finally {
+      setWebhookBusy(false);
+    }
+  }
   return (
     <div className="space-y-6">
       <PageHeader
@@ -2673,8 +2723,32 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           <CardTitle>{t("settings.sections.notifications")}</CardTitle>
           <CardDescription>{t("settings.sectionDescriptions.notifications")}</CardDescription>
         </CardHeader>
-        <CardContent>
-          <a className="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground" href={appPath("/notifications")}>{t("settings.openNotifications")}</a>
+        <CardContent className="space-y-5">
+          <div className="flex flex-wrap gap-2">
+            <a className="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground" href={appPath("/notifications")}>{t("settings.openNotifications")}</a>
+          </div>
+          {isAdmin && <div className="space-y-4 rounded-lg border p-4">
+            <div>
+              <h3 className="font-medium">{t("settings.webhookTitle")}</h3>
+              <p className="mt-1 text-sm text-muted-foreground">{t("settings.webhookDescription")}</p>
+            </div>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={webhookEnabled} onChange={(event) => setWebhookEnabled(event.target.checked)} />
+              <span>{t("settings.webhookEnabled")}</span>
+            </label>
+            <label className="block space-y-1 text-sm">
+              <span className="text-muted-foreground">{t("settings.webhookEndpoint")}</span>
+              <input type="url" inputMode="url" autoComplete="off" value={webhookEndpoint} onChange={(event) => setWebhookEndpoint(event.target.value)} placeholder="http://127.0.0.1:9009/events" className="h-10 w-full rounded-md border bg-background px-3 font-mono text-sm" />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => void saveWebhook()} disabled={webhookBusy || (webhookEnabled && !webhookEndpoint.trim())}>{webhookBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{t("core.save")}</Button>
+              <Button variant="outline" onClick={() => void testWebhook()} disabled={webhookBusy || !webhookEnabled}>{webhookBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{t("settings.webhookSendTest")}</Button>
+            </div>
+            {(webhookStatus || webhookError) && <p role="status" className={`text-sm ${webhookStatus === "failed" ? "text-destructive" : "text-muted-foreground"}`}>
+              {webhookStatus === "failed" ? t("settings.webhookDeliveryFailed") : <>{t("settings.webhookLastStatus")} <code>{webhookStatus}</code></>}
+              {webhookError && <span className="ml-2">{webhookError}</span>}
+            </p>}
+          </div>}
         </CardContent>
       </Card>}
       {currentSection === "security" && <Card>

@@ -3,7 +3,12 @@ package notification
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -157,5 +162,143 @@ func TestConcurrentMarksRemainIdempotent(t *testing.T) {
 	states, err := service.List(context.Background(), "user-a")
 	if err != nil || len(states) != 1 || states[0].NotificationID != "concurrent:1" {
 		t.Fatalf("concurrent state=%#v err=%v", states, err)
+	}
+}
+
+type memorySettings struct {
+	mu     sync.Mutex
+	values map[string]string
+	err    error
+}
+
+func (m *memorySettings) Get(_ context.Context, key string) (string, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	value, ok := m.values[key]
+	return value, ok, nil
+}
+func (m *memorySettings) SetMany(_ context.Context, values map[string]string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.err != nil {
+		return m.err
+	}
+	if m.values == nil {
+		m.values = map[string]string{}
+	}
+	for key, value := range values {
+		m.values[key] = value
+	}
+	return nil
+}
+
+func TestWebhookTaskAndTestEventsDeliverOnlyToLoopback(t *testing.T) {
+	var received []WebhookTaskEvent
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" {
+			t.Errorf("unexpected webhook request: %s %s", r.Method, r.Header.Get("Content-Type"))
+		}
+		var event WebhookTaskEvent
+		if err := json.NewDecoder(r.Body).Decode(&event); err != nil {
+			t.Errorf("decode webhook: %v", err)
+		}
+		received = append(received, event)
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer server.Close()
+	service := NewService(testStore(t))
+	service.SetWebhookSettingsStore(&memorySettings{})
+	config, err := service.SaveWebhook(context.Background(), true, server.URL+"/events")
+	if err != nil || !config.Enabled || config.Endpoint != server.URL+"/events" {
+		t.Fatalf("saved webhook=%+v err=%v", config, err)
+	}
+	if err = service.TestWebhook(context.Background()); err != nil {
+		t.Fatalf("test webhook: %v", err)
+	}
+	if err = service.DeliverTaskEvent(context.Background(), WebhookTaskEvent{TaskID: "task-42", HostID: "host-7", Source: "software", Status: "failed", Progress: 100}); err != nil {
+		t.Fatalf("task webhook: %v", err)
+	}
+	if err = service.DeliverTaskEvent(context.Background(), WebhookTaskEvent{TaskID: "task-42", Status: "running"}); err != nil {
+		t.Fatalf("non-terminal event should be ignored: %v", err)
+	}
+	if len(received) != 2 || received[0].EventType != "notification.test" || received[1].EventType != "task.failed" || received[1].EventID != "task:task-42:failed" || received[1].HostID != "host-7" {
+		t.Fatalf("received events=%+v", received)
+	}
+	config, err = service.Webhook(context.Background())
+	if err != nil || config.LastDeliveryStatus != "success" || config.LastDeliveryAt == "" {
+		t.Fatalf("delivery state=%+v err=%v", config, err)
+	}
+	config, err = service.SaveWebhook(context.Background(), true, server.URL+"/events")
+	if err != nil || config.LastDeliveryStatus != "" || config.LastDeliveryAt != "" {
+		t.Fatalf("editing webhook must clear previous endpoint delivery status: state=%+v err=%v", config, err)
+	}
+}
+
+func TestWebhookDoesNotReportSuccessWhenDeliveryStatusCannotBePersisted(t *testing.T) {
+	received := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		received <- struct{}{}
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer server.Close()
+	settings := &memorySettings{}
+	service := NewService(testStore(t))
+	service.SetWebhookSettingsStore(settings)
+	if _, err := service.SaveWebhook(context.Background(), true, server.URL); err != nil {
+		t.Fatal(err)
+	}
+	settings.err = errors.New("settings database unavailable")
+	if err := service.TestWebhook(context.Background()); err == nil {
+		t.Fatal("delivery with unpersisted outcome must not report success")
+	}
+	select {
+	case <-received:
+	default:
+		t.Fatal("receiver did not accept the event before the persistence failure")
+	}
+}
+
+func TestWebhookRejectsNonLoopbackAndRecordsReceiverFailure(t *testing.T) {
+	service := NewService(testStore(t))
+	service.SetWebhookSettingsStore(&memorySettings{})
+	for _, endpoint := range []string{"https://127.0.0.1:1234/events", "http://example.com:1234/events", "http://0.0.0.0:1234/events", "http://127.0.0.1/events", "http://user:pass@127.0.0.1:1234/events", "http://127.0.0.1:1234/events?token=secret"} {
+		if _, err := service.SaveWebhook(context.Background(), true, endpoint); err != ErrInvalid {
+			t.Errorf("endpoint %q err=%v want invalid", endpoint, err)
+		}
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
+	defer server.Close()
+	if _, err := service.SaveWebhook(context.Background(), true, server.URL); err != nil {
+		t.Fatal(err)
+	}
+	err := service.TestWebhook(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "HTTP 503") {
+		t.Fatalf("test delivery err=%v", err)
+	}
+	config, readErr := service.Webhook(context.Background())
+	if readErr != nil || config.LastDeliveryStatus != "failed" || config.LastDeliveryError != "receiver returned HTTP 503" {
+		t.Fatalf("failure state=%+v err=%v", config, readErr)
+	}
+}
+
+func TestWebhookDoesNotFollowRedirect(t *testing.T) {
+	var redirected bool
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { redirected = true }))
+	defer target.Close()
+	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", target.URL)
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer redirect.Close()
+	service := NewService(testStore(t))
+	service.SetWebhookSettingsStore(&memorySettings{})
+	if _, err := service.SaveWebhook(context.Background(), true, redirect.URL); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.TestWebhook(context.Background()); err == nil {
+		t.Fatal("redirect must be a failed delivery")
+	}
+	if redirected {
+		t.Fatal("webhook followed a redirect to a different target")
 	}
 }

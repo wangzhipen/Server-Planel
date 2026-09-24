@@ -393,7 +393,7 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 	}
 	if streamErr != nil {
 		_ = s.RecordUsage(context.Background(), usageRecord{UserID: userID, ConversationID: input.ConversationID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: false, ErrorCode: "AI_PROVIDER_STREAM_FAILED", CreatedAt: s.cfg.Now().UTC()})
-		return streamErr
+		return redact(classifyProviderTransportFailure(streamErr))
 	}
 	if assistant.Len() == 0 {
 		return errors.New("AI provider returned no content")
@@ -491,7 +491,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				}
 			}); err != nil {
 				response.Body.Close()
-				return err
+				return redact(classifyProviderTransportFailure(err))
 			}
 			response.Body.Close()
 			if assistant.Len() == 0 {
@@ -1017,13 +1017,18 @@ func consumeSSEWithCallback(reader io.Reader, output io.Writer, assistant *strin
 	scanner := bufio.NewScanner(io.LimitReader(reader, maxProviderBody))
 	scanner.Buffer(make([]byte, 4096), 1<<20)
 	filter := reasoningFilter{}
+	sawDone := false
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if !strings.HasPrefix(line, "data:") {
 			continue
 		}
 		value := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-		if value == "" || value == "[DONE]" {
+		if value == "" {
+			continue
+		}
+		if value == "[DONE]" {
+			sawDone = true
 			continue
 		}
 		var payload map[string]any
@@ -1043,9 +1048,10 @@ func consumeSSEWithCallback(reader io.Reader, output io.Writer, assistant *strin
 			return err
 		}
 	}
-	if err := scanner.Err(); err != nil {
-		return err
-	}
+	scanErr := scanner.Err()
+	// Flush buffered text before reporting a truncated stream. The reasoning
+	// filter intentionally holds a short suffix to detect hidden-thought tags;
+	// without this flush the final characters of a partial answer disappear.
 	if tail := filter.Flush(); tail != "" {
 		if onContent != nil {
 			onContent()
@@ -1054,6 +1060,12 @@ func consumeSSEWithCallback(reader io.Reader, output io.Writer, assistant *strin
 		if err := writeEvent(output, streamEvent{Type: "delta", Content: tail}); err != nil {
 			return err
 		}
+	}
+	if scanErr != nil {
+		return scanErr
+	}
+	if !sawDone {
+		return io.ErrUnexpectedEOF
 	}
 	return nil
 }

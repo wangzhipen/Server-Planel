@@ -303,6 +303,9 @@ func generatedClient(hash string) string {
   function markNotificationRead(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function markAllNotificationsRead(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function markNotificationUnread(notificationID, options) { return request(pathWithID(%q, "{notificationId}", notificationID), Object.assign({}, options, { method: "DELETE" })); }
+  function getNotificationWebhook(options) { return request("/api/v8/notifications/webhook", options); }
+  function saveNotificationWebhook(payload, options) { return request("/api/v8/notifications/webhook", jsonOptions(Object.assign({}, options, { method: "PUT" }), payload)); }
+  function testNotificationWebhook(options) { return request("/api/v8/notifications/webhook/test", Object.assign({}, options, { method: "POST" })); }
   function listTransfers(options) { return request("/api/v8/transfers" + querySuffix(options && options.query), options); }
   function createTransfer(payload, options) { return request("/api/v8/transfers", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getTransfer(transferID, options) { return request(pathWithID("/api/v8/transfers/{transferId}", "{transferId}", transferID), options); }
@@ -371,6 +374,7 @@ func generatedClient(hash string) string {
     listTasks: listTasks, getTask: getTask, getTaskLogs: getTaskLogs, cancelTask: cancelTask, retryTask: retryTask,
     getSQLiteDiagnostics: getSQLiteDiagnostics,
     getNotificationReadState: getNotificationReadState, markNotificationRead: markNotificationRead, markAllNotificationsRead: markAllNotificationsRead, markNotificationUnread: markNotificationUnread,
+    getNotificationWebhook: getNotificationWebhook, saveNotificationWebhook: saveNotificationWebhook, testNotificationWebhook: testNotificationWebhook,
     listTransfers: listTransfers, createTransfer: createTransfer, getTransfer: getTransfer, startTransfer: startTransfer, resumeTransfer: resumeTransfer, cancelTransfer: cancelTransfer,
     listAudit: listAudit, getAuditRetention: getAuditRetention, pruneAuditRetention: pruneAuditRetention, listUsers: listUsers, createUser: createUser, updateUser: updateUser, resetUserPassword: resetUserPassword, deleteUser: deleteUser,
     listUserHosts: listUserHosts, grantUserHost: grantUserHost, revokeUserHost: revokeUserHost, getSettings: getSettings, saveSettings: saveSettings,
@@ -545,6 +549,9 @@ func generatedTypes(source contractSource) string {
 	b.WriteString("  markNotificationRead(payload: V8NotificationReadRequest, options?: V8RequestOptions): Promise<V8NotificationReadState>;\n")
 	b.WriteString("  markAllNotificationsRead(payload: V8NotificationReadAllRequest, options?: V8RequestOptions): Promise<V8NotificationReadState>;\n")
 	b.WriteString("  markNotificationUnread(notificationID: string, options?: V8RequestOptions): Promise<V8NotificationReadState>;\n")
+	b.WriteString("  getNotificationWebhook(options?: V8RequestOptions): Promise<V8NotificationWebhookResult>;\n")
+	b.WriteString("  saveNotificationWebhook(payload: V8NotificationWebhookInput, options?: V8RequestOptions): Promise<V8NotificationWebhookResult>;\n")
+	b.WriteString("  testNotificationWebhook(options?: V8RequestOptions): Promise<V8NotificationWebhookResult>;\n")
 	b.WriteString("  listTransfers(options?: V8RequestOptions): Promise<V8TransferList>;\n")
 	b.WriteString("  createTransfer(payload: V8TransferInput, options?: V8RequestOptions): Promise<V8TransferResult>;\n")
 	b.WriteString("  getTransfer(transferID: string, options?: V8RequestOptions): Promise<V8TransferResult>;\n")

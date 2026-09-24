@@ -362,6 +362,7 @@ func main() {
 		_ = auditService.Record(ctx, audit.Event{UserID: user.ID, Role: user.Role, Action: "transfer.relay.complete", HostID: task.SourceHostID, Target: task.ID, Outcome: outcome, Message: message})
 	}
 	settingsService := settings.NewService(settings.NewPostgresStore(database))
+	notificationService.SetWebhookSettingsStore(settingsService.Store)
 	historyRepository := monitoring.NewPrometheusHistoryRepository(prometheusClient, metricsRegistry)
 	monitorService := monitoring.NewService(&monitoring.RoutingCollector{Hosts: hostResolver, Direct: monitorCollector, Agent: &monitoring.AgentCollector{Hosts: hostResolver, Agents: agents}}, historyRepository)
 	monitorService.Hosts = hostResolver

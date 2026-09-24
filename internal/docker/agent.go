@@ -141,7 +141,9 @@ func (c *Controller) refresh(ctx context.Context, user hosts.User, hostID, expec
 	if c.Store == nil {
 		return Snapshot{}, ErrUnavailable
 	}
-	hostSnapshot := Host{DockerVersion: status.Status.Version, ComposeVersion: status.Status.ComposeVersion, Installed: status.Status.Installed, Running: status.Status.Running, Status: "not_installed", AccessMode: executor.AccessMode()}
+	accessMode := executor.AccessMode()
+	writeReady := status.Status.Running && (accessMode == "ssh" || status.Status.ManagedWriteReady)
+	hostSnapshot := Host{DockerVersion: status.Status.Version, ComposeVersion: status.Status.ComposeVersion, Installed: status.Status.Installed, Running: status.Status.Running, Status: "not_installed", AccessMode: accessMode}
 	if status.Status.Installed {
 		hostSnapshot.Status = "stopped"
 		if status.Status.Running {
@@ -156,7 +158,7 @@ func (c *Controller) refresh(ctx context.Context, user hosts.User, hostID, expec
 			return Snapshot{}, containerErr
 		}
 		for _, item := range containerResponse.Containers {
-			containers = append(containers, Container{ContainerID: item.ContainerID, Name: item.Name, Image: item.Image, Status: item.Status, Ports: item.Ports, CreatedAt: parseAgentTime(item.CreatedAt)})
+			containers = append(containers, Container{ContainerID: item.ContainerID, Name: item.Name, Image: item.Image, Status: item.Status, Managed: item.Managed, Ports: item.Ports, CreatedAt: parseAgentTime(item.CreatedAt)})
 		}
 		imageResponse, imageErr := executor.ListImages(ctx)
 		if imageErr != nil {
@@ -169,7 +171,26 @@ func (c *Controller) refresh(ctx context.Context, user hosts.User, hostID, expec
 	if err = c.Store.Replace(ctx, hostID, hostSnapshot, containers, images); err != nil {
 		return Snapshot{}, err
 	}
-	return c.Store.Snapshot(ctx, hostID)
+	snapshot, err := c.Store.Snapshot(ctx, hostID)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	// Write readiness is intentionally live and ephemeral. It is derived from
+	// the authenticated direct SSH session or the restricted Agent broker and
+	// never persisted as a potentially stale permission bit.
+	snapshot.Host.WriteReady = writeReady
+	// Managed is a live Docker label result, not persisted state. Overlay the
+	// current authenticated listing after the durable snapshot read so UI write
+	// controls never rely on stale or user-supplied ownership metadata.
+	for i := range snapshot.Containers {
+		for _, current := range containers {
+			if snapshot.Containers[i].ContainerID == current.ContainerID {
+				snapshot.Containers[i].Managed = current.Managed
+				break
+			}
+		}
+	}
+	return snapshot, nil
 }
 
 func (c *Controller) executor(ctx context.Context, user hosts.User, hostID string) (DockerExecutor, hosts.Host, error) {

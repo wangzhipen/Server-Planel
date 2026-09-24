@@ -17,6 +17,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
+	"github.com/dapenginfo/server-panel-v4/internal/dockerbroker"
 )
 
 const maxDockerOutput = 512 << 10
@@ -34,6 +35,14 @@ func runDockerRequest(ctx context.Context, request protocol.DockerRequest) proto
 	}
 	if strings.EqualFold(strings.TrimSpace(request.Action), "status") {
 		return dockerStatus(ctx)
+	}
+	if action := strings.ToLower(strings.TrimSpace(request.Action)); action != "health_http" && action != "health_tcp" {
+		if response, handled := dockerbroker.Request(ctx, dockerbroker.SocketPath, request); handled {
+			return response
+		}
+	}
+	if dockerbroker.IsMutation(request.Action) {
+		return protocol.DockerResponse{Error: "restricted Docker broker is unavailable"}
 	}
 	if strings.EqualFold(strings.TrimSpace(request.Action), "compose_install") {
 		return installCompose(ctx)
@@ -221,6 +230,9 @@ func agentComposePathValid(request protocol.DockerRequest) bool {
 }
 
 func dockerStatus(ctx context.Context) protocol.DockerResponse {
+	if response, handled := dockerbroker.Request(ctx, dockerbroker.SocketPath, protocol.DockerRequest{Action: "status"}); handled {
+		return response
+	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		return protocol.DockerResponse{Success: false, Status: protocol.DockerStatus{Installed: false}, Error: "docker is not installed"}
 	}

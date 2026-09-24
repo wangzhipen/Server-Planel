@@ -472,13 +472,31 @@ func ParseContainers(value string) []protocol.DockerContainer {
 			Status    string `json:"Status"`
 			Ports     string `json:"Ports"`
 			CreatedAt string `json:"CreatedAt"`
+			Labels    string `json:"Labels"`
 		}
 		if json.Unmarshal([]byte(line), &row) != nil || row.ID == "" {
 			continue
 		}
-		items = append(items, protocol.DockerContainer{ContainerID: row.ID, Name: row.Names, Image: row.Image, Status: row.Status, Ports: row.Ports, CreatedAt: row.CreatedAt})
+		items = append(items, protocol.DockerContainer{ContainerID: row.ID, Name: row.Names, Image: row.Image, Status: row.Status, Managed: dockerPanelManaged(row.Labels), Ports: row.Ports, CreatedAt: row.CreatedAt})
 	}
 	return items
+}
+
+func dockerPanelManaged(labels string) bool {
+	managed, owner := false, false
+	for _, label := range strings.Split(labels, ",") {
+		key, value, found := strings.Cut(strings.TrimSpace(label), "=")
+		if !found {
+			continue
+		}
+		switch strings.TrimSpace(key) {
+		case "com.server-panel.managed":
+			managed = strings.TrimSpace(value) == "true"
+		case "com.server-panel.owner":
+			owner = strings.TrimSpace(value) == "server-panel"
+		}
+	}
+	return managed && owner
 }
 
 func ParseImages(value string) []protocol.DockerImage {

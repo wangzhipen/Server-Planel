@@ -19,6 +19,7 @@ type dockerReadinessSnapshotter interface {
 func applyDockerReadiness(ctx context.Context, probe dockerReadinessSnapshotter, actor hosts.User, hostID string, available map[string]bool) {
 	delete(available, "docker")
 	delete(available, "compose")
+	delete(available, "docker.write")
 	if probe == nil || strings.TrimSpace(hostID) == "" {
 		return
 	}
@@ -27,6 +28,9 @@ func applyDockerReadiness(ctx context.Context, probe dockerReadinessSnapshotter,
 		return
 	}
 	available["docker"] = true
+	if snapshot.Host.WriteReady {
+		available["docker.write"] = true
+	}
 	if strings.TrimSpace(snapshot.Host.ComposeVersion) != "" {
 		available["compose"] = true
 	}

@@ -100,13 +100,13 @@ func mapDockerTask(task taskcenter.Task) map[string]any {
 func mapDockerSnapshot(snapshot core.Snapshot) generated.V8DockerSnapshot {
 	containers := make([]generated.V8DockerContainer, 0, len(snapshot.Containers))
 	for _, item := range snapshot.Containers {
-		containers = append(containers, generated.V8DockerContainer{ID: item.ID, HostID: item.HostID, ContainerID: item.ContainerID, Name: item.Name, Image: item.Image, Status: item.Status, Ports: item.Ports})
+		containers = append(containers, generated.V8DockerContainer{ID: item.ID, HostID: item.HostID, ContainerID: item.ContainerID, Name: item.Name, Image: item.Image, Status: item.Status, Ports: item.Ports, Managed: item.Managed})
 	}
 	images := make([]generated.V8DockerImage, 0, len(snapshot.Images))
 	for _, item := range snapshot.Images {
 		images = append(images, generated.V8DockerImage{ID: item.ID, HostID: item.HostID, ImageID: item.ImageID, Repository: item.Repository, Tag: item.Tag, Size: item.Size})
 	}
-	return generated.V8DockerSnapshot{Success: true, Source: snapshot.Host.AccessMode, AccessMode: snapshot.Host.AccessMode, Host: generated.V8DockerHost{ID: snapshot.Host.ID, HostID: snapshot.Host.HostID, DockerVersion: snapshot.Host.DockerVersion, ComposeVersion: snapshot.Host.ComposeVersion, AccessMode: snapshot.Host.AccessMode, Status: snapshot.Host.Status, Installed: snapshot.Host.Installed, Running: snapshot.Host.Running}, Containers: containers, Images: images}
+	return generated.V8DockerSnapshot{Success: true, Source: snapshot.Host.AccessMode, AccessMode: snapshot.Host.AccessMode, Host: generated.V8DockerHost{ID: snapshot.Host.ID, HostID: snapshot.Host.HostID, DockerVersion: snapshot.Host.DockerVersion, ComposeVersion: snapshot.Host.ComposeVersion, AccessMode: snapshot.Host.AccessMode, Status: snapshot.Host.Status, Installed: snapshot.Host.Installed, Running: snapshot.Host.Running, WriteReady: snapshot.Host.WriteReady}, Containers: containers, Images: images}
 }
 
 func writeDockerServiceError(c *gin.Context, err error) {

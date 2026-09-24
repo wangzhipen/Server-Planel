@@ -48,6 +48,16 @@ func TestSSHExecutorInspectAndLogsRemainSecretFreeAndBounded(t *testing.T) {
 	}
 }
 
+func TestParseContainersMarksOnlyPanelOwnedLabelPair(t *testing.T) {
+	rows := `{"ID":"a1","Names":"panel-app","Image":"nginx","Status":"Up 1 minute","Labels":"com.server-panel.managed=true,com.server-panel.owner=server-panel"}
+{"ID":"a2","Names":"lookalike","Image":"nginx","Status":"Up 1 minute","Labels":"com.server-panel.managed=true,com.server-panel.owner=other"}
+{"ID":"a3","Names":"unmarked","Image":"nginx","Status":"Up 1 minute","Labels":""}`
+	items := ParseContainers(rows)
+	if len(items) != 3 || !items[0].Managed || items[1].Managed || items[2].Managed {
+		t.Fatalf("managed labels parsed incorrectly: %+v", items)
+	}
+}
+
 func TestExecuteRequestDispatchesThroughDockerExecutorInterface(t *testing.T) {
 	fake := &recordingExecutor{}
 	if _, err := executeRequest(context.Background(), fake, protocol.DockerRequest{Action: "status"}); err != nil || fake.last != "status" {

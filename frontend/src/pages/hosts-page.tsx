@@ -3,6 +3,7 @@ import {
   Activity,
   Cpu,
   HardDrive,
+  KeyRound,
   Loader2,
   MemoryStick,
   Pencil,
@@ -78,7 +79,9 @@ export function HostsPage({
   const [editing, setEditing] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
-  const [hostActionBusy, setHostActionBusy] = useState<"save" | "delete" | null>(null);
+  const [hostActionBusy, setHostActionBusy] = useState<"save" | "delete" | "credential" | null>(null);
+  const [showCredentialForm, setShowCredentialForm] = useState(false);
+  const [credentialDraft, setCredentialDraft] = useState({ username: "", password: "", privateKey: "" });
   const hosts = useV8Query(
     (signal) =>
       v8Api
@@ -105,6 +108,9 @@ export function HostsPage({
   const selectedHost = hosts.data?.hosts.find(
     (host) => host.id === selectedHostId,
   );
+  const duplicateAddressHosts = !editing && draft.address.trim()
+    ? hosts.data?.hosts.filter((host) => host.address.trim().toLowerCase() === draft.address.trim().toLowerCase()) || []
+    : [];
   const capabilities = useV8Query(
     (signal) =>
       selectedHostId
@@ -157,12 +163,55 @@ export function HostsPage({
         }),
         t("core.operationFailed"),
       );
-      setSelectedHostId(response.host.id);
+      const createdHostId = response.host.id;
+      setSelectedHostId(createdHostId);
       setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "" });
-      toast(t("core.hostAdded"));
       hosts.reload();
+      if (draft.connectionMode === "direct") {
+        try {
+          const result = requireSuccess(
+            await v8Api.getHostCapabilities(createdHostId),
+            t("core.operationFailed"),
+          );
+          if (result.agent?.status !== "online") {
+            throw new Error(result.agent?.status || t("hosts.testUnavailable"));
+          }
+          toast(t("core.hostAdded"), t("hosts.testPassed"));
+          onNavigate(`/hosts/${encodeURIComponent(createdHostId)}/overview`);
+        } catch (error) {
+          toast(t("hosts.savedConnectionFailed"), errorMessage(error, t));
+        }
+      } else {
+        toast(t("core.hostAdded"));
+      }
     } catch (error) {
       toast(t("core.operationFailed"), errorMessage(error, t));
+    } finally {
+      setHostActionBusy(null);
+    }
+  }
+
+  async function createCredential() {
+    if (hostActionBusy || !credentialDraft.username.trim() || (!credentialDraft.password && !credentialDraft.privateKey.trim())) return;
+    setHostActionBusy("credential");
+    try {
+      const response = requireSuccess(
+        await v8Api.createCredential({
+          username: credentialDraft.username.trim(),
+          password: credentialDraft.password,
+          privateKey: credentialDraft.privateKey,
+        }),
+        t("core.operationFailed"),
+      );
+      const credentialId = response.credential?.id;
+      if (!credentialId) throw new Error(t("core.operationFailed"));
+      setDraft((value) => ({ ...value, connectionMode: "direct", credentialId }));
+      setCredentialDraft({ username: "", password: "", privateKey: "" });
+      setShowCredentialForm(false);
+      credentials.reload();
+      toast(t("hosts.credentialSaved"), t("hosts.credentialSavedHint"));
+    } catch (error) {
+      toast(t("hosts.credentialSaveFailed"), errorMessage(error, t));
     } finally {
       setHostActionBusy(null);
     }
@@ -303,6 +352,7 @@ export function HostsPage({
               onSubmit={editing ? saveHost : createHost}
             >
               <input
+                required
                 value={draft.name}
                 onChange={(event) =>
                   setDraft((value) => ({ ...value, name: event.target.value }))
@@ -310,6 +360,13 @@ export function HostsPage({
                 placeholder={t("core.host")}
                 className="h-10 rounded-md border bg-background px-3 text-sm"
               />
+              {duplicateAddressHosts.length > 0 && (
+                <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200 md:col-span-4" role="status">
+                  {t("hosts.duplicateAddressHint", {
+                    names: duplicateAddressHosts.map((host) => host.name || host.id).join(", "),
+                  })}
+                </p>
+              )}
               <input
                 required
                 value={draft.address}
@@ -324,12 +381,14 @@ export function HostsPage({
               />
               <select
                 value={draft.connectionMode}
-                onChange={(event) =>
-                  setDraft((value) => ({
-                    ...value,
-                    connectionMode: event.target.value,
-                  }))
-                }
+                onChange={(event) => {
+                  const connectionMode = event.target.value;
+                  setDraft((value) => ({ ...value, connectionMode, credentialId: connectionMode === "direct" ? value.credentialId : "" }));
+                  if (connectionMode !== "direct") {
+                    setCredentialDraft({ username: "", password: "", privateKey: "" });
+                    setShowCredentialForm(false);
+                  }
+                }}
                 className="h-10 rounded-md border bg-background px-3 text-sm"
               >
                 <option value="agent">{t("hosts.agentMode")}</option>
@@ -337,7 +396,7 @@ export function HostsPage({
               </select>
               {draft.connectionMode === "direct" && (
                 <select
-                  required
+                  required={!editing}
                   value={draft.credentialId}
                   onChange={(event) =>
                     setDraft((value) => ({ ...value, credentialId: event.target.value }))
@@ -346,15 +405,51 @@ export function HostsPage({
                   className="h-10 rounded-md border bg-background px-3 text-sm"
                 >
                   <option value="">{t("hosts.credential")}</option>
-                  {credentials.data?.credentials.map((credential) => (
+                  {credentials.data?.credentials.filter((credential) => credential.configured).map((credential) => (
                     <option key={credential.id} value={credential.id}>
                       {credential.displayName || credential.id}
                     </option>
                   ))}
                 </select>
               )}
+              {draft.connectionMode === "direct" && (
+                <div className="space-y-2 md:col-span-4">
+                  <Button type="button" size="sm" variant="outline" onClick={() => { if (showCredentialForm) setCredentialDraft({ username: "", password: "", privateKey: "" }); setShowCredentialForm(!showCredentialForm); }}>
+                    <KeyRound className="h-4 w-4" />
+                    {showCredentialForm ? t("hosts.hideCredentialForm") : t("hosts.addCredential")}
+                  </Button>
+                  {showCredentialForm && (
+                    <div className="space-y-3 rounded-lg border border-border/70 bg-muted/20 p-3">
+                      <p className="text-xs text-muted-foreground">{t("hosts.credentialFormHint")}</p>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <label className="space-y-1 text-xs">
+                          <span>{t("hosts.credentialUsername")}</span>
+                          <input autoComplete="username" value={credentialDraft.username} onChange={(event) => setCredentialDraft((value) => ({ ...value, username: event.target.value }))} className="h-9 w-full rounded-md border bg-background px-3 text-sm" />
+                        </label>
+                        <label className="space-y-1 text-xs">
+                          <span>{t("hosts.credentialPassword")}</span>
+                          <input type="password" autoComplete="new-password" value={credentialDraft.password} onChange={(event) => setCredentialDraft((value) => ({ ...value, password: event.target.value }))} className="h-9 w-full rounded-md border bg-background px-3 text-sm" />
+                        </label>
+                      </div>
+                      <label className="block space-y-1 text-xs">
+                        <span>{t("hosts.credentialPrivateKey")}</span>
+                        <textarea autoComplete="off" rows={3} value={credentialDraft.privateKey} onChange={(event) => setCredentialDraft((value) => ({ ...value, privateKey: event.target.value }))} className="w-full rounded-md border bg-background px-3 py-2 font-mono text-xs" />
+                      </label>
+                      <div className="flex gap-2">
+                        <Button type="button" size="sm" disabled={hostActionBusy !== null || !credentialDraft.username.trim() || (!credentialDraft.password && !credentialDraft.privateKey.trim())} onClick={() => void createCredential()}>
+                          {hostActionBusy === "credential" && <Loader2 className="h-4 w-4 animate-spin" />}
+                          {t("hosts.saveCredential")}
+                        </Button>
+                        <Button type="button" size="sm" variant="ghost" disabled={hostActionBusy !== null} onClick={() => { setCredentialDraft({ username: "", password: "", privateKey: "" }); setShowCredentialForm(false); }}>
+                          {t("common.cancel")}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="flex gap-2">
-                <Button type="submit" disabled={hostActionBusy === "save"}>
+                <Button type="submit" disabled={hostActionBusy !== null}>
                   {hostActionBusy === "save" && <Loader2 className="h-4 w-4 animate-spin" />}
                   {editing ? t("core.save") : t("core.create")}
                 </Button>

@@ -15,6 +15,9 @@ DATA=/var/lib/server-panel
 ENV_FILE=/etc/server-panel.env
 PANEL_BIN=${PANEL_BIN:-./server-panel}
 AGENT_BIN=${AGENT_BIN:-./server-panel-agent}
+DOCKER_BROKER_BIN=${DOCKER_BROKER_BIN:-./server-panel-docker-broker}
+DOCKER_BROKER_UNIT=${DOCKER_BROKER_UNIT:-./deploy/systemd/server-panel-docker-broker.service}
+DOCKER_BROKER_INSTALLER=${DOCKER_BROKER_INSTALLER:-./deploy/agent/install-docker-broker.sh}
 PANELCTL_BIN=${PANELCTL_BIN:-./server-panelctl}
 WEB_DIR=${WEB_DIR:-./web}
 SCHEMA_VERSION=${SCHEMA_VERSION:-10}
@@ -58,6 +61,10 @@ echo "backup written to $BACKUP_DIR"
 install -d -m 755 "$STAGE_DIR"
 install -m 755 "$PANEL_BIN" "$STAGE_DIR/server-panel"
 install -m 755 "$AGENT_BIN" "$STAGE_DIR/server-panel-agent"
+install -m 755 "$DOCKER_BROKER_BIN" "$STAGE_DIR/server-panel-docker-broker"
+install -d -m 755 "$STAGE_DIR/deploy/agent" "$STAGE_DIR/deploy/systemd"
+install -m 755 "$DOCKER_BROKER_INSTALLER" "$STAGE_DIR/deploy/agent/install-docker-broker.sh"
+install -m 644 "$DOCKER_BROKER_UNIT" "$STAGE_DIR/deploy/systemd/server-panel-docker-broker.service"
 install -m 755 "$PANELCTL_BIN" "$STAGE_DIR/server-panelctl"
 # Keep the root-owned helper target stable across atomic release switches. Do
 # not overwrite it until the new Panel has passed health/ready; otherwise a
@@ -66,6 +73,8 @@ install -d -m 755 "$STAGE_DIR/web"
 cp -r "$WEB_DIR/." "$STAGE_DIR/web/"
 printf '%s\n' "$RUNTIME_VERSION" > "$STAGE_DIR/VERSION"
 binary_hash=$(sha256sum "$STAGE_DIR/server-panel" | awk '{print $1}')
+agent_hash=$(sha256sum "$STAGE_DIR/server-panel-agent" | awk '{print $1}')
+docker_broker_hash=$(sha256sum "$STAGE_DIR/server-panel-docker-broker" | awk '{print $1}')
 frontend_hash=$(sed -n 's/.*"assetHash": *"\([^"]*\)".*/\1/p' "$STAGE_DIR/web/static/frontend-manifest.json")
 contract_hash=$(sed -n 's/.*"apiContractHash": *"\([^"]*\)".*/\1/p' "$STAGE_DIR/web/static/frontend-manifest.json")
 feature_hash=$(sed -n 's/.*"featureManifestHash": *"\([^"]*\)".*/\1/p' "$STAGE_DIR/web/static/frontend-manifest.json")
@@ -73,7 +82,7 @@ feature_hash=$(sed -n 's/.*"featureManifestHash": *"\([^"]*\)".*/\1/p' "$STAGE_D
 contract_version=$(sed -n 's/.*version:\"\([^\"]*\)\".*/\1/p' "$STAGE_DIR/web/static/generated/api-contract.js")
 [ -n "$contract_version" ] || { echo "contract version unavailable" >&2; exit 1; }
 cat > "$STAGE_DIR/release-manifest.json" <<EOF
-{"version":"$RUNTIME_VERSION","binaryHash":"$binary_hash","frontendHash":"$frontend_hash","contractHash":"$contract_hash","featureManifestHash":"$feature_hash","schemaVersion":$SCHEMA_VERSION,"agentProtocol":"v8","contractVersion":"$contract_version","buildTime":"$STAMP"}
+{"version":"$RUNTIME_VERSION","binaryHash":"$binary_hash","agentBinaryHash":"$agent_hash","dockerBrokerHash":"$docker_broker_hash","frontendHash":"$frontend_hash","contractHash":"$contract_hash","featureManifestHash":"$feature_hash","schemaVersion":$SCHEMA_VERSION,"agentProtocol":"v8","contractVersion":"$contract_version","buildTime":"$STAMP"}
 EOF
 chmod 644 "$STAGE_DIR/VERSION" "$STAGE_DIR/release-manifest.json"
 chown -R server-panel:server-panel "$STAGE_DIR"

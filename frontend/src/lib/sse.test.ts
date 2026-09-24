@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseSSEText } from "./sse";
+import { parseSSEText, readSSEStream } from "./sse";
 
 describe("SSE parser", () => {
   it("supports multiline data and named events", () => {
@@ -12,5 +12,20 @@ describe("SSE parser", () => {
 
   it("preserves ids and retry values and recognizes done data", () => {
     expect(parseSSEText("id: 7\nretry: 1000\ndata: [DONE]\n\n")).toEqual([{ event: "message", data: "[DONE]", id: "7", retry: 1000 }]);
+  });
+
+  it("cancels and releases a stream when an event callback fails", async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("data: {\"type\":\"error\"}\n\n"));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    await expect(readSSEStream(new Response(body), () => { throw new Error("provider failed"); }))
+      .rejects.toThrow("provider failed");
+    expect(cancelled).toBe(true);
   });
 });

@@ -160,6 +160,22 @@ routes:
     path: /api/v8/notifications/read/{notificationId}
     response: V8NotificationReadState
     permission: authenticated
+  - name: notifications.webhook.get
+    method: GET
+    path: /api/v8/notifications/webhook
+    response: V8NotificationWebhookResult
+    permission: admin
+  - name: notifications.webhook.save
+    method: PUT
+    path: /api/v8/notifications/webhook
+    request: V8NotificationWebhookInput
+    response: V8NotificationWebhookResult
+    permission: admin
+  - name: notifications.webhook.test
+    method: POST
+    path: /api/v8/notifications/webhook/test
+    response: V8NotificationWebhookResult
+    permission: admin
 schema:
   V8Features:
     fields:
@@ -260,6 +276,21 @@ schema:
   V8NotificationReadAllRequest:
     fields:
       notificationIds: string[]
+  V8NotificationWebhookInput:
+    fields:
+      enabled: boolean
+      endpoint: string
+  V8NotificationWebhookResult:
+    fields:
+      success: boolean
+      settings: V8NotificationWebhookSettings
+  V8NotificationWebhookSettings:
+    fields:
+      enabled: boolean
+      endpoint: string
+      lastDeliveryAt: string?
+      lastDeliveryStatus: string?
+      lastDeliveryError: string?
   V8SQLiteDiagnostics:
     fields:
       success: boolean

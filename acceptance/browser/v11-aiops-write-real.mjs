@@ -77,7 +77,7 @@ try {
       {
         tool: "docker.container.create",
         targetHostId: hostId,
-        arguments: { containerName, imageRef: "redis:7-alpine", cpuMilli: 100, memoryMiB: 64 },
+        arguments: { containerName, imageRef: "alpine:3.20", cpuMilli: 100, memoryMiB: 64 },
         verification: "docker.container.list",
         verificationArguments: { containerName },
       },
@@ -125,6 +125,15 @@ try {
 } catch (error) {
   executionError = error;
 } finally {
+  if (!createdContainerId) {
+    // A transport interruption can hide a completed create task. Reconcile by
+    // the unique generated name before cleanup; never re-submit the write.
+    try {
+      const latest = await api(`/api/v8/hosts/${encodeURIComponent(hostId)}/docker`);
+      const matching = containers(latest.body).find((container) => String(container.name || "").replace(/^\//, "") === containerName);
+      if (latest.status === 200 && latest.body?.success === true && matching?.containerId) createdContainerId = String(matching.containerId);
+    } catch { /* preserve the original failure and require operator attention */ }
+  }
   if (createdContainerId) {
     try {
       const remove = await api(`/api/v8/hosts/${encodeURIComponent(hostId)}/docker`, {

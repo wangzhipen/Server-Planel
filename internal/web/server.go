@@ -200,6 +200,7 @@ type Server struct {
 	v8WSRateLimit       *v8server.RateLimiter
 	v8AgentRateLimit    *v8server.RateLimiter
 	moduleReadiness     *aireadiness.Registry
+	notificationSlots   chan struct{}
 }
 
 func NewServer(services Services) *Server {
@@ -518,7 +519,7 @@ func NewServer(services Services) *Server {
 	if manifestFS == nil && strings.TrimSpace(services.StaticDir) != "" {
 		manifestFS = os.DirFS(services.StaticDir)
 	}
-	server := &Server{services: services, mux: http.NewServeMux(), staticFS: staticFS, runtimeMeta: meta, runtimeEvents: runtimecontract.NewBroker(), runtimeShutdown: make(chan struct{}), v8WSRateLimit: v8server.NewRateLimiter(120, time.Minute), v8AgentRateLimit: v8server.NewRateLimiter(240, time.Minute), frontendManifestOK: validateFrontendManifest(manifestFS, meta), moduleReadiness: readiness}
+	server := &Server{services: services, mux: http.NewServeMux(), staticFS: staticFS, runtimeMeta: meta, runtimeEvents: runtimecontract.NewBroker(), runtimeShutdown: make(chan struct{}), v8WSRateLimit: v8server.NewRateLimiter(120, time.Minute), v8AgentRateLimit: v8server.NewRateLimiter(240, time.Minute), frontendManifestOK: validateFrontendManifest(manifestFS, meta), moduleReadiness: readiness, notificationSlots: make(chan struct{}, 8)}
 	if services.TaskCenter != nil {
 		services.TaskCenter.OnEvent = func(ctx context.Context, event taskcenter.LifecycleEvent) {
 			eventType := runtimecontract.RuntimeEventTaskProgress
@@ -535,6 +536,28 @@ func NewServer(services Services) *Server {
 				}
 			}
 			server.publishRuntimeEventDetailed(runtimecontract.Event{UserID: event.UserID, Type: eventType, Resource: string(event.Source), HostID: event.HostID, TaskID: event.TaskID, Data: map[string]any{"status": event.Status, "progress": event.Progress}})
+			if !event.Created && (event.Status == taskcenter.Success || event.Status == taskcenter.Failed || event.Status == taskcenter.Cancelled || event.Status == taskcenter.Interrupted) && server.services.Notifications != nil {
+				select {
+				case server.notificationSlots <- struct{}{}:
+					go func(event taskcenter.LifecycleEvent) {
+						defer func() { <-server.notificationSlots }()
+						ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+						defer cancel()
+						delivery := notification.WebhookTaskEvent{TaskID: event.TaskID, HostID: event.HostID, Source: string(event.Source), Status: string(event.Status), Progress: event.Progress, CreatedAt: time.Now().UTC()}
+						err := server.services.Notifications.DeliverTaskEvent(ctx, delivery)
+						if errors.Is(err, notification.ErrWebhookDisabled) {
+							return
+						}
+						outcome := "success"
+						if err != nil {
+							outcome = "failed"
+						}
+						audit.RecordBestEffort(ctx, server.services.Audit, audit.Event{UserID: event.UserID, Username: "system", Role: "system", Action: "notification.webhook.delivery", Target: "task:" + event.TaskID, Outcome: outcome, Message: "task event webhook delivery " + outcome})
+					}(event)
+				default:
+					log.Printf("notification webhook delivery skipped: bounded worker capacity exhausted")
+				}
+			}
 		}
 	}
 	server.routes()
@@ -701,7 +724,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterSessionRoutes(gateway.API(), v8api.NewSessionHandler())
 	v8api.RegisterWorkflowRoutes(gateway.API(), v8api.NewWorkflowHandler(s.services.TaskCenter, s.services.Transfers, s.services.TransferCoordinator, s.services.Auth, s.services.Hosts, s.services.Audit, s.services.Settings))
 	v8api.RegisterDiagnosticsRoutes(gateway.API(), v8api.NewDiagnosticsHandler(s.services.Database, s.services.DatabasePath))
-	v8api.RegisterNotificationRoutes(gateway.API(), v8api.NewNotificationHandler(s.services.Notifications))
+	v8api.RegisterNotificationRoutes(gateway.API(), v8api.NewNotificationHandler(s.services.Notifications, s.services.Audit))
 	v8api.RegisterSoftwareRoutes(gateway.API(), v8api.NewSoftwareHandler(s.services.Software))
 	v8api.RegisterDatabaseRoutes(gateway.API(), v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter))
 	v8api.RegisterDesktopRoutes(gateway.API(), v8api.NewDesktopHandler(s.services.RemoteDesktop))
@@ -800,6 +823,9 @@ func v8RoutePermission(path, method string) (string, bool) {
 	}
 	if path == "/api/v8/notifications/read-state" && method == http.MethodGet || path == "/api/v8/notifications/read" && method == http.MethodPost || path == "/api/v8/notifications/read-all" && method == http.MethodPost {
 		return "authenticated", true
+	}
+	if (path == "/api/v8/notifications/webhook" && (method == http.MethodGet || method == http.MethodPut)) || (path == "/api/v8/notifications/webhook/test" && method == http.MethodPost) {
+		return "admin", true
 	}
 	if strings.HasPrefix(path, "/api/v8/notifications/read/") && method == http.MethodDelete {
 		return "authenticated", strings.TrimPrefix(path, "/api/v8/notifications/read/") != ""

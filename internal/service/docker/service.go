@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
@@ -129,6 +130,9 @@ func (s *Service) SubmitMutation(ctx context.Context, actor hosts.User, hostID s
 	if err = s.tasks.Run(ctx, task, func(workCtx context.Context) error {
 		return s.executeAndVerify(workCtx, actor, task, mode, request)
 	}); err != nil {
+		persistCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_, _ = s.tasks.Transition(persistCtx, task.UserID, "admin", task.ID, taskcenter.Failed, "Docker task could not start")
 		return taskcenter.Task{}, err
 	}
 	return task, nil

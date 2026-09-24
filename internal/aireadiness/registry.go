@@ -285,6 +285,16 @@ func (r *Registry) ToolAvailable(ctx context.Context, userID, role, hostID strin
 	if tool.HostRequired && strings.TrimSpace(hostID) == "" {
 		return false
 	}
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(tool.Name)), "docker.") && !tool.ReadOnly {
+		if hostID == "" || r.probe == nil {
+			return false
+		}
+		key := strings.Join([]string{userID, role, strings.TrimSpace(hostID)}, "\x00")
+		snapshot := r.probed(ctx, key, userID, role, strings.TrimSpace(hostID))
+		if !snapshot.Online || !snapshot.Capabilities["docker.write"] {
+			return false
+		}
+	}
 	return true
 }
 

@@ -1,0 +1,27 @@
+[Unit]
+Description=Server Panel restricted Docker broker
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+User=root
+Group=panel-docker-broker
+SupplementaryGroups=docker
+UMask=0007
+RuntimeDirectory=server-panel-docker-broker
+RuntimeDirectoryMode=0750
+EnvironmentFile=/etc/server-panel-docker-broker.env
+ExecStart=/usr/local/sbin/server-panel-docker-broker --socket /run/server-panel-docker-broker/broker.sock --agent-user=${PANEL_AGENT_USER} --docker=${PANEL_DOCKER_BINARY}
+Restart=on-failure
+RestartSec=2
+CapabilityBoundingSet=
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectHome=true
+ProtectSystem=full
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

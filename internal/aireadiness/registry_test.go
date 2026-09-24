@@ -66,3 +66,32 @@ func TestMissingRequiredToolIsUnavailable(t *testing.T) {
 		t.Fatalf("missing docker tool readiness = %#v, want unavailable with one missing tool", item)
 	}
 }
+
+func TestDockerMutationToolRequiresLiveBrokerWriteReadiness(t *testing.T) {
+	var mutation, readOnly mcp.ToolDefinition
+	for _, tool := range sourceFromBuiltins().tools {
+		if tool.Name == "docker.container.create" {
+			mutation = tool
+		}
+		if tool.Name == "docker.container.list" {
+			readOnly = tool
+		}
+	}
+	for name, writeReady := range map[string]bool{"broker unavailable": false, "broker ready": true} {
+		t.Run(name, func(t *testing.T) {
+			registry := NewRegistry(sourceFromBuiltins(), Options{Services: map[string]bool{"docker": true, "ai_mcp": true}, Runtime: true, Audit: true, Probe: func(context.Context, string, string, string) (HostSnapshot, error) {
+				caps := map[string]bool{"docker": true}
+				if writeReady {
+					caps["docker.write"] = true
+				}
+				return HostSnapshot{Present: true, Online: true, Capabilities: caps}, nil
+			}})
+			if !registry.ToolAvailable(context.Background(), "admin-1", "admin", "host-1", readOnly) {
+				t.Fatal("read-only Docker tool unexpectedly hidden")
+			}
+			if actual := registry.ToolAvailable(context.Background(), "admin-1", "admin", "host-1", mutation); actual != writeReady {
+				t.Fatalf("mutation availability=%v want %v", actual, writeReady)
+			}
+		})
+	}
+}

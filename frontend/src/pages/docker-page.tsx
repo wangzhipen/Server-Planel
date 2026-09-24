@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Box,
   Container,
@@ -72,6 +72,10 @@ export function DockerPage({
   const { toast } = useToast();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const activeHostId = preferredHostId || selectedHostId;
+  const activeHostIdRef = useRef(activeHostId);
+  useEffect(() => {
+    activeHostIdRef.current = activeHostId;
+  }, [activeHostId]);
   const hosts = useV8Query(
     (signal) =>
       v8Api
@@ -109,10 +113,11 @@ export function DockerPage({
   const [selectedImage, setSelectedImage] = useState("");
   const [composeFile, setComposeFile] = useState("");
   const [acceptanceName, setAcceptanceName] = useState("");
-  const [acceptanceImage, setAcceptanceImage] = useState("redis:7-alpine");
+  const [acceptanceImage, setAcceptanceImage] = useState("alpine:3.20");
   const [acceptanceCPU, setAcceptanceCPU] = useState(100);
   const [acceptanceMemory, setAcceptanceMemory] = useState(64);
   const [activeTaskId, setActiveTaskId] = useState("");
+  const [activeTaskHostId, setActiveTaskHostId] = useState("");
   const [acting, setActing] = useState(false);
   const logs = useV8Query(
     (signal) =>
@@ -218,6 +223,12 @@ export function DockerPage({
     },
   );
   const host = snapshot.data?.host;
+  const canMutateAny = connectionMode === "direct" && Boolean(host?.running);
+  const canManagePanelContainers = connectionMode === "direct"
+    ? Boolean(host?.running)
+    : Boolean(host?.writeReady);
+  const canManageContainer = (container: { managed?: boolean }) =>
+    canMutateAny || (Boolean(container.managed) && canManagePanelContainers);
 
   const networks = useV8Query(
     (signal) =>
@@ -276,6 +287,7 @@ export function DockerPage({
     confirm = false,
   ) {
     if (!activeHostId || !effectiveHostReady) return;
+    const operationHostId = activeHostId;
     setActing(true);
     try {
       const payload: V8DockerAction = {
@@ -296,7 +308,7 @@ export function DockerPage({
         volumeName: "",
       };
       const result = requireSuccess(
-        await v8Api.dockerAction(activeHostId, payload),
+        await v8Api.dockerAction(operationHostId, payload),
         t("core.operationFailed"),
       );
       const response = result.response as Record<string, unknown> | undefined;
@@ -306,19 +318,36 @@ export function DockerPage({
         setVolumes(JSON.stringify(response || result, null, 2));
       if (action === "network_inspect")
         setNetworkDetail(JSON.stringify(response || result, null, 2));
-		const taskID = String((result.task as { id?: unknown } | undefined)?.id || "");
-		if (taskID) {
-			setActiveTaskId(taskID);
-			toast("Docker 任务已提交", "任务会在远端状态刷新并验证后才显示成功。");
-			const completed = await waitForDockerTask(taskID);
-			if (completed.status !== "success") throw new Error(completed.errorMessage || completed.message || "Docker task failed");
-			toast(t("core.operationSuccess"));
-		} else {
-			toast(t("core.operationSuccess"));
-		}
-		await Promise.resolve(snapshot.reload());
+      const taskID = String(
+        (result.task as { id?: unknown } | undefined)?.id || "",
+      );
+      if (taskID) {
+        setActiveTaskId(taskID);
+        setActiveTaskHostId(operationHostId);
+        toast(t("docker.taskSubmitted"), t("docker.taskSubmittedHint"));
+        let completed;
+        try {
+          completed = await waitForDockerTask(taskID, operationHostId);
+        } catch (error) {
+          toast(t("docker.taskStatusUnknown"), errorMessage(error, t));
+          return;
+        }
+        if (completed.status === "pending") {
+          toast(t("docker.taskStillRunning"), taskID);
+          return;
+        }
+        if (completed.status !== "success")
+          throw new Error(
+            completed.errorMessage || completed.message || t("core.operationFailed"),
+          );
+        toast(t("core.operationSuccess"));
+      } else {
+        toast(t("core.operationSuccess"));
+      }
+      if (activeHostIdRef.current === operationHostId)
+        await Promise.resolve(snapshot.reload());
       if (action === "network_create" || action === "network_remove")
-		await Promise.resolve(networks.reload());
+        await Promise.resolve(networks.reload());
     } catch (error) {
       toast(t("core.operationFailed"), errorMessage(error, t));
     } finally {
@@ -327,25 +356,40 @@ export function DockerPage({
     }
   }
 
-	async function waitForDockerTask(taskID: string) {
-		const deadline = Date.now() + 90_000;
-		for (;;) {
-			const result = await v8Api.getTask(taskID);
-			const task = result.task as {
-				status?: string;
-				message?: string;
-				errorMessage?: string;
-			};
-			const status = String(task?.status || "").toLowerCase();
-			if (["success", "failed", "cancelled", "interrupted"].includes(status)) {
-				return { status, message: String(task?.message || ""), errorMessage: String(task?.errorMessage || "") };
-			}
-			if (Date.now() >= deadline) {
-				throw new Error("Docker task is still running; check Task Center for the verified outcome");
-			}
-			await new Promise((resolve) => window.setTimeout(resolve, 700));
-		}
-	}
+  async function waitForDockerTask(
+    taskID: string,
+    hostId: string,
+  ): Promise<{ status: string; message?: string; errorMessage?: string }> {
+    const deadline = Date.now() + 150_000;
+    for (;;) {
+      const result = await v8Api.getTask(taskID);
+      const task = result.task as {
+        id?: string;
+        source?: string;
+        hostId?: string;
+        status?: string;
+        message?: string;
+        errorMessage?: string;
+      };
+      if (
+        result.success !== true ||
+        task?.id !== taskID ||
+        task?.source !== "docker" ||
+        task?.hostId !== hostId
+      ) {
+        throw new Error(t("docker.taskStatusUnknown"));
+      }
+      const status = String(task.status || "").toLowerCase();
+      if (["success", "failed", "cancelled", "interrupted"].includes(status))
+        return {
+          status,
+          message: String(task.message || ""),
+          errorMessage: String(task.errorMessage || ""),
+        };
+      if (Date.now() >= deadline) return { status: "pending" };
+      await new Promise((resolve) => window.setTimeout(resolve, 700));
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -411,23 +455,23 @@ export function DockerPage({
       </section>
 		<Card>
 		  <CardHeader>
-			<CardTitle>受控验收容器</CardTitle>
-			<CardDescription>仅创建 server-panel-acceptance-* 容器。固定为低权限、只读、无宿主机挂载和无端口暴露的 hold profile。</CardDescription>
+			<CardTitle>{t("docker.acceptanceTitle")}</CardTitle>
+			<CardDescription>{t("docker.acceptanceDescription")}</CardDescription>
 		  </CardHeader>
 		  <CardContent className="space-y-3">
 			<div className="grid gap-2 md:grid-cols-4">
-			  <input aria-label="验收容器名称" value={acceptanceName} onChange={(event) => setAcceptanceName(event.target.value)} placeholder="server-panel-acceptance-docker" className="h-10 rounded-md border bg-background px-3 text-sm" />
-			  <select aria-label="验收容器镜像" value={acceptanceImage} onChange={(event) => setAcceptanceImage(event.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm">
-				<option value="redis:7-alpine">redis:7-alpine</option>
+			  <input aria-label={t("docker.acceptanceName")} value={acceptanceName} onChange={(event) => setAcceptanceName(event.target.value)} placeholder="server-panel-acceptance-docker" className="h-10 rounded-md border bg-background px-3 text-sm" />
+			  <select aria-label={t("docker.acceptanceImage")} value={acceptanceImage} onChange={(event) => setAcceptanceImage(event.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm">
 				<option value="alpine:3.20">alpine:3.20</option>
 				<option value="busybox:1.36">busybox:1.36</option>
 			  </select>
-			  <input aria-label="CPU 毫核" type="number" min={10} max={1000} value={acceptanceCPU} onChange={(event) => setAcceptanceCPU(Number(event.target.value))} className="h-10 rounded-md border bg-background px-3 text-sm" />
-			  <input aria-label="内存 MiB" type="number" min={16} max={512} value={acceptanceMemory} onChange={(event) => setAcceptanceMemory(Number(event.target.value))} className="h-10 rounded-md border bg-background px-3 text-sm" />
+			  <input aria-label={t("docker.acceptanceCPU")} type="number" min={10} max={1000} value={acceptanceCPU} onChange={(event) => setAcceptanceCPU(Number(event.target.value))} className="h-10 rounded-md border bg-background px-3 text-sm" />
+			  <input aria-label={t("docker.acceptanceMemory")} type="number" min={16} max={512} value={acceptanceMemory} onChange={(event) => setAcceptanceMemory(Number(event.target.value))} className="h-10 rounded-md border bg-background px-3 text-sm" />
 			</div>
 			<div className="flex flex-wrap items-center gap-2">
-			  <Button disabled={!effectiveHostReady || acting || !acceptanceName.trim()} onClick={() => setPendingAction({ action: "create", containerName: acceptanceName.trim(), imageRef: acceptanceImage, commandProfile: "acceptance-hold", cpuMilli: acceptanceCPU, memoryMiB: acceptanceMemory })}>创建验收容器</Button>
-			  {activeTaskId && <span className="text-xs text-muted-foreground">当前 Docker 任务：{activeTaskId}</span>}
+			  <Button disabled={!effectiveHostReady || !canManagePanelContainers || acting || !/^server-panel-acceptance-[A-Za-z0-9_.-]{1,96}$/.test(acceptanceName.trim()) || acceptanceCPU < 10 || acceptanceCPU > 1000 || acceptanceMemory < 16 || acceptanceMemory > 512} onClick={() => setPendingAction({ action: "create", containerName: acceptanceName.trim(), imageRef: acceptanceImage, commandProfile: "acceptance-hold", cpuMilli: acceptanceCPU, memoryMiB: acceptanceMemory })}>{t("docker.createAcceptance")}</Button>
+			  {activeTaskId && activeTaskHostId === activeHostId && <span className="text-xs text-muted-foreground">{t("docker.activeTask")}: {activeTaskId}</span>}
+			  {connectionMode === "agent" && !host?.writeReady && <span className="text-xs text-amber-700">{t("docker.agentWriteUnavailable")}</span>}
 			</div>
 		  </CardContent>
 		</Card>
@@ -525,7 +569,7 @@ export function DockerPage({
                         <Button
                           variant="outline"
                           size="sm"
-                          disabled={!effectiveHostReady || acting}
+                          disabled={!effectiveHostReady || acting || !canManageContainer(container)}
                           onClick={() =>
                             setPendingAction({
                               action: "start",
@@ -538,7 +582,7 @@ export function DockerPage({
                         <Button
                           variant="outline"
                           size="sm"
-                          disabled={!effectiveHostReady || acting}
+                          disabled={!effectiveHostReady || acting || !canManageContainer(container)}
                           onClick={() =>
                             setPendingAction({
                               action: "restart",
@@ -549,9 +593,17 @@ export function DockerPage({
                           {t("docker.restart")}
                         </Button>
                         <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={!effectiveHostReady || acting || !canManageContainer(container)}
+                          onClick={() => setPendingAction({ action: "stop", containerId: container.containerId })}
+                        >
+                          {t("docker.stop")}
+                        </Button>
+                        <Button
                           variant="destructive"
                           size="sm"
-                          disabled={!effectiveHostReady || acting}
+                          disabled={!effectiveHostReady || acting || !canManageContainer(container)}
                           onClick={() =>
                             setPendingAction({
                               action: "remove",
@@ -627,7 +679,7 @@ export function DockerPage({
           </select>
           <Button
             variant="destructive"
-            disabled={!effectiveHostReady || !selectedImage || acting}
+            disabled={!effectiveHostReady || !canMutateAny || !selectedImage || acting}
             onClick={() =>
               setPendingAction({
                 action: "image_remove",
@@ -665,6 +717,7 @@ export function DockerPage({
       <NetworkCard
         networks={networkItems || []}
         ready={effectiveHostReady}
+        allowMutations={canMutateAny}
         acting={acting}
         onRefresh={networks.reload}
         onInspect={(id) =>
@@ -711,14 +764,14 @@ export function DockerPage({
               {t("docker.composeStatus")}
             </Button>
             <Button
-              disabled={!effectiveHostReady || !composeFile || acting}
+              disabled={!effectiveHostReady || !canMutateAny || !composeFile || acting}
               onClick={() => setPendingAction({ action: "compose_up" })}
             >
               {t("docker.composeUp")}
             </Button>
             <Button
               variant="destructive"
-              disabled={!effectiveHostReady || !composeFile || acting}
+              disabled={!effectiveHostReady || !canMutateAny || !composeFile || acting}
               onClick={() => setPendingAction({ action: "compose_down" })}
             >
               {t("docker.composeDown")}
@@ -865,6 +918,7 @@ function Summary({
 function NetworkCard({
   networks,
   ready,
+  allowMutations,
   acting,
   onRefresh,
   onInspect,
@@ -873,6 +927,7 @@ function NetworkCard({
 }: {
   networks: Array<Record<string, unknown>>;
   ready: boolean;
+  allowMutations: boolean;
   acting: boolean;
   onRefresh: () => void;
   onInspect: (id: string) => void;
@@ -927,7 +982,7 @@ function NetworkCard({
               onCreate(name, driver);
               setName("");
             }}
-            disabled={!ready || acting || !name}
+            disabled={!ready || !allowMutations || acting || !name}
           >
             {t("docker.createNetwork")}
           </Button>
@@ -971,7 +1026,7 @@ function NetworkCard({
                           size="sm"
                           variant="destructive"
                           onClick={() => onRemove(id)}
-                          disabled={!ready || acting || !id}
+                          disabled={!ready || !allowMutations || acting || !id}
                         >
                           {t("docker.delete")}
                         </Button>

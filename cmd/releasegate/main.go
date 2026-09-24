@@ -32,6 +32,8 @@ type releaseManifest struct {
 	Version             string `json:"version"`
 	Commit              string `json:"commit"`
 	BinaryHash          string `json:"binaryHash"`
+	AgentBinaryHash     string `json:"agentBinaryHash"`
+	DockerBrokerHash    string `json:"dockerBrokerHash"`
 	FrontendHash        string `json:"frontendHash"`
 	ContractHash        string `json:"contractHash"`
 	FeatureManifestHash string `json:"featureManifestHash"`
@@ -62,10 +64,12 @@ func main() {
 func verify(root string) error {
 	staticRoot := filepath.Join(root, "web", "static")
 	panelPath := filepath.Join(root, "server-panel")
+	agentPath := filepath.Join(root, "server-panel-agent")
+	dockerBrokerPath := filepath.Join(root, "server-panel-docker-broker")
 	frontendPath := filepath.Join(staticRoot, "frontend-manifest.json")
 	releasePath := filepath.Join(root, "release-manifest.json")
 	schemaPath := filepath.Join(root, "internal", "migration", "postgres_schema.sql")
-	for _, path := range []string{panelPath, frontendPath, releasePath, schemaPath, filepath.Join(staticRoot, "generated", "api-contract.js")} {
+	for _, path := range []string{panelPath, agentPath, dockerBrokerPath, frontendPath, releasePath, schemaPath, filepath.Join(staticRoot, "generated", "api-contract.js")} {
 		if info, err := os.Stat(path); err != nil || info.IsDir() {
 			return fmt.Errorf("required release file missing: %s", path)
 		}
@@ -78,7 +82,7 @@ func verify(root string) error {
 	if err := readJSON(releasePath, &release); err != nil {
 		return fmt.Errorf("parse release manifest: %w", err)
 	}
-	if release.Version == "" || release.Commit == "" || release.BinaryHash == "" || release.FrontendHash == "" || release.ContractHash == "" || release.FeatureManifestHash == "" || release.AgentProtocol != "v8" || release.PostgresSchemaHash == "" {
+	if release.Version == "" || release.Commit == "" || release.BinaryHash == "" || release.AgentBinaryHash == "" || release.DockerBrokerHash == "" || release.FrontendHash == "" || release.ContractHash == "" || release.FeatureManifestHash == "" || release.AgentProtocol != "v8" || release.PostgresSchemaHash == "" {
 		return fmt.Errorf("release manifest is incomplete or not V8")
 	}
 	if release.Version == "development" || release.Version == "dev" || release.Commit == "development" || release.Commit == "dev" || release.Commit == "unknown" {
@@ -113,6 +117,14 @@ func verify(root string) error {
 	}
 	if actualBinary != release.BinaryHash {
 		return fmt.Errorf("panel binary hash mismatch: release=%s computed=%s", release.BinaryHash, actualBinary)
+	}
+	actualAgentHash, err := sha256File(agentPath)
+	if err != nil || actualAgentHash != release.AgentBinaryHash {
+		return fmt.Errorf("Agent binary hash mismatch")
+	}
+	actualBrokerHash, err := sha256File(dockerBrokerPath)
+	if err != nil || actualBrokerHash != release.DockerBrokerHash {
+		return fmt.Errorf("Docker broker binary hash mismatch")
 	}
 	return nil
 }

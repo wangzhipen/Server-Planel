@@ -28,6 +28,7 @@ schema:
       status: string
       installed: boolean
       running: boolean
+      writeReady: boolean
       updatedAt: string
   V8DockerContainer:
     fields:
@@ -38,6 +39,7 @@ schema:
       image: string
       status: string
       ports: string
+      managed: boolean
   V8DockerImage:
     fields:
       id: string

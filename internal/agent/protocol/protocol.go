@@ -238,10 +238,11 @@ type DockerRequest struct {
 }
 
 type DockerStatus struct {
-	Installed      bool   `json:"installed"`
-	Version        string `json:"version,omitempty"`
-	Running        bool   `json:"running"`
-	ComposeVersion string `json:"composeVersion,omitempty"`
+	Installed         bool   `json:"installed"`
+	Version           string `json:"version,omitempty"`
+	Running           bool   `json:"running"`
+	ComposeVersion    string `json:"composeVersion,omitempty"`
+	ManagedWriteReady bool   `json:"managedWriteReady,omitempty"`
 }
 
 type DockerContainer struct {
@@ -249,6 +250,7 @@ type DockerContainer struct {
 	Name        string `json:"name"`
 	Image       string `json:"image"`
 	Status      string `json:"status"`
+	Managed     bool   `json:"managed,omitempty"`
 	Ports       string `json:"ports,omitempty"`
 	CreatedAt   string `json:"createdAt,omitempty"`
 }

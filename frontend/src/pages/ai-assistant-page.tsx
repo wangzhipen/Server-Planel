@@ -55,6 +55,7 @@ import {
 } from "@/components/ui/dialog";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
+import { appendAIStreamOutcome, settlePendingAIStream } from "@/lib/ai-stream-outcome";
 import { AIMessageContent, type ToolResult } from "@/components/ai-message";
 import { readSSEStream } from "@/lib/sse";
 import { useHostContextReset } from "@/stores/app-store";
@@ -161,8 +162,10 @@ async function readStream(
   onStatus: (status: string, elapsedMs?: number) => void,
 ) {
   let output = "";
+  let responseDone = false;
   await readSSEStream(response, (message) => {
     if (message.type === "done") {
+      responseDone = true;
       onStatus("completed");
       return;
     }
@@ -176,6 +179,11 @@ async function readStream(
     const type = String(event.type || message.event || "message").toLowerCase();
     if (type === "error")
       throw new Error(event.message || event.error || "AI stream failed");
+    if (type === "done") {
+      responseDone = true;
+      onStatus("completed", event.elapsedMs);
+      return;
+    }
     if (["tool", "tool_result", "tool_call"].includes(type)) {
       onStatus("tool_running");
       onTool({
@@ -230,6 +238,7 @@ async function readStream(
       onStatus(type, event.elapsedMs);
     }
   });
+  if (!responseDone) throw new Error("AI response stream ended before completion");
   // The shared reader also accumulates raw event data. Never use that raw
   // buffer as the answer: status/tool JSON must not turn an empty response
   // into a false success or leave the pending bubble spinning forever.
@@ -355,6 +364,7 @@ export function AIAssistantPage({
   });
   const [dragging, setDragging] = useState(false);
   const requestVersion = useRef(0);
+  const activePromptRef = useRef("");
   const conversationLoadVersion = useRef(0);
   const floatingContextRef = useRef({ context: initialContext, source: initialSource });
 
@@ -414,6 +424,9 @@ export function AIAssistantPage({
         requestVersion.current += 1;
         abortRef.current?.abort();
         abortRef.current = null;
+        setMessages((current) =>
+          settlePendingAIStream(current, t("ai.contextChanged")),
+        );
         setSending(false);
         setStreamStartedAt(null);
         setStreamStatus("idle");
@@ -440,7 +453,7 @@ export function AIAssistantPage({
       "",
       `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ""}`,
     );
-  }, [floatingOnly, initialContext, initialSource]);
+  }, [floatingOnly, initialContext, initialSource, t]);
   const providerOptions = useMemo(
     () =>
       [
@@ -801,6 +814,7 @@ export function AIAssistantPage({
     ];
     const version = ++requestVersion.current;
     const requestHostId = selectedHostId;
+    activePromptRef.current = content;
     const controller = new AbortController();
     abortRef.current = controller;
     const startedAt = Date.now();
@@ -940,7 +954,7 @@ export function AIAssistantPage({
         const pending = current[pendingIndex];
         return [
           ...current.slice(0, pendingIndex),
-          { ...pending, content: message, pending: false, status: "failed" },
+          { ...pending, content: appendAIStreamOutcome(pending.content, t("ai.partialResponseFailed", { message })), pending: false, status: "failed" },
           ...current.slice(pendingIndex + 1),
         ];
       });
@@ -953,6 +967,7 @@ export function AIAssistantPage({
         setStreamStartedAt(null);
         setStreamStatus(requestFailed ? "failed" : "completed");
         conversations.reload();
+        activePromptRef.current = "";
       }
     }
   }
@@ -967,13 +982,15 @@ export function AIAssistantPage({
     setSending(false);
     setStreamStartedAt(null);
     setStreamStatus("stopped");
+    if (activePromptRef.current) setLastFailedPrompt(activePromptRef.current);
+    activePromptRef.current = "";
     setMessages((current) => {
       const pendingIndex = lastPendingAssistantIndex(current);
       if (pendingIndex < 0) return current;
       const pending = current[pendingIndex];
       return [
         ...current.slice(0, pendingIndex),
-        { ...pending, content: t("ai.stopped"), pending: false, status: "stopped" },
+        { ...pending, content: appendAIStreamOutcome(pending.content, t("ai.stopped")), pending: false, status: "stopped" },
         ...current.slice(pendingIndex + 1),
       ];
     });

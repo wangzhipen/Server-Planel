@@ -1,0 +1,210 @@
+//go:build linux
+
+package dockerbroker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	dockerpolicy "github.com/dapenginfo/server-panel-v4/internal/docker"
+)
+
+type fakeRunner struct {
+	calls   [][]string
+	output  map[string]string
+	err     map[string]error
+	results []fakeResult
+}
+
+type fakeResult struct {
+	output string
+	err    error
+}
+
+func (f *fakeRunner) Run(_ context.Context, args ...string) (string, error) {
+	f.calls = append(f.calls, append([]string(nil), args...))
+	if len(f.results) > 0 {
+		result := f.results[0]
+		f.results = f.results[1:]
+		return result.output, result.err
+	}
+	key := strings.Join(args, " ")
+	return f.output[key], f.err[key]
+}
+
+func TestCreatePullsOnlyAllowlistedImageAndVerifiesAvailability(t *testing.T) {
+	request := protocol.DockerRequest{Action: "create", Confirm: true, ContainerName: dockerpolicy.AcceptanceContainerPrefix + "test", ImageRef: "alpine:3.20", CommandProfile: dockerpolicy.AcceptanceCommandProfile, CPUMilli: 100, MemoryMiB: 64}
+	runner := &fakeRunner{results: []fakeResult{
+		{},
+		{output: "pulled"},
+		{output: "sha256:0123456789abcdef"},
+		{output: "container-id"},
+	}}
+	response := (&handler{uid: 1001, runner: runner}).execute(context.Background(), request)
+	if !response.Success || len(runner.calls) != 4 {
+		t.Fatalf("create response=%+v calls=%v", response, runner.calls)
+	}
+	want := [][]string{{"images", "-q", "alpine:3.20"}, {"pull", "alpine:3.20"}, {"images", "-q", "alpine:3.20"}}
+	for i := range want {
+		if !reflect.DeepEqual(runner.calls[i], want[i]) {
+			t.Fatalf("call[%d]=%v want %v", i, runner.calls[i], want[i])
+		}
+	}
+	if runner.calls[3][0] != "create" {
+		t.Fatalf("final call should create after image verification: %v", runner.calls[3])
+	}
+}
+
+func TestCreateDoesNotRunWhenApprovedImagePullFails(t *testing.T) {
+	request := protocol.DockerRequest{Action: "create", Confirm: true, ContainerName: dockerpolicy.AcceptanceContainerPrefix + "test", ImageRef: "alpine:3.20", CommandProfile: dockerpolicy.AcceptanceCommandProfile, CPUMilli: 100, MemoryMiB: 64}
+	runner := &fakeRunner{results: []fakeResult{{}, {err: errors.New("network unavailable")}}}
+	response := (&handler{uid: 1001, runner: runner}).execute(context.Background(), request)
+	if response.Success || len(runner.calls) != 2 || runner.calls[1][0] != "pull" {
+		t.Fatalf("failed pull must not create container: response=%+v calls=%v", response, runner.calls)
+	}
+}
+
+func TestHandlerRequiresExpectedPeerAndStructuredRequest(t *testing.T) {
+	runner := &fakeRunner{output: map[string]string{}}
+	h := &handler{uid: 1001, runner: runner}
+	requestBody, _ := json.Marshal(protocol.DockerRequest{Action: "status"})
+	recorder := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/action", strings.NewReader(string(requestBody)))
+	h.ServeHTTP(recorder, req)
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf("missing peer uid status=%d", recorder.Code)
+	}
+	ctxReq := httptest.NewRequest(http.MethodPost, "/v1/action", strings.NewReader(string(requestBody)))
+	ctxReq = ctxReq.WithContext(context.WithValue(ctxReq.Context(), peerUIDKey{}, uint32(1001)))
+	ctxRecorder := httptest.NewRecorder()
+	h.ServeHTTP(ctxRecorder, ctxReq)
+	wantStatusCalls := [][]string{
+		{"--version"},
+		{"version", "--format", "{{.Server.Version}}"},
+		{"compose", "version", "--short"},
+	}
+	if ctxRecorder.Code != http.StatusOK || !reflect.DeepEqual(runner.calls, wantStatusCalls) {
+		t.Fatalf("authorized request status=%d calls=%v body=%s", ctxRecorder.Code, runner.calls, ctxRecorder.Body.String())
+	}
+}
+
+func TestOnlyPanelTaggedContainersCanBeMutated(t *testing.T) {
+	id := "0123456789abcdef01234567"
+	fullID := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	runner := &fakeRunner{output: map[string]string{"inspect --format {{.Id}}|{{json .Config.Labels}} " + id: fullID + `|{"com.server-panel.managed":"true","com.server-panel.owner":"server-panel"}`}}
+	h := &handler{uid: 1001, runner: runner}
+	response := h.execute(context.Background(), protocol.DockerRequest{Action: "restart", ContainerID: id, Confirm: true})
+	if !response.Success || !reflect.DeepEqual(runner.calls[1], []string{"restart", fullID}) {
+		t.Fatalf("managed restart=%+v calls=%v", response, runner.calls)
+	}
+	runner = &fakeRunner{output: map[string]string{"inspect --format {{.Id}}|{{json .Config.Labels}} " + id: fullID + `|{"com.server-panel.managed":"true","com.server-panel.owner":"someone-else"}`}}
+	h.runner = runner
+	response = h.execute(context.Background(), protocol.DockerRequest{Action: "remove", ContainerID: id, Confirm: true})
+	if response.Success || len(runner.calls) != 1 {
+		t.Fatalf("foreign container mutation was not denied: %+v calls=%v", response, runner.calls)
+	}
+	if !errors.Is(ValidateRequest(protocol.DockerRequest{Action: "remove", ContainerID: id}), ErrDenied) {
+		t.Fatal("missing confirmation must fail closed")
+	}
+}
+
+func TestManagedContainerMutationRequiresCanonicalID(t *testing.T) {
+	runner := &fakeRunner{output: map[string]string{"inspect --format {{.Id}}|{{json .Config.Labels}} acceptance-name": "not-an-id|{\"com.server-panel.managed\":\"true\",\"com.server-panel.owner\":\"server-panel\"}"}}
+	response := (&handler{uid: 1001, runner: runner}).execute(context.Background(), protocol.DockerRequest{Action: "stop", ContainerID: "acceptance-name", Confirm: true})
+	if response.Success || len(runner.calls) != 1 {
+		t.Fatalf("invalid inspected ID must fail before mutation: response=%+v calls=%v", response, runner.calls)
+	}
+}
+
+func TestBrokerCreateHasNoHostAccessArguments(t *testing.T) {
+	request := protocol.DockerRequest{Action: "create", Confirm: true, ContainerName: dockerpolicy.AcceptanceContainerPrefix + "test", ImageRef: "alpine:3.20", CommandProfile: dockerpolicy.AcceptanceCommandProfile, CPUMilli: 250, MemoryMiB: 128}
+	if err := ValidateRequest(request); err != nil {
+		t.Fatal(err)
+	}
+	args := brokerArgs(request)
+	joined := strings.Join(args, " ")
+	for _, forbidden := range []string{"--privileged", "--device", "--volume", "--mount", "--cap-add", "--network host", "-p "} {
+		if strings.Contains(joined, forbidden) {
+			t.Fatalf("dangerous option %q in %q", forbidden, joined)
+		}
+	}
+	for _, required := range []string{"--cpus 0.250", "--memory 128m", "--network none", "--cap-drop ALL", ManagedLabel + "=" + ManagedValue, OwnerLabel + "=" + OwnerValue} {
+		if !strings.Contains(joined, required) {
+			t.Fatalf("missing constraint %q in %q", required, joined)
+		}
+	}
+}
+
+func TestRemoveStaleSocketRecoversAfterUncleanExit(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("stale socket ownership recovery requires root")
+	}
+	socket := filepath.Join(t.TempDir(), "broker.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unixListener, ok := listener.(*net.UnixListener)
+	if !ok {
+		t.Fatal("listener is not Unix")
+	}
+	unixListener.SetUnlinkOnClose(false)
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(socket); err != nil {
+		t.Fatalf("stale socket fixture was not retained: %v", err)
+	}
+	if err := removeStaleSocket(socket); err != nil {
+		t.Fatalf("removeStaleSocket rejected an unreachable stale socket: %v", err)
+	}
+	if _, err := os.Lstat(socket); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stale socket still exists, lstat error=%v", err)
+	}
+}
+
+func TestRemoveStaleSocketNeverUnlinksActiveListener(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("broker sockets are root-owned in production")
+	}
+	socket := filepath.Join(t.TempDir(), "broker.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	unixListener := listener.(*net.UnixListener)
+	unixListener.SetUnlinkOnClose(false)
+	if err := removeStaleSocket(socket); err == nil {
+		t.Fatal("active broker listener was treated as stale")
+	}
+	if _, err := os.Lstat(socket); err != nil {
+		t.Fatalf("active socket path was removed: %v", err)
+	}
+}
+
+func TestClientFailsClosedWhenBrokerSocketIsStale(t *testing.T) {
+	socket := filepath.Join(t.TempDir(), "broker.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener.(*net.UnixListener).SetUnlinkOnClose(false)
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	response, handled := Request(context.Background(), socket, protocol.DockerRequest{Action: "remove", ContainerID: "0123456789abcdef01234567", Confirm: true})
+	if !handled || response.Error == "" {
+		t.Fatalf("stale broker socket must be handled as a terminal failure: response=%+v handled=%v", response, handled)
+	}
+}

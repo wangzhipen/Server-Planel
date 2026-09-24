@@ -199,6 +199,9 @@
   function markNotificationRead(payload, options) { return request("/api/v8/notifications/read", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function markAllNotificationsRead(payload, options) { return request("/api/v8/notifications/read-all", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function markNotificationUnread(notificationID, options) { return request(pathWithID("/api/v8/notifications/read/{notificationId}", "{notificationId}", notificationID), Object.assign({}, options, { method: "DELETE" })); }
+  function getNotificationWebhook(options) { return request("/api/v8/notifications/webhook", options); }
+  function saveNotificationWebhook(payload, options) { return request("/api/v8/notifications/webhook", jsonOptions(Object.assign({}, options, { method: "PUT" }), payload)); }
+  function testNotificationWebhook(options) { return request("/api/v8/notifications/webhook/test", Object.assign({}, options, { method: "POST" })); }
   function listTransfers(options) { return request("/api/v8/transfers" + querySuffix(options && options.query), options); }
   function createTransfer(payload, options) { return request("/api/v8/transfers", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getTransfer(transferID, options) { return request(pathWithID("/api/v8/transfers/{transferId}", "{transferId}", transferID), options); }
@@ -267,6 +270,7 @@
     listTasks: listTasks, getTask: getTask, getTaskLogs: getTaskLogs, cancelTask: cancelTask, retryTask: retryTask,
     getSQLiteDiagnostics: getSQLiteDiagnostics,
     getNotificationReadState: getNotificationReadState, markNotificationRead: markNotificationRead, markAllNotificationsRead: markAllNotificationsRead, markNotificationUnread: markNotificationUnread,
+    getNotificationWebhook: getNotificationWebhook, saveNotificationWebhook: saveNotificationWebhook, testNotificationWebhook: testNotificationWebhook,
     listTransfers: listTransfers, createTransfer: createTransfer, getTransfer: getTransfer, startTransfer: startTransfer, resumeTransfer: resumeTransfer, cancelTransfer: cancelTransfer,
     listAudit: listAudit, getAuditRetention: getAuditRetention, pruneAuditRetention: pruneAuditRetention, listUsers: listUsers, createUser: createUser, updateUser: updateUser, resetUserPassword: resetUserPassword, deleteUser: deleteUser,
     listUserHosts: listUserHosts, grantUserHost: grantUserHost, revokeUserHost: revokeUserHost, getSettings: getSettings, saveSettings: saveSettings,
@@ -285,6 +289,6 @@
     getBackupOverview: getBackupOverview, listBackupArtifacts: listBackupArtifacts, getBackupArtifact: getBackupArtifact, downloadBackupArtifact: downloadBackupArtifact, createBackupArtifact: createBackupArtifact, verifyBackupArtifact: verifyBackupArtifact, deleteBackupArtifact: deleteBackupArtifact,
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
-    contractHash: "c97895b845d4d429febc342d82fd1d6ae40ee7a907e50ef7699dd5e0425ab00a"
+    contractHash: "6178d557ca35e174475dbec3f2e3088018b3bd6533e5b3fcf967291d139f2291"
   });
 })(globalThis);
