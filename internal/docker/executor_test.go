@@ -11,8 +11,11 @@ import (
 
 func TestDockerExecutorUsesClosedStructuredActions(t *testing.T) {
 	executor := &SSHDockerExecutor{}
-	if _, err := executor.StartContainer(context.Background(), "web;uname"); !errors.Is(err, ErrInvalid) {
+	if _, err := executor.StartContainer(context.Background(), protocol.DockerRequest{Action: "start", ContainerID: "web;uname", Confirm: true}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("unsafe SSH container action error = %v, want %v", err, ErrInvalid)
+	}
+	if _, err := executor.StartContainer(context.Background(), protocol.DockerRequest{Action: "start", ContainerID: "web", Confirm: false}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unconfirmed SSH container action error = %v, want %v", err, ErrInvalid)
 	}
 	if _, err := executor.ComposeAction(context.Background(), "compose_up", "/srv/other/compose.yml"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("uncontrolled SSH compose path error = %v, want %v", err, ErrInvalid)
@@ -77,7 +80,21 @@ func TestExecuteRequestDispatchesThroughDockerExecutorInterface(t *testing.T) {
 	}
 }
 
-type recordingExecutor struct{ last string }
+func TestExecuteRequestPreservesStartConfirmationForAgentBroker(t *testing.T) {
+	fake := &recordingExecutor{}
+	request := protocol.DockerRequest{Action: "start", ContainerID: "0123456789ab", Confirm: true}
+	if _, err := executeRequest(context.Background(), fake, request); err != nil {
+		t.Fatalf("confirmed start dispatch failed: %v", err)
+	}
+	if fake.lastRequest.Action != "start" || fake.lastRequest.ContainerID != request.ContainerID || !fake.lastRequest.Confirm {
+		t.Fatalf("start dispatch lost confirmation or target: got %+v want %+v", fake.lastRequest, request)
+	}
+}
+
+type recordingExecutor struct {
+	last        string
+	lastRequest protocol.DockerRequest
+}
 
 func (r *recordingExecutor) AccessMode() string { return "test" }
 func (r *recordingExecutor) response(action string) (protocol.DockerResponse, error) {
@@ -96,7 +113,8 @@ func (r *recordingExecutor) InspectContainer(context.Context, string) (protocol.
 func (r *recordingExecutor) CreateContainer(context.Context, protocol.DockerRequest) (protocol.DockerResponse, error) {
 	return r.response("create")
 }
-func (r *recordingExecutor) StartContainer(context.Context, string) (protocol.DockerResponse, error) {
+func (r *recordingExecutor) StartContainer(_ context.Context, request protocol.DockerRequest) (protocol.DockerResponse, error) {
+	r.lastRequest = request
 	return r.response("start")
 }
 func (r *recordingExecutor) StopContainer(context.Context, string) (protocol.DockerResponse, error) {

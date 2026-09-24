@@ -14,6 +14,9 @@ func TestValidateRequestRejectsShellAndUnsafeTargets(t *testing.T) {
 	for _, request := range []protocol.DockerRequest{
 		{Action: "docker ps"},
 		{Action: "logs", ContainerID: "id;rm"},
+		{Action: "start", ContainerID: "container-id"},
+		{Action: "stop", ContainerID: "container-id"},
+		{Action: "restart", ContainerID: "container-id"},
 		{Action: "compose_ps", ComposeFile: "../compose.yml"},
 		{Action: "remove", ContainerID: "safe"},
 	} {
@@ -23,6 +26,11 @@ func TestValidateRequestRejectsShellAndUnsafeTargets(t *testing.T) {
 	}
 	if err := ValidateRequest(protocol.DockerRequest{Action: "remove", ContainerID: "safe", Confirm: true}); err != nil {
 		t.Fatalf("safe remove rejected: %v", err)
+	}
+	for _, action := range []string{"start", "stop", "restart"} {
+		if err := ValidateRequest(protocol.DockerRequest{Action: action, ContainerID: "container-id", Confirm: true}); err != nil {
+			t.Fatalf("confirmed %s rejected: %v", action, err)
+		}
 	}
 	if err := ValidateRequest(protocol.DockerRequest{Action: "compose_ps", ComposeFile: "/opt/server-panel/compose/stack.yml"}); err != nil {
 		t.Fatalf("default compose root rejected: %v", err)

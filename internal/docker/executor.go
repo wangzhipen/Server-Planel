@@ -30,7 +30,7 @@ type DockerExecutor interface {
 	ListContainers(context.Context) (protocol.DockerResponse, error)
 	InspectContainer(context.Context, string) (protocol.DockerResponse, error)
 	CreateContainer(context.Context, protocol.DockerRequest) (protocol.DockerResponse, error)
-	StartContainer(context.Context, string) (protocol.DockerResponse, error)
+	StartContainer(context.Context, protocol.DockerRequest) (protocol.DockerResponse, error)
 	StopContainer(context.Context, string) (protocol.DockerResponse, error)
 	RestartContainer(context.Context, string) (protocol.DockerResponse, error)
 	RemoveContainer(context.Context, string) (protocol.DockerResponse, error)
@@ -121,8 +121,11 @@ func (e *AgentDockerExecutor) InspectContainer(ctx context.Context, id string) (
 func (e *AgentDockerExecutor) CreateContainer(ctx context.Context, request protocol.DockerRequest) (protocol.DockerResponse, error) {
 	return e.request(ctx, request)
 }
-func (e *AgentDockerExecutor) StartContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
-	return e.request(ctx, protocol.DockerRequest{Action: "start", ContainerID: id})
+func (e *AgentDockerExecutor) StartContainer(ctx context.Context, request protocol.DockerRequest) (protocol.DockerResponse, error) {
+	if !strings.EqualFold(strings.TrimSpace(request.Action), "start") || ValidateRequestWithRoots(request, e.ComposeRoots) != nil {
+		return protocol.DockerResponse{}, ErrInvalid
+	}
+	return e.request(ctx, request)
 }
 func (e *AgentDockerExecutor) StopContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
 	return e.request(ctx, protocol.DockerRequest{Action: "stop", ContainerID: id, Confirm: true})
@@ -284,8 +287,11 @@ func (e *SSHDockerExecutor) CreateContainer(ctx context.Context, request protoco
 	}
 	return protocol.DockerResponse{Success: true, Output: output}, nil
 }
-func (e *SSHDockerExecutor) StartContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
-	return e.containerAction(ctx, "start", id)
+func (e *SSHDockerExecutor) StartContainer(ctx context.Context, request protocol.DockerRequest) (protocol.DockerResponse, error) {
+	if !strings.EqualFold(strings.TrimSpace(request.Action), "start") || ValidateRequestWithRoots(request, e.ComposeRoots) != nil {
+		return protocol.DockerResponse{}, ErrInvalid
+	}
+	return e.containerAction(ctx, "start", request.ContainerID)
 }
 func (e *SSHDockerExecutor) StopContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
 	return e.containerAction(ctx, "stop", id)
@@ -627,7 +633,7 @@ func executeRequest(ctx context.Context, executor DockerExecutor, request protoc
 	case "create":
 		return executor.CreateContainer(ctx, request)
 	case "start":
-		return executor.StartContainer(ctx, request.ContainerID)
+		return executor.StartContainer(ctx, request)
 	case "stop":
 		return executor.StopContainer(ctx, request.ContainerID)
 	case "restart":

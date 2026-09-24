@@ -235,6 +235,9 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 	case "create":
 		return validateAcceptanceCreate(request)
 	case "start", "stop", "restart":
+		if !request.Confirm {
+			return errors.New("docker container action confirmation is required")
+		}
 		return requireContainer(request)
 	case "remove":
 		if !request.Confirm {

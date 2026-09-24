@@ -40,7 +40,7 @@ func TestControllerRejectsUnknownContainerBeforeAgentExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	controller := &Controller{Hosts: resolver, Store: service}
-	_, err := controller.Execute(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "allowed", protocol.DockerRequest{Action: "stop", ContainerID: "forged"})
+	_, err := controller.Execute(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "allowed", protocol.DockerRequest{Action: "stop", ContainerID: "forged", Confirm: true})
 	if !errors.Is(err, ErrDenied) {
 		t.Fatalf("unknown container error = %v, want %v", err, ErrDenied)
 	}
