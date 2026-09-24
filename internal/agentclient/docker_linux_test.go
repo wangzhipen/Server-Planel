@@ -58,7 +58,7 @@ func TestDockerCreateUsesDockerCompatibleNoNewPrivilegesSyntax(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined := strings.Join(dockerArgs(request), " ")
-	if !strings.Contains(joined, "--security-opt no-new-privileges=true") || strings.Contains(joined, "no-new-privileges:") {
+	if !strings.Contains(joined, "--security-opt no-new-privileges ") || strings.Contains(joined, "no-new-privileges:") || strings.Contains(joined, "no-new-privileges=") {
 		t.Fatalf("Docker create has incompatible no-new-privileges syntax: %s", joined)
 	}
 }
