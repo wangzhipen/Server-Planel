@@ -276,7 +276,7 @@ func (e *SSHDockerExecutor) CreateContainer(ctx context.Context, request protoco
 		" --cpus " + shellQuote(cpu) +
 		" --memory " + shellQuote(memory) +
 		" --pids-limit 128 --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m" +
-		" --security-opt no-new-privileges:true --cap-drop ALL --user 65534:65534" +
+		" --security-opt no-new-privileges=true --cap-drop ALL --user 65534:65534" +
 		" --entrypoint /bin/sh " + shellQuote(request.ImageRef) + " -c " + shellQuote(hold)
 	output, err := e.run(ctx, command)
 	if err != nil {

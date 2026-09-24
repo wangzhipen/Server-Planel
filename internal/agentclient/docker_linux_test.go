@@ -52,6 +52,17 @@ func TestDockerRequestUsesClosedArgumentVocabulary(t *testing.T) {
 	}
 }
 
+func TestDockerCreateUsesDockerCompatibleNoNewPrivilegesSyntax(t *testing.T) {
+	request := protocol.DockerRequest{Action: "create", Confirm: true, ContainerName: "server-panel-acceptance-safe", ImageRef: "alpine:3.20", CommandProfile: dockerservice.AcceptanceCommandProfile, CPUMilli: 100, MemoryMiB: 64}
+	if err := dockerservice.ValidateRequest(request); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(dockerArgs(request), " ")
+	if !strings.Contains(joined, "--security-opt no-new-privileges=true") || strings.Contains(joined, "no-new-privileges:") {
+		t.Fatalf("Docker create has incompatible no-new-privileges syntax: %s", joined)
+	}
+}
+
 func TestAgentDockerRequestUsesConfiguredComposeRoots(t *testing.T) {
 	root := t.TempDir()
 	compose := filepath.Join(root, "compose.yml")

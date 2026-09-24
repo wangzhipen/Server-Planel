@@ -259,7 +259,7 @@ func dockerArgs(request protocol.DockerRequest) []string {
 	case "create":
 		cpu := strconv.FormatFloat(float64(request.CPUMilli)/1000, 'f', 3, 64)
 		memory := strconv.Itoa(request.MemoryMiB) + "m"
-		return []string{"create", "--name", request.ContainerName, "--cpus", cpu, "--memory", memory, "--pids-limit", "128", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=16m", "--security-opt", "no-new-privileges:true", "--cap-drop", "ALL", "--user", "65534:65534", "--entrypoint", "/bin/sh", request.ImageRef, "-c", "trap 'exit 0' TERM INT; while :; do sleep 3600; done"}
+		return []string{"create", "--name", request.ContainerName, "--cpus", cpu, "--memory", memory, "--pids-limit", "128", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=16m", "--security-opt", "no-new-privileges=true", "--cap-drop", "ALL", "--user", "65534:65534", "--entrypoint", "/bin/sh", request.ImageRef, "-c", "trap 'exit 0' TERM INT; while :; do sleep 3600; done"}
 	case "containers":
 		return []string{"ps", "-a", "--format", "{{json .}}"}
 	case "images":

@@ -138,10 +138,13 @@ func TestBrokerCreateHasNoHostAccessArguments(t *testing.T) {
 			t.Fatalf("dangerous option %q in %q", forbidden, joined)
 		}
 	}
-	for _, required := range []string{"--cpus 0.250", "--memory 128m", "--network none", "--cap-drop ALL", ManagedLabel + "=" + ManagedValue, OwnerLabel + "=" + OwnerValue} {
+	for _, required := range []string{"--cpus 0.250", "--memory 128m", "--network none", "--security-opt no-new-privileges=true", "--cap-drop ALL", ManagedLabel + "=" + ManagedValue, OwnerLabel + "=" + OwnerValue} {
 		if !strings.Contains(joined, required) {
 			t.Fatalf("missing constraint %q in %q", required, joined)
 		}
+	}
+	if strings.Contains(joined, "no-new-privileges:") {
+		t.Fatalf("Docker 1.13-incompatible security option syntax in %q", joined)
 	}
 }
 

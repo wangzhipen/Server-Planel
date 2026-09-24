@@ -317,7 +317,7 @@ func brokerArgs(request protocol.DockerRequest) []string {
 	case "create":
 		cpu := fmt.Sprintf("%.3f", float64(request.CPUMilli)/1000)
 		memory := fmt.Sprintf("%dm", request.MemoryMiB)
-		return []string{"create", "--name", request.ContainerName, "--label", ManagedLabel + "=" + ManagedValue, "--label", OwnerLabel + "=" + OwnerValue, "--cpus", cpu, "--memory", memory, "--pids-limit", "128", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=16m", "--security-opt", "no-new-privileges:true", "--cap-drop", "ALL", "--network", "none", "--user", "65534:65534", "--entrypoint", "/bin/sh", request.ImageRef, "-c", "trap 'exit 0' TERM INT; while :; do sleep 3600; done"}
+		return []string{"create", "--name", request.ContainerName, "--label", ManagedLabel + "=" + ManagedValue, "--label", OwnerLabel + "=" + OwnerValue, "--cpus", cpu, "--memory", memory, "--pids-limit", "128", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=16m", "--security-opt", "no-new-privileges=true", "--cap-drop", "ALL", "--network", "none", "--user", "65534:65534", "--entrypoint", "/bin/sh", request.ImageRef, "-c", "trap 'exit 0' TERM INT; while :; do sleep 3600; done"}
 	case "start", "stop", "restart", "remove":
 		return []string{action, ref}
 	default:
