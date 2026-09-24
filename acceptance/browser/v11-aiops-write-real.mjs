@@ -7,6 +7,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require(require.resolve("playwright", { paths: [path.resolve("frontend")] }));
 const baseURL = (process.env.PANEL_ACCEPTANCE_BASE_URL || "http://192.168.64.125:3000").replace(/\/$/, "");
 const hostId = process.env.PANEL_ACCEPTANCE_DOCKER_HOST_ID || "host-769da43e-61de-4a1e-9a5b-6160a1fc2afa";
+const imageRef = process.env.PANEL_ACCEPTANCE_DOCKER_IMAGE || "alpine:3.20";
 const credentialPath = process.env.PANEL_ACCEPTANCE_CREDENTIAL_FILE || path.join(process.env.LOCALAPPDATA || "", "Temp", "v11_acceptance_admin.txt");
 const credentials = (await fs.readFile(credentialPath, "utf8")).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 if (credentials.length < 2) throw new Error("acceptance administrator credentials are unavailable");
@@ -77,7 +78,7 @@ try {
       {
         tool: "docker.container.create",
         targetHostId: hostId,
-        arguments: { containerName, imageRef: "alpine:3.20", cpuMilli: 100, memoryMiB: 64 },
+        arguments: { containerName, imageRef, cpuMilli: 100, memoryMiB: 64 },
         verification: "docker.container.list",
         verificationArguments: { containerName },
       },

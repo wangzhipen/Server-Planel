@@ -39,7 +39,8 @@ EOF
 chown root:root "$AGENT_DROPIN"
 chmod 0644 "$AGENT_DROPIN"
 systemctl daemon-reload
-systemctl enable --now "$BROKER_SERVICE"
+systemctl enable "$BROKER_SERVICE"
+systemctl restart "$BROKER_SERVICE"
 systemctl restart "$AGENT_SERVICE"
 systemctl is-active --quiet "$BROKER_SERVICE"
 systemctl is-active --quiet "$AGENT_SERVICE"

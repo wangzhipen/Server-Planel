@@ -83,6 +83,21 @@ func TestValidateRequestRejectsShellAndUnsafeTargets(t *testing.T) {
 	}
 }
 
+func TestAcceptanceCreateAllowsOnlyExactCachedMirrorImage(t *testing.T) {
+	base := protocol.DockerRequest{
+		Action: "create", Confirm: true, ContainerName: AcceptanceContainerPrefix + "fixture",
+		CommandProfile: AcceptanceCommandProfile, CPUMilli: MinAcceptanceCPUMilli, MemoryMiB: MinAcceptanceMemoryMiB,
+	}
+	base.ImageRef = "docker.m.daocloud.io/library/nginx:1.13.12-alpine"
+	if err := ValidateRequest(base); err != nil {
+		t.Fatalf("exact reviewed mirror image rejected: %v", err)
+	}
+	base.ImageRef = "docker.m.daocloud.io/library/nginx:latest"
+	if err := ValidateRequest(base); err == nil {
+		t.Fatal("unreviewed mirror image tag was accepted")
+	}
+}
+
 func TestParseNetworksKeepsDriverScopeAndContainerIDs(t *testing.T) {
 	networks := ParseNetworks(`{"ID":"abc","Name":"panel-net","Driver":"bridge","Scope":"local","Containers":{"container-1":{"Name":"web"}}}`)
 	if len(networks) != 1 || networks[0].NetworkID != "abc" || networks[0].Driver != "bridge" || len(networks[0].Containers) != 1 || networks[0].Containers[0] != "container-1" {

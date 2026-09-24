@@ -17,6 +17,11 @@ const browser = await chromium.launch({ headless: true, executablePath: browserP
 const context = await browser.newContext({ ignoreHTTPSErrors: true });
 const page = await context.newPage();
 const result = { steps: [], tasks: [], containerId: "" };
+const suffix = `838a9c8-${Date.now().toString(36).slice(-5)}`;
+const name = `server-panel-acceptance-${suffix}`;
+const imageRef = process.env.PANEL_ACCEPTANCE_DOCKER_IMAGE || "redis:7-alpine";
+let creationAttempted = false;
+let pendingTaskId = "";
 function note(step, status, detail = "") { result.steps.push({ step, status, detail }); console.log(`${step}: ${status}${detail ? ` (${detail})` : ""}`); }
 async function json(pathname, options = {}) {
   return page.evaluate(async ({ pathname, options }) => {
@@ -55,8 +60,10 @@ async function action(label, payload) {
   const task = r.body.task || {};
   const taskId = task.id || task.taskId;
   if (!taskId) throw new Error(`${label} missing task`);
+  pendingTaskId = taskId;
   note(label, "ACCEPTED", String(taskId));
   await waitTask(taskId, label);
+  pendingTaskId = "";
   await dockerSnapshot(`${label} refresh`);
 }
 
@@ -72,9 +79,8 @@ try {
   note("login", "PASS");
   const initial = await dockerSnapshot("initial snapshot");
   note("available images", "INFO", (initial.images || []).map((item) => `${item.repository}:${item.tag}`).join(", "));
-  const suffix = `838a9c8-${Date.now().toString(36).slice(-5)}`;
-  const name = `server-panel-acceptance-${suffix}`;
-  const create = { action: "create", containerId: "", containerName: name, imageRef: "redis:7-alpine", commandProfile: "acceptance-hold", cpuMilli: 100, memoryMiB: 64, imageId: "", volumeName: "", networkId: "", networkName: "", networkDriver: "", composeFile: "", tail: 100, confirm: true };
+  const create = { action: "create", containerId: "", containerName: name, imageRef, commandProfile: "acceptance-hold", cpuMilli: 100, memoryMiB: 64, imageId: "", volumeName: "", networkId: "", networkName: "", networkDriver: "", composeFile: "", tail: 100, confirm: true };
+  creationAttempted = true;
   await action("create", create);
   let snap = await dockerSnapshot("create final snapshot");
   let container = (snap.containers || []).find((item) => item.name === name || item.name === `/${name}`);
@@ -114,5 +120,30 @@ try {
   console.log(JSON.stringify(result));
   process.exitCode = 1;
 } finally {
+  if (creationAttempted) {
+    try {
+      if (pendingTaskId) await waitTask(pendingTaskId, "create reconciliation").catch(() => {});
+      const snapshot = await dockerSnapshot("cleanup reconciliation");
+      const matching = (snapshot.containers || []).find((item) => item.name === name || item.name === `/${name}`);
+      if (matching) {
+        result.containerId = matching.containerId || result.containerId;
+        if (!result.containerId) throw new Error("unique acceptance container has no verified container ID");
+        if (/up|running/i.test(matching.status || "")) {
+          await action("failure cleanup stop", { action: "stop", containerId: result.containerId, confirm: true });
+        }
+        await action("failure cleanup remove", { action: "remove", containerId: result.containerId, confirm: true });
+        const afterCleanup = await dockerSnapshot("cleanup verification");
+        if ((afterCleanup.containers || []).some((item) => item.name === name || item.name === `/${name}`)) {
+          throw new Error("unique acceptance container remained after cleanup");
+        }
+        note("cleanup", "PASS", "only this run's uniquely named container was removed through V8 task API");
+      } else {
+        note("cleanup", "PASS", "no container with this run's unique acceptance name remains");
+      }
+    } catch (error) {
+      note("cleanup", "FAIL", String(error?.message || error));
+      process.exitCode = 1;
+    }
+  }
   await browser.close();
 }

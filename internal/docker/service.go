@@ -383,6 +383,12 @@ func safeImageReference(value string) bool {
 	// Redis is included because the disposable lb01 fixture already carries
 	// redis:7-alpine locally and needs no registry pull during acceptance.
 	value = strings.ToLower(strings.TrimSpace(value))
+	// web01's isolated Agent fixture has this reviewed official image from the
+	// configured mirror cached locally; keep the mirror and tag exact so the
+	// Agent broker never gains a generic third-party registry rule.
+	if value == "docker.m.daocloud.io/library/nginx:1.13.12-alpine" {
+		return true
+	}
 	for _, prefix := range []string{"alpine:", "busybox:", "redis:", "docker.io/library/alpine:", "docker.io/library/busybox:", "docker.io/library/redis:"} {
 		if strings.HasPrefix(value, prefix) {
 			tag := strings.TrimPrefix(value, prefix)

@@ -22,7 +22,11 @@ const (
 
 var containerIDPattern = regexp.MustCompile(`^[a-fA-F0-9]{12,64}$`)
 var containerNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
-var allowedAcceptanceImages = map[string]struct{}{"alpine:3.20": {}, "busybox:1.36": {}}
+var allowedAcceptanceImages = map[string]struct{}{
+	"alpine:3.20":  {},
+	"busybox:1.36": {},
+	"docker.m.daocloud.io/library/nginx:1.13.12-alpine": {},
+}
 
 var ErrDenied = errors.New("Docker broker request denied")
 
