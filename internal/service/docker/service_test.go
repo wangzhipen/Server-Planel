@@ -82,6 +82,9 @@ func TestSafeDockerExecutionFailureAllowsOnlyClosedDiagnostics(t *testing.T) {
 	}{
 		{name: "broker ownership", err: errors.New("container is not Panel-managed or is unavailable"), want: "Docker container is not managed by Server Panel or is unavailable"},
 		{name: "safe broker classification", err: errors.New("Docker host denied the operation"), want: "Docker host denied the operation"},
+		{name: "broker policy denial", err: errors.New("restricted Docker broker rejected the request"), want: "Restricted Docker broker rejected the request"},
+		{name: "broker action denial", err: errors.New("Docker operation is not allowed by the restricted broker"), want: "Docker broker rejected the requested action"},
+		{name: "agent unavailable", err: errors.New("docker agent is unavailable"), want: "Docker Agent is unavailable"},
 		{name: "untrusted host error", err: errors.New("OCI runtime failed at /private/path token=secret"), want: "Docker operation failed"},
 		{name: "nil", err: nil, want: "Docker operation failed"},
 	}

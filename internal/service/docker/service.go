@@ -174,8 +174,22 @@ func safeDockerExecutionFailure(err error) string {
 		return "Docker operation failed"
 	}
 	switch strings.ToLower(strings.TrimSpace(err.Error())) {
+	case "docker host access denied":
+		return "Docker host access was denied"
 	case "docker host denied the operation":
 		return "Docker host denied the operation"
+	case "docker agent is unavailable":
+		return "Docker Agent is unavailable"
+	case "docker access mode changed":
+		return "Host access mode changed; refresh Docker state"
+	case "docker request is invalid":
+		return "Docker request is invalid"
+	case "docker operation is not allowed by the restricted broker", "docker broker request denied":
+		return "Docker broker rejected the requested action"
+	case "restricted docker broker rejected the request":
+		return "Restricted Docker broker rejected the request"
+	case "restricted docker broker response is invalid":
+		return "Restricted Docker broker returned an invalid response"
 	case "docker container is no longer available", "container is no longer available":
 		return "Docker container is no longer available"
 	case "container is not panel-managed or is unavailable":

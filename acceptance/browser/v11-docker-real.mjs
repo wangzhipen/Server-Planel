@@ -25,6 +25,29 @@ const preCleanupId = process.env.PANEL_ACCEPTANCE_DOCKER_PRE_CLEANUP_ID || "";
 let creationAttempted = false;
 let pendingTaskId = "";
 function note(step, status, detail = "") { result.steps.push({ step, status, detail }); console.log(`${step}: ${status}${detail ? ` (${detail})` : ""}`); }
+const safeFailureHints = [
+  "Docker host access was denied",
+  "Docker host denied the operation",
+  "Docker Agent is unavailable",
+  "Host access mode changed; refresh Docker state",
+  "Docker request is invalid",
+  "Docker broker rejected the requested action",
+  "Restricted Docker broker rejected the request",
+  "Restricted Docker broker returned an invalid response",
+  "Docker container is no longer available",
+  "Docker container is not managed by Server Panel or is unavailable",
+  "Restricted Docker broker is unavailable",
+  "Docker operation timed out",
+  "Docker host storage is full",
+  "Docker engine does not support a required container option",
+  "Docker runtime could not start the container",
+  "Docker operation failed",
+  "Docker state verification failed",
+];
+function safeFailureHint(task) {
+  const details = `${task?.message || ""} ${task?.errorMessage || ""}`.toLowerCase();
+  return safeFailureHints.find((value) => details.includes(value.toLowerCase())) || "";
+}
 async function json(pathname, options = {}) {
   return page.evaluate(async ({ pathname, options }) => {
     const response = await fetch(pathname, { credentials: "include", ...options, headers: { "content-type": "application/json", ...(options.headers || {}) } });
@@ -41,7 +64,8 @@ async function waitTask(taskId, label) {
     if (["success", "succeeded", "completed", "failed", "cancelled", "canceled", "interrupted", "unverified"].includes(state)) {
       result.tasks.push({ label, id: taskId, status: state });
       if (!["success", "succeeded", "completed"].includes(state)) {
-        throw new Error(`${label} task ${state}`);
+        const hint = safeFailureHint(t);
+        throw new Error(`${label} task ${state}${hint ? `: ${hint}` : ""}`);
       }
       return t;
     }
