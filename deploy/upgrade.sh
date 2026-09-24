@@ -20,6 +20,8 @@ DOCKER_BROKER_UNIT=${DOCKER_BROKER_UNIT:-./deploy/systemd/server-panel-docker-br
 DOCKER_BROKER_INSTALLER=${DOCKER_BROKER_INSTALLER:-./deploy/agent/install-docker-broker.sh}
 PANELCTL_BIN=${PANELCTL_BIN:-./server-panelctl}
 WEB_DIR=${WEB_DIR:-./web}
+RELEASE_MANIFEST=${RELEASE_MANIFEST:-./release-manifest.json}
+POSTGRES_SCHEMA=${POSTGRES_SCHEMA:-./internal/migration/postgres_schema.sql}
 SCHEMA_VERSION=${SCHEMA_VERSION:-10}
 HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:8080/health}
 READY_URL=${READY_URL:-http://127.0.0.1:8080/ready}
@@ -31,6 +33,21 @@ case "$RELEASE" in (*[!A-Za-z0-9._-]*|'') echo "invalid release name" >&2; exit 
 [ -d "$WEB_DIR" ] || { echo "web directory not found: $WEB_DIR" >&2; exit 1; }
 [ -f "$WEB_DIR/static/react/index.html" ] || { echo "React frontend missing: $WEB_DIR/static/react/index.html" >&2; exit 1; }
 [ -f "$WEB_DIR/static/generated/api-contract.js" ] || { echo "generated API contract missing" >&2; exit 1; }
+[ -f "$RELEASE_MANIFEST" ] || { echo "candidate release manifest missing: $RELEASE_MANIFEST" >&2; exit 1; }
+[ -f "$POSTGRES_SCHEMA" ] || { echo "candidate PostgreSQL schema missing: $POSTGRES_SCHEMA" >&2; exit 1; }
+
+manifest_string() {
+  sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" "$RELEASE_MANIFEST" | head -n 1
+}
+manifest_number() {
+  sed -n "s/.*\"$1\":\([0-9][0-9]*\).*/\1/p" "$RELEASE_MANIFEST" | head -n 1
+}
+
+CANDIDATE_COMMIT=$(manifest_string commit)
+[ -n "$CANDIDATE_COMMIT" ] || { echo "candidate manifest commit is missing" >&2; exit 1; }
+[ "$(manifest_string version)" = "$RUNTIME_VERSION" ] || { echo "candidate manifest version does not match requested release" >&2; exit 1; }
+[ "$(manifest_number schemaVersion)" = "$SCHEMA_VERSION" ] || { echo "candidate schema version does not match requested schema version" >&2; exit 1; }
+[ "$(manifest_string agentProtocol)" = "v8" ] || { echo "candidate agent protocol is not V8" >&2; exit 1; }
 
 PREV_LINK=$(readlink -f "$BASE/current" 2>/dev/null || true)
 AGENT_WAS_ACTIVE=0
@@ -71,19 +88,28 @@ install -m 755 "$PANELCTL_BIN" "$STAGE_DIR/server-panelctl"
 # failed release could leave the old Panel pointing at a new helper.
 install -d -m 755 "$STAGE_DIR/web"
 cp -r "$WEB_DIR/." "$STAGE_DIR/web/"
+install -d -m 755 "$STAGE_DIR/internal/migration"
+install -m 644 "$POSTGRES_SCHEMA" "$STAGE_DIR/internal/migration/postgres_schema.sql"
 printf '%s\n' "$RUNTIME_VERSION" > "$STAGE_DIR/VERSION"
 binary_hash=$(sha256sum "$STAGE_DIR/server-panel" | awk '{print $1}')
 agent_hash=$(sha256sum "$STAGE_DIR/server-panel-agent" | awk '{print $1}')
 docker_broker_hash=$(sha256sum "$STAGE_DIR/server-panel-docker-broker" | awk '{print $1}')
+schema_hash=$(sha256sum "$STAGE_DIR/internal/migration/postgres_schema.sql" | awk '{print $1}')
 frontend_hash=$(sed -n 's/.*"assetHash": *"\([^"]*\)".*/\1/p' "$STAGE_DIR/web/static/frontend-manifest.json")
 contract_hash=$(sed -n 's/.*"apiContractHash": *"\([^"]*\)".*/\1/p' "$STAGE_DIR/web/static/frontend-manifest.json")
 feature_hash=$(sed -n 's/.*"featureManifestHash": *"\([^"]*\)".*/\1/p' "$STAGE_DIR/web/static/frontend-manifest.json")
+[ "$binary_hash" = "$(manifest_string binaryHash)" ] || { echo "candidate binary hash does not match release manifest" >&2; exit 1; }
+[ "$agent_hash" = "$(manifest_string agentBinaryHash)" ] || { echo "candidate Agent hash does not match release manifest" >&2; exit 1; }
+[ "$docker_broker_hash" = "$(manifest_string dockerBrokerHash)" ] || { echo "candidate Docker broker hash does not match release manifest" >&2; exit 1; }
+[ "$schema_hash" = "$(manifest_string postgresSchemaHash)" ] || { echo "candidate PostgreSQL schema hash does not match release manifest" >&2; exit 1; }
+[ "$frontend_hash" = "$(manifest_string frontendHash)" ] || { echo "candidate frontend hash does not match release manifest" >&2; exit 1; }
+[ "$contract_hash" = "$(manifest_string contractHash)" ] || { echo "candidate contract hash does not match release manifest" >&2; exit 1; }
+[ "$feature_hash" = "$(manifest_string featureManifestHash)" ] || { echo "candidate feature manifest hash does not match release manifest" >&2; exit 1; }
 [ -n "$frontend_hash" ] && [ -n "$contract_hash" ] && [ -n "$feature_hash" ] || { echo "frontend manifest is incomplete" >&2; exit 1; }
+[ -n "$(manifest_string binaryHash)" ] && [ -n "$(manifest_string agentBinaryHash)" ] && [ -n "$(manifest_string dockerBrokerHash)" ] || { echo "candidate binary hashes are missing from release manifest" >&2; exit 1; }
 contract_version=$(sed -n 's/.*version:\"\([^\"]*\)\".*/\1/p' "$STAGE_DIR/web/static/generated/api-contract.js")
 [ -n "$contract_version" ] || { echo "contract version unavailable" >&2; exit 1; }
-cat > "$STAGE_DIR/release-manifest.json" <<EOF
-{"version":"$RUNTIME_VERSION","binaryHash":"$binary_hash","agentBinaryHash":"$agent_hash","dockerBrokerHash":"$docker_broker_hash","frontendHash":"$frontend_hash","contractHash":"$contract_hash","featureManifestHash":"$feature_hash","schemaVersion":$SCHEMA_VERSION,"agentProtocol":"v8","contractVersion":"$contract_version","buildTime":"$STAMP"}
-EOF
+cp "$RELEASE_MANIFEST" "$STAGE_DIR/release-manifest.json"
 chmod 644 "$STAGE_DIR/VERSION" "$STAGE_DIR/release-manifest.json"
 chown -R server-panel:server-panel "$STAGE_DIR"
 mv "$STAGE_DIR" "$REL_DIR"
@@ -145,4 +171,4 @@ if [ "$AGENT_WAS_ACTIVE" = 1 ] && ! systemctl restart "$AGENT_SERVICE"; then
   exit 1
 fi
 
-echo "== upgrade complete: $(curl -fsS "$HEALTH_URL" | head -c 120) =="
+echo "== upgrade complete: $RUNTIME_VERSION / $CANDIDATE_COMMIT / contract $contract_version =="
