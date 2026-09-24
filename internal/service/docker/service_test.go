@@ -2,6 +2,7 @@ package docker
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -70,5 +71,25 @@ func TestVerifyMutationRejectsUnverifiedDockerState(t *testing.T) {
 	}
 	if err := VerifyMutation(core.Snapshot{Containers: []core.Container{{ContainerID: "abc", Name: "server-panel-acceptance-test", Status: "Up 2 seconds"}}}, protocol.DockerRequest{Action: "remove", ContainerID: "abc"}); err == nil {
 		t.Fatal("remaining container was accepted as removed")
+	}
+}
+
+func TestSafeDockerExecutionFailureAllowsOnlyClosedDiagnostics(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{name: "broker ownership", err: errors.New("container is not Panel-managed or is unavailable"), want: "Docker container is not managed by Server Panel or is unavailable"},
+		{name: "safe broker classification", err: errors.New("Docker host denied the operation"), want: "Docker host denied the operation"},
+		{name: "untrusted host error", err: errors.New("OCI runtime failed at /private/path token=secret"), want: "Docker operation failed"},
+		{name: "nil", err: nil, want: "Docker operation failed"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			if got := safeDockerExecutionFailure(test.err); got != test.want {
+				t.Fatalf("safeDockerExecutionFailure() = %q, want %q", got, test.want)
+			}
+		})
 	}
 }

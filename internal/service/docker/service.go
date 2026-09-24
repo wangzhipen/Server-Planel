@@ -142,8 +142,11 @@ func (s *Service) executeAndVerify(ctx context.Context, actor hosts.User, task t
 	_, _ = s.tasks.SetStage(ctx, actor.ID, actor.Role, taskcenter.Stage{TaskID: task.ID, Sequence: 10, Name: "execute", Status: "running", Progress: 25, Message: "Docker operation executing"})
 	_ = s.tasks.AddLog(ctx, actor.ID, actor.Role, task.ID, "info", "Docker operation executing (mode="+mode+")")
 	if _, err := s.controller.ExecuteWithMode(ctx, actor, task.HostID, mode, request); err != nil {
-		s.recordAudit(ctx, actor, task, request, "failed", "Docker operation failed")
-		return errors.New("docker operation failed")
+		failure := safeDockerExecutionFailure(err)
+		_, _ = s.tasks.SetStage(ctx, actor.ID, actor.Role, taskcenter.Stage{TaskID: task.ID, Sequence: 10, Name: "execute", Status: "failed", Progress: 100, Message: failure})
+		_ = s.tasks.AddLog(ctx, actor.ID, actor.Role, task.ID, "error", failure)
+		s.recordAudit(ctx, actor, task, request, "failed", failure)
+		return errors.New(failure)
 	}
 	_, _ = s.tasks.SetStage(ctx, actor.ID, actor.Role, taskcenter.Stage{TaskID: task.ID, Sequence: 10, Name: "execute", Status: "success", Progress: 60, Message: "Docker operation completed"})
 	_, _ = s.tasks.SetStage(ctx, actor.ID, actor.Role, taskcenter.Stage{TaskID: task.ID, Sequence: 20, Name: "verify", Status: "running", Progress: 75, Message: "Refreshing Docker state"})
@@ -152,13 +155,44 @@ func (s *Service) executeAndVerify(ctx context.Context, actor hosts.User, task t
 		err = VerifyMutation(snapshot, request)
 	}
 	if err != nil {
-		_ = s.tasks.AddLog(ctx, actor.ID, actor.Role, task.ID, "error", "Docker verification failed")
-		s.recordAudit(ctx, actor, task, request, "failed", "Docker state verification failed")
-		return errors.New("docker state verification failed")
+		const failure = "Docker state verification failed"
+		_, _ = s.tasks.SetStage(ctx, actor.ID, actor.Role, taskcenter.Stage{TaskID: task.ID, Sequence: 20, Name: "verify", Status: "failed", Progress: 100, Message: failure})
+		_ = s.tasks.AddLog(ctx, actor.ID, actor.Role, task.ID, "error", failure)
+		s.recordAudit(ctx, actor, task, request, "failed", failure)
+		return errors.New(strings.ToLower(failure))
 	}
 	_, _ = s.tasks.SetStage(ctx, actor.ID, actor.Role, taskcenter.Stage{TaskID: task.ID, Sequence: 20, Name: "verify", Status: "success", Progress: 100, Message: "Docker state verified"})
 	s.recordAudit(ctx, actor, task, request, "success", "Docker state verified")
 	return nil
+}
+
+// safeDockerExecutionFailure preserves only closed, non-sensitive diagnostics
+// from the executor. Provider output and host error strings can contain paths,
+// registry URLs, or credentials, so unknown values remain a fixed summary.
+func safeDockerExecutionFailure(err error) string {
+	if err == nil {
+		return "Docker operation failed"
+	}
+	switch strings.ToLower(strings.TrimSpace(err.Error())) {
+	case "docker host denied the operation":
+		return "Docker host denied the operation"
+	case "docker container is no longer available", "container is no longer available":
+		return "Docker container is no longer available"
+	case "container is not panel-managed or is unavailable":
+		return "Docker container is not managed by Server Panel or is unavailable"
+	case "restricted docker broker connection failed", "restricted docker broker is unavailable":
+		return "Restricted Docker broker is unavailable"
+	case "docker operation timed out":
+		return "Docker operation timed out"
+	case "docker host storage is full":
+		return "Docker host storage is full"
+	case "docker engine does not support a required container option":
+		return "Docker engine does not support a required container option"
+	case "docker runtime could not start the container":
+		return "Docker runtime could not start the container"
+	default:
+		return "Docker operation failed"
+	}
 }
 
 func dockerAccessMode(host hosts.Host) string {

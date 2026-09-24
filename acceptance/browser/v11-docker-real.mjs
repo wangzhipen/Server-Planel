@@ -7,7 +7,8 @@ const require = createRequire(import.meta.url);
 const { chromium } = require(require.resolve("playwright", { paths: [path.resolve("frontend")] }));
 
 const baseURL = (process.env.PANEL_ACCEPTANCE_BASE_URL || "http://192.168.64.125:3000").replace(/\/$/, "");
-const hostId = process.env.PANEL_ACCEPTANCE_HOST_ID || "host-769da43e-61de-4a1e-9a5b-6160a1fc2afa";
+const hostId = process.env.PANEL_ACCEPTANCE_HOST_ID || "host-7c863366-a9c8-49f2-95a8-d8b6dabb8a16";
+const expectedHostAddress = process.env.PANEL_ACCEPTANCE_DOCKER_EXPECTED_HOST || "192.168.64.125";
 const credPath = process.env.PANEL_ACCEPTANCE_CREDENTIAL_FILE || path.join(process.env.LOCALAPPDATA || "", "Temp", "v11_acceptance_admin.txt");
 const lines = (await fs.readFile(credPath, "utf8")).split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
 if (lines.length < 2) throw new Error("acceptance credentials are missing");
@@ -40,8 +41,7 @@ async function waitTask(taskId, label) {
     if (["success", "succeeded", "completed", "failed", "cancelled", "canceled", "interrupted", "unverified"].includes(state)) {
       result.tasks.push({ label, id: taskId, status: state });
       if (!["success", "succeeded", "completed"].includes(state)) {
-        const logs = await json(`/api/v8/tasks/${encodeURIComponent(taskId)}/logs`);
-        throw new Error(`${label} task ${state}: ${JSON.stringify(t).slice(0, 1000)} logs=${JSON.stringify(logs.body).slice(0, 2000)}`);
+        throw new Error(`${label} task ${state}`);
       }
       return t;
     }
@@ -78,18 +78,37 @@ try {
   await page.waitForTimeout(500);
   if (await page.locator('input[type="password"]').first().isVisible().catch(() => false)) throw new Error("login rejected");
   note("login", "PASS");
+  const hostInventory = await json("/api/v8/hosts");
+  const selectedHost = (hostInventory.body?.hosts || hostInventory.body?.items || []).find((item) => item.id === hostId);
+  if (hostInventory.status !== 200 || !selectedHost || selectedHost.address !== expectedHostAddress || String(selectedHost.connectionMode || "").toLowerCase() !== "agent") {
+    throw new Error("refusing Docker acceptance: selected host must be the expected Agent host");
+  }
+  note("target host", "PASS", `${selectedHost.name} ${selectedHost.address} (${selectedHost.connectionMode})`);
   if (preCleanupId) {
     const beforeCleanup = await dockerSnapshot("pre-cleanup snapshot");
-    const stale = (beforeCleanup.containers || []).find((item) => item.containerId === preCleanupId);
+    if (!/^[a-f0-9]{12,64}$/i.test(preCleanupId)) throw new Error("pre-cleanup container ID must be a 12-64 character Docker ID");
+    const staleMatches = (beforeCleanup.containers || []).filter((item) => {
+      const actualID = String(item.containerId || "").toLowerCase();
+      const requestedID = preCleanupId.toLowerCase();
+      return actualID.startsWith(requestedID) || requestedID.startsWith(actualID);
+    });
+    if (staleMatches.length > 1) throw new Error("pre-cleanup container ID is ambiguous");
+    const stale = staleMatches[0];
     if (stale) {
       const staleName = String(stale.name || "").replace(/^\//, "");
       if (!staleName.startsWith("server-panel-acceptance-")) throw new Error("refusing to clean a container outside the acceptance prefix");
+      const staleID = String(stale.containerId || "");
+      if (!/^[a-f0-9]{12,64}$/i.test(staleID)) throw new Error("snapshot returned a malformed Docker ID");
       if (/up|running/i.test(stale.status || "")) {
-        await action("pre-cleanup stop", { action: "stop", containerId: preCleanupId, confirm: true });
+        await action("pre-cleanup stop", { action: "stop", containerId: staleID, confirm: true });
       }
-      await action("pre-cleanup remove", { action: "remove", containerId: preCleanupId, confirm: true });
+      await action("pre-cleanup remove", { action: "remove", containerId: staleID, confirm: true });
       const afterCleanup = await dockerSnapshot("pre-cleanup verification");
-      if ((afterCleanup.containers || []).some((item) => item.containerId === preCleanupId)) throw new Error("previous acceptance container remained after cleanup");
+      if ((afterCleanup.containers || []).some((item) => {
+        const actualID = String(item.containerId || "").toLowerCase();
+        const requestedID = staleID.toLowerCase();
+        return actualID.startsWith(requestedID) || requestedID.startsWith(actualID);
+      })) throw new Error("previous acceptance container remained after cleanup");
       note("pre-cleanup", "PASS", "removed only the explicitly supplied acceptance container through V8");
     } else {
       note("pre-cleanup", "PASS", "explicit container ID is already absent");
