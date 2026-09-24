@@ -170,6 +170,20 @@ try {
   snap = await dockerSnapshot("remove final snapshot");
   if ((snap.containers || []).some((item) => item.containerId === result.containerId || item.name === name || item.name === `/${name}`)) throw new Error("container remains after remove");
   note("remove verify", "PASS", "container absent");
+  const audit = await json("/api/v8/audit?limit=100");
+  const auditEvents = audit.body?.events || [];
+  for (const actionName of ["create", "start", "restart", "stop", "remove"]) {
+    const matched = audit.status === 200 && audit.body?.success === true && auditEvents.some((event) => {
+      const target = String(event.target || "");
+      const targetMatches = actionName === "create"
+        ? target === name
+        : target === result.containerId || target.startsWith(result.containerId) || result.containerId.startsWith(target);
+      return String(event.action || "").toLowerCase() === `docker.${actionName}` &&
+        event.hostId === hostId && targetMatches && String(event.outcome || "").toLowerCase() === "success";
+    });
+    if (!matched) throw new Error(`Audit is missing successful docker.${actionName} for this host and acceptance resource`);
+  }
+  note("Docker audit", "PASS", "successful create/start/restart/stop/remove events are host and resource scoped");
   const tasks = await json(`/api/v8/tasks?source=docker&hostId=${encodeURIComponent(hostId)}`);
   note("task list", tasks.status === 200 ? "PASS" : "FAIL", String(tasks.status));
   const tools = await json("/api/v8/mcp/tools");
