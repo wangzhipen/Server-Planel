@@ -20,6 +20,7 @@ const result = { steps: [], tasks: [], containerId: "" };
 const suffix = `838a9c8-${Date.now().toString(36).slice(-5)}`;
 const name = `server-panel-acceptance-${suffix}`;
 const imageRef = process.env.PANEL_ACCEPTANCE_DOCKER_IMAGE || "redis:7-alpine";
+const preCleanupId = process.env.PANEL_ACCEPTANCE_DOCKER_PRE_CLEANUP_ID || "";
 let creationAttempted = false;
 let pendingTaskId = "";
 function note(step, status, detail = "") { result.steps.push({ step, status, detail }); console.log(`${step}: ${status}${detail ? ` (${detail})` : ""}`); }
@@ -77,6 +78,23 @@ try {
   await page.waitForTimeout(500);
   if (await page.locator('input[type="password"]').first().isVisible().catch(() => false)) throw new Error("login rejected");
   note("login", "PASS");
+  if (preCleanupId) {
+    const beforeCleanup = await dockerSnapshot("pre-cleanup snapshot");
+    const stale = (beforeCleanup.containers || []).find((item) => item.containerId === preCleanupId);
+    if (stale) {
+      const staleName = String(stale.name || "").replace(/^\//, "");
+      if (!staleName.startsWith("server-panel-acceptance-")) throw new Error("refusing to clean a container outside the acceptance prefix");
+      if (/up|running/i.test(stale.status || "")) {
+        await action("pre-cleanup stop", { action: "stop", containerId: preCleanupId, confirm: true });
+      }
+      await action("pre-cleanup remove", { action: "remove", containerId: preCleanupId, confirm: true });
+      const afterCleanup = await dockerSnapshot("pre-cleanup verification");
+      if ((afterCleanup.containers || []).some((item) => item.containerId === preCleanupId)) throw new Error("previous acceptance container remained after cleanup");
+      note("pre-cleanup", "PASS", "removed only the explicitly supplied acceptance container through V8");
+    } else {
+      note("pre-cleanup", "PASS", "explicit container ID is already absent");
+    }
+  }
   const initial = await dockerSnapshot("initial snapshot");
   note("available images", "INFO", (initial.images || []).map((item) => `${item.repository}:${item.tag}`).join(", "));
   const create = { action: "create", containerId: "", containerName: name, imageRef, commandProfile: "acceptance-hold", cpuMilli: 100, memoryMiB: 64, imageId: "", volumeName: "", networkId: "", networkName: "", networkDriver: "", composeFile: "", tail: 100, confirm: true };

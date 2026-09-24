@@ -195,7 +195,9 @@ func (h *handler) execute(ctx context.Context, request protocol.DockerRequest) p
 	}
 	output, err := h.runner.Run(ctx, args...)
 	if err != nil {
-		return protocol.DockerResponse{Error: "Docker operation failed"}
+		failure := safeDockerOperationFailure(action, output, err)
+		fmt.Fprintf(os.Stderr, "Docker broker action %s failed: %s\n", action, failure)
+		return protocol.DockerResponse{Error: failure}
 	}
 	result := protocol.DockerResponse{Success: true, Output: output}
 	switch action {
@@ -216,6 +218,33 @@ func (h *handler) execute(ctx context.Context, request protocol.DockerRequest) p
 		}
 	}
 	return result
+}
+
+// safeDockerOperationFailure returns actionable, fixed text for common
+// daemon/runtime failures. Docker CLI output is untrusted and may contain
+// private registry URLs, credentials, paths, or container metadata, so it is
+// never reflected or logged verbatim.
+func safeDockerOperationFailure(action, output string, err error) string {
+	lower := strings.ToLower(output)
+	switch {
+	case errors.Is(err, context.DeadlineExceeded) || strings.Contains(lower, "context deadline exceeded") || strings.Contains(lower, "timed out"):
+		return "Docker operation timed out"
+	case strings.Contains(lower, "no such container") || strings.Contains(lower, "container not found"):
+		return "Docker container is no longer available"
+	case strings.Contains(lower, "no space left"):
+		return "Docker host storage is full"
+	case strings.Contains(lower, "permission denied") || strings.Contains(lower, "operation not permitted"):
+		return "Docker host denied the operation"
+	case strings.Contains(lower, "invalid --security-opt") || strings.Contains(lower, "unknown flag"):
+		return "Docker engine does not support a required container option"
+	case strings.Contains(lower, "oci runtime") || strings.Contains(lower, "failed to create task") || strings.Contains(lower, "containerd"):
+		if action == "start" || action == "restart" || action == "create" {
+			return "Docker runtime could not start the container"
+		}
+		return "Docker runtime operation failed"
+	default:
+		return "Docker operation failed"
+	}
 }
 
 func (h *handler) ensureAcceptanceImage(ctx context.Context, image string) error {
@@ -317,9 +346,11 @@ func brokerArgs(request protocol.DockerRequest) []string {
 	case "create":
 		cpu := fmt.Sprintf("%.3f", float64(request.CPUMilli)/1000)
 		memory := fmt.Sprintf("%dm", request.MemoryMiB)
-	return []string{"create", "--name", request.ContainerName, "--label", ManagedLabel + "=" + ManagedValue, "--label", OwnerLabel + "=" + OwnerValue, "--cpus", cpu, "--memory", memory, "--pids-limit", "128", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=16m", "--security-opt", "no-new-privileges", "--cap-drop", "ALL", "--network", "none", "--user", "65534:65534", "--entrypoint", "/bin/sh", request.ImageRef, "-c", "trap 'exit 0' TERM INT; while :; do sleep 3600; done"}
-	case "start", "stop", "restart", "remove":
+		return []string{"create", "--name", request.ContainerName, "--label", ManagedLabel + "=" + ManagedValue, "--label", OwnerLabel + "=" + OwnerValue, "--cpus", cpu, "--memory", memory, "--pids-limit", "128", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=16m", "--security-opt", "no-new-privileges", "--cap-drop", "ALL", "--network", "none", "--user", "65534:65534", "--entrypoint", "/bin/sh", request.ImageRef, "-c", "trap 'exit 0' TERM INT; while :; do sleep 3600; done"}
+	case "start", "stop", "restart":
 		return []string{action, ref}
+	case "remove":
+		return []string{"rm", ref}
 	default:
 		return nil
 	}

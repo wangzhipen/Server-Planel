@@ -74,7 +74,9 @@ func databaseArgs(request protocol.DatabaseRequest) []string {
 		}
 	}
 	if engine == "postgresql" {
-		base := []string{"--no-password", "--host=127.0.0.1", "--port=" + strconv.Itoa(request.Port), "--username=" + request.AdminUsername}
+		// Every operation executes args[0] as the program; include the fixed
+		// PostgreSQL client selected above before passing its flags.
+		base := []string{client, "--no-password", "--host=127.0.0.1", "--port=" + strconv.Itoa(request.Port), "--username=" + request.AdminUsername}
 		action := strings.ToLower(strings.TrimSpace(request.Action))
 		database := request.Database
 		if action == "restore" {

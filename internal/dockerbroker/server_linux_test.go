@@ -148,6 +148,32 @@ func TestBrokerCreateHasNoHostAccessArguments(t *testing.T) {
 	}
 }
 
+func TestBrokerMapsProductActionsToDockerCLICommands(t *testing.T) {
+	for action, want := range map[string][]string{
+		"start":   {"start", "0123456789abcdef"},
+		"stop":    {"stop", "0123456789abcdef"},
+		"restart": {"restart", "0123456789abcdef"},
+		"remove":  {"rm", "0123456789abcdef"},
+	} {
+		request := protocol.DockerRequest{Action: action, ContainerID: "0123456789abcdef", Confirm: true}
+		if got := brokerArgs(request); !reflect.DeepEqual(got, want) {
+			t.Errorf("brokerArgs(%q) = %#v, want %#v", action, got, want)
+		}
+	}
+}
+
+func TestSafeDockerOperationFailureIsUsefulAndSecretFree(t *testing.T) {
+	if got := safeDockerOperationFailure("start", "OCI runtime create failed: permission denied at /private/path token=secret", errors.New("exit status 125")); got != "Docker host denied the operation" {
+		t.Fatalf("safe failure message = %q", got)
+	}
+	if got := safeDockerOperationFailure("create", "Error: no space left on device password=secret", errors.New("exit status 1")); got != "Docker host storage is full" {
+		t.Fatalf("safe storage message = %q", got)
+	}
+	if got := safeDockerOperationFailure("start", "", context.DeadlineExceeded); got != "Docker operation timed out" {
+		t.Fatalf("safe timeout message = %q", got)
+	}
+}
+
 func TestRemoveStaleSocketRecoversAfterUncleanExit(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("stale socket ownership recovery requires root")

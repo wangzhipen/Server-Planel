@@ -19,3 +19,12 @@ func TestDatabaseArgsSupportPostgresDumpAndRestore(t *testing.T) {
 		t.Fatalf("postgres restore args=%v", restore)
 	}
 }
+
+func TestPostgresReadActionsSelectPsqlExecutable(t *testing.T) {
+	for _, action := range []string{"status", "size", "list_databases"} {
+		args := databaseArgs(protocol.DatabaseRequest{Action: action, Engine: "postgresql", Port: 5432, AdminUsername: "postgres", Database: "panel_test"})
+		if len(args) < 2 || args[0] != "psql" || args[1] != "--no-password" {
+			t.Errorf("postgres %s args=%v", action, args)
+		}
+	}
+}
