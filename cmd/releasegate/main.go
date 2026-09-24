@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -69,10 +70,18 @@ func verify(root string) error {
 	frontendPath := filepath.Join(staticRoot, "frontend-manifest.json")
 	releasePath := filepath.Join(root, "release-manifest.json")
 	schemaPath := filepath.Join(root, "internal", "migration", "postgres_schema.sql")
-	for _, path := range []string{panelPath, agentPath, dockerBrokerPath, frontendPath, releasePath, schemaPath, filepath.Join(staticRoot, "generated", "api-contract.js")} {
+	installerPath := filepath.Join(root, "deploy", "agent", "install-docker-broker.sh")
+	for _, path := range []string{panelPath, agentPath, dockerBrokerPath, frontendPath, releasePath, schemaPath, installerPath, filepath.Join(staticRoot, "generated", "api-contract.js")} {
 		if info, err := os.Stat(path); err != nil || info.IsDir() {
 			return fmt.Errorf("required release file missing: %s", path)
 		}
+	}
+	installer, err := os.ReadFile(installerPath)
+	if err != nil {
+		return fmt.Errorf("read Docker broker installer: %w", err)
+	}
+	if bytes.Contains(installer, []byte{'\r'}) {
+		return fmt.Errorf("Docker broker installer must use Unix LF line endings")
 	}
 	var frontend frontendManifest
 	if err := readJSON(frontendPath, &frontend); err != nil {

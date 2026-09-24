@@ -21,6 +21,7 @@ func TestVerifyRejectsStaleArtifactHash(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(static, "generated"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	writeInstallerFixture(t, root)
 	if err := os.WriteFile(filepath.Join(static, "index.js"), []byte("current"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -50,6 +51,7 @@ func TestVerifyAcceptsConsistentArtifactAndRejectsSchemaMismatch(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(static, "generated"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	writeInstallerFixture(t, root)
 	if err := os.WriteFile(filepath.Join(static, "index.js"), []byte("current"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -72,6 +74,13 @@ func TestVerifyAcceptsConsistentArtifactAndRejectsSchemaMismatch(t *testing.T) {
 	if err := verify(root); err != nil {
 		t.Fatalf("verify rejected consistent artifact: %v", err)
 	}
+	if err := os.WriteFile(filepath.Join(root, "deploy", "agent", "install-docker-broker.sh"), []byte("#!/bin/sh\r\nset -eu\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := verify(root); err == nil || !strings.Contains(err.Error(), "Unix LF") {
+		t.Fatalf("verify accepted a CRLF deployment script: %v", err)
+	}
+	writeInstallerFixture(t, root)
 
 	release.SchemaVersion--
 	writeJSON(t, filepath.Join(root, "release-manifest.json"), release)
@@ -94,6 +103,7 @@ func TestVerifyRejectsDevelopmentIdentity(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(static, "generated"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	writeInstallerFixture(t, root)
 	if err := os.WriteFile(filepath.Join(static, "generated", "api-contract.js"), []byte("contract"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -151,6 +161,17 @@ func writeSchemaFixture(t *testing.T, root string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func writeInstallerFixture(t *testing.T, root string) {
+	t.Helper()
+	path := filepath.Join(root, "deploy", "agent", "install-docker-broker.sh")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nset -eu\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func hashFixture(t *testing.T, path string) string {

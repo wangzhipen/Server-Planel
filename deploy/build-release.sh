@@ -87,6 +87,9 @@ LDFLAGS="-X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.Build
 mkdir -p "$OUT_POSIX/deploy/agent" "$OUT_POSIX/deploy/systemd"
 cp "$SOURCE_POSIX/deploy/agent/install-docker-broker.sh" "$OUT_POSIX/deploy/agent/"
 cp "$SOURCE_POSIX/deploy/systemd/server-panel-docker-broker.service" "$OUT_POSIX/deploy/systemd/"
+# Git archive honors autocrlf on Windows-compatible builders. Keep executable
+# deployment scripts portable when the release is extracted on Linux.
+sed -i 's/\r$//' "$OUT_POSIX/deploy/agent/install-docker-broker.sh"
 
 (
   cd "$OUT_POSIX"
