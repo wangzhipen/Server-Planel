@@ -20,6 +20,21 @@ const server = createServer(async (request, response) => {
     response.writeHead(503).end("acceptance receiver failure");
     return;
   }
+  if (request.method === "POST" && request.url === "/redirect") {
+    request.resume();
+    response.writeHead(302, { location: `http://127.0.0.1:${server.address().port}/events` }).end();
+    return;
+  }
+  if (request.method === "POST" && request.url === "/timeout") {
+    request.resume();
+    request.on("end", () => {
+      const timer = setTimeout(() => {
+        if (!response.destroyed) response.writeHead(204).end();
+      }, 5000);
+      response.on("close", () => clearTimeout(timer));
+    });
+    return;
+  }
   if (request.method !== "POST" || request.url !== "/events") {
     response.writeHead(404).end();
     return;

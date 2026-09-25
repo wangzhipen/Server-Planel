@@ -28,7 +28,7 @@ let temporarySettingsApplied = false;
 let artifactId = "";
 let failed = false;
 let failureMessage = "";
-const evidence = { webhookTest: false, taskId: "", taskStatus: "", taskEventStatus: "", receiverTaskEventId: "", receiverFailure: false, audit: false, artifactRemoved: false, settingsRestored: false };
+const evidence = { webhookTest: false, taskId: "", taskStatus: "", taskEventStatus: "", receiverTaskEventId: "", receiverFailure: false, redirectRejected: false, connectionRefused: false, receiverTimeout: false, nonLoopbackRejected: false, anonymousRejected: false, audit: false, artifactRemoved: false, settingsRestored: false };
 
 async function api(pathname, options = {}) {
   return page.evaluate(async ({ pathname, options }) => {
@@ -92,6 +92,19 @@ async function receiverEvents() {
   const body = await response.json();
   if (!Array.isArray(body?.events)) throw new Error("loopback receiver observer omitted its event list");
   return body.events;
+}
+
+async function auditEventsForAction(action) {
+  const events = [];
+  for (let offset = 0; offset < 10_000; offset += 500) {
+    const response = await api(`/api/v8/audit?limit=500&offset=${offset}&action=${encodeURIComponent(action)}`);
+    if (response.status !== 200 || response.body?.success !== true || !Array.isArray(response.body?.events)) {
+      throw new Error(`Audit could not list ${action} events`);
+    }
+    events.push(...response.body.events);
+    if (!response.body.hasMore) return events;
+  }
+  throw new Error(`Audit pagination limit reached while reading ${action}`);
 }
 
 async function taskDetails(taskId) {
@@ -212,18 +225,99 @@ try {
   }
   evidence.receiverFailure = true;
 
-  const audit = await api("/api/v8/audit?limit=100");
-  const events = audit.body?.events || [];
-  const notificationEvents = events.filter((event) => String(event.action || "").startsWith("notification.webhook."));
+  const redirectEndpoint = `http://127.0.0.1:${receiverPort}/redirect`;
+  await saveWebhookFromPage(true, redirectEndpoint);
+  const beforeRedirect = await receiverEvents();
+  const redirectStatus = await sendTestEvent("failed");
+  const redirectVisibleFailure = await page.getByRole("status").filter({ hasText: /投递失败|delivery failed/i }).isVisible().catch(() => false);
+  const afterRedirect = await receiverEvents();
+  if (redirectStatus.lastDeliveryStatus !== "failed" || !redirectVisibleFailure || !String(redirectStatus.lastDeliveryError || "").includes("302") || afterRedirect.length !== beforeRedirect.length) {
+    throw new Error("Webhook redirect was followed or not reported as a failed delivery");
+  }
+  if (String(redirectStatus.lastDeliveryError).includes(redirectEndpoint) || String(redirectStatus.lastDeliveryError).includes(password)) {
+    throw new Error("Webhook redirect failure feedback exposed an endpoint or credential");
+  }
+  evidence.redirectRejected = true;
+
+  const refusedEndpoint = "http://127.0.0.1:1/events";
+  await saveWebhookFromPage(true, refusedEndpoint);
+  const refusedStatus = await sendTestEvent("failed");
+  const visibleRefusedFailure = await page.getByRole("status").filter({ hasText: /投递失败|delivery failed/i }).isVisible().catch(() => false);
+  if (refusedStatus.lastDeliveryStatus !== "failed" || refusedStatus.lastDeliveryError !== "receiver connection failed" || !visibleRefusedFailure) {
+    throw new Error("a loopback connection refusal was not shown as a safe failed delivery");
+  }
+  evidence.connectionRefused = true;
+
+  const timeoutEndpoint = `http://127.0.0.1:${receiverPort}/timeout`;
+  await saveWebhookFromPage(true, timeoutEndpoint);
+  const beforeTimeout = await receiverEvents();
+  const timeoutStatus = await sendTestEvent("failed");
+  const visibleTimeoutFailure = await page.getByRole("status").filter({ hasText: /投递失败|delivery failed/i }).isVisible().catch(() => false);
+  const afterTimeout = await receiverEvents();
+  if (timeoutStatus.lastDeliveryStatus !== "failed" || timeoutStatus.lastDeliveryError !== "receiver timed out" || !visibleTimeoutFailure || afterTimeout.length !== beforeTimeout.length) {
+    throw new Error("a slow local receiver did not time out safely without a late or duplicate event");
+  }
+  if (String(timeoutStatus.lastDeliveryError).includes(timeoutEndpoint) || String(timeoutStatus.lastDeliveryError).includes(password)) {
+    throw new Error("Webhook timeout feedback exposed an endpoint or credential");
+  }
+  evidence.receiverTimeout = true;
+
+  const nonLoopbackEndpoint = `http://192.168.64.125:${receiverPort}/events`;
+  const nonLoopbackSave = await api("/api/v8/notifications/webhook", {
+    method: "PUT",
+    body: JSON.stringify({ enabled: true, endpoint: nonLoopbackEndpoint }),
+  });
+  const unchangedSettings = await webhookSettings();
+  if (nonLoopbackSave.status !== 400 || nonLoopbackSave.body?.success !== false || unchangedSettings.endpoint !== timeoutEndpoint || unchangedSettings.enabled !== true || JSON.stringify(nonLoopbackSave.body).includes(nonLoopbackEndpoint)) {
+    throw new Error("non-loopback Webhook configuration was not rejected without changing the saved setting");
+  }
+  evidence.nonLoopbackRejected = true;
+
+  const anonymousContext = await browser.newContext({ ignoreHTTPSErrors: true });
+  try {
+    const anonymousPage = await anonymousContext.newPage();
+    await anonymousPage.goto(`${baseURL}/login`, { waitUntil: "domcontentloaded", timeout: 20_000 });
+    const anonymousResponses = await anonymousPage.evaluate(async (endpoint) => {
+      const get = await fetch("/api/v8/notifications/webhook", { credentials: "include", cache: "no-store" });
+      const put = await fetch("/api/v8/notifications/webhook", {
+        method: "PUT",
+        credentials: "include",
+        cache: "no-store",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ enabled: true, endpoint }),
+      });
+      let body;
+      try { body = await put.json(); } catch { body = null; }
+      return { getStatus: get.status, putStatus: put.status, putBody: body };
+    }, eventEndpoint);
+    const afterAnonymousAttempt = await webhookSettings();
+    if (anonymousResponses.getStatus !== 401 || anonymousResponses.putStatus !== 401 || JSON.stringify(anonymousResponses.putBody).includes(eventEndpoint) || afterAnonymousAttempt.endpoint !== timeoutEndpoint || afterAnonymousAttempt.enabled !== true) {
+      throw new Error("anonymous Webhook read or write was not rejected without changing the administrator setting");
+    }
+    evidence.anonymousRejected = true;
+  } finally {
+    await anonymousContext.close();
+  }
+
+  const [updates, tests, deliveries] = await Promise.all([
+    auditEventsForAction("notification.webhook.update"),
+    auditEventsForAction("notification.webhook.test"),
+    auditEventsForAction("notification.webhook.delivery"),
+  ]);
+  const notificationEvents = [...updates, ...tests, ...deliveries];
   const expectedAudit = [
-    notificationEvents.some((event) => event.action === "notification.webhook.update" && event.target === "loopback-webhook" && String(event.outcome).toLowerCase() === "success"),
-    notificationEvents.some((event) => event.action === "notification.webhook.test" && event.target === "loopback-webhook" && String(event.outcome).toLowerCase() === "success"),
-    notificationEvents.some((event) => event.action === "notification.webhook.test" && event.target === "loopback-webhook" && String(event.outcome).toLowerCase() === "failed"),
-    notificationEvents.some((event) => event.action === "notification.webhook.delivery" && event.target === `task:${evidence.taskId}` && String(event.outcome).toLowerCase() === "success"),
+    ["webhook update", updates.some((event) => event.target === "loopback-webhook" && String(event.outcome).toLowerCase() === "success")],
+    ["successful test", tests.some((event) => event.target === "loopback-webhook" && String(event.outcome).toLowerCase() === "success")],
+    ["failed test", tests.some((event) => event.target === "loopback-webhook" && String(event.outcome).toLowerCase() === "failed")],
+    ["Task delivery", deliveries.some((event) => event.target === `task:${evidence.taskId}` && String(event.outcome).toLowerCase() === "success")],
   ];
   const auditText = JSON.stringify(notificationEvents);
-  if (audit.status !== 200 || expectedAudit.some((present) => !present) || auditText.includes(eventEndpoint) || auditText.includes(failedEndpoint) || auditText.includes(password)) {
-    throw new Error("Webhook success/failure audit is incomplete or contains sensitive settings");
+  const sensitiveSettings = [eventEndpoint, failedEndpoint, redirectEndpoint, refusedEndpoint, timeoutEndpoint, nonLoopbackEndpoint, password];
+  const missingAudit = expectedAudit.filter(([, present]) => !present).map(([name]) => name);
+  const leakedSettings = sensitiveSettings.some((value) => value && auditText.includes(value));
+  if (missingAudit.length || leakedSettings) {
+    const reason = [missingAudit.length ? `missing ${missingAudit.join(", ")}` : "", leakedSettings ? "sensitive setting found" : ""].filter(Boolean).join("; ");
+    throw new Error(`Webhook audit verification failed: ${reason}`);
   }
   evidence.audit = true;
 
@@ -255,6 +349,6 @@ try {
   await browser.close();
 }
 console.log(JSON.stringify({ result: failed ? "FAIL_REAL" : "PASS_REAL", failure: failureMessage, evidence }));
-if (failed || !evidence.webhookTest || !evidence.taskId || !["success", "succeeded", "completed"].includes(evidence.taskStatus) || evidence.taskEventStatus !== "success" || evidence.receiverTaskEventId !== `task:${evidence.taskId}:success` || !evidence.receiverFailure || !evidence.audit || !evidence.artifactRemoved || !evidence.settingsRestored) {
+if (failed || !evidence.webhookTest || !evidence.taskId || !["success", "succeeded", "completed"].includes(evidence.taskStatus) || evidence.taskEventStatus !== "success" || evidence.receiverTaskEventId !== `task:${evidence.taskId}:success` || !evidence.receiverFailure || !evidence.redirectRejected || !evidence.connectionRefused || !evidence.receiverTimeout || !evidence.nonLoopbackRejected || !evidence.anonymousRejected || !evidence.audit || !evidence.artifactRemoved || !evidence.settingsRestored) {
   process.exitCode = 1;
 }
