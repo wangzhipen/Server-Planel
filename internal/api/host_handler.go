@@ -12,6 +12,7 @@ import (
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
 	agentservice "github.com/dapenginfo/server-panel-v4/internal/service/agent"
 	hostservice "github.com/dapenginfo/server-panel-v4/internal/service/host"
@@ -310,6 +311,26 @@ func actorFromContext(c *gin.Context) (hosts.User, bool) {
 func writeServiceError(c *gin.Context, err error) {
 	if errors.Is(err, hosts.ErrDenied) {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
+		return
+	}
+	if errors.Is(err, remote.ErrSSHHostKey) {
+		c.JSON(http.StatusPreconditionFailed, gin.H{"success": false, "message": "SSH host key verification failed; verify the target fingerprint and add it to the trusted host-key list"})
+		return
+	}
+	if errors.Is(err, remote.ErrSSHAuth) {
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "SSH authentication failed; verify the host credential and retry"})
+		return
+	}
+	if errors.Is(err, remote.ErrCredentialMissing) {
+		c.JSON(http.StatusFailedDependency, gin.H{"success": false, "message": "SSH credential is unavailable; select or recreate the host credential"})
+		return
+	}
+	if errors.Is(err, remote.ErrTimeout) {
+		c.JSON(http.StatusGatewayTimeout, gin.H{"success": false, "message": "SSH connection timed out; verify the target and retry"})
+		return
+	}
+	if errors.Is(err, remote.ErrSSHConnect) {
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "SSH connection failed; verify the address, port, and firewall"})
 		return
 	}
 	if errors.Is(err, hostoperations.ErrConfirmation) || errors.Is(err, hostoperations.ErrInvalidRequest) {

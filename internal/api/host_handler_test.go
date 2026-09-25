@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +13,7 @@ import (
 	agentmodel "github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	v8server "github.com/dapenginfo/server-panel-v4/internal/server"
 	agentservice "github.com/dapenginfo/server-panel-v4/internal/service/agent"
 	hostservice "github.com/dapenginfo/server-panel-v4/internal/service/host"
@@ -124,5 +127,48 @@ func TestHostHandlerWorkspaceReturnsSingleHostContext(t *testing.T) {
 	engine.ServeHTTP(record, httptest.NewRequest(http.MethodGet, "/api/v8/hosts/host-1/workspace", nil))
 	if record.Code != http.StatusOK || !strings.Contains(record.Body.String(), `"platform"`) || !strings.Contains(record.Body.String(), `"packageManager":"yum"`) {
 		t.Fatalf("status=%d body=%s", record.Code, record.Body.String())
+	}
+}
+
+func TestWriteServiceErrorExplainsDirectSSHRecoveryWithoutLeakingDetails(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	tests := []struct {
+		name    string
+		err     error
+		status  int
+		message string
+	}{
+		{name: "host key", err: fmt.Errorf("%w: SHA256=private-detail", remote.ErrSSHHostKey), status: http.StatusPreconditionFailed, message: "SSH host key verification failed; verify the target fingerprint and add it to the trusted host-key list"},
+		{name: "authentication", err: fmt.Errorf("%w: password=fixture-secret", remote.ErrSSHAuth), status: http.StatusBadGateway, message: "SSH authentication failed; verify the host credential and retry"},
+		{name: "credential missing", err: remote.ErrCredentialMissing, status: http.StatusFailedDependency, message: "SSH credential is unavailable; select or recreate the host credential"},
+		{name: "timeout", err: remote.ErrTimeout, status: http.StatusGatewayTimeout, message: "SSH connection timed out; verify the target and retry"},
+		{name: "connection", err: fmt.Errorf("%w: target detail", remote.ErrSSHConnect), status: http.StatusBadGateway, message: "SSH connection failed; verify the address, port, and firewall"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			ctx, _ := gin.CreateTestContext(recorder)
+			ctx.Request = httptest.NewRequest(http.MethodGet, "/api/v8/hosts/host-1/capabilities", nil)
+			writeServiceError(ctx, test.err)
+			if recorder.Code != test.status || !strings.Contains(recorder.Body.String(), test.message) {
+				t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+			}
+			for _, sensitive := range []string{"private-detail", "password=fixture-secret", "target detail"} {
+				if strings.Contains(recorder.Body.String(), sensitive) {
+					t.Fatalf("service error leaked %q: %s", sensitive, recorder.Body.String())
+				}
+			}
+		})
+	}
+}
+
+func TestWriteServiceErrorKeepsUnknownErrorsGeneric(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/v8/hosts/host-1/capabilities", nil)
+	writeServiceError(ctx, errors.New("unclassified database detail"))
+	if recorder.Code != http.StatusInternalServerError || !strings.Contains(recorder.Body.String(), "host service unavailable") || strings.Contains(recorder.Body.String(), "unclassified") {
+		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 }
