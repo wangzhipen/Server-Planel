@@ -173,6 +173,15 @@ func TestWebsiteCommandsUseValidatedNginxFields(t *testing.T) {
 	if err != nil || !strings.Contains(command, "nginx -t") || !strings.Contains(command, "systemctl reload nginx") || !strings.Contains(command, "had=0") || !strings.Contains(command, "backup") || !strings.Contains(command, "/etc/nginx/conf.d/server-panel-example-test.conf") || !strings.Contains(command, "example.test") {
 		t.Fatalf("website command=%q err=%v", command, err)
 	}
+	for _, required := range []string{
+		`if ! sudo -n systemctl reload nginx; then`,
+		`else sudo -n rm -f -- "$target"; fi`,
+		`rm -f -- "$tmp" "$backup"; exit 1; fi`,
+	} {
+		if !strings.Contains(command, required) {
+			t.Fatalf("website reload failure does not restore staged state; missing %q in %q", required, command)
+		}
+	}
 	listCommand, err := commandFor("linux", protocol.OperationRequest{Area: "website", Action: "list"})
 	if err != nil || !strings.Contains(listCommand, "/etc/nginx/conf.d") {
 		t.Fatalf("website list command=%q err=%v", listCommand, err)

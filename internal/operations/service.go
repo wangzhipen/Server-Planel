@@ -518,11 +518,12 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 		content += "}\n"
 		tmp := "/tmp/server-panel-" + slug + ".$$.conf"
 		backup := "/tmp/server-panel-" + slug + ".$$.bak"
+		rollback := `if [ "$had" = 1 ]; then sudo -n cp -- "$backup" "$target"; else sudo -n rm -f -- "$target"; fi`
 		// Stage the candidate, retain the previous file/link, validate the
-		// complete nginx configuration, and reload only after validation. A
-		// failed test restores the previous site instead of leaving a broken
-		// config active.
-		command := "set -eu; tmp=" + shellQuote(tmp) + "; backup=" + shellQuote(backup) + "; target=" + shellQuote(fileName) + "; had=0; if sudo -n test -e \"$target\"; then sudo -n cp -- \"$target\" \"$backup\"; had=1; fi; printf '%s' " + shellQuote(content) + " > \"$tmp\"; sudo -n cp -- \"$tmp\" \"$target\"; if ! sudo -n nginx -t; then if [ \"$had\" = 1 ]; then sudo -n cp -- \"$backup\" \"$target\"; else sudo -n rm -f -- \"$target\"; fi; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; sudo -n systemctl reload nginx; rm -f -- \"$tmp\" \"$backup\""
+		// complete nginx configuration, and reload only after validation. Any
+		// validation or reload failure restores the previous site and removes
+		// this operation's staging files.
+		command := "set -eu; tmp=" + shellQuote(tmp) + "; backup=" + shellQuote(backup) + "; target=" + shellQuote(fileName) + "; had=0; if sudo -n test -e \"$target\"; then sudo -n cp -- \"$target\" \"$backup\"; had=1; fi; printf '%s' " + shellQuote(content) + " > \"$tmp\"; sudo -n cp -- \"$tmp\" \"$target\"; if ! sudo -n nginx -t; then " + rollback + "; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; if ! sudo -n systemctl reload nginx; then " + rollback + "; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; rm -f -- \"$tmp\" \"$backup\""
 		return command, nil
 	case "enable":
 		return "sudo -n test -f " + shellQuote(fileName) + " && sudo -n nginx -t && sudo -n systemctl reload nginx", nil
