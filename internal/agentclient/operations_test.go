@@ -498,3 +498,76 @@ func TestLinuxCronOperationCarriesOnlyValidatedFieldsToHelper(t *testing.T) {
 		t.Fatal("unconfirmed cron mutation accepted")
 	}
 }
+func TestAgentReadOnlyOperationPrivilegeAllowlist(t *testing.T) {
+	allowed := []protocol.OperationRequest{
+		{Area: "overview", Action: "get"},
+		{Area: "services", Action: "list"},
+		{Area: "services", Action: "status", Name: "sshd"},
+		{Area: "processes", Action: "list"},
+		{Area: "ports", Action: "list"},
+		{Area: "ports", Action: "connections"},
+		{Area: "network", Action: "status"},
+		{Area: "network", Action: "interfaces"},
+		{Area: "network", Action: "routes"},
+		{Area: "network", Action: "dns"},
+		{Area: "network", Action: "ports"},
+		{Area: "network", Action: "connections"},
+	}
+	for _, request := range allowed {
+		if !unprivilegedReadOperation(request) {
+			t.Errorf("read-only operation was not allowlisted: %#v", request)
+		}
+	}
+	denied := []protocol.OperationRequest{
+		{Area: "services", Action: "restart", Name: "sshd", Confirm: true},
+		{Area: "processes", Action: "terminate", PID: 123, Confirm: true},
+		{Area: "cron", Action: "create", Name: "nightly", Schedule: "0 2 * * *", Command: "echo ok", Scope: "user", Confirm: true},
+		{Area: "security", Action: "scan"},
+	}
+	for _, request := range denied {
+		if unprivilegedReadOperation(request) {
+			t.Errorf("operation escaped the unprivileged read-only allowlist: %#v", request)
+		}
+	}
+}
+
+func TestLinuxReadOnlyHostOperationsDoNotRequireSudo(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux Agent command selection is platform-specific")
+	}
+	for _, request := range []protocol.OperationRequest{
+		{Area: "overview", Action: "get"},
+		{Area: "services", Action: "list"},
+		{Area: "services", Action: "status", Name: "sshd"},
+		{Area: "processes", Action: "list"},
+		{Area: "ports", Action: "list"},
+		{Area: "ports", Action: "connections"},
+		{Area: "network", Action: "status"},
+		{Area: "network", Action: "interfaces"},
+		{Area: "network", Action: "routes"},
+		{Area: "network", Action: "dns"},
+		{Area: "network", Action: "ports"},
+		{Area: "network", Action: "connections"},
+	} {
+		command, args, err := operationCommand(request)
+		if err != nil || command != "/bin/sh" || len(args) != 2 || args[0] != "-c" || strings.Contains(strings.Join(args, " "), "sudo") {
+			t.Errorf("read-only command elevated or malformed for %#v: command=%q args=%#v err=%v", request, command, args, err)
+		}
+	}
+	for _, request := range []protocol.OperationRequest{
+		{Area: "services", Action: "restart", Name: "sshd", Confirm: true},
+		{Area: "processes", Action: "terminate", PID: 123, Confirm: true},
+		{Area: "cron", Action: "create", Name: "nightly", Schedule: "0 2 * * *", Command: "echo ok", Scope: "user", Confirm: true},
+		{Area: "security", Action: "scan"},
+	} {
+		command, args, err := operationCommand(request)
+		if err != nil || command != "sudo" || !strings.Contains(strings.Join(args, " "), "operation-helper") {
+			t.Errorf("privileged operation bypassed the bounded helper for %#v: command=%q args=%#v err=%v", request, command, args, err)
+		}
+	}
+	mutation := protocol.OperationRequest{Area: "services", Action: "restart", Name: "sshd", Confirm: true}
+	command, args, err := operationCommand(mutation)
+	if err != nil || command != "sudo" || !strings.Contains(strings.Join(args, " "), "operation-helper services restart sshd 0 true") {
+		t.Fatalf("service mutation did not remain behind the bounded helper: command=%q args=%#v err=%v", command, args, err)
+	}
+}

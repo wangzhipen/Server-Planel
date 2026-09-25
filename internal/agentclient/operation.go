@@ -142,12 +142,39 @@ func validateOperationRequest(request protocol.OperationRequest) error {
 	return nil
 }
 
+func unprivilegedReadOperation(request protocol.OperationRequest) bool {
+	area := strings.ToLower(strings.TrimSpace(request.Area))
+	action := strings.ToLower(strings.TrimSpace(request.Action))
+	switch area {
+	case "overview":
+		return action == "get"
+	case "services":
+		return action == "list" || action == "status"
+	case "processes":
+		return action == "list"
+	case "ports":
+		return action == "list" || action == "connections"
+	case "network":
+		switch action {
+		case "status", "interfaces", "routes", "dns", "ports", "connections":
+			return true
+		}
+	}
+	return false
+}
+
 func operationCommand(request protocol.OperationRequest) (string, []string, error) {
 	if err := validateOperationRequest(request); err != nil {
 		return "", nil, err
 	}
 	if runtime.GOOS != "linux" {
 		return fixedOperationCommand(request)
+	}
+	// These closed, read-only host queries need no elevated privileges. Running
+	// them as the Agent account keeps them compatible with the service unit's
+	// NoNewPrivileges hardening; mutations stay behind the bounded root helper.
+	if unprivilegedReadOperation(request) {
+		return fixedUnixOperation(strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action)), request)
 	}
 	args := []string{"-n", helperBinaryPath(), "operation-helper", strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action)), strings.TrimSpace(request.Name), strconv.Itoa(request.PID), strconv.FormatBool(request.Confirm)}
 	if request.Domain != "" || request.Root != "" || request.Proxy != "" {
