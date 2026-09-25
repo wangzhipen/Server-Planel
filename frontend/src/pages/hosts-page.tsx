@@ -476,7 +476,7 @@ export function HostsPage({
               <div
                 key={host.id}
                 className={
-                  "flex w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors " +
+                  "grid w-full gap-2 rounded-lg border p-3 text-left transition-colors " +
                   (host.id === selectedHostId
                     ? "border-primary bg-accent/70"
                     : "hover:bg-muted/60")
@@ -485,7 +485,7 @@ export function HostsPage({
                 <button
                   type="button"
                   onClick={() => setSelectedHostId(host.id)}
-                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                  className="flex w-full min-w-0 items-center gap-3 text-left"
                 >
                   <div className="grid h-10 w-10 place-items-center rounded-lg bg-muted">
                     <Server className="h-4 w-4" />
@@ -502,7 +502,7 @@ export function HostsPage({
                     {host.enabled ? t("hosts.enabled") : t("hosts.disabled")}
                   </Badge>
                 </button>
-                <div className="flex flex-wrap justify-end gap-1">
+                <div className="flex w-full flex-wrap justify-end gap-1">
                   <Button
                     size="sm"
                     variant="outline"

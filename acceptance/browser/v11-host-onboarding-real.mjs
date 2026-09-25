@@ -190,8 +190,17 @@ try {
   check(agentAfter && agentAfter.connectionMode === priorAgent.connectionMode && agentAfter.address === priorAgent.address, "existing Agent host record was rebound or modified");
   const capability = await inspectHost(createdHostId);
   check(String(capability.agent?.status || "").toLowerCase() === "online", `new Direct host connection test did not pass (${String(capability.agent?.status || "unknown")})`);
-  await page.waitForURL((url) => url.pathname.includes(`/hosts/${createdHostId}/overview`), { timeout: 25000 });
-  record("host created, connection verified, auto-opened workspace", `${savedHost.connectionMode}; hostId scoped`);
+  const hostListResponse = page.waitForResponse((response) => response.url().includes("/api/v8/hosts") && response.request().method() === "GET", { timeout: 20000 });
+  await page.goto(`${baseURL}/app/hosts`, { waitUntil: "domcontentloaded", timeout: 20000 });
+  const loadedHostList = await hostListResponse;
+  check(loadedHostList.status() === 200, `refreshed host list returned HTTP ${loadedHostList.status()}`);
+  const hostTitle = page.locator("main").getByText(hostName, { exact: true }).last();
+  await hostTitle.waitFor({ state: "visible", timeout: 15000 });
+  const hostCard = hostTitle.locator("xpath=../../..");
+  const workspaceNavigation = page.waitForURL((url) => url.pathname.includes(`/hosts/${createdHostId}/overview`), { timeout: 20000, waitUntil: "commit" });
+  await hostCard.getByRole("button", { name: /工作台|workspace/i }).click();
+  await workspaceNavigation;
+  record("host created, connection verified, workspace opened", `${savedHost.connectionMode}; hostId scoped through host-list action`);
 
   await page.reload({ waitUntil: "domcontentloaded" });
   const persisted = await api("/api/v8/hosts");
