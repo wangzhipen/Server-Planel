@@ -11,6 +11,10 @@ const receiverPort = Number(portArg?.split("=")[1] || 0);
 if (!Number.isInteger(receiverPort) || receiverPort < 1 || receiverPort > 65535) {
   throw new Error("pass the temporary loopback receiver port with --receiver-port=<port>");
 }
+const receiverObserverURL = new URL(process.env.PANEL_ACCEPTANCE_RECEIVER_OBSERVER_URL || "http://127.0.0.1/");
+if (receiverObserverURL.protocol !== "http:" || !["127.0.0.1", "::1", "[::1]"].includes(receiverObserverURL.hostname) || !receiverObserverURL.port || receiverObserverURL.pathname !== "/__observer/events" || receiverObserverURL.username || receiverObserverURL.password || receiverObserverURL.search || receiverObserverURL.hash) {
+  throw new Error("PANEL_ACCEPTANCE_RECEIVER_OBSERVER_URL must target a loopback-only SSH forward");
+}
 
 const credentialPath = process.env.PANEL_ACCEPTANCE_CREDENTIAL_FILE || path.join(process.env.LOCALAPPDATA || "", "Temp", "v11_acceptance_admin.txt");
 const credentials = (await fs.readFile(credentialPath, "utf8")).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
@@ -24,7 +28,7 @@ let temporarySettingsApplied = false;
 let artifactId = "";
 let failed = false;
 let failureMessage = "";
-const evidence = { webhookTest: false, taskId: "", taskStatus: "", taskEventStatus: "", receiverFailure: false, audit: false, artifactRemoved: false, settingsRestored: false };
+const evidence = { webhookTest: false, taskId: "", taskStatus: "", taskEventStatus: "", receiverTaskEventId: "", receiverFailure: false, audit: false, artifactRemoved: false, settingsRestored: false };
 
 async function api(pathname, options = {}) {
   return page.evaluate(async ({ pathname, options }) => {
@@ -72,13 +76,22 @@ async function saveWebhookFromPage(enabled, endpoint) {
 }
 
 async function sendTestEvent(expectedStatus) {
+  const before = await webhookSettings();
   await page.getByRole("button", { name: /发送测试事件|Send test event/i }).click();
   for (let i = 0; i < 30; i += 1) {
     const settings = await webhookSettings();
-    if (settings.lastDeliveryStatus === expectedStatus) return settings;
+    if (settings.lastDeliveryStatus === expectedStatus && settings.lastDeliveryAt && settings.lastDeliveryAt !== before.lastDeliveryAt) return settings;
     await page.waitForTimeout(150);
   }
   throw new Error(`Webhook delivery did not reach ${expectedStatus}`);
+}
+
+async function receiverEvents() {
+  const response = await fetch(receiverObserverURL, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(3000), cache: "no-store" });
+  if (!response.ok) throw new Error(`loopback receiver observer returned HTTP ${response.status}`);
+  const body = await response.json();
+  if (!Array.isArray(body?.events)) throw new Error("loopback receiver observer omitted its event list");
+  return body.events;
 }
 
 async function taskDetails(taskId) {
@@ -124,8 +137,13 @@ try {
   const failedEndpoint = `http://127.0.0.1:${receiverPort}/fail`;
   temporarySettingsApplied = true;
   await saveWebhookFromPage(true, eventEndpoint);
+  const eventsBeforeTest = await receiverEvents();
   const testStatus = await sendTestEvent("success");
-  evidence.webhookTest = testStatus.lastDeliveryStatus === "success";
+  const eventsAfterTest = await receiverEvents();
+  const priorTestIds = new Set(eventsBeforeTest.map((event) => String(event?.eventId || "")));
+  const receivedTestEvent = eventsAfterTest.find((event) => event?.eventType === "notification.test" && event?.status === "test" && event?.source === "settings" && !priorTestIds.has(String(event?.eventId || "")));
+  evidence.webhookTest = testStatus.lastDeliveryStatus === "success" && Boolean(receivedTestEvent);
+  if (!evidence.webhookTest) throw new Error("the receiver did not observe this Settings test event");
 
   const source = {
     id: `acceptance-notification-${Date.now()}`,
@@ -160,6 +178,9 @@ try {
 
   const { status } = await waitForTerminalTask(evidence.taskId);
   evidence.taskStatus = status;
+  if (!["success", "succeeded", "completed"].includes(status)) {
+    throw new Error(`acceptance backup Task ended as ${status}; only a verified successful backup can pass this acceptance`);
+  }
   let delivered = null;
   for (let i = 0; i < 60; i += 1) {
     const current = await webhookSettings();
@@ -169,9 +190,16 @@ try {
     }
     await page.waitForTimeout(250);
   }
-  const expectedEventStatus = status === "success" || status === "succeeded" || status === "completed" ? "success" : status;
   if (!delivered || delivered.lastDeliveryStatus !== "success") throw new Error("terminal Task event was not accepted by the local receiver");
-  evidence.taskEventStatus = expectedEventStatus;
+  const observedTaskEvent = (await receiverEvents()).find((event) =>
+    event?.eventId === `task:${evidence.taskId}:success` &&
+    event?.eventType === "task.success" &&
+    event?.taskId === evidence.taskId &&
+    String(event?.status).toLowerCase() === "success",
+  );
+  if (!observedTaskEvent) throw new Error("loopback receiver did not observe the exact successful terminal event for this Task ID");
+  evidence.taskEventStatus = String(observedTaskEvent.status).toLowerCase();
+  evidence.receiverTaskEventId = String(observedTaskEvent.eventId);
 
   await saveWebhookFromPage(true, failedEndpoint);
   const failedStatus = await sendTestEvent("failed");
@@ -227,6 +255,6 @@ try {
   await browser.close();
 }
 console.log(JSON.stringify({ result: failed ? "FAIL_REAL" : "PASS_REAL", failure: failureMessage, evidence }));
-if (failed || !evidence.webhookTest || !evidence.taskId || !evidence.taskEventStatus || !evidence.receiverFailure || !evidence.audit || !evidence.artifactRemoved || !evidence.settingsRestored) {
+if (failed || !evidence.webhookTest || !evidence.taskId || !["success", "succeeded", "completed"].includes(evidence.taskStatus) || evidence.taskEventStatus !== "success" || evidence.receiverTaskEventId !== `task:${evidence.taskId}:success` || !evidence.receiverFailure || !evidence.audit || !evidence.artifactRemoved || !evidence.settingsRestored) {
   process.exitCode = 1;
 }
