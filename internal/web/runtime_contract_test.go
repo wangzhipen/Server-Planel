@@ -3,6 +3,7 @@ package web
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,7 +11,25 @@ import (
 	"time"
 
 	webassets "github.com/dapenginfo/server-panel-v4/web"
+	_ "modernc.org/sqlite"
 )
+
+func TestNewServerUsesMaxAppliedSchemaVersion(t *testing.T) {
+	database, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if _, err = database.Exec(`CREATE TABLE schema_version (version INTEGER NOT NULL); INSERT INTO schema_version(version) VALUES (18), (19)`); err != nil {
+		t.Fatal(err)
+	}
+	services := NewTestServices()
+	services.Database = database
+	server := NewServer(services)
+	if got := server.runtimeMeta.DatabaseSchemaVersion; got != 19 {
+		t.Fatalf("runtime schema version=%d, want max applied version 19", got)
+	}
+}
 
 func TestRuntimeEndpointAndHeadersExposeOneReleaseIdentity(t *testing.T) {
 	services := NewTestServices()

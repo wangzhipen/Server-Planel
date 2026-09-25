@@ -533,7 +533,10 @@ func NewServer(services Services) *Server {
 	}
 	schemaVersion := runtimecontract.CurrentSchemaVersion
 	if services.Database != nil {
-		_ = services.Database.QueryRow(`SELECT version FROM schema_version LIMIT 1`).Scan(&schemaVersion)
+		var persistedVersion sql.NullInt64
+		if err := services.Database.QueryRow(`SELECT MAX(version) FROM schema_version`).Scan(&persistedVersion); err == nil && persistedVersion.Valid {
+			schemaVersion = int(persistedVersion.Int64)
+		}
 	}
 	meta := runtimecontract.NewMetadata(frontendHash, feature.Hash(), schemaVersion)
 	meta.ProviderCapabilityHash = ai.EmptyProviderCapabilityContractHash()
