@@ -102,6 +102,7 @@ type Services struct {
 	Prometheus           *monitoring.PrometheusManager
 	Terminal             http.Handler
 	DirectFiles          http.Handler
+	DirectFileAccess     interface{ Available(hostID string) bool }
 	Agents               *agent.Repository
 	AgentTunnel          *agenttunnel.Manager
 	AgentSessions        *agentsession.Manager
@@ -389,7 +390,7 @@ func NewServer(services Services) *Server {
 	if services.Operations != nil {
 		directCapabilities = append(directCapabilities, "services", "processes", "ports")
 	}
-	agentCapabilities := agentv8service.NewService(services.Hosts, services.Agents, services.Inventory, agentv8service.Options{Operations: services.Operations, Monitor: services.Monitor, Software: services.Software, Audit: services.Audit, DirectCapabilities: directCapabilities})
+	agentCapabilities := agentv8service.NewService(services.Hosts, services.Agents, services.Inventory, agentv8service.Options{Operations: services.Operations, Monitor: services.Monitor, Software: services.Software, Audit: services.Audit, DirectCapabilities: directCapabilities, DirectFileAccess: services.DirectFileAccess})
 	serviceBindings := map[string]bool{
 		"host":           services.Hosts != nil,
 		"terminal":       services.Terminal != nil || services.Operations != nil,

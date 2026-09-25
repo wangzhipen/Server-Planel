@@ -14,7 +14,7 @@ Set in `/etc/server-panel.env` (secrets) and the systemd unit (paths/bind).
 | `PANEL_V4_KNOWN_HOSTS` | known_hosts file for Direct SSH | or use fingerprints |
 | `PANEL_V4_SSH_HOST_KEY_FINGERPRINTS` | pinned `host:port=SHA256:...` list | alternative to known_hosts |
 | `PANEL_V4_PROMETHEUS_URL` | backend-only Prometheus endpoint | optional; never returned to the browser |
-| `PANEL_V4_DIRECT_ALLOWED_ROOTS` | `host=/a|/b` server-owned Direct SFTP roots | disabled until set |
+| `PANEL_V4_DIRECT_ALLOWED_ROOTS` | `host-id=/a|/b` server-owned Direct SFTP roots; optional `*=/path` is an explicit fallback for hosts without an exact entry, while exact entries always win | disabled until set |
 | `PANEL_V4_TRUSTED_PROXY_CIDRS` | proxies allowed to set X-Forwarded-Proto/For | empty |
 | `PANEL_V3_DB_PATH` | optional v3 DB to migrate once | empty |
 | `PANEL_V4_WINDOWS_AGENT_URI` / `_SHA256` | publish Windows agent artifact with hash | optional |

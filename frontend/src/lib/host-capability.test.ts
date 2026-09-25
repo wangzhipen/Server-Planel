@@ -13,4 +13,15 @@ describe("host capability messaging", () => {
     expect(capabilityUnavailableMessage("docker", "agent", t)).toBe("core.noCapability");
     expect(capabilityUnavailableMessage("cron", "direct", t)).toBe("core.noCapability");
   });
+
+  it("explains when a Direct host has no server-owned SFTP roots", () => {
+    expect(
+      capabilityUnavailableMessage(
+        "files",
+        "direct",
+        t,
+        "server-owned Direct SFTP roots are not configured",
+      ),
+    ).toBe("core.directFileRootsUnavailable");
+  });
 });

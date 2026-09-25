@@ -42,6 +42,10 @@ func (directAccess) AuthorizeHost(_ hosts.User, hostID string) (hosts.Host, erro
 	return hosts.Host{ID: hostID, ConnectionMode: "direct", Enabled: true}, nil
 }
 
+type fakeDirectFileAccess struct{ available bool }
+
+func (f fakeDirectFileAccess) Available(string) bool { return f.available }
+
 type fakeInventory struct{}
 
 func (fakeInventory) List(context.Context, string) ([]inventory.Item, error) {
@@ -137,6 +141,38 @@ func TestCapabilitiesAllowsDirectHostWithoutAgentRecord(t *testing.T) {
 				t.Fatalf("direct capability %s was not advertised: %#v", name, capability)
 			}
 		}
+	}
+}
+
+func TestDirectFilesCapabilityRequiresConfiguredServerRoots(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		available bool
+		status    string
+		reason    string
+	}{
+		{name: "roots missing", status: "NOT_SUPPORTED", reason: "server-owned Direct SFTP roots are not configured"},
+		{name: "roots configured", available: true, status: "SUPPORTED", reason: "direct executor is configured"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			service := NewService(directAccess{}, missingAgents{}, nil, Options{
+				DirectFileAccess: fakeDirectFileAccess{available: test.available},
+				Monitor:          fakeMonitor{sample: monitoring.Sample{OS: "Linux"}},
+			})
+			result, err := service.Capabilities(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "direct-host")
+			if err != nil {
+				t.Fatalf("direct capabilities error: %v", err)
+			}
+			for _, capability := range result.CapabilityMatrix {
+				if capability.Name == "files" {
+					if capability.Status != test.status || capability.Reason != test.reason {
+						t.Fatalf("Files capability = %#v", capability)
+					}
+					return
+				}
+			}
+			t.Fatal("Files capability was absent")
+		})
 	}
 }
 

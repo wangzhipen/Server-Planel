@@ -1282,6 +1282,7 @@ export const enUS: TranslationTree = {
     remove: "Delete",
     confirmRemove: "Delete this item?",
     emptyDirectory: "This directory is empty.",
+    directFileRootsUnavailable: "No file roots are configured for this Direct host. Ask an administrator to configure an allowed file root and retry.",
     sessionFailed: "The session connection failed.",
     tasks: "Tasks",
     audit: "Audit",

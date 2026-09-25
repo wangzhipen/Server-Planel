@@ -1195,6 +1195,7 @@ export const zhCN = {
     remove: "删除",
     confirmRemove: "确认删除此项？",
     emptyDirectory: "此目录为空。",
+    directFileRootsUnavailable: "此直连主机没有配置可访问的文件目录，请让管理员配置文件访问根目录后重试。",
     sessionFailed: "会话连接失败。",
     tasks: "任务",
     audit: "审计",

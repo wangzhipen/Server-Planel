@@ -21,6 +21,26 @@ func TestConfiguredRootsAreAbsoluteAndHostScoped(t *testing.T) {
 	}
 }
 
+func TestExplicitWildcardRootsAreFallbackAndHostRulesWin(t *testing.T) {
+	handler := &Handler{Roots: map[string][]string{
+		"*":        {"/tmp/server-panel-acceptance"},
+		"specific": {"/srv/panel"},
+		"disabled": {"relative"},
+	}}
+	if !handler.Available("new-host") {
+		t.Fatal("explicit wildcard root should make a new Direct host available")
+	}
+	if handler.Available("disabled") {
+		t.Fatal("an explicit host entry must override the wildcard, including an invalid/empty policy")
+	}
+	if got := handler.rootsForHost("new-host"); len(got) != 1 || got[0] != "/tmp/server-panel-acceptance" {
+		t.Fatalf("wildcard roots = %#v", got)
+	}
+	if got := handler.rootsForHost("specific"); len(got) != 1 || got[0] != "/srv/panel" {
+		t.Fatalf("host-specific roots = %#v", got)
+	}
+}
+
 func TestRemotePathContainmentRejectsPrefixAndTraversalEscapes(t *testing.T) {
 	for _, test := range []struct {
 		root, candidate string

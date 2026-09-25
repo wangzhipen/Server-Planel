@@ -7,6 +7,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require(require.resolve("playwright", { paths: [path.resolve("frontend")] }));
 const baseURL = (process.env.PANEL_ACCEPTANCE_BASE_URL || "http://192.168.64.125:3000").replace(/\/$/, "");
 const expectedAddress = process.env.PANEL_ACCEPTANCE_HOST_ADDRESS || "192.168.64.125";
+const expectedFileRoot = process.env.PANEL_ACCEPTANCE_FILE_ROOT || "/tmp/server-panel-acceptance";
 const expectedAgentHostId = process.env.PANEL_ACCEPTANCE_AGENT_HOST_ID || "host-7c863366-a9c8-49f2-95a8-d8b6dabb8a16";
 const credentialPath = process.env.PANEL_ACCEPTANCE_CREDENTIAL_FILE || path.join(process.env.LOCALAPPDATA || "", "Temp", "v11_acceptance_admin.txt");
 const loginLines = (await fs.readFile(credentialPath, "utf8")).split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
@@ -115,10 +116,7 @@ async function cleanupFileFixture() {
   }
   const currentPath = page.locator("main").getByText(/^\//).first();
   await currentPath.waitFor({ state: "visible", timeout: 15000 });
-  if ((await currentPath.innerText()).trim() !== fileDirectory) {
-    const tmpButton = page.getByRole("button", { name: "tmp", exact: true });
-    await tmpButton.first().click();
-  }
+  check((await currentPath.innerText()).trim() === fileDirectory, "Files moved away from the acceptance root before fixture cleanup");
   const row = page.getByRole("row").filter({ hasText: createdFileName }).last();
   if (await row.count()) {
     await row.locator('input[type="checkbox"]').check();
@@ -219,29 +217,29 @@ try {
   }
 
   await gotoWorkspace("terminal");
-  const terminalSocket = page.waitForEvent("websocket", { timeout: 20000 });
+  const terminalSocket = page.waitForEvent("websocket", { timeout: 20000, predicate: (item) => new URL(item.url()).pathname.endsWith("/ws/v8/terminal") && item.url().includes(encodeURIComponent(createdHostId)) });
   await page.getByRole("button", { name: /连接|connect/i }).first().click();
   const socket = await terminalSocket;
   check(socket.url().includes(encodeURIComponent(createdHostId)), "terminal WebSocket used a different hostId");
-  await page.getByRole("textbox").last().fill("printf 'v11-host-onboarding-ok\\n'");
-  await page.getByRole("button", { name: /发送|send/i }).last().click();
-  await page.locator("pre").filter({ hasText: "v11-host-onboarding-ok" }).waitFor({ state: "visible", timeout: 20000 });
-  record("terminal input and output", "host-scoped V8 WebSocket; harmless printf returned");
+  const terminal = page.getByRole("application", { name: /终端输出|terminal output/i });
+  await terminal.click();
+  await page.keyboard.type("hostname");
+  await page.keyboard.press("Enter");
+  await page.locator(".xterm-rows").filter({ hasText: "web01-64.125" }).waitFor({ state: "visible", timeout: 20000 });
+  record("terminal input and output", "host-scoped V8 WebSocket; hostname command returned the target hostname");
   await page.getByRole("button", { name: /断开|disconnect/i }).first().click();
 
   await gotoWorkspace("files");
-  const fileSocketPromise = page.waitForEvent("websocket", { timeout: 20000 });
+  const fileSocketPromise = page.waitForEvent("websocket", { timeout: 20000, predicate: (item) => new URL(item.url()).pathname.endsWith("/ws/v8/files") && item.url().includes(encodeURIComponent(createdHostId)) });
   await page.getByRole("button", { name: /连接|connect/i }).first().click();
   const fileSocket = await fileSocketPromise;
   check(fileSocket.url().includes(encodeURIComponent(createdHostId)), "Files WebSocket used a different hostId");
-  const filePathDescription = page.locator("main").getByText(/^\//).first();
+  const filePathDescription = page.locator("main").getByText(expectedFileRoot, { exact: true });
   await filePathDescription.waitFor({ state: "visible", timeout: 20000 });
   const rootPath = (await filePathDescription.innerText()).trim();
-  const tmpButton = page.getByRole("button", { name: "tmp", exact: true });
-  check(await tmpButton.count(), "Direct Files listing did not expose /tmp for isolated acceptance");
+  check(rootPath === expectedFileRoot, `Files root was ${rootPath}, expected the isolated acceptance root`);
   {
-    await tmpButton.first().click();
-    fileDirectory = `${rootPath.replace(/\/$/, "")}/tmp` || "/tmp";
+    fileDirectory = rootPath;
     const createFileButton = page.getByRole("button", { name: /新建文件|new file/i });
     await createFileButton.click();
     const newRow = page.getByRole("row").filter({ hasText: /new-\d+\.txt/ }).last();

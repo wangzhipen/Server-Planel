@@ -63,7 +63,17 @@ type Handler struct {
 // configured root. It is used only to select the UI transport; ServeHTTP
 // repeats the same check before accepting a WebSocket upgrade.
 func (h *Handler) Available(hostID string) bool {
-	return h != nil && len(normalizedRoots(h.Roots[hostID])) > 0
+	return len(h.rootsForHost(hostID)) > 0
+}
+
+func (h *Handler) rootsForHost(hostID string) []string {
+	if h == nil {
+		return nil
+	}
+	if roots, configured := h.Roots[hostID]; configured {
+		return normalizedRoots(roots)
+	}
+	return normalizedRoots(h.Roots["*"])
 }
 
 type browserMessage struct {
@@ -119,7 +129,7 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		http.Error(writer, "the selected host is required", http.StatusConflict)
 		return
 	}
-	roots := normalizedRoots(h.Roots[hostID])
+	roots := h.rootsForHost(hostID)
 	if len(roots) == 0 {
 		directFailureLog("configuration", hostID)
 		http.Error(writer, "direct file access is not configured", http.StatusConflict)

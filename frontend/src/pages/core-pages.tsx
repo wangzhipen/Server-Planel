@@ -331,7 +331,11 @@ function useV8Hosts(preferredHostId?: string) {
   });
   const canUseCapability = (name: string) =>
     connectionMode === "direct"
-      ? hostReady
+      ? hostReady &&
+        (name.toLowerCase() !== "files" ||
+          capabilities.data?.capabilityMatrix?.some(
+            (item) => item.name.toLowerCase() === "files" && item.status === "SUPPORTED",
+          ) === true)
       : hostReady && hasCapability(agent?.capabilities, name);
   const hostReadyMessage = capabilities.loading
     ? t("core.loading")
@@ -353,7 +357,12 @@ function useV8Hosts(preferredHostId?: string) {
       if (capabilities.loading) return t("core.loading");
       if (capabilities.error) return hostAvailabilityMessage(availabilityState, t, { isAdmin, capability: name, connectionMode }) || errorMessage(capabilities.error, t);
       if (!hostReady) return hostAvailabilityMessage(availabilityState, t, { isAdmin, capability: name, connectionMode });
-      return canUseCapability(name) ? "" : hostAvailabilityMessage("CAPABILITY_UNAVAILABLE", t, { capability: name });
+      if (canUseCapability(name)) return "";
+      const reason = capabilities.data?.capabilityMatrix?.find(
+        (item) => item.name.toLowerCase() === name.toLowerCase(),
+      )?.reason || "";
+      const capabilityMessage = capabilityUnavailableMessage(name, connectionMode, t, reason);
+      return capabilityMessage || hostAvailabilityMessage("CAPABILITY_UNAVAILABLE", t, { capability: name });
     },
   };
 }
@@ -493,8 +502,26 @@ export function HostWorkspacePage({
       cacheTtlMs: 10000,
     },
   );
+  const capabilityQuery = useV8Query(
+    (signal) =>
+      hostId
+        ? v8Api
+            .getHostCapabilities(hostId, { signal })
+            .then((response) =>
+              requireSuccess(response, t("core.operationFailed")),
+            )
+        : Promise.resolve(undefined),
+    [hostId, t],
+    {
+      enabled: Boolean(hostId),
+      passSignal: true,
+      dedupKey: `host-capabilities:${hostId}`,
+      cacheTtlMs: 5000,
+    },
+  );
   const host = workspace.data?.host;
   const capabilities = workspace.data;
+  const capabilityMatrix = capabilityQuery.data?.capabilityMatrix || [];
   const connectionMode = String(host?.connectionMode || capabilities?.connection?.mode || "agent").toLowerCase();
   const agent = capabilities?.agent;
   const hostReadyBase = Boolean(
@@ -533,7 +560,11 @@ export function HostWorkspacePage({
   });
   const canUseCapability = (name: string) =>
     connectionMode === "direct"
-      ? hostReadyBase
+      ? hostReadyBase &&
+        (name.toLowerCase() !== "files" ||
+          capabilityMatrix.some(
+            (item) => item.name.toLowerCase() === "files" && item.status === "SUPPORTED",
+          ))
       : hostReadyBase && hasCapability(agent?.capabilities, name);
   const capabilityForSection: Partial<Record<WorkspaceSection, string>> = {
     monitoring: "monitoring",
@@ -556,16 +587,17 @@ export function HostWorkspacePage({
   const sectionReady = (value: WorkspaceSection) =>
     !capabilityForSection[value] ||
     canUseCapability(capabilityForSection[value] as string);
-  const readinessMessage = (value: WorkspaceSection) =>
-      !hostReadyBase
-      ? hostReadyMessage
-      : sectionReady(value)
-        ? ""
-        : capabilityUnavailableMessage(
-            capabilityForSection[value] || "",
-            connectionMode,
-            t,
-          );
+  const readinessMessage = (value: WorkspaceSection) => {
+    const capability = capabilityForSection[value] || "";
+    if (!hostReadyBase) return hostReadyMessage;
+    if (connectionMode === "direct" && capability === "files" && capabilityQuery.loading)
+      return t("core.loading");
+    if (sectionReady(value)) return "";
+    const reason = capabilityMatrix.find(
+      (item) => item.name.toLowerCase() === capability.toLowerCase(),
+    )?.reason || "";
+    return capabilityUnavailableMessage(capability, connectionMode, t, reason);
+  };
   const current = workspaceSections.includes(section as WorkspaceSection)
     ? (section as WorkspaceSection)
     : "overview";
@@ -1598,7 +1630,14 @@ export function FilesPage({
           ) {
             const values = message.payload as string[];
             setRoots(values);
+            if (values.length === 0) {
+              setPath("");
+              setEntries([]);
+              setError(t("core.directFileRootsUnavailable"));
+              return;
+            }
             if (values[0]) {
+              setError("");
               setPath(values[0]);
               next.send(
                 JSON.stringify({

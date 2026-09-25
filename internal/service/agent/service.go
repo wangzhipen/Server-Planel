@@ -54,6 +54,7 @@ type Options struct {
 	Software           SoftwareInventoryReader
 	Audit              audit.Recorder
 	DirectCapabilities []string
+	DirectFileAccess   interface{ Available(hostID string) bool }
 }
 
 type Service struct {
@@ -65,6 +66,7 @@ type Service struct {
 	software           SoftwareInventoryReader
 	audit              audit.Recorder
 	directCapabilities map[string]struct{}
+	directFileAccess   interface{ Available(hostID string) bool }
 }
 
 type AgentStatus struct {
@@ -129,6 +131,7 @@ func NewService(access HostAccess, agents AgentReader, inventoryReader Inventory
 	service := &Service{access: access, agents: agents, inventory: inventoryReader, directCapabilities: map[string]struct{}{}}
 	if len(options) > 0 {
 		service.operations, service.monitor, service.software, service.audit = options[0].Operations, options[0].Monitor, options[0].Software, options[0].Audit
+		service.directFileAccess = options[0].DirectFileAccess
 		for _, capability := range options[0].DirectCapabilities {
 			capability = strings.ToLower(strings.TrimSpace(capability))
 			if capability != "" {
@@ -218,7 +221,24 @@ func (s *Service) Capabilities(ctx context.Context, actor hosts.User, hostID str
 			result.Software = softwareCapabilities(installed)
 		}
 	}
-	result.CapabilityMatrix = buildCapabilityMatrix(host, result.Agent, s.directCapabilities)
+	directCapabilities := s.directCapabilities
+	filesAvailable := isDirect && s.directFileAccess != nil && s.directFileAccess.Available(host.ID)
+	if filesAvailable {
+		directCapabilities = make(map[string]struct{}, len(s.directCapabilities)+1)
+		for name := range s.directCapabilities {
+			directCapabilities[name] = struct{}{}
+		}
+		directCapabilities["files"] = struct{}{}
+	}
+	result.CapabilityMatrix = buildCapabilityMatrix(host, result.Agent, directCapabilities)
+	if isDirect && s.directFileAccess != nil && !filesAvailable {
+		for index := range result.CapabilityMatrix {
+			if result.CapabilityMatrix[index].Name == "files" {
+				result.CapabilityMatrix[index].Status = "NOT_SUPPORTED"
+				result.CapabilityMatrix[index].Reason = "server-owned Direct SFTP roots are not configured"
+			}
+		}
+	}
 	return result, nil
 }
 
