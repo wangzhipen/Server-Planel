@@ -8,6 +8,8 @@ const { chromium } = require(require.resolve("playwright", { paths: [path.resolv
 const baseURL = (process.env.PANEL_ACCEPTANCE_BASE_URL || "http://192.168.64.125:3000").replace(/\/$/, "");
 const expectedAddress = process.env.PANEL_ACCEPTANCE_HOST_ADDRESS || "192.168.64.125";
 const expectedFileRoot = process.env.PANEL_ACCEPTANCE_FILE_ROOT || "/tmp/server-panel-acceptance";
+const staleFileName = process.env.PANEL_ACCEPTANCE_STALE_FILE_NAME || "";
+const staleFileContent = process.env.PANEL_ACCEPTANCE_STALE_FILE_CONTENT || "";
 const expectedAgentHostId = process.env.PANEL_ACCEPTANCE_AGENT_HOST_ID || "host-7c863366-a9c8-49f2-95a8-d8b6dabb8a16";
 const credentialPath = process.env.PANEL_ACCEPTANCE_CREDENTIAL_FILE || path.join(process.env.LOCALAPPDATA || "", "Temp", "v11_acceptance_admin.txt");
 const loginLines = (await fs.readFile(credentialPath, "utf8")).split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
@@ -22,6 +24,7 @@ const context = await browser.newContext({ ignoreHTTPSErrors: true });
 const page = await context.newPage();
 const steps = [];
 const requests = [];
+const responses = [];
 const fileSocketFailures = [];
 const fileSocketResponses = [];
 let credentialPayloadVerified = false;
@@ -60,6 +63,9 @@ page.on("requestfailed", (request) => {
 });
 page.on("response", (response) => {
   const url = new URL(response.url());
+  if (url.pathname.startsWith("/api/v8/")) {
+    responses.push({ url: response.url(), method: response.request().method(), status: response.status() });
+  }
   if (url.pathname.endsWith("/ws/v8/files") && url.searchParams.get("hostId") === createdHostId) {
     fileSocketResponses.push(response.status());
   }
@@ -88,6 +94,14 @@ async function expectResponse(urlFragment, method, status = 200) {
   return response;
 }
 
+async function waitForEditorContent(content) {
+  await page.waitForFunction(
+    (expected) => Array.from(document.querySelectorAll("textarea")).at(-1)?.value === expected,
+    content,
+    { timeout: 15000 },
+  );
+}
+
 async function login() {
   await page.goto(`${baseURL}/login`, { waitUntil: "domcontentloaded", timeout: 25000 });
   const passwordInput = page.locator('input[type="password"]').first();
@@ -109,22 +123,36 @@ async function inspectHost(hostId) {
 }
 
 async function gotoWorkspace(section) {
+  const requestStart = requests.length;
+  const responseStart = responses.length;
   const matched = page.waitForResponse((response) => {
     const url = response.url();
     return url.includes(`/api/v8/hosts/${encodeURIComponent(createdHostId)}/`) || url.includes(`/api/v8/hosts/${encodeURIComponent(createdHostId)}?`);
   }, { timeout: 25000 });
   await page.goto(`${baseURL}/app/hosts/${encodeURIComponent(createdHostId)}/${section}`, { waitUntil: "domcontentloaded", timeout: 20000 });
-  await matched;
+  const primary = await matched;
   await page.waitForTimeout(500);
+  const scopedRequests = requests.slice(requestStart).filter((item) => item.url.includes(encodeURIComponent(createdHostId)) && item.url.includes("/api/v8/"));
+  const scopedResponses = responses.slice(responseStart).filter((item) => item.url.includes(encodeURIComponent(createdHostId)) && item.url.includes("/api/v8/"));
+  check(primary.status() >= 200 && primary.status() < 300, `${section} primary host request returned HTTP ${primary.status()}`);
+  check(scopedRequests.length > 0, `${section} issued no V8 request scoped to the selected host`);
+  check(scopedResponses.some((item) => item.status >= 200 && item.status < 300), `${section} returned no successful host-scoped V8 response`);
+  check(!scopedResponses.some((item) => item.status >= 400), `${section} host-scoped V8 request failed with HTTP ${scopedResponses.filter((item) => item.status >= 400).map((item) => item.status).join(",")}`);
+  return { requests: scopedRequests, responses: scopedResponses };
 }
 
 async function cleanupFileFixture() {
   if (!createdFileName || !createdHostId || !fileDirectory) return;
   await page.goto(`${baseURL}/app/hosts/${encodeURIComponent(createdHostId)}/files`, { waitUntil: "domcontentloaded", timeout: 20000 });
-  const disconnected = page.getByRole("button", { name: /连接|connect/i }).first();
-  if (await disconnected.isEnabled().catch(() => false)) {
+  const alreadyConnected = page.getByRole("button", { name: /断开|disconnect/i }).first();
+  if (!(await alreadyConnected.count())) {
+    await page.waitForFunction(
+      () => Array.from(document.querySelectorAll("main button")).some((button) => /^(连接|connect)$/i.test(button.innerText.trim()) && !button.disabled),
+      null,
+      { timeout: 20000 },
+    );
     const opened = page.waitForEvent("websocket", { timeout: 20000 });
-    await disconnected.click();
+    await page.getByRole("button", { name: /^连接$|^connect$/i }).first().click();
     const socket = await opened;
     check(socket.url().includes(encodeURIComponent(createdHostId)), "cleanup Files WebSocket used a different hostId");
   }
@@ -132,10 +160,11 @@ async function cleanupFileFixture() {
   await currentPath.waitFor({ state: "visible", timeout: 15000 });
   check((await currentPath.innerText()).trim() === fileDirectory, "Files moved away from the acceptance root before fixture cleanup");
   const row = page.getByRole("row").filter({ hasText: createdFileName }).last();
+  await row.waitFor({ state: "visible", timeout: 15000 });
   if (await row.count()) {
     await row.locator('input[type="checkbox"]').check();
     await page.getByRole("button", { name: /批量删除|delete/i }).click();
-    await page.getByRole("button", { name: /确认|confirm/i }).last().click();
+    await page.getByRole("dialog").getByRole("button", { name: /^删除$|^remove$/i }).click();
     await row.waitFor({ state: "detached", timeout: 15000 });
   }
   createdFileName = "";
@@ -205,17 +234,32 @@ try {
   const filesCapability = capability.capabilityMatrix?.find((item) => String(item.name).toLowerCase() === "files");
   check(filesCapability?.status === "SUPPORTED", `Direct Files capability was not ready (${String(filesCapability?.status || "missing")}: ${String(filesCapability?.reason || "no reason")})`);
   record("Direct Files capability ready", "server-owned acceptance root advertised by V8 host capabilities");
-  const hostListResponse = page.waitForResponse((response) => response.url().includes("/api/v8/hosts") && response.request().method() === "GET", { timeout: 20000 });
-  await page.goto(`${baseURL}/app/hosts`, { waitUntil: "domcontentloaded", timeout: 20000 });
-  const loadedHostList = await hostListResponse;
-  check(loadedHostList.status() === 200, `refreshed host list returned HTTP ${loadedHostList.status()}`);
-  const hostTitle = page.locator("main").getByText(hostName, { exact: true }).last();
+  const workspacePath = `/hosts/${createdHostId}/overview`;
+  let workspaceOpened = page.url().includes(workspacePath);
+  if (!workspaceOpened) {
+    const automaticNavigation = page
+      .waitForURL((url) => url.pathname.includes(workspacePath), { timeout: 2500, waitUntil: "commit" })
+      .then(() => true, () => false);
+    workspaceOpened = await automaticNavigation;
+  }
+  if (!workspaceOpened) {
+    const hostListResponse = page.waitForResponse((response) => response.url().includes("/api/v8/hosts") && response.request().method() === "GET", { timeout: 20000 });
+    await page.goto(`${baseURL}/app/hosts`, { waitUntil: "domcontentloaded", timeout: 20000 });
+    const loadedHostList = await hostListResponse;
+    check(loadedHostList.status() === 200, `refreshed host list returned HTTP ${loadedHostList.status()}`);
+    const hostTitle = page.locator("main").getByText(hostName, { exact: true }).first();
+    await hostTitle.waitFor({ state: "visible", timeout: 15000 });
+    const hostCard = hostTitle.locator("xpath=../../..");
+    const manualNavigation = page
+      .waitForURL((url) => url.pathname.includes(workspacePath), { timeout: 15000, waitUntil: "commit" })
+      .then(() => true, () => false);
+    await hostCard.getByRole("button", { name: /工作台|workspace/i }).click();
+    workspaceOpened = await manualNavigation;
+  }
+  check(workspaceOpened, `workspace navigation failed; browser remained at ${page.url()}`);
+  const hostTitle = page.locator("main").getByText(hostName, { exact: true }).first();
   await hostTitle.waitFor({ state: "visible", timeout: 15000 });
-  const hostCard = hostTitle.locator("xpath=../../..");
-  const workspaceNavigation = page.waitForURL((url) => url.pathname.includes(`/hosts/${createdHostId}/overview`), { timeout: 20000, waitUntil: "commit" });
-  await hostCard.getByRole("button", { name: /工作台|workspace/i }).click();
-  await workspaceNavigation;
-  record("host created, connection verified, workspace opened", `${savedHost.connectionMode}; hostId scoped through host-list action`);
+  record("host created, connection verified, workspace opened", `${savedHost.connectionMode}; hostId=${createdHostId}`);
 
   await page.reload({ waitUntil: "domcontentloaded" });
   const persisted = await api("/api/v8/hosts");
@@ -225,12 +269,10 @@ try {
   record("refresh persistence and workspace context");
 
   for (const section of ["monitoring", "services", "processes", "ports"]) {
-    await gotoWorkspace(section);
+    const activity = await gotoWorkspace(section);
     const mainText = await page.locator("main").innerText();
     check(!/permission denied|host not found|connection refused|未授权|主机不存在/i.test(mainText), `${section} showed an access or connectivity failure`);
-    const matchingRequests = requests.filter((item) => item.url.includes(encodeURIComponent(createdHostId)) && item.url.includes("/api/v8/"));
-    check(matchingRequests.length > 0, `${section} issued no V8 request scoped to the new host`);
-    record(`${section} workspace`, `V8 requests=${matchingRequests.length}; hostId consistent`);
+    record(`${section} workspace`, `hostId=${createdHostId}; V8 requests=${activity.requests.length}; successful responses=${activity.responses.filter((item) => item.status >= 200 && item.status < 300).length}`);
   }
 
   await gotoWorkspace("terminal");
@@ -247,6 +289,12 @@ try {
   await page.getByRole("button", { name: /断开|disconnect/i }).first().click();
 
   await gotoWorkspace("files");
+  await page.waitForFunction(
+    () => Array.from(document.querySelectorAll("main button")).some((button) => /^(连接|connect)$/i.test(button.innerText.trim()) && !button.disabled),
+    null,
+    { timeout: 20000 },
+  );
+  record("Files capability loaded", "connect action enabled by the refreshed host capability query");
   const fileSocketPromise = page
     .waitForEvent("websocket", { timeout: 20000, predicate: (item) => new URL(item.url()).pathname.endsWith("/ws/v8/files") && new URL(item.url()).searchParams.get("hostId") === createdHostId })
     .then((socket) => ({ socket }), (error) => ({ error }));
@@ -263,7 +311,22 @@ try {
   check(rootPath === expectedFileRoot, `Files root was ${rootPath}, expected the isolated acceptance root`);
   {
     fileDirectory = rootPath;
-    const createFileButton = page.getByRole("button", { name: /新建文件|new file/i });
+    if (staleFileName) {
+      check(Boolean(staleFileContent), "stale acceptance file cleanup requires its expected content");
+      const staleRow = page.getByRole("row").filter({ hasText: staleFileName }).last();
+      await staleRow.waitFor({ state: "visible", timeout: 10000 });
+      await staleRow.getByRole("button", { name: staleFileName, exact: true }).click();
+      await page.locator("textarea").last().waitFor({ state: "visible", timeout: 10000 });
+      await waitForEditorContent(staleFileContent);
+      record("prior acceptance file read after refresh", "V8 Files returned the exact persisted content");
+      await page.getByRole("button", { name: /取消|cancel/i }).last().click();
+      await staleRow.locator('input[type="checkbox"]').check();
+      await page.getByRole("button", { name: /批量删除|delete/i }).click();
+      await page.getByRole("dialog").getByRole("button", { name: /^删除$|^remove$/i }).click();
+      await staleRow.waitFor({ state: "detached", timeout: 15000 });
+      record("prior acceptance file cleanup", "only the named fixture from the previous run was deleted through V8 Files");
+    }
+    const createFileButton = page.getByRole("button", { name: /^新建文件$|^new file$/i });
     await createFileButton.click();
     const newRow = page.getByRole("row").filter({ hasText: /new-\d+\.txt/ }).last();
     await newRow.waitFor({ state: "visible", timeout: 10000 });
@@ -274,13 +337,15 @@ try {
     const editor = page.locator("textarea").last();
     await editor.fill(`acceptance ${suffix}`);
     await page.getByRole("button", { name: /^保存$|^save$/i }).last().click();
+    await editor.waitFor({ state: "hidden", timeout: 10000 });
     await newRow.getByRole("button", { name: createdFileName, exact: true }).click();
     await page.locator("textarea").last().waitFor({ state: "visible", timeout: 10000 });
+    await waitForEditorContent(`acceptance ${suffix}`);
     check((await page.locator("textarea").last().inputValue()) === `acceptance ${suffix}`, "file contents did not persist after reopening");
     await page.getByRole("button", { name: /取消|cancel/i }).last().click();
     await newRow.locator('input[type="checkbox"]').check();
     await page.getByRole("button", { name: /批量删除|delete/i }).click();
-    await page.getByRole("button", { name: /确认|confirm/i }).last().click();
+    await page.getByRole("dialog").getByRole("button", { name: /^删除$|^remove$/i }).click();
     await page.getByRole("button", { name: createdFileName, exact: true }).waitFor({ state: "detached", timeout: 15000 });
     createdFileName = "";
     record("Files temporary write/read/delete", "fixture under /tmp created, reopened, and removed through the file UI");
@@ -321,12 +386,12 @@ try {
       const inventory = await api("/api/v8/hosts").catch(() => ({ body: {} }));
       if (!hostList(inventory.body).some((host) => host.id === createdHostId)) createdHostId = "";
     }
-    console.log(`cleanup host: ${createdHostId ? "CHECK_REQUIRED" : "PASS"}`);
+    console.log(`cleanup host: ${createdHostId ? `CHECK_REQUIRED (${createdHostId})` : "PASS"}`);
   }
   if (createdCredentialId && !createdHostId) {
     const deleted = await api(`/api/v8/credentials/${encodeURIComponent(createdCredentialId)}`, { method: "DELETE" }).catch(() => ({ status: 0 }));
     if (deleted.status === 200) createdCredentialId = "";
-    console.log(`cleanup credential: ${deleted.status === 200 ? "PASS" : "CHECK_REQUIRED"}`);
+    console.log(`cleanup credential: ${deleted.status === 200 ? "PASS" : `CHECK_REQUIRED (${createdCredentialId})`}`);
   }
   if (createdFileName && fileDirectory) console.log(`cleanup file: CHECK_REQUIRED (${fileDirectory}/${createdFileName})`);
   await context.close().catch(() => {});
