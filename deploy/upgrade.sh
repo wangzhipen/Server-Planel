@@ -27,6 +27,8 @@ HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:8080/health}
 READY_URL=${READY_URL:-http://127.0.0.1:8080/ready}
 AGENT_SERVICE=${AGENT_SERVICE:-server-panel-agent.service}
 AGENT_HELPER=${AGENT_HELPER:-/usr/local/bin/server-panel-agent}
+BROKER_SERVICE=${BROKER_SERVICE:-server-panel-docker-broker.service}
+BROKER_BIN_PATH=${BROKER_BIN_PATH:-/usr/local/sbin/server-panel-docker-broker}
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
 case "$RELEASE" in (*[!A-Za-z0-9._-]*|'') echo "invalid release name" >&2; exit 1;; esac
@@ -54,6 +56,15 @@ AGENT_WAS_ACTIVE=0
 if systemctl is-active --quiet "$AGENT_SERVICE"; then
   AGENT_WAS_ACTIVE=1
 fi
+BROKER_WAS_ACTIVE=0
+if systemctl is-active --quiet "$BROKER_SERVICE"; then
+  BROKER_WAS_ACTIVE=1
+fi
+BROKER_BIN_WAS_PRESENT=0
+if [ -e "$BROKER_BIN_PATH" ] || [ -L "$BROKER_BIN_PATH" ]; then
+  [ -f "$BROKER_BIN_PATH" ] && [ ! -L "$BROKER_BIN_PATH" ] || { echo "Docker broker path must be a regular file: $BROKER_BIN_PATH" >&2; exit 1; }
+  BROKER_BIN_WAS_PRESENT=1
+fi
 STAMP=$(date +%Y%m%d-%H%M%S)
 REL_DIR="$BASE/releases/$RELEASE"
 BACKUP_DIR="$BASE/backup/$STAMP"
@@ -72,7 +83,37 @@ fi
 if [ -f "$AGENT_HELPER" ]; then
   cp -p "$AGENT_HELPER" "$BACKUP_DIR/server-panel-agent"
 fi
+if [ "$BROKER_BIN_WAS_PRESENT" = 1 ]; then
+  cp -p "$BROKER_BIN_PATH" "$BACKUP_DIR/server-panel-docker-broker"
+fi
 echo "backup written to $BACKUP_DIR"
+
+rollback_release() {
+  systemctl stop server-panel.service || true
+  if [ -n "$PREV_LINK" ]; then
+    ln -sfn "$PREV_LINK" "$BASE/current"
+  else
+    rm -f -- "$BASE/current"
+  fi
+  if [ -f "$BACKUP_DIR/v4-panel.db" ]; then
+    cp -p "$BACKUP_DIR/v4-panel.db" "$DATA/data/v4-panel.db"
+  fi
+  if [ -f "$BACKUP_DIR/server-panel-agent" ]; then
+    install -o root -g root -m 755 "$BACKUP_DIR/server-panel-agent" "$AGENT_HELPER"
+  fi
+  if [ -f "$BACKUP_DIR/server-panel-docker-broker" ]; then
+    install -o root -g root -m 755 "$BACKUP_DIR/server-panel-docker-broker" "$BROKER_BIN_PATH"
+  elif [ "$BROKER_BIN_WAS_PRESENT" = 0 ]; then
+    rm -f -- "$BROKER_BIN_PATH"
+  fi
+  systemctl start server-panel.service || true
+  if [ "$BROKER_WAS_ACTIVE" = 1 ]; then
+    systemctl restart "$BROKER_SERVICE" || true
+  fi
+  if [ "$AGENT_WAS_ACTIVE" = 1 ]; then
+    systemctl restart "$AGENT_SERVICE" || true
+  fi
+}
 
 # --- 2. stage and verify a complete release before switching ---------------
 install -d -m 755 "$STAGE_DIR"
@@ -128,20 +169,7 @@ done
 
 if [ -z "$ok" ]; then
   echo "health check failed - rolling back" >&2
-  systemctl stop server-panel.service || true
-  if [ -n "$PREV_LINK" ]; then
-    ln -sfn "$PREV_LINK" "$BASE/current"
-  fi
-  if [ -f "$BACKUP_DIR/v4-panel.db" ]; then
-    cp -p "$BACKUP_DIR/v4-panel.db" "$DATA/data/v4-panel.db"
-  fi
-  if [ -f "$BACKUP_DIR/server-panel-agent" ]; then
-    install -o root -g root -m 755 "$BACKUP_DIR/server-panel-agent" "$AGENT_HELPER"
-  fi
-  systemctl start server-panel.service || true
-  if [ "$AGENT_WAS_ACTIVE" = 1 ]; then
-    systemctl restart "$AGENT_SERVICE" || true
-  fi
+  rollback_release
   echo "rolled back to ${PREV_LINK:-previous release}" >&2
   exit 1
 fi
@@ -151,23 +179,40 @@ fi
 # helper so the previous release remains executable.
 if ! install -o root -g root -m 755 "$REL_DIR/server-panel-agent" "$AGENT_HELPER"; then
   echo "failed to publish Agent helper - rolling back" >&2
-  systemctl stop server-panel.service || true
-  if [ -n "$PREV_LINK" ]; then ln -sfn "$PREV_LINK" "$BASE/current"; fi
-  if [ -f "$BACKUP_DIR/server-panel-agent" ]; then
-    install -o root -g root -m 755 "$BACKUP_DIR/server-panel-agent" "$AGENT_HELPER"
-  fi
-  systemctl restart server-panel.service || true
+  rollback_release
   exit 1
 fi
+
+# The broker is a fixed root-owned executable outside the release directory.
+# Keep its installed bytes aligned with the candidate manifest and restart the
+# restricted broker before the Agent reconnects. Preserve the previous binary
+# above so every failure path can restore the existing capability boundary.
+candidate_broker_hash=$(sha256sum "$REL_DIR/server-panel-docker-broker" | awk '{print $1}')
+installed_broker_hash=$(sha256sum "$BROKER_BIN_PATH" 2>/dev/null | awk '{print $1}' || true)
+running_broker_hash=""
+if [ "$BROKER_WAS_ACTIVE" = 1 ]; then
+  broker_pid=$(systemctl show -p MainPID "$BROKER_SERVICE" 2>/dev/null | sed -n 's/^MainPID=//p' | head -n 1)
+  case "$broker_pid" in (''|*[!0-9]*|0) broker_pid='' ;; esac
+  if [ -n "$broker_pid" ]; then
+    running_broker_hash=$(sha256sum "/proc/$broker_pid/exe" 2>/dev/null | awk '{print $1}' || true)
+  fi
+fi
+if [ "$candidate_broker_hash" != "$installed_broker_hash" ] || [ "$candidate_broker_hash" != "$running_broker_hash" ]; then
+  if ! install -o root -g root -m 755 "$REL_DIR/server-panel-docker-broker" "$BROKER_BIN_PATH"; then
+    echo "failed to publish Docker broker - rolling back" >&2
+    rollback_release
+    exit 1
+  fi
+  if [ "$BROKER_WAS_ACTIVE" = 1 ] && ! systemctl restart "$BROKER_SERVICE"; then
+    echo "Docker broker restart failed - rolling back" >&2
+    rollback_release
+    exit 1
+  fi
+fi
+
 if [ "$AGENT_WAS_ACTIVE" = 1 ] && ! systemctl restart "$AGENT_SERVICE"; then
   echo "Agent restart failed - rolling back" >&2
-  systemctl stop server-panel.service || true
-  if [ -n "$PREV_LINK" ]; then ln -sfn "$PREV_LINK" "$BASE/current"; fi
-  if [ -f "$BACKUP_DIR/server-panel-agent" ]; then
-    install -o root -g root -m 755 "$BACKUP_DIR/server-panel-agent" "$AGENT_HELPER"
-  fi
-  systemctl restart server-panel.service || true
-  systemctl restart "$AGENT_SERVICE" || true
+  rollback_release
   exit 1
 fi
 
