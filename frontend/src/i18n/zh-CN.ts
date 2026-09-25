@@ -375,6 +375,7 @@ export const zhCN = {
     openNotifications: "打开通知中心",
     webhookTitle: "本地 Webhook 投递",
     webhookDescription: "任务完成、失败、取消或中断时发送精简 JSON 事件。仅允许面板所在主机的回环地址（127.0.0.1 或 ::1），不会访问外网或其他内网主机。",
+    webhookLoading: "正在读取 Webhook 设置…",
     webhookEnabled: "启用事件投递",
     webhookEndpoint: "本地接收地址",
     webhookSendTest: "发送测试事件",

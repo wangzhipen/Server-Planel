@@ -410,6 +410,7 @@ export const enUS: TranslationTree = {
     openNotifications: "Open notifications",
     webhookTitle: "Local webhook delivery",
     webhookDescription: "Send a compact JSON event when a task completes, fails, is cancelled, or is interrupted. Only loopback addresses on the Panel host (127.0.0.1 or ::1) are accepted; external and other private network targets are blocked.",
+    webhookLoading: "Loading webhook settings…",
     webhookEnabled: "Enable event delivery",
     webhookEndpoint: "Local receiver URL",
     webhookSendTest: "Send test event",

@@ -2448,6 +2448,8 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
   const [webhookEndpoint, setWebhookEndpoint] = useState("");
   const [webhookEnabled, setWebhookEnabled] = useState(false);
   const [webhookBusy, setWebhookBusy] = useState(false);
+  const [webhookLoading, setWebhookLoading] = useState(false);
+  const [webhookLoaded, setWebhookLoaded] = useState(false);
   const [webhookStatus, setWebhookStatus] = useState("");
   const [webhookError, setWebhookError] = useState("");
   useEffect(() => {
@@ -2456,18 +2458,30 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
   useEffect(() => {
     if (currentSection !== "notifications" || !isAdmin) return;
     const controller = new AbortController();
+    setWebhookLoading(true);
+    setWebhookLoaded(false);
+    setWebhookError("");
     void v8Api.getNotificationWebhook({ signal: controller.signal }).then((response) => {
+      if (controller.signal.aborted) return;
       if (response?.success && response.settings) {
         setWebhookEndpoint(response.settings.endpoint || "");
         setWebhookEnabled(Boolean(response.settings.enabled));
         setWebhookStatus(response.settings.lastDeliveryStatus || "");
         setWebhookError(response.settings.lastDeliveryError || "");
+        setWebhookLoaded(true);
+      } else {
+        throw new Error(t("settings.webhookLoadFailed"));
       }
     }).catch((error) => {
-      if (!controller.signal.aborted) toast(t("settings.webhookLoadFailed"), errorMessage(error, t));
+      if (!controller.signal.aborted) {
+        setWebhookError(errorMessage(error, t));
+        toast(t("settings.webhookLoadFailed"), errorMessage(error, t));
+      }
+    }).finally(() => {
+      if (!controller.signal.aborted) setWebhookLoading(false);
     });
     return () => controller.abort();
-  }, [currentSection, isAdmin]);
+  }, [currentSection, isAdmin, t, toast]);
   const settingFields = [
     { key: "defaultDir", label: t("core.settingDefaultDir"), type: "text" },
     {
@@ -2771,17 +2785,19 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
               <h3 className="font-medium">{t("settings.webhookTitle")}</h3>
               <p className="mt-1 text-sm text-muted-foreground">{t("settings.webhookDescription")}</p>
             </div>
+            {webhookLoading && <p role="status" className="text-xs text-muted-foreground">{t("settings.webhookLoading")}</p>}
+            {!webhookLoading && !webhookLoaded && webhookError && <p role="alert" className="text-sm text-destructive">{t("settings.webhookLoadFailed")}: {webhookError}</p>}
             <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={webhookEnabled} onChange={(event) => setWebhookEnabled(event.target.checked)} />
+              <input type="checkbox" checked={webhookEnabled} disabled={!webhookLoaded || webhookLoading || webhookBusy} onChange={(event) => setWebhookEnabled(event.target.checked)} />
               <span>{t("settings.webhookEnabled")}</span>
             </label>
             <label className="block space-y-1 text-sm">
               <span className="text-muted-foreground">{t("settings.webhookEndpoint")}</span>
-              <input type="url" inputMode="url" autoComplete="off" value={webhookEndpoint} onChange={(event) => setWebhookEndpoint(event.target.value)} placeholder="http://127.0.0.1:9009/events" className="h-10 w-full rounded-md border bg-background px-3 font-mono text-sm" />
+              <input type="url" inputMode="url" autoComplete="off" value={webhookEndpoint} disabled={!webhookLoaded || webhookLoading || webhookBusy} onChange={(event) => setWebhookEndpoint(event.target.value)} placeholder="http://127.0.0.1:9009/events" className="h-10 w-full rounded-md border bg-background px-3 font-mono text-sm disabled:cursor-not-allowed disabled:opacity-60" />
             </label>
             <div className="flex flex-wrap gap-2">
-              <Button onClick={() => void saveWebhook()} disabled={webhookBusy || (webhookEnabled && !webhookEndpoint.trim())}>{webhookBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{t("core.save")}</Button>
-              <Button variant="outline" onClick={() => void testWebhook()} disabled={webhookBusy || !webhookEnabled}>{webhookBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{t("settings.webhookSendTest")}</Button>
+              <Button onClick={() => void saveWebhook()} disabled={!webhookLoaded || webhookLoading || webhookBusy || (webhookEnabled && !webhookEndpoint.trim())}>{webhookBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{t("core.save")}</Button>
+              <Button variant="outline" onClick={() => void testWebhook()} disabled={!webhookLoaded || webhookLoading || webhookBusy || !webhookEnabled}>{webhookBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{t("settings.webhookSendTest")}</Button>
             </div>
             {(webhookStatus || webhookError) && <p role="status" className={`text-sm ${webhookStatus === "failed" ? "text-destructive" : "text-muted-foreground"}`}>
               {webhookStatus === "failed" ? t("settings.webhookDeliveryFailed") : <>{t("settings.webhookLastStatus")} <code>{webhookStatus}</code></>}
