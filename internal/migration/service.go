@@ -18,9 +18,9 @@ import (
 
 const migrationName = "v3-core-to-v4"
 
-// CurrentSchemaVersion is the schema contract consumed by the V7.1 readiness
-// check.  It advances only when an explicit migration is added.
-const CurrentSchemaVersion = 18
+// CurrentSchemaVersion is the SQLite fixture/migration schema contract. It
+// advances only when an explicit compatible migration is added.
+const CurrentSchemaVersion = 19
 
 type Result struct {
 	Migrated                               bool

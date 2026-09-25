@@ -114,6 +114,24 @@ func TestCheckedInSchemaIncludesDatabaseBackupTable(t *testing.T) {
 	}
 }
 
+func TestNotificationReadStateAcceptsDerivedAlertIDs(t *testing.T) {
+	body, err := os.ReadFile("../../internal/migration/postgres_schema.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := string(body)
+	table := regexp.MustCompile(`(?is)CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+notification_read_state\s*\((.*?)\);`).FindStringSubmatch(schema)
+	if len(table) != 2 {
+		t.Fatal("PostgreSQL schema is missing notification_read_state")
+	}
+	if regexp.MustCompile(`(?i)notification_id\s+text\s+NOT\s+NULL\s+REFERENCES\s+notifications\s*\(`).MatchString(table[1]) {
+		t.Fatal("derived task/deployment/backup/application alert IDs must not require rows in the static notifications table")
+	}
+	if !regexp.MustCompile(`(?i)ALTER\s+TABLE\s+notification_read_state\s+DROP\s+CONSTRAINT\s+IF\s+EXISTS\s+notification_read_state_notification_id_fkey`).MatchString(schema) {
+		t.Fatal("schema upgrade must remove the existing static-notification foreign key")
+	}
+}
+
 func TestCompatibilityBooleanRegistryCoversPostgresSchema(t *testing.T) {
 	body, err := os.ReadFile("../../internal/migration/postgres_schema.sql")
 	if err != nil {

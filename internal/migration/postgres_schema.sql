@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS settings (key text PRIMARY KEY, value text NOT NULL, 
 CREATE TABLE IF NOT EXISTS prometheus_configs (id text PRIMARY KEY, mode text NOT NULL, url text NOT NULL, config_json jsonb NOT NULL, enabled boolean NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS alert_rules (id text PRIMARY KEY, name text NOT NULL, host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, metric text NOT NULL, operator text NOT NULL, threshold numeric NOT NULL, severity text NOT NULL, enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS schema_version (version integer PRIMARY KEY, applied_at timestamptz NOT NULL);
-INSERT INTO schema_version(version, applied_at) VALUES (18, now()) ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_version(version, applied_at) VALUES (19, now()) ON CONFLICT (version) DO NOTHING;
 COMMIT;
 
 
@@ -198,9 +198,14 @@ CREATE TABLE IF NOT EXISTS software_task_logs (
 );
 CREATE TABLE IF NOT EXISTS notification_read_state (
  user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
- notification_id text NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+ notification_id text NOT NULL,
  read_at timestamptz NOT NULL, PRIMARY KEY(user_id, notification_id)
 );
+-- Notification-page alerts are derived from task, deployment, backup, and
+-- application state. Their stable IDs do not have rows in the legacy static
+-- notifications table, so acknowledgements must be scoped only to the user.
+ALTER TABLE notification_read_state
+ DROP CONSTRAINT IF EXISTS notification_read_state_notification_id_fkey;
 CREATE TABLE IF NOT EXISTS ai_providers (
  id text PRIMARY KEY, name text NOT NULL, kind text NOT NULL DEFAULT 'openai', base_url text NOT NULL,
  model text NOT NULL, reasoning boolean NOT NULL DEFAULT false, enabled boolean NOT NULL DEFAULT true,
@@ -399,6 +404,6 @@ CREATE TABLE IF NOT EXISTS ai_conversation_summaries (
  UNIQUE(user_id, conversation_id)
 );
 CREATE INDEX IF NOT EXISTS ai_summary_user_updated ON ai_conversation_summaries(user_id, updated_at DESC);
-INSERT INTO schema_version(version, applied_at) VALUES (18, now())
+INSERT INTO schema_version(version, applied_at) VALUES (19, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;

@@ -14,6 +14,19 @@ const [username, password] = credentials;
 const browser = await chromium.launch({ headless: true, executablePath: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" });
 const context = await browser.newContext({ ignoreHTTPSErrors: true });
 const page = await context.newPage();
+const notificationRequests = [];
+page.on("request", (request) => {
+  const url = new URL(request.url());
+  if (!url.pathname.startsWith("/api/v8/notifications/")) return;
+  const endpoint = url.pathname.endsWith("/read")
+    ? "read"
+    : url.pathname.includes("/read/")
+      ? "read-id"
+      : url.pathname.endsWith("/read-all")
+        ? "read-all"
+        : "other";
+  notificationRequests.push(`${request.method()} ${endpoint}`);
+});
 let originalReadIds;
 let activeNotificationIds = [];
 let result = "FAIL_REAL";
@@ -92,15 +105,24 @@ async function waitForReadState(notificationId, shouldBeRead) {
   throw new Error(`notification state did not persist: ${notificationId}`);
 }
 
+function notificationToggleButtons() {
+  // Scope rows through their unique per-notification state toggle. A global
+  // `.space-y-3 > div` selector also matches layout groups elsewhere on the
+  // authenticated shell and can falsely disagree with the V8 source count.
+  return page.getByRole("button", {
+    name: /^(标为已读|标为未读|Mark read|Mark unread)$/,
+  });
+}
+
 async function clickRowState(index, shouldBeRead) {
-  const rows = page.locator(".space-y-3 > div");
-  const row = rows.nth(index);
-  const label = shouldBeRead ? /标为未读|mark unread/i : /标为已读|mark read/i;
+  const toggle = notificationToggleButtons().nth(index);
   const responsePromise = page.waitForResponse((response) =>
     response.url().includes("/api/v8/notifications/read") && response.request().method() === (shouldBeRead ? "POST" : "DELETE"),
     { timeout: 15000 },
-  );
-  await row.getByRole("button", { name: label }).click();
+  ).catch((error) => {
+    throw new Error(`notification request timed out for ${shouldBeRead ? "read" : "unread"}; observed=${notificationRequests.slice(-8).join(",") || "none"}; ${error.message}`);
+  });
+  await toggle.click();
   const response = await responsePromise;
   if (response.status() !== 200) throw new Error(`notification mutation returned HTTP ${response.status()}`);
 }
@@ -124,8 +146,11 @@ try {
 
   await page.goto(`${baseURL}/app/notifications`, { waitUntil: "domcontentloaded", timeout: 20000 });
   await page.getByText(/当前提醒|Current alerts/i).waitFor({ state: "visible", timeout: 15000 });
-  let rows = page.locator(".space-y-3 > div");
-  if (await rows.count() !== activeNotificationIds.length) throw new Error("visible notification count differs from V8 source data");
+  await notificationToggleButtons().first().waitFor({ state: "visible", timeout: 15000 });
+  const toggles = notificationToggleButtons();
+  if (await toggles.count() !== activeNotificationIds.length) {
+    throw new Error(`notification toggle count ${await toggles.count()} differs from V8 source count ${activeNotificationIds.length}`);
+  }
 
   const selectedId = activeNotificationIds[0];
   const selectedIndex = 0;
@@ -170,7 +195,6 @@ try {
 
   // Restore exactly the original state for the visible fixtures via the same
   // product UI so this acceptance run leaves no notification changes behind.
-  rows = page.locator(".space-y-3 > div");
   for (let index = 0; index < activeNotificationIds.length; index += 1) {
     const id = activeNotificationIds[index];
     if (!originalReadIds.has(id)) await clickRowState(index, false);
