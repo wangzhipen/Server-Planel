@@ -3,6 +3,8 @@ package remote
 import (
 	"context"
 	"errors"
+	"net"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -128,7 +130,17 @@ func (s *RemoteDesktopService) Status(ctx context.Context, user hosts.User, host
 		target.Port = defaultDesktopPort(status.RecommendedProtocol, capability)
 		status.Target.Port = target.Port
 	}
-	if _, targetErr := ResolveDesktopTarget(ctx, target, status.RecommendedProtocol, capability); targetErr != nil {
+	if target.Mode == TargetLAN {
+		bound, targetErr := bindDesktopTargetToAuthorizedHost(ctx, target, status.RecommendedProtocol, capability, host, record)
+		if targetErr != nil {
+			status.State = "blocked"
+			status.ReasonCode = ReasonTargetInvalid
+			status.Reason = "LAN 桌面目标必须是当前授权主机自身的地址"
+			return status, nil
+		}
+		target = bound
+		status.Target = bound
+	} else if _, targetErr := ResolveDesktopTarget(ctx, target, status.RecommendedProtocol, capability); targetErr != nil {
 		status.State = "blocked"
 		status.ReasonCode = ReasonTargetInvalid
 		status.Reason = "目标地址或端口不符合桌面连接策略"
@@ -242,8 +254,12 @@ func (s *RemoteDesktopService) ConnectAs(ctx context.Context, user hosts.User, h
 }
 
 func (s *RemoteDesktopService) ConnectAsWithTarget(ctx context.Context, user hosts.User, hostID string, requested DesktopProtocol, credential Credential, target DesktopTarget) (Session, error) {
-	if s == nil || s.agents == nil {
+	if s == nil || s.agents == nil || s.hosts == nil {
 		return Session{}, ErrUnavailable
+	}
+	host, err := s.hosts.AuthorizeHost(user, hostID)
+	if err != nil {
+		return Session{}, err
 	}
 	if target.Mode != "" && target.Mode != TargetLocal && target.Mode != TargetLAN {
 		return Session{}, ErrInvalidTarget
@@ -269,10 +285,7 @@ func (s *RemoteDesktopService) ConnectAsWithTarget(ctx context.Context, user hos
 	if s.transport != nil && !s.transport.Online(record.AgentID) {
 		return Session{}, ErrUnavailable
 	}
-	capability, err := s.Capability(ctx, user, hostID)
-	if err != nil {
-		return Session{}, err
-	}
+	capability := capabilityFromProtocol(record.Identity.RemoteDesktop)
 	if target.Mode == TargetLAN && requested == ProtocolAuto {
 		if target.Port == 3389 {
 			capability.PreferredProtocol = ProtocolRDP
@@ -280,7 +293,107 @@ func (s *RemoteDesktopService) ConnectAsWithTarget(ctx context.Context, user hos
 			capability.PreferredProtocol = ProtocolVNC
 		}
 	}
+	if target.Mode == TargetLAN {
+		protocol := requested
+		if protocol == ProtocolAuto {
+			protocol = capability.PreferredProtocol
+		}
+		bound, targetErr := bindDesktopTargetToAuthorizedHost(ctx, target, protocol, capability, host, record)
+		if targetErr != nil {
+			return Session{}, ErrInvalidTarget
+		}
+		target = bound
+	}
 	return s.desktop.OpenWithTarget(ctx, user, hostID, requested, capability, credential, target)
+}
+
+// bindDesktopTargetToAuthorizedHost prevents an authorized Agent from being
+// used as a pivot into another private-network desktop. LAN mode remains useful
+// for a host reached through one of its reported interfaces, but the resolved
+// destination must match the authorized host record or that host's Agent IPs.
+// The returned address is pinned to an IP so the Agent never resolves a second
+// time after this authorization check.
+func bindDesktopTargetToAuthorizedHost(ctx context.Context, target DesktopTarget, protocol DesktopProtocol, capability Capability, host hosts.Host, record agent.Record) (DesktopTarget, error) {
+	if target.Mode != TargetLAN {
+		return target, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	resolved, err := ResolveDesktopTarget(ctx, target, protocol, capability)
+	if err != nil {
+		return DesktopTarget{}, ErrInvalidTarget
+	}
+	resolvedHost, port, err := parseTarget(resolved)
+	if err != nil {
+		return DesktopTarget{}, ErrInvalidTarget
+	}
+	resolvedAddress, err := netip.ParseAddr(resolvedHost)
+	if err != nil {
+		return DesktopTarget{}, ErrInvalidTarget
+	}
+	resolvedAddress = resolvedAddress.Unmap()
+
+	lookupCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	for _, raw := range agentIdentityAddresses(record) {
+		if address, ok := desktopIPAddress(raw); ok && address == resolvedAddress {
+			target.Host = resolvedAddress.String()
+			target.Port = port
+			return target, nil
+		}
+	}
+	for _, address := range desktopAddressCandidates(lookupCtx, host.Address) {
+		if address.Unmap() == resolvedAddress {
+			target.Host = resolvedAddress.String()
+			target.Port = port
+			return target, nil
+		}
+	}
+	return DesktopTarget{}, ErrInvalidTarget
+}
+
+func agentIdentityAddresses(record agent.Record) []string {
+	addresses := make([]string, 0, len(record.Identity.IPs))
+	for _, item := range record.Identity.IPs {
+		addresses = append(addresses, item.Address)
+	}
+	return addresses
+}
+
+func desktopAddressCandidates(ctx context.Context, raw string) []netip.Addr {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	if host, _, err := net.SplitHostPort(raw); err == nil {
+		raw = host
+	}
+	raw = strings.TrimPrefix(strings.TrimSuffix(raw, "]"), "[")
+	if address, ok := desktopIPAddress(raw); ok {
+		return []netip.Addr{address}
+	}
+	if strings.ContainsAny(raw, " /\\?#@\r\n\t") {
+		return nil
+	}
+	addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", raw)
+	if err != nil {
+		return nil
+	}
+	for index := range addresses {
+		addresses[index] = addresses[index].Unmap()
+	}
+	return addresses
+}
+
+func desktopIPAddress(raw string) (netip.Addr, bool) {
+	if prefix, err := netip.ParsePrefix(raw); err == nil {
+		return prefix.Addr().Unmap(), true
+	}
+	if address, err := netip.ParseAddr(raw); err == nil {
+		return address.Unmap(), true
+	}
+	return netip.Addr{}, false
 }
 
 // Connect is the minimal user-id entry point. Callers that have a role should
