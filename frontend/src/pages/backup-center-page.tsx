@@ -35,6 +35,7 @@ import { normalizeTaskProgress } from "@/lib/task-progress";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { formatNumber, formatTimestamp } from "@/lib/formatters";
+import { createRequestId } from "@/lib/request-id";
 
 const inputClass = "h-10 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -220,7 +221,7 @@ export function BackupCenterPage({
     if (!window.confirm("确认创建备份？系统将生成新的 Artifact 并写入本地存储。")) return;
     setActing(true);
     try {
-      const payload: V8BackupCreateRequest = { source: sourceFromForm(), planId: String(backupPlan.id || ""), storageId: "local", policyId: "", confirm: true, idempotencyKey: crypto.randomUUID() };
+      const payload: V8BackupCreateRequest = { source: sourceFromForm(), planId: String(backupPlan.id || ""), storageId: "local", policyId: "", confirm: true, idempotencyKey: createRequestId() };
       const response = await v8Api.createBackupArtifact(payload);
       setActiveTaskId(String(response.task?.id || ""));
       setActiveRestoreJobId("");
@@ -281,7 +282,7 @@ export function BackupCenterPage({
     if (!window.confirm("确认执行恢复？默认不会覆盖已存在目标；请确认影响范围。")) return;
     setActing(true);
     try {
-      const response = await v8Api.executeBackupRestore(selected.id, { targetPath: restoreTarget, targetDatabase: restoreTargetDatabase, confirm: true, force: false, safetyBackupReady: false, idempotencyKey: crypto.randomUUID() });
+      const response = await v8Api.executeBackupRestore(selected.id, { targetPath: restoreTarget, targetDatabase: restoreTargetDatabase, confirm: true, force: false, safetyBackupReady: false, idempotencyKey: createRequestId() });
       setBackupJob(undefined);
       setActiveTaskId(String(response.task?.id || ""));
       setActiveRestoreJobId(String(response.restore?.id || ""));
