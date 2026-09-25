@@ -22,6 +22,8 @@ const context = await browser.newContext({ ignoreHTTPSErrors: true });
 const page = await context.newPage();
 const steps = [];
 const requests = [];
+const fileSocketFailures = [];
+const fileSocketResponses = [];
 let credentialPayloadVerified = false;
 let hostCredentialReferenceMatches = false;
 const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -48,6 +50,18 @@ page.on("request", (request) => {
   if (url.endsWith("/api/v8/hosts") && request.method() === "POST") {
     try { hostCredentialReferenceMatches = request.postDataJSON()?.credentialId === createdCredentialId; }
     catch { hostCredentialReferenceMatches = false; }
+  }
+});
+page.on("requestfailed", (request) => {
+  const url = new URL(request.url());
+  if (url.pathname.endsWith("/ws/v8/files") && url.searchParams.get("hostId") === createdHostId) {
+    fileSocketFailures.push(request.failure()?.errorText || "request failed");
+  }
+});
+page.on("response", (response) => {
+  const url = new URL(response.url());
+  if (url.pathname.endsWith("/ws/v8/files") && url.searchParams.get("hostId") === createdHostId) {
+    fileSocketResponses.push(response.status());
   }
 });
 
@@ -188,6 +202,9 @@ try {
   check(agentAfter && agentAfter.connectionMode === priorAgent.connectionMode && agentAfter.address === priorAgent.address, "existing Agent host record was rebound or modified");
   const capability = await inspectHost(createdHostId);
   check(String(capability.agent?.status || "").toLowerCase() === "online", `new Direct host connection test did not pass (${String(capability.agent?.status || "unknown")})`);
+  const filesCapability = capability.capabilityMatrix?.find((item) => String(item.name).toLowerCase() === "files");
+  check(filesCapability?.status === "SUPPORTED", `Direct Files capability was not ready (${String(filesCapability?.status || "missing")}: ${String(filesCapability?.reason || "no reason")})`);
+  record("Direct Files capability ready", "server-owned acceptance root advertised by V8 host capabilities");
   const hostListResponse = page.waitForResponse((response) => response.url().includes("/api/v8/hosts") && response.request().method() === "GET", { timeout: 20000 });
   await page.goto(`${baseURL}/app/hosts`, { waitUntil: "domcontentloaded", timeout: 20000 });
   const loadedHostList = await hostListResponse;
@@ -230,9 +247,15 @@ try {
   await page.getByRole("button", { name: /断开|disconnect/i }).first().click();
 
   await gotoWorkspace("files");
-  const fileSocketPromise = page.waitForEvent("websocket", { timeout: 20000, predicate: (item) => new URL(item.url()).pathname.endsWith("/ws/v8/files") && item.url().includes(encodeURIComponent(createdHostId)) });
+  const fileSocketPromise = page
+    .waitForEvent("websocket", { timeout: 20000, predicate: (item) => new URL(item.url()).pathname.endsWith("/ws/v8/files") && new URL(item.url()).searchParams.get("hostId") === createdHostId })
+    .then((socket) => ({ socket }), (error) => ({ error }));
   await page.getByRole("button", { name: /连接|connect/i }).first().click();
-  const fileSocket = await fileSocketPromise;
+  const fileSocketResult = await fileSocketPromise;
+  if (fileSocketResult.error) {
+    throw new Error(`Files WebSocket did not open; HTTP statuses=${fileSocketResponses.join(",") || "none"}; network errors=${fileSocketFailures.join(",") || "none"}`);
+  }
+  const fileSocket = fileSocketResult.socket;
   check(fileSocket.url().includes(encodeURIComponent(createdHostId)), "Files WebSocket used a different hostId");
   const filePathDescription = page.locator("main").getByText(expectedFileRoot, { exact: true });
   await filePathDescription.waitFor({ state: "visible", timeout: 20000 });

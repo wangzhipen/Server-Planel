@@ -201,7 +201,35 @@ type Server struct {
 	v8WSRateLimit       *v8server.RateLimiter
 	v8AgentRateLimit    *v8server.RateLimiter
 	moduleReadiness     *aireadiness.Registry
+	agentCapabilities   *agentv8service.Service
 	notificationSlots   chan struct{}
+}
+
+func newAgentCapabilitiesService(services Services) *agentv8service.Service {
+	directCapabilities := []string{}
+	if services.Operations != nil {
+		directCapabilities = append(directCapabilities, "services", "processes", "ports")
+	}
+	var agents agentv8service.AgentReader
+	if services.Agents != nil {
+		agents = services.Agents
+	}
+	var inventoryReader agentv8service.InventoryReader
+	if services.Inventory != nil {
+		inventoryReader = services.Inventory
+	}
+	var softwareReader agentv8service.SoftwareInventoryReader
+	if services.Software != nil {
+		softwareReader = services.Software
+	}
+	var auditRecorder audit.Recorder
+	if services.Audit != nil {
+		auditRecorder = services.Audit
+	}
+	return agentv8service.NewService(services.Hosts, agents, inventoryReader, agentv8service.Options{
+		Operations: services.Operations, Monitor: services.Monitor, Software: softwareReader,
+		Audit: auditRecorder, DirectCapabilities: directCapabilities, DirectFileAccess: services.DirectFileAccess,
+	})
 }
 
 func NewServer(services Services) *Server {
@@ -386,11 +414,7 @@ func NewServer(services Services) *Server {
 	// hosts. Advertise only the families that are actually implemented by the
 	// Operations runner so readiness and AI Ops do not reject a safe service
 	// mutation merely because no Agent capability row exists.
-	directCapabilities := []string{}
-	if services.Operations != nil {
-		directCapabilities = append(directCapabilities, "services", "processes", "ports")
-	}
-	agentCapabilities := agentv8service.NewService(services.Hosts, services.Agents, services.Inventory, agentv8service.Options{Operations: services.Operations, Monitor: services.Monitor, Software: services.Software, Audit: services.Audit, DirectCapabilities: directCapabilities, DirectFileAccess: services.DirectFileAccess})
+	agentCapabilities := newAgentCapabilitiesService(services)
 	serviceBindings := map[string]bool{
 		"host":           services.Hosts != nil,
 		"terminal":       services.Terminal != nil || services.Operations != nil,
@@ -520,7 +544,7 @@ func NewServer(services Services) *Server {
 	if manifestFS == nil && strings.TrimSpace(services.StaticDir) != "" {
 		manifestFS = os.DirFS(services.StaticDir)
 	}
-	server := &Server{services: services, mux: http.NewServeMux(), staticFS: staticFS, runtimeMeta: meta, runtimeEvents: runtimecontract.NewBroker(), runtimeShutdown: make(chan struct{}), v8WSRateLimit: v8server.NewRateLimiter(120, time.Minute), v8AgentRateLimit: v8server.NewRateLimiter(240, time.Minute), frontendManifestOK: validateFrontendManifest(manifestFS, meta), moduleReadiness: readiness, notificationSlots: make(chan struct{}, 8)}
+	server := &Server{services: services, mux: http.NewServeMux(), staticFS: staticFS, runtimeMeta: meta, runtimeEvents: runtimecontract.NewBroker(), runtimeShutdown: make(chan struct{}), v8WSRateLimit: v8server.NewRateLimiter(120, time.Minute), v8AgentRateLimit: v8server.NewRateLimiter(240, time.Minute), frontendManifestOK: validateFrontendManifest(manifestFS, meta), moduleReadiness: readiness, agentCapabilities: agentCapabilities, notificationSlots: make(chan struct{}, 8)}
 	if services.TaskCenter != nil {
 		services.TaskCenter.OnEvent = func(ctx context.Context, event taskcenter.LifecycleEvent) {
 			eventType := runtimecontract.RuntimeEventTaskProgress
@@ -677,7 +701,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	service.SetAudit(func(ctx context.Context, actor hosts.User, action, target, outcome, message string) {
 		s.recordAudit(ctx, auth.User{ID: actor.ID, Role: actor.Role}, action, target, target, outcome, message)
 	})
-	hostHandler := v8api.NewHostHandler(service, agentv8service.NewService(s.services.Hosts, s.services.Agents, s.services.Inventory, agentv8service.Options{Operations: s.services.Operations, Monitor: s.services.Monitor, Software: s.services.Software, Audit: s.services.Audit}))
+	hostHandler := v8api.NewHostHandler(service, s.agentCapabilities)
 	hostHandler.SetPlatformSnapshotStore(software.NewPostgresPlatformSnapshotStore(s.services.Database))
 	v8api.RegisterHostRoutes(gateway.API(), hostHandler)
 	v8api.RegisterHostOperationRoutes(gateway.API(), v8api.NewHostOperationHandler(s.services.Operations))

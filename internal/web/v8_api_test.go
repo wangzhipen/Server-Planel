@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -13,8 +14,19 @@ import (
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 )
+
+type directFileAvailability struct{ available bool }
+
+func (d directFileAvailability) Available(string) bool { return d.available }
+
+type capabilityMonitorFunc func(context.Context, hosts.User, string) (monitoring.Sample, error)
+
+func (f capabilityMonitorFunc) Collect(ctx context.Context, actor hosts.User, hostID string) (monitoring.Sample, error) {
+	return f(ctx, actor, hostID)
+}
 
 type matrixTaskStore struct{ task taskcenter.Task }
 
@@ -80,6 +92,51 @@ func TestV8HostsAPIRequiresAuthAndRetiresOldTransport(t *testing.T) {
 			t.Fatalf("retired endpoint %s status=%d body=%s", path, gone.Code, gone.Body.String())
 		}
 	}
+}
+
+func TestV8DirectFilesCapabilityUsesConfiguredDirectFileAccess(t *testing.T) {
+	services := NewTestServices()
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "direct-host", Name: "Direct host", Address: "192.0.2.10", ConnectionMode: "direct", Enabled: true})
+	services.Hosts = hosts.NewAccessResolver(repository, nil)
+	services.HostManager = hosts.NewService(repository)
+	services.Monitor = capabilityMonitorFunc(func(context.Context, hosts.User, string) (monitoring.Sample, error) {
+		return monitoring.Sample{CapturedAt: time.Now()}, nil
+	})
+	services.DirectFiles = http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
+	services.DirectFileAccess = directFileAvailability{available: true}
+	server := NewServer(services)
+	if _, err := server.agentCapabilities.Capabilities(context.Background(), hosts.User{ID: "admin-1", Role: "admin"}, "direct-host"); err != nil {
+		t.Fatalf("shared Direct capability service failed: %v", err)
+	}
+	session, _, err := services.Auth.Login(context.Background(), "admin", "correct-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/api/v8/hosts/direct-host/capabilities", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session.Token})
+	record := httptest.NewRecorder()
+	server.ServeHTTP(record, request)
+	if record.Code != http.StatusOK {
+		t.Fatalf("direct capabilities status=%d body=%s", record.Code, record.Body.String())
+	}
+	var response struct {
+		CapabilityMatrix []struct {
+			Name   string `json:"name"`
+			Status string `json:"status"`
+		} `json:"capabilityMatrix"`
+	}
+	if err := json.Unmarshal(record.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	for _, capability := range response.CapabilityMatrix {
+		if capability.Name == "files" {
+			if capability.Status != "SUPPORTED" {
+				t.Fatalf("Direct Files must be advertised when the server-owned root is configured, got %#v", capability)
+			}
+			return
+		}
+	}
+	t.Fatal("Direct host capability matrix omitted files")
 }
 
 func TestV8HostsAPIDeniesMemberOutsideAssignedHost(t *testing.T) {
