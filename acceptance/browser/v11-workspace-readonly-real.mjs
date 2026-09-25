@@ -145,6 +145,6 @@ try {
   await context.close().catch(() => {});
   await browser.close().catch(() => {});
 }
-const pass = failures.length === 0 && result.hosts.length >= 2 && result.hosts.every((host) => Object.entries(host).filter(([key]) => !["connectionMode", "serviceCount", "processCount", "portCount", "metrics", "errors"].includes(key)).every(([, value]) => value === true));
+const pass = failures.length === 0 && result.hosts.length >= 2 && result.hosts.some((host) => host.connectionMode.toLowerCase() === "direct") && result.hosts.some((host) => host.targetIsWeb01Agent) && result.hosts.every((host) => Object.entries(host).filter(([key]) => !["connectionMode", "targetIsWeb01Agent", "serviceCount", "processCount", "portCount", "metrics", "errors"].includes(key)).every(([, value]) => value === true));
 console.log(JSON.stringify({ result: pass ? "PASS_REAL" : "FAIL_REAL", failure: failures.join("; "), evidence: result }));
 if (!pass) process.exitCode = 1;
