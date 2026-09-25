@@ -56,6 +56,7 @@ import {
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { appendAIStreamOutcome, settlePendingAIStream } from "@/lib/ai-stream-outcome";
+import { buildAIChatMessages, canRetryAIChat, retryFailedAIChatTurn } from "@/lib/ai-retry";
 import { AIMessageContent, type ToolResult } from "@/components/ai-message";
 import { readSSEStream } from "@/lib/sse";
 import { useHostContextReset } from "@/stores/app-store";
@@ -86,6 +87,25 @@ type FloatingDragState = {
   origin: WindowPosition;
   moved: boolean;
 };
+
+type AIRetryContext = {
+  prompt: string;
+  requestId: string;
+  conversationId: string;
+  hostId: string;
+  contextType: RouteKey;
+  providerId: string;
+  model: string;
+};
+
+type AIActiveAttempt = AIRetryContext & { toolActivityObserved: boolean };
+
+function isToolProgressStatus(status: string) {
+  const normalized = status.toLowerCase();
+  return normalized.includes("tool") || normalized.startsWith("task.") ||
+    normalized.startsWith("verification.") || normalized === "plan.created" ||
+    normalized === "confirmation_required";
+}
 
 const floatingWindowStorageKey = "server-panel-ai-window-position-v2";
 const floatingPanelWidth = 400;
@@ -334,6 +354,7 @@ export function AIAssistantPage({
   const [streamStartedAt, setStreamStartedAt] = useState<number | null>(null);
   const [streamElapsedMs, setStreamElapsedMs] = useState(0);
   const [lastFailedPrompt, setLastFailedPrompt] = useState("");
+  const [retryBlocked, setRetryBlocked] = useState(false);
   const [selectedProviderId, setSelectedProviderId] = useState("");
   const [modelOverride, setModelOverride] = useState("");
   const [loadingConversation, setLoadingConversation] = useState(false);
@@ -365,6 +386,8 @@ export function AIAssistantPage({
   const [dragging, setDragging] = useState(false);
   const requestVersion = useRef(0);
   const activePromptRef = useRef("");
+  const retryContextRef = useRef<AIRetryContext | null>(null);
+  const activeAttemptRef = useRef<AIActiveAttempt | null>(null);
   const conversationLoadVersion = useRef(0);
   const floatingContextRef = useRef({ context: initialContext, source: initialSource });
 
@@ -430,6 +453,9 @@ export function AIAssistantPage({
         setSending(false);
         setStreamStartedAt(null);
         setStreamStatus("idle");
+        retryContextRef.current = null;
+        setLastFailedPrompt("");
+        setRetryBlocked(false);
       }
       setPageContext(initialContext);
       setPageSource(initialSource);
@@ -691,6 +717,9 @@ export function AIAssistantPage({
     setConversationId("");
     setMessages([{ role: "system", content: t("ai.systemMessage") }]);
     setLastFailedPrompt("");
+    setRetryBlocked(false);
+    retryContextRef.current = null;
+    activeAttemptRef.current = null;
     setConversationAction(null);
   }, [t]);
   useHostContextReset(resetConversation);
@@ -745,6 +774,8 @@ export function AIAssistantPage({
       ]);
       setStreamStatus("idle");
       setLastFailedPrompt("");
+      setRetryBlocked(false);
+      retryContextRef.current = null;
     } catch (error) {
       if (
         controller.signal.aborted ||
@@ -806,32 +837,56 @@ export function AIAssistantPage({
       toast(t("ai.providerMissing"), t("ai.providerMissingDescription"));
       return;
     }
-    const nextMessages = [
-      ...messages.filter(
-        (message) => message.role === "user" || message.role === "assistant",
-      ),
-      { role: "user" as const, content },
-    ];
+    const retryContext = retryContextRef.current;
+    const isRetry = Boolean(
+      retryContext && retryContext.prompt === content &&
+      retryContext.conversationId === conversationId &&
+      retryContext.hostId === selectedHostId &&
+      retryContext.contextType === pageContext &&
+      retryContext.providerId === providerId &&
+      retryContext.model === activeModel,
+    );
+    const requestId = isRetry && retryContext
+      ? retryContext.requestId
+      : typeof globalThis.crypto?.randomUUID === "function"
+        ? globalThis.crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    retryContextRef.current = null;
+    const nextMessages = buildAIChatMessages(messages, content, isRetry);
     const version = ++requestVersion.current;
     const requestHostId = selectedHostId;
+    let activeConversationId = conversationId;
+    const attempt: AIActiveAttempt = {
+      prompt: content,
+      requestId,
+      conversationId: activeConversationId,
+      hostId: requestHostId,
+      contextType: pageContext,
+      providerId,
+      model: activeModel,
+      toolActivityObserved: false,
+    };
+    activeAttemptRef.current = attempt;
     activePromptRef.current = content;
     const controller = new AbortController();
     abortRef.current = controller;
     const startedAt = Date.now();
     setStreamStartedAt(startedAt);
     setStreamElapsedMs(0);
-    setMessages((current) => [
-      ...current,
-      { role: "user", content },
-      { role: "assistant", content: "", pending: true, status: "accepted" },
-    ]);
+    setMessages((current) => isRetry
+      ? retryFailedAIChatTurn(current, content)
+      : [
+          ...current,
+          { role: "user", content },
+          { role: "assistant", content: "", pending: true, status: "accepted" },
+        ]);
     setInput("");
     setLastFailedPrompt("");
+    setRetryBlocked(false);
     setSending(true);
     setStreamStatus("accepted");
     let requestFailed = false;
     try {
-      let activeConversationId = conversationId;
       if (!activeConversationId) {
         const created = await v8Api.createAIConversation({
           title: content.slice(0, 80),
@@ -844,6 +899,7 @@ export function AIAssistantPage({
         if (!activeConversationId)
           throw new Error("AI conversation could not be created");
         setConversationId(activeConversationId);
+        attempt.conversationId = activeConversationId;
       }
       const payload: V8AIChatRequest = {
         contextType: pageContext,
@@ -856,10 +912,7 @@ export function AIAssistantPage({
         model: activeModel,
         providerId,
         reasoning: false,
-        requestId:
-          typeof globalThis.crypto?.randomUUID === "function"
-            ? globalThis.crypto.randomUUID()
-            : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        requestId,
       };
       const response = await v8Api.chatAI(payload, {
         signal: controller.signal,
@@ -892,6 +945,8 @@ export function AIAssistantPage({
           });
         },
         (tool) => {
+          if (activeAttemptRef.current?.requestId === requestId)
+            activeAttemptRef.current.toolActivityObserved = true;
           if (
             requestVersion.current === version &&
             selectedHostId === requestHostId
@@ -902,6 +957,8 @@ export function AIAssistantPage({
             ]);
         },
         (status, elapsedMs) => {
+          if (isToolProgressStatus(status) && activeAttemptRef.current?.requestId === requestId)
+            activeAttemptRef.current.toolActivityObserved = true;
           if (
             requestVersion.current === version &&
             selectedHostId === requestHostId
@@ -923,17 +980,7 @@ export function AIAssistantPage({
           }
         },
       );
-      if (!answer)
-        setMessages((current) => {
-          const pendingIndex = lastPendingAssistantIndex(current);
-          if (pendingIndex < 0) return [...current, { role: "assistant", content: t("ai.noResponse") }];
-          const pending = current[pendingIndex];
-          return [
-            ...current.slice(0, pendingIndex),
-            { ...pending, content: t("ai.noResponse"), pending: false, status: "completed" },
-            ...current.slice(pendingIndex + 1),
-          ];
-        });
+      if (!answer) throw new Error(t("ai.noResponse"));
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
       requestFailed = true;
@@ -948,6 +995,10 @@ export function AIAssistantPage({
       )
         setStreamStatus("failed");
       const message = errorMessage(error, t);
+      const currentAttempt = activeAttemptRef.current?.requestId === requestId
+        ? activeAttemptRef.current
+        : attempt;
+      const canRetry = canRetryAIChat(content, currentAttempt.toolActivityObserved);
       setMessages((current) => {
         const pendingIndex = lastPendingAssistantIndex(current);
         if (pendingIndex < 0) return [...current, { role: "assistant", content: message }];
@@ -958,7 +1009,17 @@ export function AIAssistantPage({
           ...current.slice(pendingIndex + 1),
         ];
       });
-      setLastFailedPrompt(content);
+      setLastFailedPrompt(canRetry ? content : "");
+      setRetryBlocked(!canRetry);
+      retryContextRef.current = canRetry ? {
+        prompt: content,
+        requestId,
+        conversationId: activeConversationId,
+        hostId: requestHostId,
+        contextType: pageContext,
+        providerId,
+        model: activeModel,
+      } : null;
       toast(t("ai.requestFailed"), message);
     } finally {
       if (requestVersion.current === version) {
@@ -968,6 +1029,7 @@ export function AIAssistantPage({
         setStreamStatus(requestFailed ? "failed" : "completed");
         conversations.reload();
         activePromptRef.current = "";
+        activeAttemptRef.current = null;
       }
     }
   }
@@ -982,8 +1044,27 @@ export function AIAssistantPage({
     setSending(false);
     setStreamStartedAt(null);
     setStreamStatus("stopped");
-    if (activePromptRef.current) setLastFailedPrompt(activePromptRef.current);
+    const stoppedAttempt = activeAttemptRef.current;
+    const canRetry = stoppedAttempt && canRetryAIChat(stoppedAttempt.prompt, stoppedAttempt.toolActivityObserved);
+    if (stoppedAttempt && canRetry) {
+      retryContextRef.current = {
+        prompt: stoppedAttempt.prompt,
+        requestId: stoppedAttempt.requestId,
+        conversationId: stoppedAttempt.conversationId,
+        hostId: stoppedAttempt.hostId,
+        contextType: stoppedAttempt.contextType,
+        providerId: stoppedAttempt.providerId,
+        model: stoppedAttempt.model,
+      };
+      setLastFailedPrompt(stoppedAttempt.prompt);
+      setRetryBlocked(false);
+    } else if (stoppedAttempt) {
+      retryContextRef.current = null;
+      setLastFailedPrompt("");
+      setRetryBlocked(true);
+    }
     activePromptRef.current = "";
+    activeAttemptRef.current = null;
     setMessages((current) => {
       const pendingIndex = lastPendingAssistantIndex(current);
       if (pendingIndex < 0) return current;
@@ -994,6 +1075,19 @@ export function AIAssistantPage({
         ...current.slice(pendingIndex + 1),
       ];
     });
+  }
+
+  function retryFailedRequest() {
+    const retry = retryContextRef.current;
+    if (!retry || retry.hostId !== selectedHostId || retry.contextType !== pageContext ||
+      retry.conversationId !== conversationId || retry.providerId !== providerID(provider) ||
+      retry.model !== activeModel) {
+      retryContextRef.current = null;
+      setLastFailedPrompt("");
+      toast(t("ai.requestFailed"), t("ai.contextChanged"));
+      return;
+    }
+    setInput(retry.prompt);
   }
 
   async function deleteMemory(memoryID: string) {
@@ -1319,10 +1413,15 @@ export function AIAssistantPage({
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => setInput(lastFailedPrompt)}
+                  onClick={retryFailedRequest}
                 >
                   {t("common.retry")}
                 </Button>
+              </div>
+            )}
+            {retryBlocked && !lastFailedPrompt && (
+              <div className="mt-3 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="alert">
+                {t("ai.retryNeedsTaskCheck")}
               </div>
             )}
             <form onSubmit={submit} className="mt-3 flex gap-2">

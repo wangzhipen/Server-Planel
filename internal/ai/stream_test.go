@@ -84,6 +84,20 @@ func (w *eventWriter) String() string {
 
 func (w *flushCapture) Flush() { w.flushes++ }
 
+func streamedContent(output string) string {
+	var content strings.Builder
+	for _, line := range strings.Split(output, "\n") {
+		if !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+		var event streamEvent
+		if json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &event) == nil && event.Type == "delta" {
+			content.WriteString(event.Content)
+		}
+	}
+	return content.String()
+}
+
 func streamTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", ":memory:")
@@ -421,5 +435,88 @@ func TestStreamMapsMidResponseDisconnectToSafeFailure(t *testing.T) {
 	}
 	if !strings.Contains(output.String(), "partial provider") || !strings.Contains(output.String(), " response") {
 		t.Fatalf("incremental content disappeared before failure: %q", output.String())
+	}
+}
+
+func TestStreamRetryWithSameRequestIDDoesNotDuplicateFailedUserTurn(t *testing.T) {
+	providerCalls := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		providerCalls++
+		if providerCalls == 1 {
+			writer.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(writer, `{"error":"private provider detail"}`)
+			return
+		}
+		writer.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(writer, "data: {\"choices\":[{\"delta\":{\"content\":\"answer\"}}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer upstream.Close()
+
+	service := NewService(streamTestDB(t), Config{ProviderID: "test", BaseURL: upstream.URL, Model: "test-model", APIKey: "key", AllowHTTP: true, AllowPrivate: true, HTTPClient: upstream.Client()})
+	conversation, err := service.CreateConversation(context.Background(), "user-1", "retry fixture", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := ChatRequest{RequestID: "retry-stable-id", ProviderID: "test", Model: "test-model", ConversationID: conversation.ID, Messages: []ChatMessage{{Role: "user", Content: "same question"}}}
+	var first strings.Builder
+	if err := service.Stream(context.Background(), "user-1", request, &first); !errors.Is(err, ErrProviderUnavailable) {
+		t.Fatalf("first stream error=%v", err)
+	}
+	changedRequest := request
+	changedRequest.Messages = []ChatMessage{{Role: "user", Content: "different question"}}
+	var collision strings.Builder
+	if err := service.Stream(context.Background(), "user-1", changedRequest, &collision); !errors.Is(err, ErrDuplicateRequest) {
+		t.Fatalf("reused request ID with changed prompt error=%v", err)
+	}
+	if providerCalls != 1 {
+		t.Fatalf("request ID collision reached provider: calls=%d", providerCalls)
+	}
+	var second strings.Builder
+	if err := service.Stream(context.Background(), "user-1", request, &second); err != nil {
+		t.Fatalf("retry stream error=%v", err)
+	}
+	messages, err := service.Messages(context.Background(), "user-1", conversation.ID, 20, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(messages) != 2 || messages[0].Role != "user" || messages[1].Role != "assistant" {
+		t.Fatalf("retry duplicated conversation messages: %#v", messages)
+	}
+	if providerCalls != 2 || streamedContent(second.String()) != "answer" {
+		t.Fatalf("retry calls=%d output=%q", providerCalls, second.String())
+	}
+}
+
+func TestStreamReplayWithSameRequestIDDoesNotRegenerateCompletedAnswer(t *testing.T) {
+	providerCalls := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		providerCalls++
+		writer.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(writer, "data: {\"choices\":[{\"delta\":{\"content\":\"cached answer\"}}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer upstream.Close()
+
+	service := NewService(streamTestDB(t), Config{ProviderID: "test", BaseURL: upstream.URL, Model: "test-model", APIKey: "key", AllowHTTP: true, AllowPrivate: true, HTTPClient: upstream.Client()})
+	conversation, err := service.CreateConversation(context.Background(), "user-1", "replay fixture", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := ChatRequest{RequestID: "replay-stable-id", ProviderID: "test", Model: "test-model", ConversationID: conversation.ID, Messages: []ChatMessage{{Role: "user", Content: "same question"}}}
+	for attempt := 0; attempt < 2; attempt++ {
+		var output strings.Builder
+		if err := service.Stream(context.Background(), "user-1", request, &output); err != nil {
+			t.Fatalf("attempt %d error=%v", attempt+1, err)
+		}
+		if streamedContent(output.String()) != "cached answer" {
+			messages, _ := service.Messages(context.Background(), "user-1", conversation.ID, 20, 0)
+			t.Fatalf("attempt %d did not return the completed response: providerCalls=%d messages=%#v content=%q", attempt+1, providerCalls, messages, streamedContent(output.String()))
+		}
+	}
+	if providerCalls != 1 {
+		t.Fatalf("completed request regenerated %d times", providerCalls)
+	}
+	messages, err := service.Messages(context.Background(), "user-1", conversation.ID, 20, 0)
+	if err != nil || len(messages) != 2 {
+		t.Fatalf("messages=%#v err=%v", messages, err)
 	}
 }

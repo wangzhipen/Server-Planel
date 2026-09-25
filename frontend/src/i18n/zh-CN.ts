@@ -746,6 +746,7 @@ export const zhCN = {
     impact: "影响",
     toolTimeline: "工具调用时间线",
     retryResponse: "请求失败，可重新发送。",
+    retryNeedsTaskCheck: "请求可能已触发运维工具。请先到任务中心核实当前状态，再决定是否重新执行。",
     stopGeneration: "停止生成",
     openProviderSettings: "打开 AI 提供商设置",
     pluginUninstallDescription: "卸载后插件及其前端入口将不再可用。",

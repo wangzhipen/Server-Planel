@@ -803,6 +803,7 @@ export const enUS: TranslationTree = {
     impact: "Impact",
     toolTimeline: "Tool timeline",
     retryResponse: "The request failed; send it again.",
+    retryNeedsTaskCheck: "An operations tool may have started. Check its current state in Task Center before running it again.",
     stopGeneration: "Stop generating",
     openProviderSettings: "Open AI service settings",
     pluginUninstallDescription:

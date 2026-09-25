@@ -433,14 +433,19 @@ func (s *Service) DeleteConversation(ctx context.Context, userID, id string) err
 }
 
 func (s *Service) AddMessage(ctx context.Context, userID, conversationID string, item Message) (Message, error) {
+	message, _, err := s.addMessageOnce(ctx, userID, conversationID, item)
+	return message, err
+}
+
+func (s *Service) addMessageOnce(ctx context.Context, userID, conversationID string, item Message) (Message, bool, error) {
 	if err := s.ready(); err != nil {
-		return Message{}, err
+		return Message{}, false, err
 	}
 	item.Role, item.Content = strings.TrimSpace(item.Role), strings.TrimSpace(item.Content)
 	if (item.Role != "user" && item.Role != "assistant") || item.Content == "" || len(item.Content) > 12000 {
-		return Message{}, ErrInvalid
+		return Message{}, false, ErrInvalid
 	}
-	return addMessage(ctx, s.db, userID, conversationID, item)
+	return addMessageIdempotent(ctx, s.db, userID, conversationID, item)
 }
 
 func (s *Service) Messages(ctx context.Context, userID, conversationID string, limit, offset int) ([]Message, error) {

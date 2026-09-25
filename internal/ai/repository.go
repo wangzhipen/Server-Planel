@@ -138,12 +138,17 @@ func deleteConversation(ctx context.Context, db *sql.DB, userID, id string) erro
 }
 
 func addMessage(ctx context.Context, db *sql.DB, userID, conversationID string, item Message) (Message, error) {
+	message, _, err := addMessageIdempotent(ctx, db, userID, conversationID, item)
+	return message, err
+}
+
+func addMessageIdempotent(ctx context.Context, db *sql.DB, userID, conversationID string, item Message) (Message, bool, error) {
 	conversation, err := getConversation(ctx, db, userID, conversationID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Message{}, ErrNotFound
+		return Message{}, false, ErrNotFound
 	}
 	if err != nil {
-		return Message{}, err
+		return Message{}, false, err
 	}
 	_ = conversation
 	if item.ID == "" {
@@ -152,16 +157,51 @@ func addMessage(ctx context.Context, db *sql.DB, userID, conversationID string, 
 	if item.CreatedAt.IsZero() {
 		item.CreatedAt = time.Now().UTC()
 	}
-	_, err = db.ExecContext(ctx, `INSERT INTO ai_messages (id,conversation_id,role,content,model,provider_id,host_id,context_type,created_at) VALUES (?,?,?,?,?,?,?,?,?)`, item.ID, conversationID, item.Role, item.Content, item.Model, item.ProviderID, item.HostID, item.ContextType, formatTime(item.CreatedAt))
+	result, err := db.ExecContext(ctx, `INSERT INTO ai_messages (id,conversation_id,role,content,model,provider_id,host_id,context_type,created_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, item.ID, conversationID, item.Role, item.Content, item.Model, item.ProviderID, item.HostID, item.ContextType, formatTime(item.CreatedAt))
 	if err != nil {
-		return Message{}, err
+		return Message{}, false, err
+	}
+	inserted, err := result.RowsAffected()
+	if err != nil {
+		return Message{}, false, err
+	}
+	if inserted == 0 {
+		existing, lookupErr := getMessageByID(ctx, db, userID, conversationID, item.ID)
+		if lookupErr != nil {
+			return Message{}, false, ErrDuplicateRequest
+		}
+		if existing.Role != item.Role || existing.Content != item.Content {
+			return Message{}, false, ErrDuplicateRequest
+		}
+		return existing, false, nil
 	}
 	_, err = db.ExecContext(ctx, `UPDATE ai_conversations SET updated_at=? WHERE id=? AND user_id=?`, formatTime(item.CreatedAt), conversationID, userID)
 	if err != nil {
-		return Message{}, err
+		return Message{}, false, err
 	}
 	item.ConversationID = conversationID
+	return item, true, nil
+}
+
+func getMessageByID(ctx context.Context, db *sql.DB, userID, conversationID, id string) (Message, error) {
+	if _, err := getConversation(ctx, db, userID, conversationID); errors.Is(err, sql.ErrNoRows) {
+		return Message{}, ErrNotFound
+	} else if err != nil {
+		return Message{}, err
+	}
+	var item Message
+	var created string
+	err := db.QueryRowContext(ctx, `SELECT id,conversation_id,role,content,model,provider_id,host_id,context_type,created_at FROM ai_messages WHERE id=? AND conversation_id=?`, id, conversationID).Scan(&item.ID, &item.ConversationID, &item.Role, &item.Content, &item.Model, &item.ProviderID, &item.HostID, &item.ContextType, &created)
+	if err != nil {
+		return Message{}, err
+	}
+	item.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
 	return item, nil
+}
+
+func requestMessageID(userID, conversationID, requestID, role string) string {
+	name := strings.Join([]string{"server-panel-ai-chat-v1", userID, conversationID, requestID, role}, "\x00")
+	return uuid.NewSHA1(uuid.NameSpaceURL, []byte(name)).String()
 }
 
 func listMessages(ctx context.Context, db *sql.DB, userID, conversationID string, limit, offset int) ([]Message, error) {

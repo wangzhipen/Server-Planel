@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/mcp"
+	"github.com/google/uuid"
 )
 
 const (
@@ -134,6 +135,9 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	output = sink
 	if strings.TrimSpace(input.RequestID) == "" {
 		input.RequestID = requestID(ctx)
+		if input.RequestID == "" {
+			input.RequestID = uuid.NewString()
+		}
 	}
 	if requestID(ctx) == "" && strings.TrimSpace(input.RequestID) != "" {
 		ctx = WithRequestID(ctx, input.RequestID)
@@ -153,6 +157,39 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	}()
 	if len(input.Messages) == 0 || len(input.Messages) > maxChatMessages {
 		return ErrInvalid
+	}
+	lastUserMessage := input.Messages[len(input.Messages)-1]
+	if lastUserMessage.Role != "user" {
+		return ErrInvalid
+	}
+	var priorUserMessage *Message
+	reusedUserTurn := false
+	if input.ConversationID != "" {
+		if err := s.validateConversationHost(ctx, userID, input.ConversationID, input.HostID); err != nil {
+			return err
+		}
+		userMessageID := requestMessageID(userID, input.ConversationID, input.RequestID, "user")
+		existingUser, lookupErr := getMessageByID(ctx, s.db, userID, input.ConversationID, userMessageID)
+		if lookupErr == nil {
+			if existingUser.Role != "user" || existingUser.Content != lastUserMessage.Content || existingUser.HostID != input.HostID || existingUser.ContextType != input.ContextType {
+				return ErrDuplicateRequest
+			}
+			priorUserMessage = &existingUser
+			reusedUserTurn = true
+		} else if !errors.Is(lookupErr, sql.ErrNoRows) {
+			return lookupErr
+		}
+		assistantMessageID := requestMessageID(userID, input.ConversationID, input.RequestID, "assistant")
+		existingAssistant, assistantErr := getMessageByID(ctx, s.db, userID, input.ConversationID, assistantMessageID)
+		if assistantErr == nil {
+			if priorUserMessage == nil || existingAssistant.Role != "assistant" {
+				return ErrDuplicateRequest
+			}
+			return replayCompletedResponse(ctx, output, started, existingAssistant.Content)
+		}
+		if !errors.Is(assistantErr, sql.ErrNoRows) {
+			return assistantErr
+		}
 	}
 	if err = s.emitStatus(ctx, output, started, "accepted"); err != nil {
 		return err
@@ -226,24 +263,30 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if err = s.emitStatus(ctx, output, started, "context_ready"); err != nil {
 		return err
 	}
-	if input.Messages[len(input.Messages)-1].Role != "user" {
-		return ErrInvalid
-	}
-	if input.ConversationID != "" {
-		if err := s.validateConversationHost(ctx, userID, input.ConversationID, input.HostID); err != nil {
-			return err
-		}
+	if input.ConversationID != "" && priorUserMessage == nil {
 		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		_, persistErr := s.AddMessage(persistCtx, userID, input.ConversationID, Message{Role: "user", Content: input.Messages[len(input.Messages)-1].Content, Model: model, ProviderID: providerID, HostID: input.HostID, ContextType: input.ContextType})
+		_, inserted, persistErr := s.addMessageOnce(persistCtx, userID, input.ConversationID, Message{ID: requestMessageID(userID, input.ConversationID, input.RequestID, "user"), Role: "user", Content: lastUserMessage.Content, Model: model, ProviderID: providerID, HostID: input.HostID, ContextType: input.ContextType})
 		cancel()
 		if persistErr != nil {
 			return persistErr
 		}
+		if !inserted {
+			persisted, lookupErr := getMessageByID(ctx, s.db, userID, input.ConversationID, requestMessageID(userID, input.ConversationID, input.RequestID, "user"))
+			if lookupErr != nil || persisted.Content != lastUserMessage.Content || persisted.HostID != input.HostID || persisted.ContextType != input.ContextType {
+				return ErrDuplicateRequest
+			}
+			priorUserMessage = &persisted
+			reusedUserTurn = true
+		} else {
+			priorUserMessage = &Message{ID: requestMessageID(userID, input.ConversationID, input.RequestID, "user"), Role: "user", Content: lastUserMessage.Content, HostID: input.HostID, ContextType: input.ContextType}
+		}
 	}
 	// Explicit memory is best-effort and policy-checked. A rejected secret or a
 	// storage outage must never turn an otherwise valid chat into a failure.
-	if _, rememberErr := s.RememberExplicit(context.WithoutCancel(ctx), userID, input.HostID, input.Messages[len(input.Messages)-1].Content); rememberErr != nil && s.cfg.Trace != nil {
-		s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "memory_degraded", ElapsedMS: time.Since(started).Milliseconds()})
+	if !reusedUserTurn {
+		if _, rememberErr := s.RememberExplicit(context.WithoutCancel(ctx), userID, input.HostID, lastUserMessage.Content); rememberErr != nil && s.cfg.Trace != nil {
+			s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "memory_degraded", ElapsedMS: time.Since(started).Milliseconds()})
+		}
 	}
 	if useMCP && s.mcp.Invoke != nil {
 		if err = s.emitStatus(ctx, output, started, "capability_check"); err != nil {
@@ -335,6 +378,22 @@ func (s *Service) emitStatus(ctx context.Context, output io.Writer, started time
 		s.cfg.Trace(ctx, event)
 	}
 	return writeEvent(output, streamEvent{Type: "status", Status: status, Stage: strings.ToUpper(status), RequestID: event.RequestID, ElapsedMS: event.ElapsedMS})
+}
+
+func replayCompletedResponse(ctx context.Context, output io.Writer, started time.Time, content string) error {
+	if strings.TrimSpace(content) == "" {
+		return ErrUnavailable
+	}
+	if err := writeEvent(output, streamEvent{Type: "delta", Content: content}); err != nil {
+		return err
+	}
+	if err := writeEvent(output, streamEvent{Type: "status", Status: "completed", Stage: "COMPLETED", ElapsedMS: time.Since(started).Milliseconds()}); err != nil {
+		return err
+	}
+	if err := writeEvent(output, streamEvent{Type: "status", Status: "done", Stage: "DONE", ElapsedMS: time.Since(started).Milliseconds()}); err != nil {
+		return err
+	}
+	return writeEvent(output, streamEvent{Type: "done"})
 }
 
 func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input ChatRequest, baseURL, apiKey, model, providerID string, messages []map[string]string, output io.Writer, started time.Time, redact func(error) error) error {
@@ -827,9 +886,12 @@ func (s *Service) persistAssistant(ctx context.Context, userID string, input Cha
 	}
 	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	message, err := s.AddMessage(persistCtx, userID, input.ConversationID, Message{Role: "assistant", Content: content, Model: model, ProviderID: providerID, HostID: input.HostID, ContextType: input.ContextType})
+	message, inserted, err := s.addMessageOnce(persistCtx, userID, input.ConversationID, Message{ID: requestMessageID(userID, input.ConversationID, input.RequestID, "assistant"), Role: "assistant", Content: content, Model: model, ProviderID: providerID, HostID: input.HostID, ContextType: input.ContextType})
 	if err != nil {
 		return fmt.Errorf("persist AI response: %w", err)
+	}
+	if !inserted {
+		return nil
 	}
 	if err := s.RecordUsage(persistCtx, usageRecord{UserID: userID, ConversationID: input.ConversationID, MessageID: message.ID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: true, CreatedAt: s.cfg.Now().UTC()}); err != nil {
 		return fmt.Errorf("persist AI usage: %w", err)
