@@ -12,6 +12,7 @@ import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
+import { withNotificationReadState } from "@/lib/notification-read-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -166,6 +167,8 @@ export function NotificationsPage({
   const alerts = useMemo(() => snapshot.data?.alerts || [], [snapshot.data]);
   const [readIds, setReadIds] = useState<Set<string>>(new Set());
   const [mutationError, setMutationError] = useState<unknown>(null);
+  const [mutatingNotificationId, setMutatingNotificationId] = useState<string | null>(null);
+  const [markingAllRead, setMarkingAllRead] = useState(false);
   const mutationVersion = useRef(0);
   useEffect(() => {
     if (snapshot.data) {
@@ -175,23 +178,41 @@ export function NotificationsPage({
   }, [snapshot.data]);
   const unreadCount = alerts.filter((alert) => !readIds.has(alert.id)).length;
 
-  const markRead = async (notificationId: string) => {
+  const setNotificationRead = async (notificationId: string, isRead: boolean) => {
     setMutationError(null);
+    setMutatingNotificationId(notificationId);
     const version = ++mutationVersion.current;
     const previous = readIds;
-    setReadIds((current) => new Set(current).add(notificationId));
+    setReadIds((current) =>
+      withNotificationReadState(current, notificationId, isRead),
+    );
     try {
-      const response = await v8Api.markNotificationRead({ notificationId });
+      const response = isRead
+        ? await v8Api.markNotificationRead({ notificationId })
+        : await v8Api.markNotificationUnread(notificationId);
       requireSuccess(response, t("notifications.sourceFailed"));
-      if (mutationVersion.current === version) setReadIds(new Set(response.readIds));
+      if (mutationVersion.current === version) {
+        setReadIds(new Set(response.readIds));
+        return true;
+      }
+      return false;
     } catch (error) {
       if (mutationVersion.current === version) setReadIds(previous);
       if (mutationVersion.current === version) setMutationError(error);
+      return false;
+    } finally {
+      if (mutationVersion.current === version) setMutatingNotificationId(null);
     }
   };
 
+  const markRead = (notificationId: string) =>
+    setNotificationRead(notificationId, true);
+  const markUnread = (notificationId: string) =>
+    setNotificationRead(notificationId, false);
+
   const markAllRead = async () => {
     setMutationError(null);
+    setMarkingAllRead(true);
     const version = ++mutationVersion.current;
     const previous = readIds;
     setReadIds(new Set(alerts.map((alert) => alert.id)));
@@ -202,6 +223,8 @@ export function NotificationsPage({
     } catch (error) {
       if (mutationVersion.current === version) setReadIds(previous);
       if (mutationVersion.current === version) setMutationError(error);
+    } finally {
+      if (mutationVersion.current === version) setMarkingAllRead(false);
     }
   };
 
@@ -237,7 +260,7 @@ export function NotificationsPage({
         <CardContent>
           {alerts.length > 0 && unreadCount > 0 && (
             <div className="mb-3 flex justify-end">
-              <Button variant="ghost" size="sm" onClick={() => void markAllRead()}>
+              <Button variant="ghost" size="sm" disabled={markingAllRead || mutatingNotificationId !== null} onClick={() => void markAllRead()}>
                 {t("notifications.markAllRead")}
               </Button>
             </div>
@@ -260,46 +283,76 @@ export function NotificationsPage({
             </div>
           ) : (
             <div className="space-y-3">
-              {alerts.map((alert) => (
-                <button
-                  key={alert.id}
-                  type="button"
-                  onClick={() => {
-                    void markRead(alert.id);
-                    onNavigate(alert.path);
-                  }}
-                  className={`flex min-h-14 w-full items-center gap-3 rounded-lg border p-3 text-left hover:bg-muted ${readIds.has(alert.id) ? "opacity-70" : ""}`}
-                >
-                  <span
-                    className={
-                      alert.severity === "danger"
-                        ? "text-red-600"
-                        : "text-amber-600"
-                    }
+              {alerts.map((alert) => {
+                const isRead = readIds.has(alert.id);
+                const isMutating = mutatingNotificationId === alert.id;
+                return (
+                  <div
+                    key={alert.id}
+                    className={`flex min-h-14 items-center gap-2 rounded-lg border p-2 ${isRead ? "opacity-70" : ""}`}
                   >
-                    {alert.severity === "danger" ? (
-                      <XCircle className="h-5 w-5" />
-                    ) : (
-                      <AlertTriangle className="h-5 w-5" />
-                    )}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium">
-                      {alert.title}
-                    </span>
-                    <span className="block truncate text-xs text-muted-foreground">
-                      {alert.detail}
-                    </span>
-                  </span>
-                  <Badge
-                    variant={
-                      alert.severity === "info" ? "secondary" : alert.severity
-                    }
-                  >
-                    {t("notifications.view")}
-                  </Badge>
-                </button>
-              ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void (async () => {
+                          if (await markRead(alert.id)) onNavigate(alert.path);
+                        })();
+                      }}
+                      disabled={isMutating || markingAllRead}
+                      className="flex min-w-0 flex-1 items-center gap-3 rounded-md p-1 text-left hover:bg-muted disabled:cursor-wait"
+                    >
+                      <span
+                        className={
+                          alert.severity === "danger"
+                            ? "text-red-600"
+                            : "text-amber-600"
+                        }
+                      >
+                        {alert.severity === "danger" ? (
+                          <XCircle className="h-5 w-5" />
+                        ) : (
+                          <AlertTriangle className="h-5 w-5" />
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-medium">
+                          {alert.title}
+                        </span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {alert.detail}
+                        </span>
+                      </span>
+                      <Badge
+                        variant={
+                          alert.severity === "info" ? "secondary" : alert.severity
+                        }
+                      >
+                        {t("notifications.view")}
+                      </Badge>
+                    </button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={isMutating || markingAllRead}
+                      aria-label={t(
+                        isRead
+                          ? "notifications.markUnread"
+                          : "notifications.markRead",
+                      )}
+                      onClick={() =>
+                        void (isRead ? markUnread(alert.id) : markRead(alert.id))
+                      }
+                    >
+                      {t(
+                        isRead
+                          ? "notifications.markUnread"
+                          : "notifications.markRead",
+                      )}
+                    </Button>
+                  </div>
+                );
+              })}
             </div>
           )}
         </CardContent>

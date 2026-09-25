@@ -195,4 +195,34 @@ func TestWebsiteCommandsUseValidatedNginxFields(t *testing.T) {
 	if err := validate(protocol.OperationRequest{Area: "website", Action: "create", Domain: "example.test;rm", Root: "/var/www/example", Confirm: true}); err != ErrInvalidRequest {
 		t.Fatalf("unsafe website domain=%v", err)
 	}
+	customPort := protocol.OperationRequest{Area: "website", Action: "create", Domain: "acceptance.example.test", Root: "/var/www/acceptance", Port: 43127, Confirm: true}
+	if err := validate(customPort); err != nil {
+		t.Fatalf("isolated website port rejected: %v", err)
+	}
+	customCommand, err := commandFor("linux", customPort)
+	if err != nil || !strings.Contains(customCommand, "listen 43127;") || strings.Contains(customCommand, "listen 80;") {
+		t.Fatalf("custom website port command=%q err=%v", customCommand, err)
+	}
+	for _, invalidPort := range []int{-1, 65536} {
+		invalid := customPort
+		invalid.Port = invalidPort
+		if err := validate(invalid); err != ErrInvalidRequest {
+			t.Fatalf("unsafe isolated website port %d accepted: %v", invalidPort, err)
+		}
+	}
+	if err := validate(protocol.OperationRequest{Area: "website", Action: "delete", Domain: "acceptance.example.test", Port: 43127, Confirm: true}); err != ErrInvalidRequest {
+		t.Fatalf("delete unexpectedly accepted a listener port: %v", err)
+	}
+	if err := validate(protocol.OperationRequest{Area: "services", Action: "status", Name: "nginx", Port: 43127}); err != ErrInvalidRequest {
+		t.Fatalf("non-website operation accepted a port: %v", err)
+	}
+	standardTLS := customPort
+	standardTLS.Port = 443
+	if err := validate(standardTLS); err != nil {
+		t.Fatalf("standard TLS port rejected: %v", err)
+	}
+	defaultPort, err := commandFor("linux", protocol.OperationRequest{Area: "website", Action: "create", Domain: "default.example.test", Root: "/var/www/default", Confirm: true})
+	if err != nil || !strings.Contains(defaultPort, "listen 80;") {
+		t.Fatalf("omitted website port did not preserve port 80: %q err=%v", defaultPort, err)
+	}
 }

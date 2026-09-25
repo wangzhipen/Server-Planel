@@ -1762,6 +1762,7 @@ export function ProductWebsitePage({
   const [domain, setDomain] = useState("");
   const [root, setRoot] = useState("/var/www/example");
   const [proxy, setProxy] = useState("");
+  const [port, setPort] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   return (
     <Shell
@@ -1776,12 +1777,16 @@ export function ProductWebsitePage({
     >
       {(state) => {
         async function mutate(action: string) {
-          const ok = await state.run(action, {
+          const request: JsonRecord = {
             domain,
             root,
             proxy,
             confirm: true,
-          });
+          };
+          if (action === "create" || action === "update") {
+            if (port.trim()) request.port = Number(port);
+          }
+          const ok = await state.run(action, request);
           if (ok) toast(t("core.operationSuccess"));
           setPending(null);
         }
@@ -1796,7 +1801,7 @@ export function ProductWebsitePage({
                   {t("core.websiteSecurityDescription")}
                 </CardDescription>
               </CardHeader>
-              <CardContent className="grid gap-3 md:grid-cols-4">
+              <CardContent className="grid gap-3 md:grid-cols-5">
                 <input
                   required
                   value={domain}
@@ -1816,17 +1821,28 @@ export function ProductWebsitePage({
                   placeholder={t("core.optionalProxy")}
                   className="h-10 rounded-md border bg-background px-3 text-sm"
                 />
+                <input
+                  type="number"
+                  min={1}
+                  max={65535}
+                  step={1}
+                  value={port}
+                  onChange={(event) => setPort(event.target.value)}
+                  placeholder={t("core.websitePortPlaceholder")}
+                  aria-label={t("core.websitePortLabel")}
+                  className="h-10 rounded-md border bg-background px-3 text-sm"
+                />
                 <div className="flex flex-wrap gap-2">
                   <Button
                     onClick={() => setPending("create")}
-                    disabled={!state.ready || !domain || state.busy}
+                    disabled={!state.ready || !domain || state.busy || (port.trim() !== "" && (!Number.isInteger(Number(port)) || Number(port) < 1 || Number(port) > 65535))}
                   >
                     {t("core.create")}
                   </Button>
                   <Button
                     variant="outline"
                     onClick={() => setPending("update")}
-                    disabled={!state.ready || !domain || state.busy}
+                    disabled={!state.ready || !domain || state.busy || (port.trim() !== "" && (!Number.isInteger(Number(port)) || Number(port) < 1 || Number(port) > 65535))}
                   >
                     {t("core.update")}
                   </Button>

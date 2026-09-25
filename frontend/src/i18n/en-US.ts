@@ -549,6 +549,8 @@ export const enUS: TranslationTree = {
     backupFailed: "Backup task failed",
     applicationUnhealthy: "Application unhealthy",
     unread: "unread",
+    markRead: "Mark read",
+    markUnread: "Mark unread",
     markAllRead: "Mark all as read",
     allRead: "Read",
   },
@@ -1653,6 +1655,8 @@ export const enUS: TranslationTree = {
     editWebsite: "Edit website",
     websiteSecurityDescription:
       "The backend validates site roots and proxy URLs; the browser never builds shell commands.",
+    websitePortLabel: "Website listen port",
+    websitePortPlaceholder: "Port (blank uses 80)",
     optionalProxy: "Optional HTTP/HTTPS proxy",
     checkConfiguration: "Check configuration",
     viewConfiguration: "View configuration",

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -85,6 +86,9 @@ func mutatingRequest(request protocol.OperationRequest) bool { return IsMutating
 func validate(request protocol.OperationRequest) error {
 	area, action := strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action))
 	if area == "" || action == "" {
+		return ErrInvalidRequest
+	}
+	if area != "website" && request.Port != 0 {
 		return ErrInvalidRequest
 	}
 	if request.Name != "" && !safeName(request.Name) {
@@ -296,17 +300,26 @@ func (s *Service) runAgent(ctx context.Context, user hosts.User, host hosts.Host
 
 func validateWebsiteRequest(request protocol.OperationRequest) error {
 	action := strings.ToLower(strings.TrimSpace(request.Action))
+	if request.Port < 0 || request.Port > 65535 {
+		return ErrInvalidRequest
+	}
 	if action == "list" || action == "status" || action == "access_logs" || action == "error_logs" {
+		if request.Port != 0 {
+			return ErrInvalidRequest
+		}
 		return nil
 	}
 	if !safeWebsiteDomain(request.Domain) {
 		return ErrInvalidRequest
 	}
 	if action == "config" || action == "delete" || action == "enable" || action == "disable" || action == "ssl_status" {
+		if request.Port != 0 {
+			return ErrInvalidRequest
+		}
 		return nil
 	}
 	if action == "create" || action == "update" {
-		if !safeWebsiteRoot(request.Root) || request.Proxy != "" && !safeProxyTarget(request.Proxy) {
+		if !safeWebsiteRoot(request.Root) || (request.Proxy != "" && !safeProxyTarget(request.Proxy)) {
 			return ErrInvalidRequest
 		}
 		return nil
@@ -492,7 +505,11 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 		certFile := "/etc/letsencrypt/live/" + domain + "/fullchain.pem"
 		return "if sudo -n test -r " + shellQuote(certFile) + "; then sudo -n openssl x509 -in " + shellQuote(certFile) + " -noout -subject -issuer -dates; else printf '%s\\n' 'certificate is not configured'; fi", nil
 	case "create", "update":
-		content := "server {\n    listen 80;\n    server_name " + domain + ";\n"
+		port := request.Port
+		if port == 0 {
+			port = 80
+		}
+		content := "server {\n    listen " + strconv.Itoa(port) + ";\n    server_name " + domain + ";\n"
 		if request.Proxy != "" {
 			content += "    location / { proxy_pass " + request.Proxy + "; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; }\n"
 		} else {

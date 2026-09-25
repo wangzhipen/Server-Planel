@@ -179,6 +179,9 @@ func operationCommand(request protocol.OperationRequest) (string, []string, erro
 	args := []string{"-n", helperBinaryPath(), "operation-helper", strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action)), strings.TrimSpace(request.Name), strconv.Itoa(request.PID), strconv.FormatBool(request.Confirm)}
 	if request.Domain != "" || request.Root != "" || request.Proxy != "" {
 		args = append(args, request.Schedule, request.Command, request.Scope, request.User, request.Domain, request.Root, request.Proxy)
+		if request.Port != 0 {
+			args = append(args, strconv.Itoa(request.Port))
+		}
 	} else if request.Schedule != "" || request.Command != "" || request.Scope != "" || request.User != "" {
 		args = append(args, request.Schedule, request.Command, request.Scope, request.User)
 	}
@@ -188,7 +191,7 @@ func operationCommand(request protocol.OperationRequest) (string, []string, erro
 // ValidateOperationHelperArgs validates the closed argument vocabulary used by
 // the Linux root-only operation helper.
 func ValidateOperationHelperArgs(args []string) (protocol.OperationRequest, error) {
-	if len(args) != 5 && len(args) != 9 && len(args) != 12 {
+	if len(args) != 5 && len(args) != 9 && len(args) != 12 && len(args) != 13 {
 		return protocol.OperationRequest{}, errOperationInvalid
 	}
 	pid, err := strconv.Atoi(args[3])
@@ -203,9 +206,16 @@ func ValidateOperationHelperArgs(args []string) (protocol.OperationRequest, erro
 	if len(args) == 9 {
 		request.Schedule, request.Command, request.Scope, request.User = args[5], args[6], args[7], args[8]
 	}
-	if len(args) == 12 {
+	if len(args) == 12 || len(args) == 13 {
 		request.Schedule, request.Command, request.Scope, request.User = args[5], args[6], args[7], args[8]
 		request.Domain, request.Root, request.Proxy = args[9], args[10], args[11]
+	}
+	if len(args) == 13 {
+		port, err := strconv.Atoi(args[12])
+		if err != nil {
+			return protocol.OperationRequest{}, errOperationInvalid
+		}
+		request.Port = port
 	}
 	if err := validateOperationRequest(request); err != nil {
 		return protocol.OperationRequest{}, err

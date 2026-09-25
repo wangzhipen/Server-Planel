@@ -176,6 +176,7 @@ schema:
       domain: string?
       root: string?
       proxy: string?
+      port: integer?
   V8HostOperationResult:
     fields:
       success: boolean

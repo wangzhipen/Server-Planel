@@ -49,7 +49,7 @@ func (h *HostOperationHandler) Run(c *gin.Context) {
 		Area: input.Area, Action: input.Action, Name: input.Name, PID: input.Pid,
 		Confirm: input.Confirm, Schedule: input.Schedule, Command: input.Command,
 		Scope: input.Scope, User: input.User, Domain: input.Domain, Root: input.Root,
-		Proxy: input.Proxy,
+		Proxy: input.Proxy, Port: input.Port,
 	})
 	if err != nil {
 		writeHostOperationError(c, err)

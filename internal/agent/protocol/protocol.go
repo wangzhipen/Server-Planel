@@ -98,6 +98,7 @@ type OperationRequest struct {
 	Domain   string `json:"domain,omitempty"`
 	Root     string `json:"root,omitempty"`
 	Proxy    string `json:"proxy,omitempty"`
+	Port     int    `json:"port,omitempty"`
 }
 
 type OperationResponse struct {

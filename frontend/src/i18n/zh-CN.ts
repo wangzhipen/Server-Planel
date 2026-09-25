@@ -504,6 +504,8 @@ export const zhCN = {
     backupFailed: "备份任务异常",
     applicationUnhealthy: "应用状态异常",
     unread: "未读",
+    markRead: "标为已读",
+    markUnread: "标为未读",
     markAllRead: "全部标为已读",
     allRead: "已读",
   },
@@ -1549,6 +1551,8 @@ export const zhCN = {
     editWebsite: "编辑网站",
     websiteSecurityDescription:
       "站点根目录和代理地址由后端安全规则校验，不在浏览器拼接 shell 命令。",
+    websitePortLabel: "站点监听端口",
+    websitePortPlaceholder: "端口（留空默认 80）",
     optionalProxy: "可选 HTTP/HTTPS 代理",
     checkConfiguration: "配置检查",
     viewConfiguration: "查看配置",

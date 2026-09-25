@@ -498,6 +498,18 @@ func TestLinuxCronOperationCarriesOnlyValidatedFieldsToHelper(t *testing.T) {
 		t.Fatal("unconfirmed cron mutation accepted")
 	}
 }
+
+func TestWebsitePortSurvivesBoundedLinuxOperationHelper(t *testing.T) {
+	args := []string{"website", "create", "", "0", "true", "", "", "", "", "acceptance.example.test", "/var/www/acceptance", "", "43127"}
+	request, err := ValidateOperationHelperArgs(args)
+	if err != nil || request.Port != 43127 {
+		t.Fatalf("website helper request=%#v err=%v", request, err)
+	}
+	command, commandArgs, err := OperationHelperCommand(args)
+	if err != nil || command != "/bin/sh" || !strings.Contains(strings.Join(commandArgs, " "), "listen 43127;") {
+		t.Fatalf("website helper command=%q args=%#v err=%v", command, commandArgs, err)
+	}
+}
 func TestAgentReadOnlyOperationPrivilegeAllowlist(t *testing.T) {
 	allowed := []protocol.OperationRequest{
 		{Area: "overview", Action: "get"},
