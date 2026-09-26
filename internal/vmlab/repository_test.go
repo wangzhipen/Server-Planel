@@ -501,6 +501,34 @@ func TestDeleteLifecycleRetainsOrPurgesOnlyAfterVerifiedOutcome(t *testing.T) {
 	}
 }
 
+func TestBeginDeleteOperationCanClaimOrphanedInstanceForGuardedServiceFlow(t *testing.T) {
+	repo, ctx := testRepository(t)
+	request := testCreateRequest()
+	request.UserID, request.IPv4 = "u-orphan-delete", "10.77.0.61"
+	const instanceID = "00000000-0000-4000-8000-000000000061"
+	if _, _, err := repo.ReserveInstance(ctx, testInstance(instanceID, request), request); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetInstanceState(ctx, instanceID, StateOrphaned, "create Task Center 已终止，等待受控清理", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	const taskID = "00000000-0000-4000-8000-000000000161"
+	if _, err := repo.DB.ExecContext(ctx, `INSERT INTO tasks(id) VALUES($1)`, taskID); err != nil {
+		t.Fatal(err)
+	}
+	claimed, replayed, err := repo.BeginDeleteOperation(ctx, instanceID, taskID, request.UserID, DeletePurge, "orphan-delete-guarded-1", time.Now().UTC())
+	if err != nil || replayed || claimed.State != StateDeleting {
+		t.Fatalf("orphaned deletion claim=%+v replayed=%v err=%v", claimed, replayed, err)
+	}
+	if err := repo.CancelDeleteOperation(ctx, instanceID, taskID, time.Now().UTC()); err != nil {
+		t.Fatalf("cancel before executor side effects: %v", err)
+	}
+	updated, err := repo.GetInstance(ctx, instanceID)
+	if err != nil || updated.State != StateOrphaned {
+		t.Fatalf("cancelled orphaned instance=%+v err=%v", updated, err)
+	}
+}
+
 func TestCancelDeleteOperationRequiresInstanceCompareAndSet(t *testing.T) {
 	repo, ctx := testRepository(t)
 	request := testCreateRequest()

@@ -22,6 +22,7 @@ var (
 	ErrHostRegistration    = errors.New("VM is running but its authorized Host workspace could not be registered")
 	ErrCloudInitMedia      = errors.New("cloud-init seed media could not be generated")
 	ErrDomainDefinition    = errors.New("libvirt rejected the managed VM domain definition")
+	ErrDomainStart         = errors.New("libvirt could not start the managed VM domain")
 )
 
 type ExecutorOperation string
@@ -107,6 +108,8 @@ func executorErrorCode(err error) string {
 		return "cloud_init_media"
 	case errors.Is(err, ErrDomainDefinition):
 		return "domain_definition"
+	case errors.Is(err, ErrDomainStart):
+		return "domain_start"
 	case errors.Is(err, ErrNetworkDefinitionConflict):
 		return "network_definition_conflict"
 	case errors.Is(err, ErrNetworkRouteConflict):
@@ -142,6 +145,8 @@ func executorErrorFromCode(code string) error {
 		return ErrCloudInitMedia
 	case "domain_definition":
 		return ErrDomainDefinition
+	case "domain_start":
+		return ErrDomainStart
 	case "network_definition_conflict":
 		return ErrNetworkDefinitionConflict
 	case "network_route_conflict":

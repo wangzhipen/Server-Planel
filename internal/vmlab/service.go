@@ -1230,6 +1230,8 @@ func safeCreateError(err error) string {
 		return "云初始化介质生成失败；创建已停止，请先查看实例和任务状态再重试"
 	case errors.Is(err, ErrDomainDefinition):
 		return "宿主 libvirt 拒绝了虚拟机设备定义；请检查宿主兼容性后再重试"
+	case errors.Is(err, ErrDomainStart):
+		return "宿主 libvirt 无法启动虚拟机；已保留实例数据，请核对任务实况及受管存储权限后再处理"
 	case errors.Is(err, ErrNoCapacity):
 		return "虚拟机宿主可用内存或磁盘低于安全预留，未创建实例；请增加可用空间或降低实例配置后重试"
 	case errors.Is(err, ErrConflict):

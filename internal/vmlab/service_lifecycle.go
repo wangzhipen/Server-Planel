@@ -151,6 +151,9 @@ func (s *Service) StartDeleteOperation(ctx context.Context, actor hosts.User, in
 	if actor.Role != "admin" && actor.ID != instance.UserID {
 		return taskcenter.Task{}, Instance{}, hosts.ErrDenied
 	}
+	if err := s.validateOrphanedCreateForDelete(ctx, actor, instance); err != nil {
+		return taskcenter.Task{}, Instance{}, err
+	}
 	if instance.HostID != "" {
 		if _, ok := s.HostManager.(hostRecordCleaner); !ok {
 			return taskcenter.Task{}, Instance{}, ErrUnavailable
@@ -191,6 +194,29 @@ func (s *Service) StartDeleteOperation(ctx context.Context, actor hosts.User, in
 	}
 	audit.RecordBestEffort(ctx, s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "vmlab.instance.delete", Target: instance.ID, HostID: instance.HostID, Outcome: "accepted", Message: "confirmed VM deletion task accepted"})
 	return task, claimed, nil
+}
+
+// A terminal failed create can leave a stopped libvirt domain behind. Allow
+// its owner to use the normal tracked delete path only when the original
+// Task Center record matches this exact instance; the executor then checks
+// actual domain state before any deletion side effect.
+func (s *Service) validateOrphanedCreateForDelete(ctx context.Context, actor hosts.User, instance Instance) error {
+	if instance.State != StateOrphaned {
+		return nil
+	}
+	if s == nil || s.Tasks == nil || instance.HostID != "" || instance.TaskID == "" {
+		return ErrConflict
+	}
+	createTask, err := s.Tasks.Get(ctx, actor.ID, actor.Role, instance.TaskID)
+	if err != nil || createTask.Source != taskcenter.SourceVMLab || createTask.SourceID != "create:"+instance.ID {
+		return ErrConflict
+	}
+	switch createTask.Status {
+	case taskcenter.Failed, taskcenter.Cancelled, taskcenter.Interrupted:
+		return nil
+	default:
+		return ErrConflict
+	}
 }
 
 func (s *Service) runDeleteOperation(ctx context.Context, actor hosts.User, task taskcenter.Task, instance Instance, mode DeleteMode) error {

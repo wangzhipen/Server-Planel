@@ -272,6 +272,8 @@ func safeExecutorError(err error) string {
 		return "Cloud-init NoCloud media generation failed; VM readiness was not confirmed"
 	case errors.Is(err, ErrDomainDefinition):
 		return "libvirt rejected the managed VM domain definition; host compatibility must be checked"
+	case errors.Is(err, ErrDomainStart):
+		return "libvirt could not start the managed VM; managed storage access or host compatibility must be checked"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "VM executor operation timed out; inspect actual VM state before retrying"
 	case errors.Is(err, context.Canceled):

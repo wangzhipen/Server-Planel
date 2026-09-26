@@ -20,6 +20,7 @@ func TestExecutorErrorCodesPreserveSafeFailureClasses(t *testing.T) {
 		{ErrNoCapacity, "capacity"},
 		{ErrCloudInitMedia, "cloud_init_media"},
 		{ErrDomainDefinition, "domain_definition"},
+		{ErrDomainStart, "domain_start"},
 		{ErrNetworkDefinitionConflict, "network_definition_conflict"},
 		{ErrNetworkRouteConflict, "network_route_conflict"},
 		{ErrNetworkInterfaceConflict, "network_interface_conflict"},
@@ -43,6 +44,16 @@ func TestExecutorErrorCodesPreserveSafeFailureClasses(t *testing.T) {
 	}
 	if actual := executorErrorFromCode("unknown-private-host-error"); !errors.Is(actual, ErrExecutorUnavailable) {
 		t.Fatalf("unknown error code leaked or did not fail closed: %v", actual)
+	}
+}
+
+func TestSafeCreateErrorExplainsDomainStartFailureWithoutLeakingHostOutput(t *testing.T) {
+	message := safeCreateError(ErrDomainStart)
+	if !strings.Contains(message, "libvirt") || !strings.Contains(message, "存储权限") || !strings.Contains(message, "核对任务实况") {
+		t.Fatalf("domain-start feedback is not actionable: %q", message)
+	}
+	if strings.Contains(message, "/var/lib/") || strings.Contains(message, "qemu.conf") || strings.Contains(message, "Permission denied") {
+		t.Fatalf("domain-start feedback leaked host details: %q", message)
 	}
 }
 

@@ -7,12 +7,45 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 )
 
 type deleteReconcileExecutor func(context.Context, ExecutorRequest) (ExecutorResponse, error)
 
 func (f deleteReconcileExecutor) Call(ctx context.Context, request ExecutorRequest) (ExecutorResponse, error) {
 	return f(ctx, request)
+}
+
+func TestOrphanedCreateDeletionRequiresMatchingTerminalTask(t *testing.T) {
+	instance := Instance{ID: "00000000-0000-4000-8000-000000000241", UserID: "owner", TaskID: "create-task", State: StateOrphaned}
+	actor := hosts.User{ID: "owner", Role: "member"}
+	cases := []struct {
+		name   string
+		task   taskcenter.Task
+		hostID string
+		want   error
+	}{
+		{name: "matching failed create", task: taskcenter.Task{ID: "create-task", UserID: "owner", Source: taskcenter.SourceVMLab, SourceID: "create:" + instance.ID, Status: taskcenter.Failed}},
+		{name: "create still running", task: taskcenter.Task{ID: "create-task", UserID: "owner", Source: taskcenter.SourceVMLab, SourceID: "create:" + instance.ID, Status: taskcenter.Running}, want: ErrConflict},
+		{name: "wrong source id", task: taskcenter.Task{ID: "create-task", UserID: "owner", Source: taskcenter.SourceVMLab, SourceID: "create:another-instance", Status: taskcenter.Failed}, want: ErrConflict},
+		{name: "wrong source", task: taskcenter.Task{ID: "create-task", UserID: "owner", Source: taskcenter.SourceTransfer, SourceID: "create:" + instance.ID, Status: taskcenter.Failed}, want: ErrConflict},
+		{name: "wrong task owner", task: taskcenter.Task{ID: "create-task", UserID: "another-owner", Source: taskcenter.SourceVMLab, SourceID: "create:" + instance.ID, Status: taskcenter.Failed}, want: ErrConflict},
+		{name: "host-linked orphan", task: taskcenter.Task{ID: "create-task", UserID: "owner", Source: taskcenter.SourceVMLab, SourceID: "create:" + instance.ID, Status: taskcenter.Failed}, hostID: "host-vm-test", want: ErrConflict},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			candidate := instance
+			candidate.HostID = test.hostID
+			service := &Service{Tasks: taskcenter.NewService(powerReplayTaskStore{item: test.task})}
+			err := service.validateOrphanedCreateForDelete(context.Background(), actor, candidate)
+			if test.want == nil && err != nil {
+				t.Fatalf("terminal failed create was rejected: %v", err)
+			}
+			if test.want != nil && !errors.Is(err, test.want) {
+				t.Fatalf("deletion precondition error=%v, want %v", err, test.want)
+			}
+		})
+	}
 }
 
 func createOrphanedDeleteFixture(t *testing.T, mode DeleteMode) (*PostgresRepository, context.Context, Instance) {

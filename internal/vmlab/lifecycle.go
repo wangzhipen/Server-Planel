@@ -32,8 +32,9 @@ type deletePayload struct {
 }
 
 // BeginDeleteOperation records an idempotent delete intent and reserves the
-// instance row before a libvirt side effect. Orphaned/create-in-progress VMs
-// must be reconciled before either delete mode is admitted.
+// instance row before a libvirt side effect. The Service validates that an
+// orphaned create has a matching terminal Task Center record; the executor
+// still verifies actual domain state before it performs deletion.
 func (r *PostgresRepository) BeginDeleteOperation(ctx context.Context, instanceID, taskID, ownerID string, mode DeleteMode, idempotencyKey string, at time.Time) (Instance, bool, error) {
 	if r == nil || r.DB == nil || ownerID == "" || taskID == "" || !idempotencyPattern.MatchString(idempotencyKey) || !validDeleteMode(mode) {
 		return Instance{}, false, ErrInvalidInput
@@ -80,7 +81,7 @@ func (r *PostgresRepository) BeginDeleteOperation(ctx context.Context, instanceI
 	if item.UserID != ownerID {
 		return Instance{}, false, hosts.ErrDenied
 	}
-	allowedState := item.State == StateReady || item.State == StateRunning || item.State == StateStopped || item.State == StateFailed
+	allowedState := item.State == StateReady || item.State == StateRunning || item.State == StateStopped || item.State == StateFailed || item.State == StateOrphaned
 	if mode == DeletePurge && item.State == StateRetained {
 		allowedState = true
 	}

@@ -312,13 +312,8 @@ if [ "$VM_EXECUTOR_WAS_ACTIVE" = 1 ]; then
   candidate_vm_executor_unit_hash=$(sha256sum "$REL_DIR/deploy/systemd/server-panel-vm-executor.service" | awk '{print $1}')
   installed_vm_executor_unit_hash=$(sha256sum "$VM_EXECUTOR_UNIT_PATH" 2>/dev/null | awk '{print $1}' || true)
   if [ "$candidate_vm_executor_hash" != "$installed_vm_executor_hash" ] || [ "$candidate_vm_executor_hash" != "$running_vm_executor_hash" ] || [ "$candidate_vm_executor_unit_hash" != "$installed_vm_executor_unit_hash" ]; then
-    if ! install -o root -g root -m 755 "$REL_DIR/server-panel-vm-executor" "$VM_EXECUTOR_BIN_PATH"; then
-      echo "failed to publish VM executor - rolling back" >&2
-      rollback_release
-      exit 1
-    fi
-    if ! install -o root -g root -m 644 "$REL_DIR/deploy/systemd/server-panel-vm-executor.service" "$VM_EXECUTOR_UNIT_PATH" || ! systemctl daemon-reload; then
-      echo "failed to publish VM executor unit - rolling back" >&2
+    if ! VM_EXECUTOR_INSTALL_PATH="$VM_EXECUTOR_BIN_PATH" VM_EXECUTOR_UNIT_PATH="$VM_EXECUTOR_UNIT_PATH" VM_EXECUTOR_SERVICE="$VM_EXECUTOR_SERVICE" "$REL_DIR/deploy/agent/install-vm-executor.sh" "$REL_DIR/server-panel-vm-executor"; then
+      echo "failed to install VM executor and verify its managed storage access - rolling back" >&2
       rollback_release
       exit 1
     fi

@@ -408,7 +408,7 @@ func (b *LibvirtBackend) Provision(ctx context.Context, spec ProvisionSpec) (Exe
 		return ExecutorResponse{}, ErrDomainDefinition
 	}
 	if _, err := b.runVirsh(ctx, "start", domain); err != nil {
-		return ExecutorResponse{}, ErrExecutorUnavailable
+		return ExecutorResponse{}, ErrDomainStart
 	}
 	response, err := b.inspectDomain(ctx, instanceID)
 	if err == nil {
