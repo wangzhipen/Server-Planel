@@ -228,7 +228,7 @@ func (b *LibvirtBackend) EnsureNetwork(ctx context.Context, network NetworkSpec)
 	if containsLine(listed, name) {
 		actual, err := b.runVirsh(ctx, "net-dumpxml", name)
 		if err != nil || !networkXMLMatches(actual, network, name) {
-			return ErrConflict
+			return ErrNetworkDefinitionConflict
 		}
 		state, err := b.runVirsh(ctx, "net-info", name)
 		if err != nil {
@@ -1015,7 +1015,7 @@ func (b *LibvirtBackend) ensureNoRouteOverlap(ctx context.Context, network Netwo
 			if ignoredBridge != "" && route.Device == ignoredBridge && managedBridgeRoute(route, network) {
 				continue
 			}
-			return ErrConflict
+			return ErrNetworkRouteConflict
 		}
 	}
 	interfaces, err := net.Interfaces()
@@ -1034,6 +1034,9 @@ func (b *LibvirtBackend) ensureNoRouteOverlap(ctx context.Context, network Netwo
 				values = append(values, raw.String())
 			}
 			if err := validateManagedBridgeAddresses(network, values); err != nil {
+				if errors.Is(err, ErrConflict) {
+					return ErrNetworkBridgeConflict
+				}
 				return err
 			}
 			bridgeAddressVerified = true
@@ -1041,12 +1044,12 @@ func (b *LibvirtBackend) ensureNoRouteOverlap(ctx context.Context, network Netwo
 		}
 		for _, raw := range addresses {
 			if prefix, parseErr := netip.ParsePrefix(raw.String()); parseErr == nil && prefixesOverlap(wanted, prefix) {
-				return ErrConflict
+				return ErrNetworkInterfaceConflict
 			}
 		}
 	}
 	if !bridgeAddressVerified {
-		return ErrConflict
+		return ErrNetworkBridgeConflict
 	}
 	return nil
 }
@@ -1190,7 +1193,7 @@ func (b *LibvirtBackend) ensureNoOtherLibvirtNetworkOverlap(ctx context.Context,
 		}
 		for _, prefix := range prefixes {
 			if prefixesOverlap(wantedPrefix, prefix) {
-				return ErrConflict
+				return ErrOtherNetworkConflict
 			}
 		}
 	}

@@ -269,6 +269,16 @@ func safeExecutorError(err error) string {
 		return "VM executor operation timed out; inspect actual VM state before retrying"
 	case errors.Is(err, context.Canceled):
 		return "VM executor operation was cancelled; inspect actual VM state before retrying"
+	case errors.Is(err, ErrNetworkDefinitionConflict):
+		return "Managed libvirt network definition does not match its saved Panel configuration"
+	case errors.Is(err, ErrNetworkRouteConflict):
+		return "A host route overlaps the requested managed VM network"
+	case errors.Is(err, ErrNetworkInterfaceConflict):
+		return "A host interface address overlaps the requested managed VM network"
+	case errors.Is(err, ErrNetworkBridgeConflict):
+		return "Managed libvirt bridge address does not match its configured gateway"
+	case errors.Is(err, ErrOtherNetworkConflict):
+		return "Another libvirt network overlaps the requested managed VM network"
 	case errors.Is(err, ErrConflict):
 		return "VM operation conflicts with an existing resource"
 	case errors.Is(err, ErrNoCapacity):

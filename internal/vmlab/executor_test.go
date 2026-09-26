@@ -18,6 +18,11 @@ func TestExecutorErrorCodesPreserveSafeFailureClasses(t *testing.T) {
 		code string
 	}{
 		{ErrNoCapacity, "capacity"},
+		{ErrNetworkDefinitionConflict, "network_definition_conflict"},
+		{ErrNetworkRouteConflict, "network_route_conflict"},
+		{ErrNetworkInterfaceConflict, "network_interface_conflict"},
+		{ErrNetworkBridgeConflict, "network_bridge_conflict"},
+		{ErrOtherNetworkConflict, "other_network_conflict"},
 		{ErrConflict, "conflict"},
 		{ErrInvalidInput, "invalid_input"},
 		{ErrImageChecksum, "image_checksum"},
@@ -55,6 +60,24 @@ func TestNetworkEnsureErrorPreservesExecutorFailureAndSafeFeedback(t *testing.T)
 	conflictMessage := safeNetworkError(ErrConflict)
 	if !strings.Contains(conflictMessage, "NAT") || !strings.Contains(conflictMessage, "冲突") || strings.Contains(conflictMessage, "私钥") {
 		t.Fatalf("unsafe or imprecise network conflict message: %q", conflictMessage)
+	}
+	for _, expected := range []struct {
+		err     error
+		message string
+	}{
+		{ErrNetworkDefinitionConflict, "定义与面板配置不一致"},
+		{ErrNetworkRouteConflict, "宿主机路由与 NAT 网段重叠"},
+		{ErrNetworkInterfaceConflict, "宿主机网卡地址与 NAT 网段重叠"},
+		{ErrNetworkBridgeConflict, "网桥地址与已配置网关不一致"},
+		{ErrOtherNetworkConflict, "另一条 libvirt 网络与 NAT 网段重叠"},
+	} {
+		if message := safeNetworkError(expected.err); !strings.Contains(message, expected.message) || !errors.Is(expected.err, ErrConflict) {
+			t.Fatalf("network failure %v message=%q want fragment %q and ErrConflict identity", expected.err, message, expected.message)
+		}
+	}
+	safe := safeOperationError{message: "network check failed safely", cause: ErrNetworkRouteConflict}
+	if safe.Error() != "network check failed safely" || !errors.Is(safe, ErrNetworkRouteConflict) || !errors.Is(safe, ErrConflict) {
+		t.Fatalf("safe task feedback lost its message or typed cause: %q / %v", safe.Error(), safe)
 	}
 	unavailableMessage := safeNetworkError(ErrExecutorUnavailable)
 	if !strings.Contains(unavailableMessage, "libvirt") || strings.Contains(unavailableMessage, "名称") {

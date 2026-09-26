@@ -15,11 +15,13 @@ type networkDefinitionRunner struct {
 	definitions map[string]string
 	listErr     error
 	dumpErr     map[string]error
+	routeOutput string
+	routeErr    error
 }
 
 func (r networkDefinitionRunner) Run(_ context.Context, binary string, args ...string) (string, error) {
 	if binary == ipPath && len(args) == 4 && args[0] == "route" && args[1] == "show" && args[2] == "table" && args[3] == "all" {
-		return "", nil
+		return r.routeOutput, r.routeErr
 	}
 	if binary != virshPath || len(args) < 2 {
 		return "", errors.New("unexpected command")
@@ -60,8 +62,17 @@ func TestEnsureNetworkRejectsOverlapWithInactiveLibvirtNetwork(t *testing.T) {
 	}}
 	backend := NewLibvirtBackend("/tmp/vm-data", runner)
 	err := backend.ensureNoOtherLibvirtNetworkOverlap(context.Background(), NetworkSpec{CIDR: "10.77.0.0/24"}, "")
-	if !errors.Is(err, ErrConflict) {
-		t.Fatalf("overlapping inactive network error = %v, want ErrConflict", err)
+	if !errors.Is(err, ErrOtherNetworkConflict) || !errors.Is(err, ErrConflict) {
+		t.Fatalf("overlapping inactive network error = %v, want categorized ErrConflict", err)
+	}
+}
+
+func TestEnsureNetworkClassifiesHostRouteOverlap(t *testing.T) {
+	runner := networkDefinitionRunner{routeOutput: "10.77.0.0/24 dev ens33 proto kernel scope link src 10.77.0.2"}
+	backend := NewLibvirtBackend("/tmp/vm-data", runner)
+	err := backend.ensureNoRouteOverlap(context.Background(), NetworkSpec{CIDR: "10.77.0.0/24", Gateway: "10.77.0.1"}, "")
+	if !errors.Is(err, ErrNetworkRouteConflict) || !errors.Is(err, ErrConflict) {
+		t.Fatalf("host route overlap error=%v, want categorized ErrConflict", err)
 	}
 }
 

@@ -100,6 +100,16 @@ func executorErrorCode(err error) string {
 	switch {
 	case errors.Is(err, ErrNoCapacity):
 		return "capacity"
+	case errors.Is(err, ErrNetworkDefinitionConflict):
+		return "network_definition_conflict"
+	case errors.Is(err, ErrNetworkRouteConflict):
+		return "network_route_conflict"
+	case errors.Is(err, ErrNetworkInterfaceConflict):
+		return "network_interface_conflict"
+	case errors.Is(err, ErrNetworkBridgeConflict):
+		return "network_bridge_conflict"
+	case errors.Is(err, ErrOtherNetworkConflict):
+		return "other_network_conflict"
 	case errors.Is(err, ErrConflict):
 		return "conflict"
 	case errors.Is(err, ErrInvalidInput):
@@ -121,6 +131,16 @@ func executorErrorFromCode(code string) error {
 	switch code {
 	case "capacity":
 		return ErrNoCapacity
+	case "network_definition_conflict":
+		return ErrNetworkDefinitionConflict
+	case "network_route_conflict":
+		return ErrNetworkRouteConflict
+	case "network_interface_conflict":
+		return ErrNetworkInterfaceConflict
+	case "network_bridge_conflict":
+		return ErrNetworkBridgeConflict
+	case "other_network_conflict":
+		return ErrOtherNetworkConflict
 	case "conflict":
 		return ErrConflict
 	case "invalid_input":

@@ -53,10 +53,15 @@ type Instance struct {
 }
 
 var (
-	ErrConflict      = errors.New("virtual machine resource conflicts with an existing reservation")
-	ErrAddressRace   = errors.New("virtual machine address was concurrently reserved")
-	ErrNotFound      = errors.New("virtual machine was not found")
-	ErrCapacityStale = errors.New("virtual machine host capacity observation is stale")
+	ErrConflict                  = errors.New("virtual machine resource conflicts with an existing reservation")
+	ErrNetworkDefinitionConflict = fmt.Errorf("%w: managed libvirt network definition differs", ErrConflict)
+	ErrNetworkRouteConflict      = fmt.Errorf("%w: host route overlaps managed network", ErrConflict)
+	ErrNetworkInterfaceConflict  = fmt.Errorf("%w: host interface overlaps managed network", ErrConflict)
+	ErrNetworkBridgeConflict     = fmt.Errorf("%w: managed bridge address differs", ErrConflict)
+	ErrOtherNetworkConflict      = fmt.Errorf("%w: another libvirt network overlaps managed network", ErrConflict)
+	ErrAddressRace               = errors.New("virtual machine address was concurrently reserved")
+	ErrNotFound                  = errors.New("virtual machine was not found")
+	ErrCapacityStale             = errors.New("virtual machine host capacity observation is stale")
 )
 
 // Repository is the durable seam for host capacity, leases and VM intent.

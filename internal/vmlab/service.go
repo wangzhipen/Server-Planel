@@ -986,10 +986,23 @@ func (s *Service) releaseUnstartedReservation(instanceID, reason string, cause e
 		_ = s.Repository.SetInstanceState(context.Background(), instanceID, StateOrphaned, "创建未启动且资源回收未能核验", s.now())
 		return ErrUnavailable
 	}
-	if cause != nil {
-		return cause
+	if cause == nil {
+		cause = ErrExecutorUnavailable
 	}
-	return ErrExecutorUnavailable
+	return safeOperationError{message: reason, cause: cause}
+}
+
+type safeOperationError struct {
+	message string
+	cause   error
+}
+
+func (e safeOperationError) Error() string {
+	return e.message
+}
+
+func (e safeOperationError) Unwrap() error {
+	return e.cause
 }
 
 func newSSHHostKey() (string, string, error) {
@@ -1175,6 +1188,16 @@ func safeNetworkError(err error) string {
 	switch {
 	case errors.Is(err, ErrNotFound):
 		return "所选 NAT 网络配置已不存在；请刷新网络列表后重试"
+	case errors.Is(err, ErrNetworkDefinitionConflict):
+		return "libvirt 中现有 NAT 网络定义与面板配置不一致；未创建虚拟机，请核对受管网络定义"
+	case errors.Is(err, ErrNetworkRouteConflict):
+		return "宿主机路由与 NAT 网段重叠；未创建虚拟机，请为受管网络选择未占用的私有网段"
+	case errors.Is(err, ErrNetworkInterfaceConflict):
+		return "宿主机网卡地址与 NAT 网段重叠；未创建虚拟机，请为受管网络选择未占用的私有网段"
+	case errors.Is(err, ErrNetworkBridgeConflict):
+		return "libvirt NAT 网桥地址与已配置网关不一致；未创建虚拟机，请核对受管网桥状态"
+	case errors.Is(err, ErrOtherNetworkConflict):
+		return "另一条 libvirt 网络与 NAT 网段重叠；未创建虚拟机，请选择未占用的私有网段"
 	case errors.Is(err, ErrConflict):
 		return "NAT 网段与宿主机路由或现有虚拟网络冲突；请调整为未占用的私有网段"
 	case errors.Is(err, ErrInvalidInput):
