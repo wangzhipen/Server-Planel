@@ -448,7 +448,10 @@ func TestDeleteLifecycleRetainsOrPurgesOnlyAfterVerifiedOutcome(t *testing.T) {
 		t.Fatal(err)
 	}
 	retained, err := repo.GetInstance(ctx, instanceID)
-	if err != nil || retained.State != StateRetained {
+	// Deleting the workspace Host removes the live Host link. Keep the credential
+	// reference on the instance tombstone: credentials are separately owned and
+	// may be shared, while the FK and audit/history record must remain intact.
+	if err != nil || retained.State != StateRetained || retained.HostID != "" || retained.CredentialID != request.CredentialID {
 		t.Fatalf("retained instance=%+v err=%v", retained, err)
 	}
 	capacity, _, err = repo.GetCapacity(ctx)
@@ -487,7 +490,7 @@ func TestDeleteLifecycleRetainsOrPurgesOnlyAfterVerifiedOutcome(t *testing.T) {
 		t.Fatalf("verified purge should release all commitments: %+v err=%v", capacity, err)
 	}
 	deleted, err := repo.GetInstance(ctx, instanceID)
-	if err != nil || deleted.State != StateDeleted {
+	if err != nil || deleted.State != StateDeleted || deleted.HostID != "" || deleted.CredentialID != request.CredentialID {
 		t.Fatalf("purged VM tombstone=%+v err=%v", deleted, err)
 	}
 	if err := repo.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM vmlab_disks WHERE instance_id=$1`, instanceID).Scan(&retainedDisks); err != nil || retainedDisks != 0 {

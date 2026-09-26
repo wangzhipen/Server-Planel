@@ -88,6 +88,20 @@ const (
 	libvirtURI       = "qemu:///system"
 )
 
+type libvirtDHCPHost struct {
+	MAC  string `xml:"mac,attr"`
+	Name string `xml:"name,attr"`
+	IP   string `xml:"ip,attr"`
+}
+
+type libvirtDHCPNetwork struct {
+	XMLName xml.Name `xml:"network"`
+	Name    string   `xml:"name"`
+	IP      struct {
+		Hosts []libvirtDHCPHost `xml:"dhcp>host"`
+	} `xml:"ip"`
+}
+
 var ErrDomainNotFound = errors.New("managed virtual machine domain does not exist")
 
 func (b *LibvirtBackend) Probe(ctx context.Context) (ExecutorHostFacts, error) {
@@ -555,8 +569,8 @@ func (b *LibvirtBackend) Retain(ctx context.Context, id string, network NetworkS
 	} else if !errors.Is(err, ErrDomainNotFound) {
 		return ExecutorResponse{}, err
 	}
-	if _, err := b.inspectDomain(ctx, id); !errors.Is(err, ErrDomainNotFound) {
-		return ExecutorResponse{}, ErrConflict
+	if err := b.requireDomainAbsent(ctx, id); err != nil {
+		return ExecutorResponse{}, err
 	}
 	if err := b.removeDHCPReservation(ctx, network, id); err != nil {
 		return ExecutorResponse{}, err
@@ -577,9 +591,7 @@ func (b *LibvirtBackend) ReleaseDHCPReservation(ctx context.Context, id string, 
 	if err := b.ensureVMDataRoot(); err != nil {
 		return ExecutorResponse{}, err
 	}
-	if _, err := b.inspectDomain(ctx, id); err == nil {
-		return ExecutorResponse{}, ErrConflict
-	} else if !errors.Is(err, ErrDomainNotFound) {
+	if err := b.requireDomainAbsent(ctx, id); err != nil {
 		return ExecutorResponse{}, err
 	}
 	if err := b.removeDHCPReservation(ctx, network, id); err != nil {
@@ -872,6 +884,15 @@ func (b *LibvirtBackend) inspectDomain(ctx context.Context, id string) (Executor
 	return response, nil
 }
 
+func (b *LibvirtBackend) requireDomainAbsent(ctx context.Context, id string) error {
+	if _, err := b.inspectDomain(ctx, id); errors.Is(err, ErrDomainNotFound) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return ErrConflict
+}
+
 func (b *LibvirtBackend) requireRuntime(ctx context.Context) error {
 	facts, err := b.Probe(ctx)
 	if err != nil || !facts.KVMAvailable || !facts.LibvirtAvailable || !facts.QEMUImageAvailable || !facts.CloudInitAvailable || !facts.QEMUGroupAvailable || facts.CPUCount == 0 || facts.MemoryAvailable == 0 || facts.DataFree == 0 {
@@ -943,16 +964,7 @@ func (b *LibvirtBackend) ensureDHCPReservation(ctx context.Context, network Netw
 	if err != nil {
 		return ErrExecutorUnavailable
 	}
-	var xmlNetwork struct {
-		XMLName xml.Name `xml:"network"`
-		Name    string   `xml:"name"`
-		IP      struct {
-			Hosts []struct {
-				MAC string `xml:"mac,attr"`
-				IP  string `xml:"ip,attr"`
-			} `xml:"dhcp>host"`
-		} `xml:"ip"`
-	}
+	var xmlNetwork libvirtDHCPNetwork
 	if xml.Unmarshal([]byte(output), &xmlNetwork) != nil || xmlNetwork.Name != name {
 		return ErrConflict
 	}
@@ -1060,15 +1072,7 @@ func (b *LibvirtBackend) removeDHCPReservation(ctx context.Context, network Netw
 }
 
 func managedDHCPReservation(encoded string, network NetworkSpec, id string) (string, bool, error) {
-	var current struct {
-		IP struct {
-			Hosts []struct {
-				MAC  string `xml:"mac,attr"`
-				Name string `xml:"name,attr"`
-				IP   string `xml:"ip,attr"`
-			} `xml:"dhcp>host"`
-		} `xml:"ip"`
-	}
+	var current libvirtDHCPNetwork
 	if !validInstanceUUID(id) || network.Validate() != nil || xml.Unmarshal([]byte(encoded), &current) != nil {
 		return "", false, ErrConflict
 	}
