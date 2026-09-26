@@ -69,7 +69,8 @@ func TestReadStateIsUserScopedAndIdempotent(t *testing.T) {
 func TestMarkAllReadAndMissingSourceAreSafe(t *testing.T) {
 	store := testStore(t)
 	service := NewService(store)
-	if err := service.MarkAllRead(context.Background(), "user-a", []string{"missing:1", "task:1", "task:1"}, time.Time{}); err != nil {
+	markAllAt := time.Date(2026, 9, 15, 1, 2, 3, 0, time.UTC)
+	if err := service.MarkAllRead(context.Background(), "user-a", []string{"missing:1", "task:1", "task:1"}, markAllAt); err != nil {
 		t.Fatal(err)
 	}
 	states, err := service.List(context.Background(), "user-a")
@@ -79,7 +80,7 @@ func TestMarkAllReadAndMissingSourceAreSafe(t *testing.T) {
 	if len(states) != 2 {
 		t.Fatalf("states=%d want 2", len(states))
 	}
-	if err := service.MarkRead(context.Background(), " user-a ", " task:2 ", time.Time{}); err != nil {
+	if err := service.MarkRead(context.Background(), " user-a ", " task:2 ", markAllAt.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	states, err = service.List(context.Background(), "user-a")
