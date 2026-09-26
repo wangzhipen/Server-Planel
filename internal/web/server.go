@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -72,6 +73,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/transfer"
+	"github.com/dapenginfo/server-panel-v4/internal/vmlab"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/ssh"
@@ -117,6 +119,7 @@ type Services struct {
 	AIOps                *aiops.Service
 	AIKnowledge          *aiops.KnowledgeStore
 	TaskCenter           *taskcenter.Service
+	VMLab                *vmlab.Service
 	Notifications        *notification.Service
 	LogCenter            *logcenter.Service
 	HealthChecks         *healthcheck.Service
@@ -233,6 +236,18 @@ func newAgentCapabilitiesService(services Services) *agentv8service.Service {
 }
 
 func NewServer(services Services) *Server {
+	if services.VMLab == nil && services.Database != nil {
+		services.VMLab = newVMLabService(services.Database, services.TaskCenter, services.Audit)
+	}
+	if services.VMLab != nil {
+		services.VMLab.Credentials = services.Credentials
+		services.VMLab.HostManager = services.HostManager
+		services.VMLab.HostGrants = services.Auth
+		services.VMLab.GuestVerifier = vmlabGuestVerifier{client: services.SSH, hostKey: services.HostKey}
+	}
+	if services.VMLab != nil && services.TaskCenter != nil {
+		services.TaskCenter.RegisterSourceAdapter(taskcenter.SourceVMLab, vmlab.TaskAdapter{Service: services.VMLab})
+	}
 	if services.Metrics == nil {
 		services.Metrics = monitoring.NewMetricRegistry()
 	}
@@ -593,6 +608,52 @@ func NewServer(services Services) *Server {
 	return server
 }
 
+func newVMLabService(db *sql.DB, tasks *taskcenter.Service, recorder audit.Recorder) *vmlab.Service {
+	var schemaVersion sql.NullInt64
+	if err := db.QueryRow(`SELECT MAX(version) FROM schema_version`).Scan(&schemaVersion); err != nil || !schemaVersion.Valid || schemaVersion.Int64 < 21 {
+		return nil
+	}
+	projectRoot, _ := os.Getwd()
+	dataRoot, err := vmlab.ResolveDataRoot(os.Getenv("VM_DATA_DIR"), projectRoot)
+	if err != nil {
+		log.Printf("VM Lab data root is unavailable: %v", err)
+		return nil
+	}
+	releaseDir := ""
+	if runtime.GOOS != "windows" {
+		staticDir := strings.TrimSpace(os.Getenv("PANEL_V4_STATIC_DIR"))
+		if staticDir != "" {
+			releaseDir = filepath.Dir(filepath.Dir(staticDir))
+		}
+	}
+	layout, err := vmlab.NewDataLayout(dataRoot, releaseDir)
+	if err != nil {
+		log.Printf("VM Lab data layout is unavailable: %v", err)
+		return nil
+	}
+	if err := layout.Ensure(releaseDir); err != nil {
+		log.Printf("VM Lab persistent storage is unavailable: %v", err)
+		return nil
+	}
+	service := &vmlab.Service{Repository: vmlab.NewPostgresRepository(db), Images: vmlab.NewImageStore(layout, nil), Tasks: tasks, Audit: recorder, Executor: vmlab.ExecutorClient{}}
+	if err := service.Initialize(context.Background()); err != nil {
+		log.Printf("VM Lab catalogue state is unavailable: %v", err)
+	}
+	return service
+}
+
+type vmlabGuestVerifier struct {
+	client  *remote.SSHClient
+	hostKey ssh.HostKeyCallback
+}
+
+func (v vmlabGuestVerifier) VerifyGuest(ctx context.Context, address string, port int, username, privateKey string) error {
+	if v.client == nil || v.hostKey == nil {
+		return remote.ErrSSHHostKey
+	}
+	return v.client.VerifyCloudInit(ctx, address, port, username, privateKey, v.hostKey)
+}
+
 func aiToolRelevant(contextType, tool string) bool {
 	contextType = strings.ToLower(strings.TrimSpace(contextType))
 	tool = strings.ToLower(strings.TrimSpace(tool))
@@ -737,6 +798,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterDeploymentRoutes(gateway.API(), v8api.NewDeploymentHandler(s.services.Deployment))
 	v8api.RegisterAppCenterRoutes(gateway.API(), v8api.NewAppCenterHandler(s.services.AppCenter))
 	v8api.RegisterBackupRoutes(gateway.API(), v8api.NewBackupHandler(s.services.BackupCenter))
+	v8api.RegisterVMLabRoutes(gateway.API(), v8api.NewVMLabHandler(s.services.VMLab))
 	v8api.RegisterCredentialRoutes(gateway.API(), v8api.NewCredentialHandler(s.services.Credentials, s.services.Credentials))
 	var aiProviders interface {
 		List(context.Context) []ai.ProviderPublic
@@ -767,6 +829,10 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	// server; the handler then returns an explicit unavailable response rather
 	// than a misleading 404 for a valid V8 contract route.
 	gateway.WebSocket("/desktop/:sessionId", s.v8WebSocketGuard(&agenttunnel.DesktopPathHandler{Browser: browserHandler, Auth: s.services.Auth, Desktop: s.services.RemoteDesktop}))
+	// The VM console is a separate serial channel from desktop sessions. It is
+	// authorized against the VM record itself so Host workspace unlinking does
+	// not change instance ownership.
+	gateway.WebSocket("/vmlab/instances/:instanceId/console", s.v8WebSocketGuard(&vmlabConsoleHandler{Service: s.services.VMLab, Audit: s.services.Audit, Sessions: newVMLabConsoleLimiter(4, 32)}))
 	if s.services.Terminal != nil && s.services.HostConnections != nil && s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
 		gateway.WebSocket("/terminal", s.v8WebSocketGuard(&hostWebSocket{Auth: s.services.Auth, Connections: s.services.HostConnections, Direct: s.services.Terminal, Agent: browserHandler, Purpose: string(agentsession.Shell)}))
 	} else if s.services.Terminal != nil {
@@ -812,6 +878,26 @@ func apiRateLimit() int {
 // independent from Gin route registration so the contract coverage test can
 // verify every generated V8 route is fail-closed and authorized.
 func v8RoutePermission(path, method string) (string, bool) {
+	if path == "/api/v8/vmlab/images" || path == "/api/v8/vmlab/capacity" || path == "/api/v8/vmlab/instances" || path == "/api/v8/vmlab/networks" {
+		if method == http.MethodGet {
+			return "authenticated", true
+		}
+		if method == http.MethodPost && (path == "/api/v8/vmlab/instances" || path == "/api/v8/vmlab/networks") {
+			return "admin", true
+		}
+		return "authenticated", false
+	}
+	if strings.HasPrefix(path, "/api/v8/vmlab/images/") && strings.HasSuffix(path, "/download") && method == http.MethodPost {
+		return "authenticated", strings.TrimSuffix(strings.TrimPrefix(path, "/api/v8/vmlab/images/"), "/download") != ""
+	}
+	if strings.HasPrefix(path, "/api/v8/vmlab/instances/") && method == http.MethodPost {
+		rest := strings.TrimPrefix(path, "/api/v8/vmlab/instances/")
+		parts := strings.Split(rest, "/")
+		if len(parts) == 2 && parts[0] != "" && (parts[1] == "start" || parts[1] == "stop" || parts[1] == "reconcile" || parts[1] == "delete" || parts[1] == "workspace-host") {
+			return "authenticated", true
+		}
+		return "authenticated", false
+	}
 	if path == "/api/v8/runtime/modules" && method == http.MethodGet {
 		return "authenticated", true
 	}
@@ -822,6 +908,9 @@ func v8RoutePermission(path, method string) (string, bool) {
 		return "authenticated", true
 	}
 	if strings.HasPrefix(path, "/ws/v8/desktop/") && method == http.MethodGet {
+		return "authenticated", true
+	}
+	if strings.HasPrefix(path, "/ws/v8/vmlab/instances/") && method == http.MethodGet {
 		return "authenticated", true
 	}
 	if strings.HasPrefix(path, "/ws/v8/") && method == http.MethodGet {
@@ -1391,23 +1480,52 @@ func (s *Server) v8WebSocketGuard(next http.Handler) http.Handler {
 		}
 		hostID := strings.TrimSpace(request.URL.Query().Get("hostId"))
 		desktopPath := strings.HasPrefix(request.URL.Path, "/ws/v8/desktop/")
-		if hostID == "" && !desktopPath {
+		vmConsolePath := strings.HasPrefix(request.URL.Path, "/ws/v8/vmlab/instances/")
+		var consoleInstance vmlab.Instance
+		if vmConsolePath {
+			instanceID := vmlabConsoleInstanceID(request.URL.Path)
+			if instanceID == "" || s.services.VMLab == nil {
+				writeAPIError(writer, http.StatusNotFound, "virtual machine console was not found")
+				return
+			}
+			consoleInstance, err = s.services.VMLab.AuthorizeConsole(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, instanceID)
+			if err != nil {
+				status, message := http.StatusForbidden, "access to this virtual machine is denied"
+				if errors.Is(err, vmlab.ErrNotFound) {
+					status, message = http.StatusNotFound, "virtual machine console was not found"
+				} else if errors.Is(err, vmlab.ErrConflict) {
+					status, message = http.StatusConflict, "virtual machine is not running"
+				} else if errors.Is(err, vmlab.ErrUnavailable) {
+					status, message = http.StatusServiceUnavailable, "virtual machine console is unavailable"
+				}
+				s.recordAudit(request.Context(), user, "ws.v8.connect", instanceID, request.URL.Path, "failed", "VM console access denied or unavailable")
+				writeAPIError(writer, status, message)
+				return
+			}
+			hostID = consoleInstance.HostID
+		}
+		if hostID == "" && !desktopPath && !vmConsolePath {
 			s.recordAudit(request.Context(), user, "ws.v8.connect", hostID, request.URL.Path, "failed", "host id is required")
 			writeAPIError(writer, http.StatusBadRequest, "host id is required")
 			return
 		}
-		if s.services.Hosts == nil && !desktopPath {
+		if s.services.Hosts == nil && !desktopPath && !vmConsolePath {
 			writeAPIError(writer, http.StatusServiceUnavailable, "host authorization is unavailable")
 			return
 		}
-		if !desktopPath {
+		if !desktopPath && !vmConsolePath {
 			if _, err = s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, hostID); err != nil {
 				s.recordAudit(request.Context(), user, "ws.v8.connect", hostID, request.URL.Path, "failed", "host access denied")
 				writeAPIError(writer, http.StatusForbidden, "host access denied")
 				return
 			}
 		}
-		s.recordAudit(request.Context(), user, "ws.v8.connect", hostID, request.URL.Path, "success", "V8 WebSocket admitted")
+		request = request.WithContext(context.WithValue(request.Context(), v8WebSocketUserKey{}, hosts.User{ID: user.ID, Role: user.Role}))
+		target := hostID
+		if vmConsolePath {
+			target = consoleInstance.ID
+		}
+		s.recordAudit(request.Context(), user, "ws.v8.connect", target, request.URL.Path, "success", "V8 WebSocket admitted")
 		next.ServeHTTP(writer, request)
 	})
 }

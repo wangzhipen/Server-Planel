@@ -356,6 +356,10 @@ func writeHostError(c *gin.Context, err error) {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
 		return
 	}
+	if errors.Is(err, hosts.ErrManagedHost) {
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "this host is managed by VM Lab; use the VM workspace controls"})
+		return
+	}
 	if errors.Is(err, hosts.ErrInvalidHost) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid host request"})
 		return

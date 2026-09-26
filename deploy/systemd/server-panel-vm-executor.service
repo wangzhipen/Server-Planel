@@ -1,0 +1,40 @@
+[Unit]
+Description=Server Panel restricted KVM/libvirt executor
+After=libvirtd.service virtqemud.service
+Wants=libvirtd.service virtqemud.service
+
+[Service]
+Type=simple
+User=root
+Group=server-panel
+UMask=0007
+RuntimeDirectory=server-panel-vm-executor
+RuntimeDirectoryMode=0750
+ExecStart=/usr/local/sbin/server-panel-vm-executor --socket=/run/server-panel-vm-executor/executor.sock --panel-user=server-panel --data-dir=/var/lib/server-panel/vm-data
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+CapabilityBoundingSet=CAP_CHOWN
+PrivateTmp=true
+PrivateDevices=false
+DevicePolicy=closed
+DeviceAllow=/dev/kvm r
+DeviceAllow=char-pts rw
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+ReadWritePaths=/var/lib/server-panel/vm-data /run/libvirt
+MemoryMax=256M
+TasksMax=64
+TimeoutStopSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=server-panel-vm-executor
+
+[Install]
+WantedBy=multi-user.target

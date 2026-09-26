@@ -195,6 +195,7 @@ var booleanColumns = map[string]struct{}{
 	"reasoning":               {},
 	"rollback_available":      {},
 	"running":                 {},
+	"retained":                {},
 	"secret":                  {},
 	"streaming":               {},
 	"success":                 {},

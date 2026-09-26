@@ -172,3 +172,14 @@ func TestWriteServiceErrorKeepsUnknownErrorsGeneric(t *testing.T) {
 		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 }
+
+func TestWriteHostErrorDirectsVMLabManagedRecordsToVMLab(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(http.MethodDelete, "/api/v8/hosts/host-vm-11111111-1111-4111-8111-111111111111", nil)
+	writeHostError(ctx, hosts.ErrManagedHost)
+	if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), "use the VM workspace controls") {
+		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}

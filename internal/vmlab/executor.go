@@ -1,0 +1,194 @@
+package vmlab
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/netip"
+	"strings"
+
+	"github.com/google/uuid"
+	"golang.org/x/crypto/ssh"
+)
+
+const ExecutorSocketPath = "/run/server-panel-vm-executor/executor.sock"
+
+var (
+	ErrExecutorUnavailable = errors.New("controlled virtual machine executor is unavailable")
+	ErrImageNotImported    = errors.New("approved VM image has not been imported as a read-only base")
+	ErrCredentialNotUsable = errors.New("VM login credential must contain a matching valid SSH private key")
+	ErrGuestNotReady       = errors.New("VM is running but guest SSH readiness was not verified")
+	ErrHostRegistration    = errors.New("VM is running but its authorized Host workspace could not be registered")
+)
+
+type ExecutorOperation string
+
+const (
+	ExecutorProbe          ExecutorOperation = "probe"
+	ExecutorImportImage    ExecutorOperation = "image.import"
+	ExecutorEnsureNetwork  ExecutorOperation = "network.ensure"
+	ExecutorProvision      ExecutorOperation = "instance.create"
+	ExecutorInspect        ExecutorOperation = "instance.inspect"
+	ExecutorStart          ExecutorOperation = "instance.start"
+	ExecutorStop           ExecutorOperation = "instance.stop"
+	ExecutorRetainInstance ExecutorOperation = "instance.retain"
+	ExecutorPurgeInstance  ExecutorOperation = "instance.purge"
+	ExecutorSealSeed       ExecutorOperation = "instance.seed.seal"
+	ExecutorOpenConsole    ExecutorOperation = "instance.console.open"
+)
+
+// ProvisionSpec is deliberately closed: it carries approved identifiers and
+// resource values, never a command, raw domain XML, or host filesystem path.
+// AuthorizedKey is a single public key derived inside Panel from the encrypted
+// private key credential; user-login private keys/passwords are never sent here.
+// A generated guest host key is sent only over the authenticated local Unix
+// socket, encrypted at rest by Panel, and sealed away from QEMU after cloud-init.
+type ProvisionSpec struct {
+	InstanceID        string      `json:"instanceId"`
+	Name              string      `json:"name"`
+	ImageID           string      `json:"imageId"`
+	VCPU              uint32      `json:"vCpu"`
+	MemoryBytes       uint64      `json:"memoryBytes"`
+	SystemDiskSize    uint64      `json:"systemDiskBytes"`
+	DataDisks         []DataDisk  `json:"dataDisks"`
+	Network           NetworkSpec `json:"network"`
+	IPv4              string      `json:"ipv4"`
+	Username          string      `json:"username"`
+	AuthorizedKey     string      `json:"authorizedKey"`
+	SSHHostPrivateKey string      `json:"sshHostPrivateKey"`
+}
+
+type ExecutorRequest struct {
+	Operation  ExecutorOperation `json:"operation"`
+	Network    *NetworkSpec      `json:"network,omitempty"`
+	Instance   *ProvisionSpec    `json:"instance,omitempty"`
+	InstanceID string            `json:"instanceId,omitempty"`
+	ImageID    string            `json:"imageId,omitempty"`
+}
+
+type ExecutorHostFacts struct {
+	KVMAvailable       bool   `json:"kvmAvailable"`
+	LibvirtAvailable   bool   `json:"libvirtAvailable"`
+	QEMUImageAvailable bool   `json:"qemuImageAvailable"`
+	QEMUGroupAvailable bool   `json:"qemuGroupAvailable"`
+	CloudInitAvailable bool   `json:"cloudInitAvailable"`
+	CPUCount           uint32 `json:"cpuCount"`
+	MemoryTotalBytes   uint64 `json:"memoryTotalBytes"`
+	MemoryAvailable    uint64 `json:"memoryAvailableBytes"`
+	DiskTotalBytes     uint64 `json:"diskTotalBytes"`
+	DataFree           uint64 `json:"dataFreeBytes"`
+	Reason             string `json:"reason,omitempty"`
+}
+
+func (f ExecutorHostFacts) Ready() bool {
+	return f.KVMAvailable && f.LibvirtAvailable && f.QEMUImageAvailable && f.QEMUGroupAvailable && f.CloudInitAvailable && f.CPUCount > 0 && f.MemoryAvailable > 0 && f.DataFree > 0
+}
+
+type ExecutorResponse struct {
+	Success     bool               `json:"success"`
+	Facts       *ExecutorHostFacts `json:"facts,omitempty"`
+	State       string             `json:"state,omitempty"`
+	IPv4        string             `json:"ipv4,omitempty"`
+	Reason      string             `json:"reason,omitempty"`
+	SSHHostKey  string             `json:"sshHostKey,omitempty"`
+	DataPresent bool               `json:"dataPresent"`
+}
+
+type Executor interface {
+	Call(context.Context, ExecutorRequest) (ExecutorResponse, error)
+}
+
+// ConsoleExecutor exposes only the per-instance serial stream. It is kept
+// separate from Executor so non-Linux executors fail closed unless they
+// explicitly implement this capability.
+type ConsoleExecutor interface {
+	OpenConsole(context.Context, string) (io.ReadWriteCloser, error)
+}
+
+func (r ExecutorRequest) Validate() error {
+	switch r.Operation {
+	case ExecutorProbe:
+		if r.Network != nil || r.Instance != nil || r.InstanceID != "" || r.ImageID != "" {
+			return ErrInvalidInput
+		}
+	case ExecutorImportImage:
+		if r.Network != nil || r.Instance != nil || r.InstanceID != "" || r.ImageID != UbuntuMinimalImageID {
+			return ErrInvalidInput
+		}
+	case ExecutorEnsureNetwork:
+		if r.Network == nil || r.Instance != nil || r.InstanceID != "" || r.ImageID != "" || r.Network.Validate() != nil {
+			return ErrInvalidInput
+		}
+	case ExecutorProvision:
+		if r.Network != nil || r.Instance == nil || r.InstanceID != "" || r.ImageID != "" || r.Instance.Validate() != nil {
+			return ErrInvalidInput
+		}
+	case ExecutorInspect, ExecutorStart, ExecutorStop, ExecutorRetainInstance, ExecutorPurgeInstance, ExecutorSealSeed, ExecutorOpenConsole:
+		id, err := uuid.Parse(r.InstanceID)
+		if err != nil || id.String() != r.InstanceID || r.Network != nil || r.Instance != nil || r.ImageID != "" {
+			return ErrInvalidInput
+		}
+	default:
+		return ErrInvalidInput
+	}
+	return nil
+}
+
+func validSerialConsolePath(path string) bool {
+	if !strings.HasPrefix(path, "/dev/pts/") {
+		return false
+	}
+	index := strings.TrimPrefix(path, "/dev/pts/")
+	if index == "" {
+		return false
+	}
+	for _, digit := range index {
+		if digit < '0' || digit > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func managedInstanceFileAllowed(directory, name string) bool {
+	if directory == "disks" {
+		return name == "system.qcow2" || len(name) == 13 && strings.HasPrefix(name, "data-") && strings.HasSuffix(name, ".qcow2") && name[5:7] >= "01" && name[5:7] <= "08"
+	}
+	if directory == "seed" {
+		return name == "user-data" || name == "meta-data" || name == "network-config" || name == "seed.iso"
+	}
+	return false
+}
+
+func (p ProvisionSpec) Validate() error {
+	id, err := uuid.Parse(p.InstanceID)
+	if err != nil || id.String() != p.InstanceID {
+		return fmt.Errorf("%w: instance identifier must be a UUID", ErrInvalidInput)
+	}
+	request := CreateRequest{UserID: "executor-validation", IdempotencyKey: "executor-request-0001", Name: p.Name,
+		ImageID: p.ImageID, VCPU: p.VCPU, MemoryBytes: p.MemoryBytes, SystemDiskBytes: p.SystemDiskSize,
+		DataDisks: p.DataDisks, NetworkID: p.Network.ID, IPv4: p.IPv4, CredentialID: "server-managed",
+		Username: p.Username}
+	if err := request.Validate(); err != nil {
+		return err
+	}
+	if err := p.Network.Validate(); err != nil {
+		return err
+	}
+	address, err := netip.ParseAddr(strings.TrimSpace(p.IPv4))
+	start, startErr := netip.ParseAddr(p.Network.PoolStart)
+	end, endErr := netip.ParseAddr(p.Network.PoolEnd)
+	if err != nil || startErr != nil || endErr != nil || address.Compare(start) < 0 || address.Compare(end) > 0 || address.String() == p.Network.Gateway {
+		return fmt.Errorf("%w: virtual machine address is outside the reserved network pool", ErrInvalidInput)
+	}
+	key, _, _, rest, keyErr := ssh.ParseAuthorizedKey([]byte(strings.TrimSpace(p.AuthorizedKey)))
+	if keyErr != nil || key == nil || len(strings.TrimSpace(string(rest))) != 0 {
+		return fmt.Errorf("%w: exactly one valid SSH public key is required", ErrInvalidInput)
+	}
+	hostSigner, hostErr := ssh.ParsePrivateKey([]byte(strings.TrimSpace(p.SSHHostPrivateKey)))
+	if hostErr != nil || hostSigner == nil || hostSigner.PublicKey().Type() != "ssh-ed25519" {
+		return fmt.Errorf("%w: generated Ed25519 host key is required", ErrInvalidInput)
+	}
+	return nil
+}

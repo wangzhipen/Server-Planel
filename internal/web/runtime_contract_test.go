@@ -20,14 +20,14 @@ func TestNewServerUsesMaxAppliedSchemaVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer database.Close()
-	if _, err = database.Exec(`CREATE TABLE schema_version (version INTEGER NOT NULL); INSERT INTO schema_version(version) VALUES (18), (19)`); err != nil {
+	if _, err = database.Exec(`CREATE TABLE schema_version (version INTEGER NOT NULL); INSERT INTO schema_version(version) VALUES (18), (19), (20), (21), (22)`); err != nil {
 		t.Fatal(err)
 	}
 	services := NewTestServices()
 	services.Database = database
 	server := NewServer(services)
-	if got := server.runtimeMeta.DatabaseSchemaVersion; got != 19 {
-		t.Fatalf("runtime schema version=%d, want max applied version 19", got)
+	if got := server.runtimeMeta.DatabaseSchemaVersion; got != 22 {
+		t.Fatalf("runtime schema version=%d, want max applied version 22", got)
 	}
 }
 

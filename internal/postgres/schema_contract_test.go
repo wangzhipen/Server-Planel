@@ -114,6 +114,55 @@ func TestCheckedInSchemaIncludesDatabaseBackupTable(t *testing.T) {
 	}
 }
 
+func TestVMLabPostgresSchemaHasRepositoryMappingsAndSafeReferences(t *testing.T) {
+	body, err := os.ReadFile("../../internal/migration/postgres_schema.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := string(body)
+	expected := map[string][]string{
+		"vmlab_capacity":   {"id", "cpu_total", "cpu_host_reserve", "cpu_committed", "memory_total_bytes", "memory_host_reserve_bytes", "memory_committed_bytes", "disk_total_bytes", "disk_host_reserve_bytes", "disk_committed_bytes", "measured_at", "updated_at"},
+		"vmlab_images":     {"id", "distribution", "version", "architecture", "format", "source_url", "sha256", "minimum_disk_bytes", "seed_format", "state", "bytes_downloaded", "bytes_total", "cached_path", "verified_at", "created_at", "updated_at"},
+		"vmlab_networks":   {"id", "cidr", "gateway", "pool_start", "pool_end", "state", "domain_name", "last_checked_at", "check_reason", "created_at", "updated_at"},
+		"vmlab_instances":  {"id", "user_id", "host_id", "task_id", "name", "image_id", "vcpu", "memory_bytes", "disk_bytes", "network_id", "ipv4", "credential_id", "username", "ssh_host_key", "ssh_host_key_private_enc", "state", "reason", "idempotency_key", "config_hash", "config_json", "created_at", "updated_at"},
+		"vmlab_ip_leases":  {"network_id", "address", "instance_id", "state", "created_at"},
+		"vmlab_disks":      {"id", "instance_id", "kind", "label", "format", "logical_bytes", "path_key", "backing_image_id", "state", "retained", "created_at", "updated_at"},
+		"vmlab_operations": {"id", "instance_id", "task_id", "operation", "idempotency_key", "phase", "checkpoint", "state", "payload_json", "reason", "created_at", "updated_at"},
+	}
+	create := regexp.MustCompile(`(?is)CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+([a-z_][a-z0-9_]*)\s*\((.*?)\);`)
+	definitions := map[string]string{}
+	for _, match := range create.FindAllStringSubmatch(schema, -1) {
+		definitions[match[1]] = match[2]
+	}
+	column := regexp.MustCompile(`(?im)^\s*([a-z_][a-z0-9_]*)\s+`)
+	for table, fields := range expected {
+		definition, ok := definitions[table]
+		if !ok {
+			t.Fatalf("PostgreSQL VM schema is missing %s", table)
+		}
+		mapped := make(map[string]bool, len(migrationColumns[table]))
+		for _, field := range migrationColumns[table] {
+			mapped[field] = true
+		}
+		for _, field := range fields {
+			if !mapped[field] || !column.MatchString(definition) || !strings.Contains(strings.ToLower(definition), strings.ToLower(field+" ")) {
+				t.Errorf("VM schema field %s.%s lacks a durable repository migration mapping", table, field)
+			}
+		}
+	}
+	for table, definition := range definitions {
+		if !strings.HasPrefix(table, "vmlab_") {
+			continue
+		}
+		lower := strings.ToLower(definition)
+		for _, forbidden := range []string{"domain_xml", "shell_command", "password text", "private_key text"} {
+			if strings.Contains(lower, forbidden) {
+				t.Errorf("VM schema %s stores or executes forbidden raw input %q", table, forbidden)
+			}
+		}
+	}
+}
+
 func TestNotificationReadStateAcceptsDerivedAlertIDs(t *testing.T) {
 	body, err := os.ReadFile("../../internal/migration/postgres_schema.sql")
 	if err != nil {

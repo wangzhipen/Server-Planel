@@ -1,0 +1,217 @@
+version: v8
+name: vmlab
+routes:
+  - name: vmlab.images
+    method: GET
+    path: /api/v8/vmlab/images
+    response: V8VMLabImageList
+    permission: authenticated
+  - name: vmlab.image.download
+    method: POST
+    path: /api/v8/vmlab/images/{imageId}/download
+    response: V8VMLabDownloadResult
+    permission: authenticated
+  - name: vmlab.capacity
+    method: GET
+    path: /api/v8/vmlab/capacity
+    response: V8VMLabCapacityResult
+    permission: authenticated
+  - name: vmlab.networks
+    method: GET
+    path: /api/v8/vmlab/networks
+    response: V8VMLabNetworkList
+    permission: authenticated
+  - name: vmlab.network.create
+    method: POST
+    path: /api/v8/vmlab/networks
+    request: V8VMLabNetworkInput
+    response: V8VMLabNetworkResult
+    permission: admin
+  - name: vmlab.instances
+    method: GET
+    path: /api/v8/vmlab/instances
+    response: V8VMLabInstanceList
+    permission: authenticated
+  - name: vmlab.instance.create
+    method: POST
+    path: /api/v8/vmlab/instances
+    request: V8VMLabCreateRequest
+    response: V8VMLabCreateResult
+    permission: admin
+  - name: vmlab.instance.start
+    method: POST
+    path: /api/v8/vmlab/instances/{instanceId}/start
+    request: V8VMLabPowerRequest
+    response: V8VMLabPowerResult
+    permission: authenticated
+  - name: vmlab.instance.stop
+    method: POST
+    path: /api/v8/vmlab/instances/{instanceId}/stop
+    request: V8VMLabPowerRequest
+    response: V8VMLabPowerResult
+    permission: authenticated
+  - name: vmlab.instance.reconcile
+    method: POST
+    path: /api/v8/vmlab/instances/{instanceId}/reconcile
+    response: V8VMLabReconcileResult
+    permission: authenticated
+  - name: vmlab.instance.delete
+    method: POST
+    path: /api/v8/vmlab/instances/{instanceId}/delete
+    request: V8VMLabDeleteRequest
+    response: V8VMLabDeleteResult
+    permission: authenticated
+  - name: vmlab.instance.workspace-host
+    method: POST
+    path: /api/v8/vmlab/instances/{instanceId}/workspace-host
+    request: V8VMLabWorkspaceHostRequest
+    response: V8VMLabWorkspaceHostResult
+    permission: authenticated
+  - name: vmlab.instance.console.websocket
+    method: GET
+    path: /ws/v8/vmlab/instances/{instanceId}/console
+    response: binary
+    permission: authenticated
+schema:
+  V8VMLabImage:
+    fields:
+      id: string
+      distribution: string
+      version: string
+      architecture: string
+      format: string
+      sourceUrl: string
+      sha256: string
+      minimumDiskGb: integer
+      seedFormat: string
+      officialSource: string
+      cached: boolean
+      verified: boolean
+      imported: boolean
+  V8VMLabImageList:
+    fields:
+      success: boolean
+      images: V8VMLabImage[]
+  V8VMLabDownloadResult:
+    fields:
+      success: boolean
+      task: object
+  V8VMLabCapacityResult:
+    fields:
+      success: boolean
+      capacity: V8VMLabCapacity
+      measuredAt: string
+      executorReady: boolean
+      executorReason: string
+  V8VMLabCapacity:
+    fields:
+      cpuTotal: integer
+      cpuHostReserve: integer
+      cpuCommitted: integer
+      memoryTotalBytes: integer
+      memoryHostReserveBytes: integer
+      memoryCommittedBytes: integer
+      diskTotalBytes: integer
+      diskHostReserveBytes: integer
+      diskCommittedBytes: integer
+  V8VMLabInstanceList:
+    fields:
+      success: boolean
+      instances: V8VMLabInstance[]
+  V8VMLabNetwork:
+    fields:
+      id: string
+      cidr: string
+      gateway: string
+      poolStart: string
+      poolEnd: string
+      state: string
+      checkReason: string
+  V8VMLabNetworkList:
+    fields:
+      success: boolean
+      networks: V8VMLabNetwork[]
+  V8VMLabNetworkInput:
+    fields:
+      id: string
+      cidr: string
+      gateway: string
+      poolStart: string
+      poolEnd: string
+  V8VMLabNetworkResult:
+    fields:
+      success: boolean
+      network: V8VMLabNetwork
+  V8VMLabDataDisk:
+    fields:
+      sizeBytes: integer
+      filesystem: string
+      mountPoint: string
+  V8VMLabCreateRequest:
+    fields:
+      idempotencyKey: string
+      name: string
+      imageId: string
+      vCpu: integer
+      memoryBytes: integer
+      systemDiskBytes: integer
+      dataDisks: V8VMLabDataDisk[]
+      networkId: string
+      ipv4: string
+      credentialId: string
+      username: string
+      installAgent: boolean
+      agentAutostart: boolean
+      desktop: boolean
+  V8VMLabCreateResult:
+    fields:
+      success: boolean
+      task: object
+      instance: V8VMLabInstance
+  V8VMLabPowerRequest:
+    fields:
+      idempotencyKey: string
+  V8VMLabPowerResult:
+    fields:
+      success: boolean
+      task: object
+      instance: V8VMLabInstance
+  V8VMLabReconcileResult:
+    fields:
+      success: boolean
+      instance: V8VMLabInstance
+  V8VMLabDeleteRequest:
+    fields:
+      mode: string
+      confirm: boolean
+      idempotencyKey: string
+  V8VMLabDeleteResult:
+    fields:
+      success: boolean
+      task: object
+      instance: V8VMLabInstance
+  V8VMLabWorkspaceHostRequest:
+    fields:
+      action: string
+      confirm: boolean
+  V8VMLabWorkspaceHostResult:
+    fields:
+      success: boolean
+      instance: V8VMLabInstance
+  V8VMLabInstance:
+    fields:
+      id: string
+      hostId: string
+      taskId: string
+      name: string
+      imageId: string
+      vCpu: integer
+      memoryBytes: integer
+      diskBytes: integer
+      networkId: string
+      ipv4: string
+      state: string
+      reason: string
+      reconcileAvailable: boolean
+      createdAt: string
+      updatedAt: string

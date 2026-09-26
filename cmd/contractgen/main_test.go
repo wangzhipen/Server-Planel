@@ -44,4 +44,21 @@ func TestContractGeneratorMergesPhaseTwoSources(t *testing.T) {
 	if got := ginPath("/api/v8/hosts/{hostId}/docker"); got != "/hosts/:hostId/docker" {
 		t.Fatalf("generated Gin path is not group-relative: %q", got)
 	}
+	client := generatedClient(v8contracts.Hash())
+	for _, marker := range []string{
+		`request("/api/v8/vmlab/networks", options)`,
+		`function startVMLabInstance(instanceID, payload, options)`,
+		`function stopVMLabInstance(instanceID, payload, options)`,
+		`function reconcileVMLabInstance(instanceID, options)`,
+		`/api/v8/vmlab/instances/{instanceId}/start`,
+		`/api/v8/vmlab/instances/{instanceId}/stop`,
+		`/api/v8/vmlab/instances/{instanceId}/reconcile`,
+	} {
+		if !strings.Contains(client, marker) {
+			t.Fatalf("generated VMLab client is missing route behavior %q", marker)
+		}
+	}
+	if strings.Contains(client, `path("vmlab.`) {
+		t.Fatal("generated VMLab client contains an unresolved route lookup")
+	}
 }

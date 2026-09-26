@@ -15,3 +15,4 @@ deploy/certs
 *.tar
 *.tar.gz
 *.tgz
+vm-data/

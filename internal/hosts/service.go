@@ -2,6 +2,7 @@ package hosts
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -11,6 +12,8 @@ import (
 )
 
 var ErrInvalidHost = errors.New("host metadata is invalid")
+var ErrHostNotFound = errors.New("host record was not found")
+var ErrManagedHost = errors.New("host record is managed by VM Lab")
 
 // Store is the write-capable persistence boundary for HostService. AccessResolver
 // intentionally continues to use the smaller read-only Repository interface.
@@ -53,6 +56,9 @@ func (s *Service) Update(ctx context.Context, id string, host Host) (Host, error
 	if id == "" || host.ID != "" && host.ID != id {
 		return Host{}, ErrInvalidHost
 	}
+	if isVMLabManagedHostID(id) {
+		return Host{}, ErrManagedHost
+	}
 	existing, err := s.store.Get(id)
 	if err != nil {
 		return Host{}, err
@@ -75,6 +81,40 @@ func (s *Service) Update(ctx context.Context, id string, host Host) (Host, error
 func (s *Service) Delete(ctx context.Context, id string) error {
 	if !validID(id) {
 		return ErrInvalidHost
+	}
+	if isVMLabManagedHostID(id) {
+		return ErrManagedHost
+	}
+	return s.store.Delete(ctx, id)
+}
+
+func isVMLabManagedHostID(id string) bool {
+	return strings.HasPrefix(id, "host-vm-")
+}
+
+// Get returns a single host from the host store for workflows that must
+// coordinate an existing host record with an external resource lifecycle.
+func (s *Service) Get(id string) (Host, error) {
+	if s == nil || s.store == nil || !validID(id) {
+		return Host{}, ErrInvalidHost
+	}
+	host, err := s.store.Get(id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Host{}, ErrHostNotFound
+	}
+	return host, err
+}
+
+// DeleteIfPresent is idempotent for recovery after a VM executor completed
+// but the Panel process stopped before settling the VM task.
+func (s *Service) DeleteIfPresent(ctx context.Context, id string) error {
+	if s == nil || s.store == nil || !validID(id) {
+		return ErrInvalidHost
+	}
+	if _, err := s.Get(id); errors.Is(err, ErrHostNotFound) {
+		return nil
+	} else if err != nil {
+		return err
 	}
 	return s.store.Delete(ctx, id)
 }

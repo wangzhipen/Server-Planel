@@ -1,6 +1,8 @@
 server/node_modules/
 frontend/node_modules/
 frontend/dist/
+/frontend/dist-vmlab-20260926/
+/frontend/dist-vmlab-console-20260926/
 # Local release verification output; never commit packaged binaries or assets.
 build/
 frontend/vite.config.js
@@ -15,6 +17,16 @@ server/data/
 /data/*.db
 /data/*.db-wal
 /data/*.db-shm
+/vm-data/images/*
+!/vm-data/images/.gitkeep
+/vm-data/downloads/*
+!/vm-data/downloads/.gitkeep
+/vm-data/instances/*
+!/vm-data/instances/.gitkeep
+/vm-data/backups/*
+!/vm-data/backups/.gitkeep
+/vm-data/tmp/*
+!/vm-data/tmp/.gitkeep
 .env.production
 deploy/certs/
 .tools/

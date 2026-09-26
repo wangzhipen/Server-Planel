@@ -124,6 +124,9 @@ const ProductWebsitePage = lazy(() =>
     default: module.ProductWebsitePage,
   })),
 );
+const VMLabPage = lazy(() =>
+  import("@/pages/vmlab-page").then((module) => ({ default: module.VMLabPage })),
+);
 
 function pageFor(
   route: RouteKey,
@@ -148,6 +151,7 @@ function pageFor(
     return (
       <ApplicationCenterPage pathname={pathname} onNavigate={onNavigate} />
     );
+  if (route === "vmlab") return <VMLabPage onNavigate={onNavigate} />;
   if (route === "monitor") {
     const hostId = hostIdFromPath(pathname);
     return <MonitoringPage hostId={hostId} global={!pathname.includes("/hosts/") && !hostId} />;

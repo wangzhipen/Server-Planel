@@ -21,6 +21,7 @@ var (
 	ErrSSHAuth           = errors.New("SSH authentication failed")
 	ErrSSHHostKey        = errors.New("SSH host key verification failed")
 	ErrTimeout           = errors.New("remote operation timed out")
+	ErrCloudInit         = errors.New("cloud-init did not reach the completed state")
 )
 
 type SSHClientOptions struct {
@@ -60,6 +61,26 @@ func (c *SSHClient) Test(ctx context.Context, address string, port int, username
 		return err
 	}
 	return connected.Close()
+}
+
+// VerifyCloudInit waits for the guest's first-boot initialization to finish
+// using a fixed, non-user-controlled command. It is used before the executor
+// ejects NoCloud media that contains bootstrap material.
+func (c *SSHClient) VerifyCloudInit(ctx context.Context, address string, port int, username, privateKey string, hostKeyCallback ssh.HostKeyCallback) error {
+	connection := Connection{Address: strings.TrimSpace(address), Port: port, Username: strings.TrimSpace(username), privateKey: privateKey}
+	connected, err := c.Connect(ctx, connection, hostKeyCallback)
+	if err != nil {
+		return err
+	}
+	defer connected.Close()
+	output, err := connected.Run(ctx, "sudo -n cloud-init status --wait")
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(output, "status: done") {
+		return ErrCloudInit
+	}
+	return nil
 }
 
 // NewFingerprintHostKeyCallback creates a strict callback from host[:port] to SHA256 fingerprint.

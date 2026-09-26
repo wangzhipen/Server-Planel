@@ -257,6 +257,10 @@ export function v8DesktopWebSocketURL(sessionId: string) {
   return `${scheme}//${window.location.host}/ws/v8/desktop/${encodeURIComponent(sessionId)}`;
 }
 
+export function v8VMLabConsoleURL(instanceID: string) {
+  return `/ws/v8/vmlab/instances/${encodeURIComponent(instanceID)}/console`;
+}
+
 export type V8AIProviderRecord = Record<string, unknown>;
 
 export function providerID(provider: V8AIProviderRecord | undefined) {

@@ -1,0 +1,282 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+
+	"github.com/dapenginfo/server-panel-v4/internal/api/generated"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/vmlab"
+	"github.com/gin-gonic/gin"
+)
+
+type VMLabHandler struct{ service *vmlab.Service }
+
+func NewVMLabHandler(service *vmlab.Service) *VMLabHandler {
+	return &VMLabHandler{service: service}
+}
+
+func RegisterVMLabRoutes(group *gin.RouterGroup, handler *VMLabHandler) {
+	group.GET(generated.GinPath("vmlab.images"), handler.Images)
+	group.POST(generated.GinPath("vmlab.image.download"), handler.DownloadImage)
+	group.GET(generated.GinPath("vmlab.capacity"), handler.Capacity)
+	group.GET(generated.GinPath("vmlab.networks"), handler.Networks)
+	group.POST(generated.GinPath("vmlab.network.create"), handler.CreateNetwork)
+	group.GET(generated.GinPath("vmlab.instances"), handler.Instances)
+	group.POST(generated.GinPath("vmlab.instance.create"), handler.CreateInstance)
+	group.POST(generated.GinPath("vmlab.instance.start"), handler.StartInstance)
+	group.POST(generated.GinPath("vmlab.instance.stop"), handler.StopInstance)
+	group.POST(generated.GinPath("vmlab.instance.reconcile"), handler.ReconcileInstance)
+	group.POST(generated.GinPath("vmlab.instance.delete"), handler.DeleteInstance)
+	group.POST(generated.GinPath("vmlab.instance.workspace-host"), handler.ManageWorkspaceHostRecord)
+}
+
+func (h *VMLabHandler) Images(c *gin.Context) {
+	if _, ok := actorFromContext(c); !ok {
+		return
+	}
+	if h == nil || h.service == nil {
+		writeVMLabError(c, vmlab.ErrUnavailable)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "images": h.service.ListImages()})
+}
+
+func (h *VMLabHandler) DownloadImage(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h == nil || h.service == nil {
+		writeVMLabError(c, vmlab.ErrUnavailable)
+		return
+	}
+	task, err := h.service.StartImageDownload(c.Request.Context(), actor, c.Param("imageId"))
+	if err != nil {
+		writeVMLabError(c, err)
+		return
+	}
+	c.JSON(http.StatusAccepted, gin.H{"success": true, "task": task})
+}
+
+func (h *VMLabHandler) Capacity(c *gin.Context) {
+	if _, ok := actorFromContext(c); !ok {
+		return
+	}
+	if h == nil || h.service == nil {
+		writeVMLabError(c, vmlab.ErrUnavailable)
+		return
+	}
+	capacity, measuredAt, facts, err := h.service.RefreshCapacity(c.Request.Context())
+	if err != nil {
+		writeVMLabError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "capacity": capacity, "measuredAt": measuredAt.UTC(), "executorReady": facts.Ready(), "executorReason": facts.Reason})
+}
+
+func (h *VMLabHandler) Instances(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h == nil || h.service == nil {
+		writeVMLabError(c, vmlab.ErrUnavailable)
+		return
+	}
+	items, err := h.service.ListInstances(c.Request.Context(), actor)
+	if err != nil {
+		writeVMLabError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "instances": items})
+}
+
+func (h *VMLabHandler) Networks(c *gin.Context) {
+	if _, ok := actorFromContext(c); !ok {
+		return
+	}
+	if h == nil || h.service == nil {
+		writeVMLabError(c, vmlab.ErrUnavailable)
+		return
+	}
+	items, err := h.service.ListNetworks(c.Request.Context())
+	if err != nil {
+		writeVMLabError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "networks": items})
+}
+
+func (h *VMLabHandler) CreateNetwork(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h == nil || h.service == nil {
+		writeVMLabError(c, vmlab.ErrUnavailable)
+		return
+	}
+	var input vmlab.NetworkSpec
+	if err := decodeVMLabJSON(c, &input); err != nil {
+		writeVMLabError(c, vmlab.ErrInvalidInput)
+		return
+	}
+	item, err := h.service.CreateNetwork(c.Request.Context(), actor, input)
+	if err != nil {
+		writeVMLabError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"success": true, "network": item})
+}
+
+func (h *VMLabHandler) CreateInstance(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h == nil || h.service == nil {
+		writeVMLabError(c, vmlab.ErrUnavailable)
+		return
+	}
+	var input vmlab.CreateRequest
+	if err := decodeVMLabJSON(c, &input); err != nil {
+		writeVMLabError(c, vmlab.ErrInvalidInput)
+		return
+	}
+	task, instance, err := h.service.StartCreate(c.Request.Context(), actor, input)
+	if err != nil {
+		writeVMLabError(c, err)
+		return
+	}
+	c.JSON(http.StatusAccepted, gin.H{"success": true, "task": task, "instance": instance})
+}
+
+func (h *VMLabHandler) StartInstance(c *gin.Context) { h.powerInstance(c, vmlab.PowerStart) }
+
+func (h *VMLabHandler) StopInstance(c *gin.Context) { h.powerInstance(c, vmlab.PowerStop) }
+
+func (h *VMLabHandler) ReconcileInstance(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h == nil || h.service == nil {
+		writeVMLabError(c, vmlab.ErrUnavailable)
+		return
+	}
+	instance, err := h.service.ReconcilePowerOperation(c.Request.Context(), actor, c.Param("instanceId"))
+	if err != nil {
+		writeVMLabError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "instance": instance})
+}
+
+func (h *VMLabHandler) DeleteInstance(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h == nil || h.service == nil {
+		writeVMLabError(c, vmlab.ErrUnavailable)
+		return
+	}
+	var input vmlab.DeleteRequest
+	if err := decodeVMLabJSON(c, &input); err != nil {
+		writeVMLabError(c, vmlab.ErrInvalidInput)
+		return
+	}
+	task, instance, err := h.service.StartDeleteOperation(c.Request.Context(), actor, c.Param("instanceId"), input)
+	if err != nil {
+		writeVMLabError(c, err)
+		return
+	}
+	c.JSON(http.StatusAccepted, gin.H{"success": true, "task": task, "instance": instance})
+}
+
+func (h *VMLabHandler) ManageWorkspaceHostRecord(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h == nil || h.service == nil {
+		writeVMLabError(c, vmlab.ErrUnavailable)
+		return
+	}
+	var input struct {
+		Action  string `json:"action"`
+		Confirm bool   `json:"confirm"`
+	}
+	if err := decodeVMLabJSON(c, &input); err != nil {
+		writeVMLabError(c, vmlab.ErrInvalidInput)
+		return
+	}
+	instance, err := h.service.ManageWorkspaceHostRecord(c.Request.Context(), actor, c.Param("instanceId"), input.Action, input.Confirm)
+	if err != nil {
+		writeVMLabError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "instance": instance})
+}
+
+func (h *VMLabHandler) powerInstance(c *gin.Context, operation vmlab.PowerOperation) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h == nil || h.service == nil {
+		writeVMLabError(c, vmlab.ErrUnavailable)
+		return
+	}
+	var input struct {
+		IdempotencyKey string `json:"idempotencyKey"`
+	}
+	if err := decodeVMLabJSON(c, &input); err != nil {
+		writeVMLabError(c, vmlab.ErrInvalidInput)
+		return
+	}
+	task, instance, err := h.service.StartPowerOperation(c.Request.Context(), actor, c.Param("instanceId"), operation, input.IdempotencyKey)
+	if err != nil {
+		writeVMLabError(c, err)
+		return
+	}
+	c.JSON(http.StatusAccepted, gin.H{"success": true, "task": task, "instance": instance})
+}
+
+func decodeVMLabJSON(c *gin.Context, target any) error {
+	decoder := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return err
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		return errors.New("request must contain exactly one JSON value")
+	}
+	return nil
+}
+
+func writeVMLabError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, vmlab.ErrInvalidInput):
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid virtual machine lab request"})
+	case errors.Is(err, vmlab.ErrCredentialNotUsable):
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "select a managed SSH private-key credential matching the VM username"})
+	case errors.Is(err, hosts.ErrDenied):
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "the current user is not authorized for this virtual machine"})
+	case errors.Is(err, vmlab.ErrImageNotImported):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "download and import the verified official image before creating a VM"})
+	case errors.Is(err, vmlab.ErrNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "virtual machine resource was not found"})
+	case errors.Is(err, vmlab.ErrConflict):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "virtual machine request conflicts with an existing resource"})
+	case errors.Is(err, vmlab.ErrNoCapacity):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "virtual machine capacity budget is insufficient"})
+	case errors.Is(err, vmlab.ErrUnavailable), errors.Is(err, vmlab.ErrTaskUnavailable), errors.Is(err, vmlab.ErrCapacityStale), errors.Is(err, vmlab.ErrExecutorUnavailable):
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "virtual machine lab is unavailable or host capacity is stale"})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "virtual machine lab request failed"})
+	}
+}

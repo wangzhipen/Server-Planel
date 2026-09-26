@@ -9,6 +9,7 @@ import {
   CheckSquare,
   ClipboardCheck,
   Clock3,
+  Cpu,
   Database,
   Files,
   Gauge,
@@ -51,6 +52,7 @@ export type RouteKey =
   | "backups"
   | "deployments"
   | "apps"
+  | "vmlab"
   | "plugins"
   | "ai"
   | "desktop"
@@ -244,6 +246,13 @@ export const APP_ROUTES: AppRoute[] = [
     icon: Boxes,
   },
   {
+    key: "vmlab",
+    labelKey: "nav.vmlab.label",
+    descriptionKey: "nav.vmlab.description",
+    path: "/vmlab",
+    icon: Cpu,
+  },
+  {
     key: "plugins",
     labelKey: "nav.plugins.label",
     descriptionKey: "nav.plugins.description",
@@ -376,6 +385,7 @@ export function routeFromPath(pathname: string): RouteKey {
   if (pathname.startsWith("/plugins")) return "plugins";
   if (pathname.startsWith("/deployments")) return "deployments";
   if (pathname.startsWith("/apps")) return "apps";
+  if (pathname.startsWith("/vmlab")) return "vmlab";
   return "dashboard";
 }
 

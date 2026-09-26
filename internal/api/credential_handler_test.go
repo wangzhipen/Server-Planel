@@ -23,6 +23,7 @@ func (credentialReaderStub) Public() ([]credentials.Public, error) {
 		ID:          "database-prod",
 		Username:    "db-admin",
 		HasPassword: true,
+		HasPrivateKey: true,
 	}}, nil
 }
 
@@ -33,7 +34,7 @@ func TestCredentialHandlerReturnsMetadataWithoutSecrets(t *testing.T) {
 	record := httptest.NewRecorder()
 	engine.ServeHTTP(record, httptest.NewRequest(http.MethodGet, "/api/v8/credentials", nil))
 	body := record.Body.String()
-	if record.Code != http.StatusOK || !strings.Contains(body, "database-prod") || !strings.Contains(body, "db-admin") || !strings.Contains(body, "configured") {
+	if record.Code != http.StatusOK || !strings.Contains(body, "database-prod") || !strings.Contains(body, "db-admin") || !strings.Contains(body, "configured") || !strings.Contains(body, `"hasPrivateKey":true`) {
 		t.Fatalf("credential response=%d %s", record.Code, body)
 	}
 	for _, secret := range []string{"password", "private-key", "apiKey", "token"} {

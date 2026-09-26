@@ -79,6 +79,7 @@ LDFLAGS="-X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.Build
   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o "$OUT_NATIVE/server-panel" ./cmd/panel
   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o "$OUT_NATIVE/server-panel-agent" ./cmd/agent
   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$OUT_NATIVE/server-panel-docker-broker" ./cmd/docker-broker
+  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$OUT_NATIVE/server-panel-vm-executor" ./cmd/vm-executor
   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$OUT_NATIVE/server-panel-migrate" ./cmd/panel-migrate
   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$OUT_NATIVE/server-panel-admin" ./cmd/panel-admin
   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$OUT_NATIVE/server-panelctl" ./cmd/panelctl
@@ -87,19 +88,23 @@ LDFLAGS="-X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.Build
 mkdir -p "$OUT_POSIX/deploy/agent" "$OUT_POSIX/deploy/systemd"
 cp "$SOURCE_POSIX/deploy/agent/install-docker-broker.sh" "$OUT_POSIX/deploy/agent/"
 cp "$SOURCE_POSIX/deploy/systemd/server-panel-docker-broker.service" "$OUT_POSIX/deploy/systemd/"
+cp "$SOURCE_POSIX/deploy/agent/install-vm-executor.sh" "$OUT_POSIX/deploy/agent/"
+cp "$SOURCE_POSIX/deploy/systemd/server-panel-vm-executor.service" "$OUT_POSIX/deploy/systemd/"
 # Git archive honors autocrlf on Windows-compatible builders. Keep executable
 # deployment scripts portable when the release is extracted on Linux.
 sed -i 's/\r$//' "$OUT_POSIX/deploy/agent/install-docker-broker.sh"
+sed -i 's/\r$//' "$OUT_POSIX/deploy/agent/install-vm-executor.sh"
 
 (
   cd "$OUT_POSIX"
-  sha256sum server-panel server-panel-agent server-panel-docker-broker server-panel-migrate server-panel-admin server-panelctl > SHA256SUMS
+  sha256sum server-panel server-panel-agent server-panel-docker-broker server-panel-vm-executor server-panel-migrate server-panel-admin server-panelctl > SHA256SUMS
   sha256sum -c SHA256SUMS
 )
 printf '%s\n' "$VERSION" > "$OUT_POSIX/VERSION"
-printf '{"version":"%s","commit":"%s","buildTime":"%s","binaryHash":"%s","agentBinaryHash":"%s","dockerBrokerHash":"%s","frontendHash":"%s","contractHash":"%s","featureManifestHash":"%s","schemaVersion":%s,"postgresSchemaHash":"%s","agentProtocol":"v8"}\n' \
+printf '{"version":"%s","commit":"%s","buildTime":"%s","binaryHash":"%s","agentBinaryHash":"%s","dockerBrokerHash":"%s","vmExecutorHash":"%s","frontendHash":"%s","contractHash":"%s","featureManifestHash":"%s","schemaVersion":%s,"postgresSchemaHash":"%s","agentProtocol":"v8"}\n' \
   "$VERSION" "$COMMIT" "$BUILD_TIME" "$(sha256sum "$OUT_POSIX/server-panel" | awk '{print $1}')" \
   "$(sha256sum "$OUT_POSIX/server-panel-agent" | awk '{print $1}')" "$(sha256sum "$OUT_POSIX/server-panel-docker-broker" | awk '{print $1}')" \
+  "$(sha256sum "$OUT_POSIX/server-panel-vm-executor" | awk '{print $1}')" \
   "$FRONTEND_HASH" "$CONTRACT_HASH" "$FEATURE_HASH" "$SCHEMA_VERSION" "$SCHEMA_HASH" \
   > "$OUT_POSIX/release-manifest.json"
 

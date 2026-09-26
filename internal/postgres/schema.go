@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const CurrentSchemaVersion = 19
+const CurrentSchemaVersion = 22
 
 // ApplySchema applies the checked-in schema in a single transaction. The
 // schema file is trusted application code; user values are never interpolated

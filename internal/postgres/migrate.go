@@ -61,6 +61,7 @@ var CoreTableOrder = []string{
 	"host_platform_snapshots", "licenses", "plugins", "mcp_connectors", "automation_workflows", "automation_runs",
 	"v88_backup_storage", "v88_backup_artifacts", "v88_backup_policies", "v88_backup_jobs", "v88_restore_jobs",
 	"app_templates", "app_template_versions", "app_instances", "app_instance_configs", "app_instance_secrets", "app_deployments", "app_operation_leases",
+	"vmlab_capacity", "vmlab_images", "vmlab_networks", "vmlab_instances", "vmlab_ip_leases", "vmlab_disks", "vmlab_operations",
 }
 
 var migrationColumns = map[string][]string{
@@ -147,6 +148,13 @@ var migrationColumns = map[string][]string{
 	"app_instance_secrets":          {"instance_id", "key", "ciphertext", "updated_at"},
 	"app_deployments":               {"id", "instance_id", "task_id", "operation", "from_version", "to_version", "status", "error", "created_at", "updated_at"},
 	"app_operation_leases":          {"instance_id", "owner", "operation", "version", "lease_until", "updated_at"},
+	"vmlab_capacity":                {"id", "cpu_total", "cpu_host_reserve", "cpu_committed", "memory_total_bytes", "memory_host_reserve_bytes", "memory_committed_bytes", "disk_total_bytes", "disk_host_reserve_bytes", "disk_committed_bytes", "measured_at", "updated_at"},
+	"vmlab_images":                  {"id", "distribution", "version", "architecture", "format", "source_url", "sha256", "minimum_disk_bytes", "seed_format", "state", "bytes_downloaded", "bytes_total", "cached_path", "verified_at", "created_at", "updated_at"},
+	"vmlab_networks":                {"id", "cidr", "gateway", "pool_start", "pool_end", "state", "domain_name", "last_checked_at", "check_reason", "created_at", "updated_at"},
+	"vmlab_instances":               {"id", "user_id", "host_id", "task_id", "name", "image_id", "vcpu", "memory_bytes", "disk_bytes", "network_id", "ipv4", "credential_id", "username", "ssh_host_key", "ssh_host_key_private_enc", "state", "reason", "idempotency_key", "config_hash", "config_json", "created_at", "updated_at"},
+	"vmlab_ip_leases":               {"network_id", "address", "instance_id", "state", "created_at"},
+	"vmlab_disks":                   {"id", "instance_id", "kind", "label", "format", "logical_bytes", "path_key", "backing_image_id", "state", "retained", "created_at", "updated_at"},
+	"vmlab_operations":              {"id", "instance_id", "task_id", "operation", "idempotency_key", "phase", "checkpoint", "state", "payload_json", "reason", "created_at", "updated_at"},
 }
 
 // OpenSQLiteSource opens the historical database read-only. No migration
@@ -447,7 +455,7 @@ func isTimestampColumn(column string) bool {
 
 func ownershipColumnCount(table string) int {
 	switch table {
-	case "users", "tasks", "audit_events", "notifications", "ai_conversations", "ai_conversation_summaries", "ai_messages", "ai_usage_records", "ai_memory_entries", "ai_tool_runs", "ai_execution_plans", "user_host_access", "user_host_permissions", "sessions", "provider_capability_overrides", "software_tasks", "deployment_tasks", "health_checks", "automation_runs", "v88_backup_jobs":
+	case "users", "tasks", "audit_events", "notifications", "ai_conversations", "ai_conversation_summaries", "ai_messages", "ai_usage_records", "ai_memory_entries", "ai_tool_runs", "ai_execution_plans", "user_host_access", "user_host_permissions", "sessions", "provider_capability_overrides", "software_tasks", "deployment_tasks", "health_checks", "automation_runs", "v88_backup_jobs", "vmlab_instances":
 		return 1
 	default:
 		return 0
@@ -474,6 +482,7 @@ var ownershipQueries = map[string]string{
 	"health_checks":                 `SELECT COUNT(*) FROM health_checks h LEFT JOIN users u ON u.id=h.user_id LEFT JOIN hosts host ON host.id=h.host_id WHERE u.id IS NULL OR host.id IS NULL`,
 	"automation_runs":               `SELECT COUNT(*) FROM automation_runs r LEFT JOIN users u ON u.id=r.user_id WHERE u.id IS NULL`,
 	"v88_backup_jobs":               `SELECT COUNT(*) FROM v88_backup_jobs j LEFT JOIN users u ON u.id=j.user_id WHERE u.id IS NULL`,
+	"vmlab_instances":               `SELECT COUNT(*) FROM vmlab_instances vm LEFT JOIN users u ON u.id=vm.user_id LEFT JOIN tasks t ON t.id=vm.task_id LEFT JOIN credentials c ON c.id=vm.credential_id LEFT JOIN vmlab_images i ON i.id=vm.image_id LEFT JOIN vmlab_networks n ON n.id=vm.network_id WHERE u.id IS NULL OR t.id IS NULL OR c.id IS NULL OR i.id IS NULL OR n.id IS NULL`,
 }
 
 func verifyOwnership(ctx context.Context, tx pgx.Tx, table string) error {

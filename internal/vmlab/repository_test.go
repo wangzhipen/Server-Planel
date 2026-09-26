@@ -1,0 +1,419 @@
+package vmlab
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	_ "modernc.org/sqlite"
+)
+
+func testRepository(t *testing.T) (*PostgresRepository, context.Context) {
+	t.Helper()
+	dsn := fmt.Sprintf("file:vmlab-%d?mode=memory&cache=shared", time.Now().UnixNano())
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(8)
+	t.Cleanup(func() { _ = db.Close() })
+	for _, statement := range []string{
+		`CREATE TABLE vmlab_capacity(id TEXT PRIMARY KEY,cpu_total INTEGER NOT NULL,cpu_host_reserve INTEGER NOT NULL,cpu_committed INTEGER NOT NULL,memory_total_bytes INTEGER NOT NULL,memory_host_reserve_bytes INTEGER NOT NULL,memory_committed_bytes INTEGER NOT NULL,disk_total_bytes INTEGER NOT NULL,disk_host_reserve_bytes INTEGER NOT NULL,disk_committed_bytes INTEGER NOT NULL,measured_at DATETIME NOT NULL,updated_at DATETIME NOT NULL)`,
+		`CREATE TABLE vmlab_images(id TEXT PRIMARY KEY)`,
+		`INSERT INTO vmlab_images(id) VALUES('ubuntu-24.04-minimal-amd64')`,
+		`CREATE TABLE vmlab_networks(id TEXT PRIMARY KEY,cidr TEXT NOT NULL UNIQUE,gateway TEXT NOT NULL,pool_start TEXT NOT NULL,pool_end TEXT NOT NULL,state TEXT NOT NULL,domain_name TEXT NOT NULL UNIQUE,last_checked_at DATETIME,check_reason TEXT NOT NULL DEFAULT '',created_at DATETIME NOT NULL,updated_at DATETIME NOT NULL)`,
+		`CREATE TABLE vmlab_instances(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,host_id TEXT,task_id TEXT NOT NULL,name TEXT NOT NULL,image_id TEXT NOT NULL,vcpu INTEGER NOT NULL,memory_bytes INTEGER NOT NULL,disk_bytes INTEGER NOT NULL,network_id TEXT NOT NULL,ipv4 TEXT,credential_id TEXT NOT NULL,username TEXT NOT NULL,ssh_host_key TEXT NOT NULL DEFAULT '',ssh_host_key_private_enc TEXT NOT NULL DEFAULT '',state TEXT NOT NULL,reason TEXT NOT NULL,idempotency_key TEXT NOT NULL,config_hash TEXT NOT NULL,config_json TEXT NOT NULL,created_at DATETIME NOT NULL,updated_at DATETIME NOT NULL,UNIQUE(user_id,idempotency_key))`,
+		`CREATE TABLE vmlab_ip_leases(network_id TEXT NOT NULL,address TEXT NOT NULL,instance_id TEXT NOT NULL,state TEXT NOT NULL,created_at DATETIME NOT NULL,PRIMARY KEY(network_id,address),UNIQUE(instance_id))`,
+		`CREATE TABLE vmlab_disks(id TEXT PRIMARY KEY,instance_id TEXT NOT NULL,kind TEXT NOT NULL,label TEXT NOT NULL,format TEXT NOT NULL,logical_bytes INTEGER NOT NULL,path_key TEXT NOT NULL UNIQUE,backing_image_id TEXT,state TEXT NOT NULL,retained INTEGER NOT NULL,created_at DATETIME NOT NULL,updated_at DATETIME NOT NULL,UNIQUE(instance_id,label))`,
+		`CREATE TABLE tasks(id TEXT PRIMARY KEY)`,
+		`CREATE TABLE vmlab_operations(id TEXT PRIMARY KEY,instance_id TEXT NOT NULL,task_id TEXT NOT NULL UNIQUE,operation TEXT NOT NULL,idempotency_key TEXT NOT NULL UNIQUE,phase TEXT NOT NULL,checkpoint TEXT NOT NULL DEFAULT '',state TEXT NOT NULL,payload_json TEXT NOT NULL DEFAULT '{}',reason TEXT NOT NULL DEFAULT '',created_at DATETIME NOT NULL,updated_at DATETIME NOT NULL)`,
+	} {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := NewPostgresRepository(db)
+	ctx := context.Background()
+	if _, err := repo.CreateNetwork(ctx, NetworkSpec{ID: "default-nat", CIDR: "10.77.0.0/24", Gateway: "10.77.0.1", PoolStart: "10.77.0.20", PoolEnd: "10.77.0.200"}); err != nil {
+		t.Fatal(err)
+	}
+	capacity := HostCapacity{CPUTotal: 8, CPUHostReserve: 4, MemoryTotalBytes: 16 << 30, MemoryHostReserveBytes: 8 << 30, DiskTotalBytes: 100 << 30, DiskHostReserveBytes: 40 << 30}
+	if err := repo.ObserveCapacity(ctx, capacity, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	return repo, ctx
+}
+
+func TestPowerOperationsReserveCapacitySerializeAndReconcile(t *testing.T) {
+	repo, ctx := testRepository(t)
+	request := testCreateRequest()
+	request.UserID, request.IPv4 = "u1", "10.77.0.25"
+	instanceID := "00000000-0000-4000-8000-000000000025"
+	instance, _, err := repo.ReserveInstance(ctx, testInstance(instanceID, request), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetInstanceState(ctx, instanceID, StateStopped, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.DB.ExecContext(ctx, `UPDATE vmlab_capacity SET cpu_committed=cpu_committed-$1,memory_committed_bytes=memory_committed_bytes-$2 WHERE id='local'`, instance.VCPU, instance.MemoryBytes); err != nil {
+		t.Fatal(err)
+	}
+	startTask := "00000000-0000-4000-8000-000000000125"
+	if _, err := repo.DB.ExecContext(ctx, `INSERT INTO tasks(id) VALUES($1)`, startTask); err != nil {
+		t.Fatal(err)
+	}
+	ownerKey := "u1:start:test-power-start-0001"
+	if _, replayed, err := repo.BeginPowerOperation(ctx, instanceID, startTask, "u1", PowerStart, ownerKey, time.Now().UTC()); err != nil || replayed {
+		t.Fatalf("start claim replayed=%v err=%v", replayed, err)
+	}
+	if _, replayed, err := repo.BeginPowerOperation(ctx, instanceID, startTask, "u1", PowerStart, ownerKey, time.Now().UTC()); err != nil || !replayed {
+		t.Fatalf("idempotent start claim replayed=%v err=%v", replayed, err)
+	}
+	stopTask := "00000000-0000-4000-8000-000000000126"
+	if _, err := repo.DB.ExecContext(ctx, `INSERT INTO tasks(id) VALUES($1)`, stopTask); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := repo.BeginPowerOperation(ctx, instanceID, stopTask, "u1", PowerStop, "u1:stop:test-power-stop-0001", time.Now().UTC()); !errors.Is(err, ErrConflict) {
+		t.Fatalf("competing stop while start is active error=%v, want conflict", err)
+	}
+	if err := repo.FinishPowerOperation(ctx, instanceID, startTask, PowerReady, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if _, replayed, err := repo.BeginPowerOperation(ctx, instanceID, stopTask, "u1", PowerStop, "u1:stop:test-power-stop-0001", time.Now().UTC()); err != nil || replayed {
+		t.Fatalf("stop claim replayed=%v err=%v", replayed, err)
+	}
+	if err := repo.FinishPowerOperation(ctx, instanceID, stopTask, PowerStopped, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.FinishPowerOperation(ctx, instanceID, stopTask, PowerStopped, "", time.Now().UTC()); err != nil {
+		t.Fatalf("repeated durable completion should be idempotent: %v", err)
+	}
+	got, err := repo.GetInstance(ctx, instanceID)
+	if err != nil || got.State != StateStopped {
+		t.Fatalf("instance=%+v err=%v, want stopped", got, err)
+	}
+	capacity, _, err := repo.GetCapacity(ctx)
+	if err != nil || capacity.CPUCommitted != 0 || capacity.MemoryCommittedBytes != 0 || capacity.DiskCommittedBytes != instance.DiskBytes {
+		t.Fatalf("capacity=%+v err=%v; stop should free compute and retain disk commitment", capacity, err)
+	}
+}
+
+func TestPowerOperationRejectsDifferentOwnerAndKeepsAmbiguousClaimActive(t *testing.T) {
+	repo, ctx := testRepository(t)
+	request := testCreateRequest()
+	request.UserID, request.IPv4 = "u1", "10.77.0.26"
+	instanceID := "00000000-0000-4000-8000-000000000026"
+	if _, _, err := repo.ReserveInstance(ctx, testInstance(instanceID, request), request); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.DB.ExecContext(ctx, `UPDATE vmlab_instances SET state=$1 WHERE id=$2`, StateStopped, instanceID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.DB.ExecContext(ctx, `UPDATE vmlab_capacity SET cpu_committed=0,memory_committed_bytes=0 WHERE id='local'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.DB.ExecContext(ctx, `INSERT INTO tasks(id) VALUES($1)`, "00000000-0000-4000-8000-000000000226"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := repo.BeginPowerOperation(ctx, instanceID, "00000000-0000-4000-8000-000000000226", "u2", PowerStart, "u2:start:test-power-deny-0001", time.Now().UTC()); !errors.Is(err, hosts.ErrDenied) {
+		t.Fatalf("another user's VM operation error=%v, want forbidden", err)
+	}
+}
+
+func testInstance(id string, request CreateRequest) Instance {
+	resources, _ := request.Resources()
+	now := time.Now().UTC()
+	return Instance{ID: id, UserID: request.UserID, TaskID: "task-" + id, Name: request.Name, ImageID: request.ImageID, VCPU: request.VCPU,
+		MemoryBytes: resources.MemoryBytes, DiskBytes: resources.DiskBytes, NetworkID: request.NetworkID, IPv4: request.IPv4,
+		CredentialID: request.CredentialID, Username: request.Username, State: StateReserved, CreatedAt: now, UpdatedAt: now}
+}
+
+func TestReservationIsAtomicAndIdempotent(t *testing.T) {
+	repo, ctx := testRepository(t)
+	request := testCreateRequest()
+	request.UserID, request.IPv4 = "u1", "10.77.0.20"
+	firstID := "00000000-0000-4000-8000-000000000001"
+	first, replayed, err := repo.ReserveInstance(ctx, testInstance(firstID, request), request)
+	if err != nil || replayed || first.ID != firstID || first.State != StateReserved {
+		t.Fatalf("first reservation: instance=%+v replayed=%v err=%v", first, replayed, err)
+	}
+	replayRequest := request
+	replayInstance := testInstance("00000000-0000-4000-8000-000000000002", replayRequest)
+	replay, replayed, err := repo.ReserveInstance(ctx, replayInstance, replayRequest)
+	if err != nil || !replayed || replay.ID != first.ID {
+		t.Fatalf("idempotent replay: instance=%+v replayed=%v err=%v", replay, replayed, err)
+	}
+	conflictingReplay := replayRequest
+	conflictingReplay.MemoryBytes += GiB
+	if _, _, err := repo.ReserveInstance(ctx, testInstance("00000000-0000-4000-8000-000000000003", conflictingReplay), conflictingReplay); !errors.Is(err, ErrConflict) {
+		t.Fatalf("same idempotency key with changed configuration error=%v, want ErrConflict", err)
+	}
+	capacity, _, err := repo.GetCapacity(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if capacity.CPUCommitted != 2 || capacity.MemoryCommittedBytes != 2<<30 || capacity.DiskCommittedBytes != 30<<30 {
+		t.Fatalf("replay charged resources twice: %+v", capacity)
+	}
+	var diskCount int
+	if err := repo.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM vmlab_disks WHERE instance_id=$1`, first.ID).Scan(&diskCount); err != nil || diskCount != 2 {
+		t.Fatalf("system/data disk reservations=%d err=%v", diskCount, err)
+	}
+}
+
+func TestReservationRejectsDuplicateIPAndDoesNotChargeBudget(t *testing.T) {
+	repo, ctx := testRepository(t)
+	first := testCreateRequest()
+	first.UserID, first.IPv4 = "u1", "10.77.0.21"
+	if _, _, err := repo.ReserveInstance(ctx, testInstance("00000000-0000-4000-8000-000000000001", first), first); err != nil {
+		t.Fatal(err)
+	}
+	second := testCreateRequest()
+	second.UserID, second.Name, second.IdempotencyKey, second.IPv4 = "u2", "dev-vm-2", "create-request-2", first.IPv4
+	if _, _, err := repo.ReserveInstance(ctx, testInstance("00000000-0000-4000-8000-000000000002", second), second); !errors.Is(err, ErrConflict) {
+		t.Fatalf("duplicate IP error=%v, want ErrConflict", err)
+	}
+	capacity, _, err := repo.GetCapacity(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if capacity.CPUCommitted != 2 || capacity.DiskCommittedBytes != 30<<30 {
+		t.Fatalf("rejected address reservation changed budget: %+v", capacity)
+	}
+}
+
+func TestReservationAutomaticallyAllocatesUniqueAddresses(t *testing.T) {
+	repo, ctx := testRepository(t)
+	first := testCreateRequest()
+	first.UserID, first.Name, first.IdempotencyKey = "u1", "auto-vm-1", "auto-request-1"
+	firstInstance, replayed, err := repo.ReserveInstance(ctx, testInstance("00000000-0000-4000-8000-000000000011", first), first)
+	if err != nil || replayed || firstInstance.IPv4 != "10.77.0.20" {
+		t.Fatalf("first automatic lease: instance=%+v replayed=%v err=%v", firstInstance, replayed, err)
+	}
+	second := testCreateRequest()
+	second.UserID, second.Name, second.IdempotencyKey = "u2", "auto-vm-2", "auto-request-2"
+	secondInstance, replayed, err := repo.ReserveInstance(ctx, testInstance("00000000-0000-4000-8000-000000000012", second), second)
+	if err != nil || replayed || secondInstance.IPv4 != "10.77.0.21" {
+		t.Fatalf("second automatic lease: instance=%+v replayed=%v err=%v", secondInstance, replayed, err)
+	}
+}
+
+func TestNetworkCreationRejectsOverlappingSubnet(t *testing.T) {
+	repo, ctx := testRepository(t)
+	_, err := repo.CreateNetwork(ctx, NetworkSpec{ID: "overlapping-nat", CIDR: "10.77.0.128/25", Gateway: "10.77.0.129", PoolStart: "10.77.0.130", PoolEnd: "10.77.0.200"})
+	if !errors.Is(err, ErrConflict) {
+		t.Fatalf("overlapping network error=%v, want ErrConflict", err)
+	}
+	items, err := repo.ListNetworks(ctx)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("overlap rejection persisted a network: items=%+v err=%v", items, err)
+	}
+}
+
+func TestReservationReleaseKeepsOrDeletesDiskCommitmentAtomically(t *testing.T) {
+	repo, ctx := testRepository(t)
+	request := testCreateRequest()
+	request.UserID, request.IPv4 = "u1", "10.77.0.31"
+	instanceID := "00000000-0000-4000-8000-000000000031"
+	if _, _, err := repo.ReserveInstance(ctx, testInstance(instanceID, request), request); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetInstanceState(ctx, instanceID, StateFailed, "safe preflight failure", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetInstanceState(ctx, instanceID, StateDeleting, "retained disk delete", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.ReleaseReservation(ctx, instanceID, true); err != nil {
+		t.Fatal(err)
+	}
+	capacity, _, err := repo.GetCapacity(ctx)
+	if err != nil || capacity.CPUCommitted != 0 || capacity.MemoryCommittedBytes != 0 || capacity.DiskCommittedBytes != 30<<30 {
+		t.Fatalf("retained disks should hold only disk commitment: capacity=%+v err=%v", capacity, err)
+	}
+	var retained int
+	if err := repo.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM vmlab_disks WHERE instance_id=$1 AND retained=1 AND state='retained'`, instanceID).Scan(&retained); err != nil || retained != 2 {
+		t.Fatalf("retained disk metadata count=%d err=%v", retained, err)
+	}
+	if err := repo.ReleaseReservation(ctx, instanceID, true); err != nil {
+		t.Fatalf("releasing stopped compute twice must be idempotent: %v", err)
+	}
+	if err := repo.ReleaseReservation(ctx, instanceID, false); !errors.Is(err, ErrConflict) {
+		t.Fatalf("full teardown must require a deleting state after independent executor verification, got %v", err)
+	}
+	if err := repo.SetInstanceState(ctx, instanceID, StateDeleting, "full teardown verified", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.ReleaseReservation(ctx, instanceID, false); err != nil {
+		t.Fatal(err)
+	}
+	capacity, _, err = repo.GetCapacity(ctx)
+	if err != nil || capacity.CPUCommitted != 0 || capacity.MemoryCommittedBytes != 0 || capacity.DiskCommittedBytes != 0 {
+		t.Fatalf("full teardown should return all commitment: capacity=%+v err=%v", capacity, err)
+	}
+	var remaining int
+	if err := repo.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM vmlab_disks WHERE instance_id=$1`, instanceID).Scan(&remaining); err != nil || remaining != 0 {
+		t.Fatalf("disk metadata remained after verified teardown: count=%d err=%v", remaining, err)
+	}
+	if _, err := repo.GetInstance(ctx, instanceID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("full teardown must remove the VM record only after verification; err=%v", err)
+	}
+}
+
+func TestDeleteLifecycleRetainsOrPurgesOnlyAfterVerifiedOutcome(t *testing.T) {
+	repo, ctx := testRepository(t)
+	request := testCreateRequest()
+	request.UserID, request.IPv4 = "u-delete", "10.77.0.41"
+	instanceID := "00000000-0000-4000-8000-000000000041"
+	instance, _, err := repo.ReserveInstance(ctx, testInstance(instanceID, request), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetInstanceState(ctx, instanceID, StateReady, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	const retainTask = "00000000-0000-4000-8000-000000000141"
+	if _, err := repo.DB.ExecContext(ctx, `INSERT INTO tasks(id) VALUES($1)`, retainTask); err != nil {
+		t.Fatal(err)
+	}
+	if _, replayed, err := repo.BeginDeleteOperation(ctx, instanceID, retainTask, "u-delete", DeleteKeepDisks, "delete-retain-0001", time.Now().UTC()); err != nil || replayed {
+		t.Fatalf("begin retained deletion replayed=%v err=%v", replayed, err)
+	}
+	if err := repo.FinishDeleteOperation(ctx, instanceID, retainTask, DeleteUnknown, "executor disconnected", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	capacity, _, err := repo.GetCapacity(ctx)
+	if err != nil || capacity.CPUCommitted != instance.VCPU || capacity.MemoryCommittedBytes != instance.MemoryBytes || capacity.DiskCommittedBytes != instance.DiskBytes {
+		t.Fatalf("unverified deletion must retain all resource commitments: %+v err=%v", capacity, err)
+	}
+	if _, _, err := repo.BeginDeleteOperation(ctx, instanceID, "00000000-0000-4000-8000-000000000142", "u-delete", DeleteKeepDisks, "delete-retain-0002", time.Now().UTC()); !errors.Is(err, ErrConflict) {
+		t.Fatalf("orphaned VM must not be destructively retried without reconciliation; err=%v", err)
+	}
+	if _, err := repo.DB.ExecContext(ctx, `UPDATE vmlab_instances SET state=$1 WHERE id=$2`, StateDeleting, instanceID); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.FinishDeleteOperation(ctx, instanceID, retainTask, DeleteRetained, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	retained, err := repo.GetInstance(ctx, instanceID)
+	if err != nil || retained.State != StateRetained {
+		t.Fatalf("retained instance=%+v err=%v", retained, err)
+	}
+	capacity, _, err = repo.GetCapacity(ctx)
+	if err != nil || capacity.CPUCommitted != 0 || capacity.MemoryCommittedBytes != 0 || capacity.DiskCommittedBytes != instance.DiskBytes {
+		t.Fatalf("retained deletion should release compute but keep storage: %+v err=%v", capacity, err)
+	}
+	var leases, retainedDisks int
+	if err := repo.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM vmlab_ip_leases WHERE instance_id=$1`, instanceID).Scan(&leases); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM vmlab_disks WHERE instance_id=$1 AND retained=1 AND state='retained'`, instanceID).Scan(&retainedDisks); err != nil {
+		t.Fatal(err)
+	}
+	if leases != 0 || retainedDisks != 2 {
+		t.Fatalf("retained deletion leases=%d retainedDisks=%d; want 0 and 2", leases, retainedDisks)
+	}
+	if err := repo.FinishDeleteOperation(ctx, instanceID, retainTask, DeleteRetained, "", time.Now().UTC()); err != nil {
+		t.Fatalf("same verified outcome should be idempotent: %v", err)
+	}
+	if err := repo.FinishDeleteOperation(ctx, instanceID, retainTask, DeletePurged, "", time.Now().UTC()); !errors.Is(err, ErrConflict) {
+		t.Fatalf("settled retained operation must reject a conflicting purge outcome, got %v", err)
+	}
+
+	const purgeTask = "00000000-0000-4000-8000-000000000143"
+	if _, err := repo.DB.ExecContext(ctx, `INSERT INTO tasks(id) VALUES($1)`, purgeTask); err != nil {
+		t.Fatal(err)
+	}
+	if _, replayed, err := repo.BeginDeleteOperation(ctx, instanceID, purgeTask, "u-delete", DeletePurge, "delete-purge-0001", time.Now().UTC()); err != nil || replayed {
+		t.Fatalf("begin purge replayed=%v err=%v", replayed, err)
+	}
+	if err := repo.FinishDeleteOperation(ctx, instanceID, purgeTask, DeletePurged, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	capacity, _, err = repo.GetCapacity(ctx)
+	if err != nil || capacity.CPUCommitted != 0 || capacity.MemoryCommittedBytes != 0 || capacity.DiskCommittedBytes != 0 {
+		t.Fatalf("verified purge should release all commitments: %+v err=%v", capacity, err)
+	}
+	deleted, err := repo.GetInstance(ctx, instanceID)
+	if err != nil || deleted.State != StateDeleted {
+		t.Fatalf("purged VM tombstone=%+v err=%v", deleted, err)
+	}
+	if err := repo.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM vmlab_disks WHERE instance_id=$1`, instanceID).Scan(&retainedDisks); err != nil || retainedDisks != 0 {
+		t.Fatalf("purged disk metadata count=%d err=%v", retainedDisks, err)
+	}
+	if err := repo.FinishDeleteOperation(ctx, instanceID, purgeTask, DeleteRetained, "", time.Now().UTC()); !errors.Is(err, ErrConflict) {
+		t.Fatalf("settled purged operation must reject a conflicting retain outcome, got %v", err)
+	}
+}
+
+func TestCancelDeleteOperationRequiresInstanceCompareAndSet(t *testing.T) {
+	repo, ctx := testRepository(t)
+	request := testCreateRequest()
+	request.UserID, request.IPv4 = "u-cancel-delete", "10.77.0.51"
+	instanceID := "00000000-0000-4000-8000-000000000051"
+	if _, _, err := repo.ReserveInstance(ctx, testInstance(instanceID, request), request); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetInstanceState(ctx, instanceID, StateReady, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	const taskID = "00000000-0000-4000-8000-000000000151"
+	if _, err := repo.DB.ExecContext(ctx, `INSERT INTO tasks(id) VALUES($1)`, taskID); err != nil {
+		t.Fatal(err)
+	}
+	if _, replayed, err := repo.BeginDeleteOperation(ctx, instanceID, taskID, request.UserID, DeleteKeepDisks, "delete-cancel-0001", time.Now().UTC()); err != nil || replayed {
+		t.Fatalf("begin delete replayed=%v err=%v", replayed, err)
+	}
+	if err := repo.SetInstanceState(ctx, instanceID, StateOrphaned, "state changed while queued", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.CancelDeleteOperation(ctx, instanceID, taskID, time.Now().UTC()); !errors.Is(err, ErrConflict) {
+		t.Fatalf("cancel must fail if the expected deleting state changed, got %v", err)
+	}
+	activeTask, _, err := repo.ActiveDeleteOperation(ctx, instanceID)
+	if err != nil || activeTask != taskID {
+		t.Fatalf("failed cancellation must preserve active operation: task=%q err=%v", activeTask, err)
+	}
+}
+
+func TestConcurrentReservationsCannotExceedCommittedBudget(t *testing.T) {
+	repo, ctx := testRepository(t)
+	const count = 12
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	success := 0
+	for n := 0; n < count; n++ {
+		wg.Add(1)
+		go func(index int) {
+			defer wg.Done()
+			request := testCreateRequest()
+			request.UserID = fmt.Sprintf("u-%d", index)
+			request.Name = fmt.Sprintf("vm-%d", index)
+			request.IdempotencyKey = fmt.Sprintf("create-request-%d", index)
+			instance := testInstance(fmt.Sprintf("00000000-0000-4000-8000-%012d", index+1), request)
+			_, _, err := repo.ReserveInstance(ctx, instance, request)
+			if err == nil {
+				mu.Lock()
+				success++
+				mu.Unlock()
+			}
+		}(n)
+	}
+	wg.Wait()
+	capacity, _, err := repo.GetCapacity(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if success > 2 || capacity.CPUCommitted > 4 || capacity.MemoryCommittedBytes > 8<<30 || capacity.DiskCommittedBytes > 60<<30 {
+		t.Fatalf("concurrent requests oversubscribed capacity: accepted=%d capacity=%+v", success, capacity)
+	}
+	if success != 2 {
+		t.Fatalf("only two reservations fit; got %d (first contention error may need bounded retry)", success)
+	}
+}

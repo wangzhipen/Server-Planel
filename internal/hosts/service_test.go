@@ -41,6 +41,22 @@ func TestServiceUpdateAndDeletePreserveStableID(t *testing.T) {
 	}
 }
 
+func TestServiceProtectsVMLabManagedHostRecords(t *testing.T) {
+	const managedHostID = "host-vm-11111111-1111-4111-8111-111111111111"
+	store := NewMemoryRepository(Host{ID: managedHostID, Name: "VM workspace", Address: "192.0.2.50", ConnectionMode: "agent", Enabled: true})
+	service := NewService(store)
+
+	if _, err := service.Update(context.Background(), managedHostID, Host{Name: "changed", Address: "192.0.2.51", ConnectionMode: "agent"}); !errors.Is(err, ErrManagedHost) {
+		t.Fatalf("managed VM host update error = %v, want ErrManagedHost", err)
+	}
+	if err := service.Delete(context.Background(), managedHostID); !errors.Is(err, ErrManagedHost) {
+		t.Fatalf("managed VM host delete error = %v, want ErrManagedHost", err)
+	}
+	if _, err := store.Get(managedHostID); err != nil {
+		t.Fatalf("generic host operations changed the VM-owned host record: %v", err)
+	}
+}
+
 func TestServiceRejectsDuplicateExplicitID(t *testing.T) {
 	store := NewMemoryRepository(Host{ID: "explicit-id", Name: "Existing", Address: "192.0.2.10", ConnectionMode: "agent", Enabled: true})
 	service := NewService(store)

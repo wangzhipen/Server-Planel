@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS settings (key text PRIMARY KEY, value text NOT NULL, 
 CREATE TABLE IF NOT EXISTS prometheus_configs (id text PRIMARY KEY, mode text NOT NULL, url text NOT NULL, config_json jsonb NOT NULL, enabled boolean NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS alert_rules (id text PRIMARY KEY, name text NOT NULL, host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, metric text NOT NULL, operator text NOT NULL, threshold numeric NOT NULL, severity text NOT NULL, enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS schema_version (version integer PRIMARY KEY, applied_at timestamptz NOT NULL);
-INSERT INTO schema_version(version, applied_at) VALUES (19, now()) ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_version(version, applied_at) VALUES (22, now()) ON CONFLICT (version) DO NOTHING;
 COMMIT;
 
 
@@ -378,6 +378,75 @@ CREATE TABLE IF NOT EXISTS app_operation_leases (
  instance_id text PRIMARY KEY REFERENCES app_instances(id) ON DELETE CASCADE, owner text NOT NULL,
  operation text NOT NULL, version bigint NOT NULL, lease_until timestamptz NOT NULL, updated_at timestamptz NOT NULL
 );
+-- V1.1 single-host Virtual Machine Lab. The VM data itself is always outside
+-- the release tree; these rows track ownership and committed capacity only.
+CREATE TABLE IF NOT EXISTS vmlab_capacity (
+ id text PRIMARY KEY CHECK(id='local'), cpu_total integer NOT NULL CHECK(cpu_total>=0),
+ cpu_host_reserve integer NOT NULL CHECK(cpu_host_reserve>=0), cpu_committed integer NOT NULL DEFAULT 0 CHECK(cpu_committed>=0),
+ memory_total_bytes bigint NOT NULL CHECK(memory_total_bytes>=0), memory_host_reserve_bytes bigint NOT NULL CHECK(memory_host_reserve_bytes>=0),
+ memory_committed_bytes bigint NOT NULL DEFAULT 0 CHECK(memory_committed_bytes>=0),
+ disk_total_bytes bigint NOT NULL CHECK(disk_total_bytes>=0), disk_host_reserve_bytes bigint NOT NULL CHECK(disk_host_reserve_bytes>=0),
+ disk_committed_bytes bigint NOT NULL DEFAULT 0 CHECK(disk_committed_bytes>=0),
+ measured_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS vmlab_images (
+ id text PRIMARY KEY, distribution text NOT NULL, version text NOT NULL, architecture text NOT NULL,
+ format text NOT NULL CHECK(format='qcow2'), source_url text NOT NULL, sha256 text NOT NULL,
+ minimum_disk_bytes bigint NOT NULL CHECK(minimum_disk_bytes>0), seed_format text NOT NULL,
+ state text NOT NULL CHECK(state IN ('catalogue','downloading','verified','failed')),
+ bytes_downloaded bigint NOT NULL DEFAULT 0 CHECK(bytes_downloaded>=0), bytes_total bigint,
+ cached_path text NOT NULL DEFAULT '', verified_at timestamptz, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS vmlab_networks (
+ id text PRIMARY KEY, cidr text NOT NULL UNIQUE, gateway text NOT NULL, pool_start text NOT NULL, pool_end text NOT NULL,
+ state text NOT NULL CHECK(state IN ('planned','ready','degraded','disabled')),
+ domain_name text NOT NULL UNIQUE, last_checked_at timestamptz, check_reason text NOT NULL DEFAULT '',
+ created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS vmlab_instances (
+ id text PRIMARY KEY, user_id text NOT NULL REFERENCES users(id), host_id text,
+ task_id text NOT NULL UNIQUE REFERENCES tasks(id), name text NOT NULL, image_id text NOT NULL REFERENCES vmlab_images(id),
+ vcpu integer NOT NULL CHECK(vcpu>0), memory_bytes bigint NOT NULL CHECK(memory_bytes>0), disk_bytes bigint NOT NULL CHECK(disk_bytes>0),
+ network_id text NOT NULL REFERENCES vmlab_networks(id), ipv4 text, credential_id text NOT NULL REFERENCES credentials(id),
+ username text NOT NULL, ssh_host_key text NOT NULL DEFAULT '', ssh_host_key_private_enc text NOT NULL DEFAULT '', state text NOT NULL CHECK(state IN ('reserved','provisioning','running','ready','stopped','failed','deleting','orphaned')),
+ reason text NOT NULL DEFAULT '', idempotency_key text NOT NULL, config_hash text NOT NULL, config_json jsonb NOT NULL,
+ created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL,
+ UNIQUE(user_id,idempotency_key), UNIQUE(name)
+);
+ALTER TABLE vmlab_instances ADD COLUMN IF NOT EXISTS ssh_host_key text NOT NULL DEFAULT '';
+ALTER TABLE vmlab_instances ADD COLUMN IF NOT EXISTS ssh_host_key_private_enc text NOT NULL DEFAULT '';
+DO $$
+DECLARE state_check text;
+BEGIN
+ SELECT pg_get_constraintdef(oid) INTO state_check FROM pg_constraint
+  WHERE conrelid='vmlab_instances'::regclass AND conname='vmlab_instances_state_check';
+ IF state_check IS NULL OR position('retained' in state_check)=0 OR position('deleted' in state_check)=0 THEN
+  ALTER TABLE vmlab_instances DROP CONSTRAINT IF EXISTS vmlab_instances_state_check;
+  ALTER TABLE vmlab_instances ADD CONSTRAINT vmlab_instances_state_check
+   CHECK(state IN ('reserved','provisioning','running','ready','stopped','failed','deleting','orphaned','retained','deleted'));
+ END IF;
+END $$;
+CREATE TABLE IF NOT EXISTS vmlab_ip_leases (
+ network_id text NOT NULL REFERENCES vmlab_networks(id), address text NOT NULL,
+ instance_id text NOT NULL UNIQUE REFERENCES vmlab_instances(id), state text NOT NULL CHECK(state IN ('reserved','active','orphaned')),
+ created_at timestamptz NOT NULL, PRIMARY KEY(network_id,address)
+);
+CREATE TABLE IF NOT EXISTS vmlab_disks (
+ id text PRIMARY KEY, instance_id text NOT NULL REFERENCES vmlab_instances(id), kind text NOT NULL CHECK(kind IN ('system','data')),
+ label text NOT NULL, format text NOT NULL CHECK(format='qcow2'), logical_bytes bigint NOT NULL CHECK(logical_bytes>0),
+ path_key text NOT NULL UNIQUE, backing_image_id text REFERENCES vmlab_images(id), state text NOT NULL,
+ retained boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL,
+ UNIQUE(instance_id,label)
+);
+CREATE TABLE IF NOT EXISTS vmlab_operations (
+ id text PRIMARY KEY, instance_id text NOT NULL REFERENCES vmlab_instances(id), task_id text NOT NULL UNIQUE REFERENCES tasks(id),
+ operation text NOT NULL CHECK(operation IN ('create','start','stop','delete','retain-delete')),
+ idempotency_key text NOT NULL UNIQUE, phase text NOT NULL, checkpoint text NOT NULL DEFAULT '',
+ state text NOT NULL, payload_json jsonb NOT NULL DEFAULT '{}'::jsonb, reason text NOT NULL DEFAULT '',
+ created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS vmlab_instances_user_updated ON vmlab_instances(user_id,updated_at DESC);
+CREATE INDEX IF NOT EXISTS vmlab_operations_recovery ON vmlab_operations(state,updated_at);
 -- AI memory/context additions are forward-compatible with existing V1.1 data.
 ALTER TABLE ai_memory_entries ADD COLUMN IF NOT EXISTS scope_id text NOT NULL DEFAULT '';
 ALTER TABLE ai_memory_entries ADD COLUMN IF NOT EXISTS memory_type text NOT NULL DEFAULT 'fact';
@@ -404,6 +473,6 @@ CREATE TABLE IF NOT EXISTS ai_conversation_summaries (
  UNIQUE(user_id, conversation_id)
 );
 CREATE INDEX IF NOT EXISTS ai_summary_user_updated ON ai_conversation_summaries(user_id, updated_at DESC);
-INSERT INTO schema_version(version, applied_at) VALUES (19, now())
+INSERT INTO schema_version(version, applied_at) VALUES (22, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;

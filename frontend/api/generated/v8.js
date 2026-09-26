@@ -158,6 +158,18 @@
   function enableBackupPolicy(policyID, options) { return request(pathWithID("/api/v8/backups/policies/{policyId}/enable", "{policyId}", policyID), Object.assign({}, options, { method: "POST" })); }
   function disableBackupPolicy(policyID, options) { return request(pathWithID("/api/v8/backups/policies/{policyId}/disable", "{policyId}", policyID), Object.assign({}, options, { method: "POST" })); }
   function listBackupStorage(options) { return request("/api/v8/backups/storage", options); }
+  function listVMLabImages(options) { return request("/api/v8/vmlab/images", options); }
+  function downloadVMLabImage(imageID, options) { return request(pathWithID("/api/v8/vmlab/images/{imageId}/download", "{imageId}", imageID), Object.assign({}, options, { method: "POST" })); }
+  function getVMLabCapacity(options) { return request("/api/v8/vmlab/capacity", options); }
+  function listVMLabNetworks(options) { return request("/api/v8/vmlab/networks", options); }
+  function createVMLabNetwork(payload, options) { return request("/api/v8/vmlab/networks", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function listVMLabInstances(options) { return request("/api/v8/vmlab/instances", options); }
+  function createVMLabInstance(payload, options) { return request("/api/v8/vmlab/instances", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function startVMLabInstance(instanceID, payload, options) { return request(pathWithID("/api/v8/vmlab/instances/{instanceId}/start", "{instanceId}", instanceID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function stopVMLabInstance(instanceID, payload, options) { return request(pathWithID("/api/v8/vmlab/instances/{instanceId}/stop", "{instanceId}", instanceID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function reconcileVMLabInstance(instanceID, options) { return request(pathWithID("/api/v8/vmlab/instances/{instanceId}/reconcile", "{instanceId}", instanceID), Object.assign({}, options, { method: "POST" })); }
+  function deleteVMLabInstance(instanceID, payload, options) { return request(pathWithID("/api/v8/vmlab/instances/{instanceId}/delete", "{instanceId}", instanceID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function manageVMLabWorkspaceHost(instanceID, payload, options) { return request(pathWithID("/api/v8/vmlab/instances/{instanceId}/workspace-host", "{instanceId}", instanceID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function listAIProviders(options) { return request("/api/v8/ai/providers", options); }
   function createAIProvider(payload, options) { return request("/api/v8/ai/providers", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function updateAIProvider(providerID, payload, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}", "{providerId}", providerID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
@@ -289,6 +301,7 @@
     getBackupOverview: getBackupOverview, listBackupArtifacts: listBackupArtifacts, getBackupArtifact: getBackupArtifact, downloadBackupArtifact: downloadBackupArtifact, createBackupArtifact: createBackupArtifact, verifyBackupArtifact: verifyBackupArtifact, deleteBackupArtifact: deleteBackupArtifact,
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
-    contractHash: "0740337b551eaf2e9e924673d7f9e8b80c8cc8b605d85f9cccb3368421e553a5"
+    listVMLabImages: listVMLabImages, downloadVMLabImage: downloadVMLabImage, getVMLabCapacity: getVMLabCapacity, listVMLabNetworks: listVMLabNetworks, createVMLabNetwork: createVMLabNetwork, listVMLabInstances: listVMLabInstances, createVMLabInstance: createVMLabInstance, startVMLabInstance: startVMLabInstance, stopVMLabInstance: stopVMLabInstance, reconcileVMLabInstance: reconcileVMLabInstance, deleteVMLabInstance: deleteVMLabInstance, manageVMLabWorkspaceHost: manageVMLabWorkspaceHost,
+    contractHash: "1e66f12d52abb6272c53853356eec243fabfd3207720b00d441e867f453ce07f"
   });
 })(globalThis);

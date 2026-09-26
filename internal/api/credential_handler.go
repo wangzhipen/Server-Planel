@@ -66,9 +66,10 @@ func (h *CredentialHandler) List(c *gin.Context) {
 	public := make([]gin.H, 0, len(items))
 	for _, item := range items {
 		public = append(public, gin.H{
-			"id":          item.ID,
-			"displayName": item.Username,
-			"configured":  item.HasPassword || item.HasPrivateKey,
+			"id":            item.ID,
+			"displayName":   item.Username,
+			"configured":    item.HasPassword || item.HasPrivateKey,
+			"hasPrivateKey": item.HasPrivateKey,
 		})
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "credentials": public})
@@ -153,5 +154,5 @@ func (h *CredentialHandler) Delete(c *gin.Context) {
 }
 
 func publicCredential(item credentials.Public) generated.V8CredentialPublic {
-	return generated.V8CredentialPublic{ID: item.ID, DisplayName: item.Username, Configured: item.HasPassword || item.HasPrivateKey}
+	return generated.V8CredentialPublic{ID: item.ID, DisplayName: item.Username, Configured: item.HasPassword || item.HasPrivateKey, HasPrivateKey: item.HasPrivateKey}
 }

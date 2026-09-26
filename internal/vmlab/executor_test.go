@@ -1,0 +1,155 @@
+package vmlab
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"golang.org/x/crypto/ssh"
+)
+
+func validProvisionSpec(t *testing.T) ProvisionSpec {
+	t.Helper()
+	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publicKey, err := ssh.NewPublicKey(privateKey.Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostPrivateKey, _, err := newSSHHostKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ProvisionSpec{
+		InstanceID: "00000000-0000-4000-8000-000000000001", Name: "test-vm-1", ImageID: UbuntuMinimalImageID,
+		VCPU: 2, MemoryBytes: 2 * GiB, SystemDiskSize: 20 * GiB,
+		DataDisks: []DataDisk{{SizeBytes: 10 * GiB, Filesystem: "ext4", MountPoint: "/srv/data"}},
+		Network:   NetworkSpec{ID: "nat-test", CIDR: "10.76.0.0/24", Gateway: "10.76.0.1", PoolStart: "10.76.0.20", PoolEnd: "10.76.0.200"},
+		IPv4:      "10.76.0.25", Username: "ubuntu", AuthorizedKey: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(publicKey))), SSHHostPrivateKey: hostPrivateKey,
+	}
+}
+
+func TestExecutorProtocolRejectsCommandsPathsAndPrivateCredentials(t *testing.T) {
+	valid := validProvisionSpec(t)
+	if err := valid.Validate(); err != nil {
+		t.Fatalf("valid provision spec failed its own validation: %v", err)
+	}
+	request := ExecutorRequest{Operation: ExecutorProvision, Instance: &valid}
+	if err := request.Validate(); err != nil {
+		t.Fatalf("valid structured provision rejected: %v", err)
+	}
+	encoded, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"password", "domainXML", "hostPath", "command"} {
+		if strings.Contains(strings.ToLower(string(encoded)), strings.ToLower(forbidden)) {
+			t.Fatalf("executor request leaked or accepted forbidden field %q: %s", forbidden, encoded)
+		}
+	}
+	if err := (ExecutorRequest{Operation: "shell", Instance: &valid}).Validate(); err == nil {
+		t.Fatal("arbitrary executor operation was accepted")
+	}
+	valid.Name = "../../host"
+	if err := (ExecutorRequest{Operation: ExecutorProvision, Instance: &valid}).Validate(); err == nil {
+		t.Fatal("unsafe instance name was accepted")
+	}
+	valid = validProvisionSpec(t)
+	valid.AuthorizedKey = "-----BEGIN OPENSSH PRIVATE KEY----- secret"
+	if err := (ExecutorRequest{Operation: ExecutorProvision, Instance: &valid}).Validate(); err == nil {
+		t.Fatal("private key material was accepted as the guest public key")
+	}
+}
+
+func TestExecutorRequestRejectsOutOfPoolIPAndPathFields(t *testing.T) {
+	valid := validProvisionSpec(t)
+	valid.IPv4 = "10.76.1.5"
+	if err := (ExecutorRequest{Operation: ExecutorProvision, Instance: &valid}).Validate(); err == nil {
+		t.Fatal("IP outside the approved pool was accepted")
+	}
+	var request ExecutorRequest
+	if err := json.Unmarshal([]byte(`{"operation":"probe","hostPath":"/etc/passwd"}`), &request); err != nil {
+		t.Fatal(err)
+	}
+	if err := request.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	// The Unix server uses DisallowUnknownFields; exercise the same decode
+	// policy here so path/command additions cannot silently widen this contract.
+	decoder := json.NewDecoder(strings.NewReader(`{"operation":"probe","hostPath":"/etc/passwd"}`))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&request); err == nil {
+		t.Fatal("unknown host path field was silently accepted")
+	}
+}
+
+func TestExecutorSealSeedAcceptsOnlyInstanceIdentity(t *testing.T) {
+	id := "c0ffee00-0000-4000-8000-000000000001"
+	if err := (ExecutorRequest{Operation: ExecutorSealSeed, InstanceID: id}).Validate(); err != nil {
+		t.Fatalf("valid seal request rejected: %v", err)
+	}
+	for _, request := range []ExecutorRequest{
+		{Operation: ExecutorSealSeed, InstanceID: "../../etc/passwd"},
+		{Operation: ExecutorSealSeed, InstanceID: id, ImageID: UbuntuMinimalImageID},
+		{Operation: ExecutorSealSeed, InstanceID: id, Network: &NetworkSpec{ID: "default-nat"}},
+	} {
+		if err := request.Validate(); err == nil {
+			t.Fatalf("unsafe seal request accepted: %+v", request)
+		}
+	}
+}
+
+func TestExecutorConsoleRequestAcceptsOnlyCanonicalInstanceIdentity(t *testing.T) {
+	id := "c0ffee00-0000-4000-8000-000000000001"
+	if err := (ExecutorRequest{Operation: ExecutorOpenConsole, InstanceID: id}).Validate(); err != nil {
+		t.Fatalf("valid console request rejected: %v", err)
+	}
+	for _, value := range []string{"../dev/pts/1", "C0FFEE00-0000-4000-8000-000000000001", " " + id} {
+		if err := (ExecutorRequest{Operation: ExecutorOpenConsole, InstanceID: value}).Validate(); err == nil {
+			t.Fatalf("invalid console target accepted: %q", value)
+		}
+	}
+	for _, item := range []struct {
+		path    string
+		allowed bool
+	}{{"/dev/pts/0", true}, {"/dev/pts/17", true}, {"/dev/pts/", false}, {"/dev/pts/1/../../etc/passwd", false}, {"/dev/tty0", false}, {"/tmp/pts/1", false}, {"/dev/pts/1x", false}} {
+		if actual := validSerialConsolePath(item.path); actual != item.allowed {
+			t.Errorf("validSerialConsolePath(%q)=%v want %v", item.path, actual, item.allowed)
+		}
+	}
+}
+
+func TestExecutorPurgeIsUUIDScopedAndDiskAllowlistIsClosed(t *testing.T) {
+	id := "c0ffee00-0000-4000-8000-000000000001"
+	if err := (ExecutorRequest{Operation: ExecutorPurgeInstance, InstanceID: id}).Validate(); err != nil {
+		t.Fatalf("canonical purge request rejected: %v", err)
+	}
+	for _, value := range []string{"../outside", "/tmp/vm", strings.ToUpper(id), " " + id} {
+		if err := (ExecutorRequest{Operation: ExecutorPurgeInstance, InstanceID: value}).Validate(); err == nil {
+			t.Fatalf("unsafe purge target accepted: %q", value)
+		}
+	}
+	for _, item := range []struct {
+		directory, name string
+		allowed         bool
+	}{
+		{"disks", "system.qcow2", true},
+		{"disks", "data-01.qcow2", true},
+		{"disks", "data-08.qcow2", true},
+		{"disks", "data-09.qcow2", false},
+		{"disks", "../../important.qcow2", false},
+		{"disks", "my-data-01.qcow2", false},
+		{"seed", "seed.iso", true},
+		{"seed", "user-data", true},
+		{"seed", "private-key", false},
+		{"etc", "passwd", false},
+	} {
+		if actual := managedInstanceFileAllowed(item.directory, item.name); actual != item.allowed {
+			t.Errorf("allowlist(%q,%q)=%v want %v", item.directory, item.name, actual, item.allowed)
+		}
+	}
+}

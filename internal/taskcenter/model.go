@@ -33,6 +33,7 @@ const (
 	SourceDatabase   Source = "database"
 	SourceBackup     Source = "backup"
 	SourceDeployment Source = "deployment"
+	SourceVMLab      Source = "vmlab"
 )
 
 type Task struct {

@@ -18,6 +18,9 @@ AGENT_BIN=${AGENT_BIN:-./server-panel-agent}
 DOCKER_BROKER_BIN=${DOCKER_BROKER_BIN:-./server-panel-docker-broker}
 DOCKER_BROKER_UNIT=${DOCKER_BROKER_UNIT:-./deploy/systemd/server-panel-docker-broker.service}
 DOCKER_BROKER_INSTALLER=${DOCKER_BROKER_INSTALLER:-./deploy/agent/install-docker-broker.sh}
+VM_EXECUTOR_BIN=${VM_EXECUTOR_BIN:-./server-panel-vm-executor}
+VM_EXECUTOR_UNIT=${VM_EXECUTOR_UNIT:-./deploy/systemd/server-panel-vm-executor.service}
+VM_EXECUTOR_INSTALLER=${VM_EXECUTOR_INSTALLER:-./deploy/agent/install-vm-executor.sh}
 PANELCTL_BIN=${PANELCTL_BIN:-./server-panelctl}
 WEB_DIR=${WEB_DIR:-./web}
 RELEASE_MANIFEST=${RELEASE_MANIFEST:-./release-manifest.json}
@@ -29,6 +32,8 @@ AGENT_SERVICE=${AGENT_SERVICE:-server-panel-agent.service}
 AGENT_HELPER=${AGENT_HELPER:-/usr/local/bin/server-panel-agent}
 BROKER_SERVICE=${BROKER_SERVICE:-server-panel-docker-broker.service}
 BROKER_BIN_PATH=${BROKER_BIN_PATH:-/usr/local/sbin/server-panel-docker-broker}
+VM_EXECUTOR_SERVICE=${VM_EXECUTOR_SERVICE:-server-panel-vm-executor.service}
+VM_EXECUTOR_BIN_PATH=${VM_EXECUTOR_BIN_PATH:-/usr/local/sbin/server-panel-vm-executor}
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
 case "$RELEASE" in (*[!A-Za-z0-9._-]*|'') echo "invalid release name" >&2; exit 1;; esac
@@ -37,6 +42,9 @@ case "$RELEASE" in (*[!A-Za-z0-9._-]*|'') echo "invalid release name" >&2; exit 
 [ -f "$WEB_DIR/static/generated/api-contract.js" ] || { echo "generated API contract missing" >&2; exit 1; }
 [ -f "$RELEASE_MANIFEST" ] || { echo "candidate release manifest missing: $RELEASE_MANIFEST" >&2; exit 1; }
 [ -f "$POSTGRES_SCHEMA" ] || { echo "candidate PostgreSQL schema missing: $POSTGRES_SCHEMA" >&2; exit 1; }
+[ -x "$VM_EXECUTOR_BIN" ] || { echo "candidate VM executor binary missing" >&2; exit 1; }
+[ -f "$VM_EXECUTOR_UNIT" ] || { echo "candidate VM executor unit missing" >&2; exit 1; }
+[ -f "$VM_EXECUTOR_INSTALLER" ] || { echo "candidate VM executor installer missing" >&2; exit 1; }
 
 manifest_string() {
   sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" "$RELEASE_MANIFEST" | head -n 1
@@ -65,6 +73,15 @@ if [ -e "$BROKER_BIN_PATH" ] || [ -L "$BROKER_BIN_PATH" ]; then
   [ -f "$BROKER_BIN_PATH" ] && [ ! -L "$BROKER_BIN_PATH" ] || { echo "Docker broker path must be a regular file: $BROKER_BIN_PATH" >&2; exit 1; }
   BROKER_BIN_WAS_PRESENT=1
 fi
+VM_EXECUTOR_WAS_ACTIVE=0
+if systemctl is-active --quiet "$VM_EXECUTOR_SERVICE"; then
+  VM_EXECUTOR_WAS_ACTIVE=1
+fi
+VM_EXECUTOR_BIN_WAS_PRESENT=0
+if [ -e "$VM_EXECUTOR_BIN_PATH" ] || [ -L "$VM_EXECUTOR_BIN_PATH" ]; then
+  [ -f "$VM_EXECUTOR_BIN_PATH" ] && [ ! -L "$VM_EXECUTOR_BIN_PATH" ] || { echo "VM executor path must be a regular file: $VM_EXECUTOR_BIN_PATH" >&2; exit 1; }
+  VM_EXECUTOR_BIN_WAS_PRESENT=1
+fi
 STAMP=$(date +%Y%m%d-%H%M%S)
 REL_DIR="$BASE/releases/$RELEASE"
 BACKUP_DIR="$BASE/backup/$STAMP"
@@ -86,6 +103,9 @@ fi
 if [ "$BROKER_BIN_WAS_PRESENT" = 1 ]; then
   cp -p "$BROKER_BIN_PATH" "$BACKUP_DIR/server-panel-docker-broker"
 fi
+if [ "$VM_EXECUTOR_BIN_WAS_PRESENT" = 1 ]; then
+  cp -p "$VM_EXECUTOR_BIN_PATH" "$BACKUP_DIR/server-panel-vm-executor"
+fi
 echo "backup written to $BACKUP_DIR"
 
 rollback_release() {
@@ -106,7 +126,13 @@ rollback_release() {
   elif [ "$BROKER_BIN_WAS_PRESENT" = 0 ]; then
     rm -f -- "$BROKER_BIN_PATH"
   fi
+  if [ -f "$BACKUP_DIR/server-panel-vm-executor" ]; then
+    install -o root -g root -m 755 "$BACKUP_DIR/server-panel-vm-executor" "$VM_EXECUTOR_BIN_PATH"
+  fi
   systemctl start server-panel.service || true
+  if [ "$VM_EXECUTOR_WAS_ACTIVE" = 1 ]; then
+    systemctl restart "$VM_EXECUTOR_SERVICE" || true
+  fi
   if [ "$BROKER_WAS_ACTIVE" = 1 ]; then
     systemctl restart "$BROKER_SERVICE" || true
   fi
@@ -120,9 +146,12 @@ install -d -m 755 "$STAGE_DIR"
 install -m 755 "$PANEL_BIN" "$STAGE_DIR/server-panel"
 install -m 755 "$AGENT_BIN" "$STAGE_DIR/server-panel-agent"
 install -m 755 "$DOCKER_BROKER_BIN" "$STAGE_DIR/server-panel-docker-broker"
+install -m 755 "$VM_EXECUTOR_BIN" "$STAGE_DIR/server-panel-vm-executor"
 install -d -m 755 "$STAGE_DIR/deploy/agent" "$STAGE_DIR/deploy/systemd"
 install -m 755 "$DOCKER_BROKER_INSTALLER" "$STAGE_DIR/deploy/agent/install-docker-broker.sh"
 install -m 644 "$DOCKER_BROKER_UNIT" "$STAGE_DIR/deploy/systemd/server-panel-docker-broker.service"
+install -m 755 "$VM_EXECUTOR_INSTALLER" "$STAGE_DIR/deploy/agent/install-vm-executor.sh"
+install -m 644 "$VM_EXECUTOR_UNIT" "$STAGE_DIR/deploy/systemd/server-panel-vm-executor.service"
 install -m 755 "$PANELCTL_BIN" "$STAGE_DIR/server-panelctl"
 # Keep the root-owned helper target stable across atomic release switches. Do
 # not overwrite it until the new Panel has passed health/ready; otherwise a
@@ -135,6 +164,7 @@ printf '%s\n' "$RUNTIME_VERSION" > "$STAGE_DIR/VERSION"
 binary_hash=$(sha256sum "$STAGE_DIR/server-panel" | awk '{print $1}')
 agent_hash=$(sha256sum "$STAGE_DIR/server-panel-agent" | awk '{print $1}')
 docker_broker_hash=$(sha256sum "$STAGE_DIR/server-panel-docker-broker" | awk '{print $1}')
+vm_executor_hash=$(sha256sum "$STAGE_DIR/server-panel-vm-executor" | awk '{print $1}')
 schema_hash=$(sha256sum "$STAGE_DIR/internal/migration/postgres_schema.sql" | awk '{print $1}')
 frontend_hash=$(sed -n 's/.*"assetHash": *"\([^"]*\)".*/\1/p' "$STAGE_DIR/web/static/frontend-manifest.json")
 contract_hash=$(sed -n 's/.*"apiContractHash": *"\([^"]*\)".*/\1/p' "$STAGE_DIR/web/static/frontend-manifest.json")
@@ -142,12 +172,13 @@ feature_hash=$(sed -n 's/.*"featureManifestHash": *"\([^"]*\)".*/\1/p' "$STAGE_D
 [ "$binary_hash" = "$(manifest_string binaryHash)" ] || { echo "candidate binary hash does not match release manifest" >&2; exit 1; }
 [ "$agent_hash" = "$(manifest_string agentBinaryHash)" ] || { echo "candidate Agent hash does not match release manifest" >&2; exit 1; }
 [ "$docker_broker_hash" = "$(manifest_string dockerBrokerHash)" ] || { echo "candidate Docker broker hash does not match release manifest" >&2; exit 1; }
+[ "$vm_executor_hash" = "$(manifest_string vmExecutorHash)" ] || { echo "candidate VM executor hash does not match release manifest" >&2; exit 1; }
 [ "$schema_hash" = "$(manifest_string postgresSchemaHash)" ] || { echo "candidate PostgreSQL schema hash does not match release manifest" >&2; exit 1; }
 [ "$frontend_hash" = "$(manifest_string frontendHash)" ] || { echo "candidate frontend hash does not match release manifest" >&2; exit 1; }
 [ "$contract_hash" = "$(manifest_string contractHash)" ] || { echo "candidate contract hash does not match release manifest" >&2; exit 1; }
 [ "$feature_hash" = "$(manifest_string featureManifestHash)" ] || { echo "candidate feature manifest hash does not match release manifest" >&2; exit 1; }
 [ -n "$frontend_hash" ] && [ -n "$contract_hash" ] && [ -n "$feature_hash" ] || { echo "frontend manifest is incomplete" >&2; exit 1; }
-[ -n "$(manifest_string binaryHash)" ] && [ -n "$(manifest_string agentBinaryHash)" ] && [ -n "$(manifest_string dockerBrokerHash)" ] || { echo "candidate binary hashes are missing from release manifest" >&2; exit 1; }
+[ -n "$(manifest_string binaryHash)" ] && [ -n "$(manifest_string agentBinaryHash)" ] && [ -n "$(manifest_string dockerBrokerHash)" ] && [ -n "$(manifest_string vmExecutorHash)" ] || { echo "candidate binary hashes are missing from release manifest" >&2; exit 1; }
 contract_version=$(sed -n 's/.*version:\"\([^\"]*\)\".*/\1/p' "$STAGE_DIR/web/static/generated/api-contract.js")
 [ -n "$contract_version" ] || { echo "contract version unavailable" >&2; exit 1; }
 cp "$RELEASE_MANIFEST" "$STAGE_DIR/release-manifest.json"
@@ -207,6 +238,32 @@ if [ "$candidate_broker_hash" != "$installed_broker_hash" ] || [ "$candidate_bro
     echo "Docker broker restart failed - rolling back" >&2
     rollback_release
     exit 1
+  fi
+fi
+
+# VM Lab remains opt-in on hosts with KVM/libvirt. If the restricted executor
+# is already installed and active, keep its code aligned with this release;
+# otherwise ship the candidate binary and installer without enabling it.
+if [ "$VM_EXECUTOR_WAS_ACTIVE" = 1 ]; then
+  candidate_vm_executor_hash=$(sha256sum "$REL_DIR/server-panel-vm-executor" | awk '{print $1}')
+  installed_vm_executor_hash=$(sha256sum "$VM_EXECUTOR_BIN_PATH" 2>/dev/null | awk '{print $1}' || true)
+  vm_executor_pid=$(systemctl show -p MainPID "$VM_EXECUTOR_SERVICE" 2>/dev/null | sed -n 's/^MainPID=//p' | head -n 1)
+  case "$vm_executor_pid" in (''|*[!0-9]*|0) vm_executor_pid='' ;; esac
+  running_vm_executor_hash=""
+  if [ -n "$vm_executor_pid" ]; then
+    running_vm_executor_hash=$(sha256sum "/proc/$vm_executor_pid/exe" 2>/dev/null | awk '{print $1}' || true)
+  fi
+  if [ "$candidate_vm_executor_hash" != "$installed_vm_executor_hash" ] || [ "$candidate_vm_executor_hash" != "$running_vm_executor_hash" ]; then
+    if ! install -o root -g root -m 755 "$REL_DIR/server-panel-vm-executor" "$VM_EXECUTOR_BIN_PATH"; then
+      echo "failed to publish VM executor - rolling back" >&2
+      rollback_release
+      exit 1
+    fi
+    if ! systemctl restart "$VM_EXECUTOR_SERVICE"; then
+      echo "VM executor restart failed - rolling back" >&2
+      rollback_release
+      exit 1
+    fi
   fi
 fi
 
