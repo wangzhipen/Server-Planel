@@ -309,15 +309,25 @@ func (r *PostgresRepository) GetCapacity(ctx context.Context) (HostCapacity, tim
 		return HostCapacity{}, time.Time{}, ErrUnavailable
 	}
 	var capacity HostCapacity
-	var measured time.Time
+	var measuredText string
 	err := r.DB.QueryRowContext(ctx, `SELECT cpu_total,cpu_host_reserve,cpu_committed,memory_total_bytes,memory_host_reserve_bytes,memory_committed_bytes,disk_total_bytes,disk_host_reserve_bytes,disk_committed_bytes,measured_at FROM vmlab_capacity WHERE id='local'`).Scan(
 		&capacity.CPUTotal, &capacity.CPUHostReserve, &capacity.CPUCommitted,
 		&capacity.MemoryTotalBytes, &capacity.MemoryHostReserveBytes, &capacity.MemoryCommittedBytes,
-		&capacity.DiskTotalBytes, &capacity.DiskHostReserveBytes, &capacity.DiskCommittedBytes, &measured)
+		&capacity.DiskTotalBytes, &capacity.DiskHostReserveBytes, &capacity.DiskCommittedBytes, &measuredText)
 	if errors.Is(err, sql.ErrNoRows) {
 		return HostCapacity{}, time.Time{}, ErrUnavailable
 	}
-	return capacity, measured.UTC(), err
+	if err != nil {
+		return HostCapacity{}, time.Time{}, err
+	}
+	// The PostgreSQL compatibility bridge exposes timestamptz as canonical
+	// RFC3339 text for the repositories that still use the SQLite-era scanner
+	// contract. Scanning that value directly into time.Time fails at runtime.
+	measured, err := time.Parse(time.RFC3339Nano, measuredText)
+	if err != nil {
+		return HostCapacity{}, time.Time{}, fmt.Errorf("parse measured VM capacity timestamp: %w", err)
+	}
+	return capacity, measured.UTC(), nil
 }
 
 func (r *PostgresRepository) ReserveInstance(ctx context.Context, instance Instance, request CreateRequest) (Instance, bool, error) {

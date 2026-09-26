@@ -26,8 +26,8 @@ WEB_DIR=${WEB_DIR:-./web}
 RELEASE_MANIFEST=${RELEASE_MANIFEST:-./release-manifest.json}
 POSTGRES_SCHEMA=${POSTGRES_SCHEMA:-./internal/migration/postgres_schema.sql}
 SCHEMA_VERSION=${SCHEMA_VERSION:-}
-HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:8080/health}
-READY_URL=${READY_URL:-http://127.0.0.1:8080/ready}
+HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:3000/health}
+READY_URL=${READY_URL:-http://127.0.0.1:3000/ready}
 AGENT_SERVICE=${AGENT_SERVICE:-server-panel-agent.service}
 AGENT_HELPER=${AGENT_HELPER:-/usr/local/bin/server-panel-agent}
 BROKER_SERVICE=${BROKER_SERVICE:-server-panel-docker-broker.service}
@@ -141,7 +141,10 @@ if [ -z "$PG_DUMP_BIN" ]; then
   fi
 fi
 [ -n "$PG_DUMP_BIN" ] && [ -x "$PG_DUMP_BIN" ] || { echo "pg_dump is required to protect the PostgreSQL database" >&2; exit 1; }
-PGDATABASE="$DATABASE_URL" "$PG_DUMP_BIN" --format=custom --no-owner --no-privileges --file="$BACKUP_DIR/server-panel.postgres.dump"
+# PGDATABASE accepts a database name, not a libpq URI. Pass the configured URI
+# using pg_dump's --dbname option so the pre-migration snapshot connects to the
+# same PostgreSQL endpoint as the running Panel.
+"$PG_DUMP_BIN" --dbname="$DATABASE_URL" --format=custom --no-owner --no-privileges --file="$BACKUP_DIR/server-panel.postgres.dump"
 [ -s "$BACKUP_DIR/server-panel.postgres.dump" ] || { echo "PostgreSQL backup is empty; refusing to continue" >&2; exit 1; }
 if [ -f "$AGENT_HELPER" ]; then
   cp -p "$AGENT_HELPER" "$BACKUP_DIR/server-panel-agent"

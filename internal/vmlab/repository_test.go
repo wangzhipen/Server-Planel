@@ -49,6 +49,32 @@ func testRepository(t *testing.T) (*PostgresRepository, context.Context) {
 	return repo, ctx
 }
 
+func TestGetCapacityParsesPostgresCompatibilityTimestamp(t *testing.T) {
+	repo, ctx := testRepository(t)
+	if _, err := repo.DB.ExecContext(ctx, `DROP TABLE vmlab_capacity`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.DB.ExecContext(ctx, `CREATE TABLE vmlab_capacity(
+		id TEXT PRIMARY KEY,cpu_total INTEGER NOT NULL,cpu_host_reserve INTEGER NOT NULL,cpu_committed INTEGER NOT NULL,
+		memory_total_bytes INTEGER NOT NULL,memory_host_reserve_bytes INTEGER NOT NULL,memory_committed_bytes INTEGER NOT NULL,
+		disk_total_bytes INTEGER NOT NULL,disk_host_reserve_bytes INTEGER NOT NULL,disk_committed_bytes INTEGER NOT NULL,
+		measured_at TEXT NOT NULL,updated_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	wantMeasured := time.Date(2026, time.September, 27, 3, 32, 18, 479590000, time.FixedZone("UTC+8", 8*60*60)).UTC()
+	stamp := wantMeasured.Format(time.RFC3339Nano)
+	if _, err := repo.DB.ExecContext(ctx, `INSERT INTO vmlab_capacity VALUES('local',4,2,0,3953963008,1976981504,0,18238930944,13070397440,0,?,?)`, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	capacity, measured, err := repo.GetCapacity(ctx)
+	if err != nil {
+		t.Fatalf("GetCapacity rejected the timestamp representation used by the PostgreSQL bridge: %v", err)
+	}
+	if measured != wantMeasured || capacity.CPUTotal != 4 || capacity.MemoryTotalBytes != 3953963008 {
+		t.Fatalf("capacity=%+v measured=%s; want cpu=4 memory=3953963008 measured=%s", capacity, measured, wantMeasured)
+	}
+}
+
 func TestPowerOperationsReserveCapacitySerializeAndReconcile(t *testing.T) {
 	repo, ctx := testRepository(t)
 	request := testCreateRequest()

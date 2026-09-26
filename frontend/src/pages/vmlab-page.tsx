@@ -510,7 +510,7 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
                 <div><p className="text-muted-foreground">RAM</p><p className="font-medium">{formatBytes(capacity.data.capacity.memoryCommittedBytes)} / {formatBytes(capacity.data.capacity.memoryTotalBytes - capacity.data.capacity.memoryHostReserveBytes)}</p></div>
                 <div className="col-span-2"><p className="text-muted-foreground">Disk commitments</p><p className="font-medium">{formatBytes(capacity.data.capacity.diskCommittedBytes)} / {formatBytes(capacity.data.capacity.diskTotalBytes - capacity.data.capacity.diskHostReserveBytes)}</p></div>
               </div> : <p className="flex gap-2 text-sm text-amber-700"><AlertTriangle className="h-4 w-4 shrink-0" />{t("vmlab.capacityUnavailable")}</p>}
-              {(!capacity.data || !capacity.data.executorReady) && <p className="mt-3 flex gap-2 text-xs text-muted-foreground"><AlertTriangle className="h-4 w-4 shrink-0" />{capacity.data?.executorReason || t("vmlab.executorUnavailable")}</p>}
+              {capacity.data && !capacity.data.executorReady && <p className="mt-3 flex gap-2 text-xs text-muted-foreground"><AlertTriangle className="h-4 w-4 shrink-0" />{capacity.data.executorReason || t("vmlab.executorUnavailable")}</p>}
             </CardContent>
           </Card>
 
