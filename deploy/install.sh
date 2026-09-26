@@ -98,7 +98,10 @@ if [ -z "$PG_DUMP_BIN" ]; then
   fi
 fi
 [ -n "$PG_DUMP_BIN" ] && [ -x "$PG_DUMP_BIN" ] || { echo "pg_dump is required before PostgreSQL schema migration" >&2; exit 1; }
-PGDATABASE="$CONFIGURED_DATABASE_URL" "$PG_DUMP_BIN" --format=custom --no-owner --no-privileges --file="$INSTALL_BACKUP/server-panel.postgres.dump"
+# pg_dump accepts PostgreSQL URIs through --dbname. PGDATABASE is only a
+# database-name setting and would try a database literally named "postgresql://…"
+# with the current OS role, producing a misleading root-role connection error.
+"$PG_DUMP_BIN" --dbname="$CONFIGURED_DATABASE_URL" --format=custom --no-owner --no-privileges --file="$INSTALL_BACKUP/server-panel.postgres.dump"
 [ -s "$INSTALL_BACKUP/server-panel.postgres.dump" ] || { echo "PostgreSQL backup is empty; refusing to install" >&2; exit 1; }
 
 REL_DIR="$BASE/releases/$RELEASE"
