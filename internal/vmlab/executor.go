@@ -25,17 +25,18 @@ var (
 type ExecutorOperation string
 
 const (
-	ExecutorProbe          ExecutorOperation = "probe"
-	ExecutorImportImage    ExecutorOperation = "image.import"
-	ExecutorEnsureNetwork  ExecutorOperation = "network.ensure"
-	ExecutorProvision      ExecutorOperation = "instance.create"
-	ExecutorInspect        ExecutorOperation = "instance.inspect"
-	ExecutorStart          ExecutorOperation = "instance.start"
-	ExecutorStop           ExecutorOperation = "instance.stop"
-	ExecutorRetainInstance ExecutorOperation = "instance.retain"
-	ExecutorPurgeInstance  ExecutorOperation = "instance.purge"
-	ExecutorSealSeed       ExecutorOperation = "instance.seed.seal"
-	ExecutorOpenConsole    ExecutorOperation = "instance.console.open"
+	ExecutorProbe                  ExecutorOperation = "probe"
+	ExecutorImportImage            ExecutorOperation = "image.import"
+	ExecutorEnsureNetwork          ExecutorOperation = "network.ensure"
+	ExecutorProvision              ExecutorOperation = "instance.create"
+	ExecutorInspect                ExecutorOperation = "instance.inspect"
+	ExecutorStart                  ExecutorOperation = "instance.start"
+	ExecutorStop                   ExecutorOperation = "instance.stop"
+	ExecutorRetainInstance         ExecutorOperation = "instance.retain"
+	ExecutorPurgeInstance          ExecutorOperation = "instance.purge"
+	ExecutorReleaseDHCPReservation ExecutorOperation = "network.release-instance-address"
+	ExecutorSealSeed               ExecutorOperation = "instance.seed.seal"
+	ExecutorOpenConsole            ExecutorOperation = "instance.console.open"
 )
 
 // ProvisionSpec is deliberately closed: it carries approved identifiers and
@@ -187,7 +188,12 @@ func (r ExecutorRequest) Validate() error {
 		if r.Network != nil || r.Instance == nil || r.InstanceID != "" || r.ImageID != "" || r.Instance.Validate() != nil {
 			return ErrInvalidInput
 		}
-	case ExecutorInspect, ExecutorStart, ExecutorStop, ExecutorRetainInstance, ExecutorPurgeInstance, ExecutorSealSeed, ExecutorOpenConsole:
+	case ExecutorRetainInstance, ExecutorPurgeInstance, ExecutorReleaseDHCPReservation:
+		id, err := uuid.Parse(r.InstanceID)
+		if err != nil || id.String() != r.InstanceID || r.Network == nil || r.Network.Validate() != nil || r.Instance != nil || r.ImageID != "" {
+			return ErrInvalidInput
+		}
+	case ExecutorInspect, ExecutorStart, ExecutorStop, ExecutorSealSeed, ExecutorOpenConsole:
 		id, err := uuid.Parse(r.InstanceID)
 		if err != nil || id.String() != r.InstanceID || r.Network != nil || r.Instance != nil || r.ImageID != "" {
 			return ErrInvalidInput

@@ -5,6 +5,7 @@ package vmlab
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,68 @@ type networkDefinitionRunner struct {
 	dumpErr     map[string]error
 	routeOutput string
 	routeErr    error
+}
+
+type dhcpCleanupRunner struct {
+	definition    string
+	active        bool
+	domainPresent bool
+	updates       int
+	updateArgs    []string
+}
+
+func (r *dhcpCleanupRunner) Run(_ context.Context, binary string, args ...string) (string, error) {
+	if binary != virshPath {
+		return "", errors.New("unexpected command")
+	}
+	if len(args) >= 2 && args[0] == "-c" && args[1] == libvirtURI {
+		args = args[2:]
+	}
+	if len(args) == 2 && args[0] == "domuuid" {
+		if r.domainPresent {
+			return "c0ffee00-0000-4000-8000-000000000001", nil
+		}
+		return "failed to get domain: domain not found", errors.New("domain not found")
+	}
+	switch {
+	case len(args) == 2 && args[0] == "domstate" && r.domainPresent:
+		return "shut off", nil
+	case (len(args) == 2 || len(args) == 3 && args[2] == "--inactive") && args[0] == "net-dumpxml":
+		return r.definition, nil
+	case len(args) == 2 && args[0] == "net-info":
+		if r.active {
+			return "Name: managed\nActive: yes\nPersistent: yes", nil
+		}
+		return "Name: managed\nActive: no\nPersistent: yes", nil
+	case len(args) >= 5 && args[0] == "net-update" && args[2] == "delete" && args[3] == "ip-dhcp-host":
+		r.updates++
+		r.updateArgs = append([]string(nil), args...)
+		r.definition = strings.Replace(r.definition, args[4], "", 1)
+		return "", nil
+	default:
+		return "", errors.New("unexpected virsh command")
+	}
+}
+
+func acceptanceVMDataRoot(t *testing.T) string {
+	t.Helper()
+	if os.Geteuid() != 0 {
+		t.Skip("managed VM data root lifecycle validation requires root on the Linux executor")
+	}
+	root := filepath.Join(t.TempDir(), "vm-data")
+	if err := os.Mkdir(root, 0751); err != nil {
+		t.Fatal(err)
+	}
+	for name, mode := range map[string]os.FileMode{"images": 0755, "downloads": 0770, "instances": 0711, "backups": 0700, "tmp": 0700} {
+		path := filepath.Join(root, name)
+		if err := os.Mkdir(path, mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
 }
 
 func TestCloudInitToolsAvailableRequiresISOGenerator(t *testing.T) {
@@ -156,6 +219,76 @@ func TestEnsureNetworkIgnoresOnlyTheReconciledNetwork(t *testing.T) {
 	}
 	if err := backend.ensureNoOtherLibvirtNetworkOverlap(context.Background(), NetworkSpec{CIDR: "10.79.0.0/24"}, "panel-own"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("other network overlap error = %v, want ErrConflict", err)
+	}
+}
+
+func TestRetainRemovesOnlyItsManagedDHCPReservationAndIsIdempotent(t *testing.T) {
+	network := DefaultNetwork()
+	id := "c0ffee00-0000-4000-8000-000000000001"
+	entry := fmt.Sprintf("<host mac='%s' name='%s' ip='10.253.0.100'/>", instanceMAC(id), domainName(id))
+	definition := strings.Replace(networkXML(network, networkDomainName(network.ID)), "</dhcp>", entry+"</dhcp>", 1)
+	runner := &dhcpCleanupRunner{definition: definition, active: true}
+	backend := NewLibvirtBackend(acceptanceVMDataRoot(t), runner)
+
+	for attempt := 0; attempt < 2; attempt++ {
+		result, err := backend.Retain(context.Background(), id, network)
+		if err != nil || result.State != "retained" || result.DataPresent {
+			t.Fatalf("retain attempt %d = %+v, %v; want retained without instance data", attempt+1, result, err)
+		}
+	}
+	if runner.updates != 1 {
+		t.Fatalf("DHCP delete calls = %d, want exactly one across idempotent retries", runner.updates)
+	}
+	if !strings.Contains(strings.Join(runner.updateArgs, "\n"), "--live") || !strings.Contains(strings.Join(runner.updateArgs, "\n"), "--config") {
+		t.Fatalf("active network update flags = %v, want --live and --config", runner.updateArgs)
+	}
+	if strings.Contains(runner.definition, entry) {
+		t.Fatal("managed DHCP mapping remained after successful retain")
+	}
+}
+
+func TestRetainFailsClosedForDHCPMappingWithUnexpectedOwnership(t *testing.T) {
+	network := DefaultNetwork()
+	id := "c0ffee00-0000-4000-8000-000000000001"
+	entry := fmt.Sprintf("<host mac='%s' name='unrelated-domain' ip='10.253.0.100'/>", instanceMAC(id))
+	definition := strings.Replace(networkXML(network, networkDomainName(network.ID)), "</dhcp>", entry+"</dhcp>", 1)
+	runner := &dhcpCleanupRunner{definition: definition, active: true}
+	backend := NewLibvirtBackend(acceptanceVMDataRoot(t), runner)
+	if _, err := backend.Retain(context.Background(), id, network); !errors.Is(err, ErrConflict) {
+		t.Fatalf("retain with mismatched DHCP ownership error = %v, want ErrConflict", err)
+	}
+	if runner.updates != 0 {
+		t.Fatalf("unexpected mapping was modified %d times", runner.updates)
+	}
+}
+
+func TestRetainUpdatesOnlyPersistentStateForInactiveNetwork(t *testing.T) {
+	network := DefaultNetwork()
+	id := "c0ffee00-0000-4000-8000-000000000001"
+	entry := fmt.Sprintf("<host mac='%s' name='%s' ip='10.253.0.100'/>", instanceMAC(id), domainName(id))
+	definition := strings.Replace(networkXML(network, networkDomainName(network.ID)), "</dhcp>", entry+"</dhcp>", 1)
+	runner := &dhcpCleanupRunner{definition: definition, active: false}
+	backend := NewLibvirtBackend(acceptanceVMDataRoot(t), runner)
+	if _, err := backend.Retain(context.Background(), id, network); err != nil {
+		t.Fatal(err)
+	}
+	if runner.updates != 1 || !strings.Contains(strings.Join(runner.updateArgs, "\n"), "--config") || strings.Contains(strings.Join(runner.updateArgs, "\n"), "--live") {
+		t.Fatalf("inactive network update args = %v, want one --config-only update", runner.updateArgs)
+	}
+}
+
+func TestReleaseDHCPReservationNeverChangesNetworkWhileDomainExists(t *testing.T) {
+	network := DefaultNetwork()
+	id := "c0ffee00-0000-4000-8000-000000000001"
+	entry := fmt.Sprintf("<host mac='%s' name='%s' ip='10.253.0.100'/>", instanceMAC(id), domainName(id))
+	definition := strings.Replace(networkXML(network, networkDomainName(network.ID)), "</dhcp>", entry+"</dhcp>", 1)
+	runner := &dhcpCleanupRunner{definition: definition, active: true, domainPresent: true}
+	backend := NewLibvirtBackend(acceptanceVMDataRoot(t), runner)
+	if _, err := backend.ReleaseDHCPReservation(context.Background(), id, network); !errors.Is(err, ErrConflict) {
+		t.Fatalf("release with existing VM domain error = %v, want ErrConflict", err)
+	}
+	if runner.updates != 0 || !strings.Contains(runner.definition, entry) {
+		t.Fatal("address release changed DHCP state while the VM domain existed")
 	}
 }
 

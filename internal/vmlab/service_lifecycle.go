@@ -45,7 +45,8 @@ func (s *Service) RemoveWorkspaceHostRecord(ctx context.Context, actor hosts.Use
 		return Instance{}, ErrConflict
 	}
 	cleaner, ok := s.HostManager.(hostRecordCleaner)
-	if !ok {		return Instance{}, ErrUnavailable
+	if !ok {
+		return Instance{}, ErrUnavailable
 	}
 	previousState := instance.State
 	if err := s.Repository.UnlinkWorkspaceHost(ctx, instance.ID, instance.HostID, s.now()); err != nil {
@@ -239,7 +240,11 @@ func (s *Service) runDeleteOperation(ctx context.Context, actor hosts.User, task
 	if err := stage(3, "移除虚拟机定义", "running", "正在调用受控执行器处理域定义与磁盘", 60); err != nil {
 		return err
 	}
-	result, callErr := s.Executor.Call(ctx, ExecutorRequest{Operation: operation, InstanceID: instance.ID})
+	network, networkErr := s.Repository.GetNetwork(ctx, instance.NetworkID)
+	if networkErr != nil {
+		return unknown("实例关联的受管网络配置无法读取；没有继续释放网络或磁盘资源")
+	}
+	result, callErr := s.Executor.Call(ctx, ExecutorRequest{Operation: operation, InstanceID: instance.ID, Network: &network.NetworkSpec})
 	if callErr != nil || !result.Success {
 		return unknown("受控执行器未确认删除完成；虚拟机记录与资源预算仍保留")
 	}
@@ -269,8 +274,9 @@ func (s *Service) runDeleteOperation(ctx context.Context, actor hosts.User, task
 	return nil
 }
 
-// ReconcileDeleteOperation only compares PostgreSQL intent with executor
-// inspection. It never repeats a stop, undefine, or disk deletion request.
+// ReconcileDeleteOperation compares PostgreSQL intent with executor state and
+// releases the exact managed DHCP reservation. It never repeats stop/undefine;
+// it may retry the already-confirmed purge choice after the domain is absent.
 func (s *Service) ReconcileDeleteOperation(ctx context.Context, actor hosts.User, instanceID string) (Instance, error) {
 	if s == nil || s.Repository == nil || s.Executor == nil || strings.TrimSpace(actor.ID) == "" {
 		return Instance{}, ErrUnavailable
@@ -296,8 +302,23 @@ func (s *Service) ReconcileDeleteOperation(ctx context.Context, actor hosts.User
 	if err != nil || !actual.Success || actual.State != "absent" {
 		return Instance{}, ErrExecutorUnavailable
 	}
-	if mode == DeleteKeepDisks && !actual.DataPresent || mode == DeletePurge && actual.DataPresent {
+	if mode == DeleteKeepDisks && !actual.DataPresent {
 		return Instance{}, ErrConflict
+	}
+	network, err := s.Repository.GetNetwork(ctx, instance.NetworkID)
+	if err != nil {
+		return Instance{}, ErrUnavailable
+	}
+	if mode == DeletePurge && actual.DataPresent {
+		purged, purgeErr := s.Executor.Call(ctx, ExecutorRequest{Operation: ExecutorPurgeInstance, InstanceID: instance.ID, Network: &network.NetworkSpec})
+		if purgeErr != nil || !purged.Success || purged.State != "purged" || purged.DataPresent {
+			return Instance{}, ErrExecutorUnavailable
+		}
+	} else {
+		released, releaseErr := s.Executor.Call(ctx, ExecutorRequest{Operation: ExecutorReleaseDHCPReservation, InstanceID: instance.ID, Network: &network.NetworkSpec})
+		if releaseErr != nil || !released.Success || released.State != "address-released" {
+			return Instance{}, ErrExecutorUnavailable
+		}
 	}
 	if instance.HostID != "" {
 		cleaner, ok := s.HostManager.(hostRecordCleaner)

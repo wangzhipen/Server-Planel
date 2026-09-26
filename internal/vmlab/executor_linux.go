@@ -28,8 +28,9 @@ type ExecutorBackend interface {
 	Inspect(context.Context, string) (ExecutorResponse, error)
 	Start(context.Context, string) (ExecutorResponse, error)
 	Stop(context.Context, string) (ExecutorResponse, error)
-	Retain(context.Context, string) (ExecutorResponse, error)
-	Purge(context.Context, string) (ExecutorResponse, error)
+	Retain(context.Context, string, NetworkSpec) (ExecutorResponse, error)
+	Purge(context.Context, string, NetworkSpec) (ExecutorResponse, error)
+	ReleaseDHCPReservation(context.Context, string, NetworkSpec) (ExecutorResponse, error)
 	SealSeed(context.Context, string) error
 	OpenConsole(context.Context, string) (io.ReadWriteCloser, error)
 }
@@ -247,9 +248,11 @@ func (h executorHandler) dispatch(ctx context.Context, input ExecutorRequest) (E
 	case ExecutorStop:
 		return h.backend.Stop(ctx, input.InstanceID)
 	case ExecutorRetainInstance:
-		return h.backend.Retain(ctx, input.InstanceID)
+		return h.backend.Retain(ctx, input.InstanceID, *input.Network)
 	case ExecutorPurgeInstance:
-		return h.backend.Purge(ctx, input.InstanceID)
+		return h.backend.Purge(ctx, input.InstanceID, *input.Network)
+	case ExecutorReleaseDHCPReservation:
+		return h.backend.ReleaseDHCPReservation(ctx, input.InstanceID, *input.Network)
 	case ExecutorSealSeed:
 		return ExecutorResponse{State: "sealed"}, h.backend.SealSeed(ctx, input.InstanceID)
 	default:

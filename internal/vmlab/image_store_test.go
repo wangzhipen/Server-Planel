@@ -154,7 +154,8 @@ func TestImageStoreResumesCancelledDownloadWithValidatedRange(t *testing.T) {
 		if requests.Add(1) == 1 {
 			response := imageResponse(request, http.StatusOK, nil, "")
 			response.Body = &cancelAfterFirstRead{data: firstBytes, cancel: cancel}
-			response.ContentLength = -1
+			response.ContentLength = int64(len(payload))
+			response.Header.Set("Content-Length", fmt.Sprint(len(payload)))
 			return response, nil
 		}
 		rangeHeader := request.Header.Get("Range")
@@ -163,8 +164,8 @@ func TestImageStoreResumesCancelledDownloadWithValidatedRange(t *testing.T) {
 		}
 		return imageResponse(request, http.StatusPartialContent, payload[8:], fmt.Sprintf("bytes 8-%d/%d", len(payload)-1, len(payload))), nil
 	})
-	if _, err := store.Download(ctx, UbuntuMinimalImageID, nil); err == nil {
-		t.Fatal("cancelled download unexpectedly succeeded")
+	if _, err := store.Download(ctx, UbuntuMinimalImageID, nil); err != context.Canceled {
+		t.Fatalf("first download error=%v, want cancellation after partial data", err)
 	}
 	if _, err := store.Download(context.Background(), UbuntuMinimalImageID, nil); err != nil {
 		t.Fatal(err)

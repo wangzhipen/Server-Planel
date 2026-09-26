@@ -20,6 +20,28 @@ type consoleStreamTestBackend struct {
 	calls  atomic.Int32
 }
 
+type networkCaptureExecutorBackend struct {
+	*consoleStreamTestBackend
+	operation ExecutorOperation
+	instance  string
+	network   NetworkSpec
+}
+
+func (b *networkCaptureExecutorBackend) Retain(_ context.Context, instance string, network NetworkSpec) (ExecutorResponse, error) {
+	b.operation, b.instance, b.network = ExecutorRetainInstance, instance, network
+	return ExecutorResponse{State: "retained"}, nil
+}
+
+func (b *networkCaptureExecutorBackend) Purge(_ context.Context, instance string, network NetworkSpec) (ExecutorResponse, error) {
+	b.operation, b.instance, b.network = ExecutorPurgeInstance, instance, network
+	return ExecutorResponse{State: "purged"}, nil
+}
+
+func (b *networkCaptureExecutorBackend) ReleaseDHCPReservation(_ context.Context, instance string, network NetworkSpec) (ExecutorResponse, error) {
+	b.operation, b.instance, b.network = ExecutorReleaseDHCPReservation, instance, network
+	return ExecutorResponse{State: "address-released"}, nil
+}
+
 func (b *consoleStreamTestBackend) Probe(context.Context) (ExecutorHostFacts, error) {
 	return ExecutorHostFacts{}, errors.New("unexpected probe")
 }
@@ -41,11 +63,14 @@ func (b *consoleStreamTestBackend) Start(context.Context, string) (ExecutorRespo
 func (b *consoleStreamTestBackend) Stop(context.Context, string) (ExecutorResponse, error) {
 	return ExecutorResponse{}, errors.New("unexpected VM stop")
 }
-func (b *consoleStreamTestBackend) Retain(context.Context, string) (ExecutorResponse, error) {
+func (b *consoleStreamTestBackend) Retain(context.Context, string, NetworkSpec) (ExecutorResponse, error) {
 	return ExecutorResponse{}, errors.New("unexpected VM retain")
 }
-func (b *consoleStreamTestBackend) Purge(context.Context, string) (ExecutorResponse, error) {
+func (b *consoleStreamTestBackend) Purge(context.Context, string, NetworkSpec) (ExecutorResponse, error) {
 	return ExecutorResponse{}, errors.New("unexpected VM purge")
+}
+func (b *consoleStreamTestBackend) ReleaseDHCPReservation(context.Context, string, NetworkSpec) (ExecutorResponse, error) {
+	return ExecutorResponse{}, errors.New("unexpected VM address release")
 }
 func (b *consoleStreamTestBackend) SealSeed(context.Context, string) error {
 	return errors.New("unexpected seed seal")
@@ -137,5 +162,27 @@ func TestExecutorConsoleUsesAuthenticatedUnixStreamAndCarriesBothDirections(t *t
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("executor did not stop after the console stream closed")
+	}
+}
+
+func TestExecutorDispatchPassesManagedNetworkForInstanceCleanup(t *testing.T) {
+	for _, operation := range []ExecutorOperation{ExecutorRetainInstance, ExecutorPurgeInstance, ExecutorReleaseDHCPReservation} {
+		id := "c0ffee00-0000-4000-8000-000000000001"
+		network := DefaultNetwork()
+		backend := &networkCaptureExecutorBackend{consoleStreamTestBackend: &consoleStreamTestBackend{}}
+		handler := executorHandler{backend: backend}
+		result, err := handler.dispatch(context.Background(), ExecutorRequest{Operation: operation, InstanceID: id, Network: &network})
+		wantState := "retained"
+		if operation == ExecutorPurgeInstance {
+			wantState = "purged"
+		} else if operation == ExecutorReleaseDHCPReservation {
+			wantState = "address-released"
+		}
+		if err != nil || result.State != wantState {
+			t.Fatalf("dispatch %s result=%+v err=%v", operation, result, err)
+		}
+		if backend.operation != operation || backend.instance != id || backend.network != network {
+			t.Fatalf("dispatch %s passed operation=%s instance=%q network=%+v", operation, backend.operation, backend.instance, backend.network)
+		}
 	}
 }

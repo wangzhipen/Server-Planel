@@ -200,11 +200,23 @@ func TestExecutorConsoleRequestAcceptsOnlyCanonicalInstanceIdentity(t *testing.T
 
 func TestExecutorPurgeIsUUIDScopedAndDiskAllowlistIsClosed(t *testing.T) {
 	id := "c0ffee00-0000-4000-8000-000000000001"
-	if err := (ExecutorRequest{Operation: ExecutorPurgeInstance, InstanceID: id}).Validate(); err != nil {
+	network := DefaultNetwork()
+	if err := (ExecutorRequest{Operation: ExecutorPurgeInstance, InstanceID: id, Network: &network}).Validate(); err != nil {
 		t.Fatalf("canonical purge request rejected: %v", err)
 	}
+	if err := (ExecutorRequest{Operation: ExecutorRetainInstance, InstanceID: id, Network: &network}).Validate(); err != nil {
+		t.Fatalf("canonical retain request rejected: %v", err)
+	}
+	if err := (ExecutorRequest{Operation: ExecutorReleaseDHCPReservation, InstanceID: id, Network: &network}).Validate(); err != nil {
+		t.Fatalf("canonical address-release request rejected: %v", err)
+	}
+	for _, operation := range []ExecutorOperation{ExecutorRetainInstance, ExecutorPurgeInstance, ExecutorReleaseDHCPReservation} {
+		if err := (ExecutorRequest{Operation: operation, InstanceID: id}).Validate(); err == nil {
+			t.Fatalf("%s without a persisted managed network was accepted", operation)
+		}
+	}
 	for _, value := range []string{"../outside", "/tmp/vm", strings.ToUpper(id), " " + id} {
-		if err := (ExecutorRequest{Operation: ExecutorPurgeInstance, InstanceID: value}).Validate(); err == nil {
+		if err := (ExecutorRequest{Operation: ExecutorPurgeInstance, InstanceID: value, Network: &network}).Validate(); err == nil {
 			t.Fatalf("unsafe purge target accepted: %q", value)
 		}
 	}

@@ -530,10 +530,10 @@ func (b *LibvirtBackend) Stop(ctx context.Context, id string) (ExecutorResponse,
 	}
 }
 
-// Retain removes only the libvirt definition. It never removes disks, seeds,
-// or the instance data directory.
-func (b *LibvirtBackend) Retain(ctx context.Context, id string) (ExecutorResponse, error) {
-	if !validInstanceUUID(id) {
+// Retain removes only the libvirt definition and its matching DHCP reservation.
+// It never removes disks, seeds, or the instance data directory.
+func (b *LibvirtBackend) Retain(ctx context.Context, id string, network NetworkSpec) (ExecutorResponse, error) {
+	if !validInstanceUUID(id) || network.Validate() != nil {
 		return ExecutorResponse{}, ErrInvalidInput
 	}
 	if err := b.ensureVMDataRoot(); err != nil {
@@ -558,6 +558,9 @@ func (b *LibvirtBackend) Retain(ctx context.Context, id string) (ExecutorRespons
 	if _, err := b.inspectDomain(ctx, id); !errors.Is(err, ErrDomainNotFound) {
 		return ExecutorResponse{}, ErrConflict
 	}
+	if err := b.removeDHCPReservation(ctx, network, id); err != nil {
+		return ExecutorResponse{}, err
+	}
 	present, err := b.managedInstanceDataPresent(id)
 	if err != nil {
 		return ExecutorResponse{}, err
@@ -565,11 +568,31 @@ func (b *LibvirtBackend) Retain(ctx context.Context, id string) (ExecutorRespons
 	return ExecutorResponse{State: "retained", DataPresent: present}, nil
 }
 
+// ReleaseDHCPReservation reconciles only the per-instance address mapping. It
+// refuses to run while the managed domain exists and never stops or undefines it.
+func (b *LibvirtBackend) ReleaseDHCPReservation(ctx context.Context, id string, network NetworkSpec) (ExecutorResponse, error) {
+	if !validInstanceUUID(id) || network.Validate() != nil {
+		return ExecutorResponse{}, ErrInvalidInput
+	}
+	if err := b.ensureVMDataRoot(); err != nil {
+		return ExecutorResponse{}, err
+	}
+	if _, err := b.inspectDomain(ctx, id); err == nil {
+		return ExecutorResponse{}, ErrConflict
+	} else if !errors.Is(err, ErrDomainNotFound) {
+		return ExecutorResponse{}, err
+	}
+	if err := b.removeDHCPReservation(ctx, network, id); err != nil {
+		return ExecutorResponse{}, err
+	}
+	return ExecutorResponse{State: "address-released"}, nil
+}
+
 // Purge removes only the exact root-owned directory for a canonical VM UUID,
 // after the libvirt definition is verified absent. Unknown names, symlinks,
 // special files, or extra files fail closed and leave SQL reservations intact.
-func (b *LibvirtBackend) Purge(ctx context.Context, id string) (ExecutorResponse, error) {
-	retained, err := b.Retain(ctx, id)
+func (b *LibvirtBackend) Purge(ctx context.Context, id string, network NetworkSpec) (ExecutorResponse, error) {
+	retained, err := b.Retain(ctx, id, network)
 	if err != nil {
 		return ExecutorResponse{}, err
 	}
@@ -946,6 +969,135 @@ func (b *LibvirtBackend) ensureDHCPReservation(ctx context.Context, network Netw
 		return ErrExecutorUnavailable
 	}
 	return nil
+}
+
+// removeDHCPReservation releases only the deterministic lease for a VM whose
+// UUID, MAC and libvirt domain name all match the Panel-owned naming scheme.
+// It is idempotent so a retry can finish cleanup after a partial delete.
+func (b *LibvirtBackend) removeDHCPReservation(ctx context.Context, network NetworkSpec, id string) error {
+	if network.Validate() != nil || !validInstanceUUID(id) {
+		return ErrInvalidInput
+	}
+	name := networkDomainName(network.ID)
+	state, err := b.runVirsh(ctx, "net-info", name)
+	if err != nil {
+		return ErrExecutorUnavailable
+	}
+	active, err := parseLibvirtNetworkActive(state)
+	if err != nil {
+		return err
+	}
+	readNetwork := func(inactive bool) (string, error) {
+		args := []string{"net-dumpxml", name}
+		if inactive {
+			args = append(args, "--inactive")
+		}
+		encoded, err := b.runVirsh(ctx, args...)
+		if err != nil || !networkXMLMatches(encoded, network, name) {
+			return "", ErrNetworkDefinitionConflict
+		}
+		return encoded, nil
+	}
+	configXML, err := readNetwork(true)
+	if err != nil {
+		return err
+	}
+	configEntry, configPresent, err := managedDHCPReservation(configXML, network, id)
+	if err != nil {
+		return err
+	}
+	type reservationState struct {
+		entry   string
+		present bool
+		flag    string
+	}
+	states := []reservationState{{entry: configEntry, present: configPresent, flag: "--config"}}
+	if active {
+		liveXML, err := readNetwork(false)
+		if err != nil {
+			return err
+		}
+		liveEntry, livePresent, err := managedDHCPReservation(liveXML, network, id)
+		if err != nil {
+			return err
+		}
+		states = append(states, reservationState{entry: liveEntry, present: livePresent, flag: "--live"})
+	}
+	if !configPresent && (len(states) == 1 || !states[1].present) {
+		return nil
+	}
+	// Combine only identical live/config entries. Divergent state is repaired
+	// with separate targeted updates so one side never deletes another IP.
+	if len(states) == 2 && states[0].present && states[1].present && states[0].entry == states[1].entry {
+		if _, err := b.runVirsh(ctx, "net-update", name, "delete", "ip-dhcp-host", states[0].entry, "--live", "--config"); err != nil {
+			return ErrExecutorUnavailable
+		}
+	} else {
+		for _, item := range states {
+			if !item.present {
+				continue
+			}
+			if _, err := b.runVirsh(ctx, "net-update", name, "delete", "ip-dhcp-host", item.entry, item.flag); err != nil {
+				return ErrExecutorUnavailable
+			}
+		}
+	}
+	verify := []bool{true}
+	if active {
+		verify = append(verify, false)
+	}
+	for _, inactive := range verify {
+		updated, err := readNetwork(inactive)
+		if err != nil {
+			return err
+		}
+		_, stillPresent, err := managedDHCPReservation(updated, network, id)
+		if err != nil || stillPresent {
+			return ErrConflict
+		}
+	}
+	return nil
+}
+
+func managedDHCPReservation(encoded string, network NetworkSpec, id string) (string, bool, error) {
+	var current struct {
+		IP struct {
+			Hosts []struct {
+				MAC  string `xml:"mac,attr"`
+				Name string `xml:"name,attr"`
+				IP   string `xml:"ip,attr"`
+			} `xml:"dhcp>host"`
+		} `xml:"ip"`
+	}
+	if !validInstanceUUID(id) || network.Validate() != nil || xml.Unmarshal([]byte(encoded), &current) != nil {
+		return "", false, ErrConflict
+	}
+	expectedMAC, expectedName := instanceMAC(id), domainName(id)
+	reservationCount := 0
+	entry := ""
+	for _, host := range current.IP.Hosts {
+		macMatch := strings.EqualFold(host.MAC, expectedMAC)
+		nameMatch := host.Name == expectedName
+		if !macMatch && !nameMatch {
+			continue
+		}
+		if !macMatch || !nameMatch {
+			return "", false, ErrConflict
+		}
+		address, addressErr := netip.ParseAddr(host.IP)
+		prefix, prefixErr := netip.ParsePrefix(network.CIDR)
+		poolStart, startErr := netip.ParseAddr(network.PoolStart)
+		poolEnd, endErr := netip.ParseAddr(network.PoolEnd)
+		if addressErr != nil || prefixErr != nil || startErr != nil || endErr != nil || !address.Is4() || !prefix.Contains(address) || address.Compare(poolStart) < 0 || address.Compare(poolEnd) > 0 {
+			return "", false, ErrConflict
+		}
+		reservationCount++
+		entry = fmt.Sprintf("<host mac='%s' name='%s' ip='%s'/>", expectedMAC, expectedName, address.String())
+	}
+	if reservationCount > 1 {
+		return "", false, ErrConflict
+	}
+	return entry, reservationCount == 1, nil
 }
 
 func (b *LibvirtBackend) writeCloudInit(ctx context.Context, spec ProvisionSpec, seedDir, seedISO string) error {
