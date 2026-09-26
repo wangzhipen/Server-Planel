@@ -11,6 +11,7 @@ COMMIT=${COMMIT:-$(git rev-parse HEAD)}
 BUILD_TIME=${BUILD_TIME:-$(git show -s --format=%cI "$COMMIT")}
 OUT=${OUT:-build/release-$VERSION}
 SOURCE_DIR=${SOURCE_DIR:-build/release-source-$VERSION}
+PACKAGE=${PACKAGE:-${OUT}.tar.gz}
 
 case "$VERSION" in (*[!A-Za-z0-9._-]*|'') echo "invalid version" >&2; exit 1;; esac
 case "$VERSION" in (development|dev) echo "release VERSION must be explicit (development is not publishable)" >&2; exit 1;; esac
@@ -19,24 +20,29 @@ git cat-file -e "$COMMIT^{commit}" 2>/dev/null || { echo "release COMMIT is not 
 [ -n "$BUILD_TIME" ] || { echo "release BUILD_TIME could not be resolved from the commit" >&2; exit 1; }
 [ ! -e "$OUT" ] || { echo "release output already exists: $OUT" >&2; exit 1; }
 [ ! -e "$SOURCE_DIR" ] || { echo "release source staging already exists: $SOURCE_DIR" >&2; exit 1; }
+[ ! -e "$PACKAGE" ] || { echo "release package already exists: $PACKAGE" >&2; exit 1; }
 [ "$OUT" != "$SOURCE_DIR" ] || { echo "release output and source staging must be different paths" >&2; exit 1; }
 
-mkdir -p "$(dirname "$OUT")" "$(dirname "$SOURCE_DIR")"
+mkdir -p "$(dirname "$OUT")" "$(dirname "$SOURCE_DIR")" "$(dirname "$PACKAGE")"
 OUT_POSIX="$(cd "$(dirname "$OUT")" && pwd)/$(basename "$OUT")"
 SOURCE_POSIX="$(cd "$(dirname "$SOURCE_DIR")" && pwd)/$(basename "$SOURCE_DIR")"
+PACKAGE_POSIX="$(cd "$(dirname "$PACKAGE")" && pwd)/$(basename "$PACKAGE")"
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
     command -v cygpath >/dev/null 2>&1 || { echo "cygpath is required under Windows-compatible Bash" >&2; exit 1; }
     OUT_NATIVE=$(cygpath -am "$OUT_POSIX")
     SOURCE_NATIVE=$(cygpath -am "$SOURCE_POSIX")
+    PACKAGE_NATIVE=$(cygpath -am "$PACKAGE_POSIX")
     ;;
   *)
     OUT_NATIVE=$OUT_POSIX
     SOURCE_NATIVE=$SOURCE_POSIX
+    PACKAGE_NATIVE=$PACKAGE_POSIX
     ;;
 esac
 case "$SOURCE_POSIX/" in "$OUT_POSIX/"*) echo "release source staging cannot be inside the output directory" >&2; exit 1;; esac
 case "$OUT_POSIX/" in "$SOURCE_POSIX/"*) echo "release output cannot be inside the source staging directory" >&2; exit 1;; esac
+case "$PACKAGE_POSIX" in "$OUT_POSIX/"*|"$SOURCE_POSIX/"*) echo "release package must be outside release output and source staging" >&2; exit 1;; esac
 # mkdir (without -p) reserves each leaf atomically; parallel candidate builds
 # cannot share a staging directory or empty one another's Vite output.
 mkdir "$OUT_POSIX"
@@ -85,14 +91,6 @@ LDFLAGS="-X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.Build
   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$OUT_NATIVE/server-panelctl" ./cmd/panelctl
 )
 
-# Go writes the Linux ELF files on a Windows-compatible filesystem whose
-# default mode can be 0644. Preserve executable bits in the release archive;
-# install/upgrade preflight intentionally refuses non-executable helpers.
-for binary in server-panel server-panel-agent server-panel-docker-broker server-panel-vm-executor server-panel-migrate server-panel-admin server-panelctl; do
-  chmod 755 "$OUT_NATIVE/$binary"
-  [ -x "$OUT_NATIVE/$binary" ] || { echo "release binary is not executable: $binary" >&2; exit 1; }
-done
-
 mkdir -p "$OUT_POSIX/deploy/agent" "$OUT_POSIX/deploy/systemd"
 cp "$SOURCE_POSIX/deploy/install.sh" "$OUT_POSIX/deploy/"
 cp "$SOURCE_POSIX/deploy/upgrade.sh" "$OUT_POSIX/deploy/"
@@ -125,4 +123,18 @@ printf '{"version":"%s","commit":"%s","buildTime":"%s","binaryHash":"%s","agentB
   cd "$SOURCE_POSIX"
   go run ./cmd/releasegate -root "$OUT_NATIVE"
 )
+PACKAGE_TOOL="$REPO_ROOT/deploy/package-release.py"
+PACKAGE_PYTHON=${PACKAGE_PYTHON:-}
+if [ -z "$PACKAGE_PYTHON" ]; then
+  if command -v python3 >/dev/null 2>&1; then
+    PACKAGE_PYTHON=$(command -v python3)
+  elif command -v python >/dev/null 2>&1; then
+    PACKAGE_PYTHON=$(command -v python)
+  else
+    echo "python3 (or python) is required to create the release archive" >&2
+    exit 1
+  fi
+fi
+"$PACKAGE_PYTHON" "$PACKAGE_TOOL" "$OUT_NATIVE" "$PACKAGE_NATIVE"
 echo "release built at $OUT_POSIX"
+echo "release package at $PACKAGE_POSIX"
