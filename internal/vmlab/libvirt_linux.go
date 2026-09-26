@@ -83,6 +83,7 @@ const (
 	virshPath        = "/usr/bin/virsh"
 	qemuImgPath      = "/usr/bin/qemu-img"
 	cloudLocalDSPath = "/usr/bin/cloud-localds"
+	cloudISOPath     = "/usr/bin/genisoimage"
 	ipPath           = "/usr/sbin/ip"
 	libvirtURI       = "qemu:///system"
 )
@@ -102,7 +103,7 @@ func (b *LibvirtBackend) Probe(ctx context.Context) (ExecutorHostFacts, error) {
 		}
 	}
 	facts.QEMUImageAvailable = isExecutable(qemuImgPath)
-	facts.CloudInitAvailable = isExecutable(cloudLocalDSPath)
+	facts.CloudInitAvailable = cloudInitToolsAvailable(isExecutable)
 	_, qemuGroupErr := qemuGroupID()
 	facts.QEMUGroupAvailable = qemuGroupErr == nil
 	if info, err := readMemoryInfo(); err == nil {
@@ -123,7 +124,7 @@ func (b *LibvirtBackend) Probe(ctx context.Context) (ExecutorHostFacts, error) {
 	case !facts.QEMUImageAvailable:
 		facts.Reason = "qemu-img is unavailable"
 	case !facts.CloudInitAvailable:
-		facts.Reason = "cloud-localds is unavailable"
+		facts.Reason = "cloud-init seed ISO tools are unavailable"
 	case !facts.QEMUGroupAvailable:
 		facts.Reason = "libvirt QEMU service group is unavailable"
 	case facts.CPUCount == 0 || facts.MemoryAvailable == 0 || facts.DataFree == 0:
@@ -1366,6 +1367,10 @@ func (b *LibvirtBackend) checkManagedPath(path string) error {
 func isExecutable(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.Mode().IsRegular() && info.Mode()&0111 != 0
+}
+
+func cloudInitToolsAvailable(executable func(string) bool) bool {
+	return executable != nil && executable(cloudLocalDSPath) && executable(cloudISOPath)
 }
 
 func commandFailure(err error) error {

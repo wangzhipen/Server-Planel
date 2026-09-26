@@ -19,6 +19,28 @@ type networkDefinitionRunner struct {
 	routeErr    error
 }
 
+func TestCloudInitToolsAvailableRequiresISOGenerator(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		available map[string]bool
+		want      bool
+	}{
+		{name: "all required tools available", available: map[string]bool{cloudLocalDSPath: true, cloudISOPath: true}, want: true},
+		{name: "cloud-localds missing", available: map[string]bool{cloudISOPath: true}, want: false},
+		{name: "ISO generator missing", available: map[string]bool{cloudLocalDSPath: true}, want: false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got := cloudInitToolsAvailable(func(path string) bool { return test.available[path] })
+			if got != test.want {
+				t.Fatalf("cloudInitToolsAvailable() = %v, want %v", got, test.want)
+			}
+		})
+	}
+	if cloudInitToolsAvailable(nil) {
+		t.Fatal("nil executable probe must fail closed")
+	}
+}
+
 func (r networkDefinitionRunner) Run(_ context.Context, binary string, args ...string) (string, error) {
 	if binary == ipPath && len(args) == 4 && args[0] == "route" && args[1] == "show" && args[2] == "table" && args[3] == "all" {
 		return r.routeOutput, r.routeErr
