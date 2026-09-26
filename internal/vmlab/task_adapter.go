@@ -34,7 +34,7 @@ func (a TaskAdapter) Cancel(ctx context.Context, task taskcenter.Task) (taskcent
 			if err != nil {
 				return taskcenter.Task{}, err
 			}
-			if err := a.Service.Repository.ReleaseReservation(ctx, instanceID, false); err != nil && !errors.Is(err, ErrNotFound) {
+			if err := a.Service.Repository.ReleaseUnstartedReservation(ctx, instanceID, "创建任务在执行器产生副作用前取消", time.Now().UTC()); err != nil && !errors.Is(err, ErrNotFound) {
 				_ = a.Service.Repository.SetInstanceState(context.Background(), instanceID, StateOrphaned, "已取消任务的预留资源未能确认回收", time.Now().UTC())
 				return taskcenter.Task{}, ErrUnavailable
 			}

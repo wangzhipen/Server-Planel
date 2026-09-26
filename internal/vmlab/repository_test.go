@@ -75,6 +75,44 @@ func TestGetCapacityParsesPostgresCompatibilityTimestamp(t *testing.T) {
 	}
 }
 
+func TestInstanceAndNetworkReadsParsePostgresCompatibilityTimestamps(t *testing.T) {
+	dsn := fmt.Sprintf("file:vmlab-text-timestamps-%d?mode=memory&cache=shared", time.Now().UnixNano())
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repo := NewPostgresRepository(db)
+	want := time.Date(2026, time.September, 27, 4, 5, 6, 123456789, time.UTC)
+	stamp := want.Format(time.RFC3339Nano)
+	if _, err := db.Exec(`CREATE TABLE vmlab_networks(id TEXT,cidr TEXT,gateway TEXT,pool_start TEXT,pool_end TEXT,state TEXT,last_checked_at TEXT,check_reason TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO vmlab_networks VALUES('default-nat','10.77.0.0/24','10.77.0.1','10.77.0.20','10.77.0.200','ready',?,'')`, stamp); err != nil {
+		t.Fatal(err)
+	}
+	network, err := repo.GetNetwork(context.Background(), "default-nat")
+	if err != nil || !network.CheckedAt.Equal(want) {
+		t.Fatalf("GetNetwork=%+v err=%v; want checkedAt %s", network, err, want)
+	}
+	networks, err := repo.ListNetworks(context.Background())
+	if err != nil || len(networks) != 1 || !networks[0].CheckedAt.Equal(want) {
+		t.Fatalf("ListNetworks=%+v err=%v; want one checked network at %s", networks, err, want)
+	}
+	rows, err := db.Query(`SELECT 'instance-id','user-id','','task-id','vm','ubuntu-24.04-minimal-amd64',1,1073741824,4294967296,'default-nat','10.77.0.20','credential','ubuntu','failed','preflight',?,?`, stamp, stamp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		t.Fatal("text timestamp instance fixture returned no row")
+	}
+	instance, err := scanInstance(rows)
+	if err != nil || !instance.CreatedAt.Equal(want) || !instance.UpdatedAt.Equal(want) {
+		t.Fatalf("scanInstance=%+v err=%v; want timestamps %s", instance, err, want)
+	}
+}
+
 func TestPowerOperationsReserveCapacitySerializeAndReconcile(t *testing.T) {
 	repo, ctx := testRepository(t)
 	request := testCreateRequest()
@@ -333,6 +371,44 @@ func TestReservationReleaseKeepsOrDeletesDiskCommitmentAtomically(t *testing.T) 
 	}
 	if _, err := repo.GetInstance(ctx, instanceID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("full teardown must remove the VM record only after verification; err=%v", err)
+	}
+}
+
+func TestReleaseUnstartedReservationReturnsCapacityAndKeepsFailureRecord(t *testing.T) {
+	repo, ctx := testRepository(t)
+	request := testCreateRequest()
+	request.UserID, request.IPv4 = "u-unstarted", "10.77.0.32"
+	instanceID := "00000000-0000-4000-8000-000000000032"
+	_, _, err := repo.ReserveInstance(ctx, testInstance(instanceID, request), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetInstanceState(ctx, instanceID, StateProvisioning, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.ReleaseUnstartedReservation(ctx, instanceID, "verified absent before side effects", time.Now().UTC()); err != nil {
+		t.Fatalf("release after absent-domain and absent-data verification: %v", err)
+	}
+	failed, err := repo.GetInstance(ctx, instanceID)
+	if err != nil || failed.State != StateFailed || failed.IPv4 != "" || failed.Reason != "verified absent before side effects" {
+		t.Fatalf("failed history=%+v err=%v", failed, err)
+	}
+	capacity, _, err := repo.GetCapacity(ctx)
+	if err != nil || capacity.CPUCommitted != 0 || capacity.MemoryCommittedBytes != 0 || capacity.DiskCommittedBytes != 0 {
+		t.Fatalf("capacity reservation leaked: %+v err=%v", capacity, err)
+	}
+	var leases, disks int
+	if err := repo.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM vmlab_ip_leases WHERE instance_id=$1`, instanceID).Scan(&leases); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM vmlab_disks WHERE instance_id=$1`, instanceID).Scan(&disks); err != nil {
+		t.Fatal(err)
+	}
+	if leases != 0 || disks != 0 {
+		t.Fatalf("unstarted reservations remained: leases=%d disks=%d", leases, disks)
+	}
+	if err := repo.ReleaseUnstartedReservation(ctx, instanceID, "duplicate reconciliation", time.Now().UTC()); !errors.Is(err, ErrConflict) {
+		t.Fatalf("duplicate reconciliation must not subtract another reservation: %v", err)
 	}
 }
 

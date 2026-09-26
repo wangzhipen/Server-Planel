@@ -87,12 +87,55 @@ func (f ExecutorHostFacts) Ready() bool {
 
 type ExecutorResponse struct {
 	Success     bool               `json:"success"`
+	ErrorCode   string             `json:"errorCode,omitempty"`
 	Facts       *ExecutorHostFacts `json:"facts,omitempty"`
 	State       string             `json:"state,omitempty"`
 	IPv4        string             `json:"ipv4,omitempty"`
 	Reason      string             `json:"reason,omitempty"`
 	SSHHostKey  string             `json:"sshHostKey,omitempty"`
 	DataPresent bool               `json:"dataPresent"`
+}
+
+func executorErrorCode(err error) string {
+	switch {
+	case errors.Is(err, ErrNoCapacity):
+		return "capacity"
+	case errors.Is(err, ErrConflict):
+		return "conflict"
+	case errors.Is(err, ErrInvalidInput):
+		return "invalid_input"
+	case errors.Is(err, ErrImageChecksum):
+		return "image_checksum"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "cancelled"
+	case errors.Is(err, ErrUnavailable):
+		return "unavailable"
+	default:
+		return "executor_unavailable"
+	}
+}
+
+func executorErrorFromCode(code string) error {
+	switch code {
+	case "capacity":
+		return ErrNoCapacity
+	case "conflict":
+		return ErrConflict
+	case "invalid_input":
+		return ErrInvalidInput
+	case "image_checksum":
+		return ErrImageChecksum
+	case "timeout":
+		return context.DeadlineExceeded
+	case "cancelled":
+		return context.Canceled
+	case "unavailable":
+		return ErrUnavailable
+	default:
+		return ErrExecutorUnavailable
+	}
 }
 
 type Executor interface {

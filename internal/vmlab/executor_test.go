@@ -1,14 +1,43 @@
 package vmlab
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
 )
+
+func TestExecutorErrorCodesPreserveSafeFailureClasses(t *testing.T) {
+	for _, expected := range []struct {
+		err  error
+		code string
+	}{
+		{ErrNoCapacity, "capacity"},
+		{ErrConflict, "conflict"},
+		{ErrInvalidInput, "invalid_input"},
+		{ErrImageChecksum, "image_checksum"},
+		{context.DeadlineExceeded, "timeout"},
+		{context.Canceled, "cancelled"},
+		{ErrUnavailable, "unavailable"},
+		{ErrExecutorUnavailable, "executor_unavailable"},
+	} {
+		code := executorErrorCode(expected.err)
+		if code != expected.code {
+			t.Errorf("executorErrorCode(%v)=%q want %q", expected.err, code, expected.code)
+		}
+		if actual := executorErrorFromCode(code); !errors.Is(actual, expected.err) {
+			t.Errorf("executorErrorFromCode(%q)=%v want %v", code, actual, expected.err)
+		}
+	}
+	if actual := executorErrorFromCode("unknown-private-host-error"); !errors.Is(actual, ErrExecutorUnavailable) {
+		t.Fatalf("unknown error code leaked or did not fail closed: %v", actual)
+	}
+}
 
 func validProvisionSpec(t *testing.T) ProvisionSpec {
 	t.Helper()

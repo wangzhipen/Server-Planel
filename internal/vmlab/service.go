@@ -165,7 +165,14 @@ func (s *Service) ListInstances(ctx context.Context, actor hosts.User) ([]Instan
 		if activeErr != nil {
 			_, _, activeErr = s.Repository.ActiveDeleteOperation(ctx, items[index].ID)
 		}
-		items[index].ReconcileAvailable = activeErr == nil
+		if activeErr == nil {
+			items[index].ReconcileAvailable = true
+			continue
+		}
+		if s.Tasks != nil {
+			task, taskErr := s.Tasks.Get(ctx, actor.ID, actor.Role, items[index].TaskID)
+			items[index].ReconcileAvailable = taskErr == nil && task.Source == taskcenter.SourceVMLab && task.SourceID == "create:"+items[index].ID && (task.Status == taskcenter.Failed || task.Status == taskcenter.Interrupted || task.Status == taskcenter.Cancelled)
+		}
 	}
 	return items, nil
 }
@@ -502,7 +509,7 @@ func (s *Service) ReconcilePowerOperation(ctx context.Context, actor hosts.User,
 	}
 	taskID, operation, err := s.Repository.ActivePowerOperation(ctx, instance.ID)
 	if errors.Is(err, ErrNotFound) {
-		return Instance{}, ErrConflict
+		return s.reconcileUnstartedCreate(ctx, actor, instance)
 	}
 	if err != nil {
 		return Instance{}, err
@@ -548,9 +555,65 @@ func (s *Service) ReconcilePowerOperation(ctx context.Context, actor hosts.User,
 	return updated, nil
 }
 
+// reconcileUnstartedCreate is available only for a failed/interrupted create
+// task with no Host link. It reads libvirt and the managed data directory but
+// never retries a mutating executor operation. Reservations are released only
+// when both the domain and per-instance data are proven absent.
+func (s *Service) reconcileUnstartedCreate(ctx context.Context, actor hosts.User, instance Instance) (Instance, error) {
+	if s.Tasks == nil || instance.State != StateOrphaned || instance.HostID != "" || instance.TaskID == "" {
+		return Instance{}, ErrConflict
+	}
+	task, err := s.Tasks.Get(ctx, actor.ID, actor.Role, instance.TaskID)
+	if err != nil || task.Source != taskcenter.SourceVMLab || task.SourceID != "create:"+instance.ID || (task.Status != taskcenter.Failed && task.Status != taskcenter.Interrupted && task.Status != taskcenter.Cancelled) {
+		return Instance{}, ErrConflict
+	}
+	inspectCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	actual, inspectErr := s.Executor.Call(inspectCtx, ExecutorRequest{Operation: ExecutorInspect, InstanceID: instance.ID})
+	cancel()
+	if inspectErr != nil || !actual.Success {
+		return Instance{}, ErrExecutorUnavailable
+	}
+	if actual.State != "absent" {
+		return Instance{}, ErrConflict
+	}
+	markCreateStageFailed := func(message string) {
+		stageCtx := ctx
+		if ctx.Err() != nil {
+			stageCtx = context.Background()
+		}
+		_, _ = s.Tasks.SetStage(stageCtx, actor.ID, actor.Role, taskcenter.Stage{TaskID: task.ID, Sequence: 3, Name: "创建磁盘并启动虚拟机", Status: "failed", Progress: 40, Message: message, FinishedAt: s.now()})
+	}
+	if actual.DataPresent {
+		reason := "libvirt 已确认虚拟机域不存在；受管磁盘数据保留，CPU/内存/IP 已释放，请选择保留磁盘或彻底清理"
+		markCreateStageFailed("创建失败；虚拟机域不存在，已保留受管磁盘供用户确认清理")
+		if err := s.Repository.MarkOrphanedCreateFailedPreservingData(ctx, instance.ID, reason, s.now()); err != nil {
+			return Instance{}, err
+		}
+		updated, err := s.Repository.GetInstance(ctx, instance.ID)
+		if err == nil {
+			audit.RecordBestEffort(ctx, s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "vmlab.instance.create.reconcile", Target: instance.ID, Outcome: "failed_data_retained", Message: "libvirt confirmed the VM domain is absent; managed files and their capacity reservation were retained for explicit cleanup"})
+		}
+		return updated, err
+	}
+	markCreateStageFailed("创建失败；libvirt 未发现虚拟机域")
+	reason := "libvirt 实况确认未创建虚拟机域或实例磁盘，已释放未启动预留"
+	if err := s.Repository.ReleaseUnstartedReservation(ctx, instance.ID, reason, s.now()); err != nil {
+		return Instance{}, err
+	}
+	updated, err := s.Repository.GetInstance(ctx, instance.ID)
+	if err == nil {
+		audit.RecordBestEffort(ctx, s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "vmlab.instance.create.reconcile", Target: instance.ID, Outcome: "success", Message: "libvirt confirmed the failed create had no domain or managed instance data; unused reservations were released"})
+	}
+	return updated, err
+}
+
 func (s *Service) runPowerOperation(ctx context.Context, actor hosts.User, task taskcenter.Task, instance Instance, operation PowerOperation, loginKey string) error {
 	setStage := func(sequence int, name, status, message string, progress int) error {
-		_, err := s.Tasks.SetStage(ctx, actor.ID, actor.Role, taskcenter.Stage{TaskID: task.ID, Sequence: sequence, Name: name, Status: status, Progress: progress, Message: message, StartedAt: s.now(), FinishedAt: func() time.Time {
+		startedAt := time.Time{}
+		if status == "running" {
+			startedAt = s.now()
+		}
+		_, err := s.Tasks.SetStage(ctx, actor.ID, actor.Role, taskcenter.Stage{TaskID: task.ID, Sequence: sequence, Name: name, Status: status, Progress: progress, Message: message, StartedAt: startedAt, FinishedAt: func() time.Time {
 			if status == "success" || status == "failed" {
 				return s.now()
 			}
@@ -732,7 +795,15 @@ func executorStopped(state string) bool {
 
 func (s *Service) runCreate(ctx context.Context, actor hosts.User, task taskcenter.Task, instance Instance, provision ProvisionSpec, privateKey string, expectedHostKey string) error {
 	setStage := func(sequence int, name, status, message string, progress int) error {
-		_, err := s.Tasks.SetStage(ctx, actor.ID, actor.Role, taskcenter.Stage{TaskID: task.ID, Sequence: sequence, Name: name, Status: status, Progress: progress, Message: message, StartedAt: s.now(), FinishedAt: func() time.Time {
+		stageCtx := ctx
+		if (status == "success" || status == "failed" || status == "skipped") && ctx.Err() != nil {
+			stageCtx = context.Background()
+		}
+		startedAt := time.Time{}
+		if status == "running" {
+			startedAt = s.now()
+		}
+		_, err := s.Tasks.SetStage(stageCtx, actor.ID, actor.Role, taskcenter.Stage{TaskID: task.ID, Sequence: sequence, Name: name, Status: status, Progress: progress, Message: message, StartedAt: startedAt, FinishedAt: func() time.Time {
 			if status == "success" || status == "failed" || status == "skipped" {
 				return s.now()
 			}
@@ -789,8 +860,20 @@ func (s *Service) runCreate(ctx context.Context, actor hosts.User, task taskcent
 		if inspectErr == nil && inspected.Success && inspected.State == "running" {
 			provisioned = inspected
 			inspectedAfterAmbiguousResult = true
+		} else if inspectErr == nil && inspected.Success && inspected.State == "absent" && !inspected.DataPresent {
+			// Only reclaim the reservation after the executor proves both the
+			// libvirt domain and the managed instance directory are absent. A
+			// capacity/preflight rejection is not an ambiguous mutation.
+			if provisionErr == nil {
+				provisionErr = ErrExecutorUnavailable
+			}
+			failure := safeCreateError(provisionErr)
+			_ = setStage(3, "创建磁盘并启动虚拟机", "failed", failure, 40)
+			audit.RecordBestEffort(context.Background(), s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "vmlab.instance.create", Target: instance.ID, Outcome: "failed", Message: failure})
+			return s.releaseUnstartedReservation(instance.ID, failure, provisionErr)
 		} else {
 			_ = s.Repository.SetInstanceState(context.Background(), instance.ID, StateOrphaned, "虚拟机创建结果不确定；为避免重复创建，资源保留待核对", s.now())
+			_ = setStage(3, "创建磁盘并启动虚拟机", "failed", "执行器未能证明创建结果；实例和预算保留待实况对账", 40)
 			return ErrExecutorUnavailable
 		}
 	}
@@ -878,10 +961,16 @@ func (s *Service) runCreate(ctx context.Context, actor hosts.User, task taskcent
 }
 
 func (s *Service) releaseBeforeProvision(instanceID, reason string) error {
-	_ = s.Repository.SetInstanceState(context.Background(), instanceID, StateFailed, reason, s.now())
-	if err := s.Repository.ReleaseReservation(context.Background(), instanceID, false); err != nil && !errors.Is(err, ErrNotFound) {
+	return s.releaseUnstartedReservation(instanceID, reason, ErrExecutorUnavailable)
+}
+
+func (s *Service) releaseUnstartedReservation(instanceID, reason string, cause error) error {
+	if err := s.Repository.ReleaseUnstartedReservation(context.Background(), instanceID, reason, s.now()); err != nil && !errors.Is(err, ErrNotFound) {
 		_ = s.Repository.SetInstanceState(context.Background(), instanceID, StateOrphaned, "创建未启动且资源回收未能核验", s.now())
 		return ErrUnavailable
+	}
+	if cause != nil {
+		return cause
 	}
 	return ErrExecutorUnavailable
 }
@@ -1055,9 +1144,17 @@ func safeImageError(err error) string {
 func safeCreateError(err error) string {
 	switch {
 	case errors.Is(err, ErrNoCapacity):
-		return "虚拟机资源预算不足，未创建实例"
+		return "虚拟机宿主可用内存或磁盘低于安全预留，未创建实例；请增加可用空间或降低实例配置后重试"
 	case errors.Is(err, ErrConflict):
 		return "名称、IP 或幂等请求与现有资源冲突"
+	case errors.Is(err, ErrImageChecksum):
+		return "官方镜像校验失败，未创建实例"
+	case errors.Is(err, ErrInvalidInput):
+		return "虚拟机配置未通过受控执行器校验，未创建实例"
+	case errors.Is(err, ErrUnavailable):
+		return "虚拟机运行目录或依赖检查失败，未创建实例"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "虚拟机创建超过受控执行时限；请先核对实例状态再重试"
 	case errors.Is(err, ErrExecutorUnavailable):
 		return "受控虚拟化执行器不可用，未确认创建结果"
 	case errors.Is(err, context.Canceled):

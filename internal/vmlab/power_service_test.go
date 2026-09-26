@@ -195,3 +195,65 @@ func TestReconcilePowerOperationKeepsOrphanedOnExecutorFailure(t *testing.T) {
 		t.Fatalf("ambiguous operation must remain active after failed inspection: %v", err)
 	}
 }
+
+func TestReconcileFailedCreateReleasesOnlyAfterExecutorProvesNoEffects(t *testing.T) {
+	repo, ctx := testRepository(t)
+	request := testCreateRequest()
+	request.UserID, request.IPv4 = "u-create-reconcile", "10.77.0.45"
+	instanceID := "00000000-0000-4000-8000-000000000045"
+	instance, _, err := repo.ReserveInstance(ctx, testInstance(instanceID, request), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetInstanceState(ctx, instanceID, StateOrphaned, "create result unknown", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	task := taskcenter.Task{ID: instance.TaskID, UserID: instance.UserID, Source: taskcenter.SourceVMLab, SourceID: "create:" + instance.ID, Status: taskcenter.Failed, Name: "create VM"}
+	tasks := taskcenter.NewService(powerReplayTaskStore{item: task})
+	var calls int
+	service := &Service{Repository: repo, Tasks: tasks, Executor: executorFunc(func(_ context.Context, request ExecutorRequest) (ExecutorResponse, error) {
+		calls++
+		if request.Operation != ExecutorInspect {
+			t.Fatalf("reconciliation attempted mutation %q", request.Operation)
+		}
+		return ExecutorResponse{Success: true, State: "absent", DataPresent: false}, nil
+	})}
+	listed, err := service.ListInstances(ctx, hosts.User{ID: instance.UserID, Role: "member"})
+	if err != nil || len(listed) != 1 || !listed[0].ReconcileAvailable {
+		t.Fatalf("failed create should advertise live reconciliation: instances=%+v err=%v", listed, err)
+	}
+	reconciled, err := service.ReconcilePowerOperation(ctx, hosts.User{ID: instance.UserID, Role: "member"}, instance.ID)
+	if err != nil || calls != 1 || reconciled.State != StateFailed || reconciled.IPv4 != "" {
+		t.Fatalf("reconciled instance=%+v calls=%d err=%v", reconciled, calls, err)
+	}
+	capacity, _, err := repo.GetCapacity(ctx)
+	if err != nil || capacity.CPUCommitted != 0 || capacity.MemoryCommittedBytes != 0 || capacity.DiskCommittedBytes != 0 {
+		t.Fatalf("capacity reservation leaked after proven no-op: %+v err=%v", capacity, err)
+	}
+}
+
+func TestReconcileFailedCreatePreservesManagedDataAndReservation(t *testing.T) {
+	repo, ctx := testRepository(t)
+	request := testCreateRequest()
+	request.UserID, request.IPv4 = "u-create-data", "10.77.0.46"
+	instanceID := "00000000-0000-4000-8000-000000000046"
+	instance, _, err := repo.ReserveInstance(ctx, testInstance(instanceID, request), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetInstanceState(ctx, instanceID, StateOrphaned, "create result unknown", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	task := taskcenter.Task{ID: instance.TaskID, UserID: instance.UserID, Source: taskcenter.SourceVMLab, SourceID: "create:" + instance.ID, Status: taskcenter.Failed, Name: "create VM"}
+	service := &Service{Repository: repo, Tasks: taskcenter.NewService(powerReplayTaskStore{item: task}), Executor: executorFunc(func(context.Context, ExecutorRequest) (ExecutorResponse, error) {
+		return ExecutorResponse{Success: true, State: "absent", DataPresent: true}, nil
+	})}
+	updated, err := service.ReconcilePowerOperation(ctx, hosts.User{ID: instance.UserID, Role: "member"}, instance.ID)
+	if err != nil || updated.State != StateFailed || updated.IPv4 != "" {
+		t.Fatalf("managed data reconciliation=%+v err=%v; expected failed state and released IP", updated, err)
+	}
+	capacity, _, capacityErr := repo.GetCapacity(ctx)
+	if capacityErr != nil || capacity.DiskCommittedBytes != instance.DiskBytes || capacity.CPUCommitted != 0 || capacity.MemoryCommittedBytes != 0 {
+		t.Fatalf("managed data should retain disk commitment and release compute: capacity=%+v capacityErr=%v", capacity, capacityErr)
+	}
+}

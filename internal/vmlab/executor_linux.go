@@ -166,7 +166,7 @@ func (h executorHandler) ServeHTTP(w http.ResponseWriter, request *http.Request)
 	decoder.DisallowUnknownFields()
 	var input ExecutorRequest
 	if err := decoder.Decode(&input); err != nil || decoder.Decode(&struct{}{}) != io.EOF || input.Validate() != nil {
-		h.write(w, http.StatusBadRequest, ExecutorResponse{Reason: "Structured VM request is invalid"})
+		h.write(w, http.StatusBadRequest, ExecutorResponse{ErrorCode: "invalid_input", Reason: "Structured VM request is invalid"})
 		return
 	}
 	if input.Operation == ExecutorOpenConsole {
@@ -185,7 +185,7 @@ func (h executorHandler) ServeHTTP(w http.ResponseWriter, request *http.Request)
 	defer cancel()
 	result, err := h.dispatch(ctx, input)
 	if err != nil {
-		h.write(w, http.StatusConflict, ExecutorResponse{Reason: safeExecutorError(err)})
+		h.write(w, http.StatusConflict, ExecutorResponse{ErrorCode: executorErrorCode(err), Reason: safeExecutorError(err)})
 		return
 	}
 	result.Success = true
@@ -197,7 +197,7 @@ func (h executorHandler) openConsole(writer http.ResponseWriter, request *http.R
 	console, err := h.backend.OpenConsole(ctx, instanceID)
 	cancel()
 	if err != nil {
-		h.write(writer, http.StatusConflict, ExecutorResponse{Reason: safeExecutorError(err)})
+		h.write(writer, http.StatusConflict, ExecutorResponse{ErrorCode: executorErrorCode(err), Reason: safeExecutorError(err)})
 		return
 	}
 	hijacker, ok := writer.(http.Hijacker)
@@ -347,6 +347,9 @@ func (c ExecutorClient) Call(ctx context.Context, input ExecutorRequest) (Execut
 		return ExecutorResponse{}, ErrExecutorUnavailable
 	}
 	if response.StatusCode != http.StatusOK || !result.Success {
+		if result.ErrorCode != "" {
+			return result, executorErrorFromCode(result.ErrorCode)
+		}
 		if response.StatusCode == http.StatusConflict {
 			return result, ErrConflict
 		}

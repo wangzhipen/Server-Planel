@@ -70,6 +70,8 @@ type Repository interface {
 	ListInstances(context.Context, string) ([]Instance, error)
 	SetInstanceState(context.Context, string, InstanceState, string, time.Time) error
 	ReleaseReservation(context.Context, string, bool) error
+	ReleaseUnstartedReservation(context.Context, string, string, time.Time) error
+	MarkOrphanedCreateFailedPreservingData(context.Context, string, string, time.Time) error
 	CreateNetwork(context.Context, NetworkSpec) (Network, error)
 	GetNetwork(context.Context, string) (Network, error)
 	ListNetworks(context.Context) ([]Network, error)
@@ -100,7 +102,7 @@ func (r *PostgresRepository) CreateNetwork(ctx context.Context, spec NetworkSpec
 	}
 	defer tx.Rollback()
 	var current Network
-	var checked sql.NullTime
+	var checked databaseTimestamp
 	err = tx.QueryRowContext(ctx, `SELECT id,cidr,gateway,pool_start,pool_end,state,last_checked_at,check_reason FROM vmlab_networks WHERE id=$1`, spec.ID).Scan(
 		&current.ID, &current.CIDR, &current.Gateway, &current.PoolStart, &current.PoolEnd, &current.State, &checked, &current.CheckReason)
 	if err == nil {
@@ -168,7 +170,7 @@ func (r *PostgresRepository) GetNetwork(ctx context.Context, id string) (Network
 		return Network{}, ErrNotFound
 	}
 	var item Network
-	var checked sql.NullTime
+	var checked databaseTimestamp
 	err := r.DB.QueryRowContext(ctx, `SELECT id,cidr,gateway,pool_start,pool_end,state,last_checked_at,check_reason FROM vmlab_networks WHERE id=$1`, id).Scan(
 		&item.ID, &item.CIDR, &item.Gateway, &item.PoolStart, &item.PoolEnd, &item.State, &checked, &item.CheckReason)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -195,7 +197,7 @@ func (r *PostgresRepository) ListNetworks(ctx context.Context) ([]Network, error
 	items := []Network{}
 	for rows.Next() {
 		var item Network
-		var checked sql.NullTime
+		var checked databaseTimestamp
 		if err := rows.Scan(&item.ID, &item.CIDR, &item.Gateway, &item.PoolStart, &item.PoolEnd, &item.State, &checked, &item.CheckReason); err != nil {
 			return nil, err
 		}
@@ -309,25 +311,21 @@ func (r *PostgresRepository) GetCapacity(ctx context.Context) (HostCapacity, tim
 		return HostCapacity{}, time.Time{}, ErrUnavailable
 	}
 	var capacity HostCapacity
-	var measuredText string
+	var measured databaseTimestamp
 	err := r.DB.QueryRowContext(ctx, `SELECT cpu_total,cpu_host_reserve,cpu_committed,memory_total_bytes,memory_host_reserve_bytes,memory_committed_bytes,disk_total_bytes,disk_host_reserve_bytes,disk_committed_bytes,measured_at FROM vmlab_capacity WHERE id='local'`).Scan(
 		&capacity.CPUTotal, &capacity.CPUHostReserve, &capacity.CPUCommitted,
 		&capacity.MemoryTotalBytes, &capacity.MemoryHostReserveBytes, &capacity.MemoryCommittedBytes,
-		&capacity.DiskTotalBytes, &capacity.DiskHostReserveBytes, &capacity.DiskCommittedBytes, &measuredText)
+		&capacity.DiskTotalBytes, &capacity.DiskHostReserveBytes, &capacity.DiskCommittedBytes, &measured)
 	if errors.Is(err, sql.ErrNoRows) {
 		return HostCapacity{}, time.Time{}, ErrUnavailable
 	}
 	if err != nil {
 		return HostCapacity{}, time.Time{}, err
 	}
-	// The PostgreSQL compatibility bridge exposes timestamptz as canonical
-	// RFC3339 text for the repositories that still use the SQLite-era scanner
-	// contract. Scanning that value directly into time.Time fails at runtime.
-	measured, err := time.Parse(time.RFC3339Nano, measuredText)
-	if err != nil {
-		return HostCapacity{}, time.Time{}, fmt.Errorf("parse measured VM capacity timestamp: %w", err)
+	if !measured.Valid {
+		return HostCapacity{}, time.Time{}, errors.New("measured VM capacity timestamp is null")
 	}
-	return capacity, measured.UTC(), nil
+	return capacity, measured.Time.UTC(), nil
 }
 
 func (r *PostgresRepository) ReserveInstance(ctx context.Context, instance Instance, request CreateRequest) (Instance, bool, error) {
@@ -394,7 +392,7 @@ func (r *PostgresRepository) reserveInstanceOnce(ctx context.Context, instance I
 		return Instance{}, false, fmt.Errorf("check VM idempotency key: %w", err)
 	}
 	var network Network
-	var checked sql.NullTime
+	var checked databaseTimestamp
 	if err := tx.QueryRowContext(ctx, `SELECT id,cidr,gateway,pool_start,pool_end,state,last_checked_at,check_reason FROM vmlab_networks WHERE id=$1`, request.NetworkID).Scan(
 		&network.ID, &network.CIDR, &network.Gateway, &network.PoolStart, &network.PoolEnd, &network.State, &checked, &network.CheckReason); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -738,6 +736,132 @@ func (r *PostgresRepository) ReleaseReservation(ctx context.Context, id string, 
 	return tx.Commit()
 }
 
+// ReleaseUnstartedReservation returns SQL capacity and the reserved address
+// after the caller has established that provisioning never created a domain
+// or managed instance directory. It retains the failed instance/task history
+// while removing only reservation rows and encrypted per-instance host-key
+// material. This is intentionally separate from destructive VM deletion.
+func (r *PostgresRepository) ReleaseUnstartedReservation(ctx context.Context, id, reason string, at time.Time) error {
+	if r == nil || r.DB == nil || id == "" || len(reason) > 512 {
+		return ErrInvalidInput
+	}
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	tx, err := r.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var cpu uint32
+	var memory, disk uint64
+	var state InstanceState
+	var hostID string
+	err = tx.QueryRowContext(ctx, `SELECT vcpu,memory_bytes,disk_bytes,state,COALESCE(host_id,'') FROM vmlab_instances WHERE id=$1`, id).Scan(&cpu, &memory, &disk, &state, &hostID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if (state != StateReserved && state != StateProvisioning && state != StateOrphaned) || hostID != "" {
+		return ErrConflict
+	}
+	var active string
+	err = tx.QueryRowContext(ctx, `SELECT task_id FROM vmlab_operations WHERE instance_id=$1 AND state='active' LIMIT 1`, id).Scan(&active)
+	if err == nil {
+		return ErrConflict
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE vmlab_capacity SET cpu_committed=cpu_committed-$1,memory_committed_bytes=memory_committed_bytes-$2,disk_committed_bytes=disk_committed_bytes-$3,updated_at=$4
+		WHERE id='local' AND cpu_committed >= $1 AND memory_committed_bytes >= $2 AND disk_committed_bytes >= $3`, cpu, memory, disk, at.UTC())
+	if err != nil {
+		return err
+	}
+	if changed, rowsErr := result.RowsAffected(); rowsErr != nil {
+		return rowsErr
+	} else if changed != 1 {
+		return ErrNoCapacity
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM vmlab_ip_leases WHERE instance_id=$1`, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM vmlab_disks WHERE instance_id=$1`, id); err != nil {
+		return err
+	}
+	result, err = tx.ExecContext(ctx, `UPDATE vmlab_instances SET state=$1,reason=$2,ipv4=NULL,ssh_host_key='',ssh_host_key_private_enc='',updated_at=$3 WHERE id=$4 AND state IN ('reserved','provisioning','orphaned') AND COALESCE(host_id,'')=''`, StateFailed, reason, at.UTC(), id)
+	if err != nil {
+		return err
+	}
+	if changed, rowsErr := result.RowsAffected(); rowsErr != nil {
+		return rowsErr
+	} else if changed != 1 {
+		return ErrConflict
+	}
+	return tx.Commit()
+}
+
+// MarkOrphanedCreateFailedPreservingData settles a terminal create task when
+// libvirt proves the domain absent but executor inspection finds managed VM
+// files. It frees compute and IP reservations while retaining committed disk
+// capacity and data so the user can explicitly keep or purge them afterward.
+func (r *PostgresRepository) MarkOrphanedCreateFailedPreservingData(ctx context.Context, id, reason string, at time.Time) error {
+	if r == nil || r.DB == nil || id == "" || len(reason) > 512 {
+		return ErrInvalidInput
+	}
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	tx, err := r.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var cpu uint32
+	var memory uint64
+	var state InstanceState
+	var hostID string
+	if err := tx.QueryRowContext(ctx, `SELECT vcpu,memory_bytes,state,COALESCE(host_id,'') FROM vmlab_instances WHERE id=$1`, id).Scan(&cpu, &memory, &state, &hostID); errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	} else if err != nil {
+		return err
+	}
+	if state != StateOrphaned || hostID != "" {
+		return ErrConflict
+	}
+	var active string
+	if err := tx.QueryRowContext(ctx, `SELECT task_id FROM vmlab_operations WHERE instance_id=$1 AND state='active' LIMIT 1`, id).Scan(&active); err == nil {
+		return ErrConflict
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE vmlab_capacity SET cpu_committed=cpu_committed-$1,memory_committed_bytes=memory_committed_bytes-$2,updated_at=$3
+		WHERE id='local' AND cpu_committed >= $1 AND memory_committed_bytes >= $2`, cpu, memory, at.UTC())
+	if err != nil {
+		return err
+	}
+	if changed, rowsErr := result.RowsAffected(); rowsErr != nil {
+		return rowsErr
+	} else if changed != 1 {
+		return ErrNoCapacity
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM vmlab_ip_leases WHERE instance_id=$1`, id); err != nil {
+		return err
+	}
+	result, err = tx.ExecContext(ctx, `UPDATE vmlab_instances SET state=$1,reason=$2,ipv4=NULL,ssh_host_key='',ssh_host_key_private_enc='',updated_at=$3 WHERE id=$4 AND state='orphaned' AND COALESCE(host_id,'')=''`, StateFailed, reason, at.UTC(), id)
+	if err != nil {
+		return err
+	}
+	if changed, rowsErr := result.RowsAffected(); rowsErr != nil {
+		return rowsErr
+	} else if changed != 1 {
+		return ErrConflict
+	}
+	return tx.Commit()
+}
+
 func isUniqueViolation(err error) bool {
 	if err == nil {
 		return false
@@ -764,9 +888,66 @@ func isTransientTransactionError(err error) bool {
 
 type rowScanner interface{ Scan(dest ...any) error }
 
+// databaseTimestamp accepts both native timestamp values returned by SQLite
+// and the RFC3339 text returned by the PostgreSQL compatibility adapter.
+// Keeping the conversion at the repository boundary prevents driver-specific
+// time representations from leaking into domain models.
+type databaseTimestamp struct {
+	Time  time.Time
+	Valid bool
+}
+
+func (timestamp *databaseTimestamp) Scan(source any) error {
+	if timestamp == nil {
+		return errors.New("cannot scan timestamp into nil receiver")
+	}
+	if source == nil {
+		timestamp.Time, timestamp.Valid = time.Time{}, false
+		return nil
+	}
+	var parsed time.Time
+	switch value := source.(type) {
+	case time.Time:
+		parsed = value
+	case string:
+		var err error
+		parsed, err = parseDatabaseTimestamp(value)
+		if err != nil {
+			return err
+		}
+	case []byte:
+		var err error
+		parsed, err = parseDatabaseTimestamp(string(value))
+		if err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("cannot scan %T into database timestamp", source)
+	}
+	timestamp.Time, timestamp.Valid = parsed, true
+	return nil
+}
+
+func parseDatabaseTimestamp(value string) (time.Time, error) {
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02 15:04:05.999999999-07:00", "2006-01-02 15:04:05.999999999", "2006-01-02 15:04:05"} {
+		if parsed, err := time.Parse(layout, value); err == nil {
+			return parsed, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("invalid database timestamp")
+}
+
 func scanInstance(row rowScanner) (Instance, error) {
 	var item Instance
+	var createdAt, updatedAt databaseTimestamp
 	err := row.Scan(&item.ID, &item.UserID, &item.HostID, &item.TaskID, &item.Name, &item.ImageID, &item.VCPU, &item.MemoryBytes,
-		&item.DiskBytes, &item.NetworkID, &item.IPv4, &item.CredentialID, &item.Username, &item.State, &item.Reason, &item.CreatedAt, &item.UpdatedAt)
-	return item, err
+		&item.DiskBytes, &item.NetworkID, &item.IPv4, &item.CredentialID, &item.Username, &item.State, &item.Reason, &createdAt, &updatedAt)
+	if err != nil {
+		return Instance{}, err
+	}
+	if !createdAt.Valid || !updatedAt.Valid {
+		return Instance{}, errors.New("VM instance timestamp is null")
+	}
+	item.CreatedAt, item.UpdatedAt = createdAt.Time.UTC(), updatedAt.Time.UTC()
+	return item, nil
 }
