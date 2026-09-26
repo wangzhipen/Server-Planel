@@ -21,6 +21,7 @@ var (
 	ErrGuestNotReady       = errors.New("VM is running but guest SSH readiness was not verified")
 	ErrHostRegistration    = errors.New("VM is running but its authorized Host workspace could not be registered")
 	ErrCloudInitMedia      = errors.New("cloud-init seed media could not be generated")
+	ErrDomainDefinition    = errors.New("libvirt rejected the managed VM domain definition")
 )
 
 type ExecutorOperation string
@@ -104,6 +105,8 @@ func executorErrorCode(err error) string {
 		return "capacity"
 	case errors.Is(err, ErrCloudInitMedia):
 		return "cloud_init_media"
+	case errors.Is(err, ErrDomainDefinition):
+		return "domain_definition"
 	case errors.Is(err, ErrNetworkDefinitionConflict):
 		return "network_definition_conflict"
 	case errors.Is(err, ErrNetworkRouteConflict):
@@ -137,6 +140,8 @@ func executorErrorFromCode(code string) error {
 		return ErrNoCapacity
 	case "cloud_init_media":
 		return ErrCloudInitMedia
+	case "domain_definition":
+		return ErrDomainDefinition
 	case "network_definition_conflict":
 		return ErrNetworkDefinitionConflict
 	case "network_route_conflict":

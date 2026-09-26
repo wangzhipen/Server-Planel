@@ -19,6 +19,7 @@ func TestExecutorErrorCodesPreserveSafeFailureClasses(t *testing.T) {
 	}{
 		{ErrNoCapacity, "capacity"},
 		{ErrCloudInitMedia, "cloud_init_media"},
+		{ErrDomainDefinition, "domain_definition"},
 		{ErrNetworkDefinitionConflict, "network_definition_conflict"},
 		{ErrNetworkRouteConflict, "network_route_conflict"},
 		{ErrNetworkInterfaceConflict, "network_interface_conflict"},
@@ -42,6 +43,16 @@ func TestExecutorErrorCodesPreserveSafeFailureClasses(t *testing.T) {
 	}
 	if actual := executorErrorFromCode("unknown-private-host-error"); !errors.Is(actual, ErrExecutorUnavailable) {
 		t.Fatalf("unknown error code leaked or did not fail closed: %v", actual)
+	}
+}
+
+func TestSafeCreateErrorExplainsDomainDefinitionFailureWithoutLeakingHostOutput(t *testing.T) {
+	message := safeCreateError(ErrDomainDefinition)
+	if !strings.Contains(message, "libvirt") || !strings.Contains(message, "设备定义") || !strings.Contains(message, "兼容性") {
+		t.Fatalf("domain-definition feedback is not actionable: %q", message)
+	}
+	if strings.Contains(message, "/var/lib/") || strings.Contains(message, "seed.iso") || strings.Contains(message, "virsh error") {
+		t.Fatalf("domain-definition feedback leaked host details: %q", message)
 	}
 }
 

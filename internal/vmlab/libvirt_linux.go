@@ -405,7 +405,7 @@ func (b *LibvirtBackend) Provision(ctx context.Context, spec ProvisionSpec) (Exe
 		return ExecutorResponse{}, err
 	}
 	if _, err := b.runVirsh(ctx, "define", domainXMLPath); err != nil {
-		return ExecutorResponse{}, ErrExecutorUnavailable
+		return ExecutorResponse{}, ErrDomainDefinition
 	}
 	if _, err := b.runVirsh(ctx, "start", domain); err != nil {
 		return ExecutorResponse{}, ErrExecutorUnavailable
@@ -1783,6 +1783,6 @@ func domainXML(spec ProvisionSpec, name, mac string, disks []string, seed, netwo
 	output.WriteString(xmlAttr(mac))
 	output.WriteString("'/><source network='")
 	output.WriteString(xmlAttr(network))
-	output.WriteString("'/><model type='virtio'/></interface><serial type='pty'><target type='isa-serial' port='0'/></serial><console type='pty'><target type='serial' port='0'/></console><graphics type='none'/></devices></domain>\n")
+	output.WriteString("'/><model type='virtio'/></interface><serial type='pty'><target type='isa-serial' port='0'/></serial><console type='pty'><target type='serial' port='0'/></console></devices></domain>\n")
 	return output.String()
 }
