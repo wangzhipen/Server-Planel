@@ -6,7 +6,7 @@
 #   /opt/server-panel/releases/<release>/   (panel, agent, web/)
 #   /opt/server-panel/backup/
 #   /opt/server-panel/config/
-#   /var/lib/server-panel/data/             (SQLite database)
+#   /var/lib/server-panel/data/             (application data; business state is PostgreSQL)
 #   /var/log/server-panel/
 #   /etc/server-panel.env                   (secrets, mode 600)
 #
@@ -22,14 +22,48 @@ ENV_FILE=/etc/server-panel.env
 PANEL_BIN=${PANEL_BIN:-./server-panel}
 AGENT_BIN=${AGENT_BIN:-./server-panel-agent}
 PANELCTL_BIN=${PANELCTL_BIN:-./server-panelctl}
+PANEL_MIGRATE_BIN=${PANEL_MIGRATE_BIN:-./server-panel-migrate}
+POSTGRES_SCHEMA=${POSTGRES_SCHEMA:-./internal/migration/postgres_schema.sql}
+VM_EXECUTOR_BIN=${VM_EXECUTOR_BIN:-./server-panel-vm-executor}
+VM_EXECUTOR_INSTALLER=${VM_EXECUTOR_INSTALLER:-./deploy/agent/install-vm-executor.sh}
+INSTALL_VM_EXECUTOR=${INSTALL_VM_EXECUTOR:-0}
 WEB_DIR=${WEB_DIR:-./web}
-HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:8080/health}
-READY_URL=${READY_URL:-http://127.0.0.1:8080/ready}
+HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:3000/health}
+READY_URL=${READY_URL:-http://127.0.0.1:3000/ready}
+PG_DUMP_BIN=${PG_DUMP_BIN:-}
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
+[ ! -e "$BASE/current" ] && [ ! -L "$BASE/current" ] || { echo "an installation already exists; use upgrade.sh instead of install.sh" >&2; exit 1; }
 [ -d "$WEB_DIR" ] || { echo "web directory not found: $WEB_DIR" >&2; exit 1; }
 [ -f "$WEB_DIR/static/react/index.html" ] || { echo "React frontend missing: $WEB_DIR/static/react/index.html" >&2; exit 1; }
 [ -f "$WEB_DIR/static/generated/api-contract.js" ] || { echo "generated API contract missing" >&2; exit 1; }
+[ -x "$PANEL_MIGRATE_BIN" ] || { echo "PostgreSQL schema migrator missing or not executable: $PANEL_MIGRATE_BIN" >&2; exit 1; }
+[ -f "$POSTGRES_SCHEMA" ] || { echo "PostgreSQL schema missing: $POSTGRES_SCHEMA" >&2; exit 1; }
+case "$INSTALL_VM_EXECUTOR" in 0|1) ;; *) echo "INSTALL_VM_EXECUTOR must be 0 or 1" >&2; exit 1;; esac
+if [ "$INSTALL_VM_EXECUTOR" = 1 ]; then
+  [ -x "$VM_EXECUTOR_BIN" ] || { echo "VM executor binary missing or not executable: $VM_EXECUTOR_BIN" >&2; exit 1; }
+  [ -f "$VM_EXECUTOR_INSTALLER" ] || { echo "VM executor installer missing: $VM_EXECUTOR_INSTALLER" >&2; exit 1; }
+fi
+
+# V1.1 requires the supported PostgreSQL runtime. Never fall back to a bundled
+# or local SQLite database, and fail before changing the installation layout
+# when the operator has not supplied a PostgreSQL DSN.
+CONFIGURED_DATABASE_URL=${PANEL_DATABASE_URL:-}
+if [ -f "$ENV_FILE" ]; then
+  STORED_DATABASE_URL=$(sed -n 's/^PANEL_DATABASE_URL=//p' "$ENV_FILE" | tail -n 1)
+  if [ -n "$CONFIGURED_DATABASE_URL" ] && [ "$CONFIGURED_DATABASE_URL" != "$STORED_DATABASE_URL" ]; then
+    echo "PANEL_DATABASE_URL conflicts with the existing environment file" >&2
+    exit 1
+  fi
+  CONFIGURED_DATABASE_URL=$STORED_DATABASE_URL
+fi
+case "$CONFIGURED_DATABASE_URL" in
+  postgres://*|postgresql://*) ;;
+  *) echo "PANEL_DATABASE_URL must be a PostgreSQL URI; install does not bundle a database" >&2; exit 1 ;;
+esac
+case "$CONFIGURED_DATABASE_URL" in
+  *$'\n'*|*$'\r'*) echo "PANEL_DATABASE_URL must be a single line" >&2; exit 1 ;;
+esac
 
 echo "== Server Panel ${RELEASE} install =="
 
@@ -51,23 +85,41 @@ if [ -f "$DATA/data/v4-panel.db" ]; then
   cp -p "$DATA/data/v4-panel.db" "$INSTALL_BACKUP/v4-panel.db"
 fi
 
+# PostgreSQL remains the sole business-data store. Preserve the configured
+# database before applying the candidate's idempotent schema; never migrate
+# when a verifiable backup cannot be written.
+if [ -z "$PG_DUMP_BIN" ]; then
+  if [ -x /usr/pgsql-15/bin/pg_dump ]; then
+    PG_DUMP_BIN=/usr/pgsql-15/bin/pg_dump
+  else
+    PG_DUMP_BIN=$(command -v pg_dump || true)
+  fi
+fi
+[ -n "$PG_DUMP_BIN" ] && [ -x "$PG_DUMP_BIN" ] || { echo "pg_dump is required before PostgreSQL schema migration" >&2; exit 1; }
+PGDATABASE="$CONFIGURED_DATABASE_URL" "$PG_DUMP_BIN" --format=custom --no-owner --no-privileges --file="$INSTALL_BACKUP/server-panel.postgres.dump"
+[ -s "$INSTALL_BACKUP/server-panel.postgres.dump" ] || { echo "PostgreSQL backup is empty; refusing to install" >&2; exit 1; }
+
 REL_DIR="$BASE/releases/$RELEASE"
 install -d -m 755 "$REL_DIR"
 install -m 755 "$PANEL_BIN" "$REL_DIR/server-panel"
 install -m 755 "$AGENT_BIN" "$REL_DIR/server-panel-agent"
 install -m 755 "$PANELCTL_BIN" "$REL_DIR/server-panelctl"
+install -m 755 "$PANEL_MIGRATE_BIN" "$REL_DIR/server-panel-migrate"
+if [ "$INSTALL_VM_EXECUTOR" = 1 ]; then
+  install -m 755 "$VM_EXECUTOR_BIN" "$REL_DIR/server-panel-vm-executor"
+  install -d -m 755 "$REL_DIR/deploy/agent"
+  install -m 755 "$VM_EXECUTOR_INSTALLER" "$REL_DIR/deploy/agent/install-vm-executor.sh"
+fi
+install -d -m 755 "$REL_DIR/internal/migration"
+install -m 644 "$POSTGRES_SCHEMA" "$REL_DIR/internal/migration/postgres_schema.sql"
 # Keep the root-owned helper target stable across atomic release switches. The
 # Agent service itself runs from current/, while sudoers intentionally points
 # only at this fixed, root-owned copy for software/operation helpers.
-install -o root -g root -m 755 "$AGENT_BIN" /usr/local/bin/server-panel-agent
 install -d -m 755 "$REL_DIR/web"
 cp -r "$WEB_DIR/." "$REL_DIR/web/"
 printf '%s\n' "$RELEASE" > "$REL_DIR/VERSION"
 chmod 644 "$REL_DIR/VERSION"
 chown -R server-panel:server-panel "$REL_DIR"
-
-# --- atomic current symlink -------------------------------------------------
-ln -sfn "$REL_DIR" "$BASE/current"
 
 # --- secrets env (generated once, never overwritten on upgrade) -------------
 if [ ! -f "$ENV_FILE" ]; then
@@ -75,12 +127,32 @@ if [ ! -f "$ENV_FILE" ]; then
   umask 077
   cat > "$ENV_FILE" <<EOF
 # Server Panel secrets - mode 600, root only. Never commit this file.
+PANEL_DATABASE_URL=${CONFIGURED_DATABASE_URL}
 PANEL_CREDENTIAL_ENCRYPTION_KEY=${KEY}
 PANEL_AI_API_KEY=
 EOF
   chmod 600 "$ENV_FILE"
   echo "generated $ENV_FILE"
 fi
+
+# Fresh installs also need the checked-in PostgreSQL schema before the Panel
+# service starts; runtime intentionally refuses to bootstrap a missing schema.
+PANEL_DATABASE_URL="$CONFIGURED_DATABASE_URL" "$REL_DIR/server-panel-migrate" \
+  --schema "$REL_DIR/internal/migration/postgres_schema.sql"
+
+# The Panel resolves VM data outside its immutable release tree at startup.
+# Install the restricted executor first so its installer prepares that durable
+# data layout before newVMLabService initializes in the Panel process.
+if [ "$INSTALL_VM_EXECUTOR" = 1 ]; then
+  sh "$REL_DIR/deploy/agent/install-vm-executor.sh" "$REL_DIR/server-panel-vm-executor"
+fi
+
+# Keep the stable privileged helper and release pointer behind successful
+# database migration so a failed preflight never activates a partial runtime.
+install -o root -g root -m 755 "$AGENT_BIN" /usr/local/bin/server-panel-agent
+
+# --- atomic current symlink -------------------------------------------------
+ln -s "$REL_DIR" "$BASE/current"
 
 # --- systemd ----------------------------------------------------------------
 install -m 644 deploy/systemd/server-panel.service /etc/systemd/system/server-panel.service

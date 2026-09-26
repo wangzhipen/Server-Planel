@@ -15,6 +15,7 @@ func TestDataLayoutKeepsMutableVMDataOutsideReleaseAndPrivate(t *testing.T) {
 	if err := os.MkdirAll(release, 0700); err != nil {
 		t.Fatal(err)
 	}
+	prepareVMLabDataLayoutForTest(t, data)
 	layout, err := NewDataLayout(data, release)
 	if err != nil {
 		t.Fatal(err)
@@ -32,8 +33,11 @@ func TestDataLayoutKeepsMutableVMDataOutsideReleaseAndPrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if runtime.GOOS != "windows" && rootInfo.Mode().Perm()&0077 != 0 {
-		t.Fatalf("VM data root is accessible to group or other users: mode=%o", rootInfo.Mode().Perm())
+	if runtime.GOOS != "windows" && rootInfo.Mode().Perm()&0026 != 0 {
+		// The libvirt QEMU account must be able to traverse the root to access
+		// explicitly managed images; it must never be able to write there or
+		// read/list it through world permissions.
+		t.Fatalf("VM data root grants unsafe group/other permissions: mode=%o", rootInfo.Mode().Perm())
 	}
 }
 

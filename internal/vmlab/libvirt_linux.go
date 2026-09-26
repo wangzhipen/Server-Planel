@@ -234,7 +234,17 @@ func (b *LibvirtBackend) EnsureNetwork(ctx context.Context, network NetworkSpec)
 		if err != nil {
 			return ErrExecutorUnavailable
 		}
-		if !strings.Contains(strings.ToLower(state), "active: yes") {
+		bridge := ""
+		if strings.Contains(strings.ToLower(state), "active: yes") {
+			bridge = networkBridgeName(name)
+		}
+		if err := b.ensureNoRouteOverlap(ctx, network, bridge); err != nil {
+			return err
+		}
+		if err := b.ensureNoOtherLibvirtNetworkOverlap(ctx, network, name); err != nil {
+			return err
+		}
+		if bridge == "" {
 			if _, err := b.runVirsh(ctx, "net-start", name); err != nil {
 				return ErrExecutorUnavailable
 			}
@@ -242,7 +252,10 @@ func (b *LibvirtBackend) EnsureNetwork(ctx context.Context, network NetworkSpec)
 		_, err = b.runVirsh(ctx, "net-autostart", name)
 		return commandFailure(err)
 	}
-	if err := b.ensureNoRouteOverlap(ctx, network); err != nil {
+	if err := b.ensureNoRouteOverlap(ctx, network, ""); err != nil {
+		return err
+	}
+	if err := b.ensureNoOtherLibvirtNetworkOverlap(ctx, network, ""); err != nil {
 		return err
 	}
 	if err := b.ensureVMDataRoot(); err != nil {
@@ -662,9 +675,10 @@ func (b *LibvirtBackend) removeManagedInstanceData(id string) error {
 	return nil
 }
 
-// SealSeed ejects the NoCloud media after the guest reports cloud-init done,
-// then makes the retained bootstrap material root-only. It deliberately keeps
-// the VM data for recovery; no VM files are removed here.
+// SealSeed ejects the NoCloud media after the guest reports cloud-init done.
+// Once both live and persistent domain definitions confirm it is detached,
+// one-time user-data and its ISO (which contain bootstrap credentials) are
+// removed; non-secret identity/network metadata remains root-only.
 func (b *LibvirtBackend) SealSeed(ctx context.Context, id string) error {
 	if !validInstanceUUID(id) {
 		return ErrInvalidInput
@@ -680,19 +694,22 @@ func (b *LibvirtBackend) SealSeed(ctx context.Context, id string) error {
 	instanceRoot := filepath.Join(b.DataRoot, "instances", strings.ToLower(id))
 	seedDir := filepath.Join(instanceRoot, "seed")
 	seedISO := filepath.Join(seedDir, "seed.iso")
-	if err := b.checkManagedPath(seedISO); err != nil {
-		return err
-	}
 	liveXML, err := b.runVirsh(ctx, "dumpxml", domain)
 	if err != nil {
 		return ErrExecutorUnavailable
 	}
-	if err := verifySeedMedia(liveXML, strings.ToLower(id), seedISO, true); err != nil {
-		return err
+	attached := verifySeedMedia(liveXML, strings.ToLower(id), seedISO, true) == nil
+	detached := verifySeedMedia(liveXML, strings.ToLower(id), seedISO, false) == nil
+	if !attached && !detached {
+		return ErrConflict
 	}
-	_, err = b.runVirsh(ctx, "change-media", domain, "sda", "--eject", "--live", "--config")
-	if err != nil {
-		return ErrExecutorUnavailable
+	if attached {
+		if err := b.checkManagedPath(seedISO); err != nil {
+			return err
+		}
+		if _, err = b.runVirsh(ctx, "change-media", domain, "sda", "--eject", "--live", "--config"); err != nil {
+			return ErrExecutorUnavailable
+		}
 	}
 	for _, args := range [][]string{{"dumpxml", domain}, {"dumpxml", domain, "--inactive"}} {
 		actual, dumpErr := b.runVirsh(ctx, args...)
@@ -704,10 +721,48 @@ func (b *LibvirtBackend) SealSeed(ctx context.Context, id string) error {
 	if err != nil || !dirInfo.IsDir() || dirInfo.Mode()&os.ModeSymlink != 0 || os.Chown(seedDir, 0, 0) != nil || os.Chmod(seedDir, 0700) != nil {
 		return ErrUnavailable
 	}
-	for _, file := range []string{"user-data", "meta-data", "network-config", "seed.iso"} {
-		path := filepath.Join(seedDir, file)
+	if err := sealSeedMaterial(seedDir); err != nil {
+		return err
+	}
+	return nil
+}
+
+func sealSeedMaterial(seedDir string) error {
+	directory, err := os.Lstat(seedDir)
+	if err != nil || !directory.IsDir() || directory.Mode()&os.ModeSymlink != 0 {
+		return ErrUnavailable
+	}
+	directoryStat, ok := directory.Sys().(*syscall.Stat_t)
+	if !ok || directoryStat.Uid != 0 || os.Chmod(seedDir, 0700) != nil {
+		return ErrUnavailable
+	}
+	entries, err := os.ReadDir(seedDir)
+	if err != nil {
+		return ErrUnavailable
+	}
+	allowed := map[string]bool{"user-data": true, "meta-data": true, "network-config": true, "seed.iso": true}
+	for _, entry := range entries {
+		name := entry.Name()
+		if !allowed[name] || entry.IsDir() {
+			return ErrConflict
+		}
+		path := filepath.Join(seedDir, name)
 		info, statErr := os.Lstat(path)
-		if statErr != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || os.Chown(path, 0, 0) != nil || os.Chmod(path, 0600) != nil {
+		stat, statOK := (*syscall.Stat_t)(nil), false
+		if statErr == nil {
+			stat, statOK = info.Sys().(*syscall.Stat_t)
+		}
+		if statErr != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || !statOK || stat.Uid != 0 || os.Chown(path, 0, 0) != nil || os.Chmod(path, 0600) != nil {
+			return ErrUnavailable
+		}
+		if name == "user-data" || name == "seed.iso" {
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return ErrUnavailable
+			}
+		}
+	}
+	for _, secret := range []string{"user-data", "seed.iso"} {
+		if _, err := os.Lstat(filepath.Join(seedDir, secret)); !errors.Is(err, os.ErrNotExist) {
 			return ErrUnavailable
 		}
 	}
@@ -942,24 +997,24 @@ func (b *LibvirtBackend) writeCloudInit(ctx context.Context, spec ProvisionSpec,
 	return nil
 }
 
-func (b *LibvirtBackend) ensureNoRouteOverlap(ctx context.Context, network NetworkSpec) error {
-	out, err := b.Runner.Run(ctx, ipPath, "-j", "route", "show", "table", "all")
+func (b *LibvirtBackend) ensureNoRouteOverlap(ctx context.Context, network NetworkSpec, ignoredBridge string) error {
+	// CentOS 7 ships iproute2 builds without JSON output support. Use the
+	// stable human-readable route format and parse only its destination/device
+	// fields so managed-network readiness works on the supported host baseline.
+	out, err := b.Runner.Run(ctx, ipPath, "route", "show", "table", "all")
 	if err != nil {
 		return ErrExecutorUnavailable
 	}
-	var routes []struct {
-		Destination string `json:"dst"`
-	}
-	if json.Unmarshal([]byte(out), &routes) != nil {
+	routes, err := parseIPRouteTable(out)
+	if err != nil {
 		return ErrExecutorUnavailable
 	}
 	wanted, _ := netip.ParsePrefix(network.CIDR)
 	for _, route := range routes {
-		if route.Destination == "" || route.Destination == "default" {
-			continue
-		}
-		prefix, parseErr := netip.ParsePrefix(route.Destination)
-		if parseErr == nil && prefixesOverlap(wanted, prefix) {
+		if prefixesOverlap(wanted, route.Prefix) {
+			if ignoredBridge != "" && route.Device == ignoredBridge && managedBridgeRoute(route, network) {
+				continue
+			}
 			return ErrConflict
 		}
 	}
@@ -967,15 +1022,242 @@ func (b *LibvirtBackend) ensureNoRouteOverlap(ctx context.Context, network Netwo
 	if err != nil {
 		return ErrExecutorUnavailable
 	}
+	bridgeAddressVerified := ignoredBridge == ""
 	for _, iface := range interfaces {
-		addresses, _ := iface.Addrs()
+		addresses, err := iface.Addrs()
+		if err != nil {
+			return ErrExecutorUnavailable
+		}
+		if ignoredBridge != "" && iface.Name == ignoredBridge {
+			values := make([]string, 0, len(addresses))
+			for _, raw := range addresses {
+				values = append(values, raw.String())
+			}
+			if err := validateManagedBridgeAddresses(network, values); err != nil {
+				return err
+			}
+			bridgeAddressVerified = true
+			continue
+		}
 		for _, raw := range addresses {
 			if prefix, parseErr := netip.ParsePrefix(raw.String()); parseErr == nil && prefixesOverlap(wanted, prefix) {
 				return ErrConflict
 			}
 		}
 	}
+	if !bridgeAddressVerified {
+		return ErrConflict
+	}
 	return nil
+}
+
+type ipRouteEntry struct {
+	Kind      string
+	Device    string
+	Prefix    netip.Prefix
+	LocalAddr netip.Addr
+}
+
+func parseIPRouteTable(output string) ([]ipRouteEntry, error) {
+	knownKinds := map[string]struct{}{
+		"anycast": {}, "blackhole": {}, "broadcast": {}, "local": {}, "multicast": {},
+		"nat": {}, "prohibit": {}, "throw": {}, "unicast": {}, "unreachable": {},
+	}
+	var routes []ipRouteEntry
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		kind, destination, offset := "", fields[0], 1
+		if _, exists := knownKinds[fields[0]]; exists {
+			if len(fields) < 2 {
+				return nil, ErrExecutorUnavailable
+			}
+			kind, destination, offset = fields[0], fields[1], 2
+		}
+		if destination == "default" {
+			continue
+		}
+		entry := ipRouteEntry{Kind: kind}
+		if parsed, err := netip.ParsePrefix(destination); err == nil {
+			entry.Prefix = parsed
+		} else if address, err := netip.ParseAddr(destination); err == nil {
+			entry.LocalAddr = address
+			bits := 128
+			if address.Is4() {
+				bits = 32
+			}
+			entry.Prefix = netip.PrefixFrom(address, bits)
+		} else {
+			return nil, ErrExecutorUnavailable
+		}
+		for index := offset; index+1 < len(fields); index++ {
+			if fields[index] == "dev" {
+				entry.Device = fields[index+1]
+				break
+			}
+		}
+		routes = append(routes, entry)
+	}
+	return routes, nil
+}
+
+func managedBridgeRoute(route ipRouteEntry, network NetworkSpec) bool {
+	wanted, err := netip.ParsePrefix(network.CIDR)
+	if err != nil {
+		return false
+	}
+	if route.Kind == "" && route.Prefix.Bits() == wanted.Bits() && route.Prefix.Masked() == wanted.Masked() {
+		return true
+	}
+	if route.LocalAddr.IsValid() {
+		gateway, gatewayErr := netip.ParseAddr(network.Gateway)
+		if gatewayErr == nil && route.Kind == "local" && route.LocalAddr == gateway {
+			return true
+		}
+		if route.Kind == "broadcast" && (route.LocalAddr == wanted.Masked().Addr() || route.LocalAddr == ipv4Broadcast(wanted)) {
+			return true
+		}
+	}
+	return false
+}
+
+func ipv4Broadcast(prefix netip.Prefix) netip.Addr {
+	if !prefix.IsValid() || !prefix.Addr().Is4() {
+		return netip.Addr{}
+	}
+	address := prefix.Masked().Addr().As4()
+	value := uint32(address[0])<<24 | uint32(address[1])<<16 | uint32(address[2])<<8 | uint32(address[3])
+	hostBits := 32 - prefix.Bits()
+	if hostBits == 32 {
+		value = ^uint32(0)
+	} else if hostBits > 0 {
+		value |= (uint32(1) << hostBits) - 1
+	}
+	return netip.AddrFrom4([4]byte{byte(value >> 24), byte(value >> 16), byte(value >> 8), byte(value)})
+}
+
+func validateManagedBridgeAddresses(network NetworkSpec, addresses []string) error {
+	wanted, err := netip.ParsePrefix(network.CIDR)
+	if err != nil {
+		return ErrInvalidInput
+	}
+	gateway, err := netip.ParseAddr(network.Gateway)
+	if err != nil || !gateway.Is4() || !wanted.Contains(gateway) {
+		return ErrInvalidInput
+	}
+	matched := false
+	for _, raw := range addresses {
+		prefix, parseErr := netip.ParsePrefix(raw)
+		if parseErr != nil {
+			return ErrExecutorUnavailable
+		}
+		if !prefixesOverlap(wanted, prefix) {
+			continue
+		}
+		if prefix.Addr() != gateway || prefix.Masked() != wanted.Masked() || prefix.Bits() != wanted.Bits() {
+			return ErrConflict
+		}
+		matched = true
+	}
+	if !matched {
+		return ErrConflict
+	}
+	return nil
+}
+
+func (b *LibvirtBackend) ensureNoOtherLibvirtNetworkOverlap(ctx context.Context, wanted NetworkSpec, ignoredName string) error {
+	listed, err := b.runVirsh(ctx, "net-list", "--all", "--name")
+	if err != nil {
+		return ErrExecutorUnavailable
+	}
+	wantedPrefix, err := netip.ParsePrefix(wanted.CIDR)
+	if err != nil {
+		return ErrInvalidInput
+	}
+	for _, name := range strings.Fields(listed) {
+		if name == ignoredName {
+			continue
+		}
+		encoded, dumpErr := b.runVirsh(ctx, "net-dumpxml", name)
+		if dumpErr != nil {
+			return ErrExecutorUnavailable
+		}
+		actualName, prefixes, parseErr := libvirtNetworkPrefixes(encoded)
+		if parseErr != nil || actualName != name {
+			return ErrExecutorUnavailable
+		}
+		for _, prefix := range prefixes {
+			if prefixesOverlap(wantedPrefix, prefix) {
+				return ErrConflict
+			}
+		}
+	}
+	return nil
+}
+
+func libvirtNetworkPrefixes(encoded string) (string, []netip.Prefix, error) {
+	var definition struct {
+		Name string `xml:"name"`
+		IPs  []struct {
+			Address string `xml:"address,attr"`
+			Netmask string `xml:"netmask,attr"`
+			Prefix  string `xml:"prefix,attr"`
+		} `xml:"ip"`
+		Routes []struct {
+			Address string `xml:"address,attr"`
+			Netmask string `xml:"netmask,attr"`
+			Prefix  string `xml:"prefix,attr"`
+		} `xml:"route"`
+	}
+	if err := xml.Unmarshal([]byte(encoded), &definition); err != nil || strings.TrimSpace(definition.Name) == "" {
+		return "", nil, ErrInvalidInput
+	}
+	var prefixes []netip.Prefix
+	appendPrefix := func(address, mask, bits string) error {
+		if address == "" {
+			return nil
+		}
+		parsed, err := netip.ParseAddr(address)
+		if err != nil {
+			return ErrInvalidInput
+		}
+		if !parsed.Is4() {
+			return nil
+		}
+		prefixBits := -1
+		if bits != "" {
+			prefixBits, err = strconv.Atoi(bits)
+			if err != nil || prefixBits < 0 || prefixBits > 32 {
+				return ErrInvalidInput
+			}
+		} else if mask != "" {
+			maskIP := net.ParseIP(mask).To4()
+			if maskIP == nil {
+				return ErrInvalidInput
+			}
+			prefixBits, _ = net.IPMask(maskIP).Size()
+			if prefixBits < 0 {
+				return ErrInvalidInput
+			}
+		} else {
+			return ErrInvalidInput
+		}
+		prefixes = append(prefixes, netip.PrefixFrom(parsed, prefixBits).Masked())
+		return nil
+	}
+	for _, item := range definition.IPs {
+		if err := appendPrefix(item.Address, item.Netmask, item.Prefix); err != nil {
+			return "", nil, err
+		}
+	}
+	for _, item := range definition.Routes {
+		if err := appendPrefix(item.Address, item.Netmask, item.Prefix); err != nil {
+			return "", nil, err
+		}
+	}
+	return definition.Name, prefixes, nil
 }
 
 func (b *LibvirtBackend) ensureVMDataRoot() error {

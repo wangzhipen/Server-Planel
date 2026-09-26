@@ -177,6 +177,30 @@ func (s *Service) ListNetworks(ctx context.Context) ([]Network, error) {
 	return s.Repository.ListNetworks(ctx)
 }
 
+// RootsForHost supplies the bounded Direct SFTP root for a Host registered by
+// this service. Only the guest owner's home directory is exposed, and only
+// while the persisted Host/VM binding is intact and the guest is ready. A
+// recognized VM Host with stale or missing state is denied instead of falling
+// through to a global wildcard file-root policy.
+func (s *Service) RootsForHost(hostID string) ([]string, bool) {
+	const prefix = "host-vm-"
+	if !strings.HasPrefix(hostID, prefix) {
+		return nil, false
+	}
+	rawID := strings.TrimPrefix(hostID, prefix)
+	parsed, err := uuid.Parse(rawID)
+	if err != nil || parsed.String() != rawID || s == nil || s.Repository == nil {
+		return nil, true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	instance, err := s.Repository.GetInstance(ctx, rawID)
+	if err != nil || instance.HostID != hostID || instance.State != StateReady || !validUsername(instance.Username) {
+		return nil, true
+	}
+	return []string{"/home/" + instance.Username}, true
+}
+
 // AuthorizeConsole checks VM ownership independently of the Host workspace
 // record so removing that record cannot bypass or strand instance ownership.
 func (s *Service) AuthorizeConsole(ctx context.Context, actor hosts.User, instanceID string) (Instance, error) {
@@ -226,7 +250,15 @@ func (s *Service) CreateNetwork(ctx context.Context, actor hosts.User, spec Netw
 	if s == nil || s.Repository == nil || actor.Role != "admin" || spec.Validate() != nil {
 		return Network{}, ErrInvalidInput
 	}
-	return s.Repository.CreateNetwork(ctx, spec)
+	network, err := s.Repository.CreateNetwork(ctx, spec)
+	outcome := "success"
+	message := "managed private VM network was created or reconciled"
+	if err != nil {
+		outcome = "failed"
+		message = "managed private VM network could not be created"
+	}
+	audit.RecordBestEffort(ctx, s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "vmlab.network.create", Target: spec.ID, Outcome: outcome, Message: message})
+	return network, err
 }
 
 func (s *Service) StartCreate(ctx context.Context, actor hosts.User, request CreateRequest) (taskcenter.Task, Instance, error) {

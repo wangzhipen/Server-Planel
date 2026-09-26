@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,6 +22,7 @@ func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) 
 func testImageStore(t *testing.T, data []byte, transport roundTripFunc) (*ImageStore, string) {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), "vm-data")
+	prepareVMLabDataLayoutForTest(t, root)
 	layout, err := NewDataLayout(root, "")
 	if err != nil {
 		t.Fatal(err)
@@ -33,6 +36,43 @@ func testImageStore(t *testing.T, data []byte, transport roundTripFunc) (*ImageS
 	store := NewImageStore(layout, &http.Client{Transport: transport})
 	store.approved[image.ID] = image
 	return store, image.SHA256
+}
+
+func prepareVMLabDataLayoutForTest(t *testing.T, root string) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		return
+	}
+	if os.Geteuid() != 0 {
+		t.Skip("Linux VM data-layout fixture must run as root to exercise production ownership rules")
+	}
+	panelGID := os.Getgid()
+	for _, item := range []struct {
+		name string
+		gid  int
+		mode os.FileMode
+	}{
+		{name: ".", gid: panelGID, mode: 0751},
+		{name: "images", gid: 0, mode: 0755},
+		{name: "downloads", gid: panelGID, mode: 0770},
+		{name: "instances", gid: 0, mode: 0711},
+		{name: "backups", gid: 0, mode: 0700},
+		{name: "tmp", gid: 0, mode: 0700},
+	} {
+		path := root
+		if item.name != "." {
+			path = filepath.Join(root, item.name)
+		}
+		if err := os.MkdirAll(path, item.mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chown(path, 0, item.gid); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, item.mode); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func imageResponse(request *http.Request, status int, body []byte, contentRange string) *http.Response {

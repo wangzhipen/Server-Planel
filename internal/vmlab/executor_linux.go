@@ -38,20 +38,23 @@ func ListenExecutor(ctx context.Context, socket string, panelUID uint32, backend
 	if backend == nil || socket == "" || !filepath.IsAbs(socket) || filepath.Clean(socket) != socket {
 		return ErrInvalidInput
 	}
-	if info, err := os.Lstat(socket); err == nil {
-		if info.Mode()&os.ModeSocket != 0 {
-			return errors.New("VM executor socket path is occupied; refusing to unlink or replace it")
-		}
-		return errors.New("VM executor socket path is occupied by a non-socket file")
-	} else if !errors.Is(err, os.ErrNotExist) {
+	if err := prepareExecutorSocket(socket); err != nil {
 		return err
 	}
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		return fmt.Errorf("listen for VM executor: %w", err)
 	}
-	if err := os.Chmod(socket, 0660); err != nil {
+	socketInfo, err := os.Lstat(socket)
+	if err != nil || socketInfo.Mode()&os.ModeSocket == 0 {
 		_ = listener.Close()
+		return errors.New("VM executor did not create its expected Unix socket")
+	}
+	defer func() {
+		_ = listener.Close()
+		removeExecutorSocketIfOwned(socket, socketInfo)
+	}()
+	if err := os.Chmod(socket, 0660); err != nil {
 		return err
 	}
 	server := &http.Server{
@@ -91,6 +94,57 @@ func ListenExecutor(ctx context.Context, socket string, panelUID uint32, backend
 		return nil
 	}
 	return err
+}
+
+// prepareExecutorSocket recovers only the executor's own stale Unix socket.
+// An accepting socket, a non-socket path, an unowned socket, or a path changed
+// during the liveness check fails closed. The runtime directory is managed by
+// systemd; no caller-provided data or VM files are removed here.
+func prepareExecutorSocket(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSocket == 0 {
+		return errors.New("VM executor socket path is occupied by a non-socket file")
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || stat.Uid != uint32(os.Geteuid()) {
+		return errors.New("VM executor socket path is owned by another identity")
+	}
+	connection, dialErr := net.DialTimeout("unix", path, 250*time.Millisecond)
+	if dialErr == nil {
+		_ = connection.Close()
+		return errors.New("VM executor socket is already accepting connections")
+	}
+	if !errors.Is(dialErr, syscall.ECONNREFUSED) && !errors.Is(dialErr, syscall.ENOENT) {
+		return fmt.Errorf("cannot establish whether VM executor socket is stale: %w", dialErr)
+	}
+	current, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil || !os.SameFile(info, current) || current.Mode()&os.ModeSocket == 0 {
+		return errors.New("VM executor socket path changed during stale-socket check")
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove stale VM executor socket: %w", err)
+	}
+	return nil
+}
+
+func removeExecutorSocketIfOwned(path string, expected os.FileInfo) {
+	current, err := os.Lstat(path)
+	if err != nil || current.Mode()&os.ModeSocket == 0 || !os.SameFile(expected, current) {
+		return
+	}
+	stat, ok := current.Sys().(*syscall.Stat_t)
+	if ok && stat.Uid == uint32(os.Geteuid()) {
+		_ = os.Remove(path)
+	}
 }
 
 type executorHandler struct {

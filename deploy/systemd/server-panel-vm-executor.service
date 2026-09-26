@@ -1,7 +1,7 @@
 [Unit]
 Description=Server Panel restricted KVM/libvirt executor
-After=libvirtd.service virtqemud.service
-Wants=libvirtd.service virtqemud.service
+After=libvirtd.service
+Wants=libvirtd.service
 
 [Service]
 Type=simple
@@ -18,19 +18,18 @@ CapabilityBoundingSet=CAP_CHOWN
 PrivateTmp=true
 PrivateDevices=false
 DevicePolicy=closed
+DeviceAllow=/dev/null rw
+DeviceAllow=/dev/zero rw
+DeviceAllow=/dev/random r
+DeviceAllow=/dev/urandom r
 DeviceAllow=/dev/kvm r
 DeviceAllow=char-pts rw
-ProtectSystem=strict
+ProtectSystem=full
 ProtectHome=true
-ProtectKernelTunables=true
-ProtectKernelModules=true
-ProtectControlGroups=true
-RestrictSUIDSGID=true
-LockPersonality=true
+ReadOnlyDirectories=/
+ReadWriteDirectories=/var/lib/server-panel/vm-data /run/libvirt /run/server-panel-vm-executor
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
-ReadWritePaths=/var/lib/server-panel/vm-data /run/libvirt
-MemoryMax=256M
-TasksMax=64
+MemoryLimit=256M
 TimeoutStopSec=5
 StandardOutput=journal
 StandardError=journal

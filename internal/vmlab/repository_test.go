@@ -167,6 +167,50 @@ func TestReservationIsAtomicAndIdempotent(t *testing.T) {
 	}
 }
 
+func TestVMHostFileRootsAreScopedToItsPersistedReadyInstance(t *testing.T) {
+	repo, ctx := testRepository(t)
+	request := testCreateRequest()
+	request.UserID, request.IPv4 = "u-file-roots", "10.77.0.45"
+	const instanceID = "00000000-0000-4000-8000-000000000045"
+	_, _, err := repo.ReserveInstance(ctx, testInstance(instanceID, request), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetInstanceHostKey(ctx, instanceID, "ssh-ed25519 AAAA", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetInstanceState(ctx, instanceID, StateRunning, "SSH verification pending", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	const hostID = "host-vm-00000000-0000-4000-8000-000000000045"
+	service := &Service{Repository: repo}
+	if roots, managed := service.RootsForHost(hostID); !managed || len(roots) != 0 {
+		t.Fatalf("running but unverified VM must not advertise Direct Files: roots=%v managed=%v", roots, managed)
+	}
+	if err := repo.SetInstanceState(ctx, instanceID, StateProvisioning, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.MarkInstanceReady(ctx, instanceID, hostID, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	roots, managed := service.RootsForHost(hostID)
+	if !managed || len(roots) != 1 || roots[0] != "/home/ubuntu" {
+		t.Fatalf("ready VM roots=%v managed=%v", roots, managed)
+	}
+	if roots, managed := service.RootsForHost("host-vm-not-a-uuid"); !managed || len(roots) != 0 {
+		t.Fatalf("malformed managed VM host roots=%v managed=%v", roots, managed)
+	}
+	if roots, managed := service.RootsForHost("ordinary-host"); managed || len(roots) != 0 {
+		t.Fatalf("ordinary host roots=%v managed=%v", roots, managed)
+	}
+	if err := repo.SetInstanceState(ctx, instanceID, StateStopped, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if roots, managed := service.RootsForHost(hostID); !managed || len(roots) != 0 {
+		t.Fatalf("stopped VM must not advertise file access: roots=%v managed=%v", roots, managed)
+	}
+}
+
 func TestReservationRejectsDuplicateIPAndDoesNotChargeBudget(t *testing.T) {
 	repo, ctx := testRepository(t)
 	first := testCreateRequest()

@@ -56,7 +56,16 @@ type Handler struct {
 	SSH             remote.Connector
 	HostKey         ssh.HostKeyCallback
 	Roots           map[string][]string
+	RootProvider    RootProvider
 	Audit           audit.Recorder
+}
+
+// RootProvider supplies a server-owned, host-specific policy for managed
+// hosts whose roots are derived from durable product state. The bool marks a
+// recognized host even when its policy is unavailable, preventing a wildcard
+// fallback from widening that host's access.
+type RootProvider interface {
+	RootsForHost(hostID string) (roots []string, managed bool)
 }
 
 // Available reports whether this Direct host has at least one server-side
@@ -69,6 +78,15 @@ func (h *Handler) Available(hostID string) bool {
 func (h *Handler) rootsForHost(hostID string) []string {
 	if h == nil {
 		return nil
+	}
+	// Product-managed VM Hosts have a stricter durable policy than generic
+	// administrator-configured roots. Resolve them first so an exact-host or
+	// wildcard Direct Files setting cannot expose VM paths outside the guest
+	// user's home directory (or make a not-ready guest appear available).
+	if h.RootProvider != nil {
+		if roots, managed := h.RootProvider.RootsForHost(hostID); managed {
+			return normalizedRoots(roots)
+		}
 	}
 	if roots, configured := h.Roots[hostID]; configured {
 		return normalizedRoots(roots)

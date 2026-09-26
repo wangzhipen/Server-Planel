@@ -2,6 +2,7 @@ package directfile
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
@@ -38,6 +39,50 @@ func TestExplicitWildcardRootsAreFallbackAndHostRulesWin(t *testing.T) {
 	}
 	if got := handler.rootsForHost("specific"); len(got) != 1 || got[0] != "/srv/panel" {
 		t.Fatalf("host-specific roots = %#v", got)
+	}
+}
+
+type testHostRootProvider struct {
+	roots   []string
+	managed bool
+}
+
+func (p testHostRootProvider) RootsForHost(hostID string) ([]string, bool) {
+	return p.roots, p.managed && strings.HasPrefix(hostID, "host-vm-")
+}
+
+func TestManagedHostRootsDoNotFallThroughToWildcard(t *testing.T) {
+	handler := &Handler{
+		Roots:        map[string][]string{"*": {"/srv/shared"}},
+		RootProvider: testHostRootProvider{managed: true},
+	}
+	if handler.Available("host-vm-00000000-0000-4000-8000-000000000001") {
+		t.Fatal("recognized managed host with no ready root inherited wildcard access")
+	}
+	handler.RootProvider = testHostRootProvider{roots: []string{"/home/ubuntu"}, managed: true}
+	if got := handler.rootsForHost("host-vm-00000000-0000-4000-8000-000000000001"); len(got) != 1 || got[0] != "/home/ubuntu" {
+		t.Fatalf("managed host roots = %#v", got)
+	}
+	if got := handler.rootsForHost("ordinary-host"); len(got) != 1 || got[0] != "/srv/shared" {
+		t.Fatalf("ordinary host wildcard roots = %#v", got)
+	}
+}
+
+func TestManagedHostPolicyPrecedesExplicitRoots(t *testing.T) {
+	const hostID = "host-vm-00000000-0000-4000-8000-000000000001"
+	handler := &Handler{
+		Roots: map[string][]string{
+			"*":    {"/srv/shared"},
+			hostID: {"/"},
+		},
+		RootProvider: testHostRootProvider{managed: true},
+	}
+	if got := handler.rootsForHost(hostID); len(got) != 0 {
+		t.Fatalf("not-ready managed VM inherited configured root: %#v", got)
+	}
+	handler.RootProvider = testHostRootProvider{roots: []string{"/home/ubuntu"}, managed: true}
+	if got := handler.rootsForHost(hostID); len(got) != 1 || got[0] != "/home/ubuntu" {
+		t.Fatalf("managed VM root policy was overridden by exact-host config: %#v", got)
 	}
 }
 

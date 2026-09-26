@@ -1,0 +1,172 @@
+//go:build linux
+
+package vmlab
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+type networkDefinitionRunner struct {
+	definitions map[string]string
+	listErr     error
+	dumpErr     map[string]error
+}
+
+func (r networkDefinitionRunner) Run(_ context.Context, binary string, args ...string) (string, error) {
+	if binary == ipPath && len(args) == 4 && args[0] == "route" && args[1] == "show" && args[2] == "table" && args[3] == "all" {
+		return "", nil
+	}
+	if binary != virshPath || len(args) < 2 {
+		return "", errors.New("unexpected command")
+	}
+	if len(args) >= 2 && args[0] == "-c" && args[1] == libvirtURI {
+		args = args[2:]
+	}
+	if len(args) < 2 {
+		return "", errors.New("unexpected libvirt command")
+	}
+	switch {
+	case args[0] == "net-list" && args[1] == "--all":
+		if r.listErr != nil {
+			return "", r.listErr
+		}
+		var names []string
+		for name := range r.definitions {
+			names = append(names, name)
+		}
+		return strings.Join(names, "\n"), nil
+	case args[0] == "net-dumpxml" && len(args) == 2:
+		if err := r.dumpErr[args[1]]; err != nil {
+			return "", err
+		}
+		value, ok := r.definitions[args[1]]
+		if !ok {
+			return "", errors.New("network missing")
+		}
+		return value, nil
+	default:
+		return "", errors.New("unexpected command")
+	}
+}
+
+func TestEnsureNetworkRejectsOverlapWithInactiveLibvirtNetwork(t *testing.T) {
+	runner := networkDefinitionRunner{definitions: map[string]string{
+		"inactive": "<network><name>inactive</name><ip address='10.77.0.1' netmask='255.255.255.0'/></network>",
+	}}
+	backend := NewLibvirtBackend("/tmp/vm-data", runner)
+	err := backend.ensureNoOtherLibvirtNetworkOverlap(context.Background(), NetworkSpec{CIDR: "10.77.0.0/24"}, "")
+	if !errors.Is(err, ErrConflict) {
+		t.Fatalf("overlapping inactive network error = %v, want ErrConflict", err)
+	}
+}
+
+func TestEnsureNetworkIgnoresOnlyTheReconciledNetwork(t *testing.T) {
+	runner := networkDefinitionRunner{definitions: map[string]string{
+		"panel-own": "<network><name>panel-own</name><ip address='10.78.0.1' prefix='24'/></network>",
+		"other":     "<network><name>other</name><ip address='10.79.0.1' prefix='24'/></network>",
+	}}
+	backend := NewLibvirtBackend("/tmp/vm-data", runner)
+	if err := backend.ensureNoOtherLibvirtNetworkOverlap(context.Background(), NetworkSpec{CIDR: "10.78.0.0/24"}, "panel-own"); err != nil {
+		t.Fatalf("own network should be excluded during reconcile: %v", err)
+	}
+	if err := backend.ensureNoOtherLibvirtNetworkOverlap(context.Background(), NetworkSpec{CIDR: "10.79.0.0/24"}, "panel-own"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("other network overlap error = %v, want ErrConflict", err)
+	}
+}
+
+func TestLibvirtNetworkPrefixParsingFailsClosedForMalformedIPv4(t *testing.T) {
+	if _, _, err := libvirtNetworkPrefixes("<network><name>unknown</name><ip address='10.80.0.1'/></network>"); err == nil {
+		t.Fatal("IPv4 network without a prefix was accepted")
+	}
+	if _, _, err := libvirtNetworkPrefixes("<network><name>broken</network>"); err == nil {
+		t.Fatal("malformed network XML was accepted")
+	}
+}
+
+func TestManagedBridgeAddressMustMatchConfiguredGatewayAndPrefix(t *testing.T) {
+	network := NetworkSpec{CIDR: "10.77.0.0/24", Gateway: "10.77.0.1"}
+	if err := validateManagedBridgeAddresses(network, []string{"10.77.0.1/24"}); err != nil {
+		t.Fatalf("expected configured bridge address to be accepted: %v", err)
+	}
+	for _, addresses := range [][]string{
+		{},
+		{"10.77.0.2/24"},
+		{"10.77.0.1/25"},
+		{"10.77.0.1/24", "10.77.0.2/24"},
+	} {
+		if err := validateManagedBridgeAddresses(network, addresses); !errors.Is(err, ErrConflict) {
+			t.Fatalf("bridge addresses %v error=%v, want conflict", addresses, err)
+		}
+	}
+	if err := validateManagedBridgeAddresses(network, []string{"malformed"}); !errors.Is(err, ErrExecutorUnavailable) {
+		t.Fatalf("malformed live bridge address error=%v, want fail-closed unavailable", err)
+	}
+}
+
+func TestCentOS7RouteOutputParserAndManagedBridgeRoutes(t *testing.T) {
+	output := strings.Join([]string{
+		"default via 192.168.64.2 dev ens33 proto static metric 100",
+		"192.168.64.0/24 dev ens33 proto kernel scope link src 192.168.64.126 metric 100",
+		"broadcast 10.77.0.0 dev virbr-panel table local proto kernel scope link src 10.77.0.1",
+		"local 10.77.0.1 dev virbr-panel table local proto kernel scope host src 10.77.0.1",
+		"broadcast 10.77.0.255 dev virbr-panel table local proto kernel scope link src 10.77.0.1",
+		"unreachable ::/96 dev lo metric 1024 error -113 pref medium",
+	}, "\n")
+	routes, err := parseIPRouteTable(output)
+	if err != nil || len(routes) != 5 {
+		t.Fatalf("CentOS 7 route table parse routes=%+v err=%v", routes, err)
+	}
+	network := NetworkSpec{CIDR: "10.77.0.0/24", Gateway: "10.77.0.1"}
+	if !managedBridgeRoute(routes[1], network) || !managedBridgeRoute(routes[2], network) || !managedBridgeRoute(routes[3], network) {
+		t.Fatalf("expected bridge connected/local/broadcast routes to be recognized: %+v", routes[1:4])
+	}
+	unexpected, err := parseIPRouteTable("10.77.1.0/24 dev virbr-panel proto static")
+	if err != nil || len(unexpected) != 1 || managedBridgeRoute(unexpected[0], network) {
+		t.Fatalf("unexpected route must not be exempted: routes=%+v err=%v", unexpected, err)
+	}
+	if _, err := parseIPRouteTable("not-a-route dev virbr0"); !errors.Is(err, ErrExecutorUnavailable) {
+		t.Fatalf("malformed route output error=%v, want fail-closed unavailable", err)
+	}
+}
+
+func TestSealSeedMaterialRemovesBootstrapSecretsAndIsIdempotent(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("root-owned seed validation requires the Linux executor identity")
+	}
+	directory := filepath.Join(t.TempDir(), "seed")
+	if err := os.Mkdir(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		"user-data":      "ssh_keys: bootstrap-private-key",
+		"seed.iso":       "cloud-init-media",
+		"meta-data":      "instance-id: vm-test",
+		"network-config": "version: 2",
+	} {
+		if err := os.WriteFile(filepath.Join(directory, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := sealSeedMaterial(directory); err != nil {
+		t.Fatalf("seal seed: %v", err)
+	}
+	for _, name := range []string{"user-data", "seed.iso"} {
+		if _, err := os.Lstat(filepath.Join(directory, name)); !os.IsNotExist(err) {
+			t.Fatalf("sensitive bootstrap file %q remains: %v", name, err)
+		}
+	}
+	for _, name := range []string{"meta-data", "network-config"} {
+		info, err := os.Lstat(filepath.Join(directory, name))
+		if err != nil || info.Mode().Perm() != 0600 {
+			t.Fatalf("retained metadata %q info=%v err=%v", name, info, err)
+		}
+	}
+	if err := sealSeedMaterial(directory); err != nil {
+		t.Fatalf("repeat seal should be idempotent: %v", err)
+	}
+}

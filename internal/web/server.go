@@ -42,6 +42,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
 	databaseservice "github.com/dapenginfo/server-panel-v4/internal/database"
 	deploymentruntime "github.com/dapenginfo/server-panel-v4/internal/deployment"
+	"github.com/dapenginfo/server-panel-v4/internal/directfile"
 	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
 	"github.com/dapenginfo/server-panel-v4/internal/healthcheck"
@@ -244,6 +245,9 @@ func NewServer(services Services) *Server {
 		services.VMLab.HostManager = services.HostManager
 		services.VMLab.HostGrants = services.Auth
 		services.VMLab.GuestVerifier = vmlabGuestVerifier{client: services.SSH, hostKey: services.HostKey}
+		if handler, ok := services.DirectFiles.(*directfile.Handler); ok {
+			handler.RootProvider = services.VMLab
+		}
 	}
 	if services.VMLab != nil && services.TaskCenter != nil {
 		services.TaskCenter.RegisterSourceAdapter(taskcenter.SourceVMLab, vmlab.TaskAdapter{Service: services.VMLab})

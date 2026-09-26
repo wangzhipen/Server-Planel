@@ -25,7 +25,7 @@ PANELCTL_BIN=${PANELCTL_BIN:-./server-panelctl}
 WEB_DIR=${WEB_DIR:-./web}
 RELEASE_MANIFEST=${RELEASE_MANIFEST:-./release-manifest.json}
 POSTGRES_SCHEMA=${POSTGRES_SCHEMA:-./internal/migration/postgres_schema.sql}
-SCHEMA_VERSION=${SCHEMA_VERSION:-10}
+SCHEMA_VERSION=${SCHEMA_VERSION:-}
 HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:8080/health}
 READY_URL=${READY_URL:-http://127.0.0.1:8080/ready}
 AGENT_SERVICE=${AGENT_SERVICE:-server-panel-agent.service}
@@ -34,6 +34,8 @@ BROKER_SERVICE=${BROKER_SERVICE:-server-panel-docker-broker.service}
 BROKER_BIN_PATH=${BROKER_BIN_PATH:-/usr/local/sbin/server-panel-docker-broker}
 VM_EXECUTOR_SERVICE=${VM_EXECUTOR_SERVICE:-server-panel-vm-executor.service}
 VM_EXECUTOR_BIN_PATH=${VM_EXECUTOR_BIN_PATH:-/usr/local/sbin/server-panel-vm-executor}
+VM_EXECUTOR_UNIT_PATH=${VM_EXECUTOR_UNIT_PATH:-/etc/systemd/system/server-panel-vm-executor.service}
+PG_DUMP_BIN=${PG_DUMP_BIN:-}
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
 case "$RELEASE" in (*[!A-Za-z0-9._-]*|'') echo "invalid release name" >&2; exit 1;; esac
@@ -53,9 +55,18 @@ manifest_number() {
   sed -n "s/.*\"$1\":\([0-9][0-9]*\).*/\1/p" "$RELEASE_MANIFEST" | head -n 1
 }
 
+# The candidate manifest is generated from the schema used to build this
+# release. Do not keep a stale hard-coded schema default here: that makes a
+# correctly built release fail unless deployment supplies an undocumented
+# override. An explicit operator value is still checked against the manifest.
+if [ -z "$SCHEMA_VERSION" ]; then
+  SCHEMA_VERSION=$(manifest_number schemaVersion)
+fi
+
 CANDIDATE_COMMIT=$(manifest_string commit)
 [ -n "$CANDIDATE_COMMIT" ] || { echo "candidate manifest commit is missing" >&2; exit 1; }
 [ "$(manifest_string version)" = "$RUNTIME_VERSION" ] || { echo "candidate manifest version does not match requested release" >&2; exit 1; }
+[ -n "$SCHEMA_VERSION" ] || { echo "candidate schema version is missing" >&2; exit 1; }
 [ "$(manifest_number schemaVersion)" = "$SCHEMA_VERSION" ] || { echo "candidate schema version does not match requested schema version" >&2; exit 1; }
 [ "$(manifest_string agentProtocol)" = "v8" ] || { echo "candidate agent protocol is not V8" >&2; exit 1; }
 
@@ -82,6 +93,15 @@ if [ -e "$VM_EXECUTOR_BIN_PATH" ] || [ -L "$VM_EXECUTOR_BIN_PATH" ]; then
   [ -f "$VM_EXECUTOR_BIN_PATH" ] && [ ! -L "$VM_EXECUTOR_BIN_PATH" ] || { echo "VM executor path must be a regular file: $VM_EXECUTOR_BIN_PATH" >&2; exit 1; }
   VM_EXECUTOR_BIN_WAS_PRESENT=1
 fi
+VM_EXECUTOR_UNIT_WAS_PRESENT=0
+if [ -e "$VM_EXECUTOR_UNIT_PATH" ] || [ -L "$VM_EXECUTOR_UNIT_PATH" ]; then
+  [ -f "$VM_EXECUTOR_UNIT_PATH" ] && [ ! -L "$VM_EXECUTOR_UNIT_PATH" ] || { echo "VM executor unit path must be a regular file: $VM_EXECUTOR_UNIT_PATH" >&2; exit 1; }
+  VM_EXECUTOR_UNIT_WAS_PRESENT=1
+fi
+if [ "$VM_EXECUTOR_WAS_ACTIVE" = 1 ] && [ "$VM_EXECUTOR_UNIT_WAS_PRESENT" = 0 ]; then
+  echo "active VM executor has no managed unit file to preserve; refusing upgrade" >&2
+  exit 1
+fi
 STAMP=$(date +%Y%m%d-%H%M%S)
 REL_DIR="$BASE/releases/$RELEASE"
 BACKUP_DIR="$BASE/backup/$STAMP"
@@ -97,6 +117,32 @@ install -d -m 750 "$BACKUP_DIR"
 if [ -f "$DATA/data/v4-panel.db" ]; then
   cp -p "$DATA/data/v4-panel.db" "$BACKUP_DIR/v4-panel.db"
 fi
+# V1.1 uses PostgreSQL as the only business-data store. Take a custom-format
+# dump before publishing the release or allowing startup migrations. Pass the
+# DSN to libpq through the child environment rather than exposing it in argv.
+DATABASE_URL=${PANEL_DATABASE_URL:-}
+if [ -f "$ENV_FILE" ]; then
+  STORED_DATABASE_URL=$(sed -n 's/^PANEL_DATABASE_URL=//p' "$ENV_FILE" | tail -n 1)
+  if [ -n "$DATABASE_URL" ] && [ "$DATABASE_URL" != "$STORED_DATABASE_URL" ]; then
+    echo "PANEL_DATABASE_URL conflicts with the existing environment file" >&2
+    exit 1
+  fi
+  DATABASE_URL=$STORED_DATABASE_URL
+fi
+case "$DATABASE_URL" in
+  postgres://*|postgresql://*) ;;
+  *) echo "PANEL_DATABASE_URL must be configured before upgrading" >&2; exit 1 ;;
+esac
+if [ -z "$PG_DUMP_BIN" ]; then
+  if [ -x /usr/pgsql-15/bin/pg_dump ]; then
+    PG_DUMP_BIN=/usr/pgsql-15/bin/pg_dump
+  else
+    PG_DUMP_BIN=$(command -v pg_dump || true)
+  fi
+fi
+[ -n "$PG_DUMP_BIN" ] && [ -x "$PG_DUMP_BIN" ] || { echo "pg_dump is required to protect the PostgreSQL database" >&2; exit 1; }
+PGDATABASE="$DATABASE_URL" "$PG_DUMP_BIN" --format=custom --no-owner --no-privileges --file="$BACKUP_DIR/server-panel.postgres.dump"
+[ -s "$BACKUP_DIR/server-panel.postgres.dump" ] || { echo "PostgreSQL backup is empty; refusing to continue" >&2; exit 1; }
 if [ -f "$AGENT_HELPER" ]; then
   cp -p "$AGENT_HELPER" "$BACKUP_DIR/server-panel-agent"
 fi
@@ -105,6 +151,9 @@ if [ "$BROKER_BIN_WAS_PRESENT" = 1 ]; then
 fi
 if [ "$VM_EXECUTOR_BIN_WAS_PRESENT" = 1 ]; then
   cp -p "$VM_EXECUTOR_BIN_PATH" "$BACKUP_DIR/server-panel-vm-executor"
+fi
+if [ "$VM_EXECUTOR_UNIT_WAS_PRESENT" = 1 ]; then
+  cp -p "$VM_EXECUTOR_UNIT_PATH" "$BACKUP_DIR/server-panel-vm-executor.service"
 fi
 echo "backup written to $BACKUP_DIR"
 
@@ -128,6 +177,10 @@ rollback_release() {
   fi
   if [ -f "$BACKUP_DIR/server-panel-vm-executor" ]; then
     install -o root -g root -m 755 "$BACKUP_DIR/server-panel-vm-executor" "$VM_EXECUTOR_BIN_PATH"
+  fi
+  if [ -f "$BACKUP_DIR/server-panel-vm-executor.service" ]; then
+    install -o root -g root -m 644 "$BACKUP_DIR/server-panel-vm-executor.service" "$VM_EXECUTOR_UNIT_PATH"
+    systemctl daemon-reload || true
   fi
   systemctl start server-panel.service || true
   if [ "$VM_EXECUTOR_WAS_ACTIVE" = 1 ]; then
@@ -253,9 +306,16 @@ if [ "$VM_EXECUTOR_WAS_ACTIVE" = 1 ]; then
   if [ -n "$vm_executor_pid" ]; then
     running_vm_executor_hash=$(sha256sum "/proc/$vm_executor_pid/exe" 2>/dev/null | awk '{print $1}' || true)
   fi
-  if [ "$candidate_vm_executor_hash" != "$installed_vm_executor_hash" ] || [ "$candidate_vm_executor_hash" != "$running_vm_executor_hash" ]; then
+  candidate_vm_executor_unit_hash=$(sha256sum "$REL_DIR/deploy/systemd/server-panel-vm-executor.service" | awk '{print $1}')
+  installed_vm_executor_unit_hash=$(sha256sum "$VM_EXECUTOR_UNIT_PATH" 2>/dev/null | awk '{print $1}' || true)
+  if [ "$candidate_vm_executor_hash" != "$installed_vm_executor_hash" ] || [ "$candidate_vm_executor_hash" != "$running_vm_executor_hash" ] || [ "$candidate_vm_executor_unit_hash" != "$installed_vm_executor_unit_hash" ]; then
     if ! install -o root -g root -m 755 "$REL_DIR/server-panel-vm-executor" "$VM_EXECUTOR_BIN_PATH"; then
       echo "failed to publish VM executor - rolling back" >&2
+      rollback_release
+      exit 1
+    fi
+    if ! install -o root -g root -m 644 "$REL_DIR/deploy/systemd/server-panel-vm-executor.service" "$VM_EXECUTOR_UNIT_PATH" || ! systemctl daemon-reload; then
+      echo "failed to publish VM executor unit - rolling back" >&2
       rollback_release
       exit 1
     fi
