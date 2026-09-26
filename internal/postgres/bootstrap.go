@@ -106,11 +106,11 @@ func BootstrapDatabase(ctx context.Context, adminDSN string, plan BootstrapPlan)
 	}
 	var roleStatement string
 	if roleExists {
-		if err := pool.QueryRow(ctx, `SELECT format('ALTER ROLE %I LOGIN PASSWORD %L', $1, $2)`, plan.Options.User, plan.Secret).Scan(&roleStatement); err != nil {
+		if err := pool.QueryRow(ctx, `SELECT format('ALTER ROLE %I LOGIN PASSWORD %L', $1::text, $2::text)`, plan.Options.User, plan.Secret).Scan(&roleStatement); err != nil {
 			return err
 		}
 	} else {
-		if err := pool.QueryRow(ctx, `SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', $1, $2)`, plan.Options.User, plan.Secret).Scan(&roleStatement); err != nil {
+		if err := pool.QueryRow(ctx, `SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', $1::text, $2::text)`, plan.Options.User, plan.Secret).Scan(&roleStatement); err != nil {
 			return err
 		}
 	}
@@ -123,7 +123,7 @@ func BootstrapDatabase(ctx context.Context, adminDSN string, plan BootstrapPlan)
 	}
 	if !databaseExists {
 		var statement string
-		if err := pool.QueryRow(ctx, `SELECT format('CREATE DATABASE %I OWNER %I', $1, $2)`, plan.Options.Database, plan.Options.User).Scan(&statement); err != nil {
+		if err := pool.QueryRow(ctx, `SELECT format('CREATE DATABASE %I OWNER %I', $1::text, $2::text)`, plan.Options.Database, plan.Options.User).Scan(&statement); err != nil {
 			return err
 		}
 		if _, err := pool.Exec(ctx, statement); err != nil {
