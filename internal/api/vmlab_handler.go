@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -263,6 +264,29 @@ func decodeVMLabJSON(c *gin.Context, target any) error {
 	return nil
 }
 
+func vmlabCapacityFailureMessage(failure *vmlab.CapacityError) string {
+	if failure == nil {
+		return "虚拟机容量不足，请刷新容量信息后重试。"
+	}
+	switch failure.Resource {
+	case vmlab.CapacityResourceCPU:
+		return fmt.Sprintf("CPU预算不足：申请 %d vCPU，可分配 %d vCPU，缺少 %d vCPU。请释放CPU预算或选择资源更多的宿主机后重试。", failure.Requested, failure.Available, failure.Deficit)
+	case vmlab.CapacityResourceMemory:
+		return fmt.Sprintf("内存预算不足：申请 %s，可分配 %s，缺少 %s。请释放宿主机内存或为虚拟机宿主增加内存后重试。", formatVMLabCapacityBytes(failure.Requested), formatVMLabCapacityBytes(failure.Available), formatVMLabCapacityBytes(failure.Deficit))
+	case vmlab.CapacityResourceDisk:
+		return fmt.Sprintf("磁盘预算不足：申请 %s，可分配 %s，缺少 %s。请为 VM_DATA_DIR 所在文件系统增加至少 %s 可用空间并保留 2 GiB 安全余量，或挂载专用虚拟机数据盘后重试。", formatVMLabCapacityBytes(failure.Requested), formatVMLabCapacityBytes(failure.Available), formatVMLabCapacityBytes(failure.Deficit), formatVMLabCapacityBytes(failure.Deficit))
+	default:
+		return "虚拟机容量不足，请刷新容量信息并检查宿主资源预算后重试。"
+	}
+}
+
+func formatVMLabCapacityBytes(value uint64) string {
+	if value >= vmlab.GiB {
+		return fmt.Sprintf("%.2f GiB", float64(value)/float64(vmlab.GiB))
+	}
+	mib := (value + vmlab.MiB - 1) / vmlab.MiB
+	return fmt.Sprintf("%d MiB", mib)
+}
 func writeVMLabError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, vmlab.ErrInvalidInput):
@@ -278,7 +302,14 @@ func writeVMLabError(c *gin.Context, err error) {
 	case errors.Is(err, vmlab.ErrConflict):
 		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "virtual machine request conflicts with an existing resource"})
 	case errors.Is(err, vmlab.ErrNoCapacity):
-		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "virtual machine capacity budget is insufficient"})
+		var capacityFailure *vmlab.CapacityError
+		if errors.As(err, &capacityFailure) && capacityFailure != nil {
+			c.JSON(http.StatusConflict, gin.H{
+				"success": false, "message": vmlabCapacityFailureMessage(capacityFailure),
+			})
+			return
+		}
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "virtual machine capacity is unavailable or host reservations changed; refresh capacity and retry"})
 	case errors.Is(err, vmlab.ErrUnavailable), errors.Is(err, vmlab.ErrTaskUnavailable), errors.Is(err, vmlab.ErrCapacityStale), errors.Is(err, vmlab.ErrExecutorUnavailable):
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "virtual machine lab is unavailable or host capacity is stale"})
 	default:

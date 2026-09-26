@@ -1,6 +1,7 @@
 package vmlab
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -89,6 +90,70 @@ func TestCapacityPlanHonorsHostReserveAndFullVirtualDiskCommitments(t *testing.T
 	}
 }
 
+func TestCapacityPlanReportsExactResourceDeficit(t *testing.T) {
+	capacity := HostCapacity{
+		CPUTotal: 4, CPUHostReserve: 2,
+		MemoryTotalBytes: 8 * GiB, MemoryHostReserveBytes: 2 * GiB,
+		DiskTotalBytes: 16 * GiB, DiskHostReserveBytes: 10 * GiB, DiskCommittedBytes: 2 * GiB,
+	}
+	request := testCreateRequest()
+	request.VCPU = 1
+	request.MemoryBytes = GiB
+	request.SystemDiskBytes = 4*GiB + 512*MiB
+	request.DataDisks = nil
+
+	err := capacity.CanReserve(request)
+	if err == nil {
+		t.Fatal("request exceeding the disk budget was accepted")
+	}
+	want := "resource=disk requested=4831838208 available=4294967296 deficit=536870912"
+	if !strings.Contains(err.Error(), want) {
+		t.Fatalf("capacity rejection must report its exact resource deficit; got %q, want %q", err, want)
+	}
+}
+func TestCapacityPlanIdentifiesCPUAndMemoryShortages(t *testing.T) {
+	tests := []struct {
+		name      string
+		capacity  HostCapacity
+		mutate    func(*CreateRequest)
+		resource  CapacityResource
+		requested uint64
+		available uint64
+		deficit   uint64
+	}{
+		{
+			name:     "cpu",
+			capacity: HostCapacity{CPUTotal: 4, CPUHostReserve: 2, CPUCommitted: 1, MemoryTotalBytes: 8 * GiB, MemoryHostReserveBytes: GiB, DiskTotalBytes: 16 * GiB, DiskHostReserveBytes: 2 * GiB},
+			mutate:   func(request *CreateRequest) { request.VCPU = 2 },
+			resource: CapacityResourceCPU, requested: 2, available: 1, deficit: 1,
+		},
+		{
+			name:     "memory",
+			capacity: HostCapacity{CPUTotal: 4, CPUHostReserve: 1, MemoryTotalBytes: 8 * GiB, MemoryHostReserveBytes: 4 * GiB, MemoryCommittedBytes: 3 * GiB, DiskTotalBytes: 16 * GiB, DiskHostReserveBytes: 2 * GiB},
+			mutate:   func(request *CreateRequest) { request.MemoryBytes = GiB + 512*MiB },
+			resource: CapacityResourceMemory, requested: GiB + 512*MiB, available: GiB, deficit: 512 * MiB,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			request := testCreateRequest()
+			request.VCPU = 1
+			request.MemoryBytes = GiB
+			request.SystemDiskBytes = 4 * GiB
+			request.DataDisks = nil
+			test.mutate(&request)
+			err := test.capacity.CanReserve(request)
+			if err == nil {
+				t.Fatal("request exceeding the resource budget was accepted")
+			}
+			var actual *CapacityError
+			if !errors.As(err, &actual) || actual.Resource != test.resource || actual.Requested != test.requested ||
+				actual.Available != test.available || actual.Deficit != test.deficit {
+				t.Fatalf("capacity failure lost resource details: %+v, err=%v", actual, err)
+			}
+		})
+	}
+}
 func TestNetworkSpecRequiresAValidPrivateNonOverlappingPool(t *testing.T) {
 	valid := NetworkSpec{ID: "default-nat", CIDR: "10.77.0.0/24", Gateway: "10.77.0.1", PoolStart: "10.77.0.20", PoolEnd: "10.77.0.200"}
 	if err := valid.Validate(); err != nil {

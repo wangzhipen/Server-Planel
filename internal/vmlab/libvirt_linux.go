@@ -234,8 +234,12 @@ func (b *LibvirtBackend) EnsureNetwork(ctx context.Context, network NetworkSpec)
 		if err != nil {
 			return ErrExecutorUnavailable
 		}
+		active, err := parseLibvirtNetworkActive(state)
+		if err != nil {
+			return ErrExecutorUnavailable
+		}
 		bridge := ""
-		if strings.Contains(strings.ToLower(state), "active: yes") {
+		if active {
 			bridge = networkBridgeName(name)
 		}
 		if err := b.ensureNoRouteOverlap(ctx, network, bridge); err != nil {
@@ -995,6 +999,37 @@ func (b *LibvirtBackend) writeCloudInit(ctx context.Context, spec ProvisionSpec,
 		}
 	}
 	return nil
+}
+
+func parseLibvirtNetworkActive(output string) (bool, error) {
+	found := false
+	active := false
+	for _, line := range strings.Split(output, "\n") {
+		key, value, ok := strings.Cut(line, ":")
+		if !ok || !strings.EqualFold(strings.TrimSpace(key), "Active") {
+			continue
+		}
+		if found {
+			return false, ErrExecutorUnavailable
+		}
+		fields := strings.Fields(value)
+		if len(fields) != 1 {
+			return false, ErrExecutorUnavailable
+		}
+		switch {
+		case strings.EqualFold(fields[0], "yes"):
+			active = true
+		case strings.EqualFold(fields[0], "no"):
+			active = false
+		default:
+			return false, ErrExecutorUnavailable
+		}
+		found = true
+	}
+	if !found {
+		return false, ErrExecutorUnavailable
+	}
+	return active, nil
 }
 
 func (b *LibvirtBackend) ensureNoRouteOverlap(ctx context.Context, network NetworkSpec, ignoredBridge string) error {

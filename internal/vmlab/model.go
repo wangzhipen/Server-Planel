@@ -184,6 +184,57 @@ type ResourceRequest struct {
 	DiskBytes   uint64 `json:"diskBytes"`
 }
 
+type CapacityResource string
+
+const (
+	CapacityResourceCPU    CapacityResource = "cpu"
+	CapacityResourceMemory CapacityResource = "memory"
+	CapacityResourceDisk   CapacityResource = "disk"
+	CapacityUnitVCPU       string           = "vCPU"
+	CapacityUnitBytes      string           = "bytes"
+)
+
+// CapacityError reports the exact committed-capacity shortage for a validated
+// request. It is safe to expose to authorized operators and remains compatible
+// with error checks against ErrNoCapacity.
+type CapacityError struct {
+	Resource    CapacityResource `json:"resource"`
+	Unit        string           `json:"unit"`
+	Requested   uint64           `json:"requested"`
+	Available   uint64           `json:"available"`
+	Deficit     uint64           `json:"deficit"`
+	Total       uint64           `json:"total"`
+	HostReserve uint64           `json:"hostReserved"`
+	Committed   uint64           `json:"committed"`
+}
+
+func (e *CapacityError) Error() string {
+	if e == nil {
+		return ErrNoCapacity.Error()
+	}
+	return fmt.Sprintf("virtual machine resource budget is insufficient: resource=%s requested=%d available=%d deficit=%d", e.Resource, e.Requested, e.Available, e.Deficit)
+}
+
+func (e *CapacityError) Unwrap() error { return ErrNoCapacity }
+
+func availableCapacity(total, hostReserve, committed uint64) uint64 {
+	if hostReserve > total {
+		return 0
+	}
+	budget := total - hostReserve
+	if committed >= budget {
+		return 0
+	}
+	return budget - committed
+}
+
+func newCapacityError(resource CapacityResource, unit string, requested, total, hostReserve, committed uint64) *CapacityError {
+	available := availableCapacity(total, hostReserve, committed)
+	return &CapacityError{
+		Resource: resource, Unit: unit, Requested: requested, Available: available,
+		Deficit: requested - available, Total: total, HostReserve: hostReserve, Committed: committed,
+	}
+}
 func (r CreateRequest) Resources() (ResourceRequest, error) {
 	if err := r.Validate(); err != nil {
 		return ResourceRequest{}, err
@@ -206,14 +257,14 @@ func (c HostCapacity) CanReserve(r CreateRequest) error {
 	if c.CPUTotal == 0 || c.MemoryTotalBytes == 0 || c.DiskTotalBytes == 0 || c.CPUHostReserve > c.CPUTotal || c.MemoryHostReserveBytes > c.MemoryTotalBytes || c.DiskHostReserveBytes > c.DiskTotalBytes {
 		return fmt.Errorf("%w: host capacity is unknown or inconsistent", ErrNoCapacity)
 	}
-	if c.CPUCommitted > c.CPUTotal-c.CPUHostReserve || request.CPUs > c.CPUTotal-c.CPUHostReserve-c.CPUCommitted {
-		return fmt.Errorf("%w: CPU budget would be exceeded", ErrNoCapacity)
+	if availableCapacity(uint64(c.CPUTotal), uint64(c.CPUHostReserve), uint64(c.CPUCommitted)) < uint64(request.CPUs) {
+		return newCapacityError(CapacityResourceCPU, CapacityUnitVCPU, uint64(request.CPUs), uint64(c.CPUTotal), uint64(c.CPUHostReserve), uint64(c.CPUCommitted))
 	}
-	if c.MemoryCommittedBytes > c.MemoryTotalBytes-c.MemoryHostReserveBytes || request.MemoryBytes > c.MemoryTotalBytes-c.MemoryHostReserveBytes-c.MemoryCommittedBytes {
-		return fmt.Errorf("%w: memory budget would be exceeded", ErrNoCapacity)
+	if availableCapacity(c.MemoryTotalBytes, c.MemoryHostReserveBytes, c.MemoryCommittedBytes) < request.MemoryBytes {
+		return newCapacityError(CapacityResourceMemory, CapacityUnitBytes, request.MemoryBytes, c.MemoryTotalBytes, c.MemoryHostReserveBytes, c.MemoryCommittedBytes)
 	}
-	if c.DiskCommittedBytes > c.DiskTotalBytes-c.DiskHostReserveBytes || request.DiskBytes > c.DiskTotalBytes-c.DiskHostReserveBytes-c.DiskCommittedBytes {
-		return fmt.Errorf("%w: disk commitment budget would be exceeded", ErrNoCapacity)
+	if availableCapacity(c.DiskTotalBytes, c.DiskHostReserveBytes, c.DiskCommittedBytes) < request.DiskBytes {
+		return newCapacityError(CapacityResourceDisk, CapacityUnitBytes, request.DiskBytes, c.DiskTotalBytes, c.DiskHostReserveBytes, c.DiskCommittedBytes)
 	}
 	return nil
 }

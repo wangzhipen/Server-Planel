@@ -76,6 +76,53 @@ func TestEnsureNetworkClassifiesHostRouteOverlap(t *testing.T) {
 	}
 }
 
+func TestParseLibvirtNetworkActiveAcceptsVirshAlignedWhitespace(t *testing.T) {
+	for _, output := range []string{
+		"Name: spvm-test\nActive: yes\nPersistent: yes",
+		"Name:           spvm-test\nActive:         yes\nPersistent:     yes",
+		"Name: spvm-test\r\nActive:\tyes\r\nPersistent: yes",
+	} {
+		active, err := parseLibvirtNetworkActive(output)
+		if err != nil || !active {
+			t.Fatalf("aligned active network state = %v, %v; want true, nil", active, err)
+		}
+	}
+
+	active, err := parseLibvirtNetworkActive("Name: spvm-test\nActive:       no")
+	if err != nil || active {
+		t.Fatalf("inactive network state = %v, %v; want false, nil", active, err)
+	}
+
+	for _, output := range []string{
+		"Name: spvm-test",
+		"Name: spvm-test\nActive: maybe",
+		"Name: spvm-test\nActive: yes\nActive: no",
+	} {
+		if _, err := parseLibvirtNetworkActive(output); !errors.Is(err, ErrExecutorUnavailable) {
+			t.Fatalf("invalid libvirt state %q error=%v, want fail-closed executor error", output, err)
+		}
+	}
+}
+
+func TestRealManagedNATPreflightOnAcceptanceHost(t *testing.T) {
+	if os.Getenv("SERVER_PANEL_REAL_LB01_NAT_PREFLIGHT") != "1" {
+		t.Skip("set SERVER_PANEL_REAL_LB01_NAT_PREFLIGHT=1 only on the authorized acceptance host")
+	}
+	network := NetworkSpec{ID: "default-nat", CIDR: "10.253.0.0/24", Gateway: "10.253.0.1"}
+	backend := NewLibvirtBackend("/var/lib/server-panel/vm-data", nil)
+	state, err := backend.runVirsh(context.Background(), "net-info", networkDomainName(network.ID))
+	if err != nil {
+		t.Fatalf("read managed libvirt network state: %v", err)
+	}
+	active, err := parseLibvirtNetworkActive(state)
+	if err != nil || !active {
+		t.Fatalf("managed network active=%v parse error=%v", active, err)
+	}
+	if err := backend.ensureNoRouteOverlap(context.Background(), network, networkBridgeName(networkDomainName(network.ID))); err != nil {
+		t.Fatalf("managed bridge routes should not conflict with their own network: %v", err)
+	}
+}
+
 func TestEnsureNetworkIgnoresOnlyTheReconciledNetwork(t *testing.T) {
 	runner := networkDefinitionRunner{definitions: map[string]string{
 		"panel-own": "<network><name>panel-own</name><ip address='10.78.0.1' prefix='24'/></network>",
