@@ -85,6 +85,14 @@ LDFLAGS="-X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.Build
   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$OUT_NATIVE/server-panelctl" ./cmd/panelctl
 )
 
+# Go writes the Linux ELF files on a Windows-compatible filesystem whose
+# default mode can be 0644. Preserve executable bits in the release archive;
+# install/upgrade preflight intentionally refuses non-executable helpers.
+for binary in server-panel server-panel-agent server-panel-docker-broker server-panel-vm-executor server-panel-migrate server-panel-admin server-panelctl; do
+  chmod 755 "$OUT_NATIVE/$binary"
+  [ -x "$OUT_NATIVE/$binary" ] || { echo "release binary is not executable: $binary" >&2; exit 1; }
+done
+
 mkdir -p "$OUT_POSIX/deploy/agent" "$OUT_POSIX/deploy/systemd"
 cp "$SOURCE_POSIX/deploy/install.sh" "$OUT_POSIX/deploy/"
 cp "$SOURCE_POSIX/deploy/upgrade.sh" "$OUT_POSIX/deploy/"
