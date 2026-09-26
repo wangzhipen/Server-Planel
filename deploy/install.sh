@@ -26,6 +26,7 @@ PANEL_MIGRATE_BIN=${PANEL_MIGRATE_BIN:-./server-panel-migrate}
 POSTGRES_SCHEMA=${POSTGRES_SCHEMA:-./internal/migration/postgres_schema.sql}
 VM_EXECUTOR_BIN=${VM_EXECUTOR_BIN:-./server-panel-vm-executor}
 VM_EXECUTOR_INSTALLER=${VM_EXECUTOR_INSTALLER:-./deploy/agent/install-vm-executor.sh}
+VM_EXECUTOR_UNIT=${VM_EXECUTOR_UNIT:-./deploy/systemd/server-panel-vm-executor.service}
 INSTALL_VM_EXECUTOR=${INSTALL_VM_EXECUTOR:-0}
 WEB_DIR=${WEB_DIR:-./web}
 HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:3000/health}
@@ -43,6 +44,7 @@ case "$INSTALL_VM_EXECUTOR" in 0|1) ;; *) echo "INSTALL_VM_EXECUTOR must be 0 or
 if [ "$INSTALL_VM_EXECUTOR" = 1 ]; then
   [ -x "$VM_EXECUTOR_BIN" ] || { echo "VM executor binary missing or not executable: $VM_EXECUTOR_BIN" >&2; exit 1; }
   [ -f "$VM_EXECUTOR_INSTALLER" ] || { echo "VM executor installer missing: $VM_EXECUTOR_INSTALLER" >&2; exit 1; }
+  [ -f "$VM_EXECUTOR_UNIT" ] || { echo "VM executor systemd unit missing: $VM_EXECUTOR_UNIT" >&2; exit 1; }
 fi
 
 # V1.1 requires the supported PostgreSQL runtime. Never fall back to a bundled
@@ -107,8 +109,9 @@ install -m 755 "$PANELCTL_BIN" "$REL_DIR/server-panelctl"
 install -m 755 "$PANEL_MIGRATE_BIN" "$REL_DIR/server-panel-migrate"
 if [ "$INSTALL_VM_EXECUTOR" = 1 ]; then
   install -m 755 "$VM_EXECUTOR_BIN" "$REL_DIR/server-panel-vm-executor"
-  install -d -m 755 "$REL_DIR/deploy/agent"
+  install -d -m 755 "$REL_DIR/deploy/agent" "$REL_DIR/deploy/systemd"
   install -m 755 "$VM_EXECUTOR_INSTALLER" "$REL_DIR/deploy/agent/install-vm-executor.sh"
+  install -m 644 "$VM_EXECUTOR_UNIT" "$REL_DIR/deploy/systemd/server-panel-vm-executor.service"
 fi
 install -d -m 755 "$REL_DIR/internal/migration"
 install -m 644 "$POSTGRES_SCHEMA" "$REL_DIR/internal/migration/postgres_schema.sql"
