@@ -125,15 +125,17 @@ printf '{"version":"%s","commit":"%s","buildTime":"%s","binaryHash":"%s","agentB
 )
 PACKAGE_TOOL="$REPO_ROOT/deploy/package-release.py"
 PACKAGE_PYTHON=${PACKAGE_PYTHON:-}
-if [ -z "$PACKAGE_PYTHON" ]; then
-  if command -v python3 >/dev/null 2>&1; then
-    PACKAGE_PYTHON=$(command -v python3)
-  elif command -v python >/dev/null 2>&1; then
-    PACKAGE_PYTHON=$(command -v python)
-  else
-    echo "python3 (or python) is required to create the release archive" >&2
-    exit 1
-  fi
+if [ -n "$PACKAGE_PYTHON" ]; then
+  "$PACKAGE_PYTHON" --version >/dev/null 2>&1 || { echo "PACKAGE_PYTHON is not a working Python interpreter" >&2; exit 1; }
+elif command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
+  PACKAGE_PYTHON=$(command -v python3)
+elif command -v python >/dev/null 2>&1 && python --version >/dev/null 2>&1; then
+  # Windows App Execution Aliases can expose a python3 command that exists but
+  # is only a Store-install prompt. Probe the interpreter before selecting it.
+  PACKAGE_PYTHON=$(command -v python)
+else
+  echo "a working python3 (or python) interpreter is required to create the release archive" >&2
+  exit 1
 fi
 "$PACKAGE_PYTHON" "$PACKAGE_TOOL" "$OUT_NATIVE" "$PACKAGE_NATIVE"
 echo "release built at $OUT_POSIX"
