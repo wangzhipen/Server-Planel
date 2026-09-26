@@ -811,12 +811,24 @@ func (s *Service) runCreate(ctx context.Context, actor hosts.User, task taskcent
 		}()})
 		return err
 	}
+	failBeforeProvision := func(sequence int, name string, progress int, cause error, message string) error {
+		if cause == nil {
+			cause = ErrExecutorUnavailable
+		}
+		_ = setStage(sequence, name, "failed", message, progress)
+		audit.RecordBestEffort(context.Background(), s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "vmlab.instance.create", Target: instance.ID, Outcome: "failed", Message: message})
+		return s.releaseUnstartedReservation(instance.ID, message, cause)
+	}
 	if err := setStage(1, "检查受控执行器与镜像", "running", "确认 KVM、libvirt、镜像和宿主资源", 5); err != nil {
 		return err
 	}
-	probe, err := s.Executor.Call(ctx, ExecutorRequest{Operation: ExecutorProbe})
-	if err != nil || !probe.Success || probe.Facts == nil || !probe.Facts.Ready() {
-		return s.releaseBeforeProvision(instance.ID, "虚拟化执行条件不可用")
+	probe, probeErr := s.Executor.Call(ctx, ExecutorRequest{Operation: ExecutorProbe})
+	if probeErr != nil || !probe.Success || probe.Facts == nil || !probe.Facts.Ready() {
+		cause := probeErr
+		if cause == nil {
+			cause = ErrExecutorUnavailable
+		}
+		return failBeforeProvision(1, "检查受控执行器与镜像", 5, cause, safeCreateError(cause))
 	}
 	if err := setStage(1, "检查受控执行器与镜像", "success", "受控执行器与官方镜像均已验证", 15); err != nil {
 		return err
@@ -824,17 +836,22 @@ func (s *Service) runCreate(ctx context.Context, actor hosts.User, task taskcent
 	if err := setStage(2, "创建受管 NAT 网络", "running", "检查路由冲突并核验 libvirt 网络", 20); err != nil {
 		return err
 	}
-	network, err := s.Repository.GetNetwork(ctx, instance.NetworkID)
-	if err != nil {
-		return s.releaseBeforeProvision(instance.ID, "虚拟机网络配置不可用")
+	network, networkErr := s.Repository.GetNetwork(ctx, instance.NetworkID)
+	if networkErr != nil {
+		cause := ErrUnavailable
+		if errors.Is(networkErr, ErrNotFound) {
+			cause = ErrNotFound
+		}
+		return failBeforeProvision(2, "创建受管 NAT 网络", 20, cause, safeNetworkError(cause))
 	}
-	ensured, err := s.Executor.Call(ctx, ExecutorRequest{Operation: ExecutorEnsureNetwork, Network: &network.NetworkSpec})
-	if err != nil || !ensured.Success || ensured.State != "ready" {
-		_ = s.Repository.SetNetworkState(context.Background(), instance.NetworkID, "degraded", "libvirt 网络核验或启动失败", s.now())
-		return s.releaseBeforeProvision(instance.ID, "虚拟机网络未通过冲突检查")
+	ensured, ensureErr := s.Executor.Call(ctx, ExecutorRequest{Operation: ExecutorEnsureNetwork, Network: &network.NetworkSpec})
+	if cause := networkEnsureError(ensureErr, ensured); cause != nil {
+		message := safeNetworkError(cause)
+		_ = s.Repository.SetNetworkState(context.Background(), instance.NetworkID, "degraded", message, s.now())
+		return failBeforeProvision(2, "创建受管 NAT 网络", 20, cause, message)
 	}
 	if err := s.Repository.SetNetworkState(ctx, instance.NetworkID, "ready", "", s.now()); err != nil {
-		return s.releaseBeforeProvision(instance.ID, "虚拟机网络状态未能确认")
+		return failBeforeProvision(2, "创建受管 NAT 网络", 30, ErrUnavailable, "受管 NAT 网络已核验，但状态未能写入数据库；虚拟机未启动")
 	}
 	if err := setStage(2, "创建受管 NAT 网络", "success", "网络冲突检查和实际状态核验通过", 30); err != nil {
 		return err
@@ -1138,6 +1155,38 @@ func safeImageError(err error) string {
 		return "镜像格式校验失败，文件未发布"
 	default:
 		return "镜像下载失败，可重试；详情已安全记录"
+	}
+}
+
+func networkEnsureError(err error, response ExecutorResponse) error {
+	if err != nil {
+		return err
+	}
+	if !response.Success {
+		return ErrExecutorUnavailable
+	}
+	if response.State != "ready" {
+		return ErrConflict
+	}
+	return nil
+}
+
+func safeNetworkError(err error) string {
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return "所选 NAT 网络配置已不存在；请刷新网络列表后重试"
+	case errors.Is(err, ErrConflict):
+		return "NAT 网段与宿主机路由或现有虚拟网络冲突；请调整为未占用的私有网段"
+	case errors.Is(err, ErrInvalidInput):
+		return "NAT 网络参数未通过校验；请检查网段、网关和地址池"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "NAT 网络实况核验超时；虚拟机未启动，请先核对网络状态再重试"
+	case errors.Is(err, context.Canceled):
+		return "NAT 网络核验已取消；虚拟机未启动"
+	case errors.Is(err, ErrExecutorUnavailable), errors.Is(err, ErrUnavailable):
+		return "受控执行器无法确认 NAT 网络实况；虚拟机未启动，请检查 libvirt 服务后重试"
+	default:
+		return "NAT 网络实况检查失败；虚拟机未启动"
 	}
 }
 

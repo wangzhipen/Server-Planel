@@ -39,6 +39,29 @@ func TestExecutorErrorCodesPreserveSafeFailureClasses(t *testing.T) {
 	}
 }
 
+func TestNetworkEnsureErrorPreservesExecutorFailureAndSafeFeedback(t *testing.T) {
+	if err := networkEnsureError(ErrConflict, ExecutorResponse{}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("executor conflict was flattened: %v", err)
+	}
+	if err := networkEnsureError(nil, ExecutorResponse{Success: false}); !errors.Is(err, ErrExecutorUnavailable) {
+		t.Fatalf("unsuccessful executor response error=%v", err)
+	}
+	if err := networkEnsureError(nil, ExecutorResponse{Success: true, State: "degraded"}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("unexpected executor state error=%v", err)
+	}
+	if err := networkEnsureError(nil, ExecutorResponse{Success: true, State: "ready"}); err != nil {
+		t.Fatalf("ready network should succeed: %v", err)
+	}
+	conflictMessage := safeNetworkError(ErrConflict)
+	if !strings.Contains(conflictMessage, "NAT") || !strings.Contains(conflictMessage, "冲突") || strings.Contains(conflictMessage, "私钥") {
+		t.Fatalf("unsafe or imprecise network conflict message: %q", conflictMessage)
+	}
+	unavailableMessage := safeNetworkError(ErrExecutorUnavailable)
+	if !strings.Contains(unavailableMessage, "libvirt") || strings.Contains(unavailableMessage, "名称") {
+		t.Fatalf("unsafe or imprecise executor message: %q", unavailableMessage)
+	}
+}
+
 func validProvisionSpec(t *testing.T) ProvisionSpec {
 	t.Helper()
 	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
