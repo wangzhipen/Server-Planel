@@ -88,9 +88,9 @@ func TestCloudInitToolsAvailableRequiresISOGenerator(t *testing.T) {
 		available map[string]bool
 		want      bool
 	}{
-		{name: "all required tools available", available: map[string]bool{cloudLocalDSPath: true, cloudISOPath: true}, want: true},
-		{name: "cloud-localds missing", available: map[string]bool{cloudISOPath: true}, want: false},
-		{name: "ISO generator missing", available: map[string]bool{cloudLocalDSPath: true}, want: false},
+		{name: "ISO generator available", available: map[string]bool{cloudISOPath: true}, want: true},
+		{name: "legacy cloud-localds does not replace ISO generator", available: map[string]bool{"/usr/bin/cloud-localds": true}, want: false},
+		{name: "ISO generator missing", available: map[string]bool{}, want: false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			got := cloudInitToolsAvailable(func(path string) bool { return test.available[path] })
@@ -101,6 +101,52 @@ func TestCloudInitToolsAvailableRequiresISOGenerator(t *testing.T) {
 	}
 	if cloudInitToolsAvailable(nil) {
 		t.Fatal("nil executable probe must fail closed")
+	}
+}
+
+func TestManagedSeedISOOutputRejectsExistingSymlink(t *testing.T) {
+	root := acceptanceVMDataRoot(t)
+	instanceID := "00000000-0000-4000-8000-000000000001"
+	seedDir := filepath.Join(root, "instances", instanceID, "seed")
+	if err := os.MkdirAll(filepath.Dir(seedDir), 0711); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(seedDir, 0750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(seedDir, 0750); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(seedDir, "seed.iso")
+	outside := filepath.Join(t.TempDir(), "outside.iso")
+	if err := os.Symlink(outside, output); err != nil {
+		t.Fatal(err)
+	}
+	backend := NewLibvirtBackend(root, nil)
+	if err := backend.checkManagedOutputPath(output); !errors.Is(err, ErrConflict) {
+		t.Fatalf("existing seed output symlink was not rejected before generator execution: %v", err)
+	}
+}
+
+func TestManagedSeedISOOutputRequiresAbsentPathUnderVMRoot(t *testing.T) {
+	root := acceptanceVMDataRoot(t)
+	instanceID := "00000000-0000-4000-8000-000000000001"
+	seedDir := filepath.Join(root, "instances", instanceID, "seed")
+	if err := os.MkdirAll(filepath.Dir(seedDir), 0711); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(seedDir, 0750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(seedDir, 0750); err != nil {
+		t.Fatal(err)
+	}
+	backend := NewLibvirtBackend(root, nil)
+	if err := backend.checkManagedOutputPath(filepath.Join(seedDir, "seed.iso")); err != nil {
+		t.Fatalf("safe absent NoCloud output path was rejected: %v", err)
+	}
+	if err := backend.checkManagedOutputPath(filepath.Join(t.TempDir(), "seed.iso")); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("output outside the VM data root was not rejected: %v", err)
 	}
 }
 

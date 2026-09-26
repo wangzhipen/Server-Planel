@@ -16,8 +16,7 @@ PANEL_GROUP=server-panel
 [ -c /dev/kvm ] || { echo "KVM device is unavailable; refusing to install VM operations." >&2; exit 1; }
 command -v virsh >/dev/null 2>&1 || { echo "libvirt CLI is unavailable; refusing to install." >&2; exit 1; }
 command -v qemu-img >/dev/null 2>&1 || { echo "qemu-img is unavailable; refusing to install." >&2; exit 1; }
-command -v cloud-localds >/dev/null 2>&1 || { echo "cloud-localds is unavailable; refusing to install." >&2; exit 1; }
-command -v genisoimage >/dev/null 2>&1 || { echo "genisoimage is required by cloud-localds; refusing to install." >&2; exit 1; }
+command -v genisoimage >/dev/null 2>&1 || { echo "genisoimage is required to build the fixed NoCloud seed ISO; refusing to install." >&2; exit 1; }
 getent passwd "$PANEL_USER" >/dev/null 2>&1 || { echo "Panel service account is unavailable." >&2; exit 1; }
 getent group "$PANEL_GROUP" >/dev/null 2>&1 || { echo "Panel service group is unavailable." >&2; exit 1; }
 virsh -c qemu:///system list --all >/dev/null 2>&1 || { echo "libvirt system connection is unavailable; refusing to install." >&2; exit 1; }

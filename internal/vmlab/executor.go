@@ -20,6 +20,7 @@ var (
 	ErrCredentialNotUsable = errors.New("VM login credential must contain a matching valid SSH private key")
 	ErrGuestNotReady       = errors.New("VM is running but guest SSH readiness was not verified")
 	ErrHostRegistration    = errors.New("VM is running but its authorized Host workspace could not be registered")
+	ErrCloudInitMedia      = errors.New("cloud-init seed media could not be generated")
 )
 
 type ExecutorOperation string
@@ -101,6 +102,8 @@ func executorErrorCode(err error) string {
 	switch {
 	case errors.Is(err, ErrNoCapacity):
 		return "capacity"
+	case errors.Is(err, ErrCloudInitMedia):
+		return "cloud_init_media"
 	case errors.Is(err, ErrNetworkDefinitionConflict):
 		return "network_definition_conflict"
 	case errors.Is(err, ErrNetworkRouteConflict):
@@ -132,6 +135,8 @@ func executorErrorFromCode(code string) error {
 	switch code {
 	case "capacity":
 		return ErrNoCapacity
+	case "cloud_init_media":
+		return ErrCloudInitMedia
 	case "network_definition_conflict":
 		return ErrNetworkDefinitionConflict
 	case "network_route_conflict":

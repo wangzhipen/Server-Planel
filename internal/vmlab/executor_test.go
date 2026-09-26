@@ -18,6 +18,7 @@ func TestExecutorErrorCodesPreserveSafeFailureClasses(t *testing.T) {
 		code string
 	}{
 		{ErrNoCapacity, "capacity"},
+		{ErrCloudInitMedia, "cloud_init_media"},
 		{ErrNetworkDefinitionConflict, "network_definition_conflict"},
 		{ErrNetworkRouteConflict, "network_route_conflict"},
 		{ErrNetworkInterfaceConflict, "network_interface_conflict"},
@@ -41,6 +42,16 @@ func TestExecutorErrorCodesPreserveSafeFailureClasses(t *testing.T) {
 	}
 	if actual := executorErrorFromCode("unknown-private-host-error"); !errors.Is(actual, ErrExecutorUnavailable) {
 		t.Fatalf("unknown error code leaked or did not fail closed: %v", actual)
+	}
+}
+
+func TestSafeCreateErrorExplainsCloudInitMediaFailureWithoutLeakingHostDetails(t *testing.T) {
+	message := safeCreateError(ErrCloudInitMedia)
+	if !strings.Contains(message, "云初始化介质生成失败") || !strings.Contains(message, "先查看实例和任务状态") {
+		t.Fatalf("cloud-init failure feedback is missing the actionable cause or reconciliation warning: %q", message)
+	}
+	if strings.Contains(strings.ToLower(message), "seed.iso") || strings.Contains(message, "/var/lib/") || strings.Contains(message, "私钥") {
+		t.Fatalf("cloud-init failure feedback leaked host paths or secret details: %q", message)
 	}
 }
 

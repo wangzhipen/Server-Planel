@@ -80,12 +80,11 @@ func NewLibvirtBackend(dataRoot string, runner CommandRunner) *LibvirtBackend {
 }
 
 const (
-	virshPath        = "/usr/bin/virsh"
-	qemuImgPath      = "/usr/bin/qemu-img"
-	cloudLocalDSPath = "/usr/bin/cloud-localds"
-	cloudISOPath     = "/usr/bin/genisoimage"
-	ipPath           = "/usr/sbin/ip"
-	libvirtURI       = "qemu:///system"
+	virshPath    = "/usr/bin/virsh"
+	qemuImgPath  = "/usr/bin/qemu-img"
+	cloudISOPath = "/usr/bin/genisoimage"
+	ipPath       = "/usr/sbin/ip"
+	libvirtURI   = "qemu:///system"
 )
 
 type libvirtDHCPHost struct {
@@ -1143,12 +1142,18 @@ func (b *LibvirtBackend) writeCloudInit(ctx context.Context, spec ProvisionSpec,
 	if err := writeManagedFile(filepath.Join(seedDir, "network-config"), []byte(netConfig), 0600); err != nil {
 		return err
 	}
-	_, err = b.Runner.Run(ctx, cloudLocalDSPath, "--disk-format=iso", "--network-config="+filepath.Join(seedDir, "network-config"), seedISO, filepath.Join(seedDir, "user-data"), filepath.Join(seedDir, "meta-data"))
-	if err != nil {
-		return ErrExecutorUnavailable
+	if err := b.checkManagedOutputPath(seedISO); err != nil {
+		return ErrCloudInitMedia
+	}
+	if _, err = b.Runner.Run(ctx, cloudISOPath, noCloudISOGeneratorArgs(seedDir, seedISO)...); err != nil {
+		return ErrCloudInitMedia
 	}
 	if err := b.checkManagedPath(seedISO); err != nil {
-		return err
+		return ErrCloudInitMedia
+	}
+	seedInfo, err := os.Stat(seedISO)
+	if err != nil || !seedInfo.Mode().IsRegular() || seedInfo.Size() < 16*2048 {
+		return ErrCloudInitMedia
 	}
 	for _, name := range []string{"user-data", "meta-data", "network-config", "seed.iso"} {
 		if err := setQEMUAccess(filepath.Join(seedDir, name), 0640); err != nil {
@@ -1520,13 +1525,38 @@ func (b *LibvirtBackend) checkManagedPath(path string) error {
 	return nil
 }
 
+// checkManagedOutputPath verifies the parent is a real directory under the
+// managed VM data root and that the generator output does not already exist.
+// This prevents an external ISO tool from following a planted symlink before
+// the generated file can be checked after creation.
+func (b *LibvirtBackend) checkManagedOutputPath(path string) error {
+	if b == nil || b.DataRoot == "" || !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return ErrUnavailable
+	}
+	root, err := filepath.EvalSymlinks(b.DataRoot)
+	if err != nil {
+		return ErrUnavailable
+	}
+	parent := filepath.Dir(path)
+	resolvedParent, err := filepath.EvalSymlinks(parent)
+	if err != nil || filepath.Clean(parent) != filepath.Clean(resolvedParent) || !pathWithin(resolvedParent, root) {
+		return ErrUnavailable
+	}
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return ErrUnavailable
+	}
+	return ErrConflict
+}
+
 func isExecutable(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.Mode().IsRegular() && info.Mode()&0111 != 0
 }
 
 func cloudInitToolsAvailable(executable func(string) bool) bool {
-	return executable != nil && executable(cloudLocalDSPath) && executable(cloudISOPath)
+	return executable != nil && executable(cloudISOPath)
 }
 
 func commandFailure(err error) error {

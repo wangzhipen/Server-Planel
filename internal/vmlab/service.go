@@ -868,6 +868,9 @@ func (s *Service) runCreate(ctx context.Context, actor hosts.User, task taskcent
 	provisioned, provisionErr := s.Executor.Call(ctx, ExecutorRequest{Operation: ExecutorProvision, Instance: &provision})
 	inspectedAfterAmbiguousResult := false
 	if provisionErr != nil || !provisioned.Success || provisioned.State != "running" {
+		if provisionErr == nil {
+			provisionErr = ErrExecutorUnavailable
+		}
 		// The connection can fail after libvirt accepted the request. Inspect once
 		// without retrying a mutation; if state cannot be proved, keep reservations
 		// and mark the instance orphaned for operator reconciliation.
@@ -881,17 +884,25 @@ func (s *Service) runCreate(ctx context.Context, actor hosts.User, task taskcent
 			// Only reclaim the reservation after the executor proves both the
 			// libvirt domain and the managed instance directory are absent. A
 			// capacity/preflight rejection is not an ambiguous mutation.
-			if provisionErr == nil {
-				provisionErr = ErrExecutorUnavailable
-			}
 			failure := safeCreateError(provisionErr)
 			_ = setStage(3, "创建磁盘并启动虚拟机", "failed", failure, 40)
 			audit.RecordBestEffort(context.Background(), s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "vmlab.instance.create", Target: instance.ID, Outcome: "failed", Message: failure})
 			return s.releaseUnstartedReservation(instance.ID, failure, provisionErr)
 		} else {
-			_ = s.Repository.SetInstanceState(context.Background(), instance.ID, StateOrphaned, "虚拟机创建结果不确定；为避免重复创建，资源保留待核对", s.now())
-			_ = setStage(3, "创建磁盘并启动虚拟机", "failed", "执行器未能证明创建结果；实例和预算保留待实况对账", 40)
-			return ErrExecutorUnavailable
+			failure := safeCreateError(provisionErr)
+			reason := "虚拟机创建结果不确定；为避免重复创建，实例和预算保留待实况核对"
+			stageMessage := "执行器未能证明创建结果；实例和预算保留待实况对账"
+			if inspectErr == nil && inspected.Success && inspected.State == "absent" && inspected.DataPresent {
+				reason = "libvirt 未发现实例域，但受管初始化或磁盘数据仍存在；资源已保留待清理核对。" + failure
+				stageMessage = "实例域不存在但受管数据仍存在；资源保留待核对。" + failure
+			} else {
+				reason += "。" + failure
+				stageMessage += "。" + failure
+			}
+			_ = s.Repository.SetInstanceState(context.Background(), instance.ID, StateOrphaned, reason, s.now())
+			_ = setStage(3, "创建磁盘并启动虚拟机", "failed", stageMessage, 40)
+			audit.RecordBestEffort(context.Background(), s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "vmlab.instance.create", Target: instance.ID, Outcome: "failed", Message: "VM executor did not verify provisioning; instance data and reservations were retained for reconciliation"})
+			return provisionErr
 		}
 	}
 	if err := s.Repository.SetInstanceState(ctx, instance.ID, StateRunning, "客户机启动，正在验证初始化和 SSH", s.now()); err != nil {
@@ -1215,6 +1226,8 @@ func safeNetworkError(err error) string {
 
 func safeCreateError(err error) string {
 	switch {
+	case errors.Is(err, ErrCloudInitMedia):
+		return "云初始化介质生成失败；创建已停止，请先查看实例和任务状态再重试"
 	case errors.Is(err, ErrNoCapacity):
 		return "虚拟机宿主可用内存或磁盘低于安全预留，未创建实例；请增加可用空间或降低实例配置后重试"
 	case errors.Is(err, ErrConflict):
