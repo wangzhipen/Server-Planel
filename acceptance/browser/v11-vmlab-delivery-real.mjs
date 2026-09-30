@@ -179,6 +179,10 @@ try {
         console.log("SOFTWARE_TASK_INVENTORY=PASS " + JSON.stringify({ softwareId, taskId }));
       }
     }
+    if(process.env.PANEL_ACCEPTANCE_POWER_DIAGNOSTIC === "1") {
+      console.log("POWER_CAPACITY_DIAGNOSTIC="+JSON.stringify(await read("/api/v8/vmlab/capacity")));
+      console.log("POWER_FAILURE_UI="+(await page.locator("main").innerText()).slice(-3000));
+    }
     if(process.env.PANEL_ACCEPTANCE_VM_RESTART === "1") {
       const command="cat /proc/sys/kernel/random/boot_id; sha256sum /home/ubuntu/panel-private-entry-upload-20260930.txt";
       const before = await runGuestTerminal(page,await openGuestTerminal(page,base,vm.hostId),command);
@@ -191,7 +195,7 @@ try {
       const accepted=page.waitForResponse(r=>new URL(r.url()).pathname===`/api/v8/vmlab/instances/${vm.id}/restart` && r.request().method()==="POST");
       await row.getByRole("button",{name:"重启",exact:true}).click();
       const response=await accepted, result=await response.json();
-      if(response.status()!==202 || !result.success || !result.task?.id) throw new Error("product restart rejected");
+      if(response.status()!==202 || !result.success || !result.task?.id) throw new Error("product restart rejected: "+JSON.stringify({status:response.status(),message:result.message,error:result.error}));
       console.log("VM_RESTART_ACCEPTED="+JSON.stringify({taskId:result.task.id}));
       const deadline=Date.now()+360000;let success=false;
       while(Date.now()<deadline) {

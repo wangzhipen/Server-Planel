@@ -938,7 +938,7 @@ func v8RoutePermission(path, method string) (string, bool) {
 	if strings.HasPrefix(path, "/api/v8/vmlab/instances/") && method == http.MethodPost {
 		rest := strings.TrimPrefix(path, "/api/v8/vmlab/instances/")
 		parts := strings.Split(rest, "/")
-		if len(parts) == 2 && parts[0] != "" && (parts[1] == "start" || parts[1] == "stop" || parts[1] == "reconcile" || parts[1] == "delete" || parts[1] == "workspace-host") {
+		if len(parts) == 2 && parts[0] != "" && (parts[1] == "start" || parts[1] == "stop" || parts[1] == "restart" || parts[1] == "reconcile" || parts[1] == "delete" || parts[1] == "workspace-host") {
 			return "authenticated", true
 		}
 		return "authenticated", false
