@@ -340,7 +340,7 @@ func generatedClient(hash string) string {
   function saveSettings(payload, options) { return request("/api/v8/settings/panel", jsonOptions(Object.assign({}, options, { method: "PUT" }), payload)); }
   function getFeatures(options) { return request("/api/v8/features", options); }
   function getRuntimeModules(options) { return request(%q + querySuffix(options && options.query), options); }
-  function listSoftwareCatalog(options) { return request("/api/v8/software/catalog", options); }
+  function listSoftwareCatalog(options) { return request("/api/v8/software/catalog" + querySuffix(options && options.query), options); }
   function getSoftwareCompatibility(hostID, softwareID, version, options) { var query = { hostId: hostID, softwareId: softwareID }; if (version) query.version = version; return hostRequest("/api/v8/software/compatibility" + querySuffix(query), hostID, options); }
   function listInstalledSoftware(hostID, options) { return hostRequest("/api/v8/software/installed?hostId=" + encodeURIComponent(hostID), hostID, options); }
   function preflightSoftware(payload, options) { return hostRequest("/api/v8/software/preflight", payload.hostId, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }

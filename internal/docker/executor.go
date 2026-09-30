@@ -248,10 +248,14 @@ func (e *SSHDockerExecutor) brokerRequest(ctx context.Context, request protocol.
 	}
 	timeout := 0 * time.Second
 	action := strings.ToLower(strings.TrimSpace(request.Action))
-	if action == "create" || strings.HasPrefix(action, "compose_") {
+	if action == "create" || strings.HasPrefix(action, "compose_") || strings.HasPrefix(action, "project_") {
 		timeout = 122 * time.Second
 	}
-	output, err := client.RunInputWithTimeout(ctx, directDockerBrokerPath+" --client-stdio", body, timeout)
+	command := directDockerBrokerPath + " --client-stdio"
+	if strings.HasPrefix(action, "project_") {
+		command = "sudo -n -- " + command
+	}
+	output, err := client.RunInputWithTimeout(ctx, command, body, timeout)
 	if err != nil {
 		return protocol.DockerResponse{}, true, err
 	}
@@ -787,6 +791,20 @@ func boundOutput(value string) string {
 func executeRequest(ctx context.Context, executor DockerExecutor, request protocol.DockerRequest) (protocol.DockerResponse, error) {
 	if executor == nil {
 		return protocol.DockerResponse{}, ErrUnavailable
+	}
+	if strings.HasPrefix(request.Action, "project_") {
+		switch e := executor.(type) {
+		case *SSHDockerExecutor:
+			response, handled, err := e.brokerRequest(ctx, request)
+			if !handled && err == nil {
+				err = ErrBrokerUnavailable
+			}
+			return response, err
+		case *AgentDockerExecutor:
+			return e.request(ctx, request)
+		default:
+			return protocol.DockerResponse{}, ErrUnsupportedMode
+		}
 	}
 	switch strings.ToLower(strings.TrimSpace(request.Action)) {
 	case "status":

@@ -136,17 +136,17 @@ try {
       const softwareId = process.env.PANEL_ACCEPTANCE_INSTALL_SOFTWARE;
       if (!["panel-docker-broker", "acl", "nginx", "mariadb", "postgresql", "docker", "docker-compose"].includes(softwareId)) throw new Error("software outside delivery prerequisite list");
       const inventory = await read(`/api/v8/software/installed?hostId=${vm.hostId}`);
-      if ((inventory.installed || []).some((item) => (item.id || item.softwareId) === softwareId && item.installed)) {
+      if (!process.env.PANEL_ACCEPTANCE_BROKER_REPAIR && (inventory.installed || []).some((item) => (item.id || item.softwareId) === softwareId && item.installed)) {
         console.log("SOFTWARE_PREREQUISITE_ALREADY_INSTALLED=" + softwareId);
       } else {
         await page.goto(`${base}/app/hosts/${vm.hostId}/software`);
-        await page.getByLabel("搜索软件").fill(softwareId);
-        await page.getByLabel(/选择软件|select software/i).selectOption(softwareId);
+        await page.getByLabel("搜索软件").fill(softwareId === "docker-compose" ? "compose" : softwareId);
+        try { await page.getByLabel(/选择软件|select software/i).selectOption(softwareId); } catch (error) { console.log("SOFTWARE_OPTION_IDS=" + JSON.stringify(await page.getByLabel(/选择软件|select software/i).locator("option").evaluateAll((nodes) => nodes.map((node) => node.value)))); throw error; }
         await page.getByText("INSTALLABLE", { exact: true }).waitFor({ timeout: 25000 });
         await page.getByLabel(/选择版本|select version/i).selectOption("system");
         const createdPromise = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v8/software/tasks" && r.request().method() === "POST");
         const startedPromise = page.waitForResponse((r) => /\/api\/v8\/software\/tasks\/[^/]+\/start$/.test(new URL(r.url()).pathname) && r.request().method() === "POST");
-        await page.getByRole("button", { name: /安装|install/i }).first().click();
+        await page.getByRole("button", { name: process.env.PANEL_ACCEPTANCE_BROKER_REPAIR ? /修复 Broker|repair broker/i : /安装|install/i }).first().click();
         await page.getByRole("dialog").getByRole("button", { name: /确认|confirm/i }).click();
         const response = await createdPromise;
         const body = await response.json();
@@ -167,6 +167,78 @@ try {
         if (!(actual.installed || []).some((item) => (item.id || item.softwareId) === softwareId && item.installed)) throw new Error("Task success without software inventory");
         console.log("SOFTWARE_TASK_INVENTORY=PASS " + JSON.stringify({ softwareId, taskId }));
       }
+    }
+    if (process.env.PANEL_ACCEPTANCE_MANAGED_PROJECT === "1") {
+      const project = "my-delivery-site";
+      const content = "Normal non-root Panel project persistent content 20260930";
+      const source = `services:
+  web:
+    image: busybox:1.36
+    user: "1000:1000"
+    command: [sh, -c, "cat /app/index.html > /data/index.html && echo project-file-ready && httpd -f -p 8080 -h /data"]
+    cpus: 0.1
+    mem_limit: 64m
+    ports: ["0.0.0.0:43128:8080"]
+    volumes: ["./files:/app:ro", "./data:/data:rw"]
+  worker:
+    image: busybox:1.36
+    user: "1000:1000"
+    command: [sleep, "3600"]
+    cpus: 0.1
+    mem_limit: 64m
+`;
+      await page.goto(`${base}/app/hosts/${vm.hostId}/compose`);
+      await page.getByLabel("项目名称", { exact:true }).fill(project);
+      await page.getByLabel("Compose 配置", { exact:true }).fill(source);
+      await page.getByLabel("项目数据文件（JSON）", { exact:true }).fill(JSON.stringify({"index.html":content}));
+      const action = async (label, expectedAction) => {
+        const responsePromise = page.waitForResponse((r) => new URL(r.url()).pathname === `/api/v8/hosts/${vm.hostId}/docker` && r.request().method() === "POST" && r.request().postDataJSON()?.action === expectedAction, {timeout:150000});
+        await page.getByRole("button", {name:label,exact:true}).click();
+        const response = await responsePromise;
+        const result = await response.json();
+        if (!response.ok() || result.success !== true) throw new Error("project action rejected " + expectedAction + " HTTP " + response.status());
+        if (result.task?.id) {
+          const deadline=Date.now()+180000;
+          let completed=false;
+          while(Date.now()<deadline) {
+            const {task}=await read(`/api/v8/tasks/${result.task.id}`);
+            if (task.hostId!==vm.hostId) throw new Error("project Task host mismatch");
+            if (["failed","cancelled","interrupted"].includes(task.status)) throw new Error("project Task failed " + expectedAction + ": " + task.message);
+            if (task.status==="success") {completed=true;break;}
+            await page.waitForTimeout(1500);
+          }
+          if(!completed) throw new Error("existing project Task is still pending; no retry");
+        }
+        await page.getByRole("button",{name:label,exact:true}).waitFor();
+        await page.waitForFunction(() => !Array.from(document.querySelectorAll("button")).some((b)=>b.textContent?.trim()==="保存项目" && b.disabled));
+        console.log("MANAGED_PROJECT_ACTION="+JSON.stringify({action:expectedAction,taskId:result.task?.id,status:"verified"}));
+        return result;
+      };
+      await page.locator("details summary").filter({hasText:"管理员镜像与资源策略"}).click();
+      await page.getByLabel("管理员镜像与资源策略",{exact:true}).fill(JSON.stringify({images:["busybox:1.36","alpine:3.20"],portMin:10240,portMax:60000,cpuMilli:500,memoryMiB:256}));
+      await action("保存策略","project_policy_set");
+      await action("读取策略","project_policy_get");
+      await action("保存项目","project_save");
+      await action("校验","project_validate");
+      await page.reload();
+      await page.getByLabel("项目名称",{exact:true}).fill(project);
+      await action("读取项目","project_read");
+      if(await page.getByLabel("Compose 配置",{exact:true}).inputValue()!==source || !JSON.parse(await page.getByLabel("项目数据文件（JSON）",{exact:true}).inputValue())["index.html"].includes(content)) throw new Error("project source/files not persisted");
+      await action("启动 Compose","project_up");
+      const state=await action("查看状态","project_ps");
+      if(!JSON.stringify(state).includes('running') || !JSON.stringify(state).includes('worker')) throw new Error("project service state incomplete");
+      const logs=await action("项目日志","project_logs");
+      if(!JSON.stringify(logs).includes("project-file-ready")) throw new Error("non-root project file read/data write failed");
+      const terminal=await openGuestTerminal(page,base,vm.hostId);
+      const http=await runGuestTerminal(page,terminal,"curl -fsS --noproxy '*' --max-time 10 http://127.0.0.1:43128/");
+      if(http.exitCode!==0 || !http.output.includes(content)) throw new Error("real user project HTTP failed");
+      console.log("MANAGED_PROJECT_NONROOT_FILES_DATA_HTTP=PASS");
+      await page.goto(`${base}/app/hosts/${vm.hostId}/compose`);
+      await page.getByLabel("项目名称",{exact:true}).fill(project);
+      await action("停止服务","project_stop");
+      await action("停止 Compose","project_down");
+      await action("读取项目","project_read");
+      console.log("MANAGED_PROJECT_CONFIG_RETAINED_CONTAINERS_REMOVED=PASS");
     }
     if (process.env.PANEL_ACCEPTANCE_ROUTE_DIAGNOSTIC === "1") {
       await page.goto(base + "/app/settings/ai");

@@ -14,6 +14,7 @@ import time
 import paramiko
 
 parser = argparse.ArgumentParser()
+parser.add_argument("--base-url", default="http://127.0.0.1:33001", choices=["http://127.0.0.1:33001", "http://192.168.64.126:3302"])
 parser.add_argument("--browser", default="acceptance/browser/v11-vmlab-delivery-real.mjs")
 parser.add_argument("--commit", required=True)
 parser.add_argument("--vm-id", default="")
@@ -30,6 +31,7 @@ parser.add_argument("--test-vmlab", default="")
 parser.add_argument("--test-operations", default="")
 parser.add_argument("--test-broker-installer", default="")
 parser.add_argument("--test-software", default="")
+parser.add_argument("--test-broker-projects", default="")
 args = parser.parse_args()
 if not re.fullmatch(r"[0-9a-f]{40}", args.commit):
     raise ValueError("full source commit required")
@@ -74,7 +76,7 @@ if args.test_operations:
     print(output.read().decode() + errors.read().decode())
     if output.channel.recv_exit_status() != 0:
         raise RuntimeError("Linux Website transaction/ACL tests failed")
-for local_binary, test_pattern, name in [(args.test_broker_installer, "TestBrokerInstaller", "broker-installer-test"), (args.test_software, "TestBroker", "broker-software-test")]:
+for local_binary, test_pattern, name in [(args.test_broker_projects, "TestProject|TestPolicyRejects", "broker-project-test"), (args.test_broker_installer, "TestBrokerInstaller", "broker-installer-test"), (args.test_software, "TestBroker", "broker-software-test")]:
     if local_binary:
         remote = "/opt/server-panel/vmlab-debug-d952c0f6/" + name + "-" + args.commit[:7]
         with ssh.open_sftp() as files:
@@ -244,7 +246,7 @@ try:
     if output.channel.recv_exit_status() != 0 or not password:
         raise RuntimeError("temporary administrator reset failed")
     environment = os.environ.copy()
-    environment.update(PANEL_ACCEPTANCE_BASE_URL="http://127.0.0.1:33001",
+    environment.update(PANEL_ACCEPTANCE_BASE_URL=args.base_url,
                        PANEL_ACCEPTANCE_ADMIN_USER="compose-acceptance-20260928",
                        PANEL_ACCEPTANCE_ADMIN_PASSWORD=password,
                        PANEL_ACCEPTANCE_EXPECT_COMMIT=args.commit)

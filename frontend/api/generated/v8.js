@@ -236,7 +236,7 @@
   function saveSettings(payload, options) { return request("/api/v8/settings/panel", jsonOptions(Object.assign({}, options, { method: "PUT" }), payload)); }
   function getFeatures(options) { return request("/api/v8/features", options); }
   function getRuntimeModules(options) { return request("/api/v8/runtime/modules" + querySuffix(options && options.query), options); }
-  function listSoftwareCatalog(options) { return request("/api/v8/software/catalog", options); }
+  function listSoftwareCatalog(options) { return request("/api/v8/software/catalog" + querySuffix(options && options.query), options); }
   function getSoftwareCompatibility(hostID, softwareID, version, options) { var query = { hostId: hostID, softwareId: softwareID }; if (version) query.version = version; return hostRequest("/api/v8/software/compatibility" + querySuffix(query), hostID, options); }
   function listInstalledSoftware(hostID, options) { return hostRequest("/api/v8/software/installed?hostId=" + encodeURIComponent(hostID), hostID, options); }
   function preflightSoftware(payload, options) { return hostRequest("/api/v8/software/preflight", payload.hostId, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
@@ -303,6 +303,6 @@
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
     listVMLabImages: listVMLabImages, downloadVMLabImage: downloadVMLabImage, getVMLabCapacity: getVMLabCapacity, listVMLabNetworks: listVMLabNetworks, createVMLabNetwork: createVMLabNetwork, listVMLabInstances: listVMLabInstances, createVMLabInstance: createVMLabInstance, startVMLabInstance: startVMLabInstance, stopVMLabInstance: stopVMLabInstance, reconcileVMLabInstance: reconcileVMLabInstance, deleteVMLabInstance: deleteVMLabInstance, manageVMLabWorkspaceHost: manageVMLabWorkspaceHost,
-    contractHash: "0c2454a3855035885a0a3bbf7c09ff2aea056f674b7d3a604dcdf9a5175807be"
+    contractHash: "f10aeb7355bfaca6bed5c9c81bcf5d1f5c0692a6f11586572fd564b06713a775"
   });
 })(globalThis);

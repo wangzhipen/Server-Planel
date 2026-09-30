@@ -3,6 +3,8 @@ package docker
 import (
 	"context"
 	"errors"
+	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/dockerbroker"
 	"testing"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -14,6 +16,7 @@ type fakeController struct {
 	validated bool
 	refreshed bool
 	acted     bool
+	request   protocol.DockerRequest
 	response  protocol.DockerResponse
 }
 
@@ -22,7 +25,8 @@ func (f *fakeController) ValidateRequest(protocol.DockerRequest) error {
 	return nil
 }
 
-func (f *fakeController) Execute(context.Context, hosts.User, string, protocol.DockerRequest) (protocol.DockerResponse, error) {
+func (f *fakeController) Execute(_ context.Context, _ hosts.User, _ string, request protocol.DockerRequest) (protocol.DockerResponse, error) {
+	f.request = request
 	f.acted = true
 	if f.response.Success || f.response.Logs != nil {
 		return f.response, nil
@@ -139,5 +143,63 @@ func TestSafeDockerExecutionFailureAllowsOnlyClosedDiagnostics(t *testing.T) {
 				t.Fatalf("safeDockerExecutionFailure() = %q, want %q", got, test.want)
 			}
 		})
+	}
+}
+
+func TestProjectVerificationRejectsFalseSuccess(t *testing.T) {
+	r := protocol.DockerRequest{Action: "project_up", ProjectOwner: "u1", ProjectName: "site"}
+	for _, output := range []string{`[]`, `not-json`, `[{"Name":"other","Project":"business","State":"running"}]`} {
+		if VerifyProjectMutation(r, output) == nil {
+			t.Fatal("invalid live project marked success")
+		}
+	}
+	r.Action = "project_save"
+	r.ComposeContent = "expected"
+	if VerifyProjectMutation(r, `{"composeContent":"different"}`) == nil {
+		t.Fatal("wrong persisted source accepted")
+	}
+	r.Action = "project_policy_set"
+	r.BrokerPolicy = `{"images":["busybox:1.36"]}`
+	if VerifyProjectMutation(r, `{"images":["unapproved:1"]}`) == nil {
+		t.Fatal("wrong persisted policy accepted")
+	}
+}
+
+func TestProjectSaveVerifiesUploadedFiles(t *testing.T) {
+	r := protocol.DockerRequest{Action: "project_save", ComposeContent: "config", ProjectFiles: map[string]string{"index.html": "saved"}}
+	for _, output := range []string{`{"composeContent":"config"}`, `{"composeContent":"config","projectFiles":{"index.html":"wrong"}}`} {
+		if VerifyProjectMutation(r, output) == nil {
+			t.Fatal("file mismatch marked success")
+		}
+	}
+	if err := VerifyProjectMutation(r, `{"composeContent":"config","projectFiles":{"index.html":"saved"}}`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProjectPrincipalIsServerOwnedAndPolicyAdminOnly(t *testing.T) {
+	c := &fakeController{}
+	s := NewService(c, fakeAccess{}, nil, nil)
+	_, err := s.Action(context.Background(), hosts.User{ID: "current", Role: "member"}, "host-1", protocol.DockerRequest{Action: "project_read", ProjectOwner: "victim", ProjectName: "site"})
+	if err != nil || c.request.ProjectOwner != "current" {
+		t.Fatalf("principal not overwritten: %v %+v", err, c.request)
+	}
+	c.acted = false
+	_, err = s.Action(context.Background(), hosts.User{ID: "current", Role: "member"}, "host-1", protocol.DockerRequest{Action: "project_policy_get"})
+	if !errors.Is(err, core.ErrDenied) || c.acted {
+		t.Fatal("member policy access bypass")
+	}
+}
+
+func TestProjectVerificationRequiresEveryConfiguredService(t *testing.T) {
+	r := protocol.DockerRequest{Action: "project_up", ProjectOwner: "u1", ProjectName: "site", ComposeContent: "services:\n  web: {}\n  worker: {}\n"}
+	name, _ := dockerbroker.ProjectRuntimeName(r.ProjectOwner, r.ProjectName)
+	one := fmt.Sprintf(`[{"Name":"web-1","Service":"web","Project":%q,"State":"running"}]`, name)
+	if VerifyProjectMutation(r, one) == nil {
+		t.Fatal("missing worker marked success")
+	}
+	both := fmt.Sprintf(`[{"Name":"web-1","Service":"web","Project":%q,"State":"running"},{"Name":"worker-1","Service":"worker","Project":%q,"State":"running"}]`, name, name)
+	if err := VerifyProjectMutation(r, both); err != nil {
+		t.Fatal(err)
 	}
 }

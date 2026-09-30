@@ -40,7 +40,7 @@ func Request(ctx context.Context, socket string, request protocol.DockerRequest)
 	}}
 	timeout := 32 * time.Second
 	action := strings.ToLower(strings.TrimSpace(request.Action))
-	if action == "create" || strings.HasPrefix(action, "compose_") {
+	if action == "create" || (strings.HasPrefix(action, "compose_") || strings.HasPrefix(action, "project_")) {
 		timeout = 122 * time.Second
 	}
 	client := &http.Client{Transport: transport, Timeout: timeout}

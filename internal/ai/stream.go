@@ -285,7 +285,7 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	// Explicit memory is best-effort and policy-checked. A rejected secret or a
 	// storage outage must never turn an otherwise valid chat into a failure.
 	if !reusedUserTurn {
-		if _, rememberErr := s.RememberExplicit(context.WithoutCancel(ctx), userID, input.HostID, lastUserMessage.Content); rememberErr != nil && s.cfg.Trace != nil {
+		if _, rememberErr := s.RememberExplicit(context.WithoutCancel(ctx), userID, input.HostID, lastUserMessage.Content); rememberErr != nil && !errors.Is(rememberErr, ErrMemoryNotExplicit) && s.cfg.Trace != nil {
 			s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "memory_degraded", ElapsedMS: time.Since(started).Milliseconds()})
 		}
 	}

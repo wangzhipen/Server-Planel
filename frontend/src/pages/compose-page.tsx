@@ -129,6 +129,24 @@ export function ComposePage({
     },
   );
   const [composeFile, setComposeFile] = useState("");
+  const [managedProject, setManagedProject] = useState(true);
+  const [projectName, setProjectName] = useState("my-site");
+  const [composeContent, setComposeContent] = useState(`services:
+  web:
+    image: busybox:1.36
+    command: [httpd, -f, -p, "8080", -h, /app]
+    cpus: 0.1
+    mem_limit: 64m
+    ports: ["0.0.0.0:43128:8080"]
+    volumes: ["./files:/app:ro"]
+`);
+  const [projectFiles, setProjectFiles] = useState('{"index.html":"My Panel project"}');
+  const [policy, setPolicy] = useState('{"images":["alpine:3.20","busybox:1.36"],"portMin":10240,"portMax":60000,"cpuMilli":500,"memoryMiB":256}');
+  const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "session" });
+  const isAdmin = session.data?.user.role === "admin";
+  const operationEpoch = useRef(0);
+  useEffect(() => { operationEpoch.current++; setActing(false); setOutput(undefined); setError(undefined); setComposeFile(""); return () => { operationEpoch.current++; }; }, [activeHostId]);
+
   const [output, setOutput] = useState<unknown>();
   const [error, setError] = useState<unknown>();
   const [acting, setActing] = useState(false);
@@ -141,14 +159,20 @@ export function ComposePage({
   }, [hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
 
   async function run(action: string, confirm = false) {
-    if (!activeHostId || !hostReady || !composeFile.trim() || acting) return;
+    if (!activeHostId || !hostReady || !(managedProject ? projectName : composeFile).trim() || acting) return;
+    const epoch = operationEpoch.current;
+    const hostId = activeHostId;
     setActing(true);
     setError(undefined);
     lastActionRef.current = { action, confirm };
     try {
       const payload: V8DockerAction = {
         action,
-        composeFile: composeFile.trim(),
+        composeFile: managedProject ? "" : composeFile.trim(),
+        projectName: managedProject ? projectName.trim() : undefined,
+        composeContent: action === "project_save" ? composeContent : undefined,
+        projectFiles: action === "project_save" ? JSON.parse(projectFiles) : undefined,
+        brokerPolicy: action === "project_policy_set" ? policy : undefined,
         confirm,
         containerId: "",
 		containerName: "",
@@ -163,16 +187,43 @@ export function ComposePage({
         networkDriver: "",
         tail: 100,
       };
-      const result = await v8Api.dockerAction(activeHostId, payload);
+      if (managedProject && action.startsWith("compose_")) payload.action = action.replace("compose_", "project_");
+      const result = await v8Api.dockerAction(hostId, payload);
       if (result.success !== true) throw new Error(t("core.operationFailed"));
+      if (operationEpoch.current !== epoch) return;
       setOutput(result.response || result.task || result);
+      const taskId = String(result.task?.id || "");
+      if (taskId) {
+        const deadline = Date.now() + 180000;
+        let completed = false;
+        while (Date.now() < deadline) {
+          if (operationEpoch.current !== epoch) return;
+          const current = await v8Api.getTask(taskId);
+          if (operationEpoch.current !== epoch) return;
+          const task = current.task;
+          if (!current.success || task.id !== taskId || task.hostId !== hostId) throw new Error(t("compose.taskUnknown"));
+          setOutput(task);
+          if (["failed", "cancelled", "interrupted"].includes(String(task.status))) throw new Error(String(task.errorMessage || task.message || t("core.operationFailed")));
+          if (task.status === "success") { completed = true; break; }
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+        }
+        if (!completed) throw new Error(t("compose.taskPending"));
+      }
+      if (operationEpoch.current !== epoch) return;
+      if (action === "project_read" || action === "project_policy_get") {
+        const response = result.response as { docker?: { output?: string } };
+        const stored = JSON.parse(response.docker?.output || "{}");
+        if (action === "project_read") { setComposeContent(String(stored.composeContent || "")); setProjectFiles(JSON.stringify(stored.projectFiles || {})); }
+        else setPolicy(JSON.stringify(stored));
+      }
       toast(t("core.operationSuccess"));
       snapshot.reload();
     } catch (error) {
+      if (operationEpoch.current !== epoch) return;
       setError(error);
       toast(t("core.operationFailed"), errorMessage(error, t));
     } finally {
-      setActing(false);
+      if (operationEpoch.current === epoch) setActing(false);
     }
   }
 
@@ -228,7 +279,7 @@ export function ComposePage({
         <Summary
           icon={FileCode2}
           label={t("compose.file")}
-          value={composeFile || t("compose.notSelected")}
+          value={(managedProject ? projectName : composeFile) || t("compose.notSelected")}
         />
         <Summary
           icon={CheckCircle2}
@@ -250,17 +301,28 @@ export function ComposePage({
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={managedProject} onChange={(event) => setManagedProject(event.target.checked)} disabled={acting} />{t("compose.managedProject")}</label>
+          {managedProject && <div className="space-y-3">
+            <input aria-label={t("compose.projectName")} value={projectName} onChange={(event) => setProjectName(event.target.value)} className="h-10 w-full rounded-md border bg-background px-3" />
+            <textarea aria-label={t("compose.projectSource")} value={composeContent} onChange={(event) => setComposeContent(event.target.value)} rows={10} className="w-full rounded-md border bg-background p-3 font-mono text-xs" />
+            <textarea aria-label={t("compose.projectFiles")} value={projectFiles} onChange={(event) => setProjectFiles(event.target.value)} rows={3} className="w-full rounded-md border bg-background p-3 font-mono text-xs" />
+            <p className="text-xs text-muted-foreground">{t("compose.projectBoundary")}</p>
+            <Button disabled={!hostReady || acting} onClick={() => void run("project_save", true)}>{t("compose.saveProject")}</Button>
+            <Button variant="outline" disabled={!hostReady || acting} onClick={() => void run("project_read")}>{t("compose.readProject")}</Button>
+            <Button variant="outline" disabled={!hostReady || acting} onClick={() => void run("project_logs")}>{t("compose.projectLogs")}</Button>
+            {isAdmin && <details><summary>{t("compose.imagePolicy")}</summary><textarea aria-label={t("compose.imagePolicy")} rows={4} value={policy} onChange={(event) => setPolicy(event.target.value)} className="my-2 w-full rounded-md border bg-background p-3 font-mono text-xs" /><Button disabled={!hostReady || acting} onClick={() => void run("project_policy_set", true)}>{t("compose.savePolicy")}</Button><Button variant="outline" disabled={!hostReady || acting} onClick={() => void run("project_policy_get")}>{t("compose.readPolicy")}</Button></details>}
+          </div>}
           <div className="flex min-w-0 flex-col gap-2 md:flex-row md:flex-wrap">
-            <input
+            {!managedProject && <input
               aria-label={t("compose.file")}
               value={composeFile}
               onChange={(event) => setComposeFile(event.target.value)}
               placeholder="/opt/server-panel/compose/app/compose.yml"
               className="h-10 min-w-0 flex-1 rounded-md border bg-background px-3 font-mono text-sm"
-            />
+            />}
             <Button
               variant="outline"
-              disabled={!hostReady || !composeFile.trim() || acting}
+              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting}
               onClick={() => void run("compose_validate")}
             >
               <CheckCircle2 className="h-4 w-4" />
@@ -268,57 +330,65 @@ export function ComposePage({
             </Button>
             <Button
               variant="outline"
-              disabled={!hostReady || !composeFile.trim() || acting}
+              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting}
               onClick={() => void run("compose_ps")}
             >
               <RefreshCw className="h-4 w-4" />
               {t("compose.status")}
             </Button>
+            {!managedProject && <>
             <Button
               variant="outline"
-              disabled={!hostReady || !composeFile.trim() || acting}
+              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting}
               onClick={() => void run("compose_services")}
             >
               {t("compose.services")}
             </Button>
+            </>}
+            {!managedProject && <>
             <Button
               variant="outline"
-              disabled={!hostReady || !composeFile.trim() || acting}
+              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting}
               onClick={() => void run("compose_pull", true)}
             >
               {t("compose.pull")}
             </Button>
+            </>}
             <Button
-              disabled={!hostReady || !composeFile.trim() || acting}
+              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting}
               onClick={() => void run("compose_up", true)}
             >
               <Play className="h-4 w-4" />
               {t("compose.up")}
             </Button>
+            {!managedProject && <>
             <Button
               variant="outline"
-              disabled={!hostReady || !composeFile.trim() || acting}
+              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting}
               onClick={() => void run("compose_start", true)}
             >
               {t("compose.start")}
             </Button>
+            </>}
             <Button
               variant="outline"
-              disabled={!hostReady || !composeFile.trim() || acting}
+              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting}
               onClick={() => void run("compose_stop", true)}
             >
               {t("compose.stop")}
             </Button>
+            {!managedProject && <>
             <Button
               variant="outline"
-              disabled={!hostReady || !composeFile.trim() || acting}
+              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting}
               onClick={() => void run("compose_restart", true)}
             >
               {t("compose.restart")}
             </Button>
+            </>}
             <Button
               variant="destructive"
-              disabled={!hostReady || !composeFile.trim() || acting}
+              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting}
               onClick={() => void run("compose_down", true)}
             >
               <Square className="h-4 w-4" />

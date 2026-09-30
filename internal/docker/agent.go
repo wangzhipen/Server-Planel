@@ -60,6 +60,12 @@ func (c *Controller) execute(ctx context.Context, user hosts.User, hostID, expec
 	if c.ValidateRequest(request) != nil {
 		return protocol.DockerResponse{}, ErrInvalid
 	}
+	if strings.HasPrefix(request.Action, "project_") {
+		if strings.HasPrefix(request.Action, "project_policy_") && user.Role != "admin" {
+			return protocol.DockerResponse{}, ErrDenied
+		}
+		request.ProjectOwner = user.ID
+	}
 	host, authErr := c.Hosts.AuthorizeHost(user, hostID)
 	if authErr != nil || !host.Enabled {
 		return protocol.DockerResponse{}, ErrDenied

@@ -80,3 +80,14 @@ func TestMemoryRetrieveDoesNotLeakHostOrConversationScope(t *testing.T) {
 		}
 	}
 }
+
+func TestOrdinaryQuestionIsNotMemoryDegradation(t *testing.T) {
+	_, err := ExtractExplicitMemory("u1", "h1", "What is the CPU load?", time.Now())
+	if !errors.Is(err, ErrMemoryNotExplicit) {
+		t.Fatalf("ordinary question: %v", err)
+	}
+	_, err = ExtractExplicitMemory("u1", "h1", "remember", time.Now())
+	if !errors.Is(err, ErrMemoryInvalid) {
+		t.Fatalf("invalid explicit instruction: %v", err)
+	}
+}

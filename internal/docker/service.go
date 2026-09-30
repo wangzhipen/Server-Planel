@@ -167,6 +167,9 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 	if action == "" {
 		return ErrInvalid
 	}
+	if strings.HasPrefix(action, "project_") {
+		return validateProjectRequest(request)
+	}
 	if request.Tail < 0 || request.Tail > MaxLogLines {
 		return ErrInvalid
 	}

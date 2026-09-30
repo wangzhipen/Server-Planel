@@ -208,7 +208,7 @@ export function SoftwareManagementPage({
   );
   const [selectedId, setSelectedId] = useState("");
   const [version, setVersion] = useState("");
-  const [operation, setOperation] = useState<"install" | "uninstall">(
+  const [operation, setOperation] = useState<"install" | "uninstall" | "repair" | "upgrade">(
     "install",
   );
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -411,6 +411,11 @@ export function SoftwareManagementPage({
               <Trash2 className="h-4 w-4" />
               {t("core.uninstall")}
             </Button>
+            {selectedId === "panel-docker-broker" && <>
+              <Button variant="outline" disabled={!ready || acting} onClick={() => { setOperation("repair"); setConfirmOpen(true); }}>{t("software.repairBroker")}</Button>
+              <Button variant="outline" disabled={!ready || acting} onClick={() => { setOperation("upgrade"); setConfirmOpen(true); }}>{t("software.upgradeBroker")}</Button>
+            </>}
+
           </div>
           {selected && (
             <div className="rounded-lg border bg-muted/30 p-4 text-sm">
@@ -561,9 +566,7 @@ export function SoftwareManagementPage({
             <DialogTitle>
               {t("core.confirmInstall", {
                 action:
-                  operation === "install"
-                    ? t("core.install")
-                    : t("core.uninstall"),
+                  operation === "repair" ? t("software.repairBroker") : operation === "upgrade" ? t("software.upgradeBroker") : operation === "install" ? t("core.install") : t("core.uninstall"),
               })}
             </DialogTitle>
             <DialogDescription>

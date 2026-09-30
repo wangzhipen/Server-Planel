@@ -58,8 +58,9 @@ const (
 )
 
 var (
-	ErrMemoryInvalid   = errors.New("AI memory entry is invalid")
-	ErrMemorySensitive = errors.New("AI memory entry contains sensitive data")
+	ErrMemoryNotExplicit = errors.New("AI message is not an explicit memory instruction")
+	ErrMemoryInvalid     = errors.New("AI memory entry is invalid")
+	ErrMemorySensitive   = errors.New("AI memory entry contains sensitive data")
 )
 
 type MemoryEntry struct {
@@ -461,5 +462,5 @@ func ExtractExplicitMemory(userID, hostID, content string, now time.Time) (Memor
 			return entry, nil
 		}
 	}
-	return MemoryEntry{}, ErrMemoryInvalid
+	return MemoryEntry{}, ErrMemoryNotExplicit
 }

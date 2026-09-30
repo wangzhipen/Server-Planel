@@ -23,7 +23,8 @@ export const enUS: TranslationTree = {
       description: "Task, host and backup alerts",
     },
     docker: { label: "Docker", description: "Containers and images" },
-    compose: { label: "Compose", description: "Compose project management" },
+    compose: {
+ label: "Compose", description: "Compose project management" },
     ai: { label: "AI Assistant", description: "AI operations workspace" },
     diagnostic: { label: "Diagnostics", description: "Read-only AI workflow" },
     services: {
@@ -829,6 +830,19 @@ export const enUS: TranslationTree = {
     noNetworks: "No network data. Refresh to read the target host.",
   },
   compose: {
+    managedProject: "Managed user project",
+    projectName: "Project name",
+    projectSource: "Compose configuration",
+    projectFiles: "Project data files (JSON)",
+    projectBoundary: "Projects are scoped to the current user. Approved images, bounded resources and ports only. ./data is persistent storage; uploaded files mount read-only through ./files. Down removes containers and retains data. Remove existing containers before editing configuration.",
+    saveProject: "Save project",
+    readProject: "Read project",
+    projectLogs: "Project logs",
+    imagePolicy: "Administrator image and resource policy",
+    savePolicy: "Save policy",
+    readPolicy: "Read policy",
+    taskUnknown: "Task state could not be verified; check Task Center",
+    taskPending: "Task completion is unconfirmed; check Task Center before retrying",
     title: "Compose",
     description:
       "Validate and operate a controlled Compose project through the Docker service.",
@@ -840,7 +854,7 @@ export const enUS: TranslationTree = {
     pathHint:
       "Only server-validated Compose roots are accepted; state-changing actions require confirmation.",
     contractBoundary:
-      "The current service agreement supports path validation, status, services, logs, and lifecycle actions; project enumeration, YAML read/write, and version rollback require a backend service agreement extension.",
+      "Managed project configuration, files, validation, status, logs and lifecycle actions are supported; the existing path workflow is retained. Project enumeration and rollback are not yet available.",
     validate: "Validate",
     status: "View status",
     services: "List services",
@@ -1121,6 +1135,8 @@ export const enUS: TranslationTree = {
     noService: "No service selected",
   },
   software: {
+    repairBroker: "Repair broker",
+    upgradeBroker: "Upgrade broker",
     title: "Software inventory",
     description: "Show software, versions and sources discovered by the host connection.",
     discovered: "Discovered software",

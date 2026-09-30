@@ -14,8 +14,10 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	core "github.com/dapenginfo/server-panel-v4/internal/docker"
+	"github.com/dapenginfo/server-panel-v4/internal/dockerbroker"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
+	"github.com/goccy/go-yaml"
 )
 
 type Controller interface {
@@ -77,6 +79,11 @@ func (s *Service) Logs(ctx context.Context, actor hosts.User, hostID string, con
 }
 
 func (s *Service) Action(ctx context.Context, actor hosts.User, hostID string, request protocol.DockerRequest) (protocol.DockerResponse, error) {
+	if strings.HasPrefix(request.Action, "project_policy_") && actor.Role != "admin" {
+		return protocol.DockerResponse{}, core.ErrDenied
+	}
+	request.ProjectOwner = actor.ID
+
 	if _, err := s.authorize(actor, hostID); err != nil {
 		return protocol.DockerResponse{}, err
 	}
@@ -92,7 +99,7 @@ func (s *Service) Action(ctx context.Context, actor hosts.User, hostID string, r
 // HTTP disconnect cannot erase their lifecycle or verification result.
 func IsTrackedMutation(action string) bool {
 	switch strings.ToLower(strings.TrimSpace(action)) {
-	case "create", "start", "stop", "restart", "remove", "image_remove", "network_create", "network_remove", "compose_install", "compose_uninstall", "compose_up", "compose_down", "compose_pull", "compose_start", "compose_stop", "compose_restart":
+	case "project_save", "project_policy_set", "project_up", "project_stop", "project_down", "create", "start", "stop", "restart", "remove", "image_remove", "network_create", "network_remove", "compose_install", "compose_uninstall", "compose_up", "compose_down", "compose_pull", "compose_start", "compose_stop", "compose_restart":
 		return true
 	default:
 		return false
@@ -117,6 +124,10 @@ func (s *Service) SubmitMutation(ctx context.Context, actor hosts.User, hostID s
 	if s.tasks == nil {
 		return taskcenter.Task{}, core.ErrUnavailable
 	}
+	if strings.HasPrefix(request.Action, "project_policy_") && actor.Role != "admin" {
+		return taskcenter.Task{}, core.ErrDenied
+	}
+	request.ProjectOwner = actor.ID
 	mode := dockerAccessMode(host)
 	if mode == "" {
 		return taskcenter.Task{}, core.ErrUnavailable
@@ -168,6 +179,38 @@ func (s *Service) executeAndVerify(ctx context.Context, actor hosts.User, task t
 			} else {
 				err = VerifyComposeMutation(request, observed.Output)
 			}
+		}
+	}
+	if err == nil && strings.HasPrefix(request.Action, "project_") {
+		verifyRequest := request
+		switch request.Action {
+		case "project_save":
+			verifyRequest.Action = "project_read"
+		case "project_policy_set":
+			verifyRequest.Action = "project_policy_get"
+		default:
+			verifyRequest.Action = "project_ps"
+		}
+		var observed protocol.DockerResponse
+		observed, err = s.controller.ExecuteWithMode(ctx, actor, task.HostID, mode, verifyRequest)
+		if err == nil && !observed.Success {
+			err = errors.New("Project state refresh failed")
+		}
+		if err == nil && (request.Action == "project_up" || request.Action == "project_stop") {
+			read := request
+			read.Action = "project_read"
+			var configuration protocol.DockerResponse
+			configuration, err = s.controller.ExecuteWithMode(ctx, actor, task.HostID, mode, read)
+			var saved struct {
+				ComposeContent string `json:"composeContent"`
+			}
+			if err == nil && (!configuration.Success || json.Unmarshal([]byte(configuration.Output), &saved) != nil || saved.ComposeContent == "") {
+				err = errors.New("Project configuration refresh failed")
+			}
+			request.ComposeContent = saved.ComposeContent
+		}
+		if err == nil {
+			err = VerifyProjectMutation(request, observed.Output)
 		}
 	}
 	if err != nil {
@@ -233,6 +276,7 @@ type composePSContainer struct {
 	Name    string `json:"Name"`
 	Project string `json:"Project"`
 	State   string `json:"State"`
+	Service string `json:"Service"`
 }
 
 func parseComposePS(output string) ([]composePSContainer, error) {
@@ -278,6 +322,8 @@ func safeDockerExecutionFailure(err error) string {
 		return "Docker Agent is unavailable"
 	case "docker access mode changed":
 		return "Host access mode changed; refresh Docker state"
+	case "project resource budget is exhausted; remove unused managed containers or reduce cpu and memory":
+		return "Project resource budget is exhausted; remove unused managed containers or reduce CPU and memory"
 	case "docker request is invalid":
 		return "Docker request is invalid"
 	case "docker operation is not allowed by the restricted broker", "docker broker request denied":
@@ -398,4 +444,70 @@ func (s *Service) recordAudit(ctx context.Context, actor hosts.User, task taskce
 		target = task.ID
 	}
 	audit.RecordBestEffort(ctx, s.audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "docker." + strings.ToLower(strings.TrimSpace(request.Action)), HostID: task.HostID, Target: target, Outcome: outcome, Message: message})
+}
+
+func VerifyProjectMutation(r protocol.DockerRequest, output string) error {
+	switch r.Action {
+	case "project_save":
+		var stored struct {
+			ComposeContent string            `json:"composeContent"`
+			ProjectFiles   map[string]string `json:"projectFiles"`
+		}
+		if json.Unmarshal([]byte(output), &stored) != nil || stored.ComposeContent != r.ComposeContent {
+			return errors.New("Project source verification failed")
+		}
+		if len(stored.ProjectFiles) != len(r.ProjectFiles) {
+			return errors.New("Project files verification failed")
+		}
+		for file, expected := range r.ProjectFiles {
+			actual, ok := stored.ProjectFiles[file]
+			if !ok || actual != expected {
+				return errors.New("Project files verification failed")
+			}
+		}
+	case "project_policy_set":
+		var before, after any
+		if json.Unmarshal([]byte(r.BrokerPolicy), &before) != nil || json.Unmarshal([]byte(output), &after) != nil {
+			return errors.New("Project policy verification failed")
+		}
+		x, _ := json.Marshal(before)
+		y, _ := json.Marshal(after)
+		if string(x) != string(y) {
+			return errors.New("Project policy does not match")
+		}
+	case "project_up", "project_stop", "project_down":
+		// Compose project names include the authenticated user's stable hash.
+		runtimeName, err := dockerbroker.ProjectRuntimeName(r.ProjectOwner, r.ProjectName)
+		if err != nil {
+			return err
+		}
+		legacy := protocol.DockerRequest{Action: strings.Replace(r.Action, "project_", "compose_", 1), ComposeFile: "/managed/" + runtimeName + "/compose.yml"}
+		if err := VerifyComposeMutation(legacy, output); err != nil {
+			return err
+		}
+		if r.Action != "project_down" {
+			var saved struct {
+				Services map[string]any `yaml:"services"`
+			}
+			if yaml.Unmarshal([]byte(r.ComposeContent), &saved) != nil || len(saved.Services) == 0 {
+				return errors.New("Expected project services are unavailable")
+			}
+			entries, err := parseComposePS(output)
+			if err != nil {
+				return err
+			}
+			seen := map[string]bool{}
+			for _, entry := range entries {
+				if _, ok := saved.Services[entry.Service]; !ok || seen[entry.Service] {
+					return errors.New("Unexpected or duplicate project service")
+				}
+				seen[entry.Service] = true
+			}
+			if len(seen) != len(saved.Services) {
+				return errors.New("Project services are missing")
+			}
+		}
+		return nil
+	}
+	return nil
 }

@@ -41,6 +41,9 @@ var ErrDenied = errors.New("Docker broker request denied")
 // contract. The broker accepts reads, a constrained acceptance create profile,
 // and mutations that explicitly target a Panel-managed container.
 func ValidateRequest(request protocol.DockerRequest) error {
+	if strings.HasPrefix(request.Action, "project_") {
+		return ValidateProjectEnvelope(request)
+	}
 	if err := dockerpolicy.ValidateRequestWithRoots(request, []string{ComposeRoot}); err != nil {
 		return ErrDenied
 	}
@@ -261,7 +264,7 @@ func safeComposeCommand(value any) bool {
 
 func IsMutation(action string) bool {
 	switch strings.ToLower(strings.TrimSpace(action)) {
-	case "create", "start", "stop", "restart", "remove", "image_remove", "network_create", "network_remove", "compose_install", "compose_uninstall", "compose_up", "compose_down", "compose_pull", "compose_start", "compose_stop", "compose_restart":
+	case "project_policy_set", "project_save", "project_up", "project_stop", "project_down", "create", "start", "stop", "restart", "remove", "image_remove", "network_create", "network_remove", "compose_install", "compose_uninstall", "compose_up", "compose_down", "compose_pull", "compose_start", "compose_stop", "compose_restart":
 		return true
 	default:
 		return false

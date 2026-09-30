@@ -237,3 +237,15 @@ func TestClientFailsClosedWhenBrokerSocketIsStale(t *testing.T) {
 		t.Fatalf("stale broker socket must be handled as a terminal failure: response=%+v handled=%v", response, handled)
 	}
 }
+
+func TestProjectPrivilegeNotInheritedFromAgentSocketAccess(t *testing.T) {
+	h := &handler{uid: 1001, runner: &fakeRunner{}}
+	body, _ := json.Marshal(protocol.DockerRequest{Action: "project_policy_set", Confirm: true, BrokerPolicy: `{"images":["busybox:1.36"],"portMin":10240,"portMax":60000,"cpuMilli":500,"memoryMiB":256}`})
+	r := httptest.NewRequest(http.MethodPost, "/v1/action", strings.NewReader(string(body)))
+	r = r.WithContext(context.WithValue(r.Context(), peerUIDKey{}, uint32(1001)))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("unprivileged peer may change policy: %d", w.Code)
+	}
+}

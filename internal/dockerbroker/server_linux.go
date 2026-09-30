@@ -136,7 +136,7 @@ func removeStaleSocket(socket string) error {
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	uid, ok := r.Context().Value(peerUIDKey{}).(uint32)
-	if !ok || uid != h.uid {
+	if !ok || (uid != h.uid && uid != 0) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
@@ -156,13 +156,17 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeResult(w, http.StatusBadRequest, protocol.DockerResponse{Error: "Docker request is invalid"})
 		return
 	}
+	if strings.HasPrefix(request.Action, "project_") && uid != 0 {
+		writeResult(w, http.StatusForbidden, protocol.DockerResponse{Error: "Project operations require the authenticated privileged product channel"})
+		return
+	}
 	if err := ValidateRequest(request); err != nil {
 		writeResult(w, http.StatusForbidden, protocol.DockerResponse{Error: "Docker operation is not allowed by the restricted broker"})
 		return
 	}
 	timeout := 30 * time.Second
 	action := strings.ToLower(strings.TrimSpace(request.Action))
-	if action == "create" || strings.HasPrefix(action, "compose_") {
+	if action == "create" || strings.HasPrefix(action, "compose_") || strings.HasPrefix(action, "project_") {
 		timeout = 120 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
@@ -176,6 +180,9 @@ func (h *handler) execute(ctx context.Context, request protocol.DockerRequest) p
 		return protocol.DockerResponse{Error: "Docker operation is not allowed by the restricted broker"}
 	}
 	action := strings.ToLower(strings.TrimSpace(request.Action))
+	if strings.HasPrefix(action, "project_") {
+		return h.executeProject(ctx, request)
+	}
 	if action == "status" {
 		return h.status(ctx)
 	}

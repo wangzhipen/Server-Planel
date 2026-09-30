@@ -219,23 +219,28 @@ type DockerRequest struct {
 	// Create is intentionally restricted to a named, acceptance-only profile.
 	// These fields are not a general docker run argument bag: the server and
 	// Agent derive every runtime option from this closed vocabulary.
-	ContainerName  string `json:"containerName,omitempty"`
-	ImageRef       string `json:"imageRef,omitempty"`
-	CommandProfile string `json:"commandProfile,omitempty"`
-	CPUMilli       int    `json:"cpuMilli,omitempty"`
-	MemoryMiB      int    `json:"memoryMiB,omitempty"`
-	ImageID        string `json:"imageId,omitempty"`
-	VolumeName     string `json:"volumeName,omitempty"`
-	NetworkID      string `json:"networkId,omitempty"`
-	NetworkName    string `json:"networkName,omitempty"`
-	NetworkDriver  string `json:"networkDriver,omitempty"`
-	ComposeFile    string `json:"composeFile,omitempty"`
-	HealthURL      string `json:"healthUrl,omitempty"`
-	HealthMethod   string `json:"healthMethod,omitempty"`
-	ExpectedStatus int    `json:"expectedStatus,omitempty"`
-	HealthTimeout  int    `json:"healthTimeout,omitempty"`
-	Tail           int    `json:"tail,omitempty"`
-	Confirm        bool   `json:"confirm,omitempty"`
+	ContainerName  string            `json:"containerName,omitempty"`
+	ImageRef       string            `json:"imageRef,omitempty"`
+	CommandProfile string            `json:"commandProfile,omitempty"`
+	CPUMilli       int               `json:"cpuMilli,omitempty"`
+	MemoryMiB      int               `json:"memoryMiB,omitempty"`
+	ImageID        string            `json:"imageId,omitempty"`
+	VolumeName     string            `json:"volumeName,omitempty"`
+	NetworkID      string            `json:"networkId,omitempty"`
+	NetworkName    string            `json:"networkName,omitempty"`
+	NetworkDriver  string            `json:"networkDriver,omitempty"`
+	ComposeFile    string            `json:"composeFile,omitempty"`
+	ProjectName    string            `json:"projectName,omitempty"`
+	ProjectOwner   string            `json:"projectOwner,omitempty"`
+	ComposeContent string            `json:"composeContent,omitempty"`
+	ProjectFiles   map[string]string `json:"projectFiles,omitempty"`
+	BrokerPolicy   string            `json:"brokerPolicy,omitempty"`
+	HealthURL      string            `json:"healthUrl,omitempty"`
+	HealthMethod   string            `json:"healthMethod,omitempty"`
+	ExpectedStatus int               `json:"expectedStatus,omitempty"`
+	HealthTimeout  int               `json:"healthTimeout,omitempty"`
+	Tail           int               `json:"tail,omitempty"`
+	Confirm        bool              `json:"confirm,omitempty"`
 }
 
 type DockerStatus struct {

@@ -1,0 +1,9 @@
+# VM Lab managed Compose projects
+
+This source checkpoint adds normal, user-scoped Compose projects through the existing Docker Service, V8 contract, Task Center and restricted guest broker. Install or repair `panel-docker-broker` through Software; install Docker Compose through the same page. Administrators configure exact approved images, allowed host ports and project resource limits. Users save a project name, structured Compose configuration and small text files, then validate, start, inspect, view logs, stop and remove its containers. Removing containers retains project files and persistent data.
+
+The broker accepts no arbitrary host mounts, devices, host namespaces, privileged containers or host shell commands. Projects receive authenticated ownership. Immutable uploaded files are read-only and readable by non-root images. Private project ancestors isolate writable sticky data directories; optional numeric non-root `user: UID:GID` is supported. Environment interpolation is rejected. Total project and host CPU/memory commitments are checked under an operation lock. Task success requires live state refresh and every configured service, rather than merely a successful Compose exit.
+
+Also fixed the generated catalog client losing search/pagination parameters, and ordinary AI questions incorrectly producing `memory_degraded`. A separate private LAN entry installer preserves Panel authentication and supports uploads and WS without a temporary tunnel.
+
+Validation at source checkpoint: affected Go packages passed; full release validation and REAL managed-project lifecycle remain pending until matching components are installed. Existing VM evidence does not establish these new operations as passed. No schema migration is required. Agent-only project execution is currently rejected until authenticated principal propagation is implemented; the VM uses Direct SSH.
