@@ -42,6 +42,9 @@ try {
       return response;
     };
   });
+  const requestCounts = new Map();
+  page.on("request", r => { const path = new URL(r.url()).pathname; if(path.startsWith("/api/v8/")) requestCounts.set(path,(requestCounts.get(path)||0)+1); });
+  page.on("response", r => { if(r.status()===429) console.log("BROWSER_RATE_DIAGNOSTIC="+JSON.stringify([...requestCounts.entries()].sort((a,b)=>b[1]-a[1]).slice(0,12))); });
   const read = async (url) => {
     const response = await page.request.get(base + url);
     if (response.status() !== 200) throw new Error(`read ${url} HTTP ${response.status()}`);
@@ -220,12 +223,28 @@ try {
       await page.getByLabel("Compose 配置", { exact:true }).fill(source);
       await page.getByLabel("项目数据文件（JSON）", { exact:true }).fill(JSON.stringify({"index.html":content}));
       const action = async (label, expectedAction) => {
+        let injected = false, writes = 0;
+        const observeFailure = process.env.PANEL_ACCEPTANCE_TASK_OBSERVATION_FAILURE === "1" && ["project_up", "project_stop"].includes(expectedAction);
+        const countWrite = r => { if(r.method()==="POST" && new URL(r.url()).pathname===`/api/v8/hosts/${vm.hostId}/docker` && r.postDataJSON()?.action===expectedAction) writes++; };
+        page.on("request",countWrite);
+        const taskPattern = /\/api\/v8\/tasks\/[a-f0-9-]{36}$/;
+        const inject = async route => {
+          if(!injected) {injected=true; await route.fulfill({status:expectedAction==="project_up"?503:429,contentType:"application/json",body:JSON.stringify({success:false,message:"controlled observation failure"})});}
+          else await route.continue();
+        };
+        if(observeFailure) await page.route(taskPattern,inject);
         const responsePromise = page.waitForResponse((r) => new URL(r.url()).pathname === `/api/v8/hosts/${vm.hostId}/docker` && r.request().method() === "POST" && r.request().postDataJSON()?.action === expectedAction, {timeout:150000});
         await page.getByRole("button", {name:label,exact:true}).click();
         const response = await responsePromise;
         const result = await response.json();
         if (!response.ok() || result.success !== true) throw new Error("project action rejected " + expectedAction + " HTTP " + response.status());
         if (result.task?.id) {
+          if(observeFailure && expectedAction==="project_up") {
+            const retry=page.getByRole("button",{name:"重新加载",exact:true});
+            await retry.waitFor({timeout:30000});
+            if(!await page.getByLabel("项目名称",{exact:true}).isDisabled()) throw new Error("unknown accepted task did not freeze project identity");
+            await retry.click();
+          }
           const deadline=Date.now()+180000;
           let completed=false;
           while(Date.now()<deadline) {
@@ -239,6 +258,12 @@ try {
         }
         await page.getByRole("button",{name:label,exact:true}).waitFor();
         await page.waitForFunction(() => !Array.from(document.querySelectorAll("button")).some((b)=>b.textContent?.trim()==="保存项目" && b.disabled));
+        if(observeFailure) {
+          await page.unroute(taskPattern,inject);
+          if(!injected || writes!==1) throw new Error("task observation retry repeated a write");
+          console.log("ACCEPTED_TASK_OBSERVATION_FAILURE_RETRY=PASS "+JSON.stringify({action:expectedAction,status:expectedAction==="project_up"?503:429,writes}));
+        }
+        page.removeListener("request",countWrite);
         console.log("MANAGED_PROJECT_ACTION="+JSON.stringify({action:expectedAction,taskId:result.task?.id,status:"verified"}));
         return result;
       };

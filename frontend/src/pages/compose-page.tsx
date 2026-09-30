@@ -9,6 +9,7 @@ import {
   Square,
 } from "lucide-react";
 import { v8Api, type V8DockerAction } from "@/api/v8";
+import { observeDurableTask } from "@/lib/observe-durable-task";
 import { hasCapability } from "@/api/capabilities";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
@@ -145,7 +146,9 @@ export function ComposePage({
   const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "session" });
   const isAdmin = session.data?.user.role === "admin";
   const operationEpoch = useRef(0);
-  useEffect(() => { operationEpoch.current++; setActing(false); setOutput(undefined); setError(undefined); setComposeFile(""); return () => { operationEpoch.current++; }; }, [activeHostId]);
+  const acceptedTask = useRef<{id: string; hostId: string; action: string; project: string}>();
+  const observation = useRef<AbortController>();
+  useEffect(() => { operationEpoch.current++; observation.current?.abort(); acceptedTask.current = undefined; setActing(false); setOutput(undefined); setError(undefined); setComposeFile(""); return () => { operationEpoch.current++; observation.current?.abort(); }; }, [activeHostId]);
 
   const [output, setOutput] = useState<unknown>();
   const [error, setError] = useState<unknown>();
@@ -166,7 +169,7 @@ export function ComposePage({
     setError(undefined);
     lastActionRef.current = { action, confirm };
     try {
-      const payload: V8DockerAction = {
+      const makePayload = (): V8DockerAction => { const payload: V8DockerAction = {
         action,
         composeFile: managedProject ? "" : composeFile.trim(),
         projectName: managedProject ? projectName.trim() : undefined,
@@ -188,30 +191,34 @@ export function ComposePage({
         tail: 100,
       };
       if (managedProject && action.startsWith("compose_")) payload.action = action.replace("compose_", "project_");
-      const result = await v8Api.dockerAction(hostId, payload);
+      return payload; };
+      if (acceptedTask.current && (acceptedTask.current.hostId !== hostId || acceptedTask.current.action !== action)) throw new Error(t("compose.taskPending"));
+      const result = acceptedTask.current
+        ? { success: true, task: {id: acceptedTask.current.id} }
+        : await v8Api.dockerAction(hostId, makePayload());
       if (result.success !== true) throw new Error(t("core.operationFailed"));
       if (operationEpoch.current !== epoch) return;
-      setOutput(result.response || result.task || result);
+      setOutput(("response" in result ? result.response : undefined) || result.task || result);
       const taskId = String(result.task?.id || "");
       if (taskId) {
-        const deadline = Date.now() + 180000;
-        let completed = false;
-        while (Date.now() < deadline) {
-          if (operationEpoch.current !== epoch) return;
-          const current = await v8Api.getTask(taskId);
-          if (operationEpoch.current !== epoch) return;
-          const task = current.task;
-          if (!current.success || task.id !== taskId || task.hostId !== hostId) throw new Error(t("compose.taskUnknown"));
-          setOutput(task);
-          if (["failed", "cancelled", "interrupted"].includes(String(task.status))) throw new Error(String(task.errorMessage || task.message || t("core.operationFailed")));
-          if (task.status === "success") { completed = true; break; }
-          await new Promise((resolve) => setTimeout(resolve, 1500));
-        }
-        if (!completed) throw new Error(t("compose.taskPending"));
+        acceptedTask.current = { id: taskId, hostId, action, project: acceptedTask.current?.project || (managedProject ? projectName : composeFile) };
+        observation.current?.abort();
+        observation.current = new AbortController();
+        const completed = await observeDurableTask({
+          taskId, hostId, signal: observation.current.signal, read: async (signal) => {
+            const result = await v8Api.getTask(taskId, {signal});
+            const task = result.task;
+            return {success: result.success, task: {...task, id: String(task.id || ""), hostId: String(task.hostId || ""), status: String(task.status || ""), message: typeof task.message === "string" ? task.message : undefined, errorMessage: typeof task.errorMessage === "string" ? task.errorMessage : undefined}};
+          },
+          current: () => operationEpoch.current === epoch,
+          update: setOutput, settled: () => { acceptedTask.current = undefined; },
+          pendingMessage: t("compose.taskPending"), invalidMessage: t("compose.taskUnknown"), failureMessage: t("core.operationFailed"),
+        });
+        if (!completed) return;
       }
       if (operationEpoch.current !== epoch) return;
       if (action === "project_read" || action === "project_policy_get") {
-        const response = result.response as { docker?: { output?: string } };
+        const response = ("response" in result ? result.response : undefined) as { docker?: { output?: string } };
         const stored = JSON.parse(response.docker?.output || "{}");
         if (action === "project_read") { setComposeContent(String(stored.composeContent || "")); setProjectFiles(JSON.stringify(stored.projectFiles || {})); }
         else setPolicy(JSON.stringify(stored));
@@ -260,7 +267,7 @@ export function ComposePage({
               hosts.reload();
               snapshot.reload();
             }}
-            disabled={!hostReady || acting}
+            disabled={!hostReady || acting || Boolean(acceptedTask.current)}
           >
             <RefreshCw className="h-4 w-4" />
             {t("common.refresh")}
@@ -301,16 +308,16 @@ export function ComposePage({
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={managedProject} onChange={(event) => setManagedProject(event.target.checked)} disabled={acting} />{t("compose.managedProject")}</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={managedProject} onChange={(event) => setManagedProject(event.target.checked)} disabled={acting || Boolean(acceptedTask.current)} />{t("compose.managedProject")}</label>
           {managedProject && <div className="space-y-3">
-            <input aria-label={t("compose.projectName")} value={projectName} onChange={(event) => setProjectName(event.target.value)} className="h-10 w-full rounded-md border bg-background px-3" />
-            <textarea aria-label={t("compose.projectSource")} value={composeContent} onChange={(event) => setComposeContent(event.target.value)} rows={10} className="w-full rounded-md border bg-background p-3 font-mono text-xs" />
-            <textarea aria-label={t("compose.projectFiles")} value={projectFiles} onChange={(event) => setProjectFiles(event.target.value)} rows={3} className="w-full rounded-md border bg-background p-3 font-mono text-xs" />
+            <input aria-label={t("compose.projectName")} disabled={acting || Boolean(acceptedTask.current)} value={projectName} onChange={(event) => setProjectName(event.target.value)} className="h-10 w-full rounded-md border bg-background px-3" />
+            <textarea aria-label={t("compose.projectSource")} disabled={acting || Boolean(acceptedTask.current)} value={composeContent} onChange={(event) => setComposeContent(event.target.value)} rows={10} className="w-full rounded-md border bg-background p-3 font-mono text-xs" />
+            <textarea aria-label={t("compose.projectFiles")} disabled={acting || Boolean(acceptedTask.current)} value={projectFiles} onChange={(event) => setProjectFiles(event.target.value)} rows={3} className="w-full rounded-md border bg-background p-3 font-mono text-xs" />
             <p className="text-xs text-muted-foreground">{t("compose.projectBoundary")}</p>
-            <Button disabled={!hostReady || acting} onClick={() => void run("project_save", true)}>{t("compose.saveProject")}</Button>
-            <Button variant="outline" disabled={!hostReady || acting} onClick={() => void run("project_read")}>{t("compose.readProject")}</Button>
-            <Button variant="outline" disabled={!hostReady || acting} onClick={() => void run("project_logs")}>{t("compose.projectLogs")}</Button>
-            {isAdmin && <details><summary>{t("compose.imagePolicy")}</summary><textarea aria-label={t("compose.imagePolicy")} rows={4} value={policy} onChange={(event) => setPolicy(event.target.value)} className="my-2 w-full rounded-md border bg-background p-3 font-mono text-xs" /><Button disabled={!hostReady || acting} onClick={() => void run("project_policy_set", true)}>{t("compose.savePolicy")}</Button><Button variant="outline" disabled={!hostReady || acting} onClick={() => void run("project_policy_get")}>{t("compose.readPolicy")}</Button></details>}
+            <Button disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_save", true)}>{t("compose.saveProject")}</Button>
+            <Button variant="outline" disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_read")}>{t("compose.readProject")}</Button>
+            <Button variant="outline" disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_logs")}>{t("compose.projectLogs")}</Button>
+            {isAdmin && <details><summary>{t("compose.imagePolicy")}</summary><textarea aria-label={t("compose.imagePolicy")} rows={4} value={policy} onChange={(event) => setPolicy(event.target.value)} className="my-2 w-full rounded-md border bg-background p-3 font-mono text-xs" /><Button disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_policy_set", true)}>{t("compose.savePolicy")}</Button><Button variant="outline" disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_policy_get")}>{t("compose.readPolicy")}</Button></details>}
           </div>}
           <div className="flex min-w-0 flex-col gap-2 md:flex-row md:flex-wrap">
             {!managedProject && <input
