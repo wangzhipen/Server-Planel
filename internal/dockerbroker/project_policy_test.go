@@ -125,3 +125,19 @@ func TestProjectEnvironmentCountAndTotalBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectOfficialInitializationMountHasSafeDottedDirectory(t *testing.T) {
+	name, _ := ProjectRuntimeName("user", "database-project")
+	source := `services:
+  db: {image: "busybox:1.36", user: "70:70", cpus: 0.25, mem_limit: 128m, volumes: ["./files:/docker-entrypoint-initdb.d:ro", "./data:/data:rw"]}
+`
+	if _, err := CanonicalizeProject([]byte(source), name, "/managed/"+name, DefaultProjectPolicy()); err != nil {
+		t.Fatal("safe image initialization directory rejected", err)
+	}
+	for _, target := range []string{"/etc/../proc", "/proc/a.conf", "/sys/a.conf", "/dev/a.conf", "/app/./config"} {
+		bad := strings.Replace(source, "/docker-entrypoint-initdb.d", target, 1)
+		if _, err := CanonicalizeProject([]byte(bad), name, "/managed/"+name, DefaultProjectPolicy()); err == nil {
+			t.Fatal("unsafe or noncanonical mount accepted", target)
+		}
+	}
+}

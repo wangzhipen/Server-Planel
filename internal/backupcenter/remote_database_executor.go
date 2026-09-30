@@ -310,6 +310,8 @@ func (e *RemoteDatabaseExecutor) prepareRemotePath(ctx context.Context, actor ho
 		return "", err
 	}
 	defer client.Close()
+	stopCancel := context.AfterFunc(ctx, func() { _ = client.Close() })
+	defer stopCancel()
 	files, err := client.OpenSFTP()
 	if err != nil {
 		return "", err
@@ -413,6 +415,8 @@ func (e *RemoteDatabaseExecutor) directDatabaseRequest(ctx context.Context, acto
 		return protocol.DatabaseResponse{}, err
 	}
 	defer client.Close()
+	stopCancel := context.AfterFunc(ctx, func() { _ = client.Close() })
+	defer stopCancel()
 	command, err := remoteDatabaseCommand(request)
 	if err != nil {
 		return protocol.DatabaseResponse{}, err
@@ -493,6 +497,8 @@ func (e *RemoteDatabaseExecutor) downloadDirectFile(ctx context.Context, actor h
 		return err
 	}
 	defer client.Close()
+	stopCancel := context.AfterFunc(ctx, func() { _ = client.Close() })
+	defer stopCancel()
 	sftpClient, err := client.OpenSFTP()
 	if err != nil {
 		return err
@@ -511,6 +517,8 @@ func (e *RemoteDatabaseExecutor) uploadDirectFile(ctx context.Context, actor hos
 		return err
 	}
 	defer client.Close()
+	stopCancel := context.AfterFunc(ctx, func() { _ = client.Close() })
+	defer stopCancel()
 	sftpClient, err := client.OpenSFTP()
 	if err != nil {
 		return err
@@ -768,6 +776,8 @@ func (e *RemoteDatabaseExecutor) removeRemote(ctx context.Context, actor hosts.U
 		return err
 	}
 	defer client.Close()
+	stopCancel := context.AfterFunc(ctx, func() { _ = client.Close() })
+	defer stopCancel()
 	files, err := client.OpenSFTP()
 	if err != nil {
 		return err

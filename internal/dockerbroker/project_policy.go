@@ -8,6 +8,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/goccy/go-yaml"
 	"io"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -236,7 +237,7 @@ func canonicalizeProjectWithFiles(data []byte, runtimeName, directory, filesDire
 					return nil, ErrDenied
 				}
 				parts := strings.Split(mount, ":")
-				if len(parts) < 2 || len(parts) > 3 || (parts[0] != "./data" && parts[0] != "./files") || !regexp.MustCompile(`^/[A-Za-z0-9][A-Za-z0-9/_-]{0,127}$`).MatchString(parts[1]) || strings.Contains(parts[1], "..") || (len(parts) == 3 && parts[2] != "ro" && parts[2] != "rw") || targets[parts[1]] {
+				if len(parts) < 2 || len(parts) > 3 || (parts[0] != "./data" && parts[0] != "./files") || !regexp.MustCompile(`^/[A-Za-z0-9][A-Za-z0-9/_.-]{0,127}$`).MatchString(parts[1]) || (strings.Contains(parts[1], "..") || path.Clean(parts[1]) != parts[1]) || (len(parts) == 3 && parts[2] != "ro" && parts[2] != "rw") || targets[parts[1]] {
 					return nil, ErrDenied
 				}
 				targets[parts[1]] = true

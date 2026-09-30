@@ -431,3 +431,46 @@ func TestRestoreRecoveryMarksMutatedAttemptInterruptedAndRequiresRollback(t *tes
 		}
 	}
 }
+
+func TestDurableDatabaseRestoreSafetyBackupUsesTarget(t *testing.T) {
+	root := t.TempDir()
+	repository := NewMemoryRepository(filepath.Join(root, "storage"))
+	tasks := taskcenter.NewService(newReliabilityTaskStore())
+	service := NewService(repository, filepath.Join(root, "storage"), []string{root}, tasks)
+	service.DatabaseExecutor = &reliabilityDatabaseExecutor{}
+	actor := hosts.User{ID: "admin", Role: "admin"}
+	source := reliabilitySource()
+	plan, err := service.PlanBackupAs(context.Background(), actor, PreflightRequest{Source: source, StorageID: "local"})
+	if err != nil || !plan.CanExecute {
+		t.Fatal("backup plan unavailable")
+	}
+	artifact, created, err := service.CreateBackup(context.Background(), actor, CreateRequest{Source: source, PlanID: plan.ID, StorageID: "local", Confirm: true, IdempotencyKey: "target-fixture-backup"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitTaskState(t, tasks, actor.ID, created.ID, taskcenter.Success)
+	_, _, verified, err := service.VerifyArtifactWithTask(context.Background(), actor, artifact.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verified.ID != "" {
+		waitTaskState(t, tasks, actor.ID, verified.ID, taskcenter.Success)
+	}
+	job, accepted, err := service.ExecuteRestore(context.Background(), actor, artifact.ID, RestoreRequest{TargetDatabase: "independent_target", Confirm: true, IdempotencyKey: "target-fixture-restore"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitTaskState(t, tasks, actor.ID, accepted.ID, taskcenter.Success)
+	finished, err := repository.GetRestoreJob(context.Background(), job.ID)
+	if err != nil || finished.SafetyArtifactID == "" {
+		t.Fatal("durable restore safety identity missing")
+	}
+	safety, err := repository.GetArtifact(context.Background(), finished.SafetyArtifactID)
+	if err != nil || safety.Source.Database != "independent_target" {
+		t.Fatal("durable safety backup did not capture target")
+	}
+	original, err := repository.GetArtifact(context.Background(), artifact.ID)
+	if err != nil || original.Source.Database != source.Database {
+		t.Fatal("restore modified original backup source")
+	}
+}

@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import path from "node:path";
 import { readFileSync } from "node:fs";
+import { verifyPostgresFixture } from "./vmlab-postgres-fixture.mjs";
 import { openGuestTerminal, runGuestTerminal } from "./vmlab-terminal-helpers.mjs";
 const require = createRequire(import.meta.url);
 const { chromium } = require(require.resolve("playwright", { paths: [path.resolve("frontend")] }));
@@ -242,6 +243,7 @@ try {
       await page.getByRole("row").filter({hasText:filename}).waitFor({timeout:60000});
       console.log("PRIVATE_ENTRY_1M_FILES_UPLOAD=PASS");
     }
+    if (process.env.PANEL_ACCEPTANCE_POSTGRES_FIXTURE === "1") await verifyPostgresFixture(page,base,vm,read);
     if (process.env.PANEL_ACCEPTANCE_GUEST_CAPACITY === "1") {
       const terminal=await openGuestTerminal(page,base,vm.hostId);
       for (const command of ["df -Pk /; free -b", "ss -ltn | grep -E ':(15432|5432) ' || true", "test -w /var/lib/server-panel/data/backups; printf 'backup_root_writable=%s\\n' $?; psql --version"]) {
