@@ -50,6 +50,12 @@ routes:
     request: V8VMLabPowerRequest
     response: V8VMLabPowerResult
     permission: authenticated
+  - name: vmlab.instance.restart
+    method: POST
+    path: /api/v8/vmlab/instances/{instanceId}/restart
+    request: V8VMLabPowerRequest
+    response: V8VMLabPowerResult
+    permission: authenticated
   - name: vmlab.instance.reconcile
     method: POST
     path: /api/v8/vmlab/instances/{instanceId}/reconcile

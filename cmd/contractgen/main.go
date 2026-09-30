@@ -272,6 +272,7 @@ func generatedClient(hash string) string {
   function createVMLabInstance(payload, options) { return request(path("vmlab.instance.create"), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function startVMLabInstance(instanceID, payload, options) { return request(pathWithID(path("vmlab.instance.start"), "{instanceId}", instanceID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function stopVMLabInstance(instanceID, payload, options) { return request(pathWithID(path("vmlab.instance.stop"), "{instanceId}", instanceID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function restartVMLabInstance(instanceID, payload, options) { return request(pathWithID(path("vmlab.instance.restart"), "{instanceId}", instanceID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function reconcileVMLabInstance(instanceID, options) { return request(pathWithID(path("vmlab.instance.reconcile"), "{instanceId}", instanceID), Object.assign({}, options, { method: "POST" })); }
   function deleteVMLabInstance(instanceID, payload, options) { return request(pathWithID(path("vmlab.instance.delete"), "{instanceId}", instanceID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function manageVMLabWorkspaceHost(instanceID, payload, options) { return request(pathWithID(path("vmlab.instance.workspace-host"), "{instanceId}", instanceID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
@@ -406,7 +407,7 @@ func generatedClient(hash string) string {
     getBackupOverview: getBackupOverview, listBackupArtifacts: listBackupArtifacts, getBackupArtifact: getBackupArtifact, downloadBackupArtifact: downloadBackupArtifact, createBackupArtifact: createBackupArtifact, verifyBackupArtifact: verifyBackupArtifact, deleteBackupArtifact: deleteBackupArtifact,
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
-    listVMLabImages: listVMLabImages, downloadVMLabImage: downloadVMLabImage, getVMLabCapacity: getVMLabCapacity, listVMLabNetworks: listVMLabNetworks, createVMLabNetwork: createVMLabNetwork, listVMLabInstances: listVMLabInstances, createVMLabInstance: createVMLabInstance, startVMLabInstance: startVMLabInstance, stopVMLabInstance: stopVMLabInstance, reconcileVMLabInstance: reconcileVMLabInstance, deleteVMLabInstance: deleteVMLabInstance, manageVMLabWorkspaceHost: manageVMLabWorkspaceHost,
+    listVMLabImages: listVMLabImages, downloadVMLabImage: downloadVMLabImage, getVMLabCapacity: getVMLabCapacity, listVMLabNetworks: listVMLabNetworks, createVMLabNetwork: createVMLabNetwork, listVMLabInstances: listVMLabInstances, createVMLabInstance: createVMLabInstance, startVMLabInstance: startVMLabInstance, stopVMLabInstance: stopVMLabInstance, restartVMLabInstance: restartVMLabInstance, reconcileVMLabInstance: reconcileVMLabInstance, deleteVMLabInstance: deleteVMLabInstance, manageVMLabWorkspaceHost: manageVMLabWorkspaceHost,
     contractHash: %q
   });
 })(globalThis);
@@ -542,6 +543,7 @@ func generatedTypes(source contractSource) string {
 	b.WriteString("  createVMLabInstance(payload: V8VMLabCreateRequest, options?: V8RequestOptions): Promise<V8VMLabCreateResult>;\n")
 	b.WriteString("  startVMLabInstance(instanceID: string, payload: V8VMLabPowerRequest, options?: V8RequestOptions): Promise<V8VMLabPowerResult>;\n")
 	b.WriteString("  stopVMLabInstance(instanceID: string, payload: V8VMLabPowerRequest, options?: V8RequestOptions): Promise<V8VMLabPowerResult>;\n")
+	b.WriteString("  restartVMLabInstance(instanceID: string, payload: V8VMLabPowerRequest, options?: V8RequestOptions): Promise<V8VMLabPowerResult>;\n")
 	b.WriteString("  reconcileVMLabInstance(instanceID: string, options?: V8RequestOptions): Promise<V8VMLabReconcileResult>;\n")
 	b.WriteString("  deleteVMLabInstance(instanceID: string, payload: V8VMLabDeleteRequest, options?: V8RequestOptions): Promise<V8VMLabDeleteResult>;\n")
 	b.WriteString("  manageVMLabWorkspaceHost(instanceID: string, payload: V8VMLabWorkspaceHostRequest, options?: V8RequestOptions): Promise<V8VMLabWorkspaceHostResult>;\n")

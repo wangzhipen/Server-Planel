@@ -60,7 +60,7 @@ func (a TaskAdapter) Cancel(ctx context.Context, task taskcenter.Task) (taskcent
 		return a.Service.Tasks.Transition(ctx, task.UserID, "admin", task.ID, taskcenter.Cancelled, "任务已取消")
 	}
 	if _, _, ok := powerTaskInstance(task.SourceID); ok {
-		// Once a start/stop task is running, interrupting the Unix request could
+		// Once a start/stop/restart task is running, interrupting the Unix request could
 		// leave the domain mutation ambiguous. Let it finish and inspect libvirt.
 		return taskcenter.Task{}, taskcenter.ErrNotCancellable
 	}
@@ -173,7 +173,7 @@ func powerTaskInstance(sourceID string) (string, PowerOperation, bool) {
 		return "", "", false
 	}
 	operation := PowerOperation(parts[1])
-	if operation != PowerStart && operation != PowerStop {
+	if operation != PowerStart && operation != PowerStop && operation != PowerRestart {
 		return "", "", false
 	}
 	parsed, err := uuid.Parse(parts[2])

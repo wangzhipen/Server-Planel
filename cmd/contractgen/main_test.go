@@ -49,6 +49,7 @@ func TestContractGeneratorMergesPhaseTwoSources(t *testing.T) {
 		`request("/api/v8/vmlab/networks", options)`,
 		`function startVMLabInstance(instanceID, payload, options)`,
 		`function stopVMLabInstance(instanceID, payload, options)`,
+		`function restartVMLabInstance(instanceID, payload, options)`,
 		`function reconcileVMLabInstance(instanceID, options)`,
 		`/api/v8/vmlab/instances/{instanceId}/start`,
 		`/api/v8/vmlab/instances/{instanceId}/stop`,

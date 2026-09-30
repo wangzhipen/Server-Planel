@@ -407,7 +407,7 @@ func (s *Service) StartPowerOperation(ctx context.Context, actor hosts.User, ins
 	if s == nil || s.Repository == nil || s.Tasks == nil || strings.TrimSpace(actor.ID) == "" {
 		return taskcenter.Task{}, Instance{}, ErrUnavailable
 	}
-	if operation != PowerStart && operation != PowerStop || !idempotencyPattern.MatchString(idempotencyKey) {
+	if operation != PowerStart && operation != PowerStop && operation != PowerRestart || !idempotencyPattern.MatchString(idempotencyKey) {
 		return taskcenter.Task{}, Instance{}, ErrInvalidInput
 	}
 	instance, err := s.Repository.GetInstance(ctx, instanceID)
@@ -431,14 +431,14 @@ func (s *Service) StartPowerOperation(ctx context.Context, actor hosts.User, ins
 	if s.Executor == nil {
 		return taskcenter.Task{}, Instance{}, ErrUnavailable
 	}
-	if operation == PowerStart && s.GuestVerifier == nil {
+	if (operation == PowerStart || operation == PowerRestart) && s.GuestVerifier == nil {
 		return taskcenter.Task{}, Instance{}, ErrUnavailable
 	}
-	if operation == PowerStart && instance.State != StateStopped || operation == PowerStop && instance.State != StateReady && instance.State != StateRunning {
+	if operation == PowerStart && instance.State != StateStopped || (operation == PowerStop || operation == PowerRestart) && instance.State != StateReady && instance.State != StateRunning {
 		return taskcenter.Task{}, Instance{}, ErrConflict
 	}
 	var loginKey string
-	if operation == PowerStart {
+	if operation == PowerStart || operation == PowerRestart {
 		if s.Credentials == nil {
 			return taskcenter.Task{}, Instance{}, ErrCredentialNotUsable
 		}
@@ -458,6 +458,9 @@ func (s *Service) StartPowerOperation(ctx context.Context, actor hosts.User, ins
 	name := "启动虚拟机 " + instance.Name
 	if operation == PowerStop {
 		name = "正常关闭虚拟机 " + instance.Name
+	}
+	if operation == PowerRestart {
+		name = "重启虚拟机 " + instance.Name
 	}
 	task, err := s.Tasks.Create(ctx, taskcenter.Task{ID: taskID, UserID: actor.ID, HostID: instance.HostID, Source: taskcenter.SourceVMLab, SourceID: sourceID, Name: name, Message: "等待核对虚拟机实际状态"})
 	if err != nil {
@@ -609,7 +612,20 @@ func (s *Service) reconcileUnstartedCreate(ctx context.Context, actor hosts.User
 	return updated, err
 }
 
-func (s *Service) runPowerOperation(ctx context.Context, actor hosts.User, task taskcenter.Task, instance Instance, operation PowerOperation, loginKey string) error {
+func (s *Service) runPowerOperation(ctx context.Context, actor hosts.User, task taskcenter.Task, instance Instance, operation PowerOperation, loginKey string) (resultErr error) {
+	originalOperation := operation
+	restartSideEffect := false
+	defer func() {
+		if originalOperation != PowerRestart || !restartSideEffect || resultErr == nil {
+			return
+		}
+		reconcileCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		activeTask, _, err := s.Repository.ActivePowerOperation(reconcileCtx, instance.ID)
+		if err == nil && activeTask == task.ID {
+			_ = s.Repository.FinishPowerOperation(reconcileCtx, instance.ID, task.ID, PowerOrphaned, "重启产生副作用后步骤未能提交；需要核对实际状态", s.now())
+		}
+	}()
 	setStage := func(sequence int, name, status, message string, progress int) error {
 		startedAt := time.Time{}
 		if status == "running" {
@@ -637,7 +653,7 @@ func (s *Service) runPowerOperation(ctx context.Context, actor hosts.User, task 
 	markUnknown := func(reason string) error {
 		_ = finish(PowerOrphaned, reason)
 		_ = setStage(2, "核对虚拟机实际状态", "failed", reason, 30)
-		audit.RecordBestEffort(context.Background(), s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "vmlab.instance." + string(operation), Target: instance.ID, HostID: instance.HostID, Outcome: "unverified", Message: "virtual machine power operation could not be verified"})
+		audit.RecordBestEffort(context.Background(), s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "vmlab.instance." + string(originalOperation), Target: instance.ID, HostID: instance.HostID, Outcome: "unverified", Message: "virtual machine power operation could not be verified"})
 		return errors.New("virtual machine state is uncertain; the task was not reported as successful")
 	}
 	if err := setStage(1, "检查虚拟机实际状态", "running", "正在读取 libvirt 当前状态", 10); err != nil {
@@ -649,6 +665,53 @@ func (s *Service) runPowerOperation(ctx context.Context, actor hosts.User, task 
 	}
 	if err := setStage(1, "检查虚拟机实际状态", "success", "已读取虚拟机当前状态", 20); err != nil {
 		return err
+	}
+	if operation == PowerRestart {
+		if !strings.EqualFold(observed.State, "running") {
+			if executorStopped(observed.State) {
+				if finishErr := finish(PowerStopped, "重启前实例已停止"); finishErr != nil {
+					return finishErr
+				}
+				return errors.New("VM was not running before restart")
+			}
+			return markUnknown("重启前 libvirt 状态无法确认")
+		}
+		if err := setStage(2, "重启：正常关闭客户机", "running", "先确认正常关机，保留原实例、磁盘、IP 与计算预留", 30); err != nil {
+			return err
+		}
+		restartSideEffect = true
+		stopped, stopErr := s.Executor.Call(ctx, ExecutorRequest{Operation: ExecutorStop, InstanceID: instance.ID})
+		if stopErr != nil || !stopped.Success || !executorStopped(stopped.State) {
+			stopped, stopErr = s.waitForDeleteShutdown(ctx, instance.ID, 2*time.Minute, 2*time.Second)
+		}
+		if stopErr != nil || !stopped.Success || !executorStopped(stopped.State) {
+			actual, inspectErr := s.inspectPowerAfterAmbiguous(instance.ID)
+			if inspectErr == nil && actual.Success && strings.EqualFold(actual.State, "running") {
+				if finishErr := finish(PowerRunning, "重启未能确认正常关机"); finishErr != nil {
+					return finishErr
+				}
+				return errors.New("guest did not confirm graceful shutdown for restart")
+			}
+			return markUnknown("重启关机结果未知，未再次发出启动请求")
+		}
+		if err := setStage(2, "重启：正常关闭客户机", "success", "已确认客户机停止，继续同一重启任务", 45); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			if finishErr := finish(PowerStopped, "重启在关机后中断"); finishErr != nil {
+				return finishErr
+			}
+			return err
+		}
+		previousStage := setStage
+		setStage = func(sequence int, name, status, message string, progress int) error {
+			if sequence >= 2 {
+				sequence++
+			}
+			return previousStage(sequence, name, status, message, progress)
+		}
+		observed = stopped
+		operation = PowerStart
 	}
 	if operation == PowerStart {
 		if executorStopped(observed.State) {
@@ -668,7 +731,7 @@ func (s *Service) runPowerOperation(ctx context.Context, actor hosts.User, task 
 						return finishErr
 					}
 					_ = setStage(2, "启动虚拟机", "failed", "libvirt 未确认虚拟机已启动", 40)
-					audit.RecordBestEffort(context.Background(), s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "vmlab.instance.start", Target: instance.ID, HostID: instance.HostID, Outcome: "failed", Message: "libvirt did not confirm VM start"})
+					audit.RecordBestEffort(context.Background(), s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "vmlab.instance." + string(originalOperation), Target: instance.ID, HostID: instance.HostID, Outcome: "failed", Message: "libvirt did not confirm VM start"})
 					return errors.New("libvirt did not confirm VM start")
 				}
 				if !strings.EqualFold(observed.State, "running") {
@@ -699,7 +762,7 @@ func (s *Service) runPowerOperation(ctx context.Context, actor hosts.User, task 
 				return markUnknown("客户机 SSH 未验证且 libvirt 返回未知状态；实例已标记待核对")
 			}
 			_ = setStage(2, "等待客户机连接", "failed", "虚拟机状态已核对，但 SSH 就绪验证失败", 70)
-			audit.RecordBestEffort(context.Background(), s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "vmlab.instance.start", Target: instance.ID, HostID: instance.HostID, Outcome: "failed", Message: "guest SSH readiness could not be verified"})
+			audit.RecordBestEffort(context.Background(), s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "vmlab.instance." + string(originalOperation), Target: instance.ID, HostID: instance.HostID, Outcome: "failed", Message: "guest SSH readiness could not be verified"})
 			return errors.New("virtual machine is not ready because guest SSH verification failed")
 		}
 		actual, err := s.inspectPowerAfterAmbiguous(instance.ID)
@@ -710,7 +773,7 @@ func (s *Service) runPowerOperation(ctx context.Context, actor hosts.User, task 
 			return err
 		}
 		_ = setStage(2, "启动并验证客户机", "success", "libvirt 运行状态与 SSH 登录均已验证", 100)
-		audit.RecordBestEffort(context.Background(), s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "vmlab.instance.start", Target: instance.ID, HostID: instance.HostID, Outcome: "success", Message: "VM runtime and guest SSH were verified"})
+		audit.RecordBestEffort(context.Background(), s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "vmlab.instance." + string(originalOperation), Target: instance.ID, HostID: instance.HostID, Outcome: "success", Message: "VM runtime and guest SSH were verified"})
 		return nil
 	}
 
@@ -743,7 +806,7 @@ func (s *Service) runPowerOperation(ctx context.Context, actor hosts.User, task 
 					return finishErr
 				}
 				_ = setStage(2, "正常关闭虚拟机", "failed", "客户机仍在运行，未释放 CPU/RAM 预算", 70)
-				audit.RecordBestEffort(context.Background(), s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "vmlab.instance.stop", Target: instance.ID, HostID: instance.HostID, Outcome: "failed", Message: "guest did not confirm graceful shutdown"})
+				audit.RecordBestEffort(context.Background(), s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "vmlab.instance." + string(originalOperation), Target: instance.ID, HostID: instance.HostID, Outcome: "failed", Message: "guest did not confirm graceful shutdown"})
 				return errors.New("guest did not confirm graceful shutdown")
 			}
 			return markUnknown("关机后 libvirt 返回未知状态；实例已标记待核对")
@@ -757,7 +820,7 @@ func (s *Service) runPowerOperation(ctx context.Context, actor hosts.User, task 
 		return err
 	}
 	_ = setStage(2, "正常关闭虚拟机", "success", "libvirt 已确认关机并释放 CPU/RAM 预算；磁盘与 IP 保留", 100)
-	audit.RecordBestEffort(context.Background(), s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "vmlab.instance.stop", Target: instance.ID, HostID: instance.HostID, Outcome: "success", Message: "VM shutdown was verified and compute capacity was released"})
+	audit.RecordBestEffort(context.Background(), s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "vmlab.instance." + string(originalOperation), Target: instance.ID, HostID: instance.HostID, Outcome: "success", Message: "VM shutdown was verified and compute capacity was released"})
 	return nil
 }
 

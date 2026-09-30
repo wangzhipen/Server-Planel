@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS settings (key text PRIMARY KEY, value text NOT NULL, 
 CREATE TABLE IF NOT EXISTS prometheus_configs (id text PRIMARY KEY, mode text NOT NULL, url text NOT NULL, config_json jsonb NOT NULL, enabled boolean NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS alert_rules (id text PRIMARY KEY, name text NOT NULL, host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, metric text NOT NULL, operator text NOT NULL, threshold numeric NOT NULL, severity text NOT NULL, enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS schema_version (version integer PRIMARY KEY, applied_at timestamptz NOT NULL);
-INSERT INTO schema_version(version, applied_at) VALUES (24, now()) ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_version(version, applied_at) VALUES (25, now()) ON CONFLICT (version) DO NOTHING;
 COMMIT;
 
 
@@ -450,12 +450,15 @@ CREATE TABLE IF NOT EXISTS vmlab_disks (
 );
 CREATE TABLE IF NOT EXISTS vmlab_operations (
  id text PRIMARY KEY, instance_id text NOT NULL REFERENCES vmlab_instances(id), task_id text NOT NULL UNIQUE REFERENCES tasks(id),
- operation text NOT NULL CHECK(operation IN ('create','start','stop','delete','retain-delete')),
+ operation text NOT NULL CHECK(operation IN ('create','start','stop','restart','delete','retain-delete')),
  idempotency_key text NOT NULL UNIQUE, phase text NOT NULL, checkpoint text NOT NULL DEFAULT '',
  state text NOT NULL, payload_json jsonb NOT NULL DEFAULT '{}'::jsonb, reason text NOT NULL DEFAULT '',
  created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
 );
 CREATE INDEX IF NOT EXISTS vmlab_instances_user_updated ON vmlab_instances(user_id,updated_at DESC);
+ALTER TABLE vmlab_operations DROP CONSTRAINT IF EXISTS vmlab_operations_operation_check;
+ALTER TABLE vmlab_operations ADD CONSTRAINT vmlab_operations_operation_check
+ CHECK (operation IN ('create','start','stop','restart','delete','retain-delete'));
 CREATE INDEX IF NOT EXISTS vmlab_operations_recovery ON vmlab_operations(state,updated_at);
 -- AI memory/context additions are forward-compatible with existing V1.1 data.
 ALTER TABLE ai_memory_entries ADD COLUMN IF NOT EXISTS scope_id text NOT NULL DEFAULT '';
@@ -524,6 +527,6 @@ BEGIN
        AND COALESCE(o.payload_json->>'computeReleased','false') <> 'true';
   END IF;
 END $$;
-INSERT INTO schema_version(version, applied_at) VALUES (24, now())
+INSERT INTO schema_version(version, applied_at) VALUES (25, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;

@@ -228,3 +228,15 @@ func TestSoftwareRepairIsSupportedByFreshAndUpgradedSchema(t *testing.T) {
 		}
 	}
 }
+
+func TestVMLabRestartIsSupportedByFreshAndUpgradedSchema(t *testing.T) {
+	for _, file := range []string{"../migration/postgres_schema.sql", "../migration/postgres_24_to_25.sql"} {
+		body, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(body), "CHECK (operation IN ('create','start','stop','restart','delete','retain-delete'))") {
+			t.Fatal("restart operation missing from schema contract", file)
+		}
+	}
+}

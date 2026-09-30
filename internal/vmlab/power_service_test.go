@@ -3,6 +3,7 @@ package vmlab
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -339,5 +340,112 @@ func TestReconcileFailedCreatePreservesManagedDataAndReservation(t *testing.T) {
 	capacity, _, capacityErr := repo.GetCapacity(ctx)
 	if capacityErr != nil || capacity.DiskCommittedBytes != instance.DiskBytes || capacity.CPUCommitted != 0 || capacity.MemoryCommittedBytes != 0 {
 		t.Fatalf("managed data should retain disk commitment and release compute: capacity=%+v capacityErr=%v", capacity, capacityErr)
+	}
+}
+
+func TestRestartReservationRetainedUntilVerifiedTerminalState(t *testing.T) {
+	repo, ctx := testRepository(t)
+	request := testCreateRequest()
+	request.UserID = "owner"
+	request.IPv4 = "10.77.0.91"
+	id := "00000000-0000-4000-8000-000000000091"
+	instance, _, err := repo.ReserveInstance(ctx, testInstance(id, request), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = repo.SetInstanceState(ctx, id, StateReady, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	_, err = repo.DB.ExecContext(ctx, `INSERT INTO tasks(id) VALUES('restart-test')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var beforeCPU, afterCPU uint32
+	var beforeMem, afterMem uint64
+	if err = repo.DB.QueryRowContext(ctx, `SELECT cpu_committed,memory_committed_bytes FROM vmlab_capacity WHERE id='local'`).Scan(&beforeCPU, &beforeMem); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = repo.BeginPowerOperation(ctx, id, "restart-test", "owner", PowerRestart, "restart-single-task", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = repo.BeginPowerOperation(ctx, id, "other-task", "owner", PowerRestart, "competing-restart", time.Now().UTC()); !errors.Is(err, ErrConflict) {
+		t.Fatalf("concurrent operation claimed: %v", err)
+	}
+	if err = repo.FinishPowerOperation(ctx, id, "restart-test", PowerReady, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if err = repo.DB.QueryRowContext(ctx, `SELECT cpu_committed,memory_committed_bytes FROM vmlab_capacity WHERE id='local'`).Scan(&afterCPU, &afterMem); err != nil {
+		t.Fatal(err)
+	}
+	if beforeCPU != afterCPU || beforeMem != afterMem {
+		t.Fatalf("restart changed commitment: %d/%d -> %d/%d", beforeCPU, beforeMem, afterCPU, afterMem)
+	}
+	got, err := repo.GetInstance(ctx, id)
+	if err != nil || got.State != StateReady || got.HostID != instance.HostID || got.IPv4 != instance.IPv4 {
+		t.Fatalf("restart changed association: %+v %v", got, err)
+	}
+}
+
+func TestRestartWorkerUsesOneGracefulStopAndPreservesReservation(t *testing.T) {
+	for _, cancelStop := range []bool{false, true} {
+		t.Run(fmt.Sprint(cancelStop), func(t *testing.T) {
+			repo, ctx := testRepository(t)
+			request := testCreateRequest()
+			request.UserID = "restart-owner"
+			request.IPv4 = "10.77.0.92"
+			id := "00000000-0000-4000-8000-000000000092"
+			instance, _, err := repo.ReserveInstance(ctx, testInstance(id, request), request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = repo.SetInstanceState(ctx, id, StateReady, "", time.Now().UTC()); err != nil {
+				t.Fatal(err)
+			}
+			instance.State = StateReady
+			_, err = repo.DB.ExecContext(ctx, `INSERT INTO tasks(id) VALUES('restart-worker')`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err = repo.BeginPowerOperation(ctx, id, "restart-worker", instance.UserID, PowerRestart, "worker-restart", time.Now().UTC()); err != nil {
+				t.Fatal(err)
+			}
+			store := &deleteContinuationTaskStore{powerReplayTaskStore: powerReplayTaskStore{item: taskcenter.Task{ID: "restart-worker", UserID: instance.UserID, Status: taskcenter.Running}}}
+			workerCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			stopCalls, startCalls, verified := 0, 0, 0
+			service := &Service{Repository: repo, Tasks: taskcenter.NewService(store), GuestVerifier: guestVerifierFunc(func(context.Context, string, int, string, string) error { verified++; return nil }), Executor: executorFunc(func(_ context.Context, r ExecutorRequest) (ExecutorResponse, error) {
+				if r.InstanceID != id {
+					t.Fatal("cross-instance execution")
+				}
+				switch r.Operation {
+				case ExecutorStop:
+					stopCalls++
+					if cancelStop {
+						cancel()
+						return ExecutorResponse{}, context.Canceled
+					}
+					return ExecutorResponse{Success: true, State: "stopped"}, nil
+				case ExecutorStart:
+					startCalls++
+					return ExecutorResponse{Success: true, State: "running"}, nil
+				case ExecutorInspect:
+					return ExecutorResponse{Success: true, State: "running"}, nil
+				default:
+					t.Fatalf("unexpected operation %s", r.Operation)
+					return ExecutorResponse{}, nil
+				}
+			})}
+			err = service.runPowerOperation(workerCtx, hosts.User{ID: instance.UserID, Role: "member"}, store.item, instance, PowerRestart, "fixture-login-key")
+			if (err != nil) != cancelStop {
+				t.Fatalf("worker result %v cancelStop=%v", err, cancelStop)
+			}
+			if stopCalls != 1 || (cancelStop && (startCalls != 0 || verified != 0)) || (!cancelStop && (startCalls != 1 || verified != 1)) {
+				t.Fatalf("stop=%d start=%d verified=%d", stopCalls, startCalls, verified)
+			}
+			capacity, _, err := repo.GetCapacity(ctx)
+			if err != nil || capacity.CPUCommitted != instance.VCPU || capacity.MemoryCommittedBytes != instance.MemoryBytes {
+				t.Fatalf("reservation changed: %+v %v", capacity, err)
+			}
+		})
 	}
 }

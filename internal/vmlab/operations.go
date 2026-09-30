@@ -14,8 +14,9 @@ import (
 type PowerOperation string
 
 const (
-	PowerStart PowerOperation = "start"
-	PowerStop  PowerOperation = "stop"
+	PowerStart   PowerOperation = "start"
+	PowerStop    PowerOperation = "stop"
+	PowerRestart PowerOperation = "restart"
 )
 
 type PowerOutcome string
@@ -32,21 +33,21 @@ func (r *PostgresRepository) ActivePowerOperation(ctx context.Context, instanceI
 		return "", "", ErrInvalidInput
 	}
 	var taskID, operation string
-	err := r.DB.QueryRowContext(ctx, `SELECT task_id,operation FROM vmlab_operations WHERE instance_id=$1 AND operation IN ('start','stop') AND state='active' ORDER BY created_at DESC LIMIT 1`, instanceID).Scan(&taskID, &operation)
+	err := r.DB.QueryRowContext(ctx, `SELECT task_id,operation FROM vmlab_operations WHERE instance_id=$1 AND operation IN ('start','stop','restart') AND state='active' ORDER BY created_at DESC LIMIT 1`, instanceID).Scan(&taskID, &operation)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", ErrNotFound
 	}
 	if err != nil {
 		return "", "", err
 	}
-	if operation != string(PowerStart) && operation != string(PowerStop) {
+	if operation != string(PowerStart) && operation != string(PowerStop) && operation != string(PowerRestart) {
 		return "", "", ErrConflict
 	}
 	return taskID, PowerOperation(operation), nil
 }
 
 func (r *PostgresRepository) FindPowerOperation(ctx context.Context, instanceID, taskID string, operation PowerOperation, idempotencyKey string) (bool, error) {
-	if r == nil || r.DB == nil || instanceID == "" || taskID == "" || idempotencyKey == "" || (operation != PowerStart && operation != PowerStop) {
+	if r == nil || r.DB == nil || instanceID == "" || taskID == "" || idempotencyKey == "" || (operation != PowerStart && operation != PowerStop && operation != PowerRestart) {
 		return false, ErrInvalidInput
 	}
 	var existingInstanceID, existingTaskID, existingOperation string
@@ -67,7 +68,7 @@ func (r *PostgresRepository) FindPowerOperation(ctx context.Context, instanceID,
 // Updating the instance row serializes competing start/stop requests across
 // Panel processes; Task Center remains the user-visible lifecycle authority.
 func (r *PostgresRepository) BeginPowerOperation(ctx context.Context, instanceID, taskID, ownerID string, operation PowerOperation, idempotencyKey string, at time.Time) (Instance, bool, error) {
-	if r == nil || r.DB == nil || ownerID == "" || idempotencyKey == "" || taskID == "" || (operation != PowerStart && operation != PowerStop) {
+	if r == nil || r.DB == nil || ownerID == "" || idempotencyKey == "" || taskID == "" || (operation != PowerStart && operation != PowerStop && operation != PowerRestart) {
 		return Instance{}, false, ErrInvalidInput
 	}
 	if _, err := uuid.Parse(instanceID); err != nil {
@@ -141,7 +142,7 @@ func (r *PostgresRepository) BeginPowerOperation(ctx context.Context, instanceID
 		if changed != 1 {
 			return Instance{}, false, ErrNoCapacity
 		}
-	case PowerStop:
+	case PowerStop, PowerRestart:
 		if item.State != StateReady && item.State != StateRunning {
 			return Instance{}, false, ErrConflict
 		}
@@ -211,11 +212,11 @@ func (r *PostgresRepository) FinishPowerOperation(ctx context.Context, instanceI
 		next, activateResources = StateRunning, true
 	case operation == string(PowerStart) && outcome == PowerStopped:
 		next, releaseCompute = StateStopped, true
-	case operation == string(PowerStop) && outcome == PowerStopped:
+	case (operation == string(PowerStop) || operation == string(PowerRestart)) && outcome == PowerStopped:
 		next, releaseCompute = StateStopped, true
-	case operation == string(PowerStop) && outcome == PowerReady:
+	case (operation == string(PowerStop) || operation == string(PowerRestart)) && outcome == PowerReady:
 		next = StateReady
-	case operation == string(PowerStop) && outcome == PowerRunning:
+	case (operation == string(PowerStop) || operation == string(PowerRestart)) && outcome == PowerRunning:
 		next = StateRunning
 	default:
 		return fmt.Errorf("%w: outcome does not match VM power operation", ErrInvalidInput)

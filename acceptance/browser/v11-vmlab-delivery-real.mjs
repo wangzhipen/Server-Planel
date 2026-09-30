@@ -46,7 +46,13 @@ try {
   page.on("request", r => { const path = new URL(r.url()).pathname; if(path.startsWith("/api/v8/")) requestCounts.set(path,(requestCounts.get(path)||0)+1); });
   page.on("response", r => { if(r.status()===429) console.log("BROWSER_RATE_DIAGNOSTIC="+JSON.stringify([...requestCounts.entries()].sort((a,b)=>b[1]-a[1]).slice(0,12))); });
   const read = async (url) => {
-    const response = await page.request.get(base + url);
+    let response;
+    for(let attempt=0; attempt<14; attempt++) {
+      response = await page.request.get(base + url);
+      if(response.status()!==429) break;
+      if(attempt===13) break;
+      await page.waitForTimeout(5000);
+    }
     if (response.status() !== 200) throw new Error(`read ${url} HTTP ${response.status()}`);
     return response.json();
   };
@@ -173,6 +179,36 @@ try {
         console.log("SOFTWARE_TASK_INVENTORY=PASS " + JSON.stringify({ softwareId, taskId }));
       }
     }
+    if(process.env.PANEL_ACCEPTANCE_VM_RESTART === "1") {
+      const command="cat /proc/sys/kernel/random/boot_id; sha256sum /home/ubuntu/panel-private-entry-upload-20260930.txt";
+      const before = await runGuestTerminal(page,await openGuestTerminal(page,base,vm.hostId),command);
+      if(before.exitCode!==0) throw new Error("restart persistence fixture missing");
+      const bootBefore=before.output.match(/^([a-f0-9-]{36})$/m)?.[1];
+      const hashBefore=before.output.match(/^([a-f0-9]{64}) /m)?.[1];
+      if(!bootBefore || !hashBefore) throw new Error("restart baseline not verified");
+      await page.goto(base+"/app/vmlab");
+      const row=page.locator("div.rounded-md.border.px-3.py-2").filter({hasText:vm.name});
+      const accepted=page.waitForResponse(r=>new URL(r.url()).pathname===`/api/v8/vmlab/instances/${vm.id}/restart` && r.request().method()==="POST");
+      await row.getByRole("button",{name:"重启",exact:true}).click();
+      const response=await accepted, result=await response.json();
+      if(response.status()!==202 || !result.success || !result.task?.id) throw new Error("product restart rejected");
+      console.log("VM_RESTART_ACCEPTED="+JSON.stringify({taskId:result.task.id}));
+      const deadline=Date.now()+360000;let success=false;
+      while(Date.now()<deadline) {
+        const {task}=await read(`/api/v8/tasks/${result.task.id}`);
+        if(task.hostId!==vm.hostId) throw new Error("restart task host mismatch");
+        if(["failed","cancelled","interrupted"].includes(task.status)) throw new Error("restart failed: "+(task.errorMessage||task.message));
+        if(task.status==="success"){success=true;break;}
+        await page.waitForTimeout(5000);
+      }
+      if(!success) throw new Error("restart still pending; inspect accepted task without replay");
+      const actual=(await read("/api/v8/vmlab/instances")).instances.find(i=>i.id===vm.id);
+      if(actual?.state!=="ready" || actual.hostId!==vm.hostId || actual.ipv4!==vm.ipv4) throw new Error("restart lost VM/Host/IP association");
+      const after=await runGuestTerminal(page,await openGuestTerminal(page,base,vm.hostId),command);
+      const bootAfter=after.output.match(/^([a-f0-9-]{36})$/m)?.[1];
+      if(after.exitCode!==0 || !bootAfter || bootAfter===bootBefore || after.output.match(/^([a-f0-9]{64}) /m)?.[1]!==hashBefore) throw new Error("restart boot identity or file persistence failed");
+      console.log("VM_RESTART_BOOT_CHANGED_SSH_PIN_FILE_HOST_IP_PRESERVED=PASS");
+    }
     if (process.env.PANEL_ACCEPTANCE_ENTRY_UPLOAD === "1") {
       await page.goto(`${base}/app/hosts/${vm.hostId}/files`);
       await page.getByRole("button", {name:/连接|connect/i}).first().click();
@@ -267,6 +303,11 @@ try {
         console.log("MANAGED_PROJECT_ACTION="+JSON.stringify({action:expectedAction,taskId:result.task?.id,status:"verified"}));
         return result;
       };
+      if(process.env.PANEL_ACCEPTANCE_FINISH_PROJECT === "1") {
+        await action("停止 Compose","project_down");
+        await action("读取项目","project_read");
+        console.log("MANAGED_PROJECT_ACCEPTED_STOP_RECOVERY_DOWN=PASS");
+      } else {
       if (process.env.PANEL_ACCEPTANCE_RESUME_PROJECT !== "1") {
       await page.locator("details summary").filter({hasText:"管理员镜像与资源策略"}).click();
       await page.getByLabel("管理员镜像与资源策略",{exact:true}).fill(JSON.stringify({images:[projectImage,"alpine:3.20"],portMin:10240,portMax:60000,cpuMilli:500,memoryMiB:256}));
@@ -294,6 +335,7 @@ try {
       await action("停止 Compose","project_down");
       await action("读取项目","project_read");
       console.log("MANAGED_PROJECT_CONFIG_RETAINED_CONTAINERS_REMOVED=PASS");
+      }
     }
     if (process.env.PANEL_ACCEPTANCE_ROUTE_DIAGNOSTIC === "1") {
       await page.goto(base + "/app/settings/ai");

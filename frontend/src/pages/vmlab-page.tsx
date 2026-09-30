@@ -12,6 +12,7 @@ import { useI18n } from "@/i18n";
 import { useToast } from "@/components/ui/toast";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
+import { VMPowerRequests } from "@/lib/vm-power-request";
 import { createRequestId } from "@/lib/request-id";
 import { v8WebSocketURL } from "@/lib/network";
 
@@ -53,6 +54,11 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
   const { t } = useI18n();
   const { toast } = useToast();
   const { setSelectedHostId } = useAppStore();
+  const [powerRequests] = useState(() => {
+    try { return new VMPowerRequests(window.sessionStorage); }
+    catch { return new VMPowerRequests(); }
+  });
+  const [, refreshPowerRequests] = useState(0);
   const [activeTask, setActiveTask] = useState<TaskRecord>();
   const [taskStages, setTaskStages] = useState<{ taskId: string; items: Array<{ sequence: number; name: string; status: string; message: string }> }>({ taskId: "", items: [] });
   const [busyImage, setBusyImage] = useState<string>();
@@ -108,6 +114,14 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
     [],
     { cacheTtlMs: 5_000, retry: 0 },
   );
+
+  const actorId = String(record(session.data?.user).id || "");
+  useEffect(() => {
+    if (activeTask && actorId) {
+      powerRequests.settled(actorId, activeTask);
+      refreshPowerRequests((value) => value + 1);
+    }
+  }, [activeTask, actorId, powerRequests]);
 
   useEffect(() => {
     const taskID = activeTask?.id;
@@ -315,26 +329,28 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
     }
   };
 
-  const powerInstance = async (item: V8VMLabInstance, operation: "start" | "stop") => {
+  const powerInstance = async (item: V8VMLabInstance, operation: "start" | "stop" | "restart") => {
     if (poweringInstance) return;
     setPoweringInstance(item.id);
     setTaskError(undefined);
     try {
-      const payload = { idempotencyKey: createRequestId() };
+      if (!actorId) throw new Error(t("vmlab.operationFailed"));
+      const payload = { idempotencyKey: powerRequests.begin(actorId, item.id, operation, createRequestId) };
       const response = requireSuccess(
         operation === "start"
           ? await v8Api.startVMLabInstance(item.id, payload)
-          : await v8Api.stopVMLabInstance(item.id, payload),
+          : operation === "restart" ? await v8Api.restartVMLabInstance(item.id, payload) : await v8Api.stopVMLabInstance(item.id, payload),
         t("vmlab.operationFailed"),
       );
       const next = taskRecord(response.task);
       if (!next) throw new Error(t("vmlab.operationFailed"));
+      powerRequests.accepted(actorId, item.id, next.id);
       setActiveTask(next);
       instances.reload();
       capacity.reload();
-      toast(operation === "start" ? t("vmlab.startSubmitted") : t("vmlab.stopSubmitted"), `${t("vmlab.task")}: ${next.id}`);
+      toast(operation === "start" ? t("vmlab.startSubmitted") : operation === "restart" ? t("vmlab.restartSubmitted") : t("vmlab.stopSubmitted"), `${t("vmlab.task")}: ${next.id}`);
     } catch (error) {
-      setTaskError(errorMessage(error, t));
+      setTaskError(error instanceof Error && error.message === "POWER_RESULT_PENDING" ? t("vmlab.powerResultPending") : errorMessage(error, t));
     } finally {
       setPoweringInstance(undefined);
     }
@@ -526,7 +542,7 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
             </CardHeader>
             <CardContent className="space-y-2">
               {instances.error && <p role="alert" className="text-sm text-destructive">{errorMessage(instances.error, t)}</p>}
-              {vmItems.map((item) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm"><div className="min-w-0"><span className="block truncate">{item.name}</span><span className="text-xs text-muted-foreground">{item.ipv4 || "—"}{item.reason ? ` · ${item.reason}` : ""}</span></div><div className="flex flex-wrap items-center gap-2"><Badge variant={item.state === "ready" ? "success" : item.state === "orphaned" ? "danger" : "secondary"}>{item.state === "retained" ? t("vmlab.retainedState") : item.state}</Badge>{(item.state === "ready" || item.state === "running" || item.state === "orphaned") && <Button size="sm" variant="outline" onClick={() => { setConsoleError(""); setConsoleInstance(item); }}><TerminalSquare className="h-4 w-4" />{t("vmlab.openConsole")}</Button>}{item.state === "orphaned" && item.reconcileAvailable && <Button size="sm" variant="outline" onClick={() => void reconcileInstance(item)} disabled={Boolean(reconcilingInstance)}><RefreshCw className="h-4 w-4" />{reconcilingInstance === item.id ? t("vmlab.reconciling") : t("vmlab.reconcile")}</Button>}{item.state === "stopped" && <Button size="sm" variant="outline" onClick={() => void powerInstance(item, "start")} disabled={Boolean(poweringInstance)}><Play className="h-4 w-4" />{poweringInstance === item.id ? t("vmlab.powerSubmitting") : t("vmlab.start")}</Button>}{(item.state === "ready" || item.state === "running") && <Button size="sm" variant="outline" onClick={() => void powerInstance(item, "stop")} disabled={Boolean(poweringInstance)}><Square className="h-4 w-4" />{poweringInstance === item.id ? t("vmlab.powerSubmitting") : t("vmlab.stop")}</Button>}{item.state === "ready" && item.hostId && <Button size="sm" variant="outline" onClick={() => { setSelectedHostId(item.hostId); onNavigate(`/hosts/${encodeURIComponent(item.hostId)}/overview`); }}>{t("vmlab.openWorkspace")}</Button>}{item.hostId && item.state !== "deleting" && item.state !== "retained" && <Button size="sm" variant="outline" onClick={() => void manageWorkspaceHost(item, "remove")} disabled={Boolean(deletingInstance)}>{deletingInstance === item.id ? t("vmlab.deleteSubmitting") : t("vmlab.removeHostRecord")}</Button>}{!item.hostId && (item.state === "ready" || item.state === "running") && <Button size="sm" variant="outline" onClick={() => void manageWorkspaceHost(item, "restore")} disabled={Boolean(deletingInstance)}>{deletingInstance === item.id ? t("vmlab.deleteSubmitting") : t("vmlab.restoreHostRecord")}</Button>}{item.state !== "retained" && item.state !== "deleted" && item.state !== "deleting" && <Button size="sm" variant="outline" onClick={() => void deleteInstance(item, "keep-disks")} disabled={Boolean(deletingInstance)}><HardDrive className="h-4 w-4" />{deletingInstance === item.id ? t("vmlab.deleteSubmitting") : t("vmlab.removeKeepDisks")}</Button>}{item.state !== "deleted" && item.state !== "deleting" && <Button size="sm" variant="destructive" onClick={() => void deleteInstance(item, "purge")} disabled={Boolean(deletingInstance)}><Trash2 className="h-4 w-4" />{deletingInstance === item.id ? t("vmlab.deleteSubmitting") : item.state === "retained" ? t("vmlab.purgeDisks") : t("vmlab.purgeVM")}</Button>}</div></div>)}
+              {vmItems.map((item) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm"><div className="min-w-0"><span className="block truncate">{item.name}</span><span className="text-xs text-muted-foreground">{item.ipv4 || "—"}{item.reason ? ` · ${item.reason}` : ""}</span></div><div className="flex flex-wrap items-center gap-2">{actorId && powerRequests.recovery(actorId, item.id) && <Button size="sm" variant="outline" onClick={() => void powerInstance(item, powerRequests.recovery(actorId, item.id)!.operation)} disabled={Boolean(poweringInstance)}><RefreshCw className="h-4 w-4" />{t("vmlab.resumePower")}</Button>}<Badge variant={item.state === "ready" ? "success" : item.state === "orphaned" ? "danger" : "secondary"}>{item.state === "retained" ? t("vmlab.retainedState") : item.state}</Badge>{(item.state === "ready" || item.state === "running" || item.state === "orphaned") && <Button size="sm" variant="outline" onClick={() => { setConsoleError(""); setConsoleInstance(item); }}><TerminalSquare className="h-4 w-4" />{t("vmlab.openConsole")}</Button>}{item.state === "orphaned" && item.reconcileAvailable && <Button size="sm" variant="outline" onClick={() => void reconcileInstance(item)} disabled={Boolean(reconcilingInstance)}><RefreshCw className="h-4 w-4" />{reconcilingInstance === item.id ? t("vmlab.reconciling") : t("vmlab.reconcile")}</Button>}{item.state === "stopped" && <Button size="sm" variant="outline" onClick={() => void powerInstance(item, "start")} disabled={Boolean(poweringInstance)}><Play className="h-4 w-4" />{poweringInstance === item.id ? t("vmlab.powerSubmitting") : t("vmlab.start")}</Button>}{(item.state === "ready" || item.state === "running") && <Button size="sm" variant="outline" onClick={() => void powerInstance(item, "stop")} disabled={Boolean(poweringInstance)}><Square className="h-4 w-4" />{poweringInstance === item.id ? t("vmlab.powerSubmitting") : t("vmlab.stop")}</Button>}{(item.state === "ready" || item.state === "running") && <Button size="sm" variant="outline" onClick={() => void powerInstance(item, "restart")} disabled={Boolean(poweringInstance)}><RotateCw className="h-4 w-4" />{t("vmlab.restart")}</Button>}{item.state === "ready" && item.hostId && <Button size="sm" variant="outline" onClick={() => { setSelectedHostId(item.hostId); onNavigate(`/hosts/${encodeURIComponent(item.hostId)}/overview`); }}>{t("vmlab.openWorkspace")}</Button>}{item.hostId && item.state !== "deleting" && item.state !== "retained" && <Button size="sm" variant="outline" onClick={() => void manageWorkspaceHost(item, "remove")} disabled={Boolean(deletingInstance)}>{deletingInstance === item.id ? t("vmlab.deleteSubmitting") : t("vmlab.removeHostRecord")}</Button>}{!item.hostId && (item.state === "ready" || item.state === "running") && <Button size="sm" variant="outline" onClick={() => void manageWorkspaceHost(item, "restore")} disabled={Boolean(deletingInstance)}>{deletingInstance === item.id ? t("vmlab.deleteSubmitting") : t("vmlab.restoreHostRecord")}</Button>}{item.state !== "retained" && item.state !== "deleted" && item.state !== "deleting" && <Button size="sm" variant="outline" onClick={() => void deleteInstance(item, "keep-disks")} disabled={Boolean(deletingInstance)}><HardDrive className="h-4 w-4" />{deletingInstance === item.id ? t("vmlab.deleteSubmitting") : t("vmlab.removeKeepDisks")}</Button>}{item.state !== "deleted" && item.state !== "deleting" && <Button size="sm" variant="destructive" onClick={() => void deleteInstance(item, "purge")} disabled={Boolean(deletingInstance)}><Trash2 className="h-4 w-4" />{deletingInstance === item.id ? t("vmlab.deleteSubmitting") : item.state === "retained" ? t("vmlab.purgeDisks") : t("vmlab.purgeVM")}</Button>}</div></div>)}
               {!instances.error && vmItems.length === 0 && <p className="text-sm text-muted-foreground">{t("vmlab.noInstances")}</p>}
             </CardContent>
           </Card>

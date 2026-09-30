@@ -30,6 +30,7 @@ func RegisterVMLabRoutes(group *gin.RouterGroup, handler *VMLabHandler) {
 	group.POST(generated.GinPath("vmlab.instance.create"), handler.CreateInstance)
 	group.POST(generated.GinPath("vmlab.instance.start"), handler.StartInstance)
 	group.POST(generated.GinPath("vmlab.instance.stop"), handler.StopInstance)
+	group.POST(generated.GinPath("vmlab.instance.restart"), handler.RestartInstance)
 	group.POST(generated.GinPath("vmlab.instance.reconcile"), handler.ReconcileInstance)
 	group.POST(generated.GinPath("vmlab.instance.delete"), handler.DeleteInstance)
 	group.POST(generated.GinPath("vmlab.instance.workspace-host"), handler.ManageWorkspaceHostRecord)
@@ -161,6 +162,8 @@ func (h *VMLabHandler) CreateInstance(c *gin.Context) {
 }
 
 func (h *VMLabHandler) StartInstance(c *gin.Context) { h.powerInstance(c, vmlab.PowerStart) }
+
+func (h *VMLabHandler) RestartInstance(c *gin.Context) { h.powerInstance(c, vmlab.PowerRestart) }
 
 func (h *VMLabHandler) StopInstance(c *gin.Context) { h.powerInstance(c, vmlab.PowerStop) }
 

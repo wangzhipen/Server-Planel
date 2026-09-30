@@ -1,12 +1,12 @@
 {
-  "frontendVersion": "v1.1-vmlab-debug-r29",
-  "buildCommit": "b8a8a33cf6dc5448856823619ee7efb7d40d8089",
+  "frontendVersion": "v1.1-vmlab-debug-r34",
+  "buildCommit": "2819615c062c07379f77d81a9d3820cb65e896d3",
   "apiContractHash": "53fbfc61f571175e88bc2b5889afb0cb9805053d6f45a765aad85579e8dc173f",
-  "assetHash": "6e74c48bc864895b1058e52a866477eafd3cca66d47870555c034a8c56d47d4c",
+  "assetHash": "04ddd0542488f1912f7feb3b518819519138e50b7d87ec864f7434c4220aa333",
   "featureManifestHash": "2f8c0c6eb713aae866821a59ce26e3b38307d96e9f15274595c2010d00ca9008",
   "mcpContractHash": "157fea2abced7910f0de4119ee4e4e96979de9683ca68cc8277b6eec827c01c5",
   "apiVersionHash": "9610288cbf73c3f3e658e83e354089b1443992d021ec23d13cfbde58b7e3bd71",
-  "schemaHash": "67a10eda975a5347856150d42a712aad00d01ea8081c24e409c49e445e5e5761",
+  "schemaHash": "d7b2a62cb683159d55837c515a5fffb448d28e4b7d509c821e921db498e10612",
   "pluginHash": "2f8c0c6eb713aae866821a59ce26e3b38307d96e9f15274595c2010d00ca9008",
-  "v8ContractHash": "0c2454a3855035885a0a3bbf7c09ff2aea056f674b7d3a604dcdf9a5175807be"
+  "v8ContractHash": "f10aeb7355bfaca6bed5c9c81bcf5d1f5c0692a6f11586572fd564b06713a775"
 }
