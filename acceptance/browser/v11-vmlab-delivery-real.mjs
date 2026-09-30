@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import path from "node:path";
+import { readFileSync } from "node:fs";
 import { openGuestTerminal, runGuestTerminal } from "./vmlab-terminal-helpers.mjs";
 const require = createRequire(import.meta.url);
 const { chromium } = require(require.resolve("playwright", { paths: [path.resolve("frontend")] }));
@@ -9,6 +10,38 @@ if (!password) throw new Error("temporary administrator credential missing");
 const browser = await chromium.launch({ headless: true, executablePath: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" });
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  await page.addInitScript(() => {
+    const original = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+      const url = typeof args[0] === "string" ? args[0] : args[0]?.url;
+      if (!url || new URL(url, location.href).pathname !== "/api/v8/ai/chat") return original(...args);
+      const started = Date.now();
+      const response = await original(...args);
+      const trace = {headerMs:Date.now()-started, firstDeltaMs:null, completed:false, events:[]};
+      window.__vmlabAITrace = trace;
+      const reader = response.clone().body?.getReader();
+      if (reader) void (async () => {
+        let pending = "";
+        const decoder = new TextDecoder();
+        try {
+          while (true) {
+            const chunk = await reader.read();
+            if (chunk.done) break;
+            pending += decoder.decode(chunk.value,{stream:true});
+            const lines = pending.split("\n"); pending = lines.pop() || "";
+            for (const line of lines) {
+              if (!line.startsWith("data:")) continue;
+              let event; try {event=JSON.parse(line.slice(5).trim());} catch {continue;}
+              if (event.type === "delta" && event.content && trace.firstDeltaMs === null) trace.firstDeltaMs=Date.now()-started;
+              if (trace.events.length < 300) trace.events.push({type:event.type, tool:event.toolName, status:event.status, host:event.host, code:event.code, requestId:event.requestId, elapsedMs:event.elapsedMs});
+            }
+            if (pending.length > 65536) throw new Error("acceptance event exceeded parser bound");
+          }
+        } catch {trace.readFailed=true;} finally {trace.completed=true;reader.releaseLock();}
+      })();
+      return response;
+    };
+  });
   const read = async (url) => {
     const response = await page.request.get(base + url);
     if (response.status() !== 200) throw new Error(`read ${url} HTTP ${response.status()}`);
@@ -31,6 +64,18 @@ try {
     const vm = instances.instances.find((v) => v.id === process.env.PANEL_ACCEPTANCE_VM_ID);
     if (!vm) throw new Error("test instance missing");
     console.log("INSTANCE=" + JSON.stringify({ id: vm.id, name: vm.name, state: vm.state, hostId: vm.hostId }));
+    if (process.env.PANEL_ACCEPTANCE_GUEST_OPERATION_TEST) {
+      await page.goto(`${base}/app/hosts/${vm.hostId}/files`);
+      await page.getByRole("button", { name:/连接|connect/i }).first().click();
+      await page.waitForFunction(() => (document.querySelector("main")?.innerText || "").includes("/home/ubuntu"));
+      const filename = "website-operations-acceptance-test";
+      await page.locator('input[type="file"]').first().setInputFiles({ name:filename, mimeType:"application/octet-stream", buffer:readFileSync(process.env.PANEL_ACCEPTANCE_GUEST_OPERATION_TEST) });
+      await page.getByRole("row").filter({ hasText:filename }).waitFor({ timeout:120000 });
+      const terminal = await openGuestTerminal(page, base, vm.hostId);
+      const check = await runGuestTerminal(page, terminal, "chmod 0700 /home/ubuntu/website-operations-acceptance-test && /home/ubuntu/website-operations-acceptance-test -test.run 'TestWebsiteACLDoesNotExpose|TestWebsiteTransactionRestores' -test.v", 60000);
+      if (check.exitCode !== 0 || !check.output.includes("PASS")) throw new Error("Linux permission/transaction regression failed: " + JSON.stringify(check));
+      console.log("LINUX_WEBSITE_PERMISSION_TRANSACTION_TESTS=" + JSON.stringify(check));
+    }
     if (process.env.PANEL_ACCEPTANCE_WEBSITE === "1") {
       const domain = "vm-delivery.example.test";
       // Enter through the VM's real workspace route, avoiding the global
@@ -154,6 +199,9 @@ try {
         console.log("PROVIDER_PRODUCT_CONFIGURATION=PASS");
       }
       console.log("AI_PROVIDERS=" + JSON.stringify((providers.providers || []).map((p) => ({ id: p.id, name: p.name, enabled: p.enabled, model: p.model }))));
+      const capabilitiesStarted = Date.now();
+      const capabilities = await read(`/api/v8/hosts/${vm.hostId}/capabilities`);
+      console.log("AI_CAPABILITY_DIAGNOSTIC=" + JSON.stringify({elapsedMs:Date.now()-capabilitiesStarted, agent:capabilities.agent?.status, capabilityNames:capabilities.agent?.capabilities, matrix:capabilities.capabilityMatrix}));
       await page.goto(`${base}/app/hosts/${vm.hostId}/overview`);
       await page.getByRole("button", { name: /打开 AI|open ai|打开.*助手|AI 助手/i }).first().click();
       const panel = page.getByRole("dialog").filter({ has: page.locator("textarea") });
@@ -165,20 +213,29 @@ try {
         await page.waitForTimeout(2500);
         const providerId = providers.providers[0].id;
         await panel.locator("select").nth(1).selectOption(providerId);
-        const prompt = "请只读查询当前虚拟机的实际 CPU 状态，说明当前主机名称和查询结果，不进行任何写操作。";
+        const prompt = "请检查 CPU。调用当前主机的只读监控工具获取实时 CPU 信息，再说明主机名称和采集结果；不执行任何写操作。";
         await panel.locator("textarea").fill(prompt);
         const requestPromise = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/v8/ai/chat");
-        const responsePromise = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v8/ai/chat", { timeout: 120000 });
+        const responsePromise = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v8/ai/chat", { timeout: 120000 }).catch(() => null);
         const started = Date.now();
         await panel.locator('button[type="submit"]').click();
         const request = await requestPromise;
         const input = request.postDataJSON();
         if (input.hostId !== vm.hostId) throw new Error("chat targets wrong Host");
-        await panel.getByText(prompt, { exact: true }).waitFor({ timeout: 2000 });
+        await panel.locator("p").filter({ hasText: prompt }).last().waitFor({ timeout: 2000 });
         console.log("AI_IMMEDIATE_FEEDBACK_MS=" + (Date.now() - started));
-        await responsePromise;
+        const response = await responsePromise;
+        if (!response) throw new Error("AI response not observed");
         await panel.locator('textarea:not([disabled])').waitFor({ timeout: 180000 });
-        console.log("AI_RESPONSE_UI=" + (await panel.innerText()).slice(-2000));
+        const reply = (await panel.innerText()).slice(-2000);
+        if (reply.includes("\uFFFD")) throw new Error("AI Unicode regression: replacement character visible");
+        await page.waitForFunction(() => window.__vmlabAITrace?.completed === true, null, {timeout:180000});
+        const trace = await page.evaluate(() => window.__vmlabAITrace);
+        const tools = trace.events.filter((event) => event.type === "tool_result");
+        console.log("AI_REAL_STREAM_TRACE=" + JSON.stringify(trace));
+        console.log("AI_RESPONSE_UI=" + reply);
+        if (!tools.length || tools.some((tool) => tool.host !== vm.hostId || tool.status !== "success")) throw new Error("AI did not verify a successful tool query on current Host: " + JSON.stringify(tools));
+        console.log("AI_UNICODE_CURRENT_HOST_READ_ONLY=PASS " + JSON.stringify({elapsedMs:Date.now()-started, tools}));
       }
       await panel.getByRole("button", { name: /关闭.*窗|close.*window/i }).click();
       for (const module of ["database", "backups", "websites", "apps"]) {

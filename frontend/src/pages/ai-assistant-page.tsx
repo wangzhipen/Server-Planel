@@ -551,7 +551,9 @@ export function AIAssistantPage({
     capabilityReady: hostReady,
     capabilityKnown: Boolean(hostCapabilities.data && !hostCapabilities.error),
   });
-  const hostAvailabilityHint = hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "monitoring" });
+  const hostAvailabilityHint = hosts.loading || hostCapabilities.loading
+    ? t("ai.checkingCapabilities")
+    : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "monitoring" });
   const clampFloatingPosition = useCallback((candidate: WindowPosition, size?: { width: number; height: number }): WindowPosition => {
     if (typeof window === "undefined") return candidate;
     const panel = floatingWindowRef.current;

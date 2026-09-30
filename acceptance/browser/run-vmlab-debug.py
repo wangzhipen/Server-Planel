@@ -23,6 +23,7 @@ parser.add_argument("--deploy-executor", default="")
 parser.add_argument("--revision", type=int, default=24)
 parser.add_argument("--diagnose-runtime", action="store_true")
 parser.add_argument("--diagnose-network", action="store_true")
+parser.add_argument("--diagnose-ai", action="store_true")
 parser.add_argument("--configure-vm-forwarding", action="store_true")
 parser.add_argument("--test-vmlab", default="")
 parser.add_argument("--test-operations", default="")
@@ -73,6 +74,18 @@ if args.test_operations:
 if args.diagnose_network:
     _, output, _ = ssh.exec_command("virsh -c qemu:///system net-list --all; virsh -c qemu:///system net-dumpxml spvm-00e967256099; sysctl net.ipv4.ip_forward; ip -4 route; iptables -S FORWARD; iptables -S LIBVIRT_FWI; iptables -S LIBVIRT_FWO; iptables -t nat -S POSTROUTING; curl -4 -IL --connect-timeout 5 --max-time 12 https://archive.ubuntu.com/ubuntu/dists/noble/Release 2>&1 | tail -n 7")
     print(output.read().decode())
+    ssh.close()
+    raise SystemExit(0)
+if args.diagnose_ai:
+    _, output, _ = ssh.exec_command("journalctl -u server-panel-vmlab-debug-d952c0f6-panel.service --since '-30min' --no-pager -o cat")
+    lines = output.read().decode(errors="replace").splitlines()
+    # Timing-only records contain no prompts, tool output or credentials.
+    safe = []
+    for line in lines:
+        item = re.search(r"ai trace request_id=([a-zA-Z0-9_-]+) stage=([a-zA-Z0-9_-]+) elapsed_ms=([0-9]+)", line)
+        if item:
+            safe.append({"requestId":item.group(1), "stage":item.group(2), "elapsedMs":int(item.group(3))})
+    print(json.dumps(safe[-35:]))
     ssh.close()
     raise SystemExit(0)
 if args.diagnose_runtime:
