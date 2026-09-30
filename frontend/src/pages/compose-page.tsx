@@ -163,6 +163,7 @@ export function ComposePage({
 
   async function run(action: string, confirm = false) {
     if (!activeHostId || !hostReady || !(managedProject ? projectName : composeFile).trim() || acting) return;
+    if (acceptedTask.current && (acceptedTask.current.hostId !== activeHostId || acceptedTask.current.action !== action)) {setError(new Error(t("compose.taskPending"))); return;}
     const epoch = operationEpoch.current;
     const hostId = activeHostId;
     setActing(true);
@@ -317,11 +318,12 @@ export function ComposePage({
             <Button disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_save", true)}>{t("compose.saveProject")}</Button>
             <Button variant="outline" disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_read")}>{t("compose.readProject")}</Button>
             <Button variant="outline" disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_logs")}>{t("compose.projectLogs")}</Button>
-            {isAdmin && <details><summary>{t("compose.imagePolicy")}</summary><textarea aria-label={t("compose.imagePolicy")} rows={4} value={policy} onChange={(event) => setPolicy(event.target.value)} className="my-2 w-full rounded-md border bg-background p-3 font-mono text-xs" /><Button disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_policy_set", true)}>{t("compose.savePolicy")}</Button><Button variant="outline" disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_policy_get")}>{t("compose.readPolicy")}</Button></details>}
+            {isAdmin && <details><summary>{t("compose.imagePolicy")}</summary><textarea aria-label={t("compose.imagePolicy")} rows={4} disabled={acting || Boolean(acceptedTask.current)} value={policy} onChange={(event) => setPolicy(event.target.value)} className="my-2 w-full rounded-md border bg-background p-3 font-mono text-xs" /><Button disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_policy_set", true)}>{t("compose.savePolicy")}</Button><Button variant="outline" disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_policy_get")}>{t("compose.readPolicy")}</Button></details>}
           </div>}
           <div className="flex min-w-0 flex-col gap-2 md:flex-row md:flex-wrap">
             {!managedProject && <input
               aria-label={t("compose.file")}
+              disabled={acting || Boolean(acceptedTask.current)}
               value={composeFile}
               onChange={(event) => setComposeFile(event.target.value)}
               placeholder="/opt/server-panel/compose/app/compose.yml"
@@ -329,7 +331,7 @@ export function ComposePage({
             />}
             <Button
               variant="outline"
-              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting}
+              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting || Boolean(acceptedTask.current)}
               onClick={() => void run("compose_validate")}
             >
               <CheckCircle2 className="h-4 w-4" />
@@ -337,7 +339,7 @@ export function ComposePage({
             </Button>
             <Button
               variant="outline"
-              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting}
+              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting || Boolean(acceptedTask.current)}
               onClick={() => void run("compose_ps")}
             >
               <RefreshCw className="h-4 w-4" />
@@ -346,7 +348,7 @@ export function ComposePage({
             {!managedProject && <>
             <Button
               variant="outline"
-              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting}
+              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting || Boolean(acceptedTask.current)}
               onClick={() => void run("compose_services")}
             >
               {t("compose.services")}
@@ -355,14 +357,14 @@ export function ComposePage({
             {!managedProject && <>
             <Button
               variant="outline"
-              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting}
+              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting || Boolean(acceptedTask.current)}
               onClick={() => void run("compose_pull", true)}
             >
               {t("compose.pull")}
             </Button>
             </>}
             <Button
-              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting}
+              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting || Boolean(acceptedTask.current)}
               onClick={() => void run("compose_up", true)}
             >
               <Play className="h-4 w-4" />
@@ -371,7 +373,7 @@ export function ComposePage({
             {!managedProject && <>
             <Button
               variant="outline"
-              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting}
+              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting || Boolean(acceptedTask.current)}
               onClick={() => void run("compose_start", true)}
             >
               {t("compose.start")}
@@ -379,7 +381,7 @@ export function ComposePage({
             </>}
             <Button
               variant="outline"
-              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting}
+              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting || Boolean(acceptedTask.current)}
               onClick={() => void run("compose_stop", true)}
             >
               {t("compose.stop")}
@@ -387,7 +389,7 @@ export function ComposePage({
             {!managedProject && <>
             <Button
               variant="outline"
-              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting}
+              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting || Boolean(acceptedTask.current)}
               onClick={() => void run("compose_restart", true)}
             >
               {t("compose.restart")}
@@ -395,7 +397,7 @@ export function ComposePage({
             </>}
             <Button
               variant="destructive"
-              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting}
+              disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting || Boolean(acceptedTask.current)}
               onClick={() => void run("compose_down", true)}
             >
               <Square className="h-4 w-4" />
@@ -435,7 +437,7 @@ export function ComposePage({
                 lastActionRef.current
                   ? () =>
                       void run(
-                        lastActionRef.current!.action,
+                        acceptedTask.current?.action || lastActionRef.current!.action,
                         lastActionRef.current!.confirm,
                       )
                   : undefined
