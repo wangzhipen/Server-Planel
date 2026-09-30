@@ -1,6 +1,7 @@
 package taskcenter
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -36,7 +37,7 @@ func TestDockerSourceRoundTripIsClosedAndDurable(t *testing.T) {
 	original := protocol.DockerRequest{Action: "restart", ContainerID: "container-1", Confirm: true}
 	encoded := EncodeDockerSourceWithMode("host-1", "ssh", original)
 	decoded, err := DecodeDockerSource(encoded)
-	if err != nil || decoded.HostID != "host-1" || decoded.AccessMode != "ssh" || decoded.Request != original {
+	if err != nil || decoded.HostID != "host-1" || decoded.AccessMode != "ssh" || !reflect.DeepEqual(decoded.Request, original) {
 		t.Fatalf("decoded docker source=%#v err=%v", decoded, err)
 	}
 	if _, err := DecodeDockerSource("docker run --privileged"); err == nil {

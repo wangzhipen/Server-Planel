@@ -3,9 +3,11 @@ package api
 import (
 	"context"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -77,5 +79,59 @@ func TestWorkflowTaskHistoryReadableByAdminAfterHostRemoval(t *testing.T) {
 		if record.Code != http.StatusForbidden {
 			t.Fatalf("member read task history for a removed/inaccessible Host at %s: %d %s", path, record.Code, record.Body.String())
 		}
+	}
+}
+
+func TestWorkflowDockerTaskResponsesHideExecutionSecrets(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := migration.Open(filepath.Join(t.TempDir(), "task-private.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.Database().Exec(`INSERT INTO users (id,username,role,password_salt,password_hash,enabled,created_at,updated_at) VALUES ('private-admin','private-admin','admin','salt','hash',1,'2026-10-01','2026-10-01')`); err != nil {
+		t.Fatal(err)
+	}
+	tasks := taskcenter.NewService(taskcenter.NewSQLiteStore(db.Database()))
+	raw := taskcenter.EncodeDockerSourceWithMode("fixture-host", "ssh", protocol.DockerRequest{Action: "project_save", ProjectName: "private-project", ComposeContent: "POSTGRES_PASSWORD: response-secret-sentinel", ProjectFiles: map[string]string{"init.sql": "private-sql-sentinel"}})
+	queued, err := tasks.Create(context.Background(), taskcenter.Task{UserID: "private-admin", HostID: "fixture-host", Source: taskcenter.SourceDocker, SourceID: raw, Name: "private project"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed, err := tasks.Create(context.Background(), taskcenter.Task{UserID: "private-admin", HostID: "fixture-host", Source: taskcenter.SourceDocker, SourceID: raw, Name: "private retry"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tasks.Transition(context.Background(), "private-admin", "admin", failed.ID, taskcenter.Running, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tasks.Transition(context.Background(), "private-admin", "admin", failed.ID, taskcenter.Failed, ""); err != nil {
+		t.Fatal(err)
+	}
+	access := hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "fixture-host", Enabled: true}), nil)
+	h := NewWorkflowHandler(tasks, nil, nil, nil, access, nil, nil)
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("server.panel.principal", server.Principal{ID: "private-admin", Role: "admin"})
+		c.Next()
+	})
+	router.GET("/tasks", h.ListTasks)
+	router.GET("/tasks/:taskId", h.GetTask)
+	router.POST("/tasks/:taskId/cancel", h.CancelTask)
+	router.POST("/tasks/:taskId/retry", h.RetryTask)
+	for _, request := range []struct{ method, path string }{{"GET", "/tasks"}, {"GET", "/tasks/" + queued.ID}, {"POST", "/tasks/" + queued.ID + "/cancel"}, {"POST", "/tasks/" + failed.ID + "/retry"}} {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(request.method, request.path, nil))
+		if response.Code != 200 {
+			t.Fatalf("task response route failed HTTP%d", response.Code)
+		}
+		body := response.Body.String()
+		if strings.Contains(body, "response-secret-sentinel") || strings.Contains(body, "private-sql-sentinel") || strings.Contains(body, "composeContent") {
+			t.Fatal("task API exposed durable execution inputs")
+		}
+	}
+	persisted, err := tasks.Store.Get(context.Background(), failed.ID)
+	if err != nil || persisted.SourceID != raw {
+		t.Fatal("safe projection changed durable retry inputs")
 	}
 }

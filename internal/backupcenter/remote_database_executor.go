@@ -12,6 +12,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
@@ -309,9 +310,7 @@ func (e *RemoteDatabaseExecutor) prepareRemotePath(ctx context.Context, actor ho
 	if err != nil {
 		return "", err
 	}
-	defer client.Close()
-	stopCancel := context.AfterFunc(ctx, func() { _ = client.Close() })
-	defer stopCancel()
+	defer closeDatabaseConnectionOnCancel(ctx, client)()
 	files, err := client.OpenSFTP()
 	if err != nil {
 		return "", err
@@ -414,9 +413,7 @@ func (e *RemoteDatabaseExecutor) directDatabaseRequest(ctx context.Context, acto
 	if err != nil {
 		return protocol.DatabaseResponse{}, err
 	}
-	defer client.Close()
-	stopCancel := context.AfterFunc(ctx, func() { _ = client.Close() })
-	defer stopCancel()
+	defer closeDatabaseConnectionOnCancel(ctx, client)()
 	command, err := remoteDatabaseCommand(request)
 	if err != nil {
 		return protocol.DatabaseResponse{}, err
@@ -496,9 +493,7 @@ func (e *RemoteDatabaseExecutor) downloadDirectFile(ctx context.Context, actor h
 	if err != nil {
 		return err
 	}
-	defer client.Close()
-	stopCancel := context.AfterFunc(ctx, func() { _ = client.Close() })
-	defer stopCancel()
+	defer closeDatabaseConnectionOnCancel(ctx, client)()
 	sftpClient, err := client.OpenSFTP()
 	if err != nil {
 		return err
@@ -516,9 +511,7 @@ func (e *RemoteDatabaseExecutor) uploadDirectFile(ctx context.Context, actor hos
 	if err != nil {
 		return err
 	}
-	defer client.Close()
-	stopCancel := context.AfterFunc(ctx, func() { _ = client.Close() })
-	defer stopCancel()
+	defer closeDatabaseConnectionOnCancel(ctx, client)()
 	sftpClient, err := client.OpenSFTP()
 	if err != nil {
 		return err
@@ -775,9 +768,7 @@ func (e *RemoteDatabaseExecutor) removeRemote(ctx context.Context, actor hosts.U
 	if err != nil {
 		return err
 	}
-	defer client.Close()
-	stopCancel := context.AfterFunc(ctx, func() { _ = client.Close() })
-	defer stopCancel()
+	defer closeDatabaseConnectionOnCancel(ctx, client)()
 	files, err := client.OpenSFTP()
 	if err != nil {
 		return err
@@ -807,3 +798,12 @@ func mustFileSHA256(ctx context.Context, filePath string) string {
 }
 
 var _ DatabaseExecutor = (*RemoteDatabaseExecutor)(nil)
+
+// Each caller owns this SSH transport. The same once guard handles cancellation
+// and normal return, waiting for an in-progress Close instead of racing Close.
+func closeDatabaseConnectionOnCancel(ctx context.Context, client io.Closer) func() {
+	var once sync.Once
+	close := func() { once.Do(func() { _ = client.Close() }) }
+	stop := context.AfterFunc(ctx, close)
+	return func() { stop(); close() }
+}
