@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS settings (key text PRIMARY KEY, value text NOT NULL, 
 CREATE TABLE IF NOT EXISTS prometheus_configs (id text PRIMARY KEY, mode text NOT NULL, url text NOT NULL, config_json jsonb NOT NULL, enabled boolean NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS alert_rules (id text PRIMARY KEY, name text NOT NULL, host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, metric text NOT NULL, operator text NOT NULL, threshold numeric NOT NULL, severity text NOT NULL, enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS schema_version (version integer PRIMARY KEY, applied_at timestamptz NOT NULL);
-INSERT INTO schema_version(version, applied_at) VALUES (23, now()) ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_version(version, applied_at) VALUES (24, now()) ON CONFLICT (version) DO NOTHING;
 COMMIT;
 
 
@@ -181,13 +181,17 @@ CREATE TABLE IF NOT EXISTS task_logs (
 CREATE TABLE IF NOT EXISTS software_tasks (
  id text PRIMARY KEY, user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
  host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, host_name text NOT NULL, host_address text NOT NULL,
- operation text NOT NULL CHECK(operation IN ('install','upgrade','uninstall')), software text NOT NULL, version text NOT NULL,
+ operation text NOT NULL CHECK(operation IN ('install','upgrade','repair','uninstall')), software text NOT NULL, version text NOT NULL,
  target_dir text NOT NULL, status text NOT NULL CHECK(status IN ('pending','running','success','failed','cancelled')),
  phase text NOT NULL, progress integer NOT NULL DEFAULT 0, attempt integer NOT NULL DEFAULT 0,
  cancel_requested boolean NOT NULL DEFAULT false, exit_code integer, error_code text NOT NULL DEFAULT '',
  error_message text NOT NULL DEFAULT '', message text NOT NULL DEFAULT '', created_at timestamptz NOT NULL,
  started_at timestamptz, finished_at timestamptz, worker_heartbeat_at timestamptz
 );
+-- Upgrade existing schema-23 databases without changing task history.
+ALTER TABLE software_tasks DROP CONSTRAINT IF EXISTS software_tasks_operation_check;
+ALTER TABLE software_tasks ADD CONSTRAINT software_tasks_operation_check
+ CHECK (operation IN ('install','upgrade','repair','uninstall'));
 CREATE TABLE IF NOT EXISTS software_task_events (
  id bigserial PRIMARY KEY, task_id text NOT NULL REFERENCES software_tasks(id) ON DELETE CASCADE,
  event_type text NOT NULL, message text NOT NULL, created_at timestamptz NOT NULL
@@ -520,6 +524,6 @@ BEGIN
        AND COALESCE(o.payload_json->>'computeReleased','false') <> 'true';
   END IF;
 END $$;
-INSERT INTO schema_version(version, applied_at) VALUES (23, now())
+INSERT INTO schema_version(version, applied_at) VALUES (24, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;

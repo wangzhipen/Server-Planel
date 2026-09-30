@@ -215,3 +215,16 @@ func TestCompatibilityBooleanRegistryCoversPostgresSchema(t *testing.T) {
 		}
 	}
 }
+
+func TestSoftwareRepairIsSupportedByFreshAndUpgradedSchema(t *testing.T) {
+	for _, file := range []string{"../../internal/migration/postgres_schema.sql", "../../internal/migration/postgres_23_to_24.sql"} {
+		body, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		schema := string(body)
+		if !strings.Contains(schema, "DROP CONSTRAINT IF EXISTS software_tasks_operation_check") || !strings.Contains(schema, "CHECK (operation IN ('install','upgrade','repair','uninstall'))") {
+			t.Fatal("software repair has no compatible persisted operation constraint", file)
+		}
+	}
+}

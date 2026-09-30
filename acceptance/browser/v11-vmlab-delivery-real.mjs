@@ -144,16 +144,18 @@ try {
         try { await page.getByLabel(/选择软件|select software/i).selectOption(softwareId); } catch (error) { console.log("SOFTWARE_OPTION_IDS=" + JSON.stringify(await page.getByLabel(/选择软件|select software/i).locator("option").evaluateAll((nodes) => nodes.map((node) => node.value)))); throw error; }
         await page.getByText("INSTALLABLE", { exact: true }).waitFor({ timeout: 25000 });
         await page.getByLabel(/选择版本|select version/i).selectOption("system");
-        const createdPromise = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v8/software/tasks" && r.request().method() === "POST");
-        const startedPromise = page.waitForResponse((r) => /\/api\/v8\/software\/tasks\/[^/]+\/start$/.test(new URL(r.url()).pathname) && r.request().method() === "POST");
+        const createdPromise = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v8/software/tasks" && r.request().method() === "POST").catch(() => null);
+        const startedPromise = page.waitForResponse((r) => /\/api\/v8\/software\/tasks\/[^/]+\/start$/.test(new URL(r.url()).pathname) && r.request().method() === "POST").catch(() => null);
         await page.getByRole("button", { name: process.env.PANEL_ACCEPTANCE_BROKER_REPAIR ? /修复 Broker|repair broker/i : /安装|install/i }).first().click();
         await page.getByRole("dialog").getByRole("button", { name: /确认|confirm/i }).click();
         const response = await createdPromise;
+        if (!response) throw new Error("software create response was not received");
         const body = await response.json();
-        if (!response.ok() || body.task?.hostId !== vm.hostId || body.task?.softwareId !== softwareId) throw new Error("software task target mismatch");
+        if (!response.ok() || body.task?.hostId !== vm.hostId || body.task?.softwareId !== softwareId) throw new Error("software task target mismatch: "+JSON.stringify({status:response.status(),message:body.message,taskId:body.task?.id,hostId:body.task?.hostId,softwareId:body.task?.softwareId}));
         const taskId = body.task.id;
         console.log("SOFTWARE_INSTALL_ACCEPTED=" + JSON.stringify({ softwareId, taskId }));
-        if (!(await startedPromise).ok()) throw new Error("software start failed");
+        const started = await startedPromise;
+        if (!started?.ok()) throw new Error("software start failed");
         const deadline = Date.now() + 300000;
         let success = false;
         while (Date.now() < deadline) {
@@ -167,6 +169,16 @@ try {
         if (!(actual.installed || []).some((item) => (item.id || item.softwareId) === softwareId && item.installed)) throw new Error("Task success without software inventory");
         console.log("SOFTWARE_TASK_INVENTORY=PASS " + JSON.stringify({ softwareId, taskId }));
       }
+    }
+    if (process.env.PANEL_ACCEPTANCE_ENTRY_UPLOAD === "1") {
+      await page.goto(`${base}/app/hosts/${vm.hostId}/files`);
+      await page.getByRole("button", {name:/连接|connect/i}).first().click();
+      await page.waitForFunction(() => (document.querySelector("main")?.innerText || "").includes("/home/ubuntu"));
+      const data=Buffer.alloc(1024*1024,65);
+      const filename="panel-private-entry-upload-20260930.txt";
+      await page.locator('input[type="file"]').first().setInputFiles({name:filename,mimeType:"text/plain",buffer:data});
+      await page.getByRole("row").filter({hasText:filename}).waitFor({timeout:60000});
+      console.log("PRIVATE_ENTRY_1M_FILES_UPLOAD=PASS");
     }
     if (process.env.PANEL_ACCEPTANCE_MANAGED_PROJECT === "1") {
       const project = "my-delivery-site";
@@ -364,6 +376,10 @@ try {
       await page.waitForTimeout(3000);
     }
   }
+} catch (error) {
+  const current = browser.contexts()[0]?.pages()[0];
+  if (current) console.log("BROWSER_FAILURE_UI="+JSON.stringify({path:new URL(current.url()).pathname,buttons:await current.locator("main button").allTextContents(),dialogs:await current.getByRole("dialog").allTextContents()}));
+  throw error;
 } finally { await browser.close(); }
 
 
