@@ -108,7 +108,8 @@ func (s *Service) executeDatabaseRestore(ctx context.Context, actor hosts.User, 
 	if err = s.Repository.SaveRestoreJob(ctx, job); err != nil {
 		return job, task, err
 	}
-	safetyPlan, safetyPlanErr := s.PlanBackupAs(ctx, actor, PreflightRequest{Source: item.Source, StorageID: item.StorageID})
+	safetySource := databaseRestoreTargetSource(item.Source, plan.TargetDatabase)
+	safetyPlan, safetyPlanErr := s.PlanBackupAs(ctx, actor, PreflightRequest{Source: safetySource, StorageID: item.StorageID})
 	if safetyPlanErr != nil || !safetyPlan.CanExecute {
 		if safetyPlanErr == nil {
 			safetyPlanErr = ErrPreflightBlocked
@@ -116,7 +117,7 @@ func (s *Service) executeDatabaseRestore(ctx context.Context, actor hosts.User, 
 		return job, task, fmt.Errorf("pre-restore safety backup plan: %w", safetyPlanErr)
 	}
 	safety, _, safetyErr := s.CreateBackup(ctx, actor, CreateRequest{
-		Source: item.Source, PlanID: safetyPlan.ID, StorageID: item.StorageID,
+		Source: safetySource, PlanID: safetyPlan.ID, StorageID: item.StorageID,
 		Confirm: true, IdempotencyKey: "restore-safety:" + job.ID,
 	})
 	if safetyErr != nil {
@@ -168,4 +169,13 @@ func verifyArtifactFile(item Artifact) error {
 		return ErrChecksum
 	}
 	return nil
+}
+
+// Safety backups must preserve the database about to be overwritten, rather
+// than the database from which the original artifact was captured.
+func databaseRestoreTargetSource(source Source, target string) Source {
+	if source.Kind == SourceDatabase {
+		source.Database = target
+	}
+	return source
 }

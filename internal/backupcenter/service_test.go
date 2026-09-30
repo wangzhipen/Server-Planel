@@ -229,6 +229,11 @@ func TestDatabaseBackupAndRestoreUseTypedExecutor(t *testing.T) {
 	if job.State != RestoreSucceeded || job.TargetDatabase != "app_restore" || executor.restoreCalls != 1 || executor.verifyCalls != 1 {
 		t.Fatalf("database restore job=%#v executor=%#v", job, executor)
 	}
+	safety, err := service.GetArtifact(context.Background(), job.SafetyArtifactID)
+	if err != nil || safety.Source.Database != "app_restore" {
+		t.Fatalf("safety backup captured source instead of actual restore target: %#v err=%v", safety.Source, err)
+	}
+
 }
 
 func TestApplicationRestoreUsesSafetyArtifactAndTypedExecutor(t *testing.T) {

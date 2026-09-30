@@ -242,6 +242,13 @@ try {
       await page.getByRole("row").filter({hasText:filename}).waitFor({timeout:60000});
       console.log("PRIVATE_ENTRY_1M_FILES_UPLOAD=PASS");
     }
+    if (process.env.PANEL_ACCEPTANCE_GUEST_CAPACITY === "1") {
+      const terminal=await openGuestTerminal(page,base,vm.hostId);
+      for (const command of ["df -Pk /; free -b", "ss -ltn | grep -E ':(15432|5432) ' || true", "test -w /var/lib/server-panel/data/backups; printf 'backup_root_writable=%s\\n' $?; psql --version"]) {
+        const result=await runGuestTerminal(page,terminal,command);
+        console.log("GUEST_CAPACITY_DIAGNOSTIC="+JSON.stringify({exitCode:result.exitCode,output:result.output.slice(-2500)}));
+      }
+    }
     if (process.env.PANEL_ACCEPTANCE_PROJECT_DIAGNOSTIC === "1") {
       const terminal = await openGuestTerminal(page,base,vm.hostId);
       for (const command of [

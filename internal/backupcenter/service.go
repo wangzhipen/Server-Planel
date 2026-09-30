@@ -1153,7 +1153,7 @@ func (s *Service) RestorePlanWithTarget(ctx context.Context, actor hosts.User, a
 			plan.CanExecute = false
 		}
 		if plan.CanExecute {
-			if _, probeErr := s.DatabaseExecutor.Preflight(ctx, actor, item.Source); probeErr != nil {
+			if _, probeErr := s.DatabaseExecutor.Preflight(ctx, actor, databaseRestoreTargetSource(item.Source, targetDatabase)); probeErr != nil {
 				plan.Warnings = append(plan.Warnings, "目标数据库连接或执行器预检未通过: "+safeError(probeErr))
 				plan.CanExecute = false
 			}

@@ -166,7 +166,7 @@ func (e *RemoteDatabaseExecutor) Preflight(ctx context.Context, actor hosts.User
 	return map[string]string{"engine": cfg.engine, "port": strconv.Itoa(cfg.port), "detail": "数据库连接与版本探测通过"}, nil
 }
 
-func (e *RemoteDatabaseExecutor) Backup(ctx context.Context, actor hosts.User, source Source, destination string) (DatabaseBackupResult, error) {
+func (e *RemoteDatabaseExecutor) Backup(ctx context.Context, actor hosts.User, source Source, destination string) (result DatabaseBackupResult, resultErr error) {
 	cfg, err := e.sourceConfig(source)
 	if err != nil {
 		return DatabaseBackupResult{}, err
@@ -178,12 +178,20 @@ func (e *RemoteDatabaseExecutor) Backup(ctx context.Context, actor hosts.User, s
 	if err != nil {
 		return DatabaseBackupResult{}, err
 	}
-	remotePath := e.remotePath("backup")
+	remotePath, err := e.prepareRemotePath(ctx, actor, cfg, mode, "backup")
 	defer func() {
+		if remotePath == "" {
+			return
+		}
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		e.removeRemote(cleanupCtx, actor, cfg, mode, remotePath)
+		if cleanupErr := e.removeRemote(cleanupCtx, actor, cfg, mode, remotePath); cleanupErr != nil {
+			resultErr = errors.Join(resultErr, errors.New("database operation may have completed but private staging cleanup failed; verify before retry"))
+		}
 	}()
+	if err != nil {
+		return DatabaseBackupResult{}, err
+	}
 	request := protocol.DatabaseRequest{Action: "backup", Engine: cfg.engine, Port: cfg.port, AdminUsername: cfg.username, AdminPassword: cfg.password, Database: cfg.source.Database, BackupPath: remotePath}
 	if mode == "agent" {
 		if _, err = e.agentDatabaseRequest(ctx, actor, cfg, request); err != nil {
@@ -210,7 +218,7 @@ func (e *RemoteDatabaseExecutor) Backup(ctx context.Context, actor hosts.User, s
 	return DatabaseBackupResult{Size: size, Checksum: checksum, Format: "sql", Metadata: map[string]string{"engine": cfg.engine, "port": strconv.Itoa(cfg.port), "remoteMode": mode}}, nil
 }
 
-func (e *RemoteDatabaseExecutor) Restore(ctx context.Context, actor hosts.User, source Source, artifactPath, targetDatabase string) error {
+func (e *RemoteDatabaseExecutor) Restore(ctx context.Context, actor hosts.User, source Source, artifactPath, targetDatabase string) (resultErr error) {
 	cfg, err := e.sourceConfig(source)
 	if err != nil {
 		return err
@@ -231,12 +239,20 @@ func (e *RemoteDatabaseExecutor) Restore(ctx context.Context, actor hosts.User, 
 	if err != nil {
 		return err
 	}
-	remotePath := e.remotePath("restore")
+	remotePath, err := e.prepareRemotePath(ctx, actor, cfg, mode, "restore")
 	defer func() {
+		if remotePath == "" {
+			return
+		}
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		e.removeRemote(cleanupCtx, actor, cfg, mode, remotePath)
+		if cleanupErr := e.removeRemote(cleanupCtx, actor, cfg, mode, remotePath); cleanupErr != nil {
+			resultErr = errors.Join(resultErr, errors.New("database operation may have completed but private staging cleanup failed; verify before retry"))
+		}
 	}()
+	if err != nil {
+		return err
+	}
 	if mode == "agent" {
 		if err = e.uploadAgentFile(ctx, actor, source.HostID, remotePath, artifactPath); err != nil {
 			return err
@@ -276,8 +292,72 @@ func (e *RemoteDatabaseExecutor) VerifyRestore(ctx context.Context, actor hosts.
 	return err
 }
 
-func (e *RemoteDatabaseExecutor) remotePath(operation string) string {
-	return path.Join(defaultRemoteDatabaseBackupRoot, "v88-"+operation+"-"+uuid.NewString()+".sql")
+// Direct SSH staging belongs to the authenticated login user. Do not require
+// root access to /var/lib or grant a guest extra privileges for backup files.
+func (e *RemoteDatabaseExecutor) prepareRemotePath(ctx context.Context, actor hosts.User, cfg remoteDatabaseSource, mode, operation string) (string, error) {
+	if mode == "agent" {
+		return path.Join(defaultRemoteDatabaseBackupRoot, "v88-"+operation+"-"+uuid.NewString()+".sql"), nil
+	}
+	if e.Direct == nil || e.SSH == nil || e.HostKey == nil {
+		return "", ErrUnavailable
+	}
+	connection, err := e.Direct.Resolve(ctx, actor, cfg.source.HostID)
+	if err != nil {
+		return "", err
+	}
+	client, err := e.SSH.Connect(ctx, connection, e.HostKey)
+	if err != nil {
+		return "", err
+	}
+	defer client.Close()
+	files, err := client.OpenSFTP()
+	if err != nil {
+		return "", err
+	}
+	defer files.Close()
+	home, err := files.Getwd()
+	if err != nil {
+		return "", err
+	}
+	remote, err := privateDatabaseStagePath(home, uuid.NewString())
+	if err != nil {
+		return "", err
+	}
+	// mkdir without -p fails on collisions; umask protects the directory from
+	// its first creation, before a dump or credential-bearing SQL is written.
+	if _, statErr := files.Lstat(path.Dir(remote)); !os.IsNotExist(statErr) {
+		return "", ErrInvalid
+	}
+	if _, err = client.Run(ctx, "umask 077; mkdir -- "+shellQuote(path.Dir(remote))); err != nil {
+		// Return the known identity even if the mkdir response was lost so the
+		// caller performs bounded cleanup after its failure.
+		return remote, err
+	}
+	return remote, nil
+}
+
+func privateDatabaseStagePath(home, identity string) (string, error) {
+	if !path.IsAbs(home) || path.Clean(home) != home || home == "/" || len(home) > 1024 || strings.ContainsAny(home, "\x00\r\n") {
+		return "", ErrInvalid
+	}
+	id, err := uuid.Parse(identity)
+	if err != nil || id.String() != identity {
+		return "", ErrInvalid
+	}
+	return path.Join(home, ".server-panel-db-"+identity, "database.sql"), nil
+}
+
+func ownedPrivateDatabaseStage(remotePath string) bool {
+	if path.Base(remotePath) != "database.sql" {
+		return false
+	}
+	parent := path.Base(path.Dir(remotePath))
+	if !strings.HasPrefix(parent, ".server-panel-db-") {
+		return false
+	}
+	id := strings.TrimPrefix(parent, ".server-panel-db-")
+	parsed, err := uuid.Parse(id)
+	return err == nil && parsed.String() == id
 }
 
 func (e *RemoteDatabaseExecutor) agentDatabaseRequest(ctx context.Context, actor hosts.User, cfg remoteDatabaseSource, request protocol.DatabaseRequest) (protocol.DatabaseResponse, error) {
@@ -436,9 +516,6 @@ func (e *RemoteDatabaseExecutor) uploadDirectFile(ctx context.Context, actor hos
 		return err
 	}
 	defer sftpClient.Close()
-	if err = sftpClient.MkdirAll(defaultRemoteDatabaseBackupRoot); err != nil {
-		return err
-	}
 	return copyLocalToSFTP(ctx, sftpClient, source, remotePath)
 }
 
@@ -479,7 +556,7 @@ func copyLocalToSFTP(ctx context.Context, client *sftp.Client, source, remotePat
 		return err
 	}
 	defer localFile.Close()
-	remoteFile, err := client.OpenFile(remotePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC)
+	remoteFile, err := client.OpenFile(remotePath, os.O_CREATE|os.O_WRONLY|os.O_EXCL)
 	if err != nil {
 		return err
 	}
@@ -650,33 +727,53 @@ func sendAgentFileRequest(ctx context.Context, channel *agenttunnel.Channel, ses
 	}
 }
 
-func (e *RemoteDatabaseExecutor) removeRemote(ctx context.Context, actor hosts.User, cfg remoteDatabaseSource, mode, remotePath string) {
+type databaseStageRemover interface {
+	Remove(string) error
+	RemoveDirectory(string) error
+}
+
+func cleanupDatabaseStage(files databaseStageRemover, remotePath string) error {
+	fileErr := files.Remove(remotePath)
+	if os.IsNotExist(fileErr) {
+		fileErr = nil
+	}
+	var dirErr error
+	if ownedPrivateDatabaseStage(remotePath) {
+		dirErr = files.RemoveDirectory(path.Dir(remotePath))
+		if os.IsNotExist(dirErr) {
+			dirErr = nil
+		}
+	}
+	return errors.Join(fileErr, dirErr)
+}
+
+func (e *RemoteDatabaseExecutor) removeRemote(ctx context.Context, actor hosts.User, cfg remoteDatabaseSource, mode, remotePath string) error {
 	if remotePath == "" {
-		return
+		return nil
 	}
 	if mode == "agent" {
-		_ = e.withAgentFileChannel(ctx, actor, cfg.source.HostID, func(channel *agenttunnel.Channel, sessionID string) error {
+		return e.withAgentFileChannel(ctx, actor, cfg.source.HostID, func(channel *agenttunnel.Channel, sessionID string) error {
 			return sendAgentFileRequest(ctx, channel, sessionID, protocol.FileRequest{Action: "delete", Path: remotePath})
 		})
-		return
 	}
 	if e.Direct == nil || e.SSH == nil || e.HostKey == nil {
-		return
+		return ErrUnavailable
 	}
 	connection, err := e.Direct.Resolve(ctx, actor, cfg.source.HostID)
 	if err != nil {
-		return
+		return err
 	}
 	client, err := e.SSH.Connect(ctx, connection, e.HostKey)
 	if err != nil {
-		return
+		return err
 	}
 	defer client.Close()
-	sftpClient, err := client.OpenSFTP()
-	if err == nil {
-		_ = sftpClient.Remove(remotePath)
-		_ = sftpClient.Close()
+	files, err := client.OpenSFTP()
+	if err != nil {
+		return err
 	}
+	defer files.Close()
+	return cleanupDatabaseStage(files, remotePath)
 }
 
 func shellQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }

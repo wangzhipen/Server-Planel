@@ -831,14 +831,15 @@ func (s *Service) runRestoreTask(ctx context.Context, actor hosts.User, job Rest
 		if err = s.updateRestore(&job, RestoreBackingUpCurrent, "safety_backup", 15, CheckpointValidated, "创建恢复前安全备份"); err != nil {
 			return err
 		}
-		safetyPlan, planErr := s.PlanBackupAs(ctx, actor, PreflightRequest{Source: item.Source, StorageID: item.StorageID})
+		safetySource := databaseRestoreTargetSource(item.Source, job.TargetDatabase)
+		safetyPlan, planErr := s.PlanBackupAs(ctx, actor, PreflightRequest{Source: safetySource, StorageID: item.StorageID})
 		if planErr != nil || !safetyPlan.CanExecute {
 			if planErr == nil {
 				planErr = ErrPreflightBlocked
 			}
 			return fmt.Errorf("pre-restore safety backup plan: %w", planErr)
 		}
-		safety, _, err = s.createBackupSync(ctx, actor, CreateRequest{Source: item.Source, PlanID: safetyPlan.ID, StorageID: item.StorageID, Confirm: true, IdempotencyKey: "restore-safety:" + job.ID, ParentTaskID: job.TaskID})
+		safety, _, err = s.createBackupSync(ctx, actor, CreateRequest{Source: safetySource, PlanID: safetyPlan.ID, StorageID: item.StorageID, Confirm: true, IdempotencyKey: "restore-safety:" + job.ID, ParentTaskID: job.TaskID})
 		if err != nil {
 			return fmt.Errorf("pre-restore safety backup: %w", err)
 		}
