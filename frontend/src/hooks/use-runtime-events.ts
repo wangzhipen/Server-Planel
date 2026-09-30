@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 
 import { invalidateAsyncCache } from "./use-async";
+import { runtimeEventInvalidatesKey } from "@/lib/runtime-invalidation";
 
 export interface RuntimeEvent {
   type: string;
@@ -65,46 +66,7 @@ function setConnectionState(value: boolean) {
 }
 
 function invalidateForEvent(event: RuntimeEvent) {
-  const type = event.type.toLowerCase();
-  const host = event.hostId || "";
-  invalidateAsyncCache((key) => {
-    const value = key.toLowerCase();
-    if (host && value.includes(host.toLowerCase())) return true;
-    if (type.startsWith("host."))
-      return (
-        value.includes("host") ||
-        value.includes("workspace") ||
-        value.includes("dashboard")
-      );
-    if (type.startsWith("task."))
-      return (
-        value.includes("task") ||
-        value.includes("transfer") ||
-        value.includes("software") ||
-        value.includes("backup") ||
-        value.includes("deployment")
-      );
-    if (type.startsWith("software."))
-      return (
-        value.includes("software") ||
-        value.includes("catalog") ||
-        value.includes("compatibility")
-      );
-    if (type.startsWith("application."))
-      return value.includes("app") || value.includes("dashboard");
-    if (type.startsWith("deployment."))
-      return value.includes("deployment") || value.includes("task");
-    if (type.startsWith("backup.") || type.startsWith("restore."))
-      return (
-        value.includes("backup") ||
-        value.includes("restore") ||
-        value.includes("task")
-      );
-    if (type.startsWith("notification.")) return value.includes("notification");
-    if (type.startsWith("ai."))
-      return value.includes("ai") || value.includes("conversation");
-    return false;
-  });
+  invalidateAsyncCache((key) => runtimeEventInvalidatesKey(event,key));
 }
 
 function handleEvent(event: Event) {

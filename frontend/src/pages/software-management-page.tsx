@@ -266,6 +266,8 @@ export function SoftwareManagementPage({
   useTaskPolling({
     enabled: Boolean(host.hostId && ready && hasActiveTask),
     intervalMs: 3000,
+    hostId: host.hostId,
+    eventTypes: ["task.created", "task.progress", "task.completed", "task.failed", "task.cancelled"],
     onPoll: () => {
       tasks.reload();
       installed.reload();

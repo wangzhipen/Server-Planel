@@ -22,6 +22,7 @@ parser.add_argument("--configure-provider", action="store_true")
 parser.add_argument("--deploy-panel", default="")
 parser.add_argument("--deploy-executor", default="")
 parser.add_argument("--deploy-broker", default="")
+parser.add_argument("--deploy-admin", default="")
 parser.add_argument("--revision", type=int, default=24)
 parser.add_argument("--diagnose-runtime", action="store_true")
 parser.add_argument("--diagnose-network", action="store_true")
@@ -209,6 +210,19 @@ if args.deploy_panel:
     print("DEBUG_PANEL_SHA256=" + expected_hash)
 
 
+admin_remote = "/opt/server-panel/vmlab-debug-d952c0f6/r16-48cccd3/panel-admin"
+if args.deploy_admin:
+    if args.revision < 24 or args.revision > 99:
+        raise ValueError("debug revision outside controlled range")
+    admin_remote = "/opt/server-panel/vmlab-debug-d952c0f6/panel-admin-" + args.commit[:7]
+    data = open(args.deploy_admin, "rb").read()
+    with ssh.open_sftp() as files:
+        files.put(args.deploy_admin, admin_remote)
+        files.chmod(admin_remote, 0o700)
+    _, output, _ = ssh.exec_command("sha256sum " + admin_remote)
+    if output.read().decode().split()[0] != hashlib.sha256(data).hexdigest():
+        raise RuntimeError("admin tool transfer hash mismatch")
+
 class Forward(socketserver.BaseRequestHandler):
     def handle(self):
         channel = ssh.get_transport().open_channel(
@@ -239,8 +253,8 @@ password = ""
 try:
     command = ("bash -lc 'set -a; . /run/server-panel-vmlab-debug-d952c0f6/panel.env; "
                "set +a; export PANEL_ADMIN_USER=compose-acceptance-20260928 "
-               "PANEL_ADMIN_ACTION=reset-password; exec "
-               "/opt/server-panel/vmlab-debug-d952c0f6/r16-48cccd3/panel-admin'")
+               "PANEL_ADMIN_ACTION=reset-password; exec " +
+               admin_remote + "'")
     _, output, _ = ssh.exec_command(command)
     password = output.read().decode().strip()
     if output.channel.recv_exit_status() != 0 or not password:
