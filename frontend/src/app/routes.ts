@@ -405,7 +405,7 @@ export function aiContextFromPath(pathname: string, fallback: RouteKey): RouteKe
 }
 
 export function settingsSectionFromPath(pathname: string) {
-  const relative = appRelativePath(pathname);
+  const relative = appRelativePath(pathname).split(/[?#]/, 1)[0];
   const match = relative.match(/^\/settings(?:\/([^/]+))?/);
   const section = match?.[1];
   return section === "appearance" || section === "runtime" || section === "agent" || section === "ai" || section === "members" || section === "credentials" || section === "notifications" || section === "security" || section === "advanced" || section === "about" ? section : "general";

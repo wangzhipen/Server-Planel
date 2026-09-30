@@ -1,11 +1,13 @@
 """Run product browser checks through authenticated SSH; never persist secrets."""
 import argparse
 import getpass
+import hashlib
 import os
 import select
 import socketserver
 import subprocess
 import threading
+import re
 
 import paramiko
 
@@ -14,7 +16,10 @@ parser.add_argument("--browser", default="acceptance/browser/v11-vmlab-delivery-
 parser.add_argument("--commit", required=True)
 parser.add_argument("--vm-id", default="")
 parser.add_argument("--configure-provider", action="store_true")
+parser.add_argument("--deploy-panel", default="")
 args = parser.parse_args()
+if not re.fullmatch(r"[0-9a-f]{40}", args.commit):
+    raise ValueError("full source commit required")
 ssh = paramiko.SSHClient()
 ssh.load_system_host_keys()
 ssh.set_missing_host_key_policy(paramiko.RejectPolicy())
@@ -22,6 +27,28 @@ secret = getpass.getpass("SSH password for root@192.168.64.126: ")
 ssh.connect("192.168.64.126", username="root", password=secret,
             look_for_keys=False, allow_agent=False, timeout=10)
 secret = ""
+if args.deploy_panel:
+    directory = "/opt/server-panel/vmlab-debug-d952c0f6/r23-" + args.commit[:7] + "-taskstage-route"
+    _, output, _ = ssh.exec_command("mkdir -p " + directory)
+    if output.channel.recv_exit_status() != 0:
+        raise RuntimeError("debug directory creation failed")
+    with open(args.deploy_panel, "rb") as binary:
+        expected_hash = hashlib.file_digest(binary, "sha256").hexdigest() if hasattr(hashlib, "file_digest") else hashlib.sha256(binary.read()).hexdigest()
+    sftp = ssh.open_sftp()
+    try:
+        sftp.put(args.deploy_panel, directory + "/server-panel")
+        sftp.chmod(directory + "/server-panel", 0o755)
+        _, output, _ = ssh.exec_command("sha256sum " + directory + "/server-panel")
+        if output.read().decode().split()[0] != expected_hash:
+            raise RuntimeError("uploaded Panel hash mismatch")
+        with sftp.file("/run/systemd/system/server-panel-vmlab-debug-d952c0f6-panel.service.d/zzzzzz-vmlab-r23-taskstage-route.conf", "w") as config:
+            config.write("[Service]\nExecStart=\nExecStart=" + directory + "/server-panel\n")
+    finally:
+        sftp.close()
+    _, output, _ = ssh.exec_command("systemctl daemon-reload && systemctl restart server-panel-vmlab-debug-d952c0f6-panel.service")
+    if output.channel.recv_exit_status() != 0:
+        raise RuntimeError("isolated Panel restart failed")
+    print("DEBUG_PANEL_SHA256=" + expected_hash)
 
 
 class Forward(socketserver.BaseRequestHandler):

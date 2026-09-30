@@ -15,6 +15,8 @@ describe("route metadata and compatibility paths", () => {
     expect(settingsSectionFromPath(appPath("/settings"))).toBe("general");
     expect(settingsSectionFromPath(appPath("/settings/appearance"))).toBe("appearance");
     expect(settingsSectionFromPath(appPath("/settings/ai"))).toBe("ai");
+    expect(settingsSectionFromPath("/app/settings/ai?hostId=host-vm")).toBe("ai");
+    expect(settingsSectionFromPath("/app/settings/credentials?hostId=host-vm#form")).toBe("credentials");
     expect(APP_ROUTES.find((route) => route.key === "settings")?.path).toBe("/settings/general");
   });
 
