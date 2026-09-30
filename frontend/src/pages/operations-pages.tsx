@@ -1799,6 +1799,7 @@ export function ProductWebsitePage({
                 </CardTitle>
                 <CardDescription>
                   {t("core.websiteSecurityDescription")}
+                  {root.startsWith("/home/") && <span className="mt-2 block">{t("core.websiteHomeAccessDescription")}</span>}
                 </CardDescription>
               </CardHeader>
               <CardContent className="grid gap-3 md:grid-cols-5">

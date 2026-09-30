@@ -1753,6 +1753,8 @@ export const enUS: TranslationTree = {
     editWebsite: "Edit website",
     websiteSecurityDescription:
       "The backend validates site roots and proxy URLs; the browser never builds shell commands.",
+    websiteHomeAccessDescription:
+      "A directory under /home/login-user/www/ supports uploads through Files. Install POSIX ACL first. Confirmation grants only home traversal to the Nginx worker, preserves existing permissions and does not grant directory listing.",
     websitePortLabel: "Website listen port",
     websitePortPlaceholder: "Port (blank uses 80)",
     optionalProxy: "Optional HTTP/HTTPS proxy",

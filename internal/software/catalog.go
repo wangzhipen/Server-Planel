@@ -141,6 +141,7 @@ var catalog = []Software{
 	{ID: "docker", Name: "Docker Engine", Icon: "container", Category: "基础工具", Description: "容器运行时与构建工具。", DefaultVersion: "system", Versions: []string{"system", "28", "27", "26", "25", "24"}, Service: "docker", Website: "https://www.docker.com/"},
 	{ID: "go", Name: "Go", Icon: "runtime", Category: "运行环境", Description: "Go 编译器与工具链。", DefaultVersion: "system", Versions: []string{"system", "1.25", "1.24", "1.23"}, Website: "https://go.dev/"},
 	{ID: "bun", Name: "Bun", Icon: "runtime", Category: "运行环境", Description: "JavaScript 与 TypeScript 运行时工具链。", DefaultVersion: "system", Versions: []string{"system", "1.2", "1.1"}, Website: "https://bun.sh/"},
+	{ID: "acl", Name: "POSIX ACL", Icon: "tool", Category: "System tools", Description: "Scoped file access permissions for managed websites.", DefaultVersion: "system", Versions: []string{"system"}},
 	{ID: "git", Name: "Git", Icon: "tool", Category: "基础工具", Description: "分布式版本控制工具。", DefaultVersion: "system", Versions: []string{"system", "2.51", "2.50"}, Website: "https://git-scm.com/"},
 	{ID: "docker-compose", Name: "Docker Compose", Icon: "container", Category: "基础工具", Description: "Docker Compose 编排工具。", DefaultVersion: "system", Versions: []string{"system", "2.39", "2.38"}, Website: "https://docs.docker.com/compose/"},
 	{ID: "supervisor", Name: "Supervisor", Icon: "tool", Category: "基础工具", Description: "进程守护与管理工具。", DefaultVersion: "system", Versions: []string{"system", "4.2"}, Service: "supervisord", Website: "http://supervisord.org/"},
@@ -166,6 +167,10 @@ func init() {
 		item.OSVersions = []string{"all-supported-releases"}
 		item.SupportedArch = []string{"amd64", "x86_64", "arm64", "aarch64"}
 		item.Platforms = append([]string(nil), item.SupportedOS...)
+		if item.ID == "acl" {
+			item.SupportedOS = []string{"linux"}
+			item.Platforms = []string{"linux"}
+		}
 		item.Architectures = append([]string(nil), item.SupportedArch...)
 		item.Tags = catalogTags(item)
 		adapter, registered := PackageAdapterFor(item.ID)

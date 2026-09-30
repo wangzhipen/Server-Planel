@@ -1649,6 +1649,8 @@ export const zhCN = {
     editWebsite: "编辑网站",
     websiteSecurityDescription:
       "站点根目录和代理地址由后端安全规则校验，不在浏览器拼接 shell 命令。",
+    websiteHomeAccessDescription:
+      "使用 /home/登录用户/www/ 下的目录可直接在文件管理中上传网页。需先安装 POSIX ACL；确认操作后，仅向 Nginx 工作进程授予 home 遍历权限，保留已有权限，不开放目录读取。",
     websitePortLabel: "站点监听端口",
     websitePortPlaceholder: "端口（留空默认 80）",
     optionalProxy: "可选 HTTP/HTTPS 代理",

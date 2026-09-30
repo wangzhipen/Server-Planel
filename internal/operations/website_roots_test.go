@@ -33,3 +33,18 @@ func TestManagedWebsiteRootPreparationPreservesExistingDataAndOwnership(t *testi
 		t.Fatal("existing content or permissions changed")
 	}
 }
+
+func TestWebsiteStagingAndPermissionsPreserveMaskAndRollback(t *testing.T) {
+	command, err := websiteCommand(protocol.OperationRequest{Area: "website", Action: "update", Domain: "vm.example.test", Root: "/home/ubuntu/www/vm", Confirm: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, required := range []string{"$(mktemp ", "trap cleanup EXIT", "setfacl -n -m", "getfacl -p", `grep -q "^user:$worker:"`, `setfacl --restore="$aclBackup"`, `"$aclAfter"`} {
+		if !strings.Contains(command, required) {
+			t.Fatalf("missing safe staging/ACL boundary: %s", required)
+		}
+	}
+	if strings.Contains(command, "setfacl -m ") || strings.Contains(command, ".$$.conf") {
+		t.Fatal("mask recalculation or predictable temporary filename")
+	}
+}

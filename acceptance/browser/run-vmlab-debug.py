@@ -25,6 +25,7 @@ parser.add_argument("--diagnose-runtime", action="store_true")
 parser.add_argument("--diagnose-network", action="store_true")
 parser.add_argument("--configure-vm-forwarding", action="store_true")
 parser.add_argument("--test-vmlab", default="")
+parser.add_argument("--test-operations", default="")
 args = parser.parse_args()
 if not re.fullmatch(r"[0-9a-f]{40}", args.commit):
     raise ValueError("full source commit required")
@@ -60,6 +61,15 @@ if args.test_vmlab:
     print(output.read().decode() + errors.read().decode())
     if output.channel.recv_exit_status() != 0:
         raise RuntimeError("Linux targeted VM tests failed")
+if args.test_operations:
+    remote = "/opt/server-panel/vmlab-debug-d952c0f6/website-operations-test-" + args.commit[:7]
+    with ssh.open_sftp() as files:
+        files.put(args.test_operations, remote)
+        files.chmod(remote, 0o700)
+    _, output, errors = ssh.exec_command(remote + " -test.run 'TestWebsiteACLDoesNotExpose|TestWebsiteTransactionRestores' -test.v")
+    print(output.read().decode() + errors.read().decode())
+    if output.channel.recv_exit_status() != 0:
+        raise RuntimeError("Linux Website transaction/ACL tests failed")
 if args.diagnose_network:
     _, output, _ = ssh.exec_command("virsh -c qemu:///system net-list --all; virsh -c qemu:///system net-dumpxml spvm-00e967256099; sysctl net.ipv4.ip_forward; ip -4 route; iptables -S FORWARD; iptables -S LIBVIRT_FWI; iptables -S LIBVIRT_FWO; iptables -t nat -S POSTROUTING; curl -4 -IL --connect-timeout 5 --max-time 12 https://archive.ubuntu.com/ubuntu/dists/noble/Release 2>&1 | tail -n 7")
     print(output.read().decode())

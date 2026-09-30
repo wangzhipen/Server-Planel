@@ -350,6 +350,7 @@ var packageAdapterRegistry = map[string]PackageAdapter{
 	"docker":         {ID: "apt-yum-docker", Kind: AdapterPackageManager, Operations: []string{"install", "upgrade", "uninstall", "repair"}, HealthChecks: []string{"inventory", "service", "runtime"}},
 	"go":             {ID: "apt-yum-go", Kind: AdapterPackageManager, Operations: []string{"install", "upgrade", "uninstall", "repair"}, HealthChecks: []string{"inventory"}},
 	"bun":            {ID: "bun-package", Kind: AdapterPackageManager, Operations: []string{"install", "upgrade", "uninstall", "repair"}, HealthChecks: []string{"inventory"}},
+	"acl":            {ID: "apt-yum-acl", Kind: AdapterPackageManager, Operations: []string{"install", "upgrade", "uninstall", "repair"}, HealthChecks: []string{"inventory"}},
 	"git":            {ID: "apt-yum-git", Kind: AdapterPackageManager, Operations: []string{"install", "upgrade", "uninstall", "repair"}, HealthChecks: []string{"inventory"}},
 	"docker-compose": {ID: "compose-plugin", Kind: AdapterPackageManager, Operations: []string{"install", "upgrade", "uninstall", "repair"}, HealthChecks: []string{"inventory", "runtime"}},
 	"supervisor":     {ID: "apt-yum-supervisor", Kind: AdapterPackageManager, Operations: []string{"install", "upgrade", "uninstall", "repair"}, HealthChecks: []string{"inventory", "service"}},

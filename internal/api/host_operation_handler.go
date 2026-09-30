@@ -75,6 +75,8 @@ func writeHostOperationError(c *gin.Context, err error) {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host operation denied"})
 	case errors.Is(err, hostoperations.ErrConfirmation), errors.Is(err, hostoperations.ErrInvalidRequest):
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid host operation request"})
+	case errors.Is(err, hostoperations.ErrWebsiteACL):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "请先通过软件中心安装 POSIX ACL；网站只向 Nginx 工作进程授予 home 目录的遍历权限，不开放目录读取权限。"})
 	case errors.Is(err, hostoperations.ErrUnavailable):
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "host operation unavailable"})
 	default:

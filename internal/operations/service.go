@@ -23,6 +23,7 @@ var (
 	ErrInvalidRequest = errors.New("operation request is invalid")
 	ErrConfirmation   = errors.New("operation confirmation is required")
 	ErrUnavailable    = errors.New("host operation is unavailable")
+	ErrWebsiteACL     = errors.New("home website requires POSIX ACL software")
 )
 
 type Service struct {
@@ -244,6 +245,9 @@ func (s *Service) runDirect(ctx context.Context, user hosts.User, host hosts.Hos
 	processes, ports := structuredOperation(request.Area, request.Action, output)
 	result := Result{Area: request.Area, Action: request.Action, Output: output, Source: "direct", Processes: processes, Ports: ports}
 	if err != nil {
+		if request.Area == "website" && strings.Contains(output, "install POSIX ACL through Software before using a home website") {
+			return result, ErrWebsiteACL
+		}
 		// `systemctl status` deliberately exits non-zero for an inactive or
 		// failed unit. Preserve that diagnostic as a successful read so callers
 		// can render the real service state instead of misclassifying it as an
@@ -531,17 +535,18 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 			prepareRoot = "root=" + shellQuote(request.Root) + "; if [ \"$(readlink -m -- \"$root\")\" != \"$root\" ]; then echo 'website root contains a symlink or unexpected path' >&2; exit 1; fi; "
 			if strings.HasPrefix(request.Root, "/home/") {
 				// Never elevate creation of paths controlled by the login user.
-				prepareRoot += "home=$(getent passwd \"$(id -u)\" | cut -d: -f6); case \"$root\" in \"$home/www/\"*) ;; *) echo 'website root is outside the authenticated home' >&2; exit 1 ;; esac; mkdir -p -- \"$root\"; test -d \"$root\"; "
+				prepareRoot += "home=$(getent passwd \"$(id -u)\" | cut -d: -f6); case \"$root\" in \"$home/www/\"*) ;; *) echo 'website root is outside the authenticated home' >&2; exit 1 ;; esac; mkdir -p -- \"$root\"; test -d \"$root\"; worker=$(ps -C nginx -o user= | awk '$1 != \"root\" {print $1; exit}'); case \"$worker\" in www-data|nginx) ;; *) echo 'website worker identity unavailable' >&2; exit 1 ;; esac; command -v setfacl >/dev/null || { echo 'install POSIX ACL through Software before using a home website' >&2; exit 1; }; getfacl -p -- \"$home\" > \"$aclBackup\"; if ! getfacl -cp -- \"$home\" | grep -q \"^user:$worker:\"; then setfacl -n -m \"u:$worker:--x\" -- \"$home\"; aclChanged=1; aclAfter=$(getfacl -p -- \"$home\"); fi; sudo -n -u \"$worker\" test -x \"$root\" || { echo 'website worker traversal denied by existing permissions' >&2; exit 1; }; "
 			}
 		}
-		tmp := "/tmp/server-panel-" + slug + ".$$.conf"
-		backup := "/tmp/server-panel-" + slug + ".$$.bak"
+		tmp := "/tmp/server-panel-" + slug + ".XXXXXX.conf"
+		backup := "/tmp/server-panel-" + slug + ".XXXXXX.bak"
 		rollback := `if [ "$had" = 1 ]; then sudo -n cp -- "$backup" "$target"; else sudo -n rm -f -- "$target"; fi`
 		// Stage the candidate, retain the previous file/link, validate the
 		// complete nginx configuration, and reload only after validation. Any
 		// validation or reload failure restores the previous site and removes
 		// this operation's staging files.
-		command := "set -eu; " + prepareRoot + "tmp=" + shellQuote(tmp) + "; backup=" + shellQuote(backup) + "; target=" + shellQuote(fileName) + "; had=0; if sudo -n test -e \"$target\"; then sudo -n cp -- \"$target\" \"$backup\"; had=1; fi; printf '%s' " + shellQuote(content) + " > \"$tmp\"; sudo -n cp -- \"$tmp\" \"$target\"; if ! sudo -n nginx -t; then " + rollback + "; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; if ! sudo -n systemctl reload nginx; then " + rollback + "; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; rm -f -- \"$tmp\" \"$backup\""
+		cleanup := `cleanup() { rc=$?; trap - EXIT; if [ "$rc" != 0 ] && [ "$aclChanged" = 1 ] && [ "$(getfacl -p -- "$home")" = "$aclAfter" ]; then if ! setfacl --restore="$aclBackup"; then echo 'website ACL rollback failed' >&2; rc=1; fi; fi; rm -f -- "$tmp"; if [ -n "$backup" ]; then rm -f -- "$backup"; fi; if [ -n "$aclBackup" ]; then rm -f -- "$aclBackup"; fi; exit "$rc"; }; trap cleanup EXIT; `
+		command := "set -eu; backup=; aclBackup=; aclChanged=0; aclAfter=; home=; tmp=$(mktemp " + shellQuote(tmp) + "); " + cleanup + "backup=$(mktemp " + shellQuote(backup) + "); aclBackup=$(mktemp " + shellQuote(backup) + "); " + prepareRoot + "target=" + shellQuote(fileName) + "; had=0; if sudo -n test -e \"$target\"; then sudo -n cp -- \"$target\" \"$backup\"; had=1; fi; printf '%s' " + shellQuote(content) + " > \"$tmp\"; sudo -n cp -- \"$tmp\" \"$target\"; if ! sudo -n nginx -t; then " + rollback + "; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; if ! sudo -n systemctl reload nginx; then " + rollback + "; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; rm -f -- \"$tmp\" \"$backup\""
 		return command, nil
 	case "enable":
 		return "sudo -n test -f " + shellQuote(fileName) + " && sudo -n nginx -t && sudo -n systemctl reload nginx", nil

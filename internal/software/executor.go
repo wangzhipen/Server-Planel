@@ -567,6 +567,7 @@ func packageCommandVersion(operation, softwareID, version string) (string, error
 		"go":             "golang",
 		"bun":            "bun",
 		"git":            "git",
+		"acl":            "acl",
 		"docker-compose": "docker-compose-plugin",
 		"supervisor":     "supervisor",
 		"pm2":            "pm2",
@@ -674,6 +675,7 @@ type directInventoryPackageSet struct {
 }
 
 var directInventoryPackages = map[string]directInventoryPackageSet{
+	"acl":            {Debian: []string{"acl"}, RPM: []string{"acl"}, Alpine: []string{"acl"}},
 	"apache":         {Debian: []string{"apache2"}, RPM: []string{"httpd"}, Alpine: []string{"apache2"}},
 	"openresty":      {Debian: []string{"openresty"}, RPM: []string{"openresty"}, Alpine: []string{"openresty"}},
 	"php":            {Debian: []string{"php", "php-fpm"}, RPM: []string{"php", "php-fpm"}, Alpine: []string{"php", "php-fpm"}},

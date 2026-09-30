@@ -76,7 +76,8 @@ try {
         "df -B1 /; free -m; ip -4 route show default",
         "getent ahostsv4 archive.ubuntu.com | head -n 2; curl -4 -IL --connect-timeout 5 --max-time 12 https://archive.ubuntu.com/ubuntu/dists/noble/Release 2>&1 | tail -n 7",
         "curl -4 -IL --connect-timeout 5 --max-time 12 http://archive.ubuntu.com/ubuntu/dists/noble/Release 2>&1 | tail -n 7",
-        "grep -h '^URIs:' /etc/apt/sources.list.d/ubuntu.sources; sudo -n true; printf 'sudo_status=%s\\n' \"$?\""
+        "grep -h '^URIs:' /etc/apt/sources.list.d/ubuntu.sources; sudo -n true; printf 'sudo_status=%s\\n' \"$?\"",
+        "stat -c '%a %U %G %n' /home/ubuntu /home/ubuntu/www /home/ubuntu/www/vm-delivery; sudo -n nginx -t; sudo -n tail -n 8 /var/log/nginx/error.log"
       ];
       for (let index = 0; index < commands.length; index++) console.log("GUEST_DIAGNOSTIC_" + index + "=" + JSON.stringify(await runGuestTerminal(page, terminal, commands[index], 30000)));
     }
@@ -88,7 +89,7 @@ try {
     }
     if (process.env.PANEL_ACCEPTANCE_INSTALL_SOFTWARE) {
       const softwareId = process.env.PANEL_ACCEPTANCE_INSTALL_SOFTWARE;
-      if (!["nginx", "mariadb", "postgresql", "docker", "docker-compose"].includes(softwareId)) throw new Error("software outside delivery prerequisite list");
+      if (!["acl", "nginx", "mariadb", "postgresql", "docker", "docker-compose"].includes(softwareId)) throw new Error("software outside delivery prerequisite list");
       const inventory = await read(`/api/v8/software/installed?hostId=${vm.hostId}`);
       if ((inventory.installed || []).some((item) => (item.id || item.softwareId) === softwareId && item.installed)) {
         console.log("SOFTWARE_PREREQUISITE_ALREADY_INSTALLED=" + softwareId);
