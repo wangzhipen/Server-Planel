@@ -192,6 +192,7 @@ schema:
     fields:
       success: boolean
       task: object
+      stages: object[]
   V8TaskLogs:
     fields:
       success: boolean

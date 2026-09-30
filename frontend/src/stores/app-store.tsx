@@ -3,7 +3,7 @@ import { appPath, appRelativePath } from "@/app/routes";
 
 const HOST_STORAGE_KEY = "server-panel-selected-host";
 const HOST_SECTIONS = new Set(["monitor", "terminal", "files", "transfers", "services", "processes", "ports", "software", "cron", "network", "docker", "compose", "websites", "database", "backups", "diagnostic", "remote-desktop"]);
-const GLOBAL_HOST_CONTEXT_ROUTES = new Set(["remote-desktop", "vmlab"]);
+const GLOBAL_HOST_CONTEXT_ROUTES = new Set(["remote-desktop", "vmlab", "apps", "settings"]);
 
 export interface HostContextResetDetail { previousHostId: string; currentHostId: string; status?: number; }
 export interface SetHostOptions { syncUrl?: boolean; }
@@ -132,5 +132,5 @@ function syncHostUrl(hostId: string) {
 export function preservesGlobalHostContextRoute(pathname: string) {
   const relative = appRelativePath(pathname);
   const globalSection = relative.match(/^\/([^/]+)$/);
-  return Boolean(globalSection && GLOBAL_HOST_CONTEXT_ROUTES.has(globalSection[1]));
+  return relative.startsWith("/settings/") || Boolean(globalSection && GLOBAL_HOST_CONTEXT_ROUTES.has(globalSection[1]));
 }

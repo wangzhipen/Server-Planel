@@ -253,7 +253,7 @@ func (s *Service) runDeleteOperation(ctx context.Context, actor hosts.User, task
 		}
 		stopped, stopErr := s.Executor.Call(ctx, ExecutorRequest{Operation: ExecutorStop, InstanceID: instance.ID})
 		if errors.Is(stopErr, context.DeadlineExceeded) || errors.Is(stopErr, ErrExecutorUnavailable) || (stopErr == nil && stopped.Success && strings.EqualFold(stopped.State, "running")) {
-			if err := stage(2, "等待客户机正常关闭", "running", "关机已请求，正在继续核实实际状态；确认停止后将自动完成删除，不会强制断电", 35); err != nil {
+			if err := stage(2, "等待客户机正常关闭", "running", "关机结果尚未确认，正在核实实际状态；确认停止后将自动完成删除，不会强制断电", 35); err != nil {
 				return err
 			}
 			stopped, stopErr = s.waitForDeleteShutdown(ctx, instance.ID, 2*time.Minute, 2*time.Second)

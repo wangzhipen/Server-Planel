@@ -1,0 +1,145 @@
+import { createRequire } from "node:module";
+import path from "node:path";
+const require = createRequire(import.meta.url);
+const { chromium } = require(require.resolve("playwright", { paths: [path.resolve("frontend")] }));
+const base = process.env.PANEL_ACCEPTANCE_BASE_URL || "http://127.0.0.1:33001";
+const password = process.env.PANEL_ACCEPTANCE_ADMIN_PASSWORD;
+if (!password) throw new Error("temporary administrator credential missing");
+const browser = await chromium.launch({ headless: true, executablePath: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" });
+try {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const read = async (url) => {
+    const response = await page.request.get(base + url);
+    if (response.status() !== 200) throw new Error(`read ${url} HTTP ${response.status()}`);
+    return response.json();
+  };
+  await page.goto(base + "/login");
+  await page.locator('input[name="username"], input[autocomplete="username"], input:not([type])').first().fill(process.env.PANEL_ACCEPTANCE_ADMIN_USER);
+  await page.locator('input[type="password"]').fill(password);
+  await page.getByRole("button", { name: /登录|登陆|sign in|login/i }).first().click();
+  await page.waitForURL(/\/app/, { timeout: 20000 });
+  const identity = await read("/api/v8/runtime");
+  const runtime = identity.runtime || identity;
+  if ((runtime.buildCommit || runtime.commit) !== process.env.PANEL_ACCEPTANCE_EXPECT_COMMIT) throw new Error("runtime commit mismatch");
+  console.log("LOGIN=PASS RUNTIME_COMMIT=" + process.env.PANEL_ACCEPTANCE_EXPECT_COMMIT);
+  if (process.env.PANEL_ACCEPTANCE_VM_ID) {
+    const instances = await read("/api/v8/vmlab/instances");
+    const vm = instances.instances.find((v) => v.id === process.env.PANEL_ACCEPTANCE_VM_ID);
+    if (!vm) throw new Error("test instance missing");
+    console.log("INSTANCE=" + JSON.stringify({ id: vm.id, name: vm.name, state: vm.state, hostId: vm.hostId }));
+    if (process.env.PANEL_ACCEPTANCE_ROUTE_DIAGNOSTIC === "1") {
+      await page.goto(base + "/app/settings/ai");
+      for (let n = 0; n < 5; n++) {
+        await page.waitForTimeout(1000);
+        console.log("SETTINGS_ROUTE_DIAGNOSTIC=" + JSON.stringify({ path: new URL(page.url()).pathname, providerFormCount: await page.getByTestId("provider-form").count() }));
+      }
+    }
+    if (process.env.PANEL_ACCEPTANCE_MODULE_DIAGNOSTICS === "1") {
+      let providers = await read("/api/v8/ai/providers");
+      if (!providers.providers?.length && process.env.PANEL_ACCEPTANCE_PROVIDER_KEY) {
+        await page.goto(base + "/app/settings/ai");
+
+        const form = page.getByTestId("provider-form");
+        await form.locator("input").nth(0).fill("VM Lab Lingyun acceptance");
+        await form.locator('input[type="url"]').fill("https://api.lingyunapi.xyz/v1");
+        await form.getByLabel(/模型|model/i).fill("gpt-5.5");
+        await form.locator('input[type="password"]').fill(process.env.PANEL_ACCEPTANCE_PROVIDER_KEY);
+        const providerRequests = [];
+        page.on("request", (r) => { if (r.url().includes("/ai/providers")) providerRequests.push({ method: r.method(), path: new URL(r.url()).pathname }); });
+        const saved = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v8/ai/providers" && r.request().method() === "POST", { timeout: 15000 }).catch(() => null);
+        await form.locator('button[type="submit"]').click();
+        const response = await saved;
+        if (!response) {
+          const validity = await form.locator("input").evaluateAll((inputs) => inputs.map((input) => ({ type: input.type, valid: input.validity.valid, empty: !input.value })));
+          throw new Error("Provider form did not submit: " + JSON.stringify({ providerRequests, validity }));
+        }
+        if (!response.ok()) throw new Error(`Provider save HTTP ${response.status()}`);
+        providers = await read("/api/v8/ai/providers");
+        console.log("PROVIDER_PRODUCT_CONFIGURATION=PASS");
+      }
+      console.log("AI_PROVIDERS=" + JSON.stringify((providers.providers || []).map((p) => ({ id: p.id, name: p.name, enabled: p.enabled, model: p.model }))));
+      await page.goto(`${base}/app/hosts/${vm.hostId}/overview`);
+      await page.getByRole("button", { name: /打开 AI|open ai|打开.*助手|AI 助手/i }).first().click();
+      const panel = page.getByRole("dialog").filter({ has: page.locator("textarea") });
+      await panel.waitFor({ state: "visible", timeout: 15000 });
+      console.log("AI_CONTEXT_UI=" + (await panel.innerText()).slice(0, 1200));
+      console.log("AI_HOST_SELECTOR=" + await panel.locator("select").first().inputValue());
+      if (await panel.locator("select").first().inputValue() !== vm.hostId) throw new Error("AI host context mismatch");
+      if (providers.providers?.length) {
+        await page.waitForTimeout(2500);
+        const providerId = providers.providers[0].id;
+        await panel.locator("select").nth(1).selectOption(providerId);
+        const prompt = "请只读查询当前虚拟机的实际 CPU 状态，说明当前主机名称和查询结果，不进行任何写操作。";
+        await panel.locator("textarea").fill(prompt);
+        const requestPromise = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/v8/ai/chat");
+        const responsePromise = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v8/ai/chat", { timeout: 120000 });
+        const started = Date.now();
+        await panel.locator('button[type="submit"]').click();
+        const request = await requestPromise;
+        const input = request.postDataJSON();
+        if (input.hostId !== vm.hostId) throw new Error("chat targets wrong Host");
+        await panel.getByText(prompt, { exact: true }).waitFor({ timeout: 2000 });
+        console.log("AI_IMMEDIATE_FEEDBACK_MS=" + (Date.now() - started));
+        await responsePromise;
+        await panel.locator('textarea:not([disabled])').waitFor({ timeout: 180000 });
+        console.log("AI_RESPONSE_UI=" + (await panel.innerText()).slice(-2000));
+      }
+      await panel.getByRole("button", { name: /关闭.*窗|close.*window/i }).click();
+      for (const module of ["database", "backups", "websites", "apps"]) {
+        await page.goto(`${base}/app/${module}?hostId=${vm.hostId}`);
+        await page.waitForTimeout(1000);
+        console.log("MODULE_UI_" + module.toUpperCase() + "=" + (await page.locator("main").innerText()).slice(0, 1000));
+      }
+    }
+  } else {
+    const capacity = await read("/api/v8/vmlab/capacity");
+    console.log("CAPACITY=" + JSON.stringify(capacity.capacity));
+    await page.goto(base + "/app/vmlab");
+    const name = "delivery-" + new Date().toISOString().slice(0, 10).replaceAll("-", "");
+    const previous = await read("/api/v8/vmlab/instances");
+    if (previous.instances.some((v) => v.name === name)) throw new Error("delivery instance already exists; reuse instead of creating again");
+    const form = page.locator('form').filter({ has: page.locator('input[pattern="[a-z][a-z0-9-]{1,39}"]') });
+    await form.waitFor();
+    const inputs = form.locator("input");
+    await inputs.nth(0).fill(name);
+    await inputs.nth(2).fill("1");
+    await inputs.nth(3).fill("1");
+    await inputs.nth(4).fill("4");
+    const selects = form.locator("select");
+    const image = selects.nth(0);
+    await image.locator('option[value]:not([value=""])').first().waitFor({ state: "attached", timeout: 20000 });
+    const imageId = await image.locator("option").evaluateAll((options) => options.find((o) => o.value && /ubuntu/i.test(o.textContent))?.value);
+    if (!imageId) throw new Error("verified Ubuntu image unavailable");
+    await image.selectOption(imageId);
+    await selects.nth(1).selectOption("vmlab-debug-d952c0f6");
+    const keyId = await selects.nth(2).locator("option").evaluateAll((options) => options.find((o) => o.value)?.value);
+    if (!keyId) throw new Error("SSH credential unavailable");
+    await selects.nth(2).selectOption(keyId);
+    const accepted = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v8/vmlab/instances" && r.request().method() === "POST");
+    await form.locator('button[type="submit"]').click();
+    const response = await accepted;
+    const payload = await response.json();
+    if (!response.ok() || payload.success !== true) throw new Error(`create HTTP ${response.status()}: ${payload.error || payload.message || "rejected"}`);
+    const vm = payload.instance;
+    const taskId = payload.taskId || payload.task?.id;
+    console.log("CREATE_ACCEPTED=" + JSON.stringify({ id: vm.id, name, taskId }));
+    for (let n = 0; n < 100; n++) {
+      const result = await read(`/api/v8/tasks/${taskId}`);
+      const task = result.task;
+      if (["failed", "cancelled", "interrupted"].includes(task.status)) throw new Error(`create ${task.status}: ${task.errorMessage || task.message}`);
+      if (task.status === "success") {
+        const result = await read("/api/v8/vmlab/instances");
+        const actual = result.instances.find((v) => v.id === vm.id);
+        if (actual?.state !== "ready" || !actual.hostId) throw new Error("Task success without verified ready Host");
+        console.log("CREATE_READY=" + JSON.stringify({ id: actual.id, name, hostId: actual.hostId, ipv4: actual.ipv4 }));
+        break;
+      }
+      if (n % 5 === 0) console.log("CREATE_STAGE=" + JSON.stringify({ status: task.status, message: task.message }));
+      if (n === 99) throw new Error("create readiness timeout");
+      await page.waitForTimeout(3000);
+    }
+  }
+} finally { await browser.close(); }
+
+
+

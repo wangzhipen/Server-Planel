@@ -54,6 +54,7 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
   const { toast } = useToast();
   const { setSelectedHostId } = useAppStore();
   const [activeTask, setActiveTask] = useState<TaskRecord>();
+  const [taskStages, setTaskStages] = useState<{ taskId: string; items: Array<{ sequence: number; name: string; status: string; message: string }> }>({ taskId: "", items: [] });
   const [busyImage, setBusyImage] = useState<string>();
   const [taskAction, setTaskAction] = useState<"cancel" | "retry">();
   const [taskError, setTaskError] = useState<string>();
@@ -120,6 +121,10 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
         const next = taskRecord(response.task);
         if (live && next) {
           setActiveTask(next);
+          setTaskStages({ taskId: next.id, items: Array.isArray(response.stages) ? response.stages.map((value: unknown) => {
+            const stage = record(value);
+            return { sequence: Number(stage.sequence), name: String(stage.name || ""), status: String(stage.status || ""), message: String(stage.message || "") };
+          }).filter((stage) => Number.isFinite(stage.sequence) && stage.name).sort((a, b) => a.sequence - b.sequence) : [] });
           if (["success", "failed", "cancelled", "interrupted"].includes(next.status)) {
             images.reload();
             instances.reload();
@@ -537,6 +542,7 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
         <CardHeader className="pb-2"><div className="flex flex-wrap items-start justify-between gap-3"><div><CardTitle className="flex items-center gap-2 text-base"><Download className="h-4 w-4" />{isCreateTask || isPowerTask || isDeleteTask ? t("vmlab.taskRunning") : t("vmlab.downloading")}</CardTitle><CardDescription>{activeTask.name || `${t("vmlab.task")}: ${activeTask.id}`}</CardDescription></div><div className="flex gap-2">{["queued", "running", "cancelling"].includes(activeTask.status) && (!isCreateTask && !isPowerTask && !isDeleteTask || activeTask.status === "queued") && <Button size="sm" variant="outline" onClick={() => void cancelTask()} disabled={Boolean(taskAction) || activeTask.status === "cancelling"}><X className="h-4 w-4" />{taskAction === "cancel" ? t("vmlab.cancelling") : t("vmlab.cancel")}</Button>}{["failed", "interrupted", "cancelled"].includes(activeTask.status) && isImageDownloadTask && <Button size="sm" variant="outline" onClick={() => void retryTask()} disabled={Boolean(taskAction)}><RotateCw className="h-4 w-4" />{taskAction === "retry" ? t("vmlab.retrying") : t("vmlab.retry")}</Button>}</div></div></CardHeader>
         <CardContent>
           <div className="flex items-center justify-between gap-3 text-sm"><span>{activeTask.message || activeTask.status}</span><Badge variant={activeTask.status === "success" ? "success" : activeTask.status === "failed" ? "danger" : "secondary"}>{activeTask.status}</Badge></div>
+          {taskStages.taskId === activeTask.id && taskStages.items.length > 0 && <ol className="mt-3 space-y-2" aria-live="polite">{taskStages.items.map((stage) => <li key={stage.sequence} className="rounded-md border p-2 text-sm"><div className="flex items-center justify-between gap-2"><span>{stage.name}</span><Badge variant={stage.status === "success" ? "success" : stage.status === "failed" ? "danger" : "secondary"}>{stage.status}</Badge></div>{stage.message && <p className="mt-1 text-xs text-muted-foreground">{stage.message}</p>}</li>)}</ol>}
           {activeTask.progress > 0 && <><div className="mt-3 h-2 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary transition-[width]" style={{ width: `${activeTask.progress}%` }} /></div><p className="mt-1 text-right text-xs text-muted-foreground">{activeTask.progress}%</p></>}
           {activeTask.progress === 0 && <p className="mt-2 text-xs text-muted-foreground">{t("vmlab.taskProgressUnknown")}</p>}
           {activeTask.status === "success" && <p className="mt-2 flex items-center gap-2 text-sm text-emerald-700"><CheckCircle2 className="h-4 w-4" />{t("vmlab.verified")}</p>}

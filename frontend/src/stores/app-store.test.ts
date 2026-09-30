@@ -18,6 +18,10 @@ describe("central host context reconciliation", () => {
   it("keeps global VM Lab and remote desktop pages mounted when host context initializes", () => {
     expect(preservesGlobalHostContextRoute("/app/vmlab")).toBe(true);
     expect(preservesGlobalHostContextRoute("/app/remote-desktop")).toBe(true);
+    expect(preservesGlobalHostContextRoute("/app/settings/ai")).toBe(true);
+    expect(preservesGlobalHostContextRoute("/app/settings/security")).toBe(true);
+    expect(preservesGlobalHostContextRoute("/app/settings")).toBe(true);
+    expect(preservesGlobalHostContextRoute("/app/apps")).toBe(true);
     expect(preservesGlobalHostContextRoute("/app/files")).toBe(false);
     expect(preservesGlobalHostContextRoute("/app/hosts/host-1/overview")).toBe(false);
   });
