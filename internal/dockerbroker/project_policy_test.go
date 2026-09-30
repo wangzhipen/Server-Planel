@@ -1,6 +1,8 @@
 package dockerbroker
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -72,6 +74,54 @@ func TestProjectNonRootIdentityAndNoComposeEnvironmentInterpolation(t *testing.T
 		bad := strings.Replace(safe, "1000:1000", value, 1)
 		if _, err := CanonicalizeProject([]byte(bad), name, "/owned/"+name, DefaultProjectPolicy()); err == nil {
 			t.Fatal("invalid explicit identity accepted")
+		}
+	}
+}
+
+func TestProjectEnvironmentIsBoundedAndNeverReadsBrokerHostVariables(t *testing.T) {
+	name, _ := ProjectRuntimeName("u", "application")
+	base := `services:
+  app: {image: "busybox:1.36", user: "1000:1000", cpus: 0.1, mem_limit: 64m, environment: {APP_MESSAGE: "${HOST_SECRET} $PATH $$literal"}}
+`
+	result, err := CanonicalizeProject([]byte(base), name, "/owned/"+name, DefaultProjectPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if json.Unmarshal(result, &decoded) != nil {
+		t.Fatal("canonical config was invalid")
+	}
+	value := decoded["services"].(map[string]any)["app"].(map[string]any)["environment"].(map[string]any)["APP_MESSAGE"]
+	if value != "$${HOST_SECRET} $$PATH $$$$literal" {
+		t.Fatalf("nonliteral value: %q", value)
+	}
+	for _, mutation := range []string{
+		strings.Replace(base, `APP_MESSAGE: "${HOST_SECRET} $PATH $$literal"`, `APP_MESSAGE: null`, 1),
+		strings.Replace(base, `APP_MESSAGE: "${HOST_SECRET} $PATH $$literal"`, `APP_MESSAGE: 42`, 1),
+		strings.Replace(base, `APP_MESSAGE: "${HOST_SECRET} $PATH $$literal"`, `"INVALID=NAME": "value"`, 1),
+		strings.Replace(base, `APP_MESSAGE: "${HOST_SECRET} $PATH $$literal"`, `APP_MESSAGE: "`+strings.Repeat("x", 4097)+`"`, 1),
+		strings.Replace(base, `environment: {APP_MESSAGE: "${HOST_SECRET} $PATH $$literal"}`, `env_file: "/etc/environment"`, 1),
+	} {
+		if _, err := CanonicalizeProject([]byte(mutation), name, "/owned/"+name, DefaultProjectPolicy()); err == nil {
+			t.Fatal("unsafe environment accepted")
+		}
+	}
+}
+
+func TestProjectEnvironmentCountAndTotalBoundaries(t *testing.T) {
+	name, _ := ProjectRuntimeName("u", "limits")
+	for _, test := range []struct {
+		count, valueBytes int
+		allowed           bool
+	}{{64, 1, true}, {65, 1, false}, {4, 4090, true}, {5, 4096, false}} {
+		values := map[string]string{}
+		for i := 0; i < test.count; i++ {
+			values[fmt.Sprintf("K%02d", i)] = strings.Repeat("v", test.valueBytes)
+		}
+		source, _ := json.Marshal(map[string]any{"services": map[string]any{"app": map[string]any{"image": "busybox:1.36", "cpus": 0.1, "mem_limit": "64m", "environment": values}}})
+		_, err := CanonicalizeProject(source, name, "/owned/"+name, DefaultProjectPolicy())
+		if (err == nil) != test.allowed {
+			t.Fatalf("count=%d size=%d accepted=%v", test.count, test.valueBytes, err == nil)
 		}
 	}
 }

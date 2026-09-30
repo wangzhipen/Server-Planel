@@ -98,6 +98,9 @@ func ValidateProjectEnvelope(r protocol.DockerRequest) error {
 func CanonicalizeProject(data []byte, runtimeName, directory string, p ProjectPolicy) ([]byte, error) {
 	return canonicalizeProjectWithFiles(data, runtimeName, directory, directory+"/files", p)
 }
+
+var projectEnvironmentName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
+
 func canonicalizeProjectWithFiles(data []byte, runtimeName, directory, filesDirectory string, p ProjectPolicy) ([]byte, error) {
 	if len(data) < 1 || len(data) > 32768 || p.Validate() != nil {
 		return nil, ErrDenied
@@ -131,7 +134,7 @@ func canonicalizeProjectWithFiles(data []byte, runtimeName, directory, filesDire
 		}
 		for key := range service {
 			switch key {
-			case "image", "command", "ports", "volumes", "cpus", "mem_limit", "pids_limit", "read_only", "restart", "user":
+			case "image", "command", "ports", "volumes", "cpus", "mem_limit", "pids_limit", "read_only", "restart", "user", "environment":
 			default:
 				return nil, fmt.Errorf("unsupported service field: %w", ErrDenied)
 			}
@@ -150,6 +153,28 @@ func canonicalizeProjectWithFiles(data []byte, runtimeName, directory, filesDire
 			return nil, ErrDenied
 		}
 		totalMem += mem
+		if value, exists := service["environment"]; exists {
+			entries, ok := composeMap(value)
+			if !ok || len(entries) > 64 {
+				return nil, fmt.Errorf("invalid project environment: %w", ErrDenied)
+			}
+			literal := make(map[string]any, len(entries))
+			total := 0
+			for key, value := range entries {
+				text, ok := value.(string)
+				if !ok || !projectEnvironmentName.MatchString(key) || len(text) > 4096 || strings.ContainsAny(text, "\x00\r\n") {
+					return nil, fmt.Errorf("invalid project environment: %w", ErrDenied)
+				}
+				total += len(key) + len(text)
+				if total > 16384 {
+					return nil, fmt.Errorf("project environment exceeds size limit: %w", ErrDenied)
+				}
+				// Compose evaluates values using its own host environment. Escape
+				// every dollar so the container receives only the submitted literal.
+				literal[key] = strings.ReplaceAll(text, "$", "$$")
+			}
+			service["environment"] = literal
+		}
 		if command, exists := service["command"]; exists {
 			raw, err := json.Marshal(command)
 			if err != nil || len(raw) > 2048 || strings.Contains(string(raw), "$") {

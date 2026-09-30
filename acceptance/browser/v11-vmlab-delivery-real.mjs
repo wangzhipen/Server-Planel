@@ -265,9 +265,10 @@ try {
   web:
     image: ${projectImage}
     user: "1000:1000"
-    command: [sh, -c, "cat /app/index.html > /data/index.html && echo project-file-ready && httpd -f -p 8080 -h /data"]
+    command: [sh, -c, "printenv APP_MESSAGE && cat /app/index.html > /data/index.html && echo project-file-ready && httpd -f -p 8080 -h /data"]
     cpus: 0.1
     mem_limit: 64m
+    environment: {APP_MESSAGE: "literal-$HOSTNAME-\${HOME}"}
     ports: ["0.0.0.0:43128:8080"]
     volumes: ["./files:/app:ro", "./data:/data:rw"]
   worker:
@@ -348,6 +349,8 @@ try {
       if(!JSON.stringify(state).includes('running') || !JSON.stringify(state).includes('worker')) throw new Error("project service state incomplete");
       const logs=await action("项目日志","project_logs");
       if(!JSON.stringify(logs).includes("project-file-ready")) throw new Error("non-root project file read/data write failed");
+      if(!JSON.stringify(logs).includes("literal-$HOSTNAME-${HOME}")) throw new Error("container environment value interpolated from broker host");
+      console.log("MANAGED_PROJECT_LITERAL_ENVIRONMENT=PASS");
       const terminal=await openGuestTerminal(page,base,vm.hostId);
       const http=await runGuestTerminal(page,terminal,"curl -fsS --noproxy '*' --max-time 10 http://127.0.0.1:43128/");
       if(http.exitCode!==0 || !http.output.includes(content)) throw new Error("real user project HTTP failed");
