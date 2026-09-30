@@ -17,6 +17,7 @@ parser.add_argument("--commit", required=True)
 parser.add_argument("--vm-id", default="")
 parser.add_argument("--configure-provider", action="store_true")
 parser.add_argument("--deploy-panel", default="")
+parser.add_argument("--revision", type=int, default=24)
 args = parser.parse_args()
 if not re.fullmatch(r"[0-9a-f]{40}", args.commit):
     raise ValueError("full source commit required")
@@ -28,7 +29,9 @@ ssh.connect("192.168.64.126", username="root", password=secret,
             look_for_keys=False, allow_agent=False, timeout=10)
 secret = ""
 if args.deploy_panel:
-    directory = "/opt/server-panel/vmlab-debug-d952c0f6/r23-" + args.commit[:7] + "-taskstage-route"
+    if args.revision < 24 or args.revision > 99:
+        raise ValueError("debug revision outside controlled range")
+    directory = "/opt/server-panel/vmlab-debug-d952c0f6/r" + str(args.revision) + "-" + args.commit[:7] + "-taskstage-route"
     _, output, _ = ssh.exec_command("mkdir -p " + directory)
     if output.channel.recv_exit_status() != 0:
         raise RuntimeError("debug directory creation failed")
@@ -41,7 +44,7 @@ if args.deploy_panel:
         _, output, _ = ssh.exec_command("sha256sum " + directory + "/server-panel")
         if output.read().decode().split()[0] != expected_hash:
             raise RuntimeError("uploaded Panel hash mismatch")
-        with sftp.file("/run/systemd/system/server-panel-vmlab-debug-d952c0f6-panel.service.d/zzzzzz-vmlab-r23-taskstage-route.conf", "w") as config:
+        with sftp.file("/run/systemd/system/server-panel-vmlab-debug-d952c0f6-panel.service.d/zzzzzzz-vmlab-current-integration.conf", "w") as config:
             config.write("[Service]\nExecStart=\nExecStart=" + directory + "/server-panel\n")
     finally:
         sftp.close()

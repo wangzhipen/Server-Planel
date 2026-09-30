@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dapenginfo/server-panel-v4/internal/mcp"
 	"github.com/google/uuid"
@@ -1170,14 +1171,16 @@ func (f *reasoningFilter) Write(value string) string {
 	f.pending += value
 	var visible strings.Builder
 	for {
-		lower := strings.ToLower(f.pending)
+		// Only ASCII tags are case insensitive. Unicode case folding can change
+		// byte lengths, making tag offsets invalid for the original content.
+		lower := asciiLower(f.pending)
 		if f.blocked != "" {
 			closeTag := "</" + f.blocked + ">"
 			index := strings.Index(lower, closeTag)
 			if index < 0 {
 				keep := len(closeTag) - 1
 				if len(f.pending) > keep {
-					f.pending = f.pending[len(f.pending)-keep:]
+					f.pending = f.pending[streamRuneBoundary(f.pending, len(f.pending)-keep):]
 				}
 				return visible.String()
 			}
@@ -1194,11 +1197,28 @@ func (f *reasoningFilter) Write(value string) string {
 		}
 		keep := maxReasoningTagLength - 1
 		if len(f.pending) > keep {
-			visible.WriteString(f.pending[:len(f.pending)-keep])
-			f.pending = f.pending[len(f.pending)-keep:]
+			boundary := streamRuneBoundary(f.pending, len(f.pending)-keep)
+			visible.WriteString(f.pending[:boundary])
+			f.pending = f.pending[boundary:]
 		}
 		return visible.String()
 	}
+}
+
+func streamRuneBoundary(value string, offset int) int {
+	for offset > 0 && offset < len(value) && !utf8.RuneStart(value[offset]) {
+		offset--
+	}
+	return offset
+}
+
+func asciiLower(value string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + ('a' - 'A')
+		}
+		return r
+	}, value)
 }
 
 func (f *reasoningFilter) Flush() string {

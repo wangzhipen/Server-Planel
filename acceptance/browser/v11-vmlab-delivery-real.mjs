@@ -22,11 +22,50 @@ try {
   const runtime = identity.runtime || identity;
   if ((runtime.buildCommit || runtime.commit) !== process.env.PANEL_ACCEPTANCE_EXPECT_COMMIT) throw new Error("runtime commit mismatch");
   console.log("LOGIN=PASS RUNTIME_COMMIT=" + process.env.PANEL_ACCEPTANCE_EXPECT_COMMIT);
+  const ready = await read("/ready");
+  if (ready.status !== "ready" || Object.values(ready.checks || {}).some((value) => value !== true)) throw new Error("isolated runtime readiness failed");
+  console.log("READY=PASS");
   if (process.env.PANEL_ACCEPTANCE_VM_ID) {
     const instances = await read("/api/v8/vmlab/instances");
     const vm = instances.instances.find((v) => v.id === process.env.PANEL_ACCEPTANCE_VM_ID);
     if (!vm) throw new Error("test instance missing");
     console.log("INSTANCE=" + JSON.stringify({ id: vm.id, name: vm.name, state: vm.state, hostId: vm.hostId }));
+    if (process.env.PANEL_ACCEPTANCE_INSTALL_SOFTWARE) {
+      const softwareId = process.env.PANEL_ACCEPTANCE_INSTALL_SOFTWARE;
+      if (!["nginx", "mariadb", "postgresql", "docker", "docker-compose"].includes(softwareId)) throw new Error("software outside delivery prerequisite list");
+      const inventory = await read(`/api/v8/software/installed?hostId=${vm.hostId}`);
+      if ((inventory.installed || []).some((item) => (item.id || item.softwareId) === softwareId && item.installed)) {
+        console.log("SOFTWARE_PREREQUISITE_ALREADY_INSTALLED=" + softwareId);
+      } else {
+        await page.goto(`${base}/app/hosts/${vm.hostId}/software`);
+        await page.getByLabel("搜索软件").fill(softwareId);
+        await page.getByLabel(/选择软件|select software/i).selectOption(softwareId);
+        await page.getByText("INSTALLABLE", { exact: true }).waitFor({ timeout: 25000 });
+        await page.getByLabel(/选择版本|select version/i).selectOption("system");
+        const createdPromise = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v8/software/tasks" && r.request().method() === "POST");
+        const startedPromise = page.waitForResponse((r) => /\/api\/v8\/software\/tasks\/[^/]+\/start$/.test(new URL(r.url()).pathname) && r.request().method() === "POST");
+        await page.getByRole("button", { name: /安装|install/i }).first().click();
+        await page.getByRole("dialog").getByRole("button", { name: /确认|confirm/i }).click();
+        const response = await createdPromise;
+        const body = await response.json();
+        if (!response.ok() || body.task?.hostId !== vm.hostId || body.task?.softwareId !== softwareId) throw new Error("software task target mismatch");
+        const taskId = body.task.id;
+        console.log("SOFTWARE_INSTALL_ACCEPTED=" + JSON.stringify({ softwareId, taskId }));
+        if (!(await startedPromise).ok()) throw new Error("software start failed");
+        const deadline = Date.now() + 300000;
+        let success = false;
+        while (Date.now() < deadline) {
+          const result = await read(`/api/v8/tasks/${taskId}`);
+          if (["failed", "cancelled", "interrupted"].includes(result.task.status)) throw new Error("software Task failed: " + (result.task.errorMessage || result.task.message));
+          if (result.task.status === "success") { success = true; break; }
+          await page.waitForTimeout(3000);
+        }
+        if (!success) throw new Error("software task deadline; inspect existing task before retry");
+        const actual = await read(`/api/v8/software/installed?hostId=${vm.hostId}`);
+        if (!(actual.installed || []).some((item) => (item.id || item.softwareId) === softwareId && item.installed)) throw new Error("Task success without software inventory");
+        console.log("SOFTWARE_TASK_INVENTORY=PASS " + JSON.stringify({ softwareId, taskId }));
+      }
+    }
     if (process.env.PANEL_ACCEPTANCE_ROUTE_DIAGNOSTIC === "1") {
       await page.goto(base + "/app/settings/ai");
       for (let n = 0; n < 5; n++) {
@@ -88,7 +127,7 @@ try {
       for (const module of ["database", "backups", "websites", "apps"]) {
         await page.goto(`${base}/app/${module}?hostId=${vm.hostId}`);
         await page.waitForTimeout(1000);
-        console.log("MODULE_UI_" + module.toUpperCase() + "=" + (await page.locator("main").innerText()).slice(0, 1000));
+        console.log("MODULE_UI_" + module.toUpperCase() + "=" + (await page.locator("main").first().innerText()).slice(0, 1000));
       }
     }
   } else {
