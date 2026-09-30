@@ -141,6 +141,7 @@ var catalog = []Software{
 	{ID: "docker", Name: "Docker Engine", Icon: "container", Category: "基础工具", Description: "容器运行时与构建工具。", DefaultVersion: "system", Versions: []string{"system", "28", "27", "26", "25", "24"}, Service: "docker", Website: "https://www.docker.com/"},
 	{ID: "go", Name: "Go", Icon: "runtime", Category: "运行环境", Description: "Go 编译器与工具链。", DefaultVersion: "system", Versions: []string{"system", "1.25", "1.24", "1.23"}, Website: "https://go.dev/"},
 	{ID: "bun", Name: "Bun", Icon: "runtime", Category: "运行环境", Description: "JavaScript 与 TypeScript 运行时工具链。", DefaultVersion: "system", Versions: []string{"system", "1.2", "1.1"}, Website: "https://bun.sh/"},
+	{ID: brokerSoftwareID, Name: "Panel Docker broker", Icon: "container", Category: "System tools", Description: "Opt-in restricted Docker socket for the SSH account. Only the supported bounded Panel-owned container profile can be modified; other containers remain read-only.", DefaultVersion: "system", Versions: []string{"system"}},
 	{ID: "acl", Name: "POSIX ACL", Icon: "tool", Category: "System tools", Description: "Scoped file access permissions for managed websites.", DefaultVersion: "system", Versions: []string{"system"}},
 	{ID: "git", Name: "Git", Icon: "tool", Category: "基础工具", Description: "分布式版本控制工具。", DefaultVersion: "system", Versions: []string{"system", "2.51", "2.50"}, Website: "https://git-scm.com/"},
 	{ID: "docker-compose", Name: "Docker Compose", Icon: "container", Category: "基础工具", Description: "Docker Compose 编排工具。", DefaultVersion: "system", Versions: []string{"system", "2.39", "2.38"}, Website: "https://docs.docker.com/compose/"},
@@ -167,9 +168,12 @@ func init() {
 		item.OSVersions = []string{"all-supported-releases"}
 		item.SupportedArch = []string{"amd64", "x86_64", "arm64", "aarch64"}
 		item.Platforms = append([]string(nil), item.SupportedOS...)
-		if item.ID == "acl" {
+		if item.ID == "acl" || item.ID == brokerSoftwareID {
 			item.SupportedOS = []string{"linux"}
 			item.Platforms = []string{"linux"}
+		}
+		if item.ID == brokerSoftwareID {
+			item.SupportedArch = []string{"amd64", "x86_64"}
 		}
 		item.Architectures = append([]string(nil), item.SupportedArch...)
 		item.Tags = catalogTags(item)
@@ -205,7 +209,7 @@ func init() {
 	ports := map[string][]int{"nginx": {80, 443}, "openresty": {80, 443}, "apache": {80, 443}, "tomcat": {8080}, "mysql": {3306}, "mariadb": {3306}, "postgresql": {5432}, "mongodb": {27017}, "redis": {6379}, "memcached": {11211}, "rabbitmq": {5672, 15672}, "kafka": {9092}, "zookeeper": {2181}, "elasticsearch": {9200, 9300}, "docker": {2375}, "node-exporter": {9100}, "prometheus": {9090}, "grafana": {3000}}
 	configs := map[string][]string{"nginx": {"/etc/nginx/nginx.conf"}, "apache": {"/etc/httpd/conf/httpd.conf", "/etc/apache2/apache2.conf"}, "php": {"/etc/php"}, "mysql": {"/etc/my.cnf", "/etc/mysql"}, "postgresql": {"/etc/postgresql"}, "redis": {"/etc/redis/redis.conf"}, "docker": {"/etc/docker/daemon.json"}}
 	logs := map[string][]string{"nginx": {"/var/log/nginx"}, "apache": {"/var/log/httpd", "/var/log/apache2"}, "mysql": {"/var/log/mysql"}, "postgresql": {"/var/log/postgresql"}, "redis": {"/var/log/redis"}, "docker": {"/var/log/docker"}}
-	dependencies := map[string][]string{"docker-compose": {"docker"}, "pm2": {"nodejs"}, "prometheus": {"node-exporter"}}
+	dependencies := map[string][]string{brokerSoftwareID: {"docker"}, "docker-compose": {"docker"}, "pm2": {"nodejs"}, "prometheus": {"node-exporter"}}
 	for index := range catalog {
 		item := &catalog[index]
 		if service, ok := services[item.ID]; ok {
@@ -216,6 +220,10 @@ func init() {
 		item.LogPaths = append([]string(nil), logs[item.ID]...)
 		item.Dependencies = append([]string(nil), dependencies[item.ID]...)
 		item.Tags = catalogTags(item)
+		if item.ID == brokerSoftwareID {
+			item.InstallMethod = "verified-release-component"
+			item.HealthCheck = "broker.authenticated-status"
+		}
 		if item.ID == "nginx" {
 			item.InstallMethod = "catalog-artifact-or-system-package"
 			item.HealthCheck = "system.active+port+http"

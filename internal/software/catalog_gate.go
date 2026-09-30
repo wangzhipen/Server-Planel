@@ -31,7 +31,7 @@ func CatalogGate() error {
 			}
 		}
 		packages, ok := directInventoryPackages[item.ID]
-		if !ok || !validPackageSet(packages) {
+		if item.ID != brokerSoftwareID && (!ok || !validPackageSet(packages)) {
 			return fmt.Errorf("%s has no direct inventory strategy", item.ID)
 		}
 		for version, artifact := range item.Artifacts {
@@ -95,5 +95,5 @@ func catalogToolCapable(item Software) bool {
 		return false
 	}
 	packages, inventorySupported := directInventoryPackages[item.ID]
-	return inventorySupported && validPackageSet(packages)
+	return item.ID == brokerSoftwareID || (inventorySupported && validPackageSet(packages))
 }

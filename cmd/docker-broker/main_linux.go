@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/componentidentity"
 	"github.com/dapenginfo/server-panel-v4/internal/dockerbroker"
 )
 
@@ -92,11 +93,16 @@ func runClientStdio(socket string) {
 }
 
 func main() {
+	identity := flag.Bool("identity", false, "print non-secret build identity")
 	socket := flag.String("socket", dockerbroker.SocketPath, "")
 	agentUser := flag.String("agent-user", "server-panel-agent", "")
 	dockerBinary := flag.String("docker", "/usr/bin/docker", "")
 	clientStdio := flag.Bool("client-stdio", false, "")
 	flag.Parse()
+	if *identity {
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"component": "docker-broker", "commit": componentidentity.Commit, "protocol": componentidentity.Protocol})
+		return
+	}
 	if *clientStdio {
 		runClientStdio(*socket)
 		return

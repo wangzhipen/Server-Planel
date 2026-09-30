@@ -85,6 +85,9 @@ func (s *Service) Verify(ctx context.Context, user hosts.User, hostID, softwareI
 		if !item.Installed {
 			return item, fmt.Errorf("%w: %s is not installed", ErrVerificationFailed, softwareID)
 		}
+		if softwareID == brokerSoftwareID && item.ServiceStatus != "running" {
+			return item, fmt.Errorf("%w: restricted broker or Docker daemon not ready", ErrVerificationFailed)
+		}
 		version = strings.TrimSpace(version)
 		if version != "" && version != "system" && item.Version != "" && !strings.HasPrefix(item.Version, version) {
 			return item, fmt.Errorf("%w: %s version %q does not match %q", ErrVerificationFailed, softwareID, item.Version, version)

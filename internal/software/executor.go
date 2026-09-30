@@ -57,6 +57,9 @@ func (e *DirectExecutor) Validate(host hosts.Host, softwareID, version, targetDi
 	if strings.Contains(strings.ToLower(host.OS), "windows") || host.ConnectionMode != "direct" {
 		return ErrUnavailable
 	}
+	if softwareID == brokerSoftwareID && version != "system" {
+		return ErrInvalidVersion
+	}
 	if version != "system" {
 		if err := validateCatalogVersion(host.OS, softwareID, version, e.Artifacts); err != nil {
 			return err
@@ -84,6 +87,16 @@ func (e *DirectExecutor) Preflight(ctx context.Context, user hosts.User, host ho
 		return err
 	}
 	defer client.Close()
+	if softwareID == brokerSoftwareID {
+		if connection.Username == "root" || !brokerAccountPattern.MatchString(connection.Username) {
+			return fmt.Errorf("%w: broker requires a non-root SSH account", ErrUnsupportedTarget)
+		}
+		if _, _, err := readBrokerBundle(ctx); err != nil {
+			return err
+		}
+		_, err = client.Run(ctx, `test "$(uname -m)" = x86_64 && command -v systemctl >/dev/null && sudo -n true && case " $(id -nG) " in *" docker "*) exit 1;; esac`)
+		return err
+	}
 	if version != "system" {
 		item, _ := GetSoftware(softwareID)
 		if _, ok := item.Artifacts[version]; ok {
@@ -120,6 +133,14 @@ func (e *DirectExecutor) Inventory(ctx context.Context, user hosts.User, host ho
 	defer client.Close()
 	items := make([]Installation, 0, len(ListCatalog()))
 	for _, item := range ListCatalog() {
+		if item.ID == brokerSoftwareID {
+			entry, err := brokerInventory(ctx, client)
+			if err != nil {
+				return nil, err
+			}
+			items = append(items, entry)
+			continue
+		}
 		command, commandErr := directInventoryCommand(item.ID)
 		if commandErr != nil {
 			items = append(items, inventoryEntry(item, "direct", false, false, ""))
@@ -149,6 +170,9 @@ type AgentExecutor struct {
 }
 
 func (e *AgentExecutor) Validate(host hosts.Host, softwareID, version, targetDir string) error {
+	if softwareID == brokerSoftwareID {
+		return ErrUnavailable
+	}
 	if host.ConnectionMode != "agent" {
 		return ErrInvalidVersion
 	}
@@ -323,6 +347,9 @@ func (e *DirectExecutor) Execute(ctx context.Context, user hosts.User, host host
 		return err
 	}
 	defer client.Close()
+	if task.Software == brokerSoftwareID {
+		return executeBrokerInstall(ctx, client, connection.Username, task, log)
+	}
 	command := ""
 	if task.Version == "system" {
 		command, err = packageCommand(task.Operation, task.Software)

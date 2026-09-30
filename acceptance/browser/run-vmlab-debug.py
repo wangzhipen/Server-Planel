@@ -20,6 +20,7 @@ parser.add_argument("--vm-id", default="")
 parser.add_argument("--configure-provider", action="store_true")
 parser.add_argument("--deploy-panel", default="")
 parser.add_argument("--deploy-executor", default="")
+parser.add_argument("--deploy-broker", default="")
 parser.add_argument("--revision", type=int, default=24)
 parser.add_argument("--diagnose-runtime", action="store_true")
 parser.add_argument("--diagnose-network", action="store_true")
@@ -27,6 +28,8 @@ parser.add_argument("--diagnose-ai", action="store_true")
 parser.add_argument("--configure-vm-forwarding", action="store_true")
 parser.add_argument("--test-vmlab", default="")
 parser.add_argument("--test-operations", default="")
+parser.add_argument("--test-broker-installer", default="")
+parser.add_argument("--test-software", default="")
 args = parser.parse_args()
 if not re.fullmatch(r"[0-9a-f]{40}", args.commit):
     raise ValueError("full source commit required")
@@ -71,6 +74,17 @@ if args.test_operations:
     print(output.read().decode() + errors.read().decode())
     if output.channel.recv_exit_status() != 0:
         raise RuntimeError("Linux Website transaction/ACL tests failed")
+for local_binary, test_pattern, name in [(args.test_broker_installer, "TestBrokerInstaller", "broker-installer-test"), (args.test_software, "TestBroker", "broker-software-test")]:
+    if local_binary:
+        remote = "/opt/server-panel/vmlab-debug-d952c0f6/" + name + "-" + args.commit[:7]
+        with ssh.open_sftp() as files:
+            files.put(local_binary, remote)
+            files.chmod(remote, 0o700)
+        _, output, errors = ssh.exec_command(remote + " -test.run '" + test_pattern + "' -test.v")
+        message = output.read().decode() + errors.read().decode()
+        print(message)
+        if output.channel.recv_exit_status() != 0:
+            raise RuntimeError("Linux broker targeted tests failed")
 if args.diagnose_network:
     _, output, _ = ssh.exec_command("virsh -c qemu:///system net-list --all; virsh -c qemu:///system net-dumpxml spvm-00e967256099; sysctl net.ipv4.ip_forward; ip -4 route; iptables -S FORWARD; iptables -S LIBVIRT_FWI; iptables -S LIBVIRT_FWO; iptables -t nat -S POSTROUTING; curl -4 -IL --connect-timeout 5 --max-time 12 https://archive.ubuntu.com/ubuntu/dists/noble/Release 2>&1 | tail -n 7")
     print(output.read().decode())
@@ -135,6 +149,19 @@ if args.deploy_panel:
         raise RuntimeError("debug directory creation failed")
     with open(args.deploy_panel, "rb") as binary:
         expected_hash = hashlib.file_digest(binary, "sha256").hexdigest() if hasattr(hashlib, "file_digest") else hashlib.sha256(binary.read()).hexdigest()
+    if args.deploy_broker:
+        with open(args.deploy_broker, "rb") as binary:
+            broker_hash = hashlib.sha256(binary.read()).hexdigest()
+        with ssh.open_sftp() as broker_files:
+            broker_files.put(args.deploy_broker, directory + "/server-panel-docker-broker")
+            broker_files.chmod(directory + "/server-panel-docker-broker", 0o755)
+            _, output, _ = ssh.exec_command("sha256sum " + directory + "/server-panel-docker-broker")
+            if output.read().decode().split()[0] != broker_hash:
+                raise RuntimeError("broker component transfer hash mismatch")
+            with broker_files.file(directory + "/SHA256SUMS", "w") as checksum_file:
+                checksum_file.write(expected_hash + "  server-panel\n" + broker_hash + "  server-panel-docker-broker\n")
+            broker_files.chmod(directory + "/SHA256SUMS", 0o644)
+        print("DEBUG_BROKER_SHA256=" + broker_hash)
     sftp = ssh.open_sftp()
     override = "/run/systemd/system/server-panel-vmlab-debug-d952c0f6-panel.service.d/zzzzzzz-vmlab-current-integration.conf"
     # Preserve the exact previous integration override; no Release or database
@@ -153,7 +180,12 @@ if args.deploy_panel:
         sftp.close()
     _, output, _ = ssh.exec_command("systemctl daemon-reload && systemctl restart server-panel-vmlab-debug-d952c0f6-panel.service")
     if output.channel.recv_exit_status() != 0:
-        raise RuntimeError("isolated Panel restart failed")
+        with ssh.open_sftp() as rollback_files:
+            with rollback_files.file(override, "w") as config:
+                config.write(previous_override)
+        _, rollback_output, _ = ssh.exec_command("systemctl daemon-reload && systemctl restart server-panel-vmlab-debug-d952c0f6-panel.service")
+        restored = rollback_output.channel.recv_exit_status() == 0
+        raise RuntimeError("isolated Panel restart failed; previous override restored=" + str(restored))
     ready = False
     for _ in range(10):
         _, output, _ = ssh.exec_command("curl -sS --max-time 5 http://127.0.0.1:3300/ready")

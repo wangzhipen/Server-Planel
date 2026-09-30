@@ -134,7 +134,7 @@ try {
     }
     if (process.env.PANEL_ACCEPTANCE_INSTALL_SOFTWARE) {
       const softwareId = process.env.PANEL_ACCEPTANCE_INSTALL_SOFTWARE;
-      if (!["acl", "nginx", "mariadb", "postgresql", "docker", "docker-compose"].includes(softwareId)) throw new Error("software outside delivery prerequisite list");
+      if (!["panel-docker-broker", "acl", "nginx", "mariadb", "postgresql", "docker", "docker-compose"].includes(softwareId)) throw new Error("software outside delivery prerequisite list");
       const inventory = await read(`/api/v8/software/installed?hostId=${vm.hostId}`);
       if ((inventory.installed || []).some((item) => (item.id || item.softwareId) === softwareId && item.installed)) {
         console.log("SOFTWARE_PREREQUISITE_ALREADY_INSTALLED=" + softwareId);
