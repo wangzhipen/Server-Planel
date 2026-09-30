@@ -3,7 +3,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -52,6 +51,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/terminal"
 	"github.com/dapenginfo/server-panel-v4/internal/transfer"
+	"github.com/dapenginfo/server-panel-v4/internal/vmlab"
 	"github.com/dapenginfo/server-panel-v4/internal/web"
 	webassets "github.com/dapenginfo/server-panel-v4/web"
 	"golang.org/x/crypto/ssh"
@@ -140,19 +140,7 @@ func main() {
 		if splitErr != nil {
 			address = hostname
 		}
-		var encoded string
-		queryErr := database.QueryRowContext(context.Background(), `SELECT ssh_host_key FROM vmlab_instances WHERE ipv4=$1 AND state IN ('running','ready','orphaned') AND ssh_host_key<>'' ORDER BY updated_at DESC LIMIT 1`, address).Scan(&encoded)
-		if errors.Is(queryErr, sql.ErrNoRows) {
-			return nil, false, nil
-		}
-		if queryErr != nil {
-			return nil, false, queryErr
-		}
-		key, _, _, _, parseErr := ssh.ParseAuthorizedKey([]byte(encoded))
-		if parseErr != nil {
-			return nil, false, parseErr
-		}
-		return key, true, nil
+		return vmlab.ManagedGuestSSHHostKey(context.Background(), database, address)
 	})
 	connectionPool := remote.NewConnectionPool(sshClient, remote.ConnectionPoolOptions{})
 	monitorCollector := monitoring.NewDirectCollector(directResolver, connectionPool, hostKeyCallback)

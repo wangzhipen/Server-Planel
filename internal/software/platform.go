@@ -134,6 +134,25 @@ func DetectPlatformFromFacts(host hosts.Host, facts PlatformFacts, source string
 	return p
 }
 
+func parseDirectPlatformProbe(output string, host hosts.Host) (Platform, error) {
+	fields := strings.Split(strings.TrimSpace(output), "\t")
+	if len(fields) != 7 || fields[0] != "SP_PLATFORM" {
+		return Platform{}, errors.New("direct platform probe response is invalid")
+	}
+	platform := DetectPlatformFromFacts(host, PlatformFacts{
+		OS:             strings.TrimSpace(fields[1]),
+		OSVersion:      strings.TrimSpace(fields[2]),
+		Architecture:   strings.TrimSpace(fields[3]),
+		Kernel:         strings.TrimSpace(fields[4]),
+		PackageManager: strings.TrimSpace(fields[5]),
+		InitSystem:     strings.TrimSpace(fields[6]),
+	}, "ssh")
+	if platform.OSFamily == "unknown" || platform.Architecture == "unknown" || platform.PackageManager == "unknown" {
+		return Platform{}, errors.New("direct platform probe returned unsupported host facts")
+	}
+	return platform, nil
+}
+
 type platformSnapshot struct {
 	value     Platform
 	checkedAt time.Time
@@ -242,28 +261,7 @@ func (c *PlatformSnapshotCache) Invalidate(hostID string) {
 // platform. System packages are intentionally retained as a valid option; the
 // executor remains responsible for the final live preflight.
 func SupportedVersions(host hosts.Host, item Software) []string {
-	p := DetectPlatform(host)
-	if p.OSFamily == "unknown" || p.Architecture == "unknown" || p.OSFamily == "windows" {
-		return nil
-	}
-	if len(item.SupportedArch) > 0 && !containsPlatform(item.SupportedArch, p.Architecture) {
-		return nil
-	}
-	if len(item.OSVersions) > 0 && !containsPlatform(item.OSVersions, "all-supported-releases") {
-		release := strings.ToLower(p.Distribution + p.DistributionVersion)
-		if !containsPlatform(item.OSVersions, p.Distribution) && !containsPlatform(item.OSVersions, release) {
-			return nil
-		}
-	}
-	if len(item.SupportedOS) == 0 {
-		return append([]string(nil), item.Versions...)
-	}
-	for _, family := range item.SupportedOS {
-		if strings.EqualFold(family, p.OSFamily) || strings.EqualFold(family, p.Distribution) || (strings.EqualFold(family, "linux") && p.OSFamily == "linux") {
-			return append([]string(nil), item.Versions...)
-		}
-	}
-	return nil
+	return SupportedVersionsOnPlatform(item, DetectPlatform(host))
 }
 
 func containsPlatform(values []string, wanted string) bool {
@@ -316,13 +314,23 @@ func ResolveVersion(item Software, requested string) (string, error) {
 }
 
 func ResolveCompatibility(host hosts.Host, softwareID, requestedVersion string) (Compatibility, error) {
+	return ResolveCompatibilityOnPlatform(host, softwareID, requestedVersion, DetectPlatform(host))
+}
+
+// ResolveCompatibilityOnPlatform uses an authorized, current platform probe
+// when available. The persisted Host OS string alone may not contain
+// architecture or distribution version and must not make supported software
+// appear unavailable.
+func ResolveCompatibilityOnPlatform(host hosts.Host, softwareID, requestedVersion string, platform Platform) (Compatibility, error) {
 	item, ok := GetSoftware(softwareID)
 	if !ok {
 		return Compatibility{}, ErrUnsupportedSoftware
 	}
-	platform := DetectPlatform(host)
+	if platform.HostID == "" {
+		platform.HostID = host.ID
+	}
 	result := Compatibility{HostID: host.ID, SoftwareID: item.ID, Platform: platform, InstallMethod: item.InstallMethod, NetworkMode: "ONLINE"}
-	result.Versions = SupportedVersions(host, item)
+	result.Versions = SupportedVersionsOnPlatform(item, platform)
 	if len(result.Versions) == 0 {
 		result.Status = AvailabilityUnsupported
 		result.Reason = "software is not published for this platform"
@@ -344,4 +352,28 @@ func ResolveCompatibility(host hosts.Host, softwareID, requestedVersion string) 
 		result.Reason = "software compatibility checks did not pass"
 	}
 	return result, nil
+}
+
+func SupportedVersionsOnPlatform(item Software, platform Platform) []string {
+	if platform.OSFamily == "unknown" || platform.Architecture == "unknown" || platform.OSFamily == "windows" {
+		return nil
+	}
+	if len(item.SupportedArch) > 0 && !containsPlatform(item.SupportedArch, platform.Architecture) {
+		return nil
+	}
+	if len(item.OSVersions) > 0 && !containsPlatform(item.OSVersions, "all-supported-releases") {
+		release := strings.ToLower(platform.Distribution + platform.DistributionVersion)
+		if !containsPlatform(item.OSVersions, platform.Distribution) && !containsPlatform(item.OSVersions, release) {
+			return nil
+		}
+	}
+	if len(item.SupportedOS) == 0 {
+		return append([]string(nil), item.Versions...)
+	}
+	for _, family := range item.SupportedOS {
+		if strings.EqualFold(family, platform.OSFamily) || strings.EqualFold(family, platform.Distribution) || (strings.EqualFold(family, "linux") && platform.OSFamily == "linux") {
+			return append([]string(nil), item.Versions...)
+		}
+	}
+	return nil
 }

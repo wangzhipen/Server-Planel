@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,5 +53,38 @@ func TestSSHClientHonorsCancelledContextBeforeDial(t *testing.T) {
 	_, err := client.Connect(ctx, Connection{Address: "127.0.0.1", Port: 1, Username: "root", password: "secret"}, acceptTestHostKey)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v, want context.Canceled", err)
+	}
+}
+
+func TestCloudInitStatusFailureRetainsOnlyValidatedModuleName(t *testing.T) {
+	output := "status: error\nerrors:\n - ('scripts_user', ProcessExecutionError('secret=/root/private'))\nrecoverable_errors:\n - ('some_module', 'ignored')\n"
+	err := cloudInitStatusFailure(output)
+	if !errors.Is(err, ErrCloudInit) {
+		t.Fatalf("error=%v, want ErrCloudInit", err)
+	}
+	if got := CloudInitFailureModule(err); got != "scripts_user" {
+		t.Fatalf("module=%q, want scripts_user", got)
+	}
+	if got := CloudInitFailureState(err); got != "error" {
+		t.Fatalf("state=%q, want error", got)
+	}
+	if got, known := CloudInitFailureCount(err); !known || got != 1 {
+		t.Fatalf("error count=%d known=%v, want 1 known", got, known)
+	}
+	if strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), "/root/private") {
+		t.Fatalf("cloud-init error leaked raw guest output: %v", err)
+	}
+}
+
+func TestCloudInitDoneWithNoErrorsIsAuthoritativeEvenIfCLIExitIsNonzero(t *testing.T) {
+	err := cloudInitStatusFailure("status: done\nerrors: []\nrecoverable_errors: []\n")
+	if !err.Completed() {
+		t.Fatal("a structured done status with a known empty error list must be accepted independently of the CLI exit status")
+	}
+	if got := CloudInitFailureState(err); got != "done" {
+		t.Fatalf("state=%q, want done", got)
+	}
+	if got, known := CloudInitFailureCount(err); !known || got != 0 {
+		t.Fatalf("error count=%d known=%v, want zero known", got, known)
 	}
 }

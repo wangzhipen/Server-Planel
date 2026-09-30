@@ -813,7 +813,7 @@ export function DockerPage({
               ? t("common.loading")
               : logs.error
                 ? errorMessage(logs.error, t)
-                : logs.data?.logs.join("\n") || t("docker.noLogs")}
+                : logs.data?.logs?.join("\n") || t("docker.noLogs")}
           </pre>
         </DrawerContent>
       </Drawer>

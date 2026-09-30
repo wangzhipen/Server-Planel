@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +11,43 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/vmlab"
 	"github.com/gin-gonic/gin"
 )
+
+func TestWriteVMLabErrorExplainsGuestReadinessWithoutRawDiagnostics(t *testing.T) {
+	previousMode := gin.Mode()
+	gin.SetMode(gin.TestMode)
+	defer gin.SetMode(previousMode)
+
+	tests := []struct {
+		name  string
+		cause error
+		want  string
+	}{
+		{name: "pinned host identity", cause: vmlab.ErrGuestHostKeyUnverified, want: "主机身份"},
+		{name: "login key", cause: vmlab.ErrGuestAuthenticationFailed, want: "拒绝了所选私钥"},
+		{name: "cloud init", cause: vmlab.ErrGuestCloudInitIncomplete, want: "cloud-init"},
+		{name: "ssh timeout", cause: vmlab.ErrGuestVerifyTimeout, want: "超时"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			engine := gin.New()
+			engine.GET("/error", func(c *gin.Context) {
+				diagnostic := fmt.Errorf("%w: raw-host-detail", test.cause)
+				writeVMLabError(c, fmt.Errorf("%w: %w", vmlab.ErrGuestNotReady, diagnostic))
+			})
+			response := httptest.NewRecorder()
+			engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/error", nil))
+			if response.Code != http.StatusConflict {
+				t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+			}
+			if !strings.Contains(response.Body.String(), test.want) {
+				t.Fatalf("response %q does not explain %q", response.Body.String(), test.want)
+			}
+			if strings.Contains(response.Body.String(), "raw-host-detail") {
+				t.Fatalf("response leaked raw diagnostic: %q", response.Body.String())
+			}
+		})
+	}
+}
 
 func TestWriteVMLabErrorReturnsDetailedCapacityFailure(t *testing.T) {
 	previousMode := gin.Mode()

@@ -3,9 +3,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -15,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/dockerbroker"
 )
 
@@ -35,13 +39,27 @@ func (b *limitedOutput) Write(data []byte) (int, error) {
 }
 
 func (r dockerRunner) Run(parent context.Context, args ...string) (string, error) {
+	return r.run(parent, nil, args...)
+}
+
+func (r dockerRunner) RunInput(parent context.Context, input []byte, args ...string) (string, error) {
+	return r.run(parent, bytes.NewReader(input), args...)
+}
+
+func (r dockerRunner) run(parent context.Context, input io.Reader, args ...string) (string, error) {
 	timeout := 30 * time.Second
 	if len(args) == 2 && args[0] == "pull" {
+		timeout = 115 * time.Second
+	}
+	if len(args) > 0 && args[0] == "compose" {
 		timeout = 115 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	command := exec.CommandContext(ctx, r.binary, args...)
+	if input != nil {
+		command.Stdin = input
+	}
 	command.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/root", "DOCKER_CONFIG=/etc/server-panel-docker-broker"}
 	output := &limitedOutput{}
 	command.Stdout = output
@@ -50,11 +68,39 @@ func (r dockerRunner) Run(parent context.Context, args ...string) (string, error
 	return output.value.String(), err
 }
 
+type clientResult struct {
+	Handled  bool                    `json:"handled"`
+	Response protocol.DockerResponse `json:"response,omitempty"`
+}
+
+func runClientStdio(socket string) {
+	decoder := json.NewDecoder(io.LimitReader(os.Stdin, (64<<10)+1))
+	decoder.DisallowUnknownFields()
+	var request protocol.DockerRequest
+	if err := decoder.Decode(&request); err != nil {
+		_ = json.NewEncoder(os.Stdout).Encode(clientResult{Handled: true, Response: protocol.DockerResponse{Error: "Docker request is invalid"}})
+		return
+	}
+	if decoder.Decode(&struct{}{}) != io.EOF {
+		_ = json.NewEncoder(os.Stdout).Encode(clientResult{Handled: true, Response: protocol.DockerResponse{Error: "Docker request is invalid"}})
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 122*time.Second)
+	defer cancel()
+	response, handled := dockerbroker.Request(ctx, socket, request)
+	_ = json.NewEncoder(os.Stdout).Encode(clientResult{Handled: handled, Response: response})
+}
+
 func main() {
 	socket := flag.String("socket", dockerbroker.SocketPath, "")
 	agentUser := flag.String("agent-user", "server-panel-agent", "")
 	dockerBinary := flag.String("docker", "/usr/bin/docker", "")
+	clientStdio := flag.Bool("client-stdio", false, "")
 	flag.Parse()
+	if *clientStdio {
+		runClientStdio(*socket)
+		return
+	}
 	if os.Geteuid() != 0 {
 		fmt.Fprintln(os.Stderr, "Docker broker must run as root")
 		os.Exit(1)

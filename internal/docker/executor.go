@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
@@ -17,9 +19,19 @@ import (
 )
 
 var (
-	ErrSSHUnavailable  = errors.New("docker SSH executor is unavailable")
-	ErrUnsupportedMode = errors.New("docker access mode is unsupported")
+	ErrSSHUnavailable    = errors.New("docker SSH executor is unavailable")
+	ErrUnsupportedMode   = errors.New("docker access mode is unsupported")
+	ErrSocketDenied      = errors.New("docker socket access denied for SSH account")
+	ErrBrokerUnavailable = errors.New("restricted Docker broker is unavailable")
+	ErrBrokerRejected    = errors.New("restricted Docker broker rejected the request")
 )
+
+const directDockerBrokerPath = "/usr/local/sbin/server-panel-docker-broker"
+
+type directBrokerResult struct {
+	Handled  bool                    `json:"handled"`
+	Response protocol.DockerResponse `json:"response"`
+}
 
 // DockerExecutor is the execution seam shared by Agent and Direct SSH hosts.
 // Implementations receive only structured, already-authorized requests; they
@@ -207,8 +219,67 @@ func (e *SSHDockerExecutor) run(ctx context.Context, command string) (string, er
 	return boundOutput(output), runErr
 }
 
+// brokerRequest uses the root-owned structured broker when its fixed
+// executable is installed. Once present, broker errors are terminal; they are
+// never retried through the user's direct Docker CLI privileges.
+func (e *SSHDockerExecutor) brokerRequest(ctx context.Context, request protocol.DockerRequest) (protocol.DockerResponse, bool, error) {
+	if e == nil || e.Direct == nil || e.SSH == nil || e.HostKey == nil {
+		return protocol.DockerResponse{}, false, ErrSSHUnavailable
+	}
+	connection, err := e.Direct.Resolve(ctx, e.User, e.HostID)
+	if err != nil {
+		return protocol.DockerResponse{}, false, err
+	}
+	client, err := e.SSH.Connect(ctx, connection, e.HostKey)
+	if err != nil {
+		return protocol.DockerResponse{}, false, err
+	}
+	defer client.Close()
+	probe, probeErr := client.Run(ctx, "test -x "+directDockerBrokerPath)
+	if probeErr != nil {
+		if errors.Is(probeErr, remote.ErrSSHRemoteCommand) && strings.TrimSpace(probe) == "" {
+			return protocol.DockerResponse{}, false, nil
+		}
+		return protocol.DockerResponse{}, true, probeErr
+	}
+	body, err := json.Marshal(request)
+	if err != nil || len(body) > 64<<10 {
+		return protocol.DockerResponse{}, true, ErrInvalid
+	}
+	timeout := 0 * time.Second
+	action := strings.ToLower(strings.TrimSpace(request.Action))
+	if action == "create" || strings.HasPrefix(action, "compose_") {
+		timeout = 122 * time.Second
+	}
+	output, err := client.RunInputWithTimeout(ctx, directDockerBrokerPath+" --client-stdio", body, timeout)
+	if err != nil {
+		return protocol.DockerResponse{}, true, err
+	}
+	decoder := json.NewDecoder(strings.NewReader(output))
+	decoder.DisallowUnknownFields()
+	var result directBrokerResult
+	if decoder.Decode(&result) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+		return protocol.DockerResponse{}, true, ErrBrokerRejected
+	}
+	if !result.Handled {
+		return result.Response, true, ErrBrokerUnavailable
+	}
+	if !result.Response.Success {
+		if strings.TrimSpace(result.Response.Error) != "" {
+			return result.Response, true, errors.New(result.Response.Error)
+		}
+		return result.Response, true, ErrBrokerRejected
+	}
+	return result.Response, true, nil
+}
+
 func (e *SSHDockerExecutor) Status(ctx context.Context) (protocol.DockerResponse, error) {
-	output, err := e.run(ctx, "if ! command -v docker >/dev/null 2>&1; then printf '__PANEL_DOCKER_NOT_INSTALLED__'; else docker --version; printf '\\n__PANEL_SERVER__\\n'; docker version --format '{{.Server.Version}}' 2>/dev/null || true; printf '\\n__PANEL_COMPOSE__\\n'; if command -v docker-compose >/dev/null 2>&1; then docker-compose --version 2>/dev/null || true; else docker compose version --short 2>/dev/null || true; fi; fi")
+	if response, handled, brokerErr := e.brokerRequest(ctx, protocol.DockerRequest{Action: "status"}); handled {
+		return response, brokerErr
+	} else if brokerErr != nil {
+		return protocol.DockerResponse{}, brokerErr
+	}
+	output, err := e.run(ctx, "if ! command -v docker >/dev/null 2>&1; then printf '__PANEL_DOCKER_NOT_INSTALLED__'; else docker --version; printf '\\n__PANEL_SERVER__\\n'; docker version --format '{{.Server.Version}}' 2>&1; printf '\\n__PANEL_SERVER_EXIT__%s\\n' \"$?\"; printf '__PANEL_COMPOSE__\\n'; if command -v docker-compose >/dev/null 2>&1; then docker-compose --version 2>/dev/null || true; else docker compose version --short 2>/dev/null || true; fi; fi")
 	if err != nil && strings.TrimSpace(output) == "" {
 		return protocol.DockerResponse{}, err
 	}
@@ -218,7 +289,7 @@ func (e *SSHDockerExecutor) Status(ctx context.Context) (protocol.DockerResponse
 	if err != nil && !strings.Contains(output, "Docker version") {
 		return protocol.DockerResponse{}, err
 	}
-	serverMarker, composeMarker := "__PANEL_SERVER__", "__PANEL_COMPOSE__"
+	serverMarker, serverExitMarker, composeMarker := "__PANEL_SERVER__", "__PANEL_SERVER_EXIT__", "__PANEL_COMPOSE__"
 	clientPart := output
 	serverPart := ""
 	composePart := ""
@@ -230,6 +301,10 @@ func (e *SSHDockerExecutor) Status(ctx context.Context) (protocol.DockerResponse
 		} else {
 			serverPart = remainder
 		}
+	}
+	serverPart, err = parseDockerServerPart(serverPart, serverExitMarker)
+	if err != nil {
+		return protocol.DockerResponse{}, err
 	}
 	status := protocol.DockerStatus{Installed: strings.TrimSpace(clientPart) != ""}
 	if status.Installed {
@@ -244,7 +319,28 @@ func (e *SSHDockerExecutor) Status(ctx context.Context) (protocol.DockerResponse
 	return protocol.DockerResponse{Success: true, Status: status}, nil
 }
 
+func parseDockerServerPart(value, exitMarker string) (string, error) {
+	index := strings.Index(value, exitMarker)
+	if index < 0 {
+		return strings.TrimSpace(value), nil
+	}
+	output := strings.TrimSpace(value[:index])
+	exitCode := strings.TrimSpace(nonEmptyFirstLine(value[index+len(exitMarker):]))
+	if exitCode != "0" {
+		if strings.Contains(strings.ToLower(output), "permission denied") {
+			return "", ErrSocketDenied
+		}
+		return "", nil
+	}
+	return output, nil
+}
+
 func (e *SSHDockerExecutor) ListContainers(ctx context.Context) (protocol.DockerResponse, error) {
+	if response, handled, brokerErr := e.brokerRequest(ctx, protocol.DockerRequest{Action: "containers"}); handled {
+		return response, brokerErr
+	} else if brokerErr != nil {
+		return protocol.DockerResponse{}, brokerErr
+	}
 	output, err := e.run(ctx, "docker ps -a --format '{{json .}}'")
 	if err != nil {
 		return protocol.DockerResponse{}, err
@@ -254,6 +350,11 @@ func (e *SSHDockerExecutor) ListContainers(ctx context.Context) (protocol.Docker
 func (e *SSHDockerExecutor) InspectContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
 	if !safeIdentifier(id) {
 		return protocol.DockerResponse{}, ErrInvalid
+	}
+	if response, handled, brokerErr := e.brokerRequest(ctx, protocol.DockerRequest{Action: "inspect", ContainerID: id}); handled {
+		return response, brokerErr
+	} else if brokerErr != nil {
+		return protocol.DockerResponse{}, brokerErr
 	}
 	output, err := e.run(ctx, "docker inspect --format '{{json .}}' "+shellQuote(id))
 	if err != nil {
@@ -268,6 +369,11 @@ func (e *SSHDockerExecutor) InspectContainer(ctx context.Context, id string) (pr
 func (e *SSHDockerExecutor) CreateContainer(ctx context.Context, request protocol.DockerRequest) (protocol.DockerResponse, error) {
 	if ValidateRequestWithRoots(request, e.ComposeRoots) != nil {
 		return protocol.DockerResponse{}, ErrInvalid
+	}
+	if response, handled, brokerErr := e.brokerRequest(ctx, request); handled {
+		return response, brokerErr
+	} else if brokerErr != nil {
+		return protocol.DockerResponse{}, brokerErr
 	}
 	// Every element is either a server-owned constant, a bounded integer, or a
 	// validated identifier/image reference. There is no caller-provided shell
@@ -291,6 +397,11 @@ func (e *SSHDockerExecutor) StartContainer(ctx context.Context, request protocol
 	if !strings.EqualFold(strings.TrimSpace(request.Action), "start") || ValidateRequestWithRoots(request, e.ComposeRoots) != nil {
 		return protocol.DockerResponse{}, ErrInvalid
 	}
+	if response, handled, brokerErr := e.brokerRequest(ctx, request); handled {
+		return response, brokerErr
+	} else if brokerErr != nil {
+		return protocol.DockerResponse{}, brokerErr
+	}
 	return e.containerAction(ctx, "start", request.ContainerID)
 }
 func (e *SSHDockerExecutor) StopContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
@@ -306,6 +417,11 @@ func (e *SSHDockerExecutor) RemoveImage(ctx context.Context, id string) (protoco
 	if !safeImageIdentifier(id) {
 		return protocol.DockerResponse{}, ErrInvalid
 	}
+	if response, handled, brokerErr := e.brokerRequest(ctx, protocol.DockerRequest{Action: "image_remove", ImageID: id, Confirm: true}); handled {
+		return response, brokerErr
+	} else if brokerErr != nil {
+		return protocol.DockerResponse{}, brokerErr
+	}
 	output, err := e.run(ctx, "docker rmi "+shellQuote(id))
 	if err != nil {
 		return protocol.DockerResponse{}, err
@@ -316,6 +432,15 @@ func (e *SSHDockerExecutor) containerAction(ctx context.Context, action, id stri
 	if !safeIdentifier(id) {
 		return protocol.DockerResponse{}, ErrInvalid
 	}
+	brokerAction := action
+	if action == "rm" {
+		brokerAction = "remove"
+	}
+	if response, handled, brokerErr := e.brokerRequest(ctx, protocol.DockerRequest{Action: brokerAction, ContainerID: id, Confirm: true}); handled {
+		return response, brokerErr
+	} else if brokerErr != nil {
+		return protocol.DockerResponse{}, brokerErr
+	}
 	output, err := e.run(ctx, "docker "+action+" "+shellQuote(id))
 	if err != nil {
 		return protocol.DockerResponse{}, err
@@ -323,6 +448,11 @@ func (e *SSHDockerExecutor) containerAction(ctx context.Context, action, id stri
 	return protocol.DockerResponse{Success: true, Output: output}, nil
 }
 func (e *SSHDockerExecutor) ListImages(ctx context.Context) (protocol.DockerResponse, error) {
+	if response, handled, brokerErr := e.brokerRequest(ctx, protocol.DockerRequest{Action: "images"}); handled {
+		return response, brokerErr
+	} else if brokerErr != nil {
+		return protocol.DockerResponse{}, brokerErr
+	}
 	output, err := e.run(ctx, "docker images --format '{{json .}}'")
 	if err != nil {
 		return protocol.DockerResponse{}, err
@@ -330,6 +460,11 @@ func (e *SSHDockerExecutor) ListImages(ctx context.Context) (protocol.DockerResp
 	return protocol.DockerResponse{Success: true, Output: output, Images: ParseImages(output)}, nil
 }
 func (e *SSHDockerExecutor) ListVolumes(ctx context.Context) (protocol.DockerResponse, error) {
+	if response, handled, brokerErr := e.brokerRequest(ctx, protocol.DockerRequest{Action: "volumes"}); handled {
+		return response, brokerErr
+	} else if brokerErr != nil {
+		return protocol.DockerResponse{}, brokerErr
+	}
 	output, err := e.run(ctx, "docker volume ls --format '{{json .}}'")
 	if err != nil {
 		return protocol.DockerResponse{}, err
@@ -337,6 +472,11 @@ func (e *SSHDockerExecutor) ListVolumes(ctx context.Context) (protocol.DockerRes
 	return protocol.DockerResponse{Success: true, Output: output, Volumes: ParseVolumes(output)}, nil
 }
 func (e *SSHDockerExecutor) ListNetworks(ctx context.Context) (protocol.DockerResponse, error) {
+	if response, handled, brokerErr := e.brokerRequest(ctx, protocol.DockerRequest{Action: "networks"}); handled {
+		return response, brokerErr
+	} else if brokerErr != nil {
+		return protocol.DockerResponse{}, brokerErr
+	}
 	output, err := e.run(ctx, "docker network ls --format '{{json .}}'")
 	if err != nil {
 		return protocol.DockerResponse{}, err
@@ -346,6 +486,11 @@ func (e *SSHDockerExecutor) ListNetworks(ctx context.Context) (protocol.DockerRe
 func (e *SSHDockerExecutor) InspectNetwork(ctx context.Context, id string) (protocol.DockerResponse, error) {
 	if !safeIdentifier(id) {
 		return protocol.DockerResponse{}, ErrInvalid
+	}
+	if response, handled, brokerErr := e.brokerRequest(ctx, protocol.DockerRequest{Action: "network_inspect", NetworkID: id}); handled {
+		return response, brokerErr
+	} else if brokerErr != nil {
+		return protocol.DockerResponse{}, brokerErr
 	}
 	output, err := e.run(ctx, "docker network inspect --format '{{json .}}' "+shellQuote(id))
 	if err != nil {
@@ -361,6 +506,11 @@ func (e *SSHDockerExecutor) CreateNetwork(ctx context.Context, name, driver stri
 	if !safeIdentifier(name) || !safeNetworkDriver(driver) {
 		return protocol.DockerResponse{}, ErrInvalid
 	}
+	if response, handled, brokerErr := e.brokerRequest(ctx, protocol.DockerRequest{Action: "network_create", NetworkName: name, NetworkDriver: driver, Confirm: true}); handled {
+		return response, brokerErr
+	} else if brokerErr != nil {
+		return protocol.DockerResponse{}, brokerErr
+	}
 	output, err := e.run(ctx, "docker network create --driver "+shellQuote(driver)+" "+shellQuote(name))
 	if err != nil {
 		return protocol.DockerResponse{}, err
@@ -370,6 +520,11 @@ func (e *SSHDockerExecutor) CreateNetwork(ctx context.Context, name, driver stri
 func (e *SSHDockerExecutor) RemoveNetwork(ctx context.Context, id string) (protocol.DockerResponse, error) {
 	if !safeIdentifier(id) {
 		return protocol.DockerResponse{}, ErrInvalid
+	}
+	if response, handled, brokerErr := e.brokerRequest(ctx, protocol.DockerRequest{Action: "network_remove", NetworkID: id, Confirm: true}); handled {
+		return response, brokerErr
+	} else if brokerErr != nil {
+		return protocol.DockerResponse{}, brokerErr
 	}
 	output, err := e.run(ctx, "docker network rm "+shellQuote(id))
 	if err != nil {
@@ -383,6 +538,11 @@ func (e *SSHDockerExecutor) ContainerLogs(ctx context.Context, id string, tail i
 	}
 	if !safeIdentifier(id) || tail > MaxLogLines {
 		return protocol.DockerResponse{}, ErrInvalid
+	}
+	if response, handled, brokerErr := e.brokerRequest(ctx, protocol.DockerRequest{Action: "logs", ContainerID: id, Tail: tail}); handled {
+		return response, brokerErr
+	} else if brokerErr != nil {
+		return protocol.DockerResponse{}, brokerErr
 	}
 	output, err := e.run(ctx, "docker logs --tail "+strconv.Itoa(tail)+" "+shellQuote(id))
 	if err != nil {
@@ -404,6 +564,11 @@ func (e *SSHDockerExecutor) ComposeAction(ctx context.Context, action, composeFi
 	request := protocol.DockerRequest{Action: action, ComposeFile: composeFile, Confirm: action != "compose_ps"}
 	if ValidateRequestWithRoots(request, e.ComposeRoots) != nil {
 		return protocol.DockerResponse{}, ErrInvalid
+	}
+	if response, handled, brokerErr := e.brokerRequest(ctx, request); handled {
+		return response, brokerErr
+	} else if brokerErr != nil {
+		return protocol.DockerResponse{}, brokerErr
 	}
 	resolved, err := e.resolveComposePath(ctx, composeFile)
 	if err != nil {

@@ -23,6 +23,10 @@ import (
 type Runner interface {
 	Run(context.Context, ...string) (string, error)
 }
+
+type InputRunner interface {
+	RunInput(context.Context, []byte, ...string) (string, error)
+}
 type peerUIDKey struct{}
 
 type handler struct {
@@ -157,7 +161,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	timeout := 30 * time.Second
-	if strings.EqualFold(strings.TrimSpace(request.Action), "create") {
+	action := strings.ToLower(strings.TrimSpace(request.Action))
+	if action == "create" || strings.HasPrefix(action, "compose_") {
 		timeout = 120 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
@@ -173,6 +178,9 @@ func (h *handler) execute(ctx context.Context, request protocol.DockerRequest) p
 	action := strings.ToLower(strings.TrimSpace(request.Action))
 	if action == "status" {
 		return h.status(ctx)
+	}
+	if strings.HasPrefix(action, "compose_") {
+		return h.executeCompose(ctx, request)
 	}
 	if IsMutation(action) && action != "create" {
 		containerID, err := h.requireManagedContainer(ctx, strings.TrimSpace(request.ContainerID))
@@ -218,6 +226,165 @@ func (h *handler) execute(ctx context.Context, request protocol.DockerRequest) p
 		}
 	}
 	return result
+}
+
+func (h *handler) executeCompose(ctx context.Context, request protocol.DockerRequest) protocol.DockerResponse {
+	runner, ok := h.runner.(InputRunner)
+	if !ok {
+		return protocol.DockerResponse{Error: "Docker broker cannot safely stream the Compose file"}
+	}
+	project, content, err := readAcceptanceCompose(request.ComposeFile, h.uid)
+	if err != nil {
+		return protocol.DockerResponse{Error: "Compose broker rejected acceptance file metadata: " + err.Error()}
+	}
+	if err := ValidateComposeDocument(content, project); err != nil {
+		return protocol.DockerResponse{Error: "Compose broker rejected acceptance file profile"}
+	}
+	config, err := runner.RunInput(ctx, content, "compose", "--project-name", project, "--file", "-", "config", "--format", "json")
+	if err != nil || strings.TrimSpace(config) == "" {
+		return protocol.DockerResponse{Error: safeDockerOperationFailure(request.Action, config, err)}
+	}
+	if request.Action == "compose_validate" {
+		return protocol.DockerResponse{Success: true, Output: boundBrokerOutput("Compose acceptance configuration is valid\n" + config)}
+	}
+	if request.Action == "compose_services" {
+		output, runErr := runner.RunInput(ctx, content, "compose", "--project-name", project, "--file", "-", "config", "--services")
+		if runErr != nil {
+			return protocol.DockerResponse{Error: safeDockerOperationFailure(request.Action, output, runErr)}
+		}
+		return protocol.DockerResponse{Success: true, Output: boundBrokerOutput(output)}
+	}
+	if request.Action != "compose_pull" {
+		if err := h.requireComposeOwnedContainers(ctx, runner, content, project); err != nil {
+			return protocol.DockerResponse{Error: "Compose project contains a container that is not Panel-managed"}
+		}
+	}
+	args := composeBrokerArgs(project, request.Action)
+	if len(args) == 0 {
+		return protocol.DockerResponse{Error: "Docker operation is not allowed by the restricted broker"}
+	}
+	output, err := runner.RunInput(ctx, content, args...)
+	if err != nil {
+		return protocol.DockerResponse{Error: safeDockerOperationFailure(request.Action, output, err)}
+	}
+	return protocol.DockerResponse{Success: true, Output: boundBrokerOutput(output)}
+}
+
+func (h *handler) requireComposeOwnedContainers(ctx context.Context, runner InputRunner, content []byte, project string) error {
+	output, err := runner.RunInput(ctx, content, "compose", "--project-name", project, "--file", "-", "ps", "--all", "--quiet")
+	if err != nil {
+		return err
+	}
+	seen := map[string]struct{}{}
+	for _, value := range strings.Fields(output) {
+		id := strings.TrimSpace(value)
+		if id == "" {
+			continue
+		}
+		if _, exists := seen[id]; exists || !containerIDPattern.MatchString(id) {
+			return ErrDenied
+		}
+		seen[id] = struct{}{}
+		if _, err := h.requireManagedContainer(ctx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func composeBrokerArgs(project, action string) []string {
+	verb := map[string][]string{
+		"compose_ps":      {"ps", "--all", "--format", "json"},
+		"compose_pull":    {"pull"},
+		"compose_up":      {"up", "-d"},
+		"compose_down":    {"down"},
+		"compose_start":   {"start"},
+		"compose_stop":    {"stop"},
+		"compose_restart": {"restart"},
+	}[strings.ToLower(strings.TrimSpace(action))]
+	if len(verb) == 0 || !composeProjectPattern.MatchString(project) {
+		return nil
+	}
+	args := []string{"compose", "--project-name", project, "--file", "-"}
+	return append(args, verb...)
+}
+
+func boundBrokerOutput(value string) string {
+	const maxOutput = 256 << 10
+	if len(value) > maxOutput {
+		return value[:maxOutput]
+	}
+	return value
+}
+
+func readAcceptanceCompose(value string, ownerUID uint32) (string, []byte, error) {
+	denied := func(reason string) (string, []byte, error) {
+		return "", nil, fmt.Errorf("%s: %w", reason, ErrDenied)
+	}
+	if !safeAcceptanceComposePath(value) {
+		return denied("compose path is outside the acceptance root")
+	}
+	project := filepath.Base(filepath.Dir(value))
+	parts := strings.Split(strings.TrimPrefix(value, ComposeRoot+"/"), "/")
+	if len(parts) != 2 || parts[0] != project || !composeProjectPattern.MatchString(project) {
+		return denied("compose project path is invalid")
+	}
+	// Reject every symlink component. The fixed root is root-owned; the
+	// acceptance directory and manifest may be written by the authorized SSH
+	// account, but may not redirect the broker to another host path.
+	for _, current := range []string{"/opt", "/opt/server-panel", ComposeRoot, filepath.Dir(value), value} {
+		info, err := os.Lstat(current)
+		if err != nil {
+			return denied("compose path component is unavailable")
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return denied("compose path contains a symbolic link")
+		}
+		if current == value {
+			if !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > 64<<10 || info.Mode().Perm()&0o022 != 0 || info.Mode().Perm()&0o040 == 0 {
+				return denied("compose file type, size, or write permissions are invalid")
+			}
+			stat, ok := info.Sys().(*syscall.Stat_t)
+			if !ok || stat.Uid != ownerUID {
+				return denied("compose file owner does not match the Agent account")
+			}
+			if stat.Gid != uint32(os.Getegid()) {
+				return denied("compose file group does not match the restricted broker group")
+			}
+		} else {
+			if !info.IsDir() || info.Mode().Perm()&0o022 != 0 {
+				return denied("compose directory type or write permissions are invalid")
+			}
+			stat, ok := info.Sys().(*syscall.Stat_t)
+			if !ok {
+				return denied("compose directory ownership is unavailable")
+			}
+			if current == filepath.Dir(value) {
+				if stat.Uid != ownerUID {
+					return denied("compose project directory owner does not match the Agent account")
+				}
+				if stat.Gid != uint32(os.Getegid()) || info.Mode().Perm()&0o010 == 0 {
+					return denied("compose project directory must grant traversal only to the restricted broker group")
+				}
+			} else if stat.Uid != 0 {
+				return denied("compose root directory is not owned by root")
+			}
+		}
+	}
+	file, err := os.OpenFile(value, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return denied("compose file cannot be opened without following links")
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil || !opened.Mode().IsRegular() || opened.Size() < 1 || opened.Size() > 64<<10 {
+		return denied("opened compose file type or size is invalid")
+	}
+	content, err := io.ReadAll(io.LimitReader(file, (64<<10)+1))
+	if err != nil || len(content) == 0 || len(content) > 64<<10 {
+		return denied("compose file cannot be read within the size limit")
+	}
+	return project, content, nil
 }
 
 // safeDockerOperationFailure returns actionable, fixed text for common

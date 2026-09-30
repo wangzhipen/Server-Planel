@@ -5,12 +5,15 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/postgres"
 )
@@ -18,6 +21,13 @@ import (
 func main() {
 	dsn := strings.TrimSpace(os.Getenv("PANEL_DATABASE_URL"))
 	username := strings.TrimSpace(os.Getenv("PANEL_ADMIN_USER"))
+	if os.Getenv("PANEL_ADMIN_ACTION") == "reset-password" {
+		if dsn == "" || username == "" {
+			fatal(errors.New("PANEL_DATABASE_URL and PANEL_ADMIN_USER are required for password recovery"))
+		}
+		resetAdminPassword(dsn, username)
+		return
+	}
 	password := os.Getenv("PANEL_ADMIN_PASSWORD")
 	if dsn == "" || username == "" || password == "" {
 		fatal(errors.New("PANEL_DATABASE_URL, PANEL_ADMIN_USER and PANEL_ADMIN_PASSWORD are required"))
@@ -39,6 +49,48 @@ func main() {
 	} else {
 		fmt.Println("admin already exists")
 	}
+}
+
+func resetAdminPassword(dsn, username string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	runtime, err := postgres.OpenRuntime(ctx, dsn, os.Getenv("PANEL_POSTGRES_SCHEMA_PATH"), false)
+	if err != nil {
+		fatal(err)
+	}
+	defer runtime.Close()
+	passwordBytes := make([]byte, 32)
+	if _, err = rand.Read(passwordBytes); err != nil {
+		fatal(errors.New("could not generate recovery credential"))
+	}
+	password := base64.RawURLEncoding.EncodeToString(passwordBytes)
+	store := auth.NewPostgresStore(runtime.DB)
+	service := auth.NewService(store, 2*time.Hour)
+	if _, err = service.ResetAdminPassword(ctx, username, password, time.Now().UTC().Add(15*time.Minute)); err != nil {
+		fatal(err)
+	}
+	// Exercise the exact PostgreSQL authentication path before handing the
+	// generated credential to the local operator. Authentication consumes the
+	// one-time marker, so restore it with the same credential for browser login.
+	if _, err = store.Authenticate(ctx, username, password); err != nil {
+		fatal(fmt.Errorf("recovery credential verification failed: %w", err))
+	}
+	if _, err = service.ResetAdminPassword(ctx, username, password, time.Now().UTC().Add(15*time.Minute)); err != nil {
+		fatal(errors.New("recovery credential verification passed but final reset failed"))
+	}
+	auditService := audit.NewService(audit.NewPostgresStore(runtime.DB))
+	if err = auditService.Record(ctx, audit.Event{
+		UserID: "local-admin-recovery", Username: "isolated-acceptance-operator", Role: "local-operator",
+		Action: "admin.password_reset", Target: username, Outcome: "success",
+		Message: "isolated acceptance admin recovery completed", CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		// Keep the recovery credential available to the local caller; surface only
+		// a generic audit error and never include the generated secret in errors.
+		fmt.Fprintln(os.Stdout, password)
+		fatal(errors.New("password rotated but recovery audit write failed"))
+	}
+	// The caller must capture stdout in a private process buffer; never log it.
+	fmt.Fprintln(os.Stdout, password)
 }
 
 func fatal(err error) {

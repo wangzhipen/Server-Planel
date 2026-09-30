@@ -5,7 +5,9 @@ package docker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	pathpkg "path"
 	"strings"
 	"time"
 
@@ -67,6 +69,9 @@ func (s *Service) Logs(ctx context.Context, actor hosts.User, hostID string, con
 	response, err := s.Action(ctx, actor, hostID, protocol.DockerRequest{Action: "logs", ContainerID: strings.TrimSpace(containerID), Tail: tail})
 	if err != nil {
 		return nil, err
+	}
+	if response.Logs == nil {
+		return []string{}, nil
 	}
 	return response.Logs, nil
 }
@@ -154,6 +159,17 @@ func (s *Service) executeAndVerify(ctx context.Context, actor hosts.User, task t
 	if err == nil {
 		err = VerifyMutation(snapshot, request)
 	}
+	if err == nil && isComposeStateMutation(request.Action) {
+		var observed protocol.DockerResponse
+		observed, err = s.controller.ExecuteWithMode(ctx, actor, task.HostID, mode, protocol.DockerRequest{Action: "compose_ps", ComposeFile: request.ComposeFile})
+		if err == nil {
+			if !observed.Success {
+				err = errors.New("Compose state refresh failed")
+			} else {
+				err = VerifyComposeMutation(request, observed.Output)
+			}
+		}
+	}
 	if err != nil {
 		const failure = "Docker state verification failed"
 		_, _ = s.tasks.SetStage(ctx, actor.ID, actor.Role, taskcenter.Stage{TaskID: task.ID, Sequence: 20, Name: "verify", Status: "failed", Progress: 100, Message: failure})
@@ -166,6 +182,84 @@ func (s *Service) executeAndVerify(ctx context.Context, actor hosts.User, task t
 	return nil
 }
 
+func isComposeStateMutation(action string) bool {
+	switch strings.ToLower(strings.TrimSpace(action)) {
+	case "compose_up", "compose_down", "compose_start", "compose_stop", "compose_restart":
+		return true
+	default:
+		return false
+	}
+}
+
+// VerifyComposeMutation checks the project state after the Docker inventory
+// refresh. A zero exit from Compose is not enough: the task is successful only
+// when every returned container belongs to the requested project and matches
+// the requested lifecycle state.
+func VerifyComposeMutation(request protocol.DockerRequest, output string) error {
+	project := pathpkg.Base(pathpkg.Dir(strings.TrimSpace(request.ComposeFile)))
+	if project == "." || project == "/" || project == "" {
+		return errors.New("Compose project identity is invalid")
+	}
+	entries, err := parseComposePS(output)
+	if err != nil {
+		return errors.New("Compose state verification failed")
+	}
+	action := strings.ToLower(strings.TrimSpace(request.Action))
+	if action == "compose_down" {
+		if len(entries) != 0 {
+			return errors.New("Compose containers remain after down")
+		}
+		return nil
+	}
+	if len(entries) == 0 {
+		return errors.New("Compose project has no containers after operation")
+	}
+	want := "running"
+	if action == "compose_stop" {
+		want = "exited"
+	}
+	if action != "compose_up" && action != "compose_start" && action != "compose_restart" && action != "compose_stop" {
+		return errors.New("Compose action cannot be state-verified")
+	}
+	for _, entry := range entries {
+		if entry.Project != project || entry.Name == "" || strings.ToLower(strings.TrimSpace(entry.State)) != want {
+			return errors.New("Compose project state does not match the requested operation")
+		}
+	}
+	return nil
+}
+
+type composePSContainer struct {
+	Name    string `json:"Name"`
+	Project string `json:"Project"`
+	State   string `json:"State"`
+}
+
+func parseComposePS(output string) ([]composePSContainer, error) {
+	output = strings.TrimSpace(output)
+	if output == "" {
+		return []composePSContainer{}, nil
+	}
+	var entries []composePSContainer
+	if err := json.Unmarshal([]byte(output), &entries); err == nil {
+		return entries, nil
+	}
+	// Older Compose releases can emit one JSON object per line. Accept that
+	// documented shape while rejecting partial or non-JSON output.
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var entry composePSContainer
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+			return nil, err
+		}
+		entries = append(entries, entry)
+	}
+	return entries, nil
+}
+
 // safeDockerExecutionFailure preserves only closed, non-sensitive diagnostics
 // from the executor. Provider output and host error strings can contain paths,
 // registry URLs, or credentials, so unknown values remain a fixed summary.
@@ -176,6 +270,8 @@ func safeDockerExecutionFailure(err error) string {
 	switch strings.ToLower(strings.TrimSpace(err.Error())) {
 	case "docker host access denied":
 		return "Docker host access was denied"
+	case "docker socket access denied for ssh account":
+		return "Docker access denied for the host SSH account; configure a restricted Docker broker"
 	case "docker host denied the operation":
 		return "Docker host denied the operation"
 	case "docker agent is unavailable":

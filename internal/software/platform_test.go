@@ -71,6 +71,20 @@ func TestResolveCompatibilityRejectsUnknownPlatform(t *testing.T) {
 	}
 }
 
+func TestParseDirectPlatformProbeRequiresCompleteSupportedFacts(t *testing.T) {
+	host := hosts.Host{ID: "vm", OS: "ubuntu", ConnectionMode: "direct"}
+	platform, err := parseDirectPlatformProbe("SP_PLATFORM\tubuntu\t24.04\tx86_64\t6.8.0-1-generic\tapt\tsystemd", host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if platform.OSFamily != "linux" || platform.Distribution != "ubuntu" || platform.DistributionVersion != "24.04" || platform.Architecture != "amd64" || platform.PackageManager != "apt" || platform.Source != "ssh" {
+		t.Fatalf("normalized direct probe=%+v", platform)
+	}
+	if _, err := parseDirectPlatformProbe("SP_PLATFORM\tubuntu\t24.04\tunknown\t6.8\tapt\tsystemd", host); err == nil {
+		t.Fatal("probe without recognized architecture must not be trusted for compatibility")
+	}
+}
+
 func TestPlatformSnapshotCacheUsesLiveFactsAndRefresh(t *testing.T) {
 	cache := NewPlatformSnapshotCache(time.Hour)
 	host := hosts.Host{ID: "h1", OS: "CentOS 7 x86_64"}

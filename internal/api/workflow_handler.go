@@ -105,7 +105,7 @@ func (h *WorkflowHandler) GetTask(c *gin.Context) {
 		h.taskError(c, err)
 		return
 	}
-	if item.HostID != "" && !h.hostAllowed(actor, item.HostID) {
+	if item.HostID != "" && !h.taskHostReadable(actor, item.HostID) {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
 		return
 	}
@@ -132,7 +132,7 @@ func (h *WorkflowHandler) GetTaskLogs(c *gin.Context) {
 		h.taskError(c, err)
 		return
 	}
-	if item.HostID != "" && !h.hostAllowed(actor, item.HostID) {
+	if item.HostID != "" && !h.taskHostReadable(actor, item.HostID) {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
 		return
 	}
@@ -539,6 +539,14 @@ func (h *WorkflowHandler) Features(c *gin.Context) {
 func (h *WorkflowHandler) hostAllowed(actor hosts.User, hostID string) bool {
 	return h.hosts != nil && func() bool { _, err := h.hosts.AuthorizeHost(actor, hostID); return err == nil }()
 }
+
+// Admins can inspect durable task history after a host has been removed. The
+// task service has already limited this lookup to the task owner or an admin;
+// host authorization remains mandatory for task actions and all live resources.
+func (h *WorkflowHandler) taskHostReadable(actor hosts.User, hostID string) bool {
+	return actor.Role == "admin" || h.hostAllowed(actor, hostID)
+}
+
 func (h *WorkflowHandler) record(c *gin.Context, principal server.Principal, action, hostID, target, outcome string) {
 	if h.audit != nil {
 		_ = h.audit.Record(c.Request.Context(), audit.Event{UserID: principal.ID, Username: principal.Username, Role: principal.Role, Action: action, HostID: hostID, Target: target, Outcome: outcome})

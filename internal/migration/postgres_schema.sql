@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS settings (key text PRIMARY KEY, value text NOT NULL, 
 CREATE TABLE IF NOT EXISTS prometheus_configs (id text PRIMARY KEY, mode text NOT NULL, url text NOT NULL, config_json jsonb NOT NULL, enabled boolean NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS alert_rules (id text PRIMARY KEY, name text NOT NULL, host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, metric text NOT NULL, operator text NOT NULL, threshold numeric NOT NULL, severity text NOT NULL, enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS schema_version (version integer PRIMARY KEY, applied_at timestamptz NOT NULL);
-INSERT INTO schema_version(version, applied_at) VALUES (22, now()) ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_version(version, applied_at) VALUES (23, now()) ON CONFLICT (version) DO NOTHING;
 COMMIT;
 
 
@@ -411,8 +411,14 @@ CREATE TABLE IF NOT EXISTS vmlab_instances (
  username text NOT NULL, ssh_host_key text NOT NULL DEFAULT '', ssh_host_key_private_enc text NOT NULL DEFAULT '', state text NOT NULL CHECK(state IN ('reserved','provisioning','running','ready','stopped','failed','deleting','orphaned')),
  reason text NOT NULL DEFAULT '', idempotency_key text NOT NULL, config_hash text NOT NULL, config_json jsonb NOT NULL,
  created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL,
- UNIQUE(user_id,idempotency_key), UNIQUE(name)
+ UNIQUE(user_id,idempotency_key)
 );
+-- A permanently purged VM remains as an audit/idempotency tombstone. Allow
+-- its human-readable name to be reused while preserving uniqueness for every
+-- live or retained instance. Drop the pre-v23 global constraint on upgrade.
+ALTER TABLE vmlab_instances DROP CONSTRAINT IF EXISTS vmlab_instances_name_key;
+CREATE UNIQUE INDEX IF NOT EXISTS vmlab_instances_active_name_unique
+ ON vmlab_instances(name) WHERE state <> 'deleted';
 ALTER TABLE vmlab_instances ADD COLUMN IF NOT EXISTS ssh_host_key text NOT NULL DEFAULT '';
 ALTER TABLE vmlab_instances ADD COLUMN IF NOT EXISTS ssh_host_key_private_enc text NOT NULL DEFAULT '';
 DO $$
@@ -473,6 +479,47 @@ CREATE TABLE IF NOT EXISTS ai_conversation_summaries (
  UNIQUE(user_id, conversation_id)
 );
 CREATE INDEX IF NOT EXISTS ai_summary_user_updated ON ai_conversation_summaries(user_id, updated_at DESC);
-INSERT INTO schema_version(version, applied_at) VALUES (22, now())
+-- One-time repair for compute commitments leaked by older orphaned-create
+-- deletion flows. The marker and ledger decrement share this schema transaction.
+DO $$
+DECLARE
+  candidate_count bigint;
+  committed_cpu bigint;
+  committed_memory bigint;
+  updated_rows integer;
+BEGIN
+  SELECT COUNT(*), COALESCE(SUM(i.vcpu), 0), COALESCE(SUM(i.memory_bytes), 0)
+    INTO candidate_count, committed_cpu, committed_memory
+    FROM vmlab_operations o
+    JOIN vmlab_instances i ON i.id=o.instance_id
+   WHERE o.operation IN ('delete','retain-delete')
+     AND o.state='settled'
+     AND ((o.checkpoint='purged' AND i.state='deleted') OR (o.checkpoint='retained' AND i.state='retained'))
+     AND o.payload_json->>'previousState'='orphaned'
+     AND COALESCE(o.payload_json->>'computeReleased','false') <> 'true';
+  IF candidate_count > 0 THEN
+    UPDATE vmlab_capacity
+       SET cpu_committed=cpu_committed-committed_cpu::integer,
+           memory_committed_bytes=memory_committed_bytes-committed_memory,
+           updated_at=now()
+     WHERE id='local'
+       AND cpu_committed >= committed_cpu
+       AND memory_committed_bytes >= committed_memory;
+    GET DIAGNOSTICS updated_rows = ROW_COUNT;
+    IF updated_rows <> 1 THEN
+      RAISE EXCEPTION 'VMLab orphan delete compute commitment repair could not reconcile the capacity ledger';
+    END IF;
+    UPDATE vmlab_operations o
+       SET payload_json=o.payload_json || jsonb_build_object('computeReleased', true), updated_at=now()
+      FROM vmlab_instances i
+     WHERE i.id=o.instance_id
+       AND o.operation IN ('delete','retain-delete')
+       AND o.state='settled'
+       AND ((o.checkpoint='purged' AND i.state='deleted') OR (o.checkpoint='retained' AND i.state='retained'))
+       AND o.payload_json->>'previousState'='orphaned'
+       AND COALESCE(o.payload_json->>'computeReleased','false') <> 'true';
+  END IF;
+END $$;
+INSERT INTO schema_version(version, applied_at) VALUES (23, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -44,6 +45,23 @@ func TestExecutorErrorCodesPreserveSafeFailureClasses(t *testing.T) {
 	}
 	if actual := executorErrorFromCode("unknown-private-host-error"); !errors.Is(actual, ErrExecutorUnavailable) {
 		t.Fatalf("unknown error code leaked or did not fail closed: %v", actual)
+	}
+}
+
+func TestGuestReadinessMessageShowsOnlyValidatedCloudInitModule(t *testing.T) {
+	err := NewGuestCloudInitFailure("error", "scripts_user", 1, true)
+	wrapped := fmt.Errorf("%w: %w", ErrGuestNotReady, err)
+	message := GuestReadinessMessage(wrapped)
+	if !strings.Contains(message, "scripts_user") || !strings.Contains(message, "错误项 1 个") {
+		t.Fatalf("message=%q does not identify the failed safe module", message)
+	}
+	for _, unsafe := range []string{"/root", "password", "secret"} {
+		if strings.Contains(message, unsafe) {
+			t.Fatalf("message leaked %q: %q", unsafe, message)
+		}
+	}
+	if unsafe := NewGuestCloudInitFailure("error", "module; rm -rf /", 0, true); !errors.Is(unsafe, ErrGuestCloudInitIncomplete) {
+		t.Fatalf("unvalidated module=%v, want generic cloud-init failure", unsafe)
 	}
 }
 
@@ -264,6 +282,7 @@ func TestExecutorPurgeIsUUIDScopedAndDiskAllowlistIsClosed(t *testing.T) {
 		{"disks", "../../important.qcow2", false},
 		{"disks", "my-data-01.qcow2", false},
 		{"seed", "seed.iso", true},
+		{"seed", "seed.iso.next", true},
 		{"seed", "user-data", true},
 		{"seed", "private-key", false},
 		{"etc", "passwd", false},
@@ -271,5 +290,31 @@ func TestExecutorPurgeIsUUIDScopedAndDiskAllowlistIsClosed(t *testing.T) {
 		if actual := managedInstanceFileAllowed(item.directory, item.name); actual != item.allowed {
 			t.Errorf("allowlist(%q,%q)=%v want %v", item.directory, item.name, actual, item.allowed)
 		}
+	}
+}
+
+func TestManagedInstanceFileOwnerAllowlist(t *testing.T) {
+	tests := []struct {
+		name     string
+		dir      string
+		file     string
+		ownerUID uint32
+		qemuUID  uint32
+		want     bool
+	}{
+		{name: "root-owned disk", dir: "disks", file: "system.qcow2", ownerUID: 0, want: true},
+		{name: "root-owned seed", dir: "seed", file: "seed.iso", ownerUID: 0, qemuUID: 107, want: true},
+		{name: "qemu-owned cloud-init ISO", dir: "seed", file: "seed.iso", ownerUID: 107, qemuUID: 107, want: true},
+		{name: "unknown owner ISO", dir: "seed", file: "seed.iso", ownerUID: 1001, qemuUID: 107, want: false},
+		{name: "qemu-owned disk", dir: "disks", file: "system.qcow2", ownerUID: 107, qemuUID: 107, want: false},
+		{name: "qemu-owned seed config", dir: "seed", file: "user-data", ownerUID: 107, qemuUID: 107, want: false},
+		{name: "unknown qemu identity", dir: "seed", file: "seed.iso", ownerUID: 107, want: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := managedInstanceFileOwnerAllowed(test.dir, test.file, test.ownerUID, test.qemuUID); got != test.want {
+				t.Fatalf("owner allowlist = %v, want %v", got, test.want)
+			}
+		})
 	}
 }

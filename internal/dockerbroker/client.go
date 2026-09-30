@@ -39,7 +39,8 @@ func Request(ctx context.Context, socket string, request protocol.DockerRequest)
 		return (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "unix", socket)
 	}}
 	timeout := 32 * time.Second
-	if strings.EqualFold(strings.TrimSpace(request.Action), "create") {
+	action := strings.ToLower(strings.TrimSpace(request.Action))
+	if action == "create" || strings.HasPrefix(action, "compose_") {
 		timeout = 122 * time.Second
 	}
 	client := &http.Client{Transport: transport, Timeout: timeout}

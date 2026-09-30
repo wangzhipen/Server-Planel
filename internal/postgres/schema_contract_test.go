@@ -80,6 +80,28 @@ func TestSchemaMigrationMappingContract(t *testing.T) {
 	}
 }
 
+func TestVMLabNameUniquenessAllowsOnlyLiveInstances(t *testing.T) {
+	body, err := os.ReadFile("../../internal/migration/postgres_schema.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := string(body)
+	create := regexp.MustCompile(`(?is)CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+vmlab_instances\s*\((.*?)\);`)
+	match := create.FindStringSubmatch(schema)
+	if len(match) != 2 {
+		t.Fatal("PostgreSQL schema is missing vmlab_instances")
+	}
+	if regexp.MustCompile(`(?i)UNIQUE\s*\(\s*name\s*\)`).MatchString(match[1]) {
+		t.Fatal("vmlab_instances still blocks a new VM name using a purged tombstone")
+	}
+	if !regexp.MustCompile(`(?is)ALTER\s+TABLE\s+vmlab_instances\s+DROP\s+CONSTRAINT\s+IF\s+EXISTS\s+vmlab_instances_name_key`).MatchString(schema) {
+		t.Fatal("schema upgrade does not remove the old global name constraint")
+	}
+	if !regexp.MustCompile(`(?is)CREATE\s+UNIQUE\s+INDEX\s+IF\s+NOT\s+EXISTS\s+vmlab_instances_active_name_unique\s+ON\s+vmlab_instances\s*\(\s*name\s*\)\s+WHERE\s+state\s*<>\s*'deleted'`).MatchString(schema) {
+		t.Fatal("schema does not preserve uniqueness among non-deleted VM instances")
+	}
+}
+
 func TestCheckedInSchemaCreatesPluginTableBeforeCompatibilityAlterations(t *testing.T) {
 	body, err := os.ReadFile("../../internal/migration/postgres_schema.sql")
 	if err != nil {

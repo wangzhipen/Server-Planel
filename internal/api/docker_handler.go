@@ -117,7 +117,14 @@ func writeDockerServiceError(c *gin.Context, err error) {
 		status, message = http.StatusForbidden, "host access denied"
 	case errors.Is(err, core.ErrInvalid):
 		status, message = http.StatusBadRequest, "invalid docker request"
-	case errors.Is(err, core.ErrUnavailable), errors.Is(err, core.ErrAgentUnavailable), strings.Contains(strings.ToLower(err.Error()), "unavailable"):
+	case errors.Is(err, core.ErrSocketDenied):
+		// This is a target-side capability/privilege issue, not a denial of
+		// the user's authorization to the host. Keep it out of the 403 path so
+		// host-scoped frontend clients do not discard the selected host.
+		status, message = http.StatusServiceUnavailable, "Docker access denied for the host SSH account; configure a restricted Docker broker"
+	case strings.HasPrefix(strings.TrimSpace(err.Error()), "Compose broker rejected acceptance file"):
+		status, message = http.StatusBadRequest, "Compose file failed broker safety validation; verify the acceptance path, owner, permissions, and restricted service profile"
+	case errors.Is(err, core.ErrUnavailable), errors.Is(err, core.ErrAgentUnavailable), errors.Is(err, core.ErrBrokerUnavailable):
 		status, message = http.StatusServiceUnavailable, "docker access unavailable"
 	}
 	c.JSON(status, gin.H{"success": false, "message": message})

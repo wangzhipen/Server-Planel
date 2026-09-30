@@ -23,3 +23,10 @@ func TestNoCloudISOGeneratorIncludesAllFixedCloudInitFiles(t *testing.T) {
 		t.Fatalf("noCloudISOGeneratorArgs() = %#v, want %#v", got, want)
 	}
 }
+
+func TestNoCloudSMBIOSXMLForcesEarlyDatasourceDetection(t *testing.T) {
+	want := "<sysinfo type='smbios'><system><entry name='serial'>ds=nocloud</entry></system></sysinfo>"
+	if got := noCloudSMBIOSXML(); got != want {
+		t.Fatalf("noCloudSMBIOSXML() = %q, want %q", got, want)
+	}
+}

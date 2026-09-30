@@ -393,9 +393,12 @@ func TestCentOS7RouteOutputParserAndManagedBridgeRoutes(t *testing.T) {
 	}
 }
 
-func TestSealSeedMaterialRemovesBootstrapSecretsAndIsIdempotent(t *testing.T) {
+func TestSealSeedMaterialRemovesBootstrapUserDataAndPreservesRebootMedia(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("root-owned seed validation requires the Linux executor identity")
+	}
+	if _, err := qemuGroupID(); err != nil {
+		t.Skip("libvirt QEMU group is unavailable")
 	}
 	directory := filepath.Join(t.TempDir(), "seed")
 	if err := os.Mkdir(directory, 0700); err != nil {
@@ -414,10 +417,11 @@ func TestSealSeedMaterialRemovesBootstrapSecretsAndIsIdempotent(t *testing.T) {
 	if err := sealSeedMaterial(directory); err != nil {
 		t.Fatalf("seal seed: %v", err)
 	}
-	for _, name := range []string{"user-data", "seed.iso"} {
-		if _, err := os.Lstat(filepath.Join(directory, name)); !os.IsNotExist(err) {
-			t.Fatalf("sensitive bootstrap file %q remains: %v", name, err)
-		}
+	if _, err := os.Lstat(filepath.Join(directory, "user-data")); !os.IsNotExist(err) {
+		t.Fatalf("bootstrap user-data remains: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(directory, "seed.iso")); err != nil {
+		t.Fatalf("credential-free reboot media must remain available: %v", err)
 	}
 	for _, name := range []string{"meta-data", "network-config"} {
 		info, err := os.Lstat(filepath.Join(directory, name))
@@ -427,5 +431,44 @@ func TestSealSeedMaterialRemovesBootstrapSecretsAndIsIdempotent(t *testing.T) {
 	}
 	if err := sealSeedMaterial(directory); err != nil {
 		t.Fatalf("repeat seal should be idempotent: %v", err)
+	}
+}
+
+func TestSealSeedMaterialAcceptsLibvirtOwnedISOAfterEject(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("changing the temporary ISO owner requires the Linux executor identity")
+	}
+	qemuUID, err := qemuUserID()
+	if err != nil || qemuUID == 0 {
+		t.Skip("libvirt QEMU account is unavailable")
+	}
+	directory := filepath.Join(t.TempDir(), "seed")
+	if err := os.Mkdir(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		"user-data":      "ssh_keys: bootstrap-private-key",
+		"seed.iso":       "cloud-init-media",
+		"meta-data":      "instance-id: vm-test",
+		"network-config": "version: 2",
+	} {
+		if err := os.WriteFile(filepath.Join(directory, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chown(filepath.Join(directory, "seed.iso"), int(qemuUID), -1); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(directory, "seed.iso"), 0640); err != nil {
+		t.Fatal(err)
+	}
+	if err := sealSeedMaterial(directory); err != nil {
+		t.Fatalf("seal seed with detached libvirt-owned ISO: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(directory, "user-data")); !os.IsNotExist(err) {
+		t.Fatalf("bootstrap user-data remains: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(directory, "seed.iso")); err != nil {
+		t.Fatalf("reboot media was removed: %v", err)
 	}
 }

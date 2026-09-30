@@ -27,8 +27,9 @@ const (
 )
 
 type deletePayload struct {
-	Mode          DeleteMode    `json:"mode"`
-	PreviousState InstanceState `json:"previousState"`
+	Mode            DeleteMode    `json:"mode"`
+	PreviousState   InstanceState `json:"previousState"`
+	ComputeReleased bool          `json:"computeReleased,omitempty"`
 }
 
 // BeginDeleteOperation records an idempotent delete intent and reserves the
@@ -62,6 +63,9 @@ func (r *PostgresRepository) BeginDeleteOperation(ctx context.Context, instanceI
 		item, getErr := scanInstance(tx.QueryRowContext(ctx, `SELECT id,user_id,COALESCE(host_id,''),task_id,name,image_id,vcpu,memory_bytes,disk_bytes,network_id,COALESCE(ipv4,''),credential_id,username,state,reason,created_at,updated_at FROM vmlab_instances WHERE id=$1`, instanceID))
 		if getErr != nil {
 			return Instance{}, false, getErr
+		}
+		if item.UserID != ownerID {
+			return Instance{}, false, hosts.ErrDenied
 		}
 		if err := tx.Commit(); err != nil {
 			return Instance{}, false, err
@@ -316,10 +320,21 @@ func (r *PostgresRepository) FinishDeleteOperation(ctx context.Context, instance
 	if err := tx.QueryRowContext(ctx, `SELECT vcpu,memory_bytes,disk_bytes FROM vmlab_instances WHERE id=$1`, instanceID).Scan(&cpu, &memory, &disk); err != nil {
 		return err
 	}
-	if payload.PreviousState == StateReady || payload.PreviousState == StateRunning {
-		if _, err := tx.ExecContext(ctx, `UPDATE vmlab_capacity SET cpu_committed=CASE WHEN cpu_committed >= $1 THEN cpu_committed-$1 ELSE 0 END,memory_committed_bytes=CASE WHEN memory_committed_bytes >= $2 THEN memory_committed_bytes-$2 ELSE 0 END,updated_at=$3 WHERE id='local'`, cpu, memory, at.UTC()); err != nil {
+	if payload.PreviousState == StateReady || payload.PreviousState == StateRunning || payload.PreviousState == StateOrphaned {
+		result, err := tx.ExecContext(ctx, `UPDATE vmlab_capacity SET cpu_committed=cpu_committed-$1,memory_committed_bytes=memory_committed_bytes-$2,updated_at=$3 WHERE id='local' AND cpu_committed >= $1 AND memory_committed_bytes >= $2`, cpu, memory, at.UTC())
+		if err != nil {
 			return err
 		}
+		if changed, rowsErr := result.RowsAffected(); rowsErr != nil {
+			return rowsErr
+		} else if changed != 1 {
+			return ErrNoCapacity
+		}
+	}
+	payload.ComputeReleased = true
+	payloadBytes, err := json.Marshal(payload)
+	if err != nil {
+		return err
 	}
 	if payload.Mode == DeleteKeepDisks {
 		if _, err := tx.ExecContext(ctx, `UPDATE vmlab_disks SET retained=true,state='retained',updated_at=$1 WHERE instance_id=$2`, at.UTC(), instanceID); err != nil {
@@ -345,7 +360,7 @@ func (r *PostgresRepository) FinishDeleteOperation(ctx context.Context, instance
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE vmlab_operations SET phase='complete',checkpoint=$1,state='settled',reason='',updated_at=$2 WHERE task_id=$3 AND state='active'`, outcome, at.UTC(), taskID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE vmlab_operations SET phase='complete',checkpoint=$1,state='settled',payload_json=$2,reason='',updated_at=$3 WHERE task_id=$4 AND state='active'`, outcome, string(payloadBytes), at.UTC(), taskID); err != nil {
 		return err
 	}
 	return tx.Commit()

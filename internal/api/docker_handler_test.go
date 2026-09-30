@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -51,5 +52,33 @@ func TestDockerHandlerUsesV8ContractShapes(t *testing.T) {
 	engine.ServeHTTP(record, httptest.NewRequest(http.MethodGet, "/api/v8/hosts/host-1/docker", nil))
 	if record.Code != http.StatusOK || !strings.Contains(record.Body.String(), `"success":true`) {
 		t.Fatalf("unexpected Docker V8 response: %d %s", record.Code, record.Body.String())
+	}
+}
+
+func TestDockerSocketPermissionFailureIsNotHostAuthorizationDenial(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, test := range []struct {
+		name       string
+		err        error
+		wantStatus int
+		wantBody   string
+	}{
+		{name: "target socket permissions", err: core.ErrSocketDenied, wantStatus: http.StatusServiceUnavailable, wantBody: "restricted Docker broker"},
+		{name: "compose profile rejection is not an access outage", err: errors.New("Compose broker rejected acceptance file profile"), wantStatus: http.StatusBadRequest, wantBody: "Compose file failed broker safety validation"},
+		{name: "compose metadata rejection is not an access outage", err: errors.New("Compose broker rejected acceptance file filesystem metadata"), wantStatus: http.StatusBadRequest, wantBody: "verify the acceptance path, owner, permissions"},
+		{name: "user host authorization", err: hosts.ErrDenied, wantStatus: http.StatusForbidden, wantBody: "host access denied"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			engine := gin.New()
+			engine.GET("/docker-error", func(c *gin.Context) { writeDockerServiceError(c, test.err) })
+			record := httptest.NewRecorder()
+			engine.ServeHTTP(record, httptest.NewRequest(http.MethodGet, "/docker-error", nil))
+			if record.Code != test.wantStatus {
+				t.Fatalf("Docker error returned %d, want %d: %s", record.Code, test.wantStatus, record.Body.String())
+			}
+			if !strings.Contains(record.Body.String(), test.wantBody) {
+				t.Fatalf("Docker error lost its recovery/authorization message %q: %s", test.wantBody, record.Body.String())
+			}
+		})
 	}
 }

@@ -15,6 +15,8 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
+	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
+	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 )
 
@@ -137,6 +139,35 @@ func TestV8DirectFilesCapabilityUsesConfiguredDirectFileAccess(t *testing.T) {
 		}
 	}
 	t.Fatal("Direct host capability matrix omitted files")
+}
+
+func TestV8DirectCapabilityMatrixReflectsConfiguredExecutors(t *testing.T) {
+	services := NewTestServices()
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "direct-host", Name: "Direct host", Address: "192.0.2.10", ConnectionMode: "direct", Enabled: true})
+	services.Hosts = hosts.NewAccessResolver(repository, nil)
+	services.Monitor = capabilityMonitorFunc(func(context.Context, hosts.User, string) (monitoring.Sample, error) {
+		return monitoring.Sample{CapturedAt: time.Now()}, nil
+	})
+	services.Operations = &hostoperations.Service{}
+	services.Terminal = http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
+	services.Software = &software.Service{}
+	service := newAgentCapabilitiesService(services)
+	result, err := service.Capabilities(context.Background(), hosts.User{ID: "admin-1", Role: "admin"}, "direct-host")
+	if err != nil {
+		t.Fatalf("direct capability lookup failed: %v", err)
+	}
+	statuses := make(map[string]string, len(result.CapabilityMatrix))
+	for _, capability := range result.CapabilityMatrix {
+		statuses[capability.Name] = capability.Status
+	}
+	for _, name := range []string{"monitoring", "terminal", "software", "services", "processes", "ports", "network", "cron", "websites", "databases"} {
+		if statuses[name] != "SUPPORTED" {
+			t.Errorf("configured direct %s executor reported %q, want SUPPORTED", name, statuses[name])
+		}
+	}
+	if statuses["docker"] != "REQUIRES_DIRECT_SSH" {
+		t.Errorf("unconfigured direct Docker executor reported %q", statuses["docker"])
+	}
 }
 
 func TestV8HostsAPIDeniesMemberOutsideAssignedHost(t *testing.T) {

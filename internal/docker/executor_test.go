@@ -51,6 +51,17 @@ func TestSSHExecutorInspectAndLogsRemainSecretFreeAndBounded(t *testing.T) {
 	}
 }
 
+func TestParseDockerServerPartDistinguishesSocketPermissionFromStoppedDaemon(t *testing.T) {
+	server, err := parseDockerServerPart("permission denied while trying to connect to the Docker daemon socket\n__PANEL_SERVER_EXIT__1", "__PANEL_SERVER_EXIT__")
+	if !errors.Is(err, ErrSocketDenied) || server != "" {
+		t.Fatalf("permission failure = %q, %v; want socket-denied error", server, err)
+	}
+	server, err = parseDockerServerPart("Cannot connect to the Docker daemon\n__PANEL_SERVER_EXIT__1", "__PANEL_SERVER_EXIT__")
+	if err != nil || server != "" {
+		t.Fatalf("stopped daemon = %q, %v; want no server version and no permission error", server, err)
+	}
+}
+
 func TestParseContainersMarksOnlyPanelOwnedLabelPair(t *testing.T) {
 	rows := `{"ID":"a1","Names":"panel-app","Image":"nginx","Status":"Up 1 minute","Labels":"com.server-panel.managed=true,com.server-panel.owner=server-panel"}
 {"ID":"a2","Names":"lookalike","Image":"nginx","Status":"Up 1 minute","Labels":"com.server-panel.managed=true,com.server-panel.owner=other"}

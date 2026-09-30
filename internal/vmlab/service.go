@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/x509"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -464,7 +463,10 @@ func (s *Service) StartPowerOperation(ctx context.Context, actor hosts.User, ins
 	if err != nil {
 		return taskcenter.Task{}, Instance{}, err
 	}
-	claimed, replayed, err := s.Repository.BeginPowerOperation(ctx, instance.ID, task.ID, actor.ID, operation, operationKey, s.now())
+	// The service has already authorized this actor (owner or administrator).
+	// Keep the repository's strict owner check by passing the persisted owner,
+	// while the Task Center and idempotency key remain attributed to the actor.
+	claimed, replayed, err := s.Repository.BeginPowerOperation(ctx, instance.ID, task.ID, instance.UserID, operation, operationKey, s.now())
 	if err != nil {
 		_, _ = s.Tasks.Transition(context.Background(), actor.ID, "admin", task.ID, taskcenter.Failed, safeCreateError(err))
 		return taskcenter.Task{}, Instance{}, err
@@ -679,27 +681,7 @@ func (s *Service) runPowerOperation(ctx context.Context, actor hosts.User, task 
 		if err := setStage(2, "等待客户机连接", "running", "虚拟机已运行，正在验证 cloud-init 与 SSH", 60); err != nil {
 			return err
 		}
-		var verifyErr error
-		for attempt := 0; attempt < 24; attempt++ {
-			if ctx.Err() != nil {
-				break
-			}
-			verifyCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-			verifyErr = s.GuestVerifier.VerifyGuest(verifyCtx, instance.IPv4, 22, instance.Username, loginKey)
-			cancel()
-			if verifyErr == nil {
-				break
-			}
-			if attempt < 23 {
-				timer := time.NewTimer(3 * time.Second)
-				select {
-				case <-ctx.Done():
-					timer.Stop()
-					attempt = 24
-				case <-timer.C:
-				}
-			}
-		}
+		verifyErr := verifyGuestWithRetry(ctx, s.GuestVerifier, instance.IPv4, 22, instance.Username, loginKey, defaultGuestReadinessRetryPolicy())
 		if verifyErr != nil {
 			actual, inspectErr := s.inspectPowerAfterAmbiguous(instance.ID)
 			if inspectErr != nil {
@@ -923,32 +905,18 @@ func (s *Service) runCreate(ctx context.Context, actor hosts.User, task taskcent
 	if err := setStage(4, "等待 cloud-init 与 SSH", "running", "等待客户机 SSH 密钥认证可用", 70); err != nil {
 		return err
 	}
-	var verifyErr error
-	for attempt := 0; attempt < 24; attempt++ {
-		if err := ctx.Err(); err != nil {
-			_ = s.Repository.SetInstanceState(context.Background(), instance.ID, StateOrphaned, "启动后的等待被取消；客户机保持运行并保留资源", s.now())
-			return err
-		}
-		verifyCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-		verifyErr = s.GuestVerifier.VerifyGuest(verifyCtx, instance.IPv4, 22, instance.Username, privateKey)
-		cancel()
-		if verifyErr == nil {
-			break
-		}
-		if attempt < 23 {
-			timer := time.NewTimer(5 * time.Second)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				_ = s.Repository.SetInstanceState(context.Background(), instance.ID, StateOrphaned, "启动后的等待被取消；客户机保持运行并保留资源", s.now())
-				return ctx.Err()
-			case <-timer.C:
-			}
-		}
+	verifyErr := verifyGuestWithRetry(ctx, s.GuestVerifier, instance.IPv4, 22, instance.Username, privateKey, defaultGuestReadinessRetryPolicy())
+	if ctx.Err() != nil {
+		_ = s.Repository.SetInstanceState(context.Background(), instance.ID, StateOrphaned, "启动后的等待被取消；客户机保持运行并保留资源", s.now())
+		return ctx.Err()
 	}
 	if verifyErr != nil {
-		_ = s.Repository.SetInstanceState(context.Background(), instance.ID, StateRunning, "虚拟机运行中，但 cloud-init/SSH 尚未验证；可再次检查后续状态", s.now())
-		return ErrGuestNotReady
+		readinessErr := fmt.Errorf("%w: %w", ErrGuestNotReady, verifyErr)
+		failure := GuestReadinessMessage(readinessErr)
+		_ = s.Repository.SetInstanceState(context.Background(), instance.ID, StateRunning, failure, s.now())
+		_ = setStage(4, "等待 cloud-init 与 SSH", "failed", failure, 70)
+		audit.RecordBestEffort(context.Background(), s.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "vmlab.instance.create", Target: instance.ID, Outcome: "failed", Message: "guest SSH readiness verification failed; VM and reservation were retained for reconciliation"})
+		return readinessErr
 	}
 	if err := setStage(4, "等待 cloud-init 与 SSH", "success", "SSH 密钥认证已真实通过", 85); err != nil {
 		return err
@@ -1021,11 +989,11 @@ func newSSHHostKey() (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	encoded, err := x509.MarshalPKCS8PrivateKey(privateKey)
+	encoded, err := ssh.MarshalPrivateKey(privateKey, "server-panel")
 	if err != nil {
 		return "", "", err
 	}
-	privatePEM := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: encoded}))
+	privatePEM := string(pem.EncodeToMemory(encoded))
 	signer, err := ssh.ParsePrivateKey([]byte(privatePEM))
 	if err != nil {
 		return "", "", err
@@ -1246,6 +1214,8 @@ func safeCreateError(err error) string {
 		return "虚拟机创建超过受控执行时限；请先核对实例状态再重试"
 	case errors.Is(err, ErrExecutorUnavailable):
 		return "受控虚拟化执行器不可用，未确认创建结果"
+	case errors.Is(err, ErrGuestNotReady):
+		return GuestReadinessMessage(err)
 	case errors.Is(err, context.Canceled):
 		return "虚拟机创建已取消"
 	default:

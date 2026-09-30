@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"regexp"
 	"strings"
 	"time"
 
@@ -20,9 +21,51 @@ var (
 	ErrSSHConnect        = errors.New("SSH connection failed")
 	ErrSSHAuth           = errors.New("SSH authentication failed")
 	ErrSSHHostKey        = errors.New("SSH host key verification failed")
+	ErrSSHRemoteCommand  = errors.New("SSH remote command failed")
 	ErrTimeout           = errors.New("remote operation timed out")
 	ErrCloudInit         = errors.New("cloud-init did not reach the completed state")
 )
+
+var cloudInitModulePattern = regexp.MustCompile(`\(\s*['"]([A-Za-z][A-Za-z0-9_-]{0,63})['"]\s*,`)
+
+// CloudInitStatusError carries only a validated module identifier from
+// cloud-init's structured status output. Raw guest diagnostics stay private.
+type CloudInitStatusError struct {
+	State       string
+	Module      string
+	ErrorCount  int
+	ErrorsKnown bool
+}
+
+func (e *CloudInitStatusError) Error() string { return ErrCloudInit.Error() }
+func (e *CloudInitStatusError) Unwrap() error { return ErrCloudInit }
+func (e *CloudInitStatusError) Completed() bool {
+	return e != nil && e.State == "done" && e.ErrorsKnown && e.ErrorCount == 0
+}
+
+func CloudInitFailureModule(err error) string {
+	var statusErr *CloudInitStatusError
+	if errors.As(err, &statusErr) && statusErr != nil {
+		return statusErr.Module
+	}
+	return ""
+}
+
+func CloudInitFailureState(err error) string {
+	var statusErr *CloudInitStatusError
+	if errors.As(err, &statusErr) && statusErr != nil {
+		return statusErr.State
+	}
+	return ""
+}
+
+func CloudInitFailureCount(err error) (int, bool) {
+	var statusErr *CloudInitStatusError
+	if errors.As(err, &statusErr) && statusErr != nil {
+		return statusErr.ErrorCount, statusErr.ErrorsKnown
+	}
+	return 0, false
+}
 
 type SSHClientOptions struct {
 	ConnectTimeout   time.Duration
@@ -64,8 +107,9 @@ func (c *SSHClient) Test(ctx context.Context, address string, port int, username
 }
 
 // VerifyCloudInit waits for the guest's first-boot initialization to finish
-// using a fixed, non-user-controlled command. It is used before the executor
-// ejects NoCloud media that contains bootstrap material.
+// using a fixed, non-user-controlled read-only command. The status file is
+// readable by the initialized login user, so this check must not depend on sudo
+// being installed or configured in a minimal cloud image.
 func (c *SSHClient) VerifyCloudInit(ctx context.Context, address string, port int, username, privateKey string, hostKeyCallback ssh.HostKeyCallback) error {
 	connection := Connection{Address: strings.TrimSpace(address), Port: port, Username: strings.TrimSpace(username), privateKey: privateKey}
 	connected, err := c.Connect(ctx, connection, hostKeyCallback)
@@ -73,14 +117,50 @@ func (c *SSHClient) VerifyCloudInit(ctx context.Context, address string, port in
 		return err
 	}
 	defer connected.Close()
-	output, err := connected.Run(ctx, "sudo -n cloud-init status --wait")
-	if err != nil {
+	output, err := connected.Run(ctx, "cloud-init status --long --wait")
+	if err != nil && !errors.Is(err, ErrSSHRemoteCommand) {
 		return err
 	}
-	if !strings.Contains(output, "status: done") {
-		return ErrCloudInit
+	statusErr := cloudInitStatusFailure(output)
+	if !statusErr.Completed() {
+		return statusErr
 	}
 	return nil
+}
+
+func cloudInitStatusFailure(output string) *CloudInitStatusError {
+	module := ""
+	state := "unknown"
+	for _, line := range strings.Split(output, "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), ":")
+		if ok && strings.TrimSpace(key) == "status" {
+			candidate := strings.TrimSpace(value)
+			if candidate == "done" || candidate == "error" || candidate == "running" || candidate == "disabled" || candidate == "not run" {
+				state = candidate
+			}
+			break
+		}
+	}
+	errorsKnown := false
+	errorCount := 0
+	if index := strings.Index(output, "errors:"); index >= 0 {
+		errorsKnown = true
+		section := output[index+len("errors:"):]
+		if end := strings.Index(section, "recoverable_errors:"); end >= 0 {
+			section = section[:end]
+		}
+		trimmed := strings.TrimSpace(section)
+		if trimmed != "" && trimmed != "[]" && trimmed != "null" {
+			matches := cloudInitModulePattern.FindAllStringSubmatch(section, -1)
+			errorCount = len(matches)
+			if len(matches) > 0 {
+				module = matches[0][1]
+			} else {
+				errorCount = 1
+			}
+		}
+	}
+	return &CloudInitStatusError{State: state, Module: module, ErrorCount: errorCount, ErrorsKnown: errorsKnown}
 }
 
 // NewFingerprintHostKeyCallback creates a strict callback from host[:port] to SHA256 fingerprint.
@@ -105,9 +185,10 @@ func NewFingerprintHostKeyCallback(fingerprints map[string]string) ssh.HostKeyCa
 }
 
 type SSHConnection struct {
-	client  *ssh.Client
-	options SSHClientOptions
-	release func() error
+	client    *ssh.Client
+	transport net.Conn
+	options   SSHClientOptions
+	release   func() error
 }
 
 type Terminal struct {
@@ -183,7 +264,39 @@ func (c *SSHClient) Connect(ctx context.Context, connection Connection, hostKeyC
 		return nil, err
 	}
 	_ = netConn.SetDeadline(time.Time{})
-	return &SSHConnection{client: ssh.NewClient(clientConn, channels, requests), options: c.options}, nil
+	return &SSHConnection{client: ssh.NewClient(clientConn, channels, requests), transport: netConn, options: c.options}, nil
+}
+
+// probeIdle verifies a pooled transport before it is handed back after an idle
+// period. A guest can shut down and restart while its SSH client remains cached;
+// a bounded SSH global request detects that dead transport without accepting a
+// new host key or running a guest command.
+func (c *SSHConnection) probeIdle(ctx context.Context, timeout time.Duration) error {
+	if c == nil || c.client == nil || c.transport == nil {
+		return ErrSSHConnect
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if timeout <= 0 {
+		timeout = 2 * time.Second
+	}
+	deadline := time.Now().Add(timeout)
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
+		deadline = ctxDeadline
+	}
+	if err := c.transport.SetDeadline(deadline); err != nil {
+		return fmt.Errorf("%w: pooled SSH transport is closed", ErrSSHConnect)
+	}
+	defer c.transport.SetDeadline(time.Time{})
+	_, _, err := c.client.SendRequest("keepalive@openssh.com", true, nil)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	if err != nil {
+		return fmt.Errorf("%w: pooled SSH transport is no longer responsive", ErrSSHConnect)
+	}
+	return nil
 }
 
 func authMethods(connection Connection) ([]ssh.AuthMethod, error) {
@@ -304,6 +417,71 @@ func (c *SSHConnection) Run(ctx context.Context, command string) (string, error)
 	return c.RunWithEnv(ctx, command, nil)
 }
 
+// RunInput executes a server-owned fixed command and streams a small bounded
+// request body to its standard input. It is used for the structured Docker
+// broker; caller data is never interpolated into the remote command string.
+func (c *SSHConnection) RunInput(ctx context.Context, command string, input []byte) (string, error) {
+	return c.RunInputWithTimeout(ctx, command, input, 0)
+}
+
+func (c *SSHConnection) RunInputWithTimeout(ctx context.Context, command string, input []byte, timeout time.Duration) (string, error) {
+	if c == nil || c.client == nil {
+		return "", ErrSSHConnect
+	}
+	if strings.TrimSpace(command) == "" || len(input) > 64<<10 {
+		return "", errors.New("remote command input is invalid")
+	}
+	session, err := c.client.NewSession()
+	if err != nil {
+		return "", fmt.Errorf("%w: create SSH session: %v", ErrSSHConnect, err)
+	}
+	defer session.Close()
+	stdin, err := session.StdinPipe()
+	if err != nil {
+		return "", fmt.Errorf("%w: create SSH input: %v", ErrSSHConnect, err)
+	}
+	var output bytes.Buffer
+	limited := &limitedWriter{writer: &output, remaining: c.options.MaxCommandOutput}
+	session.Stdout = limited
+	session.Stderr = limited
+	commandDone := make(chan error, 1)
+	go func() { commandDone <- session.Run(command) }()
+	inputDone := make(chan error, 1)
+	go func() {
+		_, writeErr := stdin.Write(input)
+		closeErr := stdin.Close()
+		inputDone <- errors.Join(writeErr, closeErr)
+	}()
+	if timeout <= 0 {
+		timeout = c.options.CommandTimeout
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	inputFinished, commandFinished := false, false
+	for !inputFinished || !commandFinished {
+		select {
+		case writeErr := <-inputDone:
+			inputFinished = true
+			if writeErr != nil {
+				_ = session.Close()
+				return output.String(), fmt.Errorf("%w: write remote command input", ErrSSHConnect)
+			}
+		case runErr := <-commandDone:
+			commandFinished = true
+			if runErr != nil {
+				return output.String(), fmt.Errorf("%w: %w", ErrSSHConnect, ErrSSHRemoteCommand)
+			}
+		case <-ctx.Done():
+			_ = session.Close()
+			return output.String(), ctx.Err()
+		case <-timer.C:
+			_ = session.Close()
+			return output.String(), ErrTimeout
+		}
+	}
+	return output.String(), nil
+}
+
 // RunWithEnv executes a fixed, server-generated command with transient
 // environment values. Values are sent through SSH session requests instead of
 // being interpolated into the command line, which keeps database passwords out
@@ -336,7 +514,7 @@ func (c *SSHConnection) RunWithEnv(ctx context.Context, command string, environm
 	select {
 	case err := <-done:
 		if err != nil {
-			return output.String(), fmt.Errorf("%w: %v", ErrSSHConnect, err)
+			return output.String(), fmt.Errorf("%w: %w", ErrSSHConnect, ErrSSHRemoteCommand)
 		}
 		return output.String(), nil
 	case <-ctx.Done():

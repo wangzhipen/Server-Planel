@@ -3,6 +3,7 @@ import { appPath, appRelativePath } from "@/app/routes";
 
 const HOST_STORAGE_KEY = "server-panel-selected-host";
 const HOST_SECTIONS = new Set(["monitor", "terminal", "files", "transfers", "services", "processes", "ports", "software", "cron", "network", "docker", "compose", "websites", "database", "backups", "diagnostic", "remote-desktop"]);
+const GLOBAL_HOST_CONTEXT_ROUTES = new Set(["remote-desktop", "vmlab"]);
 
 export interface HostContextResetDetail { previousHostId: string; currentHostId: string; status?: number; }
 export interface SetHostOptions { syncUrl?: boolean; }
@@ -10,6 +11,18 @@ export interface InvalidateHostOptions { status?: number; }
 export function reconcileHostSelection(selectedHostId: string, accessibleHostIds: readonly string[]) {
   if (selectedHostId && accessibleHostIds.includes(selectedHostId)) return selectedHostId;
   return accessibleHostIds[0] || "";
+}
+export function resolveRequestedHostRoute(
+  requestedHostId: string,
+  accessibleHostIds: readonly string[],
+  probeLoading: boolean,
+  probedHostId: string,
+  probeStatus: number | undefined,
+): "none" | "loading" | "accessible" | "denied" | "missing" {
+  if (!requestedHostId) return "none";
+  if (accessibleHostIds.includes(requestedHostId) || probedHostId === requestedHostId) return "accessible";
+  if (probeLoading) return "loading";
+  return probeStatus === 403 ? "denied" : "missing";
 }
 interface AppStoreValue {
   selectedHostId: string;
@@ -97,10 +110,9 @@ function syncHostUrl(hostId: string) {
   }
   const workspaceMatch = relative.match(/^\/hosts\/[^/]+(?:\/([^/]+))?/);
   const globalSection = relative.match(/^\/([^/]+)$/);
-  // Remote desktop is a global product route with a selected host. Keep the
-  // route stable while synchronizing the host in the query string; converting
-  // it to /hosts/:id/overview would unmount the desktop UI before it can load.
-  if (!workspaceMatch && globalSection?.[1] === "remote-desktop") {
+  // These global product routes carry host context without becoming workspace
+  // pages. Converting them to /hosts/:id/overview would unmount their UI.
+  if (!workspaceMatch && preservesGlobalHostContextRoute(window.location.pathname)) {
     const url = new URL(window.location.href);
     url.searchParams.set("hostId", hostId);
     if (url.href !== window.location.href) {
@@ -115,4 +127,10 @@ function syncHostUrl(hostId: string) {
   if (window.location.pathname === nextPath) return;
   window.history.pushState({}, "", nextPath);
   window.dispatchEvent(new CustomEvent<{ path: string }>("server-panel:navigate", { detail: { path: nextPath } }));
+}
+
+export function preservesGlobalHostContextRoute(pathname: string) {
+  const relative = appRelativePath(pathname);
+  const globalSection = relative.match(/^\/([^/]+)$/);
+  return Boolean(globalSection && GLOBAL_HOST_CONTEXT_ROUTES.has(globalSection[1]));
 }

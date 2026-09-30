@@ -22,17 +22,20 @@ func NewPostgresStore(database *sql.DB) Store {
 
 func (s *postgresStore) Authenticate(ctx context.Context, username, password string) (User, error) {
 	var user User
-	var salt, hash, status, resetExpires string
-	var enabled, resetRequired int
-	err := s.database.QueryRowContext(ctx, `SELECT id,username,role,password_salt,password_hash,enabled,status,password_reset_required,COALESCE(password_reset_expires_at::text,'') FROM users WHERE LOWER(username)=LOWER($1) AND deleted_at IS NULL`, username).Scan(&user.ID, &user.Username, &user.Role, &salt, &hash, &enabled, &status, &resetRequired, &resetExpires)
-	if err != nil || enabled == 0 || status != "active" || resetRequired == 2 {
+	var salt, hash, status string
+	var enabled, resetRequired, resetValid bool
+	err := s.database.QueryRowContext(ctx, `SELECT id,username,role,password_salt,password_hash,enabled,status,password_reset_required,COALESCE(password_reset_expires_at > CURRENT_TIMESTAMP,false) FROM users WHERE LOWER(username)=LOWER($1) AND deleted_at IS NULL`, username).Scan(&user.ID, &user.Username, &user.Role, &salt, &hash, &enabled, &status, &resetRequired, &resetValid)
+	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrUnauthorized
 	}
-	if resetRequired != 0 {
-		expiresAt, parseErr := time.Parse(time.RFC3339Nano, resetExpires)
-		if parseErr != nil || !expiresAt.After(time.Now().UTC()) {
-			return User{}, ErrUnauthorized
-		}
+	if err != nil {
+		return User{}, err
+	}
+	if !enabled || status != "active" {
+		return User{}, ErrUnauthorized
+	}
+	if resetRequired && !resetValid {
+		return User{}, ErrUnauthorized
 	}
 	saltBytes, err := base64.StdEncoding.DecodeString(salt)
 	if err != nil {
@@ -46,8 +49,8 @@ func (s *postgresStore) Authenticate(ctx context.Context, username, password str
 	if err != nil || subtle.ConstantTimeCompare(derived, expected) != 1 {
 		return User{}, ErrUnauthorized
 	}
-	if resetRequired != 0 {
-		result, updateErr := s.database.ExecContext(ctx, `UPDATE users SET password_reset_required=2,password_reset_expires_at=NULL,updated_at=$1 WHERE id=$2 AND password_reset_required=1`, time.Now().UTC(), user.ID)
+	if resetRequired {
+		result, updateErr := s.database.ExecContext(ctx, `UPDATE users SET password_reset_expires_at=NULL,updated_at=$1 WHERE id=$2 AND password_reset_required=true AND password_reset_expires_at > CURRENT_TIMESTAMP`, time.Now().UTC(), user.ID)
 		if updateErr != nil {
 			return User{}, updateErr
 		}
@@ -76,26 +79,22 @@ func (s *postgresStore) CreateUser(ctx context.Context, user User) error {
 
 func (s *postgresStore) User(ctx context.Context, id string) (User, error) {
 	var user User
-	var enabled int
-	err := s.database.QueryRowContext(ctx, `SELECT id,username,role,enabled FROM users WHERE id=$1 AND deleted_at IS NULL`, id).Scan(&user.ID, &user.Username, &user.Role, &enabled)
+	err := s.database.QueryRowContext(ctx, `SELECT id,username,role,enabled FROM users WHERE id=$1 AND deleted_at IS NULL`, id).Scan(&user.ID, &user.Username, &user.Role, &user.Enabled)
 	if err != nil {
 		return User{}, err
 	}
-	user.Enabled = enabled != 0
 	return user, nil
 }
 
 func (s *postgresStore) UserByUsername(ctx context.Context, username string) (User, error) {
 	var user User
-	var enabled int
-	err := s.database.QueryRowContext(ctx, `SELECT id,username,role,enabled FROM users WHERE LOWER(username)=LOWER($1) AND deleted_at IS NULL`, username).Scan(&user.ID, &user.Username, &user.Role, &enabled)
+	err := s.database.QueryRowContext(ctx, `SELECT id,username,role,enabled FROM users WHERE LOWER(username)=LOWER($1) AND deleted_at IS NULL`, username).Scan(&user.ID, &user.Username, &user.Role, &user.Enabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrUnauthorized
 	}
 	if err != nil {
 		return User{}, err
 	}
-	user.Enabled = enabled != 0
 	return user, nil
 }
 
@@ -144,7 +143,7 @@ func (s *postgresStore) countActiveAdmins(ctx context.Context) (int, error) {
 
 func (s *postgresStore) updateUser(ctx context.Context, id, role, status string) (ManagedUser, error) {
 	var current ManagedUser
-	var enabled int
+	var enabled bool
 	err := s.database.QueryRowContext(ctx, `SELECT id,username,role,status,COALESCE(last_login_at::text,''),COALESCE(created_at::text,''),enabled FROM users WHERE id=$1 AND deleted_at IS NULL`, id).Scan(&current.ID, &current.Username, &current.Role, &current.Status, &current.LastLoginAt, &current.CreatedAt, &enabled)
 	if err != nil {
 		return ManagedUser{}, ErrUserNotFound
@@ -218,11 +217,11 @@ func (s *postgresStore) resetAdminPassword(ctx context.Context, id, password, ex
 
 func (s *postgresStore) softDeleteUser(ctx context.Context, id string) error {
 	var role, status string
-	var enabled int
+	var enabled bool
 	if err := s.database.QueryRowContext(ctx, `SELECT role,status,enabled FROM users WHERE id=$1 AND deleted_at IS NULL`, id).Scan(&role, &status, &enabled); err != nil {
 		return ErrUserNotFound
 	}
-	if role == "admin" && enabled != 0 && status == "active" {
+	if role == "admin" && enabled && status == "active" {
 		count, err := s.countActiveAdmins(ctx)
 		if err != nil {
 			return err

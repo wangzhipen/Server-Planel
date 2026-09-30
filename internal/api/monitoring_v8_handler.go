@@ -142,7 +142,7 @@ type monitoringQuality struct {
 	ErrorCode  string
 }
 
-func monitoringDataQuality(sample monitoring.Sample, prometheusState string, now time.Time) monitoringQuality {
+func monitoringDataQuality(sample monitoring.Sample, _ string, now time.Time) monitoringQuality {
 	quality := monitoringQuality{Status: "NO_DATA", Source: strings.TrimSpace(sample.Source), NoData: true, ErrorCode: "MONITORING_NO_DATA"}
 	if sample.CapturedAt.IsZero() {
 		return quality
@@ -159,12 +159,9 @@ func monitoringDataQuality(sample monitoring.Sample, prometheusState string, now
 	if now.Sub(captured) > 5*time.Minute {
 		quality.Status, quality.Stale, quality.ErrorCode = "STALE", true, "MONITORING_STALE"
 	}
-	if strings.EqualFold(prometheusState, string(monitoring.PrometheusNotConfigured)) || strings.EqualFold(prometheusState, string(monitoring.PrometheusStarting)) {
-		quality.Status, quality.ErrorCode = "MONITORING_PENDING", "PROMETHEUS_NOT_READY"
-	}
-	if strings.EqualFold(prometheusState, string(monitoring.PrometheusDegraded)) || strings.EqualFold(prometheusState, string(monitoring.PrometheusError)) {
-		quality.Status, quality.ErrorCode = "DEGRADED", "PROMETHEUS_UNAVAILABLE"
-	}
+	// Current samples are collected directly over SSH or from the Agent. A
+	// Prometheus outage affects historical queries and backend health, but does
+	// not invalidate a fresh live sample already collected for this response.
 	return quality
 }
 

@@ -210,10 +210,7 @@ type Server struct {
 }
 
 func newAgentCapabilitiesService(services Services) *agentv8service.Service {
-	directCapabilities := []string{}
-	if services.Operations != nil {
-		directCapabilities = append(directCapabilities, "services", "processes", "ports")
-	}
+	directCapabilities := directCapabilityNames(services)
 	var agents agentv8service.AgentReader
 	if services.Agents != nil {
 		agents = services.Agents
@@ -234,6 +231,27 @@ func newAgentCapabilitiesService(services Services) *agentv8service.Service {
 		Operations: services.Operations, Monitor: services.Monitor, Software: softwareReader,
 		Audit: auditRecorder, DirectCapabilities: directCapabilities, DirectFileAccess: services.DirectFileAccess,
 	})
+}
+
+// directCapabilityNames reports which structured V8 subsystems are wired into
+// this server process. Per-host authorization and live connection errors are
+// still enforced by those services when an operation runs; a capability must
+// not be hidden merely because its executor is not an Operations service.
+func directCapabilityNames(services Services) []string {
+	capabilities := make([]string, 0, 10)
+	if services.Monitor != nil {
+		capabilities = append(capabilities, "monitoring")
+	}
+	if services.Terminal != nil {
+		capabilities = append(capabilities, "terminal")
+	}
+	if services.Software != nil {
+		capabilities = append(capabilities, "software")
+	}
+	if services.Operations != nil {
+		capabilities = append(capabilities, "services", "processes", "ports", "network", "cron", "websites", "databases")
+	}
+	return capabilities
 }
 
 func NewServer(services Services) *Server {
@@ -639,7 +657,7 @@ func newVMLabService(db *sql.DB, tasks *taskcenter.Service, recorder audit.Recor
 		log.Printf("VM Lab persistent storage is unavailable: %v", err)
 		return nil
 	}
-	service := &vmlab.Service{Repository: vmlab.NewPostgresRepository(db), Images: vmlab.NewImageStore(layout, nil), Tasks: tasks, Audit: recorder, Executor: vmlab.ExecutorClient{}}
+	service := &vmlab.Service{Repository: vmlab.NewPostgresRepository(db), Images: vmlab.NewImageStore(layout, nil), Tasks: tasks, Audit: recorder, Executor: vmlab.ExecutorClient{Socket: strings.TrimSpace(os.Getenv("VMLAB_EXECUTOR_SOCKET"))}}
 	if err := service.Initialize(context.Background()); err != nil {
 		log.Printf("VM Lab catalogue state is unavailable: %v", err)
 	}
@@ -653,9 +671,32 @@ type vmlabGuestVerifier struct {
 
 func (v vmlabGuestVerifier) VerifyGuest(ctx context.Context, address string, port int, username, privateKey string) error {
 	if v.client == nil || v.hostKey == nil {
-		return remote.ErrSSHHostKey
+		return vmlab.ErrGuestHostKeyUnverified
 	}
-	return v.client.VerifyCloudInit(ctx, address, port, username, privateKey, v.hostKey)
+	err := v.client.VerifyCloudInit(ctx, address, port, username, privateKey, v.hostKey)
+	return classifyVMLabGuestReadinessError(err)
+}
+
+func classifyVMLabGuestReadinessError(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, remote.ErrSSHHostKey):
+		return vmlab.ErrGuestHostKeyUnverified
+	case errors.Is(err, remote.ErrSSHAuth):
+		return vmlab.ErrGuestAuthenticationFailed
+	case errors.Is(err, remote.ErrCloudInit):
+		count, known := remote.CloudInitFailureCount(err)
+		return vmlab.NewGuestCloudInitFailure(remote.CloudInitFailureState(err), remote.CloudInitFailureModule(err), count, known)
+	case errors.Is(err, remote.ErrSSHRemoteCommand):
+		return vmlab.NewGuestCloudInitFailure("unknown", "", 0, false)
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled), errors.Is(err, remote.ErrTimeout):
+		return vmlab.ErrGuestVerifyTimeout
+	case errors.Is(err, remote.ErrSSHConnect):
+		return vmlab.ErrGuestSSHUnavailable
+	default:
+		return vmlab.ErrGuestSSHUnavailable
+	}
 }
 
 func aiToolRelevant(contextType, tool string) bool {

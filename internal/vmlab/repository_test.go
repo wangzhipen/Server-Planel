@@ -28,6 +28,7 @@ func testRepository(t *testing.T) (*PostgresRepository, context.Context) {
 		`INSERT INTO vmlab_images(id) VALUES('ubuntu-24.04-minimal-amd64')`,
 		`CREATE TABLE vmlab_networks(id TEXT PRIMARY KEY,cidr TEXT NOT NULL UNIQUE,gateway TEXT NOT NULL,pool_start TEXT NOT NULL,pool_end TEXT NOT NULL,state TEXT NOT NULL,domain_name TEXT NOT NULL UNIQUE,last_checked_at DATETIME,check_reason TEXT NOT NULL DEFAULT '',created_at DATETIME NOT NULL,updated_at DATETIME NOT NULL)`,
 		`CREATE TABLE vmlab_instances(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,host_id TEXT,task_id TEXT NOT NULL,name TEXT NOT NULL,image_id TEXT NOT NULL,vcpu INTEGER NOT NULL,memory_bytes INTEGER NOT NULL,disk_bytes INTEGER NOT NULL,network_id TEXT NOT NULL,ipv4 TEXT,credential_id TEXT NOT NULL,username TEXT NOT NULL,ssh_host_key TEXT NOT NULL DEFAULT '',ssh_host_key_private_enc TEXT NOT NULL DEFAULT '',state TEXT NOT NULL,reason TEXT NOT NULL,idempotency_key TEXT NOT NULL,config_hash TEXT NOT NULL,config_json TEXT NOT NULL,created_at DATETIME NOT NULL,updated_at DATETIME NOT NULL,UNIQUE(user_id,idempotency_key))`,
+		`CREATE UNIQUE INDEX vmlab_instances_active_name_unique ON vmlab_instances(name) WHERE state <> 'deleted'`,
 		`CREATE TABLE vmlab_ip_leases(network_id TEXT NOT NULL,address TEXT NOT NULL,instance_id TEXT NOT NULL,state TEXT NOT NULL,created_at DATETIME NOT NULL,PRIMARY KEY(network_id,address),UNIQUE(instance_id))`,
 		`CREATE TABLE vmlab_disks(id TEXT PRIMARY KEY,instance_id TEXT NOT NULL,kind TEXT NOT NULL,label TEXT NOT NULL,format TEXT NOT NULL,logical_bytes INTEGER NOT NULL,path_key TEXT NOT NULL UNIQUE,backing_image_id TEXT,state TEXT NOT NULL,retained INTEGER NOT NULL,created_at DATETIME NOT NULL,updated_at DATETIME NOT NULL,UNIQUE(instance_id,label))`,
 		`CREATE TABLE tasks(id TEXT PRIMARY KEY)`,
@@ -501,6 +502,52 @@ func TestDeleteLifecycleRetainsOrPurgesOnlyAfterVerifiedOutcome(t *testing.T) {
 	}
 }
 
+func TestPurgedVMLabNameCanBeReusedWithoutRemovingTombstone(t *testing.T) {
+	repo, ctx := testRepository(t)
+	request := testCreateRequest()
+	request.UserID, request.Name, request.IdempotencyKey, request.IPv4 = "u-reuse", "reusable-vm", "create-reuse-0001", "10.77.0.52"
+	const firstID = "00000000-0000-4000-8000-000000000052"
+	first, _, err := repo.ReserveInstance(ctx, testInstance(firstID, request), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetInstanceState(ctx, firstID, StateReady, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	const purgeTask = "00000000-0000-4000-8000-000000000152"
+	if _, err := repo.DB.ExecContext(ctx, `INSERT INTO tasks(id) VALUES($1)`, purgeTask); err != nil {
+		t.Fatal(err)
+	}
+	if _, replayed, err := repo.BeginDeleteOperation(ctx, firstID, purgeTask, request.UserID, DeletePurge, "delete-reuse-0001", time.Now().UTC()); err != nil || replayed {
+		t.Fatalf("begin purge replayed=%v err=%v", replayed, err)
+	}
+	if err := repo.FinishDeleteOperation(ctx, firstID, purgeTask, DeletePurged, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+
+	deleted, err := repo.GetInstance(ctx, firstID)
+	if err != nil || deleted.State != StateDeleted {
+		t.Fatalf("purged tombstone=%+v err=%v", deleted, err)
+	}
+	request.IdempotencyKey = "create-reuse-0002"
+	request.IPv4 = ""
+	const secondID = "00000000-0000-4000-8000-000000000053"
+	second, replayed, err := repo.ReserveInstance(ctx, testInstance(secondID, request), request)
+	if err != nil || replayed || second.ID != secondID || second.Name != first.Name || second.IPv4 != "10.77.0.20" {
+		t.Fatalf("reuse after verified purge instance=%+v replayed=%v err=%v", second, replayed, err)
+	}
+
+	request.UserID, request.IdempotencyKey = "another-user", "create-reuse-0003"
+	const thirdID = "00000000-0000-4000-8000-000000000054"
+	if _, _, err := repo.ReserveInstance(ctx, testInstance(thirdID, request), request); !errors.Is(err, ErrConflict) {
+		t.Fatalf("same name must remain unique while an instance is live; error=%v", err)
+	}
+	deleted, err = repo.GetInstance(ctx, firstID)
+	if err != nil || deleted.State != StateDeleted {
+		t.Fatalf("name reuse modified historical tombstone=%+v err=%v", deleted, err)
+	}
+}
+
 func TestBeginDeleteOperationCanClaimOrphanedInstanceForGuardedServiceFlow(t *testing.T) {
 	repo, ctx := testRepository(t)
 	request := testCreateRequest()
@@ -526,6 +573,53 @@ func TestBeginDeleteOperationCanClaimOrphanedInstanceForGuardedServiceFlow(t *te
 	updated, err := repo.GetInstance(ctx, instanceID)
 	if err != nil || updated.State != StateOrphaned {
 		t.Fatalf("cancelled orphaned instance=%+v err=%v", updated, err)
+	}
+}
+
+func TestOrphanedCreateDeleteReleasesComputeCommitmentExactlyOnce(t *testing.T) {
+	for _, mode := range []DeleteMode{DeleteKeepDisks, DeletePurge} {
+		t.Run(string(mode), func(t *testing.T) {
+			repo, ctx := testRepository(t)
+			request := testCreateRequest()
+			request.UserID = "u-orphan-delete-" + string(mode)
+			request.IPv4 = "10.77.0.71"
+			request.IdempotencyKey = "orphan-delete-" + string(mode)
+			instanceID := "00000000-0000-4000-8000-000000000071"
+			instance, _, err := repo.ReserveInstance(ctx, testInstance(instanceID, request), request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := repo.SetInstanceState(ctx, instanceID, StateOrphaned, "terminal failed create retained resources", time.Now().UTC()); err != nil {
+				t.Fatal(err)
+			}
+			const taskID = "00000000-0000-4000-8000-000000000171"
+			if _, err := repo.DB.ExecContext(ctx, `INSERT INTO tasks(id) VALUES($1)`, taskID); err != nil {
+				t.Fatal(err)
+			}
+			if _, replayed, err := repo.BeginDeleteOperation(ctx, instanceID, taskID, request.UserID, mode, "orphan-delete-ledger-"+string(mode), time.Now().UTC()); err != nil || replayed {
+				t.Fatalf("begin orphan deletion replayed=%v err=%v", replayed, err)
+			}
+			outcome := DeleteRetained
+			wantDisk := instance.DiskBytes
+			if mode == DeletePurge {
+				outcome = DeletePurged
+				wantDisk = 0
+			}
+			if err := repo.FinishDeleteOperation(ctx, instanceID, taskID, outcome, "", time.Now().UTC()); err != nil {
+				t.Fatal(err)
+			}
+			capacity, _, err := repo.GetCapacity(ctx)
+			if err != nil || capacity.CPUCommitted != 0 || capacity.MemoryCommittedBytes != 0 || capacity.DiskCommittedBytes != wantDisk {
+				t.Fatalf("orphan deletion capacity=%+v err=%v want disk=%d", capacity, err, wantDisk)
+			}
+			if err := repo.FinishDeleteOperation(ctx, instanceID, taskID, outcome, "", time.Now().UTC()); err != nil {
+				t.Fatalf("idempotent settlement: %v", err)
+			}
+			capacity, _, err = repo.GetCapacity(ctx)
+			if err != nil || capacity.CPUCommitted != 0 || capacity.MemoryCommittedBytes != 0 || capacity.DiskCommittedBytes != wantDisk {
+				t.Fatalf("idempotent replay changed capacity=%+v err=%v", capacity, err)
+			}
+		})
 	}
 }
 

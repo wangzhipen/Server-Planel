@@ -310,6 +310,8 @@ func writeVMLabError(c *gin.Context, err error) {
 			return
 		}
 		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "virtual machine capacity is unavailable or host reservations changed; refresh capacity and retry"})
+	case errors.Is(err, vmlab.ErrGuestNotReady):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": vmlab.GuestReadinessMessage(err)})
 	case errors.Is(err, vmlab.ErrUnavailable), errors.Is(err, vmlab.ErrTaskUnavailable), errors.Is(err, vmlab.ErrCapacityStale), errors.Is(err, vmlab.ErrExecutorUnavailable):
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "virtual machine lab is unavailable or host capacity is stale"})
 	default:

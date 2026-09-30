@@ -26,6 +26,7 @@ import (
 
 	"github.com/google/uuid"
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/sys/unix"
 )
 
 type CommandRunner interface {
@@ -316,6 +317,13 @@ func (b *LibvirtBackend) Provision(ctx context.Context, spec ProvisionSpec) (Exe
 	if err != nil {
 		return ExecutorResponse{}, err
 	}
+	// Query the machine type before creating any network, disk, DHCP, or domain
+	// resources. QEMU machine names vary across host releases; the default
+	// machine reported by libvirt is the compatible choice for this executor.
+	machine, err := b.domainMachine(ctx)
+	if err != nil {
+		return ExecutorResponse{}, err
+	}
 	if resources.CPUs > facts.CPUCount || facts.MemoryAvailable < resources.MemoryBytes+(1<<30) || facts.DataFree < resources.DiskBytes+(2<<30) {
 		return ExecutorResponse{}, ErrNoCapacity
 	}
@@ -401,7 +409,7 @@ func (b *LibvirtBackend) Provision(ctx context.Context, spec ProvisionSpec) (Exe
 		return ExecutorResponse{}, err
 	}
 	domainXMLPath := filepath.Join(b.DataRoot, "tmp", "domain-"+strings.ReplaceAll(instanceID, "-", "")+".xml")
-	if err := writeManagedFile(domainXMLPath, []byte(domainXML(spec, domain, mac, diskPaths, seedISO, networkDomainName(spec.Network.ID))), 0600); err != nil {
+	if err := writeManagedFile(domainXMLPath, []byte(domainXML(spec, domain, mac, diskPaths, seedISO, networkDomainName(spec.Network.ID), machine)), 0600); err != nil {
 		return ExecutorResponse{}, err
 	}
 	if _, err := b.runVirsh(ctx, "define", domainXMLPath); err != nil {
@@ -450,42 +458,104 @@ func (b *LibvirtBackend) OpenConsole(ctx context.Context, id string) (io.ReadWri
 	}
 	state, err := b.inspectDomain(ctx, id)
 	if err != nil {
-		return nil, ErrExecutorUnavailable
+		return nil, fmt.Errorf("%w: serial-console/inspect-domain", ErrExecutorUnavailable)
 	}
 	if state.State != "running" {
 		return nil, ErrConflict
 	}
 	output, err := b.runVirsh(ctx, "ttyconsole", domainName(id))
 	if err != nil {
-		return nil, ErrExecutorUnavailable
+		return nil, fmt.Errorf("%w: serial-console/resolve-pty", ErrExecutorUnavailable)
 	}
 	path := strings.TrimSpace(output)
 	if !validSerialConsolePath(path) {
-		return nil, ErrExecutorUnavailable
+		return nil, serialPTYFailure("invalid_libvirt_console")
 	}
-	before, err := os.Lstat(path)
-	if err != nil || before.Mode()&os.ModeCharDevice == 0 || before.Mode()&os.ModeSymlink != 0 {
-		return nil, ErrExecutorUnavailable
-	}
-	beforeStat, ok := before.Sys().(*syscall.Stat_t)
-	if !ok {
-		return nil, ErrExecutorUnavailable
-	}
-	fd, err := syscall.Open(path, syscall.O_RDWR|syscall.O_NOFOLLOW|syscall.O_CLOEXEC|syscall.O_NOCTTY, 0)
+	file, err := openValidatedSerialPTY(path)
 	if err != nil {
-		return nil, ErrExecutorUnavailable
+		return nil, err
 	}
-	var opened syscall.Stat_t
-	if err := syscall.Fstat(fd, &opened); err != nil || opened.Mode&syscall.S_IFMT != syscall.S_IFCHR || uint64(opened.Dev) != uint64(beforeStat.Dev) || opened.Ino != beforeStat.Ino {
-		_ = syscall.Close(fd)
-		return nil, ErrExecutorUnavailable
+	return file, nil
+}
+
+// openValidatedSerialPTY opens only a libvirt-assigned PTY. QEMU owns the
+// slave as qemu:tty (normally mode 0620), while the executor intentionally
+// lacks CAP_DAC_OVERRIDE. Temporarily transfer ownership of the already-opened
+// O_PATH inode to the executor UID, open that exact device, and immediately
+// restore the original owner through the opened descriptor. This preserves
+// the executor's narrow capability set and never changes the path target.
+func openValidatedSerialPTY(path string) (*os.File, error) {
+	if !validSerialConsolePath(path) {
+		return nil, serialPTYFailure("invalid_path")
+	}
+	pathFD, err := unix.Open(path, unix.O_PATH|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, serialPTYFailure("open_path")
+	}
+	defer unix.Close(pathFD)
+	var before unix.Stat_t
+	if err := unix.Fstat(pathFD, &before); err != nil || before.Mode&unix.S_IFMT != unix.S_IFCHR {
+		return nil, serialPTYFailure("stat_path")
+	}
+
+	ownerChanged := false
+	restoreOwner := func() error {
+		if !ownerChanged {
+			return nil
+		}
+		if err := unix.Fchownat(pathFD, "", int(before.Uid), int(before.Gid), unix.AT_EMPTY_PATH); err != nil {
+			return err
+		}
+		ownerChanged = false
+		return nil
+	}
+	if before.Uid != uint32(os.Geteuid()) {
+		if err := unix.Fchownat(pathFD, "", os.Geteuid(), int(before.Gid), unix.AT_EMPTY_PATH); err != nil {
+			return nil, serialPTYFailure("transfer_owner")
+		}
+		ownerChanged = true
+		var transferred unix.Stat_t
+		if err := unix.Fstat(pathFD, &transferred); err != nil || transferred.Dev != before.Dev || transferred.Ino != before.Ino || transferred.Uid != uint32(os.Geteuid()) {
+			_ = restoreOwner()
+			return nil, serialPTYFailure("verify_transferred_owner")
+		}
+	}
+
+	fd, openErr := unix.Open(path, unix.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NOCTTY, 0)
+	if openErr != nil {
+		_ = restoreOwner()
+		return nil, serialPTYFailure("open_device")
+	}
+	var opened unix.Stat_t
+	if err := unix.Fstat(fd, &opened); err != nil || opened.Mode&unix.S_IFMT != unix.S_IFCHR || opened.Dev != before.Dev || opened.Ino != before.Ino {
+		_ = unix.Close(fd)
+		_ = restoreOwner()
+		return nil, serialPTYFailure("verify_opened_device")
+	}
+	if ownerChanged {
+		if err := unix.Fchown(fd, int(before.Uid), int(before.Gid)); err != nil {
+			_ = unix.Close(fd)
+			_ = restoreOwner()
+			return nil, serialPTYFailure("restore_owner")
+		}
+		ownerChanged = false
+		var restored unix.Stat_t
+		if err := unix.Fstat(pathFD, &restored); err != nil || restored.Dev != before.Dev || restored.Ino != before.Ino || restored.Uid != before.Uid || restored.Gid != before.Gid {
+			_ = unix.Fchownat(pathFD, "", int(before.Uid), int(before.Gid), unix.AT_EMPTY_PATH)
+			_ = unix.Close(fd)
+			return nil, serialPTYFailure("verify_restored_owner")
+		}
 	}
 	file := os.NewFile(uintptr(fd), path)
 	if file == nil {
-		_ = syscall.Close(fd)
-		return nil, ErrExecutorUnavailable
+		_ = unix.Close(fd)
+		return nil, serialPTYFailure("wrap_device")
 	}
 	return file, nil
+}
+
+func serialPTYFailure(stage string) error {
+	return fmt.Errorf("%w: serial-pty/%s", ErrExecutorUnavailable, stage)
 }
 
 func (b *LibvirtBackend) Start(ctx context.Context, id string) (ExecutorResponse, error) {
@@ -683,7 +753,14 @@ func (b *LibvirtBackend) removeManagedInstanceData(id string) error {
 			if fileErr == nil {
 				fileStat, fileStatOK = fileInfo.Sys().(*syscall.Stat_t)
 			}
-			if fileErr != nil || !fileInfo.Mode().IsRegular() || fileInfo.Mode()&os.ModeSymlink != 0 || !fileStatOK || fileStat.Uid != 0 {
+			if fileErr != nil || !fileInfo.Mode().IsRegular() || fileInfo.Mode()&os.ModeSymlink != 0 || !fileStatOK {
+				return ErrConflict
+			}
+			qemuUID := uint32(0)
+			if fileStat.Uid != 0 && name == "seed" && fileName == "seed.iso" {
+				qemuUID, _ = qemuUserID()
+			}
+			if !managedInstanceFileOwnerAllowed(name, fileName, fileStat.Uid, qemuUID) {
 				return ErrConflict
 			}
 		}
@@ -714,10 +791,9 @@ func (b *LibvirtBackend) removeManagedInstanceData(id string) error {
 	return nil
 }
 
-// SealSeed ejects the NoCloud media after the guest reports cloud-init done.
-// Once both live and persistent domain definitions confirm it is detached,
-// one-time user-data and its ISO (which contain bootstrap credentials) are
-// removed; non-secret identity/network metadata remains root-only.
+// SealSeed replaces bootstrap NoCloud media with a minimal, credential-free
+// seed that preserves the instance ID across reboots. The guest must not fall
+// back to the generic "nocloud" ID, which would rerun first-boot key handling.
 func (b *LibvirtBackend) SealSeed(ctx context.Context, id string) error {
 	if !validInstanceUUID(id) {
 		return ErrInvalidInput
@@ -737,15 +813,21 @@ func (b *LibvirtBackend) SealSeed(ctx context.Context, id string) error {
 	if err != nil {
 		return ErrExecutorUnavailable
 	}
-	attached := verifySeedMedia(liveXML, strings.ToLower(id), seedISO, true) == nil
-	detached := verifySeedMedia(liveXML, strings.ToLower(id), seedISO, false) == nil
-	if !attached && !detached {
+	liveAttached := verifySeedMedia(liveXML, strings.ToLower(id), seedISO, true) == nil
+	liveDetached := verifySeedMedia(liveXML, strings.ToLower(id), seedISO, false) == nil
+	if !liveAttached && !liveDetached {
 		return ErrConflict
 	}
-	if attached {
-		if err := b.checkManagedPath(seedISO); err != nil {
-			return err
-		}
+	inactiveXML, err := b.runVirsh(ctx, "dumpxml", domain, "--inactive")
+	if err != nil {
+		return ErrExecutorUnavailable
+	}
+	configAttached := verifySeedMedia(inactiveXML, strings.ToLower(id), seedISO, true) == nil
+	configDetached := verifySeedMedia(inactiveXML, strings.ToLower(id), seedISO, false) == nil
+	if !configAttached && !configDetached {
+		return ErrConflict
+	}
+	if liveAttached || configAttached {
 		if _, err = b.runVirsh(ctx, "change-media", domain, "sda", "--eject", "--live", "--config"); err != nil {
 			return ErrExecutorUnavailable
 		}
@@ -757,11 +839,116 @@ func (b *LibvirtBackend) SealSeed(ctx context.Context, id string) error {
 		}
 	}
 	dirInfo, err := os.Lstat(seedDir)
-	if err != nil || !dirInfo.IsDir() || dirInfo.Mode()&os.ModeSymlink != 0 || os.Chown(seedDir, 0, 0) != nil || os.Chmod(seedDir, 0700) != nil {
+	dirStat, dirStatOK := (*syscall.Stat_t)(nil), false
+	if err == nil {
+		dirStat, dirStatOK = dirInfo.Sys().(*syscall.Stat_t)
+	}
+	if err != nil || !dirInfo.IsDir() || dirInfo.Mode()&os.ModeSymlink != 0 || !dirStatOK || dirStat.Uid != 0 || os.Chown(seedDir, 0, 0) != nil || os.Chmod(seedDir, 0700) != nil {
 		return ErrUnavailable
+	}
+	if err := b.writePersistentSeedISO(ctx, seedDir, seedISO); err != nil {
+		return err
 	}
 	if err := sealSeedMaterial(seedDir); err != nil {
 		return err
+	}
+	if _, err := b.runVirsh(ctx, "change-media", domain, "sda", "--source", seedISO, "--insert", "--live", "--config"); err != nil {
+		return ErrExecutorUnavailable
+	}
+	for _, args := range [][]string{{"dumpxml", domain}, {"dumpxml", domain, "--inactive"}} {
+		actual, dumpErr := b.runVirsh(ctx, args...)
+		if dumpErr != nil || verifySeedMedia(actual, strings.ToLower(id), seedISO, true) != nil {
+			return ErrExecutorUnavailable
+		}
+	}
+	return nil
+}
+
+func (b *LibvirtBackend) writePersistentSeedISO(ctx context.Context, seedDir, seedISO string) error {
+	if b == nil || b.Runner == nil || !filepath.IsAbs(seedISO) || filepath.Dir(seedISO) != seedDir {
+		return ErrUnavailable
+	}
+	metaData := filepath.Join(seedDir, "meta-data")
+	networkConfig := filepath.Join(seedDir, "network-config")
+	for _, source := range []string{metaData, networkConfig} {
+		if err := b.checkManagedPath(source); err != nil {
+			return ErrUnavailable
+		}
+	}
+	userData := filepath.Join(seedDir, "user-data")
+	if info, err := os.Lstat(userData); err == nil {
+		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+			return ErrConflict
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return ErrUnavailable
+	} else if err := b.checkManagedOutputPath(userData); err != nil {
+		return ErrUnavailable
+	}
+	if err := writeManagedFile(userData, persistentSeedUserData(), 0600); err != nil {
+		return err
+	}
+	nextISO := seedISO + ".next"
+	if info, err := os.Lstat(nextISO); err == nil {
+		stat, ok := info.Sys().(*syscall.Stat_t)
+		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || !ok || stat.Uid != 0 {
+			return ErrConflict
+		}
+		if err := os.Remove(nextISO); err != nil {
+			return ErrUnavailable
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return ErrUnavailable
+	}
+	if err := b.checkManagedOutputPath(nextISO); err != nil {
+		return err
+	}
+	if _, err := b.Runner.Run(ctx, cloudISOPath, noCloudISOGeneratorArgs(seedDir, nextISO)...); err != nil {
+		_ = removeRootOwnedRegularFile(nextISO)
+		return ErrCloudInitMedia
+	}
+	if err := b.checkManagedPath(nextISO); err != nil {
+		_ = removeRootOwnedRegularFile(nextISO)
+		return ErrCloudInitMedia
+	}
+	info, err := os.Stat(nextISO)
+	if err != nil || !info.Mode().IsRegular() || info.Size() < 16*2048 {
+		_ = removeRootOwnedRegularFile(nextISO)
+		return ErrCloudInitMedia
+	}
+	if info, err := os.Lstat(seedISO); err == nil {
+		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+			_ = removeRootOwnedRegularFile(nextISO)
+			return ErrConflict
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		_ = removeRootOwnedRegularFile(nextISO)
+		return ErrUnavailable
+	}
+	if err := os.Rename(nextISO, seedISO); err != nil {
+		_ = removeRootOwnedRegularFile(nextISO)
+		return ErrCloudInitMedia
+	}
+	if err := b.checkManagedPath(seedISO); err != nil {
+		return ErrCloudInitMedia
+	}
+	return nil
+}
+
+func removeRootOwnedRegularFile(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	stat, ok := (*syscall.Stat_t)(nil), false
+	if err == nil {
+		stat, ok = info.Sys().(*syscall.Stat_t)
+	}
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || !ok || stat.Uid != 0 {
+		return ErrConflict
+	}
+	if err := os.Remove(path); err != nil {
+		return ErrUnavailable
 	}
 	return nil
 }
@@ -779,7 +966,7 @@ func sealSeedMaterial(seedDir string) error {
 	if err != nil {
 		return ErrUnavailable
 	}
-	allowed := map[string]bool{"user-data": true, "meta-data": true, "network-config": true, "seed.iso": true}
+	allowed := map[string]bool{"user-data": true, "meta-data": true, "network-config": true, "seed.iso": true, "seed.iso.next": true}
 	for _, entry := range entries {
 		name := entry.Name()
 		if !allowed[name] || entry.IsDir() {
@@ -791,19 +978,33 @@ func sealSeedMaterial(seedDir string) error {
 		if statErr == nil {
 			stat, statOK = info.Sys().(*syscall.Stat_t)
 		}
-		if statErr != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || !statOK || stat.Uid != 0 || os.Chown(path, 0, 0) != nil || os.Chmod(path, 0600) != nil {
+		if statErr != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || !statOK {
 			return ErrUnavailable
 		}
-		if name == "user-data" || name == "seed.iso" {
+		qemuUID := uint32(0)
+		if stat.Uid != 0 && name == "seed.iso" {
+			qemuUID, _ = qemuUserID()
+		}
+		if !managedInstanceFileOwnerAllowed("seed", name, stat.Uid, qemuUID) || os.Chown(path, 0, 0) != nil || os.Chmod(path, 0600) != nil {
+			return ErrUnavailable
+		}
+		if name == "user-data" || name == "seed.iso.next" {
 			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return ErrUnavailable
 			}
 		}
 	}
-	for _, secret := range []string{"user-data", "seed.iso"} {
+	for _, secret := range []string{"user-data", "seed.iso.next"} {
 		if _, err := os.Lstat(filepath.Join(seedDir, secret)); !errors.Is(err, os.ErrNotExist) {
 			return ErrUnavailable
 		}
+	}
+	seedISO := filepath.Join(seedDir, "seed.iso")
+	if err := setQEMUAccess(seedISO, 0640); err != nil {
+		return err
+	}
+	if err := setQEMUAccess(seedDir, 0711); err != nil {
+		return err
 	}
 	return nil
 }
@@ -902,6 +1103,18 @@ func (b *LibvirtBackend) requireRuntime(ctx context.Context) error {
 
 func (b *LibvirtBackend) runVirsh(ctx context.Context, args ...string) (string, error) {
 	return b.Runner.Run(ctx, virshPath, append([]string{"-c", libvirtURI}, args...)...)
+}
+
+func (b *LibvirtBackend) domainMachine(ctx context.Context) (string, error) {
+	output, err := b.runVirsh(ctx, "domcapabilities", "--arch", "x86_64", "--virttype", "kvm")
+	if err != nil {
+		return "", ErrExecutorUnavailable
+	}
+	machine, err := parseDomainMachineCapabilities(output)
+	if err != nil {
+		return "", ErrExecutorUnavailable
+	}
+	return machine, nil
 }
 
 func (b *LibvirtBackend) approvedImagePath(id string) (string, error) {
@@ -1108,32 +1321,9 @@ func (b *LibvirtBackend) writeCloudInit(ctx context.Context, spec ProvisionSpec,
 	if err != nil {
 		return ErrInvalidInput
 	}
-	userData := []string{"#cloud-config", "users:", "  - name: " + yamlString(spec.Username), "    groups: [adm, sudo]", "    shell: /bin/bash", "    sudo: 'ALL=(ALL) NOPASSWD:ALL'", "    lock_passwd: true", "    ssh_authorized_keys:", "      - " + yamlString(spec.AuthorizedKey), "ssh_pwauth: false", "disable_root: true", "package_update: false", "growpart:", "  mode: auto", "  devices: ['/']"}
-	userData = append(userData, "ssh_keys:", "  ed25519_private: |")
-	for _, line := range strings.Split(strings.TrimSpace(spec.SSHHostPrivateKey), "\n") {
-		userData = append(userData, "    "+line)
-	}
-	if len(spec.DataDisks) > 0 {
-		userData = append(userData, "disk_setup:")
-		for index := range spec.DataDisks {
-			device := fmt.Sprintf("/dev/vd%c", 'b'+index)
-			userData = append(userData, "  "+device+":", "    table_type: gpt", "    layout: true", "    overwrite: false")
-		}
-		userData = append(userData, "fs_setup:")
-		for index, disk := range spec.DataDisks {
-			device := fmt.Sprintf("/dev/vd%c", 'b'+index)
-			label := fmt.Sprintf("panel-data-%02d", index+1)
-			userData = append(userData, "  - label: "+label, "    filesystem: "+disk.Filesystem, "    device: "+device+"1", "    partition: auto")
-		}
-		userData = append(userData, "mounts:")
-		for index, disk := range spec.DataDisks {
-			label := fmt.Sprintf("panel-data-%02d", index+1)
-			userData = append(userData, "  - ["+yamlString("LABEL="+label)+", "+yamlString(disk.MountPoint)+", "+yamlString(disk.Filesystem)+", "+yamlString("defaults,nofail")+", '0', '2']")
-		}
-	}
 	meta := "instance-id: " + yamlString(spec.InstanceID) + "\nlocal-hostname: " + yamlString(spec.Name) + "\n"
 	netConfig := strings.Join([]string{"version: 2", "ethernets:", "  panel0:", "    match:", "      macaddress: " + yamlString(instanceMAC(spec.InstanceID)), "    set-name: panel0", "    addresses:", "      - " + spec.IPv4 + "/" + strconv.Itoa(network.Bits()), "    routes:", "      - to: 0.0.0.0/0", "        via: " + spec.Network.Gateway, "    nameservers:", "      addresses: [" + spec.Network.Gateway + "]", ""}, "\n")
-	if err := writeManagedFile(filepath.Join(seedDir, "user-data"), []byte(strings.Join(userData, "\n")+"\n"), 0600); err != nil {
+	if err := writeManagedFile(filepath.Join(seedDir, "user-data"), cloudInitUserData(spec), 0600); err != nil {
 		return err
 	}
 	if err := writeManagedFile(filepath.Join(seedDir, "meta-data"), []byte(meta), 0600); err != nil {
@@ -1161,6 +1351,41 @@ func (b *LibvirtBackend) writeCloudInit(ctx context.Context, spec ProvisionSpec,
 		}
 	}
 	return nil
+}
+
+func cloudInitUserData(spec ProvisionSpec) []byte {
+	userData := []string{"#cloud-config", "users:", "  - name: " + yamlString(spec.Username), "    groups: [adm, sudo]", "    shell: /bin/bash", "    sudo: 'ALL=(ALL) NOPASSWD:ALL'", "    lock_passwd: true", "    ssh_authorized_keys:", "      - " + yamlString(spec.AuthorizedKey), "ssh_pwauth: false", "disable_root: true", "ssh_deletekeys: false", "ssh_genkeytypes: []", "package_update: false", "growpart:", "  mode: auto", "  devices: ['/']", "ssh_keys:", "  ed25519_private: |"}
+	for _, line := range strings.Split(strings.TrimSpace(spec.SSHHostPrivateKey), "\n") {
+		userData = append(userData, "    "+line)
+	}
+	// Minimal cloud images can ship openssh-server without enabling its unit.
+	// Make the management channel explicit before Panel waits for SSH readiness.
+	userData = append(userData, "runcmd:", "  - [systemctl, enable, --now, ssh]")
+	if len(spec.DataDisks) > 0 {
+		userData = append(userData, "disk_setup:")
+		for index := range spec.DataDisks {
+			device := fmt.Sprintf("/dev/vd%c", 'b'+index)
+			userData = append(userData, "  "+device+":", "    table_type: gpt", "    layout: true", "    overwrite: false")
+		}
+		userData = append(userData, "fs_setup:")
+		for index, disk := range spec.DataDisks {
+			device := fmt.Sprintf("/dev/vd%c", 'b'+index)
+			label := fmt.Sprintf("panel-data-%02d", index+1)
+			userData = append(userData, "  - label: "+label, "    filesystem: "+disk.Filesystem, "    device: "+device+"1", "    partition: auto")
+		}
+		userData = append(userData, "mounts:")
+		for index, disk := range spec.DataDisks {
+			label := fmt.Sprintf("panel-data-%02d", index+1)
+			userData = append(userData, "  - ["+yamlString("LABEL="+label)+", "+yamlString(disk.MountPoint)+", "+yamlString(disk.Filesystem)+", "+yamlString("defaults,nofail")+", '0', '2']")
+		}
+	}
+	return []byte(strings.Join(userData, "\n") + "\n")
+}
+
+// persistentSeedUserData keeps the NoCloud instance identity available on
+// later boots without retaining the one-time user/host credentials.
+func persistentSeedUserData() []byte {
+	return []byte("#cloud-config\nssh_deletekeys: false\nssh_genkeytypes: []\n")
 }
 
 func parseLibvirtNetworkActive(output string) (bool, error) {
@@ -1661,6 +1886,44 @@ func qemuGroupID() (uint32, error) {
 	return 0, ErrUnavailable
 }
 
+func qemuUserID() (uint32, error) {
+	if data, err := os.ReadFile("/etc/libvirt/qemu.conf"); err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "#") {
+				continue
+			}
+			key, value, ok := strings.Cut(line, "=")
+			if !ok || strings.TrimSpace(key) != "user" {
+				continue
+			}
+			userName := strings.Trim(strings.TrimSpace(value), "\"'")
+			if userName == "" || userName == "-1" {
+				break
+			}
+			account, lookupErr := user.Lookup(userName)
+			if lookupErr != nil {
+				return 0, ErrUnavailable
+			}
+			id, parseErr := strconv.ParseUint(account.Uid, 10, 32)
+			if parseErr != nil {
+				return 0, ErrUnavailable
+			}
+			return uint32(id), nil
+		}
+	}
+	for _, name := range []string{"qemu", "libvirt-qemu"} {
+		account, err := user.Lookup(name)
+		if err == nil {
+			id, parseErr := strconv.ParseUint(account.Uid, 10, 32)
+			if parseErr == nil && id > 0 {
+				return uint32(id), nil
+			}
+		}
+	}
+	return 0, ErrUnavailable
+}
+
 func setQEMUAccess(path string, mode os.FileMode) error {
 	if _, err := os.Lstat(path); err != nil {
 		return ErrUnavailable
@@ -1756,7 +2019,7 @@ func xmlAttr(value string) string {
 	return strings.NewReplacer("&", "&amp;", "'", "&apos;", "\"", "&quot;", "<", "&lt;", ">", "&gt;").Replace(value)
 }
 
-func domainXML(spec ProvisionSpec, name, mac string, disks []string, seed, network string) string {
+func domainXML(spec ProvisionSpec, name, mac string, disks []string, seed, network, machine string) string {
 	var output strings.Builder
 	output.WriteString("<domain type='kvm'><name>")
 	output.WriteString(xmlText(name))
@@ -1768,12 +2031,25 @@ func domainXML(spec ProvisionSpec, name, mac string, disks []string, seed, netwo
 	output.WriteString(strconv.FormatUint(spec.MemoryBytes, 10))
 	output.WriteString("</currentMemory><vcpu placement='static'>")
 	output.WriteString(strconv.FormatUint(uint64(spec.VCPU), 10))
-	output.WriteString("</vcpu><os><type arch='x86_64' machine='q35'>hvm</type><boot dev='hd'/></os><features><acpi/><apic/></features><cpu mode='host-model'/><clock offset='utc'/><devices>")
+	output.WriteString("</vcpu>")
+	output.WriteString(noCloudSMBIOSXML())
+	output.WriteString("<os><type arch='x86_64' machine='")
+	output.WriteString(xmlAttr(machine))
+	output.WriteString("'>hvm</type><smbios mode='sysinfo'/><boot dev='hd'/></os><features><acpi/><apic/></features><cpu mode='host-model'/><clock offset='utc'/><devices>")
 	for index, path := range disks {
 		device := fmt.Sprintf("vd%c", 'a'+index)
 		output.WriteString("<disk type='file' device='disk'><driver name='qemu' type='qcow2'/><source file='")
 		output.WriteString(xmlAttr(path))
-		output.WriteString("'/><target dev='")
+		if index == 0 {
+			// The system disk is a per-instance overlay whose backing chain
+			// includes the shared read-only base image. Letting libvirt apply
+			// dynamic DAC ownership to that chain transfers the base image away
+			// from root and makes the image catalogue reject it on the next use.
+			// Permissions are prepared for the qemu group before domain start.
+			output.WriteString("'><seclabel model='dac' relabel='no'/></source><target dev='")
+		} else {
+			output.WriteString("'/><target dev='")
+		}
 		output.WriteString(device)
 		output.WriteString("' bus='virtio'/></disk>")
 	}

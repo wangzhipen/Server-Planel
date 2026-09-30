@@ -15,15 +15,84 @@ import (
 const ExecutorSocketPath = "/run/server-panel-vm-executor/executor.sock"
 
 var (
-	ErrExecutorUnavailable = errors.New("controlled virtual machine executor is unavailable")
-	ErrImageNotImported    = errors.New("approved VM image has not been imported as a read-only base")
-	ErrCredentialNotUsable = errors.New("VM login credential must contain a matching valid SSH private key")
-	ErrGuestNotReady       = errors.New("VM is running but guest SSH readiness was not verified")
-	ErrHostRegistration    = errors.New("VM is running but its authorized Host workspace could not be registered")
-	ErrCloudInitMedia      = errors.New("cloud-init seed media could not be generated")
-	ErrDomainDefinition    = errors.New("libvirt rejected the managed VM domain definition")
-	ErrDomainStart         = errors.New("libvirt could not start the managed VM domain")
+	ErrExecutorUnavailable       = errors.New("controlled virtual machine executor is unavailable")
+	ErrImageNotImported          = errors.New("approved VM image has not been imported as a read-only base")
+	ErrCredentialNotUsable       = errors.New("VM login credential must contain a matching valid SSH private key")
+	ErrGuestNotReady             = errors.New("VM is running but guest SSH readiness was not verified")
+	ErrGuestHostKeyUnverified    = errors.New("VM guest SSH host key did not match the pinned identity")
+	ErrGuestAuthenticationFailed = errors.New("VM guest rejected the managed SSH login key")
+	ErrGuestCloudInitIncomplete  = errors.New("VM guest cloud-init did not complete successfully")
+	ErrGuestSSHUnavailable       = errors.New("VM guest SSH service is not reachable")
+	ErrGuestVerifyTimeout        = errors.New("VM guest SSH readiness verification timed out")
+	ErrHostRegistration          = errors.New("VM is running but its authorized Host workspace could not be registered")
+	ErrCloudInitMedia            = errors.New("cloud-init seed media could not be generated")
+	ErrDomainDefinition          = errors.New("libvirt rejected the managed VM domain definition")
+	ErrDomainStart               = errors.New("libvirt could not start the managed VM domain")
 )
+
+type GuestCloudInitFailure struct {
+	State       string
+	Module      string
+	ErrorCount  int
+	ErrorsKnown bool
+}
+
+func (e *GuestCloudInitFailure) Error() string { return ErrGuestCloudInitIncomplete.Error() }
+func (e *GuestCloudInitFailure) Unwrap() error { return ErrGuestCloudInitIncomplete }
+
+func NewGuestCloudInitFailure(state, module string, errorCount int, errorsKnown bool) error {
+	if state != "error" && state != "running" && state != "done" && state != "disabled" && state != "not run" && state != "unknown" {
+		state = "unknown"
+	}
+	if module != "" {
+		if len(module) > 64 {
+			return ErrGuestCloudInitIncomplete
+		}
+		for _, char := range module {
+			if (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') ||
+				(char >= '0' && char <= '9') || char == '_' || char == '-' {
+				continue
+			}
+			return ErrGuestCloudInitIncomplete
+		}
+	}
+	if errorCount < 0 || errorCount > 1000 {
+		return ErrGuestCloudInitIncomplete
+	}
+	return &GuestCloudInitFailure{State: state, Module: module, ErrorCount: errorCount, ErrorsKnown: errorsKnown}
+}
+
+// GuestReadinessMessage returns a safe, actionable description. It deliberately
+// hides raw SSH and cloud-init output, which can contain host data or secrets.
+func GuestReadinessMessage(err error) string {
+	var cloudFailure *GuestCloudInitFailure
+	if errors.As(err, &cloudFailure) && cloudFailure != nil {
+		detail := "cloud-init 状态为 " + cloudFailure.State
+		if cloudFailure.ErrorsKnown {
+			detail += fmt.Sprintf("，错误项 %d 个", cloudFailure.ErrorCount)
+		} else {
+			detail += "，错误项未知"
+		}
+		if cloudFailure.Module != "" {
+			detail += "，失败模块 " + cloudFailure.Module
+		}
+		return "SSH 私钥认证已通过，但 " + detail + "；修复该初始化阶段后再恢复工作台。"
+	}
+	switch {
+	case errors.Is(err, ErrGuestHostKeyUnverified):
+		return "虚拟机 SSH 主机身份与首次创建时固定的身份不一致，已拒绝连接；检查 cloud-init 是否正确安装了受管主机密钥。"
+	case errors.Is(err, ErrGuestAuthenticationFailed):
+		return "SSH 主机身份已验证，但客户机拒绝了所选私钥；请核对初始化授权公钥与凭据。"
+	case errors.Is(err, ErrGuestCloudInitIncomplete):
+		return "SSH 私钥认证已通过，但 cloud-init 尚未成功完成；检查客户机初始化状态后再恢复工作台。"
+	case errors.Is(err, ErrGuestVerifyTimeout):
+		return "虚拟机 SSH 就绪检查超时；确认客户机仍在启动后再恢复工作台。"
+	case errors.Is(err, ErrGuestSSHUnavailable):
+		return "虚拟机正在运行，但 SSH 服务或网络握手不可用；检查客户机网卡与 sshd。"
+	default:
+		return "虚拟机 SSH 就绪状态未能验证；请检查客户机初始化和 SSH 服务。"
+	}
+}
 
 type ExecutorOperation string
 
@@ -240,9 +309,20 @@ func managedInstanceFileAllowed(directory, name string) bool {
 		return name == "system.qcow2" || len(name) == 13 && strings.HasPrefix(name, "data-") && strings.HasSuffix(name, ".qcow2") && name[5:7] >= "01" && name[5:7] <= "08"
 	}
 	if directory == "seed" {
-		return name == "user-data" || name == "meta-data" || name == "network-config" || name == "seed.iso"
+		return name == "user-data" || name == "meta-data" || name == "network-config" || name == "seed.iso" || name == "seed.iso.next"
 	}
 	return false
+}
+
+func managedInstanceFileOwnerAllowed(directory, name string, ownerUID, qemuUID uint32) bool {
+	if ownerUID == 0 {
+		return true
+	}
+	// libvirt's DAC security driver may transfer the immutable cloud-init ISO
+	// to its dedicated QEMU service account when a domain is defined. It is the
+	// only managed file that may be owned by that account; disks and seed
+	// configuration must remain root-owned.
+	return directory == "seed" && name == "seed.iso" && qemuUID != 0 && ownerUID == qemuUID
 }
 
 func (p ProvisionSpec) Validate() error {

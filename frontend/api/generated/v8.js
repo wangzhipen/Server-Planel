@@ -50,7 +50,8 @@
   function pathWithID(path, key, value) { return path.replace(key, encodeURIComponent(value)); }
   function hostRequest(path, hostID, options) {
     return request(path, options).catch(function (error) {
-      if (error && (error.status === 403 || error.status === 404) && typeof window !== "undefined") {
+      var message = error && error.body && typeof error.body.message === "string" ? error.body.message.toLowerCase() : "";
+      if (message === "host access denied" && typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("server-panel:host-access-error", { detail: { hostId: hostID, status: error.status } }));
       }
       throw error;

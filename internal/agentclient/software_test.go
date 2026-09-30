@@ -67,6 +67,10 @@ func TestSoftwareInventoryUsesOnlyCatalogQueries(t *testing.T) {
 	if installed, version := parseSoftwareInventory("absent\t\n"); installed || version != "" {
 		t.Fatalf("absent inventory parse=%t %q", installed, version)
 	}
+	debianInventory := softwareInventoryScript(softwareInventoryPackages["git"])
+	if !strings.Contains(debianInventory, "${db:Status-Abbrev}") || !strings.Contains(debianInventory, `case "${status#?}" in i*`) {
+		t.Fatalf("Debian Agent inventory must distinguish installed state from retained config files: %s", debianInventory)
+	}
 }
 
 func TestSoftwareInventoryUsesDistributionCandidatesAndVersions(t *testing.T) {

@@ -3,7 +3,10 @@ package software
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -64,6 +67,56 @@ func TestDirectInventoryCommandIsCatalogDerived(t *testing.T) {
 	}
 	if _, _, parseErr := parseInventoryOutput("unexpected"); parseErr == nil {
 		t.Fatal("invalid inventory output was accepted")
+	}
+}
+
+func TestDirectInventoryReportsRemovedDebianPackagesAsAbsent(t *testing.T) {
+	command, err := directInventoryCommand("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(command, "${db:Status-Abbrev}") || !strings.Contains(command, `case "${status#?}" in i*`) {
+		t.Fatalf("Debian inventory must distinguish installed state from retained config files: %s", command)
+	}
+	if runtime.GOOS != "linux" {
+		t.Skip("requires a POSIX shell to exercise the remote inventory command")
+	}
+	binDir := t.TempDir()
+	query := `#!/bin/sh
+case "$2" in
+  '-f=${db:Status-Abbrev}') printf '%s\n' "$DPKG_STATUS" ;;
+  '-f=${Version}') printf '%s\n' "$DPKG_VERSION" ;;
+  *) exit 3 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(binDir, "dpkg-query"), []byte(query), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name      string
+		status    string
+		installed bool
+	}{
+		{name: "installed", status: "ii ", installed: true},
+		{name: "held but installed", status: "hi ", installed: true},
+		{name: "removed with configuration files", status: "rc ", installed: false},
+		{name: "unpacked but not installed", status: "iU ", installed: false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cmd := exec.Command("/bin/sh", "-c", command)
+			cmd.Env = []string{"PATH=" + binDir, "DPKG_STATUS=" + test.status, "DPKG_VERSION=2.43.0"}
+			output, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("remote inventory command failed: %v", err)
+			}
+			installed, version, err := parseInventoryOutput(string(output))
+			if err != nil || installed != test.installed {
+				t.Fatalf("inventory installed=%t version=%q err=%v, want installed=%t", installed, version, err, test.installed)
+			}
+			if test.installed && version != "2.43.0" {
+				t.Fatalf("installed version=%q, want 2.43.0", version)
+			}
+		})
 	}
 }
 

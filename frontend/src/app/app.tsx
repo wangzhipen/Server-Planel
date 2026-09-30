@@ -42,6 +42,7 @@ import {
 import {
   AppStoreProvider,
   reconcileHostSelection,
+  resolveRequestedHostRoute,
   useAppStore,
 } from "@/stores/app-store";
 import { ThemeProvider } from "@/themes/theme-provider";
@@ -380,17 +381,26 @@ function HostContextReconciler({ pathname }: { pathname: string }) {
         : undefined,
     },
   );
+  const requestedHostRoute = resolveRequestedHostRoute(
+    requestedHostId,
+    hosts.data?.hosts.map((host) => host.id) || [],
+    hostProbe.loading,
+    hostProbe.data?.id || "",
+    Number((hostProbe.error as { status?: unknown } | undefined)?.status),
+  );
   useEffect(() => {
     if (!hosts.data?.hosts) return;
-    if (requestedHostId && !requestedHostAccessible) {
-      if (hostProbe.loading) return;
-      const status =
-        Number(
-          (hostProbe.error as { status?: unknown } | undefined)?.status,
-        ) === 403
-          ? 403
-          : 404;
-      invalidateSelectedHost(requestedHostId, { status });
+    if (requestedHostId && requestedHostRoute !== "none") {
+      if (requestedHostRoute === "loading") return;
+      if (requestedHostRoute === "accessible") {
+        if (selectedHostId !== requestedHostId) {
+          setSelectedHostId(requestedHostId, { syncUrl: false });
+        }
+        return;
+      }
+      invalidateSelectedHost(requestedHostId, {
+        status: requestedHostRoute === "denied" ? 403 : 404,
+      });
       return;
     }
     const next = reconcileHostSelection(
@@ -399,10 +409,8 @@ function HostContextReconciler({ pathname }: { pathname: string }) {
     );
     if (next !== selectedHostId) setSelectedHostId(next);
   }, [
-    hostProbe.error,
-    hostProbe.loading,
     invalidateSelectedHost,
-    requestedHostAccessible,
+    requestedHostRoute,
     requestedHostId,
     hosts.data,
     pathname,

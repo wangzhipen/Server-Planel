@@ -38,6 +38,13 @@ type LiveCapabilityValidator interface {
 	Preflight(context.Context, hosts.User, hosts.Host, string, string, string) error
 }
 
+// PlatformFactsResolver performs a bounded, read-only probe after host access
+// has been authorized. It supplies missing distro/version/architecture facts
+// without trusting browser-provided platform metadata.
+type PlatformFactsResolver interface {
+	ResolvePlatform(context.Context, hosts.User, hosts.Host) (Platform, error)
+}
+
 type Service struct {
 	Hosts    HostReader
 	Store    Store
@@ -99,7 +106,18 @@ func (s *Service) Compatibility(ctx context.Context, user hosts.User, hostID, so
 	if err != nil {
 		return Compatibility{}, hosts.ErrDenied
 	}
-	return ResolveCompatibility(host, strings.TrimSpace(softwareID), strings.TrimSpace(version))
+	platform, err := s.resolvePlatform(ctx, user, host)
+	if err != nil {
+		return Compatibility{}, err
+	}
+	return ResolveCompatibilityOnPlatform(host, strings.TrimSpace(softwareID), strings.TrimSpace(version), platform)
+}
+
+func (s *Service) resolvePlatform(ctx context.Context, user hosts.User, host hosts.Host) (Platform, error) {
+	if resolver, ok := s.Executor.(PlatformFactsResolver); ok && resolver != nil {
+		return resolver.ResolvePlatform(ctx, user, host)
+	}
+	return DetectPlatform(host), nil
 }
 
 func (s *Service) Plan(bundleID, version string, componentVersions map[string]string, targetDir string) (Plan, error) {
@@ -159,8 +177,17 @@ func (s *Service) Preflight(ctx context.Context, user hosts.User, hostID, target
 				return result, nil
 			}
 		}
-		if platform := DetectPlatform(host); platform.Architecture != "unknown" && platform.PackageManager != "unknown" {
-			compatibility := ResolveCompatibilityForHost(host, item.ID, version)
+		platform, platformErr := s.resolvePlatform(ctx, user, host)
+		if platformErr != nil {
+			result.Reason = "unable to verify the target operating system and architecture"
+			result.ErrorCode = "PLATFORM_DETECTION_FAILED"
+			return result, nil
+		}
+		if platform.Architecture != "unknown" && platform.PackageManager != "unknown" {
+			compatibility, compatibilityErr := ResolveCompatibilityOnPlatform(host, item.ID, version, platform)
+			if compatibilityErr != nil {
+				return Preflight{}, compatibilityErr
+			}
 			result.Status, result.Checks, result.Reason = compatibility.Status, compatibility.Checks, compatibility.Reason
 			result.NetworkMode = compatibility.NetworkMode
 			if compatibility.Status != AvailabilityInstallable {

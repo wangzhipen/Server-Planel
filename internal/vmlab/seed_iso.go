@@ -17,3 +17,11 @@ func noCloudISOGeneratorArgs(seedDir, seedISO string) []string {
 		"network-config=" + filepath.Join(seedDir, "network-config"),
 	}
 }
+
+// noCloudSMBIOSXML makes NoCloud datasource detection available to cloud-init's
+// systemd generator before the virtual CD-ROM has appeared in the guest. The
+// generator otherwise may disable initialization after an early scan misses
+// the seed device.
+func noCloudSMBIOSXML() string {
+	return "<sysinfo type='smbios'><system><entry name='serial'>ds=nocloud</entry></system></sysinfo>"
+}

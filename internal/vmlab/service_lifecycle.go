@@ -90,7 +90,7 @@ func (s *Service) RestoreWorkspaceHostRecord(ctx context.Context, actor hosts.Us
 	err = s.GuestVerifier.VerifyGuest(verifyCtx, instance.IPv4, 22, instance.Username, secret.PrivateKey)
 	cancel()
 	if err != nil {
-		return Instance{}, ErrGuestNotReady
+		return Instance{}, fmt.Errorf("%w: %w", ErrGuestNotReady, err)
 	}
 	hostID := "host-vm-" + instance.ID
 	host := hosts.Host{ID: hostID, Name: instance.Name, Address: instance.IPv4, SSHPort: 22, RDPPort: 3389, OS: "ubuntu", Environment: "virtual", MonitorType: "auto", ConnectionMode: "direct", CredentialID: instance.CredentialID, Enabled: true}
@@ -176,7 +176,10 @@ func (s *Service) StartDeleteOperation(ctx context.Context, actor hosts.User, in
 		return taskcenter.Task{}, Instance{}, err
 	}
 	operationKey := actor.ID + ":" + string(request.Mode) + ":" + request.IdempotencyKey
-	claimed, replayed, err := s.Repository.BeginDeleteOperation(ctx, instance.ID, task.ID, actor.ID, request.Mode, operationKey, s.now())
+	// Authorization is enforced above. The repository independently binds the
+	// destructive claim to the instance's persisted owner; the task remains
+	// attributed to the actor who requested the operation.
+	claimed, replayed, err := s.Repository.BeginDeleteOperation(ctx, instance.ID, task.ID, instance.UserID, request.Mode, operationKey, s.now())
 	if err != nil {
 		_, _ = s.Tasks.Transition(context.Background(), actor.ID, "admin", task.ID, taskcenter.Failed, safeCreateError(err))
 		return taskcenter.Task{}, Instance{}, err
@@ -301,8 +304,9 @@ func (s *Service) runDeleteOperation(ctx context.Context, actor hosts.User, task
 }
 
 // ReconcileDeleteOperation compares PostgreSQL intent with executor state and
-// releases the exact managed DHCP reservation. It never repeats stop/undefine;
-// it may retry the already-confirmed purge choice after the domain is absent.
+// resumes only the already-confirmed delete mode. A stopped domain can still
+// need a controlled retain/purge call to undefine it; a running or unknown
+// domain is never mutated by reconciliation.
 func (s *Service) ReconcileDeleteOperation(ctx context.Context, actor hosts.User, instanceID string) (Instance, error) {
 	if s == nil || s.Repository == nil || s.Executor == nil || strings.TrimSpace(actor.ID) == "" {
 		return Instance{}, ErrUnavailable
@@ -325,7 +329,7 @@ func (s *Service) ReconcileDeleteOperation(ctx context.Context, actor hosts.User
 		return Instance{}, err
 	}
 	actual, err := s.Executor.Call(ctx, ExecutorRequest{Operation: ExecutorInspect, InstanceID: instance.ID})
-	if err != nil || !actual.Success || actual.State != "absent" {
+	if err != nil || !actual.Success || (actual.State != "absent" && !executorStopped(actual.State)) {
 		return Instance{}, ErrExecutorUnavailable
 	}
 	if mode == DeleteKeepDisks && !actual.DataPresent {
@@ -335,7 +339,18 @@ func (s *Service) ReconcileDeleteOperation(ctx context.Context, actor hosts.User
 	if err != nil {
 		return Instance{}, ErrUnavailable
 	}
-	if mode == DeletePurge && actual.DataPresent {
+	if executorStopped(actual.State) {
+		operation := ExecutorRetainInstance
+		wantState := "retained"
+		if mode == DeletePurge {
+			operation = ExecutorPurgeInstance
+			wantState = "purged"
+		}
+		processed, processErr := s.Executor.Call(ctx, ExecutorRequest{Operation: operation, InstanceID: instance.ID, Network: &network.NetworkSpec})
+		if processErr != nil || !processed.Success || processed.State != wantState || (mode == DeleteKeepDisks && !processed.DataPresent) || (mode == DeletePurge && processed.DataPresent) {
+			return Instance{}, ErrExecutorUnavailable
+		}
+	} else if mode == DeletePurge && actual.DataPresent {
 		purged, purgeErr := s.Executor.Call(ctx, ExecutorRequest{Operation: ExecutorPurgeInstance, InstanceID: instance.ID, Network: &network.NetworkSpec})
 		if purgeErr != nil || !purged.Success || purged.State != "purged" || purged.DataPresent {
 			return Instance{}, ErrExecutorUnavailable

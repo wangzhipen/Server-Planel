@@ -16,6 +16,37 @@ func (f deleteReconcileExecutor) Call(ctx context.Context, request ExecutorReque
 	return f(ctx, request)
 }
 
+func TestAdminCanClaimDeleteOperationForAnotherOwnersInstance(t *testing.T) {
+	repo, ctx := testRepository(t)
+	request := testCreateRequest()
+	request.UserID, request.IPv4 = "vm-owner", "10.77.0.63"
+	const instanceID = "00000000-0000-4000-8000-000000000063"
+	instance, _, err := repo.ReserveInstance(ctx, testInstance(instanceID, request), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetInstanceState(ctx, instanceID, StateReady, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	store := &completedTaskRunStore{}
+	service := &Service{Repository: repo, Tasks: taskcenter.NewService(store), Executor: deleteReconcileExecutor(func(context.Context, ExecutorRequest) (ExecutorResponse, error) {
+		t.Fatal("completed task fixture must prevent the asynchronous worker from issuing executor calls")
+		return ExecutorResponse{}, nil
+	})}
+	admin := hosts.User{ID: "temporary-admin", Role: "admin"}
+	task, claimed, err := service.StartDeleteOperation(ctx, admin, instanceID, DeleteRequest{Mode: DeletePurge, Confirm: true, IdempotencyKey: "admin-purge-owner-vm-001"})
+	if err != nil {
+		t.Fatalf("admin deletion was rejected after service authorization: %v", err)
+	}
+	if task.UserID != admin.ID || claimed.UserID != instance.UserID || claimed.State != StateDeleting {
+		t.Fatalf("task=%+v claimed=%+v; want actor-owned task and deleting resource owned by %q", task, claimed, instance.UserID)
+	}
+	activeTask, mode, err := repo.ActiveDeleteOperation(ctx, instanceID)
+	if err != nil || activeTask != task.ID || mode != DeletePurge {
+		t.Fatalf("active task=%q mode=%q err=%v; expected durable purge claim", activeTask, mode, err)
+	}
+}
+
 func TestOrphanedCreateDeletionRequiresMatchingTerminalTask(t *testing.T) {
 	instance := Instance{ID: "00000000-0000-4000-8000-000000000241", UserID: "owner", TaskID: "create-task", State: StateOrphaned}
 	actor := hosts.User{ID: "owner", Role: "member"}
@@ -190,5 +221,75 @@ func TestReconcileDeleteRetriesConfirmedPurgeWhenManagedDataRemains(t *testing.T
 	}
 	if updated.State != StateDeleted {
 		t.Fatalf("purge retry returned state=%s, want deleted", updated.State)
+	}
+}
+
+func TestReconcileDeleteContinuesPurgeWhenGuestStoppedAfterGracefulTimeout(t *testing.T) {
+	repo, ctx, instance := createOrphanedDeleteFixture(t, DeletePurge)
+	network, err := repo.GetNetwork(ctx, instance.NetworkID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var operations []ExecutorOperation
+	executor := deleteReconcileExecutor(func(_ context.Context, request ExecutorRequest) (ExecutorResponse, error) {
+		operations = append(operations, request.Operation)
+		if request.Operation == ExecutorInspect {
+			return ExecutorResponse{Success: true, State: "shut off", DataPresent: true}, nil
+		}
+		if request.Operation != ExecutorPurgeInstance || request.Network == nil || *request.Network != network.NetworkSpec {
+			t.Fatalf("unexpected reconciliation executor request: %+v", request)
+		}
+		return ExecutorResponse{Success: true, State: "purged", DataPresent: false}, nil
+	})
+	service := &Service{Repository: repo, Executor: executor}
+
+	updated, err := service.ReconcileDeleteOperation(ctx, hosts.User{ID: "admin", Role: "admin"}, instance.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(operations) != 2 || operations[0] != ExecutorInspect || operations[1] != ExecutorPurgeInstance {
+		t.Fatalf("reconciliation operations=%v, want inspect then purge of the verified stopped VM", operations)
+	}
+	if updated.State != StateDeleted {
+		t.Fatalf("verified stopped-VM purge state=%s, want deleted", updated.State)
+	}
+	capacity, _, err := repo.GetCapacity(ctx)
+	if err != nil || capacity.CPUCommitted != 0 || capacity.MemoryCommittedBytes != 0 || capacity.DiskCommittedBytes != 0 {
+		t.Fatalf("verified stopped-VM purge capacity=%+v err=%v; want all commitments released", capacity, err)
+	}
+}
+
+func TestReconcileDeleteRetainsDisksWhenGuestStopped(t *testing.T) {
+	repo, ctx, instance := createOrphanedDeleteFixture(t, DeleteKeepDisks)
+	network, err := repo.GetNetwork(ctx, instance.NetworkID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var operations []ExecutorOperation
+	executor := deleteReconcileExecutor(func(_ context.Context, request ExecutorRequest) (ExecutorResponse, error) {
+		operations = append(operations, request.Operation)
+		if request.Operation == ExecutorInspect {
+			return ExecutorResponse{Success: true, State: "shut off", DataPresent: true}, nil
+		}
+		if request.Operation != ExecutorRetainInstance || request.Network == nil || *request.Network != network.NetworkSpec {
+			t.Fatalf("unexpected reconciliation executor request: %+v", request)
+		}
+		return ExecutorResponse{Success: true, State: "retained", DataPresent: true}, nil
+	})
+	service := &Service{Repository: repo, Executor: executor}
+
+	updated, err := service.ReconcileDeleteOperation(ctx, hosts.User{ID: "admin", Role: "admin"}, instance.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(operations) != 2 || operations[0] != ExecutorInspect || operations[1] != ExecutorRetainInstance {
+		t.Fatalf("reconciliation operations=%v, want inspect then retain of verified stopped VM", operations)
+	}
+	if updated.State != StateRetained {
+		t.Fatalf("verified stopped-VM retain state=%s, want retained", updated.State)
+	}
+	capacity, _, err := repo.GetCapacity(ctx)
+	if err != nil || capacity.CPUCommitted != 0 || capacity.MemoryCommittedBytes != 0 || capacity.DiskCommittedBytes != instance.DiskBytes {
+		t.Fatalf("verified stopped-VM retain capacity=%+v err=%v; want compute released and disk retained", capacity, err)
 	}
 }

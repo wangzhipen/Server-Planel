@@ -182,6 +182,22 @@ func TestServiceEnforcesHostAccessAndDirectCommandVocabulary(t *testing.T) {
 	if err != nil || !strings.Contains(prometheus, "golang-github-prometheus") || !strings.Contains(prometheus, "yumdownloader") || !strings.Contains(prometheus, "rpm -Uvh --replacepkgs --nodeps") || !strings.Contains(prometheus, "useradd --system") || !strings.Contains(prometheus, "systemctl enable --now prometheus") {
 		t.Fatalf("prometheus package command=%q err=%v", prometheus, err)
 	}
+	composeInstall, err := packageCommand("install", "docker-compose")
+	if err != nil || !strings.Contains(composeInstall, "apt-get update") || !strings.Contains(composeInstall, "docker-compose-plugin docker-compose-v2 docker-compose") || !strings.Contains(composeInstall, "apt-get install -y -- \"$selected\"") {
+		t.Fatalf("Compose install command=%q err=%v", composeInstall, err)
+	}
+	composeUpgrade, err := packageCommand("upgrade", "docker-compose")
+	if err != nil || !strings.Contains(composeUpgrade, "dpkg-query") || !strings.Contains(composeUpgrade, "apt-get install --only-upgrade") {
+		t.Fatalf("Compose upgrade command=%q err=%v", composeUpgrade, err)
+	}
+	composeRemove, err := packageCommand("uninstall", "docker-compose")
+	if err != nil || !strings.Contains(composeRemove, "dpkg-query") || !strings.Contains(composeRemove, "apt-get remove -y") {
+		t.Fatalf("Compose removal command=%q err=%v", composeRemove, err)
+	}
+	composeInventory, err := directInventoryCommand("docker-compose")
+	if err != nil || !strings.Contains(composeInventory, "docker-compose-v2") {
+		t.Fatalf("Compose inventory command=%q err=%v", composeInventory, err)
+	}
 }
 
 type blockingExecutor struct{}
@@ -205,6 +221,29 @@ func (preflightExecutor) Validate(host hosts.Host, softwareID, version, targetDi
 		return ErrUnsupportedSoftware
 	}
 	return nil
+}
+
+type livePlatformExecutor struct {
+	preflightExecutor
+	platform Platform
+}
+
+func (e livePlatformExecutor) ResolvePlatform(context.Context, hosts.User, hosts.Host) (Platform, error) {
+	return e.platform, nil
+}
+
+func TestSoftwareCompatibilityUsesAuthorizedLivePlatformFacts(t *testing.T) {
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "direct-ubuntu", Name: "VM", OS: "ubuntu", ConnectionMode: "direct", Enabled: true})
+	access := hosts.NewAccessResolver(repository, nil)
+	executor := livePlatformExecutor{platform: Platform{OSFamily: "linux", Distribution: "ubuntu", DistributionVersion: "24.04", Architecture: "amd64", PackageManager: "apt", InitSystem: "systemd", Source: "ssh"}}
+	service := NewService(access, nil, executor)
+	result, err := service.Compatibility(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "direct-ubuntu", "git", "system")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != AvailabilityInstallable || !result.Supported || result.Platform.Architecture != "amd64" || result.Platform.DistributionVersion != "24.04" {
+		t.Fatalf("live platform compatibility=%+v, want installable Ubuntu amd64", result)
+	}
 }
 
 func TestPreflightUsesHostAccessAndClosedCapabilities(t *testing.T) {

@@ -96,6 +96,9 @@ func (r *PostgresRepository) BeginPowerOperation(ctx context.Context, instanceID
 		if getErr != nil {
 			return Instance{}, false, getErr
 		}
+		if item.UserID != ownerID {
+			return Instance{}, false, hosts.ErrDenied
+		}
 		if err := tx.Commit(); err != nil {
 			return Instance{}, false, err
 		}

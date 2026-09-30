@@ -14,6 +14,7 @@ type fakeController struct {
 	validated bool
 	refreshed bool
 	acted     bool
+	response  protocol.DockerResponse
 }
 
 func (f *fakeController) ValidateRequest(protocol.DockerRequest) error {
@@ -23,6 +24,9 @@ func (f *fakeController) ValidateRequest(protocol.DockerRequest) error {
 
 func (f *fakeController) Execute(context.Context, hosts.User, string, protocol.DockerRequest) (protocol.DockerResponse, error) {
 	f.acted = true
+	if f.response.Success || f.response.Logs != nil {
+		return f.response, nil
+	}
 	return protocol.DockerResponse{Success: true, Output: "ok"}, nil
 }
 
@@ -58,6 +62,19 @@ func TestServiceKeepsAuthorizationAndControllerBehindSmallInterface(t *testing.T
 	}
 }
 
+func TestServiceLogsReturnsEmptyArrayWhenContainerHasNoOutput(t *testing.T) {
+	controller := &fakeController{response: protocol.DockerResponse{Success: true}}
+	service := NewService(controller, fakeAccess{}, nil, nil)
+
+	logs, err := service.Logs(context.Background(), hosts.User{ID: "u1"}, "host-1", "container-1", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if logs == nil || len(logs) != 0 {
+		t.Fatalf("Logs() = %#v, want non-nil empty slice", logs)
+	}
+}
+
 func TestVerifyMutationRejectsUnverifiedDockerState(t *testing.T) {
 	created := protocol.DockerRequest{Action: "create", ContainerName: "server-panel-acceptance-test"}
 	if err := VerifyMutation(core.Snapshot{Containers: []core.Container{{ContainerID: "abc", Name: "server-panel-acceptance-test", Status: "Created"}}}, created); err != nil {
@@ -71,6 +88,34 @@ func TestVerifyMutationRejectsUnverifiedDockerState(t *testing.T) {
 	}
 	if err := VerifyMutation(core.Snapshot{Containers: []core.Container{{ContainerID: "abc", Name: "server-panel-acceptance-test", Status: "Up 2 seconds"}}}, protocol.DockerRequest{Action: "remove", ContainerID: "abc"}); err == nil {
 		t.Fatal("remaining container was accepted as removed")
+	}
+}
+
+func TestVerifyComposeMutationRequiresObservedProjectLifecycle(t *testing.T) {
+	request := protocol.DockerRequest{Action: "compose_up", ComposeFile: "/opt/server-panel/compose/server-panel-acceptance-smoke/compose.yml"}
+	cases := []struct {
+		name    string
+		action  string
+		output  string
+		wantErr bool
+	}{
+		{name: "running project", action: "compose_up", output: `[{"Name":"worker","Project":"server-panel-acceptance-smoke","State":"running"}]`},
+		{name: "stopped project", action: "compose_stop", output: `[{"Name":"worker","Project":"server-panel-acceptance-smoke","State":"exited"}]`},
+		{name: "down project", action: "compose_down", output: `[]`},
+		{name: "up missing container", action: "compose_up", output: `[]`, wantErr: true},
+		{name: "down leaves container", action: "compose_down", output: `[{"Name":"worker","Project":"server-panel-acceptance-smoke","State":"exited"}]`, wantErr: true},
+		{name: "wrong project", action: "compose_up", output: `[{"Name":"worker","Project":"business","State":"running"}]`, wantErr: true},
+		{name: "wrong state", action: "compose_stop", output: `[{"Name":"worker","Project":"server-panel-acceptance-smoke","State":"running"}]`, wantErr: true},
+		{name: "invalid output", action: "compose_up", output: `not-json`, wantErr: true},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			request.Action = test.action
+			err := VerifyComposeMutation(request, test.output)
+			if (err != nil) != test.wantErr {
+				t.Fatalf("VerifyComposeMutation() error = %v, wantErr %v", err, test.wantErr)
+			}
+		})
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
@@ -26,6 +27,30 @@ type DirectExecutor struct {
 	HostKey       ssh.HostKeyCallback
 	Artifacts     ArtifactResolver
 	ArtifactCache *ArtifactManager
+}
+
+const directPlatformProbeCommand = `LC_ALL=C; id=$(awk -F= '$1 == "ID" {gsub(/^"|"$/, "", $2); print $2; exit}' /etc/os-release 2>/dev/null || true); version=$(awk -F= '$1 == "VERSION_ID" {gsub(/^"|"$/, "", $2); print $2; exit}' /etc/os-release 2>/dev/null || true); arch=$(uname -m 2>/dev/null || true); kernel=$(uname -r 2>/dev/null || true); manager=unknown; if command -v apt-get >/dev/null 2>&1; then manager=apt; elif command -v dnf >/dev/null 2>&1; then manager=dnf; elif command -v yum >/dev/null 2>&1; then manager=yum; elif command -v apk >/dev/null 2>&1; then manager=apk; fi; init=unknown; if command -v systemctl >/dev/null 2>&1; then init=systemd; fi; printf 'SP_PLATFORM\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$version" "$arch" "$kernel" "$manager" "$init"`
+
+func (e *DirectExecutor) ResolvePlatform(ctx context.Context, user hosts.User, host hosts.Host) (Platform, error) {
+	if e == nil || e.Direct == nil || e.SSH == nil || e.HostKey == nil || host.ConnectionMode != "direct" {
+		return Platform{}, ErrUnavailable
+	}
+	connection, err := e.Direct.Resolve(ctx, user, host.ID)
+	if err != nil {
+		return Platform{}, err
+	}
+	client, err := e.SSH.Connect(ctx, connection, e.HostKey)
+	if err != nil {
+		return Platform{}, err
+	}
+	defer client.Close()
+	probeCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	output, err := client.Run(probeCtx, directPlatformProbeCommand)
+	if err != nil {
+		return Platform{}, err
+	}
+	return parseDirectPlatformProbe(output, host)
 }
 
 func (e *DirectExecutor) Validate(host hosts.Host, softwareID, version, targetDir string) error {
@@ -218,6 +243,16 @@ func validateInventoryResponse(payload []byte, softwareID string) (protocol.Soft
 type RouterExecutor struct {
 	Direct *DirectExecutor
 	Agent  *AgentExecutor
+}
+
+func (e *RouterExecutor) ResolvePlatform(ctx context.Context, user hosts.User, host hosts.Host) (Platform, error) {
+	if strings.EqualFold(host.ConnectionMode, "agent") {
+		return DetectPlatform(host), nil
+	}
+	if e == nil || e.Direct == nil {
+		return Platform{}, ErrUnavailable
+	}
+	return e.Direct.ResolvePlatform(ctx, user, host)
 }
 
 func (e *RouterExecutor) Validate(host hosts.Host, softwareID, version, targetDir string) error {
@@ -547,6 +582,15 @@ func packageCommandVersion(operation, softwareID, version string) (string, error
 		return "", ErrInvalidVersion
 	}
 	aptPackage, rpmPackage, apkPackage := packageName, packageName, packageName
+	composeSystemPackage := softwareID == "docker-compose" && version == "system"
+	if composeSystemPackage {
+		// Docker Compose's distro package name differs from Docker's own APT
+		// repository package. Prefer the installed/repository-native V2 package
+		// on Ubuntu/Debian, falling back only to package names that actually
+		// exist in the configured official repositories.
+		aptPackage = ""
+		apkPackage = "docker-cli-compose"
+	}
 	// PostgreSQL uses a split server/client package on RPM based systems.
 	// Installing the client package alone makes inventory report a false
 	// positive while leaving the database service unavailable (the CentOS 7
@@ -569,6 +613,10 @@ func packageCommandVersion(operation, softwareID, version string) (string, error
 	switch operation {
 	case "install":
 		postInstall := ""
+		aptInstall := fmt.Sprintf("DEBIAN_FRONTEND=noninteractive $root_cmd apt-get update && DEBIAN_FRONTEND=noninteractive $root_cmd apt-get install -y -- %s", aptPackage)
+		if composeSystemPackage {
+			aptInstall = "DEBIAN_FRONTEND=noninteractive $root_cmd apt-get update && selected=''; for candidate in docker-compose-plugin docker-compose-v2 docker-compose; do if apt-cache show \"$candidate\" >/dev/null 2>&1; then selected=$candidate; break; fi; done; if [ -z \"$selected\" ]; then echo 'Docker Compose package is unavailable in configured repositories' >&2; exit 1; fi; DEBIAN_FRONTEND=noninteractive $root_cmd apt-get install -y -- \"$selected\""
+		}
 		rpmInstall := fmt.Sprintf("%s install -y -- %s", yumPrefix, rpmPackage)
 		if softwareID == "prometheus" {
 			// CentOS 7 EPEL's Prometheus RPM declares systemd-sysusers as a
@@ -593,11 +641,19 @@ func packageCommandVersion(operation, softwareID, version string) (string, error
 		} else if softwareID == "prometheus" {
 			postInstall = "; if command -v systemctl >/dev/null 2>&1 && systemctl cat prometheus.service >/dev/null 2>&1; then if ! id prometheus >/dev/null 2>&1; then useradd --system --no-create-home --shell /sbin/nologin prometheus; fi; mkdir -p /var/lib/prometheus; chown -R prometheus:prometheus /var/lib/prometheus /etc/prometheus; systemctl enable --now prometheus; fi"
 		}
-		return fmt.Sprintf("%s if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive $root_cmd apt-get update && DEBIAN_FRONTEND=noninteractive $root_cmd apt-get install -y -- %s; elif command -v dnf >/dev/null 2>&1; then $root_cmd dnf install -y -- %s; elif command -v yum >/dev/null 2>&1; then %s; elif command -v apk >/dev/null 2>&1; then $root_cmd apk add --no-cache %s; else echo 'supported package manager not found' >&2; exit 127; fi%s", rootPrefix, aptPackage, rpmPackage, rpmInstall, apkPackage, postInstall), nil
+		return fmt.Sprintf("%s if command -v apt-get >/dev/null 2>&1; then %s; elif command -v dnf >/dev/null 2>&1; then $root_cmd dnf install -y -- %s; elif command -v yum >/dev/null 2>&1; then %s; elif command -v apk >/dev/null 2>&1; then $root_cmd apk add --no-cache %s; else echo 'supported package manager not found' >&2; exit 127; fi%s", rootPrefix, aptInstall, rpmPackage, rpmInstall, apkPackage, postInstall), nil
 	case "upgrade":
-		return fmt.Sprintf("%s if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive $root_cmd apt-get install --only-upgrade -y -- %s; elif command -v dnf >/dev/null 2>&1; then $root_cmd dnf upgrade -y -- %s; elif command -v yum >/dev/null 2>&1; then %s update -y -- %s; elif command -v apk >/dev/null 2>&1; then $root_cmd apk upgrade --no-cache %s; else echo 'supported package manager not found' >&2; exit 127; fi", rootPrefix, aptPackage, rpmPackage, yumPrefix, rpmPackage, apkPackage), nil
+		aptUpgrade := fmt.Sprintf("DEBIAN_FRONTEND=noninteractive $root_cmd apt-get install --only-upgrade -y -- %s", aptPackage)
+		if composeSystemPackage {
+			aptUpgrade = "selected=''; for candidate in docker-compose-plugin docker-compose-v2 docker-compose; do status=$(dpkg-query -W -f='${db:Status-Abbrev}' -- \"$candidate\" 2>/dev/null || true); case \"${status#?}\" in i*) selected=$candidate; break;; esac; done; if [ -z \"$selected\" ]; then echo 'Docker Compose is not installed' >&2; exit 1; fi; DEBIAN_FRONTEND=noninteractive $root_cmd apt-get install --only-upgrade -y -- \"$selected\""
+		}
+		return fmt.Sprintf("%s if command -v apt-get >/dev/null 2>&1; then %s; elif command -v dnf >/dev/null 2>&1; then $root_cmd dnf upgrade -y -- %s; elif command -v yum >/dev/null 2>&1; then %s update -y -- %s; elif command -v apk >/dev/null 2>&1; then $root_cmd apk upgrade --no-cache %s; else echo 'supported package manager not found' >&2; exit 127; fi", rootPrefix, aptUpgrade, rpmPackage, yumPrefix, rpmPackage, apkPackage), nil
 	case "uninstall":
-		return fmt.Sprintf("%s if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive $root_cmd apt-get remove -y -- %s; elif command -v dnf >/dev/null 2>&1; then $root_cmd dnf remove -y -- %s; elif command -v yum >/dev/null 2>&1; then %s remove -y -- %s; elif command -v apk >/dev/null 2>&1; then $root_cmd apk del %s; else echo 'supported package manager not found' >&2; exit 127; fi", rootPrefix, aptPackage, rpmPackage, yumPrefix, rpmPackage, apkPackage), nil
+		aptRemove := fmt.Sprintf("DEBIAN_FRONTEND=noninteractive $root_cmd apt-get remove -y -- %s", aptPackage)
+		if composeSystemPackage {
+			aptRemove = "selected=''; for candidate in docker-compose-plugin docker-compose-v2 docker-compose; do status=$(dpkg-query -W -f='${db:Status-Abbrev}' -- \"$candidate\" 2>/dev/null || true); case \"${status#?}\" in i*) selected=$candidate; break;; esac; done; if [ -z \"$selected\" ]; then echo 'Docker Compose is not installed' >&2; exit 1; fi; DEBIAN_FRONTEND=noninteractive $root_cmd apt-get remove -y -- \"$selected\""
+		}
+		return fmt.Sprintf("%s if command -v apt-get >/dev/null 2>&1; then %s; elif command -v dnf >/dev/null 2>&1; then $root_cmd dnf remove -y -- %s; elif command -v yum >/dev/null 2>&1; then %s remove -y -- %s; elif command -v apk >/dev/null 2>&1; then $root_cmd apk del %s; else echo 'supported package manager not found' >&2; exit 127; fi", rootPrefix, aptRemove, rpmPackage, yumPrefix, rpmPackage, apkPackage), nil
 	default:
 		return "", ErrInvalidTask
 	}
@@ -640,7 +696,7 @@ var directInventoryPackages = map[string]directInventoryPackageSet{
 	"go":             {Debian: []string{"golang"}, RPM: []string{"golang"}, Alpine: []string{"go"}},
 	"bun":            {Debian: []string{"bun"}, RPM: []string{"bun"}, Alpine: []string{"bun"}},
 	"git":            {Debian: []string{"git"}, RPM: []string{"git"}, Alpine: []string{"git"}},
-	"docker-compose": {Debian: []string{"docker-compose-plugin", "docker-compose"}, RPM: []string{"docker-compose-plugin", "docker-compose"}, Alpine: []string{"docker-cli-compose"}},
+	"docker-compose": {Debian: []string{"docker-compose-plugin", "docker-compose-v2", "docker-compose"}, RPM: []string{"docker-compose-plugin", "docker-compose"}, Alpine: []string{"docker-cli-compose"}},
 	"supervisor":     {Debian: []string{"supervisor"}, RPM: []string{"supervisor"}, Alpine: []string{"supervisor"}},
 	"pm2":            {Debian: []string{"pm2"}, RPM: []string{"pm2"}, Alpine: []string{"pm2"}},
 	"node-exporter":  {Debian: []string{"prometheus-node-exporter"}, RPM: []string{"golang-github-prometheus-node-exporter", "node_exporter"}, Alpine: []string{"node-exporter"}},
@@ -649,5 +705,5 @@ var directInventoryPackages = map[string]directInventoryPackageSet{
 }
 
 func directInventoryScript(packages directInventoryPackageSet) string {
-	return "if command -v dpkg-query >/dev/null 2>&1; then for pkg in " + strings.Join(packages.Debian, " ") + "; do version=$(dpkg-query -W -f='${Version}' -- \"$pkg\" 2>/dev/null) && { printf 'installed\\t%s\\n' \"$version\"; exit 0; }; done; elif command -v rpm >/dev/null 2>&1; then for pkg in " + strings.Join(packages.RPM, " ") + "; do version=$(rpm -q --qf '%{VERSION}-%{RELEASE}' -- \"$pkg\" 2>/dev/null) && { printf 'installed\\t%s\\n' \"$version\"; exit 0; }; done; elif command -v apk >/dev/null 2>&1; then for pkg in " + strings.Join(packages.Alpine, " ") + "; do version=$(apk info -e -v -- \"$pkg\" 2>/dev/null) && { printf 'installed\\t%s\\n' \"$version\"; exit 0; }; done; fi; printf 'absent\\t\\n'"
+	return "if command -v dpkg-query >/dev/null 2>&1; then for pkg in " + strings.Join(packages.Debian, " ") + "; do status=$(dpkg-query -W -f='${db:Status-Abbrev}' -- \"$pkg\" 2>/dev/null) || continue; case \"${status#?}\" in i*) version=$(dpkg-query -W -f='${Version}' -- \"$pkg\" 2>/dev/null) && { printf 'installed\\t%s\\n' \"$version\"; exit 0; } ;; esac; done; elif command -v rpm >/dev/null 2>&1; then for pkg in " + strings.Join(packages.RPM, " ") + "; do version=$(rpm -q --qf '%{VERSION}-%{RELEASE}' -- \"$pkg\" 2>/dev/null) && { printf 'installed\\t%s\\n' \"$version\"; exit 0; }; done; elif command -v apk >/dev/null 2>&1; then for pkg in " + strings.Join(packages.Alpine, " ") + "; do version=$(apk info -e -v -- \"$pkg\" 2>/dev/null) && { printf 'installed\\t%s\\n' \"$version\"; exit 0; }; done; fi; printf 'absent\\t\\n'"
 }

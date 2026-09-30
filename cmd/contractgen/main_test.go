@@ -62,3 +62,19 @@ func TestContractGeneratorMergesPhaseTwoSources(t *testing.T) {
 		t.Fatal("generated VMLab client contains an unresolved route lookup")
 	}
 }
+
+func TestGeneratedHostClientOnlyInvalidatesContextForHostAuthorizationDenial(t *testing.T) {
+	client := generatedClient(v8contracts.Hash())
+	for _, marker := range []string{
+		`error && error.body && typeof error.body.message === "string"`,
+		`if (message === "host access denied"`,
+		`window.dispatchEvent(new CustomEvent("server-panel:host-access-error"`,
+	} {
+		if !strings.Contains(client, marker) {
+			t.Fatalf("generated client does not guard host-context invalidation with %q", marker)
+		}
+	}
+	if strings.Contains(client, `error.status === 403 || error.status === 404`) {
+		t.Fatal("generated client invalidates host context based only on a generic HTTP status")
+	}
+}

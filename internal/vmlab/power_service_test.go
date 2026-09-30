@@ -35,10 +35,94 @@ func (s powerReplayTaskStore) Logs(context.Context, string, int, int) ([]taskcen
 	return nil, nil
 }
 
+// completedTaskRunStore lets service-admission tests assert that an operation
+// was durably claimed without launching its asynchronous worker.
+type completedTaskRunStore struct{ item taskcenter.Task }
+
+func (s *completedTaskRunStore) Create(_ context.Context, item taskcenter.Task) (taskcenter.Task, error) {
+	s.item = item
+	return item, nil
+}
+func (s *completedTaskRunStore) Get(_ context.Context, id string) (taskcenter.Task, error) {
+	if id != s.item.ID {
+		return taskcenter.Task{}, taskcenter.ErrNotFound
+	}
+	item := s.item
+	item.Status = taskcenter.Success
+	return item, nil
+}
+func (s *completedTaskRunStore) List(context.Context, taskcenter.Filter) ([]taskcenter.Task, int, error) {
+	return nil, 0, nil
+}
+func (s *completedTaskRunStore) Transition(context.Context, string, taskcenter.Status, string, time.Time) (taskcenter.Task, error) {
+	return taskcenter.Task{}, errors.New("unexpected task transition")
+}
+func (s *completedTaskRunStore) AddLog(context.Context, string, string, string, time.Time) error {
+	return nil
+}
+func (s *completedTaskRunStore) Logs(context.Context, string, int, int) ([]taskcenter.Log, error) {
+	return nil, nil
+}
+
 type executorFunc func(context.Context, ExecutorRequest) (ExecutorResponse, error)
 
 func (f executorFunc) Call(ctx context.Context, request ExecutorRequest) (ExecutorResponse, error) {
 	return f(ctx, request)
+}
+
+func TestAdminCanClaimPowerOperationForAnotherOwnersInstance(t *testing.T) {
+	repo, ctx := testRepository(t)
+	request := testCreateRequest()
+	request.UserID, request.IPv4 = "vm-owner", "10.77.0.61"
+	const instanceID = "00000000-0000-4000-8000-000000000061"
+	instance, _, err := repo.ReserveInstance(ctx, testInstance(instanceID, request), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetInstanceState(ctx, instanceID, StateReady, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	store := &completedTaskRunStore{}
+	service := &Service{Repository: repo, Tasks: taskcenter.NewService(store), Executor: executorFunc(func(context.Context, ExecutorRequest) (ExecutorResponse, error) {
+		t.Fatal("completed task fixture must prevent the asynchronous worker from issuing executor calls")
+		return ExecutorResponse{}, nil
+	})}
+	admin := hosts.User{ID: "temporary-admin", Role: "admin"}
+	task, claimed, err := service.StartPowerOperation(ctx, admin, instanceID, PowerStop, "admin-stop-owner-vm-001")
+	if err != nil {
+		t.Fatalf("admin power operation was rejected after service authorization: %v", err)
+	}
+	if task.UserID != admin.ID || claimed.UserID != instance.UserID {
+		t.Fatalf("task user=%q, instance owner=%q; want actor-owned task and owner-guarded resource claim", task.UserID, claimed.UserID)
+	}
+	activeTask, operation, err := repo.ActivePowerOperation(ctx, instanceID)
+	if err != nil || activeTask != task.ID || operation != PowerStop {
+		t.Fatalf("active task=%q operation=%q err=%v; expected durable stop claim", activeTask, operation, err)
+	}
+}
+
+func TestNonAdminCannotClaimPowerOperationForAnotherOwnersInstance(t *testing.T) {
+	repo, ctx := testRepository(t)
+	request := testCreateRequest()
+	request.UserID, request.IPv4 = "vm-owner", "10.77.0.62"
+	const instanceID = "00000000-0000-4000-8000-000000000062"
+	if _, _, err := repo.ReserveInstance(ctx, testInstance(instanceID, request), request); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetInstanceState(ctx, instanceID, StateReady, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	store := &completedTaskRunStore{}
+	service := &Service{Repository: repo, Tasks: taskcenter.NewService(store), Executor: executorFunc(func(context.Context, ExecutorRequest) (ExecutorResponse, error) {
+		t.Fatal("unauthorized user must be denied before the executor")
+		return ExecutorResponse{}, nil
+	})}
+	if _, _, err := service.StartPowerOperation(ctx, hosts.User{ID: "other-user", Role: "member"}, instanceID, PowerStop, "member-stop-owner-vm-001"); !errors.Is(err, hosts.ErrDenied) {
+		t.Fatalf("non-owner power operation error=%v, want access denied", err)
+	}
+	if _, _, err := repo.ActivePowerOperation(ctx, instanceID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unauthorized attempt claimed an operation: %v", err)
+	}
 }
 
 func TestStartPowerOperationReplaysAfterStateChangesWithoutExecutor(t *testing.T) {
