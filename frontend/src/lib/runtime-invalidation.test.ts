@@ -12,6 +12,13 @@ describe("bounded resource invalidation",()=>{
   expect(invalidates(e,"compose-snapshot:host-b")).toBe(false);
   expect(invalidates(e,"software-installed:host-a")).toBe(false);
  });
+ it("software completion refreshes same-host capabilities without progress refresh",()=>{
+  for(const key of ["ai-host-capabilities:host-a","compose-capabilities:host-a","module-readiness:host-a"]) {
+   expect(invalidates({type:"task.completed",resource:"software",hostId:"host-a"},key)).toBe(true);
+   expect(invalidates({type:"task.progress",resource:"software",hostId:"host-a"},key)).toBe(false);
+   expect(invalidates({type:"task.completed",resource:"software",hostId:"host-b"},key)).toBe(false);
+  }
+ });
  it("AI and metrics events cannot refresh unrelated host modules",()=>{
   expect(invalidates({type:"ai.tool",hostId:"host-a"},"files:host-a")).toBe(false);
   expect(invalidates({type:"host.metrics_changed",hostId:"host-a"},"monitor:host-a")).toBe(true);

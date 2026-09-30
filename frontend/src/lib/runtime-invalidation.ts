@@ -10,7 +10,7 @@ export function runtimeEventInvalidatesKey(event: InvalidationEvent, key: string
   if (type.startsWith("task.")) {
     if (includes("task")) return true;
     if (!["task.completed","task.failed","task.cancelled"].includes(type)) return false;
-    const families: Record<string,string[]>= {docker:["docker","compose"],software:["software"],transfer:["transfer","files"],backup:["backup","artifact"],deployment:["deployment","app"],vmlab:["vmlab","hosts","workspace"],operations:["operations","workspace","vmlab","hosts","services","process","port","network","database","website"],database:["database"]};
+    const families: Record<string,string[]>= {docker:["docker","compose"],software:["software","capabilities","readiness"],transfer:["transfer","files"],backup:["backup","artifact"],deployment:["deployment","app"],vmlab:["vmlab","hosts","workspace"],operations:["operations","workspace","vmlab","hosts","services","process","port","network","database","website"],database:["database"]};
     return includes(...(families[event.resource || ""] || []),"dashboard");
   }
   if (type==="host.metrics_changed") return includes("monitor","metrics","dashboard");
